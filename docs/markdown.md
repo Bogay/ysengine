@@ -1,6 +1,6 @@
-# Markdown: the `markdown` native plugin
+# markdown: Markdown as plain data
 
-`crates/gay-markdown` parses Markdown with
+[`crates/gay-markdown`](../crates/gay-markdown/) parses Markdown with
 [pulldown-cmark](https://github.com/pulldown-cmark/pulldown-cmark) (CommonMark,
 plus GitHub's tables, task lists, strikethrough and alerts, footnotes,
 `[[wiki links]]`, `{#id}` heading attributes and YAML front matter) into plain

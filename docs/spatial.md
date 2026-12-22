@@ -1,9 +1,10 @@
-# The spatial hash
+# spatial: a spatial hash for crowds
 
 `spatial` is a [native plugin](plugins.md#native-plugins): four functions, written in
 Rust and built into the engine, that find which entities are near a point and which pairs
 are near each other without checking every entity against every other
 ([#319](https://github.com/Bogay/ysengine/issues/319)), and push a crowd apart. `examples/games/swarm` uses it.
+The code is in [`crates/gay-spatial/`](../crates/gay-spatial/).
 
 ```yaml
 defn config():
@@ -77,7 +78,7 @@ game's `plugins/spatial/` (and leave `spatial` out of `requires:`) to read or ch
 they run more slowly. It is the reference the plugin is tested against: both build the same grid and
 give the same lists (`crates/gay-ys-host/tests/spatial.rs`).
 
-## Speed
+## Cost
 
 Desktop, release build, one 4-core cloud container, entities spread over 640 x 360, cells
 and radius 16, milliseconds for `spatial-grid` then `grid-pairs` (and for `spatial-grid`

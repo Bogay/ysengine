@@ -1,4 +1,4 @@
-# Tables
+# table: CSV tables and summaries
 
 `table` is a [native plugin](plugins.md#native-plugins): functions written in Rust and
 built into the engine that read CSV text into a table, then filter, sort, summarise,
@@ -6,7 +6,7 @@ group and bin it, answering in the same update. It is for data tools made with t
 engine (a data explorer, a balance sheet for a game's items, a leaderboard browser) and
 for games that keep big tables in `data/`. CSV is read with the [csv](https://crates.io/crates/csv)
 crate: quoted fields, quotes inside them, line breaks inside them and any one-character
-separator.
+separator. The code is in [`crates/gay-table/`](../crates/gay-table/).
 
 ```yaml
 defn config():
@@ -104,7 +104,7 @@ The ops:
 | `table-hist(t col idx opts?)` | a histogram of a number column: `{"edges" [...] "counts" [...] "min" "max" "outside"}`, `"bins"` (20) equal-width bins from `"min"` to `"max"` (the column's, or the ones given; values outside them are counted in `outside`) |
 | `table-xy(t idx x y opts?)` | the rows' points of two number columns, for a scatter or a line: `{"xs" "ys" "rows" "total" "min-x" "max-x" "min-y" "max-y"}`. Rows missing either are left out. `"sort" true` sorts them by x; `"max"` (5,000) keeps that many, evenly spaced, the first and last always in |
 
-## Speed
+## Cost
 
 In a release build on a Linux x86_64 cloud container (one core), a CSV of 200,000 rows and
 10 columns (12 MB):

@@ -1,4 +1,4 @@
-# cloud-save (`plugins/cloud-save/`)
+# cloud-save: save slots kept on a server
 
 Save slots kept on a server as well as on the player's machine, so progress
 follows them to another computer or to the browser. The package is the client,
@@ -6,6 +6,7 @@ written on the [save](../prelude/save.md) and [http](../prelude/http.md) effects
 the server is [`examples/server/cloud-saves`](../../examples/server/cloud-saves/), a small
 [gay-server](../server.md) app you run yourself. There is no new engine effect:
 replays, `shot` and tests see the server's answers as input, like any `http` answer.
+The code is in [`plugins/cloud-save/`](../../plugins/cloud-save/).
 
 ```yaml
 SERVER =: 'https://saves.example.com'

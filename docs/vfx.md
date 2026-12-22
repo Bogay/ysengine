@@ -212,7 +212,7 @@ Desktop, WebGPU and WebGL2 draw everything, and work particles out on the GPU
 (docs/performance.md, "Particles on the GPU"); pixels may differ between GPUs
 by a fraction of a pixel, the state never does.
 
-## Not yet
+## Limits
 
 The editor edits systems as block cards and effects as cues on the Timeline
 (docs/editor.md, "Assets and prefabs" and "Cues of an effect"). Particles that

@@ -1,10 +1,11 @@
-# Terminal UIs (`tui`)
+# tui: terminal-style UIs
 
 `tui` is a [native plugin](plugins.md#native-plugins) that draws terminal-style UIs (panels,
 lists, text, borders) with [ratatui](https://ratatui.rs)'s widgets and layouts, on the desktop
 and in the browser. There is no terminal: ratatui draws into a grid of cells through the
 engine's own ratatui backend, and the plugin turns the grid into ordinary draw commands.
 `examples/games/terminal` is a dashboard made with it.
+The code is in [`crates/gay-tui/`](../crates/gay-tui/).
 
 ```yaml
 defn config():
@@ -27,7 +28,7 @@ defn view(s):
 tui-text(tui-buffer(ui(S) {"cols" 14 "rows" 6}))
 ```
 
-```
+```text
 Items: 3
 ╭Bag─────────╮
 │  sword     │
@@ -238,7 +239,7 @@ defn update(s in):
 popup. Calling `tui` in both `update` and `view` costs about 0.6 ms a tick for its 80 x 30
 cells.
 
-## Notes
+## Limits
 
 - The plugin keeps nothing between calls. A list's or table's `selected` and `offset` live
   in the game's state and go into the ui each time. Its results are plain data, the same

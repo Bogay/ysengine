@@ -238,7 +238,7 @@ Text uses the built-in 8px bitmap font unless the command names a font:
   "ss01"]` turns OpenType features on or off for the whole text (`-name` is off, `name=2` picks a
   value; a range like `kern[2:4]` is not supported). `text-width` and `text-wrap` shape the same
   way, so widths are what is drawn, in the browser too. The bitmap font is not shaped.
-- To measure, wrap or center text in `update` or `view`, use the prelude's
+- To measure, wrap or centre text in `update` or `view`, use the prelude's
   [text helpers](prelude/text.md): `text-width`, `text-height`, `text-line-height`
   and `text-wrap`. They know each font's metrics because the engine hands them to the
   prelude when `main.ys` loads.
@@ -425,7 +425,7 @@ defn view(s)::
 ```
 
 - **Inputs.**
-  - The two arguments name the texture coordinate and the vertex color (the command's `color:`).
+  - The two arguments name the texture coordinate and the vertex colour (the command's `color:`).
   - `xy` is the canvas position in logical pixels.
   - `size` is the canvas size.
   - `time` is game time in seconds, computed as `tick / tick-rate`. It advances once per update, not per frame, so `shot` and `replay` give identical pixels. In turn-based games (`tick-rate: 0`) it stays 0.

@@ -21,7 +21,7 @@ target/release/gay-server run examples/server/hello      # production: no reload
 
 ## An app
 
-```
+```text
 my-api/
   main.ys        routes, middleware, handlers
   app.yaml       settings (optional)
@@ -1017,7 +1017,7 @@ check a folder with an `app.yaml` the same way: problems, completion, hover and 
 see the server prelude, not the game's. The editor shows only the Code tool for an app; run it
 with `gay-server dev`.
 
-## Speed
+## Cost
 
 `examples/server/hello` on a 4-core cloud container, `wrk -t2 -c32` on the same machine, 4
 isolates (2026-12-02): about **43,000 requests a second** for `/` and `/hello/:name`
@@ -1097,7 +1097,7 @@ gay-server and, with wrangler, on the Worker (`crates/gay-server/tests/actors-e2
 same for actors), and `examples/server/server-leaderboard` passes the
 leaderboard's 42 checks as a Worker too (`docs/leaderboard.md`).
 
-## Not yet
+## Limits
 
 Request bodies arrive whole (up to `body-kb`, or `upload-mb` for uploads); only replies stream.
 WebSockets are only for actors (see "Actors").

@@ -1,9 +1,9 @@
-# registry (gay-server package)
+# registry: a package registry for gay pkg
 
 A package registry for `gay pkg`: what `pkg search`, `pkg add reg:`,
 `pkg update` and `pkg publish` talk to ([docs/plugins.md](../plugins.md#registries)).
 It runs on gay-server and on Cloudflare Workers. `examples/server/registry` is a whole app
-built on it.
+built on it. The code is in [`plugins/registry/`](../../plugins/registry/).
 
 ```yaml
 # app.yaml

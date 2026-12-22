@@ -34,7 +34,7 @@ browser, and what happens when a game fails. The game API itself is in [game-api
 | `gay pkg add\|update\|install\|verify\|list\|remove <dir> ...`<br>`gay pkg pack\|publish <plugin-dir>`, `gay pkg show\|search\|login\|yank\|key ...` | A game's (or, with `--editor`, the editor's) packages: add plugins and asset packs from a folder, a `.gay` file, a URL, GitHub, git or a registry, pinned in `plugins.lock`, then update, fetch, check, list or remove them; pack a plugin into a `.gay` file (`--sign`), publish it to a registry, and the registry's search, login and yank. `gay pkg` alone prints every form. See [Packages](plugins.md#packages). |
 | `gay secrets [list]`<br>`gay secrets forget <dir\|id>` | List the games that keep [secrets](prelude/http.md#secrets-api-tokens) (the `secret` effect's store), or remove one game's secrets file and its keychain key. |
 | `gay server <args..>` | Run the `gay-server` program with exactly these arguments (`gay server dev <app>` is `gay-server dev <app>`), with the same input, output and exit code. It looks for `$GAY_SERVER`, then `gay-server` next to `gay`, then `gay-server` on PATH, and exits 2 with a message when there is none. See [server.md](server.md). |
-| `gay licenses [--self \| --web] [--yaml]` | Print the third-party notices for this binary (`--web`: for a web export; `--self`: GAY Engine's own license). See [Third-party notices](notices.md#third-party-notices). |
+| `gay licenses [--self \| --web] [--yaml]` | Print the third-party notices for this binary (`--web`: for a web export; `--self`: GAY Engine's own licence). See [Third-party notices](notices.md#third-party-notices). |
 | `gay dump <dir> [--seed N]` | Print, as JSON, what the engine hands its YS runtime for the game: the prelude, the joined game source with its plugins and the driver, the `env` `init` gets, font metrics, language and tick rate. For debugging the engine. |
 
 While `run` is going, saving `main.ys` (or any `src/*.ys`) hot-reloads it and keeps the current state.
@@ -107,7 +107,7 @@ See [multiplayer.md](multiplayer.md), and
 [cloudflare.md](cloudflare.md) to run the relay on Cloudflare Workers
 and host the game on Cloudflare Pages.
 
-## In a browser
+## In the browser
 
 ```bash
 scripts/build-web.sh && python3 web/serve.py   # open http://localhost:8000/web/edit.html#pong

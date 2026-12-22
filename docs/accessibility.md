@@ -32,7 +32,7 @@ for a 640x400 game).
 
 `ui-theme-high-contrast` is a theme: white text on black, a white `border` around every
 button, toggle, slider knob and menu, a yellow accent and a 3 px cyan focus ring. Every
-text color is at least 7:1 against every fill it sits on (WCAG AAA). Merge your font over
+text colour is at least 7:1 against every fill it sits on (WCAG AAA). Merge your font over
 it:
 
 ```yaml
@@ -43,17 +43,17 @@ defn theme(s):
 ui =: ui-set-theme(ui theme(s))
 ```
 
-Three theme keys do the work, and any theme can set them: `border` (a color, or nil for
-none; disabled widgets get the `dim` color), `focus-line` (the focus ring's width, 2 by
-default) and the colors themselves.
+Three theme keys do the work, and any theme can set them: `border` (a colour, or nil for
+none; disabled widgets get the `dim` colour), `focus-line` (the focus ring's width, 2 by
+default) and the colours themselves.
 
 Your own text should follow the theme too: a `ui-label`'s `"color"` may name a theme
-color, `{"color" "dim"}` or `"accent"`, and `ui-theme-color(ui "dim")` gives it for your
-own draw commands. A theme can carry colors of the game's own (the editor adds `faint`).
+colour, `{"color" "dim"}` or `"accent"`, and `ui-theme-color(ui "dim")` gives it for your
+own draw commands. A theme can carry colours of the game's own (the editor adds `faint`).
 The theme can't change the window's `background`, so draw a full-screen rect in the
 theme's `bg` first while high contrast is on.
 
-Beyond the theme, don't let color alone carry meaning: a selected row is also marked
+Beyond the theme, don't let colour alone carry meaning: a selected row is also marked
 (`> `), an error also says so in words.
 
 ## Zoom (resizable games)

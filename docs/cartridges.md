@@ -81,7 +81,7 @@ A name under `prefab`, `tileset`, `vfx`, `sprite`, `sheet`, `normal`,
 `texture` or `mesh` with no file is an error that names the file, the place
 and the key:
 
-```
+```text
 1 named file(s) missing - scenes/letter.yaml: entities[id hero].prefab names ghost, but there is no prefabs/ghost.yaml
 ```
 

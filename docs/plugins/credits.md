@@ -1,11 +1,11 @@
-# credits (`plugins/credits/`)
+# credits: a credits screen with every licence
 
 A credits screen, like the "Licenses" or "Open source notices" page in phone
 apps: a list of everything the game ships with, and the selected entry's
 licence and full text beside it. Many of the licences a game is built on (MIT,
 Apache-2.0, the font licences) ask for their notices to travel with it, and this
 shows them in one line of UI. The editor's Aa menu has the same view under
-**Third-party notices**.
+**Third-party notices**. The code is in [`plugins/credits/`](../../plugins/credits/).
 
 ```yaml
 defn config():

@@ -106,7 +106,7 @@ extension: `{"sound" "hit"}` plays `assets/hit.wav`, `.ogg` or `.mp3`.
 Browsers only allow sound after the player clicks or presses a key on the page, so
 sounds before that are dropped, and music starts on the first press.
 
-## In a browser
+## In the browser
 
 **The page is blank, or says `loading .../gay_engine_web_bg.wasm: HTTP 404 (run scripts/build-web.sh)`**
 

@@ -1,26 +1,26 @@
-# Licenses and third-party notices
+# Licences and third-party notices
 
 GAY Engine is released under the [MIT License](../LICENSE). The engine's Rust crates (`gay-engine`,
 `web/physics`, `web/engine` and most of `crates/`) declare `license = "MIT"` in their `Cargo.toml`.
 
-Third-party code keeps its own license:
+Third-party code keeps its own licence:
 
 - `web/vendor/js-yaml.mjs` is MIT (see `web/vendor/js-yaml.LICENSE`).
 - Rust dependencies are permissive (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0 and similar),
   except the Symphonia audio decoders pulled in by `rodio`, which are MPL-2.0. MPL-2.0 is
-  file-level copyleft: it does not affect this crate's license, but a shipped binary must say
+  file-level copyleft: it does not affect this crate's licence, but a shipped binary must say
   where the Symphonia source can be found. Rapier, parry, nalgebra and winit are Apache-2.0,
   which asks for their notices to travel with binaries.
 
 ## Third-party notices
 
 The engine carries its own notices, in `notices.yaml` at the repo root: one entry per crate or
-asset with its name, version, SPDX license, repository and the license files the crate ships (each
-text once, in `texts`). Crates that ship no license file get the standard text from `licenses/`.
+asset with its name, version, SPDX licence, repository and the licence files the crate ships (each
+text once, in `texts`). Crates that ship no licence file get the standard text from `licenses/`.
 The `native` section is the binary's crates and the editor's fonts, with one crate list for each
 release target (`native.targets.<triple>`: Linux `x86_64-unknown-linux-gnu`, macOS
 `aarch64-apple-darwin`, Windows `x86_64-pc-windows-msvc`), as the crates differ by system (zbus
-on Linux, the `windows` crates on Windows, objc2 on macOS); the license `texts` are shared. The `web`
+on Linux, the `windows` crates on Windows, objc2 on macOS); the licence `texts` are shared. The `web`
 list is a web export's: the `web/engine` and `web/physics` wasm crates and js-yaml. The file is
 generated at release time (`just notices`, run by `cargo xtask release`; `just notices-check` fails when it
 is stale), so `cargo install --git` needs no `cargo metadata`. Every build renders the text lists
@@ -41,7 +41,7 @@ while it builds, from the lockfile it builds with, so the app's plugin crates an
 pull in are listed with the rest; so does the browser module (`scripts/build-web.sh`).
 
 - `gay licenses` prints the notices for this binary, `--web` the ones for a web export,
-  and `--self` GAY Engine's own license. `--yaml` prints `notices.yaml` (with `--web`, only the
+  and `--self` GAY Engine's own licence. `--yaml` prints `notices.yaml` (with `--web`, only the
   web export's part).
 - `gay bundle` puts `LICENSE.txt`, `THIRD_PARTY_NOTICES.txt` and `THIRD_PARTY_NOTICES.yaml`
   in every bundle, desktop or web (with `--engine FILE`, the list for the system that file is

@@ -3,7 +3,7 @@
 A game is a folder holding `main.ys` (plus optional `src/`, `assets/`, `scenes/` and other
 folders), written as pure functions in the Elm style:
 
-```
+```text
 config()             -> settings          (optional)
 init(env)            -> state
 update(state input)  -> state   or   fx(state effect...)
@@ -631,18 +631,18 @@ print `[rumble] pad 0 strong 0.8 weak 0.3 secs 0.2` instead of rumbling, and so 
 ## `view(state)`
 
 This returns a list of draw commands. Coordinates are logical pixels with the origin
-at the top left. Colors can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few names
+at the top left. Colours can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few names
 (`white`, `red`, ...), or `[r g b a]` in 0..1.
 
 | Command | Fields |
 |---|---|
 | `rect: [x y w h]` | `color`, `fill` (default true), `line` (outline width), `rot` (radians) |
 | `circle: [cx cy r]` | `color`, `fill`, `line` |
-| `rects: [x y w h ...]`, `circles: [cx cy r ...]` | many shapes in one command (a flat list, 4 or 3 numbers each): `color`, or `colors` with one color per shape, `fill`, `line`, `rot` or `rots` (rects, one per rect, each around its own centre). Much cheaper than a map per shape; see [performance](performance.md#batch-commands-for-many-shapes) |
+| `rects: [x y w h ...]`, `circles: [cx cy r ...]` | many shapes in one command (a flat list, 4 or 3 numbers each): `color`, or `colors` with one colour per shape, `fill`, `line`, `rot` or `rots` (rects, one per rect, each around its own centre). Much cheaper than a map per shape; see [performance](performance.md#batch-commands-for-many-shapes) |
 | `line: [x1 y1 x2 y2]` | `color`, `width` |
 | `poly: [[x y] ...]` or `[x0 y0 x1 y1 ...]` | any simple polygon, convex or not: `color`, `fill` (default true), `line` (outline width). The points are pairs or one flat list of numbers (a list whose first item is a number), as for `polyline` and `polylines` too: a flat list is one vector for the whole shape, far less memory for shapes a game keeps in its state |
-| `polyline: [[x y] ...]` or `[x0 y0 x1 y1 ...]` | a thick line through the points, without gaps or overlaps at the corners: `color`, or `colors` with one color per point (blended along each segment), `width` (default 2), `joint` (`miter`, the default, `round` or `bevel`; a miter longer than 4 half widths becomes a bevel), `cap` at the two ends (`butt`, the default, `square` or `round`), `closed: true` (joins the last point back to the first, no caps). See below |
-| `polylines: [[x0 y0 x1 y1 ...] ...]` | many polylines of one style in one command (rivers, borders, graph edges): `color`, or `colors` with one color per line, and the shared `width`, `joint`, `cap` and `closed` of `polyline` |
+| `polyline: [[x y] ...]` or `[x0 y0 x1 y1 ...]` | a thick line through the points, without gaps or overlaps at the corners: `color`, or `colors` with one colour per point (blended along each segment), `width` (default 2), `joint` (`miter`, the default, `round` or `bevel`; a miter longer than 4 half widths becomes a bevel), `cap` at the two ends (`butt`, the default, `square` or `round`), `closed: true` (joins the last point back to the first, no caps). See below |
+| `polylines: [[x0 y0 x1 y1 ...] ...]` | many polylines of one style in one command (rivers, borders, graph edges): `color`, or `colors` with one colour per line, and the shared `width`, `joint`, `cap` and `closed` of `polyline` |
 | `text: "..."` | `x`, `y` (top left), `size` (multiples of the 8px font, default 2), `color`, `align` (`left`/`center`/`right`), `font` (see [Text and fonts](drawing.md#text-and-fonts)), `features: ["liga" "-kern"]` (OpenType features for a TTF font), `outline: [width color]`, `shadow: [dx dy color]`, `bold`, `italic` (see [Text and fonts](drawing.md#text-and-fonts)) |
 | `sprite: name` | loads `assets/<name>.png`; `x`, `y`, `w`, `h`, `rot`, `color` (tint and alpha), `region`, `flip-x`, `flip-y`, `pivot` (see [Sprite sheets](drawing.md#sprite-sheets)); `fit: true` fits the image (or region) inside `w` x `h` keeping its shape, centred, with `x` `y` the box's top left; `filter: nearest\|linear` overrides the game's `config` filter (see [Sprite sheets](drawing.md#sprite-sheets)); `normal: name` gives it a normal map for [2D lights](drawing.md#normal-maps); `slice: [l t r b]` (+ `slice-mode: tile`) and `repeat: true \| x \| y` (+ `offset: [u v]`), see [Nine-slice and repeating sprites](drawing.md#nine-slice-and-repeating-sprites) |
 | `sprites: [x y w h ...]` | many copies of one image in one command (4 numbers each, placed like a plain `sprite`): `sprite` (the image name), `color` or `colors` (one per sprite), `rot` or `rots`, `region` or `regions`, and shared `pivot`, `flip-x`, `flip-y`, `filter`, `normal`. No `fit`, `slice` or `repeat`. For particles, bullets, crowds |

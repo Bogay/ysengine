@@ -50,7 +50,7 @@ each, 4-core cloud box, median per tick):
 
 The batch cuts the view part by about 75% on desktop and about half in the
 browser. `particle-view` draws one batch per emitter; there the per-particle
-color and size math costs more than the maps did, so sparks gains only 5-10%.
+colour and size math costs more than the maps did, so sparks gains only 5-10%.
 
 Particle files (`{particles: name, t, seed, x, y}`) skip YS altogether: the
 engine works each particle out in Rust from its age, so the state and the view
