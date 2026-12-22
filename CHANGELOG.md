@@ -11,6 +11,11 @@ section.
 
 ## Unreleased
 
+- **Games in windows keep their saves across visits in the browser.** A launched game's save
+  slots, `user://` files and secrets now live in the page's private storage, keyed by its verified
+  signer and `id` (else its hash) with the desktop's rules: the first signing key is kept and a
+  version may only go up. `game.hosts.windows.keptGames()` and `forget(folder)` list and remove
+  them from a launcher's page (docs/frame.md).
 - **Games in windows in the browser.** `launch` (`game` `open` with `"display" "window"`) now works
   on a page: the game package runs in a sandboxed frame over the page, under a strip with its
   name, its signer and a Close button, and reports in `input.games` as on the desktop. `host-send`,

@@ -11,7 +11,10 @@
 //   - send reaches it, its to-host messages come back, state answers;
 //   - pause, play, the strip's Close button and the close effect work;
 //   - what it saves is kept for the next window of the same game, and not
-//     for another game;
+//     for another game, and is still there on another visit (a reload);
+//   - the page lists the games that keep something and removes one's
+//     storage, and a signed game with another key or an older version
+//     doesn't get it;
 //   - the same game in a second window answers "already";
 //   - open is dropped unless allowed;
 //   - messages a broken frame could send (a path out of user://, a bad slot
@@ -159,7 +162,7 @@ try {
   check('and says it is unsigned', await shell('w').locator('.signer').textContent(), 'unsigned');
   await until('the frame started', async () => (await win('w', (w) => !!w.port)));
   const inside = p.frames().find((f) => f.url().endsWith('/web/frame.html'));
-  await inside.waitForFunction(() => globalThis.game?.hasState, null, { timeout: 120000 });
+  await inside.waitForFunction(() => globalThis.game?.hasState, null, { timeout: 30000 }).catch(async (e) => { console.log(logs.slice(-15).join('\n'), await inside.evaluate(() => document.getElementById('status').textContent)); throw e; });
   check('its origin is opaque', await inside.evaluate(() => origin), 'null');
 
   await send('w', { 'to-host': { hello: 'hub' } }, { save: { coins: 7 }, slot: 'main' }, { open: 'https://example.com/' });
@@ -247,6 +250,39 @@ try {
   const tab = await popup;
   await tab?.waitForURL('https://example.com/**').catch(() => {});
   check('with "open" allowed, the launcher opens the address', tab?.url() ?? null, 'https://example.com/');
+
+  // ---- another visit: what the games kept is still there
+  await p.evaluate(async () => { for (const w of window.game.hosts.windows.windows.values()) await w.kept.settled(); });
+  await p.reload();
+  await p.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
+  await until('both packages come again', (s) => s?.answers?.world?.ok && s?.answers?.sworld?.ok);
+  await open('w', world);
+  await until('it runs after a reload', (s) => s?.games?.w?.status === 'running');
+  await until('its frame started after a reload', async () => (await win('w', (w) => !!w.port)));
+  check('its user:// file is still kept', await win('w', (w) => w.kept.user.get('notes/a.txt')), 'hi');
+  await sleep(1500);
+  await tell({ game: 'state', id: 'w' });
+  s = await until('its saves after a reload', (s) => s?.states?.w?.saves?.main);
+  check('on another visit the game starts with its saves', s.states.w.saves?.main, { coins: 7 });
+  const kept = await p.evaluate(() => window.game.hosts.windows.keptGames());
+  check('the page lists the games that keep something', kept.map((k) => [k.title, k.signer, k.saves]).sort(), [['Packed world', null, 1], ['Signed world', 'did:web:example.org', 0]]);
+  const mine = kept.find((k) => k.title === 'Packed world').folder;
+  check("a running game's storage is not removed", await p.evaluate((f) => window.game.hosts.windows.forget(f), mine), false);
+  await tell({ game: 'close', id: 'w' });
+  await until('closed', (s) => !s?.games?.w);
+  check('a closed one is', await p.evaluate((f) => window.game.hosts.windows.forget(f), mine), true);
+  check('and is gone from the list', (await p.evaluate(() => window.game.hosts.windows.keptGames())).map((k) => k.title), ['Signed world']);
+  // A signed game whose key changed, or an older version, doesn't get the storage.
+  const pinned = await p.evaluate(async (hash) => {
+    const ws = window.game.hosts.windows;
+    const sig = window.game.keptGames.get(hash).answer.signature;
+    const who = `signer ${sig.did} id ${sig.id}`;
+    const why = async (s) => { try { await ws.store.open(who, s); return null; } catch (e) { return e.message; } };
+    return [await why({ ...sig, key: 'another-key' }), await why({ ...sig, version: '0.9.0' }), await why({ ...sig, version: '1.1.0' })];
+  }, sworld);
+  check('another key gets no saves', /signed with another key now/.test(pinned[0] ?? ''));
+  check('an older version gets none', /older than 1\.0\.0/.test(pinned[1] ?? ''));
+  check('a newer version does', pinned[2], null);
   if (failed) console.log(logs.slice(-25).join('\n'));
 } finally {
   await browser.close();

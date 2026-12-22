@@ -20,6 +20,7 @@
 
 import { loadEngine } from './wasm.js';
 import { checkNotify, Notifier } from './notify.js';
+import { OpfsStore, folderName } from './window-store.js';
 
 /** Limits on what a game in a window keeps and says (docs/frame.md). */
 export const LIMITS = {
@@ -59,19 +60,8 @@ export function userPath(p) {
   return parts.some((s) => !s || s === '.' || s === '..') ? null : p;
 }
 
-/** What games in windows keep, by who they are (`signer <did> id <id>` for a
- *  verified signature, else `hash <hash>`, as crates/gay/src/sandbox_storage.rs
- *  keys it): save slots, user:// files and secrets. This one lasts as long as
- *  the page; one that stays across visits takes its place. */
-export class MemoryStore {
-  constructor() { this.games = new Map(); }
-  /** @returns {Promise<{saves: Record<string, any>, user: Map<string, string | Uint8Array>, secrets: Record<string, string>}>} */
-  async open(who) {
-    if (!this.games.has(who)) this.games.set(who, { saves: {}, user: new Map(), secrets: {} });
-    return this.games.get(who);
-  }
-}
-const pageStore = new MemoryStore();
+/** Where games in windows keep things, for every game on the page (web/window-store.js). */
+let pageStore = null;
 
 const sizeOf = (v) => (typeof v === 'string' ? v.length : v.byteLength);
 
@@ -219,10 +209,11 @@ class FrameWindow {
   save(m, log) {
     const saves = this.kept.saves;
     if (typeof m.slot !== 'string' || !SLOT.test(m.slot)) { log('a save dropped: not a slot name'); return; }
-    if (m.data == null) { delete saves[m.slot]; return; }
+    if (m.data == null) { delete saves[m.slot]; this.kept.savesChanged(); return; }
     if (jsonBytes(m.data) > LIMITS.saveBytes) { log(`save ${m.slot} dropped: more than ${LIMITS.saveBytes >> 20} MB`); return; }
     if (!(m.slot in saves) && Object.keys(saves).length >= LIMITS.saves) { log(`save ${m.slot} dropped: more than ${LIMITS.saves} slots`); return; }
     saves[m.slot] = m.data;
+    this.kept.savesChanged();
   }
 
   user(m, log) {
@@ -238,15 +229,23 @@ class FrameWindow {
         if (total > LIMITS.userBytes) { log(`user://${path} dropped: more than ${LIMITS.userBytes >> 20} MB in user://`); return; }
         if (!files.has(path) && files.size >= LIMITS.userFiles) { log(`user://${path} dropped: more than ${LIMITS.userFiles} files`); return; }
         files.set(path, m.data);
+        this.kept.userChanged(path);
         break;
       }
-      case 'remove': for (const k of under(path)) files.delete(k); break;
+      case 'remove': {
+        const gone = under(path);
+        for (const k of gone) files.delete(k);
+        this.kept.userChanged(path, gone);
+        break;
+      }
       case 'rename': {
         const to = userPath(m.to);
         if (!to) { log('a user:// rename dropped: not a path inside user://'); return; }
         for (const k of under(path)) {
-          files.set(to + k.slice(path.length), files.get(k));
+          const dest = to + k.slice(path.length);
+          files.set(dest, files.get(k));
           files.delete(k);
+          this.kept.userChanged(dest, [k]);
         }
         break;
       }
@@ -261,8 +260,9 @@ class FrameWindow {
     if (r.error) { log(`a secret dropped: ${r.error}`); return; }
     const secrets = this.kept.secrets;
     if (r.value == null) delete secrets[r.name];
-    else if (!(r.name in secrets) && Object.keys(secrets).length >= r.most) log(`a secret dropped: more than ${r.most}`);
+    else if (!(r.name in secrets) && Object.keys(secrets).length >= r.most) { log(`a secret dropped: more than ${r.most}`); return; }
     else secrets[r.name] = r.value;
+    this.kept.secretChanged(r.name, r.most);
   }
 
   notify(effect, log) {
@@ -290,13 +290,19 @@ class FrameWindow {
 
 /** A game's windows, by id (web/host.js Hosts hands `game` effects on). */
 export class Windows {
-  /** @param {any} parent the engine.js Game that opens them @param {{store?: MemoryStore, doc?: Document}} [opts] */
-  constructor(parent, { store = pageStore, doc = globalThis.document } = {}) {
+  /** @param {any} parent the engine.js Game that opens them @param {{store?: any, doc?: Document}} [opts] */
+  constructor(parent, { store = null, doc = globalThis.document } = {}) {
     this.parent = parent;
-    this.store = store;
+    this.given = store;
     this.doc = doc;
     this.windows = new Map();
     this.engine = null;
+  }
+
+  /** Where the games keep things: made when the first one opens (a page
+   *  that opens none touches no storage). */
+  get store() {
+    return this.given ?? (pageStore ??= new OpfsStore({ log: (t) => console.log(`[launch] ${t}`) }));
   }
 
   /** Is this effect for a window: an open with "display" "window", or
@@ -363,6 +369,14 @@ export class Windows {
     }
   }
 
+  /** The games that keep something on this page's origin, and the removal
+   *  of one's (not while it runs in a window): web/window-store.js. */
+  keptGames() { return this.store.list(); }
+  async forget(folder) {
+    for (const w of this.windows.values()) if (w.running() && await folderName(w.who) === folder) return false;
+    return this.store.remove(folder);
+  }
+
   async open(w, e) {
     const p = this.parent;
     if (p.box) throw new Error('game open: a sandboxed game can\'t open games in windows');
@@ -382,9 +396,10 @@ export class Windows {
       w.error = `it already runs in the window ${JSON.stringify(other[0])}`;
       return;
     }
-    Object.assign(w, { who, hash: e.pack, rules, kept: await this.store.open(who) });
     const title = kept.answer?.game?.title;
     w.title = typeof title === 'string' && title ? title.slice(0, 80) : w.id;
+    // Throws when a signed game's key or version doesn't follow what was kept.
+    Object.assign(w, { who, hash: e.pack, rules, kept: await this.store.open(who, sig, { title: w.title, secrets: rules.secrets }) });
     w.show(this.doc, w.title, sig, {
       op: 'start',
       files: Object.fromEntries(kept.files),

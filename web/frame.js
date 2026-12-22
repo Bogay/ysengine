@@ -54,6 +54,8 @@ const post = (msg) => port.postMessage(msg);
 /** @type {SandboxedGame | null} */
 let game = null;
 let closed = false;
+// The game's loop runs: until then it is starting, however long its files take to load.
+let running = false;
 
 async function start(m) {
   const files = new Map();
@@ -114,6 +116,7 @@ async function start(m) {
   }
   say('');
   post({ op: 'started', title: game.config.title ?? null, width: game.config.width ?? null, height: game.config.height ?? null });
+  running = true;
   game.run().catch((e) => fail(e));
   canvas.focus();
 }
@@ -126,7 +129,7 @@ function fail(e) {
 
 function beat() {
   if (closed) return;
-  const status = !game ? 'starting' : game.error ? 'failed' : !game.running ? 'exited' : game.paused ? 'paused' : 'running';
+  const status = game?.error ? 'failed' : !running ? 'starting' : !game.running ? 'exited' : game.paused ? 'paused' : 'running';
   post({ op: 'beat', tick: game?.tick ?? 0, status, error: game?.error ?? null });
 }
 
