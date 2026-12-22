@@ -69,15 +69,14 @@ the messages (nested lists are flattened, so a helper can return several).
 | `test-net-run(state ticks)` | the state after one online update per entry of `ticks` |
 | `test-net-guess(opts)` | the guess `netcode: rollback` makes for a player whose input has not arrived (held keys stay, edges go), as opts: `test-net-step(s [{} test-net-guess({"pressed" ["space"]})])` |
 
-Any other key in `opts` goes into the input as given, so an answer to an `http` request
-comes in the way the engine delivers it (see [http](prelude/http.md)):
-`test-step(s {"http" {"top" {"ok" true "status" 200 "body" [...]}}})` passes it to `update`
-as `input.http`, and `{"ok" false "status" 0 "error" "connection refused"}` is a failed
-request. `examples/games/leaderboard/tests/board.ys` does this. A `shot --input` recording keeps
-the answers it recorded the same way (a replay never sends requests, and `shot` runs
-faster than real time, so a live answer would not arrive). A plugin's source answers the same way, in `input.sources`
-(see [source](prelude/source.md)): `test-step(s {"sources" {"cpu" {"ok" true "value" {...}}}})`;
-`test` never calls a source.
+Any other key in `opts` goes into the input as given, so an answer to an `http` request comes in the
+way the engine delivers it (see [http](prelude/http.md)): `test-step(s {"http" {"top" {"ok" true
+"status" 200 "body" [...]}}})` passes it to `update` as `input.http`, and `{"ok" false "status" 0
+"error" "connection refused"}` is a failed request. `examples/games/leaderboard/tests/board.ys` does
+this. A `shot --input` recording keeps the answers it recorded the same way (a replay never sends
+requests, and `shot` runs faster than real time, so a live answer would not arrive). A plugin's
+source answers the same way, in `input.sources` (see [source](prelude/source.md)): `test-step(s
+{"sources" {"cpu" {"ok" true "value" {...}}}})`; `test` never calls a source.
 
 Write `{}` for "no input": `test-step(s {})`. In YS code mode a bare `{}` as a
 whole value is read as YAML, so use `hash-map()` there.
@@ -137,10 +136,10 @@ gay shot examples/games/ledge --input out/jump.jsonl --out out/jump.png --state 
 `--state`, the final state as JSON, so a script can compare it with what it expects. `replay`
 shows the same recording in a window, and `movie` makes a GIF or video of it.
 
-A recording is a jsonl file: the first line is a header with the `seed` (it may also carry
-`saves`, `net`, `scenes`, `runtime`, `locales`), and each further line is one tick's input
-map, the one `update` gets (see [`update(state input)`](game-api.md#updatestate-input)). Numbers and keys not written are filled in
-(`dt`, `tick`), so a hand-written recording can be short:
+A recording is a jsonl file: the first line is a header with the `seed` (it may also carry `saves`,
+`net`, `scenes`, `runtime`, `locales`), and each further line is one tick's input map, the one
+`update` gets (see [`update(state input)`](game-api.md#updatestate-input)). Numbers and keys not
+written are filled in (`dt`, `tick`), so a hand-written recording can be short:
 
 ```text
 {"seed": 7}

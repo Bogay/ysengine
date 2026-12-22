@@ -125,7 +125,8 @@ Events, in order:
 - a `task-call`'s name, with `"data"` when it has some;
 - a `task-await`'s `as` (or id), with `"answer"`;
 - `"done"` when a task ends (it is then removed);
-- `"failed"`, with `"answer"`, when an await's answer wasn't ok and it had no `or` steps (the task is then removed).
+- `"failed"`, with `"answer"`, when an await's answer wasn't ok and it had no `or` steps (the task
+  is then removed).
 
 ## Determinism
 

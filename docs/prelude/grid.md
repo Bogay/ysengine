@@ -34,8 +34,8 @@ seen =: grid-fov(g [1 1] 8 \(_ == "#"))           # what the player at [1 1] see
 | `grid-line(a b)` | The cells on the straight line from `a` to `b`, both included (Bresenham); coordinates are cut to whole numbers. Aiming, line of sight, drawing walls. |
 | `grid-fov(g c r opaque?)` | The cells seen from `c` within radius `r`, where `opaque?` is true for values that block sight (walls, which are seen themselves). Rays go to every cell on the square around `c`. For fog of war in roguelikes. |
 
-`tilemap-line-clear?` in the [path](tilemap.md#paths-in-world-points) module answers "can a see b" for one pair, and
-`grid-path` there finds the shortest path between two cells.
+`tilemap-line-clear?` in the [path](tilemap.md#paths-in-world-points) module answers "can a see b"
+for one pair, and `grid-path` there finds the shortest path between two cells.
 
 ## Puzzles
 

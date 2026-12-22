@@ -1,7 +1,8 @@
 # Commands and dev tools
 
-Everything the `gay` command (package gay-engine) does, the dev tools in a game's window, playing online and in a
-browser, and what happens when a game fails. The game API itself is in [game-api.md](game-api.md).
+Everything the `gay` command (package gay-engine) does, the dev tools in a game's window, playing
+online and in a browser, and what happens when a game fails. The game API itself is in
+[game-api.md](game-api.md).
 
 ## Commands
 
@@ -51,21 +52,22 @@ In a `run` or `replay` window:
   second, the draw-command count, a graph of the last 600 ticks' times (a line at one
   tick's budget, spikes in red; see docs/performance.md) and the current state,
   pretty-printed (PgUp/PgDn scroll it).
-- **F2** pauses. The engine keeps the last 600 states (10 seconds at 60 ticks per second,
-  or 600 turns), fewer when they hold more than about 64 MB together. While paused, Left/Right step back and forward through them (Shift: 10 at
-  a time, Home/End: oldest and newest, `[`/`]`: the previous/next spike, marked red on the
-  timeline) and Up/Down scroll the state view. F2 again resumes
-  from the state on screen; the states after it are dropped. Pausing, editing `main.ys`
-  and resuming is a good way to try a fix on the moment that went wrong.
+- **F2** pauses. The engine keeps the last 600 states (10 seconds at 60 ticks per second, or 600
+  turns), fewer when they hold more than about 64 MB together. While paused, Left/Right step back
+  and forward through them (Shift: 10 at a time, Home/End: oldest and newest, `[`/`]`: the
+  previous/next spike, marked red on the timeline) and Up/Down scroll the state view. F2 again
+  resumes from the state on screen; the states after it are dropped. Pausing, editing `main.ys` and
+  resuming is a good way to try a fix on the moment that went wrong.
 
 Recordings stay replayable: with `--record`, resuming from an earlier state cuts the file back
 to that state, and in `replay` the inputs after it are played again. Save slots are not rewound.
 
 ## Remote debugging
 
-To debug a game on another machine on the same network (a Steam Deck, a second PC), a game
-on your PC listens for it (the `listen` game effect, [host](prelude/host.md#games-on-another-device))
-and shows an address with a token it made when it started listening (listening again makes a new one). Run the game on the other machine with it:
+To debug a game on another machine on the same network (a Steam Deck, a second PC), a game on your
+PC listens for it (the `listen` game effect, [host](prelude/host.md#games-on-another-device)) and
+shows an address with a token it made when it started listening (listening again makes a new one).
+Run the game on the other machine with it:
 
 ```bash
 gay run examples/games/pong --remote ws://192.168.1.20:7781/?token=abcd2345efgh
@@ -91,21 +93,18 @@ gay run examples/games/pong --relay ws://localhost:7878     # or pick a room in 
 # in a browser: web/play.html?relay=ws://localhost:7878#pong
 ```
 
-Every machine runs the same game on the same inputs (lockstep): `update` gets
-`input.players`, every player's input in player order, and `init` gets `env.net`
-(`{"me" 0 "players" 2}`). The relay only forwards inputs; it never runs a game.
-Messages are KYAML maps (strict flow-style YAML; JSON works too, see multiplayer.md). Native and browser players can share a room.
-The [net](prelude/net.md) prelude module reads it all, and the same game
-still runs alone. With `--relay` (or `relay:` in `config()`), the game starts in
-the relay's lobby instead: the [lobby](prelude/lobby.md) prelude module has a
-ready-made room browser built with the ui widgets, and `examples/games/pong` uses it.
-A player who drops out mid-match (lost network, closed window or tab) has 30
-seconds to come back: the engine reconnects by itself, and starting it again
-with the same `--net` URL (or reloading the page) takes the seat back and
-replays the match up to now. See [Rejoining](multiplayer.md#rejoining).
-See [multiplayer.md](multiplayer.md), and
-[cloudflare.md](cloudflare.md) to run the relay on Cloudflare Workers
-and host the game on Cloudflare Pages.
+Every machine runs the same game on the same inputs (lockstep): `update` gets `input.players`, every
+player's input in player order, and `init` gets `env.net` (`{"me" 0 "players" 2}`). The relay only
+forwards inputs; it never runs a game. Messages are KYAML maps (strict flow-style YAML; JSON works
+too, see multiplayer.md). Native and browser players can share a room. The [net](prelude/net.md)
+prelude module reads it all, and the same game still runs alone. With `--relay` (or `relay:` in
+`config()`), the game starts in the relay's lobby instead: the [lobby](prelude/lobby.md) prelude
+module has a ready-made room browser built with the ui widgets, and `examples/games/pong` uses it. A
+player who drops out mid-match (lost network, closed window or tab) has 30 seconds to come back: the
+engine reconnects by itself, and starting it again with the same `--net` URL (or reloading the page)
+takes the seat back and replays the match up to now. See [Rejoining](multiplayer.md#rejoining). See
+[multiplayer.md](multiplayer.md), and [cloudflare.md](cloudflare.md) to run the relay on Cloudflare
+Workers and host the game on Cloudflare Pages.
 
 ## In the browser
 
@@ -113,16 +112,15 @@ and host the game on Cloudflare Pages.
 scripts/build-web.sh && python3 web/serve.py   # open http://localhost:8000/web/edit.html#pong
 ```
 
-The browser engine runs the same games, on ysc built to wasm, in any current browser: it
-draws with the engine's own wgpu renderer on WebGPU or WebGL2 (a browser with neither
-gets a message saying so instead of the game), plays sound with WebAudio, saves to `localStorage` and plays
-online with desktop players. Three pages: `web/edit.html` (the studio: the
-[scene editor](editor.md) as a whole page, with its Code tool, Console and Log, and a
-**Games** dialog that opens the other games, your copies of them, a folder by URL or a zip,
-and downloads the open one as a zip), `web/sketch.html` (the sketch, below) and `web/play.html` (the player alone, what `bundle --web`
-ships). A game's other windows open as
-popups or as frames on the page; `?windows=desk` or `?windows=popup` picks one (see
-[Windows](game-api.md#windows)).
+The browser engine runs the same games, on ysc built to wasm, in any current browser: it draws with
+the engine's own wgpu renderer on WebGPU or WebGL2 (a browser with neither gets a message saying so
+instead of the game), plays sound with WebAudio, saves to `localStorage` and plays online with
+desktop players. Three pages: `web/edit.html` (the studio: the [scene editor](editor.md) as a whole
+page, with its Code tool, Console and Log, and a **Games** dialog that opens the other games, your
+copies of them, a folder by URL or a zip, and downloads the open one as a zip), `web/sketch.html`
+(the sketch, below) and `web/play.html` (the player alone, what `bundle --web` ships). A game's
+other windows open as popups or as frames on the page; `?windows=desk` or `?windows=popup` picks one
+(see [Windows](game-api.md#windows)).
 
 `scripts/build-web.sh` (`just web`) builds the engine's wasm module (ysc and the wgpu renderer
 in one, which every page needs) and the physics (name one, as in `scripts/build-web.sh
@@ -139,23 +137,23 @@ Open the pages through `serve.py` or another web server, not as `file://`. See
 [web/README.md](../web/README.md) for the studio and how the pages work.
 
 **The sketch** (`web/sketch.html`, `examples/sketch/main.ys`) is the small way in, like pyxel's web
-editor: one `main.ys` on the left, the game running on the right. **Run** (F5 or ctrl+enter)
-starts it afresh from the code; with **Live** on, a pause in typing loads the change into the
-running game, keeping its state (after an error it starts afresh). Click the game to play it,
-the code to type again. The code is kept in the browser; **Share** puts it in the address
-(`#code=`, compressed) and copies the link, which opens the same code. **Export** saves
-`main.ys` where you choose. **Assets** adds an image (`.png`) or a sound (`.wav`, `.ogg`, `.mp3`)
-you pick to the game's `assets/`, and the game uses it by name (`sprite: hero`,
-`{"sound" "zap"}`); a file of the same name is replaced. In the browser they are kept with the
-code (IndexedDB); on the desktop they go in `examples/sketch/play/assets/`. **Draw** puts a pixel art editor
-where the code was (the [pixel plugin](plugins/pixel.md), as the editor's Pixel art tool): Save writes
-`assets/<name>.png` (the frames side by side, with an `.atlas.json` naming them `<name>-1` ...) and
-`<name>.pixel.yaml` to open again, and the game draws the new picture at once. **Sound** puts a sound
-effect editor there (the [sfx plugin](plugins/sfx.md), as the editor's Sound effects tool): Save writes
-the effects as numbers to the game's `data/sfx.yaml`, and a game with `requires: [sfx, synth]` makes
-them into sounds with `sfx-sounds(env)` in `init` and plays one by name. It is a GAY Engine game itself (it hosts the game with its code in
-memory: [host](prelude/host.md)), so `gay run examples/sketch` runs it on the desktop too, keeping the
-code in its save slot.
+editor: one `main.ys` on the left, the game running on the right. **Run** (F5 or ctrl+enter) starts
+it afresh from the code; with **Live** on, a pause in typing loads the change into the running game,
+keeping its state (after an error it starts afresh). Click the game to play it, the code to type
+again. The code is kept in the browser; **Share** puts it in the address (`#code=`, compressed) and
+copies the link, which opens the same code. **Export** saves `main.ys` where you choose. **Assets**
+adds an image (`.png`) or a sound (`.wav`, `.ogg`, `.mp3`) you pick to the game's `assets/`, and the
+game uses it by name (`sprite: hero`, `{"sound" "zap"}`); a file of the same name is replaced. In
+the browser they are kept with the code (IndexedDB); on the desktop they go in
+`examples/sketch/play/assets/`. **Draw** puts a pixel art editor where the code was (the [pixel
+plugin](plugins/pixel.md), as the editor's Pixel art tool): Save writes `assets/<name>.png` (the
+frames side by side, with an `.atlas.json` naming them `<name>-1` ...) and `<name>.pixel.yaml` to
+open again, and the game draws the new picture at once. **Sound** puts a sound effect editor there
+(the [sfx plugin](plugins/sfx.md), as the editor's Sound effects tool): Save writes the effects as
+numbers to the game's `data/sfx.yaml`, and a game with `requires: [sfx, synth]` makes them into
+sounds with `sfx-sounds(env)` in `init` and plays one by name. It is a GAY Engine game itself (it
+hosts the game with its code in memory: [host](prelude/host.md)), so `gay run examples/sketch` runs
+it on the desktop too, keeping the code in its save slot.
 
 ## When something goes wrong
 
@@ -165,12 +163,12 @@ code in its save slot.
   to `crash.log` next to its saves in the player's data folder (the path is on the
   screen). The web player page shows a crash screen with
   **Save crash log**.
-- **A crash in the engine** (a Rust panic) doesn't close the window: it shows a crash
-  screen, and `crash.log` (message, place, backtrace, engine and OS) goes next to a
-  bundle's saves in the player's data folder, else in the game's folder (for `edit`, the
-  folder being edited), or the temp folder when that can't be written. `GAY_ENGINE_CRASH_TEST=N` panics at tick N,
-  to try it. Errors before the game runs, like no display or no usable GPU, say what to
-  do and are logged the same way.
+- **A crash in the engine** (a Rust panic) doesn't close the window: it shows a crash screen, and
+  `crash.log` (message, place, backtrace, engine and OS) goes next to a bundle's saves in the
+  player's data folder, else in the game's folder (for `edit`, the folder being edited), or the temp
+  folder when that can't be written. `GAY_ENGINE_CRASH_TEST=N` panics at tick N, to try it. Errors
+  before the game runs, like no display or no usable GPU, say what to do and are logged the same
+  way.
 - **Games can't quit the engine.** `System/exit` and YS's `exit` stop the game with an
   error instead (they would close the editor or a host too); quit with `{"quit" true}`.
 - **An endless loop** stops the game after 5 s (20 s for a load or a hot reload) with

@@ -61,15 +61,13 @@ answer an error, and only `user://` paths take them. Reads work everywhere.
 
 ### The engine's own files: `engine://`
 
-`engine://notices.yaml` is the engine's list of third-party software and
-licences (what `gay licenses --yaml` prints), for a credits screen. It
-is built into the engine, so a `read` works in `run`, `replay`, `shot`, bundles
-and the browser alike, with `"as" "yaml"` giving the data
-(`{"native" {"crates" [{"name" "version" "license" "repository" "files"}] "texts" [{"id" "text"}] "other" [...]} "web" {...}}`;
-a crate's `files` name its licence texts by `text` id; `"engine"` is GAY
-Engine's own name, version, licence and LICENSE text, and `"plugins"` the native
-plugins compiled in) or as text. The [credits package](../plugins/credits.md)
-draws it as a credits screen.
+`engine://notices.yaml` is the engine's list of third-party software and licences (what `gay
+licenses --yaml` prints), for a credits screen. It is built into the engine, so a `read` works in
+`run`, `replay`, `shot`, bundles and the browser alike, with `"as" "yaml"` giving the data
+(`{"native" {"crates" [{"name" "version" "license" "repository" "files"}] "texts" [{"id" "text"}]
+"other" [...]} "web" {...}}`; a crate's `files` name its licence texts by `text` id; `"engine"` is
+GAY Engine's own name, version, licence and LICENSE text, and `"plugins"` the native plugins
+compiled in) or as text. The [credits package](../plugins/credits.md) draws it as a credits screen.
 
 `engine://packages.yaml` lists the [built-in plugins](../plugins.md#built-in-plugins)
 this engine has (what the editor's Assets tool offers): `{"packages" [...]}`,
@@ -227,30 +225,32 @@ A game's files stay in its folder and `user://`, which a player rarely sees (a h
 desktop, the page's private storage in the browser). Three requests reach the player's own files instead, by
 asking them:
 
-- `fs-save-as(id name data)` asks where to save `data`, offering the file name `name`. A string is saved as it
-  is; other data as JSON for a `.json` name, else as YAML (the effect takes `"text"`, `"yaml"` or `"json"` as a
-  write does).
+- `fs-save-as(id name data)` asks where to save `data`, offering the file name `name`. A string is
+  saved as it is; other data as JSON for a `.json` name, else as YAML (the effect takes `"text"`,
+  `"yaml"` or `"json"` as a write does).
 - `fs-offer(id path [name])` hands the player a file the game wrote (`user://exports/board.svg`), to save
   where they choose: an export button.
-- `fs-open-file(id [accept] [as])` asks for a file to open, offering those with the `accept` extensions
-  (`[".yaml" ".yml"]`; any when empty), and reads it `as` text, yaml, json, bytes or image, as `fs-read` does (up to
-  64 MiB). `as` `"file"` reads nothing: the answer is `{"name" n "file" handle "size" bytes}`, and the handle
-  (`fs-file(in id)`) is what `http-upload` and `http-multipart` send, so a picture or a sound the player picks
-  can go to a backend without its bytes passing through the game ([Uploading files](http.md#uploading-files)).
+- `fs-open-file(id [accept] [as])` asks for a file to open, offering those with the `accept`
+  extensions (`[".yaml" ".yml"]`; any when empty), and reads it `as` text, yaml, json, bytes or
+  image, as `fs-read` does (up to 64 MiB). `as` `"file"` reads nothing: the answer is `{"name" n
+  "file" handle "size" bytes}`, and the handle (`fs-file(in id)`) is what `http-upload` and
+  `http-multipart` send, so a picture or a sound the player picks can go to a backend without its
+  bytes passing through the game ([Uploading files](http.md#uploading-files)).
 
-The answer comes in a later input, once the player chose, so the game keeps running (and drawing) while the
-dialog is open, and a turn-based game gets an update for it. Saved: `{"ok" true "name" "board.yaml"}` (the
-file's name only; where the player put it stays theirs). Opened: `{"name" "level.yaml" "data" ...}`. Closed
-without choosing: `{"cancelled" true}` (`fs-cancelled?(in id)`). A bad request (no name, a name with a folder in
-it, a missing file to offer) is answered at once with `{"error" ...}`.
+The answer comes in a later input, once the player chose, so the game keeps running (and drawing)
+while the dialog is open, and a turn-based game gets an update for it. Saved: `{"ok" true "name"
+"board.yaml"}` (the file's name only; where the player put it stays theirs). Opened: `{"name"
+"level.yaml" "data" ...}`. Closed without choosing: `{"cancelled" true}` (`fs-cancelled?(in id)`). A
+bad request (no name, a name with a folder in it, a missing file to offer) is answered at once with
+`{"error" ...}`.
 
 - **Desktop:** the system's own save and open dialogs (rfd; on Linux through the xdg desktop portal, so the
   desktop's own file chooser and no GTK in the engine). Without a portal the dialog can't open, and the answer
   is `{"cancelled" true}`. An engine built without the `dialogs` feature answers `{"error" ...}`.
-- **Browser:** `save-as` and `offer` use the browser's save picker where it has one (Chrome, Edge), else a
-  download of the file. `open-file` shows a file picker. Browsers show a picker only right after a click or key
-  press, so send these from the update that handles one; without it `open-file` answers with an error. A
-  hosted game can't ask.
+- **Browser:** `save-as` and `offer` use the browser's save picker where it has one (Chrome, Edge),
+  else a download of the file. `open-file` shows a file picker. Browsers show a picker only right
+  after a click or key press, so send these from the update that handles one; without it `open-file`
+  answers with an error. A hosted game can't ask.
 - Only a live `run` asks. `replay` brings the recorded answer instead, and `shot` and `test` leave the request
   unanswered (with a note).
 - Scripts and agents can answer for the player: with `GAY_ENGINE_DIALOG=/path/to/file` every desktop dialog

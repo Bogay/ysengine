@@ -240,24 +240,28 @@ sound on a bus other than its default.
 ## Where the music is
 
 `in.music` is `{"name" "waltz" "pos" 3.42 "playing" true}` while a track is set (`play-music`), and
-absent otherwise. `pos` is seconds into the track, after its loop, so a game can time things to the beat (the seconds to the next beat
-of a `bpm` track are `60/bpm - mod(pos, 60/bpm)`).
+absent otherwise. `pos` is seconds into the track, after its loop, so a game can time things to the
+beat (the seconds to the next beat of a `bpm` track are `60/bpm - mod(pos, 60/bpm)`).
 
-`playing` is false while the track has not started: the browser waits for the first click or key press, and a
-file may still be loading. The field is recorded in the input like a key press, so replays and rollback see the
-same values (online games leave it out; see below). With no audio (`--mute`, `replay`, `shot`, no output device, or a build without the `audio` feature)
-`pos` counts the updates' `dt` since the music was set and does not wrap at the loop (the track is not read; a made sound's length is known, so there it wraps, see [Sounds from samples](#sounds-from-samples)).
-On the desktop with a device `pos` is read from the track as the audio thread plays it, which is slightly ahead of
-what comes out of the speakers (the device's buffer). The web build uses the AudioContext's clock. A track
-that crossfades in reports its own `pos`, from 0 at the start of the fade. Online games leave it out of the
-shared input, so there `in.music` is absent: each machine hears its own music.
+`playing` is false while the track has not started: the browser waits for the first click or key
+press, and a file may still be loading. The field is recorded in the input like a key press, so
+replays and rollback see the same values (online games leave it out; see below). With no audio
+(`--mute`, `replay`, `shot`, no output device, or a build without the `audio` feature) `pos` counts
+the updates' `dt` since the music was set and does not wrap at the loop (the track is not read; a
+made sound's length is known, so there it wraps, see [Sounds from samples](#sounds-from-samples)).
+On the desktop with a device `pos` is read from the track as the audio thread plays it, which is
+slightly ahead of what comes out of the speakers (the device's buffer). The web build uses the
+AudioContext's clock. A track that crossfades in reports its own `pos`, from 0 at the start of the
+fade. Online games leave it out of the shared input, so there `in.music` is absent: each machine
+hears its own music.
 
 ## Sounds from samples
 
-`make-sound(name samples [rate])` is `{"sound-make" name "rate" rate "samples" samples}`: it makes a sound from a
-list of samples from -1 to 1 (louder ones are clipped), `rate` a second (44100 by default, 1000 to 192000). After
-it, `play-sound(name)` plays that sound, as a one-shot or a voice with its pitch, pan, volume, fade and loop,
-instead of a file of that name. A game can render its instruments in `init` instead of shipping files:
+`make-sound(name samples [rate])` is `{"sound-make" name "rate" rate "samples" samples}`: it makes a
+sound from a list of samples from -1 to 1 (louder ones are clipped), `rate` a second (44100 by
+default, 1000 to 192000). After it, `play-sound(name)` plays that sound, as a one-shot or a voice
+with its pitch, pan, volume, fade and loop, instead of a file of that name. A game can render its
+instruments in `init` instead of shipping files:
 
 ```yaml
 defn init(env):
@@ -265,21 +269,23 @@ defn init(env):
   fx: hash-map("n" 0) make-sound("beep" mapv(\(clojure::math/sin(_ * 0.0626)) range(4410)))
 ```
 
-`"channels" 2` in the effect makes a stereo sound from interleaved samples (left, right, left, ...). A sound holds
-up to 8,388,608 samples (about three minutes of mono at 44.1 kHz). Making a sound again replaces it for later plays;
-voices already playing it keep the old samples. Make a sound once, when it changes, rather than every update: each
-`sound-make` copies all its samples. A bad one (no samples, a sample that is not a number, an odd number of samples
-for stereo) is reported once and changes nothing. The [synth plugin](../synth.md) (`requires: [synth]`) renders
-effects and notes for it from a few numbers: `make-sound("coin" synth-sfx(synth-preset("coin" 3)))`. Muted runs, `shot` and `replay` print `[sound-make] beep (4410
-samples at 44100 Hz)` the first time a name is made.
+`"channels" 2` in the effect makes a stereo sound from interleaved samples (left, right, left, ...).
+A sound holds up to 8,388,608 samples (about three minutes of mono at 44.1 kHz). Making a sound
+again replaces it for later plays; voices already playing it keep the old samples. Make a sound
+once, when it changes, rather than every update: each `sound-make` copies all its samples. A bad one
+(no samples, a sample that is not a number, an odd number of samples for stereo) is reported once
+and changes nothing. The [synth plugin](../synth.md) (`requires: [synth]`) renders effects and notes
+for it from a few numbers: `make-sound("coin" synth-sfx(synth-preset("coin" 3)))`. Muted runs,
+`shot` and `replay` print `[sound-make] beep (4410 samples at 44100 Hz)` the first time a name is
+made.
 
 ### A made sound as music
 
-`play-music(name)` plays a sound made with `make-sound` of that name, in place of a file (as for `play-sound`),
-looped, with volume, fade, crossfade and stop as for a file. Its length is known from the samples, so
-`in.music.pos` is exact from the first tick and wraps at the loop, with or without an audio device. Render the
-song once, in `init` (which honours `sound-make` but not `music`), and start it from `update`; returning the same
-track every update only keeps its volume:
+`play-music(name)` plays a sound made with `make-sound` of that name, in place of a file (as for
+`play-sound`), looped, with volume, fade, crossfade and stop as for a file. Its length is known from
+the samples, so `in.music.pos` is exact from the first tick and wraps at the loop, with or without
+an audio device. Render the song once, in `init` (which honours `sound-make` but not `music`), and
+start it from `update`; returning the same track every update only keeps its volume:
 
 ```yaml
 defn init(env):
@@ -290,16 +296,17 @@ defn update(s in):
   fx: s play-music("song" 0.6)
 ```
 
-A track keeps the samples it started with: making `"song"` again does not change the music playing, and the new
-samples are used the next time the music starts (after `stop-music`, or another track).
+A track keeps the samples it started with: making `"song"` again does not change the music playing,
+and the new samples are used the next time the music starts (after `stop-music`, or another track).
 
 ## Timing a sound within its tick
 
-A sound starts when the engine carries out its tick's effects, so on its own it is timed to the tick: at 60
-ticks a second up to 16.7 ms late, and the ticks of one frame start theirs together. `"at"` (seconds, 0 to 10)
-times a one-shot, or a new voice, within its tick: `{"sound" "kick" "at" 0.0042}` starts 4.2 ms after the time
-the tick stands for (its nominal time, ticks times `dt` since the game started), whenever the frame happened to
-run it. A sequencer works out each step's exact time and passes what is left after its tick:
+A sound starts when the engine carries out its tick's effects, so on its own it is timed to the
+tick: at 60 ticks a second up to 16.7 ms late, and the ticks of one frame start theirs together.
+`"at"` (seconds, 0 to 10) times a one-shot, or a new voice, within its tick: `{"sound" "kick" "at"
+0.0042}` starts 4.2 ms after the time the tick stands for (its nominal time, ticks times `dt` since
+the game started), whenever the frame happened to run it. A sequencer works out each step's exact
+time and passes what is left after its tick:
 
 ```yaml
 defn update(s in):
@@ -309,13 +316,13 @@ defn update(s in):
     =>: s
 ```
 
-Sounds with `"at"` play a fixed 50 ms late, so a tick that runs a little late, or in a burst with others,
-still sounds on time (sounds without it start at once, as before). A tick that runs later than that (a stall,
-a slow frame) plays what is already due at once and leaves the rest on time, so once the game has caught up its
-sounds are back in step with its own clock. Only if ticks stay late for a quarter of a second (the game loop
-dropped time) or the game pauses or restarts is the next one placed 50 ms from then, and the steps after it keep
-their spacing from there. A
-turn-based game (`tick-rate` 0) has no nominal time, so there `"at"` counts from the effect.
+Sounds with `"at"` play a fixed 50 ms late, so a tick that runs a little late, or in a burst with
+others, still sounds on time (sounds without it start at once, as before). A tick that runs later
+than that (a stall, a slow frame) plays what is already due at once and leaves the rest on time, so
+once the game has caught up its sounds are back in step with its own clock. Only if ticks stay late
+for a quarter of a second (the game loop dropped time) or the game pauses or restarts is the next
+one placed 50 ms from then, and the steps after it keep their spacing from there. A turn-based game
+(`tick-rate` 0) has no nominal time, so there `"at"` counts from the effect.
 
 `"at"` times what changes a playing voice the same way, so a note can end, glide or swell on the clock it
 started on:
@@ -331,8 +338,9 @@ started on:
 fx: s stop-sound("lead" 0.04 (s.next - t))
 ```
 
-Without `"at"` they act at once, as do `volume` changes, which go ahead of a steer still to come. With 60 ticks a second and steps 125 ms apart, the
-desktop measured steps exactly 125 ms apart with `"at"`, against 114 and 142 ms without.
+Without `"at"` they act at once, as do `volume` changes, which go ahead of a steer still to come.
+With 60 ticks a second and steps 125 ms apart, the desktop measured steps exactly 125 ms apart with
+`"at"`, against 114 and 142 ms without.
 
 ## Where sound plays
 

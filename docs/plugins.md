@@ -801,27 +801,24 @@ ones you trust. Each `gay edit` says on the terminal which of them
 `pkg` didn't install, or were changed since it did (`gay pkg verify
 --editor` checks them against the lock).
 
-A plugin that defines any of the tool hooks for its own name (the list is at
-the top of `editor/src/25-tools.ys`: `ed-<name>-panel`, `-view-input`,
-`-overlay`, `-edits`, `-camera?`, `-markers?`, `-viewport`, `-layout`,
-`-take-back`, `-ticking?`, `-delete-key`) is a tool: it gets a button in the editor's toolbar
-after the built-in ones. Its `plugin.yaml` picks the button's icon and tooltip
-with `editor: {icon: ruler, tip: "Ruler - measure distances"}` (an icon name
-from `editor/src/24-icons.ys`); without one it gets a generic icon and its
-name. `key: "ctrl+shift+m"` gives the tool a key of its own (a combo as the
-editor's shortcut table writes them), in place of Ctrl+<its place>; the
-tooltip and the Keyboard shortcuts list show it. `editor/plugins/ruler/` is the example (with a manifest): drag
-in the view to measure a distance in game units. The importers are bigger
-ones, each a tool with commands for agents: `editor/plugins/ldtk-import/`
-([LDtk](ldtk.md)), `editor/plugins/aseprite-import/` ([Aseprite](aseprite.md))
-and `editor/plugins/blender-import/` ([Blender](blender.md), which runs
-Blender through the `blender` native plugin's source).
-`editor/plugins/vfx-graph/` ([VFX Graph](editor.md#vfx-graph)) splits the
-view for a node canvas and has its own undo. `editor/plugins/path/`
-([Path tool](editor.md#path-tool)) edits an entity's `path:` and shows the
-hooks below. `editor/plugins/graphs/` ([Graphs](editor.md#graphs)) uses a game
-plugin in the editor (`anim-graph`, in the editor's own `requires`) and keeps
-its files from answers the editor already gets (`ed-graphs-update`).
+A plugin that defines any of the tool hooks for its own name (the list is at the top of
+`editor/src/25-tools.ys`: `ed-<name>-panel`, `-view-input`, `-overlay`, `-edits`, `-camera?`,
+`-markers?`, `-viewport`, `-layout`, `-take-back`, `-ticking?`, `-delete-key`) is a tool: it gets a
+button in the editor's toolbar after the built-in ones. Its `plugin.yaml` picks the button's icon
+and tooltip with `editor: {icon: ruler, tip: "Ruler - measure distances"}` (an icon name from
+`editor/src/24-icons.ys`); without one it gets a generic icon and its name. `key: "ctrl+shift+m"`
+gives the tool a key of its own (a combo as the editor's shortcut table writes them), in place of
+Ctrl+<its place>; the tooltip and the Keyboard shortcuts list show it. `editor/plugins/ruler/` is
+the example (with a manifest): drag in the view to measure a distance in game units. The importers
+are bigger ones, each a tool with commands for agents: `editor/plugins/ldtk-import/`
+([LDtk](ldtk.md)), `editor/plugins/aseprite-import/` ([Aseprite](aseprite.md)) and
+`editor/plugins/blender-import/` ([Blender](blender.md), which runs Blender through the `blender`
+native plugin's source). `editor/plugins/vfx-graph/` ([VFX Graph](editor.md#vfx-graph)) splits the
+view for a node canvas and has its own undo. `editor/plugins/path/` ([Path
+tool](editor.md#path-tool)) edits an entity's `path:` and shows the hooks below.
+`editor/plugins/graphs/` ([Graphs](editor.md#graphs)) uses a game plugin in the editor
+(`anim-graph`, in the editor's own `requires`) and keeps its files from answers the editor already
+gets (`ed-graphs-update`).
 
 ```yaml
 !ys-0

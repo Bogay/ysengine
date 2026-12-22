@@ -1,13 +1,11 @@
 # auth: accounts for gay-server
 
-A gay-server package (not for games): accounts with a name and password, sign-in with
-GitHub or any OpenID Connect provider, linking and unlinking, API tokens, and link codes that let a game sign in. It
-is plain YS in [`plugins/auth/`](../../plugins/auth/) on top of
-[session](session.md) and [rate-limit](rate-limit.md) (which `requires: [auth]` loads
-too), and it ships its own tables
-([`migrations/001-accounts.sql`](../../plugins/auth/migrations/001-accounts.sql), run
-before the app's as `auth/001-accounts.sql`). It works the same on gay-server and on
-Cloudflare Workers.
+A gay-server package (not for games): accounts with a name and password, sign-in with GitHub or any
+OpenID Connect provider, linking and unlinking, API tokens, and link codes that let a game sign in.
+It is plain YS in [`plugins/auth/`](../../plugins/auth/) on top of [session](session.md) and
+[rate-limit](rate-limit.md) (which `requires: [auth]` loads too), and it ships its own tables
+([`migrations/001-accounts.sql`](../../plugins/auth/migrations/001-accounts.sql), run before the
+app's as `auth/001-accounts.sql`). It works the same on gay-server and on Cloudflare Workers.
 
 ```yaml
 # app.yaml
@@ -110,9 +108,9 @@ reused. There is no linking by e-mail address.
 for a settings page, and `auth-unlink(account provider k)` unlinks one, unless it is
 the account's only way in (no password and no other provider).
 
-Providers are data (`AUTH-PROVIDERS`; OpenID Connect ones are below): the authorize, token and user paths, the scope,
-the env variables with the client id and secret, and the base URLs, which come from
-`GITHUB_BASE` (default `https://github.com`) and `GITHUB_API` (default
+Providers are data (`AUTH-PROVIDERS`; OpenID Connect ones are below): the authorize, token and user
+paths, the scope, the env variables with the client id and secret, and the base URLs, which come
+from `GITHUB_BASE` (default `https://github.com`) and `GITHUB_API` (default
 `https://api.github.com`), so tests can point them at a fake.
 
 ### Setting up GitHub

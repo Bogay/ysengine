@@ -5,7 +5,8 @@ Save slots and read-only data files. The code is in
 both to `init` in `env`:
 
 - `env.saves` is every save slot, `{slot: data}`. A slot is any JSON-able value.
-- `env.data` is every `data/<name>.json`, `data/<name>.yaml` and `data/<name>.yml` in the game folder, `{name: data}`.
+- `env.data` is every `data/<name>.json`, `data/<name>.yaml` and `data/<name>.yml` in the game
+  folder, `{name: data}`.
 
 A game saves by returning the `save` effect from `update`. `env.saves` is what
 the slots held when the game started; to read a slot while the game runs (a
