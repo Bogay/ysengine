@@ -1,4 +1,4 @@
-// node web/open-seats.e2e.mjs [--relay ws://HOST:PORT] [--netcode rollback] [--out DIR]
+// node web/open-seats.e2e.mjs [--relay ws://HOST:PORT] [--netcode rollback] [--out DIR] [--core 1]
 //
 // Open seats (#485, docs/multiplayer.md#open-seats) across the desktop and
 // the browser, with examples/games/campfire (`seats: open`):
@@ -19,6 +19,7 @@
 //
 // Needs target/release/gay, web/engine/pkg (scripts/build-web.sh
 // engine), Playwright with Chromium, Xvfb, xdotool and ImageMagick's import.
+// --core 1 runs the browser pages on the game core (play.html?core=1).
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
@@ -28,7 +29,7 @@ import { relayArgs, relayBin } from './relay.mjs';
 
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('..', import.meta.url));
-const opts = { relay: '', netcode: '', out: `${root}out`, timeout: 240 };
+const opts = { relay: '', netcode: '', core: '', out: `${root}out`, timeout: 240 };
 for (let a = process.argv.slice(2); a.length;) {
   const k = a.shift().replace(/^--/, '');
   if (!(k in opts)) { console.error(`unknown option --${k}`); process.exit(2); }
@@ -114,8 +115,9 @@ async function browserPlayer(name) {
   const page = await browser.newPage({ viewport: { width: 700, height: 460 } });
   page.on('console', (m) => { if (/\[net\]|desync|error|joins|left|catching|caught/i.test(m.text())) console.log(`  [${name} browser] ${m.text()}`); });
   page.on('pageerror', (e) => console.log(`  [${name} browser] ${e.message}`));
-  await page.goto(`${base}play.html?net=${encodeURIComponent(room)}&name=${name}${opts.netcode ? `&netcode=${opts.netcode}` : ''}#campfire`);
+  await page.goto(`${base}play.html?net=${encodeURIComponent(room)}&name=${name}${opts.netcode ? `&netcode=${opts.netcode}` : ''}${opts.core ? '&core=1' : ''}#campfire`);
   await page.waitForFunction(() => window.game?.hasState && window.game.net, null, { timeout: 180000 });
+  if (opts.core && !(await page.evaluate(() => !!window.game.core))) throw new Error('the page is not on the game core (?core=1)');
   const status = () => page.evaluate(() => {
     const n = window.game.net;
     return { me: n?.lock.me, tick: n?.lock.next, rollback: !!n?.rollback, matched: n?.check.matched ?? null, catchUp: n?.catchUp, desync: n?.desync ?? null, error: window.game.error ?? null };

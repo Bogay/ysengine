@@ -6,7 +6,9 @@
 //   - a `tick-rate` effect changes the rate the page reads (tickRate);
 //   - a `load` request is known to wait (loadWaiting), and the next update has it;
 //   - init's meshes come out before the first update (takeInitMeshes);
-//   - a clock that is not a number or without end changes nothing.
+//   - a clock that is not a number or without end changes nothing;
+//   - online play's calls: env.net, frames (snap, load, advance, render), hashes,
+//     and a save that waits for its tick to settle.
 // Skipped when web/engine/pkg is not built (scripts/build-web.sh).
 import { existsSync, readFileSync } from 'node:fs';
 import { skip } from './test-skip.mjs';
@@ -93,6 +95,47 @@ defn view(state):
   check('a load from init waits for an input', !g.error() && g.loadWaiting() === true, `${g.error()} ${g.loadWaiting()}`);
   update(g);
   check('the next update has the slot, and nothing waits', JSON.parse(g.state()).got?.main?.gold === 7 && g.loadWaiting() === false, g.state());
+  g.free();
+}
+{
+  // Online play: what the page's lockstep and rollback loops ask of the core.
+  const g = open(`!ys-0
+defn config():
+  =>: hash-map("title" "t" "tick-rate" 60)
+defn init(env):
+  =>: hash-map("n" 0 "me" get(env.net "me") "relay" get(env.lobby "relay") "slots" count(env.saves))
+defn update(state in):
+  n =: state.n + get(first(in.players) "n" 1)
+  =>: fx(assoc(state "n" n) hash-map("save" hash-map("n" n)))
+defn view(state):
+  =>: vector(hash-map("text" str(state.n) "x" 0 "y" 0))
+`, JSON.stringify({ main: { n: 9 } }));
+  g.setOnline(JSON.stringify({ me: 1, players: 2 }), JSON.stringify({ relay: 'r' }), '{}');
+  g.restart(1);
+  const st = () => JSON.parse(g.state());
+  check('online, init sees env.net, env.lobby and no save slots', !g.error() && st().me === 1 && st().relay === 'r' && st().slots === 0, `${g.error()} ${g.state()}`);
+  const advance = (n) => JSON.parse(g.advance(JSON.stringify({ dt: 1 / 60, players: [{ n }, {}] })));
+  check('a frame is kept', g.snap(0) == null);
+  const fx = advance(5);
+  check('advance runs a tick without view', st().n === 5 && g.tick() === 1 && JSON.parse(g.view())[0]?.text === '0', `${g.state()} tick ${g.tick()} view ${g.view()}`);
+  check('advance leaves the save for the settled tick', fx.some((f) => 'save' in f) && JSON.parse(g.takeSaved()).length === 0, JSON.stringify(fx));
+  g.snap(1);
+  const h1 = g.stateHash(1, undefined);
+  advance(2);
+  check('the hash follows the state', typeof h1 === 'number' && g.stateHash(2, undefined) !== h1 && g.frameHash(1, 1, undefined) === h1, `${h1}`);
+  check('a hashed state is kept, and forgotten when asked', JSON.parse(g.hashedState(1))?.n === 5 && (g.stateHash(3, 1), JSON.parse(g.hashedState(1)) == null), g.hashedState(1));
+  check('load goes back to a frame', g.load(1) == null && st().n === 5 && g.tick() === 1, `${g.state()} tick ${g.tick()}`);
+  advance(1);
+  g.render();
+  check('render draws the state the ticks left', st().n === 6 && JSON.parse(g.view())[0]?.text === '6', g.view());
+  const rest = JSON.parse(g.commitSaves(JSON.stringify([...fx, { log: 'x' }])));
+  const saved = JSON.parse(g.takeSaved());
+  check('a settled tick\'s save is carried out, and the others answered', rest.length === 1 && rest[0].log === 'x' && saved.length === 1 && saved[0][1]?.n === 5, `${JSON.stringify(rest)} ${JSON.stringify(saved)}`);
+  g.dropFrames(Float64Array.from([0, 1]));
+  check('a dropped frame is gone', /not kept/.test(g.load(1) ?? ''), String(g.load(1)));
+  g.setOnline(undefined, undefined, JSON.stringify({ main: { n: 9 } }));
+  g.restart(1);
+  check('offline again, init sees its slots and no env.net', st().me == null && st().slots === 1, g.state());
   g.free();
 }
 console.log(failed ? `${failed} failed` : 'the game core stands on its own');

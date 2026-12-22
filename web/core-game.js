@@ -32,6 +32,7 @@
 // Not on the core yet, so not in this mode: online play.
 import { Game, fontList, serverOverrides } from './engine.js';
 import { send } from './http.js';
+import { netEnv } from './net.js';
 import { loadEngine } from './wasm.js';
 import { feedCanvases } from './gpu.js';
 
@@ -69,13 +70,43 @@ function coreRuntime(game) {
   };
 }
 
+/** What engine.js's online play asks of the page's YS runtime
+ *  (`ys.call('engine-hash', ...)` and the rollback calls), answered by the
+ *  game's core: the lobby, lockstep and rollback bookkeeping stay engine.js's
+ *  and web/net.js's, and the game they drive is the core's. Each answers
+ *  `{data}` or `{error}`, as ysc.js does. */
+function coreOnline(game, call) {
+  const why = (error) => (error ? { error } : { data: null });
+  const calls = {
+    'engine-hash': (tick, old) => ({ data: game.core.stateHash(tick, old ?? undefined) ?? null }),
+    'engine-hash-frame': (id, tick, old) => ({ data: game.core.frameHash(id, tick, old ?? undefined) ?? null }),
+    'engine-hashed-state': (tick) => ({ data: JSON.parse(game.core.hashedState(tick)) }),
+    'engine-snap': (id) => why(game.core.snap(id)),
+    'engine-load': (id) => why(game.core.load(id)),
+    'engine-drop-frames': (ids) => { game.core.dropFrames(Float64Array.from(ids)); return { data: null }; },
+    'engine-advance': (input) => game.coreAdvance(input),
+  };
+  return async (name, ...args) => {
+    if (!(name in calls)) return call(name, ...args);
+    if (!game.core) return { error: 'the game is not loaded' };
+    try {
+      const r = calls[name](...args);
+      game.notes();
+      return r;
+    } catch (e) {
+      // A trap in the module (a panic) leaves the game unusable.
+      return { error: `${e?.message ?? e}` };
+    }
+  };
+}
+
 export class CoreGame extends Game {
   /** Without `ys` it is a hosted game (host.js): the core has its runtime. */
   constructor(opts) {
     super(opts);
     if (!opts.ys) this.ys = coreRuntime(this);
     // The page's own runtime runs no game here: the debugger is the core's.
-    else Object.assign(this.ys, coreDebugger(this));
+    else Object.assign(this.ys, coreDebugger(this), { call: coreOnline(this, this.ys.call.bind(this.ys)) });
   }
 
   /** A game this one hosts, for host.js: a core game too. `opts` are
@@ -254,6 +285,11 @@ export class CoreGame extends Game {
   async startNow(seed = this.seed ?? 1) {
     if (!this.core) return;
     if (this.sceneOverrides) this.core.setOverrides(JSON.stringify(this.sceneOverrides));
+    // Online, init sees env.net and no save slots, so every machine starts
+    // the same; with a relay it sees env.lobby (engine.js initEnv).
+    const n = this.net;
+    this.core.setOnline(n ? JSON.stringify(netEnv(n.lock.me, n.lock.players, n.start)) : undefined,
+      this.lobbyEnv ? JSON.stringify(this.lobbyEnv) : undefined, JSON.stringify(n || this.headless ? {} : this.saves()));
     this.core.restart(seed);
     this.error = this.core.error() ?? null;
     if (!this.error) this.started();
@@ -427,6 +463,47 @@ export class CoreGame extends Game {
       this.particlesVersion++;
     }
     this.timedTick(t0);
+  }
+
+  /** engine.js's online loop runs a tick with `step('engine-tick', [input])`
+   *  (lockstep: an update on every player's input) and draws the state that
+   *  rollback's ticks left with `step('engine-redraw')`. */
+  async step(fn, args, what) {
+    if (fn === 'engine-tick') {
+      this.core.setCatchingUp(this.catchingUp());
+      this.coreStep(args[0], performance.now());
+      // The loop counts the tick itself when it ran.
+      if (!this.error) this.tick = this.core.tick() - 1;
+    } else if (fn === 'engine-redraw') {
+      this.core.render();
+      this.notes();
+      this.error = this.core.error() ?? null;
+      this.takeView();
+    } else await super.step(fn, args, what);
+  }
+
+  /** Rollback: one tick without view (engine.js rollbackRun, which sorts
+   *  the effects it answers by kind). The core has applied the ones that
+   *  are part of a frame (physics, tick-rate, locale, video). */
+  coreAdvance(input) {
+    this.core.setNow(performance.now());
+    this.core.setCatchingUp(this.catchingUp());
+    const fx = JSON.parse(this.core.advance(JSON.stringify(input)));
+    const error = this.core.error();
+    if (error) return { error: error.replace(/^update\(\): /, '') };
+    this.followCore();
+    this.syncSecrets();
+    return { data: { fx } };
+  }
+
+  /** A rollback tick's `save` waits until the tick is
+   *  settled (engine.js rollbackSettle), and then it is the core's to carry
+   *  out, as the ones an update makes are. */
+  effect(fx) {
+    if (!this.net?.rollback || !this.core || !('save' in fx || '_save' in fx)) return super.effect(fx);
+    for (const f of JSON.parse(this.core.commitSaves(JSON.stringify([fx])))) super.effect(f);
+    this.keepSaved();
+    this.sendHttp();
   }
 
   /** The core's update on `input`, and what it left for the page. False
