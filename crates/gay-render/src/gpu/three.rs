@@ -131,7 +131,7 @@ impl Gpu {
             });
             let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("shadow"), entries: &[uniform] });
             let shadow_pipe = shadow_pipeline(device, &shadow_layout);
-            let no_shadow = shadow_texture(device, 1);
+            let no_shadow = shadow_texture(device, [1, 1]);
             let shadow_samp = device.create_sampler(&wgpu::SamplerDescriptor {
                 label: Some("shadow"),
                 mag_filter: wgpu::FilterMode::Linear,
@@ -188,9 +188,11 @@ impl Gpu {
     /// all built the first time a frame draws in 3D (and again after the
     /// shaders change), not when a draw first uses one, so a shader's first
     /// draw later on doesn't stall the frame it appears in.
+    /// `shadow` is the size of the biggest shadow map the frame's scenes ask
+    /// for, and the most cascades.
     /// `culled` lists the (shader, blend index, cull) of the frame's draws
     /// that leave faces out: their pipelines are made here, once.
-    pub(super) fn prepare_3d(&mut self, target_size: (u32, u32), shadow_size: Option<u32>, culled: &[(Option<u32>, usize, draw::Cull)]) {
+    pub(super) fn prepare_3d(&mut self, target_size: (u32, u32), shadow: Option<(u32, usize)>, culled: &[(Option<u32>, usize, draw::Cull)]) {
         let device = self.device.clone();
         let format = self.draw_format;
         let mut sources: Vec<(u32, String, bool, bool)> = self
@@ -236,12 +238,15 @@ impl Gpu {
             });
             three.depth = Some((tex.create_view(&Default::default()), target_size));
         }
-        // The shadow map, as big as the biggest a scene asks for (kept, so a
-        // game that turns shadows off and on doesn't remake it).
-        if let Some(n) = shadow_size
-            && three.shadow.as_ref().is_none_or(|s| s.1 < n)
-        {
-            three.shadow = Some((shadow_texture(&device, n), n));
+        // The shadow maps, as big as the biggest a scene asks for (kept, so a
+        // game that turns shadows off and on doesn't remake them).
+        if let Some((size, n)) = shadow {
+            let grid = cascade_grid(n);
+            let size = size.min(device.limits().max_texture_dimension_2d / grid[0]);
+            if three.shadow.as_ref().is_none_or(|s| s.size < size || s.grid[0] < grid[0] || s.grid[1] < grid[1]) {
+                let view = shadow_texture(&device, [size * grid[0], size * grid[1]]);
+                three.shadow = Some(SunMaps { view, size, grid });
+            }
         }
     }
 
@@ -409,17 +414,22 @@ impl Gpu {
         });
         let three = self.three.as_ref().unwrap();
         let mut sun_map = &three.no_shadow;
-        if let (Some(sh), Some((map, size)), false) = (l.shadows, &three.shadow, scene.face_shade) {
-            let sh = crate::mesh::Shadows { size: *size, ..sh };
-            let (lvp, texel, range) = crate::mesh::sun_shadow_view(&scene.camera, scene.aspect(logical), l.dir, &sh);
+        if let (Some(sh), Some(maps), false) = (l.shadows, &three.shadow, scene.face_shade) {
+            let sh = crate::mesh::Shadows { size: maps.size, ..sh };
+            let views = crate::mesh::sun_shadow_views(&scene.camera, scene.aspect(logical), l.dir, &sh);
             let at = U3_FLOATS - U3_DEPTH - U3_SKY - U3_SHADOW;
-            u[at..at + 16].copy_from_slice(&lvp);
-            // Depth bias and normal offset of a texel and a half: no acne on lit faces,
-            // and shadows that still meet what casts them.
-            u[at + 16..at + 20].copy_from_slice(&[1.0, 1.0 / *size as f32, sh.soft, 1.5 * texel / range]);
-            u[at + 20] = 1.5 * texel;
-            self.draw_shadow(enc, three, map, &lvp, scene, &warps);
-            sun_map = map;
+            let (tiles, tail) = (at + 16 * crate::mesh::MAX_CASCADES, at + 20 * crate::mesh::MAX_CASCADES);
+            let [cols, rows] = maps.grid.map(|n| n as f32);
+            for (i, v) in views.iter().enumerate() {
+                u[at + 16 * i..at + 16 * i + 16].copy_from_slice(&v.vp);
+                // Depth bias and normal offset of a texel and a half: no acne on lit faces,
+                // and shadows that still meet what casts them.
+                let [x, y] = [i as u32 % maps.grid[0], i as u32 / maps.grid[0]];
+                u[tiles + 4 * i..tiles + 4 * i + 4].copy_from_slice(&[x as f32 / cols, y as f32 / rows, 1.5 * v.texel / v.range, 1.5 * v.texel]);
+            }
+            u[tail..tail + 6].copy_from_slice(&[views.len() as f32, 1.0 / maps.size as f32, sh.soft, 0.0, 1.0 / cols, 1.0 / rows]);
+            self.draw_shadow(enc, three, maps, &views, scene, &warps);
+            sun_map = &maps.view;
         }
         let uniform = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("3d"),
@@ -586,39 +596,45 @@ impl Gpu {
         !self.depth_shaders.is_empty() && scene.draws.iter().any(|d| d.shader.as_ref().is_some_and(|s| self.depth_shaders.contains(&s.0)))
     }
 
-    /// Draw what casts the sun's shadow into its map: the opaque, lit meshes (not
-    /// billboards, ribbons, glows, see-through or vertex-moving ones) that reach the
-    /// map's view, all of them, not only those the camera sees (but only the
+    /// Draw what casts the sun's shadow into its maps, one tile a view: the opaque, lit
+    /// meshes (not billboards, ribbons, glows, see-through or vertex-moving ones) that
+    /// reach the map's view, all of them, not only those the camera sees (but only the
     /// `lod` band the camera is in).
-    pub(super) fn draw_shadow(&self, enc: &mut wgpu::CommandEncoder, three: &Three, map: &wgpu::TextureView, lvp: &crate::mesh::Mat4, scene: &draw::Scene3d, warps: &dyn Fn(&draw::Draw3d) -> bool) {
-        // (mesh, part), and where it is drawn.
-        type Caster = ((u32, Option<[u32; 2]>), Instance);
-        let mut casters: Vec<Caster> = Vec::new();
-        for d in scene.draws.iter().filter(|d| d.in_band(scene.camera.pos)) {
+    fn draw_shadow(&self, enc: &mut wgpu::CommandEncoder, three: &Three, maps: &SunMaps, views: &[crate::mesh::SunView], scene: &draw::Scene3d, warps: &dyn Fn(&draw::Draw3d) -> bool) {
+        let casts = |d: &&draw::Draw3d| {
             let self_lit = d.shader.as_ref().is_some_and(|s| self.sun_shaders.contains(&s.0));
-            if d.billboard.is_some() || d.ribbon.is_some() || d.blend != draw::Blend::Alpha || (d.unlit && !self_lit) || warps(d) || self.see_through(d) {
-                continue;
-            }
+            d.in_band(scene.camera.pos) && d.billboard.is_none() && d.ribbon.is_none() && d.blend == draw::Blend::Alpha && (!d.unlit || self_lit) && !warps(d) && !self.see_through(d)
+        };
+        // (map, mesh, part), and where it is drawn.
+        type Caster = ((usize, u32, Option<[u32; 2]>), Instance);
+        let mut casters: Vec<Caster> = Vec::new();
+        for d in scene.draws.iter().filter(casts) {
             let Some(m) = self.meshes.get(d.mesh as usize).filter(|m| m.buffers.is_some()) else { continue };
-            if crate::mesh::outside_view(&crate::mesh::mul(lvp, &d.model), m.bounds.0, m.bounds.1) {
-                continue;
+            for (k, v) in views.iter().enumerate() {
+                if !crate::mesh::outside_view(&crate::mesh::mul(&v.vp, &d.model), m.bounds.0, m.bounds.1) {
+                    casters.push(((k, d.mesh, d.range), Instance { model: d.model, normal: [[0.0; 4]; 3], tint: [0.0; 4], uv_rect: [0.0; 4] }));
+                }
             }
-            casters.push(((d.mesh, d.range), Instance { model: d.model, normal: [[0.0; 4]; 3], tint: [0.0; 4], uv_rect: [0.0; 4] }));
         }
-        // Same meshes next to each other, so each mesh is one instanced call.
+        // Same meshes next to each other, so each mesh is one instanced call a map.
         casters.sort_by_key(|c| c.0);
         let instances: Vec<Instance> = casters.iter().map(|c| c.1).collect();
-        let uniform = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("shadow"), contents: bytemuck::cast_slice(lvp), usage: wgpu::BufferUsages::UNIFORM });
-        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("shadow"),
-            layout: &three.shadow_layout,
-            entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
-        });
+        let binds: Vec<wgpu::BindGroup> = views
+            .iter()
+            .map(|v| {
+                let uniform = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("shadow"), contents: bytemuck::cast_slice(&v.vp), usage: wgpu::BufferUsages::UNIFORM });
+                self.device.create_bind_group(&wgpu::BindGroupDescriptor {
+                    label: Some("shadow"),
+                    layout: &three.shadow_layout,
+                    entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
+                })
+            })
+            .collect();
         let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
             label: Some("shadow"),
             color_attachments: &[],
             depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: map,
+                view: &maps.view,
                 depth_ops: Some(wgpu::Operations { load: wgpu::LoadOp::Clear(1.0), store: wgpu::StoreOp::Store }),
                 stencil_ops: None,
             }),
@@ -629,14 +645,19 @@ impl Gpu {
         }
         let ibuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("shadow instances"), contents: bytemuck::cast_slice(&instances), usage: wgpu::BufferUsages::VERTEX });
         pass.set_pipeline(&three.shadow_pipe);
-        pass.set_bind_group(0, &bind, &[]);
         pass.set_vertex_buffer(1, ibuf.slice(..));
         let mut start = 0;
         while start < casters.len() {
-            let (mesh, range) = casters[start].0;
+            let key @ (k, mesh, range) = casters[start].0;
             let mut end = start + 1;
-            while end < casters.len() && casters[end].0 == (mesh, range) {
+            while end < casters.len() && casters[end].0 == key {
                 end += 1;
+            }
+            if start == 0 || casters[start - 1].0.0 != k {
+                let [x, y] = [k as u32 % maps.grid[0] * maps.size, k as u32 / maps.grid[0] * maps.size];
+                pass.set_viewport(x as f32, y as f32, maps.size as f32, maps.size as f32, 0.0, 1.0);
+                pass.set_scissor_rect(x, y, maps.size, maps.size);
+                pass.set_bind_group(0, &binds[k], &[]);
             }
             let m = &self.meshes[mesh as usize];
             if let Some((vb, ib)) = &m.buffers {
@@ -892,13 +913,12 @@ pub(super) fn sky_pipeline(device: &wgpu::Device, layout: &wgpu::BindGroupLayout
     })
 }
 
-/// A square depth texture for the sun's shadow map, `size` texels a side.
-pub(super) fn shadow_texture(device: &wgpu::Device, size: u32) -> wgpu::TextureView {
-    let size = size.clamp(1, device.limits().max_texture_dimension_2d);
+/// A depth texture for the sun's shadow maps.
+pub(super) fn shadow_texture(device: &wgpu::Device, [width, height]: [u32; 2]) -> wgpu::TextureView {
     device
         .create_texture(&wgpu::TextureDescriptor {
             label: Some("shadow map"),
-            size: wgpu::Extent3d { width: size, height: size, depth_or_array_layers: 1 },
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,

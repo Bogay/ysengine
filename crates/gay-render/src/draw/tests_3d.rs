@@ -906,6 +906,8 @@ fn light3d_point_lights_parse() {
     assert_eq!(sun(json!({"light3d": [0, -1, 0], "shadows": true})), Some(crate::mesh::Shadows::default()));
     let some = sun(json!({"light3d": [0, -1, 0], "shadows": {"size": 1024, "distance": 15}})).unwrap();
     assert_eq!((some.size, some.distance, some.soft), (1024, 15.0, crate::mesh::Shadows::default().soft));
+    assert_eq!((some.cascades, sun(json!({"light3d": [0, -1, 0], "shadows": {"cascades": 3}})).unwrap().cascades), (1, 3));
+    assert!(err(json!({"light3d": [0, -1, 0], "shadows": {"cascades": 5}})).contains("cascades needs a number from 1 to 4"));
     assert!(err(json!({"light3d": [0, -1, 0], "shadows": {"size": 10}})).contains("size needs a number from 64"));
     assert!(err(json!({"light3d": [0, -1, 0], "shadows": "yes"})).contains("shadows is true or"));
     assert!(err(json!({"light3d": true, "pos": [0, 0]})).contains("pos needs [x y z]"));

@@ -57,7 +57,7 @@ impl<'a> Builder<'a> {
                 None => None,
                 Some(v) if v.as_bool() == Some(false) || v.is_null() => None,
                 Some(v) if v.as_bool() == Some(true) => Some(mesh::Shadows::default()),
-                Some(v) if v.get("size").is_some() || v.get("distance").is_some() || v.get("soft").is_some() => {
+                Some(v) if v.get("size").is_some() || v.get("distance").is_some() || v.get("soft").is_some() || v.get("cascades").is_some() => {
                     let dflt = mesh::Shadows::default();
                     let num = |k: &str, d: f32, lo: f32, hi: f32| match v.get(k) {
                         None => Ok(d),
@@ -70,9 +70,10 @@ impl<'a> Builder<'a> {
                         size: num("size", dflt.size as f32, 64.0, 8192.0)?.round() as u32,
                         distance: num("distance", dflt.distance, 0.01, 1e6)?,
                         soft: num("soft", dflt.soft, 0.0, 8.0)?,
+                        cascades: num("cascades", dflt.cascades as f32, 1.0, mesh::MAX_CASCADES as f32)?.round() as usize,
                     })
                 }
-                Some(v) => return Err(format!("light3d shadows is true or {{size distance soft}}, not {}", v.to_json())),
+                Some(v) => return Err(format!("light3d shadows is true or {{size distance soft cascades}}, not {}", v.to_json())),
             };
             // `ambient: sky` or `{sky: k}`: from the camera's sky.
             let ambient = cmd.get("ambient");
