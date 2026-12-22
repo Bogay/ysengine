@@ -13,6 +13,9 @@
 #          "as" "release" and checked with the key 1.0.0 pinned; the one
 #          written with 1.0.0 alone is refused as older
 #          (docs/release-statements.md)
+#   run 4: the world-update package (plugins/world-update) keeps 1.0.0 up to
+#          date: 3.0.0 fails as it is tried and 1.0.0 plays on, then 2.0.0
+#          takes 1.0.0's state over live and becomes the floor
 #
 # Signs with a test key (GAY_SIGNING_KEY) for example.org, whose DID document
 # a local server gives (GAY_DID_WEB). Needs xvfb-run and python3; skips with
@@ -60,7 +63,8 @@ s = s.replace('defn init(env):\n  =>: hash-map("saves" get(env "saves" {}) "told
 open(p, 'w').write(s)
 PY
 for v in 1 2 3; do
-  "$bin" bundle "$tmp/world$v" --out "$tmp/srv/v$v.gay" --sign >/dev/null || { echo "FAIL world-trial: bundling $v.0.0"; exit 1; }
+  from=; [ $v != 1 ] && from="--migrates-from 1.0.0"
+  "$bin" bundle "$tmp/world$v" --out "$tmp/srv/v$v.gay" --sign $from >/dev/null || { echo "FAIL world-trial: bundling $v.0.0"; exit 1; }
   [ $v = 1 ] && cp "$tmp/srv/world.release.json" "$tmp/srv/old.release.json"
 done
 "$bin" pkg key show example.org > "$tmp/srv/did/example.org/did.json" 2>/dev/null
@@ -101,6 +105,13 @@ run 3
 check "the release statement lists the three versions, checked with the pinned key" has 3 'world release {"did" "did:web:example.org", "key" "z'
 check "newest first" has 3 '["3.0.0" "2.0.0" "1.0.0"]'
 check "an older statement is refused" has 3 'old release http: the release statement: the release statement is older'
+
+run 4
+check "3.0.0 failed as it was tried, and 1.0.0 played on" has 4 'event {"world" "w", "event" "failed", "why" "init(): main.ys:21:3: v3 is broken'
+check "2.0.0 took 1.0.0's state over" has 4 'event {"world" "w", "event" "switched", "shown" "w@2.0.0"}'
+check "and was kept" has 4 'event {"world" "w", "event" "updated", "version" "2.0.0", "from" "1.0.0"}'
+check "the shown world is 2.0.0, migrated from 1.0.0" has 4 '"migrated" "1.0.0"'
+check "2.0.0 is the floor" grep -q '"version": *"2.0.0"' "$store/identity.json"
 if [ "$fails" != 0 ]; then
   echo "--- run logs"; cat "$tmp"/run*.log | grep -v '^ALSA'
   exit 1

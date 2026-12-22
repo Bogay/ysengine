@@ -342,7 +342,8 @@ fx(s {"http" "get" "id" "farm-news" "url" "https://bogay.dev/.well-known/gay/far
       "as" "release" "game" "bogay.dev/farm"})
 ```
 
-The answer is `{"ok" true "status" 200 "release" statement "signer" {"did" "key" "pinned"}}`, or
+The answer is `{"ok" true "status" 200 "release" statement "signer" {"did" "key" "pinned"} "now" t}`
+(`now`: when it was checked, in Unix seconds), or
 `{"ok" false ... "error" "http: the release statement: ..."}`. The DID document's fetch counts in
 the request's `timeout`. In the browser it answers an error for now.
 

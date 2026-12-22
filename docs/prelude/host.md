@@ -293,7 +293,9 @@ defn update(s in):
   from its input. A game in a window (`launch`) and the browser don't try
   versions yet: `"trial"` is a viewport's, on the desktop.
 - What to tell a new version about the old one's state (`host-state`, then
-  `host-send` once it opened) is up to the hub and the world.
+  `host-send` once it opened) is up to the hub and the world. The
+  [world-update](../plugins/world-update.md) package does all of this, from reading the world's
+  release statement to keeping the new version, with a handover convention for the world.
 
 ### Slow and stuck games
 
