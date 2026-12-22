@@ -1,0 +1,50 @@
+!ys-0
+# The bottom dock (src/38-dock.ys): the game's Console and Log under the
+# view, whichever tool is on.
+
+doc =::
+  entities:
+  - {id: a, pos: [10, 20]}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+logs-in =:: {games: {game: {status: paused, tick: 3, logs: [{tick: 2, text: hello}, {tick: 3, text: "main.ys:4 - something"}]}}}
+
+s1 =: test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" doc}}})
+defn in-ui(s evs vals): merge(s.ui {"events" evs "values" vals})
+defn ev(id type & v): hash-map("id" id "type" type "value" first(v))
+defn dock(s evs vals): ed-dock-input(s in-ui(s evs vals) {})
+
+opened =: first(dock(s1 [ev("dock-open" "click")] {}))
+lay0 =: ed-lay(s1)
+lay1 =: ed-lay(opened)
+both =: ed-lay(assoc-in(opened ["tl" "open"] true))
+closed =: first(dock(opened [ev("dock-x" "click")] {}))
+log-tab =: first(dock(opened [ev("dock-tabs" "change" 1)] {"dock-tabs" 1}))
+asked =: dock(opened [ev("con-in" "change") ev("con-in" "submit")] {"con-in" "S.n"})
+logged =: test-step(log-tab logs-in)
+went =: dock(logged [ev("log-list" "activate" 1)] {})
+code-con =: assoc-in(assoc(opened "tool" "code") ["tools" "code" "tab"] 3)
+cmd =: ed-cmd-dock(s1 {"cmd" "dock" "tab" "log"})
+bad =: ed-cmd-dock(s1 {"cmd" "dock" "tab" "nope"})
+shut =: ed-cmd-dock(opened {"cmd" "dock" "open" false})
+drawn =: ed-dock-panel(opened.ui opened get(lay1 "dock"))
+
+=>: check(
+  expect("closed at first" vector(ed-dock-open?(s1) get(lay0 "dock")) [false nil])
+  expect("the toolbar button opens it" ed-dock-open?(opened) true)
+  expect("under the view, as wide" vector(get(lay1 "dock").3 get(lay1 "dock").2 (lay1.view.1 + lay1.view.3)) [DOCK-H lay0.view.2 get(lay1 "dock").1])
+  expect("the view gives up its height" lay1.view.3 (lay0.view.3 - DOCK-H))
+  expect("the Timeline sits above it" (get(both "tl").1 + get(both "tl").3) get(both "dock").1)
+  expect("its close button" ed-dock-open?(closed) false)
+  expect("tabs" vector(ed-dock-tab(opened) ed-dock-tab(log-tab)) ["console" "log"])
+  expect("the Console asks the game with the select tool on" vector(get(first(second(asked)) "game") get(first(asked) "tool")) ["eval" "select"])
+  expect("and keeps the Code tool's history" get(last(get-in(first(asked) ["tools" "code" "con" "lines"])) "text") "S.n")
+  expect("log lines come in with any tool" count(get-in(logged ["tools" "code" "logs"])) 2)
+  expect("a log line with a place opens it in the Code tool" vector(get(first(went) "tool") get-in(first(went) ["tools" "code" "goto-after" "line"])) ["code" 4])
+  expect("the Code tool's own Console tab wins" dock(code-con [ev("con-in" "change") ev("con-in" "submit")] {"con-in" "S.n"}) vector(code-con []))
+  expect("dragging the top edge" vector(ed-dock-drag-h(lay1 (get(lay1 "dock").1 - 40)) ed-dock-drag-h(lay1 100000)) [(DOCK-H + 40) DOCK-MIN])
+  expect("the splitter" boolean(get(ed-split-rects(opened lay1) "dock")) true)
+  expect("the dock command picks a tab and opens it" get(first(second(cmd)) "cmd-reply") {"ok" true "cmd" "dock" "scene" "level" "dirty" false "open" true "tab" "log" "tabs" ["console" "log"]})
+  expect("an unknown tab" get-in(first(second(bad)) ["cmd-reply" "error"]) "no dock tab \"nope\" (tabs console, log)")
+  expect("and closes it" ed-dock-open?(first(shut)) false)
+  expect("it draws" map?(drawn) true))

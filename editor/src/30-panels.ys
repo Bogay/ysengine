@@ -57,7 +57,7 @@ defn ed-layout-for(s):
 
 # The layout as the current tool has it (its layout hook may split the view).
 defn ed-lay(s):
-  lay =: ed-tl-layout(s ed-layout-for(s))
+  lay =: ed-tl-layout(s ed-dock-layout(s ed-layout-for(s)))
   =>: ed-tool-call(s "layout" [s lay] lay)
 
 defn ed-add-items(s): vec(concat(["plain box" "light"] map(\(get(_ "label")) ed-plugin-add-items(s)) get(s "prefab-names" [])))
@@ -99,7 +99,7 @@ defn ed-movie-note(mv):
 # The toolbar, with the Aa button (zoom and high contrast, 31-prefs.ys) over
 # its right end, so it stays in reach in a narrow (or zoomed) window.
 defn ed-toolbar(ui s r):
-  ui =: ed-prefs-button(ed-toolbar-items(ui s r) s r)
+  ui =: ed-prefs-button(ed-dock-button(ed-toolbar-items(ui s r) s r) s r)
   # The browser studio's Games button (27-studio.ys).
   ed-studio-button: ui s r
 
@@ -194,6 +194,8 @@ defn ed-split-rects(s lay):
   rects =: hash-map()
   rects =: if((l.2 > RAIL) assoc(rects "left" vector((- (+ l.0 l.2) 6) l.1 6 l.3)) rects)
   rects =: if((r.2 > RAIL) assoc(rects "right" vector(r.0 r.1 6 r.3)) rects)
+  d =: get(lay "dock")
+  rects =: if(d assoc(rects "dock" vector(d.0 d.1 d.2 6)) rects)
   both =: ed-panel-open?(s "scenes") && ed-panel-open?(s "entities") && (l.2 > RAIL)
   =>: if(both assoc(rects "scenes" vector(l.0 (- (+ l.1 ed-scenes-h(s l)) 6) l.2 6)) rects)
 
@@ -201,6 +203,7 @@ defn ed-split-locked?(s id):
   cond:
     (id == "left"): ed-panel-locked?(s "scenes") || ed-panel-locked?(s "entities")
     (id == "scenes"): ed-panel-locked?(s "scenes")
+    (id == "dock"): false
     else: ed-panel-locked?(s "right")
 
 # Draw the splitters over the panels: a divider line, primary while
@@ -208,8 +211,8 @@ defn ed-split-locked?(s id):
 defn ed-splitter-draw(ui s m rects id):
   r =: get(rects id)
   hot =: (get(s "split") == id) || ui-impl-inside?(r get(m "x") get(m "y"))
-  horiz =: (id == "scenes")
-  line =: if(horiz vector(r.0 (+ r.1 4) r.2 2) vector((+ r.0 4) r.1 2 r.3))
+  horiz =: (id == "scenes") || (id == "dock")
+  line =: if(horiz vector(r.0 (+ r.1 if((id == "dock") 0 4)) r.2 2) vector((+ r.0 4) r.1 2 r.3))
   ui =: ui-draw(ui hash-map("rect" line "color" ui-impl-color(ui if(hot "primary" "divider"))))
   ui =: if(hot ui-cursor(ui if(horiz "ns-resize" "ew-resize")) ui)
   =>: ui-tooltip(ui str("split-" id "-tip") r
@@ -234,6 +237,7 @@ defn ed-split-input(s in lay):
         cond:
           (drag == "left"): clamp(x LEFT-MIN LEFT-MAX)
           (drag == "right"): clamp((- s.screen.0 x) RIGHT-MIN RIGHT-MAX)
+          (drag == "dock"): ed-dock-drag-h(lay y)
           else: clamp((- y TOP) SCENES-MIN max(SCENES-MIN (- lay.left.3 140)))
       =>: ed-layout-set(s drag v)
     drag: dissoc(s "split")
