@@ -178,6 +178,12 @@ impl Http {
                 self.now.insert(r.id.clone(), failed("no network here"));
                 continue;
             };
+            // Only a platform that checks release statements fetches them:
+            // an unchecked one would look like a checked one to the game.
+            if r.release.is_some() && self.hooks.release.is_none() {
+                self.now.insert(r.id.clone(), failed("release statements are checked on the desktop only, for now"));
+                continue;
+            }
             self.out += 1;
             if let Some(ask) = r.pack.as_ref().filter(|a| a.game) {
                 self.downloads.push((r.id.clone(), ask.progress.clone(), (u64::MAX, 0)));

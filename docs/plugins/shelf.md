@@ -42,6 +42,8 @@ the registry app does).
 | `GET /s/<code>/shelf.json`, `GET /s/<code>/carts/<id>.gay` | the same for a private shelf: only who knows the code sees it |
 | `POST /api/carts` | upload a game package or a cartridge (the `.gay` as the body; token). `?shelf=new` puts it on a new private shelf, `?shelf=<code>` on one of yours, nothing on the public shelf. A game also takes `?category=game\|app\|tool` (default `game`) and `?author=<name>`. 201 `{"ok" true "id" "name" "kind" "title" "hash" "code" "url"}`: `id` is its number `<n>`, `url` from the server's top |
 | `GET /api/carts` | your uploads (token): `{"games" [..]}`, shelf entries with their number `n` and private ones with their `code` |
+| `PUT /api/releases` | keep a game's [release statement](../release-statements.md) (the `<name>.release.json` that `gay bundle --sign` writes, as the JSON body; token): its `id` must be a game this account uploaded, with the same signer, and its `seq` newer than the one kept (409 otherwise). 200 `{"ok" true "id" "seq" "url"}`. The shelf checks no signature: launchers do. The game's entries on the shelf then have `release` |
+| `GET /releases/<domain>/<name>.json`, `GET /s/<code>/releases/...` | the game's release statement, as its owner signed it (`no-cache`), or 404 |
 | `DELETE /api/carts/<n>` | delete one of yours (token): 204, or 404. Its file goes when no other upload has the same bytes |
 
 Every upload is checked by the server (`package-check`): a `.gay` whose
@@ -68,3 +70,5 @@ shelf lasts while it has cartridges on it.
 kind, name, title, author, description, scene (`''` for a game), size,
 hash, private code, the blob it is kept in (`carts/<sha256>.gay`), and for
 a game its category, id, version, engine, requires and signer.
+`shelf_releases`: the newest release statement per game id, with the account that put it there
+and its `seq`.

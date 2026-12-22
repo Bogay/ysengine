@@ -19,7 +19,7 @@ impl Threads {
 impl Transport for Threads {
     fn send(&self, req: Request, reply: Box<dyn FnOnce(Answer) + Send>) {
         let hooks = self.hooks;
-        std::thread::spawn(move || reply(send(&req, &hooks)));
+        std::thread::spawn(move || reply(crate::release_answer(&req, &hooks, send(&req, &hooks))));
     }
 }
 

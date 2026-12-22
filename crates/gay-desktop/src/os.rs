@@ -26,7 +26,7 @@ pub struct Desktop {
 }
 
 impl Desktop {
-    pub const PLAYER: Desktop = Desktop { player: true, hooks: crate::http::HttpHooks { pack_check: None, game_pack: None, game_kept: None, game_delta: None, picked: None } };
+    pub const PLAYER: Desktop = Desktop { player: true, hooks: crate::http::HttpHooks { pack_check: None, game_pack: None, game_kept: None, game_delta: None, picked: None, release: None } };
     /// For a tool with no player (`gay edit --cmd`): the game's programs only.
     pub const HEADLESS: Desktop = Desktop { player: false, ..Desktop::PLAYER };
 

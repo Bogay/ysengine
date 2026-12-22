@@ -126,13 +126,19 @@ struct Opts {
     engine: Option<PathBuf>,
     /// `--sign` (game packages): signed with the key of the game's `id`'s domain.
     sign: bool,
+    /// `--migrates-from V` (with `--sign`): the oldest version whose state
+    /// this one takes over while it runs, for its release statement.
+    migrates_from: Option<String>,
+    /// `--yank V` (with `--sign`): versions the release statement marks yanked.
+    yank: Vec<String>,
 }
 
-const USAGE: &str = "usage:\n  gay bundle <game-dir> --out DIR|FILE.zip [--engine FILE]\n  gay bundle <game-dir> --web --out DIR|FILE.zip [--allow-missing]\n  gay bundle <game-dir> --out FILE.gay [--sign]";
+const USAGE: &str = "usage:\n  gay bundle <game-dir> --out DIR|FILE.zip [--engine FILE]\n  gay bundle <game-dir> --web --out DIR|FILE.zip [--allow-missing]\n  gay bundle <game-dir> --out FILE.gay [--sign [--migrates-from V] [--yank V]...]";
 
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Opts> {
     let game = PathBuf::from(args.next().context(USAGE)?);
     let (mut out, mut web, mut allow_missing, mut engine, mut sign) = (None, false, false, None, false);
+    let (mut migrates_from, mut yank) = (None, Vec::new());
     while let Some(flag) = args.next() {
         let mut val = || args.next().map(PathBuf::from).with_context(|| format!("{flag} needs a value"));
         match flag.as_str() {
@@ -142,6 +148,8 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Opts> {
             "--allow-missing" => allow_missing = true,
             "--engine" => engine = Some(val()?),
             "--sign" => sign = true,
+            "--migrates-from" => migrates_from = Some(val()?.to_string_lossy().into_owned()),
+            "--yank" => yank.push(val()?.to_string_lossy().into_owned()),
             other => bail!("unknown argument {other}\n{USAGE}"),
         }
     }
@@ -156,7 +164,10 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Opts> {
     if sign && !gay {
         bail!("--sign is for game packages (--out FILE.gay)");
     }
-    Ok(Opts { game, out, web, allow_missing, engine, sign })
+    if !sign && (migrates_from.is_some() || !yank.is_empty()) {
+        bail!("--migrates-from and --yank go in the release statement, which --sign writes");
+    }
+    Ok(Opts { game, out, web, allow_missing, engine, sign, migrates_from, yank })
 }
 
 /// `gay bundle`, with `notices` for the bundle's LICENSE.txt and THIRD_PARTY_NOTICES files.
@@ -563,7 +574,7 @@ const PREVIEW_KEYS: &[&str] = &["id", "title", "about", "version", "engine", "re
 /// whether it plays online through a `relay`. A preview like the rest: the
 /// sandbox enforces what the launcher allows, whatever this says. None for
 /// a game that wants neither.
-fn wants(config: &gay_core::game::Config) -> Option<serde_json::Value> {
+pub(crate) fn wants(config: &gay_core::game::Config) -> Option<serde_json::Value> {
     let mut w = serde_json::Map::new();
     if !config.http.is_empty() {
         w.insert("http".into(), serde_json::json!(config.http));
@@ -584,8 +595,13 @@ fn game_pack(o: &Opts, name: &str) -> Result<()> {
     let p = game_package(&o.game, &o.out, name, o.sign)?;
     let signed = if p.signed { ", signed" } else { "" };
     println!("packed the game {} into {} ({} files{signed}, hash {})", p.name, o.out.display(), p.files, p.hash);
-    for line in p.notes {
+    for line in &p.notes {
         println!("{line}");
+    }
+    if o.sign {
+        let (config, _) = gay_core::game::Game::read_raw_config(&o.game).context("reading the game's config")?;
+        let at = crate::release_file::write(&o.out, &p, &config, &crate::release_file::Extra { migrates_from: o.migrates_from.clone(), yank: o.yank.clone() })?;
+        println!("wrote its release statement to {} (publish it as {})", at.0.display(), at.1);
     }
     Ok(())
 }
@@ -1527,6 +1543,7 @@ mod tests {
         let s = gay_formats::package::signature_from(&sig.unwrap()).unwrap();
         let doc = gay_formats::package::did_document("bogay.dev", &pk);
         gay_formats::package::verify_signature(&s, Some("bogay.dev/farm"), Some("1.2.0"), &gay_formats::package::tree_hash(&files), &doc).unwrap();
+
 
         let e = crate::pkg::tests::run(args(&["add", g.to_str().unwrap(), out.to_str().unwrap()])).unwrap_err().to_string();
         assert!(e.contains("a game package"), "{e}");

@@ -122,6 +122,11 @@ editor's cartridge tool publishes the open game there with **Publish game** (or
 does, unsigned, and uploads it. To publish a signed one, `gay bundle --sign` it and upload the file
 (`POST <shelf>/api/carts?category=game` with your API token).
 
+`--sign` also writes the game's [release statement](release-statements.md), `<name>.release.json`
+beside the package: the versions bundled into that folder, signed, so that a launcher or a hub
+learns of a new version (or a yanked one) from the owner rather than from whoever serves it. Its
+own flags, `--migrates-from V` and `--yank V`, are on that page.
+
 ### Sandboxed runs
 
 ```bash

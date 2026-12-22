@@ -1,7 +1,7 @@
 // What games in windows keep across visits (web/windows.js): each game's
 // save slots, user:// files and secrets in the page's private storage
 // (OPFS), as the desktop keeps a sandboxed game's in a folder of its own in
-// the player's data folder (crates/gay/src/sandbox_storage.rs). One folder
+// the player's data folder (crates/gay-packages/src/sandbox_storage.rs). One folder
 // per game under gay-engine/games/, named as the desktop names it (the first
 // 32 hex digits of the SHA-256 of who it is):
 //   about.json     who it is, its title and when it last ran, for a list

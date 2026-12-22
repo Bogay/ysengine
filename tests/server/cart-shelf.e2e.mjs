@@ -126,6 +126,22 @@ async function checks(base, where) {
       kind: 'game', name: 'hop', requires: [], signer: 'did:web:example.org', size: HOP.length, title: 'Hop', updated: g.updated,
       url: `carts/${game.body.id}.gay`, version: '1.0.0' });
   check('its file', sha((await call(base, 'GET', `/carts/${game.body.id}.gay`)).bytes), sha(HOP));
+  // A release statement (docs/release-statements.md): the shelf passes it on; the engine checks the signature.
+  const said = (seq, id = 'example.org/hop', did = 'did:web:example.org') => ({ format: 'gay-release/1',
+    statement: JSON.stringify({ id, did, seq, expires: seq + 100, releases: [{ version: '1.0.0', hash: HOP_HASH }] }), key: `${did}#gay-1`, sig: 'c2ln' });
+  check('a statement takes a token', (await call(base, 'PUT', '/api/releases', { json: said(100) })).status, 401);
+  check('a statement that is not one', (await call(base, 'PUT', '/api/releases', { token: ann, json: { format: 'x' } })).status, 400);
+  check('a statement of a game not on the shelf', (await call(base, 'PUT', '/api/releases', { token: ann, json: said(100, 'example.org/other') })).status, 404);
+  check('a statement of someone else\'s game', (await call(base, 'PUT', '/api/releases', { token: bo, json: said(100) })).status, 404);
+  check('a statement by another signer', (await call(base, 'PUT', '/api/releases', { token: ann, json: said(100, 'example.org/hop', 'did:web:example.com') })).status, 400);
+  const put = await call(base, 'PUT', '/api/releases', { token: ann, json: said(100) });
+  check('a statement kept', [put.status, put.body.seq, put.body.url], [200, 100, '/releases/example.org/hop.json']);
+  check('an older one is refused', (await call(base, 'PUT', '/api/releases', { token: ann, json: said(99) })).status, 409);
+  check('a newer one replaces it', (await call(base, 'PUT', '/api/releases', { token: ann, json: said(101) })).status, 200);
+  const rel = await call(base, 'GET', '/releases/example.org/hop.json');
+  check('passed on as signed', [rel.status, rel.body.statement, rel.body.sig], [200, said(101).statement, 'c2ln']);
+  check('the shelf entry names it', (await call(base, 'GET', '/shelf.json')).body.games[0].release, 'releases/example.org/hop.json');
+  check('no statement of another game', (await call(base, 'GET', '/releases/example.org/nope.json')).status, 404);
   check('removed again', (await call(base, 'DELETE', `/api/carts/${game.body.id}`, { token: ann })).status, 204);
   check('the shelf is open to games elsewhere', shelf.headers.get('access-control-allow-origin'), '*');
   const file = await call(base, 'GET', `/carts/${up.body.id}.gay`);

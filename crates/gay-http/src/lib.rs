@@ -273,6 +273,8 @@ pub struct Request {
     pub image: Option<String>,
     /// `"as" "pack"`: the pack to load.
     pub pack: Option<PackAsk>,
+    /// `"as" "release"`: a release statement, checked ([`HttpHooks::release`]).
+    pub release: Option<ReleaseAsk>,
     /// Only to public addresses, as resolved too (a sandboxed game:
     /// [`Http::public_only`]).
     pub public_only: bool,
@@ -314,6 +316,14 @@ pub const MAX_PARTS: usize = 16;
 
 /// The largest file an upload sends (as large as an `open-file` reads).
 pub const MAX_UPLOAD: u64 = 64 << 20;
+
+/// What an `"as" "release"` request asks for: a game's release statement
+/// (`gay-release/1`, docs/release-statements.md).
+#[derive(Debug, Clone, PartialEq)]
+pub struct ReleaseAsk {
+    /// The game's id it must be about (`"game" id`), if the game gave one.
+    pub game: Option<String>,
+}
 
 /// What an `"as" "pack"` request asks for.
 #[derive(Debug, Clone, PartialEq)]
@@ -432,6 +442,25 @@ pub struct HttpHooks {
     pub game_delta: Option<GameDelta>,
     /// Finds the files the player picked, for uploads and `fs` `copy`.
     pub picked: Option<Picked>,
+    /// Checks an `"as" "release"` answer (crates/gay-packages/src/release.rs):
+    /// its signature, against the key kept for the game or its owner's DID
+    /// document, and that it is not older than one seen before. Runs on the
+    /// request's own thread.
+    pub release: Option<ReleaseCheck>,
+}
+
+/// How an `"as" "release"` answer (`{"ok" "status" "body"}`) is checked: the
+/// answer the game gets. See [`HttpHooks::release`].
+pub type ReleaseCheck = fn(Value, &ReleaseAsk) -> Value;
+
+/// The answer to `req` as the game gets it: an `"as" "release"` answer
+/// checked by [`HttpHooks::release`] (which fails without one).
+pub fn release_answer(req: &Request, hooks: &HttpHooks, a: Answer) -> Answer {
+    match (&req.release, hooks.release) {
+        (None, _) => a,
+        (Some(ask), Some(check)) => check(a.value, ask).into(),
+        (Some(_), None) => failed("release statements can't be checked here").into(),
+    }
 }
 
 /// A game package response larger than this fails.
@@ -686,7 +715,7 @@ fn check_methods(e: &Value, allow: &[String], methods: &[Method]) -> Result<Requ
             _ => return Err(failed(format!("timeout wants seconds, more than 0 and at most {max_secs}"))),
         },
     };
-    let (mut image, mut pack) = (None, None);
+    let (mut image, mut pack, mut release) = (None, None, None);
     match e.get("as") {
         None | Some(Value::Null) => {}
         Some(Value::String(a)) if a == "body" => {}
@@ -721,9 +750,20 @@ fn check_methods(e: &Value, allow: &[String], methods: &[Method]) -> Result<Requ
             };
             pack = Some(PackAsk { name, hash, game, from, progress: Progress::default() });
         }
-        Some(other) => return Err(failed(format!("\"as\" is \"image\", \"pack\" or \"body\", not {other}"))),
+        Some(Value::String(a)) if a == "release" => {
+            if method != Method::Get {
+                return Err(failed("\"as\" \"release\" is for a get"));
+            }
+            let game = match e.get("game") {
+                None | Some(Value::Null) => None,
+                Some(Value::String(g)) => Some(g.clone()),
+                Some(other) => return Err(failed(format!("\"game\" wants the id the release statement is about (<domain>/<name>), not {other}"))),
+            };
+            release = Some(ReleaseAsk { game });
+        }
+        Some(other) => return Err(failed(format!("\"as\" is \"image\", \"pack\", \"release\" or \"body\", not {other}"))),
     }
-    Ok(Request { id, method, url: url.to_string(), body, form: form.is_some(), headers, secrets, timeout: Duration::from_secs_f64(secs), image, pack, upload, public_only: false })
+    Ok(Request { id, method, url: url.to_string(), body, form: form.is_some(), headers, secrets, timeout: Duration::from_secs_f64(secs), image, pack, release, upload, public_only: false })
 }
 
 /// The content type of a checked request's body.

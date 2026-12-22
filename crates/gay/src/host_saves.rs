@@ -1,8 +1,9 @@
 //! Saves of hosted games from game packages (docs/prelude/host.md, "Games
 //! from game packages"): a game package opened in a viewport keeps its
 //! `save` slots on disk, in the same sandbox storage as the same package
-//! in a window or run by itself (src/sandbox_storage.rs `Storage`: keyed by its
-//! signer and id, else its hash), so a world keeps its progress across runs.
+//! in a window or run by itself (crates/gay-packages/src/sandbox_storage.rs
+//! `Storage`: keyed by its signer and id, else its hash), so a world keeps
+//! its progress across runs.
 //! Folder and in-memory hosted games keep their slots in memory, as before.
 //!
 //! Replays stay exact. In a live run the hosting game's process reads the

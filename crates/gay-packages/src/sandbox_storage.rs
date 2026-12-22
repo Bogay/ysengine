@@ -192,6 +192,23 @@ impl Storage {
         Storage::of(game_dir, &base()?, crate::runtime_packs::is_kept(game_dir))
     }
 
+    /// The storage of the signed game `id` by `did`, under `base`, as a
+    /// verified package of it would have: for what is kept about the game
+    /// before any version of it ran (its release statements,
+    /// crates/gay-packages/src/release.rs). Nothing is checked or written.
+    pub fn of_signer(did: &str, id: &str, base: &Path) -> Storage {
+        let key = format!("signer {did} id {id}");
+        Storage { dir: base.join(&gay_formats::package::sha256_hex(key.as_bytes())[..32]), key }
+    }
+
+    /// The key (multibase) its first signed version was signed with, once
+    /// one has run here.
+    pub fn pinned_key(&self) -> Option<String> {
+        let text = std::fs::read_to_string(self.dir.join(IDENTITY)).ok()?;
+        let kept = gay_formats::load::load::<gay_formats::load::Json>(text.as_bytes()).ok()?.0;
+        kept.get("key").and_then(Value::as_str).filter(|k| !k.is_empty()).map(str::to_string)
+    }
+
     /// [`Storage::of_trial`] under the player's data folder.
     pub fn trial_for_game(game_dir: &Path) -> Result<Storage> {
         Storage::of_trial(game_dir, &base()?, crate::runtime_packs::is_kept(game_dir))
@@ -204,7 +221,7 @@ impl Storage {
 }
 
 /// The player's data folder's `GAY Engine games/`.
-fn base() -> Result<PathBuf> {
+pub fn base() -> Result<PathBuf> {
     gay_core::save::user_dir(BASE).and_then(|d| d.parent().map(Path::to_path_buf)).context("no user data folder (HOME is not set) for the game's saves")
 }
 

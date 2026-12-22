@@ -3,7 +3,8 @@
 # The hub for scripts/world-trial-test.sh (MODE and PORT are filled in).
 # MODE 1: open 1.0.0 and save; try a broken 3.0.0 beside it and close it;
 # try 2.0.0 beside it, both save, confirm 2.0.0 and save again. MODE 2 (a
-# later run): 1.0.0 is refused, then opens once with "rollback".
+# later run): 1.0.0 is refused, then opens once with "rollback". MODE 3:
+# the world's release statement, then an older one of it.
 
 MODE =: 1
 BASE =: 'http://127.0.0.1:PORT/'
@@ -102,7 +103,31 @@ defn run2(s in):
         s
     else: fx(s hash-map("quit" true))
 
+defn get-release(n):
+  =>: hash-map("http" "get" "id" n "url" str(BASE n ".release.json") "as" "release" "game" "example.org/world")
+
+defn release-note(in n):
+  a =: http-answer(in n)
+  =>: note(str(n " release " if(get(a "ok") str(get(a "signer") " " mapv(\(get(_ "version")) get-in(a ["release" "releases"]))) get(a "error"))))
+
+defn run3(s in):
+  st =: s.step
+  cond:
+    (st == 0): fx(go-step(s 1) get-release("world"))
+    (st == 1):
+      if http-answer(in "world"):
+        fx(go-step(s 2) release-note(in "world") get-release("old"))
+        s
+    (st == 2):
+      if http-answer(in "old"):
+        fx(go-step(s 3) release-note(in "old"))
+        s
+    else: fx(s hash-map("quit" true))
+
 defn update(s in):
-  if (MODE == 1): run1(s in) run2(s in)
+  cond:
+    (MODE == 1): run1(s in)
+    (MODE == 2): run2(s in)
+    else: run3(s in)
 
 defn view(s): vector()

@@ -697,12 +697,7 @@ pub fn did_key(doc: &Value, did: &str, key: &str) -> Result<[u8; 32], String> {
         .find(|m| m.get("id").and_then(Value::as_str).is_some_and(|i| full(i) == key))
         .ok_or_else(|| format!("{did}'s DID document has no key {key}"))?;
     if let Some(mb) = m.get("publicKeyMultibase").and_then(Value::as_str) {
-        let b = mb.strip_prefix('z').and_then(base58_decode).ok_or_else(|| format!("{key}: publicKeyMultibase is not base58btc (z...)"))?;
-        return match b.as_slice() {
-            [0xed, 0x01, rest @ ..] if rest.len() == 32 => Ok(rest.try_into().unwrap_or([0; 32])),
-            _ if b.len() == 32 => Ok(b.as_slice().try_into().unwrap_or([0; 32])),
-            _ => Err(format!("{key}: not an Ed25519 public key")),
-        };
+        return key_from_multibase(mb).map_err(|e| format!("{key}: {e}"));
     }
     if let Some(j) = m.get("publicKeyJwk") {
         let x = j.get("x").and_then(Value::as_str).and_then(|x| URL_SAFE_NO_PAD.decode(x).ok());
@@ -712,6 +707,17 @@ pub fn did_key(doc: &Value, did: &str, key: &str) -> Result<[u8; 32], String> {
         };
     }
     Err(format!("{key}: no publicKeyMultibase or publicKeyJwk"))
+}
+
+/// The Ed25519 public key a multibase Multikey (`z6Mk...`, as
+/// [`multibase_key`] writes it, or the bare 32 bytes) names.
+pub fn key_from_multibase(mb: &str) -> Result<[u8; 32], String> {
+    let b = mb.strip_prefix('z').and_then(base58_decode).ok_or("publicKeyMultibase is not base58btc (z...)")?;
+    match b.as_slice() {
+        [0xed, 0x01, rest @ ..] if rest.len() == 32 => Ok(rest.try_into().unwrap_or([0; 32])),
+        _ if b.len() == 32 => Ok(b.as_slice().try_into().unwrap_or([0; 32])),
+        _ => Err("not an Ed25519 public key".into()),
+    }
 }
 
 /// An Ed25519 public key as a multibase Multikey (`z6Mk...`).

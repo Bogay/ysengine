@@ -29,7 +29,7 @@ mod network;
 pub(crate) use network::{net, wt, rollplay};
 mod packages;
 pub(crate) use packages::licenses;
-pub(crate) use gay_packages::{pkg, runtime_packs, sbom, bundle};
+pub(crate) use gay_packages::{pkg, runtime_packs, sandbox_storage, sbom, bundle};
 mod tools;
 pub(crate) use tools::{bench, movie, editcmd, devtools};
 pub(crate) use gay_devtools::{editor_fs, lint, lsp, fmt, doc, vfxstrip, testrun, script, yarn};
@@ -42,7 +42,6 @@ mod launch;
 mod window_link;
 // Remote debugging: a game on another device linked to the editor (#906).
 mod remote;
-mod sandbox_storage;
 #[cfg(test)]
 mod sandbox_tests;
 

@@ -2,13 +2,17 @@
 # scripts/world-trial-test.sh: trying a new version of a world beside the old
 # one (docs/prelude/host.md, "Trying a new version"), with signed game
 # packages downloaded and kept as a hub's are, and their saves on disk
-# (crates/gay/src/sandbox_storage.rs, crates/gay/src/host_saves.rs).
+# (crates/gay-packages/src/sandbox_storage.rs, crates/gay/src/host_saves.rs).
 #
 #   run 1: 1.0.0 opens and saves; a broken 3.0.0 tried beside it fails and
 #          leaves the version floor alone; 2.0.0 tried beside it starts from
 #          1.0.0's slots, both save, 2.0.0 is confirmed and saves again
 #   run 2: 1.0.0 is refused (2.0.0 is the floor), then opens once with
 #          "rollback" and finds the slots from before the update
+#   run 3: the release statement gay bundle --sign wrote is read with http
+#          "as" "release" and checked with the key 1.0.0 pinned; the one
+#          written with 1.0.0 alone is refused as older
+#          (docs/release-statements.md)
 #
 # Signs with a test key (GAY_SIGNING_KEY) for example.org, whose DID document
 # a local server gives (GAY_DID_WEB). Needs xvfb-run and python3; skips with
@@ -57,6 +61,7 @@ open(p, 'w').write(s)
 PY
 for v in 1 2 3; do
   "$bin" bundle "$tmp/world$v" --out "$tmp/srv/v$v.gay" --sign >/dev/null || { echo "FAIL world-trial: bundling $v.0.0"; exit 1; }
+  [ $v = 1 ] && cp "$tmp/srv/world.release.json" "$tmp/srv/old.release.json"
 done
 "$bin" pkg key show example.org > "$tmp/srv/did/example.org/did.json" 2>/dev/null
 port=$(python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])')
@@ -91,8 +96,13 @@ check "1.0.0 is refused once 2.0.0 is confirmed" has 2 'w1 refused game open: it
 check "1.0.0 comes back once, with the slots from before the update" has 2 'w1b hello {"hello" "1.0.0", "saves" {"a" "v1", "b" "old", "d" "v1"}}'
 check "the floor is 1.0.0 again" grep -q '"version": *"1.0.0"' "$store/identity.json"
 check "no rollback is left" bash -c "! grep -q previous '$store/identity.json'"
+
+run 3
+check "the release statement lists the three versions, checked with the pinned key" has 3 'world release {"did" "did:web:example.org", "key" "z'
+check "newest first" has 3 '["3.0.0" "2.0.0" "1.0.0"]'
+check "an older statement is refused" has 3 'old release http: the release statement: the release statement is older'
 if [ "$fails" != 0 ]; then
-  echo "--- run logs"; cat "$tmp/run1.log" "$tmp/run2.log" | grep -v '^ALSA'
+  echo "--- run logs"; cat "$tmp"/run*.log | grep -v '^ALSA'
   exit 1
 fi
 echo "world-trial: all checks passed"
