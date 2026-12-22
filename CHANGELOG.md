@@ -9,6 +9,11 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
 
 ## Unreleased
 
+- **A sandboxed frame for games in the browser.** `web/frame.html` runs a game someone else made
+  inside an `<iframe sandbox>` with an opaque origin: no storage of its own, with saves, `user://`
+  files and secrets kept by the page that opened it over a `MessagePort`, and `http`, `open`,
+  `notify`, `secrets` and `net` only as that page's `allow` list says, read by the same code as
+  `gay run --sandboxed --allow` (docs/frame.md). It is the first part of a browser game launcher.
 - **Smooth heightfields.** `mesh-heightfield` gives each vertex the normal of the slope between
   its neighbours, so terrain shades smoothly instead of in flat facets, and the mesh shares its
   vertices. `{"flat" true}` as a sixth argument keeps the old faceted look.

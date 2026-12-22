@@ -476,6 +476,17 @@ pub fn local_name(host: &str) -> bool {
     !h.contains('.') || private.iter().any(|p| h == *p || h.ends_with(&format!(".{p}")))
 }
 
+/// Refuse a request to `url` when its host is this machine or its network
+/// by name ([`local_name`]): the answer a sandboxed game gets. A name that
+/// only resolves there is the transport's to refuse (`Request::public_only`).
+pub fn refuse_local(url: &str) -> Result<(), Value> {
+    let host = url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
+    if local_name(&host) {
+        return Err(failed(format!("{host} is this machine or its network, which a sandboxed game can't reach")));
+    }
+    Ok(())
+}
+
 /// Is `ip` this machine (loopback), its network (private, link-local,
 /// unique local, CGNAT) or not a real address (unspecified, multicast,
 /// broadcast)?

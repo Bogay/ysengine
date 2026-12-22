@@ -203,6 +203,8 @@ export class Http {
     this.generation = 0;
     this.config = undefined;  // config `http` as JSON, and its hosts
     this.hosts = '[]';
+    // A sandboxed game (web/sandbox.js): never this machine or its network.
+    this.publicOnly = false;
   }
 
   /** A restart: forget every request. */
@@ -236,7 +238,7 @@ export class Http {
       this.config = json;
       this.hosts = JSON.stringify(hosts);
     }
-    let { request, id, answer } = JSON.parse(m.httpCheck(JSON.stringify(e), this.hosts));
+    let { request, id, answer } = JSON.parse(m.httpCheck(JSON.stringify(e), this.hosts, this.publicOnly));
     // Secrets go into the headers only now, as the request leaves.
     // The store may take a moment to open (web/secrets.js), or be locked.
     if (request?.secrets?.length) {

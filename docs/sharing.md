@@ -161,6 +161,9 @@ The storage is keyed by who the game is, as the engine knows it:
 - any other folder, even one with a `.gay/` folder copied in: its path (only a package the engine
   downloaded and kept is known by its signature or hash).
 
+In the browser a launcher page gets the same limits from a sandboxed frame, with the same `allow`
+words: [Running a game in a sandboxed frame](frame.md).
+
 ### Launching games
 
 A launcher (a game of its own, made with GAY Engine) runs a game package it downloaded in a window

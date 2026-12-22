@@ -270,6 +270,8 @@ fn browser_e2e(s: &mut Steps) {
     s.run("web-game-pack", node(&["web/game-pack.e2e.mjs"]));
     // A kept game package updated by Range requests, and the whole download where the server ignores Range.
     s.run("web-game-pack-delta", node(&["web/game-pack-delta.e2e.mjs"]));
+    // A game in a launcher's sandboxed frame: no storage of its own, saves over the port, the allow list.
+    s.run("web-frame", node(&["web/frame.e2e.mjs"]));
     // Two pages meet in a relay's lobby and play (the hand-over from the lobby).
     s.run("web-lobby", node(&["web/lobby.e2e.mjs"]));
     // Open seats (#485): a desktop player alone, browsers dropping in and out; spectators.
