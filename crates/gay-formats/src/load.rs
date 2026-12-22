@@ -893,7 +893,9 @@ impl Fuzzable for ServerRequest {
         let ct = media_type(content_type);
         out.insert("body".into(), Value::Null);
         let mut kind = BodyKind::Data;
-        if ct == "multipart/form-data" && !body.is_empty() {
+        if body.is_empty() {
+            // No body: nothing to read, whatever its type says.
+        } else if ct == "multipart/form-data" {
             let boundary = multipart_boundary(content_type.unwrap_or(""))
                 .ok_or_else(|| LoadError("a multipart/form-data body needs a boundary in its content type".into()))?;
             let ServerMultipart { fields, files } = ServerMultipart::parse(MultipartInput { boundary: &boundary, body })?;
@@ -903,7 +905,7 @@ impl Fuzzable for ServerRequest {
             }
             out.insert("body".into(), Value::Object(m));
             kind = BodyKind::Files(files);
-        } else if (upload || !body_is_text(content_type)) && !body.is_empty() {
+        } else if upload || !body_is_text(content_type) {
             kind = BodyKind::Upload;
         } else if ct == "application/json" || ct.ends_with("+json") {
             match serde_json::from_slice::<Value>(body) {

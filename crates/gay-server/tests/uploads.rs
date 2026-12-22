@@ -74,8 +74,11 @@ fn text_bodies_are_kept_as_sent() {
         let (r, _) = req(Some(kind), body.as_bytes(), false, &c).unwrap();
         assert_eq!((&r["text"], &r["body"]), (&json!(body), &read));
     }
-    let (r, _) = req(Some("application/json"), b"", false, &c).unwrap();
-    assert!(r.get("text").is_none());
+    // No body is no body, whatever its type says: not bad JSON, no empty form.
+    for kind in ["application/json", "application/x-www-form-urlencoded", "text/plain"] {
+        let (r, _) = req(Some(kind), b"", false, &c).unwrap();
+        assert_eq!((r.get("text"), &r["body"], r.get("body-error")), (None, &Value::Null, None), "{kind}");
+    }
 }
 
 #[test]
