@@ -410,7 +410,7 @@ still selects and moves things):
   A sprite card takes an image or a region dropped from Files, or a frame
   clip from Clips. Each change reaches the game in the view and the preview
   at once; **Save** writes `particles/<name>.yaml` in the stage form (a
-  flat-shorthand file is shown and saved as stages; comments are not kept),
+  flat-shorthand file is shown and saved as stages, without its comments),
   **Revert** goes back to the file. **New ...** makes a system from a
   preset (burst, fountain, fire, smoke, sparks, magic trail, hit), unsaved,
   and opens its blocks. Effect files (`vfx/`) are edited on the
@@ -1124,8 +1124,8 @@ action has it.
 Until it is saved, the game in the view already gets the file as edited: in
 edit mode it starts again with it (as `env.input`), and while playing it gets
 it as a live edit (`input.scene-edit`'s `"input"`, which `input-file-edited`
-applies). The file is written with the engine's YAML writer, so its comments
-are not kept and its keys are sorted. On-screen touch controls (`touch:`) are
+applies). Only what you changed is written again, so the rest keeps its
+comments and layout. On-screen touch controls (`touch:`) are
 kept as they are; the tool doesn't place them yet.
 
 ## Packages
@@ -1167,12 +1167,13 @@ editor waits while it sends.
 ## What saving does
 
 The scene is written with the engine's YAML writer: short lists on one line,
-the same bytes every time. A file that is already there keeps its key order
-(top level and nested maps; entities are matched by `id`), so saving a
-hand-written scene changes only what you edited. Keys the file didn't have
-(a new entity's, say) go after the others, sorted with `id` and `name` first,
-and a new file is written in that order. Comments in a hand-written file are
-not kept: the first save drops them.
+the same bytes every time. In a file that is already there, a save writes only
+what you edited (entities are matched by `id`): the rest keeps its comments,
+blank lines, key order and layout, and an entity on one line stays on one line.
+Keys the file didn't have (a new entity's, say) go after the others, sorted
+with `id` and `name` first, and a new file is written in that order. An entity
+you delete takes the comments right above it along; those a blank line sets
+apart stay. [YAML out](prelude/fs.md#yaml-out) says which files are written whole.
 
 ## What the game knows in the editor
 
@@ -1370,8 +1371,7 @@ shows its effect.
 The `tileset-*` commands work the same way on `tilesets/<name>.yaml`: each
 reply has the tileset as edited (`data`), `tileset-dirty`, its `terrains` and
 its `problems`, and a run that ends with unsaved tilesets names them on
-stderr. Saving writes the file with the engine's YAML writer, so its comments
-are not kept (as for scenes). For example, to drop the maze grass's second
+stderr. Saving writes only what changed, as for scenes. For example, to drop the maze grass's second
 full tile, paint a field, check its edges and keep both files:
 
 ```bash

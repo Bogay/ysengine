@@ -30,3 +30,4 @@ pub mod sources;
 pub mod version;
 pub mod wire;
 pub mod yaml_out;
+pub mod yaml_patch;

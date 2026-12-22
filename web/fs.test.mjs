@@ -34,6 +34,13 @@ const check = (what, got, want) => {
   console.log(`FAIL ${what}\n  got  ${JSON.stringify(got)}\n  want ${JSON.stringify(want)}`);
 };
 
+// A save over a YAML file writes only what changed (crates/gay-formats/src/yaml_patch.rs).
+{
+  const kept = new MemoryFolder({ 'scenes/a.yaml': '# my level\nsize: [8, 8]  # small\nentities:\n- {id: b, pos: [1, 2]}\n' });
+  await kept.answer([{ fs: 'write', id: 'w', path: 'scenes/a.yaml', yaml: { size: [8, 8], entities: [{ id: 'b', pos: [3, 2] }] } }]);
+  check('a save keeps comments and layout', kept.files.get('scenes/a.yaml'), '# my level\nsize: [8, 8]  # small\nentities:\n- {id: b, pos: [3, 2]}\n');
+}
+
 // list, read, write, rename, delete (crates/gay-core/src/files.rs list_read_write_rename_delete).
 const f = new MemoryFolder({});
 check('writes', await f.answer([

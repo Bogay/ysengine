@@ -1,5 +1,5 @@
-//! `gay edit --cmd` saving a hand-written scene file keeps its key
-//! order (top level and nested maps), and drops its comments (docs/editor.md).
+//! `gay edit --cmd` saving a hand-written scene file writes only
+//! what changed: comments, key order and layout stay (docs/editor.md).
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -9,7 +9,7 @@ fn root() -> PathBuf {
 }
 
 #[test]
-fn save_keeps_key_order_of_a_hand_written_scene() {
+fn save_writes_only_what_changed_in_a_hand_written_scene() {
     let dir = std::env::temp_dir().join(format!("gay-save-order-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("scenes")).unwrap();
@@ -18,7 +18,7 @@ fn save_keeps_key_order_of_a_hand_written_scene() {
         "!ys-0\ndefn init(env): hash-map(\"edit\" get(env \"edit\"))\ndefn update(s in): s\ndefn view(s): vector()\n",
     )
     .unwrap();
-    let scene = "# a hand-written level\nformat: 2\nsize: [320, 180]\nentities:\n- pos: [10, 20]\n  look:\n    rect: [8, 8]\n    color: red\n  id: crate\n";
+    let scene = "# a hand-written level\nformat: 2\nsize: [320, 180]\nentities:\n- pos: [10, 20]\n  look:\n    rect: [8, 8]\n    color: red\n  id: crate\n# one line\n- {id: rock, pos: [1, 2], look: {circle: 3}}\n";
     std::fs::write(dir.join("scenes/level2.yaml"), scene).unwrap();
 
     let out = Command::new(env!("CARGO_BIN_EXE_gay"))
@@ -34,8 +34,8 @@ fn save_keeps_key_order_of_a_hand_written_scene() {
     let saved = std::fs::read_to_string(dir.join("scenes/level2.yaml")).unwrap();
     assert_eq!(
         saved,
-        "format: 2\nsize: [320, 180]\nentities:\n- pos: [30, 40]\n  look:\n    rect: [8, 8]\n    color: red\n  id: crate\n",
-        "key order kept, comment dropped"
+        scene.replace("[10, 20]", "[30, 40]"),
+        "only the position changed"
     );
     let _ = std::fs::remove_dir_all(&dir);
 }

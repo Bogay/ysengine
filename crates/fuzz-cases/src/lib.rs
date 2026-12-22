@@ -112,9 +112,13 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             }
         }
         InputKind::Scene => {
-            // A save over a scene file reads its key order first (crates/gay-core/src/fs_check.rs rewrite_over).
-            let _ = std::str::from_utf8(data).ok().and_then(load::yaml_order);
+            // A save over a scene file reads its key order and cuts its text up (crates/gay-core/src/fs_check.rs rewrite_over).
+            let text = std::str::from_utf8(data).ok();
+            let _ = text.and_then(load::yaml_order);
             let Some(d) = yaml(data) else { return Ok(()) };
+            for changed in [json!({"entities": [{"id": "a", "pos": [1, 2]}], "size": [3, 4]}), json!({"entities": d.get("entities")}), json!([d])] {
+                let _ = text.and_then(|t| gay_formats::yaml_patch::patch_yaml(t, &changed));
+            }
             let _ = ys_call("fuzz-scene", &[game_env("scenes", d), json!("f")]);
         }
         InputKind::Prefab => {

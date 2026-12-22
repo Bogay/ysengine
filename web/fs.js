@@ -123,7 +123,7 @@ export class Folder {
       case 'read':
         return JSON.parse(m.fsRead(req.as ?? undefined, req.shown, await io('read', () => f.readBytes(parts)), req.ordered === true));
       case 'write': {
-        // Over a YAML file that is there, keep its key order (fs_check.rs `rewrite_over`).
+        // Over a YAML file that is there, write only what changed (fs_check.rs `rewrite_over`).
         let text = req.text;
         if (r.yaml != null && r.text == null) {
           const old = await f.read(parts).catch(() => null);

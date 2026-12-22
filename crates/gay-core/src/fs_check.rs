@@ -161,13 +161,19 @@ fn writable(p: &str, rules: &Rules) -> Result<(), String> {
 }
 
 /// The text a `write` of `yaml` data puts down over a file that has `old`
-/// text: the engine's YAML, but with the keys in the file's order (new keys
-/// after them). None when the request is not a YAML write or `old` is not
+/// text: the old text with only what changed written again (yaml_patch.rs).
+/// With a `header`, or over text that can't be followed so, the engine's YAML
+/// with the keys in the file's order (new keys after them). None when the request is not a YAML write or `old` is not
 /// YAML, and the checked request's own text stands.
 pub fn rewrite_over(r: &Value, old: &str) -> Option<String> {
     let d = r.get("yaml")?;
     if r.get("text").is_some() {
         return None;
+    }
+    if r.get("header").is_none() {
+        if let Some(text) = crate::yaml_patch::patch_yaml(old, d) {
+            return Some(text);
+        }
     }
     let order = crate::load::yaml_order(old)?;
     Some(yaml_header(r.get("header")).ok()? + &yaml_out::to_yaml_ordered(d, &order))
@@ -857,10 +863,11 @@ mod tests {
         assert!(!check(&json!({"fs": "list", "path": "user://a"}), &ALL).unwrap().empty_if_missing());
     }
 
-    /// Saving over a hand-written scene keeps its key order (top level, nested
-    /// maps, entities by id, flow maps); new keys follow in the usual order.
+    /// Saving over a hand-written scene keeps its comments, its key order (top
+    /// level, nested maps, entities by id, flow maps) and what is on one line;
+    /// new keys follow in the usual order. A header takes the comments' place.
     #[test]
-    fn a_save_keeps_the_files_key_order() {
+    fn a_save_keeps_the_files_text() {
         let old = "# my level\nentities:\n- {pos: [1, 2], id: b}\n- id: a\n  look:\n    rect: [4, 4]\n    color: red\n  name: A\n  pos: [0, 0]\nformat: 1\nsize: [320, 180]\n";
         // The data as the engine has it (sorted by serde_json), and one new entity and key.
         let data = json!({
@@ -875,7 +882,13 @@ mod tests {
         let kept = rewrite_over(&r, old).unwrap();
         assert_eq!(
             kept,
-            "entities:\n- id: a\n  look:\n    rect: [4, 4]\n    color: red\n  name: A\n  pos: [0, 0]\n- pos: [1, 2]\n  id: b\n- id: c\n  pos: [3, 3]\nformat: 1\nsize: [320, 180]\ntitle: t\n"
+            "# my level\nentities:\n- id: a\n  look:\n    rect: [4, 4]\n    color: red\n  name: A\n  pos: [0, 0]\n- {pos: [1, 2], id: b}\n- id: c\n  pos: [3, 3]\nformat: 1\nsize: [320, 180]\ntitle: t\n"
+        );
+        let mut headed = r.clone();
+        headed["header"] = json!("new top");
+        assert_eq!(
+            rewrite_over(&headed, old).unwrap(),
+            "# new top\nentities:\n- id: a\n  look:\n    rect: [4, 4]\n    color: red\n  name: A\n  pos: [0, 0]\n- pos: [1, 2]\n  id: b\n- id: c\n  pos: [3, 3]\nformat: 1\nsize: [320, 180]\ntitle: t\n"
         );
         // Without a file to follow, or with text or json, the checked request's own text stands.
         assert_eq!(rewrite_over(&r, "a: [").map(|_| ()), None);
