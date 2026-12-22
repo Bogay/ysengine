@@ -1,9 +1,15 @@
 !ys-0
 
 # While playing, the inspector shows the selected entity as the game has it
-# now, read only: where it is (its body's pose when physics moves it), its
-# rot, scale, tags and props, the data the game added to it, and its body's
-# velocity. Values that differ from the scene file show in another colour.
+# now: where it is (its body's pose when physics moves it), its rot, scale,
+# tags and props, the data the game added to it, and its body's velocity.
+# Values that differ from the scene file show in another colour.
+#
+# The rows the scene file has (pos, rot, scale, tags, props) can be edited:
+# Enter writes the value into the scene (one undo step), and the scene's
+# live edit (ed-sync, input.scene-edit) puts it into the playing game too.
+# Keep writes the value the game has now into the scene, and Keep all every
+# changed row: what you tuned while playing stays after Stop.
 #
 # It asks the hosted game for just that entity and its body
 # (host-state with paths, 88-host.ys) about ten times a second, so a big
@@ -73,39 +79,58 @@ defn ed-live-text(v):
 # resting body by tiny amounts, and 10 may come back as 10.0).
 defn ed-live-key(v):
   cond:
-    number?(v): format("%.2f" double(v))
+    number?(v): format("%.2f" (double(clojure::math/round((double(v) * 100))) / 100.0))
     sequential?(v): mapv(ed-live-key v)
     map?(v): into({} map(\(vector(key(_) ed-live-key(val(_)))) v))
     else: v
 
 defn ed-live-same?(a b): ed-live-key(a) == ed-live-key(b)
 
-# The rows: ["head" text] or [label value file-value]. The file value is
-# the scene's (prefab merged) or :none when there is nothing to compare.
+# The rows: ["head" text] or [label value file-value path]. The file value
+# is the scene's (prefab merged) or :none when there is nothing to compare;
+# path is where the value goes in the scene's entity (nil: it can't).
 defn ed-live-rows(s e body):
   m =: ed-merged(get(s "prefabs" {}) (ed-entity(s.scene ed-doc(s) s.sel) || {}))
   pose =: ed-live-pose(e body)
   props =: get(e "props")
   own =: sort(remove(fn([k] some(\(_ == k) LIVE-KNOWN)) keys(e)))
   vel =: if(map?(body) (get(body "vel") || vector(get(body "vx") get(body "vy"))) nil)
+  # A child's body gives its pose in the world, not under its parent:
+  # shown, not written back.
+  child-body =: map?(body) && boolean(get(m "parent"))
   vec:
     concat:
-      vector(vector("Id" get(e "id") :none))
-      vector(vector("Pos" pose.0 get(m "pos")) vector("Rot" (pose.1 || 0) (get(m "rot") || 0)))
-      vector(vector("Scale" get(e "scale" 1) get(m "scale" 1)) vector("Tags" get(e "tags" []) get(m "tags" [])))
-      if(map?(props) vec(cons(vector("head" "Props") map(\(vector(str(_) get(props _) get-in(m ["props" _]))) sort(keys(props))))) [])
+      vector(vector("Id" get(e "id") :none nil))
+      vector(vector("Pos" pose.0 get(m "pos") when(not(child-body) ["pos"])) vector("Rot" (pose.1 || 0) (get(m "rot") || 0) when(not(child-body) ["rot"])))
+      vector(vector("Scale" get(e "scale" 1) get(m "scale" 1) ["scale"]) vector("Tags" get(e "tags" []) get(m "tags" []) ["tags"]))
+      if(map?(props) vec(cons(vector("head" "Props") map(\(vector(str(_) get(props _) get-in(m ["props" _]) vector("props" _))) sort(keys(props))))) [])
       if(seq(own) vec(cons(vector("head" "Game data") map(\(vector(str(_) get(e _) :none)) own))) [])
       if(map?(body) vector(vector("head" "Body") vector("Velocity" vel :none) vector("Spin" get(body "spin") :none)) [])
 
-defn ed-live-row(ui x y w row to):
-  if (first(row) == "head"):
-    then:
+defn ed-live-changed?(row):
+  (nth(row 2) != :none) && not(ed-live-same?(nth(row 1) nth(row 2)))
+
+# A row's widget ids: "live-f/props/hp" (its field), "live-k/..." (Keep).
+defn ed-live-id(kind path): str(kind "/" clojure::string/join("/" path))
+
+defn ed-live-row(ui s x y w row to):
+  path =: nth(row 3 nil)
+  cond:
+    (first(row) == "head"):
       ui =: ui-draw(ui hash-map("rect" vector(x (y + 22) w 1) "color" "#2a2f3d"))
-      ui-label: ui second(row) x (y + 4) {"color" "text" "size" 14}
-    else:
-      changed =: (nth(row 2) != :none) && not(ed-live-same?(nth(row 1) nth(row 2)))
+      =>: ui-label(ui second(row) x (y + 4) {"color" "text" "size" 14})
+    nil?(path):
       ui =: ui-label(ui ed-fit(first(row) (LABELW - 6) to) x (y + 4) {"color" DIM "size" 13})
-      ui-label: ui ed-fit(ed-live-text(nth(row 1)) (w - LABELW) to) (x + LABELW) (y + 4) {"size" 13 "color" if(changed LIVE-CHANGED "#e6e9f2")}
+      =>: ui-label(ui ed-fit(ed-live-text(nth(row 1)) (w - LABELW) to) (x + LABELW) (y + 4) {"size" 13 "color" "#e6e9f2"})
+    else:
+      changed =: ed-live-changed?(row)
+      fw =: (w - LABELW) - if(changed 50 0)
+      draft =: get(get(s "live-drafts" {}) ed-live-id("live-f" path))
+      # A changed row's name is yellow, with a bar before it.
+      ui =: if(changed ui-draw(ui hash-map("rect" vector(x (y + 4) 3 14) "color" LIVE-CHANGED)) ui)
+      ui =: ui-label(ui ed-fit(first(row) (LABELW - 12) to) (x + 8) (y + 4) {"color" if(changed LIVE-CHANGED DIM) "size" 13})
+      ui =: ui-text-field(ui ed-live-id("live-f" path) vector((x + LABELW) y fw 22) (draft || ed-live-text(nth(row 1))) {"size" 13})
+      =>: if(changed ui-button(ui ed-live-id("live-k" path) vector(((x + w) - 46) y 46 22) "Keep" {"size" 12}) ui)
 
 defn ed-live-hint(ui b text): ui-label(ui text b.0 (b.1 + 6) {"color" DIM})
 
@@ -126,8 +151,94 @@ defn ed-live-inspector(ui s r):
       ui =: ui-scroll-begin(ui "live-scroll" b get(s "live-scroll" [0 0]) {"content" h})
       # The content is laid out from [0 0], as in ed-inspector.
       w =: ui-body(ui "live-scroll").2 - 4
-      ui =: ui-label(ui str("Live, read only - tick " get(live "tick" 0)) 0 4 {"color" DIM "size" 13})
+      ui =: ui-label(ui str("Live - tick " get(live "tick" 0)) 0 4 {"color" DIM "size" 13})
       ui =: ui-draw(ui hash-map("rect" [0 26 8 8] "color" LIVE-CHANGED))
       ui =: ui-label(ui "changed from the scene file" 14 22 {"color" LIVE-CHANGED "size" 12})
-      ui =: reduce(\(ed-live-row(_1 0 (top + (_2 * LIVE-ROWH)) w nth(rows _2) to)) ui range(count(rows)))
+      ui =: if(some(\(nth(_ 3 nil) && ed-live-changed?(_)) rows) ui-button(ui "live-keep-all" vector((w - 70) 0 70 22) "Keep all" {"size" 12}) ui)
+      ui =: reduce(\(ed-live-row(_1 s 0 (top + (_2 * LIVE-ROWH)) w nth(rows _2) to)) ui range(count(rows)))
       ui-scroll-end: ui
+
+# A value the game has, as the scene keeps it: floats to 2 decimals (as the
+# rows compare them), and whole floats as whole numbers (physics gives
+# 10.000001 for 10, and -0.002 for 0).
+defn ed-live-round(v):
+  cond:
+    integer?(v): v
+    number?(v):
+      r =: double(clojure::math/round((double(v) * 100))) / 100.0
+      =>: if((r == clojure::math/floor(r)) long(r) r)
+    sequential?(v): mapv(ed-live-round v)
+    map?(v): into({} map(\(vector(key(_) ed-live-round(val(_)))) v))
+    else: v
+
+# Write v at path into the selected entity of the scene: one undo step. The
+# scene's live edit takes it to the game.
+defn ed-live-write(s path v label):
+  doc =: ed-change(s.scene ed-doc(s) s.sel \(if(nil?(v) ed-dissoc-in(_1 path) assoc-in(_1 path v))))
+  if (doc == ed-doc(s)):
+    then: s
+    else: merge(s {"hist" undo-do(undo-seal(s.hist) doc label {}) "msg" str(label " - Save writes the scene file")})
+
+# The live rows that can be written, now.
+defn ed-live-file-rows(s):
+  live =: get(s "live")
+  when (s.sel && (get(live "id") == s.sel) && map?(get(live "entity"))):
+    filterv: \(nth(_ 3 nil)) ed-live-rows(s get(live "entity") get(live "body"))
+
+# Keep the game's values of these rows in the scene (one undo step).
+defn ed-live-keep(s rows label):
+  doc =: reduce(fn([d row] ed-change(s.scene d s.sel \(assoc-in(_1 nth(row 3) ed-live-round(nth(row 1)))))) ed-doc(s) rows)
+  if (doc == ed-doc(s)):
+    then: s
+    else: merge(s {"hist" undo-do(undo-seal(s.hist) doc label {}) "msg" str(label " - Save writes the scene file")})
+
+# One row's field (typed in and Enter) and Keep. Returns s.
+defn ed-live-edit-row(ui s row):
+  path =: nth(row 3)
+  fid =: ed-live-id("live-f" path)
+  s =: if(ui-changed?(ui fid) assoc-in(s ["live-drafts" fid] ui-value(ui fid "")) s)
+  text =: get(get(s "live-drafts" {}) fid)
+  cond:
+    (ui-submitted?(ui fid) && text):
+      v =: if((path == ["tags"]) ed-parse-tags(clojure::string/replace(text re-pattern("[\\[\\]]") "")) ed-parse-value(text))
+      =>: update-in(ed-live-write(s path v str("Set " first(row) " while playing")) ["live-drafts"] dissoc fid)
+    ui-clicked?(ui ed-live-id("live-k" path)): ed-live-keep(s vector(row) str("Keep " first(row) " from play"))
+    else: s
+
+# The inspector's edits while playing: a field typed in and Enter, Keep,
+# Keep all. Returns s.
+defn ed-live-edits(s ui):
+  rows =: ed-live-file-rows(s) || []
+  s =: reduce(partial(ed-live-edit-row ui) s rows)
+  s =: if(ui-clicked?(ui "live-keep-all") ed-live-keep(s filterv(ed-live-changed? rows) "Keep changes from play") s)
+  # A draft goes when its field loses the focus.
+  =>: assoc(s "live-drafts" into({} filter(\(ui-focused?(ui key(_))) get(s "live-drafts" {}))))
+
+# {cmd: live-keep} while playing: keep the selected (or id's) entity's changed values
+# in the scene, as Keep all does; keys: [pos, props.hp] only those. Replies
+# "kept" (the paths, dotted). The inspector must have read it (it does ten
+# times a second once the entity is selected).
+defn ed-cmd-live-keep(s c):
+  id =: when(get(c "id") str(get(c "id")))
+  s =: if((id && (s.mode == "play")) assoc(s "sel" id) s)
+  rows =: ed-live-file-rows(s)
+  want =: when(get(c "keys") set(map(str get(c "keys"))))
+  pick =: filterv(\(ed-live-changed?(_) && (nil?(want) || contains?(want clojure::string/join("." nth(_ 3))))) (rows || []))
+  cond:
+    (s.mode != "play"): ed-cmd-fail(s c "live-keep works while playing (Play first)")
+    nil?(rows): ed-cmd-fail(s c str("no live reading of " pr-str(s.sel) " yet - select it, wait a moment and ask again"))
+    else: ed-cmd-ok(ed-live-keep(s pick "Keep changes from play") c hash-map("kept" mapv(\(clojure::string/join("." nth(_ 3))) pick)))
+
+# {cmd: play} / {cmd: play, on: false}: Play and Stop, as the toolbar's
+# button does (not for a game on another machine). Replies "mode".
+defn ed-cmd-play(s c):
+  on =: if(contains?(c "on") boolean(get(c "on")) true)
+  r =:
+    cond:
+      get(s "remote"): nil
+      (on == (s.mode == "play")): vector(s [])
+      on: ed-play(s)
+      else: ed-stop(s)
+  if r:
+    then: vector(r.0 vec(concat(r.1 vector(ed-cmd-reply(r.0 c hash-map("mode" r.0.mode))))))
+    else: ed-cmd-fail(s c "the game runs on another machine (Remote) - use its own controls")
