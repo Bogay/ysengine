@@ -205,13 +205,34 @@ impl Files {
             &self.root
         };
         let full = at.parts.iter().fold(base.to_path_buf(), |acc, s| acc.join(s));
+        // A symlink at the base itself (even dangling) must not escape.
+        if std::fs::symlink_metadata(base).is_ok_and(|m| m.file_type().is_symlink()) {
+            let root = base.canonicalize().map_err(|_| format!("{p:?} leaves the folder"))?;
+            let _ = root;
+        }
         // The user folder appears with the first write; until then nothing
         // in it exists, so nothing can lead out of it.
         if at.user && !base.exists() {
             return Ok(full);
         }
-        // The deepest part that exists must be inside the folder.
+        // Check every existing component along the path so a dangling symlink
+        // cannot fall back to its in-root parent and write outside the folder.
         let root = base.canonicalize().map_err(|e| format!("the folder {}: {e}", base.display()))?;
+        let mut cur = base.to_path_buf();
+        for part in &at.parts {
+            cur.push(part);
+            match std::fs::symlink_metadata(&cur) {
+                Ok(meta) if meta.file_type().is_symlink() => {
+                    let real = cur.canonicalize().map_err(|_| format!("{p:?} leaves the folder"))?;
+                    if !real.starts_with(&root) {
+                        return Err(format!("{p:?} leaves the folder"));
+                    }
+                }
+                Ok(_) => {}
+                Err(_) => break,
+            }
+        }
+        // Confirm the deepest existing ancestor stays inside the folder too.
         let mut probe = full.as_path();
         loop {
             if let Ok(real) = probe.canonicalize() {
@@ -1117,6 +1138,31 @@ mod tests {
         let a = ask(&mut ed, json!([{"fs": "list", "id": "l", "path": "user://"}]));
         assert!(a["l"]["error"].as_str().unwrap().contains("no user:// folder"), "{a}");
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn dangling_symlinks_cannot_escape() {
+        let root = std::env::temp_dir().join(format!("gay-files-dangling-{}", std::process::id()));
+        let outside = std::env::temp_dir().join(format!("gay-files-outside-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
+        std::fs::create_dir_all(&root).unwrap();
+        let link = root.join("dangling.json");
+        std::os::unix::fs::symlink(outside.join("target.json"), &link).unwrap();
+        let mut f = Files::new(&root, Access::Write);
+        let a = ask(&mut f, json!([{"fs": "write", "id": "w", "path": "dangling.json", "json": {"ok": true}}]));
+        assert!(a["w"]["error"].as_str().unwrap().contains("leaves the folder"), "{a}");
+
+        // A dangling symlink as the user:// base folder itself is also refused.
+        let user_link = root.join("user_link");
+        std::os::unix::fs::symlink(outside.join("missing_user"), &user_link).unwrap();
+        let mut fu = Files::new(&root, Access::Write).with_user(user_link);
+        let a = ask(&mut fu, json!([{"fs": "write", "id": "u", "path": "user://x.json", "json": 1}]));
+        assert!(a["u"]["error"].as_str().unwrap().contains("leaves the folder"), "{a}");
+
+        let _ = std::fs::remove_dir_all(&root);
+        let _ = std::fs::remove_dir_all(&outside);
     }
 }
 

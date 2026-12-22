@@ -107,3 +107,33 @@ fn sessions_and_csrf() {
     let over = call(&s, "POST", "/sign-in", None, &[], Some(r#"{"name": "cy"}"#));
     assert_eq!((over.status, over.body.as_str()), (429, r#"{"error":"too many requests; try again later"}"#));
 }
+
+#[test]
+fn signing_out_a_stale_session_does_not_resurrect_it() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugins/session/test-app");
+    let db = std::env::temp_dir().join(format!("gay-session-stale-{}.sqlite", std::process::id()));
+    for ext in ["", "-wal", "-shm"] {
+        let _ = std::fs::remove_file(format!("{}{ext}", db.display()));
+    }
+    let s = start(&dir, Options { port: Some(0), isolates: Some(2), quiet: true, db: Some(db.clone()), ..Options::default() }).unwrap();
+    let sid = sid_of(&call(&s, "POST", "/sign-in", None, &[], Some(r#"{"name": "stale"}"#)));
+    let token = call(&s, "GET", "/form", Some(&sid), &[], None).body.split("value=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+
+    // Backdate `seen` by 2 days so session-loaded considers it stale.
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    let rows: Vec<(String, String)> = {
+        let mut st = conn.prepare("SELECT key, value FROM _kv WHERE key LIKE 'session:%'").unwrap();
+        st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
+    };
+    assert_eq!(rows.len(), 1);
+    let (k, raw) = &rows[0];
+    let mut v: serde_json::Value = serde_json::from_str(raw).unwrap();
+    v["seen"] = serde_json::json!(v["seen"].as_u64().unwrap().saturating_sub(2 * 86_400_000));
+    conn.execute("UPDATE _kv SET value = ?1 WHERE key = ?2", rusqlite::params![v.to_string(), k]).unwrap();
+    drop(conn);
+
+    // Sign out the stale session; give any `later` writes a moment to settle.
+    assert_eq!(call(&s, "POST", "/sign-out", Some(&sid), &[("x-csrf-token", &token)], None).status, 303);
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(me(&s, &sid), r#"{"account":null}"#);
+}

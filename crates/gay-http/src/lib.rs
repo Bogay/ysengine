@@ -515,21 +515,40 @@ pub fn failed(msg: impl std::fmt::Display) -> Value {
 /// document, `https://<domain>/.well-known/did.json` (a package registry
 /// checks signatures with it).
 pub fn host_allowed(allow: &[String], url: &url::Url) -> bool {
-    let Some(host) = url.host_str() else { return false };
-    if allow.iter().any(|e| e.trim() == DID_WEB)
+    did_web_allowed(allow, url) || host_allowed_explicit(allow, url)
+}
+
+fn did_web_allowed(allow: &[String], url: &url::Url) -> bool {
+    allow.iter().any(|e| e.trim() == DID_WEB)
         && url.scheme() == "https"
         && url.port().is_none()
         && url.path() == "/.well-known/did.json"
         && url.query().is_none()
         && matches!(url.host(), Some(url::Host::Domain(d)) if public_name(d))
-    {
-        return true;
-    }
+}
+
+fn host_allowed_explicit(allow: &[String], url: &url::Url) -> bool {
+    host_matches(allow, url, true)
+}
+
+/// Does `allow` explicitly name a local host or address matching `url`
+/// (excluding `*` and `did:web`)?
+pub fn is_explicit_local(allow: &[String], url: &url::Url) -> bool {
+    url.host_str().is_some_and(local_name) && host_matches(allow, url, false)
+}
+
+fn host_matches(allow: &[String], url: &url::Url, allow_star: bool) -> bool {
+    let Some(host) = url.host_str() else { return false };
     let host = host.trim_start_matches('[').trim_end_matches(']').to_ascii_lowercase();
     let port = url.port_or_known_default();
     allow.iter().any(|entry| {
         let entry = entry.trim().to_ascii_lowercase();
-        if entry == "*" { return true; }
+        if entry == DID_WEB {
+            return false;
+        }
+        if entry == "*" {
+            return allow_star;
+        }
         let (name, want_port) = split_port(&entry);
         let port_ok = want_port.is_none() || want_port == port;
         let name_ok = match name.strip_prefix("*.") {
@@ -564,19 +583,40 @@ pub fn refuse_local(url: &str) -> Result<(), Value> {
 
 /// Is `ip` this machine (loopback), its network (private, link-local,
 /// unique local, CGNAT) or not a real address (unspecified, multicast,
-/// broadcast)?
+/// broadcast, reserved)?
 pub fn local_ip(ip: &std::net::IpAddr) -> bool {
     match ip {
         std::net::IpAddr::V4(v) => {
             let o = v.octets();
-            v.is_loopback() || v.is_private() || v.is_link_local() || v.is_unspecified() || v.is_broadcast() || v.is_multicast() || (o[0] == 100 && (64..128).contains(&o[1])) || o[0] == 0
+            v.is_loopback()
+                || v.is_private()
+                || v.is_link_local()
+                || v.is_unspecified()
+                || v.is_broadcast()
+                || v.is_multicast()
+                || (o[0] == 100 && (64..128).contains(&o[1])) // CGNAT 100.64.0.0/10
+                || o[0] == 0
+                || (o[0] == 192 && o[1] == 0 && o[2] == 0) // IETF protocol 192.0.0.0/24
+                || (o[0] == 198 && (18..=19).contains(&o[1])) // benchmarking 198.18.0.0/15
+                || o[0] >= 240 // reserved 240.0.0.0/4
         }
         std::net::IpAddr::V6(v) => {
             if let Some(v4) = v.to_ipv4_mapped() {
                 return local_ip(&std::net::IpAddr::V4(v4));
             }
             let s = v.segments();
-            v.is_loopback() || v.is_unspecified() || v.is_multicast() || (s[0] & 0xfe00) == 0xfc00 || (s[0] & 0xffc0) == 0xfe80
+            v.is_loopback()
+                || v.is_unspecified()
+                || v.is_multicast()
+                || (s[0] & 0xfe00) == 0xfc00 // unique local fc00::/7
+                || (s[0] & 0xffc0) == 0xfe80 // link-local fe80::/10
+                || (s[0] & 0xffc0) == 0xfec0 // deprecated site-local fec0::/10
+                || s[..6] == [0; 6] // IPv4-compatible ::/96
+                || (s[..4] == [0; 4] && s[4] == 0xffff && s[5] == 0) // IPv4-translated ::ffff:0:0/96
+                || (s[0] == 0x0064 && s[1] == 0xff9b && s[2..6] == [0; 4]) // NAT64 64:ff9b::/96
+                || (s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 1) // local-use NAT64 64:ff9b:1::/48
+                || s[0] == 0x2002 // 6to4 2002::/16
+                || (s[0] == 0x2001 && s[1] == 0) // Teredo 2001::/32
         }
     }
 }
@@ -588,7 +628,7 @@ pub const DID_WEB: &str = "did:web";
 /// machine or its network keeps for itself (`localhost`, `*.local`,
 /// `*.internal`, a name without a dot), which `did:web` would otherwise
 /// let a registry be pointed at. (DNS can still say anything; the path,
-/// https and no redirects keep that to one fixed GET.)
+/// https, GET-only, `public_only` and no redirects keep that to one fixed GET.)
 fn public_name(d: &str) -> bool {
     let d = d.trim_end_matches('.').to_ascii_lowercase();
     let private = ["localhost", "local", "internal", "intranet", "lan", "home", "corp", "home.arpa", "localdomain"];
@@ -646,10 +686,16 @@ fn check_methods(e: &Value, allow: &[String], methods: &[Method]) -> Result<Requ
     if allow.is_empty() {
         return Err(failed("requests are off: list the hosts the game may use in config(), http: [\"api.example.com\"]"));
     }
-    if !host_allowed(allow, &url) {
-        let host = url.host_str().unwrap_or("");
-        let at = url.port().map(|p| format!("{host}:{p}")).unwrap_or_else(|| host.to_string());
-        return Err(failed(format!("{at} is not in config() http")));
+    if !host_allowed_explicit(allow, &url) {
+        if did_web_allowed(allow, &url) {
+            if method != Method::Get {
+                return Err(failed("did:web only allows get"));
+            }
+        } else {
+            let host = url.host_str().unwrap_or("");
+            let at = url.port().map(|p| format!("{host}:{p}")).unwrap_or_else(|| host.to_string());
+            return Err(failed(format!("{at} is not in config() http")));
+        }
     }
     let form = e.get("form").filter(|f| !f.is_null());
     let upload = upload_of(e)?;

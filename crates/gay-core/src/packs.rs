@@ -185,7 +185,42 @@ pub fn asset_path(assets: &Path, file: &str) -> Result<PathBuf, String> {
     let file = file.as_ref();
     match split(file) {
         None if file.starts_with(SCHEME) => Err(format!("{file:?}: a pack address is pack://<package>/<path>")),
-        None => Ok(assets.join(file)),
+        None => {
+            if file.is_empty() || file.contains('\0') || file.contains('\\') || file.starts_with('/') {
+                return Err(format!("{file:?}: asset path must be a relative path inside assets/"));
+            }
+            if !Path::new(file).components().all(|c| matches!(c, std::path::Component::Normal(_) | std::path::Component::CurDir)) {
+                return Err(format!("{file:?}: asset path leaves assets/"));
+            }
+            let full = assets.join(file);
+            #[cfg(not(target_arch = "wasm32"))]
+            if let Ok(root) = assets.canonicalize() {
+                if std::fs::symlink_metadata(&full).is_ok() {
+                    let real = full.canonicalize().map_err(|_| format!("{file:?}: asset path leaves assets/"))?;
+                    if !real.starts_with(&root) {
+                        return Err(format!("{file:?}: asset path leaves assets/"));
+                    }
+                } else {
+                    let mut cur = assets.to_path_buf();
+                    for comp in Path::new(file).components() {
+                        if let std::path::Component::Normal(s) = comp {
+                            cur.push(s);
+                            if let Ok(meta) = std::fs::symlink_metadata(&cur) {
+                                if meta.file_type().is_symlink() {
+                                    let real = cur.canonicalize().map_err(|_| format!("{file:?}: asset path leaves assets/"))?;
+                                    if !real.starts_with(&root) {
+                                        return Err(format!("{file:?}: asset path leaves assets/"));
+                                    }
+                                }
+                            } else {
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+            Ok(full)
+        }
         Some((pack, path)) => {
             #[cfg(not(target_arch = "wasm32"))]
             return Ok(folder(&crate::platform::Native, game, pack)?.join("assets").join(path));
@@ -258,6 +293,14 @@ mod tests {
         std::fs::create_dir_all(dir.join("plugins/idle/assets")).unwrap();
         std::fs::write(dir.join("plugins/idle/assets/x.png"), b"idle").unwrap();
         assert!(GameAssets::of(&dir).read("pack://idle/x.png").unwrap_err().contains("requires: [idle]"));
+        // Traversal and escaping symlinks are refused.
+        assert!(a.read("../main.ys").unwrap_err().contains("leaves assets/"));
+        assert!(a.read("/etc/passwd").unwrap_err().contains("must be a relative path"));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(dir.join("main.ys"), dir.join("assets/escape.ys")).unwrap();
+            assert!(a.read("escape.ys").unwrap_err().contains("leaves assets/"));
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

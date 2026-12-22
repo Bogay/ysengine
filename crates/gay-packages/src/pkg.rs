@@ -539,7 +539,7 @@ fn fetch_archive(url: &str) -> Result<Files> {
 /// GitHub Enterprise one, or a test's); `GITHUB_TOKEN`, when set, is sent
 /// along, for its higher rate limit.
 fn github_asset(owner: &str, repo: &str, tag: Option<&str>) -> Result<String> {
-    let api = std::env::var("GAY_GITHUB_API").unwrap_or_else(|_| "https://api.github.com".into());
+    let api = crate::did::github_api_url();
     let api = api.trim_end_matches('/');
     let url = match tag {
         Some(t) => format!("{api}/repos/{owner}/{repo}/releases/tags/{t}"),
@@ -718,33 +718,16 @@ pub fn did_document(did: &str) -> Result<Value> {
 /// [`did_document`], given at most `timeout` (a game package update has only
 /// what its request's timeout left, src/pack_delta.rs).
 pub fn did_document_within(did: &str, timeout: std::time::Duration) -> Result<Value> {
-    if timeout.is_zero() {
-        bail!("{did}'s DID document: no time left to fetch it");
-    }
-    let default = gay_core::pack_check::did_url(did).map_err(|e| anyhow!(e))?;
-    let domain = &did["did:web:".len()..];
-    let url = match std::env::var("GAY_DID_WEB") {
-        Ok(base) if !base.is_empty() => format!("{}/{domain}/did.json", base.trim_end_matches('/')),
-        _ => default,
-    };
-    let agent = agent_within(&url, timeout, false)?;
-    let mut resp = agent.get(&url).call().map_err(|e| anyhow!("{did}'s DID document ({url}): {e}"))?;
-    let status = resp.status().as_u16();
-    let body = resp.body_mut().with_config().limit(1 << 20).read_to_vec().map_err(|e| anyhow!("{url}: {e}"))?;
-    if status != 200 {
-        bail!("{did}'s DID document ({url}): {status}; its owner publishes it with `gay pkg key show {domain}`");
-    }
-    let gay_formats::load::Json(v) = load::<gay_formats::load::Json>(&body[..]).map_err(|e| anyhow!("{url}: {e}"))?;
-    Ok(v)
+    crate::did::fetch_did_document(did, timeout)
 }
 
 /// The key `domain` signs packages with: `GAY_SIGNING_KEY` (its 32-byte
 /// seed, base64url), else the one `pkg key new` kept in the OS keychain.
 pub(crate) fn signing_key(domain: &str) -> Result<ed25519_dalek::SigningKey> {
     use base64::Engine as _;
-    let seed = match std::env::var("GAY_SIGNING_KEY") {
-        Ok(k) if !k.trim().is_empty() => k.trim().to_string(),
-        _ => {
+    let seed = match crate::did::signing_key_env() {
+        Some(k) => k.trim().to_string(),
+        None => {
             let keys = gay_desktop::secrets::os_keys().map_err(|e| anyhow!("no signing key: set GAY_SIGNING_KEY (the OS keychain can't be reached: {e})"))?;
             match keys.get(&key_id(domain)) {
                 Ok(Some(k)) => k,
@@ -2224,8 +2207,7 @@ pub(crate) mod tests {
                 s.write_all(&body).unwrap();
             }
         });
-        // SAFETY: only this test reads GAY_GITHUB_API.
-        unsafe { std::env::set_var("GAY_GITHUB_API", &base) };
+        crate::did::set_test_github_api(Some(base.clone()));
         let g = game();
         let gs = g.0.to_str().unwrap();
         run(args(&["add", gs, "github:someone/trail@v1.2"])).unwrap();
@@ -2234,7 +2216,7 @@ pub(crate) mod tests {
         assert_eq!(e.resolved, format!("{base}/dl/trail-1.2.gay"));
         let e = run(args(&["add", gs, "github:someone/trail@v9", "--force"])).unwrap_err();
         assert!(e.to_string().contains("has no release v9"), "{e}");
-        unsafe { std::env::remove_var("GAY_GITHUB_API") };
+        crate::did::set_test_github_api(None);
         t.join().unwrap();
         assert!(g.0.join("plugins/trail/05-trail.ys").is_file());
     }
@@ -2594,10 +2576,10 @@ pub(crate) mod tests {
                     let _ = write!(s, "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len());
                 }
             });
-            unsafe {
-                std::env::set_var("GAY_SIGNING_KEY", base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(SEED));
-                std::env::set_var("GAY_DID_WEB", &base);
-            }
+            crate::did::set_test_signing(
+                base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(SEED),
+                base,
+            );
         });
         ed25519_dalek::SigningKey::from_bytes(&SEED).verifying_key().to_bytes()
     }

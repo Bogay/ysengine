@@ -143,14 +143,23 @@ fn read_game(index: &[u8], files: &[(String, Vec<u8>)], sig: Option<&[u8]>, size
     let preview = ix.get("game").cloned().unwrap_or(Json::Null);
     let version = ix.get("version").and_then(Json::as_str).or_else(|| preview.get("version").and_then(Json::as_str));
     let hash = package::tree_hash(files);
-    let (signed, signed_id) = match sig {
+    let (signed, signed_id, signed_version) = match sig {
         None if did.is_some() => return Err(format!("{name} is not signed (pack it with gay bundle --out FILE.gay --sign)")),
-        None => (Json::Null, None),
+        None => (Json::Null, None, version.map(str::to_string)),
         Some(b) => {
             let crate::load::Json(v) = load::<crate::load::Json>(b).map_err(|e| format!("{}: {e}", package::SIGNATURE))?;
             let s = package::signature_from(&v)?;
             if s.hash != hash {
                 return Err(format!("its signature is for files {}, not these ({hash})", s.hash));
+            }
+            let (_, sig_name) = package::parse_id(&s.id)?;
+            if sig_name != name {
+                return Err(format!("{} names {name:?}, but {} signs {sig_name:?}", package::INDEX, package::SIGNATURE));
+            }
+            if let Some(v) = version
+                && v != s.version
+            {
+                return Err(format!("{} names version {v:?}, but {} signs {:?}", package::INDEX, package::SIGNATURE, s.version));
             }
             let signed = match did {
                 None => json!({"did": s.did, "key": s.key}),
@@ -159,7 +168,7 @@ fn read_game(index: &[u8], files: &[(String, Vec<u8>)], sig: Option<&[u8]>, size
                     json!({"did": s.did, "key": s.key, "verified": true, "multibase": mb})
                 }
             };
-            (signed, Some(s.id))
+            (signed, Some(s.id), Some(s.version))
         }
     };
     let id = signed_id.or_else(|| preview.get("id").and_then(Json::as_str).map(str::to_string));
@@ -169,7 +178,7 @@ fn read_game(index: &[u8], files: &[(String, Vec<u8>)], sig: Option<&[u8]>, size
     Ok(json!({
         "ok": true,
         "name": name,
-        "version": version,
+        "version": signed_version,
         "hash": hash,
         "id": id,
         "owner": owner,
@@ -184,4 +193,38 @@ fn read_game(index: &[u8], files: &[(String, Vec<u8>)], sig: Option<&[u8]>, size
         "yaml": {},
         "size": size,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signed_game_index_must_match_signature() {
+        use ed25519_dalek::Signer;
+        let files = vec![("main.ys".to_string(), b"!ys-0\n".to_vec())];
+        let hash = package::tree_hash(&files);
+        let sk = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
+        let pk = sk.verifying_key().to_bytes();
+        let did = "did:web:example.org";
+        let key_id = format!("{did}#gay-1");
+        let msg = package::signed_message("example.org/hop", "1.0.0", &hash);
+        let sig = base64::Engine::encode(&base64::engine::general_purpose::URL_SAFE_NO_PAD, sk.sign(&msg).to_bytes());
+        let sig_json = json!({"format": 1, "id": "example.org/hop", "version": "1.0.0", "hash": hash, "did": did, "key": key_id, "sig": sig}).to_string();
+        let doc = package::did_document("example.org", &pk);
+
+        // Matching name and version succeeds.
+        let good = "name: hop\nversion: \"1.0.0\"\ngame: {title: Hop}\n";
+        let ok = read_game(good.as_bytes(), &files, Some(sig_json.as_bytes()), 6, Some(&doc)).unwrap();
+        assert_eq!(ok["version"], "1.0.0");
+        assert_eq!(ok["signed"]["verified"], true);
+
+        // Tampered name is rejected.
+        let bad_name = "name: evil\nversion: \"1.0.0\"\ngame: {title: Evil}\n";
+        assert!(read_game(bad_name.as_bytes(), &files, Some(sig_json.as_bytes()), 6, Some(&doc)).unwrap_err().contains("signs"));
+
+        // Tampered version is rejected.
+        let bad_ver = "name: hop\nversion: \"9.9.9\"\ngame: {title: Hop}\n";
+        assert!(read_game(bad_ver.as_bytes(), &files, Some(sig_json.as_bytes()), 6, Some(&doc)).unwrap_err().contains("signs"));
+    }
 }

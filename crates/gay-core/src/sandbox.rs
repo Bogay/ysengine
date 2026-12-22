@@ -75,8 +75,13 @@ impl Allow {
             None | Some(Value::Null) => {}
             Some(Value::String(s)) if s == "all" => a.all = true,
             Some(Value::Array(items)) => {
-                let words: Vec<&str> = items.iter().map(|i| i.as_str().ok_or_else(|| format!("allow wants words like \"net\" or \"http=HOST\", not {i}"))).collect::<Result<_, _>>()?;
-                a.add(&words.join(",")).map_err(|e| e.to_string())?;
+                for item in items {
+                    let word = item.as_str().ok_or_else(|| format!("allow wants words like \"net\" or \"http=HOST\", not {item}"))?;
+                    if word.contains(',') {
+                        return Err(format!("allow item {word:?} may not contain a comma"));
+                    }
+                    a.add(word).map_err(|e| e.to_string())?;
+                }
             }
             Some(other) => return Err(format!("allow wants a list of words or \"all\", not {other}")),
         }
@@ -192,5 +197,8 @@ mod tests {
         }
         // Without http=* in --allow, a config "*" gives nothing.
         assert!(Allow::default().http_hosts(&["*".to_string()]).is_empty());
+        // Array entries may not smuggle extra flags via commas.
+        assert!(Allow::from_effect(Some(&json!(["net,all"]))).is_err());
+        assert!(Allow::from_effect(Some(&json!(["net", "notify"]))).is_ok());
     }
 }

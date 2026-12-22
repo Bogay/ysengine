@@ -135,5 +135,23 @@ pub fn verdict(s: &package::Signature, hash: &str, doc: Result<Value, String>) -
 pub fn did_url(did: &str) -> Result<String, String> {
     let domain = did.strip_prefix("did:web:").ok_or_else(|| format!("{did}: only did:web owners are checked"))?;
     crate::plugin_manifest::parse_id(&format!("{domain}/x")).map_err(|_| format!("{did}: not a did:web of a domain"))?;
+    let d = domain.trim_end_matches('.').to_ascii_lowercase();
+    let private = ["localhost", "local", "internal", "intranet", "lan", "home", "corp", "home.arpa", "localdomain"];
+    if d.parse::<std::net::IpAddr>().is_ok() || !d.contains('.') || private.iter().any(|p| d == *p || d.ends_with(&format!(".{p}"))) {
+        return Err(format!("{did}: not a public domain"));
+    }
     Ok(format!("https://{domain}/.well-known/did.json"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn did_url_accepts_only_public_domains() {
+        assert_eq!(did_url("did:web:example.org").unwrap(), "https://example.org/.well-known/did.json");
+        for bad in ["did:web:127.0.0.1", "did:web:169.254.169.254", "did:web:localhost", "did:web:foo.local", "did:web:api.internal", "did:web:intranet"] {
+            assert!(did_url(bad).is_err(), "{bad}");
+        }
+    }
 }
