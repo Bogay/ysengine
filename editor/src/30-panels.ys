@@ -99,7 +99,7 @@ defn ed-movie-note(mv):
 # The toolbar, with the Aa button (zoom and high contrast, 31-prefs.ys) over
 # its right end, so it stays in reach in a narrow (or zoomed) window.
 defn ed-toolbar(ui s r):
-  ui =: ed-prefs-button(ed-dock-button(ed-toolbar-items(ui s r) s r) s r)
+  ui =: ed-prefs-button(ed-toolbar-items(ui s r) s r)
   # The browser studio's Games button (27-studio.ys).
   ed-studio-button: ui s r
 
@@ -804,9 +804,11 @@ defn ed-status(ui s r in):
   mode =: str("mode " s.mode)
   n =: count(ed-sels(s))
   scene =: str("scene " (s.scene || "-") if((n > 1) str("   " n " selected") ""))
-  used =: text-width(game to) + text-width(mode to) + text-width(scene to) + 88
+  used =: text-width(game to) + text-width(mode to) + text-width(scene to) + 118
   msg =: ed-fit((s.msg || "") max(40 (r.2 - used)) to)
-  =>: ui-status-bar(ui "status" r if(blank?(msg) vector(scene) vector(msg scene)) {"right" vector(game mode)})
+  # The dock button takes the bar's right end (38-dock.ys).
+  ui =: ui-status-bar(ui "status" vector(r.0 r.1 (r.2 - 30) r.3) if(blank?(msg) vector(scene) vector(msg scene)) {"right" vector(game mode)})
+  =>: ed-dock-button(ui s r)
 
 # text on one line, cut with "..." to fit w px.
 defn ed-fit(text w to):

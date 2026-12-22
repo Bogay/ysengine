@@ -1003,7 +1003,7 @@ Double click a line that names a file and line, as a YS error does, to go
 there; **Clear** empties it.
 
 **The dock.** The Console and the Log are also in the dock, a panel under
-the view that the toolbar's terminal button (left of **Aa**) opens with any
+the view that the terminal button at the right end of the status bar opens with any
 tool on, and while playing. It has a tab each, and an editor plugin can add
 its own (see [plugins.md](plugins.md)). Drag its top edge to make it taller
 (double-click resets; the height is kept with the other pane sizes); the

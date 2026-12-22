@@ -13,7 +13,7 @@ Keep an `Unreleased` section at the top; a release renames it to the version and
   pos, rot, scale, tags and props rows are fields: Enter writes a value into the scene and the
   running game. **Keep** and **Keep all** write the values the game has now into the scene, so what
   you tuned while playing stays after Stop. New commands: `{cmd: play}` and `{cmd: live-keep}`.
-- **A dock under the editor's view (editor UX PR 12-13).** The toolbar's terminal button opens a
+- **A dock under the editor's view (editor UX PR 12-13).** The terminal button at the right end of the status bar opens a
   bottom panel with the game's Console and Log, with any tool on and while playing; drag its top
   edge to resize it. An editor plugin adds a tab with `ed-<name>-dock(ui s r)` (and
   `ed-<name>-dock-edits`). `{cmd: dock, tab: log}` opens it from a script.
