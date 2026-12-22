@@ -25,6 +25,8 @@ routes =::
 - [GET,  /later,  later-put]
 - [GET,  /later-seen, later-seen]
 - [GET,  /form,   form-post]
+- [GET,  /send,   send]
+- [POST, /signed, signed]
 - [GET,  /kv-add, kv-adds]
 - [GET,  /sha-b64, sha-b64]
 - [GET,  /password, passwords]
@@ -197,6 +199,19 @@ defn later-seen(req): ask(kv-get('later') \(json(_.value)))
 defn form-post(req):
   ask fetch(req.query.to hash-map('method' 'post' 'form' hash-map('a' '1 2' 'b' 'x&y' 'n' 3))):
     fn(res): json(hash-map('ok' res.ok 'body' res.body 'error' res.error))
+
+# A request with ?method= to ?to=, with a body when the method takes one.
+defn send(req):
+  opts =: hash-map('method' req.query.method 'body' (when (req.query.method != 'delete') hash-map('n' 1)))
+  ask fetch(req.query.to opts):
+    fn(res): json(hash-map('status' res.status 'body' res.body 'error' res.error))
+
+# A webhook: is x-signature the HMAC of the body as sent?
+defn signed(req):
+  asks:
+    mac =: ask(hmac-sha256('hook-secret' req.text))
+    good =: ask(same-secret(str('sha256=' mac) str(get(req.headers 'x-signature'))))
+    =>: json(hash-map('good' good 'body' req.body))
 
 # A counter with a window: three adds, then what is kept.
 defn kv-adds(req):

@@ -155,7 +155,7 @@ pub fn send(req: &Request, hooks: &HttpHooks) -> Answer {
     let mut budget = NetBudget::new(req.timeout);
     // A game package that updates a kept one: only what changed, by ranges.
     if let Some(ask) = req.pack.as_ref().filter(|a| a.game && a.hash.is_some() && a.from.is_some())
-        && !req.post
+        && req.method == Method::Get
         && let Some(delta) = hooks.game_delta
     {
         let mut src = Ranges { req, agent: agent(req, req.timeout), budget, package: Default::default() };
@@ -171,7 +171,7 @@ pub fn send(req: &Request, hooks: &HttpHooks) -> Answer {
         return failed(format!("timed out after {} s", req.timeout.as_secs_f64())).into();
     }
     let agent = agent(req, left);
-    let result = if req.post {
+    let result = if req.method.has_body() {
         let upload = match &req.upload {
             Some(u) => match upload_body(u, &|handle| picked_bytes(hooks.picked, handle)) {
                 Ok(b) => Some(b),
@@ -180,7 +180,12 @@ pub fn send(req: &Request, hooks: &HttpHooks) -> Answer {
             None => None,
         };
         let kind = upload.as_ref().map_or(content_type(req), |(k, _)| k.as_str());
-        let mut r = agent.post(&req.url).header("accept", "application/json").header("content-type", kind);
+        let start = match req.method {
+            Method::Put => agent.put(&req.url),
+            Method::Patch => agent.patch(&req.url),
+            _ => agent.post(&req.url),
+        };
+        let mut r = start.header("accept", "application/json").header("content-type", kind);
         for (k, v) in &req.headers {
             r = r.header(k, v);
         }
@@ -196,7 +201,8 @@ pub fn send(req: &Request, hooks: &HttpHooks) -> Answer {
         } else {
             "application/json"
         };
-        let mut r = agent.get(&req.url).header("accept", accept);
+        let start = if req.method == Method::Delete { agent.delete(&req.url) } else { agent.get(&req.url) };
+        let mut r = start.header("accept", accept);
         for (k, v) in &req.headers {
             r = r.header(k, v);
         }

@@ -166,7 +166,8 @@ defmacro for-asks [binding & body]:
     list: quote(fn) vector(first(binding)) apply(list quote(asks) body)
 
 # A GET, or what opts says: {"method" "post" "body" data "headers" {..}
-# "timeout" seconds}; a POST with "form" {name value} in place of "body"
+# "timeout" seconds} ("method" is get, post, put, patch or delete; get and
+# delete have no body). "form" {name value} in place of "body"
 # sends the fields as application/x-www-form-urlencoded (OAuth token
 # endpoints want that). Answer: {"ok" "status" "body"} (body is the JSON, or
 # nil with "text"), or {"ok" false "status" 0 "error" ..}. Only hosts in

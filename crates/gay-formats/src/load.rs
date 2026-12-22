@@ -891,11 +891,9 @@ impl Fuzzable for ServerRequest {
         out.insert("path".into(), Value::String(path.to_string()));
         out.insert("query".into(), form_fields(query)?);
         let ct = media_type(content_type);
-        let text = || Value::String(String::from_utf8_lossy(body).into_owned());
+        out.insert("body".into(), Value::Null);
         let mut kind = BodyKind::Data;
-        if body.is_empty() {
-            out.insert("body".into(), Value::Null);
-        } else if ct == "multipart/form-data" {
+        if ct == "multipart/form-data" && !body.is_empty() {
             let boundary = multipart_boundary(content_type.unwrap_or(""))
                 .ok_or_else(|| LoadError("a multipart/form-data body needs a boundary in its content type".into()))?;
             let ServerMultipart { fields, files } = ServerMultipart::parse(MultipartInput { boundary: &boundary, body })?;
@@ -905,8 +903,7 @@ impl Fuzzable for ServerRequest {
             }
             out.insert("body".into(), Value::Object(m));
             kind = BodyKind::Files(files);
-        } else if upload || !body_is_text(content_type) {
-            out.insert("body".into(), Value::Null);
+        } else if (upload || !body_is_text(content_type)) && !body.is_empty() {
             kind = BodyKind::Upload;
         } else if ct == "application/json" || ct.ends_with("+json") {
             match serde_json::from_slice::<Value>(body) {
@@ -914,17 +911,16 @@ impl Fuzzable for ServerRequest {
                     out.insert("body".into(), v);
                 }
                 Err(e) => {
-                    out.insert("body".into(), Value::Null);
                     out.insert("body-error".into(), Value::String(format!("the body is not JSON: {e}")));
-                    out.insert("text".into(), text());
                 }
             }
         } else if ct == "application/x-www-form-urlencoded" {
             let fields = std::str::from_utf8(body).map_err(|_| LoadError("form fields must be UTF-8".into()))?;
             out.insert("body".into(), form_fields(fields)?);
-        } else {
-            out.insert("body".into(), Value::Null);
-            out.insert("text".into(), text());
+        }
+        if kind == BodyKind::Data && !body.is_empty() {
+            // As sent, beside what it means: a webhook's signature is over these bytes.
+            out.insert("text".into(), Value::String(String::from_utf8_lossy(body).into_owned()));
         }
         Ok(ServerRequest { req: Value::Object(out), kind })
     }

@@ -424,7 +424,7 @@ fn job(e: &Json, i: usize, config: &AppConfig, now: u64, uploads: &[Upload]) -> 
             }));
         }
         Sorted::Fetch(r) => return Ok((json!({"i": i, "fetch": {
-            "method": if r.post { "POST" } else { "GET" },
+            "method": r.method.name(),
             "url": r.url,
             "headers": r.headers,
             "body": r.body,

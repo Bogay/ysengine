@@ -70,7 +70,7 @@ pub fn sort(effect: &Value, config: &AppConfig, left_ms: f64, now_ms: u64) -> So
             e["id"] = json!("fetch");
             let timeout = e.get("timeout").and_then(Value::as_f64).unwrap_or(http::DEFAULT_TIMEOUT).min((left_ms / 1000.0).max(0.001));
             e["timeout"] = json!(timeout);
-            match http::check(&e, &config.fetch) {
+            match http::check_server(&e, &config.fetch) {
                 Ok(r) => Sorted::Fetch(r),
                 Err(a) => Sorted::Done(reword(a)),
             }
