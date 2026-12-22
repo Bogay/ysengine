@@ -605,6 +605,12 @@ pub fn local_ip(ip: &std::net::IpAddr) -> bool {
                 return local_ip(&std::net::IpAddr::V4(v4));
             }
             let s = v.segments();
+            // NAT64 64:ff9b::/96: how an IPv6-only network reaches an IPv4
+            // address, so it is as local as the address in it.
+            if s[..6] == [0x0064, 0xff9b, 0, 0, 0, 0] {
+                let [a, b, c, d] = [s[6] >> 8, s[6] & 0xff, s[7] >> 8, s[7] & 0xff].map(|o| o as u8);
+                return local_ip(&std::net::IpAddr::V4(std::net::Ipv4Addr::new(a, b, c, d)));
+            }
             v.is_loopback()
                 || v.is_unspecified()
                 || v.is_multicast()
@@ -613,7 +619,6 @@ pub fn local_ip(ip: &std::net::IpAddr) -> bool {
                 || (s[0] & 0xffc0) == 0xfec0 // deprecated site-local fec0::/10
                 || s[..6] == [0; 6] // IPv4-compatible ::/96
                 || (s[..4] == [0; 4] && s[4] == 0xffff && s[5] == 0) // IPv4-translated ::ffff:0:0/96
-                || (s[0] == 0x0064 && s[1] == 0xff9b && s[2..6] == [0; 4]) // NAT64 64:ff9b::/96
                 || (s[0] == 0x0064 && s[1] == 0xff9b && s[2] == 1) // local-use NAT64 64:ff9b:1::/48
                 || s[0] == 0x2002 // 6to4 2002::/16
                 || (s[0] == 0x2001 && s[1] == 0) // Teredo 2001::/32

@@ -116,24 +116,41 @@ fn signing_out_a_stale_session_does_not_resurrect_it() {
         let _ = std::fs::remove_file(format!("{}{ext}", db.display()));
     }
     let s = start(&dir, Options { port: Some(0), isolates: Some(2), quiet: true, db: Some(db.clone()), ..Options::default() }).unwrap();
-    let sid = sid_of(&call(&s, "POST", "/sign-in", None, &[], Some(r#"{"name": "stale"}"#)));
-    let token = call(&s, "GET", "/form", Some(&sid), &[], None).body.split("value=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
-
-    // Backdate `seen` by 2 days so session-loaded considers it stale.
-    let conn = rusqlite::Connection::open(&db).unwrap();
-    let rows: Vec<(String, String)> = {
-        let mut st = conn.prepare("SELECT key, value FROM _kv WHERE key LIKE 'session:%'").unwrap();
-        st.query_map([], |r| Ok((r.get(0)?, r.get(1)?))).unwrap().map(Result::unwrap).collect()
+    // Signed in, with `seen` 2 days back, so the next request finds it stale.
+    let stale = |name: &str| {
+        let sid = sid_of(&call(&s, "POST", "/sign-in", None, &[], Some(&format!(r#"{{"name": "{name}"}}"#))));
+        let token = call(&s, "GET", "/form", Some(&sid), &[], None).body.split("value=\"").nth(1).unwrap().split('"').next().unwrap().to_string();
+        let conn = rusqlite::Connection::open(&db).unwrap();
+        let (k, raw): (String, String) =
+            conn.query_row("SELECT key, value FROM _kv WHERE key LIKE 'session:%'", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        let mut v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        v["seen"] = serde_json::json!(v["seen"].as_u64().unwrap() - 2 * 86_400_000);
+        conn.execute("UPDATE _kv SET value = ?1 WHERE key = ?2", rusqlite::params![v.to_string(), k]).unwrap();
+        (sid, token)
     };
-    assert_eq!(rows.len(), 1);
-    let (k, raw) = &rows[0];
-    let mut v: serde_json::Value = serde_json::from_str(raw).unwrap();
-    v["seen"] = serde_json::json!(v["seen"].as_u64().unwrap().saturating_sub(2 * 86_400_000));
-    conn.execute("UPDATE _kv SET value = ?1 WHERE key = ?2", rusqlite::params![v.to_string(), k]).unwrap();
-    drop(conn);
 
     // Sign out the stale session; give any `later` writes a moment to settle.
+    let (sid, token) = stale("stale");
     assert_eq!(call(&s, "POST", "/sign-out", Some(&sid), &[("x-csrf-token", &token)], None).status, 303);
     std::thread::sleep(std::time::Duration::from_millis(200));
     assert_eq!(me(&s, &sid), r#"{"account":null}"#);
+
+    // Signed out by one request while another of the session still runs.
+    let (sid, token) = stale("slow");
+    std::thread::scope(|t| {
+        let slow = t.spawn(|| call(&s, "GET", "/slow", Some(&sid), &[], None).body);
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        assert_eq!(call(&s, "POST", "/sign-out", Some(&sid), &[("x-csrf-token", &token)], None).status, 303);
+        assert!(slow.join().unwrap().contains("slow"));
+    });
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    assert_eq!(me(&s, &sid), r#"{"account":null}"#);
+
+    // A stale session that isn't ended slides on.
+    let (sid, _) = stale("kept");
+    assert!(me(&s, &sid).contains("kept"));
+    let conn = rusqlite::Connection::open(&db).unwrap();
+    let raw: String = conn.query_row("SELECT value FROM _kv WHERE key LIKE 'session:%'", [], |r| r.get(0)).unwrap();
+    let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
+    assert!(v["seen"].as_u64().unwrap() >= v["at"].as_u64().unwrap(), "{v}");
 }

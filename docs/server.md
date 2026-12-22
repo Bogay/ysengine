@@ -214,7 +214,9 @@ defn weather(req):
   0 "error" ..}`. Only hosts listed in `app.yaml` `fetch:` can be reached (`did:web` there lets
   through one URL on any domain, `https://<domain>/.well-known/did.json`, a package owner's DID
   document) (and in `dev`/`run`, hosts given with `--fetch-also HOST`, such as a fake OAuth provider
-  on localhost; `GAY_FETCH_ALSO = "host,host"` on a Worker), redirects are not followed, and it
+  on localhost; `GAY_FETCH_ALSO = "host,host"` on a Worker). A loopback or private address is
+  reached only when its entry says so (`localhost:9000`, `10.0.0.5`, `db.internal`): `*`, `did:web`
+  and a public name that resolves to one don't reach it. Redirects are not followed, and it
   sends GET and DELETE without a body, and POST, PUT and PATCH with a JSON body or, with
   `"form" {name value}` in place of `"body"`, form fields (`application/x-www-form-urlencoded`,
   which OAuth token endpoints want). It is the engine's `http` effect client, so games can send

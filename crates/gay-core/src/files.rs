@@ -205,10 +205,9 @@ impl Files {
             &self.root
         };
         let full = at.parts.iter().fold(base.to_path_buf(), |acc, s| acc.join(s));
-        // A symlink at the base itself (even dangling) must not escape.
-        if std::fs::symlink_metadata(base).is_ok_and(|m| m.file_type().is_symlink()) {
-            let root = base.canonicalize().map_err(|_| format!("{p:?} leaves the folder"))?;
-            let _ = root;
+        // A dangling symlink at the base: a write would create its target.
+        if std::fs::symlink_metadata(base).is_ok_and(|m| m.file_type().is_symlink()) && !base.exists() {
+            return Err(format!("{p:?} leaves the folder"));
         }
         // The user folder appears with the first write; until then nothing
         // in it exists, so nothing can lead out of it.

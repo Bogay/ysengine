@@ -852,6 +852,8 @@ fn did_web_allows_only_get_and_local_ip_covers_reserved_ranges() {
         "::192.0.2.1",
         "::ffff:0:127.0.0.1",
         "64:ff9b::1",
+        "64:ff9b::127.0.0.1",
+        "64:ff9b::169.254.169.254",
         "64:ff9b:1::1",
         "fec0::1",
         "2002:7f00:1::",
@@ -859,7 +861,7 @@ fn did_web_allows_only_get_and_local_ip_covers_reserved_ranges() {
     ] {
         assert!(local_ip(&ip.parse().unwrap()), "{ip}");
     }
-    for ip in ["8.8.8.8", "1.1.1.1", "2001:4860:4860::8888", "2606:4700:4700::1111"] {
+    for ip in ["8.8.8.8", "1.1.1.1", "2001:4860:4860::8888", "2606:4700:4700::1111", "64:ff9b::8.8.8.8"] {
         assert!(!local_ip(&ip.parse().unwrap()), "{ip}");
     }
 

@@ -26,8 +26,8 @@ defn sign-out(req): session-end(req redirect(303 '/'))
 The cookie holds only a random id (32 bytes, hex). The session lives in kv under
 `session:` + the id's SHA-256, so a copy of the database gives no cookie that works.
 A session is `{"account" a "csrf" token "at" ms "seen" ms}` and lasts `SESSION-DAYS`
-(30); a request more than a day after `seen` moves it on, with `later`, so the reply
-doesn't wait.
+(30); a request more than a day after `seen` moves it on before its handler runs,
+so a session that ends meanwhile stays ended.
 
 The cookie is `HttpOnly; SameSite=Lax; Path=/` with a `Max-Age`. When `PUBLIC_URL`
 starts with `https://` it is also `Secure` and named `__Host-sid` (which browsers only
