@@ -173,7 +173,8 @@ impl<'a> Builder<'a> {
             None => layers,
         };
         if !still && (layers.is_some() || !morph.is_empty() || !pose.is_empty()) {
-            id = self.textures.posed_mesh(id, layers.as_deref().unwrap_or(&[]), looping, &morph, &pose)?;
+            let smooth = self.reads_smooth(cmd);
+            id = self.textures.posed_mesh(id, layers.as_deref().unwrap_or(&[]), looping, &morph, &pose, smooth)?;
         }
         let t = self.mesh_texture3d(cmd, "mesh", base)?;
         let blend = self.blend3(cmd)?;
@@ -231,6 +232,19 @@ impl<'a> Builder<'a> {
         }
         attached?;
         shader_problem.and(parts_problem).and(t.problem.map_or(Ok(()), Err))
+    }
+
+    /// Does the shader of a `mesh` command, or of one of its `parts`, read
+    /// `smooth-normal`? A posed mesh needs its outline normals only then.
+    fn reads_smooth<'v, N: Node<'v>>(&mut self, cmd: N) -> bool {
+        let mut names: Vec<&str> = cmd.get("shader").and_then(N::as_str).into_iter().collect();
+        if let Some(parts) = cmd.get("parts").and_then(N::entries) {
+            names.extend(parts.into_iter().filter_map(|(_, p)| p.get("shader").and_then(N::as_str)));
+        }
+        names.into_iter().any(|n| {
+            let name = self.sc(n);
+            self.textures.shader(&name).is_some_and(|(id, _)| self.textures.shader_reads_smooth(id))
+        })
     }
 
     /// A 3D draw's `shader:` with its `params:` (None: the built-in), and

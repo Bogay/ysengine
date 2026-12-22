@@ -725,7 +725,8 @@ defn view(s)::
   it was before the move.
 
 `smooth-normal` is the average of the normals of all the vertices at the same position
-(unit length), worked out when the mesh is uploaded, for built-in and loaded meshes alike. On
+(unit length), worked out when the mesh is uploaded, for built-in and loaded meshes alike, and
+for an animated mesh's pose when a shader that reads it draws that pose. On
 a mesh with hard edges, like the built-in `cube` (one normal per face), `world-normal` pushes
 each face its own way and gaps open between them; `smooth-normal` points one way at a corner
 and keeps them joined. On a smooth mesh the two are the same. It costs 12 bytes a vertex.

@@ -52,6 +52,12 @@ pub trait Textures {
     fn shader_works(&mut self, _id: u32, _three: bool) -> Result<(), String> {
         Ok(())
     }
+    /// Does shader `id`'s vertex part read `smooth-normal` (an outline
+    /// pushed out along it)? Only then does a posed mesh it draws need its
+    /// outline normals worked out ([`Textures::posed_mesh`]).
+    fn shader_reads_smooth(&mut self, _id: u32) -> bool {
+        false
+    }
     /// The draw commands a `{particles: name ...}` command stands for (its
     /// name already scoped), from the game's particle systems
     /// (`gay_particles::Library::expand`) at the renderer's `vfx-quality`.
@@ -105,7 +111,10 @@ pub trait Textures {
     /// `morph` set by name and nodes set from code (`pose`), as a mesh id
     /// for this frame: an `anim`, `morph` or `pose` mesh draw. With
     /// `looping` times wrap around each clip, else they stop at its ends.
-    fn posed_mesh(&mut self, _mesh: u32, _layers: &[AnimLayer], _looping: bool, _morph: &[(&str, f32)], _pose: &[BonePose]) -> Result<u32, String> {
+    /// `smooth`: a shader that draws it reads `smooth-normal`, so the
+    /// posed copy needs its outline normals (welding the posed vertices
+    /// again costs most of a pose; without it each vertex has its own).
+    fn posed_mesh(&mut self, _mesh: u32, _layers: &[AnimLayer], _looping: bool, _morph: &[(&str, f32)], _pose: &[BonePose], _smooth: bool) -> Result<u32, String> {
         Err("animated meshes need the GPU renderer".into())
     }
     /// Does mesh `mesh` (from `mesh()`) have clips, nodes or morph targets
@@ -564,7 +573,7 @@ impl Textures for MeshFiles<'_> {
     fn mesh_rigged(&mut self, mesh: u32) -> bool {
         self.loaded(mesh).map_or(true, |m| m.1.is_some())
     }
-    fn posed_mesh(&mut self, mesh: u32, layers: &[AnimLayer], looping: bool, morph: &[(&str, f32)], pose: &[BonePose]) -> Result<u32, String> {
+    fn posed_mesh(&mut self, mesh: u32, layers: &[AnimLayer], looping: bool, morph: &[(&str, f32)], pose: &[BonePose], _smooth: bool) -> Result<u32, String> {
         // Checked as the GPU checks it; picked by its rest bounds.
         match &self.loaded(mesh)?.1 {
             Some(rig) => {

@@ -227,6 +227,10 @@ pub struct Gpu {
     /// Shader ids with a vertex part (`ShaderSource::warps`): their draws
     /// are never culled.
     warping: std::collections::HashSet<u32>,
+    /// Shader ids whose vertex part reads `smooth-normal`
+    /// (`ShaderSource::reads_smooth`): a posed mesh they draw gets its
+    /// outline normals.
+    smoothing: std::collections::HashSet<u32>,
     /// The game's shader table that `pipelines` was built from.
     shader_source: serde_json::Value,
     /// The game's particle systems (and its hosted games', scoped), for
@@ -661,6 +665,9 @@ struct Posed {
     id: u32,
     /// Drawn this frame: not to be posed again until the next.
     used: bool,
+    /// Its vertices have their outline normals (`smooth-normal`); without,
+    /// each has its own normal there.
+    smooth: bool,
 }
 
 struct GpuMesh {

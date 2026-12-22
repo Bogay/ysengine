@@ -263,7 +263,7 @@ mod tests {
         let cube = files.mesh("cube").unwrap();
         let ask = json!({"pose": {"a": {"turn": 1}}});
         let pose = super::super::mesh_pose(&ask).unwrap();
-        assert!(files.posed_mesh(cube, &[], true, &[], &pose).unwrap_err().contains("pose: this mesh has no nodes"));
+        assert!(files.posed_mesh(cube, &[], true, &[], &pose, true).unwrap_err().contains("pose: this mesh has no nodes"));
     }
 
     /// `retarget` in a pick: the joints follow the other file's clip, as on

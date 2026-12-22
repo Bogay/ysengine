@@ -263,6 +263,11 @@ fn smooth_normal_outline_has_no_gaps_on_a_cube() {
     };
     let problems = gpu.set_shaders(&game.shaders);
     assert!(problems.is_empty(), "{problems:?}");
+    // Only the shader whose vertex part reads it makes posed meshes weld.
+    use gay_render::draw::Textures;
+    let reads = |gpu: &mut Gpu, name: &str| gpu.shader(name).is_some_and(|(id, _)| gpu.shader_reads_smooth(id));
+    assert!(reads(&mut gpu, "smoothed"));
+    assert!(!reads(&mut gpu, "per-face"));
     use serde_json::json;
     // Only the hull, seen from outside with its front faces left out: the
     // far faces. Black pixels in the middle of the cube's silhouette are gaps.

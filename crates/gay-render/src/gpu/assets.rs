@@ -50,6 +50,7 @@ impl Gpu {
         let (ok, problems) = compile_shaders(shaders);
         self.shaders3d.clear();
         self.warping.clear();
+        self.smoothing.clear();
         if let Some(t) = &mut self.three {
             t.shaders.clear();
             t.modules.clear();
@@ -79,6 +80,9 @@ impl Gpu {
             }
             if sh.warps {
                 self.warping.insert(id);
+            }
+            if sh.reads_smooth {
+                self.smoothing.insert(id);
             }
             self.shaders3d.insert(id, (sh.wgsl.err(), sh.wgsl3d));
             self.shader_names.insert(sh.name, (id, sh.params));
@@ -178,11 +182,16 @@ impl Gpu {
     }
 
     pub(super) fn upload_mesh(&self, m: &crate::mesh::MeshData) -> GpuMesh {
+        self.upload_mesh_verts(m, &crate::mesh::gpu_verts(&m.verts))
+    }
+
+    /// [`Gpu::upload_mesh`] with `m`'s vertices already made (`gpu_verts`).
+    pub(super) fn upload_mesh_verts(&self, m: &crate::mesh::MeshData, verts: &[crate::mesh::GpuVertex3]) -> GpuMesh {
         let buffers = (!m.indices.is_empty()).then(|| {
             (
                 self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some("mesh"),
-                    contents: bytemuck::cast_slice(&crate::mesh::gpu_verts(&m.verts)),
+                    contents: bytemuck::cast_slice(verts),
                     // COPY_DST: a posed mesh's slot is written in place.
                     usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
                 }),
