@@ -1,0 +1,35 @@
+!ys-0
+# "Quick match" for a game with two modes: a duel by rating, and a brawl of
+# four that takes anyone, and starts with fewer after a while.
+#
+#   gay-server run examples/server/quick-match        # port 7879
+#   gay-server run examples/server/relay              # the matches, port 7878
+
+routes =::
+- [POST, /quick-match,               enter]
+- [GET,  /quick-match/:ticket,       check]
+- [POST, /quick-match/:ticket/leave, quick-match-leave]
+- [GET,  /health,                    health]
+
+# A browser game asks from another origin. A player polls 30 times a minute.
+limited =: rate-limit('quick-match' 600 60 rate-by-ip)
+middleware =:: [cors, limited]
+
+# Four players, or whoever is there once someone has waited 20 seconds.
+defn brawl-rule(me others now mode):
+  group =: quick-match-closest(me others now mode)
+  late =: (now - get(me 'created')) > 20000
+  =>: if((late && empty?(group)) take(3 others) group)
+
+MODES =::
+  duel: {players: 2, range: 100, widen: 10}
+  brawl:
+    players: 4
+    rule:: brawl-rule
+
+# The game says its own rating here; an app with accounts looks it up.
+defn enter(req): quick-match-join(req MODES req.body)
+
+defn check(req): quick-match-poll(req MODES)
+
+defn health(req): json({"ok" true})

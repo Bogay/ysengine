@@ -1,0 +1,47 @@
+!ys-0
+# The game's half: what it asks the server and the lobby, step by step.
+
+opts =:: {"mode": "duel", "rating": 1200, "room": {"meta": {"name": "Ann"}}}
+idle =:: {"lobby": {"status": "idle"}}
+
+defn step(qm in): quick-match-update(qm merge(hash-map("dt" 0.1) idle in))
+defn ans(n a): hash-map("http" hash-map(str("quick-match/" n) a))
+defn ok(body): hash-map("ok" true "status" 200 "body" body)
+
+q0 =: step(quick-match-new("http://localhost:7879/" opts) {})
+quiet =: step(q0 {})
+waiting =: step(q0 ans(1 ok({"ticket" "t1" "status" "waiting" "others" 3 "poll" 2})))
+early =: step(waiting {"dt" 1})
+polled =: step(early {"dt" 1.1})
+stale =: step(polled ans(1 ok({"ticket" "t1" "status" "matched" "room" "old" "players" 2})))
+matched =: step(polled ans(2 ok({"ticket" "t1" "status" "matched" "room" "qm-1" "players" 2})))
+sat =: step(matched {"dt" 5 "lobby" {"status" "waiting"}})
+alone =: step(sat {"dt" 16 "lobby" {"status" "waiting"}})
+turned-away =: step(step(matched {"dt" 1}) {"dt" 1})
+forgotten =: step(polled ans(2 {"ok" false "status" 404 "body" {"error" "no such ticket"}}))
+down =: step(q0 ans(1 {"ok" false "status" 0 "error" "connection refused"}))
+refused =: step(q0 ans(1 {"ok" false "status" 400 "body" {"error" "no such mode"}}))
+
+=>: check(
+  expect("joins with a post" quick-match-fx(q0)
+      [http-post("quick-match/1" "http://localhost:7879/quick-match" {"mode" "duel" "rating" 1200})])
+  expect("asks nothing more until the answer" quick-match-fx(quiet) [])
+  expect("waits" [quick-match-status(waiting) waiting.others quick-match-fx(early)] ["waiting" 3 []])
+  expect("polls after 2 seconds" quick-match-fx(polled) [http-get("quick-match/2" "http://localhost:7879/quick-match/t1")])
+  expect("an old answer changes nothing" [stale.status stale.room] ["waiting" nil])
+  expect("a match sits in its room" quick-match-fx(matched)
+      [lobby-join("qm-1" {"players" 2 "private" true "meta" {"name" "Ann"}})])
+  expect("and waits for the others" [sat.status quick-match-fx(sat)] ["matched" []])
+  expect("nobody came, up again" [alone.status quick-match-fx(alone)] ["joining" [lobby-leave()]])
+  expect("then queues again" quick-match-fx(step(alone {}))
+      [http-post("quick-match/3" "http://localhost:7879/quick-match" {"mode" "duel" "rating" 1200})])
+  expect("a room that turned us away, again" turned-away.status "joining")
+  expect("a forgotten ticket, a new one" quick-match-fx(forgotten)
+      [http-post("quick-match/3" "http://localhost:7879/quick-match" {"mode" "duel" "rating" 1200})])
+  expect("no answer, tries again in 5 seconds" [down.status quick-match-fx(step(down {"dt" 4})) count(quick-match-fx(step(down {"dt" 6})))] ["joining" [] 1])
+  expect("refused" [refused.status quick-match-text(refused) quick-match-fx(step(refused {}))] ["failed" "no such mode" []])
+  expect("no relay" quick-match-update(matched {"dt" 0.1}).status "failed")
+  expect("stop leaves the queue" [quick-match-stop(waiting).status quick-match-fx(quick-match-stop(waiting))]
+      ["stopped" [http-post("quick-match-leave" "http://localhost:7879/quick-match/t1/leave" {})]])
+  expect("stop stands up from the room" quick-match-fx(quick-match-stop(sat)) [lobby-leave()])
+  expect("a stopped search does nothing" quick-match-fx(step(quick-match-stop(waiting) {})) []))

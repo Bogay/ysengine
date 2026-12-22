@@ -605,6 +605,7 @@ does. gay-server has the ones that need no engine:
 | [auth](plugins/auth.md) | accounts: names and passwords, sign in with GitHub or any OpenID Connect provider (state, PKCE, nonce; a fake provider app for tests), linking, API tokens, link codes for games; its own tables |
 | [email](plugins/email.md) | sending e-mail through Resend, Postmark or Cloudflare Email Service (providers as data), or to the log |
 | [email-link](plugins/email-link.md) | sign-in links by e-mail, on auth and email: one-use links that make an account, sign in to one or add an address to it |
+| [quick-match](plugins/quick-match.md) | a matchmaking queue for games: players by mode and rating, a wider range the longer they wait, your own rule, a relay room for each match; its own table. `examples/server/quick-match` is an app on it |
 | [registry](plugins/registry.md) | a package registry for `gay pkg`: index, search, files, publish (the `.gay` checked by the server), yanks and owners; its own tables and blobs. `examples/server/registry` is an app on it |
 | [shelf](plugins/shelf.md) | a shelf of [cartridges](cartridges.md) for shell games: uploads with an API token (each `.gay` checked by the server), `shelf.json` lists, private shelves by code, the files; its own tables and blobs. `examples/server/cart-shelf` is an app on it |
 | [html](plugins/html.md) | HTML as YAML data, Pug-style (`div.card#id(attr=value)`), escaped by default, rendered on its own or as a template; `requires: [html]` loads template too. `/shelf` in `examples/server/pages` uses it |

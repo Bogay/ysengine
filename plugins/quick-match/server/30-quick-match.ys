@@ -1,0 +1,147 @@
+# quick-match, the server's half: a matchmaking queue for gay-server apps
+# (docs/plugins/quick-match.md). A player's ticket is a row; every poll of it
+# looks for a group among the others waiting, so nothing runs between
+# requests and any isolate can make a match. A group is claimed in one SQL
+# statement, all of it or none, so nobody ends up in two rooms.
+#
+# An app gives each step a route of its own, with its modes:
+#
+#   routes =::
+#   - [POST, /quick-match,               enter]
+#   - [GET,  /quick-match/:ticket,       check]
+#   - [POST, /quick-match/:ticket/leave, quick-match-leave]
+#
+#   MODES =::
+#     duel: {players: 2, range: 100, widen: 10}
+#
+#   defn enter(req): quick-match-join(req MODES req.body)
+#   defn check(req): quick-match-poll(req MODES)
+#
+# A mode: "players" (2), "range" (how far apart two ratings may be at first;
+# none: any ratings), "widen" (how much further with each second of waiting,
+# 0) and "rule" (a function in place of quick-match-closest).
+
+# Seconds between a player's polls, and without one until they are gone.
+QUICK-MATCH-POLL =: 2
+QUICK-MATCH-GONE =: 12
+
+# A ticket is deleted this many seconds after its last poll.
+QUICK-MATCH-KEEP =: 600
+
+# The most others a rule chooses from: the closest ratings.
+QUICK-MATCH-LOOK =: 100
+
+# A rule: the tickets to put in a room with `me`, or nil to wait. others:
+# tickets {"id" "mode" "rating" "data" "created"} waiting for the same mode,
+# the closest rating first. The room has as many players as the group, so a
+# rule may start a game with fewer. This one takes the closest who are all in
+# each other's range, once there are enough.
+defn quick-match-closest(me others now mode):
+  need =: get(mode 'players' 2) - 1
+  fits =: \(quick-match-fit?(_1 _2 now mode))
+  add =:
+    fn(group t):
+      room =: (count(group) < need) && every?(\(fits(t _)) conj(group me))
+      =>: if(room conj(group t) group)
+  group =: reduce(add [] others)
+  =>: when((count(group) == need) group)
+
+# Is each rating in the other's range?
+defn quick-match-fit?(a b now mode):
+  apart =: abs(get(a 'rating') - get(b 'rating'))
+  =>: (apart <= quick-match-range(a now mode)) && (apart <= quick-match-range(b now mode))
+
+# How far from its rating a ticket looks now.
+defn quick-match-range(ticket now mode):
+  waited =: (now - get(ticket 'created')) / 1000.0
+  =>: if(get(mode 'range') (get(mode 'range') + (get(mode 'widen' 0) * waited)) 1.0e18)
+
+defn quick-match-fail(status error): json(status hash-map('error' error))
+
+# ---- the routes
+
+# Put a player in the queue: want is {"mode" "rating" "data"}. It is the
+# request's body when the game says its own rating; an app that keeps
+# ratings puts its own there.
+defn quick-match-join(req modes want):
+  want =: if(map?(want) want {})
+  mode =: str(get(want 'mode'))
+  rating =: get(want 'rating' 0)
+  data =: json/dump(get(want 'data'))
+  cond:
+    nil?(get(modes mode)): quick-match-fail(400 'no such mode')
+    not(number?(rating)): quick-match-fail(400 'a rating is a number')
+    count(data) > 1000: quick-match-fail(400 'the data is over 1000 characters')
+    else: quick-match-insert(req modes mode rating data)
+
+defn quick-match-insert(req modes mode rating data):
+  now =: req.now
+  asks:
+    id =: ask(random-hex(16))
+    r =: ask(sql-batch(vector(vector('DELETE FROM quick_match_tickets WHERE seen < ?' (now - (QUICK-MATCH-KEEP * 1000))) vector('INSERT INTO quick_match_tickets (id, mode, rating, data, created, seen) VALUES (?, ?, ?, ?, ?, ?)' id mode rating data now now))))
+    when-not r.ok: quick-match-fail(503 'the queue failed')
+    =>: quick-match-try(req modes hash-map('id' id 'mode' mode 'rating' rating 'data' data 'created' now))
+
+# GET /quick-match/:ticket: still waiting, or the room.
+defn quick-match-poll(req modes):
+  now =: req.now
+  asks:
+    r =: ask(sql('SELECT * FROM quick_match_tickets WHERE id = ?' req.params.ticket))
+    when-not r.ok: quick-match-fail(503 'the queue failed')
+    t =: first(r.rows)
+    when nil?(t): quick-match-fail(404 'no such ticket')
+    when get(t 'room'): quick-match-matched(t)
+    # Not at every poll: a write each would be most of the cost.
+    when ((now - get(t 'seen')) > (QUICK-MATCH-GONE * 333)):
+      ask(sql('UPDATE quick_match_tickets SET seen = ? WHERE id = ?' now get(t 'id')))
+    =>: quick-match-try(req modes t)
+
+# POST /quick-match/:ticket/leave: out of the queue. Too late once matched.
+defn quick-match-leave(req):
+  asks:
+    r =: ask(sql('DELETE FROM quick_match_tickets WHERE id = ? AND room IS NULL' req.params.ticket))
+    if r.ok:
+      json(hash-map('left' (r.changes > 0)))
+      quick-match-fail(503 'the queue failed')
+
+# ---- making a match
+
+defn quick-match-matched(t):
+  quick-match-answer t:
+    hash-map('status' 'matched' 'room' get(t 'room') 'players' get(t 'players'))
+
+defn quick-match-answer(t more):
+  base =: hash-map('ticket' get(t 'id') 'mode' get(t 'mode') 'poll' QUICK-MATCH-POLL)
+  json: 200 merge(base more) hash-map('cache-control' 'no-store')
+
+defn quick-match-waiting(t others): quick-match-answer(t hash-map('status' 'waiting' 'others' count(others)))
+
+defn quick-match-read(row): update(row 'data' json/load)
+
+# Look for a group for the waiting ticket t.
+defn quick-match-try(req modes t):
+  now =: req.now
+  alive =: now - (QUICK-MATCH-GONE * 1000)
+  mode =: get(modes get(t 'mode'))
+  asks:
+    when nil?(mode): quick-match-fail(404 'no such mode any more')
+    r =: ask(sql('SELECT id, mode, rating, data, created FROM quick_match_tickets WHERE mode = ? AND room IS NULL AND seen > ? AND id <> ? ORDER BY abs(rating - ?), created LIMIT ?' get(t 'mode') alive get(t 'id') get(t 'rating') QUICK-MATCH-LOOK))
+    others =: mapv(quick-match-read get(r 'rows' []))
+    rule =: get(mode 'rule' quick-match-closest)
+    group =: rule(quick-match-read(t) others now mode)
+    when empty?(group): quick-match-waiting(t others)
+    ids =: mapv(\(get(_ 'id')) cons(t group))
+    room =: ask(random-hex(8))
+    room =: str('qm-' room)
+    won =: ask(quick-match-claim(ids room alive))
+    # Lost: another request took one of them, or t itself (the next poll says).
+    if (get(won 'changes' 0) > 0):
+      quick-match-matched(merge(t hash-map('room' room 'players' count(ids))))
+      quick-match-waiting(t others)
+
+# Give every ticket the room if all of them still wait, in one statement.
+defn quick-match-claim(ids room alive):
+  marks =: clojure::string/join(', ' repeat(count(ids) '?'))
+  open =: str('id IN (' marks ') AND room IS NULL AND seen > ?')
+  q =: str('UPDATE quick_match_tickets SET room = ?, players = ? WHERE ' open ' AND (SELECT COUNT(*) FROM quick_match_tickets WHERE ' open ') = ?')
+  =>: apply(sql concat(vector(q room count(ids)) ids vector(alive) ids vector(alive count(ids))))
