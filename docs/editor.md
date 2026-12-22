@@ -305,8 +305,8 @@ game's files in place of the inspector (clicking and dragging in the view
 still selects and moves things):
 
 - **Files**: a thumbnail of every image in `assets/` and of each region of
-  its atlas (`<name>.atlas.json`), and the meshes (`.glb`, `.gltf`, `.obj`),
-  fonts (`.ttf`, `.otf`) and sounds. Drag one into the view
+  its atlas (`<name>.atlas.json`), and the meshes (`.glb`, `.gltf`, `.obj`, each
+  drawn from above one corner, fitted to its bounds), fonts (`.ttf`, `.otf`) and sounds. Drag one into the view
   to add an entity that shows it where you let go: an image or a region is a
   `look` `sprite` (centred on `pos`, unless the region has a pivot of its
   own), a mesh a `look` `mesh` at `[0 0 0]`, a font a `text` look in that
@@ -1426,6 +1426,7 @@ each save too and keeps its state. This is desktop only: the browser editor edit
 | `52-3d-cameras.ys` | Camera entities in the 3D view: frustums, the live camera, Set from view, Look through and the inspector's camera rows. |
 | `52-3d-pick.ys` | What the mouse ray meets in the 3D view: each mesh's bounds and triangles (asked of the engine once per mesh file), for clicks, hover and Assets drops. |
 | `53-assets.ys` | The Assets tool: the asset browser and prefab editing. |
+| `53-assets-mesh.ys` | The Assets tool's pictures of meshes. |
 | `53-assets-slice.ys` | The Assets tool's sprite sheet slicer (and the `slice` command's helpers). |
 | `53-assets-terrain.ys` | The Assets tool's terrain setup (and the `terrain-bits` command's helpers). |
 | `53-assets-override.ys` | The Assets tool's Override: a package's file copied into the game and mapped in config()'s `assets: override:`. |
