@@ -56,7 +56,7 @@ impl Textures for Armed {
     fn mesh_rigged(&mut self, mesh: u32) -> bool {
         mesh == 7
     }
-    fn posed_mesh(&mut self, mesh: u32, _: &[AnimLayer], _: bool, _: &[(&str, f32)], _: &[BonePose]) -> Result<u32, String> {
+    fn posed_mesh(&mut self, mesh: u32, _: &[AnimLayer], _: bool, _: &[(&str, f32)], _: &[BonePose], _: bool) -> Result<u32, String> {
         Ok(mesh + 100)
     }
     fn mesh_nodes(&mut self, mesh: u32, layers: Option<&[AnimLayer]>, looping: bool, pose: &[BonePose], names: &[&str]) -> Result<Vec<crate::mesh::Mat4>, String> {
@@ -1098,7 +1098,7 @@ fn retarget_poses_the_mesh() {
             self.0.push(format!("{dst} {} {:?} {looping} {:?} {}", how.mesh, layers.iter().map(|l| (l.clip, l.time)).collect::<Vec<_>>(), how.rest, how.turn));
             Ok(vec![BonePose { node: "Hips".into(), rot: Some(crate::mesh::IDENTITY), turn: None, pos: None, scale: None }])
         }
-        fn posed_mesh(&mut self, mesh: u32, layers: &[AnimLayer], _: bool, _: &[(&str, f32)], pose: &[BonePose]) -> Result<u32, String> {
+        fn posed_mesh(&mut self, mesh: u32, layers: &[AnimLayer], _: bool, _: &[(&str, f32)], pose: &[BonePose], _: bool) -> Result<u32, String> {
             self.0.push(format!("posed {mesh} {} {:?}", layers.len(), pose.iter().map(|p| p.node.as_ref()).collect::<Vec<_>>()));
             Ok(mesh + 100)
         }
@@ -1111,6 +1111,54 @@ fn retarget_poses_the_mesh() {
     assert_eq!(t.0, ["3 moves [(\"Walk\", 0.5)] true Some(\"TPose\") 3", "posed 3 0 [\"Hips\", \"Head\"]"]);
     let (_, r) = draws3d(&mut t, json!([{"mesh": "hero", "retarget": "moves"}]));
     assert!(r.unwrap_err().contains("mesh retarget wants {mesh"));
+}
+
+/// A posed mesh gets its outline normals only when a shader that draws
+/// it, the command's or a part's, reads `smooth-normal`.
+#[test]
+fn posed_meshes_weld_only_for_smooth_normal_shaders() {
+    struct Smoothing(Vec<bool>);
+    impl Textures for Smoothing {
+        fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
+            None
+        }
+        fn mesh(&mut self, _: &str) -> Result<u32, String> {
+            Ok(3)
+        }
+        fn shader(&mut self, name: &str) -> Option<(u32, Arc<[ShaderParam]>)> {
+            let id = match name {
+                "hull" => 1,
+                "toon" => 2,
+                _ => return None,
+            };
+            Some((id, Vec::new().into()))
+        }
+        fn shader_reads_smooth(&mut self, id: u32) -> bool {
+            id == 1
+        }
+        fn posed_mesh(&mut self, mesh: u32, _: &[AnimLayer], _: bool, _: &[(&str, f32)], _: &[BonePose], smooth: bool) -> Result<u32, String> {
+            self.0.push(smooth);
+            Ok(mesh + 100)
+        }
+    }
+    let mut t = Smoothing(Vec::new());
+    let bot = |extra: serde_json::Value| {
+        let mut c = json!({"mesh": "bot", "anim": "Walk", "time": 0.5});
+        c.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        json!([c])
+    };
+    for (extra, want) in [
+        (json!({}), false),
+        (json!({"shader": "toon", "params": {}}), false),
+        (json!({"shader": "hull", "params": {}}), true),
+        (json!({"shader": "nope"}), false),
+        (json!({"parts": {"Body": {"shader": "toon"}}}), false),
+        (json!({"parts": {"Body": {"shader": "toon"}, "Face": {"shader": "hull"}}}), true),
+    ] {
+        t.0.clear();
+        let _ = draws3d(&mut t, bot(extra.clone()));
+        assert_eq!(t.0, [want], "{extra}");
+    }
 }
 
 /// Meshes named by number: "m1" is mesh 1, and so on.

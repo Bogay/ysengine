@@ -152,7 +152,11 @@ impl Textures for Gpu {
         self.rigs.contains_key(&mesh)
     }
 
-    fn posed_mesh(&mut self, mesh: u32, layers: &[draw::AnimLayer], looping: bool, morph: &[(&str, f32)], pose: &[draw::BonePose]) -> Result<u32, String> {
+    fn shader_reads_smooth(&mut self, id: u32) -> bool {
+        self.smoothing.contains(&id)
+    }
+
+    fn posed_mesh(&mut self, mesh: u32, layers: &[draw::AnimLayer], looping: bool, morph: &[(&str, f32)], pose: &[draw::BonePose], smooth: bool) -> Result<u32, String> {
         let Some(rig) = self.rigs.get(&mesh).cloned() else {
             return Err(draw::no_rig(layers, morph, pose));
         };
@@ -171,17 +175,26 @@ impl Textures for Gpu {
                 key.extend(v.into_iter().flatten().enumerate().map(|(k, x)| (at, base + k as u32, x.to_bits())));
             }
         }
-        // The same pose drawn again (this frame or the last): nothing to do.
-        if let Some(p) = self.posed.iter_mut().find(|p| p.base == Some(mesh) && p.key == key) {
+        // The same pose drawn again (this frame or the last): nothing to do,
+        // unless this draw's shader wants the outline normals it was posed
+        // without; then that slot is posed again with them.
+        let same = self.posed.iter().position(|p| p.base == Some(mesh) && p.key == key);
+        if let Some(p) = same.map(|i| &mut self.posed[i]).filter(|p| p.smooth || !smooth) {
             p.used = true;
             return Ok(p.id);
         }
         let m = rig.pose_morphed(&resolved, &weights, &nodes);
-        let gverts = crate::mesh::gpu_verts(&m.verts);
+        // Welding the posed vertices for their outline normals costs most
+        // of a pose (about 0.6 ms of 0.7 for a 7,000-vertex character), so
+        // only a shader that reads `smooth-normal` pays for it.
+        let gverts = if smooth { crate::mesh::gpu_verts(&m.verts) } else { crate::mesh::gpu_verts_unwelded(&m.verts) };
         let bytes: &[u8] = bytemuck::cast_slice(&gverts);
-        // A slot of this mesh not drawn yet this frame: write it in place.
-        let reuse = self.posed.iter().position(|p| {
-            !p.used && p.base == Some(mesh) && self.meshes[p.id as usize].buffers.as_ref().is_some_and(|b| b.0.size() == bytes.len() as u64)
+        // A slot of this mesh not drawn yet this frame (or this pose's own,
+        // to add its outline normals): write it in place.
+        let reuse = same.or_else(|| {
+            self.posed.iter().position(|p| {
+                !p.used && p.base == Some(mesh) && self.meshes[p.id as usize].buffers.as_ref().is_some_and(|b| b.0.size() == bytes.len() as u64)
+            })
         });
         let at = match reuse {
             Some(i) => {
@@ -191,7 +204,7 @@ impl Textures for Gpu {
                 i
             }
             None => {
-                let gm = self.upload_mesh(&m);
+                let gm = self.upload_mesh_verts(&m, &gverts);
                 match self.posed.iter().position(|p| !p.used && p.base.is_none()) {
                     Some(i) => {
                         self.meshes[self.posed[i].id as usize] = gm;
@@ -199,14 +212,14 @@ impl Textures for Gpu {
                     }
                     None => {
                         self.meshes.push(gm);
-                        self.posed.push(Posed { base: None, key: Vec::new(), id: (self.meshes.len() - 1) as u32, used: false });
+                        self.posed.push(Posed { base: None, key: Vec::new(), id: (self.meshes.len() - 1) as u32, used: false, smooth: false });
                         self.posed.len() - 1
                     }
                 }
             }
         };
         let p = &mut self.posed[at];
-        (p.base, p.key, p.used) = (Some(mesh), key, true);
+        (p.base, p.key, p.used, p.smooth) = (Some(mesh), key, true, smooth);
         Ok(p.id)
     }
 

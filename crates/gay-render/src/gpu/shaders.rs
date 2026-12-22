@@ -271,6 +271,9 @@ pub struct ShaderSource {
     /// of the meshes it draws, so their bounds say nothing about where
     /// they show: its draws are never culled.
     pub warps: bool,
+    /// Its vertex part reads `smooth-normal`, so a posed mesh it draws needs
+    /// its outline normals (`Gpu::posed_mesh`).
+    pub reads_smooth: bool,
 }
 
 /// Turn the `defshader` table into WGSL modules. Shaders that failed to
@@ -296,6 +299,7 @@ pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<S
                     reads_sun: false,
                     images: g.images,
                     warps: false,
+                    reads_smooth: false,
                 }),
                 Err(e) => problems.push(format!("shader {name}:\n{}", e.trim_end())),
             }
@@ -340,7 +344,7 @@ pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<S
                 // The vertex part's list starts with the fragment's: they share the slots.
                 let images = vertex.unwrap_or(info).get("images").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
                 let reads_sun = ["u.sun_dir", "u.sun_color", "ys_ambient_at(", "ys_sunlit("].iter().any(|k| body.contains(k));
-                ok.push(ShaderSource { name: name.clone(), wgsl, wgsl3d, params: params.into(), reads_depth, reads_sun, images, warps: vbody.is_some() })
+                ok.push(ShaderSource { name: name.clone(), wgsl, wgsl3d, params: params.into(), reads_depth, reads_sun, images, warps: vbody.is_some(), reads_smooth: vbody.is_some_and(|v| v.contains("ys_vsmooth")) })
             }
         }
     }

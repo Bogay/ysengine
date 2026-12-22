@@ -241,6 +241,7 @@ impl Gpu {
             shader_names: HashMap::new(),
             shaders3d: HashMap::new(),
             warping: Default::default(),
+            smoothing: Default::default(),
             shader_source: serde_json::Value::Null,
             particles: gay_particles::Library::new(),
             vfx_quality: 1.0,
