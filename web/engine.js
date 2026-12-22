@@ -541,7 +541,7 @@ export class Game {
   /** Check an `"as" "pack"` response in the engine (crates/gay-core/src/pack_check.rs, the
    *  desktop's check) and serve its files as pack://<name>/...: the game's
    *  answer as JSON text. A name the game already has a package of is
-   *  refused, as on the desktop (crates/gay/src/packages/runtime_packs.rs mount). */
+   *  refused, as on the desktop (crates/gay-packages/src/runtime_packs.rs mount). */
   async loadPack(status, name, hash, bytes) {
     const mine = this.runtimePacks.get(name);
     if (!mine && status >= 200 && status < 300 && this.assetUrl(`pack://${name}/x`)) {
@@ -629,7 +629,7 @@ export class Game {
     try {
       let text = this.memFiles?.['plugins.lock'];
       if (text == null) {
-        // Packages live in plugins/<name>/ (crates/gay/src/packages/pkg.rs), each with a .ys
+        // Packages live in plugins/<name>/ (crates/gay-packages/src/pkg.rs), each with a .ys
         // file or a plugin.yaml there: without one, don't ask for a lock
         // most games don't have (#502).
         const named = [...this.sources, ...this.pluginManifests];

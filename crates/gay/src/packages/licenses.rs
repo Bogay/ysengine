@@ -94,6 +94,24 @@ fn plugins_text() -> String {
     out
 }
 
+/// This binary's license and notices, for `gay bundle` (crates/gay-packages).
+pub struct Notices;
+
+impl gay_packages::Notices for Notices {
+    fn license(&self) -> &str {
+        LICENSE
+    }
+    fn desktop(&self, os: Option<&str>) -> (String, String) {
+        match os {
+            None => (notices(), notices_yaml()),
+            Some(os) => (notices_for(target_of(os)), notices_yaml_for(target_of(os))),
+        }
+    }
+    fn web(&self) -> (String, String) {
+        (web_notices(), web_notices_yaml())
+    }
+}
+
 const USAGE: &str = "usage: gay licenses [--self | --web] [--yaml]\n  \
     (no flag) third-party notices for this binary\n  \
     --self    GAY Engine's own license\n  \
@@ -138,13 +156,23 @@ mod build_notices;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn bundles_get_this_binarys_notices() {
+        use gay_packages::Notices as _;
+        assert_eq!(Notices.license(), LICENSE);
+        assert_eq!(Notices.desktop(None), (notices(), notices_yaml()));
+        assert_eq!(Notices.desktop(Some("windows")), (notices_for("x86_64-pc-windows-msvc"), notices_yaml_for("x86_64-pc-windows-msvc")));
+        assert_eq!(Notices.desktop(Some("macos")).0, notices_for("aarch64-apple-darwin"));
+        assert_eq!(Notices.web(), (web_notices(), web_notices_yaml()));
+    }
     use serde_yaml_ng::Value;
 
-    /// The crates.io names in the engine manifest's `[dependencies]`.
+    /// The crates.io names in the `[dependencies]` of the engine's and gay-packages' manifests.
     fn direct_dependencies() -> Vec<String> {
         let mut in_deps = false;
         let mut names = Vec::new();
-        for l in include_str!("../../Cargo.toml").lines() {
+        for l in include_str!("../../Cargo.toml").lines().chain(include_str!("../../../gay-packages/Cargo.toml").lines()) {
             if l.starts_with('[') {
                 in_deps = l == "[dependencies]";
             } else if in_deps && !l.starts_with('#') {

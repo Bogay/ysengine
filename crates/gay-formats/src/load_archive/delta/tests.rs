@@ -1,7 +1,7 @@
 use super::*;
 use std::io::Write;
 
-/// A `.gay` as gay_archive (crates/gay/src/packages/pkg.rs) writes one: the comment, one top
+/// A `.gay` as gay_archive (crates/gay-packages/src/pkg.rs) writes one: the comment, one top
 /// folder, paths in order, media stored and the rest deflated.
 fn gay(top: &str, files: &[(&str, &[u8])], sign: bool) -> (Vec<u8>, String) {
     let owned: Vec<(String, Vec<u8>)> = files.iter().map(|(p, b)| (p.to_string(), b.to_vec())).collect();

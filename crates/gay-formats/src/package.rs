@@ -17,7 +17,7 @@
 //! for later: this engine names them and says it can't fetch them yet, and
 //! a scheme it doesn't know at all needs a newer engine.
 //!
-//! This file has no IO (crates/gay/src/packages/pkg.rs does the fetching and the files), and
+//! This file has no IO (crates/gay-packages/src/pkg.rs does the fetching and the files), and
 //! depends on load.rs and load_archive.rs only (crates/fuzz-cases has the
 //! `package-lock` fuzz case).
 

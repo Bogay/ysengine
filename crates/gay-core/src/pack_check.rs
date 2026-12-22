@@ -1,5 +1,5 @@
 //! The check of an asset pack a game loads while it runs (`http` with
-//! `"as" "pack"`): on the desktop src/packages/runtime_packs.rs mounts what passes,
+//! `"as" "pack"`): on the desktop crates/gay-packages/src/runtime_packs.rs mounts what passes,
 //! in the browser web/engine/src/http.rs hands its files to the page
 //! (web/engine.js). No IO here.
 
@@ -66,7 +66,7 @@ pub struct Game {
 /// Check a game package's response: a `.gay` whose index says `kind:
 /// game`, whose files match it, with the hash the game asked for. The
 /// desktop checks the same as it streams one to disk
-/// (src/packages/runtime_packs.rs keep_game).
+/// (crates/gay-packages/src/runtime_packs.rs keep_game).
 #[allow(dead_code)] // the browser's
 pub fn check_game(name: String, want_hash: Option<String>, status: u16, bytes: Vec<u8>) -> Result<Game, String> {
     if crate::load_archive::zip_comment(&bytes).as_deref() != Some(package::GAY_COMMENT) {

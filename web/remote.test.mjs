@@ -96,7 +96,7 @@ ws.close();
 check('a dropped link lets the game go', [game.paused, link.ws], [false, null]);
 clearTimeout(link.again);
 
-// The site's REPL leaves the link out, as bundles do (crates/gay/src/packages/bundle.rs).
+// The site's REPL leaves the link out, as bundles do (crates/gay-packages/src/bundle.rs).
 const { readFileSync } = await import('node:fs');
 check('web/build-artifact.sh drops remote.js', /\nrm "\$out\/remote\.js"\n/.test(readFileSync(new URL('./build-artifact.sh', import.meta.url), 'utf8')), true);
 

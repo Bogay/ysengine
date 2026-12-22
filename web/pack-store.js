@@ -1,5 +1,5 @@
 // Kept game packages in the page's private storage (OPFS), so they last
-// across visits as the desktop's kept copies do (src/packages/runtime_packs.rs).
+// across visits as the desktop's kept copies do (crates/gay-packages/src/runtime_packs.rs).
 // One folder per package under gay-engine/packs/, named as the desktop names
 // it (`kept(hash)`: the SHA-256 in hex of the hash text), shared by every
 // game on the page's origin. In it: the package's files, and beside them

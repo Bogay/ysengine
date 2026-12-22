@@ -69,7 +69,7 @@ export class Folder {
    *  is in. */
   async run(m, req, r) {
     if (req.op === 'pkg') {
-      // The editor's Packages tool fetches with git and HTTP (crates/gay/src/packages/pkg.rs),
+      // The editor's Packages tool fetches with git and HTTP (crates/gay-packages/src/pkg.rs),
       // which a page can't do.
       throw new Error('pkg: packages change in the desktop editor (gay edit) or with gay pkg');
     }
@@ -542,7 +542,7 @@ export async function opfsFolder(parts) {
   return new HandleFolder(d);
 }
 
-/** A file a web export ships (game/files.json, crates/gay/src/packages/bundle.rs): MemoryFolder
+/** A file a web export ships (game/files.json, crates/gay-packages/src/bundle.rs): MemoryFolder
  * fetches it from `url` on its first read and keeps it. `size` is for list. */
 export class Shipped {
   constructor(url, size) {

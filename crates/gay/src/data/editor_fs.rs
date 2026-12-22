@@ -1,5 +1,5 @@
 //! The `fs` requests only the editor game answers (crates/gay-core/src/files.rs
-//! `EditorFs`): `pkg`, the package manager (src/packages/pkg.rs: git, HTTP,
+//! `EditorFs`): `pkg`, the package manager (crates/gay-packages/src/pkg.rs: git, HTTP,
 //! code written into plugins/), and `code` on a gay-server app, checked as
 //! `gay-server lint` does (gay-server-core code.rs). The core's `Files`
 //! reaches them only through [`EDITOR`], which `gay edit` and `gay lint` hand

@@ -242,7 +242,7 @@ pub fn token(reg: &Reg) -> Result<String> {
     }
 }
 
-/// The token the editor's `{"op" "upload"}` (src/packages/pkg.rs) sends to `reg`, a
+/// The token the editor's `{"op" "upload"}` (src/pkg.rs) sends to `reg`, a
 /// server an editor plugin names: the one `gay pkg login <reg>` kept.
 /// `GAY_REGISTRY_TOKEN` is used only when `GAY_REGISTRY` names this same
 /// server, so a plugin can't send that token anywhere else.
@@ -277,7 +277,7 @@ pub fn login(reg: &Reg, token: &str) -> Result<()> {
 
 /// POST `bytes` to `url` with `token` as `Authorization: Bearer`: the
 /// status and the body, as JSON when it is, else as text (the editor's
-/// `{"fs" "pkg" "op" "upload"}`, src/packages/pkg.rs).
+/// `{"fs" "pkg" "op" "upload"}`, src/pkg.rs).
 pub fn upload(url: &str, token: &str, bytes: &[u8]) -> Result<(u16, Value)> {
     let mut r = crate::pkg::agent(url, 300, false)?
         .post(url)

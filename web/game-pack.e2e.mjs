@@ -1,6 +1,6 @@
 // node web/game-pack.e2e.mjs: game packages in the browser (http "as" "pack"
 // "game" true) opened as hosted games (host-open-pack), as tests/host.rs and
-// src/packages/runtime_packs.rs check them on the desktop. Needs
+// crates/gay-packages/src/runtime_packs.rs check them on the desktop. Needs
 // target/release/gay (it packs the games with `gay bundle --out FILE.gay`),
 // web/engine/pkg (scripts/build-web.sh engine) and Playwright with Chromium
 // (run with NODE_PATH=$(npm root -g)). It starts web/serve.py on a free port
@@ -46,7 +46,7 @@ if (!(await freePort(8766))) {
 }
 
 // The packages: an unsigned world with a picture, and a signed one (the
-// test key, as src/packages/pkg.rs tests use).
+// test key, as crates/gay-packages/src/pkg.rs tests use).
 const tmp = mkdtempSync(`${tmpdir()}/game-pack-e2e-`);
 const KEY = Buffer.alloc(32, 7).toString('base64url');
 const game = (name, config, update, view) => {

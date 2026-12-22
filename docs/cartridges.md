@@ -202,7 +202,7 @@ letter, name: letter-ann, private: true}]'`.
   `91-cartridge-cmd.ys`: `{cmd: cart-pack}`.
 - The engine: `{"fs" "pkg" "op" "pack" "name" n "files" [...] "add" {path text}
   "out" "carts/n.gay"}` packs those game files (and texts) as a `kind: assets`
-  package and knows nothing of cartridges (`crates/gay/src/packages/pkg.rs` `pack_assets`). Any
+  package and knows nothing of cartridges (`crates/gay-packages/src/pkg.rs` `pack_assets`). Any
   editor plugin can use it. `{"fs" "pkg" "op" "upload" "file" "carts/n.gay"
   "server" url "path" "/api/carts"}` POSTs a game file to a server with the
   token `gay pkg login` kept for it, and answers `{"uploaded" {"status" "ok"
@@ -212,5 +212,5 @@ letter, name: letter-ann, private: true}]'`.
   `cart.yaml`).
 - `plugins/cart/` (built in, `requires: [cart]`): reads a loaded
   cartridge's `cart.yaml` and makes its scene file. The engine's part is
-  `http` `"as" "pack"` (`crates/gay/src/packages/runtime_packs.rs`), which knows nothing of
+  `http` `"as" "pack"` (`crates/gay-packages/src/runtime_packs.rs`), which knows nothing of
   cartridges either.

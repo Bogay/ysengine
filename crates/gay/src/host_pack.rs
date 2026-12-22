@@ -3,7 +3,7 @@
 //!
 //! `host-open(id nil {"pack" hash "allow" [..]})` opens a game package the
 //! hosting game downloaded (`http` `"as" "pack" "game" true`,
-//! src/packages/runtime_packs.rs) as a hosted game: the same rule as
+//! crates/gay-packages/src/runtime_packs.rs) as a hosted game: the same rule as
 //! `launch` (src/launch.rs), only a package this game loaded, never a path.
 //! Its process (`gay host <kept folder> --sandboxed --allow ..`) runs
 //! sandboxed with only what `"allow"` lists (src/sandbox.rs).
