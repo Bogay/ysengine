@@ -6,7 +6,7 @@
 # config size, data/*.json and data/*.yaml, scenes/ and prefabs/, and no save slots).
 defn test-init(seed): test-phys-start(engine-split(init(assoc(engine-env "seed" seed))))
 
-# The physics world, as the engine runs it (src/tools/testphys.rs): init's
+# The physics world, as the engine runs it (src/testphys.rs): init's
 # physics effects build it; before each update it steps by the input's dt and
 # reports in input.physics (unless the test gave its own), and the update's
 # physics effects change it. Each state a helper returns keeps its own copy of

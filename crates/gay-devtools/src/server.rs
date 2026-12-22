@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 const EXE: &str = if cfg!(windows) { "gay-server.exe" } else { "gay-server" };
 
 /// Where gay-server is: `$GAY_SERVER`, else next to this program, else on PATH.
-pub(crate) fn find(env_var: Option<OsString>, exe_dir: Option<&Path>, path: Option<OsString>) -> Option<PathBuf> {
+pub fn find(env_var: Option<OsString>, exe_dir: Option<&Path>, path: Option<OsString>) -> Option<PathBuf> {
     if let Some(p) = env_var.filter(|p| !p.is_empty()) {
         return Some(PathBuf::from(p));
     }
@@ -38,7 +38,7 @@ fn missing() -> String {
 }
 
 /// Runs gay-server with `args` and exits with its status; exits 2 when it is not found.
-pub(crate) fn run(args: Vec<OsString>) -> ! {
+pub fn run(args: Vec<OsString>) -> ! {
     let exe = std::env::current_exe().ok();
     let dir = exe.as_deref().and_then(Path::parent);
     let Some(server) = find(std::env::var_os("GAY_SERVER"), dir, std::env::var_os("PATH")) else {

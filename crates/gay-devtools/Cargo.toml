@@ -1,0 +1,40 @@
+[package]
+name = "gay-devtools"
+version = "0.6.0"
+edition = "2024"
+description = "GAY Engine developer commands: lint, LSP, fmt, doc, test runs, scripts, server tools, yarn and VFX strips"
+license = "MIT"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+anyhow = "1"
+# Random bytes for `gay script`'s crypto (script.rs).
+getrandom = "0.3"
+pollster = "1"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+serde_yaml_ng = "0.10"
+# The host of the URL a `gay script` fetch asks for (script.rs).
+url = "2"
+gay-core = { path = "../gay-core" }
+gay-formats = { path = "../gay-formats", features = ["media", "archive"] }
+gay-http = { path = "../gay-http", features = ["images", "ureq"] }
+# The editor's `pkg` requests (editor_fs.rs).
+gay-packages = { path = "../gay-packages" }
+gay-particles = { path = "../gay-particles" }
+gay-physics = { path = "../gay-physics" }
+gay-render = { path = "../gay-render" }
+# gay-server apps' code as the lint, the LSP and the editor see it (its code.rs).
+# Without its json-order (serde_json's preserve_order): the engine's maps keep sorted keys.
+gay-server-core = { path = "../gay-server-core", default-features = false }
+# `gay yarn tag` and `gay yarn strings` (crates/gay-yarn/src/ids.rs).
+gay-yarn = { path = "../gay-yarn" }
+gay-ys-host = { path = "../gay-ys-host" }
+
+[dev-dependencies]
+# WebAssembly plugin modules for tests, written as WAT (testrun.rs).
+wat = "1"
+# The rigged test model (testrun.rs).
+gay-render = { path = "../gay-render", features = ["test-support"] }

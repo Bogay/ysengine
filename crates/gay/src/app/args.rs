@@ -57,7 +57,7 @@ pub(crate) struct Args {
     /// takes the game's `vfx-quality` config without it; `shot`, `movie`
     /// and the editor's `--cmd` shots draw them all (1) unless it is given.
     pub(crate) vfx_quality: Option<f64>,
-    /// `vfx-strip --times/--cell/--cols/--origin/--with/--burst` (src/tools/vfxstrip.rs).
+    /// `vfx-strip --times/--cell/--cols/--origin/--with/--burst` (crates/gay-devtools/src/vfxstrip.rs).
     pub(crate) strip: vfxstrip::Opts,
     /// `run --secrets auto|keychain|file`: where the secret effect keeps
     /// secrets (crates/gay-desktop/src/secrets.rs); `GAY_SECRETS` without it.
@@ -205,7 +205,7 @@ pub(crate) fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Ar
 /// the prelude and the `tick_rate`, for running a game outside the engine
 /// (such as on the `ysc` binary). `test_game`'s helpers call natives only
 /// `gay test` defines (`engine-test-picks`, the `engine-test-physics-*` ones
-/// in src/tools/testphys.rs), so outside it they need stand-ins. The prelude's
+/// in crates/gay-devtools/src/testphys.rs), so outside it they need stand-ins. The prelude's
 /// shaping natives (`text-impl-advs` and friends, crates/gay-core/src/text_fns.rs)
 /// are defined by the dump itself: `prelude` starts with stand-ins answering
 /// nil, so text-width adds up the per-character `fonts` table, without kerning.

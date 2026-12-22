@@ -371,7 +371,7 @@ mod tests {
 
     #[test]
     fn docs_list_every_rule_and_group() {
-        let doc = include_str!("../../../../docs/lint.md");
+        let doc = include_str!("../../../docs/lint.md");
         for id in rules::RULES.iter().map(|r| r.id).chain(rules::GROUPS.iter().map(|g| g.id)) {
             assert!(doc.contains(&format!("| `{id}` |")), "docs/lint.md lacks {id}");
         }
@@ -380,7 +380,7 @@ mod tests {
     #[test]
     fn effect_keys_match_the_docs() {
         // docs/game-api.md's table under `update`: each row's first key names an effect.
-        let readme = include_str!("../../../../docs/game-api.md");
+        let readme = include_str!("../../../docs/game-api.md");
         let table = readme.split("| Effect | Meaning |").nth(1).expect("the effects table");
         let mut listed: Vec<&str> = table
             .lines()

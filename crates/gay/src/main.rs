@@ -13,11 +13,11 @@
 //!   gay test <game-dir> [NAME]
 //!   gay doc [<dir>|<plugin>...] [--out DIR] [--private] [--no-prelude] [--no-builtin] [--missing]
 //!   gay bench [--only NAME,..] [--update] [--tolerance PCT] ...
-//!   gay fmt <game-dir|file.ys>... [--check]   (src/tools/fmt.rs)
-//!   gay yarn tag <game-dir> [--check] | strings <game-dir>   (line ids and the string table by hand; src/tools/yarn.rs)
-//!   gay lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE   (src/tools/lint.rs)
-//!   gay lsp [--stdio]   (a language server for editors; src/tools/lsp.rs)
-//!   gay server <args..>   (runs the gay-server program; src/tools/server.rs)
+//!   gay fmt <game-dir|file.ys>... [--check]   (crates/gay-devtools/src/fmt.rs)
+//!   gay yarn tag <game-dir> [--check] | strings <game-dir>   (line ids and the string table by hand; crates/gay-devtools/src/yarn.rs)
+//!   gay lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE   (crates/gay-devtools/src/lint.rs)
+//!   gay lsp [--stdio]   (a language server for editors; crates/gay-devtools/src/lsp.rs)
+//!   gay server <args..>   (runs the gay-server program; crates/gay-devtools/src/server.rs)
 //!   gay licenses [--self | --web] [--yaml]   (src/packages/licenses.rs)
 //!   gay sbom <game-dir>|--engine [--web]     (crates/gay-packages/src/sbom.rs)
 //!   gay host <game-dir> [--seed N] [--mute]   (a hosted game; see src/host.rs)
@@ -29,11 +29,10 @@ mod network;
 pub(crate) use network::{net, wt, rollplay};
 mod packages;
 pub(crate) use packages::licenses;
-pub(crate) use gay_packages::{pkg, runtime_packs, sbom, bundle, cache};
-mod data;
-pub(crate) use data::editor_fs;
+pub(crate) use gay_packages::{pkg, runtime_packs, sbom, bundle};
 mod tools;
-pub(crate) use tools::{lint, lsp, fmt, doc, bench, movie, vfxstrip, testrun, editcmd, devtools, script, yarn};
+pub(crate) use tools::{bench, movie, editcmd, devtools};
+pub(crate) use gay_devtools::{editor_fs, lint, lsp, fmt, doc, vfxstrip, testrun, script, yarn};
 mod app;
 mod host;
 mod host_answers;
@@ -81,7 +80,7 @@ fn main() -> Result<()> {
     }
     // gay-server's arguments are its own too.
     if std::env::args().nth(1).as_deref() == Some("server") {
-        tools::server::run(std::env::args_os().skip(2).collect());
+        gay_devtools::server::run(std::env::args_os().skip(2).collect());
     }
     take_runtime_flag()?;
     // Game code stops past this (a game's config can change it); the tests

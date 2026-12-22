@@ -76,7 +76,7 @@ pub struct Files {
     /// read-only or replaced by an update); `user://` paths still do.
     pub root_read_only: bool,
     /// This is the editor game's folder (`gay edit`), and these are the
-    /// requests only it answers, which the shell brings (src/data/editor_fs.rs):
+    /// requests only it answers, which the shell brings (crates/gay-devtools/src/editor_fs.rs):
     /// `{"fs" "pkg"}`, which fetches with git and HTTP and writes code into
     /// plugins/, and `code` on a gay-server app. A game under `run` can't
     /// send `pkg`, and its `code` checks every folder as a game's.

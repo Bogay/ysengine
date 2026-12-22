@@ -1,7 +1,7 @@
 //! One isolate: a ysc runtime with the server prelude and the app loaded,
 //! and the request protocol on top of it. Single-threaded and synchronous:
 //! the server (src/server.rs) runs one per worker thread and does the asks
-//! with tokio; the test runner (crates/gay/src/tools/testrun.rs) answers them from the test.
+//! with tokio; the test runner (crates/gay-devtools/src/testrun.rs) answers them from the test.
 //!
 //! A request goes in as data; what comes out is a [`Step`]: a reply, or an
 //! ask (an effect for the host to do) with the continuation `k` that gets

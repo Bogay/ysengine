@@ -1,7 +1,7 @@
 //! A command-line script (`gay script FILE ARGS`): the server
 //! prelude, the script prelude and the file, and `main(& args)` run as a
 //! handler is, through asks. Like [`crate::isolate`] this does no I/O: the
-//! host (crates/gay/src/tools/script.rs in the engine) does each ask and hands its answer
+//! host (crates/gay-devtools/src/script.rs in the engine) does each ask and hands its answer
 //! back with [`Script::resume`].
 
 use crate::isolate::base_instance;

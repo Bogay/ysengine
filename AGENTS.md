@@ -22,7 +22,7 @@ people; the details live in `docs/`. CONTRIBUTING.md has the repo layout and the
 Tests read some docs, so keep them in step with the code:
 - docs/game-api.md's `config()` block lists every key in `crates/gay-formats/src/config_keys.rs`.
 - docs/game-api.md's effects table (`| Effect | Meaning |`) lists every effect in
-  `crates/gay-ys-host/src/effects.rs` (checked in `crates/gay/src/tools/lint.rs`).
+  `crates/gay-ys-host/src/effects.rs` (checked in `crates/gay-devtools/src/lint.rs`).
 - docs/game-api.md and docs/stability.md name every capability in `crates/gay-core/src/capabilities.rs`.
 - docs/lint.md has a row for every lint rule.
 
