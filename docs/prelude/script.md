@@ -5,6 +5,8 @@ entity names its script (`"script": "chaser"`); the script is code, declared onc
 `defscript`, with its props, the events it sends and its hooks in one place. Every tick,
 `scripts-step` runs each scripted entity's `step` hook.
 The code is in [`crates/gay-core/prelude/46-script.ys`](../../crates/gay-core/prelude/46-script.ys).
+[Hollowpane](https://github.com/Bogay/gay-engine-examples/tree/main/hollowpane) is a whole puzzle
+game made this way, its things wired in scene files.
 
 The rule that makes it work: **a hook reads the state as it was when the step began, and
 returns only its own entity.** No hook sees what another hook did this tick, so the
