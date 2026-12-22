@@ -26,102 +26,97 @@ the renderer: they never pass through your game's YS.
 
 Each names the game by an `id` you pick.
 
-- `host-open(id dir [opts])` starts the game in folder `dir`, **paused**. `dir`
-  is relative to your game's own folder (as your `fs` paths are). It may go
-  up with `..` (`"../tumble"` for a game beside yours) but not out of the
-  root folder (the current directory under `run`, the page's root in the
-  browser) and your game's folder. Under `gay edit` it is relative to
-  the edited folder, with no `..`. Until 0.3 a `dir` not found in your game's
-  folder but found in the root folder is taken from there, with a warning:
-  move the folder, or name it from your game's folder. `opts` may hold
-  `"scenes"` and `"prefabs"` (`{name data}`), used in place of its files of
-  the same names (an editor's unsaved scene: see [scene](scene.md)), a
-  `"seed"` (default: your game's seed), `"files"` and `"time-limit"`, below.
-  Opening an id again replaces it.
-- `"files"` is `{path text}`: the hosted game's source in memory, paths relative to
-  its folder (`"main.ys"`, `"src/10-bot.ys"`, a `plugins/<name>/` file, a
-  `data/` or `scenes/` file; the browser takes only code: `main.ys`, `src/` and
-  `plugins/`), with no `..`. They lie over the folder's own
-  files, which show through where `files` has none, and the folder need not
-  exist, so a game can run text a player typed even where it can't write a
-  file (a desktop bundle, a static web export). Code is checked and loaded like
-  the folder's: a YS error is `host-error`, with the file and line. At most 16 MB.
-- `"time-limit"` is how many milliseconds one update (and a restart's init)
-  of the hosted game may take before it stops with an error (default 1000, at
-  most 5000, ysc's own limit): `host-error` says it "kept running (an endless
-  loop?)" with the file and line, and the game stays stopped until a
-  `host-restart`. On the desktop your game never freezes meanwhile; in the
-  browser hosted games run on the page, so it stalls for up to the limit.
-- `host-open-pack(id hash [allow opts])` opens a game package your game
-  downloaded, in place of a folder: see
-  [Games from game packages](#games-from-game-packages).
-- `launch(id hash [allow opts])` opens one in a window of its own instead
-  (`"display" "window"`): it keeps its own clock and input, and `host-send`,
-  `host-pause`, `host-play`, `host-state` and `host-close` reach it. See
-  [Launching games](../sharing.md#launching-games).
-- `host-restart(id [opts])` runs its `init` again, with new `"scenes"` /
-  `"prefabs"` if `opts` has them (else the last ones). New `"files"` replace the
-  ones it had and run as a fresh program (its kept states go); a runaway
-  player program is fixed that way. It stays paused or
-  playing. It runs the game's code as it is now on disk; if that has a YS
-  error, the error stays (`host-error`) and the game doesn't start until the
-  code is fixed.
-- `host-play(id)` and `host-pause(id)`. A playing game runs at its own tick
-  rate, by your game's `dt`: one of your updates at 60 per second runs a
-  30-per-second game every other time. Your game must be real time for this;
-  a turn-based one (tick rate 0) has `dt` 0, so its hosted games move only by
-  `host-step`; switch to real time while playing with a `{"tick-rate" 60}`
-  effect.
-- `host-step(id [n])` runs `n` updates (default 1) right away, with no input,
-  paused or not.
-- `host-keep(id [name])` keeps its state (and physics world and tick) as
-  `name`; `host-recall(id [name])` goes back to it. That is Play and Stop:
-  keep before playing, recall to stop, and the edit-time state is back.
-- `host-state(id)` asks for its state, which the next input carries;
-  `host-set-state(id state)` replaces it (and redraws it).
-  `host-state(id {name path ...})` asks for only those parts, answered as
-  `{name value}` (each `get-in` of the state): the editor reads one entity
-  and its body ten times a second this way, without the whole state crossing.
-- `host-scene-edit(id edit)` hands it `input.scene-edit` (`{"scenes" {name
-  scene-or-nil} "prefabs" {...}}`) on its next update: its `scene-edited`
-  hook applies the change while it plays.
-- `host-movie(id out [opts])` renders a movie of what it played since it was
-  opened or restarted (back to the tick a `host-scrub` left it at): the same
-  updates replayed from the start in a fresh copy of the game, with the same
-  files in memory and scene overrides, as `gay movie` renders a
-  recording (frame by frame, with the sound mixed in). `out` is relative to
-  its folder: a `.mp4`/`.webm`/... video when `ffmpeg` is on the PATH (else a
-  folder of PNG frames of that name, with `audio.wav`), a `.gif`, or a
-  folder. `opts` may give `"fps"`, `"scale"`, `"from"`, `"to"` (seconds of
-  its game time) and `"mute"`. It renders on a thread of the game's process,
-  so the game plays on meanwhile; `host-movie-of(in id)` tells how far it
-  got. A `host-recall` or a reload of its main.ys ends the take until the
-  next restart. A movie never overwrites one already there: a name in use
-  gets `-2`, `-3`, ... added. Desktop only. The editor's **Movie** button is this.
-- `host-send(id msg)` gives `msg` (any value) to its next update: see
-  [Messages and shared state](#messages-and-shared-state).
-- `host-close(id)` stops it.
+| Function | What it does |
+| --- | --- |
+| `host-open(id dir [opts])` | Starts the game in folder `dir`, **paused**: see [Opening a game](#opening-a-game). Opening an id again replaces it. |
+| `host-open-pack(id hash [allow opts])` | Opens a game package your game downloaded, in place of a folder: see [Games from game packages](#games-from-game-packages). |
+| `launch(id hash [allow opts])` | Opens one in a window of its own instead (`"display" "window"`): it keeps its own clock and input, and `host-send`, `host-pause`, `host-play`, `host-state` and `host-close` reach it. See [Launching games](../sharing.md#launching-games). |
+| `host-restart(id [opts])` | Runs its `init` again: see [Restarting](#restarting). |
+| `host-play(id)`, `host-pause(id)` | Plays or pauses it: see [Playing](#playing). |
+| `host-step(id [n])` | Runs `n` updates (default 1) right away, with no input, paused or not. |
+| `host-keep(id [name])`, `host-recall(id [name])` | Keeps its state (and physics world and tick) as `name`, and goes back to it. That is Play and Stop: keep before playing, recall to stop, and the edit-time state is back. |
+| `host-state(id [parts])` | Asks for its state, which the next input carries. `host-state(id {name path ...})` asks for only those parts, answered as `{name value}` (each `get-in` of the state): the editor reads one entity and its body ten times a second this way, without the whole state crossing. |
+| `host-set-state(id state)` | Replaces its state (and redraws it). |
+| `host-scene-edit(id edit)` | Hands it `input.scene-edit` (`{"scenes" {name scene-or-nil} "prefabs" {...}}`) on its next update: its `scene-edited` hook applies the change while it plays. |
+| `host-movie(id out [opts])` | Renders a movie of what it played: see [Movies](#movies). Desktop only. |
+| `host-send(id msg)` | Gives `msg` (any value) to its next update: see [Messages and shared state](#messages-and-shared-state). |
+| `host-close(id)` | Stops it. |
 
 The effects are maps (`{"game" "open" "id" ... "dir" ...}` and so on), so you
 can also write them by hand. `init` may return them too.
+
+### Opening a game
+
+`dir` is relative to your game's own folder (as your `fs` paths are). It may go up with `..`
+(`"../tumble"` for a game beside yours) but not out of the root folder (the current directory under
+`run`, the page's root in the browser) and your game's folder. Under `gay edit` it is relative to
+the edited folder, with no `..`. Until 0.3 a `dir` not found in your game's folder but found in the
+root folder is taken from there, with a warning: move the folder, or name it from your game's
+folder.
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `"scenes"`, `"prefabs"` | | `{name data}`, used in place of its files of the same names (an editor's unsaved scene: see [scene](scene.md)). |
+| `"seed"` | your game's seed | The hosted game's seed. |
+| `"files"` | | `{path text}`: the hosted game's source in memory (see below). |
+| `"time-limit"` | 1000 | How many milliseconds one update (and a restart's init) may take before it stops with an error, at most 5000 (ysc's own limit). |
+
+`"files"` paths are relative to the game's folder (`"main.ys"`, `"src/10-bot.ys"`, a
+`plugins/<name>/` file, a `data/` or `scenes/` file; the browser takes only code: `main.ys`, `src/`
+and `plugins/`), with no `..`. They lie over the folder's own files, which show through where
+`files` has none, and the folder need not exist, so a game can run text a player typed even where
+it can't write a file (a desktop bundle, a static web export). Code is checked and loaded like the
+folder's: a YS error is `host-error`, with the file and line. At most 16 MB.
+
+A game past its `"time-limit"` stops: `host-error` says it "kept running (an endless loop?)" with
+the file and line, and the game stays stopped until a `host-restart`. On the desktop your game
+never freezes meanwhile; in the browser hosted games run on the page, so it stalls for up to the
+limit.
+
+### Restarting
+
+`host-restart` runs `init` again with new `"scenes"` / `"prefabs"` if `opts` has them (else the
+last ones). New `"files"` replace the ones it had and run as a fresh program (its kept states go);
+a runaway player program is fixed that way. It stays paused or playing. It runs the game's code as
+it is now on disk; if that has a YS error, the error stays (`host-error`) and the game doesn't
+start until the code is fixed.
+
+### Playing
+
+A playing game runs at its own tick rate, by your game's `dt`: one of your updates at 60 per second
+runs a 30-per-second game every other time. Your game must be real time for this; a turn-based one
+(tick rate 0) has `dt` 0, so its hosted games move only by `host-step`; switch to real time while
+playing with a `{"tick-rate" 60}` effect.
+
+### Movies
+
+`host-movie` renders what the game played since it was opened or restarted (back to the tick a
+`host-scrub` left it at): the same updates replayed from the start in a fresh copy of the game, with
+the same files in memory and scene overrides, as `gay movie` renders a recording (frame by frame,
+with the sound mixed in). `out` is relative to its folder: a `.mp4`/`.webm`/... video when `ffmpeg`
+is on the PATH (else a folder of PNG frames of that name, with `audio.wav`), a `.gif`, or a folder.
+`opts` may give `"fps"`, `"scale"`, `"from"`, `"to"` (seconds of its game time) and `"mute"`.
+
+It renders on a thread of the game's process, so the game plays on meanwhile;
+`host-movie-of(in id)` tells how far it got. A `host-recall` or a reload of its main.ys ends the
+take until the next restart. A movie never overwrites one already there: a name in use gets `-2`,
+`-3`, ... added. The editor's **Movie** button is this.
 
 ## What the next input says
 
 `input.games` = `{id: {"status" s "tick" n "config" {...} "error" msg "state"
 st "busy" true}}`, for every open game, from the first game effect on:
 
-- `host-status(in id)` is that map, or nil before the game is open.
-- `host-playing?(in id)`, `host-tick(in id)`, `host-error(in id)` (nil when
-  it is fine).
-- `host-config(in id)` is what its `config()` returned (`{}` until it loaded).
-- `host-state-of(in id)` is the state (or the parts) a `host-state` request
-  asked for, in the first input after it answers.
-- `host-movie-of(in id)` is the last movie's progress: `{"status"
-  "rendering"|"done"|"error" "frames" k "of" n "out" path "error" msg}`.
-- `host-busy?(in id)` is true while it has not answered its last request:
-  it is loading, or an update is slow or stuck.
-- `host-messages-of(in id)` is the list of its `to-host` messages that came
-  since your last input, oldest first (`[]` when none did).
+| Function | What it does |
+| --- | --- |
+| `host-status(in id)` | That map, or nil before the game is open. |
+| `host-playing?(in id)`, `host-tick(in id)` | Is it playing, and its tick. |
+| `host-error(in id)` | Its error, or nil when it is fine. |
+| `host-config(in id)` | What its `config()` returned (`{}` until it loaded). |
+| `host-state-of(in id)` | The state (or the parts) a `host-state` request asked for, in the first input after it answers. |
+| `host-movie-of(in id)` | The last movie's progress: `{"status" "rendering"\|"done"\|"error" "frames" k "of" n "out" path "error" msg}`. |
+| `host-busy?(in id)` | True while it has not answered its last request: it is loading, or an update is slow or stuck. |
+| `host-messages-of(in id)` | The list of its `to-host` messages that came since your last input, oldest first (`[]` when none did). |
 
 `"status"` is `"paused"`, `"playing"` or `"error"` (its YS failed, or its
 folder has no game); the error is fixed by fixing its source, which it hot
@@ -280,28 +275,22 @@ advance the same way each time and a recording replays them as they were.
 `host-viewport(id rect [opts])` is the draw command `{"viewport" id "rect"
 [x y w h] ...}`. It draws the game's last view in the rect, fitted like a
 window (its `config` size and `scale`: fit, integer, stretch), over its
-background colour. `opts`:
+background colour.
 
-- `"camera" {"x" 0 "y" 0 "zoom" 1}`: pan (in the game's pixels) and zoom
-  around the rect's centre, on top of the fit.
-- `"camera3d"`: a `camera3d` command (or a bare `[x y z]`) used in place of the
-  game's own, where the game puts its own (an editor's orbit camera). Picks
-  through the viewport see the game through it too.
-- `"cut-y" h`: the game's 3D is not drawn above world height `h` (each pixel
-  above it is left out, so a wall through the cut shows its lower part), and
-  picks through the viewport skip meshes wholly above it: an editor's view
-  of an indoor level without its ceiling.
-- `"full-bright" true`: the game's 3D in plain light: every `color` tint
-  white (its alpha kept), each face shaded grey by which way it turns (up
-  lightest, then x, z, down) and lighter higher up (from y 0 to about y 1.7),
-  in place of the game's `light3d`, and no point lights or fog, so a dark
-  level shows and a box's top stands out from the floor.
-  The game itself never sees `cut-y` or `full-bright`; without them the
-  pixels are the same as before.
-- `"input" true`: while it plays, it gets your keys and text, and the mouse in
-  its own canvas coordinates (the buttons and the wheel only while the mouse is
-  inside the rect). You still get your own input too.
-- `"id"`: an id for your own picks of the viewport.
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `"camera"` | `{"x" 0 "y" 0 "zoom" 1}` | Pan (in the game's pixels) and zoom around the rect's centre, on top of the fit. |
+| `"camera3d"` | | A `camera3d` command (or a bare `[x y z]`) used in place of the game's own, where the game puts its own (an editor's orbit camera). Picks through the viewport see the game through it too. |
+| `"cut-y"` | | The game's 3D is not drawn above this world height (each pixel above it is left out, so a wall through the cut shows its lower part), and picks through the viewport skip meshes wholly above it: an editor's view of an indoor level without its ceiling. |
+| `"full-bright"` | false | The game's 3D in plain light: see below. |
+| `"input"` | false | While it plays, it gets your keys and text, and the mouse in its own canvas coordinates (the buttons and the wheel only while the mouse is inside the rect). You still get your own input too. |
+| `"id"` | | An id for your own picks of the viewport. |
+
+`"full-bright" true` draws every `color` tint white (its alpha kept), shades each face grey by which
+way it turns (up lightest, then x, z, down) and lighter higher up (from y 0 to about y 1.7), in
+place of the game's `light3d`, and leaves out point lights and fog, so a dark level shows and a
+box's top stands out from the floor. The game itself never sees `cut-y` or `full-bright`; without
+them the pixels are the same as before.
 
 The viewport draws as a `group` with `clip: rect`, so nothing of the game
 shows outside the rect, and a 3D game gets a 3D pass of its own: it projects
@@ -312,59 +301,45 @@ game can't host games itself.
 
 ## Picking and gizmos
 
-- `host-pick-at(id x y [tag])` is a `pick` effect that picks among the hosted
-  game's draw ids, at a point of your canvas: the next input answers it in
-  `input.picks` under the tag, like [pick](pick.md) (`picked(in tag)`).
-  Outside the rect the answer is `[]`. Your own plain picks see the viewport
-  command (and its `id`), never the hosted game's ids.
-- `host-asset(id name)` is the name of the hosted game's asset `name` (a
-  sprite sheet, a font, a mesh) in your own draw commands: `"id:name"`. An
-  editor draws a palette or thumbnails of the game's art with it, as in
-  `{"sprite" host-asset("game" "tiles") "region" "wall" "x" 0 "y" 0}`. The
-  spelling only means this while game `id` is open; otherwise the name is
-  used as it is.
-- `host-particles(id tag name [opts])` asks the engine about the hosted
-  game's particle system `name` (`particles/<name>.yaml`): how many particles
-  are alive at `opts` `"t"` (default 0) and at each of `opts` `"times"`, the
-  most of those, and what working it out once costs. `opts` also take what a
-  `particles` command does (`"seed"`, `"with"`, `"burst"`, `"rate"`,
-  `"until"`). The next input answers under the tag:
-  `host-particles-of(in tag)` is `{"live" n "counts" [n ...] "peak" n
-  "outputs" n "gpu" [fit ...] "gpu-used" bool "ms" cost}` (`"ms"` is missing
-  in the browser) or `{"error" why}`. `"gpu"` has one entry per output block:
-  whether a GPU draw takes it at `"t"` and every one of `"times"`, as
-  `{"ok" true "runs" n "slots" n "radial" n "path" n "words" n "limits"
-  {"runs" 64 "slots" 16 "radial" 4 "path" 64 "words" 2048}}` (the most each
-  of those needs) or `{"ok" false "why" reason}` (trail outputs, on-death
-  events, a cutting `capacity`, several spawn blocks under alpha blending (an
-  output's own `blend`, else the one in opts), or
-  a limit passed). `"gpu-used"` says whether this renderer draws particles on
-  the GPU at all: not on a software adapter (lavapipe, SwiftShader), nor
-  before the editor's first frame. The editor's Effects tab counts with it.
-  It goes unanswered online.
-- `host-to-game(cmd config [x y])` turns a point of your canvas into the
-  hosted game's canvas, for the viewport command `cmd` and the game's config
-  (`host-config`); `host-from-game(cmd config [x y])` goes the other way, to
-  draw gizmos over the game's things. Both assume the viewport is not inside a
-  moved group.
+| Function | What it does |
+| --- | --- |
+| `host-pick-at(id x y [tag])` | A `pick` effect that picks among the hosted game's draw ids, at a point of your canvas: the next input answers it in `input.picks` under the tag, like [pick](pick.md) (`picked(in tag)`). Outside the rect the answer is `[]`. |
+| `host-asset(id name)` | The name of the hosted game's asset `name` (a sprite sheet, a font, a mesh) in your own draw commands: `"id:name"`. The spelling only means this while game `id` is open; otherwise the name is used as it is. |
+| `host-particles(id tag name [opts])` | Asks the engine about the hosted game's particle system `name`: see [Counting particles](#counting-particles). |
+| `host-to-game(cmd config [x y])`, `host-from-game(cmd config [x y])` | A point of your canvas in the hosted game's canvas, for the viewport command `cmd` and the game's config (`host-config`), and the other way, to draw gizmos over the game's things. Both assume the viewport is not inside a moved group. |
+
+Your own plain picks see the viewport command (and its `id`), never the hosted game's ids. An
+editor draws a palette or thumbnails of the game's art with `host-asset`, as in
+`{"sprite" host-asset("game" "tiles") "region" "wall" "x" 0 "y" 0}`.
+
+### Counting particles
+
+`host-particles` asks about `particles/<name>.yaml`: how many particles are alive at `opts` `"t"`
+(default 0) and at each of `opts` `"times"`, the most of those, and what working it out once costs.
+`opts` also take what a `particles` command does (`"seed"`, `"with"`, `"burst"`, `"rate"`,
+`"until"`). The next input answers under the tag: `host-particles-of(in tag)` is
+`{"live" n "counts" [n ...] "peak" n "outputs" n "gpu" [fit ...] "gpu-used" bool "ms" cost}`
+(`"ms"` is missing in the browser) or `{"error" why}`.
+
+`"gpu"` has one entry per output block: whether a GPU draw takes it at `"t"` and every one of
+`"times"`, as `{"ok" true "runs" n "slots" n "radial" n "path" n "words" n "limits" {"runs" 64
+"slots" 16 "radial" 4 "path" 64 "words" 2048}}` (the most each of those needs) or `{"ok" false
+"why" reason}` (trail outputs, on-death events, a cutting `capacity`, several spawn blocks under
+alpha blending (an output's own `blend`, else the one in opts), or a limit passed). `"gpu-used"`
+says whether this renderer draws particles on the GPU at all: not on a software adapter (lavapipe,
+SwiftShader), nor before the editor's first frame. The editor's Effects tab counts with it. It goes
+unanswered online.
 
 ## Console and log
 
 A host can run YS in the game it hosts, as a REPL, and read its log lines.
 The scene editor's Code tool has a Console and a Log tab built on these.
 
-- `host-eval(id code opts)` runs `code` in its runtime: a program body (the
-  lines after `!ys-0`) with `S` bound to its state, so `"=>: S.score"`
-  answers its score and a `defn` replaces its own (until its code reloads).
-  opts: `"set" true` (code is an expression whose value becomes its state,
-  as `host-set-state` would), `"n"` (any value; the answer carries it back,
-  to match answers to asks).
-- `host-eval-of(in id)` is the answer, in the one input that brings it:
-  `{"n" n "value" v}` or `{"n" n "error" msg}` (a `set` answers nil).
-- `host-logs-of(in id)` is its log lines since the last input: `[{"tick" t
-  "text" s} ...]`, from its `{"log" ...}` effects (and in the browser the
-  engine's warnings about it), at most 1000 between inputs. They still print
-  as before.
+| Function | What it does |
+| --- | --- |
+| `host-eval(id code opts)` | Runs `code` in its runtime: a program body (the lines after `!ys-0`) with `S` bound to its state, so `"=>: S.score"` answers its score and a `defn` replaces its own (until its code reloads). `opts`: `"set" true` (code is an expression whose value becomes its state, as `host-set-state` would), `"n"` (any value; the answer carries it back, to match answers to asks). |
+| `host-eval-of(in id)` | The answer, in the one input that brings it: `{"n" n "value" v}` or `{"n" n "error" msg}` (a `set` answers nil). |
+| `host-logs-of(in id)` | Its log lines since the last input: `[{"tick" t "text" s} ...]`, from its `{"log" ...}` effects (and in the browser the engine's warnings about it), at most 1000 between inputs. They still print as before. |
 
 ```yaml
 ui =: ui-text-field(ui "repl" [8 500 400 28] s.typed)
@@ -377,11 +352,35 @@ s =: if(host-eval-of(in "g") assoc(s "answer" host-eval-of(in "g")) s)
 A host can debug and profile the game it hosts.
 The scene editor's Code tool is built on these; any game can use them.
 
-- `host-debug(id opts)` turns its debugger on or changes it. opts:
-  `"breakpoints"` `[{"file" "main.ys" "line" 12} ...]` (lines of the hosted
-  game's own files), `"break-next" true` (stop at the start of its next
-  tick), `"step"` (see below), `"value" {"name" "s" "path" ["player" "x"]}`
-  (ask for a local's whole value) and `"on" false` to turn it off.
+| Function | What it does |
+| --- | --- |
+| `host-debug(id opts)` | Turns its debugger on or changes it, with [the options below](#debugger-options). |
+| `host-debug-step(id how)` | Steps through the recording: see below. |
+| `host-debug-of(in id)` | Its state while the debugger is on: `{"on" true "paused" bool "breakpoints" [...] "stop" {...}}` (see below). |
+| `host-debug-paused?(in id)` | Is it paused? |
+| `host-debug-value-of(in id)` | The answer to a `"value"` request (`{"name" "path" "value"}`). |
+| `host-profile(id [on])` | Turns its profiler on (`host-profile(id false)` off). |
+| `host-profile-take(id [report])` | Asks for what the profiler counted since; with `true`, the whole report too. |
+| `host-profile-of(in id)` | A list of `{"name" "file" "line" "calls" "total-ms" "self-ms"}`, most self time first (see [docs/performance.md](../performance.md#which-functions-take-the-time---profile)). |
+| `host-memory-of(in id)` | Its memory: state, heap and history bytes, the state's largest parts and a growth warning (the `memory` section in [docs/performance.md](../performance.md#for-agents-the-memory-section)). |
+| `host-frames-of(in id)` | Each update's times since the profiler was turned on: the `frames` section of the profile report (`"ticks"` `[{"tick" "tick-ms" "ys-ms"}]`, `"summary"`, `"spikes"`; see [docs/performance.md](../performance.md#for-agents)). |
+| `host-profile-report-of(in id)` | The whole report (the call tree too), the same object `run --profile-out` writes ([docs/performance.md](../performance.md#the-report-for-tools-and-agents); in the browser too, without `memory`). |
+| `host-gpu-ms-of(in id)` | While the profiler is on, the GPU time of your window's latest frame in ms (the hosted game draws inside it; see [docs/performance.md](../performance.md#gpu-time)), `false` when the GPU can't time frames (WebGL2, some drivers), and nil until a frame is timed. |
+
+The `-of` readers of the profiler answer in the input after a `host-profile-take`.
+
+### Debugger options
+
+| Key | Meaning |
+| --- | --- |
+| `"breakpoints"` | `[{"file" "main.ys" "line" 12} ...]`: lines of the hosted game's own files. |
+| `"break-next"` | True stops at the start of its next tick. |
+| `"step"` | A step, as `host-debug-step` takes it. |
+| `"value"` | `{"name" "s" "path" ["player" "x"]}` asks for a local's whole value. |
+| `"on"` | False turns the debugger off. |
+
+### Stepping
+
 - When a tick reaches a line with a breakpoint, the game **pauses** after
   that tick: its updates do nothing until you step on. The debugger recorded
   what the tick did from that line on, and you step through the recording:
@@ -397,38 +396,12 @@ The scene editor's Code tool is built on these; any game can use them.
   `defn` or `cond:` header, `x: 1`) stops on the next line of its file that
   has one; with none after it, it can't stop. Lines of the prelude and the
   engine's driver are recorded but stepping skips them.
-- `host-debug-of(in id)` is its state while the debugger is on: `{"on" true
-  "paused" bool "breakpoints" [...] "stop" {...}}`. Each breakpoint is
-  `{"file" "line" "at"}`, where `at` is the line it stops on (nil when it
-  can't stop). `stop` (while paused)
-  has the `file`, `line` and function (`func`) of the line, its `kind`
-  (`"line"`, or `"return"` with the `value` returned), `hit` (a breakpoint
-  is on it), the `locals` in scope (`[{"name" "value"}]`, values printed and
-  cut to 160 characters), the call `stack` (`[{"name" "file" "line"}]`,
-  innermost first), and `index`/`count` in the recording. `host-debug-paused?`
-  says whether it is paused, and `host-debug-value-of(in id)` has the answer
-  to a `"value"` request (`{"name" "path" "value"}`).
-- `host-profile(id)` turns its profiler on (`host-profile(id false)` off) and
-  `host-profile-take(id)` asks for what it counted since: the next input's
-  `host-profile-of(in id)` is a list of `{"name" "file" "line" "calls"
-  "total-ms" "self-ms"}`, most self time first (see
-  [docs/performance.md](../performance.md#which-functions-take-the-time---profile)).
-  The same input's `host-memory-of(in id)` has its memory: state, heap and
-  history bytes, the state's largest parts and a growth warning (the
-  `memory` section in
-  [docs/performance.md](../performance.md#for-agents-the-memory-section)).
-  The same input's `host-frames-of(in id)` has each update's times since the
-  profiler was turned on: the `frames` section of the profile report
-  (`"ticks"` `[{"tick" "tick-ms" "ys-ms"}]`, `"summary"`, `"spikes"`; see
-  [docs/performance.md](../performance.md#for-agents)).
-  `host-profile-take(id true)` also asks for the whole report (the call tree
-  too): `host-profile-report-of(in id)`, the same object `run --profile-out`
-  writes ([docs/performance.md](../performance.md#the-report-for-tools-and-agents);
-  in the browser too, without `memory`).
-  While it is on, `host-gpu-ms-of(in id)` is the GPU time of your window's
-  latest frame in ms (the hosted game draws inside it; see
-  [docs/performance.md](../performance.md#gpu-time)), `false` when the GPU
-  can't time frames (WebGL2, some drivers), and nil until a frame is timed.
+
+In `host-debug-of`, each breakpoint is `{"file" "line" "at"}`, where `at` is the line it stops on
+(nil when it can't stop). `stop` (while paused) has the `file`, `line` and function (`func`) of the
+line, its `kind` (`"line"`, or `"return"` with the `value` returned), `hit` (a breakpoint is on
+it), the `locals` in scope (`[{"name" "value"}]`, values printed and cut to 160 characters), the
+call `stack` (`[{"name" "file" "line"}]`, innermost first), and `index`/`count` in the recording.
 
 Both are off until asked for, and while off they cost only a flag check per
 call. While the debugger is on
