@@ -68,13 +68,14 @@ defshader toon-ramp(uv color):
 # averaged at each position, so a cube's faces stay joined) by `width` (a share
 # of the distance to the camera, so the line keeps its width on screen;
 # times the vertex colour's alpha, so a model can thin it), drawn in `ink`
-# with its front faces left out (cull: front).
+# with its front faces left out (cull: front). Where the mesh's image is
+# clear (a card of lashes, a hair tip) there is no line.
 defshader-vertex toon-outline(pos):
   =>: pos + (smooth-normal * width * length(pos - cam-pos) * color.a)
 
 defshader toon-outline(uv color):
   ink =: param(vec3)
-  =>: vec4(ink 1)
+  =>: vec4(ink sample(uv).a)
 
 # Each look's params, as toon-mesh fills them in. Colours are linear.
 toon-defaults =::
@@ -154,7 +155,8 @@ defn toon-mesh(name opts=nil):
   body =: merge(own {"mesh" name "unlit" true} dissoc(whole "hide")
                 when(seq(parts) {"parts" parts}))
   width =: get(opts "outline" get(toon-defaults "width"))
-  hidden =: map(first filter(fn([kv] get(second(kv) "hide")) parts))
+  # Parts that are hidden or painted on (plain) have no outline.
+  hidden =: map(first filter(fn([kv] (get(second(kv) "hide") || nil?(get(second(kv) "shader")))) parts))
   line =: merge(select-keys(own ["pos" "rot" "scale" "matrix" "anim" "time" "loop" "morph" "pose" "retarget"])
                 {"mesh" name "unlit" true "cull" "front" "shader" "toon-outline"
                  "params" toon-params("toon-outline" merge(opts {"width" width}))}
@@ -175,10 +177,11 @@ defn toon-mesh(name opts=nil):
 
 # What toon-gbuf holds: the normal's x and y (0..1) and the part's tag
 # (0: no tag or normal line where it meets other parts, such as eyes
-# painted on a face).
+# painted on a face). Where the mesh's image is mostly clear it is left out,
+# so a card's own shape makes no line.
 defshader toon-gbuf(uv color):
   n =: (world-normal * 0.5) + 0.5
-  =>: vec4(n.x n.y (tag / 64) 1)
+  =>: vec4(n.x n.y (tag / 64) step(0.5 sample(uv).a))
 
 # The tag change, normal change and depth jump (a share of the depth)
 # between this pixel and its neighbours `reach` pixels away, each over its
@@ -192,14 +195,17 @@ defshader-fn toon-tag-step(a b):
 defshader toon-edges(uv color):
   ink =: param(vec3)
   c =: sample(uv)
-  r =: max(1 floor(reach + 0.5))
-  dx =: vec2((r / size.x) 0)
-  dy =: vec2(0 (r / size.y))
-  g0 =: image("toon-gbuf" uv)
-  gl =: image("toon-gbuf" (uv - dx))
-  gr =: image("toon-gbuf" (uv + dx))
-  gu =: image("toon-gbuf" (uv - dy))
-  gd =: image("toon-gbuf" (uv + dy))
+  # One pixel of the screen, which is not one of the canvas in a window of
+  # another size. image-pixel, since a mix of two tags would be a third.
+  px =: fwidth(uv)
+  r =: max(1 floor((reach / (px.y * size.y)) + 0.5))
+  dx =: vec2((r * px.x) 0)
+  dy =: vec2(0 (r * px.y))
+  g0 =: image-pixel("toon-gbuf" uv)
+  gl =: image-pixel("toon-gbuf" (uv - dx))
+  gr =: image-pixel("toon-gbuf" (uv + dx))
+  gu =: image-pixel("toon-gbuf" (uv - dy))
+  gd =: image-pixel("toon-gbuf" (uv + dy))
   te =: max(max(toon-tag-step(gl.z gr.z) toon-tag-step(gu.z gd.z)) max(toon-tag-step(g0.z gr.z) toon-tag-step(g0.z gd.z)))
   nv =: max((length(gl.xy - gr.xy) * toon-tagged(gl.z gr.z)) (length(gu.xy - gd.xy) * toon-tagged(gu.z gd.z)))
   ne =: smoothstep(normals (normals + 0.1) nv)

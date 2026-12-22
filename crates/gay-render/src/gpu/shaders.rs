@@ -109,14 +109,19 @@ fn ys_noise3(p: vec3<f32>) -> f32 {\n\
 
 /// A shader that reads images by name (`image("glow" uv)`) gets them in
 /// group 3 after the normal map (`Gpu::image_layout`), sampled smoothly:
-/// the edge goes on past 0..1, or (`image-repeat`) the image tiles. A mesh
+/// the edge goes on past 0..1, or (`image-repeat`) the image tiles.
+/// `ys_pixel` (`image-pixel`) reads one pixel without mixing. A mesh
 /// shader's vertex part reads them too.
 pub(super) const IMAGES: &str = "@group(3) @binding(2) var ys_img0: texture_2d<f32>;\n\
 @group(3) @binding(3) var ys_img1: texture_2d<f32>;\n\
 @group(3) @binding(4) var ys_img2: texture_2d<f32>;\n\
 @group(3) @binding(5) var ys_img3: texture_2d<f32>;\n\
 @group(3) @binding(6) var ys_isamp: sampler;\n\
-@group(3) @binding(7) var ys_irep: sampler;\n";
+@group(3) @binding(7) var ys_irep: sampler;\n\
+fn ys_pixel(t: texture_2d<f32>, uv: vec2<f32>) -> vec4<f32> {\n\
+    let d = vec2<i32>(textureDimensions(t));\n\
+    return textureLoad(t, clamp(vec2<i32>(floor(uv * vec2<f32>(d))), vec2<i32>(0, 0), d - vec2<i32>(1, 1)), 0);\n\
+}\n";
 
 /// Add the vertex part's parameters to the fragment part's: a name in
 /// both must be declared alike (type, length, `each`).
