@@ -103,11 +103,11 @@ gay fmt examples/games/pong/main.ys    # one file
 gay fmt --check examples/games/*       # change nothing; exit 1 when a file would change (for CI)
 ```
 
-It fixes what the [`layout` rules](lint.md#rules-and-groups) find, except long lines: trailing spaces and tabs (kept inside
-`|` and `>` block scalars, where they are part of the text), CRLF line ends, and the end of the file
-(one newline, no blank lines after it). Each result is compiled and must give the same code as the
-original, or the file is left as it was and named on stderr; a file that doesn't compile is left
-alone too. It doesn't yet indent, wrap or align code.
+It fixes what the [`layout` rules](lint.md#rules-and-groups) find, except long lines: trailing
+spaces and tabs (kept inside `|` and `>` block scalars, where they are part of the text), CRLF line
+ends, and the end of the file (one newline, no blank lines after it). Each result is compiled and
+must give the same code as the original, or the file is left as it was and named on stderr; a file
+that doesn't compile is left alone too. It doesn't yet indent, wrap or align code.
 
 ## Limits
 

@@ -82,8 +82,8 @@ In lockstep nothing is ever rolled back, so each tick runs exactly once, and
 everyone plays at the pace of the slowest machine. A real-time game on ysc can
 opt into [rollback](#rollback) instead.
 
-The relay (`examples/server/relay`, a [gay-server](server.md) app) pairs players into rooms and forwards inputs. It
-never runs the game, so one small relay serves any number of games and rooms.
+The relay (`examples/server/relay`, a [gay-server](server.md) app) pairs players into rooms and
+forwards inputs. It never runs the game, so one small relay serves any number of games and rooms.
 
 | | |
 |---|---|
@@ -360,14 +360,12 @@ which is what makes those differ. Run it yourself with
 
 ### Testing on a slow network
 
-`gay-server run examples/server/relay --lag MS --jitter MS` makes a local relay act like a slow one: everything
-it sends a player waits `MS` milliseconds, give or take up to the jitter
-(`--lag-seed N` repeats the same delays). WebSocket messages keep their order, as
-on a real connection, so a message with a short delay waits for the one before
-it; WebTransport datagrams each wait on their own, so jitter can reorder them.
-The lag is added once per hop, from the relay to each player, so the round trip
-between two players grows by about twice it. It is off by default and is a test
-option only.
+`gay-server run examples/server/relay --lag MS --jitter MS` makes a local relay act like a slow one:
+everything it sends a player waits `MS` milliseconds, give or take up to the jitter (`--lag-seed N`
+repeats the same delays). WebSocket messages keep their order, as on a real connection, so a message
+with a short delay waits for the one before it; WebTransport datagrams each wait on their own, so
+jitter can reorder them. The lag is added once per hop, from the relay to each player, so the round
+trip between two players grows by about twice it. It is off by default and is a test option only.
 
 ```bash
 gay-server run examples/server/relay --lag 100 --jitter 30

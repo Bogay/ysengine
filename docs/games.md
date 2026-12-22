@@ -7,9 +7,11 @@
   `gay replay examples/games/delve examples/games/delve/demo.jsonl`.
 - **`examples/games/pong`**: real-time at 60 ticks/s, with a computer-controlled opponent, or a second
   player online (`--net`). Its sounds pan to the side they come from.
-- **`examples/games/sprites`**: a sprite sheet with named regions, a run animation, flipping and a pivot, and one HD image drawn with `filter: nearest` and `filter: linear` side by side.
-- **`examples/games/easel`**: a [canvas](drawing.md#canvases). Paint a 16x16 picture with the mouse; the view draws
-  it into a canvas image that shows as a big sprite, as a tilemap's sheet and as a turning cube's texture.
+- **`examples/games/sprites`**: a sprite sheet with named regions, a run animation, flipping and a
+  pivot, and one HD image drawn with `filter: nearest` and `filter: linear` side by side.
+- **`examples/games/easel`**: a [canvas](drawing.md#canvases). Paint a 16x16 picture with the mouse;
+  the view draws it into a canvas image that shows as a big sprite, as a tilemap's sheet and as a
+  turning cube's texture.
 - **`examples/games/skyline`**: parallax, nine-slice and repeating sprites: a scene camera scrolls over
   image layers that repeat forever, each at its own `parallax`, and a ui panel and buttons are
   drawn from one small sheet whose regions carry a `slice`.
@@ -22,7 +24,8 @@
 - **`examples/games/portholes`**: one small world seen through three windows ([windows](game-api.md#windows)):
   a comet flies around the desktop, and each window shows the part of it the window covers.
   Drag the windows apart and the comet passes from one to the next.
-- **`examples/games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text and pulsing glows.
+- **`examples/games/glow`**: shaders written with `defshader`: a plasma background, CRT-style text
+  and pulsing glows.
 - **`examples/games/kiln`**: [render recipes](drawing.md#render-recipes): embers brighter than white
   (`hdr`) that alone glow (drawn `into` an image with bloom), heat haze drawn as shapes and
   read by a post (`image("warp" uv)`), and a tone map, all in the world's group so the HUD
@@ -68,12 +71,14 @@
   Shadertoy (`mainImage`, `iTime`, `iResolution`): one fills the screen, one paints a canvas that a
   turning cube wears as its texture, and one is a `post` over the frame. Up/Down change the
   background's speed, P toggles the post.
-- **`examples/games/timeline`**: keyframe clips from the [timeline](prelude/timeline.md) prelude module, played
-  on scene entities (`anim: {clip: ...}` in `scenes/main.yaml`, clips in `animations/`): a platform that
-  slides and fires events, a bobbing coin, a sign that steps through words and a one-shot pop.
-  [animation.md](animation.md) shows how clip files, scenes, the editor's Timeline panel and its
-  commands fit together.
-- **`examples/games/sparks`**: particles two ways: a fountain from the [particle](prelude/particle.md) module, kept in the state, and a fire, embers and fireworks from [particle files](prelude/particle-file.md) drawn with `{particles ...}`.
+- **`examples/games/timeline`**: keyframe clips from the [timeline](prelude/timeline.md) prelude
+  module, played on scene entities (`anim: {clip: ...}` in `scenes/main.yaml`, clips in
+  `animations/`): a platform that slides and fires events, a bobbing coin, a sign that steps through
+  words and a one-shot pop. [animation.md](animation.md) shows how clip files, scenes, the editor's
+  Timeline panel and its commands fit together.
+- **`examples/games/sparks`**: particles two ways: a fountain from the
+  [particle](prelude/particle.md) module, kept in the state, and a fire, embers and fireworks from
+  [particle files](prelude/particle-file.md) drawn with `{particles ...}`.
 - **`examples/games/maze`**: a tilemap with atlas regions, sliding along walls with `tilemap-move`, and
   two ghosts that share one flow field (`tilemap-flow`) where mud costs 3. Click a cell to see
   the cheapest smoothed path (`scene-path`). The level is a scene file with a tilemap layer:
@@ -141,11 +146,11 @@
   The bricks are two packs (one per row colour), drawn as two `meshes` batches with no YS
   work per brick.
 - **`examples/games/rampart`**: the physics stress game. A fort of 2,000 bricks and about 5,700
-  welds built with the [structure](plugins/structure.md) package: four round towers and the
-  walls between them. Space hurls a boulder from the camera, and the welds it overloads
-  snap. H opens a black hole over the courtyard and T sets a tornado on the far wall
-  (force fields, six seconds each). B rewinds 3 seconds, R builds the fort again. Every brick is packed, so YS does
-  almost nothing per brick.
+  welds built with the [structure](plugins/structure.md) package: four round towers and the walls
+  between them. Space hurls a boulder from the camera, and the welds it overloads snap. H opens a
+  black hole over the courtyard and T sets a tornado on the far wall (force fields, six seconds
+  each). B rewinds 3 seconds, R builds the fort again. Every brick is packed, so YS does almost
+  nothing per brick.
 - **`examples/games/cartshell`**: a console for [cartridges](cartridges.md). It fetches a shelf
   (`shelf.json`) from a server, lists the cartridges on it and plays the one you pick: the
   `.gay` loads while the game runs (`http` with `"as" "pack"`) and the [cart](plugins/cart.md)
@@ -157,13 +162,14 @@
 - **`examples/games/dominoes`**: 3D physics. A spiral of dominoes drawn as meshes straight from the
   bodies' positions and quaternions; space tips the first one, a click throws a ball, T
   stops time (every body freezes, then thaws as it was) and B rewinds the last 2 seconds.
-- **`examples/games/cubes`**: 3D. A glTF robot walks a yard of OBJ crates (pushed out with `box3-push`)
-  collecting gems, with a drone of six meshes posed by nested 3D `group`s, a following orbit camera, a HUD label projected over the nearest gem,
-  and click-to-zap picking with `cam3-ray` and `ray3-sphere`.
-- **`examples/games/mesh-terrain`**: a 3D mesh made at run time. A heightfield becomes a `mesh-make` effect
-  (`mesh-heightfield`), drawn by name with a grass texture under an orbiting camera and an evening `sky:` the far hills fade into, with
-  `billboard` trees standing on it; space raises a hill and makes the same name again, which
-  replaces the mesh.
+- **`examples/games/cubes`**: 3D. A glTF robot walks a yard of OBJ crates (pushed out with
+  `box3-push`) collecting gems, with a drone of six meshes posed by nested 3D `group`s, a following
+  orbit camera, a HUD label projected over the nearest gem, and click-to-zap picking with `cam3-ray`
+  and `ray3-sphere`.
+- **`examples/games/mesh-terrain`**: a 3D mesh made at run time. A heightfield becomes a `mesh-make`
+  effect (`mesh-heightfield`), drawn by name with a grass texture under an orbiting camera and an
+  evening `sky:` the far hills fade into, with `billboard` trees standing on it; space raises a hill
+  and makes the same name again, which replaces the mesh.
 - **`examples/games/lamps`**: 3D point lights and fog. A dark hall lit by four flickering lamps on posts
   and a drone that carries its own lamp in a 3D group; fog fades the far walls. F toggles the fog,
   L the lamps.

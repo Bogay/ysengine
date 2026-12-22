@@ -1,13 +1,12 @@
 # shelf: game packages and cartridges for launchers
 
-A gay-server package: a shelf of game packages and
-[cartridges](../cartridges.md), served as a [gay-shelf/1](../shelf-format.md)
-shelf for launchers and shell games. An account uploads game packages
-(`gay bundle --out FILE.gay`) and cartridges (`.gay` files the editor's
-cartridge tool packs) with an API token from the [auth](auth.md) package;
-launchers and games read the shelf and download with no account. `examples/server/cart-shelf` is an app on it, and
-`examples/games/cartshell` plays what it serves.
-The code is in [`plugins/shelf/`](../../plugins/shelf/).
+A gay-server package: a shelf of game packages and [cartridges](../cartridges.md), served as a
+[gay-shelf/1](../shelf-format.md) shelf for launchers and shell games. An account uploads game
+packages (`gay bundle --out FILE.gay`) and cartridges (`.gay` files the editor's cartridge tool
+packs) with an API token from the [auth](auth.md) package; launchers and games read the shelf and
+download with no account. `examples/server/cart-shelf` is an app on it, and
+`examples/games/cartshell` plays what it serves. The code is in
+[`plugins/shelf/`](../../plugins/shelf/).
 
 ```yaml
 # app.yaml

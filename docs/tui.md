@@ -167,15 +167,14 @@ A grid has at least 1 and at most 1000 cells each way, and at most 250,000 in al
 
 - **Backgrounds**: one `rect` for the whole grid in `bg`, then one `rects` with a rect for each
   run of cells on a row with another background.
-- **Lines, blocks and braille as shapes.** Box drawing (`─ │ ┌ ╋ ═ ╔ ╭ ┄ ╱` and the rest of
-  U+2500 to U+257F), block elements (`▀ ▄ █ ▌ ▏ ░ ▒ ▓ ▖ ▟`, U+2580 to U+259F), braille
-  (`⣿`, U+2800 to U+28FF), the canvas's sextants and octants, and the arrows, triangles and
-  bullet that scrollbars, lists and charts use (`← ↑ → ↓ ▲ ▶ ▼ ◀ •`) are drawn as shapes, as
-  kitty, WezTerm and Alacritty do, not as glyphs. Borders join exactly at any cell size, gauges and bars fill their cells, and the
-  bitmap font, which is ASCII only, needs none of them. A line along a row or down a column is
-  one rect, so a border is four. They share one `rects` command with underlines and
-  strike-throughs; rounded corners are a `polyline` each, diagonals a `line`, arrowheads and
-  triangles a `poly`.
+- **Lines, blocks and braille as shapes.** Box drawing (`─ │ ┌ ╋ ═ ╔ ╭ ┄ ╱` and the rest of U+2500
+  to U+257F), block elements (`▀ ▄ █ ▌ ▏ ░ ▒ ▓ ▖ ▟`, U+2580 to U+259F), braille (`⣿`, U+2800 to
+  U+28FF), the canvas's sextants and octants, and the arrows, triangles and bullet that scrollbars,
+  lists and charts use (`← ↑ → ↓ ▲ ▶ ▼ ◀ •`) are drawn as shapes, as kitty, WezTerm and Alacritty
+  do, not as glyphs. Borders join exactly at any cell size, gauges and bars fill their cells, and
+  the bitmap font, which is ASCII only, needs none of them. A line along a row or down a column is
+  one rect, so a border is four. They share one `rects` command with underlines and strike-throughs;
+  rounded corners are a `polyline` each, diagonals a `line`, arrowheads and triangles a `poly`.
 - **Text**: one `text` command for each run of ASCII characters on a row that look the same
   (colour, bold, italic, dim). That relies on every character being one cell wide, as in a
   monospace font. Any other character gets its own command, centred on its cell, or on its
@@ -190,9 +189,9 @@ A grid has at least 1 and at most 1000 cells each way, and at most 250,000 in al
 The bitmap font is centred in cells taller than it (`cell: [8, 12]` at size 1 leaves a line
 of space between rows, as `examples/games/terminal` does). A TTF's line starts at the top of its cell.
 
-**Speed**: `examples/games/terminal` (80 x 30 cells, a dozen widgets, before its chart and gauges) takes about 0.3 ms to lay out
-and draw into the grid and 0.3 ms to turn into its ~70 commands on a desktop release build:
-call `tui` once a frame, in `view`.
+**Speed**: `examples/games/terminal` (80 x 30 cells, a dozen widgets, before its chart and gauges)
+takes about 0.3 ms to lay out and draw into the grid and 0.3 ms to turn into its ~70 commands on a
+desktop release build: call `tui` once a frame, in `view`.
 
 ## The grid
 

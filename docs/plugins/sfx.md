@@ -33,9 +33,9 @@ defn update(s in):
 writes every parameter, rounded to 3 decimals; a hand-written one may leave
 any out.
 
-- `sfx-sounds(env)`: a `make-sound` effect for each effect in `env.data.sfx`,
-  named as in the file. Return them from `init` (or any update), then play
-  one with `{"sound" name}` or `play-sound(name)`.
+| Function | What it does |
+| --- | --- |
+| `sfx-sounds(env)` | A `make-sound` effect for each effect in `env.data.sfx`, named as in the file. Return them from `init` (or any update), then play one with `{"sound" name}` or `play-sound(name)`. |
 
 ## The editor
 

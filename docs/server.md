@@ -17,7 +17,9 @@ target/release/gay-server run examples/server/hello      # production: no reload
 
 `just server` and `just server-test` do the first two.
 
-`gay server dev <app>` works as `gay-server dev <app>`: `gay` runs the `gay-server` program with the same arguments and exit code. It finds it through `GAY_SERVER`, then next to `gay` (where `cargo build -p gay-server` puts it, and where the Linux release archive ships it), then on PATH.
+`gay server dev <app>` works as `gay-server dev <app>`: `gay` runs the `gay-server` program with the
+same arguments and exit code. It finds it through `GAY_SERVER`, then next to `gay` (where `cargo
+build -p gay-server` puts it, and where the Linux release archive ships it), then on PATH.
 
 ## An app
 
@@ -189,15 +191,15 @@ defn weather(req):
         json(502 hash-map("error" "no weather"))
 ```
 
-- `fetch(url)`, `fetch(url {"method" "post" "body" data "headers" {..} "timeout" secs})`:
-  answers `{"ok" "status" "body"}` (the body parsed as JSON, or nil with `"text"`), or
-  `{"ok" false "status" 0 "error" ..}`. Only hosts listed in `app.yaml` `fetch:` can be
-  reached (`did:web` there lets through one URL on any domain, `https://<domain>/.well-known/did.json`,
-  a package owner's DID document) (and in `dev`/`run`, hosts given with `--fetch-also HOST`, such as a fake OAuth
-  provider on localhost; `GAY_FETCH_ALSO = "host,host"` on a Worker), redirects are not
-  followed, and it sends GET, and POST with a JSON body or, with `"form" {name value}` in
-  place of `"body"`, form fields (`application/x-www-form-urlencoded`, which OAuth token
-  endpoints want). It is the engine's `http` effect client, so games can send forms too.
+- `fetch(url)`, `fetch(url {"method" "post" "body" data "headers" {..} "timeout" secs})`: answers
+  `{"ok" "status" "body"}` (the body parsed as JSON, or nil with `"text"`), or `{"ok" false "status"
+  0 "error" ..}`. Only hosts listed in `app.yaml` `fetch:` can be reached (`did:web` there lets
+  through one URL on any domain, `https://<domain>/.well-known/did.json`, a package owner's DID
+  document) (and in `dev`/`run`, hosts given with `--fetch-also HOST`, such as a fake OAuth provider
+  on localhost; `GAY_FETCH_ALSO = "host,host"` on a Worker), redirects are not followed, and it
+  sends GET, and POST with a JSON body or, with `"form" {name value}` in place of `"body"`, form
+  fields (`application/x-www-form-urlencoded`, which OAuth token endpoints want). It is the engine's
+  `http` effect client, so games can send forms too.
 - `sleep(ms)`: answers nil after a while.
 - `ask-all([a b] k)`: does them all at once; `k` gets a list of answers (Promise.all; in an
   `asks:` block, `xs =: ask-all([a b])`).
@@ -282,8 +284,9 @@ defn get-user(req):
   counter with a ttl is a fixed window: `kv-add(str('rl:sign-in:' req.ip) 1 60)` and
   more than 10 means too many tries this minute.
 
-`examples/server/server-leaderboard` keeps its scores this way, and `examples/server/cloud-saves` (the server of the
-[cloud-save](plugins/cloud-save.md) package) keeps game saves with a version per slot.
+`examples/server/server-leaderboard` keeps its scores this way, and `examples/server/cloud-saves`
+(the server of the [cloud-save](plugins/cloud-save.md) package) keeps game saves with a version per
+slot.
 
 ### Files: blobs
 
@@ -352,42 +355,22 @@ check `blob: key`.
 
 Done by the server, so secrets are compared and checked the safe way:
 
-- `sha256(text)`, `hmac-sha256(key text)`: hex digests; `sha256(text {"out"
-  "base64url"})` (and `hmac-sha256(key text opts)`) gives unpadded base64url, as an
-  OAuth PKCE code challenge is.
-- `same-secret(a b)`: true when equal, compared in time that doesn't depend on where they
-  differ (use it for keys, not `==`).
-- `random-hex(n)`: n random bytes as hex.
-- `verify-jwt(keys token)`, `verify-jwt(keys token {"issuer" i "audience" a})`: a login
-  token checked as the relay checks them (signature, expiry, issuer, audience, account;
-  keys as `gay token keygen` makes them): `{"ok" true "account" {"id" "name"}}` or
-  `{"ok" false "error" ..}`.
-- `sign-jwt(key claims)`: `{"ok" true "token" t}` with an `hs256:` or `ed25519-secret:` key.
-- `did-signed(doc did key-id message sig)`: does `sig` (Ed25519, base64url) sign `message`
-  with the key `key-id` that `did`'s DID document `doc` (as `fetch` gave it) lists for
-  signing? `{"ok" true "multibase" key}` or `{"ok" false "error" ..}`. The registry package
-  checks signed yanks with it.
-- `id-token(token {"issuer" i "audience" client-id "nonce" n "jwks" keys})`: an OpenID
-  Connect ID token's claims, `{"ok" true "claims" {..} "signed" bool}`, after checking
-  `iss`, `aud` (and `azp`), `exp`, `iat`, `nonce` and that `sub` is there. With `"jwks"`
-  (the provider's JWK Set, as its `jwks_uri` answers) it checks the signature too: RS256
-  (2048 to 4096-bit keys), ES256 or EdDSA; a failure there also says `"keys" false`.
-  Without keys the signature isn't checked, which OpenID Connect allows only for a token
-  the server got straight from the provider's token endpoint over TLS: never give such a
-  call one a browser or a game sent. The auth package uses it ([docs/plugins/auth.md](plugins/auth.md#sign-in-with-openid-connect)).
+| Function | What it does |
+| --- | --- |
+| `sha256(text)`, `hmac-sha256(key text)` | Hex digests; `sha256(text {"out" "base64url"})` (and `hmac-sha256(key text opts)`) gives unpadded base64url, as an OAuth PKCE code challenge is. |
+| `same-secret(a b)` | True when equal, compared in time that doesn't depend on where they differ (use it for keys, not `==`). |
+| `random-hex(n)` | `n` random bytes as hex. |
+| `verify-jwt(keys token)`, `verify-jwt(keys token {"issuer" i "audience" a})` | A login token checked as the relay checks them (signature, expiry, issuer, audience, account; keys as `gay token keygen` makes them): `{"ok" true "account" {"id" "name"}}` or `{"ok" false "error" ..}`. |
+| `sign-jwt(key claims)` | `{"ok" true "token" t}` with an `hs256:` or `ed25519-secret:` key. |
+| `did-signed(doc did key-id message sig)` | Does `sig` (Ed25519, base64url) sign `message` with the key `key-id` that `did`'s DID document `doc` (as `fetch` gave it) lists for signing? `{"ok" true "multibase" key}` or `{"ok" false "error" ..}`. The registry package checks signed yanks with it. |
+| `id-token(token {"issuer" i "audience" client-id "nonce" n "jwks" keys})` | An OpenID Connect ID token's claims, `{"ok" true "claims" {..} "signed" bool}`, after checking `iss`, `aud` (and `azp`), `exp`, `iat`, `nonce` and that `sub` is there. With `"jwks"` (the provider's JWK Set, as its `jwks_uri` answers) it checks the signature too: RS256 (2048 to 4096-bit keys), ES256 or EdDSA; a failure there also says `"keys" false`. Without keys the signature isn't checked, which OpenID Connect allows only for a token the server got straight from the provider's token endpoint over TLS: never give such a call one a browser or a game sent. The auth package uses it ([docs/plugins/auth.md](plugins/auth.md#sign-in-with-openid-connect)). |
 
 ### Passwords
 
-- `password-hash(password)`: `{"ok" true "hash" text}` to store, or `{"ok" false "error" ..}`
-  when the password is under 8 characters or over 256 bytes. Natively an argon2id hash
-  with OWASP's minimum cost (19 MiB, 2 passes), on Workers PBKDF2-SHA256 with 100,000
-  iterations (WebCrypto's limit there): `$argon2id$v=19$m=19456,t=2,p=1$..` or
-  `$pbkdf2-sha256$i=100000$..`.
-- `password-check(password hash)`: `{"ok" true "match" bool "rehash" bool}`. Both formats
-  are checked on both targets, so a database moves between them. `rehash` is true on a
-  match when the stored hash is the other format or cheaper than this target's: store
-  `password-hash(password)` again then. A nil hash (no such account) takes as long as a
-  real check and never matches, so sign-in timing doesn't tell which names exist.
+| Function | What it does |
+| --- | --- |
+| `password-hash(password)` | `{"ok" true "hash" text}` to store, or `{"ok" false "error" ..}` when the password is under 8 characters or over 256 bytes. Natively an argon2id hash with OWASP's minimum cost (19 MiB, 2 passes), on Workers PBKDF2-SHA256 with 100,000 iterations (WebCrypto's limit there): `$argon2id$v=19$m=19456,t=2,p=1$..` or `$pbkdf2-sha256$i=100000$..`. |
+| `password-check(password hash)` | `{"ok" true "match" bool "rehash" bool}`. Both formats are checked on both targets, so a database moves between them. `rehash` is true on a match when the stored hash is the other format or cheaper than this target's: store `password-hash(password)` again then. A nil hash (no such account) takes as long as a real check and never matches, so sign-in timing doesn't tell which names exist. |
 
 Passwords are compared in Unicode NFC, so the same text typed two ways matches. The hashing
 runs off the isolate's thread, at most `limits.hashes` at once (each holds 19 MiB; default
@@ -443,14 +426,15 @@ Underneath are asks, for streams of your own or a long poll:
   subscribers with no member).
 - `channel-list(prefix)`: `{"ok" true "channels" [{"name" "count"}]}`, by name.
 
-Limits: names up to 200 bytes, 64 channels per request, messages and members up to 64 KiB
-as JSON, and 256 messages or 1 MiB waiting per subscriber, whichever comes first (past
-that the oldest go, counted in `missed`, so a slow client can't grow the server's memory). Channels live in the server process: every isolate and every reload shares them,
-but several machines behind a load balancer don't (that needs a broker; not built). As a
-Cloudflare Worker, each channel is a Durable Object, which every isolate everywhere reaches
-(see "On Cloudflare Workers"). In `gay-server test`, channel asks get answers from the test
-like fetch; `examples/server/live-board` is a whiteboard built on them, and `tests/server/live-board.e2e.mjs` runs two
-listeners against a real server and, with wrangler, against the Worker.
+Limits: names up to 200 bytes, 64 channels per request, messages and members up to 64 KiB as JSON,
+and 256 messages or 1 MiB waiting per subscriber, whichever comes first (past that the oldest go,
+counted in `missed`, so a slow client can't grow the server's memory). Channels live in the server
+process: every isolate and every reload shares them, but several machines behind a load balancer
+don't (that needs a broker; not built). As a Cloudflare Worker, each channel is a Durable Object,
+which every isolate everywhere reaches (see "On Cloudflare Workers"). In `gay-server test`, channel
+asks get answers from the test like fetch; `examples/server/live-board` is a whiteboard built on
+them, and `tests/server/live-board.e2e.mjs` runs two listeners against a real server and, with
+wrangler, against the Worker.
 
 Anything room-shaped (a maximum, an owner, a lobby listing) belongs in a package on top:
 `channel-list` and `channel-members` give what it needs to know.
@@ -518,19 +502,22 @@ and, by type:
 | `log-reset` | true: empty the log first |
 | `tell` | `[{"key" "lobby" "data" ..}]`: a `tell` event for another actor (`"actor" kind` for another kind) |
 
-An actor starts with nil state on its first socket (or tell), and ends once its state is nil, it
-has no sockets and no alarm. Between events its state is kept as JSON, so a reload (a save in
-dev, SIGHUP) runs the next event on the new code with the same state. Events of one actor never
-run at once; different actors run on all the isolates. A reducer can ask only for what needs no
-I/O: `crypto` (hashes, HMAC, JWT checks, ..) and `random` (with `all`), up to 64 asks an event; sql,
-kv, fetch and the rest are refused, as they would hold the actor's queue. An error in it is logged and changes nothing (a failed `open` closes that socket with `"error"`, 1011).
+An actor starts with nil state on its first socket (or tell), and ends once its state is nil, it has
+no sockets and no alarm. Between events its state is kept as JSON, so a reload (a save in dev,
+SIGHUP) runs the next event on the new code with the same state. Events of one actor never run at
+once; different actors run on all the isolates. A reducer can ask only for what needs no I/O:
+`crypto` (hashes, HMAC, JWT checks, ..) and `random` (with `all`), up to 64 asks an event; sql, kv,
+fetch and the rest are refused, as they would hold the actor's queue. An error in it is logged and
+changes nothing (a failed `open` closes that socket with `"error"`, 1011).
 
-Before the reducer sees a frame, gay-server checks it against the kind's `limits` and
-`messages:`. A frame over `message-bytes`, or faster than `messages-per-sec` (with `burst`) or
-`bytes-per-sec`, closes the socket (`"too-big"` 1009, `"policy"` 1008). With `messages:`, a frame is read as a map (KYAML,
-the multiplayer wire's strict flow-style YAML, so JSON too: [multiplayer.md](multiplayer.md#messages)) whose `type` names its schema ([schema.md](schema.md)); one that doesn't fit is
-answered with `{"type": "error", "message": ".."}` and goes no further. Only text frames are
-taken; the server pings each socket every 30 s. `limits`, with their defaults (the relay's):
+Before the reducer sees a frame, gay-server checks it against the kind's `limits` and `messages:`. A
+frame over `message-bytes`, or faster than `messages-per-sec` (with `burst`) or `bytes-per-sec`,
+closes the socket (`"too-big"` 1009, `"policy"` 1008). With `messages:`, a frame is read as a map
+(KYAML, the multiplayer wire's strict flow-style YAML, so JSON too:
+[multiplayer.md](multiplayer.md#messages)) whose `type` names its schema ([schema.md](schema.md));
+one that doesn't fit is answered with `{"type": "error", "message": ".."}` and goes no further. Only
+text frames are taken; the server pings each socket every 30 s. `limits`, with their defaults (the
+relay's):
 
 ```yaml
 limits:
@@ -595,11 +582,12 @@ defn need-key(next):
 To change the reply, wrap with `after`, which also waits through any asks the handler
 makes: `after(next(req) \(add-headers(_ hash-map("x-served-by" "ys"))))`.
 
-`cors` answers preflights and lets any origin call (it allows the `range` and `if-range` request headers and exposes
-`content-range`, `content-length`, `accept-ranges` and `etag`, so a page can read part of a `blob-reply`); `cors-with(headers)` sets your own.
-Helpers: `header(req name)`, `bearer(req)`, `add-headers(reply headers)`,
-`append-header(reply name value)`, `url-encode(text)` (for a query or form value:
-`a b&c` is `a+b%26c`), `base64-encode(text)` (standard base64, for `Authorization: Basic`).
+`cors` answers preflights and lets any origin call (it allows the `range` and `if-range` request
+headers and exposes `content-range`, `content-length`, `accept-ranges` and `etag`, so a page can
+read part of a `blob-reply`); `cors-with(headers)` sets your own. Helpers: `header(req name)`,
+`bearer(req)`, `add-headers(reply headers)`, `append-header(reply name value)`, `url-encode(text)`
+(for a query or form value: `a b&c` is `a+b%26c`), `base64-encode(text)` (standard base64, for
+`Authorization: Basic`).
 
 The prelude also has the engine's helpers that need no engine: `coll`, `math`, `det`, `rng`,
 `events` and `fsm` (docs/prelude/).
@@ -815,11 +803,12 @@ target/release/gay-server export examples/server/docs-site --out out/site
   warning, unless `--strict-anchors` makes export exit with 1 for it too. A `#` part with
   `=`, `/`, `?` or `&` in it (`#room=a&seat=2`, `#/route`) is data for the page's script
   and isn't checked, nor is a link to a file from `static:` (`play.html#pong`).
-- **Files:** `/` is `index.html`, `/docs/` is `docs/index.html`, an HTML page at `/about`
-  is `about.html` (static hosts serve that at `/about`, and so does `static:`), and any
-  other path is written as it is (`/feed.xml`). `/404.html` may answer 404: it is the page
-  static hosts send for a path they don't have, so list it in `export-paths` and let
-  `not-found` make it. A redirect becomes a small page that sends the browser on; export follows it only when it stays on the site and has no query.
+- **Files:** `/` is `index.html`, `/docs/` is `docs/index.html`, an HTML page at `/about` is
+  `about.html` (static hosts serve that at `/about`, and so does `static:`), and any other path is
+  written as it is (`/feed.xml`). `/404.html` may answer 404: it is the page static hosts send for a
+  path they don't have, so list it in `export-paths` and let `not-found` make it. A redirect becomes
+  a small page that sends the browser on; export follows it only when it stays on the site and has
+  no query.
 - **Static files:** the `static:` folder is copied as it is.
 - **The folder:** export writes a `.gay-export` file into it, and only writes into a
   folder that has one, or that is empty or missing. It clears that folder first, so pages
@@ -1035,13 +1024,14 @@ npx wrangler d1 create my-api                                # once, for sql and
 npx wrangler deploy
 ```
 
-`build` writes four files: `worker.js` (the same for every app), `gay-server.wasm` (the
-server's core: routes, YS, crypto, the `fetch:` allow-list, about 2.2 MB), `app.js`
-(app.yaml, main.ys, the `content:` files and the migrations), and `wrangler.toml`, which it writes only when
-there is none, so your edits stay; with `static:`, it also copies that folder to `public/`. `--out DIR` puts them elsewhere. `build` compiles the
-wasm module from crates/gay-server/workers/wasm, which needs a source checkout and
-`rustup target add wasm32-unknown-unknown`; `--wasm FILE` takes one built before. `--var KEY=VALUE`
-(repeatable) sets a variable in the new `wrangler.toml`'s `[vars]`, over app.yaml `workers.vars`.
+`build` writes four files: `worker.js` (the same for every app), `gay-server.wasm` (the server's
+core: routes, YS, crypto, the `fetch:` allow-list, about 2.2 MB), `app.js` (app.yaml, main.ys, the
+`content:` files and the migrations), and `wrangler.toml`, which it writes only when there is none,
+so your edits stay; with `static:`, it also copies that folder to `public/`. `--out DIR` puts them
+elsewhere. `build` compiles the wasm module from crates/gay-server/workers/wasm, which needs a
+source checkout and `rustup target add wasm32-unknown-unknown`; `--wasm FILE` takes one built
+before. `--var KEY=VALUE` (repeatable) sets a variable in the new `wrangler.toml`'s `[vars]`, over
+app.yaml `workers.vars`.
 
 A new `wrangler.toml` names the Worker after the app folder, binds a D1 database of that name
 (by name, with no id), and (for blobs) the bucket `<name>-blobs`; it lists app.yaml `env` in
@@ -1087,15 +1077,16 @@ The app runs unchanged, with these differences:
 | uploads | `limits.upload-mb`, checked before the body is read | the same limit, checked once the body is read (Cloudflare itself takes bodies up to 100 MB on the Free and Pro plans); the module hashes the bytes, which counts toward the Worker's CPU time |
 | `cron` | a timer in the server | Cron Triggers: `build` copies app.yaml `cron` into a new `wrangler.toml`'s `[triggers] crons`; with your own file, keep the two the same (`build` warns when one is missing) |
 
-Loading the app takes about 80 ms when a Worker isolate starts (the module compiles the YS
-then), and a request costs about 50 µs of wasm before its first ask. `GAY_LOG = "1"` logs a
-line per request; `GAY_LOG = "json"` logs one object per request with the same fields as
-`run --log json` (`ms` in whole ms, `id` the `cf-ray`), which Workers Logs indexes field
-by field, and the app's lines go in its `log`. For backups D1 has Time Travel (restore to
-any minute of the last 30 days) and `wrangler d1 export`; R2 keeps the blobs. `node crates/gay-server/workers/e2e.mjs` runs every kind of ask on
-gay-server and, with wrangler, on the Worker (`crates/gay-server/tests/actors-e2e.mjs` does the
-same for actors), and `examples/server/server-leaderboard` passes the
-leaderboard's 42 checks as a Worker too (`docs/leaderboard.md`).
+Loading the app takes about 80 ms when a Worker isolate starts (the module compiles the YS then),
+and a request costs about 50 µs of wasm before its first ask. `GAY_LOG = "1"` logs a line per
+request; `GAY_LOG = "json"` logs one object per request with the same fields as `run --log json`
+(`ms` in whole ms, `id` the `cf-ray`), which Workers Logs indexes field by field, and the app's
+lines go in its `log`. For backups D1 has Time Travel (restore to any minute of the last 30 days)
+and `wrangler d1 export`; R2 keeps the blobs. `node crates/gay-server/workers/e2e.mjs` runs every
+kind of ask on gay-server and, with wrangler, on the Worker
+(`crates/gay-server/tests/actors-e2e.mjs` does the same for actors), and
+`examples/server/server-leaderboard` passes the leaderboard's 42 checks as a Worker too
+(`docs/leaderboard.md`).
 
 ## Limits
 

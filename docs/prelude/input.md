@@ -17,12 +17,11 @@ defn update(s in):
 
 ## Bindings
 
-- A binding map gives each action a list of key names, using the same names as
-  `input.keys` (see "Key names" in [the game API](../game-api.md#updatestate-input)). Mouse buttons (`mouse-left`,
-  `mouse-right`, `mouse-middle`), gamepad buttons (`pad-a`, `pad-start`, the d-pad
-  as `pad-up` ..., a stick pushed past halfway as `pad-lstick-left` ...) and the
-  wheel (`wheel-up`, `wheel-down`, which are only ever pressed) are key names too:
-  `{"fire" ["space" "mouse-left" "pad-rb"]}`.
+- A binding map gives each action a list of key names, using the same names as `input.keys` (see
+  "Key names" in [the game API](../game-api.md#updatestate-input)). Mouse buttons (`mouse-left`,
+  `mouse-right`, `mouse-middle`), gamepad buttons (`pad-a`, `pad-start`, the d-pad as `pad-up` ...,
+  a stick pushed past halfway as `pad-lstick-left` ...) and the wheel (`wheel-up`, `wheel-down`,
+  which are only ever pressed) are key names too: `{"fire" ["space" "mouse-left" "pad-rb"]}`.
 - `default-actions` binds `left right up down` to the arrows, WASD, the d-pad and
   the left stick, `confirm` to enter, space and `pad-a`, and `cancel` to escape,
   backspace and `pad-b`. Add your own with
@@ -187,9 +186,9 @@ defn update(s in):
 
 ## Gamepad sticks and triggers
 
-`input.pads` lists the connected gamepads (see "Gamepads" in [the game API](../game-api.md#updatestate-input)). Their
-buttons already work through bindings; these read the analog values from
-whichever pad is in use.
+`input.pads` lists the connected gamepads (see "Gamepads" in [the game
+API](../game-api.md#updatestate-input)). Their buttons already work through bindings; these read the
+analog values from whichever pad is in use.
 
 | Function | What it does |
 | --- | --- |
@@ -258,15 +257,16 @@ defn update(s in):
     else: s
 ```
 
-`examples/games/inputs` shows all of it, with its actions in `examples/games/inputs/input.yaml` and a
-rebinding screen (R) whose changes survive a restart. `examples/games/snake` uses the bindings: its bindings live in the state, and the browser REPL
-can rebind them with `:set assoc(S "binds" bind-key(S.binds "left" "j"))`.
+`examples/games/inputs` shows all of it, with its actions in `examples/games/inputs/input.yaml` and
+a rebinding screen (R) whose changes survive a restart. `examples/games/snake` uses the bindings:
+its bindings live in the state, and the browser REPL can rebind them with `:set assoc(S "binds"
+bind-key(S.binds "left" "j"))`.
 
 ## Touch
 
-`input.touches` lists the fingers on the screen (see "Touch" in [the game API](../game-api.md#updatestate-input)):
-`{"id" "x" "y" "pressed" "released"}` in canvas pixels, sorted by id, with a
-finger that came up showing once more with `released`. Read the list directly
+`input.touches` lists the fingers on the screen (see "Touch" in [the game
+API](../game-api.md#updatestate-input)): `{"id" "x" "y" "pressed" "released"}` in canvas pixels,
+sorted by id, with a finger that came up showing once more with `released`. Read the list directly
 for gestures of your own:
 
 ```yaml

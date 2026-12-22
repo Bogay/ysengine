@@ -67,15 +67,9 @@ with the wheel, and with page up / page down while the list has the keys.
 
 The view is built from pure functions you can use for a screen of your own:
 
-- `credits-entries(notices section opts?)`: the entries, each `{"id" "kind"
-  "name" "version" "license" "repository" "texts"}`, where `kind` is `own`,
-  `package`, `engine`, `plugin`, `crate` or `other` and `texts` is a list of
-  `[title text]` pairs. `notices` is `engine://notices.yaml` read as YAML.
-  `opts`: `"own"`, `"packages"` (`{name manifest}`; `credits-packages()` gives
-  the game's) and `"package-texts"` (`{name text}`).
-- `credits-label(entry)`: `"name version  ·  licence"`.
-- `credits-text(entry)`: the label, repository and every licence text.
-- `credits-reflow(text)`: joins the lines of each paragraph of a text wrapped for
-  80 columns, so it wraps to any width. A line that starts a list item (`1.`,
-  `(a)`, `-`) keeps its own line, and a paragraph that looks like a table (a gap
-  of three spaces inside a line) stays as it is.
+| Function | What it does |
+| --- | --- |
+| `credits-entries(notices section opts?)` | The entries, each `{"id" "kind" "name" "version" "license" "repository" "texts"}`, where `kind` is `own`, `package`, `engine`, `plugin`, `crate` or `other` and `texts` is a list of `[title text]` pairs. `notices` is `engine://notices.yaml` read as YAML. `opts`: `"own"`, `"packages"` (`{name manifest}`; `credits-packages()` gives the game's) and `"package-texts"` (`{name text}`). |
+| `credits-label(entry)` | `"name version  ·  licence"`. |
+| `credits-text(entry)` | The label, repository and every licence text. |
+| `credits-reflow(text)` | Joins the lines of each paragraph of a text wrapped for 80 columns, so it wraps to any width. A line that starts a list item (`1.`, `(a)`, `-`) keeps its own line, and a paragraph that looks like a table (a gap of three spaces inside a line) stays as it is. |

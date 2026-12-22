@@ -37,18 +37,21 @@ defn view(s):
        []))
 ```
 
-- `vrm-pick(mesh tag?)` is the pick that answers the file's glTF JSON
-  (`input.picks[tag].gltf`, docs/3d.md), from `init` or any update. In the browser a big
-  model may still be loading when the pick is answered: the answer is then
-  `{"error" "... still loading"}`. `vrm-loaded(av answer)` gives the avatar once an answer
-  has the file (else `av`), and `vrm-asks(av answer mesh)` the effects that ask again
-  (`[vrm-pick(mesh)]` while there is no avatar and the answer was an error, else `[]`).
-- `vrm-avatar(gltf)` reads it into a map: `"version"` (0 or 1), `"facing"` (-1: the avatar
-  faces -z, as 0.x avatars do; 1: +z), `"bones"` (humanoid bone to node name),
-  `"expressions"` (expression to `{morph-target weight}`), `"looks"` and `"outlines"` (per
-  material, from MToon), `"springs"` and `"colliders"`, `"look-at"`, `"head"` (the head
-  bone's rest position) and `"meta"` (title, author, licence). Keep it in the state; reading
-  the JSON is slow, so do it once.
+| Function | What it does |
+| --- | --- |
+| `vrm-pick(mesh tag?)` | The pick that answers the file's glTF JSON (`input.picks[tag].gltf`, docs/3d.md), from `init` or any update. |
+| `vrm-loaded(av answer)` | The avatar once an answer has the file, else `av`. |
+| `vrm-asks(av answer mesh)` | The effects that ask again: `[vrm-pick(mesh)]` while there is no avatar and the answer was an error, else `[]`. |
+| `vrm-avatar(gltf)` | The file read into a map: see below. Keep it in the state; reading the JSON is slow, so do it once. |
+
+In the browser a big model may still be loading when the pick is answered: the answer is then
+`{"error" "... still loading"}`, and `vrm-asks` asks again until the file comes.
+
+The avatar map holds `"version"` (0 or 1), `"facing"` (-1: the avatar faces -z, as 0.x avatars
+do; 1: +z), `"bones"` (humanoid bone to node name), `"expressions"` (expression to
+`{morph-target weight}`), `"looks"` and `"outlines"` (per material, from MToon), `"springs"` and
+`"colliders"`, `"look-at"`, `"head"` (the head bone's rest position) and `"meta"` (title, author,
+licence).
 
 ## Expressions
 

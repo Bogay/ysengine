@@ -213,26 +213,25 @@ process, so none of the costs above apply in the same way:
   with time travel on) directly with the input as a value (`Ys::call`), so the floor is
   about 0.02 ms instead of 3 to 4 ms.
 - **No JSON for the view.** The renderer (crates/gay-render/src/draw/) reads draw commands through a
-  small `Node` trait (crates/gay-render/src/node.rs), which ysc's own values implement (crates/gay-core/src/view.rs), so
-  the view goes from `view` to triangles without becoming JSON on the desktop. Before
-  this, turning the view into JSON and reading it back was about a third of the
-  frame's view work: with 1000 rects, 0.30-0.38 ms `to_json` plus 0.23-0.38 ms
-  drawing from JSON, against 0.30-0.41 ms drawing from the values now (5000 rects:
-  1.5-1.9 + 1.2-1.7 ms, against 1.5-1.8 ms; `cargo test --release view_breakdown --
-  --ignored --nocapture` prints these). `boundary/*` now call the driver as the engine
-  does (input as a ysc value, the view kept as one): `boundary/view-1000` went from
-  about 1.4 ms to 0.95 ms. `games_draw_the_same_from_ysc_values_as_from_json` checks
-  that every game draws the same triangles both ways.
-- **No JSON for the view in the browser either.** web/ysc and the wgpu renderer
-  (web/render) were two wasm modules then (one since, web/engine), and the view used to cross four times: JSON text
-  out of ysc, `JSON.parse`, `JSON.stringify`, and serde_json in the renderer. Now
-  `callView` hands it over as packed bytes (crates/gay-render/src/packed.rs, written by
-  crates/gay-ys-host/src/pack.rs) that the renderer reads in place through the same
-  `Node` trait. With the swarm probe (1000 entities, a `{rect color}` map each,
-  headless Chromium on WebGL2, median ms) a step went from 3.1-3.3 to 2.0-2.1 and a
-  draw from 1.5-1.6 to 1.4-1.5. Editors that show hosted games still take JSON,
-  since they read the view in JS, where `JSON.parse` beats unpacking it (the engine's
-  `unpackView` does that when something asks for `game.view`).
+  small `Node` trait (crates/gay-render/src/node.rs), which ysc's own values implement
+  (crates/gay-core/src/view.rs), so the view goes from `view` to triangles without becoming JSON on
+  the desktop. Before this, turning the view into JSON and reading it back was about a third of the
+  frame's view work: with 1000 rects, 0.30-0.38 ms `to_json` plus 0.23-0.38 ms drawing from JSON,
+  against 0.30-0.41 ms drawing from the values now (5000 rects: 1.5-1.9 + 1.2-1.7 ms, against
+  1.5-1.8 ms; `cargo test --release view_breakdown -- --ignored --nocapture` prints these).
+  `boundary/*` now call the driver as the engine does (input as a ysc value, the view kept as one):
+  `boundary/view-1000` went from about 1.4 ms to 0.95 ms.
+  `games_draw_the_same_from_ysc_values_as_from_json` checks that every game draws the same triangles
+  both ways.
+- **No JSON for the view in the browser either.** web/ysc and the wgpu renderer (web/render) were
+  two wasm modules then (one since, web/engine), and the view used to cross four times: JSON text
+  out of ysc, `JSON.parse`, `JSON.stringify`, and serde_json in the renderer. Now `callView` hands
+  it over as packed bytes (crates/gay-render/src/packed.rs, written by
+  crates/gay-ys-host/src/pack.rs) that the renderer reads in place through the same `Node` trait.
+  With the swarm probe (1000 entities, a `{rect color}` map each, headless Chromium on WebGL2,
+  median ms) a step went from 3.1-3.3 to 2.0-2.1 and a draw from 1.5-1.6 to 1.4-1.5. Editors that
+  show hosted games still take JSON, since they read the view in JS, where `JSON.parse` beats
+  unpacking it (the engine's `unpackView` does that when something asks for `game.view`).
 - **The allocator.** ysc makes and frees many small values per tick, and glibc's malloc
   was about a fifth of a tick in a profile. The desktop binary uses mimalloc; in a
   back-to-back run of the swarm probe (1000 moving entities) that took the tick from
@@ -278,11 +277,11 @@ each, back to back; the same frames were drawn):
 | Bramblekeep, about 1,300 bugs | 11.5 | 8.2 |
 | Tidecairn, chunk streaming | 7.4 | 6.2 |
 
-A `hash-map(...)` or `%` (a YAML mapping) whose keys are constants (`hash-map("x" x "y"
-y)`, or a mapping block with fixed keys) is built from its pairs as they stand, without looking each key up first, so
-per-entity maps cost about half: Nightglow's stress tick went from 9.6 to 8.9 ms and
-Tidecairn's from 6.3 to 5.5 (5 runs each). Keys computed at run time, repeated keys and maps
-past 32 keys still go through `hash-map` itself.
+A `hash-map(...)` or `%` (a YAML mapping) whose keys are constants (`hash-map("x" x "y" y)`, or a
+mapping block with fixed keys) is built from its pairs as they stand, without looking each key up
+first, so per-entity maps cost about half: Nightglow's stress tick went from 9.6 to 8.9 ms and
+Tidecairn's from 6.3 to 5.5 (5 runs each). Keys computed at run time, repeated keys and maps past 32
+keys still go through `hash-map` itself.
 
 In headless Chromium the same games got 30% to 40% faster (Nightglow 12.7 to 8.2 ms on
 WebGL2), and every game in `gay bench` was as fast or faster. The operator advice
@@ -511,12 +510,14 @@ The editor's command line gives the same report: `gay edit examples/games/pong -
 whole editor frame). Hosted games ask for it with `host-profile-take(id true)`
 ([host](prelude/host.md)).
 
-In the browser, the editor's Profile tab in `edit.html` and `game.profileRequest` from script
-give the same report (with `runtime: "ysc (browser)"`; its `memory` section is the page's, see
-[the browser](#in-the-browser)), `flame.folded` and `trace.json` (the desktop's code, [crates/gay-ys-host/src/profile.rs](../crates/gay-ys-host/src/profile.rs), in the engine module). As on the desktop, places in the prelude name their
-module (`prelude/30-input.ys`), and the timeline has a `tick N` slice around each update's calls
-(`advance N` online). A page whose `crates/gay-core/prelude/` changed after its engine module was built keeps
-`prelude:LINE`, since the module's list of prelude files no longer matches.
+In the browser, the editor's Profile tab in `edit.html` and `game.profileRequest` from script give
+the same report (with `runtime: "ysc (browser)"`; its `memory` section is the page's, see [the
+browser](#in-the-browser)), `flame.folded` and `trace.json` (the desktop's code,
+[crates/gay-ys-host/src/profile.rs](../crates/gay-ys-host/src/profile.rs), in the engine module). As
+on the desktop, places in the prelude name their module (`prelude/30-input.ys`), and the timeline
+has a `tick N` slice around each update's calls (`advance N` online). A page whose
+`crates/gay-core/prelude/` changed after its engine module was built keeps `prelude:LINE`, since the
+module's list of prelude files no longer matches.
 
 ## What takes the memory
 
@@ -562,11 +563,13 @@ F1 in a `run` window adds `mem state 2.8 MB  heap 521 MB  history 63.9 MB`.
 
 ### In the browser
 
-The browser's profiler (the editor's Profile tab in `edit.html`, `game.profileRequest`) watches the memory the same way, with the desktop's code ([crates/gay-ys-host/src/memory.rs](../crates/gay-ys-host/src/memory.rs))
-and its report has the same `memory` section, with `runtime: "ysc (browser)"`. Two
-numbers differ: **heap** is the page's wasm memory, which every runtime on the page shares
-(the editor's and each hosted game's), and **history** is always 0, as the browser keeps
-no time-travel history. There is no F1 overlay in the browser.
+The browser's profiler (the editor's Profile tab in `edit.html`, `game.profileRequest`) watches the
+memory the same way, with the desktop's code
+([crates/gay-ys-host/src/memory.rs](../crates/gay-ys-host/src/memory.rs)) and its report has the
+same `memory` section, with `runtime: "ysc (browser)"`. Two numbers differ: **heap** is the page's
+wasm memory, which every runtime on the page shares (the editor's and each hosted game's), and
+**history** is always 0, as the browser keeps no time-travel history. There is no F1 overlay in the
+browser.
 
 ### For agents: the `memory` section
 
@@ -654,9 +657,9 @@ from making every frame a spike).
 - **F2**: spikes are red marks on the timeline; `[` and `]` jump to the previous and
   next one, so time travel lands on the state right after the slow tick (the bar says
   `SPIKE (tick) tick 23.1 ms`). With F1 on, a white line marks it on the graph.
-- **`--profile`**: `run` and `shot` end with
-  `frames: last 120 ticks  tick ms p50 0.05  p95 0.08  p99 0.12  max 0.40 (tick 1)  spikes 0 (budget 16.7 ms)`.
-  `shot` draws no frames between ticks, so it has tick and YS times only.
+- **`--profile`**: `run` and `shot` end with `frames: last 120 ticks  tick ms p50 0.05  p95 0.08
+  p99 0.12  max 0.40 (tick 1)  spikes 0 (budget 16.7 ms)`. `shot` draws no frames between ticks, so
+  it has tick and YS times only.
 - **The editor**: `{cmd: profile, ticks: N}` replies `frames` for those N ticks of the
   hosted game ([editor.md](editor.md)), and `host-frames-of` gives a hosting game the
   same ([host](prelude/host.md)).
@@ -698,10 +701,10 @@ just perf --update             # re-measure and rewrite perf/baseline-ysc.json
 - `<game>/load`: `Game::open` for every folder in `examples/games/` with a `main.ys`, which
   loads the prelude, compiles the game and the
   driver and calls `init`.
-- `<game>/tick`: one `update` call as `shot` makes it, input in and view and effects
-  out. The input is the game's `bench.jsonl` if it has one, else its `demo.jsonl`
-  (a `run --record` file), else empty input (`bench --rollback` warns about that). Add a `bench.jsonl` to a game to measure
-  it while something happens, not idle.
+- `<game>/tick`: one `update` call as `shot` makes it, input in and view and effects out. The input
+  is the game's `bench.jsonl` if it has one, else its `demo.jsonl` (a `run --record` file), else
+  empty input (`bench --rollback` warns about that). Add a `bench.jsonl` to a game to measure it
+  while something happens, not idle.
 - `boundary/state-1000` and `boundary/view-1000`: the "kept in YS" columns of the
   table above at 1000 entities, without and with a view of 1000 rects.
 - `boundary/tree-1000`: `scene-draw` of 1000 scene entities in 200 parent/child chains
@@ -757,10 +760,10 @@ scripts/soak.py --no-windows    # the relay and its bot rooms only
 It is not part of `cargo xtask check`: it takes an hour. It runs, under a private
 Xvfb display:
 
-- the relay (`gay-server run examples/server/relay`, with `--metrics`), with bot rooms (Python WebSocket clients,
-  no game) that play, end and start again, drop out and rejoin, drop out for good
-  (the seat expires) or give up before the room starts, and a lobby that lists rooms
-  every few seconds;
+- the relay (`gay-server run examples/server/relay`, with `--metrics`), with bot rooms (Python
+  WebSocket clients, no game) that play, end and start again, drop out and rejoin, drop out for good
+  (the seat expires) or give up before the room starts, and a lobby that lists rooms every few
+  seconds;
 - Pong online: two windows in one room for the whole run, fed random keys;
 - Tumble alone (Rapier physics): random keys and clicks, and R (a new physics world)
   about once a minute.
@@ -807,16 +810,16 @@ Running `scripts/soak.py --minutes 8 --editor maze` (8-minute run,
 - `solo` (`tumble`): `175.0 -> 169.6 MB` (`-5.4 MB`, trend `-19.3 MB/h`)
 - `editor` (`maze`): `499.3 -> 513.1 MB` (`+13.8 MB`, trend `+125.4 MB/h`)
 
-The editor's rise was not a leak but time travel filling up: the editor runs
-with the same 600-state history as `run`, and the 64 MB cap on it measured kept
-states 4 to 25 times too small. ysc's big vectors and big maps are imbl trees that
-allocate whole chunks (a vector chunk is 64 values, about 4 KB; vectors of up to 32 items have a small form now, see "Small vectors" below), and the estimate counted only the items. It now counts chunks and nodes, each
-shared one once (`crates/gay-ys/tests/retained.rs` checks it against the allocator
-to within 1.6x). Time travel measures each kept state as what it adds on top of
-the one before it (#202), and that growth estimate is checked against the
-allocator the same way. Driving the editor on `maze` with clicks
-and drags for 8 minutes now levels off at about 300 MB (about 215 kept states)
-instead of about 600 MB; idle, or with no history, it stays near 205 MB.
+The editor's rise was not a leak but time travel filling up: the editor runs with the same 600-state
+history as `run`, and the 64 MB cap on it measured kept states 4 to 25 times too small. ysc's big
+vectors and big maps are imbl trees that allocate whole chunks (a vector chunk is 64 values, about 4
+KB; vectors of up to 32 items have a small form now, see "Small vectors" below), and the estimate
+counted only the items. It now counts chunks and nodes, each shared one once
+(`crates/gay-ys/tests/retained.rs` checks it against the allocator to within 1.6x). Time travel
+measures each kept state as what it adds on top of the one before it (#202), and that growth
+estimate is checked against the allocator the same way. Driving the editor on `maze` with clicks and
+drags for 8 minutes now levels off at about 300 MB (about 215 kept states) instead of about 600 MB;
+idle, or with no history, it stays near 205 MB.
 
 The libys leak workarounds (`FORGET_STREAM` and `NO_CHUNKS` in `crates/gay-core/src/ys.rs`,
 `ysweb-nochunks` and `GOMEMLIMIT` in `web/ys-worker.js`) went with libys in 0.3.0.
@@ -859,12 +862,12 @@ Wasm memory stays far below the 4 GB wasm cap, so `GOMEMLIMIT` and the libys
 browser leaks don't come into play on ysc. A wasm memory never shrinks, so
 tumble's +2.5 MB is its high-water mark creeping up, about 60 MB a day.
 
-The editor page's renderer grows about 3 MB a minute, even when idle, and none of it is in wasm or the JS heap. It comes from the test
-harness: the idle editor polls its watched files with about 14 `fetch` calls a
-second (`Watches.poll` in `web/fs.js`), and the DevTools Network domain that
-Playwright turns on keeps their response bodies. In headless Chromium with no
-DevTools attached the same page levels off (370 -> 380 MB in 12 minutes), so
-don't read renderer growth under Playwright as a leak without that check.
+The editor page's renderer grows about 3 MB a minute, even when idle, and none of it is in wasm or
+the JS heap. It comes from the test harness: the idle editor polls its watched files with about 14
+`fetch` calls a second (`Watches.poll` in `web/fs.js`), and the DevTools Network domain that
+Playwright turns on keeps their response bodies. In headless Chromium with no DevTools attached the
+same page levels off (370 -> 380 MB in 12 minutes), so don't read renderer growth under Playwright
+as a leak without that check.
 
 ## Bundle size without libys
 

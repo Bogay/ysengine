@@ -1,12 +1,12 @@
 # color: build, blend and convert colours
 
-Build, blend and convert colours. Every function accepts any colour the engine
-draws: `"#rgb"`, `"#rgba"`, `"#rrggbb"`, `"#rrggbbaa"`, or one of the engine's
-names (`white`, `black`, `red`, `green`, `blue`, `yellow`, `gray`/`grey`,
-`transparent`), or an `[r g b a]` list in 0–1 (alpha optional). They return a lowercase `"#rrggbb"` string, or `"#rrggbbaa"`
-when the alpha rounds to less than `ff`, so the result goes straight into a draw
-command's `color`. Anything else throws `not a color -- ...`.
-The code is in [`crates/gay-core/prelude/50-color.ys`](../../crates/gay-core/prelude/50-color.ys).
+Build, blend and convert colours. Every function accepts any colour the engine draws: `"#rgb"`,
+`"#rgba"`, `"#rrggbb"`, `"#rrggbbaa"`, or one of the engine's names (`white`, `black`, `red`,
+`green`, `blue`, `yellow`, `gray`/`grey`, `transparent`), or an `[r g b a]` list in 0–1 (alpha
+optional). They return a lowercase `"#rrggbb"` string, or `"#rrggbbaa"` when the alpha rounds to
+less than `ff`, so the result goes straight into a draw command's `color`. Anything else throws `not
+a color -- ...`. The code is in
+[`crates/gay-core/prelude/50-color.ys`](../../crates/gay-core/prelude/50-color.ys).
 
 | Function | What it does |
 | --- | --- |
