@@ -299,7 +299,8 @@ always strings. The engine never looks inside them; the [scene](prelude/scene.md
 file](prelude/particle-file.md) and [vfx](prelude/vfx.md) prelude modules read them, and `gay edit
 <dir>` opens them in the [scene editor](editor.md). The format is an `entities` list (each with an
 `id`, an optional `prefab`, `parent`, `pos`, `rot`, `scale`, `look`, `body`, `tags` and `props`),
-plus `layers`, `joints`, `camera` and `size`.
+plus `layers`, `joints`, `camera` and `size`, and for a 3D scene `sun`, `sky` and `fog`
+([3D scenes](prelude/scene.md#3d-scenes-cameras-lights-sun-and-sky)).
 
 `input.yaml` at the game's root holds its [input actions](prelude/input.md#the-input-actions-file)
 (`format`, `deadzone`, `actions`, and on-screen [touch controls](prelude/input.md#touch-controls) as

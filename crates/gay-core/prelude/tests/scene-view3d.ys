@@ -1,0 +1,66 @@
+# Tests for a 3D scene's cameras, sky, fog, sun and point lights
+# (45-scene.ys, scene-view3d and the camera entities).
+
+v3-env =::
+  seed: 1
+  scenes:
+    island:
+      sky: {top: '#203060', horizon: '#e0a070'}
+      fog: {near: 20, far: 60}
+      sun: {dir: [-0.4, -1, -0.3], ambient: sky, shadows: true}
+      entities:
+      - id: hut
+        pos: [2, 0, 0]
+        look: {mesh: cube}
+      - id: lamp
+        parent: hut
+        pos: [0, 2, 0]
+        look: {light3d: true, color: '#ffb060', range: 6, energy: 1.5}
+      - id: wide
+        pos: [0, 6, 12]
+        look: {camera3d: true, fov: 50, look-at: hut}
+      - id: chase
+        look: {camera3d: true, priority: 5, follow: hut, offset: [0, 1, 4], look-at: hut}
+      - id: low
+        pos: [0, 1, 0]
+        rot: 0
+        look: {camera3d: true, priority: 5}
+    hazy:
+      sky: {top: '#000000'}
+      entities:
+      - {id: rock, pos: [0, 0, 0], look: {mesh: cube}}
+    plain:
+      entities:
+      - {id: rock, pos: [0, 0, 0], look: {mesh: cube}}
+
+v3-spawn =: \(engine-split(scene-spawn({"seed" 1} scene-file(v3-env _))).0)
+v3-s =: v3-spawn("island")
+v3-draw =: scene-draw(v3-s)
+v3-cams =: filter(\(get(_ "camera3d")) v3-draw)
+v3-cam =: first(v3-cams)
+v3-sun =: first(filter(\(vector?(get(_ "light3d"))) v3-draw))
+v3-lamp =: first(filter(\(get(_ "light3d") == true) v3-draw))
+v3-wide =: first(filter(\(get(_ "camera3d")) scene-draw(scene-camera-use(v3-s "wide"))))
+v3-low =: scene-camera-cmd(v3-s "low")
+v3-moved =: first(filter(\(get(_ "camera3d")) scene-draw(assoc(v3-s "camera3d" cam3-orbit([0 0 0] 0.5 0.3 10)))))
+v3-hazy =: first(filter(\(get(_ "camera3d")) scene-draw(v3-spawn("hazy"))))
+v3-plain =: scene-draw(v3-spawn("plain"))
+
+=>: check(
+  expect("the scene's cameras, in file order" scene-cameras(v3-s) ["wide" "chase" "low"])
+  expect("the highest priority is live, the first on a tie" scene-camera-live(v3-s) "chase")
+  expect("one camera3d command, and cameras draw nothing else" count(v3-cams) 1)
+  expect("follow puts it at the entity plus offset, look-at aims it" select-keys(v3-cam ["camera3d" "target"]) {"camera3d" [2 1 4] "target" [2 0 0]})
+  expect("with the file's sky" get(v3-cam "sky") {"top" "#203060" "horizon" "#e0a070"})
+  expect("and fog" get(v3-cam "fog") {"near" 20 "far" 60})
+  expect("it comes before the meshes" boolean(get(first(v3-draw) "camera3d")) true)
+  expect("scene-camera-use picks another" select-keys(v3-wide ["camera3d" "target" "fov"]) {"camera3d" [0 6 12] "target" [2 0 0] "fov" 50})
+  expect("back to priority with nil" scene-camera-live(scene-camera-use(scene-camera-use(v3-s "wide") nil)) "chase")
+  expect("without look-at it looks along its -z" v3-low {"camera3d" [0 1 0] "target" [0 1 -1]})
+  expect("the sun is a light3d" v3-sun {"light3d" [-0.4 -1 -0.3] "ambient" "sky" "shadows" true})
+  expect("a light3d look is a point light at the entity" select-keys(v3-lamp ["pos" "range" "energy" "color" "id"]) {"pos" [2 2 0] "range" 6 "energy" 1.5 "color" "#ffb060" "id" "lamp"})
+  expect("s.camera3d wins" get(v3-moved "camera3d") cam3-pos(cam3-orbit([0 0 0] 0.5 0.3 10)))
+  expect("and keeps the file's sky" get(v3-moved "sky") {"top" "#203060" "horizon" "#e0a070"})
+  expect("a sky without cameras gives the default camera" get(v3-hazy "camera3d") [0 2 6])
+  expect("a scene without them adds no camera or sun" some(\(get(_ "camera3d") || get(_ "light3d")) v3-plain) nil)
+  )

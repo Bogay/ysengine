@@ -130,10 +130,22 @@ pub fn viewport_camera3d<'v, N: Node<'v>>(cmd: N) -> Result<Option<Value>, Strin
 
 /// A hosted game's view with its own camera3d commands swapped for `camera`
 /// when there is one: in their place, so the 2D before the game's 3D still
-/// draws behind it (first, when the game has none).
+/// draws behind it (first, when the game has none). The game's `sky` stays
+/// (an editor's camera shows the game's sky) unless `camera` has its own.
 pub(super) fn with_camera3d(view: &[Value], camera: Option<&Value>) -> Vec<Value> {
     let Some(c) = camera else { return view.to_vec() };
     let own = view.iter().any(|v| v.get("camera3d").is_some());
+    let sky = view.iter().rev().find_map(|v| v.get("camera3d").and(v.get("sky")));
+    let with_sky;
+    let c = match (sky, c.get("sky")) {
+        (Some(sky), None) if c.is_object() => {
+            let mut m = c.clone();
+            m["sky"] = sky.clone();
+            with_sky = m;
+            &with_sky
+        }
+        _ => c,
+    };
     let swapped = view.iter().map(|v| if v.get("camera3d").is_some() { c.clone() } else { v.clone() });
     if own {
         swapped.collect()

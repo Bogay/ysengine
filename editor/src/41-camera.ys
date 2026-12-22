@@ -225,6 +225,9 @@ ED-SCENE-CAM =:: [[follow], [offset], [zoom], [smoothing], [drag], [limits]]
 ED-SCENE-CAM2 =:: [[snap], [shake], [cam-buttons]]
 
 defn ed-scene-rows(s):
+  if ed-3d-scene?(s): vec(concat([["head" "Scene"]] ed-sc3-rows(s))) ed-scene-rows-2d(s)
+
+defn ed-scene-rows-2d(s):
   cam =: get(ed-doc(s) "camera")
   lim =: get(cam "limits")
   more =:
@@ -311,7 +314,7 @@ defn ed-sc-row(s b ui i row):
     (kind == "no-cam"):
       ui =: ui-button(ui "sc-add-cam" vector(b.0 (y + 4) 120 28) "Add camera")
       ui-label: ui "follow, zoom, limits..." (b.0 + 128) (y + 12) {"color" DIM "size" 13}
-    else: ui
+    else: ed-sc3-row(s b ui i row)
 
 # What the Scene section's widgets reported. Each field's changes while the
 # mouse is held are one undo step.
@@ -328,6 +331,8 @@ defn ed-scene-edits(s ui):
   s =: if(ui-clicked?(ui "sc-add-cam") ed-scene-edit(s ["camera"] {"zoom" 1} "Add camera") s)
   s =: if(ui-clicked?(ui "sc-del-cam") ed-scene-edit(s ["camera"] nil "Remove camera") s)
   s =: if(ui-clicked?(ui "sc-preview") ed-cam-preview(s) s)
+  # A 3D scene's sun, sky and fog (41-scene3d.ys).
+  s =: ed-sc3-edits(s ui)
   if map?(cam):
     then:
       fi =: ui-value(ui "sc-follow" 0)

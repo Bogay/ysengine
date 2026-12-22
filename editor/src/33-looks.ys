@@ -23,7 +23,7 @@ ED-LOOK-KEYS =:: {sprite: sprite, region: region, mesh: mesh, text: text, text-s
 
 # The Shape menu for entity m: a mesh only at a 3D pos.
 defn ed-shape-items(m):
-  vec: concat(["rect" "circle" "light" "sprite" "text"] if(ed-pos3?(get(m "pos")) ["mesh"] []))
+  vec: concat(["rect" "circle" "light" "sprite" "text"] if(ed-pos3?(get(m "pos")) ["mesh" "light3d" "camera3d"] []))
 
 # The look rows for shape (after Shape, and Size and Colour where they apply).
 defn ed-look-rows(s m shape):

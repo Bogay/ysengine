@@ -1,0 +1,118 @@
+!ys-0
+
+# The Scene section of the inspector for a 3D scene (41-camera.ys has the
+# 2D one): the file's sun, sky and fog (docs/prelude/scene.md, "3D
+# scenes"). Each part has an Add button while the file has none and a
+# Remove button once it has; each field is one undo step while the mouse
+# is held, as in 2D.
+
+ED-SKY-DEFAULTS =:: {top: '#3d6fbf', horizon: '#bcd3e8', bottom: '#4d4f55'}
+ED-SUN-DIR =:: [-0.4, -1, -0.3]
+
+ED-SC3-SUN =:: [[s3-sun-dir], [s3-sun-color], [s3-sun-ambient], [s3-sun-flags], [s3-sun-del]]
+ED-SC3-SKY =:: [[s3-sky-top], [s3-sky-horizon], [s3-sky-bottom], [s3-sky-del]]
+ED-SC3-FOG =:: [[s3-fog-range], [s3-fog-color], [s3-fog-del]]
+ED-SC3-COLORS =::
+- [s3-sun-color, [sun, color], Sun colour]
+- [s3-sun-ambient, [sun, ambient], Sun ambient]
+- [s3-sky-top, [sky, top], Sky top]
+- [s3-sky-horizon, [sky, horizon], Sky horizon]
+- [s3-sky-bottom, [sky, bottom], Sky bottom]
+- [s3-fog-color, [fog, color], Fog colour]
+
+# The rows: [kind ...], each ROWH tall.
+defn ed-sc3-rows(s):
+  doc =: ed-doc(s)
+  sun =: get(doc "sun")
+  sky =: get(doc "sky")
+  fog =: get(doc "fog")
+  sun-rows =: if(map?(sun) ED-SC3-SUN [["s3-sun-add"]])
+  sky-rows =: cond(map?(sky) ED-SC3-SKY some?(sky) [["s3-sky-image"] ["s3-sky-del"]] true [["s3-sky-add"]])
+  fog-rows =: if(map?(fog) ED-SC3-FOG [["s3-fog-add"]])
+  =>: vec(concat([["head" "Sun"]] sun-rows [["head" "Sky"]] sky-rows [["head" "Fog"]] fog-rows))
+
+defn ed-sc3-add(ui id y b text more):
+  ui =: ui-button(ui id vector(b.0 (y + 4) 100 28) text)
+  ui-label: ui more (b.0 + 108) (y + 12) {"color" DIM "size" 13}
+
+defn ed-sc3-del(ui id y b tip):
+  ui =: ui-button(ui id vector(b.0 (y + 4) 90 28) "Remove")
+  ui-tooltip: ui str(id "-tip") vector(b.0 (y + 4) 90 28) tip
+
+defn ed-sc3-color(ui s b i path id label tip dflt):
+  v =: get-in(ed-doc(s) path)
+  own =: string?(v)
+  y =: b.1 + (i * ROWH)
+  ui =: ed-scene-label(ui b i label tip)
+  ui =: if(own ed-reset(ui str(id "-reset") vector(((b.0 + b.2) - (RESETW - 4)) y (RESETW - 4) 28) str("Drop " label)) ui)
+  ed-greyed: ui not(own) id \(ui-color(_ id ed-row-r(b i) if(own v dflt)))
+
+defn ed-sc3-row(s b ui i row):
+  doc =: ed-doc(s)
+  sun =: get(doc "sun" {})
+  fog =: get(doc "fog" {})
+  kind =: first(row)
+  y =: b.1 + (i * ROWH)
+  r =: ed-row(b i)
+  cond:
+    (kind == "s3-sun-add"): ed-sc3-add(ui "s3-sun-add" y b "Add sun" "direction, colour, ambient")
+    (kind == "s3-sun-dir"):
+      ui =: ed-scene-label(ui b i "Dir" "The way the sunlight travels (dir:), as [x y z]; y below 0 shines down")
+      ui-vector: ui "s3-sun-dir" r vec(get(sun "dir" ED-SUN-DIR)) {"labels" ["x" "y" "z"] "step" 0.05 "decimals" 2}
+    (kind == "s3-sun-color"): ed-sc3-color(ui s b i ["sun" "color"] "s3-sun-color" "Color" "The sunlight's colour; grey - white" "#ffffff")
+    (kind == "s3-sun-ambient"):
+      sky? =: (get(sun "ambient") == "sky") || map?(get(sun "ambient"))
+      if sky?:
+        then:
+          ui =: ed-scene-label(ui b i "Ambient" "The light where the sun doesn't reach - the sky's colour (ambient sky)")
+          ui-label: ui "from the sky" r.0 (y + 8) {"color" DIM}
+        else: ed-sc3-color(ui s b i ["sun" "ambient"] "s3-sun-ambient" "Ambient" "The light where the sun doesn't reach; grey - a dim grey" "#404040")
+    (kind == "s3-sun-flags"):
+      amb =: get(sun "ambient")
+      ui =: ui-toggle(ui "s3-sun-sky" vector(b.0 (y + 4) 150 28) "Ambient from sky" (amb == "sky"))
+      ui-toggle: ui "s3-sun-shadows" vector((b.0 + 158) (y + 4) 110 28) "Shadows" boolean(get(sun "shadows"))
+    (kind == "s3-sun-del"): ed-sc3-del(ui "s3-sun-del" y b "Drop the scene's sun (the game's own light3d, or the default, lights it)")
+    (kind == "s3-sky-add"): ed-sc3-add(ui "s3-sky-add" y b "Add sky" "a gradient behind the meshes")
+    (kind == "s3-sky-top"): ed-sc3-color(ui s b i ["sky" "top"] "s3-sky-top" "Top" "Straight up; grey - the default blue" get(ED-SKY-DEFAULTS "top"))
+    (kind == "s3-sky-horizon"): ed-sc3-color(ui s b i ["sky" "horizon"] "s3-sky-horizon" "Horizon" "Straight ahead; grey - the default pale blue" get(ED-SKY-DEFAULTS "horizon"))
+    (kind == "s3-sky-bottom"): ed-sc3-color(ui s b i ["sky" "bottom"] "s3-sky-bottom" "Bottom" "Straight down; grey - the default grey" get(ED-SKY-DEFAULTS "bottom"))
+    (kind == "s3-sky-image"):
+      ui =: ed-scene-label(ui b i "Image" "A panorama image (sky NAME) - edit it in the file")
+      ui-label: ui str(get(doc "sky")) r.0 (y + 8) {"color" "text"}
+    (kind == "s3-sky-del"): ed-sc3-del(ui "s3-sky-del" y b "Drop the scene's sky")
+    (kind == "s3-fog-add"): ed-sc3-add(ui "s3-fog-add" y b "Add fog" "far things fade into the sky")
+    (kind == "s3-fog-range"):
+      ui =: ed-scene-label(ui b i "Range" "Clear up to near, all fog from far (world units from the camera)")
+      ui-vector: ui "s3-fog-range" r vector(get(fog "near" 0) get(fog "far" 100)) {"labels" ["near" "far"] "min" 0 "decimals" 1}
+    (kind == "s3-fog-color"): ed-sc3-color(ui s b i ["fog" "color"] "s3-fog-color" "Color" "The fog's colour; grey - the sky behind each thing (black without a sky)" "#000000")
+    (kind == "s3-fog-del"): ed-sc3-del(ui "s3-fog-del" y b "Drop the scene's fog")
+    else: ui
+
+defn ed-sc3-edits(s ui):
+  ch =: \(ui-changed?(ui _))
+  hit =: \(ui-clicked?(ui _))
+  v =: \(ui-value(ui _ nil))
+  sun =: get(ed-doc(s) "sun" {})
+  s =: if(hit("s3-sun-add") ed-sc3-whole(s "sun" {"dir" ED-SUN-DIR} "Add sun") s)
+  s =: if(hit("s3-sun-del") ed-sc3-whole(s "sun" nil "Remove sun") s)
+  s =: if(ch("s3-sun-dir") ed-scene-edit(s ["sun" "dir"] v("s3-sun-dir") "Sun direction") s)
+  s =: if(ch("s3-sun-sky") ed-scene-edit(s ["sun" "ambient"] if(v("s3-sun-sky") "sky" nil) "Sun ambient") s)
+  s =: if(ch("s3-sun-shadows") ed-scene-edit(s ["sun" "shadows"] if(v("s3-sun-shadows") true nil) "Sun shadows") s)
+  s =: if(hit("s3-sky-add") ed-sc3-whole(s "sky" ED-SKY-DEFAULTS "Add sky") s)
+  s =: if(hit("s3-sky-del") ed-sc3-whole(s "sky" nil "Remove sky") s)
+  s =: if(hit("s3-fog-add") ed-sc3-whole(s "fog" {"near" 20 "far" 80} "Add fog") s)
+  s =: if(hit("s3-fog-del") ed-sc3-whole(s "fog" nil "Remove fog") s)
+  s =: if(ch("s3-fog-range") ed-scene-edit(s ["fog"] merge(get(ed-doc(s) "fog" {}) hash-map("near" v("s3-fog-range").0 "far" v("s3-fog-range").1)) "Fog range") s)
+  reduce: partial(ed-sc3-color-edit ui) s ED-SC3-COLORS
+
+# Add and Remove: an undo step of their own (a field's changes while the
+# mouse is held join into one by their path; a button's don't).
+defn ed-sc3-whole(s k value label):
+  ed-edit: s ed-scene-set(ed-doc(s) [k] value) label nil
+
+defn ed-sc3-color-edit(ui s row):
+  id =: nth(row 0)
+  path =: nth(row 1)
+  label =: nth(row 2)
+  s =: if(ui-changed?(ui id) ed-scene-edit(s path ui-value(ui id nil) label) s)
+  if ui-clicked?(ui str(id "-reset")): ed-scene-edit(s path nil label) s

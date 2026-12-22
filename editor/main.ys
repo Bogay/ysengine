@@ -149,8 +149,14 @@ defn ed-add-entity(s lay):
   k =: get(s "add" 0)
   extra =: ed-plugin-add-items(s)
   item =: when(((k >= 2) && ((k - 2) < count(extra))) nth(extra (k - 2)))
+  # In a 3D scene: at the middle of the orbit view, a cube and a point
+  # light (lifted 2 above the ground).
+  p3 =: when(ed-3d-scene?(s) ed-tidy(get(ed-3d-orbit(s) "target" [0 0 0])))
+  pos =: if(p3 vector(p3.0 0 p3.2) pos)
   e =:
     cond:
+      (p3 && (k == 0)): hash-map("id" "box" "pos" v3-add(pos [0 0.5 0]) "look" {"mesh" "cube" "color" "#8fb6ff"})
+      (p3 && (k == 1)): hash-map("id" "light" "pos" v3-add(pos [0 2 0]) "look" {"light3d" true "range" 5 "color" "#ffd9a0"})
       (k == 0): hash-map("id" "box" "pos" pos "look" {"rect" [32 32] "color" "#8fb6ff"})
       (k == 1): hash-map("id" "light" "pos" pos "look" {"light" 120 "color" "#ffd9a0"})
       item: assoc(get(item "entity") "pos" pos)
@@ -203,6 +209,9 @@ defn ed-field-edits(s ui id doc):
   s =: if(ui-changed?(ui "f-shape") ed-edit(s ed-set-look-shape(s id get(ed-shape-items(ed-merged(pf ed-entity(sc doc id))) (ui-value(ui "f-shape" 0) - 1))) str("Shape " id) nil) s)
   s =: if(ui-changed?(ui "f-size") ed-edit(s ed-set-size(pf sc ed-doc(s) id ui-value(ui "f-size" nil)) str("Size " id) str("size:" id)) s)
   s =: if(ui-changed?(ui "f-cone") ed-edit(s ed-set-in(sc ed-doc(s) id ["look" "cone"] max(0 ui-value(ui "f-cone" 0))) str("Cone " id) str("cone:" id)) s)
+  # A camera look's rows (52-3d-cameras.ys).
+  s =: ed-cam-edits(s ui id)
+  s =: if(ui-changed?(ui "f-range") ed-edit(s ed-set-in(sc ed-doc(s) id ["look" "range"] max(0.1 ui-value(ui "f-range" 5))) str("Range " id) str("range:" id)) s)
   s =: if(ui-changed?(ui "f-energy") ed-edit(s ed-set-in(sc ed-doc(s) id ["look" "energy"] max(0 ui-value(ui "f-energy" 1))) str("Energy " id) str("energy:" id)) s)
   s =: if(ui-changed?(ui "f-height") ed-edit(s ed-set-in(sc ed-doc(s) id ["look" "height"] max(0 ui-value(ui "f-height" 0))) str("Light height " id) str("height:" id)) s)
   s =: if(ui-changed?(ui "f-penumbra") ed-edit(s ed-set-in(sc ed-doc(s) id ["look" "penumbra"] max(0 ui-value(ui "f-penumbra" 0))) str("Penumbra " id) str("penumbra:" id)) s)
@@ -256,6 +265,7 @@ ED-RESETS =::
   f-color-reset: [look, color]
   f-cone-reset: [look, cone]
   f-energy-reset: [look, energy]
+  f-range-reset: [look, range]
   f-height-reset: [look, height]
   f-penumbra-reset: [look, penumbra]
   f-normal-reset: [look, normal]

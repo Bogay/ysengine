@@ -1,0 +1,41 @@
+!ys-0
+
+# Point lights (a look {light3d: true, range, color, energy}) in the 3D
+# view (52-3d.ys): a bulb in the light's colour at each one, and, for the
+# selected ones, three rings as wide as their range, so the lit ball shows.
+
+# The first light3d look an entity draws, or nil.
+defn ed-3d-light-of(s e):
+  look =: get(ed-merged(get(s "prefabs" {}) e) "look")
+  looks =: if(sequential?(look) look vector(look))
+  =>: first(filter(\(map?(_) && some?(get(_ "light3d"))) looks))
+
+defn ed-3d-bulbs(s pr):
+  mapcat: partial(ed-3d-bulb s pr) ed-3d-shown(s)
+
+defn ed-3d-bulb(s pr [id e]):
+  l =: ed-3d-light-of(s e)
+  p =: l && ed-3d-screen(pr get(e "pos"))
+  when p:
+    c =: if(string?(get(l "color")) get(l "color") "#ffffff")
+    rays =: map(\(vector(clojure::math/cos((_ * (clojure::math/PI / 4)))  clojure::math/sin((_ * (clojure::math/PI / 4))))) range(8))
+    ray =: fn([d] ed-3d-line(vector((p.0 + (d.0 * 9)) (p.1 + (d.1 * 9)) (p.0 + (d.0 * 13)) (p.1 + (d.1 * 13))) c 1.5))
+    =>: concat(vector(hash-map("circle" [p.0 p.1 6] "color" c) hash-map("circle" [p.0 p.1 6] "fill" false "line" 1 "color" "#000000a0")) map(ray rays))
+
+# The range rings of the selected lights.
+defn ed-3d-light-rings(s pr):
+  doc =: ed-doc(s)
+  mapcat: partial(ed-3d-light-ring s pr doc) ed-sels(s)
+
+defn ed-3d-light-ring(s pr doc id):
+  e =: doc && ed-entity(s.scene doc id)
+  e =: e && ed-3d-placed(s e)
+  l =: e && ed-pos3?(get(e "pos")) && ed-3d-light-of(s e)
+  when l:
+    p =: get(e "pos")
+    rad =: get(l "range" 5)
+    lc =: get(l "color")
+    c =: if((string?(lc) && (count(lc) == 7)) str(lc "80") "#ffffff80")
+    circle =: fn([f] map(\(v3-add(p f(clojure::math/cos(_) clojure::math/sin(_)))) map(\(_ * (clojure::math/PI / 24)) range(49))))
+    rings =: vector(circle(fn([a b] vector((rad * a) 0 (rad * b)))) circle(fn([a b] vector((rad * a) (rad * b) 0))) circle(fn([a b] vector(0 (rad * a) (rad * b)))))
+    =>: mapcat(fn([ring] keep(\(when-let([l ed-3d-segment(pr first(_) second(_))] ed-3d-line(l c 1))) partition(2 1 ring))) rings)

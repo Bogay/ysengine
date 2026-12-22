@@ -144,6 +144,11 @@ defn view(s): scene-draw(s)
 | `scene-clips(s)` | The clips entities can play: the spawned files' `animations`, then `s["animations"]`, which win. |
 | `scene-edited(s edit)` | Applies live edits; the engine calls it (see below). |
 | `scene-fire(s fire)` | Plays the effect an editor fired at a point (see Live edits). |
+| `scene-view3d(s)` | The 3D scene's camera and sun as commands: the live camera entity as a `camera3d` with the file's `sky` and `fog`, `s["camera3d"]` over it, and the file's `sun` as a `light3d`. `scene-draw` puts them before the entities; `[]` for a scene without them (see "3D scenes"). |
+| `scene-cameras(s)` | The ids of the scene's camera entities (a `camera3d` look), in file order. |
+| `scene-camera-live(s)` | The live camera's id: the one `scene-camera-use` chose, else the highest `priority` (the first in file order on a tie). nil without cameras. |
+| `scene-camera-use(s id)` | Makes camera `id` live whatever the priorities; nil goes back to them. Returns s. |
+| `scene-camera-cmd(s id)` | Camera entity `id` as a `camera3d` command (pos, target, fov, near, far, ortho). |
 | `scene-instance(s prefab id pos [opts])` | Adds prefab `prefab` as entity `id` at `pos`, with its `children`, merged over by `opts` (any entity fields). Returns `fx(s ...)` with a `phys-add` for each body. The prefabs are `s["prefabs"]` or a spawned file's. |
 
 The functions for parents and children (`scene-attach`, `scene-to-world`,
@@ -853,6 +858,49 @@ entities:
   turn the cone; the inspector edits its radius, colour, cone, energy,
   height, penumbra and shadows, a sprite look's normal map, a shape or
   sprite look's Occluder, and the Scene section sets `ambient`.
+
+### 3D scenes: cameras, lights, sun and sky
+
+A 3D scene file holds what the game sees it through and what lights it, so the
+game's `view` is `scene-draw(s)` and the editor edits all of it:
+
+```yaml
+sky: {top: '#2b4a7a', horizon: '#f0b27a', bottom: '#3a3a40'}
+fog: {near: 25, far: 70}                     # no color: far things fade into the sky
+sun: {dir: [-0.4, -1, -0.3], ambient: sky, shadows: true}
+entities:
+- id: eye
+  pos: [0, 8, 16]
+  look: {camera3d: true, fov: 50, look-at: island}
+- id: boat-cam
+  pos: [0, 0, 0]
+  look: {camera3d: true, priority: 1, follow: boat, offset: [0, 2, 5], look-at: boat}
+- id: lamp
+  parent: house
+  pos: [0, 2.2, 0.6]
+  look: {light3d: true, color: '#ffb060', range: 6, energy: 1.5}
+```
+
+- `sky` and `fog` are the [camera3d](../3d.md#sky) command's keys, and `sun` is the
+  sun's `light3d` (`dir` the way the light travels, `color`, `ambient`, which may be `sky`,
+  and `shadows`; see [3D](../3d.md)). `scene-draw` puts the camera and the sun before
+  the entities.
+- A look `{light3d: true, range, color, energy}` is a [point light](../3d.md#point-lights-and-fog)
+  at the entity, so it moves with it and with its parent.
+- A look `{camera3d: true}` makes the entity a virtual camera; it draws nothing. The scene
+  shows the one with the highest `priority` (default 0; the first in file order on a tie),
+  or the one `scene-camera-use(s id)` chose. A camera is at its `pos`, turned by its `rot`
+  (it looks along its -z), with `fov`, `near`, `far` and `ortho` as on `camera3d`.
+  `look-at: id` faces that entity; `follow: id` puts it at that entity plus `offset`
+  (default `[0 2 6]`), and then its own `pos` doesn't count. A cut from one camera to the
+  next is instant.
+- `s["camera3d"]`, a camera map from the game (`cam3-orbit`, `cam3-follow`), wins over
+  the camera entities and keeps the file's sky and fog. A game that draws its own
+  `camera3d` command should set this instead, because the scene's camera comes later.
+- A file with none of these keys and no camera or light looks draws as before.
+- In the [editor](../editor.md) the Scene section edits the sun, sky and fog, the 3D view
+  shows a bulb at each point light and a frustum at each camera, and a camera's
+  **Set from view** and **Look through** buttons trade places with the view.
 
 ### Tilemap layers with a tileset
 

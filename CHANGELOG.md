@@ -42,6 +42,12 @@ section.
   with Back, Forward and Delete. **New image layer** adds a picture behind the tiles. A scene's first
   tilemap layer takes the game's tileset when there is one. From a script: `layer-get`, `layer-add`,
   `layer-set`, `layer-move` and `layer-delete` (docs/editor.md, "Layer settings").
+- **3D scenes keep their cameras, lights, sun and sky in the file.** A scene file's `sun`, `sky`
+  and `fog` and its entities' `{light3d: true}` (a point light) and `{camera3d: true}` looks draw
+  with `scene-draw`, so a 3D game no longer adds them in code. Cameras are virtual: the one with
+  the highest `priority` is live (`scene-camera-use` picks another), with `follow`, `offset` and
+  `look-at`. The editor edits all of them (the Scene section, light3d and camera3d shapes, Set from
+  view, Look through), and its 3D view shows the game's sky.
 - **Editor fixes from the first editor-only example (Bellmarsh).** Adding a prefab whose look is a
   list (a sprite and a light), or that has no look (a zone), no longer gives it a blue box of its
   own. The selection box of a sprite uses its region's pivot from the atlas, and a look that plays

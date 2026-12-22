@@ -230,7 +230,69 @@ defn scene-draw(s):
   ents =: map-indexed(\(vector(nth(_2 1) 1 _1 nth(_2 0) scene-impl-feet(files nth(_2 0)))) scene-impl-tree(s clips files))
   fxs =: if(v map-indexed(\(vector(get(_2 "z" 0) 2 _1 _2 0)) filter(\(get(_ "layer") == "world") get(v "playing"))) [])
   items =: sort-by(\(vector(nth(_ 0) nth(_ 1) nth(_ 4) nth(_ 2))) concat(zlayers ents fxs))
-  scene-impl-lit: files vec(concat(under mapcat(partial(scene-impl-draw-item s clips v) items)))
+  scene-impl-lit: files vec(concat(under scene-view3d(s) mapcat(partial(scene-impl-draw-item s clips v) items)))
+
+# A 3D scene's camera, sky, fog and sun (docs/prelude/scene.md, "3D
+# scenes"): the live camera entity (scene-camera-live) as a camera3d
+# command with the files' top-level sky and fog, s["camera3d"] (a camera
+# the game sets, shaped like the command) over it, and the files' sun
+# ({dir color ambient shadows}) as a light3d. [] for a scene with none of
+# them, so a game that draws its own camera keeps it.
+defn scene-view3d(s):
+  files =: scene-impl-files(s)
+  key =: \(some(fn([f] get(f _)) files))
+  sky =: key("sky")
+  fog =: key("fog")
+  sun =: key("sun")
+  own =: get(s "camera3d")
+  live =: scene-camera-live(s)
+  base =: if(live scene-camera-cmd(s live) hash-map("camera3d" [0 2 6]))
+  look =: merge(into({} remove(\(nil?(val(_))) hash-map("sky" sky "fog" fog))) base if(map?(own) own {}))
+  camera =: if((live || sky || fog) vector(look) [])
+  light =: if(map?(sun) vector(merge(dissoc(sun "dir") hash-map("light3d" get(sun "dir" [-1 -2 -1])))) [])
+  =>: vec(concat(camera light))
+
+# ---- virtual cameras: entities with a look {camera3d: true, priority,
+# fov, near, far, ortho, follow, offset, look-at}
+
+defn scene-impl-camera-look(e):
+  some: \(when((map?(_) && some?(get(_ "camera3d"))) _)) scene-impl-looks(e)
+
+# The ids of the scene's camera entities, in file order.
+defn scene-cameras(s):
+  keep: \(when(scene-impl-camera-look(_) get(_ "id"))) scene-impl-draw-order(s scene-impl-files(s))
+
+# The camera that is live: the one scene-camera-use chose, else the one
+# with the highest priority (default 0; the first in file order on a tie).
+# nil when the scene has none.
+defn scene-camera-live(s):
+  ids =: scene-cameras(s)
+  chosen =: get(s "camera-live")
+  prio =: \(get(scene-impl-camera-look(scene-entity(s _)) "priority" 0))
+  if (chosen && some(\(_ == chosen) ids)):
+    then: chosen
+    else: when(seq(ids) reduce(\(if((prio(_2) > prio(_1)) _2 _1)) ids))
+
+# Make camera id the live one whatever the priorities (nil: back to them).
+defn scene-camera-use(s id):
+  if nil?(id): dissoc(s "camera-live") assoc(s "camera-live" id)
+
+# Camera entity id as a camera3d command: at its posed pos (or its follow
+# entity's plus offset, default [0 2 6]), looking at its look-at entity,
+# else along its own -z turned by its rot.
+defn scene-camera-cmd(s id):
+  p =: scene-posed(s id)
+  l =: scene-impl-camera-look(p)
+  follow =: get(l "follow") && scene-posed(s get(l "follow"))
+  at =: get(l "look-at") && scene-posed(s get(l "look-at"))
+  pos =: if(follow v3-add(scene-impl-pos3(follow) get(l "offset" [0 2 6])) scene-impl-pos3(p))
+  target =: if(at scene-impl-pos3(at) v3-add(pos quat-rotate(scene-impl-quat(get(p "rot")) [0 0 -1])))
+  opts =: select-keys(l ["fov" "near" "far" "ortho" "up"])
+  =>: merge(opts hash-map("camera3d" pos "target" target))
+
+defn scene-impl-pos3(e):
+  p =: get(e "pos" [0 0 0])
+  =>: vector(nth(p 0 0) nth(p 1 0) nth(p 2 0))
 
 # A scene with an "ambient" colour, or with light looks, draws as one lit
 # group: its lights light it, darkened to "ambient" (white without one).
@@ -1439,8 +1501,11 @@ defn scene-impl-world-draws(clips p v=nil):
   mapcat _ looks:
     fn(look):
       lk =: pl(look)
-      if vfx-look?(look):
-        then: if(v map(comp(partial(scene-impl-parallax-of lk) tf) vfx-look-draws(v look p)) [])
+      cond:
+        # A camera draws nothing (scene-view3d reads it).
+        (map?(look) && some?(get(look "camera3d"))): vector()
+        vfx-look?(look):
+          if(v map(comp(partial(scene-impl-parallax-of lk) tf) vfx-look-draws(v look p)) [])
         else: vector(scene-impl-parallax-of(lk tf(scene-impl-cmd(lk get(p "pos" [0 0]) get(p "rot" 0) get(p "scale" 1) get(p "id")))))
 
 # The looks with the commands of p's children on bones added to the first
@@ -1665,6 +1730,8 @@ defn scene-impl-cmd(look pos rot scale id):
   sy =: sxy.1
   cond:
     some?(get(look "mesh")): merge(base hash-map("pos" pos "rot" rot "scale" scale))
+    # A point light {light3d: true, range, color, energy} at a 3D entity.
+    some?(get(look "light3d")): assoc(base "light3d" true "pos" pos)
     some?(get(look "rect")): scene-impl-rect(base x y r sx sy)
     some?(get(look "circle")): assoc(base "circle" vector(x y (get(look "circle") * sx)))
     some?(get(look "poly")): assoc(base "poly" scene-impl-pts(get(look "poly") x y r sx sy))
@@ -1673,7 +1740,7 @@ defn scene-impl-cmd(look pos rot scale id):
     some?(get(look "sprite")): scene-impl-sprite(base x y r sx sy)
     some?(get(look "text")): merge(base hash-map("x" x "y" y "size" (get(look "size" 2) * sx)))
     some?(get(look "light")): scene-impl-light(base x y r sx sy)
-    else: throw(ex-info(str("entity " pr-str(id) " has a look without rect, circle, poly, polyline, line, sprite, text, light or mesh") {}))
+    else: throw(ex-info(str("entity " pr-str(id) " has a look without rect, circle, poly, polyline, line, sprite, text, light, light3d or mesh") {}))
 
 # A light look {light: radius, at: [dx dy], rot, cone, color, energy,
 # soft, height, shadows, penumbra}: a light2d at the entity (moved by "at"
