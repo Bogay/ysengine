@@ -1,0 +1,90 @@
+# engine.js: what it holds and where each part goes
+
+`web/engine.js` is the browser's game engine: one `Game` class of about 3,050 lines and 560
+lines of helpers around it. It follows the desktop's flow by hand. The desktop's flow lives in
+`crates/gay-core/src/game/` (the `Game` every platform shares) and in the binary's shell
+(`crates/gay/src/app/`, `host.rs`, `network/`). This page maps one onto the other, for the work
+that moves the browser onto `gay-core`.
+
+The rule for that work: Rust decides, the browser only does IO.
+
+`web/parity.test.mjs` is the yardstick. It plays the example games' recordings on the browser
+engine and on the desktop and compares the states they end in.
+
+## The parts
+
+Line numbers are from main at the commit that added this page (3,612 lines).
+
+| Lines | Part | Size | The desktop's code | Where it goes |
+| --- | --- | ---: | --- | --- |
+| 1-390 | Key and button names, cursors, `attachInput` and `attachIme` (DOM listeners), the physics loader, locale and effect helpers, rollback helpers | 390 | `gay-core` `keys.rs`, `input.rs`; `gay-formats` `netcode.rs` | Listeners stay; names and rules to Rust |
+| 392-544 | `Game` constructor: every field | 153 | `gay-core` `game/mod.rs` | Rust |
+| 545-876 | Loading: packs, wasm plugins, sources, data, scenes, edited files | 332 | `game/open.rs`, `game/plugins.rs`, `scenes.rs`, `packs.rs` | Rust; the page fetches the files |
+| 877-913 | Save slots in `localStorage` | 37 | `save.rs` | Rules to Rust; storage stays |
+| 914-1282 | Load, hot reload, start, capability checks | 369 | `game/reload.rs`, `game/open.rs`, `game/tick.rs` | Rust |
+| 1283-1344 | State reads, the driver call, physics step, the view | 62 | `game/state.rs`, `game/tick.rs` | Rust |
+| 1345-1581 | Taking effects and routing them: load, http, source, notify, secret, open, schedule | 237 | `game/tick.rs`, `game/requests.rs`, `crates/gay/src/app/effects.rs` | Rust decides; IO commands come out |
+| 1582-1771 | IME, content scale, font fallback, cursor, pointer lock, rumble, close, fullscreen, layout | 190 | `crates/gay/src/app/effects.rs`, `gay-render` `draw.rs` (scaling) | Browser calls stay; layout to Rust |
+| 1772-1911 | Gamepads, building the input, the edge rule, pick answers | 140 | `gay-core` `input.rs` (`Input`), `gay-render` `draw.rs` | Rust (`Input` takes events) |
+| 1912-2109 | Folders, `fs` answers, file dialogs, watches | 198 | `gay-core` `files.rs`, `fs_check.rs` | Rules are Rust already; storage stays |
+| 2110-2200 | `update`, tick timing, hosted games before and after | 91 | `crates/gay/src/app/tick.rs`, `app/headless.rs` | Rust |
+| 2201-2310 | Debugger, profiler and memory requests | 110 | `gay-core` `profiler.rs`, `memprof.rs` | Rust |
+| 2311-2390 | Particle and shader sync, hosted picks | 80 | `crates/gay/src/app/tick.rs` | Rust |
+| 2391-3059 | Online play: joining, the lobby, lockstep ticks, rollback, desync reports, rejoin | 669 | `crates/gay/src/app/online.rs`, `app/netplay.rs`, `network/net.rs`, `network/rollplay.rs` | Rust (a crate both shells use); sockets stay |
+| 3060-3133 | The run loops (offline, online) | 74 | `crates/gay/src/app/run.rs`, `app/tick.rs` | The frame callback stays; catch-up to Rust |
+| 3134-3274 | Key, mouse, touch and wheel handlers | 141 | `crates/gay/src/app/events.rs`, `gay-core` `input.rs` | Thin handlers stay; they feed `Input` |
+| 3275-3443 | Fonts, languages, drawing a frame, lost GPU | 169 | `gay-render`, `crates/gay/src/app/tick.rs` | Rust; font fetch stays |
+| 3444-3612 | Pack redirects, overlays, scene diff and merge, source order, plugin setup | 169 | `gay-core` `pack_override.rs`, `scenes.rs`, `plugin_sources.rs` | Rust |
+
+About 2,700 of the 3,612 lines are a second copy of logic the desktop has. About 900 are
+browser calls and stay, in a thinner file.
+
+## The other files
+
+| File | Lines | What it holds | Verdict |
+| --- | ---: | --- | --- |
+| `host.js` | 732 | Hosted games as more YS instances in the page, viewports, slow and stuck checks | Rules move with hosted games; the desktop runs them as child processes (`gay host`), so the browser needs an in-process host built on the same requests |
+| `fs.js` | 685 | Folder kinds (memory, server, OPFS, picked), watches, dialogs | Stays: storage IO; its checks are Rust already (`fsCheck`) |
+| `net.js` | 622 | Sockets (WebSocket, WebTransport), reconnect, lobby client | Sockets stay; the session logic moves |
+| `game-packs.js` | 491 | Fetching, checking and keeping game packs | Fetch and storage stay; checks are Rust (`pack_check`) |
+| `desk.js` | 419 | A game's other windows as frames and popups | Stays: DOM |
+| `secrets.js` | 404 | Sealed secrets, passkeys | Stays: WebCrypto, IndexedDB |
+| `audio.js`, `audio-bus.js` | 731 | Web Audio playback of the mixer's commands, buses | Stays: Web Audio |
+| `http.js` | 293 | `fetch`, streaming into `HttpDownload` | Stays: fetch |
+| `remote.js`, `video.js`, `notify.js`, `pack-store.js`, `project*.js`, `picked.js`, `zip.js` | about 1,360 | Remote play link, video frames, notifications, kept packs, projects | Stay: browser APIs |
+| `ysc.js`, `ys.js`, `wasm.js`, `gpu.js` | 406 | Loading the wasm module, the YS handle, the renderer pick | Shrink into one loader |
+| `play.js`, `edit.js`, `sketch.js` | 595 | The pages | Stay: page UI |
+| `vendor/js-yaml.mjs` | vendored | YAML parsing, used only by `engine.js` | Goes when loading runs in Rust |
+
+## What the desktop's core needs before the browser can use it
+
+`web/engine` compiles helpers from `gay-core` today (`fs_check`, `pack_override`,
+`capabilities`, `videos`, ...), not its `Game`. `cargo xtask check` only checks that `gay-core`
+builds for `wasm32-unknown-unknown`. Three things in the core assume a desktop.
+
+- **Files are read at once.** `Platform`'s `Disk` answers `read` and `list` directly
+  (`crates/gay-core/src/platform.rs`). The page has to fetch a game's sources, scenes and data
+  before it opens the game, and hand them over as a disk in memory, as `Overlay` does for
+  hosted games.
+- **The `fs` effect writes with `std::fs`.** `crates/gay-core/src/files.rs` does the file
+  operations in place. Browser storage (OPFS, a picked folder) answers later, so the
+  operations need a seam: the core checks and names the operation, the platform carries it
+  out and answers in a later update. The checks (`fs_check.rs`) are shared already.
+- **Hosted games are child processes.** `crates/gay/src/host.rs` starts `gay host` and talks
+  JSON lines to it. A page has no processes: the browser needs the same requests answered by
+  `Game`s in the same wasm module, under the call limit that guards against endless loops.
+
+`http` already has the seam (`gay_http::Transport`), and so have notifications and dialogs
+(`Platform::notifier`, `Platform::dialog`). `Game::update` is one plain call that returns the
+effects the shell has to carry out.
+
+## Tests
+
+```bash
+scripts/build-web.sh engine physics
+cargo build --release
+node web/parity.test.mjs
+```
+
+`web/parity.test.mjs` runs in the `web-unit` step of `cargo xtask check`. Its `GAMES` list
+names the recordings and, per game, the state paths that differ today.
