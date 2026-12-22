@@ -174,7 +174,7 @@ fuzz ledge: 60 s, 412,000 updates, 1,930 runs, 1 problem
 It exits with 1 when it found a problem. This is not `cargo xtask fuzz`, which feeds broken files
 to the engine's own parsers ([fuzz/README.md](../fuzz/README.md)).
 
-A run starts at the tick after `init` and makes up to `--depth` updates. Its input is a set of
+A run starts at the tick after `init` and makes up to `--depth` updates, or fewer when the game quits. Its input is a set of
 keys held for 1 to 40 updates, then another set, with the mouse now and then moved to another
 point: other keys every update would only make the game twitch in place. A turn-based game
 (`tick-rate: 0`) gets a press in every update. The keys are the ones the game's `input.yaml`
@@ -223,5 +223,7 @@ The game sees `env.mode` as `"test"`.
   unanswered.
 - A game that opens other games (`host-open`, `launch`) is refused when it does so in `init`,
   and gets a warning when it does so later: those games do not run.
+- Going back to the start puts the state, the physics and the save slots back, but not what a game
+  keeps in an atom of its own. Such a game carries it from run to run, which shows as a `warn`.
 - A game that reads `input.music` gets no music position while fuzzed, so its replay in a
   window may differ.

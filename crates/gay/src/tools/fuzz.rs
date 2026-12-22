@@ -384,13 +384,13 @@ fn panic_message(p: Box<dyn std::any::Any + Send>) -> String {
 }
 
 /// Play `inputs` on a freshly opened game: the problem it runs into and after how many inputs.
-/// A panic of the engine is a problem too.
-fn replay(o: &Opts, slots: &Map<String, Value>, inputs: &[Value]) -> Result<Option<(Problem, usize)>> {
+/// A panic of the engine is a problem too. `look`: search the state for NaN after every update.
+fn replay(o: &Opts, slots: &Map<String, Value>, inputs: &[Value], look: bool) -> Result<Option<(Problem, usize)>> {
     let mut run = Run::open(o, slots)?;
     let played = catch_unwind(AssertUnwindSafe(|| {
         for (i, input) in inputs.iter().enumerate() {
             run.step(input.clone());
-            if let Some(p) = problem_now(&mut run.game, true) {
+            if let Some(p) = problem_now(&mut run.game, look) {
                 return Some((p, i + 1));
             }
         }
@@ -531,8 +531,9 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
                 if let Some(p) = problem_now(&mut run.game, t % LOOK_EVERY == 0 || t == o.depth) {
                     return Some(p);
                 }
-                if began.elapsed() >= limit {
-                    break;
+                // A game that quit gets no more updates, in a replay neither.
+                if fx.iter().any(|e| e.get("quit").is_some()) || began.elapsed() >= limit {
+                    return problem_now(&mut run.game, true);
                 }
             }
             None
@@ -591,17 +592,24 @@ fn warn_of_state(game: &mut Game, start_bytes: usize, tally: &mut Tally) {
 /// happens there too it is a failure, saved up to the update that fails. When it does not, the
 /// run and its replay differ, which is worth a look but may be the fuzzer's doing: a warning.
 fn report(o: &Opts, slots: &Map<String, Value>, head: &Value, out: &Path, p: &Problem, inputs: &[Value], tally: &mut Tally) -> Result<()> {
-    let again = replay(o, slots, inputs)?;
-    let path = out.join(format!("{}.jsonl", file_stem(p)));
+    // The fuzzer looks for NaN now and then, so by the time it sees one, others may have come of
+    // it: played again, the first one counts. Any other problem is played past a NaN before it.
+    let nan = p.kind == Kind::NotANumber;
+    let again = replay(o, slots, inputs, nan)?;
+    let path = |p: &Problem| out.join(format!("{}.jsonl", file_stem(p)));
     let shown = |path: &Path| format!("      {}\n      replay: gay replay {} {}", path.display(), o.dir.display(), path.display());
     match again {
-        Some((q, n)) if q.key() == p.key() => {
+        Some((q, n)) if q.key() == p.key() || (nan && q.kind == p.kind) => {
+            if q.key() != p.key() && !tally.seen.insert(q.key()) {
+                return Ok(());
+            }
+            let path = path(&q);
             write_recording(&path, head, &inputs[..n])?;
             tally.failures += 1;
             println!("FAIL  {}  (update {n})\n{}", q.message, shown(&path));
         }
         other => {
-            let path = path.with_extension("differs.jsonl");
+            let path = path(p).with_extension("differs.jsonl");
             write_recording(&path, head, inputs)?;
             let then = match other {
                 Some((q, n)) => format!("played again it gave another problem at update {n}: {}", q.message),

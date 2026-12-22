@@ -73,6 +73,14 @@ fn nan_in_the_state_and_an_endless_update_are_problems() {
     assert_eq!(recordings(&out).len(), 1);
     let _ = std::fs::remove_dir_all(&dir);
 
+    // One NaN spreads: the first is the problem, not what came of it by the time it was seen.
+    let dir = game("spread", "  s =: if(get(s \"zspeed\") assoc(s \"n\" (s.n + s.zspeed)) s)\n  if in.keys.space:\n    assoc: s \"zspeed\" sqrt(-1.0)\n    else: s\n");
+    let (run, out) = fuzz(&dir, &["--time", "3"]);
+    let text = String::from_utf8_lossy(&run.stdout);
+    assert!(text.contains("FAIL  the state's zspeed is NaN") && text.contains("1 problem") && !text.contains("warn"), "{text}");
+    assert_eq!(recordings(&out).len(), 1);
+    let _ = std::fs::remove_dir_all(&dir);
+
     let dir = game("hang", "  if in.keys.space:\n    loop i 0: recur(i + 1)\n    else: s\n");
     let (run, out) = fuzz(&dir, &["--time", "3", "--step-limit", "100"]);
     let text = String::from_utf8_lossy(&run.stdout);
@@ -105,5 +113,17 @@ fn a_sound_game_passes_and_runs_do_not_leak_into_each_other() {
     let text = String::from_utf8_lossy(&run.stdout);
     assert_eq!(run.status.code(), Some(1), "{text}");
     assert!(text.contains("index 7 out of bounds  (update 1)"), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_run_ends_when_the_game_quits() {
+    // Escape quits; an update after that would fail, but a player's game never gets one.
+    let dir = game("quit", "  cond:\n    get(s \"over\"): assoc(s \"got\" nth(s.items 7))\n    in.keys.escape: fx(assoc(s \"over\" true) {\"quit\" true})\n    else: s\n");
+    let (run, out) = fuzz(&dir, &["--time", "2"]);
+    let text = String::from_utf8_lossy(&run.stdout);
+    assert_eq!(run.status.code(), Some(0), "{text}\n{}", String::from_utf8_lossy(&run.stderr));
+    assert!(text.contains("nothing found") && !text.contains("warn"), "{text}");
+    assert!(recordings(&out).is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }
