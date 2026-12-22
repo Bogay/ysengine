@@ -164,6 +164,7 @@ pub extern "C" fn gs_load(ptr: *mut u8, len: usize) -> u32 {
             "upload-mb": config.upload_mb,
             "deadline-ms": config.deadline_ms,
             "trust-proxy": config.trust_proxy,
+            "error-headers": config.error_headers,
             "cron": config.cron.iter().map(|c| c.expr.clone()).collect::<Vec<_>>(),
             "actors": config.actors.iter().map(|(kind, a)| (kind.clone(), json!({
                 "sockets": a.limits.sockets,

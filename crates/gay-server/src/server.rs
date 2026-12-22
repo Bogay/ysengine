@@ -735,8 +735,9 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
                 // Past that many being told, the rest are closed unanswered.
                 if let Ok(permit) = turning_away.clone().try_acquire_owned() {
                     let tls = tls.clone();
+                    let error_headers = st.config.read().unwrap().error_headers.clone();
                     tokio::spawn(async move {
-                        let _ = tokio::time::timeout(TURN_AWAY_TIMEOUT, turn_away(stream, tls)).await;
+                        let _ = tokio::time::timeout(TURN_AWAY_TIMEOUT, turn_away(stream, tls, &error_headers)).await;
                         drop(permit);
                     });
                 }
@@ -972,8 +973,9 @@ impl hyper::body::Body for Parts {
     }
 }
 
-fn respond(a: Answer, head: bool) -> Response<Body> {
-    let r = a.reply;
+/// `error_headers`: app.yaml's, for an error of the server's own.
+fn respond(a: Answer, head: bool, error_headers: &[(String, String)]) -> Response<Body> {
+    let r = a.reply.with_error_headers(error_headers);
     let mut b = Response::builder().status(r.status);
     for (k, v) in r.headers.iter().filter(|(k, _)| !FRAMING.contains(&k.as_str())) {
         b = b.header(k.as_str(), v.as_str());
@@ -989,8 +991,11 @@ fn respond(a: Answer, head: bool) -> Response<Body> {
         None => whole(Bytes::from(r.body)),
     };
     b.body(body).unwrap_or_else(|e| {
-        let r = Reply::error(500, json!({"error": format!("the reply can't be sent: {e}")}));
-        Response::builder().status(500).header("content-type", "application/json").body(whole(Bytes::from(r.body))).expect("plain reply")
+        // The app's headers can't be sent. The error's own could be what
+        // can't, so without them the last time.
+        let r = Reply::error(500, json!({"error": format!("the reply can't be sent: {e}")})).with_error_headers(error_headers);
+        let plain = |headers: &[(String, String)]| headers.iter().fold(Response::builder().status(500), |b, (k, v)| b.header(k, v)).body(whole(Bytes::from(r.body.clone())));
+        plain(&r.headers).or_else(|_| plain(&[])).expect("a reply with no headers")
     })
 }
 
@@ -1059,9 +1064,9 @@ fn start_webtransport(_: &tokio::runtime::Runtime, st: &Arc<State>, _: &str, _: 
 /// A WebSocket to an actor's path (app.yaml `actors`): let it in, within
 /// its kind's limits, and answer 101; None: not an actor's path.
 fn upgrade(req: &mut Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, key: &str, conn: Arc<Connection>) -> Option<Reply> {
-    let (actors, trust_proxy) = {
+    let (actors, trust_proxy, error_headers) = {
         let c = st.config.read().unwrap();
-        (c.actors.clone(), c.trust_proxy)
+        (c.actors.clone(), c.trust_proxy, c.error_headers.clone())
     };
     let path = req.uri().path().to_string();
     let (kind, cfg, akey) = gay_server_core::actors::route(&actors, &path).map(|(k, a, key)| (k.clone(), a.clone(), key))?;
@@ -1073,7 +1078,7 @@ fn upgrade(req: &mut Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, key:
     let host: Arc<dyn Host> = st.clone();
     let joined = match st.actors.join(&host, &kind, &akey, ip, &cfg) {
         Ok(j) => j,
-        Err((status, e)) => return Some(Reply::error(status, json!({"error": e}))),
+        Err((status, e)) => return Some(Reply::error(status, json!({"error": e})).with_error_headers(&error_headers)),
     };
     let query = gay_server_core::actors::query_map(req.uri().query().unwrap_or(""));
     let on = hyper::upgrade::on(req);
@@ -1090,14 +1095,16 @@ fn upgrade(req: &mut Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, key:
         headers: vec![("upgrade".into(), "websocket".into()), ("connection".into(), "Upgrade".into()), ("sec-websocket-accept".into(), crate::actors::accept(key))],
         body: Vec::new(),
         data: Json::Null,
+        own_error: false,
     })
 }
 
 /// Answer a connection over app.yaml `limits.connections` with a 503.
-async fn turn_away(stream: tokio::net::TcpStream, tls: Option<tokio_rustls::TlsAcceptor>) {
-    let svc = service_fn(|_: Request<Incoming_>| async {
+async fn turn_away(stream: tokio::net::TcpStream, tls: Option<tokio_rustls::TlsAcceptor>, error_headers: &[(String, String)]) {
+    let svc = service_fn(|_: Request<Incoming_>| {
         let body = Full::new(Bytes::from_static(br#"{"error":"the server has too many connections open; try again soon"}"#));
-        Response::builder().status(503).header("content-type", "application/json").header("retry-after", "1").header("connection", "close").body(body)
+        let b = Response::builder().status(503).header("content-type", "application/json").header("retry-after", "1").header("connection", "close");
+        std::future::ready(error_headers.iter().fold(b, |b, (k, v)| b.header(k, v)).body(body))
     });
     let b = hyper_util::server::conn::auto::Builder::new(TokioExecutor::new());
     match tls {
@@ -1143,7 +1150,8 @@ async fn handle(mut req: Request<Incoming_>, st: Arc<State>, peer: SocketAddr, c
     };
     let done = crate::log::Done { id: &id, method: &method, target: &target, status: a.reply.status, ms: t0.elapsed().as_secs_f64() * 1000.0, asks: a.asks, bytes, log: std::mem::take(&mut a.log) };
     crate::log::request(done, st.opts.quiet);
-    Ok(respond(a, head))
+    let error_headers = st.config.read().unwrap().error_headers.clone();
+    Ok(respond(a, head, &error_headers))
 }
 
 async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, id: &str) -> Answer {
@@ -1230,7 +1238,7 @@ async fn blob_reply(r: Reply, ctx: &Arc<Ctx>, req_headers: &[(String, String)]) 
             Some((s, e)) => ctx.db.blobs.read(&row.meta.sha256, s, e)?,
             None => Vec::new(),
         };
-        Ok(Reply { status: head.status, headers: head.headers, body, data: r.data })
+        Ok(Reply { status: head.status, headers: head.headers, body, data: r.data, own_error: false })
     });
     match work.await {
         Ok(Ok(r)) => r,

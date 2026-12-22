@@ -107,6 +107,16 @@ async function checks(base, where) {
   check(`${where}: echo`, await getJson(base, '/echo', { method: 'POST', body: '{"a": [1, 2]}', headers: { 'content-type': 'application/json' } }),
     [200, { body: { a: [1, 2] }, ip: true }]);
   check(`${where}: too big a body`, (await getJson(base, '/echo', { method: 'POST', body: 'x'.repeat(2000) }))[0], 413);
+  // error-headers: on the server's own errors, not on the app's replies.
+  const csp = async (path, init) => { const r = await fetch(base + path, init); await r.arrayBuffer(); return [r.status, r.headers.get('content-security-policy')]; };
+  const none = "default-src 'none'";
+  check(`${where}: error-headers`, [
+    await csp('/boom'), await csp('/boom', { method: 'HEAD' }), await csp('/echo', { method: 'POST', body: 'x'.repeat(2000) }),
+    await csp('/files/no/such/file'),
+  ], [[500, none], [500, none], [413, none], [404, none]]);
+  // Past every limit, worker.js refuses it itself (gay-server hangs up on the rest of the body).
+  if (where === 'Worker') check(`${where}: error-headers on worker.js's own 413`, await csp('/echo', { method: 'POST', body: 'x'.repeat(3 << 20) }), [413, none]);
+  check(`${where}: no error-headers on the app's replies`, [await csp('/kv'), await csp('/nope')], [[200, null], [404, null]]);
   check(`${where}: not found`, await getJson(base, '/nope'), [404, { error: 'no route for GET /nope' }]);
   const wrong = await fetch(base + '/kv', { method: 'POST' });
   check(`${where}: wrong method`, [wrong.status, wrong.headers.get('allow')], [405, 'GET, HEAD']);

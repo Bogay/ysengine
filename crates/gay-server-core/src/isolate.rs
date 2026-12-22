@@ -99,6 +99,9 @@ pub struct Reply {
     pub body: Vec<u8>,
     /// The reply as YS gave it (for tests): status, headers, json/text/html.
     pub data: Json,
+    /// An error the server made itself ([`Reply::error`]), which gets
+    /// app.yaml `error-headers` ([`Reply::with_error_headers`]).
+    pub own_error: bool,
 }
 
 impl Reply {
@@ -151,7 +154,7 @@ impl Reply {
         if !ct.is_empty() && !headers.iter().any(|(k, _)| k == "content-type") {
             headers.push(("content-type".into(), ct.into()));
         }
-        Ok(Reply { status, headers, body, data })
+        Ok(Reply { status, headers, body, data, own_error: false })
     }
 
     /// The effects main.ys asked to do once this reply is sent (`later`),
@@ -178,7 +181,16 @@ impl Reply {
             headers: vec![("content-type".into(), "application/json".into())],
             body: data.to_string().into_bytes(),
             data: d,
+            own_error: true,
         }
+    }
+
+    /// With app.yaml `error-headers`, when it is an error of the server's own.
+    pub fn with_error_headers(mut self, headers: &[(String, String)]) -> Reply {
+        if self.own_error {
+            self.headers.extend(headers.iter().cloned());
+        }
+        self
     }
 }
 

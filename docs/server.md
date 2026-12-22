@@ -781,6 +781,27 @@ itself, search swaps the list block as you type, and the form still works withou
 JavaScript. It loads htmx 2.0.4 from unpkg with Subresource Integrity, so the app serves no
 script of its own.
 
+### Headers on the server's own errors
+
+Some errors never reach main.ys: a body that is too large (413) or can't be read (400, 408), a
+request past its deadline (504), an error in the app's code (500), a `blob-reply` whose file isn't
+there (404) and a connection or a WebSocket past its limit (503, 429). The server answers those
+with JSON, and no middleware sees them. `error-headers` in app.yaml gives them headers:
+
+```yaml
+error-headers:
+  content-security-policy: "default-src 'none'; sandbox"
+  cache-control: no-store
+```
+
+- A site that serves other people's pages wants a `content-security-policy` here. A page can open
+  an error on its own origin in a frame, and work from there without the page's own policy.
+- It can't set `content-type`, `content-length` or `retry-after`, which the server sets.
+- The 404 and 405 of the route table are the app's: define `not-found(req)` and `not-allowed(req)`
+  to give those headers. Static files have `static-headers`.
+- A request that isn't HTTP is refused before app.yaml counts, and on Workers so are the errors
+  Cloudflare answers itself (its `/cdn-cgi/` pages, a Worker over its limits).
+
 ## app.yaml
 
 Every key is optional:
@@ -803,6 +824,7 @@ content: [content]    # folders of text read at load (see "Content and static fi
 static: public        # a folder served as it is, before the routes
 static-cache: "public, max-age=0, must-revalidate"   # the static files' cache-control
 static-headers: {access-control-allow-origin: "*"}  # more headers on the static files
+error-headers: {cache-control: no-store}   # headers on the server's own errors (see "Headers on the server's own errors")
 workers: {name: my-api, d1: <database id>, r2: my-files, vars: {MODE: demo}, logs: true}  # build --target workers only (see "On Cloudflare Workers")
 actors: {room: {path: /room/:name, limits: {sockets: 32}, messages: {..}, webtransport: true}}  # WebSockets with state (see "Actors")
 webtransport: {port: 7878}   # UDP port for kinds with webtransport: true (default: port's number)

@@ -165,7 +165,8 @@ class Core {
 const core = new Core();
 let nextId = 0;
 
-const jsonReply = (status, data) => new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json' } });
+/** An error the Worker answers itself, with app.yaml `error-headers`. */
+const jsonReply = (status, data) => new Response(JSON.stringify(data), { status, headers: [['content-type', 'application/json'], ...core.settings['error-headers']] });
 
 /** The app.yaml `env:` names, from the Worker's variables and secrets. */
 function plainEnv(env) {
