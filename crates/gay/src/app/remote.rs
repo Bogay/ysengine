@@ -10,7 +10,7 @@ impl App {
         let Some(r) = &mut self.remote else { return false };
         for req in r.poll() {
             let Some(r) = &mut self.remote else { break };
-            let extra = match crate::remote::answer(&mut self.game, &mut self.dev.frames, r, &req) {
+            let extra = match crate::remote::answer(&mut self.game, &mut self.dev.meter.frames, r, &req) {
                 crate::remote::Ask::Close => continue,
                 crate::remote::Ask::Reply(extra) => extra,
                 crate::remote::Ask::Files(files) => {

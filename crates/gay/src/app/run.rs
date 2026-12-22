@@ -285,7 +285,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     event_loop.run_app(&mut app)?;
     if args.profile {
         let gpu = app.win.as_mut().map(|w| w.gpu.gpu_time_take(true));
-        finish_profile(&mut app.game, &args.prof, gpu, &app.dev.frames)?;
+        finish_profile(&mut app.game, &args.prof, gpu, &app.dev.meter.frames)?;
     }
     match app.fatal.take() {
         // A panic was logged by the hook; an error (no window or GPU) is

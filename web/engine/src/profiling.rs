@@ -1,20 +1,22 @@
 //! The profiler's numbers for the page, from the desktop's code
 //! (crates/gay-ys-host): each tick's times ([`FrameHistory`],
-//! gay_ys_host::frames), the memory profiler's samples and report section
+//! gay_ys_host::frames) with the F1 overlay's averages, the memory profiler's samples and report section
 //! ([`MemoryWatch`], gay_ys_host::memory), and the profile files: rows,
 //! report, collapsed stacks and Chrome trace events ([`profile_files`],
 //! gay_ys_host::profile). engine.js keeps them and answers the editor's
 //! Profile tab and hosted games' profile asks with them (web/host.js).
 
 use gay_ys_host::gay_ys::mem;
-use gay_ys_host::{frames, memory, profile};
+use gay_ys_host::overlay::{Meter, Shown};
+use gay_ys_host::{memory, profile};
 use serde_json::{json, Value};
 use wasm_bindgen::prelude::*;
 
-/// Each kept tick's times (`game.stats.frames`), as the desktop keeps them.
+/// Each kept tick's times (`game.stats.frames`), as the desktop keeps them,
+/// and what the F1 overlay shows (web/perf.js; `Renderer.showOverlay` draws it).
 #[wasm_bindgen]
 #[derive(Default)]
-pub struct FrameHistory(frames::FrameHistory);
+pub struct FrameHistory(Meter);
 
 #[wasm_bindgen]
 impl FrameHistory {
@@ -26,7 +28,7 @@ impl FrameHistory {
     /// The game's tick-rate (0: turn-based, counted as 60).
     #[wasm_bindgen(js_name = setRate)]
     pub fn set_rate(&mut self, rate: u32) {
-        self.0.set_rate(rate);
+        self.0.frames.set_rate(rate);
     }
 
     /// Tick `tick` took `tick_ms`, `ys_ms` of it in YS; a tick that runs
@@ -38,20 +40,52 @@ impl FrameHistory {
     /// A frame interval of `ms`, while the newest tick was on screen.
     pub fn frame(&mut self, ms: f64) {
         self.0.frame(ms);
+        self.0.frames.frame(ms);
     }
 
     /// The GPU's frame time, read while the newest tick was on screen.
     pub fn gpu(&mut self, ms: f64) {
-        self.0.gpu(ms);
+        self.0.gpu(true, Some(ms));
+        self.0.frames.gpu(ms);
     }
 
     pub fn clear(&mut self) {
-        self.0.clear();
+        self.0.frames.clear();
     }
 
     /// The report's `frames` section, as JSON text.
     pub fn report(&self) -> String {
-        self.0.report().to_string()
+        self.0.frames.report().to_string()
+    }
+
+    /// Whether the overlay's state is older than `tick`'s and it is time to
+    /// fetch it (at most 4 times a second); `now` in milliseconds.
+    #[wasm_bindgen(js_name = wantsState)]
+    pub fn wants_state(&self, tick: f64, now: f64) -> bool {
+        self.0.wants_state((tick.max(0.0) as u64, 0), now, false)
+    }
+
+    /// The overlay shows `state` (JSON text), the game's at `tick`.
+    #[wasm_bindgen(js_name = setState)]
+    pub fn set_state(&mut self, state: &str, tick: f64, now: f64) {
+        let state: Value = serde_json::from_str(state).unwrap_or(Value::Null);
+        self.0.set_state(&state, (tick.max(0.0) as u64, 0), now);
+    }
+
+    /// Scroll the overlay's state by `lines` (up when negative).
+    pub fn scroll(&mut self, lines: i32) {
+        self.0.scroll(lines as i64);
+    }
+}
+
+impl FrameHistory {
+    /// The overlay's draw commands at `now`; `timing`: the GPU can time frames.
+    pub(crate) fn overlay(&mut self, now: f64, timing: bool, shown: &Shown) -> Vec<Value> {
+        self.0.clock(now);
+        if !timing {
+            self.0.gpu(false, None);
+        }
+        self.0.draw(shown)
     }
 }
 
@@ -88,6 +122,11 @@ impl MemoryWatch {
     /// A sample: the state's bytes and the page's heap at `tick`.
     pub fn push(&mut self, tick: f64, state_bytes: f64, heap_bytes: f64) {
         self.0.push(sample(tick, state_bytes, heap_bytes));
+    }
+
+    /// The F1 overlay's lines.
+    pub fn overlay(&self) -> Vec<String> {
+        memory::overlay(&self.0)
     }
 
     /// The report's `memory` section as JSON text, with a sample taken now;

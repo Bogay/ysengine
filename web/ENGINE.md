@@ -47,6 +47,7 @@ browser calls and stay, in a thinner file.
 | `fs.js` | 685 | Folder kinds (memory, server, OPFS, picked), watches, dialogs | Stays: storage IO; its checks are Rust already (`fsCheck`) |
 | `net.js` | 622 | Sockets (WebSocket, WebTransport), reconnect, lobby client | Sockets stay; the session logic moves |
 | `game-packs.js` | 491 | Fetching, checking and keeping game packs | Fetch and storage stay; checks are Rust (`pack_check`) |
+| `perf.js` | 89 | The F1 overlay's keys, and what it needs from the page | Stays, over the Rust `gay_ys_host::overlay` |
 | `desk.js` | 419 | A game's other windows as frames and popups | Stays: DOM |
 | `secrets.js` | 404 | Sealed secrets, passkeys | Stays: WebCrypto, IndexedDB |
 | `audio.js`, `audio-bus.js` | 731 | Web Audio playback of the mixer's commands, buses | Stays: Web Audio |

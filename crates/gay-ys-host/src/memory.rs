@@ -150,6 +150,22 @@ pub fn section(w: &Watch, heap: Heap, counts: Json, largest: Json, rate: u32) ->
     })
 }
 
+/// The F1 overlay's memory line (and a warning line while the state grows).
+/// The browser keeps no time-travel history, so its line has none.
+pub fn overlay(w: &Watch) -> Vec<String> {
+    let Some(s) = w.last() else { return Vec::new() };
+    let mut line = format!("mem state {}  heap {}", size(s.state_bytes), size(s.heap_bytes));
+    if s.history_states > 0 {
+        line += &format!("  history {}", size(s.history_bytes));
+    }
+    let mut out = vec![line];
+    let g = w.growth();
+    if g.growing {
+        out.push(format!("mem state growing +{}/tick", size(g.per_tick.max(0.0) as usize)));
+    }
+    out
+}
+
 /// Bytes for people: `812 B`, `14.2 KB`, `1.2 MB`.
 pub fn size(b: usize) -> String {
     let f = b as f64;
@@ -213,6 +229,16 @@ mod tests {
 
     fn s(tick: u64, state: usize) -> Sample {
         Sample { tick, state_bytes: state, ..Default::default() }
+    }
+
+    #[test]
+    fn overlay_lines() {
+        let mut w = Watch::default();
+        assert!(overlay(&w).is_empty());
+        w.push(s(1, 2048));
+        assert_eq!(overlay(&w), ["mem state 2.0 KB  heap 0 B"]);
+        w.push(Sample { history_bytes: 1024, history_states: 2, ..s(2, 2048) });
+        assert_eq!(overlay(&w), ["mem state 2.0 KB  heap 0 B  history 1.0 KB"]);
     }
 
     #[test]

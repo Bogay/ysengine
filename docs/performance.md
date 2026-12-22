@@ -568,8 +568,8 @@ memory the same way, with the desktop's code
 ([crates/gay-ys-host/src/memory.rs](../crates/gay-ys-host/src/memory.rs)) and its report has the
 same `memory` section, with `runtime: "ysc (browser)"`. Two numbers differ: **heap** is the page's
 wasm memory, which every runtime on the page shares (the editor's and each hosted game's), and
-**history** is always 0, as the browser keeps no time-travel history. There is no F1 overlay in the
-browser.
+**history** is always 0, as the browser keeps no time-travel history. F1 shows
+the page's numbers over the game, without a history: `mem state 2.8 MB  heap 39.1 MB`.
 
 ### For agents: the `memory` section
 
@@ -608,7 +608,7 @@ affected.
 
 It shows up in four places:
 
-- **F1** in a `run` window: a `gpu` line under the tick time, a moving average.
+- **F1** in a `run` window or the browser: a `gpu` line under the tick time, a moving average.
   `not timed` means the adapter has no timestamp queries.
 - **`--profile`**: `run --profile` and `shot --profile` end with
   `gpu: 0.412 ms per frame over 812 frames drawn` (`shot` only draws the frames it

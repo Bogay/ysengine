@@ -20,6 +20,7 @@ import { loadEngine, loadedEngine } from './wasm.js';
 import { fallbackRasterizer, fallbackStyle } from './fallback-font.js';
 import { feedCanvases, rememberWebGpuLost } from './gpu.js';
 import { Desk, MAIN as MAIN_WINDOW } from './desk.js';
+import { PerfOverlay } from './perf.js';
 
 /** Is fx a `source` effect (#490)? `{source: NAME, ...}`, or `{source: null,
  *  close: ID}` (crates/gay-core/src/plugin_sources.rs is_effect). */
@@ -509,6 +510,7 @@ export class Game {
     this.lock = Promise.resolve();
     // frames: each kept tick's times (frameHistory(), docs/performance.md#spikes-each-ticks-time).
     this.stats = { lastMs: 0, frames: null };
+    this.perf = new PerfOverlay(this);   // the F1 overlay
     this.mem = null;          // the memory profiler's samples (memoryWatch())
     this.physics = null;      // the Rapier world, once the game uses physics
     this.physicsFx = [];      // physics effects not applied yet
@@ -2269,7 +2271,7 @@ export class Game {
     }
     if (typeof on === 'boolean') {
       await this.ys.profile(on);
-      if (this.ys.stateBytes) this.memoryWatch().set(on);
+      if (this.ys.stateBytes) this.memoryWatch().set((this.profiling = on) || this.perf.shown);
     }
     if (typeof trace === 'boolean' && this.ys.profileTrace) {
       this.profileTracing = !!(await this.ys.profileTrace(trace ? m.traceCalls() : 0)).data;
@@ -3136,6 +3138,7 @@ export class Game {
   }
 
   keyDown(e) {
+    if (this.perf.keyDown(e)) return true;   // the engine's own keys
     if (e.key === 'Enter' && e.altKey) {  // Alt+Enter toggles fullscreen, as on desktop
       if (!e.repeat) this.setFullscreen('toggle');
       return true;
@@ -3348,6 +3351,7 @@ export class Game {
     this.hosts.dirty = false;
     this.syncParticles();
     this.videos?.draw(this.renderer);
+    this.perf.draw();
     this.renderGpu();
   }
 

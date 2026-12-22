@@ -111,3 +111,25 @@ pub fn fixed<'a, N: Node<'a>, const K: usize>(v: Option<N>) -> Option<[f32; K]> 
     }
     (n == K).then_some(out)
 }
+
+/// Draw commands in a view, counting the ones inside groups.
+pub fn count_commands<'v, N: Node<'v>>(view: impl IntoIterator<Item = N>) -> usize {
+    view.into_iter()
+        .map(|c| match c.get("group").and_then(N::items) {
+            Some(g) => 1 + count_commands(g),
+            None => 1,
+        })
+        .sum()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn counts_grouped_commands() {
+        let v = vec![json!({"rect": [0, 0, 1, 1]}), json!({"group": [{"text": "a"}, {"group": [{"rect": [0, 0, 1, 1]}]}]})];
+        assert_eq!(count_commands(&v), 5);
+    }
+}

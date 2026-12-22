@@ -12,6 +12,8 @@ use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
 use std::sync::{Arc, Mutex};
+use crate::profiling::FrameHistory;
+use gay_ys_host::overlay::Shown;
 use wasm_bindgen::prelude::*;
 
 /// Files the page has fetched (None: it does not exist) and files the
@@ -420,6 +422,55 @@ impl Renderer {
     pub fn set_font_fallbacks(&mut self, json: &str) {
         let f: fonts::Fallbacks = serde_json::from_str(json).unwrap_or_default();
         self.gpu.set_font_fallbacks(&f);
+    }
+
+    /// Draw the F1 overlay over the next frames, until `hideOverlay`: the
+    /// numbers in `meter` at `now` (milliseconds), beside the view that is
+    /// shown (`packed_view`, or the JSON list `view`) at `tick`. `ui` is the size
+    /// of a font pixel in device pixels, `extra` more lines under the stats,
+    /// and the sizes are `render`'s.
+    #[allow(clippy::too_many_arguments)]
+    #[wasm_bindgen(js_name = showOverlay)]
+    pub fn show_overlay(
+        &mut self,
+        meter: &mut FrameHistory,
+        packed_view: Option<Vec<u8>>,
+        view: Option<String>,
+        width: u32,
+        height: u32,
+        target_width: u32,
+        target_height: u32,
+        tick: f64,
+        now: f64,
+        ui: f32,
+        paused: bool,
+        extra: Vec<String>,
+    ) {
+        let commands = match packed_view {
+            Some(p) => node::count_commands(packed::commands(&p)),
+            None => {
+                let list: Vec<Value> = view.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+                node::count_commands(&list)
+            }
+        };
+        let size = (width.max(1), height.max(1));
+        let scale = gpu::viewport((target_width.max(1), target_height.max(1)), size, self.gpu.scaling)[2] / size.0 as f32;
+        let shown = Shown {
+            tick: tick.max(0.0) as u64,
+            commands,
+            history: None,
+            extra,
+            paused,
+            cursor: None,
+            size: (size.0 as f32, size.1 as f32),
+            px: ui.max(1.0) / scale.max(0.01),
+        };
+        self.gpu.hud = meter.overlay(now, self.gpu.gpu_timing(), &shown);
+    }
+
+    #[wasm_bindgen(js_name = hideOverlay)]
+    pub fn hide_overlay(&mut self) {
+        self.gpu.hud.clear();
     }
 
     /// Answer `pick` effects (a JSON list of `{"pick" [x y] "tag" t}`)
