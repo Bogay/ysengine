@@ -1,12 +1,14 @@
-# ui-layout (`crates/gay-core/prelude/79-ui-layout.ys`)
+# ui-layout: panes, panels, tabs and scroll views
 
 Layout for the [ui](ui.md) widgets: helpers that cut a rect into rows and
 columns, split panes with draggable dividers, panels with title bars, tabs,
 scroll views, zoomed canvases (transforms) and a status bar. They use the same
-`ui` map as the widgets, with `ui-begin` / `ui-end` around them, and are just
-as pure: the scene editor is built from them, and so can a game's inventory or
+`ui` map as the widgets, with `ui-begin` / `ui-end` around them, and are as
+pure: the scene editor is built from them, and so can a game's inventory or
 options screen. The Layout page of `examples/games/widgets` uses all of them but
 transforms.
+The code is in
+[`crates/gay-core/prelude/79-ui-layout.ys`](../../crates/gay-core/prelude/79-ui-layout.ys).
 
 ```yaml
 defn update(s in):
@@ -40,7 +42,7 @@ These are plain functions of rects `[x y w h]`; they don't need the ui.
 | `ui-grid(r cols rows gap?)` | cells row by row; `cols` and `rows` are counts or size lists |
 | `ui-cut(r side n gap?)` | `[piece rest]`: `n` px cut off `"top"`, `"bottom"`, `"left"` or `"right"` |
 | `ui-inset(r pad)` | `r` shrunk by `pad`: a number, `[x y]` or `[left top right bottom]` |
-| `ui-center(r w h)` | a `w` x `h` rect centered in `r` |
+| `ui-center(r w h)` | a `w` x `h` rect centred in `r` |
 
 A size is px (`24`), a percent of the space (`"25%"`), or a share of what is
 left over (`"*"` is one share, `"2*"` two). `nil` is one share. `gap` is the
@@ -68,7 +70,7 @@ this frame with `ui-panes(ui id)` (or compute them with the pure
 | `"bar"` | 6 | divider thickness |
 | `"min"` / `"min-end"` | 32 / `"min"` | smallest first / second pane |
 | `"disabled"` | | a fixed divider |
-| `"color"` | | the divider's color |
+| `"color"` | | the divider's colour |
 
 Splits nest: split a pane again for a dock under the main view. Over a
 divider (or while dragging it) the ui asks for an `ew-resize` / `ns-resize`
@@ -88,7 +90,7 @@ the panel, so they are on top of it.
   `"change"` with the new open value. Store it and pass it back as `"open"`.
 - `"closable"`: an x button at the right that emits `"close"`.
 - `"bar"`: the title bar's height (the text height plus 12).
-- `"color"`: the body's color; `"font"` / `"size"` for the title.
+- `"color"`: the body's colour; `"font"` / `"size"` for the title.
 
 ## Tabs
 
@@ -115,7 +117,7 @@ is laid out in **content coordinates**, and the mouse is mapped the same way,
 so widgets inside work unchanged. `value` is the scroll offset `[x y]`; the
 view emits `"change"` with the new one.
 
-- `"content"`: the size `[w h]` of what you draw inside, or just a height
+- `"content"`: the size `[w h]` of what you draw inside, or a height alone
   (then the content is as wide as the view). It decides how far the view
   scrolls; `r`'s size when left out.
 - The wheel over the view scrolls it (shift-wheel or a sideways wheel scrolls
@@ -176,7 +178,7 @@ default). Pair it with [camera-pan-zoom](camera.md) or your own pan and zoom.
 ## Status bar
 
 `ui-status-bar(ui id r items opts?)` draws a strip with `items` (strings, or one
-string) from the left, the first in the text color and the rest dim, and
+string) from the left, the first in the text colour and the rest dim, and
 `opts` `"right"` strings against the right edge. `"gap"` (24) is the space
 between items; `"color"`, `"font"`, `"size"` as for the widgets.
 

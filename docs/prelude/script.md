@@ -1,9 +1,10 @@
-# script (`crates/gay-core/prelude/46-script.ys`)
+# script: scripts that belong to an entity
 
 Scripts that belong to an entity, the way other engines attach a script to a node. An
 entity names its script (`"script": "chaser"`); the script is code, declared once with
 `defscript`, with its props, the events it sends and its hooks in one place. Every tick,
 `scripts-step` runs each scripted entity's `step` hook.
+The code is in [`crates/gay-core/prelude/46-script.ys`](../../crates/gay-core/prelude/46-script.ys).
 
 The rule that makes it work: **a hook reads the state as it was when the step began, and
 returns only its own entity.** No hook sees what another hook did this tick, so the
@@ -196,7 +197,7 @@ pipeline =: tick-after(pipeline "scripts" vector("tweens" tick-tweens))
 pipeline =: tick-after(pipeline "tweens" vector("vfx" vfx-stage))
 ```
 
-## Notes
+## Saves, cost and seeds
 
 - The state holds only script names; the functions stay in code. So a script's state
   saves, replays and rolls back like the rest, and changing a hook needs no migration.

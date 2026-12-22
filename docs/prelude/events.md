@@ -1,9 +1,10 @@
-# events (`crates/gay-core/prelude/41-events.ys`)
+# events: a queue of named events, run by handlers
 
 A queue of named events in the game state, and one call that hands each event to its
 handler. Use it when one part of the game needs to tell another that something
 happened ("the player was hit", "the door opened", "the tween landed") without the two
 knowing about each other.
+The code is in [`crates/gay-core/prelude/41-events.ys`](../../crates/gay-core/prelude/41-events.ys).
 
 The queue is plain data under `"events"` (a vector of maps, each with a `"name"`), so it
 saves, replays and rolls back with the rest of the state. Handlers are functions in your

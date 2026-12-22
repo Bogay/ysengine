@@ -1,7 +1,8 @@
-# timer (`crates/gay-core/prelude/40-timer.ys`)
+# timer: countdowns and cooldowns
 
 Countdowns and cooldowns kept in the game state, so they replay and save like
 everything else. Timers live under the `"timers"` key, by name.
+The code is in [`crates/gay-core/prelude/40-timer.ys`](../../crates/gay-core/prelude/40-timer.ys).
 
 Call `timers-tick` once at the top of `update`. Its `dt` is whatever unit you
 start timers in: `input.dt` for seconds in real-time games, or `1` per turn

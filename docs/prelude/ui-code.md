@@ -1,7 +1,8 @@
-# ui-code (`crates/gay-core/prelude/79-ui-code.ys`)
+# ui-code: syntax colours for text areas
 
-Syntax colours for [ui-text-area](ui-fields.md#text-area). Give the area a
-`"syntax"` option and it colours the lines in view, one line at a time:
+Syntax colours for [ui-text-area](ui-fields.md#text-area). The code is in
+[`crates/gay-core/prelude/79-ui-code.ys`](../../crates/gay-core/prelude/79-ui-code.ys). Give the
+area a `"syntax"` option and it colours the lines in view, one line at a time:
 
 ```yaml
 ui =: ui-text-area(ui "code" [0 0 640 360] s.code {"font" "mono" "syntax" "ys"})

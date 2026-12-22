@@ -1,4 +1,4 @@
-# tween (`crates/gay-core/prelude/74-tween.ys`)
+# tween: one-line tweens of fields and values
 
 One-line tweens: "move this entity's field to that value over this long",
 decided while the game runs. Slide a door open, pop a score, fade a banner
@@ -6,6 +6,7 @@ in, shake it when it lands, slide it out again. Running tweens live in
 `s["tweens"]` as plain data, so they save, replay, show in the state
 inspector and come out the same on every machine. `examples/games/juice` moves its
 HUD with them.
+The code is in [`crates/gay-core/prelude/74-tween.ys`](../../crates/gay-core/prelude/74-tween.ys).
 
 ```yaml
 # slide the door up over 0.4 s
@@ -162,7 +163,7 @@ Tweens are plain arithmetic and the `det-*` eases, driven by the `dt` you
 pass, so the same steps give the same state on every machine, in replays and
 online. Pass `in.dt` (or a fixed step); never a wall-clock time.
 
-## Not here yet
+## Limits
 
 - No tweening of physics bodies (see above).
 - No custom curves (Bézier handles); use the ease names.

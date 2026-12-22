@@ -1,8 +1,9 @@
-# geom (`crates/gay-core/prelude/21-geom.ys`)
+# geom: segments, rays and polygons
 
 2D geometry beyond the [collide](collide.md) module's rects and circles: segments,
 rays and polygons, for laser beams, line of sight, triggers that aren't boxes and
 pushing shapes apart.
+The code is in [`crates/gay-core/prelude/21-geom.ys`](../../crates/gay-core/prelude/21-geom.ys).
 
 | Shape   | Written as |
 | ------- | ---------- |

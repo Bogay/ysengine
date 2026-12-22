@@ -103,7 +103,7 @@ defn view(s): scene-draw(s)          # each entity posed by its clip
 
 A game without scene files can call the timeline module directly:
 `tl-apply(entity clip t)` poses an entity and `tl-events(clip t0 t1)` gives the
-events between two times ([timeline](prelude/timeline.md#using-it-in-a-game)).
+events between two times ([timeline](prelude/timeline.md#playing-clips-in-a-game)).
 
 Motion that the game decides while it runs (slide to where the player
 clicked, pop the counter that just changed) is a tween instead:

@@ -1,4 +1,4 @@
-# camera (`crates/gay-core/prelude/73-camera.ys`)
+# camera: a 2D camera that follows a target
 
 A 2D camera that follows a target, waits inside a dead zone, keeps the view
 inside the level, shakes and snaps to whole pixels. It is the same camera map
@@ -7,6 +7,7 @@ inside the level, shakes and snaps to whole pixels. It is the same camera map
 this module adds the settings and the step. Everything is pure and
 deterministic (the shake noise comes from the camera's own clock), so the same
 steps give the same camera in replays and online games. `examples/games/maze` shows it.
+The code is in [`crates/gay-core/prelude/73-camera.ys`](../../crates/gay-core/prelude/73-camera.ys).
 
 ## The camera map
 

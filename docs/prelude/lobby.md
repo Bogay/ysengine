@@ -1,4 +1,4 @@
-# lobby (`crates/gay-core/prelude/86-lobby.ys`)
+# lobby: the relay's room browser
 
 The relay's room browser. A game started with a relay but no room
 (`gay run --relay ws://host:7878`, `play.html?relay=...`, or `relay:` in
@@ -6,6 +6,7 @@ The relay's room browser. A game started with a relay but no room
 and joins or opens one. When the room fills, the engine restarts the game online
 (see [the lobby](../multiplayer.md#the-lobby) for what the engine does and the
 messages it sends).
+The code is in [`crates/gay-core/prelude/86-lobby.ys`](../../crates/gay-core/prelude/86-lobby.ys).
 
 The game sees the lobby as `env.lobby` in `init` and `input.lobby` in `update`:
 

@@ -1,8 +1,9 @@
-# noise (`crates/gay-core/prelude/26-noise.ys`)
+# noise: smooth random values
 
 Smooth random values: the same seed and point always give the same value, nearby points
 give nearby values, and from a distance it looks random. Use it for terrain heights,
 caves, clouds, wind, a wobbling flame or a camera that drifts. Values are in -1..1.
+The code is in [`crates/gay-core/prelude/26-noise.ys`](../../crates/gay-core/prelude/26-noise.ys).
 
 It is gradient (Perlin-style) noise built on integer hashing and plain arithmetic, so the
 desktop and the browser give the same bits, and a level made from a seed is the same for

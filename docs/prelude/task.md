@@ -1,9 +1,10 @@
-# task (`crates/gay-core/prelude/81-task.ys`)
+# task: step lists that wait across ticks
 
 Step lists that wait across ticks: wait a second, send a request and wait
 for its answer, wait for a key, then go on. YAMLScript has no async/await;
 a task is the engine's way to write "do this, then wait, then that" as one
 list instead of a hand-made state machine.
+The code is in [`crates/gay-core/prelude/81-task.ys`](../../crates/gay-core/prelude/81-task.ys).
 
 It works much like a promise chain, but the task is plain data in the state
 (`s["tasks"]`: the steps and where each task is). So a task saves, hot

@@ -1,4 +1,4 @@
-# ui lists (`crates/gay-core/prelude/79-ui-lists.ys`)
+# ui-lists: lists, popups, drag and drop and undo
 
 Collections, popups and editing helpers for the [ui](ui.md) module: lists with
 multi-select, trees, thumbnail grids, context menus, modal dialogs, tooltips,
@@ -6,6 +6,8 @@ toasts, drag and drop between widgets, an undo history and keyboard shortcut
 tables. Everything works like the widgets in `78-ui.ys`: immediate mode, pure,
 the `ui` map carries the state, and every widget is
 `(ui id rect value opts) -> ui`. `examples/games/outliner` uses all of it.
+The code is in
+[`crates/gay-core/prelude/79-ui-lists.ys`](../../crates/gay-core/prelude/79-ui-lists.ys).
 
 ## Lists, trees and grids
 

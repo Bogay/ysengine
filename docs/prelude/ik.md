@@ -1,10 +1,11 @@
-# ik (`crates/gay-core/prelude/47-ik.ys`)
+# ik: point arms, legs and tails at a target
 
 Inverse kinematics in 2D: say where the end of an arm, a leg, a tail or a crane
 should be, and get the angles of its bones. Two-bone IK solves an arm or a leg
 exactly, with the elbow or knee on the side you pick; FABRIK moves a longer chain.
 `scene-ik` poses [parent and child entities](scene.md#parent-and-child-entities)
 with either, so a rig made in a scene or a prefab reaches for the mouse in one line.
+The code is in [`crates/gay-core/prelude/47-ik.ys`](../../crates/gay-core/prelude/47-ik.ys).
 
 Angles are radians, 0 along +x and growing clockwise on screen (y grows down), the
 same as `rot`. The module uses only arithmetic, `sqrt` and [det](det.md) trig, so

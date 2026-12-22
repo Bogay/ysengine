@@ -1,7 +1,8 @@
-# fmt (`crates/gay-core/prelude/16-fmt.ys`)
+# fmt: numbers and times as text
 
 Numbers and times as text, for HUDs, menus and score screens. They use plain arithmetic
 rather than `format`, so the same number gives the same text on every machine.
+The code is in [`crates/gay-core/prelude/16-fmt.ys`](../../crates/gay-core/prelude/16-fmt.ys).
 
 ```yaml
 defn hud(s)::

@@ -1,7 +1,8 @@
-# fs (`crates/gay-core/prelude/87-fs.ys`)
+# fs: list, read and write files
 
 List, read and write files: for tools like the scene editor, and for games that
 keep their own files (a level editor inside the game, a settings file).
+The code is in [`crates/gay-core/prelude/87-fs.ys`](../../crates/gay-core/prelude/87-fs.ys).
 
 A game returns an `fs` effect with an `id`, and the **next** update's input
 answers it in `input.fs`, keyed by that id:
@@ -61,11 +62,11 @@ answer an error, and only `user://` paths take them. Reads work everywhere.
 ### The engine's own files: `engine://`
 
 `engine://notices.yaml` is the engine's list of third-party software and
-licenses (what `gay licenses --yaml` prints), for a credits screen. It
+licences (what `gay licenses --yaml` prints), for a credits screen. It
 is built into the engine, so a `read` works in `run`, `replay`, `shot`, bundles
 and the browser alike, with `"as" "yaml"` giving the data
 (`{"native" {"crates" [{"name" "version" "license" "repository" "files"}] "texts" [{"id" "text"}] "other" [...]} "web" {...}}`;
-a crate's `files` name its license texts by `text` id; `"engine"` is GAY
+a crate's `files` name its licence texts by `text` id; `"engine"` is GAY
 Engine's own name, version, licence and LICENSE text, and `"plugins"` the native
 plugins compiled in) or as text. The [credits package](../plugins/credits.md)
 draws it as a credits screen.
@@ -305,7 +306,7 @@ order (a JSON file's own order is not kept).
   it isn't there). `fs-bytes-base64(bytes)` and `fs-base64-bytes(text)` turn bytes into base64 and back. `fs-changed(in id)` is a watch's changed paths, and `fs-cancelled?(in id)` says
   whether the player closed a dialog without choosing.
 
-## Notes
+## Replays, tests and online games
 
 - `input.fs` is part of the input, so `--record` writes the answers and `replay`
   and `shot` play them back instead of touching the files again. When they meet a

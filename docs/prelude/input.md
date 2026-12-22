@@ -1,9 +1,10 @@
-# input actions (`crates/gay-core/prelude/30-input.ys`)
+# input: actions instead of keys
 
 Name what the player does (`"jump"`, `"left"`) instead of which key they press,
 and keep the keys for each action in a binding map. Bindings are plain data, so
 a game can keep them in its state, read them from `config()`, and change them
 while it runs (a key-remapping menu, or the browser REPL).
+The code is in [`crates/gay-core/prelude/30-input.ys`](../../crates/gay-core/prelude/30-input.ys).
 
 ```yaml
 binds =:: {"jump": ["space", "z"], "left": ["left", "a"], "right": ["right", "d"]}

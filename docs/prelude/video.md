@@ -1,8 +1,9 @@
-# video (`crates/gay-core/prelude/83-video.ys`)
+# video: playing videos
 
 Builders for the `video` effect, readers of `input.videos`, and a helper that
 draws a video. Videos need the video plugin (`requires: [video]`); see
 [video.md](../video.md) for the files, the clock and the builds.
+The code is in [`crates/gay-core/prelude/83-video.ys`](../../crates/gay-core/prelude/83-video.ys).
 
 ```yaml
 defn update(s in):

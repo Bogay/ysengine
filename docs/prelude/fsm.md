@@ -1,6 +1,8 @@
-# fsm (`crates/gay-core/prelude/42-fsm.ys`)
+# fsm: state machines kept as plain data
 
-State machines kept as plain data. A machine is a small map:
+State machines kept as plain data. The code is in
+[`crates/gay-core/prelude/42-fsm.ys`](../../crates/gay-core/prelude/42-fsm.ys). A machine is a small
+map:
 
 ```yaml
 {"state" "air" "prev" "idle" "t" 0.25 "entered" false}
@@ -53,7 +55,7 @@ defn player-step(p in):
 ```
 
 An event with no transition from the current state does nothing, so `"jump"` while in
-the air is simply ignored. `examples/games/snake` keeps its play / over mode this way.
+the air is ignored. `examples/games/snake` keeps its play / over mode this way.
 
 | Function | What it does |
 |---|---|

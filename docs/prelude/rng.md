@@ -1,8 +1,9 @@
-# rng (`crates/gay-core/prelude/25-rng.ys`)
+# rng: dice, picks and shuffles
 
-Random helpers built on `roll` (in [core](core.md)). Each takes the state and
-returns `[value new-state]`, using and advancing `state.seed` the same way
-`roll` does. Put a seed in the state in `init`, and keep the returned state:
+Random helpers built on `roll` (in [core](core.md)). The code is in
+[`crates/gay-core/prelude/25-rng.ys`](../../crates/gay-core/prelude/25-rng.ys). Each takes the state
+and returns `[value new-state]`, using and advancing `state.seed` the same way `roll` does. Put a
+seed in the state in `init`, and keep the returned state:
 
 ```yaml
 defn spawn(s):

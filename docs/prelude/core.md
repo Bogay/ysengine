@@ -1,4 +1,8 @@
-# core (`crates/gay-core/prelude/00-core.ys`)
+# core: effects, dice and the basics every game uses
+
+The functions every game leans on: returning effects with a state, dice, overlap tests and reading
+JSON and YAML. The code is in
+[`crates/gay-core/prelude/00-core.ys`](../../crates/gay-core/prelude/00-core.ys).
 
 - `fx(state effect...)`: return effects with the new state. `state` may itself be an fx
   result: then the new effects go after its own, so a helper that returns `fx(...)` can be

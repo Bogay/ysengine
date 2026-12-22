@@ -1,10 +1,11 @@
-# curve (`crates/gay-core/prelude/23-curve.ys`)
+# curve: Bézier and Catmull-Rom curves
 
 Smooth paths for things that move along a curve: moving platforms, enemy waves in a
 shooter, a camera on rails, a car on a track. A curve becomes a list of points once,
 then is baked so you can ask for the point at any distance along it, or walk it with
 `path-follow`. Points are `[x y]` pairs, and everything is plain arithmetic (angles come
 from `det-atan2`), so the same curve gives the same bits everywhere.
+The code is in [`crates/gay-core/prelude/23-curve.ys`](../../crates/gay-core/prelude/23-curve.ys).
 
 ## Making points
 

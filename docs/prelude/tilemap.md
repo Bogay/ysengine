@@ -1,4 +1,4 @@
-# tilemap (`crates/gay-core/prelude/65-tilemap.ys`, `crates/gay-core/prelude/67-path.ys`)
+# tilemap: tile grids, collision and paths
 
 Tile grids: read them from text, look up and change cells, convert between
 world pixels and cells, collide a moving rect with solid tiles, and find
@@ -7,6 +7,9 @@ on any grid or waypoint graph, and move along a path. Draw a grid with the
 `tilemap` draw command (see [Tilemaps](../drawing.md#tilemaps)), which `tilemap-view` builds for you.
 For edge and corner tiles picked from a cell's neighbours (autotiling), see
 [terrain](terrain.md).
+The code is in
+[`crates/gay-core/prelude/65-tilemap.ys`](../../crates/gay-core/prelude/65-tilemap.ys) and
+[`crates/gay-core/prelude/67-path.ys`](../../crates/gay-core/prelude/67-path.ys).
 
 A **grid** is a vector of rows, each a vector of tile values. A tile value can
 be anything: a character like `"#"`, a sheet index, a region name. A **cell**
@@ -56,7 +59,7 @@ defn init(env):
 - `world-to-cell(x y size [origin])`: the cell containing a point (floors, so
   negative positions land in negative cells).
 - `cell-to-world(cx cy size [origin])`: a cell's top-left corner, as `[x y]`.
-- `cell-center(cx cy size [origin])`: a cell's center.
+- `cell-center(cx cy size [origin])`: a cell's centre.
 
 ```yaml
 # A layer drawn at x 100, y 40 with 16 px cells.

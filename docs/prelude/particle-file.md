@@ -1,9 +1,11 @@
-# particle file (`crates/gay-core/prelude/56-particle-file.ys`)
+# particle-file: particle systems as files
 
 Particle systems as files: `particles/<name>.yaml` in the game folder. A system
 is built like Unity's VFX Graph or Unreal's Niagara, without the node graph:
 **stages**, each an ordered list of **blocks**. Read it top to bottom as "how
 many, where they start, what happens to them, how they look".
+The code is in
+[`crates/gay-core/prelude/56-particle-file.ys`](../../crates/gay-core/prelude/56-particle-file.ys).
 
 This page is the file format, its checks and how a view draws a system with
 `{particles ...}`. Every particle is worked out from its age (closed form, in
@@ -227,7 +229,7 @@ false), `duration` into `for`, `area` into a `position` box, `angle`/`spread`/
 colour stops into `size-over-life` (on an init size of 1) and
 `color-over-life`, `shape` (or `sprite`, with `blend`) into `output`, `max` into `capacity`. Position and
 seed come from where and how an effect plays, so `x`, `y` and `seed` are left
-out. The editor will save the stage form.
+out. The editor saves the stage form.
 
 ## Drawing a system
 
