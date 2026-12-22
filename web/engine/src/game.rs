@@ -240,7 +240,14 @@ pub struct WebGame {
     http: Outbox,
     secrets: Secrets,
     live: bool,
+    /// States a host asked to keep (`game` `keep`): name -> (id in YS, tick,
+    /// physics), as the desktop's hosted game keeps them (crates/gay/src/host.rs).
+    kept: BTreeMap<String, (u64, u64, gay_physics::Physics)>,
 }
+
+/// Kept states live in YS under ids from here up, apart from the
+/// time-travel history's (crates/gay/src/host.rs KEEP_IDS).
+const KEEP_IDS: u64 = 1 << 40;
 
 fn parse(what: &str, json: &str) -> Result<Value, JsError> {
     serde_json::from_str(json).map_err(|e| JsError::new(&format!("{what}: {e}")))
@@ -251,7 +258,13 @@ impl WebGame {
     /// Open the game in `files` and run its init. `saves` is the save slots
     /// it starts with, as JSON text (`{"slot": data}`; "" for none).
     /// A game whose code fails to load still opens: [`WebGame::error`] says why.
-    pub fn open(files: WebFiles, seed: f64, saves: &str) -> Result<WebGame, JsError> {
+    /// `overrides` (JSON text, or none) is what a host gave in place of the
+    /// game's scene files: `{"scenes": {...}, "prefabs": {...}}`.
+    pub fn open(files: WebFiles, seed: f64, saves: &str, overrides: Option<String>) -> Result<WebGame, JsError> {
+        let overrides = match overrides.as_deref() {
+            None | Some("") => Value::Null,
+            Some(o) => parse("overrides", o)?,
+        };
         let slots = match saves {
             "" => Map::new(),
             s => match parse("saves", s)? {
@@ -265,9 +278,9 @@ impl WebGame {
         let saved = Saved::default();
         let http = Outbox::default();
         let page = Page { files: files.files, now: now.clone(), saved: saved.clone(), http: http.clone() };
-        let game = Game::open_on(Box::new(page), Path::new(ROOT), seed as u64, Saves::memory(slots), Value::Null, Value::Null)
+        let game = Game::open_on(Box::new(page), Path::new(ROOT), seed as u64, Saves::memory(slots), Value::Null, overrides)
             .map_err(|e| JsError::new(&format!("{e:#}")))?;
-        Ok(WebGame { game, now, saved, http, secrets: Secrets::default(), live: false })
+        Ok(WebGame { game, now, saved, http, secrets: Secrets::default(), live: false, kept: BTreeMap::new() })
     }
 
     /// The page's clock, in milliseconds (`performance.now()`), for what the
@@ -320,6 +333,74 @@ impl WebGame {
         self.game.start();
     }
 
+    /// What a host gives in place of the game's scene files from now on
+    /// (JSON text, as [`WebGame::open`]'s `overrides`): the next
+    /// [`WebGame::restart`] starts from them.
+    #[wasm_bindgen(js_name = setOverrides)]
+    pub fn set_overrides(&mut self, overrides: &str) -> Result<(), JsError> {
+        self.game.scene_overrides = parse("overrides", overrides)?;
+        Ok(())
+    }
+
+    /// How long one update (or a restart's init) may run, in ms: a hosted
+    /// game's `time-limit`.
+    #[wasm_bindgen(js_name = setTimeLimit)]
+    pub fn set_time_limit(&mut self, ms: f64) {
+        self.game.set_time_limit(ms);
+    }
+
+    /// The parts of the state at `paths` (JSON text, `{name: path}`), as JSON text.
+    #[wasm_bindgen(js_name = statePaths)]
+    pub fn state_paths(&mut self, paths: &str) -> Result<String, JsError> {
+        Ok(self.game.state_paths(&parse("paths", paths)?).to_string())
+    }
+
+    /// Replace the game's state (JSON text) and draw it. An error stops the game.
+    #[wasm_bindgen(js_name = setState)]
+    pub fn set_state(&mut self, state: &str) -> Result<(), JsError> {
+        let state = parse("state", state)?;
+        if let Err(e) = self.game.set_state(&state) {
+            self.game.error = Some(e.0);
+        }
+        Ok(())
+    }
+
+    /// The Console: run `code` in the game's runtime with `S` bound to its
+    /// state, or with `set` make its value the state. As JSON text:
+    /// `{"value": v}` or `{"error": msg}`.
+    pub fn console(&mut self, code: &str, set: bool) -> String {
+        match self.game.console(code, set) {
+            Ok(v) => serde_json::json!({ "value": v }),
+            Err(e) => serde_json::json!({ "error": e }),
+        }
+        .to_string()
+    }
+
+    /// Keep the state as `name` (again: in its place), with the tick and the
+    /// physics world. Why not, when it can't be kept.
+    pub fn keep(&mut self, name: &str) -> Option<String> {
+        let id = self.kept.get(name).map_or(KEEP_IDS + self.kept.len() as u64 + 1, |k| k.0);
+        match self.game.keep_as(id) {
+            Ok(()) => {
+                self.kept.insert(name.to_string(), (id, self.game.tick, self.game.physics.clone()));
+                None
+            }
+            Err(e) => Some(e.0),
+        }
+    }
+
+    /// Go back to the state kept as `name`; false when nothing is.
+    pub fn recall(&mut self, name: &str) -> bool {
+        match self.kept.get(name) {
+            Some((id, tick, physics)) => {
+                self.game.recall(*id, *tick, physics.clone());
+                self.game.clear_history();
+                true
+            }
+            None => false,
+        }
+    }
+
     /// The view's draw commands, packed for the renderer
     /// (crates/gay-render/src/packed.rs), as the YS runtime's `takeView` hands them over.
     #[wasm_bindgen(js_name = viewPacked)]
@@ -330,6 +411,12 @@ impl WebGame {
             View::Json(v) => gay_ys_host::pack::pack(&gay_ys::value::from_json(&Value::Array(v.clone())), &mut out),
         }
         out
+    }
+
+    /// The view's draw commands as JSON text: what a host's viewport draws of
+    /// a hosted game (the renderer's `setHosted`).
+    pub fn view(&self) -> String {
+        Value::Array(self.game.view.to_json()).to_string()
     }
 
     /// The game's shaders, as JSON text, for the renderer's `setShaders`.

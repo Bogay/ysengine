@@ -42,6 +42,8 @@ gay-dsp = { path = "../../crates/gay-dsp" }
 # The game core (crates/gay-core): config `requires:`, the fs checks, packs and
 # the source effect's engine, as on the desktop.
 gay-core = { path = "../../crates/gay-core" }
+# The physics world a kept state holds (game.rs `keep`); gay-core already builds it.
+gay-physics = { path = "../../crates/gay-physics" }
 # With the video plugin, so `requires: [video]` holds: the page plays the
 # videos itself (web/video.js), and the plugin decodes nothing here.
 gay-ys-host = { path = "../../crates/gay-ys-host", features = ["video"] }

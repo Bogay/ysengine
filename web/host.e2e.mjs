@@ -13,6 +13,9 @@
 //   - host-eval runs YS in the hosted game (S is its state; "set" replaces
 //     it), and its log lines come back as host-logs-of;
 //   - host-step's input: the first update gets it, the rest hold its keys.
+//   - host-keep and host-recall: the state and tick go back to the kept ones.
+// `node web/host.e2e.mjs core` runs it all on play.html?core=1, where the
+// hosting game and each hosted game run on the game core (web/core-game.js).
 // It writes its games under examples/games/zzh-*/ and removes them after.
 // Needs web/engine/pkg and web/physics/pkg (scripts/build-web.sh).
 import { spawn } from 'node:child_process';
@@ -38,6 +41,7 @@ const hosting = (name, init, update = '') => {
   fs.writeFileSync(`${d}/main.ys`, `defn init(env):\n  fx({} ${init} host-play("b"))\n\ndefn update(s in):\n  ${update || 's'}\n\ndefn view(s):\n  vector:\n    hash-map("rect" [0 0 10 10] "color" "#fff")\n`);
   return d;
 };
+const CORE = process.argv.includes('core');
 const made = [];
 let failed = 0;
 const check = (what, ok, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: ${detail}`}`); };
@@ -75,6 +79,18 @@ made.push(hosting('zzh-msg', `host-open("b" "echo" hash-map("files" ${ysFiles({ 
   fs.writeFileSync(`${d}/main.ys`, `defn init(env):\n  fx({} host-open("b" "c" hash-map("files" ${ysFiles({ 'main.ys': child })})) host-step("b" 3 {"keys" {"z" true} "pressed" {"z" true}}))\n\ndefn update(s in): s\n\ndefn view(s):\n  vector()\n`);
   made.push(d);
 }
+{
+  // Keep at t 20, recall at t 40, and note its tick and state after each.
+  const d = `${root}examples/games/zzh-keep`;
+  fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(`${d}/main.ys`, `defn init(env):\n  fx({} host-open("b" "c" hash-map("files" ${ysFiles(good)})) host-step("b" 3))\n\n` +
+    'defn ask(t):\n  cond:\n    (t == 20): vector(host-keep("b" "here") host-step("b" 4) host-state("b"))\n    (t == 40): vector(host-recall("b" "here") host-state("b"))\n' +
+    '    (t == 60): vector(host-recall("b" "nowhere") host-step("b" 1) host-state("b"))\n    else: vector()\n\n' +
+    'defn update(s in):\n  t =: get(s "t" 0)\n  a =: host-state-of(in "b")\n' +
+    '  s2 =: assoc(s "t" (t + 1) "seen" if(a conj(get(s "seen" []) [host-tick(in "b") get(a "n")]) get(s "seen" [])))\n' +
+    '  =>: apply(fx s2 ask(t))\n\ndefn view(s):\n  vector()\n');
+  made.push(d);
+}
 made.push(hosting('zzh-old', 'host-open("b" "examples/games/tumble")'));
 made.push(hosting('zzh-out', 'host-open("b" "../../../../etc")'));
 made.push(hosting('zzh-rootp', 'host-open("b" "root://games/tumble")'));
@@ -86,7 +102,7 @@ try {
     const p = await b.newPage();
     const logs = [];
     p.on('console', (m) => logs.push(m.text()));
-    await p.goto(`${base}play.html#${name}`);
+    await p.goto(`${base}play.html${CORE ? '?core=1' : ''}#${name}`);
     await p.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
     return [p, logs];
   };
@@ -104,6 +120,8 @@ try {
     const [p] = await open('zzh-mem');
     const ok = await until(p, 'b', 'h.tick >= 10');
     check('files in memory: runs with no folder', ok, JSON.stringify(await hostOf(p, 'b')));
+    const on = await p.evaluate(() => [!!window.game.core, !!window.game.hosts.games.get('b').game?.core]);
+    check(`the hosting game and the hosted game run on ${CORE ? 'the game core' : 'engine.js'}`, on[0] === CORE && on[1] === CORE, JSON.stringify(on));
     await p.close();
   }
   {
@@ -152,6 +170,17 @@ try {
     check('eval: S is the state', JSON.stringify(st?.evals?.[0]) === '{"n":1,"value":42}', JSON.stringify(st?.evals));
     check('eval: set replaces it', JSON.stringify(st?.evals?.[2]) === '{"n":3,"value":47}', JSON.stringify(st?.evals));
     check('logs: its log lines come back', st?.logs > 0, JSON.stringify(st?.logs));
+    await p.close();
+  }
+  {
+    const [p, logs] = await open('zzh-keep');
+    let st;
+    for (let t = Date.now(); Date.now() - t < 60000; await new Promise((r) => setTimeout(r, 200))) {
+      st = await p.evaluate(async () => await window.game.getState());
+      if (st?.seen?.length >= 3) break;
+    }
+    check('keep and recall: the tick and state go back to the kept ones', JSON.stringify(st?.seen) === '[[7,7],[3,3],[4,4]]', JSON.stringify(st?.seen));
+    check('recall of a name nothing was kept as says so', logs.some((l) => /recall: nothing kept as "nowhere"/.test(l)), logs.filter((l) => /host/.test(l)).join('|'));
     await p.close();
   }
   {

@@ -20,8 +20,8 @@
 // secrets the core's requests use (secrets.js).
 //
 // A game that hosts other games (`game` effects, `viewport`) does so through
-// host.js, as before: the hosting game runs on the core, and each hosted game
-// is still an engine.js game of its own.
+// host.js, as before, and each hosted game is a core game of its own
+// (`hosted`): a headless CoreGame that host.js steps on the input it routes.
 //
 // Not on the core yet, so not in this mode: packs over http,
 // online play, hot reload that keeps the state, and the dev tools that ask
@@ -46,25 +46,82 @@ export function coreReads(path) {
  *  the page's `effect` must not see them. */
 const NOT_THE_PAGES = ['physics', 'locale', 'pick', 'fs', 'load', 'http', 'source', 'video', 'notify', 'secret', 'game', 'pack-forget', 'to-host'];
 
+/** What host.js asks of a hosted game's YS runtime (engine.js games have one
+ *  each), for a game whose runtime is inside its core. The debugger and the
+ *  profiler are not here: their requests answer that they need the runtime. */
+function coreRuntime(game) {
+  return {
+    setCallLimit: async (ms) => { game.timeLimit = ms; game.core?.setTimeLimit(ms); },
+    debugPaused: () => false,
+    debugState: async () => ({ data: null }),
+    stop: () => { game.hasState = false; game.core?.free(); game.core = null; },
+  };
+}
+
 export class CoreGame extends Game {
-  /** The game's files the core reads, path -> bytes (game/files.json lists
-   *  them: serve.py and `gay bundle --web` write it). */
+  /** Without `ys` it is a hosted game (host.js): the core has its runtime. */
+  constructor(opts) {
+    super(opts);
+    if (!opts.ys) this.ys = coreRuntime(this);
+  }
+
+  /** A game this one hosts, for host.js: a core game too. `opts` are
+   *  engine.js Game's, without a YS runtime. */
+  hosted(opts) {
+    const g = new CoreGame({ ...opts, ys: null });
+    g.hostFiles = () => this.filesUnder(opts.gameUrl);
+    return g;
+  }
+
+  /** The files under the folder at `url` among this game's, by their paths
+   *  from there; null when the folder is not in the game's. A web export
+   *  lists a hosted game's files only in the hosting game's files.json. */
+  filesUnder(url) {
+    const [dir, base] = [String(url), String(this.gameUrl)];
+    if (!dir.startsWith(base) || dir === base) return null;
+    const under = decodeURIComponent(dir.slice(base.length));
+    const out = new Map();
+    for (const [path, bytes] of this.coreFiles ?? []) if (path.startsWith(under)) out.set(path.slice(under.length), bytes);
+    return out.size ? out : null;
+  }
+
   async init() {
     await super.init();
     // The core keeps the requests: the page's own queue (http.js Http) only
     // lends its picture keeper, and the run loop asks the core what waits.
     this.http.waiting = () => !!this.core && !this.error && this.core.httpWaiting();
     this.http.answer = () => {};
+  }
+
+  /** The game's files the core reads, path -> bytes (game/files.json lists
+   *  them: serve.py and `gay bundle --web` write it), with engine.js's own
+   *  sources. A hosted game's files in memory (the open effect's `files`, a
+   *  studio's edits, a game package) lie over the folder's, which need not
+   *  be there then. */
+  async loadSources() {
+    await super.loadSources();
     /** @type {Map<string, Uint8Array>} */
-    this.coreFiles = new Map();
+    const files = new Map();
+    const mem = { ...this.overlay, ...this.memFiles };
     const r = await fetch(new URL('files.json', this.gameUrl), { cache: 'no-cache' });
-    if (!r.ok) throw new Error(`files.json: HTTP ${r.status} (the game core needs the list of the game's files)`);
-    const listed = (await r.json()).map(([path]) => path).filter(coreReads);
-    await Promise.all(listed.map(async (path) => {
-      const f = await fetch(new URL(path.split('/').map(encodeURIComponent).join('/'), this.gameUrl), { cache: 'no-cache' });
-      if (!f.ok) throw new Error(`${path}: HTTP ${f.status}`);
-      this.coreFiles.set(path, new Uint8Array(await f.arrayBuffer()));
+    if (r.ok) {
+      const listed = (await r.json()).map(([path]) => path).filter(coreReads);
+      await Promise.all(listed.map(async (path) => {
+        const f = await fetch(new URL(path.split('/').map(encodeURIComponent).join('/'), this.gameUrl), { cache: 'no-cache' });
+        if (!f.ok) throw new Error(`${path}: HTTP ${f.status}`);
+        files.set(path, new Uint8Array(await f.arrayBuffer()));
+      }));
+    } else if (r.status === 404 && this.hostFiles?.()) {
+      for (const [path, bytes] of this.hostFiles()) files.set(path, bytes);
+    } else if (!(r.status === 404 && Object.keys(mem).length)) {
+      throw new Error(`files.json: HTTP ${r.status} (the game core needs the list of the game's files)`);
+    }
+    // A game package's fonts come as blob: URLs.
+    await Promise.all([...(this.fileUrls ?? [])].filter(([path]) => coreReads(path)).map(async ([path, url]) => {
+      files.set(path, new Uint8Array(await (await fetch(url)).arrayBuffer()));
     }));
+    for (const [path, text] of Object.entries(mem)) if (typeof text === 'string') files.set(path, new TextEncoder().encode(text));
+    this.coreFiles = files;
   }
 
   /** Open the game on the core with `text` as its main.ys. The state is not
@@ -82,7 +139,8 @@ export class CoreGame extends Game {
     this.hasState = false;
     this.notes = () => { for (const line of JSON.parse(m.WebGame.takeNotes())) this.log(line); };
     try {
-      this.core = m.WebGame.open(files, this.seed ?? 1, JSON.stringify(this.saves()));
+      // A host's scenes in place of the files' (host.js setOverrides).
+      this.core = m.WebGame.open(files, this.seed ?? 1, JSON.stringify(this.saves()), this.sceneOverrides ? JSON.stringify(this.sceneOverrides) : undefined);
     } catch (e) {
       this.notes();
       this.error = String(e?.message ?? e);
@@ -91,6 +149,7 @@ export class CoreGame extends Game {
       return false;
     }
     this.core.setLive(!this.headless);
+    if (this.timeLimit) this.core.setTimeLimit(this.timeLimit);
     this.notes();
     this.stats.loadMs = performance.now() - t0;
     this.error = this.core.error() ?? null;
@@ -115,7 +174,9 @@ export class CoreGame extends Game {
     if (hdr) this.log(`config: ${hdr}`);
     const see = this.renderer?.setTransparent?.(this.config.transparent === true);
     if (see) this.log(`config: ${see}`);
-    if (this.nativeRes) this.layout();
+    if (this.headless) {
+      // A hosted game: its host's renderer draws it.
+    } else if (this.nativeRes) this.layout();
     else {
       this.canvas.width = this.logical().width;
       this.canvas.height = this.logical().height;
@@ -129,7 +190,7 @@ export class CoreGame extends Game {
   started() {
     this.hasState = true;
     this.tick = 0;
-    this.viewBytes = this.core.viewPacked();
+    this.takeView();
     this.keepSaved();
     this.sendHttp();
     this.syncSecrets();
@@ -141,12 +202,58 @@ export class CoreGame extends Game {
     for (const fx of JSON.parse(this.core.initWake())) this.schedule(fx);
   }
 
+  /** The view the core drew: packed for the page's renderer, or as a
+   *  hosted game's draw commands for its host's viewport (host.js hostedView). */
+  takeView() {
+    if (this.headless) this.view = JSON.parse(this.core.view());
+    else this.viewBytes = this.core.viewPacked();
+  }
+
   async startNow(seed = this.seed ?? 1) {
     if (!this.core) return;
+    if (this.sceneOverrides) this.core.setOverrides(JSON.stringify(this.sceneOverrides));
     this.core.restart(seed);
     this.error = this.core.error() ?? null;
     if (!this.error) this.started();
     this.render();
+  }
+
+  /** After the core changed the state outside an update: what the page shows of it. */
+  changed() {
+    this.notes();
+    this.error = this.core.error() ?? null;
+    this.tick = this.core.tick();
+    this.takeView();
+  }
+
+  async getStatePaths(paths) {
+    return this.core && this.hasState ? JSON.parse(this.core.statePaths(JSON.stringify(paths ?? null))) : null;
+  }
+
+  /** Replace the state (a host's `set-state`). */
+  setState(state) {
+    this.core.setState(JSON.stringify(state ?? null));
+    this.changed();
+  }
+
+  /** The Console (a host's `eval`): `{value}` or `{error}`. */
+  console(code, set) {
+    const r = JSON.parse(this.core.console(String(code ?? ''), !!set));
+    this.changed();
+    return r;
+  }
+
+  /** Keep the state as `name` (a host's `keep`); why not, when it can't. */
+  keepAs(name) {
+    return this.core.keep(name) ?? null;
+  }
+
+  /** Go back to the state kept as `name` (a host's `recall`); false when nothing is. */
+  recallAs(name) {
+    if (!this.core.recall(name)) return false;
+    this.picks = [];
+    this.changed();
+    return true;
   }
 
   /** The slots the core wrote, into the page's storage (as engine.js `save`). */
@@ -228,6 +335,29 @@ export class CoreGame extends Game {
     if (this.core !== core || this.error) return;
     // What the game asked to pick in the view it last drew: the renderer's answer.
     this.answerPicks(input);
+    if (!this.coreStep(input, t0)) return;
+    // Its hosted games advance by this update's dt, on the input routed to them.
+    await this.hostAfter(input, dt, places);
+    this.timedTick(t0);
+  }
+
+  /** One update of a hosted game, on the input its host routed to it
+   *  (host.js; `update` takes the page's input instead). */
+  async hostedUpdate(input) {
+    if (this.error || !this.hasState) return;
+    const t0 = performance.now();
+    if (!this.coreStep(input, t0)) return;
+    // The studio edits a particle file while the game plays.
+    if (input['scene-edit']) {
+      this.particles = JSON.parse(this.core.particles()) ?? {};
+      this.particlesVersion++;
+    }
+    this.timedTick(t0);
+  }
+
+  /** The core's update on `input`, and what it left for the page. False
+   *  when the module trapped. */
+  coreStep(input, t0) {
     this.core.setNow(performance.now());
     let fx;
     try {
@@ -235,11 +365,11 @@ export class CoreGame extends Game {
     } catch (e) {
       // A trap in the module (a panic) leaves the game unusable.
       this.error = `update(): ${e?.message ?? e}`;
-      return;
+      return false;
     }
     this.stats.lastMs = performance.now() - t0;
     this.error = this.core.error() ?? null;
-    this.viewBytes = this.core.viewPacked();
+    this.takeView();
     this.tick = this.core.tick();
     this.keepSaved();
     this.sendHttp();
@@ -253,8 +383,6 @@ export class CoreGame extends Game {
       else if ('to-host' in f) { if (this.headless) (this.toHost ??= []).push(f['to-host']); else this.onToHost?.(f['to-host']); }
       else if (!NOT_THE_PAGES.some((k) => k in f)) this.effect(f);
     }
-    // Its hosted games advance by this update's dt, on the input routed to them.
-    await this.hostAfter(input, dt, places);
-    this.timedTick(t0);
+    return true;
   }
 }
