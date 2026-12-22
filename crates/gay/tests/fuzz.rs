@@ -54,7 +54,7 @@ fn an_error_is_found_saved_and_plays_back() {
     assert_eq!(head["locales"], serde_json::json!([]));
     assert!(head["scenes"].is_string() && head["format"].is_number(), "{head}");
     let updates = rec.lines().count() - 1;
-    assert!(text.contains(&format!("(update {updates})")), "{text}");
+    assert!(text.contains(&format!("(update {updates}")), "{text}");
     // `gay shot --input` runs it into the same error.
     let shot = Command::new(env!("CARGO_BIN_EXE_gay")).arg("shot").arg(&dir).arg("--input").arg(&found[0]).arg("--out").arg(dir.join("shot.png")).output().unwrap();
     let err = String::from_utf8_lossy(&shot.stderr);
@@ -227,5 +227,59 @@ fn a_fuzz_check_names_what_is_wrong_and_a_broken_hook_is_not_the_games_fault() {
     assert_eq!(text.matches("warn  fuzz-key itself failed").count(), 1, "{text}");
     assert_eq!(text.matches("warn  fuzz-check itself failed").count(), 1, "{text}");
     assert!(text.contains("nothing found") && recordings(&out).is_empty(), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_find_is_shortened_to_what_it_takes_and_json_says_the_same() {
+    // 121 updates of right take x past 400; the first update after them without left or right fails.
+    let dir = game("short", "  cond:\n    in.keys.left: assoc(s \"x\" (s.x - 2))\n    in.keys.right: assoc(s \"x\" (s.x + 2))\n    (s.x > 400): assoc(s \"got\" nth(s.items 7))\n    else: s\n");
+    let (run, out) = fuzz(&dir, &["--time", "3", "--json"]);
+    let text = String::from_utf8_lossy(&run.stdout);
+    assert_eq!(run.status.code(), Some(1), "{text}\n{}", String::from_utf8_lossy(&run.stderr));
+    // Every line is JSON: a start, the problem, an end.
+    let events: Vec<serde_json::Value> = text.lines().map(|l| serde_json::from_str(l).unwrap_or_else(|e| panic!("{e}: {l}"))).collect();
+    assert_eq!(events[0]["event"], "start");
+    assert_eq!(events[0]["keys"], serde_json::json!(["left", "mouse-left", "right"]));
+    let end = events.last().unwrap();
+    assert_eq!((&end["event"], &end["problems"]), (&serde_json::json!("end"), &serde_json::json!(1)));
+    let problem = events.iter().find(|e| e["event"] == "problem").expect("a problem");
+    assert_eq!(problem["kind"], "error");
+    assert!(problem["message"].as_str().unwrap().contains("index 7 out of bounds"), "{problem}");
+    assert_eq!(problem["update"], 122, "{problem}");
+    assert!(problem["found-at"].as_u64().unwrap() > 122, "{problem}");
+    let found = recordings(&out);
+    assert_eq!(problem["file"].as_str().map(PathBuf::from).as_ref(), found.first(), "{problem}");
+    // The recording is those 122 updates: right held, then let go (pressed and released fit).
+    let rec = std::fs::read_to_string(&found[0]).unwrap();
+    let inputs: Vec<serde_json::Value> = rec.lines().skip(1).map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(inputs.len(), 122);
+    assert!(inputs[..121].iter().all(|i| i["keys"]["right"] == true && i["keys"]["left"].is_null()), "{rec}");
+    assert_eq!(inputs[0]["pressed"]["right"], true);
+    assert!(inputs[1..121].iter().all(|i| i["pressed"]["right"].is_null()), "pressed once only");
+    assert_eq!(inputs[121]["released"]["right"], true);
+    // --shrink 0 keeps the recording as it was found.
+    let (run, out) = fuzz(&dir, &["--time", "3", "--shrink", "0"]);
+    let text = String::from_utf8_lossy(&run.stdout);
+    assert!(text.contains("FAIL") && !text.contains("shortened"), "{text}");
+    assert!(std::fs::read_to_string(&recordings(&out)[0]).unwrap().lines().count() - 1 > 122);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_state_that_keeps_growing_is_warned_about_and_one_that_grew_once_is_not() {
+    // Every update keeps 4,000 more characters.
+    let dir = game("grows", "  assoc: s \"items\" conj(s.items apply(str repeat(4000 \"x\")))\n");
+    let (run, _) = fuzz(&dir, &["--time", "3"]);
+    let text = String::from_utf8_lossy(&run.stdout);
+    assert_eq!(run.status.code(), Some(0), "{text}\n{}", String::from_utf8_lossy(&run.stderr));
+    assert!(text.contains("warn  the state grew from") && text.contains("in 600 updates"), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+    // The tenth update loads a world of 2 MB, which then stays as it is.
+    let dir = game("loads", "  if (s.n == 10):\n    assoc: s \"world\" vec(repeat(500 apply(str repeat(4000 \"x\"))))\n    else: s\n");
+    let (run, _) = fuzz(&dir, &["--time", "3"]);
+    let text = String::from_utf8_lossy(&run.stdout);
+    assert_eq!(run.status.code(), Some(0), "{text}\n{}", String::from_utf8_lossy(&run.stderr));
+    assert!(text.contains("nothing found") && !text.contains("warn"), "{text}");
     let _ = std::fs::remove_dir_all(&dir);
 }

@@ -6,7 +6,8 @@
 //! made-up input: a set of keys held for a while, then another set. After each update the game is
 //! checked: an error, an update that ran past the time limit, memory past its limit, NaN in the
 //! state, and the game's own `fuzz-check(state)`. What fails is played again from a freshly opened
-//! game; when it fails there too, its inputs are saved as a recording in `--out`.
+//! game; when it fails there too, its inputs are shortened (`shrink`) and saved as a recording in
+//! `--out`.
 //!
 //! The first start point is the tick after `init`. A game that defines `fuzz-key(state)` guides
 //! the search (as Go-Explore does): each value it returns is a cell, and the first state seen in a
@@ -26,9 +27,10 @@ use std::io::Write;
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-const USAGE: &str = "usage: gay fuzz <game-dir> [--time SECONDS] [--depth TICKS] [--input FILE] [--seed N] [--fuzz-seed N] [--keys NAME,..] [--saves DIR] [--out DIR] [--step-limit MS] [--memory MB]";
+const USAGE: &str = "usage: gay fuzz <game-dir> [--time SECONDS] [--depth TICKS] [--input FILE] [--seed N] [--fuzz-seed N] [--keys NAME,..] [--saves DIR] [--out DIR] [--step-limit MS] [--memory MB] [--shrink SECONDS] [--json]";
 
 /// The most start points kept.
 const MAX_STARTS: usize = 5000;
@@ -67,10 +69,35 @@ struct Opts {
     step_limit: f64,
     /// The start points' memory budget, in MB.
     memory: usize,
+    /// The longest a found problem's recording is worked on to shorten it, in seconds.
+    shrink: f64,
+    json: bool,
+}
+
+/// `--json`: the output is a line of JSON for each thing that happens, and no text.
+static JSON: AtomicBool = AtomicBool::new(false);
+
+/// A line for a person.
+fn say(text: &str) {
+    if !JSON.load(Ordering::Relaxed) {
+        println!("{text}");
+    }
+}
+
+/// A line for a program (`--json`).
+fn tell(event: Value) {
+    if JSON.load(Ordering::Relaxed) {
+        println!("{event}");
+    }
+}
+
+fn warn(text: &str) {
+    say(&format!("warn  {text}"));
+    tell(json!({"event": "warn", "message": text}));
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Opts> {
-    let mut o = Opts { dir: PathBuf::new(), time: 60.0, depth: 600, input: None, seed: 1, seed_given: false, fuzz_seed: None, keys: None, saves: None, out: None, step_limit: 1000.0, memory: 256 };
+    let mut o = Opts { dir: PathBuf::new(), time: 60.0, depth: 600, input: None, seed: 1, seed_given: false, fuzz_seed: None, keys: None, saves: None, out: None, step_limit: 1000.0, memory: 256, shrink: 30.0, json: false };
     let mut dir = None;
     let mut args = args;
     while let Some(a) = args.next() {
@@ -89,6 +116,8 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Opts> {
             "--saves" => o.saves = Some(val()?.into()),
             "--out" => o.out = Some(val()?.into()),
             "--step-limit" => o.step_limit = val()?.parse().context("--step-limit wants milliseconds")?,
+            "--shrink" => o.shrink = val()?.parse().context("--shrink wants seconds")?,
+            "--json" => o.json = true,
             "--help" | "-h" => bail!("{USAGE}"),
             flag if flag.starts_with("--") => bail!("unknown option {flag}\n{USAGE}"),
             _ if dir.is_none() => dir = Some(PathBuf::from(&a)),
@@ -100,6 +129,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Opts> {
     anyhow::ensure!(o.depth > 0, "--depth must be above 0");
     anyhow::ensure!(o.memory > 0, "--memory must be above 0");
     anyhow::ensure!(o.step_limit > 0.0 && o.step_limit.is_finite(), "--step-limit must be above 0");
+    anyhow::ensure!(o.shrink >= 0.0 && o.shrink.is_finite(), "--shrink must be 0 (off) or above");
     anyhow::ensure!(o.keys.as_ref().is_none_or(|k| !k.is_empty()), "--keys wants key names, like left,right,space");
     Ok(o)
 }
@@ -402,6 +432,19 @@ struct Problem {
     message: String,
 }
 
+impl Kind {
+    fn name(self) -> &'static str {
+        match self {
+            Kind::Error => "error",
+            Kind::Hang => "hang",
+            Kind::Memory => "memory",
+            Kind::NotANumber => "nan",
+            Kind::Check => "fuzz-check",
+            Kind::Panic => "panic",
+        }
+    }
+}
+
 impl Problem {
     fn of_error(e: &str) -> Problem {
         let kind = if e.contains("this kept running") {
@@ -458,15 +501,23 @@ fn panic_message(p: Box<dyn std::any::Any + Send>) -> String {
     }
 }
 
+/// The game asked to quit: it gets no more updates, from a player or in a replay.
+fn quits(fx: &[Value]) -> bool {
+    fx.iter().any(|e| e.get("quit").is_some())
+}
+
 /// Play `inputs` on a freshly opened game: the problem it runs into and after how many inputs.
 /// A panic of the engine is a problem too. `look`: search the state for NaN after every update.
 fn replay(o: &Opts, slots: &Map<String, Value>, inputs: &[Value], look: bool) -> Result<Option<(Problem, usize)>> {
     let mut run = Run::open(o, slots)?;
     let played = catch_unwind(AssertUnwindSafe(|| {
         for (i, input) in inputs.iter().enumerate() {
-            run.step(input.clone());
+            let (_, fx) = run.step(input.clone());
             if let Some(p) = problem_now(&mut run, look, &mut Vec::new()) {
                 return Some((p, i + 1));
+            }
+            if quits(&fx) {
+                break;
             }
         }
         None
@@ -657,7 +708,7 @@ impl Tally {
     /// Print a warning the first time it comes up.
     fn warn(&mut self, text: &str) {
         if self.warned.insert(text.to_string()) {
-            println!("warn  {text}");
+            warn(text);
         }
     }
 }
@@ -698,6 +749,7 @@ fn begin(o: &Opts, slots: &Map<String, Value>, recorded: &[Value], starts: &mut 
 
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     let mut o = parse(args)?;
+    JSON.store(o.json, Ordering::Relaxed);
     game::set_mode("fuzz");
     // A recording brings its own seed and save slots; --seed and --saves still win.
     let recording = o.input.as_deref().map(crate::read_recording).transpose()?;
@@ -735,16 +787,18 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         Some(k) => k.clone(),
         None => key_pool(&run.game),
     };
-    println!("fuzz {name}: seed {}, fuzz-seed {fuzz_seed}, keys {}", o.seed, pool.join(" "));
-    match (run.has_key, recorded.is_empty()) {
-        (true, _) => println!("      guided by the game's fuzz-key"),
-        (false, true) => println!("      the game has no fuzz-key(state), so every run starts after init (docs/testing.md, \"Random input\")"),
-        (false, false) => println!("      the game has no fuzz-key(state), so runs start after init and along the recording"),
-    }
+    say(&format!("fuzz {name}: seed {}, fuzz-seed {fuzz_seed}, keys {}", o.seed, pool.join(" ")));
+    say(match (run.has_key, recorded.is_empty()) {
+        (true, _) => "      guided by the game's fuzz-key",
+        (false, true) => "      the game has no fuzz-key(state), so every run starts after init (docs/testing.md, \"Random input\")",
+        (false, false) => "      the game has no fuzz-key(state), so runs start after init and along the recording",
+    });
+    tell(json!({"event": "start", "game": name, "seed": o.seed, "fuzz-seed": fuzz_seed, "keys": pool, "guided": run.has_key}));
     let head = header(&run.game, &o, &slots);
     let mut maker = Maker::new(pool, run.size);
     let began = Instant::now();
-    let limit = Duration::from_secs_f64(o.time);
+    // Playing a find again and shortening it is not fuzzing time: `limit` grows by it.
+    let mut limit = Duration::from_secs_f64(o.time);
     while began.elapsed() < limit {
         let from = starts.pick(&mut rng);
         let start = &mut starts.list[from];
@@ -760,10 +814,16 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         let mut kept = 0;
         let mut trail = before.clone();
         let mut notes = Vec::new();
+        // The state's size half way through the run, to tell growth that goes on from a world
+        // loaded once.
+        let mut half_bytes = None;
         let played = catch_unwind(AssertUnwindSafe(|| -> Result<Option<Problem>> {
             for t in 1..=o.depth {
                 let turns = run.game.config.tick_rate == 0;
                 let (input, fx) = run.step(maker.next(&mut rng, turns));
+                if t == o.depth.div_ceil(2) {
+                    half_bytes = Some(run.game.state_bytes());
+                }
                 let (held, mouse) = held_in(&input);
                 inputs.push(input);
                 if fx.iter().any(|e| e.get("game").is_some()) {
@@ -774,7 +834,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
                 }
                 // A game that quit gets no more updates, in a replay neither: the run ends, and
                 // its last tick is no start point.
-                if fx.iter().any(|e| e.get("quit").is_some()) {
+                if quits(&fx) {
                     return Ok(problem_now(&mut run, true, &mut notes));
                 }
                 let cell = run.cell().unwrap_or_else(|n| { notes.push(n); None });
@@ -809,17 +869,23 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
                 if tally.seen.insert(p.key()) {
                     let mut all = inputs_of(&before);
                     all.extend(inputs);
+                    let at = Instant::now();
                     report(&o, &slots, &head, &out, &p, &all, &mut tally)?;
+                    limit += at.elapsed();
                 }
             }
-            None => warn_of_state(&mut run.game, start_bytes, inputs.len(), &mut tally),
+            None => warn_of_state(&mut run.game, start_bytes, half_bytes, inputs.len(), &mut tally),
         }
     }
     let cells = if run.has_key || starts.cells.len() > 1 { format!(", {} cells", thousands(starts.cells.len() as u64)) } else { String::new() };
     if starts.dropped > 0 {
-        println!("      {} start points were dropped to stay within {} MB (--memory)", thousands(starts.dropped), o.memory);
+        say(&format!("      {} start points were dropped to stay within {} MB (--memory)", thousands(starts.dropped), o.memory));
     }
-    println!(
+    tell(json!({
+        "event": "end", "seconds": began.elapsed().as_secs_f64(), "updates": tally.ticks, "runs": tally.runs,
+        "cells": starts.cells.len(), "starts-dropped": starts.dropped, "problems": tally.failures,
+    }));
+    say(&format!(
         "fuzz {name}: {:.0} s, {} updates, {} runs{cells}, {}",
         began.elapsed().as_secs_f64(),
         thousands(tally.ticks),
@@ -829,7 +895,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
             1 => "1 problem".to_string(),
             n => format!("{n} problems"),
         }
-    );
+    ));
     if tally.failures > 0 {
         std::process::exit(1);
     }
@@ -837,39 +903,49 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
 }
 
 /// Warnings that are not failures: a state that keeps growing, and infinite numbers (a game may
-/// mean them: a best time that starts at infinity).
-fn warn_of_state(game: &mut Game, start_bytes: usize, updates: usize, tally: &mut Tally) {
+/// mean them: a best time that starts at infinity). Growing means much bigger than at the run's
+/// start and still half as big again as half way through it: a title screen that loads a world
+/// grows once and then stays.
+fn warn_of_state(game: &mut Game, start_bytes: usize, half_bytes: Option<usize>, updates: usize, tally: &mut Tally) {
     let bytes = game.state_bytes();
-    if bytes > GROWN_BYTES && bytes > start_bytes.saturating_mul(GROWN) && tally.warned.insert("grown".into()) {
-        println!("warn  the state grew from {} to {} bytes in {} updates: does something pile up?", thousands(start_bytes as u64), thousands(bytes as u64), updates);
+    let still = half_bytes.is_some_and(|half| bytes > half + half / 2);
+    if bytes > GROWN_BYTES && bytes > start_bytes.saturating_mul(GROWN) && still && tally.warned.insert("grown".into()) {
+        warn(&format!("the state grew from {} to {} bytes in {} updates: does something pile up?", thousands(start_bytes as u64), thousands(bytes as u64), updates));
     }
     for (path, n) in game.bad_numbers(8) {
         let shape: String = path.chars().filter(|c| !c.is_ascii_digit()).collect();
         if n.is_infinite() && tally.warned.insert(format!("inf {shape}")) {
-            println!("warn  the state's {path} is infinite");
+            warn(&format!("the state's {path} is infinite"));
         }
     }
 }
 
 /// A problem seen for the first time: play its inputs again from a freshly opened game. When it
-/// happens there too it is a failure, saved up to the update that fails. When it does not, the
-/// run and its replay differ, which is worth a look but may be the fuzzer's doing: a warning.
+/// happens there too it is a failure, shortened and saved up to the update that fails. When it
+/// does not, the run and its replay differ, which is worth a look but may be the fuzzer's doing:
+/// a warning.
 fn report(o: &Opts, slots: &Map<String, Value>, head: &Value, out: &Path, p: &Problem, inputs: &[Value], tally: &mut Tally) -> Result<()> {
     // The fuzzer looks for NaN now and then, so by the time it sees one, others may have come of
     // it: played again, the first one counts. Any other problem is played past a NaN before it.
     let nan = p.kind == Kind::NotANumber;
     let again = replay(o, slots, inputs, nan)?;
     let path = |p: &Problem| out.join(format!("{}.jsonl", file_stem(p)));
-    let shown = |path: &Path| format!("      {}\n      replay: gay replay {} {}", path.display(), o.dir.display(), path.display());
+    let replay_with = |path: &Path| format!("gay replay {} {}", o.dir.display(), path.display());
     match again {
         Some((q, n)) if q.key() == p.key() || (nan && q.kind == p.kind) => {
             if q.key() != p.key() && !tally.seen.insert(q.key()) {
                 return Ok(());
             }
             let path = path(&q);
-            write_recording(&path, head, &inputs[..n])?;
+            let (short, q) = shrink(o, slots, q, inputs[..n].to_vec())?;
+            write_recording(&path, head, &short)?;
             tally.failures += 1;
-            println!("FAIL  {}  (update {n})\n{}", q.message, shown(&path));
+            let from = if short.len() < n { format!(", shortened from {n}") } else { String::new() };
+            say(&format!("FAIL  {}  (update {}{from})\n      {}\n      replay: {}", q.message, short.len(), path.display(), replay_with(&path)));
+            tell(json!({
+                "event": "problem", "kind": q.kind.name(), "message": q.message, "update": short.len(), "found-at": n,
+                "file": path, "replay": replay_with(&path),
+            }));
         }
         other => {
             let path = path(p).with_extension("differs.jsonl");
@@ -878,10 +954,135 @@ fn report(o: &Opts, slots: &Map<String, Value>, head: &Value, out: &Path, p: &Pr
                 Some((q, n)) => format!("played again it gave another problem at update {n}: {}", q.message),
                 None => "played again it did not happen".to_string(),
             };
-            println!("warn  {}  (update {}); {then}\n{}", p.message, inputs.len(), shown(&path));
+            say(&format!("warn  {}  (update {}); {then}\n      {}\n      replay: {}", p.message, inputs.len(), path.display(), replay_with(&path)));
+            tell(json!({"event": "warn", "message": format!("{}; {then}", p.message), "update": inputs.len(), "file": path}));
         }
     }
     Ok(())
+}
+
+//--------------------------------------------------------------------- shortening a find
+
+/// A game kept at the tick after `init`, to try one list of inputs after another on.
+struct Trial {
+    run: Run,
+    rest: Rest,
+}
+
+impl Trial {
+    fn open(o: &Opts, slots: &Map<String, Value>) -> Result<Trial> {
+        let mut run = Run::open(o, slots)?;
+        run.game.snap(0).map_err(|e| anyhow::anyhow!("keeping the start to shorten from: {e}"))?;
+        let rest = run.game.rest();
+        Ok(Trial { run, rest })
+    }
+
+    /// Play `inputs` from the start: the update at which the problem `key` shows, if it does.
+    /// Another problem on the way ends the try, as it would end the game.
+    fn shows(&mut self, o: &Opts, slots: &Map<String, Value>, key: &str, look: bool, inputs: &[Value]) -> Result<Option<(Problem, usize)>> {
+        self.run.game.load(0).map_err(|e| anyhow::anyhow!("going back to the start: {e}"))?;
+        self.run.game.set_rest(&self.rest);
+        let run = &mut self.run;
+        let played = catch_unwind(AssertUnwindSafe(|| {
+            for (i, input) in inputs.iter().enumerate() {
+                let (_, fx) = run.step(input.clone());
+                if let Some(p) = problem_now(run, look, &mut Vec::new()) {
+                    return Some((p, i + 1));
+                }
+                if quits(&fx) {
+                    break;
+                }
+            }
+            None
+        }));
+        let found = match played {
+            Ok(found) => found,
+            Err(p) => {
+                // The game is not to be trusted after a panic: open it again.
+                *self = Trial::open(o, slots)?;
+                Some((Problem { kind: Kind::Panic, message: format!("the engine panicked: {}", panic_message(p)) }, inputs.len()))
+            }
+        };
+        Ok(found.filter(|(p, _)| p.key() == key))
+    }
+}
+
+/// `inputs` without those from `from` up to `to`. The input that now follows `from - 1` gets the
+/// presses and releases that fit what was held there, so the shorter recording is still input a
+/// keyboard and a mouse could have made.
+fn without(inputs: &[Value], from: usize, to: usize) -> Vec<Value> {
+    let mut out = Vec::with_capacity(inputs.len() - (to - from));
+    out.extend_from_slice(&inputs[..from]);
+    out.extend_from_slice(&inputs[to..]);
+    if from >= out.len() {
+        return out;
+    }
+    let names = |v: &Value, k: &str| -> BTreeSet<String> { v[k].as_object().map(|m| m.keys().cloned().collect()).unwrap_or_default() };
+    let (was, at) = if from == 0 { (BTreeSet::new(), (0, 0)) } else { held_in(&out[from - 1]) };
+    let seam = &mut out[from];
+    let (now, to_xy) = held_in(seam);
+    // Let go and pressed again within the one update (a turn-based game's input): kept.
+    let again: BTreeSet<String> = names(seam, "pressed").intersection(&names(seam, "released")).cloned().collect();
+    let pressed: BTreeSet<&String> = now.difference(&was).chain(&again).collect();
+    let released: BTreeSet<&String> = was.difference(&now).chain(again.intersection(&was)).collect();
+    let set = |keys: &BTreeSet<&String>| Value::Object(keys.iter().map(|k| ((*k).clone(), Value::Bool(true))).collect());
+    let left = "mouse-left".to_string();
+    seam["pressed"] = set(&pressed);
+    seam["released"] = set(&released);
+    if let Some(m) = seam["mouse"].as_object_mut() {
+        m.insert("pressed".into(), json!(pressed.contains(&left)));
+        m.insert("released".into(), json!(released.contains(&left)));
+        m.insert("clicks".into(), json!(u8::from(pressed.contains(&left))));
+        m.insert("dx".into(), json!(to_xy.0 - at.0));
+        m.insert("dy".into(), json!(to_xy.1 - at.1));
+    }
+    out
+}
+
+/// Shorten a recording that ends in the problem `p`: leave out stretches of its inputs, halves
+/// first and then ever smaller ones down to single updates (delta debugging), keeping each cut
+/// after which the same problem still shows, and cut what follows the update that fails. It
+/// stops when `--shrink` seconds are up. What comes back is played once more on a freshly opened
+/// game; if the problem does not show there, the recording stays as it was found.
+fn shrink(o: &Opts, slots: &Map<String, Value>, p: Problem, found: Vec<Value>) -> Result<(Vec<Value>, Problem)> {
+    if o.shrink == 0.0 || found.len() < 2 {
+        return Ok((found, p));
+    }
+    let until = Instant::now() + Duration::from_secs_f64(o.shrink);
+    let key = p.key();
+    let look = p.kind == Kind::NotANumber;
+    let mut trial = Trial::open(o, slots)?;
+    let mut inputs = found.clone();
+    let mut size = inputs.len() / 2;
+    'all: while size >= 1 {
+        let mut at = 0;
+        while at < inputs.len() {
+            if Instant::now() >= until {
+                break 'all;
+            }
+            let to = (at + size).min(inputs.len());
+            let mut shorter = without(&inputs, at, to);
+            match trial.shows(o, slots, &key, look, &shorter)? {
+                Some((_, n)) => {
+                    shorter.truncate(n);
+                    inputs = shorter;
+                }
+                None => at = to,
+            }
+        }
+        if size == 1 {
+            break;
+        }
+        size = (size / 2).min(inputs.len() / 2).max(1);
+    }
+    drop(trial);
+    if inputs.len() == found.len() {
+        return Ok((found, p));
+    }
+    Ok(match replay(o, slots, &inputs, look)? {
+        Some((q, n)) if q.key() == key && n == inputs.len() => (inputs, q),
+        _ => (found, p),
+    })
 }
 
 #[cfg(test)]
@@ -1011,5 +1212,35 @@ mod tests {
         assert_eq!((o.input, o.seed, o.seed_given, o.memory), (Some(PathBuf::from("r.jsonl")), 4, true, 8));
         assert!(parse(["g", "--memory", "0"].iter().map(|s| s.to_string())).is_err());
         assert_eq!(thousands(1234567), "1,234,567");
+        let o = parse(["g", "--shrink", "0", "--json"].iter().map(|s| s.to_string())).unwrap();
+        assert_eq!((o.shrink, o.json), (0.0, true));
+        assert!(parse(["g", "--shrink", "-1"].iter().map(|s| s.to_string())).is_err());
+    }
+
+    #[test]
+    fn inputs_left_out_leave_presses_that_fit() {
+        let pool: Vec<String> = ["left", "right", "mouse-left"].iter().map(|k| k.to_string()).collect();
+        let (mut rng, mut m) = (Rng(3), Maker::new(pool, (320, 180)));
+        let inputs: Vec<Value> = (0..300).map(|_| m.next(&mut rng, false)).collect();
+        let names = |v: &Value| -> BTreeSet<String> { v.as_object().unwrap().keys().cloned().collect() };
+        for (from, to) in [(0, 50), (40, 41), (100, 250), (299, 300), (0, 300)] {
+            let out = without(&inputs, from, to);
+            assert_eq!(out.len(), 300 - (to - from));
+            let (mut held, mut at) = (BTreeSet::new(), (0, 0));
+            for i in &out {
+                let (now, xy) = held_in(i);
+                assert_eq!(names(&i["pressed"]), now.difference(&held).cloned().collect(), "{from}..{to}");
+                assert_eq!(names(&i["released"]), held.difference(&now).cloned().collect(), "{from}..{to}");
+                assert_eq!(i["mouse"]["pressed"], now.contains("mouse-left") && !held.contains("mouse-left"));
+                assert_eq!((i["mouse"]["dx"].as_i64(), i["mouse"]["dy"].as_i64()), (Some(xy.0 - at.0), Some(xy.1 - at.1)));
+                (held, at) = (now, xy);
+            }
+        }
+        // A turn-based game's press of a key that was held stays a press.
+        let (mut rng, mut m) = (Rng(3), Maker::new(vec!["z".to_string()], (320, 180)));
+        let turns: Vec<Value> = (0..6).map(|_| m.next(&mut rng, true)).collect();
+        let out = without(&turns, 2, 4);
+        assert!(out.iter().all(|i| i["pressed"]["z"] == true), "{out:?}");
+        assert!(out[1..].iter().all(|i| i["released"]["z"] == true), "{out:?}");
     }
 }
