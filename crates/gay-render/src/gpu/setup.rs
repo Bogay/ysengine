@@ -301,6 +301,7 @@ impl Gpu {
             live: HashMap::new(),
             live_versions: HashMap::new(),
             drawing_canvases: Vec::new(),
+            tick: 0,
             canvas_clear: None,
             transparent: false,
             canvas_draws: 0,

@@ -88,7 +88,7 @@ mod shapes;
 mod sprites;
 mod textures;
 mod three;
-pub use self::{alpha::*, geom::*, pick::*, sprites::*, textures::*};
+pub use self::{alpha::*, commands::has_feedback, geom::*, pick::*, sprites::*, textures::*};
 
 /// How the logical canvas fills the window (`scale` in config).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

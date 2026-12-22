@@ -384,6 +384,7 @@ fn shaders_read_images_by_name() {
                defshader npic(uv color):\n  =>: image(\"pic\" uv) * abs(dot(world-normal view-dir))\n\
                defshader two(uv color):\n  =>: image(\"a\" uv) + image(\"b\" uv) + image(\"a\" uv)\n\
                defshader five(uv color):\n  =>: image(\"a\" uv) + image(\"b\" uv) + image(\"c\" uv) + image(\"d\" uv) + image(\"e\" uv)\n\
+               defshader grow(uv color):\n  =>: image(\"pic\" uv) + vec4(0 0.25 0 1)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
     let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
@@ -421,6 +422,20 @@ fn shaders_read_images_by_name() {
         {"rect": [0, 0, 16, 8], "shader": "pic", "params": {}, "color": [1, 1, 1, 1]}
     ]));
     assert_eq!(row[5], [0, 255, 0, 255]);
+    // In a `feedback` canvas, a shape's shader and a post's read the
+    // canvas's own last picture: a quarter more light each tick.
+    for draw in [json!({"rect": [0, 0, 2, 2], "shader": "grow", "params": {}}), json!({"post": "grow", "params": {}})] {
+        let view = json!([
+            {"canvas": "pic", "size": [2, 2], "feedback": true, "draw": [draw]},
+            {"rect": [0, 0, 16, 8], "shader": "pic", "params": {}, "color": [1, 1, 1, 1]}
+        ]);
+        let greens = [1, 2, 2, 5].map(|tick| {
+            gpu.tick = tick;
+            shot(&mut gpu, view.clone())[5][1]
+        });
+        assert_eq!(greens, [137, 188, 188, 255], "{draw}");
+        shot(&mut gpu, json!([]));
+    }
     // No such image: clear, and a message.
     let mut b = gay_render::draw::Builder::new(&mut gpu);
     b.logical = Some((16, 8));

@@ -134,3 +134,16 @@ export function showNoRenderer(canvas, e) {
   canvas.replaceWith(box);
   return box;
 }
+
+/** Before an update replaces a view that no frame showed (several ticks run
+ *  before one): draw `game`'s `feedback` canvases, which take a step each
+ *  tick (crates/gay-render/src/gpu/canvases.rs). */
+export function feedCanvases(game) {
+  const { renderer, packed, tick } = game;
+  if (game.headless || !renderer || game.gpuLost) return;
+  try {
+    if (!renderer.feeding?.(tick)) return;
+    const { width, height } = game.logical();
+    renderer.advanceCanvases(packed ?? undefined, packed ? undefined : JSON.stringify(game.view), width, height, tick, game.time());
+  } catch { /* a renderer that broke: the next render() says so */ }
+}

@@ -284,6 +284,8 @@ impl<'a> Builder<'a> {
     /// The image is drawn again only when what it holds changes (its
     /// commands, size or background): the GPU copy is a cache of the view,
     /// so a canvas missing from a frame's view is gone.
+    /// With `feedback: true` its commands read the picture it had a tick
+    /// before by its own name, and it is drawn once per game tick.
     pub(super) fn canvas<'v, N: Node<'v>>(&mut self, name: N, cmd: N) -> Result<(), String> {
         let Some(name) = name.as_str().filter(|n| !n.is_empty()) else {
             return Err(format!("canvas needs a name, not {}", name.to_json()));
@@ -301,24 +303,28 @@ impl<'a> Builder<'a> {
             None => [0.0; 4],
             Some(c) => parse_color(c).ok_or_else(|| format!("canvas {name}: bad background {}", c.to_json()))?,
         };
+        let feedback = match cmd.get("feedback").filter(|f| !f.is_null()) {
+            None => false,
+            Some(f) => f.as_bool().ok_or_else(|| format!("canvas {name}: feedback is true or false, not {}", f.to_json()))?,
+        };
         if self.ids.is_some() {
             // Picking draws nothing: the frame's canvases are already there.
             return Ok(());
         }
         use std::hash::{Hash, Hasher};
         let mut h = std::collections::hash_map::DefaultHasher::new();
-        (size, background.map(f32::to_bits), self.linear).hash(&mut h);
+        (size, background.map(f32::to_bits), self.linear, feedback).hash(&mut h);
         if let Some(d) = draw {
             hash_node(d, &mut h);
         }
         let key = h.finish();
         let scoped = self.sc(name).into_owned();
-        if self.textures.canvas_fresh(&scoped, size, key) {
+        if self.textures.canvas_fresh(&scoped, size, key, feedback) {
             return Ok(());
         }
         let cmds = draw.map_or(Value::Array(Vec::new()), N::to_json);
         let scope = self.scope.clone();
-        match self.textures.canvas_draw(&scoped, size, background, &cmds, &scope, self.linear, key).first() {
+        match self.textures.canvas_draw(&scoped, size, background, &cmds, &scope, self.linear, key, feedback).first() {
             None => Ok(()),
             Some(e) => Err(format!("canvas {name}: {e}")),
         }
@@ -407,4 +413,14 @@ pub(super) fn y_sorted<'v, N: Node<'v>>(cmd: N, children: impl Iterator<Item = N
         },
     }
     Ok(out)
+}
+
+/// Does `cmd` hold a canvas with `feedback: true`, itself or in a group or
+/// another canvas? A headless run then draws the canvases of every tick
+/// (`Gpu::advance_canvases`), not only of those it saves.
+pub fn has_feedback<'v, N: Node<'v>>(cmd: N) -> bool {
+    if cmd.get("canvas").is_some() {
+        return cmd.get("feedback").and_then(N::as_bool) == Some(true) || cmd.get("draw").and_then(N::items).is_some_and(|mut cs| cs.any(has_feedback));
+    }
+    cmd.get("group").and_then(N::items).is_some_and(|mut cs| cs.any(has_feedback))
 }

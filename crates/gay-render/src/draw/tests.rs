@@ -16,6 +16,7 @@ fn canvas_checks_its_fields_and_hashes_what_it_holds() {
         (json!({"canvas": "c", "size": [0, 8]}), "canvas c needs size"),
         (json!({"canvas": "c", "size": [8, 99999]}), "canvas c needs size"),
         (json!({"canvas": "c", "size": [8, 8], "draw": {"rect": [0, 0, 1, 1]}}), "draw needs a list"),
+        (json!({"canvas": "c", "size": [8, 8], "feedback": "yes"}), "canvas c: feedback is true or false"),
         (json!({"canvas": "c", "size": [8, 8], "background": "nope"}), "bad background"),
     ] {
         let e = b.command(&cmd).unwrap_err();
@@ -1408,4 +1409,14 @@ fn group_alpha_unlit_in_a_lit_group_keeps_its_lights() {
     assert_eq!(b.lights.len(), 1);
     assert_eq!(b.lights[0].lights.len(), 1, "the light is drawn");
     assert!(!b.lights[0].edges.is_empty(), "the occluder casts");
+}
+
+#[test]
+fn feedback_canvases_are_found_wherever_they_stand() {
+    let c = json!({"canvas": "c", "size": [8, 8], "feedback": true});
+    assert!(has_feedback(&c));
+    assert!(has_feedback(&json!({"group": [{"rect": [0, 0, 1, 1]}, c]})));
+    assert!(has_feedback(&json!({"canvas": "out", "size": [8, 8], "draw": [c]})));
+    assert!(!has_feedback(&json!({"canvas": "c", "size": [8, 8], "feedback": false, "draw": []})));
+    assert!(!has_feedback(&json!({"rect": [0, 0, 1, 1]})));
 }

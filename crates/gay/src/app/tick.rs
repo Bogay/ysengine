@@ -66,6 +66,11 @@ impl App {
             return;
         }
         let logical = self.logical();
+        // The tick before this one had no frame of its own: its `feedback` canvases are drawn all the same.
+        if let Some(w) = self.win.as_mut().filter(|w| w.gpu.tick != self.game.tick && w.gpu.feeding()) {
+            (w.gpu.tick, w.gpu.time) = (self.game.tick, self.game.time());
+            w.gpu.advance_canvases(logical, self.game.view.nodes());
+        }
         let places = host_before(&mut self.hosts, &mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &mut input);
         answer_picks(&self.game, self.win.as_mut().map(|w| &mut w.gpu), logical, &mut input, &mut self.hosts);
         answer_fs(&mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &mut input);
@@ -590,6 +595,7 @@ impl App {
         w.gpu.set_particles(&self.hosts.particles(&self.game.particles));
         w.gpu.vfx_quality = self.vfx_quality.or(self.game.config.vfx_quality).unwrap_or(1.0);
         w.gpu.time = self.game.time();
+        w.gpu.tick = self.game.tick;
         self.dev.frames.set_rate(self.game.config.tick_rate);
         self.dev.frame();
         self.dev.gpu_frame(w.gpu.gpu_timing(), w.gpu.gpu_ms());

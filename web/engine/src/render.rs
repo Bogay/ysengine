@@ -233,6 +233,13 @@ impl Renderer {
         self.gpu.set_shaders(&v)
     }
 
+    /// The game's tick, before `render`: a `feedback` canvas is drawn once
+    /// for each (crates/gay-render/src/gpu/canvases.rs).
+    #[wasm_bindgen(js_name = setTick)]
+    pub fn set_tick(&mut self, tick: f64) {
+        self.gpu.tick = tick as u64;
+    }
+
     /// Take the game's particle systems (JSON of `particle-registry`).
     #[wasm_bindgen(js_name = setParticles)]
     pub fn set_particles(&mut self, json: &str) {
@@ -629,6 +636,26 @@ impl Renderer {
             self.capture_frame(&view, width, height, target_width, target_height, background, time, overlay.clone());
         }
         self.draw(&view, width, height, target_width, target_height, background, time, overlay)
+    }
+
+    /// Draw only the canvases of a view no frame shows (`Gpu::advance_canvases`):
+    /// `packed_view`, or without it the JSON list `view`.
+    #[wasm_bindgen(js_name = advanceCanvases)]
+    pub fn advance_canvases(&mut self, packed_view: Option<Vec<u8>>, view: Option<String>, width: u32, height: u32, tick: f64, time: f32) {
+        (self.gpu.tick, self.gpu.time) = (tick as u64, time);
+        let size = (width.max(1), height.max(1));
+        match packed_view {
+            Some(p) => self.gpu.advance_canvases(size, packed::commands(&p)),
+            None => {
+                let list: Vec<Value> = view.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default();
+                self.gpu.advance_canvases(size, &list);
+            }
+        }
+    }
+
+    /// Whether the last frame drew a `feedback` canvas, for another tick than `tick`.
+    pub fn feeding(&self, tick: f64) -> bool {
+        self.gpu.feeding() && self.gpu.tick != tick as u64
     }
 
     /// `render` for a packed view (crates/gay-render/src/packed.rs), as the runtime (runtime.rs) hands it over:
