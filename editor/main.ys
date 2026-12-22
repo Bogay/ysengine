@@ -199,15 +199,34 @@ defn ed-inspector-edits-1(s ui):
 
 defn ed-field-edits(s ui id doc):
   sc =: s.scene
-  pf =: get(s "prefabs" {})
   s =: ed-plugin-insp-edits(s ui id)
   s =: if(ui-changed?(ui "insp-scroll") assoc(s "insp-scroll" ui-value(ui "insp-scroll" [0 0])) s)
   s =: if(ui-changed?(ui "f-pos") ed-edit(s ed-set(sc doc id "pos" ui-value(ui "f-pos" nil)) str("Move " id) str("pos:" id)) s)
   s =: if(ui-changed?(ui "f-rot") ed-edit(s ed-set(sc ed-doc(s) id "rot" ui-value(ui "f-rot" 0)) str("Turn " id) str("rot:" id)) s)
   s =: if(ui-changed?(ui "f-scale") ed-edit(s ed-set(sc ed-doc(s) id "scale" ui-value(ui "f-scale" 1)) str("Scale " id) str("scale:" id)) s)
+  # The look rows work on the picked look (33-looks-list.ys).
+  s =: ed-looks-edits(ed-look-with(s id \(ed-look-field-edits(_ ui id))) ui id)
+  s =: if(ui-changed?(ui "f-parent") ed-pick-parent(s id ui-value(ui "f-parent" 0)) s)
+  pi =: ui-value(ui "f-prefab" 0)
+  prefab =: if((pi > 0) nth(get(s "prefab-names") (pi - 1)) nil)
+  s =: if(ui-changed?(ui "f-prefab") ed-edit(s ed-set(sc ed-doc(s) id "prefab" prefab) str("Prefab " id) nil) s)
+  s =: if(ui-submitted?(ui "f-tags") merge(ed-edit(s ed-set(sc ed-doc(s) id "tags" ed-parse-tags(ui-value(ui "f-tags" ""))) str("Tags " id) nil) {"tags-draft" nil}) s)
+  s =: if(ui-changed?(ui "f-tags") assoc(s "tags-draft" ui-value(ui "f-tags" "")) s)
+  s =: ed-look-with(s id \(ed-reset-edits(_ ui id)))
+  s =: ed-prop-edits(s ui id)
+  # The Script section and Listens (32-script.ys).
+  s =: ed-script-edits(s ui id)
+  s =: if(ui-changed?(ui "f-id") assoc(s "id-draft" ui-value(ui "f-id" "")) s)
+  =>: if(ui-submitted?(ui "f-id") ed-rename-sel(s ui-value(ui "f-id" "")) s)
+
+# The look rows' edits, on an entity with one look.
+defn ed-look-field-edits(s ui id):
+  sc =: s.scene
+  pf =: get(s "prefabs" {})
   s =: if(ui-changed?(ui "f-color") ed-edit(s ed-set-color(sc ed-doc(s) id ui-value(ui "f-color" nil)) str("Colour " id) str("color:" id)) s)
-  s =: if(ui-changed?(ui "f-shape") ed-edit(s ed-set-look-shape(s id get(ed-shape-items(ed-merged(pf ed-entity(sc doc id))) (ui-value(ui "f-shape" 0) - 1))) str("Shape " id) nil) s)
+  s =: if(ui-changed?(ui "f-shape") ed-edit(s ed-set-look-shape(s id get(ed-shape-items(ed-merged(pf ed-entity(sc ed-doc(s) id))) (ui-value(ui "f-shape" 0) - 1))) str("Shape " id) nil) s)
   s =: if(ui-changed?(ui "f-size") ed-edit(s ed-set-size(pf sc ed-doc(s) id ui-value(ui "f-size" nil)) str("Size " id) str("size:" id)) s)
+  s =: if(ui-changed?(ui "f-look-at") ed-edit(s ed-set-look-at(sc ed-doc(s) id ui-value(ui "f-look-at" [0 0])) str("Light at " id) str("look-at:" id)) s)
   s =: if(ui-changed?(ui "f-cone") ed-edit(s ed-set-in(sc ed-doc(s) id ["look" "cone"] max(0 ui-value(ui "f-cone" 0))) str("Cone " id) str("cone:" id)) s)
   # A camera look's rows (52-3d-cameras.ys).
   s =: ed-cam-edits(s ui id)
@@ -220,20 +239,12 @@ defn ed-field-edits(s ui id doc):
   s =: if(ui-changed?(ui "f-occluder") ed-edit(s if(ui-value(ui "f-occluder" false) ed-set-in(sc ed-doc(s) id ["look" "occluder"] true) ed-unset(sc ed-doc(s) id ["look" "occluder"])) str("Occluder " id) nil) s)
   s =: if(ui-submitted?(ui "f-normal") dissoc(ed-set-normal(s id clojure::string/trim(ui-value(ui "f-normal" ""))) "normal-draft") s)
   s =: if((ui-changed?(ui "f-normal") && not(ui-submitted?(ui "f-normal"))) assoc(s "normal-draft" vector(id ui-value(ui "f-normal" ""))) s)
-  s =: if(ui-changed?(ui "f-parent") ed-pick-parent(s id ui-value(ui "f-parent" 0)) s)
   # Sprite, text and mesh looks (33-looks.ys).
-  s =: ed-look-edits(s ui id)
-  pi =: ui-value(ui "f-prefab" 0)
-  prefab =: if((pi > 0) nth(get(s "prefab-names") (pi - 1)) nil)
-  s =: if(ui-changed?(ui "f-prefab") ed-edit(s ed-set(sc ed-doc(s) id "prefab" prefab) str("Prefab " id) nil) s)
-  s =: if(ui-submitted?(ui "f-tags") merge(ed-edit(s ed-set(sc ed-doc(s) id "tags" ed-parse-tags(ui-value(ui "f-tags" ""))) str("Tags " id) nil) {"tags-draft" nil}) s)
-  s =: if(ui-changed?(ui "f-tags") assoc(s "tags-draft" ui-value(ui "f-tags" "")) s)
-  s =: ed-reset-edits(s ui id)
-  s =: ed-prop-edits(s ui id)
-  # The Script section and Listens (32-script.ys).
-  s =: ed-script-edits(s ui id)
-  s =: if(ui-changed?(ui "f-id") assoc(s "id-draft" ui-value(ui "f-id" "")) s)
-  =>: if(ui-submitted?(ui "f-id") ed-rename-sel(s ui-value(ui "f-id" "")) s)
+  =>: ed-look-edits(s ui id)
+
+# A light look's `at`, left out at the entity's own place.
+defn ed-set-look-at(sc doc id at):
+  if (at == [0 0]): ed-unset(sc doc id ["look" "at"]) ed-set-in(sc doc id ["look" "at"] at)
 
 # The inspector's Parent menu: attach to the picked one (0 is none),
 # keeping where it is in the world.
@@ -263,6 +274,7 @@ ED-RESETS =::
   f-scale-reset: [scale]
   f-tags-reset: [tags]
   f-color-reset: [look, color]
+  f-look-at-reset: [look, at]
   f-cone-reset: [look, cone]
   f-energy-reset: [look, energy]
   f-range-reset: [look, range]

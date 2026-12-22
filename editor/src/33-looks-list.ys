@@ -1,0 +1,164 @@
+!ys-0
+
+# An entity with several looks (a list: a sprite and its light) in the
+# Inspector. The Looks row picks one, adds one and removes one, and the look
+# rows under it (Shape, Size, Colour...) work on the picked one.
+#
+# Those rows know one look, a map. So they get the entity with the picked
+# look in place of the list (ed-look-one), and what they change goes back
+# into the list (ed-look-with), as the one undo step it was. A prefab's list
+# works the same: the entity gets a list of its own at the first change, and
+# a list like the prefab's goes again.
+#
+# s.look-pick is [id place]: the picked look of entity id.
+
+# The looks m draws, as a list.
+defn ed-looks-of(m):
+  look =: get(m "look")
+  cond:
+    sequential?(look): filterv(map? look)
+    map?(look): vector(look)
+    else: vector()
+
+defn ed-look-pick-of(s id n):
+  p =: get(s "look-pick")
+  i =: if((sequential?(p) && (first(p) == id)) second(p) 0)
+  =>: max(0 min(i (n - 1)))
+
+# What override o makes `to` out of `from`, two maps ({$delete: true} for the
+# keys that go).
+defn ed-look-diff(from to):
+  one =:
+    fn(m k):
+      a =: get(from k)
+      b =: get(to k)
+      cond:
+        not(contains?(to k)): assoc(m k ED-DELETE)
+        (contains?(from k) && (a == b)): m
+        (map?(a) && map?(b)): assoc(m k ed-look-diff(a b))
+        else: assoc(m k b)
+  =>: reduce(one {} distinct(concat(keys(from) keys(to))))
+
+defn ed-looks-named?(xs): boolean(seq(xs) && every?(\(some?(get(_ "name"))) xs) && (count(set(map(\(get(_ "name")) xs))) == count(xs)))
+
+# The entity's own list that makes looks out of its prefab's list pf: nil
+# when they are the same. Lists of named looks merge by name, so there only
+# what differs is written.
+defn ed-looks-own(pf looks):
+  by =: into({} map(\(vector(get(_ "name") _)) (pf || [])))
+  names =: set(map(\(get(_ "name")) looks))
+  own =:
+    fn(l):
+      base =: get(by get(l "name"))
+      d =: when(base ed-look-diff(base l))
+      cond: nil?(base) l empty?(d) nil :else assoc(d "name" get(l "name"))
+  gone =: \(merge(hash-map("name" get(_ "name")) ED-DELETE))
+  cond:
+    (looks == pf): nil
+    (ed-looks-named?(pf) && ed-looks-named?(looks)): vec(concat(keep(own looks) map(gone remove(\(contains?(names get(_ "name"))) pf))))
+    else: looks
+
+# {"e" "prefabs" "i" "n"}: entity e and the prefabs with look i in place of
+# its list; as they are for an entity with one look or none.
+defn ed-look-one(prefabs e i):
+  look =: get(ed-merged(prefabs e) "look")
+  if not(sequential?(look)):
+    then: hash-map("e" e "prefabs" prefabs "i" nil "n" count(ed-looks-of(ed-merged(prefabs e))))
+    else:
+      looks =: filterv(map? look)
+      pf =: ed-look-list-of(prefabs e)
+      from =: get(pf i)
+      item =: get(looks i)
+      own =: if((from && item) ed-look-diff(from item) item)
+      e1 =: if(seq(own) assoc(e "look" own) dissoc(e "look"))
+      p =: get(e "prefab")
+      p1 =: when(p if(from assoc(ed-prefab-of(prefabs e) "look" from) dissoc(ed-prefab-of(prefabs e) "look")))
+      =>: hash-map("e" e1 "prefabs" if(p assoc(prefabs p p1) prefabs) "i" i "n" count(looks))
+
+# The prefab's list of looks, or nil.
+defn ed-look-list-of(prefabs e):
+  l =: get(ed-prefab-of(prefabs e) "look")
+  =>: when(sequential?(l) filterv(map? l))
+
+# e with these looks (none: no look; one is a map again, unless the prefab
+# has a look it would merge with).
+defn ed-looks-set(prefabs e looks):
+  pf =: ed-look-list-of(prefabs e)
+  has-pf =: some?(get(ed-prefab-of(prefabs e) "look"))
+  own =:
+    cond:
+      empty?(looks): if(has-pf ED-DELETE nil)
+      pf: ed-looks-own(pf looks)
+      ((count(looks) == 1) && not(has-pf)): first(looks)
+      else: looks
+  =>: if(own assoc(e "look" own) dissoc(e "look"))
+
+# Run f(s) (field edits of entity id) with the picked look standing in for
+# the list, and put what it changed back.
+defn ed-look-with(s id f):
+  e =: ed-entity(s.scene ed-doc(s) id)
+  prefabs =: get(s "prefabs" {})
+  looks =: if(e ed-looks-of(ed-merged(prefabs e)) [])
+  one =: when(e ed-look-one(prefabs e ed-look-pick-of(s id count(looks))))
+  if (nil?(one) || nil?(get(one "i"))):
+    then: f(s)
+    else:
+      doc1 =: ed-change(s.scene ed-doc(s) id constantly(get(one "e")))
+      s1 =: f(merge(s {"hist" undo-new(doc1) "prefabs" get(one "prefabs")}))
+      step =: last(get(s1.hist "past"))
+      s2 =: merge(s1 {"hist" s.hist "prefabs" prefabs})
+      if nil?(step):
+        then: s2
+        else:
+          e1 =: ed-entity(s.scene ed-doc(s1) id)
+          look =: get(ed-merged(get(one "prefabs") e1) "look")
+          i =: get(one "i")
+          looks2 =: if((map?(look) && seq(look)) assoc(looks i look) ed-looks-without(looks i))
+          e2 =: ed-looks-set(prefabs if(contains?(e "look") assoc(e1 "look" get(e "look")) e1) looks2)
+          =>: ed-edit(s2 ed-change(s.scene ed-doc(s1) id constantly(e2)) get(step "label") get(step "merge"))
+
+defn ed-looks-without(looks i): vec(concat(take(i looks) drop((i + 1) looks)))
+
+# ---- the Looks row
+
+defn ed-look-kind(l): ed-shape(l) || if(get(l "anim") "clip" "look")
+
+defn ed-looks-row(ctx ui i):
+  s =: get(ctx "s")
+  b =: get(ctx "b")
+  r =: ed-row(b i)
+  looks =: get(ctx "looks")
+  n =: count(looks)
+  ui =: ed-field-label(ui "Looks" b.0 (b.1 + (i * ROWH)))
+  names =: vec(map-indexed(\(str((_1 + 1) " " ed-look-kind(_2))) looks))
+  ui =:
+    if seq(names):
+      then: ui-dropdown(ui "f-looks" vector(r.0 r.1 (r.2 - 68) 28) names ed-look-pick-of(s s.sel n))
+      else: ui-label(ui "none" (r.0 + 8) (r.1 + 8) {"color" DIM "size" 13})
+  ui =: ui-button(ui "look-add" vector(((r.0 + r.2) - 62) r.1 28 28) "+")
+  ui =: ui-tooltip(ui "look-add-tip" vector(((r.0 + r.2) - 62) r.1 28 28) "Add a look, drawn over the others")
+  ui =: ui-button(ui "look-del" vector(((r.0 + r.2) - 28) r.1 28 28) "x" hash-map("disabled" (n == 0)))
+  =>: ui-tooltip(ui "look-del-tip" vector(((r.0 + r.2) - 28) r.1 28 28) "Remove this look")
+
+# What the row's widgets did. Returns s.
+defn ed-looks-edits(s ui id):
+  prefabs =: get(s "prefabs" {})
+  e =: ed-entity(s.scene ed-doc(s) id)
+  looks =: ed-looks-of(ed-merged(prefabs e))
+  n =: count(looks)
+  at =: ed-look-pick-of(s id n)
+  put =: \(ed-edit(s ed-change(s.scene ed-doc(s) id constantly(ed-looks-set(prefabs e _1))) str(_2 " " id) nil))
+  cond:
+    ui-changed?(ui "f-looks"): dissoc(assoc(s "look-pick" vector(id ui-value(ui "f-looks" 0))) "text-draft" "normal-draft")
+    ui-clicked?(ui "look-add"):
+      =>: assoc(put(conj(looks ed-look-new(looks e)) "Add look") "look-pick" vector(id n))
+    (ui-clicked?(ui "look-del") && (n > 0)): assoc(put(ed-looks-without(looks at) "Remove look") "look-pick" vector(id max(0 (at - 1))))
+    else: s
+
+# An added look: a light to go with a picture, else a box (a cube in 3D).
+# The Shape menu makes it something else.
+defn ed-look-new(looks e):
+  cond:
+    ed-pos3?(get(e "pos")): hash-map("mesh" "cube" "color" "#8fb6ff")
+    (seq(looks) && not(some(ed-light-look? looks))): hash-map("light" 60 "color" "#ffd9a0")
+    else: hash-map("rect" [16 16] "color" "#8fb6ff")

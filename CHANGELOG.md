@@ -30,6 +30,9 @@ section.
 - **Smooth heightfields.** `mesh-heightfield` gives each vertex the normal of the slope between
   its neighbours, so terrain shades smoothly instead of in flat facets, and the mesh shares its
   vertices. `{"flat" true}` as a sixth argument keeps the old faceted look.
+- **Several looks in the Inspector.** An entity that draws a list of looks (a sprite and its light) is
+  edited like any other: the new **Looks** row picks a look, adds one and removes one, and the look
+  rows edit the picked one, over a prefab's list too. Lights have an **At** row (docs/editor.md).
 - **Prefabs with parts, made and managed in the editor.** Save as prefab and New from selected take
   the entity's children along, and can write over a prefab that is there (**Replace**). **Unpack**
   turns an instance back into plain entities, to change its parts and save them again. The Assets
