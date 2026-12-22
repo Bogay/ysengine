@@ -1,0 +1,74 @@
+# gay-server test plugins/email-link/test-app --db (the links themselves,
+# whose tokens are random: crates/gay-server/tests/email.rs).
+- name: Resend's request
+  request: {method: POST, path: /send, body: {to: ann@example.com, subject: Hi, text: Hello, html: <p>Hello</p>, reply-to: help@app.example}}
+  env: {EMAIL_PROVIDER: resend, EMAIL_KEY: k1, EMAIL_FROM: App <no-reply@app.example>}
+  answers:
+  - ask:
+      fetch:
+        url: https://api.resend.com/emails
+        http: post
+        headers: {authorization: Bearer k1}
+        body: {from: App <no-reply@app.example>, to: ann@example.com, subject: Hi, text: Hello, html: <p>Hello</p>, reply_to: help@app.example}
+    answer: {ok: true, status: 200, body: {id: x}}
+  reply: {status: 200, json: {ok: true}}
+
+- name: Postmark's request
+  request: {method: POST, path: /send, body: {to: ann@example.com, subject: Hi, text: Hello}}
+  env: {EMAIL_PROVIDER: postmark, EMAIL_KEY: k2, EMAIL_FROM: no-reply@app.example}
+  answers:
+  - ask:
+      fetch:
+        url: https://api.postmarkapp.com/email
+        headers: {x-postmark-server-token: k2}
+        body: {From: no-reply@app.example, To: ann@example.com, Subject: Hi, TextBody: Hello}
+    answer: {ok: true, status: 200, body: {ErrorCode: 0}}
+  reply: {status: 200, json: {ok: true}}
+
+- name: Cloudflare's request
+  request: {method: POST, path: /send, body: {to: ann@example.com, subject: Hi, text: Hello}}
+  env: {EMAIL_PROVIDER: cloudflare, EMAIL_KEY: k3, EMAIL_ACCOUNT: acc1, EMAIL_FROM: no-reply@app.example}
+  answers:
+  - ask:
+      fetch:
+        url: https://api.cloudflare.com/client/v4/accounts/acc1/email/sending/send
+        headers: {authorization: Bearer k3}
+        body: {from: no-reply@app.example, to: ann@example.com, subject: Hi, text: Hello}
+    answer: {ok: true, status: 200, body: {success: true}}
+  reply: {status: 200, json: {ok: true}}
+
+- name: a provider's refusal stays in the log
+  request: {method: POST, path: /send, body: {to: ann@example.com, subject: Hi, text: Hello}}
+  env: {EMAIL_PROVIDER: resend, EMAIL_KEY: bad, EMAIL_FROM: no-reply@app.example}
+  answers:
+  - answer: {ok: false, status: 401, body: {message: API key is invalid}}
+  reply: {status: 400, json: {ok: false, error: the e-mail could not be sent; try again later}}
+
+- name: the log provider sends nothing
+  request: {method: POST, path: /send, body: {to: ann@example.com, subject: Hi, text: Hello}}
+  env: {EMAIL_PROVIDER: log, EMAIL_FROM: no-reply@app.example}
+  reply: {status: 200, json: {ok: true}}
+
+- name: no provider
+  request: {method: POST, path: /send, body: {to: ann@example.com, subject: Hi, text: Hello}}
+  env: {EMAIL_FROM: no-reply@app.example}
+  reply: {status: 400, json: {ok: false, error: no EMAIL_PROVIDER is set}}
+
+- name: a list of addresses is not an address
+  request: {method: POST, path: /send, body: {to: "ann@example.com,bo@example.com", subject: Hi, text: Hello}}
+  env: {EMAIL_PROVIDER: log, EMAIL_FROM: no-reply@app.example}
+  reply: {status: 400, json: {ok: false, error: that is not an e-mail address}}
+
+- name: a subject of two lines
+  request: {method: POST, path: /send, body: {to: ann@example.com, subject: "Hi\nBcc: bo@example.com", text: Hello}}
+  env: {EMAIL_PROVIDER: log, EMAIL_FROM: no-reply@app.example}
+  reply: {status: 400, json: {ok: false, error: a message needs a subject of one line}}
+
+- name: links need PUBLIC_URL
+  request: {method: POST, path: /email, body: {email: ann@example.com}}
+  env: {EMAIL_PROVIDER: log, EMAIL_FROM: no-reply@app.example}
+  reply: {status: 400, json: {ok: false, error: no PUBLIC_URL is set}}
+
+- name: a link nobody was sent
+  request: {path: "/email-link?token=00"}
+  reply: {status: 400, json: {ok: false, error: the link has expired or was used; ask for a new one}}

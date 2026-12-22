@@ -1,0 +1,113 @@
+# email-link: sign-in links by e-mail for gay-server apps
+# (docs/plugins/email-link.md), on the auth, session, rate-limit and email
+# packages.
+#
+# An address is one more identity of an account: provider `email`, subject
+# the address in lower case. A link carries a random token, once, for
+# EMAIL-LINK-MINUTES; kv keeps only its SHA-256. Opening the link (a GET)
+# changes nothing, since mail scanners open links too: the page there posts
+# the token back.
+
+EMAIL-LINK-MINUTES =: 15
+
+# Where the link in the mail goes: PUBLIC_URL + this + ?token=...
+EMAIL-LINK-PATH =: '/email-link'
+
+# Mails asked for: per client address (20 an hour) and per e-mail address
+# (3 in 15 minutes), so nobody's inbox can be flooded.
+EMAIL-LINK-LIMITS =::
+  ip: [20, 3600]
+  address: [3, 900]
+
+defn email-link-limited(req which key go k):
+  lim =: get(EMAIL-LINK-LIMITS which)
+  rate-check req str('email-link-' which) first(lim) second(lim) key go:
+    fn(_ retry): auth-fail(k str('too many e-mails; wait ' (quot(retry 60) + 1) ' minutes'))
+
+# Mail a sign-in link to address. Signed in, the link adds the address to
+# req.account instead. next: where to go after (safe-next applies). k gets
+# {"ok" true "email" address}, whether or not the address has an account.
+defn email-link-send(req address next k):
+  to =: clojure::string/lower-case(clojure::string/trim(str(address)))
+  cond:
+    not(email-address?(to)): auth-fail(k 'that is not an e-mail address')
+    empty?(auth-public-url(req)): auth-fail(k 'no PUBLIC_URL is set')
+    else:
+      email-link-limited req 'ip' req.ip:
+        \(email-link-limited(req 'address' to \(email-link-new(req to next k)) k))
+        k
+
+defn email-link-key(hash): str('email-link:' hash)
+
+defn email-link-new(req to next k):
+  ask random-hex(32):
+    fn(token):
+      ask sha256(token):
+        fn(hash):
+          entry =: hash-map('email' to 'next' safe-next(next) 'link' get(req.account 'id'))
+          ask kv-put(email-link-key(hash) entry (EMAIL-LINK-MINUTES * 60)):
+            fn(r):
+              if r.ok:
+                email-link-mail(req to token k)
+                auth-fail(k 'the link store failed')
+
+defn email-link-mail(req to token k):
+  url =: str(auth-public-url(req) EMAIL-LINK-PATH '?token=' token)
+  email-send req merge(email-link-message(req url) hash-map('to' to)):
+    fn(r):
+      if get(r 'ok'):
+        k(hash-map('ok' true 'email' to))
+        k(r)
+
+# The mail's {"subject" "text"} (and "html", if wanted); an app defines its
+# own to change the words.
+defn email-link-message(req url):
+  site =: second(re-find(/^[a-zA-Z]+:\/\/([^\/]+)/ auth-public-url(req)))
+  what =: if(req.account 'add this address to your account' 'sign in')
+  text =:
+    str:
+      str('Open this link to ' what ' at ' site "\n\n" url "\n\n")
+      str('It works once, for ' EMAIL-LINK-MINUTES " minutes. If you didn't ask for it, ignore this mail.\n")
+  =>: hash-map('subject' str('Your link to ' site) 'text' text)
+
+defn email-link-expired(k): auth-fail(k 'the link has expired or was used; ask for a new one')
+
+# The kv key of a token from a link, given to go; k gets a failure when it
+# has another shape.
+defn email-link-find(token k go):
+  if (string?(token) && re-matches(/[0-9a-f]{64}/ token)):
+    ask(sha256(token) \(go(email-link-key(_))))
+    email-link-expired(k)
+
+# The page a link opens (GET): is the token good? k gets {"ok" true "email"
+# address "linking" bool}, to show with a form that posts the token. It
+# stays good.
+defn email-link-peek(req token k):
+  email-link-find token k:
+    fn(key):
+      ask kv-get(key):
+        fn(r):
+          if map?(r.value):
+            k(hash-map('ok' true 'email' get(r.value 'email') 'linking' some?(get(r.value 'link'))))
+            email-link-expired(k)
+
+# The form's POST: use the token up. k gets what auth-oauth-callback gives:
+# {"ok" true "account" a "created" bool "linked" bool "next" path}.
+defn email-link-claim(req token k):
+  email-link-find token k:
+    fn(key):
+      auth-take key:
+        fn(entry):
+          if map?(entry):
+            email-link-use(req entry k)
+            email-link-expired(k)
+
+# A link that adds an address works only in a session of the account that
+# asked. Otherwise someone could mail their own to you, and your click
+# would put your address on their account.
+defn email-link-use(req entry k):
+  link =: get(entry 'link')
+  to =: get(entry 'email')
+  if (some?(link) && (link != get(req.account 'id'))):
+    auth-fail(k 'open the link in the browser where you are signed in')
+    auth-oauth-identity(req 'email' entry to to k)

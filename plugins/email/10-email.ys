@@ -1,0 +1,95 @@
+# email: sending e-mail from gay-server apps (docs/plugins/email.md) through
+# a provider's HTTP API, one `fetch` a message.
+#
+#   app.yaml: requires: [email]
+#             env: [EMAIL_PROVIDER, EMAIL_FROM, EMAIL_KEY]
+#             fetch: [api.resend.com]
+
+# Providers as data: where a message goes (`{account}` in the path is
+# EMAIL_ACCOUNT), the header with the key, and what the API calls each part
+# of a message. An app adds its own with assoc in main.ys.
+EMAIL-PROVIDERS =::
+  resend:
+    base: https://api.resend.com
+    path: /emails
+    header: authorization
+    prefix: 'Bearer '
+    fields: {from: from, to: to, subject: subject, text: text, html: html, reply-to: reply_to}
+  postmark:
+    base: https://api.postmarkapp.com
+    path: /email
+    header: x-postmark-server-token
+    prefix: ''
+    fields: {from: From, to: To, subject: Subject, text: TextBody, html: HtmlBody, reply-to: ReplyTo}
+  cloudflare:
+    base: https://api.cloudflare.com
+    path: '/client/v4/accounts/{account}/email/sending/send'
+    header: authorization
+    prefix: 'Bearer '
+    fields: {from: from, to: to, subject: subject, text: text, html: html, reply-to: reply_to}
+
+# Seconds to wait for the provider.
+EMAIL-TIMEOUT =: 15
+
+EMAIL-ADDRESS =: /^[^\s@<>(),;:\\"\[\]\x00-\x1f]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/
+
+# Is it one plain address (ann@example.com; no name, no list)?
+defn email-address?(address):
+  string?(address) && (count(address) <= 254) && boolean(re-matches(EMAIL-ADDRESS address))
+
+# A setting from env; nil when unset or empty.
+defn email-env(req name):
+  v =: get(req.env name)
+  =>: when-not((v == '') v)
+
+defn email-fail(k error): k(hash-map('ok' false 'error' error))
+
+# Send a message {"to" address "subject" text "text" text ("html" text)
+# ("from" address) ("reply-to" address)}; k gets {"ok" true} once the
+# provider has taken it, or {"ok" false "error" text}.
+defn email-send(req msg k):
+  name =: email-env(req 'EMAIL_PROVIDER')
+  full =: merge(hash-map('from' email-env(req 'EMAIL_FROM')) msg)
+  p =: get(EMAIL-PROVIDERS name)
+  err =: email-error(full)
+  cond:
+    err: email-fail(k err)
+    name == 'log': email-log(full k)
+    nil?(name): email-fail(k 'no EMAIL_PROVIDER is set')
+    nil?(p): email-fail(k str('no e-mail provider ' name))
+    nil?(email-env(req 'EMAIL_KEY')): email-fail(k 'no EMAIL_KEY is set')
+    else: email-post(req p full k)
+
+# What's wrong with a message, or nil.
+defn email-error(msg):
+  subject =: get(msg 'subject')
+  cond:
+    not(email-address?(get(msg 'to'))): 'that is not an e-mail address'
+    not(string?(get(msg 'from'))): 'no EMAIL_FROM is set'
+    not(string?(subject)) || re-find(/[\r\n]/ str(subject)): 'a message needs a subject of one line'
+    not(string?(get(msg 'text')) || string?(get(msg 'html'))): 'a message needs text or html'
+    else: nil
+
+# EMAIL_PROVIDER=log: the message goes to the server's log, links and all.
+defn email-log(msg k):
+  say: str('[email] to ' get(msg 'to') "\n" get(msg 'subject') "\n" get(msg 'text' get(msg 'html')))
+  k: hash-map('ok' true)
+
+defn email-url(req p):
+  base =: or(email-env(req 'EMAIL_BASE') get(p 'base'))
+  =>: str(base clojure::string/replace(get(p 'path') '{account}' url-encode(str(email-env(req 'EMAIL_ACCOUNT')))))
+
+defn email-post(req p msg k):
+  parts =: filter(\(some?(get(msg key(_)))) get(p 'fields'))
+  body =: into({} map(\(vector(val(_) get(msg key(_)))) parts))
+  headers =: hash-map(get(p 'header') str(get(p 'prefix') email-env(req 'EMAIL_KEY')))
+  ask fetch(email-url(req p) hash-map('method' 'post' 'body' body 'headers' headers 'timeout' EMAIL-TIMEOUT)):
+    fn(res):
+      if res.ok:
+        k(hash-map('ok' true))
+        email-refused(res k)
+
+# The provider's own words go to the log; k's error is fit for a page.
+defn email-refused(res k):
+  say: str('[email] not sent, ' get(res 'status') ' ' get(res 'error') ' ' json/dump(get(res 'body')))
+  email-fail: k 'the e-mail could not be sent; try again later'

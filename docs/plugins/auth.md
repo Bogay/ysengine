@@ -191,6 +191,11 @@ token, and its key at `/oidc/jwks` (user `mallory`'s tokens are signed with anot
 to see that refused). `plugins/auth/e2e.mjs` signs in through it on both
 targets with the built-in `oidc` provider and with one the test app adds.
 
+## Sign in with a link by e-mail
+
+The [email-link](email-link.md) package mails one-use links that sign in to these accounts; an
+address is one more identity, with provider `email`.
+
 ## API tokens
 
 Games and scripts send `Authorization: Bearer <token>`. A token is `gh_` and 48 hex
