@@ -396,8 +396,10 @@ defn ed-field-rows(s e):
       top
       vector(vector("head" "Look") vector("shape"))
       if(some(\(_ == shape) ED-EDIT-SHAPES) vector(vector("size")) [])
-      if(shape vector(vector("color")) [])
+      if((shape && (shape != "camera3d")) vector(vector("color")) [])
       if((shape == "light") [["cone"] ["energy"] ["height"] ["penumbra"] ["shadows"]] [])
+      if((shape == "light3d") [["range"] ["energy"]] [])
+      if((shape == "camera3d") ED-CAM-ROWS [])
       ed-look-rows(s m shape)
       if(some(\(_ == shape) ED-OCCLUDER-SHAPES) [["occluder"]] [])
       ed-script-rows(s e m)
@@ -461,6 +463,12 @@ ED-ROW-SEARCH =::
   color: "colour color look"
   cone: "cone light look"
   energy: "energy light look"
+  range: "range light3d point light look"
+  cam-priority: "priority camera look"
+  cam-fov: "fov field of view camera look"
+  cam-look-at: "look at target camera look"
+  cam-follow: "follow camera look"
+  cam-buttons: "set from view look through camera"
   height: "height light look"
   penumbra: "penumbra light look"
   shadows: "shadows light look"
@@ -636,6 +644,11 @@ defn ed-field-row(ctx ui i row):
       ui =: ed-label-from(ui ctx "Cone" i o "f-cone")
       ui =: ed-greyed(ui (get(o "from") == "prefab") "f-cone" \(ui-number(_ "f-cone" ed-row-r(b i) ed-num(get-in(m ["look" "cone"]) 0) {"label" "rad" "min" 0 "max" 6.28 "step" 0.05 "decimals" 2})))
       ui-tooltip: ui "f-cone-hint" ed-row-r(b i) "The cone's width in radians, pointing along the entity's rot; 0 - a point light"
+    (kind == "range"):
+      o =: ed-origin(pf e ["look" "range"])
+      ui =: ed-label-from(ui ctx "Range" i o "f-range")
+      ui =: ed-greyed(ui (get(o "from") == "prefab") "f-range" \(ui-number(_ "f-range" ed-row-r(b i) ed-num(get-in(m ["look" "range"]) 5) {"min" 0.1 "step" 0.25 "decimals" 2})))
+      ui-tooltip: ui "f-range-hint" ed-row-r(b i) "How far the point light reaches, in world units; it lights nothing farther"
     (kind == "energy"):
       o =: ed-origin(pf e ["look" "energy"])
       ui =: ed-label-from(ui ctx "Energy" i o "f-energy")
@@ -665,6 +678,7 @@ defn ed-field-row(ctx ui i row):
       ui =: ed-greyed(ui ((get(o "from") == "prefab") && not(d)) "f-normal" \(ui-text-field(_ "f-normal" ed-row-r(b i) (d || get-in(m ["look" "normal"]) || "") {"placeholder" "normal map image"})))
       ui-tooltip: ui "f-normal-hint" ed-row-r(b i) "An image laid out like the sprite whose colours are its surface's directions; in a lit scene its bumps catch the lights (Enter sets it, empty removes it)"
     contains?(ED-LOOK-KEYS kind): ed-look-row(ctx ui i kind)
+    clojure::string/starts-with?(str(kind) "cam-"): ed-cam-row(ctx ui i kind)
     (kind == "prop"): ed-prop-row(ctx ui i second(row))
     (kind == "new-prop"): ed-new-prop-row(ctx ui i)
     (kind == "body"):

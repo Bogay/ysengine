@@ -1,0 +1,90 @@
+!ys-0
+# A 3D scene's sun, sky, fog and point lights in the editor
+# (src/41-scene3d.ys, src/52-3d-lights.ys).
+
+doc =::
+  entities:
+  - {id: hut, pos: [0, 0.5, 0], look: {mesh: cube}}
+  - {id: lamp, pos: [2, 2, 0], look: {light3d: true, range: 4, color: '#ffb060'}}
+  - {id: wide, pos: [0, 5, 10], look: {camera3d: true, look-at: hut}}
+  - {id: chase, pos: [0, 0, 0], look: {camera3d: true, priority: 2, follow: hut, offset: [0, 1, 4]}}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+flat =: test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" {"entities" [{"id" "a" "pos" [1 2]}]}}}})
+s2 =: assoc(test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" doc}}}) "sel" nil)
+r =: ed-layout(s2.screen.0 s2.screen.1).view
+defn in-ui(s evs vals): merge(s.ui {"events" evs "values" vals})
+click =: \(ed-scene-edits(_1 in-ui(_1 [{"id" _2 "type" "click"}] {})))
+change =: \(ed-scene-edits(_1 in-ui(_1 [{"id" _2 "type" "change"}] {_2 _3})))
+kinds =: \(map(first ed-scene-rows(_)))
+scene =: \(dissoc(ed-doc(_) "entities"))
+
+# The Scene section: Add, edit and Remove each part.
+sunny =: click(s2 "s3-sun-add")
+turned =: change(sunny "s3-sun-dir" [0 -1 0])
+warm =: change(turned "s3-sun-color" "#ffe0c0")
+skylit =: change(warm "s3-sun-sky" true)
+shadowed =: change(skylit "s3-sun-shadows" true)
+skied =: click(shadowed "s3-sky-add")
+dusk =: change(skied "s3-sky-top" "#102040")
+foggy =: change(click(dusk "s3-fog-add") "s3-fog-range" [10 40])
+clear =: click(foggy "s3-fog-del")
+undone =: undo-doc(undo-undo(clear.hist))
+
+# Lights: the inspector's rows and the view's bulb.
+lamp-s =: assoc(s2 "sel" "lamp")
+lamp-rows =: map(first ed-field-rows(lamp-s ed-entity("level" ed-doc(lamp-s) "lamp")))
+ranged =: ed-field-edits(lamp-s in-ui(lamp-s [{"id" "f-range" "type" "change"} {"id" "f-energy" "type" "change"}] {"f-range" 7 "f-energy" 2}) "lamp" ed-doc(lamp-s))
+hut-s =: assoc(s2 "sel" "hut")
+hut-shapes =: ed-shape-items(ed-entity("level" ed-doc(hut-s) "hut"))
+lit-hut =: ed-field-edits(hut-s in-ui(hut-s [{"id" "f-shape" "type" "change"}] {"f-shape" (1 + count(take-while(\(_ != "light3d") hut-shapes)))}) "hut" ed-doc(hut-s))
+added =: ed-add-entity(merge(s2 {"add" 1}) ed-layout(s2.screen.0 s2.screen.1))
+bulbs =: ed-3d-bulbs(s2 ed-3d-proj(s2 r))
+rings =: ed-3d-light-rings(lamp-s ed-3d-proj(lamp-s r))
+
+# Cameras: the view, the inspector's rows, Set from view and Look through.
+cam-s =: assoc(s2 "sel" "wide")
+cam-rows =: map(first ed-field-rows(cam-s ed-entity("level" ed-doc(cam-s) "wide")))
+cam-ids =: remove(\(_ == "wide") ed-ids(cam-s))
+prio =: ed-cam-edits(cam-s in-ui(cam-s [{"id" "f-cam-priority" "type" "change"}] {"f-cam-priority" 3}) "wide")
+unaimed =: ed-cam-edits(cam-s in-ui(cam-s [{"id" "f-cam-look-at" "type" "change"}] {"f-cam-look-at" 0}) "wide")
+from-view =: ed-cam-edits(unaimed in-ui(unaimed [{"id" "f-cam-from-view" "type" "click"}] {}) "wide")
+fv-view =: ed-3d-camera-view(from-view "wide")
+view-cam =: ed-3d-cam(from-view)
+through =: ed-cam-edits(cam-s in-ui(cam-s [{"id" "f-cam-look" "type" "click"}] {}) "wide")
+chase-s =: assoc(s2 "sel" "chase")
+chase-from =: ed-cam-edits(chase-s in-ui(chase-s [{"id" "f-cam-from-view" "type" "click"}] {}) "chase")
+frusta =: ed-3d-cam-marks(s2 ed-3d-proj(s2 r))
+near3 =: \(every?(fn([d] (abs(d) < 0.01)) map(- _1 _2)))
+
+=>: check(
+  expect("a 3D scene's section has Sun, Sky and Fog" filter(\(_ != "head") kinds(s2)) ["s3-sun-add" "s3-sky-add" "s3-fog-add"])
+  expect("Add sun" get(ed-doc(sunny) "sun") {"dir" ED-SUN-DIR})
+  expect("and its rows" filter(\(clojure::string/starts-with?(_ "s3-sun")) kinds(sunny)) ["s3-sun-dir" "s3-sun-color" "s3-sun-ambient" "s3-sun-flags" "s3-sun-del"])
+  expect("direction, colour, ambient from the sky and shadows" get(ed-doc(shadowed) "sun") {"dir" [0 -1 0] "color" "#ffe0c0" "ambient" "sky" "shadows" true})
+  expect("Add sky gives the default gradient, then a colour" get(ed-doc(dusk) "sky") {"top" "#102040" "horizon" "#bcd3e8" "bottom" "#4d4f55"})
+  expect("fog's range" get(ed-doc(foggy) "fog") {"near" 10 "far" 40})
+  expect("Remove fog" contains?(ed-doc(clear) "fog") false)
+  expect("each is one undo step" get(undone "fog") {"near" 10 "far" 40})
+  expect("a 2D scene keeps its 2D rows" boolean(some(\(_ == "ambient") kinds(flat))) true)
+  expect("a point light's rows" filter(\(contains?(hash-set("range" "energy" "color" "size") _)) lamp-rows) ["color" "range" "energy"])
+  expect("range and energy" select-keys(get(ed-entity("level" ed-doc(ranged) "lamp") "look") ["range" "energy"]) {"range" 7 "energy" 2})
+  expect("a 3D entity's shapes include light3d" boolean(some(\(_ == "light3d") hut-shapes)) true)
+  expect("picking it makes a point light" get(ed-entity("level" ed-doc(lit-hut) "hut") "look") {"light3d" true "range" 5 "color" "#ffd9a0"})
+  expect("Add light in a 3D scene adds a point light" get(ed-entity("level" ed-doc(added) "light") "look") {"light3d" true "range" 5 "color" "#ffd9a0"})
+  expect("over the ground" (get(ed-entity("level" ed-doc(added) "light") "pos").1 > 1) true)
+  expect("the view draws a bulb in the light's colour" get(first(bulbs) "color") "#ffb060")
+  expect("and range rings for the selected light" (count(rings) > 40) true)
+    expect("the live camera is the highest priority" ed-3d-live-camera(s2) "chase")
+  expect("its view follows its entity plus offset" get(ed-3d-camera-view(s2 "chase") "pos") [0 1.5 4])
+  expect("a camera's rows" filter(\(clojure::string/starts-with?(_ "cam-")) cam-rows) ["cam-priority" "cam-fov" "cam-look-at" "cam-follow" "cam-buttons"])
+  expect("a camera has no colour row" boolean(some(\(_ == "color") cam-rows)) false)
+  expect("Priority" get(get(ed-entity("level" ed-doc(prio) "wide") "look") "priority") 3)
+  expect("Look at (none) drops look-at" contains?(get(ed-entity("level" ed-doc(unaimed) "wide") "look") "look-at") false)
+  truthy("Set from view puts it where the view is" \(near3(_ view-cam.camera3d)) get(fv-view "pos"))
+  truthy("looking the same way" \(near3(v3-norm(v3-sub(get(fv-view "target") get(fv-view "pos"))) _)) v3-norm(v3-sub(view-cam.target view-cam.camera3d)))
+  truthy("with follow it sets the offset" \(near3(_ v3-sub(get(ed-3d-cam(chase-s) "camera3d") [0 0.5 0]))) get(get(ed-entity("level" ed-doc(chase-from) "chase") "look") "offset"))
+  truthy("Look through moves the view to the camera" \(near3(_ [0 5 10])) get(ed-3d-cam(through) "camera3d"))
+  expect("both cameras draw a frustum" (count(frusta) >= 20) true)
+  )

@@ -298,7 +298,18 @@ with the command's reply.
   will land - on the ground, or on top of the entity under the cursor, on
   its mesh's surface (a terrain's slope where the cursor is) - and Escape
   cancels. Play shows the game's own camera
-  again.
+  again. The view shows the game's sky behind the meshes.
+  The scene's light and cameras are part of the file
+  ([3D scenes](prelude/scene.md#3d-scenes-cameras-lights-sun-and-sky)): with
+  nothing selected the Scene section adds and edits the **Sun** (direction,
+  colour, ambient, which can come from the sky, and shadows), the **Sky**
+  gradient and the **Fog**. A 3D entity's Shape menu has **light3d**, a point
+  light (Range, Energy and Colour rows; the view draws a bulb in its colour,
+  and range rings while it is selected), and **camera3d**, a camera (Priority,
+  Fov, Look at and Follow rows; the view draws a frustum, brighter for the live
+  one). A camera's **Set from view** puts it where the view is, looking the same
+  way (with Follow, it sets the offset), and **Look through** moves the view to
+  it. In a 3D scene Add's light is a point light.
   For an indoor level the right panel has a **View** row above the
   inspector: **Cut above y** hides everything above the height beside it
   (default 2; dragging or typing a height turns it on), cutting through
@@ -1463,7 +1474,10 @@ name order before `main.ys`:
 | `50-tiles.ys` | The Tiles tool: paint tilemap layers, preview paths. |
 | `51-physics-trace.ys` | Tracing a sprite's alpha into convex collider parts (Trace sprite, `trace-collider`). |
 | `51-physics.ys` | The physics tool in 2D: colliders, joints, one-way platforms. |
+| `41-scene3d.ys` | The Scene section of a 3D scene: sun, sky and fog. |
 | `52-3d.ys` | The 3D tool: orbit camera, grid, move/rotate/scale gizmos, the View row (cut above y, full bright). |
+| `52-3d-lights.ys` | Point lights in the 3D view: bulbs and range rings. |
+| `52-3d-cameras.ys` | Camera entities in the 3D view: frustums, the live camera, Set from view, Look through and the inspector's camera rows. |
 | `52-3d-pick.ys` | What the mouse ray meets in the 3D view: each mesh's bounds and triangles (asked of the engine once per mesh file), for clicks, hover and Assets drops. |
 | `53-assets.ys` | The Assets tool: the asset browser and prefab editing. |
 | `53-assets-slice.ys` | The Assets tool's sprite sheet slicer (and the `slice` command's helpers). |

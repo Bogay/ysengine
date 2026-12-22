@@ -1159,3 +1159,21 @@ fn lod_band_keeps_its_attachments_and_id() {
     assert_eq!(bands, [(7, 900.0), (0, 900.0), (0, f32::INFINITY)]);
     assert_eq!(b.id_meshes.len(), 1);
 }
+
+/// A viewport's own camera3d keeps the hosted game's sky (an editor's 3D
+/// view shows it), unless it brings a sky of its own.
+#[test]
+fn viewport_camera_keeps_the_games_sky() {
+    let hosted = hosted_one(json!([
+        {"camera3d": [0, 1, 5], "sky": {"top": [1, 0, 0, 1]}},
+        {"mesh": "cube"},
+    ]));
+    let mut t = Cube;
+    let mut b = Builder::new(&mut t);
+    b.hosted = hosted;
+    b.command(&json!({"viewport": "g", "rect": [0, 0, 400, 200], "camera3d": {"camera3d": [9, 9, 9]}})).unwrap();
+    b.command(&json!({"viewport": "g", "rect": [0, 0, 400, 200], "camera3d": {"camera3d": [9, 9, 9], "sky": false}})).unwrap();
+    let (a, c) = (&b.clipped[0].camera, &b.clipped[1].camera);
+    assert_eq!((a.pos, a.sky.is_some()), ([9.0, 9.0, 9.0], true));
+    assert!(c.sky.is_none(), "its own sky: false wins");
+}

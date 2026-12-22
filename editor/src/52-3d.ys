@@ -896,5 +896,5 @@ defn ed-3d-overlay(s r):
         vector(hash-map("rect" vector(min(get(d "box").0 get(d "at").0) min(get(d "box").1 get(d "at").1) abs(get(d "at").0 - get(d "box").0) abs(get(d "at").1 - get(d "box").1)) "fill" false "line" 1 "color" "#ffd23d"))
         [])
       hint =: hash-map("text" "RMB orbit  MMB pan  wheel zoom  W/E/R gizmo  F focus" "x" (r.0 + 8) "y" ((r.1 + r.3) - 20) "size" 1.5 "color" "#ffffff60")
-      =>: vector(hash-map("group" vec(concat(ed-3d-grid(s pr) ed-3d-dots(s pr) mapcat(identity sels) hover-cmds ed-3d-gizmo(s pr) box vector(hint))) "clip" r))
+      =>: vector(hash-map("group" vec(concat(ed-3d-grid(s pr) ed-3d-dots(s pr) ed-3d-bulbs(s pr) ed-3d-light-rings(s pr) ed-3d-cam-marks(s pr) mapcat(identity sels) hover-cmds ed-3d-gizmo(s pr) box vector(hint))) "clip" r))
     else: vector()
