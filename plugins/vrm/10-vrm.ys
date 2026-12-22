@@ -7,7 +7,8 @@
 # The engine draws it as any glTF mesh; this package reads the extension
 # from a mesh pick with "gltf" true and turns it into draw command keys:
 #   init:    effects: vrm-pick("shibu")
-#   update:  avatar =: vrm-avatar(get-in(input ["picks" "shibu" "gltf"]))
+#   update:  av =: vrm-loaded(s.av get-in(input ["picks" "shibu"]))
+#            (and apply(fx s vrm-asks(av answer "shibu")) to ask again)
 #   view:    vrm-toon("shibu" avatar {"pos" [0 0 0] "anim" "Walk_Loop" "time" s.t
 #                                     "retarget" vrm-retarget(avatar "moves")
 #                                     "morph" vrm-face(avatar {"happy" 1})})
@@ -16,6 +17,18 @@
 
 # The pick that answers the file's glTF JSON (as input.picks[tag].gltf).
 defn vrm-pick(mesh tag=nil): hash-map("pick" "mesh" "mesh" mesh "tag" (tag || mesh) "gltf" true)
+
+# The avatar from a pick's answer (input.picks[tag]) when it has the file,
+# else av (nil until then).
+defn vrm-loaded(av answer):
+  g =: get((answer || {}) "gltf")
+  =>: if(g vrm-avatar(g) av)
+
+# The effects that ask again: [vrm-pick] while there is no avatar and the
+# answer was an error. In the browser the model may still be on its way
+# when the first pick is answered ("... still loading").
+defn vrm-asks(av answer mesh tag=nil):
+  =>: if((nil?(av) && get((answer || {}) "error")) vector(vrm-pick(mesh tag)) vector())
 
 # VRM 0.x expression presets by their 1.0 names.
 vrm-impl-presets =::

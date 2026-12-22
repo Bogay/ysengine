@@ -23,8 +23,9 @@ defn config()::
 defn init(env): fx(hash-map("t" 0) vrm-pick("shibu"))
 
 defn update(s input):
-  g =: get-in(input ["picks" "shibu" "gltf"])
-  =>: merge(s hash-map("t" (s.t + input.dt) "av" (if(g vrm-avatar(g) s.av))))
+  answer =: get-in(input ["picks" "shibu"])
+  av =: vrm-loaded(s.av answer)
+  =>: apply(fx merge(s hash-map("t" (s.t + input.dt) "av" av)) vrm-asks(av answer "shibu"))
 
 defn view(s):
   =>: concat(
@@ -37,7 +38,11 @@ defn view(s):
 ```
 
 - `vrm-pick(mesh tag?)` is the pick that answers the file's glTF JSON
-  (`input.picks[tag].gltf`, docs/3d.md), once, from `init` or any update.
+  (`input.picks[tag].gltf`, docs/3d.md), from `init` or any update. In the browser a big
+  model may still be loading when the pick is answered: the answer is then
+  `{"error" "... still loading"}`. `vrm-loaded(av answer)` gives the avatar once an answer
+  has the file (else `av`), and `vrm-asks(av answer mesh)` the effects that ask again
+  (`[vrm-pick(mesh)]` while there is no avatar and the answer was an error, else `[]`).
 - `vrm-avatar(gltf)` reads it into a map: `"version"` (0 or 1), `"facing"` (-1: the avatar
   faces -z, as 0.x avatars do; 1: +z), `"bones"` (humanoid bone to node name),
   `"expressions"` (expression to `{morph-target weight}`), `"looks"` and `"outlines"` (per
