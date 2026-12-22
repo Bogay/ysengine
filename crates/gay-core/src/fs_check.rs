@@ -137,8 +137,9 @@ pub struct Rules {
     pub read_only: bool,
     /// The game's own folder takes no writes, `user://` still does (a bundle).
     pub root_read_only: bool,
-    /// No pictures of the screen and no handles to its files (a sandboxed
-    /// game without `--allow capture`).
+    /// No pictures of the screen, no handles to its files, and no
+    /// `engine://system.yaml` or `engine://log.txt` (a sandboxed game without
+    /// `--allow capture`).
     pub no_capture: bool,
 }
 
@@ -301,7 +302,8 @@ fn screen_of(r: &Value) -> Result<bool, String> {
     }
 }
 
-/// May the game save its picture and hand out its files here?
+/// May the game save its picture, hand out its files and read about the
+/// machine here?
 fn capture(op: &str, rules: &Rules) -> Result<(), String> {
     if rules.no_capture {
         return Err(format!("{op}: a sandboxed game can't, without \"capture\" allowed (--allow capture)"));
@@ -476,6 +478,9 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
         if !ENGINE_FILES.contains(&path) {
             return Err(format!("{path:?}: no such engine file ({} are the ones)", ENGINE_FILES.join(", ")));
         }
+        if [SYSTEM_FILE, LOG_FILE].contains(&path) {
+            capture("read", rules)?;
+        }
         let as_ = r.get("as").and_then(Value::as_str).map(str::to_string);
         return Ok(Request { op: Op::Engine { as_ }, path: path.into(), at: root(), shown: path.into() });
     }
@@ -635,24 +640,31 @@ pub fn read_answer(bytes: Vec<u8>, as_: Option<&str>, shown: &str, ordered: bool
 }
 
 /// The answer to a read of an engine file (`Op::Engine`; `shown` is its
-/// path). `performance` is the text of [`PERFORMANCE`], from what runs the
-/// game (`Game::performance_record`): None where nothing times it.
-pub fn engine_answer(as_: Option<&str>, shown: &str, performance: Option<&str>) -> Result<Value, String> {
+/// path). `text` is one that says how things are now, from what runs the
+/// game: [`PERFORMANCE`] (`Game::performance_record`, None where nothing
+/// times it), [`SYSTEM_FILE`] and [`LOG_FILE`] (system.rs `engine_file`,
+/// web/report.js).
+pub fn engine_answer(as_: Option<&str>, shown: &str, text: Option<&str>) -> Result<Value, String> {
     let text = match shown {
         "engine://packages.yaml" => engine_packages(),
-        PERFORMANCE => performance
+        PERFORMANCE => text
             .ok_or_else(|| format!("{PERFORMANCE}: wants performance-record: true in config(), and a game someone plays (not shot, test or replay)"))?,
+        SYSTEM_FILE | LOG_FILE => text.ok_or_else(|| format!("read {shown}: not known here"))?,
         _ => engine_notices(),
     };
     read_answer(text.as_bytes().to_vec(), as_, shown, false)
 }
 
 /// The engine's own files a game can read.
-pub const ENGINE_FILES: &[&str] = &["engine://notices.yaml", "engine://packages.yaml", PERFORMANCE];
+pub const ENGINE_FILES: &[&str] = &["engine://notices.yaml", "engine://packages.yaml", PERFORMANCE, SYSTEM_FILE, LOG_FILE];
 
 /// How the game ran on this machine (crates/gay-ys-host/src/record.rs), for
 /// a game whose config has `performance-record: true`.
 pub const PERFORMANCE: &str = "engine://performance.json";
+
+/// The machine and the run's log, for a bug report.
+pub const SYSTEM_FILE: &str = "engine://system.yaml";
+pub const LOG_FILE: &str = "engine://log.txt";
 
 /// The built-in plugins and their asset files (build/prelude.rs
 /// `packs_index`): `(name, plugin.yaml, [(path under assets/, size, atlas
@@ -1007,7 +1019,8 @@ mod tests {
         assert!(err(clip.clone(), &Rules { read_only: true, ..ALL }).contains("live run"));
         // A sandboxed game gets neither, unless it is allowed; its canvases stay its own.
         let boxed = Rules { no_capture: true, ..ALL };
-        for r in [shot, clip] {
+        for r in [shot, clip, json!({"fs": "read", "path": SYSTEM_FILE}), json!({"fs": "read", "path": LOG_FILE})] {
+            assert!(check(&r, &ALL).is_ok());
             assert!(err(r, &boxed).contains("--allow capture"));
         }
         assert!(check(&json!({"fs": "write", "path": "user://b.png", "canvas": "board"}), &boxed).is_ok());

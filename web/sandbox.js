@@ -138,7 +138,8 @@ export class SandboxedGame extends Game {
   /** user:// is the launcher's to keep. */
   async userFolder() { return this.box.user; }
 
-  /** Pictures of the screen and handles to its files only with "capture". */
+  /** Pictures of the screen, handles to its files and engine://system.yaml
+   *  and log.txt only with "capture". */
   async getFolder() {
     const folder = await super.getFolder();
     folder.noCapture = !this.allowed().capture;

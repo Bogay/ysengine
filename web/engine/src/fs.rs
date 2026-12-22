@@ -94,12 +94,20 @@ pub fn fs_opened(as_: Option<String>, name: &str, bytes: Vec<u8>) -> String {
     }
 }
 
-/// A read of an engine file (`engine://notices.yaml`): `{"text"}`, `{"data"}` or
-/// `{"error"}`, from the module's own copy; `performance` is the text of
-/// `engine://performance.json` (web/perf.js), when the page made one.
+/// A read of an engine file: `{"text"}`, `{"data"}` or `{"error"}`, from the
+/// module's own copy (notices.yaml, packages.yaml) or from `text`, what the
+/// page knows (web/perf.js: performance.json; web/report.js: log.txt, and
+/// system.yaml as JSON, which gets the engine's version here).
 #[wasm_bindgen(js_name = fsEngine)]
-pub fn fs_engine(as_: Option<String>, shown: &str, performance: Option<String>) -> String {
-    match fs_check::engine_answer(as_.as_deref(), shown, performance.as_deref()) {
+pub fn fs_engine(as_: Option<String>, shown: &str, text: Option<String>) -> String {
+    let text = match text {
+        Some(t) if shown == fs_check::SYSTEM_FILE => serde_json::from_str::<Value>(&t).ok().map(|mut v| {
+            v["engine"] = gay_formats::version::VERSION.into();
+            yaml_out::to_yaml(&v)
+        }),
+        t => t,
+    };
+    match fs_check::engine_answer(as_.as_deref(), shown, text.as_deref()) {
         Ok(v) => v.to_string(),
         Err(e) => json!({ "error": e }).to_string(),
     }

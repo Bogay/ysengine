@@ -95,7 +95,9 @@ pub(crate) fn apply_effects(
         } else if gay_desktop::audio::is_listener_effect(e) {
             audio.listener(e);
         } else if let Some(m) = e.get("log") {
-            println!("[log] {}", m.as_str().map(str::to_string).unwrap_or_else(|| m.to_string()));
+            let line = format!("[log] {}", m.as_str().map(str::to_string).unwrap_or_else(|| m.to_string()));
+            gay_core::notes::record(&line);
+            println!("{line}");
         } else if e.get("mesh-make").is_some() || e.get("mesh-free").is_some() {
             if let Some(g) = gpu.as_deref_mut() {
                 g.mesh_effect(e);
