@@ -7,7 +7,7 @@
 # world-at(uv), screen-pos(p) (on meshes: the opaque meshes' depth, uv is xy / size)
 # and cam-pos. image("glow" uv) reads the
 # image of that name (a group drawn into it, a canvas or an asset; up to 4
-# names a shader) on 2D shapes, meshes and in post passes. On meshes also
+# names a shader; image-repeat("rock" uv) tiles it) on 2D shapes, meshes and in post passes. On meshes also
 # world-pos, world-normal, view-dir, sun-dir, sun-color, ambient and sunlit.
 # Any other free name (here
 # `intensity`) is a parameter, set per draw command with params: {...}.
@@ -174,7 +174,7 @@ defn sh-call-type(op args env):
       (op == "vec"): when(((count(args) >= 2) && (count(args) <= 4)) str("vec" count(args)))
       (op == "if"): (get(ts 1) || get(ts 2))
       ((op == "get") || (op == "get+") || (op == "nth")): sh-get-type(args env)
-      ((op == "sample") || (op == "image")): "vec4"
+      ((op == "sample") || (op == "image") || (op == "image-repeat")): "vec4"
       (op == "cross"): "vec3"
       ((op == "dot") || (op == "length") || (op == "distance") || (op == "count") || (op == "depth")): "float"
       re-find(/^(hash|noise)[23]?$/ op): "float"
@@ -375,7 +375,7 @@ sh-calls =::
 # functions. gay lint reads this string to check defshader bodies
 # (crates/gay-ys-host/src/code.rs), so keep it one string of names.
 sh-known-names =: |
-  let do if cond get get+ nth count image reduce reduced param fn range range-max
+  let do if cond get get+ nth count image image-repeat reduce reduced param fn range range-max
   hash hash2 hash3 noise noise2 noise3
   vec vec2 vec3 vec4 sample depth world-at screen-pos
   + - * / add+ sub+ mul+ div+ = not= < > <= >= lt gt le ge
@@ -416,7 +416,7 @@ defn sh-call(op args env):
     (op == "get"): sh-get(args env)
     (op == "nth"): sh-get(args env)
     (op == "count"): sh-count(args env)
-    (op == "image"): sh-image(args env)
+    ((op == "image") || (op == "image-repeat")): sh-image(op args env)
     (op == "reduce"): sh-reduce(args env)
     (op == "reduced"): sh-fail("reduced is allowed only as the result of a reduce fn, or of an if or cond there")
     (op == "param"): sh-fail("param(...) must be the whole value of a binding, which names the parameter")
@@ -426,26 +426,32 @@ defn sh-call(op args env):
     contains?(sh-unsupported op): sh-fail(str(op " is not supported in shaders"))
     else: sh-op(op sh-splat(op args env sh-all(args env)))
 
-# image("name" uv): the image of that name, sampled smoothly. Each name a
-# shader reads gets a slot (ys_img0 .. ys_img3, see crates/gay-render/src/gpu/ IMAGE_SLOTS).
+# image("name" uv): the image of that name, sampled smoothly, its edge going on
+# outside 0..1; image-repeat("name" uv) tiles there instead. Each name a
+# shader reads gets a slot (ys_img0 .. ys_img3, see crates/gay-render/src/gpu/ IMAGE_SLOTS);
+# one read both ways gets two, since WebGL2 has one sampler a texture.
 # A vertex has no neighbouring pixels to pick a mip level by, so a vertex part
 # reads the full-size image.
-defn sh-image(args env):
+defn sh-image(op args env):
   nm =: first(args)
   name =: when((vector?(nm) && (first(nm) == "str")) second(nm))
   when-not ((count(args) == 2) && string?(name) && seq(name)):
-    sh-fail: "image takes an image name in quotes and a uv, like image(\"glow\" uv)"
-  imgs =: get(deref(sh-state) "images")
-  k =: get(zipmap(imgs range(count(imgs))) name count(imgs))
+    sh-fail: str(op " takes an image name in quotes and a uv, like " op "(\"glow\" uv)")
+  repeats =: op == "image-repeat"
+  st =: deref(sh-state)
+  read =: mapv(vector get(st "images") get(st "repeats"))
+  k =: get(zipmap(read range(count(read))) vector(name repeats) count(read))
   when (k >= 4):
-    sh-fail: "a shader reads at most 4 images, its vertex part's included"
-  when (k == count(imgs)):
+    sh-fail: "a shader reads at most 4 images, its vertex part's included (one read with both image and image-repeat counts twice)"
+  when (k == count(read)):
     swap!: sh-state update-in vector("images") conj name
+    swap!: sh-state update-in vector("repeats") conj repeats
   at =: sh-compile(second(args) env)
+  samp =: if(repeats "ys_irep" "ys_isamp")
   =>:
-    if get(deref(sh-state) "vertex"):
-      then: str("textureSampleLevel(ys_img" k ", ys_isamp, " at ", 0.0)")
-      else: str("textureSample(ys_img" k ", ys_isamp, " at ")")
+    if get(st "vertex"):
+      then: str("textureSampleLevel(ys_img" k ", " samp ", " at ", 0.0)")
+      else: str("textureSample(ys_img" k ", " samp ", " at ")")
 
 defn sh-count(args env):
   arr =: get(env first(args))
@@ -633,7 +639,7 @@ defn sh-shared-one(env kv):
   =>: assoc(env k (if (n > 0) {"array" field "len" n "type" t} field))
 
 defn sh-build(f typed):
-  reset!: sh-state {"params" sorted-set() "typed" {} "calling" set(vector()) "used" set(vector()) "stmts" vector() "images" vector() "types" {}}
+  reset!: sh-state {"params" sorted-set() "typed" {} "calling" set(vector()) "used" set(vector()) "stmts" vector() "images" vector() "repeats" vector() "types" {}}
   args =: rest(get(f 2))
   when (count(args) > 2):
     sh-fail: "a shader takes at most two arguments: (uv color)"
@@ -645,6 +651,7 @@ defn sh-build(f typed):
     wgsl:: str(apply(str lines) "  return " ret ";\n")
     params:: sh-param-list(st)
     images:: get(st "images")
+    repeats:: get(st "repeats")
     typed:: get(st "typed")
 
 # The vertex part of a mesh shader (defshader-vertex): one argument, the
@@ -663,10 +670,10 @@ sh-vertex-builtins =::
   color: ys_vcolor
   uv: ys_vuv
 
-# `images` are the names the fragment part reads: the two parts share the
-# slots, so this part's names come after them and its list is the shader's.
-defn sh-vertex-build(f typed images):
-  reset!: sh-state {"params" sorted-set() "typed" {} "calling" set(vector()) "used" set(vector()) "stmts" vector() "images" images "types" {} "vertex" true}
+# `fs` is the fragment part's info: the two parts share the image slots, so
+# the names this one reads come after that one's and its list is the shader's.
+defn sh-vertex-build(f typed fs):
+  reset!: sh-state {"params" sorted-set() "typed" {} "calling" set(vector()) "used" set(vector()) "stmts" vector() "images" get(fs "images" vector()) "repeats" get(fs "repeats" vector()) "types" {} "vertex" true}
   args =: rest(get(f 2))
   when-not (count(args) == 1):
     sh-fail: "a vertex part takes one argument: its vertex's world position, like defshader-vertex warp(pos)"
@@ -680,10 +687,11 @@ defn sh-vertex-build(f typed images):
     wgsl:: body
     params:: sh-param-list(st)
     images:: get(st "images")
+    repeats:: get(st "repeats")
     typed:: get(st "typed")
 
-defn sh-vertex-info(q typed images):
-  =>: (try (sh-vertex-build (sh-form q) typed images) (catch Exception e {"error" (or (ex-message e) (str e))}))
+defn sh-vertex-info(q typed fs):
+  =>: (try (sh-vertex-build (sh-form q) typed fs) (catch Exception e {"error" (or (ex-message e) (str e))}))
 
 # Never throws: a broken shader is reported by the engine, not fatal.
 defn sh-info(q typed):
@@ -705,9 +713,9 @@ defn sh-define(name part q):
   vq =: get(parts "vs")
   # Each part alone first, for what it declares.
   ftyped =: if(fq get(sh-info(fq {}) "typed" {}) {})
-  vtyped =: if(vq get(sh-vertex-info(vq {} []) "typed" {}) {})
+  vtyped =: if(vq get(sh-vertex-info(vq {} {}) "typed" {}) {})
   info =: if(fq sh-info(fq vtyped) {})
-  info2 =: if(vq assoc(info "vertex" sh-vertex-info(vq ftyped get(info "images" []))) info)
+  info2 =: if(vq assoc(info "vertex" sh-vertex-info(vq ftyped info)) info)
   swap!: engine-shaders assoc name info2
 
 defn sh-fn-build(f):

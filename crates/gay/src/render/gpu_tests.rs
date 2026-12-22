@@ -385,11 +385,14 @@ fn shaders_read_images_by_name() {
                defshader two(uv color):\n  =>: image(\"a\" uv) + image(\"b\" uv) + image(\"a\" uv)\n\
                defshader five(uv color):\n  =>: image(\"a\" uv) + image(\"b\" uv) + image(\"c\" uv) + image(\"d\" uv) + image(\"e\" uv)\n\
                defshader grow(uv color):\n  =>: image(\"pic\" uv) + vec4(0 0.25 0 1)\n\
+               defshader tiled(uv color):\n  =>: image-repeat(\"pic\" (uv * vec2(4 1)))\n\
+               defshader ways(uv color):\n  =>: image-repeat(\"pic\" (uv * vec2(4 1))) + image(\"pic\" (uv * vec2(4 1)))\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
     let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
     let (ok, problems) = compile_shaders(&game.shaders);
+    assert_eq!(ok.iter().find(|s| s.name == "ways").unwrap().images, ["pic", "pic"], "a slot a way of reading");
     assert_eq!(ok.iter().find(|s| s.name == "two").unwrap().images, ["a", "b"], "one slot a name");
     assert!(problems.iter().any(|p| p.contains("five") && p.contains("at most 4 images")), "{problems:?}");
     let instance = instance();
@@ -422,6 +425,14 @@ fn shaders_read_images_by_name() {
         {"rect": [0, 0, 16, 8], "shader": "pic", "params": {}, "color": [1, 1, 1, 1]}
     ]));
     assert_eq!(row[5], [0, 255, 0, 255]);
+    // Red then green, four times across: tiled, or its edge going on (or
+    // the sum of both).
+    let half = json!({"canvas": "pic", "size": [4, 2], "draw": [{"rect": [0, 0, 2, 2], "color": [1, 0, 0, 1]}, {"rect": [2, 0, 2, 2], "color": [0, 1, 0, 1]}]});
+    let tiled = |shader: &str| json!([half.clone(), {"rect": [0, 0, 16, 8], "shader": shader, "params": {}, "color": [1, 1, 1, 1]}]);
+    let row = shot(&mut gpu, tiled("tiled"));
+    assert_eq!((row[0], row[3], row[12], row[15]), ([255, 0, 0, 255], [0, 255, 0, 255], [255, 0, 0, 255], [0, 255, 0, 255]));
+    let row = shot(&mut gpu, tiled("ways"));
+    assert_eq!((row[12], row[15]), ([255, 255, 0, 255], [0, 255, 0, 255]));
     // In a `feedback` canvas, a shape's shader and a post's read the
     // canvas's own last picture: a quarter more light each tick.
     for draw in [json!({"rect": [0, 0, 2, 2], "shader": "grow", "params": {}}), json!({"post": "grow", "params": {}})] {

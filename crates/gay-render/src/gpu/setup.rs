@@ -116,11 +116,11 @@ impl Gpu {
         });
         let image_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("images"),
-            entries: &[0u32, 1, 2, 3, 4, 5, 6].map(|binding| wgpu::BindGroupLayoutEntry {
+            entries: &[0u32, 1, 2, 3, 4, 5, 6, 7].map(|binding| wgpu::BindGroupLayoutEntry {
                 binding,
                 // A mesh shader's vertex part reads the named images too.
                 visibility: if binding < 2 { wgpu::ShaderStages::FRAGMENT } else { wgpu::ShaderStages::VERTEX_FRAGMENT },
-                ty: if binding == 1 || binding == 6 {
+                ty: if binding == 1 || binding >= 6 {
                     wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering)
                 } else {
                     wgpu::BindingType::Texture {
