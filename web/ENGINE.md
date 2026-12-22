@@ -58,14 +58,13 @@ browser calls and stay, in a thinner file.
 
 ## What the desktop's core needs before the browser can use it
 
-`web/engine` compiles helpers from `gay-core` today (`fs_check`, `pack_override`,
-`capabilities`, `videos`, ...), not its `Game`. `cargo xtask check` only checks that `gay-core`
-builds for `wasm32-unknown-unknown`. Three things in the core assume a desktop.
+The pages use helpers from `gay-core` today (`fs_check`, `pack_override`, `capabilities`,
+`videos`, ...), not its `Game`. Three things in the core assume a desktop.
 
 - **Files are read at once.** `Platform`'s `Disk` answers `read` and `list` directly
   (`crates/gay-core/src/platform.rs`). The page has to fetch a game's sources, scenes and data
-  before it opens the game, and hand them over as a disk in memory, as `Overlay` does for
-  hosted games.
+  before it opens the game, and hand them over as a disk in memory (`WebFiles`), as `Overlay`
+  does for hosted games.
 - **The `fs` effect writes with `std::fs`.** `crates/gay-core/src/files.rs` does the file
   operations in place. Browser storage (OPFS, a picked folder) answers later, so the
   operations need a seam: the core checks and names the operation, the platform carries it
@@ -77,6 +76,27 @@ builds for `wasm32-unknown-unknown`. Three things in the core assume a desktop.
 `http` already has the seam (`gay_http::Transport`), and so have notifications and dialogs
 (`Platform::notifier`, `Platform::dialog`). `Game::update` is one plain call that returns the
 effects the shell has to carry out.
+
+## The core in the wasm module
+
+`web/engine/src/game.rs` exports the core's `Game` as `WebGame`. The page hands over the game's
+folder as bytes (`WebFiles`), opens the game and calls `update` once per update with the input as
+JSON text; the effects left for the page come back as JSON text. It touches no browser API, so it
+runs in Node as it does on a page.
+
+```js
+const m = await loadEngine();
+const files = new m.WebFiles();
+files.add('main.ys', bytes);
+const game = m.WebGame.open(files, 1, '');
+const fx = JSON.parse(game.update(JSON.stringify({ dt: 1 / 60 })));
+```
+
+No page uses it yet. `web/parity.test.mjs` plays the recordings on it, and it ends in the
+desktop's state on all three. Physics runs inside it (the core holds `gay-physics`), so the
+module no longer leaves Rapier out: 9.0 MB gzipped with `WebGame`, 6.6 MB before. The separate
+`web/physics` module (1.15 MB gzipped) and the YS runtime's own exports stay until the pages
+move over.
 
 ## Tests
 

@@ -71,6 +71,7 @@ mod render;
 mod rules;
 mod sandbox;
 mod runtime;
+mod game;
 
 /// The files of a zip, `.gay` or `.tgz` (crates/gay-formats/src/load_archive.rs, with its caps
 /// and path checks): an array of `[path, Uint8Array]`, or an `Error` thrown.
