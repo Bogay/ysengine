@@ -14,8 +14,11 @@
 # costs comes from the layer's tileset (tiles.<name>.solid / .cost), and the
 # panel's Solid field can name other values.
 #
-# Its state (s.tools.tiles): "layer" (which tilemap layer, counted among
-# the tilemap layers), "brush" (a legend value), "erase", "rect", "stroke"
+# Settings shows the layer's own keys in place of the palette (50-layers.ys),
+# and an image layer has nothing but those.
+#
+# Its state (s.tools.tiles): "layer" (which layer, counted among the
+# tilemap and image layers), "settings" (its form shows), "brush" (a legend value), "erase", "rect", "stroke"
 # (the mouse is down: "prev" cell, or "from" for a rect), "hover" (the cell
 # under the mouse), "atlas" {sheet {region rect}} and "sheets" (the game's
 # assets/*.png, for a first layer). The path preview: "path" {"from" cell
@@ -224,15 +227,18 @@ defn ed-tile-shift-entities(doc d):
 # x, y), empty, with enough cells to cover a scene of wh [w h] px from its
 # x / y (at least 1 x 1).
 defn ed-tile-new-layer(doc like sheet wh):
-  names =: set(map(\(get(second(_) "tilemap")) ed-tile-layers(doc)))
-  lname =: first(remove(\(contains?(names _)) cons("layer" map(\(str("layer" _)) iterate(inc 2)))))
   base =: if(like select-keys(like ["sheet" "tile" "size" "x" "y" "shape"]) hash-map("sheet" sheet "tile" 16))
-  l =: merge(hash-map("tilemap" lname "legend" {" " nil}) base)
+  l =: merge(hash-map("tilemap" ed-layer-free-name(doc "layer") "legend" {" " nil}) base)
+  =>: ed-tile-cover(l wh)
+
+# Layer l with empty cells that cover a scene of wh px from its x / y.
+defn ed-tile-cover(l wh):
+  l =: ed-tile-with-empty(dissoc(l "rows"))
   sz =: ed-tile-size(l)
   n =: \(max(1 min(ED-TILE-MAX int(clojure::math/ceil((double((_1 - _2)) / _3))))))
   cols =: n(wh.0 get(l "x" 0) sz.0)
   rows =: n(wh.1 get(l "y" 0) sz.1)
-  =>: assoc(l "rows" vec(repeat(rows apply(str repeat(cols " ")))))
+  =>: assoc(l "rows" vec(repeat(rows apply(str repeat(cols ed-tile-empty-key(l))))))
 
 # The scene's size in px: the doc's "size", else the game's window
 # (config's width / height), else 640 x 360.
@@ -310,13 +316,16 @@ defn ed-tile-cost-text(c):
 
 # ---- the tool
 
-defn ed-tiles-st(s): ed-tool-state(s)
+# The state, whichever tool is on (the layer-* commands work with any).
+defn ed-tiles-st(s): get-in(s ["tools" "tiles"] {})
 
-# The current layer: [index-in-layers layer], or nil.
+defn ed-tiles-set(s st): assoc-in(s ["tools" "tiles"] st)
+
+# The layer to paint: [index-in-layers layer], or nil (none, or an image
+# layer is picked).
 defn ed-tiles-current(s):
-  doc =: ed-doc(s)
-  ls =: if(doc ed-tile-layers(doc) [])
-  =>: when(seq(ls) nth(ls min(get(ed-tiles-st(s) "layer" 0) (count(ls) - 1))))
+  cur =: ed-layer-picked(s)
+  =>: when((cur && not(ed-layer-image?(cur.1))) cur)
 
 # Swap the current layer for layer as one undo step (and move the entities
 # by [dx dy] cells of it).
@@ -375,24 +384,36 @@ ED-EDGES =:: [top, bottom, left, right]
 defn ed-tiles-panel(ui s r):
   ui =: ui-panel(ui "tiles-panel" r "Tiles")
   b =: ui-inset(ui-body(ui "tiles-panel") 8)
-  cur =: ed-tiles-current(s)
-  st =: ed-tiles-st(s)
+  cur =: ed-layer-picked(s)
   x =: b.0
   w =: b.2
   y =: \(b.1 + (_ * ROWH))
-  names =: if(s.hist mapv(\(ed-tiles-layer-name(second(_))) ed-tile-layers(ed-doc(s))) [])
+  names =: if(s.hist mapv(\(ed-tiles-layer-name(second(_))) ed-layers(ed-doc(s))) [])
+  at =: first(keep-indexed(\(when((first(_2) == first(cur)) _1)) if(s.hist ed-layers(ed-doc(s)) []))) || 0
   ui =:
     if seq(names):
-      then: ui-dropdown(ui "tiles-layer" [x y(0) (w - 88) 28] names min(get(st "layer" 0) (count(names) - 1)))
-      else: ui-label(ui if(s.hist "No tilemap layers yet." "Loading...") x (y(0) + 6) {"color" "dim"})
+      then: ui-dropdown(ui "tiles-layer" [x y(0) (w - 88) 28] names at)
+      else: ui-label(ui if(s.hist "No layers yet." "Loading...") x (y(0) + 6) {"color" "dim"})
   ui =: ui-button(ui "tiles-new" [((x + w) - 80) y(0) 80 28] "New layer" {"disabled" nil?(s.hist)})
-  if cur:
-    then: ed-tiles-layer-panel(ui s cur.1 b)
-    else: ui
+  cond:
+    nil?(cur): if(s.hist ed-layers-new-image-button(ui x y(1) w) ui)
+    (ed-layer-image?(cur.1) || get(ed-tiles-st(s) "settings")): ed-layers-form-panel(ed-tiles-info(ui s cur.1 b) s cur.1 x y(2) w)
+    else: ed-tiles-layer-panel(ed-tiles-info(ui s cur.1 b) s cur.1 b)
+
+# The row under the layer picker: what the layer draws from, and Settings
+# (always on for an image layer, which has no cells to paint).
+defn ed-tiles-info(ui s layer b):
+  y =: b.1 + ROWH
+  sz =: ed-tile-size(layer)
+  image =: ed-layer-image?(layer)
+  info =: if(image "image layer" str(get(layer "sheet" "no sheet") " - " sz.0 " x " sz.1 " px cells"))
+  ui =: ui-label(ui info b.0 (y + 6) {"color" "dim" "size" 13})
+  on =: if((image || get(ed-tiles-st(s) "settings")) {"color" "#3d5a9e"} {})
+  =>: ui-button(ui "tiles-settings" vector(((b.0 + b.2) - 80) y 80 28) "Settings" merge(on hash-map("disabled" image)))
 
 # A layer as the layer picker lists it: its name, marked when hidden.
 defn ed-tiles-layer-name(layer):
-  n =: str(get(layer "tilemap"))
+  n =: ed-layer-name(layer)
   if get(layer "hidden"): str(n " (hidden)") n
 
 defn ed-tiles-layer-panel(ui s layer b):
@@ -401,9 +422,6 @@ defn ed-tiles-layer-panel(ui s layer b):
   w =: b.2
   y =: \(b.1 + (_ * ROWH))
   grid =: ed-tile-rows(layer)
-  sz =: ed-tile-size(layer)
-  info =: str("sheet " get(layer "sheet" "?") " - cells of " sz.0 " x " sz.1 " px")
-  ui =: ui-label(ui info x (y(1) + 6) {"color" "dim" "size" 13})
   erase =: boolean(get(st "erase"))
   on =: \(if(_ {"color" "#3d5a9e"} {}))
   ui =: ui-button(ui "tiles-paint" [x y(2) 80 28] "Paint" on(not(erase)))
@@ -513,7 +531,8 @@ defn ed-tiles-path-click(s cell):
 # What the panel's widgets did, and the game's files the palette needs.
 defn ed-tiles-edits(s ui in lay):
   st =: ed-tiles-st(s)
-  s =: if(ui-changed?(ui "tiles-layer") ed-tool-set(s assoc(st "layer" ui-value(ui "tiles-layer" 0))) s)
+  s =: if(ui-changed?(ui "tiles-layer") ed-tool-set(s assoc(dissoc(st "draft" "form-error") "layer" ui-value(ui "tiles-layer" 0))) ed-layers-form-edits(s ui))
+  s =: if(ui-clicked?(ui "tiles-settings") ed-tool-set(s assoc(ed-tiles-st(s) "settings" not(get(ed-tiles-st(s) "settings")))) s)
   s =: if(ui-clicked?(ui "tiles-new") ed-tiles-add-layer(s) s)
   s =: if(ui-clicked?(ui "tiles-paint") ed-tool-set(s assoc(ed-tiles-st(s) "erase" false)) s)
   s =: if(ui-clicked?(ui "tiles-erase") ed-tool-set(s assoc(ed-tiles-st(s) "erase" true)) s)
@@ -559,14 +578,12 @@ defn ed-tiles-resize(s ui):
     then: ed-tiles-commit(s ed-tile-resize(cur.1 int(cols) int(rows)) str("Resize " get(cur.1 "tilemap")) "tiles:size" [0 0])
     else: s
 
+# New layer: like the picked one, or the first one with a tileset when the
+# game has one.
 defn ed-tiles-add-layer(s):
-  doc =: ed-doc(s)
-  cur =: ed-tiles-current(s)
-  sheet =: first(get(ed-tiles-st(s) "sheets" [])) || "tiles"
-  l =: ed-tile-new-layer(doc if(cur cur.1 nil) sheet ed-tile-scene-size(doc get(s "game-config" {})))
-  doc2 =: assoc(doc "layers" conj(vec(get(doc "layers" [])) l))
-  s =: ed-edit(s doc2 str("Add layer " get(l "tilemap")) nil)
-  =>: ed-tool-set(s assoc(ed-tiles-st(s) "layer" (count(ed-tile-layers(doc2)) - 1)))
+  like =: second(ed-tiles-current(s) || last(ed-tile-layers(ed-doc(s))))
+  ts =: when(nil?(like) first(filter(\(get(ed-ts-of(s _) "sheet")) ed-ts-names(s))))
+  =>: ed-layer-add(s ed-layer-new(s ed-doc(s) like if(ts hash-map("tileset" ts) {})) nil)
 
 # Read the current sheet's atlas (for the palette) and list assets/ (the
 # sheets a first layer can use), once each.

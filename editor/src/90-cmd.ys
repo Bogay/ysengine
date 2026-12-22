@@ -266,9 +266,8 @@ defn ed-cmd-tile-path(s c):
     not(ed-cmd-cell?(get(c "from")) && ed-cmd-cell?(get(c "to"))): ed-cmd-fail(s c "path needs from and to, each [cx, cy] whole numbers")
     (contains?(c "cost") && not(map?(get(c "cost")) && every?(number? vals(get(c "cost"))))): ed-cmd-fail(s c "cost is a map of tile value to a number")
     else:
-      li =: first(keep-indexed(\(when((_2 == hit) _1)) ls))
-      s =: merge(s {"tool" "tiles" "drag" nil})
-      st =: assoc(ed-tiles-st(s) "layer" li "path" hash-map("from" vec(get(c "from")) "to" vec(get(c "to"))) "diagonal" boolean(get(c "diagonal")) "cost" into({} map(\(vector(str(key(_)) val(_))) get(c "cost" {}))))
+      s =: ed-layer-pick(merge(s {"tool" "tiles" "drag" nil}) hit.0)
+      st =: assoc(ed-tiles-st(s) "path" hash-map("from" vec(get(c "from")) "to" vec(get(c "to"))) "diagonal" boolean(get(c "diagonal")) "cost" into({} map(\(vector(str(key(_)) val(_))) get(c "cost" {}))))
       st =: if(contains?(c "solid") assoc(st "solid" ed-tile-solid-text(if(sequential?(solid) solid if(nil?(solid) [] vector(solid))))) dissoc(st "solid"))
       s =: ed-tiles-path-cache(ed-tool-set(s st))
       r =: ed-tiles-path-now(s)
@@ -768,7 +767,7 @@ defn ed-cmd-scene-set(s c):
   paths =: mapv(\(ed-cmd-path(first(_))) pairs)
   cond:
     empty?(pairs): ed-cmd-fail(s c "scene-set needs path and value, or a set map of path to value")
-    some(\(empty?(_) || contains?(ED-CMD-SCENE-OWN first(_))) paths): ed-cmd-fail(s c "entities, layers and joints have their own commands (add, set, paint...)")
+    some(\(empty?(_) || contains?(ED-CMD-SCENE-OWN first(_))) paths): ed-cmd-fail(s c "entities, layers and joints have their own commands (add, set, layer-add, layer-set, paint...)")
     else:
       doc =: reduce(\(ed-scene-set(_1 first(_2) second(_2))) ed-doc(s) map(vector paths map(second pairs)))
       s =: ed-edit(s doc str("Set " clojure::string/join(", " map(\(clojure::string/join("." _)) paths))) nil)
@@ -931,6 +930,11 @@ ED-CMDS =::
   live-keep:: vector(ed-cmd-live-keep "scene")
   prefab-from:: vector(ed-cmd-prefab-from "entity")
   paint:: vector(ed-cmd-paint "scene")
+  layer-get:: vector(ed-cmd-layer-get "scene")
+  layer-add:: vector(ed-cmd-layer-add "scene")
+  layer-set:: vector(ed-cmd-layer-set "scene")
+  layer-delete:: vector(ed-cmd-layer-delete "scene")
+  layer-move:: vector(ed-cmd-layer-move "scene")
   tileset-get:: vector(ed-cmd-tileset-get nil)
   tileset-set:: vector(ed-cmd-tileset-set nil)
   tileset-save:: vector(ed-cmd-tileset-save nil)

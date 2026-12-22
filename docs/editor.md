@@ -583,14 +583,17 @@ Pick **tiles** in the toolbar to paint the scene's tilemap layers
 (`layers` entries with `tilemap:`, see [scene files](prelude/scene.md)); the
 right panel becomes the tile panel:
 
-- **Layer**: which tilemap layer to paint. **New layer** adds an empty one
-  with the current one's sheet, cell size and `x`/`y` (or the first sheet in
-  `assets/` and 16 px cells when the scene has none), on top of the others.
+- **Layer**: which layer to work on. **New layer** adds an empty tilemap layer
+  with the current one's sheet, cell size and `x`/`y`, on top of the others. In a
+  scene with none it takes the game's first tileset, or the first sheet in
+  `assets/` and 16 px cells.
   It has enough cells to cover the scene: its `size`, else the game's window
   (`width` x `height` in `config`). A layer with `hidden: true` (see
   [layer order and hidden layers](prelude/scene.md#layer-order-and-hidden-layers))
   is listed as "name (hidden)": the game doesn't draw it, so while it is the
   selected layer the view shows it dimmed over the game.
+- **Settings**: the layer's own keys, in place of the palette (see
+  [layer settings](#layer-settings)).
 - **Paint** / **Erase**, and **Rect**: drag in the view to paint or erase the
   cells under the mouse (a stroke is one undo step); with Rect on, drag a
   rectangle and let go to fill it. Painting past an edge grows the grid to
@@ -641,6 +644,27 @@ top** adds or removes rows in pairs on a staggered layer, so odd rows stay
 odd. The path follows the shape's neighbours. The terrain preview around
 the brush and LDtk import are for square layers only. `examples/games/hamlet`
 has an isometric layer to try.
+
+#### Layer settings
+
+**Settings** shows the picked layer's keys as fields; press it again for the
+palette. Each change is one undo step, and Enter sets a text field.
+
+- **Name**, **Sheet** (an image in `assets/`), **Tileset** (a file in
+  `tilesets/`; picking one takes over its sheet and tile size), **Tile** (a
+  tile's size in the sheet) and **Cell** (its size in the scene).
+- **At** (`x`/`y`), **Z** (sorted among the entities' looks; empty is under all
+  of them), **Parallax** (`0.5`, or `0.5, 1` for x and y), **Shape** and
+  **Hidden**, as in [scene files](prelude/scene.md#layer-order-and-hidden-layers).
+- **Back** and **Forward** move the layer in the draw order. **Delete** removes it.
+- **New image layer** adds a picture behind the other layers
+  ([image layers](prelude/scene.md#parallax-and-image-layers)). An image layer has
+  no cells to paint, so the panel always shows its settings: its image, place, z,
+  parallax and **Repeat**.
+
+A change that would break the layer, such as a name another layer has, is not
+made, and the form says why. The keys without a field (an image's `w`, `region` or
+`color`, a layer's `filter`) are set with `layer-set` or in the file.
 
 #### Terrains
 
@@ -1202,6 +1226,10 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: select, id: x}` | select it (a shot shows its box and the inspector); no id deselects |
 | `{cmd: prefab-from, id: x, name: p}` | as Assets' New from selected: writes `prefabs/p.yaml` (the name defaults to the entity's) and the entity keeps its id, place and the prefab |
 | `{cmd: paint, layer: ground, cells: [[1, 1], [2, 1]], tile: wall}` | paint a tilemap layer (`layer`: its name or index, optional with one layer). `rect: [[cx, cy], [cx, cy]]` fills a rectangle; `tile: null` or `erase: true` erases. Cells count in the grid before the command; painting past an edge grows it as the Tiles tool does. On a layer with a `tileset`, a terrain's name is a tile like any other |
+| `{cmd: layer-get}` | the scene's layers in draw order as `layers`: each with its keys, its name as `layer`, and `cols` and `rows` (counts) in place of a tilemap's cells |
+| `{cmd: layer-add, layer: {tilemap: ground, tileset: grass}}` | add a tilemap layer, or an image layer with `layer: {image: sky, parallax: 0.3}`, on top of the others or at place `at` (0 is the furthest back). Its name is made free. A tilemap layer needs a `sheet` or a `tileset`, whose sheet and tile size it takes; without `rows` it gets empty cells that cover the scene. Replies `layer` (the name) and `layers` |
+| `{cmd: layer-set, layer: ground, path: z, value: 5}` | set a layer's key (`layer`: its name or its place, optional with one layer). `set: {parallax: 0.5, tilemap: hills}` sets several in one undo step (`tilemap`, or an image layer's `name`, renames it); a null value drops a key. Setting `tileset` takes over its sheet and tile size. A change that makes the layer wrong is refused. Replies as `layer-add` does |
+| `{cmd: layer-move, layer: ground, to: 0}` / `{cmd: layer-delete, layer: ground}` | move a layer to a place in the draw order (0 is the furthest back); delete it. Both reply as `layer-add` does |
 | `{cmd: path, layer: ground, from: [1, 1], to: [34, 22], diagonal: true}` | find the cheapest path between two cells of a tilemap layer, as the Tiles tool's Path does (`layer` optional with one layer). Replies `found`, `cells` (start to goal), `steps` and `cost`, or `found: false` and `why`, so a script can check that a level is solvable. `solid: [wall, water]` replaces the tileset's solid tiles, `cost: {mud: 1}` overrides its costs. The Tiles tool shows the path, so a `shot` after draws it |
 | `{cmd: tileset-get}` / `{cmd: tileset-get, tileset: t}` / `{cmd: tileset-get, layer: ground}` | the tilesets (`tilesets`) and the unsaved ones (`unsaved`); with `tileset`, that tileset as edited (`data`), its `terrains` and `problems` (what [`tileset-check`](prelude/terrain.md#functions) finds); with `layer`, that layer's tileset and its cells as drawn (`drawn`: the tile each cell resolves to), to check edges without a shot |
 | `{cmd: tileset-set, tileset: t, path: terrains.grass.at, value: [0, 1]}` | change a tileset (`path` as for `set`; `set: {path: value, ...}` changes several, `data: {...}` replaces all of it). A null value removes the key. A tileset that isn't there yet is made. A change that makes the tileset wrong is refused. The view draws with the change at once; nothing is written until `tileset-save` |
@@ -1239,7 +1267,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: input-set, deadzone: 0.25}` | the file's dead zone for sticks and triggers (null: the default, 0.2) |
 | `{cmd: input-save}` / `{cmd: input-revert}` | write `input.yaml` (replies once it is written); go back to the file |
 | `{cmd: undo}` / `{cmd: redo}` | one step (the last clip edit when that was the last edit, as ctrl+z); replies what it undid or redid |
-| `{cmd: scene-set, path: camera.zoom, value: 2}` | set a scene-level value (the twin of `set`): `camera.*`, `size` or any key but `entities`, `layers` and `joints`. `set: {camera.follow: hero, size: [320, 180]}` sets several in one undo step; a null value drops one (and a map left empty). Replies `values` (each path as it is now) and `camera`, the camera as the game starts it (with `limits: tilemap` as numbers, and `target`) |
+| `{cmd: scene-set, path: camera.zoom, value: 2}` | set a scene-level value (the twin of `set`): `camera.*`, `size` or any key but `entities`, `layers` (see `layer-set`) and `joints`. `set: {camera.follow: hero, size: [320, 180]}` sets several in one undo step; a null value drops one (and a map left empty). Replies `values` (each path as it is now) and `camera`, the camera as the game starts it (with `limits: tilemap` as numbers, and `target`) |
 | `{cmd: view-3d, cut: true, cut-y: 2.5, bright: true}` | the 3D tool's view: Cut above y (`cut`, at `cut-y`), Full bright (`bright`), gizmo `mode` (move/rotate/scale), `space` (world/local), `ortho`, and the snap steps `snap-move`/`snap-angle`/`snap-scale` (remembered between sessions), each optional; a `shot` with the `3d` tool on shows them. Replies the whole view |
 | `{cmd: auto-collider, id: crate1, kind: hull}` | generate a collider from the entity's mesh (box, ball, capsule, hull, mesh) |
 | `{cmd: trace-collider, id: ship, tolerance: 1, cut: 0.5}` | trace the entity's sprite look into convex `poly` parts, as the physics tool's Trace sprite does (`tolerance` in pixels, default 1; `cut`, the alpha a pixel needs, between 0 and 1, default 0.5); one undo step. Replies `parts`, `points` and the `body` once the image is read |
@@ -1378,7 +1406,7 @@ any edit.
 - Prefabs can't be renamed or deleted from the editor, and only their
   rotation, scale, colour and tags are fields (edit the rest of
   `prefabs/*.yaml` by hand; a running game picks the change up).
-- No cameras from the editor, and no layers besides tilemaps.
+- No cameras from the editor.
 
 ## Working on the editor
 
@@ -1414,6 +1442,7 @@ name order before `main.ys`:
 | `35-live.ys` | The Inspector while playing: the game's values, edits and Keep written back to the scene (and the `play` and `live-keep` commands). |
 | `38-dock.ys` | The dock under the view: Console, Log and plugin tabs (and the `dock` command). |
 | `40-view.ys` | The viewport: camera, select, drag, markers. |
+| `50-layers.ys` | The scene's layers: the Tiles tool's Settings form and the `layer-*` commands. |
 | `50-terrain.ys` | Tilesets (read, edited by `tileset-*`, saved) and the Tiles tool's terrain brush. |
 | `50-tiles.ys` | The Tiles tool: paint tilemap layers, preview paths. |
 | `51-physics-trace.ys` | Tracing a sprite's alpha into convex collider parts (Trace sprite, `trace-collider`). |

@@ -1,0 +1,95 @@
+!ys-0
+# A scene's layers: the Tiles tool's Settings and the layer-* commands
+# (src/50-layers.ys).
+
+doc =::
+  size: [64, 32]
+  layers:
+  - {image: sky, z: -5}
+  - {tilemap: ground, sheet: tiles, tile: 16, legend: {'#': wall}, rows: ['####', '####']}
+  entities: []
+grass =:: {sheet: turf, tile: 8, terrains: {grass: {full: [0, 0]}}}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}, ts-list: {entries: [{name: grass.yaml, dir: false, size: 10}]}}}
+s1 =: test-step(test-init(1) listed)
+open =: \(test-step(s1 {"fs" {"open" {"data" _} "ts:grass" {"data" grass}}}))
+s2 =: open(doc)
+bare =: open({"size" [64 32] "entities" []})
+
+defn cmd(s c): test-update(s {"cmd" c})
+defn reply(r): first(keep(\(get(_ "cmd-reply")) r.1))
+defn err(s c): get(reply(cmd(s c)) "error")
+defn layers(s): get(ed-doc(s) "layers")
+defn names(s): mapv(ed-layer-name layers(s))
+# The Tiles tool's widgets, as if these events came this frame.
+defn ui-of(evs):
+  =>: hash-map("events" mapv(\(hash-map("id" _.0 "type" _.1 "value" _.2)) evs) "values" into({} map(\(vector(_.0 _.2)) evs)))
+defn form(s evs): ed-layers-form-edits(s ui-of(evs))
+
+added =: cmd(s2 {"cmd" "layer-add" "layer" {"tilemap" "ground" "tileset" "grass"}})
+front =: last(layers(added.0))
+back =: cmd(s2 {"cmd" "layer-add" "at" 0 "layer" {"image" "sky" "parallax" 0.2}})
+rowed =: cmd(bare {"cmd" "layer-add" "layer" {"tilemap" "a" "sheet" "tiles" "tile" 32 "legend" {"." nil "#" "wall"}}})
+set1 =: cmd(s2 {"cmd" "layer-set" "layer" "ground" "set" {"tilemap" "floor" "z" 3 "legend.#" "brick"}})
+set2 =: cmd(set1.0 {"cmd" "layer-set" "layer" "floor" "path" "z" "value" nil})
+tset =: cmd(s2 {"cmd" "layer-set" "layer" "ground" "path" "tileset" "value" "grass"})
+gone =: cmd(s2 {"cmd" "layer-delete" "layer" "sky"})
+moved =: cmd(s2 {"cmd" "layer-move" "layer" "ground" "to" 0})
+
+tool =: assoc(s2 "tool" "tiles" "tools" {"tiles" {"sheets" ["alps" "tiles"] "settings" true}})
+picked =: ed-layer-pick(tool 0)
+typed =: form(tool [["layer-name" "change" "lava"]])
+named =: form(typed [["layer-name" "change" "lava"] ["layer-name" "submit" "lava"]])
+clash =: form(tool [["layer-name" "submit" "sky"]])
+bad-z =: form(tool [["layer-z" "submit" "high"]])
+par =: form(tool [["layer-parallax" "submit" "0.5, 1"]])
+hid =: form(tool [["layer-hidden" "change" true]])
+iso =: form(tool [["layer-shape" "change" 1]])
+sheet =: form(tool [["layer-sheet" "change" 0]])
+cell =: form(tool [["layer-size-1" "change" 24]])
+image =: form(tool [["layer-new-image" "click" nil]])
+del =: form(tool [["layer-delete" "click" nil]])
+fwd =: form(picked [["layer-forward" "click" nil]])
+first-new =: ed-tiles-add-layer(assoc(bare "tool" "tiles"))
+text =: \(set(keep(fn([c] when(map?(c) get(c "text"))) tree-seq(coll? seq test-view(test-step(_ {}))))))
+ground =: \(second(layers(_)))
+
+=>: check(
+  expect("tilemap and image layers" mapv(\(ed-layer-name(_.1)) ed-layers(doc)) ["sky" "ground"])
+  expect("layer-get lists them without their cells" mapv(\(select-keys(_ ["layer" "cols" "rows"])) get(reply(cmd(s2 {"cmd" "layer-get"})) "layers")) [{"layer" "sky"} {"layer" "ground" "cols" 4 "rows" 2}])
+  expect("layer-add makes the name free" [get(reply(added) "layer") names(added.0)] ["ground2" ["sky" "ground" "ground2"]])
+  expect("and takes the tileset's sheet and tile" select-keys(front ["sheet" "tile" "tileset"]) {"sheet" "turf" "tile" 8 "tileset" "grass"})
+  expect("with cells that cover the scene" [count(get(front "rows")) count(first(get(front "rows")))] [4 8])
+  expect("an image layer at the back" first(layers(back.0)) {"image" "sky" "name" "sky2" "parallax" 0.2})
+  expect("the empty cells use the legend's empty key" get(last(layers(rowed.0)) "rows") [".."])
+  expect("layer-add is one undo step" undo-label(added.0.hist) "Add layer ground2")
+  expect("a tilemap needs a sheet or a tileset" err(s2 {"cmd" "layer-add" "layer" {"tilemap" "a"}}) "a tilemap layer needs a sheet (an image in assets/) or a tileset")
+  expect("an unknown tileset" err(s2 {"cmd" "layer-add" "layer" {"tilemap" "a" "tileset" "mud"}}) "no tileset \"mud\" (tilesets grass)")
+  expect("layer-add without a map" some?(err(s2 {"cmd" "layer-add" "layer" "a"})) true)
+  expect("layer-set sets several keys" select-keys(ground(set1.0) ["tilemap" "z" "legend"]) {"tilemap" "floor" "z" 3 "legend" {"#" "brick"}})
+  expect("null drops a key" contains?(ground(set2.0) "z") false)
+  expect("a tileset brings its sheet" select-keys(ground(tset.0) ["sheet" "tile"]) {"sheet" "turf" "tile" 8})
+  expect("a taken name" err(s2 {"cmd" "layer-set" "layer" "ground" "path" "tilemap" "value" "sky"}) "there is a layer called \"sky\" already")
+  expect("a wrong value" err(s2 {"cmd" "layer-set" "layer" "ground" "path" "z" "value" "top"}) "x, y and z are numbers")
+  expect("an unknown layer" err(s2 {"cmd" "layer-delete" "layer" "roof"}) "which layer? one of sky, ground (or its place)")
+  expect("layer-delete" names(gone.0) ["ground"])
+  expect("layer-move" names(moved.0) ["ground" "sky"])
+  expect("the commands leave the tool on alone" [added.0.tool get-in(added.0 ["tools" "select"])] [s2.tool nil])
+  expect("a tilemap layer is picked first" second(ed-tiles-current(tool)) ground(tool))
+  expect("an image layer has nothing to paint" ed-tiles-current(picked) nil)
+  expect("typing a name is a draft" [names(typed) get-in(typed ["tools" "tiles" "draft"])] [["sky" "ground"] {"name" "lava"}])
+  expect("enter sets it" [names(named) get-in(named ["tools" "tiles" "draft"])] [["sky" "lava"] nil])
+  expect("a taken name is not set" [names(clash) get-in(clash ["tools" "tiles" "form-error"])] [["sky" "ground"] "there is a layer called \"sky\" already"])
+  expect("text that is no number is not set" [layers(bad-z) get-in(bad-z ["tools" "tiles" "form-error"])] [layers(tool) "z is a number"])
+  expect("two numbers for parallax" get(ground(par) "parallax") [0.5 1])
+  expect("hidden" get(ground(hid) "hidden") true)
+  expect("shape" get(ground(iso) "shape") "isometric")
+  expect("sheet" get(ground(sheet) "sheet") "alps")
+  expect("cell size" get(ground(cell) "size") [16 24])
+  expect("New image layer goes to the back" names(image) ["alps" "sky" "ground"])
+  expect("Delete" names(del) ["sky"])
+  expect("Forward" [names(fwd) first(ed-layer-picked(fwd))] [["ground" "sky"] 1])
+  expect("the first layer takes the game's tileset" select-keys(first(layers(first-new)) ["tilemap" "tileset" "sheet" "tile"]) {"tilemap" "layer" "tileset" "grass" "sheet" "turf" "tile" 8})
+  expect("the form shows" every?(partial(contains? text(tool)) ["Tileset" "Cell" "Parallax" "Delete"]) true)
+  expect("and an image layer's" [contains?(text(picked) "Repeat") contains?(text(picked) "Tileset")] [true false])
+  )
