@@ -83,14 +83,14 @@ Dividers aren't in the keyboard focus order.
 body. Read the body's rect with `ui-body(ui id)` and draw the contents after
 the panel, so they are on top of it.
 
-- `"open"` (true): a closed panel is only its title bar, and its body has
-  height 0.
-- `"collapsible"`: the title bar shows a triangle; clicking it, or confirm,
-  left or right while it has the focus, opens or closes the panel and emits
-  `"change"` with the new open value. Store it and pass it back as `"open"`.
-- `"closable"`: an x button at the right that emits `"close"`.
-- `"bar"`: the title bar's height (the text height plus 12).
-- `"color"`: the body's colour; `"font"` / `"size"` for the title.
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `"open"` | true | A closed panel is only its title bar, and its body has height 0. |
+| `"collapsible"` | false | The title bar shows a triangle; clicking it, or confirm, left or right while it has the focus, opens or closes the panel and emits `"change"` with the new open value. Store it and pass it back as `"open"`. |
+| `"closable"` | false | An x button at the right that emits `"close"`. |
+| `"bar"` | the text height plus 12 | The title bar's height. |
+| `"color"` | | The body's colour. |
+| `"font"`, `"size"` | | The title's font and size. |
 
 ## Tabs
 
@@ -99,9 +99,11 @@ the selected index. Clicking a tab, or left / right while the strip has the
 focus, selects it and emits `"change"` with the index. Draw the selected
 page's contents under the strip yourself.
 
-- `"width"`: every tab's width. By default each fits its label (plus `"pad"`, 12, on each side).
-- `"closable"`: an x on each tab that emits `"close"` with that tab's index
-  (and doesn't select it).
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `"width"` | each fits its label | Every tab's width. |
+| `"pad"` | 12 | Space on each side of a label when tabs fit their labels. |
+| `"closable"` | false | An x on each tab that emits `"close"` with that tab's index (and doesn't select it). |
 
 ## Scroll views
 
