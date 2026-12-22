@@ -209,13 +209,57 @@ pub fn server_hosts(servers: &Map<String, Value>) -> Vec<String> {
     hosts
 }
 
+/// How a request asks ([`check`] and [`check_server`] say who may use which).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Method {
+    Get,
+    Post,
+    Put,
+    Patch,
+    Delete,
+}
+
+impl Method {
+    /// What a game's `http` effect sends.
+    const GAME: &[Method] = &[Method::Get, Method::Post];
+    /// What a server app's or a script's `fetch` sends.
+    const SERVER: &[Method] = &[Method::Get, Method::Post, Method::Put, Method::Patch, Method::Delete];
+
+    /// The name on the wire.
+    pub fn name(self) -> &'static str {
+        match self {
+            Method::Get => "GET",
+            Method::Post => "POST",
+            Method::Put => "PUT",
+            Method::Patch => "PATCH",
+            Method::Delete => "DELETE",
+        }
+    }
+
+    /// The name as an effect gives it, for messages.
+    fn word(self) -> &'static str {
+        match self {
+            Method::Get => "get",
+            Method::Post => "post",
+            Method::Put => "put",
+            Method::Patch => "patch",
+            Method::Delete => "delete",
+        }
+    }
+
+    /// Does the request carry a body?
+    pub fn has_body(self) -> bool {
+        matches!(self, Method::Post | Method::Put | Method::Patch)
+    }
+}
+
 /// A checked request, ready to send.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Request {
     pub id: String,
-    pub post: bool,
+    pub method: Method,
     pub url: String,
-    /// The body of a POST: JSON, or form fields when `form`.
+    /// The body of a POST, PUT or PATCH: JSON, or form fields when `form`.
     pub body: Option<String>,
     /// The body is `"form"` fields (application/x-www-form-urlencoded), not JSON.
     pub form: bool,
@@ -540,13 +584,24 @@ fn split_port(entry: &str) -> (&str, Option<u16>) {
 /// Check an `http` effect against the allow-list: the request to send, or
 /// the answer it gets at once.
 pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
+    check_methods(e, allow, Method::GAME)
+}
+
+/// [`check`] for a server app's or a script's `fetch`, which may also put,
+/// patch and delete.
+pub fn check_server(e: &Value, allow: &[String]) -> Result<Request, Value> {
+    check_methods(e, allow, Method::SERVER)
+}
+
+fn check_methods(e: &Value, allow: &[String], methods: &[Method]) -> Result<Request, Value> {
     let id = request_id(e);
-    let method = e.get("http").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
-    let post = match method.as_str() {
-        "get" => false,
-        "post" => true,
-        other => return Err(failed(format!("unknown method {other:?} (use get or post)"))),
+    let asked = e.get("http").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();
+    let Some(method) = methods.iter().copied().find(|m| m.word() == asked) else {
+        let words: Vec<&str> = methods.iter().map(|m| m.word()).collect();
+        let (last, first) = words.split_last().unwrap_or((&"", &[]));
+        return Err(failed(format!("unknown method {asked:?} (use {} or {last})", first.join(", "))));
     };
+    let (word, sends) = (method.word(), method.has_body());
     let Some(raw) = e.get("url").and_then(Value::as_str) else {
         return Err(failed("a request needs a \"url\""));
     };
@@ -568,18 +623,18 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
     let form = e.get("form").filter(|f| !f.is_null());
     let upload = upload_of(e)?;
     if upload.is_some() {
-        if !post {
-            return Err(failed("a get sends no file (use post)"));
+        if !sends {
+            return Err(failed(format!("a {word} sends no file (use post)")));
         }
         if form.is_some() || e.get("body").is_some_and(|b| !b.is_null()) {
-            return Err(failed("a post sends one of body, form, file or multipart"));
+            return Err(failed(format!("a {word} sends one of body, form, file or multipart")));
         }
     }
-    let body = match (post, e.get("body")) {
+    let body = match (sends, e.get("body")) {
         _ if upload.is_some() => None,
-        (false, Some(b)) if !b.is_null() => return Err(failed("a get has no body (use post)")),
-        (false, _) if form.is_some() => return Err(failed("a get has no form (use post)")),
-        (true, Some(b)) if form.is_some() && !b.is_null() => return Err(failed("a post has a body or a form, not both")),
+        (false, Some(b)) if !b.is_null() => return Err(failed(format!("a {word} has no body (use post)"))),
+        (false, _) if form.is_some() => return Err(failed(format!("a {word} has no form (use post)"))),
+        (true, Some(b)) if form.is_some() && !b.is_null() => return Err(failed(format!("a {word} has a body or a form, not both"))),
         (true, _) if form.is_some() => {
             let text = form_body(form.unwrap_or(&Value::Null))?;
             if text.len() > MAX_REQUEST {
@@ -640,7 +695,7 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
             _ => return Err(failed(format!("\"as\" \"image\" needs a \"name\" of 1 to {MAX_IMAGE_NAME} bytes to draw it by"))),
         },
         Some(Value::String(a)) if a == "pack" => {
-            if post {
+            if method != Method::Get {
                 return Err(failed("\"as\" \"pack\" is for a get"));
             }
             let name = match e.get("name").and_then(Value::as_str) {
@@ -668,10 +723,10 @@ pub fn check(e: &Value, allow: &[String]) -> Result<Request, Value> {
         }
         Some(other) => return Err(failed(format!("\"as\" is \"image\", \"pack\" or \"body\", not {other}"))),
     }
-    Ok(Request { id, post, url: url.to_string(), body, form: form.is_some(), headers, secrets, timeout: Duration::from_secs_f64(secs), image, pack, upload, public_only: false })
+    Ok(Request { id, method, url: url.to_string(), body, form: form.is_some(), headers, secrets, timeout: Duration::from_secs_f64(secs), image, pack, upload, public_only: false })
 }
 
-/// The content type of a checked POST's body.
+/// The content type of a checked request's body.
 pub fn content_type(req: &Request) -> &'static str {
     if req.form { "application/x-www-form-urlencoded" } else { "application/json" }
 }

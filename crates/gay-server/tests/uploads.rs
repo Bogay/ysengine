@@ -61,6 +61,26 @@ fn multipart(boundary: &str, parts: &[(&str, Option<&str>, &str, &[u8])]) -> Vec
     out
 }
 
+/// The body as sent is there for JSON and forms too: a webhook's signature
+/// is over those bytes.
+#[test]
+fn text_bodies_are_kept_as_sent() {
+    let c = AppConfig::default();
+    for (kind, body, read) in [
+        ("application/json", r#"{ "b": 1.50, "a": 2 }"#, json!({"b": 1.5, "a": 2})),
+        ("application/json", "{oops", Value::Null),
+        ("application/x-www-form-urlencoded", "a=1+2&b=%26", json!({"a": "1 2", "b": "&"})),
+    ] {
+        let (r, _) = req(Some(kind), body.as_bytes(), false, &c).unwrap();
+        assert_eq!((&r["text"], &r["body"]), (&json!(body), &read));
+    }
+    // No body is no body, whatever its type says: not bad JSON, no empty form.
+    for kind in ["application/json", "application/x-www-form-urlencoded", "text/plain"] {
+        let (r, _) = req(Some(kind), b"", false, &c).unwrap();
+        assert_eq!((r.get("text"), &r["body"], r.get("body-error")), (None, &Value::Null, None), "{kind}");
+    }
+}
+
 #[test]
 fn binary_bodies_are_uploads() {
     let c = AppConfig::default();

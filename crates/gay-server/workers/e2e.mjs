@@ -166,6 +166,18 @@ async function seams(base, where, echo) {
   check(`${where}: a form POST to a --fetch-also host`, await getJson(base, `/form?to=${encodeURIComponent(echo + '/token')}`), [200, {
     ok: true, body: { method: 'POST', type: 'application/x-www-form-urlencoded', body: 'a=1+2&b=x%26y&n=3' }, error: null,
   }]);
+  for (const method of ['put', 'patch', 'delete']) {
+    const sent = method === 'delete' ? { body: '' } : { type: 'application/json', body: '{"n":1}' };
+    check(`${where}: a ${method} by fetch`, await getJson(base, `/send?method=${method}&to=${encodeURIComponent(echo + '/x')}`), [200, {
+      status: 200, body: { method: method.toUpperCase(), ...sent }, error: null,
+    }]);
+  }
+  const raw = '{ "b": 1.50,  "a": "caf\u00e9 \\u00e9" }';
+  const sign = `sha256=${await hmacHex('hook-secret', raw)}`;
+  const signed = (body) => getJson(base, '/signed', { method: 'POST', body, headers: { 'content-type': 'application/json', 'x-signature': sign } });
+  check(`${where}: a webhook's signature`, await signed(raw), [200, { good: true, body: { b: 1.5, a: 'caf\u00e9 \u00e9' } }]);
+  check(`${where}: another body with that signature`, (await signed('{"b":1.5}'))[1].good, false);
+  check(`${where}: a 204 has no body`, await getJson(base, `/send?method=delete&to=${encodeURIComponent(echo + '/gone')}`), [200, { status: 204, body: null, error: null }]);
 }
 
 // A hash made on the other target, to check on this one (each checks both formats).
@@ -275,6 +287,7 @@ const echoServer = httpServer((req, res) => {
   let body = '';
   req.on('data', (d) => { body += d; });
   req.on('end', () => {
+    if (req.url === '/gone') return res.writeHead(204).end();
     res.setHeader('content-type', 'application/json');
     res.end(JSON.stringify({ method: req.method, type: req.headers['content-type'], body }));
   });

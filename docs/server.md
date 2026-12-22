@@ -82,7 +82,7 @@ A handler gets one map:
 | `headers` | names lowercased; a header sent twice is joined with `", "` |
 | `cookies` | the `Cookie` header as a map: `{"sid" "4f2a.."}`. Values as sent (no percent decoding, surrounding quotes taken off); a pair with a bad name or value is left out, and a name sent twice keeps its first value |
 | `body` | the JSON for `application/json`, the fields for a form (`multipart/form-data` too), else nil |
-| `text` | the body as text, when it isn't JSON, a form or an upload |
+| `text` | the body as sent, as text; nil for no body, `multipart/form-data` or an upload. A webhook's signature is checked against it (see "Checking a webhook") |
 | `upload` | an upload: `{"size" n "type" "image/png" "sha256" hex "handle" "upload-0"}` (see "Uploads") |
 | `files` | a `multipart/form-data` body's files, in order: each an upload with `name` (the form field) and `filename` |
 | `body-error` | why a JSON body didn't parse (then `body` is nil) |
@@ -90,6 +90,22 @@ A handler gets one map:
 | `id` | the request's id, also in the log and in error replies |
 | `now` | milliseconds since 1970, the same for the whole request |
 | `env` | the environment variables `app.yaml` lists under `env:` |
+
+### Checking a webhook
+
+A service that calls your app signs the bytes it sends, so check the signature against
+`req.text`: `req.body` written as JSON again can differ in spaces and key order. GitHub signs
+with HMAC-SHA256 and a secret you share with it:
+
+```yaml
+defn webhook(req):
+  asks:
+    mac =: ask(hmac-sha256(req.env.WEBHOOK_SECRET req.text))
+    good =: ask(same-secret(str('sha256=' mac) str(get(req.headers 'x-hub-signature-256'))))
+    =>: if(good text("got $(req.body.action)") text(401 'bad signature'))
+```
+
+Refuse the request when the secret isn't set, as an empty secret is one anybody can sign with.
 
 ### Uploads
 
@@ -197,9 +213,10 @@ defn weather(req):
   through one URL on any domain, `https://<domain>/.well-known/did.json`, a package owner's DID
   document) (and in `dev`/`run`, hosts given with `--fetch-also HOST`, such as a fake OAuth provider
   on localhost; `GAY_FETCH_ALSO = "host,host"` on a Worker), redirects are not followed, and it
-  sends GET, and POST with a JSON body or, with `"form" {name value}` in place of `"body"`, form
-  fields (`application/x-www-form-urlencoded`, which OAuth token endpoints want). It is the engine's
-  `http` effect client, so games can send forms too.
+  sends GET and DELETE without a body, and POST, PUT and PATCH with a JSON body or, with
+  `"form" {name value}` in place of `"body"`, form fields (`application/x-www-form-urlencoded`,
+  which OAuth token endpoints want). It is the engine's `http` effect client, so games can send
+  forms too; a game's effect sends only GET and POST.
 - `sleep(ms)`: answers nil after a while.
 - `ask-all([a b] k)`: does them all at once; `k` gets a list of answers (Promise.all; in an
   `asks:` block, `xs =: ask-all([a b])`).

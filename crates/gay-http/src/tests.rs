@@ -237,12 +237,13 @@ fn requests_are_checked() {
     let r = ok(json!({"http": "POST", "id": "send", "url": "https://h.dev/s", "body": {"name": "ann", "score": 3},
                       "headers": {"Authorization": "Bearer x"}, "timeout": 2}), a);
     assert_eq!(r.id, "send");
-    assert!(r.post);
+    assert_eq!(r.method, Method::Post);
     assert_eq!(r.body.as_deref(), Some(r#"{"name":"ann","score":3}"#));
     assert_eq!(r.headers, vec![("Authorization".into(), "Bearer x".into())]);
     assert_eq!(r.timeout, Duration::from_secs(2));
     assert_eq!(ok(json!({"http": "get", "url": "https://h.dev/"}), a).id, "http");
     assert!(err(json!({"http": "put", "url": "https://h.dev/"}), a).contains("unknown method"));
+    assert!(err(json!({"http": "delete", "url": "https://h.dev/"}), a).contains("(use get or post)"));
     assert!(err(json!({"http": "get"}), a).contains("needs a \"url\""));
     assert!(err(json!({"http": "get", "url": "file:///etc/passwd"}), a).contains("only http and https"));
     assert!(err(json!({"http": "get", "url": "https://u:p@h.dev/"}), a).contains("no user"));
@@ -253,6 +254,24 @@ fn requests_are_checked() {
     assert!(err(json!({"http": "get", "url": "https://h.dev/", "timeout": 600}), a).contains("timeout"));
     let big = "x".repeat(MAX_REQUEST);
     assert!(err(json!({"http": "post", "url": "https://h.dev/", "body": big}), a).contains("more than 64 KB"));
+}
+
+/// A server app's fetch puts, patches and deletes too; a game's effect doesn't.
+#[test]
+fn a_server_has_more_methods() {
+    let a = &["h.dev".to_string()];
+    let ask = |m: &str, body: Value| check_server(&json!({"http": m, "url": "https://h.dev/x", "body": body}), a);
+    for (m, method) in [("put", Method::Put), ("PATCH", Method::Patch), ("post", Method::Post)] {
+        let r = ask(m, json!({"n": 1})).unwrap();
+        assert_eq!((r.method, r.body.as_deref()), (method, Some(r#"{"n":1}"#)));
+    }
+    for (m, method) in [("delete", Method::Delete), ("get", Method::Get)] {
+        let r = ask(m, Value::Null).unwrap();
+        assert_eq!((r.method, r.body), (method, None));
+    }
+    let why = |m: &str, body| ask(m, body).unwrap_err()["error"].as_str().unwrap().to_string();
+    assert!(why("delete", json!(1)).contains("a delete has no body"));
+    assert!(why("head", Value::Null).contains("(use get, post, put, patch or delete)"));
 }
 
 #[test]

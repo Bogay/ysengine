@@ -471,7 +471,7 @@ mod tests {
 
     #[test]
     fn a_request_picks_its_kind_and_the_browser_keeps_smaller_game_packs() {
-        let mut req = crate::Request { id: "1".into(), post: false, url: "https://h.dev/".into(), body: None, form: false, headers: vec![], secrets: vec![], timeout: T, image: None, pack: None, public_only: false, upload: None };
+        let mut req = crate::Request { id: "1".into(), method: crate::Method::Get, url: "https://h.dev/".into(), body: None, form: false, headers: vec![], secrets: vec![], timeout: T, image: None, pack: None, public_only: false, upload: None };
         assert_eq!(Download::new(&req, &SMALL).kind, Kind::Text);
         req.pack = Some(PackAsk { name: "farm".into(), hash: None, game: true, from: None, progress: Default::default() });
         let mut d = Download::new(&req, &Limits::BROWSER);

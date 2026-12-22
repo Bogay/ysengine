@@ -278,7 +278,7 @@ fn fetch(body: &Value) -> Value {
     e["id"] = json!("fetch");
     let host = e.get("url").and_then(Value::as_str).and_then(|u| url::Url::parse(u).ok()).and_then(|u| u.host_str().map(str::to_string));
     let allow: Vec<String> = host.into_iter().collect();
-    match gay_http::check(&e, &allow) {
+    match gay_http::check_server(&e, &allow) {
         Ok(req) => gay_server_core::asks::reword(gay_http::send(&req, &gay_http::HttpHooks::default()).value),
         Err(a) => gay_server_core::asks::reword(a),
     }

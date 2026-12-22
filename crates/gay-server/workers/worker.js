@@ -529,13 +529,14 @@ async function pbkdf2(p) {
 /** A checked request: {status, text}, or {error}. */
 async function doFetch(f) {
   const headers = { accept: 'application/json', 'user-agent': f['user-agent'] };
-  if (f.method === 'POST') headers['content-type'] = f['content-type'] || 'application/json';
+  const sends = f.method !== 'GET' && f.method !== 'DELETE';
+  if (sends) headers['content-type'] = f['content-type'] || 'application/json';
   for (const [k, v] of f.headers) headers[k] = v;
   try {
     const r = await fetch(f.url, {
       method: f.method,
       headers,
-      body: f.method === 'POST' ? (f.body ?? 'null') : undefined,
+      body: sends ? (f.body ?? 'null') : undefined,
       redirect: 'manual',
       signal: AbortSignal.timeout(Math.max(1, Math.round(f['timeout-ms']))),
     });
