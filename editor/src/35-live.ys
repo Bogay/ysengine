@@ -93,6 +93,9 @@ defn ed-live-rows(s e body):
   m =: ed-merged(get(s "prefabs" {}) (ed-entity(s.scene ed-doc(s) s.sel) || {}))
   pose =: ed-live-pose(e body)
   props =: get(e "props")
+  # A prop the scene leaves out started as the script's default.
+  dflts =: into({} map(\(vector(key(_) get(val(_) "default"))) get(ed-script-spec(s get(m "script")) "props" {})))
+  file =: merge(dflts get(m "props" {}))
   own =: sort(remove(fn([k] some(\(_ == k) LIVE-KNOWN)) keys(e)))
   vel =: if(map?(body) (get(body "vel") || vector(get(body "vx") get(body "vy"))) nil)
   # A child's body gives its pose in the world, not under its parent:
@@ -103,7 +106,7 @@ defn ed-live-rows(s e body):
       vector(vector("Id" get(e "id") :none nil))
       vector(vector("Pos" pose.0 get(m "pos") when(not(child-body) ["pos"])) vector("Rot" (pose.1 || 0) (get(m "rot") || 0) when(not(child-body) ["rot"])))
       vector(vector("Scale" get(e "scale" 1) get(m "scale" 1) ["scale"]) vector("Tags" get(e "tags" []) get(m "tags" []) ["tags"]))
-      if(map?(props) vec(cons(vector("head" "Props") map(\(vector(str(_) get(props _) get-in(m ["props" _]) vector("props" _))) sort(keys(props))))) [])
+      if(map?(props) vec(cons(vector("head" "Props") map(\(vector(str(_) get(props _) get(file _) vector("props" _))) sort(keys(props))))) [])
       if(seq(own) vec(cons(vector("head" "Game data") map(\(vector(str(_) get(e _) :none)) own))) [])
       if(map?(body) vector(vector("head" "Body") vector("Velocity" vel :none) vector("Spin" get(body "spin") :none)) [])
 

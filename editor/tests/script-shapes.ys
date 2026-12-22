@@ -1,0 +1,33 @@
+!ys-0
+# Props that are pairs, and props drawn in the view (33-script-shapes.ys).
+
+doc =::
+  entities:
+  - {id: door1, script: door, pos: [100, 60], props: {size: [20, 10]}}
+  - {id: door2, script: door, pos: [40, 40]}
+  - {id: bad, script: door, pos: [0, 0], props: {size: 3, tags: x, arrive: [1]}}
+  - {id: rock, pos: [10, 10]}
+scripts =::
+  door: {file: main.ys, line: 8, props: {size: {type: size, default: [16, 8], show: box, at: [0.5, 1]}, sight: {type: number, default: 30, show: circle}, arrive: {type: point, show: point}, tags: {type: list}}, hooks: [step]}
+
+s =: merge(test-init(1) {"scene" "lvl" "sel" "door1" "hist" undo-new(doc) "scripts" scripts "game-config" {"width" 200 "height" 100}})
+r =:: [0, 0, 200, 100]
+defn edit(id evs vals): ed-field-edits(assoc(s "sel" id) merge(s.ui {"events" evs "values" vals}) id ed-doc(s))
+defn props(st id): get(ed-entity("lvl" ed-doc(st) id) "props")
+defn shapes(st): get(first(ed-script-marks(st r ed-entries("lvl" ed-doc(st)))) "group")
+defn rects(st): mapv(\(mapv(long get(_ "rect"))) filter(\(get(_ "rect")) shapes(st)))
+
+sized =: edit("door2" [{"id" "p-vec/size" "type" "change"}] {"p-vec/size" [24 12.5]})
+aimed =: edit("door1" [{"id" "p-vec/arrive" "type" "change"}] {"p-vec/arrive" [0 12]})
+live =: filter(\((count(_) > 2)) ed-live-rows(assoc(s "sel" "door2") {"id" "door2" "pos" [40 40] "props" {"size" [16 8] "sight" 31}} nil))
+
+=>: check(
+  expect("a size is drawn as a box, standing where at says, the default too" rects(s) [[90 50 20 10] [32 32 16 8]])
+  expect("a radius is a circle on every door" count(filter(\(get(_ "circle")) shapes(s))) 3)
+  expect("the selected one is brighter" get(first(shapes(s)) "color") ED-SHAPE-ON)
+  expect("a pair field sets the prop" props(sized "door2") {"size" [24 12.5]})
+  expect("and leaves the others" props(aimed "door1") {"size" [20 10] "arrive" [0 12]})
+  expect("a point set is a line and a mark" count(shapes(aimed)) (count(shapes(s)) + 2))
+  expect("pairs and lists of the wrong kind" ed-script-problems(s "bad" ed-script-ent(s "bad")) ["bad - prop size is 3, not a size" "bad - prop arrive is [1], not a point" "bad - prop tags is \"x\", not a list"])
+  expect("live - a default the game has is not a change" mapv(first filter(ed-live-changed? live)) ["sight"])
+  )

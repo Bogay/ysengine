@@ -205,6 +205,11 @@ born2 =: scripts-step(born1 {} scripts-table()).0
 
 checked =: scripts-check(sc-world([{"id" "a" "script" "sc-bulb" "listens" {"opened" ["g9" ".." {"from" "b" "as" "x"}]}} {"id" "b" "script" "nope"} {"id" "c"}]) scripts-table())
 
+# From a scene file and from scene-instance, with the defaults of their scripts.
+sc-src =:: {scenes: {yard: {entities: [{id: c, script: sc-chaser, pos: [0, 0], props: {speed: 9}}, {id: rock}, {id: w, script: sc-nobody, props: {a: 1}}]}}, prefabs: {runner: {script: sc-chaser, look: {rect: [1, 1]}}}}
+yard =: first(engine-split(scene-spawn({"seed" 1} scene-file(sc-src "yard"))))
+yard2 =: first(engine-split(scene-instance(yard "runner" "r1" [5 5])))
+
 =>: check(
   expect("the schema is data" script-schema("sc-chaser") {"speed" {"type" "number" "default" 60 "min" 0 "max" 200} "reach" {"type" "number" "default" 6}})
   expect("hooks by name" vec(sort(keys(get(scripts-table() "sc-chaser")))) ["draw" "emits" "listens" "on" "props" "step"])
@@ -287,4 +292,7 @@ checked =: scripts-check(sc-world([{"id" "a" "script" "sc-bulb" "listens" {"open
   expect("spawn then step on the first tick" vector(sc-ent(born1 "k").born sc-ent(born1 "k").n sc-ent(born1 "k").spawned) [true 1 true])
   expect("later ticks only step" vector(sc-ent(born2 "k").n) [2])
   expect("draw hooks in id order" count(scripts-draw(g0 scripts-table())) 12)
+  expect("a scene's entity has its script's defaults under its own props" sc-ent(yard "c").props {"speed" 9 "reach" 6})
+  expect("no script, or one nobody declared - as the file has it" vector(contains?(sc-ent(yard "rock") "props") sc-ent(yard "w").props) [false {"a" 1}])
+  expect("an instance made in code has them too" sc-ent(yard2 "r1").props {"speed" 60 "reach" 6})
   expect("scripts-check names unknown scripts and missing senders" checked ["entity \"a\" listens to \"g9\" for \"opened\", which isn't there" "entity \"b\" has script \"nope\", which isn't defined"]))
