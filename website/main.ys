@@ -153,6 +153,112 @@ defn fix-links(from html):
       attr =: if((m.1 == 'img src') 'src' 'href')
       =>: str('<' m.1 '=' QUOTE site-url(from attr m.2) QUOTE)
 
+# --- Colours in code blocks -------------------------------------------------
+
+# A fenced block with a language gets its colours as the page is made, with no
+# script in the browser: <span class="c-..."> around each token, coloured by
+# public/style.css. A language is a list of TOKENS, and the first that matches
+# wins. A token is a pattern and the kinds of its groups, which together hold
+# all it matches. A kind is a class of c-*, `plain`, or one that looks the text
+# up in WORDS: a `word` there has its kind and another is plain, a `call` is
+# else a `fn`, and a `value` can only be a `num` (`for` in YAML's plain text
+# is no keyword). The patterns read the page's HTML, where `<`, `>` and `&` are
+# `&lt;`, `&gt;` and `&amp;`.
+LANGS =::
+  yaml: [url, hash, quoted-key, string, def, lead, call, branch, qualified, key, assign, number, tag, value]
+  json: [url, slashes, quoted-key, quoted, number, value]
+  toml: [hash, section, setting, string, number, value]
+  bash: [hash, string, variable, setting, command, flag]
+  rust: [slashes, quoted, call, number, name]
+  html: [html-note, element, quoted]
+
+# Other names for a language.
+ALIASES =::
+  ys: yaml
+  sh: bash
+  js: rust
+  glsl: rust
+  wgsl: rust
+  lua: rust
+
+TOKENS =::
+  # Shared: comments, strings, numbers and names (`don't` is one name, so its
+  # quote starts no string).
+  hash: ['(^|\s)(#[^\n]*)', plain, note]
+  quoted: ['("(?:[^"\\\n]|\\.)*")', str]
+  string: ['("(?:[^"\\\n]|\\.)*"|''(?:[^''\n]|'''')*'')', str]
+  number: ['(-?\b\d+(?:\.\d+)?\b)', num]
+  name: ['([A-Za-z_$]\w*)', word]
+  value: ['([A-Za-z_$](?:[\w?!-]|-&gt;)*(?:''[a-z]*)?)', value]
+  call: ['([A-Za-z_](?:[\w?!-]|-&gt;|::[A-Za-z])*(?:/(?:[\w?!-]|-&gt;)+)?)(\()', call, plain]
+  # YS, YAML and JSON. A key starts its line or follows `{` or `,`, and its
+  # colon has no letter or digit after it (`{at: 10:30}`).
+  url: ['([a-z][a-z0-9+]*://[^\s"''<>)\]]*)', plain]
+  quoted-key: ['("(?:[^"\\\n]|\\.)*")(:)\B', key, plain]
+  def: ['\b(defn-?|def|defmacro|defscript|defshader(?:-[a-z]+)*)([ ]+)([\w?!-]+)', kw, plain, fn]
+  lead: ['(^[ \t]*(?:-[ ]+)?|=:[ ]|=&gt;:[ ]|\()((?:if|when)(?:-not|-let|-some)?|and|or|not|case|cond|doseq|dotimes|each|for|loop|let|fn|catch)([ ])', plain, word, plain]
+  branch: ['(^[ \t]*(?:-[ ]+)?)(then|else|do|try|cond|finally)(:)\B', plain, word, plain]
+  qualified: ['([A-Za-z_][\w-]*::[A-Za-z][\w-]*(?:/[\w?!-]+)?)', plain]
+  key: ['(^[ \t]*(?:-[ ]+)*|[{,][ ]*)([\w$.][\w?!.#/-]*)(::?:?)\B', plain, key, plain]
+  assign: ['(=::?|=&gt;:)', kw]
+  tag: ['([!*][A-Za-z][\w-]*)', kw]
+  # TOML and shell.
+  section: ['(^\[[^\n]*\])', fn]
+  setting: ['(^[ \t]*[\w.-]+)([ ]?=)', key, plain]
+  variable: ['(\$\w+|\$\{[^}\n]*\})', num]
+  command: ['(^[ \t]*|\|[ ]|&amp;&amp;[ ])([\w./~-]+)', plain, fn]
+  flag: ['([ ])(--?[A-Za-z][\w-]*)', plain, key]
+  # Languages with C's comments, and HTML.
+  slashes: ['(//[^\n]*|/\*(?s:.*?)\*/)', note]
+  html-note: ['(&lt;!--(?s:.*?)--&gt;)', note]
+  element: ['(&lt;/?)([A-Za-z][\w-]*)', plain, key]
+
+KINDS-OF-WORDS =::
+  kw: >-
+    if if-not if-let if-some when when-not when-let when-some cond case do doseq dotimes each for
+    loop recur let then else try catch finally throw fn and or not pub use mut impl struct enum
+    match return const static mod while function local import from uniform varying void
+  num: true false nil null
+
+WORDS =:
+  into {}:
+    for [[kind words] KINDS-OF-WORDS, word clojure::string/split(words /\s+/)]:
+      vector: word kind
+
+# {language [pattern kinds]}: a language's tokens as one pattern.
+COLOURS =:
+  into {}:
+    for [[lang names] LANGS]:
+      tokens =: mapv(\(get(TOKENS _)) names)
+      vector lang:
+        vector: re-pattern(str('(?m)' clojure::string/join('|' map(first tokens)))) vec(mapcat(rest tokens))
+
+defn colour-token(kinds groups):
+  clojure::string/join '':
+    for [[kind s] map(vector kinds rest(groups)) :when s]:
+      class =:
+        case kind:
+          'plain': nil
+          'word': get(WORDS s)
+          'call': get(WORDS s 'fn')
+          'value': when((get(WORDS s) == 'num') 'num')
+          else: kind
+      =>: if(class str('<span class="c-' class '">' s '</span>') s)
+
+# The code (escaped HTML) with its colours; as it is in a language without any.
+defn colour-code(lang code):
+  c =: get(COLOURS get(ALIASES lang lang))
+  if c: clojure::string/replace(code c.0 \(colour-token(c.1 _))) code
+
+CODE-BLOCK =: /(?s)<pre><code class="language-([\w-]+)">(.*?)<\/code><\/pre>/
+
+# md-page's page of text, with colours in its code blocks.
+defn page-of(text):
+  update md-page(text) 'html':
+    fn(html):
+      clojure::string/replace html CODE-BLOCK:
+        \(str('<pre><code class="language-' _.1 '">' colour-code(_.1 _.2) '</code></pre>'))
+
 # --- Pages ---------------------------------------------------------------
 
 TITLES =::
@@ -163,7 +269,7 @@ pages =:
   into {}:
     for [repo repo-paths]:
       name =: page-name(repo)
-      page =: md-page(content-file(str('content/' repo)))
+      page =: page-of(content-file(str('content/' repo)))
       =>: vector(name
                  hash-map('name' name 'url' page-url(name) 'repo' repo
                    'title' get(TITLES name or(page.title name))
@@ -283,10 +389,11 @@ defn gallery(kind):
         for [c g.games]:
           merge c:
             hash-map('page' str(root c.name) 'play' at(c.play) 'shot' at(c.shot)
+                     'code_html' when(c.code colour-code('yaml' xml-escape(c.code)))
                      'studio_url' when(c.studio str('/repl/?open=' url-encode(str(root c.studio))))
                      'online_servers' clojure::string/join(' ' or(c.servers []))
                      'online' c.online 'live' boolean(c.online || seq(c.servers))
-                     'provenance_html' when(c.provenance provenance-links(c get(md-page(c.provenance) 'html'))))
+                     'provenance_html' when(c.provenance provenance-links(c get(page-of(c.provenance) 'html'))))
     =>: assoc(g 'games' games)
 
 defn gallery-view(req kind):
@@ -309,7 +416,7 @@ defn play-html(kind games i):
   path =: str('content/gallery/' kind '/' card.friction)
   friction =:
     when card.friction && has-content?(path):
-      friction-links card: get(md-page(content-file(path)) 'html')
+      friction-links card: get(page-of(content-file(path)) 'html')
   html: view('play' hash-map('here' k.nav 'kind' k 'root' str('/' kind '/') 'game' card 'friction' friction
                              'prev' nth(games mod((i - 1) n)) 'next' nth(games mod((i + 1) n))))
 
@@ -396,7 +503,7 @@ SITE =: 'https://gay-engine-website.bogay.workers.dev'
 
 defn post-of(path):
   slug =: clojure::string/replace(subs(path 13) /\.md$/ '')
-  page =: md-page(content-file(path))
+  page =: page-of(content-file(path))
   meta =: if(page.meta yaml/load(page.meta) {})
   =>: hash-map('slug' slug 'url' str('/blog/' slug) 'title' or(get(meta 'title') page.title slug)
                'date' str(get(meta 'date')) 'summary' or(get(meta 'summary') page.summary)
@@ -490,8 +597,28 @@ defn search-json(req): json(search-entries)
 
 # --- Handlers -------------------------------------------------------------
 
+# The game on the home page.
+SAMPLE =: |
+  !ys-0
+
+  defn config()::
+    title: Catch
+    width: 480
+    height: 320
+
+  defn init(env)::
+    x: 208
+
+  defn update(s in):
+    dx =: if(in.keys.right 1 0) - if(in.keys.left 1 0)
+    assoc s "x": clamp((s.x + (dx * 300 * in.dt)) 0 416)
+
+  defn view(s)::
+  - rect:: vector(s.x 296 64 10)
+    color: '#7cc4ff'
+
 defn home(req):
-  html: view('home' hash-map('groups' nav(nil) 'here' 'home' 'latest' first(posts)))
+  html: view('home' hash-map('sample' colour-code('yaml' xml-escape(SAMPLE)) 'groups' nav(nil) 'here' 'home' 'latest' first(posts)))
 
 defn docs-index(req):
   html: view('docs' hash-map('groups' nav(nil) 'here' 'docs'))

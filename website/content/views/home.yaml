@@ -45,24 +45,8 @@ extends layout:
           - ' · '
           - a(href=/docs/prelude/): The prelude, by task
       - pre.code:
-        - code: |-
-            !ys-0
-
-            defn config()::
-              title: Catch
-              width: 480
-              height: 320
-
-            defn init(env)::
-              x: 208
-
-            defn update(s in):
-              dx =: if(in.keys.right 1 0) - if(in.keys.left 1 0)
-              assoc s "x": clamp((s.x + (dx * 300 * in.dt)) 0 416)
-
-            defn view(s)::
-            - rect:: vector(s.x 296 64 10)
-              color: '#7cc4ff'
+        - code:
+          - raw: '{{{sample}}}'
 
     - section:
       - h2: What comes with it
