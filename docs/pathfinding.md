@@ -109,7 +109,7 @@ and roll back like the rest of the state, and YS can read them. A cell's slot is
 The prelude's `tilemap-path`, `tilemap-flow`, `flow-step`, `grid-path` and the hex
 package's `hex-path` do the same searches in YS, more slowly, without the plugin.
 
-## Speed
+## Cost
 
 Desktop, release build, one cloud container, a grid with a fifth of it walls, corner to
 corner with diagonal steps, milliseconds per call:

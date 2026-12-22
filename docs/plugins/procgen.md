@@ -144,7 +144,7 @@ start s =: roll-pick(s grid-where(g \(_ == ".")))
 stairs =: last(grid-flood(g start \(_ != "#")))
 ```
 
-## Speed
+## Cost
 
 On ysc, making all four of the picture above (60 x 38 cells each, about 200
 points) takes about 17 ms, so make levels when one starts, not every tick.

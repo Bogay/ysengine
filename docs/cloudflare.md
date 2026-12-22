@@ -36,7 +36,7 @@ that binds the actors' Durable Object class (`ACTORS`, class `Actor`) with its m
 `wrangler deploy` uploads it and prints its address, such as
 `https://relay.<you>.workers.dev`. Players then connect to:
 
-```
+```text
 wss://relay.<you>.workers.dev/<room>
 ```
 
@@ -136,7 +136,7 @@ See [the lobby](multiplayer.md#the-lobby).
 Or go straight to a room: open the game page with the relay in `?net=`. Encode the relay URL when it
 has a query string of its own (the token), so it stays one parameter:
 
-```
+```text
 https://pong.pages.dev/?net=wss://relay.<you>.workers.dev/pong-1#pong
 https://pong.pages.dev/?net=wss%3A%2F%2Frelay.<you>.workers.dev%2Fpong-1%3Ftoken%3DT
 ```

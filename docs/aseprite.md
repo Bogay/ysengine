@@ -119,7 +119,7 @@ the pivot that keeps the canvas's top-left at `x y`, so they still don't jump,
 but `rot` and `flip-x` turn around that corner; add a pivot slice for a
 character.
 
-## Using it in a game
+## Playing the animations
 
 ```yaml
 defn init(env)::

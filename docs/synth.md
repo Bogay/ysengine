@@ -1,4 +1,4 @@
-# Synth
+# synth: sound made from numbers
 
 `synth` is a [native plugin](plugins.md#native-plugins): sound made from numbers, in Rust and
 built into the engine. It renders sfxr-style one-shot effects (a coin, a laser, an explosion
@@ -9,6 +9,7 @@ from -1 to 1, which [`make-sound`](prelude/sound.md#sounds-from-samples) turns i
 `examples/games/sfxlab` uses it: effects on number keys, mutations, and a little tune, with no sound files.
 The [sfx plugin](plugins/sfx.md) keeps effects in `data/sfx.yaml` and has an editor for them
 (the sketch's Sound, the editor's Sound effects tool).
+The code is in [`crates/gay-synth/`](../crates/gay-synth/).
 
 ```yaml
 ZAP =:: {wave: saw, freq: 1200, slide: -6, sustain: 0.05, decay: 0.15}
@@ -41,7 +42,7 @@ there, and the sound under its name.
 | `synth-sfx(params)` | the samples of an effect, from the parameters below |
 | `synth-preset(kind seed)` | parameters for `synth-sfx` that sound like `kind`: `coin`, `laser`, `explosion`, `powerup`, `hit`, `jump`, `blip`, `kick`, `snare`, `hat` or `random` (also `pickup`, `shoot`, `hurt`, `select`). Each is picked at random within that kind's range from `seed` (0 by default): the same seed gives the same sound, a new one a new sound of that kind. It is a map with every parameter, to keep, show or change |
 | `synth-mutate(params amount seed)` | the parameters with each number moved by up to `amount` (0.1 by default, a tenth) of itself, picked from `seed`: a cousin of the sound |
-| `synth-tone(opts)` | the samples of a note, held for `"secs"` and then released: see [Notes](#notes) |
+| `synth-tone(opts)` | the samples of a note, held for `"secs"` and then released: see [Playing notes](#playing-notes) |
 | `synth-mix(parts opts)` | the samples of parts added up, clipped to -1..1. A part is samples, or a map `{"samples" s "at" seconds "gain" g}`; `"rate"` in `opts` (44100) is what `"at"` counts in |
 | `synth-echo(samples opts)` | the samples with echoes: `"delay"` seconds between them (0.25), `"feedback"` how loud each is from the one before (0.4, at most 0.95), `"wet"` how loud they are (0.5), `"tail"` the most seconds added after the sound so the echoes can die away (2), `"rate"` (44100) |
 | `synth-freq(note)` | the frequency of a note in Hz: a name such as `"A4"`, `"C#3"` or `"Eb5"`, or a MIDI number (69 is A4, 440 Hz) |
@@ -88,7 +89,7 @@ under `freq-min`.
 A game can offer its own sound designer from these: show the parameters `synth-preset` gives,
 let the player change them, and call `make-sound` again with the new samples.
 
-## Notes
+## Playing notes
 
 `synth-tone` makes a note for an instrument. The note is held for `secs` and then released, so
 it lasts `secs + release` seconds (at most 30).

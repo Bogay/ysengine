@@ -182,7 +182,7 @@ Frame clips have one command, `frame-clip`:
 `{cmd: frame-clip, clip: run, set: {frames: [run-1, run-2, run-3], fps: 12}, save: true}`
 makes or changes one and writes it ([editor](editor.md#commands-for-agents-and-scripts)).
 
-## Not yet
+## Limits
 
 - No built-in rules for when to switch clips: the game decides, or the optional
   [anim-graph](plugins/anim-graph.md) package does it from a state machine in `animations/`.

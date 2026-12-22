@@ -8,7 +8,7 @@ no service of its own; like [the relay](cloudflare.md), this is a template you
 host yourself. Every score is a row in SQLite (D1 on Workers), so a score
 costs about the same at 10,000 rows as at 10, and it fits the Workers free plan.
 
-```
+```text
 GET  /boards/<board>?limit=N     -> [{"name": "ann", "score": 42}, ...]   best first
 POST /boards/<board>/scores      {"name": "ann", "score": 42}
                                  -> {"rank": 1, "of": 17, "kept": true}

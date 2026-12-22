@@ -15,7 +15,7 @@ for folders only, `/` at the start or in the middle to anchor it to the game fol
 ignored `.ys`, data and scene files too, as the desktop one does), there is no default list, and `bundle` prints
 how many files each line removed, so a pattern that matches nothing shows up as 0:
 
-```
+```text
 tests/
 aseprite/
 assets/generated/**
@@ -62,7 +62,7 @@ base of Steam's sniper runtime), build gay-engine on one of them and bundle with
 gay bundle examples/games/pong --out pong-linux.zip --engine ~/Downloads/gay-engine-0.4.0-linux-x86_64/gay
 ```
 
-Both kinds carry `LICENSE.txt` (GAY Engine's MIT license), `THIRD_PARTY_NOTICES.txt` and the same
+Both kinds carry `LICENSE.txt` (GAY Engine's MIT licence), `THIRD_PARTY_NOTICES.txt` and the same
 list as data in `THIRD_PARTY_NOTICES.yaml` (see [Third-party notices](notices.md#third-party-notices)),
 and `sbom.cdx.json`, a CycloneDX SBOM of the game's plugins and the engine's parts ([SBOM](plugins.md#sbom)).
 

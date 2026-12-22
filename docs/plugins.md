@@ -9,7 +9,7 @@ made of is its `kind` (`ys`, the default; `assets`, `wasm`, `source`,
 `native`). A **package** is the shippable form of a plugin: the `.gay` file
 that [`gay pkg`](#packages) fetches, pins and publishes.
 
-```
+```text
 examples/games/mygame/
   main.ys              # config() says requires: [trail]
   src/10-world.ys
@@ -595,7 +595,7 @@ Copied into a game's `plugins/`, it works there too.
 A plugin or built-in plugin can carry art, sounds, fonts and data files,
 laid out as a game's are:
 
-```
+```text
 plugins/kenney-ui/
   plugin.yaml
   assets/buttons/blue.png      # subfolders are fine in assets/
@@ -697,7 +697,7 @@ updates them and then writes the new addresses into the game's own files
 (main.ys, and the `.ys` and `.yaml` files in `src/` and the data folders),
 printing each changed line as a diff:
 
-```
+```text
 --- prefabs/door.yaml
 +++ prefabs/door.yaml
 @@ line 1 @@
@@ -736,7 +736,7 @@ game does. Instead, loading the game and `gay pkg verify` warn about
 each internal address the game's own files name (its code, scenes, prefabs
 and other data, and the override map in `config()`):
 
-```
+```text
 warning: prefabs/door.yaml: pack://kenney-ui/secret is internal to the package kenney-ui (not in its plugin.yaml exports:): it may move or go in any update
 ```
 

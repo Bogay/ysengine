@@ -168,7 +168,7 @@
   and a drone that carries its own lamp in a 3D group; fog fades the far walls. F toggles the fog,
   L the lamps.
 - **`examples/games/lines`**: concave `poly` shapes (a star, an L, an arrow) and `polyline` with each joint
-  and cap, a closed line and a rope with a color per point; hover to see picking follow the shapes.
+  and cap, a closed line and a rope with a colour per point; hover to see picking follow the shapes.
 - **`examples/games/hexes`**: the optional [hex package](plugins/hex.md) on a small walled map:
   point at a hex to see the way there, click to walk it, Tab switches pointy and flat tops.
 - **`examples/games/swarm`**: the [spatial hash](spatial.md) native plugin (`requires: [spatial]`):

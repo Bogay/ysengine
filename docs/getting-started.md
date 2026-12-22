@@ -66,7 +66,7 @@ gay run examples/games/catch
 What each part does:
 
 - `config()` sets the window: its title, the size of the game's canvas in pixels, how many
-  times a second `update` runs (`tick-rate`), and the background color.
+  times a second `update` runs (`tick-rate`), and the background colour.
 - `init(env)` returns the starting **state**, here a map with the paddle's `x`.
 - `update(s in)` gets the state and this tick's input and returns the next state. For now it
   returns the state unchanged.

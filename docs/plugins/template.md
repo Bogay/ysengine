@@ -56,7 +56,7 @@ template is a plain map, so it can go in a game's state.
 
 ## Tags
 
-```
+```text
 {{ path }}                   a value, through "escape"
 {{ path | filter arg }}      a value through filters, left to right
 {{{ path }}}   {{& path }}   a value that is not escaped
