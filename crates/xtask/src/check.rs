@@ -272,6 +272,8 @@ fn browser_e2e(s: &mut Steps) {
     s.run("web-game-pack-delta", node(&["web/game-pack-delta.e2e.mjs"]));
     // A game in a launcher's sandboxed frame: no storage of its own, saves over the port, the allow list.
     s.run("web-frame", node(&["web/frame.e2e.mjs"]));
+    // Games in windows (launch): the frame under the page's strip, input.games, hostile port messages (a server on port 8767).
+    s.run("web-launch", node(&["web/launch.e2e.mjs"]));
     // Two pages meet in a relay's lobby and play (the hand-over from the lobby).
     s.run("web-lobby", node(&["web/lobby.e2e.mjs"]));
     // Open seats (#485): a desktop player alone, browsers dropping in and out; spectators.

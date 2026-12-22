@@ -197,4 +197,8 @@ fx(s {"game" "open" "id" "farm" "pack" "sha256-..." "allow" ["net" "http=api.exa
   a line (`send`, `pause`, `play`, `state`, `close`), and its replies go to stdout as lines
   starting with `@gay-window `.
 - A sandboxed game can't open games in windows, an online game drops it (every machine runs the
-  same update), and replays print `[launch]`. Desktop only.
+  same update), and replays print `[launch]`.
+- In the browser the window is a sandboxed frame laid over the launcher's page, under a strip with
+  the game's name, its signer and a Close button: [Running a game in a sandboxed
+  frame](frame.md#opening-a-game-in-a-window). The same effects and the same `input.games` entry
+  work there; `"code"` is 0 and `"error"` is the game's own error.

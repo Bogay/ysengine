@@ -9,6 +9,7 @@
 
 import { openYs } from './ys.js';
 import { loadEngine } from './wasm.js';
+import { Windows } from './windows.js';
 
 const MAX_STEPS = 5;
 // How long a hosted game may take to answer before its viewport says it is
@@ -410,28 +411,30 @@ export class Hosts {
     // Wait for every request (as replays and shots do on the desktop). The
     // page doesn't: requests run in each game's own queue.
     this.wait = false;
+    this.windows = new Windows(parent);  // games in windows of their own (web/windows.js)
   }
 
   /** Close every hosted game (the page is switching to another game). */
   closeAll() {
     for (const h of this.games.values()) h.close();
     this.games.clear();
+    this.windows.closeAll();
   }
 
   /** A hosted game answered one of the hosting game's effects since its
    *  last input: a turn-based host takes an update to see it (crates/gay/src/host.rs). */
   answered() {
-    return [...this.games.values()].some((h) => h.news);
+    return [...this.games.values()].some((h) => h.news) || this.windows.answered();
   }
 
   status() {
     for (const h of this.games.values()) h.poll();
-    return Object.fromEntries([...this.games].map(([id, h]) => [id, h.status()]));
+    return { ...Object.fromEntries([...this.games].map(([id, h]) => [id, h.status()])), ...this.windows.status() };
   }
 
   /** Does a hosted game run from the game package with this hash? */
   runsFrom(hash) {
-    return [...this.games.values()].some((h) => h.pack === hash);
+    return [...this.games.values()].some((h) => h.pack === hash) || this.windows.runsFrom(hash);
   }
 
   /** The hosting game wrote .ys files: every hosted game reloads its code
@@ -465,6 +468,14 @@ export class Hosts {
     this.used = true;
     const id = e.id;
     if (typeof id !== 'string') { this.parent.log(`[host] a game effect needs an id: ${JSON.stringify(e)}`); return; }
+    // A game in a window of its own, and every later effect for its id.
+    if (this.windows.takes(e)) {
+      if (e.game === 'open') { this.games.get(id)?.close(); this.games.delete(id); }
+      this.dirty = true;
+      await this.windows.effect(e);
+      return;
+    }
+    if (e.game === 'open') this.windows.effect({ game: 'close', id });
     if (e.game === 'listen') {
       // Remote debugging (crates/gay/src/remote/) needs a listening socket.
       this.games.get(id)?.close();

@@ -7,7 +7,7 @@
 // MessagePort back ({gay: 'frame', op: 'port'}), and everything else goes
 // over that port:
 //   in:  {op: 'start', files, allow, saves, user, secrets, seed, limit, renderer}
-//        {op: 'send', msg}  {op: 'pause'}  {op: 'play'}  {op: 'state'}
+//        {op: 'send', msg}  {op: 'pause'}  {op: 'play'}  {op: 'state', paths}
 //        {op: 'notify', answer}  {op: 'close'}
 //   out: {op: 'started', title, width, height}  {op: 'failed', error}
 //        {op: 'beat', tick, status, error}  {op: 'state', state}
@@ -143,7 +143,7 @@ port.onmessage = async ({ data: m }) => {
       case 'send': game?.toPage(m.msg); break;
       case 'pause': if (game) game.paused = true; break;
       case 'play': if (game) game.paused = false; break;
-      case 'state': post({ op: 'state', state: game ? await game.getState() : null }); break;
+      case 'state': post({ op: 'state', state: !game ? null : m.paths && typeof m.paths === 'object' ? await game.getStatePaths(m.paths) : await game.getState() }); break;
       case 'notify': if (game) game.box.notifyAnswer = m.answer; break;
       case 'close':
         closed = true;
