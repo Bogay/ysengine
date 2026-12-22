@@ -42,6 +42,13 @@ pub struct Script {
     inst: Instance,
 }
 
+/// The built-in packages a script's source names in a one-line `requires`
+/// list (`requires =:: [html, template]`), found as the engine finds a
+/// game's (plugin_manifest's `requires_in_source`).
+pub fn requires(src: &str) -> Vec<String> {
+    crate::plugin_manifest::requires_in_source(src)
+}
+
 fn strings(v: impl IntoIterator<Item = String>) -> Value {
     Value::vec(v.into_iter().map(|s| Value::str(&s)).collect())
 }
@@ -67,6 +74,11 @@ impl Script {
     pub fn start(start: &Start, natives: impl FnOnce(&mut Instance)) -> Result<(Script, Step), String> {
         let mut inst = base_instance(&BTreeMap::new())?;
         inst.eval_file("script-prelude.ys", SCRIPT_PRELUDE).map_err(|e| format!("the script prelude: {e}"))?;
+        // The built-in packages the script names on one line, as a game's
+        // config does (`requires =:: [html]`), before any of its code runs.
+        for (file, src) in crate::packages::files_for(&requires(start.src)).map_err(|e| format!("{}: {e}", start.name))? {
+            inst.eval_file(file, &crate::packages::as_ys(src)).map_err(|e| format!("package file {file}: {e}"))?;
+        }
         inst.define("clojure.core/ARGV", strings(start.args.iter().cloned()));
         inst.define("clojure.core/ARGS", args_value(start.args));
         let env = start.env.iter().map(|(k, v)| (Value::str(k), Value::str(v))).collect();
@@ -158,6 +170,19 @@ mod tests {
         assert_eq!(effect, serde_json::json!({"spawn": {"argv": ["1", "b"], "out": "log"}}));
         let Step::Ask { effect, .. } = s.resume(k, &serde_json::json!({"id": 4, "pid": 99})).unwrap() else { panic!() };
         assert_eq!(effect, serde_json::json!({"proc": {"op": "wait", "id": 4}}));
+    }
+
+    #[test]
+    fn requires_loads_built_in_packages_first() {
+        // html requires template: both load, before the script's own code.
+        let src = "!ys-0\nrequires =:: [html]\nTOP =: html-escape('a<b')\ndefn main(): exit(0 str(TOP ' ' html-escape('&')))\n";
+        let Step::Exit { message, .. } = start(src, &[]).unwrap().1 else { panic!() };
+        assert_eq!(message.as_deref(), Some("a&lt;b &amp;"));
+        assert_eq!(requires(src), ["html"]);
+        // In a comment it names nothing; a name gay-server lacks is an error.
+        assert!(requires("!ys-0\n# requires: [html]\n").is_empty());
+        let e = start("!ys-0\nrequires =:: [nope]\n", &[]).err().unwrap();
+        assert!(e.starts_with("t.ys: requires names \"nope\""), "{e}");
     }
 
     #[test]

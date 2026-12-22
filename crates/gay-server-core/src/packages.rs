@@ -99,7 +99,7 @@ fn resolve<'a>(table: &'a [Package], names: &[String]) -> Result<Vec<&'a Package
                 continue;
             }
             let known: Vec<&str> = table.iter().map(|p| p.name).chain(gay_ys_host::plugins::names()).collect();
-            return Err(format!("app.yaml: requires names {n:?}, which gay-server doesn't have (it has: {})", known.join(", ")));
+            return Err(format!("requires names {n:?}, which gay-server doesn't have (it has: {})", known.join(", ")));
         };
         todo.extend(p.requires.iter().map(|r| r.to_string()));
         seen.push(p);
