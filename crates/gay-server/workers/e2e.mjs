@@ -112,11 +112,11 @@ async function checks(base, where) {
   const none = "default-src 'none'";
   check(`${where}: error-headers`, [
     await csp('/boom'), await csp('/boom', { method: 'HEAD' }), await csp('/echo', { method: 'POST', body: 'x'.repeat(2000) }),
-    await csp('/files/no/such/file'),
-  ], [[500, none], [500, none], [413, none], [404, none]]);
+    await csp('/files/no/such/file'), await csp('/nope'), await csp('/kv', { method: 'POST' }),
+  ], [[500, none], [500, none], [413, none], [404, none], [404, none], [405, none]]);
   // Past every limit, worker.js refuses it itself (gay-server hangs up on the rest of the body).
   if (where === 'Worker') check(`${where}: error-headers on worker.js's own 413`, await csp('/echo', { method: 'POST', body: 'x'.repeat(3 << 20) }), [413, none]);
-  check(`${where}: no error-headers on the app's replies`, [await csp('/kv'), await csp('/nope')], [[200, null], [404, null]]);
+  check(`${where}: no error-headers on the app's replies`, await csp('/kv'), [200, null]);
   check(`${where}: not found`, await getJson(base, '/nope'), [404, { error: 'no route for GET /nope' }]);
   const wrong = await fetch(base + '/kv', { method: 'POST' });
   check(`${where}: wrong method`, [wrong.status, wrong.headers.get('allow')], [405, 'GET, HEAD']);

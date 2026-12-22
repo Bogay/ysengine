@@ -99,8 +99,9 @@ pub struct Reply {
     pub body: Vec<u8>,
     /// The reply as YS gave it (for tests): status, headers, json/text/html.
     pub data: Json,
-    /// An error the server made itself ([`Reply::error`]), which gets
-    /// app.yaml `error-headers` ([`Reply::with_error_headers`]).
+    /// An error the server made itself ([`Reply::error`], or the prelude's
+    /// `not-found` and `not-allowed`: `"own-error" true`), which gets app.yaml
+    /// `error-headers` ([`Reply::with_error_headers`]).
     pub own_error: bool,
 }
 
@@ -154,7 +155,7 @@ impl Reply {
         if !ct.is_empty() && !headers.iter().any(|(k, _)| k == "content-type") {
             headers.push(("content-type".into(), ct.into()));
         }
-        Ok(Reply { status, headers, body, data, own_error: false })
+        Ok(Reply { status, headers, body, own_error: data.get("own-error") == Some(&Json::Bool(true)), data })
     }
 
     /// The effects main.ys asked to do once this reply is sent (`later`),
@@ -185,10 +186,12 @@ impl Reply {
         }
     }
 
-    /// With app.yaml `error-headers`, when it is an error of the server's own.
+    /// With app.yaml `error-headers`, when it is an error of the server's
+    /// own. A header it has already (middleware's, on a 404) stays.
     pub fn with_error_headers(mut self, headers: &[(String, String)]) -> Reply {
         if self.own_error {
-            self.headers.extend(headers.iter().cloned());
+            let more: Vec<_> = headers.iter().filter(|(k, _)| !self.headers.iter().any(|(have, _)| have == k)).cloned().collect();
+            self.headers.extend(more);
         }
         self
     }

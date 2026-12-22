@@ -490,8 +490,9 @@ fn header_map(key: &str, own: &[&str], m: Map<String, Value>) -> Result<Vec<(Str
             Value::Number(n) => n.to_string(),
             _ => return Err(format!("app.yaml: {key}: {name} wants text, not {v}")),
         };
-        if value.contains(['\r', '\n', '\0']) {
-            return Err(format!("app.yaml: {key}: {name} can't hold a line break"));
+        // What a header can't be sent with (the http crate's rule).
+        if value.chars().any(|c| c.is_ascii_control() && c != '\t') {
+            return Err(format!("app.yaml: {key}: {name} can't hold a line break or another control character"));
         }
         out.push((name, value));
     }
@@ -1193,6 +1194,10 @@ mod tests {
             assert!(e.contains("app.yaml: error-headers"), "{e}");
         }
         assert!(check_config(&json!({"error-headers": {"x-a": "b\r\nc: d"}})).unwrap_err().contains("line break"));
+        for bad in ["a\u{1}b", "a\u{7f}"] {
+            assert!(check_config(&json!({"error-headers": {"x-a": bad}})).unwrap_err().contains("control character"));
+        }
+        assert!(check_config(&json!({"error-headers": {"x-a": "a\tb 日"}})).is_ok());
         let c = check_config(&json!({"static-headers": {"Access-Control-Allow-Origin": "*", "x-n": 1}})).unwrap();
         assert_eq!(c.static_headers, [("access-control-allow-origin".to_string(), "*".to_string()), ("x-n".to_string(), "1".to_string())]);
         for bad in [json!({"content": "../x"}), json!({"content": "/etc"}), json!({"static": "a/../b"}), json!({"static": ["a", "b"]}), json!({"static": "C:x"}), json!({"static": "."}), json!({"static-cache": "x\ny"}), json!({"static-headers": ["x"]}), json!({"static-headers": {"cache-control": "x"}}), json!({"static-headers": {"a b": "x"}}), json!({"static-headers": {"x-a": "1\n2"}}), json!({"static-headers": {"x-a": [1]}})] {

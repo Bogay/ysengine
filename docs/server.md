@@ -783,10 +783,11 @@ script of its own.
 
 ### Headers on the server's own errors
 
-Some errors never reach main.ys: a body that is too large (413) or can't be read (400, 408), a
-request past its deadline (504), an error in the app's code (500), a `blob-reply` whose file isn't
-there (404) and a connection or a WebSocket past its limit (503, 429). The server answers those
-with JSON, and no middleware sees them. `error-headers` in app.yaml gives them headers:
+The server answers some errors itself, with JSON: a body that is too large (413) or can't be read
+(400, 408), a request past its deadline (504), an error in the app's code (500), a `blob-reply`
+whose file isn't there (404), a connection or a WebSocket past its limit (503, 429), and the route
+table's 404 and 405 unless main.ys defines `not-found` and `not-allowed`. `error-headers` in
+app.yaml gives them headers:
 
 ```yaml
 error-headers:
@@ -796,11 +797,15 @@ error-headers:
 
 - A site that serves other people's pages wants a `content-security-policy` here. A page can open
   an error on its own origin in a frame, and work from there without the page's own policy.
-- It can't set `content-type`, `content-length` or `retry-after`, which the server sets.
-- The 404 and 405 of the route table are the app's: define `not-found(req)` and `not-allowed(req)`
-  to give those headers. Static files have `static-headers`.
-- A request that isn't HTTP is refused before app.yaml counts, and on Workers so are the errors
-  Cloudflare answers itself (its `/cdn-cgi/` pages, a Worker over its limits).
+- It can't set `content-type`, `content-length` or `retry-after`, which the server sets. A header
+  that middleware gave a 404 or 405 stays as it is.
+- The app's own replies don't get these, whatever their status. Static files have
+  `static-headers`.
+- A few errors come from below gay-server and have no such headers: a URL or headers too long to
+  read (414, 431), a malformed request (400), and on Workers what Cloudflare answers itself (its
+  `/cdn-cgi/` pages, a Worker over its limits). A page can bring some of those about, so
+  `error-headers` alone doesn't hold an untrusted page in. Give each one its own origin, and a
+  policy with `frame-src 'none'` and `object-src 'none'`, so that it can't embed them.
 
 ## app.yaml
 

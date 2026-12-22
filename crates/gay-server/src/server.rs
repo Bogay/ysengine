@@ -991,11 +991,9 @@ fn respond(a: Answer, head: bool, error_headers: &[(String, String)]) -> Respons
         None => whole(Bytes::from(r.body)),
     };
     b.body(body).unwrap_or_else(|e| {
-        // The app's headers can't be sent. The error's own could be what
-        // can't, so without them the last time.
+        // The app's headers are what can't be sent: config.rs checked error-headers.
         let r = Reply::error(500, json!({"error": format!("the reply can't be sent: {e}")})).with_error_headers(error_headers);
-        let plain = |headers: &[(String, String)]| headers.iter().fold(Response::builder().status(500), |b, (k, v)| b.header(k, v)).body(whole(Bytes::from(r.body.clone())));
-        plain(&r.headers).or_else(|_| plain(&[])).expect("a reply with no headers")
+        r.headers.iter().fold(Response::builder().status(500), |b, (k, v)| b.header(k, v)).body(whole(Bytes::from(r.body))).expect("headers checked at load")
     })
 }
 

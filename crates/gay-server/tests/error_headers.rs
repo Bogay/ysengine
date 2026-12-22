@@ -1,5 +1,5 @@
-//! app.yaml `error-headers`: on every error gay-server answers itself, and
-//! on none of the app's own replies.
+//! app.yaml `error-headers`: on every error gay-server answers itself, once,
+//! and on none of the app's own replies.
 use gay_server::server::{start, Options, Running};
 use std::io::{Read, Write};
 use std::time::Duration;
@@ -35,10 +35,14 @@ error-headers:
 "#;
 
 fn serve(name: &str, yaml: &str) -> Running {
+    serve_main(name, MAIN, yaml)
+}
+
+fn serve_main(name: &str, main: &str, yaml: &str) -> Running {
     let dir = std::env::temp_dir().join(format!("gay-error-headers-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(dir.join("main.ys"), MAIN).unwrap();
+    std::fs::write(dir.join("main.ys"), main).unwrap();
     std::fs::write(dir.join("app.yaml"), yaml).unwrap();
     start(&dir, Options { port: Some(0), isolates: Some(1), quiet: true, ..Options::default() }).unwrap()
 }
@@ -73,6 +77,8 @@ fn on_the_servers_own_errors_only() {
         ("a HEAD", 500, send(&s, "HEAD /die", "\r\n")),
         ("past the deadline", 504, send(&s, "GET /late", "\r\n")),
         ("a reply that can't be sent", 500, send(&s, "GET /unsendable", "\r\n")),
+        ("no route", 404, send(&s, "GET /nope", "\r\n")),
+        ("the wrong method", 405, send(&s, "POST /ok", "\r\n")),
         ("no such blob", 404, send(&s, "GET /blob", "\r\n")),
         ("too big a body", 413, send(&s, "POST /echo", &big)),
         ("a form that can't be read", 400, send(&s, "POST /echo", bad_form)),
@@ -83,7 +89,7 @@ fn on_the_servers_own_errors_only() {
         assert_eq!(got.matches(CSP).count(), 1, "{what}: {got}");
         assert_eq!(got.matches("\r\ncontent-type: application/json\r\n").count(), 1, "{what}: {got}");
     }
-    for (path, status) in [("/ok", 200), ("/mine", 500), ("/nope", 404)] {
+    for (path, status) in [("/ok", 200), ("/mine", 500)] {
         let got = send(&s, &format!("GET {path}"), "\r\n");
         assert!(got.starts_with(&format!("http/1.1 {status}")) && !got.contains("content-security-policy"), "{path}: {got}");
     }
@@ -99,6 +105,19 @@ fn on_the_servers_own_errors_only() {
     let got = send(&s, "GET /ok", "\r\n");
     assert!(got.starts_with("http/1.1 503") && got.contains(CSP) && got.contains("retry-after: 1"), "{got}");
     drop((held, open));
+}
+
+/// `not-found` of the app's own is its reply, and middleware's header on the
+/// server's 404 stays.
+#[test]
+fn the_apps_own_not_found_and_middleware() {
+    let own = format!("{MAIN}defn not-found(req): json(404 {{'error' 'mine'}})\n");
+    let got = send(&serve_main("own", &own, YAML), "GET /nope", "\r\n");
+    assert!(got.starts_with("http/1.1 404") && !got.contains("content-security-policy"), "{got}");
+    let wrapped = format!("{MAIN}middleware =:: [own-csp]\ndefn own-csp(next):\n  fn(req): after(next(req) \\(add-headers(_ {{'content-security-policy' 'mine'}})))\n");
+    let s = serve_main("wrapped", &wrapped, YAML);
+    let got = send(&s, "POST /ok", "\r\n");
+    assert!(got.starts_with("http/1.1 405") && got.matches("content-security-policy").count() == 1, "{got}");
 }
 
 #[test]
