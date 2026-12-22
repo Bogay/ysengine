@@ -11,10 +11,6 @@ section.
 
 ## Unreleased
 
-- **The website serves game exports to any origin.** `website/public/_headers` adds
-  `Access-Control-Allow-Origin: *` under `/apps/` and `/examples/`, so a launcher there (Gatehouse)
-  can run games in sandboxed frames. docs/sharing.md says which servers a launcher on a page needs
-  CORS from.
 - **Games in windows keep their saves across visits in the browser.** A launched game's save
   slots, `user://` files and secrets now live in the page's private storage, keyed by its verified
   signer and `id` (else its hash) with the desktop's rules: the first signing key is kept and a

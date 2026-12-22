@@ -1,7 +1,10 @@
 # A game a launcher opens in a window runs in a sandboxed frame with an opaque
 # origin (docs/frame.md), which loads the engine from the game's export with
-# CORS. Everything here is public, so any origin may read it.
+# CORS. Everything here is public, so any origin may read it, and other
+# launchers may read the site's shelf (/shelf/shelf.json and its game packages).
 /apps/*
   Access-Control-Allow-Origin: *
 /examples/*
+  Access-Control-Allow-Origin: *
+/shelf/*
   Access-Control-Allow-Origin: *
