@@ -1544,7 +1544,6 @@ mod tests {
         let doc = gay_formats::package::did_document("bogay.dev", &pk);
         gay_formats::package::verify_signature(&s, Some("bogay.dev/farm"), Some("1.2.0"), &gay_formats::package::tree_hash(&files), &doc).unwrap();
 
-
         let e = crate::pkg::tests::run(args(&["add", g.to_str().unwrap(), out.to_str().unwrap()])).unwrap_err().to_string();
         assert!(e.contains("a game package"), "{e}");
 

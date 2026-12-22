@@ -22,11 +22,20 @@ const SEEN: &str = "release.json";
 /// How long the owner's DID document may take, the first time.
 const DID_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// How far past this machine's clock a statement may be signed (seconds).
+/// One signed far in the future would make every later one look old.
+const AHEAD: u64 = 24 * 3600;
+
+/// Held while a statement is compared with the last one seen and kept: a
+/// hub asks several shelves at once, each request on a thread of its own.
+static KEEPING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The game's answer for an `"as" "release"` response (`answer` is the
 /// plain one, `{"ok" "status" "body"}`): `{"ok" true "status" s "release"
 /// statement "signer" {"did" "key" "pinned"}}`, or `{"ok" false ... "error"
-/// why}`. A response that isn't 2xx is answered as it is.
-pub fn check(answer: Value, ask: &gay_http::ReleaseAsk) -> Value {
+/// why}`. A response that isn't 2xx is answered as it is. `left` is what is
+/// left of the request's timeout, for the owner's DID document.
+pub fn check(answer: Value, ask: &gay_http::ReleaseAsk, left: std::time::Duration) -> Value {
     if answer.get("ok") != Some(&Value::Bool(true)) {
         return answer;
     }
@@ -34,7 +43,7 @@ pub fn check(answer: Value, ask: &gay_http::ReleaseAsk) -> Value {
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
     let checked = crate::sandbox_storage::base()
         .map_err(|e| format!("{e:#}"))
-        .and_then(|base| check_at(answer.get("body").unwrap_or(&Value::Null), ask.game.as_deref(), &base, now, &|did| crate::pkg::did_document_within(did, DID_TIMEOUT).map_err(|e| format!("{e:#}"))));
+        .and_then(|base| check_at(answer.get("body").unwrap_or(&Value::Null), ask.game.as_deref(), &base, now, &|did| crate::pkg::did_document_within(did, left.min(DID_TIMEOUT)).map_err(|e| format!("{e:#}"))));
     match checked {
         Ok(mut v) => {
             v["status"] = status;
@@ -56,6 +65,9 @@ pub fn check_at(doc: &Value, game: Option<&str>, base: &Path, now: u64, did_doc:
     if st.expires <= now {
         return Err(format!("it expired (at {}): ask another place for a newer one", st.expires));
     }
+    if st.seq > now.saturating_add(AHEAD) {
+        return Err(format!("it was signed in the future (seq {}): its owner's clock or this machine's is wrong", st.seq));
+    }
     let storage = Storage::of_signer(&st.did, &st.id, base);
     let pinned = storage.pinned_key();
     let key = match &pinned {
@@ -70,13 +82,13 @@ pub fn check_at(doc: &Value, game: Option<&str>, base: &Path, now: u64, did_doc:
         }
     };
     let sha = gay_formats::package::sha256_hex(signed.statement.as_bytes());
+    let _keeping = KEEPING.lock().unwrap_or_else(|e| e.into_inner());
     let seen_file = storage.dir.join(SEEN);
     let seen = std::fs::read_to_string(&seen_file).ok().and_then(|t| gay_formats::load::load::<gay_formats::load::Json>(t.as_bytes()).ok()).map(|j| j.0);
     let last = seen.as_ref().and_then(|s| Some((s.get("seq")?.as_u64()?, s.get("sha256")?.as_str()?)));
     release::after(last, st.seq, &sha)?;
     if last.map(|l| l.0) != Some(st.seq) {
-        std::fs::create_dir_all(&storage.dir).map_err(|e| format!("making {}: {e}", storage.dir.display()))?;
-        std::fs::write(&seen_file, json!({"id": st.id, "seq": st.seq, "sha256": sha}).to_string()).map_err(|e| format!("writing {}: {e}", seen_file.display()))?;
+        gay_core::files::write_atomic(&seen_file, json!({"id": st.id, "seq": st.seq, "sha256": sha}).to_string().as_bytes()).map_err(|e| format!("writing {}: {e}", seen_file.display()))?;
     }
     Ok(json!({"ok": true, "release": st.value, "signer": {"did": st.did, "key": key, "pinned": pinned.is_some()}}))
 }
@@ -114,6 +126,7 @@ mod tests {
         // About another game, or expired.
         assert!(check_at(&signed(&statement(12), 7), Some("example.org/barn"), &base, 500, &doc_of(7)).unwrap_err().contains("not example.org/barn"));
         assert!(check_at(&signed(&statement(12), 7), None, &base, 1000, &doc_of(7)).unwrap_err().contains("expired"));
+        assert!(check_at(&signed(&statement(500 + AHEAD + 1), 7), None, &base, 500, &|_: &str| Err("not asked".into())).unwrap_err().contains("in the future"));
         // Older than the one seen: refused; the same one again: fine.
         assert!(check_at(&signed(&statement(9), 7), None, &base, 500, &doc_of(7)).unwrap_err().contains("older"));
         check_at(&signed(&statement(10), 7), None, &base, 500, &doc_of(7)).unwrap();

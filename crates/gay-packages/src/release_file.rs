@@ -39,6 +39,15 @@ pub fn write(out: &Path, p: &GamePackage, config: &gay_core::game::Config, extra
         wants["relay"] = json!([relay]);
     }
     entry["wants"] = wants;
+    // The same package again (to sign the statement anew before it
+    // expires): what its entry said stays.
+    if let Some(old) = before.iter().find(|r| r.get("version").and_then(Value::as_str) == Some(version) && r.get("hash") == entry.get("hash")) {
+        for k in ["published", "migrates-from", "yanked"] {
+            if let Some(v) = old.get(k) {
+                entry[k] = v.clone();
+            }
+        }
+    }
     if let Some(m) = &extra.migrates_from {
         entry["migrates-from"] = json!(m);
     }
@@ -115,6 +124,10 @@ mod tests {
         assert!(again.seq > first.seq, "signed again: a newer seq");
         let rs = again.value["releases"].as_array().unwrap();
         assert_eq!((rs.len(), rs[0]["yanked"].as_bool(), rs[0]["migrates-from"].as_str()), (1, Some(true), Some("1.0.0")));
+        bundle(&[]).unwrap();
+        let renewed = read();
+        assert!(renewed.seq > again.seq);
+        assert_eq!(renewed.value["releases"], again.value["releases"], "the same package: its entry stays as it was");
         let e = bundle(&["--yank", "0.9.0"]).unwrap_err().to_string();
         assert!(e.contains("lists no version 0.9.0"), "{e}");
         let e = crate::bundle::run([g.to_str().unwrap(), "--out", out.to_str().unwrap(), "--yank", "1.0.0"].map(String::from).into_iter(), &crate::test_notices::TestNotices).unwrap_err().to_string();

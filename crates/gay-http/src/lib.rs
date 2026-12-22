@@ -450,15 +450,17 @@ pub struct HttpHooks {
 }
 
 /// How an `"as" "release"` answer (`{"ok" "status" "body"}`) is checked: the
-/// answer the game gets. See [`HttpHooks::release`].
-pub type ReleaseCheck = fn(Value, &ReleaseAsk) -> Value;
+/// answer the game gets, given what is left of the request's timeout. See
+/// [`HttpHooks::release`].
+pub type ReleaseCheck = fn(Value, &ReleaseAsk, Duration) -> Value;
 
 /// The answer to `req` as the game gets it: an `"as" "release"` answer
-/// checked by [`HttpHooks::release`] (which fails without one).
-pub fn release_answer(req: &Request, hooks: &HttpHooks, a: Answer) -> Answer {
+/// checked by [`HttpHooks::release`] (which fails without one). `took` is the
+/// time the request took.
+pub fn release_answer(req: &Request, hooks: &HttpHooks, a: Answer, took: Duration) -> Answer {
     match (&req.release, hooks.release) {
         (None, _) => a,
-        (Some(ask), Some(check)) => check(a.value, ask).into(),
+        (Some(ask), Some(check)) => check(a.value, ask, req.timeout.saturating_sub(took)).into(),
         (Some(_), None) => failed("release statements can't be checked here").into(),
     }
 }

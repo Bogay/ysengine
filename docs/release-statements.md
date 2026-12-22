@@ -24,8 +24,9 @@ fx(s {"http" "get" "id" "farm-news" "url" "https://bogay.dev/.well-known/gay/far
 `gay bundle --sign` writes `<name>.release.json` in the folder of `--out` (`<name>` is the last
 part of the game's `id`). When the file is already there and is the same game's, the new version
 joins the versions it lists, so the file grows as you bundle each release into the same folder.
-Bundling a version again replaces its entry. Each time, the statement is signed again with the
-key of the `id`'s domain (the key `--sign` uses), with a `seq` later than the one before.
+Bundling a version again replaces its entry; when the package is the same one, the entry keeps
+what it said (`migrates-from`, `yanked`, `published`). Each time, the statement is signed again
+with the key of the `id`'s domain (the key `--sign` uses), with a `seq` later than the one before.
 
 Two flags of `gay bundle` go into it, and need `--sign`:
 
@@ -48,7 +49,8 @@ then.
 3. On a shelf of the gay-server [shelf package](plugins/shelf.md), upload the package
    (`POST /api/carts`) and then the statement (`PUT /api/releases` with the file as the JSON
    body, and your API token). The shelf's entry for the game then names it as `release`
-   ([gay-shelf/1](shelf-format.md#an-entry)), and serves it at `releases/<domain>/<name>.json`.
+   ([gay-shelf/1](shelf-format.md#an-entry)), and serves it beside the package
+   (`carts/<n>.release.json`).
    A launcher that found the statement on a shelf downloads a version from the shelf's entry with
    the same `hash`, since the statement's relative `urls` point beside the owner's copy.
 
@@ -63,7 +65,8 @@ one (see [Checking one](#checking-one)).
 
 1. The file must be `gay-release/1`, the statement must name a game `id` and its owner
    `did:web:<domain>` of that `id`'s domain, and the key must be one of that owner's.
-2. The statement must not have expired.
+2. The statement must not have expired, nor be signed more than a day in the future (`seq`): a wrong
+   clock or a stolen key could otherwise make every later statement look old.
 3. The signature must match the key the game was first signed with on this machine (kept in the
    game's storage, as for its saves: [Sandboxed runs](sharing.md#sandboxed-runs)). Before any
    version of the game ran here, it must match a key the owner's DID document
