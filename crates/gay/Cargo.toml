@@ -51,6 +51,7 @@ gay-core = { path = "../gay-core" }
 # What owns an OS handle: audio, gamepads, the clipboard, dialogs, the
 # keychain, notifications, windows' looks, system fonts, process sources.
 gay-desktop = { path = "../gay-desktop", default-features = false }
+gay-packages = { path = "../gay-packages" }
 # gay-server apps' code as the lint, the LSP and the editor see it (its code.rs).
 # Without its json-order (serde_json's preserve_order): the engine's maps keep sorted keys.
 gay-server-core = { path = "../gay-server-core", default-features = false }

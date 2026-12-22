@@ -1,6 +1,6 @@
 //! The loader for package archives: the `.gay` files `gay pkg pack`
 //! writes (a zip underneath) and the `.zip` and `.tgz` (`.tar.gz`) files
-//! `gay pkg` downloads (crates/gay/src/packages/pkg.rs). The format is told by the bytes,
+//! `gay pkg` downloads (crates/gay-packages/src/pkg.rs). The format is told by the bytes,
 //! not the name. The third part of the loader
 //! with crates/gay-formats/src/load.rs and crates/gay-formats/src/load_media.rs (see there), kept apart because
 //! only the desktop engine and crates/fuzz-cases need the archive crates.

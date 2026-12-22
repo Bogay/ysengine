@@ -552,7 +552,7 @@ fn a_game_package_is_asked_for_and_counted_as_it_comes() {
     assert!(err(get(json!({"game": true, "from": "sha256-a"})), &["127.0.0.1"]).contains("\"from\" needs the new package's \"hash\""));
     assert!(err(get(json!({"game": true, "hash": "sha256-b", "from": "old"})), &["127.0.0.1"]).contains("from wants"));
 
-    // The keeper (src/packages/runtime_packs.rs on the desktop) gets the body.
+    // The keeper (crates/gay-packages/src/runtime_packs.rs on the desktop) gets the body.
     fn keep(body: &mut dyn std::io::Read, ask: &PackAsk, status: u16) -> Value {
         let mut b = Vec::new();
         body.read_to_end(&mut b).unwrap();

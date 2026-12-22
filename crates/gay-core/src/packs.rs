@@ -34,7 +34,7 @@ pub fn split(name: &str) -> Option<(&str, &str)> {
 }
 
 /// Asset packs a game loaded while running (`http` `"as" "pack"`,
-/// src/packages/runtime_packs.rs): (game folder, name, the folder its files are in).
+/// crates/gay-packages/src/runtime_packs.rs): (game folder, name, the folder its files are in).
 static MOUNTED: std::sync::Mutex<Vec<(PathBuf, String, PathBuf)>> = std::sync::Mutex::new(Vec::new());
 
 /// Use `dir`'s files as `pack://<pack>/...` for the game in `game_dir`,

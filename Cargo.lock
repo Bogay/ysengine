@@ -1653,6 +1653,7 @@ dependencies = [
  "gay-desktop",
  "gay-formats",
  "gay-http",
+ "gay-packages",
  "gay-particles",
  "gay-physics",
  "gay-render",
@@ -1794,6 +1795,28 @@ version = "0.6.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
+]
+
+[[package]]
+name = "gay-packages"
+version = "0.6.0"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "ed25519-dalek",
+ "flate2",
+ "gay-core",
+ "gay-desktop",
+ "gay-formats",
+ "gay-http",
+ "gay-test-skip",
+ "gay-ys-host",
+ "getrandom 0.3.4",
+ "serde_json",
+ "sha2 0.10.9",
+ "tar",
+ "ureq",
+ "zip",
 ]
 
 [[package]]

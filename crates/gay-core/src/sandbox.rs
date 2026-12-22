@@ -1,5 +1,5 @@
 //! `gay run --sandboxed [--allow LIST] <dir>`: run a game someone else made
-//! (a game package a launcher downloaded, src/packages/runtime_packs.rs) with nothing
+//! (a game package a launcher downloaded, crates/gay-packages/src/runtime_packs.rs) with nothing
 //! it wasn't given. Like WASI, nothing is allowed by default; the engine
 //! enforces it where effects and backends run, not by trusting what the
 //! game says it needs:

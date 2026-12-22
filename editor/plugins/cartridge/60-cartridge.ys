@@ -10,7 +10,7 @@
 # assets/ (fs-list), reads the scene and each data file it names (fs-read),
 # asks 20-cart-walk.ys what each names, and last sends {"fs" "pkg" "op"
 # "pack"} with the files and cart.yaml: the engine packs what it is given
-# into carts/<name>.gay (crates/gay/src/packages/pkg.rs pack_assets, desktop editor only).
+# into carts/<name>.gay (crates/gay-packages/src/pkg.rs pack_assets, desktop editor only).
 # "Save a copy" then offers the file (fs-offer). {cmd: cart-pack}
 # (91-cartridge-cmd.ys) runs the same job.
 #

@@ -1,0 +1,30 @@
+[package]
+name = "gay-packages"
+version = "0.6.0"
+edition = "2024"
+description = "GAY Engine packages: the pkg command, registries, game packages kept at run time, bundles and the SBOM"
+license = "MIT"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+anyhow = "1"
+base64 = "0.22"
+ed25519-dalek = { version = "2", default-features = false, features = ["std", "fast", "zeroize"] }
+getrandom = "0.3"
+serde_json = { version = "1", features = ["float_roundtrip"] }
+sha2 = "0.10"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+zip = { version = "9.5.1", default-features = false, features = ["deflate"] }
+gay-core = { path = "../gay-core" }
+gay-desktop = { path = "../gay-desktop", default-features = false }
+gay-formats = { path = "../gay-formats", features = ["media", "archive"] }
+gay-http = { path = "../gay-http", features = ["images", "ureq"] }
+gay-ys-host = { path = "../gay-ys-host" }
+
+[dev-dependencies]
+gay-test-skip = { path = "../gay-test-skip" }
+tar = { version = "0.4", default-features = false }
+flate2 = "1"

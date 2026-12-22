@@ -1,7 +1,7 @@
 !ys-0
 # The Cartridge tool (plugins/cartridge/): it lists the game's files, reads
 # the scene and what it names (20-cart-walk.ys decides what goes in), then
-# asks the engine to pack them ({"fs" "pkg" "op" "pack"}, crates/gay/src/packages/pkg.rs).
+# asks the engine to pack them ({"fs" "pkg" "op" "pack"}, crates/gay-packages/src/pkg.rs).
 
 listed =:: {fs: {scenes: {entries: []}, prefabs: {entries: []}}}
 

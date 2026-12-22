@@ -2,7 +2,7 @@
 // in memory while the page is open, and in the page's private storage
 // (web/pack-store.js) so they last across visits; memory only where the
 // browser has none. The browser's side of
-// src/packages/runtime_packs.rs keep_game. The engine's module checks the
+// crates/gay-packages/src/runtime_packs.rs keep_game. The engine's module checks the
 // package as the desktop does (crates/gay-core/src/pack_check.rs check_game) and
 // gives the verdict on its signature; this file fetches the signer's DID
 // document for it. web/host.js opens a kept package as a hosted game
@@ -12,7 +12,7 @@ import { loadEngine } from './wasm.js';
 import { pageStore } from './pack-store.js';
 import { NetClock } from './http.js';
 
-/** The most bytes of a DID document read (as src/packages/pkg.rs did_document). */
+/** The most bytes of a DID document read (as crates/gay-packages/src/pkg.rs did_document). */
 const MAX_DID = 1 << 20;
 
 /** One kept game package: its files (path -> bytes) and the answer the
@@ -183,7 +183,7 @@ export class GamePacks extends Map {
 
   /** `"from"` a kept copy: the new package with only the files that
    *  changed fetched, by `Range` requests (the planning is the engine's, as on the
-   *  desktop: src/packages/pack_delta.rs). The answer (an object) is a
+   *  desktop: crates/gay-packages/src/pack_delta.rs). The answer (an object) is a
    *  whole download's with `"delta" true` and `"fetched"`, or null when
    *  it can't be done (the old copy isn't kept or has no known signer,
    *  the server doesn't answer ranges or hides Content-Range from the page,
@@ -281,7 +281,7 @@ export class GamePacks extends Map {
   }
 
   /** The answer for a request pinned to a hash kept here already (as
-   *  src/packages/runtime_packs.rs kept_answer): no download, `"kept" true`
+   *  crates/gay-packages/src/runtime_packs.rs kept_answer): no download, `"kept" true`
    *  and no size. Null when it isn't kept. Not in memory, it is read from
    *  the page's storage, and its files checked against the hash again. */
   async keptAnswer(pack, current = () => true) {
@@ -297,7 +297,7 @@ export class GamePacks extends Map {
   /** `{"pack-forget" hash}`: drop it, and its copy in the page's storage,
    *  unless a hosted game runs from it, or another game on this page still
    *  has it (as the desktop keeps a copy other games use,
-   *  src/packages/runtime_packs.rs forget). */
+   *  crates/gay-packages/src/runtime_packs.rs forget). */
   async forget(hash) {
     const log = (t) => this.game?.log(t);
     if (typeof hash !== 'string' || !hash.startsWith('sha256-')) {
@@ -459,7 +459,7 @@ export async function readAtMost(resp, most) {
   return out;
 }
 
-/** How long a DID document may take (as the desktop's, src/packages/pkg.rs did_document). */
+/** How long a DID document may take (as the desktop's, crates/gay-packages/src/pkg.rs did_document). */
 const DID_TIMEOUT = 60_000;
 
 /** The verdict on a signature (`.gay/signature.json` text) for files with

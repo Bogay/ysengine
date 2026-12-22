@@ -26,7 +26,7 @@ pub struct Http {
     /// renderer (`Game::take_http_images`), by name.
     pub images: Vec<(String, crate::load_media::NetImage)>,
     /// Asset packs that came back for `"as" "pack"` requests and passed
-    /// [`HttpHooks::pack_check`], to mount (src/packages/runtime_packs.rs).
+    /// [`HttpHooks::pack_check`], to mount (crates/gay-packages/src/runtime_packs.rs).
     pub packs: Vec<CheckedPack>,
     /// How requests go out (None: they fail).
     pub transport: Option<Box<dyn Transport>>,

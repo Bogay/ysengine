@@ -184,7 +184,7 @@ def game_scenes(game_dir):
     return {'yaml': out}
 
 
-# Folders a web export leaves out of files.json (crates/gay/src/packages/bundle.rs web): the
+# Folders a web export leaves out of files.json (crates/gay-packages/src/bundle.rs web): the
 # player's own (saves/, user/) and what a game doesn't read while it runs.
 NOT_SHIPPED = ('saves', 'user', 'tests', 'out')
 # The export's own files in game/, which take the place of the game's.
@@ -193,7 +193,7 @@ EXPORT_FILES = ('data.json', 'scenes.json', 'sources.json', 'files.json')
 
 def game_files(game_dir):
     """[[path, size]] of the game folder's files a web export ships and lists
-    in files.json, sorted (crates/gay/src/packages/bundle.rs game_files); no dotfiles."""
+    in files.json, sorted (crates/gay-packages/src/bundle.rs game_files); no dotfiles."""
     out = []
     for root, dirs, files in os.walk(game_dir):
         rel = os.path.relpath(root, game_dir)

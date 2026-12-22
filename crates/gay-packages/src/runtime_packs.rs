@@ -44,7 +44,7 @@ pub fn check(p: gay_http::PackBytes) -> Result<(gay_http::CheckedPack, Value), S
 static TEST_BASE: std::sync::Mutex<Option<PathBuf>> = std::sync::Mutex::new(None);
 
 /// The folder the packs are kept in.
-pub(crate) fn base() -> Option<PathBuf> {
+pub fn base() -> Option<PathBuf> {
     #[cfg(test)]
     return TEST_BASE.lock().unwrap_or_else(|e| e.into_inner()).clone();
     #[cfg(not(test))]
@@ -201,7 +201,7 @@ fn keep_game_at(body: &mut dyn std::io::Read, ask: &gay_http::PackAsk, status: u
 
 /// Keep a checked game package by its hash: the verdict, then the folder
 /// `root` in place (over a kept copy whose files changed since). Shared with
-/// an update's rebuild (src/packages/pack_delta.rs).
+/// an update's rebuild (src/pack_delta.rs).
 pub(super) fn keep_unpacked(root: &Path, paths: &[String], hash: &str, verdict: &Value) -> Result<(), String> {
     let dir = kept(hash).ok_or("no user data folder (HOME is not set)")?;
     let verdict = gay_formats::yaml_out::to_json(verdict);
@@ -217,7 +217,7 @@ pub(super) fn keep_unpacked(root: &Path, paths: &[String], hash: &str, verdict: 
 
 /// Write `bytes` to `at` as a new file: written beside it, then renamed over
 /// it, so a write never goes through a link that `at` is (a reused file of
-/// another copy, src/packages/pack_delta.rs).
+/// another copy, src/pack_delta.rs).
 pub(super) fn write_new(at: &Path, bytes: &[u8]) -> std::io::Result<()> {
     static N: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let name = at.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -289,7 +289,7 @@ pub(super) fn verify_within(bytes: &[u8], hash: &str, timeout: std::time::Durati
     }
 }
 
-/// The DID document of a signer (src/packages/pkg.rs: `GAY_DID_WEB` names another
+/// The DID document of a signer (src/pkg.rs: `GAY_DID_WEB` names another
 /// server to ask, as in tests).
 #[cfg(test)]
 fn did_document(did: &str) -> Result<Value, String> {
@@ -409,9 +409,9 @@ pub(crate) mod tests {
     /// keep packs of their own hashes), and a fresh folder `name` beside it.
     /// The tests share the kept packs' folder, and one checks it has no
     /// downloads left over: they take turns.
-    pub(crate) static TURNS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    pub static TURNS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-    pub(crate) fn home(name: &str) -> (PathBuf, PathBuf) {
+    pub fn home(name: &str) -> (PathBuf, PathBuf) {
         let home = std::env::temp_dir().join(format!("gay-runtime-packs-{}", std::process::id()));
         TEST_BASE.lock().unwrap().get_or_insert_with(|| home.join("kept"));
         let dir = home.join(name);
@@ -422,7 +422,7 @@ pub(crate) mod tests {
 
     /// A game package of these files, as gay bundle writes it, signed by
     /// `signature` (given the hash).
-    pub(crate) fn game_gay(files: &[(&str, &[u8])], signature: Option<&dyn Fn(&str) -> String>) -> (Vec<u8>, String) {
+    pub fn game_gay(files: &[(&str, &[u8])], signature: Option<&dyn Fn(&str) -> String>) -> (Vec<u8>, String) {
         let fs: Vec<(String, Vec<u8>)> = files.iter().map(|(p, b)| (p.to_string(), b.to_vec())).collect();
         let mut idx = package::index("farm", Some("1.2.0"), Some(package::GAME_KIND), &fs);
         idx["game"] = json!({"id": "example.org/farm", "title": "Farm"});
@@ -431,7 +431,7 @@ pub(crate) mod tests {
         (crate::pkg::gay_archive("farm-1.2.0", &fs, &crate::pkg::index_yaml(&idx), sig.as_deref()).unwrap(), hash)
     }
 
-    pub(crate) fn ask(hash: Option<&str>) -> gay_http::PackAsk {
+    pub fn ask(hash: Option<&str>) -> gay_http::PackAsk {
         gay_http::PackAsk { name: "farm".into(), hash: hash.map(str::to_string), game: true, from: None, progress: Default::default() }
     }
 

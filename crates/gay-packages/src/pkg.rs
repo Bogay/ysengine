@@ -20,7 +20,7 @@
 //! A package is copied into `plugins/<name>/` and recorded in
 //! `plugins.lock` (crates/gay-formats/src/package.rs): nothing is fetched while a game runs.
 //! Sources are `github:owner/repo@tag` (a GitHub release's `.gay` file),
-//! `reg:name@range` from a registry (src/packages/registry.rs), `git+https://host/repo#ref`
+//! `reg:name@range` from a registry (src/registry.rs), `git+https://host/repo#ref`
 //! (git runs, so any host and your own credentials work), an `https://`
 //! `.gay`, `.zip` or `.tgz`, or a folder. No
 //! package code runs while installing: there are no install or build
@@ -60,7 +60,8 @@ sources: github:owner/repo@tag (a GitHub release's .gay file; no @tag: the newes
 /// The most bytes an archive download may be.
 const MAX_DOWNLOAD: u64 = 64 << 20;
 
-pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
+/// `gay pkg`; `undocumented` is the doc-comment check `pack` and `publish` warn with.
+pub fn run(mut args: impl Iterator<Item = String>, undocumented: crate::Undocumented) -> Result<()> {
     let cmd = args.next().ok_or_else(|| anyhow!("{USAGE}"))?;
     let mut pos = Vec::new();
     let mut name = None;
@@ -95,7 +96,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     }
     if cmd == "pack" {
         let [dir] = &pos[..] else { bail!("pkg pack: give the plugin's folder\n{USAGE}") };
-        return pack(Path::new(dir), out.as_deref(), sign);
+        return pack(Path::new(dir), out.as_deref(), sign, undocumented);
     }
     if cmd == "key" {
         return key_cmd(&pos, force);
@@ -118,7 +119,7 @@ pub fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     if cmd == "publish" {
         let [dir] = &pos[..] else { bail!("pkg publish: give the plugin's folder\n{USAGE}") };
         let reg = crate::registry::choose(registry.as_deref(), None)?;
-        let packed = pack_bytes_for_registry(Path::new(dir))?;
+        let packed = pack_bytes_for_registry(Path::new(dir), undocumented)?;
         let token = match &reg {
             crate::registry::Reg::Http(_) => Some(crate::registry::token(&reg)?),
             crate::registry::Reg::Folder(_) => None,
@@ -501,12 +502,12 @@ pub fn check_https(url: &str) -> Result<()> {
 
 /// The agent for one download of `url`: checks [`check_https`] first, so every
 /// download refuses a host the rule does not allow.
-pub(crate) fn agent(url: &str, timeout_secs: u64, status_as_error: bool) -> Result<ureq::Agent> {
+pub fn agent(url: &str, timeout_secs: u64, status_as_error: bool) -> Result<ureq::Agent> {
     agent_within(url, std::time::Duration::from_secs(timeout_secs), status_as_error)
 }
 
 /// [`agent`] with a timeout that need not be whole seconds.
-pub(crate) fn agent_within(url: &str, timeout: std::time::Duration, status_as_error: bool) -> Result<ureq::Agent> {
+pub fn agent_within(url: &str, timeout: std::time::Duration, status_as_error: bool) -> Result<ureq::Agent> {
     check_https(url)?;
     Ok(ureq::Agent::config_builder()
         .timeout_global(Some(timeout))
@@ -710,13 +711,13 @@ fn same_owner(name: &str, old: &Entry, new: &Entry) -> Result<()> {
 
 /// The DID document of `did` (`did:web:<domain>`): `https://<domain>/.well-known/did.json`.
 /// `GAY_DID_WEB` names another server to ask, as `<it>/<domain>/did.json` (tests, mirrors).
-pub(crate) fn did_document(did: &str) -> Result<Value> {
+pub fn did_document(did: &str) -> Result<Value> {
     did_document_within(did, std::time::Duration::from_secs(60))
 }
 
 /// [`did_document`], given at most `timeout` (a game package update has only
-/// what its request's timeout left, src/packages/pack_delta.rs).
-pub(crate) fn did_document_within(did: &str, timeout: std::time::Duration) -> Result<Value> {
+/// what its request's timeout left, src/pack_delta.rs).
+pub fn did_document_within(did: &str, timeout: std::time::Duration) -> Result<Value> {
     if timeout.is_zero() {
         bail!("{did}'s DID document: no time left to fetch it");
     }
@@ -1522,7 +1523,7 @@ fn pack_assets(game: &Path, r: &Value) -> Result<Value> {
 /// Pack a plugin's folder into a `.gay` file (a zip of `<name>-<version>/`
 /// and its files) for others to `pkg add`. Checks the manifest first, as
 /// `add` will.
-fn pack(dir: &Path, out: Option<&Path>, sign: bool) -> Result<()> {
+fn pack(dir: &Path, out: Option<&Path>, sign: bool, undocumented: crate::Undocumented) -> Result<()> {
     let p = pack_bytes(dir, sign)?;
     let top = format!("{}-{}", p.name, p.version);
     let top = if p.version.is_empty() { p.name.clone() } else { top };
@@ -1533,14 +1534,14 @@ fn pack(dir: &Path, out: Option<&Path>, sign: bool) -> Result<()> {
     if p.no_manifest {
         eprintln!("warning: {} has no {}: add one with name and version so others can tell versions apart", p.name, plugin_manifest::FILE);
     }
-    warn_undocumented(dir, &p.name);
+    warn_undocumented(dir, &p.name, undocumented);
     Ok(())
 }
 
 /// A warning, not an error, when public definitions of the plugin in `dir`
 /// have no doc comment: `gay doc` shows them with none (docs/doc-comments.md).
-fn warn_undocumented(dir: &Path, name: &str) {
-    let Ok(undoc) = crate::doc::undocumented_in_plugin(dir) else { return };
+fn warn_undocumented(dir: &Path, name: &str, undocumented: crate::Undocumented) {
+    let Ok(undoc) = undocumented(dir) else { return };
     if let Some(text) = undocumented_warning(name, &dir.display().to_string(), &undoc) {
         eprintln!("{text}");
     }
@@ -1577,7 +1578,7 @@ struct PackedDir {
 
 /// `pkg publish`: pack the folder; the registry wants a name and a whole
 /// version (1.2.0).
-fn pack_bytes_for_registry(dir: &Path) -> Result<crate::registry::Packed> {
+fn pack_bytes_for_registry(dir: &Path, undocumented: crate::Undocumented) -> Result<crate::registry::Packed> {
     // A registry takes packages by full id, signed by their owner.
     let id = fs::read_to_string(dir.join(plugin_manifest::FILE))
         .ok()
@@ -1591,7 +1592,7 @@ fn pack_bytes_for_registry(dir: &Path) -> Result<crate::registry::Packed> {
         bail!("{}: version {:?} should be major.minor.patch, such as 1.2.0, to publish", p.name, p.version);
     }
     unprefixed_names(dir, &p.name)?;
-    warn_undocumented(dir, &p.name);
+    warn_undocumented(dir, &p.name, undocumented);
     Ok(crate::registry::Packed { name: id, version: p.version, hash: p.hash, bytes: p.bytes, requires: p.requires, engine: p.engine, description: p.description })
 }
 
@@ -1623,7 +1624,7 @@ fn unprefixed_names(dir: &Path, name: &str) -> Result<()> {
 
 /// `.gay/signature.json` for the package `name` (manifest `m`): its id,
 /// version and files' hash, signed with the owner's key.
-pub(crate) fn signature_for(name: &str, m: Option<&Value>, version: Option<&str>, hash: &str) -> Result<String> {
+pub fn signature_for(name: &str, m: Option<&Value>, version: Option<&str>, hash: &str) -> Result<String> {
     use ed25519_dalek::Signer;
     let id = m.and_then(|m| m.get("id")).and_then(Value::as_str).ok_or_else(|| anyhow!("{name}: signing needs id: <domain>/{name} in its {}", plugin_manifest::FILE))?;
     let version = version.ok_or_else(|| anyhow!("{name}: signing needs a version in its {}", plugin_manifest::FILE))?;
@@ -1688,7 +1689,7 @@ fn pack_files(files: Files, hint: Option<&str>, sign: bool) -> Result<PackedDir>
 /// as a `.gay`: one top folder `top`, files in path order, the
 /// `.gay-package` zip comment and fixed timestamps, so the same files give
 /// the same bytes. `pkg pack` and `gay bundle --out FILE.gay` write this.
-pub(crate) fn gay_archive(top: &str, files: &Files, index: &str, signature: Option<&str>) -> Result<Vec<u8>> {
+pub fn gay_archive(top: &str, files: &Files, index: &str, signature: Option<&str>) -> Result<Vec<u8>> {
     use std::io::Write;
     let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
     z.set_comment(package::GAY_COMMENT)?;
@@ -1708,7 +1709,7 @@ pub(crate) fn gay_archive(top: &str, files: &Files, index: &str, signature: Opti
 /// [`package::index`] as the YAML `pkg pack` writes: the package's name, format,
 /// hash and so on first, and the (long) file list last, so a person
 /// reading `.gay/index.yaml` sees the hash without scrolling.
-pub(crate) fn index_yaml(index: &Value) -> String {
+pub fn index_yaml(index: &Value) -> String {
     use gay_formats::yaml_out::{keys, to_yaml};
     let Some(m) = index.as_object() else { return to_yaml(index) };
     let mut out = String::new();
@@ -1828,6 +1829,16 @@ pub(crate) mod tests {
 
     use super::*;
     use std::io::Write;
+
+    /// The doc-comment check, which lives in the binary (`gay doc`): finds nothing here.
+    pub(crate) fn no_check(_: &Path) -> Result<Vec<(String, usize, String)>> {
+        Ok(Vec::new())
+    }
+
+    /// `gay pkg` with no doc-comment check.
+    pub(crate) fn run(args: impl Iterator<Item = String>) -> Result<()> {
+        super::run(args, no_check)
+    }
 
     /// A game folder with a main.ys, removed at the end.
     fn game() -> TempDir {
@@ -2557,7 +2568,7 @@ pub(crate) mod tests {
     /// them (set up once: GAY_SIGNING_KEY and GAY_DID_WEB never change
     /// after). `<domain>/did.json` gives that key, except for
     /// `wrongkey.example`, whose document names another key.
-    pub(crate) fn signing() -> [u8; 32] {
+    pub fn signing() -> [u8; 32] {
         use base64::Engine as _;
         static SET: std::sync::Once = std::sync::Once::new();
         const SEED: [u8; 32] = [7u8; 32];
@@ -2656,7 +2667,7 @@ pub(crate) mod tests {
     fn an_http_registry_serves_index_files_and_search_and_takes_publishes() {
         signing();
         let src = TempDir::new().unwrap();
-        let p = pack_bytes_for_registry(&pkg_with(&src.0, "trail", "1.0.0", "")).unwrap();
+        let p = pack_bytes_for_registry(&pkg_with(&src.0, "trail", "1.0.0", ""), no_check).unwrap();
         let index = serde_json::json!({"name": "example.org/trail", "versions": [{"version": "1.0.0", "file": "files/example.org/trail/1.0.0.gay", "hash": p.hash}]});
         let search = serde_json::json!({"packages": [{"name": "example.org/trail", "version": "1.0.0", "description": "trail things"}]});
         let files = vec![
