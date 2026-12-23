@@ -79,6 +79,34 @@ too-big =: step(going.0 fs("share/up/screen" {"name" "a" "file" "h" "size" 99000
 item =: \(first(filter(fn([i] (get(i "id") == _2)) get-in(_1 ["share" "items"]))))
 public-build =: press(step(share-start({} env merge(opts {"public" true})) {}).0 "f8")
 
+# ---- through a relay
+
+RELAY =: "https://relay.test/share"
+r-opts =:: {name: Ledge, version: '1.2', relay: relay, tags: {Bug: null}}
+r0 =: step(share-start({} merge(env hash-map("servers" hash-map("relay" RELAY))) r-opts) {}).0
+r-made =: step(press(r0 "f9").0 {"take" {"share/clip" {"status" "done" "out" "user://clips/clip.mp4" "size" 1000}}})
+r-asked =: step(r-made.0 fs("share/clip" {"name" "clip.mp4" "file" "h" "size" 1000}))
+SIGNED =: "https://bucket.test/k?sig=1"
+begun =: \(hash-map("ok" true "status" 201 "body" hash-map("id" "r1" "files" _)))
+r-up =: step(r-asked.0 http("share/relay-clip" begun([{"name" "clip.mp4" "url" SIGNED "headers" {"content-type" "video/mp4" "if-none-match" "*"}}])))
+r-there =: step(r-up.0 http("share/relay-clip/clip.mp4" {"ok" false "status" 412}))
+r-clip =: step(r-there.0 http("share/relay-clip" {"ok" true "status" 200 "body" {"url" "https://discord.test/9"}}))
+
+r-open =: step(press(r0 "f8").0 merge(fs("share/screen" {"ok" true} "share/system" {"error" "no"} "share/log" {"text" ""}) {"take" {"share/run" {"status" "done" "out" "user://reports/last/run.jsonl.gz" "size" 9}}}))
+r-typed =: step(step(step(r-open.0 fs("share/log" {"ok" true})).0 {"text" "Fell"}).0 {})
+r-handles =: fs("share/up/screen" handle("a") "share/up/log" {"name" "log.txt" "file" "h-l" "size" 0} "share/up/run" handle("c"))
+r-send =: \(step(button(_ "share/send").0 r-handles))
+r-begin =: r-send(r-typed.0)
+r-puts =: step(r-begin.0 http("share/relay" begun([{"name" "screen.png"} {"name" "run.jsonl.gz"}])))
+r-one =: step(r-puts.0 http("share/relay/screen.png" {"ok" true "status" 201}))
+r-end =: step(r-one.0 http("share/relay/run.jsonl.gz" {"ok" true "status" 201}))
+r-lost =: step(r-end.0 http("share/relay" {"ok" false "status" 0 "error" "timed out"}))
+r-again =: r-send(r-lost.0)
+r-missing =: step(r-end.0 http("share/relay" {"ok" false "status" 409 "body" {"error" "run.jsonl.gz has not arrived" "missing" true}}))
+r-anew =: r-send(r-missing.0)
+r-done =: step(r-again.0 http("share/relay" {"ok" true "status" 200 "body" {"url" nil}}))
+url =: \(get(last(_.1) "url"))
+
 # ---- the report an error left
 
 left =: step(s0 fs("share/pending" {"entries" [{"name" "error.txt"} {"name" "run.jsonl.gz"}]}))
@@ -119,6 +147,18 @@ later =: press(crash.0 "escape")
   expect("no address given" get-in(no-address.0 ["share" "error"]) "This game was started without an address to send to.")
   expect("a file too big for Discord" [get-in(too-big.0 ["share" "error"]) get(item(too-big.0 "screen") "on")] ["A file is over 10 MB." false])
   expect("nothing to send without a title" get-in(early.0 ["share" "phase"]) "open")
+
+  expect("a relay hears of the clip first" [url(r-asked) dissoc(get(last(r-asked.1) "body") "engine")] [RELAY {"kind" "clip" "game" "Ledge" "version" "1.2" "context" {"level" 3} "files" [{"name" "clip.mp4" "size" 1000 "private" false}]}])
+  expect("the file goes to the signed address" select-keys(last(r-up.1) ["http" "url" "file" "type" "headers"]) {"http" "put" "url" SIGNED "file" "h" "type" "video/mp4" "headers" {"if-none-match" "*"}})
+  expect("there already is as good" url(r-there) str(RELAY "/r1/finish"))
+  expect("the clip is sent" first(r-clip.2) {"name" "sent" "what" "clip" "url" "https://discord.test/9"})
+  expect("a report says which files are private, and leaves the empty one out" get-in(last(r-begin.1) ["body" "files"]) [{"name" "screen.png" "size" 10 "private" false} {"name" "run.jsonl.gz" "size" 10 "private" true}])
+  expect("the player's words" select-keys(get(last(r-begin.1) "body") ["kind" "title" "tag"]) {"kind" "report" "title" "Fell" "tag" nil})
+  expect("its files go to the relay" mapv(\(get(_ "url")) r-puts.1) [str(RELAY "/r1/files/screen.png") str(RELAY "/r1/files/run.jsonl.gz")])
+  expect("the end waits for all of them" [r-one.1 url(r-end)] [[] str(RELAY "/r1/finish")])
+  expect("lost at the end, only the end is asked for again" [get-in(r-lost.0 ["share" "error"]) url(r-again)] ["timed out" str(RELAY "/r1/finish")])
+  expect("a file that is not there means anew" [get-in(r-missing.0 ["share" "error"]) url(r-anew)] ["run.jsonl.gz has not arrived" RELAY])
+  expect("sent through the relay" first(r-done.2) {"name" "sent" "what" "report" "url" nil})
 
   expect("an error's report is looked at" left.1 [{"fs" "read" "id" "share/error" "path" "user://reports/pending/error.txt" "as" "text"}])
   expect("and offered" [share-open?(crash.0) get-in(crash.0 ["share" "form" "title"]) mapv(\(get(_ "id")) get-in(crash.0 ["share" "items"]))] [true CRASH ["error" "run"]])

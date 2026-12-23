@@ -49,6 +49,7 @@ pub fn apps(log: &mut Log) -> bool {
             ("tests/server/docs-search.e2e.mjs", &[]),
             ("tests/server/docs-colours.e2e.mjs", &[]),
             ("tests/server/quick-match.e2e.mjs", &[("GAY_SERVER", server)]),
+            ("tests/server/share-relay.e2e.mjs", &[("GAY_SERVER", server)]),
             ("tests/server/gaytekeeper.e2e.mjs", &[("GAY_SERVER", server)]),
             ("crates/gay-server/workers/e2e.mjs", &[]),
             ("crates/gay-server/tests/actors-e2e.mjs", &[]),

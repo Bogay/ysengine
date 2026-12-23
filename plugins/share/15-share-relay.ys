@@ -1,0 +1,61 @@
+!ys-0
+
+# The share package's way through a relay (docs/plugins/share.md): begin, the
+# files, finish, each an http effect. What is under way is a map r in the
+# package's state; the relay itself is in server/.
+
+# Send meta and files ({"name" "size" "file" "private"}) to the relay at the
+# address at, with key for the ids of its requests. was: what is left of the
+# last try. When that one had all its files there and only the end went
+# wrong, the end is asked for again, so nothing is posted twice.
+# Returns [r effects].
+defn share-impl-relay(key at meta files was):
+  body =: assoc(meta "files" mapv(\(select-keys(_ ["name" "size" "private"])) files))
+  if get(was "again") && (was.body == body):
+    then: share-impl-relay-finish(assoc(was "again" false))
+    else:
+      r =: hash-map("key" key "at" at "body" body "files" files "step" "begin" "report" nil "left" [])
+      =>: vector(r vector(assoc(http-post(key at body) "timeout" 60)))
+
+defn share-impl-relay-finish(r):
+  url =: str(r.at "/" r.report "/finish")
+  =>: vector(assoc(r "step" "finish") vector(assoc(http-post(r.key url {}) "timeout" 60)))
+
+# Take this input's answers. Returns [r effects end]: end is nil while it goes
+# on, {"ok" true "url" u}, or {"ok" false "answer" a} with the answer that
+# stopped it.
+defn share-impl-relay-step(r in):
+  a =: http-answer(in r.key)
+  cond:
+    r.step == "up": share-impl-relay-up(r in)
+    nil?(a): vector(r [] nil)
+    not(get(a "ok")):
+      gone =: (get(a "status") == 404) || get-in(a ["body" "missing"])
+      =>: vector(assoc(r "again" ((r.step == "finish") && not(gone))) [] hash-map("ok" false "answer" a))
+    r.step == "begin": share-impl-relay-begun(r get(a "body"))
+    else: vector(r [] hash-map("ok" true "url" get-in(a ["body" "url"])))
+
+defn share-impl-relay-begun(r body):
+  r =: assoc(r "report" get(body "id") "step" "up" "left" mapv(\(get(_ "name")) r.files))
+  to =: into({} map(\(vector(get(_ "name") _)) get(body "files")))
+  put =:
+    fn(f):
+      place =: get(to f.name)
+      headers =: get(place "headers")
+      url =: get(place "url") || str(r.at "/" r.report "/files/" f.name)
+      type =: get(headers "content-type") || "application/octet-stream"
+      =>: assoc(http-put-file(str(r.key "/" f.name) url f.file type dissoc(headers "content-type")) "timeout" 60)
+  if empty?(r.files):
+    then: conj(share-impl-relay-finish(r) nil)
+    else: vector(r mapv(put r.files) nil)
+
+defn share-impl-relay-up(r in):
+  answer =: \(http-answer(in str(r.key "/" _)))
+  # 412: the bucket has it already.
+  there =: \((get(_ "ok") || (get(_ "status") == 412)))
+  bad =: first(remove(there keep(answer r.left)))
+  left =: filterv(\(nil?(answer(_))) r.left)
+  cond:
+    bad: vector(r [] hash-map("ok" false "answer" bad))
+    empty?(left): conj(share-impl-relay-finish(assoc(r "left" [])) nil)
+    else: vector(assoc(r "left" left) [] nil)

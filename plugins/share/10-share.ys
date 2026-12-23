@@ -28,6 +28,7 @@ share-impl-defaults =::
   clips: null
   reports: null
   private: null
+  relay: null
   keys: {clip: f9, report: f8}
   seconds: 30
   fps: 30
@@ -48,6 +49,8 @@ share-impl-defaults =::
 #                      go to. Without one, they stay in the player's folder
 #   "private"          another one, for the files that aren't for everyone:
 #                      the system info, the log and the recording
+#   "relay"            in place of those three: a server of yours that takes
+#                      both and tells Discord (plugins/share/server)
 #   "keys"             {"clip" "f9" "report" "f8"}; nil turns one off
 #   "seconds" "fps" "scale"  the clip (30 seconds, 30, 1)
 #   "max-mb"           the biggest file to send (10)
@@ -63,14 +66,18 @@ defn share-start(s env opts={}):
   when seq(unknown):
     die: str("share-start has no option " pr-str(first(unknown)))
   cfg =: merge(share-impl-defaults opts {"keys" merge(share-impl-defaults.keys get(opts "keys"))})
-  odd =: first(filter(\(not(nil?(get(cfg _)) || string?(get(cfg _)))) ["clips" "reports" "private"]))
+  odd =: first(filter(\(not(nil?(get(cfg _)) || string?(get(cfg _)))) ["clips" "reports" "private" "relay"]))
   when odd:
     die: str("share-start takes " pr-str(odd) " as the name of a server in config's servers, not " pr-str(get(cfg odd)))
+  when cfg.relay && (cfg.clips || cfg.reports || cfg.private):
+    die: "share-start takes \"relay\" or webhooks, not both"
+  when cfg.relay && empty?(cfg.name):
+    die: "share-start needs a \"name\" with \"relay\": the relay goes by it"
   at =: get(env "servers") || {}
   url =: \(when(get(cfg _) str(get(at get(cfg _)))))
   c =::
     cfg:: cfg
-    urls:: hash-map("clips" url("clips") "reports" url("reports") "private" url("private"))
+    urls:: hash-map("clips" url("clips") "reports" url("reports") "private" url("private") "relay" url("relay"))
     screen:: vector(get(env "width" 640) get(env "height" 360))
     engine:: get(env "engine")
     web:: (get(env "platform") == "web")
@@ -203,8 +210,8 @@ defn share-impl-clip(c context opts):
         last:: get(opts "seconds" c.cfg.seconds)
         fps:: c.cfg.fps
         scale:: c.cfg.scale
-      send =: get(opts "send" true) && some?(c.cfg.clips)
-      c =: assoc(c "clip" hash-map("send" send "context" context "done" 0 "step" "make"))
+      send =: get(opts "send" true) && (some?(c.cfg.clips) || some?(c.cfg.relay))
+      c =: assoc(c "clip" hash-map("relay" nil "send" send "context" context "done" 0 "step" "make"))
       =>: share-impl-fx(c e)
 
 defn share-impl-clip-answers(c in):
@@ -216,7 +223,13 @@ defn share-impl-clip-answers(c in):
     a && (get(a "status") == "error"):
       share-impl-clip-end(c "clip-failed" get(a "error"))
     a: share-impl-clip-made(c a)
+    c.clip.relay: share-impl-clip-relayed(c in)
     fs-error(in "share/clip"): share-impl-clip-end(c "send-failed" fs-error(in "share/clip"))
+    fs-file(in "share/clip") && c.cfg.relay:
+      size =: get(fs-answer(in "share/clip") "size")
+      file =: hash-map("name" "clip.mp4" "size" size "file" fs-file(in "share/clip") "private" false)
+      relay fx =: share-impl-relay("share/relay-clip" c.urls.relay share-impl-relay-meta(c "clip" c.clip.context) vector(file) nil)
+      =>: apply(share-impl-fx assoc-in(c ["clip"] assoc(c.clip "step" "send" "relay" relay)) fx)
     fs-file(in "share/clip"):
       facts =: share-impl-facts(c c.clip.context)
       parts =: hash-map("payload_json" json/dump(share-impl-payload(c facts nil nil)) "files[0]" http-file(fs-file(in "share/clip") "clip.mp4" "video/mp4"))
@@ -225,11 +238,21 @@ defn share-impl-clip-answers(c in):
     http-answer(in "share/clip"):
       if http-ok?(in "share/clip"):
         then:
-          url =: share-impl-link(c http-body(in "share/clip"))
-          c =: share-impl-ev(assoc(c "clip" nil) hash-map("name" "sent" "what" "clip" "url" url))
-          =>: share-impl-note(c share-impl-t(c "clip-sent"))
+          =>: share-impl-clip-sent(c share-impl-link(c http-body(in "share/clip")))
         else: share-impl-clip-end(c "send-failed" share-impl-why(c http-answer(in "share/clip")))
     else: c
+
+defn share-impl-clip-sent(c url):
+  c =: share-impl-ev(assoc(c "clip" nil) hash-map("name" "sent" "what" "clip" "url" url))
+  =>: share-impl-note(c share-impl-t(c "clip-sent"))
+
+defn share-impl-clip-relayed(c in):
+  relay fx end =: share-impl-relay-step(c.clip.relay in)
+  c =: apply(share-impl-fx assoc-in(c ["clip" "relay"] relay) fx)
+  cond:
+    nil?(end): c
+    end.ok: share-impl-clip-sent(c end.url)
+    else: share-impl-clip-end(c "send-failed" share-impl-why(c end.answer))
 
 defn share-impl-clip-end(c key error):
   c =: share-impl-failed(assoc(c "clip" nil) "clip" error)
@@ -324,8 +347,9 @@ defn share-impl-send(c):
 defn share-impl-sending(c in):
   p =: c.post
   a =: http-answer(in "share/post")
-  if a:
-    then: share-impl-posted(c a)
+  cond:
+    get(p "on"): share-impl-relayed(c in)
+    a: share-impl-posted(c a)
     else:
       got =: into({} keep(\(when(fs-answer(in str("share/up/" _)) vector(_ fs-answer(in str("share/up/" _))))) p.want))
       all =: merge(p.handles got)
@@ -341,13 +365,40 @@ defn share-impl-sending(c in):
 
 # Back to the window, with what went wrong.
 defn share-impl-stop(c why):
-  =>: share-impl-failed(assoc(c "phase" "open" "error" why "post" select-keys(c.post ["private-sent" "private-url"])) "report" why)
+  =>: share-impl-failed(assoc(c "phase" "open" "error" why "post" select-keys(c.post ["private-sent" "private-url" "relay"])) "report" why)
 
 # The private message goes first, so the public one can point to it.
 defn share-impl-next(c):
   hidden =: filter(\(get(_ "private")) share-impl-wanted(c))
   first-private =: some?(c.cfg.private) && seq(hidden) && not(get(c.post "private-sent"))
-  =>: share-impl-post(assoc-in(c ["post" "to"] if(first-private "private" "reports")))
+  if c.cfg.relay:
+    then: share-impl-relay-send(c)
+    else: share-impl-post(assoc-in(c ["post" "to"] if(first-private "private" "reports")))
+
+# Through the relay it is one report: the relay parts the private files.
+defn share-impl-relay-send(c):
+  form =: c.form
+  tag =: when((form.tag > 0) first(nth(share-impl-tags(c) (form.tag - 1))))
+  words =: hash-map("title" form.title "about" form.about "nick" form.nick "tag" tag)
+  meta =: merge(share-impl-relay-meta(c c.kind when(share-impl-facts?(c) c.context)) words)
+  file =: \(hash-map("name" share-impl-file-name(_) "size" get-in(c vector("post" "handles" get(_ "id") "size")) "file" get-in(c vector("post" "handles" get(_ "id") "file")) "private" boolean(get(_ "private"))))
+  # An empty log is nothing to send.
+  files =: filterv(\((get(_ "size" 0) > 0)) mapv(file share-impl-wanted(c)))
+  relay fx =: share-impl-relay("share/relay" c.urls.relay meta files get(c.post "relay"))
+  =>: apply(share-impl-fx update-in(c ["post"] merge {"on" true "relay" relay}) fx)
+
+# What the relay hears of the game. context: nil when the player keeps it back.
+defn share-impl-relay-meta(c kind context):
+  meta =: hash-map("kind" kind "game" c.cfg.name "version" str(c.cfg.version))
+  =>: if(context merge(meta hash-map("engine" c.engine "context" context)) meta)
+
+defn share-impl-relayed(c in):
+  relay fx end =: share-impl-relay-step(c.post.relay in)
+  c =: apply(share-impl-fx assoc-in(c ["post" "relay"] relay) fx)
+  cond:
+    nil?(end): c
+    end.ok: share-impl-report-sent(c end.url)
+    else: share-impl-stop(c share-impl-why(c end.answer))
 
 defn share-impl-wanted(c): filterv(\(contains?(c.post.handles get(_ "id"))) c.items)
 
@@ -383,13 +434,15 @@ defn share-impl-posted(c a):
     get(a "ok") && (c.post.to == "private"):
       share-impl-next(update-in(c ["post"] merge {"private-sent" true "private-url" share-impl-link(c body) "tried" false}))
     get(a "ok"):
-      url =: share-impl-link(c body)
-      c =: if((c.kind == "crash") share-impl-forget(c) c)
-      c =: assoc(c "phase" "sent" "url" url "form" merge(c.form {"title" "" "about" ""}) "ui" share-impl-ui(c "share/close"))
-      =>: share-impl-ev(c hash-map("name" "sent" "what" "report" "url" url))
+      share-impl-report-sent(c share-impl-link(c body))
     (get(a "status") == 429) && number?(after) && not(get(c.post "tried")):
       update-in(c ["post"] merge {"wait" min(after 60) "tried" true})
     else: share-impl-stop(c share-impl-why(c a))
+
+defn share-impl-report-sent(c url):
+  c =: if((c.kind == "crash") share-impl-forget(c) c)
+  c =: assoc(c "phase" "sent" "url" url "form" merge(c.form {"title" "" "about" ""}) "ui" share-impl-ui(c "share/close"))
+  =>: share-impl-ev(c hash-map("name" "sent" "what" "report" "url" url))
 
 # The engine's report is dealt with: it doesn't come up again.
 defn share-impl-forget(c):
@@ -404,6 +457,8 @@ defn share-impl-why(c a):
     clojure::string/includes?(error "bad url"): share-impl-t(c "no-address")
     status == 413: share-impl-t(c "too-big" "mb" c.cfg.max-mb)
     status == 0: error
+    # A relay's own words.
+    string?(get-in(a ["body" "error"])): get-in(a ["body" "error"])
     else: str("HTTP " status " " get-in(a ["body" "message"]))
 
 # Discord's message: what players type can't call anyone (@everyone).
@@ -431,9 +486,12 @@ defn share-impl-facts(c context):
   more =: map(\(str(first(_) ":" " " share-impl-line(share-impl-text(second(_)) 200))) context)
   =>: clojure::string/join(" · " remove(empty? cons(game more)))
 
+defn share-impl-facts?(c):
+  =>: (c.kind == "crash") || boolean(some(\(((get(_ "id") == "facts") && get(_ "on"))) c.items))
+
 defn share-impl-report-text(c):
   form =: c.form
-  facts =: (c.kind == "crash") || some(\(((get(_ "id") == "facts") && get(_ "on"))) c.items)
+  facts =: share-impl-facts?(c)
   about =: clojure::string/trim(form.about)
   title =: when-not(c.cfg.forum str("**" share-impl-line(form.title 200) "**"))
   nick =: when-not(empty?(form.nick) str("— " share-impl-line(form.nick 60)))
