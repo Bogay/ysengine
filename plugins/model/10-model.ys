@@ -799,11 +799,6 @@ defn model-shell(model si thickness):
 
 # ---- joining and tidying ----
 
-# The same points, in the same or the opposite order, wherever each starts?
-defn model-impl-same-ring?(a b):
-  =>: (and (== (count a) (count b))
-           (every? (fn [p] (some (fn [q] (model-impl-same3? p q)) b)) a))
-
 # Do faces f and g of a solid lie in one plane, facing each other?
 defn model-impl-facing?(solid f g):
   =>: (let [n (model-face-normal solid f) m (model-face-normal solid g)
@@ -875,7 +870,10 @@ defn model-impl-area2(flat):
 
 # What is left of face fi of a solid when face fj, which faces it in the
 # same plane, lies on it: the faces that cover fi without fj, each with fi's
-# look ([] when the two cover each other). nil when fj reaches outside fi.
+# look ([] when the two cover each other), and where fj covers a hole of fi,
+# that much of fj with fj's look. What a loop holds inside it is on fi's
+# side (side 1), on fj's (-1) or gone (0, a hole of the loop around it).
+# nil when fj reaches outside fi.
 # Both faces must have been through model-impl-thread-pair.
 defn model-impl-uncovered(solid fi fj):
   =>: (let [pts (get solid "points")
@@ -893,16 +891,21 @@ defn model-impl-uncovered(solid fi fj):
             fits (and (every? (fn [e] (within (mid e))) gleft)
                       (not (some (fn [e] (some (fn [d] (model-impl-cross? (at (e 0)) (at (e 1)) (at (d 0)) (at (d 1)))) fleft)) gleft)))
             loops (when fits (model-impl-trace (into fleft gleft) at))
-            way (model-impl-area2 (first flat))
-            out? (fn [l] (> (* way (model-impl-area2 (mapv at l))) 0))
-            look (dissoc f "loop" "holes")]
+            way (model-impl-area2 (first flat))]
     (when loops
-      (let [outs (filter out? loops) holes (remove out? loops)
-            mine (fn [o] (let [fo (mapv at o)]
-                           (vec (filter (fn [h] (model-impl-inside2? fo (mid [(h 0) (h 1)]))) holes))))]
-        (mapv (fn [o] (let [hs (mine o) face (assoc look "loop" o)]
+      (let [flats (mapv (fn [l] (mapv at l)) loops)
+            areas (mapv (fn [l] (* way (model-impl-area2 l))) flats)
+            ids (range (count loops))
+            size (fn [i] (abs (nth areas i)))
+            holds? (fn [o i] (and (> (size o) (size i))
+                                  (model-impl-inside2? (nth flats o) (mid [(nth (nth loops i) 0) (nth (nth loops i) 1)]))))
+            above (mapv (fn [i] (first (sort-by size (filter (fn [o] (holds? o i)) ids)))) ids)
+            sign (fn [i] (if (> (nth areas i) 0) 1 -1))
+            side (fn [i] (loop [i i sum 0] (if (nil? i) sum (recur (nth above i) (+ sum (sign i))))))
+            holes (fn [o] (mapv (fn [i] (nth loops i)) (filter (fn [i] (and (== (nth above i) o) (== (side i) 0))) ids)))]
+        (mapv (fn [o] (let [hs (holes o) face (assoc (dissoc (if (> (side o) 0) f g) "loop" "holes") "loop" (nth loops o))]
                         (if (seq hs) (assoc face "holes" hs) face)))
-              outs))))
+              (filter (fn [i] (not (== (side i) 0))) ids)))))
 
 # Solid b's points and faces put into solid a: a point of b that sits on a
 # point of a becomes that point. Each face says which solid it came from
@@ -945,7 +948,8 @@ defn model-impl-join-once(solid):
 # The smaller face may sit inside the larger, reach its edges or cover it.
 # The joined solid takes si's place and sj is gone, so later solids move up
 # one, and the faces that changed go to the end of the solid's list. nil
-# when no face of one lies wholly on a face of the other.
+# when no face of one lies wholly on a face of the other, or when the result
+# isn't closed.
 defn model-join(model si sj):
   =>: (let [solids (get model "solids")
             a (when (not (== si sj)) (get solids si)) b (get solids sj)]

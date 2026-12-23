@@ -125,6 +125,14 @@ apart =: model-add(m model-box([5 0 0] [6 1 3] "brick"))
 recut =: model-tidy(model-cut-face(m 0 4 [0 1 1.5] [2 1 1.5]) 0)
 remended =: model-tidy(mended 0)
 
+# A lid over a pocket, and a ring that stands around it.
+defn foot(x0 z0 x1 z1): mapv(\(model-plane-coords(top-plane _)) vector(vector(x0 1 z0) vector(x1 1 z0) vector(x1 1 z1) vector(x0 1 z1)))
+dented =: model-pocket(m 0 4 foot(0.75 1.25 1.25 1.75) 0.5)
+lidded =: model-join(model-add(dented model-box([0.5 1 1] [1.5 2 2] "wood")) 0 1)
+ring-box =: model-add(model-new("ring") model-box([0.25 1 0.75] [1.75 2 2.25] "wood"))
+ring =: model-pocket(ring-box 0 4 mapv(\(model-plane-coords(model-face-plane(get-in(ring-box ["solids" 0]) get-in(ring-box ["solids" 0 "faces" 4])) _)) [[0.5 2 1] [1.5 2 1] [1.5 2 2] [0.5 2 2]]) "through")
+ringed =: model-join(model-add(dented get-in(ring ["solids" 0])) 0 1)
+
 # A sliver: an edge of the top gets a point, and the top keeps the
 # straight edge with a triangle of no area beside it.
 top-loop =: get-in(m ["solids" 0 "faces" 4 "loop"])
@@ -242,6 +250,8 @@ unslivered =: model-tidy(sliver 0)
   expect("tidy makes it a box again" vector(count(get-in(slab-tidy ["solids" 0 "faces"])) count(get-in(slab-tidy ["solids" 0 "points"])) model-check(slab-tidy)) [6 8 []])
   expect("with the same volume of faces" near?(area-of(slab-tidy "brick") 30.0) true)
   expect("joining keeps the volume - a knob, a slab, a wing, an L" mapv(\(near?(volume-of(_.0 0) _.1)) vector(vector(joined 6.5) vector(slab2 9.0) vector(slab-tidy 9.0) vector(winged 6.5) vector(wing-tidy 6.5) vector(ell-solid 8.0))) [true true true true true true])
+  expect("a lid over a pocket closes it in, its underside still there" vector(near?(volume-of(lidded 0) 6.875) model-check(lidded) near?(area-of(lidded "wood") 5.25)) [true [] true])
+  expect("a ring around a pocket leaves the floor inside it, pocket and all" vector(near?(volume-of(ringed 0) 7.125) model-check(ringed)) [true []])
   expect("solids that don't touch don't join" vector(model-join(apart 0 1) model-join(m 0 0)) [nil nil])
   expect("tidy undoes a cut" vector(count(get-in(recut ["solids" 0 "faces"])) count(get-in(recut ["solids" 0 "points"])) model-check(recut)) [6 8 []])
   expect("but keeps triangles that are not in one plane" vector(count(get-in(remended ["solids" 0 "faces"])) model-check(remended)) [9 []])
