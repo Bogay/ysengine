@@ -206,6 +206,18 @@ defn model-face-triangles(solid face):
 
 # ---- checking ----
 
+# Do two sides of a flat outline (points [a b]) cross each other? Sides that
+# share a corner don't count.
+defn model-impl-crosses?(flat):
+  =>: (let [n (count flat)
+            cut? (fn [i j]
+                   (let [a (nth flat i) b (nth flat (rem (inc i) n)) c (nth flat j) d (nth flat (rem (inc j) n))
+                         d1 (model-impl-cross2 a b c) d2 (model-impl-cross2 a b d)
+                         d3 (model-impl-cross2 c d a) d4 (model-impl-cross2 c d b)]
+                     (and (< (* d1 d2) -1.0e-12) (< (* d3 d4) -1.0e-12))))]
+    (and (> n 3)
+         (boolean (some (fn [i] (some (fn [j] (and (not (== (rem (inc j) n) i)) (cut? i j))) (range (+ i 2) n))) (range n)))))
+
 defn model-impl-face-problems(si solid fi face):
   =>: (let [pts (get solid "points")
             at (str "solid " si " face " fi)
@@ -214,6 +226,7 @@ defn model-impl-face-problems(si solid fi face):
     (cond
       (nil? n) [(str at " has no area")]
       (some (fn [i] (> (abs (v3-dot n (v3-sub (nth pts i) (nth pts (first (get face "loop")))))) MODEL-EPS)) ids) [(str at " is not flat")]
+      (model-impl-crosses? (let [fr (model-impl-frame n)] (mapv (fn [i] (model-impl-flat fr (nth pts i))) (get face "loop")))) [(str at " crosses itself")]
       :else []))
 
 # Every edge of a closed solid is walked once each way. A double face is a
@@ -466,6 +479,113 @@ defn model-set-face(model si fi key value):
   =>: (if (and (or (== key "double") (== key "smooth")) (not value))
         (update-in model ["solids" si "faces" fi] dissoc key)
         (assoc-in model ["solids" si "faces" fi key] value))
+
+# ---- cutting and filling ----
+
+# Is p on the edge from a to b (its ends too)?
+defn model-impl-on-edge?(a b p):
+  =>: (let [e (v3-sub b a) d (v3-sub p a) l (v3-dot e e)
+            t (if (> l 0) (/ (v3-dot d e) l) 0)
+            off (v3-sub d (v3-scale e t))]
+    (and (>= t -1.0e-9) (<= t 1.000000001) (< (v3-dot off off) (* MODEL-EPS MODEL-EPS))))
+
+defn model-impl-same3?(a b):
+  =>: (let [d (v3-sub a b)] (< (v3-dot d d) (* MODEL-EPS MODEL-EPS)))
+
+# A loop with point k put between a and b wherever they follow each other.
+defn model-impl-loop-split(l a b k):
+  =>: (let [n (count l)]
+    (vec (mapcat (fn [i] (let [u (nth l i) v (nth l (rem (inc i) n))]
+                           (if (or (and (== u a) (== v b)) (and (== u b) (== v a))) [u k] [u])))
+                 (range n))))
+
+# The model with a point p put on the edge between points a and b of solid
+# si, in every face that has that edge, so a closed solid stays closed:
+# [model k], k the point's number. An end of the edge that p lies on is
+# returned as it is, with the model unchanged.
+defn model-split-edge(model si a b p):
+  =>: (let [pts (get-in model ["solids" si "points"])]
+    (cond
+      (model-impl-same3? p (nth pts a)) [model a]
+      (model-impl-same3? p (nth pts b)) [model b]
+      :else
+      (let [k (count pts)
+            split (fn [f] (let [g (assoc f "loop" (model-impl-loop-split (get f "loop") a b k))]
+                            (if (seq (get f "holes")) (assoc g "holes" (mapv (fn [h] (model-impl-loop-split h a b k)) (get f "holes"))) g)))]
+        [(update-in (update-in model ["solids" si "points"] conj (mapv model-impl-round p))
+                    ["solids" si "faces"] (fn [fs] (mapv split fs)))
+         k])))
+
+# The corner or edge of a face's outline that p lies on: [a b], or nil.
+defn model-impl-edge-at(solid face p):
+  =>: (let [pts (get solid "points") l (get face "loop") n (count l)]
+    (first (keep (fn [i] (let [a (nth l i) b (nth l (rem (inc i) n))]
+                           (when (model-impl-on-edge? (nth pts a) (nth pts b) p) [a b])))
+                 (range n))))
+
+# The model with face fi of solid si cut in two along the straight line from
+# p to q, two points [x y z] on the face's outline (on an edge or a corner).
+# A point on an edge is added to the faces on both sides of that edge. The
+# first piece keeps the face's number and the second is the solid's last
+# face. nil when a point is not on the outline, the line runs along an edge
+# or leaves the face, or the face has holes.
+defn model-cut-face(model si fi p q):
+  =>: (let [solid (get-in model ["solids" si])
+            face (get-in solid ["faces" fi])
+            ea (when (and face (empty? (get face "holes" []))) (model-impl-edge-at solid face p))
+            r1 (when ea (model-split-edge model si (ea 0) (ea 1) p))
+            solid1 (when r1 (get-in (r1 0) ["solids" si]))
+            eb (when r1 (model-impl-edge-at solid1 (get-in solid1 ["faces" fi]) q))
+            r2 (when eb (model-split-edge (r1 0) si (eb 0) (eb 1) q))]
+    (when r2
+      (let [m (r2 0) ka (r1 1) kb (r2 1)
+            solid2 (get-in m ["solids" si])
+            face2 (get-in solid2 ["faces" fi])
+            l (get face2 "loop") n (count l)
+            ia (first (keep-indexed (fn [i x] (when (== x ka) i)) l))
+            ib (first (keep-indexed (fn [i x] (when (== x kb) i)) l))
+            gap (when (and ia ib) (rem (+ (- ib ia) n) n))
+            walk (fn [from to] (mapv (fn [j] (nth l (rem (+ from j) n))) (range (inc (rem (+ (- to from) n) n)))))
+            pts (get solid2 "points")
+            mid (v3-scale (v3-add (nth pts ka) (nth pts kb)) 0.5)
+            nrm (model-face-normal solid2 face2)
+            inside (and nrm (some (fn [t] (model-impl-in-tri3? pts t nrm mid)) (model-face-triangles solid2 face2)))]
+        (when (and gap (> gap 1) (< gap (dec n)) inside)
+          (update-in (assoc-in m ["solids" si "faces" fi] (assoc face2 "loop" (walk ia ib)))
+                     ["solids" si "faces"] conj (assoc face2 "loop" (walk ib ia)))))))
+
+# The loops of open edges of a solid, each the outline of a face that would
+# close it: lists of point numbers.
+defn model-open-loops(solid):
+  =>: (let [es (frequencies (model-impl-edges solid))
+            lone (filter (fn [e] (and (== (get es e) 1) (== (get es [(e 1) (e 0)] 0) 0))) (keys es))
+            nxt (reduce (fn [m e] (if (contains? m (e 1)) m (assoc m (e 1) (e 0)))) {} (sort lone))
+            trace (fn [start]
+                    (loop [l [start] at (get nxt start)]
+                      (cond
+                        (nil? at) nil
+                        (== at start) l
+                        (> (count l) (count nxt)) nil
+                        :else (recur (conj l at) (get nxt at)))))
+            step (fn [acc start]
+                   (if (contains? (get acc "seen") start)
+                     acc
+                     (let [l (trace start)]
+                       (if (and l (>= (count l) 3))
+                         (hash-map "seen" (into (get acc "seen") l) "loops" (conj (get acc "loops") l))
+                         acc))))]
+    (get (reduce step (hash-map "seen" (set []) "loops" []) (sort (keys nxt))) "loops"))
+
+# The model with a face on every loop of open edges of solid si, in
+# `material` (the solid's first face's without it). A loop that isn't flat
+# gets its face all the same, and model-check then says so.
+defn model-fill:
+  (model si): model-fill(model si nil)
+  (model si material):
+    =>: (let [solid (get-in model ["solids" si])
+              mat (or material (get (first (get solid "faces")) "material") "plain")]
+      (reduce (fn [m l] (update-in m ["solids" si "faces"] conj (model-impl-face l mat)))
+              model (model-open-loops solid)))
 
 # ---- drawing shapes ----
 # A plane to draw on is {"origin" [x y z] "u" [..] "v" [..] "n" [..]}: a point

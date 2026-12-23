@@ -1,0 +1,81 @@
+!ys-0
+
+# ---- modeller: cutting a face, filling an opening ----
+# Cut mode (60-modeller.ys has the rest of the tool). Two clicks on the
+# outline of one face, each kept to MT-STEP along the edge it is on, cut the
+# face in two along the straight line between them (plugins/model's
+# model-cut-face); the faces across those edges get the new points, so the
+# solid stays closed. Fill puts a face on every opening of the picked solid.
+# State, in s.tools.modeller: "cut" is the first click, {"solid" "face" "p"}
+# with p a point of the world, and "hover" where a click would land.
+
+# The point of the edge from a to b nearest h, in whole steps from a.
+defn mt-cut-on-edge(a b h):
+  e =: v3-sub(b a)
+  len =: clojure::math/sqrt(v3-dot(e e))
+  along =: if((len > 0) (v3-dot(v3-sub(h a) e) / len) 0)
+  s =: max(0 min(len mt-snap(along)))
+  =>: if((len > 0) v3-add(a v3-scale(e (s / len))) a)
+
+defn mt-cut-nearer(h best p):
+  d =: v3-sub(p h)
+  dd =: v3-dot(d d)
+  =>: if((nil?(best) || (dd < best.0)) vector(dd p) best)
+
+# Where a click at the mouse lands: on the outline of the face under it, at
+# the point nearest the mouse. {"solid" "face" "p"}, or nil over no face.
+defn mt-cut-point(st r m):
+  hit =: model-pick-face(get(st "model") mt-ray(st r m))
+  when hit:
+    solid =: get-in(st ["model" "solids" get(hit "solid")])
+    l =: get-in(solid ["faces" get(hit "face") "loop"])
+    pts =: get(solid "points")
+    n =: count(l)
+    best =: reduce(\(mt-cut-nearer(get(hit "point") _1 mt-cut-on-edge(nth(pts nth(l _2)) nth(pts nth(l rem((_2 + 1) n))) get(hit "point")))) nil range(n))
+    =>: hash-map("solid" get(hit "solid") "face" get(hit "face") "p" best.1)
+
+# The second click: the face cut from the first click to this one, one undo
+# step, or this click as a new first one when no cut runs between them.
+defn mt-cut-to(st at):
+  from =: get(st "cut")
+  same =: (get(from "solid") == get(at "solid"))
+  cut =: when(same model-cut-face(get(st "model") get(from "solid") get(from "face") get(from "p") get(at "p")))
+  =>: if(cut
+        merge(mt-edit(dissoc(st "cut") cut nil) hash-map("sel" hash-map("solid" get(from "solid") "face" get(from "face")) "msg" "cut in two"))
+        merge(st hash-map("cut" at "msg" "no cut runs between those points - this is the first again")))
+
+# The mouse in the model's view while Cut mode is on.
+defn mt-cut-input(st r m in over):
+  at =: when(over mt-cut-point(st r m))
+  cond:
+    get-in(in ["pressed" "escape"]): dissoc(st "cut")
+    (at && get-in(in ["mouse" "pressed"]) && get(st "cut")): mt-cut-to(st at)
+    (at && get-in(in ["mouse" "pressed"])): merge(st hash-map("cut" at "sel" nil "msg" "now the second point, on the same face"))
+    else: assoc(st "hover" when(at get(at "p")))
+
+# The cut as lines over the 3D view: the first point, a line to where the
+# second would land, and a dot there.
+defn mt-cut-lines(st r):
+  cam =: mt-cam(st)
+  on-screen =: fn([p] when-let([q cam3-project(cam p r.2 r.3)] vector((r.0 + q.0) (r.1 + q.1))))
+  dot =: fn([q] hash-map("circle" vector(q.0 q.1 4) "color" "#ffd54f"))
+  a =: when(get(st "cut") on-screen(get-in(st ["cut" "p"])))
+  b =: when(get(st "hover") on-screen(get(st "hover")))
+  cond:
+    (get(st "mode") != "cut"): vector()
+    (a && b): vector(hash-map("polyline" vector(a.0 a.1 b.0 b.1) "color" "#ffd54f" "width" 2) dot(a) dot(b))
+    a: vector(dot(a))
+    b: vector(dot(b))
+    else: vector()
+
+# Fill: a face on every opening of the picked solid, or of every solid when
+# nothing is picked. One undo step.
+defn mt-fill(st):
+  model =: get(st "model")
+  si =: get-in(st ["sel" "solid"])
+  which =: if(some?(si) vector(si) range(count(get(model "solids"))))
+  filled =: reduce(model-fill model which)
+  made =: (count(mapcat(\(get(_ "faces")) get(filled "solids"))) - count(mapcat(\(get(_ "faces")) get(model "solids"))))
+  =>: if((made > 0)
+        assoc(mt-edit(st filled nil) "msg" str("filled " made if((made == 1) " opening" " openings")))
+        assoc(st "msg" "nothing is open"))
