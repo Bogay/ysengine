@@ -80,7 +80,7 @@ impl PictureBackend for Player {
         let clip = self.clips.get_mut(id)?;
         clip.advance(time, exact);
         if let Some(e) = clip.error.take() {
-            eprintln!("[video] {id}: {e}");
+            gay_formats::note!("[video] {id}: {e}");
         }
         let at = clip.have?;
         if clip.given == Some(at) {

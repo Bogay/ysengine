@@ -20,6 +20,7 @@ pub mod load_archive;
 #[cfg(feature = "media")]
 pub mod load_media;
 pub mod netcode;
+pub mod notes;
 pub mod pack_exports;
 #[cfg(feature = "archive")]
 pub mod package;

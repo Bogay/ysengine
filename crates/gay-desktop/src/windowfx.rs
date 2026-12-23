@@ -42,7 +42,7 @@ impl WindowLooks for Looks {
         }
         if self.click_through != was.click_through {
             if let Err(e) = w.set_cursor_hittest(!self.click_through) {
-                eprintln!("click-through: this platform can't pass clicks through a window ({e})");
+                gay_formats::note!("click-through: this platform can't pass clicks through a window ({e})");
             }
         }
     }
@@ -115,7 +115,7 @@ pub fn load_png(assets: &Path, name: &str) -> Result<(Vec<u8>, u32, u32), String
 /// The window icon `config: icon` names, saying why when there is none.
 pub fn window_icon(assets: &Path, name: &str) -> Option<Icon> {
     let made = load_png(assets, name).and_then(|(rgba, w, h)| Icon::from_rgba(rgba, w, h).map_err(|e| e.to_string()));
-    made.map_err(|e| eprintln!("config icon: {e}")).ok()
+    made.map_err(|e| gay_formats::note!("config icon: {e}")).ok()
 }
 
 /// The cursor over the game's window, and the image cursors made so far.
@@ -151,7 +151,7 @@ impl Cursors {
         if let Err(e) = r
             && !self.grab_failed {
             self.grab_failed = true;
-            eprintln!("cursor lock: {e}");
+            gay_formats::note!("cursor lock: {e}");
         }
     }
 
@@ -223,7 +223,7 @@ impl Cursors {
         let cursor = match source {
             Ok(s) => Some(el.create_custom_cursor(s)),
             Err(e) => {
-                eprintln!("cursor image {name}: {e}");
+                gay_formats::note!("cursor image {name}: {e}");
                 None
             }
         };

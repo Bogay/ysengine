@@ -862,7 +862,7 @@ impl GlyphAtlas {
             (self.x, self.y, self.row) = (0, self.y + self.row, 0);
         }
         if self.y + h + 1 > GLYPH_ATLAS {
-            eprintln!("glyph atlas full; starting over");
+            gay_formats::note!("glyph atlas full; starting over");
             self.clear();
         }
         let at = (self.x, self.y);

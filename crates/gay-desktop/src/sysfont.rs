@@ -179,7 +179,7 @@ pub fn apply(gpu: &mut crate::gpu::Gpu, v: &Value) {
     let locales: Vec<String> = crate::game::player_locales().into_iter().chain(crate::game::system_locales()).collect();
     let style = match parse(v, &locales) {
         Ok(s) => s,
-        Err(m) => return eprintln!("{m}"),
+        Err(m) => return gay_formats::note!("{m}"),
     };
     let key = format!("{style:?}");
     if gpu.font_fallback_key == key {
@@ -190,7 +190,7 @@ pub fn apply(gpu: &mut crate::gpu::Gpu, v: &Value) {
         None => gpu.set_font_fallback(None),
         Some((_, Some((font, _)))) => gpu.set_font_fallback(Some(fallback(font))),
         Some((s, None)) => {
-            eprintln!("font-fallback: no CJK font is installed (for {s:?}); install one (Noto Sans CJK, say) to see CJK text");
+            gay_formats::note!("font-fallback: no CJK font is installed (for {s:?}); install one (Noto Sans CJK, say) to see CJK text");
             gpu.set_font_fallback(None);
         }
     }

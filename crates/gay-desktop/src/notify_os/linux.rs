@@ -54,7 +54,7 @@ impl DBus {
             match Builder::session().map(|b| b.method_timeout(TIMEOUT)).and_then(|b| b.build()) {
                 Ok(c) => self.conn = Some(c),
                 Err(e) => {
-                    eprintln!("[notify] no session bus: {e}");
+                    gay_formats::note!("[notify] no session bus: {e}");
                     self.failed = true;
                 }
             }
@@ -137,7 +137,7 @@ impl DBus {
         let gone: Vec<later::Shown> = match edited {
             Ok(g) => g,
             Err(e) => {
-                eprintln!("[notify] {e}");
+                gay_formats::note!("[notify] {e}");
                 return Vec::new();
             }
         };
@@ -168,7 +168,7 @@ impl Backend for DBus {
         if let Some(store) = self.store(app)
             && let Err(e) = store.set_login(on)
         {
-            eprintln!("[notify] {e}");
+            gay_formats::note!("[notify] {e}");
         }
     }
 
@@ -177,7 +177,7 @@ impl Backend for DBus {
         match c.call_method(Some(DEST), PATH, Some(DEST), "GetServerInformation", &()) {
             Ok(_) => Status { allowed: true, schedule: if self.store(app).is_some() { "system" } else { "running" } },
             Err(e) => {
-                eprintln!("[notify] no notification service: {e}");
+                gay_formats::note!("[notify] no notification service: {e}");
                 Status::NONE
             }
         }
@@ -199,7 +199,7 @@ impl Backend for DBus {
             if let Some(store) = self.store(&n.app).filter(|s| s.exists())
                 && let Err(e) = store.edit(|s| s.waiting.retain(|w| w.id != n.id))
             {
-                eprintln!("[notify] {e}");
+                gay_formats::note!("[notify] {e}");
             }
             return None;
         }
@@ -232,7 +232,7 @@ impl Backend for DBus {
             // saying; a service that stopped answering is not asked again.
             let asked = std::time::Instant::now();
             if c.call_method(Some(DEST), PATH, Some(DEST), "CloseNotification", &(num,)).is_err() && asked.elapsed() >= TIMEOUT {
-                eprintln!("[notify] the notification service doesn't answer");
+                gay_formats::note!("[notify] the notification service doesn't answer");
                 break;
             }
         }

@@ -282,13 +282,13 @@ fn open(file: PathBuf, id: String, backend: Backend, keys: OpenKeys) -> Result<V
                     let v = Vault { file, id, key: Some(key), map };
                     if bytes.is_some() {
                         v.save()?;
-                        eprintln!("[secret] sealed {} with a key in the OS keychain", v.file.display());
+                        gay_formats::note!("[secret] sealed {} with a key in the OS keychain", v.file.display());
                     }
                     Ok(v)
                 }
                 Err(why) if backend == Backend::Keychain => Err(format!("no OS keychain ({why})")),
                 Err(why) => {
-                    eprintln!("[secret] no OS keychain ({why}); keeping secrets in {}", file.display());
+                    gay_formats::note!("[secret] no OS keychain ({why}); keeping secrets in {}", file.display());
                     Ok(Vault { file, id, key: None, map })
                 }
             }
@@ -352,19 +352,19 @@ impl Store {
                 if !sets.is_empty() {
                     for (name, value) in sets {
                         if let Err(e) = crate::http::set_secret(&mut v.map, name, value) {
-                            eprintln!("[secret] {e}");
+                            gay_formats::note!("[secret] {e}");
                         }
                     }
                     if let Err(e) = v.save() {
-                        eprintln!("[secret] {e}");
+                        gay_formats::note!("[secret] {e}");
                     }
                 }
                 State::Open(v)
             }
             Err(why) => {
-                eprintln!("[secret] secrets are locked: {why}");
+                gay_formats::note!("[secret] secrets are locked: {why}");
                 for (name, _) in sets {
-                    eprintln!("[secret] {name:?} not kept: secrets are locked");
+                    gay_formats::note!("[secret] {name:?} not kept: secrets are locked");
                 }
                 State::Locked(why)
             }

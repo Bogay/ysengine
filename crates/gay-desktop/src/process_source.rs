@@ -183,11 +183,11 @@ impl ProcessSource {
                         Ok(_) => {}
                     }
                     if !bytes.ends_with(b"\n") && bytes.len() > crate::load::MAX_SOURCE_LINE {
-                        eprintln!("[source {who}] a line longer than {} KB: the program is stopped", crate::load::MAX_SOURCE_LINE >> 10);
+                        gay_formats::note!("[source {who}] a line longer than {} KB: the program is stopped", crate::load::MAX_SOURCE_LINE >> 10);
                         break;
                     }
                     let Ok(line) = String::from_utf8(bytes) else {
-                        eprintln!("[source {who}] a line that isn't UTF-8: skipped");
+                        gay_formats::note!("[source {who}] a line that isn't UTF-8: skipped");
                         continue;
                     };
                     if line.trim().is_empty() {

@@ -162,7 +162,7 @@ pub(crate) fn wanted_rollback(game: &Game, say: bool) -> Option<u64> {
         return Some(game.config.rollback_window.unwrap_or(net::ROLLBACK_WINDOW));
     };
     if say {
-        println!("[net] netcode: rollback, but {why}: playing lockstep");
+        gay_formats::note_out!("[net] netcode: rollback, but {why}: playing lockstep");
     }
     None
 }
@@ -174,11 +174,11 @@ pub(crate) fn rollback_mode(game: &Game, start: &Value) -> Option<u64> {
     match (wanted_rollback(game, false), net::starts_rollback(start)) {
         (Some(w), true) => Some(w),
         (Some(_), false) => {
-            println!("[net] the relay does not know rollback: playing lockstep");
+            gay_formats::note_out!("[net] the relay does not know rollback: playing lockstep");
             None
         }
         (None, true) => {
-            eprintln!("[net] the room plays by rollback, which this game can't here: playing lockstep (expect a desync)");
+            gay_formats::note!("[net] the room plays by rollback, which this game can't here: playing lockstep (expect a desync)");
             None
         }
         (None, false) => None,
@@ -271,7 +271,7 @@ impl NetPlay {
             return;
         }
         if since == now {
-            println!("[net] lost the relay; reconnecting");
+            gay_formats::note_out!("[net] lost the relay; reconnecting");
         }
         self.reconnect = Some((since, now + Duration::from_secs(1)));
         self.client = net::Client::open(&self.url);
@@ -283,7 +283,7 @@ impl NetPlay {
     pub(crate) fn reconnected(&mut self, welcome: &gay_formats::wire::Welcome) {
         let resume = welcome.resume.unwrap_or(0);
         if let Some((since, _)) = self.reconnect.take() {
-            println!("[net] back in the room after {:.1} s", since.elapsed().as_secs_f64());
+            gay_formats::note_out!("[net] back in the room after {:.1} s", since.elapsed().as_secs_f64());
         }
         for (tick, input) in self.sent.iter().filter(|(t, _)| *t >= resume) {
             self.client.send(json!({"type": "input", "tick": tick, "input": input}));
@@ -350,10 +350,10 @@ pub(crate) fn desync_found(np: &mut NetPlay, game: &Game, d: net::Desync) {
     let state = game.hashed_state(d.tick);
     let file = desync_file(d.tick, me);
     let saved = std::fs::write(&file, serde_json::to_string_pretty(&state).unwrap_or_default());
-    eprintln!("[net] {d}: hash {} here, {} there", d.mine, d.theirs);
+    gay_formats::note!("[net] {d}: hash {} here, {} there", d.mine, d.theirs);
     match saved {
-        Ok(()) => eprintln!("[net] this machine's state at tick {} is in {file}", d.tick),
-        Err(e) => eprintln!("[net] could not save {file}: {e}"),
+        Ok(()) => gay_formats::note!("[net] this machine's state at tick {} is in {file}", d.tick),
+        Err(e) => gay_formats::note!("[net] could not save {file}: {e}"),
     }
     np.desync = Some(format!("{d}; states saved as desync-tick{}-player*.json", d.tick));
     // Our hashes still waiting go first, so the others find it too.
@@ -364,7 +364,7 @@ pub(crate) fn desync_found(np: &mut NetPlay, game: &Game, d: net::Desync) {
     if net::encode(&msg).len() <= net::MAX_STATE_BYTES {
         np.send_check(msg);
     } else if !np.watching {
-        eprintln!("[net] the state is too big to send to the other players");
+        gay_formats::note!("[net] the state is too big to send to the other players");
     }
 }
 
@@ -373,17 +373,17 @@ pub(crate) fn desync_found(np: &mut NetPlay, game: &Game, d: net::Desync) {
 pub(crate) fn their_state(game: &Game, player: usize, tick: u64, theirs: &Value) {
     let file = desync_file(tick, player);
     if let Err(e) = std::fs::write(&file, serde_json::to_string_pretty(theirs).unwrap_or_default()) {
-        eprintln!("[net] could not save {file}: {e}");
+        gay_formats::note!("[net] could not save {file}: {e}");
         return;
     }
-    eprintln!("[net] player {}'s state at tick {tick} is in {file}", player + 1);
+    gay_formats::note!("[net] player {}'s state at tick {tick} is in {file}", player + 1);
     let mine = game.hashed_state(tick);
     if mine.is_null() {
         return;
     }
     let diff = net::state_diff(&mine, theirs, 10);
     if diff.is_empty() {
-        eprintln!("[net] the states look the same in JSON: they differ in number types (2 here, 2.0 there) or in something JSON cannot show");
+        gay_formats::note!("[net] the states look the same in JSON: they differ in number types (2 here, 2.0 there) or in something JSON cannot show");
     }
     for line in diff {
         eprintln!("[net]   {line} (here vs player {})", player + 1);

@@ -23,7 +23,7 @@ impl App {
         while let Some(ev) = np.client.poll() {
             match ev {
                 net::Event::Message(m) => match gay_formats::wire::parse(&m) {
-                    Err(e) => eprintln!("[net] {e}"),
+                    Err(e) => gay_formats::note!("[net] {e}"),
                     Ok(gay_formats::wire::Message::Input(i)) => {
                         if let Some(p) = i.player {
                             np.sync.receive(p as usize, i.tick, i.input);
@@ -43,12 +43,12 @@ impl App {
                     Ok(gay_formats::wire::Message::State(s)) => their_state(&self.game, s.player.unwrap_or(0) as usize, s.tick, &s.state),
                     Ok(gay_formats::wire::Message::Away(a)) => {
                         let p = a.player as usize;
-                        println!("[net] player {} dropped out; the relay holds their seat for {} s", p + 1, a.seconds);
+                        gay_formats::note_out!("[net] player {} dropped out; the relay holds their seat for {} s", p + 1, a.seconds);
                         np.away.insert(p, Instant::now());
                     }
                     Ok(gay_formats::wire::Message::Back(b)) => {
                         let p = b.player as usize;
-                        println!("[net] player {} is back", p + 1);
+                        gay_formats::note_out!("[net] player {} is back", p + 1);
                         np.away.remove(&p);
                     }
                     // Our seat, back over a new connection.
@@ -91,11 +91,11 @@ impl App {
         if let Some(logged) = &mut np.sync_log
             && np.check.matched > *logged {
             *logged = np.check.matched;
-            println!("[net] in sync at tick {}", np.check.matched.unwrap_or(0));
+            gay_formats::note_out!("[net] in sync at tick {}", np.check.matched.unwrap_or(0));
         }
         if np.catch_up > 0 && !np.confirmed && np.check.matched.is_some_and(|t| t + np.sync.delay() >= np.catch_up) {
             np.confirmed = true;
-            println!("[net] caught up: the state hash matches the others' at tick {}", np.check.matched.unwrap_or(0));
+            gay_formats::note_out!("[net] caught up: the state hash matches the others' at tick {}", np.check.matched.unwrap_or(0));
         }
         if np.gone.is_some() && !np.sync.ready() {
             // A game from the lobby goes back there after a moment.
@@ -361,7 +361,7 @@ impl App {
 fn seat_changed(np: &mut NetPlay, m: &Value, verb: &str, c: &gay_formats::wire::Change) {
     let p = c.player as usize;
     if p != np.sync.me() {
-        println!("[net] player {} {verb} (tick {})", p + 1, c.tick);
+        gay_formats::note_out!("[net] player {} {verb} (tick {})", p + 1, c.tick);
     }
     np.away.remove(&p);
     if let Err(e) = np.sync.change(m) {

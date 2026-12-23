@@ -142,7 +142,7 @@ fn worker(mut b: Box<dyn Backend>, rx: Receiver<Cmd>, answers: Sender<(u64, Valu
             if let Some((n, _)) = waiting.remove(&id)
                 && let Err(e) = b.show(&n)
             {
-                eprintln!("[notify] {e}");
+                gay_formats::note!("[notify] {e}");
             }
         }
         let next = waiting.values().map(|(_, at)| at.duration_since(now).unwrap_or_default()).min();
@@ -151,7 +151,7 @@ fn worker(mut b: Box<dyn Backend>, rx: Receiver<Cmd>, answers: Sender<(u64, Valu
             Ok(Cmd::Show(n, secs)) if secs <= 0.0 => {
                 waiting.remove(&n.id);
                 if let Err(e) = b.show(&n) {
-                    eprintln!("[notify] {e}");
+                    gay_formats::note!("[notify] {e}");
                 }
             }
             Ok(Cmd::Show(n, secs)) => {
@@ -160,11 +160,11 @@ fn worker(mut b: Box<dyn Backend>, rx: Receiver<Cmd>, answers: Sender<(u64, Valu
                     Some(Ok(())) => continue,
                     // The system wouldn't keep it: wait here instead, so it
                     // still shows while the game runs.
-                    Some(Err(e)) => eprintln!("[notify] {e}: it waits while the game runs"),
+                    Some(Err(e)) => gay_formats::note!("[notify] {e}: it waits while the game runs"),
                     None => {}
                 }
                 if waiting.len() >= MAX_WAITING {
-                    eprintln!("[notify] {} already wait: {} refused", MAX_WAITING, n.id);
+                    gay_formats::note!("[notify] {} already wait: {} refused", MAX_WAITING, n.id);
                 } else {
                     let at = std::time::SystemTime::now() + Duration::from_secs_f64(secs);
                     waiting.insert(n.id.clone(), (n, at));

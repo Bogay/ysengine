@@ -61,7 +61,7 @@ impl Host {
             "scene-edit" => self.send(json!({"op": "scene-edit", "edit": e.get("edit").cloned().unwrap_or(Value::Null)})),
             "shot" => self.send(json!({"op": "shot"})),
             "state" | "set-state" | "debug" | "profile" | "eval" | "close" => return false,
-            other => eprintln!("[host] a remote game can't {other} (it runs on its own device)"),
+            other => gay_formats::note!("[host] a remote game can't {other} (it runs on its own device)"),
         }
         true
     }
@@ -170,7 +170,7 @@ impl Host {
         use base64::Engine as _;
         let Some(shot) = r.get("shot") else { return self.note(self.error.clone()) };
         let Some(png) = shot.get("png").and_then(Value::as_str).and_then(|b| base64::engine::general_purpose::STANDARD.decode(b).ok()) else {
-            return eprintln!("[host] a remote game's picture that is not base64");
+            return gay_formats::note!("[host] a remote game's picture that is not base64");
         };
         let n = {
             let mut s = self.side.shot.0.lock().unwrap_or_else(|e| e.into_inner());

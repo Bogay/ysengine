@@ -46,7 +46,7 @@ impl App {
                     surface_config.alpha_mode = m;
                     gpu.transparent = true;
                 }
-                None => eprintln!("transparent: this graphics driver only draws opaque windows, so the window is opaque"),
+                None => gay_formats::note!("transparent: this graphics driver only draws opaque windows, so the window is opaque"),
             }
         }
         surface.configure(&gpu.device, &surface_config);

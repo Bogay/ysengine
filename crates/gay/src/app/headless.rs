@@ -142,14 +142,14 @@ impl Headless {
             self.hosts.sync(&mut self.gpu);
         }
         for p in self.gpu.set_shaders(&self.hosts.shaders(&self.game.shaders)) {
-            eprintln!("{p}");
+            gay_formats::note!("{p}");
         }
         self.gpu.set_particles(&self.hosts.particles(&self.game.particles));
         self.gpu.time = self.game.time();
         self.gpu.tick = self.game.tick;
         self.gpu.linear = self.game.config.linear;
         if let Some(p) = self.gpu.set_hdr(self.game.config.hdr) {
-            eprintln!("{p}");
+            gay_formats::note!("{p}");
         }
         self.gpu.set_font_fallbacks(&self.game.config.font_fallbacks);
     }
@@ -211,7 +211,7 @@ pub(crate) fn shot(args: Args) -> Result<()> {
         }
     }
     if let Some(e) = &h.game.error {
-        eprintln!("{e}");
+        gay_formats::note!("{e}");
     }
     let el = started.elapsed();
     if h.game.tick > 0 {

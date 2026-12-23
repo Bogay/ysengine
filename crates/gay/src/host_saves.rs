@@ -224,7 +224,7 @@ fn move_saves(saves: &mut Saves, dir: PathBuf, taken: &Value) {
         if now != taken.get(&slot) {
             let e = json!({"save": now, "slot": slot});
             if let Err(e) = saves.apply(&e) {
-                eprintln!("[save] {e:#}");
+                gay_formats::note!("[save] {e:#}");
             }
         }
     }

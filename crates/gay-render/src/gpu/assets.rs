@@ -172,13 +172,13 @@ impl Gpu {
         if let Some(name) = e.get("mesh-free") {
             match name.as_str() {
                 Some(n) => self.free_mesh(n),
-                None => eprintln!("mesh-free wants a name, not {name}"),
+                None => gay_formats::note!("mesh-free wants a name, not {name}"),
             }
             return;
         }
         match crate::load::load::<crate::load::MeshVerts>(e) {
             Ok(v) => self.make_mesh(&v.name, crate::mesh::MeshData::from_verts(&v)),
-            Err(err) => eprintln!("{err}"),
+            Err(err) => gay_formats::note!("{err}"),
         }
     }
 
@@ -242,7 +242,7 @@ impl Gpu {
             id
         });
         if let Err(e) = &r {
-            eprintln!("mesh {e}");
+            gay_formats::note!("mesh {e}");
         }
         self.mesh_names.insert(name.to_string(), r.clone());
         r
@@ -262,7 +262,7 @@ impl Gpu {
                 Some(id)
             }
             Err(e) => {
-                eprintln!("sprite {e}");
+                gay_formats::note!("sprite {e}");
                 None
             }
         };
@@ -438,7 +438,7 @@ impl Gpu {
         let f = match found {
             Some(Ok(f)) => Some(f),
             Some(Err(e)) => {
-                eprintln!("font {e}");
+                gay_formats::note!("font {e}");
                 None
             }
             None => None,

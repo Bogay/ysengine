@@ -193,7 +193,7 @@ impl Audio {
         let mut a = Audio::silent();
         match backend::Out::open() {
             Ok(out) => a.out = Some(out),
-            Err(e) => eprintln!("[audio] {e:#}; sounds are only logged"),
+            Err(e) => gay_formats::note!("[audio] {e:#}; sounds are only logged"),
         }
         a.assets = assets;
         a
@@ -228,7 +228,7 @@ impl Audio {
 
     fn warn(&mut self, name: &str, msg: String) {
         if self.warned.insert(name.to_string()) {
-            eprintln!("[audio] {msg}");
+            gay_formats::note!("[audio] {msg}");
         }
     }
 

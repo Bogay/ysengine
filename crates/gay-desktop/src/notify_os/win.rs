@@ -104,11 +104,11 @@ impl Toasts {
         if self.registered.insert(app.id.clone())
             && let Err(e) = register(app)
         {
-            eprintln!("[notify] {e}");
+            gay_formats::note!("[notify] {e}");
         }
         let n = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app.id.as_str())).map_err(|e| format!("no notifier for {}: {e}", app.id))?;
         if let Err(e) = introduce(&n, app) {
-            eprintln!("[notify] {}: {e}", app.id);
+            gay_formats::note!("[notify] {}: {e}", app.id);
         }
         self.notifier = Some((app.id.clone(), n.clone()));
         Ok(n)
@@ -131,7 +131,7 @@ impl Backend for Toasts {
         let notifier = match self.notifier(app) {
             Ok(n) => n,
             Err(e) => {
-                eprintln!("[notify] {e}");
+                gay_formats::note!("[notify] {e}");
                 return Status::NONE;
             }
         };
@@ -141,7 +141,7 @@ impl Backend for Toasts {
             // Unknown: Windows shows them unless the player turned them off,
             // so say so rather than turn the game's notifications off.
             Err(e) => {
-                eprintln!("[notify] can't read the notification setting: {e}");
+                gay_formats::note!("[notify] can't read the notification setting: {e}");
                 Status { allowed: true, schedule: "system" }
             }
         }
@@ -170,7 +170,7 @@ impl Backend for Toasts {
             // It waits in the engine: take back one scheduled with its id,
             // or that one would still show after the game closed.
             if let Err(e) = Self::unschedule(&notifier, Some(&tag(&n.id))) {
-                eprintln!("[notify] {}: {e}", n.id);
+                gay_formats::note!("[notify] {}: {e}", n.id);
             }
             return None;
         }
@@ -191,11 +191,11 @@ impl Backend for Toasts {
     fn close(&mut self, id: Option<&str>, app: &App) {
         let notifier = match self.notifier(app) {
             Ok(x) => x,
-            Err(e) => return eprintln!("[notify] {e}"),
+            Err(e) => return gay_formats::note!("[notify] {e}"),
         };
         let tag = id.map(tag);
         if let Err(e) = Self::unschedule(&notifier, tag.as_ref()) {
-            eprintln!("[notify] cancel: {e}");
+            gay_formats::note!("[notify] cancel: {e}");
         }
         // The ones in the action center, from this run or an earlier one.
         let aumid = HSTRING::from(app.id.as_str());
@@ -204,7 +204,7 @@ impl Backend for Toasts {
             None => h.RemoveGroupWithId(h!("gay"), &aumid),
         });
         if let Err(e) = r {
-            eprintln!("[notify] cancel: {e}");
+            gay_formats::note!("[notify] cancel: {e}");
         }
     }
 }

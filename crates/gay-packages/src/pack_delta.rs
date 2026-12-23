@@ -29,7 +29,7 @@ pub fn keep_game_delta(src: &mut dyn RangeRead, ask: &PackAsk) -> Option<Value> 
     match update(src, ask, want, from, packs::verify_within) {
         Ok(v) => Some(v),
         Err(why) => {
-            eprintln!("http: {}: not updated from {from} by ranges ({why}): downloading it whole", ask.name);
+            gay_formats::note!("http: {}: not updated from {from} by ranges ({why}): downloading it whole", ask.name);
             None
         }
     }
