@@ -1,5 +1,5 @@
 !ys-0
-# Tests for the vrm package: run with scripts/test-packages.sh vrm.
+# Tests for the vrm plugin: run with scripts/test-packages.sh vrm.
 
 # A tiny VRM 0.x file's JSON: hips, a head with two eyes, a two-bone lock
 # of hair over a collider on the head, a face mesh with two morph targets.

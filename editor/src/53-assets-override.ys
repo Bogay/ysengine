@@ -1,11 +1,11 @@
 !ys-0
 
-# Override in game (docs/plugins.md, "Overriding a package's files"): with
-# a package's file selected in the Assets tool, Override copies it into the
-# game's assets/<package>/<path> (its .atlas.json too) and adds the line
+# Override in game (docs/plugins.md, "Overriding a plugin's files"): with
+# a plugin's file selected in the Assets tool, Override copies it into the
+# game's assets/<plugin>/<path> (its .atlas.json too) and adds the line
 # that maps its address there to config()'s assets: override: in main.ys.
 # The game then reads the copy, which is the game's own to change; the
-# package stays as it was installed (pkg verify, pkg update).
+# plugin stays as it was installed (pkg verify, pkg update).
 #
 # The map entry is a text edit of main.ys's `defn config()::` block (a data
 # block, as every game's is), keeping everything else as written. A config
@@ -95,8 +95,8 @@ defn ed-ov-text(lines): clojure::string/join("\n" lines)
 
 # ---- the button
 
-# The selected package file Override would copy: {"addr" "target" "files"
-# [[from to] ...]}, or nil. Only a plugins/ package's files can be copied
+# The selected plugin file Override would copy: {"addr" "target" "files"
+# [[from to] ...]}, or nil. Only a plugins/ plugin's files can be copied
 # (a built-in plugin's are not in the game's folder).
 defn ed-assets-override-plan(st):
   p =: get(st "source")
@@ -114,7 +114,7 @@ defn ed-assets-override-plan(st):
     afrom =: str(subs(from 0 (count(from) - count(file))) ed-assets-stem(file) ".atlas.json")
     =>: hash-map("addr" stem "target" str(p "/" rel) "files" if(atlas? conj(files vector(afrom str(to ed-assets-stem(file) ".atlas.json"))) files))
 
-# The game's own replacement of a package address (config's assets:
+# The game's own replacement of a plugin address (config's assets:
 # override:), or nil.
 defn ed-assets-overridden(s addr):
   m =: get-in(s ["game-config" "assets" "override"])

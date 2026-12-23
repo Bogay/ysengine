@@ -1,4 +1,4 @@
-# A gay-server package (docs/plugins/auth.md): an app turns it on with
+# A gay-server plugin (docs/plugins/auth.md): an app turns it on with
 # app.yaml `requires: [auth]`, which loads session and rate-limit too.
 name: auth
 version: "0.1.0"

@@ -1,4 +1,4 @@
-# An optional package (docs/plugins/toon.md): a game turns it on with
+# An optional plugin (docs/plugins/toon.md): a game turns it on with
 # `requires: [toon]`, or copies this folder into its plugins/.
 name: toon
 version: "0.1.0"

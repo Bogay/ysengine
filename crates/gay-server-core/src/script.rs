@@ -86,7 +86,7 @@ impl Script {
         // The built-in packages the script names (`requires =:: [html]`),
         // before any of its code runs.
         for (file, src) in crate::packages::files_for(&requires(start.src)).map_err(|e| format!("{}: {e}", start.name))? {
-            inst.eval_file(file, &crate::packages::as_ys(src)).map_err(|e| format!("package file {file}: {e}"))?;
+            inst.eval_file(file, &crate::packages::as_ys(src)).map_err(|e| format!("plugin file {file}: {e}"))?;
         }
         inst.set_call_limit(f64::INFINITY);
         natives(&mut inst);

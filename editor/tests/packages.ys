@@ -1,5 +1,5 @@
 !ys-0
-# The Packages tool (plugins/packages/): it asks the engine for the game's
+# The Plugins tool (plugins/packages/): it asks the engine for the game's
 # packages ({"fs" "pkg"}, crates/gay-packages/src/pkg.rs answer) and shows them.
 
 listed =:: {fs: {scenes: {entries: []}, prefabs: {entries: []}}}

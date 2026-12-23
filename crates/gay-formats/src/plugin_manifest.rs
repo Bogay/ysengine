@@ -455,7 +455,7 @@ pub fn renamed_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, String)>
             Value::String(new) if plain(old) && plain(new) && old != new => out.push((old.clone(), new.clone())),
             _ => {
                 return Err(format!(
-                    "{file}: renamed: {old}: {new} should map an old path to a new one, both inside the package (like buttons/blue: ui/blue)"
+                    "{file}: renamed: {old}: {new} should map an old path to a new one, both inside the plugin (like buttons/blue: ui/blue)"
                 ));
             }
         }
@@ -1325,9 +1325,9 @@ mod tests {
         assert_eq!(m["renamed"], json!({"buttons/blue": "ui/blue"}));
         let e = |s: &str| check("ui", &yaml(s)).unwrap_err();
         assert!(e("renamed: [a]").contains("renamed: invalid type: a list, expected a map"), "{}", e("renamed: [a]"));
-        assert!(e("renamed: {a: ../b}").contains("inside the package"));
-        assert!(e("renamed: {a: 3}").contains("inside the package"));
-        assert!(e("renamed: {a: a}").contains("inside the package"));
+        assert!(e("renamed: {a: ../b}").contains("inside the plugin"));
+        assert!(e("renamed: {a: 3}").contains("inside the plugin"));
+        assert!(e("renamed: {a: a}").contains("inside the plugin"));
         // Chains go to the latest path; loops are an error.
         assert_eq!(renamed_of("f", Some(&yaml("{a: b, b: c, c: d}"))).unwrap(), [("a".into(), "d".into()), ("b".into(), "d".into()), ("c".into(), "d".into())]);
         assert!(e("renamed: {a: b, b: a}").contains("a -> b -> a goes in a circle"), "{}", e("renamed: {a: b, b: a}"));

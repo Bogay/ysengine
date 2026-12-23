@@ -1,6 +1,6 @@
 !ys-0
 
-# The anim-graph package: players, triggers, conditions, clip ends, fades
+# The anim-graph plugin: players, triggers, conditions, clip ends, fades
 # and scenes. Runs in any game that loads anim-graph (requires: [anim-graph]).
 
 hero =::

@@ -212,7 +212,7 @@ defn csrf-refused(req why):
 # The session's token, for a form or a script.
 defn csrf-token(req): get-in(req ['session' 'csrf'])
 
-# A hidden form field with the token (the html package escapes; this is
+# A hidden form field with the token (the html plugin escapes; this is
 # hex, which needs none).
 defn csrf-field(req): str('<input type="hidden" name="csrf" value="' csrf-token(req) '">')
 

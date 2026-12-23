@@ -1,6 +1,6 @@
 !ys-0
 
-# HEXES: the hex package (plugins/hex, docs/plugins/hex.md) on a small
+# HEXES: the hex plugin (plugins/hex, docs/plugins/hex.md) on a small
 # map. Point at a hex to see the way there and how far it is; click to walk
 # there. The shaded hexes are those within 3 moves. Tab switches between
 # pointy tops (odd-r rows) and flat tops (odd-q columns); the map is the
@@ -30,7 +30,7 @@ ROWS =: count(MAP)
 
 defn config()::
   title: Hexes
-  about: 'Hex grids from the hex package: point at a hex to see the way there and how far it is, click to walk it. Tab switches pointy and flat tops.'
+  about: 'Hex grids from the hex plugin: point at a hex to see the way there and how far it is, click to walk it. Tab switches pointy and flat tops.'
   width:: W
   height:: H
   tick-rate: 30

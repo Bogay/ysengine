@@ -236,7 +236,7 @@ defn host-viewport(id rect opts={}):
 #   {"sprite" host-asset("edit" "tiles") "region" "wall" "x" 0 "y" 0}
 defn host-asset(id name): str(id ":" name)
 
-# The address of package `pack`'s file `path` (docs/plugins.md, "Package
+# The address of plugin `pack`'s file `path` (docs/plugins.md, "Plugin
 # assets"): its sprite, sound, font or mesh under assets/, or its prefab,
 # scene or clip by name. pack-asset("ui" "buttons/blue") is
 # "pack://ui/buttons/blue", which works anywhere an asset name does, and

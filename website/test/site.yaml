@@ -13,7 +13,7 @@
   request: {path: /docs/getting-started}
   reply: {status: 200}
 
-- name: a package doc from docs/plugins/ is a page
+- name: a plugin doc from docs/plugins/ is a page
   request: {path: /docs/plugins/hex}
   reply: {status: 200}
 

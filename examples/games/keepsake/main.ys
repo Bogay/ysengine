@@ -1,7 +1,7 @@
 !ys-0
 
 # KEEPSAKE: a small garden whose save follows you, with the cloud-save
-# package (docs/plugins/cloud-save.md) and its server, examples/server/cloud-saves.
+# plugin (docs/plugins/cloud-save.md) and its server, examples/server/cloud-saves.
 # Click a bed to plant, click again to water it, and pick it once it flowers.
 # The garden is saved here at once and sent to the server once it has stayed
 # the same for two seconds.
@@ -26,7 +26,7 @@ SERVER =: 'http://localhost:8788'
 
 defn config()::
   title: Keepsake
-  about: 'A small garden whose save follows you to another device with the cloud-save package. Click a bed to plant, water and pick.'
+  about: 'A small garden whose save follows you to another device with the cloud-save plugin. Click a bed to plant, water and pick.'
   width:: W
   height:: H
   background: '#1d2420'
@@ -105,7 +105,7 @@ defn panel-clicks(s ui):
     ui-clicked?(ui "keep-cloud"): cloud-save-resolve(s "main" "cloud")
     else: s
 
-# What the package tells the game.
+# What the plugin tells the game.
 defn on-cloud(s e):
   cond:
     e.name == "pulled": assoc(s "garden" merge(DEFAULT (get(e "data") || {})) "note" "the garden came from the cloud")

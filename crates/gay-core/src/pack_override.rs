@@ -1,5 +1,5 @@
 //! The override map: a game replaces single files of a package without
-//! touching the package (docs/plugins.md, "Overriding a package's files"),
+//! touching the package (docs/plugins.md, "Overriding a plugin's files"),
 //! like a JS import map:
 //!
 //! ```yaml
@@ -92,7 +92,7 @@ impl Overrides {
                 continue;
             }
             if !packs.iter().any(|p| p == pack) {
-                warnings.push(format!("assets: override: {from} names the package {pack}, which this game doesn't have"));
+                warnings.push(format!("assets: override: {from} names the plugin {pack}, which this game doesn't have"));
             }
             out.push((from.clone(), to));
         }
@@ -212,7 +212,7 @@ mod tests {
         assert_eq!(w.len(), 10, "{w:#?}");
         assert!(w.iter().any(|w| w.contains("\"blue\" is not a pack address")), "{w:#?}");
         assert!(w.iter().any(|w| w.contains("pack://ui/c goes to itself")), "{w:#?}");
-        assert!(w.iter().any(|w| w.contains("package nope, which this game doesn't have")), "{w:#?}");
+        assert!(w.iter().any(|w| w.contains("plugin nope, which this game doesn't have")), "{w:#?}");
         // An unknown package is warned about but kept; the bad ones are left out.
         assert_eq!(o.0.iter().map(|(f, _)| f.as_str()).collect::<Vec<_>>(), ["pack://nope/d", "pack://ui/f"]);
         assert!(Overrides::read(&json!({"assets": {"override": [1]}}), &[]).1[0].contains("should be a map"));

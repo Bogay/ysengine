@@ -11,7 +11,7 @@ It comes in two halves with the same name, both loaded by `requires: [yarn]`:
 - the **yarn native plugin** (`crates/gay-yarn`, Rust): parses and type-checks
   `.yarn` files into plain data when the game starts and when a file changes,
   and fills in and marks up lines. It keeps nothing between calls.
-- the **yarn package** (`plugins/yarn/`, YS): runs that data. `dlg-start`,
+- the **yarn plugin** (`plugins/yarn/`, YS): runs that data. `dlg-start`,
   `dlg-step`, `dlg-choose`, `dlg-line`, `dlg-options`, the variables, and a
   default dialogue box (`dlg-update`, `dlg-view`).
 

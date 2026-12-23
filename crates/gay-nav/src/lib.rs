@@ -24,7 +24,7 @@
 //! the two against each other.
 //!
 //! Cells are `[x y]` on a square grid (x the column, y the row) and axial
-//! hexes `[q r]` on a hex grid (as the hex package's), whose rows are stored
+//! hexes `[q r]` on a hex grid (as the hex plugin's), whose rows are stored
 //! in offset coordinates (`odd-r`, `even-r`, `odd-q` or `even-q`, as
 //! `hex-to-offset`).
 
@@ -203,7 +203,7 @@ fn root2() -> Num {
 
 // ---------------------------------------------------------------- grids
 
-/// How a hex grid's rows are shifted (the hex package's offset kinds).
+/// How a hex grid's rows are shifted (the hex plugin's offset kinds).
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Offset {
     OddR,
@@ -236,7 +236,7 @@ impl Shape {
     }
 }
 
-/// The six steps to a hex's neighbours, in the hex package's order
+/// The six steps to a hex's neighbours, in the hex plugin's order
 /// (`hex-dirs`).
 const HEX_DIRS: [(i64, i64); 6] = [(1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1), (0, 1)];
 

@@ -1,4 +1,4 @@
-# The windows package: boxes, the mouse, points, overlaps, shrinking and the
+# The windows plugin: boxes, the mouse, points, overlaps, shrinking and the
 # effects. Runs in any game that loads windows (requires: [windows]).
 
 in =:: {"windows": {"main": {"xy": [100, 50], "size": [300, 200], "focused": true},

@@ -30,7 +30,7 @@ routes =: vec(concat(REGISTRY-ROUTES MY-ROUTES))
 | `POST /packages/<owner>/<name>/<version>/yank` | the owner yanks a version (`gay pkg yank`): the body is `{"yanked" "time" "did" "key" "sig"}`, the owner's Ed25519 signature (base64url) over `gay-package-yank 1\n<id>\n<version>\n<true or false>\n<time>\n`, with `time` (Unix ms) within 10 minutes of the server's; each signature works once (a replay is a 409); `"yanked" false` puts it back |
 | `GET /owners/<owner>` | `{"owner" "did:web:<owner>" "accounts" [names]}`: the accounts that published what the owner signed |
 
-The accounts and API tokens are the [auth](auth.md) package's: the app decides how
+The accounts and API tokens are the [auth](auth.md) plugin's: the app decides how
 people get a token (`examples/server/registry` has `POST /api/accounts` and `POST /api/tokens`;
 a site could show one on a settings page, as `examples/server/level-hub` does).
 

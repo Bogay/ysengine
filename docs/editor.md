@@ -64,7 +64,7 @@ Code, Input and the editor plugins' tools) puts its own panel on the right.
   editor's own save slot and comes back next time (see
   [accessibility](accessibility.md#in-the-editor)). Its **Third-party notices** lists
   everything the engine ships (its plugins, crates and fonts) with their licences and
-  texts, in the [credits package](plugins/credits.md)'s view.
+  texts, in the [credits plugin](plugins/credits.md)'s view.
 - **Scenes** (top left): the scenes in `scenes/`. Click one to open it; with
   unsaved changes it asks first (Save, Discard or Cancel). **New** makes an
   empty scene file, **Rename** renames the open one's file, **Delete** deletes
@@ -312,18 +312,18 @@ still selects and moves things):
   own), a mesh a `look` `mesh` at `[0 0 0]`, a font a `text` look in that
   font. Ctrl-click picks several, which land a little apart. Sounds can't be
   dropped. Refresh reads the folder again.
-  A picker above the thumbnails switches to a package's `assets/` (shown
+  A picker above the thumbnails switches to a plugin's `assets/` (shown
   with its version and licence): the game's `plugins/`, then the
   [built-in plugins](plugins.md#built-in-plugins) its config
   `requires:`, then the other built-in ones, marked *(built-in)*. One the
   game doesn't require shows how to add it instead of its files. Its files are
   read-only (no Slice, Terrains or Clip) and a dropped one names its
-  [pack address](plugins.md#package-assets), `pack://<package>/<path>`. A
-  package with `exports:` shows only those files unless **internal** is on.
-  **Override** (for a `plugins/` package's file) copies it, with its
-  `.atlas.json`, into the game's `assets/<package>/<path>` and adds
-  `pack://<package>/<path>: <package>/<path>` to config()'s
-  [`assets: override:`](plugins.md#overriding-a-packages-files) in
+  [pack address](plugins.md#plugin-assets), `pack://<plugin>/<path>`. A
+  plugin with `exports:` shows only those files unless **internal** is on.
+  **Override** (for a `plugins/` plugin's file) copies it, with its
+  `.atlas.json`, into the game's `assets/<plugin>/<path>` and adds
+  `pack://<plugin>/<path>: <plugin>/<path>` to config()'s
+  [`assets: override:`](plugins.md#overriding-a-plugins-files) in
   `main.ys`, so the game reads the copy, which is its own to change. It edits
   a `defn config()::` data block and keeps the rest of the file as written;
   a config written another way (or an `assets:` on one line) is left alone
@@ -968,10 +968,10 @@ prelude and clojure.core define:
   ctrl+space: the locals there, then the game's, the prelude's and
   clojure.core's names, each with its signature. Up / down choose, enter or
   tab takes one, escape closes the list. Typing a
-  [package address](plugins.md#package-assets) (`pack://ui/b`) lists the
-  game's package files by address instead (images, sounds, fonts, meshes and
+  [plugin address](plugins.md#plugin-assets) (`pack://ui/b`) lists the
+  game's plugin files by address instead (images, sounds, fonts, meshes and
   data files of its `plugins/` and the built-in plugins it `requires:`,
-  only what a package `exports:`), each with what it is and its file.
+  only what a plugin `exports:`), each with what it is and its file.
 - The strip under the code shows the **signature** and first doc line of the
   call the cursor is in (`clamp(x lo hi) - Clamp x into [lo, hi].`), or the
   problem on the cursor's line.
@@ -1128,18 +1128,18 @@ applies). Only what you changed is written again, so the rest keeps its
 comments and layout. On-screen touch controls (`touch:`) are
 kept as they are; the tool doesn't place them yet.
 
-## Packages
+## Plugins
 
-Pick **packages** in the toolbar to see the game's plugins: each one's
+Pick **Plugins** in the toolbar (the tool `packages` in commands) to see the game's plugins: each one's
 version, where it came from and whether its files were changed since
 [`gay pkg`](plugins.md#packages) installed it (a folder you made
-yourself says so). **Update** fetches a package's newest version from its
+yourself says so). **Update** fetches a plugin's newest version from its
 source, **Remove** takes it out, **Update all** does every one, and
 **Install** brings back any whose folder is missing. Type a source (a git URL,
 an `https://` `.gay`, `.zip` or `.tgz`, or a folder or `.gay` file on this
-machine) and press **Add** to install one. A package you changed isn't
+machine) and press **Add** to install one. A plugin you changed isn't
 replaced unless **Replace changed files** is on, and an update whose new version asks for more
-(another kind, more `requires`, an override, or any update of a `kind: source` package) stops
+(another kind, more `requires`, an override, or any update of a `kind: source` plugin) stops
 with what it asks for unless **Accept what updates ask** is on
 ([Updates that ask for more](plugins.md#updates-that-ask-for-more)). It runs what `gay pkg`
 runs, so a fetch holds the window for a moment; the game reloads with the new
@@ -1156,7 +1156,7 @@ it uses as one [cartridge](cartridges.md) (`carts/<name>.gay`), for a shell
 game to list and play: give it a title, an author and a line about it, press
 **Export cartridge**, then **Save a copy...** to put the file elsewhere. It
 packs the scene as saved, so save first. It is an editor plugin
-(`editor/plugins/cartridge/`); desktop editor only, like Packages.
+(`editor/plugins/cartridge/`); desktop editor only, like Plugins.
 
 **Publish** packs it the same way and sends it to a cartridge shelf (`examples/server/cart-shelf`):
 type the shelf's address under **Shelf**, and log in to it once from a terminal, `gay pkg login
@@ -1432,7 +1432,7 @@ each save too and keeps its state. This is desktop only: the browser editor edit
 | `53-assets-mesh.ys` | The Assets tool's pictures of meshes. |
 | `53-assets-slice.ys` | The Assets tool's sprite sheet slicer (and the `slice` command's helpers). |
 | `53-assets-terrain.ys` | The Assets tool's terrain setup (and the `terrain-bits` command's helpers). |
-| `53-assets-override.ys` | The Assets tool's Override: a package's file copied into the game and mapped in config()'s `assets: override:`. |
+| `53-assets-override.ys` | The Assets tool's Override: a plugin's file copied into the game and mapped in config()'s `assets: override:`. |
 | `53-prefabs.ys` | Prefab files: made with children, written over, unpacked, renamed, deleted (and the `prefab-*` commands). |
 | `54-code.ys` | The Code tool: the game's files in tabs (YAMLScript saved and hot reloaded), and its file tree. |
 | `55-code-intel.ys` | The Code tool's problems, completions, signatures and go to definition (and the `lint`, `def-of` and `complete` commands' requests). |

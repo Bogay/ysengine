@@ -136,7 +136,7 @@ defn cart-pack-fx(job):
   =>: merge(req {"files" vec(sort(set(files))) "add" {"cart.yaml" cart-yaml(meta)} "description" if(empty?(str(desc)) str("Cartridge - " get(meta "title")) desc)})
 
 defn cart-warnings(job):
-  packs =: map(\(str("uses pack://" _ "/... - a game that plays this cartridge needs the package " _ " installed")) sort(get(job "packs")))
+  packs =: map(\(str("uses pack://" _ "/... - a game that plays this cartridge needs the plugin " _ " installed")) sort(get(job "packs")))
   miss =: get(job "missing")
   =>: vec(concat(if(seq(miss) [str("packed without " count(miss) " missing file(s) - " clojure::string/join("; " miss))] []) packs))
 

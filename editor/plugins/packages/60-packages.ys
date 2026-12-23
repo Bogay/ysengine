@@ -1,7 +1,7 @@
 !ys-0
 
-# ---- packages: the editor's Packages tool (docs/plugins.md#packages) ----
-# "packages" in the toolbar: the game's plugins and packages, each with
+# ---- packages: the editor's Plugins tool (docs/plugins.md#packages) ----
+# Plugins in the toolbar (the tool "packages"): the game's plugins, each with
 # its version, where it came from and whether it was changed since it was
 # installed, and buttons to update or remove one, update them all, or add
 # one from a source (what `gay pkg add` takes: a git URL, an https
@@ -75,7 +75,7 @@ defn ed-packages-edits(s ui in lay):
     ui-changed?(ui "pkg-force"): vector(pkg-set(s assoc(st "force" boolean(ui-value(ui "pkg-force" false)))) [])
     ui-changed?(ui "pkg-accept"): vector(pkg-set(s assoc(st "accept" boolean(ui-value(ui "pkg-accept" false)))) [])
     ui-clicked?(ui "pkg-refresh"): pkg-ask(s "list" {} "Looked")
-    ui-clicked?(ui "pkg-update-all"): pkg-ask(s "update" {} "Updated every package")
+    ui-clicked?(ui "pkg-update-all"): pkg-ask(s "update" {} "Updated every plugin")
     ui-clicked?(ui "pkg-install"): pkg-ask(s "install" {} "Installed the missing ones")
     ((ui-clicked?(ui "pkg-add") || ui-submitted?(ui "pkg-source")) && not(empty?(src))):
       a =: pkg-ask(s "add" {"source" src} str("Added " src))
@@ -122,7 +122,7 @@ defn pkg-row(b busy ui ip):
 defn ed-packages-panel(ui s r):
   st =: pkg-st(s)
   busy =: boolean(get(st "asking"))
-  ui =: ui-panel(ui "pkg-panel" r "Packages")
+  ui =: ui-panel(ui "pkg-panel" r "Plugins")
   b =: ui-inset(ui-body(ui "pkg-panel") 8)
   x =: b.0
   y =: b.1
@@ -150,6 +150,6 @@ defn ed-packages-panel(ui s r):
   cond:
     # The browser answers with an error and no list: the error is all.
     (nil?(list) && get(st "error")): ui
-    nil?(list): pkg-label(ui "Looking at the packages..." x y PKG-DIM)
-    empty?(list): pkg-label(ui "No plugins or packages yet. Add one above." x y PKG-DIM)
+    nil?(list): pkg-label(ui "Looking at the plugins..." x y PKG-DIM)
+    empty?(list): pkg-label(ui "Nothing in plugins/ yet. Add one above." x y PKG-DIM)
     else: reduce(partial(pkg-row vector(x y b.2 ((b.1 + b.3) - y)) busy) ui map-indexed(vector list))

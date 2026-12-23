@@ -34,7 +34,7 @@ routes =::
 - [GET, /blog/:name,     blog-post]
 
 # The views, parsed once: content/views/layout.yaml is "layout". A .yaml
-# view is an html-package tree (docs/plugins/html.md), a .html one template
+# view is an html plugin tree (docs/plugins/html.md), a .html one template
 # text; either can extend the other.
 views =:
   into {}:
@@ -288,7 +288,7 @@ GROUPS =::
   pages: [multiplayer, cloudflare, leaderboard, server]
 - title: Plugins
   pages: [plugins, spatial, pathfinding, tui, table, markdown, ldtk, aseprite]
-- title: Packages
+- title: Built-in plugins
   pages: [plugins/hex, plugins/procgen, plugins/yarn, plugins/avg, plugins/template,
           plugins/html, plugins/sdf, plugins/credits, plugins/cloud-save, plugins/share,
           plugins/chunk]
@@ -452,7 +452,7 @@ SERVERS =::
   links: [[Open, '{url}/']]
 - name: htmx-todo
   title: htmx todo
-  about: A todo list whose pages are HTML from the html package, updated in place by htmx.
+  about: A todo list whose pages are HTML from the html plugin, updated in place by htmx.
   links: [[Open, '{url}/']]
 - name: leaderboard
   title: Leaderboard
@@ -460,7 +460,7 @@ SERVERS =::
   links: [[Play Leaderboard, '/repl/?server.leaderboard={url-query}#leaderboard'], [Top scores, '{url}/boards/mash?limit=10']]
 - name: github-sign-in
   title: Sign in with GitHub
-  about: 'Accounts from the auth package: sign in with your GitHub account (OAuth with state and PKCE) and see what the server keeps.'
+  about: 'Accounts from the auth plugin: sign in with your GitHub account (OAuth with state and PKCE) and see what the server keeps.'
   links: [[Sign in, '{url}/']]
 - name: gloamwell-hall
   title: Gloamwell's hall
@@ -476,7 +476,7 @@ SERVERS =::
   links: [[Play Fernreach, /examples/]]
 - name: cloud-saves
   title: Cloud saves
-  about: Save slots that follow a player to another device (the cloud-save package). Fernreach keeps its record there.
+  about: Save slots that follow a player to another device (the cloud-save plugin). Fernreach keeps its record there.
   links: [[Play Fernreach, /examples/]]
 - name: relay
   title: Relay

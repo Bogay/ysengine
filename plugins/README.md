@@ -16,6 +16,6 @@ plugins/<name>/
                    # each side (quick-match): crates/gay-server-core/src/packages.rs
 ```
 
-build/prelude.rs embeds each package's top-level `.ys` files and `plugin.yaml` into the
+build/prelude.rs embeds each plugin's top-level `.ys` files and `plugin.yaml` into the
 engine; web/sources.py lists them for the browser. Prefix public names with the
-package's name, and add a changelog entry (a file in `changelog.d/`) when a package's names change.
+plugin's name, and add a changelog entry (a file in `changelog.d/`) when a plugin's names change.

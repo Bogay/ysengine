@@ -23,7 +23,7 @@
 #   python3 -m http.server -d /tmp/waypost 8765
 #
 # The Orchard (3) comes from someone else: it is signed by orchard.example
-# and downloaded as a game package, and the world-update package
+# and downloaded as a game package, and the world-update plugin
 # (docs/plugins/world-update.md) keeps it up to date while you play. Its
 # next version wants a shared-state key it didn't have (apples), so the hub
 # asks first: Y updates, L asks again later, P keeps the version that
@@ -86,7 +86,7 @@ defn wp-add(xs x): if(some(fn([y] (y == x)) xs) xs conj(vec(xs) x))
 defn wp-hosted(s id): if((id == "orchard") wu-shown(s "orchard") id)
 
 # What world id may change: everything for our own worlds, what the
-# world-update package allows for the Orchard.
+# world-update plugin allows for the Orchard.
 defn wp-may?(s id k): ((id != "orchard") || wu-may-set?(s id k))
 
 # One message from world id, the one that plays.
@@ -112,7 +112,7 @@ defn wp-go(s to):
     else: vector(s vector())
 
 # Enter the Orchard: download it the first time, then open it as the
-# world-update package says (its newest version when one waits).
+# world-update plugin says (its newest version when one waits).
 defn wp-orchard(s leave):
   cond:
     wu-world(s "orchard"):
@@ -154,7 +154,7 @@ defn wp-target(s in s2):
     get(p "3"): "orchard"
     else: get(first(filter(fn([w] get(p w.key)) WORLDS)) "id")
 
-# What the world-update package said happened, for the hub's note.
+# What the world-update plugin said happened, for the hub's note.
 defn wp-said(e):
   v =: get(e "version")
   ev =: get(e "event")

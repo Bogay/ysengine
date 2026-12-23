@@ -37,7 +37,7 @@ defn template-parse-all(m):
   reduce-kv(fn([acc k v] assoc(acc k if(template?(v) v template-parse(v k)))) hash-map() (m || hash-map()))
 
 # The text a template (parsed or text) makes with data. opts:
-#   "escape"   fn(text) for {{ }} values (default: none; the html package
+#   "escape"   fn(text) for {{ }} values (default: none; the html plugin
 #              passes html-escape)
 #   "partials" {name template}: for {{> name}} and {{#extends name}}
 #   "filters"  {name fn(value & args)}: added to the built-in ones

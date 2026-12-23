@@ -1,5 +1,5 @@
 !ys-0
-# The html package: elements from keys, escaping, attributes, void
+# The html plugin: elements from keys, escaping, attributes, void
 # elements, templates with control keys, partials, layouts and blocks.
 
 defn err(f):

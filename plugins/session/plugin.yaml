@@ -1,4 +1,4 @@
-# A gay-server package (docs/plugins/session.md): an app turns it on with
+# A gay-server plugin (docs/plugins/session.md): an app turns it on with
 # app.yaml `requires: [session]`. It needs the server's kv, crypto and cookies.
 name: session
 version: "0.1.0"

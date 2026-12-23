@@ -1,4 +1,4 @@
-# An optional package (docs/plugins/world-update.md): a hub keeps the
+# An optional plugin (docs/plugins/world-update.md): a hub keeps the
 # signed worlds it hosts up to date.
 name: world-update
 version: "1.0"

@@ -2,7 +2,7 @@
 
 A big world doesn't fit in one mesh or one state: it is a grid of chunks, and the game makes
 the ones near the player and drops the ones far behind, a little each update so the frame
-rate holds. The chunk package in [`plugins/chunk/`](../../plugins/chunk/) says which chunks to
+rate holds. The chunk plugin in [`plugins/chunk/`](../../plugins/chunk/) says which chunks to
 make and drop; the game keeps its chunks in a map and makes them its own way (blocks, a
 heightfield, props).
 

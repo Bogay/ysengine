@@ -1,4 +1,4 @@
-// node plugins/auth/e2e.mjs: the auth package's test-app signing in with
+// node plugins/auth/e2e.mjs: the auth plugin's test-app signing in with
 // the fake GitHub (plugins/auth/fake-github), and with the same fake as an
 // OpenID Connect provider, over real HTTP with cookies:
 // on gay-server, and as a Cloudflare Worker under `wrangler dev`. The fake

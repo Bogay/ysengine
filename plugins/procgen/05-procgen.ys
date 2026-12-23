@@ -1,5 +1,5 @@
 # ---- procgen: caves, rooms, random walks and spread-out points ----
-# An optional package (docs/plugins/procgen.md). Level makers that return
+# An optional plugin (docs/plugins/procgen.md). Level makers that return
 # plain data: grids like the tilemap and grid modules (rows of tiles, "#"
 # walls and "." floor by default) and points as [x y]. Every one takes the
 # state and returns [value new-state], rolling with state.seed the way

@@ -68,7 +68,7 @@ can be played.
 
 Walking across a map key by key takes an agent many calls. A game can offer it a tool for that:
 `requires: [agent]`, the tool's name and parameters in `config()`, and an answer from `update` when the
-hero is there. The [agent](plugins/agent.md) package has the details, and `examples/games/delve` has a
+hero is there. The [agent](plugins/agent.md) plugin has the details, and `examples/games/delve` has a
 `go-to`. The tools are listed after those below and work with checkpoints and recordings too.
 
 ## Skills

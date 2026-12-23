@@ -1,7 +1,7 @@
 !ys-0
 
 # SIGILS: draw a shape with the mouse or a finger and it is cast. The
-# gesture package (requires: [gesture]) names the stroke: circle, triangle,
+# gesture plugin (requires: [gesture]) names the stroke: circle, triangle,
 # square, star, zigzag, v, caret or line. L learns the last stroke as a rune
 # of your own; draw it again to cast it.
 

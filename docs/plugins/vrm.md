@@ -1,9 +1,9 @@
 # vrm: VRM avatars
 
-An optional package, not part of the prelude: it reads a VRM avatar's extension
+An optional plugin, not part of the prelude: it reads a VRM avatar's extension
 (the humanoid bones, expressions, MToon materials, spring bones and look-at) and turns it into
 keys for the `mesh` draw command. It is plain YS in [`plugins/vrm/`](../../plugins/vrm/) and
-needs the [toon](toon.md) package, which it loads itself. VRM 0.x (`extensions.VRM`) and
+needs the [toon](toon.md) plugin, which it loads itself. VRM 0.x (`extensions.VRM`) and
 1.0 (`extensions.VRMC_vrm`) files both work, and names follow 1.0: expression `happy`,
 humanoid bone `leftUpperArm`.
 

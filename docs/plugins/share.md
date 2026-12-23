@@ -241,7 +241,7 @@ the data is for.
 
 | Function | What it does |
 |---|---|
-| `share-start(s env opts={})` | Returns `s` with the package's state in `s.share`. |
+| `share-start(s env opts={})` | Returns `s` with the plugin's state in `s.share`. |
 | `share-step(s in context={})` | Reads the keys, runs the window and takes the answers. Returns `[s effects events]`. Call it once per update, last. |
 | `share-view(s)` | Returns the draw commands of the window or the progress line. Put them last. |
 | `share-open?(s)` | Is the report window open? |
@@ -294,10 +294,10 @@ has run.
   arrive.
 - `"max-mb"` is a guess at what your Discord server takes a file; Discord decides, and refuses with
   an error the window shows.
-- Online games get no answers from files or servers, so the package does nothing useful there.
+- Online games get no answers from files or servers, so the plugin does nothing useful there.
 
 ## Tests
 
-`plugins/share/tests/share.ys` plays the engine's, Discord's and a relay's answers to the package, and
+`plugins/share/tests/share.ys` plays the engine's, Discord's and a relay's answers to the plugin, and
 `tests/server/share-relay.e2e.mjs` runs the relay on gay-server and as a Worker against a fake
 Discord and GitHub. None has been tried against Discord or GitHub itself, or a real bucket, yet.

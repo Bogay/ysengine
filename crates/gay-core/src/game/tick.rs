@@ -39,13 +39,13 @@ impl Game {
         if !self.config.servers.is_empty() {
             env["servers"] = Value::Object(self.config.servers.clone());
         }
-        // dialogue/*.yarn as text, for the yarn package (docs/plugins/yarn.md);
+        // dialogue/*.yarn as text, for the yarn plugin (docs/plugins/yarn.md);
         // left out when there is none, so older games' env is as it was.
         let dialogue = self.scenes.get(scenes::DIALOGUE);
         if !dialogue.is_empty() {
             env["dialogue"] = Value::Object(dialogue.clone());
         }
-        // story/*.ir.json as text, for the avg package (docs/plugins/avg.md).
+        // story/*.ir.json as text, for the avg plugin (docs/plugins/avg.md).
         let story = self.scenes.get(scenes::STORY);
         if !story.is_empty() {
             env["story"] = Value::Object(story.clone());

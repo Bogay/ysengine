@@ -1,7 +1,7 @@
 !ys-0
 
 # Level hub: a site where players share levels (JSON) for a game, and the
-# game fetches them. Accounts come from the auth package: a name and
+# game fetches them. Accounts come from the auth plugin: a name and
 # password, GitHub, or both; a game signs in with a link code shown on
 # /settings and then sends an API token.
 #
@@ -9,7 +9,7 @@
 #   gay-server test examples/server/level-hub --db
 #   node tests/server/level-hub.e2e.mjs            (a browser, the fake GitHub, both targets)
 #
-# Pages are HTML from the html package; htmx (when it loads) posts the
+# Pages are HTML from the html plugin; htmx (when it loads) posts the
 # upload form and shows its errors in place, and every form works without it.
 
 routes =::

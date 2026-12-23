@@ -1,7 +1,7 @@
 !ys-0
 
 # AVG TUTORIAL: "The Workshop", avgc's interactive tutorial for its story
-# language, played with the avg package (docs/plugins/avg.md). The story
+# language, played with the avg plugin (docs/plugins/avg.md). The story
 # is written in Typst in avgc (typst/tutorial.typ), linked and verified by
 # `avgc build` into story/tutorial.ir.json, and run here by avgc's own VM,
 # so every path through it is the one avgc's verifier checked.
@@ -29,7 +29,7 @@ defn config()::
 
 font =:: {"font": "outfit", "size": 22}
 
-# The avg package's views: the text box along the bottom, rows above it.
+# The avg plugin's views: the text box along the bottom, rows above it.
 LOOK =: merge(font {"box" [60 360 840 150] "pad" 22 "cps" 45})
 
 ENDINGS =:: {"honors": "Honours", "graduate": "Graduate", "dropout": "Left the workshop"}

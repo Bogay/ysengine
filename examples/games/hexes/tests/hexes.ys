@@ -10,7 +10,7 @@ over =: hex-to-pixel(lay [3 4])
 hovered =: test-step(s0 hash-map("mouse" hash-map("x" over.0 "y" over.1 "dx" 3 "dy" 0)))
 
 =>: check(
-  expect("the game has the package" plugins() ["hex"])
+  expect("the game has the plugin" plugins() ["hex"])
   expect("it starts on row 1, column 1" hex-to-offset(s0.player "odd-r") [1 1])
   expect("a click starts the walk, 12 moves" count(walking.path) 11)
   expect("one hex at a time" hex-distance(s0.player test-step(walking {}).player) 1)

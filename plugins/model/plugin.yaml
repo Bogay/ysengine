@@ -1,4 +1,4 @@
-# An optional package (docs/plugins/model.md): 3D models made of flat faces.
+# An optional plugin (docs/plugins/model.md): 3D models made of flat faces.
 name: model
 version: "1.0"
 engine: "0.6"

@@ -1,7 +1,7 @@
 # model: 3D models made of flat faces
 
 A model is a room, a staircase or a pillar described as plain data: solids, each a list of points
-and the flat faces between them. The model package in [`plugins/model/`](../../plugins/model/)
+and the flat faces between them. The model plugin in [`plugins/model/`](../../plugins/model/)
 checks that a model's solids are closed, cuts its faces into triangles, makes a
 [mesh](../3d.md#meshes-made-at-run-time) for each material, draws it with repeating textures and gives
 [physics](../physics.md) a shape to collide with. A game wants it for level geometry it builds in

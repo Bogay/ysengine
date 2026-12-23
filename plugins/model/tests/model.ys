@@ -1,6 +1,6 @@
 !ys-0
 
-# The model package: solids of flat faces, their triangles, meshes, OBJ text,
+# The model plugin: solids of flat faces, their triangles, meshes, OBJ text,
 # draw commands, collision shape and .glb bytes (requires: [model]).
 
 MATS =: hash-map("brick" hash-map("texture" "bricks" "size" 2) "paint" hash-map())

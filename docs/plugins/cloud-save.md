@@ -1,7 +1,7 @@
 # cloud-save: save slots kept on a server
 
 Save slots kept on a server as well as on the player's machine, so progress
-follows them to another computer or to the browser. The package is the client,
+follows them to another computer or to the browser. The plugin is the client,
 written on the [save](../prelude/save.md) and [http](../prelude/http.md) effects;
 the server is [`examples/server/cloud-saves`](../../examples/server/cloud-saves/), a small
 [gay-server](../server.md) app you run yourself. There is no new engine effect:
@@ -70,7 +70,7 @@ pass `cloud-save-step(s in 1)` to count turns instead.
 
 The server's accounts are **tokens**: no e-mail or password.
 
-- `cloud-save-sign-up(s)` makes an account. The token comes back in the answer and the package
+- `cloud-save-sign-up(s)` makes an account. The token comes back in the answer and the plugin
   keeps it as the http secret `"cloud-save"` ([secrets](../prelude/http.md#secrets-api-tokens)), so
   it is never in the state, saves or the F1 pane; every request names it in a header. This
   machine's slots are then sent up.
@@ -92,7 +92,7 @@ ends it on the server) before sharing such a recording.
 
 | Call | What it does |
 |---|---|
-| `cloud-save-start(s env opts)` | s with the package's state (in `s["cloud-save"]`); pulls on the first step. opts below |
+| `cloud-save-start(s env opts)` | s with the plugin's state (in `s["cloud-save"]`); pulls on the first step. opts below |
 | `cloud-save-step(s in [dt])` | answers, settle timers and requests: `[s effects events]`. Once per update, after the code that saves |
 | `cloud-save-game(s data [slot])` | save the slot (`"main"`) here now and there once it settles |
 | `cloud-save-sign-up(s)`, `cloud-save-link(s code)` | sign in: a new account, or the account of a code |

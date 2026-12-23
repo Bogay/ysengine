@@ -15,7 +15,7 @@ It comes in two halves with the same name, both loaded by `requires: [avg]`:
 - the **avg native plugin** (`crates/gay-avg`, Rust): reads a story IR and steps
   avgc's VM, one call per player action. It keeps nothing between calls: the story's
   state goes back into the game's state.
-- the **avg package** (`plugins/avg/`, YS): keeps that state in `s["avg"]` and draws
+- the **avg plugin** (`plugins/avg/`, YS): keeps that state in `s["avg"]` and draws
   it: a stage of backgrounds and characters, a typewriter text box with avgc's rich
   text, choice and dispatch menus and an ending screen (`avg-update`, `avg-view`).
 
@@ -120,7 +120,7 @@ from an external variable, as avgc's player runs its dice and battle modes:
 #await-input("dice")         // the result is written here
 ```
 
-The package stops there with `avg-status` `"mode"`; `avg-mode(s)` is
+The plugin stops there with `avg-status` `"mode"`; `avg-mode(s)` is
 `{"mode" "dice" "args" {...} "with" {...}}`. The game runs its own screen (the views
 draw nothing for a mode) and ends it with `avg-finish(s values)`: the story goes on,
 and the values go in order to its next `#await-input`s. The result must be a value of
@@ -151,13 +151,13 @@ for avgc's 230 KB stress story, only on a player action, never every tick.
 ## Tests
 
 - `crates/gay-avg/tests/scenarios.rs` plays every scenario in avgc's `scenarios/` (25,
-  over six stories) through the native functions as the package calls them, the state
+  over six stories) through the native functions as the plugin calls them, the state
   going out to YS data and back on every step. Each gives the scenario's expected ending,
   variables, lines or error, and the same transcript as avgc's VM run uninterrupted.
   It also edits the tutorial's IR at a few hundred places and checks that every broken
   IR is an error, never a panic (`AVG_MUTATIONS=N` for more).
 - `story/*.ir.json` is an outside input (`InputKind::Story`, fuzz target `story`).
-- `examples/games/avg-tutorial/tests` plays the tutorial through the package's views.
+- `examples/games/avg-tutorial/tests` plays the tutorial through the plugin's views.
 
 ## Not built yet
 

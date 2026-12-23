@@ -1,6 +1,6 @@
 !ys-0
 
-# The agent package: which message is a call, a stop or neither, and the answers.
+# The agent plugin: which message is a call, a stop or neither, and the answers.
 
 defn heard(& msgs): hash-map("from-host" vec(msgs))
 go =:: {"id": 3, "name": "go-to", "args": {"x": 4}}

@@ -599,7 +599,7 @@ fn a_hosted_games_answers_come_through_the_hosts_input() {
 #[test]
 fn the_orchard_asks_before_its_update_writes_more() {
     // 3 downloads the Orchard (signed by someone else) and enters it; the
-    // world-update package looks at its release statement at once. 2.0.0
+    // world-update plugin looks at its release statement at once. 2.0.0
     // wants the shared key apples, which the Orchard may not write yet: its
     // {"set"} is dropped, the hub asks, and Y downloads 2.0.0.
     let o1 = json!({"version": "1.0.0", "hash": "sha256-o1", "urls": ["orchard-1.0.0.gay"]});

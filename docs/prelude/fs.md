@@ -67,7 +67,7 @@ licenses --yaml` prints), for a credits screen. It is built into the engine, so 
 (`{"native" {"crates" [{"name" "version" "license" "repository" "files"}] "texts" [{"id" "text"}]
 "other" [...]} "web" {...}}`; a crate's `files` name its licence texts by `text` id; `"engine"` is
 GAY Engine's own name, version, licence and LICENSE text, and `"plugins"` the native plugins
-compiled in) or as text. The [credits package](../plugins/credits.md) draws it as a credits screen.
+compiled in) or as text. The [credits plugin](../plugins/credits.md) draws it as a credits screen.
 
 `engine://packages.yaml` lists the [built-in plugins](../plugins.md#built-in-plugins)
 this engine has (what the editor's Assets tool offers): `{"packages" [...]}`,

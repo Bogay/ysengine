@@ -1,6 +1,6 @@
 !ys-0
 
-# The share package's window, notes and texts (docs/plugins/share.md).
+# The share plugin's window, notes and texts (docs/plugins/share.md).
 
 # The words of the window. A game's own lang/ files win: the key "share.send"
 # replaces "send".

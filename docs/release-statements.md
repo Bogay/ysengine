@@ -46,7 +46,7 @@ then.
    names.
 2. Put the packages where its `urls` say. Each `urls` entry is the package's file name, relative
    to the statement's own address, so the packages go beside it.
-3. On a shelf of the gay-server [shelf package](plugins/shelf.md), upload the package
+3. On a shelf of the gay-server [shelf plugin](plugins/shelf.md), upload the package
    (`POST /api/carts`) and then the statement (`PUT /api/releases` with the file as the JSON
    body, and your API token). The shelf's entry for the game then names it as `release`
    ([gay-shelf/1](shelf-format.md#an-entry)), and serves it beside the package
@@ -78,7 +78,7 @@ one (see [Checking one](#checking-one)).
 The answer is `{"ok" true "status" 200 "release" statement "signer" {"did" "key" "pinned"} "now"
 t}`: `release` is the statement below as data, `pinned` true when it was checked with the key kept
 on this machine, and `now` the time it was checked (Unix seconds), which a game has no other way to
-read: the [world-update](plugins/world-update.md) package counts its wait with it. A replay gets the
+read: the [world-update](plugins/world-update.md) plugin counts its wait with it. A replay gets the
 same answer from its input. Otherwise it is `{"ok" false "status" s "error" "http: the release statement: ..."}`
 saying which check failed. A response that isn't 2xx is answered as for any `http` request.
 

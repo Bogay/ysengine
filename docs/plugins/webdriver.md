@@ -1,6 +1,6 @@
 # webdriver: a real browser from a script
 
-A package for [`gay script`](../scripts.md), not for games: it starts a browser, opens a page in
+A plugin for [`gay script`](../scripts.md), not for games: it starts a browser, opens a page in
 it, runs code there, presses keys, clicks and takes the page's picture. A script wants it to test
 a game's browser build as a player gets it, or any web page. It is plain YS in
 [`plugins/webdriver/`](../../plugins/webdriver/) over the script's `spawn` and `fetch` asks: it

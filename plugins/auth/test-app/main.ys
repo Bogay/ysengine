@@ -1,6 +1,6 @@
 !ys-0
 
-# Every part of the auth package, as an app uses it, answering JSON.
+# Every part of the auth plugin, as an app uses it, answering JSON.
 
 routes =::
 - [GET,  /,                        whoami]

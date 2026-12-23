@@ -18,7 +18,7 @@
 //! right type when it names none. Without it the signature is not checked
 //! (`"signed" false`). That is allowed for a token the server got straight
 //! from the provider's token endpoint over TLS (3.1.3.7, step 6), which is
-//! how the auth package gets them; never pass a token a browser or a game
+//! how the auth plugin gets them; never pass a token a browser or a game
 //! handed over without keys.
 
 use crate::auth::LEEWAY;

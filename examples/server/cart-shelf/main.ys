@@ -1,7 +1,7 @@
 !ys-0
 
 # A cartridge shelf: where the editor's cartridges go, and what a shell
-# game (examples/games/cartshell) lists and plays. The shelf package serves
+# game (examples/games/cartshell) lists and plays. The shelf plugin serves
 # shelf.json, the files and the upload API (docs/plugins/shelf.md); this
 # app adds accounts and tokens.
 #

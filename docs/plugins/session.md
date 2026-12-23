@@ -1,10 +1,10 @@
 # session: signed-in sessions and CSRF for gay-server
 
-A gay-server package (not for games): sessions kept on the server, cookie helpers, and
+A gay-server plugin (not for games): sessions kept on the server, cookie helpers, and
 protection against cross-site requests. It is plain YS in
 [`plugins/session/`](../../plugins/session/) over the server's asks (kv, sha256,
 random-hex, same-secret, `later`), so it works the same on gay-server and on Cloudflare
-Workers. The `auth` package (accounts, passwords, GitHub sign-in) builds on it.
+Workers. The `auth` plugin (accounts, passwords, GitHub sign-in) builds on it.
 
 ```yaml
 # app.yaml

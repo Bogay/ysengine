@@ -1,5 +1,5 @@
 !ys-0
-# The share package: what the keys ask the engine for, and the messages it
+# The share plugin: what the keys ask the engine for, and the messages it
 # makes of the answers. The answers here are the engine's and Discord's.
 
 HOOK =: "https://discord.test/hook"

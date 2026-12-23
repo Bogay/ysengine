@@ -35,10 +35,10 @@
   `defshader` with helper functions, loops and an array parameter. Up and Down change how many
   blobs there are; the mouse moves the light.
 - **`examples/games/keepsake`**: a small garden whose save follows you, with the
-  [cloud-save](plugins/cloud-save.md) package and `examples/server/cloud-saves` (run with
+  [cloud-save](plugins/cloud-save.md) plugin and `examples/server/cloud-saves` (run with
   `gay-server dev examples/server/cloud-saves`): sign up, link a second machine with a code, and pick
   which garden to keep when both changed.
-- **`examples/games/putty`**: 2D shapes as data from the [sdf](plugins/sdf.md) package: a ball you
+- **`examples/games/putty`**: 2D shapes as data from the [sdf](plugins/sdf.md) plugin: a ball you
   drag, a turning box and a triangle melt together, and a nut has a hole cut out. The shapes are
   drawn by generated shaders and measured on the CPU, so hovering and dragging match the pixels.
   Up and Down change how much they melt.
@@ -142,7 +142,7 @@
   The bricks are two packs (one per row colour), drawn as two `meshes` batches with no YS
   work per brick.
 - **`examples/games/rampart`**: the physics stress game. A fort of 2,000 bricks and about 5,700
-  welds built with the [structure](plugins/structure.md) package: four round towers and the walls
+  welds built with the [structure](plugins/structure.md) plugin: four round towers and the walls
   between them. Space hurls a boulder from the camera, and the welds it overloads snap. H opens a
   black hole over the courtyard and T sets a tornado on the far wall (force fields, six seconds
   each). B rewinds 3 seconds, R builds the fort again. Every brick is packed, so YS does almost
@@ -151,7 +151,7 @@
   (`shelf.json`) from a server, lists the cartridges on it and plays the one you pick: the
   `.gay` loads while the game runs (`http` with `"as" "pack"`) and the [cart](plugins/cart.md)
   plugin spawns its scene. Its README shows a shelf served with `python3 -m http.server`.
-- **`examples/games/sigils`**: drawn gestures with the [gesture](plugins/gesture.md) package. Draw a
+- **`examples/games/sigils`**: drawn gestures with the [gesture](plugins/gesture.md) plugin. Draw a
   shape with the mouse or a finger (circle, triangle, square, star, zigzag, v, caret or line)
   and it is cast, with its name and score; L learns the last stroke as a rune of your own.
   The cast sounds are made from samples at `init`.
@@ -177,7 +177,7 @@
   L the lamps.
 - **`examples/games/lines`**: concave `poly` shapes (a star, an L, an arrow) and `polyline` with each joint
   and cap, a closed line and a rope with a colour per point; hover to see picking follow the shapes.
-- **`examples/games/hexes`**: the optional [hex package](plugins/hex.md) on a small walled map:
+- **`examples/games/hexes`**: the optional [hex plugin](plugins/hex.md) on a small walled map:
   point at a hex to see the way there, click to walk it, Tab switches pointy and flat tops.
 - **`examples/games/swarm`**: the [spatial hash](spatial.md) native plugin (`requires: [spatial]`):
   a thousand dots, every touching pair from `grid-pairs` each tick, and the dots by the mouse
@@ -217,7 +217,7 @@
   and `launch`es it ([Launching games](sharing.md#launching-games)); it shows where you are
   and what you carry, and its 1/2/H move the hub. Serve the package first (see the top of
   `main.ys`). 3 enters the Orchard, a world someone else signs (`worlds/orchard`,
-  `worlds/orchard-2`): the [world-update](plugins/world-update.md) package keeps it up to
+  `worlds/orchard-2`): the [world-update](plugins/world-update.md) plugin keeps it up to
   date. Publish 2.0.0 while you play (`examples/games/waypost/orchard.sh 2`) and the hub asks,
   since it wants to write a shared key 1.0.0 didn't; Y swaps it in where you stand, with 1.0.0's
   state.

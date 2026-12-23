@@ -1,7 +1,7 @@
 # world-update: updating other people's worlds
 
 A hub that hosts signed worlds ([games from game packages](../prelude/host.md#games-from-game-packages))
-keeps them up to date with this package while the player is in them. It reads each world's
+keeps them up to date with this plugin while the player is in them. It reads each world's
 [release statement](../release-statements.md), decides by a policy whether to update and when to ask
 the player, downloads only what changed, tries the new version beside the one that plays, hands the
 old state over, shows the new one and keeps it. Anything that fails leaves the old version playing.
@@ -27,7 +27,7 @@ defn view(s):
 ```
 
 The engine keeps the rules no hub can break: the same signer, versions that only go up, the sandbox
-([Sandboxed runs](../sharing.md#sandboxed-runs)). This package is the policy, which a hub may
+([Sandboxed runs](../sharing.md#sandboxed-runs)). This plugin is the policy, which a hub may
 change.
 
 ## Using it
@@ -144,7 +144,7 @@ answered in the Orchard, 2.0.0 takes over where the player stands.
 
 | Function | What it does |
 | --- | --- |
-| `wu-new(opts={} kept={})` | The package's state: options over the defaults below, and the worlds `wu-kept` gave. Keep it under `s.wu`. |
+| `wu-new(opts={} kept={})` | The plugin's state: options over the defaults below, and the worlds `wu-kept` gave. Keep it under `s.wu`. |
 | `wu-track(s id w)` | Starts keeping world `id` (or changes what is known of it); returns `s`. |
 | `wu-open(s id)` | The state and the effects that open world `id`, playing (`fx`). |
 | `wu-update(s in)` | Every update: polls, downloads, swaps; returns the state and its effects (`fx`). |
@@ -173,7 +173,7 @@ answered in the Orchard, 2.0.0 takes over where the player stands.
 ## In the browser
 
 Release statements are checked on the desktop only for now (the browser answers `"as" "release"`
-with an error), so the package finds no updates there and says `unknown`.
+with an error), so the plugin finds no updates there and says `unknown`.
 
 ## Limits
 

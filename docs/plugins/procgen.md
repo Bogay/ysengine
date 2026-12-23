@@ -1,6 +1,6 @@
 # procgen: caves, rooms, walks and spread-out points
 
-`procgen` is an optional package in [`plugins/procgen/`](../../plugins/procgen): level
+`procgen` is an optional plugin in [`plugins/procgen/`](../../plugins/procgen): level
 makers for roguelikes, cave games and anything that needs a map or a scatter
 of points made from a seed. It is not part of the prelude, so a game that
 doesn't use it doesn't get its names.
@@ -20,7 +20,7 @@ defn config()::
 
 It loads like any [plugin](../plugins.md#built-in-plugins), on the desktop,
 in the browser and in bundles. Keep the list on one line: the engine reads it
-before the game runs. To change the package, copy `plugins/procgen/` into
+before the game runs. To change the plugin, copy `plugins/procgen/` into
 your game's `plugins/procgen/`; the game's own copy wins.
 
 It builds on the prelude's [grid](../prelude/grid.md) helpers (flood fill,
@@ -153,4 +153,4 @@ points) takes about 17 ms, so make levels when one starts, not every tick.
 
 `scripts/test-packages.sh procgen` runs `plugins/procgen/tests/` in a
 throwaway game; `cargo xtask check` runs it for
-every package.
+every plugin.

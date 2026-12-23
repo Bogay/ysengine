@@ -1,4 +1,4 @@
-# The yarn package: lines, options, variables, jumps and detours, played
+# The yarn plugin: lines, options, variables, jumps and detours, played
 # from scripts compiled by the yarn native plugin (requires: [yarn]).
 
 SCRIPT =:: |

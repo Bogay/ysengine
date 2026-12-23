@@ -1,4 +1,4 @@
-# The chunk package: keys, rings nearest first, and the make/drop plan a
+# The chunk plugin: keys, rings nearest first, and the make/drop plan a
 # game follows each update. Runs in any game that loads chunk (requires: [chunk]).
 
 near9 =: chunk-around([0 0] 1)

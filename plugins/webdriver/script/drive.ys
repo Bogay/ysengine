@@ -1,6 +1,6 @@
 #!/usr/bin/env -S gay script
 !ys-0
-# The webdriver package's test (gay script --test plugins/webdriver/script/drive.ys):
+# The webdriver plugin's test (gay script --test plugins/webdriver/script/drive.ys):
 # every function once, against the answers in drive.test.yaml.
 
 requires =:: [webdriver]

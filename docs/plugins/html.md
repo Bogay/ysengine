@@ -1,8 +1,8 @@
 # html: HTML as YAML data
 
-An optional package, not part of the prelude: write HTML as YAML (or YS) data, in the
+An optional plugin, not part of the prelude: write HTML as YAML (or YS) data, in the
 style of [Pug](https://pugjs.org). Keys are elements, values are their content, and text
-and attribute values are escaped. It builds on the [template](template.md) package, so a
+and attribute values are escaped. It builds on the [template](template.md) plugin, so a
 tree can also be a template with `if`, `each`, `include`, layouts and blocks, and a
 piece of page can be a [component](#components), a function called from the tree. It is plain
 YS in [`plugins/html/`](../../plugins/html/) and runs the same in games and in
@@ -39,7 +39,7 @@ defn config()::
 In a gay-server app, name it in `app.yaml`: `requires: [html]`.
 
 Every name starts with `html-`. (gay-server's own `html(text)` is its reply helper; the
-package doesn't change it.)
+plugin doesn't change it.)
 
 ## Two ways to render
 
@@ -121,7 +121,7 @@ spaces, and classes from the key and from `&` add up. YAML needs the key quoted:
 ## Templates
 
 With `html-render`, strings are template text (`'{{b.title}}'`; quote them in YAML,
-since `{` starts a YAML map), and these keys are the template package's tags:
+since `{` starts a YAML map), and these keys are the template plugin's tags:
 
 | Key | Template |
 |---|---|
@@ -133,7 +133,7 @@ since `{` starts a YAML map), and these keys are the template package's tags:
 | `extends layout:` | `{{#extends layout}}`, with `block` keys inside |
 | `block name:` | `{{#block name}}`: a layout's slot with default content, or a page's content for it |
 
-Conditions and values are the template package's expressions, filters included:
+Conditions and values are the template plugin's expressions, filters included:
 `if kind | eq "post":`.
 
 ```yaml
@@ -226,7 +226,7 @@ html-string({"+note(title=Hi data-id=7)" {"b" "there"}} hash-map("components" pa
 - `tag` is a name with a `-` (`side-note`) or one of the elements that may have a shadow root,
   such as `div`, `section` and `article`. It can hold classes: `side-note.wide`.
 - `id`, `class`, `slot`, `data-*` and `aria-*` props also go on the `tag` element, so a script of
-  yours finds the element and reads its data there. The package writes no JavaScript and
+  yours finds the element and reads its data there. The plugin writes no JavaScript and
   registers no custom elements.
 - `mode` is `"open"`, or `"closed"` to keep the root from the page's scripts.
 - A component can write named slots itself (`slot(name=footer): Default text`), which children

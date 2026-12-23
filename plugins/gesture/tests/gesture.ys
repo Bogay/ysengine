@@ -1,6 +1,6 @@
 !ys-0
 
-# The gesture package: strokes drawn the way a player would (any size, any
+# The gesture plugin: strokes drawn the way a player would (any size, any
 # start, a little wobble) are named; tiny or shapeless ones aren't.
 
 # Points along corners (x y in 0..1) scaled to size px at [x0 y0], k points

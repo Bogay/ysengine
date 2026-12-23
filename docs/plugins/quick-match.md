@@ -1,7 +1,7 @@
 # quick-match: a matchmaking queue
 
 A "quick match" button: the player presses it, waits, and plays someone of about the same
-rating, with no room to name or pick from a list. It has two halves in one plain YS package,
+rating, with no room to name or pick from a list. It has two halves in one plain YS plugin,
 [`plugins/quick-match/`](../../plugins/quick-match/): a queue on a [gay-server](../server.md) app,
 and the game's side, which asks that queue and then sits in the
 [relay](../multiplayer.md) room it names. The match itself is played on the relay as from
@@ -96,7 +96,7 @@ defn enter(req):
       =>: quick-match-join(req MODES hash-map('mode' req.body.mode 'rating' rating))
 ```
 
-The package only makes matches. It does not hear who won, so changing the ratings is the app's.
+The plugin only makes matches. It does not hear who won, so changing the ratings is the app's.
 
 ## Your own rule
 

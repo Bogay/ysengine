@@ -51,7 +51,7 @@ ready-made lobby screen built with the [ui widgets](prelude/ui.md): the room lis
 a name and password, a private toggle, and a waiting screen. `examples/games/pong` uses it.
 
 For a "quick match" button, which finds an opponent of about the same rating instead of listing
-rooms, use the [quick-match](plugins/quick-match.md) package.
+rooms, use the [quick-match](plugins/quick-match.md) plugin.
 
 - **Listed rooms** are the ones waiting for players: not started, not empty, and
   not private. A room is listed with its game, size, seated players, input delay,

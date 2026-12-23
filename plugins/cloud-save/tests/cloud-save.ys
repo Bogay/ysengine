@@ -1,5 +1,5 @@
 !ys-0
-# The cloud-save package: the requests it makes and what it does with the
+# The cloud-save plugin: the requests it makes and what it does with the
 # server's answers (examples/server/cloud-saves answers these the same way; its
 # e2e.mjs checks the server side).
 

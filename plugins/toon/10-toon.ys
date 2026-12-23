@@ -1,6 +1,6 @@
 !ys-0
 # ---- toon: cel-shaded meshes ----
-# An optional package (docs/plugins/toon.md). Mesh shaders that light an
+# An optional plugin (docs/plugins/toon.md). Mesh shaders that light an
 # `unlit: true` mesh themselves from the scene's sun (sun-dir, sun-color,
 # ambient, sunlit), and toon-mesh, which draws a model with them:
 #   toon-mesh("hero" {"pos" [0 0 0] "outline" 0.002

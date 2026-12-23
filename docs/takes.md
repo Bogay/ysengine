@@ -4,7 +4,7 @@ A game with `take: true` in `config()` keeps every input since it started. At an
 effect saves them as a recording, for a bug report that you
 [replay](testing.md#input-recordings-run---record-shot---input) up to the key press, or renders the
 last seconds as a video, for a clip to share. Nothing has to be planned: `gay run --record` is for a
-run you know beforehand that you want. The [share](plugins/share.md) package has the keys, the report
+run you know beforehand that you want. The [share](plugins/share.md) plugin has the keys, the report
 window and the sending to Discord ready.
 
 ```yaml
@@ -35,7 +35,7 @@ gay replay examples/games/ledge bug.jsonl.gz
 ```
 
 The replay needs the game's files as the player had them. A recording's header has a hash of the
-game's code and data files, its scenes and its packages, and the game's `version`, and the commands
+game's code and data files, its scenes and its plugins, and the game's `version`, and the commands
 warn when they differ from the folder's.
 
 ## The last seconds as a video

@@ -1,7 +1,7 @@
 # ---- scene players with layers: several clips at once by weight ----
 # (45-scene.ys, "players"; docs/prelude/scene.md, "Several clips at once").
 # A player may hold "layers" [[clip time weight loop] ...] instead: several
-# clips at once by weight, as an animation graph (the anim-graph package)
+# clips at once by weight, as an animation graph (the anim-graph plugin)
 # writes them. Whoever writes the layers moves their times; scene-animate
 # leaves them alone and fires no clip events for them. scene-draw and
 # scene-posed mix them: timeline clips with tl-mix, a mesh look's glTF

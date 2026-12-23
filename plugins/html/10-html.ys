@@ -5,7 +5,7 @@
 #   html-string(tree)                    data built in code: every string is text
 #   html-render(tree data opts)          a template: strings may hold {{ }} tags,
 #                                        and keys may be if / each / include /
-#                                        extends / block (the template package)
+#                                        extends / block (the template plugin)
 #   html-render-block(tree "list" data opts)   one block alone (htmx fragments)
 # In both, a `+card(title=Hi)` key calls the function "card" of opts
 # "components" with its props and children; the function returns a tree.
@@ -28,7 +28,7 @@ defn html-string:
   (tree): html-string(tree hash-map())
   (tree opts): html-impl-node(tree html-impl-text-cx(opts))
 
-# A tree as template text (template package syntax), for html-parse.
+# A tree as template text (template plugin syntax), for html-parse.
 defn html-template(tree): html-impl-node(tree hash-map("tpl" true))
 
 # A tree parsed as a template (template-parse), to render many times.

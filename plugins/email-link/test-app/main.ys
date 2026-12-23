@@ -1,6 +1,6 @@
 !ys-0
 
-# Every part of the email and email-link packages, answering JSON.
+# Every part of the email and email-link plugins, answering JSON.
 
 routes =::
 - [GET,  /,            whoami]

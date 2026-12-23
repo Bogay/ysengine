@@ -1,6 +1,6 @@
 !ys-0
 
-# The structure package: walls and towers as bricks and welds. Runs in any
+# The structure plugin: walls and towers as bricks and welds. Runs in any
 # game that loads structure (requires: [physics, structure]).
 
 wall =: structure-wall("w" {"cols" 4 "rows" 3 "at" [10 0 5]})

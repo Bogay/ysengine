@@ -1,6 +1,6 @@
 # Sign in with GitHub on gay-server
 
-The smallest site on the [auth package](../../../docs/plugins/auth.md): one page,
+The smallest site on the [auth plugin](../../../docs/plugins/auth.md): one page,
 "Sign in with GitHub", and once signed in, the account the server made and what it
 keeps (your GitHub login and numeric user id). There are no passwords or settings, so
 it costs little to run in public and shows only the OAuth flow (state, PKCE, the

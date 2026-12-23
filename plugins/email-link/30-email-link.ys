@@ -1,6 +1,6 @@
 # email-link: sign-in links by e-mail for gay-server apps
 # (docs/plugins/email-link.md), on the auth, session, rate-limit and email
-# packages.
+# plugins.
 #
 # An address is one more identity of an account: provider `email`, subject
 # the address in lower case. A link carries a random token, once, for

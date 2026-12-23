@@ -1,5 +1,5 @@
 # A package registry for gay pkg (docs/plugins/registry.md;
-# examples/server/registry/README.md): accounts and tokens from the auth package,
+# examples/server/registry/README.md): accounts and tokens from the auth plugin,
 # the routes from the registry package, files as blobs.
 requires: [registry]
 db: .data/registry.sqlite

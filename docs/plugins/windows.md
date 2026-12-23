@@ -1,6 +1,6 @@
 # windows: helpers for games with several windows
 
-An optional package, not part of the prelude, for games that open more windows
+An optional plugin, not part of the prelude, for games that open more windows
 or read where their windows are ([Windows](../game-api.md#windows)): each
 window's box on the desktop, the mouse on the desktop, points between the
 desktop and a window's canvas, overlaps, shrinking, pushing and following

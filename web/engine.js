@@ -619,7 +619,7 @@ export class Game {
   /** Why a pack address has no file (see assetUrl). */
   packProblem(file) {
     const m = /^pack:\/\/([^/]+)\//.exec(file);
-    return m ? `${file}: the game has no package ${JSON.stringify(m[1])} (plugins/${m[1]}/, or a built-in one in config's requires:)`
+    return m ? `${file}: the game has no plugin ${JSON.stringify(m[1])} (plugins/${m[1]}/, or a built-in one in config's requires:)`
       : `${JSON.stringify(file)}: a pack address is pack://<package>/<path>`;
   }
 
@@ -805,7 +805,7 @@ export class Game {
           try {
             v = loadYaml(text) ?? {};
           } catch (e) {
-            throw new Error(`a package's lang/${name}.yaml: ${e.message}`);
+            throw new Error(`a plugin's lang/${name}.yaml: ${e.message}`);
           }
           if (typeof v === 'object' && !Array.isArray(v)) out.lang[name] = { ...v, ...(out.lang[name] ?? {}) };
         }
@@ -1249,7 +1249,7 @@ export class Game {
     if (Object.keys(this.servers ?? {}).length) env.servers = this.servers;
     // dialogue/*.yarn as text, only when there are some (crates/gay-core/src/game/ env).
     if (Object.keys(this.scenes.dialogue ?? {}).length) env.dialogue = this.scenes.dialogue;
-    // story/*.ir.json the same way, for the avg package.
+    // story/*.ir.json the same way, for the avg plugin.
     if (Object.keys(this.scenes.story ?? {}).length) env.story = this.scenes.story;
     if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);
     if (this.lobbyEnv) env.lobby = this.lobbyEnv;

@@ -1,7 +1,7 @@
 !ys-0
 
 # Sign in with GitHub: one page that says who you are. It is the auth
-# package's GitHub flow (OAuth 2 with state and PKCE) and nothing else: no
+# plugin's GitHub flow (OAuth 2 with state and PKCE) and nothing else: no
 # passwords, no settings, so it is cheap to run as a public demo and quick
 # to read. examples/server/level-hub is the whole site (passwords, linking, tokens).
 #
@@ -72,7 +72,7 @@ views =:
         - else if ready:
           - p: >-
               This page signs you in with your GitHub account through the auth
-              package of gay-server, running as a Cloudflare Worker. It asks
+              plugin of gay-server, running as a Cloudflare Worker. It asks
               GitHub only for your public profile (scope read:user) and keeps
               your login and user id, nothing else.
           - p:

@@ -185,7 +185,7 @@ makes or changes one and writes it ([editor](editor.md#commands-for-agents-and-s
 ## Limits
 
 - No built-in rules for when to switch clips: the game decides, or the optional
-  [anim-graph](plugins/anim-graph.md) package does it from a state machine in `animations/`.
+  [anim-graph](plugins/anim-graph.md) plugin does it from a state machine in `animations/`.
   Clips do mix by weight once something gives the weights: `tl-mix` and players with `layers`
   ([timeline](prelude/timeline.md#mixing-clips), [scene](prelude/scene.md)).
 - Clips don't move physics bodies: animating `pos` of an entity with a body

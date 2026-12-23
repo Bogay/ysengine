@@ -310,7 +310,7 @@ defn get-user(req):
   more than 10 means too many tries this minute.
 
 `examples/server/server-leaderboard` keeps its scores this way, and `examples/server/cloud-saves`
-(the server of the [cloud-save](plugins/cloud-save.md) package) keeps game saves with a version per
+(the server of the [cloud-save](plugins/cloud-save.md) plugin) keeps game saves with a version per
 slot.
 
 ### Files: blobs
@@ -364,7 +364,7 @@ defn show(req): blob-reply(str("pictures/" req.params.name) hash-map("cache-cont
   `"verified" true` and the key's `"multibase"`. It also gives `"paths"`, the package's files,
   and `"yaml"`, `{path data}` of each YAML file at its top beside `plugin.yaml` (up to 64 KB
   each), such as a cartridge's `cart.yaml`; such a file that isn't YAML makes the package
-  refused. The registry and shelf packages use it
+  refused. The registry and shelf plugins use it
   (plugins/registry, plugins/shelf).
 - A missing key answers `{"ok" false "missing" true "error" ..}`.
 - `blob-reply(key)`, `blob-reply(key headers)`: a reply that sends the stored file, with its
@@ -466,7 +466,7 @@ Done by the server, so secrets are compared and checked the safe way:
 | `verify-jwt(keys token)`, `verify-jwt(keys token {"issuer" i "audience" a})` | A login token checked as the relay checks them (signature, expiry, issuer, audience, account; keys as `gay token keygen` makes them): `{"ok" true "account" {"id" "name"}}` or `{"ok" false "error" ..}`. |
 | `sign-jwt(key claims)` | `{"ok" true "token" t}` with an `hs256:` or `ed25519-secret:` key, or RS256 with an RSA private key as PEM text of 2048 bits or more (`BEGIN RSA PRIVATE KEY` or `BEGIN PRIVATE KEY`), as a GitHub App signs in to the API. A PEM key in one line may write its line breaks as `\n`. |
 | `did-signed(doc did key-id message sig)` | Does `sig` (Ed25519, base64url) sign `message` with the key `key-id` that `did`'s DID document `doc` (as `fetch` gave it) lists for signing? `{"ok" true "multibase" key}` or `{"ok" false "error" ..}`. The registry package checks signed yanks with it. |
-| `id-token(token {"issuer" i "audience" client-id "nonce" n "jwks" keys})` | An OpenID Connect ID token's claims, `{"ok" true "claims" {..} "signed" bool}`, after checking `iss`, `aud` (and `azp`), `exp`, `iat`, `nonce` and that `sub` is there. With `"jwks"` (the provider's JWK Set, as its `jwks_uri` answers) it checks the signature too: RS256 (2048 to 4096-bit keys), ES256 or EdDSA; a failure there also says `"keys" false`. Without keys the signature isn't checked, which OpenID Connect allows only for a token the server got straight from the provider's token endpoint over TLS: never give such a call one a browser or a game sent. The auth package uses it ([docs/plugins/auth.md](plugins/auth.md#sign-in-with-openid-connect)). |
+| `id-token(token {"issuer" i "audience" client-id "nonce" n "jwks" keys})` | An OpenID Connect ID token's claims, `{"ok" true "claims" {..} "signed" bool}`, after checking `iss`, `aud` (and `azp`), `exp`, `iat`, `nonce` and that `sub` is there. With `"jwks"` (the provider's JWK Set, as its `jwks_uri` answers) it checks the signature too: RS256 (2048 to 4096-bit keys), ES256 or EdDSA; a failure there also says `"keys" false`. Without keys the signature isn't checked, which OpenID Connect allows only for a token the server got straight from the provider's token endpoint over TLS: never give such a call one a browser or a game sent. The auth plugin uses it ([docs/plugins/auth.md](plugins/auth.md#sign-in-with-openid-connect)). |
 
 ### Passwords
 
@@ -592,7 +592,7 @@ asks get answers from the test like fetch; `examples/server/live-board` is a whi
 them, and `tests/server/live-board.e2e.mjs` runs two listeners against a real server and, with
 wrangler, against the Worker.
 
-Anything room-shaped (a maximum, an owner, a lobby listing) belongs in a package on top:
+Anything room-shaped (a maximum, an owner, a lobby listing) belongs in a plugin on top:
 `channel-list` and `channel-members` give what it needs to know.
 
 ### Actors: WebSockets with state
@@ -753,7 +753,7 @@ The prelude also has the engine's helpers that need no engine: `coll`, `math`, `
 app.yaml `requires:` loads built-in plugins before main.ys, as a game's `requires:`
 does. gay-server has the ones that need no engine:
 
-| Package | What it does |
+| Plugin | What it does |
 |---|---|
 | [template](plugins/template.md) | text and HTML pages from `{{ }}` templates: layouts, partials with locals, one block alone for htmx-style updates. [`examples/server/pages`](../examples/server/pages/) uses it |
 | [session](plugins/session.md) | sessions on kv with an HttpOnly cookie, `need-account`, sign out everywhere, cookie helpers, CSRF middleware (Sec-Fetch-Site/Origin and a per-session token) |
@@ -777,8 +777,8 @@ any YAML) as data, with the engine's own loader. `/about` in `examples/server/pa
 
 A name gay-server doesn't have is an error when the app loads.
 
-A package may keep tables of its own: its `migrations/*.sql` run before the app's, once
-each, named `<package>/<file>` in `_migrations`, on gay-server and on Workers alike.
+A plugin may keep tables of its own: its `migrations/*.sql` run before the app's, once
+each, named `<plugin>/<file>` in `_migrations`, on gay-server and on Workers alike.
 
 ### Content and static files
 
@@ -838,7 +838,7 @@ headers htmx sends and reads:
 | `htmx-redirect(url)`, `htmx-refresh()` | a full page load of url, or a reload |
 
 The `result` helpers wrap any answer, asks included, as `after` does. With the
-[html](plugins/html.md) package, a page is a tree with `block`s, and the part is one of
+[html](plugins/html.md) plugin, a page is a tree with `block`s, and the part is one of
 them: `htmx-view(req \(html-render(page data)) \(html-render-block(page "items" data)))`.
 
 [`examples/server/htmx-todo`](../examples/server/htmx-todo/) is a todo list in about 150 lines: adding,

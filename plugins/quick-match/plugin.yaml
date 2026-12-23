@@ -1,4 +1,4 @@
-# A package of two halves (docs/plugins/quick-match.md): 10-quick-match.ys is
+# A plugin of two halves (docs/plugins/quick-match.md): 10-quick-match.ys is
 # the game's (config `requires: [quick-match]`), server/ and migrations/ are
 # the gay-server app's (app.yaml `requires: [quick-match]`).
 name: quick-match

@@ -27,7 +27,7 @@ pub struct GameTools {
 }
 
 impl GameTools {
-    /// Read the config of the `agent` package. A tool with a mistake is left out, with the reason.
+    /// Read the config of the `agent` plugin. A tool with a mistake is left out, with the reason.
     pub fn read(config: &Value) -> GameTools {
         let mut all = GameTools { guide: config["guide"].as_str().unwrap_or("").trim().to_string(), ..Default::default() };
         match &config["tools"] {

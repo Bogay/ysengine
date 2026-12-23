@@ -1,6 +1,6 @@
 !ys-0
 
-# The world-update package: versions, what a version asks for, the policy
+# The world-update plugin: versions, what a version asks for, the policy
 # (ask once, wait, ask again when it wants more, pins, own signers), and a
 # whole live swap step by step, with failures that keep the old version.
 # Inputs are made by hand, as the engine would give them.

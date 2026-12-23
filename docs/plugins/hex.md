@@ -1,6 +1,6 @@
 # hex: hexagonal grids
 
-An optional package, not part of the prelude: hex coordinates, neighbours,
+An optional plugin, not part of the prelude: hex coordinates, neighbours,
 distance, lines, rings and ranges, movement ranges with costs, paths, maps
 stored as rows, and pixel conversion for pointy and flat tops. It is plain YS in
 [`plugins/hex/`](../../plugins/hex/), and follows Red Blob Games'
@@ -20,7 +20,7 @@ defn config()::
 
 It loads like any [plugin](../plugins.md#built-in-plugins), on the desktop,
 in the browser and in bundles. Keep the list on one line: the engine reads it
-before the game runs. To change the package, copy `plugins/hex/` into your
+before the game runs. To change the plugin, copy `plugins/hex/` into your
 game's `plugins/hex/`; the game's own copy wins.
 
 Every name starts with `hex-`. Everything is plain data and plain arithmetic

@@ -1,6 +1,6 @@
 # Cloud saves on gay-server
 
-The server for the [cloud-save package](../../../docs/plugins/cloud-save.md): a
+The server for the [cloud-save plugin](../../../docs/plugins/cloud-save.md): a
 game's save slots per account, with a version number each, token accounts and
 link codes for a second device. YS for every rule, SQLite for the rows
 (`migrations/001-saves.sql`).
