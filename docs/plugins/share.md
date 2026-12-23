@@ -84,7 +84,7 @@ gay run mash --server mash-share=http://localhost:7881/share
 - A file's address has a long random name in it. The private files have another one than the rest, and
   only the private channel's message has it. Whoever gets the address can open the file.
 - When the end of a report gets lost, sending again asks only for the end, so what the relay already
-  posted isn't posted twice. (A message that Discord took without answering in 15 seconds is.)
+  posted isn't posted twice. (A message that Discord took without answering in 20 seconds is.)
 
 ### The relay's own rules
 
@@ -152,7 +152,8 @@ defn issues(req):
 Give it a [fine-grained token](https://github.com/settings/personal-access-tokens) for that repository
 alone, with the Issues permission. GitHub takes no files with an issue this way, so the issue shows
 the picture and links to the rest on the relay: when `share-clean` deletes the files, those links end.
-An issue in a public repository only counts the private files. With `private: true`, for a
+An issue in a public repository only counts the private files, but everyone sees the picture and the
+player's words at once, before you have looked at them. With `private: true`, for a
 repository only your team sees, it links to them too, and the player gets no **Open** button. What the
 player wrote is in a code block, so it calls nobody. `examples/server/share-relay` does this when
 `GITHUB_REPO` is set.
