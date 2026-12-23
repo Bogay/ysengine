@@ -856,6 +856,10 @@ pub type MorphTarget = (Vec<[f32; 3]>, Option<Vec<[f32; 3]>>);
 /// posing slow.
 const MAX_TARGETS: usize = 64;
 
+/// Most rows an accessor without a bufferView may have: it stands for
+/// zeros, so nothing in the file bounds its `count`.
+const MAX_ZERO_ROWS: usize = 1 << 20;
+
 /// The pieces of a glTF file needed to read its triangles.
 struct Gltf {
     json: Value,
@@ -896,14 +900,24 @@ impl Gltf {
             _ => return Err(format!("component type {ct} not supported")),
         };
         let Some(bv) = acc.get("bufferView").and_then(Value::as_u64) else {
+            if count > MAX_ZERO_ROWS {
+                return Err(format!("accessor {i} has {count} rows and no bufferView; at most {MAX_ZERO_ROWS} are supported"));
+            }
             return Ok(vec![vec![0.0; n]; count]);
         };
         let view = self.arr("bufferViews").get(bv as usize).ok_or(format!("no bufferView {bv}"))?;
         let buf = view.get("buffer").and_then(Value::as_u64).unwrap_or(0) as usize;
         let data = self.buffers.get(buf).ok_or(format!("no buffer {buf}"))?;
-        let start = view.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize
-            + acc.get("byteOffset").and_then(Value::as_u64).unwrap_or(0) as usize;
-        let stride = view.get("byteStride").and_then(Value::as_u64).map_or(size * n, |s| s as usize);
+        let offset = |v: &Value| v.get("byteOffset").and_then(Value::as_u64).unwrap_or(0);
+        let stride = view.get("byteStride").and_then(Value::as_u64).filter(|s| *s > 0).unwrap_or((size * n) as u64);
+        // Checked before anything is reserved: `count` is the file's word.
+        let end = offset(view)
+            .checked_add(offset(acc))
+            .and_then(|start| (count as u64).saturating_sub(1).checked_mul(stride)?.checked_add(start)?.checked_add((size * n) as u64));
+        if count > 0 && end.is_none_or(|e| e > data.len() as u64) {
+            return Err("accessor runs past its buffer".into());
+        }
+        let (start, stride) = ((offset(view).saturating_add(offset(acc))) as usize, stride as usize);
         let mut out = Vec::with_capacity(count);
         for r in 0..count {
             let mut row = Vec::with_capacity(n);
@@ -1522,6 +1536,26 @@ mod tests {
         // POSITION as SCALAR.
         json["meshes"][0]["primitives"][0]["attributes"] = json!({"POSITION": 1});
         assert!(matches!(parse_gltf(&serde_json::to_vec(&json).unwrap(), "", &mut read), Err(LoadError::Bad(_))));
+        // More rows than the buffer holds, or than memory does; offsets that overflow.
+        let (json, _) = triangle_gltf();
+        let mut refused = |at: &str, key: &str, v: u64, view: bool| {
+            let mut j = json.clone();
+            j["buffers"][0]["uri"] = json!("tri.bin");
+            if !view {
+                j["accessors"][0].as_object_mut().unwrap().remove("bufferView");
+            }
+            j[at][0][key] = json!(v);
+            matches!(parse_gltf(&serde_json::to_vec(&j).unwrap(), "", &mut read), Err(LoadError::Bad(_)))
+        };
+        for n in [4, u64::from(u32::MAX), u64::MAX / 2, u64::MAX] {
+            assert!(refused("accessors", "count", n, true), "count {n}");
+        }
+        for n in [u64::from(u32::MAX), u64::MAX] {
+            assert!(refused("accessors", "count", n, false), "count {n} without a bufferView");
+        }
+        for (at, key) in [("bufferViews", "byteOffset"), ("bufferViews", "byteStride"), ("accessors", "byteOffset")] {
+            assert!(refused(at, key, u64::MAX, true), "{at} {key}");
+        }
     }
 
     /// Primitives that share one list of vertices each keep only their own.
