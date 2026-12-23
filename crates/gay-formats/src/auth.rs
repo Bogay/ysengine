@@ -59,8 +59,9 @@ pub enum KeyError {
     Not32Bytes(&'static str),
     #[error("not a valid ed25519 public key")]
     BadPublicKey,
-    #[error("unknown key kind {0:?} (use hs256, ed25519 or ed25519-secret)")]
-    UnknownKind(String),
+    /// What it found isn't said: a secret that is no key may have a `:` too.
+    #[error("unknown key kind (use hs256, ed25519 or ed25519-secret)")]
+    UnknownKind,
     #[error("no keys given")]
     NoKeys,
     #[error("an ed25519 public key cannot sign; use the ed25519-secret key")]
@@ -124,7 +125,7 @@ impl Key {
                 .map(Key::Ed25519)
                 .map_err(|_| KeyError::BadPublicKey),
             "ed25519-secret" => Ok(Key::Ed25519Secret(SigningKey::from_bytes(&bytes32("an ed25519 secret key")?))),
-            other => Err(KeyError::UnknownKind(other.to_string())),
+            _ => Err(KeyError::UnknownKind),
         }
     }
 

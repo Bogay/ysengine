@@ -59,7 +59,7 @@ fn random(body: &Value) -> Value {
 pub fn local(effect: &Value, secrets: &Secrets, db: &Slot, up: Option<&Uploads>, cap: usize, now_ms: u64) -> Option<Value> {
     let filled = match secrets.fill(effect) {
         Ok(f) => f,
-        Err(why) => return Some(failed(why)),
+        Err(answer) => return Some(answer),
     };
     local_filled(filled.as_ref().unwrap_or(effect), db, up, cap, now_ms).map(|a| secrets.scrub(a))
 }

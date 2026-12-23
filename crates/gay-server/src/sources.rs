@@ -365,7 +365,7 @@ mod tests {
         assert_eq!(mac(&env), json!("first-value"));
         // Rotated: the handle the app holds stands for the new value.
         std::fs::write(&f, "second-value\n").unwrap();
-        env.now_after(Duration::ZERO);
+        drop(env.now_after(Duration::ZERO));
         assert_eq!((mac(&env), env.secrets().handles()), (json!("second-value"), handles.clone()));
         let e = Env::open_with(&[], &names(&["KEY"]), Some(dir.path()), &vars(&[("KEY", "x".into())])).err().unwrap();
         assert!(e.starts_with("secret KEY is set in 2 places: "), "{e}");

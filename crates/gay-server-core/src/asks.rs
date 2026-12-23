@@ -102,7 +102,7 @@ pub fn sort(effect: &Value, config: &AppConfig, secrets: &Secrets, left_ms: f64,
     // the ask holds them, so nothing below may show or log it.
     let filled = match secrets.fill(effect) {
         Ok(f) => f,
-        Err(why) => return Sorted::Done(failed(why)),
+        Err(answer) => return Sorted::Done(answer),
     };
     let effect = filled.as_ref().unwrap_or(effect);
     let Value::Object(m) = effect else { return Sorted::Done(failed(format!("an ask is a map like {{\"fetch\" {{..}}}}, not {effect}"))) };

@@ -6,8 +6,13 @@
 //!
 //! A handle is filled only where the answer is a MAC or a signature made
 //! with it, or one bit about it: `hmac`'s `key`, `sign-jwt`'s `key`, `jwt`'s
-//! `keys`, both sides of `same`, and `upload-url`'s store `secret`. Anywhere
+//! `keys`, one side of `same`, and `upload-url`'s store `secret`. Anywhere
 //! else it stays the handle's own text, which tells nobody anything.
+//!
+//! The other side of a `same` is often what a stranger sent. A handle there,
+//! or text that looks like one, is false: neither the secret (or a handle
+//! someone saw would do for the secret itself) nor an error (a map, which an
+//! app's `if` takes for a yes).
 
 use serde_json::{Map, Value};
 
@@ -31,6 +36,9 @@ pub struct Secrets {
     nonce: String,
     /// Each name of app.yaml `secrets:`, and its value when it has one.
     list: Vec<(String, Option<String>)>,
+    /// What [`Secrets::scrub`] looks for and what it puts there, longest
+    /// first: a value may hold another one.
+    scrubs: Vec<(String, String)>,
 }
 
 /// The names, never a value: a `{:?}` in a log or a panic shows no secret.
@@ -61,8 +69,20 @@ fn parts(s: &str) -> Option<(&str, &str)> {
 impl Secrets {
     /// `nonce`: 32 hex digits. `values`: each name's value, nil when unset.
     pub fn new(nonce: &str, values: &Map<String, Value>) -> Secrets {
-        let list = values.iter().map(|(n, v)| (n.clone(), v.as_str().filter(|s| !s.is_empty()).map(str::to_string))).collect();
-        Secrets { nonce: nonce.to_string(), list }
+        let list: Vec<(String, Option<String>)> = values.iter().map(|(n, v)| (n.clone(), v.as_str().filter(|s| !s.is_empty()).map(str::to_string))).collect();
+        let mut scrubs = Vec::new();
+        for (n, v) in &list {
+            let Some(v) = v.as_deref().filter(|v| v.len() >= MIN_SCRUBBED) else { continue };
+            // As it is, and as JSON text writes it (a PEM key's line breaks).
+            let quoted = Value::String(v.to_string()).to_string();
+            let quoted = &quoted[1..quoted.len() - 1];
+            if quoted != v {
+                scrubs.push((quoted.to_string(), format!("[secret {n}]")));
+            }
+            scrubs.push((v.to_string(), format!("[secret {n}]")));
+        }
+        scrubs.sort_by_key(|(v, _)| std::cmp::Reverse(v.len()));
+        Secrets { nonce: nonce.to_string(), list, scrubs }
     }
 
     /// `req.secrets`: each secret's handle, nil for one with no value (so
@@ -96,29 +116,22 @@ impl Secrets {
     }
 
     /// `effect` with the handles in its key positions filled, when it has
-    /// any (None: do the ask as it is). An error is the ask's failure.
-    pub fn fill(&self, effect: &Value) -> Result<Option<Value>, String> {
+    /// any (None: do the ask as it is). An Err is the ask's answer: it
+    /// can't be done.
+    pub fn fill(&self, effect: &Value) -> Result<Option<Value>, Value> {
         let Some((kind, body)) = effect.as_object().and_then(|m| m.iter().next()) else { return Ok(None) };
         // Where the kind takes a key: the path to it in the ask's body.
         let places: &[&[&str]] = match kind.as_str() {
             "hmac" | "sign-jwt" => &[&["key"]],
             "jwt" => &[&["keys"]],
             "upload-url" => &[&["store", "secret"]],
-            "same" => {
-                let Some(pair) = body.as_array() else { return Ok(None) };
-                let mut out = None;
-                for (i, v) in pair.iter().enumerate() {
-                    let Some(v) = v.as_str().map(|s| self.value(s)).transpose().map_err(|e| format!("same: {e}"))?.flatten() else { continue };
-                    out.get_or_insert_with(|| effect.clone())[kind.as_str()][i] = Value::String(v.to_string());
-                }
-                return Ok(out);
-            }
+            "same" => return self.fill_same(effect, body),
             _ => return Ok(None),
         };
         let mut out = None;
         for path in places {
             let at = path.iter().try_fold(body, |v, k| v.get(k));
-            let Some(v) = at.and_then(Value::as_str).map(|s| self.value(s)).transpose().map_err(|e| format!("{kind}: {e}"))?.flatten() else { continue };
+            let Some(v) = at.and_then(Value::as_str).map(|s| self.value(s)).transpose().map_err(|e| failed(format!("{kind}: {e}")))?.flatten() else { continue };
             let mut slot = &mut out.get_or_insert_with(|| effect.clone())[kind.as_str()];
             for k in *path {
                 slot = &mut slot[*k];
@@ -128,42 +141,59 @@ impl Secrets {
         Ok(out)
     }
 
+    /// `same`: one side is a handle and the other is not. Two handles, or one
+    /// that can't be filled, is the answer false (see the top of this file).
+    fn fill_same(&self, effect: &Value, body: &Value) -> Result<Option<Value>, Value> {
+        let mut out = None;
+        for (i, v) in body.as_array().into_iter().flatten().enumerate() {
+            match v.as_str().map_or(Ok(None), |s| self.value(s)) {
+                Ok(None) => {}
+                Ok(Some(v)) if out.is_none() => out.insert(effect.clone())["same"][i] = Value::String(v.to_string()),
+                Ok(Some(_)) | Err(_) => return Err(Value::Bool(false)),
+            }
+        }
+        Ok(out)
+    }
+
     /// `answer` with every secret's value taken out of its text (keys too),
     /// `[secret NAME]` in its place: what an ask answers never holds one,
     /// whatever the other side sent back or an error message quoted.
     pub fn scrub(&self, mut answer: Value) -> Value {
-        let known: Vec<(&str, &str)> = self.list.iter().filter_map(|(n, v)| Some((n.as_str(), v.as_deref().filter(|v| v.len() >= MIN_SCRUBBED)?))).collect();
-        if !known.is_empty() {
-            scrub_in(&mut answer, &known);
+        if !self.scrubs.is_empty() {
+            scrub_in(&mut answer, &self.scrubs);
         }
         answer
     }
 }
 
-fn scrubbed(s: &str, known: &[(&str, &str)]) -> Option<String> {
+fn failed(why: String) -> Value {
+    serde_json::json!({"ok": false, "error": why})
+}
+
+fn scrubbed(s: &str, scrubs: &[(String, String)]) -> Option<String> {
     let mut out: Option<String> = None;
-    for (name, value) in known {
+    for (value, instead) in scrubs {
         let now = out.as_deref().unwrap_or(s);
         if now.contains(value) {
-            out = Some(now.replace(value, &format!("[secret {name}]")));
+            out = Some(now.replace(value, instead));
         }
     }
     out
 }
 
-fn scrub_in(v: &mut Value, known: &[(&str, &str)]) {
+fn scrub_in(v: &mut Value, scrubs: &[(String, String)]) {
     match v {
         Value::String(s) => {
-            if let Some(t) = scrubbed(s, known) {
+            if let Some(t) = scrubbed(s, scrubs) {
                 *s = t;
             }
         }
-        Value::Array(l) => l.iter_mut().for_each(|x| scrub_in(x, known)),
+        Value::Array(l) => l.iter_mut().for_each(|x| scrub_in(x, scrubs)),
         Value::Object(m) => {
-            if m.keys().any(|k| scrubbed(k, known).is_some()) {
-                *m = std::mem::take(m).into_iter().map(|(k, x)| (scrubbed(&k, known).unwrap_or(k), x)).collect();
+            if m.keys().any(|k| scrubbed(k, scrubs).is_some()) {
+                *m = std::mem::take(m).into_iter().map(|(k, x)| (scrubbed(&k, scrubs).unwrap_or(k), x)).collect();
             }
-            m.values_mut().for_each(|x| scrub_in(x, known));
+            m.values_mut().for_each(|x| scrub_in(x, scrubs));
         }
         _ => {}
     }
@@ -214,14 +244,40 @@ mod tests {
     #[test]
     fn a_handle_that_cannot_be_filled_fails_the_ask() {
         let s = secrets();
-        let err = |e: Value| s.fill(&e).unwrap_err();
+        let err = |e: Value| s.fill(&e).unwrap_err()["error"].as_str().unwrap().to_string();
         let old = "gaysecret_API_KEY_0123456789abcdef0123456789abcdef_";
         assert!(err(json!({"hmac": {"key": old, "text": "t"}})).starts_with("hmac: the handle of secret API_KEY is not from this server"));
         assert_eq!(err(json!({"hmac": {"key": handle("UNSET"), "text": "t"}})), "hmac: secret UNSET has no value");
-        assert_eq!(err(json!({"same": [handle("NOPE"), "x"]})), "same: NOPE isn't in app.yaml secrets");
+        assert_eq!(err(json!({"jwt": {"keys": handle("NOPE"), "token": "t"}})), "jwt: NOPE isn't in app.yaml secrets");
         assert!(err(json!({"hmac": {"key": format!("AWS4{}", handle("API_KEY")), "text": "t"}})).contains("whole, with nothing before or after it"));
         // Text that only looks like the start of one is a key as before.
         assert_eq!(s.fill(&json!({"hmac": {"key": "gaysecret_ is our prefix", "text": "t"}})).unwrap(), None);
+    }
+
+    /// What a stranger sends as their guess can't make `same` true, or an
+    /// error, which an app's `if` takes for true.
+    #[test]
+    fn a_handle_someone_sent_is_no_secret() {
+        let s = secrets();
+        let key = handle("API_KEY");
+        let old = "gaysecret_API_KEY_0123456789abcdef0123456789abcdef_";
+        for guess in [key.as_str(), old, &handle("UNSET"), &handle("NOPE"), &format!("x{key}"), "gaysecret_API_KEY_"] {
+            assert_eq!(s.fill(&json!({"same": [key, guess]})), Err(json!(false)), "{guess}");
+            assert_eq!(s.fill(&json!({"same": [guess, key]})), Err(json!(false)), "{guess}");
+        }
+        // A handle kept from an earlier run, or with text round it, and the same text sent back.
+        for kept in [old.to_string(), format!("Bearer {key}")] {
+            assert_eq!(s.fill(&json!({"same": [kept, kept]})), Err(json!(false)), "{kept}");
+        }
+    }
+
+    #[test]
+    fn a_value_that_holds_another_or_is_quoted_goes_whole() {
+        let Value::Object(m) = json!({"A": "abcdefgh", "B": "abcdefgh-the-rest", "PEM": "-----BEGIN\nabc\"d\n"}) else { unreachable!() };
+        let s = Secrets::new(TEST_NONCE, &m);
+        assert_eq!(s.scrub(json!("got abcdefgh-the-rest, abcdefgh")), json!("got [secret B], [secret A]"));
+        let body = json!({"key": m["PEM"]}).to_string();
+        assert_eq!(s.scrub(json!(body)), json!(r#"{"key":"[secret PEM]"}"#));
     }
 
     #[test]

@@ -494,6 +494,7 @@ secrets: [WEBHOOK_SECRET]
 ```yaml
 defn hook(req):
   asks:
+    when-not req.secrets.WEBHOOK_SECRET: text(503 'WEBHOOK_SECRET is not set')
     mac =: ask(hmac-sha256(req.secrets.WEBHOOK_SECRET req.text))
     good =: ask(same-secret(str('sha256=' mac) str(get(req.headers 'x-hub-signature-256'))))
     when-not good: text(401 'bad signature')
@@ -502,7 +503,8 @@ defn hook(req):
 
 A handle is text like `gaysecret_WEBHOOK_SECRET_5f0c..._`. It stands for the secret only in the
 server process that made it, so read `req.secrets` in each request and never store a handle: one
-from before a restart fails the ask that names it. A secret with no value has nil for a handle.
+from before a restart fails the ask that names it. A secret with no value has nil for a handle;
+refuse the request then, as nil signs and compares like an empty secret.
 Scheduled runs and actors get `secrets` in their event, as they get `env`.
 
 The server fills a handle in these places, where the answer is a signature made with the key or
@@ -513,10 +515,12 @@ one yes or no about it:
 | `hmac-sha256(key text)` | `key` |
 | `sign-jwt(key claims)` | `key` |
 | `verify-jwt(keys token)` | `keys` |
-| `same-secret(a b)` | either side |
+| `same-secret(a b)` | one side, either one |
 | `upload-url(store ..)` | the store's `"secret"` |
 
-The handle is the whole key: text before or after it fails the ask. Anywhere else (a `text`, a
+The handle is the whole key: text before or after it fails the ask. `same-secret` answers false
+instead, and also when both sides are handles, so a caller who sends a handle they saw isn't let
+in: take `Bearer ` off a header before comparing, rather than put it before the handle. Anywhere else (a `text`, a
 row, a reply) a handle stays the text it is. No ask's answer holds a secret's value: where
 another server or an error message quotes one, the app gets `[secret NAME]` in its place (a
 value under 8 bytes is not looked for, so make secrets longer). Compare a secret with

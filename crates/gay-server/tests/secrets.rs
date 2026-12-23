@@ -121,3 +121,17 @@ fn a_test_file_gives_secrets_made_up_values() {
     assert!(out.failed[0].1.contains("OTHER isn't in app.yaml secrets"), "{:?}", out.failed);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A caller who sends a handle they saw, or text like one, isn't let in.
+#[test]
+fn a_handle_is_no_password() {
+    let dir = scratch("guess", "secrets: [GAY_SECRETS_SIGNING]\n");
+    std::fs::write(dir.join("secrets/GAY_SECRETS_SIGNING"), "the-signing-key\n").unwrap();
+    let s = serve(&dir).unwrap();
+    let seen: serde_json::Value = gay_server::load::trusted_json(&get(&s, "/seen")).unwrap();
+    let handle = seen["secrets"]["GAY_SECRETS_SIGNING"].as_str().unwrap();
+    for guess in [handle, "gaysecret_GAY_SECRETS_SIGNING_0123456789abcdef0123456789abcdef_", "gaysecret_GAY_SECRETS_SIGNING_", ""] {
+        assert_eq!(get(&s, &format!("/admin?key={guess}")), "false", "{guess}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
