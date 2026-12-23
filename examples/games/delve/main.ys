@@ -68,6 +68,23 @@ KINDS =::
   g: {name: goblin, hp: 3, lo: 1, hi: 2, color: '#e0604f'}
   O: {name: ogre, hp: 7, lo: 2, hi: 4, color: '#b77cff'}
 
+# What an AI agent playing through `gay mcp` can ask for (docs/plugins/agent.md).
+AGENT =::
+  guide: >-
+    A turn is one press of an arrow key, or of space to wait: press a key for one tick, then leave
+    it out for one. state.map has the level's rows (# wall, + door, > stairs), px and py are where
+    you are.
+  tools:
+    go-to:
+      about: >-
+        Walk to a cell of the map, one turn at a time, around walls and monsters. Stops early when a
+        monster is beside you or has hurt you, or when a stairway led down.
+      params:
+        cell: {type: list, items: int, min: 2, max: 2, doc: 'Column and row, from 0.'}
+      returns:
+        type: map
+        keys: {cell: {type: list, items: int}, arrived: bool, level: int, hp: int, log: {type: list, items: string}}
+
 defn config()::
   title: Delve (YAMLScript)
   about: 'A turn-based dungeon crawl: arrow keys move and attack, space waits, R restarts.'
@@ -75,7 +92,9 @@ defn config()::
   height:: (ROWS * T) + HUD
   tick-rate: 0
   background: '#0b0c12'
-  requires: [procgen]
+  requires: [procgen, agent]
+  plugins:
+    agent:: AGENT
 
 #----------------------------------------------------------------------- setup
 
@@ -172,13 +191,16 @@ defn update(s in):
   s =: settings-keys(s in)
   s =:
     cond:
-      s.mode == "play": play-turn(s in)
+      s.mode == "play": play-turn(agent-walk(s in) in)
       in.pressed.r: new-game(s.seed s.settings)
+      agent-call(in "go-to"): assoc(s "answer" agent-refuse(agent-call(in "go-to") "the game is over, r starts it again"))
       else: s
   # Changed settings: set the levels and save them.
   vol =: if((s.settings == before) [] [set-volume(s.settings) save-effect(s.settings "settings")])
+  answer =: s.answer
+  s =: dissoc(s "answer")
   # The music effect is sent every turn; the engine only starts it once.
-  apply fx: dissoc(s "sfx") play-music("ambient" 0.5) concat(s.sfx.map(\(play-sound(_))) vol)
+  apply fx: dissoc(s "sfx") play-music("ambient" 0.5) concat(s.sfx.map(\(play-sound(_))) vol when(answer [answer]))
 
 # M: music on or off. V: master volume 100%, 75%, 50%, 25%, 0%, then 100% again.
 defn settings-keys(s in):
@@ -199,6 +221,41 @@ defn play-turn(s in):
       p.space: vector(0 0)
       else: nil
   if dir: take-turn(s dir) s
+
+# An agent's go-to: a step on the way each update, until there is something to tell it. The
+# state has the call in "walk" meanwhile, and "answer" is the effect that ends it.
+defn agent-walk(s in):
+  call =: agent-call(in "go-to") || s.walk
+  cond:
+    nil?(call): s
+    agent-stopped?(in call): dissoc(s "walk")
+    else: walk-step(assoc(s "walk" call) call)
+
+defn walk-step(s call):
+  to =: call.args.cell
+  taken =: s.enemies.map(\(vector(_.x _.y)))
+  path =: tilemap-path(s.map [s.px s.py] to \(_ != "#") {"blocked" taken})
+  cond:
+    nil?(path): assoc(dissoc(s "walk") "answer" agent-refuse(call "there is no way to $to"))
+    count(path) < 2: walk-end(s call)
+    else:
+      cell =: path.1
+      s2 =: take-turn(s [(cell.0 - s.px) (cell.1 - s.py)])
+      over =: ([s2.px s2.py] == to) || (s2.hp < s.hp) || (s2.level != s.level) || (s2.mode != "play")
+      if over || monster-near?(s2): walk-end(s2 call) s2
+
+defn monster-near?(s):
+  near? =: \((abs((_.x - s.px)) + abs((_.y - s.py))) == 1)
+  =>: boolean(some(near? s.enemies))
+
+defn walk-end(s call):
+  told =::
+    cell:: vector(s.px s.py)
+    arrived:: vector(s.px s.py) == call.args.cell
+    level:: s.level
+    hp:: s.hp
+    log:: s.log
+  assoc: dissoc(s "walk") "answer" agent-answer(call told)
 
 defn take-turn(s dir):
   x =: s.px + dir.0

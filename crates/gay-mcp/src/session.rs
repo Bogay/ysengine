@@ -1,6 +1,7 @@
 //! One session: a running game, the inputs it got and its checkpoints. The tools act on it one at a
 //! time. The inputs are kept here, not in the game's process, so they survive its crash.
 
+use crate::game_tools::GameTools;
 use crate::tools::{self, MAX_TICKS, Tool};
 use crate::{Host, Link};
 use serde_json::{Map, Value, json};
@@ -9,6 +10,8 @@ use std::path::{Component, Path};
 
 /// Updates sent to the game at a time: between two lots a cancelled call stops.
 const LOT: usize = 30;
+
+const QUIT: &str = "the game has quit: `restart` it or load a checkpoint";
 
 /// What a tool gives back.
 #[derive(Debug)]
@@ -53,6 +56,16 @@ pub struct Session {
     next_id: u64,
     tick: u64,
     tools: Vec<Tool>,
+    /// The game's own tools, as its config says now.
+    game: GameTools,
+    /// The calls of them so far, which number them.
+    calls: u64,
+    /// The message that stops a call which an error cut short: the game hears it when it goes on.
+    cut: Option<Value>,
+    /// What a look at the files brought (`reloaded`, `restarted`, `notes`), for the next answer.
+    news: Map<String, Value>,
+    /// The game's tools are not those of the last answer.
+    changed: bool,
     /// What the game says of itself at the start (its title, size, keys).
     about: Value,
 }
@@ -74,6 +87,11 @@ impl Session {
             next_id: 0,
             tick: 0,
             tools: tools::list(read_only),
+            game: GameTools::default(),
+            calls: 0,
+            cut: None,
+            news: Map::new(),
+            changed: false,
             about: Value::Null,
         };
         s.start();
@@ -82,6 +100,24 @@ impl Session {
 
     pub fn about(&self) -> &Value {
         &self.about
+    }
+
+    /// The game's own tools and what it says to agents.
+    pub fn game(&self) -> &GameTools {
+        &self.game
+    }
+
+    pub fn tools(&self) -> impl Iterator<Item = &Tool> {
+        self.tools.iter().chain(self.game.tools.iter().map(|t| &t.tool))
+    }
+
+    /// Did the game's tools change since this was last asked?
+    pub fn tools_changed(&mut self) -> bool {
+        std::mem::take(&mut self.changed)
+    }
+
+    pub fn dir(&self) -> &Path {
+        self.host.dir()
     }
 
     /// Start the game anew, forgetting everything of the one before.
@@ -106,7 +142,7 @@ impl Session {
         self.inputs.clear();
         self.marks.clear();
         self.checkpoints.clear();
-        (self.failed, self.unfelt, self.quit) = (None, None, false);
+        (self.failed, self.unfelt, self.cut, self.quit) = (None, None, None, false);
     }
 
     /// One request to the game. A dead process is gone for good: the session keeps its inputs.
@@ -127,6 +163,11 @@ impl Session {
     fn heard(&mut self, reply: Value) -> Value {
         if reply["restarted"] == true {
             self.forget();
+        }
+        if let Some(a) = reply.get("agent") {
+            let game = GameTools::read(a);
+            self.changed |= game != self.game;
+            self.game = game;
         }
         let error = reply["error"].as_str().map(str::to_string);
         if self.failed.is_some() && error.is_none() {
@@ -153,8 +194,16 @@ impl Session {
     /// While the game stands on an error: are its files fixed? Then the input that failed is gone,
     /// and what is held is what was before it.
     fn look_again(&mut self) -> Result<(), String> {
-        if self.failed.is_some() {
-            self.ask(&json!({"op": "about"}))?;
+        if self.failed.is_some() { self.look() } else { Ok(()) }
+    }
+
+    /// Take in changed files, and keep what that brought for the next answer.
+    fn look(&mut self) -> Result<(), String> {
+        let reply = self.ask(&json!({"op": "about"}))?;
+        for k in ["reloaded", "restarted", "notes"] {
+            if let Some(v) = reply.get(k) {
+                self.news.insert(k.into(), v.clone());
+            }
         }
         Ok(())
     }
@@ -167,6 +216,9 @@ impl Session {
 
     /// Call a tool. An error is about the call itself; a game's own error is in the answer.
     pub fn call(&mut self, name: &str, args: &Map<String, Value>, cancelled: &dyn Fn() -> bool) -> Result<Answer, String> {
+        if self.game.tools.iter().any(|t| t.tool.name == name) {
+            return self.game_call(name, args, cancelled);
+        }
         let Some(tool) = self.tools.iter().find(|t| t.name == name) else {
             return Err(format!("there is no tool \"{name}\""));
         };
@@ -205,7 +257,7 @@ impl Session {
     }
 
     /// The part of a reply every answer has, and `more` of its keys.
-    fn answer(&self, reply: &Value, more: &[&str]) -> Result<Answer, String> {
+    fn answer(&mut self, reply: &Value, more: &[&str]) -> Result<Answer, String> {
         if let Some(p) = reply["problem"].as_str() {
             return Err(p.to_string());
         }
@@ -213,6 +265,12 @@ impl Session {
         for k in ["error", "logs", "notes", "reloaded", "restarted", "wake-in"].iter().chain(more) {
             if let Some(v) = reply.get(*k) {
                 data[*k] = v.clone();
+            }
+        }
+        for (k, v) in std::mem::take(&mut self.news) {
+            match (data[&k].as_array_mut(), v) {
+                (Some(all), Value::Array(first)) => drop(all.splice(0..0, first)),
+                (_, v) => data[&k] = v,
             }
         }
         if self.quit {
@@ -223,53 +281,13 @@ impl Session {
 
     fn step(&mut self, args: &Map<String, Value>, cancelled: &dyn Fn() -> bool) -> Result<Answer, String> {
         if self.quit {
-            return Err("the game has quit: `restart` it or load a checkpoint".into());
+            return Err(QUIT.into());
         }
         self.look_again()?;
         let hands = self.hands.clone();
         let ticks = args.get("ticks").and_then(Value::as_u64).unwrap_or(1).min(MAX_TICKS) as usize;
         let (first, rest) = self.press(args);
-        let mut said = json!({"logs": [], "notes": []});
-        // `ran` counts the inputs sent, `updates` also the ones the game asked for itself.
-        let (mut ran, mut updates) = (0, 0);
-        while ran < ticks && !cancelled() {
-            let n = (ticks - ran).min(LOT);
-            let mut inputs = vec![rest.clone(); n];
-            if ran == 0 {
-                inputs[0] = first.clone();
-            }
-            let before = self.inputs.len();
-            let sent = json!({"op": "step", "inputs": inputs, "hash": ran + n == ticks});
-            let r = match self.ask(&sent) {
-                Ok(r) => r,
-                Err(e) => {
-                    // What was sent brought it down: a recording of it does so again.
-                    if self.inputs.len() == before {
-                        self.inputs.extend(inputs);
-                    }
-                    return Err(e);
-                }
-            };
-            if let Some(p) = r["problem"].as_str() {
-                return Err(p.to_string());
-            }
-            for k in ["logs", "notes"] {
-                if let (Some(all), Some(new)) = (said[k].as_array_mut(), r[k].as_array()) {
-                    all.extend(new.iter().cloned());
-                }
-            }
-            for k in ["reloaded", "restarted", "wake-in", "error"] {
-                if let Some(v) = r.get(k) {
-                    said[k] = v.clone();
-                }
-            }
-            // An `update-again` makes a turn-based game run more updates than inputs it was sent.
-            ran += r["done"].as_u64().unwrap_or(0) as usize;
-            updates += r["ran"].as_array().map_or(0, Vec::len);
-            if r.get("error").is_some() || self.quit {
-                break;
-            }
-        }
+        let (mut said, ran, updates) = self.run(first, &rest, ticks, None, cancelled)?;
         if ran == 0 {
             // Nothing saw the keys go down, so they still have to.
             self.hands = hands;
@@ -288,12 +306,121 @@ impl Session {
             }
             said["png"] = r["png"].clone();
         }
-        for k in ["logs", "notes"] {
-            if said[k].as_array().is_some_and(Vec::is_empty) {
-                said.as_object_mut().map(|m| m.remove(k));
+        drop_empty(&mut said);
+        self.answer(&said, &["ran", "values"])
+    }
+
+    /// Run updates, the first on `first` and the others on `rest`, until the game answers the call
+    /// `until`, if there is one. Gives what the game said, how many of the inputs sent ran, and how
+    /// many updates that were with the ones the game asked for itself.
+    fn run(&mut self, mut first: Value, rest: &Value, ticks: usize, until: Option<u64>, cancelled: &dyn Fn() -> bool) -> Result<(Value, usize, usize), String> {
+        let cut = self.cut.take();
+        if let Some(stop) = &cut {
+            let messages = first["from-host"].as_array().cloned().unwrap_or_default();
+            first["from-host"] = [stop.clone()].into_iter().chain(messages).collect();
+        }
+        let mut said = json!({"logs": [], "notes": []});
+        let (mut ran, mut updates) = (0, 0);
+        while ran < ticks && !cancelled() {
+            let n = (ticks - ran).min(LOT);
+            let mut inputs = vec![rest.clone(); n];
+            if ran == 0 {
+                inputs[0] = first.clone();
+            }
+            let before = self.inputs.len();
+            let sent = json!({"op": "step", "inputs": inputs, "until": until, "hash": until.is_some() || ran + n == ticks});
+            let r = match self.ask(&sent) {
+                Ok(r) => r,
+                Err(e) => {
+                    // What was sent brought it down: a recording of it does so again.
+                    if self.inputs.len() == before {
+                        self.inputs.extend(inputs);
+                    }
+                    return Err(e);
+                }
+            };
+            if let Some(p) = r["problem"].as_str() {
+                return Err(p.to_string());
+            }
+            for k in ["logs", "notes"] {
+                if let (Some(all), Some(new)) = (said[k].as_array_mut(), r[k].as_array()) {
+                    all.extend(new.iter().cloned());
+                }
+            }
+            for k in ["reloaded", "restarted", "wake-in", "error", "answer"] {
+                if let Some(v) = r.get(k) {
+                    said[k] = v.clone();
+                }
+            }
+            // An `update-again` makes a turn-based game run more updates than inputs it was sent.
+            ran += r["done"].as_u64().unwrap_or(0) as usize;
+            updates += r["ran"].as_array().map_or(0, Vec::len);
+            if r.get("error").is_some() || r.get("answer").is_some() || self.quit {
+                break;
             }
         }
-        self.answer(&said, &["ran", "values"])
+        if ran == 0 {
+            self.cut = cut;
+        }
+        Ok((said, ran, updates))
+    }
+
+    /// Call one of the game's own tools: the call comes in the next update's `from-host`, and the
+    /// game runs until it answers. One that takes too long, or that the agent gives up on, gets
+    /// one more update to stop in.
+    fn game_call(&mut self, name: &str, args: &Map<String, Value>, cancelled: &dyn Fn() -> bool) -> Result<Answer, String> {
+        if self.quit {
+            return Err(QUIT.into());
+        }
+        // Files changed since? The tool may be another now, or gone.
+        self.look()?;
+        let Some(tool) = self.game.tools.iter().find(|t| t.tool.name == name) else {
+            return Err(format!("the game has no tool \"{name}\" any more"));
+        };
+        let (args, ticks) = (tool.args(args)?, tool.ticks);
+        self.calls += 1;
+        let id = self.calls;
+        let rest = self.holding();
+        let with = |message: &Value| {
+            let mut i = rest.clone();
+            i["from-host"] = json!([message]);
+            i
+        };
+        let stop = json!({"agent": {"id": id, "name": name, "stop": true}});
+        let (mut said, mut ran, _) = self.run(with(&json!({"agent": {"id": id, "name": name, "args": args}})), &rest, ticks, Some(id), cancelled)?;
+        let gave_up = said.get("answer").is_none() && said.get("error").is_none() && !self.quit;
+        if gave_up {
+            let (more, n, _) = self.run(with(&stop), &rest, 1, Some(id), &|| false)?;
+            for (k, v) in more.as_object().into_iter().flatten() {
+                match (said[k].as_array_mut(), v.as_array()) {
+                    (Some(all), Some(new)) => all.extend(new.iter().cloned()),
+                    _ => said[k] = v.clone(),
+                }
+            }
+            ran += n;
+        }
+        if ran > 0 && self.failed.is_some() {
+            self.cut = Some(stop);
+        }
+        if let Some(e) = said["answer"]["error"].as_str() {
+            return Err(e.to_string());
+        }
+        match said["answer"].get("value") {
+            Some(v) => said["value"] = v.clone(),
+            None if said.get("error").is_none() && !self.quit => {
+                return Err(format!("{name} did not answer in {ran} updates{}. The game was told to stop it.", if cancelled() { ", when the call was cancelled" } else { "" }));
+            }
+            None => {}
+        }
+        said["ran"] = json!(ran);
+        drop_empty(&mut said);
+        self.answer(&said, &["ran", "value"])
+    }
+
+    /// The input of an update in which nothing changes: what is held stays held.
+    fn holding(&self) -> Value {
+        let keys: Map<String, Value> = self.hands.keys.iter().map(|k| (k.clone(), json!(true))).collect();
+        json!({"keys": keys, "mouse": {"x": number(self.hands.mouse.0), "y": number(self.hands.mouse.1), "down": self.hands.keys.contains("mouse-left")}})
     }
 
     /// The input of a step's first update and of the others: a key named here and not before is
@@ -304,8 +431,8 @@ impl Session {
         let at = args.get("mouse").and_then(Value::as_array).and_then(|m| Some((m.first()?.as_f64()?, m.get(1)?.as_f64()?))).unwrap_or(was.mouse);
         let set = |keys: &mut dyn Iterator<Item = &String>| Value::Object(keys.map(|k| (k.clone(), json!(true))).collect());
         let left = |s: &BTreeSet<String>| s.contains("mouse-left");
-        let held = set(&mut keys.iter());
-        let rest = json!({"keys": held, "mouse": {"x": number(at.0), "y": number(at.1), "down": left(&keys)}});
+        self.hands = Hands { keys: keys.clone(), mouse: at };
+        let rest = self.holding();
         let mut first = rest.clone();
         first["pressed"] = set(&mut keys.difference(&was.keys));
         first["released"] = set(&mut was.keys.difference(&keys));
@@ -325,7 +452,6 @@ impl Session {
         for (k, v) in args.get("input").and_then(Value::as_object).into_iter().flatten() {
             first[k] = v.clone();
         }
-        self.hands = Hands { keys, mouse: at };
         (first, rest)
     }
 
@@ -358,7 +484,7 @@ impl Session {
                     self.marks.truncate(marks);
                     // The ones saved after it are on a path that is no longer taken.
                     self.checkpoints.retain(|_, c| c.updates <= updates);
-                    (self.hands, self.failed, self.unfelt, self.quit) = (hands, None, None, false);
+                    (self.hands, self.failed, self.unfelt, self.cut, self.quit) = (hands, None, None, None, false);
                 }
                 r
             }
@@ -445,6 +571,13 @@ impl Session {
             return Err(format!("{}the last update does not stop with the session's error: {e}", differs.map(|d| d + " And ").unwrap_or_default()));
         }
         differs.map_or(Ok(()), Err)
+    }
+}
+
+/// Leave out the logs and notes when there are none.
+fn drop_empty(said: &mut Value) {
+    if let Some(m) = said.as_object_mut() {
+        m.retain(|k, v| !(["logs", "notes"].contains(&k.as_str()) && v.as_array().is_some_and(Vec::is_empty)));
     }
 }
 

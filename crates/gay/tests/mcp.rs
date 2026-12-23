@@ -37,12 +37,16 @@ fn game(name: &str, speed: &str) -> PathBuf {
     dir
 }
 
-/// Write the game, `speed` pixels an update, with a time of its own: a file system can keep whole
+/// Write the game, `speed` pixels an update. [`put`] gives the file a time of its own: a file system can keep whole
 /// seconds, and the reload goes by the time.
 fn write(dir: &Path, speed: &str) {
+    put(dir, &GAME.replace("SPEED", speed));
+}
+
+fn put(dir: &Path, text: &str) {
     static LATER: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
     let path = dir.join("main.ys");
-    std::fs::write(&path, GAME.replace("SPEED", speed)).unwrap();
+    std::fs::write(&path, text).unwrap();
     let after = std::time::Duration::from_secs(2 * LATER.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
     std::fs::File::options().write(true).open(&path).unwrap().set_modified(std::time::SystemTime::now() + after).unwrap();
 }
@@ -52,12 +56,14 @@ struct Client {
     to: Option<ChildStdin>,
     from: BufReader<ChildStdout>,
     n: u64,
+    /// The notifications that came.
+    heard: Vec<Value>,
 }
 
 impl Client {
     fn start(dir: &Path, more: &[&str]) -> Client {
         let mut child = Command::new(env!("CARGO_BIN_EXE_gay")).arg("mcp").arg(dir).args(more).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().unwrap();
-        Client { to: child.stdin.take(), from: BufReader::new(child.stdout.take().unwrap()), child, n: 0 }
+        Client { to: child.stdin.take(), from: BufReader::new(child.stdout.take().unwrap()), child, n: 0, heard: Vec::new() }
     }
 
     /// A client of the revision before 2026-07-28, which begins with a handshake.
@@ -85,6 +91,7 @@ impl Client {
             if v["id"] == self.n {
                 return v;
             }
+            self.heard.push(v);
         }
     }
 
@@ -198,7 +205,7 @@ fn it_goes_on_after_errors_edits_and_a_crash() {
     // Changed files let it go on from before the update that failed, with the state it had.
     write(&dir, "3");
     let r = c.call("step", json!({"keys": ["right"], "paths": {"x": "x", "presses": "presses"}}));
-    assert_eq!((&r["reloaded"], &r["updates"], &r["values"]), (&Value::Null, &json!(6), &json!({"x": 23, "presses": 1})), "{r}");
+    assert_eq!((&r["reloaded"], &r["updates"], &r["values"]), (&json!(true), &json!(6), &json!({"x": 23, "presses": 1})), "{r}");
 
     // A recording made first thing after the fix has no trace of the error.
     c.call("restart", json!({}));
@@ -275,6 +282,108 @@ fn a_client_without_a_handshake_reads_only() {
     assert!(!r["result"]["tools"].as_array().unwrap().iter().any(|t| t["name"] == "eval"), "{r}");
     let r = c.ask("tools/call", json!({"name": "step", "arguments": {"ticks": 2}, "_meta": meta}));
     assert_eq!(r["result"]["structuredContent"]["updates"], 2, "{r}");
+    drop(c);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A game with tools of its own (the `agent` package) and a skill.
+const TOOLS: &str = "!ys-0
+defn config()::
+  title: Lift
+  requires: [agent]
+  plugins:
+    agent:
+      guide: The lift has nine floors.
+      tools:
+        ride: {about: Ride to a floor., params: {floor: {type: int, min: 0, max: 9}}, returns: int, ticks: 40}
+        step: {about: A name that is taken.}
+
+defn init(env): hash-map(\"floor\" 0 \"stops\" 0)
+
+defn update(s in):
+  call =: agent-call(in \"ride\") || s.call
+  cond:
+    nil?(call): s
+    agent-stopped?(in call): merge(s {\"call\" nil \"stops\" (s.stops + 1)})
+    call.args.floor == 9: assoc(s \"call\" call)
+    call.args.floor == 0: fx(s agent-refuse(call \"it is closed\"))
+    s.floor < call.args.floor: merge(s {\"call\" call \"floor\" (s.floor + 1)})
+    else: fx(assoc(s \"call\" nil) agent-answer(call s.floor))
+
+defn view(s): vector()
+";
+
+#[test]
+fn a_game_brings_its_own_tools_and_skills() {
+    let dir = game("tools", "2");
+    put(&dir, TOOLS);
+    std::fs::create_dir_all(dir.join("skills/top-floor")).unwrap();
+    std::fs::write(dir.join("skills/top-floor/SKILL.md"), "---\nname: top-floor\ndescription: Look at the top.\n---\nRide to 8.\n").unwrap();
+    let (mut c, said) = Client::greeted(&dir, &[]);
+    for part in ["The lift has nine floors.", "Its own tool ride: Ride to a floor.", "tool step is left out: gay mcp has a tool of this name", "Skill top-floor (skill://top-floor/SKILL.md): Look at the top."] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    let ride = |c: &mut Client| c.ask("tools/list", json!({}))["result"]["tools"].as_array().unwrap().iter().find(|t| t["name"] == "ride").cloned();
+    let t = ride(&mut c).unwrap();
+    assert_eq!(t["inputSchema"]["properties"]["floor"], json!({"type": "integer", "minimum": 0, "maximum": 9}));
+    assert_eq!(t["outputSchema"]["properties"]["value"], json!({"type": "integer"}));
+
+    // It runs until the game answers, and what is held stays held.
+    c.call("step", json!({"keys": ["a"]}));
+    let r = c.call("ride", json!({"floor": 3}));
+    assert_eq!((&r["value"], &r["ran"], &r["updates"]), (&json!(3), &json!(4), &json!(5)), "{r}");
+    assert!(c.refused("ride", json!({"floor": 0})).contains("it is closed"));
+    assert!(c.refused("ride", json!({"floor": 10})).contains("ride: floor"));
+    let why = c.refused("ride", json!({"floor": 9}));
+    assert!(why.contains("did not answer in 41 updates"), "{why}");
+    assert_eq!(c.call("state", json!({"paths": {"stops": "stops", "call": "call"}}))["state"], json!({"stops": 1, "call": null}));
+    let r = c.call("recording", json!({"out": "rides.jsonl"}));
+    assert_eq!((&r["same"], &r["updates"]), (&json!(true), &json!(47)), "{r}");
+
+    // A changed config changes the tools, which the agent hears of in the reply and by itself.
+    put(&dir, &TOOLS.replace("Ride to a floor.", "Take the lift.").replace("ticks: 40", "ticks: 9"));
+    let r = c.call("step", json!({}));
+    assert!(r["notes"][0].as_str().unwrap().contains("own tools are now ride"), "{r}");
+    assert_eq!(ride(&mut c).unwrap()["description"], "Take the lift.");
+    assert!(c.heard.iter().any(|n| n["method"] == "notifications/tools/list_changed"), "{:?}", c.heard);
+
+    // An empty list is a value too, and one given while the game quits arrives.
+    put(&dir, &TOOLS.replace("agent-answer(call s.floor)", "agent-answer(call vector()) {\"quit\" true}").replace("returns: int, ", ""));
+    let r = c.call("ride", json!({"floor": 1}));
+    assert_eq!((&r["value"], &r["quit"], &r["reloaded"]), (&json!([]), &json!(true), &json!(true)), "{r}");
+
+    // An error cuts a call short: once the game goes on, it is told to stop it.
+    put(&dir, &TOOLS.replace("nil?(call): s\n", "nil?(call): s\n    (s.floor == 2): nth([] 1)\n"));
+    c.call("restart", json!({}));
+    let r = c.call("ride", json!({"floor": 5}));
+    assert!(r["error"].as_str().unwrap().contains("out of bounds") && r["value"].is_null(), "{r}");
+    assert_eq!(c.call("ride", json!({"floor": 5}))["ran"], 0);
+    put(&dir, TOOLS);
+    let r = c.call("step", json!({"ticks": 9, "paths": {"floor": "floor", "stops": "stops"}}));
+    assert_eq!((&r["values"], &r["reloaded"]), (&json!({"floor": 2, "stops": 1}), &json!(true)), "{r}");
+    assert_eq!(c.call("recording", json!({"out": "rides.jsonl"}))["same"], true);
+    put(&dir, &TOOLS.replace("Ride to a floor.", "Take the lift."));
+
+    let uri = json!({"uri": "skill://top-floor/SKILL.md"});
+    let skills = c.ask("skills/list", json!({}))["result"]["skills"].clone();
+    let names: Vec<&str> = skills.as_array().unwrap().iter().map(|k| k["frontmatter"]["name"].as_str().unwrap()).collect();
+    assert_eq!(names, ["play-testing", "top-floor"]);
+    assert_eq!(c.ask("skills/get", uri.clone())["result"]["skill"], skills[1]);
+    assert!(c.ask("resources/read", uri)["result"]["contents"][0]["text"].as_str().unwrap().ends_with("Ride to 8.\n"));
+    assert!(c.ask("resources/read", json!({"uri": "skill://top-floor/../../main.ys"})).get("error").is_some());
+    drop(c);
+
+    // Without a handshake a client listens for changed tools.
+    let mut c = Client::start(&dir, &[]);
+    let meta = json!({"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "1"}, "io.modelcontextprotocol/clientCapabilities": {}});
+    c.send(&json!({"jsonrpc": "2.0", "id": "ear", "method": "subscriptions/listen", "params": {"notifications": {"toolsListChanged": true}, "_meta": meta}}));
+    c.ask("tools/list", json!({"_meta": meta}));
+    put(&dir, TOOLS);
+    c.ask("tools/call", json!({"name": "step", "arguments": {}, "_meta": meta}));
+    let r = c.ask("tools/list", json!({"_meta": meta}));
+    assert!(r["result"]["tools"].as_array().unwrap().iter().any(|t| t["description"] == "Ride to a floor."), "{r}");
+    assert!(c.heard.iter().any(|n| n["method"] == "notifications/tools/list_changed"), "{:?}", c.heard);
+    assert_eq!(c.ask("skills/list", json!({"_meta": meta}))["result"]["ttlMs"], 0);
     drop(c);
     let _ = std::fs::remove_dir_all(&dir);
 }

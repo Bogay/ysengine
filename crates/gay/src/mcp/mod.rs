@@ -37,5 +37,5 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     let args = vec!["mcp".to_string(), "--game".into(), dir.display().to_string()];
     let host = gay_mcp::child::Processes { program: std::env::current_exe().context("finding this program")?, args, live, dir };
     let session = gay_mcp::session::Session::new(Box::new(host), seed, read_only);
-    gay_mcp::server::serve(session, read_only).context("serving MCP")
+    gay_mcp::server::serve(session).context("serving MCP")
 }

@@ -1,0 +1,32 @@
+!ys-0
+
+# agent: a game's own tools for the agents that play it (docs/plugins/agent.md).
+#
+# `gay mcp` reads the tools from config's `plugins: agent:` and offers them
+# beside its own. A call comes as a message in one update's `from-host`:
+#   {"agent" {"id" 3 "name" "go-to" "args" {"x" 4}}}
+# the game answers with a to-host effect, in that update or a later one:
+#   {"agent" {"id" 3 "value" {"x" 4}}}  or  {"agent" {"id" 3 "error" "a wall"}}
+# and hears {"agent" {"id" 3 "name" "go-to" "stop" true}} when nobody waits
+# for the answer any more. Without an agent none of these come.
+
+defn agent-impl-heard(in): keep(\(when(map?(_) get(_ "agent"))) get(in "from-host" []))
+
+# The call of the tool `name` that came in this update, {"id" "name" "args"},
+# or nil. Without a name, a call of any tool.
+defn agent-call:
+  (in): first(remove(\(get(_ "stop")) agent-impl-heard(in)))
+  (in name):
+    call =: agent-call(in)
+    =>: when((get(call "name") == name) call)
+
+# Was `call` given up in this update? Then stop what it started; an answer
+# in this update still arrives.
+defn agent-stopped?(in call):
+  boolean: some(\(get(_ "stop") && (get(_ "id") == get(call "id"))) agent-impl-heard(in))
+
+# The effect that answers `call` with a value (what the tool gives back).
+defn agent-answer(call value): to-host({"agent" {"id" get(call "id") "value" value}})
+
+# The effect that refuses `call`, saying why: the agent gets it as an error.
+defn agent-refuse(call why): to-host({"agent" {"id" get(call "id") "error" str(why)}})

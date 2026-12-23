@@ -64,6 +64,45 @@ on the game's current files and compares the state on the way:
 Loading a checkpoint takes the recording back to that point too, so it always holds one path that
 can be played.
 
+## Tools of the game's own
+
+Walking across a map key by key takes an agent many calls. A game can offer it a tool for that:
+`requires: [agent]`, the tool's name and parameters in `config()`, and an answer from `update` when the
+hero is there. The [agent](plugins/agent.md) package has the details, and `examples/games/delve` has a
+`go-to`. The tools are listed after those below and work with checkpoints and recordings too.
+
+## Skills
+
+A skill is a procedure an agent reads when a task needs it: how to test the levels, what a good
+performance run looks like. Each folder in the game's `skills/` with a `SKILL.md` is one:
+
+```text
+skills/check-levels/SKILL.md
+```
+
+```markdown
+---
+name: check-levels
+description: Check that every level can be finished. Use it after a change to the levels.
+---
+
+For each seed from 1 to 3: `restart` with it, then `go-to` the stairs. ...
+```
+
+The name is the folder's name in lower case letters, digits and `-`. The description is all the agent
+sees until it loads the skill, so say in it when to use it. More files in the folder are read when
+`SKILL.md` names them. The format is that of [Agent Skills](https://agentskills.io/specification), so
+the same folder also works in an agent's own skills folder.
+
+`gay mcp` brings one of its own, `play-testing`: how to explore a game, try things from a checkpoint
+and turn a bug into a recording. A game's skill of that name replaces it.
+
+Skills go out over the protocol's [skills extension](https://modelcontextprotocol.io/extensions/skills/overview).
+In Claude Code (2.1.331 or later) `/ledge:play-testing` runs one of the server named `ledge`, and Claude
+Code asks before it loads a skill and again when the skill has changed. A client without the extension
+gets the skills' names in the server's instructions and can read them as resources. List `skills/` in
+[`bundle.ignore`](sharing.md), so players don't get them.
+
 ## Agents that call tools from code
 
 Some agents write a program that calls the tools ("code mode"), which suits a game: a loop loads a
@@ -111,6 +150,6 @@ the engine's `notes` since the last reply.
 
 ## Tests
 
-`crates/gay/tests/mcp.rs` plays a small game through both the 2026-07-28 revision of the protocol
-and the older ones with a handshake. The tools are in `crates/gay-mcp/`, the game's side in
-`crates/gay/src/mcp/`.
+`crates/gay/tests/mcp.rs` plays two small games through both the 2026-07-28 revision of the protocol
+and the older ones with a handshake. The tools are in `crates/gay-mcp/`, with the engine's skill in
+`crates/gay-mcp/skills/`, and the game's side is in `crates/gay/src/mcp/`.

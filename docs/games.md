@@ -4,7 +4,8 @@
   (M turns the music off, V lowers the volume; both are saved). Levels are written as YAML text blocks.
   `config()` sets `tick-rate: 0`, so `update` runs once per key press.
   `examples/games/delve/demo.jsonl` is a recorded playthrough:
-  `gay replay examples/games/delve examples/games/delve/demo.jsonl`.
+  `gay replay examples/games/delve examples/games/delve/demo.jsonl`. An AI agent can play it with
+  [`gay mcp`](mcp.md): it has a `go-to` tool ([agent](plugins/agent.md)) and a skill for checking levels.
 - **`examples/games/pong`**: real-time at 60 ticks/s, with a computer-controlled opponent, or a second
   player online (`--net`). Its sounds pan to the side they come from.
 - **`examples/games/sprites`**: a sprite sheet with named regions, a run animation, flipping and a

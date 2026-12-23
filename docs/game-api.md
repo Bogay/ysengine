@@ -51,6 +51,7 @@ adventure stories built and verified by avgc from `story/*.ir.json`, [template](
 fills text with data from `{{ }}` templates, [html](plugins/html.md) writes HTML as YAML data,
 Pug-style (both also in gay-server apps), [anim-graph](plugins/anim-graph.md) runs animation state
 machines written as data, with crossfades, for mesh, timeline and frame clips,
+[agent](plugins/agent.md) offers the AI agents that play a game tools of its own,
 [gesture](plugins/gesture.md) names the shape of a stroke drawn with the mouse or a finger (circle,
 star, zigzag, or shapes of your own), and [sdf](plugins/sdf.md) draws 2D shapes kept as data (signed
 distance fields, smoothly joined) and measures them for hit tests, and [pixel](plugins/pixel.md) is

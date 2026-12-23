@@ -1,0 +1,20 @@
+!ys-0
+
+# The agent package: which message is a call, a stop or neither, and the answers.
+
+defn heard(& msgs): hash-map("from-host" vec(msgs))
+go =:: {"id": 3, "name": "go-to", "args": {"x": 4}}
+called =: heard("hello" {"level" 2} {"agent" go})
+stopped =: heard(hash-map("agent" {"id" 3 "name" "go-to" "stop" true}))
+
+=>: check(
+  expect("a call by its name" agent-call(called "go-to") go)
+  expect("any call" agent-call(called) go)
+  expect("another tool's call" agent-call(called "build") nil)
+  expect("no messages" agent-call({} "go-to") nil)
+  expect("a stop is no call" agent-call(stopped "go-to") nil)
+  expect("the call is given up" agent-stopped?(stopped go) true)
+  expect("another call is not" agent-stopped?(stopped {"id" 2}) false)
+  expect("nothing is given up" agent-stopped?(called go) false)
+  expect("an answer" agent-answer(go {"x" 4}) {"to-host" {"agent" {"id" 3 "value" {"x" 4}}}})
+  expect("a refusal" agent-refuse(go "a wall") {"to-host" {"agent" {"id" 3 "error" "a wall"}}}))
