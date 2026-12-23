@@ -40,6 +40,7 @@
 //! it, `--remote` and the listen effect say so (src/remote/off.rs). A bundled
 //! game takes no command line, so it never links.
 
+pub(crate) mod client;
 mod serve;
 pub(crate) use serve::{answer, reply, Ask};
 #[cfg(feature = "remote")]

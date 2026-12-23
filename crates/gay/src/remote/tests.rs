@@ -248,6 +248,65 @@ fn a_step_runs_on_the_input_it_sends() {
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
 }
 
+/// A script's `remote` asks (src/remote/client.rs): it listens, a game links,
+/// and each request waits for its own reply.
+#[test]
+fn a_script_plays_a_linked_game() {
+    use super::client::script_ask;
+    let ask = |body: Value| script_ask("remote", &body).expect("a remote ask");
+    assert!(script_ask("file", &json!({})).is_none(), "other asks are not its own");
+    assert!(ask(json!({"op": "ask", "req": {"op": "poll"}})).unwrap_err().contains("remote-listen first"));
+    let (mut game, dir) = counter("script");
+    let s = ask(json!({"op": "listen", "port": 0})).unwrap();
+    let url = s["urls"].as_array().and_then(|u| u.last()).and_then(Value::as_str).unwrap().to_string();
+    assert!(s["qr"].is_null() && s["linked"] == false, "{s}");
+    // Nothing linked yet: an ask waits its timeout, then says so.
+    assert!(ask(json!({"op": "ask", "req": {"op": "poll"}, "timeout": 0.2})).unwrap_err().contains("no game linked"));
+    assert!(ask(json!({"op": "ask", "req": 3})).unwrap_err().contains("a request is a map"));
+
+    // The script asks from its own thread while the game answers here.
+    let script = std::thread::spawn(move || {
+        let ask = |body: Value| script_ask("remote", &body).expect("a remote ask");
+        let paused = ask(json!({"op": "ask", "req": {"op": "pause"}})).unwrap();
+        let stepped = ask(json!({"op": "ask", "req": {"op": "step", "inputs": [{}, {}, {}]}})).unwrap();
+        let state = ask(json!({"op": "ask", "req": {"op": "state"}})).unwrap();
+        let linked = ask(json!({"op": "status"})).unwrap();
+        (paused, stepped, state, linked)
+    });
+    let mut r = Remote::connect(&url).unwrap();
+    let mut frames = Default::default();
+    let t = Instant::now();
+    while !script.is_finished() && t.elapsed() < Duration::from_secs(20) {
+        for req in r.poll() {
+            let extra = match answer(&mut game, &mut frames, &mut r, &req) {
+                Ask::Reply(x) => x,
+                Ask::StepOn(inputs) => {
+                    inputs.iter().for_each(|i| drop(game.update(i)));
+                    Default::default()
+                }
+                other => panic!("{other:?}"),
+            };
+            let playing = !r.held();
+            let reply = reply(&game, &mut r, playing, extra);
+            r.reply(reply);
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let (paused, stepped, state, linked) = script.join().unwrap();
+    assert_eq!((paused["playing"].as_bool(), paused["title"].as_str()), (Some(false), Some("Counter")), "{paused}");
+    assert_eq!(stepped["tick"].as_u64(), paused["tick"].as_u64().map(|t| t + 3), "{stepped}");
+    assert_eq!(state["state"]["n"], stepped["tick"], "each reply is its own request's: {state}");
+    assert_eq!(linked["linked"], true);
+
+    // The game goes away: the next ask says the link ended.
+    drop(r);
+    let gone = ask(json!({"op": "ask", "req": {"op": "poll"}, "timeout": 12})).unwrap_err();
+    assert!(gone.contains("the link to the game ended"), "{gone}");
+    assert_eq!(ask(json!({"op": "close"})).unwrap(), Value::Null);
+    assert!(ask(json!({"op": "status"})).is_err());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// With `web`, the listener also answers a browser on its port: the page's
 /// address (and its QR code) is in the status, and only the token's folder
 /// is served.
