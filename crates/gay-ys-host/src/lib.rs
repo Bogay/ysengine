@@ -300,7 +300,12 @@ impl Instance {
     /// Compile and run a single named YS file in the existing runtime, keeping
     /// its source for per-file error snippets.
     pub fn eval_file(&mut self, file: &str, src: &str) -> Result<Json, Error> {
-        self.eval_file_value_within(file, src, EVAL_LIMIT_MS).map(|v| to_json(&v))
+        self.eval_file_within(file, src, EVAL_LIMIT_MS)
+    }
+
+    /// `eval_file` with a time limit of `ms`.
+    pub fn eval_file_within(&mut self, file: &str, src: &str, ms: f64) -> Result<Json, Error> {
+        self.eval_file_value_within(file, src, ms).map(|v| to_json(&v))
     }
 
     /// `eval_file` with a time limit of `ms`, giving the file's last value

@@ -50,6 +50,11 @@ impl Ys {
         self.ysc.eval_file(name, source)
     }
 
+    /// `eval_named` with a time limit of `ms` instead of a load's 20 s.
+    pub fn eval_named_within(&self, name: &str, source: &str, ms: f64) -> Result<Value, YsError> {
+        self.ysc.eval_file_within(name, source, ms)
+    }
+
     /// `eval` for a game step (init, a tick, a redraw). It stops sooner
     /// than a load: an endless loop in update ends after 5 s.
     pub fn eval_step(&self, source: &str) -> Result<Value, YsError> {
