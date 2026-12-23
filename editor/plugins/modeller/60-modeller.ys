@@ -1,7 +1,7 @@
 !ys-0
 
 # ---- modeller: build 3D models of flat faces ----
-# docs/editor.md, "Modelling". The model package's editor (plugins/model/):
+# docs/editor.md, "Modelling". The model plugin's editor (plugins/model/):
 # the view splits, the game above and the model below in a 3D view of its
 # own. The panel names the model, makes a new one (a box), saves it and lists
 # the ones in models/ to open. Save writes models/<name>.yaml and bakes
