@@ -127,7 +127,7 @@ impl<'a> Builder<'a> {
             } else {
                 open_edges(&pts, &mut edges);
             }
-        } else if cmd.get("sprites").is_some() || cmd.get("tilemap").is_some() {
+        } else if ["sprites", "riders", "tilemap"].iter().any(|k| cmd.get(k).is_some()) {
             // Every quad drawn (6 vertices each, already transformed).
             let mut boxes = Vec::new();
             for q in self.verts_since(mark).chunks_exact(6) {
@@ -200,7 +200,7 @@ impl<'a> Builder<'a> {
         Ok(())
     }
 
-    /// `normal: name` on a sprite, sprites or tilemap: assets/name.png, laid
+    /// `normal: name` on a sprite, sprites, riders or tilemap: assets/name.png, laid
     /// out like the command's image (same regions, same tiles), whose
     /// colours are the surface's directions for the lit group's lights
     /// (OpenGL style: red right, green up, blue out of the screen). Outside
@@ -208,8 +208,8 @@ impl<'a> Builder<'a> {
     pub(super) fn normal_map<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<Option<u32>, String> {
         let Some(v) = cmd.get("normal").filter(|v| !v.is_null()) else { return Ok(None) };
         let Some(name) = v.as_str() else { return Err(format!("normal needs an image name, not {}", v.to_json())) };
-        if !["sprite", "sprites", "tilemap"].iter().any(|k| cmd.get(k).is_some()) {
-            return Err(format!("normal: {name} only works on sprite, sprites and tilemap"));
+        if !["sprite", "sprites", "riders", "tilemap"].iter().any(|k| cmd.get(k).is_some()) {
+            return Err(format!("normal: {name} only works on sprite, sprites, riders and tilemap"));
         }
         let scoped = self.sc(name);
         match self.image(&scoped) {
@@ -310,69 +310,6 @@ impl<'a> Builder<'a> {
         self.polygon(&pts, fill, lw, color);
     }
 
-    /// `{sprites: [x y w h ...], sprite: name}`: many copies of one image in
-    /// one command, each placed like a plain `sprite` (no fit, slice or
-    /// repeat), with its own `rots`, `regions` and `colors` when given (else
-    /// the command's `rot`, `region` and `color`). `pivot`, `flip-x`,
-    /// `flip-y` and `filter` are shared.
-    pub(super) fn sprites<'v, N: Node<'v>>(&mut self, cmd: N, list: N, color: [f32; 4], rot: f32) -> Result<(), String> {
-        let a = batch_nums(list, 4, "sprites")?;
-        let n = a.len() / 4;
-        let Some(name) = cmd.get("sprite").and_then(N::as_str) else { return Err("sprites needs sprite: name".into()) };
-        let linear = self.filter(cmd, "sprites")?;
-        let sheet = self.sc(name);
-        let Some((tex, tw, th)) = self.image(&sheet) else {
-            return Err(format!("no sprite {}", asset_file(name, "png")));
-        };
-        let colors = batch_colors(cmd, "sprites")?;
-        let rots = batch_rots(cmd, n, "sprites")?;
-        let mut regions: HashMap<String, Region> = HashMap::new();
-        let mut region_of = |b: &mut Self, r: N| -> Result<Region, String> {
-            let Some(r) = r.as_str() else { return Err(format!("sprites {name}: region {} is not a name", r.to_json())) };
-            if let Some(&reg) = regions.get(r) {
-                return Ok(reg);
-            }
-            let reg = b.textures.region(&sheet, r).map_err(|e| format!("sprites {name}: {e}"))?;
-            regions.insert(r.to_string(), reg);
-            Ok(reg)
-        };
-        let shared = match cmd.get("region").filter(|v| !v.is_null()) {
-            Some(r) => Some(region_of(self, r)?),
-            None => None,
-        };
-        let each: Option<Vec<N>> = match cmd.get("regions").filter(|v| !v.is_null()) {
-            None => None,
-            Some(v) => {
-                let (Some(len), Some(items)) = (v.len(), v.items()) else { return Err("sprites: regions needs a list".into()) };
-                if len != n {
-                    return Err(format!("sprites: {n} items but {len} regions"));
-                }
-                Some(items.collect())
-            }
-        };
-        let flip = |k: &str| cmd.get(k).and_then(N::as_bool).unwrap_or(false);
-        let (fx, fy) = (flip("flip-x"), flip("flip-y"));
-        let pivot = match cmd.get("pivot").filter(|p| !p.is_null()) {
-            Some(p) => match fixed(Some(p)) {
-                Some([px, py]) => Some([px, py]),
-                _ => return Err("sprites pivot needs [px py]".into()),
-            },
-            None => None,
-        };
-        for (i, q) in a.chunks_exact(4).enumerate() {
-            let region = match &each {
-                Some(rs) => Some(region_of(self, rs[i])?),
-                None => shared,
-            };
-            let src = region.map_or([0.0, 0.0, tw, th], |r| r.rect);
-            let pivot = pivot.or(region.and_then(|r| r.pivot));
-            let pts = sprite_corners([q[0], q[1], q[2], q[3]], pivot, fx, fy, rots.as_ref().map_or(rot, |r| r[i]));
-            let c = colors.as_ref().map_or(color, |cs| cs[i]);
-            self.quad_filtered(tex, pts, region_uvs(src, [tw, th], fx, fy), c, linear);
-        }
-        Ok(())
-    }
-
     pub(super) fn shape<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<(), String> {
         let color = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
         let fill = cmd.get("fill").and_then(N::as_bool).unwrap_or(true);
@@ -403,6 +340,8 @@ impl<'a> Builder<'a> {
             }
         } else if let Some(list) = cmd.get("sprites") {
             self.sprites(cmd, list, color, rot)?;
+        } else if let Some(list) = cmd.get("riders") {
+            self.riders(cmd, list, color, rot)?;
         } else if let Some(l) = cmd.get("line").filter(|l| l.is_list()) {
             // (A number is the outline width of a `poly`, below.)
             let Some([x1, y1, x2, y2]) = fixed(Some(l)) else { return Err("line needs [x1 y1 x2 y2]".into()) };

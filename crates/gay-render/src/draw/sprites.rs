@@ -237,7 +237,11 @@ pub(super) fn rotated([x, y, w, h]: [f32; 4], rot: f32) -> [[f32; 2]; 4] {
 /// Corners of a w x h quad whose pivot point (0..1 of its size) sits on
 /// `at`, rotated by `rot` radians around that point.
 pub(super) fn pivoted(at: [f32; 2], [w, h]: [f32; 2], [px, py]: [f32; 2], rot: f32) -> [[f32; 2]; 4] {
-    let (s, c) = rot.sin_cos();
     let (l, t) = (-px * w, -py * h);
+    if rot == 0.0 {
+        let (l, t) = (at[0] + l, at[1] + t);
+        return [[l, t], [l + w, t], [l + w, t + h], [l, t + h]];
+    }
+    let (s, c) = rot.sin_cos();
     [[l, t], [l + w, t], [l + w, t + h], [l, t + h]].map(|[dx, dy]| [at[0] + dx * c - dy * s, at[1] + dx * s + dy * c])
 }

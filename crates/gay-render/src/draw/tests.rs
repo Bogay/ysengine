@@ -1420,3 +1420,58 @@ fn feedback_canvases_are_found_wherever_they_stand() {
     assert!(!has_feedback(&json!({"canvas": "c", "size": [8, 8], "feedback": false, "draw": []})));
     assert!(!has_feedback(&json!({"rect": [0, 0, 1, 1]})));
 }
+
+#[test]
+fn riders_are_sprites_along_a_path() {
+    let verts = |cmds: &[Value]| {
+        let mut t = Sheet;
+        let mut b = Builder::new(&mut t);
+        for c in cmds {
+            b.command(c).unwrap();
+        }
+        b.batches.iter().flat_map(|x| x.verts.iter().map(|v| (v.pos, v.uv, v.color))).collect::<Vec<_>>()
+    };
+    // Two paths. At 25, on the first: one on the first part, one round the
+    // corner, one at its stop, one past the end, and one that hasn't set off.
+    let riders = json!({"riders": [[20, 100, 0, 100, 0, 7, -500, 900, 26, 100], [5, 100]],
+                        "paths": [[10, 10, 30, 10, 30, 50], [[0, 0], [100, 0]]], "speeds": [1, 0.5],
+                        "colors": [["red", "blue", "green", "white", "red"], ["blue"]],
+                        "sprite": "hero", "region": "run-1", "pivot": [0.5, 0.5], "size": 4, "turn": true, "now": 25});
+    let turn = std::f32::consts::FRAC_PI_2;
+    let placed = json!({"sprites": [15, 10, 4, 4, 30, 15, 4, 4, 17, 10, 4, 4, 30, 50, 4, 4, 10, 0, 4, 4], "sprite": "hero", "region": "run-1",
+                        "pivot": [0.5, 0.5], "colors": ["red", "blue", "green", "white", "blue"], "rots": [0, turn, 0, turn, 0]});
+    assert_eq!(verts(&[riders]), verts(&[placed]));
+    // The middle rides unless there is a pivot; each its own region, at the region's size.
+    let own = json!({"riders": [[0, 9, 2, 9]], "paths": [[0, 0, 50, 0]], "sprite": "hero", "regions": [["idle", "run-1"]], "speed": 2, "now": 4});
+    assert_eq!(
+        verts(&[own]),
+        verts(&[
+            json!({"sprite": "hero", "region": "idle", "x": 8, "y": 0, "pivot": [0.5, 0.5]}),
+            json!({"sprite": "hero", "region": "run-1", "x": 4, "y": 0}),
+        ])
+    );
+    // A late start keeps its precision: f32 can't tell these apart.
+    let late = json!({"riders": [[1e9, 100]], "paths": [[0, 0, 100, 0]], "sprite": "hero", "size": 2, "pivot": [0, 0], "now": 1e9 + 3.0});
+    assert_eq!(verts(&[late])[0].0, [3.0, 0.0]);
+    assert_eq!(verts(&[json!({"riders": [[]], "paths": [[]], "sprite": "hero", "now": 0})]), []);
+
+    let mut t = Sheet;
+    let mut b = Builder::new(&mut t);
+    let mut bad = |change: Value| {
+        let mut cmd = json!({"riders": [[0, 1]], "paths": [[0, 0, 1, 1]], "sprite": "hero", "now": 1});
+        for (k, v) in change.as_object().unwrap() {
+            cmd[k] = v.clone();
+        }
+        b.command(&cmd).unwrap_err()
+    };
+    assert!(bad(json!({"now": null})).contains("needs now"));
+    assert!(bad(json!({"now": "x"})).contains("now needs a number"));
+    assert!(bad(json!({"paths": null})).contains("needs paths"));
+    assert!(bad(json!({"paths": []})).contains("1 lists of riders but 0 paths"));
+    assert!(bad(json!({"paths": [[0, 0]]})).contains("two points"));
+    assert!(bad(json!({"riders": [[0]]})).contains("a start and a stop"));
+    assert!(bad(json!({"riders": [3]})).contains("a start and a stop"));
+    assert!(bad(json!({"sprite": null})).contains("riders needs sprite: name"));
+    assert!(bad(json!({"colors": [[]]})).contains("1 riders but 0 colors"));
+    assert!(bad(json!({"regions": [["jump"]]})).contains("no region"));
+}

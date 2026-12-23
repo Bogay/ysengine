@@ -123,7 +123,7 @@ impl<'a> Builder<'a> {
     /// poly's inside too), for picking; empty for anything else.
     pub(super) fn pick_tris<'v, N: Node<'v>>(&self, cmd: N, (nb, nv, _): (usize, usize, usize)) -> Vec<[[f32; 2]; 3]> {
         // The same test as `shape`'s: the first of these keys a command has.
-        let first = ["group", "viewport", "camera3d", "light3d", "mesh", "post", "rect", "circle", "rects", "circles", "sprites", "line", "poly", "polyline", "polylines"]
+        let first = ["group", "viewport", "camera3d", "light3d", "mesh", "post", "rect", "circle", "rects", "circles", "sprites", "riders", "line", "poly", "polyline", "polylines"]
             .into_iter()
             .find(|&k| cmd.get(k).is_some_and(|v| k != "line" || v.is_list()));
         if !matches!(first, Some("poly" | "polyline" | "polylines")) {
