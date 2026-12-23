@@ -199,6 +199,8 @@ input_kinds! {
     TlsPem = "tls-pem",
     /// An app appended to a gay-server binary (`gay-server build`): its files.
     ServerBundle = "server-bundle",
+    /// An app's `.dev.vars`: its settings and secrets while it is developed (crates/gay-formats/src/dev_vars.rs).
+    DevVars = "dev-vars",
 
     // ---- gay script (docs/scripts.md)
     /// A script's `<name>.test.yaml`: command lines, scripted answers, how

@@ -13,6 +13,7 @@ pub mod audio_buses;
 pub mod audio_rules;
 pub mod auth;
 pub mod config_keys;
+pub mod dev_vars;
 pub mod kyaml;
 pub mod load;
 #[cfg(feature = "archive")]

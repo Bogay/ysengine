@@ -17,6 +17,7 @@
 //! fill.
 
 use gay_server_core::secrets::Secrets;
+use gay_server_core::dev_vars::DevVars;
 use serde_json::{Map, Value as Json};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -77,6 +78,19 @@ impl Env {
     /// its `secrets:`. `dir` is `--secrets-dir`.
     pub fn open(env: &[String], secrets: &[String], dir: Option<&Path>) -> Result<Env, String> {
         Env::open_with(env, secrets, dir, &process)
+    }
+
+    /// `open` for `gay-server dev`: a name the environment doesn't set takes
+    /// its value from the app's `.dev.vars` (dotenv, the file wrangler reads
+    /// for a Worker), when there is one. A `NAME_FILE` may be set there too.
+    pub fn open_dev(env: &[String], secrets: &[String], dir: Option<&Path>, dev_vars: &Path) -> Result<Env, String> {
+        let file = match std::fs::read_to_string(dev_vars) {
+            Ok(text) => gay_server_core::load::load::<DevVars>(&text).map_err(|e| format!("{}: {e}", dev_vars.display()))?.0,
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Err(e) => return Err(format!("{}: {e}", dev_vars.display())),
+        };
+        let set = |n: &str| process(n).filter(|v| !v.is_empty()).or_else(|| file.iter().find(|(m, _)| m == n).map(|(_, v)| v.clone()));
+        Env::open_with(env, secrets, dir, &set)
     }
 
     /// `open`, asking `vars` for the environment.
@@ -290,6 +304,24 @@ mod tests {
             Json::Object(env.values()),
             json!({"PLAIN": "from a variable", "KEY": "-----BEGIN KEY-----\r\nabc", "IN_DIR": "from the folder", "EMPTY": null, "UNSET": null})
         );
+    }
+
+    #[test]
+    fn dev_takes_what_the_environment_leaves_unset_from_dev_vars() {
+        let dir = Dir::new("dev-vars");
+        let file = dir.path().join(".dev.vars");
+        // PATH is set wherever the tests run: the file doesn't replace it.
+        std::fs::write(&file, "GAY_TEST_DEV_ONLY='from the file'\nPATH=not-this\nGAY_TEST_DEV_KEY=\"key-line-1\\nkey-line-2\"\n").unwrap();
+        let env = Env::open_dev(&names(&["GAY_TEST_DEV_ONLY", "PATH", "GAY_TEST_DEV_UNSET"]), &names(&["GAY_TEST_DEV_KEY"]), None, &file).unwrap();
+        let v = env.values();
+        assert_eq!((&v["GAY_TEST_DEV_ONLY"], &v["GAY_TEST_DEV_UNSET"]), (&json!("from the file"), &Json::Null));
+        assert_ne!(v["PATH"], json!("not-this"));
+        assert!(!v.contains_key("GAY_TEST_DEV_KEY") && env.secrets().scrub(json!("key-line-1\nkey-line-2")) != json!("key-line-1\nkey-line-2"));
+        // No file is no values; a broken one says where.
+        assert_eq!(Env::open_dev(&names(&["GAY_TEST_DEV_ONLY"]), &[], None, &dir.path().join("none")).unwrap().values()["GAY_TEST_DEV_ONLY"], Json::Null);
+        std::fs::write(&file, "A='open").unwrap();
+        let e = Env::open_dev(&names(&["A"]), &[], None, &file).err().unwrap();
+        assert!(e.ends_with(".dev.vars: line 1: A: the quote ' never closes"), "{e}");
     }
 
     #[test]

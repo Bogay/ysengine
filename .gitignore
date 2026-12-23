@@ -26,3 +26,6 @@ crash.log
 # The sketch's save slot and added assets when run from the repo (gay run examples/sketch).
 examples/sketch/saves/
 examples/sketch/play/
+
+# Settings and secrets of a server app under development (docs/server.md)
+.dev.vars

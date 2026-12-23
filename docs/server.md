@@ -1239,6 +1239,79 @@ value, and the log says so. A value from the environment changes only when the s
 restarts. On Workers the values are the Worker's variables and secrets
 ([On Cloudflare Workers](#on-cloudflare-workers)).
 
+#### While you develop: `.dev.vars`
+
+`gay-server dev` also reads the app's `.dev.vars`, the file `wrangler dev` reads for a Worker, so
+one file serves both. A name the environment doesn't set takes its value from there.
+`gay-server run` never reads it. Keep it out of git; `gay-server build` leaves it out of what it
+builds.
+
+```text
+# my-api/.dev.vars
+MODE=demo                       # to the end of the line, trimmed
+API_KEY='as it is, # and all'
+SIGNING_KEY="-----BEGIN PRIVATE KEY-----\nMIG...\n-----END PRIVATE KEY-----\n"
+```
+
+A value is plain text to the end of its line (a `#` after a space starts a comment), or quoted
+with `'`, `` ` `` or `"`, and a quoted one may run over lines. Inside `"`, `\n`, `\r`, `\t`,
+`\"` and `\\` are read as the characters they name; wrangler reads only `\n` and `\r` there, so put a
+value with a quote or a backslash in `'` when both read the file. A value with a `#` inside wants
+quotes, as wrangler would cut it there. A line may start with `export`. A line that is none of
+these, or a name set twice, stops the server with the line's number.
+
+#### Behind a proxy that adds the credential
+
+Some sandboxes keep the real credential outside: the process gets a placeholder, and a proxy on
+the way out puts the real value into each request to the host it belongs to. gay-server needs
+nothing special for this. List the name under `secrets:` with that host, give the server the
+placeholder as the value, and let it send requests through the proxy with the usual variables:
+
+```bash
+HTTPS_PROXY=http://127.0.0.1:8080 SSL_CERT_FILE=/path/to/the-proxy-ca.pem \
+  GH_TOKEN=placeholder gay-server run my-api
+```
+
+The app sends the handle, the server fills in the placeholder, and the proxy swaps it for the
+credential. A proxy that reads HTTPS this way signs with its own certificate, which
+`SSL_CERT_FILE` names. This was tried in a Claude Code cloud session, whose proxy adds the GitHub
+token to requests for `api.github.com`.
+
+With [nono](https://github.com/nolabs-ai/nono) (tried with 0.84.0), a profile names the upstream, the
+file or keyring entry that holds the credential, and the variable the sandbox sees. nono sets that
+variable to a placeholder, and `HTTPS_PROXY` and `SSL_CERT_FILE` too:
+
+```text
+"network": {
+  "listen_port": [8787],
+  "allow_domain": ["api.github.com"],
+  "credentials": ["github"],
+  "custom_credentials": {"github": {
+    "upstream": "https://api.github.com",
+    "credential_key": "file:///home/ann/keys/gh-token",
+    "env_var": "GH_TOKEN",
+    "inject_header": "Authorization",
+    "credential_format": "Bearer {}"
+  }}
+}
+```
+
+```bash
+nono run --profile my-api.json -- gay-server run my-api
+```
+
+`listen_port` lets the server listen, and the profile gives it the app's folder to read and the
+database's folder to write. Without `allow_domain`, nono lets requests to any host through. On
+this path nono adds the credential to every request for the upstream, whatever the request
+carries, so the secret's `hosts` in app.yaml are what keeps the app's other requests apart, and
+any other program in the same sandbox can use the credential too. A name can't be both in
+`--secrets-dir` and in nono's `env_var`: the server stops on a name set in two places.
+
+- A secret the server uses itself never passes the proxy: an `hmac-sha256`, `sign-jwt` or `jwt`
+  key, `same-secret`, and a bucket's secret for `upload-url` need the real value inside.
+- The server scrubs the placeholder from answers and logs, as that is the value it knows. An
+  upstream that echoes the credential shows the app the real one: no proxy tried here removes it.
+
 ### Scaling out
 
 One `gay-server` runs on one machine and uses all its cores (`isolates`). Its database is a SQLite

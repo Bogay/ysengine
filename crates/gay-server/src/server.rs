@@ -673,6 +673,16 @@ fn isolates(config: &AppConfig, opts: &Options) -> usize {
     if n > 0 { n } else { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4) }
 }
 
+/// The app's settings and secrets from where they are kept; in `dev`, the
+/// app's `.dev.vars` too (docs/server.md, "Secrets").
+fn open_env(dir: &Path, opts: &Options, config: &AppConfig) -> Result<Env, String> {
+    let env = match opts.dev {
+        true => Env::open_dev(&config.env, &config.secrets, opts.secrets_dir.as_deref(), &dir.join(".dev.vars"))?,
+        false => Env::open(&config.env, &config.secrets, opts.secrets_dir.as_deref())?,
+    };
+    Ok(env.opaque(&config.secret_opaque))
+}
+
 /// Load the app in `dir` and serve it.
 pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
     if opts.log_json {
@@ -688,7 +698,7 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
             app.config.fetch.extend(opts.fetch_also.iter().cloned());
             let config = app.config.clone();
             let n = isolates(&config, &opts);
-            let env = Arc::new(Env::open(&config.env, &config.secrets, opts.secrets_dir.as_deref())?.opaque(&config.secret_opaque));
+            let env = Arc::new(open_env(dir, &opts, &config)?);
             match Pool::start(app, n, rt.handle().clone(), opts.dev, opts.db.as_deref(), env.clone(), metrics.clone(), hub.clone()) {
                 Ok(p) => (Some(Arc::new(p)), None, config, env),
                 Err(e) if opts.dev => (None, Some(e), config, env),
@@ -914,7 +924,7 @@ async fn reload(st: &Arc<State>, dir: &Path, rt: tokio::runtime::Handle) {
         let config = app.config.clone();
         let n = isolates(&config, &opts);
         // Before the workers start: a name set in two places keeps the old generation.
-        let env = Arc::new(Env::open(&config.env, &config.secrets, opts.secrets_dir.as_deref())?.opaque(&config.secret_opaque));
+        let env = Arc::new(open_env(&dir2, &opts, &config)?);
         Pool::start(app, n, rt, dev, opts.db.as_deref(), env.clone(), metrics, hub).map(|p| (p, config, env))
     })
     .await
