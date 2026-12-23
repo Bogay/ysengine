@@ -907,6 +907,7 @@ comes closer and goes away.
   face and **To solid** to every face of the picked solid. The image repeats by the world's axes,
   so walls side by side continue each other. A name is part of the baked mesh files' names, so it
   keeps to letters, digits, `-` and `_`.
+- The wheel scrolls the panel when the window is too low for all of it.
 - **Save** writes `models/<name>.yaml` and bakes `assets/<name>.<material>.obj`, one mesh a
   material, which a game draws with `model-draw(model)` or as `mesh: <name>.<material>`. **New
   box** starts another model, and the list under it opens the models already in `models/`. A name

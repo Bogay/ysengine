@@ -32,12 +32,12 @@ defn mt-mat-add(st):
   =>: merge(mt-edit(st assoc-in(model ["materials" name] hash-map()) nil) hash-map("mat" name "msg" nil))
 
 # The current material's image or size changed; nil takes the key away.
-defn mt-mat-set(st key value):
+defn mt-mat-set(st key value edit-key=nil):
   model =: get(st "model")
   name =: mt-mat(st)
   spec =: get-in(model ["materials" name] {})
   new =: if(nil?(value) dissoc(spec key) assoc(spec key value))
-  =>: if((nil?(name) || (new == spec)) st mt-edit(st assoc-in(model ["materials" name] new) nil))
+  =>: if((nil?(name) || (new == spec)) st mt-edit(st assoc-in(model ["materials" name] new) edit-key))
 
 defn mt-mat-rename-face(from to face): if((get(face "material") == from) assoc(face "material" to) face)
 
@@ -56,6 +56,18 @@ defn mt-mat-rename(st typed):
   cur =: mt-mat(st)
   ok =: cur && string?(typed) && seq(typed) && (typed != cur) && (mt-clean-name(typed) == typed) && not(some(\(_ == typed) mt-mat-names(model)))
   =>: if(ok merge(mt-edit(st mt-mat-renamed(model cur typed) "mat-name") hash-map("mat" typed)) st)
+
+# What was typed in the name field, kept as "mat-typed" beside the material it
+# is for: the material follows while the text is a name it can have, and the
+# text stays when it is not (empty, or another's name on the way to a longer one).
+defn mt-mat-type(st typed):
+  st =: mt-mat-rename(st typed)
+  =>: assoc(st "mat-typed" vector(mt-mat(st) typed))
+
+defn mt-mat-text(ui st):
+  typed =: get(st "mat-typed")
+  cur =: mt-mat(st)
+  =>: if((ui-focused?(ui "mt-mat-name") && typed && (first(typed) == cur)) second(typed) cur)
 
 # A material that no face has taken away; nil when a face still has it.
 defn mt-mat-remove(st):
@@ -111,7 +123,7 @@ defn mt-mat-panel(ui st x y w):
   if cur:
     then:
       at =: first(keep-indexed(\(when((_2 == get(spec "texture")) _1)) images))
-      ui =: ui-text-field(ui "mt-mat-name" vector(x y half 28) cur {"max" 30})
+      ui =: ui-text-field(ui "mt-mat-name" vector(x y half 28) mt-mat-text(ui st) {"max" 30})
       ui =: ui-label(ui "Size" (x + half + 8) (y + 6) {"color" "dim"})
       ui =: ui-number(ui "mt-mat-size" vector((x + half + 48) y (half - 40) 28) get(spec "size" 1) {"min" 0.25 "step" 0.25 "decimals" 2})
       ui =: ui-button(ui "mt-mat-face" vector(x (y + 68) half 28) "To face")
@@ -125,7 +137,8 @@ defn mt-mat-edits(st ui):
   row =: first(filter(\(ui-clicked?(ui str("mt-mat:" _))) mt-mat-names(get(st "model"))))
   images =: get(st "images" [])
   cond:
-    row: assoc(st "mat" row)
+    # Another material starts another undo step.
+    row: merge(st hash-map("mat" row "edit-key" nil "mat-typed" nil))
     ui-clicked?(ui "mt-mat-add"): mt-mat-add(st)
     ui-clicked?(ui "mt-mat-del"): mt-mat-remove(st)
     ui-clicked?(ui "mt-mat-face"): mt-assign(st false)
@@ -133,6 +146,6 @@ defn mt-mat-edits(st ui):
     ui-changed?(ui "mt-mat-image"):
       i =: ui-value(ui "mt-mat-image" 0)
       =>: mt-mat-set(st "texture" when((i > 0) nth(images (i - 1) nil)))
-    ui-changed?(ui "mt-mat-size"): mt-mat-set(st "size" ui-value(ui "mt-mat-size" 1))
-    ui-changed?(ui "mt-mat-name"): mt-mat-rename(st ui-value(ui "mt-mat-name" mt-mat(st)))
+    ui-changed?(ui "mt-mat-size"): mt-mat-set(st "size" ui-value(ui "mt-mat-size" 1) "mat-size")
+    ui-changed?(ui "mt-mat-name"): mt-mat-type(st ui-value(ui "mt-mat-name" mt-mat(st)))
     else: nil

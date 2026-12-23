@@ -261,6 +261,7 @@ defn mt-cmd-material(s c):
     not(nil?(tex) || string?(tex)): ed-cmd-fail(s c "texture is the name of an image in assets/, without .png")
     not(nil?(size) || (number?(size) && (size > 0))): ed-cmd-fail(s c "size is a number above 0")
     (get(c "remove") && some(\(_ == name) model-materials(model))): ed-cmd-fail(s c str("faces still have " name))
+    (get(c "remove") && not(contains?(get(model "materials" {}) name))): ed-cmd-fail(s c str("no material " name))
     get(c "remove"): mt-cmd-reply(mt-set(s mt-edit(st update-in(model ["materials"] dissoc name) nil)) c)
     else: mt-cmd-reply(mt-set(s assoc(mt-edit(st assoc-in(model ["materials" name] spec) nil) "mat" name)) c)
 

@@ -146,13 +146,24 @@ defn mt-scene(st r):
   ground =: hash-map("mesh" "cube" "pos" [0 -0.011 0] "scale" [20 0.02 20] "color" "#2a3040" "unlit" true)
   =>: hash-map("group" vec(concat(vector(mt-cam(st) hash-map("light3d" [-0.5 -1 -0.4]) ground) if(get(st "made") model-draw(m) vector()))) "clip" r)
 
+# How high the panel's fields are: the buttons, Draw's two rows, the
+# materials and the models, as mt-panel-fields lays them out.
+defn mt-panel-h(st):
+  mats =: count(mt-mat-names(get(st "model")))
+  rows =: if((get(st "mode") == "draw") 72 0) + (mats * 32) + if((mats > 0) 106 0)
+  =>: 358 + rows + (count(get(st "names" [])) * 32)
+
 defn ed-modeller-panel(ui s r):
   st =: mt-state(s)
   v =: mt-rect(s)
   ui =: ui-draw(ui hash-map("rect" v "color" "#14161f"))
   ui =: if(get(st "model") reduce(ui-draw ui concat(vector(mt-scene(st v)) mt-dots(st v) mt-outline(st v) mt-draw-lines(st v) mt-cut-lines(st v))) ui)
   ui =: ui-panel(ui "mt-panel" r "Model")
-  b =: ui-inset(ui-body(ui "mt-panel") 10)
+  ui =: ui-scroll-begin(ui "mt-scroll" ui-inset(ui-body(ui "mt-panel") 10) get(st "scroll" [0 0]) {"content" mt-panel-h(st)})
+  =>: ui-scroll-end(mt-panel-fields(ui st vector(0 0 (get(ui-body(ui "mt-scroll") 2) - 2) mt-panel-h(st))))
+
+# The panel's fields in b. They scroll when the window is too low for them.
+defn mt-panel-fields(ui st b):
   x =: b.0
   w =: b.2
   ui =: ui-label(ui "Name" x (b.1 + 6) {"color" "dim"})
@@ -345,6 +356,7 @@ defn ed-modeller-edits(s ui in lay):
   listed =: fs-answer(in "mt-ls")
   st =: if(listed mt-dodge(assoc(st "names" mt-names((fs-entries(in "mt-ls") || [])))) st)
   st =: if(fs-answer(in "mt-img") assoc(st "images" mt-images((fs-entries(in "mt-img") || []))) st)
+  st =: if(ui-changed?(ui "mt-scroll") assoc(st "scroll" ui-value(ui "mt-scroll" [0 0])) st)
   mat =: mt-mat-edits(st ui)
   open =: first(filter(\(ui-clicked?(ui str("mt-open:" _))) get(st "names" [])))
   opened =: fs-data(in "mt-open")
