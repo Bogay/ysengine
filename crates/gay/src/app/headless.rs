@@ -18,6 +18,8 @@ pub(crate) struct Headless {
     pub(crate) more: Option<Box<dyn FnMut() -> Option<VecDeque<Value>>>>,
     /// Each update's times (no frames: nothing is shown between them).
     pub frames: gay_ys_host::frames::FrameHistory,
+    /// The last update's input, with every answer it got, and its effects (`gay mcp`).
+    pub(crate) last: (Value, Vec<Value>),
 }
 
 impl Headless {
@@ -67,7 +69,7 @@ impl Headless {
         hosts.wait = true;
         let mut frames = gay_ys_host::frames::FrameHistory::default();
         frames.set_rate(game.config.tick_rate);
-        Ok(Headless { game, gpu, hosts, audio: Audio::silent(), size, inputs, more: None, frames })
+        Ok(Headless { game, gpu, hosts, audio: Audio::silent(), size, inputs, more: None, frames, last: Default::default() })
     }
 
     /// For `bench --gpu`: the game in `dir` on the recording `input`.
@@ -133,6 +135,7 @@ impl Headless {
         self.audio.set_tick((rate > 0).then(|| game.tick as f64 / f64::from(rate)));
         apply_effects(Some(&mut self.gpu), &fx, None, &mut self.audio, None, None, None, false);
         video_pictures(game, Some(&mut self.gpu), true);
+        self.last = (input, fx);
         true
     }
 

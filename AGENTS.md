@@ -17,7 +17,7 @@ people; the details live in `docs/`. CONTRIBUTING.md has the repo layout and the
 - Searching and rewriting `.ys` files by syntax (`scripts/ast-grep.sh run -l ys -p 'f($$$A)' -r 'g($$$A)'`):
   crates/tree-sitter-ys/README.md.
 - Driving the scene editor without a window: `gay edit <dir> --cmd CMDS` (docs/editor.md,
-  "Commands for agents and scripts").
+  "Commands for agents and scripts"). Playing a game over MCP: `gay mcp <dir>` (docs/mcp.md).
 
 Tests read some docs, so keep them in step with the code:
 - docs/game-api.md's `config()` block lists every key in `crates/gay-formats/src/config_keys.rs`.
@@ -25,6 +25,7 @@ Tests read some docs, so keep them in step with the code:
   `crates/gay-ys-host/src/effects.rs` (checked in `crates/gay-devtools/src/lint.rs`).
 - docs/game-api.md and docs/stability.md name every capability in `crates/gay-core/src/capabilities.rs`.
 - docs/lint.md has a row for every lint rule.
+- docs/mcp.md has a row for every tool of `gay mcp`, with its arguments (`crates/gay-mcp/src/tools.rs`).
 
 ## Writing docs
 

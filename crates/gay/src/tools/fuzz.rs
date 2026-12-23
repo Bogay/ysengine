@@ -162,7 +162,7 @@ impl Rng {
 
 /// The keys a game may read: those its `input.yaml` binds to actions and the key names its source
 /// files use; the default set when that finds fewer than two. `mouse-left` is always among them.
-fn key_pool(game: &Game) -> Vec<String> {
+pub(crate) fn key_pool(game: &Game) -> Vec<String> {
     let mut keys = BTreeSet::new();
     let bound = game.scenes.input();
     for binding in bound.get("actions").and_then(Value::as_object).into_iter().flat_map(|m| m.values()) {

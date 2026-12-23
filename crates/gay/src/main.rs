@@ -21,6 +21,7 @@
 //!   gay licenses [--self | --web] [--yaml]   (src/packages/licenses.rs)
 //!   gay sbom <game-dir>|--engine [--web]     (crates/gay-packages/src/sbom.rs)
 //!   gay host <game-dir> [--seed N] [--mute]   (a hosted game; see src/host.rs)
+//!   gay mcp [<game-dir>] [--seed N] [--read-only] [--live]   (an agent's tools for a game; src/mcp/, crates/gay-mcp)
 //!   gay notify-daemon <app-id> [--login]   (Linux: a game's notifications after it closed; crates/gay-desktop/src/notify_os/later.rs)
 
 
@@ -39,6 +40,8 @@ mod host_answers;
 mod host_pack;
 mod host_saves;
 mod launch;
+#[cfg(feature = "mcp")]
+mod mcp;
 mod window_link;
 // Remote debugging: a game on another device linked to the editor (#906).
 mod remote;
@@ -142,6 +145,14 @@ fn main() -> Result<()> {
     }
     if cli_args().nth(1).as_deref() == Some("fuzz") {
         return fuzz::run(cli_args().skip(2));
+    }
+    #[cfg(feature = "mcp")]
+    if cli_args().nth(1).as_deref() == Some("mcp") {
+        return mcp::run(cli_args().skip(2));
+    }
+    #[cfg(not(feature = "mcp"))]
+    if cli_args().nth(1).as_deref() == Some("mcp") {
+        bail!("this gay was built without the mcp feature");
     }
     // A bundle made by `gay bundle` starts its game with no arguments.
     if cli_args().len() == 1

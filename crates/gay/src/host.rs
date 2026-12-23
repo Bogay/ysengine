@@ -118,7 +118,7 @@ pub fn serve_child(mut args: impl Iterator<Item = String>) -> Result<()> {
 /// On Linux, end this process when the engine that started it ends, even
 /// if the hosted game is stuck in a long update and never reads its closed
 /// stdin. (Elsewhere, and in the usual case, the closed stdin ends it.)
-fn die_with_parent() {
+pub(crate) fn die_with_parent() {
     #[cfg(target_os = "linux")]
     unsafe {
         unsafe extern "C" {
@@ -132,7 +132,7 @@ fn die_with_parent() {
 
 /// The replies' channel: the real stdout. Fd 1 itself is pointed at stderr,
 /// so whatever the game or the engine prints can't break a reply.
-fn protocol_out() -> Box<dyn Write> {
+pub(crate) fn protocol_out() -> Box<dyn Write> {
     #[cfg(unix)]
     {
         use std::os::fd::FromRawFd;
