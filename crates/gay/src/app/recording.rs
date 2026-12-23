@@ -111,9 +111,13 @@ impl Recording {
 }
 
 pub(crate) fn read_recording(path: &Path) -> Result<Recording> {
-    let bytes = std::fs::read(path).with_context(|| format!("opening {}", path.display()))?;
+    parse_recording(&std::fs::read(path).with_context(|| format!("opening {}", path.display()))?, path)
+}
+
+/// `path` names it in errors.
+pub(crate) fn parse_recording(bytes: &[u8], path: &Path) -> Result<Recording> {
     let gay_formats::load_archive::RecordingFile(gay_formats::load::Recording { head, inputs }) =
-        gay_formats::load::load::<gay_formats::load_archive::RecordingFile>(&bytes).with_context(|| format!("reading {}", path.display()))?;
+        gay_formats::load::load::<gay_formats::load_archive::RecordingFile>(bytes).with_context(|| format!("reading {}", path.display()))?;
     gay_formats::version::check_format(&path.display().to_string(), &head, gay_formats::version::RECORDING_FORMAT)?;
     let seed = head.get("seed").and_then(Value::as_u64).context("recording header needs a seed")?;
     let saves = Saves::memory(head.get("saves").and_then(Value::as_object).cloned().unwrap_or_default());

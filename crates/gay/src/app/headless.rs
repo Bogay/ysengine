@@ -13,6 +13,9 @@ pub(crate) struct Headless {
     pub audio: Audio,
     pub(crate) size: (u32, u32),
     pub(crate) inputs: VecDeque<Value>,
+    /// The inputs after `inputs`, some at a time (never none), when all of them
+    /// at once would take too much memory (a take's movie).
+    pub(crate) more: Option<Box<dyn FnMut() -> Option<VecDeque<Value>>>>,
     /// Each update's times (no frames: nothing is shown between them).
     pub frames: gay_ys_host::frames::FrameHistory,
 }
@@ -64,7 +67,7 @@ impl Headless {
         hosts.wait = true;
         let mut frames = gay_ys_host::frames::FrameHistory::default();
         frames.set_rate(game.config.tick_rate);
-        Ok(Headless { game, gpu, hosts, audio: Audio::silent(), size, inputs, frames })
+        Ok(Headless { game, gpu, hosts, audio: Audio::silent(), size, inputs, more: None, frames })
     }
 
     /// For `bench --gpu`: the game in `dir` on the recording `input`.
@@ -73,7 +76,7 @@ impl Headless {
         Headless::open(&a)
     }
 
-    /// How many recorded inputs are left.
+    /// How many recorded inputs are left (of those read so far; 0 only at the end).
     pub fn left(&self) -> usize {
         self.inputs.len()
     }
@@ -92,6 +95,11 @@ impl Headless {
         }
         let (game, hosts) = (&mut self.game, &mut self.hosts);
         let mut input = self.inputs.pop_front().unwrap_or_else(|| json!({}));
+        if self.inputs.is_empty()
+            && let Some(next) = self.more.as_mut().and_then(|m| m())
+        {
+            self.inputs = next;
+        }
         // The rate may change (a tick-rate effect); recorded inputs carry their dt.
         let dt = if game.config.tick_rate == 0 { 0.0 } else { 1.0 / game.config.tick_rate as f64 };
         gay_render::host_input::fill_input(&mut input, dt, game.tick);

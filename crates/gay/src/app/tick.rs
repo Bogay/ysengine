@@ -142,6 +142,9 @@ impl App {
 
     pub(crate) fn finish_tick(&mut self, fx: Vec<Value>) {
         self.dirty = true;
+        if let (Some(t), Some(e)) = (&self.take, &self.game.error) {
+            t.report(&self.game, e);
+        }
         if let Some(l) = &self.link {
             l.send_messages(&fx);
         }
@@ -202,7 +205,7 @@ impl App {
         // Before a `quit` among the effects closes the game.
         if let Some(t) = &mut self.take {
             for e in fx.iter().filter(|e| e.get("take").is_some()) {
-                t.effect(e, &self.game.files);
+                t.effect(e, &mut self.game);
             }
         }
         // A replay doesn't hold the viewer's mouse: its input comes from the file.
