@@ -172,6 +172,7 @@ pub(crate) fn apply_effects(
             || e.get("ask-close").is_some()
             || e.get("ime").is_some()
             || e.get("content-scale").is_some()
+            || e.get("take").is_some()
             || e.get("update-again").is_some()
             || e.get("wake-in").is_some()
             || e.get("window").is_some()
@@ -179,7 +180,7 @@ pub(crate) fn apply_effects(
             || e.get("to-host").is_some()
             || host::Hosts::is_effect(e)
         {
-            // Game::update handles saves, App::finish_tick the lobby,
+            // Game::update handles saves, App::finish_tick the lobby, takes (a live run's),
             // pack-forget, ask-close, content-scale, update-again and wake-in (schedule)
             // and windows (crates/gay-desktop/src/desk.rs), and host_after the hosted games.
             // to-host goes to the hosting game (src/host.rs); a game that

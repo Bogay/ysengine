@@ -133,8 +133,8 @@ Inside a format, the meaning of the documented keys (the `entities` list with `i
 
 Recordings are for replaying the same game on the same engine: the format number
 promises the file can be read, not that a game plays out the same after you change its
-code, its scene files or the engine. `replay` already warns when the scene files have
-changed since the recording; the header also notes the engine version that wrote it.
+code, its scene files or the engine. `replay`, `shot` and `movie` warn when the code, data or
+scene files have changed since the recording; the header also notes the engine version that wrote it.
 
 ### Save data
 

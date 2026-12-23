@@ -14,8 +14,9 @@ mod online;
 mod recording;
 mod remote;
 mod run;
+mod take;
 mod tick;
-pub(crate) use self::{args::*, editor::*, effects::*, headless::*, netplay::*, recording::*, run::*};
+pub(crate) use self::{args::*, editor::*, effects::*, headless::*, netplay::*, recording::*, run::*, take::*};
 
 pub(crate) struct Win {
     pub(crate) window: Arc<Window>,
@@ -53,6 +54,8 @@ pub(crate) struct App {
     pub(crate) wake_at: Option<Instant>,
     pub(crate) last_reload_check: Instant,
     pub(crate) record: Option<std::fs::File>,
+    /// The inputs a `take: true` game keeps (a `run` only: replays bring the recorded answers).
+    pub(crate) take: Option<TakeKeeper>,
     pub(crate) replay: Option<VecDeque<Value>>,
     pub(crate) reported_error: Option<String>,
     pub(crate) dev: devtools::Devtools,

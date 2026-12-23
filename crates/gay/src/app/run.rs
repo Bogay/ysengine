@@ -70,9 +70,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         None => Game::open_on(Box::new(gay_desktop::os::Desktop::PLAYER.with_hooks(runtime_packs::http_hooks())), &args.dir, seed, saves, net_env, Value::Null)?,
     };
     if let Some(r) = &recording {
-        r.check_scenes(&game);
-        r.check_packs(&game);
-        r.check_runtime(&game);
+        r.check(&game);
     }
     // The editor calls its sources too: its Blender import runs Blender
     // (crates/gay-blender). Its effects aren't recorded.
@@ -192,20 +190,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     let record = match &args.record {
         Some(p) => {
             let mut f = std::fs::File::create(p)?;
-            let mut head = json!({
-                "format": gay_formats::version::RECORDING_FORMAT,
-                "engine": gay_formats::version::VERSION,
-                "runtime": game.runtime_version(),
-                "seed": seed,
-                "saves": start_saves,
-                "scenes": game.scenes.hash(),
-                "packs": gay_formats::package::game_packs(&game.dir, &game::wanted_plugins(&platform::Native, &game.dir).0),
-                "locales": game::player_locales(),
-            });
-            if !game.net.is_null() {
-                head["net"] = game.net.clone();
-            }
-            writeln!(f, "{head}")?;
+            writeln!(f, "{}", recording_head(&game, &json!(start_saves)))?;
             Some(f)
         }
         None => None,
@@ -216,6 +201,14 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         Some(url) => Some(crate::remote::Remote::connect(url)?),
         None => None,
     };
+    let why_no_take = if args.net.is_some() || lobby.is_some() {
+        Some("an online game keeps none")
+    } else if args.remote.is_some() {
+        Some("a game linked to an editor (--remote) keeps none")
+    } else {
+        None
+    };
+    let take = (args.cmd == "run").then(|| TakeKeeper::new(&game, &json!(start_saves), why_no_take));
     let event_loop = event_loop(game.config.window_moves)?;
     let cursors = gay_desktop::windowfx::Cursors::new(game.dir.join("assets"));
     let mut hosts = host::Hosts::new(seed);
@@ -248,6 +241,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         wake_at: None,
         last_reload_check: Instant::now(),
         record,
+        take,
         audio: if args.cmd == "replay" || args.mute { Audio::silent() } else { Audio::open(args.dir.join("assets")) },
         replay,
         reported_error: None,

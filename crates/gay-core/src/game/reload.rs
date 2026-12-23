@@ -33,6 +33,25 @@ impl Game {
         }
     }
 
+    /// A short hash of the files a replay needs unchanged besides the scenes
+    /// and packages (recording headers): main.ys, `src/`, the plugins' and `data/`.
+    /// Line ends don't count, so a checkout on Windows hashes the same.
+    pub fn code_hash(&self) -> String {
+        use sha2::{Digest, Sha256};
+        let mut files = watched(&*self.platform, &self.dir);
+        files.extend(save::data_files(&*self.platform, &self.dir));
+        files.sort();
+        let mut h = Sha256::new();
+        for p in files {
+            let name = p.strip_prefix(&self.dir).unwrap_or(&p).to_string_lossy().replace('\\', "/");
+            let bytes = self.platform.read(&p).unwrap_or_default();
+            let text = String::from_utf8(bytes).map_or_else(|e| e.into_bytes(), |t| t.replace("\r\n", "\n").into_bytes());
+            h.update(format!("{name}\n{}\n", text.len()));
+            h.update(&text);
+        }
+        h.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect()
+    }
+
     /// Hot reload of scene files: if any changed, read them again. Returns
     /// true when they did. The change reaches the game through
     /// `take_scene_edit`; a bad file pauses the game with an error.

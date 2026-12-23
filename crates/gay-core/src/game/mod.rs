@@ -129,6 +129,8 @@ pub struct Config {
     /// (input.windows), and on Linux runs through X11, where windows can be
     /// placed.
     pub window_moves: bool,
+    /// `take: true`: a run keeps its inputs for the `take` effect (crates/gay/src/app/take.rs).
+    pub take: bool,
     /// `filter: linear`: sprites and tilemaps draw smoothly (bilinear with
     /// mipmaps) unless a command says `filter: nearest`.
     pub linear: bool,
@@ -221,6 +223,7 @@ impl Config {
             icon: non_empty(f.icon),
             looks: crate::window_looks::Looks::of(v),
             window_moves: f.window_moves.unwrap_or(false),
+            take: f.take.unwrap_or(false),
             http,
             servers,
             buses: v.get("buses").cloned().unwrap_or(Value::Null),

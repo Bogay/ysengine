@@ -330,6 +330,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "recording-file"
+path = "fuzz_targets/recording-file.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "net-message"
 path = "fuzz_targets/net-message.rs"
 test = false
