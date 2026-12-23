@@ -1,0 +1,104 @@
+- name: every function
+  args: [all]
+  answers:
+  - ask: {spawn: {argv: [drv, --port=4444, --silent]}}
+    answer: {id: 1, pid: 9}
+  - ask: {fetch: {url: 'http://127.0.0.1:4444/status'}}
+    answer: {ok: false, status: 0, error: connection refused}
+  - ask: {sleep: 50}
+    answer: null
+  - ask: {fetch: {url: 'http://127.0.0.1:4444/status'}}
+    answer: {ok: true, status: 200, body: {value: {ready: true}}}
+  - ask:
+      fetch:
+        url: http://127.0.0.1:4444/session
+        http: post
+        body:
+          capabilities:
+            alwaysMatch:
+              browserName: chrome
+              goog:chromeOptions: {binary: /bin/chrome, args: [--headless=new, --no-sandbox]}
+              goog:loggingPrefs: {browser: ALL}
+    answer: {ok: true, status: 200, body: {value: {sessionId: abc, capabilities: {}}}}
+  - ask: {at-exit: {fetch: {url: 'http://127.0.0.1:4444/session/abc', http: delete}}}
+    answer: null
+  - ask: {fetch: {url: 'http://127.0.0.1:4444/session/abc/window/rect', http: post, body: {width: 800, height: 600}}}
+    answer: {ok: true, status: 200, body: {value: {x: 0, y: 0, width: 800, height: 600}}}
+  - ask: {fetch: {url: 'http://127.0.0.1:4444/session/abc/url', http: post, body: {url: 'http://localhost/page'}}}
+    answer: {ok: true, status: 200, body: {value: null}}
+  - ask: {fetch: {url: 'http://127.0.0.1:4444/session/abc/execute/sync', body: {script: return document.title, args: []}}}
+    answer: {ok: true, status: 200, body: {value: Pong}}
+  - ask: {fetch: {body: {script: return window.n}}}
+    answer: {ok: true, status: 200, body: {value: null}}
+  - ask: {sleep: 50}
+    answer: null
+  - ask: {fetch: {body: {script: return window.n}}}
+    answer: {ok: true, status: 200, body: {value: 3}}
+  - ask:
+      fetch:
+        url: http://127.0.0.1:4444/session/abc/actions
+        body:
+          actions:
+          - type: key
+            id: keys
+            actions: [{type: keyDown, value: "\uE012"}, {type: pause, duration: 100}, {type: keyUp, value: "\uE012"}]
+    answer: {ok: true, status: 200, body: {value: null}}
+  - ask:
+      fetch:
+        body:
+          actions:
+          - type: key
+            id: keys
+            actions: [{type: keyDown, value: h}, {type: keyUp, value: h}, {type: keyDown, value: i}, {type: keyUp, value: i}]
+    answer: {ok: true, status: 200, body: {value: null}}
+  - ask:
+      fetch:
+        body:
+          actions:
+          - type: pointer
+            id: mouse
+            parameters: {pointerType: mouse}
+            actions: [{type: pointerMove, x: 10, y: 20, duration: 0}, {type: pointerDown, button: 0}, {type: pointerUp, button: 0}]
+    answer: {ok: true, status: 200, body: {value: null}}
+  - ask: {fetch: {url: 'http://127.0.0.1:4444/session/abc/screenshot', http: get}}
+    answer: {ok: true, status: 200, body: {value: aGk=}}
+  - ask: {file: {op: write, path: out.png, bytes: aGk=}}
+    answer: null
+  - ask: {fetch: {url: 'http://127.0.0.1:4444/session/abc/se/log', body: {type: browser}}}
+    answer: {ok: true, status: 200, body: {value: [{level: SEVERE, message: boom}, {level: INFO, message: hello}]}}
+  - ask: {fetch: {url: 'http://127.0.0.1:4444/session/abc', http: delete}}
+    answer: {ok: true, status: 200, body: {value: null}}
+  - ask: {proc: {op: kill, id: 1}}
+    answer: null
+  out: |
+    title Pong
+    n 3
+    errors 1
+- name: a request the driver refuses closes the browser and stops the script
+  args: [some]
+  answers:
+  - answer: {id: 1, pid: 9}
+  - answer: {ok: true, status: 200, body: {value: {ready: true}}}
+  - answer: {ok: true, status: 200, body: {value: {sessionId: abc}}}
+  - answer: null
+  - answer: {ok: true, status: 200, body: {value: null}}
+  - answer: {ok: true, status: 200, body: {value: null}}
+  - answer: {ok: false, status: 500, body: {value: {error: javascript error, message: 'javascript error: document is gone'}}}
+  - ask: {fetch: {url: 'http://127.0.0.1:4444/session/abc', http: delete}}
+    answer: {ok: true, status: 200, body: {value: null}}
+  - ask: {proc: {op: kill, id: 1}}
+    answer: null
+  exit: 1
+  err: |
+    webdriver post /execute/sync failed (javascript error: document is gone)
+- name: a driver for another version of the browser
+  args: [some]
+  answers:
+  - answer: {id: 1, pid: 9}
+  - answer: {ok: true, status: 200, body: {value: {ready: true}}}
+  - answer: {ok: false, status: 500, body: {value: {error: session not created, message: 'session not created: This version of ChromeDriver only supports Chrome version 147'}}}
+  - ask: {proc: {op: kill, id: 1}}
+    answer: null
+  exit: 1
+  err: |
+    wd-start failed (session not created: This version of ChromeDriver only supports Chrome version 147)

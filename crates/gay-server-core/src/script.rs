@@ -17,7 +17,7 @@ pub use crate::script_test::{check_tests, ScriptTest, TestAnswer};
 pub const SCRIPT_PRELUDE: &str = include_str!("script-prelude.ys");
 
 /// What a script asks for beyond a server's asks.
-pub const SCRIPT_KINDS: &[&str] = &["file", "upload", "stdin", "run", "spawn", "proc", "remote"];
+pub const SCRIPT_KINDS: &[&str] = &["file", "upload", "stdin", "run", "spawn", "proc", "at-exit", "remote"];
 
 /// Where a script is after a step.
 pub enum Step {
@@ -77,16 +77,17 @@ impl Script {
     pub fn start(start: &Start, natives: impl FnOnce(&mut Instance)) -> Result<(Script, Step), String> {
         let mut inst = base_instance(&BTreeMap::new())?;
         inst.eval_file("script-prelude.ys", SCRIPT_PRELUDE).map_err(|e| format!("the script prelude: {e}"))?;
-        // The built-in packages the script names (`requires =:: [html]`),
-        // before any of its code runs.
-        for (file, src) in crate::packages::files_for(&requires(start.src)).map_err(|e| format!("{}: {e}", start.name))? {
-            inst.eval_file(file, &crate::packages::as_ys(src)).map_err(|e| format!("package file {file}: {e}"))?;
-        }
+        // Before the packages, whose functions may read them (webdriver reads ENV).
         inst.define("clojure.core/ARGV", strings(start.args.iter().cloned()));
         inst.define("clojure.core/ARGS", args_value(start.args));
         let env = start.env.iter().map(|(k, v)| (Value::str(k), Value::str(v))).collect();
         inst.define("clojure.core/ENV", Value::map(gay_ys::map::Map::from_distinct(env)));
         inst.define("clojure.core/CWD", Value::str(start.cwd));
+        // The built-in packages the script names (`requires =:: [html]`),
+        // before any of its code runs.
+        for (file, src) in crate::packages::files_for(&requires(start.src)).map_err(|e| format!("{}: {e}", start.name))? {
+            inst.eval_file(file, &crate::packages::as_ys(src)).map_err(|e| format!("package file {file}: {e}"))?;
+        }
         inst.set_call_limit(f64::INFINITY);
         natives(&mut inst);
         let r = inst.eval_file_value_within(start.name, start.src, f64::INFINITY).map_err(|e| e.to_string())?;

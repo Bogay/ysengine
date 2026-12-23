@@ -17,6 +17,8 @@ defn exit:
 # with exit status 1 and says why.
 defn read-file(path): hash-map("file" hash-map("op" "read" "path" path))
 defn write-file(path text): hash-map("file" hash-map("op" "write" "path" path "text" str(text)))
+# Write bytes given as base64 (a picture's "png", say): nil.
+defn write-bytes(path base64): hash-map("file" hash-map("op" "write" "path" path "bytes" base64))
 defn append-file(path text): hash-map("file" hash-map("op" "append" "path" path "text" str(text)))
 defn file-exists?(path): hash-map("file" hash-map("op" "exists" "path" path))
 defn list-dir(path): hash-map("file" hash-map("op" "list" "path" path))
@@ -69,6 +71,11 @@ defn spawn:
 defn wait-for(proc): hash-map("proc" hash-map("op" "wait" "id" get(proc "id")))
 # Stop a spawned program: nil.
 defn kill(proc): hash-map("proc" hash-map("op" "kill" "id" get(proc "id")))
+
+# Leave an ask for the script's end, however it ends (an error and exit
+# too): nil. The asks are done last one first, before the programs still
+# running are stopped, and nobody gets their answers.
+defn at-exit(ask): hash-map("at-exit" ask)
 
 # ---- A game on a remote link (docs/scripts.md, "Playing a game from a script") ----
 # Listen for a game: {"port" "token" "urls" [..] "linked"}, and "play" (the

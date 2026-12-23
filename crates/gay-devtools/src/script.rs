@@ -76,6 +76,7 @@ pub fn run_with(args: Vec<String>, more: &More) -> ! {
         };
         finish(Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step, &mut ask)))
     };
+    at_exit(more);
     stop_spawned();
     if recording {
         let (out, err) = SINK.with(|s| std::mem::replace(&mut *s.borrow_mut(), Sink::Print).taken());
@@ -276,6 +277,10 @@ fn perform(effect: &Value, more: &More) -> Result<Value, String> {
         "run" => run_program(body)?,
         "spawn" => spawn(body)?,
         "proc" => proc(body)?,
+        "at-exit" => {
+            AT_EXIT.lock().map_err(|e| e.to_string())?.push(body.clone());
+            Value::Null
+        }
         "sleep" => match body.as_f64().filter(|n| *n >= 0.0 && n.is_finite()) {
             Some(ms) => {
                 std::thread::sleep(Duration::from_secs_f64(ms / 1000.0));
@@ -428,6 +433,8 @@ fn file(body: &Value) -> Result<Value, String> {
         }
         "write" | "append" => {
             let p = need(path, "path")?;
+            // Bytes as base64 (a picture a WebDriver or a linked game answered), or text.
+            let bytes = gay_core::fs_check::bytes_of(body, op)?;
             let text = body.get("text").and_then(Value::as_str).unwrap_or("");
             let mut f = std::fs::OpenOptions::new()
                 .create(true)
@@ -436,7 +443,7 @@ fn file(body: &Value) -> Result<Value, String> {
                 .truncate(op == "write")
                 .open(&p)
                 .map_err(|e| fail(&p, e))?;
-            f.write_all(text.as_bytes()).map_err(|e| fail(&p, e))?;
+            f.write_all(bytes.as_deref().unwrap_or(text.as_bytes())).map_err(|e| fail(&p, e))?;
             Value::Null
         }
         "exists" => Value::Bool(Path::new(&need(path, "path")?).exists()),
@@ -626,6 +633,19 @@ fn stop_spawned() {
     }
 }
 
+/// The asks a script left for its end (`at-exit`), oldest first.
+static AT_EXIT: std::sync::Mutex<Vec<Value>> = std::sync::Mutex::new(Vec::new());
+
+/// Do the asks the script left for its end, the last one first, whatever
+/// they answer: a WebDriver session is deleted this way, so a script that
+/// stops on an error leaves no browser behind.
+fn at_exit(more: &More) {
+    let asks = AT_EXIT.lock().map(|mut a| std::mem::take(&mut *a)).unwrap_or_default();
+    for ask in asks.iter().rev() {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| perform(ask, more)));
+    }
+}
+
 // ---- printing: straight to stdout and stderr as the script runs, or
 // kept for a test (and both, when recording)
 
@@ -722,6 +742,7 @@ pub(crate) fn run_embedded(name: &str, src: &str, args: &[String]) -> anyhow::Re
     let cwd = std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default();
     let start = Start { name, src, args, env: &env, cwd: &cwd };
     let r = Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step, &mut |e, all| if all { perform_all(e, &|_, _| None) } else { perform(e, &|_, _| None) }));
+    at_exit(&|_, _| None);
     stop_spawned();
     r.map_err(anyhow::Error::msg)
 }
@@ -750,6 +771,43 @@ mod tests {
         let env = BTreeMap::new();
         let start = Start { name: "t.ys", src, args: &args, env: &env, cwd: "." };
         Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step, &mut |e, all| if all { perform_all(e, &none) } else { perform(e, &none) }))
+    }
+
+    /// Bytes are written from base64, and an ask left for the end is done
+    /// when the script stops on an error.
+    #[test]
+    fn bytes_are_written_and_the_end_has_its_asks() {
+        let d = std::env::temp_dir().join(format!("gay-script-end-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        std::fs::create_dir_all(&d).unwrap();
+        let src = r#"!ys-0
+defn main(dir):
+  asks:
+    ask: write-bytes("$dir/a.bin" "AAEC/w==")
+    ask: at-exit(write-file("$dir/first.txt" "1"))
+    ask: at-exit(move-file("$dir/first.txt" "$dir/last.txt"))
+    ask: read-file("$dir/none.txt")
+"#;
+        let root = d.to_str().unwrap();
+        let e = run_src(src, &[root]).unwrap_err();
+        assert!(e.contains("none.txt"), "{e}");
+        assert_eq!(std::fs::read(d.join("a.bin")).unwrap(), [0, 1, 2, 255]);
+        assert!(!d.join("first.txt").exists(), "nothing is done before the end");
+        // The last one left runs first: the move finds no file, and the write still happens.
+        at_exit(&none);
+        assert!(d.join("first.txt").exists() && !d.join("last.txt").exists());
+        at_exit(&none);
+        assert!(perform(&json!({"file": {"op": "write", "path": format!("{root}/b.bin"), "bytes": "not base64!"}}), &none).unwrap_err().contains("base64"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// The webdriver package's own test file passes: every function, with
+    /// the driver's answers scripted (plugins/webdriver/script/).
+    #[test]
+    fn the_webdriver_package_drives_a_browser() {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/webdriver/script/drive.ys");
+        let src = std::fs::read_to_string(file).unwrap();
+        assert_eq!(test_file(file, &src, None), Ok(0));
     }
 
     #[test]

@@ -334,6 +334,7 @@ fn a_listener_serves_the_page_under_its_token() {
         out.lines().next().unwrap_or("").to_string()
     };
     assert_eq!(get("/nope/index.html"), "HTTP/1.1 403 Forbidden");
+    assert_eq!(get("/favicon.ico"), "HTTP/1.1 204 No Content");
     assert_eq!(get(&format!("/{token}/../main.ys")), "HTTP/1.1 404 Not Found");
     let _ = std::fs::remove_dir_all(&dir);
 }
