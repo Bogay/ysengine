@@ -12,9 +12,13 @@
 #            (plugins/model's), the face it is on ({"solid" "face"}, nil on
 #            the ground), its corners so far and where the mouse is, as
 #            [a b] on the plane
+#   "how"    what a shape drawn on a face becomes: "out" (a solid standing
+#            on it), "in" (a pocket into it) or "through" (a hole out
+#            through the face behind: a window)
 #   "hover"  where a press would start, as a point of the world
 
 MT-SHAPES =: vector(vector("rect" "Rect") vector("poly" "Polygon") vector("circle" "Circle"))
+MT-HOWS =: vector(vector("out" "Out") vector("in" "In") vector("through" "Through"))
 MT-HEIGHT =: 1.0        # a shape drawn on the ground
 MT-BOSS =: 0.25         # one drawn on a face
 MT-SIDES =: 24
@@ -64,13 +68,34 @@ defn mt-add-shape(st plane outline height material smooth):
     sel =: hash-map("solid" count(get(model "solids")) "face" 1)
     =>: merge(mt-edit(dissoc(st "draw") model-add(named solid) nil) hash-map("sel" sel "mode" "face" "msg" "drag the picked face to pull it"))
 
-# The drawing made into a solid, or dropped with a line that says why.
+# The state with an outline pushed into the face it was drawn on, one undo
+# step: a pocket MT-BOSS deep with its floor picked, or a hole through to
+# the face behind. nil when model-pocket makes none.
+defn mt-add-pocket(st on outline depth):
+  model =: get(st "model")
+  si =: get(on "solid")
+  cut =: model-pocket(model si get(on "face") outline depth)
+  when cut:
+    floor =: hash-map("solid" si "face" (count(get-in(cut ["solids" si "faces"])) - 1))
+    =>: merge(mt-edit(dissoc(st "draw") cut nil) hash-map("sel" if((depth == "through") nil floor) "mode" "face" "msg" if((depth == "through") "cut through" "drag the picked floor to deepen it")))
+
+# The drawing made into a solid, a pocket or a hole (the "how" of the
+# state: "out", "in" or "through"; the ground only takes "out"), or dropped
+# with a line that says why.
 defn mt-draw-finish(st):
   d =: get(st "draw")
   shape =: get(st "shape" "rect")
-  height =: if(get(d "on") MT-BOSS MT-HEIGHT)
-  done =: mt-add-shape(st get(d "plane") mt-draw-outline(shape d) height mt-draw-material(get(st "model") get(d "on")) (shape == "circle"))
-  =>: done || merge(dissoc(st "draw") hash-map("msg" "that outline has no area"))
+  on =: get(d "on")
+  how =: if(on get(st "how" "out") "out")
+  outline =: mt-draw-outline(shape d)
+  done =: if((how == "out")
+            mt-add-shape(st get(d "plane") outline if(on MT-BOSS MT-HEIGHT) mt-draw-material(get(st "model") on) (shape == "circle"))
+            mt-add-pocket(st on outline if((how == "through") "through" MT-BOSS)))
+  why =: cond(
+    (how == "out") "that outline has no area"
+    (how == "through") "no hole - the outline must lie inside the face, with a face behind it"
+    true "no pocket - the outline must lie inside the face, clear of its edges")
+  =>: done || merge(dissoc(st "draw") hash-map("msg" why))
 
 # A click of a polygon: on its first corner it closes, elsewhere it adds one.
 defn mt-draw-corner(st at):

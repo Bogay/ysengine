@@ -18,6 +18,8 @@
 #   {cmd: model-shape, shape: poly, points: [[0, 0], [2, 0], [0, 2]], height: -0.5}
 #   {cmd: model-cut, solid: 0, face: 4, from: [-1, 2, 0], to: [1, 2, 0]}   # two points of the face's outline
 #   {cmd: model-fill, solid: 0}                           # a face on every opening; every solid without solid
+#   {cmd: model-pocket, solid: 0, face: 4, shape: rect, from: [0.5, 1], to: [1.5, 2], depth: 0.25}   # or through: true
+#   {cmd: model-shell, solid: 0, thickness: 0.25}
 #   {cmd: model-save}                                     # models/<name>.yaml and its meshes
 
 defn mt-cmd-tool(s):
@@ -179,6 +181,37 @@ defn mt-cmd-fill(s c):
       done =: mt-fill(assoc(st "sel" when(some?(si) hash-map("solid" si))))
       =>: if((get(done "model") == get(st "model")) ed-cmd-fail(s c "nothing is open") mt-cmd-reply(mt-set(s assoc(done "sel" get(st "sel"))) c))
 
+# Push an outline into a face, as Draw's In and Through do.
+defn mt-cmd-pocket(s c):
+  s =: mt-cmd-tool(s)
+  st =: mt-state(s)
+  si =: get(c "solid" 0)
+  fi =: get(c "face")
+  face =: when((integer?(si) && integer?(fi)) get-in(st ["model" "solids" si "faces" fi]))
+  sides =: get(c "sides" MT-SIDES)
+  depth =: if(get(c "through") "through" get(c "depth" MT-BOSS))
+  cond:
+    nil?(face): ed-cmd-fail(s c str("no face " fi " of solid " si " to push into"))
+    not(integer?(sides) && (sides >= 3) && (sides <= 256)): ed-cmd-fail(s c "sides is a whole number from 3 to 256")
+    string?(mt-cmd-outline(c)): ed-cmd-fail(s c mt-cmd-outline(c))
+    not((depth == "through") || (number?(depth) && (depth > 0))): ed-cmd-fail(s c "depth is a number above 0 (or through, true)")
+    else:
+      done =: mt-add-pocket(st hash-map("solid" si "face" fi) mt-cmd-outline(c) depth)
+      =>: if(done mt-cmd-reply(mt-set(s done) c) ed-cmd-fail(s c "no pocket - the outline must lie inside the face, clear of its edges and holes, and through needs a face behind it"))
+
+# Hollow a solid, as Shell does.
+defn mt-cmd-shell(s c):
+  s =: mt-cmd-tool(s)
+  st =: mt-state(s)
+  si =: get(c "solid" 0)
+  t =: get(c "thickness" MT-STEP)
+  cond:
+    nil?(get-in(st ["model" "solids" si])): ed-cmd-fail(s c str("no solid " si))
+    not(number?(t) && (t > 0)): ed-cmd-fail(s c "thickness is a number above 0")
+    else:
+      shell =: model-shell(get(st "model") si t)
+      =>: if(shell mt-cmd-reply(mt-set(s mt-edit(st shell nil)) c) ed-cmd-fail(s c "no shell - the solid must bulge out everywhere, three faces to a corner, without holes, and be wider than its walls"))
+
 # What `gay mcp --edit` tells agents of them.
 MT-SOLID =:: {type: int, min: 0, optional: true, default: 0, doc: 'The solid, counted from 0.'}
 MT-AB =:: {type: list, items: number, min: 2, max: 2, optional: true, doc: 'A point [a b] on the plane drawn on: [x z] on the ground.'}
@@ -210,9 +243,15 @@ MT-ABOUT =::
   fill:
     about: Put a face on every opening of a solid (of every solid without `solid`), as Fill does.
     params:: hash-map("solid" {"type" "int" "min" 0 "optional" true})
+  pocket:
+    about: Push an outline into a face, as Draw's In and Through do. It gives a pocket `depth` deep whose floor is picked, or with `through` a hole out through the face behind (a window, a door into a shell). The outline is given as model-shape's, on the face's plane, and must lie inside the face clear of its edges and holes.
+    params:: hash-map("solid" MT-SOLID "face" {"type" "int" "min" 0} "shape" {"type" "string" "doc" "rect (from, to), circle (centre, radius) or poly (points)."} "from" MT-AB "to" MT-AB "centre" MT-AB "radius" {"type" "number" "optional" true} "sides" {"type" "int" "min" 3 "max" 256 "optional" true "default" 24} "points" {"type" "list" "optional" true "doc" "A poly's corners, each [a b]."} "depth" {"type" "number" "optional" true "default" 0.25} "through" {"type" "bool" "optional" true})
+  shell:
+    about: Hollow a solid into a shell with walls `thickness` thick, as Shell does. It works for a convex solid with three faces to a corner and no holes.
+    params:: hash-map("solid" MT-SOLID "thickness" {"type" "number" "optional" true "default" 0.25})
   save:
     about: Write models/<name>.yaml and bake the meshes into assets/, as Save does.
     params:: hash-map()
 
 defn ed-modeller-cmds():
-  =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-cut" vector(mt-cmd-cut nil MT-ABOUT.cut) "model-fill" vector(mt-cmd-fill nil MT-ABOUT.fill) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))
+  =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-cut" vector(mt-cmd-cut nil MT-ABOUT.cut) "model-fill" vector(mt-cmd-fill nil MT-ABOUT.fill) "model-pocket" vector(mt-cmd-pocket nil MT-ABOUT.pocket) "model-shell" vector(mt-cmd-shell nil MT-ABOUT.shell) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))
