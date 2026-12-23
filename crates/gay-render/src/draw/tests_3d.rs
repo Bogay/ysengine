@@ -302,18 +302,20 @@ fn viewport_fit_and_camera() {
 }
 
 #[test]
-fn a_canvas_takes_a_hosted_games_images_by_their_scoped_names() {
+fn a_canvas_takes_a_hosted_games_assets_by_their_scoped_names() {
     let hosted = hosted_one(json!([]));
     let mut cmds = json!([
         {"group": [{"sprite": "g:paint", "x": 1}], "clip": [0, 0, 8, 8]},
-        {"mesh": "cube", "texture": "g:wall"},
+        {"mesh": "g:room", "texture": "g:wall"},
         {"sprite": "other:paint"},
-        {"text": "g:paint"},
+        {"text": "g:paint", "font": "g:title"},
     ]);
-    super::commands::scope_hosted_images(&mut cmds, &hosted);
+    super::commands::scope_hosted_assets(&mut cmds, &hosted);
     let scoped = |n: &str| format!("{}{n}", scope_prefix("g"));
     assert_eq!(cmds[0]["group"][0]["sprite"], scoped("paint"));
     assert_eq!(cmds[1]["texture"], scoped("wall"));
+    assert_eq!(cmds[1]["mesh"], scoped("room"));
+    assert_eq!(cmds[3]["font"], scoped("title"));
     // Not a hosted game's id, and not an image's name: left as they are.
     assert_eq!(cmds[2]["sprite"], "other:paint");
     assert_eq!(cmds[3]["text"], "g:paint");

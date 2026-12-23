@@ -163,12 +163,27 @@ m-assign =: reply(run(s2 {"cmd" "model-material" "name" "brick" "texture" "tiles
 p-one =: run(s2 {"cmd" "model-paint" "face" 4 "points" [[0 2 0] [0.5 2 0]] "color" "#c62828" "size" 0.2})
 p-edge =: run(p-one {"cmd" "model-paint" "face" 4 "points" [[0.9 2 0]] "color" "#1565c0" "size" 0.3})
 p-rub =: run(p-edge {"cmd" "model-paint" "face" 4 "points" [[0 2 0]] "erase" true "size" 0.1})
-p-back =: ed-modeller-take-back(p-rub false)
-p-again =: ed-modeller-take-back(p-back true)
+p-back =: test-step(ed-modeller-take-back(p-rub false) {})
+p-again =: test-step(ed-modeller-take-back(p-back true) {})
 p-canvases =: mt-paint-canvases(st(p-rub))
 p-moved =: mt-paint-fresh(mt-move(assoc(st(p-edge) "sel" {"solid" 0 "face" 4}) [0 0.5 0] nil))
 p-saving =: mt-paint-saving(st(p-edge) mt-saved-model(st(p-edge)))
 p-written =: mt-paint-written(p-saving)
+# While the image is being written, the stroke it holds is over.
+p-ball =: first(first(get(p-saving "strokes")))
+p-late =: mt-paint-written(mt-paint-add(p-saving vector(p-ball) false))
+p-wait =: st(ed-modeller-take-back(mt-set(p-edge p-saving) false))
+# Another box and back: the first one's paint, saved or not, comes back.
+p-more =: mt-paint-add(p-written vector(p-ball) true)
+p-other =: st(run(mt-set(p-edge p-more) {"cmd" "model-new"}))
+p-home =: ed-modeller-take-back(mt-set(p-edge assoc(p-other "mode" "face")) false)
+p-away =: mt-paint-fresh(st(ed-modeller-take-back(p-home true)))
+p-home =: mt-paint-fresh(st(p-home))
+# Half the pixels a unit: the saved patches are drawn at half their size.
+p-half =: mt-paint-fresh(assoc-in(p-written ["model" "paint" "density"] 16))
+# Two triangles of a square have one box, and a patch each.
+p-tri =: assoc(model-add(model-new("tri") hash-map("points" [[0 0 0] [2 0 0] [2 0 2] [0 0 2]] "faces" [{"loop" [0 2 1] "material" "plain"} {"loop" [0 3 2] "material" "plain"}])) "paint" {"density" 32})
+p-keys =: get-in(mt-paint-fresh(hash-map("model" p-tri)) ["pl" "keys"])
 c-dent =: reply(s2 {"cmd" "model-pocket" "face" 4 "shape" "rect" "from" [-0.5 -0.5] "to" [0.5 0.5] "depth" 0.5})
 
 =>: check(
@@ -299,6 +314,13 @@ c-dent =: reply(s2 {"cmd" "model-pocket" "face" 4 "shape" "rect" "from" [-0.5 -0
   expect("Save stamps the image's size and each patch's place" vector(get-in(p-saving ["model" "paint" "size"]) count(get-in(p-saving ["model" "paint" "islands"])) count(get(p-saving "strokes"))) [256 6 2])
   expect("the canvas is written beside the meshes" mapv(\(get(_ "path")) filter(\(get(_ "canvas")) mt-save-fx(st(p-edge) mt-saved-model(st(p-edge))))) ["assets/model1.paint.png"])
   expect("once written, the strokes are the image" vector(count(get(p-written "strokes")) count(get(p-written "pdraw")) count(mt-paint-base(p-written)) get-in(first(mt-paint-base(p-written)) ["group" 0 "sprite"])) [0 0 6 "game:model1.paint"])
+  expect("what the brush does while the image is written stays a stroke" vector(count(get(p-late "strokes")) count(first(get(p-late "strokes")))) [1 1])
+  expect("and undo waits for it" count(get(p-wait "strokes")) 2)
+  expect("another model starts without paint" vector(count(get(p-other "strokes")) get(p-other "pname") get(p-other "pbase")) [0 nil []])
+  expect("undo back to a painted model brings its paint" vector(get(p-home "pname") count(get(p-home "strokes")) count(get(p-home "pbase")) get-in(p-home ["model" "paint-kept"])) ["model1" 1 6 nil])
+  expect("and redo leaves it there" vector(get(p-away "pname") count(get(p-away "strokes")) count(get(p-away "pbase"))) [nil 0 0])
+  expect("saved paint is scaled to another density" vector(count(get(p-half "pbase")) get-in(first(get(p-half "pbase")) ["group" 0 "w"])) [6 128.0])
+  expect("two triangles in one box are told apart" count(distinct(p-keys)) 2)
   expect("model-paint off the model's faces" get(reply(s2 {"cmd" "model-paint" "face" 40 "points" [[0 2 0]]}) "error") "solid 0 has no face 40")
   expect("model-pocket" vector(get(c-dent "problems") get(c-dent "selected")) [[] {"solid" 0 "face" 10}])
   expect("a pocket wider than the face" get(reply(s2 {"cmd" "model-pocket" "face" 4 "shape" "rect" "from" [-2 -2] "to" [0.5 0.5]}) "ok") false)

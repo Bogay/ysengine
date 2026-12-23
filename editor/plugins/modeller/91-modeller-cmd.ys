@@ -40,15 +40,20 @@ defn mt-cmd-reply(s c):
 
 defn mt-cmd-get(s c): mt-cmd-reply(mt-cmd-tool(s) c)
 
-defn mt-cmd-put(s c model):
+# With the name of the model there, it is that model changed, and keeps its
+# paint; a new one or another starts with its own.
+defn mt-cmd-put(s c model new=false):
   s =: mt-cmd-tool(s)
   st =: mt-state(s)
   name =: mt-clean-name(get(model "name"))
-  =>: mt-cmd-reply(mt-set(s merge(mt-edit(st assoc(model "name" name) nil) hash-map("name" name "auto" false "sel" nil "msg" nil))) c)
+  other =: new || (name != get-in(st ["model" "name"]))
+  st =: mt-edit(st assoc(model "name" name) nil)
+  st =: if(other mt-paint-forget(st if(new nil name) model) st)
+  =>: mt-cmd-reply(mt-set(s merge(st hash-map("name" name "auto" false "sel" nil "msg" nil))) c)
 
 defn mt-cmd-new(s c):
   name =: mt-clean-name(get(c "name" mt-free-name(mt-state(s))))
-  r =: mt-cmd-put(s c mt-new(name))
+  r =: mt-cmd-put(s c mt-new(name) true)
   =>: if(get(c "name") r assoc(r 0 mt-set(r.0 assoc(mt-state(r.0) "auto" true))))
 
 defn mt-cmd-set(s c):

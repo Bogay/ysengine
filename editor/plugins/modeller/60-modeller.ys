@@ -429,7 +429,12 @@ defn mt-model-take-back(s st redo):
     to =: if(redo "undo" "redo")
     other =: get(peek(from) "name")
     st =: if((other == get-in(st ["model" "name"])) st merge(st hash-map("name" other "auto" false)))
-    =>: mt-set(s merge(st hash-map(if(redo "redo" "undo") pop(from) to conj(get(st to []) get(st "model")) "model" peek(from) "sel" mt-kept-sel(peek(from) get(st "sel")) "edit-key" nil)))
+    # A step to another model brings that one's paint back, and leaves this one's here.
+    kept =: get(peek(from) "paint-kept")
+    model =: dissoc(peek(from) "paint-kept")
+    left =: if(kept assoc(get(st "model") "paint-kept" mt-paint-kept(st)) get(st "model"))
+    st =: if(kept mt-paint-turn(st kept) st)
+    =>: mt-set(s merge(st hash-map(if(redo "redo" "undo") pop(from) to conj(get(st to []) left) "model" model "sel" mt-kept-sel(model get(st "sel")) "edit-key" nil)))
 
 # Delete removes the picked face.
 defn ed-modeller-delete-key(s):

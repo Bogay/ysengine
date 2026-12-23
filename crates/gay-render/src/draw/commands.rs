@@ -2,22 +2,23 @@
 
 use super::*;
 
-/// Rewrite the image names in a canvas's commands that a host takes from a
-/// hosted game (`id:name` under `sprite`, `sheet`, `texture`, `image` or
-/// `billboard`) to the names that game's own images are kept under.
-pub(super) fn scope_hosted_images(cmds: &mut Value, hosted: &Hosted) {
+/// Rewrite the asset names in a canvas's commands that a host takes from a
+/// hosted game (`id:name`) to the names that game's own assets are kept
+/// under, as [`Builder::sc`] does outside a canvas. Particles are left out:
+/// a system's own sprites need the hosted game's scope too.
+pub(super) fn scope_hosted_assets(cmds: &mut Value, hosted: &Hosted) {
     match cmds {
-        Value::Array(list) => list.iter_mut().for_each(|c| scope_hosted_images(c, hosted)),
+        Value::Array(list) => list.iter_mut().for_each(|c| scope_hosted_assets(c, hosted)),
         Value::Object(map) => {
             for (k, v) in map.iter_mut() {
                 match v {
-                    Value::String(name) if matches!(k.as_str(), "sprite" | "sheet" | "texture" | "image" | "billboard") => {
+                    Value::String(name) if matches!(k.as_str(), "sprite" | "sheet" | "texture" | "image" | "billboard" | "mesh" | "font" | "shader") => {
                         if let Some((id, bare)) = name.split_once(':')
                             && hosted.contains_key(id) {
                             *name = format!("{}{bare}", scope_prefix(id));
                         }
                     }
-                    _ => scope_hosted_images(v, hosted),
+                    _ => scope_hosted_assets(v, hosted),
                 }
             }
         }
@@ -348,8 +349,8 @@ impl<'a> Builder<'a> {
         let mut cmds = draw.map_or(Value::Array(Vec::new()), N::to_json);
         if self.scope.is_empty() && !self.hosted.is_empty() {
             // The canvas's commands are drawn without this builder, so the
-            // images they take from a hosted game (`id:name`) are scoped here.
-            scope_hosted_images(&mut cmds, &self.hosted);
+            // assets they take from a hosted game (`id:name`) are scoped here.
+            scope_hosted_assets(&mut cmds, &self.hosted);
         }
         let scope = self.scope.clone();
         match self.textures.canvas_draw(&scoped, size, background, &cmds, &scope, self.linear, key, feedback).first() {

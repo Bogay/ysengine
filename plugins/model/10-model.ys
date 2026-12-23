@@ -292,7 +292,12 @@ defn model-data-problem(model):
 # flat and every solid closed.
 defn model-check(model):
   problem =: model-data-problem(model)
-  =>: if(problem vector(problem) model-impl-check(model))
+  =>:
+    cond:
+      problem: vector(problem)
+      # Both would be the mesh "<model>.paint".
+      (model-paint?(model) && some(\(_ == "paint") model-materials(model))): vec(cons("a material named paint takes the paint layer's name" model-impl-check(model)))
+      else: model-impl-check(model)
 
 defn model-impl-check(model):
   =>: (vec

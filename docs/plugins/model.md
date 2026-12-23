@@ -125,6 +125,8 @@ solids: [...]
   it along: `model-bake` writes `assets/<model>.paint.obj`, and `model-draw` draws it last with the
   image `<model>.paint` (or the one `paint` names under `image`).
 - A double face has the same paint on both sides.
+- A material named `paint` would have the paint mesh's name, so `model-check` reports it on a model
+  with a paint layer.
 - The editor's [Model tool](../editor.md#model) paints the image and saves it. A game can draw
   into it too: `model-paint-at(layout island point)` gives a point's pixel, for a
   [canvas](../drawing.md#canvases) named under `image`.
@@ -199,7 +201,7 @@ fx(s model-export("glb" m "user://room.glb"))
 | `model-draw(model opts={})` | The draw commands, one a material, and the paint's last. |
 | `model-paint?(model)` | Does the model have a paint layer? |
 | `model-paint-name(model)` | The name of the paint mesh and its image: `"room.paint"`. |
-| `model-paint-layout(model)` | Where every face is on the paint image: `{"size" pixels "density" pixels-a-unit "islands" [{"solid" i "face" j "plane" plane "lo" [a b] "rect" [x y w h]}]}`. |
+| `model-paint-layout(model)` | Where every face is on the paint image: `{"size" pixels "density" pixels-a-unit "islands" [{"solid" i "face" j "plane" plane "lo" [a b] "span" [w h] "rect" [x y w h]}]}` (`span` in units, `rect` in pixels). |
 | `model-paint-island(layout solid face)` | A face's island in a layout, or nil. |
 | `model-paint-at(layout island point)` | Where a point `[x y z]` of an island's face is on the image, in pixels from its top left: `[x y]`. |
 | `model-paint-mesh(model)` | The paint mesh, as `model-mesh` gives a material's. |
