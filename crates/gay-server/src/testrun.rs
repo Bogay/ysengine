@@ -193,7 +193,7 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
                 // A scripted fetch sends nothing, but a secret it may not send is the test's failure.
                 for e in if all { effect.as_array().map(Vec::as_slice).unwrap_or_default() } else { std::slice::from_ref(&effect) } {
                     if let Some(f) = e.get("fetch") {
-                        secrets.fill_fetch(&mut f.clone(), &app.config.secret_rules, gay_server_core::secrets::SIGNERS).map_err(|why| format!("ask {n}: fetch: {why}"))?;
+                        secrets.fill_fetch(&mut f.clone(), &app.config.secret_rules, &gay_server_core::extend::signers()).map_err(|why| format!("ask {n}: fetch: {why}"))?;
                     }
                 }
                 let Some((want, answer)) = answers.next() else {

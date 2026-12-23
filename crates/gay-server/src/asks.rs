@@ -76,7 +76,7 @@ fn local_filled(effect: &Value, db: &Slot, up: Option<&Uploads>, cap: usize, now
     }
     // Tests hash cheaply: never for real passwords.
     let pw = || password::perform(effect, Own::Argon2id, password::TEST_COST, fill);
-    crypto::perform(effect, now_ms).or_else(pw).or_else(|| db.perform(effect, now_ms))
+    crypto::perform(effect, now_ms).or_else(|| gay_server_core::extend::perform(effect, now_ms)).or_else(pw).or_else(|| db.perform(effect, now_ms))
 }
 
 /// Do one ask; the answer comes back by `deadline` at the latest. `me`:

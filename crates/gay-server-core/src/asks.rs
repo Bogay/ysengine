@@ -149,7 +149,7 @@ pub fn sort(effect: &Value, config: &AppConfig, secrets: &Secrets, left_ms: f64,
             };
             // The secrets a request sends go in now, before the URL is read
             // and the body encoded; what fails after this may quote them.
-            if let Err(why) = secrets.fill_fetch(&mut e, &config.secret_rules, crate::secrets::SIGNERS) {
+            if let Err(why) = secrets.fill_fetch(&mut e, &config.secret_rules, &crate::extend::signers()) {
                 return Sorted::Done(failed(format!("fetch: {why}")));
             }
             if let Err(why) = add_query(&mut e) {
@@ -185,9 +185,9 @@ pub fn sort(effect: &Value, config: &AppConfig, secrets: &Secrets, left_ms: f64,
             Ok(a) => Sorted::Channel(a),
             Err(e) => Sorted::Done(failed(e)),
         },
-        k => match crypto::perform(effect, now_ms) {
+        k => match crypto::perform(effect, now_ms).or_else(|| crate::extend::perform(effect, now_ms)) {
             Some(a) => Sorted::Done(a),
-            None => Sorted::Done(failed(format!("unknown ask {k:?} (asks: {})", KINDS.join(", ")))),
+            None => Sorted::Done(failed(format!("unknown ask {k:?} (asks: {})", [KINDS, &crate::extend::kinds()].concat().join(", ")))),
         },
     }
 }

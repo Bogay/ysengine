@@ -635,6 +635,51 @@ hold as for any secret.
 It is nil when the secret has no value, as a handle is. In a test file an opaque secret's handle
 is written `gaysecret_NAME_11111111111111111111111111111111_` where the expected ask names it.
 
+#### Secrets in a native plugin
+
+The asks above are the server's own. A native plugin, a Rust crate compiled into a server of your
+own (`gay_server::server::start` from your `main`), adds kinds of ask and signers of its own
+through [`crates/gay-server-core/src/extend.rs`](../crates/gay-server-core/src/extend.rs), and says
+where each takes a secret. The server fills the handle in there and scrubs the answer, as for its
+own asks. A plugin in YS, or a WebAssembly one, never gets a value: only compiled-in Rust does.
+
+```rust
+use gay_server::extend::{register, AskKind, Extension};
+use gay_server::secrets::Sending;
+use serde_json::Value;
+
+// {"aws-sign" {"secret" handle "text" t}}: `secret` is the value by now.
+fn sign(body: &Value, _now_ms: u64) -> Value { /* a signature of body["text"] */ }
+
+// {"authorization" {"aws-sigv4" [key-id handle]}}
+fn sigv4(arg: &Value, to: &Sending, value: &mut dyn FnMut(&str) -> Result<String, String>) -> Result<String, String> {
+    let secret = value(arg[1].as_str().ok_or("wants [key-id secret]")?)?;
+    Ok(/* the header for to.method and to.url, signed with secret */)
+}
+
+static AWS: Extension = Extension {
+    name: "aws",
+    asks: &[AskKind { kind: "aws-sign", keys: &[&["secret"]], run: sign }],
+    signers: &[("aws-sigv4", sigv4)],
+};
+
+fn main() -> Result<(), String> {
+    register(&AWS)?;   // before the server starts
+    // ... gay_server::server::start(..)
+}
+```
+
+| Part | What it is |
+| --- | --- |
+| `AskKind.kind` | The ask's name: the app writes `{"aws-sign" {..}}`. A name the server or another plugin has is refused. |
+| `AskKind.keys` | Where the body takes a secret, each a path of keys (`&["store", "secret"]`). A handle anywhere else stays the text it is. |
+| `AskKind.run` | Answers from the body, at once: `fn(body, now_ms) -> Value`. It does no network and doesn't wait. |
+| `signers` | Header values by name, as `bearer` and `basic` are: `fn(arg, to, value)`. `value(text)` gives the secret a handle stands for, checked against its `in` and `hosts` as any header is, or the text itself. `to` has the request's method and URL, for a signature over them; the fetch's `"query"` joins the URL after. |
+
+Name a key place only where the answer is made from the secret, a signature or a MAC, and doesn't
+hold it. The scrubber takes an echoed value out of an answer, in the forms it knows, but an ask
+that hands a secret back in another form gives it to the app.
+
 ### Channels: pub/sub between requests
 
 A request can subscribe to named **channels**, and any handler (or a scheduled run) can
