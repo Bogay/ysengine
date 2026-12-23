@@ -85,6 +85,12 @@ impl Take {
         self.plain.truncate(end);
     }
 
+    /// The inputs in pieces for [`inputs_of`], so a long run is never unpacked all at once.
+    fn pieces(&self) -> Vec<Vec<u8>> {
+        let rest = (!self.plain.is_empty()).then(|| gzip(&self.plain));
+        self.parts.iter().map(|(gz, _)| gz.clone()).chain(rest).collect()
+    }
+
     /// The whole recording, a `.jsonl.gz`.
     fn file(&self) -> Vec<u8> {
         let mut out = self.head.clone();
@@ -213,9 +219,15 @@ impl TakeKeeper {
         let fps = if out.ends_with(".gif") { fps.min(50.0) } else { fps };
         let mute = e.get("mute").and_then(Value::as_bool).unwrap_or(false);
         let (path, shown) = crate::movie::free_place(game.files.user_path(out)?, out);
+        // The memory limit is the whole process's, so a second game must not
+        // push the player's over it.
+        let mem = (gay_ys_host::gay_ys::mem::live(), gay_ys_host::gay_ys::mem::limit());
+        if mem.1.is_some_and(|l| mem.0.saturating_mul(2) > l) {
+            return Err(format!("not enough memory for a second game: this one has {} MB of its memory-limit", mem.0 >> 20));
+        }
         // The second game must end in the state this one has now.
         let hash = game.state_hash(0, Some(0));
-        let (dir, bytes, updates, quality) = (game.dir.clone(), t.file(), t.len(), game.config.vfx_quality.unwrap_or(1.0));
+        let (dir, take, updates, quality) = (game.dir.clone(), (t.head.clone(), t.pieces()), t.len(), game.config.vfx_quality.unwrap_or(1.0));
         let length = updates as f64 / f64::from(game.config.tick_rate);
         let of = (last.min(length) * fps).round() as u64 + 1;
         let first = json!({"status": "rendering", "frames": 0, "of": of, "updates": 0, "updates-of": updates, "out": shown});
@@ -225,7 +237,7 @@ impl TakeKeeper {
             let set = |f: &mut dyn FnMut(&mut Value)| f(&mut status.lock().unwrap_or_else(|e| e.into_inner()));
             let made = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                 let opts = crate::movie::Opts { from: None, to: None, fps: Some(fps), scale: Some(scale) };
-                render(&dir, &bytes, &path, last, opts, mute, quality, &mut |frames, updates| {
+                render(&dir, take, &path, last, opts, mute, quality, &mut |frames, updates| {
                     set(&mut |v| (v["frames"], v["updates"]) = (json!(frames), json!(updates)));
                 })
             }));
@@ -276,13 +288,22 @@ fn write(game: &Game, path: &str, bytes: &[u8]) -> Result<(), String> {
     gay_core::files::write_atomic(&game.files.user_path(path)?, bytes).map_err(|e| format!("write {path}: {e}"))
 }
 
-/// Play the recording `bytes` of the game in `dir` and write its `last`
+/// The inputs in one of [`Take::pieces`].
+fn inputs_of(piece: &[u8]) -> Result<VecDeque<Value>> {
+    // A recording needs a header line, which only the whole take has.
+    Ok(parse_recording(&[gzip(b"{\"format\": 1, \"seed\": 0}\n").as_slice(), piece].concat(), Path::new("the take"))?.inputs)
+}
+
+/// Play a take (its packed header and its pieces) of the game in `dir` and write its `last`
 /// seconds to `out`. Returns the hash of the state it ends in.
 #[allow(clippy::too_many_arguments)]
-fn render(dir: &Path, bytes: &[u8], out: &Path, last: f64, mut opts: crate::movie::Opts, mute: bool, quality: f64, progress: &mut dyn FnMut(u64, u64)) -> Result<Option<i64>> {
+fn render(dir: &Path, (head, pieces): (Vec<u8>, Vec<Vec<u8>>), out: &Path, last: f64, mut opts: crate::movie::Opts, mute: bool, quality: f64, progress: &mut dyn FnMut(u64, u64)) -> Result<Option<i64>> {
     gay_core::notes::hush();
-    let r = parse_recording(bytes, Path::new("the take"))?;
-    let length: f64 = r.inputs.iter().filter_map(|i| i["dt"].as_f64()).sum();
+    let r = parse_recording(&head, Path::new("the take"))?;
+    let mut length = 0.0;
+    for p in &pieces {
+        length += inputs_of(p)?.iter().filter_map(|i| i["dt"].as_f64()).sum::<f64>();
+    }
     opts.from = Some((length - last).max(0.0));
     // As `shot` plays a recording: nothing goes out, and answers come from the inputs.
     let mut game = Game::open_net(dir, r.seed, r.saves.clone(), r.net.clone())?;
@@ -292,7 +313,11 @@ fn render(dir: &Path, bytes: &[u8], out: &Path, last: f64, mut opts: crate::movi
     if let Some(e) = &game.error {
         bail!("{e}");
     }
-    let mut h = Headless::with_game(game, r.inputs, quality)?;
+    let mut rest = pieces.into_iter();
+    // Read once above, so each piece reads.
+    let mut next = move || inputs_of(&rest.next()?).ok();
+    let mut h = Headless::with_game(game, next().unwrap_or_default(), quality)?;
+    h.more = Some(Box::new(next));
     crate::movie::run(&mut h, out, &opts, true, mute, progress)?;
     Ok(h.game.state_hash(0, Some(0)))
 }
@@ -334,7 +359,9 @@ defn view(s)::
         assert_eq!(game.error, None);
         game.files.access = gay_core::files::Access::Write;
         let mut keeper = TakeKeeper::new(&game, &json!({}), None);
-        (0..90).for_each(|_| run(&mut game, &mut keeper, json!({"dt": 1.0 / 60.0, "pressed": {}})));
+        // Long inputs: the take is in more than one piece.
+        (0..90).for_each(|_| run(&mut game, &mut keeper, json!({"dt": 1.0 / 60.0, "pressed": {}, "text": "x".repeat(1000)})));
+        assert!(keeper.take.as_ref().is_ok_and(|t| t.pieces().len() > 1));
         (dir, game, keeper)
     }
 

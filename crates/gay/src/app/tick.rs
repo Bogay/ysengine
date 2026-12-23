@@ -107,9 +107,6 @@ impl App {
         let started = Instant::now();
         let tick = self.game.tick;
         let fx = self.game.update(&input);
-        if let (Some(t), Some(e)) = (&self.take, &self.game.error) {
-            t.report(&self.game, e);
-        }
         host_after(&mut self.hosts, &self.game, self.win.as_mut().map(|w| &mut w.gpu), &input, &fx, &places);
         self.dev.timed_tick(started.elapsed(), self.game.ys_time, self.game.hist_time, self.game.tick);
         if self.game.tick != tick {
@@ -145,6 +142,9 @@ impl App {
 
     pub(crate) fn finish_tick(&mut self, fx: Vec<Value>) {
         self.dirty = true;
+        if let (Some(t), Some(e)) = (&self.take, &self.game.error) {
+            t.report(&self.game, e);
+        }
         if let Some(l) = &self.link {
             l.send_messages(&fx);
         }

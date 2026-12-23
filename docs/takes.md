@@ -61,7 +61,8 @@ the engine then leaves a report in `user://reports/pending/`, which the game can
 starts next (`fs` `list`) and offer to send: `error.txt`, `log.txt` and `system.yaml` (as
 [`engine://`](prelude/fs.md#the-engines-own-files-engine) gives them) and the take as `run.jsonl.gz`,
 whose last update is the one that failed. A newer error replaces the report. Only an error in
-`update` or `view` while the game runs leaves one, not code that doesn't load.
+`update` or `view` while the game runs leaves one, not code that doesn't load. A run whose take
+ended (see [Limits](#limits)) leaves its report without `run.jsonl.gz`.
 
 ## What is in the file
 
@@ -107,7 +108,8 @@ In Ledge neither shows: an update took the same 0.7 ms with and without, and 500
 
 A movie plays the whole run again, so the wait grows with the time played: a small game replays an
 hour in seconds, a heavy one in minutes. It takes a second game's memory, one busy thread and part
-of the GPU while it renders.
+of the GPU while it renders. A game that already uses more than half its `memory-limit` gets an
+error as the answer instead, because both games count towards that limit.
 
 ## Limits
 
