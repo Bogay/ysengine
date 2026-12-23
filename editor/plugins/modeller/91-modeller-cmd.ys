@@ -1,0 +1,101 @@
+!ys-0
+
+# ---- modeller: commands for agents and scripts (`gay edit <dir> --cmd`) ----
+# The same edits the Model tool's buttons and mouse make (60-modeller.ys),
+# one undo step each, through ed-modeller-cmds (90-cmd.ys). Solids, faces
+# and points count from 0. Each reply carries the "model" as edited, what
+# model-check finds wrong with it ("problems", empty when it is closed and
+# flat) and what is picked ("selected"). Each command picks the Model tool,
+# so a shot after shows the model.
+#   {cmd: model-get}
+#   {cmd: model-new, name: crate}                         # a box, as New box
+#   {cmd: model-set, model: {name: crate, materials: {...}, solids: [...]}}
+#   {cmd: model-select, solid: 0, face: 4}                # or point: 6; neither picks nothing
+#   {cmd: model-move, by: [0, 0.5, 0]}                    # the picked face or point
+#   {cmd: model-face, do: flip}                           # or delete, double, single
+#   {cmd: model-save}                                     # models/<name>.yaml and its meshes
+
+defn mt-cmd-tool(s):
+  i =: first(keep-indexed(fn([i x] when((x == "modeller") i)) ed-tools()))
+  s =: if((s.tool == "modeller") s ed-pick-tool(s i))
+  st =: mt-state(s)
+  =>: if(get(st "model") s mt-set(s merge(st hash-map("model" mt-new("model1") "name" "model1" "auto" true))))
+
+defn mt-cmd-reply(s c):
+  st =: mt-state(s)
+  m =: get(st "model")
+  ed-cmd-ok: s c hash-map("model" m "problems" model-check(m) "selected" get(st "sel"))
+
+defn mt-cmd-get(s c): mt-cmd-reply(mt-cmd-tool(s) c)
+
+defn mt-cmd-put(s c model):
+  s =: mt-cmd-tool(s)
+  st =: mt-state(s)
+  name =: mt-clean-name(get(model "name"))
+  =>: mt-cmd-reply(mt-set(s merge(mt-edit(st assoc(model "name" name) nil) hash-map("name" name "auto" false "sel" nil "msg" nil))) c)
+
+defn mt-cmd-new(s c):
+  name =: mt-clean-name(get(c "name" mt-free-name(mt-state(s))))
+  r =: mt-cmd-put(s c mt-new(name))
+  =>: if(get(c "name") r assoc(r 0 mt-set(r.0 assoc(mt-state(r.0) "auto" true))))
+
+defn mt-cmd-set(s c):
+  m =: get(c "model")
+  problem =: model-data-problem(m)
+  cond:
+    problem: ed-cmd-fail(s c str("model-set needs a model (docs/plugins/model.md) - " problem))
+    else: mt-cmd-put(s c merge(hash-map("name" get(mt-state(s) "name" "model1") "materials" {}) m))
+
+defn mt-cmd-select(s c):
+  s =: mt-cmd-tool(s)
+  st =: mt-state(s)
+  si =: get(c "solid" 0)
+  solid =: when(integer?(si) get-in(st ["model" "solids" si]))
+  fi =: get(c "face")
+  pi =: get(c "point")
+  cond:
+    (nil?(fi) && nil?(pi)): mt-cmd-reply(mt-set(s dissoc(st "sel")) c)
+    nil?(solid): ed-cmd-fail(s c str("no solid " si " (the model has " count(get-in(st ["model" "solids"])) ")"))
+    (some?(fi) && not(integer?(fi) && (fi >= 0) && (fi < count(get(solid "faces"))))):
+      ed-cmd-fail(s c str("no face " fi " (solid " si " has " count(get(solid "faces")) ")"))
+    (nil?(fi) && not(integer?(pi) && (pi >= 0) && (pi < count(get(solid "points"))))):
+      ed-cmd-fail(s c str("no point " pi " (solid " si " has " count(get(solid "points")) ")"))
+    some?(fi): mt-cmd-reply(mt-set(s merge(st hash-map("mode" "face" "sel" hash-map("solid" si "face" fi)))) c)
+    else: mt-cmd-reply(mt-set(s merge(st hash-map("mode" "point" "sel" hash-map("solid" si "point" pi)))) c)
+
+defn mt-cmd-move(s c):
+  s =: mt-cmd-tool(s)
+  st =: mt-state(s)
+  by =: get(c "by")
+  cond:
+    not(sequential?(by) && (count(by) == 3) && every?(number? by)): ed-cmd-fail(s c "model-move needs by, [x y z]")
+    nil?(get(st "sel")): ed-cmd-fail(s c "nothing is picked (model-select first)")
+    else: mt-cmd-reply(mt-set(s mt-move(st vec(by) nil)) c)
+
+defn mt-cmd-face(s c):
+  s =: mt-cmd-tool(s)
+  st =: mt-state(s)
+  op =: get(c "do")
+  cond:
+    nil?(get-in(st ["sel" "face"])): ed-cmd-fail(s c "no face is picked (model-select with face first)")
+    (op == "delete"): mt-cmd-reply(mt-set(s mt-delete(st)) c)
+    (op == "flip"): mt-cmd-reply(mt-set(s mt-face-op(st model-flip-face)) c)
+    (op == "double"): mt-cmd-reply(mt-set(s mt-face-op(st \(model-set-face(_1 _2 _3 "double" true)))) c)
+    (op == "single"): mt-cmd-reply(mt-set(s mt-face-op(st \(model-set-face(_1 _2 _3 "double" false)))) c)
+    else: ed-cmd-fail(s c "model-face needs do, one of delete, flip, double, single")
+
+# Replies once models/<name>.yaml is written.
+defn mt-cmd-save(s c):
+  s =: mt-cmd-tool(s)
+  st =: mt-state(s)
+  m =: get(st "model")
+  if (get(st "auto") && nil?(get(st "names"))):
+    # Whether a file has the name the tool chose isn't known yet.
+    then: ed-cmd-fail(s c "models/ isn't listed yet, so this may write over a model there (give model-new a name)")
+    else: mt-cmd-save-as(s c st m)
+
+defn mt-cmd-save-as(s c st m):
+  ed-cmd-wait: vector(mt-set(s merge(st hash-map("auto" false "msg" "saving..."))) mt-save-fx(m)) c "mt-save" hash-map("path" model-path(get(m "name")))
+
+defn ed-modeller-cmds():
+  =>: hash-map("model-get" vector(mt-cmd-get nil) "model-new" vector(mt-cmd-new nil) "model-set" vector(mt-cmd-set nil) "model-select" vector(mt-cmd-select nil) "model-move" vector(mt-cmd-move nil) "model-face" vector(mt-cmd-face nil) "model-save" vector(mt-cmd-save nil))

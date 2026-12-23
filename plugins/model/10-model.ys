@@ -212,8 +212,6 @@ defn model-impl-face-problems(si solid fi face):
             ids (apply concat (model-impl-loops face))
             n (model-face-normal solid face)]
     (cond
-      (some (fn [l] (< (count l) 3)) (model-impl-loops face)) [(str at " has a loop with fewer than three points")]
-      (some (fn [i] (or (not (integer? i)) (< i 0) (>= i (count pts)))) ids) [(str at " names a point the solid lacks")]
       (nil? n) [(str at " has no area")]
       (some (fn [i] (> (abs (v3-dot n (v3-sub (nth pts i) (nth pts (first (get face "loop")))))) MODEL-EPS)) ids) [(str at " is not flat")]
       :else []))
@@ -235,9 +233,41 @@ defn model-impl-open(solid):
 # The edges of solid that keep it from being closed, as [a b] point numbers.
 defn model-open-edges(solid): model-impl-open(solid)
 
+# What keeps face `face` of a solid with n points from being read, or nil.
+defn model-impl-face-data(at face n):
+  =>: (let [loops (when (map? face) (concat [(get face "loop")] (or (get face "holes") [])))]
+    (cond
+      (not (and (map? face) (or (nil? (get face "holes")) (sequential? (get face "holes"))) (every? sequential? loops)))
+      (str at " needs a loop, a list of point numbers (and holes, a list of loops)")
+      (some (fn [l] (< (count l) 3)) loops) (str at " has a loop with fewer than three points")
+      (some (fn [i] (or (not (integer? i)) (< i 0) (>= i n))) (apply concat loops)) (str at " names a point the solid lacks")
+      (not (string? (get face "material"))) (str at " needs a material, a name")
+      :else nil))
+
+# What keeps a value (a file's data) from being a model the other functions
+# can read: a sentence, or nil when they can. Faces that aren't flat and open
+# solids are fine here: model-check finds those.
+defn model-data-problem(model):
+  =>: (let [point? (fn [p] (and (sequential? p) (== (count p) 3) (every? number? p)))
+            solid-problem (fn [si solid]
+              (let [at (str "solid " si)]
+                (cond
+                  (not (and (map? solid) (sequential? (get solid "points")) (sequential? (get solid "faces")))) (str at " needs points and faces, two lists")
+                  (not (every? point? (get solid "points"))) (str at " has a point that is not [x y z]")
+                  :else (first (keep-indexed (fn [fi f] (model-impl-face-data (str at " face " fi) f (count (get solid "points")))) (get solid "faces"))))))]
+    (cond
+      (not (and (map? model) (sequential? (get model "solids")))) "not a model, which needs solids, a list"
+      (not (or (nil? (get model "materials")) (and (map? (get model "materials")) (every? (fn [m] (or (nil? m) (map? m))) (vals (get model "materials"))))))
+      "materials wants a map of a name to its texture and size"
+      :else (first (keep-indexed solid-problem (get model "solids")))))
+
 # What is wrong with a model: a list of sentences, empty when every face is
 # flat and every solid closed.
 defn model-check(model):
+  problem =: model-data-problem(model)
+  =>: if(problem vector(problem) model-impl-check(model))
+
+defn model-impl-check(model):
   =>: (vec
     (mapcat
       (fn [si]
@@ -371,6 +401,71 @@ defn model-draw:
                  (if tex (hash-map "texture" tex "repeat" true) {})
                  opts)))
       (model-materials model))
+
+# ---- picking and editing ----
+
+# Does the ray's point p lie in triangle t (point numbers) of pts?
+defn model-impl-in-tri3?(pts t n p):
+  =>: (let [a (nth pts (t 0)) b (nth pts (t 1)) c (nth pts (t 2))
+            side (fn [u v] (v3-dot n (v3-cross (v3-sub v u) (v3-sub p u))))]
+    (and (>= (side a b) -1.0e-9) (>= (side b c) -1.0e-9) (>= (side c a) -1.0e-9)))
+
+# The nearest face a ray ({"origin" "dir"}, as cam3-ray gives) hits from
+# outside: {"solid" i "face" j "t" distance "point" [x y z]}, or nil. A double
+# face is hit from either side.
+defn model-pick-face(model ray):
+  =>: (let [solids (get model "solids")
+            hit (fn [best si fi]
+                  (let [solid (nth solids si) face (nth (get solid "faces") fi)
+                        pts (get solid "points")
+                        n (model-face-normal solid face)
+                        facing (when n (v3-dot n (get ray "dir")))
+                        t (when (and n (or (< facing 0) (and (get face "double") (not (zero? facing)))))
+                            (ray3-plane ray (nth pts (first (get face "loop"))) n))
+                        p (when (and t (or (nil? best) (< t (get best "t")))) (ray3-at ray t))]
+                    (if (and p (some (fn [tri] (model-impl-in-tri3? pts tri n p)) (model-face-triangles solid face)))
+                      (hash-map "solid" si "face" fi "t" t "point" p)
+                      best)))]
+    (reduce (fn [best si] (reduce (fn [b fi] (hit b si fi)) best (range (count (get (nth solids si) "faces")))))
+            nil (range (count solids))))
+
+# The point of the model nearest to canvas point (x, y) and within radius
+# pixels of it, seen through cam on a w x h canvas: {"solid" i "point" k}, or nil.
+defn model-pick-point(model cam x y w h radius):
+  =>: (let [solids (get model "solids")
+            near (fn [best si k]
+                   (let [q (cam3-project cam (nth (get (nth solids si) "points") k) w h)
+                         d (when q (clojure::math/hypot (- (q 0) x) (- (q 1) y)))]
+                     (if (and d (<= d radius) (or (nil? best) (< d (get best "d"))))
+                       (hash-map "solid" si "point" k "d" d)
+                       best)))
+            best (reduce (fn [best si] (reduce (fn [b k] (near b si k)) best (range (count (get (nth solids si) "points")))))
+                         nil (range (count solids)))]
+    (when best (dissoc best "d")))
+
+# The point numbers a face uses, outline and holes.
+defn model-face-points(face): vec(distinct(apply(concat model-impl-loops(face))))
+
+# The model with points ids of solid si moved by delta ([x y z]).
+defn model-move-points(model si ids delta):
+  =>: (reduce (fn [m k] (update-in m ["solids" si "points" k] (fn [p] (v3-add p delta)))) model ids)
+
+# The model without face fi of solid si (the solid is then open).
+defn model-remove-face(model si fi):
+  =>: (update-in model ["solids" si "faces"] (fn [fs] (vec (concat (subvec fs 0 fi) (subvec fs (inc fi))))))
+
+# The model with face fi of solid si turned to face the other way.
+defn model-flip-face(model si fi):
+  =>: (update-in model ["solids" si "faces" fi]
+        (fn [f] (let [g (assoc f "loop" (vec (reverse (get f "loop"))))]
+                  (if (seq (get f "holes")) (assoc g "holes" (mapv (fn [h] (vec (reverse h))) (get f "holes"))) g))))
+
+# The model with a key of a face set ("material", "double", "smooth"); nil
+# or false takes "double" and "smooth" off.
+defn model-set-face(model si fi key value):
+  =>: (if (and (or (== key "double") (== key "smooth")) (not value))
+        (update-in model ["solids" si "faces" fi] dissoc key)
+        (assoc-in model ["solids" si "faces" fi key] value))
 
 # ---- files ----
 
