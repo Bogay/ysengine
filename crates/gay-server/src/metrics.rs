@@ -24,8 +24,8 @@ pub struct Metrics {
     /// Requests at or under each bucket, then all of them.
     latency: [AtomicU64; BUCKETS.len() + 1],
     latency_us: AtomicU64,
-    /// Asks by kind (in [`KINDS`] order), then unknown kinds.
-    asks: [AtomicU64; KINDS.len() + 1],
+    /// Asks by kind (in [`KINDS`] order), then native plugins' kinds, then unknown ones.
+    asks: [AtomicU64; KINDS.len() + 2],
     /// App reloads (dev on save, SIGHUP), and the ones that failed.
     reloads: AtomicU64,
     reload_failures: AtomicU64,
@@ -80,7 +80,7 @@ impl Metrics {
     pub fn asked(&self, effect: &Value, all: bool) {
         let one = |e: &Value| {
             let kind = e.as_object().and_then(|m| m.keys().next()).map(String::as_str).unwrap_or("");
-            let i = KINDS.iter().position(|k| *k == kind).unwrap_or(KINDS.len());
+            let i = KINDS.iter().position(|k| *k == kind).unwrap_or_else(|| KINDS.len() + usize::from(gay_server_core::extend::keys(kind).is_none()));
             self.asks[i].fetch_add(1, Relaxed);
         };
         match (all, effect) {
@@ -154,7 +154,7 @@ impl Metrics {
         hist.push(("_sum".into(), format!("{}", self.latency_us.load(Relaxed) as f64 / 1e6)));
         hist.push(("_count".into(), g(&self.latency[BUCKETS.len()])));
         counter("gay_server_request_seconds", "Time from the request to the reply.", "histogram", &hist);
-        let asks: Vec<_> = KINDS.iter().chain(&["unknown"]).zip(&self.asks).map(|(k, a)| (format!("{{kind=\"{k}\"}}"), g(a))).collect();
+        let asks: Vec<_> = KINDS.iter().chain(&["plugin", "unknown"]).zip(&self.asks).map(|(k, a)| (format!("{{kind=\"{k}\"}}"), g(a))).collect();
         counter("gay_server_asks_total", "Asks apps made, by kind.", "counter", &asks);
         counter("gay_server_reloads_total", "App reloads (on save in dev, SIGHUP in run).", "counter", &[(String::new(), g(&self.reloads))]);
         counter("gay_server_reload_failures_total", "Reloads that kept the old version.", "counter", &[(String::new(), g(&self.reload_failures))]);

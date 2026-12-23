@@ -40,6 +40,7 @@ pub mod channels;
 pub mod code;
 pub mod config;
 pub mod crypto;
+pub mod extend;
 pub mod files;
 pub mod isolate;
 pub mod lag;

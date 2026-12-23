@@ -14,7 +14,7 @@
 //! - [`export`]: `gay-server export`, the app as a static site.
 //! - [`lint`]: `gay-server lint`, the engine's lint with the server prelude.
 
-pub use gay_server_core::{auth, config, crypto, http, isolate, load, request, router};
+pub use gay_server_core::{auth, config, crypto, extend, http, isolate, load, request, router, secrets};
 
 pub mod actors;
 pub mod asks;

@@ -105,15 +105,23 @@ fn allows(rule: &SecretRule, at: Place) -> bool {
 /// `{"basic" [id handle]}`, `{"oauth-basic" [id handle]}`. `arg` is what the app wrote under its name;
 /// `value` gives the text an argument stands for (a handle's secret, or
 /// the text itself), and notes that the secret goes in this header.
-pub type Signer = fn(arg: &Value, value: &mut dyn FnMut(&str) -> Result<String, String>) -> Result<String, String>;
+pub type Signer = fn(arg: &Value, to: &Sending, value: &mut dyn FnMut(&str) -> Result<String, String>) -> Result<String, String>;
 
-fn bearer(arg: &Value, value: &mut dyn FnMut(&str) -> Result<String, String>) -> Result<String, String> {
+/// The request a signer's header goes on, for one that signs it (AWS's
+/// SigV4): its secrets are filled in and its `"query"` has joined the URL.
+pub struct Sending<'a> {
+    /// `get`, `post`, ..: as the app wrote it.
+    pub method: &'a str,
+    pub url: &'a str,
+}
+
+fn bearer(arg: &Value, _: &Sending, value: &mut dyn FnMut(&str) -> Result<String, String>) -> Result<String, String> {
     let token = arg.as_str().ok_or("{\"bearer\" token} wants text")?;
     Ok(format!("Bearer {}", value(token)?))
 }
 
 /// HTTP Basic (RFC 7617): `Basic base64(id:secret)`.
-fn basic(arg: &Value, value: &mut dyn FnMut(&str) -> Result<String, String>) -> Result<String, String> {
+fn basic(arg: &Value, _: &Sending, value: &mut dyn FnMut(&str) -> Result<String, String>) -> Result<String, String> {
     use base64::Engine;
     let Some([Value::String(id), Value::String(secret)]) = arg.as_array().map(Vec::as_slice) else { return Err("{\"basic\" [id secret]} wants two texts".into()) };
     let id = value(id)?;
@@ -125,7 +133,7 @@ fn basic(arg: &Value, value: &mut dyn FnMut(&str) -> Result<String, String>) -> 
 
 /// An OAuth client's HTTP Basic (RFC 6749, 2.3.1): as [`basic`], with the
 /// id and the secret each written as a form writes them first.
-fn oauth_basic(arg: &Value, value: &mut dyn FnMut(&str) -> Result<String, String>) -> Result<String, String> {
+fn oauth_basic(arg: &Value, _: &Sending, value: &mut dyn FnMut(&str) -> Result<String, String>) -> Result<String, String> {
     use base64::Engine;
     let Some([Value::String(id), Value::String(secret)]) = arg.as_array().map(Vec::as_slice) else { return Err("{\"oauth-basic\" [id secret]} wants two texts".into()) };
     let form = |t: String| url::form_urlencoded::byte_serialize(t.as_bytes()).collect::<String>();
@@ -316,10 +324,14 @@ impl Secrets {
         {
             *url = t;
         }
-        // Joined to the URL, encoded, after this (asks.rs `add_query`).
         if let Some(q) = e.get_mut("query") {
             fill_in(q, &mut |s| filled(s, Place::Url))?;
         }
+        // Before the headers: a signer signs the whole URL.
+        crate::asks::add_query(e)?;
+        let method = e.get("http").and_then(Value::as_str).unwrap_or("get").to_string();
+        let url = e.get("url").and_then(Value::as_str).unwrap_or_default().to_string();
+        let to = Sending { method: &method, url: &url };
         if let Some(Value::Object(headers)) = e.get_mut("headers") {
             for (k, v) in headers.iter_mut() {
                 let at = Place::Header(k);
@@ -335,7 +347,7 @@ impl Secrets {
                             return Err(format!("header {k}: {{\"secret\" name}} is a game's stored secret; an app sends one of its own with {{\"bearer\" req.secrets.NAME}} or the handle in the text"));
                         }
                         let Some((_, sign)) = signers.iter().find(|(n, _)| n == kind) else { continue };
-                        let text = sign(arg, &mut |t| Ok(filled(t, at)?.unwrap_or_else(|| t.to_string()))).map_err(|why| format!("header {k}: {why}"))?;
+                        let text = sign(arg, &to, &mut |t| Ok(filled(t, at)?.unwrap_or_else(|| t.to_string()))).map_err(|why| format!("header {k}: {why}"))?;
                         *v = Value::String(text);
                     }
                     _ => {}
@@ -434,7 +446,11 @@ impl Secrets {
             "jwt" => &[&["keys"]],
             "upload-url" => &[&["store", "secret"]],
             "same" => return self.fill_same(effect, body),
-            _ => return Ok(None),
+            // A native plugin's kind says its own places.
+            k => match crate::extend::keys(k) {
+                Some(places) => places,
+                None => return Ok(None),
+            },
         };
         let mut out = None;
         for path in places {
