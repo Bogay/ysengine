@@ -334,7 +334,7 @@ fn worker(
                 continue;
             }
             Job::Actor { kind, state, event, now, reply } => {
-                let r = catch_unwind(AssertUnwindSafe(|| iso.actor(&kind, &state, &event, now, &ctx.env.secrets(), &mut crate::asks::fill)));
+                let r = catch_unwind(AssertUnwindSafe(|| iso.actor(&kind, &state, &event, now, &ctx.env.secrets().scoped(&actor_scope(&kind, now)), &mut crate::asks::fill)));
                 for line in iso.take_log() {
                     eprintln!("[{}] {line}", app.main_name);
                 }
@@ -472,10 +472,11 @@ fn worker(
                     },
                     retired: Some(ctx.retired.subscribe()),
                 });
+                let scope: Arc<str> = id.as_str().into();
                 let n = wait(k, out, asks + 1, deadline, id, sub, up.clone());
                 let (me, ctx) = (self_tx.clone(), ctx.clone());
                 rt.spawn(async move {
-                    let answer = if all { perform_all(effect, ctx, deadline, chan, up).await } else { perform(effect, ctx, deadline, chan, up).await };
+                    let answer = if all { perform_all(effect, ctx, deadline, chan, up, scope).await } else { perform(effect, ctx, deadline, chan, up, scope).await };
                     let _ = me.send(Job::Answer { id: n, answer });
                 });
             }
@@ -526,7 +527,7 @@ fn later(reply: &Reply, ctx: &Arc<Ctx>, rt: &tokio::runtime::Handle, app: &str, 
     rt.spawn(async move {
         let _running = guard;
         let deadline = Instant::now() + Duration::from_millis(ctx.config.deadline_ms);
-        let answers = perform_all(Json::Array(list.clone()), ctx.clone(), deadline, None, None).await;
+        let answers = perform_all(Json::Array(list.clone()), ctx.clone(), deadline, None, None, id.as_str().into()).await;
         for (e, a) in list.iter().zip(answers.as_array().into_iter().flatten()) {
             if a.get("ok") == Some(&Json::Bool(false)) {
                 ctx.metrics.later_failed();
@@ -571,10 +572,11 @@ impl State {
         env.values()
     }
 
-    /// The handles of the app's `secrets:` (`req.secrets`).
-    fn handles_now(&self) -> Map<String, Json> {
+    /// The handles of the app's `secrets:` (`req.secrets`), good for `scope`
+    /// (the request's id) alone.
+    fn handles_now(&self, scope: &str) -> Map<String, Json> {
         let env = self.env.read().unwrap().clone();
-        env.secrets().handles()
+        env.secrets().scoped(scope).handles()
     }
 }
 
@@ -587,7 +589,7 @@ impl Host for State {
         // The app's env (app.yaml `env`), as a request's req.env.
         if let Json::Object(m) = &mut event {
             m.insert("env".into(), Json::Object(self.env_now()));
-            m.insert("secrets".into(), Json::Object(self.handles_now()));
+            m.insert("secrets".into(), Json::Object(self.handles_now(&actor_scope(kind, now))));
         }
         match self.pool.read().unwrap().clone() {
             Some(pool) => pool.dispatch_actor(kind, state, event, now),
@@ -659,6 +661,11 @@ impl Drop for Running {
             rt.shutdown_background();
         }
     }
+}
+
+/// What an actor event's handles are made for: one event of one kind.
+fn actor_scope(kind: &str, now: u64) -> String {
+    format!("actor {kind} {now}")
 }
 
 fn isolates(config: &AppConfig, opts: &Options) -> usize {
@@ -862,7 +869,7 @@ async fn run_scheduled(st: &Arc<State>, cron: &str, time: u64) -> Reply {
         None => Reply::error(500, json!({"error": "the app doesn't load", "id": id})).into(),
         Some(pool) => {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
-            let (env, handles) = (st.env_now(), st.handles_now());
+            let (env, handles) = (st.env_now(), st.handles_now(&id));
             let rx = pool.dispatch_scheduled(scheduled_event(cron, time, now, &env, &handles, &id));
             drop(pool);
             match tokio::time::timeout(Duration::from_millis(deadline_ms), rx).await {
@@ -1217,7 +1224,7 @@ async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, id: 
     let id = id.to_string();
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     let target = parts.uri.path_and_query().map(|p| p.as_str()).unwrap_or("/");
-    let (env, handles) = (st.env_now(), st.handles_now());
+    let (env, handles) = (st.env_now(), st.handles_now(&id));
     let incoming = Incoming { method: parts.method.as_str(), target, headers: &headers, body: &body, ip, id: id.clone(), now, env: &env, secrets: &handles, upload, config: &pool.app.config };
     let (req, up) = match build(&incoming) {
         // The uploads' bytes stay in `body` while the request lasts.
@@ -1291,8 +1298,9 @@ impl Local {
         let n = self.next.fetch_add(1, Ordering::Relaxed);
         let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
         let config = &self.pool.app.config;
-        let (env, handles) = (self.env.values(), self.env.secrets().handles());
-        let incoming = Incoming { method: "GET", target, headers: &headers, body: &[], ip: "127.0.0.1".into(), id: format!("export-{n:x}"), now, env: &env, secrets: &handles, upload: false, config };
+        let id = format!("export-{n:x}");
+        let (env, handles) = (self.env.values(), self.env.secrets().scoped(&id).handles());
+        let incoming = Incoming { method: "GET", target, headers: &headers, body: &[], ip: "127.0.0.1".into(), id, now, env: &env, secrets: &handles, upload: false, config };
         let req = match build(&incoming) {
             Ok(b) => b.req,
             Err((status, e)) => return Reply::error(status, json!({"error": e})),

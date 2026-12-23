@@ -503,9 +503,10 @@ defn hook(req):
 ```
 
 A handle is text like `gaysecret_WEBHOOK_SECRET_5f0c..._`. It stands for the secret only in the
-server process that made it, so read `req.secrets` in each request and never store a handle: one
-from before a restart fails the ask that names it. A secret with no value has nil for a handle;
-refuse the request then, as nil signs and compares like an empty secret.
+request that got it (or the scheduled run, or the actor event), so read `req.secrets` each time
+and never keep a handle: one from another request fails the ask that names it. So a handle that
+got out, in a log or a reply, is of no use to whoever sends it back. A secret with no value has
+nil for a handle; refuse the request then, as nil signs and compares like an empty secret.
 Scheduled runs and actors get `secrets` in their event, as they get `env`.
 
 The server fills a handle in these places, where the answer is a signature made with the key or
@@ -528,10 +529,55 @@ value under 8 bytes is not looked for, so make secrets longer). Compare a secret
 `same-secret`, as `==` compares the handle.
 
 A secret's value comes from the same places as an `env:` value
-([Where `env` values come from](#where-env-values-come-from)), and a rotated file keeps its
-handle. A name can't be in both lists. The `fetch` ask doesn't fill handles yet, so a key that a
-request sends (an `Authorization` header) stays in `env:` for now, and an app with `secrets:`
-doesn't build for Workers yet.
+([Where `env` values come from](#where-env-values-come-from)); the request after a file is
+rotated uses the new value. A name can't be in both lists. An app with `secrets:` doesn't build
+for Workers yet.
+
+#### Sending a secret with fetch
+
+A secret that a request sends says where it may go: which hosts, and which part of the request.
+
+```yaml
+# app.yaml
+fetch: [api.github.com, discord.com, github.com]
+secrets:
+  GH_TOKEN: {hosts: [api.github.com]}                 # in the authorization header
+  DISCORD_HOOK: {hosts: [discord.com], in: url}       # the whole address is the secret
+  CLIENT_SECRET: {hosts: [github.com], in: [body, "header:x-client-secret"]}
+  WEBHOOK_SECRET:                                     # a key only: never sent
+```
+
+```yaml
+defn user(req):
+  ask:
+    fetch('https://api.github.com/user' {'headers' {'authorization' {'bearer' req.secrets.GH_TOKEN}}})
+    \(json(_.body))
+```
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `hosts` | none | The hosts a fetch may send the secret to, each written as `fetch:` lists it. With none, no fetch sends it. |
+| `in` | `header` | Where in the request it may be, one or a list: `header` (the `authorization` header), `header:<name>` (another header), `url`, `body` (JSON, and a form's or a multipart's fields). |
+
+A header's value takes the handle in its text (`str('Bearer ' handle)`), or one of these:
+
+| Header value | What is sent |
+| --- | --- |
+| `{"bearer" handle}` | `Bearer <the secret>` |
+| `{"basic" [id handle]}` | HTTP Basic: `Basic` and the base64 of `id:<the secret>`. The app can't make this itself, as `base64-encode` of a handle encodes the handle. |
+
+In the URL and the body, the handle goes where the value belongs (`str(handle '?wait=true')`,
+`{'client_secret' handle}`) and the server puts the value in before it encodes the body. The value
+goes into a URL as it is, so keep it there the way a URL writes it.
+
+A handle in a place its `in` doesn't name, or a request to a host its `hosts` don't list, fails
+the ask with a message that names the secret. The host is the one the request really goes to. A
+handle from another request fails the ask in the URL or a header; in a body it is text like any
+other, since a user may have written it. `gay-server test` sends nothing, but checks these rules
+on each scripted fetch and fails the test that breaks one.
+
+`hosts` and `in` stop a secret from going where the app never meant it to. They don't stop an app
+that sends it, in the allowed place, to somewhere on an allowed host that other people read.
 
 ### Channels: pub/sub between requests
 
@@ -884,7 +930,7 @@ isolates: 0           # threads, each with its own runtime; 0: one per core (--i
 main: main.ys
 fetch: [api.example.com, "*.example.org", localhost:9000]
 env: [API_KEY]        # what req.env holds
-secrets: [SIGNING_KEY]  # keys the app holds only a handle for, in req.secrets (see "Secrets")
+secrets: [SIGNING_KEY]  # keys the app holds only a handle for, in req.secrets; or a map with where a fetch may send each (see "Secrets")
 trust-proxy: false    # read the client address from X-Forwarded-For (only behind a proxy that sets it)
 db: .data/app.sqlite  # the sql and kv asks' database (--db overrides)
 blobs: .data/blobs    # the blob asks' files (with --db, beside that file)
@@ -1191,7 +1237,7 @@ its asks get (in order), and what the reply must have. Nothing goes to the netwo
 
 `secrets: {SIGNING_KEY: made-up-key}` beside `env:` gives the app's secrets values for the test.
 Their handles end in 32 zeros there (`gaysecret_SIGNING_KEY_00000000000000000000000000000000_`),
-so an `ask:` or a reply can name one.
+so an `ask:` or a reply can name one. An `ask:` sees a fetch as the app wrote it, with the handle.
 
 A test of `scheduled(event)` has `scheduled: {cron, time}` instead of `request`; its
 `reply` is optional and checks what the run ended with (nil: status 204):

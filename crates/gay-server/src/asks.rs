@@ -81,9 +81,10 @@ fn local_filled(effect: &Value, db: &Slot, up: Option<&Uploads>, cap: usize, now
 
 /// Do one ask; the answer comes back by `deadline` at the latest. `me`:
 /// the request's channel subscription, when it makes channel asks; `up`:
-/// its uploads, for blob asks.
-pub async fn perform(effect: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option<Me>, up: Option<Arc<Uploads>>) -> Value {
-    let secrets = ctx.env.secrets();
+/// its uploads, for blob asks; `scope`: what the handles it holds were made
+/// for (the request's id: [`Secrets::scoped`]).
+pub async fn perform(effect: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option<Me>, up: Option<Arc<Uploads>>, scope: Arc<str>) -> Value {
+    let secrets = ctx.env.secrets().scoped(&scope);
     let answer = perform_with(effect, &secrets, ctx, deadline, me, up).await;
     // Whatever came back (an error quoting a key, an echo): never a secret's value.
     secrets.scrub(answer)
@@ -148,9 +149,9 @@ async fn perform_with(effect: Value, secrets: &Secrets, ctx: Arc<Ctx>, deadline:
 }
 
 /// Do every ask at once; their answers in order.
-pub async fn perform_all(effects: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option<Me>, up: Option<Arc<Uploads>>) -> Value {
+pub async fn perform_all(effects: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option<Me>, up: Option<Arc<Uploads>>, scope: Arc<str>) -> Value {
     let Value::Array(list) = effects else { return failed("ask-all wants a list of asks") };
-    let tasks: Vec<_> = list.into_iter().map(|e| tokio::spawn(perform(e, ctx.clone(), deadline, me.clone(), up.clone()))).collect();
+    let tasks: Vec<_> = list.into_iter().map(|e| tokio::spawn(perform(e, ctx.clone(), deadline, me.clone(), up.clone(), scope.clone()))).collect();
     let mut out = Vec::new();
     for t in tasks {
         out.push(t.await.unwrap_or_else(failed));

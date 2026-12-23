@@ -16,13 +16,19 @@ routes =::
 - [GET, /admin, admin]
 - [GET, /keys, keys]
 - [GET, /stored, stored]
+- [GET, /send, send]
+- [GET, /leak, leak]
 defn seen(req): json(hash-map('secrets' req.secrets 'env' req.env))
 defn mac(req): ask(hmac-sha256(req.secrets.GAY_SECRETS_SIGNING 'hello') \(text(_)))
 defn admin(req): ask(same-secret(req.secrets.GAY_SECRETS_SIGNING str(req.query.key)) \(json(_)))
 # The secret is no key set: whatever the error says goes to the caller.
 defn keys(req): ask(hash-map('jwt' hash-map('keys' req.secrets.GAY_SECRETS_SIGNING 'token' 'a.b.c')) \(json(_)))
-# A handle kept from an earlier run of the server.
-defn stored(req): ask(hmac-sha256('gaysecret_GAY_SECRETS_SIGNING_0123456789abcdef0123456789abcdef_' 'hello') \(json(_)))
+# A handle from another request, as a caller hands it back.
+defn stored(req): ask(hmac-sha256(str(req.query.h) 'hello') \(json(_)))
+# The token goes out in the header; the other server's answer comes back whole.
+defn send(req): ask(fetch(str(req.env.GAY_SECRETS_ECHO '/echo') hash-map('headers' hash-map('authorization' hash-map('bearer' req.secrets.GAY_SECRETS_TOKEN)))) \(json(_)))
+# A bug: the token in the body, where app.yaml doesn't let it go.
+defn leak(req): ask(fetch(str(req.env.GAY_SECRETS_ECHO '/echo') hash-map('method' 'post' 'body' hash-map('t' req.secrets.GAY_SECRETS_TOKEN))) \(json(_)))
 "#;
 
 fn scratch(name: &str, yaml: &str) -> PathBuf {
@@ -64,28 +70,28 @@ fn an_app_signs_with_a_secret_it_never_sees() {
     let seen: serde_json::Value = gay_server::load::trusted_json(&get(&s, "/seen")).unwrap();
     let handle = seen["secrets"]["GAY_SECRETS_SIGNING"].as_str().unwrap().to_string();
     assert!(handle.starts_with("gaysecret_GAY_SECRETS_SIGNING_") && handle.len() == "gaysecret_GAY_SECRETS_SIGNING_".len() + 33, "{handle}");
+    // Each request has handles of its own.
+    assert!(!get(&s, "/seen").contains(&handle));
     assert_eq!(seen["secrets"]["GAY_SECRETS_UNSET"], serde_json::Value::Null);
     assert_eq!(seen["env"], serde_json::json!({"GAY_SECRETS_MODE": "demo"}), "a secret is not in env");
 
     assert_eq!(get(&s, "/mac"), mac_of("first-signing-key"));
     assert_eq!(get(&s, "/admin?key=first-signing-key"), "true");
     assert_eq!(get(&s, "/admin?key=guess"), "false");
-    for target in ["/seen", "/mac", "/keys", "/stored", "/admin?key=first-signing-key"] {
+    for target in ["/seen", "/mac", "/keys", "/admin?key=first-signing-key"] {
         let body = get(&s, target);
         assert!(!body.contains("first-signing-key"), "{target} shows the value: {body}");
     }
-    let stale = get(&s, "/stored");
-    assert!(stale.contains("is not from this server"), "{stale}");
+    let stale = get(&s, &format!("/stored?h={handle}"));
+    assert!(stale.contains("is not from this request") && !stale.contains("first-signing-key"), "{stale}");
 
-    // Rotated: the same handle signs with the new value.
+    // Rotated: the next request signs with the new value.
     std::fs::write(dir.join("secrets/GAY_SECRETS_SIGNING"), "second-signing-key\n").unwrap();
     let until = Instant::now() + Duration::from_secs(20);
     while get(&s, "/mac") != mac_of("second-signing-key") {
         assert!(Instant::now() < until, "the changed secret was never read again");
         std::thread::sleep(Duration::from_millis(250));
     }
-    let again: serde_json::Value = gay_server::load::trusted_json(&get(&s, "/seen")).unwrap();
-    assert_eq!(again["secrets"]["GAY_SECRETS_SIGNING"], serde_json::json!(handle));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -133,5 +139,60 @@ fn a_handle_is_no_password() {
     for guess in [handle, "gaysecret_GAY_SECRETS_SIGNING_0123456789abcdef0123456789abcdef_", "gaysecret_GAY_SECRETS_SIGNING_", ""] {
         assert_eq!(get(&s, &format!("/admin?key={guess}")), "false", "{guess}");
     }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A server that answers every request with the request it got, as text.
+fn echo() -> std::net::SocketAddr {
+    let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = l.local_addr().unwrap();
+    std::thread::spawn(move || {
+        for c in l.incoming() {
+            let Ok(mut c) = c else { continue };
+            let _ = c.set_read_timeout(Some(Duration::from_millis(300)));
+            let (mut got, mut buf) = (Vec::new(), [0u8; 4096]);
+            // The head, then whatever body comes with it.
+            while let Ok(n) = c.read(&mut buf) {
+                if n == 0 {
+                    break;
+                }
+                got.extend_from_slice(&buf[..n]);
+                if got.windows(4).any(|w| w == b"\r\n\r\n") && !got.starts_with(b"POST") {
+                    break;
+                }
+            }
+            let body = String::from_utf8_lossy(&got).into_owned();
+            let _ = c.write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).as_bytes());
+        }
+    });
+    addr
+}
+
+#[test]
+fn a_fetch_sends_the_value_and_the_answer_comes_back_without_it() {
+    let at = echo();
+    let dir = scratch("fetch", &format!("fetch: ['{at}']\nenv: [GAY_SECRETS_ECHO]\nsecrets:\n  GAY_SECRETS_TOKEN: {{hosts: ['{at}']}}\n"));
+    std::fs::write(dir.join("secrets/GAY_SECRETS_TOKEN"), "token-for-the-echo\n").unwrap();
+    std::fs::write(dir.join("secrets/GAY_SECRETS_ECHO"), format!("http://{at}\n")).unwrap();
+    let s = serve(&dir).unwrap();
+    // The echo got the value, and said so; the app got the name in its place.
+    let sent = get(&s, "/send");
+    assert!(sent.contains("authorization: Bearer [secret GAY_SECRETS_TOKEN]") && !sent.contains("token-for-the-echo"), "{sent}");
+    let leak = get(&s, "/leak");
+    assert!(leak.contains("secret GAY_SECRETS_TOKEN may not go in the body") && !leak.contains("token-for-the-echo"), "{leak}");
+
+    // In a test file nothing is sent, but the same rule fails the test.
+    std::fs::write(
+        dir.join("app/test/fetch.yaml"),
+        "- name: sends\n  env: {GAY_SECRETS_ECHO: 'http://HOSTPORT'}\n  secrets: {GAY_SECRETS_TOKEN: made-up}\n  request: {path: /send}\n  \
+           answers:\n  - ask: {fetch: {headers: {authorization: {bearer: gaysecret_GAY_SECRETS_TOKEN_00000000000000000000000000000000_}}}}\n    answer: {ok: true}\n  reply: {json: {ok: true}}\n\
+         - name: leaks\n  env: {GAY_SECRETS_ECHO: 'http://HOSTPORT'}\n  secrets: {GAY_SECRETS_TOKEN: made-up}\n  request: {path: /leak}\n  \
+           answers:\n  - answer: {ok: true}\n  reply: {json: {ok: true}}\n"
+            .replace("HOSTPORT", &at.to_string()),
+    )
+    .unwrap();
+    let out = gay_server::testrun::run(&dir.join("app"), None, false).unwrap();
+    assert_eq!(out.passed, 1, "{:?}", out.failed);
+    assert!(out.failed.len() == 1 && out.failed[0].1.contains("ask 1: fetch: secret GAY_SECRETS_TOKEN may not go in the body"), "{:?}", out.failed);
     let _ = std::fs::remove_dir_all(&dir);
 }

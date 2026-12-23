@@ -120,6 +120,11 @@ pub fn sort(effect: &Value, config: &AppConfig, secrets: &Secrets, left_ms: f64,
                 Ok(f) => f,
                 Err(why) => return Sorted::Done(failed(format!("fetch: {why}"))),
             };
+            // The secrets a request sends go in now, before the URL is read
+            // and the body encoded; what fails after this may quote them.
+            if let Err(why) = secrets.fill_fetch(&mut e, &config.secret_rules, crate::secrets::SIGNERS) {
+                return Sorted::Done(failed(format!("fetch: {why}")));
+            }
             match http::check_server(&e, &config.fetch) {
                 Ok(mut r) => {
                     let url = url::Url::parse(&r.url).ok();
@@ -132,7 +137,7 @@ pub fn sort(effect: &Value, config: &AppConfig, secrets: &Secrets, left_ms: f64,
                     }
                     Sorted::Fetch(r, files)
                 }
-                Err(a) => Sorted::Done(reword(a)),
+                Err(a) => Sorted::Done(secrets.scrub(reword(a))),
             }
         }
         "sleep" => match m["sleep"].as_f64().filter(|n| *n >= 0.0 && n.is_finite()) {
@@ -207,7 +212,7 @@ mod tests {
         assert_eq!(mac(&handle), mac(&json!("key-of-the-test")));
         assert_ne!(mac(&handle), sort_done(&json!({"hmac": {"key": handle, "text": "hello"}}), &Secrets::default()));
         let old = json!("gaysecret_SIGNING_ffffffffffffffffffffffffffffffff_");
-        assert!(mac(&old)["error"].as_str().unwrap().starts_with("hmac: the handle of secret SIGNING is not from this server"), "{}", mac(&old));
+        assert!(mac(&old)["error"].as_str().unwrap().starts_with("hmac: the handle of secret SIGNING is not from this request"), "{}", mac(&old));
         // A handle is not a key to anyone without the table: the text itself is used.
         fn sort_done(e: &Value, s: &Secrets) -> Value {
             match sort(e, &AppConfig::default(), s, 1.0, 0) {
@@ -215,6 +220,37 @@ mod tests {
                 other => panic!("{other:?}"),
             }
         }
+    }
+
+    #[test]
+    fn a_fetch_sends_a_secret_only_as_app_yaml_says() {
+        let c = crate::config::check_config(&json!({"fetch": ["api.example.com", "hooks.example.com"],
+            "secrets": {"TOKEN": {"hosts": "api.example.com"}, "HOOK": {"hosts": ["hooks.example.com"], "in": ["url", "body"]}, "SIGNING": null}}))
+        .unwrap();
+        let Value::Object(values) = json!({"TOKEN": "token-of-the-test", "HOOK": "hook/of-the-test", "SIGNING": "key-of-the-test"}) else { unreachable!() };
+        let s = Secrets::new(crate::secrets::TEST_NONCE, &values).scoped("request-1");
+        let h = s.handles();
+        let ask = |e: Value| sort(&json!({"fetch": e}), &c, &s, 1000.0, 0);
+        let Sorted::Fetch(r, _) = ask(json!({"http": "post", "url": "https://api.example.com/x", "headers": {"authorization": {"bearer": h["TOKEN"]}}, "body": {"a": 1}})) else { panic!() };
+        assert_eq!(r.headers, [("authorization".to_string(), "Bearer token-of-the-test".to_string())]);
+        let Sorted::Fetch(r, _) = ask(json!({"http": "post", "url": format!("https://hooks.example.com/{}?wait=true", h["HOOK"].as_str().unwrap()), "form": {"k": h["HOOK"]}})) else { panic!() };
+        assert_eq!((r.url.as_str(), r.body.as_deref()), ("https://hooks.example.com/hook/of-the-test?wait=true", Some("k=hook%2Fof-the-test")));
+        for (bad, why) in [
+            (json!({"http": "get", "url": "https://hooks.example.com/", "headers": {"authorization": {"bearer": h["TOKEN"]}}}), "fetch: secret TOKEN may not go to hooks.example.com (app.yaml secrets: TOKEN: its hosts)"),
+            (json!({"http": "post", "url": "https://api.example.com/", "body": {"t": h["TOKEN"]}}), "fetch: secret TOKEN may not go in the body (app.yaml secrets: TOKEN: its in)"),
+            (json!({"http": "get", "url": "https://api.example.com/", "headers": {"authorization": h["SIGNING"]}}), "fetch: secret SIGNING may not go in the header authorization (app.yaml secrets: SIGNING: its in)"),
+            // A value with a line break can't be a header, and the message doesn't quote it.
+            (json!({"http": "get", "url": "https://api.example.com/", "headers": {"authorization": format!("a\nb {}", h["TOKEN"].as_str().unwrap())}}), "fetch: bad header \"authorization\""),
+        ] {
+            let Sorted::Done(a) = ask(bad) else { panic!() };
+            assert_eq!(a["error"], json!(why));
+        }
+        // What fails after the fill never quotes a value: here a URL the secret made unreadable.
+        let c = crate::config::check_config(&json!({"fetch": ["hooks.example.com"], "secrets": {"HOOK": {"hosts": ["hooks.example.com"], "in": "url"}}})).unwrap();
+        let Value::Object(values) = json!({"HOOK": "https://hooks.example.com:notaport/secret-path"}) else { unreachable!() };
+        let s = Secrets::new(crate::secrets::TEST_NONCE, &values);
+        let Sorted::Done(a) = sort(&json!({"fetch": {"http": "get", "url": s.handles()["HOOK"]}}), &c, &s, 1000.0, 0) else { panic!() };
+        assert_eq!(a["error"], json!("fetch: secret HOOK may not go to this URL's host (app.yaml secrets: HOOK: its hosts)"));
     }
 
     #[test]
