@@ -172,10 +172,15 @@ fn main() -> Result<()> {
     // text can reach the state. shot, movie, test and dump stay on the game's
     // default-locale unless told, so their output doesn't depend on the
     // machine.
-    let recorded = match (&args.locale, args.cmd.as_str(), &args.input) {
-        (None, "replay" | "shot" | "movie", Some(p)) => read_recording(p).ok().and_then(|r| r.locales),
+    // `env.platform` is that of the recording too.
+    let recorded = match (args.cmd.as_str(), &args.input) {
+        ("replay" | "shot" | "movie", Some(p)) => read_recording(p).ok(),
         _ => None,
     };
+    if let Some(p) = recorded.as_ref().and_then(|r| r.platform.as_deref()) {
+        game::set_played_on(p);
+    }
+    let recorded = recorded.and_then(|r| r.locales);
     match (&args.locale, recorded, args.cmd.as_str()) {
         (Some(l), _, _) => game::set_player_locales(l.clone()),
         (None, Some(l), _) => game::set_player_locales(l),

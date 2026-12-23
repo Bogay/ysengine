@@ -18,8 +18,9 @@ impl Game {
             "seed": self.seed % 2147483648,
             "engine": crate::version::VERSION,
             // "desktop" for every run of the binary (run, shot, test, replay,
-            // dump); "web" on a page (web/engine/src/game.rs, web/engine.js initEnv).
-            "platform": self.platform.name(),
+            // dump); "web" on a page (web/engine/src/game.rs, web/engine.js initEnv),
+            // and where a recording from a page is played.
+            "platform": super::played_on().unwrap_or(self.platform.name()),
             // run, replay, shot or test (#490): what kind of run this is.
             "mode": mode(),
             "width": self.config.width,

@@ -35,7 +35,8 @@ impl Web {
         }
         let out = std::env::temp_dir().join(format!("gay-remote-web-{}-{}", std::process::id(), super::wire::token()));
         let args = [self.game.to_string_lossy().into_owned(), "--web".into(), "--out".into(), out.to_string_lossy().into_owned()];
-        let made = crate::bundle::run(args.into_iter(), &crate::licenses::Notices).and_then(|()| Ok(std::fs::write(out.join("remote.js"), REMOTE_JS)?));
+        // Nothing goes to stdout: `gay mcp --listen` speaks to its agent there.
+        let made = crate::bundle::make(args.into_iter(), &crate::licenses::Notices).and_then(|_| Ok(std::fs::write(out.join("remote.js"), REMOTE_JS)?));
         // A failure is tried again on the next request (the packages may be built by then).
         if let Err(e) = made {
             let _ = std::fs::remove_dir_all(&out);

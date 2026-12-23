@@ -47,6 +47,7 @@
 //! `"pace" true` (at the game's own speed), `"exact" false` (a turn-based game also gets the updates
 //! it asks for), `"until" id` (stop at the answer to that call of one of the game's tools) and
 //! `"hash" true`, and its reply has `done`, the number of inputs that ran.
+//! A page does the same (web/remote.js, `Kept`).
 //!
 //! All of this is behind the `remote` cargo feature (on by default); without
 //! it, `--remote` and the listen effect say so (src/remote/off.rs). A bundled

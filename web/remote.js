@@ -4,7 +4,8 @@
 // requests, one JSON object a message, and the game answers each with one
 // reply, in order; it ticks, draws and takes input here.
 
-import { mergeSceneEdit } from './engine.js';
+import { mergeSceneEdit, playerLocales } from './engine.js';
+import { MemoryFolder } from './fs.js';
 
 /** How long to wait before dialling again (crates/gay/src/remote/link.rs AGAIN). */
 const AGAIN_MS = 3000;
@@ -50,6 +51,104 @@ export function sentInputs(req, n, dt) {
   return Array.from({ length: n }, (_, i) => ({ ...(i ? held(req.input) : req.input), dt }));
 }
 
+/** The most inputs one reply brings: with more left it has `more`. */
+const A_REPLY = 600;
+/** The most inputs kept for the next reply: then the game stands still. */
+const MOST_KEPT = 40000;
+/** The most updates that `update-again` effects add after one sent input, and
+ *  how many updates a paced step makes up for since the one before it. */
+const MOST_AGAIN = 16;
+const CATCH_UP = 4;
+
+/** What a sent input leaves out, so it has the shape of the page's own
+ *  (crates/gay-render/src/host_input.rs fill_input). */
+function fill(input, tick) {
+  const none = { x: 0, y: 0, down: false, pressed: false, released: false, wheel: 0, 'wheel-x': 0, clicks: 0, dx: 0, dy: 0, locked: false };
+  return { keys: {}, pressed: {}, released: {}, repeated: {}, text: '', pads: [], touches: [], ...input, tick, mouse: { ...none, ...input.mouse } };
+}
+
+/** Something a turn-based game updates on (host_input.rs has_edge). */
+function hasEdge(i) {
+  const some = (m) => !!m && Object.keys(m).length > 0;
+  return some(i.pressed) || some(i.repeated) || !!i.text || (i.touches ?? []).some((t) => t.pressed || t.released);
+}
+
+/** A game kept for the other end of the link (`restart` with `record`), as
+ *  crates/gay/src/remote/kept.rs: the input of each update since its start, with
+ *  the answers it got, goes out with the replies. Its saves stay in memory,
+ *  and its requests are not sent when `silent`. `Game.far` is this. */
+export class Kept {
+  constructor(game, saves, silent) {
+    this.game = game;
+    this.silent = silent;
+    this.saves = saves;
+    this.inputs = [];
+    this.starts = game.starts;
+    this.start = null;
+    this.restarted = false;
+    this.reloaded = false;
+    this.over = false;
+    this.hashes = 0;
+    this.until = null;
+    this.answer = null;
+    this.ended = performance.now();
+  }
+
+  /** The game has just started: what its recording begins with. */
+  begin() {
+    this.starts = this.game.starts;
+    this.inputs = [];
+    this.over = false;
+    this.start = { seed: this.game.seed ?? 1, saves: this.startSaves ?? {}, locales: playerLocales(), platform: 'web' };
+  }
+
+  /** Did it start over by itself (changed data, or macros)? */
+  look() {
+    if (this.game.starts === this.starts) return;
+    this.startSaves = structuredClone(this.saves);
+    this.begin();
+    this.restarted = true;
+  }
+
+  input(input) {
+    this.look();
+    this.inputs.push(structuredClone(input));
+    if (this.inputs.length >= MOST_KEPT) this.game.paused = true;
+  }
+
+  save(slot, data) {
+    if (data == null) delete this.saves[slot];
+    else this.saves[slot] = structuredClone(data);
+  }
+
+  /** The game quit: it stays on the page, still, until it is started again. */
+  end() {
+    this.over = true;
+    this.game.paused = true;
+  }
+
+  heard(message) {
+    const a = message?.agent;
+    if (this.until != null && !this.answer && a?.id === this.until) this.answer = a;
+  }
+
+  /** Put what the other end has not heard yet in a reply. */
+  tell(r) {
+    this.look();
+    r.recording = true;
+    r.ran = this.inputs.splice(0, A_REPLY);
+    if (this.start) r.start = this.start;
+    if (this.answer) r.answer = this.answer;
+    if (this.inputs.length) r.more = true;
+    for (const k of ['restarted', 'reloaded']) if (this[k]) r[k] = true;
+    if (this.over) r.quit = true;
+    const at = this.game.wakeAt;
+    if (at != null) r['wake-in'] = Math.max(0, (at - performance.now()) / 1000);
+    this.start = this.answer = null;
+    this.restarted = this.reloaded = false;
+  }
+}
+
 export class RemoteLink {
   /** `game`: the page's Game (web/engine.js); `say(text)` shows how the link is. */
   constructor(game, url, { say = () => {}, WebSocketImpl = globalThis.WebSocket } = {}) {
@@ -64,6 +163,9 @@ export class RemoteLink {
     this.logs = [];
     this.queue = Promise.resolve();
     this.heard = 0;
+    /** @type {Kept | null} */ this.kept = null;
+    // The slots the game had when it was first kept: it starts on copies of them.
+    this.ownSaves = null;
     // The game's log effects, for the editor while linked.
     game.onLogEffect = (text) => {
       if (!this.ws) return;
@@ -114,6 +216,8 @@ export class RemoteLink {
   unlinked() {
     this.ws = null;
     this.logs = [];
+    // What was kept for the link goes with it; the saves stay in memory.
+    this.kept = null;
     if (this.held) this.game.paused = false;
     this.held = false;
   }
@@ -135,7 +239,12 @@ export class RemoteLink {
     switch (req.op) {
       case 'poll': break;
       case 'pause': this.held = true; g.paused = true; break;
-      case 'play': this.held = false; g.paused = false; break;
+      case 'play':
+        // Not what was pressed while it was held.
+        if (this.held) g.takeInput?.(0);
+        this.held = false;
+        g.paused = !!this.kept?.over;
+        break;
       case 'close': if (this.held) g.paused = false; this.held = false; return null;
       case 'step': {
         this.held = true;
@@ -148,10 +257,8 @@ export class RemoteLink {
         const sent = sentInputs(req, n, dt);
         if (typeof sent === 'string') { out.problem = sent; break; }
         if (sent) {
-          for (const input of sent) {
-            if (g.error) break;
-            await g.exclusive(() => g.update(input.dt, input));
-          }
+          out.done = await this.steps(sent, req);
+          if (req.hash) out.hash = await this.hash();
           // What was pressed on the page meanwhile is not part of these updates.
           g.takeInput?.(0);
         } else for (let i = 0; i < n && !g.error; i++) await g.exclusive(() => g.update(dt));
@@ -161,8 +268,10 @@ export class RemoteLink {
       // A test starts every run from the same seed, as a recording's first line names it.
       case 'restart':
         if (g.net || g.lobbyEnv) { out.problem = 'restart: not in an online game'; break; }
-        await g.start(Number.isFinite(req.seed) ? req.seed : undefined);
+        if (req.record) await this.record(req);
+        else await g.start(Number.isFinite(req.seed) ? req.seed : undefined);
         break;
+      case 'hash': out.hash = await this.hash(); break;
       case 'scene-edit': g.sceneEditPending = mergeSceneEdit(g.sceneEditPending, req.edit ?? null); break;
       case 'files': {
         const problem = await this.files(req.files ?? {});
@@ -220,6 +329,83 @@ export class RemoteLink {
     return out;
   }
 
+  /** Run an update on each sent input and answer how many ran (App::run_sent in
+   *  crates/gay/src/app/remote.rs): `pace` at the game's own speed, without
+   *  `exact` a turn-based game also gets the updates it asks for, and
+   *  `until` stops at the answer to that call of one of its tools. */
+  async steps(sent, req) {
+    const g = this.game;
+    const kept = this.kept;
+    const rate = g.config?.['tick-rate'] ?? 60;
+    const period = req.pace && kept && rate > 0 ? 1000 / rate : 0;
+    let due = Math.max(performance.now() - CATCH_UP * period, kept?.ended ?? 0);
+    if (kept) [kept.until, kept.answer] = [req.until ?? null, null];
+    const stop = () => !!(g.error || kept?.over || kept?.answer || g.ys?.debugPaused?.());
+    let done = 0;
+    for (let input of sent) {
+      if (stop() || (kept && kept !== this.kept)) break;
+      if (period) {
+        due += period;
+        const wait = due - performance.now();
+        if (wait > 0) {
+          g.render?.();
+          await new Promise((r) => setTimeout(r, wait));
+        }
+        this.heard = Date.now();
+      }
+      done++;
+      for (let again = 0; again <= MOST_AGAIN; again++) {
+        const turns = g.config?.['tick-rate'] === 0 && req.exact === false;
+        input = fill(input, g.tick);
+        if (req.exact === false) {
+          if (g.config?.resizable && g.screen && !input.screen) input.screen = { ...g.screen };
+          const music = g.audio?.music?.();
+          if (music && !input.music) input.music = music;
+          if (turns && again === 0 && g.wakeAt != null && !hasEdge(input)) input.woke = 'timer';
+          g.wakeAt = null;
+        }
+        g.again = false;
+        const now = input;
+        await g.exclusive(() => g.update(now.dt, now));
+        if (!turns || !g.again || stop()) break;
+        const { x, y, down } = now.mouse;
+        input = { dt: 0, keys: now.keys, mouse: { x, y, down }, woke: 'again' };
+      }
+    }
+    g.again = false;
+    if (kept) kept.ended = performance.now();
+    return done;
+  }
+
+  /** Start the game held, and keep its inputs from here on (App::remote_restart). */
+  async record(req) {
+    const g = this.game;
+    this.held = true;
+    g.paused = true;
+    this.ownSaves ??= g.saves();
+    const first = !g.far;
+    const kept = new Kept(g, structuredClone(this.ownSaves), !req.live);
+    kept.startSaves = structuredClone(this.ownSaves);
+    g.far = this.kept = kept;
+    g.onToHost = (m) => kept.heard(m);
+    // user:// files stay in memory too.
+    if (first && g.folder) g.folder.user = new MemoryFolder();
+    if (Number.isFinite(req.seed)) g.seed = req.seed;
+    [g.again, g.wakeAt] = [false, null];
+    await g.start();
+    kept.begin();
+  }
+
+  /** The state's hash, as the desktop's (engine-hash in crates/gay-core/src/driver.ys). */
+  async hash() {
+    const g = this.game;
+    if (!g.hasState || g.error) return null;
+    // Each is kept under a number and the one before is dropped.
+    const n = this.kept ? ++this.kept.hashes : 0;
+    const r = await g.exclusive(() => g.ys.call('engine-hash', n, n > 1 ? n - 1 : null));
+    return r.data ?? null;
+  }
+
   /** The editor's changed text files (all it sent, crates/gay/src/remote/sync.rs):
    *  laid over the game's files, and reloaded by kind (web/project.js fileKind):
    *  new code keeps the state, scene files go as a scene edit, data
@@ -234,6 +420,7 @@ export class RemoteLink {
     const kind = (p) => (/\.ys$/.test(p) ? 'code' : /^data\//.test(p) ? 'data'
       : /^(scenes|prefabs|animations|tilesets|particles|vfx)\/|^input\.ya?ml$/.test(p) ? 'scene' : 'other');
     const kinds = new Set(changed.map(kind));
+    if (this.kept && changed.length) this.kept.reloaded = true;
     if (kinds.has('data')) {
       await g.exclusive(async () => { await g.loadData(); await g.loadScenes(); g.joinDataYaml(); });
       await g.start();
@@ -277,6 +464,7 @@ export class RemoteLink {
   async reply(extra) {
     const g = this.game;
     const r = { ...extra };
+    this.kept?.tell(r);
     if (this.logs.length) { r.logs = this.logs; this.logs = []; }
     const debugPaused = !!g.ys?.debugPaused?.();
     Object.assign(r, {

@@ -138,7 +138,7 @@ shows the same recording in a window, and `movie` makes a GIF or video of it. A 
 packed with gzip (`jump.jsonl.gz`), as a player's [take](takes.md) is.
 
 A recording is a jsonl file: the first line is a header with the `seed` (it may also carry `saves`,
-`net`, `scenes`, `code`, `packs`, `version`, `runtime`, `locales`), and each further line is one tick's input map, the one
+`net`, `scenes`, `code`, `packs`, `version`, `runtime`, `locales`, `platform`), and each further line is one tick's input map, the one
 `update` gets (see [`update(state input)`](game-api.md#updatestate-input)). Numbers and keys not
 written are filled in (`dt`, `tick`), so a hand-written recording can be short:
 

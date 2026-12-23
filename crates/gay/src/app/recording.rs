@@ -9,6 +9,7 @@ use gay_core::{game, platform};
 /// is refused), "engine" the version that recorded it (only shown). "saves" holds the save slots
 /// the game started with, "scenes" a hash of its scene and prefab files,
 /// "locales" the player's languages (`tr` text can reach the state),
+/// "platform" `env.platform` where that was not "desktop" (a page's game played by `gay mcp`),
 /// "packs" the id of its package files (`package::Lock::id`, null for none),
 /// "code" a hash of its code and data files (`Game::code_hash`), "version"
 /// the game's own version, when its config has one.
@@ -28,6 +29,8 @@ pub(crate) struct Recording {
     /// The player's languages when it was recorded. Older recordings don't
     /// have them.
     pub locales: Option<Vec<String>>,
+    /// `env.platform`, when it was not recorded on the desktop.
+    pub platform: Option<String>,
     /// The id of the package files it was recorded with (Some(None): the
     /// game had none). Recordings from before 0.3 don't say.
     pub packs: Option<Option<String>>,
@@ -52,6 +55,9 @@ pub(crate) fn recording_head(game: &Game, saves: &Value) -> Value {
     });
     if let Some(v) = &game.config.version {
         head["version"] = json!(v);
+    }
+    if let Some(p) = game::played_on().filter(|p| *p != "desktop") {
+        head["platform"] = json!(p);
     }
     if !game.net.is_null() {
         head["net"] = game.net.clone();
@@ -128,7 +134,7 @@ pub(crate) fn parse_recording(bytes: &[u8], path: &Path) -> Result<Recording> {
     let locales = head.get("locales").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect());
     let packs = head.get("packs").map(|p| p.as_str().map(str::to_string));
     let text = |k: &str| head.get(k).and_then(Value::as_str).map(str::to_string);
-    Ok(Recording { seed, saves, net, inputs, scenes, runtime, locales, packs, code: text("code"), version: text("version") })
+    Ok(Recording { seed, saves, net, inputs, scenes, runtime, locales, platform: text("platform"), packs, code: text("code"), version: text("version") })
 }
 
 //--------------------------------------------------------------------- CLI

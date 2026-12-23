@@ -24,6 +24,21 @@ struct Hands {
     mouse: (f64, f64),
 }
 
+/// What a person pressed in these inputs: keys by name (a gamepad's as "pad-a"), "mouse" and "touch".
+fn pressed(inputs: &[Value]) -> BTreeSet<String> {
+    let mut all = BTreeSet::new();
+    for i in inputs {
+        all.extend(i["pressed"].as_object().into_iter().flatten().filter(|(_, on)| **on == json!(true)).map(|(k, _)| k.clone()));
+        if i["mouse"]["pressed"] == true {
+            all.insert("mouse".into());
+        }
+        if i["touches"].as_array().is_some_and(|t| !t.is_empty()) {
+            all.insert("touch".into());
+        }
+    }
+    all
+}
+
 struct Checkpoint {
     id: u64,
     updates: usize,
@@ -36,6 +51,8 @@ pub struct Session {
     /// None once the game's process is gone, `gone` says why.
     link: Option<Box<dyn Link>>,
     gone: String,
+    /// Whether the last request to a running game made it crash.
+    crashed: bool,
     seed: u64,
     /// The input of every update since the start, with the answers it got (files, picks, http).
     inputs: Vec<Value>,
@@ -73,6 +90,7 @@ impl Session {
             host,
             link: None,
             gone: String::new(),
+            crashed: false,
             seed,
             inputs: Vec::new(),
             failed: None,
@@ -122,14 +140,18 @@ impl Session {
 
     /// One request to the game. A dead process is gone for good: the session keeps its inputs.
     fn ask(&mut self, req: &Value) -> Result<Value, String> {
+        self.crashed = false;
         let Some(link) = &mut self.link else {
             return Err(format!("{}\nThe session's inputs are kept: `recording` saves them, `restart` starts the game again.", self.gone));
         };
         match link.ask(req) {
             Ok(v) => Ok(self.heard(v)),
             Err(e) => {
+                let crashed = link.crashed();
                 (self.link, self.gone) = (None, e);
-                self.ask(req)
+                let told = self.ask(req);
+                self.crashed = crashed;
+                told
             }
         }
     }
@@ -273,7 +295,7 @@ impl Session {
                 Ok(r) => r,
                 Err(e) => {
                     // What was sent brought it down: a recording of it does so again.
-                    if self.inputs.len() == before {
+                    if self.crashed && self.inputs.len() == before {
                         self.inputs.extend(inputs);
                     }
                     return Err(e);
@@ -418,9 +440,11 @@ impl Session {
             let at = |k: &str| last["mouse"][k].as_f64().unwrap_or(0.0);
             self.hands = Hands { keys: held.collect(), mouse: (at("x"), at("y")) };
         }
-        said["ran"] = json!(self.inputs.len().saturating_sub(if said["restarted"] == true { 0 } else { before }));
+        let from = if said["restarted"] == true { 0 } else { before.min(self.inputs.len()) };
+        said["ran"] = json!(self.inputs.len() - from);
         drop_empty(&mut said);
-        self.answer(&said, &["ran"])
+        said["pressed"] = json!(pressed(&self.inputs[from..]));
+        self.answer(&said, &["ran", "pressed"])
     }
 
     fn checkpoint(&mut self, save: Option<&str>, load: Option<&str>) -> Result<Answer, String> {
@@ -577,8 +601,8 @@ impl Player for Session {
             }
             "play" => self.play(args.get("seconds").and_then(Value::as_f64).unwrap_or(30.0), caller),
             "link" => {
-                let r = self.host.address();
-                self.answer(&r, &["linked", "run", "refused"])
+                let r = self.host.address(args.get("qr") == Some(&json!(true)));
+                self.answer(&r, &["linked", "page", "run", "qr", "refused"])
             }
             "checkpoint" => self.checkpoint(text("save"), text("load")),
             "recording" => self.recording(text("out").unwrap_or(""), args.get("check") != Some(&json!(false)), caller),
@@ -611,7 +635,7 @@ impl Player for Session {
         let mut s = String::from(match self.host.place() {
             Place::Here => "Plays one GAY Engine game, without a window.",
             Place::Window => "Plays one GAY Engine game in a window on this machine, where a person can watch at the game's own speed and take over (`play`).",
-            Place::Away => "Plays one GAY Engine game on another device, which links to this session: `link` says how. A person there can take over (`play`).",
+            Place::Away => "Plays one GAY Engine game on another device or in a browser, which links to this session: `link` says how. A person there can take over (`play`).",
         });
         s += " The game stands still between calls: `step` runs it and `picture` and `state` show it. Its files can be edited meanwhile, and the next call loads the changes and keeps the state.";
         let text = |k: &str| about[k].as_str();

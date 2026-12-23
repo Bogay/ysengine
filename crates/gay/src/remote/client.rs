@@ -17,7 +17,7 @@ const MAX_TIMEOUT: f64 = 3600.0;
 /// How often an idle link gets a `poll`. A page ends a link that brought
 /// it nothing for 8 s (web/remote.js SILENT_MS; it sees no pings), and a
 /// script may do something else for longer than that between two asks.
-const KEEP_EVERY: Duration = Duration::from_secs(2);
+pub(crate) const KEEP_EVERY: Duration = Duration::from_secs(2);
 /// How long a `poll` waits for its reply.
 const KEEP_WAIT: Duration = Duration::from_secs(5);
 
@@ -68,6 +68,13 @@ impl Client {
             o.remove("qr");
         }
         s
+    }
+
+    /// The `play` address as a QR code to print, for a phone's camera.
+    pub(crate) fn qr(&self) -> Option<String> {
+        let s = self.listener.status();
+        let rows: Vec<&str> = s["qr"].as_array()?.iter().filter_map(Value::as_str).collect();
+        (!rows.is_empty()).then(|| super::qr::text(&rows))
     }
 
     /// Send `req` to the linked game and wait for its reply, first for a

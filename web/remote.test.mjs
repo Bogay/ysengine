@@ -97,7 +97,8 @@ check('a step on one input: pressed once, held after', [r.tick - at, game.got.ma
 check('the page\'s own input meanwhile is dropped', game.taken, 1);
 game.got = [];
 r = await ws.ask({ op: 'step', inputs: [{ keys: { z: true } }, {}, { dt: 0.5 }] });
-check('a step on a list: one update each, with its own dt when it has one', game.got, [{ dt: 1 / 60, keys: { z: true } }, { dt: 1 / 60 }, { dt: 0.5 }]);
+check('a step on a list: one update each, with its own dt when it has one, and the rest filled in', game.got.map((i) => [i.dt, i.keys, i.pads, i.mouse.down]),
+  [[1 / 60, { z: true }, [], false], [1 / 60, {}, [], false], [0.5, {}, [], false]]);
 at = game.tick;
 r = await ws.ask({ op: 'step', inputs: [1] });
 check('an input that is no map is a problem, and nothing runs', [/an input is a map/.test(r.problem), game.tick - at], [true, 0]);
