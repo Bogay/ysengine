@@ -486,9 +486,8 @@ profiler, live state, Console and log above work on it.
   clock. A `host-step` with an `input` runs on that input in place of the
   device's own, as a hosted game's does, and the effect's `"inputs"` (a list,
   one input an update, as the lines of a recording) runs one update on each:
-  a test or a script plays the game that way. In a browser page, an update
-  on a sent input gets that input alone: `fs` answers and picks wait for the
-  page's next own update, and the games it hosts don't advance. `host-state`,
+  a test or a script plays the game that way. An update on a sent input gets
+  the answers the game is owed (`fs`, picks, `http`) as its own would. `host-state`,
   `host-set-state`, the Console (`eval`), `host-debug`, `host-profile` and
   scene edits work as above. Restart, scrub, keep, recall, send and movie
   don't (the game is not running here); a [script](../scripts.md#playing-a-game-from-a-script)

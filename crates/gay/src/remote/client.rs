@@ -14,6 +14,12 @@ use std::time::{Duration, Instant};
 const TIMEOUT: Duration = Duration::from_secs(30);
 /// The longest an ask may say.
 const MAX_TIMEOUT: f64 = 3600.0;
+/// How often an idle link gets a `poll`. A page ends a link that brought
+/// it nothing for 8 s (web/remote.js SILENT_MS; it sees no pings), and a
+/// script may do something else for longer than that between two asks.
+const KEEP_EVERY: Duration = Duration::from_secs(2);
+/// How long a `poll` waits for its reply.
+const KEEP_WAIT: Duration = Duration::from_secs(5);
 
 /// A listener and the link it has, if a game has made one.
 pub(crate) struct Client {
@@ -75,10 +81,39 @@ impl Client {
             Err(RecvTimeoutError::Timeout) => Err(format!("the game did not answer within {} s", timeout.as_secs_f64())),
         }
     }
+
+    /// Keep an idle link alive: a `poll`, and its reply read here, so it is
+    /// never taken for a later request's. Whoever owns a client calls this
+    /// every [`KEEP_EVERY`] between asks; with no game linked it does nothing.
+    pub(crate) fn keep(&mut self) {
+        if let Some(link) = self.listener.take() {
+            self.link = Some(link);
+        }
+        if self.link.is_some() {
+            let _ = self.ask(&serde_json::json!({"op": "poll"}), KEEP_WAIT);
+        }
+    }
 }
 
 /// The script's listener (one at a time).
 static CLIENT: Mutex<Option<Client>> = Mutex::new(None);
+
+/// Start the thread that keeps the script's link alive between its asks
+/// (once). An ask holds the lock while it waits, so a poll never runs
+/// beside one.
+fn keep_alive() {
+    static STARTED: std::sync::Once = std::sync::Once::new();
+    STARTED.call_once(|| {
+        std::thread::spawn(|| loop {
+            std::thread::sleep(KEEP_EVERY);
+            if let Ok(mut client) = CLIENT.try_lock()
+                && let Some(c) = client.as_mut()
+            {
+                c.keep();
+            }
+        });
+    });
+}
 
 /// A script's `{"remote" {"op" ..}}` ask (crates/gay-devtools/src/script.rs
 /// leaves the kind to the binary): None for another kind of ask.
@@ -107,6 +142,7 @@ pub(crate) fn script_ask(kind: &str, body: &Value) -> Option<Result<Value, Strin
                 (Err(e), _) => Err(e),
                 (_, true) => Err("remote-listen: web wants the game's dir".into()),
                 (Ok(port), _) => Client::listen(port, dir, web).map(|c| {
+                    keep_alive();
                     let s = c.status();
                     *client = Some(c);
                     s
@@ -132,4 +168,37 @@ pub(crate) fn script_ask(kind: &str, body: &Value) -> Option<Result<Value, Strin
         }
         other => Err(format!("remote: unknown op {other:?} (listen, status, ask, close)")),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// An idle link gets a poll, and the poll's reply is read with it: the
+    /// next request gets its own.
+    #[test]
+    fn an_idle_link_is_kept_with_a_poll() {
+        let mut c = Client::listen(0, None, false).unwrap();
+        // Nothing linked: nothing is sent.
+        c.keep();
+        assert!(c.link.is_none());
+        let (to_game, game_in) = std::sync::mpsc::channel::<String>();
+        let (game_out, from_game) = std::sync::mpsc::channel::<Option<String>>();
+        c.link = Some((to_game, from_game));
+        let game = std::thread::spawn(move || {
+            let mut got = Vec::new();
+            for (n, req) in game_in.iter().enumerate() {
+                let req: Value = serde_json::from_str(&req).unwrap();
+                got.push(req["op"].as_str().unwrap().to_string());
+                game_out.send(Some(json!({"tick": n, "was": req["op"]}).to_string())).unwrap();
+            }
+            got
+        });
+        c.keep();
+        let r = c.ask(&json!({"op": "state"}), Duration::from_secs(5)).unwrap();
+        assert_eq!((r["tick"].as_u64(), r["was"].as_str()), (Some(1), Some("state")));
+        drop(c);
+        assert_eq!(game.join().unwrap(), ["poll", "state"]);
+    }
 }

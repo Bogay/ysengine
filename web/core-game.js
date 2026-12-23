@@ -428,11 +428,11 @@ export class CoreGame extends Game {
   /** One update on the core: the input the page's events made goes in, the
    *  view comes back packed for the renderer, and the effects left for the
    *  page are carried out by engine.js's `effect`. */
-  async update(dt) {
+  async update(dt, sent) {
     if (this.error || !this.hasState || this.core.debugPaused()) return;
     feedCanvases(this);
     const t0 = performance.now();
-    const input = this.takeInput(dt);
+    const input = sent ?? this.takeInput(dt);
     // What the game asked of its files last time, answered by the page's
     // folder (engine.js answerFs): the core passes input.fs on as it is.
     const core = this.core;
