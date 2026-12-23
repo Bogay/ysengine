@@ -22,7 +22,7 @@
 
 - name: SIGNUP_KEY closes sign-up
   request: {method: POST, path: /accounts, body: {}}
-  env: {SIGNUP_KEY: open-sesame}
+  secrets: {SIGNUP_KEY: open-sesame}
   reply: {status: 401}
 
 - name: a preflight

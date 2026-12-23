@@ -1,7 +1,7 @@
 # gay-server settings (docs/server.md); every key is optional.
 port: 8787
 fetch: [api.example.com]
-env: [ADMIN_KEY]
+secrets: [ADMIN_KEY]
 limits:
   cpu-ms: 50
 # When to call main.ys's scheduled(event): cron, in UTC.

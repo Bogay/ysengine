@@ -90,8 +90,30 @@ pub fn check(dir: &Path, o: &Options) -> Result<Vec<Value>, String> {
         req["config"] = gay_server_core::load::lint_config(&text);
     }
     let a = code::answer(&req, &config, Some(&src))?;
-    let problems = a["problems"].as_array().cloned().unwrap_or_default();
+    let mut problems = a["problems"].as_array().cloned().unwrap_or_default();
+    // app.yaml's own rule: a secret among the settings.
+    let levels = gay_ys_host::rules::Config::from_json(req.get("config"), req.get("overrides"));
+    let level = levels.level("app.yaml", "secret-in-env");
+    if level != gay_ys_host::rules::Level::Off {
+        let text = std::fs::read_to_string(dir.join("app.yaml")).unwrap_or_default();
+        for name in config.env.iter().filter(|n| reads_like_a_secret(n)) {
+            // Where app.yaml first writes the name, for an editor to jump to.
+            let at = text.lines().position(|l| l.split(|c: char| !(c.is_ascii_alphanumeric() || c == '_')).any(|w| w == name));
+            problems.push(json!({
+                "file": "app.yaml", "line": at.map_or(1, |i| i + 1), "col": 1, "rule": "secret-in-env", "kind": "engine", "severity": level.name(),
+                "msg": format!("{name} is under env:, so its value is in req.env for the app to show; a key, token or password goes under secrets:"),
+            }));
+        }
+    }
     Ok(problems)
+}
+
+/// Does an `env:` name read like a key, a token or a password? By its
+/// words: SECRET, TOKEN, PASSWORD or PASSWD anywhere, or KEY last
+/// (`R2_KEY_ID` is an id).
+fn reads_like_a_secret(name: &str) -> bool {
+    let words: Vec<String> = name.split('_').map(str::to_ascii_uppercase).collect();
+    words.iter().any(|w| matches!(w.as_str(), "SECRET" | "TOKEN" | "PASSWORD" | "PASSWD")) || words.last().is_some_and(|w| w == "KEY")
 }
 
 /// `app/main.ys:12:5: error unknown-name: unknown name foo`
@@ -194,6 +216,31 @@ routes =:: [[GET, /, home]]\n";
         // Without requires, html-string is unknown.
         let d = app(&[("main.ys", main)]);
         assert_eq!(found(&d).len(), 3);
+    }
+
+    /// A secret compared or read as text is an error; one kept in a name
+    /// first, or handed to an ask, is not. A name in env: that reads like
+    /// a secret is a warning lint.yaml can turn off.
+    #[test]
+    fn knows_a_secret_used_the_wrong_way() {
+        let main = "!ys-0\n\
+defn a(req): if((bearer(req) == req.secrets.KEY) text(\"in\") text(401 \"no\"))\n\
+defn b(req): text(str(get(req.secrets \"KEY\") != \"x\"))\n\
+defn c(req): text(str(clojure::string/includes?(req.secrets.HOOK \"?\")))\n\
+defn d(req): ask(same-secret(req.secrets.KEY str(bearer(req))) \\(json(_)))\n\
+defn e(req): if(req.secrets.KEY text(\"set\") text(\"not set\"))\n\
+defn f(req): text(str(req.env.MODE == \"demo\"))\n\
+routes =:: [[GET, /, a]]\n";
+        let yaml = "secrets: [KEY, HOOK]\nenv:\n- MODE\n- R2_KEY_ID\n- API_TOKEN\n- ADMIN_KEY\n";
+        let d = app(&[("main.ys", main), ("app.yaml", yaml)]);
+        let all = check(&d.0, &Options { no_layout: true, ..Default::default() }).unwrap();
+        let got: Vec<(&str, &str, u64, &str)> = all.iter().map(|p| (p["file"].as_str().unwrap(), p["rule"].as_str().unwrap(), p["line"].as_u64().unwrap(), p["severity"].as_str().unwrap())).collect();
+        assert_eq!(got, vec![
+            ("main.ys", "secret-compare", 2, "error"), ("main.ys", "secret-compare", 3, "error"), ("main.ys", "secret-compare", 4, "error"),
+            ("app.yaml", "secret-in-env", 5, "warning"), ("app.yaml", "secret-in-env", 6, "warning"),
+        ]);
+        std::fs::write(d.0.join("lint.yaml"), "rules:\n  secret-in-env: off\n").unwrap();
+        assert_eq!(found(&d).iter().filter(|p| p.0 == "app.yaml").count(), 0);
     }
 
     /// app.yaml `main` names the program, and problems name that file.

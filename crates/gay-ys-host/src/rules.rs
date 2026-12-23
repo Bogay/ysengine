@@ -366,6 +366,22 @@ pub const RULES: &[Rule] = &[
         explain: "Whoever has a webhook's address can post to its channel, and a game's files, bundles and repository are read by others. Name the server in config (`servers: {share-reports: null}`), start the game with `--server share-reports=https://discord.com/api/webhooks/...` and read it from `env.servers` (docs/plugins/share.md). An address that was committed or shipped is known: delete that webhook in Discord and make a new one.",
     },
     Rule {
+        id: "secret-compare",
+        group: "engine",
+        kind: "engine",
+        level: Some(Level::Error),
+        summary: "a gay-server app's secret compared with `==` or read as text",
+        explain: "`req.secrets.NAME` is a handle, not the secret (docs/server.md, \"Secrets: keys the app never reads\"). `==` on it compares the handle's text, so it is false for the real key, and `includes?`, `count` or `subs` read the handle. Compare with `ask(same-secret(req.secrets.NAME given))`, which also takes the same time whatever the two hold. Only a secret read where it is used is seen (`req.secrets.NAME`, `get(req.secrets \"NAME\")`), not one kept in a name first.",
+    },
+    Rule {
+        id: "secret-in-env",
+        group: "engine",
+        kind: "engine",
+        level: None,
+        summary: "a name in a gay-server app's `env:` that reads like a secret",
+        explain: "A name under app.yaml `env:` is a setting: its value is in `req.env`, where a bug or a log line can show it. A key, token or password goes under `secrets:`, where the app holds only a handle (docs/server.md, \"Secrets: keys the app never reads\"). The rule goes by the name: one with SECRET, TOKEN or PASSWORD in it, or that ends in KEY. Turn it off in lint.yaml when such a name is a public setting.",
+    },
+    Rule {
         id: "unknown-effect",
         group: "engine",
         kind: "engine",

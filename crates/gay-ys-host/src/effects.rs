@@ -8,7 +8,8 @@
 //! `fx(s hash-map("sound" "hit"))`, or a block map); an effect a function
 //! makes (`play-sound(...)`) or a map built with `merge` is not checked.
 //!
-//! The same walk finds the `webhook-address` rule's strings.
+//! The same walk finds the `webhook-address` rule's strings, and a
+//! gay-server app's secret compared or read as text (`secret-compare`).
 
 use crate::traps::Trap;
 use std::collections::HashMap;
@@ -89,6 +90,24 @@ fn literal_keys(v: &Value) -> Option<Vec<String>> {
         .collect()
 }
 
+/// `x.secrets.NAME` or `get(x.secrets "NAME")`, as a gay-server app reads
+/// one of its secrets (`req.secrets`, `event.secrets`).
+fn is_secret(v: &Value) -> bool {
+    let named = |k: &Value, name: &str| match k {
+        Value::Str(s) | Value::Kw(s) => &**s == name,
+        Value::List(q) => matches!(q.as_slice(), [h, Value::Sym(s)] if h.as_sym() == Some("quote") && &**s == name),
+        _ => false,
+    };
+    let get = |v: &Value| match v {
+        Value::List(l) => match l.as_slice() {
+            [h, from, key, ..] if matches!(h.as_sym(), Some("get+" | "get")) => Some((from.clone(), key.clone())),
+            _ => None,
+        },
+        _ => None,
+    };
+    get(v).is_some_and(|(from, _)| get(&from).is_some_and(|(_, key)| named(&key, "secrets")))
+}
+
 struct Finder<'a> {
     at: &'a HashMap<usize, usize>,
     out: Vec<Trap>,
@@ -112,6 +131,19 @@ impl Finder<'_> {
                     Some("fx") => {
                         for e in items.iter().skip(2) {
                             self.check(e, self.off(e, off));
+                        }
+                    }
+                    Some(f) if items[1..].iter().any(is_secret) => {
+                        let f = f.rsplit('/').next().unwrap_or(f);
+                        let msg = match f {
+                            "=" | "==" | "not=" => Some("this compares a secret's handle, never the secret: ask(same-secret(a b)) compares the value".to_string()),
+                            "includes?" | "starts-with?" | "ends-with?" | "subs" | "count" | "blank?" | "re-find" | "re-matches" | "split" => {
+                                Some(format!("{f} reads a secret's handle, never the secret: the app can't look inside one"))
+                            }
+                            _ => None,
+                        };
+                        if let Some(msg) = msg {
+                            self.out.push(Trap { off, rule: "secret-compare", msg, ops: None });
                         }
                     }
                     _ => {}

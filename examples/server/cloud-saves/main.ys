@@ -130,12 +130,12 @@ defn too-many(req retry):
 defn sign-up(req):
   body =: if(map?(req.body) req.body hash-map())
   code =: get(body 'code')
-  key =: get(req.env 'SIGNUP_KEY')
+  key =: get(req.secrets 'SIGNUP_KEY')
   cond:
     req.body-error: answer(400 hash-map('error' 'the body is not JSON'))
     some?(code) && not(string?(code)): answer(400 hash-map('error' 'code must be text'))
     string?(code): count-try(req \(claim-code(req code)))
-    blank?(key): count-try(req \(new-account(req)))
+    nil?(key): count-try(req \(new-account(req)))
     blank?(bearer(req)): answer(401 hash-map('error' MSG.key))
     else:
       ask same-secret(bearer(req) key):

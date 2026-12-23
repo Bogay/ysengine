@@ -1,6 +1,7 @@
 # Cloud saves for GAY Engine games (docs/plugins/cloud-save.md).
 port: 8788
-env: [ALLOW_ORIGIN, SIGNUP_KEY, PER_MINUTE, SLOTS, SLOT_KB, KEEP_DAYS]
+env: [ALLOW_ORIGIN, PER_MINUTE, SLOTS, SLOT_KB, KEEP_DAYS]
+secrets: [SIGNUP_KEY]   # who may make an account: the app holds a handle, never the key
 db: .data/cloud-saves.sqlite
 requires: [rate-limit]
 limits:

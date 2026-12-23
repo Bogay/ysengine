@@ -727,9 +727,10 @@ It listens on 127.0.0.1 unless `--host` (or app.yaml `host`) says otherwise. Wit
 room, unless it takes a token or accounts. That is fine on a LAN you trust; on a network
 you don't, add a token.
 
-- **Settings** are environment variables (app.yaml `env:`): `RELAY_TOKEN`, `JWT_KEY`
-  (with `JWT_ISSUER` and `JWT_AUDIENCE`, see [Player accounts](#player-accounts)) and
-  `REJOIN_TIMEOUT` (seconds, 30 by default).
+- **Settings** are environment variables: `RELAY_TOKEN` and `JWT_KEY` (app.yaml `secrets:`,
+  so the relay's code holds a handle and never the value; see
+  [Secrets](server.md#secrets-keys-the-app-never-reads)), `JWT_ISSUER` and `JWT_AUDIENCE`
+  (see [Player accounts](#player-accounts)) and `REJOIN_TIMEOUT` (seconds, 30 by default).
 - **Tokens.** With `RELAY_TOKEN=T`, it only seats players who send that token:
   `ws://host:7878/room?token=T`. This is a shared password for a private relay, not user
   accounts; for those, see [Player accounts](#player-accounts). A relay can use both.

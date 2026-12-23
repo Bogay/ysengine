@@ -38,7 +38,8 @@
 
 - name: the shared key
   request: {method: POST, path: /boards/keyed/scores, body: {name: ann, score: 1}, headers: {authorization: Bearer nope}}
-  env: {BOARDS: '{"keyed": {}}', SCORE_KEY: open-sesame}
+  env: {BOARDS: '{"keyed": {}}'}
+  secrets: {SCORE_KEY: open-sesame}
   reply: {status: 401}
 
 - name: per_minute 0 takes no scores

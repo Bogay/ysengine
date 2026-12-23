@@ -3,9 +3,11 @@
 # limits are the old Rust relay's (`gay serve` had them as consts):
 # a seated player's frames are checked here, in Rust, before main.ys sees them.
 port: 7878
-env:
+# The relay holds a handle for each of these, never the value (docs/server.md, "Secrets").
+secrets:
 - RELAY_TOKEN      # a shared password every client sends as `token`
 - JWT_KEY          # accounts: the keys that check login tokens (gay token keygen)
+env:
 - JWT_ISSUER
 - JWT_AUDIENCE
 - REJOIN_TIMEOUT   # seconds a started room holds a dropped player's seat (30)
