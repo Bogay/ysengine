@@ -23,6 +23,7 @@
 #   {cmd: model-join, solid: 1, with: 0}                  # two solids that touch face to face, as one
 #   {cmd: model-tidy, solid: 0}                           # faces in one plane made one; every solid without solid
 #   {cmd: model-material, name: brick, texture: bricks, size: 2}   # add or change one; remove: true takes it away
+#   {cmd: model-material, name: rust, color: '#d9772f'}            # a colour of its own, with or without an image
 #   {cmd: model-assign, material: brick, solid: 0, face: 4}        # every face of the solid without face
 #   {cmd: model-paint, face: 4, points: [[0, 2, 0], [0.5, 2, 0.5]], color: '#c62828', size: 0.2}   # a stroke; erase: true rubs out
 #   {cmd: model-stamp, face: 0, at: [0, 1, 1], sheet: tiles, region: gem, width: 1}   # a region of a sheet as paint; turn: 1 a quarter turn
@@ -266,10 +267,13 @@ defn mt-cmd-material(s c):
   spec =: get-in(model ["materials" name] {})
   spec =: if(contains?(c "texture") if(tex assoc(spec "texture" tex) dissoc(spec "texture")) spec)
   spec =: if(some?(size) assoc(spec "size" size) spec)
+  color =: get(c "color")
+  spec =: if(contains?(c "color") if(color assoc(spec "color" color) dissoc(spec "color")) spec)
   cond:
     not(string?(name) && seq(name) && (mt-clean-name(name) == name)): ed-cmd-fail(s c "name is the material's name - letters, digits, - and _")
     not(nil?(tex) || string?(tex)): ed-cmd-fail(s c "texture is the name of an image in assets/, without .png")
     not(nil?(size) || (number?(size) && (size > 0))): ed-cmd-fail(s c "size is a number above 0")
+    not(nil?(color) || (string?(color) && (count(color) == 7) && re-matches(color-impl-hex-re color))): ed-cmd-fail(s c "color is six hex digits after a hash sign, or null for none")
     (get(c "remove") && some(\(_ == name) model-materials(model))): ed-cmd-fail(s c str("faces still have " name))
     (get(c "remove") && not(contains?(get(model "materials" {}) name))): ed-cmd-fail(s c str("no material " name))
     get(c "remove"): mt-cmd-reply(mt-set(s mt-edit(st update-in(model ["materials"] dissoc name) nil)) c)
@@ -389,8 +393,8 @@ MT-ABOUT =::
     about: Make faces that lie in one plane, share an edge and look the same one face, and drop needless points, as Tidy does, in a solid or in every solid. Faces and points are renumbered.
     params:: hash-map("solid" {"type" "int" "min" 0 "optional" true})
   material:
-    about: Add a material to the model or change its image and size. A material's meshes are named after it. With remove, take away one no face has.
-    params:: hash-map("name" {"type" "string" "doc" "Letters, digits, - and _."} "texture" {"type" "string" "optional" true "doc" "An image in assets/, without .png."} "size" {"type" "number" "optional" true "doc" "World units one repeat of the image covers (1 without it)."} "remove" {"type" "bool" "optional" true})
+    about: Add a material to the model or change its image, size and colour. A material's meshes are named after it. With remove, take away one no face has.
+    params:: hash-map("name" {"type" "string" "doc" "Letters, digits, - and _."} "texture" {"type" "string" "optional" true "doc" "An image in assets/, without .png."} "size" {"type" "number" "optional" true "doc" "World units one repeat of the image covers (1 without it)."} "color" {"type" "string" "optional" true "doc" "The material's own colour as six hex digits after a hash sign, times its image's when it has one; null takes it away."} "remove" {"type" "bool" "optional" true})
   assign:
     about: Give a face, or without face every face of a solid, a material, as To face and To solid do. A material the model doesn't have yet is added.
     params:: hash-map("material" {"type" "string"} "solid" MT-SOLID "face" {"type" "int" "min" 0 "optional" true})

@@ -156,7 +156,17 @@ defn apart?(a b):
   =>: (((r.0 + r.2 + 4) <= q.0) || ((q.0 + q.2 + 4) <= r.0) || ((r.1 + r.3 + 4) <= q.1) || ((q.1 + q.3 + 4) <= r.1))
 big =: assoc(model-add(model-new("hall") model-box([0 0 0] [60 20 60] "plain")) "paint" {"density" 64})
 
+# A material's own colour.
+tint =: model-add(model-new("tint" {"red" {"color" "#ff0000"} "wall" {"texture" "bricks" "color" "#808080"}}) model-box([0 0 0] [1 1 1] "red"))
+tint =: assoc-in(tint ["solids" 0 "faces" 0 "material"] "wall")
+tint-draw =: model-draw(tint)
+tint-over =: model-draw(tint {"color" "#00ff00"})
+
 =>: check(
+  expect("a material's colour goes on its mesh, with its image when it has one" mapv(\(vector(get(_ "mesh") get(_ "color") get(_ "texture"))) tint-draw) [["tint.red" "#ff0000" nil] ["tint.wall" "#808080" "bricks"]])
+  expect("a colour given to model-draw wins" mapv(\(get(_ "color")) tint-over) ["#00ff00" "#00ff00"])
+  expect("a .glb takes the colour as linear light" model-impl-linear("#ff0000") [1.0 0.0 0.0 1])
+  expect("a colour that is not six hex digits is a problem" model-data-problem(assoc-in(tint ["materials" "red" "color"] "red")) "a material's color is \"#rrggbb\"")
   expect("a box is closed and flat" model-check(m) [])
   expect("six faces, two triangles each" count(get(mesh "indices")) 36)
   expect("a corner for each face corner" count(get(mesh "positions")) 72)
