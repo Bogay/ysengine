@@ -128,7 +128,7 @@ fn secrets_of(st: &mut State, m: &Json, scope: &str) -> Rc<Secrets> {
     });
     let sent = m.get("secrets").and_then(Json::as_object);
     let values: Map<String, Json> = st.config.secrets.iter().map(|n| (n.clone(), sent.and_then(|s| s.get(n)).cloned().unwrap_or(Json::Null))).collect();
-    Rc::new(Secrets::new(nonce, &values).opaque(&st.config.secret_opaque).scoped(scope))
+    Rc::new(Secrets::new(nonce, &values).opaque(&st.config.secret_opaque).settings(m.get("env").and_then(Json::as_object).unwrap_or(&Map::new())).scoped(scope))
 }
 
 thread_local! {

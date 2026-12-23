@@ -561,7 +561,7 @@ defn user(req):
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `hosts` | none | The hosts a fetch may send the secret to, each written as in `fetch:` and let through by it (`api.example.org` when `fetch:` has `*.example.org`). With none, no fetch sends it. |
+| `hosts` | none | The hosts a fetch may send the secret to, each written as in `fetch:` and let through by it (`api.example.org` when `fetch:` has `*.example.org`), or `env:NAME` for the host a setting names. With none, no fetch sends it. |
 | `in` | `header` | Where in the request it may be, one or a list: `header` (the `authorization` header), `header:<name>` (another header), `url`, `body` (JSON, and a form's or a multipart's fields). |
 
 A header's value takes the handle in its text (`str('Bearer ' handle)`), or one of these:
@@ -570,6 +570,13 @@ A header's value takes the handle in its text (`str('Bearer ' handle)`), or one 
 | --- | --- |
 | `{"bearer" handle}` | `Bearer <the secret>` |
 | `{"basic" [id handle]}` | HTTP Basic: `Basic` and the base64 of `id:<the secret>`. The app can't make this itself, as `base64-encode` of a handle encodes the handle. |
+| `{"oauth-basic" [id handle]}` | An OAuth client's HTTP Basic (RFC 6749, 2.3.1): as `basic`, with the id and the secret each written as a form writes them first. |
+
+A host written `env:NAME` is the host of that setting's value, a URL or a host (with its port, when
+it gives one): `hosts: [github.com, 'env:GITHUB_BASE']` lets whoever runs the app point it at a
+stand-in for GitHub (`GITHUB_BASE=http://127.0.0.1:9771`) without a change to app.yaml. `NAME` is
+one of the app's `env:`. While the setting isn't set, the entry names no host, and a value with a
+`*` in it names none either.
 
 In the URL and the body, the handle goes where the value belongs (`str(handle '?wait=true')`,
 `{'client_secret' handle}`) and the server puts the value in before it encodes the body. The value

@@ -6,17 +6,20 @@
 
 - name: with one it offers the button
   request: {path: /}
-  env: {GITHUB_CLIENT_ID: cid, GITHUB_CLIENT_SECRET: sec}
+  env: {GITHUB_CLIENT_ID: cid}
+  secrets: {GITHUB_CLIENT_SECRET: sec-for-a-test}
   reply: {status: 200}
 
 - name: signing in starts at GitHub
   request: {path: /auth/github}
-  env: {GITHUB_CLIENT_ID: cid, GITHUB_CLIENT_SECRET: sec, PUBLIC_URL: https://demo.example}
+  env: {GITHUB_CLIENT_ID: cid, PUBLIC_URL: https://demo.example}
+  secrets: {GITHUB_CLIENT_SECRET: sec-for-a-test}
   reply: {status: 303}
 
 - name: a callback with no state of this browser's
   request: {path: "/auth/github/callback?code=c&state=ffffffffffffffffffffffffffffffff"}
-  env: {GITHUB_CLIENT_ID: cid, GITHUB_CLIENT_SECRET: sec}
+  env: {GITHUB_CLIENT_ID: cid}
+  secrets: {GITHUB_CLIENT_SECRET: sec-for-a-test}
   reply: {status: 400}
 
 - name: signing out with no session goes home

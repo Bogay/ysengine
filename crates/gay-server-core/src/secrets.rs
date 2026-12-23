@@ -69,6 +69,8 @@ pub struct Secrets {
     opaque: Arc<[String]>,
     /// The nonce of their handles, which the app never sees.
     hidden: String,
+    /// The app's settings (`env:`) that are text, for a rule's `env:NAME` host.
+    settings: Arc<BTreeMap<String, String>>,
 }
 
 /// 32 hex digits of the MAC of `text` under `key`.
@@ -100,7 +102,7 @@ fn allows(rule: &SecretRule, at: Place) -> bool {
 }
 
 /// What makes a header's value from a secret: `{"bearer" handle}`,
-/// `{"basic" [id handle]}`. `arg` is what the app wrote under its name;
+/// `{"basic" [id handle]}`, `{"oauth-basic" [id handle]}`. `arg` is what the app wrote under its name;
 /// `value` gives the text an argument stands for (a handle's secret, or
 /// the text itself), and notes that the secret goes in this header.
 pub type Signer = fn(arg: &Value, value: &mut dyn FnMut(&str) -> Result<String, String>) -> Result<String, String>;
@@ -121,8 +123,17 @@ fn basic(arg: &Value, value: &mut dyn FnMut(&str) -> Result<String, String>) -> 
     Ok(format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("{id}:{}", value(secret)?))))
 }
 
+/// An OAuth client's HTTP Basic (RFC 6749, 2.3.1): as [`basic`], with the
+/// id and the secret each written as a form writes them first.
+fn oauth_basic(arg: &Value, value: &mut dyn FnMut(&str) -> Result<String, String>) -> Result<String, String> {
+    use base64::Engine;
+    let Some([Value::String(id), Value::String(secret)]) = arg.as_array().map(Vec::as_slice) else { return Err("{\"oauth-basic\" [id secret]} wants two texts".into()) };
+    let form = |t: String| url::form_urlencoded::byte_serialize(t.as_bytes()).collect::<String>();
+    Ok(format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("{}:{}", form(value(id)?), form(value(secret)?)))))
+}
+
 /// The signers every server has.
-pub const SIGNERS: &[(&str, Signer)] = &[("bearer", bearer), ("basic", basic)];
+pub const SIGNERS: &[(&str, Signer)] = &[("bearer", bearer), ("basic", basic), ("oauth-basic", oauth_basic)];
 
 /// Each handle in `s`, whole or inside other text: where it starts and
 /// ends, its name and its nonce.
@@ -184,7 +195,7 @@ impl Secrets {
             }
         }
         scrubs.sort_by_key(|(v, _)| std::cmp::Reverse(v.len()));
-        Secrets { nonce: nonce.to_string(), list: list.into(), scrubs: scrubs.into(), opaque: Arc::new([]), hidden: String::new() }
+        Secrets { nonce: nonce.to_string(), list: list.into(), scrubs: scrubs.into(), opaque: Arc::new([]), hidden: String::new(), settings: Default::default() }
     }
 
     /// These secrets, with `names` opaque (app.yaml `opaque: true`): the
@@ -197,6 +208,28 @@ impl Secrets {
             self.opaque = names.into();
         }
         self
+    }
+
+    /// These secrets, with the app's settings (`req.env`): a rule's host
+    /// written `env:NAME` is the host that setting names now.
+    pub fn settings(mut self, env: &Map<String, Value>) -> Secrets {
+        self.settings = Arc::new(env.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect());
+        self
+    }
+
+    /// A rule's hosts as `fetch:` writes them: `env:NAME` becomes the host
+    /// (with its port, when it gives one) of that setting's value, a URL
+    /// or a host; nothing when the setting isn't set.
+    fn hosts_of(&self, rule: &SecretRule) -> Vec<String> {
+        let named = |n: &str| {
+            let v = self.settings.get(n).map(|v| v.trim()).filter(|v| !v.is_empty())?;
+            match url::Url::parse(v).ok().filter(|u| u.has_host()) {
+                Some(u) => Some(format!("{}{}", u.host_str()?, u.port().map(|p| format!(":{p}")).unwrap_or_default())),
+                // Never a pattern: a setting names one host.
+                None => (!v.contains('*') && v != "did:web").then(|| v.to_string()),
+            }
+        };
+        rule.hosts.iter().filter_map(|h| h.strip_prefix("env:").map_or_else(|| Some(h.clone()), named)).collect()
     }
 
     fn is_opaque(&self, name: &str) -> bool {
@@ -221,7 +254,7 @@ impl Secrets {
             return self.clone();
         }
         let hidden = if self.opaque.is_empty() { String::new() } else { mac_hex(&hidden_key(&self.nonce), scope) };
-        Secrets { nonce: mac_hex(&self.nonce, scope), list: self.list.clone(), scrubs: self.scrubs.clone(), opaque: self.opaque.clone(), hidden }
+        Secrets { nonce: mac_hex(&self.nonce, scope), list: self.list.clone(), scrubs: self.scrubs.clone(), opaque: self.opaque.clone(), hidden, settings: self.settings.clone() }
     }
 
     /// The value of secret `name` for a handle with `nonce`.
@@ -325,8 +358,8 @@ impl Secrets {
             return Err("only http and https urls".into());
         }
         for name in &sent {
-            let hosts = rules.get(name).map(|r| r.hosts.as_slice()).unwrap_or_default();
-            if !url.as_ref().is_some_and(|u| crate::http::host_allowed(hosts, u)) {
+            let hosts = rules.get(name).map(|r| self.hosts_of(r)).unwrap_or_default();
+            if !url.as_ref().is_some_and(|u| crate::http::host_allowed(&hosts, u)) {
                 let host = url.as_ref().and_then(|u| u.host_str()).unwrap_or("this URL");
                 // The host only when the URL holds no secret (one that does may be bent to show it).
                 let host = if rules.iter().any(|(n, r)| r.url && sent.contains(n)) { "this URL's host" } else { host };
@@ -655,6 +688,33 @@ mod tests {
         ] {
             let e = fetch(json!({"url": "https://api.example.com/", "headers": {"authorization": bad}})).unwrap_err();
             assert!(e.starts_with(why), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_secrets_host_can_come_from_a_setting() {
+        let rules = BTreeMap::from([("API_KEY".to_string(), SecretRule { hosts: vec!["env:BASE".into()], headers: vec!["authorization".into()], ..SecretRule::default() })]);
+        let ask = |base: Value, url: &str| {
+            let mut e = json!({"url": url, "headers": {"authorization": {"oauth-basic": ["an id", handle("API_KEY")]}}});
+            let env = json!({"BASE": base, "OTHER": "https://other.example"});
+            secrets().settings(env.as_object().unwrap()).fill_fetch(&mut e, &rules, SIGNERS).map(|()| e["headers"]["authorization"].clone())
+        };
+        // base64("an+id:s3cret-value-1"): the id and the secret as a form writes them.
+        let sent = json!("Basic YW4raWQ6czNjcmV0LXZhbHVlLTE=");
+        assert_eq!(ask(json!("http://127.0.0.1:9771/base"), "http://127.0.0.1:9771/token").unwrap(), sent);
+        assert_eq!(ask(json!("https://id.example.com"), "https://id.example.com/token").unwrap(), sent);
+        assert_eq!(ask(json!("id.example.com"), "https://id.example.com/token").unwrap(), sent);
+        // Another port, another host, a setting that isn't set, and one that reads as a pattern.
+        for (base, url) in [
+            (json!("http://127.0.0.1:9771"), "http://127.0.0.1:9772/token"),
+            (json!("https://id.example.com"), "https://other.example/token"),
+            (Value::Null, "https://id.example.com/token"),
+            (json!(""), "https://id.example.com/token"),
+            (json!("*"), "https://id.example.com/token"),
+            (json!("*.example.com"), "https://id.example.com/token"),
+        ] {
+            let e = ask(base.clone(), url).unwrap_err();
+            assert!(e.starts_with("secret API_KEY may not go to"), "{base}: {e}");
         }
     }
 
