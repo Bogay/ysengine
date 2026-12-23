@@ -103,7 +103,7 @@ try {
 ys.onStderr = (t) => console.error(t);
 ys.onProgress = (got, total) => {
   const mb = (n) => (n / 1e6).toFixed(1);
-  say(total ? `loading the YAMLScript runtime: ${mb(got)} of ${mb(total)} MB…` : `loading the YAMLScript runtime: ${mb(got)} MB…`);
+  say(total ? `loading the engine: ${mb(got)} of ${mb(total)} MB…` : `loading the engine: ${mb(got)} MB…`);
 };
 
 // The engine's wgpu renderer; without WebGPU or WebGL2 the page says so

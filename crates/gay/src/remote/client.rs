@@ -77,7 +77,13 @@ impl Client {
         s
     }
 
+    #[cfg(not(feature = "remote"))]
+    pub(crate) fn qr(&self) -> Option<String> {
+        None
+    }
+
     /// The `play` address as a QR code to print, for a phone's camera.
+    #[cfg(feature = "remote")]
     pub(crate) fn qr(&self) -> Option<String> {
         let s = self.listener.status();
         let rows: Vec<&str> = s["qr"].as_array()?.iter().filter_map(Value::as_str).collect();

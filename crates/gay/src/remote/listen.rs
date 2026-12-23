@@ -228,8 +228,8 @@ fn link(mut stream: TcpStream, peer: SocketAddr, token: &str, sh: &Shared, to_ho
     if !(wire::lan(peer.ip()) || sh.tailscale && wire::tailscale(peer.ip())) {
         return refuse("not on the local network".into());
     }
-    // A device that connects and says nothing gives up its thread.
-    if let Err(e) = stream.set_nonblocking(false).and_then(|()| stream.set_read_timeout(Some(Duration::from_secs(5)))) {
+    // A device that connects and says nothing gives up its thread; a slow network is given time.
+    if let Err(e) = stream.set_nonblocking(false).and_then(|()| stream.set_read_timeout(Some(Duration::from_secs(20)))) {
         return refuse(e.to_string());
     }
     // A browser may open a connection and close it unused: no news.
@@ -239,7 +239,10 @@ fn link(mut stream: TcpStream, peer: SocketAddr, token: &str, sh: &Shared, to_ho
     if !upgrade {
         let target = text.lines().next().and_then(|l| l.strip_prefix("GET ")).and_then(|l| l.split(' ').next());
         match (&sh.web, target) {
-            (Some(web), Some(t)) => web.answer(&mut stream, t, token),
+            (Some(web), Some(t)) => {
+                let gzip = text.lines().map(str::to_ascii_lowercase).any(|l| l.starts_with("accept-encoding:") && l.contains("gzip"));
+                web.answer(&mut stream, t, token, gzip);
+            }
             _ => {
                 let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
             }

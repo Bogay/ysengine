@@ -63,7 +63,9 @@ export async function makeRenderer(canvas, choice = 'auto') {
   try {
     mod = await loadEngine();
   } catch (e) {
-    throw new NoRenderer('The engine\'s module (web/engine/pkg) is not built: run scripts/build-web.sh.', e?.message ?? String(e), canvas);
+    const text = e?.status === 404 ? 'The engine\'s module (web/engine/pkg) is not built: run scripts/build-web.sh.'
+      : 'The engine\'s module did not load. Check the connection and reload the page.';
+    throw new NoRenderer(text, e?.message ?? String(e), canvas);
   }
   const params = new URLSearchParams(globalThis.location?.search ?? '');
   const offscreen = params.has('offscreen');

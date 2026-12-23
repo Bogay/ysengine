@@ -418,6 +418,37 @@ fn a_listener_serves_the_page_under_its_token() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A browser that takes gzip gets the engine's module packed, and a picture as it is.
+#[test]
+fn big_files_go_packed() {
+    use std::io::Read;
+    let dir = std::env::temp_dir().join(format!("gay-remote-packed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let body = vec![7u8; 100_000];
+    for f in ["a.wasm", "a.png"] {
+        std::fs::write(dir.join(f), &body).unwrap();
+    }
+    let web = web::Web::made(dir.clone());
+    let get = |file: &str, gzip: bool| {
+        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let mut c = std::net::TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        let mut s = l.accept().unwrap().0;
+        web.answer(&mut s, &format!("/tok/{file}"), "tok", gzip);
+        drop(s);
+        let mut out = Vec::new();
+        c.read_to_end(&mut out).unwrap();
+        let at = out.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        (String::from_utf8(out[..at].to_vec()).unwrap(), out[at..].to_vec())
+    };
+    let (head, packed) = get("a.wasm", true);
+    assert!(head.contains("Content-Encoding: gzip\r\n") && head.contains(&format!("Content-Length: {}\r\n", packed.len())), "{head}");
+    assert_eq!(gay_formats::load_archive::gunzip_own(&packed), body);
+    for (file, gzip) in [("a.wasm", false), ("a.png", true)] {
+        let (head, got) = get(file, gzip);
+        assert!(!head.contains("gzip") && got == body, "{file}: {head}");
+    }
+}
+
 /// What `gay run --remote` does with the files the editor sends: laid over
 /// the folder, they reload the code as an edit on disk does, state kept.
 #[test]
