@@ -277,10 +277,10 @@ impl TakeKeeper {
         }
         for (name, bytes) in files {
             if let Err(e) = write(game, &format!("{PENDING}/{name}"), &bytes) {
-                return eprintln!("[take] no report of the error: {e}");
+                return gay_formats::note!("[take] no report of the error: {e}");
             }
         }
-        println!("[take] a report of the error is in {PENDING}");
+        gay_formats::note_out!("[take] a report of the error is in {PENDING}");
     }
 }
 

@@ -160,12 +160,12 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         game.catching_up = false;
         if np.watching {
             let how = if np.catching_up() { format!("catching up to tick {}", np.catch_up) } else { "from the start".into() };
-            println!("[net] watching {} players, {how}", np.sync.players());
+            gay_formats::note_out!("[net] watching {} players, {how}", np.sync.players());
         } else if np.catching_up() {
             let how = if newcomer { "in" } else { "back" };
-            println!("[net] {how} as player {}: catching up to tick {}", np.sync.me() + 1, np.catch_up);
+            gay_formats::note_out!("[net] {how} as player {}: catching up to tick {}", np.sync.me() + 1, np.catch_up);
         } else {
-            println!("[net] go: player {} of {}, {} ticks of input delay{}", np.sync.me() + 1, np.sync.players(), np.sync.delay(),
+            gay_formats::note_out!("[net] go: player {} of {}, {} ticks of input delay{}", np.sync.me() + 1, np.sync.players(), np.sync.delay(),
                 if np.sync.rollback() { ", rollback" } else { "" });
         }
         net_play = Some(np);
@@ -186,7 +186,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     }
     let seed = game.seed;
     gay_desktop::crash::set_title(&game.config.title);
-    println!("GAY Engine: {} (seed {seed}, {})", game.config.title, game.runtime_version());
+    gay_formats::note_out!("GAY Engine: {} (seed {seed}, {})", game.config.title, game.runtime_version());
     let record = match &args.record {
         Some(p) => {
             let mut f = std::fs::File::create(p)?;

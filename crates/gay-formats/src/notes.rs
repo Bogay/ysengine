@@ -1,10 +1,16 @@
-//! The core's own messages to whoever runs the game: a refused request, a
-//! save that failed, a config key it doesn't know.
+//! The engine's own messages to whoever runs the game: a refused request, a
+//! save that failed, a config key it doesn't know, a sound that can't play.
 //!
 //! On the desktop they go to stderr. A wasm module has no stderr, so the page
 //! asks the core to keep them ([`keep`]) and takes them after each call
-//! ([`take`]) for its own log (web/core-game.js). The core writes them with
-//! [`note!`](crate::note), in place of `eprintln!`.
+//! ([`take`]) for its own log (web/core-game.js). The core, the renderer and
+//! the desktop engine write them with [`note!`](crate::note), in place of
+//! `eprintln!`, and what isn't trouble with [`note_out!`](crate::note_out).
+//!
+//! Each also goes in the log a game reads as `engine://log.txt` and may send
+//! with a bug report. So a message that can hold an address with a token, a
+//! player's or a device's name, or another program's output stays a plain
+//! `eprintln!`: it is for the terminal only.
 
 use std::cell::{Cell, RefCell};
 
@@ -135,7 +141,25 @@ pub fn say(line: String) {
     }
 }
 
-/// `eprintln!` for the core: to stderr, or kept for the page ([`keep`]).
+/// One message for stdout ([`note_out!`](crate::note_out) formats it).
+pub fn say_out(line: String) {
+    if hushed() {
+        return;
+    }
+    record(&line);
+    println!("{line}");
+}
+
+/// `println!` for the desktop engine's news (a reload, a player who dropped
+/// out): to stdout and the log.
+#[macro_export]
+macro_rules! note_out {
+    ($($arg:tt)*) => {
+        $crate::notes::say_out(format!($($arg)*))
+    };
+}
+
+/// `eprintln!` for the engine: to stderr, or kept for the page ([`keep`]), and the log.
 #[macro_export]
 macro_rules! note {
     ($($arg:tt)*) => {
@@ -151,6 +175,7 @@ mod tests {
             super::keep();
             super::hush();
             crate::note!("hushed line");
+            crate::note_out!("hushed line");
             assert!(super::take().is_empty() && !super::log_text().contains("hushed line"));
         })
         .join()
@@ -172,6 +197,14 @@ mod tests {
         assert_eq!(hide(r"C:\Users\ann\g C:/Users/ann/g C:\\Users\\ann", r"C:\Users\ann"), r"~\g ~/g ~");
         assert_eq!(hide("/home/ann2/a /home/ann: /home/ann", "/home/ann"), "/home/ann2/a ~: ~");
         assert_eq!((hide("a/b", "/"), hide("a/b", "")), ("a/b".into(), "a/b".into()));
+    }
+
+    #[test]
+    fn both_kinds_of_message_are_in_the_log() {
+        crate::note!("trouble {}", 7);
+        crate::note_out!("news {}", 7);
+        let text = super::log_text();
+        assert!(text.contains("trouble 7\n") && text.contains("news 7\n"), "{text}");
     }
 
     #[test]

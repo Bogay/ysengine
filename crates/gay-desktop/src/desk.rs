@@ -153,26 +153,26 @@ impl Desk {
         for e in std::mem::take(&mut self.queued) {
             if let Some(id) = e.get("window-close") {
                 match id.as_str() {
-                    Some(MAIN) => eprintln!("window-close: the main window closes with a quit effect"),
+                    Some(MAIN) => gay_formats::note!("window-close: the main window closes with a quit effect"),
                     Some(id) => {
                         self.extras.remove(id);
                         self.changed = true;
                     }
-                    None => eprintln!("window-close needs a window id, not {id}"),
+                    None => gay_formats::note!("window-close needs a window id, not {id}"),
                 }
                 continue;
             }
             let ask = match parse_window(&e["window"]) {
                 Ok(a) => a,
                 Err(m) => {
-                    eprintln!("{m}");
+                    gay_formats::note!("{m}");
                     continue;
                 }
             };
             self.changed = true;
             if ask.id == MAIN {
                 if ask.canvas.is_some() {
-                    eprintln!("window: the main window shows the view, not a canvas");
+                    gay_formats::note!("window: the main window shows the view, not a canvas");
                 }
                 place(main, &ask, scale, self.moves, (0, 0));
                 continue;
@@ -182,7 +182,7 @@ impl Desk {
                     x.canvas = c.clone();
                 }
                 if ask.transparent.is_some_and(|t| t != x.looks.transparent) {
-                    eprintln!("window {}: transparent is set when a window opens", ask.id);
+                    gay_formats::note!("window {}: transparent is set when a window opens", ask.id);
                 }
                 let looks = Looks {
                     transparent: x.looks.transparent,
@@ -196,11 +196,11 @@ impl Desk {
                 continue;
             }
             if self.extras.len() >= MAX_WINDOWS {
-                eprintln!("window {}: a game may open {MAX_WINDOWS} windows at most", ask.id);
+                gay_formats::note!("window {}: a game may open {MAX_WINDOWS} windows at most", ask.id);
                 continue;
             }
             let Some(canvas) = ask.canvas.clone() else {
-                eprintln!("window {}: a new window needs the canvas it shows", ask.id);
+                gay_formats::note!("window {}: a new window needs the canvas it shows", ask.id);
                 continue;
             };
             match open(el, main, instance, adapter, gpu, &ask, canvas, scale) {
@@ -214,7 +214,7 @@ impl Desk {
                     }
                     self.extras.insert(ask.id.clone(), x);
                 }
-                Err(m) => eprintln!("window {}: {m}", ask.id),
+                Err(m) => gay_formats::note!("window {}: {m}", ask.id),
             }
         }
     }
@@ -397,7 +397,7 @@ fn open(
                 config.alpha_mode = m;
                 see_through = true;
             }
-            None => eprintln!("window {}: this graphics driver only draws opaque windows", ask.id),
+            None => gay_formats::note!("window {}: this graphics driver only draws opaque windows", ask.id),
         }
     }
     surface.configure(&gpu.device, &config);

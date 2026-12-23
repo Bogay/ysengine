@@ -95,8 +95,11 @@ defn update(s in):
   without a window, and `language` when the system names none. In the browser `os` is `web`, and
   `browser` is its user agent.
 - `log.txt` has the last 2000 lines of the game's `{"log" ...}` effects and `say`, and of what the
-  engine's core said of them (a refused request, a warning). Lines are cut at 2000 characters.
-  Messages from the renderer, the sound and the shell only go to the terminal.
+  engine said: a refused request, a missing picture or sound, a draw command it could not read, a
+  reload, a player who dropped out of an online game. Lines are cut at 2000 characters.
+- Some messages go to the terminal only: addresses the game opens, relays and room names, the names
+  of game controllers, each sound on a computer without a sound device, and what a plugin's own
+  program or a game in a window of its own prints.
 - Neither names the player or the computer, and the player's home folder is `~` in the log. What the
   game itself logs is there as it wrote it, so tell the player what a report sends.
 - A [sandboxed game](../sharing.md#sandboxed-runs) reads them only with `--allow capture`.

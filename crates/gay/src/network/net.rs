@@ -451,7 +451,7 @@ fn pump<S: std::io::Read + std::io::Write>(mut ws: WebSocket<S>, out: Receiver<V
                         return;
                     }
                 }
-                Err(e) => eprintln!("[net] {e:#}"),
+                Err(e) => gay_formats::note!("[net] {e:#}"),
             },
             Ok(Message::Close(_)) => {
                 let _ = inbox.send(Event::Closed("the relay closed the connection".into()));
@@ -751,13 +751,15 @@ impl Lobby {
                 match wire::check_meta(e.get("meta")) {
                     Ok(m) => meta.extend(m),
                     Err(m) => {
+                        // It may quote the player's name: the terminal only, not the log.
+                        gay_core::notes::record("[lobby] join: the effect's meta can't be used");
                         eprintln!("[lobby] join: {m}");
                         self.error = Some(m);
                         return;
                     }
                 }
                 if let Err(m) = wire::check_meta(Some(&Value::Object(meta.clone()))) {
-                    eprintln!("[lobby] join: {m}");
+                    gay_formats::note!("[lobby] join: {m}");
                     self.error = Some(m);
                     return;
                 }
@@ -766,7 +768,7 @@ impl Lobby {
                 self.join(&room, players as usize, delay, private, &s("password"), &meta);
             }
             "leave" => self.joining = None,
-            other => eprintln!("[lobby] unknown lobby effect {other:?} (use list, join, watch or leave)"),
+            other => gay_formats::note!("[lobby] unknown lobby effect {other:?} (use list, join, watch or leave)"),
         }
     }
 

@@ -169,14 +169,14 @@ pub fn tick(s: &mut Schedule, now: f64, show: &mut Show) -> Tick {
         if w.at > now {
             keep.push(w);
         } else if now - w.at > STALE {
-            eprintln!("[notify] {} came due {:.0}s ago: dropped", w.id, now - w.at);
+            gay_formats::note!("[notify] {} came due {:.0}s ago: dropped", w.id, now - w.at);
         } else {
             let note = Note { id: w.id.clone(), title: w.title.clone(), body: w.body.clone(), app: app.clone() };
             let replaces = if w.replaces != 0 { Some((w.replaces, w.owner.clone())) } else { s.shown.iter().find(|x| x.id == w.id).map(|x| (x.num, x.owner.clone())) };
             match show(&note, replaces.as_ref().map(|(n, o)| (*n, o.as_str()))) {
                 Ok((num, owner)) => s.remember(&w.id, num, owner),
                 Err(e) => {
-                    eprintln!("[notify] {e}");
+                    gay_formats::note!("[notify] {e}");
                     keep.push(w);
                 }
             }
@@ -273,7 +273,7 @@ impl Store {
             Ok(text) => Ok(match crate::load::trusted_json(&text).map_err(|e| e.to_string()).and_then(|v| Schedule::from_json(&v)) {
                 Ok(s) => s,
                 Err(e) => {
-                    eprintln!("[notify] {} is not a schedule ({e}): starting a new one", self.path("json").display());
+                    gay_formats::note!("[notify] {} is not a schedule ({e}): starting a new one", self.path("json").display());
                     Schedule::default()
                 }
             }),
@@ -350,7 +350,7 @@ impl Store {
             _ => Ok(()),
         };
         if let Err(e) = r {
-            eprintln!("[notify] can't {} the notifications at login: {e}", if on { "turn on" } else { "turn off" });
+            gay_formats::note!("[notify] can't {} the notifications at login: {e}", if on { "turn on" } else { "turn off" });
         }
     }
 
@@ -367,8 +367,8 @@ impl Store {
         let cmd = [exe, "notify-daemon".into(), self.id.clone(), "--login".into()];
         let asked = super::linux::request_background(&reason, on, &cmd).map_err(io::Error::other)?;
         Ok(std::thread::spawn(move || match asked.join().ok().flatten() {
-            Some(a) if a.code != 0 => eprintln!("[notify] the notifications at login were not allowed (the portal answered {})", a.code),
-            Some(a) if on && !a.autostart => eprintln!("[notify] the notifications at login were not allowed"),
+            Some(a) if a.code != 0 => gay_formats::note!("[notify] the notifications at login were not allowed (the portal answered {})", a.code),
+            Some(a) if on && !a.autostart => gay_formats::note!("[notify] the notifications at login were not allowed"),
             _ => {}
         }))
     }
@@ -409,14 +409,14 @@ impl Store {
                 if !s.waiting.is_empty()
                     && let Err(e) = self.start_if_stopped()
                 {
-                    eprintln!("[notify] {e}");
+                    gay_formats::note!("[notify] {e}");
                 }
                 if s.at_login() {
                     self.at_login(s);
                 }
             })
         {
-            eprintln!("[notify] {e}");
+            gay_formats::note!("[notify] {e}");
         }
     }
 
@@ -507,7 +507,7 @@ impl Portal {
         self.asked = Some(want);
         match store.ask_portal(&app_name, want) {
             Ok(t) => self.open = Some((t, std::time::Instant::now())),
-            Err(e) => eprintln!("[notify] can't {} the notifications at login: {e}", if want { "turn on" } else { "turn off" }),
+            Err(e) => gay_formats::note!("[notify] can't {} the notifications at login: {e}", if want { "turn on" } else { "turn off" }),
         }
     }
 
@@ -661,7 +661,7 @@ fn run(store: &Store, lock: &File, show: &mut Show, gone: &dyn Fn() -> bool, por
     };
     loop {
         if gone() {
-            eprintln!("[notify] the session ended: the rest wait for the game to run again");
+            gay_formats::note!("[notify] the session ended: the rest wait for the game to run again");
             give_up();
             return;
         }
@@ -695,7 +695,7 @@ fn run(store: &Store, lock: &File, show: &mut Show, gone: &dyn Fn() -> bool, por
                 Ok(Tick::Done) => return,
                 Ok(Tick::Wait(at)) => next = at.min(now() + WAKE_EVERY),
                 Err(e) => {
-                    eprintln!("[notify] {e}: stopping");
+                    gay_formats::note!("[notify] {e}: stopping");
                     give_up();
                     return;
                 }

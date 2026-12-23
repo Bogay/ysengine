@@ -1044,7 +1044,7 @@ impl Host {
             self.reloaded = true;
         }
         if let Some(p) = r.get("problem").and_then(Value::as_str) {
-            eprintln!("[host] {p}");
+            gay_formats::note!("[host] {p}");
         }
         if let Some(s) = r.get("shaders") {
             self.shaders = s.clone();
@@ -1275,7 +1275,7 @@ impl Hosts {
             return;
         }
         let Some(h) = self.games.get_mut(&id) else {
-            eprintln!("[host] no hosted game {id:?} (open it first)");
+            gay_formats::note!("[host] no hosted game {id:?} (open it first)");
             return;
         };
         self.dirty = true;
@@ -1405,7 +1405,7 @@ impl Hosts {
             "close" => {
                 self.games.remove(&id);
             }
-            other => eprintln!("[host] unknown game effect {other:?}"),
+            other => gay_formats::note!("[host] unknown game effect {other:?}"),
         }
     }
 
@@ -1442,7 +1442,7 @@ impl Hosts {
         if there.is_dir() {
             // The same folder named from the game's: up to the root, then down.
             let up = own_real.strip_prefix(&root).map_or(0, |p| p.components().count());
-            eprintln!(
+            gay_formats::note!(
                 "warning: host-open {rel:?}: no folder {} in the game's folder; using {} from the current directory instead. \
                  That fallback goes away in 0.3: name it from the game's folder: {:?}",
                 here.display(),

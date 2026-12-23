@@ -5,7 +5,7 @@ use super::*;
 /// The requests of one game: checked, out, and answered.
 pub struct Http {
     /// Where a refused or failed request is said (stderr; the game core
-    /// sets its own: crates/gay-core/src/notes.rs).
+    /// sets its own: crates/gay-formats/src/notes.rs).
     pub note: fn(String),
     /// Send requests (an interactive run). Otherwise checked requests are
     /// dropped, and recorded inputs bring their answers.

@@ -13,7 +13,6 @@ pub mod fs_check;
 pub mod game;
 pub mod input;
 pub mod memprof;
-pub mod notes;
 pub mod notify;
 pub mod pack_check;
 pub mod pack_override;
@@ -34,6 +33,9 @@ pub mod ys;
 pub mod ysc_backend;
 
 // The engine's other crates, by the names the core's files use.
+/// The engine's messages and the log a bug report sends.
+pub use gay_formats::{note, notes};
+
 use gay_formats::{audio_rules, config_keys, load, load_archive, pack_exports, package, plugin_manifest, save_slot, sources, version, yaml_out, yaml_patch};
 use gay_http as http;
 use gay_physics as physics;

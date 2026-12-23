@@ -91,7 +91,7 @@ impl Ignore {
     pub fn from_env() -> Ignore {
         let get = |k: &str| std::env::var(k).ok().map(|v| match v.strip_prefix('@') {
             Some(file) => std::fs::read_to_string(file).unwrap_or_else(|e| {
-                eprintln!("[gamepad] {k}: reading {file}: {e}");
+                gay_formats::note!("[gamepad] {k}: reading {file}: {e}");
                 String::new()
             }),
             None => v,
@@ -159,7 +159,7 @@ impl Gamepads {
             Ok(g) => Some(g),
             Err(gilrs::Error::NotImplemented(_)) => None,
             Err(e) => {
-                eprintln!("[gamepad] off: {e}");
+                gay_formats::note!("[gamepad] off: {e}");
                 None
             }
         };
@@ -213,7 +213,7 @@ impl Gamepads {
                 }
                 Err(e) if !self.rumble_failed => {
                     self.rumble_failed = true;
-                    eprintln!("[rumble] pad {id}: {e}");
+                    gay_formats::note!("[rumble] pad {id}: {e}");
                 }
                 Err(_) => {}
             }
@@ -247,7 +247,7 @@ impl Gamepads {
             if let Disconnected = ev.event {
                 pads.remove(&id);
                 self.rumbles.remove(&id);
-                println!("[gamepad] {id} disconnected");
+                gay_formats::note_out!("[gamepad] {id} disconnected");
                 continue;
             }
             let pad = pads.entry(id).or_insert_with(|| {

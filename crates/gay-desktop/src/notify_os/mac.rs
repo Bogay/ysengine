@@ -189,7 +189,7 @@ impl Notes {
         self.requested = true;
         match request() {
             Some(Err(e)) => {
-                eprintln!("[notify] macOS refused the notification center ({e}): showing them with osascript");
+                gay_formats::note!("[notify] macOS refused the notification center ({e}): showing them with osascript");
                 self.way = Some(Way::Script);
                 None
             }

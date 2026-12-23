@@ -129,13 +129,13 @@ pub(crate) fn saves_dir(game: &Path, bundled: bool) -> PathBuf {
         return local;
     }
     let Some(dir) = bundle_data_dir().map(|d| d.join("saves")) else {
-        eprintln!("saves: no user data folder (HOME is not set); saving in {}", local.display());
+        gay_formats::note!("saves: no user data folder (HOME is not set); saving in {}", local.display());
         return local;
     };
     match save::adopt(&local, &dir) {
         Ok(0) => {}
         Ok(n) => eprintln!("saves: copied {n} slot(s) from {}", local.display()),
-        Err(e) => eprintln!("saves: could not copy the old slots: {e:#}"),
+        Err(e) => gay_formats::note!("saves: could not copy the old slots: {e:#}"),
     }
     eprintln!("saves: {}", dir.display());
     dir

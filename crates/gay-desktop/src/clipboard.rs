@@ -20,7 +20,7 @@ impl Clipboard {
             match arboard::Clipboard::new() {
                 Ok(c) => self.inner = Some(c),
                 Err(e) => {
-                    eprintln!("[clipboard] not available: {e}");
+                    gay_formats::note!("[clipboard] not available: {e}");
                     self.failed = true;
                 }
             }
@@ -33,7 +33,7 @@ impl Clipboard {
         #[cfg(feature = "clipboard")]
         if let Some(c) = self.open()
             && let Err(e) = c.set_text(text) {
-            eprintln!("[clipboard] copy: {e}");
+            gay_formats::note!("[clipboard] copy: {e}");
         }
         #[cfg(not(feature = "clipboard"))]
         let _ = text;

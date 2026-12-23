@@ -60,13 +60,13 @@ pub fn apply(v: &Value) {
     static KIND: std::sync::OnceLock<Kind> = std::sync::OnceLock::new();
     let open = match parse(v) {
         Ok(b) => b,
-        Err(m) => return eprintln!("{m}"),
+        Err(m) => return gay_formats::note!("{m}"),
     };
     let kind = *KIND.get_or_init(|| detect(|k| std::env::var(k).ok()));
     if let Some(url) = address(kind, open) {
         println!("[screen-keyboard] {url}");
         if let Err(e) = crate::opener::spawn(url) {
-            eprintln!("[screen-keyboard] no system opener ({e}): {url}");
+            gay_formats::note!("[screen-keyboard] no system opener ({e}): {url}");
         }
     }
 }

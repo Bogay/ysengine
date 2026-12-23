@@ -151,7 +151,7 @@ runtime's clock and memory limit (`page_limits` in `web/engine/src/runtime.rs`),
 runtimes do: without the clock an endless loop would never stop.
 
 What the core has to say (a refused request, a save that failed) goes to stderr on the desktop.
-A module has none, so the core writes its messages with `note!` (`crates/gay-core/src/notes.rs`),
+A module has none, so the core and the renderer write their messages with `note!` (`crates/gay-formats/src/notes.rs`),
 `WebGame` keeps them, and the page puts them in its log after each call (`takeNotes`).
 
 A pack that comes over `http` (`"as" "pack"`) is checked and kept by the page, with the code

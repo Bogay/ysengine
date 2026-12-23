@@ -16,7 +16,7 @@ use std::cell::RefCell;
 const STACK: usize = 32 << 20;
 
 /// After a run of game code: say what its `say`, `out` and `println` wrote
-/// (crates/gay-core/src/notes.rs: stderr on the desktop, the page's log in
+/// (crates/gay-formats/src/notes.rs: stderr on the desktop, the page's log in
 /// the browser), which also empties the runtime's list of them. Gives `r` back.
 fn said<T>(rt: &mut gay_ys_host::Instance, r: T) -> T {
     for line in rt.take_log() {

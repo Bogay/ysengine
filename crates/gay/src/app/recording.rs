@@ -76,7 +76,7 @@ impl Recording {
                 (Some(a), b) if Some(a) != b.as_ref() => format!(" (recorded on version {a}, this is {})", b.as_deref().unwrap_or("unversioned")),
                 _ => String::new(),
             };
-            eprintln!("warning: the game's code or data files changed since this was recorded{of}, so the replay may differ");
+            gay_formats::note!("warning: the game's code or data files changed since this was recorded{of}, so the replay may differ");
         }
     }
 
@@ -85,7 +85,7 @@ impl Recording {
     fn check_scenes(&self, game: &Game) {
         if let Some(h) = &self.scenes
             && *h != game.scenes.hash() {
-            eprintln!("warning: the scene files changed since this was recorded, so the replay may differ");
+            gay_formats::note!("warning: the scene files changed since this was recorded, so the replay may differ");
         }
     }
 
@@ -95,7 +95,7 @@ impl Recording {
     fn check_packs(&self, game: &Game) {
         if let Some(rec) = &self.packs
             && *rec != gay_formats::package::game_packs(&game.dir, &game::wanted_plugins(&platform::Native, &game.dir).0) {
-            eprintln!("warning: the game's packages (plugins.lock) changed since this was recorded, so the replay may differ");
+            gay_formats::note!("warning: the game's packages (plugins.lock) changed since this was recorded, so the replay may differ");
         }
     }
 
@@ -104,7 +104,7 @@ impl Recording {
         if let Some(rt) = &self.runtime {
             let have = game.runtime_version();
             if *rt != have {
-                eprintln!("warning: recorded on {rt}, replaying on {have}; behavior may differ");
+                gay_formats::note!("warning: recorded on {rt}, replaying on {have}; behavior may differ");
             }
         }
     }

@@ -375,7 +375,7 @@ impl Textures for Gpu {
             // http.rs keeps them to MAX_IMAGE_SIDE; a GPU allowing less refuses them here.
             let max = self.device.limits().max_texture_dimension_2d;
             if img.width() > max || img.height() > max {
-                eprintln!("http image {name}: {} x {} is larger than this GPU allows ({max} x {max})", img.width(), img.height());
+                gay_formats::note!("http image {name}: {} x {} is larger than this GPU allows ({max} x {max})", img.width(), img.height());
                 self.by_name.insert(name.to_string(), None);
                 return None;
             }

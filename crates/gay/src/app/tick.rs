@@ -41,7 +41,7 @@ impl App {
                     winit::dpi::PhysicalSize::new((cw * kx).max(1.0), (ch * ky).max(1.0)),
                 );
             }
-            Err(m) => eprintln!("{m}"),
+            Err(m) => gay_formats::note!("{m}"),
         }
     }
 
@@ -134,7 +134,7 @@ impl App {
                         self.wake_at = Some(Instant::now() + Duration::from_secs_f64(secs.min(MAX_WAKE_IN)));
                     }
                     _ if v.is_null() || v.as_bool() == Some(false) => self.wake_at = None,
-                    _ => eprintln!("wake-in wants seconds (0 or more), or null to cancel, not {v}"),
+                    _ => gay_formats::note!("wake-in wants seconds (0 or more), or null to cancel, not {v}"),
                 },
             }
         }
@@ -159,7 +159,7 @@ impl App {
                     self.update_screen();
                 }
                 Ok(_) => {}
-                Err(m) => eprintln!("{m}"),
+                Err(m) => gay_formats::note!("{m}"),
             }
         }
         if let Some(v) = fx.iter().rev().find_map(|e| e.get("ime")) {
@@ -176,7 +176,7 @@ impl App {
                 match id.as_deref().and_then(|i| self.desk.extras.get(i)) {
                     Some(x) => {
                         if self.replay.is_none() && let Err(err) = x.window.drag_window() {
-                            eprintln!("window-drag: {err}");
+                            gay_formats::note!("window-drag: {err}");
                         }
                         false
                     }
@@ -229,9 +229,9 @@ impl App {
             for e in fx.iter().filter(|e| e.get("pack-forget").is_some()) {
                 // Kept packs are the launcher's: a sandboxed game can't remove them.
                 if sandbox::current().is_some_and(|a| !a.all) {
-                    println!("[pack-forget] not done: a sandboxed game can't remove kept packs");
+                    gay_formats::note_out!("[pack-forget] not done: a sandboxed game can't remove kept packs");
                 } else if let Some(hash) = e["pack-forget"].as_str().filter(|h| runtime_packs::kept_game(h).is_some_and(|d| self.hosts.runs_from(&d))) {
-                    println!("[pack-forget] not done: {hash} runs a game this one opened (in a viewport or a window); forget it once it is closed");
+                    gay_formats::note_out!("[pack-forget] not done: {hash} runs a game this one opened (in a viewport or a window); forget it once it is closed");
                 } else {
                     runtime_packs::forget(&self.game.dir, e);
                 }
@@ -294,7 +294,7 @@ impl App {
 
     pub(crate) fn lobby_effect(&mut self, e: &Value) {
         let Some(lobby) = &mut self.lobby else {
-            eprintln!("[lobby] this game has no relay: start it with --relay ws://HOST:PORT (or set relay in config)");
+            gay_formats::note!("[lobby] this game has no relay: start it with --relay ws://HOST:PORT (or set relay in config)");
             return;
         };
         let leave = e.get("lobby").and_then(Value::as_str) == Some("leave");
@@ -351,7 +351,7 @@ impl App {
     /// A room the lobby joined has started: restart the game online.
     pub(crate) fn go_online(&mut self, joined: net::Joined, room: String) {
         let Some(seed) = joined.start.get("seed").and_then(Value::as_u64) else {
-            eprintln!("[net] start without a seed");
+            gay_formats::note!("[net] start without a seed");
             return;
         };
         let url = match &self.lobby {
@@ -378,6 +378,7 @@ impl App {
         self.game.start();
         self.game.catching_up = false;
         if np.watching {
+            // The room's name lets others in: the terminal only, not the log.
             println!("[net] watching room {room}: {} players; Escape goes back to the lobby", np.sync.players());
         } else {
             println!(
@@ -446,13 +447,13 @@ impl App {
             if self.game.poll_scenes() {
                 self.end_take();
                 self.dirty = true;
-                println!("[reload] scenes");
+                gay_formats::note_out!("[reload] scenes");
             }
             self.game.poll_watches();
             if self.game.poll_reload() {
                 self.end_take();
                 self.dirty = true;
-                println!("[reload] code");
+                gay_formats::note_out!("[reload] code");
                 self.reported_draw.clear(); // report again after an edit
                 self.audio.reload();
                 self.cursors.reload();
@@ -472,11 +473,11 @@ impl App {
             if self.game.error != self.reported_error {
                 self.dirty = true;
                 let e = self.game.error.as_deref().unwrap_or("");
-                eprintln!("{e}");
+                gay_formats::note!("{e}");
                 if self.bundled {
                     let log = gay_desktop::crash::write("the game stopped with a YS error", e);
                     if let Some(p) = &log {
-                        eprintln!("crash log: {}", p.display());
+                        gay_formats::note!("crash log: {}", p.display());
                     }
                     self.player_error = Some(gay_desktop::crash::player_error_text(e, log.as_deref()));
                 }
@@ -589,7 +590,7 @@ impl App {
         w.gpu.scaling = self.game.config.scale;
         w.gpu.linear = self.game.config.linear;
         if let Some(p) = w.gpu.set_hdr(self.game.config.hdr) {
-            eprintln!("{p}");
+            gay_formats::note!("{p}");
         }
         if self.game.config.looks != w.looks {
             self.game.config.looks.apply(&w.looks, &w.window);
@@ -613,7 +614,7 @@ impl App {
             self.hosts.sync(&mut w.gpu);
         }
         for p in w.gpu.set_shaders(&self.hosts.shaders(&self.game.shaders)) {
-            eprintln!("{p}");
+            gay_formats::note!("{p}");
         }
         w.gpu.set_particles(&self.hosts.particles(&self.game.particles));
         w.gpu.vfx_quality = self.vfx_quality.or(self.game.config.vfx_quality).unwrap_or(1.0);
@@ -640,7 +641,7 @@ impl App {
         );
         for p in problems.into_iter().take(3) {
             if self.reported_draw.insert(p.clone()) {
-                eprintln!("draw: {p}");
+                gay_formats::note!("draw: {p}");
             }
         }
         w.gpu.queue.present(frame);
@@ -663,7 +664,7 @@ impl App {
                     window_link::reply(&json!({"state": st, "tick": self.game.tick}));
                 }
                 window_link::Ask::Close => {
-                    println!("[launch] closed by the launcher");
+                    gay_formats::note_out!("[launch] closed by the launcher");
                     self.closing = true;
                 }
             }

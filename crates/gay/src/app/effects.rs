@@ -56,7 +56,7 @@ pub(crate) fn video_pictures(game: &mut Game, gpu: Option<&mut gay_render::gpu::
     for (id, p) in game.video_pictures(exact) {
         let (w, h) = (p.width, p.height);
         if !g.write_live(&id, w, h, p.rgba) {
-            eprintln!("[video] {id}: a {w}x{h} picture this GPU can't hold, or the wrong number of bytes for it");
+            gay_formats::note!("[video] {id}: a {w}x{h} picture this GPU can't hold, or the wrong number of bytes for it");
         }
     }
 }
@@ -107,7 +107,7 @@ pub(crate) fn apply_effects(
         } else if let Some(n) = e.get("image-drop") {
             match (n.as_str(), gpu.as_deref_mut()) {
                 (Some(name), Some(g)) => g.drop_image(name),
-                (None, _) => eprintln!("image-drop wants a name, not {n}"),
+                (None, _) => gay_formats::note!("image-drop wants a name, not {n}"),
                 _ => {}
             }
         } else if let Some(v) = e.get("font-fallback") {
@@ -124,7 +124,7 @@ pub(crate) fn apply_effects(
             if let (Some(w), true) = (window, live)
                 && let Err(err) = w.drag_window()
             {
-                eprintln!("window-drag: {err}");
+                gay_formats::note!("window-drag: {err}");
             }
         } else if let Some(f) = e.get("fullscreen") {
             if let Some(w) = window {
@@ -143,7 +143,11 @@ pub(crate) fn apply_effects(
                 Ok(u) if sandbox::denies("open") => println!("[open] {u} (not opened: a sandboxed game, without --allow open)"),
                 Ok(u) if live => gay_desktop::opener::open(u),
                 Ok(u) => println!("[open] {u} (not opened: not a live window)"),
-                Err(m) => eprintln!("{m}"),
+                Err(m) => {
+                    // The refused address is for the terminal only.
+                    gay_core::notes::record("[open] refused an address: open takes http, https and mailto only");
+                    eprintln!("{m}");
+                }
             }
         } else if let Some(v) = e.get("screen-keyboard") {
             if live {
@@ -156,7 +160,7 @@ pub(crate) fn apply_effects(
                         cur.set(w, c);
                     }
                 }
-                Err(m) => eprintln!("{m}"),
+                Err(m) => gay_formats::note!("{m}"),
             }
         } else if let Some(r) = gay_desktop::gamepad::Rumble::parse(e) {
             match r {
@@ -165,7 +169,7 @@ pub(crate) fn apply_effects(
                         println!("{}", r.log_line());
                     }
                 }
-                Err(m) => eprintln!("{m}"),
+                Err(m) => gay_formats::note!("{m}"),
             }
         } else if e.get("save").is_some()
             || e.get("_save").is_some()
@@ -190,6 +194,9 @@ pub(crate) fn apply_effects(
         } else if e.get("quit").is_some() {
             keep = false;
         } else {
+            // Its values may be the player's: the log has its keys only.
+            let keys = e.as_object().map(|m| m.keys().map(String::as_str).collect::<Vec<_>>().join(" "));
+            gay_core::notes::record(&format!("unknown effect: {}", keys.unwrap_or_default()));
             eprintln!("unknown effect: {e}");
         }
     }
@@ -335,7 +342,7 @@ pub(crate) fn host_after(hosts: &mut host::Hosts, game: &Game, gpu: Option<&mut 
     let mut fx = fx.iter().filter(|e| host::Hosts::is_effect(e)).peekable();
     if fx.peek().is_some() && !game.net.is_null() {
         // Each machine would start its own processes; not in lockstep.
-        eprintln!("[host] online games can't host games");
+        gay_formats::note!("[host] online games can't host games");
         return;
     }
     for e in fx {
@@ -365,3 +372,19 @@ pub(crate) fn set_fullscreen(w: &Window, on: bool) {
 }
 
 //------------------------------------------------------------------ online
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_log_says_what_went_wrong_without_the_values() {
+        let fx = [json!({"sparkle": "a-secret-value"}), json!({"open": "ftp://a-secret-address"}), json!({"image-drop": 7})];
+        assert!(apply_effects(None, &fx, None, &mut Audio::silent(), None, None, None, false));
+        let log = gay_core::notes::log_text();
+        for line in ["unknown effect: sparkle\n", "[open] refused an address", "image-drop wants a name, not 7\n"] {
+            assert!(log.contains(line), "{line:?} in {log}");
+        }
+        assert!(!log.contains("a-secret"), "{log}");
+    }
+}

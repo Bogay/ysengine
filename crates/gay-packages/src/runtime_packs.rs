@@ -245,7 +245,7 @@ pub fn kept_answer(ask: &gay_http::PackAsk) -> Option<Value> {
     }
     let paths: Vec<String> = index.get("files")?.as_array()?.iter().filter_map(|f| f.get("path")?.as_str().map(str::to_string)).collect();
     if tree_hash_on_disk(&dir, &paths).ok()? != hash {
-        eprintln!("http: the kept copy of {hash} doesn't match its hash: downloading it again");
+        gay_formats::note!("http: the kept copy of {hash} doesn't match its hash: downloading it again");
         return None;
     }
     let verdict = gay_formats::load::load::<gay_formats::load::Yaml>(&std::fs::read_to_string(dir.join(VERDICT)).ok()?).ok()?.0;
@@ -301,17 +301,17 @@ fn did_document(did: &str) -> Result<Value, String> {
 /// here still uses it.
 pub fn forget(game_dir: &Path, e: &Value) {
     let Some(hash) = e.get("pack-forget").and_then(Value::as_str).filter(|h| h.starts_with("sha256-")) else {
-        eprintln!("pack-forget wants a kept pack's hash (sha256-...), not {}", e["pack-forget"]);
+        gay_formats::note!("pack-forget wants a kept pack's hash (sha256-...), not {}", e["pack-forget"]);
         return;
     };
     let Some(dir) = kept(hash) else { return };
     let others = gay_core::packs::unmount_dir(game_dir, &dir);
     if others > 0 {
-        println!("[pack-forget] {hash}: kept, {others} other game(s) here still use it");
+        gay_formats::note_out!("[pack-forget] {hash}: kept, {others} other game(s) here still use it");
     } else if dir.is_dir() {
         match std::fs::remove_dir_all(&dir) {
-            Ok(()) => println!("[pack-forget] {hash}: removed"),
-            Err(err) => eprintln!("pack-forget {hash}: {err}"),
+            Ok(()) => gay_formats::note_out!("[pack-forget] {hash}: removed"),
+            Err(err) => gay_formats::note!("pack-forget {hash}: {err}"),
         }
     }
 }
@@ -350,7 +350,7 @@ pub fn mount(game_dir: &Path, (name, files, hash): &gay_http::CheckedPack) -> Re
 pub fn answer_packs(game_dir: &Path, packs: Vec<gay_http::CheckedPack>, input: &Value) {
     for p in &packs {
         if let Err(e) = mount(game_dir, p) {
-            eprintln!("http: the pack {}: {e}", p.0);
+            gay_formats::note!("http: the pack {}: {e}", p.0);
         }
     }
     let Some(answers) = input.get("http").and_then(Value::as_object) else { return };
@@ -361,7 +361,7 @@ pub fn answer_packs(game_dir: &Path, packs: Vec<gay_http::CheckedPack>, input: &
         }
         match kept(hash) {
             Some(dir) if dir.join(package::INDEX).is_file() => gay_core::packs::mount(game_dir, name, &dir),
-            _ => eprintln!("http: the pack {name} ({hash}) was never loaded on this machine, so its files are missing"),
+            _ => gay_formats::note!("http: the pack {name} ({hash}) was never loaded on this machine, so its files are missing"),
         }
     }
 }

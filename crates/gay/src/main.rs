@@ -178,7 +178,7 @@ fn main() -> Result<()> {
         let dir = args.dir.clone();
         std::thread::Builder::new().name("load-lint".into()).stack_size(64 << 20).spawn(move || {
             for w in files::load_findings(&dir) {
-                eprintln!("{w}");
+                gay_formats::note!("{w}");
             }
         })
     });

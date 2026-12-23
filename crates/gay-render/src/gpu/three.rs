@@ -727,7 +727,7 @@ impl Gpu {
         let problems = self.render(&view_tex, size, logical, background, view, overlay);
         self.scaling = saved;
         for p in problems {
-            eprintln!("draw: {p}");
+            gay_formats::note!("draw: {p}");
         }
         let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
@@ -778,7 +778,7 @@ pub(super) fn mesh_image(mesh: &str, t: &crate::mesh::MeshImages) -> Option<imag
                 Some(i.0)
             }
             Err(e) => {
-                eprintln!("mesh {mesh}: image {k}: {e}");
+                gay_formats::note!("mesh {mesh}: image {k}: {e}");
                 None
             }
         })

@@ -32,7 +32,8 @@ pub fn url(v: &serde_json::Value) -> Result<&str, String> {
 pub fn open(url: &str) {
     println!("[open] {url}");
     if let Err(e) = spawn(url) {
-        eprintln!("[open] no system opener ({e}): {url}");
+        // The address may hold a token: it is on stdout, not in the log.
+        gay_formats::note!("[open] no system opener ({e})");
     }
 }
 

@@ -3,7 +3,7 @@
 // `engine://performance.json` (web/perf.js) as the page knows them. crates/gay-core/src/system.rs is the desktop's.
 
 /** The lines the log keeps, and the most characters of one
- *  (crates/gay-core/src/notes.rs LOG_LINES and LOG_WIDTH). */
+ *  (crates/gay-formats/src/notes.rs LOG_LINES and LOG_WIDTH). */
 export const LOG_LINES = 2000;
 export const LOG_WIDTH = 2000;
 
