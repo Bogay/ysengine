@@ -751,7 +751,9 @@ impl Lobby {
                 match wire::check_meta(e.get("meta")) {
                     Ok(m) => meta.extend(m),
                     Err(m) => {
-                        gay_formats::note!("[lobby] join: {m}");
+                        // It may quote the player's name: the terminal only, not the log.
+                        gay_core::notes::record("[lobby] join: the effect's meta can't be used");
+                        eprintln!("[lobby] join: {m}");
                         self.error = Some(m);
                         return;
                     }
