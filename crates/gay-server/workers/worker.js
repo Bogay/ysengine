@@ -119,7 +119,7 @@ class Core {
 
   resume(k, generation, answers) {
     if (generation !== this.generation) return { error: 'the runtime trapped while this request waited', status: 500, log: [] };
-    return this.step((x) => x.gs_resume(k, ...this.put(JSON.stringify(answers))));
+    return this.step((x) => x.gs_resume(k, ...this.put(JSON.stringify({ now: Date.now(), answers }))));
   }
 
   /** A blob-reply's {status, headers, range}: crates/gay-server-core/src/blobs.rs reply_head. */
@@ -619,6 +619,7 @@ function migrate(db) {
     await db.batch([
       db.prepare('CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, at INTEGER NOT NULL)'),
       db.prepare('CREATE TABLE IF NOT EXISTS _kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, expires INTEGER)'),
+      db.prepare('CREATE INDEX IF NOT EXISTS _kv_expires ON _kv (expires) WHERE expires IS NOT NULL'),
     ]);
     const done = new Set((await db.prepare('SELECT name FROM _migrations').all()).results.map((r) => r.name));
     for (const [name, statements] of app.migrations) {
@@ -703,6 +704,15 @@ const KV_ADD = 'INSERT INTO _kv (key, value, expires) VALUES (?1, CAST(?2 AS TEX
   + 'expires = CASE WHEN _kv.expires IS NOT NULL AND _kv.expires <= ?4 THEN ?3 ELSE _kv.expires END '
   + 'RETURNING CAST(value AS INTEGER) AS v';
 
+// storage.rs KV_SWEEP: a write with a ttl deletes a few expired rows.
+const KV_SWEEP = 'DELETE FROM _kv WHERE key IN (SELECT key FROM _kv WHERE expires IS NOT NULL AND expires <= ?1 LIMIT 20)';
+
+/** Run `write` (and, when it has a ttl, KV_SWEEP after it) in one trip: its rows. */
+async function kvWrite(db, write, expires, now) {
+  const [r] = await db.batch(expires === null ? [write] : [write, db.prepare(KV_SWEEP).bind(now)]);
+  return r.results;
+}
+
 async function kv(db, m) {
   const now = Math.floor(Date.now() / 1000);
   const live = '(expires IS NULL OR expires > ?2)';
@@ -724,7 +734,7 @@ async function kv(db, m) {
       expires = now + Math.ceil(m.ttl);
     }
     const value = JSON.stringify(m.value === undefined ? null : m.value);
-    await db.prepare('INSERT OR REPLACE INTO _kv (key, value, expires) VALUES (?1, ?2, ?3)').bind(text(m.put, 'put'), value, expires).run();
+    await kvWrite(db, db.prepare('INSERT OR REPLACE INTO _kv (key, value, expires) VALUES (?1, ?2, ?3)').bind(text(m.put, 'put'), value, expires), expires, now);
     return { ok: true };
   }
   if ('add' in m) {
@@ -735,8 +745,8 @@ async function kv(db, m) {
     }
     const n = m.n === undefined || m.n === null ? 1 : m.n;
     if (!Number.isSafeInteger(n)) return failed('kv add wants a whole number n');
-    const v = await db.prepare(KV_ADD).bind(text(m.add, 'add'), n, expires, now).first('v');
-    return { ok: true, value: v };
+    const [row] = await kvWrite(db, db.prepare(KV_ADD).bind(text(m.add, 'add'), n, expires, now), expires, now);
+    return { ok: true, value: row.v };
   }
   if ('delete' in m) {
     const r = await db.prepare('DELETE FROM _kv WHERE key = ?1').bind(text(m.delete, 'delete')).run();

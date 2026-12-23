@@ -3,6 +3,7 @@ fetch: [api.example.com]
 db: .data/e2e.sqlite
 limits:
   body-kb: 1
+  deadline-ms: 5000   # /long-stream runs for more than twice this
   upload-mb: 1
 cron: ['*/10 * * * *']
 content: [content]

@@ -15,6 +15,7 @@ routes =::
 - [GET,  /logged, logged]
 - [POST, /echo,   echo]
 - [GET,  /stream, streamed]
+- [GET,  /long-stream, long-stream]
 - [GET,  /last-cron, last-cron]
 - [GET,  /channel, channel-steps]
 - [GET,  /channels, channels]
@@ -160,6 +161,15 @@ defn part(n):
     chunk('last')
 
 defn ask-then-part(n): ask(sha256(str(n)) \(part(n)))
+
+# One that goes on for more than twice deadline-ms, a part a second.
+defn long-stream(req):
+  stream(200 hash-map('content-type' 'text/plain') \(slow-part(1)))
+
+defn slow-part(n):
+  if n < 12:
+    chunk(str(n ' ') \(ask(sleep(1000) \(slow-part(inc(n))))))
+    chunk('end')
 
 # app.yaml cron: note what ran, for /last-cron.
 defn scheduled(event):
