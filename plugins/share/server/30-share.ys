@@ -10,7 +10,7 @@
 #   - [GET,  /shared/:key/:name,       share-file]
 #
 #   defn options(req):
-#     hooks =: hash-map('private' req.env.DISCORD_PRIVATE)
+#     hooks =: hash-map('private' req.secrets.DISCORD_PRIVATE)
 #     =>: hash-map('url' req.env.SHARE_URL 'games' {'Mash' nil} 'notify' [share-discord(hooks)])
 #
 #   defn begin(req): share-begin(req options(req))
@@ -358,9 +358,10 @@ defn share-discord-send(hooks hook report files link forum):
   part =: fn([i f] vector(str('files[' i ']') hash-map('blob' f.key 'name' f.name 'type' f.type)))
   parts =: into({} map-indexed(part filter(\(_.attached) files)))
   what =: if(empty?(parts) hash-map('body' body) hash-map('multipart' assoc(parts 'payload_json' json/dump(body))))
-  send =: merge(hash-map('method' 'post' 'timeout' 20) what)
-  # The address may have a '?thread_id=' of its own.
-  url =: str(hook if(clojure::string/includes?(hook '?') '&' '?') 'wait=true')
+  # The address may have a '?thread_id=' of its own, and may be a secret's
+  # handle, so the server joins the query.
+  send =: merge(hash-map('method' 'post' 'timeout' 20 'query' hash-map('wait' 'true')) what)
+  url =: hook
   asks:
     a =: ask(fetch(url send))
     after =: get-in(a ['body' 'retry_after'])

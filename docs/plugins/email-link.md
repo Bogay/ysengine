@@ -8,8 +8,10 @@ works the same on gay-server and on Cloudflare Workers.
 ```yaml
 # app.yaml
 requires: [email-link, html]
-env: [PUBLIC_URL, EMAIL_PROVIDER, EMAIL_FROM, EMAIL_KEY]
+env: [PUBLIC_URL, EMAIL_PROVIDER, EMAIL_FROM]
 fetch: [api.resend.com]
+secrets:
+  EMAIL_KEY: {hosts: [api.resend.com]}
 
 # main.ys
 middleware =:: [session-load, csrf]

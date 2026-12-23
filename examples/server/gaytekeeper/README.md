@@ -91,7 +91,9 @@ on the pull request, that still holds, and a merge it refuses is taken out of th
 
 ## Settings
 
-Set them with `--var` in step 3, or in `[vars]` of the `wrangler.toml` it writes.
+Set them with `--var` in step 3, or in `[vars]` of the `wrangler.toml` it writes. `WEBHOOK_SECRET`,
+`GH_TOKEN` and `GITHUB_APP_KEY` are the app's `secrets:` (app.yaml): it holds a handle for each, and
+the server sends the token to GitHub's API alone.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -102,7 +104,7 @@ Set them with `--var` in step 3, or in `[vars]` of the `wrangler.toml` it writes
 | `TEST_MINUTES` | `90` | How long they may take. |
 | `WEBHOOK_SECRET` | | Secret: what GitHub signs the webhook with. |
 | `GH_TOKEN` | | Secret: the personal access token. |
-| `GITHUB_APP_ID`, `GITHUB_INSTALLATION_ID`, `GITHUB_APP_KEY` | | Secrets: the app, in place of a token. The key is the `.pem` file's text. |
+| `GITHUB_APP_ID`, `GITHUB_INSTALLATION_ID`, `GITHUB_APP_KEY` | | The app, in place of a token. The key (a secret) is the `.pem` file's text. |
 
 ## Limits
 

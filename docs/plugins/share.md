@@ -99,7 +99,7 @@ routes =::
 - [GET,  /shared/:key/:name,     share-file]
 
 defn options(req):
-  hooks =: hash-map('private' req.env.DISCORD_PRIVATE)
+  hooks =: hash-map('private' req.secrets.DISCORD_PRIVATE)
   =>: hash-map('url' req.env.SHARE_URL 'games' {'Mash' ['1.2']} 'notify' [share-discord(hooks)])
 
 defn begin(req): share-begin(req options(req))
@@ -120,7 +120,8 @@ defn finish(req): share-finish(req options(req))
 | `'off'` | false | true: every new report gets a 503 |
 
 `share-discord(hooks)` makes the notifier for Discord: `'private'` (needed), `'clips'` and `'reports'`
-are webhooks, and `'forum'`, `'tags'` and `'guild'` are as [below](#a-forum-channel). `'attach-mb'`
+are webhooks, each one of the app's [secrets](../server.md#sending-a-secret-with-fetch) with
+`{hosts: [discord.com], in: url}`, and `'forum'`, `'tags'` and `'guild'` are as [below](#a-forum-channel). `'attach-mb'`
 (10) is how much of the files goes into a message; 0 links to all of them. One of your own is a
 function of the request and the report, which has `'kind'`, `'title'`, `'about'`, `'nick'`,
 `'context'` and `'files'` (each with `'name'`, `'private'` and `'link'`). It gives `{'ok' true}`, with a
@@ -130,7 +131,7 @@ report sent again after an error doesn't do it twice:
 ```yaml
 defn to-chat(req report):
   send =: hash-map('method' 'post' 'body' hash-map('text' report.title))
-  =>: share-once(report 'chat' \(ask(fetch(req.env.CHAT_HOOK send) identity)))
+  =>: share-once(report 'chat' \(ask(fetch(req.secrets.CHAT_HOOK send) identity)))
 ```
 
 When one of several notifiers fails, the others still get the report, and sending it again tells only
@@ -144,7 +145,7 @@ the one that failed.
 defn issues(req):
   to =::
     repo: ann/mash
-    token:: req.env.GITHUB_TOKEN
+    token:: req.secrets.GITHUB_TOKEN
     labels: [player-report]
   =>: share-github(to)
 ```

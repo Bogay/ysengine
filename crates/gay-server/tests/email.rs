@@ -84,7 +84,7 @@ fn a_link_signs_in_once_and_adds_an_address() {
     let (port, mails) = provider();
     // SAFETY: this test is the only one in the process, and no server runs yet.
     unsafe {
-        for (k, v) in [("EMAIL_PROVIDER", "resend"), ("EMAIL_KEY", "k"), ("EMAIL_FROM", "no-reply@app.example"), ("PUBLIC_URL", "http://app.example/")] {
+        for (k, v) in [("EMAIL_PROVIDER", "resend"), ("EMAIL_KEY", "a-key-for-the-test"), ("EMAIL_FROM", "no-reply@app.example"), ("PUBLIC_URL", "http://app.example/")] {
             std::env::set_var(k, v);
         }
         std::env::set_var("EMAIL_BASE", format!("http://127.0.0.1:{port}"));

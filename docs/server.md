@@ -96,12 +96,12 @@ A handler gets one map:
 
 A service that calls your app signs the bytes it sends, so check the signature against
 `req.text`: `req.body` written as JSON again can differ in spaces and key order. GitHub signs
-with HMAC-SHA256 and a secret you share with it:
+with HMAC-SHA256 and a secret you share with it, which app.yaml lists (`secrets: [WEBHOOK_SECRET]`):
 
 ```yaml
 defn webhook(req):
   asks:
-    mac =: ask(hmac-sha256(req.env.WEBHOOK_SECRET req.text))
+    mac =: ask(hmac-sha256(req.secrets.WEBHOOK_SECRET req.text))
     good =: ask(same-secret(str('sha256=' mac) str(get(req.headers 'x-hub-signature-256'))))
     =>: if(good text("got $(req.body.action)") text(401 'bad signature'))
 ```
@@ -223,7 +223,8 @@ defn weather(req):
   which OAuth token endpoints want). `"multipart" {name value}` sends `multipart/form-data`: a value is
   text, a number, true/false, or a file the app keeps, `{"blob" key "name" n "type" t}` (`"name"` is the
   key's last part and `"type"` the name's unless given), at most 16 files and 64 MB in all. It is the engine's `http` effect client, so games can send
-  forms too; a game's effect sends only GET, POST and PUT.
+  forms too; a game's effect sends only GET, POST and PUT. `"query" {name value}` joins the URL's
+  query, after whatever query the URL has; the values are texts, numbers and true or false.
 - `sleep(ms)`: answers nil after a while.
 - `ask-all([a b] k)`: does them all at once; `k` gets a list of answers (Promise.all; in an
   `asks:` block, `xs =: ask-all([a b])`).
@@ -408,10 +409,10 @@ into an R2 bucket (or any S3-compatible one). On Workers that is the bucket boun
 the blob asks see the file.
 
 ```yaml
-# Both routes sit behind the app's own sign-in (`use:`); app.yaml lists R2_ACCOUNT, R2_KEY_ID and
-# R2_SECRET under env:.
+# Both routes sit behind the app's own sign-in (`use:`); app.yaml lists R2_ACCOUNT and R2_KEY_ID
+# under env: and R2_SECRET under secrets:.
 defn store(req):
-  hash-map("account" req.env.R2_ACCOUNT "bucket" "my-api-blobs" "key-id" req.env.R2_KEY_ID "secret" req.env.R2_SECRET)
+  hash-map("account" req.env.R2_ACCOUNT "bucket" "my-api-blobs" "key-id" req.env.R2_KEY_ID "secret" req.secrets.R2_SECRET)
 
 defn start-upload(req):
   opts =: hash-map("size" req.body.size "sha256" req.body.sha256 "once" true)
@@ -562,7 +563,7 @@ defn user(req):
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `hosts` | none | The hosts a fetch may send the secret to, each written as in `fetch:` and let through by it (`api.example.org` when `fetch:` has `*.example.org`), or `env:NAME` for the host a setting names. With none, no fetch sends it. |
-| `in` | `header` | Where in the request it may be, one or a list: `header` (the `authorization` header), `header:<name>` (another header), `url`, `body` (JSON, and a form's or a multipart's fields). |
+| `in` | `header` | Where in the request it may be, one or a list: `header` (the `authorization` header), `header:<name>` (another header), `url` (and a fetch's `"query"`), `body` (JSON, and a form's or a multipart's fields). |
 
 A header's value takes the handle in its text (`str('Bearer ' handle)`), or one of these:
 
@@ -578,9 +579,12 @@ stand-in for GitHub (`GITHUB_BASE=http://127.0.0.1:9771`) without a change to ap
 one of the app's `env:`. While the setting isn't set, the entry names no host, and a value with a
 `*` in it names none either.
 
-In the URL and the body, the handle goes where the value belongs (`str(handle '?wait=true')`,
+In the URL and the body, the handle goes where the value belongs (`str(handle '/messages')`,
 `{'client_secret' handle}`) and the server puts the value in before it encodes the body. The value
-goes into a URL as it is, so keep it there the way a URL writes it.
+goes into a URL as it is, so keep it there the way a URL writes it. An app can't see whether a
+URL that is a secret has a query of its own, so it adds to one with the fetch's `"query"`
+(`fetch(handle {'query' {'wait' 'true'}})`), which the server joins after the value is in.
+A handle may be a value there too (`{'query' {'key' handle}}`), and is written the way a query writes it.
 
 A handle in a place its `in` doesn't name, or a request to a host its `hosts` don't list, fails
 the ask with a message that names the secret. The host is the one the request really goes to. An

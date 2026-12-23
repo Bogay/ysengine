@@ -47,10 +47,10 @@ defn health(req): text('ok')
 # ---- the webhook: who is in the queue
 
 defn webhook(req):
-  secret =: setting(req.env 'WEBHOOK_SECRET' '')
+  secret =: get(req.secrets 'WEBHOOK_SECRET')
   repo =: clojure::string/lower-case(setting(req.env 'GITHUB_REPO' ''))
   asks:
-    when (empty?(secret) || empty?(repo)): text(500 'WEBHOOK_SECRET and GITHUB_REPO are not set')
+    when (nil?(secret) || empty?(repo)): text(500 'WEBHOOK_SECRET and GITHUB_REPO are not set')
     mac =: ask(hmac-sha256(secret str(req.text)))
     good =: ask(same-secret(str('sha256=' mac) str(get(req.headers 'x-hub-signature-256'))))
     when-not good: text(401 'bad signature')
@@ -86,20 +86,20 @@ defn scheduled(event):
   now =: event.now
   asks:
     lock =: ask(sql('UPDATE lock SET until = ? WHERE id = 1 AND until <= ?' (now + LOCK-MS) now))
-    =>: if((get(lock 'changes' 0) > 0) run-locked(event.env now) nil)
+    =>: if((get(lock 'changes' 0) > 0) run-locked(event.env event.secrets now) nil)
 
-defn run-locked(env now):
+defn run-locked(env secrets now):
   asks:
     r =: ask(sql('SELECT COUNT(*) AS n FROM queue'))
     n =: get(first(r.rows) 'n' 0)
-    said =: if((n > 0) signed-in(env now) 'the queue is empty')
+    said =: if((n > 0) signed-in(env secrets now) 'the queue is empty')
     _ =: say(str(said))
     _ =: ask(sql('UPDATE lock SET until = 0 WHERE id = 1'))
     =>: nil
 
-defn signed-in(env now):
+defn signed-in(env secrets now):
   asks:
-    auth =: github-token(env now)
+    auth =: github-token(env secrets now)
     token =: get(auth 'token')
     ctx =: hash-map('env' env 'now' now 'token' token)
     =>: if(token steps(ctx MAX-STEPS) str('no access to GitHub, ' get(auth 'error')))
@@ -279,22 +279,23 @@ defn github-opts(method token body):
   headers =: hash-map('authorization' str('Bearer ' token) 'x-github-api-version' '2022-11-28')
   =>: hash-map('method' method 'body' body 'headers' headers)
 
-# {"token" t} or {"error" why}: GH_TOKEN as it is, or a token of the app's
-# installation. That one is good for an hour, so it is kept for 50 minutes.
-defn github-token(env now):
+# {"token" t} or {"error" why}: GH_TOKEN's handle (a fetch to GitHub sends
+# the token for it), or a token of the app's installation. That one is good
+# for an hour, so it is kept for 50 minutes.
+defn github-token(env secrets now):
   asks:
-    fixed =: setting(env 'GH_TOKEN' nil)
+    fixed =: get(secrets 'GH_TOKEN')
     kept =: ask(kv-get('github-token'))
-    =>: if((fixed || kept.value) hash-map('token' (fixed || kept.value)) app-token(env now))
+    =>: if((fixed || kept.value) hash-map('token' (fixed || kept.value)) app-token(env secrets now))
 
-defn app-token(env now):
+defn app-token(env secrets now):
   id =: setting(env 'GITHUB_APP_ID' nil)
   secs =: quot(now 1000)
   # A minute back, as GitHub advises, for clocks that differ.
   claims =: hash-map('iss' id 'iat' (secs - 60) 'exp' (secs + 540))
   url =: str(api(env) '/app/installations/' setting(env 'GITHUB_INSTALLATION_ID' '') '/access_tokens')
   asks:
-    signed =: ask(sign-jwt(setting(env 'GITHUB_APP_KEY' '') claims))
+    signed =: ask(sign-jwt(get(secrets 'GITHUB_APP_KEY') claims))
     r =: if((id && signed.ok) trade(url signed.token) signed)
     token =: get(r.body 'token')
     _ =: if(token ask(kv-put('github-token' token 3000)) nil)
