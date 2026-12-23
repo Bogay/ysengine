@@ -13,25 +13,18 @@
 // sessions). GAY_SERVER (default target/release/gay-server) runs the native
 // one; the Worker needs wrangler (WRANGLER=path, or on PATH) and is skipped
 // without it.
-import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { skip } from '../../web/test-skip.mjs';
+import { check, findGayServer, findWrangler, finish, freePort, root, start, wranglerDev, wranglerEnv } from './harness.mjs';
 
 const require = createRequire(import.meta.url);
-const here = fileURLToPath(new URL('.', import.meta.url));
-const root = join(here, '../..');
 const appDir = join(root, 'examples/server/github-sign-in');
 const fakeDir = join(root, 'plugins/auth/fake-github');
-const gayServer = resolve(process.env.GAY_SERVER || join(root, 'target/release/gay-server'));
-if (!existsSync(gayServer)) {
-  skip('server-binary', `no ${gayServer} (cargo build --release -p gay-server)`);
-  process.exit(0);
-}
+const gayServer = findGayServer();
 let chromium;
 try {
   ({ chromium } = require('playwright'));
@@ -40,53 +33,7 @@ try {
   process.exit(0);
 }
 
-function findWrangler() {
-  if (process.env.WRANGLER) return process.env.WRANGLER;
-  try {
-    return execFileSync('sh', ['-c', 'command -v wrangler'], { encoding: 'utf8' }).trim() || null;
-  } catch {
-    return null;
-  }
-}
-
-const freePort = () => new Promise((ok) => {
-  const s = createServer().listen(0, '127.0.0.1', () => {
-    const { port } = s.address();
-    s.close(() => ok(port));
-  });
-});
-
-let failed = 0;
-const check = (what, got, want) => {
-  const ok = JSON.stringify(got) === JSON.stringify(want);
-  if (!ok) failed++;
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`}`);
-};
-
 // Start a server, wait until it answers, and give back a stop function.
-async function start(name, cmd, args, opts) {
-  const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts });
-  let log = '';
-  child.stdout.on('data', (d) => { log += d; });
-  child.stderr.on('data', (d) => { log += d; });
-  const until = Date.now() + 90_000;
-  for (;;) {
-    try {
-      await fetch(opts.base);
-      break;
-    } catch {
-      if (Date.now() > until || child.exitCode !== null) throw new Error(`${name} didn't start:\n${log}`);
-      await new Promise((ok) => setTimeout(ok, 300));
-    }
-  }
-  console.log(`# ${name}`);
-  return async () => {
-    child.kill('SIGINT');
-    await new Promise((ok) => { child.once('exit', ok); setTimeout(ok, 5000); });
-    if (failed) console.log(log);
-  };
-}
-
 async function checks(browser, app, fake, where) {
   const fresh = async () => {
     const ctx = await browser.newContext();
@@ -155,14 +102,14 @@ try {
   const fport = await freePort();
   const fakeHost = `127.0.0.1:${fport}`;
   const fake = `http://${fakeHost}`;
-  stopFake = await start('fake GitHub', gayServer, ['run', fakeDir, '--port', String(fport), '--db', join(state, 'fake.sqlite'), '--quiet'],
-    { base: fake, env: { ...process.env, FAKE_CLIENT_ID: 'cid', FAKE_CLIENT_SECRET: 'sec' } });
+  ({ stop: stopFake } = await start('fake GitHub', gayServer, ['run', fakeDir, '--port', String(fport), '--db', join(state, 'fake.sqlite'), '--quiet'],
+    { base: fake, env: { ...process.env, FAKE_CLIENT_ID: 'cid', FAKE_CLIENT_SECRET: 'sec' } }));
 
   const port = await freePort();
   const app = `http://127.0.0.1:${port}`;
   // KEEP_DAYS=0: the nightly run forgets every account made before it.
   const env = { ...secrets, PUBLIC_URL: app, GITHUB_BASE: fake, GITHUB_API: fake, KEEP_DAYS: '0' };
-  const stop = await start('gay-server', gayServer, ['run', appDir, '--port', String(port), '--db', join(state, 'app.sqlite'), '--quiet',
+  const { stop } = await start('gay-server', gayServer, ['run', appDir, '--port', String(port), '--db', join(state, 'app.sqlite'), '--quiet',
     '--fetch-also', fakeHost, '--test-scheduled'], { base: app, env: { ...process.env, ...env } });
   try {
     await checks(browser, app, fake, 'gay-server');
@@ -184,18 +131,15 @@ try {
   }
 
   const wrangler = findWrangler();
-  if (!wrangler) {
-    skip('wrangler', 'the Worker: no wrangler (WRANGLER=path, or on PATH)');
-  } else {
+  if (wrangler) {
     const dist = join(state, 'dist');
     execFileSync(gayServer, ['build', appDir, '--target', 'workers', '--out', dist], { stdio: 'inherit' });
     const wport = await freePort();
     const wapp = `http://127.0.0.1:${wport}`;
     const vars = { ...secrets, PUBLIC_URL: wapp, GITHUB_BASE: fake, GITHUB_API: fake, GAY_FETCH_ALSO: fakeHost };
-    const args = ['dev', '--port', String(wport), '--ip', '127.0.0.1', '--persist-to', join(state, 'wrangler'), '--show-interactive-dev-session=false',
-      ...Object.entries(vars).flatMap(([k, v]) => ['--var', `${k}:${v}`])];
-    const wstop = await start('Worker (wrangler dev)', wrangler, args,
-      { cwd: dist, base: wapp, env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
+    const args = wranglerDev(wport, join(state, 'wrangler'), ...Object.entries(vars).flatMap(([k, v]) => ['--var', `${k}:${v}`]));
+    const { stop: wstop } = await start('Worker (wrangler dev)', wrangler, args,
+      { cwd: dist, base: wapp, env: wranglerEnv() });
     try {
       await checks(browser, wapp, fake, 'Worker');
     } finally {
@@ -207,5 +151,4 @@ try {
   await stopFake?.();
   rmSync(state, { recursive: true, force: true });
 }
-console.log(failed ? `${failed} failed` : 'all passed');
-process.exit(failed ? 1 : 0);
+finish();

@@ -11,73 +11,18 @@
 // Worker needs wrangler (WRANGLER=path, or on PATH) and is skipped without
 // it. `gay-server build --target workers` builds the Worker into a temp folder
 // (and the wasm module, which needs the wasm32-unknown-unknown target).
-import { spawn, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash, createVerify, generateKeyPairSync } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as httpServer } from 'node:http';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { skip } from '../../../web/test-skip.mjs';
+import { check, findGayServer, findWrangler, finish, freePort, serve, wranglerDev, wranglerEnv } from '../../../tests/server/harness.mjs';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
-const root = join(here, '../../..');
 const appDir = join(here, 'e2e-app');
-const gayServer = resolve(process.env.GAY_SERVER || join(root, 'target/release/gay-server'));
-if (!existsSync(gayServer)) {
-  skip('server-binary', `no ${gayServer} (cargo build --release -p gay-server)`);
-  process.exit(0);
-}
-
-function findWrangler() {
-  if (process.env.WRANGLER) return process.env.WRANGLER;
-  try {
-    return execFileSync('sh', ['-c', 'command -v wrangler'], { encoding: 'utf8' }).trim() || null;
-  } catch {
-    return null;
-  }
-}
-
-const freePort = () => new Promise((ok) => {
-  const s = createServer().listen(0, '127.0.0.1', () => {
-    const { port } = s.address();
-    s.close(() => ok(port));
-  });
-});
-
-let failed = 0;
-const check = (what, got, want) => {
-  const ok = JSON.stringify(got) === JSON.stringify(want);
-  if (!ok) failed++;
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`}`);
-};
-
-async function serve(name, cmd, args, opts, body) {
-  const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts });
-  let log = '';
-  child.stdout.on('data', (d) => { log += d; });
-  child.stderr.on('data', (d) => { log += d; });
-  const base = opts.base;
-  try {
-    const until = Date.now() + 90_000;
-    for (;;) {
-      try {
-        await fetch(base);
-        break;
-      } catch {
-        if (Date.now() > until || child.exitCode !== null) throw new Error(`${name} didn't start:\n${log}`);
-        await new Promise((ok) => setTimeout(ok, 300));
-      }
-    }
-    console.log(`# ${name}`);
-    await body(base, () => log);
-  } finally {
-    child.kill('SIGINT');
-    await new Promise((ok) => { child.once('exit', ok); setTimeout(ok, 5000); });
-    if (failed) console.log(log);
-  }
-}
+const gayServer = findGayServer();
 
 const getJson = async (base, path, init) => {
   const r = await fetch(base + path, init);
@@ -375,12 +320,10 @@ try {
     });
 
   const wrangler = findWrangler();
-  if (!wrangler) {
-    skip('wrangler', 'the Worker: no wrangler (WRANGLER=path, or on PATH)');
-  } else {
+  if (wrangler) {
     const dist = join(state, 'dist');
     execFileSync(gayServer, ['build', appDir, '--target', 'workers', '--out', dist], { stdio: 'inherit' });
-    const quiet = { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' };
+    const quiet = wranglerEnv();
     // Files put in the bucket by something else, as with an upload-url: R2
     // keeps no sha256 for them. Larger than one read, and empty.
     const direct = { 'direct.bin': Buffer.alloc(3 << 20, 'gay'), 'empty.bin': Buffer.alloc(0) };
@@ -392,8 +335,8 @@ try {
     // wrangler dev's secrets, as `wrangler secret put` sets a deployed Worker's.
     writeFileSync(join(dist, '.dev.vars'), Object.entries(secretValues).map(([k, v]) => `${k}="${v}"\n`).join(''));
     const wport = await freePort();
-    const args = ['dev', '--port', String(wport), '--ip', '127.0.0.1', '--persist-to', join(state, 'wrangler'), '--show-interactive-dev-session=false', '--test-scheduled',
-      '--var', `GAY_FETCH_ALSO:${echoHost}`, '--var', 'GAY_LOG:json'];
+    const args = wranglerDev(wport, join(state, 'wrangler'), '--test-scheduled',
+      '--var', `GAY_FETCH_ALSO:${echoHost}`, '--var', 'GAY_LOG:json');
     await serve('Worker (wrangler dev)', wrangler, args,
       { cwd: dist, base: `http://127.0.0.1:${wport}`, env: quiet },
       async (b, output) => {
@@ -413,5 +356,4 @@ try {
   echoServer.close();
   rmSync(state, { recursive: true, force: true });
 }
-console.log(failed ? `${failed} failed` : 'all passed');
-process.exit(failed ? 1 : 0);
+finish();
