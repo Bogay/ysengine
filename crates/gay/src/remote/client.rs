@@ -18,6 +18,8 @@ const MAX_TIMEOUT: f64 = 3600.0;
 /// it nothing for 8 s (web/remote.js SILENT_MS; it sees no pings), and a
 /// script may do something else for longer than that between two asks.
 pub(crate) const KEEP_EVERY: Duration = Duration::from_secs(2);
+/// How long the end of a client waits for its last message to go out.
+const LAST_WORD: Duration = Duration::from_secs(1);
 /// How long a `poll` waits for its reply.
 const KEEP_WAIT: Duration = Duration::from_secs(5);
 
@@ -132,6 +134,21 @@ impl Client {
     }
 }
 
+impl Drop for Client {
+    /// Tell the linked game that this end is done, so it doesn't dial again: the next listener has
+    /// another token.
+    fn drop(&mut self) {
+        let Some((to, from)) = self.link.take() else { return };
+        if to.send(serde_json::json!({"op": "close"}).to_string()).is_err() {
+            return;
+        }
+        drop(to);
+        // The link's thread sends it, and says None at its end: the process may be about to exit.
+        let until = Instant::now() + LAST_WORD;
+        while let Ok(Some(_)) = from.recv_timeout(until.saturating_duration_since(Instant::now())) {}
+    }
+}
+
 /// The script's listener (one at a time).
 static CLIENT: Mutex<Option<Client>> = Mutex::new(None);
 
@@ -236,6 +253,6 @@ mod tests {
         let r = c.ask(&json!({"op": "state"}), Duration::from_secs(5)).unwrap();
         assert_eq!((r["tick"].as_u64(), r["was"].as_str()), (Some(1), Some("state")));
         drop(c);
-        assert_eq!(game.join().unwrap(), ["poll", "state"]);
+        assert_eq!(game.join().unwrap(), ["poll", "state", "close"]);
     }
 }

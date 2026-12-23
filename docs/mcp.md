@@ -128,8 +128,9 @@ gay run . --remote 'ws://192.168.1.20:7781/?token=abcd2345efgh'
 
 Once it is linked it starts over for the agent, which then plays it as in a window. Text files you
 change here go to the device, as in remote debugging. A game that loses the link dials again by
-itself, and starts over when it is back. Only a machine on the local network with the token can link,
-one at a time, and every start of `gay mcp` makes a new token.
+itself, and starts over when it is back. When the agent's session ends, the game says so and goes on
+for the person. Only a machine on the local network with the token can link, one at a time, and every
+start of `gay mcp` makes a new token.
 
 Away from home, the two can meet over [Tailscale](https://tailscale.com). Give `--address` this
 machine's address there (`tailscale ip -4`) or its name in Tailscale, and the page's address, the QR code and

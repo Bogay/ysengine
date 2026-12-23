@@ -217,8 +217,11 @@ try {
   check('a turn runs with the updates it asks for', r.values?.slides === 3 && r.values.moves === 1 && r.ran === 1, r);
   r = await s.call('recording', { out: 'turns.jsonl' });
   check('and plays back', r.same === true && r.updates === 5, r);
-  await p.close();
   await s.close();
+  await wait(4000);
+  const last = await p.evaluate(() => [document.getElementById('status').textContent, window.game.paused]);
+  check('when the session ends the page says so, and the game goes on', /has ended/.test(last[0]) && last[1] === false && !p.said.some((t) => t.includes('trying again')), [last, p.said]);
+  await p.close();
 
   // A real game with physics, sounds and a tile map.
   cpSync(join(root, 'examples/games/ledge'), join(tmp, 'ledge'), { recursive: true });

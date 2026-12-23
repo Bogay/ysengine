@@ -284,7 +284,18 @@ def listen(tmp):
     time.sleep(0.5)
     check("a device that went away is told", "no game is linked" in s.refused("step"), s.refused("step"))
     check("what it did can still be saved", s.call("recording", out="gone.jsonl")["updates"] == 10)
+    device = subprocess.Popen([GAY, "run", str(there), "--remote", url], stdout=log, stderr=log)
+    for _ in range(100):
+        if s.call("link")["linked"]:
+            break
+        time.sleep(0.1)
+    s.call("step")
     s.close()
+    time.sleep(4)
+    said = (tmp / "device.log").read_text()
+    check("the device is told that the session ended, and plays on", "has ended" in said and "can't link" not in said and device.poll() is None, said)
+    device.kill()
+    device.wait()
 
 
 def main():
