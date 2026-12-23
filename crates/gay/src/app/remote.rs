@@ -2,13 +2,31 @@
 
 #[allow(unused_imports)]
 use super::*;
+use crate::remote::{Kept, Restart, Steps};
+use gay_render::host_input::{MOST_AGAIN, again_after, fill_input, has_edge};
+
+/// The time between two paced steps that the second one makes up for, in updates: they are one
+/// run for who watches.
+const CATCH_UP: f64 = 4.0;
 
 impl App {
     /// Answer the editor's requests. True while the editor holds the game
     /// paused.
-    pub(crate) fn remote_step(&mut self) -> bool {
+    pub(crate) fn remote_step(&mut self, elapsed: f64) -> bool {
         let Some(r) = &mut self.remote else { return false };
-        for req in r.poll() {
+        let was_held = r.held();
+        let requests = r.poll();
+        // What was kept for a link goes with it.
+        let link = r.link();
+        self.kept.take_if(|k| Some(k.link) != link);
+        if self.kept.as_ref().is_some_and(Kept::full) {
+            r.set_held(true);
+        }
+        self.paced_step(elapsed);
+        for req in requests {
+            if self.kept.is_some() {
+                self.look_for_changes();
+            }
             let Some(r) = &mut self.remote else { break };
             let extra = match crate::remote::answer(&mut self.game, &mut self.dev.meter.frames, r, &req) {
                 crate::remote::Ask::Close => continue,
@@ -28,16 +46,10 @@ impl App {
                     extra
                 }
                 crate::remote::Ask::Shot(width) => self.remote_shot(width),
-                crate::remote::Ask::Restart => {
-                    let mut extra = serde_json::Map::new();
-                    if self.net.is_some() || self.lobby.is_some() {
-                        extra.insert("problem".into(), json!("restart: not in an online game"));
-                    } else {
-                        self.game.start();
-                        self.restarted();
-                        self.dirty = true;
-                    }
-                    extra
+                crate::remote::Ask::Restart(how) => self.remote_restart(how),
+                crate::remote::Ask::Hash => {
+                    let hash = self.remote_hash();
+                    [("hash".to_string(), json!(hash))].into_iter().collect()
                 }
                 crate::remote::Ask::Step(n) => {
                     for _ in 0..n {
@@ -53,26 +65,176 @@ impl App {
                     self.dirty = true;
                     Default::default()
                 }
-                crate::remote::Ask::StepOn(inputs) => {
-                    for input in inputs {
-                        if self.closing || self.game.error.is_some() || self.game.debug_paused() {
-                            break;
+                crate::remote::Ask::StepOn(mut steps) => {
+                    if let Some(k) = &mut self.kept {
+                        k.wait_for(steps.until);
+                        if steps.pace && self.game.config.tick_rate > 0 {
+                            let gap = k.ended.elapsed().as_secs_f64() * f64::from(self.game.config.tick_rate);
+                            self.acc = gap.min(CATCH_UP) / f64::from(self.game.config.tick_rate);
+                            // It replies when they have run (`paced_step`).
+                            k.paced = Some(steps);
+                            continue;
                         }
-                        self.tick_once(input);
                     }
-                    // What was pressed on the device meanwhile is not part of these updates.
-                    self.input.clear_edges();
-                    self.dirty = true;
-                    Default::default()
+                    while self.run_sent(&mut steps) {}
+                    self.sent_ran(&steps)
                 }
             };
-            let paused = self.dev.paused;
-            let Some(r) = &mut self.remote else { break };
-            let playing = !r.held() && !paused;
-            let reply = crate::remote::reply(&self.game, r, playing, extra);
-            r.reply(reply);
+            self.remote_reply(extra);
         }
-        self.remote.as_ref().is_some_and(crate::remote::Remote::held)
+        let held = self.remote.as_ref().is_some_and(crate::remote::Remote::held);
+        if was_held && !held {
+            // The device's own input again: not what was pressed while it was held.
+            self.input.clear_edges();
+            self.acc = 0.0;
+        }
+        held
+    }
+
+    fn remote_reply(&mut self, mut extra: serde_json::Map<String, Value>) {
+        if let Some(k) = &mut self.kept {
+            k.tell(&self.game, &mut extra);
+            if let Some(at) = self.wake_at {
+                extra.insert("wake-in".into(), json!(at.saturating_duration_since(Instant::now()).as_secs_f64()));
+            }
+        }
+        let paused = self.dev.paused;
+        let Some(r) = &mut self.remote else { return };
+        let playing = !r.held() && !paused;
+        let reply = crate::remote::reply(&self.game, r, playing, extra);
+        r.reply(reply);
+    }
+
+    fn remote_restart(&mut self, how: Restart) -> serde_json::Map<String, Value> {
+        let mut extra = serde_json::Map::new();
+        if self.net.is_some() || self.lobby.is_some() {
+            extra.insert("problem".into(), json!("restart: not in an online game"));
+            return extra;
+        }
+        if let Some(seed) = how.seed {
+            self.game.seed = seed;
+        }
+        let link = self.remote.as_mut().filter(|_| how.record).and_then(|r| {
+            r.set_held(true);
+            r.link()
+        });
+        if link.is_some() {
+            // Each start is from the player's own slots, and what the game saves stays in memory.
+            let slots = self.own_slots.get_or_insert_with(|| self.game.saves.slots.clone()).clone();
+            self.game.saves = Saves::memory(slots);
+            self.game.files.access = gay_core::files::Access::Read;
+            self.game.notify.mode = gay_core::notify::Mode::Quiet;
+            crate::host_answers::set_live(&mut self.game, how.live);
+        }
+        (self.again, self.wake_at) = (false, None);
+        self.kept = None;
+        self.game.start();
+        self.restarted();
+        self.kept = link.map(|l| Kept::new(&self.game, l));
+        self.dirty = true;
+        extra
+    }
+
+    fn remote_hash(&mut self) -> Option<i64> {
+        match &mut self.kept {
+            Some(k) => k.hash(&mut self.game),
+            None => self.game.state_hash(0, None),
+        }
+    }
+
+    /// Run what is due of the step that goes at the game's own speed, and reply after its last update.
+    fn paced_step(&mut self, elapsed: f64) {
+        let Some(mut steps) = self.kept.as_mut().and_then(|k| k.paced.take()) else { return };
+        self.acc += elapsed;
+        let mut going = true;
+        while going && self.acc > 0.0 {
+            let per = match self.game.config.tick_rate {
+                0 => 0.0,
+                rate => 1.0 / f64::from(rate),
+            };
+            if self.acc < per {
+                break;
+            }
+            self.acc -= per;
+            going = self.run_sent(&mut steps);
+        }
+        if going && !steps.inputs.is_empty() {
+            if let Some(k) = &mut self.kept {
+                k.paced = Some(steps);
+            }
+            return;
+        }
+        self.acc = 0.0;
+        if let Some(k) = &mut self.kept {
+            k.ended = Instant::now();
+        }
+        let extra = self.sent_ran(&steps);
+        self.remote_reply(extra);
+    }
+
+    /// After the updates of a sent step: what its reply says of them.
+    fn sent_ran(&mut self, steps: &Steps) -> serde_json::Map<String, Value> {
+        // What was pressed on the device meanwhile is not part of these updates.
+        self.input.clear_edges();
+        self.again = false;
+        self.dirty = true;
+        let mut extra = serde_json::Map::new();
+        extra.insert("done".into(), json!(steps.done));
+        if steps.hash {
+            extra.insert("hash".into(), json!(self.remote_hash()));
+        }
+        extra
+    }
+
+    /// Run the next input of a sent step. False when there is none, or the game takes no more.
+    fn run_sent(&mut self, steps: &mut Steps) -> bool {
+        if self.over() || self.game.error.is_some() || self.game.debug_paused() {
+            return false;
+        }
+        let Some(mut input) = steps.inputs.pop_front() else { return false };
+        steps.done += 1;
+        for again in 0..=MOST_AGAIN {
+            let rate = self.game.config.tick_rate;
+            let dt = if rate == 0 { 0.0 } else { 1.0 / f64::from(rate) };
+            fill_input(&mut input, dt, self.game.tick);
+            let turns = rate == 0 && !steps.exact;
+            if !steps.exact {
+                self.complete(&mut input, dt);
+                if turns && again == 0 && self.wake_at.is_some() && !has_edge(&input) {
+                    input["woke"] = json!("timer");
+                }
+                self.wake_at = None;
+            }
+            self.again = false;
+            let next = again_after(&input);
+            self.tick_once(input);
+            if self.over() || self.game.error.is_some() || self.game.debug_paused() || self.kept.as_ref().is_some_and(Kept::answered) {
+                return false;
+            }
+            if !turns || !self.again {
+                break;
+            }
+            input = next;
+        }
+        true
+    }
+
+    /// What a sent input leaves out of what the window itself knows: its size, the music's place, a
+    /// scene edit.
+    fn complete(&mut self, input: &mut Value, dt: f64) {
+        if let Some(edit) = self.game.take_scene_edit() {
+            input["scene-edit"] = edit;
+        }
+        if let Some((w, h)) = self.input.screen
+            && input.get("screen").is_none()
+        {
+            input["screen"] = json!({"width": w, "height": h});
+        }
+        if let Some(m) = self.audio.music_state(dt)
+            && input.get("music").is_none()
+        {
+            input["music"] = json!(m);
+        }
     }
 
     /// The game's picture now, for the editor: `{"shot" {"png" base64 "size"

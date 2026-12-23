@@ -179,6 +179,17 @@ pub fn step_inputs(n: usize, dt: f64, input: Option<&Value>) -> Vec<Value> {
     inputs
 }
 
+/// The most updates that `update-again` effects add after one input sent to a turn-based game: one
+/// that always asks for one more would never let a step end.
+pub const MOST_AGAIN: usize = 16;
+
+/// The input of an update that a turn-based game asked for (`update-again`) in the one on `input`:
+/// what was held then still is.
+pub fn again_after(input: &Value) -> Value {
+    let m = &input["mouse"];
+    json!({"keys": input["keys"], "mouse": {"x": m["x"], "y": m["y"], "down": m["down"]}, "woke": "again"})
+}
+
 /// Something a turn-based game updates on.
 pub fn has_edge(input: &Value) -> bool {
     let nonempty = |k: &str| input.get(k).and_then(Value::as_object).is_some_and(|m| !m.is_empty());

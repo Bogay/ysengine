@@ -3,13 +3,17 @@
 
 use crate::game_tools::GameTools;
 use crate::tools::{self, MAX_TICKS, Tool};
-use crate::{Answer, Caller, Host, Link, Nobody, Player};
+use crate::{Answer, Caller, Host, Link, Nobody, Place, Player};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path};
+use std::time::{Duration, Instant};
 
 /// Updates sent to the game at a time: between two lots a cancelled call stops.
 const LOT: usize = 30;
+
+/// How often a game that a person plays is asked what it did.
+const LOOK_EVERY: Duration = Duration::from_millis(100);
 
 const QUIT: &str = "the game has quit: `restart` it or load a checkpoint";
 
@@ -64,6 +68,7 @@ pub struct Session {
 
 impl Session {
     pub fn new(host: Box<dyn Host>, seed: u64, read_only: bool) -> Session {
+        let tools = tools::list(read_only, host.place());
         let mut s = Session {
             host,
             link: None,
@@ -78,7 +83,7 @@ impl Session {
             checkpoints: BTreeMap::new(),
             next_id: 0,
             tick: 0,
-            tools: tools::list(read_only),
+            tools,
             game: GameTools::default(),
             calls: 0,
             cut: None,
@@ -140,7 +145,8 @@ impl Session {
             self.game = game;
         }
         let error = reply["error"].as_str().map(str::to_string);
-        if self.failed.is_some() && error.is_none() {
+        // Without a tick there is no game linked that could say so.
+        if self.failed.is_some() && error.is_none() && reply["tick"].is_u64() {
             // The files were fixed: the game goes on from before the input that failed.
             self.inputs.pop();
             self.failed = None;
@@ -276,16 +282,7 @@ impl Session {
             if let Some(p) = r["problem"].as_str() {
                 return Err(p.to_string());
             }
-            for k in ["logs", "notes"] {
-                if let (Some(all), Some(new)) = (said[k].as_array_mut(), r[k].as_array()) {
-                    all.extend(new.iter().cloned());
-                }
-            }
-            for k in ["reloaded", "restarted", "wake-in", "error", "answer"] {
-                if let Some(v) = r.get(k) {
-                    said[k] = v.clone();
-                }
-            }
+            take_in(&mut said, &r, &["reloaded", "restarted", "wake-in", "error", "answer"]);
             // An `update-again` makes a turn-based game run more updates than inputs it was sent.
             ran += r["done"].as_u64().unwrap_or(0) as usize;
             updates += r["ran"].as_array().map_or(0, Vec::len);
@@ -388,6 +385,42 @@ impl Session {
             first[k] = v.clone();
         }
         (first, rest)
+    }
+
+    /// Let the person at the game have it for a while. What it did comes with each look at it.
+    fn play(&mut self, seconds: f64, caller: &dyn Caller) -> Result<Answer, String> {
+        if self.quit {
+            return Err(QUIT.into());
+        }
+        self.look_again()?;
+        let before = self.inputs.len();
+        let began = Instant::now();
+        let mut said = json!({"logs": [], "notes": []});
+        let mut next = "play";
+        while next != "over" {
+            let r = self.ask(&json!({"op": next}))?;
+            if let Some(p) = r["problem"].as_str() {
+                return Err(p.to_string());
+            }
+            take_in(&mut said, &r, &["reloaded", "restarted", "wake-in", "error"]);
+            if next == "hold" {
+                next = "over";
+                continue;
+            }
+            std::thread::sleep(LOOK_EVERY);
+            let t = began.elapsed().as_secs_f64();
+            caller.at(t.min(seconds) as usize, seconds.ceil() as usize);
+            next = if t >= seconds || caller.cancelled() || self.quit || r.get("error").is_some() { "hold" } else { "about" };
+        }
+        // What the person held last is what the next step finds held.
+        if let Some(last) = self.inputs.last().filter(|_| self.inputs.len() != before) {
+            let held = last["keys"].as_object().into_iter().flatten().filter(|(_, on)| **on == json!(true)).map(|(k, _)| k.clone());
+            let at = |k: &str| last["mouse"][k].as_f64().unwrap_or(0.0);
+            self.hands = Hands { keys: held.collect(), mouse: (at("x"), at("y")) };
+        }
+        said["ran"] = json!(self.inputs.len().saturating_sub(if said["restarted"] == true { 0 } else { before }));
+        drop_empty(&mut said);
+        self.answer(&said, &["ran"])
     }
 
     fn checkpoint(&mut self, save: Option<&str>, load: Option<&str>) -> Result<Answer, String> {
@@ -542,6 +575,11 @@ impl Player for Session {
                 let r = self.ask(&json!({"op": "eval", "code": args["code"], "set": args.get("set")}))?;
                 self.answer(&r, &["value"])
             }
+            "play" => self.play(args.get("seconds").and_then(Value::as_f64).unwrap_or(30.0), caller),
+            "link" => {
+                let r = self.host.address();
+                self.answer(&r, &["linked", "run", "refused"])
+            }
             "checkpoint" => self.checkpoint(text("save"), text("load")),
             "recording" => self.recording(text("out").unwrap_or(""), args.get("check") != Some(&json!(false)), caller),
             "restart" => {
@@ -570,7 +608,12 @@ impl Player for Session {
 
     fn instructions(&self) -> String {
         let (about, game) = (&self.about, &self.game);
-        let mut s = String::from("Plays one GAY Engine game, without a window. The game stands still between calls: `step` runs it and `picture` and `state` show it. Its files can be edited meanwhile, and the next call loads the changes and keeps the state.");
+        let mut s = String::from(match self.host.place() {
+            Place::Here => "Plays one GAY Engine game, without a window.",
+            Place::Window => "Plays one GAY Engine game in a window on this machine, where a person can watch at the game's own speed and take over (`play`).",
+            Place::Away => "Plays one GAY Engine game on another device, which links to this session: `link` says how. A person there can take over (`play`).",
+        });
+        s += " The game stands still between calls: `step` runs it and `picture` and `state` show it. Its files can be edited meanwhile, and the next call loads the changes and keeps the state.";
         let text = |k: &str| about[k].as_str();
         if let Some(t) = text("title") {
             let rate = match about["tick-rate"].as_u64() {
@@ -601,6 +644,20 @@ impl Player for Session {
 
     fn skills_in(&self) -> Option<&Path> {
         Some(self.host.dir())
+    }
+}
+
+/// Add what one reply says to what the call has so far: more logs and notes, and the last of `keys`.
+fn take_in(said: &mut Value, r: &Value, keys: &[&str]) {
+    for k in ["logs", "notes"] {
+        if let (Some(all), Some(new)) = (said[k].as_array_mut(), r[k].as_array()) {
+            all.extend(new.iter().cloned());
+        }
+    }
+    for k in keys {
+        if let Some(v) = r.get(*k) {
+            said[*k] = v.clone();
+        }
     }
 }
 

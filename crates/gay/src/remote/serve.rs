@@ -19,9 +19,9 @@ pub(crate) enum Ask {
     Reply(Map<String, Value>),
     /// Run this many updates on the device's own input, then reply.
     Step(u64),
-    /// Run an update on each of these inputs, which the request sent in
-    /// place of the device's own, then reply.
-    StepOn(Vec<Value>),
+    /// Run an update on each input the request sent in place of the
+    /// device's own, then reply.
+    StepOn(Steps),
     /// Lay these files (all the editor sent) over the game's folder, then
     /// reply (src/remote/sync.rs).
     Files(Value),
@@ -29,9 +29,39 @@ pub(crate) enum Ask {
     /// reply with it (`shot`).
     Shot(u32),
     /// Start the game again (its `init`), then reply (`restart`).
-    Restart,
+    Restart(Restart),
+    /// Reply with the hash of the state (`hash`).
+    Hash,
     /// The editor is done: no reply.
     Close,
+}
+
+/// The updates of a `step` request that sent its inputs.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Steps {
+    pub(crate) inputs: std::collections::VecDeque<Value>,
+    /// Each input is an update, as a recording has them. Without it a turn-based game also gets
+    /// the updates it asks for (`update-again`, `wake-in`), as its own window gives them.
+    pub(crate) exact: bool,
+    /// At the game's own speed, for a person who watches, not all at once.
+    pub(crate) pace: bool,
+    /// Stop after the update that answers this call of one of the game's own tools (plugins/agent).
+    pub(crate) until: Option<u64>,
+    /// Reply with the hash of the state too.
+    pub(crate) hash: bool,
+    /// How many of the inputs ran.
+    pub(crate) done: usize,
+}
+
+/// A `restart` request.
+#[derive(Debug, Default, PartialEq)]
+pub(crate) struct Restart {
+    /// The seed from now on; the last one without it.
+    pub(crate) seed: Option<u64>,
+    /// Hold the game and keep the input of every update from here on (src/remote/kept.rs).
+    pub(crate) record: bool,
+    /// While it is recorded: its requests go out (http, sources, notifications).
+    pub(crate) live: bool,
 }
 
 /// Answer one request, apart from a step's updates.
@@ -46,7 +76,11 @@ pub(crate) fn answer(g: &mut Game, frames: &mut gay_ys_host::frames::FrameHistor
             r.set_held(true);
             let n = req.get("ticks").and_then(Value::as_u64).unwrap_or(1).min(MAX_STEP);
             match sent_inputs(g, n as usize, req) {
-                Ok(Some(inputs)) => return Ask::StepOn(inputs),
+                Ok(Some(inputs)) => {
+                    let on = |k: &str| req.get(k) == Some(&Value::Bool(true));
+                    let exact = req.get("exact") != Some(&Value::Bool(false));
+                    return Ask::StepOn(Steps { inputs: inputs.into(), exact, pace: on("pace"), until: req.get("until").and_then(Value::as_u64), hash: on("hash"), done: 0 });
+                }
                 Ok(None) => return Ask::Step(n),
                 Err(e) => {
                     extra.insert("problem".into(), json!(e));
@@ -55,11 +89,10 @@ pub(crate) fn answer(g: &mut Game, frames: &mut gay_ys_host::frames::FrameHistor
         }
         // A test starts every run from the same seed, as a recording's first line names it.
         "restart" => {
-            if let Some(seed) = req.get("seed").and_then(Value::as_u64) {
-                g.seed = seed;
-            }
-            return Ask::Restart;
+            let on = |k: &str| req.get(k) == Some(&Value::Bool(true));
+            return Ask::Restart(Restart { seed: req.get("seed").and_then(Value::as_u64), record: on("record"), live: on("live") });
         }
+        "hash" => return Ask::Hash,
         "close" => {
             r.set_held(false);
             return Ask::Close;

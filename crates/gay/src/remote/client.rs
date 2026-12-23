@@ -25,6 +25,8 @@ const KEEP_WAIT: Duration = Duration::from_secs(5);
 pub(crate) struct Client {
     listener: Listener,
     link: Option<(Sender<String>, Receiver<Option<String>>)>,
+    /// How many games have linked so far.
+    links: u64,
 }
 
 impl Client {
@@ -33,7 +35,29 @@ impl Client {
     /// `web` a browser can play it from this port, linked.
     pub(crate) fn listen(port: u16, dir: Option<PathBuf>, web: bool) -> Result<Client, String> {
         let listener = Listener::start(port, dir, web).map_err(|e| format!("{e:#}"))?;
-        Ok(Client { listener, link: None })
+        Ok(Client { listener, link: None, links: 0 })
+    }
+
+    /// Listen on any free port for a game on this machine only.
+    pub(crate) fn listen_here() -> Result<Client, String> {
+        let listener = Listener::start_here().map_err(|e| format!("{e:#}"))?;
+        Ok(Client { listener, link: None, links: 0 })
+    }
+
+    /// The number of the link there is now, taking one a game has made since: it changes when a
+    /// game links again. None without one.
+    pub(crate) fn linked(&mut self) -> Option<u64> {
+        // A game that linked again (its page reloaded) takes the old link's place.
+        if let Some(link) = self.listener.take() {
+            self.link = Some(link);
+            self.links += 1;
+        }
+        self.link.as_ref().map(|_| self.links)
+    }
+
+    /// See `Listener::changed_files`.
+    pub(crate) fn changed_files(&mut self) -> Option<Value> {
+        self.listener.changed_files()
     }
 
     /// How a game reaches it: `{"port" "token" "urls" [..] "linked"}`, with
@@ -52,11 +76,7 @@ impl Client {
     pub(crate) fn ask(&mut self, req: &Value, timeout: Duration) -> Result<Value, String> {
         let until = Instant::now() + timeout;
         loop {
-            // A game that linked again (its page reloaded) takes the old link's place.
-            if let Some(link) = self.listener.take() {
-                self.link = Some(link);
-            }
-            if self.link.is_some() {
+            if self.linked().is_some() {
                 break;
             }
             if Instant::now() >= until {
@@ -86,10 +106,7 @@ impl Client {
     /// never taken for a later request's. Whoever owns a client calls this
     /// every [`KEEP_EVERY`] between asks; with no game linked it does nothing.
     pub(crate) fn keep(&mut self) {
-        if let Some(link) = self.listener.take() {
-            self.link = Some(link);
-        }
-        if self.link.is_some() {
+        if self.linked().is_some() {
             let _ = self.ask(&serde_json::json!({"op": "poll"}), KEEP_WAIT);
         }
     }

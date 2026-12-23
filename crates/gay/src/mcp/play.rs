@@ -2,6 +2,7 @@
 //! runs on the tick path of `gay shot --input` ([`Headless::step`]), which answers its picks, file
 //! reads and loads, so what happens here happens again when its inputs are played back.
 //!
+//!   {"op" "begin" "saves" {..} "locales" [..]}  as the first request: start from these; "head" as below
 //!   {"op" "about"}                          its title, size, rate and keys
 //!   {"op" "step" "inputs" [..] "hash" b "exact" b}  an update on each; "ran" has the inputs with their answers
 //!   {"op" "state" "paths" {name path} "depth" n}
@@ -18,14 +19,12 @@ use anyhow::Result;
 use base64::Engine as _;
 use gay_core::game::{self, Game, Rest};
 use gay_core::save::Saves;
+use gay_render::host_input::{MOST_AGAIN, again_after, has_edge};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{BufRead, Write};
 use std::path::PathBuf;
 
-/// The most updates that `update-again` effects add after one input: a game that always asks for
-/// one more would never let the step end.
-const MOST_AGAIN: usize = 16;
 /// Lists longer than this are given by their length in an outline.
 const LONG: usize = 12;
 
@@ -34,13 +33,18 @@ pub(super) fn serve(dir: PathBuf, seed: u64, live: bool) -> Result<()> {
     let mut out = crate::host::protocol_out();
     game::set_mode("mcp");
     gay_formats::notes::keep();
-    let mut play = Play { dir, seed, live, on: None, failed: String::new(), kept: BTreeMap::new(), hashes: 0, wake: None };
-    play.open();
+    let mut play = Play { dir, seed, live, saves: Map::new(), on: None, failed: String::new(), kept: BTreeMap::new(), hashes: 0, wake: None };
+    let mut first = true;
     for line in std::io::stdin().lock().lines() {
         let line = line?;
         // The other end is `gay mcp` itself.
         let reply = match gay_formats::load::trusted_json(&line) {
-            Ok(req) => play.reply(&req),
+            Ok(req) => {
+                if std::mem::take(&mut first) {
+                    play.begin(&req);
+                }
+                play.reply(&req)
+            }
             Err(e) => json!({"tick": 0, "problem": format!("bad request: {e}")}),
         };
         writeln!(out, "{reply}")?;
@@ -53,6 +57,8 @@ struct Play {
     dir: PathBuf,
     seed: u64,
     live: bool,
+    /// The slots it starts with: none, but for playing a recording of a game elsewhere.
+    saves: Map<String, Value>,
     /// None while the game can't be opened at all, for the reason in `failed`.
     on: Option<Headless>,
     failed: String,
@@ -65,8 +71,17 @@ struct Play {
 }
 
 impl Play {
+    /// Open the game, on the first request: a `begin` says what a game elsewhere started from.
+    fn begin(&mut self, req: &Value) {
+        if req["op"] == "begin" {
+            self.saves = req["saves"].as_object().cloned().unwrap_or_default();
+            game::set_player_locales(req["locales"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect());
+        }
+        self.open();
+    }
+
     fn open(&mut self) {
-        let opened = Game::open(&self.dir, self.seed, Saves::default()).and_then(|mut g| {
+        let opened = Game::open(&self.dir, self.seed, Saves::memory(self.saves.clone())).and_then(|mut g| {
             g.history = 0;
             crate::host_answers::set_live(&mut g, self.live);
             Headless::with_game(g, VecDeque::new(), 1.0)
@@ -87,7 +102,7 @@ impl Play {
                     out.insert("problem".into(), json!(e));
                 }
             }
-            None if op == "about" || op == "step" => {}
+            None if op == "begin" || op == "about" || op == "step" => {}
             None => {
                 out.insert("problem".into(), json!(format!("the game does not start: {}", self.failed)));
             }
@@ -160,26 +175,18 @@ impl Play {
                 }
             }
             "hash" => self.hash(out),
-            "head" => {
-                let mut head = crate::app::recording_head(&h.game, &json!({}));
-                // It ran in the game's default language, not the system's.
-                head["locales"] = json!([]);
-                out.insert("head".into(), head);
+            "begin" | "head" => {
+                out.insert("head".into(), crate::app::recording_head(&h.game, &json!(self.saves)));
             }
             "state" => {
                 let v = if req["paths"].is_object() { h.game.state_paths(&req["paths"]) } else { h.game.state().clone() };
-                for n in if req["paths"].is_object() { astray(&mut h.game, &req["paths"], &v) } else { Vec::new() } {
+                for n in if req["paths"].is_object() { astray(&req["paths"], &v, &mut |p| h.game.state_paths(&json!({"at": p}))["at"].clone()) } else { Vec::new() } {
                     gay_core::note!("{n}");
                 }
-                let v = match req["depth"].as_u64() {
-                    // The names the caller gave are not a level of the state.
-                    Some(d) => outline(&v, d + u64::from(req["paths"].is_object())),
-                    None => v,
-                };
-                out.insert("state".into(), v);
+                out.insert("state".into(), shown(v, req));
             }
             "eval" => {
-                let v = eval(&mut h.game, req["code"].as_str().unwrap_or(""), req["set"] == true)?;
+                let v = eval(req["code"].as_str().unwrap_or(""), req["set"] == true, &mut |code, set| h.game.console(code, set))?;
                 out.insert("value".into(), v);
             }
             "picture" => {
@@ -231,18 +238,17 @@ impl Play {
                     if let Some(edit) = h.game.take_scene_edit() {
                         input["scene-edit"] = edit;
                     }
-                    if turns && again == 0 && self.wake.is_some() && !gay_render::host_input::has_edge(&input) {
+                    if turns && again == 0 && self.wake.is_some() && !has_edge(&input) {
                         input["woke"] = json!("timer");
                     }
                 }
                 self.wake = None;
-                let held = input["keys"].clone();
                 h.inputs = VecDeque::from([input]);
                 if !h.step() {
                     break 'all;
                 }
                 let (got, fx) = std::mem::take(&mut h.last);
-                let mouse = json!({"x": got["mouse"]["x"], "y": got["mouse"]["y"], "down": got["mouse"]["down"]});
+                let next = again_after(&got);
                 if !exact {
                     ran.push(got);
                 }
@@ -261,7 +267,7 @@ impl Play {
                 if exact || !turns || again > MOST_AGAIN || !fx.iter().any(|e| e["update-again"] == true) {
                     break;
                 }
-                input = json!({"keys": held, "mouse": mouse, "woke": "again"});
+                input = next;
             }
             done += 1;
         }
@@ -298,14 +304,14 @@ fn program(code: &str, set: bool) -> String {
 
 /// Run the code of an `eval`. Code with a mistake that would give a wrong value without an error
 /// doesn't run, and code that doesn't compile comes with how to write it.
-fn eval(game: &mut gay_core::game::Game, code: &str, set: bool) -> Result<Value, String> {
+pub(super) fn eval(code: &str, set: bool, run: &mut dyn FnMut(&str, bool) -> Result<Value, String>) -> Result<Value, String> {
     let code = program(code, set);
     let whole = if set { format!("!ys-0\n=>: engine-set-state({code})\n") } else { format!("!ys-0\n{code}\n") };
     let wrong = gay_ys_host::traps::errors_in(&whole);
     if let Some(w) = wrong.as_ref().filter(|w| !w.is_empty()) {
         return Err(format!("not run, since it would give a wrong value: {}", w.join("\n")));
     }
-    game.console(&code, set).map_err(|e| if wrong.is_none() { format!("{}\n{HOW}", e.trim_end()) } else { e })
+    run(&code, set).map_err(|e| if wrong.is_none() { format!("{}\n{HOW}", e.trim_end()) } else { e })
 }
 
 const HOW: &str = "How to write it: `count(S.enemies)`, `filter(fn([e] (e.hp > 0)) S.enemies)`, `map(\\(_.kind) S.enemies)`. \
@@ -313,15 +319,15 @@ An operator has parentheses around it and its two sides: `(1 + 2) * 3`. A map is
 With several lines, each gives a value a name and the last starts with `=>:`, such as `n =: count(S.enemies)` and then `=>: n * 2`.";
 
 /// For the paths that gave nothing: where each leaves the state, if it does. A nil that is there is
-/// not worth a word.
-fn astray(game: &mut gay_core::game::Game, paths: &Value, found: &Value) -> Vec<String> {
+/// not worth a word. `at` reads the state at one path.
+pub(super) fn astray(paths: &Value, found: &Value, at: &mut dyn FnMut(&[Value]) -> Value) -> Vec<String> {
     let mut notes = Vec::new();
     for (name, path) in paths.as_object().into_iter().flatten() {
         let Some(path) = path.as_array().filter(|p| !p.is_empty() && found[name].is_null()) else { continue };
         let dotted = |p: &[Value]| p.iter().map(|k| k.as_str().map_or_else(|| k.to_string(), str::to_string)).collect::<Vec<_>>().join(".");
         // The deepest part that is there.
         for n in (0..path.len()).rev() {
-            let at = if n == 0 { game.state().clone() } else { game.state_paths(&json!({"at": path[..n]}))["at"].clone() };
+            let at = at(&path[..n]);
             if at.is_null() && n > 0 {
                 continue;
             }
@@ -346,6 +352,15 @@ fn astray(game: &mut gay_core::game::Game, paths: &Value, found: &Value) -> Vec<
 
 /// The keys of a map that a note about a misspelt one lists.
 const NAMED: usize = 20;
+
+/// What a `state` request shows of what it read: down to its `depth`.
+pub(super) fn shown(v: Value, req: &Value) -> Value {
+    match req["depth"].as_u64() {
+        // The names the caller gave are not a level of the state.
+        Some(d) => outline(&v, d + u64::from(req["paths"].is_object())),
+        None => v,
+    }
+}
 
 /// `v` down to `depth` levels: a map below that and a long list are given by their size.
 fn outline(v: &Value, depth: u64) -> Value {

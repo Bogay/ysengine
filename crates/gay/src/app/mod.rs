@@ -97,6 +97,10 @@ pub(crate) struct App {
     pub(crate) link: Option<window_link::Link>,
     /// `--remote`: linked to an editor on another machine (src/remote/, app/remote.rs).
     pub(crate) remote: Option<crate::remote::Remote>,
+    /// The inputs kept for the other end of that link, when it asked for them (src/remote/kept.rs).
+    pub(crate) kept: Option<crate::remote::Kept>,
+    /// The save slots the game had when it was first kept: it plays on copies of them from then on.
+    pub(crate) own_slots: Option<serde_json::Map<String, Value>>,
     /// Its files the editor sent, laid over the game's folder (src/remote/sync.rs).
     pub(crate) remote_files: Option<gay_core::platform::Overlay<gay_desktop::os::Desktop>>,
     /// Draw problems already printed: each is printed once, not every frame.
