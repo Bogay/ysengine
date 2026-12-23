@@ -524,8 +524,9 @@ The handle is the whole key: text before or after it fails the ask. `same-secret
 instead, and also when both sides are handles, so a caller who sends a handle they saw isn't let
 in: take `Bearer ` off a header before comparing, rather than put it before the handle. Anywhere else (a `text`, a
 row, a reply) a handle stays the text it is. No ask's answer holds a secret's value: where
-another server or an error message quotes one, the app gets `[secret NAME]` in its place (a
-value under 8 bytes is not looked for, so make secrets longer). Compare a secret with
+another server or an error message quotes one, as it is or as JSON, a URL, a form or base64 writes
+it, the app gets `[secret NAME]` in its place (a value under 8 bytes is not looked for, so make
+secrets longer). Compare a secret with
 `same-secret`, as `==` compares the handle.
 
 A secret's value comes from the same places as an `env:` value
@@ -556,7 +557,7 @@ defn user(req):
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `hosts` | none | The hosts a fetch may send the secret to, each written as `fetch:` lists it. With none, no fetch sends it. |
+| `hosts` | none | The hosts a fetch may send the secret to, each written as in `fetch:` and let through by it (`api.example.org` when `fetch:` has `*.example.org`). With none, no fetch sends it. |
 | `in` | `header` | Where in the request it may be, one or a list: `header` (the `authorization` header), `header:<name>` (another header), `url`, `body` (JSON, and a form's or a multipart's fields). |
 
 A header's value takes the handle in its text (`str('Bearer ' handle)`), or one of these:
@@ -571,7 +572,8 @@ In the URL and the body, the handle goes where the value belongs (`str(handle '?
 goes into a URL as it is, so keep it there the way a URL writes it.
 
 A handle in a place its `in` doesn't name, or a request to a host its `hosts` don't list, fails
-the ask with a message that names the secret. The host is the one the request really goes to. A
+the ask with a message that names the secret. The host is the one the request really goes to. An
+`http://` URL sends the secret unencrypted, so write `https://` for a host outside your network. A
 handle from another request fails the ask in the URL or a header; in a body it is text like any
 other, since a user may have written it. `gay-server test` sends nothing, but checks these rules
 on each scripted fetch and fails the test that breaks one.

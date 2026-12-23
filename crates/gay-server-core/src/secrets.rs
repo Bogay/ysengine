@@ -21,7 +21,7 @@
 //! someone saw would do for the secret itself) nor an error (a map, which an
 //! app's `if` takes for a yes).
 
-use crate::config::{secret_name_ok, SecretRule};
+use crate::config::{secret_name_ok, SecretRule, SECRET_NAME_MAX as NAME_MAX};
 use hmac::{Hmac, Mac};
 use serde_json::{Map, Value};
 use sha2::Sha256;
@@ -101,7 +101,9 @@ fn handles_in(s: &str) -> Vec<(usize, usize, &str, &str)> {
     while let Some(i) = s[from..].find(PREFIX).map(|i| i + from) {
         let name_at = i + PREFIX.len();
         // The name runs to the first `_` that 32 hex digits and a `_` follow.
-        let end = (name_at + 1..b.len()).take_while(|j| b[*j - 1].is_ascii_alphanumeric() || b[*j - 1] == b'_').find(|j| {
+        // No further than a name can be long: a stranger's text may hold the
+        // prefix thousands of times, and each would look to the text's end.
+        let end = (name_at + 1..b.len()).take(NAME_MAX).take_while(|j| b[*j - 1].is_ascii_alphanumeric() || b[*j - 1] == b'_').find(|j| {
             b[*j] == b'_' && b.len() > *j + NONCE_LEN + 1 && b[*j + 1..=*j + NONCE_LEN].iter().all(u8::is_ascii_hexdigit) && b[*j + NONCE_LEN + 1] == b'_'
         });
         match end {
@@ -142,13 +144,9 @@ impl Secrets {
         let mut scrubs = Vec::new();
         for (n, v) in &list {
             let Some(v) = v.as_deref().filter(|v| v.len() >= MIN_SCRUBBED) else { continue };
-            // As it is, and as JSON text writes it (a PEM key's line breaks).
-            let quoted = Value::String(v.to_string()).to_string();
-            let quoted = &quoted[1..quoted.len() - 1];
-            if quoted != v {
-                scrubs.push((quoted.to_string(), format!("[secret {n}]")));
+            for form in written(v) {
+                scrubs.push((form, format!("[secret {n}]")));
             }
-            scrubs.push((v.to_string(), format!("[secret {n}]")));
         }
         scrubs.sort_by_key(|(v, _)| std::cmp::Reverse(v.len()));
         Secrets { nonce: nonce.to_string(), list: list.into(), scrubs: scrubs.into() }
@@ -251,6 +249,10 @@ impl Secrets {
         }
         // The host the request really goes to, read as the transport reads it.
         let url = e.get("url").and_then(Value::as_str).and_then(|u| url::Url::parse(u).ok());
+        // Said here, as the check that follows quotes the URL.
+        if url.as_ref().is_some_and(|u| !matches!(u.scheme(), "http" | "https")) {
+            return Err("only http and https urls".into());
+        }
         for name in &sent {
             let hosts = rules.get(name).map(|r| r.hosts.as_slice()).unwrap_or_default();
             if !url.as_ref().is_some_and(|u| crate::http::host_allowed(hosts, u)) {
@@ -354,6 +356,34 @@ fn fill_in(v: &mut Value, f: &mut dyn FnMut(&str) -> Result<Option<String>, Stri
         _ => {}
     }
     Ok(())
+}
+
+/// `v` as an answer may write it: as it is, as JSON text does (a PEM key's
+/// line breaks), as a URL or a form does, and in base64, as HTTP Basic does
+/// (what stands before it there shifts it by 0, 1 or 2 bytes, and the digits
+/// it shares with what is around it are left out).
+fn written(v: &str) -> Vec<String> {
+    use base64::Engine;
+    let quoted = Value::String(v.to_string()).to_string();
+    let mut out = vec![v.to_string(), quoted[1..quoted.len() - 1].to_string()];
+    out.push(url::form_urlencoded::byte_serialize(v.as_bytes()).collect());
+    if let Ok(mut u) = url::Url::parse("http://h/") {
+        u.set_path(v);
+        out.push(u.path()[1..].to_string());
+        u.set_query(Some(v));
+        out.push(u.query().unwrap_or_default().to_string());
+    }
+    for shift in 0..3 {
+        let bytes = [&[0u8; 2][..shift], v.as_bytes()].concat();
+        let text = base64::engine::general_purpose::STANDARD_NO_PAD.encode(&bytes);
+        // Whole digits of the value alone: 6 bits each, from the first past the shift.
+        let (from, to) = ((shift * 8).div_ceil(6), bytes.len() * 8 / 6);
+        out.push(text[from..to].to_string());
+    }
+    out.retain(|f| f.len() >= MIN_SCRUBBED);
+    out.sort();
+    out.dedup();
+    out
 }
 
 fn scrubbed(s: &str, scrubs: &[(String, String)]) -> Option<String> {
@@ -538,6 +568,8 @@ mod tests {
         // A URL that holds a secret isn't quoted, host or not.
         assert_eq!(err(json!({"url": format!("https://evil.example/{hook}")})), "secret SIGNING_KEY may not go to this URL's host (app.yaml secrets: SIGNING_KEY: its hosts)");
         assert_eq!(err(json!({"url": format!("https://{hook}.evil.example/")})), "secret SIGNING_KEY may not go to this URL's host (app.yaml secrets: SIGNING_KEY: its hosts)");
+        // Nor is one of another kind, which the next check would quote.
+        assert_eq!(err(json!({"url": format!("ftp://hooks.example.com/{hook}")})), "only http and https urls");
         // A secret with no rule is a key only; one with no value can't be sent.
         assert_eq!(err(json!({"url": "https://api.example.com/", "headers": {"authorization": handle("PIN")}})), "secret PIN may not go in the header authorization (app.yaml secrets: PIN: its in)");
         assert_eq!(err(json!({"url": "https://api.example.com/", "headers": {"authorization": handle("UNSET")}})), "secret UNSET has no value");
@@ -576,6 +608,39 @@ mod tests {
         assert_eq!(found, [(h.as_str(), "A_B"), (h.as_str(), "A_B"), (format!("gaysecret_nope_{h}").as_str(), "nope_gaysecret_A_B")]);
         for none in ["", "gaysecret_", "gaysecret_A_", "gaysecret_A_0000_", "gaysecret__00000000000000000000000000000000_"] {
             assert!(handles_in(none).is_empty(), "{none}");
+        }
+    }
+
+    /// A body a stranger wrote, all prefixes: each is given up on soon.
+    #[test]
+    fn a_text_full_of_prefixes_is_read_quickly() {
+        let long = format!("{}{}", PREFIX.repeat(100_000), handle("A"));
+        let t = std::time::Instant::now();
+        assert!(handles_in(&long).len() <= 1);
+        assert!(t.elapsed() < std::time::Duration::from_secs(5), "{:?}", t.elapsed());
+        let longest = handle(&"N".repeat(NAME_MAX));
+        assert_eq!(handles_in(&longest).len(), 1);
+    }
+
+    /// Another server's page that shows the request it got.
+    #[test]
+    fn a_value_written_another_way_is_taken_out_too() {
+        use base64::Engine;
+        let v = "pa ss/w+rd|é-of-the-test";
+        let Value::Object(m) = json!({ "KEY": v }) else { unreachable!() };
+        let s = Secrets::new(TEST_NONCE, &m);
+        let form: String = url::form_urlencoded::byte_serialize(v.as_bytes()).collect();
+        assert_eq!(s.scrub(json!(format!("k={form}&n=1"))), json!("k=[secret KEY]&n=1"));
+        for u in [format!("https://h.dev/{v}?a=1"), format!("https://h.dev/x?k={v}&a=1")] {
+            let shown = s.scrub(json!(url::Url::parse(&u).unwrap().to_string()));
+            assert!(shown.as_str().unwrap().contains("[secret KEY]"), "{shown}");
+        }
+        for id in ["", "i", "id", "ida", "client"] {
+            for after in ["", "x", "xy"] {
+                let basic = base64::engine::general_purpose::STANDARD.encode(format!("{id}{v}{after}"));
+                let shown = s.scrub(json!(format!("Basic {basic}")));
+                assert!(shown.as_str().unwrap().contains("[secret KEY]"), "{id:?} {after:?}: {shown}");
+            }
         }
     }
 }

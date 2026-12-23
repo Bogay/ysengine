@@ -299,9 +299,12 @@ pub struct SecretRule {
     pub body: bool,
 }
 
+/// The longest a secret's name can be.
+pub const SECRET_NAME_MAX: usize = 128;
+
 /// A secret's name that its handle can carry: letters, digits and `_`, as a variable's.
 pub fn secret_name_ok(n: &str) -> bool {
-    !n.is_empty() && n.len() <= 128 && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+    !n.is_empty() && n.len() <= SECRET_NAME_MAX && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
 /// A Worker name: 1 to 63 lower-case letters, digits or -, not at either end.
@@ -502,6 +505,21 @@ struct SecretRuleFile {
     places: Option<Names>,
 }
 
+/// Can one URL's host match both entries, each written as `fetch:` writes
+/// them (`host`, `host:port`, `*.domain`)?
+fn hosts_meet(a: &str, b: &str) -> bool {
+    fn split(s: &str) -> (&str, Option<&str>) {
+        match s.rsplit_once(':') {
+            Some((h, p)) if !p.is_empty() && p.bytes().all(|c| c.is_ascii_digit()) && (!h.contains(':') || h.ends_with(']')) => (h, Some(p)),
+            _ => (s, None),
+        }
+    }
+    let (a, b) = (a.to_ascii_lowercase(), b.to_ascii_lowercase());
+    let ((a, pa), (b, pb)) = (split(&a), split(&b));
+    let under = |x: &str, y: &str| y.strip_prefix('*').is_some_and(|d| x.ends_with(d));
+    (a == b || under(a, b) || under(b, a)) && (pa.is_none() || pb.is_none() || pa == pb)
+}
+
 /// One secret's rule, checked: its hosts are among `fetch`, and `in` is
 /// `header` (the authorization header), `header:<name>`, `url` or `body`.
 fn secret_rule(name: &str, v: Value, fetch: &[String]) -> Result<Option<SecretRule>, String> {
@@ -515,7 +533,7 @@ fn secret_rule(name: &str, v: Value, fetch: &[String]) -> Result<Option<SecretRu
         if h == "*" || h == "did:web" || h.contains('/') {
             return Err(format!("app.yaml: {at}.hosts wants host names like api.example.com, not {h:?}"));
         }
-        if !fetch.iter().any(|f| f == h || f == "*") {
+        if !fetch.iter().any(|f| f == "*" || hosts_meet(f, h)) {
             return Err(format!("app.yaml: {at}.hosts has {h}, which fetch doesn't list, so no request could take the secret there"));
         }
     }
@@ -1357,6 +1375,10 @@ mod tests {
         let rule = |hosts: &[&str], headers: &[&str], url, body| SecretRule { hosts: hosts.iter().map(|s| s.to_string()).collect(), headers: headers.iter().map(|s| s.to_string()).collect(), url, body };
         assert_eq!(c.secret_rules, [("B".to_string(), rule(&["h.dev"], &["authorization"], false, false)), ("C".to_string(), rule(&["h.dev", "*.x.dev"], &["x-key"], true, true))].into());
         assert_eq!(err(json!({"secrets": {"A": {"hosts": "h.dev"}}})), "app.yaml: secrets.A.hosts has h.dev, which fetch doesn't list, so no request could take the secret there");
+        // A host may be one of those a wider entry of fetch lets through.
+        for (f, h, ok) in [("*.x.dev", "a.x.dev", true), ("h.dev", "h.dev:8080", true), ("h.dev:80", "h.dev:81", false), ("*.x.dev", "x.dev", false), ("*.x.dev", "ax.dev", false), ("[::1]:80", "[::1]", true), ("*", "a.dev", true)] {
+            assert_eq!(check_config(&json!({"fetch": f, "secrets": {"A": {"hosts": h}}})).is_ok(), ok, "{f} {h}");
+        }
         assert_eq!(err(json!({"fetch": "*", "secrets": {"A": {"hosts": "*"}}})), "app.yaml: secrets.A.hosts wants host names like api.example.com, not \"*\"");
         assert_eq!(err(json!({"fetch": "h.dev", "secrets": {"A": {"hosts": "h.dev", "in": "query"}}})), "app.yaml: secrets.A.in wants header, header:<name>, url or body (or a list of them), not \"query\"");
         assert_eq!(err(json!({"secrets": {"A": {"in": "url"}}})), "app.yaml: secrets.A has in but no hosts: name the hosts a fetch may send it to");
