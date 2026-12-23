@@ -1,0 +1,169 @@
+# model: 3D models made of flat faces
+
+A model is a room, a staircase or a pillar described as plain data: solids, each a list of points
+and the flat faces between them. The model package in [`plugins/model/`](../../plugins/model/)
+checks that a model's solids are closed, cuts its faces into triangles, makes a
+[mesh](../3d.md#meshes-made-at-run-time) for each material, draws it with repeating textures and gives
+[physics](../physics.md) a shape to collide with. A game wants it for level geometry it builds in
+code or reads from a file. It is also the file format the scene editor's modelling tool will write.
+
+This whole game builds a floor with a pillar on it and turns the camera round them:
+
+```yaml
+!ys-0
+
+defn config()::
+  title: Pillar
+  engine: "0.6"
+  requires: [model]
+
+MATS =: hash-map("stone" hash-map("texture" "stone" "size" 2))
+
+defn init(env):
+  m =: model-add(model-new("hall" MATS) model-box([-3 -0.2 -3] [3 0 3] "stone"))
+  m =: model-add(m model-cylinder([0 0 0] 0.5 2.5 "stone"))
+  =>: apply(fx hash-map("m" m "t" 0) model-make(m))
+
+defn update(s in): assoc(s "t" (s.t + in.dt))
+
+defn view(s):
+  vec: concat(vector(cam3-orbit([0 1 0] (s.t * 0.4) 0.4 9) hash-map("light3d" [-0.5 -1 -0.4])) model-draw(s.m))
+```
+
+## Using it
+
+Name it in `config()`'s `requires:` (`requires: [model]`). It loads like any
+[plugin](../plugins.md#built-in-plugins), on the desktop, in the browser and in bundles. Every
+name starts with `model-`, and a model is plain data, so it goes in the state, in a save or in a
+file as it is.
+
+## Describing a model
+
+A model has a name, its materials and its solids. A solid has `points` and `faces`; a face names
+its points by number, counter-clockwise seen from outside the solid.
+
+```yaml
+name: room
+materials:
+  brick: {texture: bricks, size: 1}   # assets/bricks.png, one repeat a world unit
+  plain: {}                           # no image: drawn white, times the command's color
+solids:
+- points: [[0, 0, 0], [4, 0, 0], [4, 3, 0], [0, 3, 0], [1, 1, 0], [2, 1, 0], [2, 2, 0], [1, 2, 0]]
+  faces:
+  - loop: [0, 1, 2, 3]            # the outline
+    holes: [[4, 7, 6, 5]]         # each hole runs the other way round
+    material: brick
+    double: true                  # seen from both sides
+```
+
+- A face is flat. Its outline may be concave, and `holes` cut openings in it.
+- `double: true` makes a face a sheet seen from both sides (a fence, a banner). Its mesh holds it
+  twice, the second copy turned round, so each side is lit from its own side.
+- `smooth: true` lights a face as part of a round surface: where smooth faces meet at a point
+  they share the average of their normals. `model-cylinder` marks its sides smooth and leaves
+  its caps sharp.
+- An image repeats by world position (`size` world units a repeat), along the axes a face looks
+  down, so faces side by side continue each other, in one model and across models.
+
+`model-box(lo hi material)`, `model-prism(base up material)` and
+`model-cylinder(centre radius height material)` make the common solids, and `model-add(model solid)`
+puts one in a model.
+
+## Checking a model
+
+`model-check(model)` returns a list of sentences, empty when nothing is wrong. It names a face
+that is not flat, has no area or names a point its solid lacks, and a solid that is not closed:
+every edge of a closed solid is walked once in each direction by the faces on its two sides.
+`model-open-edges(solid)` lists the edges that break that rule. A `double` face is left out of
+the count, so a sheet on its own passes.
+
+```yaml
+problems =: model-check(m)        # [] or ["solid 0 is open at 4 edges, the first [2 6]"]
+```
+
+## Drawing a model
+
+A model draws as one mesh for each material, named `<model>.<material>`. `model-draw(model opts)`
+returns the commands, with `cull: back` and the material's image repeating; `opts` (`pos`, `rot`,
+`scale`, `color`, `id`) go on every one. The meshes come from one of two places:
+
+1. `model-make(model)` returns [`mesh-make`](../3d.md#meshes-made-at-run-time) effects that build them in
+   memory. A game that makes or changes its models as it runs does this.
+2. `model-bake(id model)` returns effects that write `assets/<model>.<material>.obj`, which the
+   engine then loads by name like any mesh file. A [hosted game](../prelude/host.md)
+   can't make meshes, so a model drawn there is baked first.
+
+```yaml
+fx(s model-bake("bake" m "user://"))    # user://room.brick.obj, one file a material
+```
+
+Outside the [scene editor](../editor.md) a game writes only under `user://`, so `model-bake`
+takes the folder as its third argument (default `assets`).
+
+## Colliding with a model
+
+`model-collider(model)` is a physics shape: every face as triangles, in one `mesh` shape. Add it
+as a fixed body. A triangle mesh is a surface with nothing inside, so give fast bodies `ccd`.
+
+```yaml
+fx(s phys-add("room" merge(model-collider(m) {"type" "fixed" "pos" [0 0 0]})))
+```
+
+## Exporting to glTF
+
+`model-export(id model path)` writes the model as a `.glb` file (glTF 2.0) for Blender and other
+tools: one mesh with a primitive for each material, with normals and the repeating uvs. A
+material's image is named by a path beside the file (`bricks.png`); a fourth argument goes in
+front of each (`"../assets/"`). The engine draws a model from its baked meshes, not from this file.
+
+```yaml
+fx(s model-export("glb" m "user://room.glb"))
+```
+
+## Functions
+
+| Function | What it does |
+| --- | --- |
+| `model-new(name materials={})` | A model with no solids. `materials` maps a name to `{"texture" image "size" units}`. |
+| `model-add(model solid)` | The model with one more solid. |
+| `model-box(lo hi material)` | A box from corner `lo` to corner `hi`. |
+| `model-prism(base up material smooth=false)` | The flat outline `base` (points, counter-clockwise seen from where `up` points) pushed along `up`. `smooth` marks the sides. |
+| `model-cylinder(centre radius height material sides=24)` | A cylinder standing on `centre` along y, its sides smooth. |
+| `model-check(model)` | The problems as sentences, or `[]`. |
+| `model-open-edges(solid)` | The edges `[a b]` that keep a solid from being closed. |
+| `model-face-normal(solid face)` | A face's unit normal, or nil when it has no area. |
+| `model-face-triangles(solid face)` | A face cut into triangles `[[a b c] ...]` of its solid's point numbers. |
+| `model-materials(model)` | The names of the materials the faces use, sorted. |
+| `model-mesh(model material)` | One material's mesh: `positions`, `normals`, `uvs` and `indices`, as `mesh-make` takes them. |
+| `model-mesh-name(model material)` | The name that mesh is drawn by: `room.brick`. |
+| `model-make(model)` | The `mesh-make` effects, one a material. |
+| `model-obj(model material)` | One material's mesh as the text of an OBJ file. |
+| `model-bake(id model dir="assets")` | The effects that write the OBJ files; answers arrive under `id/material`. |
+| `model-draw(model opts={})` | The draw commands, one a material. |
+| `model-collider(model)` | A physics `mesh` shape of every face. |
+| `model-glb(model images="")` | The model as the bytes of a `.glb` file. |
+| `model-export(id model path images="")` | The effect that writes the `.glb` file. |
+| `model-path(name)`, `model-read(id name)`, `model-save(id model)` | `models/<name>.yaml`, and the effects that read it (`fs-data(in id)` is the model) and write it. |
+
+## Cost
+
+Cutting faces and building meshes runs in YS when the game asks, not every frame. A box's mesh
+takes about 0.3 ms and a 24-sided cylinder's about 2 ms. A convex face without holes is cut as a
+fan; any other face is cut ear by ear, and each ear looks at every other point of the outline, so
+a wall face with two windows also takes about 2 ms. Bake or make a model once and keep the result.
+`model-glb` turns every number into bytes in YS, about 15 ms for a thousand corners.
+
+## Limits
+
+- Faces are flat polygons: there are no curved surfaces, and a cylinder's outline stays a polygon.
+- A model's faces carry no colours and no second texture; paint layers come with the editor's
+  modelling tool.
+- `model-check` doesn't find faces that cross each other or a solid turned inside out.
+- An outline that touches itself, or a hole that touches the outline, may lose a triangle.
+- The `.glb` export names images by path and doesn't pack them into the file.
+
+## Tests
+
+`scripts/test-packages.sh model` runs `plugins/model/tests/model.ys`: closed and open solids,
+faces with holes and concave outlines keeping their area, smooth normals on a cylinder, the OBJ
+text, the draw commands, the physics shape and the `.glb` header, floats and UTF-8.

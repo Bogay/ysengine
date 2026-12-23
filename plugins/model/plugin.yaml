@@ -1,0 +1,6 @@
+# An optional package (docs/plugins/model.md): 3D models made of flat faces.
+name: model
+version: "1.0"
+engine: "0.6"
+kind: ys
+description: 3D models made of flat faces - boxes, prisms and cylinders as closed solids, faces with holes cut into triangles, a mesh and an OBJ file for each material, draw commands with repeating textures, a physics shape and a .glb export.

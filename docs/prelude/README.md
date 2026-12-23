@@ -106,6 +106,7 @@ client.
 | which clip plays when, with crossfades (animation state machines) | `ag-*` (config `requires: [anim-graph]`) | [docs/plugins/anim-graph.md](../plugins/anim-graph.md) |
 | name a drawn stroke (a sigil, a swipe) | `gesture-*` (config `requires: [gesture]`) | [docs/plugins/gesture.md](../plugins/gesture.md) |
 | a big world made and dropped chunk by chunk around the player | `chunk-*` (config `requires: [chunk]`) | [docs/plugins/chunk.md](../plugins/chunk.md) |
+| rooms, stairs and pillars as solids of flat faces, with meshes, collision and a `.glb` export | `model-*` (config `requires: [model]`) | [docs/plugins/model.md](../plugins/model.md) |
 | smooth 2D shapes (signed distance fields) and hit tests on them | `sdf-*` (config `requires: [sdf]`) | [docs/plugins/sdf.md](../plugins/sdf.md) |
 | keep the signed worlds a hub hosts up to date while the player is in them | `wu-*` (config `requires: [world-update]`) | [docs/plugins/world-update.md](../plugins/world-update.md) |
 | boxes, overlaps and the mouse across a game's windows on the desktop | `window-*` (config `requires: [windows]`) | [docs/plugins/windows.md](../plugins/windows.md) |

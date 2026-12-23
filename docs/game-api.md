@@ -65,8 +65,10 @@ slots on a server too (the gay-server app `examples/server/cloud-saves`), so pro
 player to another device, and [cart](plugins/cart.md) plays a [cartridge](cartridges.md) loaded from
 a URL, [chunk](plugins/chunk.md) says which chunks of a big world to make and drop around the
 player, [toon](plugins/toon.md) draws 3D models cel-shaded, with outlines, [vrm](plugins/vrm.md)
-reads VRM avatars (expressions, borrowed clips, look-at, spring bones), and
-[share](plugins/share.md) sends clips and bug reports from inside a game to Discord. Copy one into a
+reads VRM avatars (expressions, borrowed clips, look-at, spring bones),
+[share](plugins/share.md) sends clips and bug reports from inside a game to Discord, and
+[model](plugins/model.md) builds 3D geometry from solids of flat faces, with meshes, collision and a
+`.glb` export. Copy one into a
 game's `plugins/` to use it.
 
 ## `config()` (optional)
