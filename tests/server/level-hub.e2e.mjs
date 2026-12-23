@@ -38,7 +38,6 @@ try {
 }
 const HTMX_URL = 'https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js';
 
-// Start a server, wait until it answers, and give back a stop function.
 const LEVEL = { name: 'First steps', width: 3, height: 2, tiles: [[1, 0, 1], [0, 2, 0]] };
 // A picture of 1x1.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');

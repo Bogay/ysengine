@@ -33,7 +33,6 @@ try {
   process.exit(0);
 }
 
-// Start a server, wait until it answers, and give back a stop function.
 async function checks(browser, app, fake, where) {
   const fresh = async () => {
     const ctx = await browser.newContext();

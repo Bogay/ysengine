@@ -71,9 +71,11 @@ export async function start(name, cmd, args, { base, ready = '', ...opts }) {
   let log = '';
   child.stdout.on('data', (d) => { log += d; });
   child.stderr.on('data', (d) => { log += d; });
+  // A server that crashed has a signal and no exit code.
+  const gone = () => child.exitCode !== null || child.signalCode !== null;
   const stop = async () => {
     child.kill('SIGINT');
-    if (child.exitCode === null) await new Promise((ok) => { child.once('exit', ok); setTimeout(ok, 5000); });
+    if (!gone()) await new Promise((ok) => { child.once('exit', ok); setTimeout(ok, 5000); });
     if (failed) console.log(log);
   };
   const until = Date.now() + 90_000;
@@ -82,7 +84,7 @@ export async function start(name, cmd, args, { base, ready = '', ...opts }) {
       await fetch(base + ready);
       break;
     } catch {
-      if (Date.now() > until || child.exitCode !== null) {
+      if (Date.now() > until || gone()) {
         child.kill('SIGINT');
         throw new Error(`${name} didn't start:\n${log}`);
       }

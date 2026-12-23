@@ -58,7 +58,6 @@ async function listen(url) {
   };
 }
 
-/** Start a server, wait until it answers, run body(base), stop it. */
 async function checks(base, seesDisconnects = true) {
   const ann = await listen(`${base}/boards/art/events?name=ann`);
   check('a stream of server-sent events', [ann.status, ann.type], [200, 'text/event-stream']);
