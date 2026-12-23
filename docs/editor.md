@@ -858,13 +858,21 @@ comes closer and goes away.
   it becomes a solid: 1 unit high on the ground, 0.25 out of a face, a circle with 24 smooth
   sides. Its far face is picked and the tool goes to **Face**, so the next drag pulls the shape to
   its height. The new solid is a piece of its own: it is not joined to the solid it stands on.
+- **Cut** cuts a face in two. Click two points on the outline of one face: each lands on the
+  edge nearest the mouse, in steps of 0.25 units from the edge's start, and a line shows where
+  the cut runs. The faces across those edges get the new points too, so the solid stays closed.
+  Escape drops the first click. A face with a hole is not cut. Pulling one of the two pieces then
+  makes a step or a ramp; a cut that is not parallel to the far edge can leave the other piece
+  not flat, which the line under the buttons reports.
 - **Face** and **Point** choose what a click picks: the face under the mouse (only one that faces
   the camera, the nearest first) or the point nearest it. The pick is outlined in yellow.
 - **Dragging a face** pushes and pulls it along its normal; **dragging a point** moves it level,
   and up and down with shift held. Both move in steps of 0.25 units, and one drag is one undo
   step. The six buttons `x-` to `z+` move the pick one step along an axis.
 - **Delete** (or the delete key) removes the picked face, **Flip** turns it to face the other
-  way, and **Double** makes it show from both sides, or from one again.
+  way, and **Double** makes it show from both sides, or from one again. **Fill** puts a face on
+  every opening of the picked solid (of every solid when nothing is picked), such as the one a
+  deleted face left.
 - The line under the buttons is what [`model-check(model)`](plugins/model.md#checking-a-model)
   finds: `closed, every face flat`, or the first problem, such as a solid left open by a deleted
   face.
@@ -873,8 +881,8 @@ comes closer and goes away.
   box** starts another model, and the list under it opens the models already in `models/`. A name
   the tool chose itself is never one a file there has.
 
-Undo and redo (ctrl+z, ctrl+shift+z, the toolbar's) take back its edits, 50 steps deep. Cutting
-faces, joining and subtracting solids, arcs and choosing materials come in later versions: a
+Undo and redo (ctrl+z, ctrl+shift+z, the toolbar's) take back its edits, 50 steps deep. Joining
+and subtracting solids, arcs and choosing materials come in later versions: a
 shape drawn on a face takes that face's material, one on the ground the model's first.
 
 ## Timeline
@@ -1392,6 +1400,8 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: model-move, by: [0, 0.5, 0]}` | move the picked face or point by `[x, y, z]` |
 | `{cmd: model-face, do: flip}` | `delete`, `flip`, `double` or `single` the picked face |
 | `{cmd: model-shape, shape: rect, from: [0, 0], to: [2, 1], height: 1}` | add a solid from an outline, as **Draw** does: `rect` (`from`, `to`), `circle` (`centre`, `radius`, `sides`, 24 without it) or `poly` (`points`), each point `[a, b]` on the plane drawn on: the ground, where it is `[x, z]`, or the face `face` of `solid`. `height` pushes it out of the plane (into it when negative; 1 on the ground and 0.25 on a face without it); `material` and `smooth` as the solid's faces take them. The far face is picked after |
+| `{cmd: model-cut, solid: 0, face: 4, from: [-1, 2, 0], to: [1, 2, 0]}` | cut a face in two along the line between two points `[x, y, z]` of its outline, as **Cut** does. The first piece keeps the face's number and is picked; the second is the solid's last face |
+| `{cmd: model-fill, solid: 0}` | put a face on every opening of a solid, as **Fill** does; of every solid without `solid`. Fails when nothing is open |
 | `{cmd: model-save}` | write `models/<name>.yaml` and the meshes in `assets/`, as **Save** does (replies once the model's file is written, with `path`) |
 | `{cmd: path-add, id: patrol, at: [120, 40]}` | add a node to an entity's path (the Path tool's click), at the end or before `index`; `at` is a world point, `local` one in the entity's own space; `in` and `out` are handles (`[dx, dy]`, local). An entity without a path gets one. `{cmd: path-move, id, node: 1, at: [130, 40]}` moves node 1 (counted from 0) or changes its `in`/`out`, `{cmd: path-remove, id, node}` removes it, `{cmd: path-close, id, closed: true}` closes the path (3 nodes or more). Each replies the entity, its `path` and `length` in the world, and selects the node, so a `shot` after shows its handles. See [Path tool](#path-tool) |
 | `{cmd: graph-get}` / `{cmd: graph-get, graph: hero}` | the animation state graphs in `animations/`: each one's `name`, `path`, `states` and `problems`; for one graph also its `data`, its arrows (`edges`, `{from, to, label}`, `from: '*'` for any state) and, while playing with an entity that plays it selected, `live`: its `state`, `t`, `weights` by state and `layers`. See [Graphs](#graphs) |

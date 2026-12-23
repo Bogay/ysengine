@@ -73,7 +73,7 @@ puts one in a model.
 ## Checking a model
 
 `model-check(model)` returns a list of sentences, empty when nothing is wrong. It names a face
-that is not flat, has no area or names a point its solid lacks, and a solid that is not closed:
+that is not flat, has no area, crosses itself or names a point its solid lacks, and a solid that is not closed:
 every edge of a closed solid is walked once in each direction by the faces on its two sides.
 `model-open-edges(solid)` lists the edges that break that rule. A `double` face is left out of
 the count, so a sheet on its own passes. For a file somebody may have edited by hand,
@@ -146,6 +146,10 @@ fx(s model-export("glb" m "user://room.glb"))
 | `model-move-points(model solid points delta)` | The model with those points of solid number `solid` moved by `delta`. |
 | `model-remove-face(model solid face)`, `model-flip-face(model solid face)` | The model without face number `face`; with it turned to face the other way. |
 | `model-set-face(model solid face key value)` | The model with one key of a face set; a false `double` or `smooth` is left out. |
+| `model-split-edge(model solid a b p)` | `[model k]`: the model with point `p` put on the edge between points `a` and `b`, in every face that has the edge, and the point's number. |
+| `model-cut-face(model solid face p q)` | The model with a face cut in two along the line from `p` to `q`, two points `[x y z]` on its outline. The first piece keeps the face's number, the second is the solid's last face. nil when a point is off the outline, the line runs along an edge or leaves the face, or the face has holes. |
+| `model-open-loops(solid)` | The loops of open edges, each the outline of a face that would close the solid. |
+| `model-fill(model solid material=nil)` | The model with a face on every such loop, in `material` or the solid's first face's. |
 | `model-ground()` | The ground as a plane to draw on, `{"origin" "u" "v" "n"}`: a point `[a b]` of it is `[a 0 b]` in the world. |
 | `model-face-plane(solid face)` | A face's plane, its normal pointing out of the solid, or nil for a face with no area. `u` and `v` run along the world's axes where the face does. |
 | `model-plane-point(plane ab)`, `model-plane-coords(plane p)` | The point `[x y z]` of a plane at `[a b]`; where a point of the world is on the plane. |
@@ -177,7 +181,8 @@ a wall face with two windows also takes about 2 ms. Bake or make a model once an
 - Faces are flat polygons: there are no curved surfaces, and a cylinder's outline stays a polygon.
 - A model's faces carry no colours and no second texture; paint layers come with the editor's
   modelling tool.
-- `model-check` doesn't find faces that cross each other or a solid turned inside out.
+- `model-check` finds an outline that crosses itself, but not two faces that cross each other or a
+  solid turned inside out.
 - An outline that touches itself, or a hole that touches the outline, may lose a triangle.
 - The `.glb` export names images by path and doesn't pack them into the file.
 

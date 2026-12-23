@@ -16,6 +16,8 @@
 #   {cmd: model-shape, shape: rect, from: [0, 0], to: [2, 1], height: 1}   # on the ground, [x z]
 #   {cmd: model-shape, shape: circle, centre: [0, 1], radius: 0.5, solid: 0, face: 0}   # on a face
 #   {cmd: model-shape, shape: poly, points: [[0, 0], [2, 0], [0, 2]], height: -0.5}
+#   {cmd: model-cut, solid: 0, face: 4, from: [-1, 2, 0], to: [1, 2, 0]}   # two points of the face's outline
+#   {cmd: model-fill, solid: 0}                           # a face on every opening; every solid without solid
 #   {cmd: model-save}                                     # models/<name>.yaml and its meshes
 
 defn mt-cmd-tool(s):
@@ -148,6 +150,35 @@ defn mt-cmd-shape(s c):
       done =: mt-add-shape(st plane outline height material boolean(smooth))
       =>: if(done mt-cmd-reply(mt-set(s done) c) ed-cmd-fail(s c "that outline has no area, or the height is 0"))
 
+defn mt-cmd-xyz?(v): sequential?(v) && (count(v) == 3) && every?(number? v)
+
+# Cut a face in two between two points of its outline, as Cut does.
+defn mt-cmd-cut(s c):
+  s =: mt-cmd-tool(s)
+  st =: mt-state(s)
+  si =: get(c "solid" 0)
+  fi =: get(c "face")
+  face =: when((integer?(si) && integer?(fi)) get-in(st ["model" "solids" si "faces" fi]))
+  cond:
+    nil?(face): ed-cmd-fail(s c str("no face " fi " of solid " si " to cut"))
+    not(mt-cmd-xyz?(get(c "from")) && mt-cmd-xyz?(get(c "to"))): ed-cmd-fail(s c "model-cut needs from and to, each [x y z] on the face's outline")
+    else:
+      cut =: model-cut-face(get(st "model") si fi vec(get(c "from")) vec(get(c "to")))
+      =>: if(cut
+            mt-cmd-reply(mt-set(s merge(mt-edit(st cut nil) hash-map("sel" hash-map("solid" si "face" fi) "mode" "face"))) c)
+            ed-cmd-fail(s c "no cut - both points must be on the face's outline, with the line between them inside a face without holes and not along an edge"))
+
+# Put a face on every opening, as Fill does.
+defn mt-cmd-fill(s c):
+  s =: mt-cmd-tool(s)
+  st =: mt-state(s)
+  si =: get(c "solid")
+  cond:
+    (some?(si) && nil?(get-in(st ["model" "solids" si]))): ed-cmd-fail(s c str("no solid " si))
+    else:
+      done =: mt-fill(assoc(st "sel" when(some?(si) hash-map("solid" si))))
+      =>: if((get(done "model") == get(st "model")) ed-cmd-fail(s c "nothing is open") mt-cmd-reply(mt-set(s assoc(done "sel" get(st "sel"))) c))
+
 # What `gay mcp --edit` tells agents of them.
 MT-SOLID =:: {type: int, min: 0, optional: true, default: 0, doc: 'The solid, counted from 0.'}
 MT-AB =:: {type: list, items: number, min: 2, max: 2, optional: true, doc: 'A point [a b] on the plane drawn on: [x z] on the ground.'}
@@ -173,9 +204,15 @@ MT-ABOUT =::
   shape:
     about: Add a solid from an outline pushed out of the ground or of a face (into it with a negative height), as Draw does. Its far face is picked after.
     params:: hash-map("shape" {"type" "string" "doc" "rect (from, to), circle (centre, radius) or poly (points)."} "from" MT-AB "to" MT-AB "centre" MT-AB "radius" {"type" "number" "optional" true} "sides" {"type" "int" "min" 3 "max" 256 "optional" true "default" 24} "points" {"type" "list" "optional" true "doc" "A poly's corners, each [a b]."} "solid" MT-SOLID "face" {"type" "int" "min" 0 "optional" true "doc" "The face to draw on; the ground without it."} "height" {"type" "number" "optional" true "doc" "1 on the ground and 0.25 on a face without it."} "material" {"type" "string" "optional" true} "smooth" {"type" "bool" "optional" true "doc" "Round sides; true for a circle without it."})
+  cut:
+    about: Cut a face in two along the straight line between two points of its outline, as Cut does. Faces across the edges the points are on get the new points, so the solid stays closed. The first piece keeps the face's number; the second is the solid's last face.
+    params:: hash-map("solid" MT-SOLID "face" {"type" "int" "min" 0} "from" {"type" "list" "items" "number" "min" 3 "max" 3 "doc" "[x y z] on an edge or a corner of the face."} "to" {"type" "list" "items" "number" "min" 3 "max" 3})
+  fill:
+    about: Put a face on every opening of a solid (of every solid without `solid`), as Fill does.
+    params:: hash-map("solid" {"type" "int" "min" 0 "optional" true})
   save:
     about: Write models/<name>.yaml and bake the meshes into assets/, as Save does.
     params:: hash-map()
 
 defn ed-modeller-cmds():
-  =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))
+  =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-cut" vector(mt-cmd-cut nil MT-ABOUT.cut) "model-fill" vector(mt-cmd-fill nil MT-ABOUT.fill) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))
