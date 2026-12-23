@@ -317,9 +317,32 @@ pub fn has_ffmpeg() -> bool {
     Command::new("ffmpeg").arg("-version").stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok()
 }
 
+/// Where a movie a game asked for goes: `path`, which the game knows as
+/// `shown`. A video without ffmpeg becomes a folder of PNG frames (and
+/// audio.wav) of that name, and one already there is never replaced (the
+/// editor numbers its movies from 1 again each session): name-2.mp4, name-3.mp4, ...
+pub fn free_place(mut path: PathBuf, shown: &str) -> (PathBuf, String) {
+    let mut shown = shown.to_string();
+    let video = path.extension().and_then(|e| e.to_str()).is_some_and(|e| !e.eq_ignore_ascii_case("gif"));
+    if video && !has_ffmpeg() {
+        let ext = path.extension().map_or(0, |e| e.len() + 1);
+        shown.truncate(shown.len() - ext);
+        path = path.with_extension("");
+    }
+    if path.exists() {
+        let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+        let free = (2u32..).map(|n| path.with_file_name(format!("{stem}-{n}{ext}"))).find(|p| !p.exists()).expect("a free name");
+        let folder = shown.rfind('/').map_or(0, |i| i + 1);
+        shown.replace_range(folder.., &free.file_name().unwrap_or_default().to_string_lossy());
+        path = free;
+    }
+    (path, shown)
+}
+
 /// Run `h` and write the movie to `out`.
-/// `mute`: leave the sound out. `progress` hears the frames written so far.
-pub fn run(h: &mut Headless, out: &Path, opts: &Opts, has_input: bool, mute: bool, progress: &mut dyn FnMut(u64)) -> Result<()> {
+/// `mute`: leave the sound out. `progress` hears the frames written and the updates run so far.
+pub fn run(h: &mut Headless, out: &Path, opts: &Opts, has_input: bool, mute: bool, progress: &mut dyn FnMut(u64, u64)) -> Result<()> {
     let kind = kind(out)?;
     let gif = kind == Kind::Gif;
     let rate = h.game.config.tick_rate;
@@ -362,7 +385,7 @@ pub fn run(h: &mut Headless, out: &Path, opts: &Opts, has_input: bool, mute: boo
             }
             sink.frame(k, img.as_ref().unwrap(), fps)?;
             k += 1;
-            progress(k);
+            progress(k, h.game.tick);
         }
         if time >= to || (opts.to.is_none() && h.left() == 0) {
             break;
@@ -377,6 +400,9 @@ pub fn run(h: &mut Headless, out: &Path, opts: &Opts, has_input: bool, mute: boo
             break;
         }
         time += dt;
+        if k == 0 {
+            progress(0, h.game.tick);
+        }
     }
     let end = k as f64 / fps + from;
     let video = match &sink {
@@ -439,6 +465,18 @@ mod tests {
         assert_eq!(kind(Path::new("a.webm")).unwrap(), Kind::Video);
         assert!(kind(Path::new("a.png")).unwrap_err().to_string().contains("--out a"));
         assert!(kind(Path::new("a.bmp")).is_err());
+    }
+
+    #[test]
+    fn a_movie_never_replaces_one() {
+        let dir = std::env::temp_dir().join(format!("gay-movie-place-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let place = |shown: &str| free_place(dir.join("a.gif"), shown);
+        assert_eq!(place("user://clips/a.gif"), (dir.join("a.gif"), "user://clips/a.gif".into()));
+        std::fs::write(dir.join("a.gif"), "").unwrap();
+        assert_eq!(place("user://clips/a.gif"), (dir.join("a-2.gif"), "user://clips/a-2.gif".into()));
+        assert_eq!(place("a.gif").1, "a-2.gif");
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]

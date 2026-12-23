@@ -1,9 +1,10 @@
-# Takes: a player's run as a recording
+# Takes: a player's run as a recording or a clip
 
-A game with `take: true` in `config()` keeps every input since it started, and the `take` effect
-saves them as a recording at any moment. Use it for bug reports: the player presses a key after
-something goes wrong, and you [replay](testing.md#input-recordings-run---record-shot---input) the
-whole run up to that key press. `gay run --record` does the same for a run you planned to record.
+A game with `take: true` in `config()` keeps every input since it started. At any moment the `take`
+effect saves them as a recording, for a bug report that you
+[replay](testing.md#input-recordings-run---record-shot---input) up to the key press, or renders the
+last seconds as a video, for a clip to share. Nothing has to be planned: `gay run --record` is for a
+run you know beforehand that you want.
 
 ```yaml
 defn config():: {title: Ledge, take: true}
@@ -36,6 +37,32 @@ The replay needs the game's files as the player had them. A recording's header h
 game's code and data files, its scenes and its packages, and the game's `version`, and the commands
 warn when they differ from the folder's.
 
+## The last seconds as a video
+
+```yaml
+defn update(s in):
+  clip =: get-in(in ["take" "clip"])
+  cond:
+    in.pressed.f8: fx(s {"take" "movie" "id" "clip" "out" "user://clips/run.mp4" "last" 20})
+    clip: assoc(s "clip" clip)
+    else: s
+```
+
+The engine opens the game a second time in the background and plays the take from its start, then
+draws the last seconds. The player's game goes on meanwhile. The clip ends at the update that
+asked, so a message about the clip isn't in it. A video needs [ffmpeg](https://ffmpeg.org) on the
+player's machine; without it `user://clips/run` becomes a folder of PNG frames and `audio.wav`, and
+the answer's `out` says so. A file already there is kept, and the new one is called `run-2.mp4`.
+
+## When the game stops with an error
+
+A game that stops with an error, or an engine that crashes, runs no more updates. With `take: true`
+the engine then leaves a report in `user://reports/pending/`, which the game can look for when it
+starts next (`fs` `list`) and offer to send: `error.txt`, `log.txt` and `system.yaml` (as
+[`engine://`](prelude/fs.md#the-engines-own-files-engine) gives them) and the take as `run.jsonl.gz`,
+whose last update is the one that failed. A newer error replaces the report. Only an error in
+`update` or `view` while the game runs leaves one, not code that doesn't load.
+
 ## What is in the file
 
 Tell the player before you send a take anywhere, because it holds more than key presses:
@@ -48,14 +75,24 @@ Tell the player before you send a take anywhere, because it holds more than key 
 
 | Key | Meaning |
 |---|---|
-| `"take" "save"` | save the inputs so far, up to the update that asked |
-| `"out"` | where: a path under `user://` that ends in `.jsonl.gz`; a file already there is replaced |
+| `"take" "save"` | save the inputs so far, up to the update that asked, to `"out"`, which ends in `.jsonl.gz`; a file already there is replaced |
+| `"take" "movie"` | render the last seconds to `"out"`, which ends in `.mp4`, `.webm` or `.gif` (no sound) |
+| `"out"` | where: a path under `user://` |
 | `"id"` | the answer's key in `input.take` (`"take"` when left out) |
+| `"last"` | movie: how many seconds, 1 to 120 (30) |
+| `"fps"` | movie: frames a second, 1 to 60 (30) |
+| `"scale"` | movie: its size against the game's, 0.1 to 4 (1); 2 draws the game at twice the size |
+| `"mute"` | movie: `true` leaves the sound out |
 
 An update may save and `quit` at once: the file is written before the game closes. Otherwise the
-next update's `input.take` has the answer under its id: `{"status" "done" "out" path "updates" n
-"size" bytes}`, or `{"status" "error" "error" text}`. The answer is part of the input, so a replay
-gets the recorded one and saves nothing.
+next update's `input.take` has the answer to a save under its id: `{"status" "done" "out" path
+"updates" n "size" bytes}`, or `{"status" "error" "error" text}`. A movie answers now and whenever
+it got further: `{"status" "rendering" "updates" n "updates-of" n "frames" k "of" n "out" path}`,
+where `updates` counts what is played again and `frames` what is drawn, then the same with `"status"
+"done"`, `"size"` (nil for a folder) and `"exact"`, which is false when the second game did not end in
+the player's state and the clip may differ from what they saw.
+
+The answers are part of the input, so a replay gets the recorded ones and does nothing itself.
 
 ## In the browser
 
@@ -68,6 +105,10 @@ over as JSON, which `--record` does too, not in the faster form.
 In Ledge neither shows: an update took the same 0.7 ms with and without, and 500 updates packed to
 4 KB.
 
+A movie plays the whole run again, so the wait grows with the time played: a small game replays an
+hour in seconds, a heavy one in minutes. It takes a second game's memory, one busy thread and part
+of the GPU while it renders.
+
 ## Limits
 
 - A take holds at most 216,000 updates (an hour at 60 a second), 256 MB packed and 512 MB unpacked.
@@ -77,5 +118,9 @@ In Ledge neither shows: an update took the same 0.7 ms with and without, and 500
 - Online games, games with a relay's lobby, games that host other games, hosted games and games
   linked to an editor with `--remote` keep none.
 - After F2 steps back and goes on, the take goes on from that state too.
-- A game stopped by an error runs no more updates, so it can't ask for a save.
-- Pictures come from the asset files as they are at the replay.
+- Pictures come from the asset files as they are at the replay. A picture fetched over `http` is a
+  plain stand-in in a movie, as in `shot`.
+- One movie renders at a time, and closing the game stops it.
+- A turn-based game (`tick-rate: 0`) can save its take but makes no movie.
+- A [sandboxed game](sharing.md#sandboxed-runs) makes movies only with `--allow capture`, and its
+  error reports have no log or system file without it.

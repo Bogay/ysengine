@@ -6,7 +6,7 @@
 //! ([`take`]) for its own log (web/core-game.js). The core writes them with
 //! [`note!`](crate::note), in place of `eprintln!`.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 
 /// The most lines kept between two [`take`]s: a game that floods its log
 /// loses the oldest, and the first line kept then says how many.
@@ -21,6 +21,17 @@ struct Kept {
 thread_local! {
     /// None: messages go to stderr.
     static KEPT: RefCell<Option<Kept>> = const { RefCell::new(None) };
+    static HUSHED: Cell<bool> = const { Cell::new(false) };
+}
+
+/// From now on this thread's messages go nowhere: a run played again in the
+/// background (a take's movie) said it all the first time.
+pub fn hush() {
+    HUSHED.with(|h| h.set(true));
+}
+
+pub fn hushed() -> bool {
+    HUSHED.with(Cell::get)
 }
 
 /// From now on this thread's messages are kept for [`take`], not printed.
@@ -57,21 +68,25 @@ pub fn record(text: &str) {
     if cfg!(target_arch = "wasm32") {
         return;
     }
-    static HOME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    let home = HOME.get_or_init(|| std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default());
     let mut log = LOG.lock().unwrap_or_else(|e| e.into_inner());
     for line in text.lines() {
         if log.len() >= LOG_LINES {
             log.pop_front();
         }
         // The home folder goes before the cut, which could leave half its name.
-        log.push_back(without_home(line, home).chars().take(LOG_WIDTH).collect());
+        log.push_back(hide_home(line).chars().take(LOG_WIDTH).collect());
     }
 }
 
 /// The log as text, oldest line first, the player's home folder as `~`.
 pub fn log_text() -> String {
     LOG.lock().unwrap_or_else(|e| e.into_inner()).iter().flat_map(|l| [l.as_str(), "\n"]).collect()
+}
+
+/// `text` with the player's home folder written `~`.
+pub fn hide_home(text: &str) -> String {
+    static HOME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    without_home(text, HOME.get_or_init(|| std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default()))
 }
 
 /// `text` with the folder `home` written `~`, as it is, with `/` and as an
@@ -100,6 +115,9 @@ fn without_home(text: &str, home: &str) -> String {
 
 /// One message ([`note!`](crate::note) formats it).
 pub fn say(line: String) {
+    if hushed() {
+        return;
+    }
     record(&line);
     let line = KEPT.with(|k| match k.borrow_mut().as_mut() {
         Some(kept) => {
@@ -127,6 +145,18 @@ macro_rules! note {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_hushed_thread_says_nothing() {
+        std::thread::spawn(|| {
+            super::keep();
+            super::hush();
+            crate::note!("hushed line");
+            assert!(super::take().is_empty() && !super::log_text().contains("hushed line"));
+        })
+        .join()
+        .unwrap();
+    }
+
     #[test]
     fn the_log_keeps_the_last_lines_without_the_home_folder() {
         for i in 0..super::LOG_LINES + 5 {

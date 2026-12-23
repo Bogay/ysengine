@@ -107,6 +107,9 @@ impl App {
         let started = Instant::now();
         let tick = self.game.tick;
         let fx = self.game.update(&input);
+        if let (Some(t), Some(e)) = (&self.take, &self.game.error) {
+            t.report(&self.game, e);
+        }
         host_after(&mut self.hosts, &self.game, self.win.as_mut().map(|w| &mut w.gpu), &input, &fx, &places);
         self.dev.timed_tick(started.elapsed(), self.game.ys_time, self.game.hist_time, self.game.tick);
         if self.game.tick != tick {
@@ -202,7 +205,7 @@ impl App {
         // Before a `quit` among the effects closes the game.
         if let Some(t) = &mut self.take {
             for e in fx.iter().filter(|e| e.get("take").is_some()) {
-                t.effect(e, &self.game.files);
+                t.effect(e, &mut self.game);
             }
         }
         // A replay doesn't hold the viewer's mouse: its input comes from the file.

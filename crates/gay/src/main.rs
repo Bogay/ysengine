@@ -202,7 +202,7 @@ fn main() -> Result<()> {
         "movie" => {
             let out = args.out.clone().context("movie needs --out DIR|FILE.gif|FILE.mp4")?;
             let mut h = Headless::open(&args)?;
-            movie::run(&mut h, &out, &args.movie, args.input.is_some(), args.mute, &mut |_| {})
+            movie::run(&mut h, &out, &args.movie, args.input.is_some(), args.mute, &mut |_, _| {})
         }
         "dump" => dump(args),
         "vfx-strip" => {

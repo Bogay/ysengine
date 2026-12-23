@@ -67,6 +67,10 @@ impl App {
     pub(crate) fn crash(&mut self, el: &ActiveEventLoop, payload: Box<dyn std::any::Any + Send>) {
         let msg = gay_desktop::crash::payload_text(&*payload);
         let log = gay_desktop::crash::last().map(|(_, p)| p);
+        if let Some(t) = self.take.as_ref().filter(|_| self.crashed.is_none()) {
+            // The panic may have left the game in any state.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| t.report(&self.game, &format!("the engine crashed: {msg}"))));
+        }
         self.crashed = Some(gay_desktop::crash::screen_text(&msg, log.as_deref()));
         self.crash_frames = 5;
         self.fatal = Some(anyhow::anyhow!("the engine crashed: {msg}"));

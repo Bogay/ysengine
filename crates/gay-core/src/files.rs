@@ -287,13 +287,13 @@ impl Files {
         })
     }
 
-    /// Write a file the engine made for the game (a `take`) under `user://`.
-    pub fn write_user(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
+    /// Where a file the engine makes for the game (a `take`) goes: a path under `user://`.
+    pub fn user_path(&self, path: &str) -> Result<PathBuf, String> {
         let req = fs_check::check(&json!({"fs": "write", "path": path, "text": ""}), &self.rules())?;
         if !req.at.user {
             return Err(format!("{path:?}: only a path under user://"));
         }
-        write_atomic(&self.place(path, &req.at)?, bytes).map_err(|e| req.io_error("write", false, &e.to_string()))
+        self.place(path, &req.at)
     }
 
     /// Is this a `write` of the whole picture that goes ahead?

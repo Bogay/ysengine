@@ -255,23 +255,7 @@ impl Child_ {
         if out.is_empty() || rel.is_absolute() || out.contains(':') || rel.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
             return Err(format!("movie: out must be a relative path inside the game's folder, not {out:?}"));
         }
-        let mut path = self.dir.join(rel);
-        let mut shown = out.to_string();
-        let video = path.extension().and_then(|e| e.to_str()).is_some_and(|e| !e.eq_ignore_ascii_case("gif"));
-        if video && !crate::movie::has_ffmpeg() {
-            // No ffmpeg: PNG frames (and audio.wav) in a folder of that name.
-            path = path.with_extension("");
-            shown = Path::new(out).with_extension("").to_string_lossy().into_owned();
-        }
-        // Never over a movie already there (the editor numbers its movies
-        // from 1 again each session): name-2.mp4, name-3.mp4, ...
-        if path.exists() {
-            let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-            let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-            let free = (2u32..).map(|n| path.with_file_name(format!("{stem}-{n}{ext}"))).find(|p| !p.exists()).expect("a free name");
-            shown = Path::new(&shown).with_file_name(free.file_name().unwrap_or_default()).to_string_lossy().into_owned();
-            path = free;
-        }
+        let (path, shown) = crate::movie::free_place(self.dir.join(rel), out);
         let num = |k: &str| req.get(k).and_then(Value::as_f64);
         let opts = crate::movie::Opts { from: num("from"), to: num("to"), fps: num("fps"), scale: num("scale") };
         let mute = req.get("mute").and_then(Value::as_bool).unwrap_or(false);
@@ -297,7 +281,7 @@ impl Child_ {
                 }
                 let mut h = crate::Headless::with_game(game, take.into(), 1.0)?;
                 let st = status.clone();
-                crate::movie::run(&mut h, &path, &opts, true, mute, &mut |k| {
+                crate::movie::run(&mut h, &path, &opts, true, mute, &mut |k, _| {
                     if let Ok(mut v) = st.lock() {
                         v["frames"] = json!(k);
                     }
