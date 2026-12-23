@@ -1,6 +1,6 @@
 !ys-0
 
-# The quick-match package (docs/plugins/quick-match.md), the game's half: a
+# The quick-match plugin (docs/plugins/quick-match.md), the game's half: a
 # "quick match" button. It asks a gay-server app (examples/server/quick-match;
 # server/ here is its half) for a place in the queue, asks again every few
 # seconds, and sits in the relay room the server names. When the room fills,

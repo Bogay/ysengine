@@ -1,10 +1,10 @@
 !ys-0
 # ---- vrm: VRM avatars ----
-# An optional package (docs/plugins/vrm.md). A VRM file is a glTF file (a
+# An optional plugin (docs/plugins/vrm.md). A VRM file is a glTF file (a
 # .glb: save it as assets/<name>.glb) with an extension that says which node
 # is which humanoid bone, which morph targets make each expression, how the
 # materials are toon shaded (MToon) and which bones swing (spring bones).
-# The engine draws it as any glTF mesh; this package reads the extension
+# The engine draws it as any glTF mesh; this plugin reads the extension
 # from a mesh pick with "gltf" true and turns it into draw command keys:
 #   init:    effects: vrm-pick("shibu")
 #   update:  answer =: get-in(input ["picks" "shibu"])
@@ -69,7 +69,7 @@ defn- vrm-impl-morph(gltf m k):
 defn- vrm-impl-v0-vec(v dflt):
   =>: if(v vector(get(v "x" 0) get(v "y" 0) (0 - get(v "z" 0))) dflt)
 
-# sRGB to linear (VRM 0.x colours are sRGB, the toon package's linear).
+# sRGB to linear (VRM 0.x colours are sRGB, the toon plugin's linear).
 defn- vrm-impl-linear(c):
   =>: mapv(\(det-pow(max(_ 0) 2.2)) take(3 c))
 
@@ -363,7 +363,7 @@ defn vrm-retarget(avatar moves opts=nil):
 
 # ---- toon looks
 
-# toon-mesh (the toon package) for an avatar: each material's look from
+# toon-mesh (the toon plugin) for an avatar: each material's look from
 # its MToon settings, its outline where the file gives one, and the face
 # rounded about the head. opts as toon-mesh's: the draw's own keys, and
 # "parts" {material look} to change a look (merged over the file's);

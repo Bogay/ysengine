@@ -1,5 +1,5 @@
 # ---- hex: hexagonal grids (coordinates, distance, lines, rings, pixels) ----
-# An optional package (docs/plugins/hex.md). A hex is plain data: its axial
+# An optional plugin (docs/plugins/hex.md). A hex is plain data: its axial
 # coordinates [q r], two whole numbers. The third cube coordinate is
 # s = -q - r, so it is never stored; hex-cube gives it when wanted.
 #   hex-distance([0 0] [2 -1])                 2

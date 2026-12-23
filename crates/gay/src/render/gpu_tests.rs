@@ -163,7 +163,7 @@ fn shader_capped_loop_and_noise() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The sdf package draws a shape where its CPU distance says it is:
+/// The sdf plugin draws a shape where its CPU distance says it is:
 /// every pixel 2 pixels inside is filled, every one 2 outside is not.
 /// Between them the shapes use every op, and each is drawn a second time
 /// with other numbers through the same shader.

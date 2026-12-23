@@ -214,7 +214,7 @@ defn settings-update(s ui):
     ui-clicked?(ui "reset"): assoc(s "volume" 0.8 "speed" 3)
     else: s
 
-# ---- credits: the credits package's view ----
+# ---- credits: the credits plugin's view ----
 
 # The game's own credit, listed before the engine's notices.
 game-credits =:: [{"name": "Outfit font", "license": "OFL-1.1", "text": "The Outfit font, by the Outfit Project Authors, under the SIL Open Font License 1.1 (assets/outfit-OFL.txt)."}]

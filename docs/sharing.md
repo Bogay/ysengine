@@ -115,7 +115,7 @@ fit, or the server doesn't do ranges, the package is downloaded whole. The shelf
 answers ranges. See [Game packages](prelude/http.md#game-packages).
 
 A launcher finds games on a shelf: a `shelf.json` in [gay-shelf/1](shelf-format.md), which any
-web server can serve. The gay-server [shelf package](plugins/shelf.md) (the app
+web server can serve. The gay-server [shelf plugin](plugins/shelf.md) (the app
 `examples/server/cart-shelf`) keeps uploaded game packages and cartridges and serves one. The
 editor's cartridge tool publishes the open game there with **Publish game** (or
 `{cmd: game-publish, server: https://..., category: game}`): it packs the game as `gay bundle --out`

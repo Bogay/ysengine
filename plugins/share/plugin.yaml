@@ -1,4 +1,4 @@
-# An optional package (docs/plugins/share.md): clips and bug reports sent from
+# An optional plugin (docs/plugins/share.md): clips and bug reports sent from
 # inside a game to a Discord webhook, or through a relay. The top-level files are
 # the game's (config `requires: [share]`), server/ and migrations/ are the
 # gay-server app's (app.yaml `requires: [rate-limit, share]`).

@@ -1,14 +1,14 @@
 !ys-0
 
 # ---- world-update: updating other people's worlds while they play ----
-# An optional package (docs/plugins/world-update.md). A hub that hosts
+# An optional plugin (docs/plugins/world-update.md). A hub that hosts
 # signed worlds (host-open-pack) keeps them up to date with it: it reads
 # each world's release statement (http "as" "release"), decides by its
 # policy whether to update, asks the player when the policy says so,
 # downloads the new version, tries it beside the one that plays, hands
 # the old state over, shows the new one and confirms it. Anything that
 # fails leaves the old version playing. The engine keeps the rules no hub
-# can break (same signer, versions only go up, the sandbox); this package
+# can break (same signer, versions only go up, the sandbox); this plugin
 # is the policy, which a hub may change.
 #
 # Hub side, its state under s.wu:
@@ -51,7 +51,7 @@ defn wu-older?(a b):
     (pa.1 && pb.1): compare(pa.1 pb.1) < 0
     else: boolean(pa.1 && not(pb.1))
 
-# ---- the package's state
+# ---- the plugin's state
 
 WU-DEFAULTS =::
   every: 600       # seconds of play between two looks at a statement
@@ -60,7 +60,7 @@ WU-DEFAULTS =::
   shared: []       # shared-state keys every world may write
   own: []          # signers (DIDs) whose worlds update at once, unasked
 
-# A new package state, with opts over WU-DEFAULTS, and the worlds a saved
+# A new plugin state, with opts over WU-DEFAULTS, and the worlds a saved
 # one kept (wu-kept).
 defn wu-new(opts={} kept={}):
   =>: hash-map("opts" merge(WU-DEFAULTS opts) "t" 0 "worlds" kept "events" [])

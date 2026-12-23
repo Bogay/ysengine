@@ -2,7 +2,7 @@
 # A built-in plugin (docs/plugins/chunk.md). A big world is a grid of
 # chunks keyed [cx cz]; the game makes the ones near the player and drops
 # the ones far behind, a little each update so the frame rate holds. This
-# package says which: the game keeps its chunks in a map and does the
+# plugin says which: the game keeps its chunks in a map and does the
 # making and dropping itself.
 #   here =: chunk-key(x z 16)                     the chunk under x, z
 #   st =: chunk-step(s.chunks here {"radius" 4} make-chunk)

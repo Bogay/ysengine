@@ -1,4 +1,4 @@
-# An optional package (docs/plugins/template.md): a game turns it on with
+# An optional plugin (docs/plugins/template.md): a game turns it on with
 # `requires: [template]`, a gay-server app with app.yaml `requires: [template]`.
 name: template
 version: "0.1.0"

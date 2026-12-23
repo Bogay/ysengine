@@ -1,4 +1,4 @@
-# A gay-server package (docs/plugins/email.md): an app turns it on with
+# A gay-server plugin (docs/plugins/email.md): an app turns it on with
 # app.yaml `requires: [email]`.
 name: email
 version: "0.1.0"

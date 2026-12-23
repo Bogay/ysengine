@@ -1,5 +1,5 @@
 //! Yarn Spinner's own test plans (crates/gay-yarn/tests/yarn-spinner, MIT),
-//! played through the yarn package's runner: each script is compiled by the
+//! played through the yarn plugin's runner: each script is compiled by the
 //! yarn native plugin and run by `dlg-start`, `dlg-step` and `dlg-choose`
 //! the way Yarn Spinner's test harness runs it, and what the dialogue shows
 //! (lines, options, commands) must be what the plan says.

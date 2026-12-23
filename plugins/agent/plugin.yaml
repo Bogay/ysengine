@@ -1,4 +1,4 @@
-# An optional package (docs/plugins/agent.md): a game's own tools for the agents that play it.
+# An optional plugin (docs/plugins/agent.md): a game's own tools for the agents that play it.
 name: agent
 version: "0.1.0"
 engine: "0.6"

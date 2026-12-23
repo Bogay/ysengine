@@ -2,7 +2,7 @@
 
 # Orchard 1.0.0: a world of Waypost's (examples/games/waypost) that comes
 # from someone else. It is signed by orchard.example and downloaded as a
-# game package; Waypost keeps it up to date with the world-update package
+# game package; Waypost keeps it up to date with the world-update plugin
 # (docs/plugins/world-update.md). worlds/orchard-2 is its next version.
 # Space picks an apple; the third one goes in the bag ({"take" "apple"}).
 

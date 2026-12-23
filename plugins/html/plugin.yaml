@@ -1,4 +1,4 @@
-# An optional package (docs/plugins/html.md): a game turns it on with
+# An optional plugin (docs/plugins/html.md): a game turns it on with
 # `requires: [html]`, a gay-server app with app.yaml `requires: [html]`.
 name: html
 version: "0.1.0"

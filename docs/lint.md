@@ -18,7 +18,7 @@ Each line reads `examples/games/pong/main.ys:12:5: error unknown-name: unknown n
 column, the level, the rule and the message. It checks a game's `main.ys`, `src/*.ys` and
 `plugins/<name>/*.ys`. A gay-server app (a folder with `app.yaml`) is checked as
 `gay-server lint` checks it ([server.md](server.md#lint)): its program, against the server
-prelude and the packages `app.yaml` requires.
+prelude and the plugins `app.yaml` requires.
 
 `run`, `test` and `shot` print what the `correctness` rules find (and the `shadow` warnings) when
 they load a game. The check runs on its own thread beside the load, so the game starts
@@ -131,8 +131,8 @@ A rule's level is, first match wins: `-D`/`-W`/`-A` on the command line (a rule,
 the `paths` entry for the file, `rules`, `groups`, and the rule's default. `*` in a path pattern
 matches any characters, `/` too. Names lint.yaml gets wrong are reported as `lint-config` problems
 on `lint.yaml`, and the rest of the file still applies. A name with a `/` in it
-(`my-game/no-debug-draw`, `some-package/rule`) is taken as a custom rule's (see below) and not
-checked, so a game can also set levels for rules its packages define. Options (`max`) go under the
+(`my-game/no-debug-draw`, `some-plugin/rule`) is taken as a custom rule's (see below) and not
+checked, so a game can also set levels for rules its plugins define. Options (`max`) go under the
 top-level `rules` only.
 
 ## Custom rules
@@ -143,7 +143,7 @@ of [ast-grep](https://ast-grep.github.io/) and Semgrep rules. They run wherever 
 
 ```yaml
 custom:
-  - id: my-game/no-raw-draw          # namespaced: game-or-package/rule
+  - id: my-game/no-raw-draw          # namespaced: game-or-plugin/rule
     group: engine                    # sets its default level (suspicious when left out)
     level: error                     # optional: its own default level
     message: draw $IMG with sprite-at so it sorts by layer
@@ -215,17 +215,17 @@ lint-as:
 The forms it can name: `defn`, `defn-`, `def`, `fn`, `let`, `when`, `do`, `loop`, `for` and
 `doseq`. Those forms themselves can't be renamed (`let: do` is refused).
 
-### Rules that come with a package
+### Rules that come with a plugin
 
-A package (a game's `plugins/<name>/`, a built-in plugin the game requires, or one from
+A plugin (a game's `plugins/<name>/`, a built-in plugin the game requires, or one from
 `gay pkg`) can carry its own `lint.yaml`, with `custom` and `lint-as`, and `lint/*.ys` rule
-functions. They apply to every game that uses the package. Its rules are named after it
-(`id: no-burst` in the `fx` package is `fx/no-burst`, and an id of another package's prefix is
+functions. They apply to every game that uses the plugin. Its rules are named after it
+(`id: no-burst` in the `fx` plugin is `fx/no-burst`, and an id of another plugin's prefix is
 refused), its rule functions run in a runtime of their own, and the game's own `lint.yaml` wins:
 the game sets their levels like any rule's (`rules: {fx/no-burst: off}`, `groups`, `paths`, `-D`), a
-game rule of the same id replaces the package's, and the game's `lint-as` comes before the
-package's. The browser's editor reads them too: a game's own plugins' from its folder, the built-in
-packages' from the engine's module.
+game rule of the same id replaces the plugin's, and the game's `lint-as` comes before the
+plugin's. The browser's editor reads them too: a game's own plugins' from its folder, the built-in
+plugins' from the engine's module.
 
 ### Rules that come with a native plugin
 

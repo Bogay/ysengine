@@ -215,7 +215,7 @@ pub const KEYS: &[Key] = &[
     key("vfx-quality", Type::Number, "0.2.0", "the share of cosmetic particles drawn, 0 to 1"),
     key("history", Type::Whole, "0.2.0", "states `run` keeps for time travel, 0 for none (600)"),
     key("performance-record", Type::Bool, UNRELEASED, "the game may read engine://performance.json, how it ran on this machine"),
-    key("assets", Type::Map, "0.2.0", "override: package files replaced by the game's (docs/plugins.md)"),
+    key("assets", Type::Map, "0.2.0", "override: plugin files replaced by the game's (docs/plugins.md)"),
     key("plugins", Type::Map, "0.2.0", "each plugin's settings, read with plugin-config (docs/plugins.md)"),
     // Not start-only: a fixed list on hot reload lets a refused game start.
     // needs_engine: an older engine ignores it and starts a game it can't run.

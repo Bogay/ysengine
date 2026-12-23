@@ -1,6 +1,6 @@
 !ys-0
 
-# The cloud-save package (docs/plugins/cloud-save.md): a game's save slots
+# The cloud-save plugin (docs/plugins/cloud-save.md): a game's save slots
 # kept on a server as well as on the machine, so progress follows the player
 # to another computer or the browser. The server is examples/server/cloud-saves, a
 # gay-server app. Loads into a game that asks for it (requires: [cloud-save]).
@@ -23,7 +23,7 @@
 
 # ---- starting
 
-# Start syncing: s with the package's state, asking the server for the
+# Start syncing: s with the plugin's state, asking the server for the
 # slots on the first cloud-save-step. opts:
 #   "url"          the server, e.g. "https://saves.example.com" (its host must
 #                  be in config's http list)
@@ -82,7 +82,7 @@ defn cloud-save-start(s env opts):
 
 # Save data to slot ("main" unless named) on this machine now, and to the
 # server once the slot has stayed unchanged for "settle" seconds. nil deletes
-# the slot, here and there. A slot the package doesn't sync is only saved here.
+# the slot, here and there. A slot the plugin doesn't sync is only saved here.
 defn cloud-save-game(s data slot="main"):
   c =: cloud-save-impl-c(s)
   c =: cloud-save-impl-fx(c hash-map("save" data "slot" slot))

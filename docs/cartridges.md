@@ -22,7 +22,7 @@ pack. What exists so far:
   `scene-spawn`, its names rewritten to the pack's addresses, and
   [`examples/games/cartshell`](games.md) is a console that lists cartridges from a
   server (`shelf.json`) and plays the one you pick.
-- **A shelf server**: the gay-server [shelf package](plugins/shelf.md) and
+- **A shelf server**: the gay-server [shelf plugin](plugins/shelf.md) and
   the app `examples/server/cart-shelf` (gay-server or Cloudflare Workers)
   keep uploaded cartridges and serve `shelf.json` for `cartshell`, with
   private shelves by code (a cartridge for one player).
@@ -31,7 +31,7 @@ pack. What exists so far:
   (`{cmd: game-publish}`) packs and uploads the whole game for launchers
   ([Game packages](sharing.md#game-packages)). A game can also
   `gay pkg add` a cartridge like any package
-  ([Package assets](plugins.md#package-assets)).
+  ([Plugin assets](plugins.md#plugin-assets)).
 
 ## What is in a cartridge
 
@@ -86,7 +86,7 @@ and the key:
 ```
 
 `allow-missing` packs anyway, with a warning. A `pack://` address is left as
-it is, with a warning that a game playing the cartridge needs that package.
+it is, with a warning that a game playing the cartridge needs that plugin.
 
 ## Packing one
 
@@ -96,7 +96,7 @@ scene: fill in **Title** (the scene's name when empty), **Author** and
 game folder and says how many files went in; **Save a copy...** then offers
 the file to save wherever you like. The file on disk is what is packed, so
 the panel says when the scene has unsaved changes. It works in the desktop
-editor (as the [Packages](editor.md#packages) tool does).
+editor (as the [Plugins](editor.md#plugins) tool does).
 
 From a shell or an agent, `{cmd: cart-pack}` does the same
 ([editor commands](editor.md#commands-for-agents-and-scripts)):
@@ -146,7 +146,7 @@ for a launcher) and plays the one you pick. Any web server with those files is a
 ## A shelf server
 
 `examples/server/cart-shelf` is a shelf on gay-server or Cloudflare Workers,
-built on the [shelf package](plugins/shelf.md): an account uploads
+built on the [shelf plugin](plugins/shelf.md): an account uploads
 cartridges with an API token, and games read the shelf with no account.
 
 ```bash
@@ -207,7 +207,7 @@ letter, name: letter-ann, private: true}]'`.
   "server" url "path" "/api/carts"}` POSTs a game file to a server with the
   token `gay pkg login` kept for it, and answers `{"uploaded" {"status" "ok"
   "body"}}`; it doesn't know what it sends either.
-- `plugins/shelf/` (a gay-server package): the shelf, on the server's
+- `plugins/shelf/` (a gay-server plugin): the shelf, on the server's
   generic `package-check` (which reads a `.gay`'s top-level YAML, such as
   `cart.yaml`).
 - `plugins/cart/` (built in, `requires: [cart]`): reads a loaded

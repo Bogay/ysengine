@@ -1,4 +1,4 @@
-**The world-update package.** A hub that hosts signed worlds keeps them up to date while the
+**The world-update plugin.** A hub that hosts signed worlds keeps them up to date while the
 player is in them (`requires: [world-update]`): it reads each world's release statement, asks the
 player once and again whenever a version wants more (http hosts, net, shared-state keys), lets a
 version apply by itself after 48 hours, honours pins and yanks, tries the new version beside the

@@ -1,4 +1,4 @@
-# Delve's made levels (4-6, from the procgen package): run with
+# Delve's made levels (4-6, from the procgen plugin): run with
 # `gay test examples/games/delve levels`.
 
 s0 =: test-init(7)

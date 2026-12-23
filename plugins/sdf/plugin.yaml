@@ -1,4 +1,4 @@
-# An optional package (docs/plugins/sdf.md): a game turns it on with
+# An optional plugin (docs/plugins/sdf.md): a game turns it on with
 # `requires: [sdf]`, or copies this folder into its plugins/.
 name: sdf
 version: "0.1.0"

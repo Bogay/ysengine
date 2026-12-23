@@ -1,5 +1,5 @@
 !ys-0
-# The template package: values, filters, escaping, blocks, partials, layouts,
+# The template plugin: values, filters, escaping, blocks, partials, layouts,
 # fragments, standalone lines and errors.
 
 r =: template-render

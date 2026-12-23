@@ -1,11 +1,11 @@
 # Level hub on gay-server
 
 A site where players share levels for a game, and the game fetches them: the
-example for the [auth package](../../../docs/plugins/auth.md) (accounts with a
+example for the [auth plugin](../../../docs/plugins/auth.md) (accounts with a
 password or GitHub, linking, API tokens, link codes), with
 [session](../../../docs/plugins/session.md) and
 [rate-limit](../../../docs/plugins/rate-limit.md) under it. Pages are
-server-rendered with the [html package](../../../docs/plugins/html.md); htmx
+server-rendered with the [html plugin](../../../docs/plugins/html.md); htmx
 posts the upload form when it loads, and every form works without it.
 
 ```bash

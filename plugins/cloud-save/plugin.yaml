@@ -1,4 +1,4 @@
-# An optional package (docs/plugins/cloud-save.md): a game's save slots kept
+# An optional plugin (docs/plugins/cloud-save.md): a game's save slots kept
 # on a server too (examples/server/cloud-saves, a gay-server app), so progress follows
 # the player to another device. A game turns it on with `requires: [cloud-save]`.
 name: cloud-save

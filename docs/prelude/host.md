@@ -294,7 +294,7 @@ defn update(s in):
   versions yet: `"trial"` is a viewport's, on the desktop.
 - What to tell a new version about the old one's state (`host-state`, then
   `host-send` once it opened) is up to the hub and the world. The
-  [world-update](../plugins/world-update.md) package does all of this, from reading the world's
+  [world-update](../plugins/world-update.md) plugin does all of this, from reading the world's
   release statement to keeping the new version, with a handover convention for the world.
 
 ### Slow and stuck games

@@ -699,7 +699,7 @@ defn sh-vertex-info(q typed fs):
 defn sh-info(q typed):
   =>: (try (sh-build (sh-form q) typed) (catch Exception e {"error" (or (ex-message e) (str e))}))
 
-# A fragment part alone (the sdf package builds shaders with it).
+# A fragment part alone (the sdf plugin builds shaders with it).
 defn shader-info(q): sh-info(q {})
 
 # Each shader's quoted parts, by name: {"fs" form "vs" form}.

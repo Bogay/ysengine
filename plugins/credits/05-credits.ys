@@ -1,6 +1,6 @@
 !ys-0
 
-# The credits package (docs/plugins/credits.md): a credits screen that lists
+# The credits plugin (docs/plugins/credits.md): a credits screen that lists
 # what the game ships with: the game's own credits, its packages that name a
 # licence, GAY Engine, the native plugins compiled in, and every third-party
 # crate and asset (engine://notices.yaml), each with its licence and full

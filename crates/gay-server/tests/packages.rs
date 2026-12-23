@@ -1,4 +1,4 @@
-//! The session and rate-limit packages over real HTTP, with cookies kept
+//! The session and rate-limit plugins over real HTTP, with cookies kept
 //! from one request to the next (plugins/session/test-app; its
 //! test/*.yaml checks what needs no cookie jar).
 

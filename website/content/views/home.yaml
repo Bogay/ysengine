@@ -84,7 +84,7 @@ extends layout:
           - h3: Batteries
           - p: >-
               About 1,600 prelude helpers (scenes, tweens, timers, input
-              actions, UI widgets, saves), Rapier physics, packages for hex
+              actions, UI widgets, saves), Rapier physics, plugins for hex
               grids, procgen, dialogue and SDF shapes, and native plugins for
               pathfinding, tables, Markdown and terminal UIs.
         - li:

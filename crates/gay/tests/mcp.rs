@@ -286,7 +286,7 @@ fn a_client_without_a_handshake_reads_only() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// A game with tools of its own (the `agent` package) and a skill.
+/// A game with tools of its own (the `agent` plugin) and a skill.
 const TOOLS: &str = "!ys-0
 defn config()::
   title: Lift

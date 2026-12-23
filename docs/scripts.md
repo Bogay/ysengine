@@ -46,9 +46,9 @@ An ask must be a line's whole value: `str('x' ask(..))` is an error when the blo
 compiles. A function that asks (with its own `asks:` block) is called like any other:
 `data =: load-level(p)` waits for its asks.
 
-## Using built-in packages
+## Using built-in plugins
 
-A script loads the [built-in packages](server.md) a server app can `requires:` when it names
+A script loads the [built-in plugins](server.md) a server app can `requires:` when it names
 them in a `requires` of its own, on one line:
 
 ```yaml
@@ -61,14 +61,14 @@ defn main(name):
   say: html-string(hash-map('p' str('Hello, ' name)))
 ```
 
-- The packages load before any of the script's code, each after the ones it requires (`html`
+- The plugins load before any of the script's code, each after the ones it requires (`html`
   brings `template`). The native plugins (`md-page`, `md-parse`, `table`, ...) are always
   there and need no line.
 - The line starts with `requires =::` at the left edge, with the whole list in brackets after
   it. A name gay-server doesn't have stops the script with an error that lists the names it has.
-- `gay lint` and `gay lsp` read the same line, so they know the packages' functions.
+- `gay lint` and `gay lsp` read the same line, so they know the plugins' functions.
 - [webdriver](plugins/webdriver.md) is for scripts alone: it drives a real browser.
-- Packages that keep data (`auth`, `session`, `rate-limit`, `registry`, `shelf`) ask for the
+- Plugins that keep data (`auth`, `session`, `rate-limit`, `registry`, `shelf`) ask for the
   database, which scripts don't have: use them in a server app.
 
 ## Arguments, environment, output
@@ -235,7 +235,7 @@ with one, and a `problem` when it could not do the request. The requests are the
   longer `"timeout"`. The page needs the browser's wasm packages (`scripts/build-web.sh`, or a
   release's).
 - A game the script spawned stops when the script ends. The
-  [webdriver](plugins/webdriver.md) package opens the page in a real browser and closes it again.
+  [webdriver](plugins/webdriver.md) plugin opens the page in a real browser and closes it again.
 
 ## Tests
 

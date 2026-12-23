@@ -1,4 +1,4 @@
-# An optional package (docs/plugins/hex.md): hexagonal grid helpers.
+# An optional plugin (docs/plugins/hex.md): hexagonal grid helpers.
 name: hex
 version: "1.1"
 engine: "0.6"

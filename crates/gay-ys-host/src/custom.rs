@@ -170,7 +170,7 @@ pub fn parse_for(list: &Json, problems: &mut Vec<String>, owner: Option<&str>) -
             if !id.contains('/') {
                 id = format!("{o}/{id}");
             } else if !id.starts_with(&format!("{o}/")) {
-                problems.push(format!("custom rule {id}: a package's rules are named {o}/..., so it is skipped"));
+                problems.push(format!("custom rule {id}: a plugin's rules are named {o}/..., so it is skipped"));
                 continue;
             }
         }

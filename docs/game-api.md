@@ -38,8 +38,8 @@ order](plugins.md#load-order)). `plugins()` and `plugin?(name)` say which a game
 (`plugin-config(name)`). The editor's own plugins (`editor/plugins/`) can add tools to it. `gay pkg
 add <game> <source>` installs a plugin from a git repository, an archive or a folder, pins it in
 `plugins.lock` and adds it to `requires:` ([Packages](plugins.md#packages)). A plugin's own art,
-sounds and data files are named by address, `pack://<plugin>/<path>` ([Package
-assets](plugins.md#package-assets)). A plugin can also be a WebAssembly module, built from Rust or
+sounds and data files are named by address, `pack://<plugin>/<path>` ([Plugin
+assets](plugins.md#plugin-assets)). A plugin can also be a WebAssembly module, built from Rust or
 another language, whose functions YS calls (`kind: wasm`, [WebAssembly
 plugins](plugins.md#webassembly-plugins)). See [plugins.md](plugins.md).
 
@@ -116,7 +116,7 @@ defn config()::
   memory-limit: 1024 # optional: MB the game may use before it stops with an error (ysc)
   default-locale: en # optional: the language of lang/*.yaml every key has (docs/prelude/lang.md)
   plugins: {trail: {length: 16}} # optional: each plugin's settings, read with plugin-config (docs/plugins.md)
-  assets: {override: {pack://ui/blue: my-blue}}  # optional: package files replaced by the game's own (docs/plugins.md)
+  assets: {override: {pack://ui/blue: my-blue}}  # optional: plugin files replaced by the game's own (docs/plugins.md)
   vfx-quality: 1     # optional: the share of cosmetic particles drawn, 0 to 1 (docs/prelude/particle-file.md#quality)
   history: 600       # optional: states `run` keeps for F2 time travel, 0 for none (docs/performance.md#time-travel-history)
   performance-record: true # optional: the game may read engine://performance.json, how it ran on the player's machine (docs/performance.md#a-record-from-a-player)
@@ -221,7 +221,7 @@ that has it, so it can place windows. A window move, resize, focus change or clo
 turn-based game. The window data is part of the recorded input, so replays and online play
 see the same windows; `shot` opens no other windows (its input has no `windows`).
 `examples/games/portholes` shows one small world through three windows, with the
-[windows](plugins/windows.md) package's helpers.
+[windows](plugins/windows.md) plugin's helpers.
 
 In a browser each window is a popup when the browser lets the page open one (most do only
 just after a click or key, so open windows from an update that reads a press), and otherwise a

@@ -1,6 +1,6 @@
 # template: text templates
 
-An optional package, not part of the prelude: fill text with data using `{{ }}` tags.
+An optional plugin, not part of the prelude: fill text with data using `{{ }}` tags.
 It works for any text, such as HTML pages, emails, config files, save names or a
 dialogue line. It is plain YS in [`plugins/template/`](../../plugins/template/) and
 runs the same in games and in [gay-server](../server.md) apps. That makes it the base
@@ -27,7 +27,7 @@ In a gay-server app, name it in `app.yaml`:
 requires: [template]
 ```
 
-To change the package, copy `plugins/template/` into your game's `plugins/template/`;
+To change the plugin, copy `plugins/template/` into your game's `plugins/template/`;
 the game's own copy wins. Every name starts with `template-`.
 
 ## Rendering
@@ -49,7 +49,7 @@ template is a plain map, so it can go in a game's state.
 
 | Key | What it does |
 |---|---|
-| `"escape"` | `fn(text)` that every `{{ value }}` goes through. By default nothing is escaped, since a template can make any kind of text. For HTML, pass an HTML escaper, such as the [html](html.md) package's `html-escape` (its `html-render` passes it for you) |
+| `"escape"` | `fn(text)` that every `{{ value }}` goes through. By default nothing is escaped, since a template can make any kind of text. For HTML, pass an HTML escaper, such as the [html](html.md) plugin's `html-escape` (its `html-render` passes it for you) |
 | `"partials"` | `{name template}` for `{{> name}}` and `{{#extends name}}` |
 | `"filters"` | `{name fn(value & args)}`, added to the built-in filters |
 | `"functions"` | `{name fn(args body)}` for [`{{#call name}}`](#calling-a-function) |
@@ -174,7 +174,7 @@ template-render("{{#call shout n=3}}Hi {{name}}{{/call}}" {"name" "Ann"} opts)  
 Arguments are `k=v` values, as for a partial. `{{#arg k}}Hi {{name}}{{/arg}}` directly inside the call
 gives one as text, and `{{#arg k name | upper}}{{/arg}}` one as an expression with filters. The body's
 values are escaped as usual, but the arguments and the text the function returns are not, so a
-function that makes HTML escapes its arguments itself. The [html](html.md) package's
+function that makes HTML escapes its arguments itself. The [html](html.md) plugin's
 components do that.
 
 ### Lines and blank space
@@ -206,7 +206,7 @@ defn view(name data): template-render(get(views name) data {"escape" esc "partia
 defn home(req): html(view("home" {"who" get(req.query "who" "reader")}))
 ```
 
-The [html](html.md) package writes the same pages as YAML data, Pug-style, and escapes
+The [html](html.md) plugin writes the same pages as YAML data, Pug-style, and escapes
 values by default, and gay-server has htmx helpers (docs/server.md, "htmx"). Not built
 yet, for later server-rendered UI work: forms (reading and refilling
 fields, errors per field), CSRF tokens, and a views convention (a `views/` folder

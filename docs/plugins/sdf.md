@@ -1,6 +1,6 @@
 # sdf: 2D shapes as signed distance fields
 
-An optional package, not part of the prelude: smooth 2D shapes kept as plain data,
+An optional plugin, not part of the prelude: smooth 2D shapes kept as plain data,
 drawn by a shader made for them and measured on the CPU with the same data. A
 signed distance field gives, for any point, how far it is from a shape's edge:
 negative inside, positive outside. That makes shapes that melt into each other,
@@ -105,7 +105,7 @@ pixels first.
 
 ## In your own shaders
 
-The package's shader helpers work in any `defshader` of a game that requires it:
+The plugin's shader helpers work in any `defshader` of a game that requires it:
 `sdf-circle(p r)`, `sdf-box(p half-size)`, `sdf-segment(p a b)`,
 `sdf-triangle(p a b c)`, `sdf-turn(p angle)`, `sdf-smin(a b k)`, `sdf-smax(a b k)`
 and `sdf-shade(d color line line-color glow)`, which colours a distance the way

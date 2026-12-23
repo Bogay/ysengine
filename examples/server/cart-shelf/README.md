@@ -1,7 +1,7 @@
 # examples/server/cart-shelf
 
 A shelf of game packages and [cartridges](../../../docs/cartridges.md) for launchers and shell games
-([docs/plugins/shelf.md](../../../docs/plugins/shelf.md)): the shelf package's
+([docs/plugins/shelf.md](../../../docs/plugins/shelf.md)): the shelf plugin's
 routes, plus a way to get an API token. `examples/games/cartshell` plays what it serves.
 
 ```bash

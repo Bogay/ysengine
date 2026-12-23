@@ -75,7 +75,7 @@ reverted =: ed-assets-field-edits(ed1 with-events(ed1 [{"id" "pf-revert" "type" 
 shown =: ed-assets-show(t2 "stone" {"look" {"color" "#fff"}})
 shown-play =: ed-assets-show(assoc(t2 "mode" "play") "stone" {"look" {"color" "#fff"}})
 
-# Package sources: plugins/ lists ui and fx; ui's plugin.yaml exports buttons/**.
+# Plugin sources: plugins/ lists ui and fx; ui's plugin.yaml exports buttons/**.
 packs =:: {fs: {as-packs: {entries: [{name: fx, dir: true, size: 0}, {name: ui, dir: true, size: 0}, {name: note.txt, dir: false, size: 3}]}}}
 p1 =: test-step(t2 packs)
 pinfo-fx =: map(\(get(_ "path")) fs-of(test-effects(t2 packs) "read"))
@@ -92,7 +92,7 @@ pids =: mapv(\(get(_ "id")) ed-assets-items(pst))
 all-ids =: mapv(\(get(_ "id")) ed-assets-items(assoc(pst "internal" true)))
 pdrop =: ed-assets-drop(q3 with-events(q3 [{"id" "as-drop" "type" "drop" "value" {"from" "as-grid" "items" ["image:pack://ui/buttons/blue"] "x" mid.0 "y" mid.1}}]) lay).0
 blue =: ed-entity(pdrop.scene ed-doc(pdrop) "blue")
-# Refresh keeps the package picked and lists it again; a package gone from plugins/ is unpicked.
+# Refresh keeps the plugin picked and lists it again; a plugin gone from plugins/ is unpicked.
 refreshed =: ed-assets-edits(q3 with-events(q3 [{"id" "as-refresh" "type" "click"}]) {} lay)
 gone =: test-step(q3 {"fs" {"as-packs" {"entries" [{"name" "fx" "dir" true "size" 0}]}}})
 
@@ -150,7 +150,7 @@ b3 =: test-step(assoc(picked-hex.0 "ui" b1.ui) {})
   expect("and the scene" contains?(get(first(shown) "scenes") "level") true)
   expect("play mode sends a live edit" get-in(first(shown-play) ["edit" "prefabs" "stone"]) {"look" {"color" "#fff"}})
   expect("it lists assets/ and plugins/ when it opens" map(\(get(_ "path")) fs-of(asked "list")) ["assets" "plugins"])
-  expect("the packages are its folders" get(ed-tool-state(p1) "packs") ["fx" "ui"])
+  expect("the plugins are its folders" get(ed-tool-state(p1) "packs") ["fx" "ui"])
   expect("and their manifests are read" pinfo-fx ["plugins/fx/plugin.yaml" "plugins/ui/plugin.yaml"])
   expect("the picker names them with versions" contains?(texts(p2) "Game (assets/)") true)
   expect("picking one lists its assets/" map(\(get(_ "path")) fs-of(picked-ui.1 "list")) ["plugins/ui/assets"])
@@ -161,9 +161,9 @@ b3 =: test-step(assoc(picked-hex.0 "ui" b1.ui) {})
   expect("thumbnails come through the game's packages" get(ed-assets-item(pst "image:pack://ui/buttons/blue") "image") host-asset(GAME "pack://ui/buttons/blue"))
   expect("labels are file names" get(ed-assets-item(pst "image:pack://ui/buttons/blue") "label") "blue")
   expect("their atlases are read from the package" map(\(get(_ "path")) fs-of(test-effects(q2 sub) "read")) ["plugins/ui/assets/buttons/blue.atlas.json"])
-  expect("a dropped package file uses its address" get(blue "look") {"sprite" "pack://ui/buttons/blue" "pivot" [0.5 0.5]})
-  expect("refresh lists the package again" [get(ed-tool-state(refreshed.0) "source") map(\(get(_ "path")) fs-of(refreshed.1 "list"))] ["ui" ["assets" "plugins" "plugins/ui/assets"]])
-  expect("a package that went away is unpicked" get(ed-tool-state(gone) "source") nil)
+  expect("a dropped plugin file uses its address" get(blue "look") {"sprite" "pack://ui/buttons/blue" "pivot" [0.5 0.5]})
+  expect("refresh lists the plugin again" [get(ed-tool-state(refreshed.0) "source") map(\(get(_ "path")) fs-of(refreshed.1 "list"))] ["ui" ["assets" "plugins" "plugins/ui/assets"]])
+  expect("a plugin that went away is unpicked" get(ed-tool-state(gone) "source") nil)
   expect("it reads the built-in plugins once" map(\(get(_ "path")) fs-of(asked "read")) ["engine://packages.yaml"])
   expect("the picker lists plugins, then required built-ins, then the rest" ed-assets-sources(b1 ed-tool-state(b1)) ["fx" "ui" "sdf" "hex"])
   expect("a built-in plugin's files need no listing" fs-of(picked-sdf.1 "list") [])

@@ -297,7 +297,7 @@ pub fn is_external(link: &str) -> bool {
 }
 
 /// The values of the `href` and `src` attributes in HTML, with the five
-/// entities the html package and md-page write decoded. Only inside tags:
+/// entities the html plugin and md-page write decoded. Only inside tags:
 /// `href="x"` in a page's text (code showing HTML, where `<` is `&lt;`) is
 /// not a link.
 pub fn links(html: &str) -> Vec<String> {

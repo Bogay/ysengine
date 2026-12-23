@@ -1,6 +1,6 @@
 # anim-graph: animation state machines as data
 
-An optional package, not part of the prelude: a file in `animations/` says which clip
+An optional plugin, not part of the prelude: a file in `animations/` says which clip
 plays in which state and when the state changes, and changes crossfade without ever
 snapping. It works the same for glTF clips on meshes, [timeline](../prelude/timeline.md)
 clips and sprite frame clips. It is plain YS in

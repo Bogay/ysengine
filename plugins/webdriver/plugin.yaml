@@ -1,4 +1,4 @@
-# A package for `gay script` (docs/plugins/webdriver.md): a script turns it on
+# A plugin for `gay script` (docs/plugins/webdriver.md): a script turns it on
 # with `requires =:: [webdriver]`.
 name: webdriver
 version: "0.1.0"

@@ -1,6 +1,6 @@
 # toon: cel-shaded 3D models
 
-An optional package, not part of the prelude: shaders that draw 3D meshes the
+An optional plugin, not part of the prelude: shaders that draw 3D meshes the
 way anime-style games do, and a helper that draws a model with them. It is plain YS in
 [`plugins/toon/`](../../plugins/toon/), built on mesh `defshader`s
 ([docs/drawing.md](../drawing.md#shaders-on-meshes)): they read the scene's sun

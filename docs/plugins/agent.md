@@ -1,7 +1,7 @@
 # agent: a game's own tools for agents
 
-An optional package for games that AI agents play through [`gay mcp`](../mcp.md). An agent can press
-keys in every game, but walking across a map takes it many calls. With this package the game offers
+An optional plugin for games that AI agents play through [`gay mcp`](../mcp.md). An agent can press
+keys in every game, but walking across a map takes it many calls. With this plugin the game offers
 bigger tools of its own (walk to a cell, build this, start level 3), next to those of `gay mcp`. It is
 plain YS in [`plugins/agent/`](../../plugins/agent/). `examples/games/delve` shows it.
 
@@ -90,7 +90,7 @@ A tool with a mistake is left out, and the agent is told why.
 
 ## In the browser
 
-The package loads there and does nothing: no agent can call a game on a page. The same goes for a
+The plugin loads there and does nothing: no agent can call a game on a page. The same goes for a
 bundled game, whose players' machines run no `gay mcp`.
 
 ## Limits

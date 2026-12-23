@@ -10,7 +10,7 @@
 #   defn view(s): avg-view(s)               background, characters, text box, menus
 # Or draw it yourself: avg-suspend(s) is what the story waits on, and
 # avg-advance, avg-choose, avg-provide and avg-go answer it.
-# Modes: a waiting stage command the package doesn't draw (#stage("dice",
+# Modes: a waiting stage command the plugin doesn't draw (#stage("dice",
 # wait: true)) stops the story with avg-status "mode"; the game runs its
 # own screen for avg-mode(s) and hands the results to avg-finish, which go
 # to the story's next #await-input(s).
@@ -199,7 +199,7 @@ defn avg-impl-arrive(s r):
   stage =: reduce(\(avg-impl-stage-cmd(_1 _2 t get(a "meta"))) get(a "stage") cmds)
   last =: if((get(sus "kind") == "line") sus get(a "last-line"))
   a1 =: merge(a hash-map("last-line" last "state" get(r "state") "suspend" sus "stage" stage "status" get(sus "kind") "since" t "shown" 0 "hold" 0 "paused" 0 "sel" 0 "warnings" get(r "warnings" [])))
-  # The stage commands the package doesn't draw go to the game as events
+  # The stage commands the plugin doesn't draw go to the game as events
   # "avg.<kind>" (events-run), e.g. "avg.music" for #stage("music", ...).
   own =: set(["bg" "show" "hide" "move" "pose" "anim"])
   s1 =: reduce(\(emit(_1 str("avg." get(_2 "kind")) hash-map("args" get(_2 "args") "with" get(_2 "with")))) assoc(s "avg" a1) remove(\(contains?(own get(_ "kind"))) cmds))
@@ -209,7 +209,7 @@ defn avg-impl-arrive(s r):
     (kind == "input"): avg-impl-input(s1)
     else: s1
 
-# A waiting stage command: an animation the package plays and waits out,
+# A waiting stage command: an animation the plugin plays and waits out,
 # or a mode the game runs.
 defn avg-impl-wait(s sus):
   if (get(sus "mode") == "anim"):

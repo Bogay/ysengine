@@ -1,4 +1,4 @@
-# Sign in with GitHub: the smallest site on the auth package, to try GitHub
+# Sign in with GitHub: the smallest site on the auth plugin, to try GitHub
 # OAuth for real (README.md). The project website deploys it as the Worker
 # gay-github-sign-in.
 requires: [auth, html]

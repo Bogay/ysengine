@@ -32,12 +32,12 @@ Tests read some docs, so keep them in step with the code:
 Pages in `docs/` follow one shape and one voice. Match this when you write or change a page.
 
 **Page shape**
-- Title: `# Topic` in sentence case (`# Sharing a game`). A page about one prelude module, package
-  or plugin is `# name: what it does` (`# hex: hexagonal grids`), with its source linked in the
+- Title: `# Topic` in sentence case (`# Sharing a game`). A page about one prelude module or
+  plugin is `# name: what it does` (`# hex: hexagonal grids`), with its source linked in the
   first paragraph (``[`plugins/hex/`](../../plugins/hex/)``), not in the title.
 - First paragraph: what it is for and when a game wants it, in two or three sentences. Then a
   short example that works, before any reference.
-- A package or plugin page then says how to turn it on in `## Using it` (`requires: [name]`).
+- A plugin page then says how to turn it on in `## Using it` (`requires: [name]`).
 - Then task sections (`## Saving a slot`), then the reference. Name a
   section by what the reader does or gets, not by kind (`## Picking a mesh`, not `## Notes`).
 - These sections keep one name everywhere: `## Using it` (first), and last, in this order,
@@ -82,11 +82,11 @@ A change a game author could notice gets a file in `changelog.d/` (`<name>.<kind
 
 ## Code rules
 
-- Keep the engine core thin. A new feature goes in a YS package or a plugin (docs/plugins.md) when it
-  can; change the core only for what those can't do.
-- A new plugin or package goes in the engine when more than one kind of game can use it, or it reads
+- Keep the engine core thin. A new feature goes in a plugin (docs/plugins.md) when it
+  can; change the core only for what a plugin can't do.
+- A new plugin goes in the engine when more than one kind of game can use it, or it reads
   a format or talks to a service; one game's rules stay in that game's own `plugins/` in
-  gay-engine-examples (CONTRIBUTING.md, "Where a new plugin or package goes").
+  gay-engine-examples (CONTRIBUTING.md, "Where a new plugin goes").
 - Before each minor release, and after a big refactor merges (a crate split, a replaced subsystem),
   review code quality: duplicate helpers, stale comments, oversized files, inconsistent patterns.
   Fix what it finds in small pull requests before the release is prepared (CONTRIBUTING.md,

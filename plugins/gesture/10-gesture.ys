@@ -1,7 +1,7 @@
 !ys-0
 
 # ---- gesture: name the shape of a drawn stroke ----
-# An optional package (docs/plugins/gesture.md). A stroke is a list of [x y]
+# An optional plugin (docs/plugins/gesture.md). A stroke is a list of [x y]
 # points, as the mouse or a finger drew it (screen pixels, y down). The
 # recogniser is Protractor (Yang Li, CHI 2010): resample the stroke to
 # GESTURE-POINTS evenly spaced points, centre them, scale to unit length and

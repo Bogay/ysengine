@@ -1,6 +1,6 @@
 //! Yarn-compatible dialogue, a native plugin (#317): `.yarn` scripts, as
 //! written for [Yarn Spinner](https://yarnspinner.dev), parsed and
-//! type-checked into plain data that the `yarn` package's YS runner plays.
+//! type-checked into plain data that the `yarn` plugin's YS runner plays.
 //!
 //! ```yaml
 //! prog =: yarn-compile(env.dialogue)        # {name text} -> the program, or an error
@@ -106,7 +106,7 @@ static FUNCTIONS: &[NativeFunction] = &[
         name: "yarn-compile",
         args: "files",
         min_args: 1,
-        doc: "Yarn scripts ({name text}, or one text) parsed and type-checked into the program the yarn package's dlg- functions play; an error names the file and line.",
+        doc: "Yarn scripts ({name text}, or one text) parsed and type-checked into the program the yarn plugin's dlg- functions play; an error names the file and line.",
         f: yarn_compile,
     },
     NativeFunction {
@@ -138,7 +138,7 @@ impl NativePlugin for Yarn {
     }
 
     fn description(&self) -> &'static str {
-        "Yarn-compatible dialogue: .yarn scripts compiled into data for the yarn package's runner (yarn-compile, yarn-line, yarn-command)."
+        "Yarn-compatible dialogue: .yarn scripts compiled into data for the yarn plugin's runner (yarn-compile, yarn-line, yarn-command)."
     }
 
     fn version(&self) -> Option<&'static str> {

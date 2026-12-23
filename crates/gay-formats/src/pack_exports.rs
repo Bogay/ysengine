@@ -43,7 +43,7 @@ pub fn exports_of(file: &str, v: Option<&Value>) -> Result<Option<Vec<String>>, 
     let Some(a) = crate::plugin_manifest::key::<Vec<String>>(file, "exports", v)? else { return Ok(None) };
     for s in &a {
         if s.is_empty() || s.starts_with('/') || s.contains(['\\', ':']) || s.split('/').any(|c| c.is_empty() || c == "." || c == "..") {
-            return Err(format!("{file}: exports: {} should be a path in the package, like buttons/** or click", json!(s)));
+            return Err(format!("{file}: exports: {} should be a path in the plugin, like buttons/** or click", json!(s)));
         }
     }
     Ok(Some(a))
@@ -161,7 +161,7 @@ pub fn warnings(files: &[(String, String)], exports: &[(String, Vec<String>)]) -
                 continue;
             }
             out.push(format!(
-                "{file}: {SCHEME}{pack}/{path} is internal to the package {pack} (not in its plugin.yaml exports:): \
+                "{file}: {SCHEME}{pack}/{path} is internal to the plugin {pack} (not in its plugin.yaml exports:): \
                  it may move or go in any update"
             ));
             seen.push((pack, path));
@@ -297,7 +297,7 @@ mod tests {
         assert_eq!(exports_of("f", None).unwrap(), None);
         assert_eq!(exports_of("f", Some(&json!(["buttons/**", "click"]))).unwrap(), Some(vec!["buttons/**".into(), "click".into()]));
         assert!(exports_of("f", Some(&json!("x"))).unwrap_err().contains("exports: invalid type: text \"x\", expected a list, like [a, b]"));
-        assert!(exports_of("f", Some(&json!(["../x"]))).unwrap_err().contains("a path in the package"));
+        assert!(exports_of("f", Some(&json!(["../x"]))).unwrap_err().contains("a path in the plugin"));
         assert!(exports_of("f", Some(&json!([3]))).is_err());
         let ex = vec!["buttons/**".to_string(), "prefabs/button".to_string()];
         assert!(exported(&ex, "buttons/blue"));
@@ -323,6 +323,6 @@ mod tests {
         ];
         let w = warnings(&files, &[("ui".to_string(), vec!["buttons/**".to_string()])]);
         assert_eq!(w.len(), 1, "{w:?}");
-        assert!(w[0].starts_with("main.ys: pack://ui/secret is internal to the package ui"), "{w:?}");
+        assert!(w[0].starts_with("main.ys: pack://ui/secret is internal to the plugin ui"), "{w:?}");
     }
 }

@@ -1,8 +1,8 @@
 !ys-0
 
-# The share package's way through a relay (docs/plugins/share.md): begin, the
+# The share plugin's way through a relay (docs/plugins/share.md): begin, the
 # files, finish, each an http effect. What is under way is a map r in the
-# package's state; the relay itself is in server/.
+# plugin's state; the relay itself is in server/.
 
 # Send meta and files ({"name" "size" "file" "private"}) to the relay at the
 # address at, with key for the ids of its requests. was: what is left of the

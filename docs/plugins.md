@@ -180,7 +180,7 @@ description: A fading trail of points, such as the mouse's path.
 license: MIT         # optional, for packages: an SPDX licence id
 license_file: LICENSE   # optional: the file in the folder with its licence and notice text
 repository: https://github.com/someone/gay-trail   # optional: where it lives
-renamed: {old/path: new/path}   # optional: files the package moved (below)
+renamed: {old/path: new/path}   # optional: files the plugin moved (below)
 exports: [buttons/**, click]    # optional: its public files (below); without it, all are
 override: true       # optional: a fetched plugin that stands in for the built-in of its name
 prefix: trail        # optional: what its public names start with (Names, above); a list for more
@@ -462,7 +462,7 @@ update trail anyway? [y/N]
 
 Without a terminal (CI, a script) it skips that package with an error instead (the others still
 update, and the command fails at the end): give `--accept` to take what it
-asks for. The editor's Packages tool shows what it asks for and has **Accept what updates ask**
+asks for. The editor's Plugins tool shows what it asks for and has **Accept what updates ask**
 for the same (its `{"fs" "pkg" "op" "update"}` request takes `"accept" true`).
 The new side is the fetched files' own `plugin.yaml`, inside their hash and signature, not what a
 registry's index says. The old side is the installed one, which `pkg update` won't replace when
@@ -581,7 +581,7 @@ pack can never run anything. A `kind: ys` plugin may carry assets too; only an
 asset pack promises it has no code.
 
 Games use a pack's files by address, `pack://<name>/<path>` (see
-[Package assets](#package-assets)).
+[Plugin assets](#plugin-assets)).
 
 A [cartridge](cartridges.md) is an asset pack too: one scene and what it uses,
 packed by the editor's cartridge plugin, with a `cart.yaml` naming the
@@ -619,9 +619,9 @@ description), top-level `NN-name.ys` files, and `tests/` and a README beside
 them (subfolders don't load). Keep its public names prefixed with its name.
 Copied into a game's `plugins/`, it works there too.
 
-## Package assets
+## Plugin assets
 
-A plugin or built-in plugin can carry art, sounds, fonts and data files,
+A plugin can carry art, sounds, fonts and data files,
 laid out as a game's are:
 
 ```text
@@ -635,7 +635,7 @@ plugins/kenney-ui/
 ```
 
 Anything that takes an asset name takes a **pack address**,
-`pack://<package>/<path>`, which reads `<path>` from that package's folder
+`pack://<plugin>/<path>`, which reads `<path>` from that plugin's folder
 with the usual rules for the kind: a sprite `pack://kenney-ui/buttons/blue`
 is `assets/buttons/blue.png` (and its `.atlas.json`), a sound
 `pack://kenney-ui/click` tries `.wav`, `.ogg` and `.mp3`. That covers
@@ -649,31 +649,31 @@ images, config's `icon`, tile sheets and particle sprites. In code,
   pack://kenney-ui/button` uses it. The game's own `prefabs/button.yaml` stays
   `button`, so nothing clashes.
 - **String tables** (`lang/<locale>.yaml`) go under the game's: the game's
-  keys win. Start a package's keys with its name (`kenney-ui.ok`).
+  keys win. Start a plugin's keys with its name (`kenney-ui.ok`).
 - **Fonts** at the top of its `assets/` are measured for `text-width` as
-  `pack://<package>/<stem>`. In the browser, list them in config's `fonts:`
+  `pack://<plugin>/<stem>`. In the browser, list them in config's `fonts:`
   as for the game's own.
-- Inside a package, files name each other by full address
+- Inside a plugin, files name each other by full address
   (`sprite: pack://kenney-ui/buttons/blue` in its prefab).
-- **`exports:`** in `plugin.yaml` lists the package's public files as globs
+- **`exports:`** in `plugin.yaml` lists the plugin's public files as globs
   over paths without extensions (`buttons/**`, `click`, `prefabs/button`; `*`
   is part of a name, `**` any folders). Without it every file is public. It
   isn't enforced when the game runs; the editor's Assets tab shows only
   exported files unless its **internal** toggle is on.
 - The editor's Code tool and the [LSP](lsp.md) complete `pack://` addresses
-  from the game's packages (only what each `exports:`).
-- A package is the game's `plugins/<name>/`, or a built-in plugin the game
-  `requires:`. An address naming any other package is an error that says
+  from the game's plugins (only what each `exports:`).
+- The plugin is the game's `plugins/<name>/`, or a built-in plugin the game
+  `requires:`. An address naming any other plugin is an error that says
   which, and how to add it. A built-in plugin's files are found next to the
   game (where `bundle` puts them), next to the engine binary, or in the
   engine's source tree.
 - It works the same in the browser, in hosted games (`host-asset("edit"
   "pack://kenney-ui/blue")`) and in `bundle` and `bundle --web`, which ship
-  the packages' files. `pack` can't be a hosted game's id.
+  the plugins' files. `pack` can't be a hosted game's id.
 
-### Overriding a package's files
+### Overriding a plugin's files
 
-To change one of a package's files, don't edit the package (`pkg verify`
+To change one of a plugin's files, don't edit the plugin (`pkg verify`
 would call it changed, and `pkg update` would stop): map its address to the
 game's own file in `config()`, like a JS import map:
 
@@ -682,33 +682,33 @@ defn config()::
   assets:
     override:
       pack://kenney-ui/buttons/blue: blue-recoloured   # the game's assets/blue-recoloured.png
-      pack://kenney-ui/click: pack://other-sfx/tick    # or another package's file
+      pack://kenney-ui/click: pack://other-sfx/tick    # or another plugin's file
       pack://kenney-ui/button: my-button               # a data file: the game's prefabs/my-button.yaml
 ```
 
-- Every use of the address reads the replacement, also from the package's
+- Every use of the address reads the replacement, also from the plugin's
   own files (its prefab's `sprite: pack://kenney-ui/buttons/blue`). An image
   brings its `.atlas.json` from the replacement too; a sound, font or mesh
   is found with the usual endings.
 - A data file (scene, prefab, clip, tileset, particle or vfx file) under the
   address is the replacement's when the game has a file of that kind by that
-  name; otherwise the package's stays. So a sprite and a prefab of the same
+  name; otherwise the plugin's stays. So a sprite and a prefab of the same
   address can be replaced on their own.
 - One step only: a replacement that is itself overridden isn't looked up
   again.
 - An entry that isn't a `pack://` address, a replacement that isn't a plain
-  name or an address, and an address of a package the game doesn't have each
+  name or an address, and an address of a plugin the game doesn't have each
   give a warning when the game loads.
-- The editor's Assets tool does this for you: **Override** on a package's
-  file copies it into the game's `assets/<package>/` and adds the entry
+- The editor's Assets tool does this for you: **Override** on a plugin's
+  file copies it into the game's `assets/<plugin>/` and adds the entry
   ([editor](editor.md)).
 
-### Moving a package's files: `renamed:`
+### Moving a plugin's files: `renamed:`
 
-A package's addresses are its public API: a game that names
+A plugin's addresses are its public API: a game that names
 `pack://kenney-ui/buttons/blue` breaks when the file moves. Moving or
 deleting one is a breaking change (a new major version), unless the
-package's `plugin.yaml` says where it went:
+plugin's `plugin.yaml` says where it went:
 
 ```yaml
 renamed:
@@ -721,7 +721,7 @@ data file (prefab, scene, ...) moved this way is in `env` under both
 addresses. The game's own override of the old address (above) comes first,
 and its override of the new address applies to the old one too.
 
-`gay pkg update <game> --fix-addresses` (naming packages or not)
+`gay pkg update <game> --fix-addresses` (naming plugins or not)
 updates them and then writes the new addresses into the game's own files
 (main.ys, and the `.ys` and `.yaml` files in `src/` and the data folders),
 printing each changed line as a diff:
@@ -734,8 +734,8 @@ printing each changed line as a diff:
 +sprite: pack://kenney-ui/ui/buttons/blue
 ```
 
-It goes by the installed package's `renamed:`, so it also works on a
-package that is already up to date. An ending such as `.png` is kept, and
+It goes by the installed plugin's `renamed:`, so it also works on a
+plugin that is already up to date. An ending such as `.png` is kept, and
 nothing else in the files changes; commit first to have the old text to
 compare with.
 
@@ -745,7 +745,7 @@ the game with an error, since no file is the latest.
 
 ### Public and internal files: `exports:`
 
-A package can say which of its files are its public API; the rest are
+A plugin can say which of its files are its public API; the rest are
 internal, and it may move them in any version without a `renamed:` entry:
 
 ```yaml
@@ -760,19 +760,19 @@ start with a kind's folder (`assets/`, `prefabs/`, `scenes/`, ...). Without
 `exports:` every file is public.
 
 This is checked, not enforced: the engine still loads an internal file when
-asked, since a package's own prefabs and code name its files the same way a
+asked, since a plugin's own prefabs and code name its files the same way a
 game does. Instead, loading the game and `gay pkg verify` warn about
 each internal address the game's own files name (its code, scenes, prefabs
 and other data, and the override map in `config()`):
 
 ```text
-warning: prefabs/door.yaml: pack://kenney-ui/secret is internal to the package kenney-ui (not in its plugin.yaml exports:): it may move or go in any update
+warning: prefabs/door.yaml: pack://kenney-ui/secret is internal to the plugin kenney-ui (not in its plugin.yaml exports:): it may move or go in any update
 ```
 
 Overriding an internal file is allowed, with the same warning: it's the way
-to patch a package without forking it, and the lock pins the version.
+to patch a plugin without forking it, and the lock pins the version.
 
-An old path in the package's `renamed:` doesn't count as internal: it gets
+An old path in the plugin's `renamed:` doesn't count as internal: it gets
 the renamed warning instead, which names the new address.
 
 ## Settings
@@ -889,7 +889,7 @@ Test editor plugins like the rest of the editor: `editor/tests/ruler.ys`,
 run with `gay test editor ruler`.
 
 An editor plugin's own assets don't load yet; a game plugin's do (see
-[Package assets](#package-assets)).
+[Plugin assets](#plugin-assets)).
 
 `examples/games/sparks/plugins/trail/` is the example game plugin: a library with a
 manifest and settings, which the game uses for the mouse's trail.
@@ -1238,7 +1238,7 @@ engine -> {"close":"f"}
   inside it) or a bare name on PATH (`python3`, `node`); a path outside the
   folder is an error.
 - Only the game's own `plugins/` run programs. `pkg add` copies one like any
-  package (nothing is installed or built), and a bundle carries it.
+  plugin (nothing is installed or built), and a bundle carries it.
 - In the browser, a process source answers `{"ok" false "error" "source tail
   runs a program, which only the desktop engine does (not the browser)"}`.
 - Sandboxing is future work: a process source can do what its program can.
@@ -1325,7 +1325,7 @@ of its crates is left unused there.
 - An engine and its browser module built this way have the plugins everywhere:
   `requires:`, the editor's completion and lint rules, and `gay bundle
   --web`, which copies the module built last. A stock engine still stops a game
-  that `requires:` one with *unknown capability or package*.
+  that `requires:` one with *unknown capability or plugin*.
 
 Native plugins are compiled in, not loaded at run time. For code a game ships
 itself, without building an engine, write a [WebAssembly plugin](#webassembly-plugins).

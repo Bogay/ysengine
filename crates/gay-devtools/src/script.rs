@@ -801,7 +801,7 @@ defn main(dir):
         let _ = std::fs::remove_dir_all(&d);
     }
 
-    /// The webdriver package's own test file passes: every function, with
+    /// The webdriver plugin's own test file passes: every function, with
     /// the driver's answers scripted (plugins/webdriver/script/).
     #[test]
     fn the_webdriver_package_drives_a_browser() {

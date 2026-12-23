@@ -1,5 +1,5 @@
 !ys-0
-# Override in game (src/53-assets-override.ys): copy a package's file into
+# Override in game (src/53-assets-override.ys): copy a plugin's file into
 # the game and map its address there in config()'s assets: override:.
 
 main-text =: "!ys-0\n\ndefn config()::\n  title: Hop\n  width: 320\n\ndefn init(env):: {}\n"
@@ -50,10 +50,10 @@ texts =: \(set(keep(\(get(_ "text")) flatten(test-view(_)))))
   expect("a new address goes first in the map" ed-assets-add-override(with-map "pack://ui/x" "ui/x").0 WANT-NEW)
   expect("a one-line assets is left alone" [put-ov(flow-text).0 clojure::string/includes?(put-ov(flow-text).1 "pack://ui/buttons/blue")] [nil true])
   expect("so is a config() written as code" [put-ov(code-text).0 clojure::string/includes?(put-ov(code-text).1 "defn config()")] [nil true])
-  expect("the plan copies the file and its atlas under assets/<package>/" plan {"addr" "pack://ui/buttons/blue" "target" "ui/buttons/blue" "files" [["plugins/ui/assets/buttons/blue.png" "assets/ui/buttons/blue.png"] ["plugins/ui/assets/buttons/blue.atlas.json" "assets/ui/buttons/blue.atlas.json"]]})
+  expect("the plan copies the file and its atlas under assets/<plugin>/" plan {"addr" "pack://ui/buttons/blue" "target" "ui/buttons/blue" "files" [["plugins/ui/assets/buttons/blue.png" "assets/ui/buttons/blue.png"] ["plugins/ui/assets/buttons/blue.atlas.json" "assets/ui/buttons/blue.atlas.json"]]})
   expect("a sound is one file" get(ed-assets-override-plan(ed-tool-state(choose("sound:pack://ui/buttons/click"))) "files") [["plugins/ui/assets/buttons/click.ogg" "assets/ui/buttons/click.ogg"]])
   expect("nothing to override in the game's own files" ed-assets-override-plan(dissoc(ed-tool-state(blue) "source")) nil)
-  expect("the package's files show Override" contains?(texts(blue) "Override") true)
+  expect("the plugin's files show Override" contains?(texts(blue) "Override") true)
   expect("Override copies and reads main.ys" mapv(\(vector(get(_ "fs") get(_ "path") get(_ "to"))) click.1) [["copy" "plugins/ui/assets/buttons/blue.png" "assets/ui/buttons/blue.png"] ["copy" "plugins/ui/assets/buttons/blue.atlas.json" "assets/ui/buttons/blue.atlas.json"] ["read" "main.ys" nil]])
   expect("a copy that is there already is used; main.ys gets the entry" mapv(\(vector(get(_ "path") get(_ "text"))) answered.1) [["main.ys" put-ov(main-text).0]])
   expect("once written, the game restarts with it" [get(ed-tool-state(wrote.0) "override") some(\(get(_ "game") == "restart") wrote.1) wrote.0.msg] [nil true "pack://ui/buttons/blue now reads the game's assets/ui/buttons/blue - change that copy"])

@@ -1,5 +1,5 @@
 //! `pack://<pack>/<path>` addresses: a package's own assets and data files
-//! (docs/plugins.md, "Package assets"). A pack is a game's `plugins/<name>/`
+//! (docs/plugins.md, "Plugin assets"). A pack is a game's `plugins/<name>/`
 //! or a built-in `plugins/<name>/` the game asks for with `requires:`; its
 //! files are laid out like a game's (`assets/`, `prefabs/`, `lang/`, ...).
 //! `pack://kenney-ui/buttons/blue` as a sprite reads
@@ -84,7 +84,7 @@ pub fn folder(disk: &dyn Disk, game_dir: &Path, pack: &str) -> Result<PathBuf, S
         return builtin_folder(game_dir, pack)
             .ok_or_else(|| format!("{SCHEME}{pack}/: the built-in plugin's files aren't next to the engine (no plugins/{pack}/ folder)"));
     }
-    Err(format!("{SCHEME}{pack}/: the game has no package {pack:?} (add it with `gay pkg add`, into plugins/{pack}/)"))
+    Err(format!("{SCHEME}{pack}/: the game has no plugin {pack:?} (add it with `gay pkg add`, into plugins/{pack}/)"))
 }
 
 /// Where a built-in plugin's files (not its code, which is in the binary)
@@ -132,7 +132,7 @@ fn warn_renamed(old: &str, new_file: &str) {
         return;
     }
     seen.push(old.to_string());
-    let pack = split(old).map(|(p, _)| p).unwrap_or("its package");
+    let pack = split(old).map(|(p, _)| p).unwrap_or("its plugin");
     crate::note!("warning: {old} was renamed in {pack}'s plugin.yaml (renamed:): reading {new_file}; use the new address");
 }
 
@@ -285,7 +285,7 @@ mod tests {
         assert_eq!(a.read("a.png").unwrap(), Some(b"own".to_vec()));
         assert_eq!(a.read("pack://ui/buttons/blue.png").unwrap(), Some(b"pack".to_vec()));
         let e = a.read("pack://nope/x.png").unwrap_err();
-        assert!(e.contains("no package \"nope\"") && e.contains("pkg add"), "{e}");
+        assert!(e.contains("no plugin \"nope\"") && e.contains("pkg add"), "{e}");
         assert!(a.read("pack://ui/../x.png").unwrap_err().contains("pack://<package>/<path>"));
         // hex is built in: the game has to ask for it.
         let e = a.read("pack://hex/x.png").unwrap_err();

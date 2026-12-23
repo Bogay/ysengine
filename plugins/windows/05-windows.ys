@@ -1,7 +1,7 @@
 !ys-0
 
 # ---- windows: helpers for games with several windows ----
-# An optional package (docs/plugins/windows.md). The engine gives a game
+# An optional plugin (docs/plugins/windows.md). The engine gives a game
 # that uses windows input.windows, input.monitors, input.window-moves and
 # input.mouse.window (docs/game-api.md, "Windows"); these functions read
 # them and make the window effects. A box is [x y w h] in desktop pixels.

@@ -1,7 +1,7 @@
 # email-link: signing in with a link by e-mail
 
-A gay-server package (not for games): a visitor types an e-mail address, gets a link, and is signed
-in without a password. It adds a way into the accounts of the [auth](auth.md) package, beside
+A gay-server plugin (not for games): a visitor types an e-mail address, gets a link, and is signed
+in without a password. It adds a way into the accounts of the [auth](auth.md) plugin, beside
 passwords and GitHub. It is plain YS in [`plugins/email-link/`](../../plugins/email-link/), and
 works the same on gay-server and on Cloudflare Workers.
 

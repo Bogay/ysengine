@@ -57,16 +57,16 @@ Where things are:
 | `build/` | Build-script code shared by the engine, crates/gay-core and web/engine (prelude, notices, precompile) |
 | `docs/` | Guides; `docs/prelude/` has one page per prelude module |
 
-## Where a new plugin or package goes
+## Where a new plugin goes
 
-The engine keeps a plugin or package (`plugins/<name>/`, or a native crate; [docs/plugins.md](docs/plugins.md))
+The engine keeps a plugin (`plugins/<name>/`, or a native crate; [docs/plugins.md](docs/plugins.md))
 when several kinds of game can use it, or when it reads a file format or talks to a service.
 `structure` (bricks welded together that break under force) and `gesture` (recognising drawn
 strokes) are this kind: neither is tied to one game's design.
 
 A plugin whose rules make sense for one kind of play only goes in that game's own `plugins/`
 in [gay-engine-examples](https://github.com/Bogay/gay-engine-examples), because its rules
-follow that game's design. The planned `factory` package (belts and machines) is this kind.
+follow that game's design. The planned `factory` plugin (belts and machines) is this kind.
 
 - How many games use a plugin today is a hint, not the test. It moves into the engine when a
   second kind of game needs it.
@@ -253,7 +253,7 @@ Errors change type at the boundary where the reader changes. A `thiserror` error
 calls it. Do not turn a `String` back into a typed error.
 
 A message says what was asked and why it failed, and names the file, key or command:
-`exports: {p} should be a path in the package, like buttons/** or click`. Start with the
+`exports: {p} should be a path in the plugin, like buttons/** or click`. Start with the
 name of the thing (a file, key or command) or a lowercase phrase, with no full stop. Where a
 fix is short, give it. Input from a game, a save, a package or the network never panics:
 return the error, and use `unwrap` or `expect` only for what the code itself guarantees.

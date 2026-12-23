@@ -14,24 +14,24 @@
 # change at once; Save writes prefabs/<name>.yaml. "New from selected" makes
 # a prefab from the selected entity, which then uses it.
 #
-# Override (53-assets-override.ys) copies a package's file into the game
+# Override (53-assets-override.ys) copies a plugin's file into the game
 # and maps its address there.
 #
-# Files can also show a package's files (docs/plugins.md, "Package
+# Files can also show a plugin's files (docs/plugins.md, "Plugin
 # assets"): the source picker above the grid lists the game's plugins/,
 # then the built-in plugins (engine://packages.yaml): those the game's
 # config requires:, then the rest, which only say how to add them.
-# A package's files are read-only here, and dragging one in names it by its
-# pack:// address. A package with exports: in its plugin.yaml shows only
+# A plugin's files are read-only here, and dragging one in names it by its
+# pack:// address. A plugin with exports: in its plugin.yaml shows only
 # those, unless "internal" is on.
 #
 # The tool keeps in s.tools.assets: "tab" (0 files, 1 prefabs, 2 clips, 3 text), "files" (the
 # listing of assets/), "atlases" ({sheet regions}), "sel" (selected file
 # items), "prefab" and "draft" (the prefab being edited), "tags-draft",
-# "saving" ([name data] being written); for packages "packs" (the names in
+# "saving" ([name data] being written); for plugins "packs" (the names in
 # plugins/), "pack-info" ({name manifest}), "builtins" ({name manifest}
 # with "files" and "atlases", from engine://packages.yaml), "source" (the
-# package shown, nil for the game's own), "pfiles" ({name files}),
+# plugin shown, nil for the game's own), "pfiles" ({name files}),
 # "plisting" (listings asked for and not answered) and "internal".
 
 ED-ASSET-CELL =: 64
@@ -60,13 +60,13 @@ defn ed-assets-files-of(entries):
   files =: remove(\(get(_ "dir")) (entries || []))
   =>: vec(keep(\(when(ed-assets-kind(get(_ "name")) hash-map("name" get(_ "name") "kind" ed-assets-kind(get(_ "name")) "stem" ed-assets-stem(get(_ "name")) "path" str("assets/" get(_ "name"))))) files))
 
-# The files of one folder of package pack's assets/ (sub: "" or "ui/"),
+# The files of one folder of plugin pack's assets/ (sub: "" or "ui/"),
 # named by address: stem pack://<pack>/<sub><stem>.
 defn ed-assets-pack-files-of(pack sub entries):
   files =: remove(\(get(_ "dir")) (entries || []))
   =>: vec(keep(\(when(ed-assets-kind(get(_ "name")) hash-map("name" str(sub get(_ "name")) "kind" ed-assets-kind(get(_ "name")) "pack" pack "stem" str("pack://" pack "/" sub ed-assets-stem(get(_ "name"))) "path" str("plugins/" pack "/assets/" sub get(_ "name"))))) files))
 
-# ---- package sources
+# ---- plugin sources
 
 # A glob from exports: as a regex over a path without its extension: * is
 # any part of a name, ** any folders. A pattern for another kind's folder
@@ -85,7 +85,7 @@ defn ed-assets-glob-re(pat):
       q =: clojure::string/replace(q "\u0002" ".*")
       =>: re-pattern(str("^" q "$"))
 
-# Is the file (its path in the package's assets/, without extension) public
+# Is the file (its path in the plugin's assets/, without extension) public
 # under exports (nil: no exports:, all are)?
 defn ed-assets-exported?(exports rel):
   if (nil?(exports) || not(sequential?(exports))):
@@ -96,10 +96,10 @@ defn ed-assets-glob?(pat rel):
   re =: ed-assets-glob-re(str(pat))
   =>: boolean(re && re-matches(re rel))
 
-# The path of a package file item in its assets/, without its extension.
+# The path of a plugin file item in its assets/, without its extension.
 defn ed-assets-rel(f): subs(get(f "stem") (count(get(f "pack")) + 8))
 
-# A package's manifest: its plugin.yaml, from plugins/ or built in.
+# A plugin's manifest: its plugin.yaml, from plugins/ or built in.
 defn ed-assets-info(st p): get-in(st ["pack-info" p]) || get-in(st ["builtins" p])
 
 # Is p a built-in plugin (and not hidden by a plugins/ folder of that name)?
@@ -114,7 +114,7 @@ defn ed-assets-required(s):
 defn ed-assets-required?(s p): boolean(some(\(_ == p) ed-assets-required(s)))
 
 # What the source picker lists: the game's plugins, then the built-in
-# packages it requires, then the other built-in plugins.
+# plugins it requires, then the other built-in plugins.
 defn ed-assets-sources(s st):
   packs =: get(st "packs" [])
   bs =: remove(fn([b] some(\(_ == b) packs)) sort(keys(get(st "builtins" {}))))
@@ -128,7 +128,7 @@ defn ed-assets-unused-text(st p):
   files =: if((n == 0) "It has no files to show." str("It has " n if((n == 1) " file" " files") " to show."))
   =>: str("The game doesn't use " p ". To use its\nfiles, add it to config()." ED-ASSETS-REQUIRES p "]\n\n" files)
 
-# Where a package's assets are, for messages.
+# Where a plugin's assets are, for messages.
 defn ed-assets-pack-dir(st p):
   if ed-assets-builtin?(st p):
     then: str("the built-in " p "'s assets/")
@@ -143,7 +143,7 @@ defn ed-assets-builtin-files(st p):
 defn ed-assets-builtin-atlases(st p):
   =>: into({} map(\(vector(str("pack://" p "/" key(_)) val(_))) get(get-in(st ["builtins" p]) "atlases" {})))
 
-# The files the grid shows: the game's, or the chosen package's (its
+# The files the grid shows: the game's, or the chosen plugin's (its
 # exports only, unless "internal").
 defn ed-assets-source-files(st):
   p =: get(st "source")
@@ -154,7 +154,7 @@ defn ed-assets-source-files(st):
       =>: if(get(st "internal") all filterv(\(ed-assets-exported?(exports ed-assets-rel(_))) all))
     else: get(st "files" [])
 
-# What the source picker shows for each package: name, version, licence.
+# What the source picker shows for each plugin: name, version, licence.
 defn ed-assets-pack-label(st p):
   m =: ed-assets-info(st p)
   =>: str(p if(get(m "version") str(" " get(m "version")) "") if(ed-assets-builtin?(st p) " (built-in)" ""))
@@ -200,7 +200,7 @@ defn ed-assets-file-items(atlases f):
     (kind == "atlas"): vector()
     else: vector(hash-map("id" str(kind ":" stem) "label" ed-assets-short(stem) "kind" kind "stem" stem "file" get(f "name") "path" get(f "path") "draw" ed-assets-icon(kind stem) "size" ED-ASSET-CELL))
 
-# A thumbnail's label: a package file's name, not its whole address (the
+# A thumbnail's label: a plugin file's name, not its whole address (the
 # line under the grid shows that).
 defn ed-assets-short(stem): if(clojure::string/starts-with?(str(stem) "pack://") last(clojure::string/split(str(stem) /\// -1)) stem)
 
@@ -362,7 +362,7 @@ defn ed-assets-files-panel(ui s st r):
         =>: ui-button(ui "as-clip" vector((r.0 + 156) (y + 34) 50 26) "Clip" {"disabled" nil?(ed-fc-from-sel(st))})
   =>: ui-button(ui "as-refresh" vector(((r.0 + r.2) - 74) (y + 34) 74 26) "Refresh")
 
-# The source picker: the game's files or a package's, the package's name,
+# The source picker: the game's files or a plugin's, the plugin's name,
 # version and licence, and "internal" when it has exports:.
 defn ed-assets-source-row(ui s st r):
   packs =: ed-assets-sources(s st)
@@ -473,7 +473,7 @@ defn ed-assets-edits(s ui in lay):
   show =: if(changed ed-assets-show(s name get(st "draft")) [])
   =>: vector(s vec(concat(a.1 if(ask [fs-list("as-list" "assets") fs-list("as-packs" "plugins") fs-read("as-builtins" "engine://packages.yaml" "yaml")] []) src.1 fc.1 lt.1 fxe.1 d.1 n.1 pc.1 sv.1 sl.1 tr.1 ovc.1 ova.1 show)))
 
-# The source picker and the internal toggle. A package's assets/ is listed
+# The source picker and the internal toggle. A plugin's assets/ is listed
 # the first time it is picked. Returns [st effects].
 defn ed-assets-source-edits(s st ui):
   packs =: ed-assets-sources(s st)
@@ -579,8 +579,8 @@ defn ed-assets-answers(s in):
   s =: ed-tool-set(s st)
   =>: vector(ed-assets-on-saved(ed-assets-on-new(s in) in) reads)
 
-# The answers about packages: plugins/ listed (then each one's plugin.yaml
-# read), a manifest read, a folder of a package's assets/ listed (then its
+# The answers about plugins: plugins/ listed (then each one's plugin.yaml
+# read), a manifest read, a folder of a plugin's assets/ listed (then its
 # subfolders, and its atlases read). Returns [st effects].
 defn ed-assets-pack-answers(st in):
   fsa =: get(in "fs" {})
@@ -595,7 +595,7 @@ defn ed-assets-pack-answers(st in):
   lists =: filter(\(clojure::string/starts-with?(str(key(_)) "as-plist/")) fsa)
   =>: reduce(ed-assets-pack-listed vector(st fx) lists)
 
-# One listing of a package's folder: id as-plist/<pack>/<sub>.
+# One listing of a plugin's folder: id as-plist/<pack>/<sub>.
 defn ed-assets-pack-listed(acc a):
   st =: acc.0
   id =: key(a)

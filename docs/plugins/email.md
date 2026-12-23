@@ -1,6 +1,6 @@
 # email: sending e-mail from gay-server
 
-A gay-server package (not for games): sends an e-mail through a provider's HTTP API, or writes it
+A gay-server plugin (not for games): sends an e-mail through a provider's HTTP API, or writes it
 to the log while you develop. An app wants it for sign-in links ([email-link](email-link.md) builds
 on it), receipts or notices. It is plain YS in [`plugins/email/`](../../plugins/email/) over the
 server's `fetch` ask, so it works the same on gay-server and on Cloudflare Workers.

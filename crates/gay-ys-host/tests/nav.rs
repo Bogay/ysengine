@@ -1,6 +1,6 @@
 //! The pathfinding plugin (crates/gay-nav) against the YS it does in Rust:
 //! the prelude's tilemap-path, tilemap-flow and flow-step on square cells,
-//! and the hex package's hex-path and hex-reachable on hexes. Random grids,
+//! and the hex plugin's hex-path and hex-reachable on hexes. Random grids,
 //! the same answers.
 #![cfg(feature = "nav")]
 
@@ -8,7 +8,7 @@ use serde_json::{Value as Json, json};
 use gay_ys_host::Instance;
 use gay_ys_host::gay_ys::value::{Value, from_json, pr_str};
 
-/// A runtime with the plugin, the prelude and the hex package, plus a few
+/// A runtime with the plugin, the prelude and the hex plugin, plus a few
 /// helpers that call the YS versions the way the plugin is called.
 fn runtime() -> Instance {
     let mut i = Instance::new();

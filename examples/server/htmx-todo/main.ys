@@ -1,7 +1,7 @@
 !ys-0
 
 # A todo list with htmx (https://htmx.org): the page is HTML written as
-# YAML data (the html package), and each action answers with only the
+# YAML data (the html plugin), and each action answers with only the
 # HTML that changes. htmx swaps it in, so the page updates without a
 # reload, and without htmx the form still works.
 #

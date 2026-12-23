@@ -29,7 +29,7 @@ In this order:
 
 1. **The game's own credits**, from `opts` `"own"`: `[{"name" "license" "version" "text"}]`,
    such as the art and fonts the game uses.
-2. **The game's packages that name a licence** in their `plugin.yaml`
+2. **The game's plugins that name a licence** in their `plugin.yaml`
    (`license:`), with the text of their `license_file:`, which the view reads
    from `plugins/<name>/` ([docs/plugins.md](../plugins.md#the-manifest)).
 3. **GAY Engine** itself: its version, MIT, and its LICENSE.

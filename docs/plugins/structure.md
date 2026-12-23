@@ -1,6 +1,6 @@
 # structure: walls and towers that break apart
 
-An optional package, not part of the prelude: 3D structures built from box
+An optional plugin, not part of the prelude: 3D structures built from box
 bricks, each welded to its neighbours with a weld that breaks past a force
 ([joints that break](../prelude/physics.md#joints-that-break)). A hit, or the
 weight of what falls on it, snaps the welds it overloads, and what they held

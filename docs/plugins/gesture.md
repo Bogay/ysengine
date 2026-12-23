@@ -1,6 +1,6 @@
 # gesture: name the shape of a drawn stroke
 
-An optional package, not part of the prelude: it follows a stroke drawn with the
+An optional plugin, not part of the prelude: it follows a stroke drawn with the
 mouse or a finger and says which shape it is, for spells cast by drawing a sigil,
 swipes, or quick commands. It is plain YS in [`plugins/gesture/`](../../plugins/gesture/).
 `examples/games/sigils` shows it.

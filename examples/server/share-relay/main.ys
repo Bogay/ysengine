@@ -1,5 +1,5 @@
 !ys-0
-# Takes clips and bug reports from games with the share package
+# Takes clips and bug reports from games with the share plugin
 # (docs/plugins/share.md), keeps their files and tells a Discord channel, so
 # the games hold no webhook. README.md has the setup.
 #

@@ -32,7 +32,7 @@ SHELF-ROUTES =::
 SHELF-UPLOADS-A-DAY =: 50
 SHELF-LIST-MAX =: 200
 
-# The cart.yaml formats this package reads (the cart plugin's).
+# The cart.yaml formats this plugin reads (the cart plugin's).
 SHELF-FORMAT =: 1
 
 SHELF-CODE =: /^[0-9a-f]{16}$/

@@ -1,6 +1,6 @@
 !ys-0
 
-# The share package (docs/plugins/share.md): a key sends the last seconds as a
+# The share plugin (docs/plugins/share.md): a key sends the last seconds as a
 # video, another opens a window for a bug report with a screenshot, the log and
 # the run's input recording. Both go to Discord webhooks, whose addresses are
 # config servers given when the game starts. Loads into a game that asks for
@@ -43,7 +43,7 @@ share-impl-defaults =::
   lang: null
   theme: {}
 
-# Start sharing: s with the package's state. opts:
+# Start sharing: s with the plugin's state. opts:
 #   "name" "version"   the game's, for the messages
 #   "clips" "reports"  names of config servers: the webhooks clips and reports
 #                      go to. Without one, they stay in the player's folder

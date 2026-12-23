@@ -1,6 +1,6 @@
 # rate-limit: fixed-window limits for gay-server
 
-A gay-server package (not for games): limit how often an address, an account name or
+A gay-server plugin (not for games): limit how often an address, an account name or
 any other key may do something. It is plain YS in
 [`plugins/rate-limit/`](../../plugins/rate-limit/) over the server's `kv-add` ask, so
 every isolate, and every server sharing the database (or D1 on Workers), counts together.

@@ -36,8 +36,8 @@ cargo xtask check --full    # also debug-checked Rust tests, each crate built al
   says why. A line without a reason is a file waiting to be split: a small fix may raise
   its number by a few lines (say so in the PR), but a feature goes in a new file.
 - When the change adds a new file, put it where its neighbours by topic are, not at the
-  top of `crates/gay/src/` or `web/`; and keep new features out of the engine core when a YS package
-  or a plugin (`plugins/`, `crates/gay-*`) can carry them.
+  top of `crates/gay/src/` or `web/`; and keep new features out of the engine core when a
+  plugin (`plugins/`, `crates/gay-*`) can carry them.
 - Run it in the background (it takes 6 to 12 minutes, most of it `cargo test`) and keep
   working on step 3 while it runs.
 - Without `--full`, a change under `crates/`, `build/` or `editor/` still runs every game's tests,

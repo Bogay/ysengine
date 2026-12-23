@@ -1,6 +1,6 @@
 # auth: accounts for gay-server
 
-A gay-server package (not for games): accounts with a name and password, sign-in with GitHub or any
+A gay-server plugin (not for games): accounts with a name and password, sign-in with GitHub or any
 OpenID Connect provider, linking and unlinking, API tokens, and link codes that let a game sign in.
 It is plain YS in [`plugins/auth/`](../../plugins/auth/) on top of [session](session.md) and
 [rate-limit](rate-limit.md) (which `requires: [auth]` loads too), and it ships its own tables
@@ -193,7 +193,7 @@ targets with the built-in `oidc` provider and with one the test app adds.
 
 ## Sign in with a link by e-mail
 
-The [email-link](email-link.md) package mails one-use links that sign in to these accounts; an
+The [email-link](email-link.md) plugin mails one-use links that sign in to these accounts; an
 address is one more identity, with provider `email`.
 
 ## API tokens

@@ -1,7 +1,7 @@
 # A shelf of game packages and cartridges for launchers and shell games
 # (docs/shelf-format.md, docs/cartridges.md;
 # examples/server/cart-shelf/README.md): accounts and tokens from the auth
-# package, the routes from the shelf package, uploads as blobs.
+# plugin, the routes from the shelf plugin, uploads as blobs.
 requires: [shelf]
 db: .data/cart-shelf.sqlite
 blobs: .data/blobs

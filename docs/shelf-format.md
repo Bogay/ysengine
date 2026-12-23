@@ -2,7 +2,7 @@
 
 A shelf is a list of game packages and cartridges a launcher (or a shell game such as
 `examples/games/cartshell`) can browse, download and run: one JSON file, served from anywhere (the
-[shelf](plugins/shelf.md) gay-server package, a static file host, a server of your own). Any
+[shelf](plugins/shelf.md) gay-server plugin, a static file host, a server of your own). Any
 launcher can read any shelf in this format, so there is no central store: a player adds the shelf
 addresses they trust.
 

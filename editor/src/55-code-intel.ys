@@ -49,7 +49,7 @@ defn ed-ci-word-start(t cur):
   from =: max(0 (cur - 80))
   =>: cur - count(take-while(ed-ci-name-char? reverse(subs(t from cur))))
 
-# Where a package address that ends at index cur starts ('pack://ui/b'),
+# Where a plugin address that ends at index cur starts ('pack://ui/b'),
 # or nil: completion then offers the game's addresses.
 defn ed-ci-addr-start(t cur):
   from =: max(0 (cur - 200))

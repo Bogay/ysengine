@@ -1,4 +1,4 @@
-# A gay-server package (docs/plugins/shelf.md): a cartridge shelf. An app
+# A gay-server plugin (docs/plugins/shelf.md): a cartridge shelf. An app
 # turns it on with app.yaml `requires: [shelf]`, which loads auth (and
 # session, rate-limit).
 name: shelf

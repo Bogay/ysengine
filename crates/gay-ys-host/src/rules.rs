@@ -681,7 +681,7 @@ impl Config {
         self.all.get(id, group).unwrap_or(default)
     }
 
-    /// Add a package's lint.yaml (name's, already parsed): its `custom`
+    /// Add a plugin's lint.yaml (name's, already parsed): its `custom`
     /// rules (named `name/...`) and its `lint-as` (the game's own wins).
     /// Its levels are the game's to set, so other keys are said and left.
     pub fn add_package(&mut self, name: &str, file: &Json) {
@@ -701,11 +701,11 @@ impl Config {
                         }
                     }
                     "lint-as" => read_lint_as(v, &mut self.lint_as, &mut probs, true),
-                    other => probs.push(format!("{other}: a package's lint.yaml has only custom and lint-as (levels are the game's)")),
+                    other => probs.push(format!("{other}: a plugin's lint.yaml has only custom and lint-as (levels are the game's)")),
                 }
             }
         }
-        self.problems.extend(probs.into_iter().map(|p| format!("package {name}: {p}")));
+        self.problems.extend(probs.into_iter().map(|p| format!("plugin {name}: {p}")));
     }
 
     /// Add the native plugins' rules (gay-plugin `NativeRule`), as custom
@@ -869,7 +869,7 @@ mod tests {
         assert_eq!(c.lint_as.get("defsystem").map(String::as_str), Some("defn"), "the game's own");
         assert_eq!(c.lint_as.get("query").map(String::as_str), Some("for"));
         assert!(!c.lint_as.contains_key("defn"));
-        assert!(c.problems.iter().any(|p| p.starts_with("package ecs: lint-as.defn")), "{:?}", c.problems);
+        assert!(c.problems.iter().any(|p| p.starts_with("plugin ecs: lint-as.defn")), "{:?}", c.problems);
     }
 
     #[test]

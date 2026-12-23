@@ -1,7 +1,7 @@
 !ys-0
 
 # RAMPART: a fort of about 2,000 bricks and 6,000 welds (the structure
-# package), the physics stress game. Four round towers and the walls
+# plugin), the physics stress game. Four round towers and the walls
 # between them. Space hurls a boulder from the camera at the fort; welds it
 # overloads snap and what they held comes down. H opens a black hole over
 # the courtyard and T sets a tornado on the near wall (force fields, for 6
@@ -22,7 +22,7 @@ WALL =:: {cols: 6, rows: 10, brick: [0.9, 0.4, 0.5], break-force: 200}
 
 defn config()::
   title: Rampart
-  about: 'Physics stress game: a fort of about 2,000 welded bricks that breaks apart where boulders hit it (structure package).'
+  about: 'Physics stress game: a fort of about 2,000 welded bricks that breaks apart where boulders hit it (structure plugin).'
   width:: W
   height:: H
   tick-rate: 60

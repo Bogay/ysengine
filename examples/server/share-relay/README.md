@@ -1,8 +1,8 @@
 # A relay for clips and bug reports
 
-The server for the [share package](../../../docs/plugins/share.md#a-relay): it takes clips and bug
+The server for the [share plugin](../../../docs/plugins/share.md#a-relay): it takes clips and bug
 reports from games, checks them, keeps their files and tells Discord, GitHub or both. The games hold
-no webhook, so a public build can use it. The rules are in the package (`plugins/share/server/`); this
+no webhook, so a public build can use it. The rules are in the plugin (`plugins/share/server/`); this
 app names the games and the channels.
 
 ```bash
