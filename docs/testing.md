@@ -166,7 +166,7 @@ gay fuzz examples/games/ledge --time 300 --fuzz-seed 7
 
 ```text
 fuzz ledge: seed 1, fuzz-seed 7, keys left mouse-left right space
-FAIL  update(): main.ys:118:14: index 5 out of bounds  (update 214)
+FAIL  update(): main.ys:118:14: index 5 out of bounds  (update 96, shortened from 214)
       out/fuzz/ledge/update-main-ys-118-14-index-5-out-of-bou-a41c.jsonl
       replay: gay replay examples/games/ledge out/fuzz/ledge/update-main-ys-118-14-index-5-out-of-bou-a41c.jsonl
 fuzz ledge: 60 s, 412,000 updates, 1,930 runs, 1 problem
@@ -195,14 +195,16 @@ After each update the fuzzer looks for these problems:
 - The engine itself panicked.
 
 A problem is then played again from a freshly opened game. When it happens again it is a `FAIL`:
-its inputs up to the failing update are saved, as the answered inputs a `run --record` file
-holds, so `gay replay` shows it in a window and `gay shot --input` checks it in a script. The same
+its inputs up to the failing update are [shortened](#a-short-recording) and saved, as the
+answered inputs a `run --record` file holds, so `gay replay` shows it in a window and
+`gay shot --input` checks it in a script. The same
 error at another index or tick is the same problem and is saved once. A problem that does not
 happen again is a `warn`, saved as `<name>.differs.jsonl`.
 
 Two more things are a `warn` and not a failure: an infinite number in the state (a best time
-may start at infinity), and a state that ends a run over 1 MB and over four times its size after
-`init`.
+may start at infinity), and a state that keeps growing: it ends a run over 1 MB, over four times
+its size at the run's start, and half as big again as half way through the run. A world loaded
+once from a title screen grows the state once and is not warned about.
 
 Nothing the game does leaves the process while it is fuzzed: saves stay in memory, `fs` reads
 the game's folder but does not write, and `http`, `open`, notifications and sounds are not sent.
@@ -261,6 +263,36 @@ gay fuzz examples/games/ledge --input out/level3.jsonl
 The session uses the recording's seed and save slots. A problem found after it is saved with the
 recording's inputs in front, so it plays back from the start.
 
+### A short recording
+
+A run finds its problem after hundreds of updates of wandering, most of which have no part in
+it. Before a recording is saved, the fuzzer leaves out stretches of its inputs, halves first and
+then ever smaller ones down to single updates, and keeps each cut after which the same problem
+still shows. The input after a cut gets the presses and releases that fit what was held before
+it. The line says how far that went: `(update 96, shortened from 214)`.
+
+It works on one problem for `--shrink` seconds at most, which do not count against `--time`.
+`--shrink 0` saves the recording as it was found.
+
+### Output for a script
+
+With `--json` the output is one JSON object a line and no text:
+
+```text
+{"event":"start","game":"ledge","seed":1,"fuzz-seed":7,"keys":["left","mouse-left","right","space"],"guided":false}
+{"event":"problem","kind":"error","message":"update(): main.ys:118:14: index 5 out of bounds","update":96,"found-at":214,"file":"out/fuzz/ledge/update-main-ys-118-14-index-5-out-of-bou-a41c.jsonl","replay":"gay replay ..."}
+{"event":"end","seconds":60.2,"updates":412000,"runs":1930,"cells":1,"starts-dropped":0,"problems":1}
+```
+
+| Event | Keys |
+| --- | --- |
+| `start` | `game`, `seed`, `fuzz-seed`, `keys`, and `guided`: the game has a `fuzz-key`. |
+| `problem` | `kind` (`error`, `hang`, `memory`, `nan`, `fuzz-check` or `panic`), `message`, `update` (the recording's length), `found-at` (its length before shortening), `file`, `replay`. |
+| `warn` | `message`, and `file` and `update` for a problem that did not happen again. |
+| `end` | `seconds`, `updates`, `runs`, `cells`, `starts-dropped`, `problems`. |
+
+The exit code is 1 when a problem was found, as without `--json`.
+
 ### Options
 
 | Option | Default | Meaning |
@@ -275,6 +307,8 @@ recording's inputs in front, so it plays back from the start.
 | `--saves DIR` | none, or the recording's | Start with the save slots in DIR (`<slot>.json` files), as `shot --saves` does. |
 | `--out DIR` | `out/fuzz/<game>` | Where the recordings go. |
 | `--step-limit MS` | 1000 | An update that runs longer is a problem. The limit is wall-clock time, so a loaded machine needs a higher one. |
+| `--shrink SECONDS` | 30 | The longest one problem's recording is worked on to shorten it; 0 turns it off. |
+| `--json` | off | Print JSON lines instead of text. |
 
 ### What it does not do
 
