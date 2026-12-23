@@ -17,6 +17,7 @@ impl Gpu {
         if let Some(t) = &mut self.timer {
             t.begin(&self.device);
         }
+        self.trim_glyphs();
         self.in_frame = true;
         self.layer_next = 0;
         let mut problems = if self.draw_format != self.format {
@@ -414,6 +415,7 @@ impl Gpu {
     /// frame, or a headless run saves no picture of it), so a `feedback`
     /// canvas misses none.
     pub fn advance_canvases<'v, N: crate::node::Node<'v>>(&mut self, logical: (u32, u32), view: impl IntoIterator<Item = N>) {
+        self.trim_glyphs();
         self.in_frame = true;
         self.layer_next = 0;
         let (hosted, linear) = (self.hosted.clone(), self.linear);

@@ -123,6 +123,7 @@ impl Gpu {
             })
             .collect();
         self.textures.truncate(GLYPH_TEXTURE as usize + 1);
+        self.glyphs.pages.truncate(1);
         self.by_name.clear();
         self.canvases.clear();
         self.spare_slots.clear();

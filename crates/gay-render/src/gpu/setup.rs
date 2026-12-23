@@ -323,7 +323,7 @@ impl Gpu {
         let n = GLYPH_ATLAS;
         let (id, tex) = gpu.make_texture(n, n, &vec![0; (n * n * 4) as usize], wgpu::TextureUsages::COPY_DST);
         debug_assert_eq!(id, GLYPH_TEXTURE);
-        gpu.glyphs.texture = Some(tex);
+        gpu.glyphs.pages.push((id, tex));
         Ok((gpu, adapter))
     }
 }
