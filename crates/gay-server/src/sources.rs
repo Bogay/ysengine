@@ -55,6 +55,8 @@ pub struct Env {
     files: Vec<(String, PathBuf)>,
     /// The names that are secrets.
     secret: Vec<String>,
+    /// The secrets the app holds as opaque values (`opaque: true`).
+    opaque: Vec<String>,
     nonce: &'static str,
     now: Mutex<Now>,
 }
@@ -139,8 +141,17 @@ impl Env {
             values.insert(n.clone(), value);
         }
         let secret = secrets.to_vec();
-        let table = Arc::new(table(nonce, &secret, &values));
-        Ok(Env { files, secret, nonce, now: Mutex::new(Now { values, secrets: table, read: Instant::now(), failed: Vec::new() }) })
+        let table = Arc::new(table(nonce, &secret, &[], &values));
+        Ok(Env { files, secret, opaque: Vec::new(), nonce, now: Mutex::new(Now { values, secrets: table, read: Instant::now(), failed: Vec::new() }) })
+    }
+
+    /// This, with the secrets `names` opaque (app.yaml `secrets: {NAME:
+    /// {opaque: true}}`).
+    pub fn opaque(mut self, names: &[String]) -> Env {
+        self.opaque = names.to_vec();
+        let now = self.now.get_mut().unwrap_or_else(|e| e.into_inner());
+        now.secrets = Arc::new(table(self.nonce, &self.secret, &self.opaque, &now.values));
+        self
     }
 
     /// The values now, as `req.env`: a file older than a few seconds is read
@@ -205,15 +216,15 @@ impl Env {
             }
         }
         if rotated {
-            now.secrets = Arc::new(table(self.nonce, &self.secret, &now.values));
+            now.secrets = Arc::new(table(self.nonce, &self.secret, &self.opaque, &now.values));
         }
         now
     }
 }
 
 /// The secrets among `values`.
-fn table(nonce: &str, secret: &[String], values: &Map<String, Json>) -> Secrets {
-    Secrets::new(nonce, &secret.iter().map(|n| (n.clone(), values.get(n).cloned().unwrap_or(Json::Null))).collect())
+fn table(nonce: &str, secret: &[String], opaque: &[String], values: &Map<String, Json>) -> Secrets {
+    Secrets::new(nonce, &secret.iter().map(|n| (n.clone(), values.get(n).cloned().unwrap_or(Json::Null))).collect()).opaque(opaque)
 }
 
 /// A file's value: its text without one line break at the end; nil when

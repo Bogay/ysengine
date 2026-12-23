@@ -688,7 +688,7 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
             app.config.fetch.extend(opts.fetch_also.iter().cloned());
             let config = app.config.clone();
             let n = isolates(&config, &opts);
-            let env = Arc::new(Env::open(&config.env, &config.secrets, opts.secrets_dir.as_deref())?);
+            let env = Arc::new(Env::open(&config.env, &config.secrets, opts.secrets_dir.as_deref())?.opaque(&config.secret_opaque));
             match Pool::start(app, n, rt.handle().clone(), opts.dev, opts.db.as_deref(), env.clone(), metrics.clone(), hub.clone()) {
                 Ok(p) => (Some(Arc::new(p)), None, config, env),
                 Err(e) if opts.dev => (None, Some(e), config, env),
@@ -914,7 +914,7 @@ async fn reload(st: &Arc<State>, dir: &Path, rt: tokio::runtime::Handle) {
         let config = app.config.clone();
         let n = isolates(&config, &opts);
         // Before the workers start: a name set in two places keeps the old generation.
-        let env = Arc::new(Env::open(&config.env, &config.secrets, opts.secrets_dir.as_deref())?);
+        let env = Arc::new(Env::open(&config.env, &config.secrets, opts.secrets_dir.as_deref())?.opaque(&config.secret_opaque));
         Pool::start(app, n, rt, dev, opts.db.as_deref(), env.clone(), metrics, hub).map(|p| (p, config, env))
     })
     .await
@@ -1283,7 +1283,7 @@ pub struct Local {
 impl Local {
     pub fn start(app: App, db: Option<&Path>) -> Result<Local, String> {
         let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|e| e.to_string())?;
-        let env = Arc::new(Env::open(&app.config.env, &app.config.secrets, None)?);
+        let env = Arc::new(Env::open(&app.config.env, &app.config.secrets, None)?.opaque(&app.config.secret_opaque));
         let n = isolates(&app.config, &Options::default());
         let pool = Pool::start(app, n, rt.handle().clone(), false, db, env.clone(), Arc::new(Metrics::default()), Hub::new())?;
         Ok(Local { rt, pool, env, next: AtomicU64::new(0) })

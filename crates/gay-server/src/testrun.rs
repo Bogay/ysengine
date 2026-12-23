@@ -119,7 +119,7 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
     if let Some(n) = case.secrets.keys().find(|n| !app.config.secrets.contains(n)) {
         return Err(format!("secrets: {n} isn't in app.yaml secrets"));
     }
-    let secrets = Secrets::new(TEST_NONCE, &case.secrets);
+    let secrets = Secrets::new(TEST_NONCE, &case.secrets).opaque(&app.config.secret_opaque);
     let handles = secrets.handles();
     let mut step = match &case.scheduled {
         Some(cron) => iso.scheduled(scheduled_event(cron, case.now, case.now, &case.env, &handles, "test")),

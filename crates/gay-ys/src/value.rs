@@ -696,6 +696,13 @@ pub fn from_json(j: &serde_json::Value) -> Value {
 }
 
 pub fn to_json(v: &Value) -> serde_json::Value {
+    to_json_with(v, &|_| serde_json::Value::Null)
+}
+
+/// [`to_json`], with `other` saying what a value JSON has no form for (an
+/// atom, a function) becomes: a host that handed the program such a value
+/// knows it again here.
+pub fn to_json_with(v: &Value, other: &dyn Fn(&Value) -> serde_json::Value) -> serde_json::Value {
     use serde_json::Value as J;
     match v {
         Value::Nil => J::Null,
@@ -705,9 +712,9 @@ pub fn to_json(v: &Value) -> serde_json::Value {
             .map(J::Number)
             .unwrap_or(J::Null),
         Value::Str(s) | Value::Kw(s) | Value::Sym(s) => J::String(s.to_string()),
-        Value::Vec(x) => J::Array(x.iter().map(to_json).collect()),
-        Value::List(l) => J::Array(l.as_slice().iter().map(to_json).collect()),
-        Value::Set(s) => J::Array(s.iter().map(to_json).collect()),
+        Value::Vec(x) => J::Array(x.iter().map(|x| to_json_with(x, other)).collect()),
+        Value::List(l) => J::Array(l.as_slice().iter().map(|x| to_json_with(x, other)).collect()),
+        Value::Set(s) => J::Array(s.iter().map(|x| to_json_with(x, other)).collect()),
         Value::Map(m) => {
             let mut o = serde_json::Map::new();
             for (k, v) in m.iter() {
@@ -719,11 +726,11 @@ pub fn to_json(v: &Value) -> serde_json::Value {
                         s
                     }
                 };
-                o.insert(key, to_json(v));
+                o.insert(key, to_json_with(v, other));
             }
             J::Object(o)
         }
-        _ => J::Null,
+        v => other(v),
     }
 }
 

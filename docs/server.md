@@ -581,6 +581,45 @@ on each scripted fetch and fails the test that breaks one.
 `hosts` and `in` stop a secret from going where the app never meant it to. They don't stop an app
 that sends it, in the allowed place, to somewhere on an allowed host that other people read.
 
+#### Opaque secrets: a value that is no text
+
+A handle is text, so an app can join it to other text, and a place that takes text takes a handle.
+`opaque: true` on a secret gives the app a value that is no text instead. The app passes it to an
+ask, and nothing else it does with it gives anything to send: `str` of it holds no handle, a reply
+or a stored row shows nil, and no text the app builds or a caller sends stands for the secret.
+
+```yaml
+# app.yaml
+fetch: [discord.com]
+secrets:
+  DISCORD_HOOK: {hosts: [discord.com], in: url, opaque: true}
+  WEBHOOK_SECRET: {opaque: true}
+```
+
+```yaml
+defn notify(req):
+  ask:
+    fetch(['https://discord.com/api/webhooks/' req.secrets.DISCORD_HOOK '?wait=true']
+          {'method' 'post' 'body' {'content' 'a new report'}})
+    \(json(_.ok))
+```
+
+An opaque secret goes where a handle goes: the key of the asks in the table above, a header
+(alone, or in `{"bearer" s}` and `{"basic" [id s]}`), a leaf of the body, and the URL. A fetch's
+URL may be a list of parts for this, texts and secrets, which the server joins. `hosts` and `in`
+hold as for any secret.
+
+| What the app does with an opaque secret | What happens |
+| --- | --- |
+| Passes it to an ask where a key goes, or to a fetch where its `in` allows | The server uses the value. |
+| Puts it in any other ask (`kv-put`, `sql`, `publish`, a fetch's method) | The ask fails and names the secret. |
+| Puts it in a reply, or turns it to text or JSON | It is nil; `str` gives `#atom[nil]`. |
+| Writes the handle's text out, with the nonce another secret's handle shows | The ask fails in a key, a URL or a header; in a body it is text. |
+| Keeps it for a later request | The ask that names it fails, as with a kept handle. |
+
+It is nil when the secret has no value, as a handle is. In a test file an opaque secret's handle
+is written `gaysecret_NAME_11111111111111111111111111111111_` where the expected ask names it.
+
 ### Channels: pub/sub between requests
 
 A request can subscribe to named **channels**, and any handler (or a scheduled run) can
@@ -932,7 +971,7 @@ isolates: 0           # threads, each with its own runtime; 0: one per core (--i
 main: main.ys
 fetch: [api.example.com, "*.example.org", localhost:9000]
 env: [API_KEY]        # what req.env holds
-secrets: [SIGNING_KEY]  # keys the app holds only a handle for, in req.secrets; or a map with where a fetch may send each (see "Secrets")
+secrets: [SIGNING_KEY]  # keys the app holds only a handle for, in req.secrets; or a map with where a fetch may send each, and `opaque: true` (see "Secrets")
 trust-proxy: false    # read the client address from X-Forwarded-For (only behind a proxy that sets it)
 db: .data/app.sqlite  # the sql and kv asks' database (--db overrides)
 blobs: .data/blobs    # the blob asks' files (with --db, beside that file)
