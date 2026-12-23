@@ -17,14 +17,9 @@
     answer: {tick: 3, config: {tick-rate: 50, width: 320}}
   - answer: {ok: true, status: 200, body: {value: 1234.5}}
   - answer: {ok: true, status: 200, body: {value: Gl}}
-  - ask:
-      file:
-        op: write
-        path: out/t/idle.jsonl
-        text: |
-          {"seed":5}
-          {"dt":0.02,"keys":{},"pressed":{},"released":{},"tick":0}
-          {"dt":0.02,"keys":{},"pressed":{},"released":{},"tick":1}
+  # Its text's key order is the build's own, so it is not checked here: the
+  # step below checks the inputs that came of it.
+  - ask: {file: {op: write, path: out/t/idle.jsonl}}
     answer: null
   - ask: {file: {op: read, path: out/t/idle.jsonl}}
     answer: |

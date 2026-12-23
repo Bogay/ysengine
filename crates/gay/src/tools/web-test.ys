@@ -8,12 +8,13 @@
 requires =:: [webdriver]
 
 # The paths, at most `most` of them, where two states differ; numbers are
-# compared by value (a page writes 1 where the desktop writes 1.0).
+# compared by value (a page writes 1 where the desktop writes 1.0). Keys go
+# in order, so the report is the same however the maps keep them.
 defn wt-diff(a b path most):
   cond:
     number?(a) && number?(b): if(zero?(a - b) vector() vector(path))
     map?(a) && map?(b):
-      vec(take(most mapcat(fn([k] wt-diff(get(a k) get(b k) str(path "/" k) most)) distinct(concat(keys(a) keys(b))))))
+      vec(take(most mapcat(fn([k] wt-diff(get(a k) get(b k) str(path "/" k) most)) sort(distinct(concat(keys(a) keys(b)))))))
     sequential?(a) && sequential?(b):
       if (count(a) == count(b)):
         vec(take(most mapcat(fn([i] wt-diff(nth(a i) nth(b i) str(path "/" i) most)) range(count(a)))))
