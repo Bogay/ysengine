@@ -1051,7 +1051,8 @@ Each name under app.yaml `env:` gets its value from one of three places:
 
 A file's value is its text without the line break at its end, and an empty file is an unset
 name (nil). A file holds at most 64 KiB. A name found in two places stops the server with a
-message that lists them, as picking one would be a guess. A name found nowhere is nil.
+message that lists them, as picking one would be a guess; an empty variable doesn't count. A name
+found nowhere is nil, also when its file is added later: the places are looked for once, at the start.
 
 Files keep secrets out of the environment, which every child process inherits and which
 tools such as `docker inspect` print. They are also how the common platforms hand secrets over:
