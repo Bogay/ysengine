@@ -150,7 +150,7 @@ export class RemoteLink {
         if (sent) {
           for (const input of sent) {
             if (g.error) break;
-            await g.exclusive(() => g.hostedUpdate(input));
+            await g.exclusive(() => g.update(input.dt, input));
           }
           // What was pressed on the page meanwhile is not part of these updates.
           g.takeInput?.(0);

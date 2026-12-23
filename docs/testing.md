@@ -355,6 +355,7 @@ printed as a note. Numbers are compared by value, so the page's `1` is the deskt
 | `--ticks N` | 120 | Without a recording: this many updates with nothing pressed. |
 | `--seed N` | 1 | Without a recording: the seed both sides start from. |
 | `--renderer NAME` | the page's choice | `webgl` or `webgpu`. The page then draws off screen, as a browser without a window needs for WebGPU. |
+| `--settle SECONDS` | 0 | The page plays this long before the recording, so what the game loads is there when it starts. See [A game that loads as it starts](#a-game-that-loads-as-it-starts). |
 | `--out DIR` | `out/web-test/<game>` | Where the pictures (`web.png`, `desktop.png`) and the states (`web.json`, `desktop.json`) go. |
 
 It needs what the [webdriver](plugins/webdriver.md#using-it) package needs: Chrome, the
@@ -364,6 +365,18 @@ packages must be there (`scripts/build-web.sh`, or a release's). The test is a
 [`gay script`](scripts.md#playing-a-game-from-a-script) built into the engine
 (`crates/gay/src/tools/web-test.ys`): the page links back to it, and the inputs, the state and
 the picture go over that link.
+
+### A game that loads as it starts
+
+A game that waits for its pictures or meshes ([`pick-preload`](prelude/pick.md)) starts later on a
+page than on the desktop: the page fetches them over several updates, and the desktop has them
+at once. The recording then presses its keys at different moments of the two games and the
+states differ. `--settle SECONDS` plays the game on the page for that long first, so the
+browser holds the files, and then starts it again for the recording.
+
+```bash
+gay test halcyard --web --input out/walk.jsonl --settle 5
+```
 
 - A recording that starts from save slots is played without them.
 - The two pictures are saved and not compared.

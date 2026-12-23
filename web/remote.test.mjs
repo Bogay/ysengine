@@ -14,10 +14,15 @@ const game = {
   tick: 0, paused: false, error: null, hasState: true, config: { title: 'Counter', 'tick-rate': 60 }, state: { n: 0 },
   sceneEditPending: null,
   exclusive: (fn) => fn(),
-  async update() { this.tick++; this.state.n++; this.effect({ log: `n=${this.state.n}` }); },
+  async update(dt, sent) {
+    this.tick++;
+    // An update on a sent input: what it was is kept.
+    if (sent) { this.got.push(sent); return; }
+    this.state.n++;
+    this.effect({ log: `n=${this.state.n}` });
+  },
   // An update on a sent input: what it was is kept.
   got: [],
-  async hostedUpdate(input) { this.tick++; this.got.push(input); },
   taken: 0,
   takeInput() { this.taken++; return {}; },
   effect(fx) { if ('log' in fx) this.onLogEffect?.(fx.log); },

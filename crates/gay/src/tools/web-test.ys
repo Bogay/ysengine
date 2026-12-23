@@ -2,7 +2,7 @@
 # gay test <game> --web: the game's browser build, in a real browser, must
 # play a recording to the state the desktop engine ends in, and log no
 # error (docs/testing.md, "In a browser"). The engine runs this with:
-#   GAME GAY RECORDING|- TICKS SEED OUT RENDERER|-
+#   GAME GAY RECORDING|- TICKS SEED OUT RENDERER|- SETTLE
 # GAY is the engine's own program, for the desktop's half.
 
 requires =:: [webdriver]
@@ -38,10 +38,21 @@ defn wt-play(inputs):
       when r.problem:
         exit: 1 "the page could not step ($(r.problem))"
 
+# The game plays on the page for `secs` seconds, so that the pictures and
+# meshes it asks for are loaded before the recording starts: a page loads
+# them over several updates where the desktop has them at once.
+defn wt-settle(seed secs):
+  asks:
+    when pos?(secs):
+      started =: ask(remote-restart(seed))
+      going =: ask(remote-play())
+      ask: sleep(secs * 1000)
+      held =: ask(remote-pause())
+
 # Milliseconds since the page began to load.
 defn wt-now(b): wd-js(b "return performance.now()")
 
-defn main(game gay recording ticks seed out renderer):
+defn main(game gay recording ticks seed out renderer settle):
   asks:
     ask: make-dir(out)
     link =: ask(remote-listen(hash-map("dir" game "web" true)))
@@ -60,6 +71,7 @@ defn main(game gay recording ticks seed out renderer):
       closed =: wd-close(b)
       exit: 1 str("the desktop run failed\n" desk.err)
     want-text =: ask(read-file("$out/desktop.json"))
+    settled =: wt-settle(get(first(rows) "seed" 1) settle)
     again =: ask(remote-restart(get(first(rows) "seed" 1)))
     t0 =: wt-now(b)
     played =: wt-play(rest(rows))

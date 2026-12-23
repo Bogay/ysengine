@@ -34,6 +34,7 @@ pub(crate) fn run(args: &Args) -> Result<bool> {
         args.seed.unwrap_or(1).to_string(),
         out.display().to_string(),
         args.renderer.clone().unwrap_or_else(|| "-".into()),
+        args.settle.unwrap_or(0.0).to_string(),
     ];
     let env = std::env::vars().collect();
     let code = gay_devtools::script::run_builtin("web-test.ys", WEB_TEST_YS, &script_args, &env, &crate::remote::client::script_ask)?;
@@ -55,7 +56,8 @@ mod tests {
     #[test]
     fn test_takes_web_and_its_options() {
         let parse = |line: &str| crate::app::parse_args_from(line.split(' ').map(str::to_string)).unwrap();
-        let a = parse("test games/pong --web --renderer webgpu --ticks 30 --seed 4");
+        let a = parse("test games/pong --web --renderer webgpu --ticks 30 --seed 4 --settle 2.5");
+        assert!(a.settle == Some(2.5));
         assert!(a.web && a.renderer.as_deref() == Some("webgpu") && a.ticks == Some(30) && a.seed == Some(4));
         let a = parse("test games/pong steer");
         assert!(!a.web && a.filter.as_deref() == Some("steer"));

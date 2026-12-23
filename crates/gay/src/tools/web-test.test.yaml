@@ -1,6 +1,6 @@
 # The answers gay test --web's script gets (crates/gay/src/tools/webtest.rs runs these).
 - name: the browser ends in the desktop's state
-  args: [games/pong, /bin/gay, '-', 2, 5, out/t, '-']
+  args: [games/pong, /bin/gay, '-', 2, 5, out/t, '-', 0]
   answers:
   - ask: {file: {op: mkdir, path: out/t}}
     answer: null
@@ -55,7 +55,7 @@
       note plugins.lock - 404
     ok    the browser ends in the desktop's state
 - name: a state that differs and an error in the console fail it
-  args: [games/pong, /bin/gay, games/pong/demo.jsonl, 2, 5, out/t, webgpu]
+  args: [games/pong, /bin/gay, games/pong/demo.jsonl, 2, 5, out/t, webgpu, 1.5]
   answers:
   - answer: null
   - answer: {port: 7000, token: tok, urls: ['ws://h:7000/?token=tok'], linked: false, play: 'http://h:7000/tok/?remote=x'}
@@ -75,6 +75,15 @@
       {"dt": 0.02, "tick": 0}
   - answer: {ok: true, status: 0, out: '', err: ''}
   - answer: '{"n": 2, "at": [1, 2], "who": {"name": "ann", "hp": 3}}'
+  # --settle 1.5: the game plays on the page that long, then starts again.
+  - ask: {remote: {op: ask, req: {op: restart, seed: 9}}}
+    answer: {tick: 0}
+  - ask: {remote: {op: ask, req: {op: play}}}
+    answer: {tick: 0}
+  - ask: {sleep: 1500}
+    answer: null
+  - ask: {remote: {op: ask, req: {op: pause}}}
+    answer: {tick: 80}
   - ask: {remote: {op: ask, req: {op: restart, seed: 9}}}
     answer: {tick: 0}
   - answer: {ok: true, status: 200, body: {value: 2000}}
@@ -99,7 +108,7 @@
   err: |
     FAIL  the browser and the desktop disagree
 - name: a desktop run that fails stops the test
-  args: [games/pong, /bin/gay, games/pong/demo.jsonl, 2, 5, out/t, '-']
+  args: [games/pong, /bin/gay, games/pong/demo.jsonl, 2, 5, out/t, '-', 0]
   answers:
   - answer: null
   - answer: {port: 7000, token: tok, urls: ['ws://h:7000/?token=tok'], linked: false, play: 'http://h:7000/tok/?remote=x'}

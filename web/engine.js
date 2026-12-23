@@ -2109,11 +2109,14 @@ export class Game {
     if (code && this.hosts.used) this.hosts.sourcesChanged();
   }
 
-  async update(dt) {
+  /** One update. `sent` is an input to run it on in place of the page's own
+   *  (a remote link's step, web/remote.js): it gets the answers the page
+   *  owes the game (picks, files, http) as the page's own input would. */
+  async update(dt, sent) {
     if (this.error || !this.hasState || this.ys.debugPaused?.()) return;
     feedCanvases(this);
     const t0 = performance.now();
-    const input = this.takeInput(dt);
+    const input = sent ?? this.takeInput(dt);
     if (this.sceneEditPending) {
       // Scene files changed in the overlay (filesEdited), as the desktop's watch sends them.
       input['scene-edit'] = this.sceneEditPending;
