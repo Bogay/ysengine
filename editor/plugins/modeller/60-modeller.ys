@@ -157,7 +157,7 @@ defn mt-scene(st r):
 defn mt-panel-h(st):
   mats =: count(mt-mat-names(get(st "model")))
   rows =: if((get(st "mode") == "draw") 72 0) + if((get(st "mode") == "paint") 130 0) + (mats * 32) + if((mats > 0) 140 0)
-  =>: 392 + rows + (count(get(st "names" [])) * 32)
+  =>: 426 + rows + (count(get(st "names" [])) * 32)
 
 defn ed-modeller-panel(ui s r):
   st =: mt-state(s)
@@ -209,6 +209,8 @@ defn mt-panel-fields(ui st b):
   ui =: ui-button(ui "mt-tidy" vector((x + ((quarter + 8) * 2)) y quarter 28) "Tidy")
   y =: y + 34
   ui =: mt-solid-row(ui st x y quarter)
+  y =: y + 34
+  ui =: mt-scale-row(ui st x y quarter)
   y =: y + 38
   problems =: if(get(st "model") model-check(get(st "model")) [])
   ui =: ui-label(ui if(empty?(problems) "closed, every face flat" first(problems)) x y {"color" "dim"})

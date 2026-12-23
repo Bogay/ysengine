@@ -118,6 +118,32 @@ defn mt-solid-remove(st si):
   left =: vec(concat(subvec(solids 0 si) subvec(solids (si + 1))))
   =>: dissoc(mt-solid-step(st mt-solid-gone(mt-edit(st assoc(model "solids" left) nil) model si)) "sel")
 
+# ---- scale ----
+
+# A point `factor` times as far from `about`: factor is a number, or
+# [x y z] for each of the world's axes.
+defn mt-scaled(p about factor):
+  f =: if(number?(factor) vector(factor factor factor) factor)
+  =>: mapv(\(mt-round6((nth(about _) + ((nth(p _) - nth(about _)) * nth(f _))))) range(3))
+
+# The pick scaled: a face about its middle, which tapers the solid it
+# closes, or with Whole the solid about the middle of its foot, so it stays
+# standing where it stood. A whole solid's unsaved paint goes along; its
+# saved patches no longer fit its faces and go, as after a turn.
+defn mt-scale(st factor about=nil):
+  pp =: mt-picked-points(st)
+  model =: get(st "model")
+  solid =: when(pp get-in(model ["solids" pp.0]))
+  foot =: when(solid assoc(mt-solid-middle(solid) 1 mt-solid-lo(solid 1)))
+  mid =: about || if(mt-whole?(st) foot mt-centre(st))
+  f =: \(mt-scaled(_ mid factor))
+  cond:
+    (nil?(pp) || some?(get-in(st ["sel" "point"]))): assoc(st "msg" "pick a face to scale it, or a solid with Whole on")
+    else:
+      scaled =: reduce(\(update-in(_1 ["solids" pp.0 "points" _2] f)) model pp.1)
+      done =: mt-edit(st model-mend(scaled) nil)
+      =>: if(mt-whole?(st) mt-solid-step(st mt-solid-strokes(mt-solid-saved(done model nil pp.0) pp.0 f identity)) done)
+
 # ---- the panel ----
 
 # The row: Whole, Turn, Copy. Returns ui.
@@ -127,10 +153,18 @@ defn mt-solid-row(ui st x y quarter):
   ui =: ui-button(ui "mt-turn" vector((x + quarter + 8) y quarter 28) "Turn" hash-map("disabled" off))
   =>: ui-button(ui "mt-copy" vector((x + ((quarter + 8) * 2)) y quarter 28) "Copy" hash-map("disabled" off))
 
+# The row under it: Scale and the factor it scales by. Returns ui.
+defn mt-scale-row(ui st x y quarter):
+  ui =: ui-button(ui "mt-scale" vector(x y quarter 28) "Scale" hash-map("disabled" nil?(get-in(st ["sel" "face"]))))
+  ui =: ui-number(ui "mt-scale-by" vector((x + quarter + 8) y quarter 28) get(st "scale-by" 0.5) {"min" 0.05 "max" 20 "step" 0.05 "decimals" 2})
+  =>: ui-label(ui "times" (x + ((quarter + 8) * 2)) (y + 6) {"color" "dim"})
+
 # What the row did: the state, or nil.
 defn mt-solid-edits(st ui):
   si =: get-in(st ["sel" "solid"])
   cond:
+    ui-changed?(ui "mt-scale-by"): assoc(st "scale-by" ui-value(ui "mt-scale-by" 0.5))
+    ui-clicked?(ui "mt-scale"): mt-scale(st get(st "scale-by" 0.5))
     ui-clicked?(ui "mt-whole"): merge(st hash-map("whole" not(get(st "whole")) "msg" if(get(st "whole") nil "a pick now stands for its whole solid - drag it, turn it, copy it")))
     (mt-whole?(st) && ui-clicked?(ui "mt-turn")): mt-solid-turn(st si [0 1 0] 90)
     (mt-whole?(st) && ui-clicked?(ui "mt-copy")): mt-solid-copy(st si)

@@ -13,6 +13,8 @@
 #   {cmd: model-select, solid: 0, face: 4}                # or point: 6; neither picks nothing
 #   {cmd: model-move, by: [0, 0.5, 0]}                    # the picked face or point; with solid: 1 that whole solid
 #   {cmd: model-turn, solid: 1, degrees: 90}              # round y through its middle; axis: x, about: [0, 0, 0]
+#   {cmd: model-scale, factor: 0.5}                       # the picked face about its middle: a taper
+#   {cmd: model-scale, solid: 1, factor: [1, 2, 1]}       # a whole solid about the middle of its foot
 #   {cmd: model-copy, solid: 1, by: [3, 0, 0]}            # a second one, picked after
 #   {cmd: model-remove, solid: 1}
 #   {cmd: model-face, do: flip}                           # or delete, double, single
@@ -129,6 +131,23 @@ defn mt-cmd-turn(s c):
     nil?(axis): ed-cmd-fail(s c "axis is x, y or z (y without it)")
     not(nil?(about) || mt-cmd-xyz?(about)): ed-cmd-fail(s c "about is [x y z], a point of the line to turn round (the solid's middle without it)")
     else: mt-cmd-solid(s assoc(c "solid" get(c "solid" 0)) \(mt-solid-turn(st _ axis degrees about)))
+
+# Scale the picked face, or a whole solid, as Scale does.
+defn mt-cmd-scale(s c):
+  s =: mt-cmd-tool(s)
+  st =: mt-state(s)
+  f =: get(c "factor")
+  about =: get(c "about")
+  si =: get(c "solid")
+  n =: count(get-in(st ["model" "solids"]))
+  whole =: merge(st hash-map("whole" true "sel" hash-map("solid" si "face" 0)))
+  cond:
+    not((number?(f) && (f > 0)) || (mt-cmd-xyz?(f) && every?(pos? f))): ed-cmd-fail(s c "factor is a number above 0, or [x y z] of them for the world's axes")
+    not(nil?(about) || mt-cmd-xyz?(about)): ed-cmd-fail(s c "about is [x y z], the point that stays where it is")
+    (some?(si) && not(integer?(si) && (si >= 0) && (si < n))): ed-cmd-fail(s c str("no solid " si " (the model has " n ")"))
+    some?(si): mt-cmd-reply(mt-set(s merge(mt-scale(whole f about) hash-map("whole" get(st "whole") "sel" get(st "sel")))) c)
+    nil?(get-in(st ["sel" "face"])): ed-cmd-fail(s c "no face is picked (model-select with face first, or give solid)")
+    else: mt-cmd-reply(mt-set(s mt-scale(assoc(st "whole" false) f about)) c)
 
 # A copy of a solid, as Copy does.
 defn mt-cmd-copy(s c):
@@ -413,6 +432,9 @@ MT-ABOUT =::
   turn:
     about: Turn a whole solid round a line through its middle - a quarter round the upright line without degrees and axis. Paint not saved yet turns with it; saved paint on it is lost.
     params:: hash-map("solid" MT-SOLID "degrees" {"type" "number" "optional" true "doc" "Counter-clockwise seen from the axis's far end (90 without it)."} "axis" {"type" "string" "optional" true "doc" "x, y or z (y without it)."} "about" {"type" "list" "items" "number" "min" 3 "max" 3 "optional" true "doc" "A point of the line, [x y z] (the middle of the solid's box without it)."})
+  scale:
+    about: Scale the picked face about its middle, which tapers the solid it closes, or with solid a whole solid about the middle of its foot. A face left bent by it is cut into triangles.
+    params:: hash-map("factor" {"doc" "A number above 0, or [x y z] of them for the world's axes."} "solid" {"type" "int" "min" 0 "optional" true "doc" "Scale this whole solid instead of the picked face."} "about" {"type" "list" "items" "number" "min" 3 "max" 3 "optional" true "doc" "The point that stays where it is, [x y z]."})
   copy:
     about: Add a copy of a solid to the model, moved by a step - beside it along x without by. The copy is picked and is the model's last solid. Paint is not copied.
     params:: hash-map("solid" MT-SOLID "by" {"type" "list" "items" "number" "min" 3 "max" 3 "optional" true "doc" "[x y z] from the solid to its copy."})
@@ -460,4 +482,4 @@ MT-ABOUT =::
     params:: hash-map()
 
 defn ed-modeller-cmds():
-  =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-turn" vector(mt-cmd-turn nil MT-ABOUT.turn) "model-copy" vector(mt-cmd-copy nil MT-ABOUT.copy) "model-remove" vector(mt-cmd-remove nil MT-ABOUT.remove) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-cut" vector(mt-cmd-cut nil MT-ABOUT.cut) "model-fill" vector(mt-cmd-fill nil MT-ABOUT.fill) "model-pocket" vector(mt-cmd-pocket nil MT-ABOUT.pocket) "model-shell" vector(mt-cmd-shell nil MT-ABOUT.shell) "model-join" vector(mt-cmd-join nil MT-ABOUT.join) "model-tidy" vector(mt-cmd-tidy nil MT-ABOUT.tidy) "model-material" vector(mt-cmd-material nil MT-ABOUT.material) "model-assign" vector(mt-cmd-assign nil MT-ABOUT.assign) "model-paint" vector(mt-cmd-paint nil MT-ABOUT.paint) "model-stamp" vector(mt-cmd-stamp nil MT-ABOUT.stamp) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))
+  =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-turn" vector(mt-cmd-turn nil MT-ABOUT.turn) "model-copy" vector(mt-cmd-copy nil MT-ABOUT.copy) "model-scale" vector(mt-cmd-scale nil MT-ABOUT.scale) "model-remove" vector(mt-cmd-remove nil MT-ABOUT.remove) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-cut" vector(mt-cmd-cut nil MT-ABOUT.cut) "model-fill" vector(mt-cmd-fill nil MT-ABOUT.fill) "model-pocket" vector(mt-cmd-pocket nil MT-ABOUT.pocket) "model-shell" vector(mt-cmd-shell nil MT-ABOUT.shell) "model-join" vector(mt-cmd-join nil MT-ABOUT.join) "model-tidy" vector(mt-cmd-tidy nil MT-ABOUT.tidy) "model-material" vector(mt-cmd-material nil MT-ABOUT.material) "model-assign" vector(mt-cmd-assign nil MT-ABOUT.assign) "model-paint" vector(mt-cmd-paint nil MT-ABOUT.paint) "model-stamp" vector(mt-cmd-stamp nil MT-ABOUT.stamp) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))
