@@ -22,6 +22,8 @@
 #   {cmd: model-shell, solid: 0, thickness: 0.25}
 #   {cmd: model-join, solid: 1, with: 0}                  # two solids that touch face to face, as one
 #   {cmd: model-tidy, solid: 0}                           # faces in one plane made one; every solid without solid
+#   {cmd: model-material, name: brick, texture: bricks, size: 2}   # add or change one; remove: true takes it away
+#   {cmd: model-assign, material: brick, solid: 0, face: 4}        # every face of the solid without face
 #   {cmd: model-save}                                     # models/<name>.yaml and its meshes
 
 defn mt-cmd-tool(s):
@@ -243,6 +245,39 @@ defn mt-cmd-tidy(s c):
       done =: mt-tidy(assoc(st "sel" when(some?(si) hash-map("solid" si))))
       =>: mt-cmd-reply(mt-set(s assoc(done "msg" nil)) c)
 
+# Add a material or change its image and size, as the panel's fields do.
+defn mt-cmd-material(s c):
+  s =: mt-cmd-tool(s)
+  st =: mt-state(s)
+  model =: get(st "model")
+  name =: get(c "name")
+  tex =: get(c "texture")
+  size =: get(c "size")
+  spec =: get-in(model ["materials" name] {})
+  spec =: if(contains?(c "texture") if(tex assoc(spec "texture" tex) dissoc(spec "texture")) spec)
+  spec =: if(some?(size) assoc(spec "size" size) spec)
+  cond:
+    not(string?(name) && seq(name) && (mt-clean-name(name) == name)): ed-cmd-fail(s c "name is the material's name - letters, digits, - and _")
+    not(nil?(tex) || string?(tex)): ed-cmd-fail(s c "texture is the name of an image in assets/, without .png")
+    not(nil?(size) || (number?(size) && (size > 0))): ed-cmd-fail(s c "size is a number above 0")
+    (get(c "remove") && some(\(_ == name) model-materials(model))): ed-cmd-fail(s c str("faces still have " name))
+    get(c "remove"): mt-cmd-reply(mt-set(s mt-edit(st update-in(model ["materials"] dissoc name) nil)) c)
+    else: mt-cmd-reply(mt-set(s assoc(mt-edit(st assoc-in(model ["materials" name] spec) nil) "mat" name)) c)
+
+# Give a face, or every face of a solid, a material, as To face and To solid do.
+defn mt-cmd-assign(s c):
+  s =: mt-cmd-tool(s)
+  st =: mt-state(s)
+  model =: get(st "model")
+  name =: get(c "material")
+  si =: get(c "solid" 0)
+  fi =: get(c "face")
+  cond:
+    not(string?(name) && seq(name) && (mt-clean-name(name) == name)): ed-cmd-fail(s c "material is a material's name")
+    nil?(get-in(model ["solids" si])): ed-cmd-fail(s c str("no solid " si))
+    (some?(fi) && nil?(get-in(model ["solids" si "faces" fi]))): ed-cmd-fail(s c str("solid " si " has no face " fi))
+    else: mt-cmd-reply(mt-set(s mt-edit(st if(some?(fi) mt-mat-on-face(model si fi name) mt-mat-on-solid(model si name)) nil)) c)
+
 # What `gay mcp --edit` tells agents of them.
 MT-SOLID =:: {type: int, min: 0, optional: true, default: 0, doc: 'The solid, counted from 0.'}
 MT-AB =:: {type: list, items: number, min: 2, max: 2, optional: true, doc: 'A point [a b] on the plane drawn on: [x z] on the ground.'}
@@ -286,9 +321,15 @@ MT-ABOUT =::
   tidy:
     about: Make faces that lie in one plane, share an edge and look the same one face, and drop needless points, as Tidy does, in a solid or in every solid. Faces and points are renumbered.
     params:: hash-map("solid" {"type" "int" "min" 0 "optional" true})
+  material:
+    about: Add a material to the model or change its image and size. A material's meshes are named after it. With remove, take away one no face has.
+    params:: hash-map("name" {"type" "string" "doc" "Letters, digits, - and _."} "texture" {"type" "string" "optional" true "doc" "An image in assets/, without .png."} "size" {"type" "number" "optional" true "doc" "World units one repeat of the image covers (1 without it)."} "remove" {"type" "bool" "optional" true})
+  assign:
+    about: Give a face, or without face every face of a solid, a material, as To face and To solid do. A material the model doesn't have yet is added.
+    params:: hash-map("material" {"type" "string"} "solid" MT-SOLID "face" {"type" "int" "min" 0 "optional" true})
   save:
     about: Write models/<name>.yaml and bake the meshes into assets/, as Save does.
     params:: hash-map()
 
 defn ed-modeller-cmds():
-  =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-cut" vector(mt-cmd-cut nil MT-ABOUT.cut) "model-fill" vector(mt-cmd-fill nil MT-ABOUT.fill) "model-pocket" vector(mt-cmd-pocket nil MT-ABOUT.pocket) "model-shell" vector(mt-cmd-shell nil MT-ABOUT.shell) "model-join" vector(mt-cmd-join nil MT-ABOUT.join) "model-tidy" vector(mt-cmd-tidy nil MT-ABOUT.tidy) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))
+  =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-cut" vector(mt-cmd-cut nil MT-ABOUT.cut) "model-fill" vector(mt-cmd-fill nil MT-ABOUT.fill) "model-pocket" vector(mt-cmd-pocket nil MT-ABOUT.pocket) "model-shell" vector(mt-cmd-shell nil MT-ABOUT.shell) "model-join" vector(mt-cmd-join nil MT-ABOUT.join) "model-tidy" vector(mt-cmd-tidy nil MT-ABOUT.tidy) "model-material" vector(mt-cmd-material nil MT-ABOUT.material) "model-assign" vector(mt-cmd-assign nil MT-ABOUT.assign) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))

@@ -191,6 +191,9 @@ defn ed-modeller-panel(ui s r):
   y =: y + 24
   ui =: if(get(st "msg") ui-label(ui get(st "msg") x y {"color" "dim"}) ui)
   y =: y + 30
+  mp =: if(get(st "model") mt-mat-panel(ui st x y w) vector(ui y))
+  ui =: mp.0
+  y =: mp.1 + 10
   names =: get(st "names" [])
   ui =: ui-label(ui if(seq(names) "In models/ (click to open)" "No models in models/ yet") x y {"color" "dim"})
   =>: reduce(\(ui-button(_1 str("mt-open:" nth(names _2)) vector(x ((y + 28) + (_2 * 32)) w 28) nth(names _2))) ui range(count(names)))
@@ -341,6 +344,8 @@ defn ed-modeller-edits(s ui in lay):
   st =: if((typed == get(st "name")) st merge(st hash-map("name" typed "auto" false)))
   listed =: fs-answer(in "mt-ls")
   st =: if(listed mt-dodge(assoc(st "names" mt-names((fs-entries(in "mt-ls") || [])))) st)
+  st =: if(fs-answer(in "mt-img") assoc(st "images" mt-images((fs-entries(in "mt-img") || []))) st)
+  mat =: mt-mat-edits(st ui)
   open =: first(filter(\(ui-clicked?(ui str("mt-open:" _))) get(st "names" [])))
   opened =: fs-data(in "mt-open")
   read =: fs-answer(in "mt-open") && not(fs-error(in "mt-open"))
@@ -349,7 +354,8 @@ defn ed-modeller-edits(s ui in lay):
   how =: first(filter(\(ui-clicked?(ui str("mt-how-" first(_)))) MT-HOWS))
   axis =: first(filter(\(ui-clicked?(ui str("mt-move-" first(_)))) MT-AXES))
   r =: cond(
-    not(get(st "listed")) vector(assoc(st "listed" true) vector(fs-list("mt-ls" MT-DIR)))
+    not(get(st "listed")) vector(assoc(st "listed" true) vector(fs-list("mt-ls" MT-DIR) fs-list("mt-img" "assets")))
+    mat vector(mat [])
     ui-clicked?(ui "mt-new")
       vector(merge(mt-edit(st mt-new(mt-free-name(st)) nil) hash-map("name" mt-free-name(st) "auto" true "sel" nil "msg" nil)) [])
     open vector(assoc(st "opening" open) vector(model-read("mt-open" open)))

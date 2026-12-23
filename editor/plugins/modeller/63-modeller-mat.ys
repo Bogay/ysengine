@@ -1,0 +1,138 @@
+!ys-0
+
+# ---- modeller: materials ----
+# A model's materials are names, each with an image from the game's assets
+# and the size one repeat of it covers. The panel lists them; one is the
+# current one, whose image and size the fields below the list change, and
+# To face and To solid give it to what is picked. Each change is one undo
+# step, like any other edit (60-modeller.ys).
+
+# Every material of a model: those it describes and those its faces name.
+defn mt-mat-names(model):
+  =>: vec(sort(distinct(concat(keys(get(model "materials" {})) model-materials(model)))))
+
+# The current material: the one picked in the list, else the first.
+defn mt-mat(st):
+  names =: mt-mat-names(get(st "model"))
+  cur =: get(st "mat")
+  =>: if(some(\(_ == cur) names) cur first(names))
+
+# The images in the game's assets a material can show: assets/<name>.png.
+defn mt-images(entries):
+  =>: vec(sort(keep(\(second(re-matches(/(.+)\.png/ get(_ "name")))) entries)))
+
+defn mt-mat-free(model):
+  taken =: set(mt-mat-names(model))
+  =>: first(remove(\(contains?(taken _)) map(\(str("mat" _)) range(1 1000))))
+
+# A new material, made the current one.
+defn mt-mat-add(st):
+  model =: get(st "model")
+  name =: mt-mat-free(model)
+  =>: merge(mt-edit(st assoc-in(model ["materials" name] hash-map()) nil) hash-map("mat" name "msg" nil))
+
+# The current material's image or size changed; nil takes the key away.
+defn mt-mat-set(st key value):
+  model =: get(st "model")
+  name =: mt-mat(st)
+  spec =: get-in(model ["materials" name] {})
+  new =: if(nil?(value) dissoc(spec key) assoc(spec key value))
+  =>: if((nil?(name) || (new == spec)) st mt-edit(st assoc-in(model ["materials" name] new) nil))
+
+defn mt-mat-rename-face(from to face): if((get(face "material") == from) assoc(face "material" to) face)
+
+# A model with a material under a new name, in its list and on its faces.
+defn mt-mat-renamed(model from to):
+  mats =: get(model "materials" {})
+  mats =: dissoc(assoc(mats to get(mats from {})) from)
+  solids =: mapv(\(assoc(_ "faces" mapv(partial(mt-mat-rename-face from to) get(_ "faces")))) get(model "solids"))
+  =>: merge(model hash-map("materials" mats "solids" solids))
+
+# The current material renamed to what was typed, when that is a name no
+# other material has. The name is part of the mesh files' names, so it keeps
+# to letters, digits, - and _.
+defn mt-mat-rename(st typed):
+  model =: get(st "model")
+  cur =: mt-mat(st)
+  ok =: cur && string?(typed) && seq(typed) && (typed != cur) && (mt-clean-name(typed) == typed) && not(some(\(_ == typed) mt-mat-names(model)))
+  =>: if(ok merge(mt-edit(st mt-mat-renamed(model cur typed) "mat-name") hash-map("mat" typed)) st)
+
+# A material that no face has taken away; nil when a face still has it.
+defn mt-mat-remove(st):
+  model =: get(st "model")
+  cur =: mt-mat(st)
+  cond:
+    nil?(cur): st
+    some(\(_ == cur) model-materials(model)): assoc(st "msg" str("faces still have " cur " - give them another material first"))
+    else: merge(mt-edit(st update-in(model ["materials"] dissoc cur) nil) hash-map("mat" nil "msg" nil))
+
+defn mt-mat-on-solid(model si name):
+  faces =: mapv(\(assoc(_ "material" name)) get-in(model ["solids" si "faces"]))
+  mats =: get(model "materials" {})
+  =>: assoc-in(assoc(model "materials" if(contains?(mats name) mats assoc(mats name hash-map()))) ["solids" si "faces"] faces)
+
+defn mt-mat-on-face(model si fi name):
+  mats =: get(model "materials" {})
+  =>: model-set-face(assoc(model "materials" if(contains?(mats name) mats assoc(mats name hash-map()))) si fi "material" name)
+
+# The current material given to the picked face, or with `whole` to every
+# face of the picked solid.
+defn mt-assign(st whole):
+  sel =: get(st "sel")
+  si =: get(sel "solid")
+  fi =: get(sel "face")
+  name =: mt-mat(st)
+  model =: get(st "model")
+  cond:
+    nil?(name): assoc(st "msg" "add a material first")
+    nil?(si): assoc(st "msg" "pick a face first")
+    whole: assoc(mt-edit(st mt-mat-on-solid(model si name) nil) "msg" nil)
+    nil?(fi): assoc(st "msg" "pick a face first (Face mode)")
+    else: assoc(mt-edit(st mt-mat-on-face(model si fi name) nil) "msg" nil)
+
+# The panel's materials: the list, then the current one's name, image and
+# size, and the buttons that give it to what is picked. Returns [ui y].
+defn mt-mat-panel(ui st x y w):
+  model =: get(st "model")
+  names =: mt-mat-names(model)
+  cur =: mt-mat(st)
+  sel =: get(st "sel")
+  on =: when(some?(get(sel "face")) get-in(model ["solids" get(sel "solid") "faces" get(sel "face") "material"]))
+  images =: get(st "images" [])
+  spec =: get-in(model ["materials" cur] {})
+  half =: (w - 8) / 2
+  ui =: ui-label(ui "Materials" x (y + 6) {"color" "dim"})
+  ui =: ui-button(ui "mt-mat-add" vector(((x + w) - 62) y 28 28) "+")
+  ui =: ui-button(ui "mt-mat-del" vector(((x + w) - 28) y 28 28) "x" hash-map("disabled" nil?(cur)))
+  y =: y + 34
+  label =: \(str(if((_ == cur) str("[" _ "]") _) if((_ == on) "  (picked face)" "")))
+  ui =: reduce(\(ui-button(_1 str("mt-mat:" nth(names _2)) vector(x (y + (_2 * 32)) w 28) label(nth(names _2)))) ui range(count(names)))
+  y =: y + (count(names) * 32) + 6
+  if cur:
+    then:
+      at =: first(keep-indexed(\(when((_2 == get(spec "texture")) _1)) images))
+      ui =: ui-text-field(ui "mt-mat-name" vector(x y half 28) cur {"max" 30})
+      ui =: ui-label(ui "Size" (x + half + 8) (y + 6) {"color" "dim"})
+      ui =: ui-number(ui "mt-mat-size" vector((x + half + 48) y (half - 40) 28) get(spec "size" 1) {"min" 0.25 "step" 0.25 "decimals" 2})
+      ui =: ui-button(ui "mt-mat-face" vector(x (y + 68) half 28) "To face")
+      ui =: ui-button(ui "mt-mat-solid" vector((x + half + 8) (y + 68) half 28) "To solid")
+      ui =: ui-dropdown(ui "mt-mat-image" vector(x (y + 34) w 28) vec(cons("(no image)" images)) if(at (at + 1) 0))
+      =>: vector(ui (y + 106))
+    else: vector(ui y)
+
+# What the materials' widgets did this update: [state] or nil.
+defn mt-mat-edits(st ui):
+  row =: first(filter(\(ui-clicked?(ui str("mt-mat:" _))) mt-mat-names(get(st "model"))))
+  images =: get(st "images" [])
+  cond:
+    row: assoc(st "mat" row)
+    ui-clicked?(ui "mt-mat-add"): mt-mat-add(st)
+    ui-clicked?(ui "mt-mat-del"): mt-mat-remove(st)
+    ui-clicked?(ui "mt-mat-face"): mt-assign(st false)
+    ui-clicked?(ui "mt-mat-solid"): mt-assign(st true)
+    ui-changed?(ui "mt-mat-image"):
+      i =: ui-value(ui "mt-mat-image" 0)
+      =>: mt-mat-set(st "texture" when((i > 0) nth(images (i - 1) nil)))
+    ui-changed?(ui "mt-mat-size"): mt-mat-set(st "size" ui-value(ui "mt-mat-size" 1))
+    ui-changed?(ui "mt-mat-name"): mt-mat-rename(st ui-value(ui "mt-mat-name" mt-mat(st)))
+    else: nil
