@@ -93,6 +93,33 @@ pub fn sent_file<'a>(files: &'a [String], handle: &str) -> Option<&'a str> {
     files.get(handle.strip_prefix("blob-")?.parse::<usize>().ok()?).map(String::as_str)
 }
 
+/// A fetch's `"query" {name value}` joins its URL, after whatever query the
+/// URL has: an app can't look for a `?` in a URL that is a secret's handle.
+fn add_query(e: &mut Value) -> Result<(), String> {
+    let Some(q) = e.as_object_mut().and_then(|m| m.remove("query")) else { return Ok(()) };
+    if q.is_null() {
+        return Ok(());
+    }
+    let wrong = || "\"query\" is a map of texts, numbers and true or false".to_string();
+    let mut pairs = url::form_urlencoded::Serializer::new(String::new());
+    for (k, v) in q.as_object().ok_or_else(wrong)? {
+        match v {
+            Value::String(t) => pairs.append_pair(k, t),
+            Value::Number(_) | Value::Bool(_) => pairs.append_pair(k, &v.to_string()),
+            _ => return Err(wrong()),
+        };
+    }
+    let pairs = pairs.finish();
+    let Some(Value::String(url)) = e.get_mut("url") else { return Err("\"query\" needs a \"url\"".into()) };
+    if pairs.is_empty() {
+        return Ok(());
+    }
+    let (address, fragment) = url.split_once('#').map_or((url.as_str(), None), |(a, f)| (a, Some(f)));
+    let join = if !address.contains('?') { "?" } else if address.ends_with(['?', '&']) { "" } else { "&" };
+    *url = format!("{address}{join}{pairs}{}", fragment.map(|f| format!("#{f}")).unwrap_or_default());
+    Ok(())
+}
+
 /// Sort one ask. `left_ms` is the time to the request's deadline (a fetch's
 /// timeout never goes past it); `now_ms` the request's time. `secrets` fills
 /// the handles in the ask's key positions ([`Secrets::fill`]); the host then
@@ -123,6 +150,9 @@ pub fn sort(effect: &Value, config: &AppConfig, secrets: &Secrets, left_ms: f64,
             // The secrets a request sends go in now, before the URL is read
             // and the body encoded; what fails after this may quote them.
             if let Err(why) = secrets.fill_fetch(&mut e, &config.secret_rules, crate::secrets::SIGNERS) {
+                return Sorted::Done(failed(format!("fetch: {why}")));
+            }
+            if let Err(why) = add_query(&mut e) {
                 return Sorted::Done(failed(format!("fetch: {why}")));
             }
             match http::check_server(&e, &config.fetch) {
@@ -165,6 +195,24 @@ pub fn sort(effect: &Value, config: &AppConfig, secrets: &Secrets, left_ms: f64,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_fetchs_query_joins_its_url() {
+        let c = AppConfig { fetch: vec!["api.example.com".into()], ..AppConfig::default() };
+        let url = |url: &str, q: Value| match sort(&json!({"fetch": {"http": "get", "url": url, "query": q}}), &c, &Secrets::default(), 1000.0, 0) {
+            Sorted::Fetch(r, _) => r.url,
+            Sorted::Done(a) => a["error"].as_str().unwrap().to_string(),
+            _ => panic!(),
+        };
+        assert_eq!(url("https://api.example.com/x", json!({"wait": true, "n": 2, "q": "a b&c"})), "https://api.example.com/x?wait=true&n=2&q=a+b%26c");
+        assert_eq!(url("https://api.example.com/x?thread_id=7", json!({"wait": "true"})), "https://api.example.com/x?thread_id=7&wait=true");
+        assert_eq!(url("https://api.example.com/x?", json!({"wait": "true"})), "https://api.example.com/x?wait=true");
+        assert_eq!(url("https://api.example.com/x?a=1#top", json!({"b": 2})), "https://api.example.com/x?a=1&b=2#top");
+        assert_eq!(url("https://api.example.com/x", json!({})), "https://api.example.com/x");
+        assert_eq!(url("https://api.example.com/x", Value::Null), "https://api.example.com/x");
+        assert_eq!(url("https://api.example.com/x", json!({"a": [1]})), "fetch: \"query\" is a map of texts, numbers and true or false");
+        assert_eq!(url("https://api.example.com/x", json!("a=1")), "fetch: \"query\" is a map of texts, numbers and true or false");
+    }
 
     #[test]
     fn sorts() {

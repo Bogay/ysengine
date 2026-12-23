@@ -218,7 +218,7 @@ const state = mkdtempSync(join(tmpdir(), 'share-relay-e2e-'));
 await new Promise((ok) => discord.listen(0, '127.0.0.1', ok));
 const fakeHost = `127.0.0.1:${discord.address().port}`;
 const none = { SHARE_OFF: '', KEEP_DAYS: '', DISCORD_CLIPS: '', DISCORD_REPORTS: '', DISCORD_FORUM: '', DISCORD_GUILD: '', DISCORD_ATTACH_MB: '0', GITHUB_REPO: '', GITHUB_TOKEN: '', GITHUB_LABELS: '', GITHUB_PRIVATE: '', GITHUB_API: '', R2_ACCOUNT: '', R2_BUCKET: '', R2_KEY_ID: '', R2_SECRET: '' };
-const team = { ...none, DISCORD_PRIVATE: `http://${fakeHost}/team` };
+const team = { ...none, DISCORD_HOST: fakeHost, DISCORD_PRIVATE: `http://${fakeHost}/team` };
 const ways = [
   [toTheTeam, team],
   [toAll, { ...team, DISCORD_ATTACH_MB: '', GITHUB_REPO: 'ann/game', GITHUB_TOKEN: 'ghp_x', GITHUB_LABELS: 'bug,player', GITHUB_API: `http://${fakeHost}`, DISCORD_REPORTS: `http://${fakeHost}/forum?a=1`, DISCORD_FORUM: '1', DISCORD_GUILD: '42', KEEP_DAYS: '0' }],

@@ -22,23 +22,25 @@ GAMES =::
 
 defn options(req):
   env =: req.env
+  # Handles (app.yaml secrets): a fetch to Discord or GitHub sends what they stand for.
+  keys =: req.secrets
   hooks =::
-    private:: env.DISCORD_PRIVATE
-    clips:: env.DISCORD_CLIPS
-    reports:: env.DISCORD_REPORTS
+    private:: keys.DISCORD_PRIVATE
+    clips:: keys.DISCORD_CLIPS
+    reports:: keys.DISCORD_REPORTS
     forum:: (env.DISCORD_FORUM == '1')
     guild:: env.DISCORD_GUILD
     attach-mb:: if(seq(env.DISCORD_ATTACH_MB) json/load(env.DISCORD_ATTACH_MB) 10)
   github =::
     repo:: env.GITHUB_REPO
-    token:: env.GITHUB_TOKEN
+    token:: keys.GITHUB_TOKEN
     labels:: remove(empty? clojure::string/split(str(env.GITHUB_LABELS) /,/))
     private:: (env.GITHUB_PRIVATE == '1')
     api:: env.GITHUB_API
   # GitHub alone will do: Discord is left out when only GitHub is set.
   issues =: when(seq(env.GITHUB_REPO) vector(share-github(github)))
-  chat =: when((seq(env.DISCORD_PRIVATE) || nil?(issues)) vector(share-discord(hooks)))
-  bucket =: hash-map('account' env.R2_ACCOUNT 'bucket' env.R2_BUCKET 'key-id' env.R2_KEY_ID 'secret' env.R2_SECRET)
+  chat =: when((keys.DISCORD_PRIVATE || nil?(issues)) vector(share-discord(hooks)))
+  bucket =: hash-map('account' env.R2_ACCOUNT 'bucket' env.R2_BUCKET 'key-id' env.R2_KEY_ID 'secret' keys.R2_SECRET)
   # With a bucket's keys, players send files straight to it, so they may be bigger.
   direct =: seq(env.R2_KEY_ID)
   m =::

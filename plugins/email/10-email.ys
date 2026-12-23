@@ -2,8 +2,9 @@
 # a provider's HTTP API, one `fetch` a message.
 #
 #   app.yaml: requires: [email]
-#             env: [EMAIL_PROVIDER, EMAIL_FROM, EMAIL_KEY]
+#             env: [EMAIL_PROVIDER, EMAIL_FROM]
 #             fetch: [api.resend.com]
+#             secrets: {EMAIL_KEY: {hosts: [api.resend.com]}}
 
 # Providers as data: where a message goes (`{account}` in the path is
 # EMAIL_ACCOUNT), the header with the key, and what the API calls each part
@@ -42,6 +43,9 @@ defn email-env(req name):
   v =: get(req.env name)
   =>: when-not((v == '') v)
 
+# The key's handle (app.yaml secrets), which only the fetch can send; nil when unset.
+defn email-key(req): get(req.secrets 'EMAIL_KEY')
+
 defn email-fail(k error): k(hash-map('ok' false 'error' error))
 
 # Send a message {"to" address "subject" text "text" text ("html" text)
@@ -57,7 +61,7 @@ defn email-send(req msg k):
     name == 'log': email-log(full k)
     nil?(name): email-fail(k 'no EMAIL_PROVIDER is set')
     nil?(p): email-fail(k str('no e-mail provider ' name))
-    nil?(email-env(req 'EMAIL_KEY')): email-fail(k 'no EMAIL_KEY is set')
+    nil?(email-key(req)): email-fail(k 'no EMAIL_KEY is set')
     else: email-post(req p full k)
 
 # What's wrong with a message, or nil.
@@ -82,7 +86,7 @@ defn email-url(req p):
 defn email-post(req p msg k):
   parts =: filter(\(some?(get(msg key(_)))) get(p 'fields'))
   body =: into({} map(\(vector(val(_) get(msg key(_)))) parts))
-  headers =: hash-map(get(p 'header') str(get(p 'prefix') email-env(req 'EMAIL_KEY')))
+  headers =: hash-map(get(p 'header') str(get(p 'prefix') email-key(req)))
   ask fetch(email-url(req p) hash-map('method' 'post' 'body' body 'headers' headers 'timeout' EMAIL-TIMEOUT)):
     fn(res):
       if res.ok:

@@ -170,7 +170,8 @@ defmacro for-asks [binding & body]:
 # delete have no body). "form" {name value} in place of "body"
 # sends the fields as application/x-www-form-urlencoded (OAuth token
 # endpoints want that), and "multipart" {name value} as multipart/form-data,
-# where a value may be a stored file, {"blob" key "name" n "type" t}. Answer: {"ok" "status" "body"} (body is the JSON, or
+# where a value may be a stored file, {"blob" key "name" n "type" t}.
+# "query" {name value} joins the URL's query, after what the URL has. Answer: {"ok" "status" "body"} (body is the JSON, or
 # nil with "text"), or {"ok" false "status" 0 "error" ..}. Only hosts in
 # app.yaml `fetch:` can be reached.
 defn fetch:

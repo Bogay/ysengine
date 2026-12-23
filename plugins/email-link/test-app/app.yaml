@@ -1,6 +1,9 @@
 # The email and email-link plugins' test app: gay-server test
 # plugins/email-link/test-app --db, and crates/gay-server/tests/email.rs.
 requires: [email-link]
-env: [PUBLIC_URL, EMAIL_PROVIDER, EMAIL_FROM, EMAIL_KEY, EMAIL_ACCOUNT, EMAIL_BASE]
+env: [PUBLIC_URL, EMAIL_PROVIDER, EMAIL_FROM, EMAIL_ACCOUNT, EMAIL_BASE]
 fetch: [api.resend.com, api.postmarkapp.com, api.cloudflare.com]
+# The key goes to a provider alone (or the host EMAIL_BASE names), in the header it reads.
+secrets:
+  EMAIL_KEY: {hosts: [api.resend.com, api.postmarkapp.com, api.cloudflare.com, 'env:EMAIL_BASE'], in: [header, 'header:x-postmark-server-token']}
 db: .data/email-test.sqlite

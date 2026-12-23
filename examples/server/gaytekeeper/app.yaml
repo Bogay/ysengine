@@ -2,7 +2,14 @@
 port: 7880
 fetch: [api.github.com]
 env: [GITHUB_REPO, GITHUB_API, BASE_BRANCH, QUEUE_LABEL, REQUIRED_CHECKS, TEST_MINUTES,
-  WEBHOOK_SECRET, GH_TOKEN, GITHUB_APP_ID, GITHUB_INSTALLATION_ID, GITHUB_APP_KEY]
+  GITHUB_APP_ID, GITHUB_INSTALLATION_ID]
+# The app holds handles for these, never the values: the webhook's secret and
+# the app's key are keys only, and the token goes to GitHub's API alone (or the
+# host GITHUB_API names).
+secrets:
+  WEBHOOK_SECRET:
+  GITHUB_APP_KEY:
+  GH_TOKEN: {hosts: [api.github.com, 'env:GITHUB_API']}
 cron: ['* * * * *']
 requires: [html]
 limits:

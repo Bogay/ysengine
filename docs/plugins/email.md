@@ -8,8 +8,10 @@ server's `fetch` ask, so it works the same on gay-server and on Cloudflare Worke
 ```yaml
 # app.yaml
 requires: [email]
-env: [EMAIL_PROVIDER, EMAIL_FROM, EMAIL_KEY]
+env: [EMAIL_PROVIDER, EMAIL_FROM]
 fetch: [api.resend.com]
+secrets:
+  EMAIL_KEY: {hosts: [api.resend.com]}
 
 # main.ys
 routes =::
@@ -29,16 +31,19 @@ defn invite(req):
 
 ## Using it
 
-Turn it on with app.yaml `requires: [email]`, list the settings below in `env:`, and list the
-provider's host in `fetch:`.
+Turn it on with app.yaml `requires: [email]`, list the settings below in `env:`, list the
+provider's host in `fetch:`, and list `EMAIL_KEY` in `secrets:` with that host
+([server.md](../server.md#sending-a-secret-with-fetch)). The plugin holds a handle for the key,
+and the server puts the value into the request to the provider alone. Postmark reads the key from
+a header of its own, so its rule is `{hosts: [api.postmarkapp.com], in: 'header:x-postmark-server-token'}`.
 
 | Variable | Meaning |
 |---|---|
 | `EMAIL_PROVIDER` | `resend`, `postmark`, `cloudflare` or `log` |
 | `EMAIL_FROM` | the sender: an address, or `Name <address>` with Resend and Postmark. Its domain must be set up at the provider. |
-| `EMAIL_KEY` | the provider's API key (`wrangler secret put EMAIL_KEY` on Workers) |
+| `EMAIL_KEY` | the provider's API key, in `secrets:` (`wrangler secret put EMAIL_KEY` on Workers) |
 | `EMAIL_ACCOUNT` | the Cloudflare account id, for `cloudflare` only |
-| `EMAIL_BASE` | another base URL for the API, so a test can stand in for it |
+| `EMAIL_BASE` | another base URL for the API, so a test can stand in for it (add `'env:EMAIL_BASE'` to the key's `hosts`) |
 
 | Provider | Host for `fetch:` |
 |---|---|

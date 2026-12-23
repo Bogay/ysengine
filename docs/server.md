@@ -223,7 +223,8 @@ defn weather(req):
   which OAuth token endpoints want). `"multipart" {name value}` sends `multipart/form-data`: a value is
   text, a number, true/false, or a file the app keeps, `{"blob" key "name" n "type" t}` (`"name"` is the
   key's last part and `"type"` the name's unless given), at most 16 files and 64 MB in all. It is the engine's `http` effect client, so games can send
-  forms too; a game's effect sends only GET, POST and PUT.
+  forms too; a game's effect sends only GET, POST and PUT. `"query" {name value}` joins the URL's
+  query, after whatever query the URL has; the values are texts, numbers and true or false.
 - `sleep(ms)`: answers nil after a while.
 - `ask-all([a b] k)`: does them all at once; `k` gets a list of answers (Promise.all; in an
   `asks:` block, `xs =: ask-all([a b])`).
@@ -408,10 +409,10 @@ into an R2 bucket (or any S3-compatible one). On Workers that is the bucket boun
 the blob asks see the file.
 
 ```yaml
-# Both routes sit behind the app's own sign-in (`use:`); app.yaml lists R2_ACCOUNT, R2_KEY_ID and
-# R2_SECRET under env:.
+# Both routes sit behind the app's own sign-in (`use:`); app.yaml lists R2_ACCOUNT and R2_KEY_ID
+# under env: and R2_SECRET under secrets:.
 defn store(req):
-  hash-map("account" req.env.R2_ACCOUNT "bucket" "my-api-blobs" "key-id" req.env.R2_KEY_ID "secret" req.env.R2_SECRET)
+  hash-map("account" req.env.R2_ACCOUNT "bucket" "my-api-blobs" "key-id" req.env.R2_KEY_ID "secret" req.secrets.R2_SECRET)
 
 defn start-upload(req):
   opts =: hash-map("size" req.body.size "sha256" req.body.sha256 "once" true)
@@ -578,9 +579,11 @@ stand-in for GitHub (`GITHUB_BASE=http://127.0.0.1:9771`) without a change to ap
 one of the app's `env:`. While the setting isn't set, the entry names no host, and a value with a
 `*` in it names none either.
 
-In the URL and the body, the handle goes where the value belongs (`str(handle '?wait=true')`,
+In the URL and the body, the handle goes where the value belongs (`str(handle '/messages')`,
 `{'client_secret' handle}`) and the server puts the value in before it encodes the body. The value
-goes into a URL as it is, so keep it there the way a URL writes it.
+goes into a URL as it is, so keep it there the way a URL writes it. An app can't see whether a
+URL that is a secret has a query of its own, so it adds to one with the fetch's `"query"`
+(`fetch(handle {'query' {'wait' 'true'}})`), which the server joins after the value is in.
 
 A handle in a place its `in` doesn't name, or a request to a host its `hosts` don't list, fails
 the ask with a message that names the secret. The host is the one the request really goes to. An

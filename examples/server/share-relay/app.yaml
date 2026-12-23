@@ -2,8 +2,18 @@
 port: 7881
 requires: [rate-limit, share]
 fetch: [discord.com, api.github.com]
-env: [SHARE_URL, SHARE_OFF, KEEP_DAYS, DISCORD_PRIVATE, DISCORD_CLIPS, DISCORD_REPORTS, DISCORD_FORUM,
-  DISCORD_GUILD, DISCORD_ATTACH_MB, GITHUB_REPO, GITHUB_TOKEN, GITHUB_LABELS, GITHUB_PRIVATE, GITHUB_API, R2_ACCOUNT, R2_BUCKET, R2_KEY_ID, R2_SECRET]
+env: [SHARE_URL, SHARE_OFF, KEEP_DAYS, DISCORD_FORUM, DISCORD_GUILD, DISCORD_ATTACH_MB, DISCORD_HOST,
+  GITHUB_REPO, GITHUB_LABELS, GITHUB_PRIVATE, GITHUB_API, R2_ACCOUNT, R2_BUCKET, R2_KEY_ID]
+# The app holds handles for these, never the values. A webhook's address is the
+# secret itself and goes to Discord alone (or the host DISCORD_HOST names, a
+# stand-in for a test); the token goes to GitHub's API alone (or the host
+# GITHUB_API names); the bucket's secret only signs upload addresses.
+secrets:
+  DISCORD_PRIVATE: {hosts: [discord.com, 'env:DISCORD_HOST'], in: url}
+  DISCORD_CLIPS: {hosts: [discord.com, 'env:DISCORD_HOST'], in: url}
+  DISCORD_REPORTS: {hosts: [discord.com, 'env:DISCORD_HOST'], in: url}
+  GITHUB_TOKEN: {hosts: [api.github.com, 'env:GITHUB_API']}
+  R2_SECRET:
 cron: ['20 * * * *']
 limits:
   upload-mb: 25         # a Worker holds an upload in its 128 MB of memory

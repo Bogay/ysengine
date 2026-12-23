@@ -1,45 +1,50 @@
 # gay-server test plugins/email-link/test-app --db (the links themselves,
-# whose tokens are random: crates/gay-server/tests/email.rs).
+# whose tokens are random: crates/gay-server/tests/email.rs). The app holds
+# a handle for EMAIL_KEY, so that is what its asks show here.
 - name: Resend's request
   request: {method: POST, path: /send, body: {to: ann@example.com, subject: Hi, text: Hello, html: <p>Hello</p>, reply-to: help@app.example}}
-  env: {EMAIL_PROVIDER: resend, EMAIL_KEY: k1, EMAIL_FROM: App <no-reply@app.example>}
+  env: {EMAIL_PROVIDER: resend, EMAIL_FROM: App <no-reply@app.example>}
+  secrets: {EMAIL_KEY: key-one-for-a-test}
   answers:
   - ask:
       fetch:
         url: https://api.resend.com/emails
         http: post
-        headers: {authorization: Bearer k1}
+        headers: {authorization: Bearer gaysecret_EMAIL_KEY_00000000000000000000000000000000_}
         body: {from: App <no-reply@app.example>, to: ann@example.com, subject: Hi, text: Hello, html: <p>Hello</p>, reply_to: help@app.example}
     answer: {ok: true, status: 200, body: {id: x}}
   reply: {status: 200, json: {ok: true}}
 
 - name: Postmark's request
   request: {method: POST, path: /send, body: {to: ann@example.com, subject: Hi, text: Hello}}
-  env: {EMAIL_PROVIDER: postmark, EMAIL_KEY: k2, EMAIL_FROM: no-reply@app.example}
+  env: {EMAIL_PROVIDER: postmark, EMAIL_FROM: no-reply@app.example}
+  secrets: {EMAIL_KEY: key-two-for-a-test}
   answers:
   - ask:
       fetch:
         url: https://api.postmarkapp.com/email
-        headers: {x-postmark-server-token: k2}
+        headers: {x-postmark-server-token: gaysecret_EMAIL_KEY_00000000000000000000000000000000_}
         body: {From: no-reply@app.example, To: ann@example.com, Subject: Hi, TextBody: Hello}
     answer: {ok: true, status: 200, body: {ErrorCode: 0}}
   reply: {status: 200, json: {ok: true}}
 
 - name: Cloudflare's request
   request: {method: POST, path: /send, body: {to: ann@example.com, subject: Hi, text: Hello}}
-  env: {EMAIL_PROVIDER: cloudflare, EMAIL_KEY: k3, EMAIL_ACCOUNT: acc1, EMAIL_FROM: no-reply@app.example}
+  env: {EMAIL_PROVIDER: cloudflare, EMAIL_ACCOUNT: acc1, EMAIL_FROM: no-reply@app.example}
+  secrets: {EMAIL_KEY: key-three-for-a-test}
   answers:
   - ask:
       fetch:
         url: https://api.cloudflare.com/client/v4/accounts/acc1/email/sending/send
-        headers: {authorization: Bearer k3}
+        headers: {authorization: Bearer gaysecret_EMAIL_KEY_00000000000000000000000000000000_}
         body: {from: no-reply@app.example, to: ann@example.com, subject: Hi, text: Hello}
     answer: {ok: true, status: 200, body: {success: true}}
   reply: {status: 200, json: {ok: true}}
 
 - name: a provider's refusal stays in the log
   request: {method: POST, path: /send, body: {to: ann@example.com, subject: Hi, text: Hello}}
-  env: {EMAIL_PROVIDER: resend, EMAIL_KEY: bad, EMAIL_FROM: no-reply@app.example}
+  env: {EMAIL_PROVIDER: resend, EMAIL_FROM: no-reply@app.example}
+  secrets: {EMAIL_KEY: a-bad-key-for-a-test}
   answers:
   - answer: {ok: false, status: 401, body: {message: API key is invalid}}
   reply: {status: 400, json: {ok: false, error: the e-mail could not be sent; try again later}}

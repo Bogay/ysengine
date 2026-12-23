@@ -15,7 +15,9 @@ node tests/server/share-relay.e2e.mjs                            # whole reports
 
 ## Settings
 
-`GAMES` in `main.ys` lists the games it takes reports from. The rest are environment variables:
+`GAMES` in `main.ys` lists the games it takes reports from. The rest are environment variables.
+The webhooks, `GITHUB_TOKEN` and `R2_SECRET` are the app's `secrets:` (app.yaml): it holds a handle
+for each, and the server sends a webhook's address to Discord alone and the token to GitHub alone.
 
 | Name | Meaning |
 |---|---|
