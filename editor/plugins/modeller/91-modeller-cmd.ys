@@ -20,6 +20,8 @@
 #   {cmd: model-fill, solid: 0}                           # a face on every opening; every solid without solid
 #   {cmd: model-pocket, solid: 0, face: 4, shape: rect, from: [0.5, 1], to: [1.5, 2], depth: 0.25}   # or through: true
 #   {cmd: model-shell, solid: 0, thickness: 0.25}
+#   {cmd: model-join, solid: 1, with: 0}                  # two solids that touch face to face, as one
+#   {cmd: model-tidy, solid: 0}                           # faces in one plane made one; every solid without solid
 #   {cmd: model-save}                                     # models/<name>.yaml and its meshes
 
 defn mt-cmd-tool(s):
@@ -212,6 +214,35 @@ defn mt-cmd-shell(s c):
       shell =: model-shell(get(st "model") si t)
       =>: if(shell mt-cmd-reply(mt-set(s mt-edit(st shell nil)) c) ed-cmd-fail(s c "no shell - the solid must bulge out everywhere, three faces to a corner, without holes, and be wider than its walls"))
 
+# Join two solids where a face of one lies on a face of the other, as Join does.
+defn mt-cmd-join(s c):
+  s =: mt-cmd-tool(s)
+  st =: mt-state(s)
+  model =: get(st "model")
+  si =: get(c "solid" 0)
+  sj =: get(c "with")
+  n =: count(get(model "solids"))
+  ok =: \((integer?(_) && (_ >= 0) && (_ < n)))
+  cond:
+    not(ok(si)): ed-cmd-fail(s c str("no solid " si))
+    (some?(sj) && not(ok(sj))): ed-cmd-fail(s c str("no solid " sj))
+    else:
+      done =: if(some?(sj) mt-joined(model si sj) first(keep(\(mt-joined(model si _)) range(n))))
+      =>: if(done
+            mt-cmd-reply(mt-set(s assoc(mt-edit(st done.0 nil) "sel" nil)) c)
+            ed-cmd-fail(s c "nothing to join - a face of one solid must lie wholly on a face of the other"))
+
+# Make faces in one plane one, as Tidy does.
+defn mt-cmd-tidy(s c):
+  s =: mt-cmd-tool(s)
+  st =: mt-state(s)
+  si =: get(c "solid")
+  cond:
+    (some?(si) && nil?(get-in(st ["model" "solids" si]))): ed-cmd-fail(s c str("no solid " si))
+    else:
+      done =: mt-tidy(assoc(st "sel" when(some?(si) hash-map("solid" si))))
+      =>: mt-cmd-reply(mt-set(s assoc(done "msg" nil)) c)
+
 # What `gay mcp --edit` tells agents of them.
 MT-SOLID =:: {type: int, min: 0, optional: true, default: 0, doc: 'The solid, counted from 0.'}
 MT-AB =:: {type: list, items: number, min: 2, max: 2, optional: true, doc: 'A point [a b] on the plane drawn on: [x z] on the ground.'}
@@ -249,9 +280,15 @@ MT-ABOUT =::
   shell:
     about: Hollow a solid into a shell with walls `thickness` thick, as Shell does. It works for a convex solid with three faces to a corner and no holes.
     params:: hash-map("solid" MT-SOLID "thickness" {"type" "number" "optional" true "default" 0.25})
+  join:
+    about: Join two solids into one where a face of one lies wholly on a face of the other, as Join does, and tidy the result. The joined solid takes the lower number's place and later solids move up one. Without `with`, the first solid it touches.
+    params:: hash-map("solid" MT-SOLID "with" {"type" "int" "min" 0 "optional" true})
+  tidy:
+    about: Make faces that lie in one plane, share an edge and look the same one face, and drop needless points, as Tidy does, in a solid or in every solid. Faces and points are renumbered.
+    params:: hash-map("solid" {"type" "int" "min" 0 "optional" true})
   save:
     about: Write models/<name>.yaml and bake the meshes into assets/, as Save does.
     params:: hash-map()
 
 defn ed-modeller-cmds():
-  =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-cut" vector(mt-cmd-cut nil MT-ABOUT.cut) "model-fill" vector(mt-cmd-fill nil MT-ABOUT.fill) "model-pocket" vector(mt-cmd-pocket nil MT-ABOUT.pocket) "model-shell" vector(mt-cmd-shell nil MT-ABOUT.shell) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))
+  =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-cut" vector(mt-cmd-cut nil MT-ABOUT.cut) "model-fill" vector(mt-cmd-fill nil MT-ABOUT.fill) "model-pocket" vector(mt-cmd-pocket nil MT-ABOUT.pocket) "model-shell" vector(mt-cmd-shell nil MT-ABOUT.shell) "model-join" vector(mt-cmd-join nil MT-ABOUT.join) "model-tidy" vector(mt-cmd-tidy nil MT-ABOUT.tidy) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))

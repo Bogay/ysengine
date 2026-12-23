@@ -152,6 +152,8 @@ fx(s model-export("glb" m "user://room.glb"))
 | `model-fill(model solid material=nil)` | The model with a face on every such loop, in `material` or the solid's first face's. |
 | `model-pocket(model solid face outline depth)` | The model with an outline (`[a b]` points on the face's plane) pushed into a face: the face gets it as a hole, with walls behind it and a floor `depth` down, the solid's last face. With `depth` `"through"` the hole comes out of the face that lies behind and there is no floor. nil when the outline does not lie inside the face clear of its edges and holes, nothing lies behind, or another part of the solid is in the way (its far side, another pocket). |
 | `model-shell(model solid thickness)` | The model with a solid hollowed: a second skin `thickness` inside the first, facing in. nil unless the solid is convex with three planes to a corner and no holes, and wider than its walls. |
+| `model-join(model solid other)` | The model with two solids joined into one: wherever a face of one lies on a face of the other (inside it, reaching its edges or covering it), both faces go and the larger keeps what the smaller doesn't cover (and the smaller what lies over a hole of the larger, as a lid over a pocket). The joined solid takes `solid`'s place, `other` is gone and later solids move up one. nil when no face of one lies wholly on a face of the other, or the result isn't closed (two boxes that would meet along a bare edge). |
+| `model-tidy(model solid)` | The model with a solid's faces that lie in one plane, share an edge and look the same (material, `double`, `smooth`; none with holes) made one face, and the points left as needless stops on straight edges, the triangles without area beside them and the points nothing uses dropped. Faces and points are renumbered. |
 | `model-mend(model)` | The model with every face that is not flat cut into triangles; the first keeps the face's number, the others are the solid's last faces. A flat model comes back as it is. |
 | `model-ground()` | The ground as a plane to draw on, `{"origin" "u" "v" "n"}`: a point `[a b]` of it is `[a 0 b]` in the world. |
 | `model-face-plane(solid face)` | A face's plane, its normal pointing out of the solid, or nil for a face with no area. `u` and `v` run along the world's axes where the face does. |
@@ -186,6 +188,10 @@ a wall face with two windows also takes about 2 ms. Bake or make a model once an
   modelling tool.
 - `model-check` finds an outline that crosses itself, but not two faces that cross each other or a
   solid turned inside out.
+- `model-join` joins solids that meet face to face. Solids that pass through each other, or
+  faces that overlap only in part, are not joined.
+- `model-tidy` leaves two faces apart when one of them has a hole, or when they meet along two
+  separate runs of edges.
 - An outline that touches itself, or a hole that touches the outline, may lose a triangle.
 - The `.glb` export names images by path and doesn't pack them into the file.
 
