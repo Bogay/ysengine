@@ -102,6 +102,8 @@ defn mt-cmd-save-as(s c st m):
 
 defn mt-cmd-ab?(v): sequential?(v) && (count(v) == 2) && every?(number? v)
 
+defn mt-cmd-sides?(v): integer?(v) && (v >= 3) && (v <= 256)
+
 # The outline a model-shape command names, or a sentence that says what it lacks.
 defn mt-cmd-outline(c):
   shape =: get(c "shape")
@@ -110,6 +112,8 @@ defn mt-cmd-outline(c):
       if (mt-cmd-ab?(get(c "from")) && mt-cmd-ab?(get(c "to"))):
         then: model-rect(vec(get(c "from")) vec(get(c "to")))
         else: "a rect needs from and to, each [a b]"
+    # Before the outline is made: one of a billion sides would end the editor.
+    ((shape == "circle") && not(mt-cmd-sides?(get(c "sides" MT-SIDES)))): "sides is a whole number from 3 to 256"
     (shape == "circle"):
       if (mt-cmd-ab?(get(c "centre")) && number?(get(c "radius")) && (get(c "radius") > 0)):
         then: model-circle(vec(get(c "centre")) get(c "radius") get(c "sides" MT-SIDES))
@@ -133,15 +137,15 @@ defn mt-cmd-shape(s c):
   on =: when(face hash-map("solid" si "face" fi))
   outline =: mt-cmd-outline(c)
   height =: get(c "height" if(on MT-BOSS MT-HEIGHT))
-  sides =: get(c "sides" MT-SIDES)
+  material =: get(c "material" mt-draw-material(model on))
   cond:
     nil?(plane): ed-cmd-fail(s c str("no face " fi " of solid " si " to draw on"))
     string?(outline): ed-cmd-fail(s c outline)
     not(number?(height)): ed-cmd-fail(s c "height is a number (negative pushes into the plane)")
-    not(integer?(sides) && (sides >= 3) && (sides <= 256)): ed-cmd-fail(s c "sides is a whole number from 3 to 256")
+    not(string?(material) && seq(material)): ed-cmd-fail(s c "material is a name")
     else:
       smooth =: get(c "smooth" (get(c "shape") == "circle"))
-      done =: mt-add-shape(st plane outline height get(c "material" mt-draw-material(model on)) boolean(smooth))
+      done =: mt-add-shape(st plane outline height material boolean(smooth))
       =>: if(done mt-cmd-reply(mt-set(s done) c) ed-cmd-fail(s c "that outline has no area, or the height is 0"))
 
 # What `gay mcp --edit` tells agents of them.

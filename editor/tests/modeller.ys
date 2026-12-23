@@ -165,6 +165,9 @@ c-pit =: reply(s2 {"cmd" "model-shape" "shape" "circle" "centre" [0 0] "radius" 
   expect("escape drops it" vector(count(get-in(st(p-esc) ["model" "solids"])) get(st(p-esc) "draw")) [1 nil])
   expect("model-shape" vector(count(get-in(c-shape ["model" "solids"])) get(c-shape "selected") get(c-shape "problems")) [2 {"solid" 1 "face" 1} []])
   expect("into a face with a negative height" vector(span(get-in(c-pit ["model" "solids" 1]) 1) get(c-pit "problems")) [[1.5 2.0] []])
+  expect("a circle of a billion sides, and a material that is no name"
+    mapv(\(get(reply(s2 merge({"cmd" "model-shape" "shape" "circle" "centre" [0 0] "radius" 1} _)) "error")) [{"sides" 1000000000} {"sides" 2.5} {"material" 5}])
+    ["sides is a whole number from 3 to 256" "sides is a whole number from 3 to 256" "material is a name"])
   expect("a shape that lacks its numbers" get(reply(s2 {"cmd" "model-shape" "shape" "rect" "from" [0 0]}) "error") "a rect needs from and to, each [a b]")
   expect("every command says what it is for" every?(\(string?(get(nth(_ 2) "about"))) vals(ed-modeller-cmds())) true)
   )
