@@ -900,14 +900,22 @@ comes closer and goes away.
 - The line under the buttons is what [`model-check(model)`](plugins/model.md#checking-a-model)
   finds: `closed, every face flat`, or the first problem, such as a solid left open by a deleted
   face.
+- **Materials** lists the model's materials: each is a name with an image from the game's
+  `assets/` and the size in units one repeat of the image covers. A click makes one the current
+  one, shown in brackets; the fields under the list change its name, size and image, `+` adds a
+  material and `x` removes one no face has. **To face** gives the current material to the picked
+  face and **To solid** to every face of the picked solid. The image repeats by the world's axes,
+  so walls side by side continue each other. A name is part of the baked mesh files' names, so it
+  keeps to letters, digits, `-` and `_`.
+- The wheel scrolls the panel when the window is too low for all of it.
 - **Save** writes `models/<name>.yaml` and bakes `assets/<name>.<material>.obj`, one mesh a
   material, which a game draws with `model-draw(model)` or as `mesh: <name>.<material>`. **New
   box** starts another model, and the list under it opens the models already in `models/`. A name
   the tool chose itself is never one a file there has.
 
-Undo and redo (ctrl+z, ctrl+shift+z, the toolbar's) take back its edits, 50 steps deep. Joining
-solids, arcs and choosing materials come in later versions: a shape drawn on a face takes that
-face's material, one on the ground the model's first.
+Undo and redo (ctrl+z, ctrl+shift+z, the toolbar's) take back its edits, 50 steps deep. Arcs
+come in a later version. A shape drawn on a face takes that face's material, one on the ground
+the model's first.
 
 ## Timeline
 
@@ -1430,6 +1438,8 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: model-shell, solid: 0, thickness: 0.25}` | hollow a solid into walls `thickness` thick, as **Shell** does |
 | `{cmd: model-join, solid: 1, with: 0}` | join two solids where a face of one lies on a face of the other, as **Join** does, and tidy the result; without `with`, the first solid it touches. The joined solid takes the lower number and later solids move up one |
 | `{cmd: model-tidy, solid: 0}` | make faces in one plane one and drop needless points, as **Tidy** does; without `solid`, in every solid |
+| `{cmd: model-material, name: brick, texture: bricks, size: 2}` | add a material or change its image (`assets/bricks.png`) and size, as the **Materials** fields do; `remove: true` takes away one no face has |
+| `{cmd: model-assign, material: brick, solid: 0, face: 4}` | give a face a material, as **To face** does; without `face`, every face of the solid, as **To solid** does. A material the model lacks is added |
 | `{cmd: model-save}` | write `models/<name>.yaml` and the meshes in `assets/`, as **Save** does (replies once the model's file is written, with `path`) |
 | `{cmd: path-add, id: patrol, at: [120, 40]}` | add a node to an entity's path (the Path tool's click), at the end or before `index`; `at` is a world point, `local` one in the entity's own space; `in` and `out` are handles (`[dx, dy]`, local). An entity without a path gets one. `{cmd: path-move, id, node: 1, at: [130, 40]}` moves node 1 (counted from 0) or changes its `in`/`out`, `{cmd: path-remove, id, node}` removes it, `{cmd: path-close, id, closed: true}` closes the path (3 nodes or more). Each replies the entity, its `path` and `length` in the world, and selects the node, so a `shot` after shows its handles. See [Path tool](#path-tool) |
 | `{cmd: graph-get}` / `{cmd: graph-get, graph: hero}` | the animation state graphs in `animations/`: each one's `name`, `path`, `states` and `problems`; for one graph also its `data`, its arrows (`edges`, `{from, to, label}`, `from: '*'` for any state) and, while playing with an entity that plays it selected, `live`: its `state`, `t`, `weights` by state and `layers`. See [Graphs](#graphs) |
