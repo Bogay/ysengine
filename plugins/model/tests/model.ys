@@ -21,6 +21,11 @@ ell =: hash-map("points" [[0 0 0] [2 0 0] [2 0 1] [1 0 1] [1 0 2] [0 0 2]] "face
 # Two holes side by side.
 two =: hash-map("points" [[0 0 0] [6 0 0] [6 3 0] [0 3 0] [1 1 0] [2 1 0] [2 2 0] [1 2 0] [4 1 0] [5 1 0] [5 2 0] [4 2 0]] "faces" [{"loop" [0 1 2 3] "holes" [[4 7 6 5] [8 11 10 9]] "material" "brick"}])
 
+# Holes whose nearest corners lie behind other holes, or at a corner the outline
+# passes twice once a hole is tied to it: areas 31 and 28.
+diamonds =: hash-map("points" [[0 0 0] [6 0 0] [6 6 0] [0 6 0] [4 1 0] [5 2 0] [4 3 0] [3 2 0] [1 4 0] [3 3 0] [3 5 0] [4 4 0] [5 4 0] [5 5 0] [4 5 0]] "faces" [{"loop" [0 1 2 3] "holes" [[7 6 5 4] [10 9 8] [14 13 12 11]] "material" "brick"}])
+kite =: hash-map("points" [[5 2 0] [10 0 0] [8 8 0] [4 10 0] [6 6 0] [7 6 0] [7 7 0] [6 7 0] [7 2 0] [9 1 0] [9 3 0] [5 4 0] [7 5 0] [5 6 0]] "faces" [{"loop" [0 1 2 3] "holes" [[7 6 5 4] [10 9 8] [13 12 11]] "material" "brick"}])
+
 open =: update-in(box ["faces"] \(vec(rest(_))))
 bent =: assoc-in(box ["points" 6] [2 1.5 3])
 sheet =: hash-map("points" [[0 0 0] [1 0 0] [1 1 0] [0 1 0]] "faces" [{"loop" [0 1 2 3] "material" "paint" "double" true}])
@@ -51,6 +56,8 @@ doc =: json/load(apply(str map(char subvec(glb 20 (20 + json-len)))))
   expect("and is cut into eight triangles" count(model-face-triangles(wall first(get(wall "faces")))) 8)
   truthy("a concave face keeps its area" \(near?(_ 3)) face-area(ell first(get(ell "faces"))))
   truthy("two holes" \(near?(_ 16)) face-area(two first(get(two "faces"))))
+  truthy("holes in each other's way" \(near?(_ 31)) face-area(diamonds first(get(diamonds "faces"))))
+  truthy("holes tied to one corner" \(near?(_ 28)) face-area(kite first(get(kite "faces"))))
   truthy("a missing face leaves open edges" \(clojure::string/includes?(first(_) "is open at 4 edges")) model-check(model-add(model-new("o") open)))
   expect("which are named" count(model-open-edges(open)) 4)
   truthy("a bent face is not flat" \(some(\(clojure::string/includes?(_ "is not flat")) _)) model-check(model-add(model-new("b") bent)))

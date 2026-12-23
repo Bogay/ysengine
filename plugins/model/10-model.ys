@@ -113,6 +113,21 @@ defn model-impl-cross?(a b c d):
 defn model-impl-in-tri?(p a b c):
   =>: (and (>= (model-impl-cross2 a b p) -1.0e-12) (>= (model-impl-cross2 b c p) -1.0e-12) (>= (model-impl-cross2 c a p) -1.0e-12))
 
+# Does p lie on segment ab, away from its ends?
+defn model-impl-on?(a b p):
+  =>: (and (<= (abs (model-impl-cross2 a b p)) 1.0e-12)
+           (not (model-impl-same2 p a)) (not (model-impl-same2 p b))
+           (< (+ (* (- (a 0) (p 0)) (- (b 0) (p 0))) (* (- (a 1) (p 1)) (- (b 1) (p 1)))) 0))
+
+# Does the way from corner i of loop l to point q start inside the face (which
+# lies to the left of its loops)? An outline with holes tied in passes some
+# points twice, and only one of the two corners there faces q.
+defn model-impl-faces?(flat l i q):
+  =>: (let [n (count l)
+            a (get flat (nth l (rem (+ i n -1) n))) b (get flat (nth l i)) c (get flat (nth l (rem (inc i) n)))
+            ab? (> (model-impl-cross2 a b q) 1.0e-12) bc? (> (model-impl-cross2 b c q) 1.0e-12)]
+    (if (> (model-impl-cross2 a b c) 1.0e-12) (and ab? bc?) (or ab? bc?)))
+
 # A hole joined to the outline: both are lists of point numbers into flat (2D
 # points). The hole's rightmost point is tied to the nearest outline point it
 # can see, and the outline then walks out along that tie, round the hole and back.
@@ -124,10 +139,14 @@ defn model-impl-bridge(flat outer hole others):
             blocked? (fn [p]
                        (some (fn [l]
                                (let [n (count l)]
-                                 (some (fn [i] (model-impl-cross? h p (get flat (nth l i)) (get flat (nth l (rem (inc i) n))))) (range n))))
+                                 (some (fn [i] (let [q (get flat (nth l i))]
+                                                 (or (model-impl-on? h p q) (model-impl-cross? h p q (get flat (nth l (rem (inc i) n)))))))
+                                       (range n))))
                              loops))
             dist (fn [i] (let [p (get flat (nth outer i))] (+ (* (- (p 0) (h 0)) (- (p 0) (h 0))) (* (- (p 1) (h 1)) (- (p 1) (h 1))))))
-            seen (remove (fn [i] (blocked? (get flat (nth outer i)))) (range (count outer)))
+            seen (filter (fn [i] (let [p (get flat (nth outer i))]
+                                   (and (model-impl-faces? flat outer i h) (model-impl-faces? flat hole hi p) (not (blocked? p)))))
+                         (range (count outer)))
             oi (if (empty? seen) 0 (apply min-key dist seen))
             turned (mapv (fn [k] (nth hole (rem (+ hi k) hn))) (range (inc hn)))]
     (vec (concat (subvec outer 0 (inc oi)) turned (subvec outer oi))))
