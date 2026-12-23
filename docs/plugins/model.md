@@ -146,6 +146,12 @@ fx(s model-export("glb" m "user://room.glb"))
 | `model-move-points(model solid points delta)` | The model with those points of solid number `solid` moved by `delta`. |
 | `model-remove-face(model solid face)`, `model-flip-face(model solid face)` | The model without face number `face`; with it turned to face the other way. |
 | `model-set-face(model solid face key value)` | The model with one key of a face set; a false `double` or `smooth` is left out. |
+| `model-ground()` | The ground as a plane to draw on, `{"origin" "u" "v" "n"}`: a point `[a b]` of it is `[a 0 b]` in the world. |
+| `model-face-plane(solid face)` | A face's plane, its normal pointing out of the solid, or nil for a face with no area. `u` and `v` run along the world's axes where the face does. |
+| `model-plane-point(plane ab)`, `model-plane-coords(plane p)` | The point `[x y z]` of a plane at `[a b]`; where a point of the world is on the plane. |
+| `model-plane-hit(plane ray)` | Where a ray meets a plane, from either side, as `[a b]`, or nil. |
+| `model-rect(p q)`, `model-circle(centre radius sides=24)` | The outline of a rectangle between two corners; of a circle as a polygon. Each is a list of `[a b]`. |
+| `model-outline-solid(plane outline height material smooth=false)` | A solid from an outline on a plane pushed `height` along its normal (into the plane when negative), closed whichever way the outline runs: face 0 is the outline's, face 1 the far one. nil for an outline with no area or no height. |
 | `model-materials(model)` | The names of the materials the faces use, sorted. |
 | `model-mesh(model material)` | One material's mesh: `positions`, `normals`, `uvs` and `indices`, as `mesh-make` takes them. |
 | `model-mesh-name(model material)` | The name that mesh is drawn by: `room.brick`. |

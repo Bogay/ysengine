@@ -467,6 +467,65 @@ defn model-set-face(model si fi key value):
         (update-in model ["solids" si "faces" fi] dissoc key)
         (assoc-in model ["solids" si "faces" fi key] value))
 
+# ---- drawing shapes ----
+# A plane to draw on is {"origin" [x y z] "u" [..] "v" [..] "n" [..]}: a point
+# of it, two unit vectors along it and its unit normal. An outline is a list
+# of [a b] points on a plane, a along u and b along v.
+
+# The ground: a is x and b is z.
+defn model-ground(): hash-map("origin" [0 0 0] "u" [1 0 0] "v" [0 0 1] "n" [0 1 0])
+
+# The plane of a face, its normal pointing out of the solid; nil for a face
+# with no area. Its origin is the plane's point nearest the world's, and u
+# and v run along the world's axes where the face does, so a whole step on a
+# face that lies along the axes is a whole step in the world.
+defn model-face-plane(solid face):
+  =>: (let [n (model-face-normal solid face)]
+    (when n
+      (let [fr (model-impl-frame n)
+            d (v3-dot n (nth (get solid "points") (first (get face "loop"))))]
+        (hash-map "origin" (v3-scale n d) "u" (fr 0) "v" (fr 1) "n" n))))
+
+# The point [x y z] of a plane at [a b].
+defn model-plane-point(plane ab):
+  =>: (mapv model-impl-round
+        (v3-add (get plane "origin") (v3-add (v3-scale (get plane "u") (ab 0)) (v3-scale (get plane "v") (ab 1)))))
+
+# Where a point [x y z] is on a plane: [a b].
+defn model-plane-coords(plane p):
+  =>: (let [d (v3-sub p (get plane "origin"))]
+    [(v3-dot d (get plane "u")) (v3-dot d (get plane "v"))])
+
+# Where a ray ({"origin" "dir"}) meets a plane, from either side: [a b], or nil.
+defn model-plane-hit(plane ray):
+  =>: (let [t (or (ray3-plane ray (get plane "origin") (get plane "n"))
+                  (ray3-plane ray (get plane "origin") (v3-scale (get plane "n") -1)))]
+    (when t (model-plane-coords plane (ray3-at ray t))))
+
+# The outline of a rectangle between two opposite corners [a b].
+defn model-rect(p q): vector(vector(p.0 p.1) vector(q.0 p.1) vector(q.0 q.1) vector(p.0 q.1))
+
+# The outline of a circle as a polygon of `sides` corners.
+defn model-circle:
+  (centre radius): model-circle(centre radius 24)
+  (centre radius sides):
+    =>: (mapv (fn [i] (let [a (* 2 3.141592653589793 (/ i sides))]
+                        [(+ (centre 0) (* radius (det-cos a))) (+ (centre 1) (* radius (det-sin a)))]))
+              (range sides))
+
+# A solid from an outline on a plane, pushed `height` along the plane's
+# normal (into it when negative): a prism, closed whichever way the outline
+# runs. Its face 0 is the outline's own, face 1 the one pushed out. nil when
+# the outline has fewer than three points, no area or no height.
+defn model-outline-solid:
+  (plane outline height material): model-outline-solid(plane outline height material false)
+  (plane outline height material smooth):
+    =>: (let [base (mapv (fn [ab] (model-plane-point plane ab)) outline)
+              up (mapv model-impl-round (v3-scale (get plane "n") height))
+              turn (when (>= (count base) 3) (model-impl-newell base))]
+      (when (and turn (> (model-impl-len turn) 1.0e-9) (not (zero? height)))
+        (model-prism (if (< (v3-dot turn up) 0) (vec (reverse base)) base) up material smooth)))
+
 # ---- files ----
 
 # Where a model's own file is kept: models/<name>.yaml in the game folder.
