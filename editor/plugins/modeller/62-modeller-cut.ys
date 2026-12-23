@@ -88,3 +88,35 @@ defn mt-shell(st):
     nil?(si): assoc(st "msg" "pick a face of the solid to hollow")
     shell: assoc(mt-edit(st shell nil) "msg" "hollowed - draw Through on a wall for a door or a window")
     else: assoc(st "msg" "no shell - the solid must bulge out everywhere, three faces to a corner, and be wider than its walls")
+
+# The model with solid si joined to solid sj and the result tidied, and the
+# joined solid's number: [model number], or nil when they don't touch.
+defn mt-joined(model si sj):
+  joined =: model-join(model si sj)
+  at =: if((sj < si) (si - 1) si)
+  =>: when(joined vector(model-tidy(joined at) at))
+
+# Join: the picked solid joined to the first other solid a face of it lies
+# on, then tidied. One undo step.
+defn mt-join(st):
+  model =: get(st "model")
+  si =: get-in(st ["sel" "solid"])
+  done =: when(some?(si) first(keep(\(mt-joined(model si _)) range(count(get(model "solids"))))))
+  cond:
+    nil?(si): assoc(st "msg" "pick a face of a solid to join it to the one it touches")
+    done: merge(mt-edit(st done.0 nil) hash-map("sel" nil "msg" "joined into one solid"))
+    else: assoc(st "msg" "nothing to join - a face of one solid must lie wholly on a face of the other")
+
+defn mt-face-count(model): reduce(+ 0 map(\(count(get(_ "faces"))) get(model "solids")))
+
+# Tidy: faces in one plane made one and needless points dropped, in the
+# picked solid or in every solid. One undo step.
+defn mt-tidy(st):
+  model =: get(st "model")
+  si =: get-in(st ["sel" "solid"])
+  which =: if(some?(si) vector(si) range(count(get(model "solids"))))
+  tidy =: reduce(model-tidy model which)
+  less =: mt-face-count(model) - mt-face-count(tidy)
+  =>: if((tidy == model)
+        assoc(st "msg" "nothing to tidy")
+        merge(mt-edit(st tidy nil) hash-map("sel" nil "msg" str(less if((less == 1) " face fewer" " faces fewer")))))

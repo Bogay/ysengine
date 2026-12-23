@@ -878,6 +878,15 @@ comes closer and goes away.
 - **Shell** hollows the picked solid into walls 0.25 thick: a second skin inside the first,
   facing in. It works for a solid that bulges out everywhere with three faces to a corner (a box,
   a prism, a cylinder) and has no holes yet, so hollow a room first and cut its doors after.
+- **Join** makes the picked solid one with a solid it touches: wherever a face of one lies on a
+  face of the other, both faces go and the larger keeps what the smaller doesn't cover, so a
+  porch drawn beside a house or a chimney drawn on its roof becomes part of it. The smaller face
+  may sit inside the larger, reach its edges or cover it. Solids that only overlap in part, or
+  that pass through each other, don't join; they stay two solids of the same model.
+- **Tidy** makes faces that lie in one plane, share an edge and look the same into one face, and
+  drops the points left as needless stops on straight edges, in the picked solid or in all of
+  them. It gathers up what cuts, bent faces and joins leave behind, and the model bakes to fewer
+  triangles. **Join** tidies the solid it makes. Faces and points get new numbers.
 - **A face a move bends** is cut into triangles when the drag ends, so every face stays flat: a
   point of a face with four corners moved off its plane, or the piece beside a slanted cut that
   was pulled. The first triangle keeps the face's number.
@@ -1419,6 +1428,8 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: model-fill, solid: 0}` | put a face on every opening of a solid, as **Fill** does; of every solid without `solid`. Fails when nothing is open |
 | `{cmd: model-pocket, solid: 0, face: 4, shape: rect, from: [0.5, 1], to: [1.5, 2], depth: 0.25}` | push an outline into a face, as **In** and **Through** do: a pocket `depth` deep (0.25 without it) whose floor is picked, or with `through: true` a hole out through the face behind. The outline is `model-shape`'s, on the face's plane |
 | `{cmd: model-shell, solid: 0, thickness: 0.25}` | hollow a solid into walls `thickness` thick, as **Shell** does |
+| `{cmd: model-join, solid: 1, with: 0}` | join two solids where a face of one lies on a face of the other, as **Join** does, and tidy the result; without `with`, the first solid it touches. The joined solid takes the lower number and later solids move up one |
+| `{cmd: model-tidy, solid: 0}` | make faces in one plane one and drop needless points, as **Tidy** does; without `solid`, in every solid |
 | `{cmd: model-save}` | write `models/<name>.yaml` and the meshes in `assets/`, as **Save** does (replies once the model's file is written, with `path`) |
 | `{cmd: path-add, id: patrol, at: [120, 40]}` | add a node to an entity's path (the Path tool's click), at the end or before `index`; `at` is a world point, `local` one in the entity's own space; `in` and `out` are handles (`[dx, dy]`, local). An entity without a path gets one. `{cmd: path-move, id, node: 1, at: [130, 40]}` moves node 1 (counted from 0) or changes its `in`/`out`, `{cmd: path-remove, id, node}` removes it, `{cmd: path-close, id, closed: true}` closes the path (3 nodes or more). Each replies the entity, its `path` and `length` in the world, and selects the node, so a `shot` after shows its handles. See [Path tool](#path-tool) |
 | `{cmd: graph-get}` / `{cmd: graph-get, graph: hero}` | the animation state graphs in `animations/`: each one's `name`, `path`, `states` and `problems`; for one graph also its `data`, its arrows (`edges`, `{from, to, label}`, `from: '*'` for any state) and, while playing with an entity that plays it selected, `live`: its `state`, `t`, `weights` by state and `layers`. See [Graphs](#graphs) |

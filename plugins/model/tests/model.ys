@@ -99,9 +99,43 @@ u-shape =: model-add(model-new("u") model-outline-solid(model-ground() [[0 0] [5
 hip =: model-add(model-new("hip") hash-map("points" [[0 0 0] [4 0 0] [4 0 3] [0 0 3] [1.4 1.5 1.5] [2.6 1.5 1.5]] "faces" mapv(\(hash-map("loop" _ "material" "plain")) [[0 1 2 3] [1 0 4 5] [2 1 5] [3 2 5 4] [0 3 4]])))
 defn ys-of(model): vec(sort(distinct(map(\((second(_) * 1.0)) get-in(model ["solids" 0 "points"])))))
 defn face-area(solid face): reduce(+ 0 map(\(tri-area(solid _)) model-face-triangles(solid face)))
+# The volume a solid's faces close in, by its triangles.
+defn volume-of(model si):
+  solid =: get-in(model ["solids" si])
+  p =: get(solid "points")
+  six =: \(v3-dot(nth(p _.0) v3-cross(nth(p _.1) nth(p _.2))))
+  =>: (reduce(+ 0 map(six mapcat(\(model-face-triangles(solid _)) get(solid "faces")))) / 6.0)
+
 defn area-of(model mat):
   solid =: get-in(model ["solids" 0])
   =>: reduce(+ 0 map(\(face-area(solid _)) filter(\((get(_ "material") == mat)) get(solid "faces"))))
+
+# Joining and tidying.
+knob =: model-outline-solid(top-plane win 0.5 "brick")
+both =: model-add(m knob)
+joined =: model-join(both 0 1)
+twin =: model-add(m model-box([2 0 0] [3 1 3] "brick"))
+slab2 =: model-join(twin 0 1)
+slab-tidy =: model-tidy(slab2 0)
+winged =: model-join(model-add(m model-box([2 0 1] [3 0.5 2] "brick")) 0 1)
+wing-tidy =: model-tidy(winged 0)
+ell-solid =: model-tidy(model-join(model-add(m model-box([2 0 1] [3 1 3] "brick")) 0 1) 0)
+askew =: model-add(m model-box([2 0 2] [3 1 4] "brick"))
+apart =: model-add(m model-box([5 0 0] [6 1 3] "brick"))
+recut =: model-tidy(model-cut-face(m 0 4 [0 1 1.5] [2 1 1.5]) 0)
+remended =: model-tidy(mended 0)
+
+# A sliver: an edge of the top gets a point, and the top keeps the
+# straight edge with a triangle of no area beside it.
+top-loop =: get-in(m ["solids" 0 "faces" 4 "loop"])
+sl-a =: top-loop.0
+sl-b =: top-loop.1
+sl-pts =: get-in(m ["solids" 0 "points"])
+sl-mid =: mapv(fn([p q] ((p + q) / 2.0)) nth(sl-pts sl-a) nth(sl-pts sl-b))
+sl-split =: model-split-edge(m 0 sl-a sl-b sl-mid)
+sl-k =: sl-split.1
+sliver =: update-in(assoc-in(sl-split.0 ["solids" 0 "faces" 4 "loop"] top-loop) ["solids" 0 "faces"] conj {"loop" vector(sl-a sl-k sl-b) "material" "brick"})
+unslivered =: model-tidy(sliver 0)
 
 =>: check(
   expect("a box is closed and flat" model-check(m) [])
@@ -196,6 +230,23 @@ defn area-of(model mat):
   expect("the inner faces look inwards" model-face-normal(get-in(room ["solids" 0]) get-in(room ["solids" 0 "faces" 10])) [0.0 -1.0 0.0])
   expect("a wall too thick for the solid is no shell" model-shell(m 0 0.5) nil)
   expect("through a shell's wall is a door into it" vector(model-check(door) ys-of(door)) [[] [0.0 0.25 0.75 1.0]])
+  expect("a knob on the top is a solid of its own" vector(count(get(both "solids")) model-check(both)) [2 []])
+  expect("joined, the two are one closed solid" vector(count(get(joined "solids")) model-check(joined)) [1 []])
+  expect("the top has the knob's foot as a hole, and the foot is gone" vector(mapv(\(count(get(_ "holes" []))) get-in(joined ["solids" 0 "faces"]))) [[0 0 0 0 0 0 0 0 0 0 1]])
+  expect("a wing on the same floor joins too" vector(count(get(winged "solids")) model-check(winged)) [1 []])
+  expect("tidied, the floors are one face" vector(count(get-in(wing-tidy ["solids" 0 "faces"])) model-check(wing-tidy)) [10 []])
+  expect("a wing as tall as the box, tidied, leaves an L of 8 faces" vector(count(get-in(ell-solid ["solids" 0 "faces"])) count(get-in(ell-solid ["solids" 0 "points"])) model-check(ell-solid)) [8 12 []])
+  expect("boxes that overlap only in part don't join" model-join(askew 0 1) nil)
+  expect("the other way round is the same join" model-check(model-join(both 1 0)) [])
+  expect("two boxes side by side lose both touching faces" vector(count(get-in(slab2 ["solids" 0 "faces"])) count(get-in(slab2 ["solids" 0 "points"])) model-check(slab2)) [10 12 []])
+  expect("tidy makes it a box again" vector(count(get-in(slab-tidy ["solids" 0 "faces"])) count(get-in(slab-tidy ["solids" 0 "points"])) model-check(slab-tidy)) [6 8 []])
+  expect("with the same volume of faces" near?(area-of(slab-tidy "brick") 30.0) true)
+  expect("joining keeps the volume - a knob, a slab, a wing, an L" mapv(\(near?(volume-of(_.0 0) _.1)) vector(vector(joined 6.5) vector(slab2 9.0) vector(slab-tidy 9.0) vector(winged 6.5) vector(wing-tidy 6.5) vector(ell-solid 8.0))) [true true true true true true])
+  expect("solids that don't touch don't join" vector(model-join(apart 0 1) model-join(m 0 0)) [nil nil])
+  expect("tidy undoes a cut" vector(count(get-in(recut ["solids" 0 "faces"])) count(get-in(recut ["solids" 0 "points"])) model-check(recut)) [6 8 []])
+  expect("but keeps triangles that are not in one plane" vector(count(get-in(remended ["solids" 0 "faces"])) model-check(remended)) [9 []])
+  expect("a triangle with its corners on one line has no area" model-check(sliver) ["solid 0 face 6 has no area"])
+  expect("tidy drops it and its point" vector(count(get-in(unslivered ["solids" 0 "faces"])) count(get-in(unslivered ["solids" 0 "points"])) model-check(unslivered)) [6 8 []])
   expect("glTF magic" subvec(glb 0 4) [103 108 84 70])
   expect("the length it says" u32-at(glb 8) count(glb))
   expect("one primitive a material" count(get-in(doc ["meshes" 0 "primitives"])) 1)

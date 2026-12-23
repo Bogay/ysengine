@@ -183,6 +183,8 @@ defn ed-modeller-panel(ui s r):
   ui =: reduce(\(ui-button(_1 str("mt-" first(nth(MT-FACE-OPS _2))) vector((x + (_2 * (quarter + 8))) y quarter 28) second(nth(MT-FACE-OPS _2)))) ui range(4))
   y =: y + 34
   ui =: ui-button(ui "mt-shell" vector(x y quarter 28) "Shell")
+  ui =: ui-button(ui "mt-join" vector((x + quarter + 8) y quarter 28) "Join")
+  ui =: ui-button(ui "mt-tidy" vector((x + ((quarter + 8) * 2)) y quarter 28) "Tidy")
   y =: y + 38
   problems =: if(get(st "model") model-check(get(st "model")) [])
   ui =: ui-label(ui if(empty?(problems) "closed, every face flat" first(problems)) x y {"color" "dim"})
@@ -364,6 +366,8 @@ defn ed-modeller-edits(s ui in lay):
     mode vector(merge(dissoc(st "draw" "cut" "hover") hash-map("mode" first(mode) "sel" nil "msg" nil)) [])
     ui-clicked?(ui "mt-fill") vector(mt-fill(st) [])
     ui-clicked?(ui "mt-shell") vector(mt-shell(st) [])
+    ui-clicked?(ui "mt-join") vector(mt-join(st) [])
+    ui-clicked?(ui "mt-tidy") vector(mt-tidy(st) [])
     how vector(assoc(st "how" first(how)) [])
     shape vector(merge(dissoc(st "draw") hash-map("shape" first(shape))) [])
     axis vector(mt-move(st v3-scale(second(axis) MT-STEP) nil) [])

@@ -797,6 +797,261 @@ defn model-shell(model si thickness):
       (assoc-in model ["solids" si]
         (assoc solid "points" (into (vec pts) moved) "faces" (into (vec faces) (mapv turned faces))))))
 
+# ---- joining and tidying ----
+
+# The same points, in the same or the opposite order, wherever each starts?
+defn model-impl-same-ring?(a b):
+  =>: (and (== (count a) (count b))
+           (every? (fn [p] (some (fn [q] (model-impl-same3? p q)) b)) a))
+
+# Do faces f and g of a solid lie in one plane, facing each other?
+defn model-impl-facing?(solid f g):
+  =>: (let [n (model-face-normal solid f) m (model-face-normal solid g)
+            pts (get solid "points")]
+    (and n m (< (v3-dot n m) -0.999999)
+         (< (abs (v3-dot n (v3-sub (nth pts (first (get g "loop"))) (nth pts (first (get f "loop")))))) MODEL-EPS)))
+
+# Every edge of a face, as it walks them: [[from to]].
+defn model-impl-walked(face):
+  =>: (vec (mapcat (fn [l] (let [n (count l)] (map (fn [i] [(nth l i) (nth l (rem (inc i) n))]) (range n))))
+                   (model-impl-loops face)))
+
+# A solid with point v put between points a and b in every loop that walks
+# from one to the other, so the faces on both sides of that edge still meet.
+defn model-impl-thread(solid a b v):
+  =>: (let [thread (fn [l] (let [n (count l)]
+                             (vec (mapcat (fn [i] (let [x (nth l i) y (nth l (rem (inc i) n))]
+                                                    (if (or (and (== x a) (== y b)) (and (== x b) (== y a))) [x v] [x])))
+                                          (range n)))))
+            fix (fn [f] (let [g (assoc f "loop" (thread (get f "loop")))]
+                          (if (seq (get f "holes")) (assoc g "holes" (mapv thread (get f "holes"))) g)))]
+    (assoc solid "faces" (mapv fix (get solid "faces"))))
+
+# A solid in which every corner of faces fi and fj that lies inside an edge
+# of either is a stop on that edge, so where the two outlines run together
+# they have the same edges.
+defn model-impl-thread-pair(solid fi fj):
+  =>: (loop [so solid]
+    (let [pts (get so "points")
+          f (nth (get so "faces") fi) g (nth (get so "faces") fj)
+          ids (distinct (concat (apply concat (model-impl-loops f)) (apply concat (model-impl-loops g))))
+          hit (first (for [e (concat (model-impl-walked f) (model-impl-walked g)) v ids
+                           :when (and (not (== v (e 0))) (not (== v (e 1)))
+                                      (model-impl-on-edge? (nth pts (e 0)) (nth pts (e 1)) (nth pts v)))]
+                       [(e 0) (e 1) v]))]
+      (if hit (recur (model-impl-thread so (hit 0) (hit 1) (hit 2))) so)))
+
+# Of the edges that leave the end of edge e, the one that turns most to the
+# left, so a walk keeps to one piece where pieces meet in a point.
+defn model-impl-leftmost(at e outs):
+  =>: (let [u (at (e 0)) v (at (e 1))
+            dx (- (v 0) (u 0)) dy (- (v 1) (u 1))
+            dl (sqrt (+ (* dx dx) (* dy dy)))
+            turn (fn [d] (let [w (at (d 1)) ex (- (w 0) (v 0)) ey (- (w 1) (v 1))
+                               el (* dl (sqrt (+ (* ex ex) (* ey ey))))
+                               c (/ (- (* dx ey) (* dy ex)) el) t (/ (+ (* dx ex) (* dy ey)) el)]
+                           (if (>= c 0) (- 1 t) (- t 1))))]
+    (reduce (fn [best d] (if (> (turn d) (turn best)) d best)) (first outs) (rest outs)))
+
+# Edges [[from to]] walked into closed loops of point numbers, or nil when
+# they don't close. at gives a point's place in the plane.
+defn model-impl-trace(edges at):
+  =>: (loop [left (set edges) loops []]
+    (if (empty? left)
+      loops
+      (let [start (first (sort left))
+            walk (loop [e start l [] open left]
+                   (let [l (conj l (e 0)) open (disj open e)
+                         outs (filter (fn [d] (== (d 0) (e 1))) open)]
+                     (cond
+                       (== (e 1) (start 0)) [l open]
+                       (empty? outs) nil
+                       :else (recur (model-impl-leftmost at e outs) l open))))]
+        (when walk (recur (walk 1) (conj loops (walk 0)))))))
+
+defn model-impl-area2(flat):
+  =>: (let [n (count flat)]
+    (reduce + 0 (map (fn [i] (let [p (nth flat i) q (nth flat (rem (inc i) n))] (- (* (p 0) (q 1)) (* (q 0) (p 1))))) (range n))))
+
+# What is left of face fi of a solid when face fj, which faces it in the
+# same plane, lies on it: the faces that cover fi without fj, each with fi's
+# look ([] when the two cover each other). nil when fj reaches outside fi.
+# Both faces must have been through model-impl-thread-pair.
+defn model-impl-uncovered(solid fi fj):
+  =>: (let [pts (get solid "points")
+            f (nth (get solid "faces") fi) g (nth (get solid "faces") fj)
+            plane (model-face-plane solid f)
+            at (fn [i] (model-plane-coords plane (nth pts i)))
+            fe (model-impl-walked f) ge (model-impl-walked g)
+            fset (set fe) gset (set ge)
+            fleft (vec (remove (fn [e] (contains? gset [(e 1) (e 0)])) fe))
+            gleft (vec (remove (fn [e] (contains? fset [(e 1) (e 0)])) ge))
+            flat (mapv (fn [l] (mapv at l)) (model-impl-loops f))
+            mid (fn [e] (let [p (at (e 0)) q (at (e 1))] [(/ (+ (p 0) (q 0)) 2.0) (/ (+ (p 1) (q 1)) 2.0)]))
+            within (fn [p] (and (model-impl-inside2? (first flat) p)
+                                (not (some (fn [h] (model-impl-inside2? h p)) (rest flat)))))
+            fits (and (every? (fn [e] (within (mid e))) gleft)
+                      (not (some (fn [e] (some (fn [d] (model-impl-cross? (at (e 0)) (at (e 1)) (at (d 0)) (at (d 1)))) fleft)) gleft)))
+            loops (when fits (model-impl-trace (into fleft gleft) at))
+            way (model-impl-area2 (first flat))
+            out? (fn [l] (> (* way (model-impl-area2 (mapv at l))) 0))
+            look (dissoc f "loop" "holes")]
+    (when loops
+      (let [outs (filter out? loops) holes (remove out? loops)
+            mine (fn [o] (let [fo (mapv at o)]
+                           (vec (filter (fn [h] (model-impl-inside2? fo (mid [(h 0) (h 1)]))) holes))))]
+        (mapv (fn [o] (let [hs (mine o) face (assoc look "loop" o)]
+                        (if (seq hs) (assoc face "holes" hs) face)))
+              outs))))
+
+# Solid b's points and faces put into solid a: a point of b that sits on a
+# point of a becomes that point. Each face says which solid it came from
+# under "of" ("a" or "b").
+defn model-impl-pour(a b):
+  =>: (let [step (fn [acc p]
+                   (let [pts (get acc "points")
+                         at (first (keep-indexed (fn [i q] (when (model-impl-same3? p q) i)) pts))]
+                     (if at
+                       (assoc acc "map" (conj (get acc "map") at))
+                       (hash-map "points" (conj pts p) "map" (conj (get acc "map") (count pts))))))
+              got (reduce step (hash-map "points" (vec (get a "points")) "map" []) (get b "points"))
+              num (get got "map")
+              renum (fn [f] (let [g (assoc f "loop" (mapv (fn [i] (nth num i)) (get f "loop")) "of" "b")]
+                              (if (seq (get f "holes")) (assoc g "holes" (mapv (fn [h] (mapv (fn [i] (nth num i)) h)) (get f "holes"))) g)))]
+    (assoc a "points" (get got "points")
+             "faces" (into (mapv (fn [f] (assoc f "of" "a")) (get a "faces")) (mapv renum (get b "faces")))))
+
+defn model-impl-without(v i): vec(concat(subvec(v 0 i) subvec(v (i + 1))))
+
+# One place where a face from each of the two poured solids lies on the
+# other, taken away: the solid with both faces gone and what the larger
+# still shows put back. nil when there is no such place left.
+defn model-impl-join-once(solid):
+  =>: (let [faces (get solid "faces") n (count faces)]
+    (first (for [fi (range n) fj (range n)
+                 :when (and (== (get (nth faces fi) "of") "a") (== (get (nth faces fj) "of") "b")
+                            (model-impl-facing? solid (nth faces fi) (nth faces fj)))
+                 :let [th (model-impl-thread-pair solid fi fj)
+                       over (model-impl-uncovered th fi fj)
+                       left (if (some? over) over (model-impl-uncovered th fj fi))]
+                 :when (some? left)]
+             (let [fs (get th "faces")
+                   kept (vec (keep-indexed (fn [i f] (when (not (or (== i fi) (== i fj))) f)) fs))]
+               (assoc th "faces" (into kept left))))))
+
+# The model with solids si and sj joined into one: wherever a face of one
+# lies on a face of the other, both faces go and the larger keeps what the
+# smaller doesn't cover, so the walls of both run on as one closed solid.
+# The smaller face may sit inside the larger, reach its edges or cover it.
+# The joined solid takes si's place and sj is gone, so later solids move up
+# one, and the faces that changed go to the end of the solid's list. nil
+# when no face of one lies wholly on a face of the other.
+defn model-join(model si sj):
+  =>: (let [solids (get model "solids")
+            a (when (not (== si sj)) (get solids si)) b (get solids sj)]
+    (when (and a b)
+      (let [first-go (model-impl-join-once (model-impl-pour a b))
+            done (when first-go
+                   (loop [so first-go]
+                     (let [more (model-impl-join-once so)]
+                       (if more (recur more) so))))
+            joined (when done (assoc done "faces" (mapv (fn [f] (dissoc f "of")) (get done "faces"))))
+            wrong (fn [so] (count (model-check (assoc model "solids" [so]))))]
+        (when (and joined (<= (wrong joined) (+ (wrong a) (wrong b))))
+          (assoc model "solids" (model-impl-without (assoc (vec solids) si joined) sj))))))
+
+# Two loops that share the edge a-b (one walks a b, the other b a) as one loop.
+defn model-impl-weld-loops(l1 l2 a b):
+  =>: (let [turn (fn [l k] (let [i (first (keep-indexed (fn [j x] (when (== x k) j)) l)) n (count l)]
+                             (mapv (fn [j] (nth l (rem (+ i j) n))) (range n))))
+            r1 (turn l1 b)
+            r2 (turn l2 a)]
+    (into r1 (subvec r2 1 (dec (count r2)))))
+
+# A loop without its spurs: p q p becomes p, as long as there are any.
+defn model-impl-unspur(l):
+  =>: (loop [l (vec l)]
+    (let [n (count l)
+          i (when (> n 3) (first (filter (fn [j] (== (nth l (rem (+ j n -1) n)) (nth l (rem (inc j) n)))) (range n))))]
+      (if (nil? i)
+        l
+        (let [j (rem (inc i) n)]
+          (recur (vec (keep-indexed (fn [k x] (when (not (or (== k i) (== k j))) x)) l)))))))
+
+# May faces f and g of a solid become one: the same look, no holes, one plane?
+defn model-impl-alike?(solid f g):
+  =>: (let [n (model-face-normal solid f) m (model-face-normal solid g)
+            pts (get solid "points")]
+    (and n m (> (v3-dot n m) 0.999999)
+         (< (abs (v3-dot n (v3-sub (nth pts (first (get g "loop"))) (nth pts (first (get f "loop")))))) MODEL-EPS)
+         (empty? (get f "holes" [])) (empty? (get g "holes" []))
+         (== (dissoc f "loop" "holes") (dissoc g "loop" "holes"))))
+
+# The first two faces of a solid that share an edge and may become one:
+# [fi fj a b], fi walking a b and fj b a. nil when there are none. Two that
+# meet along two separate runs of edges stay apart: as one they would have
+# a hole.
+defn model-impl-flat-pair(solid):
+  =>: (let [faces (get solid "faces")
+            owner (reduce (fn [m fi] (let [l (get (nth faces fi) "loop") n (count l)]
+                                       (reduce (fn [m2 i] (assoc m2 [(nth l i) (nth l (rem (inc i) n))] fi)) m (range n))))
+                          {} (range (count faces)))]
+    (first (keep (fn [e] (let [fi (get owner e) fj (get owner [(e 1) (e 0)])]
+                           (when (and fj (< fi fj) (model-impl-alike? solid (nth faces fi) (nth faces fj))
+                                      (let [l (model-impl-unspur (model-impl-weld-loops (get (nth faces fi) "loop") (get (nth faces fj) "loop") (e 0) (e 1)))]
+                                        (== (count l) (count (distinct l)))))
+                             [fi fj (e 0) (e 1)])))
+                 (sort (keys owner)))))
+
+# Is point k of a solid a needless stop on a straight edge: in every loop
+# that has it, it lies between its two neighbours on their line?
+defn model-impl-idle?(solid k):
+  =>: (let [pts (get solid "points")
+            spots (for [f (get solid "faces") l (model-impl-loops f) i (range (count l)) :when (== (nth l i) k)]
+                    [(nth l (rem (+ i (count l) -1) (count l))) (nth l (rem (inc i) (count l)))])]
+    (and (seq spots)
+         (every? (fn [s] (and (not (== (s 0) (s 1)))
+                              (model-impl-on-edge? (nth pts (s 0)) (nth pts (s 1)) (nth pts k))))
+                 spots)))
+
+# A solid with the points no loop uses dropped and the rest renumbered.
+defn model-impl-pack(solid):
+  =>: (let [used (set (mapcat (fn [f] (apply concat (model-impl-loops f))) (get solid "faces")))
+            keep-ids (vec (filter (fn [i] (contains? used i)) (range (count (get solid "points")))))
+            num (reduce (fn [m j] (assoc m (nth keep-ids j) j)) {} (range (count keep-ids)))
+            renum (fn [f] (let [g (assoc f "loop" (mapv (fn [i] (get num i)) (get f "loop")))]
+                            (if (seq (get f "holes")) (assoc g "holes" (mapv (fn [h] (mapv (fn [i] (get num i)) h)) (get f "holes"))) g)))]
+    (assoc solid "points" (mapv (fn [i] (nth (get solid "points") i)) keep-ids) "faces" (mapv renum (get solid "faces"))))
+
+defn model-impl-tidy-solid(solid):
+  =>: (let [merged (loop [so solid]
+                     (let [p (model-impl-flat-pair so)]
+                       (if (nil? p)
+                         so
+                         (let [faces (get so "faces")
+                               l (model-impl-unspur (model-impl-weld-loops (get (nth faces (p 0)) "loop") (get (nth faces (p 1)) "loop") (p 2) (p 3)))]
+                           (recur (assoc so "faces" (model-impl-without (assoc faces (p 0) (assoc (nth faces (p 0)) "loop" l)) (p 1))))))))
+            lean (reduce (fn [so k]
+                           (if (model-impl-idle? so k)
+                             (let [drop (fn [l] (vec (remove (fn [i] (== i k)) l)))
+                                   strip (fn [f] (let [g (assoc f "loop" (drop (get f "loop")))]
+                                                   (if (seq (get f "holes")) (assoc g "holes" (mapv drop (get f "holes"))) g)))]
+                               (assoc so "faces" (mapv strip (get so "faces"))))
+                             so))
+                         merged (range (count (get merged "points"))))
+            whole (assoc lean "faces" (vec (filter (fn [f] (>= (count (distinct (get f "loop"))) 3)) (get lean "faces"))))]
+    (model-impl-pack whole))
+
+# The model with solid si tidied: faces that lie in one plane, share an
+# edge and look the same (material, double, smooth; none with holes) become
+# one face, points left as needless stops on straight edges go, and points
+# nothing uses are dropped. Faces and points are renumbered. What mending,
+# cutting and joining leave behind comes together again.
+defn model-tidy(model si):
+  =>: (if (get-in model ["solids" si])
+        (update-in model ["solids" si] model-impl-tidy-solid)
+        model)
+
 # ---- mending ----
 
 # Is a face flat: every point of it on the plane of its outline?
