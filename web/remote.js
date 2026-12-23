@@ -88,6 +88,7 @@ export class Kept {
     this.restarted = false;
     this.reloaded = false;
     this.over = false;
+    this.dropped = false;
     this.hashes = 0;
     this.until = null;
     this.answer = null;
@@ -111,6 +112,7 @@ export class Kept {
   }
 
   input(input) {
+    if (this.dropped) return;
     this.look();
     this.inputs.push(structuredClone(input));
     if (this.inputs.length >= MOST_KEPT) this.game.paused = true;
@@ -119,6 +121,13 @@ export class Kept {
   save(slot, data) {
     if (data == null) delete this.saves[slot];
     else this.saves[slot] = structuredClone(data);
+  }
+
+  /** The link is gone, and nobody asks for the inputs any more: the game
+   *  plays on without filling up. */
+  drop() {
+    this.dropped = true;
+    this.inputs = [];
   }
 
   /** The game quit: it stays on the page, still, until it is started again. */
@@ -217,6 +226,7 @@ export class RemoteLink {
     this.ws = null;
     this.logs = [];
     // What was kept for the link goes with it; the saves stay in memory.
+    this.kept?.drop();
     this.kept = null;
     if (this.held) this.game.paused = false;
     this.held = false;

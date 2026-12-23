@@ -1,6 +1,6 @@
 // node web/remote.test.mjs: a browser game's end of a remote-debugging link (web/remote.js),
 // with a stand-in game and WebSocket.
-import { RemoteLink } from './remote.js';
+import { Kept, RemoteLink } from './remote.js';
 
 let failed = 0;
 const check = (what, got, want) => {
@@ -141,6 +141,18 @@ await ws.ask({ op: 'pause' });
 ws.close();
 check('a dropped link lets the game go', [game.paused, link.ws], [false, null]);
 clearTimeout(link.again);
+
+// A game kept for the link gives back each input, until the link is gone: then it keeps none, or
+// it would stand still once there are too many.
+const kept = new Kept({ tick: 0, starts: 1 }, {}, true);
+kept.input({ dt: 1 });
+const told = {};
+kept.tell(told);
+kept.input({ dt: 2 });
+link.kept = kept;
+link.unlinked();
+kept.input({ dt: 3 });
+check('a kept game\'s inputs go out, and none are kept once the link is gone', [told.ran, kept.inputs, link.kept], [[{ dt: 1 }], [], null]);
 
 // The site's REPL leaves the link out, as bundles do (crates/gay-packages/src/bundle.rs).
 const { readFileSync } = await import('node:fs');
