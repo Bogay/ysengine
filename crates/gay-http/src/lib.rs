@@ -157,6 +157,7 @@ pub fn host_list(v: Option<&Value>, warn: &mut dyn FnMut(String)) -> Vec<String>
 /// `env.servers`, and the http allow-list takes each http(s) server's host and
 /// port, so a game pointed at a deployed copy of its server can reach it. An
 /// override names a server the game lists; any other is left out (a warning).
+/// A `null` address is one only an override gives (a webhook, which is a secret).
 pub fn servers(v: Option<&Value>, overrides: &[(String, String)], warn: &mut dyn FnMut(String)) -> Map<String, Value> {
     let mut out = Map::new();
     let check = |name: &str, url: &str, warn: &mut dyn FnMut(String)| match url::Url::parse(url) {
@@ -175,6 +176,9 @@ pub fn servers(v: Option<&Value>, overrides: &[(String, String)], warn: &mut dyn
                         out.insert(name.clone(), json!(u));
                     }
                     Some(_) => {}
+                    None if url.is_null() => {
+                        out.insert(name.clone(), Value::Null);
+                    }
                     None => warn(format!("servers: {name} wants an address like \"http://localhost:8787\", not {url}")),
                 }
             }

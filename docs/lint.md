@@ -76,6 +76,7 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `plugin-prefix` | engine | a public name in one of the game's plugins that doesn't start with the plugin's prefix (`trail/push`, `trail-push`; `prefix:` in plugin.yaml) |
 | `app-id-domain` | engine | config `app-id` doesn't start with the `id`'s domain backwards (`id: alice.dev/farm` with `app-id: dev.bogay.farm`): a fork that kept the old `app-id` |
 | `unknown-config-key` | engine | a key in a literal `config()` map the engine doesn't read, with the nearest one it does (`widht` → `width`) |
+| `webhook-address` | engine | a Discord webhook's address written in the code, where anyone with the game's files can post with it; give it with `--server` ([share](plugins/share.md)) |
 | `unknown-effect` | engine | a map handed to `fx` with no effect key, with the nearest one (`fx(s {"soudn" "hit"})` → `sound`); only maps written out in the call |
 | `bool-if` | style | `if(c true false)` → `boolean(c)`, `if(c false true)` → `not(c)` (fix) |
 | `when-for-if-nil` | style | `if(c x nil)` → `when(c x)` (fix); off by default, since an explicit `nil` often reads better in a value |

@@ -1,0 +1,442 @@
+!ys-0
+
+# The share package (docs/plugins/share.md): a key sends the last seconds as a
+# video, another opens a window for a bug report with a screenshot, the log and
+# the run's input recording. Both go to Discord webhooks, whose addresses are
+# config servers given when the game starts. Loads into a game that asks for
+# it (requires: [share]).
+#
+#   defn init(env):
+#     =>: share-start(new-game(env) env {"name" "Mash" "reports" "share-reports"})
+#
+#   defn update(s in):
+#     s =: if(share-open?(s) s play(s in))
+#     r =: share-step(s in {"level" s.level})      # [s effects events], last thing in update
+#     =>: apply(fx r.0 r.1)
+#
+#   defn view(s): concat(draw(s) share-view(s))
+#
+# Everything it keeps is plain data in state "share", so it replays like the
+# rest. Nothing is chosen by whether an address was given: a replay without
+# one takes the same way through the recorded answers.
+
+# ---- starting
+
+share-impl-defaults =::
+  name: ''
+  version: null
+  clips: null
+  reports: null
+  private: null
+  keys: {clip: f9, report: f8}
+  seconds: 30
+  fps: 30
+  scale: 1
+  max-mb: 10
+  report-clip: 0
+  public: false
+  forum: false
+  guild: null
+  tags: {}
+  notice: null
+  lang: null
+  theme: {}
+
+# Start sharing: s with the package's state. opts:
+#   "name" "version"   the game's, for the messages
+#   "clips" "reports"  names of config servers: the webhooks clips and reports
+#                      go to. Without one, they stay in the player's folder
+#   "private"          another one, for the files that aren't for everyone:
+#                      the system info, the log and the recording
+#   "keys"             {"clip" "f9" "report" "f8"}; nil turns one off
+#   "seconds" "fps" "scale"  the clip (30 seconds, 30, 1)
+#   "max-mb"           the biggest file to send (10)
+#   "report-clip"      seconds of video in a report (0: none)
+#   "public"           true: the recording is off until the player ticks it
+#   "forum"            true: reports go to a forum channel, a post each
+#   "guild"            the Discord server's id, for a link to what was sent
+#   "tags"             {name id} of the forum's tags
+#   "notice"           what the window says about the data
+#   "lang" "theme"     "en" or "zh-TW" (else locale()), and a ui theme
+defn share-start(s env opts={}):
+  unknown =: remove(partial(contains? share-impl-defaults) keys(opts))
+  when seq(unknown):
+    die: str("share-start has no option " pr-str(first(unknown)))
+  cfg =: merge(share-impl-defaults opts {"keys" merge(share-impl-defaults.keys get(opts "keys"))})
+  odd =: first(filter(\(not(nil?(get(cfg _)) || string?(get(cfg _)))) ["clips" "reports" "private"]))
+  when odd:
+    die: str("share-start takes " pr-str(odd) " as the name of a server in config's servers, not " pr-str(get(cfg odd)))
+  at =: get(env "servers") || {}
+  url =: \(when(get(cfg _) str(get(at get(cfg _)))))
+  c =::
+    cfg:: cfg
+    urls:: hash-map("clips" url("clips") "reports" url("reports") "private" url("private"))
+    screen:: vector(get(env "width" 640) get(env "height" 360))
+    engine:: get(env "engine")
+    web:: (get(env "platform") == "web")
+    lang:: share-impl-lang(cfg.lang || locale())
+    phase: idle
+    ui: null
+    form: {title: '', about: '', nick: '', tag: 0}
+    items: []
+    attach: []
+    clip: null
+    note: null
+    ask: []
+    fx:: vector(fs-read("share/me" "user://share.yaml") fs-list("share/pending" share-impl-pending))
+    ev: []
+  =>: assoc(s "share" c)
+
+share-impl-last =: "user://reports/last/"
+share-impl-pending =: "user://reports/pending"
+
+# ---- what the game calls
+
+# Is the report window open? Pause the game and leave its keys alone then.
+defn share-open?(s):
+  =>: not(get-in(s ["share" "phase"]) == "idle")
+
+# Make a clip of the last seconds, as the clip key does: after a boss fight,
+# say. opts: "seconds", and "send" false to only keep the file.
+defn share-clip(s opts={}): share-impl-ask(s ["clip" opts])
+
+# Open the report window, from a pause menu for example.
+defn share-report(s): share-impl-ask(s ["report"])
+
+# Offer one more thing with every report: a file under user:// or a text,
+# asked for as name with about under it. The same name again replaces it,
+# and nil takes it away. private: only for the "private" webhook.
+defn share-attach(s name about what private=false):
+  c =: share-impl-c(s)
+  rest =: filterv(\(not(get(_ "name") == name)) c.attach)
+  row =: hash-map("name" name "about" about "what" what "private" private)
+  =>: assoc(s "share" assoc(c "attach" if(nil?(what) rest conj(rest row))))
+
+# ---- the step
+
+# Move sharing on by this input: keys, the window, answers. context is a map
+# of what to say about this moment ({"level" 3 "pos" [4 5]}). Returns
+# [s effects events]; call it once per update, last. Events are maps with a
+# "name":
+#   "clip-saved" {"path"}: a clip is in the player's folder
+#   "sent"       {"what" "clip" or "report", "url"}: url is nil without a "guild"
+#   "failed"     {"what" "error"}
+defn share-step(s in context={}):
+  c =: share-impl-c(s)
+  c =: if(get(in "screen") assoc(c "screen" vector(in.screen.width in.screen.height)) c)
+  c =: share-impl-start-answers(c in)
+  c =: share-impl-clip-answers(c in)
+  c =: share-impl-report-answers(c in)
+  k =: \(get(in.pressed get-in(c ["cfg" "keys" _])))
+  asks =: concat(c.ask when(k("clip") [["clip" {}]]) when(k("report") [["report"]]))
+  c =: reduce(partial(share-impl-do context) assoc(c "ask" []) asks)
+  c =: share-impl-window(c in)
+  c =: share-impl-clock(c get(in "dt" 0))
+  vector: assoc(s "share" assoc(c "fx" [] "ev" [])) c.fx c.ev
+
+defn share-impl-c(s):
+  c =: get(s "share")
+  when-not map?(c):
+    die: "share needs share-start(s env opts) in init first"
+  =>: c
+
+defn share-impl-ask(s a):
+  c =: share-impl-c(s)
+  =>: assoc(s "share" update-in(c ["ask"] conj a))
+
+defn share-impl-fx(c & es): update-in(c ["fx"] into es)
+defn share-impl-ev(c e): update-in(c ["ev"] conj e)
+defn share-impl-note(c text secs=5): assoc(c "note" hash-map("text" text "t" secs))
+defn share-impl-failed(c what error): share-impl-ev(c hash-map("name" "failed" "what" what "error" error))
+
+defn share-impl-do(context c ask):
+  cond:
+    c.phase != "idle": c
+    ask.0 == "clip": share-impl-clip(c context ask.1)
+    else: share-impl-report(c context)
+
+# Notes fade, and a send that Discord asked to wait for goes out again.
+defn share-impl-clock(c dt):
+  left =: when(c.note (c.note.t - dt))
+  c =:
+    cond:
+      nil?(left): c
+      left > 0: assoc-in(c ["note" "t"] left)
+      else: assoc(c "note" nil)
+  wait =: get-in(c ["post" "wait"])
+  c =:
+    cond:
+      nil?(wait): c
+      wait > dt: assoc-in(c ["post" "wait"] (wait - dt))
+      else: share-impl-post(assoc-in(c ["post" "wait"] nil))
+  =>: c
+
+# What the first updates bring: the name kept from last time, and the report
+# the engine left when the last run stopped with an error (docs/takes.md).
+defn share-impl-start-answers(c in):
+  nick =: get(fs-data(in "share/me") "nick")
+  c =: if(string?(nick) assoc-in(c ["form" "nick"] nick) c)
+  names =: set(map(\(get(_ "name")) fs-entries(in "share/pending")))
+  c =: if(contains?(names "error.txt") share-impl-fx(assoc(c "left" names) fs-read("share/error" str(share-impl-pending "/error.txt"))) c)
+  error =: fs-text(in "share/error")
+  if error && (c.phase == "idle"):
+    then:
+      title =: subs(first(clojure::string/split-lines(error)) 0 min(90 count(first(clojure::string/split-lines(error)))))
+      row =: \(when(contains?(c.left _2) assoc(share-impl-item(c _1) "file" str(share-impl-pending "/" _2) "state" "ready")))
+      items =: filterv(some? [row("error" "error.txt") row("run" "run.jsonl.gz") row("log" "log.txt") row("system" "system.yaml")])
+      c =: assoc(c "items" items "kind" "crash" "context" {} "form" merge(c.form {"title" title "about" ""}))
+      =>: share-impl-show(c)
+    else: c
+
+# ---- clips
+
+defn share-impl-clip(c context opts):
+  cond:
+    c.clip: share-impl-note(c share-impl-t(c "clip-busy"))
+    # The browser keeps no take (docs/takes.md).
+    c.web: share-impl-note(c share-impl-t(c "clip-web"))
+    else:
+      e =::
+        take: movie
+        id: share/clip
+        out: 'user://clips/clip.mp4'
+        last:: get(opts "seconds" c.cfg.seconds)
+        fps:: c.cfg.fps
+        scale:: c.cfg.scale
+      send =: get(opts "send" true) && some?(c.cfg.clips)
+      c =: assoc(c "clip" hash-map("send" send "context" context "done" 0 "step" "make"))
+      =>: share-impl-fx(c e)
+
+defn share-impl-clip-answers(c in):
+  a =: get-in(in ["take" "share/clip"])
+  cond:
+    nil?(c.clip): c
+    a && (get(a "status") == "rendering"):
+      assoc-in(c ["clip" "done"] (get(a "updates") / max(1 get(a "updates-of"))))
+    a && (get(a "status") == "error"):
+      share-impl-clip-end(c "clip-failed" get(a "error"))
+    a: share-impl-clip-made(c a)
+    fs-error(in "share/clip"): share-impl-clip-end(c "send-failed" fs-error(in "share/clip"))
+    fs-file(in "share/clip"):
+      facts =: share-impl-facts(c c.clip.context)
+      parts =: hash-map("payload_json" json/dump(share-impl-payload(c facts nil nil)) "files[0]" http-file(fs-file(in "share/clip") "clip.mp4" "video/mp4"))
+      c =: assoc-in(c ["clip" "step"] "send")
+      =>: share-impl-fx(c share-impl-request("share/clip" c.urls.clips parts))
+    http-answer(in "share/clip"):
+      if http-ok?(in "share/clip"):
+        then:
+          url =: share-impl-link(c http-body(in "share/clip"))
+          c =: share-impl-ev(assoc(c "clip" nil) hash-map("name" "sent" "what" "clip" "url" url))
+          =>: share-impl-note(c share-impl-t(c "clip-sent"))
+        else: share-impl-clip-end(c "send-failed" share-impl-why(c http-answer(in "share/clip")))
+    else: c
+
+defn share-impl-clip-end(c key error):
+  c =: share-impl-failed(assoc(c "clip" nil) "clip" error)
+  =>: share-impl-note(c share-impl-t(c key "error" error) 8)
+
+# The file is there: send it, or say where it is.
+defn share-impl-clip-made(c a):
+  path =: get(a "out")
+  size =: get(a "size")
+  c =: share-impl-ev(c hash-map("name" "clip-saved" "path" path))
+  key =:
+    cond:
+      nil?(size): "clip-frames"
+      not(c.clip.send): "clip-kept"
+      size > (c.cfg.max-mb * 1048576): "clip-big"
+      else: nil
+  if key:
+    then: share-impl-note(assoc(c "clip" nil) share-impl-t(c key "path" subs(path count("user://"))) 8)
+    else: share-impl-fx(assoc-in(c ["clip" "step"] "send") fs-handle("share/clip" path))
+
+# ---- reports
+
+# What a report can hold. private: goes to the "private" webhook when the
+# game has one.
+defn share-impl-item(c id):
+  on =: not((id == "run") && c.cfg.public)
+  hidden =: contains?(hash-set("system" "log" "run" "error") id)
+  =>: hash-map("id" id "on" on "private" hidden "state" "wait")
+
+# Collect the files at the moment of the key press; the window opens once
+# the screenshot is taken, so it isn't in the picture.
+defn share-impl-report(c context):
+  at =: \(assoc(share-impl-item(c _1) "file" str(share-impl-last _2)))
+  own =: map-indexed(share-impl-attached c.attach)
+  clip =: (c.cfg.report-clip > 0) && not(c.web)
+  run =: when-not(c.web [at("run" "run.jsonl.gz")])
+  items =: vec(concat(vector(at("screen" "screen.png") assoc(share-impl-item(c "facts") "state" "ready") at("system" "system.yaml") at("log" "log.txt")) run when(clip [at("clip" "clip.mp4")]) own))
+  c =: assoc(c "phase" "gather" "kind" "report" "context" context "items" items "post" nil)
+  save =: hash-map("take" "save" "id" "share/run" "out" str(share-impl-last "run.jsonl.gz"))
+  c =: share-impl-fx(c fs-write-screen("share/screen" str(share-impl-last "screen.png")))
+  c =: if(run share-impl-fx(c save) c)
+  c =: share-impl-fx(c fs-read("share/system" "engine://system.yaml" "text") fs-read("share/log" "engine://log.txt" "text"))
+  c =: if(clip share-impl-fx(c hash-map("take" "movie" "id" "share/report-clip" "out" str(share-impl-last "clip.mp4") "last" c.cfg.report-clip "fps" c.cfg.fps "scale" c.cfg.scale)) c)
+  texts =: filter(\(get(_ "text")) items)
+  =>: apply(share-impl-fx c map(\(fs-write-text(str("share/" get(_ "id")) get(_ "file") get(_ "text"))) texts))
+
+defn share-impl-attached(i a):
+  file =: string?(a.what) && clojure::string/starts-with?(a.what "user://")
+  row =: hash-map("id" str("attach-" i) "label" a.name "about" a.about "private" a.private "on" true)
+  =>: merge(row if(file {"file" a.what "state" "ready"} {"file" str(share-impl-last "attach-" i ".txt") "text" share-impl-text(a.what) "state" "wait"}))
+
+defn share-impl-text(v): if(string?(v) v json/dump(v))
+
+defn share-impl-set(c id m):
+  =>: assoc(c "items" mapv(\(if((get(_ "id") == id) merge(_ m) _)) c.items))
+
+defn share-impl-report-answers(c in):
+  c =: if((c.phase == "idle") c reduce(partial(share-impl-item-answer in) c c.items))
+  cond:
+    (c.phase == "gather") && fs-answer(in "share/screen"): share-impl-show(c)
+    c.phase == "sending": share-impl-sending(c in)
+    else: c
+
+# One item's answers: a file read is written next to the others, and a file
+# written is ready to send.
+defn share-impl-item-answer(in c item):
+  id =: item.id
+  key =: str("share/" id)
+  a =: fs-answer(in key)
+  t =: get-in(in ["take" if((id == "clip") "share/report-clip" key)])
+  error =: get(a "error") || get(t "error")
+  cond:
+    item.state != "wait": c
+    error: share-impl-set(c id {"state" "error" "on" false "error" error})
+    t && (get(t "status") == "done"):
+      if (id == "clip") && nil?(get(t "size")):
+        then: share-impl-set(c id {"state" "error" "on" false "error" share-impl-t(c "no-ffmpeg")})
+        else: share-impl-set(c id {"state" "ready" "file" get(t "out")})
+    string?(get(a "text")): share-impl-fx(c fs-write-text(key item.file get(a "text")))
+    get(a "ok"): share-impl-set(c id {"state" "ready"})
+    else: c
+
+# ---- sending a report
+
+defn share-impl-send(c):
+  want =: filterv(\(get(_ "on") && (get(_ "state") == "ready") && get(_ "file")) c.items)
+  nick =: hash-map("nick" c.form.nick)
+  c =: assoc(c "phase" "sending" "error" nil "post" merge(c.post {"want" mapv(\(get(_ "id")) want) "handles" {}}))
+  c =: apply(share-impl-fx c fs-write("share/me" "user://share.yaml" nick) map(\(fs-handle(str("share/up/" get(_ "id")) get(_ "file"))) want))
+  =>: if(empty?(want) share-impl-next(c) c)
+
+defn share-impl-sending(c in):
+  p =: c.post
+  a =: http-answer(in "share/post")
+  if a:
+    then: share-impl-posted(c a)
+    else:
+      got =: into({} keep(\(when(fs-answer(in str("share/up/" _)) vector(_ fs-answer(in str("share/up/" _))))) p.want))
+      all =: merge(p.handles got)
+      c =: assoc-in(c ["post" "handles"] all)
+      bad =: first(filter(\(get(second(_) "error") || (get(second(_) "size" 0) > (c.cfg.max-mb * 1048576))) got))
+      cond:
+        empty?(got): c
+        bad:
+          why =: get(second(bad) "error") || share-impl-t(c "too-big" "mb" c.cfg.max-mb)
+          =>: share-impl-stop(share-impl-set(c first(bad) {"state" "error" "on" false "error" why}) why)
+        count(all) == count(p.want): share-impl-next(c)
+        else: c
+
+# Back to the window, with what went wrong.
+defn share-impl-stop(c why):
+  =>: share-impl-failed(assoc(c "phase" "open" "error" why "post" select-keys(c.post ["private-sent" "private-url"])) "report" why)
+
+# The private message goes first, so the public one can point to it.
+defn share-impl-next(c):
+  hidden =: filter(\(get(_ "private")) share-impl-wanted(c))
+  first-private =: some?(c.cfg.private) && seq(hidden) && not(get(c.post "private-sent"))
+  =>: share-impl-post(assoc-in(c ["post" "to"] if(first-private "private" "reports")))
+
+defn share-impl-wanted(c): filterv(\(contains?(c.post.handles get(_ "id"))) c.items)
+
+defn share-impl-post(c):
+  to =: c.post.to
+  split =: some?(c.cfg.private)
+  mine =: filterv(\((to == "private") == (split && get(_ "private"))) share-impl-wanted(c))
+  part =: fn([i it] vector(str("files[" i "]") http-file(get-in(c vector("post" "handles" it.id "file")) share-impl-file-name(it))))
+  files =: into({} map-indexed(part mine))
+  text =: if((to == "private") str("**" share-impl-line(c.form.title 200) "**") share-impl-report-text(c))
+  public =: to == "reports"
+  body =: share-impl-payload(c text when((public && c.cfg.forum) c.form.title) when(public share-impl-tag(c)))
+  parts =: merge({"payload_json" json/dump(body)} files)
+  =>: share-impl-fx(c share-impl-request("share/post" get(c.urls to) parts))
+
+defn share-impl-file-name(it): last(clojure::string/split(it.file /\//))
+
+# An address that wasn't given is still asked for: the engine answers with an
+# error, which a recording keeps.
+defn share-impl-request(id url parts):
+  =>: assoc(http-multipart(id str(url if(empty?(str(url)) "" "?wait=true")) parts) "timeout" 60)
+
+defn share-impl-posted(c a):
+  body =: get(a "body")
+  after =: get(body "retry_after")
+  cond:
+    get(a "ok") && (c.post.to == "private"):
+      share-impl-next(update-in(c ["post"] merge {"private-sent" true "private-url" share-impl-link(c body) "tried" false}))
+    get(a "ok"):
+      url =: share-impl-link(c body)
+      c =: if((c.kind == "crash") share-impl-forget(c) c)
+      c =: assoc(c "phase" "sent" "url" url "form" merge(c.form {"title" "" "about" ""}) "ui" share-impl-ui(c "share/close"))
+      =>: share-impl-ev(c hash-map("name" "sent" "what" "report" "url" url))
+    (get(a "status") == 429) && number?(after) && not(get(c.post "tried")):
+      update-in(c ["post"] merge {"wait" min(after 60) "tried" true})
+    else: share-impl-stop(c share-impl-why(c a))
+
+# The engine's report is dealt with: it doesn't come up again.
+defn share-impl-forget(c):
+  apply: share-impl-fx c map(\(fs-delete(str("share/forget/" _) str(share-impl-pending "/" _))) sort(c.left))
+
+# ---- what is said
+
+defn share-impl-why(c a):
+  error =: str(get(a "error"))
+  status =: get(a "status" 0)
+  cond:
+    clojure::string/includes?(error "bad url"): share-impl-t(c "no-address")
+    status == 413: share-impl-t(c "too-big" "mb" c.cfg.max-mb)
+    status == 0: error
+    else: str("HTTP " status " " get-in(a ["body" "message"]))
+
+# Discord's message: what players type can't call anyone (@everyone).
+defn share-impl-payload(c text thread tag):
+  p =::
+    content:: subs(text 0 min(2000 count(text)))
+    allowed_mentions: {parse: []}
+  p =: if(thread assoc(p "thread_name" share-impl-line(thread 100)) p)
+  =>: if(tag assoc(p "applied_tags" vector(str(tag))) p)
+
+defn share-impl-line(t n):
+  one =: clojure::string/trim(clojure::string/replace(str(t) /\s+/ " "))
+  =>: subs(one 0 min(n count(one)))
+
+defn share-impl-tag(c):
+  n =: c.form.tag
+  =>: when((n > 0) second(nth(share-impl-tags(c) (n - 1))))
+
+defn share-impl-tags(c): vec(sort-by(first seq(c.cfg.tags)))
+
+# "Mash 1.2 · level: 3": the game, its version and the game's context.
+defn share-impl-facts(c context):
+  cfg =: c.cfg
+  game =: clojure::string/trim(str(cfg.name " " cfg.version))
+  more =: map(\(str(first(_) ":" " " share-impl-line(share-impl-text(second(_)) 200))) context)
+  =>: clojure::string/join(" · " remove(empty? cons(game more)))
+
+defn share-impl-report-text(c):
+  form =: c.form
+  facts =: (c.kind == "crash") || some(\(((get(_ "id") == "facts") && get(_ "on"))) c.items)
+  about =: clojure::string/trim(form.about)
+  title =: when-not(c.cfg.forum str("**" share-impl-line(form.title 200) "**"))
+  nick =: when-not(empty?(form.nick) str("— " share-impl-line(form.nick 60)))
+  game =: when(facts share-impl-facts(c c.context))
+  engine =: when(facts str("GAY Engine " c.engine))
+  link =: when(get(c.post "private-url") str("🔒 " get(c.post "private-url")))
+  lines =: vector(title subs(about 0 min(1200 count(about))) nick game engine link)
+  =>: clojure::string/join("\n" remove(\(empty?(str(_))) lines))
+
+defn share-impl-link(c body):
+  when (c.cfg.guild && get(body "id")):
+    =>: str("https://discord.com/channels/" c.cfg.guild "/" get(body "channel_id") "/" get(body "id"))

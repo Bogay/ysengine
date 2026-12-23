@@ -297,6 +297,11 @@ fn config_servers_take_overrides_and_join_the_allow_list() {
     assert_eq!(hosts, allow(&["[::1]:9000", "localhost:8787"]));
     assert!(host_allowed(&hosts, &url::Url::parse("http://[::1]:9000/x").unwrap()));
     assert!(servers(None, &[], &mut |w| panic!("{w}")).is_empty());
+    // An address that only the command line gives.
+    let (cfg, o) = (json!({"hook": null, "other": null}), [("hook".to_string(), "https://hook.example.dev/1".to_string())]);
+    let s = servers(Some(&cfg), &o, &mut |w| panic!("{w}"));
+    assert_eq!(Value::Object(s.clone()), json!({"hook": "https://hook.example.dev/1", "other": null}));
+    assert_eq!(server_hosts(&s), allow(&["hook.example.dev:443"]));
     let mut warned = Vec::new();
     assert!(servers(Some(&json!(["a"])), &[], &mut |w| warned.push(w)).is_empty());
     assert!(warned[0].contains("a map of names"), "{warned:?}");

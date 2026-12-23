@@ -64,9 +64,10 @@ signed worlds a hub hosts up to date while the player is in them, and [cloud-sav
 slots on a server too (the gay-server app `examples/server/cloud-saves`), so progress follows the
 player to another device, and [cart](plugins/cart.md) plays a [cartridge](cartridges.md) loaded from
 a URL, [chunk](plugins/chunk.md) says which chunks of a big world to make and drop around the
-player, [toon](plugins/toon.md) draws 3D models cel-shaded, with outlines, and [vrm](plugins/vrm.md)
-reads VRM avatars (expressions, borrowed clips, look-at, spring bones). Copy one into a game's
-`plugins/` to use it.
+player, [toon](plugins/toon.md) draws 3D models cel-shaded, with outlines, [vrm](plugins/vrm.md)
+reads VRM avatars (expressions, borrowed clips, look-at, spring bones), and
+[share](plugins/share.md) sends clips and bug reports from inside a game to Discord. Copy one into a
+game's `plugins/` to use it.
 
 ## `config()` (optional)
 

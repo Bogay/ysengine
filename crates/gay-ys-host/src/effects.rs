@@ -7,6 +7,8 @@
 //! Only maps written out in the call are read (`fx(s {"quit" true})`,
 //! `fx(s hash-map("sound" "hit"))`, or a block map); an effect a function
 //! makes (`play-sound(...)`) or a map built with `merge` is not checked.
+//!
+//! The same walk finds the `webhook-address` rule's strings.
 
 use crate::traps::Trap;
 use std::collections::HashMap;
@@ -122,6 +124,10 @@ impl Finder<'_> {
                 self.walk(x, off);
             }),
             Value::Set(s) => s.iter().for_each(|x| self.walk(x, off)),
+            Value::Str(s) if s.contains("discord.com/api/webhooks/") || s.contains("discordapp.com/api/webhooks/") => {
+                let msg = "a Discord webhook's address is a password: anyone who has the game's files can post with it; give it when the game starts (`--server NAME=URL`)".to_string();
+                self.out.push(Trap { off, rule: "webhook-address", msg, ops: None });
+            }
             _ => {}
         }
     }
@@ -174,6 +180,15 @@ mod tests {
         let ms = found("defn update(s in):\n  fx s::\n    banana: 1");
         assert_eq!(ms.len(), 1, "{ms:?}");
         assert!(ms[0].contains("(sound, fs, quit, ...)"), "{ms:?}");
+    }
+
+    #[test]
+    fn a_webhook_address() {
+        for ys in ["HOOK =: 'https://discord.com/api/webhooks/1/x'", "defn config()::\n  servers: {r: 'https://discordapp.com/api/webhooks/1/x'}"] {
+            let ms = found(ys);
+            assert!(ms.len() == 1 && ms[0].contains("--server"), "{ms:?}");
+        }
+        assert!(found("DOCS =: 'https://discord.com/developers/docs/resources/webhook'").is_empty());
     }
 
     #[test]

@@ -67,6 +67,8 @@ is left out, with a warning.
 - Each `http://` or `https://` server's host and port join the allowed hosts,
   so `http` needn't list them. `ws://` and `wss://` addresses are allowed too,
   for a game to hand on (to `?net=` or the lobby, say); they add no host.
+- `servers: {reports: null}` names a server without an address, which only `--server` gives: for one
+  that is a secret, such as a [webhook](../plugins/share.md). `init` sees nil without it.
 - `env.servers` is there only when the config lists servers.
 - Online, give every machine the same servers if the state keeps an address,
   since each machine's `init` sees its own.

@@ -4,7 +4,8 @@ A game with `take: true` in `config()` keeps every input since it started. At an
 effect saves them as a recording, for a bug report that you
 [replay](testing.md#input-recordings-run---record-shot---input) up to the key press, or renders the
 last seconds as a video, for a clip to share. Nothing has to be planned: `gay run --record` is for a
-run you know beforehand that you want.
+run you know beforehand that you want. The [share](plugins/share.md) package has the keys, the report
+window and the sending to Discord ready.
 
 ```yaml
 defn config():: {title: Ledge, take: true}

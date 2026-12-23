@@ -1,0 +1,126 @@
+!ys-0
+# The share package: what the keys ask the engine for, and the messages it
+# makes of the answers. The answers here are the engine's and Discord's.
+
+HOOK =: "https://discord.test/hook"
+env =::
+  width: 640
+  height: 360
+  engine: '0.7.0'
+  servers: {clips: 'https://discord.test/hook/c', reports: 'https://discord.test/hook/r', team: 'https://discord.test/hook/t'}
+opts =:: {name: Mash, version: '1.2', clips: clips, reports: reports, private: team, guild: '42', tags: {Bug: 11, Idea: 12}, forum: true}
+
+# Texts with a colon, which code lines can't hold.
+NO =: "take: no"
+SYSTEM =: "os: linux"
+LONG =: "take: too long"
+BAD-URL =: "http: bad url \"\": relative URL without a base"
+ERROR =: "update(): expected a number\n  12 | x"
+FACTS =: "Mash 1.2 · level: 3"
+FRAMES =: "ffmpeg: clips/clip"
+BIG =: "Too big to send. Clip saved: clips/clip.mp4"
+NO-CLIP =: "No clip: take: no"
+PUBLIC-TEXT =: "Mash 1.2 · level: 3\nGAY Engine 0.7.0\n🔒 https://discord.com/channels/42/6/5"
+CRASH =: "update(): expected a number"
+
+defn step(s in): share-step(s merge(hash-map("dt" 0.1 "pressed" {} "keys" {} "mouse" {"x" 0 "y" 0}) in) {"level" 3})
+defn press(s k): step(s hash-map("pressed" hash-map(k true)))
+defn fs(& kvs): hash-map("fs" apply(hash-map kvs))
+defn http(id a): hash-map("http" hash-map(id a))
+defn payload(r): json/load(get-in(last(r.1) ["multipart" "payload_json"]))
+defn note(s): get-in(s ["share" "note" "text"])
+defn files(r): vec(sort(map(\(get(second(_) "name")) dissoc(get(last(r.1) "multipart") "payload_json"))))
+defn names(r): mapv(\(get(_ "name")) r.2)
+# Type into the focused field, then let go of it.
+defn click(s x y):
+  down =: step(s hash-map("mouse" {"x" x "y" y "pressed" true "down" true} "pressed" {"mouse-left" true} "keys" {"mouse-left" true}))
+  =>: step(down.0 hash-map("mouse" {"x" x "y" y "released" true}))
+# Press a button of the window, wherever it is.
+defn button(s id):
+  r =: nth(first(filter(\(first(_) == id) get-in(s ["share" "ui" "order"]))) 2)
+  =>: click(s (r.0 + 5) (r.1 + 5))
+
+s0 =: step(share-start({"score" 1} env opts) {}).0
+
+# ---- a clip
+
+asked =: press(s0 "f9")
+made =: step(asked.0 {"take" {"share/clip" {"status" "done" "out" "user://clips/clip.mp4" "size" 1000 "exact" true}}})
+sending =: step(made.0 fs("share/clip" {"name" "clip.mp4" "file" "file-1" "size" 1000}))
+sent =: step(sending.0 http("share/clip" {"ok" true "status" 200 "body" {"id" "9" "channel_id" "7"}}))
+pictures =: step(asked.0 {"take" {"share/clip" {"status" "done" "out" "user://clips/clip" "size" nil}}})
+big =: step(asked.0 {"take" {"share/clip" {"status" "done" "out" "user://clips/clip.mp4" "size" 99000000}}})
+refused =: step(asked.0 {"take" {"share/clip" {"status" "error" "error" NO}}})
+kept =: step(step(share-clip(s0 {"seconds" 5 "send" false}) {}).0 {"take" {"share/clip" {"status" "done" "out" "user://clips/a.mp4" "size" 1000}}})
+web =: press(share-start({} merge(env {"platform" "web"}) opts) "f9")
+
+# ---- a report
+
+opening =: press(share-attach(s0 "Deck" "Your cards." {"cards" [1 2]}) "f8")
+open =: step(opening.0 merge(fs("share/screen" {"ok" true} "share/system" {"text" SYSTEM} "share/log" {"text" "hi"} "share/attach-0" {"ok" true}) {"take" {"share/run" {"status" "error" "error" LONG}}}))
+ready =: step(open.0 fs("share/system" {"ok" true} "share/log" {"ok" true}))
+typed =: step(step(ready.0 {"text" "Fell @everyone"}).0 {})
+# Without a title there is nothing to send.
+early =: button(ready.0 "share/title")
+going =: button(typed.0 "share/send")
+handle =: \(hash-map("name" _ "file" str("h-" _) "size" 10))
+private =: step(going.0 fs("share/up/screen" handle("a") "share/up/system" handle("b") "share/up/log" handle("c") "share/up/attach-0" handle("d")))
+public =: step(private.0 http("share/post" {"ok" true "status" 200 "body" {"id" "5" "channel_id" "6"}}))
+limited =: step(public.0 http("share/post" {"ok" false "status" 429 "body" {"retry_after" 0.35}}))
+waits =: step(limited.0 {})
+again =: step(step(waits.0 {}).0 {})
+gone =: step(public.0 http("share/post" {"ok" false "status" 404 "body" {"message" "Unknown Webhook"}}))
+# Sent again after an error: the private message isn't posted twice.
+retry =: step(button(gone.0 "share/send").0 fs("share/up/screen" handle("a") "share/up/system" handle("b") "share/up/log" handle("c") "share/up/attach-0" handle("d")))
+done =: step(public.0 http("share/post" {"ok" true "status" 200 "body" {"id" "8" "channel_id" "7"}}))
+closed =: button(done.0 "share/close")
+no-address =: step(public.0 http("share/post" {"ok" false "status" 0 "error" BAD-URL}))
+too-big =: step(going.0 fs("share/up/screen" {"name" "a" "file" "h" "size" 99000000}))
+item =: \(first(filter(fn([i] (get(i "id") == _2)) get-in(_1 ["share" "items"]))))
+public-build =: press(step(share-start({} env merge(opts {"public" true})) {}).0 "f8")
+
+# ---- the report an error left
+
+left =: step(s0 fs("share/pending" {"entries" [{"name" "error.txt"} {"name" "run.jsonl.gz"}]}))
+crash =: step(left.0 fs("share/error" {"text" ERROR}))
+thrown =: button(step(crash.0 {}).0 "share/discard")
+later =: press(crash.0 "escape")
+
+=>: check(
+  expect("F9 asks for the last 30 seconds" [asked.1] [[{"take" "movie" "id" "share/clip" "out" "user://clips/clip.mp4" "last" 30 "fps" 30 "scale" 1}]])
+  expect("the clip is kept, then handed over" [names(made) made.1] [["clip-saved"] [{"fs" "handle" "id" "share/clip" "path" "user://clips/clip.mp4"}]])
+  expect("and posted to its webhook" select-keys(last(sending.1) ["http" "url" "timeout"]) {"http" "post" "url" str(HOOK "/c?wait=true") "timeout" 60})
+  expect("with what the game says" payload(sending) {"content" FACTS "allowed_mentions" {"parse" []}})
+  expect("sent" [first(sent.2) note(sent.0)] [{"name" "sent" "what" "clip" "url" "https://discord.com/channels/42/7/9"} "Clip sent"])
+  truthy("no ffmpeg, so pictures stay here" \(clojure::string/includes?(_ FRAMES)) note(pictures.0))
+  expect("too big, so it stays here" [big.1 note(big.0)] [[] BIG])
+  expect("the engine's reason" [first(refused.2) note(refused.0)] [{"name" "failed" "what" "clip" "error" NO} NO-CLIP])
+  expect("a clip only for the folder" [kept.1 names(kept)] [[] ["clip-saved"]])
+  expect("none in the browser" [web.1.2 note(web.0)] [nil "The browser makes no clips"])
+
+  expect("the window waits for the screenshot" [share-open?(opening.0) share-view(opening.0)] [true []])
+  expect("what a report asks for" mapv(\(vector(first(vals(_)) get(_ "id"))) opening.1) [["write" "share/screen"] ["save" "share/run"] ["read" "share/system"] ["read" "share/log"] ["write" "share/attach-0"]])
+  truthy("then it opens" seq share-view(open.0))
+  expect("texts go beside the picture" mapv(\(get(_ "path")) take(2 open.1)) ["user://reports/last/system.yaml" "user://reports/last/log.txt"])
+  expect("what can't be made is off, with the reason" select-keys(item(ready.0 "run") ["on" "error"]) {"on" false "error" LONG})
+  expect("a public build doesn't tick the recording" [get(item(public-build.0 "run") "on") get(item(public-build.0 "log") "on")] [false true])
+  expect("typing goes into the title" get-in(typed.0 ["share" "form" "title"]) "Fell @everyone")
+  expect("the private files go first" [files(private) get(last(private.1) "url") get(payload(private) "content")] [["log.txt" "system.yaml"] str(HOOK "/t?wait=true") "**Fell @everyone**"])
+  expect("then the public message" [files(public) get(last(public.1) "url")] [["attach-0.txt" "screen.png"] str(HOOK "/r?wait=true")])
+  expect("a forum post, which calls nobody" select-keys(payload(public) ["thread_name" "allowed_mentions"]) {"thread_name" "Fell @everyone" "allowed_mentions" {"parse" []}})
+  expect("it points to the private one" get(payload(public) "content") PUBLIC-TEXT)
+  expect("told to wait, it waits" [limited.1 waits.1] [[] []])
+  expect("and sends again" [get(last(again.1) "id") files(again)] ["share/post" ["attach-0.txt" "screen.png"]])
+  expect("an error stays in the window" [names(gone) get-in(gone.0 ["share" "error"]) share-open?(gone.0)] [["failed"] "HTTP 404 Unknown Webhook" true])
+  expect("only the public one goes again" get(last(retry.1) "url") str(HOOK "/r?wait=true"))
+  expect("sent, with a link" first(done.2) {"name" "sent" "what" "report" "url" "https://discord.com/channels/42/7/8"})
+  expect("closed" [share-open?(closed.0) share-view(closed.0)] [false []])
+  expect("no address given" get-in(no-address.0 ["share" "error"]) "This game was started without an address to send to.")
+  expect("a file too big for Discord" [get-in(too-big.0 ["share" "error"]) get(item(too-big.0 "screen") "on")] ["A file is over 10 MB." false])
+  expect("nothing to send without a title" get-in(early.0 ["share" "phase"]) "open")
+
+  expect("an error's report is looked at" left.1 [{"fs" "read" "id" "share/error" "path" "user://reports/pending/error.txt" "as" "text"}])
+  expect("and offered" [share-open?(crash.0) get-in(crash.0 ["share" "form" "title"]) mapv(\(get(_ "id")) get-in(crash.0 ["share" "items"]))] [true CRASH ["error" "run"]])
+  expect("thrown away" mapv(\(get(_ "path")) filter(\(get(_ "fs") == "delete") thrown.1)) ["user://reports/pending/error.txt" "user://reports/pending/run.jsonl.gz"])
+  expect("later keeps it" [share-open?(later.0) filterv(\(get(_ "fs")) later.1)] [false []])
+  expect("Chinese" share-impl-t({"lang" share-impl-lang("zh-Hant-TW")} "too-big" "mb" 10) "有檔案超過 10 MB。"))

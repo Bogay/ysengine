@@ -468,14 +468,17 @@ defn ui-toggle:
     v =: if(flip not(value) boolean(value))
     ui =: ui-impl-set(ui id v)
     ui =: if(flip ui-impl-emit(ui id "change" v) ui)
-    b =: r.3 - 8
-    box =: vector((r.0 + 4) (r.1 + 4) b b)
+    # Under 24 px high the margins shrink with the row, so the mark still shows.
+    m =: min(4 (r.3 / 6))
+    b =: r.3 - (2 * m)
+    box =: vector((r.0 + m) (r.1 + m) b b)
     ui =: ui-impl-draw(ui ui-impl-rect(box (get(opts "color") || ui-impl-fill-color(ui w))))
     ui =: ui-impl-border(ui box w)
-    check =: ui-impl-rect(vector((box.0 + 4) (box.1 + 4) (b - 8) (b - 8)) ui-impl-color(ui "accent"))
+    check =: ui-impl-rect(vector((box.0 + m) (box.1 + m) (b - (2 * m)) (b - (2 * m))) ui-impl-color(ui "accent"))
     ui =: if(v ui-impl-draw(ui check) ui)
     ui =: ui-impl-focus-ring(ui r w)
-    ui-impl-draw: ui ui-impl-text-in(ui label vector((r.0 + b) r.1 (r.2 - b) r.3) opts ui-impl-text-color(ui w) "left")
+    lx =: (b + m) - 4
+    ui-impl-draw: ui ui-impl-text-in(ui label vector((r.0 + lx) r.1 (r.2 - lx) r.3) opts ui-impl-text-color(ui w) "left")
 
 # Snap v to min + k * step and keep it in [min max]. Fractions are rounded
 # to 9 decimals, so 0.05 steps give 0.85, not 0.8500000000000001.

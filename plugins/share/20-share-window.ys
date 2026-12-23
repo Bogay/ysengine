@@ -1,0 +1,270 @@
+!ys-0
+
+# The share package's window, notes and texts (docs/plugins/share.md).
+
+# The words of the window. A game's own lang/ files win: the key "share.send"
+# replaces "send".
+share-impl-words =::
+  en:
+    heading: Report a problem
+    heading-crash: The game stopped last time
+    title: What went wrong?
+    title-first: 'Type a few words on what went wrong.'
+    about: What did you do?
+    nick: Your name (optional)
+    no-tag: No tag
+    with: Send with it
+    screen: Screenshot
+    screen-about: The picture when you pressed the key.
+    facts: Game and place
+    facts-about: The game's version and where you are in it.
+    system: System
+    system-about: Your system, graphics card, window size and language.
+    log: Log
+    log-about: The game's last messages.
+    run: Input recording
+    run-about: Every key, click and typed text since the game started, and your saves. It replays the problem.
+    clip: Video
+    clip-about: The last seconds of the game.
+    error: Error
+    error-about: The message the game stopped with.
+    notice: Only used to look into this problem.
+    waiting: 'Being made ...'
+    send: Send
+    cancel: Cancel
+    later: Later
+    discard: Throw away
+    open: Open
+    close: Close
+    sending: 'Sending ...'
+    sent: Sent. Thank you!
+    clip-making: 'Making the clip {n}%'
+    clip-sending: 'Sending the clip ...'
+    clip-sent: Clip sent
+    clip-busy: The last clip is still being made
+    clip-web: The browser makes no clips
+    clip-kept: 'Clip saved: {path}'
+    clip-frames: 'Saved as pictures, a video needs ffmpeg: {path}'
+    clip-big: 'Too big to send. Clip saved: {path}'
+    clip-failed: 'No clip: {error}'
+    send-failed: 'The clip is saved but was not sent: {error}'
+    no-address: This game was started without an address to send to.
+    no-ffmpeg: A video needs ffmpeg.
+    too-big: 'A file is over {mb} MB.'
+  zh-TW:
+    heading: 回報問題
+    heading-crash: 上次遊戲因為錯誤停止了
+    title: 發生了什麼問題？
+    title-first: 請用幾個字寫下發生了什麼問題。
+    about: 你做了什麼？
+    nick: 你的名字（可不填）
+    no-tag: 不加標籤
+    with: 一起送出
+    screen: 截圖
+    screen-about: 你按下按鍵時的畫面。
+    facts: 版本與位置
+    facts-about: 遊戲版本，以及你在遊戲裡的位置。
+    system: 系統資訊
+    system-about: 作業系統、顯示卡、視窗大小與語言。
+    log: 記錄檔
+    log-about: 遊戲最近的訊息。
+    run: 輸入錄影
+    run-about: 遊戲開始以來的每個按鍵、點擊和打過的字，以及你的存檔。可以重現問題。
+    clip: 影片
+    clip-about: 遊戲最後幾秒的畫面。
+    error: 錯誤訊息
+    error-about: 遊戲停止時的訊息。
+    notice: 只用來調查這個問題。
+    waiting: 準備中⋯⋯
+    send: 送出
+    cancel: 取消
+    later: 以後再說
+    discard: 丟掉
+    open: 開啟
+    close: 關閉
+    sending: 送出中⋯⋯
+    sent: 已送出，謝謝！
+    clip-making: '正在製作影片 {n}%'
+    clip-sending: 正在送出影片⋯⋯
+    clip-sent: 影片已送出
+    clip-busy: 上一段影片還在製作
+    clip-web: 瀏覽器版不能製作影片
+    clip-kept: '影片已存檔：{path}'
+    clip-frames: '沒有 ffmpeg，存成了一張張圖片：{path}'
+    clip-big: '影片太大，沒有送出。已存檔：{path}'
+    clip-failed: '沒有做出影片：{error}'
+    send-failed: '影片已存檔，但沒有送出：{error}'
+    no-address: 啟動遊戲時沒有給送出的網址。
+    no-ffmpeg: 影片需要 ffmpeg。
+    too-big: '有檔案超過 {mb} MB。'
+
+defn share-impl-lang(code):
+  if(clojure::string/starts-with?(str(code) "zh") "zh-TW" "en")
+
+defn share-impl-t(c key & args):
+  own =: str("share." key)
+  m =: apply(hash-map args)
+  if tr?(own):
+    then: tr(own m)
+    else:
+      text =: get-in(share-impl-words [c.lang key])
+      =>: reduce(fn([t kv] clojure::string/replace(t str("{" first(kv) "}") str(second(kv)))) text m)
+
+# ---- the window
+
+# Text that fits the game: 25 lines of 40 letters, or more of them.
+defn share-impl-theme(c):
+  px =: min((c.screen.1 / 25) (c.screen.0 / 40))
+  own =: c.cfg.theme
+  =>: merge({"size" if(get(own "font") max(8 floor(px)) max(1 quot(floor(px) 8)))} own)
+
+# The unit of the layout, a letter's height: a bigger font gets tighter rows,
+# so the window still fits.
+defn share-impl-em(c):
+  t =: share-impl-theme(c)
+  px =: t.size * if(get(t "font") 1 8)
+  =>: if(get(t "font") min(px (c.screen.1 / 25)) px)
+
+defn share-impl-ui(c focus): ui-new({"theme" share-impl-theme(c) "focus" focus})
+
+defn share-impl-show(c):
+  =>: assoc(c "phase" "open" "error" nil "post" nil "ui" share-impl-ui(c "share/title"))
+
+defn share-impl-window(c in):
+  cond:
+    contains?(hash-set("open" "sending") c.phase): share-impl-form(c in)
+    c.phase == "sent": share-impl-thanks(c in)
+    else: c
+
+defn share-impl-panel(ui c w h):
+  sw sh =: c.screen
+  r =: vector(floor((sw - w) / 2) floor((sh - h) / 2) w h)
+  shade =: hash-map("rect" vector(0 0 sw sh) "color" "#000000a0")
+  back =: hash-map("rect" r "color" ui-theme-color(ui "press"))
+  edge =: hash-map("rect" r "color" ui-theme-color(ui "dim") "fill" false)
+  vector: ui-draw(ui shade back edge) r
+
+defn share-impl-form(c in):
+  em =: share-impl-em(c)
+  busy =: c.phase == "sending"
+  ui r =: share-impl-panel(ui-begin(c.ui in) c min((c.screen.0 - em) (64 * em)) (24 * em))
+  row =: 2 * em
+  pad =: em / 2
+  x =: r.0 + pad
+  y =: r.1 + pad
+  w =: floor((r.2 - (3 * pad)) / 2)
+  x2 =: x + w + pad
+  high =: row - (em / 4)
+  off =: hash-map("disabled" busy "pad" pad)
+  form =: c.form
+  ui =: ui-label(ui share-impl-t(c if((c.kind == "crash") "heading-crash" "heading")) x (y + (em / 4)) {"color" "accent"})
+  ui =: ui-label(ui share-impl-t(c "with") x2 (y + row) {"color" "dim"})
+  ui =: ui-text-field(ui "share/title" [x (y + row) w high] form.title merge(off {"max" 100 "placeholder" share-impl-t(c "title")}))
+  tags =: share-impl-tags(c)
+  area =: if(empty?(tags) 5 4)
+  ui =: ui-text-area(ui "share/about" [x (y + (2 * row)) w ((area * row) - (em / 4))] form.about merge(off {"placeholder" share-impl-t(c "about")}))
+  ui =: ui-text-field(ui "share/nick" [x (y + ((2 + area) * row)) w high] form.nick merge(off {"max" 40 "placeholder" share-impl-t(c "nick")}))
+  ui =: if(empty?(tags) ui ui-dropdown(ui "share/tag" [x (y + (7 * row)) w high] vec(cons(share-impl-t(c "no-tag") map(first tags))) form.tag off))
+  step =: min(row ((6 * row) / max(1 count(c.items))))
+  box =: vector(x2 (y + (1.75 * row)) w step)
+  ui =: reduce(partial(share-impl-toggle c off box) ui map-indexed(vector c.items))
+  bottom =: y + (8.25 * row)
+  notice =: c.cfg.notice || share-impl-t(c "notice")
+  empty =: empty?(clojure::string/trim(form.title))
+  notice =: if(empty str(share-impl-t(c "title-first") "\n" notice) notice)
+  say =: c.error || when(busy share-impl-t(c "sending")) || share-impl-about(c ui in box) || notice
+  topts =: select-keys(share-impl-theme(c) ["font" "size"])
+  lines =: vec(take(4 clojure::string/split-lines(text-wrap(str(say) (r.2 - (2 * pad)) topts))))
+  ui =: ui-label(ui clojure::string/join("\n" lines) x bottom {"color" if(c.error "accent" "dim")})
+  by =: (r.1 + r.3) - row - (pad / 2)
+  crash =: c.kind == "crash"
+  names =: if(crash ["discard" "later" "send"] ["cancel" "send"])
+  bw =: 11 * em
+  bx =: \((r.0 + r.2) - ((count(names) - _) * (bw + pad)))
+  ui =: reduce(fn([u [i n]] ui-button(u str("share/" n) [bx(i) by bw high] share-impl-t(c n) hash-map("disabled" (busy || ((n == "send") && empty))))) ui map-indexed(vector names))
+  ui =: ui-end(ui)
+  about =: ui-value(ui "share/about" form.about)
+  form =::
+    title:: ui-value(ui "share/title" form.title)
+    about:: subs(about 0 min(1200 count(about)))
+    nick:: ui-value(ui "share/nick" form.nick)
+    tag:: ui-value(ui "share/tag" form.tag)
+  items =: mapv(\(assoc(_ "on" ui-value(ui str("share/item/" get(_ "id")) get(_ "on")))) c.items)
+  c =: apply(share-impl-fx assoc(c "ui" ui "form" form "items" items) ui-effects(ui))
+  cond:
+    busy: c
+    ui-clicked?(ui "share/send") && not(empty): share-impl-send(c)
+    ui-clicked?(ui "share/discard"): share-impl-shut(share-impl-forget(c))
+    ui-clicked?(ui "share/cancel") || ui-clicked?(ui "share/later") || get(in.pressed "escape"): share-impl-shut(c)
+    else: c
+
+# Closed: the ui gives the mouse cursor and the keyboard back.
+defn share-impl-shut(c):
+  ui =: ui-end(ui-begin(assoc(c.ui "focus" nil) {}))
+  c =: apply(share-impl-fx c ui-effects(ui))
+  =>: assoc(c "phase" "idle" "ui" nil "items" [] "error" nil "form" merge(c.form if((c.kind == "crash") {"title" "" "about" ""} {})))
+
+defn share-impl-toggle(c off box ui pair):
+  i item =: pair
+  label =: get(item "label") || share-impl-t(c item.id)
+  =>: ui-toggle(ui str("share/item/" item.id) share-impl-row(box i) label item.on hash-map("disabled" (off.disabled || (item.state != "ready"))))
+
+# One line about the item under the mouse, or the one with the focus.
+defn share-impl-about(c ui in box):
+  over =: first(filter(\(share-impl-over?(in box _)) range(count(c.items))))
+  f =: str(get(ui "focus"))
+  item =: if(over nth(c.items over) first(filter(\(f == str("share/item/" get(_ "id"))) c.items)))
+  cond:
+    nil?(item): nil
+    item.state == "wait": share-impl-t(c "waiting")
+    item.state == "error": item.error
+    else: get(item "about") || share-impl-t(c str(item.id "-about"))
+
+defn share-impl-over?(in box i):
+  r =: share-impl-row(box i)
+  =>: in.mouse && point-in-rect?(vector(in.mouse.x in.mouse.y) r)
+
+defn share-impl-row(box i): vector(box.0 (box.1 + (i * box.3)) box.2 (box.3 * 0.9))
+
+defn share-impl-thanks(c in):
+  em =: share-impl-em(c)
+  row =: 2 * em
+  ui r =: share-impl-panel(ui-begin(c.ui in) c min((c.screen.0 - em) (34 * em)) (7 * em))
+  ui =: ui-label(ui share-impl-t(c "sent") (r.0 + em) (r.1 + em) {"color" "accent"})
+  y =: (r.1 + r.3) - row - (em / 2)
+  bw =: 11 * em
+  x =: (r.0 + r.2) - bw - (em / 2)
+  ui =: if(c.url ui-button(ui "share/open" [(x - bw - (em / 2)) y bw (row - (em / 4))] share-impl-t(c "open")) ui)
+  ui =: ui-end(ui-button(ui "share/close" [x y bw (row - (em / 4))] share-impl-t(c "close")))
+  c =: apply(share-impl-fx assoc(c "ui" ui) ui-effects(ui))
+  cond:
+    ui-clicked?(ui "share/open"): share-impl-fx(c hash-map("open" c.url))
+    ui-clicked?(ui "share/close") || get(in.pressed "escape"): share-impl-shut(c)
+    else: c
+
+# ---- drawing
+
+# The window, or a line at the bottom left on how the clip is coming along.
+# Put it last in view.
+defn share-view(s):
+  c =: share-impl-c(s)
+  clip =: c.clip
+  text =:
+    cond:
+      c.note: c.note.text
+      nil?(clip): nil
+      clip.step == "send": share-impl-t(c "clip-sending")
+      else: share-impl-t(c "clip-making" "n" int(100 * clip.done))
+  cond:
+    c.ui && (c.phase != "gather"): ui-view(c.ui)
+    text: share-impl-note-view(c text)
+    else: vector()
+
+defn share-impl-note-view(c text):
+  em =: share-impl-em(c)
+  to =: select-keys(share-impl-theme(c) ["font" "size"])
+  t =: text-wrap(text (c.screen.0 - (3 * em)) to)
+  h =: text-height(t to) + em
+  y =: c.screen.1 - h - (em / 2)
+  back =: hash-map("rect" vector((em / 2) y (text-width(t to) + em) h) "color" "#000000b0")
+  =>: vector(back merge(to hash-map("text" t "x" em "y" (y + (em / 2)) "color" "#e8eaf0")))

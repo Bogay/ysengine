@@ -358,6 +358,14 @@ pub const RULES: &[Rule] = &[
         explain: "Every plugin shares one namespace with the game, the prelude and the other plugins, so a plugin's public names start with its prefix: `trail/push` or `trail-push` in plugins/trail (docs/plugins.md, \"Names\"). The prefix is the plugin's name, or what `prefix:` in its plugin.yaml says (a name or a list). `defn-` names are private and exempt. `gay pkg publish` refuses a plugin with such names. Only for the game's own plugins/ folders.",
     },
     Rule {
+        id: "webhook-address",
+        group: "engine",
+        kind: "engine",
+        level: None,
+        summary: "a Discord webhook's address written in the code",
+        explain: "Whoever has a webhook's address can post to its channel, and a game's files, bundles and repository are read by others. Name the server in config (`servers: {share-reports: null}`), start the game with `--server share-reports=https://discord.com/api/webhooks/...` and read it from `env.servers` (docs/plugins/share.md). An address that was committed or shipped is known: delete that webhook in Discord and make a new one.",
+    },
+    Rule {
         id: "unknown-effect",
         group: "engine",
         kind: "engine",
