@@ -12,7 +12,7 @@ use gay_mcp::child::Processes;
 use std::path::PathBuf;
 use std::time::Duration;
 
-const USAGE: &str = "usage: gay mcp [<game-dir>] [--seed N] [--read-only] [--live] [--window | --listen [PORT]]
+const USAGE: &str = "usage: gay mcp [<game-dir>] [--seed N] [--read-only] [--live] [--window | --listen [PORT] [--address HOST]]
        gay mcp --edit [<game-dir>] [--live] [--editor DIR]
 An MCP server on stdin and stdout, which an agent starts by itself. In its settings (.mcp.json):
   ";
@@ -21,7 +21,7 @@ pub(crate) fn run(args: impl Iterator<Item = String>) -> Result<()> {
     let mut args = args.peekable();
     let mut place = gay_mcp::Place::Here;
     let mut port = crate::remote::DEFAULT_PORT;
-    let (mut dir, mut seed, mut read_only, mut live, mut game, mut edit, mut editor) = (None, None, false, false, false, false, None);
+    let (mut dir, mut seed, mut read_only, mut live, mut game, mut edit, mut editor, mut address) = (None, None, false, false, false, false, None, None);
     let usage = || format!("{USAGE}{}", gay_mcp::server::example("path/to/the/game"));
     while let Some(a) = args.next() {
         match a.as_str() {
@@ -36,6 +36,7 @@ pub(crate) fn run(args: impl Iterator<Item = String>) -> Result<()> {
                     port = p.parse().with_context(|| format!("--listen wants a port up to 65535, not {p}"))?;
                 }
             }
+            "--address" => address = Some(args.next().with_context(|| format!("--address wants this machine's address\n{}", usage()))?),
             "--editor" => editor = Some(args.next().with_context(|| format!("--editor wants a folder\n{}", usage()))?),
             "--game" => game = true,
             "--help" | "-h" => {
@@ -53,6 +54,7 @@ pub(crate) fn run(args: impl Iterator<Item = String>) -> Result<()> {
     }
     anyhow::ensure!(dir.is_dir(), "there is no folder {}", dir.display());
     anyhow::ensure!(!edit || (seed.is_none() && !read_only && place == gay_mcp::Place::Here), "--seed, --read-only, --window and --listen are for playing the game, not for --edit");
+    anyhow::ensure!(address.is_none() || place == gay_mcp::Place::Away, "--address goes with --listen");
     let folder = dir.display().to_string();
     let program = std::env::current_exe().context("finding this program")?;
     let player: Box<dyn gay_mcp::Player> = if edit {
@@ -64,7 +66,7 @@ pub(crate) fn run(args: impl Iterator<Item = String>) -> Result<()> {
     } else {
         let args = vec!["mcp".to_string(), "--game".into(), folder];
         let here = Processes { program, args, live, dir, what: "game", patience: Duration::from_secs(120) };
-        let host: Box<dyn gay_mcp::Host> = if place == gay_mcp::Place::Here { Box::new(here) } else { Box::new(remote::Linked::new(here, place, port).map_err(anyhow::Error::msg)?) };
+        let host: Box<dyn gay_mcp::Host> = if place == gay_mcp::Place::Here { Box::new(here) } else { Box::new(remote::Linked::new(here, place, port, address.as_deref()).map_err(anyhow::Error::msg)?) };
         Box::new(gay_mcp::session::Session::new(host, seed.unwrap_or(1), read_only))
     };
     gay_mcp::server::serve(player).context("serving MCP")

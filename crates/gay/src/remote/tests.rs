@@ -20,8 +20,30 @@ fn tokens_and_addresses() {
     for ip in ["127.0.0.1", "10.1.2.3", "172.16.0.9", "192.168.1.20", "169.254.3.4", "::1", "fd00::1", "fe80::2", "::ffff:192.168.0.2"] {
         assert!(wire::lan(ip.parse().unwrap()), "{ip}");
     }
-    for ip in ["8.8.8.8", "172.32.0.1", "2001:db8::1", "::ffff:1.1.1.1"] {
+    for ip in ["8.8.8.8", "172.32.0.1", "2001:db8::1", "::ffff:1.1.1.1", "100.64.0.1"] {
         assert!(!wire::lan(ip.parse().unwrap()), "{ip}");
+    }
+    for ip in ["100.64.0.1", "100.127.255.254", "::ffff:100.100.1.2"] {
+        assert!(wire::tailscale(ip.parse().unwrap()), "{ip}");
+    }
+    for ip in ["100.63.0.1", "100.128.0.1", "192.168.1.20", "8.8.8.8", "2001:db8::1"] {
+        assert!(!wire::tailscale(ip.parse().unwrap()), "{ip}");
+    }
+}
+
+/// `gay mcp --listen --address`: what other devices are told, and who else may link.
+#[test]
+fn an_address_of_ones_own() {
+    let l = Listener::start_as("100.101.102.103", 0, None).unwrap();
+    let s = l.status();
+    assert!(l.takes_tailscale());
+    assert!(s["urls"][0].as_str().unwrap().starts_with("ws://100.101.102.103:"), "{s}");
+    assert!(s["urls"][1].as_str().unwrap().starts_with("ws://127.0.0.1:"), "{s}");
+    assert!(!Listener::start_as("192.168.1.20", 0, None).unwrap().takes_tailscale());
+    assert!(!Listener::start_as("localhost", 0, None).unwrap().takes_tailscale());
+    assert!(!Listener::start(0, None, false).unwrap().takes_tailscale());
+    for wrong in ["", "ws://100.1.2.3", "100.1.2.3:7781", "[::1]", "a b"] {
+        assert!(Listener::start_as(wrong, 0, None).is_err(), "{wrong}");
     }
 }
 

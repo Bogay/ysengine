@@ -47,6 +47,14 @@ pub(super) fn lan(ip: IpAddr) -> bool {
     }
 }
 
+/// Is `ip` one that Tailscale gives a machine (100.64.0.0/10)? Its IPv6 ones are unique-local.
+pub(super) fn tailscale(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => v4.octets()[0] == 100 && v4.octets()[1] & 0xc0 == 64,
+        IpAddr::V6(v6) => v6.to_ipv4_mapped().is_some_and(|v4| tailscale(IpAddr::V4(v4))),
+    }
+}
+
 fn would_block(e: &tungstenite::Error) -> bool {
     matches!(e, tungstenite::Error::Io(io) if matches!(io.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut))
 }

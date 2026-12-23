@@ -6,7 +6,7 @@ use super::{sync::Watch, web::Web, wire};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::io::{Cursor, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::path::PathBuf;
@@ -27,6 +27,8 @@ struct Shared {
     from: Mutex<Option<SocketAddr>>,
     refused: Mutex<Option<String>>,
     stop: AtomicBool,
+    /// Take links from Tailscale's addresses too.
+    tailscale: bool,
     /// The game's browser build, for a phone (`web`).
     web: Option<Web>,
 }
@@ -36,6 +38,8 @@ struct Shared {
 pub(crate) struct Listener {
     port: u16,
     token: String,
+    /// The address other devices are told, in place of the one on the local network.
+    address: Option<String>,
     links: Receiver<Link>,
     shared: Arc<Shared>,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -54,22 +58,30 @@ impl Listener {
     /// its changed text files go to a linked game; with `web`, a browser on
     /// the network can play it, linked (src/remote/web.rs).
     pub(crate) fn start(port: u16, dir: Option<PathBuf>, web: bool) -> Result<Listener> {
-        Listener::start_at(Ipv4Addr::UNSPECIFIED, port, dir, web)
+        Listener::start_at(Ipv4Addr::UNSPECIFIED, port, dir, web, None)
+    }
+
+    /// The same with `web`, telling other devices `address` (an IPv4 address or a name of this
+    /// machine) instead of the one on the local network. When that is one of Tailscale's, its
+    /// machines may link too.
+    pub(crate) fn start_as(address: &str, port: u16, dir: Option<PathBuf>) -> Result<Listener> {
+        Listener::start_at(Ipv4Addr::UNSPECIFIED, port, dir, true, Some(address.to_string()))
     }
 
     /// Listen on any free port for a game on this machine only.
     pub(crate) fn start_here() -> Result<Listener> {
-        Listener::start_at(Ipv4Addr::LOCALHOST, 0, None, false)
+        Listener::start_at(Ipv4Addr::LOCALHOST, 0, None, false, None)
     }
 
-    fn start_at(at: Ipv4Addr, port: u16, dir: Option<PathBuf>, web: bool) -> Result<Listener> {
+    fn start_at(at: Ipv4Addr, port: u16, dir: Option<PathBuf>, web: bool, address: Option<String>) -> Result<Listener> {
+        let tailscale = address.as_deref().map(on_tailscale).transpose()?.unwrap_or(false);
         let web = dir.clone().filter(|_| web);
         let socket = TcpListener::bind((at, port)).with_context(|| format!("game listen: port {port}"))?;
         socket.set_nonblocking(true)?;
         let port = socket.local_addr()?.port();
         let token = wire::token();
         let (to_hosts, links) = mpsc::channel();
-        let shared = Arc::new(Shared { web: web.map(Web::new), ..Default::default() });
+        let shared = Arc::new(Shared { web: web.map(Web::new), tailscale, ..Default::default() });
         let (sh, tok) = (shared.clone(), token.clone());
         let thread = std::thread::Builder::new().name("remote-listen".into()).spawn(move || {
             while !sh.stop.load(Ordering::Relaxed) {
@@ -88,7 +100,7 @@ impl Listener {
             }
         })?;
         let watch = dir.as_deref().map(Watch::new);
-        Ok(Listener { port, token, links, shared, thread: Some(thread), watch, addresses: Mutex::new((None, Value::Null)) })
+        Ok(Listener { port, token, address, links, shared, thread: Some(thread), watch, addresses: Mutex::new((None, Value::Null)) })
     }
 
     /// The link a game made since the last look, if one did. The folder's
@@ -130,17 +142,22 @@ impl Listener {
     }
 
     fn addresses(&self) -> Value {
-        let ip = lan_ip();
-        let mut urls: Vec<String> = ip.into_iter().map(|ip| self.url(&ip.to_string())).collect();
+        let host = self.address.clone().or_else(|| lan_ip().map(|ip| ip.to_string()));
+        let mut urls: Vec<String> = host.iter().map(|h| self.url(h)).collect();
         urls.push(self.url("127.0.0.1"));
         let mut s = json!({"port": self.port, "token": self.token, "urls": urls});
         if self.shared.web.is_some() {
-            let host = ip.map_or_else(|| "127.0.0.1".to_string(), |ip| ip.to_string());
+            let host = host.unwrap_or_else(|| "127.0.0.1".into());
             let play = format!("http://{host}:{}/{}/?remote={}", self.port, self.token, encode(&self.url(&host)));
             s["qr"] = json!(super::qr::rows(&play));
             s["play"] = json!(play);
         }
         s
+    }
+
+    #[cfg(test)]
+    pub(super) fn takes_tailscale(&self) -> bool {
+        self.shared.tailscale
     }
 
     fn url(&self, host: &str) -> String {
@@ -208,7 +225,7 @@ fn link(mut stream: TcpStream, peer: SocketAddr, token: &str, sh: &Shared, to_ho
         eprintln!("[remote] turned away {}: {why}", peer.ip());
         *sh.refused.lock().unwrap_or_else(|e| e.into_inner()) = Some(format!("{}: {why}", peer.ip()));
     };
-    if !wire::lan(peer.ip()) {
+    if !(wire::lan(peer.ip()) || sh.tailscale && wire::tailscale(peer.ip())) {
         return refuse("not on the local network".into());
     }
     // A device that connects and says nothing gives up its thread.
@@ -278,6 +295,16 @@ fn accept(stream: Replay, token: &str, sh: &Shared) -> Result<tungstenite::WebSo
 /// `text` for a query's value: what is not a letter, digit or `-._~` as %XX.
 fn encode(text: &str) -> String {
     text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// Check an address to tell other devices, an IPv4 address or a machine's name, and say whether it
+/// is one of Tailscale's.
+fn on_tailscale(address: &str) -> Result<bool> {
+    if address.is_empty() || !address.bytes().all(|b| b.is_ascii_alphanumeric() || b"-.".contains(&b)) {
+        bail!("an address is this machine's IPv4 address or name, without a port, not {address:?}");
+    }
+    let mut found = (address, 0).to_socket_addrs().with_context(|| format!("finding the address {address}"))?;
+    Ok(found.any(|a| wire::tailscale(a.ip())))
 }
 
 /// This machine's address on its local network (the one it would reach the

@@ -45,6 +45,9 @@ impl Listener {
     pub(crate) fn start(_port: u16, _dir: Option<std::path::PathBuf>, _web: bool) -> Result<Listener> {
         bail!("game listen: {OFF}")
     }
+    pub(crate) fn start_as(_address: &str, _port: u16, _dir: Option<std::path::PathBuf>) -> Result<Listener> {
+        bail!("listening for a game: {OFF}")
+    }
     pub(crate) fn start_here() -> Result<Listener> {
         bail!("listening for a game: {OFF}")
     }
