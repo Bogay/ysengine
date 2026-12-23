@@ -115,8 +115,9 @@ impl Play {
     fn reload(&mut self, out: &mut Map<String, Value>) {
         let Some(h) = &mut self.on else {
             self.open();
-            if self.on.is_some() {
+            if let Some(h) = &self.on {
                 out.insert("restarted".into(), json!(true));
+                out.insert("agent".into(), h.game.raw_config["plugins"]["agent"].clone());
             }
             return;
         };
@@ -130,6 +131,7 @@ impl Play {
             h.size = (h.game.config.width, h.game.config.height);
         }
         out.insert("reloaded".into(), json!(true));
+        out.insert("agent".into(), h.game.raw_config["plugins"]["agent"].clone());
         // A changed macro, or code that did not load before: init ran, and the kept ticks are gone.
         if h.game.starts != starts {
             self.kept.clear();
@@ -147,11 +149,12 @@ impl Play {
                 out.insert("width".into(), json!(c.width));
                 out.insert("height".into(), json!(c.height));
                 out.insert("tick-rate".into(), json!(c.tick_rate));
+                out.insert("agent".into(), h.game.raw_config["plugins"]["agent"].clone());
                 out.insert("keys".into(), json!(crate::fuzz::key_pool(&h.game)));
             }
             "step" => {
                 let inputs = req["inputs"].as_array().cloned().unwrap_or_default();
-                self.step(inputs, req["exact"] == true, out);
+                self.step(inputs, req["exact"] == true, req["until"].as_u64(), out);
                 if req["hash"] == true {
                     self.hash(out);
                 }
@@ -211,8 +214,9 @@ impl Play {
 
     /// An update on each input. `exact`: they are a recording's, which has every update; without
     /// it a turn-based game also gets the updates it asks for (`update-again`, `wake-in`), as a
-    /// window gives them.
-    fn step(&mut self, inputs: Vec<Value>, exact: bool, out: &mut Map<String, Value>) {
+    /// window gives them. `until`: stop after the update that answers this call of one of the
+    /// game's own tools (plugins/agent).
+    fn step(&mut self, inputs: Vec<Value>, exact: bool, until: Option<u64>, out: &mut Map<String, Value>) {
         let Some(h) = &mut self.on else { return };
         let (mut ran, mut logs, mut done, mut quit) = (Vec::new(), Vec::new(), 0, false);
         'all: for mut input in inputs {
@@ -243,6 +247,11 @@ impl Play {
                 quit = fx.iter().any(|e| e.get("quit").is_some());
                 self.wake = fx.iter().filter_map(|e| e.get("wake-in")).filter_map(Value::as_f64).next_back().filter(|_| turns);
                 if h.game.error.is_some() || quit {
+                    done += 1;
+                    break 'all;
+                }
+                if let Some(a) = until.and_then(|id| fx.iter().map(|e| &e["to-host"]["agent"]).find(|a| a["id"] == id)) {
+                    out.insert("answer".into(), a.clone());
                     done += 1;
                     break 'all;
                 }

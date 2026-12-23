@@ -6,9 +6,10 @@ use serde_json::{Map, Value, json};
 /// The most updates one `step` runs.
 pub const MAX_TICKS: u64 = 600;
 
+#[derive(Debug, PartialEq)]
 pub struct Tool {
-    pub name: &'static str,
-    pub about: &'static str,
+    pub name: String,
+    pub about: String,
     /// Changes nothing, in the game or on disk.
     pub looks: bool,
     /// JSON Schemas of its arguments and of its reply.
@@ -17,7 +18,7 @@ pub struct Tool {
 }
 
 /// What every reply has: where the game is and what it said since the last one.
-fn reply(more: Value) -> Value {
+pub(crate) fn reply(more: Value) -> Value {
     let mut props = json!({
         "tick": {"type": "integer", "description": "The game's tick. A restart inside the game sets it to 0."},
         "updates": {"type": "integer", "description": "Updates run in this session, which a recording of it would have."},
@@ -50,8 +51,8 @@ fn paths() -> Value {
 pub fn list(read_only: bool) -> Vec<Tool> {
     let mut all = vec![
         Tool {
-            name: "step",
-            about: "Run the game for some updates with these keys held. The game only moves here: between calls it stands still. A key that the next step names too stays held; one it leaves out is released. Ask for `picture` or `paths` to see the result in the same call. The same steps always give the same result.",
+            name: "step".into(),
+            about: "Run the game for some updates with these keys held. The game only moves here: between calls it stands still. A key that the next step names too stays held; one it leaves out is released. Ask for `picture` or `paths` to see the result in the same call. The same steps always give the same result.".into(),
             looks: false,
             takes: takes(json!({
                 "ticks": {"type": "integer", "minimum": 1, "maximum": MAX_TICKS, "default": 1, "description": "How many updates. A game with tick-rate 60 runs 60 a second; a turn-based one (tick-rate 0) runs one for each event."},
@@ -70,8 +71,8 @@ pub fn list(read_only: bool) -> Vec<Tool> {
             })),
         },
         Tool {
-            name: "picture",
-            about: "The game's picture now, as a PNG.",
+            name: "picture".into(),
+            about: "The game's picture now, as a PNG.".into(),
             looks: true,
             takes: takes(json!({
                 "width": {"type": "integer", "minimum": 16, "maximum": 2048, "default": 640, "description": "Its width in pixels; the height follows."}
@@ -79,8 +80,8 @@ pub fn list(read_only: bool) -> Vec<Tool> {
             gives: reply(json!({"width": {"type": "integer"}, "height": {"type": "integer"}})),
         },
         Tool {
-            name: "state",
-            about: "Read the game's state. Without `paths` it is an outline: the first two levels, with long lists and deeper maps shown by their size. Name `paths` to get those parts whole.",
+            name: "state".into(),
+            about: "Read the game's state. Without `paths` it is an outline: the first two levels, with long lists and deeper maps shown by their size. Name `paths` to get those parts whole.".into(),
             looks: true,
             takes: takes(json!({
                 "paths": paths(),
@@ -89,8 +90,8 @@ pub fn list(read_only: bool) -> Vec<Tool> {
             gives: reply(json!({"state": {"description": "The state, or with `paths` a map of your names to those parts."}})),
         },
         Tool {
-            name: "eval",
-            about: "Run YS (YAMLScript) in the game, with `S` bound to its state: `count(S.enemies)`. With `set` the value becomes the state: `assoc(S \"lives\" 9)`. A change made here is not part of a recording.",
+            name: "eval".into(),
+            about: "Run YS (YAMLScript) in the game, with `S` bound to its state: `count(S.enemies)`. With `set` the value becomes the state: `assoc(S \"lives\" 9)`. A change made here is not part of a recording.".into(),
             looks: false,
             takes: takes(json!({
                 "code": {"type": "string"},
@@ -99,8 +100,8 @@ pub fn list(read_only: bool) -> Vec<Tool> {
             gives: reply(json!({"value": {"description": "What the code returned."}})),
         },
         Tool {
-            name: "checkpoint",
-            about: "Save where the game is under a name, or load it again, to try different things from one point. Loading also takes the recording back to that point. With neither, lists them.",
+            name: "checkpoint".into(),
+            about: "Save where the game is under a name, or load it again, to try different things from one point. Loading also takes the recording back to that point. With neither, lists them.".into(),
             looks: false,
             takes: takes(json!({
                 "save": {"type": "string", "description": "Save under this name, replacing one that has it."},
@@ -109,8 +110,8 @@ pub fn list(read_only: bool) -> Vec<Tool> {
             gives: reply(json!({"checkpoints": {"type": "object", "additionalProperties": {"type": "integer"}, "description": "Each name and the `updates` it was saved at."}})),
         },
         Tool {
-            name: "recording",
-            about: "Save the session's inputs as a recording (.jsonl) in the game's folder, then play it from the start on the game's current files to check that it ends the same. `gay replay` and `gay shot --input` play it later.",
+            name: "recording".into(),
+            about: "Save the session's inputs as a recording (.jsonl) in the game's folder, then play it from the start on the game's current files to check that it ends the same. `gay replay` and `gay shot --input` play it later.".into(),
             looks: false,
             takes: takes(json!({
                 "out": {"type": "string", "description": "The file, relative to the game's folder: tests/jump.jsonl. An older recording there is replaced."}
@@ -123,8 +124,8 @@ pub fn list(read_only: bool) -> Vec<Tool> {
             })),
         },
         Tool {
-            name: "restart",
-            about: "Start the game over from its current files, with a new recording and no checkpoints.",
+            name: "restart".into(),
+            about: "Start the game over from its current files, with a new recording and no checkpoints.".into(),
             looks: false,
             takes: takes(json!({
                 "seed": {"type": "integer", "minimum": 0, "description": "The seed of the game's random numbers; the last one without it."}

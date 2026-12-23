@@ -1,0 +1,23 @@
+# What an AI agent can ask of Delve (docs/plugins/agent.md): go-to walks
+# until there is something to tell.
+
+s0 =: test-init(1)
+calm =: assoc(s0 "enemies" [])
+defn asked(cell): hash-map("from-host" vector(hash-map("agent" hash-map("id" 1 "name" "go-to" "args" hash-map("cell" cell)))))
+defn answer-of(fxs): get(first(keep(\(get(_ "to-host")) fxs)) "agent")
+# The state and the answer after a call and n more updates.
+defn walk(s cell n):
+  s =: test-run(s concat([asked(cell)] repeat((n - 1) {})))
+  =>: vector(s answer-of(test-effects(s {})))
+
+there =: walk(calm [4 1] 2)
+near =: test-step(calm asked([4 1]))
+stopped =: test-step(near {"from-host" [{"agent" {"id" 1 "stop" true}}]})
+goblin =: assoc(s0 "enemies" [{"x" 3 "y" 2 "kind" "g" "hp" 3}])
+
+=>: check(
+  expect("a step each update" [near.px near.turn] [2 1])
+  expect("it says when it is there" [there.1.value.cell there.1.value.arrived] [[4 1] true])
+  expect("a wall can't be reached" answer-of(test-effects(calm asked([0 0]))).error "there is no way to [0 0]")
+  expect("it can be stopped" [stopped.walk stopped.px] [nil 2])
+  expect("a monster beside it ends the walk" answer-of(test-effects(goblin asked([5 1]))).value.arrived false))

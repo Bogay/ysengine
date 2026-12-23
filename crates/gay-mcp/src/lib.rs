@@ -4,14 +4,17 @@
 //! The server is this process, not the game: the game runs in a child process ([`child`]), so an
 //! endless loop or a crash in it leaves the agent connected, and a released game has no server in
 //! it. [`session`] is what the tools do, on JSON; it knows no MCP. [`tools`] says what they take
-//! and give, and [`server`] is the protocol around them.
+//! and give, [`game_tools`] reads the ones the game adds, [`skills`] the instructions it comes
+//! with, and [`server`] is the protocol around them.
 //!
 //! The game only moves when a tool moves it, so an agent that thinks for ten seconds finds the
 //! game where it left it, and the inputs of a session are a recording that plays back.
 
 pub mod child;
+pub mod game_tools;
 pub mod server;
 pub mod session;
+pub mod skills;
 pub mod tools;
 
 use serde_json::Value;

@@ -104,6 +104,7 @@ client.
 | sound effects as data, and their editor | `sfx-*` (config `requires: [sfx, synth]`) | [docs/plugins/sfx.md](../plugins/sfx.md) |
 | generated caves, rooms and scattered points | `procgen-*` (config `requires: [procgen]`) | [docs/plugins/procgen.md](../plugins/procgen.md) |
 | which clip plays when, with crossfades (animation state machines) | `ag-*` (config `requires: [anim-graph]`) | [docs/plugins/anim-graph.md](../plugins/anim-graph.md) |
+| tools for the AI agents that play the game | `agent-*` (config `requires: [agent]`) | [docs/plugins/agent.md](../plugins/agent.md) |
 | name a drawn stroke (a sigil, a swipe) | `gesture-*` (config `requires: [gesture]`) | [docs/plugins/gesture.md](../plugins/gesture.md) |
 | a big world made and dropped chunk by chunk around the player | `chunk-*` (config `requires: [chunk]`) | [docs/plugins/chunk.md](../plugins/chunk.md) |
 | rooms, stairs and pillars as solids of flat faces, with meshes, collision and a `.glb` export | `model-*` (config `requires: [model]`) | [docs/plugins/model.md](../plugins/model.md) |

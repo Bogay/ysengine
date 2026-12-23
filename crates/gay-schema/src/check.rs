@@ -70,6 +70,7 @@ pub struct Shape {
     extra: bool,
     pub optional: bool,
     pub default: Option<Json>,
+    doc: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -154,7 +155,7 @@ impl Shape {
         if depth > MAX_DEPTH {
             return Err(format!("the schema nests deeper than {MAX_DEPTH}"));
         }
-        let mut s = Shape { of: Of::Type(Type::Any), min: None, max: None, allowed: None, items: None, keys: Vec::new(), values: None, extra: true, optional: false, default: None };
+        let mut s = Shape { of: Of::Type(Type::Any), min: None, max: None, allowed: None, items: None, keys: Vec::new(), values: None, extra: true, optional: false, default: None, doc: None };
         let m = match v {
             Json::String(name) => {
                 s.of = Of::Type(type_of(name, at)?);
@@ -201,7 +202,7 @@ impl Shape {
                     other => return Err(format!("{at}enum wants a list of the values allowed, not {}", show(other))),
                 },
                 "default" => s.default = Some(v.clone()),
-                "doc" => {}
+                "doc" => s.doc = v.as_str().map(str::to_string),
                 k => return Err(format!("{at}a schema has no {k:?} (it has {})", KEYS.join(", "))),
             }
         }
@@ -436,6 +437,60 @@ impl Shape {
     }
 }
 
+impl Shape {
+    /// The same schema as a JSON Schema, for tools that speak that (`gay mcp`).
+    pub fn json_schema(&self) -> Json {
+        let mut m = serde_json::Map::new();
+        let (least, most) = match &self.of {
+            Of::Type(Type::String) => ("minLength", "maxLength"),
+            Of::Type(Type::List) => ("minItems", "maxItems"),
+            Of::Type(Type::Map) => ("minProperties", "maxProperties"),
+            _ => ("minimum", "maximum"),
+        };
+        match &self.of {
+            Of::AnyOf(all) => {
+                m.insert("anyOf".into(), all.iter().map(Shape::json_schema).collect());
+            }
+            Of::Type(Type::Any) => {}
+            Of::Type(t) => {
+                let name = match t {
+                    Type::Nil => "null",
+                    Type::Bool => "boolean",
+                    Type::Number => "number",
+                    Type::Int => "integer",
+                    Type::String => "string",
+                    Type::List => "array",
+                    _ => "object",
+                };
+                m.insert("type".into(), name.into());
+            }
+        }
+        for (key, bound) in [(least, self.min), (most, self.max)] {
+            if let Some(n) = bound {
+                m.insert(key.into(), if n.fract() == 0.0 && n.abs() < 1e15 { Json::from(n as i64) } else { Json::from(n) });
+            }
+        }
+        if let Some(all) = &self.allowed {
+            m.insert("enum".into(), Json::Array(all.clone()));
+        }
+        if let Some(s) = &self.items {
+            m.insert("items".into(), s.json_schema());
+        }
+        if self.of == Of::Type(Type::Map) {
+            m.insert("properties".into(), Json::Object(self.keys.iter().map(|(k, s)| (k.clone(), s.json_schema())).collect()));
+            m.insert("required".into(), self.keys.iter().filter(|(_, s)| !s.optional).map(|(k, _)| Json::from(k.as_str())).collect());
+            m.insert("additionalProperties".into(), self.values.as_ref().map_or(Json::Bool(self.extra), |s| s.json_schema()));
+        }
+        if let Some(d) = &self.doc {
+            m.insert("description".into(), d.as_str().into());
+        }
+        if let Some(d) = &self.default {
+            m.insert("default".into(), d.clone());
+        }
+        Json::Object(m)
+    }
+}
+
 /// Equal as data: numbers by value (1 and 1.0 are the same).
 fn same(a: &Json, b: &Json) -> bool {
     match (a, b) {
@@ -552,5 +607,19 @@ mod tests {
         assert!(list.check(&v).len() <= MAX_PROBLEMS);
         let many = shape(json!({"type": "list", "items": "string"}));
         assert_eq!(many.check(&json!(vec![1; 500])).len(), MAX_PROBLEMS);
+    }
+
+    #[test]
+    fn it_reads_as_a_json_schema() {
+        let s = shape(json!({"type": "map", "extra": false, "keys": {
+            "to": {"type": "list", "items": "int", "min": 2, "max": 2, "doc": "Column and row."},
+            "how": {"type": "string", "enum": ["walk", "run"], "optional": true, "default": "walk"},
+            "what": {"any-of": ["nil", "bool"], "optional": true}
+        }}));
+        assert_eq!(s.json_schema(), json!({"type": "object", "additionalProperties": false, "required": ["to"], "properties": {
+            "to": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": 2, "description": "Column and row."},
+            "how": {"type": "string", "enum": ["walk", "run"], "default": "walk"},
+            "what": {"anyOf": [{"type": "null"}, {"type": "boolean"}]}
+        }}));
     }
 }
