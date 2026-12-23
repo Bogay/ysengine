@@ -1,6 +1,7 @@
 //! The tools: what each is for, what it takes and what it gives. The replies have schemas too, so
 //! an agent that writes code to call them ("code mode") knows what comes back.
 
+use gay_formats::config_keys::nearest;
 use serde_json::{Map, Value, json};
 
 /// The most updates one `step` runs.
@@ -39,6 +40,32 @@ pub(crate) fn takes(props: Value, required: &[&str]) -> Value {
     json!({"type": "object", "properties": props, "required": required, "additionalProperties": false})
 }
 
+/// The names of keys of more than one character, as `in.keys` has them. A single character is the
+/// key that types it.
+const KEYS: &[&str] = &[
+    "left", "right", "up", "down", "space", "enter", "escape", "tab", "backspace", "delete", "insert", "home", "end", "pageup", "pagedown", "shift", "ctrl", "alt", "f1", "f2", "f3", "f4", "f5", "f6",
+    "f7", "f8", "f9", "f10", "f11", "f12", "mouse-left", "mouse-right", "mouse-middle", "mouse-back", "mouse-forward",
+];
+
+/// Is this the name of a key? A gamepad's (`pad-a`) and the wheel's are taken as they are.
+pub fn known_key(name: &str) -> Result<(), String> {
+    if name.chars().count() == 1 && name.to_lowercase() == name && name != " " || KEYS.contains(&name) || name.starts_with("pad-") || name.starts_with("wheel-") {
+        return Ok(());
+    }
+    let like = match name {
+        " " => Some("space"),
+        "esc" => Some("escape"),
+        "return" => Some("enter"),
+        "control" => Some("ctrl"),
+        _ if name.chars().count() == 1 => return Err(format!("there is no key \"{name}\"; did you mean \"{}\"?", name.to_lowercase())),
+        _ => name.strip_prefix("Arrow").and_then(|k| KEYS.iter().find(|n| k.eq_ignore_ascii_case(n)).copied()).or_else(|| nearest(name, KEYS.iter().copied())),
+    };
+    Err(match like {
+        Some(k) => format!("there is no key \"{name}\"; did you mean \"{k}\"?"),
+        None => format!("there is no key \"{name}\": a key is one character, such as a or 1, a gamepad's button, such as pad-a, or one of {}", KEYS.join(", ")),
+    })
+}
+
 fn paths() -> Value {
     json!({
         "type": "object",
@@ -62,6 +89,7 @@ pub fn list(read_only: bool) -> Vec<Tool> {
                 "text": {"type": "string", "description": "Text typed on the first update."},
                 "input": {"type": "object", "description": "Anything else of the input map (touches, pads, from-host), given to the first update as it is."},
                 "paths": paths(),
+                "depth": {"type": "integer", "minimum": 1, "maximum": 100, "description": "Levels shown of what `paths` names, before a map or a long list is given by its size. Everything without it."},
                 "picture": {"type": "boolean", "default": false, "description": "Also return the picture after the last update."}
             }), &[]),
             gives: reply(json!({
@@ -91,7 +119,7 @@ pub fn list(read_only: bool) -> Vec<Tool> {
         },
         Tool {
             name: "eval".into(),
-            about: "Run YS (YAMLScript) in the game, with `S` bound to its state: `count(S.enemies)`. With `set` the value becomes the state: `assoc(S \"lives\" 9)`. A change made here is not part of a recording.".into(),
+            about: "Run YS (YAMLScript) in the game, with `S` bound to its state. One line is an expression: `count(S.enemies)`, `filter(fn([e] (e.hp > 0)) S.enemies)`, `map(\\(_.kind) S.enemies)`, `hash-map(\"a\" 1)`. An operator has parentheses around it and its two sides. With several lines, each names a value and the last starts with `=>:`, such as `n =: count(S.enemies)` and then `=>: n * 2`. With `set` the value becomes the state: `assoc(S \"lives\" 9)`. A change made here is not part of a recording.".into(),
             looks: false,
             takes: takes(json!({
                 "code": {"type": "string"},
@@ -111,10 +139,11 @@ pub fn list(read_only: bool) -> Vec<Tool> {
         },
         Tool {
             name: "recording".into(),
-            about: "Save the session's inputs as a recording (.jsonl) in the game's folder, then play it from the start on the game's current files to check that it ends the same. `gay replay` and `gay shot --input` play it later.".into(),
+            about: "Save the session's inputs as a recording (.jsonl) in the game's folder, then play it from the start on the game's current files to check that it ends the same, which takes as long as the updates did. `gay replay` and `gay shot --input` play it later.".into(),
             looks: false,
             takes: takes(json!({
-                "out": {"type": "string", "description": "The file, relative to the game's folder: tests/jump.jsonl. An older recording there is replaced."}
+                "out": {"type": "string", "description": "The file, relative to the game's folder: tests/jump.jsonl. An older recording there is replaced."},
+                "check": {"type": "boolean", "default": true, "description": "Play it back. Without that the reply has no `same`."}
             }), &["out"]),
             gives: reply(json!({
                 "path": {"type": "string"},
@@ -207,6 +236,17 @@ mod tests {
                 assert!(row.contains(&format!("`{arg}`")), "docs/mcp.md: {} does not name `{arg}`", t.name);
             }
         }
+    }
+
+    #[test]
+    fn a_misspelt_key_is_told_the_right_name() {
+        for ok in ["a", "7", "[", "space", "mouse-left", "pad-lstick-left", "f12"] {
+            known_key(ok).unwrap();
+        }
+        for (wrong, right) in [("ArrowLeft", "left"), ("Space", "space"), (" ", "space"), ("esc", "escape"), ("spce", "space"), ("page-up", "pageup"), ("A", "a")] {
+            assert!(known_key(wrong).unwrap_err().ends_with(&format!("did you mean \"{right}\"?")), "{wrong}");
+        }
+        assert!(known_key("banana").unwrap_err().contains("one of left, right"));
     }
 
     #[test]

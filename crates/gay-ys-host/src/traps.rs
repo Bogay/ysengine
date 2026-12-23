@@ -12,7 +12,8 @@ use std::rc::Rc;
 use gay_ys::value::Value;
 
 /// Operators that YS reads as infix only between two operands.
-const OPS: &[&str] = &["+", "-", "*", "/", "%", "**", "<", ">", "<=", ">=", "==", "!=", "&&", "||"];
+/// As the front end compiles them: `==` is `=` there and `=~` is `=--`.
+const OPS: &[&str] = &["+", "-", "*", "/", "%", "**", "<", ">", "<=", ">=", "=", "==", "=--", "!=", "&&", "||"];
 
 /// Calls that read their whole argument (and so never end on `iterate`).
 const REALIZE: &[&str] = &[
@@ -58,6 +59,16 @@ pub struct Trap {
 
 fn is_op(v: &Value) -> bool {
     v.as_sym().is_some_and(|s| OPS.contains(&s))
+}
+
+/// An operator as it is written in YS.
+fn in_ys(op: &str) -> &str {
+    match op {
+        "=" => "==",
+        "==" => "===",
+        "=--" => "=~",
+        op => op,
+    }
 }
 
 fn head(v: &Value) -> Option<&str> {
@@ -163,7 +174,7 @@ impl Finder<'_> {
     fn mixed_operators(&mut self, items: &[Value], off: usize) -> bool {
         for i in 1..items.len().saturating_sub(3) {
             if is_op(&items[i]) && is_op(&items[i + 2]) && !is_op(&items[i - 1]) && !is_op(&items[i + 1]) && !is_op(&items[i + 3]) {
-                let (a, b) = (items[i].as_sym().unwrap_or(""), items[i + 2].as_sym().unwrap_or(""));
+                let (a, b) = (in_ys(items[i].as_sym().unwrap_or("")), in_ys(items[i + 2].as_sym().unwrap_or("")));
                 self.push(
                     off,
                     "mixed-operators",
@@ -366,7 +377,7 @@ impl Finder<'_> {
         let Some(from) = body_from else { return };
         let body = items.get(from..).unwrap_or(&[]);
         if body.len() > 1
-            && let Some(op) = body.iter().find(|x| is_op(x)).and_then(Value::as_sym)
+            && let Some(op) = body.iter().find(|x| is_op(x)).and_then(Value::as_sym).map(in_ys)
         {
             self.push(
                 off,
@@ -392,6 +403,14 @@ pub fn find(clj: &str) -> Vec<Trap> {
     f.out
 }
 
+/// What is surely wrong in a piece of code about to run, the traps that `gay lint` calls errors:
+/// they give a wrong value without a word. None for code that doesn't compile.
+pub fn errors_in(ys: &str) -> Option<Vec<String>> {
+    let clj = gay_ys_front::compile(ys).ok()?;
+    let wrong = |t: &Trap| crate::rules::rule(t.rule).is_some_and(|r| crate::rules::default_level(r) == crate::rules::Level::Error);
+    Some(find(&clj).into_iter().filter(wrong).map(|t| t.msg).collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -405,10 +424,13 @@ mod tests {
     fn each_trap_from_its_issue() {
         // docs/yamlscript.md: no precedence, so a vector.
         assert_eq!(rules("x =: 1 + 2 * 3"), ["mixed-operators"]);
+        assert_eq!(rules("x =: a + 1 == b"), ["mixed-operators"]);
         assert_eq!(rules("x =: vector(a + b * c)"), ["mixed-operators"]);
         assert_eq!(rules("defn f(a b c): a + b * c"), ["mixed-operators"]);
         // #357: an operator alone in a fn body.
         assert_eq!(rules("x =: filter(fn([c] a && b) xs)"), ["operator-in-body"]);
+        assert_eq!(rules("x =: filter(fn([m] m.k == \"a\") xs)"), ["operator-in-body"]);
+        assert_eq!(rules("x =: filter(fn([m] m.k =~ /a/) xs)"), ["operator-in-body"]);
         // #423: nested \( and two forms in one.
         assert_eq!(rules("x =: \\(filterv(\\(get(_ \"t\") == _1) us))"), ["nested-fn-literal"]);
         assert_eq!(rules("x =: \\(filterv(\\(get(_1 \"t\") == _2) us))"), ["nested-fn-literal"]);
@@ -425,6 +447,14 @@ mod tests {
         assert_eq!(rules("x =: get(rows quot(in.mouse.y 44))"), ["float-index"]);
         assert_eq!(rules("defn f(in):\n  y =: in.mouse.y\n  =>: nth(rows quot((y - 40) 44))"), ["float-index"]);
         assert_eq!(rules("x =: get-in(s [\"rows\" floor(get-in(in [\"mouse\" \"x\"]) / 8)])"), ["float-index"]);
+    }
+
+    #[test]
+    fn errors_in_leaves_out_what_may_be_meant() {
+        assert_eq!(errors_in("!ys-0\n=>: filter(fn([m] m.kind == \"packer\") xs)").unwrap().len(), 1);
+        assert_eq!(errors_in("!ys-0\n=>: map(\\(get(% \"kind\")) xs)").unwrap().len(), 1);
+        assert!(errors_in("!ys-0\n=>: update-in(s [\"log\"] conj(a))").unwrap().is_empty());
+        assert!(errors_in("!ys-0\n=>: count(").is_none());
     }
 
     #[test]

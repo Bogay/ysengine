@@ -29,11 +29,29 @@ pub struct Answer {
     pub picture: Option<String>,
 }
 
+/// The other side of a running call.
+pub trait Caller {
+    /// Did the agent give up on it?
+    fn cancelled(&self) -> bool;
+    /// It got this far, `done` of `all` updates or commands.
+    fn at(&self, done: usize, all: usize);
+}
+
+/// For an update that has to run also when the agent gave up.
+pub(crate) struct Nobody;
+
+impl Caller for Nobody {
+    fn cancelled(&self) -> bool {
+        false
+    }
+    fn at(&self, _: usize, _: usize) {}
+}
+
 /// What the server's tools act on: a session of a game, or the editor.
 pub trait Player: Send {
     fn tools(&self) -> Vec<&tools::Tool>;
     /// Call a tool. An error is about the call itself.
-    fn call(&mut self, name: &str, args: &Map<String, Value>, cancelled: &dyn Fn() -> bool) -> Result<Answer, String>;
+    fn call(&mut self, name: &str, args: &Map<String, Value>, caller: &dyn Caller) -> Result<Answer, String>;
     /// Did the tools change since this was last asked? Then what to tell the agent.
     fn tools_changed(&mut self) -> Option<Vec<String>>;
     /// What the agent reads before anything else.

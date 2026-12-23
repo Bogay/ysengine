@@ -302,14 +302,19 @@ pub fn keep_start_only(first: &Value, new: &mut Value) -> Vec<String> {
 /// A known key close to `name`: the same once `_`/`-` and case are set
 /// aside, or at most two edits away (one for short names).
 fn near(name: &str) -> Option<&'static str> {
+    nearest(name, KEYS.iter().map(|k| k.name))
+}
+
+/// The one of `known` that `name` is most likely a misspelling of.
+pub fn nearest<'a>(name: &str, known: impl Iterator<Item = &'a str> + Clone) -> Option<&'a str> {
     let plain = |s: &str| s.to_lowercase().replace(['-', '_', ' '], "");
     let p = plain(name);
-    if let Some(k) = KEYS.iter().find(|k| plain(k.name) == p) {
-        return Some(k.name);
+    if let Some(k) = known.clone().find(|k| plain(k) == p) {
+        return Some(k);
     }
     let most = if name.chars().count() <= 4 { 1 } else { 2 };
-    KEYS.iter()
-        .map(|k| (edits(&p, &plain(k.name)), k.name))
+    known
+        .map(|k| (edits(&p, &plain(k)), k))
         .filter(|(d, _)| *d <= most)
         .min_by_key(|(d, _)| *d)
         .map(|(_, n)| n)

@@ -46,7 +46,7 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `syntax` | correctness | the file doesn't compile, or a built-in macro refuses a form |
 | `infix-run-in-args` | correctness | an operator right after a parenthesised group in a call's arguments, `vector((a * b) + c d)`, which passes the operator as an argument |
 | `mixed-operators` | correctness | two different infix operators without parentheses: `x =: 1 + 2 * 3` silently becomes the vector `[1 + 2 * 3]`; write `1 + (2 * 3)` |
-| `operator-in-body` | correctness | an operator standing alone among a body's forms: `fn([c] a && b)` returns `b`; write `fn([c] (a && b))` |
+| `operator-in-body` | correctness | an operator standing alone among a body's forms: `fn([c] a && b)` returns `b`; write `fn([c] (a && b))`. `fn([m] m.kind == "x")` always returns `"x"` |
 | `nested-fn-literal` | correctness | a `\(...)` inside another whose `_` names are used only in the inner one, where they are the inner one's own |
 | `fn-literal-many-forms` | correctness | `\(if(a b c) d)`: two forms, so the first one's value is called (`((if a b c) d)`), failing when it runs |
 | `percent-in-fn-literal` | correctness | `%` as the argument of `\(...)`: it is the remainder in YS (`\(+ % 2)` is `rem(+ 2)`); write `_` |
