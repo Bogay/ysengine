@@ -1,4 +1,4 @@
-**The email and share plugins take their keys from `secrets:`.** Move `EMAIL_KEY` from the app's
+**Breaking: the email and share plugins take their keys from `secrets:`.** Move `EMAIL_KEY` from the app's
 `env:` to its `secrets:` with the provider's host (`EMAIL_KEY: {hosts: [api.resend.com]}`,
 [docs/plugins/email.md](docs/plugins/email.md)), and give `share-discord` and `share-github` the
 handles of `req.secrets` (a webhook is `{hosts: [discord.com], in: url}`,
