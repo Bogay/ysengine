@@ -368,7 +368,13 @@ defn share-impl-file-name(it): last(clojure::string/split(it.file /\//))
 # An address that wasn't given is still asked for: the engine answers with an
 # error, which a recording keeps.
 defn share-impl-request(id url parts):
-  =>: assoc(http-multipart(id str(url if(empty?(str(url)) "" "?wait=true")) parts) "timeout" 60)
+  # The address may have a "?thread_id=" of its own.
+  wait =:
+    cond:
+      empty?(str(url)): ""
+      clojure::string/includes?(url "?"): "&wait=true"
+      else: "?wait=true"
+  =>: assoc(http-multipart(id str(url wait) parts) "timeout" 60)
 
 defn share-impl-posted(c a):
   body =: get(a "body")

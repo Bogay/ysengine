@@ -43,7 +43,9 @@ gay run mash --server mash-clips=https://discord.com/api/webhooks/... \
 **A webhook's address is a password**: whoever has it can post to the channel. Keep it out of the
 game's files, which bundles and repositories carry (`gay lint` warns with `webhook-address`), and give
 it only to people you trust. If it gets out, delete the webhook in Discord. While the game runs, the
-address is in its state, where F1 shows it; it isn't in the recordings a report sends.
+address is in its state (`s.share`), where F1 shows it. A game that saves its whole state leaves that
+key out, `dissoc(s "share")`, because recordings hold the save slots; nothing else puts the address
+in a report.
 
 ## Clips
 
@@ -165,6 +167,7 @@ has run.
 
 - Anyone with the address can post as much as they like, so this is for people you trust. A public
   build wants a server of yours in between.
+- A message takes at most 10 files, so a game adds up to five of its own with `share-attach`.
 - When Discord asks to wait, the message is sent once more after that time. A request that times out
   may have arrived, and sending it again posts it twice.
 - `"max-mb"` is a guess at what your Discord server takes a file; Discord decides, and refuses with

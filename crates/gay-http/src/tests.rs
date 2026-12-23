@@ -302,6 +302,11 @@ fn config_servers_take_overrides_and_join_the_allow_list() {
     let s = servers(Some(&cfg), &o, &mut |w| panic!("{w}"));
     assert_eq!(Value::Object(s.clone()), json!({"hook": "https://hook.example.dev/1", "other": null}));
     assert_eq!(server_hosts(&s), allow(&["hook.example.dev:443"]));
+    // A mistyped one is not in the warning: it may be a secret.
+    let mut warned = Vec::new();
+    let o = [("hook".to_string(), "hook.example.dev/SECRET".to_string())];
+    assert_eq!(servers(Some(&cfg), &o, &mut |w| warned.push(w))["hook"], Value::Null);
+    assert!(warned.len() == 1 && warned[0].contains("servers: hook wants") && !warned[0].contains("SECRET"), "{warned:?}");
     let mut warned = Vec::new();
     assert!(servers(Some(&json!(["a"])), &[], &mut |w| warned.push(w)).is_empty());
     assert!(warned[0].contains("a map of names"), "{warned:?}");
