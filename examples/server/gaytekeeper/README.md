@@ -152,3 +152,6 @@ the server sends the token to GitHub's API alone.
 - There is no `rollup` (several pull requests in one test) and no `r=name` or `delegate`.
 - GitHub is asked for `main` right before the merge. A push by hand in the second between the two
   is merged onto untested.
+- The same goes for the branch the pull request is for. Its author can change that on GitHub without
+  write access, and in that second the approved commit would be merged into the other branch: a
+  ruleset on every branch that matters stops it.
