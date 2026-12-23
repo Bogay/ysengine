@@ -1043,12 +1043,22 @@ ED-CMDS =::
   profile:: vector(ed-cmd-profile nil)
 
 # A plugin p adds commands by defining ed-p-cmds(), which returns a map
-# like ED-CMDS: {name [f need]}. A command that waits for several answers
+# like ED-CMDS: {name [f need]}, or [f need info] with what agents are told:
+# {"about" text "params" {name schema}}, and "sends" true when it sends
+# something to a server. With an about, `gay mcp --edit` offers it as a tool
+# of its own (docs/mcp.md). A command that waits for several answers
 # keeps {"plugin" p ...} in s.cmd-wait; ed-p-cmd-step(s in) -> [s fx] then
 # runs on each update until it replies and takes cmd-wait off.
 defn ed-plugin-cmds():
   fns =: keep(\(ed-tool-fn(_ "cmds")) plugins())
   =>: reduce(fn([m f] merge(m f())) hash-map() fns)
+
+# {cmd: commands}: every command's name and what its plugin says of it.
+defn ed-cmd-commands(s c):
+  row =: fn([[name h]] merge(get(h 2) {"name" name}))
+  # The editor's own go last, as ed-cmd-run looks them up first.
+  all =: merge(ed-plugin-cmds() ED-CMDS {"shot" []})
+  =>: ed-cmd-ok(s c {"commands" mapv(row sort-by(first all))})
 
 defn ed-cmd-plugin-step(s in):
   p =: get-in(s ["cmd-wait" "plugin"])
@@ -1058,12 +1068,12 @@ defn ed-cmd-plugin-step(s in):
 defn ed-cmd-run(s c):
   name =: get(c "cmd")
   more =: ed-plugin-cmds()
-  h =: get(ED-CMDS name) || get(more name)
+  h =: get(ED-CMDS name) || get(more name) || if((name == "commands") [ed-cmd-commands nil])
   id =: get(c "id")
   has =: \(boolean(ed-doc(s) && ed-entity(s.scene ed-doc(s) str(_))))
   cond:
     not(map?(c)): ed-cmd-fail(s {} "a command is a map with cmd")
-    nil?(h): ed-cmd-fail(s c str("unknown command " pr-str(name) " (commands " ed-cmd-names(sort(concat(keys(ED-CMDS) keys(more)))) ", shot)"))
+    nil?(h): ed-cmd-fail(s c str("unknown command " pr-str(name) " (commands " ed-cmd-names(sort(concat(keys(ED-CMDS) keys(more)))) ", commands, shot)"))
     get(s "cmd-wait"): ed-cmd-fail(s c "busy with the last command")
     (h.1 && nil?(s.hist)): ed-cmd-fail(s c "no scene is open")
     ((h.1 == "entity") && nil?(id)): ed-cmd-fail(s c str(name " needs id"))

@@ -3,7 +3,7 @@
 
 use crate::game_tools::GameTools;
 use crate::tools::{self, MAX_TICKS, Tool};
-use crate::{Host, Link};
+use crate::{Answer, Host, Link, Player};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path};
@@ -12,14 +12,6 @@ use std::path::{Component, Path};
 const LOT: usize = 30;
 
 const QUIT: &str = "the game has quit: `restart` it or load a checkpoint";
-
-/// What a tool gives back.
-#[derive(Debug)]
-pub struct Answer {
-    pub data: Value,
-    /// A PNG, in base64.
-    pub picture: Option<String>,
-}
 
 /// What is held down and where the mouse is, after the last step.
 #[derive(Clone, Default)]
@@ -96,28 +88,6 @@ impl Session {
         };
         s.start();
         s
-    }
-
-    pub fn about(&self) -> &Value {
-        &self.about
-    }
-
-    /// The game's own tools and what it says to agents.
-    pub fn game(&self) -> &GameTools {
-        &self.game
-    }
-
-    pub fn tools(&self) -> impl Iterator<Item = &Tool> {
-        self.tools.iter().chain(self.game.tools.iter().map(|t| &t.tool))
-    }
-
-    /// Did the game's tools change since this was last asked?
-    pub fn tools_changed(&mut self) -> bool {
-        std::mem::take(&mut self.changed)
-    }
-
-    pub fn dir(&self) -> &Path {
-        self.host.dir()
     }
 
     /// Start the game anew, forgetting everything of the one before.
@@ -212,48 +182,6 @@ impl Session {
         let n = self.inputs.len();
         self.marks.retain(|m| m.0 != n);
         self.marks.push((n, hash));
-    }
-
-    /// Call a tool. An error is about the call itself; a game's own error is in the answer.
-    pub fn call(&mut self, name: &str, args: &Map<String, Value>, cancelled: &dyn Fn() -> bool) -> Result<Answer, String> {
-        if self.game.tools.iter().any(|t| t.tool.name == name) {
-            return self.game_call(name, args, cancelled);
-        }
-        let Some(tool) = self.tools.iter().find(|t| t.name == name) else {
-            return Err(format!("there is no tool \"{name}\""));
-        };
-        tools::check(tool, args)?;
-        let text = |k: &str| args.get(k).and_then(Value::as_str);
-        match name {
-            "step" => self.step(args, cancelled),
-            "picture" => {
-                let r = self.ask(&json!({"op": "picture", "width": args.get("width").cloned().unwrap_or(json!(640))}))?;
-                self.answer(&r, &["width", "height"])
-            }
-            "state" => {
-                let paths = args.get("paths").map(split_paths);
-                let depth = args.get("depth").cloned().unwrap_or(if paths.is_some() { Value::Null } else { json!(2) });
-                let r = self.ask(&json!({"op": "state", "paths": paths, "depth": depth}))?;
-                self.answer(&r, &["state"])
-            }
-            "eval" => {
-                let r = self.ask(&json!({"op": "eval", "code": args["code"], "set": args.get("set")}))?;
-                self.answer(&r, &["value"])
-            }
-            "checkpoint" => self.checkpoint(text("save"), text("load")),
-            "recording" => self.recording(text("out").unwrap_or(""), cancelled),
-            "restart" => {
-                self.seed = args.get("seed").and_then(Value::as_u64).unwrap_or(self.seed);
-                self.start();
-                let mut about = self.about.clone();
-                if self.link.is_none() {
-                    return Err(self.gone.clone());
-                }
-                about["seed"] = json!(self.seed);
-                self.answer(&about, &["seed"])
-            }
-            _ => Err(format!("{name} is not made yet")),
-        }
     }
 
     /// The part of a reply every answer has, and `more` of its keys.
@@ -374,10 +302,10 @@ impl Session {
         }
         // Files changed since? The tool may be another now, or gone.
         self.look()?;
-        let Some(tool) = self.game.tools.iter().find(|t| t.tool.name == name) else {
+        let Some(tool) = self.game.tools.iter().find(|t| t.tool.tool.name == name) else {
             return Err(format!("the game has no tool \"{name}\" any more"));
         };
-        let (args, ticks) = (tool.args(args)?, tool.ticks);
+        let (args, ticks) = (tool.tool.args(args)?, tool.ticks);
         self.calls += 1;
         let id = self.calls;
         let rest = self.holding();
@@ -571,6 +499,99 @@ impl Session {
             return Err(format!("{}the last update does not stop with the session's error: {e}", differs.map(|d| d + " And ").unwrap_or_default()));
         }
         differs.map_or(Ok(()), Err)
+    }
+}
+
+impl Player for Session {
+    fn tools(&self) -> Vec<&Tool> {
+        self.tools.iter().chain(self.game.tools.iter().map(|t| &t.tool.tool)).collect()
+    }
+
+    /// A game's own error is in the answer.
+    fn call(&mut self, name: &str, args: &Map<String, Value>, cancelled: &dyn Fn() -> bool) -> Result<Answer, String> {
+        if self.game.tools.iter().any(|t| t.tool.tool.name == name) {
+            return self.game_call(name, args, cancelled);
+        }
+        let Some(tool) = self.tools.iter().find(|t| t.name == name) else {
+            return Err(format!("there is no tool \"{name}\""));
+        };
+        tools::check(tool, args)?;
+        let text = |k: &str| args.get(k).and_then(Value::as_str);
+        match name {
+            "step" => self.step(args, cancelled),
+            "picture" => {
+                let r = self.ask(&json!({"op": "picture", "width": args.get("width").cloned().unwrap_or(json!(640))}))?;
+                self.answer(&r, &["width", "height"])
+            }
+            "state" => {
+                let paths = args.get("paths").map(split_paths);
+                let depth = args.get("depth").cloned().unwrap_or(if paths.is_some() { Value::Null } else { json!(2) });
+                let r = self.ask(&json!({"op": "state", "paths": paths, "depth": depth}))?;
+                self.answer(&r, &["state"])
+            }
+            "eval" => {
+                let r = self.ask(&json!({"op": "eval", "code": args["code"], "set": args.get("set")}))?;
+                self.answer(&r, &["value"])
+            }
+            "checkpoint" => self.checkpoint(text("save"), text("load")),
+            "recording" => self.recording(text("out").unwrap_or(""), cancelled),
+            "restart" => {
+                self.seed = args.get("seed").and_then(Value::as_u64).unwrap_or(self.seed);
+                self.start();
+                let mut about = self.about.clone();
+                if self.link.is_none() {
+                    return Err(self.gone.clone());
+                }
+                about["seed"] = json!(self.seed);
+                self.answer(&about, &["seed"])
+            }
+            _ => Err(format!("{name} is not made yet")),
+        }
+    }
+
+    fn tools_changed(&mut self) -> Option<Vec<String>> {
+        if !std::mem::take(&mut self.changed) {
+            return None;
+        }
+        let names: Vec<&str> = self.game.tools.iter().map(|t| t.tool.tool.name.as_str()).collect();
+        let mut notes = vec![if names.is_empty() { "The game has no tools of its own now.".to_string() } else { format!("The game's own tools are now {}.", names.join(", ")) }];
+        notes.extend(self.game.problems.iter().cloned());
+        Some(notes)
+    }
+
+    fn instructions(&self) -> String {
+        let (about, game) = (&self.about, &self.game);
+        let mut s = String::from("Plays one GAY Engine game, without a window. The game stands still between calls: `step` runs it and `picture` and `state` show it. Its files can be edited meanwhile, and the next call loads the changes and keeps the state.");
+        let text = |k: &str| about[k].as_str();
+        if let Some(t) = text("title") {
+            let rate = match about["tick-rate"].as_u64() {
+                Some(0) => "it is turn-based: one update for each event".to_string(),
+                Some(r) => format!("{r} updates are a second"),
+                None => String::new(),
+            };
+            s += &format!("\nThe game: {t}, {} x {} pixels; {rate}.", about["width"], about["height"]);
+        }
+        let keys: Vec<&str> = about["keys"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        if !keys.is_empty() {
+            s += &format!("\nKeys it reads: {}.", keys.join(", "));
+        }
+        if let Some(e) = text("error") {
+            s += &format!("\nIt does not start yet: {e}");
+        }
+        if !game.guide.is_empty() {
+            s += &format!("\nThe game says: {}", game.guide);
+        }
+        for t in &game.tools {
+            s += &format!("\nIts own tool {}: {}", t.tool.tool.name, t.tool.tool.about);
+        }
+        for p in &game.problems {
+            s += &format!("\n{p}");
+        }
+        s
+    }
+
+    fn skills_in(&self) -> Option<&Path> {
+        Some(self.host.dir())
     }
 }
 

@@ -1270,6 +1270,9 @@ any edit.
 
 ## Commands for agents and scripts
 
+An agent that speaks MCP gets these commands and pictures of the scene from
+[`gay mcp --edit`](mcp.md#editing-scenes).
+
 ```bash
 gay edit examples/games/maze --cmd '[{cmd: add, entity: {prefab: gem, pos: [100, 50]}}, {cmd: save}]'
 gay edit examples/games/maze --cmd -     # one command per line on stdin
@@ -1386,6 +1389,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: path-add, id: patrol, at: [120, 40]}` | add a node to an entity's path (the Path tool's click), at the end or before `index`; `at` is a world point, `local` one in the entity's own space; `in` and `out` are handles (`[dx, dy]`, local). An entity without a path gets one. `{cmd: path-move, id, node: 1, at: [130, 40]}` moves node 1 (counted from 0) or changes its `in`/`out`, `{cmd: path-remove, id, node}` removes it, `{cmd: path-close, id, closed: true}` closes the path (3 nodes or more). Each replies the entity, its `path` and `length` in the world, and selects the node, so a `shot` after shows its handles. See [Path tool](#path-tool) |
 | `{cmd: graph-get}` / `{cmd: graph-get, graph: hero}` | the animation state graphs in `animations/`: each one's `name`, `path`, `states` and `problems`; for one graph also its `data`, its arrows (`edges`, `{from, to, label}`, `from: '*'` for any state) and, while playing with an entity that plays it selected, `live`: its `state`, `t`, `weights` by state and `layers`. See [Graphs](#graphs) |
 | `{cmd: graph-bake, graph: hero}` | write the clip lengths of a mesh into the graph's `lengths:` line, from a mesh pick: the mesh of an entity in the open scene that plays the graph, or `mesh: robot`. Replies the `lengths`, the clips `baked` and those still `missing` a length |
+| `{cmd: commands}` | every command's `name` as `commands`, with the `about` and `params` its plugin gives it ([plugins](plugins.md#editor-tools)) |
 | `{cmd: shot, out: FILE.png, size: [w, h]}` | render the editor window (default 1200x720) to a PNG; it waits for the hosted game to catch up first. Needs a GPU, or lavapipe as in the cloud containers |
 
 The `anim-*` commands edit timeline clips (`animations/<name>.yaml`, see

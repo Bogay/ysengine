@@ -22,8 +22,20 @@ ASE-HEADER =: "Generated from SOURCE by aseprite-import. Export the sprite from 
 
 ASE-STATE =: ".aseprite-import.yaml"
 
+# What `gay mcp --edit` tells agents of them.
+ASE-ABOUT =::
+  info:
+    about: 'Look into an Aseprite sprite-sheet export: its frames, tags and slices, and what an import would write.'
+    params:
+      file: {type: string, doc: "The .json export in the game's folder, such as aseprite/hero.json."}
+  import:
+    about: Turn an Aseprite sprite-sheet export into an atlas and clips, written at once. Run it with dry-run first.
+    params:
+      file: {type: string, doc: "The .json export in the game's folder, such as aseprite/hero.json."}
+      dry-run: {type: bool, optional: true, doc: 'Only list the new, changed and unchanged files.'}
+
 defn ed-aseprite-import-cmds():
-  =>: hash-map("aseprite-info" vector(ase-cmd-begin nil) "aseprite-import" vector(ase-cmd-begin nil))
+  =>: hash-map("aseprite-info" vector(ase-cmd-begin nil ASE-ABOUT.info) "aseprite-import" vector(ase-cmd-begin nil ASE-ABOUT.import))
 
 #---------------------------------------------------------------- hashes
 

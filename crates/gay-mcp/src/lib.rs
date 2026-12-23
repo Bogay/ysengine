@@ -5,19 +5,42 @@
 //! endless loop or a crash in it leaves the agent connected, and a released game has no server in
 //! it. [`session`] is what the tools do, on JSON; it knows no MCP. [`tools`] says what they take
 //! and give, [`game_tools`] reads the ones the game adds, [`skills`] the instructions it comes
-//! with, and [`server`] is the protocol around them.
+//! with, and [`server`] is the protocol around them. `gay mcp --edit` serves the scene editor's commands in the
+//! same way ([`editor`]).
 //!
 //! The game only moves when a tool moves it, so an agent that thinks for ten seconds finds the
 //! game where it left it, and the inputs of a session are a recording that plays back.
 
 pub mod child;
+pub mod editor;
 pub mod game_tools;
 pub mod server;
 pub mod session;
 pub mod skills;
 pub mod tools;
 
-use serde_json::Value;
+use serde_json::{Map, Value};
+
+/// What a tool gives back.
+#[derive(Debug)]
+pub struct Answer {
+    pub data: Value,
+    /// A PNG, in base64.
+    pub picture: Option<String>,
+}
+
+/// What the server's tools act on: a session of a game, or the editor.
+pub trait Player: Send {
+    fn tools(&self) -> Vec<&tools::Tool>;
+    /// Call a tool. An error is about the call itself.
+    fn call(&mut self, name: &str, args: &Map<String, Value>, cancelled: &dyn Fn() -> bool) -> Result<Answer, String>;
+    /// Did the tools change since this was last asked? Then what to tell the agent.
+    fn tools_changed(&mut self) -> Option<Vec<String>>;
+    /// What the agent reads before anything else.
+    fn instructions(&self) -> String;
+    /// The game's folder, when its skills are served here.
+    fn skills_in(&self) -> Option<&std::path::Path>;
+}
 
 /// A running game that answers requests (crates/gay/src/mcp/play.rs lists them).
 pub trait Link: Send {

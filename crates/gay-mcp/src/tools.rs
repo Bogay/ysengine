@@ -35,7 +35,7 @@ pub(crate) fn reply(more: Value) -> Value {
     json!({"type": "object", "properties": props, "required": ["tick", "updates"]})
 }
 
-fn takes(props: Value, required: &[&str]) -> Value {
+pub(crate) fn takes(props: Value, required: &[&str]) -> Value {
     json!({"type": "object", "properties": props, "required": required, "additionalProperties": false})
 }
 
@@ -180,8 +180,10 @@ fn fits(p: &Value, v: &Value) -> Result<(), String> {
         }
     }
     if let Some(list) = v.as_array() {
-        if p["minItems"].as_u64().is_some_and(|n| list.len() as u64 != n) {
-            return Err(format!("wants {} items, not {}", p["minItems"], list.len()));
+        let (least, most) = (p["minItems"].as_u64().unwrap_or(0), p["maxItems"].as_u64().unwrap_or(u64::MAX));
+        if !(least..=most).contains(&(list.len() as u64)) {
+            let want = if least == most { least.to_string() } else { format!("{least} to {most}") };
+            return Err(format!("wants {want} items, not {}", list.len()));
         }
         list.iter().try_for_each(|x| fits(&p["items"], x))?;
     }

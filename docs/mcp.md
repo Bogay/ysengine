@@ -103,6 +103,33 @@ Code asks before it loads a skill and again when the skill has changed. A client
 gets the skills' names in the server's instructions and can read them as resources. List `skills/` in
 [`bundle.ignore`](sharing.md), so players don't get them.
 
+## Editing scenes
+
+`gay mcp --edit <dir>` is a second server for the same game: the [scene editor](editor.md) without its
+window. An agent adds and moves entities, paints tiles and edits clips with the
+[commands of `gay edit --cmd`](editor.md#commands-for-agents-and-scripts), and looks at the scene as the
+game draws it. Name both servers in `.mcp.json`:
+
+```json
+{"mcpServers": {
+  "ledge": {"command": "gay", "args": ["mcp", "examples/games/ledge"]},
+  "ledge-editor": {"command": "gay", "args": ["mcp", "--edit", "examples/games/ledge"]}
+}}
+```
+
+```text
+commands {"names": ["add", "set"]}
+run      {"commands": [{"cmd": "add", "entity": {"id": "step", "pos": [200, 120]}}, {"cmd": "select", "id": "step"}]}
+picture  {}
+run      {"commands": [{"cmd": "save"}]}
+```
+
+Scene files are written only by `save`, and the game's own server loads them with its next call.
+`undo` takes a change back. A plugin of the editor that describes its commands adds them as tools: the
+built-in ones do for paths, graphs, cartridges and imports from LDtk, Aseprite and Blender, and
+[yours can](plugins.md#editor-tools). After a change to a plugin, `restart` loads it again. Commands
+that publish a game to a server are refused without `--live`.
+
 ## Agents that call tools from code
 
 Some agents write a program that calls the tools ("code mode"), which suits a game: a loop loads a
@@ -119,9 +146,10 @@ pictures to look at.
 | Option | Meaning |
 |---|---|
 | `gay mcp [<game-dir>]` | Serve the game in this folder (the current one without it) on stdin and stdout. |
+| `gay mcp --edit [<game-dir>]` | Serve the scene editor on that folder instead. It takes `--live`, and `--editor DIR` as `gay edit` does, to work on the editor's plugins; none of the others. |
 | `--seed N` | The seed of the game's random numbers, 1 without it. `restart` can change it. |
 | `--read-only` | Leave out `eval`, so the agent changes the game only by playing it. |
-| `--live` | Send the game's `http` requests, `source` calls and notifications. Without it they wait unanswered, as in `gay shot`. The answers are kept in the recording, and playing it sends nothing. |
+| `--live` | Send the game's `http` requests, `source` calls and notifications. Without it they wait unanswered, as in `gay shot`. The answers are kept in the recording, and playing it sends nothing. With `--edit`, let the commands run that publish to a server. |
 
 ## Tools
 
@@ -138,9 +166,22 @@ pictures to look at.
 Every reply has the game's `tick` and the session's `updates`, and when there are any the `logs` and
 the engine's `notes` since the last reply.
 
+The tools of `gay mcp --edit`:
+
+| Tool | What it does |
+|---|---|
+| `run` | Runs editor `commands` in order, up to 200, and returns what each replied as `replies`. It stops at the first that fails, with its `error`. When the editor itself ends halfway, the replies say what was done before. |
+| `commands` | Says what the commands do: all of them in short, or the ones in `names` in full. |
+| `picture` | The editor's window as a PNG, with the scene as it is now. `size` sets its width and height. |
+| `restart` | Starts the editor again, without the changes that were not saved. |
+
+Their replies have the open `scene` and `dirty`, which is true while it has changes to save.
+
 ## Limits
 
 - The agent is one that starts its own servers (stdio); there is no HTTP address to connect to.
+- The editor's server does not see edits to the open scene's file from outside until it saves, which
+  merges the two; `restart` reads everything again.
 - It plays the game it started, not a window that is already open or a game on a phone.
 - The game reads its files (`fs`) but writes none, has no saved games and plays no sound.
 - A game that hosts other games ([host](prelude/host.md)) has no checkpoints.
