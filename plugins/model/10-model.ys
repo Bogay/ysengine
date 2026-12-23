@@ -206,8 +206,20 @@ defn model-face-triangles(solid face):
 
 # ---- checking ----
 
+# Is a flat outline convex? It turns one way only, and goes once to the
+# right and once to the left (a star turns one way too, but goes round twice).
+defn model-impl-convex-loop?(flat):
+  =>: (let [n (count flat)
+            at (fn [i] (nth flat (rem i n)))
+            turns (mapv (fn [i] (model-impl-cross2 (at i) (at (+ i 1)) (at (+ i 2)))) (range n))
+            ways (filterv (fn [d] (not (zero? d))) (mapv (fn [i] (- ((at (+ i 1)) 0) ((at i) 0))) (range n)))
+            m (count ways)]
+    (and (or (every? (fn [t] (>= t 0)) turns) (every? (fn [t] (<= t 0)) turns))
+         (<= (count (filter (fn [i] (< (* (nth ways i) (nth ways (rem (inc i) m))) 0)) (range m))) 2)))
+
 # Do two sides of a flat outline (points [a b]) cross each other? Sides that
-# share a corner don't count.
+# share a corner don't count. A convex outline is answered without trying
+# every pair: the editor checks its model on every frame.
 defn model-impl-crosses?(flat):
   =>: (let [n (count flat)
             cut? (fn [i j]
@@ -216,6 +228,7 @@ defn model-impl-crosses?(flat):
                          d3 (model-impl-cross2 c d a) d4 (model-impl-cross2 c d b)]
                      (and (< (* d1 d2) -1.0e-12) (< (* d3 d4) -1.0e-12))))]
     (and (> n 3)
+         (not (model-impl-convex-loop? flat))
          (boolean (some (fn [i] (some (fn [j] (and (not (== (rem (inc j) n) i)) (cut? i j))) (range (+ i 2) n))) (range n)))))
 
 defn model-impl-face-problems(si solid fi face):
@@ -523,6 +536,18 @@ defn model-impl-edge-at(solid face p):
                            (when (model-impl-on-edge? (nth pts a) (nth pts b) p) [a b])))
                  (range n))))
 
+# Does the line between points ka and kb of a face's outline meet the outline
+# in between: another corner on it, or a side across it?
+defn model-impl-cut-blocked?(pts l nrm ka kb):
+  =>: (let [fr (model-impl-frame nrm) n (count l)
+            at (fn [k] (model-impl-flat fr (nth pts k)))
+            a (at ka) b (at kb)
+            across? (fn [i] (let [c (at (nth l i)) d (at (nth l (rem (inc i) n)))]
+                              (and (< (* (model-impl-cross2 a b c) (model-impl-cross2 a b d)) -1.0e-12)
+                                   (< (* (model-impl-cross2 c d a) (model-impl-cross2 c d b)) -1.0e-12))))]
+    (boolean (or (some (fn [k] (and (not (== k ka)) (not (== k kb)) (model-impl-on-edge? (nth pts ka) (nth pts kb) (nth pts k)))) l)
+                 (some across? (range n)))))
+
 # The model with face fi of solid si cut in two along the straight line from
 # p to q, two points [x y z] on the face's outline (on an edge or a corner).
 # A point on an edge is added to the faces on both sides of that edge. The
@@ -549,17 +574,15 @@ defn model-cut-face(model si fi p q):
             pts (get solid2 "points")
             mid (v3-scale (v3-add (nth pts ka) (nth pts kb)) 0.5)
             nrm (model-face-normal solid2 face2)
-            inside (and nrm (some (fn [t] (model-impl-in-tri3? pts t nrm mid)) (model-face-triangles solid2 face2)))]
+            inside (and nrm (some (fn [t] (model-impl-in-tri3? pts t nrm mid)) (model-face-triangles solid2 face2))
+                        (not (model-impl-cut-blocked? pts l nrm ka kb)))]
         (when (and gap (> gap 1) (< gap (dec n)) inside)
           (update-in (assoc-in m ["solids" si "faces" fi] (assoc face2 "loop" (walk ia ib)))
                      ["solids" si "faces"] conj (assoc face2 "loop" (walk ib ia)))))))
 
-# The loops of open edges of a solid, each the outline of a face that would
-# close it: lists of point numbers.
-defn model-open-loops(solid):
-  =>: (let [es (frequencies (model-impl-edges solid))
-            lone (filter (fn [e] (and (== (get es e) 1) (== (get es [(e 1) (e 0)] 0) 0))) (keys es))
-            nxt (reduce (fn [m e] (if (contains? m (e 1)) m (assoc m (e 1) (e 0)))) {} (sort lone))
+# The loops that a list of open edges makes, at most one through each point.
+defn model-impl-open-loops(lone):
+  =>: (let [nxt (reduce (fn [m e] (if (contains? m (e 1)) m (assoc m (e 1) (e 0)))) {} (sort lone))
             trace (fn [start]
                     (loop [l [start] at (get nxt start)]
                       (cond
@@ -575,6 +598,18 @@ defn model-open-loops(solid):
                          (hash-map "seen" (into (get acc "seen") l) "loops" (conj (get acc "loops") l))
                          acc))))]
     (get (reduce step (hash-map "seen" (set []) "loops" []) (sort (keys nxt))) "loops"))
+
+# The loops of open edges of a solid, each the outline of a face that would
+# close it: lists of point numbers. Two openings that meet in one corner are
+# two loops: the first is found, its edges taken out, then the other.
+defn model-open-loops(solid):
+  =>: (let [es (frequencies (model-impl-edges solid))]
+    (loop [lone (filterv (fn [e] (and (== (get es e) 1) (== (get es [(e 1) (e 0)] 0) 0))) (keys es)) loops []]
+      (let [more (model-impl-open-loops lone)
+            used (set (mapcat (fn [l] (map (fn [i] [(nth l (rem (inc i) (count l))) (nth l i)]) (range (count l)))) more))]
+        (if (empty? more)
+          loops
+          (recur (filterv (fn [e] (not (contains? used e))) lone) (into loops more))))))
 
 # The model with a face on every loop of open edges of solid si, in
 # `material` (the solid's first face's without it). A loop that isn't flat

@@ -69,6 +69,14 @@ cut =: model-cut-face(m 0 4 [0 1 1.5] [2 1 1.5])
 cut-pts =: get-in(cut ["solids" 0 "points"])
 corner-cut =: model-cut-face(m 0 4 get-in(m ["solids" 0 "points" 4]) get-in(m ["solids" 0 "points" 6]))
 holed =: model-remove-face(model-remove-face(m 0 5) 0 4)
+# A comb with three teeth: between the outer two, the line leaves it twice.
+comb =: model-add(model-new("comb") model-outline-solid(model-ground() [[0 0] [5 0] [5 3] [4 3] [4 1] [3 1] [3 3] [2 3] [2 1] [1 1] [1 3] [0 3]] 1 "plain"))
+comb-up =: first(filter(\(get(model-face-normal(get-in(comb ["solids" 0]) get-in(comb ["solids" 0 "faces" _])) 1) > 0.5) range(count(get-in(comb ["solids" 0 "faces"])))))
+# A top cut in four, two pieces that meet in the middle corner gone.
+halves =: model-cut-face(m 0 4 [0 1 1.5] [2 1 1.5])
+quarters =: model-cut-face(model-cut-face(halves 0 6 [1 1 0] [1 1 1.5]) 0 4 [1 1 1.5] [1 1 3])
+defn quarter-at(x z): first(filter(\(some?(model-cut-face(quarters 0 _ [x 1 z] [1 1 1.5]))) range(9)))
+corners =: reduce(\(model-remove-face(_1 0 _2)) quarters sort(> vector(quarter-at(0 0) quarter-at(2 3))))
 bow =: model-add(model-new("bow") model-outline-solid(model-ground() [[0 0] [3 1] [3 0] [0 2]] 1 "plain"))
 
 =>: check(
@@ -131,7 +139,12 @@ bow =: model-add(model-new("bow") model-outline-solid(model-ground() [[0 0] [3 1
   expect("the open loops of a solid with two faces gone" count(model-open-loops(get-in(holed ["solids" 0]))) 2)
   expect("fill closes them" vector(model-check(model-fill(holed 0)) count(get-in(model-fill(holed 0) ["solids" 0 "faces"]))) [[] 6])
   expect("an outline with no area left is no solid" model-outline-solid(model-ground() [[0 0] [2 2] [2 0] [0 2]] 1 "plain") nil)
+  expect("no cut that leaves the face on its way" vector(model-cut-face(comb 0 comb-up [0 1 2] [5 1 2]) some?(model-cut-face(comb 0 comb-up [0 1 2] [1 1 2]))) [nil true])
+  expect("a top in four pieces" vector(model-check(quarters) count(get-in(quarters ["solids" 0 "faces"]))) [[] 9])
+  expect("two openings that meet in a corner are two" map(count model-open-loops(get-in(corners ["solids" 0]))) [4 4])
+  expect("and one fill closes both" model-check(model-fill(corners 0)) [])
   expect("fill leaves a closed solid alone" model-fill(m 0) m)
+  expect("a star turns one way and crosses itself too" model-impl-crosses?([[0 3] [2 -3] [-3 1] [3 1] [-2 -3]]) true)
   expect("an outline that crosses itself" first(model-check(bow)) "solid 0 face 0 crosses itself")
   expect("glTF magic" subvec(glb 0 4) [103 108 84 70])
   expect("the length it says" u32-at(glb 8) count(glb))
