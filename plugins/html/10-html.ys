@@ -7,6 +7,8 @@
 #                                        and keys may be if / each / include /
 #                                        extends / block (the template package)
 #   html-render-block(tree "list" data opts)   one block alone (htmx fragments)
+# In both, a `+card(title=Hi)` key calls the function "card" of opts
+# "components" with its props and children; the function returns a tree.
 # Runs in games (requires: [html]) and gay-server apps (app.yaml requires: [html]).
 
 # Text with & < > " ' as entities, safe in text and in quoted attributes.
@@ -21,10 +23,13 @@ html-void =: hash-set("area" "base" "br" "col" "embed" "hr" "img" "input" "link"
 
 # A tree as HTML. Every string is text (escaped), never a template, so
 # this is the one for data you didn't write, such as what a player typed.
-defn html-string(tree): html-impl-node(tree false)
+# opts: "components" {name fn(props children)} for +name keys.
+defn html-string:
+  (tree): html-string(tree hash-map())
+  (tree opts): html-impl-node(tree html-impl-text-cx(opts))
 
 # A tree as template text (template package syntax), for html-parse.
-defn html-template(tree): html-impl-node(tree true)
+defn html-template(tree): html-impl-node(tree hash-map("tpl" true))
 
 # A tree parsed as a template (template-parse), to render many times.
 defn html-parse:
@@ -37,7 +42,8 @@ defn html-parse-all(m):
   reduce-kv(fn([acc k v] assoc(acc k html-impl-parse-part(v k))) hash-map() (m || hash-map()))
 
 # A tree (or html-parse's template) rendered with data: values escaped with
-# html-escape unless opts gives "escape"; "partials" may hold trees.
+# html-escape unless opts gives "escape"; "partials" may hold trees, and
+# "components" are the functions +name keys call, as in html-string.
 defn html-render:
   (t data): html-render(t data hash-map())
   (t data opts): template-render(html-parse(t) data html-impl-opts(opts))
@@ -47,20 +53,38 @@ defn html-render-block:
   (t name data): html-render-block(t name data hash-map())
   (t name data opts): template-render-block(html-parse(t) name data html-impl-opts(opts))
 
+# A component whose output goes in a declarative shadow root on a tag
+# element, with its children outside in the page, shown at the <slot> the
+# component gets as children. mode is "open" (default) or "closed".
+defn html-shadow:
+  (tag component): html-shadow(tag component "open")
+  (tag component mode):
+    fn(props children):
+      host =: into(hash-map() filter(\(html-impl-host-prop?(key(_))) props))
+      slot =: children && hash-map("slot" nil)
+      root =: hash-map(str("template(shadowrootmode=" mode ")") component(props slot))
+      =>: hash-map(tag vector(hash-map("&" host) root children))
+
 # ---- inside ----
 
 defn html-impl-parse-part(v k):
   if(string?(v) template-parse(v k) html-parse(v k))
 
+# What the functions below pass down: "tpl" true makes template text;
+# otherwise strings are text, and +name keys call "components".
+defn html-impl-text-cx(opts):
+  =>: hash-map("tpl" false "components" (get(opts "components") || hash-map()) "depth" 0)
+
 defn html-impl-opts(opts):
   o =: opts || hash-map()
   parts =: get(o "partials")
-  o2 =: if(contains?(o "escape") o assoc(o "escape" html-escape))
+  o1 =: if(contains?(o "escape") o assoc(o "escape" html-escape))
+  o2 =: if(get(o "components") assoc(o1 "functions" merge(get(o "functions") html-impl-functions(o))) o1)
   =>: if(parts assoc(o2 "partials" html-parse-all(parts)) o2)
 
 # Text: escaped, but in a template the {{ }} tags are kept as they are.
-defn html-impl-text(s tpl):
-  if tpl:
+defn html-impl-text(s cx):
+  if get(cx "tpl"):
     then: clojure::string/replace(str(s) /\{\{\{[\s\S]*?\}\}\}|\{\{[\s\S]*?\}\}|[&<>"']/ html-impl-keep-tags)
     else: html-escape(s)
 
@@ -70,13 +94,13 @@ defn html-impl-keep-tags(m):
 defn html-impl-fail(msg):
   throw: ex-info(str("html" ":" " " msg) hash-map())
 
-defn html-impl-node(x tpl):
+defn html-impl-node(x cx):
   cond:
     nil?(x): ""
-    string?(x): html-impl-text(x tpl)
+    string?(x): html-impl-text(x cx)
     (number?(x) || boolean?(x)): str(x)
-    map?(x): html-impl-list(mapv(\(hash-map(key(_) val(_))) x) tpl)
-    sequential?(x): html-impl-list(vec(x) tpl)
+    map?(x): html-impl-list(mapv(\(hash-map(key(_) val(_))) x) cx)
+    sequential?(x): html-impl-list(vec(x) cx)
     else: html-impl-fail(str("can't draw " pr-str(x)))
 
 # The key of a one-entry map, and its value.
@@ -91,7 +115,7 @@ defn html-impl-rest(k): clojure::string/trim(subs(clojure::string/trim(k) count(
 
 # Items in order; an if / unless / each / with takes the else and
 # else if items right after it.
-defn html-impl-list(items tpl):
+defn html-impl-list(items cx):
   n =: count(items)
   loop [i 0 out []]:
     if (i >= n):
@@ -102,11 +126,11 @@ defn html-impl-list(items tpl):
         if (e && contains?(hash-set("if" "unless" "each" "with") w)):
           then:
             j =: html-impl-elses(items (i + 1))
-            recur: j conj(out html-impl-control(subvec(items i j) tpl))
+            recur: j conj(out html-impl-control(subvec(items i j) cx))
           else:
             when (e && (w == "else")):
               html-impl-fail(str(pr-str(e.0) " comes after no if, unless, each or with"))
-            recur: (i + 1) conj(out html-impl-node1(get(items i) tpl))
+            recur: (i + 1) conj(out html-impl-node1(get(items i) cx))
 
 defn html-impl-elses(items i):
   loop [j i]:
@@ -115,29 +139,29 @@ defn html-impl-elses(items i):
       then: recur((j + 1))
       else: j
 
-defn html-impl-tpl-only(k tpl f):
-  do(html-impl-need-tpl(k tpl) f())
+defn html-impl-tpl-only(k cx f):
+  do(html-impl-need-tpl(k cx) f())
 
-defn html-impl-need-tpl(k tpl):
-  when-not tpl:
+defn html-impl-need-tpl(k cx):
+  when-not get(cx "tpl"):
     html-impl-fail(str(pr-str(k) " needs a template (html-render), not html-string"))
 
 # An if / unless / each / with and its else parts, as template tags.
-defn html-impl-control(group tpl):
+defn html-impl-control(group cx):
   e =: html-impl-entry(first(group))
-  when-not tpl: html-impl-need-tpl(e.0 tpl)
+  html-impl-need-tpl: e.0 cx
   w =: html-impl-word(e.0)
   args =: html-impl-rest(e.0)
   open =: if((w == "each") str("{{#each " html-impl-each-args(args) "}}") str("{{#" w " " args "}}"))
-  elses =: map(\(html-impl-else(_ w tpl)) rest(group))
-  str: open html-impl-node(e.1 tpl) clojure::string/join(elses) "{{/" w "}}"
+  elses =: map(\(html-impl-else(_ w cx)) rest(group))
+  str: open html-impl-node(e.1 cx) clojure::string/join(elses) "{{/" w "}}"
 
-defn html-impl-else(item w tpl):
+defn html-impl-else(item w cx):
   e =: html-impl-entry(item)
   r =: html-impl-rest(e.0)
   when (seq(r) && not((w == "if") || (w == "unless"))):
     html-impl-fail(str(pr-str(e.0) " only goes after if or unless"))
-  str: if(empty?(r) "{{else}}" str("{{else " r "}}")) html-impl-node(e.1 tpl)
+  str: if(empty?(r) "{{else}}" str("{{else " r "}}")) html-impl-node(e.1 cx)
 
 # `each x in xs`, `each x, i in xs` or `each xs`.
 defn html-impl-each-args(args):
@@ -148,22 +172,23 @@ defn html-impl-each-args(args):
     else: str(get(m 3) " as " get(m 1))
 
 # One item: a map entry (element or keyword), or anything else.
-defn html-impl-node1(x tpl):
+defn html-impl-node1(x cx):
   e =: html-impl-entry(x)
-  =>: if(e html-impl-key(e.0 e.1 tpl) html-impl-node(x tpl))
+  =>: if(e html-impl-key(e.0 e.1 cx) html-impl-node(x cx))
 
-defn html-impl-key(k v tpl):
+defn html-impl-key(k v cx):
   w =: html-impl-word(k)
   r =: html-impl-rest(k)
   cond:
-    w == "doctype": str("<!DOCTYPE " html-impl-text((v || "html") tpl) ">")
+    w == "doctype": str("<!DOCTYPE " html-impl-text((v || "html") cx) ">")
     w == "raw": if(nil?(v) "" str(v))
     w == "comment": str("<!-- " clojure::string/replace(str(v) "--" "- -") " -->")
-    w == "include": html-impl-tpl-only(k tpl \(str("{{> " r "}}")))
-    w == "block": html-impl-tpl-only(k tpl \(str("{{#block " r "}}" html-impl-node(v tpl) "{{/block}}")))
-    w == "extends": html-impl-tpl-only(k tpl \(str("{{#extends " r "}}" html-impl-node(v tpl) "{{/extends}}")))
+    w == "include": html-impl-tpl-only(k cx \(str("{{> " r "}}")))
+    w == "block": html-impl-tpl-only(k cx \(str("{{#block " r "}}" html-impl-node(v cx) "{{/block}}")))
+    w == "extends": html-impl-tpl-only(k cx \(str("{{#extends " r "}}" html-impl-node(v cx) "{{/extends}}")))
+    clojure::string/starts-with?(w "+"): html-impl-component(k v cx)
     w == "&": html-impl-fail("a & map of attributes goes first in an element's list")
-    else: html-impl-element(k v tpl)
+    else: html-impl-element(k v cx)
 
 # `tag.class#id(a=1 b="x y")`; a tag of only classes and an id is a div.
 defn html-impl-selector(k):
@@ -186,7 +211,7 @@ defn html-impl-attr-pair(w):
   i =: clojure::string/index-of(w "=")
   k =: if(nil?(i) w subs(w 0 i))
   v =: if(nil?(i) true html-impl-unquote(subs(w (i + 1))))
-  =>: if(clojure::string/ends-with?(k "?") vector(subs(k 0 (count(k) - 1)) hash-map("if" v)) vector(k v))
+  =>: if(clojure::string/ends-with?(k "?") vector(subs(k 0 (count(k) - 1)) v true) vector(k v))
 
 defn html-impl-unquote(v):
   q =: (count(v) >= 2) && contains?(hash-set("\"" "'") subs(v 0 1)) && (subs(v (count(v) - 1)) == subs(v 0 1))
@@ -194,29 +219,29 @@ defn html-impl-unquote(v):
 
 # Attributes as text: true is bare, false and nil are left out, a list is
 # joined with spaces. class from the selector and from attributes join.
-defn html-impl-attrs(pairs tpl):
-  clojure::string/join: map(\(html-impl-attr(_ tpl)) pairs)
+defn html-impl-attrs(pairs cx):
+  clojure::string/join: map(\(html-impl-attr(_ cx)) pairs)
 
 # Attribute names: anything HTML allows (hx-on:click, @click, :class), but
 # no space, quote, <, >, /, =, & or braces, so a name from data can't end
 # the tag.
 html-impl-attr-name =: re-pattern("[^\\s\"'<>/=&{}]+")
 
-defn html-impl-attr(kv tpl):
+defn html-impl-attr(kv cx):
   k =: str(kv.0)
   v =: kv.1
   when-not re-matches(html-impl-attr-name k):
     html-impl-fail(str("can't use " pr-str(k) " as an attribute name"))
   cond:
+    get(kv 2): html-impl-tpl-only(str(k "?=") cx \(str("{{#if " v "}} " k "{{/if}}")))
     (nil?(v) || false?(v)): ""
     true?(v): str(" " k)
-    map?(v) && contains?(v "if"): html-impl-tpl-only(str(k "?=") tpl \(str("{{#if " get(v "if") "}} " k "{{/if}}")))
-    sequential?(v): str(" " k "=\"" html-impl-text(clojure::string/join(" " map(str remove(nil? v))) tpl) "\"")
-    else: str(" " k "=\"" html-impl-text(str(v) tpl) "\"")
+    sequential?(v): str(" " k "=\"" html-impl-text(clojure::string/join(" " map(str remove(nil? v))) cx) "\"")
+    else: str(" " k "=\"" html-impl-text(str(v) cx) "\"")
 
-defn html-impl-element(k v tpl):
-  sel =: html-impl-selector(k)
-  tag =: get(sel "tag")
+# An element's or component's attributes, as [name value] pairs with id and
+# class first, and its children: [pairs children].
+defn html-impl-parts(k sel v):
   kids =: if(nil?(v) vector() if(sequential?(v) vec(v) vector(v)))
   first-e =: html-impl-entry(first(kids))
   dyn =: if((first-e && (first-e.0 == "&")) first-e.1 hash-map())
@@ -229,9 +254,89 @@ defn html-impl-element(k v tpl):
   all-classes =: concat(if(own-class vector(own-class) vector()) classes)
   id =: get(dyn "id") || get(sel "id")
   pairs =: concat(vector(vector("id" id) vector("class" if(empty?(all-classes) nil vec(all-classes)))) remove(\(_.0 == "class") named))
-  open =: str("<" tag html-impl-attrs(pairs tpl) ">")
+  vector: pairs body
+
+defn html-impl-element(k v cx):
+  sel =: html-impl-selector(k)
+  tag =: get(sel "tag")
+  parts =: html-impl-parts(k sel v)
+  body =: parts.1
+  open =: str("<" tag html-impl-attrs(parts.0 cx) ">")
   if contains?(html-void tag):
     then:
       when-not empty?(body): html-impl-fail(str("<" tag "> can't have content"))
       =>: open
-    else: str(open html-impl-list(body tpl) "</" tag ">")
+    else: str(open html-impl-list(body cx) "</" tag ">")
+
+# ---- components ----
+
+# `+name.class#id(prop=value)`: a call of the component name. In a template
+# it becomes a {{#call}}, so the function runs with the rendered values.
+defn html-impl-component(k v cx):
+  call =: subs(clojure::string/trim(k) 1)
+  when-not re-find(/^[A-Za-z]/ call):
+    html-impl-fail(str(pr-str(k) " wants a component's name after +"))
+  sel =: html-impl-selector(call)
+  name =: get(sel "tag")
+  parts =: html-impl-parts(k sel v)
+  props =: mapv(html-impl-prop remove(\(nil?(_.1)) parts.0))
+  body =: html-impl-list(parts.1 cx)
+  if get(cx "tpl"):
+    then: str("{{#call " name "}}" clojure::string/join(map(html-impl-arg props)) body "{{/call}}")
+    else:
+      maybe =: some(\(when(get(_ 2) _.0)) props)
+      when maybe: html-impl-need-tpl(str(maybe "?=") cx)
+      html-impl-call: name into(hash-map() map(\(vector(_.0 _.1)) props)) body cx
+
+# A prop's pair: its name checked, a class list as text.
+defn html-impl-prop(kv):
+  k =: str(kv.0)
+  v =: kv.1
+  when-not re-matches(html-impl-attr-name k):
+    html-impl-fail(str("can't use " pr-str(k) " as a prop name"))
+  vector: k if(((k == "class") && sequential?(v)) clojure::string/join(" " map(str remove(nil? v))) v) get(kv 2)
+
+# A prop as an {{#arg}}: a value that is one {{ expr }} and nothing else
+# passes what expr is (a map, a number), other text is text.
+defn html-impl-arg(kv):
+  k =: kv.0
+  v =: kv.1
+  one =: string?(v) && html-impl-one-tag(v)
+  cond:
+    get(kv 2): str("{{#arg " k " " v " | not | not}}{{/arg}}")
+    one: str("{{#arg " k " " one "}}{{/arg}}")
+    string?(v): str("{{#arg " k "}}" v "{{/arg}}")
+    coll?(v): html-impl-fail(str("prop " pr-str(k) " is a list or a map; in a template, pass it in the data and write " k "={{name}}"))
+    else: str("{{#arg " k " " v "}}{{/arg}}")
+
+# The expression of text that is one {{ expr }} and nothing else, or nil.
+defn html-impl-one-tag(v):
+  when (clojure::string/starts-with?(v "{{") && (clojure::string/index-of(v "}}") == (count(v) - 2))):
+    e =: clojure::string/trim(subs(v 2 (count(v) - 2)))
+    when-not (empty?(e) || contains?(hash-set("{" "#" "/" ">" "!" "&") subs(e 0 1))): e
+
+# The component called: its children are the rendered HTML (nil without
+# any), and the tree it returns is data, as in html-string.
+defn html-impl-call(name props body cx):
+  parts =: get(cx "components")
+  f =: get(parts name)
+  depth =: get(cx "depth") + 1
+  when nil?(f):
+    html-impl-fail(str("no component " pr-str(name) "; components are " clojure::string/join(", " sort(keys(parts)))))
+  when (depth > 64):
+    html-impl-fail(str("components nest more than 64 deep (" name " uses itself?)"))
+  children =: when(seq(body) hash-map("raw" body))
+  html-impl-node: f(props children) assoc(cx "depth" depth)
+
+# Components as template functions, for {{#call}}.
+defn html-impl-functions(opts):
+  cx =: html-impl-text-cx(opts)
+  reduce _ hash-map() keys(get(cx "components")):
+    fn(m name): assoc(m name fn([props body] html-impl-call(name props body cx)))
+
+# The props a shadow component's host element gets too.
+defn html-impl-host-prop?(k):
+  or:
+    contains?(hash-set("id" "class" "slot") k)
+    clojure::string/starts-with?(k "data-")
+    clojure::string/starts-with?(k "aria-")

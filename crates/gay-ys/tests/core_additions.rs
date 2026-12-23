@@ -142,3 +142,11 @@ fn split_lines_drops_trailing_empty_lines_like_clojure() {
     same(&mut rt, r#"(clojure.string/split-lines "a\n\nb")"#, r#"["a" "" "b"]"#);
     same(&mut rt, r#"(lines "a\nb\n")"#, r#"["a" "b"]"#);
 }
+
+#[test]
+fn re_matches_reads_negated_classes_as_re_find_does() {
+    let mut rt = Runtime::new();
+    same(&mut rt, r#"(re-matches #"a([\s\S]*)b" "ax\nb")"#, r#"["ax\nb" "x\n"]"#);
+    same(&mut rt, r#"(re-matches #"[\W\d]+" "1-2")"#, r#""1-2""#);
+    same(&mut rt, r#"(re-matches #"[\s\S]" "ab")"#, "nil");
+}

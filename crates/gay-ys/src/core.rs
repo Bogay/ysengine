@@ -3101,7 +3101,7 @@ pub fn install() {
     native!("re-matches", |a| {
         let re = regex_of(&a[0])?;
         let s = to_str(&a[1]);
-        let full = regex_of(&Value::str(&format!("^(?:{})$", re.as_str())))?;
+        let full = regex_of(&Value::str(&format!("^(?:{})$", re.source())))?;
         Ok(full
             .captures(&s)
             .map(|c| re_groups(&c))
