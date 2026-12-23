@@ -531,8 +531,8 @@ secrets longer). Compare a secret with
 
 A secret's value comes from the same places as an `env:` value
 ([Where `env` values come from](#where-env-values-come-from)); the request after a file is
-rotated uses the new value. A name can't be in both lists. An app with `secrets:` doesn't build
-for Workers yet.
+rotated uses the new value. A name can't be in both lists. On Workers the
+value is the Worker's secret of that name ([On Cloudflare Workers](#on-cloudflare-workers)).
 
 #### Sending a secret with fetch
 
@@ -1390,6 +1390,12 @@ workers:
 (or `wrangler secret bulk`), which a deploy keeps. A name that isn't in app.yaml `env` is an
 error, since the app couldn't read it.
 
+A name under app.yaml `secrets:` is never a variable: `vars` and `--var` refuse it, and the new
+`wrangler.toml` lists the names to set with `wrangler secret put NAME` (`.dev.vars` for
+`wrangler dev`). The Worker hands the values to the engine's module and to nothing else, so
+main.ys holds handles there as on gay-server. A handle is good in the isolate that made it, for
+the request that got it. What a failed `later` job logs is scrubbed like an answer.
+
 With the database id given, `wrangler deploy` binds that database as it is. Without one,
 wrangler 4.45 and later find or make the database by its name, which needs an
 API token with D1 permission; a token scoped to named Workers can't. An app has one database
@@ -1403,7 +1409,7 @@ The app runs unchanged, with these differences:
 | `blob` asks, `blob-reply` | a folder and the table `_blobs` | the R2 bucket bound as `BLOBS` (key = the blob's key; its sha256 in custom metadata); `build` binds it in a new `wrangler.toml` when main.ys uses blobs (`npx wrangler r2 bucket create <name>-blobs` once) |
 | a failed `sql-batch` | `"at"`: the statement that failed | `"at"`: nil (D1 doesn't say) |
 | `env` | environment variables and files (`NAME_FILE`, `--secrets-dir`) | the Worker's variables and secrets (`wrangler secret put`) |
-| `secrets` | handles the asks fill | not yet: the build refuses an app that has any |
+| `secrets` | handles the asks fill, values from environment variables and files | the same handles, values from the Worker's secrets (`wrangler secret put`) |
 | `ip` | the peer, or `x-forwarded-for` with `trust-proxy` | `CF-Connecting-IP` |
 | `cpu-ms` | ysc's limit | Workers' own CPU limit (a Worker's clock stands still while code runs) |
 | connections | `limits.connections`, then a 503 | Cloudflare takes them, with no limit from app.yaml |

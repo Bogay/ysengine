@@ -28,6 +28,9 @@ routes =::
 - [GET,  /form,   form-post]
 - [GET,  /send,   send]
 - [POST, /signed, signed]
+- [GET,  /secret, secret]
+- [GET,  /secret-send, secret-send]
+- [GET,  /secret-later, secret-later]
 - [GET,  /rs256,  rs256]
 - [GET,  /kv-add, kv-adds]
 - [GET,  /sha-b64, sha-b64]
@@ -232,6 +235,22 @@ defn send(req):
   opts =: hash-map('method' req.query.method 'body' (when (req.query.method != 'delete') hash-map('n' 1)))
   ask fetch(req.query.to opts):
     fn(res): json(hash-map('status' res.status 'body' res.body 'error' res.error))
+
+# app.yaml secrets: the app holds a handle, the server signs and compares with the value.
+defn secret(req):
+  asks:
+    mac =: ask(hmac-sha256(req.secrets.E2E_KEY 'text'))
+    same =: ask(same-secret(req.secrets.E2E_KEY str(req.query.k)))
+    =>: json(hash-map('handle' req.secrets.E2E_KEY 'mac' mac 'same' same))
+
+# A secret sent in a header and in the URL; the echo's answer comes back without it.
+defn secret-send(req):
+  ask fetch(str(req.query.to '/secret/' req.secrets.E2E_TOKEN) hash-map('headers' hash-map('authorization' hash-map('bearer' req.secrets.E2E_TOKEN)))):
+    fn(res): json(hash-map('body' res.body 'error' res.error))
+
+# Later work that fails with the secret in its URL: the log names it, never shows it.
+defn secret-later(req):
+  later: text('sent') fetch(str('http://127.0.0.1:1/' req.secrets.E2E_TOKEN))
 
 # A webhook: is x-signature the HMAC of the body as sent?
 defn signed(req):

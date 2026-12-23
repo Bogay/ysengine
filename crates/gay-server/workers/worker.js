@@ -154,6 +154,12 @@ class Core {
     return code === 0 ? JSON.parse(text) : { error: text };
   }
 
+  /** `text` with no secret's value in it, for a log line. */
+  scrub(secrets, text) {
+    if (!Object.values(secrets).some((v) => v !== null)) return text;
+    return this.out(this.x.gs_scrub(...this.put(JSON.stringify({ secrets, text }))), 'a log line');
+  }
+
   drop(k, generation) {
     if (generation === this.generation) this.x.gs_drop(k);
   }
@@ -177,6 +183,15 @@ function plainEnv(env) {
     else if (v && Object.getPrototypeOf(v) === Object.prototype) out[k] = v;
     else out[k] = null;
   }
+  return out;
+}
+
+/** The app.yaml `secrets:` names, from the Worker's secrets (`wrangler secret
+ * put NAME`). They go to the module and nowhere else: main.ys holds a handle
+ * for each, and the module puts a value in only where an ask sends it. */
+function secretEnv(env) {
+  const out = {};
+  for (const k of core.settings.secrets || []) out[k] = typeof env[k] === 'string' && env[k] !== '' ? env[k] : null;
   return out;
 }
 
@@ -235,7 +250,7 @@ export default {
 async function runScheduled(controller, env) {
   const t0 = Date.now();
   const id = `cron-${Date.now().toString(16)}-${(nextId++).toString(16)}`;
-  const event = { cron: controller.cron, time: controller.scheduledTime, now: Date.now(), env: plainEnv(env), id };
+  const event = { cron: controller.cron, time: controller.scheduledTime, now: Date.now(), env: plainEnv(env), secrets: secretEnv(env), id };
   const info = newInfo(env);
   const req = { info };
   core.fetchAlso(env.GAY_FETCH_ALSO);
@@ -288,6 +303,7 @@ async function handle(request, env, ctx, info) {
     id,
     now: Date.now(),
     env: plainEnv(env),
+    secrets: secretEnv(env),
   };
   const deadline = Date.now() + s['deadline-ms'];
   // The body stays here for blob asks that keep or read an upload.
@@ -408,8 +424,10 @@ async function later(out, env, id, info) {
   answers.forEach(([, a], n) => {
     if (a && a.error !== undefined && a.ok !== true) {
       const kind = Object.keys(out.later[n]).find((k) => k !== 'i');
-      if (info?.log) console.log({ time: new Date().toISOString(), id, log: [`error: later ${kind}: ${a.error}`] });
-      else console.error(`[${app.main}] request ${id}: later ${kind}: ${a.error}`);
+      // A fetch's error may quote the URL or a header a secret went in.
+      const why = core.scrub(secretEnv(env), String(a.error));
+      if (info?.log) console.log({ time: new Date().toISOString(), id, log: [`error: later ${kind}: ${why}`] });
+      else console.error(`[${app.main}] request ${id}: later ${kind}: ${why}`);
     }
   });
 }
@@ -1252,7 +1270,7 @@ export class Actor {
     const got = await st.get(['state', 'log']);
     let state = got.get('state') ?? null;
     let log = got.get('log') ?? { entries: 0, bytes: 0, full: false, next: 0 };
-    const out = core.actor({ kind, key, type, sockets: ids, log, extra, state, now: Date.now(), env: plainEnv(this.env) });
+    const out = core.actor({ kind, key, type, sockets: ids, log, extra, state, now: Date.now(), env: plainEnv(this.env), secrets: secretEnv(this.env) });
     const where = `[${app.main}] actor ${kind}/${key}`;
     for (const line of out.print || []) console.log(`${where}: ${line}`);
     const byId = (id) => socks.find((s) => s.a.id === id);
