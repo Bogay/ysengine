@@ -167,7 +167,7 @@ impl Platform for Native {
 }
 
 /// Files held in memory, laid over a folder: a hosted game opened with
-/// `"files"` (src/host.rs). A path under `root` that names one of them reads
+/// `"files"` (crates/gay/src/host.rs). A path under `root` that names one of them reads
 /// from memory (whatever the folder holds there), the folder's own files
 /// show through otherwise, and the folder need not exist at all. Cloning
 /// shares the files, so the owner can swap them while the game runs (a

@@ -1,4 +1,4 @@
-//! The game's side of `input.music` (src/input.rs `MusicState`, filled
+//! The game's side of `input.music` (crates/gay-core/src/input.rs `MusicState`, filled
 //! from crates/gay-desktop/src/audio.rs `Audio::music_state`).
 
 use crate::game::Game;

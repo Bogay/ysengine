@@ -1,6 +1,6 @@
 //! One isolate: a ysc runtime with the server prelude and the app loaded,
 //! and the request protocol on top of it. Single-threaded and synchronous:
-//! the server (src/server.rs) runs one per worker thread and does the asks
+//! the server (crates/gay-server/src/server.rs) runs one per worker thread and does the asks
 //! with tokio; the test runner (crates/gay-devtools/src/testrun.rs) answers them from the test.
 //!
 //! A request goes in as data; what comes out is a [`Step`]: a reply, or an
@@ -200,7 +200,8 @@ impl Reply {
     }
 }
 
-fn text_of(v: &Json) -> String {
+/// A string's text, or another value as JSON.
+pub(crate) fn text_of(v: &Json) -> String {
     match v {
         Json::String(s) => s.clone(),
         other => other.to_string(),

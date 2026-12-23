@@ -18,7 +18,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     // game's folder (crates/gay-desktop/src/crash.rs).
     let is_bundle = edit_root.is_none() && (bundled || bundle::is_bundled_game(&args.dir));
     // A sandboxed game keeps what it writes in a folder of its own, by who
-    // it is (src/sandbox.rs).
+    // it is (crates/gay-core/src/sandbox.rs).
     let storage = if args.sandboxed {
         sandbox::set(args.allow.clone());
         let s = sandbox_storage::Storage::for_game(&args.dir)?;

@@ -1,4 +1,4 @@
-//! The desktop's half of the `notify` effect (src/notify.rs checks the
+//! The desktop's half of the `notify` effect (crates/gay-core/src/notify.rs checks the
 //! effects and keeps a game's queue): one thread shows them and keeps the
 //! waiting ones, started the first time the game notifies. Linux talks to
 //! the freedesktop notification service over D-Bus ([`linux`]) and keeps `in`
@@ -131,7 +131,7 @@ impl Notifier for Thread {
 
 /// The notify thread: shows notifications and keeps the waiting ones until
 /// their time (by the wall clock's seconds, checked at least every
-/// [`WAKE_EVERY`] so a sleeping computer catches up when it wakes).
+/// `WAKE_EVERY` so a sleeping computer catches up when it wakes).
 fn worker(mut b: Box<dyn Backend>, rx: Receiver<Cmd>, answers: Sender<(u64, Value)>) {
     const WAKE_EVERY: Duration = Duration::from_secs(30);
     let mut waiting: HashMap<String, (Note, std::time::SystemTime)> = HashMap::new();

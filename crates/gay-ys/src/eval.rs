@@ -1272,7 +1272,7 @@ fn sym_eq(v: &Value, s: &str) -> bool {
     matches!(v, Value::Sym(x) if &**x == s)
 }
 
-fn items(v: &Value) -> Option<Vec<Value>> {
+pub(crate) fn items(v: &Value) -> Option<Vec<Value>> {
     match v {
         Value::List(l) => Some(l.as_slice().to_vec()),
         Value::Vec(x) => Some(x.iter().cloned().collect()),

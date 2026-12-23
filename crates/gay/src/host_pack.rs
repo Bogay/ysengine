@@ -6,7 +6,7 @@
 //! crates/gay-packages/src/runtime_packs.rs) as a hosted game: the same rule as
 //! `launch` (src/launch.rs), only a package this game loaded, never a path.
 //! Its process (`gay host <kept folder> --sandboxed --allow ..`) runs
-//! sandboxed with only what `"allow"` lists (src/sandbox.rs).
+//! sandboxed with only what `"allow"` lists (crates/gay-core/src/sandbox.rs).
 //!
 //! A hosted game's process runs its own `update`, which starts sources and
 //! sends requests itself, so a sandboxed hosting game hands its sandbox on

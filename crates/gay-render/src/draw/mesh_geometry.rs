@@ -9,7 +9,7 @@
 //! path need no change.
 
 use crate::mesh::rig::Rig;
-use crate::mesh::{load_rigged, LoadError, MeshData, Read};
+use crate::mesh::{linear_to_srgb, load_rigged, LoadError, MeshData, Read};
 use serde_json::{json, Value};
 
 /// Most vertices a `geometry` answer may have: past this the answer is
@@ -124,14 +124,6 @@ pub fn geometry(m: &MeshData) -> Result<Value, String> {
         out["colors"] = json!(flat(&|v| vec![linear_to_srgb(v.color[0]), linear_to_srgb(v.color[1]), linear_to_srgb(v.color[2]), v.color[3]]));
     }
     Ok(out)
-}
-
-fn linear_to_srgb(c: f32) -> f32 {
-    if c <= 0.0031308 {
-        c * 12.92
-    } else {
-        1.055 * c.powf(1.0 / 2.4) - 0.055
-    }
 }
 
 #[cfg(test)]

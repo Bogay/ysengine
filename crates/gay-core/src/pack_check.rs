@@ -54,7 +54,6 @@ pub fn check(name: String, want_hash: Option<String>, status: u16, bytes: Vec<u8
 /// browser keeps one (web/engine/src/http.rs): its files (no `.gay/`), its
 /// hash, its `.gay/signature.json` if it has one, and the game's answer
 /// without the signature's verdict yet (see [`verdict`]).
-#[allow(dead_code)] // the browser's (the desktop streams to disk)
 #[derive(Debug)]
 pub struct Game {
     pub files: Vec<(String, Vec<u8>)>,
@@ -67,7 +66,6 @@ pub struct Game {
 /// game`, whose files match it, with the hash the game asked for. The
 /// desktop checks the same as it streams one to disk
 /// (crates/gay-packages/src/runtime_packs.rs keep_game).
-#[allow(dead_code)] // the browser's
 pub fn check_game(name: String, want_hash: Option<String>, status: u16, bytes: Vec<u8>) -> Result<Game, String> {
     if crate::load_archive::zip_comment(&bytes).as_deref() != Some(package::GAY_COMMENT) {
         return Err(format!("not a .gay package (no {:?} zip comment): pack one with gay bundle --out FILE.gay", package::GAY_COMMENT));
@@ -81,7 +79,6 @@ pub fn check_game(name: String, want_hash: Option<String>, status: u16, bytes: V
 /// folder dropped, `.gay/` ones included (an update that fetched only what
 /// changed has them this way, web/engine/src/delta.rs), and the package's
 /// size in bytes.
-#[allow(dead_code)] // the browser's
 pub fn check_game_files(name: String, want_hash: Option<String>, status: u16, size: usize, files: Vec<(String, Vec<u8>)>) -> Result<Game, String> {
     if let Some((p, _)) = files.iter().find(|(p, _)| package::meta_lookalike(p)) {
         return Err(format!("{p}: a game package may not have a file that is {}/ to a disk that ignores case", package::META_DIR));

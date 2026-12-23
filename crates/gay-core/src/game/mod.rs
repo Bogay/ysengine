@@ -589,7 +589,7 @@ pub struct Game {
     /// (until the next init); `config_rate` is the one config() gives.
     rate_override: Option<u32>,
     config_rate: u32,
-    /// init's `game` effects (hosted games, src/host.rs), for the engine to
+    /// init's `game` effects (hosted games, crates/gay/src/host.rs), for the engine to
     /// carry out before the next update.
     pub init_games: Vec<Value>,
     /// init's `volume` and `content-scale` effects, put before the first

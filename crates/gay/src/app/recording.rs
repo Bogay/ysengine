@@ -22,7 +22,7 @@ pub(crate) struct Recording {
     pub net: Value,
     pub inputs: VecDeque<Value>,
     /// Hash of the scene and prefab files the recording started with (see
-    /// src/scenes.rs). Older recordings don't have one.
+    /// crates/gay-core/src/scenes.rs). Older recordings don't have one.
     pub scenes: Option<String>,
     /// Runtime version that recorded this file (`"ysc 0.1.0"`; `"libys"` from 0.2 and before).
     pub runtime: Option<String>,

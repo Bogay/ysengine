@@ -1,5 +1,5 @@
 //! The desktop's save and open dialogs, for `fs` `save-as`, `offer` and
-//! `open-file` (src/dialogs.rs keeps the jobs and their answers): the
+//! `open-file` (crates/gay-core/src/dialogs.rs keeps the jobs and their answers): the
 //! system's own, through rfd (the `dialogs` feature): the xdg desktop portal
 //! on Linux, so no GTK. Each waits on its own thread, so the game keeps
 //! drawing while it is open.

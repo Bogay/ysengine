@@ -16,7 +16,7 @@ impl Game {
 
     /// Open a game whose init sees `overrides` (`{"scenes": {...},
     /// "prefabs": {...}}`) in place of the files of the same names: a game
-    /// hosted by an editor, started from its unsaved scene (src/host.rs).
+    /// hosted by an editor, started from its unsaved scene (crates/gay/src/host.rs).
     #[cfg(not(target_arch = "wasm32"))]
     pub fn open_with(dir: &Path, seed: u64, saves: Saves, net: Value, overrides: Value) -> Result<Game> {
         Game::open_on(Box::new(crate::platform::Native), dir, seed, saves, net, overrides)

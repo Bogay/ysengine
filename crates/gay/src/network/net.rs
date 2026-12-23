@@ -383,7 +383,7 @@ fn dial(url: &str) -> Result<ClientSocket> {
     Ok(socket)
 }
 
-fn would_block(e: &tungstenite::Error) -> bool {
+pub(crate) fn would_block(e: &tungstenite::Error) -> bool {
     matches!(e, tungstenite::Error::Io(io) if matches!(io.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut))
 }
 

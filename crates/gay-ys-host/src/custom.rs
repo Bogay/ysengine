@@ -21,6 +21,7 @@
 //! LSP's quick fix on a call written on one line; `gay lint --fix`
 //! doesn't make custom fixes, since nothing proves they keep the meaning.
 
+use crate::traps::top_defn;
 use serde_json::Value as Json;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -385,17 +386,6 @@ pub fn find_with(clj: &str, file: &str, rules: &[Custom], decide: &mut Decide) -
         walk(f, 0, &at, file, rules, &mut stack, &mut out, decide);
     }
     out
-}
-
-/// The name a top-level form defines with `defn` (inside `(+++ ...)` too).
-fn top_defn(v: &Value) -> Option<String> {
-    let Value::List(l) = v else { return None };
-    let xs = l.as_slice();
-    match xs.first().and_then(Value::as_sym)? {
-        "defn" | "defn-" => xs.get(1).and_then(Value::as_sym).map(str::to_string),
-        "+++" | "do" => xs.iter().skip(1).find_map(top_defn),
-        _ => None,
-    }
 }
 
 /// A character a YS name can have.

@@ -1485,7 +1485,7 @@ mod tests {
     }
 }
 
-/// The game's side of `input.music` (src/input.rs `MusicState`, filled
+/// The game's side of `input.music` (crates/gay-core/src/input.rs `MusicState`, filled
 /// from [`Audio::music_state`]).
 #[cfg(test)]
 #[path = "audio_game_tests.rs"]

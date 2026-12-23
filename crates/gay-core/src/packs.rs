@@ -6,21 +6,15 @@
 //! `plugins/kenney-ui/assets/buttons/blue.png`, as a prefab
 //! `plugins/kenney-ui/prefabs/buttons/blue.yaml`.
 
+use crate::package::valid_name;
 use crate::platform::Disk;
 use std::path::{Component, Path, PathBuf};
 
 /// What every address starts with.
 pub const SCHEME: &str = "pack://";
 
-/// A package name: a plugin folder's (crates/gay-formats/src/package.rs `valid_name`, kept
-/// here so the browser's game core needs no more of package.rs).
-fn valid_name(name: &str) -> bool {
-    let mut c = name.chars();
-    c.next().is_some_and(|f| f.is_ascii_alphanumeric()) && c.all(|ch| ch.is_ascii_alphanumeric() || "-_.".contains(ch)) && name.len() <= 64
-}
-
 /// Split an address into (pack, path), or None for a plain name. A pack
-/// name is a plugin name (crates/gay-formats/src/package.rs `valid_name`); the path is
+/// name is a plugin name ([`valid_name`]); the path is
 /// relative, with no empty, `.` or `..` parts, and none of `\ : % ? #`
 /// (a drive prefix on Windows; in the browser, where the address becomes a
 /// URL, `%2e%2e` is a `..` part and `?`/`#` would cut the path short, so

@@ -34,8 +34,6 @@ defn mt-set(s st): assoc-in(s ["tools" "modeller"] st)
 defn mt-new(name):
   =>: model-add(model-new(name hash-map("plain" hash-map())) model-box([-1 0 -1] [1 2 1] "plain"))
 
-defn mt-model(s): get(mt-state(s) "model") || mt-new("model1")
-
 defn mt-free-name(st):
   taken =: set(get(st "names" []))
   =>: first(filter(\(not(contains?(taken _))) map(\(str("model" _)) range(1 1000))))

@@ -83,7 +83,6 @@ pub(crate) fn upload_of(e: &Value) -> Result<Option<Upload>, Value> {
 
 /// An upload as JSON, for the browser (web/http.js builds the body):
 /// `{"file" h "type" t}` or `{"multipart" [[name {"text" s}|{"file" h "name" n "type" t}] ...]}`.
-#[allow(dead_code)] // the browser's (web/engine/src/http.rs)
 pub fn upload_json(u: &Upload) -> Value {
     match u {
         Upload::File { file, kind } => json!({"file": file, "type": kind}),

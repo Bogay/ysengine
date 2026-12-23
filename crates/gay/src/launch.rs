@@ -2,7 +2,7 @@
 //! "allow" [..] "display" "window"}` (the prelude's `launch`) runs a game
 //! package the game downloaded (`http` `"as" "pack" "game" true`,
 //! crates/gay-packages/src/runtime_packs.rs) in a process of its own, `gay run <kept
-//! folder> --sandboxed --allow ..` (src/sandbox.rs). Hosted games in a
+//! folder> --sandboxed --allow ..` (crates/gay-core/src/sandbox.rs). Hosted games in a
 //! viewport are src/host.rs; [`crate::host::Hosts`] hands these on here, and
 //! both report in `input.games`.
 //!

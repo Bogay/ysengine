@@ -262,8 +262,8 @@ defn ui-impl-fields-field-keys(st ui opts):
   ctrl =: ui-impl-fields-ctrl?(ui)
   shift =: ui-impl-fields-shift?(ui)
   key =: partial(ui-impl-key? ui)
-  typed =: if(ctrl "" ui-impl-printable(typed-text(in)))
-  paste =: ui-impl-printable(clojure::string/replace(str(get(in "paste") "")  /\r?\n/ " "))
+  typed =: if(ctrl "" input-impl-printable(typed-text(in)))
+  paste =: input-impl-printable(clojure::string/replace(str(get(in "paste") "")  /\r?\n/ " "))
   put =: partial(ui-impl-fields-put-max get(opts "max"))
   st =: if((ctrl && key("a")) assoc(st "anc" 0 "cur" count(st.text)) st)
   st =: if((ctrl && key("c")) ui-impl-fields-copy(st) st)
@@ -436,7 +436,7 @@ defn ui-impl-fields-number-step(ui id value opts w):
   step =: get(opts "step" 1)
   whole =: integer?(step) && integer?(value)
   edit =: get(mem "edit")
-  typed =: ui-impl-printable(typed-text(in))
+  typed =: input-impl-printable(typed-text(in))
   press =: w.over && get(m "pressed")
   start-edit =:
     if empty?(typed):

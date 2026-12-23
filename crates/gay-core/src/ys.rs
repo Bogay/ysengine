@@ -1,5 +1,5 @@
 //! The YS runtime: ysc, the engine's own (crates/gay-ys, through
-//! src/ysc_backend.rs). Until 0.3.0 the engine could also run games on the
+//! crates/gay-core/src/ysc_backend.rs). Until 0.3.0 the engine could also run games on the
 //! stock `libys` shared library (`--runtime libys`); that is gone, and
 //! `--runtime` takes only `ysc`.
 

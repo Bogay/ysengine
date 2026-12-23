@@ -1,4 +1,4 @@
-//! Where a sandboxed game (src/sandbox.rs) keeps what it writes.
+//! Where a sandboxed game (crates/gay-core/src/sandbox.rs) keeps what it writes.
 
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};

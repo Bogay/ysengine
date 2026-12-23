@@ -1,7 +1,7 @@
 // node web/vfx-quality.test.mjs: the share of cosmetic particles the page
 // draws (`vfx-quality`): the page's ?vfx-quality=, else the game's config.
 // The particles themselves are drawn by the wgpu renderer with
-// crates/gay-particles, as on the desktop (src/tests.rs pins them).
+// crates/gay-particles, as on the desktop (crates/gay-particles/src/tests.rs pins them).
 import { gpuParticles, vfxQuality } from './engine.js';
 
 let failed = 0;

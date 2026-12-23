@@ -17,8 +17,6 @@ defn fuzz-scene(env name):
 
 # ---- animation clips
 
-defn fuzz-anim-timeline?(clip): tl-clip?(clip)
-
 defn fuzz-anim-check(clip):
   if tl-clip?(clip): tl-check(clip) anim-check(clip)
 

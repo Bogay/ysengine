@@ -25,7 +25,7 @@
 //! Determinism: the answers are part of the input, so `--record` writes them
 //! and `replay`, `shot`, `movie` and `test` play them back without touching the
 //! network. Only an interactive `run` (or a desktop bundle) sends requests
-//! ([`Http::live`]). Hosted games (src/host.rs) don't send them.
+//! ([`Http::live`]). Hosted games (crates/gay/src/host.rs) don't send them.
 //!
 //! Secrets (#493): a header's value can be `{"secret" "github"}`, the
 //! name of a token the game stored with `{"secret" "set" "name" "github"
