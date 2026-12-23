@@ -96,7 +96,7 @@ impl Gpu {
     }
 
     /// Put `tex` in a spare slot of `textures`, or a new one.
-    fn put_texture(&mut self, tex: Tex) -> u32 {
+    pub(super) fn put_texture(&mut self, tex: Tex) -> u32 {
         match self.spare_slots.pop() {
             Some(id) => {
                 self.textures[id as usize] = tex;

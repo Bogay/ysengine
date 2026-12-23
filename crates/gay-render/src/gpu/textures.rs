@@ -518,12 +518,35 @@ impl Gpu {
         Some(stack)
     }
 
+    /// Before a frame: when the kept pages of the glyph atlas are in use,
+    /// start over, and let the pages past them go. Text that grows leaves
+    /// glyphs of every size it had behind.
+    pub(super) fn trim_glyphs(&mut self) {
+        if self.glyphs.page + 1 < GLYPH_PAGES {
+            return;
+        }
+        self.glyphs.clear();
+        while self.glyphs.pages.len() > GLYPH_PAGES {
+            if let Some((id, _)) = self.glyphs.pages.pop() {
+                self.free_slot(id);
+            }
+        }
+    }
+
     /// Put a rasterized glyph into the glyph atlas.
     fn upload_glyph(&mut self, r: &fonts::Raster) -> Option<GlyphImage> {
         let (x, y) = self.glyphs.place(r.w, r.h)?;
+        if self.glyphs.page == self.glyphs.pages.len() {
+            let n = GLYPH_ATLAS;
+            let (_, texture) = self.make_texture(n, n, &vec![0; (n * n * 4) as usize], wgpu::TextureUsages::COPY_DST);
+            let tex = self.textures.pop()?;
+            let id = self.put_texture(tex);
+            self.glyphs.pages.push((id, texture));
+        }
+        let (page, texture) = &self.glyphs.pages[self.glyphs.page];
         self.queue.write_texture(
             wgpu::TexelCopyTextureInfo {
-                texture: self.glyphs.texture.as_ref()?,
+                texture,
                 mip_level: 0,
                 origin: wgpu::Origin3d { x, y, z: 0 },
                 aspect: wgpu::TextureAspect::All,
@@ -534,7 +557,7 @@ impl Gpu {
         );
         let n = GLYPH_ATLAS as f32;
         Some(GlyphImage {
-            texture: GLYPH_TEXTURE,
+            texture: *page,
             uv: [x as f32 / n, y as f32 / n, (x + r.w) as f32 / n, (y + r.h) as f32 / n],
             offset: r.offset,
             size: [r.w as f32, r.h as f32],

@@ -405,6 +405,42 @@ fn fallback_fonts_draw_what_a_font_lacks() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Text in more sizes than one page of the glyph atlas holds (a title that
+/// scales up) shows its own letters, and the pages don't pile up.
+#[test]
+fn many_text_sizes_keep_their_letters() {
+    let dir = std::env::temp_dir().join(format!("gay-engine-glyph-pages-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    std::fs::copy(root.join("examples/games/typeset/assets/outfit.ttf"), dir.join("outfit.ttf")).unwrap();
+    let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    // A word, then letters below the picture's edge in each of the sizes.
+    let shoot = |gpu: &mut Gpu, sizes: std::ops::Range<u32>| {
+        let mut view = vec![serde_json::json!({"text": "Sky", "font": "outfit", "size": 24, "x": 4, "y": 2})];
+        view.extend(sizes.map(|s| serde_json::json!({"text": "MWQ", "font": "outfit", "size": s, "x": 0, "y": 400})));
+        gpu.render_to_image((64, 32), [0.0, 0.0, 0.0, 1.0], &view, None).unwrap()
+    };
+    let word = shoot(&mut gpu, 0..0);
+    assert!(word.pixels().any(|p| p.0[0] > 0), "the word is drawn");
+    // Far more than the kept pages in one frame.
+    assert!(shoot(&mut gpu, 200..260) == word, "one frame's glyphs share no place");
+    assert!(gpu.glyphs.pages.len() > GLYPH_PAGES, "{}", gpu.glyphs.pages.len());
+    let slots = gpu.textures.len();
+    // New sizes every frame.
+    for i in 0..12 {
+        assert!(shoot(&mut gpu, 200 + i * 5..205 + i * 5) == word, "frame {i}");
+    }
+    assert!(gpu.glyphs.pages.len() <= GLYPH_PAGES + 1, "{}", gpu.glyphs.pages.len());
+    assert!(shoot(&mut gpu, 200..260) == word);
+    assert_eq!(gpu.textures.len(), slots, "the slots of pages let go are used again");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// With timestamp queries, every pass of a frame is timed (2D, a 3D
 /// scene, post shaders) and the frames come back as GPU ms.
 #[test]

@@ -823,16 +823,24 @@ fn invert4(m: &crate::mesh::Mat4) -> Option<crate::mesh::Mat4> {
     Some(inv.map(|x| (x / det) as f32))
 }
 
-/// Texture 2 holds TTF glyphs, packed in shelves as they are first drawn.
+/// Texture 2 holds TTF glyphs, packed in shelves as they are first drawn:
+/// the glyph atlas's first page. The other pages are textures made when the
+/// ones before are full.
 const GLYPH_TEXTURE: u32 = 2;
+/// A page's side in pixels.
 const GLYPH_ATLAS: u32 = 1024;
+/// The pages kept from frame to frame (4 MB each). A frame may use more.
+const GLYPH_PAGES: usize = 4;
 
 /// A font and its fallback fonts that loaded: each as ab_glyph draws it and as HarfRust shapes it.
 type FontStack = Vec<(FontArc, Arc<shaping::Face>)>;
 
 #[derive(Default)]
 struct GlyphAtlas {
-    texture: Option<wgpu::Texture>,
+    /// The pages: each one's slot in `Gpu::textures`, and the texture.
+    pages: Vec<(u32, wgpu::Texture)>,
+    /// The page being filled.
+    page: usize,
     /// (font, em size in quarter pixels, char, outline in quarter pixels)
     /// -> advance per em and image.
     cache: HashMap<(String, u32, char, u32), (f32, Option<GlyphImage>)>,
@@ -848,12 +856,13 @@ impl GlyphAtlas {
     fn clear(&mut self) {
         self.cache.clear();
         self.shaped.clear();
-        (self.x, self.y, self.row) = (0, 0, 0);
+        (self.page, self.x, self.y, self.row) = (0, 0, 0, 0);
     }
 
-    /// Room for a w x h glyph (1px apart). When the atlas is full it starts
-    /// over, so glyphs already drawn this frame may show the wrong image
-    /// for one frame.
+    /// Room for a w x h glyph (1px apart) on page `self.page`, which may be
+    /// one that isn't made yet. Nothing placed before is given up: what this
+    /// frame has drawn so far still reads it. `Gpu::trim_glyphs` starts over
+    /// between frames.
     fn place(&mut self, w: u32, h: u32) -> Option<(u32, u32)> {
         if w + 1 > GLYPH_ATLAS || h + 1 > GLYPH_ATLAS {
             return None;
@@ -862,8 +871,7 @@ impl GlyphAtlas {
             (self.x, self.y, self.row) = (0, self.y + self.row, 0);
         }
         if self.y + h + 1 > GLYPH_ATLAS {
-            gay_formats::note!("glyph atlas full; starting over");
-            self.clear();
+            (self.page, self.x, self.y, self.row) = (self.page + 1, 0, 0, 0);
         }
         let at = (self.x, self.y);
         self.x += w + 1;
