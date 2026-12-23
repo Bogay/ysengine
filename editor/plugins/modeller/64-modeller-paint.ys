@@ -212,11 +212,14 @@ defn mt-paint-write(st model):
   =>: if((model-paint?(model) && mt-paint-layout(st)) vector(fs-write-canvas("mt-paint" str("assets/" model-paint-name(model) ".png") MT-PAINT)) vector())
 
 # Save was pressed: the model is the stamped one, and what the image will
-# hold once it is written waits under "psaving".
+# hold once it is written waits under "psaving". Steps that kept this model's
+# paint as it was over the image of before let go of it.
 defn mt-paint-saving(st model):
+  name =: get(model "name")
+  let-go =: \(if((get-in(_ ["paint-kept" "pname"]) == name) dissoc(_ "paint-kept") _))
   =>: if((model-paint?(model) && mt-paint-layout(st))
-        merge(st hash-map("model" model "made" if((get(st "made") == get(st "model")) model get(st "made"))
-                          "psaving" hash-map("name" get(model "name") "was" select-keys(get(model "paint") MT-PAINT-WAS) "strokes" count(get(st "strokes" [])))))
+        merge(st hash-map("undo" mapv(let-go get(st "undo" [])) "redo" mapv(let-go get(st "redo" [])) "model" model "made" if((get(st "made") == get(st "model")) model get(st "made"))
+                          "psaving" hash-map("name" name "was" select-keys(get(model "paint") MT-PAINT-WAS) "strokes" count(get(st "strokes" [])))))
         st)
 
 # The image is written: the strokes it holds are part of it now, and it is

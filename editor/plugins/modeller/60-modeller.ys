@@ -76,19 +76,23 @@ defn mt-picked-points(st):
   m =: get(st "model")
   cond:
     (nil?(sel) || nil?(m)): nil
+    mt-whole?(st): vector(get(sel "solid") vec(range(count(get-in(m ["solids" get(sel "solid") "points"])))))
     some?(get(sel "point")): vector(get(sel "solid") vector(get(sel "point")))
     else: vector(get(sel "solid") model-face-points(get-in(m ["solids" get(sel "solid") "faces" get(sel "face")])))
 
 defn mt-move(st delta key):
   pp =: mt-picked-points(st)
-  =>: if(pp mt-edit(st model-mend(model-move-points(get(st "model") pp.0 pp.1 delta)) key) st)
+  cond:
+    nil?(pp): st
+    mt-whole?(st): mt-solid-move(st pp.0 delta key)
+    else: mt-edit(st model-mend(model-move-points(get(st "model") pp.0 pp.1 delta)) key)
 
 defn mt-face-op(st f):
   sel =: get(st "sel")
   =>: if((sel && some?(get(sel "face"))) mt-edit(st f(get(st "model") get(sel "solid") get(sel "face")) nil) st)
 
 defn mt-delete(st):
-  =>: dissoc(mt-face-op(st model-remove-face) "sel")
+  =>: if(mt-whole?(st) mt-solid-remove(st get-in(st ["sel" "solid"])) dissoc(mt-face-op(st model-remove-face) "sel"))
 
 defn mt-double(st):
   sel =: get(st "sel")
@@ -114,6 +118,7 @@ defn mt-outline(st r):
   at =: fn([k] cam3-project(cam nth(pts k) r.2 r.3))
   cond:
     nil?(pts): vector()
+    mt-whole?(st): mt-solid-outline(st r)
     some?(get(sel "point")):
       q =: at(get(sel "point"))
       =>: if(q vector(hash-map("circle" vector((r.0 + q.0) (r.1 + q.1) 6) "color" "#ffd54f")) vector())
@@ -152,7 +157,7 @@ defn mt-scene(st r):
 defn mt-panel-h(st):
   mats =: count(mt-mat-names(get(st "model")))
   rows =: if((get(st "mode") == "draw") 72 0) + if((get(st "mode") == "paint") 130 0) + (mats * 32) + if((mats > 0) 140 0)
-  =>: 358 + rows + (count(get(st "names" [])) * 32)
+  =>: 392 + rows + (count(get(st "names" [])) * 32)
 
 defn ed-modeller-panel(ui s r):
   st =: mt-state(s)
@@ -202,6 +207,8 @@ defn mt-panel-fields(ui st b):
   ui =: ui-button(ui "mt-shell" vector(x y quarter 28) "Shell")
   ui =: ui-button(ui "mt-join" vector((x + quarter + 8) y quarter 28) "Join")
   ui =: ui-button(ui "mt-tidy" vector((x + ((quarter + 8) * 2)) y quarter 28) "Tidy")
+  y =: y + 34
+  ui =: mt-solid-row(ui st x y quarter)
   y =: y + 38
   problems =: if(get(st "model") model-check(get(st "model")) [])
   ui =: ui-label(ui if(empty?(problems) "closed, every face flat" first(problems)) x y {"color" "dim"})
@@ -260,6 +267,8 @@ defn mt-drag-axis(st shift):
   sel =: get(st "sel")
   face =: when(some?(get(sel "face")) get-in(st ["model" "solids" get(sel "solid") "faces" get(sel "face")]))
   cond:
+    (mt-whole?(st) && shift): vector(0 1 0)
+    mt-whole?(st): nil
     face: model-face-normal(get-in(st ["model" "solids" get(sel "solid")]) face)
     shift: vector(0 1 0)
     else: nil
@@ -317,7 +326,12 @@ defn ed-modeller-view-input(s ui r in):
           from =: get-in(st ["drag" "from"])
           moved =: get(st "model")
           done =: dissoc(st "drag")
-          =>: vector(mt-set(s if((moved == from) done mt-edit(assoc(done "model" from) model-mend(moved) nil))) [])
+          si =: get-in(st ["sel" "solid"])
+          p0 =: get-in(moved ["solids" si "points" 0])
+          q0 =: get-in(from ["solids" si "points" 0])
+          went =: when((mt-whole?(st) && p0 && q0) v3-sub(p0 q0))
+          edited =: mt-edit(assoc(done "model" from) model-mend(moved) nil)
+          =>: vector(mt-set(s if((moved == from) done if(went mt-solid-step(assoc(done "model" from) mt-solid-carried(edited from si went)) edited))) [])
     (over && turning):
       vector(mt-set(s merge(st hash-map("yaw" (get(st "yaw" 0.7) - (get(mouse "dx" 0) * 0.01)) "pitch" max(-1.5 min(1.5 (get(st "pitch" 0.45) + (get(mouse "dy" 0) * 0.01))))))) [])
     (over && not(zero?(wheel))):
@@ -369,7 +383,7 @@ defn ed-modeller-edits(s ui in lay):
   st =: if(ui-changed?(ui "mt-scroll") assoc(st "scroll" ui-value(ui "mt-scroll" [0 0])) st)
   atl =: mt-stamp-atlases(st in)
   st =: atl.0
-  mat =: mt-mat-edits(st ui)
+  mat =: mt-mat-edits(st ui) || mt-solid-edits(st ui)
   st =: if((fs-ok?(in "mt-paint") && get(st "psaving")) mt-paint-written(st) st)
   st =: if(fs-error(in "mt-paint") merge(dissoc(st "psaving") hash-map("msg" str("paint not saved - " fs-error(in "mt-paint")))) st)
   brush =: mt-paint-edits(st ui)
@@ -427,16 +441,24 @@ defn ed-modeller-take-back(s redo):
 
 defn mt-model-take-back(s st redo):
   from =: get(st if(redo "redo" "undo") [])
-  when (seq(from) && get(st "model")):
-    to =: if(redo "undo" "redo")
-    other =: get(peek(from) "name")
-    st =: if((other == get-in(st ["model" "name"])) st merge(st hash-map("name" other "auto" false)))
-    # A step to another model brings that one's paint back, and leaves this one's here.
-    kept =: get(peek(from) "paint-kept")
-    model =: dissoc(peek(from) "paint-kept")
-    left =: if(kept assoc(get(st "model") "paint-kept" mt-paint-kept(st)) get(st "model"))
-    st =: if(kept mt-paint-turn(st kept) st)
-    =>: mt-set(s merge(st hash-map(if(redo "redo" "undo") pop(from) to conj(get(st to []) left) "model" model "sel" mt-kept-sel(model get(st "sel")) "edit-key" nil)))
+  step =: last(from)
+  cond:
+    not(step && get(st "model")): nil
+    # A step that brings this model's paint back waits for the image being written.
+    (get(st "psaving") && get(step "paint-kept") && (get(step "name") == get-in(st ["model" "name"]))): s
+    else: mt-model-step-back(s st redo)
+
+defn mt-model-step-back(s st redo):
+  from =: get(st if(redo "redo" "undo"))
+  to =: if(redo "undo" "redo")
+  other =: get(peek(from) "name")
+  st =: if((other == get-in(st ["model" "name"])) st merge(st hash-map("name" other "auto" false)))
+  # A step to another model, or one of a whole solid, brings the paint of then back, and leaves today's here.
+  kept =: get(peek(from) "paint-kept")
+  model =: dissoc(peek(from) "paint-kept")
+  left =: if(kept assoc(get(st "model") "paint-kept" mt-paint-kept(st)) get(st "model"))
+  st =: if(kept mt-paint-turn(st kept) st)
+  =>: mt-set(s merge(st hash-map(if(redo "redo" "undo") pop(from) to conj(get(st to []) left) "model" model "sel" mt-kept-sel(model get(st "sel")) "edit-key" nil)))
 
 # Delete removes the picked face.
 defn ed-modeller-delete-key(s):
