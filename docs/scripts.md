@@ -104,6 +104,7 @@ and says what failed, as an exception would in Python.
 | `spawn(argv opts)` | `{"id" "pid"}`, for `wait-for` and `kill` |
 | `wait-for(proc)` | `{"ok" "status"}` when it ends |
 | `kill(proc)` | nil, once it has stopped |
+| `remote-listen(opts)`, `remote-ask(req)`, .. | a game on a remote link ("Playing a game from a script") |
 | `fetch(url ..)`, `sleep(ms)`, `random-hex(n)`, `sha256(text)`, `hmac-sha256(..)`, .. | as in a server (docs/server.md); `fetch` may reach any host |
 
 ## Sending files
@@ -180,6 +181,58 @@ asks:
 Text in and out: `json/load`, `json/dump`, `yaml/load` and `yaml/dump` turn it into data
 and back. The server's storage, blob, channel and password asks are for apps, not
 scripts.
+
+## Playing a game from a script
+
+A script can be the controlling end of a [remote link](commands.md#remote-debugging): it listens,
+a game on this or another machine links to it, and the script pauses it, steps it on the input it
+sends, reads its state and asks for its picture. A test of a game on a Steam Deck or in a browser
+is written this way.
+
+```yaml
+#!/usr/bin/env -S gay script
+!ys-0
+
+# serve.ys GAME: press space in the game and check that the ball moved.
+defn main(game):
+  asks:
+    link =: ask(remote-listen())
+    g =: ask(spawn(['gay' 'run' game '--remote' last(link.urls)]))
+    ask: remote-pause()
+    before =: ask(remote-state())
+    ask: remote-step(30 {'keys' {'space' true} 'pressed' {'space' true}})
+    after =: ask(remote-state())
+    ask: kill(g)
+    when before.state.ball == after.state.ball:
+      exit: 1 'the ball did not move'
+```
+
+| Ask | Answer |
+|---|---|
+| `remote-listen()`, `remote-listen(opts)` | Starts listening and answers `{"port" "token" "urls" "linked"}`. The last of `urls` is this machine's own address, the first another device's. `opts`: `"port"` (any free one without it), `"dir"` (the game's folder: its changed text files go to the linked game), and `"web" true` with a `dir`, which serves the game's browser build on the same port and adds `"play"`, the page's address. |
+| `remote-ask(req)`, `remote-ask(req opts)` | Sends the game a request and answers its reply. It waits for a game to link first. `opts`: `"timeout"`, the seconds it may take (30). |
+| `remote-pause()`, `remote-play()` | Stops the game's own updates, and lets them go on. |
+| `remote-step(n)`, `remote-step(n input)` | Runs `n` updates on `input` in place of the device's own: the first update gets it, the rest hold its keys and mouse buttons down. Without one, nothing is pressed. |
+| `remote-inputs(inputs)` | Runs one update on each input of a list, as the lines of a recording. |
+| `remote-state()`, `remote-set-state(state)` | The reply's `"state"` is the game's state; `remote-set-state` replaces it. |
+| `remote-shot()`, `remote-shot(width)` | The reply's `"shot"` is `{"png" base64 "size" [w h] "tick"}`, 640 pixels wide unless `width` says. |
+| `remote-status()` | The listener as it is now, as `remote-listen` answered it. |
+| `remote-close()` | Stops listening; the game plays on. |
+
+Every reply has the game's `tick`, `title`, `config` and `playing`, its `error` when it stopped
+with one, and a `problem` when it could not do the request. The requests are the link's own
+([host](prelude/host.md#games-on-another-device) lists them), so `remote-ask({"op" "eval" "code"
+"=>: S.score"})` works too.
+
+- An ask that gets no game or no reply in time stops the script, as a failed file ask does; so
+  does a link that ended.
+- One listener at a time: `remote-listen` again closes the first. Only machines on the local
+  network link, with the token in the address.
+- With `"web" true` the first request waits while the game's browser build is made, so give it a
+  longer `"timeout"`. The page needs the browser's wasm packages (`scripts/build-web.sh`, or a
+  release's).
+- A game the script spawned stops when the script ends. A browser a WebDriver started does not:
+  delete its session first.
 
 ## Tests
 

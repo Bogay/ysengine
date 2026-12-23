@@ -75,7 +75,7 @@ fn main() -> Result<()> {
     game::register_precompiled_prelude();
     // A script's arguments are its own: nothing here reads them.
     if std::env::args().nth(1).as_deref() == Some("script") {
-        script::run(std::env::args().skip(2).collect());
+        script::run_with(std::env::args().skip(2).collect(), &remote::client::script_ask);
     }
     // gay-server's arguments are its own too.
     if std::env::args().nth(1).as_deref() == Some("server") {

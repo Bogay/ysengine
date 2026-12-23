@@ -17,7 +17,7 @@ pub use crate::script_test::{check_tests, ScriptTest, TestAnswer};
 pub const SCRIPT_PRELUDE: &str = include_str!("script-prelude.ys");
 
 /// What a script asks for beyond a server's asks.
-pub const SCRIPT_KINDS: &[&str] = &["file", "upload", "stdin", "run", "spawn", "proc"];
+pub const SCRIPT_KINDS: &[&str] = &["file", "upload", "stdin", "run", "spawn", "proc", "remote"];
 
 /// Where a script is after a step.
 pub enum Step {
@@ -173,6 +173,22 @@ mod tests {
         assert_eq!(effect, serde_json::json!({"spawn": {"argv": ["1", "b"], "out": "log"}}));
         let Step::Ask { effect, .. } = s.resume(k, &serde_json::json!({"id": 4, "pid": 99})).unwrap() else { panic!() };
         assert_eq!(effect, serde_json::json!({"proc": {"op": "wait", "id": 4}}));
+    }
+
+    #[test]
+    fn a_linked_game_is_asked() {
+        let src = "!ys-0\ndefn main():\n  asks:\n    l =: ask(remote-listen({'dir' 'pong' 'web' true}))\n    ask: remote-step(2 {'keys' {'z' true}})\n    ask: remote-ask({'op' 'state'} {'timeout' 5})\n    ask: remote-shot(320)\n    ask: remote-close()\n";
+        let (mut s, step) = start(src, &[]).unwrap();
+        let Step::Ask { effect, k, .. } = step else { panic!() };
+        assert_eq!(effect, serde_json::json!({"remote": {"op": "listen", "dir": "pong", "web": true}}));
+        let Step::Ask { effect, k, .. } = s.resume(k, &serde_json::json!({"port": 1})).unwrap() else { panic!() };
+        assert_eq!(effect, serde_json::json!({"remote": {"op": "ask", "req": {"op": "step", "ticks": 2, "input": {"keys": {"z": true}}}}}));
+        let Step::Ask { effect, k, .. } = s.resume(k, &Json::Null).unwrap() else { panic!() };
+        assert_eq!(effect, serde_json::json!({"remote": {"op": "ask", "req": {"op": "state"}, "timeout": 5}}));
+        let Step::Ask { effect, k, .. } = s.resume(k, &Json::Null).unwrap() else { panic!() };
+        assert_eq!(effect, serde_json::json!({"remote": {"op": "ask", "req": {"op": "shot", "width": 320}}}));
+        let Step::Ask { effect, .. } = s.resume(k, &Json::Null).unwrap() else { panic!() };
+        assert_eq!(effect, serde_json::json!({"remote": {"op": "close"}}));
     }
 
     #[test]

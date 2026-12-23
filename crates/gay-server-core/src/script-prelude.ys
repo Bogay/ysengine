@@ -70,6 +70,40 @@ defn wait-for(proc): hash-map("proc" hash-map("op" "wait" "id" get(proc "id")))
 # Stop a spawned program: nil.
 defn kill(proc): hash-map("proc" hash-map("op" "kill" "id" get(proc "id")))
 
+# ---- A game on a remote link (docs/scripts.md, "Playing a game from a script") ----
+# Listen for a game: {"port" "token" "urls" [..] "linked"}, and "play" (the
+# page's address) with {"dir" game "web" true}. Start the game with one of
+# the urls: gay run GAME --remote URL, or open "play" in a browser.
+defn remote-listen:
+  (): remote-listen({})
+  (opts): hash-map("remote" merge(script-impl-opts(opts) hash-map("op" "listen")))
+
+# Send the linked game a request and wait for its reply (first for a game
+# to link): remote-ask({"op" "state"}). {"timeout" secs} is how long (30).
+defn remote-ask:
+  (req): remote-ask(req {})
+  (req opts): hash-map("remote" merge(script-impl-opts(opts) hash-map("op" "ask" "req" req)))
+
+# The usual requests. Each answers the game's reply.
+defn remote-pause(): remote-ask(hash-map("op" "pause"))
+defn remote-play(): remote-ask(hash-map("op" "play"))
+# n updates on `input` (the first gets it, the rest hold its keys down), or
+# on nothing pressed.
+defn remote-step:
+  (n): remote-ask(hash-map("op" "step" "ticks" n "input" {}))
+  (n input): remote-ask(hash-map("op" "step" "ticks" n "input" input))
+# One update on each input of a list (a recording's lines).
+defn remote-inputs(inputs): remote-ask(hash-map("op" "step" "inputs" inputs))
+defn remote-state(): remote-ask(hash-map("op" "state"))
+defn remote-set-state(state): remote-ask(hash-map("op" "set-state" "state" state))
+# The game's picture: the reply's "shot" is {"png" base64 "size" [w h] "tick"}.
+defn remote-shot:
+  (): remote-ask(hash-map("op" "shot"))
+  (width): remote-ask(hash-map("op" "shot" "width" width))
+# How the listener is now, and stop listening.
+defn remote-status(): hash-map("remote" hash-map("op" "status"))
+defn remote-close(): hash-map("remote" hash-map("op" "close"))
+
 defn script-impl-argv(argv):
   if string?(argv): vector(argv) mapv(str argv)
 

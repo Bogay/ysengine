@@ -19,9 +19,19 @@ pub const USAGE: &str = "usage: gay script FILE.ys [ARGS..]
        gay script --record FILE.ys [ARGS..]  run it, and add the run to FILE.test.yaml
 (docs/scripts.md)";
 
+/// Asks the program that runs the script carries out itself: the kind and
+/// its body go in, and None comes back for a kind that isn't its own. The
+/// engine's binary answers `remote` asks this way (crates/gay/src/remote/client.rs).
+pub type More = dyn Fn(&str, &Value) -> Option<Result<Value, String>> + Sync;
+
 /// Run the script named first in `args` with the rest as its arguments, and
 /// exit with its status.
 pub fn run(args: Vec<String>) -> ! {
+    run_with(args, &|_, _| None)
+}
+
+/// [`run`], with the asks `more` answers besides the script's own.
+pub fn run_with(args: Vec<String>, more: &More) -> ! {
     let mode = args.first().map(String::as_str);
     let (mode, args) = match mode {
         Some("--test" | "--record") => (mode, &args[1..]),
@@ -58,7 +68,7 @@ pub fn run(args: Vec<String>) -> ! {
     }
     let code = {
         let mut ask = |effect: &Value, all: bool| {
-            let answer = if all { perform_all(effect) } else { perform(effect) };
+            let answer = if all { perform_all(effect, more) } else { perform(effect, more) };
             if recording {
                 log.push((effect.clone(), answer.clone()));
             }
@@ -215,7 +225,7 @@ fn record(file: &str, args: &[String], log: &[(Value, Result<Value, String>)], c
 /// The most asks of one `ask-all` done at the same time.
 const ASKS_AT_ONCE: usize = 32;
 
-fn perform_all(effects: &Value) -> Result<Value, String> {
+fn perform_all(effects: &Value, more: &More) -> Result<Value, String> {
     let Value::Array(list) = effects else { return Ok(failed("ask-all wants a list of asks")) };
     // A bounded number at once: a folder's files, each with a file and a
     // connection open, would run into the system's limit.
@@ -225,7 +235,7 @@ fn perform_all(effects: &Value) -> Result<Value, String> {
         loop {
             let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             let Some(e) = list.get(i) else { return done };
-            let a = std::panic::catch_unwind(|| perform(e)).unwrap_or_else(|_| Err("an ask panicked".into()));
+            let a = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| perform(e, more))).unwrap_or_else(|_| Err("an ask panicked".into()));
             done.push((i, a));
         }
     };
@@ -247,10 +257,13 @@ fn now_ms() -> u64 {
 
 /// Do one ask. Err stops the script (a file or stdin ask that failed);
 /// other asks answer `{"ok" false ..}` as they do in a server.
-fn perform(effect: &Value) -> Result<Value, String> {
+fn perform(effect: &Value, more: &More) -> Result<Value, String> {
     let Some((kind, body)) = effect.as_object().and_then(|m| m.iter().next()) else {
         return Ok(failed(format!("an ask is a map like {{\"file\" {{..}}}}, not {effect}")));
     };
+    if let Some(answer) = more(kind, body) {
+        return answer;
+    }
     Ok(match kind.as_str() {
         "file" => file(body)?,
         "stdin" => {
@@ -708,7 +721,7 @@ pub(crate) fn run_embedded(name: &str, src: &str, args: &[String]) -> anyhow::Re
     let env = BTreeMap::new();
     let cwd = std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default();
     let start = Start { name, src, args, env: &env, cwd: &cwd };
-    let r = Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step, &mut |e, all| if all { perform_all(e) } else { perform(e) }));
+    let r = Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step, &mut |e, all| if all { perform_all(e, &|_, _| None) } else { perform(e, &|_, _| None) }));
     stop_spawned();
     r.map_err(anyhow::Error::msg)
 }
@@ -727,11 +740,16 @@ fn install(inst: &mut gay_ys_host::Instance) {
 mod tests {
     use super::*;
 
+    /// No asks of a caller's own.
+    fn none(_: &str, _: &Value) -> Option<Result<Value, String>> {
+        None
+    }
+
     fn run_src(src: &str, args: &[&str]) -> Result<i32, String> {
         let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
         let env = BTreeMap::new();
         let start = Start { name: "t.ys", src, args: &args, env: &env, cwd: "." };
-        Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step, &mut |e, all| if all { perform_all(e) } else { perform(e) }))
+        Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step, &mut |e, all| if all { perform_all(e, &none) } else { perform(e, &none) }))
     }
 
     #[test]
@@ -788,7 +806,7 @@ defn main(dir):
         // More than run at once, answered in order.
         let many: Vec<Value> = (0..100).map(|i| json!({"file": {"op": "exists", "path": if i % 3 == 0 { root } else { "/no/such" }}})).collect();
         let want: Vec<Value> = (0..100).map(|i| json!(i % 3 == 0)).collect();
-        assert_eq!(perform_all(&json!(many)).unwrap(), json!(want));
+        assert_eq!(perform_all(&json!(many), &none).unwrap(), json!(want));
 
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/k?X-Amz-Signature=1", l.local_addr().unwrap());
@@ -812,7 +830,7 @@ defn main(dir):
             }
             got
         });
-        let put = |path: &str, headers: Value| perform(&json!({"upload": {"path": format!("{root}/{path}"), "url": url, "headers": headers}}));
+        let put = |path: &str, headers: Value| perform(&json!({"upload": {"path": format!("{root}/{path}"), "url": url, "headers": headers}}), &none);
         let a = put("a/b/x.wasm", json!({"Content-Type": "application/x-own", "if-none-match": "*"})).unwrap();
         assert_eq!((a["ok"].as_bool(), a["status"].as_u64()), (Some(true), Some(200)), "{a}");
         let a = put("a.txt", Value::Null).unwrap();
@@ -825,7 +843,7 @@ defn main(dir):
         assert!(got[1].0.contains("content-type: text/plain") && got[1].1.is_empty(), "{}", got[1].0);
 
         assert!(put("nope", Value::Null).unwrap_err().contains("nope: "));
-        let bad = |b: Value| perform(&json!({"upload": b})).unwrap()["error"].as_str().unwrap().to_string();
+        let bad = |b: Value| perform(&json!({"upload": b}), &none).unwrap()["error"].as_str().unwrap().to_string();
         let file = format!("{root}/a.txt");
         assert!(bad(json!({"path": file, "url": "ftp://h/"})).contains("only http and https"));
         assert!(bad(json!({"path": file, "url": url, "timeout": 0})).contains("timeout wants"));
@@ -843,7 +861,7 @@ defn main(dir):
             s.write_all(b"HTTP/1.1 413 Too Large\r\ncontent-length: 3\r\n\r\nbig").unwrap();
             String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase()
         });
-        let a = perform(&json!({"upload": {"path": format!("{root}/big.html"), "url": url}})).unwrap();
+        let a = perform(&json!({"upload": {"path": format!("{root}/big.html"), "url": url}}), &none).unwrap();
         assert_eq!((a["status"].as_u64(), a["text"].as_str()), (Some(413), Some("big")), "{a}");
         let head = server.join().unwrap();
         // One that hangs up part of the way through is explained.
@@ -855,7 +873,7 @@ defn main(dir):
             s.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").unwrap();
             let _ = s.read(&mut [0u8; 4096]).unwrap();
         });
-        let a = perform(&json!({"upload": {"path": format!("{root}/big.html"), "url": url}})).unwrap();
+        let a = perform(&json!({"upload": {"path": format!("{root}/big.html"), "url": url}}), &none).unwrap();
         assert!(a["error"].as_str().unwrap().starts_with("upload-file: the server closed the connection"), "{a}");
         server.join().unwrap();
         assert!(head.contains("content-type: text/html; charset=utf-8") && head.contains("expect: 100-continue"), "{head}");
@@ -878,7 +896,7 @@ defn main():
 "#;
         let mut got = None;
         let code = run_src_with(src, &mut |e, all| {
-            let a = if all { perform_all(e) } else { perform(e) };
+            let a = if all { perform_all(e, &none) } else { perform(e, &none) };
             if e.get("run").is_some() {
                 got = Some(a.clone());
             }
