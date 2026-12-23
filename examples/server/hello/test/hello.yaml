@@ -37,12 +37,12 @@
 
 - name: admin needs the key
   request: {path: /admin, headers: {authorization: Bearer nope}}
-  env: {ADMIN_KEY: s3cret}
+  secrets: {ADMIN_KEY: s3cret-key}
   reply: {status: 401}
 
 - name: admin with the key
-  request: {path: /admin, headers: {authorization: Bearer s3cret}}
-  env: {ADMIN_KEY: s3cret}
+  request: {path: /admin, headers: {authorization: Bearer s3cret-key}}
+  secrets: {ADMIN_KEY: s3cret-key}
   reply: {status: 200, json: {admin: true}}
 
 - name: CORS preflight

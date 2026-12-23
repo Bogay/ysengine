@@ -77,6 +77,8 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `app-id-domain` | engine | config `app-id` doesn't start with the `id`'s domain backwards (`id: alice.dev/farm` with `app-id: dev.bogay.farm`): a fork that kept the old `app-id` |
 | `unknown-config-key` | engine | a key in a literal `config()` map the engine doesn't read, with the nearest one it does (`widht` → `width`) |
 | `webhook-address` | engine | a Discord webhook's address written in the code, where anyone with the game's files can post with it; give it with `--server` ([share](plugins/share.md)) |
+| `secret-compare` | engine | a gay-server app's secret (`req.secrets.NAME`) compared with `==` or read with `includes?`, `count` and the like: that reads the handle, so compare with `same-secret` ([server](server.md#secrets-keys-the-app-never-reads)); an error |
+| `secret-in-env` | engine | a name under a gay-server app's `env:` that reads like a secret (SECRET, TOKEN or PASSWORD in it, or KEY at its end), which belongs under `secrets:`; `gay-server lint` only |
 | `unknown-effect` | engine | a map handed to `fx` with no effect key, with the nearest one (`fx(s {"soudn" "hit"})` → `sound`); only maps written out in the call |
 | `bool-if` | style | `if(c true false)` → `boolean(c)`, `if(c false true)` → `not(c)` (fix) |
 | `when-for-if-nil` | style | `if(c x nil)` → `when(c x)` (fix); off by default, since an explicit `nil` often reads better in a value |

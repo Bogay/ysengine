@@ -47,9 +47,11 @@ defn weather(req):
 # Middleware: a handler in, a handler out.
 defn need-key(next):
   fn(req):
-    if req.env.ADMIN_KEY && (bearer(req) == req.env.ADMIN_KEY):
-      next(req)
-      json(401 hash-map("error" "send Authorization with the admin key"))
+    refused =: json(401 hash-map("error" "send Authorization with the admin key"))
+    # The app holds a handle for the key, never the key: the server compares.
+    if req.secrets.ADMIN_KEY:
+      ask(same-secret(req.secrets.ADMIN_KEY str(bearer(req))) \(if(_ next(req) refused)))
+      refused
 
 defn admin(req): json(hash-map("admin" true))
 

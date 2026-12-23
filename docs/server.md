@@ -529,6 +529,10 @@ it, the app gets `[secret NAME]` in its place (a value under 8 bytes is not look
 secrets longer). Compare a secret with
 `same-secret`, as `==` compares the handle.
 
+`gay-server lint` knows both mistakes ([lint](lint.md)): `secret-compare` is an error where
+`req.secrets.NAME` is compared with `==` or read with `includes?`, `count` and the like, and
+`secret-in-env` warns of a name under `env:` that reads like a key, a token or a password.
+
 A secret's value comes from the same places as an `env:` value
 ([Where `env` values come from](#where-env-values-come-from)); the request after a file is
 rotated uses the new value. A name can't be in both lists. On Workers the
@@ -817,10 +821,15 @@ Middleware is a function from a handler to a handler:
 ```yaml
 defn need-key(next):
   fn(req):
-    if req.env.API_KEY && (bearer(req) == req.env.API_KEY):
-      next(req)
-      json(401 hash-map("error" "send the API key as a Bearer token"))
+    refused =: json(401 hash-map("error" "send the API key as a Bearer token"))
+    if req.secrets.API_KEY:
+      ask(same-secret(req.secrets.API_KEY str(bearer(req))) \(if(_ next(req) refused)))
+      refused
 ```
+
+The key is one of the app's [secrets](#secrets-keys-the-app-never-reads), so the server
+compares it: `==` on `req.secrets.API_KEY` compares the handle, and `gay-server lint` says so
+(`secret-compare`).
 
 To change the reply, wrap with `after`, which also waits through any asks the handler
 makes: `after(next(req) \(add-headers(_ hash-map("x-served-by" "ys"))))`.

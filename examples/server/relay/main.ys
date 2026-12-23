@@ -66,14 +66,19 @@ login-refused =: "login refused: "
 # Who may come in: a token (RELAY_TOKEN) and accounts (JWT_KEY), both,
 # either or neither. {"ok" true "account" a} or {"ok" false "error" ..}; an
 # ask when a login token needs checking.
-defn gate(msg env):
-  token =: get(env "RELAY_TOKEN")
-  keys =: get(env "JWT_KEY")
+defn gate(msg event):
+  # Handles: the relay never holds the token or the keys themselves.
+  token =: get(event.secrets "RELAY_TOKEN")
+  asks:
+    good =: if(token ask(same-secret(token str(get(msg "token")))) true)
+    =>: if(good gate-account(msg event) hash-map("ok" false "error" needs-token))
+
+defn gate-account(msg event):
+  env =: event.env
+  keys =: get(event.secrets "JWT_KEY")
   login =: str(get(msg "login"))
   cond:
-    not(blank-str?(token)) && (str(token) != str(get(msg "token"))):
-      hash-map("ok" false "error" needs-token)
-    blank-str?(keys): hash-map("ok" true "account" nil)
+    nil?(keys): hash-map("ok" true "account" nil)
     blank-str?(login):
       hash-map("ok" false "error" needs-account)
     else:
@@ -108,7 +113,7 @@ defn lobby-list(state event):
       refuse(start-reply(state) id "this relay speaks protocol version $protocol-version; update the engine")
     else:
       asks:
-        g =: gate(m event.env)
+        g =: gate(m event)
         =>: lobby-answer(state id m g)
 
 defn lobby-answer(state id m g):
@@ -368,7 +373,7 @@ defn on-hello(r id m event now):
       refuse(r id "this relay speaks protocol version $protocol-version; update the engine")
     else:
       asks:
-        g =: gate(m event.env)
+        g =: gate(m event)
         rand =: ask(random-hex(40))
         =>: hello-gated(r id m g rand event now)
 

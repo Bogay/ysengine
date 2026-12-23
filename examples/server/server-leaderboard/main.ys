@@ -197,17 +197,18 @@ defn got-top(r):
 defn post-score(req):
   conf =: board-config(req.env.BOARDS req.params.board)
   env =: req.env
+  keys =: req.secrets
   sent =: bearer(req)
   config =: get(conf 'config')
   cond:
     not(conf.ok): refuse(conf)
-    not(blank?(get(env 'JWT_KEY'))):
+    some?(keys.JWT_KEY):
       opts =: hash-map('issuer' get(env 'JWT_ISSUER') 'audience' get(env 'JWT_AUDIENCE') 'now' quot(req.now 1000))
-      =>: ask(verify-jwt(get(env 'JWT_KEY') sent opts) \(got-token(req config _)))
-    blank?(get(env 'SCORE_KEY')): take-body(req config nil)
+      =>: ask(verify-jwt(keys.JWT_KEY sent opts) \(got-token(req config _)))
+    nil?(keys.SCORE_KEY): take-body(req config nil)
     not(sent): answer(401 hash-map('error' MSG.key))
     # The server compares in time that doesn't depend on where they differ.
-    else: ask(same-secret(sent get(env 'SCORE_KEY')) \(got-key(req config _)))
+    else: ask(same-secret(sent keys.SCORE_KEY) \(got-key(req config _)))
 
 # Only true lets the score in (a failed ask answers a map).
 defn got-key(req config same):
