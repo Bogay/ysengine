@@ -27,6 +27,7 @@ use crate::first_bytes::FirstBytes;
 use crate::isolate::{scheduled_event, App, Isolate, Reply, Step};
 use crate::request::{body_limit, build, too_big, Incoming};
 use crate::router::{is_upload, Route};
+use crate::sources::Env;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming as Incoming_;
@@ -68,6 +69,9 @@ pub struct Options {
     /// More hosts the app may fetch, besides app.yaml `fetch:` (for a fake
     /// OAuth provider on localhost in dev and tests).
     pub fetch_also: Vec<String>,
+    /// The folder with a file per `env:` name (`--secrets-dir DIR`,
+    /// crates/gay-server/src/sources.rs).
+    pub secrets_dir: Option<PathBuf>,
     /// Test lag on what actors' sockets are sent (`--lag MS --jitter MS
     /// --lag-seed N`); off by default.
     pub lag: gay_server_core::lag::Lag,
@@ -549,7 +553,7 @@ struct State {
     /// In dev, why the app doesn't load (while it doesn't).
     broken: RwLock<Option<String>>,
     config: RwLock<AppConfig>,
-    env: RwLock<Map<String, Json>>,
+    env: RwLock<Arc<Env>>,
     opts: Options,
     next_id: AtomicU64,
     started: u64,
@@ -560,6 +564,14 @@ struct State {
     actors: Arc<Registry>,
 }
 
+impl State {
+    /// The app's `env:` values now (a file's is read again when it is old).
+    fn env_now(&self) -> Map<String, Json> {
+        let env = self.env.read().unwrap().clone();
+        env.values()
+    }
+}
+
 impl Host for State {
     fn config(&self, kind: &str) -> Option<gay_server_core::config::ActorConfig> {
         self.config.read().unwrap().actors.iter().find(|(k, _)| k == kind).map(|(_, a)| a.clone())
@@ -568,7 +580,7 @@ impl Host for State {
     fn run(&self, kind: &str, state: Json, mut event: Json, now: u64) -> oneshot::Receiver<Result<Json, String>> {
         // The app's env (app.yaml `env`), as a request's req.env.
         if let Json::Object(m) = &mut event {
-            m.insert("env".into(), Json::Object(self.env.read().unwrap().clone()));
+            m.insert("env".into(), Json::Object(self.env_now()));
         }
         match self.pool.read().unwrap().clone() {
             Some(pool) => pool.dispatch_actor(kind, state, event, now),
@@ -642,10 +654,6 @@ impl Drop for Running {
     }
 }
 
-fn env_of(names: &[String]) -> Map<String, Json> {
-    names.iter().map(|n| (n.clone(), std::env::var(n).map(Json::String).unwrap_or(Json::Null))).collect()
-}
-
 fn isolates(config: &AppConfig, opts: &Options) -> usize {
     let n = opts.isolates.unwrap_or(config.isolates);
     if n > 0 { n } else { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4) }
@@ -678,6 +686,7 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
     if let Some(e) = &broken {
         crate::log::server(&format!("the app doesn't load yet (fix it and save):\n{e}"));
     }
+    let env = Env::open(&config.env, opts.secrets_dir.as_deref())?;
     let host = opts.host.clone().unwrap_or(config.host.clone());
     let port = opts.port.unwrap_or(config.port);
     let tls_files = opts.tls.clone().or_else(|| config.tls.as_ref().map(|(c, k)| (dir.join(c), dir.join(k))));
@@ -696,7 +705,7 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
     let state = Arc::new(State {
         pool: RwLock::new(pool),
         broken: RwLock::new(broken),
-        env: RwLock::new(env_of(&config.env)),
+        env: RwLock::new(Arc::new(env)),
         config: RwLock::new(config),
         opts: opts.clone(),
         next_id: AtomicU64::new(0),
@@ -846,7 +855,7 @@ async fn run_scheduled(st: &Arc<State>, cron: &str, time: u64) -> Reply {
         None => Reply::error(500, json!({"error": "the app doesn't load", "id": id})).into(),
         Some(pool) => {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
-            let env = st.env.read().unwrap().clone();
+            let env = st.env_now();
             let rx = pool.dispatch_scheduled(scheduled_event(cron, time, now, &env, &id));
             drop(pool);
             match tokio::time::timeout(Duration::from_millis(deadline_ms), rx).await {
@@ -890,13 +899,15 @@ async fn reload(st: &Arc<State>, dir: &Path, rt: tokio::runtime::Handle) {
         app.config.fetch.extend(opts.fetch_also.iter().cloned());
         let config = app.config.clone();
         let n = isolates(&config, &opts);
-        Pool::start(app, n, rt, dev, opts.db.as_deref(), metrics, hub).map(|p| (p, config))
+        // Before the workers start: a name set in two places keeps the old generation.
+        let env = Env::open(&config.env, opts.secrets_dir.as_deref())?;
+        Pool::start(app, n, rt, dev, opts.db.as_deref(), metrics, hub).map(|p| (p, config, env))
     })
     .await
     .unwrap_or_else(|e| Err(e.to_string()));
     match r {
-        Ok((pool, config)) => {
-            *st.env.write().unwrap() = env_of(&config.env);
+        Ok((pool, config, env)) => {
+            *st.env.write().unwrap() = Arc::new(env);
             *st.config.write().unwrap() = config;
             *st.pool.write().unwrap() = Some(Arc::new(pool));
             *st.broken.write().unwrap() = None;
@@ -1199,7 +1210,7 @@ async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, id: 
     let id = id.to_string();
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0);
     let target = parts.uri.path_and_query().map(|p| p.as_str()).unwrap_or("/");
-    let env = st.env.read().unwrap().clone();
+    let env = st.env_now();
     let incoming = Incoming { method: parts.method.as_str(), target, headers: &headers, body: &body, ip, id: id.clone(), now, env: &env, upload, config: &pool.app.config };
     let (req, up) = match build(&incoming) {
         // The uploads' bytes stay in `body` while the request lasts.
@@ -1258,7 +1269,7 @@ pub struct Local {
 impl Local {
     pub fn start(app: App, db: Option<&Path>) -> Result<Local, String> {
         let rt = tokio::runtime::Builder::new_multi_thread().enable_all().build().map_err(|e| e.to_string())?;
-        let env = env_of(&app.config.env);
+        let env = Env::open(&app.config.env, None)?.values();
         let n = isolates(&app.config, &Options::default());
         let pool = Pool::start(app, n, rt.handle().clone(), false, db, Arc::new(Metrics::default()), Hub::new())?;
         Ok(Local { rt, pool, env, next: AtomicU64::new(0) })
