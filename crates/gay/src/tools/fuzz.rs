@@ -52,6 +52,12 @@ const NAMED_KEYS: &[&str] = &[
     "pageup", "pagedown", "mouse-right", "mouse-middle",
 ];
 
+/// What comes in front of a key's name when it is looked up in the input.
+const KEY_MAPS: &[&str] = &["keys.", "pressed.", "released.", "repeated."];
+
+/// A line with one of these asks about keys, so a string on it can be one.
+const ABOUT_KEYS: &[&str] = &[".keys", ".pressed", ".released", "key?", "key(", "key-", "pressed?", "held?", "down?", "\"keys\"", "\"pressed\""];
+
 #[derive(Debug)]
 struct Opts {
     dir: PathBuf,
@@ -162,7 +168,22 @@ impl Rng {
 
 /// The keys a game may read: those its `input.yaml` binds to actions and the key names its source
 /// files use; the default set when that finds fewer than two. `mouse-left` is always among them.
-pub(crate) fn key_pool(game: &Game) -> Vec<String> {
+fn key_pool(game: &Game) -> Vec<String> {
+    let mut keys = keys_in(game, false);
+    if keys.len() < 2 {
+        keys.extend(DEFAULT_KEYS.iter().map(|k| k.to_string()));
+    }
+    keys.insert("mouse-left".to_string());
+    keys.into_iter().collect()
+}
+
+/// The keys to tell a player of. A key too many costs a fuzzer little, but a player tries it, so a
+/// name counts only where the code plainly means the key.
+pub(crate) fn key_names(game: &Game) -> Vec<String> {
+    keys_in(game, true).into_iter().collect()
+}
+
+fn keys_in(game: &Game, plainly: bool) -> BTreeSet<String> {
     let mut keys = BTreeSet::new();
     let bound = game.scenes.input();
     for binding in bound.get("actions").and_then(Value::as_object).into_iter().flat_map(|m| m.values()) {
@@ -177,14 +198,10 @@ pub(crate) fn key_pool(game: &Game) -> Vec<String> {
     source_files(&game.dir, 0, &mut sources);
     for path in sources {
         if let Ok(text) = std::fs::read_to_string(&path) {
-            keys.extend(keys_named_in(&text));
+            keys.extend(keys_named_in(&text, plainly));
         }
     }
-    if keys.len() < 2 {
-        keys.extend(DEFAULT_KEYS.iter().map(|k| k.to_string()));
-    }
-    keys.insert("mouse-left".to_string());
-    keys.into_iter().collect()
+    keys
 }
 
 /// The game's own `.ys` files (not its tests, and not what packages brought).
@@ -207,30 +224,53 @@ fn source_files(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
 /// The key names a source text uses. A name of several letters counts as a whole word anywhere
 /// (`in.keys.left`, `"space"`); a letter or digit only where it is plainly a key: after `keys.`,
 /// `pressed.`, `released.` or `repeated.`, or as a string of its own on a line that asks about a key
-/// (`key-down?(in "q")`).
-fn keys_named_in(text: &str) -> BTreeSet<String> {
+/// (`key-down?(in "q")`). `plainly`: that goes for every name (`end` and `left` are often something
+/// else).
+fn keys_named_in(text: &str, plainly: bool) -> BTreeSet<String> {
     let mut found = BTreeSet::new();
     let word = |c: char| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '?' || c == '!';
+    // `k =: in.keys` and then `k.left`, or any name whose `.left`, `.up` and `.down` are read.
+    let mut maps: Vec<String> = KEY_MAPS.iter().map(|m| m.to_string()).collect();
+    let is_map = |value: &str| KEY_MAPS.iter().any(|m| value.ends_with(&format!(".{}", m.trim_end_matches('.'))));
+    for (name, value) in text.lines().filter_map(|l| l.trim_start().split_once(" =: ")) {
+        if name.chars().all(word) && (is_map(value.trim_end()) || value.split([' ', ')']).next().is_some_and(is_map)) {
+            maps.push(format!("{name}."));
+        }
+    }
+    for (at, _) in text.match_indices(".left") {
+        let start = text[..at].char_indices().rfind(|(_, c)| !word(*c)).map_or(0, |(i, c)| i + c.len_utf8());
+        let name = &text[start..=at];
+        if name.len() > 1 && !maps.iter().any(|m| m == name) && [".up", ".down"].iter().all(|k| text.contains(&format!("{}{k}", &text[start..at]))) {
+            maps.push(name.to_string());
+        }
+    }
+    // Where `map` is not the end of a longer name.
+    let whole = |code: &str, at: usize| !code[..at].chars().next_back().is_some_and(word);
     for line in text.lines() {
         let code = line.split(" #").next().unwrap_or(line);
         if code.trim_start().starts_with('#') {
             continue;
         }
+        // Is the string that opens at `at` a key? Plainly so in the same call or list as the words
+        // that ask, not after it: `in.keys.right: assoc(s "x" 1)`.
+        let asked = |at: usize| ABOUT_KEYS.iter().filter_map(|w| code[..at].rfind(w)).max().is_some_and(|i| !plainly || !code[i..at].contains([')', ':']));
         for name in NAMED_KEYS {
             let mut from = 0;
             while let Some(i) = code[from..].find(name) {
                 let (start, end) = (from + i, from + i + name.len());
                 let before = code[..start].chars().next_back();
                 let after = code[end..].chars().next();
-                if !before.is_some_and(word) && !after.is_some_and(word) {
+                let field = || maps.iter().any(|m| code[..start].ends_with(m.as_str()) && whole(code, start - m.len()));
+                let quoted = || matches!(before, Some('"' | '\'')) && before == after && asked(start - 1);
+                if !before.is_some_and(word) && !after.is_some_and(word) && (!plainly || field() || quoted()) {
                     found.insert(name.to_string());
                     break;
                 }
                 from = end;
             }
         }
-        for field in ["keys.", "pressed.", "released.", "repeated."] {
-            for (i, _) in code.match_indices(field) {
+        for field in &maps {
+            for (i, _) in code.match_indices(field.as_str()).filter(|(i, _)| whole(code, *i)) {
                 let rest = &code[i + field.len()..];
                 let mut chars = rest.chars();
                 if let (Some(c), next) = (chars.next(), chars.next())
@@ -241,12 +281,10 @@ fn keys_named_in(text: &str) -> BTreeSet<String> {
                 }
             }
         }
-        if ["key?", "key-", "pressed?", "held?", "down?", "\"keys\"", "\"pressed\""].iter().any(|w| code.contains(w)) {
-            let b = code.as_bytes();
-            for i in 0..b.len().saturating_sub(2) {
-                if (b[i] == b'"' || b[i] == b'\'') && b[i + 2] == b[i] && (b[i + 1].is_ascii_lowercase() || b[i + 1].is_ascii_digit()) {
-                    found.insert((b[i + 1] as char).to_string());
-                }
+        let b = code.as_bytes();
+        for i in 0..b.len().saturating_sub(2) {
+            if (b[i] == b'"' || b[i] == b'\'') && b[i + 2] == b[i] && (b[i + 1].is_ascii_lowercase() || b[i + 1].is_ascii_digit()) && asked(i) {
+                found.insert((b[i + 1] as char).to_string());
             }
         }
     }
@@ -1132,8 +1170,13 @@ mod tests {
     #[test]
     fn key_names_are_found_in_source() {
         let src = "defn update(s in):\n  cond:\n    in.keys.left: move(s -1)\n    in.pressed.z: jump(s)\n    key-down?(in \"q\"): quit(s)\n    else: s\n# in.keys.right is only in a comment\n  x =: s.x\n  title =: \"spaceship\"\n";
-        let found = keys_named_in(src);
-        assert_eq!(found, ["left", "q", "z"].iter().map(|k| k.to_string()).collect());
+        for plainly in [false, true] {
+            assert_eq!(keys_named_in(src, plainly), ["left", "q", "z"].iter().map(|k| k.to_string()).collect());
+        }
+        // A game's own function that asks for a key, and a name that is not one.
+        let src = "  in.keys.up: assoc(s \"z\" 1)\n  s =: if(key(\"f\") a s)\n  s =: if(key(\"space\") b s)\n  end =: count(xs)\n  x =: in.mouse.down\n  k =: in.keys\n  y =: k.up || k.w || get(in.pressed \"tab\")\n  z =: mask.down\n  q =: actions(in b(s)).pressed\n  r =: q.r\ndefn way(k2): (k2.up || k2.i) - (k2.down || k2.left)\n";
+        assert_eq!(keys_named_in(src, true), ["down", "f", "i", "left", "r", "space", "tab", "up", "w"].iter().map(|k| k.to_string()).collect());
+        assert!(keys_named_in(src, false).contains("end"));
     }
 
     #[test]

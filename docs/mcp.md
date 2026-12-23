@@ -50,6 +50,24 @@ its macros changed, or it did not load before.
 A mistake in the code does not end the session. The reply's `error` has the message and the line, the
 game stands still, and once the file is fixed it goes on from before the update that failed.
 
+## Looking with `eval`
+
+`eval` runs a piece of YS in the game, with `S` bound to the state. One line is an expression. With
+several lines, each names a value and the last starts with `=>:`.
+
+```yaml
+near =: filter(fn([e] (e.hp > 0)) S.enemies)
+=>: frequencies(map(\(_.kind) near))
+```
+
+Code with a mistake that [`gay lint`](lint.md) calls an error doesn't run, since it would give a
+wrong value without a word: `fn([e] e.hp > 0)`, without the inner parentheses, keeps every enemy.
+Code that doesn't compile gets the error with examples of how to write it.
+
+A misspelt name is told too. `step` refuses a key that does not exist (`ArrowLeft`), and says which
+one it is most like. A path that leads nowhere gives null, and the reply's `notes` say where it
+leaves the state: `enemies.0.hpp: enemies.0 has no "hpp"; did you mean "hp"?`.
+
 ## Recordings that check themselves
 
 `recording` saves the inputs since the start as a file for `gay replay`, `gay shot --input` and
@@ -60,6 +78,9 @@ on the game's current files and compares the state on the way:
 - `same: false` comes with `differs`, which says from which update. `eval` with `set` changes the
   state outside the inputs, and so can an edit in the middle of the session. After `restart` a
   session is clean again.
+
+The check runs every update again, so it takes about as long as the session's updates took. A client
+that asks for progress hears how far it is. `check: false` only saves the file.
 
 Loading a checkpoint takes the recording back to that point too, so it always holds one path that
 can be played.
@@ -155,12 +176,12 @@ pictures to look at.
 
 | Tool | What it does |
 |---|---|
-| `step` | Runs `ticks` updates (1) with the `keys` held and the `mouse` at `[x, y]`; `wheel` and `text` go to the first update, and so does `input`, a map with anything else of [`update`'s input](game-api.md#updatestate-input). `paths` and `picture` also return parts of the state (`values`) and the picture after it. |
+| `step` | Runs `ticks` updates (1) with the `keys` held and the `mouse` at `[x, y]`; `wheel` and `text` go to the first update, and so does `input`, a map with anything else of [`update`'s input](game-api.md#updatestate-input). `paths` and `picture` also return parts of the state (`values`, `depth` levels deep) and the picture after it. |
 | `picture` | The picture now as a PNG, `width` pixels wide (640). |
 | `state` | The state's outline, two levels deep with long lists given by their size. `paths` (`{"hero": "entities.hero.pos"}`) returns those parts whole, and `depth` sets the levels. |
-| `eval` | Runs YS `code` in the game with `S` bound to the state and returns its value. With `set` the value becomes the state. |
+| `eval` | Runs YS `code` in the game with `S` bound to the state and returns its value ([Looking with `eval`](#looking-with-eval)). With `set` the value becomes the state. |
 | `checkpoint` | Saves the game under a name (`save`) or goes back to one (`load`), and lists them. |
-| `recording` | Saves the inputs in the file `out` in the game's folder and plays them back to check them. |
+| `recording` | Saves the inputs in the file `out` in the game's folder and plays them back to check them, or only saves them with `check` false. |
 | `restart` | Starts the game over, with another `seed` if given. |
 
 Every reply has the game's `tick` and the session's `updates`, and when there are any the `logs` and

@@ -150,7 +150,7 @@ impl Play {
                 out.insert("height".into(), json!(c.height));
                 out.insert("tick-rate".into(), json!(c.tick_rate));
                 out.insert("agent".into(), h.game.raw_config["plugins"]["agent"].clone());
-                out.insert("keys".into(), json!(crate::fuzz::key_pool(&h.game)));
+                out.insert("keys".into(), json!(crate::fuzz::key_names(&h.game)));
             }
             "step" => {
                 let inputs = req["inputs"].as_array().cloned().unwrap_or_default();
@@ -168,6 +168,9 @@ impl Play {
             }
             "state" => {
                 let v = if req["paths"].is_object() { h.game.state_paths(&req["paths"]) } else { h.game.state().clone() };
+                for n in if req["paths"].is_object() { astray(&mut h.game, &req["paths"], &v) } else { Vec::new() } {
+                    gay_core::note!("{n}");
+                }
                 let v = match req["depth"].as_u64() {
                     // The names the caller gave are not a level of the state.
                     Some(d) => outline(&v, d + u64::from(req["paths"].is_object())),
@@ -176,7 +179,7 @@ impl Play {
                 out.insert("state".into(), v);
             }
             "eval" => {
-                let v = h.game.console(&program(req["code"].as_str().unwrap_or(""), req["set"] == true), req["set"] == true)?;
+                let v = eval(&mut h.game, req["code"].as_str().unwrap_or(""), req["set"] == true)?;
                 out.insert("value".into(), v);
             }
             "picture" => {
@@ -287,10 +290,62 @@ impl Play {
 /// with no `key: value` in it is an expression, whose value is the answer.
 fn program(code: &str, set: bool) -> String {
     let code = code.trim();
+    let code = code.strip_prefix("!ys-0").map_or(code, str::trim_start);
     let b = code.as_bytes();
     let pair = (0..b.len()).any(|i| b[i] == b':' && (i == 0 || b[i - 1] != b':') && b.get(i + 1).is_none_or(u8::is_ascii_whitespace));
     if set || pair || code.contains('\n') || code.starts_with('#') { code.to_string() } else { format!("=>: {code}") }
 }
+
+/// Run the code of an `eval`. Code with a mistake that would give a wrong value without an error
+/// doesn't run, and code that doesn't compile comes with how to write it.
+fn eval(game: &mut gay_core::game::Game, code: &str, set: bool) -> Result<Value, String> {
+    let code = program(code, set);
+    let whole = if set { format!("!ys-0\n=>: engine-set-state({code})\n") } else { format!("!ys-0\n{code}\n") };
+    let wrong = gay_ys_host::traps::errors_in(&whole);
+    if let Some(w) = wrong.as_ref().filter(|w| !w.is_empty()) {
+        return Err(format!("not run, since it would give a wrong value: {}", w.join("\n")));
+    }
+    game.console(&code, set).map_err(|e| if wrong.is_none() { format!("{}\n{HOW}", e.trim_end()) } else { e })
+}
+
+const HOW: &str = "How to write it: `count(S.enemies)`, `filter(fn([e] (e.hp > 0)) S.enemies)`, `map(\\(_.kind) S.enemies)`. \
+An operator has parentheses around it and its two sides: `(1 + 2) * 3`. A map is `hash-map(\"a\" 1)`, not `{...}`, and a list `vector(1 2)`. \
+With several lines, each gives a value a name and the last starts with `=>:`, such as `n =: count(S.enemies)` and then `=>: n * 2`.";
+
+/// For the paths that gave nothing: where each leaves the state, if it does. A nil that is there is
+/// not worth a word.
+fn astray(game: &mut gay_core::game::Game, paths: &Value, found: &Value) -> Vec<String> {
+    let mut notes = Vec::new();
+    for (name, path) in paths.as_object().into_iter().flatten() {
+        let Some(path) = path.as_array().filter(|p| !p.is_empty() && found[name].is_null()) else { continue };
+        let dotted = |p: &[Value]| p.iter().map(|k| k.as_str().map_or_else(|| k.to_string(), str::to_string)).collect::<Vec<_>>().join(".");
+        // The deepest part that is there.
+        for n in (0..path.len()).rev() {
+            let at = if n == 0 { game.state().clone() } else { game.state_paths(&json!({"at": path[..n]}))["at"].clone() };
+            if at.is_null() && n > 0 {
+                continue;
+            }
+            let (place, key) = (if n == 0 { "the state".to_string() } else { dotted(&path[..n]) }, dotted(&path[n..=n]));
+            let why = match &at {
+                Value::Object(m) if m.contains_key(&key) => break,
+                Value::Object(m) => match gay_formats::config_keys::nearest(&key, m.keys().map(String::as_str)) {
+                    Some(k) => format!("{place} has no \"{key}\"; did you mean \"{k}\"?"),
+                    None if m.is_empty() => format!("{place} is an empty map"),
+                    None => format!("{place} has no \"{key}\", only {}{}", m.keys().take(NAMED).cloned().collect::<Vec<_>>().join(", "), if m.len() > NAMED { ", ..." } else { "" }),
+                },
+                Value::Array(a) if path[n].as_u64().is_some_and(|i| i < a.len() as u64) => break,
+                Value::Array(a) => format!("{place} is a list of {}", a.len()),
+                other => format!("{place} is {other}"),
+            };
+            notes.push(format!("{}: {why}", dotted(path)));
+            break;
+        }
+    }
+    notes
+}
+
+/// The keys of a map that a note about a misspelt one lists.
+const NAMED: usize = 20;
 
 /// `v` down to `depth` levels: a map below that and a long list are given by their size.
 fn outline(v: &Value, depth: u64) -> Value {

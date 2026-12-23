@@ -179,6 +179,39 @@ fn a_session_plays_looks_goes_back_and_plays_back() {
 }
 
 #[test]
+fn a_mistake_in_a_call_is_told() {
+    let dir = game("mistakes", "2");
+    let (mut c, said) = Client::greeted(&dir, &[]);
+    assert!(said.contains("Keys its code names: b, l, q, right."), "{said}");
+
+    // It would count both items.
+    let e = c.refused("eval", json!({"code": "count(filter(fn([n] n == 1) vector(1 2)))"}));
+    assert!(e.contains("not run") && e.contains("`==`"), "{e}");
+    assert_eq!(c.call("eval", json!({"code": "count(filter(fn([n] (n == 1)) vector(1 2)))"}))["value"], 1);
+    let e = c.refused("eval", json!({"code": "n =: 1\nn + 1"}));
+    assert!(e.contains("the last starts with `=>:`"), "{e}");
+    assert_eq!(c.call("eval", json!({"code": "n =: 1\n=>: n + 1"}))["value"], 2);
+
+    let e = c.refused("step", json!({"keys": ["ArrowRight"]}));
+    assert!(e.contains("did you mean \"right\"?"), "{e}");
+    let r = c.call("step", json!({"paths": {"a": "pressed", "b": "rolls.3", "c": "seed", "d": "x.y"}}));
+    assert_eq!(r["updates"], 1, "the refused step did not run");
+    assert_eq!(r["notes"], json!(["pressed: the state has no \"pressed\"; did you mean \"presses\"?", "rolls.3: rolls is a list of 0", "x.y: x is 10"]), "{r}");
+
+    // How far a long call is, for a client that asks; and a recording without its check.
+    c.call("step", json!({"ticks": 90}));
+    let r = c.ask("tools/call", json!({"name": "recording", "arguments": {"out": "a.jsonl"}, "_meta": {"progressToken": "p"}}));
+    assert_eq!(r["result"]["structuredContent"]["same"], true);
+    let far: Vec<&Value> = c.heard.iter().filter(|h| h["method"] == "notifications/progress").map(|h| &h["params"]).collect();
+    assert!(far.last().is_some_and(|p| p["progress"] == 91.0 && p["total"] == 91.0 && p["progressToken"] == "p"), "{far:?}");
+    let r = c.call("recording", json!({"out": "b.jsonl", "check": false}));
+    assert_eq!(r["same"], Value::Null, "{r}");
+    assert_eq!(std::fs::read(dir.join("a.jsonl")).unwrap(), std::fs::read(dir.join("b.jsonl")).unwrap());
+    drop(c);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn it_goes_on_after_errors_edits_and_a_crash() {
     // The game does not even load yet.
     let dir = game("errors", "(");

@@ -4,7 +4,7 @@
 
 use crate::game_tools::Declared;
 use crate::tools::{Tool, check, takes};
-use crate::{Answer, Host, Link, Player};
+use crate::{Answer, Caller, Host, Link, Player};
 use base64::Engine;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -133,10 +133,10 @@ impl Editor {
         self.ask(cmd)
     }
 
-    fn run(&mut self, commands: &[Value], cancelled: &dyn Fn() -> bool) -> Result<Answer, String> {
+    fn run(&mut self, commands: &[Value], caller: &dyn Caller) -> Result<Answer, String> {
         let mut data = json!({"replies": []});
-        for c in commands {
-            if cancelled() {
+        for (i, c) in commands.iter().enumerate() {
+            if caller.cancelled() {
                 data["error"] = json!("cancelled");
                 break;
             }
@@ -161,6 +161,7 @@ impl Editor {
             if let Some(a) = data["replies"].as_array_mut() {
                 a.push(r);
             }
+            caller.at(i + 1, commands.len());
             if failed {
                 break;
             }
@@ -264,7 +265,7 @@ impl Player for Editor {
         self.tools.iter().chain(self.own.iter().map(|d| &d.tool)).collect()
     }
 
-    fn call(&mut self, name: &str, args: &Map<String, Value>, cancelled: &dyn Fn() -> bool) -> Result<Answer, String> {
+    fn call(&mut self, name: &str, args: &Map<String, Value>, caller: &dyn Caller) -> Result<Answer, String> {
         if let Some(d) = self.own.iter().find(|d| d.tool.name == name) {
             let mut cmd = d.args(args)?;
             cmd["cmd"] = json!(name);
@@ -280,7 +281,7 @@ impl Player for Editor {
         check(tool, args)?;
         let list = |k: &str| args.get(k).and_then(Value::as_array);
         match name {
-            "run" => self.run(list("commands").map_or(&[][..], Vec::as_slice), cancelled),
+            "run" => self.run(list("commands").map_or(&[][..], Vec::as_slice), caller),
             "commands" => self.describe(list("names")),
             "picture" => self.picture(args.get("size")),
             _ => {
@@ -351,10 +352,10 @@ mod tests {
     fn a_run_tells_what_was_done_before_the_editor_ended() {
         let mut e = Editor::new(Box::new(Dies(0)), false);
         let list = vec![json!({"cmd": "save"}); 4];
-        let r = e.run(&list, &|| false).unwrap().data;
+        let r = e.run(&list, &crate::Nobody).unwrap().data;
         assert_eq!((r["replies"].as_array().unwrap().len(), &r["dirty"]), (2, &json!(false)), "{r}");
         assert!(r["error"].as_str().unwrap().contains("`restart`"), "{r}");
-        assert!(e.run(&list, &|| false).unwrap_err().contains("process ended"), "nothing ran");
+        assert!(e.run(&list, &crate::Nobody).unwrap_err().contains("process ended"), "nothing ran");
     }
 
     #[test]

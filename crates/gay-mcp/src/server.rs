@@ -2,10 +2,10 @@
 //! speaks both the 2026-07-28 revision and the older ones with a handshake.
 
 use crate::skills::Skills;
-use crate::{Answer, Player};
+use crate::{Answer, Caller, Player};
 use rmcp::model::{
     CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, GetSkillRequestParams, GetSkillResult, Implementation, JsonObject, ListResourcesResult, ListSkillsResult,
-    ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse, Resource, ServerCapabilities, ServerConfig, SubscriptionFilter, ToolAnnotations,
+    ListToolsResult, PaginatedRequestParams, ProgressNotificationParam, ReadResourceRequestParams, ReadResourceResponse, Resource, ServerCapabilities, ServerConfig, SubscriptionFilter, ToolAnnotations,
 };
 use rmcp::service::{NotificationContext, RequestContext, SubscriptionContext};
 use rmcp::{ErrorData, RoleServer, ServerHandler, ServiceExt};
@@ -20,8 +20,24 @@ use tokio::sync::{oneshot, watch};
 struct Job {
     name: String,
     args: Map<String, Value>,
-    cancelled: Box<dyn Fn() -> bool + Send>,
+    client: Client,
     done: oneshot::Sender<Result<Answer, String>>,
+}
+
+/// The client's side of a call.
+struct Client {
+    cancelled: Box<dyn Fn() -> bool + Send>,
+    /// How far the call is, for a client that asked to hear of it.
+    progress: watch::Sender<(usize, usize)>,
+}
+
+impl Caller for Client {
+    fn cancelled(&self) -> bool {
+        (self.cancelled)()
+    }
+    fn at(&self, done: usize, all: usize) {
+        self.progress.send_replace((done, all));
+    }
 }
 
 struct Server {
@@ -44,8 +60,8 @@ pub fn serve(mut player: Box<dyn Player>) -> std::io::Result<()> {
     // Its work blocks, so it has a thread of its own.
     let worker = std::thread::spawn(move || {
         for j in todo {
-            if !(j.cancelled)() {
-                let mut r = player.call(&j.name, &j.args, &*j.cancelled);
+            if !j.client.cancelled() {
+                let mut r = player.call(&j.name, &j.args, &j.client);
                 if let Some(new) = player.tools_changed() {
                     let _ = list.send(listed(&*player));
                     // In the reply too: not every client takes in a new list.
@@ -159,12 +175,20 @@ impl ServerHandler for Server {
 
     async fn call_tool(&self, call: CallToolRequestParams, cx: RequestContext<RoleServer>) -> Result<CallToolResponse, ErrorData> {
         let (done, wait) = oneshot::channel();
+        let (progress, mut far) = watch::channel((0, 0));
         let ct = cx.ct.clone();
-        let job = Job { name: call.name.to_string(), args: call.arguments.unwrap_or_default(), cancelled: Box::new(move || ct.is_cancelled()), done };
+        let job = Job { name: call.name.to_string(), args: call.arguments.unwrap_or_default(), client: Client { cancelled: Box::new(move || ct.is_cancelled()), progress }, done };
         let mut tools = self.tools.clone();
         tools.mark_unchanged();
         let gone = || ErrorData::internal_error("the session is closed", None);
         self.jobs.send(job).map_err(|_| gone())?;
+        if let Some(token) = cx.meta.get_progress_token() {
+            // Until the call is done, which drops the sender.
+            while far.changed().await.is_ok() {
+                let (at, all) = *far.borrow_and_update();
+                let _ = cx.peer.notify_progress(ProgressNotificationParam::new(token.clone(), at as f64).with_total(all as f64)).await;
+            }
+        }
         let answer = wait.await.map_err(|_| gone())?;
         if self.greeted.load(Ordering::Relaxed) && tools.has_changed().unwrap_or(false) {
             let _ = cx.peer.notify_tool_list_changed().await;

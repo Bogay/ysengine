@@ -3,7 +3,7 @@
 
 use crate::game_tools::GameTools;
 use crate::tools::{self, MAX_TICKS, Tool};
-use crate::{Answer, Host, Link, Player};
+use crate::{Answer, Caller, Host, Link, Nobody, Player};
 use serde_json::{Map, Value, json};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path};
@@ -207,15 +207,18 @@ impl Session {
         Ok(Answer { data, picture: reply["png"].as_str().map(str::to_string) })
     }
 
-    fn step(&mut self, args: &Map<String, Value>, cancelled: &dyn Fn() -> bool) -> Result<Answer, String> {
+    fn step(&mut self, args: &Map<String, Value>, caller: &dyn Caller) -> Result<Answer, String> {
         if self.quit {
             return Err(QUIT.into());
+        }
+        for k in args.get("keys").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
+            tools::known_key(k)?;
         }
         self.look_again()?;
         let hands = self.hands.clone();
         let ticks = args.get("ticks").and_then(Value::as_u64).unwrap_or(1).min(MAX_TICKS) as usize;
         let (first, rest) = self.press(args);
-        let (mut said, ran, updates) = self.run(first, &rest, ticks, None, cancelled)?;
+        let (mut said, ran, updates) = self.run(first, &rest, ticks, None, caller)?;
         if ran == 0 {
             // Nothing saw the keys go down, so they still have to.
             self.hands = hands;
@@ -224,8 +227,11 @@ impl Session {
         }
         said["ran"] = json!(ran);
         if let Some(p) = args.get("paths") {
-            let r = self.ask(&json!({"op": "state", "paths": split_paths(p)}))?;
+            let r = self.ask(&json!({"op": "state", "paths": split_paths(p), "depth": args.get("depth")}))?;
             said["values"] = r["state"].clone();
+            if let (Some(all), Some(new)) = (said["notes"].as_array_mut(), r["notes"].as_array()) {
+                all.extend(new.iter().cloned());
+            }
         }
         if args.get("picture") == Some(&json!(true)) {
             let r = self.ask(&json!({"op": "picture", "width": 640}))?;
@@ -241,7 +247,7 @@ impl Session {
     /// Run updates, the first on `first` and the others on `rest`, until the game answers the call
     /// `until`, if there is one. Gives what the game said, how many of the inputs sent ran, and how
     /// many updates that were with the ones the game asked for itself.
-    fn run(&mut self, mut first: Value, rest: &Value, ticks: usize, until: Option<u64>, cancelled: &dyn Fn() -> bool) -> Result<(Value, usize, usize), String> {
+    fn run(&mut self, mut first: Value, rest: &Value, ticks: usize, until: Option<u64>, caller: &dyn Caller) -> Result<(Value, usize, usize), String> {
         let cut = self.cut.take();
         if let Some(stop) = &cut {
             let messages = first["from-host"].as_array().cloned().unwrap_or_default();
@@ -249,7 +255,7 @@ impl Session {
         }
         let mut said = json!({"logs": [], "notes": []});
         let (mut ran, mut updates) = (0, 0);
-        while ran < ticks && !cancelled() {
+        while ran < ticks && !caller.cancelled() {
             let n = (ticks - ran).min(LOT);
             let mut inputs = vec![rest.clone(); n];
             if ran == 0 {
@@ -283,6 +289,7 @@ impl Session {
             // An `update-again` makes a turn-based game run more updates than inputs it was sent.
             ran += r["done"].as_u64().unwrap_or(0) as usize;
             updates += r["ran"].as_array().map_or(0, Vec::len);
+            caller.at(ran, ticks);
             if r.get("error").is_some() || r.get("answer").is_some() || self.quit {
                 break;
             }
@@ -296,7 +303,7 @@ impl Session {
     /// Call one of the game's own tools: the call comes in the next update's `from-host`, and the
     /// game runs until it answers. One that takes too long, or that the agent gives up on, gets
     /// one more update to stop in.
-    fn game_call(&mut self, name: &str, args: &Map<String, Value>, cancelled: &dyn Fn() -> bool) -> Result<Answer, String> {
+    fn game_call(&mut self, name: &str, args: &Map<String, Value>, caller: &dyn Caller) -> Result<Answer, String> {
         if self.quit {
             return Err(QUIT.into());
         }
@@ -315,10 +322,10 @@ impl Session {
             i
         };
         let stop = json!({"agent": {"id": id, "name": name, "stop": true}});
-        let (mut said, mut ran, _) = self.run(with(&json!({"agent": {"id": id, "name": name, "args": args}})), &rest, ticks, Some(id), cancelled)?;
+        let (mut said, mut ran, _) = self.run(with(&json!({"agent": {"id": id, "name": name, "args": args}})), &rest, ticks, Some(id), caller)?;
         let gave_up = said.get("answer").is_none() && said.get("error").is_none() && !self.quit;
         if gave_up {
-            let (more, n, _) = self.run(with(&stop), &rest, 1, Some(id), &|| false)?;
+            let (more, n, _) = self.run(with(&stop), &rest, 1, Some(id), &Nobody)?;
             for (k, v) in more.as_object().into_iter().flatten() {
                 match (said[k].as_array_mut(), v.as_array()) {
                     (Some(all), Some(new)) => all.extend(new.iter().cloned()),
@@ -336,7 +343,7 @@ impl Session {
         match said["answer"].get("value") {
             Some(v) => said["value"] = v.clone(),
             None if said.get("error").is_none() && !self.quit => {
-                return Err(format!("{name} did not answer in {ran} updates{}. The game was told to stop it.", if cancelled() { ", when the call was cancelled" } else { "" }));
+                return Err(format!("{name} did not answer in {ran} updates{}. The game was told to stop it.", if caller.cancelled() { ", when the call was cancelled" } else { "" }));
             }
             None => {}
         }
@@ -423,7 +430,7 @@ impl Session {
         self.answer(&r, &["checkpoints"])
     }
 
-    fn recording(&mut self, out: &str, cancelled: &dyn Fn() -> bool) -> Result<Answer, String> {
+    fn recording(&mut self, out: &str, check: bool, caller: &dyn Caller) -> Result<Answer, String> {
         let rel = Path::new(out);
         if !out.ends_with(".jsonl") || rel.components().any(|c| !matches!(c, Component::Normal(_))) {
             return Err(format!("out is a .jsonl file inside the game's folder, not {out:?}"));
@@ -446,9 +453,10 @@ impl Session {
         let path = self.host.dir().join(rel);
         path.parent().map_or(Ok(()), std::fs::create_dir_all).and_then(|()| std::fs::write(&path, text)).map_err(|e| format!("writing {}: {e}", path.display()))?;
         let mut data = json!({"path": path, "seed": self.seed});
-        match self.replay(&mut *fresh, cancelled) {
-            Ok(()) => data["same"] = json!(true),
-            Err(why) => {
+        match check.then(|| self.replay(&mut *fresh, caller)) {
+            None => {}
+            Some(Ok(())) => data["same"] = json!(true),
+            Some(Err(why)) => {
                 data["same"] = json!(false);
                 data["differs"] = json!(why);
             }
@@ -461,7 +469,7 @@ impl Session {
 
     /// Play the inputs on a freshly started game and compare its state at every mark. It plays to
     /// the end also after a difference, to say if the session's error comes again.
-    fn replay(&self, game: &mut dyn Link, cancelled: &dyn Fn() -> bool) -> Result<(), String> {
+    fn replay(&self, game: &mut dyn Link, caller: &dyn Caller) -> Result<(), String> {
         const WHY: &str = "The session changed the state with eval, or the game's files changed on the way.";
         let mut differs = None;
         let mut at = 0;
@@ -471,12 +479,13 @@ impl Session {
             let since = at;
             // Also when nothing is left to run: the state after init is worth a look.
             loop {
-                if cancelled() {
+                if caller.cancelled() {
                     return Err(format!("not known: cancelled at update {at}"));
                 }
                 let n = (at + LOT).min(to);
                 let r = game.ask(&json!({"op": "step", "inputs": self.inputs[at..n], "exact": true, "hash": n == to})).map_err(|e| format!("between updates {at} and {n}, {e}"))?;
                 at += r["done"].as_u64().unwrap_or(0) as usize;
+                caller.at(at, self.inputs.len());
                 if let Some(e) = r["error"].as_str() {
                     return match (&self.failed, differs) {
                         (Some(_), None) if at == self.inputs.len() => Ok(()),
@@ -508,9 +517,9 @@ impl Player for Session {
     }
 
     /// A game's own error is in the answer.
-    fn call(&mut self, name: &str, args: &Map<String, Value>, cancelled: &dyn Fn() -> bool) -> Result<Answer, String> {
+    fn call(&mut self, name: &str, args: &Map<String, Value>, caller: &dyn Caller) -> Result<Answer, String> {
         if self.game.tools.iter().any(|t| t.tool.tool.name == name) {
-            return self.game_call(name, args, cancelled);
+            return self.game_call(name, args, caller);
         }
         let Some(tool) = self.tools.iter().find(|t| t.name == name) else {
             return Err(format!("there is no tool \"{name}\""));
@@ -518,7 +527,7 @@ impl Player for Session {
         tools::check(tool, args)?;
         let text = |k: &str| args.get(k).and_then(Value::as_str);
         match name {
-            "step" => self.step(args, cancelled),
+            "step" => self.step(args, caller),
             "picture" => {
                 let r = self.ask(&json!({"op": "picture", "width": args.get("width").cloned().unwrap_or(json!(640))}))?;
                 self.answer(&r, &["width", "height"])
@@ -534,7 +543,7 @@ impl Player for Session {
                 self.answer(&r, &["value"])
             }
             "checkpoint" => self.checkpoint(text("save"), text("load")),
-            "recording" => self.recording(text("out").unwrap_or(""), cancelled),
+            "recording" => self.recording(text("out").unwrap_or(""), args.get("check") != Some(&json!(false)), caller),
             "restart" => {
                 self.seed = args.get("seed").and_then(Value::as_u64).unwrap_or(self.seed);
                 self.start();
@@ -573,7 +582,7 @@ impl Player for Session {
         }
         let keys: Vec<&str> = about["keys"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         if !keys.is_empty() {
-            s += &format!("\nKeys it reads: {}.", keys.join(", "));
+            s += &format!("\nKeys its code names: {}.", keys.join(", "));
         }
         if let Some(e) = text("error") {
             s += &format!("\nIt does not start yet: {e}");
