@@ -899,6 +899,11 @@ deck, each from a list of the tool's [commands](#commands-for-agents-and-scripts
   yet goes along with a move and a turn, and saved paint with a move; a turn loses the solid's
   saved paint, and a copy starts without paint. Undo brings back the model's paint of before with
   the solid; after a **Save** it puts only the solid back.
+- **Scale** makes the picked face as many times its size as the field beside it says, about the
+  face's middle: 0.5 on a box's top tapers the box, on a round's top it makes a cone's stump. With
+  **Whole** on it scales the solid about the middle of its foot, so the solid stays standing where
+  it stood, and its paint follows as it does after a turn. `model-scale` also takes a factor for
+  each of the world's axes.
 - **Face** and **Point** choose what a click picks: the face under the mouse (only one that faces
   the camera, the nearest first) or the point nearest it. The pick is outlined in yellow.
 - **Dragging a face** pushes and pulls it along its normal; **dragging a point** moves it level,
@@ -1463,6 +1468,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: model-move, by: [0, 0.5, 0]}` | move the picked face or point by `[x, y, z]` |
 | `{cmd: model-move, solid: 1, by: [0, 0, 2]}` | move a whole solid, as a drag with **Whole** on does |
 | `{cmd: model-turn, solid: 1, degrees: 90}` | turn a solid round a line through its middle: round y by a quarter without `degrees` and `axis` (`x`, `y` or `z`); `about: [x, y, z]` puts the line through another point |
+| `{cmd: model-scale, factor: 0.5}` | scale the picked face about its middle, as **Scale** does; `solid: 1` scales that whole solid about the middle of its foot instead. `factor` is a number or `[x, y, z]` for the world's axes; `about: [x, y, z]` is the point that stays where it is |
 | `{cmd: model-copy, solid: 1, by: [3, 0, 0]}` | add a copy of a solid, moved by `by` (beside it along x without it); the copy is the last solid and is picked |
 | `{cmd: model-remove, solid: 1}` | take a solid out of the model; the solids after it count one down |
 | `{cmd: model-face, do: flip}` | `delete`, `flip`, `double` or `single` the picked face |
