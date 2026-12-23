@@ -1,0 +1,156 @@
+!ys-0
+
+# ---- modeller: stamps in Paint mode ----
+# A stamp is a region of one of the game's sheets (a named region of
+# assets/<sheet>.atlas.json, as the Assets tool's slicer makes them) put on
+# the model as paint: a sign, a window, a crack. It lies flat on the face
+# clicked, upright on a wall, and where it reaches over an edge it folds
+# onto the face beyond, so it bends round a corner without stretching. Like
+# a brush stroke it is kept as what it was, {"stamp" {"sheet" "region"
+# "rect"} "places" [...]}, each place a face with the stamp's centre and
+# its right and down directions there; the canvases draw it from that
+# every time (64-modeller-paint.ys).
+
+MT-STAMP-WIDTHS =: vector(0.25 0.5 1 2 4)
+
+# The atlases of the game's sheets, read once the images are listed:
+# [state effects]. A sheet whose atlas can't be read has no regions. The
+# stamps a command asked for before its sheet was read ("swait") are put
+# on once it is.
+defn mt-stamp-atlases(st in):
+  listed =: fs-answer(in "mt-img")
+  stems =: when(listed vec(sort(keep(\(second(re-matches(/(.+)\.atlas\.json/ get(_ "name")))) (fs-entries(in "mt-img") || [])))))
+  st =: if(listed assoc(st "atlas-asked" vec(distinct(concat(get(st "atlas-asked" []) stems)))) st)
+  got =: filter(\(fs-answer(in str("mt-atlas/" _))) get(st "atlas-asked" []))
+  st =: reduce(\(assoc-in(_1 ["atlases" _2] get((fs-data(in str("mt-atlas/" _2)) || {}) "regions" {}))) st got)
+  ready =: filter(\(contains?(get(st "atlases" {}) get(_ "sheet"))) get(st "swait" []))
+  st =: if(seq(ready) assoc(st "swait" vec(remove(\(contains?(get(st "atlases" {}) get(_ "sheet"))) get(st "swait")))) st)
+  st =: reduce(mt-stamp-put st ready)
+  =>: vector(st if(listed mapv(\(fs-read(str("mt-atlas/" _) str("assets/" _ ".atlas.json") "json")) stems) vector()))
+
+# A stamp a command asked for, {"solid" "face" "at" "sheet" "region"
+# "width" "turn"}, put on; a region its sheet doesn't have only leaves a
+# message.
+defn mt-stamp-put(st e):
+  rect =: get-in(st ["atlases" get(e "sheet") get(e "region")])
+  stamp =: when(rect mt-stamp-at(get(st "model") hash-map("solid" get(e "solid") "face" get(e "face") "point" get(e "at")) hash-map("sheet" get(e "sheet") "region" get(e "region") "rect" rect) get(e "width") get(e "turn")))
+  =>: if(stamp
+        assoc(mt-paint-add(st vector(stamp) true) "mode" "paint")
+        assoc(st "msg" str("no region " get(e "region") " in sheet " get(e "sheet"))))
+
+# The sheets that have regions, and a sheet's regions, by name.
+defn mt-stamp-sheets(st): vec(sort(filter(\(seq(get-in(st ["atlases" _]))) keys(get(st "atlases" {})))))
+defn mt-stamp-regions(st sheet): vec(sort(keys(get-in(st ["atlases" sheet] {}))))
+
+# The stamp picked: {"sheet" "region" "rect"}, the first sheet's first
+# region until one is picked; nil when the game has no regions.
+defn mt-stamp-picked(st):
+  sheets =: mt-stamp-sheets(st)
+  sheet =: if(some(\(_ == get(st "ssheet")) sheets) get(st "ssheet") first(sheets))
+  regions =: when(sheet mt-stamp-regions(st sheet))
+  region =: if(some(\(_ == get(st "sregion")) regions) get(st "sregion") first(regions))
+  =>: when(region hash-map("sheet" sheet "region" region "rect" get-in(st ["atlases" sheet region])))
+
+defn mt-stamp-width(st): nth(MT-STAMP-WIDTHS get(st "swidth" 2))
+
+# The way "right" points for a stamp that isn't turned: level on a wall,
+# so the picture stands upright seen from outside; along x on a floor.
+defn mt-stamp-right(n):
+  flat =: v3-cross([0 1 0] n)
+  =>: if((v3-dot(flat flat) > 0.0001) v3-norm(flat) v3-norm(v3-cross(n [0 0 1])))
+
+# The stamp's place on the face beyond the edge from a to b of the face it
+# was put on, when it reaches that far: unfolded round the edge. nil when
+# it doesn't, or no face shares the edge.
+defn mt-stamp-over(solid fi n p x3 reach a b):
+  pts =: get(solid "points")
+  pa =: nth(pts a)
+  e =: v3-norm(v3-sub(nth(pts b) pa))
+  out =: v3-cross(e n)
+  dist =: 0 - v3-dot(v3-sub(p pa) out)
+  gi =: when((dist < reach) first(filter(\((_ != fi) && mt-stamp-walks?(nth(get(solid "faces") _) b a)) range(count(get(solid "faces"))))))
+  gn =: when(some?(gi) model-face-normal(solid nth(get(solid "faces") gi)))
+  when gn:
+    into =: v3-cross(e gn)
+    foot =: v3-add(pa v3-scale(e v3-dot(v3-sub(p pa) e)))
+    x2 =: v3-add(v3-scale(e v3-dot(x3 e)) v3-scale(into v3-dot(x3 out)))
+    =>: hash-map("face" gi "p" v3-sub(foot v3-scale(into dist)) "right" x2 "down" v3-cross(x2 gn))
+
+# Does a face's outline walk from point a to point b?
+defn mt-stamp-walks?(face a b):
+  l =: get(face "loop")
+  n =: count(l)
+  =>: boolean(some(\((nth(l _) == a) && (nth(l rem((_ + 1) n)) == b)) range(n)))
+
+# A stamp where a ray hit the model: on the face hit, and folded onto the
+# faces round it that it reaches. turn is quarter turns, width in units.
+defn mt-stamp-at(model hit picked width turn):
+  si =: get(hit "solid")
+  fi =: get(hit "face")
+  solid =: get-in(model ["solids" si])
+  face =: get-in(solid ["faces" fi])
+  n =: model-face-normal(solid face)
+  p =: get(hit "point")
+  right =: mt-stamp-right(n)
+  down =: v3-cross(right n)
+  k =: rem(turn 4)
+  x3 =: nth(vector(right down v3-scale(right -1) v3-scale(down -1)) k)
+  rect =: get(picked "rect")
+  reach =: (width * 0.75) * max(1 (rect.3 / rect.2))
+  l =: get(face "loop")
+  edges =: mapv(\(vector(nth(l _) nth(l rem((_ + 1) count(l))))) range(count(l)))
+  here =: hash-map("face" fi "p" p "right" x3 "down" v3-cross(x3 n))
+  =>: hash-map("stamp" picked "solid" si "n" n "r" width "places" vec(cons(here keep(\(mt-stamp-over(solid fi n p x3 reach _.0 _.1)) edges))))
+
+# One place of a stamp as its face's patch takes it, or nil when the face
+# is gone or no longer lies there: a sprite turned to the stamp's right,
+# mirrored when the patch's own axes run the other way round.
+defn mt-stamp-disc(layout d place):
+  is =: model-paint-island(layout get(d "solid") get(place "face"))
+  plane =: when(is get(is "plane"))
+  off =: when(plane v3-dot(v3-sub(get(place "p") get(plane "origin")) get(plane "n")))
+  when (off && (abs(off) < 0.01) && (v3-dot(get(plane "n") v3-cross(get(place "right") get(place "down"))) < -0.9)):
+    a =: model-paint-at(layout is get(place "p"))
+    rx =: vector(v3-dot(get(place "right") get(plane "u")) v3-dot(get(place "right") get(plane "v")))
+    dn =: vector(v3-dot(get(place "down") get(plane "u")) v3-dot(get(place "down") get(plane "v")))
+    rect =: get-in(d ["stamp" "rect"])
+    w =: get(d "r") * get(layout "density")
+    cmd =: hash-map("sprite" host-asset(GAME get-in(d ["stamp" "sheet"])) "region" get-in(d ["stamp" "region"])
+                    "x" a.0 "y" a.1 "w" w "h" (w * (rect.3 / rect.2)) "pivot" vector(0.5 0.5)
+                    "rot" det-atan2(rx.1 rx.0) "flip-y" (((rx.0 * dn.1) - (rx.1 * dn.0)) < 0))
+    =>: hash-map("clip" mt-paint-clip(is) "cmd" cmd)
+
+defn mt-stamp-discs(layout d): vec(keep(\(mt-stamp-disc(layout d _)) get(d "places")))
+
+# Stamp was picked and the model clicked.
+defn mt-stamp-press(st r m):
+  picked =: mt-stamp-picked(st)
+  hit =: model-pick-face(get(st "model") mt-ray(st r m))
+  cond:
+    nil?(picked): assoc(st "msg" "no regions to stamp - slice a sheet into regions in the Assets tool")
+    nil?(hit): st
+    else: mt-paint-add(st vector(mt-stamp-at(get(st "model") hit picked mt-stamp-width(st) get(st "sturn" 0))) true)
+
+# The panel's stamp row: Stamp, the sheet, the region, Turn. Returns [ui y].
+defn mt-stamp-panel(ui st x y w):
+  sheets =: mt-stamp-sheets(st)
+  picked =: mt-stamp-picked(st)
+  regions =: if(picked mt-stamp-regions(st get(picked "sheet")) vector())
+  bw =: (w - 18) / 4
+  at =: \(first(keep-indexed(fn([i v] when((v == _2) i)) _1)) || 0)
+  ui =: ui-button(ui "mt-stamp" vector(x y bw 28) if(get(st "pstamp") "[Stamp]" "Stamp"))
+  ui =: ui-button(ui "mt-sturn" vector((x + (3 * (bw + 6))) y bw 28) str("Turn " (rem(get(st "sturn" 0) 4) * 90)))
+  ui =: if(seq(regions) ui-dropdown(ui "mt-sregion" vector((x + (2 * (bw + 6))) y bw 28) regions at(regions get(picked "region"))) ui)
+  ui =: if(seq(sheets) ui-dropdown(ui "mt-ssheet" vector((x + bw + 6) y bw 28) sheets at(sheets get(picked "sheet"))) ui-label(ui "no regions" (x + bw + 12) (y + 6) {"color" "dim"}))
+  =>: vector(ui (y + 34))
+
+# What the stamp row did: the state, or nil.
+defn mt-stamp-edits(st ui):
+  sheets =: mt-stamp-sheets(st)
+  picked =: mt-stamp-picked(st)
+  cond:
+    ui-clicked?(ui "mt-stamp"): merge(st hash-map("pstamp" not(get(st "pstamp")) "perase" false))
+    ui-clicked?(ui "mt-sturn"): assoc(st "sturn" rem((get(st "sturn" 0) + 1) 4))
+    ui-changed?(ui "mt-ssheet"): merge(st hash-map("ssheet" nth(sheets ui-value(ui "mt-ssheet" 0) nil) "sregion" nil "pstamp" true "perase" false))
+    (picked && ui-changed?(ui "mt-sregion")): merge(st hash-map("sregion" nth(mt-stamp-regions(st get(picked "sheet")) ui-value(ui "mt-sregion" 0) nil) "pstamp" true "perase" false))
+    else: nil
