@@ -90,6 +90,7 @@ A handler gets one map:
 | `id` | the request's id, also in the log and in error replies |
 | `now` | milliseconds since 1970, the same for the whole request |
 | `env` | the values of the names `app.yaml` lists under `env:` (see "Where `env` values come from") |
+| `secrets` | a handle for each name `app.yaml` lists under `secrets:`, never its value (see "Secrets: keys the app never reads") |
 
 ### Checking a webhook
 
@@ -478,6 +479,55 @@ runs off the isolate's thread, at most `limits.hashes` at once (each holds 19 Mi
 one per core); requests past that wait for a turn. In `gay-server test --db` the hashes are
 made with a tiny cost, for speed. Neither the password nor the hash is ever logged.
 
+### Secrets: keys the app never reads
+
+A name under app.yaml `env:` is a setting: its value is in `req.env`, and the app may show or
+store it. A signing key or a webhook secret goes under `secrets:` instead. The app then gets a
+handle for it in `req.secrets`, and the server puts the value in where an ask takes a key. A bug
+in the app, or a line it logs, can give away the handle and nothing else.
+
+```yaml
+# app.yaml
+secrets: [WEBHOOK_SECRET]
+```
+
+```yaml
+defn hook(req):
+  asks:
+    mac =: ask(hmac-sha256(req.secrets.WEBHOOK_SECRET req.text))
+    good =: ask(same-secret(str('sha256=' mac) str(get(req.headers 'x-hub-signature-256'))))
+    when-not good: text(401 'bad signature')
+    =>: text('ok')
+```
+
+A handle is text like `gaysecret_WEBHOOK_SECRET_5f0c..._`. It stands for the secret only in the
+server process that made it, so read `req.secrets` in each request and never store a handle: one
+from before a restart fails the ask that names it. A secret with no value has nil for a handle.
+Scheduled runs and actors get `secrets` in their event, as they get `env`.
+
+The server fills a handle in these places, where the answer is a signature made with the key or
+one yes or no about it:
+
+| Ask | Where the handle goes |
+| --- | --- |
+| `hmac-sha256(key text)` | `key` |
+| `sign-jwt(key claims)` | `key` |
+| `verify-jwt(keys token)` | `keys` |
+| `same-secret(a b)` | either side |
+| `upload-url(store ..)` | the store's `"secret"` |
+
+The handle is the whole key: text before or after it fails the ask. Anywhere else (a `text`, a
+row, a reply) a handle stays the text it is. No ask's answer holds a secret's value: where
+another server or an error message quotes one, the app gets `[secret NAME]` in its place (a
+value under 8 bytes is not looked for, so make secrets longer). Compare a secret with
+`same-secret`, as `==` compares the handle.
+
+A secret's value comes from the same places as an `env:` value
+([Where `env` values come from](#where-env-values-come-from)), and a rotated file keeps its
+handle. A name can't be in both lists. The `fetch` ask doesn't fill handles yet, so a key that a
+request sends (an `Authorization` header) stays in `env:` for now, and an app with `secrets:`
+doesn't build for Workers yet.
+
 ### Channels: pub/sub between requests
 
 A request can subscribe to named **channels**, and any handler (or a scheduled run) can
@@ -579,8 +629,8 @@ defn actor(state event now):
     else: nil
 ```
 
-The event is `{"type" "actor" "key" "sockets" [ids open now] "log" {"entries" "bytes" "full"} "env"}`
-(`env` is the app's `env:` values, as handlers see them)
+The event is `{"type" "actor" "key" "sockets" [ids open now] "log" {"entries" "bytes" "full"} "env" "secrets"}`
+(`env` is the app's `env:` values and `secrets` the handles of its `secrets:`, as handlers see them)
 and, by type:
 
 | type | also |
@@ -828,6 +878,7 @@ isolates: 0           # threads, each with its own runtime; 0: one per core (--i
 main: main.ys
 fetch: [api.example.com, "*.example.org", localhost:9000]
 env: [API_KEY]        # what req.env holds
+secrets: [SIGNING_KEY]  # keys the app holds only a handle for, in req.secrets (see "Secrets")
 trust-proxy: false    # read the client address from X-Forwarded-For (only behind a proxy that sets it)
 db: .data/app.sqlite  # the sql and kv asks' database (--db overrides)
 blobs: .data/blobs    # the blob asks' files (with --db, beside that file)
@@ -893,7 +944,7 @@ defn scheduled(event):
   Workers. With both day fields set (not `*`), a day that matches either runs. `L`, `W`,
   `#` and `@daily` aren't read.
 - `event` has `cron` (the schedule as app.yaml has it, spaces evened out), `time` (when it
-  was due, ms), `now`, `env` and `id`. It asks as a handler does (storage, fetch, sleep),
+  was due, ms), `now`, `env`, `secrets` and `id`. It asks as a handler does (storage, fetch, sleep),
   with the same limits and deadline. What it ends with goes only in the log: `cron
   "*/15 * * * *" 204 0.4 ms`. An error is logged with the run's id and counted in metrics
   (`gay_server_scheduled_failures_total`).
@@ -1041,7 +1092,7 @@ the log with the request's id), and:
 
 ### Where `env` values come from
 
-Each name under app.yaml `env:` gets its value from one of three places:
+Each name under app.yaml `env:` or `secrets:` gets its value from one of three places:
 
 | Source | How |
 |---|---|
@@ -1131,6 +1182,10 @@ its asks get (in order), and what the reply must have. Nothing goes to the netwo
   env: {API_KEY: k}
   reply: {status: 201}
 ```
+
+`secrets: {SIGNING_KEY: made-up-key}` beside `env:` gives the app's secrets values for the test.
+Their handles end in 32 zeros there (`gaysecret_SIGNING_KEY_00000000000000000000000000000000_`),
+so an `ask:` or a reply can name one.
 
 A test of `scheduled(event)` has `scheduled: {cron, time}` instead of `request`; its
 `reply` is optional and checks what the run ended with (nil: status 204):
@@ -1255,6 +1310,7 @@ The app runs unchanged, with these differences:
 | `blob` asks, `blob-reply` | a folder and the table `_blobs` | the R2 bucket bound as `BLOBS` (key = the blob's key; its sha256 in custom metadata); `build` binds it in a new `wrangler.toml` when main.ys uses blobs (`npx wrangler r2 bucket create <name>-blobs` once) |
 | a failed `sql-batch` | `"at"`: the statement that failed | `"at"`: nil (D1 doesn't say) |
 | `env` | environment variables and files (`NAME_FILE`, `--secrets-dir`) | the Worker's variables and secrets (`wrangler secret put`) |
+| `secrets` | handles the asks fill | not yet: the build refuses an app that has any |
 | `ip` | the peer, or `x-forwarded-for` with `trust-proxy` | `CF-Connecting-IP` |
 | `cpu-ms` | ysc's limit | Workers' own CPU limit (a Worker's clock stands still while code runs) |
 | connections | `limits.connections`, then a 503 | Cloudflare takes them, with no limit from app.yaml |

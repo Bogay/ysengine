@@ -1,5 +1,5 @@
-//! Where the values of app.yaml `env:` names come from (docs/server.md,
-//! "Where `env` values come from"). For each name, one of:
+//! Where the values of app.yaml `env:` and `secrets:` names come from
+//! (docs/server.md, "Where `env` values come from"). For each name, one of:
 //!
 //! - the file `NAME_FILE` in the environment points at;
 //! - the file `NAME` in the secrets folder (`--secrets-dir DIR`, or systemd's
@@ -11,10 +11,15 @@
 //! wins would be a guess. A value from a file is read again every few
 //! seconds, so a rotated secret arrives without a restart; a value from the
 //! environment changes only with the process.
+//!
+//! An `env:` value is the app's to read (`req.env`). A `secrets:` value
+//! never reaches it: the app gets a handle ([`Secrets`]), which the asks
+//! fill.
 
+use gay_server_core::secrets::Secrets;
 use serde_json::{Map, Value as Json};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 /// The most bytes a value's file may hold (a PEM key is a few KiB).
@@ -32,15 +37,33 @@ pub fn process(name: &str) -> Option<String> {
     std::env::var(name).ok()
 }
 
-/// The values of an app's `env:` names, and where each comes from.
+/// What this process's handles carry (32 hex digits), made once: a handle
+/// from another process, or from before a restart, stands for nothing here.
+fn nonce() -> Result<&'static str, String> {
+    static NONCE: OnceLock<String> = OnceLock::new();
+    if let Some(n) = NONCE.get() {
+        return Ok(n);
+    }
+    let mut b = [0u8; 16];
+    crate::asks::fill(&mut b).map_err(|e| format!("no randomness for the secrets' handles: {e}"))?;
+    Ok(NONCE.get_or_init(|| b.iter().map(|x| format!("{x:02x}")).collect()))
+}
+
+/// The values of an app's `env:` and `secrets:` names, and where each comes from.
 pub struct Env {
     /// A name and its file, for the names whose value is a file's.
     files: Vec<(String, PathBuf)>,
+    /// The names that are secrets.
+    secret: Vec<String>,
+    nonce: &'static str,
     now: Mutex<Now>,
 }
 
 struct Now {
+    /// Every name's value, secrets too.
     values: Map<String, Json>,
+    /// The secrets among them, as the asks take them.
+    secrets: Arc<Secrets>,
     read: Instant,
     /// The names whose file couldn't be read last time: said once, not every
     /// few seconds.
@@ -48,13 +71,16 @@ struct Now {
 }
 
 impl Env {
-    /// Find each name's source and read it. `dir` is `--secrets-dir`.
-    pub fn open(names: &[String], dir: Option<&Path>) -> Result<Env, String> {
-        Env::open_with(names, dir, &process)
+    /// Find each name's source and read it: app.yaml's `env:` names and
+    /// its `secrets:`. `dir` is `--secrets-dir`.
+    pub fn open(env: &[String], secrets: &[String], dir: Option<&Path>) -> Result<Env, String> {
+        Env::open_with(env, secrets, dir, &process)
     }
 
     /// `open`, asking `vars` for the environment.
-    pub fn open_with(names: &[String], dir: Option<&Path>, vars: Vars<'_>) -> Result<Env, String> {
+    pub fn open_with(env: &[String], secrets: &[String], dir: Option<&Path>, vars: Vars<'_>) -> Result<Env, String> {
+        let nonce = if secrets.is_empty() { "" } else { nonce()? };
+        let names = env.iter().chain(secrets);
         let dir: Option<(PathBuf, &str)> = match dir {
             Some(d) => {
                 if !d.is_dir() {
@@ -67,6 +93,7 @@ impl Env {
         let mut files = Vec::new();
         let mut values = Map::new();
         for n in names {
+            let what = if secrets.contains(n) { "secret" } else { "env" };
             let named = vars(&format!("{n}_FILE")).filter(|p| !p.is_empty());
             // A name is one file name: nothing in it may leave the folder.
             let plain = !n.is_empty() && n != "." && n != ".." && !n.contains(['/', '\\', '\0']);
@@ -76,7 +103,7 @@ impl Env {
                     // A folder this process may not enter isn't an unset name.
                     // (systemd's may be another service's, inherited.)
                     Err(e) if from == "--secrets-dir" && e.kind() != std::io::ErrorKind::NotFound => {
-                        return Err(format!("env {n}: {}: {e}", p.display()));
+                        return Err(format!("{what} {n}: {}: {e}", p.display()));
                     }
                     Err(_) => None,
                 },
@@ -95,7 +122,7 @@ impl Env {
                 found.push(format!("the environment variable {n}"));
             }
             if found.len() > 1 {
-                return Err(format!("env {n} is set in {} places: {}. Keep one.", found.len(), found.join(", ")));
+                return Err(format!("{what} {n} is set in {} places: {}. Keep one.", found.len(), found.join(", ")));
             }
             let value = if let Some(p) = named {
                 let p = PathBuf::from(p);
@@ -103,7 +130,7 @@ impl Env {
                 files.push((n.clone(), p));
                 v
             } else if let Some((p, _)) = in_dir {
-                let v = read(&p).map_err(|e| format!("env {n}: {e}"))?;
+                let v = read(&p).map_err(|e| format!("{what} {n}: {e}"))?;
                 files.push((n.clone(), p));
                 v
             } else {
@@ -111,7 +138,9 @@ impl Env {
             };
             values.insert(n.clone(), value);
         }
-        Ok(Env { files, now: Mutex::new(Now { values, read: Instant::now(), failed: Vec::new() }) })
+        let secret = secrets.to_vec();
+        let table = Arc::new(table(nonce, &secret, &values));
+        Ok(Env { files, secret, nonce, now: Mutex::new(Now { values, secrets: table, read: Instant::now(), failed: Vec::new() }) })
     }
 
     /// The values now, as `req.env`: a file older than a few seconds is read
@@ -122,12 +151,31 @@ impl Env {
         self.values_after(FRESH)
     }
 
+    /// The app's secrets now (read again as `values` does): their handles
+    /// are `req.secrets`, and the asks fill them.
+    pub fn secrets(&self) -> Arc<Secrets> {
+        self.now_after(FRESH).secrets.clone()
+    }
+
+    /// What a name is called in a message.
+    fn what(&self, n: &str) -> &'static str {
+        if self.secret.iter().any(|s| s == n) { "secret" } else { "env" }
+    }
+
     fn values_after(&self, fresh: Duration) -> Map<String, Json> {
+        let now = self.now_after(fresh);
+        if self.secret.is_empty() {
+            return now.values.clone();
+        }
+        now.values.iter().filter(|(n, _)| !self.secret.contains(n)).map(|(n, v)| (n.clone(), v.clone())).collect()
+    }
+
+    fn now_after(&self, fresh: Duration) -> std::sync::MutexGuard<'_, Now> {
         let lock = || self.now.lock().unwrap_or_else(|e| e.into_inner());
         {
             let mut now = lock();
             if self.files.is_empty() || now.read.elapsed() < fresh {
-                return now.values.clone();
+                return now;
             }
             now.read = Instant::now();
         }
@@ -135,6 +183,7 @@ impl Env {
         // and the others go on with the values from before.
         let again: Vec<_> = self.files.iter().map(|(n, p)| (n, p, read(p))).collect();
         let mut now = lock();
+        let mut rotated = false;
         for (n, p, r) in again {
             let failed = now.failed.iter().position(|f| f == n);
             match r {
@@ -143,19 +192,28 @@ impl Env {
                         now.failed.remove(i);
                     }
                     if now.values.get(n) != Some(&v) {
-                        crate::log::server(&format!("env {n}: read again from {}", p.display()));
+                        crate::log::server(&format!("{} {n}: read again from {}", self.what(n), p.display()));
                         now.values.insert(n.clone(), v);
+                        rotated |= self.secret.contains(n);
                     }
                 }
                 Err(e) if failed.is_none() => {
-                    crate::log::server(&format!("env {n}: {e}; keeping the value read before"));
+                    crate::log::server(&format!("{} {n}: {e}; keeping the value read before", self.what(n)));
                     now.failed.push(n.clone());
                 }
                 Err(_) => {}
             }
         }
-        now.values.clone()
+        if rotated {
+            now.secrets = Arc::new(table(self.nonce, &self.secret, &now.values));
+        }
+        now
     }
+}
+
+/// The secrets among `values`.
+fn table(nonce: &str, secret: &[String], values: &Map<String, Json>) -> Secrets {
+    Secrets::new(nonce, &secret.iter().map(|n| (n.clone(), values.get(n).cloned().unwrap_or(Json::Null))).collect())
 }
 
 /// A file's value: its text without one line break at the end; nil when
@@ -216,7 +274,7 @@ mod tests {
         std::fs::write(&file, "-----BEGIN KEY-----\r\nabc\r\n").unwrap();
         std::fs::write(dir.path().join("EMPTY"), "").unwrap();
         let v = vars(&[("PLAIN", "from a variable".into()), ("KEY_FILE", file.display().to_string())]);
-        let env = Env::open_with(&names(&["PLAIN", "KEY", "IN_DIR", "EMPTY", "UNSET"]), Some(dir.path()), &v).unwrap();
+        let env = Env::open_with(&names(&["PLAIN", "KEY", "IN_DIR", "EMPTY", "UNSET"]), &[], Some(dir.path()), &v).unwrap();
         assert_eq!(
             Json::Object(env.values()),
             json!({"PLAIN": "from a variable", "KEY": "-----BEGIN KEY-----\r\nabc", "IN_DIR": "from the folder", "EMPTY": null, "UNSET": null})
@@ -228,10 +286,10 @@ mod tests {
         let dir = Dir::new("t2");
         std::fs::write(dir.path().join("TOKEN"), "t0").unwrap();
         let v = vars(&[("CREDENTIALS_DIRECTORY", dir.path().display().to_string())]);
-        assert_eq!(Env::open_with(&names(&["TOKEN"]), None, &v).unwrap().values()["TOKEN"], json!("t0"));
+        assert_eq!(Env::open_with(&names(&["TOKEN"]), &[], None, &v).unwrap().values()["TOKEN"], json!("t0"));
         // The option's folder is the one used when both are there.
         let other = Dir::new("t3");
-        assert_eq!(Env::open_with(&names(&["TOKEN"]), Some(other.path()), &v).unwrap().values()["TOKEN"], Json::Null);
+        assert_eq!(Env::open_with(&names(&["TOKEN"]), &[], Some(other.path()), &v).unwrap().values()["TOKEN"], Json::Null);
     }
 
     #[test]
@@ -239,10 +297,10 @@ mod tests {
         let dir = Dir::new("t4");
         std::fs::write(dir.path().join("TOKEN"), "a").unwrap();
         let v = vars(&[("TOKEN", "b".into())]);
-        let e = Env::open_with(&names(&["TOKEN"]), Some(dir.path()), &v).err().unwrap();
+        let e = Env::open_with(&names(&["TOKEN"]), &[], Some(dir.path()), &v).err().unwrap();
         assert!(e.starts_with("env TOKEN is set in 2 places: ") && e.contains("--secrets-dir") && e.contains("the environment variable TOKEN"), "{e}");
         let v = vars(&[("TOKEN", "b".into()), ("TOKEN_FILE", dir.path().join("TOKEN").display().to_string())]);
-        let e = Env::open_with(&names(&["TOKEN"]), None, &v).err().unwrap();
+        let e = Env::open_with(&names(&["TOKEN"]), &[], None, &v).err().unwrap();
         assert!(e.contains("TOKEN_FILE, the environment variable TOKEN"), "{e}");
     }
 
@@ -251,7 +309,7 @@ mod tests {
         let dir = Dir::new("t7");
         std::fs::write(dir.path().join("TOKEN"), "a").unwrap();
         let v = vars(&[("TOKEN", String::new()), ("PLAIN", String::new())]);
-        let env = Env::open_with(&names(&["TOKEN", "PLAIN"]), Some(dir.path()), &v).unwrap();
+        let env = Env::open_with(&names(&["TOKEN", "PLAIN"]), &[], Some(dir.path()), &v).unwrap();
         assert_eq!(Json::Object(env.values()), json!({"TOKEN": "a", "PLAIN": ""}));
     }
 
@@ -260,22 +318,22 @@ mod tests {
         let dir = Dir::new("t5");
         let gone = dir.path().join("gone");
         let v = vars(&[("A_FILE", gone.display().to_string())]);
-        let e = Env::open_with(&names(&["A"]), None, &v).err().unwrap();
+        let e = Env::open_with(&names(&["A"]), &[], None, &v).err().unwrap();
         assert!(e.starts_with("A_FILE: ") && e.contains("gone"), "{e}");
-        let e = Env::open_with(&names(&["A"]), Some(&gone), &vars(&[])).err().unwrap();
+        let e = Env::open_with(&names(&["A"]), &[], Some(&gone), &vars(&[])).err().unwrap();
         assert!(e.starts_with("--secrets-dir ") && e.ends_with("not a folder"), "{e}");
         std::fs::write(dir.path().join("BIG"), vec![b'x'; MAX_FILE as usize + 1]).unwrap();
-        let e = Env::open_with(&names(&["BIG"]), Some(dir.path()), &vars(&[])).err().unwrap();
+        let e = Env::open_with(&names(&["BIG"]), &[], Some(dir.path()), &vars(&[])).err().unwrap();
         assert!(e.contains("more than the 65536 a value may be"), "{e}");
         // A folder (or a pipe) is no value.
         let v = vars(&[("A_FILE", dir.path().display().to_string())]);
-        let e = Env::open_with(&names(&["A"]), None, &v).err().unwrap();
+        let e = Env::open_with(&names(&["A"]), &[], None, &v).err().unwrap();
         assert!(e.starts_with("A_FILE: ") && e.ends_with("not a file"), "{e}");
         // A name can't reach outside the folder.
         std::fs::write(dir.path().join("x"), "secret").unwrap();
         let sub = dir.path().join("sub");
         std::fs::create_dir(&sub).unwrap();
-        assert_eq!(Env::open_with(&names(&["../x"]), Some(&sub), &vars(&[])).unwrap().values()["../x"], Json::Null);
+        assert_eq!(Env::open_with(&names(&["../x"]), &[], Some(&sub), &vars(&[])).unwrap().values()["../x"], Json::Null);
     }
 
     #[test]
@@ -283,7 +341,7 @@ mod tests {
         let dir = Dir::new("t6");
         let f = dir.path().join("TOKEN");
         std::fs::write(&f, "one\n").unwrap();
-        let env = Env::open_with(&names(&["TOKEN", "PLAIN"]), Some(dir.path()), &vars(&[("PLAIN", "p".into())])).unwrap();
+        let env = Env::open_with(&names(&["TOKEN", "PLAIN"]), &[], Some(dir.path()), &vars(&[("PLAIN", "p".into())])).unwrap();
         std::fs::write(&f, "two\n").unwrap();
         assert_eq!(env.values()["TOKEN"], json!("one"), "still fresh");
         assert_eq!(env.values_after(Duration::ZERO)["TOKEN"], json!("two"));
@@ -292,5 +350,24 @@ mod tests {
         assert_eq!((&v["TOKEN"], &v["PLAIN"]), (&json!("two"), &json!("p")));
         std::fs::write(&f, "three\n").unwrap();
         assert_eq!(env.values_after(Duration::ZERO)["TOKEN"], json!("three"));
+    }
+
+    #[test]
+    fn a_secret_is_a_handle_and_never_among_the_values() {
+        let dir = Dir::new("t8");
+        let f = dir.path().join("KEY");
+        std::fs::write(&f, "first-value\n").unwrap();
+        let env = Env::open_with(&names(&["MODE"]), &names(&["KEY", "UNSET"]), Some(dir.path()), &vars(&[("MODE", "demo".into())])).unwrap();
+        assert_eq!(Json::Object(env.values()), json!({"MODE": "demo"}));
+        let handles = env.secrets().handles();
+        assert!(handles["KEY"].as_str().unwrap().starts_with("gaysecret_KEY_") && handles["UNSET"].is_null(), "{handles:?}");
+        let mac = |env: &Env| env.secrets().fill(&json!({"hmac": {"key": handles["KEY"], "text": "t"}})).unwrap().unwrap()["hmac"]["key"].clone();
+        assert_eq!(mac(&env), json!("first-value"));
+        // Rotated: the handle the app holds stands for the new value.
+        std::fs::write(&f, "second-value\n").unwrap();
+        env.now_after(Duration::ZERO);
+        assert_eq!((mac(&env), env.secrets().handles()), (json!("second-value"), handles.clone()));
+        let e = Env::open_with(&[], &names(&["KEY"]), Some(dir.path()), &vars(&[("KEY", "x".into())])).err().unwrap();
+        assert!(e.starts_with("secret KEY is set in 2 places: "), "{e}");
     }
 }

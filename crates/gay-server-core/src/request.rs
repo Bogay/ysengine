@@ -18,6 +18,8 @@ pub struct Incoming<'a> {
     /// Milliseconds since 1970.
     pub now: u64,
     pub env: &'a Map<String, Value>,
+    /// The handles of the app's secrets ([`crate::secrets::Secrets::handles`]).
+    pub secrets: &'a Map<String, Value>,
     /// The route is marked `upload: true` ([`crate::router::is_upload`]).
     pub upload: bool,
     /// The body limits (`limits.body-kb`, `limits.upload-mb`).
@@ -61,7 +63,7 @@ pub fn too_big(config: &AppConfig, content_type: Option<&str>, upload: bool) -> 
 }
 
 /// The request map handed to the app: method, path, query, headers, cookies,
-/// body (and text, body-error), upload or files, ip, id, now, env. `params`
+/// body (and text, body-error), upload or files, ip, id, now, env, secrets. `params`
 /// comes from the route. An error is its status (400, or 413 past a limit)
 /// and why.
 pub fn build(i: &Incoming) -> Result<Built, (u16, String)> {
@@ -131,5 +133,6 @@ pub fn build(i: &Incoming) -> Result<Built, (u16, String)> {
     m.insert("id".into(), Value::String(i.id.clone()));
     m.insert("now".into(), serde_json::json!(i.now));
     m.insert("env".into(), Value::Object(i.env.clone()));
+    m.insert("secrets".into(), Value::Object(i.secrets.clone()));
     Ok(Built { req: m, uploads })
 }

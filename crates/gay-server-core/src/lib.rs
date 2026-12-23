@@ -7,6 +7,7 @@
 //! - [`router`], [`config`], [`request`]: the route table, `app.yaml`, the
 //!   request as data.
 //! - [`crypto`]: the crypto asks, done without leaving the isolate's host.
+//! - [`secrets`]: the handles an app holds for its secrets, filled where a key goes.
 //! - [`presign`]: the `upload-url` ask, a signed URL to put a file in a bucket.
 //! - [`channels`]: the `channel` ask (pub/sub), checked; the native server
 //!   keeps the channels.
@@ -51,5 +52,6 @@ pub mod actors;
 pub mod router;
 pub mod rs256;
 pub mod script;
+pub mod secrets;
 pub mod script_test;
 pub mod sql;

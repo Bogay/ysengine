@@ -13,6 +13,7 @@ use crate::files::{read_content, Statics};
 use std::collections::BTreeMap;
 use crate::load::{load, Yaml};
 use crate::router::{find, Found, Route};
+use crate::secrets::Secrets;
 use serde_json::{json, Map, Value as Json};
 use std::path::{Path, PathBuf};
 use gay_ys::value::{from_json, to_json, Value};
@@ -80,13 +81,15 @@ pub fn config_from_text(text: &str) -> Result<AppConfig, String> {
 }
 
 /// A scheduled run's event: the cron expression that came due, when it was
-/// due (`time`, ms) and when it runs (`now`), the app's env, an id for logs.
-pub fn scheduled_event(cron: &str, time: u64, now: u64, env: &Map<String, Json>, id: &str) -> Map<String, Json> {
+/// due (`time`, ms) and when it runs (`now`), the app's env and the handles
+/// of its secrets, an id for logs.
+pub fn scheduled_event(cron: &str, time: u64, now: u64, env: &Map<String, Json>, secrets: &Map<String, Json>, id: &str) -> Map<String, Json> {
     let mut m = Map::new();
     m.insert("cron".into(), json!(cron));
     m.insert("time".into(), json!(time));
     m.insert("now".into(), json!(now));
     m.insert("env".into(), Json::Object(env.clone()));
+    m.insert("secrets".into(), Json::Object(secrets.clone()));
     m.insert("id".into(), json!(id));
     m
 }
@@ -525,8 +528,9 @@ impl Isolate {
 
     /// Run actor kind `kind`'s reducer (app.yaml `actors`) on one event:
     /// `actor(state event now)`, under the app's CPU and memory limits.
-    /// What it gives back is read by [`crate::actors::reply`].
-    pub fn actor(&mut self, kind: &str, state: &Json, event: &Json, now: u64, fill: &mut dyn FnMut(&mut [u8]) -> Result<(), String>) -> Result<Json, String> {
+    /// What it gives back is read by [`crate::actors::reply`]. `secrets`
+    /// fills the handles its crypto asks name.
+    pub fn actor(&mut self, kind: &str, state: &Json, event: &Json, now: u64, secrets: &Secrets, fill: &mut dyn FnMut(&mut [u8]) -> Result<(), String>) -> Result<Json, String> {
         let f = self.actors.get(kind).cloned().ok_or(format!("app.yaml has no actors.{kind}"))?;
         let cpu = self.cpu_ms;
         gay_ys::mem::set_thread_budget(Some(self.memory_mb << 20));
@@ -544,8 +548,8 @@ impl Isolate {
             let all = m.get(&Value::str("all")).is_some_and(Value::truthy);
             let effect = to_json(effect);
             let one = |e: &Json, fill: &mut dyn FnMut(&mut [u8]) -> Result<(), String>| -> Result<Json, String> {
-                match crate::asks::sort(e, &AppConfig::default(), 0.0, now) {
-                    crate::asks::Sorted::Done(a) => Ok(a),
+                match crate::asks::sort(e, &AppConfig::default(), secrets, 0.0, now) {
+                    crate::asks::Sorted::Done(a) => Ok(secrets.scrub(a)),
                     crate::asks::Sorted::Random(body) => Ok(crate::crypto::random(&body, |b| fill(b))),
                     _ => Err(format!("an actor's reducer can only ask for crypto and random (no I/O: no sql, fetch, ..), not {e}")),
                 }

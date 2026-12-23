@@ -35,6 +35,9 @@ pub struct AppConfig {
     pub fetch: Vec<String>,
     /// Environment variables the app sees as `req.env`.
     pub env: Vec<String>,
+    /// The app's secrets: it sees a handle for each as `req.secrets`
+    /// ([`crate::secrets`]), never the value.
+    pub secrets: Vec<String>,
     /// Read the client's address from `X-Forwarded-For` (behind a proxy).
     pub trust_proxy: bool,
     /// The SQLite file of the `sql` and `kv` asks, relative to the app.
@@ -368,6 +371,7 @@ impl Default for AppConfig {
             asks: 64,
             fetch: Vec::new(),
             env: Vec::new(),
+            secrets: Vec::new(),
             trust_proxy: false,
             db: ".data/app.sqlite".into(),
             blobs: ".data/blobs".into(),
@@ -404,6 +408,7 @@ struct SettingsFile {
     limits: Option<LimitsOfApp>,
     fetch: Option<Names>,
     env: Option<Names>,
+    secrets: Option<Names>,
     trust_proxy: Option<bool>,
     db: Option<String>,
     blobs: Option<String>,
@@ -457,7 +462,7 @@ struct WebTransport {
     port: Option<u64>,
 }
 
-/// A name, or a list of names (`fetch`, `env`, `requires`, `content`, `cron`).
+/// A name, or a list of names (`fetch`, `env`, `secrets`, `requires`, `content`, `cron`).
 #[derive(Deserialize)]
 #[serde(untagged, expecting = "expected a name, or a list of names")]
 enum Names {
@@ -580,6 +585,13 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
         return Err(format!("app.yaml: fetch wants host names like api.example.com or localhost:8080, not {bad:?}"));
     }
     c.env = names(s.env, "env")?;
+    c.secrets = names(s.secrets, "secrets")?;
+    if let Some(bad) = c.secrets.iter().find(|n| !crate::secrets::name_ok(n)) {
+        return Err(format!("app.yaml: secrets wants names of letters, digits and _, like API_KEY, not {bad:?}"));
+    }
+    if let Some(both) = c.secrets.iter().find(|n| c.env.contains(n)) {
+        return Err(format!("app.yaml: {both} is in env and in secrets; a secret's value is never the app's to read, so keep it in secrets alone"));
+    }
     c.requires = names(s.requires, "requires")?;
     c.content = names(s.content, "content")?.iter().map(|f| folder(f, "content")).collect::<Result<_, _>>()?;
     c.static_dir = s.static_dir.map(|f| folder(&f, "static")).transpose()?;
@@ -798,6 +810,24 @@ fn civil(days: u64) -> (u64, u64, u64) {
     (yoe + era * 400 + u64::from(month <= 2), month, day)
 }
 
+/// A test's `env:` or `secrets:` map.
+fn test_map(at: &str, m: &Map<String, Value>, key: &str) -> Result<Map<String, Value>, String> {
+    match m.get(key) {
+        None | Some(Value::Null) => Ok(Map::new()),
+        Some(Value::Object(e)) => Ok(e.clone()),
+        Some(other) => Err(format!("{at}: {key} wants a map, not {other}")),
+    }
+}
+
+/// A test's `secrets:`, each a made-up value (text) or nil for one not set.
+fn test_secrets(at: &str, m: &Map<String, Value>) -> Result<Map<String, Value>, String> {
+    let s = test_map(at, m, "secrets")?;
+    match s.iter().find(|(n, v)| !crate::secrets::name_ok(n) || !(v.is_string() || v.is_null())) {
+        Some((n, v)) => Err(format!("{at}: secrets wants names with a made-up value as text, like {{API_KEY: test-key}}, not {n}: {v}")),
+        None => Ok(s),
+    }
+}
+
 /// One test of a test file: a request, the answers its asks get, and what
 /// the reply must have.
 #[derive(Debug, Clone, PartialEq)]
@@ -819,6 +849,9 @@ pub struct TestCase {
     pub fields: Vec<(String, String)>,
     /// What the request's `env` is (only these names).
     pub env: Map<String, Value>,
+    /// The values of the app's secrets in this test (only these names):
+    /// the request's `secrets` has a handle for each.
+    pub secrets: Map<String, Value>,
     /// The request's `now` (ms).
     pub now: u64,
     /// Each ask in turn: what it must have (keys it lists, compared
@@ -832,7 +865,7 @@ pub struct TestCase {
     pub scheduled: Option<String>,
 }
 
-const TEST_KEYS: &[&str] = &["name", "request", "scheduled", "env", "answers", "reply"];
+const TEST_KEYS: &[&str] = &["name", "request", "scheduled", "env", "secrets", "answers", "reply"];
 const SCHEDULED_KEYS: &[&str] = &["cron", "time"];
 const REQUEST_KEYS: &[&str] = &["method", "path", "headers", "body", "upload", "files", "now"];
 const FILE_KEYS: &[&str] = &["name", "filename", "type", "file", "base64", "text"];
@@ -964,11 +997,7 @@ fn check_test(file: &str, i: usize, t: &Value) -> Result<TestCase, String> {
         _ => return Err(format!("{at}: wants a request: {{method, path, headers, body}}, or scheduled: {{cron, time}}")),
     };
     if let Some((cron, now)) = scheduled {
-        let env = match m.get("env") {
-            None | Some(Value::Null) => Map::new(),
-            Some(Value::Object(e)) => e.clone(),
-            Some(other) => return Err(format!("{at}: env wants a map, not {other}")),
-        };
+        let (env, secrets) = (test_map(&at, m, "env")?, test_secrets(&at, m)?);
         let reply = match m.get("reply") {
             None => Map::new(),
             Some(Value::Object(r)) => r.clone(),
@@ -988,6 +1017,7 @@ fn check_test(file: &str, i: usize, t: &Value) -> Result<TestCase, String> {
             files: Vec::new(),
             fields: Vec::new(),
             env,
+            secrets,
             now,
             answers: test_answers(&at, m.get("answers"))?,
             reply,
@@ -1090,11 +1120,7 @@ fn check_test(file: &str, i: usize, t: &Value) -> Result<TestCase, String> {
         None => 0,
         Some(v) => v.as_u64().ok_or(format!("{at}: request now wants a whole number of ms"))?,
     };
-    let env = match m.get("env") {
-        None | Some(Value::Null) => Map::new(),
-        Some(Value::Object(e)) => e.clone(),
-        Some(other) => return Err(format!("{at}: env wants a map, not {other}")),
-    };
+    let (env, secrets) = (test_map(&at, m, "env")?, test_secrets(&at, m)?);
     let answers = test_answers(&at, m.get("answers"))?;
     let reply = match m.get("reply") {
         Some(Value::Object(r)) => r.clone(),
@@ -1103,7 +1129,7 @@ fn check_test(file: &str, i: usize, t: &Value) -> Result<TestCase, String> {
     if let Some(k) = reply.keys().find(|k| !REPLY_KEYS.contains(&k.as_str())) {
         return Err(unknown(&format!("{at} reply"), k, REPLY_KEYS));
     }
-    Ok(TestCase { name, method, target, headers, content_type, body, upload, files, fields, env, now, answers, reply, scheduled: None })
+    Ok(TestCase { name, method, target, headers, content_type, body, upload, files, fields, env, secrets, now, answers, reply, scheduled: None })
 }
 
 type Answers = Vec<(Option<Value>, Value)>;

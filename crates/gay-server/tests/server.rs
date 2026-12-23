@@ -387,7 +387,7 @@ fn request_cookies() {
         let headers: Vec<(String, String)> = headers.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         let env = serde_json::Map::new();
         let config = gay_server::config::AppConfig::default();
-        build(&Incoming { method: "get", target: "/", headers: &headers, body: &[], ip: "1.2.3.4".into(), id: "t".into(), now: 0, env: &env, upload: false, config: &config }).unwrap().req
+        build(&Incoming { method: "get", target: "/", headers: &headers, body: &[], ip: "1.2.3.4".into(), id: "t".into(), now: 0, env: &env, secrets: &env, upload: false, config: &config }).unwrap().req
     };
     let r = req(&[("cookie", "sid=abc; theme=\"dark\"; sid=late; bad name=1; empty=; noeq")]);
     assert_eq!(r["cookies"], json!({"sid": "abc", "theme": "dark", "empty": ""}));

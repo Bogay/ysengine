@@ -14,6 +14,7 @@
 //!   slow on purpose, so the host runs them off the isolate's thread
 
 use crate::config::AppConfig;
+use crate::secrets::Secrets;
 use crate::{blobs, channels, crypto, http};
 use serde_json::{json, Value};
 
@@ -93,8 +94,17 @@ pub fn sent_file<'a>(files: &'a [String], handle: &str) -> Option<&'a str> {
 }
 
 /// Sort one ask. `left_ms` is the time to the request's deadline (a fetch's
-/// timeout never goes past it); `now_ms` the request's time.
-pub fn sort(effect: &Value, config: &AppConfig, left_ms: f64, now_ms: u64) -> Sorted {
+/// timeout never goes past it); `now_ms` the request's time. `secrets` fills
+/// the handles in the ask's key positions ([`Secrets::fill`]); the host then
+/// gives the app the answer through [`Secrets::scrub`].
+pub fn sort(effect: &Value, config: &AppConfig, secrets: &Secrets, left_ms: f64, now_ms: u64) -> Sorted {
+    // The handles where a key goes become the secrets' values; from here on
+    // the ask holds them, so nothing below may show or log it.
+    let filled = match secrets.fill(effect) {
+        Ok(f) => f,
+        Err(why) => return Sorted::Done(failed(why)),
+    };
+    let effect = filled.as_ref().unwrap_or(effect);
     let Value::Object(m) = effect else { return Sorted::Done(failed(format!("an ask is a map like {{\"fetch\" {{..}}}}, not {effect}"))) };
     let Some(kind) = m.keys().next() else { return Sorted::Done(failed("an empty ask")) };
     match kind.as_str() {
@@ -154,40 +164,63 @@ mod tests {
     #[test]
     fn sorts() {
         let c = AppConfig { fetch: vec!["api.example.com".into()], ..AppConfig::default() };
-        assert!(matches!(sort(&json!({"fetch": {"http": "get", "url": "https://api.example.com/x"}}), &c, 1000.0, 0), Sorted::Fetch(..)));
-        let Sorted::Done(a) = sort(&json!({"fetch": {"http": "get", "url": "https://evil.com/"}}), &c, 1000.0, 0) else { panic!() };
+        assert!(matches!(sort(&json!({"fetch": {"http": "get", "url": "https://api.example.com/x"}}), &c, &Secrets::default(), 1000.0, 0), Sorted::Fetch(..)));
+        let Sorted::Done(a) = sort(&json!({"fetch": {"http": "get", "url": "https://evil.com/"}}), &c, &Secrets::default(), 1000.0, 0) else { panic!() };
         assert!(a["error"].as_str().unwrap().contains("is not in app.yaml fetch"), "{a}");
-        assert!(matches!(sort(&json!({"sleep": 5000}), &c, 100.0, 0), Sorted::Sleep(ms) if ms == 100.0));
-        assert!(matches!(sort(&json!({"kv": {"get": "a"}}), &c, 1.0, 0), Sorted::Store(_)));
-        assert!(matches!(sort(&json!({"random": {"bytes": 4}}), &c, 1.0, 0), Sorted::Random(_)));
-        assert!(matches!(sort(&json!({"channel": {"receive": 10}}), &c, 1.0, 0), Sorted::Channel(_)));
-        assert!(matches!(sort(&json!({"channel": {"receive": "soon"}}), &c, 1.0, 0), Sorted::Done(_)));
-        let Sorted::Done(h) = sort(&json!({"hash": {"text": ""}}), &c, 1.0, 0) else { panic!() };
+        assert!(matches!(sort(&json!({"sleep": 5000}), &c, &Secrets::default(), 100.0, 0), Sorted::Sleep(ms) if ms == 100.0));
+        assert!(matches!(sort(&json!({"kv": {"get": "a"}}), &c, &Secrets::default(), 1.0, 0), Sorted::Store(_)));
+        assert!(matches!(sort(&json!({"random": {"bytes": 4}}), &c, &Secrets::default(), 1.0, 0), Sorted::Random(_)));
+        assert!(matches!(sort(&json!({"channel": {"receive": 10}}), &c, &Secrets::default(), 1.0, 0), Sorted::Channel(_)));
+        assert!(matches!(sort(&json!({"channel": {"receive": "soon"}}), &c, &Secrets::default(), 1.0, 0), Sorted::Done(_)));
+        let Sorted::Done(h) = sort(&json!({"hash": {"text": ""}}), &c, &Secrets::default(), 1.0, 0) else { panic!() };
         assert_eq!(h, json!("e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"));
-        let Sorted::Done(u) = sort(&json!({"nope": 1}), &c, 1.0, 0) else { panic!() };
+        let Sorted::Done(u) = sort(&json!({"nope": 1}), &c, &Secrets::default(), 1.0, 0) else { panic!() };
         assert!(u["error"].as_str().unwrap().starts_with("unknown ask"));
 
-        let Sorted::Fetch(pub_req, _) = sort(&json!({"fetch": {"http": "get", "url": "https://api.example.com/x"}}), &c, 1000.0, 0) else { panic!() };
+        let Sorted::Fetch(pub_req, _) = sort(&json!({"fetch": {"http": "get", "url": "https://api.example.com/x"}}), &c, &Secrets::default(), 1000.0, 0) else { panic!() };
         assert!(pub_req.public_only);
         let did_cfg = AppConfig { fetch: vec!["did:web".into()], ..AppConfig::default() };
-        let Sorted::Fetch(did_req, _) = sort(&json!({"fetch": {"http": "get", "url": "https://example.org/.well-known/did.json"}}), &did_cfg, 1000.0, 0) else { panic!() };
+        let Sorted::Fetch(did_req, _) = sort(&json!({"fetch": {"http": "get", "url": "https://example.org/.well-known/did.json"}}), &did_cfg, &Secrets::default(), 1000.0, 0) else { panic!() };
         assert!(did_req.public_only);
         let star_cfg = AppConfig { fetch: vec!["*".into()], ..AppConfig::default() };
         for url in ["http://127.0.0.1:9999/x", "http://localhost/x", "http://[::1]/x", "http://169.254.169.254/latest"] {
-            let Sorted::Done(a) = sort(&json!({"fetch": {"http": "get", "url": url}}), &star_cfg, 1000.0, 0) else { panic!("{url}") };
+            let Sorted::Done(a) = sort(&json!({"fetch": {"http": "get", "url": url}}), &star_cfg, &Secrets::default(), 1000.0, 0) else { panic!("{url}") };
             assert!(a["error"].as_str().unwrap().contains("name it in app.yaml fetch"), "{a}");
         }
-        let Sorted::Fetch(star_req, _) = sort(&json!({"fetch": {"http": "get", "url": "https://api.example.com/x"}}), &star_cfg, 1000.0, 0) else { panic!() };
+        let Sorted::Fetch(star_req, _) = sort(&json!({"fetch": {"http": "get", "url": "https://api.example.com/x"}}), &star_cfg, &Secrets::default(), 1000.0, 0) else { panic!() };
         assert!(star_req.public_only);
         let local_cfg = AppConfig { fetch: vec!["127.0.0.1:9999".into()], ..AppConfig::default() };
-        let Sorted::Fetch(local_req, _) = sort(&json!({"fetch": {"http": "get", "url": "http://127.0.0.1:9999/x"}}), &local_cfg, 1000.0, 0) else { panic!() };
+        let Sorted::Fetch(local_req, _) = sort(&json!({"fetch": {"http": "get", "url": "http://127.0.0.1:9999/x"}}), &local_cfg, &Secrets::default(), 1000.0, 0) else { panic!() };
         assert!(!local_req.public_only);
+    }
+
+    #[test]
+    fn a_handle_where_a_key_goes_is_the_secret() {
+        let c = AppConfig::default();
+        let Value::Object(values) = json!({"SIGNING": "key-of-the-test"}) else { unreachable!() };
+        let s = Secrets::new(crate::secrets::TEST_NONCE, &values);
+        let handle = s.handles()["SIGNING"].clone();
+        let mac = |key: &Value| match sort(&json!({"hmac": {"key": key, "text": "hello"}}), &c, &s, 1.0, 0) {
+            Sorted::Done(a) => a,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(mac(&handle), mac(&json!("key-of-the-test")));
+        assert_ne!(mac(&handle), sort_done(&json!({"hmac": {"key": handle, "text": "hello"}}), &Secrets::default()));
+        let old = json!("gaysecret_SIGNING_ffffffffffffffffffffffffffffffff_");
+        assert!(mac(&old)["error"].as_str().unwrap().starts_with("hmac: the handle of secret SIGNING is not from this server"), "{}", mac(&old));
+        // A handle is not a key to anyone without the table: the text itself is used.
+        fn sort_done(e: &Value, s: &Secrets) -> Value {
+            match sort(e, &AppConfig::default(), s, 1.0, 0) {
+                Sorted::Done(a) => a,
+                other => panic!("{other:?}"),
+            }
+        }
     }
 
     #[test]
     fn a_multipart_fetch_sends_stored_files() {
         let c = AppConfig { fetch: vec!["h.dev".into()], ..AppConfig::default() };
-        let ask = |m: Value| sort(&json!({"fetch": {"http": "post", "url": "https://h.dev/x", "multipart": m}}), &c, 1000.0, 0);
+        let ask = |m: Value| sort(&json!({"fetch": {"http": "post", "url": "https://h.dev/x", "multipart": m}}), &c, &Secrets::default(), 1000.0, 0);
         let Sorted::Fetch(r, files) = ask(json!({"a": "1", "f": [{"blob": "k/a.png"}, {"blob": "k/b", "name": "b.txt", "type": "text/plain"}]})) else { panic!() };
         assert_eq!(files, ["k/a.png", "k/b"]);
         assert_eq!(sent_file(&files, "blob-1"), Some("k/b"));
@@ -198,7 +231,7 @@ mod tests {
             let Sorted::Done(a) = ask(bad) else { panic!() };
             assert!(a["error"].as_str().unwrap().contains(why), "{a}");
         }
-        let Sorted::Done(a) = sort(&json!({"fetch": {"http": "put", "url": "https://h.dev/x", "file": "file-0"}}), &c, 1000.0, 0) else { panic!() };
+        let Sorted::Done(a) = sort(&json!({"fetch": {"http": "put", "url": "https://h.dev/x", "file": "file-0"}}), &c, &Secrets::default(), 1000.0, 0) else { panic!() };
         assert!(a["error"].as_str().unwrap().contains("as a field of"), "{a}");
     }
 }
