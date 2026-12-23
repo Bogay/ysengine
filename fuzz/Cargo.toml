@@ -393,6 +393,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "dev-vars"
+path = "fuzz_targets/dev-vars.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "server-multipart"
 path = "fuzz_targets/server-multipart.rs"
 test = false

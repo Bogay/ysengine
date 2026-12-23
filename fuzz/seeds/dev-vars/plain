@@ -1,0 +1,4 @@
+# an app's settings
+MODE=demo   # the mode
+export TOKEN = abc
+EMPTY=

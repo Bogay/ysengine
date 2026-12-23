@@ -16,6 +16,7 @@
 //! - [`code`]: the app's code as the engine's lint, completion and
 //!   go-to-definition see it (`gay-server lint`, `gay lsp`, the editor).
 
+pub use gay_formats::dev_vars;
 pub use gay_formats::load;
 /// The fetch ask's checks and answers, as the engine's http effect has them
 /// (crates/gay-http; natively it sends with ureq too). It decodes no

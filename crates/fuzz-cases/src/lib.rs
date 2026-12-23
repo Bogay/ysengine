@@ -212,6 +212,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
         }
         InputKind::ServerRequest => server_request(data)?,
         InputKind::ServerCookies => server_cookies(data)?,
+        InputKind::DevVars => dev_vars(data)?,
         InputKind::ServerMultipart => server_multipart(data)?,
         InputKind::ServerRange => server_range(data)?,
         InputKind::PasswordHash => password_hash(data)?,
@@ -558,6 +559,8 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Schema => vec![],
         InputKind::TlsPem => glob(&["crates/gay-server/tests/tls"], &["pem"]),
         InputKind::ServerBundle => vec![],
+        // fuzz/seeds/dev-vars/: the repo keeps no .dev.vars.
+        InputKind::DevVars => vec![],
         InputKind::ScriptTest => glob(&["crates/gay-server-core/tests/scripts"], &["yaml"]),
     });
     out
@@ -665,6 +668,24 @@ fn server_request(data: &[u8]) -> Result<(), Finding> {
     let path = req["path"].as_str().unwrap_or("/");
     for m in ["GET", "POST", "HEAD"] {
         let _ = router::find(&table, m, path);
+    }
+    Ok(())
+}
+
+/// A `.dev.vars` file: every name read is a good one and set once, and
+/// written back the file reads the same.
+fn dev_vars(data: &[u8]) -> Result<(), Finding> {
+    use gay_formats::dev_vars::{dev_var_name_ok, DevVars};
+    let Ok(text) = std::str::from_utf8(data) else { return Ok(()) };
+    let Ok(vars) = load::<DevVars>(text) else { return Ok(()) };
+    for (i, (n, _)) in vars.0.iter().enumerate() {
+        if !dev_var_name_ok(n) || vars.0[..i].iter().any(|(m, _)| m == n) {
+            return Err(Finding(format!("a bad name or one set twice: {n:?}")));
+        }
+    }
+    let back = load::<DevVars>(&vars.write()).map_err(|e| Finding(format!("written back, it fails to read: {}", e.0)))?;
+    if back != vars {
+        return Err(Finding(format!(".dev.vars read back differently: {vars:?} then {back:?}")));
     }
     Ok(())
 }

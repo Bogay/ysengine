@@ -1,0 +1,6 @@
+KEY='as it is, # and all'
+PEM="-----BEGIN-----\nabc\n-----END-----\n"
+TICK=`one
+two`
+LONG="over
+lines \"quoted\" \\"  # done

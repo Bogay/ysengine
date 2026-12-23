@@ -1239,6 +1239,48 @@ value, and the log says so. A value from the environment changes only when the s
 restarts. On Workers the values are the Worker's variables and secrets
 ([On Cloudflare Workers](#on-cloudflare-workers)).
 
+#### While you develop: `.dev.vars`
+
+`gay-server dev` also reads the app's `.dev.vars`, the file `wrangler dev` reads for a Worker, so
+one file serves both. A name the environment doesn't set takes its value from there.
+`gay-server run` never reads it. Keep it out of git; `gay-server build` leaves it out of what it
+builds.
+
+```text
+# my-api/.dev.vars
+MODE=demo                       # to the end of the line, trimmed
+API_KEY='as it is, # and all'
+SIGNING_KEY="-----BEGIN PRIVATE KEY-----\nMIG...\n-----END PRIVATE KEY-----\n"
+```
+
+A value is plain text to the end of its line (a `#` after a space starts a comment), or quoted
+with `'`, `` ` `` or `"`, and a quoted one may run over lines. Inside `"`, `\n`, `\r`, `\t`,
+`\"` and `\\` are read as the characters they name. A line may start with `export`. A line that
+is none of these, or a name set twice, stops the server with the line's number.
+
+#### Behind a proxy that adds the credential
+
+Some sandboxes keep the real credential outside: the process gets a placeholder, and a proxy on
+the way out puts the real value into each request to the host it belongs to. gay-server needs
+nothing special for this. List the name under `secrets:` with that host, give the server the
+placeholder as the value, and let it send requests through the proxy with the usual variables:
+
+```bash
+HTTPS_PROXY=http://127.0.0.1:8080 SSL_CERT_FILE=/path/to/the-proxy-ca.pem \
+  GH_TOKEN=placeholder gay-server run my-api
+```
+
+The app sends the handle, the server fills in the placeholder, and the proxy swaps it for the
+credential. A proxy that reads HTTPS this way signs with its own certificate, which
+`SSL_CERT_FILE` names. This was tried in a Claude Code cloud session, whose proxy adds the GitHub
+token to requests for `api.github.com`.
+
+- A secret the server uses itself never passes the proxy: an `hmac-sha256`, `sign-jwt` or `jwt`
+  key, `same-secret`, and a bucket's secret for `upload-url` need the real value inside.
+- The server scrubs the placeholder from answers and logs, as that is the value it knows. Keeping
+  the real one out of an answer is the proxy's work.
+
+
 ### Scaling out
 
 One `gay-server` runs on one machine and uses all its cores (`isolates`). Its database is a SQLite
