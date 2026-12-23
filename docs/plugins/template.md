@@ -52,6 +52,7 @@ template is a plain map, so it can go in a game's state.
 | `"escape"` | `fn(text)` that every `{{ value }}` goes through. By default nothing is escaped, since a template can make any kind of text. For HTML, pass an HTML escaper, such as the [html](html.md) package's `html-escape` (its `html-render` passes it for you) |
 | `"partials"` | `{name template}` for `{{> name}}` and `{{#extends name}}` |
 | `"filters"` | `{name fn(value & args)}`, added to the built-in filters |
+| `"functions"` | `{name fn(args body)}` for [`{{#call name}}`](#calling-a-function) |
 | `"strict"` | `true`: a value that isn't there is an error instead of `""` |
 
 ## Tags
@@ -69,6 +70,8 @@ template is a plain map, so it can go in a game's state.
 {{> name}}  {{> name ctx}}  {{> name k=v k2="text"}}
 {{#extends name}} {{#block b}} .. {{/block}} {{/extends}}
 {{#block b}} default {{/block}}
+{{#call name k=v}} body {{/call}}
+{{#arg k}} text {{/arg}}     {{#arg k expr}}{{/arg}}     inside {{#call}}
 ```
 
 ### Values
@@ -99,7 +102,7 @@ blocks too: `{{#if kind | eq "post"}}`.
 Add your own with `"filters"`:
 
 ```yaml
-opts =: {"filters" {"money" \(str("$" fmt-fixed(_ 2)))}}
+opts =: hash-map("filters" hash-map("money" \(str("$" fmt-fixed(_ 2)))))
 template-render("{{price | money}}" {"price" 3.5} opts)      # "$3.50"
 ```
 
@@ -156,6 +159,23 @@ if header(req "hx-request"):
   html: template-render-block(views.books "list" data opts)
   html: template-render(views.books data opts)
 ```
+
+### Calling a function
+
+`{{#call name}}` puts in the text that a function from `"functions"` returns. The function gets a map
+of arguments and the text its body makes:
+
+```yaml
+defn shout(args body): str(body clojure::string/join(repeat(args.n "!")))
+opts =: hash-map("functions" hash-map("shout" shout))
+template-render("{{#call shout n=3}}Hi {{name}}{{/call}}" {"name" "Ann"} opts)     # "Hi Ann!!!"
+```
+
+Arguments are `k=v` values, as for a partial. `{{#arg k}}Hi {{name}}{{/arg}}` directly inside the call
+gives one as text, and `{{#arg k name | upper}}{{/arg}}` one as an expression with filters. The body's
+values are escaped as usual, but the arguments and the text the function returns are not, so a
+function that makes HTML escapes its arguments itself. The [html](html.md) package's
+components do that.
 
 ### Lines and blank space
 

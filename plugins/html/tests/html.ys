@@ -40,6 +40,24 @@ list =::
         - else:
           - li.empty: 'No books for "{{q}}"'
 
+defn panel(props children)::
+  section.panel:
+  - '&': ! hash-map("class" props.class "id" props.id)
+  - h2:: props.title
+  - .body:: children || "Empty"
+
+defn badge(props _): hash-map("b" str(props.post.title ":" (props.post.n + 1)))
+defn outer(props children): hash-map("+panel(title=In)" vector(children "!"))
+defn looped(props _): hash-map("+looped" nil)
+
+defn on?(props _): str(pr-str(props.a) pr-str(props.b))
+
+defn styled(props children)::
+- style: {raw: 'p > b {margin:0}'}
+- p:: vector(props.title children)
+
+comps =: hash-map("components" hash-map("panel" panel "badge" badge "outer" outer "looped" looped "on" on? "shadow" html-shadow("x-card.wide" styled)))
+
 =>: check(
   expect("an element" html-string({"p" "Hi"}) "<p>Hi</p>")
   expect("classes and an id" html-string({"p.a.b#x" "Hi"}) "<p id=\"x\" class=\"a b\">Hi</p>")
@@ -87,4 +105,26 @@ list =::
   expect("own escape" html-render({"p" "{{x}}"} {"x" "<"} {"escape" identity}) "<p><</p>")
   expect("parse once" html-render(html-parse(card "card") {"title" "1"}) "<article class=\"card\"><h2>1</h2><p></p></article>")
   fails("a stray else" \(html-template([{"p" "x"} {"else" "y"}])) "\"else\" comes after no if, unless, each or with")
-  fails("else if after each" \(html-template([{"each x in y" "x"} {"else if z" "y"}])) "\"else if z\" only goes after if or unless"))
+  fails("else if after each" \(html-template([{"each x in y" "x"} {"else if z" "y"}])) "\"else if z\" only goes after if or unless")
+  expect("a component" html-string({"+panel(title=\"A & B\")" [{"p" "<x>"} "y"]} comps) "<section class=\"panel\"><h2>A &amp; B</h2><div class=\"body\"><p>&lt;x&gt;</p>y</div></section>")
+  expect("a component without children" html-string({"+panel(title=A)" nil} comps) "<section class=\"panel\"><h2>A</h2><div class=\"body\">Empty</div></section>")
+  expect("a component's class and id are props" html-string({"+panel.a.b#x" [{"&" {"class" "c" "title" "T"}}]} comps) "<section id=\"x\" class=\"panel a b c\"><h2>T</h2><div class=\"body\">Empty</div></section>")
+  expect("props of any kind with &" html-string({"+badge" [{"&" {"post" {"title" "<" "n" 1}}}]} comps) "<b>&lt;:2</b>")
+  expect("a component in a component" html-string({"+outer" {"i" "x"}} comps) "<section class=\"panel\"><h2>In</h2><div class=\"body\"><i>x</i>!</div></section>")
+  expect("a component in a template" html-render({"each p in posts" {"+panel(title=\"No. {{p.n}}, {{p.title}}\")" {"p" "{{p.title}} {{who}}"}}} {"who" "&" "posts" [{"n" 1 "title" "<b>"}]} comps) "<section class=\"panel\"><h2>No. 1, &lt;b&gt;</h2><div class=\"body\"><p>&lt;b&gt; &amp;</p></div></section>")
+  expect("one tag passes the value itself" html-render({"each p in posts" {"+badge(post={{p}})" nil}} {"posts" [{"n" 1 "title" "a"}]} comps) "<b>a:2</b>")
+  expect("a prop with a filter" html-render({"+panel(title=\"{{t | upper}}\")" nil} {"t" "a"} comps) "<section class=\"panel\"><h2>A</h2><div class=\"body\">Empty</div></section>")
+  expect("data is never a template" html-render({"+panel(title={{t}})" "{{t}}"} {"t" "{{x}}" "x" "no"} comps) "<section class=\"panel\"><h2>{{x}}</h2><div class=\"body\">{{x}}</div></section>")
+  expect("bare and ?= props" html-render({"+on(a b?=x)" nil} {"x" 3} comps) "truetrue")
+  expect("a false ?= prop" html-render({"+on(b?=x)" nil} {} comps) "nilfalse")
+  expect("numbers in & in a template" html-render({"+on" [{"&" {"a" 2 "b" nil}}]} {} comps) "2nil")
+  expect("a component in a partial, parsed once" html-render({"include x" nil} {"t" "A"} merge(comps {"partials" html-parse-all({"x" {"+outer" "{{t}}"}})})) "<section class=\"panel\"><h2>In</h2><div class=\"body\">A!</div></section>")
+  expect("a block inside a component alone" html-render-block({"+panel" {"block items" {"i" "{{t}}"}}} "items" {"t" "A"} comps) "<i>A</i>")
+  expect("a shadow root" html-string({"+shadow#a.b(title=T data-n=1 slot=s)" {"i" "x"}} comps) "<x-card id=\"a\" class=\"wide b\" data-n=\"1\" slot=\"s\"><template shadowrootmode=\"open\"><style>p > b {margin:0}</style><p>T<slot></slot></p></template><i>x</i></x-card>")
+  expect("a shadow root in a template, without children" html-render({"+shadow(title={{t}})" nil} {"t" "<"} comps) "<x-card class=\"wide\"><template shadowrootmode=\"open\"><style>p > b {margin:0}</style><p>&lt;</p></template></x-card>")
+  expect("a closed shadow root" html-string({"+c" nil} {"components" {"c" html-shadow("div" fn([_ _] "x") "closed")}}) "<div><template shadowrootmode=\"closed\">x</template></div>")
+  fails("an unknown component" \(html-string({"+nope" nil} comps)) "no component \"nope\"; components are badge, looped, on, outer, panel, shadow")
+  fails("a component's name" \(html-string({"+.a" nil} comps)) "\"+.a\" wants a component's name after +")
+  fails("a component that uses itself" \(html-string({"+looped" nil} comps)) "components nest more than 64 deep (looped uses itself?)")
+  fails("?= props need a template" \(html-string({"+on(a?=x)" nil} comps)) "\"a?=\" needs a template (html-render), not html-string")
+  fails("a list prop in a template" \(html-render({"+on" [{"&" {"a" [1]}}]} {} comps)) "prop \"a\" is a list or a map; in a template, pass it in the data and write a={{name}}"))
