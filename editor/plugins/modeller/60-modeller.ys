@@ -23,7 +23,7 @@ MT-DIR =: "models"
 MT-MESH =: "ed-model"
 MT-STEP =: 0.25
 MT-HISTORY =: 50
-MT-MODES =: vector(vector("face" "Face") vector("point" "Point") vector("draw" "Draw") vector("cut" "Cut"))
+MT-MODES =: vector(vector("face" "Face") vector("point" "Point") vector("draw" "Draw") vector("cut" "Cut") vector("paint" "Paint"))
 MT-FACE-OPS =: vector(vector("delete" "Delete") vector("flip" "Flip") vector("double" "Double") vector("fill" "Fill"))
 MT-NEAR =: 10          # pixels: how near a point the mouse snaps to it
 MT-AXES =: vector(vector("x-" [-1 0 0]) vector("x+" [1 0 0]) vector("y-" [0 -1 0]) vector("y+" [0 1 0]) vector("z-" [0 0 -1]) vector("z+" [0 0 1]))
@@ -139,7 +139,8 @@ defn mt-game-image(mats k):
 defn mt-shown(model):
   mats =: get(model "materials" {})
   named =: reduce(mt-game-image mats keys(mats))
-  =>: assoc(model "name" MT-MESH "materials" named)
+  shown =: assoc(model "name" MT-MESH "materials" named)
+  =>: if(model-paint?(model) assoc-in(shown ["paint" "image"] MT-PAINT) shown)
 
 defn mt-scene(st r):
   m =: mt-shown(get(st "model"))
@@ -150,14 +151,15 @@ defn mt-scene(st r):
 # materials and the models, as mt-panel-fields lays them out.
 defn mt-panel-h(st):
   mats =: count(mt-mat-names(get(st "model")))
-  rows =: if((get(st "mode") == "draw") 72 0) + (mats * 32) + if((mats > 0) 106 0)
+  rows =: if((get(st "mode") == "draw") 72 0) + if((get(st "mode") == "paint") 96 0) + (mats * 32) + if((mats > 0) 106 0)
   =>: 358 + rows + (count(get(st "names" [])) * 32)
 
 defn ed-modeller-panel(ui s r):
   st =: mt-state(s)
   v =: mt-rect(s)
   ui =: ui-draw(ui hash-map("rect" v "color" "#14161f"))
-  ui =: if(get(st "model") reduce(ui-draw ui concat(vector(mt-scene(st v)) mt-dots(st v) mt-outline(st v) mt-draw-lines(st v) mt-cut-lines(st v))) ui)
+  ui =: if(get(st "model") reduce(ui-draw ui mt-paint-canvases(st)) ui)
+  ui =: if(get(st "model") reduce(ui-draw ui concat(vector(mt-scene(st v)) mt-dots(st v) mt-outline(st v) mt-draw-lines(st v) mt-cut-lines(st v) mt-paint-lines(st v))) ui)
   ui =: ui-panel(ui "mt-panel" r "Model")
   ui =: ui-scroll-begin(ui "mt-scroll" ui-inset(ui-body(ui "mt-panel") 10) get(st "scroll" [0 0]) {"content" mt-panel-h(st)})
   =>: ui-scroll-end(mt-panel-fields(ui st vector(0 0 (get(ui-body(ui "mt-scroll") 2) - 2) mt-panel-h(st))))
@@ -176,7 +178,8 @@ defn mt-panel-fields(ui st b):
   third =: (w - 16) / 3
   mode =: get(st "mode" "face")
   quarter =: (w - 24) / 4
-  ui =: reduce(\(ui-button(_1 str("mt-mode-" first(nth(MT-MODES _2))) vector((x + (_2 * (quarter + 8))) y quarter 28) if((first(nth(MT-MODES _2)) == mode) str("[" second(nth(MT-MODES _2)) "]") second(nth(MT-MODES _2))))) ui range(4))
+  fifth =: (w - 24) / 5
+  ui =: reduce(\(ui-button(_1 str("mt-mode-" first(nth(MT-MODES _2))) vector((x + (_2 * (fifth + 6))) y fifth 28) if((first(nth(MT-MODES _2)) == mode) str("[" second(nth(MT-MODES _2)) "]") second(nth(MT-MODES _2))))) ui range(count(MT-MODES)))
   y =: y + 38
   shape =: get(st "shape" "rect")
   ui =: if((mode == "draw")
@@ -188,6 +191,9 @@ defn mt-panel-fields(ui st b):
           reduce(\(ui-button(_1 str("mt-how-" first(nth(MT-HOWS _2))) vector((x + (_2 * (third + 8))) y third 28) if((first(nth(MT-HOWS _2)) == how) str("[" second(nth(MT-HOWS _2)) "]") second(nth(MT-HOWS _2))))) ui range(3))
           ui)
   y =: if((mode == "draw") (y + 38) y)
+  pp =: if((mode == "paint") mt-paint-panel(ui st x y w) vector(ui y))
+  ui =: pp.0
+  y =: pp.1
   bw =: (w - 40) / 6
   ui =: reduce(\(ui-button(_1 str("mt-move-" first(nth(MT-AXES _2))) vector((x + (_2 * (bw + 8))) y bw 28) first(nth(MT-AXES _2)))) ui range(6))
   y =: y + 38
@@ -318,6 +324,7 @@ defn ed-modeller-view-input(s ui r in):
       vector(mt-set(s assoc(st "dist" max(1.5 min(60 (get(st "dist" 8) * if((wheel > 0) 0.9 1.1)))))) [])
     (get(st "mode") == "draw"): vector(mt-set(s mt-draw-input(st v m in over)) [])
     (get(st "mode") == "cut"): vector(mt-set(s mt-cut-input(st v m in over)) [])
+    (get(st "mode") == "paint"): vector(mt-set(s mt-paint-input(st v m in over)) [])
     (over && get(mouse "pressed")):
       sel =: mt-pick(st v m)
       picked =: assoc(st "sel" sel)
@@ -345,8 +352,11 @@ defn ed-modeller-ticking?(s):
   st =: mt-state(s)
   =>: boolean((s.mode != "play") && (get(st "fresh") || (get(st "model") != get(st "made"))))
 
-defn mt-save-fx(model):
-  =>: vec(concat(vector(model-save("mt-save" model)) model-bake("mt-bake" model)))
+# model is the model as written: named, with its paint's places (mt-paint-stamp).
+defn mt-save-fx(st model):
+  =>: vec(concat(vector(model-save("mt-save" model)) model-bake("mt-bake" model) mt-paint-write(st model)))
+
+defn mt-saved-model(st): mt-paint-stamp(st assoc(get(st "model") "name" mt-clean-name(get(st "name"))))
 
 defn ed-modeller-edits(s ui in lay):
   st =: mt-state(s)
@@ -358,6 +368,9 @@ defn ed-modeller-edits(s ui in lay):
   st =: if(fs-answer(in "mt-img") assoc(st "images" mt-images((fs-entries(in "mt-img") || []))) st)
   st =: if(ui-changed?(ui "mt-scroll") assoc(st "scroll" ui-value(ui "mt-scroll" [0 0])) st)
   mat =: mt-mat-edits(st ui)
+  st =: if((fs-ok?(in "mt-paint") && get(st "psaving")) mt-paint-written(st) st)
+  st =: if(fs-error(in "mt-paint") merge(dissoc(st "psaving") hash-map("msg" str("paint not saved - " fs-error(in "mt-paint")))) st)
+  brush =: mt-paint-edits(st ui)
   open =: first(filter(\(ui-clicked?(ui str("mt-open:" _))) get(st "names" [])))
   opened =: fs-data(in "mt-open")
   read =: fs-answer(in "mt-open") && not(fs-error(in "mt-open"))
@@ -368,17 +381,18 @@ defn ed-modeller-edits(s ui in lay):
   r =: cond(
     not(get(st "listed")) vector(assoc(st "listed" true) vector(fs-list("mt-ls" MT-DIR) fs-list("mt-img" "assets")))
     mat vector(mat [])
+    brush vector(brush [])
     ui-clicked?(ui "mt-new")
-      vector(merge(mt-edit(st mt-new(mt-free-name(st)) nil) hash-map("name" mt-free-name(st) "auto" true "sel" nil "msg" nil)) [])
+      vector(merge(mt-paint-forget(mt-edit(st mt-new(mt-free-name(st)) nil) nil nil) hash-map("name" mt-free-name(st) "auto" true "sel" nil "msg" nil)) [])
     open vector(assoc(st "opening" open) vector(model-read("mt-open" open)))
     (read && get(st "opening") && model-data-problem(opened))
       vector(merge(dissoc(st "opening") hash-map("msg" str("not opened - " model-data-problem(opened)))) [])
     (read && get(st "opening"))
-      vector(merge(mt-edit(dissoc(st "opening") assoc(opened "name" get(st "opening")) nil) hash-map("name" get(st "opening") "auto" false "sel" nil "msg" nil)) [])
+      vector(merge(mt-paint-forget(mt-edit(dissoc(st "opening") assoc(opened "name" get(st "opening")) nil) get(st "opening") opened) hash-map("name" get(st "opening") "auto" false "sel" nil "msg" nil)) [])
     fs-error(in "mt-open") vector(merge(dissoc(st "opening") hash-map("msg" str("not opened - " fs-error(in "mt-open")))) [])
     ui-clicked?(ui "mt-save")
-      vector(merge(mt-renamed(st mt-clean-name(get(st "name"))) hash-map("auto" false "msg" "saving..."))
-             mt-save-fx(assoc(get(st "model") "name" mt-clean-name(get(st "name")))))
+      vector(merge(mt-paint-saving(mt-renamed(st mt-clean-name(get(st "name"))) mt-saved-model(st)) hash-map("auto" false "msg" "saving..."))
+             mt-save-fx(st mt-saved-model(st)))
     fs-ok?(in "mt-save") vector(assoc(st "msg" str("saved " get(st "name"))) vector(fs-list("mt-ls" MT-DIR)))
     fs-error(in "mt-save") vector(assoc(st "msg" str("not saved - " fs-error(in "mt-save"))) [])
     mode vector(merge(dissoc(st "draw" "cut" "hover") hash-map("mode" first(mode) "sel" nil "msg" nil)) [])
@@ -394,7 +408,7 @@ defn ed-modeller-edits(s ui in lay):
     ui-clicked?(ui "mt-double") vector(mt-double(st) [])
     true vector(st []))
   made =: mt-remake(r.0)
-  =>: vector(mt-set(s made.0) vec(concat(r.1 made.1)))
+  =>: vector(mt-set(s mt-paint-fresh(made.0)) vec(concat(r.1 made.1)))
 
 # The pick, when the model still has that face or point.
 defn mt-kept-sel(model sel):
@@ -406,6 +420,10 @@ defn mt-kept-sel(model sel):
 # opened from the list brings back the name of the one before it too.
 defn ed-modeller-take-back(s redo):
   st =: mt-state(s)
+  stroke =: when((get(st "mode") == "paint") mt-paint-take-back(st redo))
+  =>: if(stroke mt-set(s stroke) mt-model-take-back(s st redo))
+
+defn mt-model-take-back(s st redo):
   from =: get(st if(redo "redo" "undo") [])
   when (seq(from) && get(st "model")):
     to =: if(redo "undo" "redo")

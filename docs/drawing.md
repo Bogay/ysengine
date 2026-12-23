@@ -90,6 +90,8 @@ sprite, as a tilemap's sheet and on a turning cube.
 - Over a clear background, soft edges (smooth text, `filter: linear` sprites) come out a little
   darker where they are partly clear; give it a `background` when that shows.
 - In a hosted game's `viewport`, canvas names are the hosted game's own, as asset names are.
+  A hosting game's canvas draws a hosted game's images by their `host-asset` names
+  (`"sprite" host-asset("game" "paint")`), as its other commands do.
 - A canvas is a picture made from its own `draw` list at a fixed `size`. For a screen-sized view of
   the scene (a portal, a mirror, a second camera), draw a group [into an
   image](#draw-a-group-into-an-image) instead: it is the screen's size and uses the 3D camera given

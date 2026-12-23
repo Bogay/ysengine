@@ -285,6 +285,7 @@ defn model-data-problem(model):
       (not (and (map? model) (sequential? (get model "solids")))) "not a model, which needs solids, a list"
       (not (or (nil? (get model "materials")) (and (map? (get model "materials")) (every? (fn [m] (or (nil? m) (map? m))) (vals (get model "materials"))))))
       "materials wants a map of a name to its texture and size"
+      (not (or (nil? (get model "paint")) (map? (get model "paint")))) "paint wants a map, as {\"density\" 32}"
       :else (first (keep-indexed solid-problem (get model "solids")))))
 
 # What is wrong with a model: a list of sentences, empty when every face is
@@ -334,7 +335,8 @@ defn model-impl-smooth(solid normals):
 defn model-impl-round(x): (clojure::math/round((x * 1000000.0)) / 1000000.0)
 
 # One face's corners and triangles added to a mesh being built.
-defn model-impl-add-face(acc solid face n smooth size flip):
+# uv-of gives a point's [u v]; lift moves the corners that far off the face.
+defn model-impl-add-face(acc solid face n smooth uv-of lift flip):
   =>: (let [pts (get solid "points")
             tris (model-face-triangles solid face)
             ids (vec (distinct (apply concat tris)))
@@ -346,9 +348,12 @@ defn model-impl-add-face(acc solid face n smooth size flip):
                            l (when s (model-impl-len s))]
                        (v3-scale (if (and l (> l 1.0e-9)) (v3-scale s (/ 1 l)) n) sign)))]
     (hash-map
-      "positions" (into (get acc "positions") (mapcat (fn [i] (nth pts i)) ids))
+      "positions" (into (get acc "positions")
+                        (if (zero? lift)
+                          (mapcat (fn [i] (nth pts i)) ids)
+                          (mapcat (fn [i] (mapv model-impl-round (v3-add (nth pts i) (v3-scale n (* sign lift))))) ids)))
       "normals" (into (get acc "normals") (mapcat (fn [i] (mapv model-impl-round (normal i))) ids))
-      "uvs" (into (get acc "uvs") (mapcat (fn [i] (mapv model-impl-round (model-impl-uv n (nth pts i) size))) ids))
+      "uvs" (into (get acc "uvs") (mapcat (fn [i] (mapv model-impl-round (uv-of (nth pts i)))) ids))
       "indices" (into (get acc "indices")
                       (mapcat (fn [t] (let [a (+ base (get at (t 0))) b (+ base (get at (t 1))) c (+ base (get at (t 2)))]
                                         (if flip [a c b] [a b c])))
@@ -367,8 +372,9 @@ defn model-impl-add-solid(acc solid material size pick):
                   (and (== pick "single") (get face "double"))
                   (and (== pick "double") (not (get face "double"))))
             acc2
-            (let [front (model-impl-add-face acc2 solid face n smooth size false)]
-              (if (and (== pick "all") (get face "double")) (model-impl-add-face front solid face n smooth size true) front)))))
+            (let [uv-of (fn [p] (model-impl-uv n p size))
+                  front (model-impl-add-face acc2 solid face n smooth uv-of 0 false)]
+              (if (and (== pick "all") (get face "double")) (model-impl-add-face front solid face n smooth uv-of 0 true) front)))))
       acc (range (count faces))))
 
 defn model-impl-mesh(model material pick):
@@ -391,12 +397,13 @@ defn model-impl-line(tag xs): str(tag " " clojure::string/join(" " xs) "\n")
 
 # One material's mesh as the text of an OBJ file: triangles only, with a
 # normal and a uv at every corner.
-defn model-obj(model material):
-  =>: (let [m (model-mesh model material)
-            n (quot (count (get m "positions")) 3)
+defn model-obj(model material): model-impl-obj(model-mesh-name(model material) model-mesh(model material))
+
+defn model-impl-obj(name m):
+  =>: (let [n (quot (count (get m "positions")) 3)
             p (get m "positions") nn (get m "normals") uv (get m "uvs") idx (get m "indices")
             corner (fn [i] (str (inc i) "/" (inc i) "/" (inc i)))]
-    (str "# " (model-mesh-name model material) ", baked by the model plugin\n"
+    (str "# " name ", baked by the model plugin\n"
          (apply str (map (fn [i] (model-impl-line "v" [(nth p (* 3 i)) (nth p (+ 1 (* 3 i))) (nth p (+ 2 (* 3 i)))])) (range n)))
          (apply str (map (fn [i] (model-impl-line "vt" [(nth uv (* 2 i)) (- 1 (nth uv (+ 1 (* 2 i))))])) (range n)))
          (apply str (map (fn [i] (model-impl-line "vn" [(nth nn (* 3 i)) (nth nn (+ 1 (* 3 i))) (nth nn (+ 2 (* 3 i)))])) (range n)))
@@ -404,29 +411,38 @@ defn model-obj(model material):
 
 # The effects that write a model's meshes, one OBJ file a material, into dir
 # (default "assets"; "user://" in a game outside the editor): answers arrive
-# under id/material.
+# under id/material. A model with a paint layer gets its paint mesh too,
+# under id/paint (20-model-paint.ys).
 defn model-bake:
   (id model): model-bake(id model "assets")
   (id model dir):
-    =>: (mapv (fn [mat] (fs-write-text (str id "/" mat) (str dir (if (clojure::string/ends-with? dir "/") "" "/") (model-mesh-name model mat) ".obj") (model-obj model mat)))
-              (model-materials model))
+    =>: (let [at (fn [name] (str dir (if (clojure::string/ends-with? dir "/") "" "/") name ".obj"))
+              mats (mapv (fn [mat] (fs-write-text (str id "/" mat) (at (model-mesh-name model mat)) (model-obj model mat)))
+                         (model-materials model))]
+      (if (model-paint? model)
+        (conj mats (fs-write-text (str id "/paint") (at (model-paint-name model)) (model-impl-obj (model-paint-name model) (model-paint-mesh model))))
+        mats))
 
 # The effects that make a model's meshes in memory instead (a game that isn't hosted).
 defn model-make(model):
-  =>: (mapv (fn [mat] (assoc (model-mesh model mat) "mesh-make" (model-mesh-name model mat))) (model-materials model))
+  =>: (let [mats (mapv (fn [mat] (assoc (model-mesh model mat) "mesh-make" (model-mesh-name model mat))) (model-materials model))]
+    (if (model-paint? model) (conj mats (assoc (model-paint-mesh model) "mesh-make" (model-paint-name model))) mats))
 
 # The draw commands for a model, one mesh a material with its image repeating:
 # opts (pos, rot, scale, color, id ...) go on every one.
 defn model-draw:
   (model): model-draw(model {})
   (model opts):
-    =>: (mapv
-      (fn [mat]
-        (let [tex (get-in model ["materials" mat "texture"])]
-          (merge (hash-map "mesh" (model-mesh-name model mat) "cull" "back")
-                 (if tex (hash-map "texture" tex "repeat" true) {})
-                 opts)))
-      (model-materials model))
+    =>: (let [mats (mapv
+                     (fn [mat]
+                       (let [tex (get-in model ["materials" mat "texture"])]
+                         (merge (hash-map "mesh" (model-mesh-name model mat) "cull" "back")
+                                (if tex (hash-map "texture" tex "repeat" true) {})
+                                opts)))
+                     (model-materials model))]
+      (if (model-paint? model)
+        (conj mats (merge (hash-map "mesh" (model-paint-name model) "texture" (get-in model ["paint" "image"] (model-paint-name model)) "cull" "back") opts))
+        mats))
 
 # ---- picking and editing ----
 

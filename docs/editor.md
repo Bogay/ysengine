@@ -870,6 +870,16 @@ comes closer and goes away.
   the cut runs. The faces across those edges get the new points too, so the solid stays closed.
   Escape drops the first click. A face with a hole is not cut. Pulling one of the two pieces then
   makes a step or a ramp.
+- **Paint** paints on the model: stains, signs and colour over its materials, on the model's
+  [paint layer](plugins/model.md#painting-a-model). Pick a colour and a size (the brush's radius
+  in units) and drag over the model. The brush is a ball, so a stroke near an edge runs on round
+  the corner onto the next face of the same solid, and never onto a face that looks the other
+  way. **Erase** rubs paint out, saved paint too. Undo and redo take one stroke back at a time
+  while **Paint** is picked. **Save** writes the paint to `assets/<name>.paint.png` beside the
+  meshes; the game draws it with `model-draw(model)`. The first stroke gives the model its paint
+  layer, at 32 pixels a unit. Paint stays with its face when other faces change; a face whose
+  outline or place changes after its paint was saved loses that paint, so model first and paint
+  after. Strokes made since the last save move with the model.
 - **Face** and **Point** choose what a click picks: the face under the mouse (only one that faces
   the camera, the nearest first) or the point nearest it. The pick is outlined in yellow.
 - **Dragging a face** pushes and pulls it along its normal; **dragging a point** moves it level,
@@ -1440,6 +1450,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: model-tidy, solid: 0}` | make faces in one plane one and drop needless points, as **Tidy** does; without `solid`, in every solid |
 | `{cmd: model-material, name: brick, texture: bricks, size: 2}` | add a material or change its image (`assets/bricks.png`) and size, as the **Materials** fields do; `remove: true` takes away one no face has |
 | `{cmd: model-assign, material: brick, solid: 0, face: 4}` | give a face a material, as **To face** does; without `face`, every face of the solid, as **To solid** does. A material the model lacks is added |
+| `{cmd: model-paint, face: 4, points: [[0, 2, 0], [0.5, 2, 0.5]], color: '#c62828', size: 0.2}` | paint a stroke through points of a face, as dragging the brush in **Paint** does; `erase: true` rubs out. `model-save` then writes the image too, which needs the renderer: take a `shot` first in a run without a window |
 | `{cmd: model-save}` | write `models/<name>.yaml` and the meshes in `assets/`, as **Save** does (replies once the model's file is written, with `path`) |
 | `{cmd: path-add, id: patrol, at: [120, 40]}` | add a node to an entity's path (the Path tool's click), at the end or before `index`; `at` is a world point, `local` one in the entity's own space; `in` and `out` are handles (`[dx, dy]`, local). An entity without a path gets one. `{cmd: path-move, id, node: 1, at: [130, 40]}` moves node 1 (counted from 0) or changes its `in`/`out`, `{cmd: path-remove, id, node}` removes it, `{cmd: path-close, id, closed: true}` closes the path (3 nodes or more). Each replies the entity, its `path` and `length` in the world, and selects the node, so a `shot` after shows its handles. See [Path tool](#path-tool) |
 | `{cmd: graph-get}` / `{cmd: graph-get, graph: hero}` | the animation state graphs in `animations/`: each one's `name`, `path`, `states` and `problems`; for one graph also its `data`, its arrows (`edges`, `{from, to, label}`, `from: '*'` for any state) and, while playing with an entity that plays it selected, `live`: its `state`, `t`, `weights` by state and `layers`. See [Graphs](#graphs) |

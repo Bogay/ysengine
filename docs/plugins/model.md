@@ -103,6 +103,35 @@ fx(s model-bake("bake" m "user://"))    # user://room.brick.obj, one file a mate
 Outside the [scene editor](../editor.md) a game writes only under `user://`, so `model-bake`
 takes the folder as its third argument (default `assets`).
 
+## Painting a model
+
+A model with a `paint` key has one more image over its materials: paint, see-through where
+nothing was painted, for stains, signs, marks and colour that a repeating material can't give.
+
+```yaml
+name: room
+paint: {density: 32}        # pixels a world unit; the game draws assets/room.paint.png
+materials: {brick: {texture: bricks}}
+solids: [...]
+```
+
+- Every face has its own patch of the image, an island, so paint on one face never shows on
+  another. `model-paint-layout(model)` works the islands out from the faces: each is the box round
+  the face's outline at `density` pixels a unit, put in rows with a gap of 4 pixels, on the
+  smallest square image from 256 to 4096 pixels that holds them all. A model too large for 4096
+  gets half the density, and half again, until it fits.
+- The paint mesh, `<model>.paint`, is the model's faces again, lifted 0.004 units off the surface,
+  each corner pointing at its place in the image. `model-make`, `model-bake` and `model-draw` take
+  it along: `model-bake` writes `assets/<model>.paint.obj`, and `model-draw` draws it last with the
+  image `<model>.paint` (or the one `paint` names under `image`).
+- A double face has the same paint on both sides.
+- The editor's [Model tool](../editor.md#model) paints the image and saves it. A game can draw
+  into it too: `model-paint-at(layout island point)` gives a point's pixel, for a
+  [canvas](../drawing.md#canvases) named under `image`.
+- The layout follows the faces. A face whose outline changes, or a face added, moves the
+  islands, and an image painted for the old layout no longer fits: paint after the modelling, or
+  use the Model tool, which moves the paint of the faces that stayed.
+
 ## Colliding with a model
 
 `model-collider(model)` is a physics shape: every face as triangles, in one `mesh` shape. Add it
@@ -164,10 +193,16 @@ fx(s model-export("glb" m "user://room.glb"))
 | `model-materials(model)` | The names of the materials the faces use, sorted. |
 | `model-mesh(model material)` | One material's mesh: `positions`, `normals`, `uvs` and `indices`, as `mesh-make` takes them. |
 | `model-mesh-name(model material)` | The name that mesh is drawn by: `room.brick`. |
-| `model-make(model)` | The `mesh-make` effects, one a material. |
+| `model-make(model)` | The `mesh-make` effects, one a material, and the paint mesh's. |
 | `model-obj(model material)` | One material's mesh as the text of an OBJ file. |
-| `model-bake(id model dir="assets")` | The effects that write the OBJ files; answers arrive under `id/material`. |
-| `model-draw(model opts={})` | The draw commands, one a material. |
+| `model-bake(id model dir="assets")` | The effects that write the OBJ files; answers arrive under `id/material`, the paint mesh's under `id/paint`. |
+| `model-draw(model opts={})` | The draw commands, one a material, and the paint's last. |
+| `model-paint?(model)` | Does the model have a paint layer? |
+| `model-paint-name(model)` | The name of the paint mesh and its image: `"room.paint"`. |
+| `model-paint-layout(model)` | Where every face is on the paint image: `{"size" pixels "density" pixels-a-unit "islands" [{"solid" i "face" j "plane" plane "lo" [a b] "rect" [x y w h]}]}`. |
+| `model-paint-island(layout solid face)` | A face's island in a layout, or nil. |
+| `model-paint-at(layout island point)` | Where a point `[x y z]` of an island's face is on the image, in pixels from its top left: `[x y]`. |
+| `model-paint-mesh(model)` | The paint mesh, as `model-mesh` gives a material's. |
 | `model-collider(model)` | A physics `mesh` shape of every face. |
 | `model-glb(model images="")` | The model as the bytes of a `.glb` file. |
 | `model-export(id model path images="")` | The effect that writes the `.glb` file. |
@@ -184,8 +219,9 @@ a wall face with two windows also takes about 2 ms. Bake or make a model once an
 ## Limits
 
 - Faces are flat polygons: there are no curved surfaces, and a cylinder's outline stays a polygon.
-- A model's faces carry no colours and no second texture; paint layers come with the editor's
-  modelling tool.
+- A model has one paint image. Islands are put in rows, which leaves gaps a tighter packing
+  would fill, so a large model's paint is coarser than its area alone would need.
+- The `.glb` export leaves the paint layer out.
 - `model-check` finds an outline that crosses itself, but not two faces that cross each other or a
   solid turned inside out.
 - `model-join` joins solids that meet face to face. Solids that pass through each other, or
