@@ -436,14 +436,14 @@ defn model-make(model):
   =>: (let [mats (mapv (fn [mat] (assoc (model-mesh model mat) "mesh-make" (model-mesh-name model mat))) (model-materials model))]
     (if (model-paint? model) (conj mats (assoc (model-paint-mesh model) "mesh-make" (model-paint-name model))) mats))
 
-# The draw commands for a model, one mesh a material with its image repeating:
-# opts (pos, rot, scale, color, id ...) go on every one.
 # A "#rrggbb" colour as glTF wants it: [r g b 1], linear.
 defn model-impl-linear(color):
   =>: (let [c (color-rgba color)
             lin (fn [v] (let [x (/ v 255.0)] (if (<= x 0.04045) (/ x 12.92) (clojure::math/pow (/ (+ x 0.055) 1.055) 2.4))))]
     [(lin (c 0)) (lin (c 1)) (lin (c 2)) 1])
 
+# The draw commands for a model, one mesh a material with its colour and its image
+# repeating: opts (pos, rot, scale, color, id ...) go on every one.
 defn model-draw:
   (model): model-draw(model {})
   (model opts):

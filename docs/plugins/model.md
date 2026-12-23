@@ -166,7 +166,7 @@ fx(s model-export("glb" m "user://room.glb"))
 
 | Function | What it does |
 | --- | --- |
-| `model-new(name materials={})` | A model with no solids. `materials` maps a name to `{"texture" image "size" units}`. |
+| `model-new(name materials={})` | A model with no solids. `materials` maps a name to `{"texture" image "size" units "color" "#rrggbb"}`, each key optional. |
 | `model-add(model solid)` | The model with one more solid. |
 | `model-box(lo hi material)` | A box from corner `lo` to corner `hi`. |
 | `model-prism(base up material smooth=false)` | The flat outline `base` (points, counter-clockwise seen from where `up` points) pushed along `up`. `smooth` marks the sides. |

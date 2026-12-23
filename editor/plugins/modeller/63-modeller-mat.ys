@@ -102,8 +102,6 @@ defn mt-assign(st whole):
     nil?(fi): assoc(st "msg" "pick a face first (Face mode)")
     else: assoc(mt-edit(st mt-mat-on-face(model si fi name) nil) "msg" nil)
 
-# The panel's materials: the list, then the current one's name, image and
-# size, and the buttons that give it to what is picked. Returns [ui y].
 # The colours a material can take with a click (any "#rrggbb" by command
 # or in the file), and the row of them: the first button is no colour.
 MT-MAT-COLORS =: vector("#c62828" "#ef6c00" "#f9a825" "#2e7d32" "#1565c0" "#6d4c41" "#757575" "#212121")
@@ -120,6 +118,8 @@ defn mt-mat-swatch(ui cur bx y cw i):
   ui =: ui-draw(ui hash-map("rect" vector((bx + 3) (y + 3) (cw - 6) 22) "color" c))
   =>: if((c == cur) ui-draw(ui hash-map("rect" vector((bx + 1) (y + 1) (cw - 2) 26) "fill" false "line" 2 "color" "#ffffff")) ui)
 
+# The panel's materials: the list, then the current one's name, image,
+# size and colour, and the buttons that give it to what is picked. Returns [ui y].
 defn mt-mat-panel(ui st x y w):
   model =: get(st "model")
   names =: mt-mat-names(model)
