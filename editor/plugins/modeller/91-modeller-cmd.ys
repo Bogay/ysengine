@@ -13,6 +13,9 @@
 #   {cmd: model-select, solid: 0, face: 4}                # or point: 6; neither picks nothing
 #   {cmd: model-move, by: [0, 0.5, 0]}                    # the picked face or point
 #   {cmd: model-face, do: flip}                           # or delete, double, single
+#   {cmd: model-shape, shape: rect, from: [0, 0], to: [2, 1], height: 1}   # on the ground, [x z]
+#   {cmd: model-shape, shape: circle, centre: [0, 1], radius: 0.5, solid: 0, face: 0}   # on a face
+#   {cmd: model-shape, shape: poly, points: [[0, 0], [2, 0], [0, 2]], height: -0.5}
 #   {cmd: model-save}                                     # models/<name>.yaml and its meshes
 
 defn mt-cmd-tool(s):
@@ -97,5 +100,82 @@ defn mt-cmd-save(s c):
 defn mt-cmd-save-as(s c st m):
   ed-cmd-wait: vector(mt-set(s merge(st hash-map("auto" false "msg" "saving..."))) mt-save-fx(m)) c "mt-save" hash-map("path" model-path(get(m "name")))
 
+defn mt-cmd-ab?(v): sequential?(v) && (count(v) == 2) && every?(number? v)
+
+defn mt-cmd-sides?(v): integer?(v) && (v >= 3) && (v <= 256)
+
+# The outline a model-shape command names, or a sentence that says what it lacks.
+defn mt-cmd-outline(c):
+  shape =: get(c "shape")
+  cond:
+    (shape == "rect"):
+      if (mt-cmd-ab?(get(c "from")) && mt-cmd-ab?(get(c "to"))):
+        then: model-rect(vec(get(c "from")) vec(get(c "to")))
+        else: "a rect needs from and to, each [a b]"
+    # Before the outline is made: one of a billion sides would end the editor.
+    ((shape == "circle") && not(mt-cmd-sides?(get(c "sides" MT-SIDES)))): "sides is a whole number from 3 to 256"
+    (shape == "circle"):
+      if (mt-cmd-ab?(get(c "centre")) && number?(get(c "radius")) && (get(c "radius") > 0)):
+        then: model-circle(vec(get(c "centre")) get(c "radius") get(c "sides" MT-SIDES))
+        else: "a circle needs centre, [a b], and radius"
+    (shape == "poly"):
+      if (sequential?(get(c "points")) && (count(get(c "points")) >= 3) && every?(mt-cmd-ab? get(c "points"))):
+        then: mapv(vec get(c "points"))
+        else: "a poly needs points, three or more [a b]"
+    else: "model-shape needs shape, one of rect, circle, poly"
+
+# Add a solid from an outline, on the ground or on a face, as Draw does.
+defn mt-cmd-shape(s c):
+  s =: mt-cmd-tool(s)
+  st =: mt-state(s)
+  model =: get(st "model")
+  fi =: get(c "face")
+  si =: get(c "solid" 0)
+  solid =: when(some?(fi) get-in(model ["solids" si]))
+  face =: when((solid && integer?(fi)) get-in(solid ["faces" fi]))
+  plane =: if(some?(fi) when(face model-face-plane(solid face)) model-ground())
+  on =: when(face hash-map("solid" si "face" fi))
+  outline =: mt-cmd-outline(c)
+  height =: get(c "height" if(on MT-BOSS MT-HEIGHT))
+  material =: get(c "material" mt-draw-material(model on))
+  cond:
+    nil?(plane): ed-cmd-fail(s c str("no face " fi " of solid " si " to draw on"))
+    string?(outline): ed-cmd-fail(s c outline)
+    not(number?(height)): ed-cmd-fail(s c "height is a number (negative pushes into the plane)")
+    not(string?(material) && seq(material)): ed-cmd-fail(s c "material is a name")
+    else:
+      smooth =: get(c "smooth" (get(c "shape") == "circle"))
+      done =: mt-add-shape(st plane outline height material boolean(smooth))
+      =>: if(done mt-cmd-reply(mt-set(s done) c) ed-cmd-fail(s c "that outline has no area, or the height is 0"))
+
+# What `gay mcp --edit` tells agents of them.
+MT-SOLID =:: {type: int, min: 0, optional: true, default: 0, doc: 'The solid, counted from 0.'}
+MT-AB =:: {type: list, items: number, min: 2, max: 2, optional: true, doc: 'A point [a b] on the plane drawn on: [x z] on the ground.'}
+MT-ABOUT =::
+  get:
+    about: The Model tool's model as edited, what is wrong with it (`problems`) and what is picked (`selected`). Every model command replies these and picks the Model tool.
+    params:: hash-map()
+  new:
+    about: Start a new model, a box 2 units a side, as New box does.
+    params:: hash-map("name" {"type" "string" "optional" true "doc" "Its name, the file's too. A free one without it."})
+  set:
+    about: Replace the model with one given as data (docs/plugins/model.md, "Describing a model"). One undo step.
+    params:: hash-map("model" {"type" "map" "doc" "name, materials and solids."})
+  select:
+    about: Pick a face or a point of the model; with neither, pick nothing.
+    params:: hash-map("solid" MT-SOLID "face" {"type" "int" "min" 0 "optional" true} "point" {"type" "int" "min" 0 "optional" true})
+  move:
+    about: Move the picked face or point.
+    params:: hash-map("by" {"type" "list" "items" "number" "min" 3 "max" 3 "doc" "[x y z] in the world."})
+  face:
+    about: Delete or flip the picked face, or make it show from both sides or one.
+    params:: hash-map("do" {"type" "string" "doc" "delete, flip, double or single."})
+  shape:
+    about: Add a solid from an outline pushed out of the ground or of a face (into it with a negative height), as Draw does. Its far face is picked after.
+    params:: hash-map("shape" {"type" "string" "doc" "rect (from, to), circle (centre, radius) or poly (points)."} "from" MT-AB "to" MT-AB "centre" MT-AB "radius" {"type" "number" "optional" true} "sides" {"type" "int" "min" 3 "max" 256 "optional" true "default" 24} "points" {"type" "list" "optional" true "doc" "A poly's corners, each [a b]."} "solid" MT-SOLID "face" {"type" "int" "min" 0 "optional" true "doc" "The face to draw on; the ground without it."} "height" {"type" "number" "optional" true "doc" "1 on the ground and 0.25 on a face without it."} "material" {"type" "string" "optional" true} "smooth" {"type" "bool" "optional" true "doc" "Round sides; true for a circle without it."})
+  save:
+    about: Write models/<name>.yaml and bake the meshes into assets/, as Save does.
+    params:: hash-map()
+
 defn ed-modeller-cmds():
-  =>: hash-map("model-get" vector(mt-cmd-get nil) "model-new" vector(mt-cmd-new nil) "model-set" vector(mt-cmd-set nil) "model-select" vector(mt-cmd-select nil) "model-move" vector(mt-cmd-move nil) "model-face" vector(mt-cmd-face nil) "model-save" vector(mt-cmd-save nil))
+  =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))

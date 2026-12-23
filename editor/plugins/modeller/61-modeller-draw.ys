@@ -1,0 +1,125 @@
+!ys-0
+
+# ---- modeller: drawing shapes ----
+# Draw mode (60-modeller.ys has the rest of the tool). An outline is drawn on
+# the ground or on the face under the first press, in steps of MT-STEP along
+# that plane, and becomes a solid: a prism pushed out of the plane, its far
+# face picked so the next drag pulls it. State, in s.tools.modeller:
+#   "shape"  "rect" (press, drag, let go), "circle" (the same, from its
+#            centre) or "poly" (a click a corner; a click on the first
+#            corner or enter closes it, escape drops it)
+#   "draw"   the outline being drawn: {"plane" "on" "pts" "to"}: its plane
+#            (plugins/model's), the face it is on ({"solid" "face"}, nil on
+#            the ground), its corners so far and where the mouse is, as
+#            [a b] on the plane
+#   "hover"  where a press would start, as a point of the world
+
+MT-SHAPES =: vector(vector("rect" "Rect") vector("poly" "Polygon") vector("circle" "Circle"))
+MT-HEIGHT =: 1.0        # a shape drawn on the ground
+MT-BOSS =: 0.25         # one drawn on a face
+MT-SIDES =: 24
+
+defn mt-snap2(ab): vector(mt-snap(ab.0) mt-snap(ab.1))
+
+# The plane a press at the mouse draws on, and the face it is on: [plane on].
+defn mt-draw-plane(st r m):
+  hit =: model-pick-face(get(st "model") mt-ray(st r m))
+  solid =: when(hit get-in(st ["model" "solids" get(hit "solid")]))
+  plane =: when(hit model-face-plane(solid get-in(solid ["faces" get(hit "face")])))
+  =>: if(plane vector(plane hash-map("solid" get(hit "solid") "face" get(hit "face"))) vector(model-ground() nil))
+
+# Where the mouse is on a plane, in whole steps; nil when its ray misses.
+defn mt-draw-at(st r m plane):
+  ab =: model-plane-hit(plane mt-ray(st r m))
+  =>: when(ab mt-snap2(ab))
+
+# The outline a drawing makes so far.
+defn mt-draw-outline(shape d):
+  pts =: get(d "pts")
+  to =: get(d "to")
+  from =: first(pts)
+  cond:
+    (shape == "rect"): model-rect(from to)
+    (shape == "circle"): model-circle(from clojure::math/hypot((to.0 - from.0) (to.1 - from.1)) MT-SIDES)
+    else: pts
+
+# The material a new solid gets: the face's it was drawn on, else the model's
+# first, else "plain".
+defn mt-draw-material(model on):
+  drawn-on =: when(on get-in(model ["solids" get(on "solid") "faces" get(on "face") "material"]))
+  =>: drawn-on || first(sort(keys(get(model "materials" {})))) || "plain"
+
+# The state with a solid made from an outline, one undo step, its far face
+# picked in Face mode; nil when the outline makes no solid.
+defn mt-add-shape(st plane outline height material smooth):
+  model =: get(st "model")
+  solid =: model-outline-solid(plane outline height material smooth)
+  when solid:
+    mats =: get(model "materials" {})
+    named =: assoc(model "materials" if(contains?(mats material) mats assoc(mats material hash-map())))
+    sel =: hash-map("solid" count(get(model "solids")) "face" 1)
+    =>: merge(mt-edit(dissoc(st "draw") model-add(named solid) nil) hash-map("sel" sel "mode" "face" "msg" "drag the picked face to pull it"))
+
+# The drawing made into a solid, or dropped with a line that says why.
+defn mt-draw-finish(st):
+  d =: get(st "draw")
+  shape =: get(st "shape" "rect")
+  height =: if(get(d "on") MT-BOSS MT-HEIGHT)
+  done =: mt-add-shape(st get(d "plane") mt-draw-outline(shape d) height mt-draw-material(get(st "model") get(d "on")) (shape == "circle"))
+  =>: done || merge(dissoc(st "draw") hash-map("msg" "that outline has no area"))
+
+# A click of a polygon: on its first corner it closes, elsewhere it adds one.
+defn mt-draw-corner(st at):
+  pts =: get-in(st ["draw" "pts"])
+  cond:
+    ((count(pts) >= 3) && (at == first(pts))): mt-draw-finish(st)
+    (at == peek(pts)): st
+    else: assoc-in(st ["draw" "pts"] conj(pts at))
+
+# The mouse in the model's view while Draw mode is on.
+defn mt-draw-input(st r m in over):
+  mouse =: get(in "mouse" {})
+  d =: get(st "draw")
+  shape =: get(st "shape" "rect")
+  poly =: (shape == "poly")
+  at =: when(d mt-draw-at(st r m get(d "plane")))
+  d =: if((d && at) assoc(d "to" at) d)
+  st =: if(d assoc(st "draw" d) st)
+  cond:
+    (d && get-in(in ["pressed" "escape"])): dissoc(st "draw")
+    (d && poly && get-in(in ["pressed" "enter"])): mt-draw-finish(st)
+    (d && poly && over && get(mouse "pressed") && at): mt-draw-corner(st at)
+    (d && poly): st
+    (d && get(mouse "down")): st
+    d: mt-draw-finish(st)
+    (over && get(mouse "pressed")):
+      on =: mt-draw-plane(st r m)
+      start =: mt-draw-at(st r m on.0)
+      =>: if(start merge(st hash-map("draw" hash-map("plane" on.0 "on" on.1 "pts" vector(start) "to" start) "sel" nil "msg" nil)) st)
+    over:
+      on =: mt-draw-plane(st r m)
+      start =: mt-draw-at(st r m on.0)
+      =>: assoc(st "hover" when(start model-plane-point(on.0 start)))
+    else: dissoc(st "hover")
+
+# The drawing as lines over the 3D view: the outline so far, its corners,
+# and a dot where a press would start.
+defn mt-draw-lines(st r):
+  cam =: mt-cam(st)
+  d =: get(st "draw")
+  shape =: get(st "shape" "rect")
+  on-screen =: fn([p] when-let([q cam3-project(cam p r.2 r.3)] vector((r.0 + q.0) (r.1 + q.1))))
+  dot =: fn([q] hash-map("circle" vector(q.0 q.1 4) "color" "#ffd54f"))
+  cond:
+    (get(st "mode") != "draw"): vector()
+    d:
+      outline =: mt-draw-outline(shape d)
+      shown =: if((shape == "poly") conj(vec(outline) get(d "to")) conj(vec(outline) first(outline)))
+      qs =: mapv(\(on-screen(model-plane-point(get(d "plane") _))) shown)
+      corners =: keep(\(on-screen(model-plane-point(get(d "plane") _))) get(d "pts"))
+      line =: when((every?(some? qs) && (count(qs) >= 2)) hash-map("polyline" vec(mapcat(identity qs)) "color" "#ffd54f" "width" 2))
+      =>: vec(concat(if(line vector(line) vector()) map(dot corners)))
+    get(st "hover"):
+      q =: on-screen(get(st "hover"))
+      =>: if(q vector(dot(q)) vector())
+    else: vector()

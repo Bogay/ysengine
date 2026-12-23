@@ -13,7 +13,7 @@
 # move the pick along an axis, delete or flip a face and make it double.
 # Undo and redo (ctrl+z, the toolbar's) take back the model's own steps.
 #
-# State (s.tools.modeller): "model", "name", "mode" ("face" or "point"), "sel"
+# State (s.tools.modeller): "model", "name", "mode" ("face", "point" or "draw": 61-modeller-draw.ys), "sel"
 # ({"solid" i "face" j} or {"solid" i "point" k}), "yaw" "pitch" "dist"
 # "target" (the camera), "undo" and "redo" (models), "made" (the model the
 # meshes show), "names" (the files in models/), "listed", "opening", "drag",
@@ -147,7 +147,7 @@ defn ed-modeller-panel(ui s r):
   st =: mt-state(s)
   v =: mt-rect(s)
   ui =: ui-draw(ui hash-map("rect" v "color" "#14161f"))
-  ui =: if(get(st "model") reduce(ui-draw ui concat(vector(mt-scene(st v)) mt-dots(st v) mt-outline(st v))) ui)
+  ui =: if(get(st "model") reduce(ui-draw ui concat(vector(mt-scene(st v)) mt-dots(st v) mt-outline(st v) mt-draw-lines(st v))) ui)
   ui =: ui-panel(ui "mt-panel" r "Model")
   b =: ui-inset(ui-body(ui "mt-panel") 10)
   x =: b.0
@@ -159,13 +159,20 @@ defn ed-modeller-panel(ui s r):
   ui =: ui-button(ui "mt-save" vector(x y half 30) "Save")
   ui =: ui-button(ui "mt-new" vector((x + half + 8) y half 30) "New box")
   y =: y + 40
-  ui =: ui-button(ui "mt-mode-face" vector(x y half 28) if((get(st "mode" "face") == "face") "[Face]" "Face"))
-  ui =: ui-button(ui "mt-mode-point" vector((x + half + 8) y half 28) if((get(st "mode") == "point") "[Point]" "Point"))
+  third =: (w - 16) / 3
+  mode =: get(st "mode" "face")
+  ui =: ui-button(ui "mt-mode-face" vector(x y third 28) if((mode == "face") "[Face]" "Face"))
+  ui =: ui-button(ui "mt-mode-point" vector((x + third + 8) y third 28) if((mode == "point") "[Point]" "Point"))
+  ui =: ui-button(ui "mt-mode-draw" vector((x + ((third + 8) * 2)) y third 28) if((mode == "draw") "[Draw]" "Draw"))
   y =: y + 38
+  shape =: get(st "shape" "rect")
+  ui =: if((mode == "draw")
+          reduce(\(ui-button(_1 str("mt-shape-" first(nth(MT-SHAPES _2))) vector((x + (_2 * (third + 8))) y third 28) if((first(nth(MT-SHAPES _2)) == shape) str("[" second(nth(MT-SHAPES _2)) "]") second(nth(MT-SHAPES _2))))) ui range(3))
+          ui)
+  y =: if((mode == "draw") (y + 38) y)
   bw =: (w - 40) / 6
   ui =: reduce(\(ui-button(_1 str("mt-move-" first(nth(MT-AXES _2))) vector((x + (_2 * (bw + 8))) y bw 28) first(nth(MT-AXES _2)))) ui range(6))
   y =: y + 38
-  third =: (w - 16) / 3
   ui =: ui-button(ui "mt-delete" vector(x y third 28) "Delete")
   ui =: ui-button(ui "mt-flip" vector((x + third + 8) y third 28) "Flip")
   ui =: ui-button(ui "mt-double" vector((x + ((third + 8) * 2)) y third 28) "Double")
@@ -270,6 +277,7 @@ defn ed-modeller-view-input(s ui r in):
       vector(mt-set(s merge(st hash-map("yaw" (get(st "yaw" 0.7) - (get(mouse "dx" 0) * 0.01)) "pitch" max(-1.5 min(1.5 (get(st "pitch" 0.45) + (get(mouse "dy" 0) * 0.01))))))) [])
     (over && not(zero?(wheel))):
       vector(mt-set(s assoc(st "dist" max(1.5 min(60 (get(st "dist" 8) * if((wheel > 0) 0.9 1.1)))))) [])
+    (get(st "mode") == "draw"): vector(mt-set(s mt-draw-input(st v m in over)) [])
     (over && get(mouse "pressed")):
       sel =: mt-pick(st v m)
       picked =: assoc(st "sel" sel)
@@ -287,8 +295,15 @@ defn mt-names(entries):
 defn mt-remake(st):
   model =: get(st "model")
   =>: if((model && (model != get(st "made")))
-        vector(assoc(st "made" model) model-make(mt-shown(model)))
-        vector(st []))
+        vector(merge(st hash-map("made" model "fresh" true)) model-make(mt-shown(model)))
+        vector(dissoc(st "fresh") []))
+
+# The editor keeps updating while the meshes are behind the model (the mouse
+# changed it after this update made them), and once more after they were
+# made again: the frame of the update that asked for them may show the old ones.
+defn ed-modeller-ticking?(s):
+  st =: mt-state(s)
+  =>: boolean((s.mode != "play") && (get(st "fresh") || (get(st "model") != get(st "made"))))
 
 defn mt-save-fx(model):
   =>: vec(concat(vector(model-save("mt-save" model)) model-bake("mt-bake" model)))
@@ -303,6 +318,7 @@ defn ed-modeller-edits(s ui in lay):
   open =: first(filter(\(ui-clicked?(ui str("mt-open:" _))) get(st "names" [])))
   opened =: fs-data(in "mt-open")
   read =: fs-answer(in "mt-open") && not(fs-error(in "mt-open"))
+  shape =: first(filter(\(ui-clicked?(ui str("mt-shape-" first(_)))) MT-SHAPES))
   axis =: first(filter(\(ui-clicked?(ui str("mt-move-" first(_)))) MT-AXES))
   r =: cond(
     not(get(st "listed")) vector(assoc(st "listed" true) vector(fs-list("mt-ls" MT-DIR)))
@@ -319,8 +335,10 @@ defn ed-modeller-edits(s ui in lay):
              mt-save-fx(assoc(get(st "model") "name" mt-clean-name(get(st "name")))))
     fs-ok?(in "mt-save") vector(assoc(st "msg" str("saved " get(st "name"))) vector(fs-list("mt-ls" MT-DIR)))
     fs-error(in "mt-save") vector(assoc(st "msg" str("not saved - " fs-error(in "mt-save"))) [])
-    ui-clicked?(ui "mt-mode-face") vector(merge(st hash-map("mode" "face" "sel" nil)) [])
-    ui-clicked?(ui "mt-mode-point") vector(merge(st hash-map("mode" "point" "sel" nil)) [])
+    ui-clicked?(ui "mt-mode-face") vector(merge(dissoc(st "draw" "hover") hash-map("mode" "face" "sel" nil)) [])
+    ui-clicked?(ui "mt-mode-point") vector(merge(dissoc(st "draw" "hover") hash-map("mode" "point" "sel" nil)) [])
+    ui-clicked?(ui "mt-mode-draw") vector(merge(dissoc(st "draw") hash-map("mode" "draw" "sel" nil "msg" nil)) [])
+    shape vector(merge(dissoc(st "draw") hash-map("shape" first(shape))) [])
     axis vector(mt-move(st v3-scale(second(axis) MT-STEP) nil) [])
     ui-clicked?(ui "mt-delete") vector(mt-delete(st) [])
     ui-clicked?(ui "mt-flip") vector(mt-face-op(st model-flip-face) [])
