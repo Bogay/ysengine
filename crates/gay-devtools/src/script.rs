@@ -740,11 +740,16 @@ fn install(inst: &mut gay_ys_host::Instance) {
 mod tests {
     use super::*;
 
+    /// No asks of a caller's own.
+    fn none(_: &str, _: &Value) -> Option<Result<Value, String>> {
+        None
+    }
+
     fn run_src(src: &str, args: &[&str]) -> Result<i32, String> {
         let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
         let env = BTreeMap::new();
         let start = Start { name: "t.ys", src, args: &args, env: &env, cwd: "." };
-        Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step, &mut |e, all| if all { perform_all(e) } else { perform(e) }))
+        Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step, &mut |e, all| if all { perform_all(e, &none) } else { perform(e, &none) }))
     }
 
     #[test]
@@ -801,7 +806,7 @@ defn main(dir):
         // More than run at once, answered in order.
         let many: Vec<Value> = (0..100).map(|i| json!({"file": {"op": "exists", "path": if i % 3 == 0 { root } else { "/no/such" }}})).collect();
         let want: Vec<Value> = (0..100).map(|i| json!(i % 3 == 0)).collect();
-        assert_eq!(perform_all(&json!(many)).unwrap(), json!(want));
+        assert_eq!(perform_all(&json!(many), &none).unwrap(), json!(want));
 
         let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}/k?X-Amz-Signature=1", l.local_addr().unwrap());
@@ -825,7 +830,7 @@ defn main(dir):
             }
             got
         });
-        let put = |path: &str, headers: Value| perform(&json!({"upload": {"path": format!("{root}/{path}"), "url": url, "headers": headers}}));
+        let put = |path: &str, headers: Value| perform(&json!({"upload": {"path": format!("{root}/{path}"), "url": url, "headers": headers}}), &none);
         let a = put("a/b/x.wasm", json!({"Content-Type": "application/x-own", "if-none-match": "*"})).unwrap();
         assert_eq!((a["ok"].as_bool(), a["status"].as_u64()), (Some(true), Some(200)), "{a}");
         let a = put("a.txt", Value::Null).unwrap();
@@ -838,7 +843,7 @@ defn main(dir):
         assert!(got[1].0.contains("content-type: text/plain") && got[1].1.is_empty(), "{}", got[1].0);
 
         assert!(put("nope", Value::Null).unwrap_err().contains("nope: "));
-        let bad = |b: Value| perform(&json!({"upload": b})).unwrap()["error"].as_str().unwrap().to_string();
+        let bad = |b: Value| perform(&json!({"upload": b}), &none).unwrap()["error"].as_str().unwrap().to_string();
         let file = format!("{root}/a.txt");
         assert!(bad(json!({"path": file, "url": "ftp://h/"})).contains("only http and https"));
         assert!(bad(json!({"path": file, "url": url, "timeout": 0})).contains("timeout wants"));
@@ -856,7 +861,7 @@ defn main(dir):
             s.write_all(b"HTTP/1.1 413 Too Large\r\ncontent-length: 3\r\n\r\nbig").unwrap();
             String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase()
         });
-        let a = perform(&json!({"upload": {"path": format!("{root}/big.html"), "url": url}})).unwrap();
+        let a = perform(&json!({"upload": {"path": format!("{root}/big.html"), "url": url}}), &none).unwrap();
         assert_eq!((a["status"].as_u64(), a["text"].as_str()), (Some(413), Some("big")), "{a}");
         let head = server.join().unwrap();
         // One that hangs up part of the way through is explained.
@@ -868,7 +873,7 @@ defn main(dir):
             s.write_all(b"HTTP/1.1 100 Continue\r\n\r\n").unwrap();
             let _ = s.read(&mut [0u8; 4096]).unwrap();
         });
-        let a = perform(&json!({"upload": {"path": format!("{root}/big.html"), "url": url}})).unwrap();
+        let a = perform(&json!({"upload": {"path": format!("{root}/big.html"), "url": url}}), &none).unwrap();
         assert!(a["error"].as_str().unwrap().starts_with("upload-file: the server closed the connection"), "{a}");
         server.join().unwrap();
         assert!(head.contains("content-type: text/html; charset=utf-8") && head.contains("expect: 100-continue"), "{head}");
@@ -891,7 +896,7 @@ defn main():
 "#;
         let mut got = None;
         let code = run_src_with(src, &mut |e, all| {
-            let a = if all { perform_all(e) } else { perform(e) };
+            let a = if all { perform_all(e, &none) } else { perform(e, &none) };
             if e.get("run").is_some() {
                 got = Some(a.clone());
             }
