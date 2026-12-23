@@ -34,7 +34,7 @@ Each names the game by an `id` you pick.
 | `launch(id hash [allow opts])` | Opens one in a window of its own instead (`"display" "window"`): it keeps its own clock and input, and `host-send`, `host-pause`, `host-play`, `host-state` and `host-close` reach it. See [Launching games](../sharing.md#launching-games). |
 | `host-restart(id [opts])` | Runs its `init` again: see [Restarting](#restarting). |
 | `host-play(id)`, `host-pause(id)` | Plays or pauses it: see [Playing](#playing). |
-| `host-step(id [n input])` | Runs `n` updates (default 1) right away, with no input, paused or not. `input` is what the first of them gets, such as `{"keys" {"right" true} "pressed" {"right" true}}`; the rest keep its keys and mouse buttons held, with nothing newly pressed. A game on [another device](#games-on-another-device) steps on its own input. |
+| `host-step(id [n input])` | Runs `n` updates (default 1) right away, with no input, paused or not. `input` is what the first of them gets, such as `{"keys" {"right" true} "pressed" {"right" true}}`; the rest keep its keys and mouse buttons held, with nothing newly pressed. A game on [another device](#games-on-another-device) steps on its own input unless the step sends one. |
 | `host-keep(id [name])`, `host-recall(id [name])` | Keeps its state (and physics world and tick) as `name`, and goes back to it. That is Play and Stop: keep before playing, recall to stop, and the edit-time state is back. |
 | `host-state(id [parts])` | Asks for its state, which the next input carries. `host-state(id {name path ...})` asks for only those parts, answered as `{name value}` (each `get-in` of the state): the editor reads one entity and its body ten times a second this way, without the whole state crossing. |
 | `host-set-state(id state)` | Replaces its state (and redraws it). |
@@ -483,11 +483,15 @@ profiler, live state, Console and log above work on it.
   `config` and `logs`, as for a hosted game.
 - `host-play`, `host-pause` and `host-step` (any number of ticks, up to 600 at a
   time) go to the game, which runs its own updates with its own input and
-  clock. `host-state`, `host-set-state`, the Console (`eval`), `host-debug`,
+  clock. A `host-step` with an `input` runs on that input in place of the
+  device's own, as a hosted game's does, and the effect's `"inputs"` (a list,
+  one input an update, as the lines of a recording) runs one update on each:
+  a test or a script plays the game that way. `host-state`, `host-set-state`, the Console (`eval`), `host-debug`,
   `host-profile` and scene edits work as above. Restart, scrub, keep, recall,
   send and movie don't (the game is not running here).
 - `host-shot(id)` (the effect `{"game" "shot" "id" id}`) asks the game for its
-  picture now: it draws a frame at most 640 pixels wide, and the host's
+  picture now: it draws a frame at most 640 pixels wide (`host-shot(id width)`
+  asks for another width, up to the game's own), and the host's
   viewport shows it as a still sprite, the game's size, until the next one.
   Nothing else is drawn here; the moving picture stays on its device.
 - With a `dir`, the files you change in it go to the linked game: text files
