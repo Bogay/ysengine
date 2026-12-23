@@ -91,7 +91,7 @@ impl GameTool {
             return Err(format!("it has no key {k}, only about, params, returns and ticks"));
         }
         let gives = |returns| reply(json!({"ran": {"type": "integer", "description": "Updates that ran until the answer."}, "value": returns}));
-        let tool = Declared::read(name, t, &tools::list(false), gives)?;
+        let tool = Declared::read(name, t, &tools::all(), gives)?;
         let ticks = match &t["ticks"] {
             Value::Null => TICKS,
             n => n.as_u64().filter(|n| (1..=MOST_TICKS).contains(n)).ok_or(format!("ticks is 1 to {MOST_TICKS}, not {n}"))?,

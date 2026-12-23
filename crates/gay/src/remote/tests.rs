@@ -55,13 +55,14 @@ fn until(hosts: &mut Hosts, game: &mut Game, r: &mut Remote, frames: &mut gay_ys
                     files.push(all);
                     Default::default()
                 }
-                Ask::Restart => {
+                Ask::Hash => Default::default(),
+                Ask::Restart(_) => {
                     game.start();
                     Default::default()
                 }
                 Ask::Shot(width) => [("problem".to_string(), json!(format!("no window for a shot {width} wide")))].into_iter().collect(),
-                Ask::StepOn(inputs) => {
-                    for input in inputs {
+                Ask::StepOn(steps) => {
+                    for input in steps.inputs {
                         let fx = game.update(&input);
                         r.note(&fx, game.tick);
                     }
@@ -251,11 +252,57 @@ fn a_step_runs_on_the_input_it_sends() {
     assert_eq!(answer(&mut game, &mut frames, &mut r, &json!({"op": "shot", "width": 1})), Ask::Shot(16));
 
     // A restart runs init again, from the seed it names when it names one.
-    assert_eq!(answer(&mut game, &mut frames, &mut r, &json!({"op": "restart"})), Ask::Restart);
-    assert_eq!(game.seed, 1);
-    assert_eq!(answer(&mut game, &mut frames, &mut r, &json!({"op": "restart", "seed": 5})), Ask::Restart);
-    assert_eq!(game.seed, 5);
+    assert_eq!(answer(&mut game, &mut frames, &mut r, &json!({"op": "restart"})), Ask::Restart(Restart::default()));
+    assert_eq!(answer(&mut game, &mut frames, &mut r, &json!({"op": "restart", "seed": 5, "record": true})), Ask::Restart(Restart { seed: Some(5), record: true, live: false }));
+    assert_eq!(game.seed, 1, "the app may refuse it, so the seed is not changed yet");
+    // How a step on sent inputs goes: at once and exactly, unless it says otherwise.
+    let Ask::StepOn(s) = answer(&mut game, &mut frames, &mut r, &json!({"op": "step", "inputs": [{}]})) else { panic!("no step") };
+    assert!(s.exact && !s.pace && !s.hash && s.until.is_none());
+    let Ask::StepOn(s) = answer(&mut game, &mut frames, &mut r, &json!({"op": "step", "inputs": [{}], "exact": false, "pace": true, "hash": true, "until": 3})) else { panic!("no step") };
+    assert!(!s.exact && s.pace && s.hash && s.until == Some(3));
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
+}
+
+/// A game kept for the other end tells each update once, with the start it is counted from, and says
+/// when it started over by itself.
+#[test]
+fn a_kept_game_tells_its_updates() {
+    let (mut game, dir) = counter("kept");
+    let mut kept = Kept::new(&game, 1);
+    let update = |game: &mut Game, kept: &mut Kept, i: usize| {
+        let input = json!({"i": i});
+        kept.input(game, &input);
+        let fx = game.update(&input);
+        kept.effects(&fx);
+    };
+    let tell = |game: &Game, kept: &mut Kept| {
+        let mut out = serde_json::Map::new();
+        kept.tell(game, &mut out);
+        Value::Object(out)
+    };
+    (0..601).for_each(|i| update(&mut game, &mut kept, i));
+    let r = tell(&game, &mut kept);
+    assert_eq!((r["ran"].as_array().unwrap().len(), &r["more"], &r["start"]["seed"]), (600, &json!(true), &json!(1)));
+    assert!(r.get("restarted").is_none());
+    let r = tell(&game, &mut kept);
+    assert_eq!((&r["ran"], r.get("more"), r.get("start")), (&json!([{"i": 600}]), None, None));
+    // The answer to the call that is waited for, and to no other.
+    kept.wait_for(Some(2));
+    kept.effects(&[json!({"to-host": {"agent": {"id": 1, "value": 5}}}), json!({"to-host": "hello"})]);
+    assert!(!kept.answered());
+    kept.effects(&[json!({"to-host": {"agent": {"id": 2, "value": 6}}})]);
+    assert!(kept.answered());
+    assert_eq!(tell(&game, &mut kept)["answer"]["value"], 6);
+    // The same state gives the same hash.
+    let h = kept.hash(&mut game).unwrap();
+    assert_eq!(kept.hash(&mut game), Some(h));
+    // It started over: what ran before is gone.
+    update(&mut game, &mut kept, 0);
+    game.start();
+    update(&mut game, &mut kept, 1);
+    let r = tell(&game, &mut kept);
+    assert_eq!((&r["ran"], &r["restarted"], r["start"].is_object()), (&json!([{"i": 1}]), &json!(true), true));
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A script's `remote` asks (src/remote/client.rs): it listens, a game links,
@@ -290,8 +337,8 @@ fn a_script_plays_a_linked_game() {
         for req in r.poll() {
             let extra = match answer(&mut game, &mut frames, &mut r, &req) {
                 Ask::Reply(x) => x,
-                Ask::StepOn(inputs) => {
-                    inputs.iter().for_each(|i| drop(game.update(i)));
+                Ask::StepOn(steps) => {
+                    steps.inputs.iter().for_each(|i| drop(game.update(i)));
                     Default::default()
                 }
                 other => panic!("{other:?}"),

@@ -1,6 +1,7 @@
 //! The tools: what each is for, what it takes and what it gives. The replies have schemas too, so
 //! an agent that writes code to call them ("code mode") knows what comes back.
 
+use crate::Place;
 use gay_formats::config_keys::nearest;
 use serde_json::{Map, Value, json};
 
@@ -74,8 +75,18 @@ fn paths() -> Value {
     })
 }
 
+/// Every tool there is, whose names a game's own can't have.
+pub fn all() -> Vec<Tool> {
+    let mut all = list(false, Place::Here);
+    all.extend(list(false, Place::Away).into_iter().filter(|t| ["play", "link"].contains(&t.name.as_str())));
+    all
+}
+
+/// The longest a person has the game in one `play`, in seconds.
+pub const MAX_PLAY: u64 = 600;
+
 /// The tools of a session. A `read_only` one has no `eval`.
-pub fn list(read_only: bool) -> Vec<Tool> {
+pub fn list(read_only: bool, place: Place) -> Vec<Tool> {
     let mut all = vec![
         Tool {
             name: "step".into(),
@@ -165,6 +176,31 @@ pub fn list(read_only: bool) -> Vec<Tool> {
     if read_only {
         all.retain(|t| t.name != "eval");
     }
+    if place != Place::Here {
+        all.retain(|t| t.name != "checkpoint");
+        all.push(Tool {
+            name: "play".into(),
+            about: "Let the person at the game play it with their own keys, mouse and gamepad for some seconds, then hold it again: to show you something, or to get past a part that is hard for you. Tell them first what to do. What they do is part of the recording.".into(),
+            looks: false,
+            takes: takes(json!({
+                "seconds": {"type": "number", "minimum": 1, "maximum": MAX_PLAY, "default": 30, "description": "How long. Cancelling the call ends it at once."}
+            }), &[]),
+            gives: reply(json!({"ran": {"type": "integer", "description": "Updates that ran meanwhile."}})),
+        });
+    }
+    if place == Place::Away {
+        all.push(Tool {
+            name: "link".into(),
+            about: "How to start the game on the other device so that it links to this session, and whether one is linked now. The other tools need a linked game.".into(),
+            looks: true,
+            takes: takes(json!({}), &[]),
+            gives: reply(json!({
+                "linked": {"type": "boolean"},
+                "run": {"type": "string", "description": "The command to run on the device, in the folder with the game's."},
+                "refused": {"type": "string", "description": "The last device that was turned away, and why."}
+            })),
+        });
+    }
     all
 }
 
@@ -230,7 +266,7 @@ mod tests {
     #[test]
     fn the_docs_name_every_tool_and_argument() {
         let docs = include_str!("../../../docs/mcp.md");
-        for t in list(false) {
+        for t in all() {
             let row = docs.lines().find(|l| l.starts_with(&format!("| `{}", t.name))).unwrap_or_else(|| panic!("docs/mcp.md has no row for {}", t.name));
             for arg in t.takes["properties"].as_object().unwrap().keys() {
                 assert!(row.contains(&format!("`{arg}`")), "docs/mcp.md: {} does not name `{arg}`", t.name);
@@ -251,7 +287,7 @@ mod tests {
 
     #[test]
     fn arguments_are_checked_against_the_schema() {
-        let all = list(false);
+        let all = list(false, Place::Here);
         let no = |name: &str, args: Value| {
             let t = all.iter().find(|t| t.name == name).unwrap();
             check(t, args.as_object().unwrap()).unwrap_err()
@@ -262,6 +298,6 @@ mod tests {
         assert_eq!(no("step", json!({"mouse": [1]})), "mouse wants 2 items, not 1");
         assert_eq!(no("state", json!({"paths": {"a": 1}})), "paths wants string, not 1");
         assert_eq!(no("recording", json!({})), "recording needs \"out\"");
-        assert!(list(true).iter().all(|t| t.name != "eval"));
+        assert!(list(true, Place::Here).iter().all(|t| t.name != "eval"));
     }
 }

@@ -73,7 +73,7 @@ impl App {
 
     pub(crate) fn tick_once(&mut self, mut input: Value) {
         // The game quit earlier in this step (a catch-up loop): no more updates.
-        if self.closing {
+        if self.over() {
             return;
         }
         self.feed_canvases();
@@ -100,6 +100,9 @@ impl App {
         }
         if let Some(f) = &mut self.record {
             let _ = writeln!(f, "{input}");
+        }
+        if let Some(k) = &mut self.kept {
+            k.input(&self.game, &input);
         }
         if let Some(s) = input_screen(&input) {
             self.screen = Some(s);
@@ -150,6 +153,9 @@ impl App {
         }
         if let Some(r) = &mut self.remote {
             r.note(&fx, self.game.tick);
+        }
+        if let Some(k) = &mut self.kept {
+            k.effects(&fx);
         }
         self.schedule(&fx);
         if let Some(c) = fx.iter().rev().find_map(|e| e.get("content-scale")) {
@@ -215,9 +221,13 @@ impl App {
             fx
         };
         if !apply_effects(gpu, &fx, window, &mut self.audio, clip, Some(&mut self.gamepads), Some(&mut self.cursors), live) {
-            // Leave through the event loop, so the end-of-run output (the
-            // --profile table) is printed by run_window.
-            self.closing = true;
+            match &mut self.kept {
+                // The other end of the link hears it and may start the game again.
+                Some(k) => k.quit = true,
+                // Leave through the event loop, so the end-of-run output (the
+                // --profile table) is printed by run_window.
+                None => self.closing = true,
+            }
             return;
         }
         self.input.set_locked(self.cursors.locked());
@@ -245,6 +255,7 @@ impl App {
             && !self.game.notify_waiting()
             && self.link.as_ref().is_none_or(|l| l.inbox.is_empty())
             && self.record.is_none()
+            && self.kept.is_none()
             && self.take.as_ref().is_none_or(TakeKeeper::idle)
             && self.net.is_none()
             && self.replay.is_none()
@@ -259,8 +270,13 @@ impl App {
             && self.game.assets_written.is_empty()
     }
 
+    /// The game has quit, or its window closes: it gets no more updates.
+    pub(crate) fn over(&self) -> bool {
+        self.closing || self.kept.as_ref().is_some_and(|k| k.quit)
+    }
+
     pub(crate) fn tick_local(&mut self, dt: f64) {
-        if self.closing {
+        if self.over() {
             return;
         }
         self.input.music = self.audio.music_state(dt);
@@ -324,6 +340,7 @@ impl App {
             && !self.close_asked
             && self.net.is_none()
             && self.replay.is_none()
+            && self.kept.is_none()
             && !self.dev.paused
             && self.game.error.is_none()
             && !self.game.load_failed()
@@ -429,6 +446,42 @@ impl App {
         }
     }
 
+    /// Take in the game's files that changed (hot reload).
+    pub(crate) fn look_for_changes(&mut self) {
+        self.last_reload_check = Instant::now();
+        let mut reloaded = false;
+        if self.game.poll_scenes() {
+            reloaded = true;
+            self.end_take();
+            self.dirty = true;
+            gay_formats::note_out!("[reload] scenes");
+        }
+        self.game.poll_watches();
+        if self.game.poll_reload() {
+            reloaded = true;
+            self.end_take();
+            self.dirty = true;
+            gay_formats::note_out!("[reload] code");
+            self.reported_draw.clear(); // report again after an edit
+            self.audio.reload();
+            self.cursors.reload();
+            if let Some(w) = &mut self.win {
+                w.gpu.reload_assets();
+                w.window.set_title(&self.game.config.title);
+                w.window.set_window_icon(self.game.config.icon.as_ref().and_then(|n| gay_desktop::windowfx::window_icon(&self.game.dir.join("assets"), n)));
+                if self.game.config.fullscreen != self.cfg_fullscreen {
+                    set_fullscreen(&w.window, self.game.config.fullscreen);
+                }
+            }
+            self.cfg_fullscreen = self.game.config.fullscreen;
+            self.update_screen();
+        }
+        if let Some(k) = self.kept.as_mut().filter(|_| reloaded) {
+            k.reloaded = true;
+            k.look(&self.game);
+        }
+    }
+
     pub(crate) fn step(&mut self) {
         if self.closing {
             return;
@@ -441,33 +494,9 @@ impl App {
             self.dirty = true;
         }
         // The launcher's requests, answered even while the game is stopped by an error.
-        let held = self.link_step() | self.remote_step();
+        let held = self.link_step() | self.remote_step(elapsed);
         if now - self.last_reload_check > Duration::from_millis(300) {
-            self.last_reload_check = now;
-            if self.game.poll_scenes() {
-                self.end_take();
-                self.dirty = true;
-                gay_formats::note_out!("[reload] scenes");
-            }
-            self.game.poll_watches();
-            if self.game.poll_reload() {
-                self.end_take();
-                self.dirty = true;
-                gay_formats::note_out!("[reload] code");
-                self.reported_draw.clear(); // report again after an edit
-                self.audio.reload();
-                self.cursors.reload();
-                if let Some(w) = &mut self.win {
-                    w.gpu.reload_assets();
-                    w.window.set_title(&self.game.config.title);
-                    w.window.set_window_icon(self.game.config.icon.as_ref().and_then(|n| gay_desktop::windowfx::window_icon(&self.game.dir.join("assets"), n)));
-                    if self.game.config.fullscreen != self.cfg_fullscreen {
-                        set_fullscreen(&w.window, self.game.config.fullscreen);
-                    }
-                }
-                self.cfg_fullscreen = self.game.config.fullscreen;
-                self.update_screen();
-            }
+            self.look_for_changes();
         }
         if self.game.error.is_some() {
             if self.game.error != self.reported_error {

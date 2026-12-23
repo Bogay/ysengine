@@ -238,6 +238,14 @@ fn full_only(s: &mut Steps) {
         s.skip("world-trial", "needs xvfb-run");
     }
 
+    // An agent and a person play a game in a window through gay mcp, and on a linked device
+    // (about 15 s, under Xvfb).
+    if has("xvfb-run") && has("xdotool") {
+        s.run("mcp-remote", cmd(&["scripts/mcp-remote-test.py"]));
+    } else {
+        s.skip("mcp-remote", "needs xvfb-run and xdotool");
+    }
+
     browser_e2e(s);
 }
 

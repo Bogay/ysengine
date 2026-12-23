@@ -6,7 +6,7 @@ use super::{sync::Watch, web::Web, wire};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::io::{Cursor, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::path::PathBuf;
@@ -54,8 +54,17 @@ impl Listener {
     /// its changed text files go to a linked game; with `web`, a browser on
     /// the network can play it, linked (src/remote/web.rs).
     pub(crate) fn start(port: u16, dir: Option<PathBuf>, web: bool) -> Result<Listener> {
+        Listener::start_at(Ipv4Addr::UNSPECIFIED, port, dir, web)
+    }
+
+    /// Listen on any free port for a game on this machine only.
+    pub(crate) fn start_here() -> Result<Listener> {
+        Listener::start_at(Ipv4Addr::LOCALHOST, 0, None, false)
+    }
+
+    fn start_at(at: Ipv4Addr, port: u16, dir: Option<PathBuf>, web: bool) -> Result<Listener> {
         let web = dir.clone().filter(|_| web);
-        let socket = TcpListener::bind(("0.0.0.0", port)).with_context(|| format!("game listen: port {port}"))?;
+        let socket = TcpListener::bind((at, port)).with_context(|| format!("game listen: port {port}"))?;
         socket.set_nonblocking(true)?;
         let port = socket.local_addr()?.port();
         let token = wire::token();

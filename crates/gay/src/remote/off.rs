@@ -19,6 +19,9 @@ impl Remote {
     pub(crate) fn reply(&self, _reply: Value) {
         match *self {}
     }
+    pub(crate) fn link(&self) -> Option<u64> {
+        match *self {}
+    }
     pub(crate) fn held(&self) -> bool {
         match *self {}
     }
@@ -41,6 +44,9 @@ pub(crate) enum Listener {}
 impl Listener {
     pub(crate) fn start(_port: u16, _dir: Option<std::path::PathBuf>, _web: bool) -> Result<Listener> {
         bail!("game listen: {OFF}")
+    }
+    pub(crate) fn start_here() -> Result<Listener> {
+        bail!("listening for a game: {OFF}")
     }
     pub(crate) fn take(&mut self) -> Option<(Sender<String>, Receiver<Option<String>>)> {
         match *self {}

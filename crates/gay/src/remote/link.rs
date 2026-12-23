@@ -104,6 +104,11 @@ impl Remote {
         let _ = self.replies.send((self.link, reply.to_string()));
     }
 
+    /// The number of the link the last request came on; None once it ended.
+    pub(crate) fn link(&self) -> Option<u64> {
+        self.linked.then_some(self.link)
+    }
+
     pub(crate) fn held(&self) -> bool {
         self.held
     }

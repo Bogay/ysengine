@@ -66,6 +66,17 @@ pub trait Link: Send {
     fn ask(&mut self, req: &Value) -> Result<Value, String>;
 }
 
+/// Where a session's game runs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Place {
+    /// In a process of its own without a window.
+    Here,
+    /// In a window on this machine.
+    Window,
+    /// On another device, which links to this one.
+    Away,
+}
+
 /// Where games come from: a new one for each start of a session and each replay of a recording.
 pub trait Host: Send {
     /// Start the game with this seed. `again`: to play a recording, which has every answer, so
@@ -73,4 +84,12 @@ pub trait Host: Send {
     fn open(&mut self, seed: u64, again: bool) -> Result<Box<dyn Link>, String>;
     /// The game's folder, which recordings are written in.
     fn dir(&self) -> &std::path::Path;
+    /// Where the game runs, which says what tools there are.
+    fn place(&self) -> Place {
+        Place::Here
+    }
+    /// For [`Place::Away`]: how a game reaches it and whether one has.
+    fn address(&self) -> Value {
+        Value::Null
+    }
 }

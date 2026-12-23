@@ -18,6 +18,8 @@
 //!   {"op" "step" "ticks" n "input" i}  the same on a sent input: the first update gets i,
 //!                                      the rest hold its keys and mouse down
 //!   {"op" "step" "inputs" [i ..]}      one update on each input (a recording's lines)
+//!   {"op" "restart" "seed" n}          its `init` again, from that seed (or the last one)
+//!   {"op" "hash"}                      the state's hash (gay_core's `Game::state_hash`)
 //!   {"op" "shot" "width" w}            its picture now, at most w pixels wide (640)
 //!   {"op" "state"|"set-state"|"eval"|"debug"|"profile" ...}
 //!                                      as for a hosted game (src/host/ops.rs)
@@ -36,13 +38,25 @@
 //! reply to a request of an older link is dropped, so each link's replies
 //! pair with its requests.
 //!
+//! `gay mcp --window` and `--listen` (src/mcp/remote.rs) also keep what the game did:
+//! `{"op" "restart" "seed" n "record" true "live" b}` starts it held, with its saves in memory, no
+//! writing of files, and its http requests, sources and notifications off unless `live`. From then
+//! on every reply has `recording` and `ran`, the inputs of the updates since the last reply with
+//! the answers they got (`more`: there are others, ask again), and `restarted`, `reloaded` and
+//! `quit` when the game did that; `start` is the recording's first line. A `step` on `inputs` takes
+//! `"pace" true` (at the game's own speed), `"exact" false` (a turn-based game also gets the updates
+//! it asks for), `"until" id` (stop at the answer to that call of one of the game's tools) and
+//! `"hash" true`, and its reply has `done`, the number of inputs that ran.
+//!
 //! All of this is behind the `remote` cargo feature (on by default); without
 //! it, `--remote` and the listen effect say so (src/remote/off.rs). A bundled
 //! game takes no command line, so it never links.
 
 pub(crate) mod client;
+mod kept;
 mod serve;
-pub(crate) use serve::{answer, reply, Ask};
+pub(crate) use kept::Kept;
+pub(crate) use serve::{answer, reply, Ask, Restart, Steps};
 #[cfg(feature = "remote")]
 mod link;
 #[cfg(feature = "remote")]

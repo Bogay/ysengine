@@ -5,7 +5,7 @@ use serde_json::Value;
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, ChildStderr, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -51,18 +51,7 @@ impl Host for Processes {
                 }
             }
         });
-        let said = Arc::new(Mutex::new(VecDeque::new()));
-        let keep = said.clone();
-        let stderr = std::thread::spawn(move || {
-            for line in BufReader::new(err).split(b'\n').map_while(Result::ok) {
-                let mut k = keep.lock().unwrap_or_else(|e| e.into_inner());
-                if k.len() >= LAST_WORDS {
-                    k.pop_front();
-                }
-                k.push_back(String::from_utf8_lossy(&line).trim_end().to_string());
-            }
-        });
-        Ok(Box::new(Process { child, to: Some(to), replies, said, stderr: Some(stderr), what: self.what, patience: self.patience }))
+        Ok(Box::new(Process { child, to: Some(to), replies, said: LastWords::of(err), what: self.what, patience: self.patience }))
     }
 
     fn dir(&self) -> &Path {
@@ -70,12 +59,43 @@ impl Host for Processes {
     }
 }
 
+/// The last lines a process wrote on its stderr, to say why it ended.
+pub struct LastWords {
+    said: Arc<Mutex<VecDeque<String>>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl LastWords {
+    pub fn of(stderr: ChildStderr) -> LastWords {
+        let said = Arc::new(Mutex::new(VecDeque::new()));
+        let keep = said.clone();
+        let thread = std::thread::spawn(move || {
+            for line in BufReader::new(stderr).split(b'\n').map_while(Result::ok) {
+                let mut k = keep.lock().unwrap_or_else(|e| e.into_inner());
+                if k.len() >= LAST_WORDS {
+                    k.pop_front();
+                }
+                k.push_back(String::from_utf8_lossy(&line).trim_end().to_string());
+            }
+        });
+        LastWords { said, thread: Some(thread) }
+    }
+
+    /// All of them, once the process has ended.
+    pub fn take(&mut self) -> String {
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+        let said = self.said.lock().unwrap_or_else(|e| e.into_inner());
+        said.iter().map(String::as_str).collect::<Vec<_>>().join("\n")
+    }
+}
+
 struct Process {
     child: Child,
     to: Option<ChildStdin>,
     replies: Receiver<Value>,
-    said: Arc<Mutex<VecDeque<String>>>,
-    stderr: Option<std::thread::JoinHandle<()>>,
+    said: LastWords,
     what: &'static str,
     patience: Duration,
 }
@@ -84,12 +104,7 @@ impl Process {
     /// The process ended: how, and what it said last.
     fn ended(&mut self) -> String {
         let how = self.child.wait().map(|s| s.to_string()).unwrap_or_else(|e| e.to_string());
-        if let Some(t) = self.stderr.take() {
-            let _ = t.join();
-        }
-        let said = self.said.lock().unwrap_or_else(|e| e.into_inner());
-        let lines: Vec<&str> = said.iter().map(String::as_str).collect();
-        format!("the {}'s process ended ({how}): {}", self.what, lines.join("\n"))
+        format!("the {}'s process ended ({how}): {}", self.what, self.said.take())
     }
 }
 

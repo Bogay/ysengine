@@ -263,6 +263,8 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         hosts,
         link: window_link::Link::start(),
         remote,
+        kept: None,
+        own_slots: None,
         remote_files,
         reported_draw: Default::default(),
         bundled,
