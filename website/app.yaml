@@ -5,4 +5,7 @@
 #   npx wrangler deploy                 (in website) puts dist/site on Cloudflare
 requires: [html, markdown]
 content: [content]
+# public/.well-known/did.json is the public key the example games are signed with
+# (`gay pkg key show gay-engine-website.bogay.workers.dev`; docs/plugins.md,
+# "Owners and signatures").
 static: public

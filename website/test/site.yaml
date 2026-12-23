@@ -92,3 +92,7 @@
 - name: the blog's RSS feed
   request: {path: /blog/feed.xml}
   reply: {status: 200, headers: {content-type: application/rss+xml; charset=utf-8}}
+
+- name: the public key the example games are signed with
+  request: {path: /.well-known/did.json}
+  reply: {status: 200}
