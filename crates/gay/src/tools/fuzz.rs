@@ -19,7 +19,6 @@
 use crate::host;
 use anyhow::{bail, Context, Result};
 use gay_core::game::{self, Call, Game, Rest};
-use gay_core::platform;
 use gay_core::save::Saves;
 use serde_json::{json, Map, Value};
 use std::collections::BTreeSet;
@@ -534,17 +533,10 @@ fn replay(o: &Opts, slots: &Map<String, Value>, inputs: &[Value], look: bool, an
 
 /// A recording's first line, as `gay run --record` writes it. `locales` is empty: the fuzzer ran
 /// on the game's default locale, and without it a replay would use the system's.
-fn header(game: &Game, o: &Opts, slots: &Map<String, Value>) -> Value {
-    json!({
-        "format": gay_formats::version::RECORDING_FORMAT,
-        "engine": gay_formats::version::VERSION,
-        "runtime": game.runtime_version(),
-        "seed": o.seed,
-        "saves": slots,
-        "scenes": game.scenes.hash(),
-        "packs": gay_formats::package::game_packs(&game.dir, &game::wanted_plugins(&platform::Native, &game.dir).0),
-        "locales": [],
-    })
+fn header(game: &Game, slots: &Map<String, Value>) -> Value {
+    let mut head = crate::app::recording_head(game, &Value::Object(slots.clone()));
+    head["locales"] = json!([]);
+    head
 }
 
 /// A file name for a problem: a few words of its message and a hash of its key.
@@ -796,7 +788,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         (false, false) => "      the game has no fuzz-key(state), so runs start after init and along the recording",
     });
     tell(json!({"event": "start", "game": name, "seed": o.seed, "fuzz-seed": fuzz_seed, "keys": pool, "guided": run.has_key}));
-    let head = header(&run.game, &o, &slots);
+    let head = header(&run.game, &slots);
     let mut maker = Maker::new(pool, run.size);
     let began = Instant::now();
     // Playing a find again and shortening it is not fuzzing time: `limit` grows by it.
