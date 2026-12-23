@@ -27,6 +27,7 @@
 #   'max-mb' 'total-mb' 'max-files'   of a report (10, 40, 10)
 #   'per-ip'    [n seconds] reports from an address ([5 600]); it may ask for
 #               the end of one 4 times as often
+#   'per-ip-day' reports from an address in a day (30)
 #   'per-day'   reports from everyone in a day (200)
 #   'off'       true: every report gets a 503
 
@@ -39,6 +40,7 @@ share-relay-defaults =::
   total-mb: 40
   max-files: 10
   per-ip: [5, 600]
+  per-ip-day: 30
   per-day: 200
   off: false
 
@@ -81,7 +83,11 @@ defn share-begin(req opts):
   cond:
     o.off: share-fail(503 'reports are turned off for now')
     wrong: share-fail(400 wrong)
-    else: rate-check(req 'share' first(o.per-ip) second(o.per-ip) rate-by-ip(req) \(share-begin-counted(req o)))
+    else: rate-check(req 'share' first(o.per-ip) second(o.per-ip) rate-by-ip(req) \(share-begin-day(req o)))
+
+# One address can't use up everyone's day.
+defn share-begin-day(req o):
+  rate-check: req 'share-day' o.per-ip-day 86400 rate-by-ip(req) \(share-begin-counted(req o))
 
 # Why this report is refused, or nil.
 defn share-wrong(o b):
@@ -260,8 +266,8 @@ defn share-finish-counted(req o):
 
 defn share-sent(url): json(hash-map('ok' true 'url' url))
 
-# Every notifier in turn, until one fails. The first address one gives is the
-# report's.
+# Every notifier in turn, also after one that failed: asking again does what is
+# left. The first address one gives is the report's.
 defn share-tell(req report notify):
   if empty?(notify):
     then: hash-map('ok' false 'error' 'this relay tells nobody yet')
@@ -290,13 +296,15 @@ defn share-do(report step f):
 
 # ---- Discord
 
-# A notifier: Discord messages with links to the files. hooks:
+# A notifier: Discord messages with the files, or links to them. hooks:
 #   'private'   the webhook of a channel only the team sees; needed
 #   'clips' 'reports'   webhooks of channels others see. Without one, all of a
 #               clip or report goes to 'private', for you to pass on
 #   'forum'     true: 'reports' is a forum channel, a post each
 #   'tags'      {name id} of the forum's tags
 #   'guild'     the Discord server's id, for a link to what was sent
+#   'attach-mb' how much of the files goes into a message itself (10; 0 only
+#               links to them). The rest gets links
 defn share-discord(hooks):
   fn(req report):
     to =: str(get(hooks if((report.kind == 'clip') 'clips' 'reports')))
@@ -317,7 +325,29 @@ defn share-discord-two(hooks private to report):
       first
       share-once(report 'discord' \(share-discord-post(hooks to report open get(first 'url') forum)))
 
+# One message. When Discord finds the files too big, it goes with links to them.
 defn share-discord-post(hooks hook report files link forum):
+  room =: get(hooks 'attach-mb' 10) * 1048576
+  asks:
+    a =: share-discord-send(hooks hook report share-discord-attached(files room) link forum)
+    b =: when((a.status == 413) share-discord-send(hooks hook report share-discord-attached(files 0) link forum))
+    a =: b || a
+    =>:
+      cond:
+        a.ok: hash-map('ok' true 'url' share-discord-link(hooks a.body))
+        a.status == 429: hash-map('ok' false 'error' 'Discord asks to wait; try again in a minute')
+        else: hash-map('ok' false 'error' str('Discord did not take the message (' a.status ')'))
+
+# The files with 'attached': the ones that go into the message, in order, as
+# far as they fit. A message takes 10.
+defn share-discord-attached(files room):
+  add =:
+    fn([out left n] f):
+      fits =: (f.size <= left) && (n < 10)
+      =>: vector(conj(out assoc(f 'attached' fits)) if(fits (left - f.size) left) if(fits (n + 1) n))
+  =>: first(reduce(add [[] room 0] files))
+
+defn share-discord-send(hooks hook report files link forum):
   tag =: when(forum get-in(hooks ['tags' report.tag]))
   body =::
     content:: share-discord-text(report files link forum)
@@ -325,7 +355,10 @@ defn share-discord-post(hooks hook report files link forum):
   title =: if(empty?(report.title) report.game report.title)
   body =: if(forum assoc(body 'thread_name' title) body)
   body =: if(tag assoc(body 'applied_tags' vector(str(tag))) body)
-  send =: hash-map('method' 'post' 'body' body 'timeout' 15)
+  part =: fn([i f] vector(str('files[' i ']') hash-map('blob' f.key 'name' f.name 'type' f.type)))
+  parts =: into({} map-indexed(part filter(\(_.attached) files)))
+  what =: if(empty?(parts) hash-map('body' body) hash-map('multipart' assoc(parts 'payload_json' json/dump(body))))
+  send =: merge(hash-map('method' 'post' 'timeout' 20) what)
   # The address may have a '?thread_id=' of its own.
   url =: str(hook if(clojure::string/includes?(hook '?') '&' '?') 'wait=true')
   asks:
@@ -333,14 +366,9 @@ defn share-discord-post(hooks hook report files link forum):
     after =: get-in(a ['body' 'retry_after'])
     # Told to wait: once more, when that is soon.
     again =: (a.status == 429) && number?(after) && (after <= 5)
-    a2 =: ask(if(again sleep(int((after * 1000) + 100)) sleep(0)))
+    _ =: ask(if(again sleep(int((after * 1000) + 100)) sleep(0)))
     b =: ask(if(again fetch(url send) sleep(0)))
-    a =: b || a
-    =>:
-      cond:
-        a.ok: hash-map('ok' true 'url' share-discord-link(hooks a.body))
-        a.status == 429: hash-map('ok' false 'error' 'Discord asks to wait; try again in a minute')
-        else: hash-map('ok' false 'error' str('Discord did not take the message (' a.status ')'))
+    =>: b || a
 
 defn share-discord-link(hooks m):
   guild =: str(get(hooks 'guild'))
@@ -357,7 +385,7 @@ defn share-discord-text(report files link forum):
   facts =: subs(facts 0 min(400 count(facts)))
   engine =: when-not(empty?(report.engine) str('GAY Engine ' report.engine))
   lock =: when(link str('🔒 ' link))
-  tail =: share-lines(concat([nick facts engine lock] map(share-discord-file files)))
+  tail =: share-lines(concat([nick facts engine lock] map(share-discord-file remove(\(_.attached) files))))
   room =: max(0 (1950 - (count(title) + count(tail))))
   about =: if((count(report.about) > room) str(subs(report.about 0 room) '…') report.about)
   =>: share-lines([title about tail])
@@ -368,6 +396,50 @@ defn share-lines(xs): clojure::string/join("\n" remove(\(empty?(str(_))) xs))
 defn share-discord-file(f):
   shown =: re-matches(/(image|video)\/.*/ f.type)
   =>: if(shown f.link str('[' f.name '](<' f.link '>)'))
+
+# ---- GitHub
+
+# A notifier: an issue for each report (none for a clip). to:
+#   'repo'     'owner/name'
+#   'token'    a fine-grained token that may only write issues there
+#   'labels'   [name] of the labels each gets
+#   'private'  true: only your team sees the repository, so the issue has the
+#              private files' links too, and the player gets no address of it
+#   'api'      https://api.github.com
+defn share-github(to):
+  fn(req report):
+    cond:
+      report.kind == 'clip': hash-map('ok' true)
+      empty?(to.repo) || empty?(to.token): hash-map('ok' false 'error' 'this relay has no GitHub repository set')
+      else: share-once(report 'github' \(share-github-issue(to report)))
+
+defn share-github-issue(to report):
+  title =: if(empty?(report.title) str(report.game ' ' report.kind) report.title)
+  body =: hash-map('title' title 'body' share-github-text(to report) 'labels' vec(get(to 'labels')))
+  headers =: hash-map('authorization' str('Bearer ' to.token) 'x-github-api-version' '2022-11-28')
+  url =: str((get(to 'api') || 'https://api.github.com') '/repos/' to.repo '/issues')
+  asks:
+    a =: ask(fetch(url hash-map('method' 'post' 'headers' headers 'body' body 'timeout' 20)))
+    =>:
+      cond:
+        a.ok: hash-map('ok' true 'url' when-not(get(to 'private') get(a.body 'html_url')))
+        else: hash-map('ok' false 'error' str('GitHub did not take the issue (' a.status ')'))
+
+# Markdown. What the player wrote goes into a code block, where a name calls
+# nobody and #12 links nothing.
+defn share-github-text(to report):
+  code =: \(when-not(empty?(_) str("```text\n" clojure::string/replace(_ '`' "'") "\n```")))
+  who =: when-not(empty?(report.nick) str('— ' report.nick))
+  row =: \(str(first(_) ':' ' ' second(_)))
+  engine =: when-not(empty?(report.engine) str('GAY Engine ' report.engine))
+  facts =: share-lines(concat(vector(clojure::string/trim(str(report.game ' ' report.version)) engine) map(row report.context)))
+  hidden =: count(filter(\(_.private) report.files))
+  shown =: if(get(to 'private') report.files remove(\(_.private) report.files))
+  held =: when(((hidden > 0) && not(get(to 'private'))) "Files only the team sees ($hidden) are not here.")
+  =>: clojure::string/join("\n\n" remove(nil? concat([code(share-lines([report.about who])) code(facts)] map(share-github-file shown) [held])))
+
+defn share-github-file(f):
+  if(clojure::string/starts-with?(f.type 'image/') str('![' f.name '](' f.link ')') str('[' f.name '](' f.link ')'))
 
 # ---- keeping house
 

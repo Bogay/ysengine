@@ -151,6 +151,12 @@ impl RangeRead for Ranges<'_> {
 /// Send one request and wait for its answer (on a request's own thread,
 /// which also decodes an image).
 pub fn send(req: &Request, hooks: &HttpHooks) -> Answer {
+    send_reading(req, hooks, &|handle| picked_bytes(hooks.picked, handle))
+}
+
+/// [`send`], with the files of an upload read by `read` (a gay-server app's
+/// come from its stored files).
+pub fn send_reading(req: &Request, hooks: &HttpHooks, read: ReadPicked<'_>) -> Answer {
     if let Some(ask) = req.pack.as_ref().filter(|a| a.game && a.hash.is_some())
         && let Some(v) = hooks.game_kept.and_then(|kept| kept(ask))
     {
@@ -177,7 +183,7 @@ pub fn send(req: &Request, hooks: &HttpHooks) -> Answer {
     let agent = agent(req, left);
     let result = if req.method.has_body() {
         let upload = match &req.upload {
-            Some(u) => match upload_body(u, &|handle| picked_bytes(hooks.picked, handle)) {
+            Some(u) => match upload_body(u, read) {
                 Ok(b) => Some(b),
                 Err(e) => return failed(e).into(),
             },

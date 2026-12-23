@@ -33,8 +33,23 @@ defn rate-check:
           r.value > limit: over(req (seconds - rem(now-s seconds)))
           else: k()
 
-# The key of rate-limit(.. rate-by-ip): the client's address.
-defn rate-by-ip(req): req.ip
+# The key of rate-limit(.. rate-by-ip): the client's address. Of an IPv6 one
+# only the network, its first 64 bits: a connection gets all the addresses
+# in it, so counting each alone would limit nobody.
+defn rate-by-ip(req):
+  ip =: str(req.ip)
+  if (clojure::string/includes?(ip ':') && not(clojure::string/includes?(ip '.'))):
+    rate-network(ip)
+    ip
+
+# "2001:db8::7" is "2001:db8:0:0": the groups that :: leaves out are zeros.
+defn rate-network(ip):
+  groups =: \(vec(remove(empty? clojure::string/split(_ /:/))))
+  at =: clojure::string/index-of(ip '::')
+  front =: groups(if(at subs(ip 0 at) ip))
+  back =: if(at groups(subs(ip at)) [])
+  zeros =: repeat(max(0 (8 - (count(front) + count(back)))) '0')
+  =>: clojure::string/join(':' take(4 concat(front zeros back)))
 
 # A 429 with Retry-After.
 defn rate-limit-over(req retry):

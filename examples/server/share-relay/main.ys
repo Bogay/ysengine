@@ -28,6 +28,16 @@ defn options(req):
     reports:: env.DISCORD_REPORTS
     forum:: (env.DISCORD_FORUM == '1')
     guild:: env.DISCORD_GUILD
+    attach-mb:: if(seq(env.DISCORD_ATTACH_MB) json/load(env.DISCORD_ATTACH_MB) 10)
+  github =::
+    repo:: env.GITHUB_REPO
+    token:: env.GITHUB_TOKEN
+    labels:: remove(empty? clojure::string/split(str(env.GITHUB_LABELS) /,/))
+    private:: (env.GITHUB_PRIVATE == '1')
+    api:: env.GITHUB_API
+  # GitHub alone will do: Discord is left out when only GitHub is set.
+  issues =: when(seq(env.GITHUB_REPO) vector(share-github(github)))
+  chat =: when((seq(env.DISCORD_PRIVATE) || nil?(issues)) vector(share-discord(hooks)))
   bucket =: hash-map('account' env.R2_ACCOUNT 'bucket' env.R2_BUCKET 'key-id' env.R2_KEY_ID 'secret' env.R2_SECRET)
   # With a bucket's keys, players send files straight to it, so they may be bigger.
   direct =: seq(env.R2_KEY_ID)
@@ -37,7 +47,7 @@ defn options(req):
     store:: if(direct share-bucket-store(bucket) share-app-store)
     max-mb:: if(direct 200 25)
     total-mb:: if(direct 300 50)
-    notify:: vector(share-discord(hooks))
+    notify:: vec(concat(chat issues))
     off:: boolean(seq(env.SHARE_OFF))
   =>: m
 

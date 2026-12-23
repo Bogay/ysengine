@@ -1,16 +1,16 @@
 # A relay for clips and bug reports
 
 The server for the [share package](../../../docs/plugins/share.md#a-relay): it takes clips and bug
-reports from games, checks them, keeps their files and posts to Discord. The games hold no webhook, so
-a public build can use it. The rules are in the package (`plugins/share/server/`); this app names the
-games and the channels.
+reports from games, checks them, keeps their files and tells Discord, GitHub or both. The games hold
+no webhook, so a public build can use it. The rules are in the package (`plugins/share/server/`); this
+app names the games and the channels.
 
 ```bash
 cargo build --release -p gay-server
 export DISCORD_PRIVATE=https://discord.com/api/webhooks/...
 target/release/gay-server run examples/server/share-relay        # http://localhost:7881/share
 target/release/gay-server test examples/server/share-relay --db  # what it refuses
-node tests/server/share-relay.e2e.mjs                            # whole reports, against a fake Discord
+node tests/server/share-relay.e2e.mjs                            # whole reports, with stand-ins
 ```
 
 ## Settings
@@ -19,10 +19,14 @@ node tests/server/share-relay.e2e.mjs                            # whole reports
 
 | Name | Meaning |
 |---|---|
-| `DISCORD_PRIVATE` | the webhook of a channel only your team sees; needed |
+| `DISCORD_PRIVATE` | the webhook of a channel only your team sees; needed unless GitHub is set |
 | `DISCORD_CLIPS`, `DISCORD_REPORTS` | webhooks of channels others see. Without them everything goes to the private channel, for you to look at first |
 | `DISCORD_FORUM` | `1`: `DISCORD_REPORTS` is a forum channel, so each report is a post |
 | `DISCORD_GUILD` | the Discord server's id, for links between the messages |
+| `DISCORD_ATTACH_MB` | how much of the files goes into a message (10); the rest gets links |
+| `GITHUB_REPO`, `GITHUB_TOKEN` | `owner/name`, and a fine-grained token that may write its issues: each report opens one |
+| `GITHUB_LABELS` | the issues' labels, `bug,player` |
+| `GITHUB_PRIVATE` | `1`: only your team sees the repository, so issues link to the log and the recording too |
 | `SHARE_URL` | this app's public address, which the links to the files start with; needed when it isn't `http://localhost:7881` |
 | `KEEP_DAYS` | days until a report's files are deleted; without it they stay |
 | `SHARE_OFF` | anything: every new report gets a 503 |
