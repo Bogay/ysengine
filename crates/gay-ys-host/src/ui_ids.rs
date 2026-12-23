@@ -10,9 +10,8 @@
 //! only one of them. Only string literals are compared, so ids made with
 //! `str(...)` (a row in a loop, say) are never flagged.
 
-use crate::traps::Trap;
+use crate::traps::{Trap, offset_of};
 use std::collections::HashMap;
-use std::rc::Rc;
 use gay_ys::value::Value;
 
 /// The prelude's widgets: each takes `(ui id r ...)`, and a test checks the
@@ -58,10 +57,7 @@ struct Finder<'a> {
 
 impl Finder<'_> {
     fn off(&self, v: &Value, or: usize) -> usize {
-        match v {
-            Value::List(l) => self.at.get(&(Rc::as_ptr(&l.items) as usize)).copied().unwrap_or(or),
-            _ => or,
-        }
+        offset_of(self.at, v, or)
     }
 
     fn walk(&mut self, v: &Value, off: usize, seen: &mut Seen) {

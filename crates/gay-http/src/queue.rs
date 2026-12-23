@@ -26,7 +26,7 @@ pub struct Http {
     pub(crate) tx: Sender<(u64, String, Answer)>,
     pub(crate) rx: Receiver<(u64, String, Answer)>,
     /// Pictures that came back for `"as" "image"` requests, for the
-    /// renderer (`Game::take_http_images`), by name.
+    /// renderer (crates/gay/src/app/effects.rs), by name.
     pub images: Vec<(String, crate::load_media::NetImage)>,
     /// Asset packs that came back for `"as" "pack"` requests and passed
     /// [`HttpHooks::pack_check`], to mount (crates/gay-packages/src/runtime_packs.rs).
@@ -42,7 +42,7 @@ pub struct Http {
     pub(crate) downloads: Vec<(String, Progress, (u64, u64))>,
     /// Requests go only to public addresses: none to this machine or its
     /// network, by name ([`local_name`]) or as resolved ([`local_ip`]). A
-    /// sandboxed game's (src/sandbox.rs).
+    /// sandboxed game's (crates/gay-core/src/sandbox.rs).
     pub public_only: bool,
     /// The program's pack check (the transport has its own copy of the rest).
     pub hooks: HttpHooks,

@@ -25,6 +25,7 @@
 //! Workers build shares it.
 
 use crate::config::{ActorConfig, ActorLimits};
+use crate::isolate::text_of;
 use serde_json::{Map, Value as Json};
 
 /// A WebSocket close code (RFC 6455 section 7.4). YS sees and writes the
@@ -200,13 +201,6 @@ fn socket(v: &Json, what: &str) -> Result<u64, String> {
     }
 }
 
-fn text(v: &Json) -> String {
-    match v {
-        Json::String(s) => s.clone(),
-        other => other.to_string(),
-    }
-}
-
 fn send(v: &Json) -> Result<Send, String> {
     let Json::Object(m) = v else { return Err(format!("actor: a send is a map like {{to: all, text: hi}}, not {v}")) };
     let to = match m.get("to") {
@@ -217,7 +211,7 @@ fn send(v: &Json) -> Result<Send, String> {
         other => return Err(format!("actor: send's to is a socket, a list of them, all or others, not {}", other.unwrap_or(&Json::Null))),
     };
     let what = match (m.get("text"), m.get("json"), m.get("replay")) {
-        (Some(t), None, None) => What::Text(text(t)),
+        (Some(t), None, None) => What::Text(text_of(t)),
         (None, Some(j), None) => What::Text(j.to_string()),
         (None, None, Some(r)) => match r.as_f64() {
             Some(n) if n >= 0.0 => What::Replay(n as u64),
@@ -247,7 +241,7 @@ fn close(v: &Json) -> Result<Close, String> {
                 None | Some(Json::Null) => CloseCode::Normal,
                 Some(c) => CloseCode::read(c)?,
             };
-            let reason = m.get("reason").map(text).unwrap_or_default();
+            let reason = m.get("reason").map(text_of).unwrap_or_default();
             // A close frame's reason is at most 123 bytes.
             let mut cut = reason.len().min(123);
             while !reason.is_char_boundary(cut) {
@@ -268,7 +262,7 @@ fn entry(v: &Json) -> Result<Entry, String> {
                 Some(a) => Some(a.as_f64().filter(|n| *n >= 0.0).ok_or(format!("actor: a log entry's at is a number, not {a}"))? as u64),
             };
             let text = match (m.get("text"), m.get("json")) {
-                (Some(t), None) => text(t),
+                (Some(t), None) => text_of(t),
                 (None, Some(j)) => j.to_string(),
                 _ => return Err(format!("actor: a log entry has text or json: {v}")),
             };
@@ -370,7 +364,7 @@ impl RoomReply {
 pub struct LogInfo {
     pub entries: usize,
     pub bytes: usize,
-    /// It grew past `max-log-mb` and was dropped.
+    /// It grew past the `log-mb` limit and was dropped.
     pub full: bool,
 }
 

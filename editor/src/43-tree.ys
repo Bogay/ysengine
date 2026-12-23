@@ -30,9 +30,6 @@ defn ed-with-kids(scene doc ids):
   in =: set(ids)
   =>: filterv(fn([i] (contains?(in i) || boolean(some(in ed-up(pm i))))) map(first ed-entries(scene doc)))
 
-defn ed-descendants(scene doc id):
-  vec: remove(\(_ == id) ed-with-kids(scene doc [id]))
-
 # The ids of ids that have no ancestor among them: moving those moves the rest.
 defn ed-tops(scene doc ids):
   pm =: ed-parents(scene doc)

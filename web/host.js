@@ -50,9 +50,6 @@ export function viewports(view, shapes, packed) {
 /** Is canvas point pt inside a placement's rect? */
 export const placementContains = (p, [x, y]) => wasm.placementContains(json(p), x, y);
 
-/** Canvas point pt in the placed hosted game's canvas. */
-export const toGame = (p, [x, y]) => Array.from(wasm.placementToGame(json(p), x, y));
-
 /** What the game at a placement gets of its host's input (host_input::routed). */
 export const routed = (input, place) => JSON.parse(wasm.hostRouted(json(input), json(place)));
 

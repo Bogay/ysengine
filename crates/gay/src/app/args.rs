@@ -69,7 +69,7 @@ pub(crate) struct Args {
     /// secrets (crates/gay-desktop/src/secrets.rs); `GAY_SECRETS` without it.
     pub(crate) secrets: Option<String>,
     /// `run --sandboxed`: a game someone else made, given only `allow`
-    /// (`--allow`, src/sandbox.rs).
+    /// (`--allow`, crates/gay-core/src/sandbox.rs).
     pub(crate) sandboxed: bool,
     pub(crate) allow: sandbox::Allow,
     /// `run --remote URL`: link to an editor on another machine for
@@ -257,7 +257,7 @@ pub(crate) fn time_seed() -> u64 {
 }
 
 /// `--runtime ysc` anywhere on the command line, or `GAY_ENGINE_RUNTIME=ysc`,
-/// is accepted and changes nothing: ysc is the only YS runtime (src/ys.rs).
+/// is accepted and changes nothing: ysc is the only YS runtime (crates/gay-core/src/ys.rs).
 /// `libys`, removed in 0.3.0, is an error that says so. The flag is taken
 /// out of the arguments the commands see, so every command takes it.
 pub(crate) fn take_runtime_flag() -> Result<()> {

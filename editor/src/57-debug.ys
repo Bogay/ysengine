@@ -577,7 +577,7 @@ defn ed-cmd-debug(s c):
 # {cmd: profile, ticks: 120}: play that many ticks with the profiler on and
 # reply its rows (profile: name, file, line, calls, total-ms, self-ms; most
 # self time first; limit: 30) and each tick's times (frames: budget-ms,
-# summary, spikes, ticks; crates/gay/src/tools/frames.rs).
+# summary, spikes, ticks; crates/gay-ys-host/src/frames.rs).
 # report: true also replies the whole report (report: functions, stacks,
 # frames ...; the same as run --profile-out writes).
 defn ed-cmd-profile(s c):

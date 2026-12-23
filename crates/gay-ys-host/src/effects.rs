@@ -11,9 +11,8 @@
 //! The same walk finds the `webhook-address` rule's strings, and a
 //! gay-server app's secret compared or read as text (`secret-compare`).
 
-use crate::traps::Trap;
+use crate::traps::{Trap, offset_of};
 use std::collections::HashMap;
-use std::rc::Rc;
 use gay_ys::value::Value;
 
 /// Each effect's key: an effect is a map with one of these. A test in the
@@ -115,10 +114,7 @@ struct Finder<'a> {
 
 impl Finder<'_> {
     fn off(&self, v: &Value, or: usize) -> usize {
-        match v {
-            Value::List(l) => self.at.get(&(Rc::as_ptr(&l.items) as usize)).copied().unwrap_or(or),
-            _ => or,
-        }
+        offset_of(self.at, v, or)
     }
 
     fn walk(&mut self, v: &Value, off: usize) {

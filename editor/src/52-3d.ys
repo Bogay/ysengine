@@ -438,8 +438,6 @@ defn ed-3d-snap(s step v):
 
 # ---- mouse
 
-defn ed-3d-set(s k v): ed-3d-put(s assoc(ed-3d-st(s) k v))
-
 defn ed-3d-start(s r m button):
   o =: ed-3d-orbit(s)
   st =: merge(ed-3d-st(s) o {"cam-drag" button "at" m "from" o})

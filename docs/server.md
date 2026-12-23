@@ -868,7 +868,7 @@ renewed every 12 days; browsers take it by the SHA-256 in `hashes`
 (`serverCertificateHashes`). With a certificate, `hashes` is left out and clients check it by
 name. WebTransport is native only (the `webtransport` cargo feature, on by default): on Workers
 these kinds take WebSockets alone. `examples/server/relay` offers it to fixed rooms, as the
-engine's relay did; `tests/webtransport.rs` shows a client.
+engine's relay did; `crates/gay-server/tests/webtransport.rs` shows a client.
 
 ### Middleware
 

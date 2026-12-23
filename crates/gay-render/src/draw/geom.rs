@@ -216,7 +216,6 @@ pub const MITER_LIMIT: f32 = 4.0;
 /// round joints' and caps' segments). Points repeated one after another
 /// count once; a closed line ending where it starts drops the last. The
 /// segments come first, then each point's joint or cap.
-/// web/engine.js `polylinePieces` is the same.
 pub fn polyline_pieces(pts: &[[f32; 2]], width: f32, joint: Joint, cap: Cap, closed: bool, k: f32) -> Vec<Vec<([f32; 2], usize)>> {
     let mut keep: Vec<usize> = Vec::with_capacity(pts.len());
     for (i, p) in pts.iter().enumerate() {

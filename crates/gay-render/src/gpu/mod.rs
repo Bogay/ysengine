@@ -2,6 +2,7 @@
 
 use crate::draw::{self, Batch, Glyph, GlyphImage, Textures, Vertex};
 use crate::fonts;
+use crate::mesh::{linear_to_srgb, srgb_to_linear};
 use crate::shaping::{self, GlyphKey};
 use ab_glyph::FontArc;
 use anyhow::{anyhow, Context, Result};
@@ -740,7 +741,7 @@ const SHADOW_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 const SHADOW_3D: &str = include_str!("shaders/shadow-3d.wgsl");
 
 /// The 3D pass's uniforms, vertex shader and lighting, shared by the
-/// built-in fragment shader (`SHADER_3D`) and `defshader` ones on meshes
+/// built-in fragment shader (`DEFAULT_FS_3D`) and `defshader` ones on meshes
 /// (`shader_module_source_3d`).
 pub const COMMON_3D: &str = include_str!("shaders/common-3d.wgsl");
 

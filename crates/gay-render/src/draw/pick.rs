@@ -479,6 +479,7 @@ pub(super) fn particle_answer(textures: &mut dyn Textures, e: &Value, hosted: &H
 /// `Textures::particle_info` from a particle library: its counts, and on
 /// the desktop what one evaluation at the command's t costs.
 pub fn particle_info_with(lib: &gay_particles::Library, cmd: &Value, times: &[f64]) -> Result<Value, String> {
+    #[cfg_attr(target_arch = "wasm32", allow(unused_mut))]
     let mut v = lib.info(cmd, times)?;
     // Timed where there is a clock (not in the browser's wasm).
     #[cfg(not(target_arch = "wasm32"))]

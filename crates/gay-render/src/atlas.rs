@@ -1,4 +1,4 @@
-//! Sprite atlases: `assets/<sheet>.atlas.json` (docs/sprites.md). Its own
+//! Sprite atlases: `assets/<sheet>.atlas.json` (docs/drawing.md). Its own
 //! file, apart from crates/gay-render/src/draw/, so crates/fuzz-cases can fuzz it.
 
 use crate::node::nums;

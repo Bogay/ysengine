@@ -5,7 +5,7 @@ use super::*;
 impl Game {
     /// Stop a step (init, an update) that runs longer than `ms` with an
     /// error, instead of after the default 5 s (ysc only; a hosted game's
-    /// `time-limit`, src/host.rs).
+    /// `time-limit`, crates/gay/src/host.rs).
     pub fn set_time_limit(&mut self, ms: f64) {
         self.time_limit = Some(ms);
         self.ys.set_step_limit(ms);
@@ -28,7 +28,12 @@ impl Game {
         self.ys.eval_named(name, src)
     }
 
-    /// The editor's Console (a hosted game's `eval`, src/host.rs): run YS in
+    /// `eval_named` with a time limit of `ms` (`gay test`'s files).
+    pub fn eval_named_within(&self, name: &str, src: &str, ms: f64) -> Result<Value, YsError> {
+        self.ys.eval_named_within(name, src, ms)
+    }
+
+    /// The editor's Console (a hosted game's `eval`, crates/gay/src/host.rs): run YS in
     /// the game's runtime with `S` bound to the state, as the browser REPL
     /// does. A definition stays, as a hot reload's would. `set`: code is an
     /// expression whose value becomes the state (nil comes back).

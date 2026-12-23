@@ -1,5 +1,5 @@
 //! The YS runtime: ysc, the engine's own (crates/gay-ys, through
-//! src/ysc_backend.rs). Until 0.3.0 the engine could also run games on the
+//! crates/gay-core/src/ysc_backend.rs). Until 0.3.0 the engine could also run games on the
 //! stock `libys` shared library (`--runtime libys`); that is gone, and
 //! `--runtime` takes only `ysc`.
 
@@ -48,6 +48,11 @@ impl Ys {
     /// source).
     pub fn eval_named(&self, name: &str, source: &str) -> Result<Value, YsError> {
         self.ysc.eval_file(name, source)
+    }
+
+    /// `eval_named` with a time limit of `ms` instead of a load's 20 s.
+    pub fn eval_named_within(&self, name: &str, source: &str, ms: f64) -> Result<Value, YsError> {
+        self.ysc.eval_file_within(name, source, ms)
     }
 
     /// `eval` for a game step (init, a tick, a redraw). It stops sooner

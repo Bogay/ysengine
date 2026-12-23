@@ -1,7 +1,7 @@
 //! Built-in macros, written in Rust: the Clojure core macros YS output uses,
 //! expanded down to the special forms the compiler knows.
 
-use crate::eval::{CR, gensym_pub as gensym, var};
+use crate::eval::{CR, gensym_pub as gensym, items, var};
 use crate::value::Value;
 
 fn l(v: Vec<Value>) -> Value {
@@ -15,13 +15,6 @@ fn kw_is(v: &Value, k: &str) -> bool {
 }
 fn is_sym(v: &Value, k: &str) -> bool {
     matches!(v, Value::Sym(x) if &**x == k)
-}
-fn items(v: &Value) -> Option<Vec<Value>> {
-    match v {
-        Value::List(l) => Some(l.as_slice().to_vec()),
-        Value::Vec(x) => Some(x.iter().cloned().collect()),
-        _ => None,
-    }
 }
 fn do_body(body: &[Value]) -> Value {
     let mut v = vec![s("do")];

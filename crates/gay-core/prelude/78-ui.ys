@@ -537,10 +537,6 @@ defn ui-impl-osk(ui w):
   ask =: w.focused && (w.click || (w.keys && boolean(get-in(in ["pressed" "pad-a"]))))
   if ask: assoc(ui "next-osk" true) ui
 
-# Typed text without control characters (tab, enter, escape).
-defn ui-impl-printable(t):
-  apply str: remove(fn([c] ((int(c) < 32) || (int(c) == 127))) str(t))
-
 # The end of text that fits in width px.
 defn ui-impl-tail(text width to):
   if ((text-width(text to) <= width) || empty?(text)):

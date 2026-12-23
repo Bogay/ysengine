@@ -13,10 +13,10 @@
 //! manifest still loads here (docs/stability.md rule 4); a component's
 //! `interface` and `capabilities` will be such keys.
 //!
-//! The keys are serde structs ([`Manifest`], [`SourceKeys`], [`WasmKeys`]).
+//! The keys are serde structs ([`Manifest`], [`Detailed`], [`OpSpec`], [`FnSpec`]).
 //! None has `deny_unknown_fields`, because this format keeps keys it doesn't
-//! know. A key of the wrong type doesn't fail serde: [`Typed`] holds the
-//! value, and the checks name the key, what it wants and what it got.
+//! know. A key of the wrong type is an error that names the file and the key
+//! (serde_read.rs).
 //!
 //! [`check`] reads one manifest, [`check_all`] a game's and checks that
 //! the plugins each one requires are there, and [`line`] is what the game

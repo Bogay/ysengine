@@ -26,7 +26,8 @@ moved =: test-idle(s0 8)
 
 The runner prints `ok` or `FAIL` for each file, with one line per failed check,
 and exits with status 1 if any file failed or could not run. A YS syntax error
-is reported with its line number in the test file.
+is reported with its line number in the test file. A file still running after 60 s stops
+and counts as failed, so an endless loop can't hang the run.
 
 Each file runs against a freshly loaded game, so definitions in one file do not
 change what the game does in the next. Names a test file defines may still be

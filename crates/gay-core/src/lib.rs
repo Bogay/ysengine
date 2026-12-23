@@ -39,7 +39,9 @@ pub use gay_formats::{note, notes};
 use gay_formats::{audio_rules, config_keys, load, load_archive, pack_exports, package, plugin_manifest, save_slot, sources, version, yaml_out, yaml_patch};
 use gay_http as http;
 use gay_physics as physics;
-use gay_render::{draw, fonts, gpu, node};
+use gay_render::{draw, fonts, node};
+#[cfg(not(target_arch = "wasm32"))]
+use gay_render::gpu;
 #[cfg(test)]
 use gay_render::packed;
 #[cfg(test)]

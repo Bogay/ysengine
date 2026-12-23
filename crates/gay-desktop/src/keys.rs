@@ -1,5 +1,5 @@
 //! The desktop's names for winit's keys, mouse buttons and cursors: the
-//! window side of the input model (src/input.rs, which the game core uses
+//! window side of the input model (crates/gay-core/src/input.rs, which the game core uses
 //! on every platform).
 
 use winit::event::MouseButton;

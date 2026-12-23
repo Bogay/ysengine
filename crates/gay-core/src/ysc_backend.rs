@@ -87,6 +87,13 @@ impl Ysc {
         said(&mut rt, r).map_err(YsError::from)
     }
 
+    /// `eval_file` with a time limit of `ms` instead of a load's 20 s.
+    pub fn eval_file_within(&self, file: &str, src: &str, ms: f64) -> Result<Value, YsError> {
+        let mut rt = self.rt.borrow_mut();
+        let r = on_big_stack(|| rt.eval_file_within(file, src, ms));
+        said(&mut rt, r).map_err(YsError::from)
+    }
+
     /// Find bound globals in `main` (outside `names`) that reference any var in `names`.
     pub fn find_var_references(&self, names: &[&str]) -> Vec<(String, String)> {
         let rt = self.rt.borrow();

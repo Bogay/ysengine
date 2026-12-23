@@ -71,10 +71,38 @@ fn in_ys(op: &str) -> &str {
     }
 }
 
-fn head(v: &Value) -> Option<&str> {
+/// The symbol a list starts with: what it calls.
+pub(crate) fn head(v: &Value) -> Option<&str> {
     match v {
         Value::List(l) => l.as_slice().first().and_then(Value::as_sym),
         _ => None,
+    }
+}
+
+/// The name a top-level form defines with `defn`, inside `(+++ ...)` too.
+pub(crate) fn top_defn(v: &Value) -> Option<String> {
+    let Value::List(l) = v else { return None };
+    let xs = l.as_slice();
+    match xs.first().and_then(Value::as_sym)? {
+        "defn" | "defn-" => xs.get(1).and_then(Value::as_sym).map(str::to_string),
+        "+++" | "do" => xs.iter().skip(1).find_map(top_defn),
+        _ => None,
+    }
+}
+
+/// Where a list starts in the Clojure (`at` has each list's byte offset by its
+/// address); `or`, the enclosing list's, for anything else.
+pub(crate) fn offset_of(at: &HashMap<usize, usize>, v: &Value, or: usize) -> usize {
+    match v {
+        Value::List(l) => at.get(&(Rc::as_ptr(&l.items) as usize)).copied().unwrap_or(or),
+        _ => or,
+    }
+}
+
+/// Add a trap to `out`: one of a kind per list.
+pub(crate) fn push_trap(out: &mut Vec<Trap>, off: usize, rule: &'static str, msg: String) {
+    if !out.iter().any(|t| t.off == off && t.rule == rule) {
+        out.push(Trap { off, rule, msg, ops: None });
     }
 }
 
@@ -124,10 +152,7 @@ struct Finder<'a> {
 
 impl Finder<'_> {
     fn push(&mut self, off: usize, rule: &'static str, msg: String) {
-        // One trap of a kind per list.
-        if !self.out.iter().any(|t| t.off == off && t.rule == rule) {
-            self.out.push(Trap { off, rule, msg, ops: None });
-        }
+        push_trap(&mut self.out, off, rule, msg);
     }
 
     /// Whether v reads the mouse: `in.mouse.y`, `get-in(in ["mouse" "x"])`,

@@ -115,7 +115,7 @@ pub fn run_file(dir: &Path, file: &Path) -> Result<FileResult> {
             let text = body.trim_start_matches('\u{feff}');
             let headerless = gay_core::game::strip_header(text).len() == text.len();
             let src = if headerless { format!("!ys-0\n{text}") } else { text.to_string() };
-            game.eval_named(&name, &src).map_err(|e| {
+            game.eval_named_within(&name, &src, FILE_LIMIT_MS).map_err(|e| {
                 let msg = place_ysc_error(&game, &e.0);
                 if headerless { unshift_lines(&msg, &name) } else { msg }
             })
@@ -140,6 +140,11 @@ pub fn run_file(dir: &Path, file: &Path) -> Result<FileResult> {
         },
     })
 }
+
+/// How long one test file may run before it stops as an endless loop. A file
+/// plays a game through many updates, so it gets more than a game's load does:
+/// the editor's longest take 10 s alone and over 20 s on a busy machine.
+const FILE_LIMIT_MS: f64 = 60_000.0;
 
 /// The name the test helpers load under (ysc's error places name it).
 const HELPERS: &str = "test-helpers";

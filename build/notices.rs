@@ -604,9 +604,9 @@ const LUCIDE: Extra = Extra {
     file: Some("editor/assets/lucide-LICENSE.txt"),
 };
 
-/// crates/gay/src/desktop/notify/win.rs and crates/gay/src/desktop/notify/mac.rs adapt gpui's notification code.
+/// crates/gay-desktop/src/notify_os/win.rs and crates/gay-desktop/src/notify_os/mac.rs adapt gpui's notification code.
 const GPUI: Extra = Extra {
-    name: "gpui (crates/gay/src/desktop/notify/win.rs and crates/gay/src/desktop/notify/mac.rs, adapted)",
+    name: "gpui (crates/gay-desktop/src/notify_os/win.rs and crates/gay-desktop/src/notify_os/mac.rs, adapted)",
     about: "Apache License 2.0; Copyright 2022 - 2025 Zed Industries, Inc.; https://github.com/zed-industries/gpui",
     file: Some("licenses/Apache-2.0.txt"),
 };

@@ -4,7 +4,7 @@
 //! it, and the browser compiles this file unchanged into web/engine
 //! (web/engine/src/fs.rs), whose folders (web/fs.js) only store files. So the
 //! two answer alike, and the property tests on `parse_path` and the checks
-//! (src/sandbox_tests.rs, the tests below) cover both.
+//! (crates/gay/src/sandbox_tests.rs, the tests below) cover both.
 //!
 //! Every function here is pure: no `std::fs`, no clock, nothing from the
 //! rest of the engine but the YAML and JSON writer.
@@ -226,7 +226,7 @@ pub enum Op {
     /// The editor's Packages tool (crates/gay-packages/src/pkg.rs `answer`): the caller answers it.
     Pkg,
     /// `save-as`: ask the player where to save `text`, offering `name`.
-    /// The answer (`dialog_answer`) comes in a later input.
+    /// The answer comes in a later input.
     SaveAs { name: String, text: String },
     /// `save-as` of a canvas's pixels as a PNG (`"canvas" name`).
     SaveCanvas { name: String, canvas: String },

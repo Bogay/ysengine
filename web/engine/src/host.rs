@@ -102,12 +102,6 @@ pub fn placement_contains(place: &str, x: f32, y: f32) -> bool {
     placement_of(&parse(place)).is_some_and(|p| p.contains([x, y]))
 }
 
-/// Canvas point (x, y) in the placed hosted game's canvas.
-#[wasm_bindgen(js_name = placementToGame)]
-pub fn placement_to_game(place: &str, x: f32, y: f32) -> Vec<f32> {
-    placement_of(&parse(place)).map_or([x, y], |p| p.to_game([x, y])).to_vec()
-}
-
 /// host_input::routed: what the game placed at `place` (JSON, or null when
 /// it isn't shown with `input: true`) gets of `input`.
 #[wasm_bindgen(js_name = hostRouted)]

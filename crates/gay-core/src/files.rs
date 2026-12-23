@@ -22,7 +22,7 @@
 //!   replaces it; `paths` [] stops it.
 //! - `save-as` `name` with `text`, `yaml` or `json`, `offer` path, and
 //!   `open-file` `accept` `as`: ask the player for a file of their own
-//!   (src/dialogs.rs, which `Game::answer_fs` hands them to); answered in a
+//!   (crates/gay-core/src/dialogs.rs, which `Game::answer_fs` hands them to); answered in a
 //!   later input
 //! - any failure → `{"error" "message"}`
 //!

@@ -4,7 +4,7 @@
 //! and the `engine` group's `unknown-config-key` reads a literal config map
 //! there too.
 
-use crate::traps::Trap;
+use crate::traps::{Trap, head, offset_of, push_trap, top_defn};
 use std::collections::HashMap;
 use std::rc::Rc;
 use gay_ys::value::Value;
@@ -15,13 +15,6 @@ const LAZY: &[&str] = &["map", "filter", "remove", "keep", "mapcat", "concat", "
 /// Calls that give a vector, where `peek` is the last item in one step.
 const VECTORS: &[&str] = &["vec", "mapv", "filterv", "vector", "subvec", "conj", "into", "assoc"];
 
-fn head(v: &Value) -> Option<&str> {
-    match v {
-        Value::List(l) => l.as_slice().first().and_then(Value::as_sym),
-        _ => None,
-    }
-}
-
 struct Finder<'a> {
     at: &'a HashMap<usize, usize>,
     out: Vec<Trap>,
@@ -31,16 +24,11 @@ struct Finder<'a> {
 
 impl Finder<'_> {
     fn push(&mut self, off: usize, rule: &'static str, msg: String) {
-        if !self.out.iter().any(|t| t.off == off && t.rule == rule) {
-            self.out.push(Trap { off, rule, msg, ops: None });
-        }
+        push_trap(&mut self.out, off, rule, msg);
     }
 
     fn off(&self, v: &Value, or: usize) -> usize {
-        match v {
-            Value::List(l) => self.at.get(&(Rc::as_ptr(&l.items) as usize)).copied().unwrap_or(or),
-            _ => or,
-        }
+        offset_of(self.at, v, or)
     }
 
     fn walk(&mut self, v: &Value, off: usize) {
@@ -233,17 +221,6 @@ pub fn find(clj: &str) -> Vec<Trap> {
         f.walk(form, 0);
     }
     f.out
-}
-
-/// The name a top-level form defines with `defn`, inside `(+++ ...)` too.
-fn top_defn(v: &Value) -> Option<String> {
-    let Value::List(l) = v else { return None };
-    let xs = l.as_slice();
-    match xs.first().and_then(Value::as_sym)? {
-        "defn" | "defn-" => xs.get(1).and_then(Value::as_sym).map(str::to_string),
-        "+++" | "do" => xs.iter().skip(1).find_map(top_defn),
-        _ => None,
-    }
 }
 
 /// The keys of a `defn config()` that returns a literal map, with the

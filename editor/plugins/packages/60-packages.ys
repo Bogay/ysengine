@@ -50,9 +50,6 @@ defn ed-packages-update(s in):
       =>: vector(pkg-set(s st) [])
     else: vector(s [])
 
-defn pkg-name-of(id prefix):
-  when clojure::string/starts-with?(id prefix): subs(id count(prefix))
-
 # The first row button clicked: [op name], or nil.
 defn pkg-row-op(ui n):
   cond:
