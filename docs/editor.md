@@ -863,7 +863,8 @@ comes closer and goes away.
   face.
 - **Save** writes `models/<name>.yaml` and bakes `assets/<name>.<material>.obj`, one mesh a
   material, which a game draws with `model-draw(model)` or as `mesh: <name>.<material>`. **New
-  box** starts another model, and the list under it opens the models already in `models/`.
+  box** starts another model, and the list under it opens the models already in `models/`. A name
+  the tool chose itself is never one a file there has.
 
 Undo and redo (ctrl+z, ctrl+shift+z, the toolbar's) take back its edits, 50 steps deep. The tool
 moves, deletes and flips what a model has; drawing new shapes, cutting faces and choosing

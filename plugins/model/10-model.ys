@@ -212,8 +212,6 @@ defn model-impl-face-problems(si solid fi face):
             ids (apply concat (model-impl-loops face))
             n (model-face-normal solid face)]
     (cond
-      (some (fn [l] (< (count l) 3)) (model-impl-loops face)) [(str at " has a loop with fewer than three points")]
-      (some (fn [i] (or (not (integer? i)) (< i 0) (>= i (count pts)))) ids) [(str at " names a point the solid lacks")]
       (nil? n) [(str at " has no area")]
       (some (fn [i] (> (abs (v3-dot n (v3-sub (nth pts i) (nth pts (first (get face "loop")))))) MODEL-EPS)) ids) [(str at " is not flat")]
       :else []))
@@ -235,9 +233,41 @@ defn model-impl-open(solid):
 # The edges of solid that keep it from being closed, as [a b] point numbers.
 defn model-open-edges(solid): model-impl-open(solid)
 
+# What keeps face `face` of a solid with n points from being read, or nil.
+defn model-impl-face-data(at face n):
+  =>: (let [loops (when (map? face) (concat [(get face "loop")] (or (get face "holes") [])))]
+    (cond
+      (not (and (map? face) (or (nil? (get face "holes")) (sequential? (get face "holes"))) (every? sequential? loops)))
+      (str at " needs a loop, a list of point numbers (and holes, a list of loops)")
+      (some (fn [l] (< (count l) 3)) loops) (str at " has a loop with fewer than three points")
+      (some (fn [i] (or (not (integer? i)) (< i 0) (>= i n))) (apply concat loops)) (str at " names a point the solid lacks")
+      (not (string? (get face "material"))) (str at " needs a material, a name")
+      :else nil))
+
+# What keeps a value (a file's data) from being a model the other functions
+# can read: a sentence, or nil when they can. Faces that aren't flat and open
+# solids are fine here: model-check finds those.
+defn model-data-problem(model):
+  =>: (let [point? (fn [p] (and (sequential? p) (== (count p) 3) (every? number? p)))
+            solid-problem (fn [si solid]
+              (let [at (str "solid " si)]
+                (cond
+                  (not (and (map? solid) (sequential? (get solid "points")) (sequential? (get solid "faces")))) (str at " needs points and faces, two lists")
+                  (not (every? point? (get solid "points"))) (str at " has a point that is not [x y z]")
+                  :else (first (keep-indexed (fn [fi f] (model-impl-face-data (str at " face " fi) f (count (get solid "points")))) (get solid "faces"))))))]
+    (cond
+      (not (and (map? model) (sequential? (get model "solids")))) "not a model, which needs solids, a list"
+      (not (or (nil? (get model "materials")) (and (map? (get model "materials")) (every? (fn [m] (or (nil? m) (map? m))) (vals (get model "materials"))))))
+      "materials wants a map of a name to its texture and size"
+      :else (first (keep-indexed solid-problem (get model "solids")))))
+
 # What is wrong with a model: a list of sentences, empty when every face is
 # flat and every solid closed.
 defn model-check(model):
+  problem =: model-data-problem(model)
+  =>: if(problem vector(problem) model-impl-check(model))
+
+defn model-impl-check(model):
   =>: (vec
     (mapcat
       (fn [si]

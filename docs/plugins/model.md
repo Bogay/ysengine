@@ -76,7 +76,9 @@ puts one in a model.
 that is not flat, has no area or names a point its solid lacks, and a solid that is not closed:
 every edge of a closed solid is walked once in each direction by the faces on its two sides.
 `model-open-edges(solid)` lists the edges that break that rule. A `double` face is left out of
-the count, so a sheet on its own passes.
+the count, so a sheet on its own passes. For a file somebody may have edited by hand,
+`model-data-problem(model)` says what keeps it from being read at all, or nil; the other functions
+stop with an error on such data, and `model-check` returns that one sentence.
 
 ```yaml
 problems =: model-check(m)        # [] or ["solid 0 is open at 4 edges, the first [2 6]"]
@@ -134,6 +136,7 @@ fx(s model-export("glb" m "user://room.glb"))
 | `model-prism(base up material smooth=false)` | The flat outline `base` (points, counter-clockwise seen from where `up` points) pushed along `up`. `smooth` marks the sides. |
 | `model-cylinder(centre radius height material sides=24)` | A cylinder standing on `centre` along y, its sides smooth. |
 | `model-check(model)` | The problems as sentences, or `[]`. |
+| `model-data-problem(model)` | What keeps a value from being a model the other functions can read (a sentence), or nil. |
 | `model-open-edges(solid)` | The edges `[a b]` that keep a solid from being closed. |
 | `model-face-normal(solid face)` | A face's unit normal, or nil when it has no area. |
 | `model-face-triangles(solid face)` | A face cut into triangles `[[a b c] ...]` of its solid's point numbers. |

@@ -19,7 +19,7 @@ defn mt-cmd-tool(s):
   i =: first(keep-indexed(fn([i x] when((x == "modeller") i)) ed-tools()))
   s =: if((s.tool == "modeller") s ed-pick-tool(s i))
   st =: mt-state(s)
-  =>: if(get(st "model") s mt-set(s merge(st hash-map("model" mt-new("model1") "name" "model1"))))
+  =>: if(get(st "model") s mt-set(s merge(st hash-map("model" mt-new("model1") "name" "model1" "auto" true))))
 
 defn mt-cmd-reply(s c):
   st =: mt-state(s)
@@ -32,16 +32,18 @@ defn mt-cmd-put(s c model):
   s =: mt-cmd-tool(s)
   st =: mt-state(s)
   name =: mt-clean-name(get(model "name"))
-  =>: mt-cmd-reply(mt-set(s merge(mt-edit(st assoc(model "name" name) nil) hash-map("name" name "sel" nil "msg" nil))) c)
+  =>: mt-cmd-reply(mt-set(s merge(mt-edit(st assoc(model "name" name) nil) hash-map("name" name "auto" false "sel" nil "msg" nil))) c)
 
 defn mt-cmd-new(s c):
   name =: mt-clean-name(get(c "name" mt-free-name(mt-state(s))))
-  =>: mt-cmd-put(s c mt-new(name))
+  r =: mt-cmd-put(s c mt-new(name))
+  =>: if(get(c "name") r assoc(r 0 mt-set(r.0 assoc(mt-state(r.0) "auto" true))))
 
 defn mt-cmd-set(s c):
   m =: get(c "model")
+  problem =: model-data-problem(m)
   cond:
-    not(map?(m) && sequential?(get(m "solids"))): ed-cmd-fail(s c "model-set needs model, a map with solids (docs/plugins/model.md)")
+    problem: ed-cmd-fail(s c str("model-set needs a model (docs/plugins/model.md) - " problem))
     else: mt-cmd-put(s c merge(hash-map("name" get(mt-state(s) "name" "model1") "materials" {}) m))
 
 defn mt-cmd-select(s c):
@@ -87,7 +89,13 @@ defn mt-cmd-save(s c):
   s =: mt-cmd-tool(s)
   st =: mt-state(s)
   m =: get(st "model")
-  ed-cmd-wait: vector(mt-set(s assoc(st "msg" "saving...")) mt-save-fx(m)) c "mt-save" hash-map("path" model-path(get(m "name")))
+  if (get(st "auto") && nil?(get(st "names"))):
+    # Whether a file has the name the tool chose isn't known yet.
+    then: ed-cmd-fail(s c "models/ isn't listed yet, so this may write over a model there (give model-new a name)")
+    else: mt-cmd-save-as(s c st m)
+
+defn mt-cmd-save-as(s c st m):
+  ed-cmd-wait: vector(mt-set(s merge(st hash-map("auto" false "msg" "saving..."))) mt-save-fx(m)) c "mt-save" hash-map("path" model-path(get(m "name")))
 
 defn ed-modeller-cmds():
   =>: hash-map("model-get" vector(mt-cmd-get nil) "model-new" vector(mt-cmd-new nil) "model-set" vector(mt-cmd-set nil) "model-select" vector(mt-cmd-select nil) "model-move" vector(mt-cmd-move nil) "model-face" vector(mt-cmd-face nil) "model-save" vector(mt-cmd-save nil))

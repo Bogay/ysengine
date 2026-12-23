@@ -4,5 +4,5 @@ a face along its normal, deletes and flips faces, makes them single or double si
 `models/<name>.yaml` with its meshes baked to `assets/`. `gay edit --cmd` has `model-get`,
 `model-new`, `model-set`, `model-select`, `model-move`, `model-face` and `model-save`, and its
 `undo` and `redo` now take back a tool's own edits as ctrl+z does. The model package gains
-`model-pick-face`, `model-pick-point`, `model-move-points`, `model-remove-face`, `model-flip-face`
-and `model-set-face`. This is the first step: drawing new shapes and materials come next.
+`model-pick-face`, `model-pick-point`, `model-move-points`, `model-remove-face`, `model-flip-face`,
+`model-set-face` and `model-data-problem`. This is the first step: drawing new shapes and materials come next.

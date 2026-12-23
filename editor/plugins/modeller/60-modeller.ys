@@ -16,8 +16,8 @@
 # State (s.tools.modeller): "model", "name", "mode" ("face" or "point"), "sel"
 # ({"solid" i "face" j} or {"solid" i "point" k}), "yaw" "pitch" "dist"
 # "target" (the camera), "undo" and "redo" (models), "made" (the model the
-# meshes show), "names" (the files in models/), "listed", "opening", "drag"
-# and "msg".
+# meshes show), "names" (the files in models/), "listed", "opening", "drag",
+# "msg" and "auto" (the tool chose the name, so it may choose another).
 
 MT-DIR =: "models"
 MT-MESH =: "ed-model"
@@ -36,6 +36,18 @@ defn mt-model(s): get(mt-state(s) "model") || mt-new("model1")
 defn mt-free-name(st):
   taken =: set(get(st "names" []))
   =>: first(filter(\(not(contains?(taken _))) map(\(str("model" _)) range(1 1000))))
+
+# A name the tool chose gives way to a file that has it already, so Save
+# writes over no model that wasn't opened.
+defn mt-dodge(st):
+  =>: if((get(st "auto") && contains?(set(get(st "names" [])) get(st "name"))) mt-renamed(st mt-free-name(st)) st)
+
+# The state with its model renamed, in the steps to go back to as well (they
+# are the same model; one opened or made before it keeps its own name).
+defn mt-renamed(st name):
+  old =: get-in(st ["model" "name"])
+  each =: \(if((get(_ "name") == old) assoc(_ "name" name) _))
+  =>: merge(st hash-map("name" name "model" assoc(get(st "model") "name" name) "undo" mapv(each get(st "undo" [])) "redo" mapv(each get(st "redo" []))))
 
 defn mt-clean-name(name):
   n =: clojure::string/replace(str(name) /[^A-Za-z0-9_-]/ "")
@@ -283,23 +295,27 @@ defn mt-save-fx(model):
 
 defn ed-modeller-edits(s ui in lay):
   st =: mt-state(s)
-  st =: if(get(st "model") st merge(st hash-map("model" mt-new("model1") "name" "model1")))
-  st =: assoc(st "name" ui-value(ui "mt-name" get(st "name" "model1")))
+  st =: if(get(st "model") st merge(st hash-map("model" mt-new("model1") "name" "model1" "auto" true)))
+  typed =: ui-value(ui "mt-name" get(st "name" "model1"))
+  st =: if((typed == get(st "name")) st merge(st hash-map("name" typed "auto" false)))
   listed =: fs-answer(in "mt-ls")
-  st =: if(listed assoc(st "names" mt-names((fs-entries(in "mt-ls") || []))) st)
+  st =: if(listed mt-dodge(assoc(st "names" mt-names((fs-entries(in "mt-ls") || [])))) st)
   open =: first(filter(\(ui-clicked?(ui str("mt-open:" _))) get(st "names" [])))
   opened =: fs-data(in "mt-open")
+  read =: fs-answer(in "mt-open") && not(fs-error(in "mt-open"))
   axis =: first(filter(\(ui-clicked?(ui str("mt-move-" first(_)))) MT-AXES))
   r =: cond(
     not(get(st "listed")) vector(assoc(st "listed" true) vector(fs-list("mt-ls" MT-DIR)))
     ui-clicked?(ui "mt-new")
-      vector(merge(mt-edit(st mt-new(mt-free-name(st)) nil) hash-map("name" mt-free-name(st) "sel" nil "msg" nil)) [])
+      vector(merge(mt-edit(st mt-new(mt-free-name(st)) nil) hash-map("name" mt-free-name(st) "auto" true "sel" nil "msg" nil)) [])
     open vector(assoc(st "opening" open) vector(model-read("mt-open" open)))
-    (opened && get(st "opening"))
-      vector(merge(mt-edit(dissoc(st "opening") assoc(opened "name" get(st "opening")) nil) hash-map("name" get(st "opening") "sel" nil "msg" nil)) [])
+    (read && get(st "opening") && model-data-problem(opened))
+      vector(merge(dissoc(st "opening") hash-map("msg" str("not opened - " model-data-problem(opened)))) [])
+    (read && get(st "opening"))
+      vector(merge(mt-edit(dissoc(st "opening") assoc(opened "name" get(st "opening")) nil) hash-map("name" get(st "opening") "auto" false "sel" nil "msg" nil)) [])
     fs-error(in "mt-open") vector(merge(dissoc(st "opening") hash-map("msg" str("not opened - " fs-error(in "mt-open")))) [])
     ui-clicked?(ui "mt-save")
-      vector(merge(st hash-map("name" mt-clean-name(get(st "name")) "model" assoc(get(st "model") "name" mt-clean-name(get(st "name"))) "msg" "saving..."))
+      vector(merge(mt-renamed(st mt-clean-name(get(st "name"))) hash-map("auto" false "msg" "saving..."))
              mt-save-fx(assoc(get(st "model") "name" mt-clean-name(get(st "name")))))
     fs-ok?(in "mt-save") vector(assoc(st "msg" str("saved " get(st "name"))) vector(fs-list("mt-ls" MT-DIR)))
     fs-error(in "mt-save") vector(assoc(st "msg" str("not saved - " fs-error(in "mt-save"))) [])
@@ -319,12 +335,15 @@ defn mt-kept-sel(model sel):
   n =: if(some?(get(sel "face")) count(get(solid "faces")) count(get(solid "points")))
   =>: when((solid && ((get(sel "face") || get(sel "point")) < n)) sel)
 
-# Undo and redo: the model's own steps.
+# Undo and redo: the model's own steps. Going back past New box or a model
+# opened from the list brings back the name of the one before it too.
 defn ed-modeller-take-back(s redo):
   st =: mt-state(s)
   from =: get(st if(redo "redo" "undo") [])
   when (seq(from) && get(st "model")):
     to =: if(redo "undo" "redo")
+    other =: get(peek(from) "name")
+    st =: if((other == get-in(st ["model" "name"])) st merge(st hash-map("name" other "auto" false)))
     =>: mt-set(s merge(st hash-map(if(redo "redo" "undo") pop(from) to conj(get(st to []) get(st "model")) "model" peek(from) "sel" mt-kept-sel(peek(from) get(st "sel")) "edit-key" nil)))
 
 # Delete removes the picked face.
