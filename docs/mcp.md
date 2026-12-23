@@ -170,7 +170,7 @@ The tools of `gay mcp --edit`:
 
 | Tool | What it does |
 |---|---|
-| `run` | Runs editor `commands` in order, up to 200, and returns what each replied as `replies`. It stops at the first that fails, with its `error`. |
+| `run` | Runs editor `commands` in order, up to 200, and returns what each replied as `replies`. It stops at the first that fails, with its `error`. When the editor itself ends halfway, the replies say what was done before. |
 | `commands` | Says what the commands do: all of them in short, or the ones in `names` in full. |
 | `picture` | The editor's window as a PNG, with the scene as it is now. `size` sets its width and height. |
 | `restart` | Starts the editor again, without the changes that were not saved. |

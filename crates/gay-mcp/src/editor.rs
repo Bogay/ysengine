@@ -52,7 +52,7 @@ fn list() -> Vec<Tool> {
             }), &["commands"]),
             gives: reply(json!({
                 "replies": {"type": "array", "items": {"type": "object"}, "description": "What each command that ran replied, with `ok`."},
-                "error": {"type": "string", "description": "Why the last of them failed. Those before it are done, those after it did not run."}
+                "error": {"type": "string", "description": "Why it stopped. The commands with an ok reply are done, those after them did not run."}
             })),
         },
         Tool {
@@ -140,7 +140,15 @@ impl Editor {
                 data["error"] = json!("cancelled");
                 break;
             }
-            let r = self.send(c)?;
+            let r = match self.send(c) {
+                Ok(r) => r,
+                // Those before it are done, and saved if one of them was `save`.
+                Err(e) if data["replies"].as_array().is_some_and(|a| !a.is_empty()) => {
+                    data["error"] = json!(e);
+                    break;
+                }
+                Err(e) => return Err(e),
+            };
             for k in ["scene", "dirty"] {
                 if let Some(v) = r.get(k) {
                     data[k] = v.clone();
@@ -319,6 +327,35 @@ impl Player for Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// An editor that ends at the third command it is given after those of the start.
+    struct Dies(u32);
+
+    impl Host for Dies {
+        fn open(&mut self, _: u64, _: bool) -> Result<Box<dyn Link>, String> {
+            Ok(Box::new(Dies(5)))
+        }
+        fn dir(&self) -> &Path {
+            Path::new(".")
+        }
+    }
+
+    impl Link for Dies {
+        fn ask(&mut self, _: &Value) -> Result<Value, String> {
+            self.0 -= 1;
+            if self.0 == 0 { Err("the editor's process ended".into()) } else { Ok(json!({"ok": true, "scene": "main", "dirty": false})) }
+        }
+    }
+
+    #[test]
+    fn a_run_tells_what_was_done_before_the_editor_ended() {
+        let mut e = Editor::new(Box::new(Dies(0)), false);
+        let list = vec![json!({"cmd": "save"}); 4];
+        let r = e.run(&list, &|| false).unwrap().data;
+        assert_eq!((r["replies"].as_array().unwrap().len(), &r["dirty"]), (2, &json!(false)), "{r}");
+        assert!(r["error"].as_str().unwrap().contains("`restart`"), "{r}");
+        assert!(e.run(&list, &|| false).unwrap_err().contains("process ended"), "nothing ran");
+    }
 
     #[test]
     fn the_docs_say_what_a_command_does() {
