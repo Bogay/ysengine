@@ -104,6 +104,22 @@ defn mt-assign(st whole):
 
 # The panel's materials: the list, then the current one's name, image and
 # size, and the buttons that give it to what is picked. Returns [ui y].
+# The colours a material can take with a click (any "#rrggbb" by command
+# or in the file), and the row of them: the first button is no colour.
+MT-MAT-COLORS =: vector("#c62828" "#ef6c00" "#f9a825" "#2e7d32" "#1565c0" "#6d4c41" "#757575" "#212121")
+
+defn mt-mat-colors(ui spec x y w):
+  cw =: (w - (8 * 6)) / 9
+  cur =: get(spec "color")
+  ui =: ui-button(ui "mt-mat-c-none" vector(x y cw 28) if(cur "-" "[-]"))
+  =>: reduce(\(mt-mat-swatch(_1 cur (x + ((_2 + 1) * (cw + 6))) y cw _2)) ui range(count(MT-MAT-COLORS)))
+
+defn mt-mat-swatch(ui cur bx y cw i):
+  c =: nth(MT-MAT-COLORS i)
+  ui =: ui-button(ui str("mt-mat-c-" i) vector(bx y cw 28) "")
+  ui =: ui-draw(ui hash-map("rect" vector((bx + 3) (y + 3) (cw - 6) 22) "color" c))
+  =>: if((c == cur) ui-draw(ui hash-map("rect" vector((bx + 1) (y + 1) (cw - 2) 26) "fill" false "line" 2 "color" "#ffffff")) ui)
+
 defn mt-mat-panel(ui st x y w):
   model =: get(st "model")
   names =: mt-mat-names(model)
@@ -128,15 +144,19 @@ defn mt-mat-panel(ui st x y w):
       ui =: ui-number(ui "mt-mat-size" vector((x + half + 48) y (half - 40) 28) get(spec "size" 1) {"min" 0.25 "step" 0.25 "decimals" 2})
       ui =: ui-button(ui "mt-mat-face" vector(x (y + 68) half 28) "To face")
       ui =: ui-button(ui "mt-mat-solid" vector((x + half + 8) (y + 68) half 28) "To solid")
+      ui =: mt-mat-colors(ui spec x (y + 102) w)
       ui =: ui-dropdown(ui "mt-mat-image" vector(x (y + 34) w 28) vec(cons("(no image)" images)) if(at (at + 1) 0))
-      =>: vector(ui (y + 106))
+      =>: vector(ui (y + 140))
     else: vector(ui y)
 
 # What the materials' widgets did this update: [state] or nil.
 defn mt-mat-edits(st ui):
   row =: first(filter(\(ui-clicked?(ui str("mt-mat:" _))) mt-mat-names(get(st "model"))))
   images =: get(st "images" [])
+  color =: first(filter(\(ui-clicked?(ui str("mt-mat-c-" _))) range(count(MT-MAT-COLORS))))
   cond:
+    some?(color): mt-mat-set(st "color" nth(MT-MAT-COLORS color))
+    ui-clicked?(ui "mt-mat-c-none"): mt-mat-set(st "color" nil)
     # Another material starts another undo step.
     row: merge(st hash-map("mat" row "edit-key" nil "mat-typed" nil))
     ui-clicked?(ui "mt-mat-add"): mt-mat-add(st)

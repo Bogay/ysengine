@@ -15,7 +15,8 @@ MODEL-EPS =: 0.0001
 # ---- making ----
 
 # A model with nothing in it. materials maps a name to {"texture" image
-# "size" units} (size: world units one repeat of the image covers, default 1).
+# "size" units "color" "#rrggbb"} (size: world units one repeat of the image
+# covers, default 1; color: the material's own colour, times its image's).
 defn model-new:
   (name): model-new(name {})
   (name materials): hash-map("name" name "materials" materials "solids" vector())
@@ -285,6 +286,8 @@ defn model-data-problem(model):
       (not (and (map? model) (sequential? (get model "solids")))) "not a model, which needs solids, a list"
       (not (or (nil? (get model "materials")) (and (map? (get model "materials")) (every? (fn [m] (or (nil? m) (map? m))) (vals (get model "materials"))))))
       "materials wants a map of a name to its texture and size"
+      (some (fn [m] (and (map? m) (some? (get m "color")) (not (and (string? (get m "color")) (re-matches (re-pattern "#[0-9a-fA-F]{6}") (get m "color")))))) (vals (get model "materials" {})))
+      "a material's color is \"#rrggbb\""
       (not (or (nil? (get model "paint")) (map? (get model "paint")))) "paint wants a map, as {\"density\" 32}"
       :else (first (keep-indexed solid-problem (get model "solids")))))
 
@@ -435,14 +438,22 @@ defn model-make(model):
 
 # The draw commands for a model, one mesh a material with its image repeating:
 # opts (pos, rot, scale, color, id ...) go on every one.
+# A "#rrggbb" colour as glTF wants it: [r g b 1], linear.
+defn model-impl-linear(color):
+  =>: (let [c (color-rgba color)
+            lin (fn [v] (let [x (/ v 255.0)] (if (<= x 0.04045) (/ x 12.92) (clojure::math/pow (/ (+ x 0.055) 1.055) 2.4))))]
+    [(lin (c 0)) (lin (c 1)) (lin (c 2)) 1])
+
 defn model-draw:
   (model): model-draw(model {})
   (model opts):
     =>: (let [mats (mapv
                      (fn [mat]
-                       (let [tex (get-in model ["materials" mat "texture"])]
+                       (let [tex (get-in model ["materials" mat "texture"])
+                             color (get-in model ["materials" mat "color"])]
                          (merge (hash-map "mesh" (model-mesh-name model mat) "cull" "back")
                                 (if tex (hash-map "texture" tex "repeat" true) {})
+                                (if color (hash-map "color" color) {})
                                 opts)))
                      (model-materials model))]
       (if (model-paint? model)
@@ -1272,7 +1283,9 @@ defn model-impl-gltf(model images):
             tex-at (zipmap textured (range (count textured)))
             material (fn [x]
                        (let [m (x 0)
+                             color (get-in model ["materials" m "color"])
                              pbr (merge (hash-map "metallicFactor" 0 "roughnessFactor" 1)
+                                        (if color (hash-map "baseColorFactor" (model-impl-linear color)) {})
                                         (if (contains? tex-at m) (hash-map "baseColorTexture" (hash-map "index" (get tex-at m))) {}))]
                          (if (x 1)
                            (hash-map "name" (str m " (double)") "pbrMetallicRoughness" pbr "doubleSided" true)

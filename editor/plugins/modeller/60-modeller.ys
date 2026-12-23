@@ -151,7 +151,7 @@ defn mt-scene(st r):
 # materials and the models, as mt-panel-fields lays them out.
 defn mt-panel-h(st):
   mats =: count(mt-mat-names(get(st "model")))
-  rows =: if((get(st "mode") == "draw") 72 0) + if((get(st "mode") == "paint") 130 0) + (mats * 32) + if((mats > 0) 106 0)
+  rows =: if((get(st "mode") == "draw") 72 0) + if((get(st "mode") == "paint") 130 0) + (mats * 32) + if((mats > 0) 140 0)
   =>: 358 + rows + (count(get(st "names" [])) * 32)
 
 defn ed-modeller-panel(ui s r):

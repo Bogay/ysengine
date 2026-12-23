@@ -48,7 +48,8 @@ its points by number, counter-clockwise seen from outside the solid.
 name: room
 materials:
   brick: {texture: bricks, size: 1}   # assets/bricks.png, one repeat a world unit
-  plain: {}                           # no image: drawn white, times the command's color
+  plain: {}                           # no image and no colour: drawn white
+  rust: {color: '#d9772f'}            # a colour of its own, with or without an image
 solids:
 - points: [[0, 0, 0], [4, 0, 0], [4, 3, 0], [0, 3, 0], [1, 1, 0], [2, 1, 0], [2, 2, 0], [1, 2, 0]]
   faces:
@@ -66,6 +67,9 @@ solids:
   its caps sharp.
 - An image repeats by world position (`size` world units a repeat), along the axes a face looks
   down, so faces side by side continue each other, in one model and across models.
+- A material's `color` (`"#rrggbb"`) colours its faces, and tints its image when it has one.
+  `model-draw` puts it on the material's mesh command, so a `color` in `opts` takes its place
+  for every material; a `.glb` gets it as the material's base colour.
 
 `model-box(lo hi material)`, `model-prism(base up material)` and
 `model-cylinder(centre radius height material)` make the common solids, and `model-add(model solid)`

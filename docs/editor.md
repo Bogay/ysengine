@@ -928,7 +928,9 @@ deck, each from a list of the tool's [commands](#commands-for-agents-and-scripts
   material and `x` removes one no face has. **To face** gives the current material to the picked
   face and **To solid** to every face of the picked solid. The image repeats by the world's axes,
   so walls side by side continue each other. A name is part of the baked mesh files' names, so it
-  keeps to letters, digits, `-` and `_`.
+  keeps to letters, digits, `-` and `_`. The row of colours under the buttons gives the current
+  material a colour of its own, which tints its image when it has one; `-` takes it away. Any
+  other colour goes in with `model-material` or in the model's file.
 - The wheel scrolls the panel when the window is too low for all of it.
 - **Save** writes `models/<name>.yaml` and bakes `assets/<name>.<material>.obj`, one mesh a
   material, which a game draws with `model-draw(model)` or as `mesh: <name>.<material>`. **New
@@ -1460,7 +1462,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: model-shell, solid: 0, thickness: 0.25}` | hollow a solid into walls `thickness` thick, as **Shell** does |
 | `{cmd: model-join, solid: 1, with: 0}` | join two solids where a face of one lies on a face of the other, as **Join** does, and tidy the result; without `with`, the first solid it touches. The joined solid takes the lower number and later solids move up one |
 | `{cmd: model-tidy, solid: 0}` | make faces in one plane one and drop needless points, as **Tidy** does; without `solid`, in every solid |
-| `{cmd: model-material, name: brick, texture: bricks, size: 2}` | add a material or change its image (`assets/bricks.png`) and size, as the **Materials** fields do; `remove: true` takes away one no face has |
+| `{cmd: model-material, name: brick, texture: bricks, size: 2}` | add a material or change its image (`assets/bricks.png`), size and colour (`color: '#d9772f'`, any six hex digits; `color: null` takes it away), as the **Materials** fields do; `remove: true` takes away one no face has |
 | `{cmd: model-assign, material: brick, solid: 0, face: 4}` | give a face a material, as **To face** does; without `face`, every face of the solid, as **To solid** does. A material the model lacks is added |
 | `{cmd: model-paint, face: 4, points: [[0, 2, 0], [0.5, 2, 0.5]], color: '#c62828', size: 0.2}` | paint a stroke through points of a face, as dragging the brush in **Paint** does; `erase: true` rubs out. `model-save` then writes the image too, which needs the renderer: take a `shot` first in a run without a window |
 | `{cmd: model-stamp, face: 0, at: [0, 1, 1], sheet: tiles, region: gem, width: 1}` | stamp a region of a sheet on a face as paint, as clicking with **Stamp** does: `at` is the picture's centre, a point of the face; `width` is in units (1 without it), `turn` a number of quarter turns. It fails for a sheet with no `assets/<sheet>.atlas.json` or a region that file doesn't name |
