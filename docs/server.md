@@ -1255,8 +1255,10 @@ SIGNING_KEY="-----BEGIN PRIVATE KEY-----\nMIG...\n-----END PRIVATE KEY-----\n"
 
 A value is plain text to the end of its line (a `#` after a space starts a comment), or quoted
 with `'`, `` ` `` or `"`, and a quoted one may run over lines. Inside `"`, `\n`, `\r`, `\t`,
-`\"` and `\\` are read as the characters they name. A line may start with `export`. A line that
-is none of these, or a name set twice, stops the server with the line's number.
+`\"` and `\\` are read as the characters they name; wrangler reads only `\n` and `\r` there, so put a
+value with a quote or a backslash in `'` when both read the file. A value with a `#` inside wants
+quotes, as wrangler would cut it there. A line may start with `export`. A line that is none of
+these, or a name set twice, stops the server with the line's number.
 
 #### Behind a proxy that adds the credential
 
@@ -1309,7 +1311,6 @@ any other program in the same sandbox can use the credential too. A name can't b
   key, `same-secret`, and a bucket's secret for `upload-url` need the real value inside.
 - The server scrubs the placeholder from answers and logs, as that is the value it knows. An
   upstream that echoes the credential shows the app the real one: no proxy tried here removes it.
-
 
 ### Scaling out
 

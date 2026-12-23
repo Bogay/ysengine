@@ -113,8 +113,12 @@ impl Fuzzable for DevVars {
                 }
                 _ => {
                     let (l, r) = after.split_once('\n').map_or((after, ""), |(l, r)| (l, r));
-                    // A comment starts at a # after a space.
-                    let cut = l.char_indices().find(|&(i, c)| c == '#' && (i == 0 || l[..i].ends_with([' ', '\t']))).map_or(l.len(), |(i, _)| i);
+                    // A comment starts at a # after a space. wrangler starts one at
+                    // any #, so a value with one inside would differ there.
+                    let cut = l.find('#').unwrap_or(l.len());
+                    if cut > 0 && cut < l.len() && !l[..cut].ends_with([' ', '\t']) {
+                        return Err(bad(&format!("{name}: a value with a # in it wants quotes")));
+                    }
                     rest = r;
                     (l[..cut].trim().to_string(), None)
                 }
@@ -144,11 +148,11 @@ mod tests {
 
     #[test]
     fn reads_a_dotenv_file() {
-        let text = "\u{feff}# keys\nMODE=demo   # the mode\n\nexport TOKEN = a#b c \nKEY='it''s'\n";
+        let text = "\u{feff}# keys\nMODE=demo   # the mode\n\nexport TOKEN = a b c \nKEY='it''s'\n";
         assert_eq!(load::<DevVars>(text).unwrap_err().0, "line 5: KEY: text after the closing quote");
-        let text = "# keys\r\nMODE=demo   # the mode\r\n\nexport TOKEN = a#b c \nKEY='as it is, # \\n and all' # yes\nPEM=\"a\\nb \\\"c\\\" \\\\ \\x\nd\"\nTICK=`one\ntwo`\nEMPTY=\nLAST=end";
+        let text = "# keys\r\nMODE=demo   # the mode\r\n\nexport TOKEN = a b c \nKEY='as it is, # \\n and all' # yes\nPEM=\"a\\nb \\\"c\\\" \\\\ \\x\nd\"\nTICK=`one\ntwo`\nEMPTY=\nLAST=end";
         let DevVars(v) = load(text).unwrap();
-        let want = [("MODE", "demo"), ("TOKEN", "a#b c"), ("KEY", "as it is, # \\n and all"), ("PEM", "a\nb \"c\" \\ \\x\nd"), ("TICK", "one\ntwo"), ("EMPTY", ""), ("LAST", "end")];
+        let want = [("MODE", "demo"), ("TOKEN", "a b c"), ("KEY", "as it is, # \\n and all"), ("PEM", "a\nb \"c\" \\ \\x\nd"), ("TICK", "one\ntwo"), ("EMPTY", ""), ("LAST", "end")];
         assert_eq!(v, want.map(|(n, v)| (n.to_string(), v.to_string())));
         assert_eq!(load::<DevVars>(&DevVars(v.clone()).write()).unwrap().0, v);
         assert_eq!(load::<DevVars>("").unwrap(), DevVars::default());
@@ -163,6 +167,7 @@ mod tests {
             ("A-B=x", "line 1: wants A=value"),
             ("\n\nA=\"open\nB=2", "line 3: A: the quote \" never closes"),
             ("A='open", "line 1: A: the quote ' never closes"),
+            ("A=1\nB=a#b", "line 2: B: a value with a # in it wants quotes"),
             ("A=1\nB=2\nA=3", "line 3: A is set twice"),
         ] {
             assert_eq!(load::<DevVars>(text).unwrap_err().0, why, "{text:?}");
