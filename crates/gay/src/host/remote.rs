@@ -56,10 +56,21 @@ impl Host {
             "play" | "pause" => self.send(json!({"op": what})),
             "step" => {
                 let n = e.get("ticks").and_then(Value::as_u64).unwrap_or(1);
-                self.send(json!({"op": "step", "ticks": n}));
+                // `input` and `inputs` go with it: the game runs those updates on
+                // them in place of its device's own (src/remote/serve.rs).
+                let mut req = json!({"op": "step", "ticks": n});
+                for k in ["input", "inputs"] {
+                    if let Some(v) = e.get(k).filter(|v| !v.is_null()) {
+                        req[k] = v.clone();
+                    }
+                }
+                self.send(req);
             }
             "scene-edit" => self.send(json!({"op": "scene-edit", "edit": e.get("edit").cloned().unwrap_or(Value::Null)})),
-            "shot" => self.send(json!({"op": "shot"})),
+            "shot" => self.send(match e.get("width") {
+                Some(w) if w.is_u64() => json!({"op": "shot", "width": w}),
+                _ => json!({"op": "shot"}),
+            }),
             "state" | "set-state" | "debug" | "profile" | "eval" | "close" => return false,
             other => gay_formats::note!("[host] a remote game can't {other} (it runs on its own device)"),
         }

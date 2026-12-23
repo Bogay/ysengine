@@ -15,6 +15,41 @@ const SILENT_MS = 8000;
 const MAX_STEP = 600;
 const MAX_LOGS = 1000;
 
+/** How wide a `shot` is when the request doesn't say, and the widest it gives. */
+const SHOT_WIDTH = 640;
+const MAX_SHOT_WIDTH = 3840;
+
+/** An input with nothing just pressed, released or typed: its keys and mouse
+ *  buttons stay down (crates/gay-render/src/host_input.rs without_edges). */
+function held(input) {
+  const out = structuredClone(input);
+  for (const k of ['pressed', 'released', 'repeated']) if (k in out) out[k] = {};
+  if ('text' in out) out.text = '';
+  if (out.mouse && typeof out.mouse === 'object') {
+    for (const k of ['pressed', 'released']) if (k in out.mouse) out.mouse[k] = false;
+    for (const k of ['wheel', 'wheel-x', 'clicks', 'dx', 'dy']) if (k in out.mouse) out.mouse[k] = 0;
+  }
+  return out;
+}
+
+/** The inputs a `step` request sends: a list, null when it sends none, or
+ *  what is wrong with them. `"inputs"` is one input an update (a recording's
+ *  lines; `dt` is the tick's when left out); `"input"` is the first of `n`
+ *  updates', and the rest hold its keys and mouse down. */
+export function sentInputs(req, n, dt) {
+  const isMap = (v) => !!v && typeof v === 'object' && !Array.isArray(v);
+  if (req.inputs != null) {
+    if (!Array.isArray(req.inputs)) return `step: "inputs" is a list of inputs, not ${JSON.stringify(req.inputs)}`;
+    if (req.inputs.length > MAX_STEP) return `step: ${req.inputs.length} inputs, and one request runs ${MAX_STEP} updates at most`;
+    const bad = req.inputs.find((i) => !isMap(i));
+    if (bad !== undefined) return `step: an input is a map, not ${JSON.stringify(bad)}`;
+    return req.inputs.map((i) => ({ dt, ...i }));
+  }
+  if (req.input == null) return null;
+  if (!isMap(req.input)) return `step: "input" is a map, not ${JSON.stringify(req.input)}`;
+  return Array.from({ length: n }, (_, i) => ({ ...(i ? held(req.input) : req.input), dt }));
+}
+
 export class RemoteLink {
   /** `game`: the page's Game (web/engine.js); `say(text)` shows how the link is. */
   constructor(game, url, { say = () => {}, WebSocketImpl = globalThis.WebSocket } = {}) {
@@ -107,7 +142,19 @@ export class RemoteLink {
         g.paused = true;
         const n = Math.min(MAX_STEP, Math.max(0, Math.trunc(req.ticks ?? 1)));
         const rate = g.config?.['tick-rate'] ?? 60;
-        for (let i = 0; i < n && !g.error; i++) await g.exclusive(() => g.update(rate ? 1 / rate : 0));
+        const dt = rate ? 1 / rate : 0;
+        // Sent inputs take the place of the page's own (crates/gay/src/remote/serve.rs
+        // sent_inputs): one an update, or one for the first update, held after it.
+        const sent = sentInputs(req, n, dt);
+        if (typeof sent === 'string') { out.problem = sent; break; }
+        if (sent) {
+          for (const input of sent) {
+            if (g.error) break;
+            await g.exclusive(() => g.hostedUpdate(input));
+          }
+          // What was pressed on the page meanwhile is not part of these updates.
+          g.takeInput?.(0);
+        } else for (let i = 0; i < n && !g.error; i++) await g.exclusive(() => g.update(dt));
         g.render?.();
         break;
       }
@@ -118,7 +165,7 @@ export class RemoteLink {
         break;
       }
       case 'shot': {
-        const shot = await this.shot();
+        const shot = await this.shot(Math.min(MAX_SHOT_WIDTH, Math.max(16, Math.trunc(Number(req.width) || SHOT_WIDTH))));
         if (typeof shot === 'string') out.problem = shot;
         else out.shot = shot;
         break;
@@ -127,11 +174,16 @@ export class RemoteLink {
         out.state = await (req.paths && typeof req.paths === 'object' ? g.getStatePaths(req.paths) : g.getState());
         break;
       case 'set-state':
-        await g.exclusive(() => g.step('engine-set-state', [req.state ?? null], 'view'));
+        // A game on the core (web/core-game.js) has its state there.
+        await g.exclusive(() => (g.core ? g.setState(req.state ?? null) : g.step('engine-set-state', [req.state ?? null], 'view')));
         break;
       case 'eval': {
         // The Console (crates/gay/src/host/ops.rs): YS with S bound to the state.
         const n = req.n ?? null;
+        if (g.core) {
+          out.eval = { n, ...await g.exclusive(() => g.console(String(req.code ?? ''), !!req.set)) };
+          break;
+        }
         const bind = g.hasState ? 'S =: engine-get-state()\n' : '';
         const code = req.set ? `=>: engine-set-state(${req.code})` : String(req.code ?? '');
         const r = await g.ys.eval(`!ys-0\n${bind}${code}\n`);
@@ -195,8 +247,9 @@ export class RemoteLink {
   }
 
   /** The game's picture now, as crates/gay/src/app/remote.rs sends it:
-   *  {png (base64), size (the game's), tick}, at most 640 pixels wide; or a problem. */
-  async shot() {
+   *  {png (base64), size (the game's), tick}, at most `width` pixels wide and
+   *  never bigger than the page draws; or a problem. */
+  async shot(width = SHOT_WIDTH) {
     const g = this.game;
     const r = g.renderer;
     if (!r?.capture || typeof OffscreenCanvas === 'undefined') return 'shot: this page can\'t read its picture back';
@@ -206,7 +259,7 @@ export class RemoteLink {
     if (!px) return 'shot: nothing was drawn';
     const full = new OffscreenCanvas(px.width, px.height);
     full.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(px.data), px.width, px.height), 0, 0);
-    const k = Math.min(1, 640 / px.width);
+    const k = Math.min(1, width / px.width);
     const out = new OffscreenCanvas(Math.max(1, Math.round(px.width * k)), Math.max(1, Math.round(px.height * k)));
     out.getContext('2d').drawImage(full, 0, 0, out.width, out.height);
     const bytes = new Uint8Array(await (await out.convertToBlob({ type: 'image/png' })).arrayBuffer());

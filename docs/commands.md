@@ -81,9 +81,10 @@ gay run examples/games/pong --remote ws://192.168.1.20:7781/?token=abcd2345efgh
 In a browser, `?remote=` on the page does the same (the editor serves the game's browser build
 for a phone on the same port, with a QR code: [the editor](editor.md#the-game-on-another-machine)).
 The game starts at once and dials the PC, again every few seconds while it can't. Once linked,
-the PC can pause it, step it, read and set its state, use the Console, the debugger and the
-profiler, see its `log` lines, ask for its picture, and send it the text files you change on the
-PC, which it reloads as it would its own; the game draws, hears and takes input on its own machine.
+the PC can pause it, step it (on the device's input, or on input the PC sends), read and set its
+state, use the Console, the debugger and the profiler, see its `log` lines, ask for its picture,
+and send it the text files you change on the PC, which it reloads as it would its own; the game
+draws, hears and takes input on its own machine.
 When the PC stops listening the game plays on. Only machines on the local network with the
 current token can link, one at a time. A bundled game takes no command line, so it never
 links. A build without the `remote` cargo feature refuses `--remote` and says why.

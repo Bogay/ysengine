@@ -55,7 +55,14 @@ fn until(hosts: &mut Hosts, game: &mut Game, r: &mut Remote, frames: &mut gay_ys
                     files.push(all);
                     Default::default()
                 }
-                Ask::Shot => [("problem".to_string(), json!("no window"))].into_iter().collect(),
+                Ask::Shot(width) => [("problem".to_string(), json!(format!("no window for a shot {width} wide")))].into_iter().collect(),
+                Ask::StepOn(inputs) => {
+                    for input in inputs {
+                        let fx = game.update(&input);
+                        r.note(&fx, game.tick);
+                    }
+                    Default::default()
+                }
                 Ask::Step(n) => {
                     for _ in 0..n {
                         let fx = game.update(&json!({"dt": 1.0 / 60.0}));
@@ -183,6 +190,62 @@ fn a_linked_game_answers_the_editors_tools() {
     assert_eq!(again["status"], "waiting", "{again}");
     assert_ne!(again["remote"]["token"], s["remote"]["token"]);
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A step can send the input its updates run on (a test, a script, an agent
+/// playing the game): one for the first update, held after it, or one an update.
+#[test]
+fn a_step_runs_on_the_input_it_sends() {
+    let dir = std::env::temp_dir().join(format!("gay-remote-input-{}", std::process::id())).join("game");
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let code = "!ys-0\ndefn config():: {title: Keys, width: 32, height: 18, tick-rate: 50}\ndefn init(env):: {held: 0, pressed: 0, dts: []}\ndefn update(s in):\n  h =: if(get(in.keys \"z\") 1 0)\n  p =: if(get(in.pressed \"z\") 1 0)\n  =>: assoc(s \"held\" (s.held + h) \"pressed\" (s.pressed + p) \"dts\" conj(s.dts in.dt))\ndefn view(s):: []\n";
+    std::fs::write(dir.join("main.ys"), code).unwrap();
+    let mut game = Game::open(&dir, 1, Saves::memory(Default::default())).unwrap();
+    assert_eq!(game.error, None);
+    let mut frames = Default::default();
+    let mut hosts = Hosts::new(1);
+    hosts.effect(&json!({"game": "listen", "id": "r", "port": 0}));
+    let url = hosts.status()["r"]["remote"]["urls"].as_array().and_then(|u| u.last()).and_then(Value::as_str).unwrap().to_string();
+    let mut r = Remote::connect(&url).unwrap();
+    let mut files = Vec::new();
+    until(&mut hosts, &mut game, &mut r, &mut frames, &mut files, |s| s["status"] == "playing");
+    hosts.effect(&json!({"game": "pause", "id": "r"}));
+    // The editor shows it paused at once; the game is held when the request has reached it.
+    let t = Instant::now();
+    while !r.held() && t.elapsed() < Duration::from_secs(10) {
+        until(&mut hosts, &mut game, &mut r, &mut frames, &mut files, |_| true);
+    }
+    assert!(r.held());
+    let (h0, at) = (game.state()["held"].as_u64().unwrap(), game.tick);
+    assert_eq!(h0, 0, "nothing is held on the device");
+    let before = game.state()["dts"].as_array().unwrap().len() as u64;
+    assert_eq!(before, at);
+
+    // One input: pressed on the first update, held on all three.
+    hosts.effect(&json!({"game": "step", "id": "r", "ticks": 3, "input": {"keys": {"z": true}, "pressed": {"z": true}}}));
+    until(&mut hosts, &mut game, &mut r, &mut frames, &mut files, |s| s["tick"].as_u64() == Some(at + 3));
+    let s = game.state();
+    assert_eq!((s["held"].as_u64(), s["pressed"].as_u64()), (Some(3), Some(1)), "{s}");
+    assert_eq!(s["dts"].as_array().unwrap().last().and_then(Value::as_f64), Some(0.02), "the tick's dt");
+
+    // A list: one update each, as a recording's lines, with their own dt when they have one.
+    hosts.effect(&json!({"game": "step", "id": "r", "inputs": [{"keys": {"z": true}}, {}, {"keys": {"z": true}, "pressed": {"z": true}, "dt": 0.5}]}));
+    until(&mut hosts, &mut game, &mut r, &mut frames, &mut files, |s| s["tick"].as_u64() == Some(at + 6));
+    let s = game.state();
+    assert_eq!((s["held"].as_u64(), s["pressed"].as_u64()), (Some(5), Some(2)), "{s}");
+    assert_eq!(s["dts"].as_array().unwrap().last().and_then(Value::as_f64), Some(0.5));
+
+    // Something that is no input is a problem, and no update runs.
+    let req = json!({"op": "step", "inputs": [1]});
+    let Ask::Reply(extra) = answer(&mut game, &mut frames, &mut r, &req) else { panic!("a step on a number ran") };
+    assert!(extra["problem"].as_str().unwrap().contains("an input is a map"), "{extra:?}");
+    assert_eq!(game.tick, at + 6);
+    // A shot says how wide: 640 when it doesn't, and within what a picture can be.
+    assert_eq!(answer(&mut game, &mut frames, &mut r, &json!({"op": "shot"})), Ask::Shot(640));
+    assert_eq!(answer(&mut game, &mut frames, &mut r, &json!({"op": "shot", "width": 1280})), Ask::Shot(1280));
+    assert_eq!(answer(&mut game, &mut frames, &mut r, &json!({"op": "shot", "width": 1})), Ask::Shot(16));
+    let _ = std::fs::remove_dir_all(dir.parent().unwrap());
 }
 
 /// With `web`, the listener also answers a browser on its port: the page's

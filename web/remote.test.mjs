@@ -15,6 +15,11 @@ const game = {
   sceneEditPending: null,
   exclusive: (fn) => fn(),
   async update() { this.tick++; this.state.n++; this.effect({ log: `n=${this.state.n}` }); },
+  // An update on a sent input: what it was is kept.
+  got: [],
+  async hostedUpdate(input) { this.tick++; this.got.push(input); },
+  taken: 0,
+  takeInput() { this.taken++; return {}; },
   effect(fx) { if ('log' in fx) this.onLogEffect?.(fx.log); },
   render() {},
   async getState() { return { ...this.state }; },
@@ -78,6 +83,30 @@ check('laid over the game\'s files', Object.keys(game.overlay).sort(), ['main.ys
 did.length = 0;
 await ws.ask({ op: 'files', files: { 'main.ys': 'v2', 'scenes/a.yaml': 'a', 'src/10-b.ys': 'b', 'data/x.json': '{}' } });
 check('data starts the game again', did, ['data', 'start']);
+// A step that sends its input runs on it, not on the page's own.
+const z = { keys: { z: true }, pressed: { z: true }, mouse: { down: true, pressed: true, clicks: 1 } };
+let at = game.tick;
+r = await ws.ask({ op: 'step', ticks: 3, input: z });
+check('a step on one input: pressed once, held after', [r.tick - at, game.got.map((i) => [i.keys.z, i.pressed.z ?? false, i.mouse.down, i.mouse.pressed, i.mouse.clicks, i.dt])],
+  [3, [[true, true, true, true, 1, 1 / 60], [true, false, true, false, 0, 1 / 60], [true, false, true, false, 0, 1 / 60]]]);
+check('the page\'s own input meanwhile is dropped', game.taken, 1);
+game.got = [];
+r = await ws.ask({ op: 'step', inputs: [{ keys: { z: true } }, {}, { dt: 0.5 }] });
+check('a step on a list: one update each, with its own dt when it has one', game.got, [{ dt: 1 / 60, keys: { z: true } }, { dt: 1 / 60 }, { dt: 0.5 }]);
+at = game.tick;
+r = await ws.ask({ op: 'step', inputs: [1] });
+check('an input that is no map is a problem, and nothing runs', [/an input is a map/.test(r.problem), game.tick - at], [true, 0]);
+r = await ws.ask({ op: 'step', inputs: Array(601).fill({}) });
+check('more inputs than one request runs is a problem', [/600 updates at most/.test(r.problem), game.tick - at], [true, 0]);
+
+// A game on the core: its state and Console are the core's.
+const calls = [];
+Object.assign(game, { core: {}, setState(s) { calls.push(['set', s]); }, console(code, set) { calls.push(['eval', code, set]); return { value: 7 }; } });
+await ws.ask({ op: 'set-state', state: { n: 5 } });
+r = await ws.ask({ op: 'eval', code: 'S.n', n: 4 });
+check('on the core, set-state and the Console go to it', [calls, r.eval], [[['set', { n: 5 }], ['eval', 'S.n', false]], { n: 4, value: 7 }]);
+delete game.core;
+
 r = await ws.ask({ op: 'shot' });
 check('no renderer: a shot is a problem', /shot/.test(r.problem), true);
 r = await ws.ask({ op: 'nope' });

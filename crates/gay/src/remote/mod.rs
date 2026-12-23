@@ -15,6 +15,10 @@
 //!   {"op" "poll"}                      just the reply
 //!   {"op" "pause"} {"op" "play"}       stop updating, go on
 //!   {"op" "step" "ticks" n}            n updates, then held
+//!   {"op" "step" "ticks" n "input" i}  the same on a sent input: the first update gets i,
+//!                                      the rest hold its keys and mouse down
+//!   {"op" "step" "inputs" [i ..]}      one update on each input (a recording's lines)
+//!   {"op" "shot" "width" w}            its picture now, at most w pixels wide (640)
 //!   {"op" "state"|"set-state"|"eval"|"debug"|"profile" ...}
 //!                                      as for a hosted game (src/host/ops.rs)
 //!   {"op" "scene-edit" "edit" e}       e goes to its next update's input.scene-edit
@@ -25,11 +29,12 @@
 //! `logs` (its `log` effects since the last reply, `{"tick" "text"}`) and
 //! `problem` for a request it could not do, besides what the request asked
 //! for. Unlike a hosted game, a remote one ticks itself, with its own
-//! window, input and clock, and its draw commands stay on its device: no
-//! `view` comes back. Both ends ping every 2 s; a link that drops, or brings
-//! nothing for 8 s (a machine asleep, Wi-Fi gone), ends, and the game plays
-//! on, unheld, and dials again every 3 s. A reply to a request of an older
-//! link is dropped, so each link's replies pair with its requests.
+//! window, input (but for a step that sends one) and clock, and its draw
+//! commands stay on its device: no `view` comes back. Both ends ping every 2
+//! s; a link that drops, or brings nothing for 8 s (a machine asleep, Wi-Fi
+//! gone), ends, and the game plays on, unheld, and dials again every 3 s. A
+//! reply to a request of an older link is dropped, so each link's replies
+//! pair with its requests.
 //!
 //! All of this is behind the `remote` cargo feature (on by default); without
 //! it, `--remote` and the listen effect say so (src/remote/off.rs). A bundled

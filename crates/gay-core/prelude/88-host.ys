@@ -86,7 +86,8 @@ defn host-listen(id dir=nil opts={}):
 
 # Ask a game on another machine for its picture now: its viewport shows that
 # still frame from the next answer on (its pictures stay on its machine).
-defn host-shot(id): hash-map("game" "shot" "id" id)
+defn host-shot(id width=nil):
+  merge: hash-map("game" "shot" "id" id) if(width hash-map("width" width) {})
 
 # How a listening game is reached: {"port" "token" "urls" [...] "linked"
 # bool "from" ip "refused" why}, and with "web" the page's "play" address

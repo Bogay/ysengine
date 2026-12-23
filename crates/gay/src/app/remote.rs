@@ -27,7 +27,7 @@ impl App {
                     }
                     extra
                 }
-                crate::remote::Ask::Shot => self.remote_shot(),
+                crate::remote::Ask::Shot(width) => self.remote_shot(width),
                 crate::remote::Ask::Step(n) => {
                     for _ in 0..n {
                         if self.closing || self.game.error.is_some() || self.game.debug_paused() {
@@ -42,6 +42,18 @@ impl App {
                     self.dirty = true;
                     Default::default()
                 }
+                crate::remote::Ask::StepOn(inputs) => {
+                    for input in inputs {
+                        if self.closing || self.game.error.is_some() || self.game.debug_paused() {
+                            break;
+                        }
+                        self.tick_once(input);
+                    }
+                    // What was pressed on the device meanwhile is not part of these updates.
+                    self.input.clear_edges();
+                    self.dirty = true;
+                    Default::default()
+                }
             };
             let paused = self.dev.paused;
             let Some(r) = &mut self.remote else { break };
@@ -53,8 +65,9 @@ impl App {
     }
 
     /// The game's picture now, for the editor: `{"shot" {"png" base64 "size"
-    /// [w h] "tick" t}}`, at most 640 pixels wide (`size` is the game's own).
-    fn remote_shot(&mut self) -> serde_json::Map<String, Value> {
+    /// [w h] "tick" t}}`, at most `width` pixels wide and never bigger than
+    /// the game draws (`size` is the game's own).
+    fn remote_shot(&mut self, width: u32) -> serde_json::Map<String, Value> {
         use base64::Engine as _;
         let mut extra = serde_json::Map::new();
         let logical = self.logical();
@@ -62,7 +75,7 @@ impl App {
             extra.insert("problem".into(), json!("shot: no window yet"));
             return extra;
         };
-        let k = (640.0 / f64::from(logical.0.max(1))).min(1.0);
+        let k = (f64::from(width) / f64::from(logical.0.max(1))).min(1.0);
         let px = |n: u32| ((f64::from(n) * k).round() as u32).max(1);
         let made = w.gpu.render_to_image_at(logical, (px(logical.0), px(logical.1)), self.game.config.background, self.game.view.nodes(), self.game.error.as_deref());
         let png = made.and_then(|img| {
