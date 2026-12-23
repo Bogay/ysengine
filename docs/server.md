@@ -89,7 +89,7 @@ A handler gets one map:
 | `ip` | the client's address; with `trust-proxy: true`, the last `X-Forwarded-For` address (the one your proxy added) |
 | `id` | the request's id, also in the log and in error replies |
 | `now` | milliseconds since 1970, the same for the whole request |
-| `env` | the environment variables `app.yaml` lists under `env:` |
+| `env` | the values of the names `app.yaml` lists under `env:` (see "Where `env` values come from") |
 
 ### Checking a webhook
 
@@ -1039,6 +1039,41 @@ the log with the request's id), and:
   copy the `blobs:` folder after the database backup (rsync without `--delete` keeps a
   file deleted in between).
 
+### Where `env` values come from
+
+Each name under app.yaml `env:` gets its value from one of three places:
+
+| Source | How |
+|---|---|
+| a file you name | the environment variable `NAME_FILE` holds the file's path |
+| a file in the secrets folder | the file `NAME` in `--secrets-dir DIR`; without the option, in systemd's `$CREDENTIALS_DIRECTORY` when that is set |
+| the environment | the variable `NAME` |
+
+A file's value is its text without the line break at its end, and an empty file is an unset
+name (nil). A file holds at most 64 KiB. A name found in two places stops the server with a
+message that lists them, as picking one would be a guess. A name found nowhere is nil.
+
+Files keep secrets out of the environment, which every child process inherits and which
+tools such as `docker inspect` print. They are also how the common platforms hand secrets over:
+
+| Platform | What to do |
+|---|---|
+| Docker and Compose secrets | `--secrets-dir /run/secrets` |
+| systemd `LoadCredential=` and `LoadCredentialEncrypted=` | nothing: the server reads `$CREDENTIALS_DIRECTORY` |
+| Kubernetes | mount the Secret as a volume and point `--secrets-dir` at it (not `envFrom`, and not a `subPath` mount, which never updates) |
+| Vault | let Vault Agent (or its Kubernetes injector) render each secret to a file in a folder, and point `--secrets-dir` at it |
+
+```bash
+gay-server run my-api --secrets-dir /run/secrets
+API_KEY_FILE=/etc/my-api/api-key gay-server run my-api
+```
+
+The server reads a file's value again when it is more than five seconds old, so a rotated
+secret reaches `req.env` without a restart. A file that can't be read then keeps its last
+value, and the log says so. A value from the environment changes only when the server
+restarts. On Workers the values are the Worker's variables and secrets
+([On Cloudflare Workers](#on-cloudflare-workers)).
+
 ### Scaling out
 
 One `gay-server` runs on one machine and uses all its cores (`isolates`). Its database is a SQLite
@@ -1218,7 +1253,7 @@ The app runs unchanged, with these differences:
 | `sql`, `sql-batch`, `kv` | a SQLite file | the D1 database bound as `DB`; migrations run on first use |
 | `blob` asks, `blob-reply` | a folder and the table `_blobs` | the R2 bucket bound as `BLOBS` (key = the blob's key; its sha256 in custom metadata); `build` binds it in a new `wrangler.toml` when main.ys uses blobs (`npx wrangler r2 bucket create <name>-blobs` once) |
 | a failed `sql-batch` | `"at"`: the statement that failed | `"at"`: nil (D1 doesn't say) |
-| `env` | environment variables | the Worker's variables and secrets (`wrangler secret put`) |
+| `env` | environment variables and files (`NAME_FILE`, `--secrets-dir`) | the Worker's variables and secrets (`wrangler secret put`) |
 | `ip` | the peer, or `x-forwarded-for` with `trust-proxy` | `CF-Connecting-IP` |
 | `cpu-ms` | ysc's limit | Workers' own CPU limit (a Worker's clock stands still while code runs) |
 | connections | `limits.connections`, then a 503 | Cloudflare takes them, with no limit from app.yaml |

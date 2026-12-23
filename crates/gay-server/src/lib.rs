@@ -27,6 +27,7 @@ pub mod lint;
 pub mod log;
 pub mod metrics;
 pub mod server;
+pub mod sources;
 pub mod storage;
 pub mod testrun;
 pub mod tls;

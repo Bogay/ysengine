@@ -1,0 +1,245 @@
+//! Where the values of app.yaml `env:` names come from (docs/server.md,
+//! "Where values come from"). For each name, one of:
+//!
+//! - the file `NAME_FILE` in the environment points at;
+//! - the file `NAME` in the secrets folder (`--secrets-dir DIR`, or systemd's
+//!   `$CREDENTIALS_DIRECTORY` when the option isn't given): a Docker or
+//!   Compose secret, a mounted Kubernetes Secret, what Vault Agent renders;
+//! - the environment variable `NAME`.
+//!
+//! A name found in two of them stops the server from starting, as which one
+//! wins would be a guess. A value from a file is read again every few
+//! seconds, so a rotated secret arrives without a restart; a value from the
+//! environment changes only with the process.
+
+use serde_json::{Map, Value as Json};
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+use std::time::{Duration, Instant};
+
+/// The most bytes a value's file may hold (a PEM key is a few KiB).
+const MAX_FILE: u64 = 64 * 1024;
+
+/// How long a file's value is used before its file is read again.
+const FRESH: Duration = Duration::from_secs(5);
+
+/// What the process environment is asked: a name's value, when it is set to
+/// Unicode text. A test hands its own in.
+pub type Vars<'a> = &'a dyn Fn(&str) -> Option<String>;
+
+/// The process's own variables.
+pub fn process(name: &str) -> Option<String> {
+    std::env::var(name).ok()
+}
+
+/// The values of an app's `env:` names, and where each comes from.
+pub struct Env {
+    /// A name and its file, for the names whose value is a file's.
+    files: Vec<(String, PathBuf)>,
+    now: Mutex<(Map<String, Json>, Instant)>,
+}
+
+impl Env {
+    /// Find each name's source and read it. `dir` is `--secrets-dir`.
+    pub fn open(names: &[String], dir: Option<&Path>) -> Result<Env, String> {
+        Env::open_with(names, dir, &process)
+    }
+
+    /// `open`, asking `vars` for the environment.
+    pub fn open_with(names: &[String], dir: Option<&Path>, vars: Vars<'_>) -> Result<Env, String> {
+        let dir: Option<(PathBuf, &str)> = match dir {
+            Some(d) => {
+                if !d.is_dir() {
+                    return Err(format!("--secrets-dir {}: not a folder", d.display()));
+                }
+                Some((d.to_path_buf(), "--secrets-dir"))
+            }
+            None => vars("CREDENTIALS_DIRECTORY").filter(|d| !d.is_empty()).map(|d| (PathBuf::from(d), "$CREDENTIALS_DIRECTORY")),
+        };
+        let mut files = Vec::new();
+        let mut values = Map::new();
+        for n in names {
+            let named = vars(&format!("{n}_FILE")).filter(|p| !p.is_empty());
+            // A name is one file name: nothing in it may leave the folder.
+            let plain = !n.is_empty() && n != "." && n != ".." && !n.contains(['/', '\\', '\0']);
+            let in_dir = dir.as_ref().filter(|_| plain).map(|(d, from)| (d.join(n), *from)).filter(|(p, _)| p.is_file());
+            let var = vars(n);
+            let mut found = Vec::new();
+            if named.is_some() {
+                found.push(format!("{n}_FILE"));
+            }
+            if let Some((p, from)) = &in_dir {
+                found.push(format!("{} ({from})", p.display()));
+            }
+            if var.is_some() {
+                found.push(format!("the environment variable {n}"));
+            }
+            if found.len() > 1 {
+                return Err(format!("env {n} is set in {} places: {}. Keep one.", found.len(), found.join(", ")));
+            }
+            let value = if let Some(p) = named {
+                let p = PathBuf::from(p);
+                let v = read(&p).map_err(|e| format!("{n}_FILE: {e}"))?;
+                files.push((n.clone(), p));
+                v
+            } else if let Some((p, _)) = in_dir {
+                let v = read(&p).map_err(|e| format!("env {n}: {e}"))?;
+                files.push((n.clone(), p));
+                v
+            } else {
+                var.map(Json::String).unwrap_or(Json::Null)
+            };
+            values.insert(n.clone(), value);
+        }
+        Ok(Env { files, now: Mutex::new((values, Instant::now())) })
+    }
+
+    /// No names: what a test or a tool that reads no environment starts with.
+    pub fn none() -> Env {
+        Env { files: Vec::new(), now: Mutex::new((Map::new(), Instant::now())) }
+    }
+
+    /// The values now, as `req.env`: a file older than a few seconds is read
+    /// again first. A file that can't be read then keeps its last value
+    /// (Kubernetes swaps a mounted Secret's files, and a read may land in
+    /// between), and the error is logged.
+    pub fn values(&self) -> Map<String, Json> {
+        self.values_after(FRESH)
+    }
+
+    fn values_after(&self, fresh: Duration) -> Map<String, Json> {
+        let mut now = self.now.lock().unwrap_or_else(|e| e.into_inner());
+        if !self.files.is_empty() && now.1.elapsed() >= fresh {
+            for (n, p) in &self.files {
+                match read(p) {
+                    Ok(v) => {
+                        if now.0.get(n) != Some(&v) {
+                            crate::log::server(&format!("env {n}: read again from {}", p.display()));
+                            now.0.insert(n.clone(), v);
+                        }
+                    }
+                    Err(e) => crate::log::server(&format!("env {n}: {e}; keeping the value read before")),
+                }
+            }
+            now.1 = Instant::now();
+        }
+        now.0.clone()
+    }
+}
+
+/// A file's value: its text without one line break at the end; nil when
+/// the file is empty, as an unset variable is.
+fn read(p: &Path) -> Result<Json, String> {
+    let size = std::fs::metadata(p).map_err(|e| format!("{}: {e}", p.display()))?.len();
+    if size > MAX_FILE {
+        return Err(format!("{}: {size} bytes, more than the {MAX_FILE} a value may be", p.display()));
+    }
+    let text = std::fs::read_to_string(p).map_err(|e| format!("{}: {e}", p.display()))?;
+    let text = text.strip_suffix('\n').map(|t| t.strip_suffix('\r').unwrap_or(t)).unwrap_or(&text);
+    Ok(if text.is_empty() { Json::Null } else { Json::String(text.to_string()) })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    /// A scratch folder of the test's own, removed when dropped.
+    struct Dir(PathBuf);
+    impl Dir {
+        fn new(name: &str) -> Dir {
+            let d = std::env::temp_dir().join(format!("gay-server-sources-{name}-{}", std::process::id()));
+            let _ = std::fs::remove_dir_all(&d);
+            std::fs::create_dir_all(&d).unwrap();
+            Dir(d)
+        }
+        fn path(&self) -> &Path {
+            &self.0
+        }
+    }
+    impl Drop for Dir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn names(n: &[&str]) -> Vec<String> {
+        n.iter().map(|s| s.to_string()).collect()
+    }
+
+    fn vars(pairs: &[(&str, String)]) -> impl Fn(&str) -> Option<String> + use<> {
+        let pairs: Vec<(String, String)> = pairs.iter().map(|(k, v)| (k.to_string(), v.clone())).collect();
+        move |n| pairs.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone())
+    }
+
+    #[test]
+    fn a_value_comes_from_a_variable_a_named_file_or_the_folder() {
+        let dir = Dir::new("t1");
+        std::fs::write(dir.path().join("IN_DIR"), "from the folder\n").unwrap();
+        let file = dir.path().join("elsewhere.txt");
+        std::fs::write(&file, "-----BEGIN KEY-----\r\nabc\r\n").unwrap();
+        std::fs::write(dir.path().join("EMPTY"), "").unwrap();
+        let v = vars(&[("PLAIN", "from a variable".into()), ("KEY_FILE", file.display().to_string())]);
+        let env = Env::open_with(&names(&["PLAIN", "KEY", "IN_DIR", "EMPTY", "UNSET"]), Some(dir.path()), &v).unwrap();
+        assert_eq!(
+            Json::Object(env.values()),
+            json!({"PLAIN": "from a variable", "KEY": "-----BEGIN KEY-----\r\nabc", "IN_DIR": "from the folder", "EMPTY": null, "UNSET": null})
+        );
+    }
+
+    #[test]
+    fn systemd_names_the_folder_when_the_option_does_not() {
+        let dir = Dir::new("t2");
+        std::fs::write(dir.path().join("TOKEN"), "t0").unwrap();
+        let v = vars(&[("CREDENTIALS_DIRECTORY", dir.path().display().to_string())]);
+        assert_eq!(Env::open_with(&names(&["TOKEN"]), None, &v).unwrap().values()["TOKEN"], json!("t0"));
+        // The option's folder is the one used when both are there.
+        let other = Dir::new("t3");
+        assert_eq!(Env::open_with(&names(&["TOKEN"]), Some(other.path()), &v).unwrap().values()["TOKEN"], Json::Null);
+    }
+
+    #[test]
+    fn a_name_in_two_places_is_an_error() {
+        let dir = Dir::new("t4");
+        std::fs::write(dir.path().join("TOKEN"), "a").unwrap();
+        let v = vars(&[("TOKEN", "b".into())]);
+        let e = Env::open_with(&names(&["TOKEN"]), Some(dir.path()), &v).err().unwrap();
+        assert!(e.starts_with("env TOKEN is set in 2 places: ") && e.contains("--secrets-dir") && e.contains("the environment variable TOKEN"), "{e}");
+        let v = vars(&[("TOKEN", "b".into()), ("TOKEN_FILE", dir.path().join("TOKEN").display().to_string())]);
+        let e = Env::open_with(&names(&["TOKEN"]), None, &v).err().unwrap();
+        assert!(e.contains("TOKEN_FILE, the environment variable TOKEN"), "{e}");
+    }
+
+    #[test]
+    fn a_bad_file_or_folder_says_which() {
+        let dir = Dir::new("t5");
+        let gone = dir.path().join("gone");
+        let v = vars(&[("A_FILE", gone.display().to_string())]);
+        let e = Env::open_with(&names(&["A"]), None, &v).err().unwrap();
+        assert!(e.starts_with("A_FILE: ") && e.contains("gone"), "{e}");
+        let e = Env::open_with(&names(&["A"]), Some(&gone), &vars(&[])).err().unwrap();
+        assert!(e.starts_with("--secrets-dir ") && e.ends_with("not a folder"), "{e}");
+        std::fs::write(dir.path().join("BIG"), vec![b'x'; MAX_FILE as usize + 1]).unwrap();
+        let e = Env::open_with(&names(&["BIG"]), Some(dir.path()), &vars(&[])).err().unwrap();
+        assert!(e.contains("more than the 65536 a value may be"), "{e}");
+        // A name can't reach outside the folder.
+        std::fs::write(dir.path().join("x"), "secret").unwrap();
+        let sub = dir.path().join("sub");
+        std::fs::create_dir(&sub).unwrap();
+        assert_eq!(Env::open_with(&names(&["../x"]), Some(&sub), &vars(&[])).unwrap().values()["../x"], Json::Null);
+    }
+
+    #[test]
+    fn a_file_is_read_again_and_a_missing_one_keeps_its_value() {
+        let dir = Dir::new("t6");
+        let f = dir.path().join("TOKEN");
+        std::fs::write(&f, "one\n").unwrap();
+        let env = Env::open_with(&names(&["TOKEN", "PLAIN"]), Some(dir.path()), &vars(&[("PLAIN", "p".into())])).unwrap();
+        std::fs::write(&f, "two\n").unwrap();
+        assert_eq!(env.values()["TOKEN"], json!("one"), "still fresh");
+        assert_eq!(env.values_after(Duration::ZERO)["TOKEN"], json!("two"));
+        std::fs::remove_file(&f).unwrap();
+        let v = env.values_after(Duration::ZERO);
+        assert_eq!((&v["TOKEN"], &v["PLAIN"]), (&json!("two"), &json!("p")));
+    }
+}

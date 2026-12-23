@@ -1,6 +1,6 @@
 //! gay-server: run a YS app that answers HTTP (docs/server.md).
 //!
-//!   gay-server dev <app> [--port N] [--host ADDR] [--isolates N] [--db FILE] [--tls CERT KEY] [--metrics ADDR] [--test-scheduled] [--fetch-also HOST] [--lag MS [--jitter MS] [--lag-seed N]] [--quiet] [--log json]
+//!   gay-server dev <app> [--port N] [--host ADDR] [--isolates N] [--db FILE] [--tls CERT KEY] [--metrics ADDR] [--test-scheduled] [--fetch-also HOST] [--secrets-dir DIR] [--lag MS [--jitter MS] [--lag-seed N]] [--quiet] [--log json]
 //!   gay-server run <app> (the same options)
 //!   gay-server test <app> [NAME] [--db]
 //!   gay-server routes <app>
@@ -29,6 +29,7 @@ const USAGE: &str = "usage:
       --metrics ADDR                   Prometheus metrics at http://ADDR/metrics (or app.yaml metrics)
       --test-scheduled                 GET /__scheduled?cron=.. runs scheduled(event) now (always on in dev)
       --fetch-also HOST                the app may fetch HOST too (a fake provider on localhost; repeatable)
+      --secrets-dir DIR                a file per app.yaml env name (Docker and Kubernetes secrets; systemd's folder by default)
       --lag MS [--jitter MS] [--lag-seed N]   hold what actors' sockets are sent, to try netcode on a slow network
   gay-server test <app> [NAME] [--db]       run <app>/test/*.yaml (--db: storage and crypto asks for real)
   gay-server lint <app>... [-D|-W|-A RULE] [--strict] [--json]          check the app's YS without running it
@@ -57,6 +58,7 @@ fn options(dev: bool, rest: &[String]) -> Options {
             "--db" => opts.db = Some(PathBuf::from(val())),
             "--metrics" => opts.metrics = Some(val()),
             "--fetch-also" => opts.fetch_also.push(val()),
+            "--secrets-dir" => opts.secrets_dir = Some(PathBuf::from(val())),
             "--tls" => {
                 let key = rest.get(i + 2).cloned().unwrap_or_else(|| die("--tls wants two files: CERT KEY"));
                 opts.tls = Some((PathBuf::from(val()), PathBuf::from(key)));
