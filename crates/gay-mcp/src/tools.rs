@@ -185,18 +185,23 @@ pub fn list(read_only: bool, place: Place) -> Vec<Tool> {
             takes: takes(json!({
                 "seconds": {"type": "number", "minimum": 1, "maximum": MAX_PLAY, "default": 30, "description": "How long. Cancelling the call ends it at once."}
             }), &[]),
-            gives: reply(json!({"ran": {"type": "integer", "description": "Updates that ran meanwhile."}})),
+            gives: reply(json!({"ran": {"type": "integer", "description": "Updates that ran meanwhile."},
+                "pressed": {"type": "array", "items": {"type": "string"}, "description": "What the person pressed. Empty: they did nothing, or their keys went to another window."}})),
         });
     }
     if place == Place::Away {
         all.push(Tool {
             name: "link".into(),
-            about: "How to start the game on the other device so that it links to this session, and whether one is linked now. The other tools need a linked game.".into(),
+            about: "How to start the game on the other device, or in a browser or on a phone, so that it links to this session, and whether one is linked now. The other tools need a linked game.".into(),
             looks: true,
-            takes: takes(json!({}), &[]),
+            takes: takes(json!({
+                "qr": {"type": "boolean", "default": false, "description": "Also return the page's address as a QR code, in lines to show the person as they are, in a code block."}
+            }), &[]),
             gives: reply(json!({
                 "linked": {"type": "boolean"},
-                "run": {"type": "string", "description": "The command to run on the device, in the folder with the game's."},
+                "page": {"type": "string", "description": "The address that plays the game in a browser on this machine's network. It opens after a few seconds the first time."},
+                "run": {"type": "string", "description": "The command to run on a device that has GAY Engine and the game's files, in the folder with them."},
+                "qr": {"type": "string"},
                 "refused": {"type": "string", "description": "The last device that was turned away, and why."}
             })),
         });

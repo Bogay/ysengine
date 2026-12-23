@@ -6,14 +6,14 @@
 //! between calls and gives the input of every update, also of those a person plays. A recording is
 //! checked on a game without a window here, begun with the saves and languages of the linked one.
 
-use crate::remote::client::Client;
+use crate::remote::client::{Client, KEEP_EVERY};
 use base64::Engine as _;
 use gay_mcp::child::{LastWords, Processes};
 use gay_mcp::{Host, Link, Place};
 use serde_json::{Map, Value, json};
 use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 use std::time::{Duration, Instant};
 
 /// The longest wait for a reply, besides the time a step takes at the game's own speed.
@@ -31,14 +31,17 @@ pub(super) struct Linked {
 impl Linked {
     pub(super) fn new(here: Processes, place: Place, port: u16) -> Result<Linked, String> {
         let client = match place {
-            Place::Away => Client::listen(port, Some(here.dir.clone()), false)?,
+            Place::Away => Client::listen(port, Some(here.dir.clone()), true)?,
             _ => Client::listen_here()?,
         };
-        let far = Far { client, window: None, place, live: here.live, seed: 1, link: None, start: Value::Null, agent: Value::Null, rate: 0 };
+        let far = Far { client, window: None, place, live: here.live, seed: 1, link: None, start: Value::Null, agent: Value::Null, rate: 0, crashed: false, idle: Map::new() };
         let linked = Linked { here, far: Arc::new(Mutex::new(far)), place };
         if place == Place::Away {
             // For who starts it by hand; an agent has the `link` tool.
-            eprintln!("start the game on the other device with: {}", linked.address()["run"].as_str().unwrap_or(""));
+            let at = linked.address(true);
+            let text = |k: &str| at[k].as_str().unwrap_or("").to_string();
+            eprintln!("{}\nopen {}\nor start the game on the other device with: {}", text("qr"), text("page"), text("run"));
+            keep_alive(Arc::downgrade(&linked.far));
         }
         Ok(linked)
     }
@@ -90,7 +93,7 @@ impl Host for Linked {
         if again {
             let mut game = self.here.open(seed, true)?;
             let start = self.far().start.clone();
-            game.ask(&json!({"op": "begin", "saves": start["saves"], "locales": start["locales"]}))?;
+            game.ask(&json!({"op": "begin", "saves": start["saves"], "locales": start["locales"], "platform": start["platform"]}))?;
             return Ok(game);
         }
         // What the files here say of the game: its title, its keys and the names of its tools.
@@ -112,11 +115,14 @@ impl Host for Linked {
         self.place
     }
 
-    fn address(&self) -> Value {
-        let s = self.far().client.status();
+    fn address(&self, qr: bool) -> Value {
+        let far = self.far();
+        let s = far.client.status();
         let mut out = json!({"linked": s["linked"], "run": format!("gay run . --remote '{}'", s["urls"][0].as_str().unwrap_or(""))});
-        if let Some(why) = s.get("refused") {
-            out["refused"] = why.clone();
+        for (k, v) in [("page", s.get("play").cloned()), ("refused", s.get("refused").cloned()), ("qr", far.client.qr().filter(|_| qr).map(Value::from))] {
+            if let Some(v) = v {
+                out[k] = v;
+            }
         }
         out
     }
@@ -125,6 +131,20 @@ impl Host for Linked {
 /// The address for a game on this machine, the last one.
 fn own_url(client: &Client) -> String {
     client.status()["urls"].as_array().and_then(|u| u.last()).and_then(Value::as_str).unwrap_or("").to_string()
+}
+
+/// Ask the linked game something every few seconds while the agent thinks: a page ends a link that
+/// is silent (web/remote.js). A request holds the lock, so nothing goes out beside one.
+fn keep_alive(far: Weak<Mutex<Far>>) {
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(KEEP_EVERY);
+            let Some(far) = far.upgrade() else { return };
+            if let Ok(mut far) = far.try_lock() {
+                far.keep();
+            }
+        }
+    });
 }
 
 struct Window {
@@ -170,6 +190,10 @@ impl Link for Game {
         }
         Ok(about)
     }
+
+    fn crashed(&self) -> bool {
+        self.far.lock().unwrap_or_else(|e| e.into_inner()).crashed
+    }
 }
 
 /// The other end of the link.
@@ -186,19 +210,24 @@ struct Far {
     /// What its config says to the agent now (plugins/agent).
     agent: Value,
     rate: u64,
+    /// The window ended with an error the last time it did, and was not closed.
+    crashed: bool,
+    /// What the game told [`Far::keep`], for the next reply to the session.
+    idle: Map<String, Value>,
 }
 
 impl Far {
     /// One request of the session (src/mcp/play.rs lists them). An error means that the window is
     /// gone; a device that is not linked is a `problem`, and may come back.
     fn ask(&mut self, req: &Value) -> Result<Value, String> {
-        let mut out = Map::new();
+        let mut out = std::mem::take(&mut self.idle);
         if let Err(why) = self.answer(req, &mut out) {
             if let Some(w) = &mut self.window {
                 // Its link ends a moment before the process does.
                 for _ in 0..100 {
                     if !w.runs() {
                         let why = w.ended();
+                        self.crashed = !matches!(w.child.wait(), Ok(s) if s.success());
                         self.window = None;
                         return Err(why);
                     }
@@ -211,6 +240,19 @@ impl Far {
             out.insert("problem".into(), json!(why));
         }
         Ok(Value::Object(out))
+    }
+
+    /// A `poll` between two requests of the session. What its reply tells goes with the next one.
+    fn keep(&mut self) {
+        let link = self.client.linked();
+        if link.is_none() || self.link != link {
+            // Not started for the session yet: nothing it says counts.
+            return self.client.keep();
+        }
+        let mut told = std::mem::take(&mut self.idle);
+        // A link that ends here is told by the next request.
+        let _ = self.send(&json!({"op": "poll"}), &mut told);
+        self.idle = told;
     }
 
     fn answer(&mut self, req: &Value, out: &mut Map<String, Value>) -> Result<(), String> {
@@ -277,7 +319,11 @@ impl Far {
             return Err(self.no_game());
         }
         if let Some(files) = self.client.changed_files() {
-            self.one(&json!({"op": "files", "files": files}))?;
+            // A page takes them in at once and says so. What a new link says counts from its start.
+            let r = self.one(&json!({"op": "files", "files": files}))?;
+            if self.link == link {
+                self.hear(r, out);
+            }
         }
         if self.link != link {
             let r = self.one(&json!({"op": "restart", "seed": self.seed, "record": true, "live": self.live}))?;

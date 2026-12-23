@@ -254,6 +254,8 @@ pub struct WebGame {
     files: Disked,
     /// How many times the files were given: [`WebGame::reload`] counts.
     loads: u64,
+    /// The last update's input, with the answers it got, once the page wants them.
+    last: Option<String>,
     /// States a host asked to keep (`game` `keep`): name -> (id in YS, tick,
     /// physics), as the desktop's hosted game keeps them (crates/gay/src/host.rs).
     kept: BTreeMap<String, (u64, u64, gay_physics::Physics)>,
@@ -298,7 +300,7 @@ impl WebGame {
         let page = Page { files: files.clone(), now: now.clone(), saved: saved.clone(), http: http.clone() };
         let game = Game::open_on(Box::new(page), Path::new(ROOT), seed as u64, Saves::memory(slots), Value::Null, overrides)
             .map_err(|e| JsError::new(&format!("{e:#}")))?;
-        Ok(WebGame { game, now, saved, http, secrets: Secrets::default(), live: false, files, loads: 0, kept: BTreeMap::new() })
+        Ok(WebGame { game, now, saved, http, secrets: Secrets::default(), live: false, files, loads: 0, last: None, kept: BTreeMap::new() })
     }
 
     /// The page's `?server.NAME=URL` (JSON text, `[[name, url], ...]`): config
@@ -330,8 +332,25 @@ impl WebGame {
         self.game.answer_http(&mut input);
         self.game.answer_sources(&mut input);
         self.game.answer_notify(&mut input);
+        if let Some(last) = &mut self.last {
+            *last = input.to_string();
+        }
         let fx = self.game.update(&input);
         Ok(Value::Array(fx).to_string())
+    }
+
+    /// The game is played over a remote link that keeps its inputs (web/remote.js): from now on
+    /// [`WebGame::last_input`] has them. Its requests go out only when `live`.
+    #[wasm_bindgen(js_name = keepInputs)]
+    pub fn keep_inputs(&mut self, live: bool) {
+        self.last.get_or_insert_default();
+        self.game.http.live = live;
+    }
+
+    /// The input of the last update with the answers it got, as JSON text.
+    #[wasm_bindgen(js_name = lastInput)]
+    pub fn last_input(&self) -> String {
+        self.last.clone().unwrap_or_else(|| "{}".into())
     }
 
     /// The game's state, as JSON text.

@@ -111,9 +111,16 @@ close the window, `restart` opens another.
 
 ## On another device
 
-`gay mcp --listen <dir>` waits for the game on another device, such as a Steam Deck, to
-[link to it](commands.md#remote-debugging). The game has to be on the device already, with the same files and a `gay` of
-the same version. The `link` tool gives the agent, or you, the command to start it there:
+`gay mcp --listen <dir>` waits for the game on another device, or in a browser, to
+[link to it](commands.md#remote-debugging). It prints how when it starts, and the `link` tool tells the
+agent the same.
+
+A phone needs nothing but its browser: open the address in `page`, or point its camera at the QR code
+(`link` with `qr` returns it as text). The address plays the game's browser build, made from the
+files here the first time it is opened. The phone has to be on the same network.
+
+A device with GAY Engine, such as a Steam Deck, runs the game itself. It has to be there already, with
+the same files and a `gay` of the same version. `run` is the command to start it:
 
 ```bash
 gay run . --remote 'ws://192.168.1.20:7781/?token=abcd2345efgh'
@@ -123,6 +130,10 @@ Once it is linked it starts over for the agent, which then plays it as in a wind
 change here go to the device, as in remote debugging. A game that loses the link dials again by
 itself, and starts over when it is back. Only a machine on the local network with the token can link,
 one at a time, and every start of `gay mcp` makes a new token.
+
+In a browser the game keeps its [save slots](game-api.md) and `user://` files in memory while an
+agent plays, as in a window, so the player's own stay as they are. `recording` notes that the game ran
+on a page, and playing it gives the game the same `env.platform`, `"web"`.
 
 `recording` checks itself on this machine. Another kind of processor can round `sin` or `cos`
 differently in the last digit, so `differs` may name an update where nothing looks wrong.
@@ -213,7 +224,7 @@ pictures to look at.
 | `--seed N` | The seed of the game's random numbers, 1 without it. `restart` can change it. |
 | `--read-only` | Leave out `eval`, so the agent changes the game only by playing it. |
 | `--window` | Play in a window on this machine ([In a window, with you](#in-a-window-with-you)). |
-| `--listen [PORT]` | Play the game on another device, which links to this port, 7781 without one ([On another device](#on-another-device)). |
+| `--listen [PORT]` | Play the game on another device or in a browser, which links to this port, 7781 without one ([On another device](#on-another-device)). |
 | `--live` | Send the game's `http` requests, `source` calls and notifications. Without it they wait unanswered, as in `gay shot`. The answers are kept in the recording, and playing it sends nothing. With `--edit`, let the commands run that publish to a server. |
 
 ## Tools
@@ -227,8 +238,8 @@ pictures to look at.
 | `checkpoint` | Saves the game under a name (`save`) or goes back to one (`load`), and lists them. |
 | `recording` | Saves the inputs in the file `out` in the game's folder and plays them back to check them, or only saves them with `check` false. |
 | `restart` | Starts the game over, with another `seed` if given. |
-| `play` | With `--window` and `--listen`: lets the person at the game play it for `seconds` (30), then holds it again. Cancelling the call ends it at once. |
-| `link` | With `--listen`: how to start the game on the device (`run`), whether one is `linked`, and which was `refused` last. |
+| `play` | With `--window` and `--listen`: lets the person at the game play it for `seconds` (30), then holds it again. Cancelling the call ends it at once. `pressed` lists what they pressed: when it is empty, their keys may have gone to another window. |
+| `link` | With `--listen`: how to start the game, in a browser (`page`, with `qr` also as a QR code) or on a device with GAY Engine (`run`), whether one is `linked`, and which was `refused` last. |
 
 Every reply has the game's `tick` and the session's `updates`, and when there are any the `logs` and
 the engine's `notes` since the last reply.
@@ -249,7 +260,9 @@ Their replies have the open `scene` and `dirty`, which is true while it has chan
 - The agent is one that starts its own servers (stdio); there is no HTTP address to connect to.
 - The editor's server does not see edits to the open scene's file from outside until it saves, which
   merges the two; `restart` reads everything again.
-- It doesn't play a window that is already open, nor a game in a browser or on a phone.
+- It doesn't play a window or a page that was open before it.
+- A browser slows down a page in a hidden tab, and a phone stops it when the screen is off: keep the
+  game in view while the agent plays.
 - With `--window` and `--listen` there are no checkpoints, and pictures are never bigger than the
   game's own size.
 - The game reads its files (`fs`) but writes none. Without `--window` or `--listen` it has no saved
@@ -267,4 +280,5 @@ Their replies have the open `scene` and `dirty`, which is true while it has chan
 and the older ones with a handshake. The tools are in `crates/gay-mcp/`, with the engine's skill in
 `crates/gay-mcp/skills/`, and the game's side is in `crates/gay/src/mcp/`.
 `scripts/mcp-remote-test.py` (in `cargo xtask check --full`) plays in a real window under Xvfb, with
-`xdotool` as the person, and on a second game linked with `--listen`.
+`xdotool` as the person, and on a second game linked with `--listen`. `web/mcp.e2e.mjs` does the same
+on a page in Chromium, and compares its recordings with the desktop engine.

@@ -296,7 +296,7 @@ export function fontList(fonts) {
 
 // The player's languages, best first: ?locale=es,fr on the page, else the
 // browser's. The desktop uses --locale or the system's (crates/gay-core/src/game/).
-function playerLocales() {
+export function playerLocales() {
   try {
     const q = new URLSearchParams(globalThis.location?.search ?? '').get('locale');
     if (q) return q.split(',').map((l) => l.trim()).filter(Boolean);
@@ -459,6 +459,8 @@ export class Game {
     this.particleEdits = {};        // particles/, animations/ and vfx/ live edits since the start
     this.particlesVersion = 0;
     this.memorySaves = {};          // a hosted game's saves (never stored)
+    /** @type {import('./remote.js').Kept | null} */ this.far = null;   // set while the game is kept for the other end of a remote link
+    this.starts = 0;                // how many times init ran
     // Draw at the screen's resolution (wgpu renderer only), or at the game's
     // size scaled up by the browser. "auto" picks the screen's unless the
     // browser draws on the CPU (no GPU), where every pixel costs frame rate.
@@ -878,6 +880,7 @@ export class Game {
 
   /** Every save slot of this game, as {slot: data}. */
   saves() {
+    if (this.far) return structuredClone(this.far.saves);
     const out = {};
     const prefix = `${SAVE_PREFIX}${this.name}:`;
     try {
@@ -902,6 +905,7 @@ export class Game {
       this.log(e.message);
       return;
     }
+    if (this.far) { this.far.save(slot, fx[key]); return; }
     const at = `${SAVE_PREFIX}${this.name}:${slot}`;
     try {
       if (fx[key] == null) localStorage.removeItem(at);
@@ -1260,6 +1264,7 @@ export class Game {
   }
 
   async startNow(seed = this.seed ?? 1) {
+    this.starts++;
     this.tick = 0;
     const env = this.initEnv(seed);
     this.physics?.reset();
@@ -1412,7 +1417,7 @@ export class Game {
    *  them, as on the desktop: every machine would get its own answer. */
   httpEffect(fx) {
     if (this.net) { this.log('[http] requests are off in online games: 1 dropped'); return; }
-    if (this.headless) return;
+    if (this.headless || this.far?.silent) return;
     const allow = this.serverHosts?.length ? [...[].concat(this.config.http ?? []), ...this.serverHosts] : this.config.http;
     this.http.request(fx, allow, (m) => this.log(m), () => this.secrets().all());
   }
@@ -1422,7 +1427,7 @@ export class Game {
    *  `sources`. Online and hosted games drop them, as on the desktop. */
   sourceEffect(fx) {
     if (this.net) { this.log('[source] sources are off in online games: 1 dropped'); return; }
-    if (this.headless) return;
+    if (this.headless || this.far?.silent) return;
     const m = loadedEngine();
     if (!m) { this.log('[source] the engine\'s module is not loaded: 1 dropped'); return; }
     this.sourceSet ??= new m.SourceSet();
@@ -1441,7 +1446,7 @@ export class Game {
     if (this.net) { this.log('[notify] notifications are off in online games: 1 dropped'); return; }
     let op;
     try { op = checkNotify(fx); } catch (e) { this.log(e.message); return; }
-    if (this.headless) {
+    if (this.headless || this.far?.silent) {
       if (op.op === 'show') this.log(`[notify] ${op.id}${op.inSecs > 0 ? ` in ${op.inSecs}s` : ''}: ${op.title} | ${op.body}`);
       else if (op.op === 'cancel') this.log(`[notify] cancel ${op.id ?? 'all'}`);
       else if (op.op === 'login') this.log(`[notify] login ${op.on ? 'on' : 'off'}`);
@@ -1516,7 +1521,8 @@ export class Game {
     if (typeof fx['image-drop'] === 'string') this.renderer?.dropImage(fx['image-drop']);
     if ('title' in fx) document.title = fx.title;
     if ('save' in fx || '_save' in fx) this.save(fx);
-    if ('quit' in fx) { this.running = false; this.videos?.pause(); this.log('quit'); }
+    if ('quit' in fx && this.far) this.far.end();
+    else if ('quit' in fx) { this.running = false; this.videos?.pause(); this.log('quit'); }
     if ('ask-close' in fx) this.askClose(fx['ask-close'] === true);
     if ('fullscreen' in fx) this.setFullscreen(fx.fullscreen);
     if ('lobby' in fx) this.lobbyEffect(fx);
@@ -1950,7 +1956,7 @@ export class Game {
   async userFolder(folder) {
     if (this.edit) return null;
     if (folder.kind === 'server') return new ServerFolder(new URL('user/', folder.base));
-    if (!this.headless) {
+    if (!this.headless && !this.far) {
       try {
         return await opfsFolder(['gay-engine', this.name, 'user']);
       } catch (e) {
@@ -2136,6 +2142,7 @@ export class Game {
     this.answerSources(input);
     this.answerNotify(input);
     if (this.lobby) input.lobby = this.lastLobby = this.lobby.snapshot();
+    this.far?.input(input);
     // Physics steps first, and update sees the result (see crates/gay-physics/src/lib.rs).
     const report = this.physics?.tick(dt);
     if (report) input.physics = JSON.parse(report);

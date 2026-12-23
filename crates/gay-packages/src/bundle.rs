@@ -174,13 +174,21 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Opts> {
 
 /// `gay bundle`, with `notices` for the bundle's LICENSE.txt and THIRD_PARTY_NOTICES files.
 pub fn run(args: impl Iterator<Item = String>, notices: &dyn crate::Notices) -> Result<()> {
+    for line in make(args, notices)? {
+        println!("{line}");
+    }
+    Ok(())
+}
+
+/// `gay bundle` without printing: what it says of the bundle it made.
+pub fn make(args: impl Iterator<Item = String>, notices: &dyn crate::Notices) -> Result<Vec<String>> {
     let o = parse(args)?;
     if !o.game.join("main.ys").is_file() {
         bail!("{} has no main.ys", o.game.display());
     }
     let name = game_name(&o.game);
     if is_game_pack(&o.out) {
-        return game_pack(&o, &name);
+        return game_pack(&o, &name).map(|()| Vec::new());
     }
     // Read (and checked) before the output exists, so a wrong --engine leaves nothing behind.
     let engine = match (&o.engine, o.web) {
@@ -221,14 +229,11 @@ pub fn run(args: impl Iterator<Item = String>, notices: &dyn crate::Notices) -> 
         notes.push(mac_sign(&o.out, &name));
     }
     let kind = engine.as_ref().map_or("web".to_string(), |e| format!("desktop, {}", e.os.label()));
-    println!("bundled {name} ({kind}, {n} files) into {}", o.out.display());
-    for line in engine.iter().flat_map(Engine::notes).chain(notes) {
-        println!("{line}");
-    }
-    for line in ignore.summary() {
-        println!("{line}");
-    }
-    Ok(())
+    let mut said = vec![format!("bundled {name} ({kind}, {n} files) into {}", o.out.display())];
+    said.extend(engine.iter().flat_map(Engine::notes));
+    said.extend(notes);
+    said.extend(ignore.summary());
+    Ok(said)
 }
 
 fn game_name(dir: &Path) -> String {

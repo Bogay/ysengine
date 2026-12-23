@@ -248,6 +248,7 @@ export class CoreGame extends Game {
 
   /** The core ran init: take its view and what it asked the page for. */
   started() {
+    this.starts++;
     this.hasState = true;
     this.tick = 0;
     this.takeView();
@@ -290,6 +291,7 @@ export class CoreGame extends Game {
     const n = this.net;
     this.core.setOnline(n ? JSON.stringify(netEnv(n.lock.me, n.lock.players, n.start)) : undefined,
       this.lobbyEnv ? JSON.stringify(this.lobbyEnv) : undefined, JSON.stringify(n || this.headless ? {} : this.saves()));
+    if (this.far) this.core.keepInputs(!this.far.silent);
     this.core.restart(seed);
     this.error = this.core.error() ?? null;
     if (!this.error) this.started();
@@ -361,6 +363,7 @@ export class CoreGame extends Game {
   /** The slots the core wrote, into the page's storage (as engine.js `save`). */
   keepSaved() {
     for (const [slot, data] of JSON.parse(this.core.takeSaved())) {
+      if (this.far) { this.far.save(slot, data); continue; }
       const at = `${SAVE_PREFIX}${this.name}:${slot}`;
       try {
         if (data == null) localStorage.removeItem(at);
@@ -519,6 +522,8 @@ export class CoreGame extends Game {
       return false;
     }
     this.stats.lastMs = performance.now() - t0;
+    // With the answers the core gave the game.
+    if (this.far) this.far.input(JSON.parse(this.core.lastInput()));
     this.error = this.core.error() ?? null;
     this.takeView();
     this.tick = this.core.tick();

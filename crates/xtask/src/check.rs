@@ -274,6 +274,9 @@ fn browser_e2e(s: &mut Steps) {
     // play.html?core=1 (the game on the game core, web/core-game.js) against play.html:
     // the same state and the same frame after the same events.
     s.run("web-core", node(&["web/core.e2e.mjs"]));
+    // An agent plays games on a page (`gay mcp --listen`, docs/mcp.md), on both kinds of page.
+    s.run("web-mcp", node(&["web/mcp.e2e.mjs"]));
+    s.run("web-mcp-core", node(&["web/mcp.e2e.mjs", "core"]));
     // A game's other windows: frames on the page and popups (web/desk.js).
     s.run("web-desk", node(&["web/desk.e2e.mjs"]));
     // The pages without WebGPU and WebGL2 say so; with them, wgpu draws.

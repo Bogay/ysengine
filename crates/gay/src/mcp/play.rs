@@ -2,7 +2,7 @@
 //! runs on the tick path of `gay shot --input` ([`Headless::step`]), which answers its picks, file
 //! reads and loads, so what happens here happens again when its inputs are played back.
 //!
-//!   {"op" "begin" "saves" {..} "locales" [..]}  as the first request: start from these; "head" as below
+//!   {"op" "begin" "saves" {..} "locales" [..] "platform" p}  as the first request: start from these; "head" as below
 //!   {"op" "about"}                          its title, size, rate and keys
 //!   {"op" "step" "inputs" [..] "hash" b "exact" b}  an update on each; "ran" has the inputs with their answers
 //!   {"op" "state" "paths" {name path} "depth" n}
@@ -76,6 +76,7 @@ impl Play {
         if req["op"] == "begin" {
             self.saves = req["saves"].as_object().cloned().unwrap_or_default();
             game::set_player_locales(req["locales"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_string).collect());
+            game::set_played_on(req["platform"].as_str().unwrap_or(""));
         }
         self.open();
     }

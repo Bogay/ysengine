@@ -64,6 +64,10 @@ pub trait Player: Send {
 pub trait Link: Send {
     /// One request and its reply. An error means that the game is gone.
     fn ask(&mut self, req: &Value) -> Result<Value, String>;
+    /// After an error: did the game crash? False when a person closed its window.
+    fn crashed(&self) -> bool {
+        true
+    }
 }
 
 /// Where a session's game runs.
@@ -88,8 +92,8 @@ pub trait Host: Send {
     fn place(&self) -> Place {
         Place::Here
     }
-    /// For [`Place::Away`]: how a game reaches it and whether one has.
-    fn address(&self) -> Value {
+    /// For [`Place::Away`]: how a game reaches it and whether one has; with `qr` also as a QR code.
+    fn address(&self, _qr: bool) -> Value {
         Value::Null
     }
 }

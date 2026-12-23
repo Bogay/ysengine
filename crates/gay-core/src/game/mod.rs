@@ -349,6 +349,21 @@ pub fn player_locales() -> Vec<String> {
     PLAYER_LOCALES.get().cloned().unwrap_or_default()
 }
 
+static PLAYED_ON: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+/// What `env.platform` says in every game this process opens, to play a recording made on another
+/// platform: "web" for one from a page. A name it doesn't know is left out.
+pub fn set_played_on(platform: &str) {
+    if let Some(p) = ["desktop", "web"].into_iter().find(|p| *p == platform) {
+        let _ = PLAYED_ON.set(p);
+    }
+}
+
+/// See [`set_played_on`]; None when nothing was set.
+pub fn played_on() -> Option<&'static str> {
+    PLAYED_ON.get().copied()
+}
+
 static SERVER_OVERRIDES: std::sync::OnceLock<Vec<(String, String)>> = std::sync::OnceLock::new();
 
 /// The `--server NAME=URL` flags of this process, for every game it opens
