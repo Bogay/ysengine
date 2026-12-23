@@ -76,7 +76,7 @@ gay run mash --server mash-share=http://localhost:7881/share
 
 - Everything goes to the private channel until you give the relay webhooks for others. Pictures and
   videos from strangers are best seen by you first: the relay can't tell what is in them.
-- It takes reports only from the games it lists, 5 in 10 minutes from one address and 200 a day in
+- It takes reports only from the games it lists, 5 in 10 minutes and 30 a day from one address, 200 a day in
   all, and only files that are a PNG, MP4, WebM or gzip by their first bytes, or text.
 - Links in the player's words become `[link]`, and no name in them calls anyone.
 - Up to 10 MB of a report's files go into the Discord message itself, where a video plays. Bigger ones
@@ -115,6 +115,7 @@ defn finish(req): share-finish(req options(req))
 | `'store'` | `share-app-store` | where files go: to this app, or with `share-bucket-store(bucket)` straight to an R2 bucket ([Uploads straight to the bucket](../server.md#uploads-straight-to-the-bucket)) |
 | `'max-mb'`, `'total-mb'`, `'max-files'` | 10, 40, 10 | the most a file, a report and its list may be |
 | `'per-ip'` | `[5 600]` | reports from one address in that many seconds; it may ask for the end of one four times as often |
+| `'per-ip-day'` | 30 | reports from one address in a day |
 | `'per-day'` | 200 | reports from everyone in a day |
 | `'off'` | false | true: every new report gets a 503 |
 

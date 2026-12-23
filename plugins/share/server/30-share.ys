@@ -27,6 +27,7 @@
 #   'max-mb' 'total-mb' 'max-files'   of a report (10, 40, 10)
 #   'per-ip'    [n seconds] reports from an address ([5 600]); it may ask for
 #               the end of one 4 times as often
+#   'per-ip-day' reports from an address in a day (30)
 #   'per-day'   reports from everyone in a day (200)
 #   'off'       true: every report gets a 503
 
@@ -39,6 +40,7 @@ share-relay-defaults =::
   total-mb: 40
   max-files: 10
   per-ip: [5, 600]
+  per-ip-day: 30
   per-day: 200
   off: false
 
@@ -81,7 +83,11 @@ defn share-begin(req opts):
   cond:
     o.off: share-fail(503 'reports are turned off for now')
     wrong: share-fail(400 wrong)
-    else: rate-check(req 'share' first(o.per-ip) second(o.per-ip) rate-by-ip(req) \(share-begin-counted(req o)))
+    else: rate-check(req 'share' first(o.per-ip) second(o.per-ip) rate-by-ip(req) \(share-begin-day(req o)))
+
+# One address can't use up everyone's day.
+defn share-begin-day(req o):
+  rate-check: req 'share-day' o.per-ip-day 86400 rate-by-ip(req) \(share-begin-counted(req o))
 
 # Why this report is refused, or nil.
 defn share-wrong(o b):

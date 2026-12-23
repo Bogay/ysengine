@@ -154,3 +154,25 @@ fn signing_out_a_stale_session_does_not_resurrect_it() {
     let v: serde_json::Value = serde_json::from_str(&raw).unwrap();
     assert!(v["seen"].as_u64().unwrap() >= v["at"].as_u64().unwrap(), "{v}");
 }
+
+/// An IPv6 address is limited by its network, an IPv4 one whole.
+#[test]
+fn rate_by_ip_keys() {
+    let dir = std::env::temp_dir().join(format!("gay-rate-key-test-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("app.yaml"), "requires: [rate-limit]\ntrust-proxy: true\n").unwrap();
+    std::fs::write(dir.join("main.ys"), "!ys-0\nroutes =::\n- [GET, /, key]\n\ndefn key(req): text(rate-by-ip(req))\n").unwrap();
+    let s = start(&dir, Options { port: Some(0), isolates: Some(1), quiet: true, ..Options::default() }).unwrap();
+    for (ip, key) in [
+        ("203.0.113.7", "203.0.113.7"),
+        ("2001:db8:1:2:3:4:5:6", "2001:db8:1:2"),
+        ("2001:db8::7", "2001:db8:0:0"),
+        ("2001:db8:1:2::", "2001:db8:1:2"),
+        ("::1", "0:0:0:0"),
+        ("::ffff:203.0.113.7", "::ffff:203.0.113.7"),
+    ] {
+        assert_eq!(call(&s, "GET", "/", None, &[("x-forwarded-for", ip)], None).body, key, "{ip}");
+    }
+    drop(s);
+    let _ = std::fs::remove_dir_all(&dir);
+}

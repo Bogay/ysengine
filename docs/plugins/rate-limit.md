@@ -25,7 +25,7 @@ defn sign-in(req):
 | `rate-limit(name limit seconds key-fn)` | middleware: at most `limit` requests per `seconds` for each `key-fn(req)` |
 | `rate-limit(name limit seconds key-fn over)` | the same; `over(req retry-seconds)` answers the ones over (an HTML page) |
 | `rate-check(req name limit seconds key k)` | a step: `k()` gives the answer when under the limit (and a 7th argument `over`, as above) |
-| `rate-by-ip(req)` | the client's address, for `key-fn` |
+| `rate-by-ip(req)` | the client's address, for `key-fn`; of an IPv6 address the first 64 bits, as one connection has all the addresses in them |
 
 Over the limit the answer is a 429 with `Retry-After` (seconds to the window's end). If
 the count can't be kept (the database fails) the answer is a 503: a broken store never
