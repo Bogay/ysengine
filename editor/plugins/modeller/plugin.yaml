@@ -1,0 +1,9 @@
+# The plugin's manifest (docs/plugins.md). Every key is optional; the
+# editor's plugins are built into the binary with the rest of the editor.
+name: modeller
+version: "1.0"
+engine: "0.6"
+kind: ys
+prefix: [mt, ed-modeller]   # its own names, and its editor hooks (ed-<tool>-...)
+description: An editor tool that builds 3D models of flat faces for the game's models/ and bakes their meshes into assets/ (the model plugin's editor).
+editor: {icon: pyramid, tip: "Model - build 3D models of flat faces"}   # its toolbar button (editor/src/26-ui.ys)

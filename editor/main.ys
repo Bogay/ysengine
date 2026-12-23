@@ -56,7 +56,7 @@ defn config()::
   engine: "0.6"
   # blender: the Blender import runs Blender (editor/plugins/blender-import).
   # anim-graph: the Graphs tool checks graphs with it (editor/plugins/graphs).
-  requires: [credits, blender, pixel, sfx, synth, anim-graph, plugins/*]
+  requires: [credits, blender, pixel, sfx, synth, anim-graph, model, plugins/*]
 
 defn init(env):
   prefs =: get-in(env ["saves" "editor"]) || {}

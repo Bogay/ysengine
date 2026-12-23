@@ -5,7 +5,8 @@ and the flat faces between them. The model package in [`plugins/model/`](../../p
 checks that a model's solids are closed, cuts its faces into triangles, makes a
 [mesh](../3d.md#meshes-made-at-run-time) for each material, draws it with repeating textures and gives
 [physics](../physics.md) a shape to collide with. A game wants it for level geometry it builds in
-code or reads from a file. It is also the file format the scene editor's modelling tool will write.
+code or reads from a file. It is also the file format the scene editor's
+[Model tool](../editor.md#model) writes.
 
 This whole game builds a floor with a pillar on it and turns the camera round them:
 
@@ -136,6 +137,12 @@ fx(s model-export("glb" m "user://room.glb"))
 | `model-open-edges(solid)` | The edges `[a b]` that keep a solid from being closed. |
 | `model-face-normal(solid face)` | A face's unit normal, or nil when it has no area. |
 | `model-face-triangles(solid face)` | A face cut into triangles `[[a b c] ...]` of its solid's point numbers. |
+| `model-pick-face(model ray)` | The nearest face a [ray](../prelude/3d.md) hits from its front (a `double` face from either side): `{"solid" "face" "t" "point"}`, or nil. |
+| `model-pick-point(model cam x y w h radius)` | The point drawn nearest the pixel `x`, `y` of a `w` by `h` view of camera `cam`, within `radius` pixels: `{"solid" "point"}`, or nil. |
+| `model-face-points(face)` | The point numbers a face uses, its outline's and its holes', each once. |
+| `model-move-points(model solid points delta)` | The model with those points of solid number `solid` moved by `delta`. |
+| `model-remove-face(model solid face)`, `model-flip-face(model solid face)` | The model without face number `face`; with it turned to face the other way. |
+| `model-set-face(model solid face key value)` | The model with one key of a face set; a false `double` or `smooth` is left out. |
 | `model-materials(model)` | The names of the materials the faces use, sorted. |
 | `model-mesh(model material)` | One material's mesh: `positions`, `normals`, `uvs` and `indices`, as `mesh-make` takes them. |
 | `model-mesh-name(model material)` | The name that mesh is drawn by: `room.brick`. |

@@ -1,0 +1,334 @@
+!ys-0
+
+# ---- modeller: build 3D models of flat faces ----
+# docs/editor.md, "Modelling". The model package's editor (plugins/model/):
+# the view splits, the game above and the model below in a 3D view of its
+# own. The panel names the model, makes a new one (a box), saves it and lists
+# the ones in models/ to open. Save writes models/<name>.yaml and bakes
+# assets/<name>.<material>.obj, the meshes the game draws.
+#
+# In the model's view: a click picks a face (or a point, in Point mode), a
+# drag with the left button moves what is picked, in steps, across the view;
+# the right button turns the camera and the wheel zooms. The panel's buttons
+# move the pick along an axis, delete or flip a face and make it double.
+# Undo and redo (ctrl+z, the toolbar's) take back the model's own steps.
+#
+# State (s.tools.modeller): "model", "name", "mode" ("face" or "point"), "sel"
+# ({"solid" i "face" j} or {"solid" i "point" k}), "yaw" "pitch" "dist"
+# "target" (the camera), "undo" and "redo" (models), "made" (the model the
+# meshes show), "names" (the files in models/), "listed", "opening", "drag"
+# and "msg".
+
+MT-DIR =: "models"
+MT-MESH =: "ed-model"
+MT-STEP =: 0.25
+MT-HISTORY =: 50
+MT-AXES =: vector(vector("x-" [-1 0 0]) vector("x+" [1 0 0]) vector("y-" [0 -1 0]) vector("y+" [0 1 0]) vector("z-" [0 0 -1]) vector("z+" [0 0 1]))
+
+defn mt-state(s): get-in(s ["tools" "modeller"] {})
+defn mt-set(s st): assoc-in(s ["tools" "modeller"] st)
+
+defn mt-new(name):
+  =>: model-add(model-new(name hash-map("plain" hash-map())) model-box([-1 0 -1] [1 2 1] "plain"))
+
+defn mt-model(s): get(mt-state(s) "model") || mt-new("model1")
+
+defn mt-free-name(st):
+  taken =: set(get(st "names" []))
+  =>: first(filter(\(not(contains?(taken _))) map(\(str("model" _)) range(1 1000))))
+
+defn mt-clean-name(name):
+  n =: clojure::string/replace(str(name) /[^A-Za-z0-9_-]/ "")
+  =>: if(empty?(n) "model1" n)
+
+# The camera: turning round a target, as the 3D tool's does.
+defn mt-cam(st):
+  =>: assoc(cam3-orbit(get(st "target" [0 1 0]) get(st "yaw" 0.7) get(st "pitch" 0.45) get(st "dist" 8)) "fov" 50)
+
+# ---- changing the model: one undo step each ----
+
+# The state with a new model and the old one kept to go back to. Steps with
+# the same key (a drag) join into one.
+defn mt-edit(st model key):
+  old =: get(st "model") || mt-new("model1")
+  joined =: key && (get(st "edit-key") == key)
+  undo =: if(joined get(st "undo" []) vec(take-last(MT-HISTORY conj(get(st "undo" []) old))))
+  =>: merge(st hash-map("model" model "undo" undo "redo" vector() "edit-key" key))
+
+# What is picked, as the points of its solid to move: [solid ids], or nil.
+defn mt-picked-points(st):
+  sel =: get(st "sel")
+  m =: get(st "model")
+  cond:
+    (nil?(sel) || nil?(m)): nil
+    some?(get(sel "point")): vector(get(sel "solid") vector(get(sel "point")))
+    else: vector(get(sel "solid") model-face-points(get-in(m ["solids" get(sel "solid") "faces" get(sel "face")])))
+
+defn mt-move(st delta key):
+  pp =: mt-picked-points(st)
+  =>: if(pp mt-edit(st model-move-points(get(st "model") pp.0 pp.1 delta) key) st)
+
+defn mt-face-op(st f):
+  sel =: get(st "sel")
+  =>: if((sel && some?(get(sel "face"))) mt-edit(st f(get(st "model") get(sel "solid") get(sel "face")) nil) st)
+
+defn mt-delete(st):
+  =>: dissoc(mt-face-op(st model-remove-face) "sel")
+
+defn mt-double(st):
+  sel =: get(st "sel")
+  on =: sel && get-in(st ["model" "solids" get(sel "solid") "faces" get(sel "face") "double"])
+  =>: mt-face-op(st \(model-set-face(_1 _2 _3 "double" not(on))))
+
+# ---- the view ----
+
+# The layout: the game above, the model below.
+defn ed-modeller-layout(s lay):
+  r =: lay.view
+  gh =: max(80 int((r.3 * 0.25)))
+  =>: merge(lay hash-map("view" vector(r.0 r.1 r.2 gh) "model" vector(r.0 (r.1 + gh) r.2 (r.3 - gh))))
+
+defn mt-rect(s): get(ed-lay(s) "model")
+
+# The outline of what is picked, as lines over the 3D view.
+defn mt-outline(st r):
+  cam =: mt-cam(st)
+  sel =: get(st "sel")
+  m =: get(st "model")
+  pts =: when(sel get-in(m ["solids" get(sel "solid") "points"]))
+  at =: fn([k] cam3-project(cam nth(pts k) r.2 r.3))
+  cond:
+    nil?(pts): vector()
+    some?(get(sel "point")):
+      q =: at(get(sel "point"))
+      =>: if(q vector(hash-map("circle" vector((r.0 + q.0) (r.1 + q.1) 6) "color" "#ffd54f")) vector())
+    else:
+      face =: get-in(m ["solids" get(sel "solid") "faces" get(sel "face")])
+      qs =: mapv(at get(face "loop" []))
+      =>: if((seq(qs) && every?(some? qs))
+            vector(hash-map("polyline" vec(mapcat(\(vector((r.0 + _.0) (r.1 + _.1))) conj(qs first(qs)))) "color" "#ffd54f" "width" 3))
+            vector())
+
+# The points of the model as dots, in Point mode.
+defn mt-dots(st r):
+  cam =: mt-cam(st)
+  dot =: fn([p] when-let([q cam3-project(cam p r.2 r.3)] hash-map("circle" vector((r.0 + q.0) (r.1 + q.1) 3) "color" "#e0e0e0")))
+  =>: if((get(st "mode") == "point") vec(keep(dot mapcat(\(get(_ "points")) get-in(st ["model" "solids"])))) vector())
+
+defn mt-game-image(mats k):
+  tex =: get-in(mats [k "texture"])
+  =>: if(tex assoc-in(mats [k "texture"] host-asset(GAME tex)) mats)
+
+# The model as the editor draws it: under the editor's own mesh names, with
+# each material's image read from the game's assets.
+defn mt-shown(model):
+  mats =: get(model "materials" {})
+  named =: reduce(mt-game-image mats keys(mats))
+  =>: assoc(model "name" MT-MESH "materials" named)
+
+defn mt-scene(st r):
+  m =: mt-shown(get(st "model"))
+  ground =: hash-map("mesh" "cube" "pos" [0 -0.011 0] "scale" [20 0.02 20] "color" "#2a3040" "unlit" true)
+  =>: hash-map("group" vec(concat(vector(mt-cam(st) hash-map("light3d" [-0.5 -1 -0.4]) ground) if(get(st "made") model-draw(m) vector()))) "clip" r)
+
+defn ed-modeller-panel(ui s r):
+  st =: mt-state(s)
+  v =: mt-rect(s)
+  ui =: ui-draw(ui hash-map("rect" v "color" "#14161f"))
+  ui =: if(get(st "model") reduce(ui-draw ui concat(vector(mt-scene(st v)) mt-dots(st v) mt-outline(st v))) ui)
+  ui =: ui-panel(ui "mt-panel" r "Model")
+  b =: ui-inset(ui-body(ui "mt-panel") 10)
+  x =: b.0
+  w =: b.2
+  ui =: ui-label(ui "Name" x (b.1 + 6) {"color" "dim"})
+  ui =: ui-text-field(ui "mt-name" vector((x + 60) b.1 (w - 60) 28) get(st "name" "model1") {"max" 40})
+  y =: b.1 + 38
+  half =: (w - 8) / 2
+  ui =: ui-button(ui "mt-save" vector(x y half 30) "Save")
+  ui =: ui-button(ui "mt-new" vector((x + half + 8) y half 30) "New box")
+  y =: y + 40
+  ui =: ui-button(ui "mt-mode-face" vector(x y half 28) if((get(st "mode" "face") == "face") "[Face]" "Face"))
+  ui =: ui-button(ui "mt-mode-point" vector((x + half + 8) y half 28) if((get(st "mode") == "point") "[Point]" "Point"))
+  y =: y + 38
+  bw =: (w - 40) / 6
+  ui =: reduce(\(ui-button(_1 str("mt-move-" first(nth(MT-AXES _2))) vector((x + (_2 * (bw + 8))) y bw 28) first(nth(MT-AXES _2)))) ui range(6))
+  y =: y + 38
+  third =: (w - 16) / 3
+  ui =: ui-button(ui "mt-delete" vector(x y third 28) "Delete")
+  ui =: ui-button(ui "mt-flip" vector((x + third + 8) y third 28) "Flip")
+  ui =: ui-button(ui "mt-double" vector((x + ((third + 8) * 2)) y third 28) "Double")
+  y =: y + 38
+  problems =: if(get(st "model") model-check(get(st "model")) [])
+  ui =: ui-label(ui if(empty?(problems) "closed, every face flat" first(problems)) x y {"color" "dim"})
+  y =: y + 24
+  ui =: if(get(st "msg") ui-label(ui get(st "msg") x y {"color" "dim"}) ui)
+  y =: y + 30
+  names =: get(st "names" [])
+  ui =: ui-label(ui if(seq(names) "In models/ (click to open)" "No models in models/ yet") x y {"color" "dim"})
+  =>: reduce(\(ui-button(_1 str("mt-open:" nth(names _2)) vector(x ((y + 28) + (_2 * 32)) w 28) nth(names _2))) ui range(count(names)))
+
+# ---- the mouse in the model's view ----
+
+defn mt-in?(r m): ((m.0 >= r.0) && (m.0 < (r.0 + r.2)) && (m.1 >= r.1) && (m.1 < (r.1 + r.3)))
+
+defn mt-ray(st r m): cam3-ray(mt-cam(st) (m.0 - r.0) (m.1 - r.1) r.2 r.3)
+
+defn mt-pick(st r m):
+  model =: get(st "model")
+  if (get(st "mode") == "point"):
+    then: model-pick-point(model mt-cam(st) (m.0 - r.0) (m.1 - r.1) r.2 r.3 8)
+    else:
+      hit =: model-pick-face(model mt-ray(st r m))
+      =>: when(hit hash-map("solid" get(hit "solid") "face" get(hit "face")))
+
+defn mt-snap(x): (clojure::math/round((x / MT-STEP)) * MT-STEP)
+
+# How far along the line through `at` in direction `dir` (a unit vector) the
+# point nearest the mouse's ray is; nil when the ray runs along the line.
+defn mt-along(st r m at dir):
+  ray =: mt-ray(st r m)
+  d =: get(ray "dir")
+  w =: v3-sub(at get(ray "origin"))
+  b =: v3-dot(dir d)
+  dd =: v3-dot(d d)
+  den =: dd - (b * b)
+  =>: when((den > 0.000001) (((b * v3-dot(d w)) - (dd * v3-dot(dir w))) / den))
+
+# Where the mouse's ray meets the level plane through `at`; nil when it misses.
+defn mt-on-floor(st r m at):
+  ray =: mt-ray(st r m)
+  t =: ray3-plane(ray at [0 1 0]) || ray3-plane(ray at [0 -1 0])
+  =>: when(t ray3-at(ray t))
+
+defn mt-centre(st):
+  pp =: mt-picked-points(st)
+  pts =: when(pp mapv(\(get-in(st ["model" "solids" pp.0 "points" _])) pp.1))
+  =>: when(seq(pts) v3-scale(reduce(v3-add pts) (1 / count(pts))))
+
+# The line a drag keeps the pick on: a face moves along its normal (push and
+# pull), a point up and down with shift held; nil for a point without shift,
+# which moves level.
+defn mt-drag-axis(st shift):
+  sel =: get(st "sel")
+  face =: when(some?(get(sel "face")) get-in(st ["model" "solids" get(sel "solid") "faces" get(sel "face")]))
+  cond:
+    face: model-face-normal(get-in(st ["model" "solids" get(sel "solid")]) face)
+    shift: vector(0 1 0)
+    else: nil
+
+# Where the mouse is on the drag's line (a number) or level plane (a point).
+defn mt-drag-at(st r m d):
+  base =: assoc(st "model" get(d "from"))
+  =>: if(get(d "axis") mt-along(base r m get(d "at") get(d "axis")) mt-on-floor(base r m get(d "at")))
+
+# A drag moves the pick by the mouse's travel since the press, in whole
+# steps: the model at the press plus the snapped travel, so it never drifts.
+defn mt-drag(st r m):
+  d =: get(st "drag")
+  now =: mt-drag-at(st r m d)
+  start =: get(d "start")
+  if (some?(now) && some?(start)):
+    then:
+      delta =: if(get(d "axis") v3-scale(get(d "axis") mt-snap((now - start))) mapv(mt-snap v3-sub(now start)))
+      pp =: mt-picked-points(assoc(st "model" get(d "from")))
+      =>: assoc(st "model" model-move-points(get(d "from") pp.0 pp.1 delta))
+    else: st
+
+defn ed-modeller-camera?(s): false
+
+defn ed-modeller-view-input(s ui r in):
+  st =: mt-state(s)
+  v =: mt-rect(s)
+  mouse =: get(in "mouse" {})
+  m =: vector(get(mouse "x" 0) get(mouse "y" 0))
+  over =: v && mt-in?(v m) && ed-in-view?(ui v m)
+  turning =: get-in(in ["keys" "mouse-right"]) || get-in(in ["keys" "mouse-middle"])
+  wheel =: get(mouse "wheel" 0)
+  cond:
+    (nil?(get(st "model")) || nil?(v)): vector(s [])
+    get(st "drag"):
+      if get(mouse "down"):
+        then: vector(mt-set(s mt-drag(st v m)) [])
+        else:
+          from =: get-in(st ["drag" "from"])
+          moved =: get(st "model")
+          done =: dissoc(st "drag")
+          =>: vector(mt-set(s if((moved == from) done mt-edit(assoc(done "model" from) moved nil))) [])
+    (over && turning):
+      vector(mt-set(s merge(st hash-map("yaw" (get(st "yaw" 0.7) - (get(mouse "dx" 0) * 0.01)) "pitch" max(-1.5 min(1.5 (get(st "pitch" 0.45) + (get(mouse "dy" 0) * 0.01))))))) [])
+    (over && not(zero?(wheel))):
+      vector(mt-set(s assoc(st "dist" max(1.5 min(60 (get(st "dist" 8) * if((wheel > 0) 0.9 1.1)))))) [])
+    (over && get(mouse "pressed")):
+      sel =: mt-pick(st v m)
+      picked =: assoc(st "sel" sel)
+      at =: when(sel mt-centre(picked))
+      d =: when(at hash-map("from" get(st "model") "at" at "axis" mt-drag-axis(picked get-in(in ["keys" "shift"]))))
+      =>: vector(mt-set(s if(d assoc(picked "drag" assoc(d "start" mt-drag-at(picked v m d))) picked)) [])
+    else: vector(s [])
+
+# ---- the panel's buttons, the files ----
+
+defn mt-names(entries):
+  =>: vec(sort(keep(\(second(re-matches(/(.+)\.yaml/ get(_ "name")))) entries)))
+
+# The effects that show the model: its meshes, made again when it changed.
+defn mt-remake(st):
+  model =: get(st "model")
+  =>: if((model && (model != get(st "made")))
+        vector(assoc(st "made" model) model-make(mt-shown(model)))
+        vector(st []))
+
+defn mt-save-fx(model):
+  =>: vec(concat(vector(model-save("mt-save" model)) model-bake("mt-bake" model)))
+
+defn ed-modeller-edits(s ui in lay):
+  st =: mt-state(s)
+  st =: if(get(st "model") st merge(st hash-map("model" mt-new("model1") "name" "model1")))
+  st =: assoc(st "name" ui-value(ui "mt-name" get(st "name" "model1")))
+  listed =: fs-answer(in "mt-ls")
+  st =: if(listed assoc(st "names" mt-names((fs-entries(in "mt-ls") || []))) st)
+  open =: first(filter(\(ui-clicked?(ui str("mt-open:" _))) get(st "names" [])))
+  opened =: fs-data(in "mt-open")
+  axis =: first(filter(\(ui-clicked?(ui str("mt-move-" first(_)))) MT-AXES))
+  r =: cond(
+    not(get(st "listed")) vector(assoc(st "listed" true) vector(fs-list("mt-ls" MT-DIR)))
+    ui-clicked?(ui "mt-new")
+      vector(merge(mt-edit(st mt-new(mt-free-name(st)) nil) hash-map("name" mt-free-name(st) "sel" nil "msg" nil)) [])
+    open vector(assoc(st "opening" open) vector(model-read("mt-open" open)))
+    (opened && get(st "opening"))
+      vector(merge(mt-edit(dissoc(st "opening") assoc(opened "name" get(st "opening")) nil) hash-map("name" get(st "opening") "sel" nil "msg" nil)) [])
+    fs-error(in "mt-open") vector(merge(dissoc(st "opening") hash-map("msg" str("not opened - " fs-error(in "mt-open")))) [])
+    ui-clicked?(ui "mt-save")
+      vector(merge(st hash-map("name" mt-clean-name(get(st "name")) "model" assoc(get(st "model") "name" mt-clean-name(get(st "name"))) "msg" "saving..."))
+             mt-save-fx(assoc(get(st "model") "name" mt-clean-name(get(st "name")))))
+    fs-ok?(in "mt-save") vector(assoc(st "msg" str("saved " get(st "name"))) vector(fs-list("mt-ls" MT-DIR)))
+    fs-error(in "mt-save") vector(assoc(st "msg" str("not saved - " fs-error(in "mt-save"))) [])
+    ui-clicked?(ui "mt-mode-face") vector(merge(st hash-map("mode" "face" "sel" nil)) [])
+    ui-clicked?(ui "mt-mode-point") vector(merge(st hash-map("mode" "point" "sel" nil)) [])
+    axis vector(mt-move(st v3-scale(second(axis) MT-STEP) nil) [])
+    ui-clicked?(ui "mt-delete") vector(mt-delete(st) [])
+    ui-clicked?(ui "mt-flip") vector(mt-face-op(st model-flip-face) [])
+    ui-clicked?(ui "mt-double") vector(mt-double(st) [])
+    true vector(st []))
+  made =: mt-remake(r.0)
+  =>: vector(mt-set(s made.0) vec(concat(r.1 made.1)))
+
+# The pick, when the model still has that face or point.
+defn mt-kept-sel(model sel):
+  solid =: when(sel get-in(model ["solids" get(sel "solid")]))
+  n =: if(some?(get(sel "face")) count(get(solid "faces")) count(get(solid "points")))
+  =>: when((solid && ((get(sel "face") || get(sel "point")) < n)) sel)
+
+# Undo and redo: the model's own steps.
+defn ed-modeller-take-back(s redo):
+  st =: mt-state(s)
+  from =: get(st if(redo "redo" "undo") [])
+  when (seq(from) && get(st "model")):
+    to =: if(redo "undo" "redo")
+    =>: mt-set(s merge(st hash-map(if(redo "redo" "undo") pop(from) to conj(get(st to []) get(st "model")) "model" peek(from) "sel" mt-kept-sel(peek(from) get(st "sel")) "edit-key" nil)))
+
+# Delete removes the picked face.
+defn ed-modeller-delete-key(s):
+  st =: mt-state(s)
+  when (get(st "sel") && some?(get-in(st ["sel" "face"]))):
+    =>: mt-set(s mt-delete(st))

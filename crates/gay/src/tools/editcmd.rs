@@ -43,6 +43,9 @@ struct Runner {
     gpu: Option<gpu::Gpu>,
     assets: PathBuf,
     size: (u32, u32),
+    /// The editor's `mesh-make` and `mesh-free` effects from before a `shot`
+    /// opened the renderer, which gets them when it opens.
+    meshes: Vec<Value>,
 }
 
 impl Runner {
@@ -60,7 +63,12 @@ impl Runner {
         let fx = self.game.update(&input);
         host_after(&mut self.hosts, &self.game, self.gpu.as_mut(), &input, &fx, &places);
         for e in &fx {
-            if let Some(m) = e.get("log") {
+            if e.get("mesh-make").is_some() || e.get("mesh-free").is_some() {
+                match self.gpu.as_mut() {
+                    Some(g) => g.mesh_effect(e),
+                    None => self.meshes.push(e.clone()),
+                }
+            } else if let Some(m) = e.get("log") {
                 // stdout is for the replies.
                 eprintln!("[log] {}", m.as_str().map(str::to_string).unwrap_or_else(|| m.to_string()));
             }
@@ -149,7 +157,10 @@ impl Runner {
         }
         if self.gpu.is_none() {
             let (g, _) = pollster::block_on(gpu::Gpu::new(&self.instance, None, None, gay_core::packs::GameAssets(self.assets.clone())))?;
-            self.gpu = Some(g);
+            let g = self.gpu.insert(g);
+            for e in std::mem::take(&mut self.meshes) {
+                g.mesh_effect(&e);
+            }
         }
         // The hosted game shows the scene as it is now: let it finish what
         // the edits asked, then update the editor once so its view sees it.
@@ -220,7 +231,7 @@ pub fn run(mut args: crate::Args, cmds: String, root: PathBuf) -> Result<()> {
     hosts.mute = true;
     hosts.root = game.files.root.clone();
     let size = (game.config.width, game.config.height);
-    let mut r = Runner { game, hosts, instance: gpu::instance(), gpu: None, assets: args.dir.join("assets"), size };
+    let mut r = Runner { game, hosts, instance: gpu::instance(), gpu: None, assets: args.dir.join("assets"), size, meshes: Vec::new() };
     // The editor lists the folder and opens the first scene.
     r.step(json!({}));
     r.settle()?;

@@ -781,14 +781,20 @@ defn ed-cmd-tl-pick(s clip path t):
 defn ed-cmd-anim-scrub(s c): ed-cmd-with-clip(s c ed-cmd-anim-scrub-on)
 
 # As ctrl+z: the last timeline edit when that was the last edit made.
+# A tool with a take-back hook takes back its own edits first (25-tools.ys),
+# as ctrl+z does.
 defn ed-cmd-undo(s c):
+  tool =: when((s.mode != "play") ed-tool-call(s "take-back" [s false] nil))
   cond:
+    tool: ed-cmd-ok(tool c hash-map("undone" str(s.tool " edit")))
     ed-tl-can-undo?(s): ed-cmd-ok(ed-tl-undo(s) c hash-map("undone" undo-label(ed-tl-hist(s)) "clip" get(ed-tl(s) "clip")))
     (s.hist && undo-can-undo?(s.hist)): ed-cmd-ok(assoc(s "hist" undo-undo(s.hist)) c hash-map("undone" undo-label(s.hist)))
     else: ed-cmd-fail(s c "nothing to undo")
 
 defn ed-cmd-redo(s c):
+  tool =: when((s.mode != "play") ed-tool-call(s "take-back" [s true] nil))
   cond:
+    tool: ed-cmd-ok(tool c hash-map("redone" str(s.tool " edit")))
     ed-tl-can-redo?(s): ed-cmd-ok(ed-tl-redo(s) c hash-map("redone" undo-redo-label(ed-tl-hist(s)) "clip" get(ed-tl(s) "clip")))
     (s.hist && undo-can-redo?(s.hist)): ed-cmd-ok(assoc(s "hist" undo-redo(s.hist)) c hash-map("redone" undo-redo-label(s.hist)))
     else: ed-cmd-fail(s c "nothing to redo")

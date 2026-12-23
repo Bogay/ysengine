@@ -842,6 +842,34 @@ writes them all, as numbers, to `data/sfx.yaml`; a game with
 `init`. Undo and redo (ctrl+z, ctrl+shift+z, the toolbar's) take back its
 changes.
 
+## Model
+
+The **Model** tool (the pyramid icon; an editor plugin, `editor/plugins/modeller/`) builds 3D
+models of flat faces for the game's `models/` with the [model plugin](plugins/model.md)'s functions.
+The view splits: the game above, the model below in a 3D view of its own, which the editor draws
+(the game is not asked for anything). The tool starts with a box 2 units a side standing on the
+ground. Drag with the right or the middle button to turn the camera round the model; the wheel
+comes closer and goes away.
+
+- **Face** and **Point** choose what a click picks: the face under the mouse (only one that faces
+  the camera, the nearest first) or the point nearest it. The pick is outlined in yellow.
+- **Dragging a face** pushes and pulls it along its normal; **dragging a point** moves it level,
+  and up and down with shift held. Both move in steps of 0.25 units, and one drag is one undo
+  step. The six buttons `x-` to `z+` move the pick one step along an axis.
+- **Delete** (or the delete key) removes the picked face, **Flip** turns it to face the other
+  way, and **Double** makes it show from both sides, or from one again.
+- The line under the buttons is what [`model-check(model)`](plugins/model.md#checking-a-model)
+  finds: `closed, every face flat`, or the first problem, such as a solid left open by a deleted
+  face.
+- **Save** writes `models/<name>.yaml` and bakes `assets/<name>.<material>.obj`, one mesh a
+  material, which a game draws with `model-draw(model)` or as `mesh: <name>.<material>`. **New
+  box** starts another model, and the list under it opens the models already in `models/`.
+
+Undo and redo (ctrl+z, ctrl+shift+z, the toolbar's) take back its edits, 50 steps deep. The tool
+moves, deletes and flips what a model has; drawing new shapes, cutting faces and choosing
+materials come in later versions, so a model with more than a box is written by hand or made in
+code for now.
+
 ## Timeline
 
 The **Timeline** toggle in the toolbar shows the Timeline panel along the
@@ -1326,7 +1354,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: input-action, action: fire, to: shoot, repeat: 0.2}` | rename an action (`to`) or set its repeat (0 or null turns it off); alone it makes an empty action; `delete: true` removes it from the file (a default name goes back to the default) |
 | `{cmd: input-set, deadzone: 0.25}` | the file's dead zone for sticks and triggers (null: the default, 0.2) |
 | `{cmd: input-save}` / `{cmd: input-revert}` | write `input.yaml` (replies once it is written); go back to the file |
-| `{cmd: undo}` / `{cmd: redo}` | one step (the last clip edit when that was the last edit, as ctrl+z); replies what it undid or redid |
+| `{cmd: undo}` / `{cmd: redo}` | one step (a tool's own edit when the picked tool keeps its own steps, the last clip edit when that was the last edit, as ctrl+z); replies what it undid or redid |
 | `{cmd: scene-set, path: camera.zoom, value: 2}` | set a scene-level value (the twin of `set`): `camera.*`, `size` or any key but `entities`, `layers` (see `layer-set`) and `joints`. `set: {camera.follow: hero, size: [320, 180]}` sets several in one undo step; a null value drops one (and a map left empty). Replies `values` (each path as it is now) and `camera`, the camera as the game starts it (with `limits: tilemap` as numbers, and `target`) |
 | `{cmd: view-3d, cut: true, cut-y: 2.5, bright: true}` | the 3D tool's view: Cut above y (`cut`, at `cut-y`), Full bright (`bright`), gizmo `mode` (move/rotate/scale), `space` (world/local), `ortho`, and the snap steps `snap-move`/`snap-angle`/`snap-scale` (remembered between sessions), each optional; a `shot` with the `3d` tool on shows them. Replies the whole view |
 | `{cmd: auto-collider, id: crate1, kind: hull}` | generate a collider from the entity's mesh (box, ball, capsule, hull, mesh) |
@@ -1348,6 +1376,12 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: blender-info, file: blender/robot.blend}` / `{cmd: blender-import, file: ..., dry-run: true}` | Blender `.blend` files exported to glTF (`assets/<name>.glb`) by running Blender, from the `blender-import` plugin: see [Blender](blender.md#commands) |
 | `{cmd: debug, break: [main.ys:92], run: 30}` | the debugger, as the Code tool's Debug tab: `break` puts breakpoints (`file:line`, or `{file, line}`), `unbreak` takes them off, `clear: true` takes all off, `run: n` plays n ticks (it stops at a breakpoint), `step: over` (`into`, `out`, `back`, `continue`, `pause`) moves through the paused tick, `value: s` (with `path: [player, pos]`) gives a local's whole value, `off: true` turns it off. They apply in that order. Replies `breakpoints`, `tick`, `value` and `debug`: `on`, `paused`, its `breakpoints` with `at` (the line each stops on: the next line with code for one on a comment or blank line, null when none follows) and the `stop` (`file`, `line`, `func`, `locals`, `stack`, `index` and `count` in the recording) |
 | `{cmd: profile, ticks: 120}` | play that many ticks with the profiler on and reply `profile`, the rows by self time (`name`, `file`, `line`, `calls`, `total-ms`, `self-ms`; up to `limit`, 30), and `frames`, each of those ticks' times with a summary and the spikes ([performance.md, For agents](performance.md#for-agents)), and `memory`, the game's memory (state, heap and history bytes, the state's largest parts, a growth warning; [the keys](performance.md#for-agents-the-memory-section)). The Profile tab shows the rows. `view: flame` (`table`, `frames`, `memory`) shows that view of the Profile tab, for a `shot`. `report: true` also replies `report`, every function, the call tree, `frames` and `memory`, as `run --profile-out` writes it ([performance](performance.md#the-report-for-tools-and-agents)) |
+| `{cmd: model-get}` | the Model tool's model as edited (`model`), what `model-check` finds wrong with it (`problems`, empty when every solid is closed and flat) and the pick (`selected`). Every `model-*` command replies these and picks the Model tool, so a `shot` after shows the model |
+| `{cmd: model-new, name: crate}` / `{cmd: model-set, model: {name: crate, materials: {...}, solids: [...]}}` | start a box, as **New box** does (a free name without `name`); replace the model with one given as data ([the format](plugins/model.md#describing-a-model)). One undo step each |
+| `{cmd: model-select, solid: 0, face: 4}` | pick a face, or a point with `point: 6` (`solid` defaults to 0; all count from 0); with neither, pick nothing |
+| `{cmd: model-move, by: [0, 0.5, 0]}` | move the picked face or point by `[x, y, z]` |
+| `{cmd: model-face, do: flip}` | `delete`, `flip`, `double` or `single` the picked face |
+| `{cmd: model-save}` | write `models/<name>.yaml` and the meshes in `assets/`, as **Save** does (replies once the model's file is written, with `path`) |
 | `{cmd: path-add, id: patrol, at: [120, 40]}` | add a node to an entity's path (the Path tool's click), at the end or before `index`; `at` is a world point, `local` one in the entity's own space; `in` and `out` are handles (`[dx, dy]`, local). An entity without a path gets one. `{cmd: path-move, id, node: 1, at: [130, 40]}` moves node 1 (counted from 0) or changes its `in`/`out`, `{cmd: path-remove, id, node}` removes it, `{cmd: path-close, id, closed: true}` closes the path (3 nodes or more). Each replies the entity, its `path` and `length` in the world, and selects the node, so a `shot` after shows its handles. See [Path tool](#path-tool) |
 | `{cmd: graph-get}` / `{cmd: graph-get, graph: hero}` | the animation state graphs in `animations/`: each one's `name`, `path`, `states` and `problems`; for one graph also its `data`, its arrows (`edges`, `{from, to, label}`, `from: '*'` for any state) and, while playing with an entity that plays it selected, `live`: its `state`, `t`, `weights` by state and `layers`. See [Graphs](#graphs) |
 | `{cmd: graph-bake, graph: hero}` | write the clip lengths of a mesh into the graph's `lengths:` line, from a mesh pick: the mesh of an entity in the open scene that plays the graph, or `mesh: robot`. Replies the `lengths`, the clips `baked` and those still `missing` a length |
