@@ -38,6 +38,13 @@ impl Client {
         Ok(Client { listener, link: None, links: 0 })
     }
 
+    /// Listen for a game of `dir`, in a browser too, telling other devices `address` (see
+    /// `Listener::start_as`).
+    pub(crate) fn listen_as(address: &str, port: u16, dir: PathBuf) -> Result<Client, String> {
+        let listener = Listener::start_as(address, port, Some(dir)).map_err(|e| format!("{e:#}"))?;
+        Ok(Client { listener, link: None, links: 0 })
+    }
+
     /// Listen on any free port for a game on this machine only.
     pub(crate) fn listen_here() -> Result<Client, String> {
         let listener = Listener::start_here().map_err(|e| format!("{e:#}"))?;
@@ -70,7 +77,13 @@ impl Client {
         s
     }
 
+    #[cfg(not(feature = "remote"))]
+    pub(crate) fn qr(&self) -> Option<String> {
+        None
+    }
+
     /// The `play` address as a QR code to print, for a phone's camera.
+    #[cfg(feature = "remote")]
     pub(crate) fn qr(&self) -> Option<String> {
         let s = self.listener.status();
         let rows: Vec<&str> = s["qr"].as_array()?.iter().filter_map(Value::as_str).collect();

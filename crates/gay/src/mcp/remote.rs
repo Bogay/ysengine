@@ -29,9 +29,10 @@ pub(super) struct Linked {
 }
 
 impl Linked {
-    pub(super) fn new(here: Processes, place: Place, port: u16) -> Result<Linked, String> {
-        let client = match place {
-            Place::Away => Client::listen(port, Some(here.dir.clone()), true)?,
+    pub(super) fn new(here: Processes, place: Place, port: u16, address: Option<&str>) -> Result<Linked, String> {
+        let client = match (place, address) {
+            (Place::Away, Some(a)) => Client::listen_as(a, port, here.dir.clone())?,
+            (Place::Away, None) => Client::listen(port, Some(here.dir.clone()), true)?,
             _ => Client::listen_here()?,
         };
         let far = Far { client, window: None, place, live: here.live, seed: 1, link: None, start: Value::Null, agent: Value::Null, rate: 0, crashed: false, idle: Map::new() };

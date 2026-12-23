@@ -6,7 +6,7 @@ use super::{sync::Watch, web::Web, wire};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::io::{Cursor, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::path::PathBuf;
@@ -27,6 +27,8 @@ struct Shared {
     from: Mutex<Option<SocketAddr>>,
     refused: Mutex<Option<String>>,
     stop: AtomicBool,
+    /// This machine's Tailscale addresses that take links from its network too: none without `--address`.
+    tailscale: Vec<IpAddr>,
     /// The game's browser build, for a phone (`web`).
     web: Option<Web>,
 }
@@ -36,6 +38,8 @@ struct Shared {
 pub(crate) struct Listener {
     port: u16,
     token: String,
+    /// The address other devices are told, in place of the one on the local network.
+    address: Option<String>,
     links: Receiver<Link>,
     shared: Arc<Shared>,
     thread: Option<std::thread::JoinHandle<()>>,
@@ -54,22 +58,30 @@ impl Listener {
     /// its changed text files go to a linked game; with `web`, a browser on
     /// the network can play it, linked (src/remote/web.rs).
     pub(crate) fn start(port: u16, dir: Option<PathBuf>, web: bool) -> Result<Listener> {
-        Listener::start_at(Ipv4Addr::UNSPECIFIED, port, dir, web)
+        Listener::start_at(Ipv4Addr::UNSPECIFIED, port, dir, web, None)
+    }
+
+    /// The same with `web`, telling other devices `address` (an IPv4 address or a name of this
+    /// machine) instead of the one on the local network. When that is one of Tailscale's, its
+    /// machines may link too.
+    pub(crate) fn start_as(address: &str, port: u16, dir: Option<PathBuf>) -> Result<Listener> {
+        Listener::start_at(Ipv4Addr::UNSPECIFIED, port, dir, true, Some(address.to_string()))
     }
 
     /// Listen on any free port for a game on this machine only.
     pub(crate) fn start_here() -> Result<Listener> {
-        Listener::start_at(Ipv4Addr::LOCALHOST, 0, None, false)
+        Listener::start_at(Ipv4Addr::LOCALHOST, 0, None, false, None)
     }
 
-    fn start_at(at: Ipv4Addr, port: u16, dir: Option<PathBuf>, web: bool) -> Result<Listener> {
+    fn start_at(at: Ipv4Addr, port: u16, dir: Option<PathBuf>, web: bool, address: Option<String>) -> Result<Listener> {
+        let tailscale = address.as_deref().map(on_tailscale).transpose()?.unwrap_or_default();
         let web = dir.clone().filter(|_| web);
         let socket = TcpListener::bind((at, port)).with_context(|| format!("game listen: port {port}"))?;
         socket.set_nonblocking(true)?;
         let port = socket.local_addr()?.port();
         let token = wire::token();
         let (to_hosts, links) = mpsc::channel();
-        let shared = Arc::new(Shared { web: web.map(Web::new), ..Default::default() });
+        let shared = Arc::new(Shared { web: web.map(Web::new), tailscale, ..Default::default() });
         let (sh, tok) = (shared.clone(), token.clone());
         let thread = std::thread::Builder::new().name("remote-listen".into()).spawn(move || {
             while !sh.stop.load(Ordering::Relaxed) {
@@ -88,7 +100,7 @@ impl Listener {
             }
         })?;
         let watch = dir.as_deref().map(Watch::new);
-        Ok(Listener { port, token, links, shared, thread: Some(thread), watch, addresses: Mutex::new((None, Value::Null)) })
+        Ok(Listener { port, token, address, links, shared, thread: Some(thread), watch, addresses: Mutex::new((None, Value::Null)) })
     }
 
     /// The link a game made since the last look, if one did. The folder's
@@ -130,17 +142,22 @@ impl Listener {
     }
 
     fn addresses(&self) -> Value {
-        let ip = lan_ip();
-        let mut urls: Vec<String> = ip.into_iter().map(|ip| self.url(&ip.to_string())).collect();
+        let host = self.address.clone().or_else(|| lan_ip().map(|ip| ip.to_string()));
+        let mut urls: Vec<String> = host.iter().map(|h| self.url(h)).collect();
         urls.push(self.url("127.0.0.1"));
         let mut s = json!({"port": self.port, "token": self.token, "urls": urls});
         if self.shared.web.is_some() {
-            let host = ip.map_or_else(|| "127.0.0.1".to_string(), |ip| ip.to_string());
+            let host = host.unwrap_or_else(|| "127.0.0.1".into());
             let play = format!("http://{host}:{}/{}/?remote={}", self.port, self.token, encode(&self.url(&host)));
             s["qr"] = json!(super::qr::rows(&play));
             s["play"] = json!(play);
         }
         s
+    }
+
+    #[cfg(test)]
+    pub(super) fn takes(&self, peer: &str, at: &str) -> bool {
+        may_link(peer.parse().unwrap(), Some(at.parse().unwrap()), &self.shared.tailscale)
     }
 
     fn url(&self, host: &str) -> String {
@@ -202,17 +219,25 @@ fn head(stream: &mut TcpStream) -> Result<Vec<u8>> {
     Ok(head)
 }
 
+/// May `peer`, which reached this machine at its address `at`, link? One on the local network may;
+/// one of Tailscale's only at a Tailscale address that was asked for. Carriers and providers number
+/// their customers from the same range, and one of those comes in at another address.
+fn may_link(peer: IpAddr, at: Option<IpAddr>, tailscale: &[IpAddr]) -> bool {
+    wire::lan(peer) || (wire::tailscale(peer) && at.is_some_and(|a| tailscale.contains(&a)))
+}
+
 /// Answer a connection: a page's GET (src/remote/web.rs) or a game's link.
 fn link(mut stream: TcpStream, peer: SocketAddr, token: &str, sh: &Shared, to_hosts: &Sender<Link>) {
     let refuse = |why: String| {
         eprintln!("[remote] turned away {}: {why}", peer.ip());
         *sh.refused.lock().unwrap_or_else(|e| e.into_inner()) = Some(format!("{}: {why}", peer.ip()));
     };
-    if !wire::lan(peer.ip()) {
-        return refuse("not on the local network".into());
+    if !may_link(peer.ip(), stream.local_addr().ok().map(|a| a.ip()), &sh.tailscale) {
+        let hint = if wire::tailscale(peer.ip()) { " (over Tailscale, start with `gay mcp --listen --address` and this machine's address from `tailscale ip -4`)" } else { "" };
+        return refuse(format!("not on the local network{hint}"));
     }
-    // A device that connects and says nothing gives up its thread.
-    if let Err(e) = stream.set_nonblocking(false).and_then(|()| stream.set_read_timeout(Some(Duration::from_secs(5)))) {
+    // A device that connects and says nothing gives up its thread; a slow network is given time.
+    if let Err(e) = stream.set_nonblocking(false).and_then(|()| stream.set_read_timeout(Some(Duration::from_secs(20)))) {
         return refuse(e.to_string());
     }
     // A browser may open a connection and close it unused: no news.
@@ -222,7 +247,10 @@ fn link(mut stream: TcpStream, peer: SocketAddr, token: &str, sh: &Shared, to_ho
     if !upgrade {
         let target = text.lines().next().and_then(|l| l.strip_prefix("GET ")).and_then(|l| l.split(' ').next());
         match (&sh.web, target) {
-            (Some(web), Some(t)) => web.answer(&mut stream, t, token),
+            (Some(web), Some(t)) => {
+                let gzip = text.lines().map(str::to_ascii_lowercase).any(|l| l.starts_with("accept-encoding:") && l.contains("gzip"));
+                web.answer(&mut stream, t, token, gzip);
+            }
             _ => {
                 let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
             }
@@ -278,6 +306,16 @@ fn accept(stream: Replay, token: &str, sh: &Shared) -> Result<tungstenite::WebSo
 /// `text` for a query's value: what is not a letter, digit or `-._~` as %XX.
 fn encode(text: &str) -> String {
     text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
+}
+
+/// Check an address to tell other devices, an IPv4 address or a machine's name, and give those
+/// of its addresses that are Tailscale's.
+fn on_tailscale(address: &str) -> Result<Vec<IpAddr>> {
+    if address.is_empty() || !address.bytes().all(|b| b.is_ascii_alphanumeric() || b"-.".contains(&b)) {
+        bail!("an address is this machine's IPv4 address or name, without a port, not {address:?}");
+    }
+    let found = (address, 0).to_socket_addrs().with_context(|| format!("finding the address {address}"))?;
+    Ok(found.map(|a| a.ip()).filter(|ip| wire::tailscale(*ip)).collect())
 }
 
 /// This machine's address on its local network (the one it would reach the

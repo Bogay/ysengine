@@ -232,8 +232,17 @@ pub fn gunzip_own(bytes: &[u8]) -> Vec<u8> {
 
 /// One gzip member, packed quickly.
 pub fn gzip(bytes: &[u8]) -> Vec<u8> {
+    gzip_at(bytes, flate2::Compression::fast())
+}
+
+/// One gzip member, a third smaller than [`gzip`]'s for a wasm module, in a few times as long.
+pub fn gzip_small(bytes: &[u8]) -> Vec<u8> {
+    gzip_at(bytes, flate2::Compression::default())
+}
+
+fn gzip_at(bytes: &[u8], level: flate2::Compression) -> Vec<u8> {
     use std::io::Write;
-    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), level);
     gz.write_all(bytes).and_then(|_| gz.finish()).unwrap_or_default()
 }
 

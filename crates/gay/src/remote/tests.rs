@@ -20,8 +20,32 @@ fn tokens_and_addresses() {
     for ip in ["127.0.0.1", "10.1.2.3", "172.16.0.9", "192.168.1.20", "169.254.3.4", "::1", "fd00::1", "fe80::2", "::ffff:192.168.0.2"] {
         assert!(wire::lan(ip.parse().unwrap()), "{ip}");
     }
-    for ip in ["8.8.8.8", "172.32.0.1", "2001:db8::1", "::ffff:1.1.1.1"] {
+    for ip in ["8.8.8.8", "172.32.0.1", "2001:db8::1", "::ffff:1.1.1.1", "100.64.0.1"] {
         assert!(!wire::lan(ip.parse().unwrap()), "{ip}");
+    }
+    for ip in ["100.64.0.1", "100.127.255.254", "::ffff:100.100.1.2"] {
+        assert!(wire::tailscale(ip.parse().unwrap()), "{ip}");
+    }
+    for ip in ["100.63.0.1", "100.128.0.1", "192.168.1.20", "8.8.8.8", "2001:db8::1"] {
+        assert!(!wire::tailscale(ip.parse().unwrap()), "{ip}");
+    }
+}
+
+/// `gay mcp --listen --address`: what other devices are told, and who else may link.
+#[test]
+fn an_address_of_ones_own() {
+    let l = Listener::start_as("100.101.102.103", 0, None).unwrap();
+    let s = l.status();
+    // Tailscale's machines at the address asked for, and nobody from that range at another one.
+    assert!(l.takes("100.70.1.2", "100.101.102.103") && l.takes("192.168.1.9", "192.168.1.20"));
+    assert!(!l.takes("100.70.1.2", "100.80.0.1") && !l.takes("100.70.1.2", "192.168.1.20") && !l.takes("8.8.8.8", "100.101.102.103"));
+    assert!(s["urls"][0].as_str().unwrap().starts_with("ws://100.101.102.103:"), "{s}");
+    assert!(s["urls"][1].as_str().unwrap().starts_with("ws://127.0.0.1:"), "{s}");
+    for other in [Listener::start_as("192.168.1.20", 0, None), Listener::start_as("localhost", 0, None), Listener::start(0, None, false)] {
+        assert!(!other.unwrap().takes("100.70.1.2", "100.101.102.103"));
+    }
+    for wrong in ["", "ws://100.1.2.3", "100.1.2.3:7781", "[::1]", "a b"] {
+        assert!(Listener::start_as(wrong, 0, None).is_err(), "{wrong}");
     }
 }
 
@@ -394,6 +418,37 @@ fn a_listener_serves_the_page_under_its_token() {
     assert_eq!(get("/favicon.ico"), "HTTP/1.1 204 No Content");
     assert_eq!(get(&format!("/{token}/../main.ys")), "HTTP/1.1 404 Not Found");
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A browser that takes gzip gets the engine's module packed, and a picture as it is.
+#[test]
+fn big_files_go_packed() {
+    use std::io::Read;
+    let dir = std::env::temp_dir().join(format!("gay-remote-packed-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let body = vec![7u8; 100_000];
+    for f in ["a.wasm", "a.png"] {
+        std::fs::write(dir.join(f), &body).unwrap();
+    }
+    let web = web::Web::made(dir.clone());
+    let get = |file: &str, gzip: bool| {
+        let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let mut c = std::net::TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        let mut s = l.accept().unwrap().0;
+        web.answer(&mut s, &format!("/tok/{file}"), "tok", gzip);
+        drop(s);
+        let mut out = Vec::new();
+        c.read_to_end(&mut out).unwrap();
+        let at = out.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+        (String::from_utf8(out[..at].to_vec()).unwrap(), out[at..].to_vec())
+    };
+    let (head, packed) = get("a.wasm", true);
+    assert!(head.contains("Content-Encoding: gzip\r\n") && head.contains(&format!("Content-Length: {}\r\n", packed.len())), "{head}");
+    assert_eq!(gay_formats::load_archive::gunzip_own(&packed), body);
+    for (file, gzip) in [("a.wasm", false), ("a.png", true)] {
+        let (head, got) = get(file, gzip);
+        assert!(!head.contains("gzip") && got == body, "{file}: {head}");
+    }
 }
 
 /// What `gay run --remote` does with the files the editor sends: laid over

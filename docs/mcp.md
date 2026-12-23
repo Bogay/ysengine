@@ -131,6 +131,18 @@ change here go to the device, as in remote debugging. A game that loses the link
 itself, and starts over when it is back. Only a machine on the local network with the token can link,
 one at a time, and every start of `gay mcp` makes a new token.
 
+Away from home, the two can meet over [Tailscale](https://tailscale.com). Give `--address` this
+machine's address there (`tailscale ip -4`) or its name in Tailscale, and the page's address, the QR code and
+`run` have that one:
+
+```bash
+gay mcp --listen --address 100.101.102.103 examples/games/ledge
+```
+
+With an address of Tailscale's (100.64.0.0/10), machines of your Tailscale network can link at that
+address, as well as those on the local network. Some systems give their own name the address
+127.0.1.1; there, use the number. Tailscale encrypts what goes between them. The token is still needed.
+
 In a browser the game keeps its [save slots](game-api.md) and `user://` files in memory while an
 agent plays, as in a window, so the player's own stay as they are. `recording` notes that the game ran
 on a page, and playing it gives the game the same `env.platform`, `"web"`.
@@ -225,6 +237,7 @@ pictures to look at.
 | `--read-only` | Leave out `eval`, so the agent changes the game only by playing it. |
 | `--window` | Play in a window on this machine ([In a window, with you](#in-a-window-with-you)). |
 | `--listen [PORT]` | Play the game on another device or in a browser, which links to this port, 7781 without one ([On another device](#on-another-device)). |
+| `--address HOST` | With `--listen`: this machine's IPv4 address or name to give other devices, instead of the one on the local network. One of Tailscale's also lets its machines link. |
 | `--live` | Send the game's `http` requests, `source` calls and notifications. Without it they wait unanswered, as in `gay shot`. The answers are kept in the recording, and playing it sends nothing. With `--edit`, let the commands run that publish to a server. |
 
 ## Tools

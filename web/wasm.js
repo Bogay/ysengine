@@ -11,17 +11,57 @@ const PKG = new URL('engine/pkg/', import.meta.url);
 export const WASM_URL = new URL('gay_engine_web_bg.wasm', PKG).href;
 
 const modules = new Map();
+const listeners = new Set();
 let loaded = null;
 
+/** How often a download that broke off starts again, and how long it waits first. */
+const TRIES = 3;
+const AGAIN_MS = 1000;
+
+/** A response's bytes, telling `onProgress(got, total)` as they come. `total` is 0 when nobody says
+ *  it: Content-Length counts what is sent, so a packed answer has its own (crates/gay/src/remote/web.rs). */
+async function read(res, onProgress) {
+  if (!res.body?.getReader || !res.headers) return res.arrayBuffer();
+  const total = Number(res.headers.get('x-unpacked-length') ?? (res.headers.get('content-encoding') ? 0 : res.headers.get('content-length')));
+  const parts = [];
+  let got = 0;
+  for (const from = res.body.getReader(); ;) {
+    const { done, value } = await from.read();
+    if (done) break;
+    parts.push(value);
+    got += value.byteLength;
+    onProgress(got, total);
+  }
+  const all = new Uint8Array(got);
+  let at = 0;
+  for (const p of parts) { all.set(p, at); at += p.byteLength; }
+  return all;
+}
+
+/** The bytes at `url`. A phone's connection can break off in the middle of a file this big. */
+async function download(url, onProgress) {
+  for (let left = TRIES; ; left--) {
+    try {
+      const res = await fetch(url);
+      if (!res.ok) throw Object.assign(new Error(`loading ${url}: HTTP ${res.status}`), { status: res.status });
+      return await read(res, onProgress);
+    } catch (e) {
+      if (e.status) throw e;
+      if (left <= 1) throw new Error(`loading ${url}: ${e?.message ?? e} (tried ${TRIES} times)`);
+      await new Promise((r) => setTimeout(r, AGAIN_MS));
+    }
+  }
+}
+
 /** The module's exports, once it is loaded from `wasmUrl`. `onProgress(got,
- *  total)` hears about the download (only from the call that starts it). */
+ *  total)` hears about the download, whichever call started it. */
 export function loadEngine(wasmUrl = WASM_URL, onProgress) {
+  if (onProgress) listeners.add(onProgress);
   if (!modules.has(wasmUrl)) {
     const loading = (async () => {
       const m = await import(new URL('gay_engine_web.js', PKG).href);
-      const res = await fetch(wasmUrl);
-      if (!res.ok) throw new Error(`loading ${wasmUrl}: HTTP ${res.status} (run scripts/build-web.sh)`);
-      const bytes = await res.arrayBuffer();
+      const bytes = await download(wasmUrl, (got, total) => { for (const f of listeners) f(got, total); });
+      listeners.clear();
       onProgress?.(bytes.byteLength, bytes.byteLength);
       await m.default({ module_or_path: bytes });
       loaded ??= m;

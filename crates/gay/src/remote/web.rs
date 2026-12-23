@@ -26,6 +26,11 @@ impl Web {
         Web { game, built: Mutex::new(None) }
     }
 
+    #[cfg(test)]
+    pub(super) fn made(folder: PathBuf) -> Web {
+        Web { game: PathBuf::new(), built: Mutex::new(Some(folder)) }
+    }
+
     /// The export's folder (`gay bundle --web` into a temporary folder),
     /// made once.
     fn folder(&self) -> Result<PathBuf> {
@@ -47,8 +52,16 @@ impl Web {
     }
 
     /// Answer one GET (`target` is the request's path and query): `/TOKEN/`
-    /// and below are the export's files, anything else is refused.
-    pub(super) fn answer(&self, stream: &mut TcpStream, target: &str, token: &str) {
+    /// and below are the export's files, anything else is refused. With `gzip` the browser takes a
+    /// file packed: the engine's module is a third of its size then.
+    pub(super) fn answer(&self, stream: &mut TcpStream, target: &str, token: &str, gzip: bool) {
+        if let Err(e) = self.try_answer(stream, target, token, gzip) {
+            let path = target.split(['?', '#']).next().and_then(|p| p.rsplit('/').next()).unwrap_or("");
+            eprintln!("[remote] sending {path:?} broke off: {e}");
+        }
+    }
+
+    fn try_answer(&self, stream: &mut TcpStream, target: &str, token: &str, gzip: bool) -> std::io::Result<()> {
         let path = target.split(['?', '#']).next().unwrap_or("");
         // A browser asks for it beside any page: no icon, and no error in its console.
         if path == "/favicon.ico" {
@@ -67,7 +80,10 @@ impl Web {
             Err(e) => return send(stream, "500 Internal Server Error", "text/plain", format!("{e:#}").as_bytes()),
         };
         match std::fs::read(folder.join(rel)) {
-            Ok(body) => send(stream, "200 OK", kind(rel), &body),
+            Ok(body) if gzip && body.len() >= PACK && packs(rel) => {
+                send_as(stream, "200 OK", kind(rel), &format!("Content-Encoding: gzip\r\nX-Unpacked-Length: {}\r\n{KEEP}", body.len()), &gay_formats::load_archive::gzip_small(&body))
+            }
+            Ok(body) => send_as(stream, "200 OK", kind(rel), if kind(rel).starts_with("text/html") { FRESH } else { KEEP }, &body),
             Err(_) => send(stream, "404 Not Found", "text/plain", b"not found"),
         }
     }
@@ -101,12 +117,31 @@ fn kind(rel: &Path) -> &'static str {
     }
 }
 
+/// The export is made once and its address has the token, so a reload needs none of it again.
+const KEEP: &str = "Cache-Control: private, max-age=86400, immutable\r\n";
+const FRESH: &str = "Cache-Control: no-store\r\n";
+
+/// Smaller files go as they are.
+const PACK: usize = 4 << 10;
+
+/// Is this a kind of file that packs well (pictures and sounds are packed already)?
+fn packs(rel: &Path) -> bool {
+    let kind = kind(rel);
+    kind.starts_with("text/") || ["application/wasm", "application/json", "image/svg+xml"].contains(&kind)
+}
+
 /// One whole answer, with the headers the pages want (web/serve.py's).
-fn send(stream: &mut TcpStream, status: &str, kind: &str, body: &[u8]) {
+fn send(stream: &mut TcpStream, status: &str, kind: &str, body: &[u8]) -> std::io::Result<()> {
+    send_as(stream, status, kind, FRESH, body)
+}
+
+fn send_as(stream: &mut TcpStream, status: &str, kind: &str, more: &str, body: &[u8]) -> std::io::Result<()> {
     let head = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n\
+        "HTTP/1.1 {status}\r\nContent-Type: {kind}\r\n{more}Content-Length: {}\r\n\
          Cross-Origin-Opener-Policy: same-origin\r\nCross-Origin-Embedder-Policy: require-corp\r\nConnection: close\r\n\r\n",
         body.len()
     );
-    let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(body)).and_then(|()| stream.flush());
+    stream.write_all(head.as_bytes())?;
+    stream.write_all(body)?;
+    stream.flush()
 }
