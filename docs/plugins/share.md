@@ -81,7 +81,8 @@ gay run mash --server mash-share=http://localhost:7881/share
 - Links in the player's words become `[link]`, and no name in them calls anyone.
 - A file's address has a long random name in it. The private files have another one than the rest, and
   only the private channel's message has it. Whoever gets the address can open the file.
-- When the end of a report gets lost, sending again asks only for the end, so nothing is posted twice.
+- When the end of a report gets lost, sending again asks only for the end, so what the relay already
+  posted isn't posted twice. (A message that Discord took without answering in 15 seconds is.)
 
 ### The relay's own rules
 
@@ -111,7 +112,7 @@ defn finish(req): share-finish(req options(req))
 | `'notify'` | `[]` | functions that tell someone, each in turn |
 | `'store'` | `share-app-store` | where files go: to this app, or with `share-bucket-store(bucket)` straight to an R2 bucket ([Uploads straight to the bucket](../server.md#uploads-straight-to-the-bucket)) |
 | `'max-mb'`, `'total-mb'`, `'max-files'` | 10, 40, 10 | the most a file, a report and its list may be |
-| `'per-ip'` | `[5 600]` | reports from one address in that many seconds |
+| `'per-ip'` | `[5 600]` | reports from one address in that many seconds; it may ask for the end of one four times as often |
 | `'per-day'` | 200 | reports from everyone in a day |
 | `'off'` | false | true: every new report gets a 503 |
 
@@ -129,7 +130,8 @@ defn to-chat(req report):
 ```
 
 `share-clean(event days)` in the app's [`scheduled`](../server.md#scheduled-runs-cron) deletes reports
-whose files never came, and with `days` those sent that long ago, with their files.
+whose files never came, and with `days` those sent that long ago, with their files: 20 at a time, so run
+it every hour.
 
 ## Clips
 

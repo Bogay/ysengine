@@ -25,7 +25,8 @@
 #   'store'     a function (req file) that says where a file goes
 #               (share-app-store: to this app; share-bucket-store makes the other)
 #   'max-mb' 'total-mb' 'max-files'   of a report (10, 40, 10)
-#   'per-ip'    [n seconds] reports from an address ([5 600])
+#   'per-ip'    [n seconds] reports from an address ([5 600]); it may ask for
+#               the end of one 4 times as often
 #   'per-day'   reports from everyone in a day (200)
 #   'off'       true: every report gets a 503
 
@@ -225,8 +226,14 @@ defn share-file(req):
 # error goes on where it stopped, and after it was sent gives the same answer.
 defn share-finish(req opts):
   o =: share-options(opts)
+  # Each try looks at every file and may ask Discord, so tries count too.
+  tries =: 4 * first(o.per-ip)
+  if o.off:
+    share-fail(503 'reports are turned off for now')
+    rate-check(req 'share-finish' tries second(o.per-ip) rate-by-ip(req) \(share-finish-counted(req o)))
+
+defn share-finish-counted(req o):
   asks:
-    when o.off: share-fail(503 'reports are turned off for now')
     r =: ask(share-row('id = ?' req.params.id))
     row =: first(get(r 'rows'))
     when-not r.ok: share-fail(503 'the relay cannot read the report')
@@ -365,11 +372,12 @@ defn share-discord-file(f):
 # ---- keeping house
 
 # Delete the reports whose files never came, and with keep-days those sent
-# that long ago, with their files: 5 at a time, for a cron run.
+# that long ago, with their files: 20 at a time, for a cron run. Every hour
+# that is more than the 200 a day that may come.
 defn share-clean(event keep-days=nil):
   sent-before =: if(keep-days (event.now - (keep-days * 86400000)) 0)
   asks:
-    r =: ask(sql("SELECT id, data FROM share_reports WHERE (state <> 'done' AND created < ?) OR (state = 'done' AND created < ?) ORDER BY created LIMIT 5" (event.now - SHARE-OPEN-MS) sent-before))
+    r =: ask(sql("SELECT id, data FROM share_reports WHERE (state <> 'done' AND created < ?) OR (state = 'done' AND created < ?) ORDER BY created LIMIT 20" (event.now - SHARE-OPEN-MS) sent-before))
     rows =: get(r 'rows' [])
     each-ask: rows share-forget
     =>: count(rows)

@@ -23,7 +23,7 @@ node tests/server/share-relay.e2e.mjs                            # whole reports
 | `DISCORD_CLIPS`, `DISCORD_REPORTS` | webhooks of channels others see. Without them everything goes to the private channel, for you to look at first |
 | `DISCORD_FORUM` | `1`: `DISCORD_REPORTS` is a forum channel, so each report is a post |
 | `DISCORD_GUILD` | the Discord server's id, for links between the messages |
-| `SHARE_URL` | this app's public address, which the links to the files start with |
+| `SHARE_URL` | this app's public address, which the links to the files start with; needed when it isn't `http://localhost:7881` |
 | `KEEP_DAYS` | days until a report's files are deleted; without it they stay |
 | `SHARE_OFF` | anything: every new report gets a 503 |
 | `R2_ACCOUNT`, `R2_BUCKET`, `R2_KEY_ID`, `R2_SECRET` | players send files straight to the R2 bucket, up to 200 MB each (on Workers only) |
@@ -35,7 +35,7 @@ target/release/gay-server build examples/server/share-relay --target workers --o
 cd share-relay
 npx wrangler r2 bucket create share-relay-blobs
 npx wrangler deploy
-npx wrangler secret put DISCORD_PRIVATE    # and the others you use
+npx wrangler secret put DISCORD_PRIVATE    # and SHARE_URL, and the others you use
 ```
 
 `R2_BUCKET` is the bucket that `wrangler.toml` binds as `BLOBS`, and the two keys are an R2 API token's

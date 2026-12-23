@@ -139,6 +139,9 @@ async function toTheTeam(app, where) {
   let last;
   for (let i = 0; i < 12 && last !== 429; i++) [last] = await p.begin({});
   ok('too many from one address', last, 429);
+  for (let i = 0; i < 40 && last !== 404; i++) [last] = await p.finish('nope');
+  for (let i = 0; i < 40 && last !== 429; i++) [last] = await p.finish('nope');
+  ok('too many tries to end one', last, 429);
 }
 
 // A forum for everyone and a channel for the team.
