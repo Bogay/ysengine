@@ -892,6 +892,13 @@ deck, each from a list of the tool's [commands](#commands-for-agents-and-scripts
   stroke: it covers what is under it, the eraser rubs it out, undo takes it back and **Save**
   bakes it into the image, after which it no longer moves. A sheet changed while the editor is
   open is read again when the editor next opens.
+- **Whole** makes a pick in **Face** stand for its whole solid, outlined on every face. A drag
+  then moves the solid level, or up and down with shift held, and the six move buttons nudge it;
+  **Delete** takes the solid out of the model, **Turn** turns it a quarter round the upright line
+  through its middle, and **Copy** puts a second one beside it and picks that. Paint not saved
+  yet goes along with a move and a turn, and saved paint with a move; a turn loses the solid's
+  saved paint, and a copy starts without paint. Undo puts the solid back but leaves strokes where
+  the move took them.
 - **Face** and **Point** choose what a click picks: the face under the mouse (only one that faces
   the camera, the nearest first) or the point nearest it. The pick is outlined in yellow.
 - **Dragging a face** pushes and pulls it along its normal; **dragging a point** moves it level,
@@ -1454,6 +1461,10 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: model-new, name: crate}` / `{cmd: model-set, model: {name: crate, materials: {...}, solids: [...]}}` | start a box, as **New box** does (a free name without `name`); replace the model with one given as data ([the format](plugins/model.md#describing-a-model)). One undo step each |
 | `{cmd: model-select, solid: 0, face: 4}` | pick a face, or a point with `point: 6` (`solid` defaults to 0; all count from 0); with neither, pick nothing |
 | `{cmd: model-move, by: [0, 0.5, 0]}` | move the picked face or point by `[x, y, z]` |
+| `{cmd: model-move, solid: 1, by: [0, 0, 2]}` | move a whole solid, as a drag with **Whole** on does |
+| `{cmd: model-turn, solid: 1, degrees: 90}` | turn a solid round a line through its middle: round y by a quarter without `degrees` and `axis` (`x`, `y` or `z`); `about: [x, y, z]` puts the line through another point |
+| `{cmd: model-copy, solid: 1, by: [3, 0, 0]}` | add a copy of a solid, moved by `by` (beside it along x without it); the copy is the last solid and is picked |
+| `{cmd: model-remove, solid: 1}` | take a solid out of the model; the solids after it count one down |
 | `{cmd: model-face, do: flip}` | `delete`, `flip`, `double` or `single` the picked face |
 | `{cmd: model-shape, shape: rect, from: [0, 0], to: [2, 1], height: 1}` | add a solid from an outline, as **Draw** does: `rect` (`from`, `to`), `circle` (`centre`, `radius`, `sides`, 24 without it) or `poly` (`points`), each point `[a, b]` on the plane drawn on: the ground, where it is `[x, z]`, or the face `face` of `solid`. `height` pushes it out of the plane (into it when negative; 1 on the ground and 0.25 on a face without it); `material` and `smooth` as the solid's faces take them. The far face is picked after. On a face, `[a, b]` counts along the plane's own two axes from the point of the plane nearest the world's origin (`model-face-plane` in the [model plugin](plugins/model.md)): `[x, y]` on a wall that faces +z, `[y, z]` on one that faces +x |
 | `{cmd: model-cut, solid: 0, face: 4, from: [-1, 2, 0], to: [1, 2, 0]}` | cut a face in two along the line between two points `[x, y, z]` of its outline, as **Cut** does. The first piece keeps the face's number and is picked; the second is the solid's last face |

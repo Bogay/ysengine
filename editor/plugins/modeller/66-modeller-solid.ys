@@ -1,0 +1,127 @@
+!ys-0
+
+# ---- modeller: whole solids ----
+# With Whole on, a pick in Face mode stands for its whole solid: a drag
+# moves the solid level (up and down with shift), the six move buttons
+# nudge it, Delete removes it, Turn turns it a quarter round the upright
+# line through its middle and Copy puts a second one beside it. Paint not
+# yet saved goes along with a move or a turn; saved paint goes along with a
+# move, and is lost by a turn (its patches would have to turn in the image).
+
+defn mt-whole?(st): boolean(get(st "whole") && some?(get-in(st ["sel" "face"])))
+
+# The lowest and highest of a solid's points along axis k.
+defn mt-solid-lo(solid k): apply(min map(\(nth(_ k)) get(solid "points")))
+defn mt-solid-hi(solid k): apply(max map(\(nth(_ k)) get(solid "points")))
+
+# The middle of a solid's box.
+defn mt-solid-middle(solid): mapv(\((mt-solid-lo(solid _) + mt-solid-hi(solid _)) / 2) range(3))
+
+# A direction turned by an angle (radians) round a unit axis.
+defn mt-turned(v axis angle):
+  c =: det-cos(angle)
+  s =: det-sin(angle)
+  =>: v3-add(v3-add(v3-scale(v c) v3-scale(v3-cross(axis v) s)) v3-scale(axis (v3-dot(axis v) * (1 - c))))
+
+defn mt-round6(x): (clojure::math/round((x * 1000000.0)) / 1000000.0)
+
+# A point turned round the line through `about` along `axis`.
+defn mt-turned-about(p about axis angle): mapv(mt-round6 v3-add(about mt-turned(v3-sub(p about) axis angle)))
+
+# ---- paint that goes along ----
+
+# One ball or stamp of solid si with its points through fp and its
+# directions through fd.
+defn mt-solid-ball(si fp fd b):
+  cond:
+    (get(b "solid") != si): b
+    get(b "stamp"): merge(b hash-map("n" fd(get(b "n")) "places" mapv(\(merge(_ hash-map("p" fp(get(_ "p")) "right" fd(get(_ "right")) "down" fd(get(_ "down"))))) get(b "places"))))
+    else: merge(b hash-map("p" fp(get(b "p")) "n" fd(get(b "n"))))
+
+defn mt-solid-strokes(st si fp fd):
+  move =: fn([stroke] mapv(partial(mt-solid-ball si fp fd) stroke))
+  =>: merge(st hash-map("strokes" mapv(move get(st "strokes" [])) "predo" mapv(move get(st "predo" [])) "pstale" true))
+
+# The saved patches of solid si found again after a move by delta: their
+# keys hold the face's middle and corner in thousandths (mt-paint-key).
+defn mt-solid-keys(st si delta):
+  d =: mapv(\(clojure::math/round((_ * 1000.0))) delta)
+  mine =: set(keep-indexed(fn([i is] when((get(is "solid") == si) nth(get-in(st ["pl" "keys"]) i nil))) get(mt-paint-layout(st) "islands" [])))
+  shift =: fn([e] if(contains?(mine first(e)) assoc(e 0 assoc(first(e) 0 mapv(+ get(first(e) 0) d) 1 mapv(+ get(first(e) 1) d))) e))
+  =>: if(seq(get(st "pwas")) assoc(st "pwas" mapv(shift get(st "pwas"))) st)
+
+# The paint of solid si after it moved by delta.
+defn mt-solid-carried(st si delta):
+  =>: if((delta == [0 0 0]) st mt-solid-strokes(mt-solid-keys(st si delta) si \(v3-add(_ delta)) identity))
+
+# The paint after solid si went away: its strokes with it, and the solids
+# after it one number down.
+defn mt-solid-gone(st si):
+  down =: fn([b] if((get(b "solid") > si) assoc(b "solid" (get(b "solid") - 1)) b))
+  keep-rest =: fn([stroke] mapv(down remove(\(get(_ "solid") == si) stroke)))
+  =>: merge(st hash-map("strokes" filterv(seq map(keep-rest get(st "strokes" []))) "predo" vector() "pstale" true))
+
+# ---- the edits ----
+
+# Solid si moved by delta: [model] (one step of undo), paint along.
+defn mt-solid-move(st si delta key):
+  model =: get(st "model")
+  ids =: range(count(get-in(model ["solids" si "points"])))
+  =>: mt-solid-carried(mt-edit(st model-move-points(model si ids delta) key) si delta)
+
+# Solid si turned by degrees round the line along axis through its middle
+# (or through `about`).
+defn mt-solid-turn(st si axis degrees about=nil):
+  model =: get(st "model")
+  solid =: get-in(model ["solids" si])
+  mid =: about || mt-solid-middle(solid)
+  angle =: (degrees * clojure::math/PI) / 180.0
+  fp =: \(mt-turned-about(_ mid axis angle))
+  fd =: \(mt-turned(_ axis angle))
+  turned =: assoc-in(model ["solids" si "points"] mapv(fp get(solid "points")))
+  =>: mt-solid-strokes(mt-edit(st turned nil) si fp fd)
+
+# A copy of solid si, moved by `by` (beside it along x without it), picked.
+defn mt-solid-copy(st si by=nil):
+  model =: get(st "model")
+  solid =: get-in(model ["solids" si])
+  by =: by || vector(((mt-solid-hi(solid 0) - mt-solid-lo(solid 0)) + MT-STEP) 0 0)
+  copy =: assoc(solid "points" mapv(\(v3-add(_ by)) get(solid "points")))
+  n =: count(get(model "solids"))
+  =>: assoc(mt-edit(st update-in(model ["solids"] conj copy) nil) "sel" hash-map("solid" n "face" get-in(st ["sel" "face"] 0)))
+
+defn mt-solid-remove(st si):
+  model =: get(st "model")
+  solids =: get(model "solids")
+  left =: vec(concat(subvec(solids 0 si) subvec(solids (si + 1))))
+  =>: dissoc(mt-solid-gone(mt-edit(st assoc(model "solids" left) nil) si) "sel")
+
+# ---- the panel ----
+
+# The row: Whole, Turn, Copy. Returns ui.
+defn mt-solid-row(ui st x y quarter):
+  off =: not(mt-whole?(st))
+  ui =: ui-button(ui "mt-whole" vector(x y quarter 28) if(get(st "whole") "[Whole]" "Whole"))
+  ui =: ui-button(ui "mt-turn" vector((x + quarter + 8) y quarter 28) "Turn" hash-map("disabled" off))
+  =>: ui-button(ui "mt-copy" vector((x + ((quarter + 8) * 2)) y quarter 28) "Copy" hash-map("disabled" off))
+
+# What the row did: the state, or nil.
+defn mt-solid-edits(st ui):
+  si =: get-in(st ["sel" "solid"])
+  cond:
+    ui-clicked?(ui "mt-whole"): merge(st hash-map("whole" not(get(st "whole")) "msg" if(get(st "whole") nil "a pick now stands for its whole solid - drag it, turn it, copy it")))
+    (mt-whole?(st) && ui-clicked?(ui "mt-turn")): mt-solid-turn(st si [0 1 0] 90)
+    (mt-whole?(st) && ui-clicked?(ui "mt-copy")): mt-solid-copy(st si)
+    else: nil
+
+# Every face of the picked solid outlined.
+defn mt-solid-outline(st r):
+  cam =: mt-cam(st)
+  solid =: get-in(st ["model" "solids" get-in(st ["sel" "solid"])])
+  pts =: get(solid "points")
+  line =: fn([face] mt-solid-line(cam r pts get(face "loop" [])))
+  =>: vec(keep(line get(solid "faces" [])))
+
+defn mt-solid-line(cam r pts l):
+  qs =: mapv(\(cam3-project(cam nth(pts _) r.2 r.3)) l)
+  =>: when((seq(qs) && every?(some? qs)) hash-map("polyline" vec(mapcat(\(vector((r.0 + _.0) (r.1 + _.1))) conj(qs first(qs)))) "color" "#ffd54f" "width" 2))
