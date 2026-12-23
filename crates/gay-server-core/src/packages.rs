@@ -62,6 +62,13 @@ pub const PACKAGES: &[Package] = &[
         migrations: &[],
     },
     Package {
+        name: "webdriver",
+        requires: &[],
+        // For `gay script` alone: it spawns the driver, which a server app can't.
+        files: &[("10-webdriver.ys", include_str!("../../../plugins/webdriver/10-webdriver.ys"))],
+        migrations: &[],
+    },
+    Package {
         name: "quick-match",
         requires: &[],
         // In a folder of its own: the top-level file is the game's half.

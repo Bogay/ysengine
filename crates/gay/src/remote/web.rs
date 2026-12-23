@@ -49,6 +49,10 @@ impl Web {
     /// and below are the export's files, anything else is refused.
     pub(super) fn answer(&self, stream: &mut TcpStream, target: &str, token: &str) {
         let path = target.split(['?', '#']).next().unwrap_or("");
+        // A browser asks for it beside any page: no icon, and no error in its console.
+        if path == "/favicon.ico" {
+            return send(stream, "204 No Content", "image/x-icon", b"");
+        }
         let Some(rest) = path.strip_prefix('/').and_then(|p| p.split_once('/')).filter(|(t, _)| super::wire::same(t, token)).map(|(_, r)| r) else {
             return send(stream, "403 Forbidden", "text/plain", b"a wrong or old token: use the address the editor shows now");
         };

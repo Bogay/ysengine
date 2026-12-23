@@ -67,6 +67,7 @@ defn main(name):
 - The line starts with `requires =::` at the left edge, with the whole list in brackets after
   it. A name gay-server doesn't have stops the script with an error that lists the names it has.
 - `gay lint` and `gay lsp` read the same line, so they know the packages' functions.
+- [webdriver](plugins/webdriver.md) is for scripts alone: it drives a real browser.
 - Packages that keep data (`auth`, `session`, `rate-limit`, `registry`, `shelf`) ask for the
   database, which scripts don't have: use them in a server app.
 
@@ -89,6 +90,7 @@ and says what failed, as an exception would in Python.
 |---|---|
 | `read-file(path)` | the file's text |
 | `write-file(path text)`, `append-file(path text)` | nil |
+| `write-bytes(path base64)` | nil, once the bytes the base64 text stands for are written (a picture's `"png"`) |
 | `file-exists?(path)` | true or false |
 | `list-dir(path)` | the names in the folder, sorted |
 | `list-files(path)` | every file in the folder and the folders in it, `[{"path" "size"} ..]`, sorted by path; each path is from the folder, with `/` between names |
@@ -104,6 +106,7 @@ and says what failed, as an exception would in Python.
 | `spawn(argv opts)` | `{"id" "pid"}`, for `wait-for` and `kill` |
 | `wait-for(proc)` | `{"ok" "status"}` when it ends |
 | `kill(proc)` | nil, once it has stopped |
+| `at-exit(ask)` | nil. The ask is done when the script ends, however it ends (an error and `exit` too), the last one left first, before the programs still running are stopped. Nobody gets its answer. |
 | `remote-listen(opts)`, `remote-ask(req)`, .. | a game on a remote link ("Playing a game from a script") |
 | `fetch(url ..)`, `sleep(ms)`, `random-hex(n)`, `sha256(text)`, `hmac-sha256(..)`, .. | as in a server (docs/server.md); `fetch` may reach any host |
 
@@ -231,8 +234,8 @@ with one, and a `problem` when it could not do the request. The requests are the
 - With `"web" true` the first request waits while the game's browser build is made, so give it a
   longer `"timeout"`. The page needs the browser's wasm packages (`scripts/build-web.sh`, or a
   release's).
-- A game the script spawned stops when the script ends. A browser a WebDriver started does not:
-  delete its session first.
+- A game the script spawned stops when the script ends. The
+  [webdriver](plugins/webdriver.md) package opens the page in a real browser and closes it again.
 
 ## Tests
 

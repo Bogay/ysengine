@@ -318,7 +318,7 @@ pub const MAX_WRITE_BYTES: usize = 64 << 20;
 /// something else. `"bytes"` is a base64 string (standard alphabet, the
 /// `=` padding optional; what a read `"as" "bytes"` answers) or a list of
 /// integers 0 to 255.
-fn bytes_of(r: &Value, what: &str) -> Result<Option<Vec<u8>>, String> {
+pub fn bytes_of(r: &Value, what: &str) -> Result<Option<Vec<u8>>, String> {
     use base64::Engine;
     let Some(b) = r.get("bytes") else { return Ok(None) };
     if ["text", "yaml", "json"].iter().any(|k| r.get(*k).is_some()) {

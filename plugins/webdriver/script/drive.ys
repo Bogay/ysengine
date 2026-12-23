@@ -1,0 +1,23 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# The webdriver package's test (gay script --test plugins/webdriver/script/drive.ys):
+# every function once, against the answers in drive.test.yaml.
+
+requires =:: [webdriver]
+
+defn main(what):
+  asks:
+    b =: wd-start({'driver' 'drv' 'port' 4444 'browser' '/bin/chrome' 'args' ['--no-sandbox'] 'size' [800 600]})
+    wd-go: b 'http://localhost/page'
+    title =: wd-js(b 'return document.title')
+    say: "title $title"
+    n =: wd-wait(b 'return window.n')
+    say: "n $n"
+    when what == 'all':
+      wd-press: b 'left' 100
+      wd-type: b 'hi'
+      wd-click: b 10 20
+      wd-shot: b 'out.png'
+      errs =: wd-errors(b)
+      say: "errors $(count(errs))"
+    wd-close: b

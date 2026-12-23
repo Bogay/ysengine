@@ -1,0 +1,204 @@
+# webdriver: a real browser driven from a `gay script` (docs/plugins/webdriver.md)
+# over the W3C WebDriver protocol, which is JSON over HTTP: the script
+# spawns the driver (chromedriver) and asks it with `fetch`.
+#
+#   requires =:: [webdriver]
+#
+# A browser is the map wd-start answers: {"url" "session" "proc"}. A request
+# the driver refuses closes the browser and stops the script (status 1) with
+# the driver's message, as a failed file ask does.
+
+# Seconds a request to the driver may take.
+WD-TIMEOUT =: 60
+# Milliseconds between two looks, for wd-wait and while the driver starts.
+WD-POLL =: 50
+
+# The keys with a name, as the engine names them; any other key is its character.
+WD-KEYS =::
+  backspace: "\uE003"
+  tab: "\uE004"
+  enter: "\uE007"
+  shift: "\uE008"
+  ctrl: "\uE009"
+  alt: "\uE00A"
+  escape: "\uE00C"
+  space: "\uE00D"
+  pageup: "\uE00E"
+  pagedown: "\uE00F"
+  end: "\uE010"
+  home: "\uE011"
+  left: "\uE012"
+  up: "\uE013"
+  right: "\uE014"
+  down: "\uE015"
+  insert: "\uE016"
+  delete: "\uE017"
+  f1: "\uE031"
+  f2: "\uE032"
+  f3: "\uE033"
+  f4: "\uE034"
+  f5: "\uE035"
+  f6: "\uE036"
+  f7: "\uE037"
+  f8: "\uE038"
+  f9: "\uE039"
+  f10: "\uE03A"
+  f11: "\uE03B"
+  f12: "\uE03C"
+  meta: "\uE03D"
+
+# The capabilities a session is asked for: Chrome without a window unless
+# "headless" is false, the browser at "browser" (or $CHROME), "args" more
+# arguments for it (after $CHROME_ARGS, split at spaces), its console kept
+# for wd-logs, and "caps" over all of it.
+defn wd-caps(opts):
+  binary =: get(opts "browser") || get(ENV "CHROME")
+  head =: if(get(opts "headless" true) vector("--headless=new") vector())
+  more =: remove(empty? clojure::string/split(get(ENV "CHROME_ARGS" "") /\s+/))
+  chrome =: hash-map("args" vec(concat(head more get(opts "args" vector()))))
+  chrome =: if(binary assoc(chrome "binary" binary) chrome)
+  base =: hash-map("browserName" "chrome" "goog:chromeOptions" chrome "goog:loggingPrefs" hash-map("browser" "ALL"))
+  =>: merge(base get(opts "caps" hash-map()))
+
+# Start the driver and a browser: {"url" "session" "proc"}. opts (a map):
+# "driver" (the program; $CHROMEDRIVER, else chromedriver), "port" (9515),
+# "log" (a file for the driver's log), "size" ([w h] of the window) and
+# wd-caps' "browser", "headless", "args" and "caps".
+defn wd-start:
+  (): wd-start(hash-map())
+  (opts):
+    asks:
+      port =: get(opts "port" 9515)
+      driver =: get(opts "driver") || get(ENV "CHROMEDRIVER") || "chromedriver"
+      log =: get(opts "log")
+      argv =: vector(driver "--port=$port" if(log "--log-path=$log" "--silent"))
+      proc =: ask(spawn(argv))
+      b =: hash-map("url" "http://127.0.0.1:$port" "proc" proc)
+      up =: wd-impl-up(b 100)
+      when not(up):
+        ask: kill(proc)
+        exit: 1 "wd-start got no answer from $driver on port $port"
+      body =: hash-map("capabilities" hash-map("alwaysMatch" wd-caps(opts)))
+      r =: ask(fetch(str(b.url "/session") hash-map("method" "post" "body" body "timeout" WD-TIMEOUT)))
+      when not(r.ok):
+        ask: kill(proc)
+        why =: wd-impl-why(r)
+        exit: 1 "wd-start failed ($why)"
+      b =: assoc(b "session" get(get(r.body "value") "sessionId"))
+      # A script that stops before wd-close leaves no browser behind.
+      ask: at-exit(fetch(str(b.url "/session/" b.session) hash-map("method" "delete" "timeout" 10)))
+      size =: get(opts "size")
+      when size:
+        sized =: wd-ask(b "post" "/window/rect" hash-map("width" first(size) "height" second(size)))
+      =>: b
+
+# Close the browser and stop the driver: nil.
+defn wd-close(b):
+  asks:
+    r =: ask(fetch(str(b.url "/session/" b.session) hash-map("method" "delete" "timeout" 10)))
+    ask: kill(b.proc)
+
+# One request in the browser's session: the "value" of the driver's answer.
+# path is the part after /session/ID ("/url", "/title", ..: the WebDriver
+# standard lists them).
+defn wd-ask:
+  (b method path): wd-ask(b method path nil)
+  (b method path body):
+    asks:
+      url =: str(b.url "/session/" b.session path)
+      r =: ask(fetch(url hash-map("method" method "body" body "timeout" WD-TIMEOUT)))
+      when not(r.ok):
+        why =: wd-impl-why(r)
+        closed =: wd-close(b)
+        exit: 1 "webdriver $method $path failed ($why)"
+      =>: get(r.body "value")
+
+# Open a page: nil, once it has loaded.
+defn wd-go(b url): wd-ask(b "post" "/url" hash-map("url" url))
+
+# Run JavaScript in the page: what it returns. code is a function's body
+# ("return document.title"), args its `arguments`.
+defn wd-js:
+  (b code): wd-js(b code vector())
+  (b code args): wd-ask(b "post" "/execute/sync" hash-map("script" code "args" args))
+
+# Run code again and again until it returns something true: that value.
+# opts: "timeout", the seconds it may take (10); past them the browser is
+# closed and the script stops.
+defn wd-wait:
+  (b code): wd-wait(b code hash-map())
+  (b code opts):
+    asks:
+      secs =: get(opts "timeout" 10)
+      v =: wd-impl-wait(b code quot((secs * 1000) WD-POLL))
+      when not(v):
+        closed =: wd-close(b)
+        exit: 1 "wd-wait gave up after $secs s, still not true ($code)"
+      =>: v
+
+# Press a key and let it go: a name from WD-KEYS ("left", "enter") or a
+# character. ms holds it down that long.
+defn wd-press:
+  (b key): wd-press(b key 0)
+  (b key ms):
+    k =: get(WD-KEYS key key)
+    steps =: vector(hash-map("type" "keyDown" "value" k) hash-map("type" "pause" "duration" ms) hash-map("type" "keyUp" "value" k))
+    =>: wd-impl-act(b hash-map("type" "key" "id" "keys" "actions" steps))
+
+# Type text, a key a character.
+defn wd-type(b text):
+  steps =: mapcat(fn([c] vector(hash-map("type" "keyDown" "value" str(c)) hash-map("type" "keyUp" "value" str(c)))) seq(text))
+  =>: wd-impl-act(b hash-map("type" "key" "id" "keys" "actions" vec(steps)))
+
+# Click at x y, in CSS pixels from the page's top left corner.
+defn wd-click(b x y):
+  steps =: vector(hash-map("type" "pointerMove" "x" x "y" y "duration" 0) hash-map("type" "pointerDown" "button" 0) hash-map("type" "pointerUp" "button" 0))
+  =>: wd-impl-act(b hash-map("type" "pointer" "id" "mouse" "parameters" hash-map("pointerType" "mouse") "actions" steps))
+
+# The page's picture as a PNG: base64, or written to path (then nil).
+defn wd-shot:
+  (b): wd-ask(b "get" "/screenshot")
+  (b path):
+    asks:
+      png =: wd-ask(b "get" "/screenshot")
+      ask: write-bytes(path png)
+
+# What the page wrote to its console since the last call:
+# [{"level" "message" "timestamp"} ..] (Chrome only).
+defn wd-logs(b): wd-ask(b "post" "/se/log" hash-map("type" "browser"))
+
+# Those of them that are errors.
+defn wd-errors(b):
+  asks:
+    logs =: wd-logs(b)
+    =>: vec(filter(fn([l] (get(l "level") == "SEVERE")) logs))
+
+defn wd-impl-act(b source): wd-ask(b "post" "/actions" hash-map("actions" vector(source)))
+
+# Why the driver refused: its message, or the request's error.
+defn wd-impl-why(r):
+  v =: get(get(r "body") "value")
+  =>: get(v "message") || get(r "error") || get(r "text") || str("status " get(r "status"))
+
+# Does the driver answer /status, looking n times at most?
+defn wd-impl-up(b n):
+  asks:
+    r =: ask(fetch(str(b.url "/status") hash-map("timeout" 2)))
+    if r.ok:
+      =>: true
+      if n <= 0:
+        =>: false
+        do:
+          ask: sleep(WD-POLL)
+          wd-impl-up: b dec(n)
+
+defn wd-impl-wait(b code n):
+  asks:
+    v =: wd-js(b code)
+    if v:
+      =>: v
+      if n <= 0:
+        =>: nil
+        do:
+          ask: sleep(WD-POLL)
+          wd-impl-wait: b code dec(n)
