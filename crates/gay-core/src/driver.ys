@@ -24,6 +24,7 @@ defn engine-start-env(env):
   intern(quote(main) quote(engine-env) env)
   engine-start(env)
 defn engine-tick(input):
+  reset!: engine-dt get(input "dt")
   edit =: get(input "scene-edit")
   engine-step:
     if edit:
@@ -95,6 +96,7 @@ defonce engine-frames: atom({})
 
 # One update without view: returns {"fx" effects}; the state stays here.
 defn engine-advance(input):
+  reset!: engine-dt get(input "dt")
   parts =: engine-split(update(deref(engine-current) input))
   reset!: engine-current parts.0
   out =::

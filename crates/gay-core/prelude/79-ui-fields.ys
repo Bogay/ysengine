@@ -458,7 +458,8 @@ defn ui-impl-fields-number-step(ui id value opts w):
         get(mem "fresh"):
           back =: ui-impl-key?(ui "backspace")
           t =: if(back "" if(empty?(typed) edit typed))
-          out: hash-map("edit" t "fresh" (t == edit)) value false
+          # Typing the digit already shown (5 over 5) is typing too.
+          out: hash-map("edit" t "fresh" (not(back) && empty?(typed))) value false
         else: out(assoc(mem "edit" type-into(edit assoc(in "text" typed))) value false)
     get(mem "drag"):
       d =: get(mem "drag")
