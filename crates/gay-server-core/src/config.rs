@@ -41,6 +41,9 @@ pub struct AppConfig {
     /// Where a `fetch` may send each secret (`secrets: {NAME: {hosts, in}}`);
     /// one with no rule is only ever a key.
     pub secret_rules: std::collections::BTreeMap<String, SecretRule>,
+    /// The secrets whose handle the app holds as an opaque value, not as
+    /// text (`secrets: {NAME: {opaque: true}}`).
+    pub secret_opaque: Vec<String>,
     /// Read the client's address from `X-Forwarded-For` (behind a proxy).
     pub trust_proxy: bool,
     /// The SQLite file of the `sql` and `kv` asks, relative to the app.
@@ -398,6 +401,7 @@ impl Default for AppConfig {
             env: Vec::new(),
             secrets: Vec::new(),
             secret_rules: Default::default(),
+            secret_opaque: Vec::new(),
             trust_proxy: false,
             db: ".data/app.sqlite".into(),
             blobs: ".data/blobs".into(),
@@ -503,6 +507,7 @@ struct SecretRuleFile {
     hosts: Option<Names>,
     #[serde(rename = "in")]
     places: Option<Names>,
+    opaque: Option<bool>,
 }
 
 /// Can one URL's host match both entries, each written as `fetch:` writes
@@ -522,12 +527,18 @@ fn hosts_meet(a: &str, b: &str) -> bool {
 
 /// One secret's rule, checked: its hosts are among `fetch`, and `in` is
 /// `header` (the authorization header), `header:<name>`, `url` or `body`.
-fn secret_rule(name: &str, v: Value, fetch: &[String]) -> Result<Option<SecretRule>, String> {
+/// With it, whether the secret is `opaque`.
+fn secret_rule(name: &str, v: Value, fetch: &[String]) -> Result<(Option<SecretRule>, bool), String> {
     if v.is_null() {
-        return Ok(None);
+        return Ok((None, false));
     }
     let at = format!("secrets.{name}");
     let r: SecretRuleFile = read("app.yaml", &at, &v)?;
+    let opaque = r.opaque.unwrap_or(false);
+    Ok((secret_places(&at, r, fetch)?, opaque))
+}
+
+fn secret_places(at: &str, r: SecretRuleFile, fetch: &[String]) -> Result<Option<SecretRule>, String> {
     let mut rule = SecretRule { hosts: names(r.hosts, &format!("{at}.hosts"))?, ..Default::default() };
     for h in &rule.hosts {
         if h == "*" || h == "did:web" || h.contains('/') {
@@ -689,8 +700,12 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
         Some(SecretsFile::Names(n)) => c.secrets = names(Some(n), "secrets")?,
         Some(SecretsFile::Rules(m)) => {
             for (name, v) in m {
-                if let Some(rule) = secret_rule(&name, v, &c.fetch)? {
+                let (rule, opaque) = secret_rule(&name, v, &c.fetch)?;
+                if let Some(rule) = rule {
                     c.secret_rules.insert(name.clone(), rule);
+                }
+                if opaque {
+                    c.secret_opaque.push(name.clone());
                 }
                 c.secrets.push(name);
             }
@@ -1383,6 +1398,9 @@ mod tests {
         assert_eq!(err(json!({"fetch": "h.dev", "secrets": {"A": {"hosts": "h.dev", "in": "query"}}})), "app.yaml: secrets.A.in wants header, header:<name>, url or body (or a list of them), not \"query\"");
         assert_eq!(err(json!({"secrets": {"A": {"in": "url"}}})), "app.yaml: secrets.A has in but no hosts: name the hosts a fetch may send it to");
         assert!(err(json!({"secrets": {"A": {"host": "h.dev"}}})).starts_with("app.yaml: secrets.A"), "{}", err(json!({"secrets": {"A": {"host": "h.dev"}}})));
+        let c = check_config(&json!({"fetch": "h.dev", "secrets": {"A": {"opaque": true}, "B": {"hosts": "h.dev", "opaque": true}, "C": {"hosts": "h.dev", "opaque": false}}})).unwrap();
+        assert_eq!((c.secret_opaque, c.secret_rules.len()), (vec!["A".to_string(), "B".to_string()], 2));
+        assert!(err(json!({"secrets": {"A": {"opaque": "yes"}}})).starts_with("app.yaml: secrets.A"));
         assert_eq!(err(json!({"secrets": {"a-b": null}})), "app.yaml: secrets wants names of letters, digits and _, like API_KEY, not \"a-b\"");
         assert_eq!(check_config(&json!({"env": "A"})).unwrap().env, ["A"]);
         assert_eq!(check_config(&json!({"metrics": false})).unwrap().metrics, None);

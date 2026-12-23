@@ -16,6 +16,12 @@
 //! event): [`Secrets::scoped`] gives each its own nonce, so a handle that
 //! got out and comes back in a later request stands for nothing.
 //!
+//! A secret marked `opaque: true` goes one step further: the app gets no
+//! text at all, but a value the isolate knows again where an ask leaves it
+//! ([`crate::isolate`]). Its handle carries a second nonce the app is never
+//! shown ([`Secrets::opaque`]), so no text an app can write, or a stranger
+//! can send, stands for the secret: only the value from `req.secrets` does.
+//!
 //! The other side of a `same` is often what a stranger sent. A handle there,
 //! or text that looks like one, is false: neither the secret (or a handle
 //! someone saw would do for the secret itself) nor an error (a map, which an
@@ -38,6 +44,14 @@ const NONCE_LEN: usize = 32;
 /// write one out.
 pub const TEST_NONCE: &str = "00000000000000000000000000000000";
 
+/// The second nonce of a test file's opaque secrets.
+pub const TEST_OPAQUE_NONCE: &str = "11111111111111111111111111111111";
+
+/// What `req.secrets.NAME` is for an opaque secret on its way to the
+/// isolate: `{OPAQUE handle}`, which the isolate turns into a value that is
+/// no text.
+pub const OPAQUE: &str = "opaque";
+
 /// A shorter value isn't looked for in answers: it would turn up by chance.
 const MIN_SCRUBBED: usize = 8;
 
@@ -51,6 +65,22 @@ pub struct Secrets {
     /// What [`Secrets::scrub`] looks for and what it puts there, longest
     /// first: a value may hold another one.
     scrubs: Arc<[(String, String)]>,
+    /// The names whose handle is no text for the app (`opaque: true`).
+    opaque: Arc<[String]>,
+    /// The nonce of their handles, which the app never sees.
+    hidden: String,
+}
+
+/// 32 hex digits of the MAC of `text` under `key`.
+fn mac_hex(key: &str, text: &str) -> String {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key.as_bytes()).expect("HMAC takes any key length");
+    mac.update(text.as_bytes());
+    mac.finalize().into_bytes()[..NONCE_LEN / 2].iter().map(|b| format!("{b:02x}")).collect()
+}
+
+/// The key of the nonces that opaque handles carry.
+fn hidden_key(nonce: &str) -> String {
+    format!("{nonce}/opaque")
 }
 
 /// Where in a request a handle was found.
@@ -129,6 +159,11 @@ fn stale(name: &str) -> String {
     format!("the handle of secret {name} is not from this request (a handle stands for its secret only in the request, scheduled run or actor event that got it: read req.secrets again, never keep one)")
 }
 
+/// Why text can't stand for an opaque secret.
+fn not_text(name: &str) -> String {
+    format!("secret {name} is opaque: only the value in req.secrets stands for it, never text")
+}
+
 /// The name and nonce of `s` when it is a handle, whole.
 fn parts(s: &str) -> Option<(&str, &str)> {
     let rest = s.strip_prefix(PREFIX)?.strip_suffix('_')?;
@@ -149,7 +184,32 @@ impl Secrets {
             }
         }
         scrubs.sort_by_key(|(v, _)| std::cmp::Reverse(v.len()));
-        Secrets { nonce: nonce.to_string(), list: list.into(), scrubs: scrubs.into() }
+        Secrets { nonce: nonce.to_string(), list: list.into(), scrubs: scrubs.into(), opaque: Arc::new([]), hidden: String::new() }
+    }
+
+    /// These secrets, with `names` opaque (app.yaml `opaque: true`): the
+    /// handle of one carries a nonce of its own, made from this table's but
+    /// never shown to the app, and a handle with the shown nonce stands for
+    /// nothing. Call it before [`Secrets::scoped`].
+    pub fn opaque(mut self, names: &[String]) -> Secrets {
+        if !names.is_empty() {
+            self.hidden = if self.nonce == TEST_NONCE { TEST_OPAQUE_NONCE.to_string() } else { mac_hex(&hidden_key(&self.nonce), "") };
+            self.opaque = names.into();
+        }
+        self
+    }
+
+    fn is_opaque(&self, name: &str) -> bool {
+        self.opaque.iter().any(|n| n == name)
+    }
+
+    /// The nonce a handle of `name` carries here.
+    fn nonce_of(&self, name: &str) -> &str {
+        if self.is_opaque(name) { &self.hidden } else { &self.nonce }
+    }
+
+    fn handle(&self, name: &str) -> String {
+        format!("{PREFIX}{name}_{}_", self.nonce_of(name))
     }
 
     /// These secrets with handles of their own for `scope` (a request's
@@ -160,16 +220,14 @@ impl Secrets {
         if self.list.is_empty() {
             return self.clone();
         }
-        let mut mac = Hmac::<Sha256>::new_from_slice(self.nonce.as_bytes()).expect("HMAC takes any key length");
-        mac.update(scope.as_bytes());
-        let nonce = mac.finalize().into_bytes()[..NONCE_LEN / 2].iter().map(|b| format!("{b:02x}")).collect();
-        Secrets { nonce, list: self.list.clone(), scrubs: self.scrubs.clone() }
+        let hidden = if self.opaque.is_empty() { String::new() } else { mac_hex(&hidden_key(&self.nonce), scope) };
+        Secrets { nonce: mac_hex(&self.nonce, scope), list: self.list.clone(), scrubs: self.scrubs.clone(), opaque: self.opaque.clone(), hidden }
     }
 
     /// The value of secret `name` for a handle with `nonce`.
     fn named(&self, name: &str, nonce: &str) -> Result<&str, String> {
-        if nonce != self.nonce {
-            return Err(stale(name));
+        if nonce != self.nonce_of(name) {
+            return Err(if self.is_opaque(name) && nonce == self.nonce { not_text(name) } else { stale(name) });
         }
         match self.list.iter().find(|(n, _)| n == name) {
             Some((_, Some(v))) => Ok(v),
@@ -186,12 +244,20 @@ impl Secrets {
     /// left as the text it is (it may be something a user wrote); in the
     /// URL or a header it is an error.
     pub fn fill_fetch(&self, e: &mut Value, rules: &BTreeMap<String, SecretRule>, signers: &[(&str, Signer)]) -> Result<(), String> {
+        // A URL in parts, which is how an opaque secret gets into one:
+        // `"url" ["https://hooks.example.com/" req.secrets.HOOK]`.
+        if let Some(url) = e.get_mut("url")
+            && let Value::Array(parts) = url
+        {
+            let Some(parts) = parts.iter().map(Value::as_str).collect::<Option<Vec<_>>>() else { return Err("a url in parts is a list of texts and secrets".into()) };
+            *url = Value::String(parts.concat());
+        }
         let mut sent: Vec<String> = Vec::new();
         // `text` with its handles filled; None when it has none to fill.
         let mut filled = |text: &str, at: Place| -> Result<Option<String>, String> {
             let (mut out, mut from) = (String::new(), 0);
             for (start, end, name, nonce) in handles_in(text) {
-                if nonce != self.nonce && matches!(at, Place::Body) {
+                if nonce != self.nonce_of(name) && matches!(at, Place::Body) {
                     continue;
                 }
                 let value = self.named(name, nonce)?;
@@ -244,6 +310,11 @@ impl Secrets {
                 fill_in(v, &mut |s| filled(s, Place::Body))?;
             }
         }
+        // An opaque secret left anywhere else (the method, a file's name)
+        // would go out, or come back in an error, as its handle's text.
+        if let Some(name) = self.opaque_in(e) {
+            return Err(format!("secret {name} is opaque: a fetch takes it in the url, a header or the body, and nowhere else"));
+        }
         if sent.is_empty() {
             return Ok(());
         }
@@ -266,12 +337,25 @@ impl Secrets {
     }
 
     /// `req.secrets`: each secret's handle, nil for one with no value (so
-    /// an app can tell whether it is set).
+    /// an app can tell whether it is set). An opaque secret's is
+    /// `{OPAQUE handle}`, for the isolate to make a value of
+    /// ([`crate::isolate::Isolate::begin`]): the app never sees that text.
     pub fn handles(&self) -> Map<String, Value> {
-        self.list
-            .iter()
-            .map(|(n, v)| (n.clone(), if v.is_some() { Value::String(format!("{PREFIX}{n}_{}_", self.nonce)) } else { Value::Null }))
-            .collect()
+        let handle = |n: &str| match self.is_opaque(n) {
+            true => serde_json::json!({OPAQUE: self.handle(n)}),
+            false => Value::String(self.handle(n)),
+        };
+        self.list.iter().map(|(n, v)| (n.clone(), if v.is_some() { handle(n) } else { Value::Null })).collect()
+    }
+
+    /// The opaque secret whose handle is somewhere in `v`'s text.
+    fn opaque_in(&self, v: &Value) -> Option<&str> {
+        match v {
+            Value::String(s) => self.opaque.iter().find(|n| s.contains(&self.handle(n))).map(String::as_str),
+            Value::Array(l) => l.iter().find_map(|x| self.opaque_in(x)),
+            Value::Object(m) => m.iter().find_map(|(k, x)| self.opaque.iter().find(|n| k.contains(&self.handle(n))).map(String::as_str).or_else(|| self.opaque_in(x))),
+            _ => None,
+        }
     }
 
     /// The value `text` stands for where a key goes: None when it is no
@@ -292,6 +376,20 @@ impl Secrets {
     /// any (None: do the ask as it is). An Err is the ask's answer: it
     /// can't be done.
     pub fn fill(&self, effect: &Value) -> Result<Option<Value>, Value> {
+        let filled = self.fill_keys(effect)?;
+        // An opaque secret that is still here goes nowhere: stored or sent as
+        // it is, its handle would come back to the app as text. A fetch says
+        // where it may go ([`Secrets::fill_fetch`]); `same` has dealt with its own.
+        if !self.opaque.is_empty()
+            && let Some((kind, _)) = effect.as_object().and_then(|m| m.iter().next()).filter(|(k, _)| !matches!(k.as_str(), "fetch" | "same"))
+            && let Some(name) = self.opaque_in(filled.as_ref().unwrap_or(effect))
+        {
+            return Err(failed(format!("{kind}: secret {name} is opaque: it goes where an ask takes a key, or in a fetch, and nowhere else")));
+        }
+        Ok(filled)
+    }
+
+    fn fill_keys(&self, effect: &Value) -> Result<Option<Value>, Value> {
         let Some((kind, body)) = effect.as_object().and_then(|m| m.iter().next()) else { return Ok(None) };
         // Where the kind takes a key: the path to it in the ask's body.
         let places: &[&[&str]] = match kind.as_str() {
@@ -334,6 +432,12 @@ impl Secrets {
     pub fn scrub(&self, mut answer: Value) -> Value {
         if !self.scrubs.is_empty() {
             scrub_in(&mut answer, &self.scrubs);
+        }
+        // An opaque secret's handle too: an answer that quoted the ask would
+        // hand the app the text it is kept from.
+        if !self.opaque.is_empty() {
+            let handles: Vec<_> = self.opaque.iter().map(|n| (self.handle(n), format!("[secret {n}]"))).collect();
+            scrub_in(&mut answer, &handles);
         }
         answer
     }
@@ -642,5 +746,40 @@ mod tests {
                 assert!(shown.as_str().unwrap().contains("[secret KEY]"), "{id:?} {after:?}: {shown}");
             }
         }
+    }
+
+    #[test]
+    fn an_opaque_handle_carries_a_nonce_of_its_own() {
+        let rules: BTreeMap<String, SecretRule> = [("HOOK".to_string(), SecretRule { hosts: vec!["h.dev".into()], url: true, body: true, ..Default::default() })].into();
+        let values = serde_json::json!({"HOOK": "hook-value-1234", "KEY": "key-value-1234"});
+        let base = Secrets::new("0123456789abcdef0123456789abcdef", values.as_object().unwrap()).opaque(&["HOOK".to_string()]);
+        let (a, b) = (base.scoped("a"), base.scoped("b"));
+        let hidden = |s: &Secrets| s.handles()["HOOK"][OPAQUE].as_str().unwrap().to_string();
+        // Each scope has its own, and it is not the nonce the app sees.
+        assert!(hidden(&a) != hidden(&b) && !hidden(&a).contains(&a.nonce) && a.handles()["KEY"].is_string());
+        let fetch = |s: &Secrets, e: Value| {
+            let mut e = e;
+            s.fill_fetch(&mut e, &rules, SIGNERS).map(|()| e)
+        };
+        let sent = fetch(&a, serde_json::json!({"url": ["https://h.dev/", hidden(&a), "?x"], "body": {"h": hidden(&a)}})).unwrap();
+        assert_eq!(sent, serde_json::json!({"url": "https://h.dev/hook-value-1234?x", "body": {"h": "hook-value-1234"}}));
+        // Text with the nonce the app sees, as it could write: nothing in the
+        // URL, and in the body the text it is.
+        let text = format!("{PREFIX}HOOK_{}_", a.nonce);
+        assert_eq!(fetch(&a, serde_json::json!({"url": format!("https://h.dev/{text}")})).unwrap_err(), not_text("HOOK"));
+        assert_eq!(fetch(&a, serde_json::json!({"url": "https://h.dev/", "body": text})).unwrap()["body"], serde_json::json!(text));
+        // Another scope's, and a part that is no text.
+        assert_eq!(fetch(&b, serde_json::json!({"url": ["https://h.dev/", hidden(&a)]})).unwrap_err(), stale("HOOK"));
+        assert_eq!(fetch(&a, serde_json::json!({"url": ["https://h.dev/", 1]})).unwrap_err(), "a url in parts is a list of texts and secrets");
+        // Where a fetch doesn't take one, and an ask that takes none.
+        assert!(fetch(&a, serde_json::json!({"url": "https://h.dev/", "http": hidden(&a)})).unwrap_err().starts_with("secret HOOK is opaque"));
+        let kept = a.fill(&serde_json::json!({"kv": {"put": "k", "value": {"x": [hidden(&a)]}}})).unwrap_err();
+        assert_eq!(kept["error"], serde_json::json!("kv: secret HOOK is opaque: it goes where an ask takes a key, or in a fetch, and nowhere else"));
+        assert_eq!(a.fill(&serde_json::json!({"hmac": {"key": hidden(&a), "text": "t"}})).unwrap().unwrap()["hmac"]["key"], serde_json::json!("hook-value-1234"));
+        // No answer gives the handle back.
+        assert_eq!(a.scrub(serde_json::json!({"error": format!("bad {}", hidden(&a))})), serde_json::json!({"error": "bad [secret HOOK]"}));
+        // A test file's is one it can write.
+        let t = Secrets::new(TEST_NONCE, values.as_object().unwrap()).opaque(&["HOOK".to_string()]);
+        assert_eq!(hidden(&t), format!("{PREFIX}HOOK_{TEST_OPAQUE_NONCE}_"));
     }
 }

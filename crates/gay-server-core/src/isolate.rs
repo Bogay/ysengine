@@ -16,7 +16,7 @@ use crate::router::{find, Found, Route};
 use crate::secrets::Secrets;
 use serde_json::{json, Map, Value as Json};
 use std::path::{Path, PathBuf};
-use gay_ys::value::{from_json, to_json, Value};
+use gay_ys::value::{from_json, to_json, to_json_with, Value};
 use gay_ys_host::Instance;
 
 /// The server prelude: the engine's batteries that need no engine (core
@@ -265,6 +265,10 @@ pub struct Isolate {
     actors: std::collections::HashMap<String, Value>,
     cpu_ms: f64,
     memory_mb: usize,
+    /// The opaque secrets handed to main.ys (`secrets: {NAME: {opaque:
+    /// true}}`), each a value with no text and the handle it stands for:
+    /// an ask that holds the value leaves with the handle in its place.
+    opaque: Vec<(std::rc::Weak<std::cell::RefCell<Value>>, String)>,
 }
 
 /// A function named in route data: its name (looked up) or the function.
@@ -380,6 +384,7 @@ impl Isolate {
             actors: Default::default(),
             cpu_ms: app.config.cpu_ms,
             memory_mb: app.config.memory_mb,
+            opaque: Vec::new(),
         };
         for (i, row) in rows.iter().enumerate() {
             let at = format!("{m}: route {}", i + 1);
@@ -509,7 +514,57 @@ impl Isolate {
                 self.not_found.clone()
             }
         };
-        self.run(f, from_json(&Json::Object(req)))
+        let req = self.arg(&Json::Object(req));
+        self.run(f, req)
+    }
+
+    /// A request or an event as main.ys gets it. An opaque secret in its
+    /// `secrets` ([`crate::secrets::OPAQUE`]) becomes an atom this isolate
+    /// knows again: main.ys can pass it on, and nothing it does to it
+    /// (`str`, `deref`, JSON) gives the handle.
+    fn arg(&mut self, v: &Json) -> Value {
+        let opaque = |x: &Json| x.as_object().filter(|m| m.len() == 1).and_then(|m| m.get(crate::secrets::OPAQUE)).and_then(Json::as_str).map(str::to_string);
+        let whole = from_json(v);
+        let (Value::Map(m), Some(secrets)) = (&whole, v.get("secrets").and_then(Json::as_object).filter(|s| s.values().any(|x| opaque(x).is_some()))) else { return whole };
+        // The ones no value is left of have gone with their request.
+        self.opaque.retain(|(a, _)| a.strong_count() > 0);
+        let mut out = gay_ys::value::Map::default();
+        for (name, x) in secrets {
+            let value = match opaque(x) {
+                Some(handle) => {
+                    let atom = std::rc::Rc::new(std::cell::RefCell::new(Value::Nil));
+                    self.opaque.push((std::rc::Rc::downgrade(&atom), handle));
+                    Value::Atom(atom)
+                }
+                None => from_json(x),
+            };
+            out.insert(Value::str(name), value);
+        }
+        let mut m = (**m).clone();
+        m.insert(Value::str("secrets"), Value::map(out));
+        Value::Map(std::rc::Rc::new(m))
+    }
+
+    /// An ask (or a reply's `later`) as the host gets it: JSON, with each
+    /// opaque secret's handle where main.ys put the secret.
+    fn ask(&self, v: &Value) -> Json {
+        to_json_with(v, &|x| match x {
+            Value::Atom(a) => self.opaque.iter().find(|(o, _)| std::ptr::eq(o.as_ptr(), std::rc::Rc::as_ptr(a))).map_or(Json::Null, |(_, h)| json!(h)),
+            _ => Json::Null,
+        })
+    }
+
+    /// A reply as the host gets it. Only its `later` asks keep their opaque
+    /// secrets: anywhere else one is nil, as any value that is no data.
+    fn reply(&self, v: &Value) -> Json {
+        let mut data = to_json(v);
+        if let (Value::Map(m), Some(o)) = (v, data.as_object_mut())
+            && !self.opaque.is_empty()
+            && let Some(later) = m.get(&Value::str("later"))
+        {
+            o.insert("later".into(), self.ask(later));
+        }
+        data
     }
 
     /// Start a scheduled run (app.yaml `cron`): main.ys's `scheduled(event)`,
@@ -518,7 +573,8 @@ impl Isolate {
     /// handler's would (nil: 204), which the host only logs.
     pub fn scheduled(&mut self, event: Map<String, Json>) -> Result<Step, String> {
         let f = self.scheduled.clone().ok_or("main.ys defines no scheduled(event)")?;
-        self.run(f, from_json(&Json::Object(event)))
+        let event = self.arg(&Json::Object(event));
+        self.run(f, event)
     }
 
     /// Does main.ys define `scheduled(event)`?
@@ -534,8 +590,9 @@ impl Isolate {
         let f = self.actors.get(kind).cloned().ok_or(format!("app.yaml has no actors.{kind}"))?;
         let cpu = self.cpu_ms;
         gay_ys::mem::set_thread_budget(Some(self.memory_mb << 20));
+        let event = self.arg(event);
         let inst = &mut self.inst;
-        let mut v = gay_ys::eval::with_time_limit(cpu, || inst.call_values("call", &[f, from_json(state), from_json(event), from_json(&Json::from(now))])).map_err(|e| e.to_string())?;
+        let mut v = gay_ys::eval::with_time_limit(cpu, || inst.call_values("call", &[f, from_json(state), event, from_json(&Json::from(now))])).map_err(|e| e.to_string())?;
         // A reducer may ask for what needs no I/O (crypto, random): those
         // are answered here and the reducer goes on, as a handler's would.
         for _ in 0..MAX_ACTOR_ASKS {
@@ -546,12 +603,12 @@ impl Isolate {
                 return Err(format!("an ask's then is a function, not {}", to_json(&then)));
             }
             let all = m.get(&Value::str("all")).is_some_and(Value::truthy);
-            let effect = to_json(effect);
+            let effect = self.ask(effect);
             let one = |e: &Json, fill: &mut dyn FnMut(&mut [u8]) -> Result<(), String>| -> Result<Json, String> {
                 match crate::asks::sort(e, &AppConfig::default(), secrets, 0.0, now) {
                     crate::asks::Sorted::Done(a) => Ok(secrets.scrub(a)),
                     crate::asks::Sorted::Random(body) => Ok(crate::crypto::random(&body, |b| fill(b))),
-                    _ => Err(format!("an actor's reducer can only ask for crypto and random (no I/O: no sql, fetch, ..), not {e}")),
+                    _ => Err(format!("an actor's reducer can only ask for crypto and random (no I/O: no sql, fetch, ..), not {}", secrets.scrub(e.clone()))),
                 }
             };
             let answer = if all {
@@ -600,7 +657,7 @@ impl Isolate {
             }
             Some(Value::Str(k)) if &**k == "end" => Ok(Step::End),
             Some(Value::Str(k)) if &**k == "ask" => match then(parts.get(2))? {
-                Some(k_fn) => Ok(Step::Ask { effect: to_json(&parts[1]), all: parts[3].truthy(), k: k_fn }),
+                Some(k_fn) => Ok(Step::Ask { effect: self.ask(&parts[1]), all: parts[3].truthy(), k: k_fn }),
                 None => Err("an ask's then is a function, not nil".into()),
             },
             _ => Err(format!(
@@ -637,16 +694,16 @@ impl Isolate {
                     let mut rest = (**m).clone();
                     rest.remove(&Value::str("stream"));
                     let rest = Value::Map(std::rc::Rc::new(rest));
-                    return Reply::from_data(to_json(&rest)).map(|reply| Step::Stream { reply, k: k_fn });
+                    return Reply::from_data(self.reply(&rest)).map(|reply| Step::Stream { reply, k: k_fn });
                 }
-                Reply::from_data(to_json(&parts[1])).map(Step::Reply)
+                Reply::from_data(self.reply(&parts[1])).map(Step::Reply)
             }
             Some(Value::Str(k)) if &**k == "ask" => {
                 let k_fn = parts[2].clone();
                 if !matches!(k_fn, Value::Fn(_) | Value::Var(_)) {
                     return Err(format!("an ask's then is a function, not {}", to_json(&k_fn)));
                 }
-                Ok(Step::Ask { effect: to_json(&parts[1]), all: parts[3].truthy(), k: k_fn })
+                Ok(Step::Ask { effect: self.ask(&parts[1]), all: parts[3].truthy(), k: k_fn })
             }
             _ => Err(format!("server-impl-split gave {}", to_json(&r))),
         }

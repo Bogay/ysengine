@@ -18,6 +18,13 @@ routes =::
 - [GET, /stored, stored]
 - [GET, /send, send]
 - [GET, /leak, leak]
+- [GET, /o-seen, o-seen]
+- [GET, /o-mac, o-mac]
+- [GET, /o-hook, o-hook]
+- [GET, /o-keep, o-keep]
+- [GET, /o-forge, o-forge]
+- [GET, /o-quote, o-quote]
+- [GET, /o-later, o-later]
 defn seen(req): json(hash-map('secrets' req.secrets 'env' req.env))
 defn mac(req): ask(hmac-sha256(req.secrets.GAY_SECRETS_SIGNING 'hello') \(text(_)))
 defn admin(req): ask(same-secret(req.secrets.GAY_SECRETS_SIGNING str(req.query.key)) \(json(_)))
@@ -29,6 +36,19 @@ defn stored(req): ask(hmac-sha256(str(req.query.h) 'hello') \(json(_)))
 defn send(req): ask(fetch(str(req.env.GAY_SECRETS_ECHO '/echo') hash-map('headers' hash-map('authorization' hash-map('bearer' req.secrets.GAY_SECRETS_TOKEN)))) \(json(_)))
 # A bug: the token in the body, where app.yaml doesn't let it go.
 defn leak(req): ask(fetch(str(req.env.GAY_SECRETS_ECHO '/echo') hash-map('method' 'post' 'body' hash-map('t' req.secrets.GAY_SECRETS_TOKEN))) \(json(_)))
+# An opaque secret (GAY_SECRETS_HOOK): whatever the app turns it into, it is no handle.
+defn o-seen(req): json(hash-map('secrets' req.secrets 'text' str(req.secrets.GAY_SECRETS_HOOK) 'set' boolean(req.secrets.GAY_SECRETS_HOOK)))
+defn o-mac(req): ask(hmac-sha256(req.secrets.GAY_SECRETS_HOOK 'hello') \(text(_)))
+# It goes in a URL as one of the URL's parts.
+defn o-hook(req): ask(fetch(vector(req.env.GAY_SECRETS_ECHO '/hook/' req.secrets.GAY_SECRETS_HOOK '?wait=true')) \(json(_)))
+# Stored, it would come back as text: the ask fails.
+defn o-keep(req): ask(kv-put('hook' req.secrets.GAY_SECRETS_HOOK) \(json(_)))
+# Text made from another secret's handle stands for nothing.
+defn o-forge(req): ask(hmac-sha256(replace(req.secrets.GAY_SECRETS_SIGNING 'SIGNING' 'HOOK') 'hello') \(json(_)))
+# An ask whose error quotes it.
+defn o-quote(req): ask(hash-map('fetch' hash-map('url' 'https://nowhere.invalid/' 'http' req.secrets.GAY_SECRETS_HOOK)) \(json(_)))
+# A reply shows nil for it; its later asks still hold it.
+defn o-later(req): later(json(hash-map('hook' req.secrets.GAY_SECRETS_HOOK)) fetch(vector(req.env.GAY_SECRETS_ECHO '/later/' req.secrets.GAY_SECRETS_HOOK)))
 "#;
 
 fn scratch(name: &str, yaml: &str) -> PathBuf {
@@ -142,6 +162,9 @@ fn a_handle_is_no_password() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The first line of each request an [`echo`] got.
+static GOT: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
 /// A server that answers every request with the request it got, as text.
 fn echo() -> std::net::SocketAddr {
     let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -162,6 +185,7 @@ fn echo() -> std::net::SocketAddr {
                 }
             }
             let body = String::from_utf8_lossy(&got).into_owned();
+            GOT.lock().unwrap().push(body.lines().next().unwrap_or_default().to_string());
             let _ = c.write_all(format!("HTTP/1.1 200 OK\r\ncontent-type: text/plain\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{body}", body.len()).as_bytes());
         }
     });
@@ -194,5 +218,49 @@ fn a_fetch_sends_the_value_and_the_answer_comes_back_without_it() {
     let out = gay_server::testrun::run(&dir.join("app"), None, false).unwrap();
     assert_eq!(out.passed, 1, "{:?}", out.failed);
     assert!(out.failed.len() == 1 && out.failed[0].1.contains("ask 1: fetch: secret GAY_SECRETS_TOKEN may not go in the body"), "{:?}", out.failed);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// `opaque: true`: the app holds a value that is no text, asks take it where
+/// they take a handle, and no text stands for the secret.
+#[test]
+fn an_opaque_secret_is_no_text() {
+    let at = echo();
+    let yaml = format!("fetch: ['{at}']\nenv: [GAY_SECRETS_ECHO]\nsecrets:\n  GAY_SECRETS_SIGNING:\n  GAY_SECRETS_HOOK: {{hosts: ['{at}'], in: url, opaque: true}}\n");
+    let dir = scratch("opaque", &yaml);
+    std::fs::write(dir.join("secrets/GAY_SECRETS_HOOK"), "hook-value-1234\n").unwrap();
+    std::fs::write(dir.join("secrets/GAY_SECRETS_SIGNING"), "the-signing-key\n").unwrap();
+    std::fs::write(dir.join("secrets/GAY_SECRETS_ECHO"), format!("http://{at}\n")).unwrap();
+    let s = serve(&dir).unwrap();
+    let seen: serde_json::Value = gay_server::load::trusted_json(&get(&s, "/o-seen")).unwrap();
+    assert_eq!((&seen["secrets"]["GAY_SECRETS_HOOK"], &seen["set"]), (&serde_json::Value::Null, &serde_json::json!(true)), "{seen}");
+    assert!(!seen.to_string().contains("gaysecret_GAY_SECRETS_HOOK") && !seen.to_string().contains("hook-value"), "{seen}");
+    assert_eq!(get(&s, "/o-mac"), mac_of("hook-value-1234"));
+    // The echo got the value in the URL; the app got the name in its place.
+    let sent = get(&s, "/o-hook");
+    assert!(sent.contains("GET /hook/[secret GAY_SECRETS_HOOK]?wait=true") && !sent.contains("hook-value"), "{sent}");
+    let keep = get(&s, "/o-keep");
+    assert!(keep.contains("kv: secret GAY_SECRETS_HOOK is opaque") && !keep.contains("gaysecret_"), "{keep}");
+    let forged = get(&s, "/o-forge");
+    assert!(forged.contains("secret GAY_SECRETS_HOOK is opaque: only the value in req.secrets stands for it"), "{forged}");
+    let quote = get(&s, "/o-quote");
+    assert!(quote.contains("\"ok\":false") && !quote.contains("gaysecret_") && !quote.contains("hook-value"), "{quote}");
+    assert_eq!(get(&s, "/o-later"), "{\"hook\":null}");
+    let until = Instant::now() + Duration::from_secs(5);
+    while !GOT.lock().unwrap().iter().any(|l| l.starts_with("GET /later/hook-value-1234 ")) {
+        assert!(Instant::now() < until, "the later fetch never came: {:?}", GOT.lock().unwrap());
+        std::thread::sleep(Duration::from_millis(20));
+    }
+
+    // A test file writes the opaque handle with its own nonce.
+    std::fs::write(
+        dir.join("app/test/opaque.yaml"),
+        "- name: hook\n  env: {GAY_SECRETS_ECHO: 'http://HOSTPORT'}\n  secrets: {GAY_SECRETS_HOOK: made-up-hook}\n  request: {path: /o-hook}\n  \
+           answers:\n  - ask: {fetch: {url: ['http://HOSTPORT', /hook/, gaysecret_GAY_SECRETS_HOOK_11111111111111111111111111111111_, '?wait=true']}}\n    answer: {ok: true}\n  reply: {json: {ok: true}}\n"
+            .replace("HOSTPORT", &at.to_string()),
+    )
+    .unwrap();
+    let out = gay_server::testrun::run(&dir.join("app"), None, false).unwrap();
+    assert_eq!((out.passed, out.failed.len()), (1, 0), "{:?}", out.failed);
     let _ = std::fs::remove_dir_all(&dir);
 }
