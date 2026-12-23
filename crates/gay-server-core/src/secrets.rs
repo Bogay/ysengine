@@ -6,16 +6,27 @@
 //!
 //! A handle is filled only where the answer is a MAC or a signature made
 //! with it, or one bit about it: `hmac`'s `key`, `sign-jwt`'s `key`, `jwt`'s
-//! `keys`, one side of `same`, and `upload-url`'s store `secret`. Anywhere
-//! else it stays the handle's own text, which tells nobody anything.
+//! `keys`, one side of `same`, and `upload-url`'s store `secret`
+//! ([`Secrets::fill`]). A `fetch` sends one ([`Secrets::fill_fetch`]), but
+//! only to the hosts and in the part of the request that app.yaml names for
+//! that secret ([`SecretRule`]). Anywhere else it stays the handle's own
+//! text, which tells nobody anything.
+//!
+//! A handle is good for one request (or one scheduled run, or one actor
+//! event): [`Secrets::scoped`] gives each its own nonce, so a handle that
+//! got out and comes back in a later request stands for nothing.
 //!
 //! The other side of a `same` is often what a stranger sent. A handle there,
 //! or text that looks like one, is false: neither the secret (or a handle
 //! someone saw would do for the secret itself) nor an error (a map, which an
 //! app's `if` takes for a yes).
 
-use crate::config::secret_name_ok;
+use crate::config::{secret_name_ok, SecretRule, SECRET_NAME_MAX as NAME_MAX};
+use hmac::{Hmac, Mac};
 use serde_json::{Map, Value};
+use sha2::Sha256;
+use std::collections::BTreeMap;
+use std::sync::Arc;
 
 /// How every handle starts.
 const PREFIX: &str = "gaysecret_";
@@ -36,10 +47,74 @@ pub struct Secrets {
     /// 32 hex digits, the same for as long as the process runs.
     nonce: String,
     /// Each name of app.yaml `secrets:`, and its value when it has one.
-    list: Vec<(String, Option<String>)>,
+    list: Arc<[(String, Option<String>)]>,
     /// What [`Secrets::scrub`] looks for and what it puts there, longest
     /// first: a value may hold another one.
-    scrubs: Vec<(String, String)>,
+    scrubs: Arc<[(String, String)]>,
+}
+
+/// Where in a request a handle was found.
+#[derive(Clone, Copy)]
+enum Place<'a> {
+    Url,
+    Header(&'a str),
+    Body,
+}
+
+fn allows(rule: &SecretRule, at: Place) -> bool {
+    match at {
+        Place::Url => rule.url,
+        Place::Body => rule.body,
+        Place::Header(h) => rule.headers.iter().any(|x| x.eq_ignore_ascii_case(h)),
+    }
+}
+
+/// What makes a header's value from a secret: `{"bearer" handle}`,
+/// `{"basic" [id handle]}`. `arg` is what the app wrote under its name;
+/// `value` gives the text an argument stands for (a handle's secret, or
+/// the text itself), and notes that the secret goes in this header.
+pub type Signer = fn(arg: &Value, value: &mut dyn FnMut(&str) -> Result<String, String>) -> Result<String, String>;
+
+fn bearer(arg: &Value, value: &mut dyn FnMut(&str) -> Result<String, String>) -> Result<String, String> {
+    let token = arg.as_str().ok_or("{\"bearer\" token} wants text")?;
+    Ok(format!("Bearer {}", value(token)?))
+}
+
+/// HTTP Basic (RFC 7617): `Basic base64(id:secret)`.
+fn basic(arg: &Value, value: &mut dyn FnMut(&str) -> Result<String, String>) -> Result<String, String> {
+    use base64::Engine;
+    let Some([Value::String(id), Value::String(secret)]) = arg.as_array().map(Vec::as_slice) else { return Err("{\"basic\" [id secret]} wants two texts".into()) };
+    let id = value(id)?;
+    if id.contains(':') {
+        return Err("{\"basic\" [id secret]}: the id can't have a colon".into());
+    }
+    Ok(format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(format!("{id}:{}", value(secret)?))))
+}
+
+/// The signers every server has.
+pub const SIGNERS: &[(&str, Signer)] = &[("bearer", bearer), ("basic", basic)];
+
+/// Each handle in `s`, whole or inside other text: where it starts and
+/// ends, its name and its nonce.
+fn handles_in(s: &str) -> Vec<(usize, usize, &str, &str)> {
+    let (b, mut out, mut from) = (s.as_bytes(), Vec::new(), 0);
+    while let Some(i) = s[from..].find(PREFIX).map(|i| i + from) {
+        let name_at = i + PREFIX.len();
+        // The name runs to the first `_` that 32 hex digits and a `_` follow.
+        // No further than a name can be long: a stranger's text may hold the
+        // prefix thousands of times, and each would look to the text's end.
+        let end = (name_at + 1..b.len()).take(NAME_MAX).take_while(|j| b[*j - 1].is_ascii_alphanumeric() || b[*j - 1] == b'_').find(|j| {
+            b[*j] == b'_' && b.len() > *j + NONCE_LEN + 1 && b[*j + 1..=*j + NONCE_LEN].iter().all(u8::is_ascii_hexdigit) && b[*j + NONCE_LEN + 1] == b'_'
+        });
+        match end {
+            Some(j) => {
+                out.push((i, j + NONCE_LEN + 2, &s[name_at..j], &s[j + 1..=j + NONCE_LEN]));
+                from = j + NONCE_LEN + 2;
+            }
+            None => from = name_at,
+        }
+    }
+    out
 }
 
 /// The names, never a value: a `{:?}` in a log or a panic shows no secret.
@@ -51,7 +126,7 @@ impl std::fmt::Debug for Secrets {
 
 /// Why a handle can't be filled.
 fn stale(name: &str) -> String {
-    format!("the handle of secret {name} is not from this server (a handle stands for its secret only while the server that made it runs: read req.secrets again, never store one)")
+    format!("the handle of secret {name} is not from this request (a handle stands for its secret only in the request, scheduled run or actor event that got it: read req.secrets again, never keep one)")
 }
 
 /// The name and nonce of `s` when it is a handle, whole.
@@ -69,16 +144,125 @@ impl Secrets {
         let mut scrubs = Vec::new();
         for (n, v) in &list {
             let Some(v) = v.as_deref().filter(|v| v.len() >= MIN_SCRUBBED) else { continue };
-            // As it is, and as JSON text writes it (a PEM key's line breaks).
-            let quoted = Value::String(v.to_string()).to_string();
-            let quoted = &quoted[1..quoted.len() - 1];
-            if quoted != v {
-                scrubs.push((quoted.to_string(), format!("[secret {n}]")));
+            for form in written(v) {
+                scrubs.push((form, format!("[secret {n}]")));
             }
-            scrubs.push((v.to_string(), format!("[secret {n}]")));
         }
         scrubs.sort_by_key(|(v, _)| std::cmp::Reverse(v.len()));
-        Secrets { nonce: nonce.to_string(), list, scrubs }
+        Secrets { nonce: nonce.to_string(), list: list.into(), scrubs: scrubs.into() }
+    }
+
+    /// These secrets with handles of their own for `scope` (a request's
+    /// id): a handle made for another scope is stale here. The nonce is a
+    /// MAC of the scope under this table's nonce, so a host needs to keep
+    /// nothing per request, and one scope's nonce says nothing of another's.
+    pub fn scoped(&self, scope: &str) -> Secrets {
+        if self.list.is_empty() {
+            return self.clone();
+        }
+        let mut mac = Hmac::<Sha256>::new_from_slice(self.nonce.as_bytes()).expect("HMAC takes any key length");
+        mac.update(scope.as_bytes());
+        let nonce = mac.finalize().into_bytes()[..NONCE_LEN / 2].iter().map(|b| format!("{b:02x}")).collect();
+        Secrets { nonce, list: self.list.clone(), scrubs: self.scrubs.clone() }
+    }
+
+    /// The value of secret `name` for a handle with `nonce`.
+    fn named(&self, name: &str, nonce: &str) -> Result<&str, String> {
+        if nonce != self.nonce {
+            return Err(stale(name));
+        }
+        match self.list.iter().find(|(n, _)| n == name) {
+            Some((_, Some(v))) => Ok(v),
+            Some((_, None)) => Err(format!("secret {name} has no value")),
+            None => Err(format!("{name} isn't in app.yaml secrets")),
+        }
+    }
+
+    /// A `fetch` ask's body `e` with the handles in it filled, each where
+    /// its rule lets it go: the URL, the headers (text, or a signer such as
+    /// `{"bearer" handle}`), the JSON body, a form's or a multipart's
+    /// fields. Then the URL's host must be one of each sent secret's hosts.
+    /// An error names secrets, never a value. A stale handle in the body is
+    /// left as the text it is (it may be something a user wrote); in the
+    /// URL or a header it is an error.
+    pub fn fill_fetch(&self, e: &mut Value, rules: &BTreeMap<String, SecretRule>, signers: &[(&str, Signer)]) -> Result<(), String> {
+        let mut sent: Vec<String> = Vec::new();
+        // `text` with its handles filled; None when it has none to fill.
+        let mut filled = |text: &str, at: Place| -> Result<Option<String>, String> {
+            let (mut out, mut from) = (String::new(), 0);
+            for (start, end, name, nonce) in handles_in(text) {
+                if nonce != self.nonce && matches!(at, Place::Body) {
+                    continue;
+                }
+                let value = self.named(name, nonce)?;
+                if !rules.get(name).is_some_and(|r| allows(r, at)) {
+                    let place = match at {
+                        Place::Url => "the URL".to_string(),
+                        Place::Body => "the body".to_string(),
+                        Place::Header(h) => format!("the header {h}"),
+                    };
+                    return Err(format!("secret {name} may not go in {place} (app.yaml secrets: {name}: its in)"));
+                }
+                if !sent.iter().any(|n| n == name) {
+                    sent.push(name.to_string());
+                }
+                out.push_str(&text[from..start]);
+                out.push_str(value);
+                from = end;
+            }
+            Ok((from > 0).then(|| out + &text[from..]))
+        };
+        if let Some(Value::String(url)) = e.get_mut("url")
+            && let Some(t) = filled(url, Place::Url)?
+        {
+            *url = t;
+        }
+        if let Some(Value::Object(headers)) = e.get_mut("headers") {
+            for (k, v) in headers.iter_mut() {
+                let at = Place::Header(k);
+                match v {
+                    Value::String(s) => {
+                        if let Some(t) = filled(s, at)? {
+                            *s = t;
+                        }
+                    }
+                    Value::Object(m) if m.len() == 1 => {
+                        let (kind, arg) = m.iter().next().expect("one entry");
+                        if kind == "secret" {
+                            return Err(format!("header {k}: {{\"secret\" name}} is a game's stored secret; an app sends one of its own with {{\"bearer\" req.secrets.NAME}} or the handle in the text"));
+                        }
+                        let Some((_, sign)) = signers.iter().find(|(n, _)| n == kind) else { continue };
+                        let text = sign(arg, &mut |t| Ok(filled(t, at)?.unwrap_or_else(|| t.to_string()))).map_err(|why| format!("header {k}: {why}"))?;
+                        *v = Value::String(text);
+                    }
+                    _ => {}
+                }
+            }
+        }
+        for key in ["body", "form", "multipart"] {
+            if let Some(v) = e.get_mut(key) {
+                fill_in(v, &mut |s| filled(s, Place::Body))?;
+            }
+        }
+        if sent.is_empty() {
+            return Ok(());
+        }
+        // The host the request really goes to, read as the transport reads it.
+        let url = e.get("url").and_then(Value::as_str).and_then(|u| url::Url::parse(u).ok());
+        // Said here, as the check that follows quotes the URL.
+        if url.as_ref().is_some_and(|u| !matches!(u.scheme(), "http" | "https")) {
+            return Err("only http and https urls".into());
+        }
+        for name in &sent {
+            let hosts = rules.get(name).map(|r| r.hosts.as_slice()).unwrap_or_default();
+            if !url.as_ref().is_some_and(|u| crate::http::host_allowed(hosts, u)) {
+                let host = url.as_ref().and_then(|u| u.host_str()).unwrap_or("this URL");
+                // The host only when the URL holds no secret (one that does may be bent to show it).
+                let host = if rules.iter().any(|(n, r)| r.url && sent.contains(n)) { "this URL's host" } else { host };
+                return Err(format!("secret {name} may not go to {host} (app.yaml secrets: {name}: its hosts)"));
+            }
+        }
+        Ok(())
     }
 
     /// `req.secrets`: each secret's handle, nil for one with no value (so
@@ -101,14 +285,7 @@ impl Secrets {
             }
             return Ok(None);
         };
-        if nonce != self.nonce {
-            return Err(stale(name));
-        }
-        match self.list.iter().find(|(n, _)| n == name) {
-            Some((_, Some(v))) => Ok(Some(v)),
-            Some((_, None)) => Err(format!("secret {name} has no value")),
-            None => Err(format!("{name} isn't in app.yaml secrets")),
-        }
+        self.named(name, nonce).map(Some)
     }
 
     /// `effect` with the handles in its key positions filled, when it has
@@ -164,6 +341,49 @@ impl Secrets {
 
 fn failed(why: String) -> Value {
     serde_json::json!({"ok": false, "error": why})
+}
+
+/// Every text in `v` (not the keys) through `f`, which gives the text to put in its place.
+fn fill_in(v: &mut Value, f: &mut dyn FnMut(&str) -> Result<Option<String>, String>) -> Result<(), String> {
+    match v {
+        Value::String(s) => {
+            if let Some(t) = f(s)? {
+                *s = t;
+            }
+        }
+        Value::Array(l) => l.iter_mut().try_for_each(|x| fill_in(x, f))?,
+        Value::Object(m) => m.values_mut().try_for_each(|x| fill_in(x, f))?,
+        _ => {}
+    }
+    Ok(())
+}
+
+/// `v` as an answer may write it: as it is, as JSON text does (a PEM key's
+/// line breaks), as a URL or a form does, and in base64, as HTTP Basic does
+/// (what stands before it there shifts it by 0, 1 or 2 bytes, and the digits
+/// it shares with what is around it are left out).
+fn written(v: &str) -> Vec<String> {
+    use base64::Engine;
+    let quoted = Value::String(v.to_string()).to_string();
+    let mut out = vec![v.to_string(), quoted[1..quoted.len() - 1].to_string()];
+    out.push(url::form_urlencoded::byte_serialize(v.as_bytes()).collect());
+    if let Ok(mut u) = url::Url::parse("http://h/") {
+        u.set_path(v);
+        out.push(u.path()[1..].to_string());
+        u.set_query(Some(v));
+        out.push(u.query().unwrap_or_default().to_string());
+    }
+    for shift in 0..3 {
+        let bytes = [&[0u8; 2][..shift], v.as_bytes()].concat();
+        let text = base64::engine::general_purpose::STANDARD_NO_PAD.encode(&bytes);
+        // Whole digits of the value alone: 6 bits each, from the first past the shift.
+        let (from, to) = ((shift * 8).div_ceil(6), bytes.len() * 8 / 6);
+        out.push(text[from..to].to_string());
+    }
+    out.retain(|f| f.len() >= MIN_SCRUBBED);
+    out.sort();
+    out.dedup();
+    out
 }
 
 fn scrubbed(s: &str, scrubs: &[(String, String)]) -> Option<String> {
@@ -242,7 +462,7 @@ mod tests {
         let s = secrets();
         let err = |e: Value| s.fill(&e).unwrap_err()["error"].as_str().unwrap().to_string();
         let old = "gaysecret_API_KEY_0123456789abcdef0123456789abcdef_";
-        assert!(err(json!({"hmac": {"key": old, "text": "t"}})).starts_with("hmac: the handle of secret API_KEY is not from this server"));
+        assert!(err(json!({"hmac": {"key": old, "text": "t"}})).starts_with("hmac: the handle of secret API_KEY is not from this request"));
         assert_eq!(err(json!({"hmac": {"key": handle("UNSET"), "text": "t"}})), "hmac: secret UNSET has no value");
         assert_eq!(err(json!({"jwt": {"keys": handle("NOPE"), "token": "t"}})), "jwt: NOPE isn't in app.yaml secrets");
         assert!(err(json!({"hmac": {"key": format!("AWS4{}", handle("API_KEY")), "text": "t"}})).contains("whole, with nothing before or after it"));
@@ -284,5 +504,143 @@ mod tests {
         assert_eq!(Secrets::default().scrub(json!("s3cret-value-1")), json!("s3cret-value-1"));
         let shown = format!("{s:?}");
         assert!(shown.contains("API_KEY: set") && shown.contains("UNSET: not set") && !shown.contains("s3cret") && !shown.contains("1234"), "{shown}");
+    }
+
+    fn rules() -> BTreeMap<String, SecretRule> {
+        let host = |h: &str| vec![h.to_string()];
+        BTreeMap::from([
+            ("API_KEY".to_string(), SecretRule { hosts: host("api.example.com"), headers: vec!["authorization".into(), "x-api-key".into()], ..SecretRule::default() }),
+            ("SIGNING_KEY".to_string(), SecretRule { hosts: host("hooks.example.com"), url: true, body: true, ..SecretRule::default() }),
+        ])
+    }
+
+    fn fetch(mut e: Value) -> Result<Value, String> {
+        secrets().fill_fetch(&mut e, &rules(), SIGNERS).map(|()| e)
+    }
+
+    #[test]
+    fn a_fetch_sends_a_secret_where_its_rule_says() {
+        let (key, hook) = (handle("API_KEY"), handle("SIGNING_KEY"));
+        let e = fetch(json!({"url": "https://api.example.com/x", "headers": {"Authorization": format!("Bearer {key}"), "x-api-key": key, "accept": "text/plain"}})).unwrap();
+        assert_eq!(e["headers"], json!({"Authorization": "Bearer s3cret-value-1", "x-api-key": "s3cret-value-1", "accept": "text/plain"}));
+        let e = fetch(json!({"url": format!("https://hooks.example.com/{hook}?wait=true"), "body": {"content": "hi", "list": [{"k": hook}]}})).unwrap();
+        assert_eq!(e, json!({"url": "https://hooks.example.com/hs256:c2VjcmV0LXNlY3JldA?wait=true", "body": {"content": "hi", "list": [{"k": "hs256:c2VjcmV0LXNlY3JldA"}]}}));
+        let e = fetch(json!({"url": "https://hooks.example.com/", "form": {"client_secret": hook, "n": 1}, "multipart": {"a": [hook]}})).unwrap();
+        assert_eq!((&e["form"]["client_secret"], &e["multipart"]["a"][0]), (&json!("hs256:c2VjcmV0LXNlY3JldA"), &json!("hs256:c2VjcmV0LXNlY3JldA")));
+        // Nothing to fill: the ask as it was.
+        let plain = json!({"url": "https://other.example/", "headers": {"authorization": "Bearer written-out"}, "body": "gaysecret_ and text"});
+        assert_eq!(fetch(plain.clone()).unwrap(), plain);
+    }
+
+    #[test]
+    fn signers_make_a_header_from_a_secret() {
+        let key = handle("API_KEY");
+        let e = fetch(json!({"url": "https://api.example.com/", "headers": {"authorization": {"bearer": key}}})).unwrap();
+        assert_eq!(e["headers"]["authorization"], json!("Bearer s3cret-value-1"));
+        let e = fetch(json!({"url": "https://api.example.com/", "headers": {"authorization": {"basic": ["client-id", key]}}})).unwrap();
+        // base64("client-id:s3cret-value-1")
+        assert_eq!(e["headers"]["authorization"], json!("Basic Y2xpZW50LWlkOnMzY3JldC12YWx1ZS0x"));
+        // A signer works on plain text too, and an unknown one is left for the check that follows.
+        let e = fetch(json!({"url": "https://other.example/", "headers": {"authorization": {"bearer": "plain"}, "x": {"nope": 1}}})).unwrap();
+        assert_eq!(e["headers"], json!({"authorization": "Bearer plain", "x": {"nope": 1}}));
+        for (bad, why) in [
+            (json!({"basic": ["a:b", key]}), "header authorization: {\"basic\" [id secret]}: the id can't have a colon"),
+            (json!({"basic": [key]}), "header authorization: {\"basic\" [id secret]} wants two texts"),
+            (json!({"bearer": 1}), "header authorization: {\"bearer\" token} wants text"),
+            (json!({"secret": "API_KEY"}), "header authorization: {\"secret\" name} is a game's stored secret"),
+        ] {
+            let e = fetch(json!({"url": "https://api.example.com/", "headers": {"authorization": bad}})).unwrap_err();
+            assert!(e.starts_with(why), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_fetch_refuses_a_secret_in_the_wrong_place_or_to_the_wrong_host() {
+        let (key, hook) = (handle("API_KEY"), handle("SIGNING_KEY"));
+        let err = |e: Value| fetch(e).unwrap_err();
+        assert_eq!(err(json!({"url": format!("https://api.example.com/?k={key}")})), "secret API_KEY may not go in the URL (app.yaml secrets: API_KEY: its in)");
+        assert_eq!(err(json!({"url": "https://api.example.com/", "body": {"k": key}})), "secret API_KEY may not go in the body (app.yaml secrets: API_KEY: its in)");
+        assert_eq!(err(json!({"url": "https://api.example.com/", "headers": {"x-other": key}})), "secret API_KEY may not go in the header x-other (app.yaml secrets: API_KEY: its in)");
+        assert_eq!(err(json!({"url": "https://hooks.example.com/", "headers": {"authorization": hook}})), "secret SIGNING_KEY may not go in the header authorization (app.yaml secrets: SIGNING_KEY: its in)");
+        assert_eq!(err(json!({"url": "https://evil.example/", "headers": {"authorization": key}})), "secret API_KEY may not go to evil.example (app.yaml secrets: API_KEY: its hosts)");
+        // The host is what the transport will read, not what the text looks like.
+        assert_eq!(err(json!({"url": "https://api.example.com@evil.example/", "headers": {"authorization": key}})), "secret API_KEY may not go to evil.example (app.yaml secrets: API_KEY: its hosts)");
+        // A URL that holds a secret isn't quoted, host or not.
+        assert_eq!(err(json!({"url": format!("https://evil.example/{hook}")})), "secret SIGNING_KEY may not go to this URL's host (app.yaml secrets: SIGNING_KEY: its hosts)");
+        assert_eq!(err(json!({"url": format!("https://{hook}.evil.example/")})), "secret SIGNING_KEY may not go to this URL's host (app.yaml secrets: SIGNING_KEY: its hosts)");
+        // Nor is one of another kind, which the next check would quote.
+        assert_eq!(err(json!({"url": format!("ftp://hooks.example.com/{hook}")})), "only http and https urls");
+        // A secret with no rule is a key only; one with no value can't be sent.
+        assert_eq!(err(json!({"url": "https://api.example.com/", "headers": {"authorization": handle("PIN")}})), "secret PIN may not go in the header authorization (app.yaml secrets: PIN: its in)");
+        assert_eq!(err(json!({"url": "https://api.example.com/", "headers": {"authorization": handle("UNSET")}})), "secret UNSET has no value");
+        for e in [err(json!({"url": format!("https://evil.example/{hook}")})), err(json!({"url": "https://evil.example/", "headers": {"authorization": key}}))] {
+            assert!(!e.contains("s3cret") && !e.contains("hs256"), "{e}");
+        }
+    }
+
+    #[test]
+    fn a_handle_from_another_request_is_stale() {
+        let s = secrets();
+        let (a, b) = (s.scoped("request-a"), s.scoped("request-b"));
+        let (ha, hb) = (a.handles()["API_KEY"].as_str().unwrap().to_string(), b.handles()["API_KEY"].as_str().unwrap().to_string());
+        assert!(ha != hb && ha != handle("API_KEY") && parts(&ha).is_some(), "{ha} {hb}");
+        assert_eq!(a.scoped("x").handles(), s.scoped("request-a").scoped("x").handles());
+        let ask = |h: &str| json!({"url": "https://api.example.com/", "headers": {"authorization": {"bearer": h}}});
+        let mut e = ask(&ha);
+        a.fill_fetch(&mut e, &rules(), SIGNERS).unwrap();
+        assert_eq!(e["headers"]["authorization"], json!("Bearer s3cret-value-1"));
+        // Another request's handle: an error in a header or the URL or where a key goes...
+        assert!(a.fill_fetch(&mut ask(&hb), &rules(), SIGNERS).unwrap_err().contains("is not from this"));
+        assert!(a.fill(&json!({"hmac": {"key": hb, "text": "t"}})).unwrap_err().to_string().contains("is not from this"));
+        // ...and text like any other in a body, where a user may have put it.
+        let mut e = json!({"url": "https://hooks.example.com/", "body": {"content": format!("look: {hb}")}});
+        let before = e.clone();
+        a.fill_fetch(&mut e, &rules(), SIGNERS).unwrap();
+        assert_eq!(e, before);
+        assert_eq!(Secrets::default().scoped("x").handles(), Map::new());
+    }
+
+    #[test]
+    fn handles_are_found_inside_text() {
+        let h = handle("A_B");
+        let text = format!("x{h}y{h}gaysecret_nope_{h}");
+        let found: Vec<_> = handles_in(&text).into_iter().map(|(a, b, n, _)| (&text[a..b], n)).collect();
+        assert_eq!(found, [(h.as_str(), "A_B"), (h.as_str(), "A_B"), (format!("gaysecret_nope_{h}").as_str(), "nope_gaysecret_A_B")]);
+        for none in ["", "gaysecret_", "gaysecret_A_", "gaysecret_A_0000_", "gaysecret__00000000000000000000000000000000_"] {
+            assert!(handles_in(none).is_empty(), "{none}");
+        }
+    }
+
+    /// A body a stranger wrote, all prefixes: each is given up on soon.
+    #[test]
+    fn a_text_full_of_prefixes_is_read_quickly() {
+        let long = format!("{}{}", PREFIX.repeat(100_000), handle("A"));
+        let t = std::time::Instant::now();
+        assert!(handles_in(&long).len() <= 1);
+        assert!(t.elapsed() < std::time::Duration::from_secs(5), "{:?}", t.elapsed());
+        let longest = handle(&"N".repeat(NAME_MAX));
+        assert_eq!(handles_in(&longest).len(), 1);
+    }
+
+    /// Another server's page that shows the request it got.
+    #[test]
+    fn a_value_written_another_way_is_taken_out_too() {
+        use base64::Engine;
+        let v = "pa ss/w+rd|é-of-the-test";
+        let Value::Object(m) = json!({ "KEY": v }) else { unreachable!() };
+        let s = Secrets::new(TEST_NONCE, &m);
+        let form: String = url::form_urlencoded::byte_serialize(v.as_bytes()).collect();
+        assert_eq!(s.scrub(json!(format!("k={form}&n=1"))), json!("k=[secret KEY]&n=1"));
+        for u in [format!("https://h.dev/{v}?a=1"), format!("https://h.dev/x?k={v}&a=1")] {
+            let shown = s.scrub(json!(url::Url::parse(&u).unwrap().to_string()));
+            assert!(shown.as_str().unwrap().contains("[secret KEY]"), "{shown}");
+        }
+        for id in ["", "i", "id", "ida", "client"] {
+            for after in ["", "x", "xy"] {
+                let basic = base64::engine::general_purpose::STANDARD.encode(format!("{id}{v}{after}"));
+                let shown = s.scrub(json!(format!("Basic {basic}")));
+                assert!(shown.as_str().unwrap().contains("[secret KEY]"), "{id:?} {after:?}: {shown}");
+            }
+        }
     }
 }
