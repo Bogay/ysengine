@@ -28,6 +28,17 @@ impl App {
                     extra
                 }
                 crate::remote::Ask::Shot(width) => self.remote_shot(width),
+                crate::remote::Ask::Restart => {
+                    let mut extra = serde_json::Map::new();
+                    if self.net.is_some() || self.lobby.is_some() {
+                        extra.insert("problem".into(), json!("restart: not in an online game"));
+                    } else {
+                        self.game.start();
+                        self.restarted();
+                        self.dirty = true;
+                    }
+                    extra
+                }
                 crate::remote::Ask::Step(n) => {
                     for _ in 0..n {
                         if self.closing || self.game.error.is_some() || self.game.debug_paused() {

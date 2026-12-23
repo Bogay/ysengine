@@ -217,6 +217,7 @@ defn main(game):
 | `remote-pause()`, `remote-play()` | Stops the game's own updates, and lets them go on. |
 | `remote-step(n)`, `remote-step(n input)` | Runs `n` updates on `input` in place of the device's own: the first update gets it, the rest hold its keys and mouse buttons down. Without one, nothing is pressed. |
 | `remote-inputs(inputs)` | Runs one update on each input of a list, as the lines of a recording. |
+| `remote-restart()`, `remote-restart(seed)` | Starts the game again (its `init`), from `seed` when one is given. Not in an online game. |
 | `remote-state()`, `remote-set-state(state)` | The reply's `"state"` is the game's state; `remote-set-state` replaces it. |
 | `remote-shot()`, `remote-shot(width)` | The reply's `"shot"` is `{"png" base64 "size" [w h] "tick"}`, 640 pixels wide unless `width` says. |
 | `remote-status()` | The listener as it is now, as `remote-listen` answered it. |

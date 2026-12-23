@@ -326,3 +326,46 @@ The exit code is 1 when a problem was found, as without `--json`.
   and gets a warning when it does so later: those games do not run.
 - A game that reads `input.music` gets no music position while fuzzed, so its replay in a
   window may differ.
+
+## In a browser
+
+`gay test <dir> --web` checks the game's browser build in a real browser against the desktop
+engine. It serves the build, opens it in Chrome, plays a recording there and on the desktop, and
+compares the two states:
+
+```bash
+gay test examples/games/tumble --web                      # the game's demo.jsonl
+gay test examples/games/pong --web --ticks 300 --seed 7   # 300 updates with nothing pressed
+gay test examples/games/tumble --web --renderer webgpu --out out/tumble-gpu
+```
+
+```text
+Gl, ready in 2.16 s, 300 updates at 1.27 ms each, to tick 300
+pictures out/web-test/tumble/web.png and out/web-test/tumble/desktop.png, states ...
+ok    the browser ends in the desktop's state
+```
+
+It fails (status 1) when the states differ, saying where (`the state differs at /ball/x`), when
+the page logs an error or the game stops with one. A file the page asked for and did not get is
+printed as a note. Numbers are compared by value, so the page's `1` is the desktop's `1.0`.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--input FILE` | the game's `demo.jsonl` | The [recording](#input-recordings-run---record-shot---input) both sides play, from its seed. |
+| `--ticks N` | 120 | Without a recording: this many updates with nothing pressed. |
+| `--seed N` | 1 | Without a recording: the seed both sides start from. |
+| `--renderer NAME` | the page's choice | `webgl` or `webgpu`. The page then draws off screen, as a browser without a window needs for WebGPU. |
+| `--out DIR` | `out/web-test/<game>` | Where the pictures (`web.png`, `desktop.png`) and the states (`web.json`, `desktop.json`) go. |
+
+It needs what the [webdriver](plugins/webdriver.md#using-it) package needs: Chrome, the
+`chromedriver` of its version, and `CHROMEDRIVER`, `CHROME` and `CHROME_ARGS` when they are not
+where the driver looks. The build is the one `gay bundle --web` makes, so the browser's wasm
+packages must be there (`scripts/build-web.sh`, or a release's). The test is a
+[`gay script`](scripts.md#playing-a-game-from-a-script) built into the engine
+(`crates/gay/src/tools/web-test.ys`): the page links back to it, and the inputs, the state and
+the picture go over that link.
+
+- A recording that starts from save slots is played without them.
+- The two pictures are saved and not compared.
+- The game's `tests/*.ys` don't run in the browser: they call `update` and `view` on the same
+  runtime, and `gay test <dir>` runs them.

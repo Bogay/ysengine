@@ -157,7 +157,7 @@ fn main() -> Result<()> {
     // A bundle made by `gay bundle` starts its game with no arguments.
     if cli_args().len() == 1
         && let Some(dir) = bundle::bundled_game() {
-        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![], sandboxed: false, allow: Default::default(), remote: None };
+        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, web: false, renderer: None, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![], sandboxed: false, allow: Default::default(), remote: None };
         game::set_player_locales(game::system_locales());
         return run_window(a, true).inspect_err(|e| {
             if let Some(p) = gay_desktop::crash::log_error(e) {
@@ -220,6 +220,12 @@ fn main() -> Result<()> {
             let name = args.filter.clone().context("vfx-strip needs a particle system name: gay vfx-strip <game-dir> <name> --out FILE.png")?;
             let out = args.out.clone().context("vfx-strip needs --out FILE.png")?;
             vfxstrip::run(&args.dir, &name, &out, &args.strip, args.seed, args.vfx_quality)
+        }
+        "test" if args.web => {
+            if !tools::webtest::run(&args)? {
+                std::process::exit(1);
+            }
+            Ok(())
         }
         "test" => {
             let passed = testrun::run(&args.dir, args.filter.as_deref());

@@ -10,3 +10,4 @@ pub(crate) mod movie;
 pub(crate) mod editcmd;
 pub(crate) mod devtools;
 pub(crate) mod fuzz;
+pub(crate) mod webtest;

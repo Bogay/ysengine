@@ -1,0 +1,129 @@
+# The answers gay test --web's script gets (crates/gay/src/tools/webtest.rs runs these).
+- name: the browser ends in the desktop's state
+  args: [games/pong, /bin/gay, '-', 2, 5, out/t, '-']
+  answers:
+  - ask: {file: {op: mkdir, path: out/t}}
+    answer: null
+  - ask: {remote: {op: listen, dir: games/pong, web: true}}
+    answer: {port: 7000, token: tok, urls: ['ws://h:7000/?token=tok'], linked: false, play: 'http://h:7000/tok/?remote=x'}
+  - answer: {ok: false, status: 0, error: connection refused}
+  - answer: {id: 1, pid: 9}
+  - answer: {ok: true, status: 200, body: {value: {ready: true}}}
+  - answer: {ok: true, status: 200, body: {value: {sessionId: abc}}}
+  - answer: null
+  - ask: {fetch: {url: 'http://127.0.0.1:9515/session/abc/url', body: {url: 'http://h:7000/tok/?remote=x&mute'}}}
+    answer: {ok: true, status: 200, body: {value: null}}
+  - ask: {remote: {op: ask, req: {op: pause}}}
+    answer: {tick: 3, config: {tick-rate: 50, width: 320}}
+  - answer: {ok: true, status: 200, body: {value: 1234.5}}
+  - answer: {ok: true, status: 200, body: {value: Gl}}
+  - ask:
+      file:
+        op: write
+        path: out/t/idle.jsonl
+        text: |
+          {"seed":5}
+          {"dt":0.02,"keys":{},"pressed":{},"released":{},"tick":0}
+          {"dt":0.02,"keys":{},"pressed":{},"released":{},"tick":1}
+    answer: null
+  - ask: {file: {op: read, path: out/t/idle.jsonl}}
+    answer: |
+      {"seed":5}
+      {"dt":0.02,"keys":{},"pressed":{},"released":{},"tick":0}
+      {"dt":0.02,"keys":{},"pressed":{},"released":{},"tick":1}
+  - ask: {run: {argv: [/bin/gay, shot, games/pong, --input, out/t/idle.jsonl, --out, out/t/desktop.png, --state, out/t/desktop.json]}}
+    answer: {ok: true, status: 0, out: '', err: ''}
+  - ask: {file: {op: read, path: out/t/desktop.json}}
+    answer: '{"n": 2.0, "at": [1, 2.5], "who": {"name": "ann", "hp": 3}}'
+  - ask: {remote: {op: ask, req: {op: restart, seed: 5}}}
+    answer: {tick: 0}
+  - answer: {ok: true, status: 200, body: {value: 2000}}
+  - ask: {remote: {op: ask, req: {op: step, inputs: [{dt: 0.02, tick: 0, keys: {}, pressed: {}, released: {}}, {dt: 0.02, tick: 1, keys: {}, pressed: {}, released: {}}]}}}
+    answer: {tick: 2}
+  - answer: {ok: true, status: 200, body: {value: 2003}}
+  - ask: {remote: {op: ask, req: {op: state}}}
+    answer: {tick: 2, state: {n: 2, at: [1.0, 2.5], who: {hp: 3, name: ann}}}
+  - ask: {remote: {op: ask, req: {op: shot, width: 320}}}
+    answer: {tick: 2, shot: {png: aGk=, size: [320, 180], tick: 2}}
+  - ask: {file: {op: write, path: out/t/web.png, bytes: aGk=}}
+    answer: null
+  - answer: {ok: true, status: 200, body: {value: [{level: SEVERE, source: network, message: 'plugins.lock - 404'}, {level: INFO, source: console-api, message: hello}]}}
+  - answer: {ok: true, status: 200, body: {value: null}}
+  - answer: null
+  - ask: {remote: {op: close}}
+    answer: null
+  - ask: {file: {op: write, path: out/t/web.json}}
+    answer: null
+  out: |
+    Gl, ready in 1.23 s, 2 updates at 1.5 ms each, to tick 2
+    pictures out/t/web.png and out/t/desktop.png, states out/t/web.json and out/t/desktop.json
+      note plugins.lock - 404
+    ok    the browser ends in the desktop's state
+- name: a state that differs and an error in the console fail it
+  args: [games/pong, /bin/gay, games/pong/demo.jsonl, 2, 5, out/t, webgpu]
+  answers:
+  - answer: null
+  - answer: {port: 7000, token: tok, urls: ['ws://h:7000/?token=tok'], linked: false, play: 'http://h:7000/tok/?remote=x'}
+  - answer: {ok: false, status: 0, error: connection refused}
+  - answer: {id: 1, pid: 9}
+  - answer: {ok: true, status: 200, body: {value: {ready: true}}}
+  - answer: {ok: true, status: 200, body: {value: {sessionId: abc}}}
+  - answer: null
+  - ask: {fetch: {body: {url: 'http://h:7000/tok/?remote=x&mute&offscreen&renderer=webgpu'}}}
+    answer: {ok: true, status: 200, body: {value: null}}
+  - answer: {tick: 3, config: {tick-rate: 50, width: 320}}
+  - answer: {ok: true, status: 200, body: {value: 900}}
+  - answer: {ok: true, status: 200, body: {value: BrowserWebGpu}}
+  - ask: {file: {op: read, path: games/pong/demo.jsonl}}
+    answer: |
+      {"seed": 9}
+      {"dt": 0.02, "tick": 0}
+  - answer: {ok: true, status: 0, out: '', err: ''}
+  - answer: '{"n": 2, "at": [1, 2], "who": {"name": "ann", "hp": 3}}'
+  - ask: {remote: {op: ask, req: {op: restart, seed: 9}}}
+    answer: {tick: 0}
+  - answer: {ok: true, status: 200, body: {value: 2000}}
+  - answer: {tick: 1}
+  - answer: {ok: true, status: 200, body: {value: 2004}}
+  - answer: {tick: 1, state: {n: 3, at: [1], who: {name: bob}}}
+  - answer: {tick: 1, problem: no picture}
+  - answer: {ok: true, status: 200, body: {value: [{level: SEVERE, source: javascript, message: 'Uncaught TypeError: x is undefined'}]}}
+  - answer: {ok: true, status: 200, body: {value: null}}
+  - answer: null
+  - answer: null
+  - answer: null
+  exit: 1
+  out: |
+    BrowserWebGpu, ready in 0.9 s, 1 updates at 4.0 ms each, to tick 1
+    pictures out/t/web.png and out/t/desktop.png, states out/t/web.json and out/t/desktop.json
+      console error Uncaught TypeError: x is undefined
+      the state differs at /at (2 and 1 long)
+      the state differs at /n
+      the state differs at /who/hp
+      the state differs at /who/name
+  err: |
+    FAIL  the browser and the desktop disagree
+- name: a desktop run that fails stops the test
+  args: [games/pong, /bin/gay, games/pong/demo.jsonl, 2, 5, out/t, '-']
+  answers:
+  - answer: null
+  - answer: {port: 7000, token: tok, urls: ['ws://h:7000/?token=tok'], linked: false, play: 'http://h:7000/tok/?remote=x'}
+  - answer: {ok: false, status: 0, error: connection refused}
+  - answer: {id: 1, pid: 9}
+  - answer: {ok: true, status: 200, body: {value: {ready: true}}}
+  - answer: {ok: true, status: 200, body: {value: {sessionId: abc}}}
+  - answer: null
+  - answer: {ok: true, status: 200, body: {value: null}}
+  - answer: {tick: 3, config: {tick-rate: 50, width: 320}}
+  - answer: {ok: true, status: 200, body: {value: 900}}
+  - answer: {ok: true, status: 200, body: {value: Gl}}
+  - answer: '{"seed": 9}'
+  - answer: {ok: false, status: 1, out: '', err: 'main.ys:3: boom'}
+  - ask: {fetch: {url: 'http://127.0.0.1:9515/session/abc', http: delete}}
+    answer: {ok: true, status: 200, body: {value: null}}
+  - ask: {proc: {op: kill, id: 1}}
+    answer: null
+  exit: 1
+  err: |
+    the desktop run failed
+    main.ys:3: boom

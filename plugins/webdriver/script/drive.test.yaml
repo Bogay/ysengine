@@ -1,6 +1,8 @@
 - name: every function
   args: [all]
   answers:
+  - ask: {fetch: {url: 'http://127.0.0.1:4444/status'}}
+    answer: {ok: false, status: 0, error: connection refused}
   - ask: {spawn: {argv: [drv, --port=4444, --silent]}}
     answer: {id: 1, pid: 9}
   - ask: {fetch: {url: 'http://127.0.0.1:4444/status'}}
@@ -77,6 +79,7 @@
 - name: a request the driver refuses closes the browser and stops the script
   args: [some]
   answers:
+  - answer: {ok: false, status: 0, error: connection refused}
   - answer: {id: 1, pid: 9}
   - answer: {ok: true, status: 200, body: {value: {ready: true}}}
   - answer: {ok: true, status: 200, body: {value: {sessionId: abc}}}
@@ -94,6 +97,7 @@
 - name: a driver for another version of the browser
   args: [some]
   answers:
+  - answer: {ok: false, status: 0, error: connection refused}
   - answer: {id: 1, pid: 9}
   - answer: {ok: true, status: 200, body: {value: {ready: true}}}
   - answer: {ok: false, status: 500, body: {value: {error: session not created, message: 'session not created: This version of ChromeDriver only supports Chrome version 147'}}}
@@ -102,3 +106,10 @@
   exit: 1
   err: |
     wd-start failed (session not created: This version of ChromeDriver only supports Chrome version 147)
+- name: a driver left on the port
+  args: [some]
+  answers:
+  - answer: {ok: true, status: 200, body: {value: {ready: true}}}
+  exit: 1
+  err: |
+    wd-start found a driver on port 4444 already (stop it, or give another "port")

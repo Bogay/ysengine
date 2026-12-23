@@ -72,6 +72,10 @@ defn wd-start:
       driver =: get(opts "driver") || get(ENV "CHROMEDRIVER") || "chromedriver"
       log =: get(opts "log")
       argv =: vector(driver "--port=$port" if(log "--log-path=$log" "--silent"))
+      # A driver left on the port would answer in place of the one started here.
+      old =: ask(fetch("http://127.0.0.1:$port/status" hash-map("timeout" 2)))
+      when old.ok:
+        exit: 1 "wd-start found a driver on port $port already (stop it, or give another \"port\")"
       proc =: ask(spawn(argv))
       b =: hash-map("url" "http://127.0.0.1:$port" "proc" proc)
       up =: wd-impl-up(b 100)

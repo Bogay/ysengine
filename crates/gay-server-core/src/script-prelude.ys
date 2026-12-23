@@ -101,6 +101,10 @@ defn remote-step:
   (n input): remote-ask(hash-map("op" "step" "ticks" n "input" input))
 # One update on each input of a list (a recording's lines).
 defn remote-inputs(inputs): remote-ask(hash-map("op" "step" "inputs" inputs))
+# Start the game again, from seed when one is given: the reply.
+defn remote-restart:
+  (): remote-ask(hash-map("op" "restart"))
+  (seed): remote-ask(hash-map("op" "restart" "seed" seed))
 defn remote-state(): remote-ask(hash-map("op" "state"))
 defn remote-set-state(state): remote-ask(hash-map("op" "set-state" "state" state))
 # The game's picture: the reply's "shot" is {"png" base64 "size" [w h] "tick"}.
