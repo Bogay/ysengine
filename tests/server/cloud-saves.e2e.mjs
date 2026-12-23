@@ -3,63 +3,22 @@
 // tokens, link codes, versions and conflicts, limits, sign-out and delete.
 // GAY_SERVER names the binary (target/release/gay-server by default); without
 // it the test says so and passes. cargo xtask check runs it.
-import { spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { skip } from '../../web/test-skip.mjs';
+import { join } from 'node:path';
+import { check, findGayServer, finish, freePort, root, serve } from './harness.mjs';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-const root = join(here, '../..');
 const appDir = join(root, 'examples/server/cloud-saves');
-const bin = resolve(process.env.GAY_SERVER || join(root, 'target/release/gay-server'));
-if (!existsSync(bin)) {
-  skip('server-binary', `no ${bin} (cargo build --release -p gay-server)`);
-  process.exit(0);
-}
-
-const freePort = () => new Promise((ok) => {
-  const s = createServer().listen(0, '127.0.0.1', () => {
-    const { port } = s.address();
-    s.close(() => ok(port));
-  });
-});
-
-let failed = 0;
-const check = (what, got, want) => {
-  const ok = JSON.stringify(got) === JSON.stringify(want);
-  if (!ok) failed++;
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`}`);
-};
+const gayServer = findGayServer();
 
 /** Run the app with these environment variables, call body(base), stop it. */
 async function withServer(env, body) {
   const port = await freePort();
   const dir = mkdtempSync(join(tmpdir(), 'gay-cloud-saves-'));
-  const child = spawn(bin, ['run', appDir, '--port', String(port), '--db', join(dir, 'db.sqlite')], {
-    env: { ...process.env, ...env },
-    stdio: ['ignore', 'pipe', 'pipe'],
-  });
-  let log = '';
-  child.stdout.on('data', (d) => { log += d; });
-  child.stderr.on('data', (d) => { log += d; });
-  const base = `http://127.0.0.1:${port}`;
   try {
-    for (let i = 0; ; i++) {
-      try {
-        await fetch(base + '/');
-        break;
-      } catch (e) {
-        if (i > 100) throw new Error(`the server didn't start:\n${log}`);
-        await new Promise((r) => setTimeout(r, 100));
-      }
-    }
-    await body(base);
+    await serve('gay-server', gayServer, ['run', appDir, '--port', String(port), '--db', join(dir, 'db.sqlite')],
+      { base: `http://127.0.0.1:${port}`, env: { ...process.env, ...env } }, body);
   } finally {
-    child.kill('SIGTERM');
-    await new Promise((r) => child.on('exit', r));
     rmSync(dir, { recursive: true, force: true });
   }
 }
@@ -150,5 +109,4 @@ await withServer({ SIGNUP_KEY: 'open-sesame', ALLOW_ORIGIN: 'https://game.exampl
   check('a code needs no key', (await call(base, 'POST', '/accounts', { body: { code: c.body.code } })).status, 201);
 });
 
-console.log(failed ? `${failed} failed` : 'all passed');
-process.exit(failed ? 1 : 0);
+finish();

@@ -10,77 +10,38 @@
 // (`gay-server build examples/server/server-leaderboard --target workers` writes
 // dist/) under `wrangler dev`, D1 and all; LEADERBOARD_DIR names another
 // built folder.
-import { spawn, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createHmac } from 'node:crypto';
-import { skip } from '../../web/test-skip.mjs';
+import { check, findGayServer, finish, freePort, root, serve, wranglerDev, wranglerEnv } from './harness.mjs';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-const root = join(here, '../..');
 const appDir = join(root, 'examples/server/server-leaderboard');
 const wrangler = process.env.WRANGLER ? resolve(process.env.WRANGLER) : null;
-const gayServer = wrangler ? null : resolve(process.env.GAY_SERVER || join(root, 'target/release/gay-server'));
+const gayServer = wrangler ? null : findGayServer();
 const worker = process.env.LEADERBOARD_DIR ? resolve(process.env.LEADERBOARD_DIR) : (wrangler ? join(appDir, 'dist') : appDir);
-if (gayServer && !existsSync(gayServer)) {
-  skip('server-binary', `no ${gayServer} (cargo build --release -p gay-server)`);
-  process.exit(0);
-}
 if (wrangler && !existsSync(join(worker, 'wrangler.toml'))) {
   console.error(`no ${join(worker, 'wrangler.toml')}: build it first (gay-server build examples/server/server-leaderboard --target workers)`);
   process.exit(1);
 }
 
-const freePort = () => new Promise((ok) => {
-  const s = createServer().listen(0, '127.0.0.1', () => {
-    const { port } = s.address();
-    s.close(() => ok(port));
-  });
-});
-
-let failed = 0;
-const check = (what, got, want) => {
-  const ok = JSON.stringify(got) === JSON.stringify(want);
-  if (!ok) failed++;
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`}`);
-};
-
 /** Start the server with these variables, run `body(base)`, stop it. */
 async function withWorker(vars, body) {
   const port = await freePort();
-  const state = mkdtempSync(join(tmpdir(), 'gay-leaderboard-'));
-  let child;
-  if (gayServer) {
-    // The same settings as environment variables, as the app reads them.
-    const env = { ...process.env };
-    for (const [k, v] of Object.entries(vars)) env[k] = typeof v === 'string' ? v : JSON.stringify(v);
-    const args = ['run', worker, '--port', String(port), '--host', '127.0.0.1', '--db', join(state, 'board.sqlite'), '--quiet'];
-    child = spawn(gayServer, args, { stdio: ['ignore', 'pipe', 'pipe'], env });
-  } else {
-    const args = ['dev', '--port', String(port), '--ip', '127.0.0.1', '--persist-to', state, '--show-interactive-dev-session=false'];
-    for (const [k, v] of Object.entries(vars)) args.push('--var', `${k}:${typeof v === 'string' ? v : JSON.stringify(v)}`);
-    child = spawn(wrangler, args, { cwd: worker, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
-  }
-  let log = '';
-  child.stdout.on('data', (d) => { log += d; });
-  child.stderr.on('data', (d) => { log += d; });
   const base = `http://127.0.0.1:${port}`;
+  const state = mkdtempSync(join(tmpdir(), 'gay-leaderboard-'));
+  const text = Object.entries(vars).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)]);
   try {
-    const until = Date.now() + 60_000;
-    for (;;) {
-      try {
-        if ((await fetch(base)).ok) break;
-      } catch {}
-      if (Date.now() > until || child.exitCode != null) throw new Error(`${gayServer ? 'gay-server' : 'wrangler dev'} did not start:\n${log}`);
-      await new Promise((r) => setTimeout(r, 250));
+    if (gayServer) {
+      // The same settings as environment variables, as the app reads them.
+      await serve('gay-server', gayServer, ['run', worker, '--port', String(port), '--host', '127.0.0.1', '--db', join(state, 'board.sqlite'), '--quiet'],
+        { base, env: { ...process.env, ...Object.fromEntries(text) } }, body);
+    } else {
+      await serve('Worker (wrangler dev)', wrangler, wranglerDev(port, state, ...text.flatMap(([k, v]) => ['--var', `${k}:${v}`])),
+        { base, cwd: worker, env: wranglerEnv() }, body);
     }
-    await body(base);
   } finally {
-    child.kill('SIGTERM');
-    await new Promise((r) => (child.exitCode != null ? r() : child.once('exit', r)));
     rmSync(state, { recursive: true, force: true });
   }
 }
@@ -188,5 +149,4 @@ await withWorker({ BOARDS: { mash: { keep: 'best' } }, JWT_KEY: SECRET }, async 
   check('the token names the player', (await call(base, 'GET', '/boards/mash')).json, [{ name: 'Ann', score: 9 }, { name: 'Ann', score: 8 }]);
 });
 
-console.log(failed ? `${failed} failed` : 'all passed');
-process.exit(failed ? 1 : 0);
+finish();

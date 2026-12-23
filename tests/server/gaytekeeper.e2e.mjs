@@ -9,47 +9,16 @@
 //
 // GAY_SERVER (default target/release/gay-server) runs the native one; the
 // Worker needs wrangler (WRANGLER=path, or on PATH) and is skipped without it.
-import { spawn, execFileSync } from 'node:child_process';
+import { execFileSync } from 'node:child_process';
 import { createHash, createHmac, createVerify, generateKeyPairSync } from 'node:crypto';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as httpServer } from 'node:http';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { skip } from '../../web/test-skip.mjs';
+import { join } from 'node:path';
+import { check, findGayServer, findWrangler, finish, freePort, root, sleep, start, wranglerDev, wranglerEnv } from './harness.mjs';
 
-const root = fileURLToPath(new URL('../..', import.meta.url));
 const appDir = join(root, 'examples/server/gaytekeeper');
-const gayServer = resolve(process.env.GAY_SERVER || join(root, 'target/release/gay-server'));
-if (!existsSync(gayServer)) {
-  skip('server-binary', `no ${gayServer} (cargo build --release -p gay-server)`);
-  process.exit(0);
-}
-
-function findWrangler() {
-  if (process.env.WRANGLER) return process.env.WRANGLER;
-  try {
-    return execFileSync('sh', ['-c', 'command -v wrangler'], { encoding: 'utf8' }).trim() || null;
-  } catch {
-    return null;
-  }
-}
-
-const freePort = () => new Promise((ok) => {
-  const s = createServer().listen(0, '127.0.0.1', () => {
-    const { port } = s.address();
-    s.close(() => ok(port));
-  });
-});
-const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
-
-let failed = 0;
-const check = (what, got, want) => {
-  const ok = JSON.stringify(got) === JSON.stringify(want);
-  if (!ok) failed++;
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`}`);
-};
+const gayServer = findGayServer();
 
 const SECRET = 'webhook-secret';
 const REPO = 'ann/game';
@@ -472,24 +441,6 @@ async function checks(base, where) {
 
 // ---- both targets
 
-async function start(name, cmd, args, opts) {
-  const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts });
-  let log = '';
-  child.stdout.on('data', (d) => { log += d; });
-  child.stderr.on('data', (d) => { log += d; });
-  const until = Date.now() + 90_000;
-  for (;;) {
-    try {
-      await fetch(`${opts.base}/health`);
-      break;
-    } catch {
-      if (child.exitCode !== null || Date.now() > until) throw new Error(`${name} didn't start:\n${log}`);
-      await sleep(200);
-    }
-  }
-  return { stop: () => new Promise((ok) => { child.on('exit', ok); child.kill('SIGTERM'); }), log: () => log };
-}
-
 const state = mkdtempSync(join(tmpdir(), 'gaytekeeper-e2e-'));
 await new Promise((ok) => fake.listen(0, '127.0.0.1', ok));
 const fakeHost = `127.0.0.1:${fake.address().port}`;
@@ -505,20 +456,17 @@ try {
     const port = await freePort();
     const base = `http://127.0.0.1:${port}`;
     const where = `gay-server, ${way}`;
-    const s = await start('gay-server', gayServer, ['run', appDir, '--port', String(port), '--db', join(state, `${port}.sqlite`), '--test-scheduled', '--fetch-also', fakeHost], { base, env: { ...process.env, ...env } });
+    const s = await start('gay-server', gayServer, ['run', appDir, '--port', String(port), '--db', join(state, `${port}.sqlite`), '--test-scheduled', '--fetch-also', fakeHost], { base, ready: '/health', env: { ...process.env, ...env } });
     output = s.log;
     try {
       await checks(base, where);
       app(where, way);
     } finally {
       await s.stop();
-      if (failed) console.log(s.log().slice(-4000));
     }
   }
   const wrangler = findWrangler();
-  if (!wrangler) {
-    skip('wrangler', 'the Worker (no wrangler on PATH or in WRANGLER)');
-  } else {
+  if (wrangler) {
     const dist = join(state, 'dist');
     execFileSync(gayServer, ['build', appDir, '--target', 'workers', '--out', dist], { stdio: 'inherit' });
     for (const [way, env] of Object.entries(ways)) {
@@ -526,14 +474,13 @@ try {
       const base = `http://127.0.0.1:${port}`;
       const where = `Worker, ${way}`;
       writeFileSync(join(dist, '.dev.vars'), Object.entries({ ...env, GAY_FETCH_ALSO: fakeHost }).map(([k, v]) => `${k}='${v}'\n`).join(''));
-      const s = await start('wrangler dev', wrangler, ['dev', '--port', String(port), '--ip', '127.0.0.1', '--test-scheduled', '--persist-to', join(state, `wr-${port}`), '--show-interactive-dev-session=false'], { base, cwd: dist, env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } });
+      const s = await start('wrangler dev', wrangler, wranglerDev(port, join(state, `wr-${port}`), '--test-scheduled'), { base, ready: '/health', cwd: dist, env: wranglerEnv() });
       output = s.log;
       try {
         await checks(base, where);
         app(where, way);
       } finally {
         await s.stop();
-        if (failed) console.log(s.log().slice(-4000));
       }
     }
   }
@@ -541,5 +488,4 @@ try {
   fake.close();
   rmSync(state, { recursive: true, force: true });
 }
-console.log(failed ? `\n${failed} failed` : '\nall passed');
-process.exit(failed ? 1 : 0);
+finish();

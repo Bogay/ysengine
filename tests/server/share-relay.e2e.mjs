@@ -8,47 +8,16 @@
 //
 // GAY_SERVER (default target/release/gay-server) runs the native one; the
 // Worker needs wrangler (WRANGLER=path, or on PATH) and is skipped without it.
-import { spawn, execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as httpServer } from 'node:http';
-import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { gzipSync } from 'node:zlib';
-import { skip } from '../../web/test-skip.mjs';
+import { check, findGayServer, findWrangler, finish, freePort, root, serve, wranglerDev, wranglerEnv } from './harness.mjs';
 
-const root = fileURLToPath(new URL('../..', import.meta.url));
 const appDir = join(root, 'examples/server/share-relay');
-const gayServer = resolve(process.env.GAY_SERVER || join(root, 'target/release/gay-server'));
-if (!existsSync(gayServer)) {
-  skip('server-binary', `no ${gayServer} (cargo build --release -p gay-server)`);
-  process.exit(0);
-}
-
-function findWrangler() {
-  if (process.env.WRANGLER) return process.env.WRANGLER;
-  try {
-    return execFileSync('sh', ['-c', 'command -v wrangler'], { encoding: 'utf8' }).trim() || null;
-  } catch {
-    return null;
-  }
-}
-
-const freePort = () => new Promise((ok) => {
-  const s = createServer().listen(0, '127.0.0.1', () => {
-    const { port } = s.address();
-    s.close(() => ok(port));
-  });
-});
-const sleep = (ms) => new Promise((ok) => setTimeout(ok, ms));
-
-let failed = 0;
-const check = (what, got, want) => {
-  const ok = JSON.stringify(got) === JSON.stringify(want);
-  if (!ok) failed++;
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`}`);
-};
+const gayServer = findGayServer();
 
 // ---- a fake Discord and GitHub: it keeps the messages, and answers what `next` says first
 
@@ -196,24 +165,6 @@ async function toABucket(app, where) {
 
 // ---- both targets
 
-async function start(name, cmd, args, opts) {
-  const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts });
-  let log = '';
-  child.stdout.on('data', (d) => { log += d; });
-  child.stderr.on('data', (d) => { log += d; });
-  const until = Date.now() + 90_000;
-  for (;;) {
-    try {
-      await fetch(`${opts.base}/health`);
-      break;
-    } catch {
-      if (child.exitCode !== null || Date.now() > until) throw new Error(`${name} didn't start:\n${log}`);
-      await sleep(200);
-    }
-  }
-  return { stop: () => new Promise((ok) => { child.on('exit', ok); child.kill('SIGTERM'); }), log: () => log };
-}
-
 const state = mkdtempSync(join(tmpdir(), 'share-relay-e2e-'));
 await new Promise((ok) => discord.listen(0, '127.0.0.1', ok));
 const fakeHost = `127.0.0.1:${discord.address().port}`;
@@ -224,37 +175,25 @@ const ways = [
   [toAll, { ...team, DISCORD_ATTACH_MB: '', GITHUB_REPO: 'ann/game', GITHUB_TOKEN: 'ghp_x', GITHUB_LABELS: 'bug,player', GITHUB_API: `http://${fakeHost}`, DISCORD_REPORTS: `http://${fakeHost}/forum?a=1`, DISCORD_FORUM: '1', DISCORD_GUILD: '42', KEEP_DAYS: '0' }],
   [toABucket, { ...team, R2_ACCOUNT: 'acc', R2_BUCKET: 'files', R2_KEY_ID: 'k', R2_SECRET: 's' }],
 ];
-const run = async (name, cmd, args, opts, checks) => {
-  const s = await start(name, cmd, args, opts);
-  try {
-    await checks(opts.base, name);
-  } finally {
-    await s.stop();
-    if (failed) console.log(s.log().slice(-4000));
-  }
-};
 try {
   for (const [checks, env] of ways) {
     const port = await freePort();
     const base = `http://127.0.0.1:${port}`;
-    await run('gay-server', gayServer, ['run', appDir, '--port', String(port), '--db', join(state, `${port}`, 'app.sqlite'), '--test-scheduled', '--fetch-also', fakeHost], { base, env: { ...process.env, ...env, SHARE_URL: base } }, checks);
+    await serve('gay-server', gayServer, ['run', appDir, '--port', String(port), '--db', join(state, `${port}`, 'app.sqlite'), '--test-scheduled', '--fetch-also', fakeHost], { base, ready: '/health', env: { ...process.env, ...env, SHARE_URL: base } }, (b) => checks(b, 'gay-server'));
   }
   const wrangler = findWrangler();
-  if (!wrangler) {
-    skip('wrangler', 'the Worker (no wrangler on PATH or in WRANGLER)');
-  } else {
+  if (wrangler) {
     const dist = join(state, 'dist');
     execFileSync(gayServer, ['build', appDir, '--target', 'workers', '--out', dist], { stdio: 'inherit' });
     for (const [checks, env] of ways) {
       const port = await freePort();
       const base = `http://127.0.0.1:${port}`;
       writeFileSync(join(dist, '.dev.vars'), Object.entries({ ...env, SHARE_URL: base, GAY_FETCH_ALSO: fakeHost }).map(([k, v]) => `${k}='${v}'\n`).join(''));
-      await run('Worker', wrangler, ['dev', '--port', String(port), '--ip', '127.0.0.1', '--test-scheduled', '--persist-to', join(state, `wr-${port}`), '--show-interactive-dev-session=false'], { base, cwd: dist, env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } }, checks);
+      await serve('Worker', wrangler, wranglerDev(port, join(state, `wr-${port}`), '--test-scheduled'), { base, ready: '/health', cwd: dist, env: wranglerEnv() }, (b) => checks(b, 'Worker'));
     }
   }
 } finally {
   discord.close();
   rmSync(state, { recursive: true, force: true });
 }
-console.log(failed ? `\n${failed} failed` : '\nall passed');
-process.exit(failed ? 1 : 0);
+finish();

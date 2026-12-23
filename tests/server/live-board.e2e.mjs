@@ -6,37 +6,15 @@
 // passes. With wrangler (WRANGLER=path, or on PATH) the same checks run on
 // the app built as a Cloudflare Worker, channels in Durable Objects (the
 // build needs the wasm32-unknown-unknown target). cargo xtask check runs it.
-import { execFileSync, spawn } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { createServer } from 'node:net';
-import { join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { join } from 'node:path';
 import { skip } from '../../web/test-skip.mjs';
+import { check, findGayServer, findWrangler, finish, freePort, root, serve, sleep, wranglerDev, wranglerEnv } from './harness.mjs';
 
-const here = fileURLToPath(new URL('.', import.meta.url));
-const root = join(here, '../..');
 const appDir = join(root, 'examples/server/live-board');
-const bin = resolve(process.env.GAY_SERVER || join(root, 'target/release/gay-server'));
-if (!existsSync(bin)) {
-  skip('server-binary', `no ${bin} (cargo build --release -p gay-server)`);
-  process.exit(0);
-}
-
-const freePort = () => new Promise((ok) => {
-  const s = createServer().listen(0, '127.0.0.1', () => {
-    const { port } = s.address();
-    s.close(() => ok(port));
-  });
-});
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-let failed = 0;
-const check = (what, got, want) => {
-  const ok = JSON.stringify(got) === JSON.stringify(want);
-  if (!ok) failed++;
-  console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`}`);
-};
+const gayServer = findGayServer();
 
 /** An event stream: its events as they come ({event, data}), and close(). */
 async function listen(url) {
@@ -78,32 +56,6 @@ async function listen(url) {
     },
     close: () => ac.abort(),
   };
-}
-
-/** Start a server, wait until it answers, run body(base), stop it. */
-async function serve(name, cmd, args, opts, body) {
-  const child = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'], ...opts });
-  let log = '';
-  child.stdout.on('data', (d) => { log += d; });
-  child.stderr.on('data', (d) => { log += d; });
-  try {
-    const until = Date.now() + 90_000;
-    for (;;) {
-      try {
-        await fetch(opts.base + '/boards');
-        break;
-      } catch {
-        if (Date.now() > until || child.exitCode !== null) throw new Error(`${name} didn't start:\n${log}`);
-        await sleep(200);
-      }
-    }
-    console.log(`# ${name}`);
-    await body(opts.base);
-  } finally {
-    child.kill('SIGINT');
-    await new Promise((ok) => { child.once('exit', ok); setTimeout(ok, 5000); });
-    if (failed) console.log(log);
-  }
 }
 
 async function checks(base, seesDisconnects = true) {
@@ -164,32 +116,20 @@ async function checks(base, seesDisconnects = true) {
   check('a too long name is refused', (await fetch(`${base}/boards/art/events?name=${'x'.repeat(41)}`)).status, 400);
 }
 
-function findWrangler() {
-  if (process.env.WRANGLER) return process.env.WRANGLER;
-  try {
-    return execFileSync('sh', ['-c', 'command -v wrangler'], { encoding: 'utf8' }).trim() || null;
-  } catch {
-    return null;
-  }
-}
-
 const state = mkdtempSync(join(tmpdir(), 'gay-live-board-'));
 try {
   const port = await freePort();
-  await serve('gay-server', bin, ['run', appDir, '--port', String(port), '--quiet'], { base: `http://127.0.0.1:${port}` }, checks);
+  await serve('gay-server', gayServer, ['run', appDir, '--port', String(port), '--quiet'], { base: `http://127.0.0.1:${port}`, ready: '/boards' }, checks);
   const wrangler = findWrangler();
-  if (!wrangler) {
-    skip('wrangler', 'the Worker: no wrangler (WRANGLER=path, or on PATH)');
-  } else {
+  if (wrangler) {
     const dist = join(state, 'dist');
-    execFileSync(bin, ['build', appDir, '--target', 'workers', '--out', dist], { stdio: 'inherit' });
+    execFileSync(gayServer, ['build', appDir, '--target', 'workers', '--out', dist], { stdio: 'inherit' });
     const wport = await freePort();
-    const args = ['dev', '--port', String(wport), '--ip', '127.0.0.1', '--persist-to', join(state, 'wrangler'), '--show-interactive-dev-session=false'];
+    const args = wranglerDev(wport, join(state, 'wrangler'));
     await serve('Worker (wrangler dev)', wrangler, args,
-      { cwd: dist, base: `http://127.0.0.1:${wport}`, env: { ...process.env, CI: '1', WRANGLER_SEND_METRICS: 'false' } }, (b) => checks(b, false));
+      { cwd: dist, base: `http://127.0.0.1:${wport}`, ready: '/boards', env: wranglerEnv() }, (b) => checks(b, false));
   }
 } finally {
   rmSync(state, { recursive: true, force: true });
 }
-console.log(failed ? `${failed} failed` : 'all passed');
-process.exit(failed ? 1 : 0);
+finish();
