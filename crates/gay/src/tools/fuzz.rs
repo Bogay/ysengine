@@ -251,9 +251,9 @@ fn keys_named_in(text: &str, plainly: bool) -> BTreeSet<String> {
         if code.trim_start().starts_with('#') {
             continue;
         }
-        // Is the string that opens at `at` a key? Plainly so in the same call or list as the words
-        // that ask, not after it: `in.keys.right: assoc(s "x" 1)`.
-        let asked = |at: usize| ABOUT_KEYS.iter().filter_map(|w| code[..at].rfind(w)).max().is_some_and(|i| !plainly || !code[i..at].contains([')', ':']));
+        // Is the string that opens at `at` a key? Only in the same call or list as the words that
+        // ask, not after it: `in.keys.right: assoc(s "x" 1)`.
+        let asked = |at: usize| ABOUT_KEYS.iter().filter_map(|w| code[..at].rfind(w)).max().is_some_and(|i| !code[i..at].contains([')', ':']));
         for name in NAMED_KEYS {
             let mut from = 0;
             while let Some(i) = code[from..].find(name) {
@@ -1176,7 +1176,8 @@ mod tests {
         // A game's own function that asks for a key, and a name that is not one.
         let src = "  in.keys.up: assoc(s \"z\" 1)\n  s =: if(key(\"f\") a s)\n  s =: if(key(\"space\") b s)\n  end =: count(xs)\n  x =: in.mouse.down\n  k =: in.keys\n  y =: k.up || k.w || get(in.pressed \"tab\")\n  z =: mask.down\n  q =: actions(in b(s)).pressed\n  r =: q.r\ndefn way(k2): (k2.up || k2.i) - (k2.down || k2.left)\n";
         assert_eq!(keys_named_in(src, true), ["down", "f", "i", "left", "r", "space", "tab", "up", "w"].iter().map(|k| k.to_string()).collect());
-        assert!(keys_named_in(src, false).contains("end"));
+        let loose = keys_named_in(src, false);
+        assert!(loose.contains("end") && !loose.contains("z"), "{loose:?}");
     }
 
     #[test]
