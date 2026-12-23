@@ -157,12 +157,14 @@ pub fn host_list(v: Option<&Value>, warn: &mut dyn FnMut(String)) -> Vec<String>
 /// `env.servers`, and the http allow-list takes each http(s) server's host and
 /// port, so a game pointed at a deployed copy of its server can reach it. An
 /// override names a server the game lists; any other is left out (a warning).
+/// A `null` address is one only an override gives (a webhook, which is a secret).
 pub fn servers(v: Option<&Value>, overrides: &[(String, String)], warn: &mut dyn FnMut(String)) -> Map<String, Value> {
     let mut out = Map::new();
-    let check = |name: &str, url: &str, warn: &mut dyn FnMut(String)| match url::Url::parse(url) {
+    // `not` is what the warning says it got.
+    let check = |name: &str, url: &str, not: &str, warn: &mut dyn FnMut(String)| match url::Url::parse(url) {
         Ok(u) if matches!(u.scheme(), "http" | "https" | "ws" | "wss") && u.host_str().is_some() => true,
         _ => {
-            warn(format!("servers: {name} wants an http(s):// or ws(s):// address, not {url:?}"));
+            warn(format!("servers: {name} wants an http(s):// or ws(s):// address, not {not}"));
             false
         }
     };
@@ -171,10 +173,13 @@ pub fn servers(v: Option<&Value>, overrides: &[(String, String)], warn: &mut dyn
         Some(Value::Object(m)) => {
             for (name, url) in m {
                 match url.as_str() {
-                    Some(u) if check(name, u, warn) => {
+                    Some(u) if check(name, u, &format!("{u:?}"), warn) => {
                         out.insert(name.clone(), json!(u));
                     }
                     Some(_) => {}
+                    None if url.is_null() => {
+                        out.insert(name.clone(), Value::Null);
+                    }
                     None => warn(format!("servers: {name} wants an address like \"http://localhost:8787\", not {url}")),
                 }
             }
@@ -184,7 +189,8 @@ pub fn servers(v: Option<&Value>, overrides: &[(String, String)], warn: &mut dyn
     for (name, url) in overrides {
         if !out.contains_key(name) {
             warn(format!("server {name} (--server or ?server.{name}=): the game has no server named {name:?} in config servers"));
-        } else if check(name, url, warn) {
+        // The address may be a secret, and warnings go in the log, which bug reports send.
+        } else if check(name, url, "what --server or ?server. gave", warn) {
             out.insert(name.clone(), json!(url));
         }
     }

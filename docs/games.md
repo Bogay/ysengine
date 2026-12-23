@@ -128,7 +128,8 @@
   [animation graph](plugins/anim-graph.md) (`animations/hero.yaml`). The game keeps its own mode
   (idle, run, air) in the hero's props and the graph follows it (`follow: mode`), picks the jump
   or fall frame by `rising` (`by`), finishes the stride before stopping (`at: 0.5`), and sends a
-  `step` event on each footfall, which puffs dust.
+  `step` event on each footfall, which puffs dust. F9 sends a clip and F8 a bug report
+  (the [share](plugins/share.md) plugin).
 - **`examples/games/cleave`**: mesh cutting with the [slice](slice.md) plugin. Space cuts the biggest
   piece of a stone block along a new slanted plane; each half gets a capped cut face and falls
   as a physics body made of convex hulls.

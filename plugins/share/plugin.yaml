@@ -1,0 +1,7 @@
+# An optional package (docs/plugins/share.md): clips and bug reports sent from
+# inside a game to a Discord webhook. A game turns it on with `requires: [share]`.
+name: share
+version: "0.1.0"
+engine: "0.6"
+kind: ys
+description: Clips and bug reports from inside a game - a key sends the last seconds as a video, another opens a report window (screenshot, system, log, input recording), sent to a Discord webhook.

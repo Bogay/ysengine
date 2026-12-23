@@ -9,7 +9,8 @@
 # stop finish the stride, and sends a `step` event on each footfall, which
 # puffs dust. ag-animate steps it with the scene, and the hero's look shows
 # the frame. Open the editor's Graphs tool to watch it while playing.
-# Left/right run, space jumps.
+# Left/right run, space jumps. F9 makes a clip of the last seconds and F8
+# opens a bug report (the share plugin, docs/plugins/share.md).
 
 W =: 480
 H =: 270
@@ -24,12 +25,15 @@ defn config()::
   height:: H
   tick-rate: 60
   background: '#1b2030'
-  engine: "0.5"
-  requires: [anim-graph]
+  engine: "0.6"
+  requires: [anim-graph, share]
+  take: true
+  servers: {ledge-clips: null, ledge-reports: null}   # webhooks: gay run ... --server ledge-clips=URL
 
 defn init(env):
   s0 =: hash-map("scenes" env.scenes "prefabs" env.prefabs "animations" env.animations "vy" 0 "ground" true "dust" [] "steps" 0)
-  =>: engine-split(scene-spawn(s0 scene-file(s0 "main"))).0
+  s =: engine-split(scene-spawn(s0 scene-file(s0 "main"))).0
+  =>: share-start(s env {"name" "Ledge" "clips" "ledge-clips" "reports" "ledge-reports"})
 
 # The ledges as [left top width height].
 defn rects(s):
@@ -68,6 +72,11 @@ defn puff(s ev):
 defn age(dt d): assoc(d "t" (d.t + dt))
 
 defn update(s in):
+  s =: if(share-open?(s) s play(s in))
+  r =: share-step(s in {"steps" s.steps})
+  =>: apply(fx r.0 r.1)
+
+defn play(s in):
   r =: ag-animate(move(s in) in.dt)
   s2 =: reduce(puff r.0 filter(\(get(_ "name") == "step") r.1))
   =>: assoc(s2 "dust" filterv(\(_.t < 0.3) mapv(partial(age in.dt) s2.dust)))
@@ -80,4 +89,4 @@ defn view(s):
   hint =: hash-map("text" "arrows run, space jumps" "x" (W / 2) "y" 16 "size" 1 "align" "center" "color" "#8a93b0")
   e =: scene-entity(s "hero")
   state =: hash-map("text" str("mode " get(e.props "mode") "  graph " get(e.anim "state") "  steps " s.steps) "x" 8 "y" 254 "size" 1 "color" "#8a93b0")
-  =>: vec(concat(scene-draw(s) mapv(dust-view s.dust) vector(hint state)))
+  =>: vec(concat(scene-draw(s) mapv(dust-view s.dust) vector(hint state) share-view(s)))

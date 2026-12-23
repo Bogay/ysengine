@@ -290,7 +290,8 @@ GROUPS =::
   pages: [plugins, spatial, pathfinding, tui, table, markdown, ldtk, aseprite]
 - title: Packages
   pages: [plugins/hex, plugins/procgen, plugins/yarn, plugins/avg, plugins/template,
-          plugins/html, plugins/sdf, plugins/credits, plugins/cloud-save, plugins/chunk]
+          plugins/html, plugins/sdf, plugins/credits, plugins/cloud-save, plugins/share,
+          plugins/chunk]
 - title: Tools
   pages: [commands, sharing, lsp, lint, doc-comments, stability, notices]
 
