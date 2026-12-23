@@ -28,7 +28,7 @@ impl Skills {
     /// The engine's skills and those in the game folder `dir`.
     pub fn load(dir: &Path) -> Skills {
         let mut s = Skills::default();
-        let mut names: Vec<String> = std::fs::read_dir(dir.join("skills")).into_iter().flatten().flatten().filter(|e| e.path().is_dir()).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with('.')).collect();
+        let mut names: Vec<String> = std::fs::read_dir(dir.join("skills")).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir())).map(|e| e.file_name().to_string_lossy().into_owned()).filter(|n| !n.starts_with('.')).collect();
         names.sort();
         for (name, text) in OURS.iter().filter(|(n, _)| !names.iter().any(|x| x == n)) {
             s.add(name, vec![("SKILL.md".into(), text.as_bytes().to_vec())]);
@@ -76,7 +76,7 @@ fn address(name: &str, path: &str) -> String {
     s
 }
 
-/// The files below `dir`, without hidden ones and links: a link could lead out of the game.
+/// The files below `dir`, without hidden ones, links (one could lead out of the game) and pipes.
 fn gather(dir: &Path, below: &str, files: &mut Vec<(String, Vec<u8>)>, room: &mut u64) -> Result<(), String> {
     let bad = |e: std::io::Error| format!("reading {}: {e}", dir.display());
     let mut found: Vec<_> = std::fs::read_dir(dir).map_err(bad)?.flatten().collect();
@@ -84,7 +84,7 @@ fn gather(dir: &Path, below: &str, files: &mut Vec<(String, Vec<u8>)>, room: &mu
     for e in found {
         let name = e.file_name().to_string_lossy().into_owned();
         let kind = e.file_type().map_err(bad)?;
-        if name.starts_with('.') || kind.is_symlink() {
+        if name.starts_with('.') || !(kind.is_dir() || kind.is_file()) {
             continue;
         }
         let path = format!("{below}{name}");

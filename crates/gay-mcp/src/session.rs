@@ -60,6 +60,10 @@ pub struct Session {
     game: GameTools,
     /// The calls of them so far, which number them.
     calls: u64,
+    /// The message that stops a call which an error cut short: the game hears it when it goes on.
+    cut: Option<Value>,
+    /// What a look at the files brought (`reloaded`, `restarted`, `notes`), for the next answer.
+    news: Map<String, Value>,
     /// The game's tools are not those of the last answer.
     changed: bool,
     /// What the game says of itself at the start (its title, size, keys).
@@ -85,6 +89,8 @@ impl Session {
             tools: tools::list(read_only),
             game: GameTools::default(),
             calls: 0,
+            cut: None,
+            news: Map::new(),
             changed: false,
             about: Value::Null,
         };
@@ -136,7 +142,7 @@ impl Session {
         self.inputs.clear();
         self.marks.clear();
         self.checkpoints.clear();
-        (self.failed, self.unfelt, self.quit) = (None, None, false);
+        (self.failed, self.unfelt, self.cut, self.quit) = (None, None, None, false);
     }
 
     /// One request to the game. A dead process is gone for good: the session keeps its inputs.
@@ -188,8 +194,16 @@ impl Session {
     /// While the game stands on an error: are its files fixed? Then the input that failed is gone,
     /// and what is held is what was before it.
     fn look_again(&mut self) -> Result<(), String> {
-        if self.failed.is_some() {
-            self.ask(&json!({"op": "about"}))?;
+        if self.failed.is_some() { self.look() } else { Ok(()) }
+    }
+
+    /// Take in changed files, and keep what that brought for the next answer.
+    fn look(&mut self) -> Result<(), String> {
+        let reply = self.ask(&json!({"op": "about"}))?;
+        for k in ["reloaded", "restarted", "notes"] {
+            if let Some(v) = reply.get(k) {
+                self.news.insert(k.into(), v.clone());
+            }
         }
         Ok(())
     }
@@ -243,7 +257,7 @@ impl Session {
     }
 
     /// The part of a reply every answer has, and `more` of its keys.
-    fn answer(&self, reply: &Value, more: &[&str]) -> Result<Answer, String> {
+    fn answer(&mut self, reply: &Value, more: &[&str]) -> Result<Answer, String> {
         if let Some(p) = reply["problem"].as_str() {
             return Err(p.to_string());
         }
@@ -251,6 +265,12 @@ impl Session {
         for k in ["error", "logs", "notes", "reloaded", "restarted", "wake-in"].iter().chain(more) {
             if let Some(v) = reply.get(*k) {
                 data[*k] = v.clone();
+            }
+        }
+        for (k, v) in std::mem::take(&mut self.news) {
+            match (data[&k].as_array_mut(), v) {
+                (Some(all), Value::Array(first)) => drop(all.splice(0..0, first)),
+                (_, v) => data[&k] = v,
             }
         }
         if self.quit {
@@ -293,7 +313,12 @@ impl Session {
     /// Run updates, the first on `first` and the others on `rest`, until the game answers the call
     /// `until`, if there is one. Gives what the game said, how many of the inputs sent ran, and how
     /// many updates that were with the ones the game asked for itself.
-    fn run(&mut self, first: Value, rest: &Value, ticks: usize, until: Option<u64>, cancelled: &dyn Fn() -> bool) -> Result<(Value, usize, usize), String> {
+    fn run(&mut self, mut first: Value, rest: &Value, ticks: usize, until: Option<u64>, cancelled: &dyn Fn() -> bool) -> Result<(Value, usize, usize), String> {
+        let cut = self.cut.take();
+        if let Some(stop) = &cut {
+            let messages = first["from-host"].as_array().cloned().unwrap_or_default();
+            first["from-host"] = [stop.clone()].into_iter().chain(messages).collect();
+        }
         let mut said = json!({"logs": [], "notes": []});
         let (mut ran, mut updates) = (0, 0);
         while ran < ticks && !cancelled() {
@@ -334,6 +359,9 @@ impl Session {
                 break;
             }
         }
+        if ran == 0 {
+            self.cut = cut;
+        }
         Ok((said, ran, updates))
     }
 
@@ -345,7 +373,7 @@ impl Session {
             return Err(QUIT.into());
         }
         // Files changed since? The tool may be another now, or gone.
-        self.ask(&json!({"op": "about"}))?;
+        self.look()?;
         let Some(tool) = self.game.tools.iter().find(|t| t.tool.name == name) else {
             return Err(format!("the game has no tool \"{name}\" any more"));
         };
@@ -353,15 +381,16 @@ impl Session {
         self.calls += 1;
         let id = self.calls;
         let rest = self.holding();
-        let with = |call: Value| {
+        let with = |message: &Value| {
             let mut i = rest.clone();
-            i["from-host"] = json!([{"agent": call}]);
+            i["from-host"] = json!([message]);
             i
         };
-        let (mut said, mut ran, _) = self.run(with(json!({"id": id, "name": name, "args": args})), &rest, ticks, Some(id), cancelled)?;
+        let stop = json!({"agent": {"id": id, "name": name, "stop": true}});
+        let (mut said, mut ran, _) = self.run(with(&json!({"agent": {"id": id, "name": name, "args": args}})), &rest, ticks, Some(id), cancelled)?;
         let gave_up = said.get("answer").is_none() && said.get("error").is_none() && !self.quit;
         if gave_up {
-            let (more, n, _) = self.run(with(json!({"id": id, "name": name, "stop": true})), &rest, 1, Some(id), &|| false)?;
+            let (more, n, _) = self.run(with(&stop), &rest, 1, Some(id), &|| false)?;
             for (k, v) in more.as_object().into_iter().flatten() {
                 match (said[k].as_array_mut(), v.as_array()) {
                     (Some(all), Some(new)) => all.extend(new.iter().cloned()),
@@ -369,6 +398,9 @@ impl Session {
                 }
             }
             ran += n;
+        }
+        if ran > 0 && self.failed.is_some() {
+            self.cut = Some(stop);
         }
         if let Some(e) = said["answer"]["error"].as_str() {
             return Err(e.to_string());
@@ -452,7 +484,7 @@ impl Session {
                     self.marks.truncate(marks);
                     // The ones saved after it are on a path that is no longer taken.
                     self.checkpoints.retain(|_, c| c.updates <= updates);
-                    (self.hands, self.failed, self.unfelt, self.quit) = (hands, None, None, false);
+                    (self.hands, self.failed, self.unfelt, self.cut, self.quit) = (hands, None, None, None, false);
                 }
                 r
             }
@@ -542,10 +574,10 @@ impl Session {
     }
 }
 
-/// Leave out the lists with nothing in them.
+/// Leave out the logs and notes when there are none.
 fn drop_empty(said: &mut Value) {
     if let Some(m) = said.as_object_mut() {
-        m.retain(|_, v| !v.as_array().is_some_and(Vec::is_empty));
+        m.retain(|k, v| !(["logs", "notes"].contains(&k.as_str()) && v.as_array().is_some_and(Vec::is_empty)));
     }
 }
 

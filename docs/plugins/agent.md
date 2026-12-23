@@ -49,6 +49,7 @@ The game goes on updating until it answers, a turn-based one too.
 - A tool that has run for `ticks` updates without an answer is told to stop, and so is one whose agent
   gave up. `agent-stopped?` is true in that update, which is the last one of the call: an answer in it
   still arrives.
+- An error in the game ends the call too. `agent-stopped?` is true in the first update after the fix.
 
 Answer early when something happens that the agent should know. Delve's `go-to` stops when a monster
 stands beside the hero.

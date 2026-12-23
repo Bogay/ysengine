@@ -205,7 +205,7 @@ fn it_goes_on_after_errors_edits_and_a_crash() {
     // Changed files let it go on from before the update that failed, with the state it had.
     write(&dir, "3");
     let r = c.call("step", json!({"keys": ["right"], "paths": {"x": "x", "presses": "presses"}}));
-    assert_eq!((&r["reloaded"], &r["updates"], &r["values"]), (&Value::Null, &json!(6), &json!({"x": 23, "presses": 1})), "{r}");
+    assert_eq!((&r["reloaded"], &r["updates"], &r["values"]), (&json!(true), &json!(6), &json!({"x": 23, "presses": 1})), "{r}");
 
     // A recording made first thing after the fix has no trace of the error.
     c.call("restart", json!({}));
@@ -346,6 +346,23 @@ fn a_game_brings_its_own_tools_and_skills() {
     assert!(r["notes"][0].as_str().unwrap().contains("own tools are now ride"), "{r}");
     assert_eq!(ride(&mut c).unwrap()["description"], "Take the lift.");
     assert!(c.heard.iter().any(|n| n["method"] == "notifications/tools/list_changed"), "{:?}", c.heard);
+
+    // An empty list is a value too, and one given while the game quits arrives.
+    put(&dir, &TOOLS.replace("agent-answer(call s.floor)", "agent-answer(call vector()) {\"quit\" true}").replace("returns: int, ", ""));
+    let r = c.call("ride", json!({"floor": 1}));
+    assert_eq!((&r["value"], &r["quit"], &r["reloaded"]), (&json!([]), &json!(true), &json!(true)), "{r}");
+
+    // An error cuts a call short: once the game goes on, it is told to stop it.
+    put(&dir, &TOOLS.replace("nil?(call): s\n", "nil?(call): s\n    (s.floor == 2): nth([] 1)\n"));
+    c.call("restart", json!({}));
+    let r = c.call("ride", json!({"floor": 5}));
+    assert!(r["error"].as_str().unwrap().contains("out of bounds") && r["value"].is_null(), "{r}");
+    assert_eq!(c.call("ride", json!({"floor": 5}))["ran"], 0);
+    put(&dir, TOOLS);
+    let r = c.call("step", json!({"ticks": 9, "paths": {"floor": "floor", "stops": "stops"}}));
+    assert_eq!((&r["values"], &r["reloaded"]), (&json!({"floor": 2, "stops": 1}), &json!(true)), "{r}");
+    assert_eq!(c.call("recording", json!({"out": "rides.jsonl"}))["same"], true);
+    put(&dir, &TOOLS.replace("Ride to a floor.", "Take the lift."));
 
     let uri = json!({"uri": "skill://top-floor/SKILL.md"});
     let skills = c.ask("skills/list", json!({}))["result"]["skills"].clone();

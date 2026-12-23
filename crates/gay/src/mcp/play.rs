@@ -246,12 +246,11 @@ impl Play {
                 logs.extend(fx.iter().filter_map(|e| e.get("log")).map(crate::host::ops::log_text));
                 quit = fx.iter().any(|e| e.get("quit").is_some());
                 self.wake = fx.iter().filter_map(|e| e.get("wake-in")).filter_map(Value::as_f64).next_back().filter(|_| turns);
-                if h.game.error.is_some() || quit {
-                    done += 1;
-                    break 'all;
-                }
-                if let Some(a) = until.and_then(|id| fx.iter().map(|e| &e["to-host"]["agent"]).find(|a| a["id"] == id)) {
+                let answer = until.and_then(|id| fx.iter().map(|e| &e["to-host"]["agent"]).find(|a| a["id"] == id));
+                if let Some(a) = answer {
                     out.insert("answer".into(), a.clone());
+                }
+                if h.game.error.is_some() || quit || answer.is_some() {
                     done += 1;
                     break 'all;
                 }

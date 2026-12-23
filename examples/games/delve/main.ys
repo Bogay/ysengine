@@ -193,6 +193,7 @@ defn update(s in):
     cond:
       s.mode == "play": play-turn(agent-walk(s in) in)
       in.pressed.r: new-game(s.seed s.settings)
+      agent-call(in "go-to"): assoc(s "answer" agent-refuse(agent-call(in "go-to") "the game is over, r starts it again"))
       else: s
   # Changed settings: set the levels and save them.
   vol =: if((s.settings == before) [] [set-volume(s.settings) save-effect(s.settings "settings")])
