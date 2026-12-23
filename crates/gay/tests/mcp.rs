@@ -189,10 +189,25 @@ fn it_goes_on_after_errors_edits_and_a_crash() {
     assert_eq!(c.call("step", json!({}))["ran"], 0);
     let r = c.call("recording", json!({"out": "bug.jsonl"}));
     assert_eq!((&r["same"], &r["updates"]), (&json!(true), &json!(6)), "{r}");
+    // A checkpoint saved on the error is from before the update that failed.
+    assert_eq!(c.call("checkpoint", json!({"save": "bug"}))["checkpoints"], json!({"bug": 5}));
+    assert_eq!(c.call("checkpoint", json!({"load": "bug"}))["updates"], 5);
+    let r = c.call("recording", json!({"out": "before.jsonl"}));
+    assert_eq!((&r["same"], &r["error"]), (&json!(true), &Value::Null), "{r}");
+    assert!(c.call("step", json!({"keys": ["b"]}))["error"].is_string());
     // Changed files let it go on from before the update that failed, with the state it had.
     write(&dir, "3");
     let r = c.call("step", json!({"keys": ["right"], "paths": {"x": "x", "presses": "presses"}}));
     assert_eq!((&r["reloaded"], &r["updates"], &r["values"]), (&Value::Null, &json!(6), &json!({"x": 23, "presses": 1})), "{r}");
+
+    // A recording made first thing after the fix has no trace of the error.
+    c.call("restart", json!({}));
+    c.call("step", json!({"ticks": 5}));
+    assert!(c.call("step", json!({"keys": ["b"]}))["error"].is_string());
+    write(&dir, "4");
+    let r = c.call("recording", json!({"out": "fixed.jsonl"}));
+    assert_eq!((&r["same"], &r["updates"], &r["error"]), (&json!(true), &json!(5), &Value::Null), "{r}");
+    c.call("step", json!({}));
 
     c.call("checkpoint", json!({"save": "a"}));
     assert_eq!(c.call("step", json!({"ticks": 9, "keys": ["q"]}))["quit"], true);
@@ -217,6 +232,33 @@ fn it_goes_on_after_errors_edits_and_a_crash() {
             assert_eq!(c.call("step", json!({"ticks": 3}))["updates"], 3);
         }
     }
+    drop(c);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// The update a turn-based game asked for itself fails: the one before it saw the key go down.
+#[test]
+fn a_key_is_pressed_once_when_the_update_after_it_fails() {
+    let dir = game("again", "2");
+    let turns = "!ys-0
+defn config(): hash-map(\"title\" \"Turns\" \"tick-rate\" 0)
+defn init(env): hash-map(\"presses\" 0)
+defn update(s in):
+  bad =: if((in.woke == \"again\") nth([1] BAD) nil)
+  n =: if(in.pressed.right (s.presses + 1) s.presses)
+  =>: fx(hash-map(\"presses\" n) hash-map(\"update-again\" (in.woke != \"again\")))
+defn view(s): vector()
+";
+    let main = dir.join("main.ys");
+    std::fs::write(&main, turns.replace("BAD", "9")).unwrap();
+    let (mut c, _) = Client::greeted(&dir, &[]);
+    let r = c.call("step", json!({"keys": ["right"]}));
+    assert!(r["updates"] == 2 && r["error"].as_str().unwrap().contains("out of bounds"), "{r}");
+    std::fs::write(&main, turns.replace("BAD", "0")).unwrap();
+    let after = std::time::SystemTime::now() + std::time::Duration::from_secs(9);
+    std::fs::File::options().write(true).open(&main).unwrap().set_modified(after).unwrap();
+    let r = c.call("step", json!({"keys": ["right"], "paths": {"presses": "presses"}}));
+    assert_eq!((&r["values"]["presses"], &r["error"]), (&json!(1), &Value::Null), "{r}");
     drop(c);
     let _ = std::fs::remove_dir_all(&dir);
 }

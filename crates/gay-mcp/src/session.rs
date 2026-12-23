@@ -150,6 +150,15 @@ impl Session {
         reply
     }
 
+    /// While the game stands on an error: are its files fixed? Then the input that failed is gone,
+    /// and what is held is what was before it.
+    fn look_again(&mut self) -> Result<(), String> {
+        if self.failed.is_some() {
+            self.ask(&json!({"op": "about"}))?;
+        }
+        Ok(())
+    }
+
     fn mark(&mut self, hash: i64) {
         let n = self.inputs.len();
         self.marks.retain(|m| m.0 != n);
@@ -216,15 +225,13 @@ impl Session {
         if self.quit {
             return Err("the game has quit: `restart` it or load a checkpoint".into());
         }
-        if self.failed.is_some() {
-            // Are its files fixed? Then what is held is what was before the update that failed.
-            self.ask(&json!({"op": "about"}))?;
-        }
+        self.look_again()?;
         let hands = self.hands.clone();
         let ticks = args.get("ticks").and_then(Value::as_u64).unwrap_or(1).min(MAX_TICKS) as usize;
         let (first, rest) = self.press(args);
         let mut said = json!({"logs": [], "notes": []});
-        let mut ran = 0;
+        // `ran` counts the inputs sent, `updates` also the ones the game asked for itself.
+        let (mut ran, mut updates) = (0, 0);
         while ran < ticks && !cancelled() {
             let n = (ticks - ran).min(LOT);
             let mut inputs = vec![rest.clone(); n];
@@ -258,6 +265,7 @@ impl Session {
             }
             // An `update-again` makes a turn-based game run more updates than inputs it was sent.
             ran += r["done"].as_u64().unwrap_or(0) as usize;
+            updates += r["ran"].as_array().map_or(0, Vec::len);
             if r.get("error").is_some() || self.quit {
                 break;
             }
@@ -265,7 +273,7 @@ impl Session {
         if ran == 0 {
             // Nothing saw the keys go down, so they still have to.
             self.hands = hands;
-        } else if ran == 1 && self.failed.is_some() {
+        } else if updates == 1 && self.failed.is_some() {
             self.unfelt = Some(hands);
         }
         said["ran"] = json!(ran);
@@ -330,7 +338,10 @@ impl Session {
                 let id = self.next_id;
                 let r = self.ask(&json!({"op": "keep", "id": id, "drop": old}))?;
                 if r.get("problem").is_none() {
-                    self.checkpoints.insert(name.into(), Checkpoint { id, updates: self.inputs.len(), marks: self.marks.len(), hands: self.hands.clone() });
+                    // On an error the state is from before the last input, so that one is left out.
+                    let updates = self.inputs.len() - usize::from(self.failed.is_some());
+                    let hands = self.unfelt.as_ref().unwrap_or(&self.hands).clone();
+                    self.checkpoints.insert(name.into(), Checkpoint { id, updates, marks: self.marks.len(), hands });
                 }
                 r
             }
@@ -363,6 +374,8 @@ impl Session {
         if !out.ends_with(".jsonl") || rel.components().any(|c| !matches!(c, Component::Normal(_))) {
             return Err(format!("out is a .jsonl file inside the game's folder, not {out:?}"));
         }
+        // Also a game whose process is gone has its inputs saved.
+        let _ = self.look_again();
         // The state now, which `eval` may have changed since the last step.
         if self.link.is_some() && self.failed.is_none() {
             self.ask(&json!({"op": "hash"}))?;
