@@ -79,6 +79,10 @@ defn quarter-at(x z): first(filter(\(some?(model-cut-face(quarters 0 _ [x 1 z] [
 corners =: reduce(\(model-remove-face(_1 0 _2)) quarters sort(> vector(quarter-at(0 0) quarter-at(2 3))))
 bow =: model-add(model-new("bow") model-outline-solid(model-ground() [[0 0] [3 1] [3 0] [0 2]] 1 "plain"))
 
+# Mending.
+lifted =: model-move-points(m 0 [6] [0.5 0.5 0.5])
+mended =: model-mend(lifted)
+
 =>: check(
   expect("a box is closed and flat" model-check(m) [])
   expect("six faces, two triangles each" count(get(mesh "indices")) 36)
@@ -146,6 +150,10 @@ bow =: model-add(model-new("bow") model-outline-solid(model-ground() [[0 0] [3 1
   expect("fill leaves a closed solid alone" model-fill(m 0) m)
   expect("a star turns one way and crosses itself too" model-impl-crosses?([[0 3] [2 -3] [-3 1] [3 1] [-2 -3]]) true)
   expect("an outline that crosses itself" first(model-check(bow)) "solid 0 face 0 crosses itself")
+  expect("one corner lifted bends three faces" count(model-check(lifted)) 3)
+  expect("mend cuts each in two" vector(model-check(mended) count(get-in(mended ["solids" 0 "faces"]))) [[] 9])
+  expect("the first triangle keeps the face's number and material" vector(count(get-in(mended ["solids" 0 "faces" 4 "loop"])) get-in(mended ["solids" 0 "faces" 8 "material"])) [3 "brick"])
+  expect("a flat model is left as it is" model-mend(m) m)
   expect("glTF magic" subvec(glb 0 4) [103 108 84 70])
   expect("the length it says" u32-at(glb 8) count(glb))
   expect("one primitive a material" count(get-in(doc ["meshes" 0 "primitives"])) 1)

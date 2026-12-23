@@ -622,6 +622,38 @@ defn model-fill:
       (reduce (fn [m l] (update-in m ["solids" si "faces"] conj (model-impl-face l mat)))
               model (model-open-loops solid)))
 
+# ---- mending ----
+
+# Is a face flat: every point of it on the plane of its outline?
+defn model-impl-level?(solid face):
+  =>: (let [pts (get solid "points")
+            n (model-face-normal solid face)
+            o (nth pts (first (get face "loop")))]
+    (or (nil? n)
+        (every? (fn [i] (<= (abs (v3-dot n (v3-sub (nth pts i) o))) MODEL-EPS)) (apply concat (model-impl-loops face)))))
+
+# A solid with each face that is no longer flat cut into triangles, which
+# always are. The first triangle keeps the face's number and the others go
+# to the end, so the other faces keep theirs.
+defn model-impl-mend-solid(solid):
+  =>: (reduce
+    (fn [so fi]
+      (let [face (nth (get so "faces") fi)]
+        (if (model-impl-level? so face)
+          so
+          (let [tris (model-face-triangles so face)
+                part (fn [t] (assoc (dissoc face "holes") "loop" (vec t)))]
+            (if (empty? tris)
+              so
+              (update-in (assoc-in so ["faces" fi] (part (first tris))) ["faces"] into (mapv part (rest tris))))))))
+    solid (range (count (get solid "faces"))))
+
+# The model with every face that is not flat cut into triangles: what moving
+# a point of a face with four corners or more leaves behind. A flat model
+# comes back as it is.
+defn model-mend(model):
+  =>: (assoc model "solids" (mapv model-impl-mend-solid (get model "solids")))
+
 # ---- drawing shapes ----
 # A plane to draw on is {"origin" [x y z] "u" [..] "v" [..] "n" [..]}: a point
 # of it, two unit vectors along it and its unit normal. An outline is a list

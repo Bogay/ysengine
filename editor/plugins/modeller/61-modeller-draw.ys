@@ -28,10 +28,14 @@ defn mt-draw-plane(st r m):
   plane =: when(hit model-face-plane(solid get-in(solid ["faces" get(hit "face")])))
   =>: if(plane vector(plane hash-map("solid" get(hit "solid") "face" get(hit "face"))) vector(model-ground() nil))
 
-# Where the mouse is on a plane, in whole steps; nil when its ray misses.
+# Where the mouse is on a plane: on a point of the model that lies on the
+# plane and shows within MT-NEAR pixels, else in whole steps; nil when its
+# ray misses.
 defn mt-draw-at(st r m plane):
   ab =: model-plane-hit(plane mt-ray(st r m))
-  =>: when(ab mt-snap2(ab))
+  near =: mt-near-point(st get(st "model") r m)
+  on-it =: near && (abs(v3-dot(get(plane "n") v3-sub(near get(plane "origin")))) < 0.0001)
+  =>: if(on-it model-plane-coords(plane near) when(ab mt-snap2(ab)))
 
 # The outline a drawing makes so far.
 defn mt-draw-outline(shape d):
