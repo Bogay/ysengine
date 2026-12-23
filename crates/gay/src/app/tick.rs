@@ -199,6 +199,12 @@ impl App {
         if let Some(a) = fx.iter().rev().find_map(|e| e.get("ask-close")) {
             self.ask_close = a.as_bool().unwrap_or(false);
         }
+        // Before a `quit` among the effects closes the game.
+        if let Some(t) = &mut self.take {
+            for e in fx.iter().filter(|e| e.get("take").is_some()) {
+                t.effect(e, &self.game.files);
+            }
+        }
         // A replay doesn't hold the viewer's mouse: its input comes from the file.
         let fx: Vec<Value> = if self.replay.is_some() {
             fx.into_iter().map(|e| if e.get("cursor").and_then(Value::as_str) == Some("lock") { json!({"cursor": "none"}) } else { e }).collect()
@@ -212,11 +218,6 @@ impl App {
             return;
         }
         self.input.set_locked(self.cursors.locked());
-        if let Some(t) = &mut self.take {
-            for e in fx.iter().filter(|e| e.get("take").is_some()) {
-                t.effect(e, &self.game.files);
-            }
-        }
         // Replays only show what the lobby did.
         if self.replay.is_none() {
             for e in fx.iter().filter(|e| e.get("lobby").is_some()) {

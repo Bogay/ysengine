@@ -5,13 +5,15 @@
 //! gets it too, without saving again.
 
 use super::*;
-use gay_formats::load_archive::{gunzip_own, gzip};
+use gay_formats::load_archive::{gunzip_own, gzip, MAX_RECORDING};
 
 /// The most updates a take holds: an hour at 60 a second.
 const MAX_UPDATES: usize = 60 * 60 * 60;
 /// The most memory it takes, packed (inputs that hold files and http
 /// answers can be large).
 const MAX_BYTES: usize = 256 << 20;
+/// The most it may unpack to: what reads it stops there.
+const MAX_PLAIN: usize = MAX_RECORDING as usize;
 /// Input lines are packed when this many bytes of them wait.
 const PACK_AT: usize = 64 << 10;
 
@@ -22,6 +24,8 @@ struct Take {
     head: Vec<u8>,
     /// Packed lines, and how many of them.
     parts: Vec<(Vec<u8>, usize)>,
+    /// The bytes of the header and every line, unpacked.
+    plain_bytes: usize,
     packed_bytes: usize,
     packed_lines: usize,
     /// The lines since, and where each ends.
@@ -31,7 +35,8 @@ struct Take {
 
 impl Take {
     fn new(head: &Value) -> Take {
-        Take { head: gzip(format!("{head}\n").as_bytes()), parts: Vec::new(), packed_bytes: 0, packed_lines: 0, plain: Vec::new(), ends: Vec::new() }
+        let head = format!("{head}\n");
+        Take { head: gzip(head.as_bytes()), parts: Vec::new(), plain_bytes: head.len(), packed_bytes: 0, packed_lines: 0, plain: Vec::new(), ends: Vec::new() }
     }
 
     fn len(&self) -> usize {
@@ -39,7 +44,9 @@ impl Take {
     }
 
     fn push(&mut self, input: &Value) {
+        let before = self.plain.len();
         let _ = writeln!(self.plain, "{input}");
+        self.plain_bytes += self.plain.len() - before;
         self.ends.push(self.plain.len());
         if self.plain.len() >= PACK_AT {
             let gz = gzip(&self.plain);
@@ -57,11 +64,14 @@ impl Take {
             let Some((gz, lines)) = self.parts.pop() else { break };
             self.packed_bytes -= gz.len();
             self.packed_lines -= lines;
+            self.plain_bytes -= self.plain.len();
             self.plain = gunzip_own(&gz);
             self.ends = self.plain.iter().enumerate().filter(|(_, b)| **b == b'\n').map(|(i, _)| i + 1).collect();
         }
         self.ends.truncate(n - self.packed_lines);
-        self.plain.truncate(self.ends.last().copied().unwrap_or(0));
+        let end = self.ends.last().copied().unwrap_or(0);
+        self.plain_bytes -= self.plain.len() - end;
+        self.plain.truncate(end);
     }
 
     /// The whole recording, a `.jsonl.gz`.
@@ -114,6 +124,8 @@ impl TakeKeeper {
             self.end(&format!("the game ran for more than {MAX_UPDATES} updates, too long to keep"));
         } else if t.packed_bytes > MAX_BYTES {
             self.end(&format!("its inputs take more than {} MB", MAX_BYTES >> 20));
+        } else if t.plain_bytes > MAX_PLAIN {
+            self.end(&format!("its inputs take more than {} MB unpacked", MAX_PLAIN >> 20));
         }
     }
 
@@ -158,6 +170,7 @@ mod tests {
         let p = std::env::temp_dir().join(format!("gay-take-{}-{:?}.jsonl.gz", std::process::id(), std::thread::current().id()));
         std::fs::write(&p, t.file()).unwrap();
         let r = read_recording(&p).unwrap();
+        assert_eq!(gunzip_own(&t.file()).len(), t.plain_bytes);
         std::fs::remove_file(&p).unwrap();
         assert_eq!(r.seed, 7);
         r.inputs.iter().map(|i| i["tick"].as_u64().unwrap()).collect()

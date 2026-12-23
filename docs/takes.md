@@ -19,7 +19,8 @@ defn update(s in):
 
 defn view(s)::
 - text:: s.saved || "F8 saves this run"
-  xy: [8, 8]
+  x: 8
+  y: 8
 ```
 
 ## Replaying a saved take
@@ -51,7 +52,8 @@ Tell the player before you send a take anywhere, because it holds more than key 
 | `"out"` | where: a path under `user://` that ends in `.jsonl.gz`; a file already there is replaced |
 | `"id"` | the answer's key in `input.take` (`"take"` when left out) |
 
-The next update's `input.take` has the answer under its id: `{"status" "done" "out" path "updates" n
+An update may save and `quit` at once: the file is written before the game closes. Otherwise the
+next update's `input.take` has the answer under its id: `{"status" "done" "out" path "updates" n
 "size" bytes}`, or `{"status" "error" "error" text}`. The answer is part of the input, so a replay
 gets the recorded one and saves nothing.
 
@@ -63,11 +65,13 @@ The browser keeps no take: `take: true` does nothing there and the effect gets n
 
 Each update's input is kept as JSON and packed in memory. A game with `take: true` hands its input
 over as JSON, which `--record` does too, not in the faster form.
+In Ledge neither shows: an update took the same 0.7 ms with and without, and 500 updates packed to
+4 KB.
 
 ## Limits
 
-- A take holds at most 216,000 updates (an hour at 60 a second) and 256 MB packed. After that `save`
-  answers an error.
+- A take holds at most 216,000 updates (an hour at 60 a second), 256 MB packed and 512 MB unpacked.
+  After that `save` answers an error.
 - Changing the game's code, data or scene files while it runs ends the take until the game starts
   again, because a replay starts from the files as they are.
 - Online games, games with a relay's lobby, games that host other games, hosted games and games
