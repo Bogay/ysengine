@@ -31,10 +31,13 @@ on:
         description: "The gay-engine-examples branch, tag or commit to check"
         default: main
 
-# A newer push to the same pull request or branch stops the older run (the nightly and
-# hand-started full runs have groups of their own, so a push to main doesn't stop them).
+# A newer push to the same pull request or mq/ branch stops the older run. A push to main
+# has a group of its own (the commit is in its name), so every one is checked to the end and
+# a red one names the push that broke main; without cancel-in-progress a shared group would
+# still drop all but the newest waiting run. The nightly and hand-started full runs have
+# groups of their own too, so a push to main doesn't stop them.
 concurrency:
-  group: checks-${{ github.event_name }}-${{ github.ref }}
+  group: checks-${{ github.event_name }}-${{ github.ref }}${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && format('-{0}', github.sha) || '' }}
   cancel-in-progress: true
 
 permissions:
