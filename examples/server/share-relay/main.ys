@@ -1,0 +1,51 @@
+!ys-0
+# Takes clips and bug reports from games with the share package
+# (docs/plugins/share.md), keeps their files and tells a Discord channel, so
+# the games hold no webhook. README.md has the setup.
+#
+#   DISCORD_PRIVATE=https://discord.com/api/webhooks/... gay-server run examples/server/share-relay
+#   gay run mash --server mash-share=http://localhost:7881/share
+
+routes =::
+- [POST, /share,                 begin]
+- [PUT,  /share/:id/files/:name, upload, {upload: true}]
+- [POST, /share/:id/finish,      finish]
+- [GET,  /shared/:key/:name,     share-file]
+- [GET,  /health,                health]
+
+# A browser game asks from another origin.
+middleware =:: [cors]
+
+# The games to take reports from, each with its versions; null takes any.
+GAMES =::
+  Ledge: null
+
+defn options(req):
+  env =: req.env
+  hooks =::
+    private:: env.DISCORD_PRIVATE
+    clips:: env.DISCORD_CLIPS
+    reports:: env.DISCORD_REPORTS
+    forum:: (env.DISCORD_FORUM == '1')
+    guild:: env.DISCORD_GUILD
+  bucket =: hash-map('account' env.R2_ACCOUNT 'bucket' env.R2_BUCKET 'key-id' env.R2_KEY_ID 'secret' env.R2_SECRET)
+  # With a bucket's keys, players send files straight to it, so they may be bigger.
+  direct =: seq(env.R2_KEY_ID)
+  m =::
+    url:: (env.SHARE_URL || 'http://localhost:7881')
+    games:: GAMES
+    store:: if(direct share-bucket-store(bucket) share-app-store)
+    max-mb:: if(direct 200 25)
+    total-mb:: if(direct 300 50)
+    notify:: vector(share-discord(hooks))
+    off:: boolean(seq(env.SHARE_OFF))
+  =>: m
+
+defn begin(req): share-begin(req options(req))
+defn upload(req): share-upload(req options(req))
+defn finish(req): share-finish(req options(req))
+defn health(req): json({"ok" true})
+
+defn scheduled(event):
+  days =: event.env.KEEP_DAYS
+  =>: share-clean(event when-not(empty?(days) json/load(days)))

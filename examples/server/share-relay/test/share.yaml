@@ -1,0 +1,53 @@
+# gay-server test examples/server/share-relay --db: what the relay refuses. Ids are random,
+# so whole reports are in tests/server/share-relay.e2e.mjs.
+- name: health
+  request: {path: /health}
+  reply: {status: 200, json: {ok: true}}
+
+- name: a report is accepted
+  request: {method: POST, path: /share, body: {kind: report, game: Ledge, title: Fell, files: [{name: screen.png, size: 10}]}}
+  reply: {status: 201, headers: {access-control-allow-origin: "*"}}
+
+- name: not JSON
+  request: {method: POST, path: /share, body: hello, headers: {content-type: text/plain}}
+  reply: {status: 400, json: {error: send the report as JSON}}
+
+- name: another game
+  request: {method: POST, path: /share, body: {kind: report, game: Mash, files: []}}
+  reply: {status: 400, json: {error: this relay takes no reports from that game}}
+
+- name: a file that could run
+  request: {method: POST, path: /share, body: {kind: report, game: Ledge, files: [{name: a.html, size: 10}]}}
+  reply: {status: 400, json: {error: a.html is not a kind of file reports take}}
+
+- name: a file name with a path
+  request: {method: POST, path: /share, body: {kind: report, game: Ledge, files: [{name: ../a.png, size: 10}]}}
+  reply: {status: 400, json: {error: a file needs a plain name}}
+
+- name: the same name twice
+  request: {method: POST, path: /share, body: {kind: report, game: Ledge, files: [{name: a.png, size: 1}, {name: a.png, size: 1}]}}
+  reply: {status: 400, json: {error: two files have one name}}
+
+- name: too big
+  request: {method: POST, path: /share, body: {kind: clip, game: Ledge, files: [{name: clip.mp4, size: 99000000}]}}
+  reply: {status: 400, json: {error: clip.mp4 is over 25 MB}}
+
+- name: all files together too big
+  request: {method: POST, path: /share, body: {kind: clip, game: Ledge, files: [{name: a.mp4, size: 26000000}, {name: b.mp4, size: 26000000}, {name: c.mp4, size: 26000000}]}}
+  reply: {status: 400, json: {error: a report is at most 50 MB}}
+
+- name: turned off
+  request: {method: POST, path: /share, body: {kind: report, game: Ledge, files: []}}
+  env: {SHARE_OFF: "1"}
+  reply: {status: 503, json: {error: reports are turned off for now}}
+
+- name: no such report
+  request: {method: POST, path: /share/nope/finish}
+  reply: {status: 404, json: {error: no such report}}
+
+- name: no such file
+  request: {path: /shared/nope/clip.mp4}
+  reply: {status: 404, json: {error: no such file}}
+
+- name: the hourly clean-up
+  scheduled: {cron: '20 * * * *', time: 1796202000000}

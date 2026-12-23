@@ -1,5 +1,7 @@
 # An optional package (docs/plugins/share.md): clips and bug reports sent from
-# inside a game to a Discord webhook. A game turns it on with `requires: [share]`.
+# inside a game to a Discord webhook, or through a relay. The top-level files are
+# the game's (config `requires: [share]`), server/ and migrations/ are the
+# gay-server app's (app.yaml `requires: [rate-limit, share]`).
 name: share
 version: "0.1.0"
 engine: "0.6"

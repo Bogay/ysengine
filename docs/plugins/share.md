@@ -2,8 +2,9 @@
 
 One key sends the last seconds of play to Discord as a video, another opens a window for a bug
 report: a title, a few words, and what goes with it (a screenshot, the system info, the log and the
-run's input recording, which [replays](../takes.md) the problem on your machine). Use it for a team
-or testers who share a Discord server. The code is in [`plugins/share/`](../../plugins/share/).
+run's input recording, which [replays](../takes.md) the problem on your machine). Send straight to
+Discord for a team or testers you trust, or through [a relay](#a-relay) for everyone else. The code is
+in [`plugins/share/`](../../plugins/share/).
 
 ```yaml
 defn config()::
@@ -46,6 +47,91 @@ it only to people you trust. If it gets out, delete the webhook in Discord. Whil
 address is in its state (`s.share`), where F1 shows it. A game that saves its whole state leaves that
 key out, `dissoc(s "share")`, because recordings hold the save slots; nothing else puts the address
 in a report.
+
+## A relay
+
+A public build must not hold a webhook. A relay is a [gay-server](../server.md) app of yours in
+between: it keeps the webhooks, checks what comes, holds the files and posts messages with links to
+them. The game names it in `"relay"`, in place of the webhooks:
+
+```yaml
+defn config()::
+  title: Mash
+  requires: [share]
+  take: true
+  servers: {mash-share: "https://share.example.com/share"}
+
+defn init(env):
+  =>: share-start(new-game(env) env {"name" "Mash" "version" "1.2" "relay" "mash-share"})
+```
+
+The relay's address is no secret, so it can be in the game. `examples/server/share-relay` is a whole
+app: set the private channel's webhook, name your game in it, and run it here or on Cloudflare
+Workers ([its README](../../examples/server/share-relay/README.md)).
+
+```bash
+DISCORD_PRIVATE=https://discord.com/api/webhooks/... gay-server run examples/server/share-relay
+gay run mash --server mash-share=http://localhost:7881/share
+```
+
+- Everything goes to the private channel until you give the relay webhooks for others. Pictures and
+  videos from strangers are best seen by you first: the relay can't tell what is in them.
+- It takes reports only from the games it lists, 5 in 10 minutes from one address and 200 a day in
+  all, and only files that are a PNG, MP4, WebM or gzip by their first bytes, or text.
+- Links in the player's words become `[link]`, and no name in them calls anyone.
+- A file's address has a long random name in it. The private files have another one than the rest, and
+  only the private channel's message has it. Whoever gets the address can open the file.
+- When the end of a report gets lost, sending again asks only for the end, so what the relay already
+  posted isn't posted twice. (A message that Discord took without answering in 15 seconds is.)
+
+### The relay's own rules
+
+An app has `requires: [rate-limit, share]` in its `app.yaml` and gives each step a route, with the same
+options for all three:
+
+```yaml
+routes =::
+- [POST, /share,                 begin]
+- [PUT,  /share/:id/files/:name, upload, {upload: true}]
+- [POST, /share/:id/finish,      finish]
+- [GET,  /shared/:key/:name,     share-file]
+
+defn options(req):
+  hooks =: hash-map('private' req.env.DISCORD_PRIVATE)
+  =>: hash-map('url' req.env.SHARE_URL 'games' {'Mash' ['1.2']} 'notify' [share-discord(hooks)])
+
+defn begin(req): share-begin(req options(req))
+defn upload(req): share-upload(req options(req))
+defn finish(req): share-finish(req options(req))
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `'url'` | | the app's public address, for the links to the files |
+| `'games'` | `{}` | `{name versions}`: the games it takes reports from, each with a list of versions, or nil for any |
+| `'notify'` | `[]` | functions that tell someone, each in turn |
+| `'store'` | `share-app-store` | where files go: to this app, or with `share-bucket-store(bucket)` straight to an R2 bucket ([Uploads straight to the bucket](../server.md#uploads-straight-to-the-bucket)) |
+| `'max-mb'`, `'total-mb'`, `'max-files'` | 10, 40, 10 | the most a file, a report and its list may be |
+| `'per-ip'` | `[5 600]` | reports from one address in that many seconds; it may ask for the end of one four times as often |
+| `'per-day'` | 200 | reports from everyone in a day |
+| `'off'` | false | true: every new report gets a 503 |
+
+`share-discord(hooks)` makes the notifier for Discord: `'private'` (needed), `'clips'` and `'reports'`
+are webhooks, and `'forum'`, `'tags'` and `'guild'` are as [below](#a-forum-channel). One of your own
+is a function of the request and the report, which has `'kind'`, `'title'`, `'about'`, `'nick'`,
+`'context'` and `'files'` (each with `'name'`, `'private'` and `'link'`). It gives `{'ok' true}`, with a
+`'url'` when it has one, or `{'ok' false 'error' why}`. Wrap what it sends in `share-once`, so that a
+report sent again after an error doesn't do it twice:
+
+```yaml
+defn to-chat(req report):
+  send =: hash-map('method' 'post' 'body' hash-map('text' report.title))
+  =>: share-once(report 'chat' \(ask(fetch(req.env.CHAT_HOOK send) identity)))
+```
+
+`share-clean(event days)` in the app's [`scheduled`](../server.md#scheduled-runs-cron) deletes reports
+whose files never came, and with `days` those sent that long ago, with their files: 20 at a time, so run
+it every hour.
 
 ## Clips
 
@@ -135,6 +221,7 @@ the data is for.
 |---|---|---|
 | `"name"`, `"version"` | | the game's, for the messages |
 | `"clips"`, `"reports"`, `"private"` | nil | names of config `servers`: where each goes |
+| `"relay"` | nil | the name of a config server: [a relay](#a-relay) in place of those three |
 | `"keys"` | `{"clip" "f9" "report" "f8"}` | the keys; nil turns one off |
 | `"seconds"`, `"fps"`, `"scale"` | 30, 30, 1 | the clip's length, frames a second and size against the game's |
 | `"max-mb"` | 10 | the biggest file to send |
@@ -154,8 +241,8 @@ Events (`r.2`), each a map with a `"name"`:
 ## In the browser
 
 Reports work, without the recording: the browser keeps no take. F9 says that there are no clips.
-The addresses come in the page's own (`?server.mash-reports=https://...`), so whoever gets the link
-has the webhook.
+A webhook's address comes in the page's own (`?server.mash-reports=https://...`), so whoever gets the
+link has the webhook: use a relay for a page others open.
 
 ## Cost
 
@@ -166,15 +253,19 @@ has run.
 ## Limits
 
 - Anyone with the address can post as much as they like, so this is for people you trust. A public
-  build wants a server of yours in between.
+  build wants [a relay](#a-relay).
 - A message takes at most 10 files, so a game adds up to five of its own with `share-attach`.
-- When Discord asks to wait, the message is sent once more after that time. A request that times out
-  may have arrived, and sending it again posts it twice.
+- When Discord asks to wait, the message is sent once more after that time. Without a relay, a request
+  that times out may have arrived, and sending it again posts it twice.
+- A relay doesn't look inside a recording: anything that starts as a gzip file passes.
+- A relay with a bucket needs Workers, where the app sees the bucket's files. A file gets 60 seconds to
+  arrive.
 - `"max-mb"` is a guess at what your Discord server takes a file; Discord decides, and refuses with
   an error the window shows.
 - Online games get no answers from files or servers, so the package does nothing useful there.
 
 ## Tests
 
-`plugins/share/tests/share.ys` plays the engine's and Discord's answers to the package. The package
-has not been tried against Discord itself yet.
+`plugins/share/tests/share.ys` plays the engine's, Discord's and a relay's answers to the package, and
+`tests/server/share-relay.e2e.mjs` runs the relay on gay-server and as a Worker against a fake
+Discord. Neither has been tried against Discord itself or a real bucket yet.

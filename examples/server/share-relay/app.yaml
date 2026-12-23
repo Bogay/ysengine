@@ -1,0 +1,10 @@
+# A relay for the share package's clips and bug reports (README.md).
+port: 7881
+requires: [rate-limit, share]
+fetch: [discord.com]
+env: [SHARE_URL, SHARE_OFF, KEEP_DAYS, DISCORD_PRIVATE, DISCORD_CLIPS, DISCORD_REPORTS, DISCORD_FORUM,
+  DISCORD_GUILD, R2_ACCOUNT, R2_BUCKET, R2_KEY_ID, R2_SECRET]
+cron: ['20 * * * *']
+limits:
+  upload-mb: 25         # a Worker holds an upload in its 128 MB of memory
+  deadline-ms: 45000    # less than the package's SHARE-BUSY-MS, so nothing is sent twice

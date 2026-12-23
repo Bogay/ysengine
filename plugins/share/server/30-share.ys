@@ -1,0 +1,388 @@
+# share, the server's half: a relay between a game and Discord for gay-server
+# apps (docs/plugins/share.md), so the game holds no webhook. A report comes
+# in three steps: begin (what it is and which files), the files, finish
+# (check them and tell the notifiers). app.yaml has requires [rate-limit, share].
+#
+#   routes =::
+#   - [POST, /share,                   begin]
+#   - [PUT,  /share/:id/files/:name,   upload, {upload: true}]
+#   - [POST, /share/:id/finish,        finish]
+#   - [GET,  /shared/:key/:name,       share-file]
+#
+#   defn options(req):
+#     hooks =: hash-map('private' req.env.DISCORD_PRIVATE)
+#     =>: hash-map('url' req.env.SHARE_URL 'games' {'Mash' nil} 'notify' [share-discord(hooks)])
+#
+#   defn begin(req): share-begin(req options(req))
+#   defn upload(req): share-upload(req options(req))
+#   defn finish(req): share-finish(req options(req))
+#
+# Options:
+#   'url'       the app's own address, for the links to the files
+#   'games'     {name versions}: the games to take reports from, with a list of
+#               versions or nil for any
+#   'notify'    functions (req report) that tell someone; share-discord makes one
+#   'store'     a function (req file) that says where a file goes
+#               (share-app-store: to this app; share-bucket-store makes the other)
+#   'max-mb' 'total-mb' 'max-files'   of a report (10, 40, 10)
+#   'per-ip'    [n seconds] reports from an address ([5 600]); it may ask for
+#               the end of one 4 times as often
+#   'per-day'   reports from everyone in a day (200)
+#   'off'       true: every report gets a 503
+
+share-relay-defaults =::
+  url: null
+  games: {}
+  notify: []
+  store: null
+  max-mb: 10
+  total-mb: 40
+  max-files: 10
+  per-ip: [5, 600]
+  per-day: 200
+  off: false
+
+# What a file may be, by the end of its name: its type, and the bytes from..to
+# that such a file has there, in base64.
+share-types =::
+  png:  {type: image/png, from: 0, to: 6, bytes: iVBORw0K}
+  mp4:  {type: video/mp4, from: 4, to: 8, bytes: 'ZnR5cA=='}
+  webm: {type: video/webm, from: 0, to: 3, bytes: GkXf}
+  gz:   {type: application/gzip, from: 0, to: 3, bytes: H4sI}
+  txt:  {type: text/plain; charset=utf-8}
+  yaml: {type: text/plain; charset=utf-8}
+  json: {type: application/json}
+
+# A finish that died gives its report back after this long. Longer than
+# app.yaml's deadline-ms.
+SHARE-BUSY-MS =: 60000
+
+# Reports whose files never came are deleted after a day.
+SHARE-OPEN-MS =: 86400000
+
+defn share-fail(status error): json(status hash-map('error' error))
+
+defn share-options(opts):
+  odd =: remove(partial(contains? share-relay-defaults) keys(opts))
+  when seq(odd):
+    die: str('share has no option ' pr-str(first(odd)))
+  =>: merge(share-relay-defaults opts)
+
+defn share-type(name): get(share-types last(clojure::string/split(clojure::string/lower-case(name) /\./)))
+
+# ---- begin
+
+# POST: what the report is, and its files. The answer names the report and
+# says where each file goes: a signed 'url' with 'headers', or neither for
+# this app's own upload route.
+defn share-begin(req opts):
+  o =: share-options(opts)
+  wrong =: share-wrong(o req.body)
+  cond:
+    o.off: share-fail(503 'reports are turned off for now')
+    wrong: share-fail(400 wrong)
+    else: rate-check(req 'share' first(o.per-ip) second(o.per-ip) rate-by-ip(req) \(share-begin-counted(req o)))
+
+# Why this report is refused, or nil.
+defn share-wrong(o b):
+  files =: get(b 'files')
+  games =: o.games
+  cond:
+    not(map?(b)): 'send the report as JSON'
+    not(contains?(games get(b 'game'))): 'this relay takes no reports from that game'
+    get(games get(b 'game')) && not(contains?(set(map(str get(games get(b 'game')))) str(get(b 'version')))): 'this version of the game is no longer looked at'
+    not(contains?(hash-set('clip' 'report' 'crash') get(b 'kind'))): 'no such kind of report'
+    not(vector?(files)) || not(every?(map? files)): 'files is a list'
+    count(files) > o.max-files: "at most $(o.max-files) files"
+    count(set(map(\(get(_ 'name')) files))) != count(files): 'two files have one name'
+    else:
+      bad =: first(keep(partial(share-wrong-file o) files))
+      total =: reduce(+ 0 if(bad [] map(\(get(_ 'size')) files)))
+      =>: bad || when((total > (o.total-mb * 1048576)) "a report is at most $(o.total-mb) MB")
+
+defn share-wrong-file(o f):
+  name =: get(f 'name')
+  size =: get(f 'size')
+  cond:
+    not(string?(name)) || not(re-matches(/[A-Za-z0-9][A-Za-z0-9._-]{0,79}/ name)): 'a file needs a plain name'
+    nil?(share-type(name)): "$name is not a kind of file reports take"
+    not(int?(size)) || (size < 1): "$name has no size"
+    size > (o.max-mb * 1048576): "$name is over $(o.max-mb) MB"
+    else: nil
+
+defn share-begin-counted(req o):
+  b =: req.body
+  day =: quot(req.now 86400000)
+  asks:
+    n =: ask(kv-add(str('share:day:' day) 1 172800))
+    when-not n.ok: share-fail(503 'the relay cannot count its reports')
+    when (n.value > o.per-day): share-fail(429 'too many reports today')
+    id =: ask(random-hex(16))
+    open =: ask(random-hex(16))
+    hidden =: ask(random-hex(16))
+    files =: mapv(partial(share-file-row o open hidden) get(b 'files'))
+    report =: assoc(share-report(b) 'files' files)
+    r =: ask(sql('INSERT INTO share_reports (id, created, open_key, hidden_key, data) VALUES (?, ?, ?, ?, ?)' id req.now open hidden json/dump(report)))
+    when-not r.ok: share-fail(503 'the relay cannot keep the report')
+    store =: o.store || share-app-store
+    to =: map-asks(files \(store(req _)))
+    when-not every?(\(get(_ 'ok')) to): share-fail(503 'the relay has no place for the files')
+    =>: json(201 hash-map('id' id 'files' mapv(\(merge(select-keys(_1 ['name']) select-keys(_2 ['url' 'headers']))) files to)))
+
+defn share-file-row(o open hidden f):
+  private =: get(f 'private') == true
+  key =: str(if(private hidden open) '/' f.name)
+  link =: str(o.url '/shared/' key)
+  =>: hash-map('name' f.name 'size' f.size 'type' share-type(f.name).type 'private' private 'key' str('share/' key) 'link' link)
+
+# The words of a report, cut and cleaned: anyone can send anything here.
+defn share-report(b):
+  context =: get(b 'context')
+  context =: if(map?(context) take(12 context) [])
+  m =::
+    kind:: get(b 'kind')
+    game:: get(b 'game')
+    version:: share-line(get(b 'version') 40)
+    engine:: share-line(get(b 'engine') 40)
+    title:: share-line(get(b 'title') 100)
+    about:: share-words(get(b 'about') 1200)
+    nick:: share-line(get(b 'nick') 40)
+    tag:: share-line(get(b 'tag') 40)
+    context:: mapv(\(vector(share-line(first(_) 40) share-line(second(_) 200))) context)
+  =>: m
+
+# Links in what a stranger wrote are taken out: the message is ours.
+defn share-words(v n):
+  t =: if(string?(v) v if(nil?(v) '' json/dump(v)))
+  t =: subs(t 0 min(n count(t)))
+  t =: clojure::string/replace(t /(?i)[a-z][a-z0-9+.-]*:\/\/\S*/ '[link]')
+  t =: clojure::string/replace(t /(?i)(discord\.gg|discord(app)?\.com|discord\.me)\S*/ '[link]')
+  =>: clojure::string/trim(t)
+
+defn share-line(v n):
+  =>: share-words(clojure::string/replace(if(string?(v) v if(nil?(v) '' json/dump(v))) /\s+/ ' ') n)
+
+# ---- the files
+
+# A store: the file comes to this app's own upload route.
+defn share-app-store(req file): hash-map('ok' true)
+
+# A store: the file goes straight to the bucket bound as BLOBS, with a signed
+# address (docs/server.md, "Uploads straight to the bucket").
+defn share-bucket-store(bucket):
+  fn(req file):
+    ask: upload-url(bucket file.key hash-map('size' file.size 'type' file.type 'once' true)) \(_)
+
+defn share-row(sql-where value): sql(str('SELECT * FROM share_reports WHERE ' sql-where) value)
+
+# PUT: one file of an open report.
+defn share-upload(req opts):
+  o =: share-options(opts)
+  asks:
+    r =: ask(share-row('id = ?' req.params.id))
+    row =: first(get(r 'rows'))
+    file =: when(row first(filter(\(_.name == req.params.name) json/load(row.data).files)))
+    when o.off: share-fail(503 'reports are turned off for now')
+    when nil?(file): share-fail(404 'no such file')
+    when (row.state != 'open'): share-fail(409 'the report is being sent')
+    when (get(req.upload 'size') != file.size): share-fail(400 'the file is not as big as it was said to be')
+    kind =: share-type(file.name)
+    head =: ask(if(kind.bytes upload-read(req.upload.handle kind.from min(kind.to file.size)) sleep(0)))
+    when (get(head 'bytes') != kind.bytes): share-fail(400 "$(file.name) is not what its name says")
+    put =: ask(blob-put(file.key req.upload.handle file.type))
+    if put.ok:
+      json(201 hash-map('ok' true))
+      share-fail(503 'the relay cannot keep the file')
+
+# Is a file there, as big as said, and what its name says? nil or why not.
+defn share-check(file):
+  kind =: share-type(file.name)
+  asks:
+    h =: ask(blob-head(file.key))
+    b =: ask(if((h.ok && kind.bytes) blob-read(file.key kind.from min(kind.to file.size)) sleep(0)))
+    =>:
+      cond:
+        not(h.ok): "$(file.name) has not arrived"
+        h.size != file.size: "$(file.name) is not as big as it was said to be"
+        get(b 'bytes') != kind.bytes: "$(file.name) is not what its name says"
+        else: nil
+
+# GET: a file of a report that was sent. Its address is the key to it: two
+# random names, one for the files anyone may see and one for the private ones.
+defn share-file(req):
+  key =: req.params.key
+  asks:
+    r =: ask(sql('SELECT * FROM share_reports WHERE open_key = ? OR hidden_key = ?' key key))
+    row =: first(get(r 'rows'))
+    seen =: contains?(hash-set('sending' 'done') get(row 'state'))
+    name =: str('share/' key '/' req.params.name)
+    file =: when(seen first(filter(\(_.key == name) json/load(row.data).files)))
+    when nil?(file): share-fail(404 'no such file')
+    =>: blob-reply(file.key hash-map('content-type' file.type 'cache-control' 'private, max-age=3600' 'x-robots-tag' 'noindex' 'referrer-policy' 'no-referrer'))
+
+# ---- finish
+
+# POST: every file is there, so tell the notifiers. Asking again after an
+# error goes on where it stopped, and after it was sent gives the same answer.
+defn share-finish(req opts):
+  o =: share-options(opts)
+  # Each try looks at every file and may ask Discord, so tries count too.
+  tries =: 4 * first(o.per-ip)
+  if o.off:
+    share-fail(503 'reports are turned off for now')
+    rate-check(req 'share-finish' tries second(o.per-ip) rate-by-ip(req) \(share-finish-counted(req o)))
+
+defn share-finish-counted(req o):
+  asks:
+    r =: ask(share-row('id = ?' req.params.id))
+    row =: first(get(r 'rows'))
+    when-not r.ok: share-fail(503 'the relay cannot read the report')
+    when nil?(row): share-fail(404 'no such report')
+    when (row.state == 'done'): share-sent(row.url)
+    took =: ask(sql("UPDATE share_reports SET busy = ?, state = 'checking' WHERE id = ? AND state <> 'done' AND busy < ?" req.now row.id (req.now - SHARE-BUSY-MS)))
+    when (get(took 'changes' 0) == 0): json(409 hash-map('error' 'the report is being sent') hash-map('retry-after' '5'))
+    report =: assoc(json/load(row.data) 'id' row.id)
+    wrong =: map-asks(report.files share-check)
+    bad =: first(remove(nil? wrong))
+    when bad:
+      _ =: ask(sql("UPDATE share_reports SET state = 'open', busy = 0 WHERE id = ?" row.id))
+      # The game begins again on 'missing', and only asks again otherwise.
+      =>: json(409 hash-map('error' bad 'missing' true))
+    _ =: ask(sql("UPDATE share_reports SET state = 'sending' WHERE id = ?" row.id))
+    told =: share-tell(req report o.notify)
+    if told.ok:
+      then:
+        _ =: ask(sql("UPDATE share_reports SET state = 'done', url = ? WHERE id = ?" told.url row.id))
+        =>: share-sent(told.url)
+      else:
+        _ =: ask(sql('UPDATE share_reports SET busy = 0 WHERE id = ?' row.id))
+        =>: share-fail(502 told.error)
+
+defn share-sent(url): json(hash-map('ok' true 'url' url))
+
+# Every notifier in turn, until one fails. The first address one gives is the
+# report's.
+defn share-tell(req report notify):
+  if empty?(notify):
+    then: hash-map('ok' false 'error' 'this relay tells nobody yet')
+    else: share-tell-all(req report notify)
+
+defn share-tell-all(req report notify):
+  asks:
+    said =: map-asks(notify \(_(req report)))
+    bad =: first(remove(\(get(_ 'ok')) said))
+    =>: if(bad hash-map('ok' false 'error' (get(bad 'error') || 'the report was not passed on')) hash-map('ok' true 'url' some(\(get(_ 'url')) said)))
+
+# Do one step of telling, once per report: f() asks and gives {"ok" ..}. When
+# it was done before, its answer from then.
+defn share-once(report step f):
+  asks:
+    r =: ask(sql('SELECT result FROM share_sent WHERE report = ? AND step = ?' report.id step))
+    was =: first(get(r 'rows'))
+    =>: if(was json/load(was.result) share-do(report step f))
+
+defn share-do(report step f):
+  asks:
+    a =: f()
+    when get(a 'ok'):
+      _ =: ask(sql('INSERT INTO share_sent (report, step, result) VALUES (?, ?, ?)' report.id step json/dump(a)))
+    =>: a
+
+# ---- Discord
+
+# A notifier: Discord messages with links to the files. hooks:
+#   'private'   the webhook of a channel only the team sees; needed
+#   'clips' 'reports'   webhooks of channels others see. Without one, all of a
+#               clip or report goes to 'private', for you to pass on
+#   'forum'     true: 'reports' is a forum channel, a post each
+#   'tags'      {name id} of the forum's tags
+#   'guild'     the Discord server's id, for a link to what was sent
+defn share-discord(hooks):
+  fn(req report):
+    to =: str(get(hooks if((report.kind == 'clip') 'clips' 'reports')))
+    private =: str(get(hooks 'private'))
+    cond:
+      empty?(private): hash-map('ok' false 'error' 'this relay has no private channel set')
+      empty?(to): share-once(report 'discord' \(share-discord-post(hooks private report report.files nil nil)))
+      else: share-discord-two(hooks private to report)
+
+# The private files first, so the message everyone sees can point to them.
+defn share-discord-two(hooks private to report):
+  hidden =: filterv(\(_.private) report.files)
+  open =: filterv(\(not(_.private)) report.files)
+  forum =: get(hooks 'forum') && (report.kind != 'clip')
+  asks:
+    first =: when(seq(hidden) share-once(report 'discord-private' \(share-discord-post(hooks private report hidden nil nil))))
+    if first && not(get(first 'ok')):
+      first
+      share-once(report 'discord' \(share-discord-post(hooks to report open get(first 'url') forum)))
+
+defn share-discord-post(hooks hook report files link forum):
+  tag =: when(forum get-in(hooks ['tags' report.tag]))
+  body =::
+    content:: share-discord-text(report files link forum)
+    allowed_mentions:: hash-map('parse' [])
+  title =: if(empty?(report.title) report.game report.title)
+  body =: if(forum assoc(body 'thread_name' title) body)
+  body =: if(tag assoc(body 'applied_tags' vector(str(tag))) body)
+  send =: hash-map('method' 'post' 'body' body 'timeout' 15)
+  # The address may have a '?thread_id=' of its own.
+  url =: str(hook if(clojure::string/includes?(hook '?') '&' '?') 'wait=true')
+  asks:
+    a =: ask(fetch(url send))
+    after =: get-in(a ['body' 'retry_after'])
+    # Told to wait: once more, when that is soon.
+    again =: (a.status == 429) && number?(after) && (after <= 5)
+    a2 =: ask(if(again sleep(int((after * 1000) + 100)) sleep(0)))
+    b =: ask(if(again fetch(url send) sleep(0)))
+    a =: b || a
+    =>:
+      cond:
+        a.ok: hash-map('ok' true 'url' share-discord-link(hooks a.body))
+        a.status == 429: hash-map('ok' false 'error' 'Discord asks to wait; try again in a minute')
+        else: hash-map('ok' false 'error' str('Discord did not take the message (' a.status ')'))
+
+defn share-discord-link(hooks m):
+  guild =: str(get(hooks 'guild'))
+  when seq(guild) && get(m 'id'):
+    =>: str('https://discord.com/channels/' guild '/' get(m 'channel_id') '/' get(m 'id'))
+
+# At most 2000 characters: the player's words give way to the links.
+defn share-discord-text(report files link forum):
+  title =: when-not((forum || empty?(report.title)) str('**' report.title '**'))
+  nick =: when-not(empty?(report.nick) str('— ' report.nick))
+  facts =: clojure::string/trim(str(report.game ' ' report.version))
+  more =: map(\(str(first(_) ':' ' ' second(_))) report.context)
+  facts =: clojure::string/join(' · ' cons(facts more))
+  facts =: subs(facts 0 min(400 count(facts)))
+  engine =: when-not(empty?(report.engine) str('GAY Engine ' report.engine))
+  lock =: when(link str('🔒 ' link))
+  tail =: share-lines(concat([nick facts engine lock] map(share-discord-file files)))
+  room =: max(0 (1950 - (count(title) + count(tail))))
+  about =: if((count(report.about) > room) str(subs(report.about 0 room) '…') report.about)
+  =>: share-lines([title about tail])
+
+defn share-lines(xs): clojure::string/join("\n" remove(\(empty?(str(_))) xs))
+
+# Discord shows a picture or a video behind a plain link; the rest is a name.
+defn share-discord-file(f):
+  shown =: re-matches(/(image|video)\/.*/ f.type)
+  =>: if(shown f.link str('[' f.name '](<' f.link '>)'))
+
+# ---- keeping house
+
+# Delete the reports whose files never came, and with keep-days those sent
+# that long ago, with their files: 20 at a time, for a cron run. Every hour
+# that is more than the 200 a day that may come.
+defn share-clean(event keep-days=nil):
+  sent-before =: if(keep-days (event.now - (keep-days * 86400000)) 0)
+  asks:
+    r =: ask(sql("SELECT id, data FROM share_reports WHERE (state <> 'done' AND created < ?) OR (state = 'done' AND created < ?) ORDER BY created LIMIT 20" (event.now - SHARE-OPEN-MS) sent-before))
+    rows =: get(r 'rows' [])
+    each-ask: rows share-forget
+    =>: count(rows)
+
+defn share-forget(row):
+  asks:
+    _ =: map-asks(json/load(row.data).files fn([f] ask(blob-delete(f.key) identity)))
+    _ =: ask(sql-batch(vector(vector('DELETE FROM share_sent WHERE report = ?' row.id) vector('DELETE FROM share_reports WHERE id = ?' row.id))))

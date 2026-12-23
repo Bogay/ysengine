@@ -69,6 +69,15 @@ pub const PACKAGES: &[Package] = &[
         migrations: &[("001-quick-match.sql", include_str!("../../../plugins/quick-match/migrations/001-quick-match.sql"))],
     },
     Package {
+        name: "share",
+        // It uses rate-limit, which app.yaml names too: plugin.yaml's
+        // `requires` would load that into games.
+        requires: &[],
+        // As quick-match: the top-level files are the game's half.
+        files: &[("30-share.ys", include_str!("../../../plugins/share/server/30-share.ys"))],
+        migrations: &[("001-share.sql", include_str!("../../../plugins/share/migrations/001-share.sql"))],
+    },
+    Package {
         name: "registry",
         requires: &["auth"],
         files: &[("30-registry.ys", include_str!("../../../plugins/registry/30-registry.ys"))],
