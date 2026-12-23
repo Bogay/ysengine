@@ -36,12 +36,14 @@ fn tokens_and_addresses() {
 fn an_address_of_ones_own() {
     let l = Listener::start_as("100.101.102.103", 0, None).unwrap();
     let s = l.status();
-    assert!(l.takes_tailscale());
+    // Tailscale's machines at the address asked for, and nobody from that range at another one.
+    assert!(l.takes("100.70.1.2", "100.101.102.103") && l.takes("192.168.1.9", "192.168.1.20"));
+    assert!(!l.takes("100.70.1.2", "100.80.0.1") && !l.takes("100.70.1.2", "192.168.1.20") && !l.takes("8.8.8.8", "100.101.102.103"));
     assert!(s["urls"][0].as_str().unwrap().starts_with("ws://100.101.102.103:"), "{s}");
     assert!(s["urls"][1].as_str().unwrap().starts_with("ws://127.0.0.1:"), "{s}");
-    assert!(!Listener::start_as("192.168.1.20", 0, None).unwrap().takes_tailscale());
-    assert!(!Listener::start_as("localhost", 0, None).unwrap().takes_tailscale());
-    assert!(!Listener::start(0, None, false).unwrap().takes_tailscale());
+    for other in [Listener::start_as("192.168.1.20", 0, None), Listener::start_as("localhost", 0, None), Listener::start(0, None, false)] {
+        assert!(!other.unwrap().takes("100.70.1.2", "100.101.102.103"));
+    }
     for wrong in ["", "ws://100.1.2.3", "100.1.2.3:7781", "[::1]", "a b"] {
         assert!(Listener::start_as(wrong, 0, None).is_err(), "{wrong}");
     }

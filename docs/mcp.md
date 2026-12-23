@@ -132,15 +132,16 @@ itself, and starts over when it is back. Only a machine on the local network wit
 one at a time, and every start of `gay mcp` makes a new token.
 
 Away from home, the two can meet over [Tailscale](https://tailscale.com). Give `--address` this
-machine's address there (`tailscale ip -4`) or its name, and the page's address, the QR code and
+machine's address there (`tailscale ip -4`) or its name in Tailscale, and the page's address, the QR code and
 `run` have that one:
 
 ```bash
 gay mcp --listen --address 100.101.102.103 examples/games/ledge
 ```
 
-With an address of Tailscale's (100.64.0.0/10), machines of your Tailscale network can link as well as
-those on the local one. Tailscale encrypts what goes between them. The token is still needed.
+With an address of Tailscale's (100.64.0.0/10), machines of your Tailscale network can link at that
+address, as well as those on the local network. Some systems give their own name the address
+127.0.1.1; there, use the number. Tailscale encrypts what goes between them. The token is still needed.
 
 In a browser the game keeps its [save slots](game-api.md) and `user://` files in memory while an
 agent plays, as in a window, so the player's own stay as they are. `recording` notes that the game ran

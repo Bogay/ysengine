@@ -6,7 +6,7 @@ use super::{sync::Watch, web::Web, wire};
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::io::{Cursor, Read, Write};
-use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream, ToSocketAddrs, UdpSocket};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::path::PathBuf;
@@ -27,8 +27,8 @@ struct Shared {
     from: Mutex<Option<SocketAddr>>,
     refused: Mutex<Option<String>>,
     stop: AtomicBool,
-    /// Take links from Tailscale's addresses too.
-    tailscale: bool,
+    /// This machine's Tailscale addresses that take links from its network too: none without `--address`.
+    tailscale: Vec<IpAddr>,
     /// The game's browser build, for a phone (`web`).
     web: Option<Web>,
 }
@@ -74,7 +74,7 @@ impl Listener {
     }
 
     fn start_at(at: Ipv4Addr, port: u16, dir: Option<PathBuf>, web: bool, address: Option<String>) -> Result<Listener> {
-        let tailscale = address.as_deref().map(on_tailscale).transpose()?.unwrap_or(false);
+        let tailscale = address.as_deref().map(on_tailscale).transpose()?.unwrap_or_default();
         let web = dir.clone().filter(|_| web);
         let socket = TcpListener::bind((at, port)).with_context(|| format!("game listen: port {port}"))?;
         socket.set_nonblocking(true)?;
@@ -156,8 +156,8 @@ impl Listener {
     }
 
     #[cfg(test)]
-    pub(super) fn takes_tailscale(&self) -> bool {
-        self.shared.tailscale
+    pub(super) fn takes(&self, peer: &str, at: &str) -> bool {
+        may_link(peer.parse().unwrap(), Some(at.parse().unwrap()), &self.shared.tailscale)
     }
 
     fn url(&self, host: &str) -> String {
@@ -219,14 +219,22 @@ fn head(stream: &mut TcpStream) -> Result<Vec<u8>> {
     Ok(head)
 }
 
+/// May `peer`, which reached this machine at its address `at`, link? One on the local network may;
+/// one of Tailscale's only at a Tailscale address that was asked for. Carriers and providers number
+/// their customers from the same range, and one of those comes in at another address.
+fn may_link(peer: IpAddr, at: Option<IpAddr>, tailscale: &[IpAddr]) -> bool {
+    wire::lan(peer) || (wire::tailscale(peer) && at.is_some_and(|a| tailscale.contains(&a)))
+}
+
 /// Answer a connection: a page's GET (src/remote/web.rs) or a game's link.
 fn link(mut stream: TcpStream, peer: SocketAddr, token: &str, sh: &Shared, to_hosts: &Sender<Link>) {
     let refuse = |why: String| {
         eprintln!("[remote] turned away {}: {why}", peer.ip());
         *sh.refused.lock().unwrap_or_else(|e| e.into_inner()) = Some(format!("{}: {why}", peer.ip()));
     };
-    if !(wire::lan(peer.ip()) || sh.tailscale && wire::tailscale(peer.ip())) {
-        return refuse("not on the local network".into());
+    if !may_link(peer.ip(), stream.local_addr().ok().map(|a| a.ip()), &sh.tailscale) {
+        let hint = if wire::tailscale(peer.ip()) { " (over Tailscale, start with `gay mcp --listen --address` and this machine's address from `tailscale ip -4`)" } else { "" };
+        return refuse(format!("not on the local network{hint}"));
     }
     // A device that connects and says nothing gives up its thread; a slow network is given time.
     if let Err(e) = stream.set_nonblocking(false).and_then(|()| stream.set_read_timeout(Some(Duration::from_secs(20)))) {
@@ -300,14 +308,14 @@ fn encode(text: &str) -> String {
     text.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
-/// Check an address to tell other devices, an IPv4 address or a machine's name, and say whether it
-/// is one of Tailscale's.
-fn on_tailscale(address: &str) -> Result<bool> {
+/// Check an address to tell other devices, an IPv4 address or a machine's name, and give those
+/// of its addresses that are Tailscale's.
+fn on_tailscale(address: &str) -> Result<Vec<IpAddr>> {
     if address.is_empty() || !address.bytes().all(|b| b.is_ascii_alphanumeric() || b"-.".contains(&b)) {
         bail!("an address is this machine's IPv4 address or name, without a port, not {address:?}");
     }
-    let mut found = (address, 0).to_socket_addrs().with_context(|| format!("finding the address {address}"))?;
-    Ok(found.any(|a| wire::tailscale(a.ip())))
+    let found = (address, 0).to_socket_addrs().with_context(|| format!("finding the address {address}"))?;
+    Ok(found.map(|a| a.ip()).filter(|ip| wire::tailscale(*ip)).collect())
 }
 
 /// This machine's address on its local network (the one it would reach the
