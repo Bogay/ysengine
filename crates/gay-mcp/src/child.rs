@@ -1,4 +1,4 @@
-//! The game's own process: JSON lines on its stdin and stdout, one reply a request.
+//! The process of the game, or of the editor: JSON lines on its stdin and stdout, one reply a request.
 
 use crate::{Host, Link};
 use serde_json::Value;
@@ -10,9 +10,6 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-/// The longest wait for a reply. A runaway loop of YS stops itself after 5 seconds; this is for an
-/// engine that hangs.
-const PATIENCE: Duration = Duration::from_secs(120);
 /// The lines of the process's stderr kept to say why it ended.
 const LAST_WORDS: usize = 20;
 
@@ -22,6 +19,11 @@ pub struct Processes {
     pub args: Vec<String>,
     pub live: bool,
     pub dir: PathBuf,
+    /// What runs in it, for messages: `game`.
+    pub what: &'static str,
+    /// The longest wait for a reply. A runaway loop of YS stops itself after 5 seconds; this is
+    /// for an engine that hangs.
+    pub patience: Duration,
 }
 
 impl Host for Processes {
@@ -34,9 +36,9 @@ impl Host for Processes {
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
             .spawn()
-            .map_err(|e| format!("starting the game: {e}"))?;
+            .map_err(|e| format!("starting the {}: {e}", self.what))?;
         let (Some(to), Some(from), Some(err)) = (child.stdin.take(), child.stdout.take(), child.stderr.take()) else {
-            return Err("starting the game: no pipes to it".into());
+            return Err(format!("starting the {}: no pipes to it", self.what));
         };
         let (tx, replies) = channel();
         std::thread::spawn(move || {
@@ -60,7 +62,7 @@ impl Host for Processes {
                 k.push_back(String::from_utf8_lossy(&line).trim_end().to_string());
             }
         });
-        Ok(Box::new(Process { child, to: Some(to), replies, said, stderr: Some(stderr) }))
+        Ok(Box::new(Process { child, to: Some(to), replies, said, stderr: Some(stderr), what: self.what, patience: self.patience }))
     }
 
     fn dir(&self) -> &Path {
@@ -74,6 +76,8 @@ struct Process {
     replies: Receiver<Value>,
     said: Arc<Mutex<VecDeque<String>>>,
     stderr: Option<std::thread::JoinHandle<()>>,
+    what: &'static str,
+    patience: Duration,
 }
 
 impl Process {
@@ -85,7 +89,7 @@ impl Process {
         }
         let said = self.said.lock().unwrap_or_else(|e| e.into_inner());
         let lines: Vec<&str> = said.iter().map(String::as_str).collect();
-        format!("the game's process ended ({how}): {}", lines.join("\n"))
+        format!("the {}'s process ended ({how}): {}", self.what, lines.join("\n"))
     }
 }
 
@@ -95,12 +99,12 @@ impl Link for Process {
         if !sent {
             return Err(self.ended());
         }
-        match self.replies.recv_timeout(PATIENCE) {
+        match self.replies.recv_timeout(self.patience) {
             Ok(v) => Ok(v),
             Err(RecvTimeoutError::Disconnected) => Err(self.ended()),
             Err(RecvTimeoutError::Timeout) => {
                 let _ = self.child.kill();
-                Err(format!("the game did not answer for {} seconds and was stopped", PATIENCE.as_secs()))
+                Err(format!("the {} did not answer for {} seconds and was stopped", self.what, self.patience.as_secs()))
             }
         }
     }

@@ -1,8 +1,8 @@
 //! The protocol: MCP on stdin and stdout, for clients that start their servers themselves. The SDK
 //! speaks both the 2026-07-28 revision and the older ones with a handshake.
 
-use crate::session::{Answer, Session};
 use crate::skills::Skills;
+use crate::{Answer, Player};
 use rmcp::model::{
     CacheScope, CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, GetSkillRequestParams, GetSkillResult, Implementation, JsonObject, ListResourcesResult, ListSkillsResult,
     ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams, ReadResourceResponse, Resource, ServerCapabilities, ServerConfig, SubscriptionFilter, ToolAnnotations,
@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Sender, channel};
 use tokio::sync::{oneshot, watch};
 
-/// A call on its way to the session's thread, which takes them in the order they came.
+/// A call on its way to the player's thread, which takes them in the order they came.
 struct Job {
     name: String,
     args: Map<String, Value>,
@@ -31,25 +31,28 @@ struct Server {
     tools: watch::Receiver<Vec<rmcp::model::Tool>>,
     /// The client began with a handshake: it hears of changed tools without asking to.
     greeted: AtomicBool,
-    dir: PathBuf,
+    skills_in: Option<PathBuf>,
 }
 
 /// Serve until the client closes stdin.
-pub fn serve(mut session: Session) -> std::io::Result<()> {
-    let dir = session.dir().to_path_buf();
-    let instructions = instructions(&session, &Skills::load(&dir));
-    session.tools_changed();
-    let (list, tools) = watch::channel(listed(&session));
+pub fn serve(mut player: Box<dyn Player>) -> std::io::Result<()> {
+    let skills_in = player.skills_in().map(Into::into);
+    let instructions = instructions(&*player, &skills_in.as_deref().map(Skills::load).unwrap_or_default());
+    player.tools_changed();
+    let (list, tools) = watch::channel(listed(&*player));
     let (jobs, todo) = channel::<Job>();
-    // The session's work blocks, so it has a thread of its own.
+    // Its work blocks, so it has a thread of its own.
     let worker = std::thread::spawn(move || {
         for j in todo {
             if !(j.cancelled)() {
-                let mut r = session.call(&j.name, &j.args, &*j.cancelled);
-                if session.tools_changed() {
-                    let _ = list.send(listed(&session));
+                let mut r = player.call(&j.name, &j.args, &*j.cancelled);
+                if let Some(new) = player.tools_changed() {
+                    let _ = list.send(listed(&*player));
+                    // In the reply too: not every client takes in a new list.
                     if let Ok(a) = &mut r {
-                        say_tools(&mut a.data, &session);
+                        let mut notes = a.data["notes"].as_array().cloned().unwrap_or_default();
+                        notes.extend(new.into_iter().map(Value::from));
+                        a.data["notes"] = notes.into();
                     }
                 }
                 let _ = j.done.send(r);
@@ -58,7 +61,7 @@ pub fn serve(mut session: Session) -> std::io::Result<()> {
     });
     let rt = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
     let served = rt.block_on(async {
-        let server = Server { jobs, instructions, tools, greeted: AtomicBool::new(false), dir };
+        let server = Server { jobs, instructions, tools, greeted: AtomicBool::new(false), skills_in };
         let running = server.serve((tokio::io::stdin(), tokio::io::stdout())).await.map_err(std::io::Error::other)?;
         running.waiting().await.map_err(std::io::Error::other)
     });
@@ -69,59 +72,25 @@ pub fn serve(mut session: Session) -> std::io::Result<()> {
 }
 
 /// What the client tells its model about this server.
-fn instructions(session: &Session, skills: &Skills) -> String {
-    let (about, game) = (session.about(), session.game());
-    let mut s = String::from("Plays one GAY Engine game, without a window. The game stands still between calls: `step` runs it and `picture` and `state` show it. Its files can be edited meanwhile, and the next call loads the changes and keeps the state.");
-    let text = |k: &str| about[k].as_str();
-    if let Some(t) = text("title") {
-        let rate = match about["tick-rate"].as_u64() {
-            Some(0) => "it is turn-based: one update for each event".to_string(),
-            Some(r) => format!("{r} updates are a second"),
-            None => String::new(),
-        };
-        s += &format!("\nThe game: {t}, {} x {} pixels; {rate}.", about["width"], about["height"]);
-    }
-    let keys: Vec<&str> = about["keys"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
-    if !keys.is_empty() {
-        s += &format!("\nKeys it reads: {}.", keys.join(", "));
-    }
-    if let Some(e) = text("error") {
-        s += &format!("\nIt does not start yet: {e}");
-    }
-    if !game.guide.is_empty() {
-        s += &format!("\nThe game says: {}", game.guide);
-    }
-    for t in &game.tools {
-        s += &format!("\nIts own tool {}: {}", t.tool.name, t.tool.about);
-    }
+fn instructions(player: &dyn Player, skills: &Skills) -> String {
+    let mut s = player.instructions();
     for k in &skills.all {
         s += &format!("\nSkill {} ({}): {}", k.name(), k.uri, k.frontmatter.description);
     }
-    for p in game.problems.iter().chain(&skills.problems) {
+    for p in &skills.problems {
         s += &format!("\n{p}");
     }
     s
 }
 
-/// Tell the agent about its new tools in a reply too: not every client takes in a new list.
-fn say_tools(data: &mut Value, session: &Session) {
-    let names: Vec<&str> = session.game().tools.iter().map(|t| t.tool.name.as_str()).collect();
-    let mut notes = vec![json!(if names.is_empty() { "The game has no tools of its own now.".to_string() } else { format!("The game's own tools are now {}.", names.join(", ")) })];
-    notes.extend(session.game().problems.iter().map(|p| json!(p)));
-    match data["notes"].as_array_mut() {
-        Some(all) => all.extend(notes),
-        None => data["notes"] = json!(notes),
-    }
-}
-
-/// The session's tools as the protocol lists them.
-fn listed(session: &Session) -> Vec<rmcp::model::Tool> {
+/// The tools as the protocol lists them.
+fn listed(player: &dyn Player) -> Vec<rmcp::model::Tool> {
     let tool = |t: &crate::tools::Tool| {
         rmcp::model::Tool::new(t.name.clone(), t.about.clone(), schema(&t.takes))
             .with_raw_output_schema(schema(&t.gives))
             .with_annotations(ToolAnnotations::new().read_only(t.looks).destructive(false).open_world(false))
     };
-    session.tools().map(tool).collect()
+    player.tools().into_iter().map(tool).collect()
 }
 
 fn schema(v: &Value) -> Arc<JsonObject> {
@@ -131,13 +100,14 @@ fn schema(v: &Value) -> Arc<JsonObject> {
 impl Server {
     /// Read from disk each time, so an edited skill is served as it is now.
     fn skills(&self) -> Skills {
-        Skills::load(&self.dir)
+        self.skills_in.as_deref().map(Skills::load).unwrap_or_default()
     }
 }
 
 impl ServerHandler for Server {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_tool_list_changed().enable_resources().enable_skills().build())
+        let able = ServerCapabilities::builder().enable_tools().enable_tool_list_changed();
+        ServerConfig::new(if self.skills_in.is_some() { able.enable_resources().enable_skills().build() } else { able.build() })
             .with_server_info(Implementation::new("gay", gay_formats::version::VERSION))
             .with_instructions(self.instructions.clone())
     }
@@ -216,5 +186,5 @@ impl ServerHandler for Server {
 
 /// A line of the client's settings that starts this server for `dir`, for `gay mcp --help`.
 pub fn example(dir: &str) -> Value {
-    json!({"mcpServers": {"game": {"command": "gay", "args": ["mcp", dir]}}})
+    json!({"mcpServers": {"game": {"command": "gay", "args": ["mcp", dir]}, "editor": {"command": "gay", "args": ["mcp", "--edit", dir]}}})
 }

@@ -14,8 +14,24 @@
 # comes in a later input. The panel (60-blender-import.ys) runs the same
 # steps. The file is numbered 91 to load after the commands it uses.
 
+# What `gay mcp --edit` tells agents of them.
+BL-ABOUT =::
+  find:
+    about: Find the Blender program on this computer and its version.
+  info:
+    about: 'Look into a .blend file: its objects, meshes, armatures and actions, and where it exports to.'
+    params:
+      file: {type: string, doc: "The .blend file in the game's folder."}
+  import:
+    about: Export a .blend file to glTF (.glb) by running Blender, which can take minutes. Written at once.
+    params:
+      file: {type: string, doc: "The .blend file in the game's folder."}
+      out: {type: string, optional: true, doc: 'The .glb to write, in assets/.'}
+      options: {type: map, optional: true, doc: "Options of Blender's glTF exporter, such as export_apply."}
+      dry-run: {type: bool, optional: true, doc: Only say what would be written.}
+
 defn ed-blender-import-cmds():
-  =>: hash-map("blender-find" vector(bl-cmd-begin nil) "blender-info" vector(bl-cmd-begin nil) "blender-import" vector(bl-cmd-begin nil))
+  =>: hash-map("blender-find" vector(bl-cmd-begin nil BL-ABOUT.find) "blender-info" vector(bl-cmd-begin nil BL-ABOUT.info) "blender-import" vector(bl-cmd-begin nil BL-ABOUT.import))
 
 #---------------------------------------------------------------- paths
 

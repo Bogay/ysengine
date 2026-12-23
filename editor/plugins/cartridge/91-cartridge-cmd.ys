@@ -63,5 +63,22 @@ defn ed-cartridge-cmd-step(s in):
       =>: vector(s vector(ed-cmd-reply(s c res)))
     else: vector(s [])
 
+# What `gay mcp --edit` tells agents of them. It runs the ones that send only with --live.
+CART-ABOUT =::
+  pack:
+    about: Pack a scene and what it uses into one cartridge file, carts/<name>.gay.
+    params:
+      scene: {type: string, optional: true, doc: The open scene without it.}
+      title: {type: string, optional: true}
+      author: {type: string, optional: true}
+      description: {type: string, optional: true}
+      name: {type: string, optional: true}
+      version: {type: string, optional: true}
+      thumb: {type: string, optional: true, doc: 'A picture in assets/ for its cover.'}
+      include: {type: list, items: string, optional: true, doc: More files to pack.}
+      allow-missing: {type: bool, optional: true, doc: Pack it although a file it names is missing.}
+  publish: {about: Pack a scene and publish it to a shelf server., sends: true}
+  game: {about: Pack the whole game and publish it to a shelf server., sends: true}
+
 defn ed-cartridge-cmds():
-  =>: hash-map("cart-pack" vector(cart-cmd-pack nil) "cart-publish" vector(cart-cmd-publish nil) "game-publish" vector(cart-cmd-game nil))
+  =>: hash-map("cart-pack" vector(cart-cmd-pack nil CART-ABOUT.pack) "cart-publish" vector(cart-cmd-publish nil CART-ABOUT.publish) "game-publish" vector(cart-cmd-game nil CART-ABOUT.game))

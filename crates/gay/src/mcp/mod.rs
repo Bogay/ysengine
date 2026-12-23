@@ -1,24 +1,30 @@
 //! `gay mcp <game-dir>`: an agent's tools for a game, over MCP on stdin and stdout (docs/mcp.md).
 //! The server and its tools are crates/gay-mcp; the game they play runs in a process of its own,
-//! `gay mcp --game <game-dir>` ([`play`]).
+//! `gay mcp --game <game-dir>` ([`play`]). `gay mcp --edit <game-dir>` serves the scene editor, which
+//! runs as `gay edit <game-dir> --cmd -`.
 
 mod play;
 
 use anyhow::{Context, Result, bail};
+use gay_mcp::child::Processes;
 use std::path::PathBuf;
+use std::time::Duration;
 
 const USAGE: &str = "usage: gay mcp [<game-dir>] [--seed N] [--read-only] [--live]
+       gay mcp --edit [<game-dir>] [--live] [--editor DIR]
 An MCP server on stdin and stdout, which an agent starts by itself. In its settings (.mcp.json):
   ";
 
 pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
-    let (mut dir, mut seed, mut read_only, mut live, mut game) = (None, 1, false, false, false);
+    let (mut dir, mut seed, mut read_only, mut live, mut game, mut edit, mut editor) = (None, None, false, false, false, false, None);
     let usage = || format!("{USAGE}{}", gay_mcp::server::example("path/to/the/game"));
     while let Some(a) = args.next() {
         match a.as_str() {
-            "--seed" => seed = args.next().and_then(|s| s.parse().ok()).with_context(|| format!("--seed wants a whole number\n{}", usage()))?,
+            "--seed" => seed = Some(args.next().and_then(|s| s.parse().ok()).with_context(|| format!("--seed wants a whole number\n{}", usage()))?),
             "--read-only" => read_only = true,
             "--live" => live = true,
+            "--edit" => edit = true,
+            "--editor" => editor = Some(args.next().with_context(|| format!("--editor wants a folder\n{}", usage()))?),
             "--game" => game = true,
             "--help" | "-h" => {
                 println!("{}", usage());
@@ -31,11 +37,22 @@ pub(crate) fn run(mut args: impl Iterator<Item = String>) -> Result<()> {
     }
     let dir = dir.unwrap_or_else(|| PathBuf::from("."));
     if game {
-        return play::serve(dir, seed, live);
+        return play::serve(dir, seed.unwrap_or(1), live);
     }
     anyhow::ensure!(dir.is_dir(), "there is no folder {}", dir.display());
-    let args = vec!["mcp".to_string(), "--game".into(), dir.display().to_string()];
-    let host = gay_mcp::child::Processes { program: std::env::current_exe().context("finding this program")?, args, live, dir };
-    let session = gay_mcp::session::Session::new(Box::new(host), seed, read_only);
-    gay_mcp::server::serve(session).context("serving MCP")
+    anyhow::ensure!(!edit || (seed.is_none() && !read_only), "--seed and --read-only are for playing the game, not for --edit");
+    let folder = dir.display().to_string();
+    let program = std::env::current_exe().context("finding this program")?;
+    let player: Box<dyn gay_mcp::Player> = if edit {
+        // A Blender import can take minutes (tools/editcmd.rs waits for one as long).
+        let mut args = vec!["edit".to_string(), folder, "--cmd".into(), "-".into()];
+        args.extend(editor.into_iter().flat_map(|e| ["--editor".into(), e]));
+        let host = Processes { program, args, live: false, dir, what: "editor", patience: Duration::from_secs(360) };
+        Box::new(gay_mcp::editor::Editor::new(Box::new(host), live))
+    } else {
+        let args = vec!["mcp".to_string(), "--game".into(), folder];
+        let host = Processes { program, args, live, dir, what: "game", patience: Duration::from_secs(120) };
+        Box::new(gay_mcp::session::Session::new(Box::new(host), seed.unwrap_or(1), read_only))
+    };
+    gay_mcp::server::serve(player).context("serving MCP")
 }

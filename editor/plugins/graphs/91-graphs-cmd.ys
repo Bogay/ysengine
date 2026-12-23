@@ -12,8 +12,20 @@
 # of the file (comments, order) stays as it was. Its reply names the clips
 # baked and those still without a length ("missing").
 
+# What `gay mcp --edit` tells agents of them.
+GRAPHS-ABOUT =::
+  get:
+    about: The animation state graphs in animations/ with their states and problems, or one graph in full.
+    params:
+      graph: {type: string, optional: true, doc: The graph to show in full.}
+  bake:
+    about: Write a mesh's clip lengths into a graph's lengths line.
+    params:
+      graph: {type: string}
+      mesh: {type: string, optional: true, doc: The mesh; without it that of an entity in the open scene that plays the graph.}
+
 defn ed-graphs-cmds():
-  =>: hash-map("graph-get" vector(graphs-cmd-get nil) "graph-bake" vector(graphs-bake-begin nil))
+  =>: hash-map("graph-get" vector(graphs-cmd-get nil GRAPHS-ABOUT.get) "graph-bake" vector(graphs-bake-begin nil GRAPHS-ABOUT.bake))
 
 defn graphs-path(name): str("animations/" name ".yaml")
 

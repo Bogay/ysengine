@@ -387,3 +387,44 @@ fn a_game_brings_its_own_tools_and_skills() {
     drop(c);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn the_editor_takes_commands_and_shows_the_scene() {
+    let dir = game("edit", "2");
+    std::fs::create_dir_all(dir.join("scenes")).unwrap();
+    std::fs::write(dir.join("scenes/main.yaml"), "entities:\n- {id: rock, pos: [40, 50]}\n").unwrap();
+    let (mut c, said) = Client::greeted(&dir, &["--edit"]);
+    assert!(said.contains("Open scene: main."), "{said}");
+    let tools = c.ask("tools/list", json!({}))["result"]["tools"].clone();
+    let names: Vec<&str> = tools.as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+    assert_eq!(names[..4], ["run", "commands", "picture", "restart"]);
+    assert!(names.contains(&"path-add") && !names.contains(&"cart-publish"), "{names:?}");
+
+    // It stops at the command that fails; the ones before it are done, and not written yet.
+    let r = c.call("run", json!({"commands": [{"cmd": "add", "entity": {"id": "tree", "pos": [80, 50]}}, {"cmd": "set", "id": "bush", "path": "pos", "value": [1, 2]}, {"cmd": "save"}]}));
+    assert_eq!((r["replies"].as_array().unwrap().len(), &r["dirty"]), (2, &json!(true)), "{r}");
+    assert!(r["error"].as_str().unwrap().contains("no entity \"bush\""), "{r}");
+    let r = c.call("path-add", json!({"id": "tree", "at": [90, 60]}));
+    assert_eq!(r["reply"]["path"]["nodes"].as_array().unwrap().len(), 1, "{r}");
+    assert!(c.refused("path-add", json!({"id": "tree", "at": [90]})).contains("path-add: at"));
+    assert!(c.refused("path-close", json!({"id": "tree"})).contains("3 nodes or more"));
+    let r = c.raw("picture", json!({"size": [640, 400]}));
+    assert!(r["content"][1]["data"].as_str().unwrap().starts_with("iVBOR"), "a PNG");
+    assert!(!std::fs::read_to_string(dir.join("scenes/main.yaml")).unwrap().contains("tree"));
+    assert_eq!(c.call("run", json!({"commands": [{"cmd": "save"}]}))["dirty"], false);
+    assert!(std::fs::read_to_string(dir.join("scenes/main.yaml")).unwrap().contains("tree"));
+
+    // Every command is described, and the one that publishes is refused.
+    let all = c.call("commands", json!({}))["commands"].clone();
+    let bare: Vec<&String> = all.as_object().unwrap().iter().filter(|(_, v)| v.as_str().unwrap().is_empty()).map(|(k, _)| k).collect();
+    assert!(bare.is_empty(), "docs/editor.md has no row for {bare:?}");
+    assert!(c.call("commands", json!({"names": ["add"]}))["commands"]["add"].as_str().unwrap().contains("its id is made free"));
+    let r = c.call("run", json!({"commands": [{"cmd": "cart-publish", "scene": "main", "server": "http://localhost:1"}]}));
+    assert!(r["error"].as_str().unwrap().contains("--live"), "{r}");
+
+    c.call("run", json!({"commands": [{"cmd": "delete", "id": "rock"}]}));
+    assert_eq!(c.call("restart", json!({}))["dirty"], false);
+    assert_eq!(c.call("run", json!({"commands": [{"cmd": "get", "id": "rock"}]}))["replies"][0]["ok"], true);
+    drop(c);
+    let _ = std::fs::remove_dir_all(&dir);
+}

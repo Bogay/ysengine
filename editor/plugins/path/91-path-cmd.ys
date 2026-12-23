@@ -113,5 +113,25 @@ defn pth-cmd-close(s c):
     (closed && (count(pth-nodes(path)) < 3)): ed-cmd-fail(s c "a closed path needs 3 nodes or more")
     else: pth-cmd-reply(pth-write(s t.0 pth-set-closed(path closed) "Close path" nil) c t.0 nil)
 
+# What `gay mcp --edit` tells agents of them.
+PTH-ID =:: {type: string, doc: The entity in the open scene.}
+PTH-NODE =:: {type: int, min: 0, doc: 'The node, counted from 0.'}
+PTH-AT =:: {type: list, items: number, min: 2, max: 2, optional: true, doc: 'A point [x y] in the world.'}
+PTH-LOCAL =:: {type: list, items: number, min: 2, max: 2, optional: true, doc: "Or a point in the entity's own space."}
+PTH-CMD-HANDLE =:: {type: list, items: number, min: 2, max: 2, optional: true, doc: "A curve handle, [dx dy] from the node in the entity's space."}
+PTH-ABOUT =::
+  add:
+    about: Add a node to an entity's path, at its end or before `index`. An entity without a path gets one.
+    params:: hash-map("id" PTH-ID "at" PTH-AT "local" PTH-LOCAL "in" PTH-CMD-HANDLE "out" PTH-CMD-HANDLE "index" {"type" "int" "min" 0 "optional" true})
+  move:
+    about: Move a node of an entity's path, or change its handles.
+    params:: hash-map("id" PTH-ID "node" PTH-NODE "at" PTH-AT "local" PTH-LOCAL "in" PTH-CMD-HANDLE "out" PTH-CMD-HANDLE)
+  remove:
+    about: Remove a node of an entity's path.
+    params:: hash-map("id" PTH-ID "node" PTH-NODE)
+  close:
+    about: Close an entity's path into a loop (3 nodes or more), or open it again.
+    params:: hash-map("id" PTH-ID "closed" {"type" "bool" "optional" true "default" true})
+
 defn ed-path-cmds():
-  =>: hash-map("path-add" vector(pth-cmd-add "entity") "path-move" vector(pth-cmd-move "entity") "path-remove" vector(pth-cmd-remove "entity") "path-close" vector(pth-cmd-close "entity"))
+  =>: hash-map("path-add" vector(pth-cmd-add "entity" PTH-ABOUT.add) "path-move" vector(pth-cmd-move "entity" PTH-ABOUT.move) "path-remove" vector(pth-cmd-remove "entity" PTH-ABOUT.remove) "path-close" vector(pth-cmd-close "entity" PTH-ABOUT.close))

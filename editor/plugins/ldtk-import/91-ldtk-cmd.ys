@@ -22,8 +22,25 @@
 
 LDTK-HEADER =: "Generated from SOURCE by ldtk-import. Edit the level in LDtk and import\nagain; changes made here are replaced by the next import."
 
+# What `gay mcp --edit` tells agents of them.
+LDTK-ABOUT =::
+  info:
+    about: 'Look into an LDtk project: its levels, layers, entities and enums, and those no scene has a use for yet.'
+    params:
+      file: {type: string, doc: "The .ldtk file in the game's folder, such as ldtk/world.ldtk."}
+  import:
+    about: Turn an LDtk project into scenes and tilesets, written at once. Run it with dry-run first.
+    params:
+      file: {type: string, doc: "The .ldtk file in the game's folder, such as ldtk/world.ldtk."}
+      dry-run: {type: bool, optional: true, doc: 'Only list the new, changed and unchanged files.'}
+  init:
+    about: Write a starter import.yaml beside an LDtk project, with every identifier listed.
+    params:
+      file: {type: string, doc: "The .ldtk file in the game's folder, such as ldtk/world.ldtk."}
+      force: {type: bool, optional: true, doc: Replace the import.yaml that is there.}
+
 defn ed-ldtk-import-cmds():
-  =>: hash-map("ldtk-info" vector(ldtk-cmd-begin nil) "ldtk-import" vector(ldtk-cmd-begin nil) "ldtk-init" vector(ldtk-cmd-begin nil))
+  =>: hash-map("ldtk-info" vector(ldtk-cmd-begin nil LDTK-ABOUT.info) "ldtk-import" vector(ldtk-cmd-begin nil LDTK-ABOUT.import) "ldtk-init" vector(ldtk-cmd-begin nil LDTK-ABOUT.init))
 
 defn ldtk-import-path(file): ldtk-join(ldtk-dir(file) "import.yaml")
 defn ldtk-state-path(file): ldtk-join(ldtk-dir(file) ".import.yaml")
