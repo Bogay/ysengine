@@ -1,0 +1,73 @@
+!ys-0
+
+# The model package: solids of flat faces, their triangles, meshes, OBJ text,
+# draw commands, collision shape and .glb bytes (requires: [model]).
+
+MATS =: hash-map("brick" hash-map("texture" "bricks" "size" 2) "paint" hash-map())
+box =: model-box([0 0 0] [2 1 3] "brick")
+m =: model-add(model-new("room" MATS) box)
+mesh =: model-mesh(m "brick")
+
+defn near?(a b): (abs((a - b)) < 0.00001)
+defn tri-area(solid t):
+  p =: get(solid "points")
+  =>: (model-impl-len(v3-cross(v3-sub(nth(p t.1) nth(p t.0)) v3-sub(nth(p t.2) nth(p t.0)))) / 2)
+defn face-area(solid face): reduce(+ 0 map(\(tri-area(solid _)) model-face-triangles(solid face)))
+
+# A wall 4 x 3 with a window 1 x 1 cut through its front (a hole in the face).
+wall =: hash-map("points" [[0 0 0] [4 0 0] [4 3 0] [0 3 0] [1 1 0] [2 1 0] [2 2 0] [1 2 0]] "faces" [{"loop" [0 1 2 3] "holes" [[4 7 6 5]] "material" "brick"}])
+# An L: a concave outline.
+ell =: hash-map("points" [[0 0 0] [2 0 0] [2 0 1] [1 0 1] [1 0 2] [0 0 2]] "faces" [{"loop" [5 4 3 2 1 0] "material" "brick"}])
+# Two holes side by side.
+two =: hash-map("points" [[0 0 0] [6 0 0] [6 3 0] [0 3 0] [1 1 0] [2 1 0] [2 2 0] [1 2 0] [4 1 0] [5 1 0] [5 2 0] [4 2 0]] "faces" [{"loop" [0 1 2 3] "holes" [[4 7 6 5] [8 11 10 9]] "material" "brick"}])
+
+open =: update-in(box ["faces"] \(vec(rest(_))))
+bent =: assoc-in(box ["points" 6] [2 1.5 3])
+sheet =: hash-map("points" [[0 0 0] [1 0 0] [1 1 0] [0 1 0]] "faces" [{"loop" [0 1 2 3] "material" "paint" "double" true}])
+cyl =: model-cylinder([0 0 0] 1 2 "brick" 8)
+cm =: model-mesh(model-add(model-new("c") cyl) "brick")
+defn normal-at(mesh i): subvec(get(mesh "normals") (3 * i) ((3 * i) + 3))
+# The side corners of the cylinder: their normals point straight out from the axis.
+defn radial?(mesh i):
+  p =: subvec(get(mesh "positions") (3 * i) ((3 * i) + 3))
+  n =: normal-at(mesh i)
+  =>: (near?(n.1 0) && near?(n.0 p.0) && near?(n.2 p.2))
+side-corners =: filter(\(near?(nth(normal-at(cm _) 1) 0)) range(quot(count(get(cm "positions")) 3)))
+
+obj =: model-obj(m "brick")
+glb =: model-glb(m)
+defn u32-at(bytes i): (nth(bytes i) + (256 * nth(bytes (i + 1))) + (65536 * nth(bytes (i + 2))) + (16777216 * nth(bytes (i + 3))))
+json-len =: u32-at(glb 12)
+doc =: json/load(apply(str map(char subvec(glb 20 (20 + json-len)))))
+
+=>: check(
+  expect("a box is closed and flat" model-check(m) [])
+  expect("six faces, two triangles each" count(get(mesh "indices")) 36)
+  expect("a corner for each face corner" count(get(mesh "positions")) 72)
+  expect("the top faces up" model-face-normal(box nth(get(box "faces") 4)) [0.0 1.0 0.0])
+  truthy("uvs run in world units over the material's size" \(near?(apply(max _) 1.5)) get(mesh "uvs"))
+  expect("the faces of another material are left out" get(model-mesh(m "paint") "indices") [])
+  truthy("a face with a hole keeps its area" \(near?(_ 11)) face-area(wall first(get(wall "faces"))))
+  expect("and is cut into eight triangles" count(model-face-triangles(wall first(get(wall "faces")))) 8)
+  truthy("a concave face keeps its area" \(near?(_ 3)) face-area(ell first(get(ell "faces"))))
+  truthy("two holes" \(near?(_ 16)) face-area(two first(get(two "faces"))))
+  truthy("a missing face leaves open edges" \(clojure::string/includes?(first(_) "is open at 4 edges")) model-check(model-add(model-new("o") open)))
+  expect("which are named" count(model-open-edges(open)) 4)
+  truthy("a bent face is not flat" \(some(\(clojure::string/includes?(_ "is not flat")) _)) model-check(model-add(model-new("b") bent)))
+  expect("a double face is a sheet, not an open solid" model-check(model-add(model-new("s" MATS) sheet)) [])
+  expect("and is baked twice" count(get(model-mesh(model-add(model-new("s" MATS) sheet) "paint") "indices")) 12)
+  expect("a cylinder is closed" model-check(model-add(model-new("c") cyl)) [])
+  expect("its sides share corners' normals" count(side-corners) 32)
+  truthy("which point straight out" \(every?(\(radial?(cm _)) _)) side-corners)
+  truthy("the OBJ has a corner line for each point" \(count(re-seq(/(?m)^v / _)) == 24) obj)
+  truthy("and triangles with uv and normal" \(count(re-seq(/(?m)^f \d+\/\d+\/\d+ \d+\/\d+\/\d+ \d+\/\d+\/\d+$/ _)) == 12) obj)
+  expect("one file a material" mapv(\(get(_ "path")) model-bake("b" m)) ["assets/room.brick.obj"])
+  expect("drawn with the material's image repeating" model-draw(m {"pos" [1 0 0]}) [{"mesh" "room.brick" "cull" "back" "texture" "bricks" "repeat" true "pos" [1 0 0]}])
+  expect("a mesh shape with every face once" count(get(model-collider(m) "indices")) 36)
+  expect("glTF magic" subvec(glb 0 4) [103 108 84 70])
+  expect("the length it says" u32-at(glb 8) count(glb))
+  expect("one primitive a material" count(get-in(doc ["meshes" 0 "primitives"])) 1)
+  expect("the image beside the file" get-in(doc ["images" 0 "uri"]) "bricks.png")
+  expect("1.5 as a float" model-impl-f32(1.5) [0 0 192 63])
+  expect("-0.1 as a float" model-impl-f32(-0.1) [205 204 204 189])
+  expect("text as UTF-8" model-impl-utf8("a中") [97 228 184 173]))
