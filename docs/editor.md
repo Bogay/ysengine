@@ -897,8 +897,8 @@ deck, each from a list of the tool's [commands](#commands-for-agents-and-scripts
   **Delete** takes the solid out of the model, **Turn** turns it a quarter round the upright line
   through its middle, and **Copy** puts a second one beside it and picks that. Paint not saved
   yet goes along with a move and a turn, and saved paint with a move; a turn loses the solid's
-  saved paint, and a copy starts without paint. Undo puts the solid back but leaves strokes where
-  the move took them.
+  saved paint, and a copy starts without paint. Undo brings back the model's paint of before with
+  the solid; after a **Save** it puts only the solid back.
 - **Face** and **Point** choose what a click picks: the face under the mouse (only one that faces
   the camera, the nearest first) or the point nearest it. The pick is outlined in yellow.
 - **Dragging a face** pushes and pulls it along its normal; **dragging a point** moves it level,

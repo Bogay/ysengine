@@ -211,6 +211,19 @@ w-box =: \(vector(mt-solid-lo(get-in(st(_1) ["model" "solids" _2]) 0) mt-solid-h
 w-on =: mt-set(w-two merge(st(w-two) hash-map("whole" true "mode" "face" "sel" {"solid" 1 "face" 1})))
 w-nudged =: mt-move(st(w-on) [0.25 0 0] nil)
 w-deleted =: mt-delete(st(w-on))
+# Saved paint: a slab and a box, painted, with the image written.
+w-saved =: mt-paint-written(mt-paint-saving(st(w-two) mt-saved-model(st(w-two))))
+w-base =: \(count(get(mt-paint-fresh(_) "pbase")))
+w-over =: \(mt-paint-fresh(st(run(mt-set(w-two w-saved) _))))
+w-back =: fn([z redo] st(ed-modeller-take-back(mt-set(w-two assoc(z "mode" "face")) redo)))
+w-far =: w-over({"cmd" "model-move" "solid" 1 "by" [0.0004 0 2]})
+w-spun =: w-over({"cmd" "model-turn" "solid" 1})
+w-cut =: w-over({"cmd" "model-remove" "solid" 0})
+w-less =: st(ed-modeller-take-back(mt-set(w-gone assoc(st(w-gone) "mode" "face")) false))
+# By the mouse the model has moved, and its layout with it, before the button is let go.
+w-sel =: merge(w-saved hash-map("whole" true "mode" "face" "sel" {"solid" 1 "face" 1}))
+w-held =: mt-paint-fresh(merge(w-sel hash-map("drag" {"from" get(w-saved "model")} "model" model-move-points(get(w-saved "model") 1 range(8) [0 0 2]))))
+w-let =: st(first(ed-modeller-view-input(mt-set(w-two w-held) get(w-two "ui") nil {"mouse" {"x" 0 "y" 0}})))
 c-dent =: reply(s2 {"cmd" "model-pocket" "face" 4 "shape" "rect" "from" [-0.5 -0.5] "to" [0.5 0.5] "depth" 0.5})
 
 =>: check(
@@ -371,6 +384,12 @@ c-dent =: reply(s2 {"cmd" "model-pocket" "face" 4 "shape" "rect" "from" [-0.5 -0
   expect("model-remove takes one out, and the paint of those after it follows their new numbers" vector(count(get-in(st(w-gone) ["model" "solids"])) get(w-ball(w-gone) "solid")) [1 0])
   expect("with Whole on the move buttons move every point, one undo step" vector(mapv(\(nth(_ 0)) get-in(w-nudged ["model" "solids" 1 "points"])) (count(get(w-nudged "undo")) - count(get(st(w-on) "undo")))) [[2.25 3.25 3.25 2.25 2.25 3.25 3.25 2.25] 1])
   expect("and Delete takes the solid" vector(count(get-in(w-deleted ["model" "solids"])) get(w-deleted "sel") count(get(w-deleted "strokes"))) [1 nil 0])
+  expect("a moved solid keeps its saved paint, and so does the other" vector(w-base(w-saved) w-base(w-far) w-base(w-let) get-in(w-far ["pwas" "size"])) [12 12 12 256])
+  expect("a turned one loses its own" w-base(w-spun) 6)
+  expect("a removed one takes its own along" w-base(w-cut) 6)
+  expect("undo brings the paint back, redo the paint after" vector(w-base(w-back(w-far false)) w-base(w-back(w-spun false)) w-base(w-back(w-back(w-spun false) true)) w-base(w-back(w-cut false))) [12 12 6 12])
+  expect("strokes too" vector(get(w-less "strokes") get(st(w-two) "strokes")) vector(get(st(w-two) "strokes") get(st(w-two) "strokes")))
+  expect("a save lets go of paint kept from before it" get(mt-paint-saving(w-far mt-saved-model(w-far)) "undo") mapv(\(dissoc(_ "paint-kept")) get(w-far "undo")))
   expect("model-turn of a solid that isn't there" get(reply(w-two {"cmd" "model-turn" "solid" 5}) "error") "no solid 5 (the model has 2)")
   expect("model-pocket" vector(get(c-dent "problems") get(c-dent "selected")) [[] {"solid" 0 "face" 10}])
   expect("a pocket wider than the face" get(reply(s2 {"cmd" "model-pocket" "face" 4 "shape" "rect" "from" [-2 -2] "to" [0.5 0.5]}) "ok") false)

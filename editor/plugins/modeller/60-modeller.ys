@@ -331,7 +331,7 @@ defn ed-modeller-view-input(s ui r in):
           q0 =: get-in(from ["solids" si "points" 0])
           went =: when((mt-whole?(st) && p0 && q0) v3-sub(p0 q0))
           edited =: mt-edit(assoc(done "model" from) model-mend(moved) nil)
-          =>: vector(mt-set(s if((moved == from) done if(went mt-solid-carried(edited si went) edited))) [])
+          =>: vector(mt-set(s if((moved == from) done if(went mt-solid-step(assoc(done "model" from) mt-solid-carried(edited from si went)) edited))) [])
     (over && turning):
       vector(mt-set(s merge(st hash-map("yaw" (get(st "yaw" 0.7) - (get(mouse "dx" 0) * 0.01)) "pitch" max(-1.5 min(1.5 (get(st "pitch" 0.45) + (get(mouse "dy" 0) * 0.01))))))) [])
     (over && not(zero?(wheel))):
@@ -441,16 +441,24 @@ defn ed-modeller-take-back(s redo):
 
 defn mt-model-take-back(s st redo):
   from =: get(st if(redo "redo" "undo") [])
-  when (seq(from) && get(st "model")):
-    to =: if(redo "undo" "redo")
-    other =: get(peek(from) "name")
-    st =: if((other == get-in(st ["model" "name"])) st merge(st hash-map("name" other "auto" false)))
-    # A step to another model brings that one's paint back, and leaves this one's here.
-    kept =: get(peek(from) "paint-kept")
-    model =: dissoc(peek(from) "paint-kept")
-    left =: if(kept assoc(get(st "model") "paint-kept" mt-paint-kept(st)) get(st "model"))
-    st =: if(kept mt-paint-turn(st kept) st)
-    =>: mt-set(s merge(st hash-map(if(redo "redo" "undo") pop(from) to conj(get(st to []) left) "model" model "sel" mt-kept-sel(model get(st "sel")) "edit-key" nil)))
+  step =: last(from)
+  cond:
+    not(step && get(st "model")): nil
+    # A step that brings this model's paint back waits for the image being written.
+    (get(st "psaving") && get(step "paint-kept") && (get(step "name") == get-in(st ["model" "name"]))): s
+    else: mt-model-step-back(s st redo)
+
+defn mt-model-step-back(s st redo):
+  from =: get(st if(redo "redo" "undo"))
+  to =: if(redo "undo" "redo")
+  other =: get(peek(from) "name")
+  st =: if((other == get-in(st ["model" "name"])) st merge(st hash-map("name" other "auto" false)))
+  # A step to another model, or one of a whole solid, brings the paint of then back, and leaves today's here.
+  kept =: get(peek(from) "paint-kept")
+  model =: dissoc(peek(from) "paint-kept")
+  left =: if(kept assoc(get(st "model") "paint-kept" mt-paint-kept(st)) get(st "model"))
+  st =: if(kept mt-paint-turn(st kept) st)
+  =>: mt-set(s merge(st hash-map(if(redo "redo" "undo") pop(from) to conj(get(st to []) left) "model" model "sel" mt-kept-sel(model get(st "sel")) "edit-key" nil)))
 
 # Delete removes the picked face.
 defn ed-modeller-delete-key(s):

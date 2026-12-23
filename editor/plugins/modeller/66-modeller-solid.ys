@@ -42,24 +42,46 @@ defn mt-solid-strokes(st si fp fd):
   move =: fn([stroke] mapv(partial(mt-solid-ball si fp fd) stroke))
   =>: merge(st hash-map("strokes" mapv(move get(st "strokes" [])) "predo" mapv(move get(st "predo" [])) "pstale" true))
 
-# The saved patches of solid si found again after a move by delta: their
-# keys hold the face's middle and corner in thousandths (mt-paint-key).
-defn mt-solid-keys(st si delta):
-  d =: mapv(\(clojure::math/round((_ * 1000.0))) delta)
-  mine =: set(keep-indexed(fn([i is] when((get(is "solid") == si) nth(get-in(st ["pl" "keys"]) i nil))) get(mt-paint-layout(st) "islands" [])))
-  shift =: fn([e] if(contains?(mine first(e)) assoc(e 0 assoc(first(e) 0 mapv(+ get(first(e) 0) d) 1 mapv(+ get(first(e) 1) d))) e))
-  =>: if(seq(get(st "pwas")) assoc(st "pwas" mapv(shift get(st "pwas"))) st)
+# The keys of solid si's faces in the saved image (mt-paint-key), by face.
+defn mt-solid-face-keys(st model si):
+  now =: (get-in(st ["pl" "of"]) == vector(get(model "solids") get-in(model ["paint" "density"])))
+  layout =: if(now mt-paint-layout(st) model-paint-layout(model))
+  =>: reduce(\(assoc(_1 get(_2 "face") mt-paint-key(model _2))) {} filter(\(get(_ "solid") == si) get(layout "islands")))
 
-# The paint of solid si after it moved by delta.
-defn mt-solid-carried(st si delta):
-  =>: if((delta == [0 0 0]) st mt-solid-strokes(mt-solid-keys(st si delta) si \(v3-add(_ delta)) identity))
+# The saved image's patches of solid si, which is as `from` has it, found
+# again on its faces in the model `to`, or on none when `to` is nil. An image
+# being written is one too.
+defn mt-solid-saved(st from to si):
+  saved =: vector(["pwas" "islands"] ["psaving" "was" "islands"])
+  if some(\(seq(get-in(st _))) saved):
+    then:
+      old =: mt-solid-face-keys(st from si)
+      new =: if(to mt-solid-face-keys(st to si) {})
+      where =: reduce(\(assoc(_1 get(old _2) get(new _2))) {} keys(old))
+      at =: fn([e] if(contains?(where first(e)) when(get(where first(e)) assoc(vec(e) 0 get(where first(e)))) e))
+      =>: reduce(\(if(seq(get-in(_1 _2)) assoc-in(_1 _2 vec(keep(at get-in(_1 _2)))) _1)) st saved)
+    else: st
 
-# The paint after solid si went away: its strokes with it, and the solids
-# after it one number down.
-defn mt-solid-gone(st si):
+# The state after an edit of a whole solid, with the paint before it kept
+# beside the step, so that undo brings the paint back too.
+defn mt-solid-step(before after):
+  undo =: get(after "undo")
+  =>: if(model-paint?(get(before "model"))
+        assoc(after "undo" conj(pop(undo) assoc(peek(undo) "paint-kept" mt-paint-kept(before))))
+        after)
+
+# The paint of solid si after it moved by delta: `from` is the model before.
+defn mt-solid-carried(st from si delta):
+  =>: if((delta == [0 0 0]) st mt-solid-strokes(mt-solid-saved(st from get(st "model") si) si \(v3-add(_ delta)) identity))
+
+# The paint after solid si of the model `from` went away: its strokes with
+# it, and the solids after it one number down. The image being written counts
+# the strokes, so none may go then.
+defn mt-solid-gone(st from si):
   down =: fn([b] if((get(b "solid") > si) assoc(b "solid" (get(b "solid") - 1)) b))
   keep-rest =: fn([stroke] mapv(down remove(\(get(_ "solid") == si) stroke)))
-  =>: merge(st hash-map("strokes" filterv(seq map(keep-rest get(st "strokes" []))) "predo" vector() "pstale" true))
+  strokes =: filterv(\(seq(_) || get(st "psaving")) map(keep-rest get(st "strokes" [])))
+  =>: merge(mt-solid-saved(st from nil si) hash-map("strokes" strokes "predo" vector() "pstale" true))
 
 # ---- the edits ----
 
@@ -67,7 +89,7 @@ defn mt-solid-gone(st si):
 defn mt-solid-move(st si delta key):
   model =: get(st "model")
   ids =: range(count(get-in(model ["solids" si "points"])))
-  =>: mt-solid-carried(mt-edit(st model-move-points(model si ids delta) key) si delta)
+  =>: mt-solid-step(st mt-solid-carried(mt-edit(st model-move-points(model si ids delta) key) model si delta))
 
 # Solid si turned by degrees round the line along axis through its middle
 # (or through `about`).
@@ -79,7 +101,7 @@ defn mt-solid-turn(st si axis degrees about=nil):
   fp =: \(mt-turned-about(_ mid axis angle))
   fd =: \(mt-turned(_ axis angle))
   turned =: assoc-in(model ["solids" si "points"] mapv(fp get(solid "points")))
-  =>: mt-solid-strokes(mt-edit(st turned nil) si fp fd)
+  =>: mt-solid-step(st mt-solid-strokes(mt-solid-saved(mt-edit(st turned nil) model nil si) si fp fd))
 
 # A copy of solid si, moved by `by` (beside it along x without it), picked.
 defn mt-solid-copy(st si by=nil):
@@ -94,7 +116,7 @@ defn mt-solid-remove(st si):
   model =: get(st "model")
   solids =: get(model "solids")
   left =: vec(concat(subvec(solids 0 si) subvec(solids (si + 1))))
-  =>: dissoc(mt-solid-gone(mt-edit(st assoc(model "solids" left) nil) si) "sel")
+  =>: dissoc(mt-solid-step(st mt-solid-gone(mt-edit(st assoc(model "solids" left) nil) model si)) "sel")
 
 # ---- the panel ----
 
