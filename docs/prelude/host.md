@@ -491,7 +491,8 @@ profiler, live state, Console and log above work on it.
   page's next own update, and the games it hosts don't advance. `host-state`,
   `host-set-state`, the Console (`eval`), `host-debug`, `host-profile` and
   scene edits work as above. Restart, scrub, keep, recall, send and movie
-  don't (the game is not running here).
+  don't (the game is not running here); a [script](../scripts.md#playing-a-game-from-a-script)
+  on the link restarts the game from a seed with its `restart` request.
 - `host-shot(id)` (the effect `{"game" "shot" "id" id}`) asks the game for its
   picture now: it draws a frame at most 640 pixels wide (`host-shot(id width)`
   asks for another width, up to the game's own), and the host's

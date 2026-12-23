@@ -95,7 +95,7 @@ asks, so it is called on a line of an `asks:` block (`x =: wd-js(b code)`, `wd-g
 | Key | Default | Meaning |
 |---|---|---|
 | `"driver"` | `$CHROMEDRIVER`, else `chromedriver` | The driver's program. |
-| `"port"` | 9515 | The port the driver listens on. Two scripts at once need two ports. |
+| `"port"` | 9515 | The port the driver listens on. Two scripts at once need two ports, and a driver already on it stops the script. |
 | `"browser"` | `$CHROME`, else the driver's choice | The browser's program. |
 | `"headless"` | true | False shows the browser's window. |
 | `"size"` | the browser's | The window's `[width height]`. |

@@ -55,6 +55,10 @@ fn until(hosts: &mut Hosts, game: &mut Game, r: &mut Remote, frames: &mut gay_ys
                     files.push(all);
                     Default::default()
                 }
+                Ask::Restart => {
+                    game.start();
+                    Default::default()
+                }
                 Ask::Shot(width) => [("problem".to_string(), json!(format!("no window for a shot {width} wide")))].into_iter().collect(),
                 Ask::StepOn(inputs) => {
                     for input in inputs {
@@ -245,6 +249,12 @@ fn a_step_runs_on_the_input_it_sends() {
     assert_eq!(answer(&mut game, &mut frames, &mut r, &json!({"op": "shot"})), Ask::Shot(640));
     assert_eq!(answer(&mut game, &mut frames, &mut r, &json!({"op": "shot", "width": 1280})), Ask::Shot(1280));
     assert_eq!(answer(&mut game, &mut frames, &mut r, &json!({"op": "shot", "width": 1})), Ask::Shot(16));
+
+    // A restart runs init again, from the seed it names when it names one.
+    assert_eq!(answer(&mut game, &mut frames, &mut r, &json!({"op": "restart"})), Ask::Restart);
+    assert_eq!(game.seed, 1);
+    assert_eq!(answer(&mut game, &mut frames, &mut r, &json!({"op": "restart", "seed": 5})), Ask::Restart);
+    assert_eq!(game.seed, 5);
     let _ = std::fs::remove_dir_all(dir.parent().unwrap());
 }
 

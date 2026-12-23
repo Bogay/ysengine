@@ -28,6 +28,8 @@ pub(crate) enum Ask {
     /// Draw the game's picture now, at most this many pixels wide, and
     /// reply with it (`shot`).
     Shot(u32),
+    /// Start the game again (its `init`), then reply (`restart`).
+    Restart,
     /// The editor is done: no reply.
     Close,
 }
@@ -50,6 +52,13 @@ pub(crate) fn answer(g: &mut Game, frames: &mut gay_ys_host::frames::FrameHistor
                     extra.insert("problem".into(), json!(e));
                 }
             }
+        }
+        // A test starts every run from the same seed, as a recording's first line names it.
+        "restart" => {
+            if let Some(seed) = req.get("seed").and_then(Value::as_u64) {
+                g.seed = seed;
+            }
+            return Ask::Restart;
         }
         "close" => {
             r.set_held(false);

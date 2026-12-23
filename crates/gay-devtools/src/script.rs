@@ -122,7 +122,7 @@ fn drive(s: &mut Script, mut step: Step, ask: &mut dyn FnMut(&Value, bool) -> Re
 
 /// `script --test FILE.ys [NAME]`: run FILE.test.yaml's tests (those whose
 /// name has NAME); 0 when all pass, 1 when one fails.
-fn test_file(file: &str, src: &str, filter: Option<&str>) -> Result<i32, String> {
+pub fn test_file(file: &str, src: &str, filter: Option<&str>) -> Result<i32, String> {
     let path = tests_path(file);
     let p = path.display().to_string();
     let text = std::fs::read_to_string(&path).map_err(|e| format!("script --test: {p}: {e}"))?;
@@ -738,11 +738,16 @@ fn warn(a: &[YsValue]) -> R<YsValue> {
 /// renders its pages with doc/site.ys): its asks are done as `gay script`
 /// does them. Gives its exit status, or the error that stopped it.
 pub(crate) fn run_embedded(name: &str, src: &str, args: &[String]) -> anyhow::Result<i32> {
-    let env = BTreeMap::new();
+    run_builtin(name, src, args, &BTreeMap::new(), &|_, _| None)
+}
+
+/// [`run_embedded`] for a command of the binary's own (`gay test --web`):
+/// with the environment `env`, and `more` for the asks the caller answers.
+pub fn run_builtin(name: &str, src: &str, args: &[String], env: &BTreeMap<String, String>, more: &More) -> anyhow::Result<i32> {
     let cwd = std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default();
-    let start = Start { name, src, args, env: &env, cwd: &cwd };
-    let r = Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step, &mut |e, all| if all { perform_all(e, &|_, _| None) } else { perform(e, &|_, _| None) }));
-    at_exit(&|_, _| None);
+    let start = Start { name, src, args, env, cwd: &cwd };
+    let r = Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step, &mut |e, all| if all { perform_all(e, more) } else { perform(e, more) }));
+    at_exit(more);
     stop_spawned();
     r.map_err(anyhow::Error::msg)
 }

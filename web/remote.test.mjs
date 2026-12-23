@@ -99,6 +99,17 @@ check('an input that is no map is a problem, and nothing runs', [/an input is a 
 r = await ws.ask({ op: 'step', inputs: Array(601).fill({}) });
 check('more inputs than one request runs is a problem', [/600 updates at most/.test(r.problem), game.tick - at], [true, 0]);
 
+// A restart runs init again, from the seed it names when it names one; not online.
+const seeds = [];
+game.start = async (seed) => { seeds.push(seed ?? null); game.tick = 0; };
+r = await ws.ask({ op: 'restart', seed: 7 });
+r = await ws.ask({ op: 'restart' });
+check('a restart: from its seed, or from a new one', [seeds, r.tick, r.problem ?? null], [[7, null], 0, null]);
+game.net = {};
+r = await ws.ask({ op: 'restart', seed: 9 });
+check('no restart in an online game', [/not in an online game/.test(r.problem), seeds.length], [true, 2]);
+game.net = null;
+
 // A game on the core: its state and Console are the core's.
 const calls = [];
 Object.assign(game, { core: {}, setState(s) { calls.push(['set', s]); }, console(code, set) { calls.push(['eval', code, set]); return { value: 7 }; } });

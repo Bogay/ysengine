@@ -158,6 +158,11 @@ export class RemoteLink {
         g.render?.();
         break;
       }
+      // A test starts every run from the same seed, as a recording's first line names it.
+      case 'restart':
+        if (g.net || g.lobbyEnv) { out.problem = 'restart: not in an online game'; break; }
+        await g.start(Number.isFinite(req.seed) ? req.seed : undefined);
+        break;
       case 'scene-edit': g.sceneEditPending = mergeSceneEdit(g.sceneEditPending, req.edit ?? null); break;
       case 'files': {
         const problem = await this.files(req.files ?? {});
