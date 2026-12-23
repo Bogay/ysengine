@@ -298,27 +298,33 @@ defn model-impl-add-face(acc solid face n smooth size flip):
                                         (if flip [a c b] [a b c])))
                               tris))))
 
-defn model-impl-add-solid(acc solid material size):
+# pick says which faces: "all" (a double face twice, the second turned round), "single" (those
+# that are not double) or "double" (the double ones, once).
+defn model-impl-add-solid(acc solid material size pick):
   =>: (let [faces (get solid "faces")
             normals (mapv (fn [f] (model-face-normal solid f)) faces)
             smooth (model-impl-smooth solid normals)]
     (reduce
       (fn [acc2 fi]
         (let [face (nth faces fi) n (nth normals fi)]
-          (if (or (nil? n) (not (== (get face "material") material)))
+          (if (or (nil? n) (not (== (get face "material") material))
+                  (and (== pick "single") (get face "double"))
+                  (and (== pick "double") (not (get face "double"))))
             acc2
             (let [front (model-impl-add-face acc2 solid face n smooth size false)]
-              (if (get face "double") (model-impl-add-face front solid face n smooth size true) front)))))
+              (if (and (== pick "all") (get face "double")) (model-impl-add-face front solid face n smooth size true) front)))))
       acc (range (count faces))))
+
+defn model-impl-mesh(model material pick):
+  =>: (let [size (get-in model ["materials" material "size"] 1)]
+    (reduce (fn [acc solid] (model-impl-add-solid acc solid material size pick))
+            (hash-map "positions" [] "normals" [] "uvs" [] "indices" [])
+            (get model "solids")))
 
 # The mesh of the faces of one material: {"positions" [x y z ...] "normals"
 # [...] "uvs" [u v ...] "indices" [...]}, as the mesh-make effect takes it. A
 # double face is there twice, the second time turned round.
-defn model-mesh(model material):
-  =>: (let [size (get-in model ["materials" material "size"] 1)]
-    (reduce (fn [acc solid] (model-impl-add-solid acc solid material size))
-            (hash-map "positions" [] "normals" [] "uvs" [] "indices" [])
-            (get model "solids")))
+defn model-mesh(model material): model-impl-mesh(model material "all")
 
 # The name a material's mesh is drawn by: "room.brick", from assets/room.brick.obj.
 defn model-mesh-name(model material): str(get(model "name") "." material)
@@ -429,9 +435,10 @@ defn model-impl-minmax(xs k):
   =>: (let [cols (mapv (fn [c] (map (fn [i] (nth xs (+ c (* k i)))) (range (quot (count xs) k)))) (range k))]
     [(mapv (fn [c] (apply min c)) cols) (mapv (fn [c] (apply max c)) cols)])
 
-# One material's part of the file: its four runs of bytes and what describes them.
-defn model-impl-gltf-part(model mat k offset):
-  =>: (let [m (model-mesh model mat)
+# One part of the file (a material's single or double faces): its four runs of bytes and
+# what describes them.
+defn model-impl-gltf-part(m k offset):
+  =>: (let [
             pos (get m "positions")
             n (quot (count pos) 3)
             floats (fn [xs] (vec (mapcat model-impl-f32 xs)))
@@ -450,29 +457,37 @@ defn model-impl-gltf-part(model mat k offset):
       "primitive" (hash-map "attributes" (hash-map "POSITION" a "NORMAL" (+ a 1) "TEXCOORD_0" (+ a 2)) "indices" (+ a 3) "material" k)))
 
 # The glTF document (a map) and the bytes of its buffer, for a model. Each
-# material is a primitive of one mesh; its image is named by a path beside the
-# file (images, default "": "bricks.png").
+# material is a primitive of one mesh, and its double faces another, written
+# once with a material marked doubleSided (two copies back to back, as the
+# baked meshes have them, show black in a ray tracer). An image is named by a
+# path beside the file (images, default "": "bricks.png").
 defn model-impl-gltf(model images):
-  =>: (let [mats (model-materials model)
+  =>: (let [meshes (filterv (fn [x] (seq (get (x 2) "indices")))
+                            (mapcat (fn [m] [[m false (model-impl-mesh model m "single")] [m true (model-impl-mesh model m "double")]])
+                                    (model-materials model)))
             parts (loop [k 0 offset 0 out []]
-                    (if (>= k (count mats))
+                    (if (>= k (count meshes))
                       out
-                      (let [p (model-impl-gltf-part model (nth mats k) k offset)]
+                      (let [p (model-impl-gltf-part ((nth meshes k) 2) k offset)]
                         (recur (inc k) (+ offset (count (get p "bytes"))) (conj out p)))))
+            mats (vec (distinct (map first meshes)))
             bytes (vec (mapcat (fn [p] (get p "bytes")) parts))
             textured (filterv (fn [m] (get-in model ["materials" m "texture"])) mats)
             tex-at (zipmap textured (range (count textured)))
-            material (fn [m]
-                       (let [pbr (merge (hash-map "metallicFactor" 0 "roughnessFactor" 1)
+            material (fn [x]
+                       (let [m (x 0)
+                             pbr (merge (hash-map "metallicFactor" 0 "roughnessFactor" 1)
                                         (if (contains? tex-at m) (hash-map "baseColorTexture" (hash-map "index" (get tex-at m))) {}))]
-                         (hash-map "name" m "pbrMetallicRoughness" pbr)))
+                         (if (x 1)
+                           (hash-map "name" (str m " (double)") "pbrMetallicRoughness" pbr "doubleSided" true)
+                           (hash-map "name" m "pbrMetallicRoughness" pbr))))
             doc (hash-map
                   "asset" (hash-map "version" "2.0" "generator" "GAY Engine model plugin")
                   "scene" 0
                   "scenes" [(hash-map "nodes" [0])]
                   "nodes" [(hash-map "name" (get model "name") "mesh" 0)]
                   "meshes" [(hash-map "name" (get model "name") "primitives" (mapv (fn [p] (get p "primitive")) parts))]
-                  "materials" (mapv material mats)
+                  "materials" (mapv material meshes)
                   "accessors" (vec (mapcat (fn [p] (get p "accessors")) parts))
                   "bufferViews" (vec (mapcat (fn [p] (get p "views")) parts))
                   "buffers" [(hash-map "byteLength" (count bytes))])

@@ -114,7 +114,10 @@ fx(s phys-add("room" merge(model-collider(m) {"type" "fixed" "pos" [0 0 0]})))
 `model-export(id model path)` writes the model as a `.glb` file (glTF 2.0) for Blender and other
 tools: one mesh with a primitive for each material, with normals and the repeating uvs. A
 material's image is named by a path beside the file (`bricks.png`); a fourth argument goes in
-front of each (`"../assets/"`). The engine draws a model from its baked meshes, not from this file.
+front of each (`"../assets/"`). A material's `double` faces are a primitive of their own, written
+once with a material marked `doubleSided` (`plain (double)`): the two copies back to back that the
+baked meshes hold show black in a ray tracer. The engine draws a model from its baked meshes, not
+from this file.
 
 ```yaml
 fx(s model-export("glb" m "user://room.glb"))
