@@ -283,7 +283,12 @@ mod tests {
         assert_eq!(r.headers, [("authorization".to_string(), "Bearer token-of-the-test".to_string())]);
         let Sorted::Fetch(r, _) = ask(json!({"http": "post", "url": format!("https://hooks.example.com/{}?wait=true", h["HOOK"].as_str().unwrap()), "form": {"k": h["HOOK"]}})) else { panic!() };
         assert_eq!((r.url.as_str(), r.body.as_deref()), ("https://hooks.example.com/hook/of-the-test?wait=true", Some("k=hook%2Fof-the-test")));
+        // As a value of the query it is written as a query writes it, and its rule is the URL's.
+        let Sorted::Fetch(r, _) = ask(json!({"http": "get", "url": "https://hooks.example.com/x?a=1", "query": {"key": h["HOOK"]}})) else { panic!() };
+        assert_eq!(r.url, "https://hooks.example.com/x?a=1&key=hook%2Fof-the-test");
         for (bad, why) in [
+            (json!({"http": "get", "url": "https://api.example.com/", "query": {"key": h["TOKEN"]}}), "fetch: secret TOKEN may not go in the URL (app.yaml secrets: TOKEN: its in)"),
+            (json!({"http": "get", "url": "https://api.example.com/", "query": {"key": h["HOOK"]}}), "fetch: secret HOOK may not go to this URL's host (app.yaml secrets: HOOK: its hosts)"),
             (json!({"http": "get", "url": "https://hooks.example.com/", "headers": {"authorization": {"bearer": h["TOKEN"]}}}), "fetch: secret TOKEN may not go to hooks.example.com (app.yaml secrets: TOKEN: its hosts)"),
             (json!({"http": "post", "url": "https://api.example.com/", "body": {"t": h["TOKEN"]}}), "fetch: secret TOKEN may not go in the body (app.yaml secrets: TOKEN: its in)"),
             (json!({"http": "get", "url": "https://api.example.com/", "headers": {"authorization": h["SIGNING"]}}), "fetch: secret SIGNING may not go in the header authorization (app.yaml secrets: SIGNING: its in)"),

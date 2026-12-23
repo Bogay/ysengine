@@ -270,7 +270,7 @@ impl Secrets {
     }
 
     /// A `fetch` ask's body `e` with the handles in it filled, each where
-    /// its rule lets it go: the URL, the headers (text, or a signer such as
+    /// its rule lets it go: the URL and its `"query"`, the headers (text, or a signer such as
     /// `{"bearer" handle}`), the JSON body, a form's or a multipart's
     /// fields. Then the URL's host must be one of each sent secret's hosts.
     /// An error names secrets, never a value. A stale handle in the body is
@@ -315,6 +315,10 @@ impl Secrets {
             && let Some(t) = filled(url, Place::Url)?
         {
             *url = t;
+        }
+        // Joined to the URL, encoded, after this (asks.rs `add_query`).
+        if let Some(q) = e.get_mut("query") {
+            fill_in(q, &mut |s| filled(s, Place::Url))?;
         }
         if let Some(Value::Object(headers)) = e.get_mut("headers") {
             for (k, v) in headers.iter_mut() {

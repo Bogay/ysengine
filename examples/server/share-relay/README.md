@@ -33,6 +33,7 @@ for each, and the server sends a webhook's address to Discord alone and the toke
 | `KEEP_DAYS` | days until a report's files are deleted; without it they stay |
 | `SHARE_OFF` | anything: every new report gets a 503 |
 | `R2_ACCOUNT`, `R2_BUCKET`, `R2_KEY_ID`, `R2_SECRET` | players send files straight to the R2 bucket, up to 200 MB each (on Workers only) |
+| `DISCORD_HOST`, `GITHUB_API` | a stand-in's host for Discord and address for GitHub's API, for tests |
 
 ## On Cloudflare Workers
 

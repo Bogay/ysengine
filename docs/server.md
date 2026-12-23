@@ -96,12 +96,12 @@ A handler gets one map:
 
 A service that calls your app signs the bytes it sends, so check the signature against
 `req.text`: `req.body` written as JSON again can differ in spaces and key order. GitHub signs
-with HMAC-SHA256 and a secret you share with it:
+with HMAC-SHA256 and a secret you share with it, which app.yaml lists (`secrets: [WEBHOOK_SECRET]`):
 
 ```yaml
 defn webhook(req):
   asks:
-    mac =: ask(hmac-sha256(req.env.WEBHOOK_SECRET req.text))
+    mac =: ask(hmac-sha256(req.secrets.WEBHOOK_SECRET req.text))
     good =: ask(same-secret(str('sha256=' mac) str(get(req.headers 'x-hub-signature-256'))))
     =>: if(good text("got $(req.body.action)") text(401 'bad signature'))
 ```
@@ -563,7 +563,7 @@ defn user(req):
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `hosts` | none | The hosts a fetch may send the secret to, each written as in `fetch:` and let through by it (`api.example.org` when `fetch:` has `*.example.org`), or `env:NAME` for the host a setting names. With none, no fetch sends it. |
-| `in` | `header` | Where in the request it may be, one or a list: `header` (the `authorization` header), `header:<name>` (another header), `url`, `body` (JSON, and a form's or a multipart's fields). |
+| `in` | `header` | Where in the request it may be, one or a list: `header` (the `authorization` header), `header:<name>` (another header), `url` (and a fetch's `"query"`), `body` (JSON, and a form's or a multipart's fields). |
 
 A header's value takes the handle in its text (`str('Bearer ' handle)`), or one of these:
 
@@ -584,6 +584,7 @@ In the URL and the body, the handle goes where the value belongs (`str(handle '/
 goes into a URL as it is, so keep it there the way a URL writes it. An app can't see whether a
 URL that is a secret has a query of its own, so it adds to one with the fetch's `"query"`
 (`fetch(handle {'query' {'wait' 'true'}})`), which the server joins after the value is in.
+A handle may be a value there too (`{'query' {'key' handle}}`), and is written the way a query writes it.
 
 A handle in a place its `in` doesn't name, or a request to a host its `hosts` don't list, fails
 the ask with a message that names the secret. The host is the one the request really goes to. An
