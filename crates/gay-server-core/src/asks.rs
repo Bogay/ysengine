@@ -95,7 +95,7 @@ pub fn sent_file<'a>(files: &'a [String], handle: &str) -> Option<&'a str> {
 
 /// A fetch's `"query" {name value}` joins its URL, after whatever query the
 /// URL has: an app can't look for a `?` in a URL that is a secret's handle.
-fn add_query(e: &mut Value) -> Result<(), String> {
+pub(crate) fn add_query(e: &mut Value) -> Result<(), String> {
     let Some(q) = e.as_object_mut().and_then(|m| m.remove("query")) else { return Ok(()) };
     if q.is_null() {
         return Ok(());
@@ -147,12 +147,9 @@ pub fn sort(effect: &Value, config: &AppConfig, secrets: &Secrets, left_ms: f64,
                 Ok(f) => f,
                 Err(why) => return Sorted::Done(failed(format!("fetch: {why}"))),
             };
-            // The secrets a request sends go in now, before the URL is read
-            // and the body encoded; what fails after this may quote them.
+            // The secrets a request sends go in now, and its "query" joins the
+            // URL, before the URL is read and the body encoded; what fails after this may quote them.
             if let Err(why) = secrets.fill_fetch(&mut e, &config.secret_rules, &crate::extend::signers()) {
-                return Sorted::Done(failed(format!("fetch: {why}")));
-            }
-            if let Err(why) = add_query(&mut e) {
                 return Sorted::Done(failed(format!("fetch: {why}")));
             }
             match http::check_server(&e, &config.fetch) {

@@ -108,8 +108,7 @@ fn allows(rule: &SecretRule, at: Place) -> bool {
 pub type Signer = fn(arg: &Value, to: &Sending, value: &mut dyn FnMut(&str) -> Result<String, String>) -> Result<String, String>;
 
 /// The request a signer's header goes on, for one that signs it (AWS's
-/// SigV4): its secrets are filled in, and its `"query"` hasn't joined the
-/// URL yet.
+/// SigV4): its secrets are filled in and its `"query"` has joined the URL.
 pub struct Sending<'a> {
     /// `get`, `post`, ..: as the app wrote it.
     pub method: &'a str,
@@ -325,10 +324,11 @@ impl Secrets {
         {
             *url = t;
         }
-        // Joined to the URL, encoded, after this (asks.rs `add_query`).
         if let Some(q) = e.get_mut("query") {
             fill_in(q, &mut |s| filled(s, Place::Url))?;
         }
+        // Before the headers: a signer signs the whole URL.
+        crate::asks::add_query(e)?;
         let method = e.get("http").and_then(Value::as_str).unwrap_or("get").to_string();
         let url = e.get("url").and_then(Value::as_str).unwrap_or_default().to_string();
         let to = Sending { method: &method, url: &url };

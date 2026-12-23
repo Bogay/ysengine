@@ -674,7 +674,7 @@ fn main() -> Result<(), String> {
 | `AskKind.kind` | The ask's name: the app writes `{"aws-sign" {..}}`. A name the server or another plugin has is refused. |
 | `AskKind.keys` | Where the body takes a secret, each a path of keys (`&["store", "secret"]`). A handle anywhere else stays the text it is. |
 | `AskKind.run` | Answers from the body, at once: `fn(body, now_ms) -> Value`. It does no network and doesn't wait. |
-| `signers` | Header values by name, as `bearer` and `basic` are: `fn(arg, to, value)`. `value(text)` gives the secret a handle stands for, checked against its `in` and `hosts` as any header is, or the text itself. `to` has the request's method and URL, for a signature over them; the fetch's `"query"` joins the URL after. |
+| `signers` | Header values by name, as `bearer` and `basic` are: `fn(arg, to, value)`. `value(text)` gives the secret a handle stands for, checked against its `in` and `hosts` as any header is, or the text itself. `to` has the request's method and URL, the fetch's `"query"` in it, for a signature over them. It doesn't have the body or the other headers: an app that signs those too passes them in `arg`. |
 
 Name a key place only where the answer is made from the secret, a signature or a MAC, and doesn't
 hold it. The scrubber takes an echoed value out of an answer, in the forms it knows, but an ask

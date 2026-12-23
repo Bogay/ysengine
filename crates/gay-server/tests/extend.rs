@@ -39,7 +39,7 @@ routes =::
 defn stamp(req): ask(hash-map('stamp' hash-map('key' req.secrets.GAY_EXTEND_KEY 'text' 'hello')) \(json(_)))
 # A handle where the plugin names no key stays text.
 defn elsewhere(req): ask(hash-map('stamp' hash-map('key' 'plain' 'text' req.secrets.GAY_EXTEND_KEY)) \(json(hash-map('same' (_.text == req.secrets.GAY_EXTEND_KEY) 'tag' _.tag))))
-defn send(req): ask(fetch(str(req.env.GAY_EXTEND_ECHO '/echo') hash-map('headers' hash-map('authorization' hash-map('stamped' vector('me' req.secrets.GAY_EXTEND_KEY))))) \(json(_)))
+defn send(req): ask(fetch(str(req.env.GAY_EXTEND_ECHO '/echo') hash-map('query' hash-map('q' 'a b') 'headers' hash-map('authorization' hash-map('stamped' vector('me' req.secrets.GAY_EXTEND_KEY))))) \(json(_)))
 defn nope(req): ask(hash-map('unheard-of' 1) \(json(_)))
 "#;
 
@@ -101,9 +101,9 @@ fn a_plugin_adds_an_ask_and_a_signer_that_take_a_secret() {
     let a: Value = serde_json::from_str(&get(&s, "/elsewhere")).unwrap();
     assert_eq!(a["same"], json!(true), "{a}");
     assert_ne!(a["tag"], json!("5:20"));
-    // Its signer saw the request and made the header; the answer has no value.
+    // Its signer saw the whole URL and made the header; the answer has no value.
     let sent = get(&s, "/send");
-    assert!(sent.contains(&format!("authorization: Stamp me get http://{at}/echo [secret GAY_EXTEND_KEY]")) && !sent.contains("a-key-for-the-plugin"), "{sent}");
+    assert!(sent.contains(&format!("authorization: Stamp me get http://{at}/echo?q=a+b [secret GAY_EXTEND_KEY]")) && !sent.contains("a-key-for-the-plugin"), "{sent}");
     // An unknown ask's message lists the plugin's kind with the server's.
     let nope = get(&s, "/nope");
     assert!(nope.contains("unknown ask") && nope.contains("upload-url, stamp"), "{nope}");
