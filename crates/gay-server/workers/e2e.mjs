@@ -1,6 +1,6 @@
 // node crates/gay-server/workers/e2e.mjs: e2e-app/ on gay-server and as a
 // Cloudflare Worker under `wrangler dev`, with the same checks on each:
-// every kind of ask (kv, sql, crypto, jwt, sleep, a refused fetch, channels), errors,
+// every kind of ask (kv, sql, crypto, jwt, sleep, a refused fetch, channels), secrets, errors,
 // 404/405, HEAD, the body limit, a streamed reply, a scheduled run, content: and static: files,
 // req.cookies, a header sent twice, `later` work, a form POST to a local echo server
 // that --fetch-also (GAY_FETCH_ALSO on the Worker) lets the app reach, and uploads
@@ -204,6 +204,27 @@ async function seams(base, where, echo) {
   check(`${where}: a 204 has no body`, await getJson(base, `/send?method=delete&to=${encodeURIComponent(echo + '/gone')}`), [200, { status: 204, body: null, error: null }]);
 }
 
+// app.yaml secrets: the values e2e.mjs gives each target.
+const secretValues = { E2E_KEY: 'e2e-key-value-1', E2E_TOKEN: 'e2e-token-value-1' };
+
+async function secrets(base, where, echo, output) {
+  const [status, got] = await getJson(base, `/secret?k=${secretValues.E2E_KEY}`);
+  check(`${where}: a secret signs and compares, and the app holds a handle`, [status, /^gaysecret_E2E_KEY_[0-9a-f]{32}_$/.test(got.handle), got.mac, got.same],
+    [200, true, await hmacHex(secretValues.E2E_KEY, 'text'), true]);
+  check(`${where}: a handle sent back is no secret`, (await getJson(base, `/secret?k=${got.handle}`))[1].same, false);
+  check(`${where}: a fetch sends a secret, and its answer comes back without it`, await getJson(base, `/secret-send?to=${encodeURIComponent(echo)}`), [200, {
+    body: { auth: 'Bearer [secret E2E_TOKEN]', url: '/secret/[secret E2E_TOKEN]' }, error: null,
+  }]);
+  check(`${where}: the echo got the value`, sentSecrets.splice(0), [{ auth: `Bearer ${secretValues.E2E_TOKEN}`, url: `/secret/${secretValues.E2E_TOKEN}` }]);
+  await (await fetch(base + '/secret-later')).text();
+  let log = '';
+  for (let i = 0; i < 50 && !/later fetch/.test(log); i++) {
+    await new Promise((ok) => setTimeout(ok, 100));
+    log = output();
+  }
+  check(`${where}: failed later work is logged, with no secret's value`, [/later fetch/.test(log), Object.values(secretValues).some((v) => log.includes(v))], [true, false]);
+}
+
 // A hash made on the other target, to check on this one (each checks both formats).
 const otherHash = {};
 
@@ -325,12 +346,15 @@ async function hmacHex(key, text) {
 
 const state = mkdtempSync(join(tmpdir(), 'gay-server-e2e-'));
 // What a form POST sent, answered as JSON (an OAuth token endpoint's place).
+const sentSecrets = [];
 const echoServer = httpServer((req, res) => {
   let body = '';
   req.on('data', (d) => { body += d; });
   req.on('end', () => {
     if (req.url === '/gone') return res.writeHead(204).end();
     res.setHeader('content-type', 'application/json');
+    if (req.url.startsWith('/secret/')) sentSecrets.push({ auth: req.headers.authorization, url: req.url });
+    if (req.url.startsWith('/secret/')) return res.end(JSON.stringify({ auth: req.headers.authorization, url: req.url }));
     res.end(JSON.stringify({ method: req.method, type: req.headers['content-type'], body }));
   });
 });
@@ -340,12 +364,13 @@ const echo = `http://${echoHost}`;
 try {
   const port = await freePort();
   await serve('gay-server', gayServer, ['run', appDir, '--port', String(port), '--db', join(state, 'e2e.sqlite'), '--test-scheduled', '--log', 'json', '--fetch-also', echoHost],
-    { base: `http://127.0.0.1:${port}` }, async (b, output) => {
+    { base: `http://127.0.0.1:${port}`, env: { ...process.env, ...secretValues } }, async (b, output) => {
       await checks(b, 'gay-server');
       await seams(b, 'gay-server', echo);
       await pr2(b, 'gay-server');
       await uploads(b, 'gay-server');
       await blobs(b, 'gay-server');
+      await secrets(b, 'gay-server', echo, output);
       await logs(b, 'gay-server', output);
     });
 
@@ -364,6 +389,8 @@ try {
       writeFileSync(join(state, name), bytes);
       execFileSync(wrangler, ['r2', 'object', 'put', `${bucket}/${name}`, '--file', join(state, name), '--local', '--persist-to', join(state, 'wrangler')], { cwd: dist, env: quiet, stdio: 'ignore' });
     }
+    // wrangler dev's secrets, as `wrangler secret put` sets a deployed Worker's.
+    writeFileSync(join(dist, '.dev.vars'), Object.entries(secretValues).map(([k, v]) => `${k}="${v}"\n`).join(''));
     const wport = await freePort();
     const args = ['dev', '--port', String(wport), '--ip', '127.0.0.1', '--persist-to', join(state, 'wrangler'), '--show-interactive-dev-session=false', '--test-scheduled',
       '--var', `GAY_FETCH_ALSO:${echoHost}`, '--var', 'GAY_LOG:json'];
@@ -375,6 +402,7 @@ try {
         await pr2(b, 'Worker');
         await uploads(b, 'Worker');
         await blobs(b, 'Worker');
+        await secrets(b, 'Worker', echo, output);
         for (const [name, bytes] of Object.entries(direct)) {
           check(`Worker: blob hash of ${name}, put in the bucket directly`, (await getJson(b, `/blob-hash/${name}`))[1], { ok: true, sha256: createHash('sha256').update(bytes).digest('hex'), size: bytes.length });
         }

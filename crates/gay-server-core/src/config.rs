@@ -763,6 +763,9 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
         return Err(format!("app.yaml: cron has more than {MAX_CRONS} schedules"));
     }
     c.trust_proxy = s.trust_proxy.unwrap_or(false);
+    if let Some((k, _)) = c.workers.vars.iter().find(|(k, _)| c.secrets.contains(k)) {
+        return Err(format!("app.yaml: workers.vars.{k} is a secret, and a variable is plain text in wrangler.toml; set it with `npx wrangler secret put {k}`"));
+    }
     if let Some((k, _)) = c.workers.vars.iter().find(|(k, _)| !c.env.contains(k)) {
         return Err(format!("app.yaml: workers.vars.{k} isn't in env, so the app wouldn't see it"));
     }

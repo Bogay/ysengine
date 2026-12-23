@@ -35,8 +35,9 @@ pub enum Wasm {
 /// deploy script can name the resources of an app it doesn't own.
 fn workers_settings(app: &App, vars: &[(String, String)]) -> Result<gay_server_core::config::WorkersConfig, String> {
     let mut w = app.config.workers.clone();
-    if let Some(n) = app.config.secrets.first() {
-        return Err(format!("app.yaml secrets ({n}): a Worker can't fill a secret's handle yet; this app runs on gay-server alone for now"));
+    // A variable is in wrangler.toml and the dashboard for anyone to read.
+    if let Some((k, _)) = vars.iter().find(|(k, _)| app.config.secrets.contains(k)) {
+        return Err(format!("--var {k}: {k} is a secret (app.yaml secrets), and a variable is plain text in wrangler.toml; set it with `npx wrangler secret put {k}`"));
     }
     if let Some((k, _)) = vars.iter().find(|(k, _)| !app.config.env.contains(k)) {
         return Err(format!("--var {k}: {k} isn't in app.yaml env, so the app wouldn't see it"));
@@ -172,6 +173,12 @@ bucket_name = \"{bucket}\"
                 Some((_, v)) => t.push_str(&format!("{n} = {}\n", serde_json::Value::String(v.clone()))),
                 None => t.push_str(&format!("# {n} = \"\"\n")),
             }
+        }
+    }
+    if !app.config.secrets.is_empty() {
+        t.push_str("\n# app.yaml secrets: never variables. Set each with `npx wrangler secret put NAME`\n# (.dev.vars for wrangler dev):\n");
+        for n in &app.config.secrets {
+            t.push_str(&format!("#   {n}\n"));
         }
     }
     if w.logs != Some(false) {

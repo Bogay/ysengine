@@ -1,5 +1,9 @@
 # crates/gay-server/workers/e2e.mjs's app.
-fetch: [api.example.com]
+fetch: [api.example.com, 127.0.0.1]
+# e2e.mjs gives these values: gay-server from its environment, the Worker from .dev.vars.
+secrets:
+  E2E_KEY:
+  E2E_TOKEN: {hosts: [127.0.0.1], in: [header, url]}
 db: .data/e2e.sqlite
 limits:
   body-kb: 1
