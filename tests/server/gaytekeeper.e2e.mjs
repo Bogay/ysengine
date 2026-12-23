@@ -1,6 +1,7 @@
 // GAYtekeeper (examples/server/gaytekeeper), the merge queue, against a fake
-// GitHub: pull requests are queued by signed webhooks, tested one at a time
-// on top of main, and merged, dropped or tested again as GitHub answers. On
+// GitHub: comments from those who may write (r+, r-, retry, p=, try) queue pull
+// requests, which are tested one at a time on top of main, and merged, dropped or
+// tested again as GitHub answers. On
 // gay-server and as a Cloudflare Worker under `wrangler dev`, each with a
 // token (GH_TOKEN) and as a GitHub App (an RS256 token traded for one).
 //
@@ -67,6 +68,9 @@ class GitHub {
     this.pulls = {};
     this.log = [];
     this.comments = [];
+    this.reactions = [];
+    this.meanwhile = {};
+    this.levels = { ann: 'admin', bo: 'write', tri: 'read', eve: 'read' };
     this.trades = 0;
     this.down = false;
   }
@@ -87,7 +91,7 @@ class GitHub {
   open(n, files) {
     const from = this.refs.main;
     const sha = this.commit({ ...this.files(from), ...files }, [from]);
-    this.pulls[n] = { number: n, state: 'open', merged: false, draft: false, labels: [], head: { sha }, base: { ref: 'main' }, from };
+    this.pulls[n] = { number: n, state: 'open', merged: false, draft: false, review: null, head: { sha }, base: { ref: 'main' }, from };
     return this.pulls[n];
   }
 
@@ -128,6 +132,10 @@ class GitHub {
     if (method === 'POST' && path === '/git/commits') return [201, { sha: this.commit(this.trees[body.tree], body.parents, body.message) }];
     const runs = path.match(/^\/commits\/(\w+)\/check-runs$/);
     if (method === 'GET' && runs) return [200, { check_runs: (this.runs[runs[1]] || []).filter((r) => r.name === query.get('check_name')) }];
+    const who = path.match(/^\/collaborators\/(.+)\/permission$/)?.[1];
+    if (method === 'GET' && who) return this.levels[who] ? [200, { permission: this.levels[who] }] : [404, { message: 'Not Found' }];
+    const said = path.match(/^\/issues\/comments\/(\d+)\/reactions$/)?.[1];
+    if (method === 'POST' && said) return this.reactions.push([+said, body.content]) && [201, {}];
     const [, n, rest] = path.match(/^\/(?:pulls|issues)\/(\d+)(.*)$/) || [];
     const pull = this.pulls[n];
     if (!pull) return [404, { message: 'Not Found' }];
@@ -141,16 +149,12 @@ class GitHub {
       return [200, { merged: true }];
     }
     if (method === 'POST' && rest === '/comments') return this.comments.push([+n, body.body]) && [201, {}];
-    if (method === 'DELETE' && rest.startsWith('/labels/')) {
-      pull.labels = pull.labels.filter((l) => l.name !== decodeURIComponent(rest.slice(8)));
-      return [200, pull.labels];
-    }
     return [404, { message: 'Not Found' }];
   }
 
   // CI: the branch a pull request is tested on got its result.
-  ci(n, conclusion, name = 'check') {
-    const sha = this.refs[`mq/pr-${n}`];
+  ci(n, conclusion, name = 'check', branch = `mq/pr-${n}`) {
+    const sha = this.refs[branch];
     const runs = (this.runs[sha] ||= []);
     runs.push({ name, status: conclusion ? 'completed' : 'in_progress', conclusion, html_url: `https://ci.example/${name}` });
   }
@@ -163,7 +167,7 @@ let appOk = true;
 const fake = httpServer((req, res) => {
   let text = '';
   req.on('data', (d) => { text += d; });
-  req.on('end', () => {
+  req.on('end', async () => {
     const send = (status, body) => {
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(body ? JSON.stringify(body) : undefined);
@@ -182,8 +186,17 @@ const fake = httpServer((req, res) => {
     }
     if (!['ghp_ann', 'ghs_app'].includes(token)) return send(401, { message: 'Bad credentials' });
     if (hub.down) return send(502, { message: 'Server Error' });
+    if (url.pathname === '/graphql') {
+      const { owner, name, number } = body.variables;
+      hub.log.push('POST /graphql');
+      return send(200, { data: { repository: { pullRequest: { reviewDecision: `${owner}/${name}` === REPO ? hub.pulls[number].review : 'WRONG' } } } });
+    }
     const path = url.pathname.replace(`/repos/${REPO}`, '');
     hub.log.push(`${req.method} ${path}`);
+    // What happens elsewhere while GitHub is at this request.
+    const meanwhile = hub.meanwhile[`${req.method} ${path}`];
+    delete hub.meanwhile[`${req.method} ${path}`];
+    if (meanwhile) await meanwhile();
     return send(...hub.answer(req.method, path, url.searchParams, body));
   });
 });
@@ -200,11 +213,24 @@ async function hook(base, payload, { secret = SECRET, event = 'pull_request', re
   return [r.status, await r.text()];
 }
 
-const label = async (base, n) => {
+// A comment on a pull request, and what came of it: the bot's answer or its reaction.
+let comments = 100;
+async function say(base, n, body, { who = 'ann', action = 'created', issue = { pull_request: {} } } = {}) {
+  const id = ++comments;
+  const [before, reacted] = [hub.comments.length, hub.reactions.length];
+  const [status, text] = await hook(base, { action, issue: { number: n, ...issue }, comment: { id, body, user: { login: who } } }, { event: 'issue_comment' });
+  const reaction = hub.reactions.slice(reacted).filter(([to]) => to === id).map(([, r]) => r);
+  const answers = hub.comments.slice(before).filter(([to]) => to === n).map(([, t]) => t.replace('**GAYtekeeper:** ', ''));
+  return [...answers, ...reaction][0] ?? (status === 200 ? text : `${status} ${text}`);
+}
+
+const push = (n, files = { 'evil.txt': 'evil' }) => {
   const pull = hub.pulls[n];
-  pull.labels.push({ name: 'merge-queue' });
-  return hook(base, { action: 'labeled', label: { name: 'merge-queue' }, pull_request: pull });
+  pull.head = { sha: hub.commit({ ...hub.files(pull.head.sha), ...files }, [pull.head.sha]) };
+  return pull;
 };
+const short = (n) => `\`${hub.pulls[n].head.sha.slice(0, 7)}\``;
+const last = () => hub.comments.at(-1)?.[1] ?? '';
 
 // One minute's run. `wrangler dev` answers before the run ends, so wait for
 // the line each run logs.
@@ -224,30 +250,49 @@ const text = async (base) => (await (await fetch(base)).text()).replace(/<style>
 async function checks(base, where) {
   hub = new GitHub();
   const ok = (what, got, want) => check(`${where}: ${what}`, got, want);
+  const nothing = 'nothing to do';
 
   // The webhook lets in only what GitHub signed, for this repository.
   const one = hub.open(1, { 'b.txt': 'one' });
-  const labeled = { action: 'labeled', label: { name: 'merge-queue' }, pull_request: one };
-  ok('a wrong signature', await hook(base, labeled, { secret: 'guess' }), [401, 'bad signature']);
-  ok('another repository', await hook(base, labeled, { repo: 'eve/game' }), [403, 'another repository']);
-  ok('a ping', await hook(base, {}, { event: 'ping' }), [200, 'nothing to do']);
-  ok('another label', await hook(base, { ...labeled, label: { name: 'bug' } }), [200, 'nothing to do']);
+  const event = { action: 'created', issue: { number: 1, pull_request: {} }, comment: { id: 1, body: 'gaytekeeper r+', user: { login: 'ann' } } };
+  ok('a wrong signature', await hook(base, event, { secret: 'guess', event: 'issue_comment' }), [401, 'bad signature']);
+  ok('another repository', await hook(base, event, { repo: 'eve/game', event: 'issue_comment' }), [403, 'another repository']);
+  ok('a ping', await hook(base, {}, { event: 'ping' }), [200, nothing]);
+
+  // What isn't a command asks GitHub nothing.
+  for (const [what, body, opts] of [
+    ['talk', 'I would gaytekeeper r+ this'],
+    ['a quote', '> gaytekeeper r+\n\nWhy?'],
+    ['a longer name', 'gaytekeepers r+'],
+    ['an edited comment', 'gaytekeeper r+', { action: 'edited' }],
+    ['a comment on an issue', 'gaytekeeper r+', { issue: {} }],
+  ]) ok(what, await say(base, 1, body, opts), nothing);
   await tick(base);
   ok('an empty queue asks GitHub nothing', hub.log, []);
 
+  // Only those who may write are heard.
+  for (const who of ['eve', 'tri', 'stranger']) ok(`r+ from ${who}`, await say(base, 1, 'gaytekeeper r+', { who }), 'confused');
+  ok('try from eve', await say(base, 1, 'gaytekeeper try', { who: 'eve' }), 'confused');
+  await tick(base);
+  ok('none of them queued it', hub.branches(), ['main']);
+
   // Two wait; the first is tested on a commit with one parent, main.
   hub.open(2, { 'c.txt': 'two' });
-  ok('a label queues', await label(base, 1), [200, 'queued']);
-  await label(base, 2);
+  ok('r+', await say(base, 1, 'Looks good!\r\n@GAYtekeeper: r+\r\n', { who: 'bo' }), `Approved ${short(1)} by bo, with 0 ahead of it in the queue.`);
+  ok('r+ with the commit', await say(base, 2, `gaytekeeper r+ ${hub.pulls[2].head.sha.slice(0, 10)}`), `Approved ${short(2)} by ann, with 1 ahead of it in the queue.`);
   await tick(base);
   ok('one test branch, no scratch left', hub.branches(), ['main', 'mq/pr-1']);
   ok('the test commit is the squash on main', [hub.commits[hub.refs['mq/pr-1']].parents, hub.files('mq/pr-1')], [[hub.refs.main], { 'a.txt': '1', 'b.txt': 'one' }]);
-  ok('the page', await text(base), 'GAYtekeeper GAYtekeeper In the queue #1 testing #2 waiting Done');
+  ok('the page', await text(base), 'GAYtekeeper GAYtekeeper In the queue #1 testing by bo #2 waiting by ann Done');
   await tick(base);
   hub.ci(1, null);
   await tick(base);
   ok('it waits for CI', [one.state, hub.branches()], ['open', ['main', 'mq/pr-1']]);
-  hub.runs[hub.refs['mq/pr-1']] = [];
+  const testing = hub.refs['mq/pr-1'];
+  await say(base, 1, 'gaytekeeper r+');
+  await tick(base);
+  ok('r+ again keeps its test', hub.refs['mq/pr-1'], testing);
+  hub.runs[testing] = [];
   hub.ci(1, 'success');
   const tested = hub.files('mq/pr-1');
   await tick(base);
@@ -263,69 +308,166 @@ async function checks(base, where) {
   await tick(base);
   ok('then merged', [hub.pulls[2].merged, hub.branches()], [true, ['main']]);
 
-  // Red: out of the queue, with why; the one behind it goes on.
+  // Red: out of the queue, with why; the one behind it goes on. Priority first, but never
+  // before the one being tested.
   hub.open(3, { 'a.txt': 'three' });
   hub.open(4, { 'a.txt': 'four' });
   hub.open(5, { 'a.txt': 'five' });
-  await label(base, 3);
-  await label(base, 4);
-  await label(base, 5);
+  await say(base, 3, 'gaytekeeper r+');
   await tick(base);
+  await say(base, 4, 'gaytekeeper r+');
+  ok('r+ with a priority', await say(base, 5, 'gaytekeeper r+ p=5'), `Approved ${short(5)} by ann, with 1 ahead of it in the queue.`);
+  ok('a priority alone', await say(base, 4, 'gaytekeeper p=7'), '+1');
+  await tick(base);
+  ok('the one being tested stays', hub.branches(), ['main', 'mq/pr-3']);
   hub.ci(3, 'failure');
   await tick(base);
-  ok('red: dropped with a comment, label off', [hub.pulls[3].merged, hub.pulls[3].labels, hub.comments.length, hub.comments[0][0], /check `check` failed, see https:\/\/ci\.example\/check/.test(hub.comments[0][1])], [false, [], 1, 3, true]);
-  ok('the next one is up', hub.branches(), ['main', 'mq/pr-4']);
+  ok('red: dropped with a comment', [hub.pulls[3].merged, last()], [false, `**GAYtekeeper:** I took this out of the queue at ${short(3)}, as the check \`check\` failed, see https://ci.example/check. \`gaytekeeper retry\` tests it again.`]);
+  ok('the higher priority is up', hub.branches(), ['main', 'mq/pr-4']);
   hub.ci(4, 'success');
   await tick(base);
-  ok('a conflict with it is dropped', [hub.pulls[4].merged, hub.comments[1][0], /conflicts with main/.test(hub.comments[1][1]), hub.branches()], [true, 5, true, ['main']]);
+  ok('a conflict with it is dropped', [hub.pulls[4].merged, hub.comments.at(-1)[0], /conflicts with main/.test(last()), hub.branches()], [true, 5, true, ['main']]);
+  ok('p= out of the queue', await say(base, 5, 'gaytekeeper p=1'), 'It is not in the queue. Use `r+ p=1`.');
 
-  // Commits pushed after the label are never merged, even when they come during the test.
+  // retry: the same commit again, and only that one.
   hub.open(6, { 'f.txt': 'six' });
-  await label(base, 6);
+  ok('nothing to retry', await say(base, 6, 'gaytekeeper retry'), 'There is no failed test to retry. Use `r+` or `try`.');
+  await say(base, 6, 'gaytekeeper r+ p=3');
+  await tick(base);
+  hub.ci(6, 'failure');
+  await tick(base);
+  ok('retry is not for eve', await say(base, 6, 'gaytekeeper retry', { who: 'eve' }), 'confused');
+  ok('retry', await say(base, 6, 'gaytekeeper retry'), `Approved ${short(6)} by ann, with 0 ahead of it in the queue.`);
+  ok('retry twice', await say(base, 6, 'gaytekeeper retry'), 'It is in the queue already.');
+  ok('it keeps its priority', /#6 waiting p=3/.test(await text(base)), true);
+  await tick(base);
+  hub.ci(6, 'failure');
+  await tick(base);
+  const was = short(6);
+  push(6);
+  ok('retry after a push', await say(base, 6, 'gaytekeeper retry'), `Not queued, as its newest commit is ${short(6)}, not ${was}.`);
+
+  // Commits pushed after the r+ are never merged: with GitHub's word of the push, and without.
+  await say(base, 6, 'gaytekeeper r+');
   await tick(base);
   hub.ci(6, 'success');
-  hub.pulls[6].head = { sha: hub.commit({ 'f.txt': 'evil' }, [hub.refs.main]) };
+  const approved = short(6);
+  await hook(base, { action: 'synchronize', pull_request: push(6, { 'x.txt': '1' }) });
+  ok('a push after r+', [last(), hub.branches()], [`**GAYtekeeper:** I took this out of the queue at ${approved}, as new commits were pushed. \`gaytekeeper r+\` queues the newest one.`, ['main']]);
+  await say(base, 6, 'gaytekeeper r+');
   await tick(base);
-  ok('a push after the label', [hub.pulls[6].merged, /new commits were pushed/.test(hub.comments[2]?.[1]), hub.branches()], [false, true, ['main']]);
+  hub.ci(6, 'success');
+  push(6, { 'x.txt': '2' });
+  await tick(base);
+  ok('a push nobody told of', [hub.pulls[6].merged, /new commits were pushed/.test(last()), hub.branches()], [false, true, ['main']]);
+  ok('r+ for an older commit', (await say(base, 6, `gaytekeeper r+ ${approved.replaceAll('`', '')}`)).startsWith('Not queued, as its newest commit is'), true);
 
-  // The label taken off while waiting, and while testing.
+  // r- while waiting and while testing.
   hub.open(7, { 'g.txt': 'seven' });
   hub.open(8, { 'h.txt': 'eight' });
-  await label(base, 7);
-  await label(base, 8);
+  await say(base, 7, 'gaytekeeper r+');
+  await say(base, 8, 'gaytekeeper r+');
   await tick(base);
-  for (const n of [7, 8]) {
-    hub.pulls[n].labels = [];
-    await hook(base, { action: 'unlabeled', label: { name: 'merge-queue' }, pull_request: hub.pulls[n] });
-  }
+  hub.ci(7, 'success');
+  const said = hub.comments.length;
+  ok('r-', [await say(base, 7, 'gaytekeeper r-'), await say(base, 8, 'gaytekeeper r-')], ['+1', '+1']);
   await tick(base);
-  ok('unlabelled: both left, nothing said', [hub.pulls[7].merged, hub.pulls[8].merged, hub.comments.length, hub.branches()], [false, false, 3, ['main']]);
+  ok('both left, nothing merged or said', [hub.pulls[7].merged, hub.pulls[8].merged, hub.comments.length - said, hub.branches()], [false, false, 0, ['main']]);
+  ok('r- out of the queue', await say(base, 7, 'gaytekeeper r-'), 'It is not in the queue.');
+  await say(base, 7, 'gaytekeeper r+');
+  await say(base, 7, 'gaytekeeper r-');
+  await say(base, 7, 'gaytekeeper r+');
+  await tick(base);
+  ok('r+ after r-', hub.branches(), ['main', 'mq/pr-7']);
+  await hook(base, { action: 'closed', pull_request: Object.assign(hub.pulls[7], { state: 'closed' }) });
+  await tick(base);
+  ok('closed: it left', [hub.branches(), /#7 left/.test(await text(base))], [['main'], true]);
+
+  // r- while a run is at it: before CI has its branch, and as GitHub merges it.
+  hub.open(12, { 'l.txt': 'twelve' });
+  await say(base, 12, 'gaytekeeper r+');
+  let told;
+  hub.meanwhile['POST /merges'] = async () => { told = await say(base, 12, 'gaytekeeper r-'); };
+  await tick(base);
+  ok('r- as its branch is made', [told, hub.branches()], ['+1', ['main']]);
+  await say(base, 12, 'gaytekeeper r+');
+  await tick(base);
+  hub.ci(12, 'success');
+  hub.meanwhile['GET /git/ref/heads/main'] = async () => { told = await say(base, 12, 'gaytekeeper r-'); };
+  await tick(base);
+  await tick(base);
+  ok('r- right before the merge', [told, hub.pulls[12].merged, hub.branches()], ['+1', false, ['main']]);
+  await say(base, 12, 'gaytekeeper r+');
+  await tick(base);
+  hub.ci(12, 'success');
+  hub.meanwhile['PUT /pulls/12/merge'] = async () => { told = await say(base, 12, 'gaytekeeper r-'); };
+  await tick(base);
+  ok('r- too late', [told, hub.pulls[12].merged, hub.branches()], ['I had already asked GitHub to merge it. If that fails, it leaves the queue.', true, ['main']]);
+
+  // try: tested beside the queue, never merged.
+  hub.open(10, { 'j.txt': 'ten' });
+  hub.pulls[10].draft = true;
+  ok('r+ on a draft', await say(base, 10, 'gaytekeeper r+'), 'Not queued, as it is a draft.');
+  ok('try', await say(base, 10, 'gaytekeeper try'), `I will test ${short(10)} with the newest main, without merging it.`);
+  await say(base, 8, 'gaytekeeper r+');
+  await tick(base);
+  ok('beside the queue', hub.branches(), ['main', 'mq/pr-8', 'mq/try-10']);
+  const on = hub.refs.main.slice(0, 7);
+  hub.ci(8, 'success');
+  await tick(base);
+  hub.ci(10, 'success', 'check', 'mq/try-10');
+  await tick(base);
+  ok('a try that passes, on the main it began with', [hub.pulls[8].merged, hub.pulls[10].merged, last(), hub.branches()], [true, false, `**GAYtekeeper:** The try passed, ${short(10)} is green on main at \`${on}\`.`, ['main']]);
+  await say(base, 10, 'gaytekeeper try');
+  await tick(base);
+  hub.ci(10, 'failure', 'check', 'mq/try-10');
+  await tick(base);
+  ok('a try that fails', /^\*\*GAYtekeeper:\*\* The try of `\w+` did not pass, as the check `check` failed/.test(last()), true);
+  ok('retry is a try again', (await say(base, 10, 'gaytekeeper retry')).startsWith('I will test'), true);
+  await tick(base);
+  ok('try cancel', await say(base, 10, 'gaytekeeper try cancel'), '+1');
+  await tick(base);
+  ok('its branch is gone', [hub.branches(), await say(base, 10, 'gaytekeeper try cancel')], [['main'], 'There is no try to cancel.']);
+
+  // A review the repository's rules want, a code owner's too: no CI run without it.
+  hub.open(11, { 'k.txt': 'eleven' });
+  hub.pulls[11].review = 'REVIEW_REQUIRED';
+  ok('a review is missing', await say(base, 11, 'gaytekeeper r+'), 'Not queued, as a rule of this repository wants an approving review first, perhaps by a code owner.');
+  hub.pulls[11].review = 'APPROVED';
+  ok('with the review', (await say(base, 11, 'gaytekeeper r+')).startsWith('Approved'), true);
+  hub.pulls[11].review = 'CHANGES_REQUESTED';
+  await tick(base);
+  ok('changes asked for since', [/a reviewer asked for changes/.test(last()), hub.branches()], [true, ['main']]);
+  ok('an unknown command', [(await say(base, 11, 'gaytekeeper rollup')).startsWith('I know `r+`'), (await say(base, 11, 'gaytekeeper r+ please')).startsWith('I know `r+`')], [true, true]);
 
   // GitHub down for a while: the queue keeps its place.
   hub.open(9, { 'i.txt': 'nine' });
-  await label(base, 9);
+  await say(base, 9, 'gaytekeeper r+');
   hub.down = true;
+  ok('a command GitHub does not vouch for', await say(base, 9, 'gaytekeeper r-'), '502 GitHub did not say who may write here');
   await tick(base);
   await tick(base);
-  ok('GitHub is down', /#9 waiting reading the pull request failed \(502, Server Error\)/.test(await text(base)), true);
+  ok('GitHub is down', /#9 waiting by ann reading the pull request failed \(502, Server Error\)/.test(await text(base)), true);
   hub.down = false;
   await tick(base);
   hub.ci(9, 'success');
   hub.pulls[9].refuse = true;
+  const quiet = hub.comments.length;
   await tick(base);
   await tick(base);
-  ok('a refused merge is tried again', [hub.comments.length, /merging it failed \(405/.test(await text(base))], [3, true]);
+  ok('a refused merge is tried again', [hub.comments.length - quiet, /merging it failed \(405/.test(await text(base))], [0, true]);
   await tick(base);
-  ok('a merge GitHub refuses', /refused the merge, "Pull Request is not mergeable"/.test(hub.comments[3]?.[1]), true);
+  ok('a merge GitHub refuses', /refused the merge, "Pull Request is not mergeable"/.test(last()), true);
   hub.pulls[9].refuse = false;
-  await label(base, 9);
+  await say(base, 9, 'gaytekeeper retry');
   await tick(base);
   hub.ci(9, 'success');
   // Two runs at the same minute: one has the queue.
   await Promise.all([tick(base), tick(base)]);
   await tick(base);
-  ok('back with the label, merged once', [hub.pulls[9].merged, hub.log.filter((l) => l === 'PUT /pulls/9/merge').length], [true, 4]);
-  ok('the page has what became of them', /Done #9 merged #9 dropped GitHub refused .* #8 left|Done #9 merged #9 dropped GitHub refused .* #7 left/.test(await text(base)), true);
+  ok('merged once', [hub.pulls[9].merged, hub.log.filter((l) => l === 'PUT /pulls/9/merge').length], [true, 4]);
+  ok('the page has what became of them', /Done #9 merged #9 dropped GitHub refused .* try of #10 left/.test(await text(base)), true);
+  ok('no comment of its own is a command', hub.comments.every(([, t]) => t.startsWith('**GAYtekeeper:** ') && !t.includes('\n')), true);
 }
 
 // ---- both targets

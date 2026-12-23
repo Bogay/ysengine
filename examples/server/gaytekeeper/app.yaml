@@ -1,7 +1,7 @@
 # GAYtekeeper: a merge queue for one GitHub repository (README.md).
 port: 7880
 fetch: [api.github.com]
-env: [GITHUB_REPO, GITHUB_API, BASE_BRANCH, QUEUE_LABEL, REQUIRED_CHECKS, TEST_MINUTES,
+env: [GITHUB_REPO, GITHUB_API, BASE_BRANCH, BOT_NAME, REQUIRED_CHECKS, TEST_MINUTES,
   GITHUB_APP_ID, GITHUB_INSTALLATION_ID]
 # The app holds handles for these, never the values: the webhook's secret and
 # the app's key are keys only, and the token goes to GitHub's API alone (or the
@@ -13,5 +13,6 @@ secrets:
 cron: ['* * * * *']
 requires: [html]
 limits:
+  asks: 100             # a run that looks at two tries and two of the queue
   body-kb: 1024         # a webhook with a long pull request in it
   deadline-ms: 40000    # less than main.ys LOCK-MS, so two runs never overlap

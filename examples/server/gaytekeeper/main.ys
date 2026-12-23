@@ -1,16 +1,16 @@
 !ys-0
 
 # GAYtekeeper: a merge queue for one GitHub repository, for accounts GitHub
-# gives none to (README.md has the setup). A pull request with the queue's
-# label waits its turn; the first in line is merged with the newest base
-# branch on a branch of its own, CI runs there, and only when that is green
-# is the pull request merged. So the base branch only ever gets what was
-# tested.
+# gives none to, run by comments as Rust's bors is (README.md has the commands
+# and the setup). An approved pull request waits its turn; the first in line is
+# merged with the newest base branch on a branch of its own, CI runs there,
+# and only when that is green is the pull request merged. So the base branch
+# only ever gets what was tested.
 #
-# The webhook only writes who is in the queue. Everything that talks to
-# GitHub happens in scheduled(), once a minute, one run at a time, one step
-# per run: each looks at what is so on GitHub now, so a run that was cut
-# short is picked up by the next.
+# The webhook reads the commands and writes the queue. The queue moves on in
+# scheduled(), once a minute, one run at a time, one step per pull request:
+# each looks at what is so on GitHub now, so a run that was cut short is
+# picked up by the next.
 
 routes =::
 - [GET,  /,        page]
@@ -27,58 +27,253 @@ MAX-TRIES =: 10
 # Times GitHub may refuse a merge that was tested.
 MERGE-TRIES =: 3
 
-# Pull requests one run may finish with before the next minute's run goes on.
-MAX-STEPS =: 4
+# In one run: the pull requests of the queue it may go on to, and the tries
+# it looks at. A Worker on the Free plan may make 50 requests in a run.
+MAX-STEPS =: 2
+MAX-LOOKS =: 2
 
 defn setting(env name default):
   v =: get(env name)
   =>: if(empty?(str(v)) default str(v))
 
 defn base-branch(env): setting(env 'BASE_BRANCH' 'main')
-defn queue-label(env): setting(env 'QUEUE_LABEL' 'merge-queue')
-defn test-branch(row): str('mq/pr-' get(row 'pr'))
+defn bot-name(env): clojure::string/lower-case(setting(env 'BOT_NAME' 'gaytekeeper'))
+defn try?(row): get(row 'kind') == 'try'
+defn branch-name(row): str(if(try?(row) 'try-' 'pr-') get(row 'pr'))
+defn test-branch(row): str('mq/' branch-name(row))
 # Where the merge is made. CI doesn't run here, only on the finished commit.
-defn scratch-branch(row): str('mq-scratch/pr-' get(row 'pr'))
+defn scratch-branch(row): str('mq-scratch/' branch-name(row))
 
-defn number-of(row): str('#' get(row 'pr'))
+defn number-of(row): str(if(try?(row) 'try of ' '') '#' get(row 'pr'))
+defn short(sha): str('`' subs(str(sha) 0 min(7 count(str(sha)))) '`')
 
 defn health(req): text('ok')
 
-# ---- the webhook: who is in the queue
+# ---- the webhook
 
 defn webhook(req):
   secret =: get(req.secrets 'WEBHOOK_SECRET')
   repo =: clojure::string/lower-case(setting(req.env 'GITHUB_REPO' ''))
+  event =: get(req.headers 'x-github-event')
   asks:
     when (nil?(secret) || empty?(repo)): text(500 'WEBHOOK_SECRET and GITHUB_REPO are not set')
     mac =: ask(hmac-sha256(secret str(req.text)))
     good =: ask(same-secret(str('sha256=' mac) str(get(req.headers 'x-hub-signature-256'))))
     when-not good: text(401 'bad signature')
-    when (get(req.headers 'x-github-event') != 'pull_request'): text('nothing to do')
     from =: clojure::string/lower-case(str(get-in(req.body ['repository' 'full_name'])))
     when (from != repo): text(403 'another repository')
-    =>: pull-request-event(req.env req.body req.now)
+    cond:
+      event == 'issue_comment': comment-event(req)
+      event == 'pull_request': pull-request-event(req)
+      else: text('nothing to do')
 
-defn pull-request-event(env event now):
-  pull =: get(event 'pull_request')
-  action =: get(event 'action')
-  ours =: get-in(event ['label' 'name']) == queue-label(env)
+# What the functions that talk to GitHub need, or {"error" why}.
+defn context(env secrets now):
+  asks:
+    auth =: github-token(env secrets now)
+    =>: merge(auth hash-map('env' env 'now' now))
+
+# A new comment on a pull request, with a command in it.
+defn comment-event(req):
+  event =: req.body
+  cmd =: command-in(bot-name(req.env) str(get-in(event ['comment' 'body'])))
+  fresh =: (get(event 'action') == 'created') && some?(get-in(event ['issue' 'pull_request']))
+  asks:
+    when-not (fresh && cmd): text('nothing to do')
+    ctx =: context(req.env req.secrets req.now)
+    when-not get(ctx 'token'): text(502 str('no access to GitHub, ' get(ctx 'error')))
+    who =: get-in(event ['comment' 'user' 'login'])
+    ctx =: merge(ctx hash-map('pr' get-in(event ['issue' 'number']) 'comment' get-in(event ['comment' 'id']) 'who' who))
+    may =: may-write(ctx who)
+    cond:
+      not(may.ok): text(502 'GitHub did not say who may write here')
+      may.write: run-command(ctx cmd)
+      else: react(ctx 'confused')
+
+# Anybody can comment on a public repository, so ask GitHub each time. It
+# answers "write" for the maintain role and "read" for triage.
+defn may-write(ctx who):
+  asks:
+    r =: ask(github(ctx 'get' str('/collaborators/' url-encode(str(who)) '/permission')))
+    level =: get(r.body 'permission')
+    =>: hash-map('ok' (r.ok || (r.status == 404)) 'write' (r.ok && ((level == 'admin') || (level == 'write'))))
+
+# ---- commands
+
+# The first line of a comment that starts with the bot's name, read:
+# {"name" "r+" "priority" 5 "sha" ".."}, "name" "?" when it isn't a command,
+# or nil without such a line. A quoted line starts with >, so it is none.
+defn command-in(bot body):
+  lines =: map(\(words-of(_)) clojure::string/split(body /\r?\n/))
+  said =: first(filter(\(called?(bot first(_))) lines))
+  =>: when(said read-command(rest(said)))
+
+defn words-of(line):
+  clojure::string/split: clojure::string/lower-case(clojure::string/trim(line)) /\s+/
+
+defn called?(bot word):
+  boolean(some(\(_ == word) [bot str('@' bot) str(bot ':') str('@' bot ':')]))
+
+defn read-command(words):
+  name =: first(words)
+  more =: rest(words)
+  level =: first(filter(some? map(priority-in words)))
+  sha =: first(filter(\(re-matches(/[0-9a-f]{7,40}/ _)) more))
+  known =: count(filter(some? [level sha]))
+  whole =: count(more) == known
   cond:
-    (action == 'labeled') && ours: enqueue(pull now)
-    ((action == 'unlabeled') && ours) || (action == 'closed'): leave(pull)
+    (name == 'r+') && whole: hash-map('name' 'r+' 'priority' level 'sha' sha)
+    (name == 'try') && (more == ['cancel']): hash-map('name' 'try cancel')
+    (name == 'try') && whole && nil?(level): hash-map('name' 'try' 'sha' sha)
+    some?(level) && empty?(more): hash-map('name' 'p' 'priority' level)
+    ((name == 'r-') || (name == 'retry')) && empty?(more): hash-map('name' name)
+    else: hash-map('name' '?')
+
+# 5 for p=5, else nil.
+defn priority-in(word):
+  digits =: second(re-matches(/p=(\d{1,4})/ str(word)))
+  =>: when(digits parse-long(digits))
+
+defn run-command(ctx cmd):
+  name =: get(cmd 'name')
+  cond:
+    name == 'r+': queue-up(ctx 'merge' cmd)
+    name == 'try': queue-up(ctx 'try' cmd)
+    name == 'r-': take-back(ctx 'merge')
+    name == 'try cancel': take-back(ctx 'try')
+    name == 'retry': retry(ctx)
+    name == 'p': set-priority(ctx get(cmd 'priority'))
+    else: answer(ctx 'I know `r+`, `r+ p=5`, `r-`, `retry`, `p=5`, `try` and `try cancel`, after my name at the start of a line.')
+
+# Answers on the pull request: words, or a reaction to the comment when
+# there is nothing to add. My name is in bold, so no line of mine is a
+# command, also when I write under the name of someone who may write.
+defn say-on(ctx pr words):
+  line =: clojure::string/replace(words /\s+/ ' ')
+  =>: github(ctx 'post' str('/issues/' pr '/comments') hash-map('body' str('**GAYtekeeper:** ' line)))
+
+defn answer(ctx words):
+  asks:
+    _ =: ask(say-on(ctx ctx.pr words))
+    =>: text('answered')
+
+defn react(ctx how):
+  asks:
+    _ =: ask(github(ctx 'post' str('/issues/comments/' ctx.comment '/reactions') hash-map('content' how)))
+    =>: text('answered')
+
+# r+ and try: queue the pull request at the commit it has now, or at the one
+# the command names if that is still its newest. Again for the same commit
+# keeps its place and its test.
+defn queue-up(ctx kind cmd):
+  asks:
+    r =: ask(github(ctx 'get' str('/pulls/' ctx.pr)))
+    when-not r.ok: answer(ctx 'I could not read this pull request from GitHub. Please try again.')
+    pull =: r.body
+    head =: str(get-in(pull ['head' 'sha']))
+    sha =: get(cmd 'sha')
+    why =:
+      cond:
+        get(pull 'state') != 'open': 'it is closed'
+        some?(sha) && not(clojure::string/starts-with?(head sha)): str('its newest commit is ' short(head) ', not ' short(sha))
+        else: unfit(ctx.env kind pull)
+    why =: if((why || (kind == 'try')) why review-missing(ctx ctx.pr))
+    when why: answer(ctx str('Not queued, as ' why '.'))
+    q =: ask(sql("INSERT INTO queue (pr, kind, head, who, priority, added) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (pr, kind) DO UPDATE SET state = CASE WHEN head = excluded.head AND state <> 'left' THEN state ELSE 'waiting' END, head = excluded.head, who = excluded.who, priority = CASE WHEN ? THEN excluded.priority ELSE priority END, tries = 0, note = NULL" ctx.pr kind head ctx.who (get(cmd 'priority') || 0) ctx.now if(get(cmd 'priority') 1 0)))
+    when-not q.ok: answer(ctx 'My queue failed. Please try again.')
+    n =: ask(sql("SELECT COUNT(*) AS n FROM queue AS q, queue AS me WHERE me.pr = ? AND me.kind = 'merge' AND q.kind = 'merge' AND q.id <> me.id AND (q.state <> 'waiting' OR q.priority > me.priority OR (q.priority = me.priority AND q.id < me.id))" ctx.pr))
+    ahead =: get(first(n.rows) 'n' 0)
+    if (kind == 'try'):
+      answer(ctx str('I will test ' short(head) ' with the newest ' base-branch(ctx.env) ', without merging it.'))
+      answer(ctx str('Approved ' short(head) ' by ' ctx.who ', with ' ahead ' ahead of it in the queue.'))
+
+# Why an open pull request can't be queued, or nil.
+defn unfit(env kind pull):
+  base =: base-branch(env)
+  cond:
+    (kind == 'merge') && get(pull 'draft'): 'it is a draft'
+    get-in(pull ['base' 'ref']) != base: str('it is not for ' base)
+    else: nil
+
+# Does a rule of the repository still want a review, a code owner's too?
+# GitHub refuses the merge then, so find out before CI runs for nothing.
+# GitHub's answer can be nil though a review is missing, and it may not
+# answer: then the merge itself tells.
+REVIEW-QUERY =: 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewDecision}}}'
+
+defn review-missing(ctx pr):
+  repo =: clojure::string/split(setting(ctx.env 'GITHUB_REPO' '') /\//)
+  vars =: hash-map('owner' first(repo) 'name' second(repo) 'number' pr)
+  opts =: github-opts('post' ctx.token hash-map('query' REVIEW-QUERY 'variables' vars))
+  asks:
+    r =: ask(fetch(str(api(ctx.env) '/graphql') opts))
+    got =: get-in(r.body ['data' 'repository' 'pullRequest' 'reviewDecision'])
+    cond:
+      got == 'REVIEW_REQUIRED': 'a rule of this repository wants an approving review first, perhaps by a code owner'
+      got == 'CHANGES_REQUESTED': 'a reviewer asked for changes'
+      else: nil
+
+# r- and try cancel. What a run is busy with has a branch to delete, so that
+# is left to the next run.
+defn take-back(ctx kind):
+  asks:
+    r =: ask(sql('SELECT state FROM queue WHERE pr = ? AND kind = ?' ctx.pr kind))
+    was =: get(first(r.rows) 'state')
+    _ =: ask(leave(ctx.pr kind))
+    cond:
+      nil?(was): answer(ctx if((kind == 'try') 'There is no try to cancel.' 'It is not in the queue.'))
+      was == 'merging': answer(ctx 'I had already asked GitHub to merge it. If that fails, it leaves the queue.')
+      else: react(ctx '+1')
+
+defn leave(pr kind):
+  sql-batch: vector(vector("DELETE FROM queue WHERE pr = ? AND kind = ? AND state = 'waiting'" pr kind) vector("UPDATE queue SET state = 'left' WHERE pr = ? AND kind = ?" pr kind))
+
+# The last test again, for the same commit.
+defn retry(ctx):
+  asks:
+    r =: ask(sql('SELECT * FROM done WHERE pr = ? ORDER BY id DESC LIMIT 1' ctx.pr))
+    prev =: first(r.rows)
+    q =: ask(sql('SELECT id FROM queue WHERE pr = ? AND kind = ?' ctx.pr str(get(prev 'kind'))))
+    cond:
+      some?(first(q.rows)): answer(ctx 'It is in the queue already.')
+      get(prev 'result') != 'dropped': answer(ctx 'There is no failed test to retry. Use `r+` or `try`.')
+      else: queue-up(ctx get(prev 'kind') hash-map('sha' get(prev 'head') 'priority' get(prev 'priority')))
+
+defn set-priority(ctx level):
+  asks:
+    r =: ask(sql("UPDATE queue SET priority = ? WHERE pr = ? AND kind = 'merge'" level ctx.pr))
+    if (get(r 'changes' 0) > 0):
+      react(ctx '+1')
+      answer(ctx str('It is not in the queue. Use `r+ p=' level '`.'))
+
+# ---- what happens to a pull request that is queued
+
+defn pull-request-event(req):
+  pull =: get(req.body 'pull_request')
+  action =: get(req.body 'action')
+  cond:
+    (action == 'closed') && not(get(pull 'merged')): closed(get(pull 'number'))
+    action == 'synchronize': pushed(req get(pull 'number') get-in(pull ['head' 'sha']))
     else: text('nothing to do')
 
-# Labelling again counts for the commit it is labelled at now, and keeps its place.
-defn enqueue(pull now):
+defn closed(pr):
   asks:
-    r =: ask(sql("INSERT INTO queue (pr, head, added) VALUES (?, ?, ?) ON CONFLICT (pr) DO UPDATE SET head = excluded.head, state = 'waiting', tries = 0, note = NULL" get(pull 'number') get-in(pull ['head' 'sha']) now))
-    if r.ok: text('queued') text(500 'the queue failed')
+    _ =: ask(leave(pr 'merge'))
+    _ =: ask(leave(pr 'try'))
+    =>: text('left')
 
-# The one being tested has a branch to clean up: the next run sees it left.
-defn leave(pull):
+# New commits were never approved, so say at once that they need to be.
+defn pushed(req pr head):
   asks:
-    r =: ask(sql("DELETE FROM queue WHERE pr = ? AND state = 'waiting'" get(pull 'number')))
-    if r.ok: text('left') text(500 'the queue failed')
+    r =: ask(sql("SELECT * FROM queue WHERE pr = ? AND head <> ? AND state <> 'left'" pr str(head)))
+    when empty?(r.rows): text('nothing to do')
+    ctx =: context(req.env req.secrets req.now)
+    # Without GitHub now, the run that comes to it sees the push.
+    when-not get(ctx 'token'): text(502 'no access to GitHub')
+    _ =: each-ask(r.rows \(drop-pull(ctx _ PUSHED)))
+    =>: text('dropped')
+
+PUSHED =: 'new commits were pushed'
 
 # ---- each minute: one run of the queue
 
@@ -99,15 +294,28 @@ defn run-locked(env secrets now):
 
 defn signed-in(env secrets now):
   asks:
-    auth =: github-token(env secrets now)
-    token =: get(auth 'token')
-    ctx =: hash-map('env' env 'now' now 'token' token)
-    =>: if(token steps(ctx MAX-STEPS) str('no access to GitHub, ' get(auth 'error')))
+    ctx =: context(env secrets now)
+    tries =: if(get(ctx 'token') look-at-tries(ctx) [])
+    said =: if(get(ctx 'token') steps(ctx MAX-STEPS) str('no access to GitHub, ' get(ctx 'error')))
+    =>: clojure::string/join('; ' concat(tries vector(said)))
 
-# Go on to the next pull request while the first one is done with.
+# Tries don't wait for each other: the ones looked at longest ago go first.
+defn look-at-tries(ctx):
+  asks:
+    r =: ask(sql("SELECT * FROM queue WHERE kind = 'try' ORDER BY looked, id LIMIT ?" MAX-LOOKS))
+    =>: map-asks(get(r 'rows' []) \(look(ctx _)))
+
+defn look(ctx row):
+  asks:
+    _ =: ask(sql('UPDATE queue SET looked = ? WHERE id = ?' ctx.now get(row 'id')))
+    said =: step(ctx row)
+    =>: get(said 'said')
+
+# Go on to the next pull request while the first one is done with. The one
+# being tested stays the first, whatever the others' priorities.
 defn steps(ctx left):
   asks:
-    r =: ask(sql('SELECT * FROM queue ORDER BY id LIMIT 1'))
+    r =: ask(sql("SELECT * FROM queue WHERE kind = 'merge' ORDER BY state = 'waiting', priority DESC, id LIMIT 1"))
     row =: first(get(r 'rows'))
     said =: if(row step(ctx row) 'the queue is empty')
     more =: some?(row) && get(said 'done') && (left > 1)
@@ -121,29 +329,24 @@ defn step(ctx row):
   asks:
     r =: ask(github(ctx 'get' str('/pulls/' get(row 'pr'))))
     pull =: r.body
-    why =: when(r.ok unfit(ctx row pull))
+    why =: when(r.ok if((get-in(pull ['head' 'sha']) != get(row 'head')) PUSHED unfit(ctx.env get(row 'kind') pull)))
     cond:
       not(r.ok): github-failed(ctx row 'reading the pull request' r)
       get(pull 'merged'): finish(ctx row 'merged' nil)
       get(pull 'state') != 'open': finish(ctx row 'left' 'closed')
-      not(labelled?(ctx pull)): finish(ctx row 'left' 'the label was taken off')
+      get(row 'state') == 'left': finish(ctx row 'left' 'taken back')
       why: drop-pull(ctx row why)
-      get(row 'state') == 'testing': watch(ctx row)
-      else: start-test(ctx row)
+      get(row 'state') != 'waiting': watch(ctx row)
+      try?(row): start-test(ctx row)
+      else: start-reviewed(ctx row)
 
-defn labelled?(ctx pull):
-  boolean(some(\(get(_ 'name') == queue-label(ctx.env)) get(pull 'labels')))
+# The review may have been dismissed since the r+.
+defn start-reviewed(ctx row):
+  asks:
+    why =: review-missing(ctx get(row 'pr'))
+    =>: if(why drop-pull(ctx row why) start-test(ctx row))
 
-# Why an open pull request can't be merged, or nil.
-defn unfit(ctx row pull):
-  base =: base-branch(ctx.env)
-  cond:
-    get-in(pull ['head' 'sha']) != get(row 'head'): 'new commits were pushed after it was queued'
-    get(pull 'draft'): 'it is a draft'
-    get-in(pull ['base' 'ref']) != base: str('it is not for ' base)
-    else: nil
-
-# ---- testing the first in line
+# ---- testing one
 
 defn base-sha(ctx): github(ctx 'get' str('/git/ref/heads/' base-branch(ctx.env)))
 
@@ -176,9 +379,12 @@ defn start-ci(ctx row base tree):
     =>: if(made.ok testing(ctx row base sha) github-failed(ctx row 'making the test branch' made))
 
 defn testing(ctx row base sha):
+  said =: not-yet(str(number-of(row) ' is being tested'))
   asks:
-    _ =: ask(sql("UPDATE queue SET state = 'testing', base = ?, test_sha = ?, started = ?, tries = 0, note = NULL WHERE pr = ? AND head = ?" base sha ctx.now get(row 'pr') get(row 'head')))
-    =>: not-yet(str(number-of(row) ' is being tested'))
+    r =: ask(sql("UPDATE queue SET state = 'testing', base = ?, test_sha = ?, started = ?, tries = 0, note = NULL WHERE id = ? AND head = ? AND state <> 'left'" base sha ctx.now get(row 'id') get(row 'head')))
+    # Taken back while the branch was made: nobody else deletes it.
+    _ =: if((get(r 'changes' 0) > 0) nil ask(delete-branch(ctx test-branch(row))))
+    =>: said
 
 # A new branch at sha, in place of one an earlier run left behind.
 defn new-branch(ctx branch sha):
@@ -194,18 +400,19 @@ defn watch(ctx row):
   names =: clojure::string/split(setting(ctx.env 'REQUIRED_CHECKS' 'check') /\s*,\s*/)
   asks:
     r =: ask(base-sha(ctx))
-    base =: get-in(r ['body' 'object' 'sha'])
-    checks =: if((r.ok && (base == get(row 'base'))) map-asks(names \(check-of(ctx row _))) [])
+    # A try says how it was on the base branch it began with.
+    moved =: not(try?(row)) && (get-in(r ['body' 'object' 'sha']) != get(row 'base'))
+    checks =: if((r.ok && not(moved)) map-asks(names \(check-of(ctx row _))) [])
     lost =: first(filter(\(not(get(_ 'ok'))) checks))
     red =: first(filter(\(get(_ 'result') == 'red') checks))
     minutes =: (ctx.now - get(row 'started')) / 60000
     limit =: parse-long(setting(ctx.env 'TEST_MINUTES' '90')) || 90
     cond:
       not(r.ok): github-failed(ctx row 'reading the base branch' r)
-      base != get(row 'base'): start-test(ctx row)
+      moved: start-test(ctx row)
       lost: github-failed(ctx row 'reading the checks' get(lost 'answer'))
       red: drop-pull(ctx row str('the check `' get(red 'name') '` failed, see ' get(red 'url')))
-      every?(\(get(_ 'result') == 'green') checks): merge-pull(ctx row)
+      every?(\(get(_ 'result') == 'green') checks): if(try?(row) passed(ctx row) merge-pull(ctx row))
       minutes > limit: drop-pull(ctx row str('its checks took more than ' limit ' minutes'))
       else: not-yet(str(number-of(row) ' waits for its checks'))
 
@@ -224,37 +431,51 @@ defn green-run?(run):
 
 defn red-run?(run): (get(run 'status') == 'completed') && not(green-run?(run))
 
+defn passed(ctx row):
+  words =: str('The try passed, ' short(get(row 'head')) ' is green on ' base-branch(ctx.env) ' at ' short(get(row 'base')) '.')
+  asks:
+    done =: finish(ctx row 'passed' nil)
+    _ =: if(get(done 'mine') ask(say-on(ctx get(row 'pr') words)) nil)
+    =>: done
+
 defn merge-pull(ctx row):
   path =: str('/pulls/' get(row 'pr') '/merge')
   asks:
-    r =: ask(github(ctx 'put' path hash-map('sha' get(row 'head') 'merge_method' 'squash')))
+    # Only if nobody took it back since this run began.
+    mine =: ask(sql("UPDATE queue SET state = 'merging' WHERE id = ? AND head = ? AND state <> 'left'" get(row 'id') get(row 'head')))
+    ours =: get(mine 'changes' 0) > 0
+    r =: if(ours ask(github(ctx 'put' path hash-map('sha' get(row 'head') 'merge_method' 'squash'))) {})
     # A 405 may only mean that GitHub is still working out if it can be merged.
     refused =: (r.status == 409) || ((r.status == 405) && (get(row 'tries') >= (MERGE-TRIES - 1)))
     cond:
+      not(ours): not-yet(str(number-of(row) ' was taken back'))
       r.ok: finish(ctx row 'merged' nil)
       refused: drop-pull(ctx row str('GitHub refused the merge, "' get(r.body 'message') '"'))
       else: github-failed(ctx row 'merging it' r)
 
 # ---- leaving the queue
 
-# Out of the queue, with its result kept and its test branch deleted.
+# Out of the queue, with its result kept and its test branch deleted. "mine"
+# is false when it had left already, or was queued again for another commit.
 defn finish(ctx row result why):
-  pr =: get(row 'pr')
+  id =: get(row 'id')
   head =: get(row 'head')
   asks:
-    _ =: ask(sql-batch(vector(vector('INSERT INTO done (pr, head, result, reason, at) VALUES (?, ?, ?, ?, ?)' pr head result why ctx.now) vector('DELETE FROM queue WHERE pr = ? AND head = ?' pr head))))
-    _ =: if((get(row 'state') == 'testing') ask(delete-branch(ctx test-branch(row))) nil)
-    =>: finished(str(number-of(row) ' ' result))
+    r =: ask(sql-batch(vector(vector('INSERT INTO done (pr, kind, head, who, priority, result, reason, at) SELECT pr, kind, head, who, priority, ?, ?, ? FROM queue WHERE id = ? AND head = ?' result why ctx.now id head) vector('DELETE FROM queue WHERE id = ? AND head = ?' id head))))
+    _ =: if((get(row 'state') != 'waiting') ask(delete-branch(ctx test-branch(row))) nil)
+    =>: merge(finished(str(number-of(row) ' ' result)) hash-map('mine' (get(second(get(r 'results')) 'changes' 0) > 0)))
 
-# Out of the queue without a merge: say why on the pull request, and take the
-# label off, so putting it back queues it again.
+# Out of the queue without a merge: say why on the pull request.
 defn drop-pull(ctx row why):
-  issue =: str('/issues/' get(row 'pr'))
-  words =: str('GAYtekeeper took this out of the merge queue, as ' why '. Add the `' queue-label(ctx.env) '` label again to retry.')
+  bot =: bot-name(ctx.env)
+  again =:
+    if (why == PUSHED):
+      str('`' bot if(try?(row) ' try`' ' r+`') ' queues the newest one')
+      str('`' bot ' retry` tests it again')
+  words =: str(if(try?(row) 'The try of ' 'I took this out of the queue at ') short(get(row 'head')) if(try?(row) ' did not pass, as ' ', as ') why '. ' again '.')
   asks:
     done =: finish(ctx row 'dropped' why)
-    _ =: ask(github(ctx 'post' str(issue '/comments') hash-map('body' words)))
-    _ =: ask(github(ctx 'delete' str(issue '/labels/' url-encode(queue-label(ctx.env)))))
+    _ =: if(get(done 'mine') ask(say-on(ctx get(row 'pr') words)) nil)
     =>: done
 
 # GitHub didn't do as asked: try again next minute, a few times.
@@ -262,7 +483,7 @@ defn github-failed(ctx row doing r):
   told =: get(r.body 'message' get(r 'error' r.text))
   note =: str(doing ' failed (' r.status ', ' told ')')
   asks:
-    _ =: ask(sql('UPDATE queue SET tries = tries + 1, note = ? WHERE pr = ? AND head = ?' note get(row 'pr') get(row 'head')))
+    _ =: ask(sql('UPDATE queue SET tries = tries + 1, note = ? WHERE id = ? AND head = ?' note get(row 'id') get(row 'head')))
     =>: if((get(row 'tries') >= (MAX-TRIES - 1)) drop-pull(ctx row note) not-yet(note))
 
 # ---- GitHub
@@ -309,7 +530,7 @@ defn trade(url token):
 
 defn page(req):
   asks:
-    q =: ask(sql('SELECT * FROM queue ORDER BY id'))
+    q =: ask(sql("SELECT * FROM queue ORDER BY kind, state = 'waiting', priority DESC, id"))
     d =: ask(sql('SELECT * FROM done ORDER BY id DESC LIMIT 20'))
     =>: html(html-string(page-tree(req.env get(q 'rows') get(d 'rows'))))
 
@@ -317,6 +538,7 @@ STYLE =: 'body{font:16px/1.5 system-ui;max-width:44rem;margin:2rem auto;padding:
 
 defn page-tree(env queue done):
   link =: \(hash-map(str('a(href="https://github.com/' setting(env 'GITHUB_REPO' '') '/pull/' get(_ 'pr') '")') number-of(_)))
-  waiting =: \(hash-map('li' vector(link(_) str(' ' get(_ 'state')) hash-map('small' str(' ' get(_ 'note'))))))
+  level =: \(when((get(_ 'priority') > 0) str(' p=' get(_ 'priority'))))
+  waiting =: \(hash-map('li' vector(link(_) str(' ' get(_ 'state') level(_)) hash-map('small' str(' by ' get(_ 'who') ' ' get(_ 'note'))))))
   gone =: \(hash-map('li' vector(link(_) str(' ' get(_ 'result')) hash-map('small' str(' ' get(_ 'reason'))))))
   =>: vector(hash-map('title' 'GAYtekeeper') hash-map('style' STYLE) hash-map('h1' 'GAYtekeeper') hash-map('h2' 'In the queue') if(empty?(queue) hash-map('p' 'Nothing is waiting.') hash-map('ol' mapv(waiting queue))) hash-map('h2' 'Done') hash-map('ul' mapv(gone done)))

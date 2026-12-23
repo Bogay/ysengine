@@ -4,16 +4,37 @@ A merge queue for one GitHub repository. GitHub's own needs an organisation; thi
 personal account too. It keeps the base branch green when several pull requests are ready at once:
 each is tested on top of the newest base branch before it merges.
 
-Label a pull request `merge-queue` and it waits its turn. The first in line is then:
+It is used like Rust's [bors](https://bors.rust-lang.org/help), by comments. Write `gaytekeeper r+`
+on a pull request and it waits its turn. The first in line is then:
 
 1. squashed onto the newest `main` on a branch of its own, `mq/pr-<number>`, where CI runs;
-2. merged when CI is green, as a squash of exactly the commit you labelled;
+2. merged when CI is green, as a squash of exactly the commit you approved;
 3. taken out of the queue when it conflicts, CI is red or slow, or new commits were pushed after
-   the label. A comment says why, and the label comes off; put it back to try again.
+   the `r+`. A comment says why.
 
-When `main` moves during the test, the test starts again on the new `main`. Taking the label off,
-or closing the pull request, takes it out. The app's page, `/`, shows the queue and the last 20
-results to anyone who has the address.
+When `main` moves during the test, the test starts again on the new `main`. Closing the pull
+request takes it out. The app's page, `/`, shows the queue and the last 20 results to anyone who
+has the address.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `gaytekeeper r+` | Approves the newest commit and queues it. The answer names the commit. |
+| `gaytekeeper r+ 1a2b3c4` | The same, only if that is still the newest commit (7 characters or more). |
+| `gaytekeeper r+ p=5` | The same, with a priority: a higher one goes first, 0 is the usual one. |
+| `gaytekeeper p=5` | Changes the priority of one in the queue. The one being tested is not interrupted. |
+| `gaytekeeper r-` | Takes the approval back. |
+| `gaytekeeper retry` | Tests the same commit again after its test, or its try, failed. |
+| `gaytekeeper try` | Tests it on the newest `main` without merging, beside the queue. It works on a draft. |
+| `gaytekeeper try cancel` | Stops the try. |
+
+- A command is a line of a new comment that starts with the name; `@gaytekeeper` and
+  `gaytekeeper:` work too. The first such line of a comment counts. Editing a comment does nothing.
+- Only people with write access to the repository are heard. It asks GitHub at every command, and
+  answers anyone else with a 😕 reaction.
+- A 👍 or a comment is its answer. Without one it didn't hear you (GitHub or the Worker was down),
+  so comment again.
 
 ```bash
 cargo build --release -p gay-server
@@ -23,9 +44,23 @@ node tests/server/gaytekeeper.e2e.mjs                             # the whole qu
 
 ## How it works
 
-GitHub's webhook only writes a row in the queue. A cron run each minute does the rest, one step at
-a time, by looking at what is so on GitHub now, so a run that is cut short is picked up by the
-next. One run holds the queue at a time. An empty queue asks GitHub nothing.
+GitHub's webhook brings the comments, and the commands write the queue. A cron run each minute does
+the rest, one step at a time, by looking at what is so on GitHub now, so a run that is cut short is
+picked up by the next. One run holds the queue at a time. An empty queue asks GitHub nothing.
+
+## Reviews and CODEOWNERS
+
+It needs no `CODEOWNERS` settings of its own. Let a ruleset of the repository ask for a pull
+request with "Require review from Code Owners": GitHub then refuses the merge until they approve,
+and GAYtekeeper merges as the merge button does. It also asks GitHub first, and answers an `r+`
+with what is missing instead of spending a CI run. GitHub doesn't always say so ahead; then the
+merge is refused after the test.
+
+Two things let a merge through without the review, as GitHub exempts whoever its token belongs to:
+
+- the token's owner, or the app, is on the ruleset's bypass list;
+- the rule is a classic branch protection, which leaves out admins unless "Do not allow bypassing
+  the above settings" is on.
 
 ## Setting it up
 
@@ -48,8 +83,8 @@ This repository's `.github/workflows/ci.yml` has it. The merge itself is made on
 
 The short way is a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new)
 for this repository only, with read and write access to **Contents**, **Pull requests**, **Issues**
-and **Workflows** (the last for pull requests that change a workflow). What it does then shows
-under your name. A public repository's checks can be read without a permission for them.
+and **Workflows** (the last for pull requests that change a workflow). Its comments and merges then
+show under your name. A public repository's checks can be read without a permission for them.
 
 Or make a [GitHub App](https://github.com/settings/apps/new), so it comments and merges under its
 own name, and a private repository's checks can be read:
@@ -78,16 +113,16 @@ npx wrangler secret put GITHUB_APP_KEY < the-key.pem
 
 Until the secrets are there, the webhook answers 500 and the queue stays empty.
 
-### 4. Add the webhook and the label
+### 4. Add the webhook
 
-- In the repository's settings, under Webhooks, add one: the Worker's address with `/webhook`,
-  content type `application/json`, the secret from step 3, and only the **Pull requests** event.
-  Its first delivery, a ping, should answer 200.
-- Make a label named `merge-queue`.
+In the repository's settings, under Webhooks, add one: the Worker's address with `/webhook`,
+content type `application/json`, the secret from step 3, and of the individual events only
+**Issue comments** (which are a pull request's comments too) and **Pull requests**. Its first
+delivery, a ping, should answer 200.
 
 Try it on a small pull request first. Rulesets need no change: GAYtekeeper merges as GitHub's
-merge button does, and pushes nothing to `main` itself. If a ruleset asks for a review or a check
-on the pull request, that still holds, and a merge it refuses is taken out of the queue.
+merge button does, and pushes nothing to `main` itself. A check a ruleset asks for on the
+pull request still holds, and a merge it refuses is taken out of the queue.
 
 ## Settings
 
@@ -99,7 +134,7 @@ the server sends the token to GitHub's API alone.
 |---|---|---|
 | `GITHUB_REPO` | | The repository, `owner/name`. |
 | `BASE_BRANCH` | `main` | The branch it merges into. |
-| `QUEUE_LABEL` | `merge-queue` | The label that queues a pull request. |
+| `BOT_NAME` | `gaytekeeper` | The word a command starts with. |
 | `REQUIRED_CHECKS` | `check` | The checks (job names) that must be green, separated by commas. |
 | `TEST_MINUTES` | `90` | How long they may take. |
 | `WEBHOOK_SECRET` | | Secret: what GitHub signs the webhook with. |
@@ -108,12 +143,15 @@ the server sends the token to GitHub's API alone.
 
 ## Limits
 
-- **The label is the approval.** Anyone who can label a pull request can merge with it: on a
-  personal repository its collaborators, in an organisation everyone with the triage role. It asks
-  for no review of its own, as nobody can approve their own pull request.
-- Labelling a pull request from a fork runs its code in your CI as a push, with the secrets a push
-  gets. Read it before you label it.
+- **`r+` is the approval.** Anyone with write access can merge with it, their own pull requests
+  too, unless a ruleset asks for a review.
+- `r+` or `try` on a pull request from a fork runs its code in your CI as a push, with the secrets a
+  push gets. Read it first, and name the commit you read (`r+ 1a2b3c4`), as a push may come in
+  between.
 - It tests one pull request at a time, so a queue takes as long as its CI runs added up.
-- A label it never hears of (the Worker was down) queues nothing. Take the label off and add it.
+- There is no `rollup` (several pull requests in one test) and no `r=name` or `delegate`.
 - GitHub is asked for `main` right before the merge. A push by hand in the second between the two
   is merged onto untested.
+- The same goes for the branch the pull request is for. Its author can change that on GitHub without
+  write access, and in that second the approved commit would be merged into the other branch: a
+  ruleset on every branch that matters stops it.
