@@ -622,6 +622,181 @@ defn model-fill:
       (reduce (fn [m l] (update-in m ["solids" si "faces"] conj (model-impl-face l mat)))
               model (model-open-loops solid)))
 
+# ---- pockets and shells ----
+
+# Is [a b] strictly inside a flat outline (points [a b], either way round)?
+defn model-impl-inside2?(flat p):
+  =>: (let [n (count flat)]
+    (odd? (count (filter
+      (fn [i] (let [u (nth flat i) v (nth flat (rem (inc i) n))]
+                (and (not (== (> (u 1) (p 1)) (> (v 1) (p 1))))
+                     (< (p 0) (+ (u 0) (/ (* (- (v 0) (u 0)) (- (p 1) (u 1))) (- (v 1) (u 1))))))))
+      (range n)))))
+
+# Does an outline (points [a b]) lie inside a face's own outline and outside
+# its holes, touching none of them? loops are the face's, as [a b] points.
+defn model-impl-fits?(loops outline):
+  =>: (let [k (count outline)
+            sides (fn [l] (let [n (count l)] (map (fn [i] [(nth l i) (nth l (rem (inc i) n))]) (range n))))
+            mine (sides outline)
+            clear (fn [l] (not (some (fn [e] (some (fn [f] (or (model-impl-cross? (e 0) (e 1) (f 0) (f 1))
+                                                             (model-impl-on? (f 0) (f 1) (e 0))
+                                                             (model-impl-on? (e 0) (e 1) (f 0))
+                                                             (model-impl-same2 (e 0) (f 0))))
+                                                   (sides l)))
+                                     mine)))]
+    (and (>= k 3)
+         (not (model-impl-crosses? outline))
+         (every? (fn [p] (model-impl-inside2? (first loops) p)) outline)
+         (every? clear loops)
+         (not (some (fn [h] (or (model-impl-inside2? h (first outline)) (model-impl-inside2? outline (first h)))) (rest loops)))))
+
+# The face of a solid that lies behind face fi, facing the other way, with
+# the whole of an outline (points [x y z] on face fi) over it: [number
+# distance], the nearest such face, or nil.
+defn model-impl-behind(solid fi ring):
+  =>: (let [face (nth (get solid "faces") fi)
+            n (model-face-normal solid face)
+            pts (get solid "points")
+            behind (fn [gi]
+                     (let [g (nth (get solid "faces") gi)
+                           gn (model-face-normal solid g)
+                           d (when (and gn (not (== gi fi)) (< (v3-dot n gn) -0.999999))
+                               (v3-dot n (v3-sub (first ring) (nth pts (first (get g "loop"))))))]
+                       (when (and d (> d MODEL-EPS))
+                         (let [plane (model-face-plane solid g)
+                               loops (mapv (fn [l] (mapv (fn [i] (model-plane-coords plane (nth pts i))) l)) (model-impl-loops g))]
+                           (when (model-impl-fits? loops (mapv (fn [p] (model-plane-coords plane (v3-sub p (v3-scale n d)))) ring))
+                             [gi d])))))]
+    (first (sort-by second (keep behind (range (count (get solid "faces")))))))
+
+# The part of a flat polygon (points [x y z]) on the side of a plane that
+# the normal n points to; at is a point of the plane.
+defn model-impl-clip(poly at n):
+  =>: (let [k (count poly)
+            side (mapv (fn [p] (v3-dot n (v3-sub p at))) poly)]
+    (vec (mapcat (fn [i] (let [j (rem (inc i) k) a (nth side i) b (nth side j) p (nth poly i)]
+                           (cond
+                             (and (>= a 0) (>= b 0)) [p]
+                             (and (< a 0) (< b 0)) []
+                             :else (let [m (v3-add p (v3-scale (v3-sub (nth poly j) p) (/ a (- a b))))]
+                                     (if (>= a 0) [p m] [m])))))
+                 (range k))))
+
+# Is anything of the solid in the way when an outline (ring, points
+# [x y z] on face fi, counter-clockwise) is pushed `deep` along -n? Every
+# face but those numbered in `but` is cut to the space the outline passes
+# through, and what is left of it, or only touches it, is in the way.
+defn model-impl-in-the-way?(solid but ring n deep):
+  =>: (let [pts (get solid "points")
+            k (count ring)
+            o (first ring)
+            down (v3-scale n -1)
+            floor (v3-add o (v3-scale down deep))
+            tris (model-face-triangles (hash-map "points" ring) (hash-map "loop" (vec (range k))))
+            sides (mapv (fn [t] (mapv (fn [i] (let [a (nth ring (nth t i)) b (nth ring (nth t (rem (inc i) 3)))]
+                                                [a (v3-cross n (v3-sub b a))]))
+                                      [0 1 2]))
+                        tris)
+            hits? (fn [poly] (some (fn [t] (seq (reduce (fn [l e] (if (empty? l) l (model-impl-clip l (e 0) (e 1)))) poly t))) sides))
+            in-way? (fn [f] (some (fn [t]
+                                    (let [poly (model-impl-clip (mapv (fn [i] (nth pts i)) t) (v3-add o (v3-scale down MODEL-EPS)) down)
+                                          poly (if (empty? poly) poly (model-impl-clip poly floor n))]
+                                      (and (seq poly) (hits? poly))))
+                                  (model-face-triangles solid f)))
+            faces (get solid "faces")]
+    (boolean (some (fn [gi] (and (not (some (fn [b] (== b gi)) but)) (in-way? (nth faces gi)))) (range (count faces)))))
+
+# The model with an outline ([a b] points on the plane of face fi of solid
+# si, model-face-plane's) pushed into the solid: a pocket `depth` deep with
+# a floor, or, with depth "through", a hole out through the face that lies
+# behind (a window, a door above its sill). The face gets the outline as a
+# hole. The pocket's floor, when it has one, is the solid's last face. nil
+# when the outline does not lie inside the face clear of its edges and
+# holes, the depth is not above 0, nothing lies behind for "through", or
+# another part of the solid is in the way: a pocket never comes out of the
+# far side, or into another one.
+defn model-pocket(model si fi outline depth):
+  =>: (let [solid (get-in model ["solids" si])
+            face (get-in solid ["faces" fi])
+            plane (when face (model-face-plane solid face))
+            pts (get solid "points")
+            loops (when plane (mapv (fn [l] (mapv (fn [i] (model-plane-coords plane (nth pts i))) l)) (model-impl-loops face)))
+            fits (and plane (model-impl-fits? loops outline))
+            n (when plane (get plane "n"))
+            turn (when fits (model-impl-newell (mapv (fn [ab] (model-plane-point plane ab)) outline)))
+            ccw (when turn (if (< (v3-dot turn n) 0) (vec (reverse outline)) (vec outline)))
+            ring (when ccw (mapv (fn [ab] (model-plane-point plane ab)) ccw))
+            back (when (and ring (== depth "through")) (model-impl-behind solid fi ring))
+            deep (cond back (back 1) (number? depth) depth :else nil)]
+    (when (and ring deep (> deep MODEL-EPS) (> (model-impl-len turn) 1.0e-9)
+               (not (if back
+                      (model-impl-in-the-way? solid [fi (back 0)] ring n (- deep MODEL-EPS))
+                      (model-impl-in-the-way? solid [fi] ring n (+ deep MODEL-EPS)))))
+      (let [k (count ring)
+            base (count pts)
+            front (vec (range base (+ base k)))
+            rear (vec (range (+ base k) (+ base k k)))
+            far (mapv (fn [p] (mapv model-impl-round (v3-sub p (v3-scale n deep)))) ring)
+            mat (get face "material")
+            wall (fn [i] (let [j (rem (inc i) k)] (model-impl-face [(nth front i) (nth front j) (nth rear j) (nth rear i)] mat)))
+            holed (fn [f l] (assoc f "holes" (conj (vec (get f "holes" [])) l)))
+            so (update-in solid ["points"] into (into ring far))
+            so (assoc-in so ["faces" fi] (holed face (vec (reverse front))))
+            so (update-in so ["faces"] into (mapv wall (range k)))
+            so (if back
+                 (assoc-in so ["faces" (back 0)] (holed (nth (get so "faces") (back 0)) rear))
+                 (update-in so ["faces"] conj (model-impl-face rear mat)))]
+        (assoc-in model ["solids" si] so))))
+
+# Where three planes meet: each plane a unit normal and its distance from
+# the origin along it. nil when two of them are parallel.
+defn model-impl-meet(n1 d1 n2 d2 n3 d3):
+  =>: (let [c23 (v3-cross n2 n3) c31 (v3-cross n3 n1) c12 (v3-cross n1 n2)
+            det (v3-dot n1 c23)]
+    (when (> (abs det) 1.0e-9)
+      (v3-scale (v3-add (v3-scale c23 d1) (v3-add (v3-scale c31 d2) (v3-scale c12 d3))) (/ 1 det))))
+
+# The model with solid si hollowed: a second skin `thickness` inside the
+# first, facing in, so the solid is a shell with walls that thick (a room
+# from a box). It works for a convex solid whose every corner joins three
+# planes, as a box, a prism and a cylinder have; nil for any other, and when
+# the walls would meet in the middle: an edge that turns round on the way in
+# says so.
+defn model-shell(model si thickness):
+  =>: (let [solid (get-in model ["solids" si])
+            pts (get solid "points")
+            faces (get solid "faces")
+            normals (mapv (fn [f] (model-face-normal solid f)) faces)
+            around (fn [k] (reduce (fn [acc fi]
+                                     (let [nf (nth normals fi)]
+                                       (if (and nf (some (fn [i] (== i k)) (get (nth faces fi) "loop"))
+                                                (not (some (fn [m] (> (v3-dot m nf) 0.999999)) acc)))
+                                         (conj acc nf)
+                                         acc)))
+                                   [] (range (count faces))))
+            inner (fn [k] (let [ns (around k) p (nth pts k)]
+                            (when (== (count ns) 3)
+                              (let [d (fn [m] (- (v3-dot m p) thickness))
+                                    q (model-impl-meet (ns 0) (d (ns 0)) (ns 1) (d (ns 1)) (ns 2) (d (ns 2)))]
+                                (when q (mapv model-impl-round q))))))
+            convex? (fn [fi] (let [m (nth normals fi) o (nth pts (first (get (nth faces fi) "loop")))]
+                               (every? (fn [p] (<= (v3-dot m (v3-sub p o)) MODEL-EPS)) pts)))
+            moved (when (and solid (number? thickness) (> thickness 0) (every? some? normals)
+                             (every? convex? (range (count faces)))
+                             (every? (fn [f] (empty? (get f "holes" []))) faces))
+                    (mapv inner (range (count pts))))
+            base (count pts)
+            edge-kept? (fn [a b] (> (v3-dot (v3-sub (nth moved b) (nth moved a)) (v3-sub (nth pts b) (nth pts a))) 1.0e-9))
+            kept (and moved (every? some? moved)
+                      (every? (fn [f] (let [l (get f "loop") n (count l)]
+                                        (every? (fn [i] (edge-kept? (nth l i) (nth l (rem (inc i) n)))) (range n))))
+                              faces))
+            turned (fn [f] (assoc f "loop" (mapv (fn [i] (+ base i)) (reverse (get f "loop")))))]
+    (when kept
+      (assoc-in model ["solids" si]
+        (assoc solid "points" (into (vec pts) moved) "faces" (into (vec faces) (mapv turned faces))))))
+
 # ---- mending ----
 
 # Is a face flat: every point of it on the plane of its outline?

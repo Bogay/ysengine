@@ -79,3 +79,12 @@ defn mt-fill(st):
   =>: if((made > 0)
         assoc(mt-edit(st filled nil) "msg" str("filled " made if((made == 1) " opening" " openings")))
         assoc(st "msg" "nothing is open"))
+
+# Shell: the picked solid hollowed, its walls MT-STEP thick. One undo step.
+defn mt-shell(st):
+  si =: get-in(st ["sel" "solid"])
+  shell =: when(some?(si) model-shell(get(st "model") si MT-STEP))
+  cond:
+    nil?(si): assoc(st "msg" "pick a face of the solid to hollow")
+    shell: assoc(mt-edit(st shell nil) "msg" "hollowed - draw Through on a wall for a door or a window")
+    else: assoc(st "msg" "no shell - the solid must bulge out everywhere, three faces to a corner, and be wider than its walls")
