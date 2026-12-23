@@ -191,7 +191,9 @@ which starts by itself when the release pull request is merged.
    builds `gay-engine` for Linux x86_64, macOS (Apple silicon) and Windows x86_64 with the
    example games, and the browser studio bundle, tags the checked `Release <version>` commit
    `v<version>` (annotated), and makes a GitHub Release with those files, `SHA256SUMS` and the version's
-   CHANGELOG section as its notes. It also attaches `gay-engine-web-pkg-<version>.tar.gz`
+   CHANGELOG section as its notes. Before the tag it makes a build attestation for every one
+   of those files (`actions/attest`, no key to keep; [how to check
+   one](docs/getting-started.md#checking-a-download)); a `dry_run` leaves that out. It also attaches `gay-engine-web-pkg-<version>.tar.gz`
    (web/engine/pkg and web/physics/pkg) and its `.sha256`: `gay bundle --web` downloads it
    for engines without a checkout, so check the release lists both files (without them that
    engine's web export fails).

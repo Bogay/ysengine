@@ -264,6 +264,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write  # push the tag and make the release
+      id-token: write  # prove to Sigstore which workflow run signs the attestation
+      attestations: write  # store the attestation in this repository
     steps:
       - uses: actions/checkout@v7
         with:
@@ -295,9 +297,18 @@ jobs:
           must send the COOP/COEP headers that web/serve.py sends), and the browser wasm packages
           (\`-web-pkg-\`, which \`gay bundle --web\` downloads and checks by itself). \`gay-server-\` is the server
           for server apps, for Linux (x86_64). Checksums are in SHA256SUMS.
+          Every file has a build attestation: \`gh attestation verify FILE --repo $GITHUB_REPOSITORY\` checks that it was
+          built by this repository's workflows ([Checking a download]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/v$VERSION/docs/getting-started.md#checking-a-download)).
           \`gay-engine-$VERSION.cdx.json\` and \`-web.cdx.json\` are CycloneDX SBOMs of what the engine and the browser
           module are built from.
           EOF
+      # Build provenance (SLSA, signed through Sigstore, no key to keep) for every file the
+      # release gets, SHA256SUMS too. Before the tag, so a failure here publishes nothing. It
+      # names this run's own commit, which for a merged pull request is main's, not the tag's.
+      - name: Attest the downloads
+        uses: actions/attest@v4
+        with:
+          subject-path: dist/*
       - name: Tag v${{ needs.plan.outputs.version }}
         if: needs.plan.outputs.tagged != 'true'
         env:

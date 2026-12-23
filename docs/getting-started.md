@@ -22,6 +22,24 @@ On Linux the build needs `libasound2-dev` and `libudev-dev` first (see [Quick
 start](../README.md#quick-start)). The rest of this guide writes `gay` for
 `./target/release/gay`; `cargo install --path .` puts it on your `PATH` if you prefer.
 
+### Checking a download
+
+The [releases](https://github.com/Bogay/ysengine/releases) have the engine already built for
+Linux, macOS and Windows. From 0.7.0 on, every file of a release has a GitHub [artifact
+attestation](https://docs.github.com/en/actions/concepts/security/artifact-attestations): a signed
+record that this repository's release workflow made that exact file. The [GitHub
+CLI](https://cli.github.com/), signed in with `gh auth login`, checks it:
+
+```bash
+gh attestation verify gay-engine-0.7.0-linux-x86_64.tar.gz --repo Bogay/ysengine \
+  --signer-workflow Bogay/ysengine/.github/workflows/release-publish.yml
+```
+
+It fails when the file was changed or came from somewhere else. The commit in the record is the
+one the workflow ran for on `main`, which is not the commit the release's tag names. An attestation
+says where a file was built, not that its code is safe to run. `SHA256SUMS` in the same release
+checks for a broken download without the GitHub CLI.
+
 ## 2. The smallest game: a paddle
 
 A game is a folder with a `main.ys` in it. Put it in the repo's `examples/games/` folder, so the
