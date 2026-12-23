@@ -1,0 +1,48 @@
+# The hut, made with the Model tool's commands:
+#   gay edit examples/games/outpost --cmd "$(cat examples/games/outpost/tools/hut.yaml)"
+# A box pulled to 6 x 3 x 4, hollowed, a door and a window cut through its
+# walls, a doorstep drawn on the ground, then materials, stamps and paint.
+- {cmd: model-new, name: hut}
+- {cmd: model-select, face: 2}
+- {cmd: model-move, by: [2, 0, 0]}
+- {cmd: model-select, face: 3}
+- {cmd: model-move, by: [-2, 0, 0]}
+- {cmd: model-select, face: 4}
+- {cmd: model-move, by: [0, 1, 0]}
+- {cmd: model-select, face: 0}
+- {cmd: model-move, by: [0, 0, 1]}
+- {cmd: model-select, face: 1}
+- {cmd: model-move, by: [0, 0, -1]}
+- {cmd: model-shell, thickness: 0.2}
+# A wall's outline is in its own plane: [x, y] on the front, [y, z] on the side.
+- {cmd: model-pocket, face: 0, shape: rect, from: [-0.6, 0.25], to: [0.6, 2.25], through: true}
+- {cmd: model-pocket, face: 2, shape: rect, from: [1.2, -1], to: [2.2, 1], through: true}
+- {cmd: model-material, name: bricks, texture: bricks, size: 1}
+- {cmd: model-material, name: slab, texture: slab, size: 1}
+- {cmd: model-material, name: planks, texture: planks, size: 1}
+- {cmd: model-assign, material: bricks, solid: 0}
+- {cmd: model-assign, material: slab, solid: 0, face: 4}
+- {cmd: model-assign, material: slab, solid: 0, face: 5}
+- {cmd: model-assign, material: planks, solid: 0, face: 10}
+- {cmd: model-assign, material: planks, solid: 0, face: 11}
+- {cmd: model-assign, material: planks, solid: 0, face: 12}
+- {cmd: model-assign, material: planks, solid: 0, face: 19}
+# The doorstep: a low block before the door, its outer edge pushed down.
+- {cmd: model-shape, shape: rect, from: [-0.6, 2], to: [0.6, 3], height: 0.25, material: slab}
+- {cmd: model-select, solid: 1, point: 4}
+- {cmd: model-move, by: [0, -0.2, 0]}
+- {cmd: model-select, solid: 1, point: 5}
+- {cmd: model-move, by: [0, -0.2, 0]}
+- {cmd: model-tidy, solid: 1}
+- {cmd: model-material, name: plain, remove: true}
+# Signs from assets/signs.png: a plate over the door, an arrow beside it,
+# and a crack that runs round the corner onto the side wall.
+- {cmd: model-stamp, face: 0, at: [0, 2.62, 2], sheet: signs, region: plate, width: 0.9}
+- {cmd: model-stamp, face: 0, at: [1.5, 1.4, 2], sheet: signs, region: arrow, width: 0.7}
+- {cmd: model-stamp, face: 0, at: [2.75, 0.9, 2], sheet: signs, region: crack, width: 1.2}
+# Paint: a yellow line round the roof's landing, soot under the window.
+- {cmd: model-paint, face: 4, points: [[-2.6, 3, -1.6], [-2.6, 3, 1.6], [2.6, 3, 1.6], [2.6, 3, -1.6], [-2.6, 3, -1.6]], color: '#f9a825', size: 0.1}
+- {cmd: model-paint, face: 2, points: [[3, 1.1, -0.7], [3, 0.7, -0.5], [3, 1.1, 0], [3, 0.6, 0.3], [3, 1.1, 0.7]], color: '#212121', size: 0.2}
+# A shot first: a run without a window has no renderer to write the paint with until one is taken.
+- {cmd: shot, out: out/outpost-hut.png}
+- {cmd: model-save}
