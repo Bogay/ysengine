@@ -2,6 +2,30 @@
 
 use super::*;
 
+/// Rewrite the asset names in a canvas's commands that a host takes from a
+/// hosted game (`id:name`) to the names that game's own assets are kept
+/// under, as [`Builder::sc`] does outside a canvas. Particles are left out:
+/// a system's own sprites need the hosted game's scope too.
+pub(super) fn scope_hosted_assets(cmds: &mut Value, hosted: &Hosted) {
+    match cmds {
+        Value::Array(list) => list.iter_mut().for_each(|c| scope_hosted_assets(c, hosted)),
+        Value::Object(map) => {
+            for (k, v) in map.iter_mut() {
+                match v {
+                    Value::String(name) if matches!(k.as_str(), "sprite" | "sheet" | "texture" | "image" | "billboard" | "mesh" | "font" | "shader") => {
+                        if let Some((id, bare)) = name.split_once(':')
+                            && hosted.contains_key(id) {
+                            *name = format!("{}{bare}", scope_prefix(id));
+                        }
+                    }
+                    _ => scope_hosted_assets(v, hosted),
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 impl<'a> Builder<'a> {
     /// Returns an error message for a malformed command (skipped, not fatal).
     pub fn command<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<(), String> {
@@ -322,7 +346,12 @@ impl<'a> Builder<'a> {
         if self.textures.canvas_fresh(&scoped, size, key, feedback) {
             return Ok(());
         }
-        let cmds = draw.map_or(Value::Array(Vec::new()), N::to_json);
+        let mut cmds = draw.map_or(Value::Array(Vec::new()), N::to_json);
+        if self.scope.is_empty() && !self.hosted.is_empty() {
+            // The canvas's commands are drawn without this builder, so the
+            // assets they take from a hosted game (`id:name`) are scoped here.
+            scope_hosted_assets(&mut cmds, &self.hosted);
+        }
         let scope = self.scope.clone();
         match self.textures.canvas_draw(&scoped, size, background, &cmds, &scope, self.linear, key, feedback).first() {
             None => Ok(()),

@@ -1,0 +1,270 @@
+!ys-0
+
+# ---- modeller: Paint mode ----
+# Paint goes on the model's paint layer (plugins/model/20-model-paint.ys): one
+# image for the whole model, a patch of it for every face. The brush is a
+# ball where the mouse meets the model; where the ball cuts a face it leaves
+# a disc on that face's patch, so a stroke runs round a corner. Strokes are
+# kept as the balls they were ({"p" [x y z] "n" normal "solid" i "r" radius
+# "color" c}, or "erase" true), not as pixels, and the image is drawn from
+# them every time: a canvas with the saved image's patches and then every
+# disc since, so nothing depends on which updates were drawn. The eraser has
+# a canvas of its own, white where the last thing on a pixel was the eraser
+# and black where it was paint; a shader takes the paint away where that is
+# white, the saved image's too. When the faces change, each ball finds its
+# discs again. Save writes the canvas to assets/<name>.paint.png; once it is
+# written the strokes are part of that image and the list is empty again.
+
+MT-PAINT =: "ed-paint"
+MT-PAINT-MASK =: "ed-paint-mask"
+MT-PAINT-COLORS =: vector("#c62828" "#ef6c00" "#f9a825" "#2e7d32" "#1565c0" "#6d4c41" "#212121" "#fafafa")
+MT-PAINT-SIZES =: vector(0.05 0.1 0.2 0.4 0.8)
+MT-PAINT-WAS =: vector("size" "scale" "islands")     # what a saved model says of its image
+MT-PAINT-MANY =: 3000     # balls: past this the panel asks for a save
+
+# The paint without what the eraser took. Colours stay unmultiplied.
+defshader mt-rub(uv color):
+  c =: sample(uv)
+  m =: image("ed-paint-mask" uv)
+  =>: vec4((c.rgb / max(c.a 0.00001)) (c.a * (1 - m.r)))
+
+defn mt-paint-color(st): get(st "pcolor" first(MT-PAINT-COLORS))
+defn mt-paint-size(st): get(st "psize" 0.2)
+
+# The layout of the model's paint, worked out again only when its faces or
+# its density changed; every ball then finds its discs again.
+defn mt-paint-fresh(st):
+  model =: get(st "model")
+  c =: get(st "pl")
+  key =: vector(get(model "solids") get-in(model ["paint" "density"]))
+  cond:
+    not(model-paint?(model)): dissoc(st "pl")
+    (c && (get(c "of") == key)): if(get(st "pstale") mt-paint-restart(st) st)
+    else:
+      layout =: model-paint-layout(model)
+      =>: mt-paint-restart(assoc(st "pl" hash-map("of" key "layout" layout "keys" mapv(\(mt-paint-key(model _)) get(layout "islands")))))
+
+defn mt-paint-layout(st): get-in(st ["pl" "layout"])
+
+# The patch and `pad` pixels round it, two being half the gap between
+# patches, so smooth sampling at a face's edge finds paint.
+defn mt-paint-clip(is pad=2):
+  r =: get(is "rect")
+  =>: vector((r.0 - pad) (r.1 - pad) (r.2 + (pad * 2)) (r.3 + (pad * 2)))
+
+# The disc a ball leaves on one face's patch, or nil: a ball of radius r at
+# p cuts the face's plane in a circle. Only faces of the ball's own solid
+# that don't face away from the one it was put on take paint.
+defn mt-paint-disc(layout d is):
+  plane =: get(is "plane")
+  n =: get(plane "n")
+  off =: v3-dot(v3-sub(get(d "p") get(plane "origin")) n)
+  rr =: (get(d "r") * get(d "r")) - (off * off)
+  when ((get(is "solid") == get(d "solid")) && (rr > 0) && (v3-dot(n get(d "n")) > -0.5)):
+    a =: model-paint-at(layout is v3-sub(get(d "p") v3-scale(n off)))
+    pr =: clojure::math/sqrt(rr) * get(layout "density")
+    r =: get(is "rect")
+    when (((a.0 + pr) > r.0) && ((a.0 - pr) < (r.0 + r.2)) && ((a.1 + pr) > r.1) && ((a.1 - pr) < (r.1 + r.3))):
+      =>: hash-map("clip" mt-paint-clip(is) "at" vector(a.0 a.1 pr) "erase" get(d "erase") "color" get(d "color"))
+
+# Every disc of one ball.
+defn mt-paint-discs(layout d): vec(keep(\(mt-paint-disc(layout d _)) get(layout "islands")))
+
+# One disc as the paint canvas draws it (nil for the eraser's) and as the
+# eraser's canvas does: white for the eraser, black for paint.
+defn mt-paint-draw(d): when(not(get(d "erase")) hash-map("group" vector(hash-map("circle" get(d "at") "color" get(d "color"))) "clip" get(d "clip")))
+defn mt-paint-mask(d): hash-map("group" vector(hash-map("circle" get(d "at") "color" if(get(d "erase") "#ffffff" "#000000"))) "clip" get(d "clip"))
+
+# Every stroke's discs and the saved image's patches worked out again, after
+# the faces changed or a stroke was taken back.
+defn mt-paint-restart(st):
+  layout =: mt-paint-layout(st)
+  discs =: if(layout vec(mapcat(\(mt-paint-discs(layout _)) reduce(into vector() get(st "strokes" [])))) vector())
+  =>: merge(dissoc(st "pstale") hash-map("pbase" mt-paint-base(st) "pdraw" vec(keep(mt-paint-draw discs)) "pmask" mapv(mt-paint-mask discs)))
+
+# Where a patch of the saved image is found again: a face that is where it
+# was when the image was saved, with the same outline, keeps its paint,
+# moved to its patch of today. A patch is known by the middle of its face's
+# points (two triangles may share a box), its corner in the world, its normal
+# and its size in units, all in thousandths: whole numbers, which a file gives
+# back as they were. The saved places are [key x y].
+defn mt-paint-key(model is):
+  plane =: get(is "plane")
+  solid =: get-in(model ["solids" get(is "solid")])
+  ps =: mapv(\(get-in(solid ["points" _])) get-in(solid ["faces" get(is "face") "loop"]))
+  k =: \(clojure::math/round((_ * 1000.0)))
+  =>: vector(mapv(k v3-scale(reduce(v3-add ps) (1.0 / count(ps)))) mapv(k model-plane-point(plane get(is "lo"))) mapv(k get(plane "n")) mapv(k get(is "span")))
+
+defn mt-paint-saved(st): mapv(\(vector(_1 get-in(_2 ["rect" 0]) get-in(_2 ["rect" 1]))) get-in(st ["pl" "keys"]) get(mt-paint-layout(st) "islands"))
+
+# One saved patch where its face's patch is now, `k` times the size it was
+# saved at: a model that grew past the largest image has fewer pixels a unit.
+defn mt-paint-base-patch(at image size k is key):
+  o =: get(at key)
+  r =: get(is "rect")
+  =>: when(o hash-map("group" vector(hash-map("sprite" image "x" (r.0 - (o.0 * k)) "y" (r.1 - (o.1 * k)) "w" (size * k) "h" (size * k))) "clip" mt-paint-clip(is min(2 (2 * k)))))
+
+# The saved image's patches, each drawn where its face's patch is now.
+defn mt-paint-base(st):
+  layout =: mt-paint-layout(st)
+  was =: get(st "pwas")
+  size =: get(was "size")
+  image =: host-asset(GAME str(get(st "pname") ".paint"))
+  =>:
+    if (layout && size && get(was "islands") && get(st "pname")):
+      then:
+        at =: reduce(\(assoc(_1 _2.0 vector(_2.1 _2.2))) {} get(was "islands"))
+        k =: get(layout "density") / (get(was "scale" get(layout "density")) * 1.0)
+        =>: vec(keep(identity map(\(mt-paint-base-patch(at image size k _1 _2)) get(layout "islands") get-in(st ["pl" "keys"]))))
+      else: vector()
+
+# The two canvases, the eraser's first: [] for a model without paint.
+defn mt-paint-canvases(st):
+  layout =: mt-paint-layout(st)
+  size =: when(layout vector(get(layout "size") get(layout "size")))
+  =>: if(layout
+        vector(hash-map("canvas" MT-PAINT-MASK "size" size "background" "#000000" "draw" get(st "pmask" []))
+               hash-map("canvas" MT-PAINT "size" size "draw" conj(into(get(st "pbase" []) get(st "pdraw" [])) hash-map("post" "mt-rub"))))
+        vector())
+
+# A ball where the mouse's ray meets the model, or nil.
+defn mt-paint-ball(st r m):
+  hit =: model-pick-face(get(st "model") mt-ray(st r m))
+  when hit:
+    solid =: get-in(st ["model" "solids" get(hit "solid")])
+    n =: model-face-normal(solid get-in(solid ["faces" get(hit "face")]))
+    base =: hash-map("p" get(hit "point") "n" n "solid" get(hit "solid") "r" mt-paint-size(st))
+    =>: if(get(st "perase") assoc(base "erase" true) assoc(base "color" mt-paint-color(st)))
+
+# The balls from the last one to this, half the brush's radius apart, so a
+# quick stroke leaves no gaps. Across solids the stroke jumps.
+defn mt-paint-between(a b):
+  d =: v3-sub(get(b "p") get(a "p"))
+  l =: clojure::math/sqrt(v3-dot(d d))
+  steps =: min(64 max(1 clojure::math/round(clojure::math/ceil((l / max(0.01 (get(b "r") * 0.5)))))))
+  =>: if((get(a "solid") == get(b "solid"))
+        mapv(\(assoc(b "p" v3-add(get(a "p") v3-scale(d (_ / steps))))) range(1 (steps + 1)))
+        vector(b))
+
+# The model with a paint layer, when it has none yet.
+defn mt-paint-on(st):
+  model =: get(st "model")
+  =>: if(model-paint?(model) st mt-edit(st assoc(model "paint" hash-map("density" 32)) nil))
+
+# Balls added to the stroke being made (or a new stroke), and their discs
+# to the canvases'. A stroke that an image being written holds is over: what
+# the brush does next isn't in that image.
+defn mt-paint-add(st balls new):
+  st =: mt-paint-fresh(mt-paint-on(st))
+  layout =: mt-paint-layout(st)
+  strokes =: get(st "strokes" [])
+  strokes =: if((new || (count(strokes) <= get-in(st ["psaving" "strokes"] 0))) conj(strokes vec(balls)) conj(pop(strokes) into(peek(strokes) balls)))
+  discs =: mapcat(\(mt-paint-discs(layout _)) balls)
+  =>: merge(st hash-map("strokes" strokes "predo" vector() "pdraw" into(get(st "pdraw" []) keep(mt-paint-draw discs)) "pmask" into(get(st "pmask" []) map(mt-paint-mask discs))))
+
+defn mt-paint-input(st r m in over):
+  mouse =: get(in "mouse" {})
+  ball =: when(over mt-paint-ball(st r m))
+  last =: get(st "plast")
+  cond:
+    (ball && get(mouse "pressed")): assoc(mt-paint-add(st vector(ball) true) "plast" ball)
+    (ball && get(mouse "down") && last): assoc(mt-paint-add(st mt-paint-between(last ball) false) "plast" ball)
+    get(mouse "down"): assoc(st "hover" nil)
+    else: merge(dissoc(st "plast") hash-map("hover" when(ball get(ball "p"))))
+
+# Undo and redo in Paint mode take a stroke back or put it on again; nil
+# when there is none, and the model's own undo goes on. The editor asks every
+# update whether there is a step to take, so the discs are only marked as
+# "pstale" here, and worked out again by mt-paint-fresh.
+defn mt-paint-take-back(st redo):
+  strokes =: get(st "strokes" [])
+  undone =: get(st "predo" [])
+  cond:
+    # The image being written holds these strokes: wait for it.
+    get(st "psaving"): st
+    (redo && seq(undone)): merge(st hash-map("strokes" conj(strokes peek(undone)) "predo" pop(undone) "pstale" true))
+    (not(redo) && seq(strokes)): merge(st hash-map("strokes" pop(strokes) "predo" conj(undone peek(strokes)) "pstale" true))
+    else: nil
+
+# The model as Save writes it: with the size of the image being written, its
+# pixels a unit and where each face's patch is in it, so the paint finds its faces again.
+defn mt-paint-stamp(st model):
+  layout =: mt-paint-layout(st)
+  =>: if((model-paint?(model) && layout)
+        update-in(model ["paint"] merge hash-map("size" get(layout "size") "scale" get(layout "density") "islands" mt-paint-saved(st)))
+        model)
+
+# The effects that write the canvas beside the model's meshes.
+defn mt-paint-write(st model):
+  =>: if((model-paint?(model) && mt-paint-layout(st)) vector(fs-write-canvas("mt-paint" str("assets/" model-paint-name(model) ".png") MT-PAINT)) vector())
+
+# Save was pressed: the model is the stamped one, and what the image will
+# hold once it is written waits under "psaving".
+defn mt-paint-saving(st model):
+  =>: if((model-paint?(model) && mt-paint-layout(st))
+        merge(st hash-map("model" model "made" if((get(st "made") == get(st "model")) model get(st "made"))
+                          "psaving" hash-map("name" get(model "name") "was" select-keys(get(model "paint") MT-PAINT-WAS) "strokes" count(get(st "strokes" [])))))
+        st)
+
+# The image is written: the strokes it holds are part of it now, and it is
+# the image the canvas starts from. Strokes made since stay.
+defn mt-paint-written(st):
+  sv =: get(st "psaving")
+  left =: vec(drop(get(sv "strokes" 0) get(st "strokes" [])))
+  =>: mt-paint-restart(merge(dissoc(st "psaving") hash-map("pname" get(sv "name") "pwas" get(sv "was") "strokes" left "predo" vector())))
+
+# The paint of the model being worked on: its strokes and its saved image.
+defn mt-paint-kept(st):
+  st =: if(get(st "psaving") mt-paint-written(st) st)
+  =>: hash-map("strokes" get(st "strokes" []) "pname" get(st "pname") "pwas" get(st "pwas"))
+
+defn mt-paint-turn(st kept): merge(dissoc(st "pl" "plast" "psaving") kept hash-map("predo" vector() "pdraw" vector() "pmask" vector() "pbase" vector()))
+
+# Another model was opened or started (mt-edit has put the one before it on
+# the undo steps): its paint is the saved image alone. The paint of the one
+# before stays with its step, so that undo brings it back.
+defn mt-paint-forget(st name model):
+  undo =: get(st "undo" [])
+  undo =: if(seq(undo) conj(pop(undo) assoc(peek(undo) "paint-kept" mt-paint-kept(st))) undo)
+  was =: select-keys(get(model "paint" {}) MT-PAINT-WAS)
+  =>: mt-paint-turn(assoc(st "undo" undo) hash-map("strokes" vector() "pname" name "pwas" when(seq(was) was)))
+
+# The brush's ring in the view.
+defn mt-paint-lines(st r):
+  at =: get(st "hover")
+  cam =: mt-cam(st)
+  q =: when((at && (get(st "mode") == "paint")) cam3-project(cam at r.2 r.3))
+  edge =: when(q cam3-project(cam v3-add(at v3-scale(cam3-right(cam) mt-paint-size(st))) r.2 r.3))
+  =>: if((q && edge)
+        vector(hash-map("circle" vector((r.0 + q.0) (r.1 + q.1) max(3 clojure::math/hypot((edge.0 - q.0) (edge.1 - q.1)))) "fill" false "line" 1.5 "color" if(get(st "perase") "#ffffff" mt-paint-color(st))))
+        vector())
+
+defn mt-paint-swatch(st x y cw ui i):
+  c =: nth(MT-PAINT-COLORS i)
+  bx =: x + (i * (cw + 6))
+  ui =: ui-button(ui str("mt-pc-" i) vector(bx y cw 28) "")
+  ui =: ui-draw(ui hash-map("rect" vector((bx + 3) (y + 3) (cw - 6) 22) "color" c))
+  =>: if(((c == mt-paint-color(st)) && not(get(st "perase"))) ui-draw(ui hash-map("rect" vector((bx + 1) (y + 1) (cw - 2) 26) "fill" false "line" 2 "color" "#ffffff")) ui)
+
+# The panel's brush rows: colours, sizes, the eraser. Returns [ui y].
+defn mt-paint-panel(ui st x y w):
+  cw =: (w - (7 * 6)) / 8
+  ui =: reduce(\(mt-paint-swatch(st x y cw _1 _2)) ui range(8))
+  y =: y + 34
+  sw =: (w - (5 * 6)) / 6
+  size =: mt-paint-size(st)
+  ui =: reduce(\(ui-button(_1 str("mt-ps-" _2) vector((x + (_2 * (sw + 6))) y sw 28) if((nth(MT-PAINT-SIZES _2) == size) str("[" nth(MT-PAINT-SIZES _2) "]") str(nth(MT-PAINT-SIZES _2))))) ui range(5))
+  ui =: ui-button(ui "mt-perase" vector((x + (5 * (sw + 6))) y sw 28) if(get(st "perase") "[Erase]" "Erase"))
+  many =: reduce(+ 0 map(count get(st "strokes" []))) > MT-PAINT-MANY
+  ui =: if(many ui-label(ui "a lot of paint since the last save - Save keeps the brush quick" x (y + 36) {"color" "dim"}) ui)
+  =>: vector(ui (y + if(many 62 38)))
+
+# What the brush rows' buttons did: the state, or nil.
+defn mt-paint-edits(st ui):
+  c =: first(filter(\(ui-clicked?(ui str("mt-pc-" _))) range(8)))
+  z =: first(filter(\(ui-clicked?(ui str("mt-ps-" _))) range(5)))
+  cond:
+    some?(c): merge(st hash-map("pcolor" nth(MT-PAINT-COLORS c) "perase" false))
+    some?(z): assoc(st "psize" nth(MT-PAINT-SIZES z))
+    ui-clicked?(ui "mt-perase"): assoc(st "perase" not(get(st "perase")))
+    else: nil

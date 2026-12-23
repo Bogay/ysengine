@@ -24,6 +24,7 @@
 #   {cmd: model-tidy, solid: 0}                           # faces in one plane made one; every solid without solid
 #   {cmd: model-material, name: brick, texture: bricks, size: 2}   # add or change one; remove: true takes it away
 #   {cmd: model-assign, material: brick, solid: 0, face: 4}        # every face of the solid without face
+#   {cmd: model-paint, face: 4, points: [[0, 2, 0], [0.5, 2, 0.5]], color: '#c62828', size: 0.2}   # a stroke; erase: true rubs out
 #   {cmd: model-save}                                     # models/<name>.yaml and its meshes
 
 defn mt-cmd-tool(s):
@@ -39,15 +40,20 @@ defn mt-cmd-reply(s c):
 
 defn mt-cmd-get(s c): mt-cmd-reply(mt-cmd-tool(s) c)
 
-defn mt-cmd-put(s c model):
+# With the name of the model there, it is that model changed, and keeps its
+# paint; a new one or another starts with its own.
+defn mt-cmd-put(s c model new=false):
   s =: mt-cmd-tool(s)
   st =: mt-state(s)
   name =: mt-clean-name(get(model "name"))
-  =>: mt-cmd-reply(mt-set(s merge(mt-edit(st assoc(model "name" name) nil) hash-map("name" name "auto" false "sel" nil "msg" nil))) c)
+  other =: new || (name != get-in(st ["model" "name"]))
+  st =: mt-edit(st assoc(model "name" name) nil)
+  st =: if(other mt-paint-forget(st if(new nil name) model) st)
+  =>: mt-cmd-reply(mt-set(s merge(st hash-map("name" name "auto" false "sel" nil "msg" nil))) c)
 
 defn mt-cmd-new(s c):
   name =: mt-clean-name(get(c "name" mt-free-name(mt-state(s))))
-  r =: mt-cmd-put(s c mt-new(name))
+  r =: mt-cmd-put(s c mt-new(name) true)
   =>: if(get(c "name") r assoc(r 0 mt-set(r.0 assoc(mt-state(r.0) "auto" true))))
 
 defn mt-cmd-set(s c):
@@ -105,8 +111,11 @@ defn mt-cmd-save(s c):
     then: ed-cmd-fail(s c "models/ isn't listed yet, so this may write over a model there (give model-new a name)")
     else: mt-cmd-save-as(s c st m)
 
+# With paint, the reply waits for the image, the last file written and the
+# one that needs the window's renderer.
 defn mt-cmd-save-as(s c st m):
-  ed-cmd-wait: vector(mt-set(s merge(st hash-map("auto" false "msg" "saving..."))) mt-save-fx(m)) c "mt-save" hash-map("path" model-path(get(m "name")))
+  stamped =: mt-paint-stamp(st m)
+  =>: ed-cmd-wait(vector(mt-set(s merge(mt-paint-saving(st stamped) hash-map("auto" false "msg" "saving..."))) mt-save-fx(st stamped)) c if(seq(mt-paint-write(st stamped)) "mt-paint" "mt-save") hash-map("path" model-path(get(m "name"))))
 
 defn mt-cmd-ab?(v): sequential?(v) && (count(v) == 2) && every?(number? v)
 
@@ -279,6 +288,30 @@ defn mt-cmd-assign(s c):
     (some?(fi) && nil?(get-in(model ["solids" si "faces" fi]))): ed-cmd-fail(s c str("solid " si " has no face " fi))
     else: mt-cmd-reply(mt-set(s mt-edit(st if(some?(fi) mt-mat-on-face(model si fi name) mt-mat-on-solid(model si name)) nil)) c)
 
+defn mt-cmd-xyz?(p): sequential?(p) && (count(p) == 3) && every?(number? p)
+
+# A stroke of paint through points of a face, as dragging the brush does.
+defn mt-cmd-paint(s c):
+  s =: mt-cmd-tool(s)
+  st =: mt-state(s)
+  si =: get(c "solid" 0)
+  fi =: get(c "face")
+  pts =: get(c "points")
+  size =: get(c "size" mt-paint-size(st))
+  color =: get(c "color" mt-paint-color(st))
+  solid =: get-in(st ["model" "solids" si])
+  n =: when((solid && integer?(fi)) when-let([f get-in(solid ["faces" fi])] model-face-normal(solid f)))
+  cond:
+    nil?(n): ed-cmd-fail(s c str("solid " si " has no face " fi))
+    not(sequential?(pts) && seq(pts) && every?(mt-cmd-xyz? pts)): ed-cmd-fail(s c "points is a list of [x y z], points of the face")
+    not(number?(size) && (size > 0)): ed-cmd-fail(s c "size is the brush's radius, above 0")
+    not(string?(color)): ed-cmd-fail(s c "color is a colour, as '#c62828'")
+    else:
+      ball =: \(merge(hash-map("p" _ "n" n "solid" si "r" size) if(get(c "erase") hash-map("erase" true) hash-map("color" color))))
+      balls =: mapv(ball pts)
+      line =: vec(cons(first(balls) mapcat(\(mt-paint-between(_.0 _.1)) partition(2 1 balls))))
+      =>: mt-cmd-reply(mt-set(s assoc(mt-paint-add(st line true) "mode" "paint")) c)
+
 # What `gay mcp --edit` tells agents of them.
 MT-SOLID =:: {type: int, min: 0, optional: true, default: 0, doc: 'The solid, counted from 0.'}
 MT-AB =:: {type: list, items: number, min: 2, max: 2, optional: true, doc: 'A point [a b] on the plane drawn on: [x z] on the ground.'}
@@ -328,9 +361,12 @@ MT-ABOUT =::
   assign:
     about: Give a face, or without face every face of a solid, a material, as To face and To solid do. A material the model doesn't have yet is added.
     params:: hash-map("material" {"type" "string"} "solid" MT-SOLID "face" {"type" "int" "min" 0 "optional" true})
+  paint:
+    about: Paint a stroke on the model's paint layer through points of a face, as dragging the brush in Paint mode does - a ball at each point, so paint near an edge runs onto the next face. The first stroke gives the model its paint layer. Undo takes a stroke back while the tool is in Paint mode.
+    params:: hash-map("solid" MT-SOLID "face" {"type" "int" "min" 0} "points" {"type" "list" "doc" "Points [x y z] on the face."} "color" {"type" "string" "optional" true "doc" "As '#c62828'; with two more digits, see-through."} "size" {"type" "number" "optional" true "doc" "The brush's radius in units (0.2 without it)."} "erase" {"type" "bool" "optional" true})
   save:
     about: Write models/<name>.yaml and bake the meshes into assets/, as Save does.
     params:: hash-map()
 
 defn ed-modeller-cmds():
-  =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-cut" vector(mt-cmd-cut nil MT-ABOUT.cut) "model-fill" vector(mt-cmd-fill nil MT-ABOUT.fill) "model-pocket" vector(mt-cmd-pocket nil MT-ABOUT.pocket) "model-shell" vector(mt-cmd-shell nil MT-ABOUT.shell) "model-join" vector(mt-cmd-join nil MT-ABOUT.join) "model-tidy" vector(mt-cmd-tidy nil MT-ABOUT.tidy) "model-material" vector(mt-cmd-material nil MT-ABOUT.material) "model-assign" vector(mt-cmd-assign nil MT-ABOUT.assign) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))
+  =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-cut" vector(mt-cmd-cut nil MT-ABOUT.cut) "model-fill" vector(mt-cmd-fill nil MT-ABOUT.fill) "model-pocket" vector(mt-cmd-pocket nil MT-ABOUT.pocket) "model-shell" vector(mt-cmd-shell nil MT-ABOUT.shell) "model-join" vector(mt-cmd-join nil MT-ABOUT.join) "model-tidy" vector(mt-cmd-tidy nil MT-ABOUT.tidy) "model-material" vector(mt-cmd-material nil MT-ABOUT.material) "model-assign" vector(mt-cmd-assign nil MT-ABOUT.assign) "model-paint" vector(mt-cmd-paint nil MT-ABOUT.paint) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))

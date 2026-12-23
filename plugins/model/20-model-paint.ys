@@ -1,0 +1,110 @@
+!ys-0
+
+# ---- model: the paint layer ----
+# A model with a "paint" key has one more image over its materials: paint,
+# see-through where nothing was painted. Every face has its own patch of
+# that image, an island, so paint on one face never shows on another; the
+# model's paint mesh is its faces again, lifted a hair off the surface, with
+# each corner pointing at its place in the image. model-make, model-bake and
+# model-draw (10-model.ys) take the paint mesh along.
+#   "paint" {"density" 32 "image" "room.paint"}
+# density is pixels a unit (32 without it); image is the image the game
+# draws (assets/<model>.paint.png without it). The layout is worked out from
+# the faces each time, so paint is put on after the modelling: a face whose
+# outline changes gets another island.
+
+MODEL-PAINT-LIFT =: 0.004
+MODEL-PAINT-GAP =: 4
+MODEL-PAINT-SIZES =: vector(256 512 1024 2048 4096)
+
+defn model-paint?(model): map?(get(model "paint"))
+
+# The name of a model's paint mesh, and of its image: "room.paint".
+defn model-paint-name(model): str(get(model "name") ".paint")
+
+defn model-impl-px(x): max(1 clojure::math/round(clojure::math/ceil((x - 0.000001))))
+
+# A face's island before it has a place: its plane, the corner of its
+# outline's box on that plane, and the box's size in units and in pixels.
+defn model-impl-island(si fi solid face density):
+  =>: (let [plane (model-face-plane solid face)]
+    (when plane
+      (let [flat (mapv (fn [i] (model-plane-coords plane (nth (get solid "points") i))) (get face "loop"))
+            as (map first flat) bs (map second flat)
+            lo [(apply min as) (apply min bs)]
+            span [(- (apply max as) (lo 0)) (- (apply max bs) (lo 1))]]
+        (hash-map "solid" si "face" fi "plane" plane "lo" lo "span" span
+                  "w" (model-impl-px (* density (span 0)))
+                  "h" (model-impl-px (* density (span 1)))))))
+
+# Islands put in rows on a square image `size` pixels a side, a gap round
+# each: the islands with their "rect" [x y w h], or nil when they don't fit.
+defn model-impl-shelve(islands size):
+  =>: (let [gap MODEL-PAINT-GAP
+            step (fn [acc is]
+                   (let [w (get is "w") h (get is "h")
+                         wrap (> (+ (get acc "x") w gap) size)
+                         x (if wrap gap (get acc "x"))
+                         y (if wrap (+ (get acc "y") (get acc "row") gap) (get acc "y"))
+                         row (if wrap h (max (get acc "row") h))]
+                     (hash-map "x" (+ x w gap) "y" y "row" row "wide" (or (get acc "wide") (> (+ gap w gap) size))
+                               "out" (conj (get acc "out") (assoc (dissoc is "w" "h") "rect" [x y w h])))))
+            done (reduce step (hash-map "x" gap "y" gap "row" 0 "wide" false "out" []) islands)]
+    (when (and (not (get done "wide")) (<= (+ (get done "y") (get done "row") gap) size))
+      (get done "out")))
+
+# Where every face of a model is on its paint image: {"size" pixels a side
+# "density" pixels a unit "islands" [{"solid" i "face" j "plane" plane "lo"
+# [a b] "span" [w h] (the face's box in units) "rect" [x y w h]}]}. The image is the smallest of 256 to 4096 that
+# holds every face at the model's density; a model too large for 4096 gets
+# half the density, and half again, until it fits. Faces without area have
+# no island.
+defn model-paint-layout(model):
+  =>: (let [solids (get model "solids")
+            want (get-in model ["paint" "density"] 32)
+            islands (fn [density]
+                      (sort-by (fn [is] [(- (get is "h")) (get is "solid") (get is "face")])
+                               (for [si (range (count solids)) fi (range (count (get (nth solids si) "faces")))
+                                     :let [is (model-impl-island si fi (nth solids si) (nth (get (nth solids si) "faces") fi) density)]
+                                     :when is]
+                                 is)))]
+    (loop [density want tries 0]
+      (let [all (islands density)
+            fit (first (keep (fn [size] (let [placed (model-impl-shelve all size)] (when placed [size placed]))) MODEL-PAINT-SIZES))]
+        (cond
+          fit (hash-map "size" (fit 0) "density" density "islands" (vec (fit 1)))
+          (>= tries 12) (hash-map "size" (last MODEL-PAINT-SIZES) "density" density "islands" [])
+          :else (recur (/ density 2.0) (inc tries))))))
+
+# A layout's island for a face, or nil.
+defn model-paint-island(layout si fi):
+  =>: (first (filter (fn [is] (and (== (get is "solid") si) (== (get is "face") fi))) (get layout "islands")))
+
+# Where a point [x y z] of an island's face is on the paint image, in pixels
+# from its top left: [x y].
+defn model-paint-at(layout island p):
+  =>: (let [ab (model-plane-coords (get island "plane") p)
+            r (get island "rect") lo (get island "lo") d (get layout "density")]
+    [(+ (r 0) (* d (- (ab 0) (lo 0)))) (+ (r 1) (* d (- (ab 1) (lo 1))))])
+
+# The paint mesh: every face of the model lifted a hair off its surface,
+# its uvs the face's island on the paint image. A double face is there
+# twice, the same paint on both sides.
+defn model-paint-mesh(model):
+  =>: (let [layout (model-paint-layout model)
+            size (get layout "size")
+            by (reduce (fn [m is] (assoc m [(get is "solid") (get is "face")] is)) {} (get layout "islands"))
+            solids (get model "solids")
+            add-solid (fn [acc si]
+                        (let [solid (nth solids si) faces (get solid "faces")
+                              normals (mapv (fn [f] (model-face-normal solid f)) faces)
+                              smooth (model-impl-smooth solid normals)]
+                          (reduce (fn [a fi]
+                                    (let [is (get by [si fi]) face (nth faces fi) n (nth normals fi)]
+                                      (if (and is n)
+                                        (let [uv-of (fn [p] (let [q (model-paint-at layout is p)] [(/ (q 0) size) (/ (q 1) size)]))
+                                              front (model-impl-add-face a solid face n smooth uv-of MODEL-PAINT-LIFT false)]
+                                          (if (get face "double") (model-impl-add-face front solid face n smooth uv-of MODEL-PAINT-LIFT true) front))
+                                        a)))
+                                  acc (range (count faces)))))]
+    (reduce add-solid (hash-map "positions" [] "normals" [] "uvs" [] "indices" []) (range (count solids))))
