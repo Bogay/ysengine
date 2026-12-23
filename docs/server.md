@@ -1275,10 +1275,40 @@ credential. A proxy that reads HTTPS this way signs with its own certificate, wh
 `SSL_CERT_FILE` names. This was tried in a Claude Code cloud session, whose proxy adds the GitHub
 token to requests for `api.github.com`.
 
+With [nono](https://github.com/nolabs-ai/nono) (tried with 0.84.0), a profile names the upstream, the
+file or keyring entry that holds the credential, and the variable the sandbox sees. nono sets that
+variable to a placeholder, and `HTTPS_PROXY` and `SSL_CERT_FILE` too:
+
+```text
+"network": {
+  "listen_port": [8787],
+  "allow_domain": ["api.github.com"],
+  "credentials": ["github"],
+  "custom_credentials": {"github": {
+    "upstream": "https://api.github.com",
+    "credential_key": "file:///home/ann/keys/gh-token",
+    "env_var": "GH_TOKEN",
+    "inject_header": "Authorization",
+    "credential_format": "Bearer {}"
+  }}
+}
+```
+
+```bash
+nono run --profile my-api.json -- gay-server run my-api
+```
+
+`listen_port` lets the server listen, and the profile gives it the app's folder to read and the
+database's folder to write. Without `allow_domain`, nono lets requests to any host through. On
+this path nono adds the credential to every request for the upstream, whatever the request
+carries, so the secret's `hosts` in app.yaml are what keeps the app's other requests apart, and
+any other program in the same sandbox can use the credential too. A name can't be both in
+`--secrets-dir` and in nono's `env_var`: the server stops on a name set in two places.
+
 - A secret the server uses itself never passes the proxy: an `hmac-sha256`, `sign-jwt` or `jwt`
   key, `same-secret`, and a bucket's secret for `upload-url` need the real value inside.
-- The server scrubs the placeholder from answers and logs, as that is the value it knows. Keeping
-  the real one out of an answer is the proxy's work.
+- The server scrubs the placeholder from answers and logs, as that is the value it knows. An
+  upstream that echoes the credential shows the app the real one: no proxy tried here removes it.
 
 
 ### Scaling out
