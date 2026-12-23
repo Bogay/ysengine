@@ -862,13 +862,18 @@ comes closer and goes away.
   edge nearest the mouse, in steps of 0.25 units from the edge's start, and a line shows where
   the cut runs. The faces across those edges get the new points too, so the solid stays closed.
   Escape drops the first click. A face with a hole is not cut. Pulling one of the two pieces then
-  makes a step or a ramp; a cut that is not parallel to the far edge can leave the other piece
-  not flat, which the line under the buttons reports.
+  makes a step or a ramp.
 - **Face** and **Point** choose what a click picks: the face under the mouse (only one that faces
   the camera, the nearest first) or the point nearest it. The pick is outlined in yellow.
 - **Dragging a face** pushes and pulls it along its normal; **dragging a point** moves it level,
   and up and down with shift held. Both move in steps of 0.25 units, and one drag is one undo
   step. The six buttons `x-` to `z+` move the pick one step along an axis.
+- **A face a move bends** is cut into triangles when the drag ends, so every face stays flat: a
+  point of a face with four corners moved off its plane, or the piece beside a slanted cut that
+  was pulled. The first triangle keeps the face's number.
+- **Snapping**: a dragged point jumps onto another point of the model that shows within 10 pixels
+  of the mouse, so two solids meet corner to corner; a corner drawn in **Draw** does the same
+  with a point that lies on the plane drawn on. Shift (a point held to its axis) turns it off.
 - **Delete** (or the delete key) removes the picked face, **Flip** turns it to face the other
   way, and **Double** makes it show from both sides, or from one again. **Fill** puts a face on
   every opening of the picked solid (of every solid when nothing is picked), such as the one a

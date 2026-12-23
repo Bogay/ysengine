@@ -150,6 +150,7 @@ fx(s model-export("glb" m "user://room.glb"))
 | `model-cut-face(model solid face p q)` | The model with a face cut in two along the line from `p` to `q`, two points `[x y z]` on its outline. The first piece keeps the face's number, the second is the solid's last face. nil when a point is off the outline, the line runs along an edge or leaves the face, or the face has holes. |
 | `model-open-loops(solid)` | The loops of open edges, each the outline of a face that would close the solid. |
 | `model-fill(model solid material=nil)` | The model with a face on every such loop, in `material` or the solid's first face's. |
+| `model-mend(model)` | The model with every face that is not flat cut into triangles; the first keeps the face's number, the others are the solid's last faces. A flat model comes back as it is. |
 | `model-ground()` | The ground as a plane to draw on, `{"origin" "u" "v" "n"}`: a point `[a b]` of it is `[a 0 b]` in the world. |
 | `model-face-plane(solid face)` | A face's plane, its normal pointing out of the solid, or nil for a face with no area. `u` and `v` run along the world's axes where the face does. |
 | `model-plane-point(plane ab)`, `model-plane-coords(plane p)` | The point `[x y z]` of a plane at `[a b]`; where a point of the world is on the plane. |

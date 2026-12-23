@@ -116,6 +116,16 @@ filled =: mt-fill(st(opened-up))
 c-cut =: reply(s2 {"cmd" "model-cut" "face" 4 "from" [-1 2 0] "to" [1 2 0]})
 c-fill =: reply(run(run(s2 {"cmd" "model-select" "face" 4}) {"cmd" "model-face" "do" "delete"}) {"cmd" "model-fill"})
 
+# Mending and snapping.
+pt-let-go =: test-step(pt-drag mouse-at(vector((corner.0 + 40) corner.1) {}))
+two =: mt-set(t2 merge(mt-add-shape(st(t2) model-ground() model-rect([1.3 1.3] [2.1 2.1]) 1 "plain" false) {"mode" "point" "sel" nil}))
+two =: test-step(two {})
+from-pt =: on-screen(t2 [1 0 1])
+to-pt =: on-screen(t2 [2.1 0 2.1])
+snap-press =: test-step(two mouse-at(from-pt {"pressed" true "down" true}))
+snap-drag =: test-step(snap-press mouse-at(mapv(+ to-pt [3 -2]) {"down" true}))
+snap-draw =: test-step(mt-set(two merge(st(two) {"mode" "draw" "shape" "rect"})) mouse-at(mapv(+ to-pt [0 5]) {"pressed" true "down" true}))
+
 =>: check(
   expect("the editor has the modeller plugin" plugin?("modeller") true)
   expect("it is a tool" some(\(_ == "modeller") ed-tools()) true)
@@ -197,4 +207,9 @@ c-fill =: reply(run(run(s2 {"cmd" "model-select" "face" 4}) {"cmd" "model-face" 
   expect("model-cut" vector(count(get-in(c-cut ["model" "solids" 0 "faces"])) get(c-cut "problems") get(c-cut "selected")) [7 [] {"solid" 0 "face" 4}])
   expect("model-cut off the outline" get(reply(s2 {"cmd" "model-cut" "face" 4 "from" [0 2 0] "to" [1 2 0]}) "ok") false)
   expect("model-fill" vector(get(c-fill "ok") get(c-fill "problems") get(reply(s2 {"cmd" "model-fill"}) "error")) [true [] "nothing is open"])
+  expect("a moved point leaves faces that are not flat" (count(model-check(get(st(pt-drag) "model"))) > 0) true)
+  expect("letting go cuts them into triangles" vector(model-check(get(st(pt-let-go) "model")) (count(get-in(st(pt-let-go) ["model" "solids" 0 "faces"])) > 6) count(get(st(pt-let-go) "undo"))) [[] true 1])
+  expect("the press picks the box's corner" get(st(snap-press) "sel") {"solid" 0 "point" 2})
+  expect("a dragged point snaps onto a point near the mouse" get-in(st(snap-drag) ["model" "solids" 0 "points" 2]) [2.1 0.0 2.1])
+  expect("a drawn corner snaps to a point on its plane" get-in(st(snap-draw) ["draw" "pts"]) [[2.1 2.1]])
   )

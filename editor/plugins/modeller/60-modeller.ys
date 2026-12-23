@@ -25,6 +25,7 @@ MT-STEP =: 0.25
 MT-HISTORY =: 50
 MT-MODES =: vector(vector("face" "Face") vector("point" "Point") vector("draw" "Draw") vector("cut" "Cut"))
 MT-FACE-OPS =: vector(vector("delete" "Delete") vector("flip" "Flip") vector("double" "Double") vector("fill" "Fill"))
+MT-NEAR =: 10          # pixels: how near a point the mouse snaps to it
 MT-AXES =: vector(vector("x-" [-1 0 0]) vector("x+" [1 0 0]) vector("y-" [0 -1 0]) vector("y+" [0 1 0]) vector("z-" [0 0 -1]) vector("z+" [0 0 1]))
 
 defn mt-state(s): get-in(s ["tools" "modeller"] {})
@@ -80,7 +81,7 @@ defn mt-picked-points(st):
 
 defn mt-move(st delta key):
   pp =: mt-picked-points(st)
-  =>: if(pp mt-edit(st model-move-points(get(st "model") pp.0 pp.1 delta) key) st)
+  =>: if(pp mt-edit(st model-mend(model-move-points(get(st "model") pp.0 pp.1 delta)) key) st)
 
 defn mt-face-op(st f):
   sel =: get(st "sel")
@@ -249,8 +250,24 @@ defn mt-drag(st r m):
     then:
       delta =: if(get(d "axis") v3-scale(get(d "axis") mt-snap((now - start))) mapv(mt-snap v3-sub(now start)))
       pp =: mt-picked-points(assoc(st "model" get(d "from")))
-      =>: assoc(st "model" model-move-points(get(d "from") pp.0 pp.1 delta))
+      onto =: mt-drag-onto(st r m d)
+      =>: assoc(st "model" model-move-points(get(d "from") pp.0 pp.1 (onto || delta)))
     else: st
+
+# A dragged point snaps onto another point of the model that shows within
+# MT-NEAR pixels of the mouse: the move that puts it there, or nil. A face,
+# or a point held to an axis, doesn't snap.
+defn mt-drag-onto(st r m d):
+  sel =: get(st "sel")
+  from =: get(d "from")
+  mine =: when((some?(get(sel "point")) && nil?(get(d "axis"))) get-in(from ["solids" get(sel "solid") "points" get(sel "point")]))
+  near =: when(mine mt-near-point(st from r m))
+  =>: when((near && (near != mine)) v3-sub(near mine))
+
+# The point of a model that shows nearest the mouse, within MT-NEAR pixels: [x y z], or nil.
+defn mt-near-point(st model r m):
+  k =: model-pick-point(model mt-cam(st) (m.0 - r.0) (m.1 - r.1) r.2 r.3 MT-NEAR)
+  =>: when(k get-in(model ["solids" get(k "solid") "points" get(k "point")]))
 
 defn ed-modeller-camera?(s): false
 
@@ -271,7 +288,7 @@ defn ed-modeller-view-input(s ui r in):
           from =: get-in(st ["drag" "from"])
           moved =: get(st "model")
           done =: dissoc(st "drag")
-          =>: vector(mt-set(s if((moved == from) done mt-edit(assoc(done "model" from) moved nil))) [])
+          =>: vector(mt-set(s if((moved == from) done mt-edit(assoc(done "model" from) model-mend(moved) nil))) [])
     (over && turning):
       vector(mt-set(s merge(st hash-map("yaw" (get(st "yaw" 0.7) - (get(mouse "dx" 0) * 0.01)) "pitch" max(-1.5 min(1.5 (get(st "pitch" 0.45) + (get(mouse "dy" 0) * 0.01))))))) [])
     (over && not(zero?(wheel))):
