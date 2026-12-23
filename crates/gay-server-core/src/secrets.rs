@@ -14,6 +14,7 @@
 //! someone saw would do for the secret itself) nor an error (a map, which an
 //! app's `if` takes for a yes).
 
+use crate::config::secret_name_ok;
 use serde_json::{Map, Value};
 
 /// How every handle starts.
@@ -53,17 +54,12 @@ fn stale(name: &str) -> String {
     format!("the handle of secret {name} is not from this server (a handle stands for its secret only while the server that made it runs: read req.secrets again, never store one)")
 }
 
-/// A name a handle can carry: letters, digits and `_`, as a variable's.
-pub fn name_ok(n: &str) -> bool {
-    !n.is_empty() && n.len() <= 128 && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
-}
-
 /// The name and nonce of `s` when it is a handle, whole.
 fn parts(s: &str) -> Option<(&str, &str)> {
     let rest = s.strip_prefix(PREFIX)?.strip_suffix('_')?;
     let at = rest.len().checked_sub(NONCE_LEN)?;
     let (name, nonce) = (rest.get(..at)?.strip_suffix('_')?, &rest[at..]);
-    (name_ok(name) && nonce.bytes().all(|b| b.is_ascii_hexdigit())).then_some((name, nonce))
+    (secret_name_ok(name) && nonce.bytes().all(|b| b.is_ascii_hexdigit())).then_some((name, nonce))
 }
 
 impl Secrets {

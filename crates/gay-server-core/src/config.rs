@@ -282,6 +282,11 @@ pub struct WorkersConfig {
     pub logs: Option<bool>,
 }
 
+/// A secret's name that its handle can carry: letters, digits and `_`, as a variable's.
+pub fn secret_name_ok(n: &str) -> bool {
+    !n.is_empty() && n.len() <= 128 && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+}
+
 /// A Worker name: 1 to 63 lower-case letters, digits or -, not at either end.
 fn worker_name_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 63 && !s.starts_with('-') && !s.ends_with('-') && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
@@ -586,7 +591,7 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
     }
     c.env = names(s.env, "env")?;
     c.secrets = names(s.secrets, "secrets")?;
-    if let Some(bad) = c.secrets.iter().find(|n| !crate::secrets::name_ok(n)) {
+    if let Some(bad) = c.secrets.iter().find(|n| !secret_name_ok(n)) {
         return Err(format!("app.yaml: secrets wants names of letters, digits and _, like API_KEY, not {bad:?}"));
     }
     if let Some(both) = c.secrets.iter().find(|n| c.env.contains(n)) {
@@ -822,7 +827,7 @@ fn test_map(at: &str, m: &Map<String, Value>, key: &str) -> Result<Map<String, V
 /// A test's `secrets:`, each a made-up value (text) or nil for one not set.
 fn test_secrets(at: &str, m: &Map<String, Value>) -> Result<Map<String, Value>, String> {
     let s = test_map(at, m, "secrets")?;
-    match s.iter().find(|(n, v)| !crate::secrets::name_ok(n) || !(v.is_string() || v.is_null())) {
+    match s.iter().find(|(n, v)| !secret_name_ok(n) || !(v.is_string() || v.is_null())) {
         Some((n, v)) => Err(format!("{at}: secrets wants names with a made-up value as text, like {{API_KEY: test-key}}, not {n}: {v}")),
         None => Ok(s),
     }
