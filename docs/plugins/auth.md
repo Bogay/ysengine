@@ -10,8 +10,10 @@ app's as `auth/001-accounts.sql`). It works the same on gay-server and on Cloudf
 ```yaml
 # app.yaml
 requires: [auth]
-env: [PUBLIC_URL, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET]
+env: [PUBLIC_URL, GITHUB_CLIENT_ID]
 fetch: [github.com, api.github.com]
+secrets:
+  GITHUB_CLIENT_SECRET: {hosts: [github.com], in: [body, header]}
 
 # main.ys
 middleware =:: [session-load, csrf]
@@ -121,6 +123,10 @@ its client id and a client secret in `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRE
 (environment variables for gay-server, `wrangler secret put` for a Worker). The scope
 asked for is `read:user`.
 
+The client secret is one of the app's [secrets](../server.md#sending-a-secret-with-fetch): the
+plugin holds a handle for it, and the server puts the value into the token request alone, in its
+form (`in: body`) or its `Authorization` header (`in: header`), for the hosts the rule lists.
+
 ### Testing without GitHub
 
 [plugins/auth/fake-github](../../plugins/auth/fake-github/main.ys) is a gay-server
@@ -149,9 +155,14 @@ works by its issuer URL. The built-in provider `oidc` reads it from env:
 
 ```yaml
 # app.yaml
-env: [PUBLIC_URL, OIDC_ISSUER, OIDC_CLIENT_ID, OIDC_CLIENT_SECRET]
+env: [PUBLIC_URL, OIDC_ISSUER, OIDC_CLIENT_ID]
 fetch: [accounts.google.com, oauth2.googleapis.com, www.googleapis.com]   # the issuer, token endpoint and keys hosts
+secrets:
+  OIDC_CLIENT_SECRET: {hosts: [oauth2.googleapis.com], in: [body, header]}   # the token endpoint's host
 ```
+
+The secret's `hosts` name the token endpoint's host, which isn't always the issuer's. When it is,
+`hosts: ['env:OIDC_ISSUER']` follows the setting.
 
 `/auth/oidc` and `/auth/oidc/callback` then work like GitHub's (same routes, same `k`).
 For more than one, add providers in main.ys with `auth-oidc(issuer prefix)`, which reads

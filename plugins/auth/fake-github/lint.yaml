@@ -1,0 +1,4 @@
+# FAKE_CLIENT_SECRET is what this stand-in for GitHub expects a client to send:
+# it has to read it to play the other side, so it stays a setting.
+rules:
+  secret-in-env: off

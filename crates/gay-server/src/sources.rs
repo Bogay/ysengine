@@ -224,7 +224,7 @@ impl Env {
 
 /// The secrets among `values`.
 fn table(nonce: &str, secret: &[String], opaque: &[String], values: &Map<String, Json>) -> Secrets {
-    Secrets::new(nonce, &secret.iter().map(|n| (n.clone(), values.get(n).cloned().unwrap_or(Json::Null))).collect()).opaque(opaque)
+    Secrets::new(nonce, &secret.iter().map(|n| (n.clone(), values.get(n).cloned().unwrap_or(Json::Null))).collect()).opaque(opaque).settings(&values.iter().filter(|(n, _)| !secret.contains(n)).map(|(n, v)| (n.clone(), v.clone())).collect())
 }
 
 /// A file's value: its text without one line break at the end; nil when

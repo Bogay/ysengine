@@ -192,7 +192,8 @@ defn auth-query(pairs):
 
 defn auth-client-id(req p): str(get(req.env get(p 'client-id')))
 
-defn auth-client-secret(req p): str(get(req.env get(p 'client-secret')))
+# The client secret's handle (app.yaml secrets), which only a fetch can send.
+defn auth-client-secret(req p): get(req.secrets get(p 'client-secret'))
 
 # Where an "oauth" provider's steps are: {"authorize" "token" "user" url
 # "auth" "post"}.
@@ -317,10 +318,9 @@ defn auth-oauth-token(req provider p entry done):
     redirect_uri:: auth-redirect-uri(req provider)
     code_verifier:: get(entry 'verifier')
   headers =: hash-map('accept' 'application/json')
-  creds =: base64-encode(str(url-encode(id) ':' url-encode(secret)))
   opts =: hash-map('method' 'post'
     'form' if(basic form assoc(form 'client_secret' secret))
-    'headers' if(basic assoc(headers 'authorization' str('Basic ' creds)) headers))
+    'headers' if(basic assoc(headers 'authorization' hash-map('oauth-basic' vector(id secret))) headers))
   ask fetch(get(ends 'token') opts):
     fn(res):
       b =: when(map?(res.body) res.body)

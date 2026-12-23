@@ -2,8 +2,11 @@
 # GitHub, and games fetch and upload levels with an API token
 # (docs/plugins/auth.md; examples/server/level-hub/README.md).
 requires: [auth, html]
-env: [PUBLIC_URL, GITHUB_BASE, GITHUB_API, GITHUB_CLIENT_ID, GITHUB_CLIENT_SECRET]
+env: [PUBLIC_URL, GITHUB_BASE, GITHUB_API, GITHUB_CLIENT_ID]
 fetch: [github.com, api.github.com]
+# The client secret goes to GitHub alone (or the host GITHUB_BASE names).
+secrets:
+  GITHUB_CLIENT_SECRET: {hosts: [github.com, 'env:GITHUB_BASE'], in: [body, header]}
 db: .data/level-hub.sqlite
 limits:
   upload-mb: 2      # a level's screenshot
