@@ -35,6 +35,9 @@ pub enum Wasm {
 /// deploy script can name the resources of an app it doesn't own.
 fn workers_settings(app: &App, vars: &[(String, String)]) -> Result<gay_server_core::config::WorkersConfig, String> {
     let mut w = app.config.workers.clone();
+    if let Some(n) = app.config.secrets.first() {
+        return Err(format!("app.yaml secrets ({n}): a Worker can't fill a secret's handle yet; this app runs on gay-server alone for now"));
+    }
     if let Some((k, _)) = vars.iter().find(|(k, _)| !app.config.env.contains(k)) {
         return Err(format!("--var {k}: {k} isn't in app.yaml env, so the app wouldn't see it"));
     }

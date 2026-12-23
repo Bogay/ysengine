@@ -26,6 +26,7 @@ use crate::isolate::{scheduled_event, App, Isolate, Reply, Step};
 use crate::load::{load, Yaml};
 use crate::request::{build, Incoming};
 use crate::router::is_upload;
+use gay_server_core::secrets::{Secrets, TEST_NONCE};
 use serde_json::Value;
 use std::path::Path;
 
@@ -114,8 +115,14 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
     // This request's uploads, for blob asks done for real (--db).
     let mut up: Option<Uploads> = None;
     let cap = app.config.body_kb << 10;
+    // The test's secrets: the app's own names, with handles a test file can write out.
+    if let Some(n) = case.secrets.keys().find(|n| !app.config.secrets.contains(n)) {
+        return Err(format!("secrets: {n} isn't in app.yaml secrets"));
+    }
+    let secrets = Secrets::new(TEST_NONCE, &case.secrets);
+    let handles = secrets.handles();
     let mut step = match &case.scheduled {
-        Some(cron) => iso.scheduled(scheduled_event(cron, case.now, case.now, &case.env, "test")),
+        Some(cron) => iso.scheduled(scheduled_event(cron, case.now, case.now, &case.env, &handles, "test")),
         None => {
             let body = case.body_bytes(&app.dir)?;
             let path = case.target.split('?').next().unwrap_or("/");
@@ -128,6 +135,7 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
                 id: "test".into(),
                 now: case.now,
                 env: &case.env,
+                secrets: &handles,
                 upload: is_upload(iso.routes(), &case.method, path),
                 config: &app.config,
             };
@@ -172,9 +180,9 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
             Step::Ask { effect, k, all } => {
                 if let Some(db) = db {
                     let real = if all {
-                        effect.as_array().and_then(|l| l.iter().map(|e| local(e, db, up.as_ref(), cap, case.now)).collect::<Option<Vec<_>>>()).map(serde_json::Value::Array)
+                        effect.as_array().and_then(|l| l.iter().map(|e| local(e, &secrets, db, up.as_ref(), cap, case.now)).collect::<Option<Vec<_>>>()).map(serde_json::Value::Array)
                     } else {
-                        local(&effect, db, up.as_ref(), cap, case.now)
+                        local(&effect, &secrets, db, up.as_ref(), cap, case.now)
                     };
                     if let Some(a) = real {
                         step = if streamed.is_some() { iso.part(k, &a) } else { iso.resume(k, &a) };
@@ -198,7 +206,7 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
     // test of the file sees it); without, the test can check reply `later`.
     if let Some(db) = db {
         for e in reply.later() {
-            if let Some(a) = local(&e, db, None, cap, case.now)
+            if let Some(a) = local(&e, &secrets, db, None, cap, case.now)
                 && a.get("ok") == Some(&Value::Bool(false))
             {
                 return Err(format!("a later ask failed: {e}\n  {a}"));

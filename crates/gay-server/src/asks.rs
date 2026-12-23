@@ -9,6 +9,7 @@ use crate::config::AppConfig;
 use crate::storage::Slot;
 use crate::{crypto, http};
 use gay_server_core::password::{self, Own};
+use gay_server_core::secrets::Secrets;
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -19,6 +20,8 @@ pub use gay_server_core::asks::{failed, reword, sent_file, sort, Sorted, KINDS};
 pub struct Ctx {
     pub config: AppConfig,
     pub db: Slot,
+    /// Where the app's secrets are (read again as their files change).
+    pub env: Arc<crate::sources::Env>,
     pub metrics: Arc<crate::metrics::Metrics>,
     /// The server's channels (shared by every reload).
     pub hub: Arc<crate::channels::Hub>,
@@ -31,9 +34,9 @@ pub struct Ctx {
 }
 
 impl Ctx {
-    pub fn new(config: AppConfig, db: Slot, metrics: Arc<crate::metrics::Metrics>, hub: Arc<crate::channels::Hub>) -> Ctx {
+    pub fn new(config: AppConfig, db: Slot, env: Arc<crate::sources::Env>, metrics: Arc<crate::metrics::Metrics>, hub: Arc<crate::channels::Hub>) -> Ctx {
         let n = if config.hashes > 0 { config.hashes } else { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4) };
-        Ctx { config, db, metrics, hub, retired: tokio::sync::watch::Sender::new(false), hashes: Arc::new(tokio::sync::Semaphore::new(n)) }
+        Ctx { config, db, env, metrics, hub, retired: tokio::sync::watch::Sender::new(false), hashes: Arc::new(tokio::sync::Semaphore::new(n)) }
     }
 }
 
@@ -52,7 +55,16 @@ fn random(body: &Value) -> Value {
 /// The asks done on this machine with no waiting on the world: storage,
 /// blobs and crypto. None for fetch, sleep or an unknown kind. `gay-server
 /// test --db` does these for real. `cap`: limits.body-kb in bytes.
-pub fn local(effect: &Value, db: &Slot, up: Option<&Uploads>, cap: usize, now_ms: u64) -> Option<Value> {
+/// `secrets`: the test's, filled and scrubbed as the server does.
+pub fn local(effect: &Value, secrets: &Secrets, db: &Slot, up: Option<&Uploads>, cap: usize, now_ms: u64) -> Option<Value> {
+    let filled = match secrets.fill(effect) {
+        Ok(f) => f,
+        Err(answer) => return Some(answer),
+    };
+    local_filled(filled.as_ref().unwrap_or(effect), db, up, cap, now_ms).map(|a| secrets.scrub(a))
+}
+
+fn local_filled(effect: &Value, db: &Slot, up: Option<&Uploads>, cap: usize, now_ms: u64) -> Option<Value> {
     if let Some(body) = effect.get("random") {
         return Some(random(body));
     }
@@ -71,8 +83,15 @@ pub fn local(effect: &Value, db: &Slot, up: Option<&Uploads>, cap: usize, now_ms
 /// the request's channel subscription, when it makes channel asks; `up`:
 /// its uploads, for blob asks.
 pub async fn perform(effect: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option<Me>, up: Option<Arc<Uploads>>) -> Value {
+    let secrets = ctx.env.secrets();
+    let answer = perform_with(effect, &secrets, ctx, deadline, me, up).await;
+    // Whatever came back (an error quoting a key, an echo): never a secret's value.
+    secrets.scrub(answer)
+}
+
+async fn perform_with(effect: Value, secrets: &Secrets, ctx: Arc<Ctx>, deadline: Instant, me: Option<Me>, up: Option<Arc<Uploads>>) -> Value {
     let left = deadline.saturating_duration_since(Instant::now());
-    match sort(&effect, &ctx.config, left.as_secs_f64() * 1000.0, now_ms()) {
+    match sort(&effect, &ctx.config, secrets, left.as_secs_f64() * 1000.0, now_ms()) {
         Sorted::Done(a) => a,
         Sorted::Random(body) => random(&body),
         Sorted::Fetch(req, files) => {

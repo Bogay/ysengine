@@ -53,6 +53,7 @@ use gay_server_core::request::{build, Incoming};
 use gay_server_core::router::is_upload;
 use gay_server_core::load::{PasswordAlg, PasswordHash};
 use gay_server_core::password::{self, Own};
+use gay_server_core::secrets::Secrets;
 use gay_server_core::{actors, crypto, http};
 use gay_ys::value::Value;
 
@@ -268,7 +269,7 @@ pub extern "C" fn gs_actor(ptr: *mut u8, len: usize) -> u32 {
             unsafe { gs_random(b.as_mut_ptr(), b.len()) };
             Ok(())
         };
-        let r = st.iso.actor(&kind, &state, &event, now, &mut fill).and_then(|v| actors::reply(&v));
+        let r = st.iso.actor(&kind, &state, &event, now, &Secrets::default(), &mut fill).and_then(|v| actors::reply(&v));
         let print = log(st);
         let mut out = r?.to_json();
         out["print"] = json!(print);
@@ -311,6 +312,8 @@ pub extern "C" fn gs_begin(meta: *mut u8, meta_len: usize, body: *mut u8, body_l
             id: text(m.get("id")).to_string(),
             now,
             env: &env,
+            // Secrets on Workers: not yet (`gay-server build --target workers` refuses an app with any).
+            secrets: &Map::new(),
             upload: is_upload(st.iso.routes(), text(m.get("method")), text(m.get("target")).split('?').next().unwrap_or("/")),
             config: &st.config,
         };
@@ -334,7 +337,7 @@ pub extern "C" fn gs_scheduled(ptr: *mut u8, len: usize) -> u32 {
         let now = m.get("now").and_then(Json::as_u64).unwrap_or(0);
         let env: Map<String, Json> = m.get("env").and_then(Json::as_object).cloned().unwrap_or_default();
         let time = m.get("time").and_then(Json::as_u64).unwrap_or(now);
-        let event = scheduled_event(text(m.get("cron")), time, now, &env, text(m.get("id")));
+        let event = scheduled_event(text(m.get("cron")), time, now, &env, &Map::new(), text(m.get("id")));
         let step = st.iso.scheduled(event);
         Ok(next(st, step, 0, now, false, Rc::from([])))
     }))
@@ -425,7 +428,7 @@ fn error(status: u16, e: &str, st: &mut State) -> Vec<u8> {
 /// ms}`, `{"i" i "sql" ..}`, `{"i" i "channel" ..}`), or its answer when it
 /// is answered here (crypto, random, a bad ask).
 fn job(e: &Json, i: usize, config: &AppConfig, now: u64, uploads: &[Upload]) -> Result<(Json, Option<Finish>), Json> {
-    Ok((match sort(e, config, config.deadline_ms as f64, now) {
+    Ok((match sort(e, config, &Secrets::default(), config.deadline_ms as f64, now) {
         Sorted::Done(a) => return Err(a),
         Sorted::Random(body) => {
             // SAFETY: gs_random fills exactly b.len() bytes of b.
