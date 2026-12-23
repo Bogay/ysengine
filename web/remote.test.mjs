@@ -51,7 +51,7 @@ check('only a ws:// address', /ws:\/\//.test(thrown ?? ''), true);
 
 const link = new RemoteLink(game, 'ws://192.168.1.20:7781/?token=abc', { WebSocketImpl: FakeWS });
 link.start();
-const ws = sockets[0];
+let ws = sockets[0];
 check('dials the address', ws.url, 'ws://192.168.1.20:7781/?token=abc');
 ws.open();
 let r = await ws.ask({ op: 'poll' });
@@ -133,14 +133,20 @@ check('a plugin\'s manifest is refused', /isn't taken/.test(r.problem), true);
 r = await ws.ask({ op: 'play' });
 check('play', [r.playing, game.paused], [true, false]);
 await ws.ask({ op: 'pause' });
+await ws.onclose();
+check('a dropped link lets the game go, and it dials again', [game.paused, link.ws, link.again != null], [false, null, true]);
+clearTimeout(link.again);
+link.again = null;
+link.start();
+ws = sockets.at(-1);
+ws.open();
+await ws.ask({ op: 'pause' });
 const n = ws.sent.length;
 ws.onmessage({ data: JSON.stringify({ op: 'close' }) });
 await link.queue;
 check('close: no reply, and the game plays on', [ws.sent.length, game.paused], [n, false]);
-await ws.ask({ op: 'pause' });
-ws.close();
-check('a dropped link lets the game go', [game.paused, link.ws], [false, null]);
-clearTimeout(link.again);
+await ws.onclose();
+check('and then it doesn\'t dial again', [link.ws, link.again], [null, null]);
 
 // A game kept for the link gives back each input, until the link is gone: then it keeps none, or
 // it would stand still once there are too many.

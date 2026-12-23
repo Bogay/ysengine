@@ -93,10 +93,7 @@ pub(crate) fn answer(g: &mut Game, frames: &mut gay_ys_host::frames::FrameHistor
             return Ask::Restart(Restart { seed: req.get("seed").and_then(Value::as_u64), record: on("record"), live: on("live") });
         }
         "hash" => return Ask::Hash,
-        "close" => {
-            r.set_held(false);
-            return Ask::Close;
-        }
+        "close" => return Ask::Close,
         "scene-edit" => g.add_scene_edit(req.get("edit").cloned().unwrap_or(Value::Null)),
         "files" => match r.merge_files(req.get("files").unwrap_or(&Value::Null)) {
             Ok(all) => return Ask::Files(all),

@@ -6,7 +6,9 @@ use super::wire;
 use anyhow::{anyhow, bail, Context, Result};
 use serde_json::{json, Value};
 use std::net::{TcpStream, ToSocketAddrs};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, Sender};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// How long to wait before dialling again, and for the editor to answer a dial.
@@ -23,6 +25,8 @@ pub(crate) struct Remote {
     replies: Sender<(u64, String)>,
     /// The link the last request came on.
     link: u64,
+    /// The editor is done (`close`): the thread dials no more.
+    over: Arc<AtomicBool>,
     /// Linked now.
     linked: bool,
     /// Paused by the editor.
@@ -47,6 +51,8 @@ impl Remote {
         let url = url.to_string();
         let (incoming, requests) = mpsc::channel();
         let (replies, outgoing) = mpsc::channel::<(u64, String)>();
+        let over = Arc::new(AtomicBool::new(false));
+        let done = over.clone();
         std::thread::Builder::new().name("remote-link".into()).spawn(move || {
             let mut said = String::new();
             for n in 1u64.. {
@@ -56,7 +62,6 @@ impl Remote {
                         said.clear();
                         let send = |m: Option<String>| incoming.send((n, m)).is_ok();
                         wire::pump(ws, &outgoing, |(link, line)| (link == n).then_some(line), send);
-                        println!("[remote] the link to {shown} ended; dialling again");
                     }
                     Err(e) => {
                         let why = format!("{e:#}");
@@ -71,9 +76,16 @@ impl Remote {
                     break;
                 }
                 std::thread::sleep(AGAIN);
+                if done.load(Ordering::Relaxed) {
+                    println!("[remote] the session with {shown} has ended: the game is all yours");
+                    break;
+                }
+                if said.is_empty() {
+                    println!("[remote] the link to {shown} ended; dialling again");
+                }
             }
         })?;
-        Ok(Remote { requests, replies, link: 0, linked: false, held: false, logs: Vec::new(), files: Default::default() })
+        Ok(Remote { requests, replies, link: 0, over, linked: false, held: false, logs: Vec::new(), files: Default::default() })
     }
 
     /// The requests that came, parsed (in crates/gay-formats/src/load.rs: they
@@ -93,7 +105,13 @@ impl Remote {
             };
             self.linked = true;
             match gay_formats::load::load::<gay_formats::load::RemoteMessage>(&text) {
-                Ok(m) => out.push(Value::Object(m.0)),
+                Ok(m) => {
+                    // Here, since the link's end may follow at once and drop what is in `out`.
+                    if m.0.get("op").and_then(Value::as_str) == Some("close") {
+                        self.finish();
+                    }
+                    out.push(Value::Object(m.0));
+                }
                 Err(e) => self.reply(json!({"problem": format!("bad request: {e}")})),
             }
         }
@@ -111,6 +129,12 @@ impl Remote {
 
     pub(crate) fn held(&self) -> bool {
         self.held
+    }
+
+    /// The editor is done: don't dial again once the link ends.
+    fn finish(&mut self) {
+        self.held = false;
+        self.over.store(true, Ordering::Relaxed);
     }
 
     pub(crate) fn set_held(&mut self, held: bool) {

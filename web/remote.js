@@ -173,6 +173,8 @@ export class RemoteLink {
     this.queue = Promise.resolve();
     this.heard = 0;
     /** @type {Kept | null} */ this.kept = null;
+    // The other end is done (`close`). It would have another token now, so nothing dials again.
+    this.over = false;
     // The slots the game had when it was first kept: it starts on copies of them.
     this.ownSaves = null;
     // The game's log effects, for the editor while linked.
@@ -213,9 +215,12 @@ export class RemoteLink {
       // One at a time, in order, so each reply follows its request.
       this.queue = this.queue.then(() => this.handle(ws, req)).catch((e) => this.send(ws, { problem: String(e?.message ?? e) }));
     };
-    ws.onclose = () => {
+    ws.onclose = async () => {
       clearInterval(this.watch);
+      // A `close` that came just before is still in the queue.
+      await this.queue;
       if (this.ws === ws) this.unlinked();
+      if (this.over) { this.say(`the session with ${this.shown} has ended: the game is all yours`); return; }
       this.say(linked ? `the link to ${this.shown} ended; dialling again` : `can't link to ${this.shown}; trying again every ${AGAIN_MS / 1000} s`);
       this.again = setTimeout(() => this.start(), AGAIN_MS);
     };
@@ -255,7 +260,7 @@ export class RemoteLink {
         this.held = false;
         g.paused = !!this.kept?.over;
         break;
-      case 'close': if (this.held) g.paused = false; this.held = false; return null;
+      case 'close': this.over = true; if (this.held) g.paused = false; this.held = false; return null;
       case 'step': {
         this.held = true;
         g.paused = true;

@@ -24,7 +24,7 @@
 //!   {"op" "state"|"set-state"|"eval"|"debug"|"profile" ...}
 //!                                      as for a hosted game (src/host/ops.rs)
 //!   {"op" "scene-edit" "edit" e}       e goes to its next update's input.scene-edit
-//!   {"op" "close"}                     the editor is done (no reply); the game plays on
+//!   {"op" "close"}                     the editor is done (no reply); the game plays on, and doesn't dial again
 //!
 //! Every reply has `tick`, `rate`, `config`, `title` and `playing`, `error`
 //! when the game has stopped with one, `debug` while the debugger is on,
