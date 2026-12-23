@@ -105,6 +105,7 @@ them on the [website](https://gay-engine-website.bogay.workers.dev/examples/).
 | [docs/prelude/](docs/prelude/README.md) | The prelude's helpers, by task and one page per module |
 | [docs/animation.md](docs/animation.md), [docs/vfx.md](docs/vfx.md) | Sprite animation clips and the timeline; particle and effect files |
 | [docs/testing.md](docs/testing.md) | `gay test` and the test helpers |
+| [docs/mcp.md](docs/mcp.md) | `gay mcp`: an AI agent plays a game, sees it and saves recordings |
 | [docs/multiplayer.md](docs/multiplayer.md), [docs/cloudflare.md](docs/cloudflare.md) | Online play, the relay, the lobby, accounts, hosting on Cloudflare |
 | [docs/leaderboard.md](docs/leaderboard.md) | A leaderboard Worker to deploy yourself, for the `http` effect |
 | [docs/server.md](docs/server.md) | `gay-server`: HTTP APIs written in YS (routes as data, middleware, asks, tests) |

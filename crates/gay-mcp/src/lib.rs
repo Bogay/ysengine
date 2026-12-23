@@ -1,0 +1,32 @@
+//! `gay mcp <game-dir>`: an agent plays a game and looks into it through the Model Context
+//! Protocol (docs/mcp.md).
+//!
+//! The server is this process, not the game: the game runs in a child process ([`child`]), so an
+//! endless loop or a crash in it leaves the agent connected, and a released game has no server in
+//! it. [`session`] is what the tools do, on JSON; it knows no MCP. [`tools`] says what they take
+//! and give, and [`server`] is the protocol around them.
+//!
+//! The game only moves when a tool moves it, so an agent that thinks for ten seconds finds the
+//! game where it left it, and the inputs of a session are a recording that plays back.
+
+pub mod child;
+pub mod server;
+pub mod session;
+pub mod tools;
+
+use serde_json::Value;
+
+/// A running game that answers requests (crates/gay/src/mcp/play.rs lists them).
+pub trait Link: Send {
+    /// One request and its reply. An error means that the game is gone.
+    fn ask(&mut self, req: &Value) -> Result<Value, String>;
+}
+
+/// Where games come from: a new one for each start of a session and each replay of a recording.
+pub trait Host: Send {
+    /// Start the game with this seed. `again`: to play a recording, which has every answer, so
+    /// nothing the game asks for goes out.
+    fn open(&mut self, seed: u64, again: bool) -> Result<Box<dyn Link>, String>;
+    /// The game's folder, which recordings are written in.
+    fn dir(&self) -> &std::path::Path;
+}

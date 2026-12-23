@@ -33,6 +33,7 @@ Where things are:
 | `crates/gay-desktop/` | What owns an OS handle, behind the core's `Platform` (`os::Desktop`): window looks and cursors, the desk, audio, gamepads, keys, file dialogs, clipboard, notifications, crash reports, system fonts, the keychain, process sources; the cargo features audio/gamepad/clipboard/dialogs/keychain/notify are its |
 | `crates/gay/src/tools/` | Developer commands that need the window or the headless host: bench, movie, the in-window devtools, editor commands (`edit --cmd`) |
 | `crates/gay-devtools/` | The other developer commands: lint, LSP, fmt, doc, `gay test`, `gay script`, `gay server`, yarn, VFX strips; the editor's own `fs` operations (`pkg`, server app code) |
+| `crates/gay-mcp/`, `crates/gay/src/mcp/` | `gay mcp`: the MCP server with its tools and session; the process its game runs in |
 | `crates/gay/src/*.rs` | The effects host, launcher, sandbox storage |
 | `crates/gay-core/prelude/*.ys` | The prelude every game gets, in name order; `crates/gay-core/src/driver.ys` runs the game |
 | `crates/gay-ys-front` | The YS front end: YS to Clojure (a port of YAMLScript's compiler) |
