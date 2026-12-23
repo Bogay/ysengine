@@ -167,6 +167,12 @@ pub fn player_input(input: &str) -> Result<String, JsError> {
     Ok(netcode::player_input(value(input)?).to_string())
 }
 
+/// The input of the first ticks: nothing held or pressed (JSON out).
+#[wasm_bindgen(js_name = netNeutral)]
+pub fn neutral() -> String {
+    gay_core::input::neutral().to_string()
+}
+
 /// Whether a turn-based game updates on this player's input.
 #[wasm_bindgen(js_name = netHasEdge)]
 pub fn has_edge(input: &str) -> Result<bool, JsError> {

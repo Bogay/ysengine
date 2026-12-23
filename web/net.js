@@ -133,13 +133,9 @@ export const netEnv = (me, players, start) => JSON.parse(wasm.netEnv(me, players
 export const playerInput = (input) => JSON.parse(wasm.netPlayerInput(json(input)));
 
 /** The input of the first `delay` ticks, for everybody: nothing held or
- *  pressed. Every machine must build exactly this (crates/gay-core/src/input.rs's
- *  Input::default() through player_input on the desktop; it moves to Rust
- *  with the input model, web-unify G2). */
-export const NEUTRAL = Object.freeze({
-  keys: {}, mouse: { down: false, pressed: false, released: false, wheel: 0, 'wheel-x': 0, x: 0, y: 0 },
-  pads: [], pressed: {}, released: {}, repeated: {}, text: '', touches: [],
-});
+ *  pressed. Every machine must build exactly this, so it is the desktop's
+ *  own (crates/gay-core/src/input.rs `neutral`). */
+export const neutral = () => JSON.parse(wasm.netNeutral());
 
 /** What a turn-based game updates on, in one player's input. */
 export const hasEdge = (p) => wasm.netHasEdge(json(p ?? {}));

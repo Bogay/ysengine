@@ -189,6 +189,20 @@ pub(crate) fn rollback_mode(game: &Game, start: &Value) -> Option<u64> {
 pub(crate) const SENT_KEPT: usize = 600;
 /// How long to keep trying to get back to the relay after a drop.
 pub(crate) const RECONNECT_FOR: Duration = Duration::from_secs(60);
+/// How long after dialling to dial again when that failed.
+const REDIAL_AFTER: Duration = Duration::from_secs(1);
+/// How long a dial may take to give us our seat back: a slow line needs
+/// seconds for the handshakes, so an attempt under way is left alone.
+const DIAL_FOR: Duration = Duration::from_secs(10);
+
+/// Whether to dial the relay now. `dialled`: how long ago we last did, if we
+/// are reconnecting; `closed`: the connection (or that dial) has failed.
+pub(crate) fn dial_now(dialled: Option<Duration>, closed: bool) -> bool {
+    match dialled {
+        None => closed,
+        Some(t) => t >= if closed { REDIAL_AFTER } else { DIAL_FOR },
+    }
+}
 
 /// The shortest gap between two `update-again` updates in a row (#477): a
 /// game that asks every time runs about 60 a second, not as fast as it can.
@@ -205,7 +219,7 @@ impl NetPlay {
     pub(crate) fn new(j: net::Joined, url: String, title: String, room: Option<String>, secrets: Option<net::Secrets>, rollback: Option<u64>) -> NetPlay {
         let players = j.start.get("players").and_then(Value::as_u64).unwrap_or(2) as usize;
         let delay = j.start.get("delay").and_then(Value::as_u64).unwrap_or(net::DEFAULT_DELAY);
-        let neutral = net::player_input(Input::default().to_json(0.0, 0));
+        let neutral = gay_core::input::neutral();
         let secret = j.secret();
         if let (Some(s), Some(store)) = (&secret, &secrets) {
             store.keep(j.me, s);
@@ -273,7 +287,7 @@ impl NetPlay {
         if since == now {
             gay_formats::note_out!("[net] lost the relay; reconnecting");
         }
-        self.reconnect = Some((since, now + Duration::from_secs(1)));
+        self.reconnect = Some((since, now));
         self.client = net::Client::open(&self.url);
         self.client.send(hello);
     }
@@ -391,3 +405,18 @@ pub(crate) fn their_state(game: &Game, player: usize, tick: u64, theirs: &Value)
 }
 
 //------------------------------------------------------------------ window
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_dial_under_way_is_left_alone() {
+        let secs = |s: f64| Some(Duration::from_secs_f64(s));
+        assert!(dial_now(None, true) && !dial_now(None, false));
+        // Failed: again a second after it started.
+        assert!(!dial_now(secs(0.3), true) && dial_now(secs(1.0), true));
+        // Still at its handshakes: not cut off, until it takes far too long.
+        assert!(!dial_now(secs(1.0), false) && !dial_now(secs(6.0), false) && dial_now(secs(10.0), false));
+    }
+}
