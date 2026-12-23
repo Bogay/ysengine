@@ -1,0 +1,25 @@
+# Outpost tests: run with `gay test examples/games/outpost`.
+# The models here are stand-ins made in code; the real ones are files the
+# game reads as it starts.
+
+s0 =: test-init(1)
+step =: model-add(model-new("stairs" {"slab" {}}) model-box([0 0 0] [1 0.25 1] "slab"))
+answer =: hash-map("fs" {"model/stairs" {"data" step}})
+read-fx =: test-effects(s0 answer)
+s1 =: test-step(s0 answer)
+meshes =: \(count(filter(\(get(_ "mesh") == "stairs.slab") test-view(_))))
+rest =: test-idle(s1 60)
+you =: \(get(phys-body(_ "you") "pos"))
+rolled =: test-run(rest vec(repeat(90 {"keys" ["w"]})))
+turned =: test-run(rest vec(repeat(30 {"keys" ["e"]})))
+again =: test-step(rolled {"pressed" ["r"]})
+
+=>: check(
+  expect("a model read is kept" get-in(s1 ["models" "stairs" "name"]) "stairs")
+  expect("the stairs get a fixed body in each of their two places" mapv(\(vector(get(_ "id") get(_ "type") get(_ "pos"))) filter(\(get(_ "shape") == "mesh") read-fx)) [["stairs0" "fixed" [-1.8 0 -3.2]] ["stairs1" "fixed" [6.2 0 -3.2]]])
+  expect("and are drawn in both" vector(meshes(s0) meshes(s1)) [0 2])
+  expect("the ball comes to rest on the ground" (abs((get(you(rest) 1) - R)) < 0.05) true)
+  expect("W rolls it away from the camera" (get(you(rolled) 2) < 0) true)
+  expect("through the first gem" rolled.got [0])
+  expect("E turns the camera" (turned.yaw < rest.yaw) true)
+  expect("R starts again" vector(again.got (get(you(test-idle(again 2)) 2) > 5)) [[] true]))

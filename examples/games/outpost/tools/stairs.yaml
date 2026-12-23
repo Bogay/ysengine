@@ -1,0 +1,33 @@
+# The stairs, made with the Model tool's commands:
+#   gay edit examples/games/outpost --cmd "$(cat examples/games/outpost/tools/stairs.yaml)"
+# Twelve steps drawn on the ground, each a quarter unit higher than the last,
+# joined into one solid. The game stands the model in two places.
+- {cmd: model-set, model: {name: stairs, materials: {slab: {texture: slab, size: 1}}, solids: []}}
+- {cmd: model-shape, shape: rect, from: [0.0, 0], to: [0.4, 1.2], height: 0.25, material: slab}
+- {cmd: model-shape, shape: rect, from: [0.4, 0], to: [0.8, 1.2], height: 0.50, material: slab}
+- {cmd: model-shape, shape: rect, from: [0.8, 0], to: [1.2, 1.2], height: 0.75, material: slab}
+- {cmd: model-shape, shape: rect, from: [1.2, 0], to: [1.6, 1.2], height: 1.00, material: slab}
+- {cmd: model-shape, shape: rect, from: [1.6, 0], to: [2.0, 1.2], height: 1.25, material: slab}
+- {cmd: model-shape, shape: rect, from: [2.0, 0], to: [2.4, 1.2], height: 1.50, material: slab}
+- {cmd: model-shape, shape: rect, from: [2.4, 0], to: [2.8, 1.2], height: 1.75, material: slab}
+- {cmd: model-shape, shape: rect, from: [2.8, 0], to: [3.2, 1.2], height: 2.00, material: slab}
+- {cmd: model-shape, shape: rect, from: [3.2, 0], to: [3.6, 1.2], height: 2.25, material: slab}
+- {cmd: model-shape, shape: rect, from: [3.6, 0], to: [4.0, 1.2], height: 2.50, material: slab}
+- {cmd: model-shape, shape: rect, from: [4.0, 0], to: [4.4, 1.2], height: 2.75, material: slab}
+- {cmd: model-shape, shape: rect, from: [4.4, 0], to: [4.8, 1.2], height: 3.00, material: slab}
+- {cmd: model-join, solid: 0, with: 1}
+- {cmd: model-join, solid: 0, with: 1}
+- {cmd: model-join, solid: 0, with: 1}
+- {cmd: model-join, solid: 0, with: 1}
+- {cmd: model-join, solid: 0, with: 1}
+- {cmd: model-join, solid: 0, with: 1}
+- {cmd: model-join, solid: 0, with: 1}
+- {cmd: model-join, solid: 0, with: 1}
+- {cmd: model-join, solid: 0, with: 1}
+- {cmd: model-join, solid: 0, with: 1}
+- {cmd: model-join, solid: 0, with: 1}
+- {cmd: model-tidy}
+# An arrow on the top tread points off its side, to where the stairs lead.
+- {cmd: model-stamp, face: 25, at: [4.6, 3, 0.6], sheet: signs, region: arrow, width: 0.35, turn: 3}
+- {cmd: shot, out: out/outpost-stairs.png}
+- {cmd: model-save}

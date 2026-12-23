@@ -6,7 +6,8 @@ checks that a model's solids are closed, cuts its faces into triangles, makes a
 [mesh](../3d.md#meshes-made-at-run-time) for each material, draws it with repeating textures and gives
 [physics](../physics.md) a shape to collide with. A game wants it for level geometry it builds in
 code or reads from a file. It is also the file format the scene editor's
-[Model tool](../editor.md#model) writes.
+[Model tool](../editor.md#model) writes. `examples/games/outpost` is a small level of three models made
+there, read, drawn and collided with by a short game.
 
 This whole game builds a floor with a pillar on it and turns the camera round them:
 

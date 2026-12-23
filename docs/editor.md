@@ -849,7 +849,9 @@ models of flat faces for the game's `models/` with the [model plugin](plugins/mo
 The view splits: the game above, the model below in a 3D view of its own, which the editor draws
 (the game is not asked for anything). The tool starts with a box 2 units a side standing on the
 ground. Drag with the right or the middle button to turn the camera round the model; the wheel
-comes closer and goes away.
+comes closer and goes away. `examples/games/outpost` is a level made with it: a hut, stairs and a
+deck, each from a list of the tool's [commands](#commands-for-agents-and-scripts) kept in its
+`tools/` folder.
 
 - **Draw** adds a shape. **Rect** and **Circle** take one drag, corner to corner or centre to
   edge; **Polygon** takes a click a corner, and a click on the first corner (or enter) closes it.
@@ -1451,7 +1453,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: model-select, solid: 0, face: 4}` | pick a face, or a point with `point: 6` (`solid` defaults to 0; all count from 0); with neither, pick nothing |
 | `{cmd: model-move, by: [0, 0.5, 0]}` | move the picked face or point by `[x, y, z]` |
 | `{cmd: model-face, do: flip}` | `delete`, `flip`, `double` or `single` the picked face |
-| `{cmd: model-shape, shape: rect, from: [0, 0], to: [2, 1], height: 1}` | add a solid from an outline, as **Draw** does: `rect` (`from`, `to`), `circle` (`centre`, `radius`, `sides`, 24 without it) or `poly` (`points`), each point `[a, b]` on the plane drawn on: the ground, where it is `[x, z]`, or the face `face` of `solid`. `height` pushes it out of the plane (into it when negative; 1 on the ground and 0.25 on a face without it); `material` and `smooth` as the solid's faces take them. The far face is picked after |
+| `{cmd: model-shape, shape: rect, from: [0, 0], to: [2, 1], height: 1}` | add a solid from an outline, as **Draw** does: `rect` (`from`, `to`), `circle` (`centre`, `radius`, `sides`, 24 without it) or `poly` (`points`), each point `[a, b]` on the plane drawn on: the ground, where it is `[x, z]`, or the face `face` of `solid`. `height` pushes it out of the plane (into it when negative; 1 on the ground and 0.25 on a face without it); `material` and `smooth` as the solid's faces take them. The far face is picked after. On a face, `[a, b]` counts along the plane's own two axes from the point of the plane nearest the world's origin (`model-face-plane` in the [model plugin](plugins/model.md)): `[x, y]` on a wall that faces +z, `[y, z]` on one that faces +x |
 | `{cmd: model-cut, solid: 0, face: 4, from: [-1, 2, 0], to: [1, 2, 0]}` | cut a face in two along the line between two points `[x, y, z]` of its outline, as **Cut** does. The first piece keeps the face's number and is picked; the second is the solid's last face |
 | `{cmd: model-fill, solid: 0}` | put a face on every opening of a solid, as **Fill** does; of every solid without `solid`. Fails when nothing is open |
 | `{cmd: model-pocket, solid: 0, face: 4, shape: rect, from: [0.5, 1], to: [1.5, 2], depth: 0.25}` | push an outline into a face, as **In** and **Through** do: a pocket `depth` deep (0.25 without it) whose floor is picked, or with `through: true` a hole out through the face behind. The outline is `model-shape`'s, on the face's plane |

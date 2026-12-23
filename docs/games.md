@@ -162,6 +162,14 @@
   `box3-push`) collecting gems, with a drone of six meshes posed by nested 3D `group`s, a following
   orbit camera, a HUD label projected over the nearest gem, and click-to-zap picking with `cam3-ray`
   and `ray3-sphere`.
+- **`examples/games/outpost`**: a level made in the editor's [Model tool](editor.md#model). A brick hut
+  with a door, a window and a doorstep, a flight of stairs and a deck on round posts are three
+  [models](plugins/model.md) in `models/`, each written by the tool's commands in `tools/`
+  (`gay edit examples/games/outpost --cmd "$(cat examples/games/outpost/tools/hut.yaml)"` makes
+  the hut again). The signs and the crack are stamps, the lines and the soot are paint. The game
+  reads the models, draws them with `model-draw`, stands the stairs in two places and gives
+  physics their faces with `model-collider`; a ball rolls in at the door and up the stairs for
+  three gems.
 - **`examples/games/mesh-terrain`**: a 3D mesh made at run time. A heightfield becomes a `mesh-make`
   effect (`mesh-heightfield`), drawn by name with a grass texture under an orbiting camera and an
   evening `sky:` the far hills fade into, with `billboard` trees standing on it; space raises a hill

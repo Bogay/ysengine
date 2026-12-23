@@ -1,0 +1,90 @@
+!ys-0
+
+# OUTPOST: a small level made in the editor's Model tool. The hut, the
+# stairs and the deck are models in models/, written by the commands in
+# tools/; the game reads them, draws them with their paint and collides
+# with their faces. The stairs are one model stood in two places.
+# WASD or arrows: roll. Q/E: turn the camera. Space: hop. R: start again.
+
+W =: 640
+H =: 360
+NAMES =: vector("hut" "stairs" "deck")
+# Where each model stands: [model pos].
+PLACES =: vector(vector("hut" [0 0 0]) vector("stairs" [-1.8 0 -3.2]) vector("deck" [7 0 -2]) vector("stairs" [6.2 0 -3.2]))
+GEMS =: vector([0 0.8 0] [0 3.6 0] [9 3.6 0])
+START =: vector(0 0.6 6)
+R =: 0.35
+
+defn config()::
+  title: Outpost
+  about: 'A level made in the Model tool: roll into the hut, up the stairs to its roof and onto the deck for three gems.'
+  engine: "0.6"
+  requires: [model]
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#aab4c4'
+
+defn world():
+  ground =: phys-add("ground" {"type" "fixed" "shape" "box" "size" [60 1 60] "pos" [0 -0.5 0] "friction" 0.8})
+  you =: phys-add("you" hash-map("shape" "ball" "radius" R "pos" START "friction" 0.2 "ccd" true "damping" 0.2))
+  =>: vector(phys-world({"dim" 3 "gravity" [0 -18 0]}) ground you)
+
+defn init(env):
+  s =: hash-map("models" {} "yaw" 0 "got" vector() "t" 0)
+  =>: apply(fx s concat(world() map(\(model-read(str("model/" _) _)) NAMES)))
+
+# A model read: it goes in the state, and a fixed body for each place it stands.
+defn stand(s in name):
+  m =: fs-data(in str("model/" name))
+  spots =: filter(\(first(_) == name) PLACES)
+  bodies =: map-indexed(fn([i p] phys-add(str(name i) merge(model-collider(m) hash-map("type" "fixed" "pos" second(p) "friction" 0.8)))) spots)
+  =>: vector(assoc-in(s ["models" name] m) bodies)
+
+defn taken(s in):
+  =>: reduce(fn([r name] if(fs-data(in str("model/" name)) (let [t (stand (first r) in name)] (vector (first t) (into (second r) (second t)))) r)) vector(s vector()) NAMES)
+
+defn steer(s in):
+  b =: phys-body(s "you")
+  f =: input-axis(in.keys "s" "w") + input-axis(in.keys "down" "up")
+  r =: input-axis(in.keys "a" "d") + input-axis(in.keys "left" "right")
+  sy =: det-sin(s.yaw)
+  cy =: det-cos(s.yaw)
+  vx =: ((r * cy) - (f * sy)) * 4.5
+  vz =: (0 - ((r * sy) + (f * cy))) * 4.5
+  low =: b && (abs(get(b.vel 1)) < 0.6)
+  vy =: if((low && get(in.pressed "space")) 6.5 get(b.vel 1))
+  =>: when(b phys-set("you" hash-map("vel" vector(vx vy vz))))
+
+defn gather(s):
+  b =: phys-body(s "you")
+  near =: when(b filter(\(v3-len(v3-sub(nth(GEMS _) b.pos)) < 0.8) range(count(GEMS))))
+  =>: assoc(s "got" vec(distinct(concat(s.got near))))
+
+defn update(s in):
+  s =: phys-sync(s in)
+  r =: taken(s in)
+  s =: gather(merge(first(r) hash-map("t" (s.t + in.dt) "yaw" (s.yaw + (input-axis(in.keys "e" "q") * 1.8 * in.dt)))))
+  b =: phys-body(s "you")
+  cond:
+    (get(in.pressed "r") || (b && (get(b.pos 1) < -5))): apply(fx assoc(s "got" vector()) vector(phys-set("you" hash-map("pos" START "vel" [0 0 0]))))
+    else: apply(fx s concat(second(r) keep(identity vector(steer(s in)))))
+
+defn place-view(s p):
+  m =: get(s.models first(p))
+  =>: if(m model-draw(m hash-map("pos" second(p))) vector())
+
+defn gem-view(s i):
+  p =: nth(GEMS i)
+  =>: when(not(some(\(_ == i) s.got)) hash-map("mesh" "sphere" "pos" v3-add(p vector(0 (0.1 * det-sin((s.t * 3) + i)) 0)) "scale" 0.3 "color" "#4dd0e1" "unlit" true))
+
+defn view(s):
+  b =: phys-body(s "you")
+  at =: if(b b.pos START)
+  cam =: assoc(cam3-orbit(v3-add(at [0 0.6 0]) s.yaw 0.45 7) "fov" 55)
+  ground =: hash-map("mesh" "cube" "pos" [0 -0.5 0] "scale" [60 1 60] "color" "#5d7052")
+  you =: hash-map("mesh" "sphere" "pos" at "rot" if(b b.rot [0 0 0 1]) "scale" (R * 2) "color" "#ef6c00")
+  done =: count(s.got) == count(GEMS)
+  hud =: hash-map("text" if(done "all three - R to start again" str("gems " count(s.got) "/" count(GEMS))) "x" 12 "y" 10 "size" 2 "color" "#1b1f2a")
+  help =: hash-map("text" "WASD roll   Q/E turn   space hop   R again" "x" 12 "y" 340 "size" 1 "color" "#1b1f2a")
+  =>: vec(concat(vector(cam hash-map("light3d" [-0.4 -1 -0.6]) ground you) mapcat(partial(place-view s) PLACES) keep(partial(gem-view s) range(count(GEMS))) vector(hud help)))
