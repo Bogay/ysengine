@@ -81,6 +81,7 @@ impl Store {
         c.execute_batch(
             "CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, at INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS _kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, expires INTEGER);
+             CREATE INDEX IF NOT EXISTS _kv_expires ON _kv (expires) WHERE expires IS NOT NULL;
              CREATE TABLE IF NOT EXISTS _blobs (key TEXT PRIMARY KEY, size INTEGER NOT NULL, type TEXT NOT NULL, sha256 TEXT NOT NULL, updated INTEGER NOT NULL);
              CREATE INDEX IF NOT EXISTS _blobs_sha256 ON _blobs (sha256);",
         )
@@ -123,6 +124,11 @@ impl Store {
             None => self.connect()?,
         };
         let r = f(&mut c);
+        // The pool shares its connections between requests: a transaction
+        // left open (a BEGIN) would swallow what the next ones write.
+        if !c.is_autocommit() && c.execute_batch("ROLLBACK").is_err() {
+            return Ok(r); // dropped, not kept
+        }
         let mut idle = self.idle.lock().unwrap();
         if idle.len() < 16 {
             idle.push(c);
@@ -284,7 +290,12 @@ fn run(c: &Connection, q: &str, args: Vec<Sql>) -> Result<Value, String> {
 
 fn one(c: &mut Connection, body: &Value) -> Result<Value, String> {
     let (q, args) = statement(body)?;
-    run(c, &q, args)
+    let r = run(c, &q, args)?;
+    if !c.is_autocommit() {
+        // `with` rolls it back.
+        return Err("a transaction can't stay open between sql asks: put its statements in one sql-batch".into());
+    }
+    Ok(r)
 }
 
 fn batch(c: &mut Connection, body: &Value) -> Value {
@@ -316,11 +327,24 @@ value = CASE WHEN _kv.expires IS NOT NULL AND _kv.expires <= ?4 THEN CAST(?2 AS 
 expires = CASE WHEN _kv.expires IS NOT NULL AND _kv.expires <= ?4 THEN ?3 ELSE _kv.expires END \
 RETURNING CAST(value AS INTEGER) AS v";
 
+/// ?1 now (seconds). Each write with a ttl deletes a few expired rows, more
+/// than it adds, so the table holds little more than what is live.
+/// (workers/worker.js has the same.)
+pub const KV_SWEEP: &str = "DELETE FROM _kv WHERE key IN (SELECT key FROM _kv WHERE expires IS NOT NULL AND expires <= ?1 LIMIT 20)";
+
 /// kv add's n: a whole number (default 1).
 fn add_n(v: Option<&Value>) -> Result<i64, String> {
     match v {
         None | Some(Value::Null) => Ok(1),
         Some(n) => n.as_i64().or_else(|| n.as_f64().filter(|f| f.fract() == 0.0 && f.abs() < 9e15).map(|f| f as i64)).ok_or_else(|| "kv add wants a whole number n".to_string()),
+    }
+}
+
+/// [`KV_SWEEP`] after a write with a ttl. The write is done, so a failure
+/// here isn't its failure: the next one tries again.
+fn sweep(c: &Connection, expires: Option<i64>, now: i64) {
+    if expires.is_some() {
+        let _ = c.execute(KV_SWEEP, [now]);
     }
 }
 
@@ -344,6 +368,7 @@ fn kv(c: &mut Connection, body: &Value, now_ms: u64) -> Result<Value, String> {
         };
         c.execute("INSERT OR REPLACE INTO _kv (key, value, expires) VALUES (?1, ?2, ?3)", rusqlite::params![k, value, expires])
             .map_err(|e| e.to_string())?;
+        sweep(c, expires, now);
         return Ok(json!({"ok": true}));
     }
     if let Some(k) = m.get("add") {
@@ -354,6 +379,7 @@ fn kv(c: &mut Connection, body: &Value, now_ms: u64) -> Result<Value, String> {
             Some(t) => Some(now + t.as_f64().filter(|s| *s > 0.0).ok_or("kv ttl wants seconds")?.ceil() as i64),
         };
         let v: i64 = c.query_row(KV_ADD, rusqlite::params![k, n, expires, now], |r| r.get(0)).map_err(|e| e.to_string())?;
+        sweep(c, expires, now);
         return Ok(json!({"ok": true, "value": v}));
     }
     if let Some(k) = m.get("delete") {
@@ -552,5 +578,41 @@ mod tests {
         assert_eq!(add("c", json!(-3), Value::Null, 0)["value"], json!(-2));
         assert_eq!(add("c", json!(1.5), Value::Null, 0)["ok"], json!(false));
         assert_eq!(s.perform(&json!({"kv": {"get": "c"}}), 999_999_999).unwrap()["value"], json!(-2));
+    }
+
+    #[test]
+    fn expired_rows_are_deleted_by_later_writes() {
+        let s = store("kv-sweep", &[]);
+        let kv = |ask: Value, at: u64| s.perform(&json!({"kv": ask}), at).unwrap();
+        let rows = || s.perform(&json!({"sql": "SELECT count(*) AS n FROM _kv"}), 0).unwrap()["rows"][0]["n"].as_i64().unwrap();
+        kv(json!({"put": "kept", "value": 1}), 0);
+        for i in 0..30 {
+            kv(json!({"add": format!("rl:{i}"), "ttl": 60}), 0);
+        }
+        assert_eq!(rows(), 31);
+        // 20 at a time, by a write with a ttl; what is live stays.
+        kv(json!({"put": "plain", "value": 1}), 61_000);
+        assert_eq!(rows(), 32);
+        kv(json!({"add": "rl:new", "ttl": 60}), 61_000);
+        assert_eq!(rows(), 13);
+        kv(json!({"put": "s", "value": 1, "ttl": 60}), 61_000);
+        assert_eq!(kv(json!({"list": ""}), 61_000)["keys"], json!(["kept", "plain", "rl:new", "s"]));
+        assert_eq!(rows(), 4);
+    }
+
+    #[test]
+    fn a_transaction_left_open_is_rolled_back() {
+        let s = store("sql-begin", &[("001.sql", "CREATE TABLE t (id INTEGER PRIMARY KEY);")]);
+        let sql = |q: &str| s.perform(&json!({"sql": q}), 0).unwrap();
+        for q in ["BEGIN", "BEGIN IMMEDIATE", "SAVEPOINT a"] {
+            let r = sql(q);
+            assert!(r["ok"] == json!(false) && r["error"].as_str().unwrap().contains("sql-batch"), "{q}: {r}");
+        }
+        // A batch that ends its own transaction and opens another.
+        s.perform(&json!({"sql-batch": [{"query": "COMMIT"}, {"query": "BEGIN"}, {"query": "INSERT INTO t VALUES (1)"}, {"query": "nope"}]}), 0);
+        // What comes next is committed: another connection sees it.
+        assert_eq!(sql("INSERT INTO t VALUES (2)")["ok"], json!(true));
+        let n: i64 = Connection::open(&s.path).unwrap().query_row("SELECT count(*) FROM t WHERE id = 2", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 1);
     }
 }

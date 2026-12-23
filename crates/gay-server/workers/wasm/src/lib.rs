@@ -71,6 +71,10 @@ fn worker_random(buf: &mut [u8]) -> Result<(), getrandom::Error> {
 }
 getrandom::register_custom_getrandom!(worker_random);
 
+/// How long after its last part a streamed reply is kept, when nobody asks
+/// for the next one.
+const PART_STALE_MS: u64 = 3_600_000;
+
 /// An ask waiting for the Worker.
 struct Pending {
     k: Value,
@@ -80,6 +84,7 @@ struct Pending {
     finish: HashMap<usize, Finish>,
     all: bool,
     asks: usize,
+    /// When the request came, or a streamed reply's last answer (Unix ms).
     now: u64,
     /// Part of a streamed reply ([`Isolate::part`] rather than resume).
     part: bool,
@@ -293,8 +298,10 @@ pub extern "C" fn gs_begin(meta: *mut u8, meta_len: usize, body: *mut u8, body_l
         let now = m.get("now").and_then(Json::as_u64).unwrap_or(0);
         // A request the Worker stopped waiting on (its client went away, so
         // gs_drop never came) is long past its deadline: forget its ask.
+        // A streamed reply may go on for hours: each of its parts has a
+        // deadline of its own, and waits as long as its client reads slowly.
         let stale = st.config.deadline_ms.saturating_mul(2);
-        st.pending.retain(|_, p| p.now.saturating_add(stale) > now);
+        st.pending.retain(|_, p| p.now.saturating_add(if p.part { stale.max(PART_STALE_MS) } else { stale }) > now);
         let incoming = Incoming {
             method: text(m.get("method")),
             target: text(m.get("target")),
@@ -338,8 +345,11 @@ pub extern "C" fn gs_resume(k: u32, ptr: *mut u8, len: usize) -> u32 {
     let input = take(ptr, len);
     put(with_state(|st| {
         let Some(mut p) = st.pending.remove(&(k as u64)) else { return Err(format!("no ask {k}")) };
-        let list = json_in(&input, "the answers")?;
-        for pair in list.as_array().into_iter().flatten() {
+        let m = json_in(&input, "the answers")?;
+        if p.part {
+            p.now = m.get("now").and_then(Json::as_u64).unwrap_or(p.now);
+        }
+        for pair in m.get("answers").and_then(Json::as_array).into_iter().flatten() {
             let (Some(i), Some(a)) = (pair.get(0).and_then(Json::as_u64), pair.get(1)) else { continue };
             let i = i as usize;
             if i < p.answers.len() {

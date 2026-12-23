@@ -383,6 +383,13 @@ pub struct MusicState {
     pub playing: bool,
 }
 
+/// One player's input with nothing held or pressed, as it travels: what every
+/// machine of an online game runs its first ticks on, before anybody's input
+/// arrives. The browser takes it from here (web/net.js `neutral`).
+pub fn neutral() -> Value {
+    gay_formats::netcode::player_input(Input::default().to_json(0.0, 0))
+}
+
 impl Input {
     pub fn to_json(&self, dt: f64, tick: u64) -> Value {
         let mut keys = self.held.clone();

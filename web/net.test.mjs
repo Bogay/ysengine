@@ -80,13 +80,15 @@ check('and forgotten', same(s.all(), []) && store.size === 0);
 
 // Inputs.
 check('player input drops dt and tick', same(net.playerInput({ tick: 4, dt: 0.016, keys: {}, text: '' }), { keys: {}, text: '' }));
-check('no edge', !net.hasEdge(net.NEUTRAL));
+const NEUTRAL = net.neutral();
+check('no edge', !net.hasEdge(NEUTRAL));
 check('an edge', net.hasEdge({ pressed: { space: true } }));
 check('env.net', same(net.netEnv(1, 2, { accounts: [{ id: 'a' }] }), { accounts: [{ id: 'a' }], me: 1, players: 2 }));
-const neutral = JSON.parse(m.netPlayerInput(JSON.stringify(net.NEUTRAL)));
-check('NEUTRAL is canonical', same(neutral, net.NEUTRAL));
-const l = new net.Lockstep(0, 2, 2, net.NEUTRAL);
-check('lockstep: neutral first', l.ready() && l.local({ me: 0 }) === 2 && same(l.take(), [net.NEUTRAL, net.NEUTRAL]));
+check('neutral is canonical', same(JSON.parse(m.netPlayerInput(JSON.stringify(NEUTRAL))), NEUTRAL));
+check('neutral has every mouse field', same(Object.keys(NEUTRAL.mouse).sort(),
+  ['clicks', 'down', 'dx', 'dy', 'locked', 'pressed', 'released', 'wheel', 'wheel-x', 'x', 'y']));
+const l = new net.Lockstep(0, 2, 2, NEUTRAL);
+check('lockstep: neutral first', l.ready() && l.local({ me: 0 }) === 2 && same(l.take(), [NEUTRAL, NEUTRAL]));
 l.local({ me: 1 });
 l.take();
 check('lockstep: waits', !l.ready() && same(l.waitingFor(), [1]) && l.next === 2);

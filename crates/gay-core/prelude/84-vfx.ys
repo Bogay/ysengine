@@ -54,6 +54,10 @@ vfx-impl-max-depth =: 8
 # every effect is done.
 vfx-impl-turn-rate =: 60
 
+# The dt of the update that runs now, set by the engine (src/driver.ys):
+# 0 in a turn game, nil outside an update (a test).
+engine-dt =: atom(nil)
+
 # Keep the effect files (env.vfx), particle systems (env.particles) and
 # frame clips (env.animations) in s["vfx"], checked. Call it in init:
 #   s =: vfx-init(hash-map("cam" ...) env)
@@ -116,12 +120,14 @@ defn particle-play-3d(s name pos n opts={}):
 # ones by dt. Returns [s events effects]: events are {"vfx" name "id" id
 # "name" ev} for the file's events and "end" when an instance is done (it
 # is then removed); effects are the sounds and rumbles of the cues that
-# fired, to return with fx. A turn game (dt 0) gets {"tick-rate" 60} while
+# fired, to return with fx. A game may pass 0 to pause its effects. A turn
+# game (whose in.dt is 0) gets {"tick-rate" 60} while
 # an effect plays and {"tick-rate" 0} once none is left; its effects run on
 # the real clock.
 defn vfx-step(s dt):
   v =: vfx-impl-of(s)
-  turn =: boolean(get(v "turn") || (zero?(dt) && seq(get(v "playing"))))
+  # A real-time game that passes 0 (it is paused) is no turn game.
+  turn =: boolean(get(v "turn") || (zero?(dt) && zero?(deref(engine-dt) || 0) && seq(get(v "playing"))))
   gdt =: juice-dt(s dt)
   v =: assoc(v "playing" mapv(partial(vfx-impl-follow s v) get(v "playing")))
   s =: assoc(s "vfx" assoc(v "turn" turn "playing" []))

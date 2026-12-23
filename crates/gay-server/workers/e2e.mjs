@@ -85,6 +85,8 @@ const getJson = async (base, path, init) => {
 };
 
 async function checks(base, where) {
+  // Read while the other checks send requests, which clear out what a gone client left.
+  const long = fetch(base + '/long-stream').then((r) => r.text()).catch((e) => String(e));
   check(`${where}: kv`, await getJson(base, '/kv'), [200, {
     put: { ok: true }, got: { ok: true, value: { n: 1 } }, keys: { ok: true, keys: ['a', 'b'] },
     deleted: { ok: true, deleted: true }, gone: { ok: true, value: null },
@@ -159,6 +161,9 @@ async function checks(base, where) {
   const bare = await fetch(base + '/docs', { redirect: 'manual' });
   check(`${where}: a folder without its slash`, // gay-server sends a 301, Cloudflare a 307.
     [[301, 307, 308].includes(bare.status), new URL(bare.headers.get('location'), base).pathname], [true, '/docs/']);
+  const keepAsking = setInterval(() => fetch(base + '/kv').then((r) => r.text()).catch(() => {}), 1000);
+  check(`${where}: a streamed reply longer than two deadlines`, await long, '1 2 3 4 5 6 7 8 9 10 11 end');
+  clearInterval(keepAsking);
 }
 
 async function seams(base, where, echo) {

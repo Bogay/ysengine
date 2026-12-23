@@ -2420,8 +2420,8 @@ export class Game {
     const watching = welcome?.watching === true;
     // Either: the code asks n.rollback before using what only Rollback has.
     /** @type {any} */
-    const lock = rollback ? new net.Rollback(me, players, delay, watching ? 0 : this.rollbackWindow(), net.NEUTRAL)
-      : new net.Lockstep(me, players, delay, net.NEUTRAL);
+    const lock = rollback ? new net.Rollback(me, players, delay, watching ? 0 : this.rollbackWindow(), net.neutral())
+      : new net.Lockstep(me, players, delay, net.neutral());
     // An open room's seats (#485): who sits now, and players come and go.
     lock.seat(start, watching ? null : welcome?.resume);
     return {
