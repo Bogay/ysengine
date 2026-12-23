@@ -197,7 +197,7 @@ defn mt-cmd-pocket(s c):
     not((depth == "through") || (number?(depth) && (depth > 0))): ed-cmd-fail(s c "depth is a number above 0 (or through, true)")
     else:
       done =: mt-add-pocket(st hash-map("solid" si "face" fi) mt-cmd-outline(c) depth)
-      =>: if(done mt-cmd-reply(mt-set(s done) c) ed-cmd-fail(s c "no pocket - the outline must lie inside the face, clear of its edges and holes, and through needs a face behind it"))
+      =>: if(done mt-cmd-reply(mt-set(s done) c) ed-cmd-fail(s c "no pocket - the outline must lie inside the face, clear of its edges and holes, with nothing in the way behind it, and for through also inside the face behind"))
 
 # Hollow a solid, as Shell does.
 defn mt-cmd-shell(s c):

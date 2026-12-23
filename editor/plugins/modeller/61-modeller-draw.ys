@@ -93,8 +93,8 @@ defn mt-draw-finish(st):
             mt-add-pocket(st on outline if((how == "through") "through" MT-BOSS)))
   why =: cond(
     (how == "out") "that outline has no area"
-    (how == "through") "no hole - the outline must lie inside the face, with a face behind it"
-    true "no pocket - the outline must lie inside the face, clear of its edges")
+    (how == "through") "no hole - the outline must lie inside the face and inside the one behind it"
+    true "no pocket - the outline must lie inside the face, with nothing in the way behind it")
   =>: done || merge(dissoc(st "draw") hash-map("msg" why))
 
 # A click of a polygon: on its first corner it closes, elsewhere it adds one.

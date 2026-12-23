@@ -862,7 +862,9 @@ comes closer and goes away.
   **In** pushes the outline into the face as a pocket 0.25 deep, its floor picked to drag deeper;
   **Through** cuts a hole out through the face that lies behind, which makes a window, or a door
   into a hollowed solid. For **In** and **Through** the outline must lie inside the face, clear
-  of its edges and of other holes, so a door stands a step above the floor.
+  of its edges and of other holes, so a door stands a step above the floor, the room's own
+  included. Nothing is cut when another part of the solid is in the way: a pocket is not as deep
+  as the solid, and does not run into another one.
 - **Cut** cuts a face in two. Click two points on the outline of one face: each lands on the
   edge nearest the mouse, in steps of 0.25 units from the edge's start, and a line shows where
   the cut runs. The faces across those edges get the new points too, so the solid stays closed.
@@ -894,9 +896,9 @@ comes closer and goes away.
   box** starts another model, and the list under it opens the models already in `models/`. A name
   the tool chose itself is never one a file there has.
 
-Undo and redo (ctrl+z, ctrl+shift+z, the toolbar's) take back its edits, 50 steps deep. Joining solids,
-arcs and choosing materials come in later versions: a
-shape drawn on a face takes that face's material, one on the ground the model's first.
+Undo and redo (ctrl+z, ctrl+shift+z, the toolbar's) take back its edits, 50 steps deep. Joining
+solids, arcs and choosing materials come in later versions: a shape drawn on a face takes that
+face's material, one on the ground the model's first.
 
 ## Timeline
 
