@@ -46,6 +46,8 @@ defn ed-cmd-waited(s in):
     fs-error(in id): vector(dissoc(s "cmd-wait") vector(ed-cmd-error(s c fs-error(in id))))
     # also: another request of the same command, that may fail first.
     (get(w "also") && fs-error(in get(w "also"))): vector(dissoc(s "cmd-wait") vector(ed-cmd-error(s c fs-error(in get(w "also")))))
+    # has: a path that the data read must hold, or the command fails with "hasnt".
+    (get(w "has") && fs-answer(in id) && nil?(get-in(fs-data(in id) get(w "has")))): vector(dissoc(s "cmd-wait") vector(ed-cmd-error(s c get(w "hasnt"))))
     # take: the answer itself goes in the reply (lint, def-of, complete).
     fs-answer(in id): vector(dissoc(s "cmd-wait") vector(ed-cmd-reply(s c merge(get(w "reply" {}) if(get(w "take") fs-answer(in id) {})))))
     else: vector(s [])

@@ -7,9 +7,10 @@
 # clicked, upright on a wall, and where it reaches over an edge it folds
 # onto the face beyond, so it bends round a corner without stretching. Like
 # a brush stroke it is kept as what it was, {"stamp" {"sheet" "region"
-# "rect"} "places" [...]}, each place a face with the stamp's centre and
-# its right and down directions there; the canvases draw it from that
-# every time (64-modeller-paint.ys).
+# "rect"} "places" [...]}, each place a plane with the stamp's centre and
+# its right and down directions there. The canvases draw it from that every
+# time (64-modeller-paint.ys) on each face of the solid that lies in the
+# plane, so a stamp stays when its face is cut in two.
 
 MT-STAMP-WIDTHS =: vector(0.25 0.5 1 2 4)
 
@@ -70,11 +71,12 @@ defn mt-stamp-over(solid fi n p x3 reach a b):
   dist =: 0 - v3-dot(v3-sub(p pa) out)
   gi =: when((dist < reach) first(filter(\((_ != fi) && mt-stamp-walks?(nth(get(solid "faces") _) b a)) range(count(get(solid "faces"))))))
   gn =: when(some?(gi) model-face-normal(solid nth(get(solid "faces") gi)))
-  when gn:
+  # A face in the same plane needs no fold: the stamp's own place covers it.
+  when (gn && (v3-dot(gn n) < 0.999)):
     into =: v3-cross(e gn)
     foot =: v3-add(pa v3-scale(e v3-dot(v3-sub(p pa) e)))
     x2 =: v3-add(v3-scale(e v3-dot(x3 e)) v3-scale(into v3-dot(x3 out)))
-    =>: hash-map("face" gi "p" v3-sub(foot v3-scale(into dist)) "right" x2 "down" v3-cross(x2 gn))
+    =>: hash-map("p" v3-sub(foot v3-scale(into dist)) "right" x2 "down" v3-cross(x2 gn))
 
 # Does a face's outline walk from point a to point b?
 defn mt-stamp-walks?(face a b):
@@ -99,15 +101,20 @@ defn mt-stamp-at(model hit picked width turn):
   reach =: (width * 0.75) * max(1 (rect.3 / rect.2))
   l =: get(face "loop")
   edges =: mapv(\(vector(nth(l _) nth(l rem((_ + 1) count(l))))) range(count(l)))
-  here =: hash-map("face" fi "p" p "right" x3 "down" v3-cross(x3 n))
-  =>: hash-map("stamp" picked "solid" si "n" n "r" width "places" vec(cons(here keep(\(mt-stamp-over(solid fi n p x3 reach _.0 _.1)) edges))))
+  here =: hash-map("p" p "right" x3 "down" v3-cross(x3 n))
+  over =: keep(\(mt-stamp-over(solid fi n p x3 reach _.0 _.1)) edges)
+  =>: hash-map("stamp" picked "solid" si "n" n "r" width "places" vec(cons(here reduce(mt-stamp-once vector() over))))
 
-# One place of a stamp as its face's patch takes it, or nil when the face
-# is gone or no longer lies there: a sprite turned to the stamp's right,
-# mirrored when the patch's own axes run the other way round.
-defn mt-stamp-disc(layout d place):
-  is =: model-paint-island(layout get(d "solid") get(place "face"))
-  plane =: when(is get(is "plane"))
+# Two edges in one line fold onto one plane, the same way: once is enough.
+defn mt-stamp-once(places b):
+  same =: some(\((v3-len(v3-sub(get(_ "p") get(b "p"))) < 0.001) && (v3-dot(get(_ "right") get(b "right")) > 0.999) && (v3-dot(get(_ "down") get(b "down")) > 0.999)) places)
+  =>: if(same places conj(places b))
+
+# One place of a stamp as a face's patch takes it, or nil when the face
+# isn't in the place's plane or in the stamp's reach: a sprite turned to the
+# stamp's right, mirrored when the patch's own axes run the other way round.
+defn mt-stamp-disc(layout d place is):
+  plane =: when((get(is "solid") == get(d "solid")) get(is "plane"))
   off =: when(plane v3-dot(v3-sub(get(place "p") get(plane "origin")) get(plane "n")))
   when (off && (abs(off) < 0.01) && (v3-dot(get(plane "n") v3-cross(get(place "right") get(place "down"))) < -0.9)):
     a =: model-paint-at(layout is get(place "p"))
@@ -115,12 +122,17 @@ defn mt-stamp-disc(layout d place):
     dn =: vector(v3-dot(get(place "down") get(plane "u")) v3-dot(get(place "down") get(plane "v")))
     rect =: get-in(d ["stamp" "rect"])
     w =: get(d "r") * get(layout "density")
+    h =: w * (rect.3 / rect.2)
+    far =: 0.5 * clojure::math/hypot(w h)
+    r =: get(is "rect")
     cmd =: hash-map("sprite" host-asset(GAME get-in(d ["stamp" "sheet"])) "region" get-in(d ["stamp" "region"])
-                    "x" a.0 "y" a.1 "w" w "h" (w * (rect.3 / rect.2)) "pivot" vector(0.5 0.5)
+                    "x" a.0 "y" a.1 "w" w "h" h "pivot" vector(0.5 0.5)
                     "rot" det-atan2(rx.1 rx.0) "flip-y" (((rx.0 * dn.1) - (rx.1 * dn.0)) < 0))
-    =>: hash-map("clip" mt-paint-clip(is) "cmd" cmd)
+    when (((a.0 + far) > r.0) && ((a.0 - far) < (r.0 + r.2)) && ((a.1 + far) > r.1) && ((a.1 - far) < (r.1 + r.3))):
+      =>: hash-map("clip" mt-paint-clip(is) "cmd" cmd)
 
-defn mt-stamp-discs(layout d): vec(keep(\(mt-stamp-disc(layout d _)) get(d "places")))
+defn mt-stamp-discs(layout d):
+  =>: vec(mapcat(fn([place] keep(\(mt-stamp-disc(layout d place _)) get(layout "islands"))) get(d "places")))
 
 # Stamp was picked and the model clicked.
 defn mt-stamp-press(st r m):

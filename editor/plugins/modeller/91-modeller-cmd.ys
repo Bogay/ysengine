@@ -341,7 +341,9 @@ defn mt-cmd-stamp(s c):
 defn mt-stamp-cmd-wait(s st c e):
   sheet =: get(e "sheet")
   st =: merge(st hash-map("swait" conj(get(st "swait" []) e) "atlas-asked" vec(distinct(conj(get(st "atlas-asked" []) sheet)))))
-  =>: ed-cmd-wait(vector(mt-set(s st) vector(fs-read(str("mt-atlas/" sheet) str("assets/" sheet ".atlas.json") "json"))) c str("mt-atlas/" sheet) hash-map("sheet" sheet "region" get(e "region")))
+  region =: get(e "region")
+  r =: ed-cmd-wait(vector(mt-set(s st) vector(fs-read(str("mt-atlas/" sheet) str("assets/" sheet ".atlas.json") "json"))) c str("mt-atlas/" sheet) hash-map("sheet" sheet "region" region))
+  =>: vector(update-in(r.0 ["cmd-wait"] merge hash-map("has" vector("regions" region) "hasnt" str("no region " region " in sheet " sheet))) r.1)
 
 # What `gay mcp --edit` tells agents of them.
 MT-SOLID =:: {type: int, min: 0, optional: true, default: 0, doc: 'The solid, counted from 0.'}
