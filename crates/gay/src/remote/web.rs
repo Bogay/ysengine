@@ -81,7 +81,7 @@ impl Web {
         };
         match std::fs::read(folder.join(rel)) {
             Ok(body) if gzip && body.len() >= PACK && packs(rel) => {
-                send_as(stream, "200 OK", kind(rel), &format!("Content-Encoding: gzip\r\nX-Unpacked-Length: {}\r\n{KEEP}", body.len()), &gay_formats::load_archive::gzip(&body))
+                send_as(stream, "200 OK", kind(rel), &format!("Content-Encoding: gzip\r\nX-Unpacked-Length: {}\r\n{KEEP}", body.len()), &gay_formats::load_archive::gzip_small(&body))
             }
             Ok(body) => send_as(stream, "200 OK", kind(rel), if kind(rel).starts_with("text/html") { FRESH } else { KEEP }, &body),
             Err(_) => send(stream, "404 Not Found", "text/plain", b"not found"),
