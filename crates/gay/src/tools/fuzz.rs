@@ -508,11 +508,13 @@ fn quits(fx: &[Value]) -> bool {
 
 /// Play `inputs` on a freshly opened game: the problem it runs into and after how many inputs.
 /// A panic of the engine is a problem too. `look`: search the state for NaN after every update.
-fn replay(o: &Opts, slots: &Map<String, Value>, inputs: &[Value], look: bool) -> Result<Option<(Problem, usize)>> {
+/// `answered` gets the inputs with the answers the game got.
+fn replay(o: &Opts, slots: &Map<String, Value>, inputs: &[Value], look: bool, answered: &mut Vec<Value>) -> Result<Option<(Problem, usize)>> {
     let mut run = Run::open(o, slots)?;
     let played = catch_unwind(AssertUnwindSafe(|| {
         for (i, input) in inputs.iter().enumerate() {
-            let (_, fx) = run.step(input.clone());
+            let (input, fx) = run.step(input.clone());
+            answered.push(input);
             if let Some(p) = problem_now(&mut run, look, &mut Vec::new()) {
                 return Some((p, i + 1));
             }
@@ -928,7 +930,7 @@ fn report(o: &Opts, slots: &Map<String, Value>, head: &Value, out: &Path, p: &Pr
     // The fuzzer looks for NaN now and then, so by the time it sees one, others may have come of
     // it: played again, the first one counts. Any other problem is played past a NaN before it.
     let nan = p.kind == Kind::NotANumber;
-    let again = replay(o, slots, inputs, nan)?;
+    let again = replay(o, slots, inputs, nan, &mut Vec::new())?;
     let path = |p: &Problem| out.join(format!("{}.jsonl", file_stem(p)));
     let replay_with = |path: &Path| format!("gay replay {} {}", o.dir.display(), path.display());
     match again {
@@ -977,11 +979,12 @@ impl Trial {
         Ok(Trial { run, rest })
     }
 
-    /// Play `inputs` from the start: the update at which the problem `key` shows, if it does.
-    /// Another problem on the way ends the try, as it would end the game.
-    fn shows(&mut self, o: &Opts, slots: &Map<String, Value>, key: &str, look: bool, inputs: &[Value]) -> Result<Option<(Problem, usize)>> {
+    /// Play `inputs` from the start: the update at which the problem `p` shows, if it does.
+    /// Another problem on the way ends the try, as it would end the game, and so does `until`.
+    fn shows(&mut self, o: &Opts, slots: &Map<String, Value>, p: &Problem, until: Instant, inputs: &[Value]) -> Result<Option<(Problem, usize)>> {
         self.run.game.load(0).map_err(|e| anyhow::anyhow!("going back to the start: {e}"))?;
         self.run.game.set_rest(&self.rest);
+        let (key, look) = (p.key(), p.kind == Kind::NotANumber);
         let run = &mut self.run;
         let played = catch_unwind(AssertUnwindSafe(|| {
             for (i, input) in inputs.iter().enumerate() {
@@ -989,7 +992,7 @@ impl Trial {
                 if let Some(p) = problem_now(run, look, &mut Vec::new()) {
                     return Some((p, i + 1));
                 }
-                if quits(&fx) {
+                if quits(&fx) || Instant::now() >= until {
                     break;
                 }
             }
@@ -1049,8 +1052,6 @@ fn shrink(o: &Opts, slots: &Map<String, Value>, p: Problem, found: Vec<Value>) -
         return Ok((found, p));
     }
     let until = Instant::now() + Duration::from_secs_f64(o.shrink);
-    let key = p.key();
-    let look = p.kind == Kind::NotANumber;
     let mut trial = Trial::open(o, slots)?;
     let mut inputs = found.clone();
     let mut size = inputs.len() / 2;
@@ -1062,7 +1063,7 @@ fn shrink(o: &Opts, slots: &Map<String, Value>, p: Problem, found: Vec<Value>) -
             }
             let to = (at + size).min(inputs.len());
             let mut shorter = without(&inputs, at, to);
-            match trial.shows(o, slots, &key, look, &shorter)? {
+            match trial.shows(o, slots, &p, until, &shorter)? {
                 Some((_, n)) => {
                     shorter.truncate(n);
                     inputs = shorter;
@@ -1079,8 +1080,15 @@ fn shrink(o: &Opts, slots: &Map<String, Value>, p: Problem, found: Vec<Value>) -
     if inputs.len() == found.len() {
         return Ok((found, p));
     }
-    Ok(match replay(o, slots, &inputs, look)? {
-        Some((q, n)) if q.key() == key && n == inputs.len() => (inputs, q),
+    // A cut may move what the game asks for (a save slot, a file) to another update: the
+    // recording holds the answers where they are asked for now.
+    let mut answered = Vec::new();
+    Ok(match replay(o, slots, &inputs, p.kind == Kind::NotANumber, &mut answered)? {
+        Some((q, n)) if q.key() == p.key() && n == inputs.len() => {
+            // (An update that panics gives no input back.)
+            answered.extend_from_slice(&inputs[answered.len()..]);
+            (answered, q)
+        }
         _ => (found, p),
     })
 }

@@ -267,6 +267,22 @@ fn a_find_is_shortened_to_what_it_takes_and_json_says_the_same() {
 }
 
 #[test]
+fn a_shortened_recording_holds_the_answers_where_they_are_asked_for() {
+    // The twentieth update reads a slot back; space after that fails.
+    let dir = game("answers", "  s =: if(get-in(in [\"load\" \"gold\" \"n\"]) assoc(s \"rich\" true) s)\n  cond:\n    (s.n == 20): fx(s {\"load\" \"gold\"})\n    (in.pressed.space && get(s \"rich\")): assoc(s \"got\" nth(s.items 7))\n    else: s\n");
+    let saves = dir.join("slots");
+    std::fs::create_dir_all(&saves).unwrap();
+    std::fs::write(saves.join("gold.json"), "{\"n\": 3}").unwrap();
+    let (run, out) = fuzz(&dir, &["--time", "3", "--saves", saves.to_str().unwrap()]);
+    let text = String::from_utf8_lossy(&run.stdout);
+    assert_eq!(run.status.code(), Some(1), "{text}\n{}", String::from_utf8_lossy(&run.stderr));
+    let rec = std::fs::read_to_string(&recordings(&out)[0]).unwrap();
+    let inputs: Vec<serde_json::Value> = rec.lines().skip(1).map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!((inputs.len(), &inputs[20]["load"]["gold"]["n"]), (21, &serde_json::json!(3)), "{text}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
 fn a_state_that_keeps_growing_is_warned_about_and_one_that_grew_once_is_not() {
     // Every update keeps 4,000 more characters.
     let dir = game("grows", "  assoc: s \"items\" conj(s.items apply(str repeat(4000 \"x\")))\n");
