@@ -424,12 +424,14 @@ fn job(e: &Json, i: usize, config: &AppConfig, now: u64, uploads: &[Upload]) -> 
                 Ok(())
             }));
         }
-        Sorted::Fetch(r) => return Ok((json!({"i": i, "fetch": {
+        Sorted::Fetch(r, files) => return Ok((json!({"i": i, "fetch": {
             "method": r.method.name(),
             "url": r.url,
             "headers": r.headers,
             "body": r.body,
             "content-type": http::content_type(&r),
+            "multipart": r.upload.as_ref().map(|u| http::upload_json(u)["multipart"].take()),
+            "files": files,
             "timeout-ms": r.timeout.as_secs_f64() * 1000.0,
             "user-agent": format!("gay-engine/{}", gay_server_core::version::VERSION),
         }}), Some(Finish::Fetch))),

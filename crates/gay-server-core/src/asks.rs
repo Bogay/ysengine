@@ -42,7 +42,9 @@ pub enum Sorted {
     Done(Value),
     /// A request that passed the allow-list; its answer is
     /// [`http::answer`] of the response (then [`reword`]), or a failed one.
-    Fetch(http::Request),
+    /// With `"multipart"`, the stored files it sends (their blob keys), which
+    /// its parts name by [`sent_file`].
+    Fetch(http::Request, Vec<String>),
     /// Wait this many milliseconds (never past the request's deadline); answer nil.
     Sleep(f64),
     /// `sql`, `sql-batch` or `kv`, for the host's database.
@@ -55,6 +57,39 @@ pub enum Sorted {
     Password(Value),
     /// A blob ask, checked; the host keeps the files.
     Blob(blobs::Ask),
+}
+
+/// The stored files a `"multipart"` sends, `{"blob" key "name" n "type" t}`
+/// each: their keys, with the parts changed to name them as the engine's
+/// request does (`"file"` and a handle, `blob-<n>`).
+fn stored_files(e: &mut Value) -> Result<Vec<String>, String> {
+    let mut keys = Vec::new();
+    if e.get("file").is_some_and(|f| !f.is_null()) {
+        return Err("send a file as a field of \"multipart\", {\"blob\" key}".into());
+    }
+    let Some(Value::Object(parts)) = e.get_mut("multipart") else { return Ok(keys) };
+    for (field, v) in parts {
+        let list = match v {
+            Value::Array(items) => items.as_mut_slice(),
+            one => std::slice::from_mut(one),
+        };
+        for part in list {
+            let Value::Object(m) = part else { continue };
+            let Some(Value::String(key)) = m.remove("blob") else { return Err(format!("multipart field {field:?} wants text, a number, true/false or {{\"blob\" key}}")) };
+            blobs::check_key(&key)?;
+            if m.get("name").is_none_or(Value::is_null) {
+                m.insert("name".into(), json!(key.rsplit('/').next()));
+            }
+            m.insert("file".into(), json!(format!("blob-{}", keys.len())));
+            keys.push(key);
+        }
+    }
+    Ok(keys)
+}
+
+/// The key a part's handle (`blob-<n>`) stands for.
+pub fn sent_file<'a>(files: &'a [String], handle: &str) -> Option<&'a str> {
+    files.get(handle.strip_prefix("blob-")?.parse::<usize>().ok()?).map(String::as_str)
 }
 
 /// Sort one ask. `left_ms` is the time to the request's deadline (a fetch's
@@ -71,6 +106,10 @@ pub fn sort(effect: &Value, config: &AppConfig, left_ms: f64, now_ms: u64) -> So
             e["id"] = json!("fetch");
             let timeout = e.get("timeout").and_then(Value::as_f64).unwrap_or(http::DEFAULT_TIMEOUT).min((left_ms / 1000.0).max(0.001));
             e["timeout"] = json!(timeout);
+            let files = match stored_files(&mut e) {
+                Ok(f) => f,
+                Err(why) => return Sorted::Done(failed(format!("fetch: {why}"))),
+            };
             match http::check_server(&e, &config.fetch) {
                 Ok(mut r) => {
                     let url = url::Url::parse(&r.url).ok();
@@ -81,7 +120,7 @@ pub fn sort(effect: &Value, config: &AppConfig, left_ms: f64, now_ms: u64) -> So
                     if r.public_only && http::local_name(host) {
                         return Sorted::Done(failed(format!("fetch: {host} is this machine or its network; name it in app.yaml fetch to reach it")));
                     }
-                    Sorted::Fetch(r)
+                    Sorted::Fetch(r, files)
                 }
                 Err(a) => Sorted::Done(reword(a)),
             }
@@ -115,7 +154,7 @@ mod tests {
     #[test]
     fn sorts() {
         let c = AppConfig { fetch: vec!["api.example.com".into()], ..AppConfig::default() };
-        assert!(matches!(sort(&json!({"fetch": {"http": "get", "url": "https://api.example.com/x"}}), &c, 1000.0, 0), Sorted::Fetch(_)));
+        assert!(matches!(sort(&json!({"fetch": {"http": "get", "url": "https://api.example.com/x"}}), &c, 1000.0, 0), Sorted::Fetch(..)));
         let Sorted::Done(a) = sort(&json!({"fetch": {"http": "get", "url": "https://evil.com/"}}), &c, 1000.0, 0) else { panic!() };
         assert!(a["error"].as_str().unwrap().contains("is not in app.yaml fetch"), "{a}");
         assert!(matches!(sort(&json!({"sleep": 5000}), &c, 100.0, 0), Sorted::Sleep(ms) if ms == 100.0));
@@ -128,20 +167,38 @@ mod tests {
         let Sorted::Done(u) = sort(&json!({"nope": 1}), &c, 1.0, 0) else { panic!() };
         assert!(u["error"].as_str().unwrap().starts_with("unknown ask"));
 
-        let Sorted::Fetch(pub_req) = sort(&json!({"fetch": {"http": "get", "url": "https://api.example.com/x"}}), &c, 1000.0, 0) else { panic!() };
+        let Sorted::Fetch(pub_req, _) = sort(&json!({"fetch": {"http": "get", "url": "https://api.example.com/x"}}), &c, 1000.0, 0) else { panic!() };
         assert!(pub_req.public_only);
         let did_cfg = AppConfig { fetch: vec!["did:web".into()], ..AppConfig::default() };
-        let Sorted::Fetch(did_req) = sort(&json!({"fetch": {"http": "get", "url": "https://example.org/.well-known/did.json"}}), &did_cfg, 1000.0, 0) else { panic!() };
+        let Sorted::Fetch(did_req, _) = sort(&json!({"fetch": {"http": "get", "url": "https://example.org/.well-known/did.json"}}), &did_cfg, 1000.0, 0) else { panic!() };
         assert!(did_req.public_only);
         let star_cfg = AppConfig { fetch: vec!["*".into()], ..AppConfig::default() };
         for url in ["http://127.0.0.1:9999/x", "http://localhost/x", "http://[::1]/x", "http://169.254.169.254/latest"] {
             let Sorted::Done(a) = sort(&json!({"fetch": {"http": "get", "url": url}}), &star_cfg, 1000.0, 0) else { panic!("{url}") };
             assert!(a["error"].as_str().unwrap().contains("name it in app.yaml fetch"), "{a}");
         }
-        let Sorted::Fetch(star_req) = sort(&json!({"fetch": {"http": "get", "url": "https://api.example.com/x"}}), &star_cfg, 1000.0, 0) else { panic!() };
+        let Sorted::Fetch(star_req, _) = sort(&json!({"fetch": {"http": "get", "url": "https://api.example.com/x"}}), &star_cfg, 1000.0, 0) else { panic!() };
         assert!(star_req.public_only);
         let local_cfg = AppConfig { fetch: vec!["127.0.0.1:9999".into()], ..AppConfig::default() };
-        let Sorted::Fetch(local_req) = sort(&json!({"fetch": {"http": "get", "url": "http://127.0.0.1:9999/x"}}), &local_cfg, 1000.0, 0) else { panic!() };
+        let Sorted::Fetch(local_req, _) = sort(&json!({"fetch": {"http": "get", "url": "http://127.0.0.1:9999/x"}}), &local_cfg, 1000.0, 0) else { panic!() };
         assert!(!local_req.public_only);
+    }
+
+    #[test]
+    fn a_multipart_fetch_sends_stored_files() {
+        let c = AppConfig { fetch: vec!["h.dev".into()], ..AppConfig::default() };
+        let ask = |m: Value| sort(&json!({"fetch": {"http": "post", "url": "https://h.dev/x", "multipart": m}}), &c, 1000.0, 0);
+        let Sorted::Fetch(r, files) = ask(json!({"a": "1", "f": [{"blob": "k/a.png"}, {"blob": "k/b", "name": "b.txt", "type": "text/plain"}]})) else { panic!() };
+        assert_eq!(files, ["k/a.png", "k/b"]);
+        assert_eq!(sent_file(&files, "blob-1"), Some("k/b"));
+        assert_eq!((sent_file(&files, "blob-2"), sent_file(&files, "file-0")), (None, None));
+        assert_eq!(http::upload_json(r.upload.as_ref().unwrap()), json!({"multipart": [["a", {"text": "1"}],
+            ["f", {"file": "blob-0", "name": "a.png", "type": null}], ["f", {"file": "blob-1", "name": "b.txt", "type": "text/plain"}]]}));
+        for (bad, why) in [(json!({"f": {"file": "blob-0"}}), "{\"blob\" key}"), (json!({"f": {"blob": "../x"}}), "can't be empty, . or .."), (json!({"f": {"blob": "k", "size": 1}}), "not \"size\"")] {
+            let Sorted::Done(a) = ask(bad) else { panic!() };
+            assert!(a["error"].as_str().unwrap().contains(why), "{a}");
+        }
+        let Sorted::Done(a) = sort(&json!({"fetch": {"http": "put", "url": "https://h.dev/x", "file": "file-0"}}), &c, 1000.0, 0) else { panic!() };
+        assert!(a["error"].as_str().unwrap().contains("as a field of"), "{a}");
     }
 }

@@ -1,5 +1,5 @@
 // The share package's relay (plugins/share/server, on
-// examples/server/share-relay) against a fake Discord, on gay-server and as a
+// examples/server/share-relay) against a fake Discord and GitHub, on gay-server and as a
 // Cloudflare Worker under `wrangler dev`: files are checked, seen only once
 // their report is sent, and nothing is posted twice. The game's half has its
 // own tests (plugins/share/tests).
@@ -50,16 +50,26 @@ const check = (what, got, want) => {
   console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: got ${JSON.stringify(got)}, want ${JSON.stringify(want)}`}`);
 };
 
-// ---- a fake Discord: it keeps the messages, and answers what `next` says first
+// ---- a fake Discord and GitHub: it keeps the messages, and answers what `next` says first
 
 let posts = [];
 let next = [];
 const discord = httpServer((req, res) => {
-  let body = '';
-  req.on('data', (d) => { body += d; });
-  req.on('end', () => {
-    const [status, answer] = next.shift() ?? [200, { id: String(100 + posts.length), channel_id: '7' }];
-    if (status === 200) posts.push({ to: req.url, ...JSON.parse(body) });
+  const body = [];
+  req.on('data', (d) => body.push(d));
+  req.on('end', async () => {
+    const issue = req.url.startsWith('/repos/');
+    const [status, answer] = next.shift() ?? (issue ? [201, { html_url: 'https://github.com/ann/game/issues/7' }] : [200, { id: String(100 + posts.length), channel_id: '7' }]);
+    const sent = new Response(Buffer.concat(body), { headers: { 'content-type': req.headers['content-type'] } });
+    let post;
+    if (req.headers['content-type'].startsWith('multipart/')) {
+      const form = await sent.formData();
+      post = { ...JSON.parse(form.get('payload_json')), files: [] };
+      for (const [k, f] of form) if (typeof f !== 'string') post.files.push([k, f.name, f.type, Buffer.from(await f.arrayBuffer())]);
+    } else {
+      post = await sent.json();
+    }
+    if (status < 300) posts.push({ to: req.url, auth: req.headers.authorization, ...post });
     res.writeHead(status, { 'content-type': 'application/json' });
     res.end(JSON.stringify(answer));
   });
@@ -144,28 +154,37 @@ async function toTheTeam(app, where) {
   ok('too many tries to end one', last, 429);
 }
 
-// A forum for everyone and a channel for the team.
-async function toBoth(app, where) {
+// A forum for everyone and a channel for the team, with the files in the
+// messages, and an issue.
+async function toAll(app, where) {
   const ok = (what, got, want) => check(`${where}: ${what}`, got, want);
   const p = player(app);
   posts = [];
-  const id = await p.send(FILES);
-  next = [[200, { id: '5', channel_id: '6' }], [429, { retry_after: 0.2 }], [404, { message: 'Unknown Webhook' }]];
+  const id = await p.send(FILES, { about: 'It fell.\n``` @ann #12', nick: 'Bo' });
+  next = [[200, { id: '5', channel_id: '6' }], [429, { retry_after: 0.2 }], [404, { message: 'Unknown Webhook' }], [403, { message: 'Resource not accessible' }]];
   ok('the second message fails', await p.finish(id), [502, { error: 'Discord did not take the message (404)' }]);
-  ok('the first is there, with the private files', [posts.length, posts[0].to, links(posts[0].content).length], [1, '/team?wait=true', 2]);
-  next = [[429, { retry_after: 0.2 }]];
+  const names = (m) => (m.files ?? []).map(([k, name, type]) => [k, name, type.split(';')[0]]);
+  ok('the first is there, with the private files', [posts.length, posts[0].to, names(posts[0])], [1, '/team?wait=true', [['files[0]', 'log.txt', 'text/plain'], ['files[1]', 'run.jsonl.gz', 'application/gzip']]]);
+  ok('whole', posts[0].files.every(([, name, , bytes]) => bytes.equals(FILES[name].bytes)), true);
+  next = [[429, { retry_after: 0.2 }], undefined, [403, { message: 'Resource not accessible' }]];
+  ok('GitHub refuses', await p.finish(id), [502, { error: 'GitHub did not take the issue (403)' }]);
   ok('sent, with a link', await p.finish(id), [200, { ok: true, url: 'https://discord.com/channels/42/7/101' }]);
-  ok('only the second went again', posts.map((m) => m.to), ['/team?wait=true', '/forum?a=1&wait=true']);
-  const m = posts[1];
-  ok('a post of its own that points to the first', [m.thread_name, links(m.content).length, m.content.includes('https://discord.com/channels/42/6/5')], ['Fell', 1, true]);
+  ok('each only once', posts.map((m) => m.to), ['/team?wait=true', '/forum?a=1&wait=true', '/repos/ann/game/issues']);
+  const [, m, issue] = posts;
+  ok('a post of its own that points to the first', [m.thread_name, names(m), m.content.includes('https://discord.com/channels/42/6/5')], ['Fell', [['files[0]', 'screen.png', 'image/png']], true]);
   ok('and names no private file', /log\.txt|run\.jsonl/.test(m.content), false);
-  const file = links(m.content)[0];
-  ok('its picture', (await fetch(file)).status, 200);
+  ok('the issue', [issue.auth, issue.title, issue.labels], ['Bearer ghp_x', 'Fell', ['bug', 'player']]);
+  const picture = links(issue.body)[0].replace(')', '');
+  const fence = '```';
+  ok('its words call nobody, its private files stay private', issue.body, [`${fence}text\nIt fell.\n''' @ann #12\n— Bo\n${fence}`, `${fence}text\nLedge 1.2\n${fence}`, `![screen.png](${picture})`, 'Files only the team sees (2) are not here.'].join('\n\n'));
+  ok('its picture', (await fetch(picture)).status, 200);
+
   const clip = await p.send({ 'clip.mp4': { bytes: Buffer.from('....ftypisom') } }, { kind: 'clip', title: '' });
+  next = [[413, { message: 'Request entity too large' }]];
   await p.finish(clip);
-  ok('a clip has no channel of its own here: to the team', posts[2].to, '/team?wait=true');
+  ok('a clip has no channel of its own here, and is too big for Discord: a link for the team, no issue', [posts.length, posts[3].to, links(posts[3].content).length], [4, '/team?wait=true', 1]);
   await (await fetch(`${app}/__scheduled?cron=20+*+*+*+*`)).text();
-  ok('kept for KEEP_DAYS, then gone', (await fetch(file)).status, 404);
+  ok('kept for KEEP_DAYS, then gone', (await fetch(picture)).status, 404);
 }
 
 // With a bucket's keys, a file gets a signed address of its own.
@@ -198,11 +217,11 @@ async function start(name, cmd, args, opts) {
 const state = mkdtempSync(join(tmpdir(), 'share-relay-e2e-'));
 await new Promise((ok) => discord.listen(0, '127.0.0.1', ok));
 const fakeHost = `127.0.0.1:${discord.address().port}`;
-const none = { SHARE_OFF: '', KEEP_DAYS: '', DISCORD_CLIPS: '', DISCORD_REPORTS: '', DISCORD_FORUM: '', DISCORD_GUILD: '', R2_ACCOUNT: '', R2_BUCKET: '', R2_KEY_ID: '', R2_SECRET: '' };
+const none = { SHARE_OFF: '', KEEP_DAYS: '', DISCORD_CLIPS: '', DISCORD_REPORTS: '', DISCORD_FORUM: '', DISCORD_GUILD: '', DISCORD_ATTACH_MB: '0', GITHUB_REPO: '', GITHUB_TOKEN: '', GITHUB_LABELS: '', GITHUB_PRIVATE: '', GITHUB_API: '', R2_ACCOUNT: '', R2_BUCKET: '', R2_KEY_ID: '', R2_SECRET: '' };
 const team = { ...none, DISCORD_PRIVATE: `http://${fakeHost}/team` };
 const ways = [
   [toTheTeam, team],
-  [toBoth, { ...team, DISCORD_REPORTS: `http://${fakeHost}/forum?a=1`, DISCORD_FORUM: '1', DISCORD_GUILD: '42', KEEP_DAYS: '0' }],
+  [toAll, { ...team, DISCORD_ATTACH_MB: '', GITHUB_REPO: 'ann/game', GITHUB_TOKEN: 'ghp_x', GITHUB_LABELS: 'bug,player', GITHUB_API: `http://${fakeHost}`, DISCORD_REPORTS: `http://${fakeHost}/forum?a=1`, DISCORD_FORUM: '1', DISCORD_GUILD: '42', KEEP_DAYS: '0' }],
   [toABucket, { ...team, R2_ACCOUNT: 'acc', R2_BUCKET: 'files', R2_KEY_ID: 'k', R2_SECRET: 's' }],
 ];
 const run = async (name, cmd, args, opts, checks) => {

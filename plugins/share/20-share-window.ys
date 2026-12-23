@@ -30,6 +30,7 @@ share-impl-words =::
     error-about: The message the game stopped with.
     notice: Only used to look into this problem.
     waiting: 'Being made ...'
+    wait-clip: 'The video is still being made. Wait for it, or leave it out.'
     send: Send
     cancel: Cancel
     later: Later
@@ -76,6 +77,7 @@ share-impl-words =::
     error-about: 遊戲停止時的訊息。
     notice: 只用來調查這個問題。
     waiting: 準備中⋯⋯
+    wait-clip: 影片還在製作。請等它完成，或取消勾選。
     send: 送出
     cancel: 取消
     later: 以後再說
@@ -172,6 +174,9 @@ defn share-impl-form(c in):
   notice =: c.cfg.notice || share-impl-t(c "notice")
   empty =: empty?(clojure::string/trim(form.title))
   notice =: if(empty str(share-impl-t(c "title-first") "\n" notice) notice)
+  # A part that is ticked and not there yet: Send waits for it.
+  waits =: first(filter(\((get(_ "on") && (get(_ "state") == "wait"))) c.items))
+  notice =: if((waits && (waits.id == "clip")) share-impl-t(c "wait-clip") notice)
   say =: c.error || when(busy share-impl-t(c "sending")) || share-impl-about(c ui in box) || notice
   topts =: select-keys(share-impl-theme(c) ["font" "size"])
   lines =: vec(take(4 clojure::string/split-lines(text-wrap(str(say) (r.2 - (2 * pad)) topts))))
@@ -181,7 +186,7 @@ defn share-impl-form(c in):
   names =: if(crash ["discard" "later" "send"] ["cancel" "send"])
   bw =: 11 * em
   bx =: \((r.0 + r.2) - ((count(names) - _) * (bw + pad)))
-  ui =: reduce(fn([u [i n]] ui-button(u str("share/" n) [bx(i) by bw high] share-impl-t(c n) hash-map("disabled" (busy || ((n == "send") && empty))))) ui map-indexed(vector names))
+  ui =: reduce(fn([u [i n]] ui-button(u str("share/" n) [bx(i) by bw high] share-impl-t(c n) hash-map("disabled" (busy || ((n == "send") && (empty || some?(waits))))))) ui map-indexed(vector names))
   ui =: ui-end(ui)
   about =: ui-value(ui "share/about" form.about)
   form =::
@@ -193,7 +198,7 @@ defn share-impl-form(c in):
   c =: apply(share-impl-fx assoc(c "ui" ui "form" form "items" items) ui-effects(ui))
   cond:
     busy: c
-    ui-clicked?(ui "share/send") && not(empty): share-impl-send(c)
+    ui-clicked?(ui "share/send") && not(empty) && nil?(waits): share-impl-send(c)
     ui-clicked?(ui "share/discard"): share-impl-shut(share-impl-forget(c))
     ui-clicked?(ui "share/cancel") || ui-clicked?(ui "share/later") || get(in.pressed "escape"): share-impl-shut(c)
     else: c
@@ -207,7 +212,7 @@ defn share-impl-shut(c):
 defn share-impl-toggle(c off box ui pair):
   i item =: pair
   label =: get(item "label") || share-impl-t(c item.id)
-  =>: ui-toggle(ui str("share/item/" item.id) share-impl-row(box i) label item.on hash-map("disabled" (off.disabled || (item.state != "ready"))))
+  =>: ui-toggle(ui str("share/item/" item.id) share-impl-row(box i) label item.on hash-map("disabled" (off.disabled || (item.state == "error"))))
 
 # One line about the item under the mouse, or the one with the focus.
 defn share-impl-about(c ui in box):

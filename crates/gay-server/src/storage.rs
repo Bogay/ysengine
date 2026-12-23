@@ -446,6 +446,15 @@ impl Slot {
         }
     }
 
+    /// A stored file whole, and its name, for a request that sends it.
+    pub fn stored(&self, key: &str) -> Result<(Vec<u8>, String), String> {
+        let row = self.blobs.row(self.get()?, key)?.ok_or_else(|| format!("no blob {key:?}"))?;
+        if row.meta.size > crate::http::MAX_UPLOAD {
+            return Err(format!("{key} is more than {} MB", crate::http::MAX_UPLOAD >> 20));
+        }
+        Ok((self.blobs.read(&row.meta.sha256, 0, row.meta.size)?, key.rsplit('/').next().unwrap_or(key).to_string()))
+    }
+
     pub fn get(&self) -> Result<&Store, String> {
         self.store.get_or_init(|| Store::open(&self.path, &self.migrations)).as_ref().map_err(Clone::clone)
     }

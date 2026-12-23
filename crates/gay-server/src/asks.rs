@@ -12,7 +12,7 @@ use gay_server_core::password::{self, Own};
 use serde_json::Value;
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-pub use gay_server_core::asks::{failed, reword, sort, Sorted, KINDS};
+pub use gay_server_core::asks::{failed, reword, sent_file, sort, Sorted, KINDS};
 
 /// What asks need from the server: the app's settings and database (and
 /// the server's metrics, which count them).
@@ -75,10 +75,14 @@ pub async fn perform(effect: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option
     match sort(&effect, &ctx.config, left.as_secs_f64() * 1000.0, now_ms()) {
         Sorted::Done(a) => a,
         Sorted::Random(body) => random(&body),
-        Sorted::Fetch(req) => match tokio::task::spawn_blocking(move || http::send(&req, &http::HttpHooks::default())).await {
-            Ok(a) => reword(a.value),
-            Err(e) => failed(format!("fetch: {e}")),
-        },
+        Sorted::Fetch(req, files) => {
+            let c = ctx.clone();
+            let send = move || http::send_reading(&req, &http::HttpHooks::default(), &|h| c.db.stored(sent_file(&files, h).unwrap_or_default()));
+            match tokio::task::spawn_blocking(send).await {
+                Ok(a) => reword(a.value),
+                Err(e) => failed(format!("fetch: {e}")),
+            }
+        }
         Sorted::Channel(ask) => crate::channels::perform(ask, me.as_ref(), deadline).await,
         Sorted::Password(effect) => {
             let work = async {

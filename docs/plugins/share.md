@@ -51,8 +51,8 @@ in a report.
 ## A relay
 
 A public build must not hold a webhook. A relay is a [gay-server](../server.md) app of yours in
-between: it keeps the webhooks, checks what comes, holds the files and posts messages with links to
-them. The game names it in `"relay"`, in place of the webhooks:
+between: it keeps the webhooks, checks what comes, holds the files and passes them on to Discord, to
+GitHub issues or both. The game names it in `"relay"`, in place of the webhooks:
 
 ```yaml
 defn config()::
@@ -79,6 +79,8 @@ gay run mash --server mash-share=http://localhost:7881/share
 - It takes reports only from the games it lists, 5 in 10 minutes from one address and 200 a day in
   all, and only files that are a PNG, MP4, WebM or gzip by their first bytes, or text.
 - Links in the player's words become `[link]`, and no name in them calls anyone.
+- Up to 10 MB of a report's files go into the Discord message itself, where a video plays. Bigger ones
+  stay on the relay and the message links to them.
 - A file's address has a long random name in it. The private files have another one than the rest, and
   only the private channel's message has it. Whoever gets the address can open the file.
 - When the end of a report gets lost, sending again asks only for the end, so what the relay already
@@ -117,8 +119,9 @@ defn finish(req): share-finish(req options(req))
 | `'off'` | false | true: every new report gets a 503 |
 
 `share-discord(hooks)` makes the notifier for Discord: `'private'` (needed), `'clips'` and `'reports'`
-are webhooks, and `'forum'`, `'tags'` and `'guild'` are as [below](#a-forum-channel). One of your own
-is a function of the request and the report, which has `'kind'`, `'title'`, `'about'`, `'nick'`,
+are webhooks, and `'forum'`, `'tags'` and `'guild'` are as [below](#a-forum-channel). `'attach-mb'`
+(10) is how much of the files goes into a message; 0 links to all of them. One of your own is a
+function of the request and the report, which has `'kind'`, `'title'`, `'about'`, `'nick'`,
 `'context'` and `'files'` (each with `'name'`, `'private'` and `'link'`). It gives `{'ok' true}`, with a
 `'url'` when it has one, or `{'ok' false 'error' why}`. Wrap what it sends in `share-once`, so that a
 report sent again after an error doesn't do it twice:
@@ -128,6 +131,32 @@ defn to-chat(req report):
   send =: hash-map('method' 'post' 'body' hash-map('text' report.title))
   =>: share-once(report 'chat' \(ask(fetch(req.env.CHAT_HOOK send) identity)))
 ```
+
+When one of several notifiers fails, the others still get the report, and sending it again tells only
+the one that failed.
+
+### GitHub issues
+
+`share-github` opens an issue for each report and error, and none for a clip:
+
+```yaml
+defn issues(req):
+  to =::
+    repo: ann/mash
+    token:: req.env.GITHUB_TOKEN
+    labels: [player-report]
+  =>: share-github(to)
+```
+
+Give it a [fine-grained token](https://github.com/settings/personal-access-tokens) for that repository
+alone, with the Issues permission. GitHub takes no files with an issue this way, so the issue shows
+the picture and links to the rest on the relay: when `share-clean` deletes the files, those links end.
+An issue in a public repository only counts the private files. With `private: true`, for a
+repository only your team sees, it links to them too, and the player gets no **Open** button. What the
+player wrote is in a code block, so it calls nobody. `examples/server/share-relay` does this when
+`GITHUB_REPO` is set.
+
+### Cleaning up
 
 `share-clean(event days)` in the app's [`scheduled`](../server.md#scheduled-runs-cron) deletes reports
 whose files never came, and with `days` those sent that long ago, with their files: 20 at a time, so run
@@ -153,7 +182,8 @@ s =: if(boss-down?(s) share-clip(s {"seconds" 15 "send" false}) s)
 
 **F8** takes the screenshot, collects the rest and opens the window. The player sees every part that
 would be sent, with a line on what it holds, and can untick any of them. Nothing leaves the machine
-before **Send**. The files are in `user://reports/last/` until the next report.
+before **Send**, which waits for a ticked part that is still being made. The files are in
+`user://reports/last/` until the next report.
 
 | Part | What is in it |
 |---|---|
@@ -268,4 +298,4 @@ has run.
 
 `plugins/share/tests/share.ys` plays the engine's, Discord's and a relay's answers to the package, and
 `tests/server/share-relay.e2e.mjs` runs the relay on gay-server and as a Worker against a fake
-Discord. Neither has been tried against Discord itself or a real bucket yet.
+Discord and GitHub. None has been tried against Discord or GitHub itself, or a real bucket, yet.

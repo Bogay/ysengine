@@ -76,6 +76,14 @@ done =: step(public.0 http("share/post" {"ok" true "status" 200 "body" {"id" "8"
 closed =: button(done.0 "share/close")
 no-address =: step(public.0 http("share/post" {"ok" false "status" 0 "error" BAD-URL}))
 too-big =: step(going.0 fs("share/up/screen" {"name" "a" "file" "h" "size" 99000000}))
+# The video is still being made: wait, or leave it out.
+v0 =: step(share-start({} env merge(opts {"report-clip" 5})) {}).0
+v-open =: step(press(v0 "f8").0 merge(fs("share/screen" {"ok" true} "share/system" {"error" "no"} "share/log" {"error" "no"}) {"take" {"share/run" {"status" "error" "error" LONG}}}))
+v-typed =: step(step(v-open.0 {"text" "Fell"}).0 {})
+# Send is off, so it has no place of its own to press: where it was before.
+send-at =: nth(first(filter(\(first(_) == "share/send") get-in(typed.0 ["share" "ui" "order"]))) 2)
+hasty =: click(v-typed.0 (send-at.0 + 5) (send-at.1 + 5))
+without =: button(step(button(v-typed.0 "share/item/clip").0 {}).0 "share/send")
 item =: \(first(filter(fn([i] (get(i "id") == _2)) get-in(_1 ["share" "items"]))))
 public-build =: press(step(share-start({} env merge(opts {"public" true})) {}).0 "f8")
 
@@ -146,6 +154,7 @@ later =: press(crash.0 "escape")
   expect("closed" [share-open?(closed.0) share-view(closed.0)] [false []])
   expect("no address given" get-in(no-address.0 ["share" "error"]) "This game was started without an address to send to.")
   expect("a file too big for Discord" [get-in(too-big.0 ["share" "error"]) get(item(too-big.0 "screen") "on")] ["A file is over 10 MB." false])
+  expect("Send waits for a part that is not there yet" [get-in(hasty.0 ["share" "phase"]) get-in(without.0 ["share" "phase"])] ["open" "sending"])
   expect("nothing to send without a title" get-in(early.0 ["share" "phase"]) "open")
 
   expect("a relay hears of the clip first" [url(r-asked) dissoc(get(last(r-asked.1) "body") "engine")] [RELAY {"kind" "clip" "game" "Ledge" "version" "1.2" "context" {"level" 3} "files" [{"name" "clip.mp4" "size" 1000 "private" false}]}])

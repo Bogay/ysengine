@@ -219,7 +219,9 @@ defn weather(req):
   and a public name that resolves to one don't reach it. Redirects are not followed, and it
   sends GET and DELETE without a body, and POST, PUT and PATCH with a JSON body or, with
   `"form" {name value}` in place of `"body"`, form fields (`application/x-www-form-urlencoded`,
-  which OAuth token endpoints want). It is the engine's `http` effect client, so games can send
+  which OAuth token endpoints want). `"multipart" {name value}` sends `multipart/form-data`: a value is
+  text, a number, true/false, or a file the app keeps, `{"blob" key "name" n "type" t}` (`"name"` is the
+  key's last part and `"type"` the name's unless given), at most 16 files and 64 MB in all. It is the engine's `http` effect client, so games can send
   forms too; a game's effect sends only GET, POST and PUT.
 - `sleep(ms)`: answers nil after a while.
 - `ask-all([a b] k)`: does them all at once; `k` gets a list of answers (Promise.all; in an

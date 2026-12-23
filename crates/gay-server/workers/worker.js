@@ -420,7 +420,7 @@ const failed = (error) => ({ ok: false, error: String(error && error.message ? e
 async function job(j, env, deadline, req) {
   const { i } = j;
   try {
-    if (j.fetch) return [i, await doFetch(j.fetch)];
+    if (j.fetch) return [i, await doFetch(j.fetch, env)];
     if (j.channel) return [i, await channel(j.channel, env, deadline, req)];
     if (j.pbkdf2) return [i, await pbkdf2(j.pbkdf2)];
     if (j.blob) return [i, await blob(j.blob, env, req)];
@@ -560,17 +560,44 @@ async function pbkdf2(p) {
   }
 }
 
+// The most a multipart body holds, as gay-http's MAX_UPLOAD.
+const MAX_UPLOAD = 64 << 20;
+
+/** A request's multipart fields, with the stored files they name. */
+async function formOf(f, env) {
+  const form = new FormData();
+  let size = 0;
+  for (const [field, part] of f.multipart) {
+    if (part.file === undefined) {
+      form.append(field, part.text);
+      continue;
+    }
+    const key = f.files[Number(part.file.slice('blob-'.length))];
+    if (!env.BLOBS) throw new Error('no files: bind an R2 bucket as BLOBS in wrangler.toml');
+    const o = await env.BLOBS.get(key);
+    if (!o) throw new Error(`no blob ${JSON.stringify(key)}`);
+    size += o.size;
+    if (size > MAX_UPLOAD) {
+      await o.body.cancel();
+      throw new Error(`the multipart body is more than ${MAX_UPLOAD >> 20} MB`);
+    }
+    form.append(field, new File([await o.arrayBuffer()], part.name, { type: part.type || o.httpMetadata?.contentType || 'application/octet-stream' }));
+  }
+  return form;
+}
+
 /** A checked request: {status, text}, or {error}. */
-async function doFetch(f) {
+async function doFetch(f, env) {
   const headers = { accept: 'application/json', 'user-agent': f['user-agent'] };
   const sends = f.method !== 'GET' && f.method !== 'DELETE';
-  if (sends) headers['content-type'] = f['content-type'] || 'application/json';
+  // A form's type has its boundary, which fetch sets.
+  if (sends && !f.multipart) headers['content-type'] = f['content-type'] || 'application/json';
   for (const [k, v] of f.headers) headers[k] = v;
   try {
     const r = await fetch(f.url, {
       method: f.method,
       headers,
-      body: sends ? (f.body ?? 'null') : undefined,
+      body: f.multipart ? await formOf(f, env) : sends ? (f.body ?? 'null') : undefined,
       redirect: 'manual',
       signal: AbortSignal.timeout(Math.max(1, Math.round(f['timeout-ms']))),
     });
