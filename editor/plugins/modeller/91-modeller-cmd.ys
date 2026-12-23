@@ -25,6 +25,7 @@
 #   {cmd: model-material, name: brick, texture: bricks, size: 2}   # add or change one; remove: true takes it away
 #   {cmd: model-assign, material: brick, solid: 0, face: 4}        # every face of the solid without face
 #   {cmd: model-paint, face: 4, points: [[0, 2, 0], [0.5, 2, 0.5]], color: '#c62828', size: 0.2}   # a stroke; erase: true rubs out
+#   {cmd: model-stamp, face: 0, at: [0, 1, 1], sheet: tiles, region: gem, width: 1}   # a region of a sheet as paint; turn: 1 a quarter turn
 #   {cmd: model-save}                                     # models/<name>.yaml and its meshes
 
 defn mt-cmd-tool(s):
@@ -288,7 +289,6 @@ defn mt-cmd-assign(s c):
     (some?(fi) && nil?(get-in(model ["solids" si "faces" fi]))): ed-cmd-fail(s c str("solid " si " has no face " fi))
     else: mt-cmd-reply(mt-set(s mt-edit(st if(some?(fi) mt-mat-on-face(model si fi name) mt-mat-on-solid(model si name)) nil)) c)
 
-defn mt-cmd-xyz?(p): sequential?(p) && (count(p) == 3) && every?(number? p)
 
 # A stroke of paint through points of a face, as dragging the brush does.
 defn mt-cmd-paint(s c):
@@ -311,6 +311,39 @@ defn mt-cmd-paint(s c):
       balls =: mapv(ball pts)
       line =: vec(cons(first(balls) mapcat(\(mt-paint-between(_.0 _.1)) partition(2 1 balls))))
       =>: mt-cmd-reply(mt-set(s assoc(mt-paint-add(st line true) "mode" "paint")) c)
+
+# A region of one of the game's sheets stamped on a face, as clicking with Stamp does.
+defn mt-cmd-stamp(s c):
+  s =: mt-cmd-tool(s)
+  st =: mt-state(s)
+  si =: get(c "solid" 0)
+  fi =: get(c "face")
+  at =: get(c "at")
+  sheet =: get(c "sheet")
+  region =: get(c "region")
+  width =: get(c "width" 1)
+  turn =: get(c "turn" 0)
+  solid =: get-in(st ["model" "solids" si])
+  known =: contains?(get(st "atlases" {}) sheet)
+  e =: hash-map("solid" si "face" fi "at" at "sheet" sheet "region" region "width" width "turn" when(integer?(turn) mod(turn 4)))
+  cond:
+    nil?(when((solid && integer?(fi)) get-in(solid ["faces" fi]))): ed-cmd-fail(s c str("solid " si " has no face " fi))
+    not(mt-cmd-xyz?(at)): ed-cmd-fail(s c "at is [x y z], a point of the face")
+    (abs(v3-dot(v3-sub(at nth(get(solid "points") first(get-in(solid ["faces" fi "loop"])))) model-face-normal(solid get-in(solid ["faces" fi])))) > 0.01): ed-cmd-fail(s c str("at is not on face " fi))
+    not(string?(sheet) && string?(region)): ed-cmd-fail(s c "sheet and region are names - a region of assets/<sheet>.atlas.json")
+    not(number?(width) && (width > 0)): ed-cmd-fail(s c "width is the stamp's width in units, above 0")
+    not(integer?(turn)): ed-cmd-fail(s c "turn is a number of quarter turns")
+    (known && nil?(get-in(st ["atlases" sheet region]))): ed-cmd-fail(s c str("no region " region " in sheet " sheet " - it has " join(", " mt-stamp-regions(st sheet))))
+    known: mt-cmd-reply(mt-set(s mt-stamp-put(st e)) c)
+    # The sheet's atlas isn't read yet: the stamp goes on when it is.
+    else: mt-stamp-cmd-wait(s st c e)
+
+defn mt-stamp-cmd-wait(s st c e):
+  sheet =: get(e "sheet")
+  st =: merge(st hash-map("swait" conj(get(st "swait" []) e) "atlas-asked" vec(distinct(conj(get(st "atlas-asked" []) sheet)))))
+  region =: get(e "region")
+  r =: ed-cmd-wait(vector(mt-set(s st) vector(fs-read(str("mt-atlas/" sheet) str("assets/" sheet ".atlas.json") "json"))) c str("mt-atlas/" sheet) hash-map("sheet" sheet "region" region))
+  =>: vector(update-in(r.0 ["cmd-wait"] merge hash-map("has" vector("regions" region) "hasnt" str("no region " region " in sheet " sheet))) r.1)
 
 # What `gay mcp --edit` tells agents of them.
 MT-SOLID =:: {type: int, min: 0, optional: true, default: 0, doc: 'The solid, counted from 0.'}
@@ -364,9 +397,12 @@ MT-ABOUT =::
   paint:
     about: Paint a stroke on the model's paint layer through points of a face, as dragging the brush in Paint mode does - a ball at each point, so paint near an edge runs onto the next face. The first stroke gives the model its paint layer. Undo takes a stroke back while the tool is in Paint mode.
     params:: hash-map("solid" MT-SOLID "face" {"type" "int" "min" 0} "points" {"type" "list" "doc" "Points [x y z] on the face."} "color" {"type" "string" "optional" true "doc" "As '#c62828'; with two more digits, see-through."} "size" {"type" "number" "optional" true "doc" "The brush's radius in units (0.2 without it)."} "erase" {"type" "bool" "optional" true})
+  stamp:
+    about: Stamp a region of one of the game's sheets on the model as paint, as clicking with Stamp in Paint mode does - upright on a wall, and folded onto the next face where it reaches over an edge. The regions are the named ones of assets/<sheet>.atlas.json.
+    params:: hash-map("solid" MT-SOLID "face" {"type" "int" "min" 0} "at" {"type" "list" "items" "number" "min" 3 "max" 3 "doc" "The stamp's centre [x y z], a point of the face."} "sheet" {"type" "string"} "region" {"type" "string"} "width" {"type" "number" "optional" true "doc" "In units (1 without it); the height follows the region's shape."} "turn" {"type" "int" "optional" true "doc" "Quarter turns."})
   save:
     about: Write models/<name>.yaml and bake the meshes into assets/, as Save does.
     params:: hash-map()
 
 defn ed-modeller-cmds():
-  =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-cut" vector(mt-cmd-cut nil MT-ABOUT.cut) "model-fill" vector(mt-cmd-fill nil MT-ABOUT.fill) "model-pocket" vector(mt-cmd-pocket nil MT-ABOUT.pocket) "model-shell" vector(mt-cmd-shell nil MT-ABOUT.shell) "model-join" vector(mt-cmd-join nil MT-ABOUT.join) "model-tidy" vector(mt-cmd-tidy nil MT-ABOUT.tidy) "model-material" vector(mt-cmd-material nil MT-ABOUT.material) "model-assign" vector(mt-cmd-assign nil MT-ABOUT.assign) "model-paint" vector(mt-cmd-paint nil MT-ABOUT.paint) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))
+  =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-cut" vector(mt-cmd-cut nil MT-ABOUT.cut) "model-fill" vector(mt-cmd-fill nil MT-ABOUT.fill) "model-pocket" vector(mt-cmd-pocket nil MT-ABOUT.pocket) "model-shell" vector(mt-cmd-shell nil MT-ABOUT.shell) "model-join" vector(mt-cmd-join nil MT-ABOUT.join) "model-tidy" vector(mt-cmd-tidy nil MT-ABOUT.tidy) "model-material" vector(mt-cmd-material nil MT-ABOUT.material) "model-assign" vector(mt-cmd-assign nil MT-ABOUT.assign) "model-paint" vector(mt-cmd-paint nil MT-ABOUT.paint) "model-stamp" vector(mt-cmd-stamp nil MT-ABOUT.stamp) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))

@@ -68,12 +68,23 @@ defn mt-paint-disc(layout d is):
       =>: hash-map("clip" mt-paint-clip(is) "at" vector(a.0 a.1 pr) "erase" get(d "erase") "color" get(d "color"))
 
 # Every disc of one ball.
-defn mt-paint-discs(layout d): vec(keep(\(mt-paint-disc(layout d _)) get(layout "islands")))
+defn mt-paint-discs(layout d):
+  =>: if(get(d "stamp") mt-stamp-discs(layout d) vec(keep(\(mt-paint-disc(layout d _)) get(layout "islands"))))
 
 # One disc as the paint canvas draws it (nil for the eraser's) and as the
 # eraser's canvas does: white for the eraser, black for paint.
-defn mt-paint-draw(d): when(not(get(d "erase")) hash-map("group" vector(hash-map("circle" get(d "at") "color" get(d "color"))) "clip" get(d "clip")))
-defn mt-paint-mask(d): hash-map("group" vector(hash-map("circle" get(d "at") "color" if(get(d "erase") "#ffffff" "#000000"))) "clip" get(d "clip"))
+# A stamp's disc carries its own command ("cmd", 65-modeller-stamp.ys), and
+# is black on the eraser's canvas where the picture is.
+defn mt-paint-draw(d):
+  cond:
+    get(d "cmd"): hash-map("group" vector(get(d "cmd")) "clip" get(d "clip"))
+    get(d "erase"): nil
+    else: hash-map("group" vector(hash-map("circle" get(d "at") "color" get(d "color"))) "clip" get(d "clip"))
+
+defn mt-paint-mask(d):
+  =>: if(get(d "cmd")
+        hash-map("group" vector(assoc(get(d "cmd") "color" "#000000")) "clip" get(d "clip"))
+        hash-map("group" vector(hash-map("circle" get(d "at") "color" if(get(d "erase") "#ffffff" "#000000"))) "clip" get(d "clip")))
 
 # Every stroke's discs and the saved image's patches worked out again, after
 # the faces changed or a stroke was taken back.
@@ -167,6 +178,8 @@ defn mt-paint-input(st r m in over):
   ball =: when(over mt-paint-ball(st r m))
   last =: get(st "plast")
   cond:
+    (get(st "pstamp") && over && get(mouse "pressed")): mt-stamp-press(st r m)
+    (get(st "pstamp") && get(mouse "down")): st
     (ball && get(mouse "pressed")): assoc(mt-paint-add(st vector(ball) true) "plast" ball)
     (ball && get(mouse "down") && last): assoc(mt-paint-add(st mt-paint-between(last ball) false) "plast" ball)
     get(mouse "down"): assoc(st "hover" nil)
@@ -234,7 +247,7 @@ defn mt-paint-lines(st r):
   at =: get(st "hover")
   cam =: mt-cam(st)
   q =: when((at && (get(st "mode") == "paint")) cam3-project(cam at r.2 r.3))
-  edge =: when(q cam3-project(cam v3-add(at v3-scale(cam3-right(cam) mt-paint-size(st))) r.2 r.3))
+  edge =: when(q cam3-project(cam v3-add(at v3-scale(cam3-right(cam) if(get(st "pstamp") (mt-stamp-width(st) / 2) mt-paint-size(st)))) r.2 r.3))
   =>: if((q && edge)
         vector(hash-map("circle" vector((r.0 + q.0) (r.1 + q.1) max(3 clojure::math/hypot((edge.0 - q.0) (edge.1 - q.1)))) "fill" false "line" 1.5 "color" if(get(st "perase") "#ffffff" mt-paint-color(st))))
         vector())
@@ -244,7 +257,7 @@ defn mt-paint-swatch(st x y cw ui i):
   bx =: x + (i * (cw + 6))
   ui =: ui-button(ui str("mt-pc-" i) vector(bx y cw 28) "")
   ui =: ui-draw(ui hash-map("rect" vector((bx + 3) (y + 3) (cw - 6) 22) "color" c))
-  =>: if(((c == mt-paint-color(st)) && not(get(st "perase"))) ui-draw(ui hash-map("rect" vector((bx + 1) (y + 1) (cw - 2) 26) "fill" false "line" 2 "color" "#ffffff")) ui)
+  =>: if(((c == mt-paint-color(st)) && not(get(st "perase")) && not(get(st "pstamp"))) ui-draw(ui hash-map("rect" vector((bx + 1) (y + 1) (cw - 2) 26) "fill" false "line" 2 "color" "#ffffff")) ui)
 
 # The panel's brush rows: colours, sizes, the eraser. Returns [ui y].
 defn mt-paint-panel(ui st x y w):
@@ -252,19 +265,24 @@ defn mt-paint-panel(ui st x y w):
   ui =: reduce(\(mt-paint-swatch(st x y cw _1 _2)) ui range(8))
   y =: y + 34
   sw =: (w - (5 * 6)) / 6
-  size =: mt-paint-size(st)
-  ui =: reduce(\(ui-button(_1 str("mt-ps-" _2) vector((x + (_2 * (sw + 6))) y sw 28) if((nth(MT-PAINT-SIZES _2) == size) str("[" nth(MT-PAINT-SIZES _2) "]") str(nth(MT-PAINT-SIZES _2))))) ui range(5))
+  sizes =: if(get(st "pstamp") MT-STAMP-WIDTHS MT-PAINT-SIZES)
+  size =: if(get(st "pstamp") mt-stamp-width(st) mt-paint-size(st))
+  ui =: reduce(\(ui-button(_1 str("mt-ps-" _2) vector((x + (_2 * (sw + 6))) y sw 28) if((nth(sizes _2) == size) str("[" nth(sizes _2) "]") str(nth(sizes _2))))) ui range(5))
   ui =: ui-button(ui "mt-perase" vector((x + (5 * (sw + 6))) y sw 28) if(get(st "perase") "[Erase]" "Erase"))
+  sp =: mt-stamp-panel(ui st x (y + 34) w)
+  ui =: sp.0
+  y =: sp.1
   many =: reduce(+ 0 map(count get(st "strokes" []))) > MT-PAINT-MANY
-  ui =: if(many ui-label(ui "a lot of paint since the last save - Save keeps the brush quick" x (y + 36) {"color" "dim"}) ui)
-  =>: vector(ui (y + if(many 62 38)))
+  ui =: if(many ui-label(ui "a lot of paint since the last save - Save keeps the brush quick" x (y + 2) {"color" "dim"}) ui)
+  =>: vector(ui (y + if(many 28 4)))
 
 # What the brush rows' buttons did: the state, or nil.
 defn mt-paint-edits(st ui):
   c =: first(filter(\(ui-clicked?(ui str("mt-pc-" _))) range(8)))
   z =: first(filter(\(ui-clicked?(ui str("mt-ps-" _))) range(5)))
   cond:
-    some?(c): merge(st hash-map("pcolor" nth(MT-PAINT-COLORS c) "perase" false))
+    some?(c): merge(st hash-map("pcolor" nth(MT-PAINT-COLORS c) "perase" false "pstamp" false))
+    (some?(z) && get(st "pstamp")): assoc(st "swidth" z)
     some?(z): assoc(st "psize" nth(MT-PAINT-SIZES z))
-    ui-clicked?(ui "mt-perase"): assoc(st "perase" not(get(st "perase")))
-    else: nil
+    ui-clicked?(ui "mt-perase"): merge(st hash-map("perase" not(get(st "perase")) "pstamp" false))
+    else: mt-stamp-edits(st ui)

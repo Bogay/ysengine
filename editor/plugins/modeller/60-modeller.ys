@@ -151,7 +151,7 @@ defn mt-scene(st r):
 # materials and the models, as mt-panel-fields lays them out.
 defn mt-panel-h(st):
   mats =: count(mt-mat-names(get(st "model")))
-  rows =: if((get(st "mode") == "draw") 72 0) + if((get(st "mode") == "paint") 96 0) + (mats * 32) + if((mats > 0) 106 0)
+  rows =: if((get(st "mode") == "draw") 72 0) + if((get(st "mode") == "paint") 130 0) + (mats * 32) + if((mats > 0) 106 0)
   =>: 358 + rows + (count(get(st "names" [])) * 32)
 
 defn ed-modeller-panel(ui s r):
@@ -367,6 +367,8 @@ defn ed-modeller-edits(s ui in lay):
   st =: if(listed mt-dodge(assoc(st "names" mt-names((fs-entries(in "mt-ls") || [])))) st)
   st =: if(fs-answer(in "mt-img") assoc(st "images" mt-images((fs-entries(in "mt-img") || []))) st)
   st =: if(ui-changed?(ui "mt-scroll") assoc(st "scroll" ui-value(ui "mt-scroll" [0 0])) st)
+  atl =: mt-stamp-atlases(st in)
+  st =: atl.0
   mat =: mt-mat-edits(st ui)
   st =: if((fs-ok?(in "mt-paint") && get(st "psaving")) mt-paint-written(st) st)
   st =: if(fs-error(in "mt-paint") merge(dissoc(st "psaving") hash-map("msg" str("paint not saved - " fs-error(in "mt-paint")))) st)
@@ -408,7 +410,7 @@ defn ed-modeller-edits(s ui in lay):
     ui-clicked?(ui "mt-double") vector(mt-double(st) [])
     true vector(st []))
   made =: mt-remake(r.0)
-  =>: vector(mt-set(s mt-paint-fresh(made.0)) vec(concat(r.1 made.1)))
+  =>: vector(mt-set(s mt-paint-fresh(made.0)) vec(concat(atl.1 r.1 made.1)))
 
 # The pick, when the model still has that face or point.
 defn mt-kept-sel(model sel):
