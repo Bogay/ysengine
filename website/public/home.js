@@ -9,6 +9,12 @@ if (video && matchMedia('(prefers-reduced-motion: reduce)').matches) {
   video.removeAttribute('autoplay');
   video.pause();
 }
+// A click on the clip pauses it, and another plays it again.
+video?.addEventListener('click', () => (video.paused ? video.play() : video.pause()));
+
+// On a phone a game in the page is too small to play, and the sketch has no
+// room for the game beside its code: the buttons open full pages there.
+const narrow = () => matchMedia('(max-width: 700px)').matches;
 
 function frame(src, title) {
   const f = document.createElement('iframe');
@@ -19,7 +25,11 @@ function frame(src, title) {
 }
 
 $('hero-play')?.addEventListener('click', (e) => {
-  const { src, title } = e.currentTarget.dataset;
+  const { src, title, page } = e.currentTarget.dataset;
+  if (narrow()) {
+    location.href = page;
+    return;
+  }
   const screen = $('hero-screen');
   screen.replaceChildren(frame(src, title));
   screen.classList.add('live');
@@ -47,6 +57,10 @@ $('live-run')?.addEventListener('click', async (e) => {
   }
   let src = sketch;
   if (typeof CompressionStream === 'function') src += `#code=${await pack($('live-code').textContent)}`;
+  if (narrow()) {
+    location.href = src;
+    return;
+  }
   const live = $('live');
   live.replaceChildren(frame(src, 'The sketch editor, with the game beside its code'));
   live.classList.add('running');

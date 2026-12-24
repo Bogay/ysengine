@@ -24,9 +24,11 @@ extends layout:
           - a.button(href=/repl/): Try it in the browser
       - figure.stage:
         - .screen#hero-screen:
-          - video#hero-video(src=/media/eaveline.mp4 poster=/media/eaveline.jpg autoplay muted loop playsinline preload=metadata aria-label="A line drawn on a green hill in Eaveline, and a row of Edo houses grows along it"):
+          - video#hero-video(src=/media/eaveline.mp4 poster=/media/eaveline.jpg autoplay muted loop playsinline preload=metadata title="Click to pause" aria-label="A line drawn on a green hill in Eaveline, and a row of Edo houses grows along it"):
           - if hero:
-            - button.play-here#hero-play(type=button data-src="{{hero.play}}" data-title="{{hero.title}}"): ▶ Play it here
+            - button.play-here#hero-play(type=button data-src="{{hero.play}}" data-page="{{hero.page}}" data-title="{{hero.title}}"):
+              - ▶ Play it
+              - span.wide-only: ' here'
         - figcaption:
           - if hero:
             - a(href="{{hero.page}}"): Eaveline
@@ -52,7 +54,8 @@ extends layout:
         - .live-run:
           - img(src=/media/orbit.png alt="The game, twelve pink dots in a ring" width=480 height=320):
           - button.button.primary#live-run(type=button): ▶ Edit it live
-          - p: Opens the sketch editor here, with this game running beside the code.
+          - p.wide-only: Opens the sketch editor here, with this game running beside the code.
+          - p.narrow-only: Opens the sketch editor. It puts the game beside the code, so it wants a wider screen than a phone's.
       - p:
         - a(href=/docs/game-api): The game API
         - ' · '
