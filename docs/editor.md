@@ -898,11 +898,11 @@ it.
   bakes it into the image, after which it no longer moves. **Refresh**, beside the materials'
   image, reads the game's images and sheets again after one is added or sliced; while the game
   has no sliced sheet the panel says so under the button.
-- Three **handles** stand on what is picked in **Face** or **Point**, a face, a point or a whole
-  solid: a red arrow along x, a green one along y and a blue one along z. A drag that starts on an
+- Three **handles** stand on what is picked in **Face**, **Point** or **Edge**, a face, a point,
+  an edge or a whole solid: a red arrow along x, a green one along y and a blue one along z. A drag that starts on an
   arrow's tip moves the pick along that axis alone, in the same steps as any drag, so a face can
   slide sideways as well as push and pull. A face moved off its plane leaves its neighbours to be
-  split into triangles, as a moved point does. Edges are not picked yet.
+  split into triangles, as a moved point does.
 - **Whole** makes a pick in **Face** stand for its whole solid, outlined on every face. A drag
   then moves the solid level, or up and down with shift held, and the six move buttons nudge it;
   **Delete** takes the solid out of the model, **Turn** turns it a quarter round the upright line
@@ -915,10 +915,11 @@ it.
   **Whole** on it scales the solid about the middle of its foot, so the solid stays standing where
   it stood, and its paint follows as it does after a turn. `model-scale` also takes a factor for
   each of the world's axes.
-- **Face** and **Point** choose what a click picks: the face under the mouse (only one that faces
-  the camera, the nearest first) or the point nearest it. The pick is outlined in yellow.
-- **Dragging a face** pushes and pulls it along its normal; **dragging a point** moves it level,
-  and up and down with shift held. Both move in steps of 0.25 units, and one drag is one undo
+- **Face**, **Point** and **Edge** choose what a click picks: the face under the mouse (only one
+  that faces the camera, the nearest first), the point nearest it, or the edge nearest it (two
+  points next to each other on a face). The pick is outlined in yellow.
+- **Dragging a face** pushes and pulls it along its normal; **dragging a point or an edge** moves
+  it level, and up and down with shift held. Pulling one top edge of a box down makes a ramp. Both move in steps of 0.25 units, and one drag is one undo
   step. The six buttons `x-` to `z+` move the pick one step along an axis.
 - **Shell** hollows the picked solid into walls 0.25 thick: a second skin inside the first,
   facing in. It works for a solid that bulges out everywhere with three faces to a corner (a box,
@@ -1484,7 +1485,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: profile, ticks: 120}` | play that many ticks with the profiler on and reply `profile`, the rows by self time (`name`, `file`, `line`, `calls`, `total-ms`, `self-ms`; up to `limit`, 30), and `frames`, each of those ticks' times with a summary and the spikes ([performance.md, For agents](performance.md#for-agents)), and `memory`, the game's memory (state, heap and history bytes, the state's largest parts, a growth warning; [the keys](performance.md#for-agents-the-memory-section)). The Profile tab shows the rows. `view: flame` (`table`, `frames`, `memory`) shows that view of the Profile tab, for a `shot`. `report: true` also replies `report`, every function, the call tree, `frames` and `memory`, as `run --profile-out` writes it ([performance](performance.md#the-report-for-tools-and-agents)) |
 | `{cmd: model-get}` | the Model tool's model as edited (`model`), what `model-check` finds wrong with it (`problems`, empty when every solid is closed and flat) and the pick (`selected`). Every `model-*` command replies these and picks the Model tool, so a `shot` after shows the model |
 | `{cmd: model-new, name: crate}` / `{cmd: model-set, model: {name: crate, materials: {...}, solids: [...]}}` | start a box, as **New box** does (a free name without `name`); replace the model with one given as data ([the format](plugins/model.md#describing-a-model)). One undo step each |
-| `{cmd: model-select, solid: 0, face: 4}` | pick a face, or a point with `point: 6` (`solid` defaults to 0; all count from 0); with neither, pick nothing |
+| `{cmd: model-select, solid: 0, face: 4}` | pick a face, a point with `point: 6`, or an edge with `edge: [6, 7]`, two points next to each other on a face's outline (`solid` defaults to 0; all count from 0); with none, pick nothing |
 | `{cmd: model-move, by: [0, 0.5, 0]}` | move the picked face or point by `[x, y, z]` |
 | `{cmd: model-move, solid: 1, by: [0, 0, 2]}` | move a whole solid, as a drag with **Whole** on does |
 | `{cmd: model-turn, solid: 1, degrees: 90}` | turn a solid round a line through its middle: round y by a quarter without `degrees` and `axis` (`x`, `y` or `z`); `about: [x, y, z]` puts the line through another point |

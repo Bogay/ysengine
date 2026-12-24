@@ -504,6 +504,32 @@ defn model-pick-point(model cam x y w h radius):
                          nil (range (count solids)))]
     (when best (dissoc best "d")))
 
+# The edge of a model that shows nearest the pixel [x y], within radius
+# pixels of it: {"solid" i "edge" [a b]} with a < b, or nil. An edge is two
+# points next to each other on a face's outline or on one of its holes.
+defn model-pick-edge(model cam x y w h radius):
+  =>: (let [solids (get model "solids")
+            off (fn [p q]
+                  (let [dx (- (q 0) (p 0)) dy (- (q 1) (p 1))
+                        l2 (+ (* dx dx) (* dy dy))
+                        t (if (> l2 0) (max 0 (min 1 (/ (+ (* (- x (p 0)) dx) (* (- y (p 1)) dy)) l2))) 0)]
+                    (clojure::math/hypot (- x (+ (p 0) (* t dx))) (- y (+ (p 1) (* t dy))))))
+            in-solid (fn [best si]
+                       (let [solid (nth solids si)
+                             qs (mapv (fn [p] (cam3-project cam p w h)) (get solid "points"))
+                             pairs (distinct (for [face (get solid "faces") l (model-impl-loops face) k (range (count l))
+                                                   :let [a (nth l k) b (nth l (rem (inc k) (count l)))]]
+                                               [(min a b) (max a b)]))]
+                         (reduce (fn [bst e]
+                                   (let [p (nth qs (e 0)) q (nth qs (e 1))
+                                         d (when (and p q) (off p q))]
+                                     (if (and d (<= d radius) (or (nil? bst) (< d (get bst "d"))))
+                                       (hash-map "solid" si "edge" e "d" d)
+                                       bst)))
+                                 best pairs)))
+            best (reduce in-solid nil (range (count solids)))]
+    (when best (dissoc best "d")))
+
 # The point numbers a face uses, outline and holes.
 defn model-face-points(face): vec(distinct(apply(concat model-impl-loops(face))))
 

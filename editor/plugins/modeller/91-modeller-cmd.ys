@@ -77,9 +77,13 @@ defn mt-cmd-select(s c):
   solid =: when(integer?(si) get-in(st ["model" "solids" si]))
   fi =: get(c "face")
   pi =: get(c "point")
+  ei =: get(c "edge")
+  edge? =: fn([e] (sequential?(e) && (count(e) == 2) && every?(integer? e) && (first(e) != second(e)) && some(\(mt-stamp-walks?(_ first(e) second(e)) || mt-stamp-walks?(_ second(e) first(e))) get(solid "faces"))))
   cond:
-    (nil?(fi) && nil?(pi)): mt-cmd-reply(mt-set(s dissoc(st "sel")) c)
+    (nil?(fi) && nil?(pi) && nil?(ei)): mt-cmd-reply(mt-set(s dissoc(st "sel")) c)
     nil?(solid): ed-cmd-fail(s c str("no solid " si " (the model has " count(get-in(st ["model" "solids"])) ")"))
+    (some?(ei) && not(edge?(ei))): ed-cmd-fail(s c str("no edge " pr-str(ei) " on solid " si " - an edge is two points next to each other on a face, [a, b]"))
+    some?(ei): mt-cmd-reply(mt-set(s merge(st hash-map("mode" "edge" "sel" hash-map("solid" si "edge" vector(min(first(ei) second(ei)) max(first(ei) second(ei))))))) c)
     (some?(fi) && not(integer?(fi) && (fi >= 0) && (fi < count(get(solid "faces"))))):
       ed-cmd-fail(s c str("no face " fi " (solid " si " has " count(get(solid "faces")) ")"))
     (nil?(fi) && not(integer?(pi) && (pi >= 0) && (pi < count(get(solid "points"))))):
@@ -424,8 +428,8 @@ MT-ABOUT =::
     about: Replace the model with one given as data (docs/plugins/model.md, "Describing a model"). One undo step.
     params:: hash-map("model" {"type" "map" "doc" "name, materials and solids."})
   select:
-    about: Pick a face or a point of the model; with neither, pick nothing.
-    params:: hash-map("solid" MT-SOLID "face" {"type" "int" "min" 0 "optional" true} "point" {"type" "int" "min" 0 "optional" true})
+    about: Pick a face, a point or an edge (two point numbers) of the model; with none, pick nothing.
+    params:: hash-map("solid" MT-SOLID "face" {"type" "int" "min" 0 "optional" true} "point" {"type" "int" "min" 0 "optional" true} "edge" {"type" "list" "optional" true})
   move:
     about: Move the picked face or point, or with solid a whole solid and its paint.
     params:: hash-map("by" {"type" "list" "items" "number" "min" 3 "max" 3 "doc" "[x y z] in the world."} "solid" {"type" "int" "min" 0 "optional" true "doc" "Move this whole solid instead of the pick."})

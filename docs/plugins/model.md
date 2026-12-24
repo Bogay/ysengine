@@ -179,6 +179,7 @@ fx(s model-export("glb" m "user://room.glb"))
 | `model-face-normal(solid face)` | A face's unit normal, or nil when it has no area. |
 | `model-face-triangles(solid face)` | A face cut into triangles `[[a b c] ...]` of its solid's point numbers. |
 | `model-pick-face(model ray)` | The nearest face a [ray](../prelude/3d.md) hits from its front (a `double` face from either side): `{"solid" "face" "t" "point"}`, or nil. |
+| `model-pick-edge(model cam x y w h radius)` | The edge drawn nearest that pixel, within `radius` pixels: `{"solid" "edge" [a b]}`, the numbers of its two points with the lower first, or nil. An edge is two points next to each other on a face's outline or a hole's. |
 | `model-pick-point(model cam x y w h radius)` | The point drawn nearest the pixel `x`, `y` of a `w` by `h` view of camera `cam`, within `radius` pixels: `{"solid" "point"}`, or nil. |
 | `model-face-points(face)` | The point numbers a face uses, its outline's and its holes', each once. |
 | `model-move-points(model solid points delta)` | The model with those points of solid number `solid` moved by `delta`. |
