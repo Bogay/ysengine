@@ -1,0 +1,152 @@
+# cargo xtask check --full in parallel jobs, one for each part of it (--part;
+# crates/xtask/src/parts.rs says which step is in which part). Not started by itself: Full checks
+# (nightly.yml) calls it every night and when started by hand, and Release: prepare
+# (release-prepare.yml) calls it on the commit a release is made from. Pull requests and
+# pushes run the quick check in one job (ci.yml), so the free runners stay free for them.
+name: "Full checks: the parts"
+
+on:
+  workflow_call:
+    inputs:
+      ref:
+        description: "The commit to check"
+        type: string
+        required: true
+      crate_tests:
+        description: "Also run each crate's tests on its own (--crate-tests), as releases do"
+        type: boolean
+        default: false
+      examples_ref:
+        description: "Also check this branch, tag or commit of gay-engine-examples (empty: don't)"
+        type: string
+        default: ""
+      save_cache:
+        description: "Save the cargo cache for later full runs (needs actions: write)"
+        type: boolean
+        default: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  part:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      # One run shows everything that is wrong, not only the first part that failed.
+      fail-fast: false
+      matrix:
+        # Without --crate-tests the crates are only built, so one job does both halves.
+        part: ${{ fromJSON(inputs.crate_tests && '["rust", "fuzz", "web", "crates-1", "crates-2"]' || '["rust", "fuzz", "web", "crates-1,crates-2"]') }}
+    env:
+      PART: ${{ matrix.part }}
+      # A test or step that misses a prerequisite fails here instead of skipping, unless
+      # scripts/ci-skips.txt lists it (crates/xtask/src/skips.rs); scripts/ci-setup.sh
+      # installs the prerequisites.
+      GAY_CI: "1"
+    steps:
+      - name: Make room on the runner
+        # target/ grows past the runner's free disk with xtask check --full.
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ inputs.ref }}
+          persist-credentials: false
+
+      - name: Restore the cargo cache
+        # Before the setup, so the tools it would cargo install (wasm-bindgen, cargo-fuzz,
+        # Kani) and the wasm builds come from here when nothing changed. The paths are
+        # ci.yml's: a cache is found only under the same list.
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cargo/bin/wasm-bindgen
+            ~/.cargo/bin/cargo-fuzz
+            ~/.cargo/bin/kani
+            ~/.cargo/bin/cargo-kani
+            target
+            web/engine/target
+            web/physics/target
+          key: cargo-full-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          # With no full cache, start from the quick one: its release build is the same
+          # (only the checked profile's is missing).
+          restore-keys: |
+            cargo-full-${{ hashFiles('Cargo.lock') }}-
+            cargo-full-
+            cargo-quick-
+
+      - name: Install build and test prerequisites
+        # Packages, Rust, the browser packages, Playwright, wrangler, nightly, Miri,
+        # cargo-fuzz and Kani. Without one, its tests would fail under GAY_CI.
+        run: scripts/ci-setup.sh --full
+
+      - name: cargo xtask check --full --part
+        # In a private D-Bus session: the notification portal tests (gay-desktop notify_os)
+        # need a session bus, and a runner has none.
+        env:
+          CRATE_TESTS: ${{ inputs.crate_tests && '1' || '' }}
+        run: dbus-run-session -- cargo xtask check --full ${CRATE_TESTS:+--crate-tests} --part "$PART"
+
+      - name: Check the examples repo's games
+        # With the fuzz part, which has both release builds. Even when xtask check failed:
+        # the examples' results are worth having either way.
+        if: ${{ !cancelled() && inputs.examples_ref != '' && matrix.part == 'fuzz' }}
+        env:
+          REF: ${{ inputs.examples_ref }}
+        run: |
+          cargo build --release -p gay-engine -p gay-server
+          target/release/gay script scripts/examples-check.ys --ref "$REF"
+
+      - name: Examples results on the summary page
+        if: ${{ always() }}
+        run: |
+          [ -s out/examples-check/summary.md ] || exit 0
+          cat out/examples-check/summary.md >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Step times and skips on the summary page
+        if: ${{ always() }}
+        run: scripts/ci-summary.sh "cargo xtask check --full --part $PART"
+
+      - name: Keep xtask check's logs
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: check-logs-${{ matrix.part }}
+          path: |
+            out/check/
+            out/examples-check/*/*.log
+            out/examples-check/summary.md
+            out/fuzz/*.log
+            fuzz/regressions/
+          if-no-files-found: ignore
+
+      - name: Save the cargo cache
+        # From one part, so the full runs share one cache: the rust part's has both the
+        # release build and the checked profile's.
+        if: ${{ always() && inputs.save_cache && matrix.part == 'rust' }}
+        uses: actions/cache/save@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cargo/bin/wasm-bindgen
+            ~/.cargo/bin/cargo-fuzz
+            ~/.cargo/bin/kani
+            ~/.cargo/bin/cargo-kani
+            target
+            web/engine/target
+            web/physics/target
+          key: cargo-full-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+
+      - name: Drop older cargo caches
+        if: ${{ always() && inputs.save_cache && matrix.part == 'rust' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEEP: cargo-full-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+        run: scripts/ci-drop-caches.sh cargo-full- "$KEEP"

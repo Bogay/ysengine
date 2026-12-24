@@ -1,12 +1,13 @@
 //! Running the steps of `cargo xtask check`: each one's output goes to out/check/NAME.log,
 //! one line per step on the terminal, and NAME, ok/FAIL/skip and seconds to
-//! out/check/timings.tsv (the release workflow puts that table on the run's summary page).
+//! out/check/timings.tsv (CI puts that table on the run's summary page).
 //!
 //! Every command a step runs has a time limit ([`limit`]): one that runs past it is stopped
 //! with everything it started, and the step fails, so a hung test costs minutes and the
 //! steps after it still run (a hang used to hold a release prepare to the job's 4-hour
 //! limit). A failed step never stops the run: the summary at the end names every one.
 
+use crate::parts::{Part, parts_of};
 use std::borrow::BorrowMut;
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
@@ -23,7 +24,7 @@ pub const LOGS: &str = "out/check";
 /// for a slower machine.
 pub fn limit(name: &str) -> Duration {
     let minutes: u64 = match name {
-        "build" | "rust-tests" | "core-wasm" | "clippy" | "ysc-clippy" | "parse-guard" => 45,
+        "build" | "build-server" | "rust-tests" | "core-wasm" | "clippy" | "ysc-clippy" | "parse-guard" => 45,
         "fuzz" => 60,
         "web-render" => 30,
         // Per crate, and per app or e2e script for server-apps (its first command builds gay-server).
@@ -35,6 +36,8 @@ pub fn limit(name: &str) -> Duration {
 }
 
 pub struct Steps {
+    /// The parts of the check this run does; a step of another part is left out.
+    parts: Vec<Part>,
     results: Vec<String>,
     /// The steps that failed, in order, each with why when it ran out of time.
     pub failures: Vec<String>,
@@ -48,12 +51,14 @@ pub struct Log {
     limit: Duration,
     /// Set when a command ran out of time (the step's summary line says so).
     pub timed_out: bool,
+    /// The commands run with `run_timed`: name, whether it passed, seconds.
+    timed: Vec<(String, bool, u64)>,
 }
 
 impl Log {
     /// A log whose commands get the default limit (`limit("")`).
     pub fn open(path: &Path) -> std::io::Result<Log> {
-        Ok(Log { file: OpenOptions::new().create(true).append(true).open(path)?, limit: limit(""), timed_out: false })
+        Ok(Log { file: OpenOptions::new().create(true).append(true).open(path)?, limit: limit(""), timed_out: false, timed: Vec::new() })
     }
 
     pub fn line(&mut self, text: &str) {
@@ -66,6 +71,14 @@ impl Log {
         let (Ok(out), Ok(err)) = (self.file.try_clone(), self.file.try_clone()) else { return false };
         cmd.stdin(Stdio::null()).stdout(out).stderr(err);
         self.wait(cmd)
+    }
+
+    /// `run`, with a row of its own in timings.tsv: `STEP NAME`.
+    pub fn run_timed(&mut self, name: &str, cmd: impl BorrowMut<Command>) -> bool {
+        let start = Instant::now();
+        let ok = self.run(cmd);
+        self.timed.push((name.to_string(), ok, start.elapsed().as_secs()));
+        ok
     }
 
     /// Run CMD with its stdout thrown away (`>/dev/null`) and its stderr in the log.
@@ -193,11 +206,16 @@ pub fn cmd(words: &[&str]) -> Command {
 }
 
 impl Steps {
-    /// Start afresh: out/check/ emptied.
-    pub fn new() -> std::io::Result<Steps> {
+    /// Start afresh: out/check/ emptied. Only the steps of PARTS will run.
+    pub fn new(parts: &[Part]) -> std::io::Result<Steps> {
         let _ = fs::remove_dir_all(LOGS);
         fs::create_dir_all(LOGS)?;
-        Ok(Steps { results: Vec::new(), failures: Vec::new() })
+        Ok(Steps { parts: parts.to_vec(), results: Vec::new(), failures: Vec::new() })
+    }
+
+    /// Is the step NAME in this run's parts?
+    pub fn takes(&self, name: &str) -> bool {
+        parts_of(name).iter().any(|p| self.parts.contains(p))
     }
 
     pub fn log_path(name: &str) -> PathBuf {
@@ -212,16 +230,21 @@ impl Steps {
     /// A step made of several commands or checks: BODY writes to the log and says whether
     /// it passed.
     pub fn step(&mut self, name: &str, body: impl FnOnce(&mut Log) -> bool) {
+        if !self.takes(name) {
+            return;
+        }
         print!("{name:<24} ");
         let _ = std::io::stdout().flush();
         let log_path = Self::log_path(name);
         let start = Instant::now();
         let mut timed_out = false;
+        let mut timed = Vec::new();
         let ok = match Log::open(&log_path) {
             Ok(mut log) => {
                 log.limit = limit(name);
                 let ok = body(&mut log);
                 timed_out = log.timed_out;
+                timed = log.timed;
                 ok
             }
             Err(e) => {
@@ -242,12 +265,18 @@ impl Steps {
             self.results.push(format!("FAIL  {name}{why}"));
             self.failures.push(format!("{name}{why}"));
         }
+        for (part, ok, secs) in timed {
+            self.timing(&format!("{name} {part}"), if ok { "ok" } else { "FAIL" }, &secs.to_string());
+        }
     }
 
     /// A step that can't run here because WHY (a missing tool or build). Its log says
     /// `SKIP step:NAME: WHY` for the skips report; under CI (GAY_CI) it fails instead,
     /// unless scripts/ci-skips.txt lists `step:NAME` (crate::skips).
     pub fn skip(&mut self, name: &str, why: &str) {
+        if !self.takes(name) {
+            return;
+        }
         let id = format!("step:{name}");
         if let Ok(mut log) = Log::open(&Self::log_path(name)) {
             log.line(&format!("SKIP {id}: {why}"));
@@ -302,19 +331,26 @@ fn print_failure(log: &Path) {
         Ok(f) => BufReader::new(f).lines().map_while(Result::ok).map(|l| plain(&l)).collect(),
         Err(_) => return,
     };
-    let failing = lines.iter().filter(|l| {
-        l.trim_start().starts_with("FAIL ")
-            || (l.starts_with("test ") && l.ends_with(" FAILED"))
-            || l.contains("panicked at")
-            || l.contains("error[E")
-            || l.contains("process didn't exit successfully")
-    });
-    for l in failing.take(10) {
+    for l in failing_lines(&lines).take(10) {
         println!("    {}", l.trim_start());
     }
     for l in &lines[lines.len().saturating_sub(20)..] {
         println!("    {l}");
     }
+}
+
+/// The lines of a step's log that say what failed.
+fn failing_lines(lines: &[String]) -> impl Iterator<Item = &String> {
+    // A panic says where on its own line and why on the next (`panicked at FILE:1:2:`).
+    let after_panic = move |i: usize| i > 0 && lines[i - 1].contains("panicked at") && lines[i - 1].ends_with(':');
+    lines.iter().enumerate().filter(move |(i, l)| {
+        after_panic(*i)
+            || l.trim_start().starts_with("FAIL ")
+            || (l.starts_with("test ") && l.ends_with(" FAILED"))
+            || l.contains("panicked at")
+            || l.contains("error[E")
+            || l.contains("process didn't exit successfully")
+    }).map(|(_, l)| l)
 }
 
 /// LINE without ANSI colour codes (`ESC [ ... letter`).
@@ -381,6 +417,13 @@ mod tests {
         assert!(!log.run(cmd(&["false"])));
         assert!(!log.timed_out);
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_failure_shows_a_panic_with_its_message() {
+        let log = ["ok    csv", "FAIL  particles: x", "thread 'a' panicked at b.rs:9:9:", "the check passed, then it threw", "ok    yarn"];
+        let lines = log.map(String::from);
+        assert_eq!(failing_lines(&lines).collect::<Vec<_>>(), log[1..4].iter().collect::<Vec<_>>());
     }
 
     #[test]

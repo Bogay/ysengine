@@ -1,6 +1,6 @@
 # What CI may skip: one ID a line, its first word (the rest of the line, and `#` lines, are
 # for people). Under CI (GAY_CI set, as .github/workflows/ci.yml and
-# release-prepare.yml do) a test or a `cargo xtask check` step that misses a prerequisite
+# full-check.yml do) a test or a `cargo xtask check` step that misses a prerequisite
 # fails instead of skipping, unless its ID is listed here (`ID  why`). Locally the same
 # skips only print `SKIP ID: why` and pass.
 #

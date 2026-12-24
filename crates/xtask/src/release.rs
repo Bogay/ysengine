@@ -3,7 +3,8 @@
 //! CHANGELOG's Unreleased section into the new version, bump every version number, build the engine and the browser REPL
 //! bundle, and commit. It never tags or pushes: you read the commit, push it and open its
 //! pull request (the commands are printed at the end); merging that pull request publishes
-//! (.github/workflows/release-publish.yml). The release workflow's prepare step runs it.
+//! (.github/workflows/release-publish.yml). The release workflow runs it
+//! with --skip-checks and the checks beside it, in jobs of their own.
 
 use crate::release_edits as edits;
 use crate::steps::cmd;
@@ -19,6 +20,7 @@ const TIMINGS: &str = "out/release/timings.tsv";
 struct Options {
     target: String,
     dry: bool,
+    plan_only: bool,
     checks: bool,
     build: bool,
     commit: bool,
@@ -30,6 +32,7 @@ fn options(args: &[String]) -> Result<Options, String> {
     let mut o = Options {
         target: String::new(),
         dry: false,
+        plan_only: false,
         checks: true,
         build: true,
         commit: true,
@@ -40,6 +43,7 @@ fn options(args: &[String]) -> Result<Options, String> {
     while let Some(a) = it.next() {
         match a.as_str() {
             "--dry-run" => o.dry = true,
+            "--plan-only" => o.plan_only = true,
             "--skip-checks" => o.checks = false,
             "--no-build" => o.build = false,
             "--no-commit" => o.commit = false,
@@ -166,6 +170,11 @@ pub fn run(args: &[String]) -> Result<bool, String> {
             return Ok(false);
         }
         eprintln!("(dry run: carrying on to show the plan)");
+    }
+
+    if o.plan_only {
+        println!("release {new} can be prepared");
+        return Ok(true);
     }
 
     // --- 1. checks
