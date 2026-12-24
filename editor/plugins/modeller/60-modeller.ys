@@ -199,6 +199,7 @@ defn ed-modeller-panel(ui s r):
   ui =: if(get(st "model") reduce(ui-draw ui concat(vector(mt-scene(st v)) mt-edge-lines(st v) mt-dots(st v) mt-outline(st v) mt-gizmo-lines(st v) mt-draw-lines(st v) mt-cut-lines(st v) mt-paint-lines(st v))) ui)
   ui =: ui-button(ui "mt-wide" mt-wide-rect(v) if(get(st "wide") "Show game" "Hide game"))
   ui =: ui-button(ui "mt-edges" mt-edges-rect(v) if(mt-edges?(st) "[Edges]" "Edges"))
+  ui =: mt-gizmo-buttons(ui st v)
   ui =: ui-panel(ui "mt-panel" r "Model")
   ui =: ui-scroll-begin(ui "mt-scroll" ui-inset(ui-body(ui "mt-panel") 10) get(st "scroll" [0 0]) {"content" mt-panel-h(st)})
   =>: ui-scroll-end(mt-panel-fields(ui st vector(0 0 (get(ui-body(ui "mt-scroll") 2) - 2) mt-panel-h(st))))
@@ -319,7 +320,7 @@ defn mt-gizmo-arms(st r):
   =>: if(q vec(keep(arm MT-GIZMO-AXES)) vector())
 
 defn mt-gizmo-lines(st r):
-  draw =: fn([g] (let [q (nth g 2) t (nth g 3)] (vector (hash-map "polyline" (vector (+ (r 0) (q 0)) (+ (r 1) (q 1)) (+ (r 0) (t 0)) (+ (r 1) (t 1))) "color" (second g) "width" 3) (hash-map "circle" (vector (+ (r 0) (t 0)) (+ (r 1) (t 1)) 6) "color" (second g)))))
+  draw =: fn([g] (let [q (nth g 2) t (nth g 3)] (vector (hash-map "polyline" (vector (+ (r 0) (q 0)) (+ (r 1) (q 1)) (+ (r 0) (t 0)) (+ (r 1) (t 1))) "color" (second g) "width" 3) (mt-gizmo-tip (get st "gizmo" "move") (+ (r 0) (t 0)) (+ (r 1) (t 1)) (second g)))))
   =>: vec(mapcat(draw mt-gizmo-arms(st r)))
 
 # The axis of the handle whose tip the mouse is on, or nil.
@@ -381,12 +382,14 @@ defn ed-modeller-view-input(s ui r in):
   v =: mt-rect(s)
   mouse =: get(in "mouse" {})
   m =: vector(get(mouse "x" 0) get(mouse "y" 0))
-  # The Hide game and Edges buttons are no part of the view they lie on.
-  over =: v && mt-in?(v m) && not(mt-in?(mt-wide-rect(v) m)) && not(mt-in?(mt-edges-rect(v) m)) && ed-in-view?(ui v m)
+  # The buttons in the view's corner are no part of the view they lie on.
+  over =: v && mt-in?(v m) && not(some(\(mt-in?(_ m)) mt-corner-rects(v))) && ed-in-view?(ui v m)
   turning =: get-in(in ["keys" "mouse-right"]) || get-in(in ["keys" "mouse-middle"])
   wheel =: get(mouse "wheel" 0)
   cond:
     (nil?(get(st "model")) || nil?(v)): vector(s [])
+    get-in(st ["drag" "kind"]):
+      =>: vector(mt-set(s if(get(mouse "down") mt-gizmo-drag(st v m) dissoc(st "drag"))) [])
     get(st "drag"):
       if get(mouse "down"):
         then: vector(mt-set(s mt-drag(st v m)) [])
@@ -409,11 +412,13 @@ defn ed-modeller-view-input(s ui r in):
     (get(st "mode") == "paint"): vector(mt-set(s mt-paint-input(st v m in over)) [])
     (over && get(mouse "pressed")):
       grip =: mt-gizmo-hit(st v m)
+      kind =: get(st "gizmo" "move")
       sel =: if(grip get(st "sel") mt-pick(st v m))
       picked =: assoc(st "sel" sel)
       at =: when(sel mt-centre(picked))
       d =: when(at hash-map("from" get(st "model") "at" at "axis" (grip || mt-drag-axis(picked get-in(in ["keys" "shift"])))))
-      =>: vector(mt-set(s if(d assoc(picked "drag" assoc(d "start" mt-drag-at(picked v m d))) picked)) [])
+      moved =: if(d assoc(picked "drag" assoc(d "start" mt-drag-at(picked v m d))) picked)
+      =>: vector(mt-set(s if((grip && (kind != "move")) mt-gizmo-start(st v m grip kind) moved)) [])
     else: vector(s [])
 
 # ---- the panel's buttons, the files ----
@@ -452,7 +457,7 @@ defn ed-modeller-edits(s ui in lay):
   st =: if(ui-changed?(ui "mt-scroll") assoc(st "scroll" ui-value(ui "mt-scroll" [0 0])) st)
   atl =: mt-stamp-atlases(st in)
   st =: atl.0
-  mat =: mt-mat-edits(st ui) || mt-solid-edits(st ui)
+  mat =: mt-mat-edits(st ui) || mt-solid-edits(st ui) || mt-gizmo-edits(st ui)
   st =: if((fs-ok?(in "mt-paint") && get(st "psaving")) mt-paint-written(st) st)
   st =: if(fs-error(in "mt-paint") merge(dissoc(st "psaving") hash-map("msg" str("paint not saved - " fs-error(in "mt-paint")))) st)
   brush =: mt-paint-edits(st ui)

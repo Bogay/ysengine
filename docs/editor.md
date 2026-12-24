@@ -903,6 +903,13 @@ it.
   that starts on an arrow's tip moves the pick along that axis alone, in the same steps as any
   drag, so a face can slide sideways as well as push and pull. A face moved off its plane leaves
   its neighbours to be split into triangles, as a moved point does.
+  **Move**, **Turn** and **Size**, in the model view's corner, choose what the handles do, and
+  their tips show it: a dot, a ring or a square. With **Turn**, a drag from a tip turns the pick
+  round that axis through its middle, by the angle the mouse goes round the middle, in steps of 15
+  degrees. With **Size**, it stretches the pick along that axis about its middle: the tip's travel
+  is added to half the pick's length, so a point, which has no length, stays as it is. One drag is
+  one undo step. A whole solid's paint follows a turn or a stretch as it does **Turn** and
+  **Scale** in the panel.
 - **Whole** makes a pick in **Face** stand for its whole solid, outlined on every face. A drag
   then moves the solid level, or up and down with shift held, and the six move buttons nudge it;
   **Delete** takes the solid out of the model, **Turn** turns it a quarter round the upright line
