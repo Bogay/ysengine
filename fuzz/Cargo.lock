@@ -610,6 +610,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77ce24cb58228fbb8aa041425bb1050850ac19177686ea6e0f41a70416f56fdb"
 
 [[package]]
+name = "font-types"
+version = "0.12.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "835ae9d781464a79026cde387f9cbc650c9a4909d7cf7e658b127e3c35d2f35d"
+dependencies = [
+ "bytemuck",
+]
+
+[[package]]
 name = "font8x8"
 version = "0.3.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -650,7 +659,7 @@ dependencies = [
 
 [[package]]
 name = "gay-avg"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "avg-vm",
  "gay-plugin",
@@ -661,7 +670,7 @@ dependencies = [
 
 [[package]]
 name = "gay-blender"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gay-plugin",
  "serde_json",
@@ -669,7 +678,7 @@ dependencies = [
 
 [[package]]
 name = "gay-dsp"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "libm",
 ]
@@ -684,20 +693,21 @@ dependencies = [
 
 [[package]]
 name = "gay-extra"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gay-plugin",
 ]
 
 [[package]]
 name = "gay-formats"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
  "base64",
  "ed25519-dalek",
  "flate2",
+ "harfrust",
  "hmac",
  "image",
  "matroska-demuxer",
@@ -752,7 +762,7 @@ dependencies = [
 
 [[package]]
 name = "gay-guest"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gay-guest-abi",
  "gay-ys",
@@ -760,11 +770,11 @@ dependencies = [
 
 [[package]]
 name = "gay-guest-abi"
-version = "0.6.0"
+version = "0.7.0"
 
 [[package]]
 name = "gay-http"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gay-formats",
  "serde_json",
@@ -773,7 +783,7 @@ dependencies = [
 
 [[package]]
 name = "gay-markdown"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -783,7 +793,7 @@ dependencies = [
 
 [[package]]
 name = "gay-nav"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -791,7 +801,7 @@ dependencies = [
 
 [[package]]
 name = "gay-particles"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "libm",
  "serde_json",
@@ -799,7 +809,7 @@ dependencies = [
 
 [[package]]
 name = "gay-plugin"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gay-ys",
  "serde_json",
@@ -807,7 +817,7 @@ dependencies = [
 
 [[package]]
 name = "gay-render"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "ab_glyph",
  "anyhow",
@@ -815,15 +825,17 @@ dependencies = [
  "font8x8",
  "gay-formats",
  "gay-particles",
+ "harfrust",
  "image",
  "naga",
  "serde_json",
+ "unicode-bidi",
  "wgpu",
 ]
 
 [[package]]
 name = "gay-schema"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -833,7 +845,7 @@ dependencies = [
 
 [[package]]
 name = "gay-slice"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -842,7 +854,7 @@ dependencies = [
 
 [[package]]
 name = "gay-spatial"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -850,7 +862,7 @@ dependencies = [
 
 [[package]]
 name = "gay-synth"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gay-dsp",
  "gay-plugin",
@@ -860,7 +872,7 @@ dependencies = [
 
 [[package]]
 name = "gay-table"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "csv",
  "gay-plugin",
@@ -869,7 +881,7 @@ dependencies = [
 
 [[package]]
 name = "gay-tui"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -881,7 +893,7 @@ dependencies = [
 
 [[package]]
 name = "gay-wasm"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gay-guest",
  "gay-guest-abi",
@@ -891,7 +903,7 @@ dependencies = [
 
 [[package]]
 name = "gay-yarn"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -900,7 +912,7 @@ dependencies = [
 
 [[package]]
 name = "gay-ys"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "imbl",
  "indexmap",
@@ -914,7 +926,7 @@ dependencies = [
 
 [[package]]
 name = "gay-ys-front"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "regex",
  "thiserror",
@@ -922,7 +934,7 @@ dependencies = [
 
 [[package]]
 name = "gay-ys-host"
-version = "0.6.0"
+version = "0.7.0"
 dependencies = [
  "gay-avg",
  "gay-blender",
@@ -1022,6 +1034,19 @@ dependencies = [
  "crunchy",
  "num-traits",
  "zerocopy 0.8.66",
+]
+
+[[package]]
+name = "harfrust"
+version = "0.16.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d29463af2039b1bd7ccf60cb9f11fafbfe14b18ab6fb1790dab57aba456e155f"
+dependencies = [
+ "bitflags 2.13.2",
+ "bytemuck",
+ "read-fonts",
+ "smallvec",
+ "yoke",
 ]
 
 [[package]]
@@ -1906,6 +1931,20 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "20675572f6f24e9e76ef639bc5552774ed45f1c30e2951e1e99c59888861c539"
 
 [[package]]
+name = "read-fonts"
+version = "0.47.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a39d2f8f681030a7bcbbcf3e8568775ac2393afd51401a2e2133ee89e3953897"
+dependencies = [
+ "bytemuck",
+ "foldhash 0.2.0",
+ "font-types",
+ "once_cell",
+ "smallvec",
+ "yoke",
+]
+
+[[package]]
 name = "redox_syscall"
 version = "0.5.18"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2483,6 +2522,12 @@ name = "unicase"
 version = "2.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "357cc3acc6a036009fd6c973ed009037c732d60d0b4f6c673e9041497482a28f"
+
+[[package]]
+name = "unicode-bidi"
+version = "0.3.18"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5c1cb5db39152898a79168971543b1cb5020dff7fe43c8dc468b0885f5e29df5"
 
 [[package]]
 name = "unicode-ident"

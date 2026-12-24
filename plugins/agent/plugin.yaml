@@ -1,6 +1,6 @@
 # An optional plugin (docs/plugins/agent.md): a game's own tools for the agents that play it.
 name: agent
 version: "0.1.0"
-engine: "0.6"
+engine: "0.7"
 kind: ys
 description: Tools for AI agents - a game names what an agent can ask of it (walk to a cell, build this, start level 3) and answers when it is done; `gay mcp` offers them beside its own.

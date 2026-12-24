@@ -2,6 +2,6 @@
 # app.yaml `requires: [email]`.
 name: email
 version: "0.1.0"
-engine: "0.6"
+engine: "0.7"
 kind: ys
 description: Sending e-mail from gay-server apps through a provider's HTTP API (Resend, Postmark, Cloudflare; providers as data), or to the log while developing.

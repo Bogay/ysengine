@@ -1,6 +1,6 @@
 [package]
 name = "gay-search-web"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 description = "The website's docs search: only the YS runtime (gay-ys-host, no plugins, no renderer), as a small wasm module that runs website/public/search.ys"
 license = "MIT"
