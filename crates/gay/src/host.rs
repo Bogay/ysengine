@@ -679,6 +679,9 @@ pub struct Hosts {
     pub live: bool,
     /// Something the renderer shows changed (views, mounts, shaders).
     dirty: bool,
+    /// A hosted game sent something to show since the last frame was drawn
+    /// or asked for (`take_fresh`).
+    fresh: bool,
     /// What `sync` last gave the renderer.
     views: draw::Hosted,
     /// A hosted game reloaded its assets: the renderer should too.
@@ -1193,6 +1196,7 @@ impl Hosts {
             used: false,
             live: false,
             dirty: false,
+            fresh: false,
             views: draw::Hosted::new(),
             reload_assets: false,
             mounted: BTreeMap::new(),
@@ -1210,8 +1214,18 @@ impl Hosts {
     /// Take the hosted games' answers that came since the last look.
     fn poll(&mut self) {
         for h in self.games.values_mut() {
-            self.dirty |= h.poll() | h.remote_advance();
+            let changed = h.poll() | h.remote_advance();
+            self.dirty |= changed;
+            self.fresh |= changed;
         }
+    }
+
+    /// Whether a hosted game sent a new picture (or a note to show in its
+    /// place) since the last frame, once for each: the window draws a frame
+    /// for it. Without news an idle host draws nothing.
+    pub fn take_fresh(&mut self) -> bool {
+        self.poll();
+        std::mem::take(&mut self.fresh)
     }
 
     /// A hosted game answered one of the hosting game's effects (or ended)
@@ -1590,6 +1604,8 @@ impl Hosts {
     /// Hand the renderer the hosted games' views and asset folders.
     pub fn sync(&mut self, gpu: &mut gay_render::gpu::Gpu) {
         self.poll();
+        // This frame shows what has come in.
+        self.fresh = false;
         self.gpu_ms = if gpu.gpu_timing() { gpu.gpu_ms().map(Some) } else { Some(None) };
         for h in self.games.values_mut() {
             self.reload_assets |= std::mem::take(&mut h.reloaded);
