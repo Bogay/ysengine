@@ -42,11 +42,12 @@ const home = readFileSync(join(site, 'index.html'), 'utf8').match(/<pre class="c
 const has = (kind, text) => assert.ok(home.includes(`<span class="c-${kind}">${text}</span>`), `${kind} ${text}: ${home}`);
 has('kw', 'defn');
 has('fn', 'update');
-has('kw', 'if');
-has('fn', 'clamp');
+has('kw', 'for');
+has('fn', 'vector');
 has('key', 'title');
 has('num', '480');
-has('str', "'#7cc4ff'");
-assert.ok(!home.includes('c-note'), 'a colour in quotes is not a comment');
+has('str', "'#ff7ab8'");
+const notes = [...home.matchAll(/<span class="c-note">(.*?)<\/span>/gs)].map((m) => m[1]);
+assert.ok(notes.length > 0 && notes.every((n) => n.startsWith('# ')), `a colour in quotes is not a comment: ${notes}`);
 
 console.log(`docs-colours: ${count} code blocks ok`);
