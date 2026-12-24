@@ -11,6 +11,483 @@ section.
 
 ## Unreleased
 
+## 0.7.0 (2026-12-25)
+
+- **Breaking: a gay-server app reaches a local address only by name.** In app.yaml `fetch:`, `*`,
+  `did:web` and a public name that resolves to a loopback or private address no longer let a request
+  through to it. Add the host itself, such as `localhost:9000`, `10.0.0.5` or `db.internal`
+  ([docs/server.md](docs/server.md)).
+- **The auth plugin reads a client secret from `secrets:`.** **Breaking**: move `GITHUB_CLIENT_SECRET` (and
+  `OIDC_CLIENT_SECRET`, `<PREFIX>_CLIENT_SECRET`) from the app's `env:` to its `secrets:`, with the
+  host of the token request: `GITHUB_CLIENT_SECRET: {hosts: [github.com], in: [body, header]}`
+  ([docs/plugins/auth.md](docs/plugins/auth.md)). For this, a secret's `hosts` take `env:NAME`, the
+  host a setting names, and a header takes `{"oauth-basic" [id handle]}`, an OAuth client's HTTP
+  Basic ([docs/server.md](docs/server.md#sending-a-secret-with-fetch)).
+- **Each item of a batch can have its own shader params**: a param declared `param(float each)` (or
+    `vec2` to `vec4`) takes a list with a value for every item of a `meshes` or `billboards` command,
+    so each blade of grass sways and withers its own way, still in one draw call
+    ([docs/drawing.md](docs/drawing.md#a-value-for-each-item-of-a-batch)).
+- **F1 in the browser.** A game in the browser shows the same overlay as `gay run`: frame, update and
+  GPU times, the graph of the last 600 ticks, memory and the state
+  ([Dev tools](docs/commands.md#dev-tools-overlay-and-time-travel)). A game no longer sees the F1 key
+  there, as on the desktop.
+- **Shaders that read their own last picture.** A `canvas` with `feedback: true` keeps the picture
+  it had a tick before, and its commands read it by the canvas's own name (`image("pond" uv)`,
+  `sprite: pond`): ripples, trails, reaction-diffusion and Shadertoy-style buffers. It is drawn once
+  per game tick, so its speed doesn't depend on the screen
+  ([docs/drawing.md](docs/drawing.md#canvases-that-build-on-their-last-picture)).
+- **A hosting game's canvas draws a hosted game's assets.** Inside a `canvas`, `host-asset` names
+  (`"sprite" host-asset("game" "tiles")`) now find the hosted game's files, as they do outside one.
+- **The desktop's game core in the browser, to try.** `play.html?core=1` runs a game on the same
+  core as `gay run` (inside the engine's wasm module) in place of the page's own copy of the game
+  flow. Loading, updates, physics, save slots and `http` requests are the core's, and `fs` requests
+  reach the page's folders through it. Picks, stored secrets, hosting other games (each on the core
+  as well), hot reload, the debugger, the profiler, packs over `http` and online play (the lobby, lockstep and
+  rollback) work. The default page stays as it was ([web/ENGINE.md](web/ENGINE.md)).
+- **Data files reload too.** Saving a file in `data/` while a game runs runs `init` again with the new
+  `env.data`: the state is kept, and a bad file stops the game with its error until it is fixed
+  ([docs/commands.md](docs/commands.md#commands)).
+- **Play and tidy up from `gay edit --cmd`.** `{cmd: play, ticks: 30, keys: [right]}` plays that many
+  updates with those keys held and then holds the game. `rename-scene` and `delete-scene` do what the
+  buttons do, `timeline` closes the Timeline that `anim-*` commands open, and `slice`'s `pivot` goes
+  on the regions it is given when there is no `grid`. In the window, the arrow keys no longer move the
+  entity list's selection while the game plays, and **Follow** names a camera target that has no
+  entity instead of showing "(none)". `host-step` takes the input its updates get
+  (docs/prelude/host.md).
+- **See what you edit.** **L** shows a dark 2D scene in plain light while you edit it: a viewport's
+  `full-bright` now leaves out 2D lights and `ambient` too (docs/prelude/host.md). While playing, the
+  editor dims what is outside the game's screen. After an error it dims the last picture and says that
+  it is not the scene as it is. The first scene `gay edit --cmd` shows is no longer drawn away from
+  its dots when the game starts in another scene.
+- **Meshes have their own pictures in the editor.** The Assets tool draws each mesh file, and each
+  prefab with a mesh, as a small picture of it instead of the same cube (docs/editor.md, "Assets").
+- **The machine and the log, for a bug report.** A game can read `engine://system.yaml` (engine
+  version, operating system, GPU and driver, window size, language) and `engine://log.txt` (the last
+  2000 lines of its log and of the engine's messages, from the renderer, the sound and online play
+  too). Neither names the player or the computer. A sandboxed game reads them only with
+  `--allow capture` ([docs/prelude/fs.md](docs/prelude/fs.md#the-engines-own-files-engine)).
+- **A fuzz crash in CI can be reproduced from the run.** `cargo xtask fuzz` prints why a target
+  failed (the panic message, or libFuzzer's timeout or memory error) under its `FAIL` line, and the
+  `check-logs` artifact of a failed CI or release run keeps each target's log and
+  `fuzz/regressions/`, the crashing inputs.
+- **`gay fuzz` plays a game on random input to find what breaks it.** `gay fuzz <game-dir>` runs
+  the game without a window, holds random sets of the keys the game reads, and looks for errors,
+  updates that never end, NaN in the state and engine panics. A game that defines
+  `fuzz-key(state)` guides it: each new value is a place later runs start from, so they get ever
+  farther in. `fuzz-check(state)` states the game's own rules, and `--input FILE` starts from a
+  recording. A problem that happens again from a fresh start is shortened to the inputs it takes
+  and saved as a recording for `gay replay` and `gay shot --input`; `--json` prints it all for a
+  script ([docs/testing.md](docs/testing.md#random-input-gay-fuzz)).
+- **An agent plays your game.** `gay mcp <dir>` is an MCP server an AI agent such as Claude Code starts
+  by itself: it holds keys for some updates, sees the picture, reads the state, runs YS, goes back to
+  checkpoints and saves a recording that is played back to check it. The game stands still between
+  calls and loads your edits as they come ([docs/mcp.md](docs/mcp.md)).
+- **An agent plays on your phone over Tailscale.** `gay mcp --listen --address HOST` puts the address you
+  choose in the link and the QR code, and with one of Tailscale's lets the machines of your Tailscale
+  network link ([docs/mcp.md](docs/mcp.md#on-another-device)).
+  The page now loads in a third of the bytes, tries a broken download again, and says why it failed.
+- **Tools and skills of your game, for agents.** With the `agent` plugin a game offers `gay mcp` tools
+  of its own, such as "walk to this cell", and answers when they are done
+  ([docs/plugins/agent.md](docs/plugins/agent.md)). Folders in `skills/` are served to the agent as
+  skills: procedures such as how to test your levels. The engine adds one on play-testing
+  ([docs/mcp.md](docs/mcp.md#skills)).
+- **An agent edits your scenes.** `gay mcp --edit <dir>` serves the scene editor to AI agents: they run
+  its commands, see the scene as the game draws it and save when it looks right. An editor plugin that
+  describes its commands (`about` and `params` in `ed-<name>-cmds`) adds them as tools
+  ([docs/mcp.md](docs/mcp.md#editing-scenes)).
+- **An agent plays in your browser or on your phone.** `gay mcp --listen <dir>` also prints an address
+  and a QR code: the page that opens plays the game for the agent, and `play` hands it to you. The
+  recording plays back on the desktop engine, with the page's `env.platform`
+  ([docs/mcp.md](docs/mcp.md#on-another-device)).
+- **Play together with an agent.** `gay mcp --window <dir>` plays in a window at the game's own speed, and
+  its `play` tool hands the game to you for a while: what you do is in the recording too. `gay mcp
+  --listen <dir>` does the same with the game on another device, such as a Steam Deck
+  ([docs/mcp.md](docs/mcp.md)).
+- **GAYtekeeper** (`examples/server/gaytekeeper`): a merge queue for a GitHub repository, on
+  gay-server or Workers, run by comments as Rust's bors is. `gaytekeeper r+` on a pull request from
+  someone with write access tests it on top of the newest `main` and merges it when that is green;
+  there are `r-`, `retry`, `p=5` and `try` too.
+- **Ground made of chunks without seams**: `mesh-heightfield` takes `"border"` (chunks shade alike
+  where they meet), `"step"` (fewer triangles far away) and `"skirt"` (no cracks between steps), and
+  a shader tiles an image with `image-repeat("rock" uv)`, to paint ground by height and slope
+  (docs/3d.md, "Ground made of chunks").
+- **Components in the html plugin.** A `+card(title="{{b.title}}"):` key calls a function of its props
+  and children that returns a tree, from `"components"` in the options of `html-string` and
+  `html-render`. `html-shadow` puts the same component in a declarative shadow root, without
+  JavaScript. The template plugin has `{{#call name}}` for functions of your own
+  ([docs/plugins/html.md](docs/plugins/html.md#components)).
+- `image-pixel("name" uv)` in a shader reads one pixel of an image without mixing it with its neighbours.
+- **Screenshots in the level-hub example.** A level's owner uploads a PNG, JPEG or WebP picture on
+  its page, or a game sends one with `PUT /api/levels/:id/picture`
+  ([examples/server/level-hub](examples/server/level-hub/README.md)).
+- **New sample game: `examples/games/meadow`.** A field of grass and a pond moved by shaders: ripples in
+    a `feedback` canvas lift the water, a wind picture leans the grass, and each blade is stiff and dry
+    in its own way ([docs/games.md](docs/games.md)).
+- **Cutting and filling in the Model tool.** **Cut** cuts a face in two between two clicks on its
+  outline, and the faces across those edges get the new points, so the solid stays closed; **Fill**
+  puts a face on every opening of a solid. `gay edit --cmd` has `model-cut` and `model-fill`. The
+  model plugin gains `model-split-edge`, `model-cut-face`, `model-open-loops` and `model-fill`, and
+  `model-check` now reports a face whose outline crosses itself.
+- **Drawing shapes in the Model tool.** The Model tool's **Draw** mode draws a rectangle, a
+  polygon or a circle on the ground or on a face, in steps, and makes it a solid whose far face is
+  picked, so the next drag pulls it to its height. `gay edit --cmd` has `model-shape`, and the
+  `model-*` commands describe themselves for `gay mcp --edit`. The model plugin gains
+  `model-ground`, `model-face-plane`, `model-plane-point`, `model-plane-coords`, `model-plane-hit`,
+  `model-rect`, `model-circle` and `model-outline-solid`.
+- **Joining solids and tidying faces in the Model tool.** **Join** makes two solids that meet face
+  to face one closed solid, and **Tidy** makes faces that lie in one plane one face and drops
+  needless points, so a model bakes to fewer triangles. `gay edit --cmd` has `model-join` and
+  `model-tidy`; the model plugin gains `model-join` and `model-tidy`.
+- **Colours on a model's materials.** A material takes `color: "#rrggbb"`: `model-draw` draws its
+  faces in it (tinting its image when it has one) and a `.glb` gets it as the base colour. The Model
+  tool's **Materials** has a row of colours, and `model-material` takes `color`.
+- **Materials in the Model tool.** The panel lists a model's materials; each takes an image from
+  the game's `assets/` and a size, and **To face** and **To solid** give the current one to what
+  is picked. `gay edit --cmd` has `model-material` and `model-assign`.
+- **Flat faces and snapping in the Model tool.** A face that a move bends is cut into triangles
+  when the drag ends, a dragged point snaps onto a nearby point of the model, and a drawn corner
+  snaps to a point on its plane. The model plugin gains `model-mend`.
+- **Painting on models.** The Model tool's **Paint** mode paints on a model with a ball brush that
+  runs round corners, with an eraser and undo a stroke at a time, and saves the paint as
+  `assets/<name>.paint.png`. The model plugin gives every face its patch of that image
+  (`model-paint-layout`, `model-paint-mesh`), and `model-make`, `model-bake` and `model-draw` take the
+  paint mesh along for a model with a `paint` key. `gay edit --cmd` has `model-paint`.
+- **The model plugin.** A game describes 3D geometry as solids of flat faces (`requires: [model]`):
+  boxes, prisms and cylinders, faces with holes and concave outlines, a `double` switch for sheets
+  seen from both sides and a `smooth` one for round surfaces. The plugin checks that solids are
+  closed, makes a mesh for each material (in memory, or baked to `assets/<model>.<material>.obj`),
+  draws them with images that repeat by world position, gives physics a `mesh` shape and writes a
+  `.glb` file for other tools ([docs/plugins/model.md](docs/plugins/model.md)).
+- **Pockets, windows and hollow rooms in the Model tool.** A shape drawn on a face can go **In**
+  (a pocket) or **Through** (a hole out through the face behind) as well as **Out**, and **Shell**
+  hollows a solid into walls, so a box becomes a room with a door and windows. `gay edit --cmd` has
+  `model-pocket` and `model-shell`; the model plugin gains `model-pocket` and `model-shell`.
+- **Scale and taper in the Model tool.** **Scale** scales the picked face about its middle, which
+  tapers a box or turns a round into a cone's stump, or a whole solid about its foot with **Whole**
+  on. `gay edit --cmd` has `model-scale`, with a factor for each axis when wanted.
+- **Stamps on models.** In the Model tool's **Paint** mode, **Stamp** puts a region of one of the
+  game's sheets (a region `assets/<sheet>.atlas.json` names) on a model as paint: upright on a wall,
+  turned a quarter at a time, and folded onto the next face where it reaches over an edge. The
+  eraser, undo and **Save** treat it as they treat a stroke. `gay edit --cmd` has `model-stamp`.
+- **The Model tool.** The scene editor has a modelling tool (the pyramid icon) for the model
+  plugin's files: it shows a model in a 3D view of its own, picks faces and points, pushes and pulls
+  a face along its normal, deletes and flips faces, makes them single or double sided, and saves
+  `models/<name>.yaml` with its meshes baked to `assets/`. `gay edit --cmd` has `model-get`,
+  `model-new`, `model-set`, `model-select`, `model-move`, `model-face` and `model-save`, and its
+  `undo` and `redo` now take back a tool's own edits as ctrl+z does. The model plugin gains
+  `model-pick-face`, `model-pick-point`, `model-move-points`, `model-remove-face`, `model-flip-face`,
+  `model-set-face` and `model-data-problem`.
+- **Whole solids in the Model tool.** With **Whole** on, a pick stands for its solid: drag it, nudge
+  it, delete it, **Turn** it a quarter and **Copy** it. Paint goes along with a move.
+  `gay edit --cmd` has `model-move` with `solid`, `model-turn`, `model-copy` and `model-remove`.
+- **Outpost, a sample level made in the Model tool.** `examples/games/outpost` has a hut, stairs and
+  a deck as three models with materials, stamps and paint, the command lists that made them, and a
+  short game that reads them, draws them and rolls a ball over their faces.
+- **A performance record from the player's machine.** With `performance-record: true` in `config()`, a
+  game reads `engine://performance.json`: the last 600 ticks' times, the spikes, GPU time, memory and
+  the engine's version, in bundles and in the browser too. The game's own menu can let the player save
+  it ([docs/performance.md](docs/performance.md#a-record-from-a-player)). `examples/games/sparks` does
+  so with P.
+- **`gay pkg update` asks before a package wants more.** When a new version's `plugin.yaml` changes
+  its kind, requires more (capabilities or packages), or turns `override` on, and on every update of
+  a `kind: source` package, the update shows what it asks for and waits for a yes (`--accept`
+  without a terminal; **Accept what updates ask** in the editor's Plugins tool)
+  ([docs/plugins.md](docs/plugins.md#updates-that-ask-for-more)).
+- **The `portals` sample is replaced by Hollowpane.** `examples/games/portals` is gone; the portal game
+  that grew out of it is
+  [Hollowpane](https://github.com/Bogay/gay-engine-examples/tree/main/hollowpane) in the examples
+  repository.
+- **Meshes and images can load before they are drawn.** The `preload` pick (`pick-preload`) loads
+  them ahead, on a thread on the desktop, and says how far it is, so a new place doesn't stall its
+  first frame. `mesh-free` now also gives back the images of a mesh loaded from a file
+  ([docs/3d.md](docs/3d.md#loading-ahead-and-freeing)).
+- **`quick-match` plugin**: a "quick match" button. A queue on a gay-server app (or Worker) groups
+  players by mode and rating, takes ratings further apart the longer someone waits, and sends each
+  group to a relay room of its own; an app can bring its own rule. `examples/server/quick-match` is
+  the app (docs/plugins/quick-match.md).
+- **Downloads you can check.** Every file of a release has a GitHub artifact attestation, a signed
+  record that this repository's release workflow built it: `gh attestation verify FILE --repo
+  Bogay/ysengine` checks a download
+  ([docs/getting-started.md](docs/getting-started.md#checking-a-download)).
+- **Release statements.** `gay bundle --sign` writes `<name>.release.json` beside the package: the
+  game's versions, where to get each, what each wants from its sandbox, which take over a running
+  version's state (`--migrates-from V`) and which are taken back (`--yank V`), signed by the owner.
+  `http` with `"as" "release"` reads one and checks it against the key kept for the game, refusing
+  an expired one or one older than a statement seen before (desktop only for now). The shelf
+  plugin keeps and serves them (`PUT /api/releases`, the entry's `release`)
+  ([docs/release-statements.md](docs/release-statements.md)).
+- **A linked game steps on the input it is sent.** Over a remote link (`gay run --remote`, a page's
+  `?remote=`), `host-step(id n input)` now runs its updates on `input` in place of the device's own,
+  as a hosted game's step does, and the step effect's `"inputs"` runs one update on each input of a
+  list, so a test or a script can play a game on another machine or in a browser. `host-shot(id
+  width)` asks for a picture of another width than 640. On `play.html?core=1`, a link's set-state
+  and Console now reach the game ([host](docs/prelude/host.md#games-on-another-device)).
+- **Sprites that move along paths without the game moving them**: a `riders` command gives paths and, for
+    each sprite on them, when it set off and where it stops; the engine works out where they are at
+    `now`. The game's lists change only when something happens to a sprite, so belts, roads and streets
+    can carry tens of thousands ([docs/drawing.md](docs/drawing.md#moving-many-sprites-along-paths)).
+- **A save writes only what changed.** Saving a scene, prefab or any other YAML file over one that is
+  there (the editor, `fs-write-yaml`) keeps the comments, blank lines, quotes and one-line entities of
+  everything you didn't edit, where it used to write the whole file again without its comments.
+- A game can save its whole picture as a PNG (`fs-write-screen`, `{"fs" "write" "screen" true}`), get
+  a handle to a file it wrote under `user://` (`fs-handle`) and send that file with an http upload, by
+  POST or by the new `"put"` method (`http-put-file`), which signed upload addresses want. A sandboxed
+  game gets the picture and the handles only with `--allow capture`
+  ([docs/prelude/fs.md](docs/prelude/fs.md#saving-the-screen)).
+- `gay script` works on files of any kind: `list-files` lists a folder and the folders in it,
+  `hash-file` gives a file's sha256, and `upload-file` sends a file with a PUT
+  ([docs/scripts.md](docs/scripts.md#sending-files)).
+- **Script props: defaults that count, and shapes you can see.** An entity from a scene file or
+  `scene-instance` now has its script's prop defaults, the values the Inspector shows in grey, so only
+  entities made in code need `script-with-defaults`. Props have the types `point`, `size` and `list`,
+  and `show: box`, `circle` or `point` draws a prop in the editor's 2D view, such as the ground a door
+  covers (docs/prelude/script.md, "Showing a prop in the editor").
+- **A script plays a game over a remote link.** `gay script` has `remote-listen`, `remote-ask` and
+  helpers (`remote-step`, `remote-state`, `remote-shot`, ..): the script listens, a game started
+  with `--remote` or a browser page links to it, and the script steps it on the input it sends,
+  reads its state and takes its picture. With `{"dir" game "web" true}` the listener serves the
+  game's browser build, so one script can test a game in a browser
+  ([docs/scripts.md](docs/scripts.md#playing-a-game-from-a-script)).
+- **gay-server: files from base64.** `blob-put-bytes(key base64 type)` keeps bytes an API answered inside
+  its JSON, such as a screenshot, as a blob ([docs/server.md](docs/server.md#files-blobs)).
+- gay-server: `blob-reply` sends an `etag` and a `content-type` of the app's own when its headers have
+  them, and a file stored compressed goes out once with its `content-encoding` (on Workers it was
+  compressed again). `accepts-encoding?(req "br")` says whether the client takes one
+  ([docs/server.md](docs/server.md#files-blobs)).
+- gay-server: `req.text` is the body as sent for JSON and form bodies too, so an app can check a
+  webhook's signature with `hmac-sha256` (docs/server.md, "Checking a webhook").
+- **A connection limit for gay-server.** app.yaml `limits.connections` (10,000 by default, 0 for no
+  limit) caps the client connections open at once, WebSockets included; one more gets a 503 with
+  `retry-after`. `/metrics` counts the connections open and turned away
+  ([docs/server.md](docs/server.md)).
+  There was no limit before: an app that holds more than 10,000 connections at once must raise it.
+- **`gay-server dev` reads the app's `.dev.vars`.** A name under `env:` or `secrets:` that the
+  environment doesn't set takes its value from the app's `.dev.vars`, the dotenv file `wrangler dev`
+  reads for a Worker; `gay-server run` never reads it
+  ([docs/server.md](docs/server.md#while-you-develop-devvars)). The same page says how secrets work
+  behind a sandbox's proxy that adds the credential on the way out.
+- **Sign-in links by e-mail for gay-server.** The `email` plugin sends a message through Resend,
+  Postmark or Cloudflare Email Service (or to the log while developing), and `email-link` signs a
+  visitor in to an `auth` account with a one-use link, or adds an address to one
+  ([docs/plugins/email-link.md](docs/plugins/email-link.md)).
+- **gay-server reads `env:` values from files.** A name under app.yaml `env:` may come from the
+  file `NAME_FILE` points at, or from the file `NAME` in `--secrets-dir DIR` (systemd's
+  `$CREDENTIALS_DIRECTORY` by default), as Docker, Kubernetes and Vault Agent hand secrets over. A
+  file is read again every few seconds, so a rotated secret arrives without a restart
+  ([docs/server.md](docs/server.md#where-env-values-come-from)). A name set in two places now stops
+  the server.
+- gay-server: `error-headers` in app.yaml gives headers, such as a `content-security-policy`, to the errors
+  the server answers itself: a 413, a 504, a 500, a 404 for a path no route has
+  ([docs/server.md](docs/server.md#headers-on-the-servers-own-errors)).
+- gay-server: `fetch` also sends PUT, PATCH and DELETE (`"method" "put"`), natively, on Workers and in
+  `gay script`. A game's `http` effect sends GET, POST and PUT.
+- **gay-server apps can hold a key without reading it.** A name under app.yaml `secrets:` gives the
+  app a handle in `req.secrets` instead of the value in `req.env`. The server fills the handle where
+  an ask takes a key (`hmac-sha256`, `sign-jwt`, `verify-jwt`, `same-secret`, `upload-url`), and no
+  ask's answer holds the value. A test file sets made-up values with `secrets:`
+  ([docs/server.md](docs/server.md#secrets-keys-the-app-never-reads)).
+- **A native plugin takes secrets in its own asks and signers.** A Rust crate compiled into a
+  gay-server of your own registers kinds of ask, with the places their bodies take a secret, and
+  signers for a fetch's headers (`gay_server::extend::register`): the server fills the handles in
+  and scrubs the answers as it does for its own
+  ([docs/server.md](docs/server.md#secrets-in-a-native-plugin)).
+- **A gay-server app's `fetch` can send a secret it never reads.** app.yaml `secrets:` may be a map
+  that says where each secret goes: `GH_TOKEN: {hosts: [api.github.com], in: header}` (`in`: the
+  authorization header by default, `header:<name>`, `url` or `body`). The handle goes in the
+  request where the value belongs, and a header also takes `{"bearer" handle}` or
+  `{"basic" [id handle]}`. A secret in another place or to another host fails the ask. A handle is
+  now good for the request that got it alone
+  ([docs/server.md](docs/server.md#sending-a-secret-with-fetch)).
+- **`gay-server lint` knows a secret used the wrong way.** `secret-compare` is an error where
+  `req.secrets.NAME` is compared with `==` or read as text (compare with `same-secret`), and
+  `secret-in-env` warns of a name under app.yaml `env:` that reads like a key, a token or a
+  password. The hello, relay, cloud-saves and leaderboard examples keep their keys under
+  `secrets:` now; their values come from the same variables as before
+  ([docs/lint.md](docs/lint.md)).
+- **A gay-server secret can be opaque.** `secrets: {NAME: {opaque: true}}` gives the app a value
+  that is no text in `req.secrets.NAME`: asks take it where they take a handle, and no text the app
+  builds or a caller sends stands for the secret. A fetch's `"url"` may be a list of parts, so an
+  opaque secret can be one of them
+  ([docs/server.md](docs/server.md#opaque-secrets-a-value-that-is-no-text)).
+- **The email and share plugins take their keys from `secrets:`.** `EMAIL_KEY` goes under app.yaml
+  `secrets:` with the provider's host (`EMAIL_KEY: {hosts: [api.resend.com]}`,
+  [docs/plugins/email.md](docs/plugins/email.md)), and `share-discord` and `share-github` take the
+  handles of `req.secrets` (a webhook is `{hosts: [discord.com], in: url}`,
+  [docs/plugins/share.md](docs/plugins/share.md)). A fetch takes `"query" {name value}`, which joins
+  the URL's query after a secret is filled in
+  ([docs/server.md](docs/server.md#sending-a-secret-with-fetch)).
+- **A gay-server app with `secrets:` runs on Cloudflare Workers.** The values are the Worker's
+  secrets (`wrangler secret put NAME`); main.ys holds handles, as on gay-server, and answers and
+  the log lines of failed `later` work never show a value. `workers.vars` and `--var` refuse a
+  secret's name ([docs/server.md](docs/server.md#on-cloudflare-workers)).
+- gay-server: `sign-jwt` signs with an RSA private key (RS256) when the key is PEM text, so an app
+  can sign in to an API as a GitHub App does.
+- gay-server: `upload-url(store key opts)` signs a URL that a client sends a big file to, straight into
+  an R2 or S3-compatible bucket, and `blob-hash(key)` gives the sha256 of the bytes a stored file really
+  has ([docs/server.md](docs/server.md#uploads-straight-to-the-bucket)).
+- **A mesh shader's vertex part reads images**: `image("name" uv)` works in `defshader-vertex`, so
+    a height map raises a grid, a wind map pushes grass, and a `feedback` canvas moves a water mesh.
+    The two parts of a shader share its 4 images (docs/drawing.md, "Moving vertices by an image").
+- **The sun's shadows can reach far and stay sharp near the camera.** `light3d`'s `shadows` takes
+  `cascades` (1 to 4): that many shadow maps, thin slices of the view close by and deep ones far
+  away, blended where they meet ([docs/3d.md](docs/3d.md#sun-shadows)). Without it shadows draw as
+  before.
+- **The `share` relay opens GitHub issues and puts files into Discord messages.** `share-github` makes an
+  issue of each report, with the picture in it and links to the files; a public repository's issue leaves
+  the log and the recording out. Discord messages carry up to 10 MB of the files themselves, so a clip
+  plays there. In a gay-server app, `fetch` sends `"multipart"` with files the app keeps
+  (`{"blob" key}`; [docs/server.md](docs/server.md)). The report window waits for a video that is still
+  being made, or lets the player leave it out ([docs/plugins/share.md](docs/plugins/share.md#github-issues)).
+- **`share` plugin: clips and bug reports from inside a game.** F9 sends the last seconds as a video and
+  F8 opens a report window with a screenshot, the system info, the log and the run's input recording,
+  each of which the player can leave out. They go to Discord webhooks given with `--server`, and a run
+  that stopped with an error is offered as a report at the next start. `examples/games/ledge` uses it
+  ([docs/plugins/share.md](docs/plugins/share.md)). A server in config `servers` may be `null`, for an
+  address only `--server` gives, and `gay lint` warns about a webhook's address in the code
+  (`webhook-address`). Toggles under 24 px high show their mark.
+- **A relay for the `share` plugin, so public builds can send clips and bug reports.** A gay-server app
+  with `requires: [rate-limit, share]` keeps the Discord webhooks, takes reports only from the games it lists, limits
+  how many come, checks the files and posts messages with links to them, or has players send files
+  straight to an R2 bucket. A game names it with `"relay"` in `share-start`.
+  `examples/server/share-relay` is the app, for your own machine or Cloudflare Workers
+  ([docs/plugins/share.md](docs/plugins/share.md#a-relay)).
+- **Clips of the last seconds.** With `take: true`, `{"take" "movie" "out" "user://clip.mp4" "last" 20}`
+  renders the last seconds a player played as a video, in the background while the game goes on. When
+  such a game stops with an error, the engine leaves the error, the log and the run's recording in
+  `user://reports/pending/` for the game to offer to send ([docs/takes.md](docs/takes.md)).
+- **A player's run as a recording.** With `take: true` in `config()`, a desktop run keeps its inputs
+  since the start, and `{"take" "save" "out" "user://bug.jsonl.gz"}` saves them as a recording that
+  `gay replay`, `shot`, `movie` and `bench` read ([docs/takes.md](docs/takes.md)). These commands now
+  read any `.jsonl.gz`, and warn when the game's code or data files changed since it was recorded.
+- **`gay test <dir> --web` tests a game in a real browser.** It serves the game's browser build,
+  opens it in Chrome, plays a recording (the game's `demo.jsonl`, `--input FILE`, or `--ticks N`
+  idle updates) there and on the desktop, and fails when the two states differ or the page logs an
+  error; it prints the load time and the time per update, and saves both pictures
+  ([docs/testing.md](docs/testing.md#in-a-browser)). A remote link takes a `restart` request, with
+  a seed (`remote-restart(seed)` in a script).
+- **Waypost keeps a world from someone else up to date.** Its Orchard (3) is a signed game package
+  from `orchard.example`; the world-update plugin asks before 2.0.0 writes the shared key
+  `apples`, and Y swaps it in while you play, with 1.0.0's state (`examples/games/waypost/orchard.sh`).
+  After "later", a version that wants more is asked about again only after the wait, not at every
+  look.
+- **A script drives a real browser.** The new [webdriver](docs/plugins/webdriver.md) plugin for
+  `gay script` starts Chrome through `chromedriver`, opens a page, runs JavaScript in it, presses
+  keys, clicks, takes its picture and reads its console (`wd-start`, `wd-go`, `wd-js`, `wd-wait`,
+  `wd-press`, `wd-shot`, `wd-errors`, ..). With `remote-listen` one script tests a game's browser
+  build. Scripts also get `write-bytes(path base64)` and `at-exit(ask)`, an ask done when the script
+  ends, however it ends.
+- **The website serves game exports to any origin.** `website/public/_headers` adds
+  `Access-Control-Allow-Origin: *` under `/apps/` and `/examples/`, so a launcher there (Gatehouse)
+  can run games in sandboxed frames. docs/sharing.md says which servers a launcher on a page needs
+  CORS from.
+- **The website has a launcher at `/play/`.** The Website workflow packs four example games as an
+  unsigned shelf at `/shelf/` (the examples' `gatehouse/make-shelf.sh`) and names it in
+  `/servers.json`; `/play/` shows the examples' Gatehouse, which reads that shelf and asks before it
+  runs each game in a sandboxed frame. It needs the galleries built on an engine with the browser
+  launcher (0.7.0, or `engine: source`).
+- **Trying a new version of a world.** `host-open-pack` takes `"trial" true`: the new version
+  of a signed world opens beside the old one with its own copy of the saves and doesn't raise
+  the version floor, so a broken update no longer locks the player out of the version before it.
+  `host-confirm(id)` keeps it (the slots it changed over the old version's) and `"rollback" true`
+  goes back one version once ([docs/prelude/host.md](docs/prelude/host.md#trying-a-new-version)).
+- **The world-update plugin.** A hub that hosts signed worlds keeps them up to date while the
+  player is in them (`requires: [world-update]`): it reads each world's release statement, asks the
+  player once and again whenever a version wants more (http hosts, net, shared-state keys), lets a
+  version apply by itself after 48 hours, honours pins and yanks, tries the new version beside the
+  old one, hands the state over (`wu-handover` in the world), confirms it and can go back once.
+  Anything that fails leaves the old version playing. A world names the shared-state keys it wants
+  with the new config key `shared:`, and `"as" "release"` answers carry `now`
+  ([docs/plugins/world-update.md](docs/plugins/world-update.md)).
+- **The first ticks of an online game are the same in the browser and on the desktop.** The
+  browser's `mouse` lacked `clicks`, `dx`, `dy` and `locked` in the ticks before the first input
+  arrives, so a game that read them could get out of sync with a desktop player.
+- **`table-csv-out` writes numbers that read back the same.** `1.0` was written as `1` and came back
+  as a whole number, and very big or small ones (`1e300`) came back as text. They are written as
+  `1.0` and `1e300` now ([docs/table.md](docs/table.md)).
+- A game linked to `gay mcp --listen` or to a script's `remote-listen` says when the session has ended,
+  and no longer tries to link again.
+- **`gay mcp` tells an agent what it got wrong.** `eval` doesn't run code that would give a wrong value
+  without an error, and shows how to write code that doesn't compile. A misspelt key or state path is
+  named with the one it is most like, the list of keys has the ones the game's code reads, and a long
+  `recording` reports how far it is ([docs/mcp.md](docs/mcp.md#looking-with-eval)).
+- **A broken glTF file is an error, not a crash.** An accessor whose `count` or offsets went past
+  its buffer could make the engine run out of memory or stop.
+- **Growing text keeps its letters.** Text in a TTF font drawn in many sizes, such as a title that
+  scales up, could show pieces of other letters for a frame when the glyph atlas filled up ("glyph atlas
+  full; starting over"). The atlas now adds pages within a frame and starts over only between frames.
+- `gay lint`'s `operator-in-body` and `mixed-operators` find `==` and `=~` too: `fn([m] m.kind == "x")`
+  returns `"x"` for every `m` and is written `fn([m] (m.kind == "x"))`.
+- **A `lod` card draws under `anim`.** A band's mesh with no clips, nodes or morph targets (a far
+  card) now draws as it is when the command has `anim`, `morph`, `pose` or `retarget`, instead of
+  being an error that left its band empty, so an animated character can turn into a card far away
+  ([docs/3d.md](docs/3d.md#simpler-meshes-far-away)).
+- **The right message for a broken mesh shader.** A `defshader` with a mistake that reads
+  `world-pos`, `world-normal` or the sun shows that mistake. It showed `invalid field accessor` for
+  the mesh input before, whatever was wrong ([docs/drawing.md](docs/drawing.md)).
+- **Joining an open room no longer stalls the game now and then.** A player who came in while others
+  played could run ahead of the note that says from which tick their seat counts, and then never sent
+  their first inputs, so everyone waited for them for good. They now wait for that note.
+- **Wrong particle and clip files say what is wrong.** A flat particle file with `area: 1.5` or
+  `gravity: [0]`, and a sprite clip with `durations` whose `frames` isn't a list, stopped the game
+  with an internal error. The check now names the key and what it takes.
+- **"Plugin" everywhere.** The website, the docs, the editor and the engine's messages now call
+  everything a game `requires:` a plugin, as [docs/plugins.md](docs/plugins.md) does. The editor's
+  Packages tool is titled Plugins (`{cmd: tool, tool: packages}` still picks it). A package is only
+  the `.gay` file that `gay pkg` fetches and publishes.
+- **`rate-by-ip` counts an IPv6 address by its network.** One connection has a whole /64 of addresses, so
+  limits per address let it through again and again
+  ([docs/plugins/rate-limit.md](docs/plugins/rate-limit.md)).
+- **`re-matches` with `\S`, `\W` or `\D` in a class.** `re-matches(/([\s\S]*)/ text)` gave `nil` where
+  `re-find` found a match. It now reads the pattern the same way.
+- **An online game gets its seat back over a slow line.** After a drop the desktop engine dialled
+  the relay again every second, even with an attempt still at its handshakes, so a line that needed
+  longer never came back. It now dials again a second after an attempt fails, or after 10 seconds.
+- **Hot reload sees a changed file that has no `!ys-0` line.** A `src/*.ys` or plugin file without
+  the header loaded with the game but was skipped when it changed while the game ran, so the old
+  code kept running until a restart. The game now compiles again and keeps its state, on the
+  desktop and in the browser.
+- **`say`, `out` and `println` print on the desktop.** A game's `say`, `out` and `println` lines
+  showed only in the browser's console. `gay run` and the other commands dropped them, and kept
+  every line in memory for the whole run. They now go to the terminal (stderr) after the call that
+  printed them, and nothing is kept ([docs/game-api.md](docs/game-api.md)).
+- **Security hardening for fetch, `did:web`, paths, sandboxes and sessions.** `did:web` allows only `GET`, refuses IP literals and local domains, and fetches
+  through `gay-http` without redirects. Signed game packages verify that `.gay/index.yaml` agrees
+  with `.gay/signature.json`. Asset paths, `Files::place` and sandbox `allow` lists refuse path
+  traversal, dangling symlink escapes and comma-injected flags. Signing out of a session older
+  than a day no longer writes the session back, also when another request of it is still running.
+- **Expired `kv` rows are deleted.** Keys with a ttl, such as sessions and rate limits, stayed in the
+  database for good after they expired. Each write with a ttl now deletes up to 20 of them.
+- **gay-server's text log leaves out queries.** A request's line shows `/path?...`, as a query may
+  hold a sign-in token or code; the JSON log already left it out.
+- **gay-server closes connections that send nothing.** A client that connected over HTTP and never
+  sent a byte kept its connection open for good; it now gets the same 10 seconds as one that is slow
+  with its headers.
+- **An `sql` that opens a transaction no longer catches other requests' writes.** On gay-server a
+  `BEGIN` stayed open on a connection that later requests share, and what they wrote was never
+  committed. It is now rolled back and answers `"ok" false`; use `sql-batch`
+  ([docs/server.md](docs/server.md)).
+- **Models whose parts share vertices draw much faster.** A `.glb` whose parts all point at one list
+  of vertices (VRoid avatars) no longer gets a copy of the list for each part, and a mesh drawn with
+  an outline is posed once a frame, not twice.
+- **Cheaper animated characters.** A posed glTF mesh works out its smooth normals only when a
+  shader that reads `smooth-normal` (an outline) draws it, so a 7,000-vertex character costs about
+  0.15 ms a pose instead of 0.7 ms; pictures stay the same ([docs/3d.md](docs/3d.md)).
+- **A slow test file gets 60 seconds.** `gay test` stopped a file after 20 s, a load's limit, so a long
+  one could fail on a busy machine.
+- `toon-edges` no longer draws thin stray lines round eyes and hair when the window is not exactly the canvas's size, and parts drawn `plain` have no outline.
+- **A number field keeps the first digit you type.** Typing 53 over a selected 5 gave 3, because a
+  digit equal to the value already shown was taken for no typing at all.
+- **Pausing effects with a dt of 0 keeps a game real-time.** `vfx-step(s 0)` while an effect played
+  made a real-time game turn-based once the effect ended, and it stood still. `vfx-step` now asks for
+  ticks only in a turn game ([docs/vfx.md](docs/vfx.md#time)).
+- **`gay test --web` works on a game that loads as it starts.** A script's end of a remote link now
+  asks the game how it is every 2 seconds, so a page no longer drops the link after 8 seconds without
+  an ask (the desktop's half of the test takes longer than that on a big game). A page's update on
+  an input sent over the link gets the game's `fs`, pick and `http` answers, as on the desktop. And
+  `--settle SECONDS` plays the game on the page first, for a game that waits for its pictures and
+  meshes ([docs/testing.md](docs/testing.md#a-game-that-loads-as-it-starts)).
+- **A long streamed reply on Cloudflare Workers goes on.** Server-sent events were cut off by the next
+  request once they had run for twice `limits.deadline-ms`.
 - **Games in windows keep their saves across visits in the browser.** A launched game's save
   slots, `user://` files and secrets now live in the page's private storage, keyed by its verified
   signer and `id` (else its hash) with the desktop's rules: the first signing key is kept and a

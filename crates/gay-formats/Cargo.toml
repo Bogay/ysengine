@@ -1,6 +1,6 @@
 [package]
 name = "gay-formats"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 description = "GAY Engine's rules and formats: the outside-input parsers, versions, manifests, packages, the wire format, the relay and netcode"
 license = "MIT"
