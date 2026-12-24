@@ -602,7 +602,7 @@ impl Walker<'_> {
                     }
                 }
             }
-            self.walk_all(&c[1..]);
+            self.walk_all(c.get(1..).unwrap_or_default());
             self.close(m);
         }
         self.depth -= 1;
@@ -678,7 +678,7 @@ fn fn_clauses(x: &Value) -> Option<Vec<(Vec<String>, Vec<Value>)>> {
                     Some(Value::Vec(ps)) => ps.iter().map(|p| p.as_sym().unwrap_or("_").to_string()).collect(),
                     _ => Vec::new(),
                 };
-                (ps, c[1..].to_vec())
+                (ps, c.get(1..).unwrap_or_default().to_vec())
             })
             .collect(),
     )

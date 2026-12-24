@@ -93,3 +93,15 @@ fn too_few_args_is_an_arity_error() {
     assert_eq!(rt.load("(assoc-in {} [] 1)").unwrap(), rt.load("{nil 1}").unwrap());
     assert_eq!(rt.load("(bit-shift-right 256 -60)").unwrap(), gay_ys::value::Value::Int(256 >> 4));
 }
+
+/// Forms cut short, which `gay lint` and the editors read before the game runs.
+#[test]
+fn the_lint_reads_forms_with_empty_lists() {
+    for form in ["()", "(fn* ())", "(fn* f ())", "(fn* ([]) ())", "(defn f ())", "(try (catch) ())", "(let* () ())", "(case () ())"] {
+        for src in [format!("!ys-0\n=>: {form}\n"), format!("!ys-0\ndefn view(s ui): {form}\n")] {
+            let sources = [("main.ys".to_string(), src.clone())];
+            let answer = gay_ys_host::code::request(&json!({"op": "lint", "defs": true}), &sources, "");
+            assert!(answer.is_ok(), "{src}: {answer:?}");
+        }
+    }
+}

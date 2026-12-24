@@ -149,7 +149,8 @@ impl Finder<'_> {
                 self.branches(values, off, seen);
             }
             _ => {
-                for x in &items[1..] {
+                // An empty list has no first item to skip.
+                for x in items.iter().skip(1) {
                     self.walk(x, off, seen);
                 }
                 if let Some(&w) = WIDGETS.iter().find(|w| **w == h) {
@@ -265,6 +266,12 @@ mod tests {
         ] {
             assert_eq!(found(ok), Vec::<String>::new(), "{ok}");
         }
+    }
+
+    #[test]
+    fn an_empty_list_has_nothing_to_find() {
+        assert!(find("()").is_empty());
+        assert!(find("(defn f [ui] (ui-button ui \"a\" ()))").is_empty());
     }
 
     #[test]

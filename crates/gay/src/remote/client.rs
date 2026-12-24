@@ -135,9 +135,15 @@ impl Client {
 }
 
 impl Drop for Client {
-    /// Tell the linked game that this end is done, so it doesn't dial again: the next listener has
-    /// another token.
     fn drop(&mut self) {
+        self.end();
+    }
+}
+
+impl Client {
+    /// Tell the linked game that this end is done, so it doesn't dial again: the next listener has
+    /// another token. The drop does it too.
+    pub(crate) fn end(&mut self) {
         let Some((to, from)) = self.link.take() else { return };
         if to.send(serde_json::json!({"op": "close"}).to_string()).is_err() {
             return;
