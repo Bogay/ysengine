@@ -158,7 +158,9 @@ defn mt-scene(st r):
 # materials and the models, as mt-panel-fields lays them out.
 defn mt-panel-h(st):
   mats =: count(mt-mat-names(get(st "model")))
-  rows =: if((get(st "mode") == "draw") 72 0) + if((get(st "mode") == "paint") 130 0) + (mats * 32) + if((mats > 0) 140 0)
+  hint =: if(((mats > 0) && empty?(get(st "images" []))) MT-HINT-H 0)
+  stamp =: if(((get(st "mode") == "paint") && empty?(mt-stamp-sheets(st))) MT-HINT-H 0)
+  rows =: if((get(st "mode") == "draw") 72 0) + if((get(st "mode") == "paint") 130 0) + (mats * 32) + if((mats > 0) 140 0) + hint + stamp
   =>: 426 + rows + (count(get(st "names" [])) * 32)
 
 defn ed-modeller-panel(ui s r):
@@ -399,9 +401,12 @@ defn ed-modeller-edits(s ui in lay):
   mode =: first(filter(\(ui-clicked?(ui str("mt-mode-" first(_)))) MT-MODES))
   how =: first(filter(\(ui-clicked?(ui str("mt-how-" first(_)))) MT-HOWS))
   axis =: first(filter(\(ui-clicked?(ui str("mt-move-" first(_)))) MT-AXES))
+  # Refresh (mt-mat-look) looks at the game's folders again: models, images
+  # and sheets added since.
   r =: cond(
     not(get(st "listed")) vector(assoc(st "listed" true) vector(fs-list("mt-ls" MT-DIR) fs-list("mt-img" "assets")))
     ui-clicked?(ui "mt-wide") vector(assoc(st "wide" not(get(st "wide"))) [])
+    ui-clicked?(ui "mt-mat-look") vector(merge(st hash-map("listed" false "msg" nil)) [])
     mat vector(mat [])
     brush vector(brush [])
     ui-clicked?(ui "mt-new")

@@ -123,6 +123,12 @@ defn mt-mat-swatch(ui cur bx y cw i):
   ui =: ui-draw(ui hash-map("rect" vector((bx + 3) (y + 3) (cw - 6) 22) "color" c))
   =>: if((c == cur) ui-draw(ui hash-map("rect" vector((bx + 1) (y + 1) (cw - 2) 26) "fill" false "line" 2 "color" "#ffffff")) ui)
 
+# What the panel says where a list of the game's files is empty, and the
+# height it takes.
+MT-HINT-H =: 44
+MT-MAT-HINT =: vector("Images are the PNG files in the game's" "assets/ folder. Add one, then Refresh.")
+MT-STAMP-HINT =: vector("Stamp paints a region of a sheet. Slice a" "PNG in the Assets tool, then Refresh.")
+
 # The panel's materials: the list, then the current one's name, image,
 # size and colour, and the buttons that give it to what is picked. Returns [ui y].
 defn mt-mat-panel(ui st x y w):
@@ -150,8 +156,12 @@ defn mt-mat-panel(ui st x y w):
       ui =: ui-button(ui "mt-mat-face" vector(x (y + 68) half 28) "To face")
       ui =: ui-button(ui "mt-mat-solid" vector((x + half + 8) (y + 68) half 28) "To solid")
       ui =: mt-mat-colors(ui spec x (y + 102) w)
-      ui =: ui-dropdown(ui "mt-mat-image" vector(x (y + 34) w 28) vec(cons("(no image)" images)) if(at (at + 1) 0))
-      =>: vector(ui (y + 140))
+      ui =: ui-label(ui "Image" x (y + 40) {"color" "dim"})
+      ui =: ui-button(ui "mt-mat-look" vector(((x + w) - 72) (y + 34) 72 28) "Refresh")
+      ui =: ui-dropdown(ui "mt-mat-image" vector((x + 60) (y + 34) (w - 140) 28) vec(cons("(no image)" images)) if(at (at + 1) 0))
+      # Where images come from, while the game has none to offer.
+      ui =: if(empty?(images) reduce(\(ui-label(_1 nth(MT-MAT-HINT _2) x (y + 138 + (_2 * 18)) {"color" "dim"})) ui range(count(MT-MAT-HINT))) ui)
+      =>: vector(ui (y + 140 + if(empty?(images) MT-HINT-H 0)))
     else: vector(ui y)
 
 # What the materials' widgets did this update: [state] or nil.

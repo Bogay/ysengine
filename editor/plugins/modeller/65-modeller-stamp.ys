@@ -153,8 +153,10 @@ defn mt-stamp-panel(ui st x y w):
   ui =: ui-button(ui "mt-stamp" vector(x y bw 28) if(get(st "pstamp") "[Stamp]" "Stamp"))
   ui =: ui-button(ui "mt-sturn" vector((x + (3 * (bw + 6))) y bw 28) str("Turn " (rem(get(st "sturn" 0) 4) * 90)))
   ui =: if(seq(regions) ui-dropdown(ui "mt-sregion" vector((x + (2 * (bw + 6))) y bw 28) regions at(regions get(picked "region"))) ui)
-  ui =: if(seq(sheets) ui-dropdown(ui "mt-ssheet" vector((x + bw + 6) y bw 28) sheets at(sheets get(picked "sheet"))) ui-label(ui "no regions" (x + bw + 12) (y + 6) {"color" "dim"}))
-  =>: vector(ui (y + 34))
+  ui =: if(seq(sheets) ui-dropdown(ui "mt-ssheet" vector((x + bw + 6) y bw 28) sheets at(sheets get(picked "sheet"))) ui-label(ui "no sheet" (x + bw + 12) (y + 6) {"color" "dim"}))
+  # Where sheets come from, while the game has none sliced.
+  ui =: if(empty?(sheets) reduce(\(ui-label(_1 nth(MT-STAMP-HINT _2) x (y + 32 + (_2 * 18)) {"color" "dim"})) ui range(count(MT-STAMP-HINT))) ui)
+  =>: vector(ui (y + 34 + if(empty?(sheets) MT-HINT-H 0)))
 
 # What the stamp row did: the state, or nil.
 defn mt-stamp-edits(st ui):

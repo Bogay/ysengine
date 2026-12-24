@@ -891,8 +891,9 @@ and **Show game** brings the game back.
   reaches over an edge it folds onto the face beyond, so a sign or a crack bends round a corner
   without stretching; it folds once, not on round a second corner. A stamp is paint like a
   stroke: it covers what is under it, the eraser rubs it out, undo takes it back and **Save**
-  bakes it into the image, after which it no longer moves. A sheet changed while the editor is
-  open is read again when the editor next opens.
+  bakes it into the image, after which it no longer moves. **Refresh**, beside the materials' image, reads
+  the game's images and sheets again after one is added or sliced; while the game has no sliced
+  sheet the panel says so under the button.
 - **Whole** makes a pick in **Face** stand for its whole solid, outlined on every face. A drag
   then moves the solid level, or up and down with shift held, and the six move buttons nudge it;
   **Delete** takes the solid out of the model, **Turn** turns it a quarter round the upright line
@@ -938,7 +939,8 @@ and **Show game** brings the game back.
 - **Materials** lists the model's materials: each is a name with an image from the game's
   `assets/` and the size in units one repeat of the image covers. A click makes one the current
   one, shown in brackets; the fields under the list change its name, size and image, `+` adds a
-  material and `x` removes one no face has. **To face** gives the current material to the picked
+  material and `x` removes one no face has. The image list holds the PNG files in `assets/`;
+  **Refresh** reads the folder again after one is added. **To face** gives the current material to the picked
   face and **To solid** to every face of the picked solid. The image repeats by the world's axes,
   so walls side by side continue each other. A name is part of the baked mesh files' names, so it
   keeps to letters, digits, `-` and `_`. The row of colours under the buttons gives the current

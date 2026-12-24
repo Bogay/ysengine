@@ -347,6 +347,8 @@ c-dent =: reply(s2 {"cmd" "model-pocket" "face" 4 "shape" "rect" "from" [-0.5 -0
   expect("a rename reaches the faces" vector(mt-mat(m-named) get-in(m-named ["model" "solids" 0 "faces" 4 "material"]) get-in(m-named ["model" "materials" "stone"])) ["stone" "stone" {"texture" "tiles" "size" 2}])
   expect("a name another material has, or one with a space, is not taken" vector(mt-mat(mt-mat-rename(m-face "plain")) mt-mat(mt-mat-rename(m-face "my wall"))) ["mat1" "mat1"])
   expect("Hide game gives the model the whole view" vector(get(st(wide) "wide") get(get(ed-lay(wide) "view") 3) (get(mt-rect(wide) 3) > r.3) get(st(wide) "sel")) [true 0 true nil])
+  expect("Refresh lists the game's folders again" vector(get(st(t2) "listed") get(st(first(ed-modeller-edits(t2 hash-map("events" vector(hash-map("id" "mt-mat-look" "type" "click"))) {} {}))) "listed")) [true false])
+  expect("the panel says where images and sheets come from while there are none" vector(contains?(texts(m-tab) first(MT-MAT-HINT)) (mt-panel-h(assoc(st(m-tab) "images" ["bricks"])) == (mt-panel-h(st(m-tab)) - MT-HINT-H))) [true true])
   expect("the picker gives the brush any colour" vector(mt-paint-color(any-paint) get(any-paint "perase")) ["#3a7f9c" false])
   expect("and a material, a drag in it one undo step" vector(get-in(any-mat-2 ["model" "materials" "a" "color"]) (count(get(any-mat-2 "undo")) - count(get(any-mat "undo")))) ["#3a7f9d" 0])
   expect("a material faces still have stays" vector(get(mt-mat-remove(m-face) "msg") mt-mat-names(get(mt-mat-remove(m-added) "model"))) ["faces still have mat1 - give them another material first" ["plain"]])
