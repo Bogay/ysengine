@@ -32,6 +32,10 @@ along the mesh's longest side it works at, default 64; more is finer and slower)
 slow one, tens of milliseconds for a mesh of a few thousand triangles, so call it once per cut,
 not every tick.
 
+With `max` 1 the answer is the hull of the mesh's points, with no voxels, which is quick. With
+more, the decomposition gives up on some meshes: `mesh-hulls` then answers with that one hull,
+except in the browser, where the page stops.
+
 `examples/games/cleave` cuts a block over and over. A piece keeps its mesh around its centre, so the
 body's position and rotation draw it; a cut turns the world plane into the piece's own frame,
 and each half becomes a new piece where its centre is:
