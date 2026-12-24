@@ -84,10 +84,26 @@ defn ed-sel-overlays(s r):
 defn ed-plugin-tool?(t):
   boolean: some(\(ed-tool-fn(t _1)) ED-HOOKS)
 
-# Every tool, in the toolbar's order.
-defn ed-tools():
-  extra =: filter(\(not(contains?(set(ED-TOOLS) _1)) && ed-plugin-tool?(_1)) plugins())
+# Every tool, in the toolbar's order. Finding the plugins that are tools
+# looks up every hook of every plugin, and the toolbar, the key table and
+# the shortcuts ask many times a frame, so the list is kept for as long as
+# the plugins are the same ones (a pure result: the hooks are defined when
+# the editor's files load).
+defn ed-tools-find(ps):
+  extra =: filter(\(not(contains?(set(ED-TOOLS) _1)) && ed-plugin-tool?(_1)) ps)
   =>: vec(concat(ED-TOOLS extra))
+
+ed-tools-cache =: atom({})
+
+defn ed-tools():
+  ps =: plugins()
+  hit =: deref(ed-tools-cache)
+  if (contains?(hit "tools") && (get(hit "for") == ps)):
+    then: get(hit "tools")
+    else:
+      tools =: ed-tools-find(ps)
+      reset!: ed-tools-cache hash-map("for" ps "tools" tools)
+      =>: tools
 
 # Call the current tool's hook with args, or return default without one.
 defn ed-tool-call(s part args default):
@@ -168,17 +184,33 @@ ED-KEY-NOTES =:: [["F", "Frame the selection, or the whole scene"], ["Home", "Th
 
 # A tool's combos: Q for Select, then its plugin's key, else ctrl+<place>
 # for the first nine.
-defn ed-tool-keys(t):
+defn ed-tool-keys-at(t i):
   ed =: get((plugin-info(t) || {}) "editor")
   own =: when(map?(ed) get(ed "key"))
-  i =: first(keep-indexed(fn([i x] when((x == t) i)) ed-tools()))
   n =: if(string?(own) vector(own) if((i && (i < 9)) vector(str("mod+" inc(i))) vector()))
   =>: if((t == "select") vec(cons("q" n)) n)
 
+defn ed-tool-keys(t):
+  ed-tool-keys-at: t first(keep-indexed(fn([i x] when((x == t) i)) ed-tools()))
+
 # The whole table: the defaults, the editor's own and one tool-<t> per tool.
+# Every toolbar button asks for it for its tooltip, so it is kept while the
+# tools are the same ones.
+defn ed-key-table-make(tools):
+  keys =: into({} map-indexed(fn([i t] vector(str("tool-" t) ed-tool-keys-at(t i))) tools))
+  =>: merge(ui-shortcut-defaults ED-KEYS keys)
+
+ed-key-table-cache =: atom({})
+
 defn ed-key-table():
-  tools =: into({} map(\(vector(str("tool-" _) ed-tool-keys(_))) ed-tools()))
-  =>: merge(ui-shortcut-defaults ED-KEYS tools)
+  tools =: ed-tools()
+  hit =: deref(ed-key-table-cache)
+  if (contains?(hit "table") && (get(hit "for") == tools)):
+    then: get(hit "table")
+    else:
+      table =: ed-key-table-make(tools)
+      reset!: ed-key-table-cache hash-map("for" tools "table" table)
+      =>: table
 
 # An action's first combo as a hint ("Ctrl+2"), or "" without one.
 defn ed-key-hint(action): ui-shortcut-text(ed-key-table() action)
