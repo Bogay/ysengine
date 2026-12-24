@@ -331,19 +331,26 @@ fn print_failure(log: &Path) {
         Ok(f) => BufReader::new(f).lines().map_while(Result::ok).map(|l| plain(&l)).collect(),
         Err(_) => return,
     };
-    let failing = lines.iter().filter(|l| {
-        l.trim_start().starts_with("FAIL ")
-            || (l.starts_with("test ") && l.ends_with(" FAILED"))
-            || l.contains("panicked at")
-            || l.contains("error[E")
-            || l.contains("process didn't exit successfully")
-    });
-    for l in failing.take(10) {
+    for l in failing_lines(&lines).take(10) {
         println!("    {}", l.trim_start());
     }
     for l in &lines[lines.len().saturating_sub(20)..] {
         println!("    {l}");
     }
+}
+
+/// The lines of a step's log that say what failed.
+fn failing_lines(lines: &[String]) -> impl Iterator<Item = &String> {
+    // A panic says where on its own line and why on the next (`panicked at FILE:1:2:`).
+    let after_panic = move |i: usize| i > 0 && lines[i - 1].contains("panicked at") && lines[i - 1].ends_with(':');
+    lines.iter().enumerate().filter(move |(i, l)| {
+        after_panic(*i)
+            || l.trim_start().starts_with("FAIL ")
+            || (l.starts_with("test ") && l.ends_with(" FAILED"))
+            || l.contains("panicked at")
+            || l.contains("error[E")
+            || l.contains("process didn't exit successfully")
+    }).map(|(_, l)| l)
 }
 
 /// LINE without ANSI colour codes (`ESC [ ... letter`).
@@ -410,6 +417,13 @@ mod tests {
         assert!(!log.run(cmd(&["false"])));
         assert!(!log.timed_out);
         let _ = fs::remove_file(&path);
+    }
+
+    #[test]
+    fn a_failure_shows_a_panic_with_its_message() {
+        let log = ["ok    csv", "FAIL  particles: x", "thread 'a' panicked at b.rs:9:9:", "the check passed, then it threw", "ok    yarn"];
+        let lines = log.map(String::from);
+        assert_eq!(failing_lines(&lines).collect::<Vec<_>>(), log[1..4].iter().collect::<Vec<_>>());
     }
 
     #[test]
