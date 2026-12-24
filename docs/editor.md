@@ -851,7 +851,8 @@ The view splits: the game above, the model below in a 3D view of its own, which 
 ground. Drag with the right or the middle button to turn the camera round the model; the wheel
 comes closer and goes away. `examples/games/outpost` is a level made with it: a hut, stairs and a
 deck, each from a list of the tool's [commands](#commands-for-agents-and-scripts) kept in its
-`tools/` folder.
+`tools/` folder. **Hide game**, in the model view's corner, gives the model the whole view,
+and **Show game** brings the game back.
 
 - **Draw** adds a shape. **Rect** and **Circle** take one drag, corner to corner or centre to
   edge; **Polygon** takes a click a corner, and a click on the first corner (or enter) closes it.
@@ -874,9 +875,10 @@ deck, each from a list of the tool's [commands](#commands-for-agents-and-scripts
   makes a step or a ramp.
 - **Paint** paints on the model: stains, signs and colour over its materials, on the model's
   [paint layer](plugins/model.md#painting-a-model). Pick a colour and a size (the brush's radius
-  in units) and drag over the model. The brush is a ball, so a stroke near an edge runs on round
-  the corner onto the next face of the same solid, and never onto a face that looks the other
-  way. **Erase** rubs paint out, saved paint too. Undo and redo take one stroke back at a time
+  in units) and drag over the model; the first swatch of the row opens a picker for any colour.
+  The brush is a ball, so a stroke near an edge runs on round the corner onto the next face of
+  the same solid, and never onto a face that looks the other way.
+  **Erase** rubs paint out, saved paint too. Undo and redo take one stroke back at a time
   while **Paint** is picked. **Save** writes the paint to `assets/<name>.paint.png` beside the
   meshes; the game draws it with `model-draw(model)`. The first stroke gives the model its paint
   layer, at 32 pixels a unit. Paint stays with its face when other faces change; a face whose
@@ -890,8 +892,9 @@ deck, each from a list of the tool's [commands](#commands-for-agents-and-scripts
   reaches over an edge it folds onto the face beyond, so a sign or a crack bends round a corner
   without stretching; it folds once, not on round a second corner. A stamp is paint like a
   stroke: it covers what is under it, the eraser rubs it out, undo takes it back and **Save**
-  bakes it into the image, after which it no longer moves. A sheet changed while the editor is
-  open is read again when the editor next opens.
+  bakes it into the image, after which it no longer moves. **Refresh**, beside the materials'
+  image, reads the game's images and sheets again after one is added or sliced; while the game
+  has no sliced sheet the panel says so under the button.
 - **Whole** makes a pick in **Face** stand for its whole solid, outlined on every face. A drag
   then moves the solid level, or up and down with shift held, and the six move buttons nudge it;
   **Delete** takes the solid out of the model, **Turn** turns it a quarter round the upright line
@@ -937,12 +940,15 @@ deck, each from a list of the tool's [commands](#commands-for-agents-and-scripts
 - **Materials** lists the model's materials: each is a name with an image from the game's
   `assets/` and the size in units one repeat of the image covers. A click makes one the current
   one, shown in brackets; the fields under the list change its name, size and image, `+` adds a
-  material and `x` removes one no face has. **To face** gives the current material to the picked
-  face and **To solid** to every face of the picked solid. The image repeats by the world's axes,
-  so walls side by side continue each other. A name is part of the baked mesh files' names, so it
+  material and `x` removes one no face has. The image list holds the PNG files in `assets/`;
+  **Refresh** reads the folder again after one is added. **To face** gives the current material
+  to the picked face and **To solid** to every face of the picked solid.
+  The image repeats by the world's axes, so walls side by side continue each other.
+  A name is part of the baked mesh files' names, so it
   keeps to letters, digits, `-` and `_`. The row of colours under the buttons gives the current
-  material a colour of its own, which tints its image when it has one; `-` takes it away. Any
-  other colour goes in with `model-material` or in the model's file.
+  material a colour of its own, which tints its image when it has one; `-` takes it away. The
+  first swatch of the row opens a picker for any other colour (a square of shades, a strip of
+  hues and a field for six hex digits).
 - The wheel scrolls the panel when the window is too low for all of it.
 - **Save** writes `models/<name>.yaml` and bakes `assets/<name>.<material>.obj`, one mesh a
   material, which a game draws with `model-draw(model)` or as `mesh: <name>.<material>`. **New
