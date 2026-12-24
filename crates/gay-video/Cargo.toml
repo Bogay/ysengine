@@ -1,6 +1,6 @@
 [package]
 name = "gay-video"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 description = "GAY Engine's video plugin (#908): plays AV1 video in WebM for the engine's `video` effect, decoded with rav1d on a thread of its own."
 license = "MIT"

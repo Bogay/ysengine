@@ -4,6 +4,6 @@
 # gay-server app's (app.yaml `requires: [rate-limit, share]`).
 name: share
 version: "0.1.0"
-engine: "0.6"
+engine: "0.7"
 kind: ys
 description: Clips and bug reports from inside a game - a key sends the last seconds as a video, another opens a report window (screenshot, system, log, input recording), sent to a Discord webhook.

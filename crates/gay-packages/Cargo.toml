@@ -1,6 +1,6 @@
 [package]
 name = "gay-packages"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 description = "GAY Engine packages: the pkg command, registries, game packages kept at run time, bundles and the SBOM"
 license = "MIT"

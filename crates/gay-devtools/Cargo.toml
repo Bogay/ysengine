@@ -1,6 +1,6 @@
 [package]
 name = "gay-devtools"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 description = "GAY Engine developer commands: lint, LSP, fmt, doc, test runs, scripts, server tools, yarn and VFX strips"
 license = "MIT"

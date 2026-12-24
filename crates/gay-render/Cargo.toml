@@ -1,6 +1,6 @@
 [package]
 name = "gay-render"
-version = "0.6.0"
+version = "0.7.0"
 edition = "2024"
 description = "GAY Engine's renderer: draw commands, meshes, fonts and atlases on wgpu, shared by the desktop and the browser (web/engine)"
 license = "MIT"

@@ -3,6 +3,6 @@
 # the gay-server app's (app.yaml `requires: [quick-match]`).
 name: quick-match
 version: "0.1.0"
-engine: "0.6"
+engine: "0.7"
 kind: ys
 description: Matchmaking - a "quick match" button that queues a player on a gay-server app by mode and rating, and sends each group to a relay room of its own.

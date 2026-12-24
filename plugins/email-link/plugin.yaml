@@ -2,7 +2,7 @@
 # app.yaml `requires: [email-link]`, which loads auth and email too.
 name: email-link
 version: "0.1.0"
-engine: "0.6"
+engine: "0.7"
 kind: ys
 requires: [auth, email]
 description: Sign-in links by e-mail for gay-server apps - one-use links that make, sign in to or link an account of the auth plugin.
