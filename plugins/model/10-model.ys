@@ -343,7 +343,9 @@ defn model-impl-smooth(solid normals):
 defn model-impl-round(x): (clojure::math/round((x * 1000000.0)) / 1000000.0)
 
 # One face's corners and triangles added to a mesh being built.
-# uv-of gives a point's [u v]; lift moves the corners that far off the face.
+# uv-of gives a point's [u v]; lift moves the corners that far off the face,
+# or is a map from a point's number to how far that corner moves instead
+# (a point that isn't in it moves MODEL-PAINT-LIFT off the face).
 defn model-impl-add-face(acc solid face n smooth uv-of lift flip):
   =>: (let [pts (get solid "points")
             tris (model-face-triangles solid face)
@@ -357,9 +359,10 @@ defn model-impl-add-face(acc solid face n smooth uv-of lift flip):
                        (v3-scale (if (and l (> l 1.0e-9)) (v3-scale s (/ 1 l)) n) sign)))]
     (hash-map
       "positions" (into (get acc "positions")
-                        (if (zero? lift)
-                          (mapcat (fn [i] (nth pts i)) ids)
-                          (mapcat (fn [i] (mapv model-impl-round (v3-add (nth pts i) (v3-scale n (* sign lift))))) ids)))
+                        (cond
+                          (map? lift) (mapcat (fn [i] (mapv model-impl-round (v3-add (nth pts i) (or (get lift i) (v3-scale n (* sign MODEL-PAINT-LIFT)))))) ids)
+                          (zero? lift) (mapcat (fn [i] (nth pts i)) ids)
+                          :else (mapcat (fn [i] (mapv model-impl-round (v3-add (nth pts i) (v3-scale n (* sign lift))))) ids)))
       "normals" (into (get acc "normals") (mapcat (fn [i] (mapv model-impl-round (normal i))) ids))
       "uvs" (into (get acc "uvs") (mapcat (fn [i] (mapv model-impl-round (uv-of (nth pts i)))) ids))
       "indices" (into (get acc "indices")
