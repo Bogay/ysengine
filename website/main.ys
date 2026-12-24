@@ -627,21 +627,32 @@ SAMPLE =: |
         circle:: vector(x y 14)
         color: '#ff7ab8'
 
-# The examples on the home page's wall, in this order: those the build's
-# gallery has (a build without galleries shows none). Pick ones whose
-# screenshot gives nothing away (no puzzle answers, no hidden finds).
-FEATURED =: vector('eaveline' 'skerrywind' 'glimmerward' 'wordhenge' 'halcyard' 'thrumwood' 'lanternfold' 'rulewright')
+# The home page's featured games: those that got the most polish, each with
+# a line of its own (no puzzle answers, no hidden finds), in this order. Only
+# those the build's gallery has are shown (a build without galleries shows
+# none). The pictures are the galleries' screenshots.
+FEATURED =::
+- name: eaveline
+  pitch: Draw a line and a street of Edo townhouses grows along it. Paths open gates, rivers get bridges, and the town lives through day, night and four seasons.
+- name: wordhenge
+  pitch: Steles say what each room is like, in words nobody explains. Move a word and the room obeys the new sentence.
+- name: rulewright
+  pitch: Lay out a small works, put the rules its machines follow in order, and watch the shift play out the same every time.
 
-defn featured(g):
-  by-name =: zipmap(map(\(get(_ 'name')) g.games) g.games)
-  vec: keep(\(get(by-name _)) FEATURED)
+# The wall of more examples under them, in this order (same rule).
+WALL =: vector('skerrywind' 'archline' 'glimmerward' 'halcyard' 'thrumwood' 'lanternfold' 'celmere' 'shoalglass')
+
+defn by-name(g):
+  zipmap: map(\(get(_ 'name')) g.games) g.games
 
 defn home(req):
   g =: gallery('examples')
-  wall =: when(g not-empty(featured(g)))
-  hero =: first(filter(\(_.name == 'eaveline') wall))
+  games =: if(g by-name(g) {})
+  featured =: not-empty(vec(keep(\(when-let([c get(games _.name)] assoc(c 'pitch' _.pitch 'code' str(EXAMPLES-REPO '/tree/main/' _.name)))) FEATURED)))
+  wall =: not-empty(vec(keep(\(get(games _)) WALL)))
+  hero =: get(games 'eaveline')
   html: view('home' hash-map('sample' colour-code('yaml' xml-escape(SAMPLE))
-                             'wall' wall 'hero' hero
+                             'featured' featured 'wall' wall 'hero' hero
                              'groups' nav(nil) 'here' 'home' 'latest' first(posts)))
 
 defn docs-index(req):
