@@ -192,9 +192,13 @@ fn mesh_center(a: &[Value]) -> R<Value> {
 }
 
 /// The hulls' points, in f32 (physics' precision), for `mesh-hulls`.
+///
+/// parry's VHACD builds hulls of its voxels with `convex_hull`, which panics when its algorithm
+/// gives up ("exiting an unfinished work"), so a mesh from a game could stop the engine. One hull
+/// needs no VHACD: it is the hull of the mesh's points. For more, a panic inside VHACD is caught
+/// where the build unwinds and the answer is that one hull.
 pub fn hulls(m: &Mesh, max: u32, resolution: u32) -> Vec<Vec<[f32; 3]>> {
     use parry3d::math::Vector;
-    use parry3d::transformation::vhacd::{VHACD, VHACDParameters};
     let points: Vec<Vector> = (0..m.vertex_count()).map(|i| {
         let p = m.pos(i);
         Vector::new(p[0] as f32, p[1] as f32, p[2] as f32)
@@ -203,13 +207,45 @@ pub fn hulls(m: &Mesh, max: u32, resolution: u32) -> Vec<Vec<[f32; 3]>> {
     if tris.is_empty() {
         return vec![];
     }
-    let params = VHACDParameters { max_convex_hulls: max.max(1), resolution: resolution.clamp(8, 256), ..VHACDParameters::default() };
-    let d = VHACD::decompose(&params, &points, &tris, true);
-    d.compute_exact_convex_hulls(&points, &tris)
+    if max <= 1 {
+        return one_hull(&points);
+    }
+    // The panic's message still goes to stderr, which says why one hull came back.
+    let many = std::panic::catch_unwind(|| decompose(&points, &tris, max, resolution));
+    match many {
+        Ok(h) if !h.is_empty() => h,
+        _ => one_hull(&points),
+    }
+}
+
+fn decompose(points: &[parry3d::math::Vector], tris: &[[u32; 3]], max: u32, resolution: u32) -> Vec<Vec<[f32; 3]>> {
+    use parry3d::transformation::vhacd::{VHACD, VHACDParameters};
+    let params = VHACDParameters { max_convex_hulls: max, resolution: resolution.clamp(8, 256), ..VHACDParameters::default() };
+    let d = VHACD::decompose(&params, points, tris, true);
+    d.compute_exact_convex_hulls(points, tris)
         .into_iter()
         .filter(|(pts, _)| pts.len() >= 4)
         .map(|(pts, _)| pts.iter().map(|p| [p.x, p.y, p.z]).collect())
         .collect()
+}
+
+/// The hull of all the points; the box round them when the hull can't be built; nothing when
+/// they have no volume.
+fn one_hull(points: &[parry3d::math::Vector]) -> Vec<Vec<[f32; 3]>> {
+    let (mut lo, mut hi) = ([f32::INFINITY; 3], [f32::NEG_INFINITY; 3]);
+    for p in points {
+        for (k, v) in [p.x, p.y, p.z].into_iter().enumerate() {
+            lo[k] = lo[k].min(v);
+            hi[k] = hi[k].max(v);
+        }
+    }
+    if !(0..3).all(|k| hi[k] - lo[k] > 1e-6) {
+        return vec![];
+    }
+    match parry3d::transformation::try_convex_hull(points) {
+        Ok((pts, _)) if pts.len() >= 4 => vec![pts.iter().map(|p| [p.x, p.y, p.z]).collect()],
+        _ => vec![(0..8).map(|k| [if k & 1 == 0 { lo[0] } else { hi[0] }, if k & 2 == 0 { lo[1] } else { hi[1] }, if k & 4 == 0 { lo[2] } else { hi[2] }]).collect()],
+    }
 }
 
 fn mesh_hulls(a: &[Value]) -> R<Value> {
@@ -254,5 +290,33 @@ mod tests {
         assert!(h.len() >= 2, "{} hulls", h.len());
         assert!(h.iter().all(|p| p.len() >= 4));
         assert_eq!(h, hulls(&m, 8, 32), "the same every time");
+    }
+
+    /// The slab Glimmerward's Sever cut off its mound: VHACD panicked on it.
+    fn mound_slab() -> Mesh {
+        let mut lines = include_str!("../testdata/mound-slab.txt").lines().filter(|l| !l.starts_with('#'));
+        let positions = lines.next().unwrap().split(' ').map(|v| v.parse().unwrap()).collect();
+        let indices = lines.next().unwrap().split(' ').map(|v| v.parse().unwrap()).collect();
+        Mesh { positions, indices, ..Mesh::default() }
+    }
+
+    #[test]
+    fn a_mesh_vhacd_panics_on_still_gives_hulls() {
+        let m = mound_slab();
+        // What the game asked for: one hull, at the default resolution.
+        let one = hulls(&m, 1, 64);
+        assert_eq!(one.len(), 1);
+        assert!(one[0].len() >= 4);
+        // More hulls go through VHACD: whether it panics or not, hulls come back.
+        for max in [2, 16] {
+            let h = hulls(&m, max, 64);
+            assert!(!h.is_empty() && h.iter().all(|p| p.len() >= 4), "max {max}");
+        }
+    }
+
+    #[test]
+    fn points_without_volume_give_no_hull() {
+        let m = Mesh { positions: vec![0., 0., 0., 1., 0., 0., 0., 1., 0.], indices: vec![0, 1, 2], ..Mesh::default() };
+        assert!(hulls(&m, 1, 64).is_empty());
     }
 }
