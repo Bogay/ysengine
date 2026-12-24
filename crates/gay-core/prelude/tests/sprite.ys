@@ -40,5 +40,6 @@ sprite-t-err =: try(anim-clip(sprite-t-anims "fly") catch(Exception e ex-message
   expect("fps and durations" anim-check({"frames" ["a"] "fps" 2 "durations" [1]}) ["give fps or durations, not both"])
   expect("bad fps" anim-check({"frames" ["a"] "fps" -1}) ["fps must be a number above 0"])
   expect("durations count" anim-check({"frames" ["a" "b"] "durations" [1]}) ["durations must have one number per frame"])
+  expect("durations with frames that are no list" anim-check({"frames" true "durations" [1]}) ["frames must be a list of region names"])
   expect("bad durations" anim-check({"frames" ["a"] "durations" [0]}) ["durations must be a list of numbers above 0"])
   expect("bad loop and sheet" anim-check({"frames" ["a"] "loop" "yes" "sheet" 3}) ["loop must be true or false" "sheet must be the name of a sprite sheet"]))

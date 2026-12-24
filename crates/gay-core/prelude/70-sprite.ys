@@ -99,7 +99,8 @@ defn anim-impl-check-durations(clip):
   cond:
     not(contains?(clip "durations")): nil
     not(sequential?(ds) && every?(\(number?(_) && (_ > 0)) ds)): "durations must be a list of numbers above 0"
-    not(count(ds) == count(get(clip "frames" []))): "durations must have one number per frame"
+    not(sequential?(get(clip "frames"))): nil   # anim-impl-check-frames says so
+    not(count(ds) == count(get(clip "frames"))): "durations must have one number per frame"
     else: nil
 
 defn anim-impl-check-loop(clip):
