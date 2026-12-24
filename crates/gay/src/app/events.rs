@@ -4,6 +4,9 @@ use gay_desktop::windowfx::WindowLooks;
 use super::*;
 use gay_core::{packs, platform};
 
+/// How soon to look again for the answer of a hosted game that owes one.
+const HOSTED_POLL: Duration = Duration::from_millis(2);
+
 impl App {
     /// Open the window and set up the GPU, with readable errors.
     pub(crate) fn open_window(&mut self, el: &ActiveEventLoop) -> Result<()> {
@@ -327,13 +330,13 @@ impl App {
     }
 
     /// Whether to draw a frame now: after anything that may have changed the
-    /// picture, and always while the dev tools, hosted games, online play or
-    /// the crash screen show things that change on their own (#471, #492).
+    /// picture, and always while the dev tools, online play or the crash
+    /// screen show things that change on their own (#471, #492). A hosted
+    /// game's new picture marks the frame dirty in `about_to_wait`.
     pub(crate) fn wants_frame(&self) -> bool {
         self.dirty
             || self.dev.overlay
             || self.dev.paused
-            || self.hosts.used
             || self.net.is_some()
             || (self.crashed.is_some() && self.crash_frames > 0)
     }
@@ -443,11 +446,23 @@ impl ApplicationHandler for App {
             self.desk.flush(el, &w.window, &self.instance, &w.adapter, &mut w.gpu);
             self.dirty = true;
         }
+        // A hosted game's picture comes from its own process, whenever it
+        // is ready: draw when one came, and look again soon while one is
+        // awaited, so it shows without waiting out the idle poll. A host
+        // whose games sent nothing new draws nothing (the editor, untouched,
+        // drew as fast as the window let it).
+        let mut wake = self.next_wake();
+        if self.hosts.used {
+            self.dirty |= self.hosts.take_fresh();
+            if self.hosts.any_busy() {
+                wake = wake.min(Instant::now() + HOSTED_POLL);
+            }
+        }
         if let Some(w) = &self.win
             && self.wants_frame() {
             w.window.request_redraw();
         }
-        el.set_control_flow(ControlFlow::WaitUntil(self.next_wake()));
+        el.set_control_flow(ControlFlow::WaitUntil(wake));
     }
 }
 
