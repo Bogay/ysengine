@@ -134,12 +134,13 @@ MT-MAT-HINT =: vector("Images are the PNG files in the game's" "assets/ folder. 
 
 # Add: the player picked a PNG (fs-open-file's "file" answer). Its bytes are
 # copied into assets/ under its own name; a name already there is refused.
-defn mt-import-name(answer): last(re-seq(re-pattern("[^/\\\\]+") str(get(answer "name"))))
+# A .PNG becomes .png, which the image list looks for.
+defn mt-import-name(answer): clojure::string/replace(last(re-seq(re-pattern("[^/\\\\]+") str(get(answer "name")))) re-pattern("(?i)[.]png$") ".png")
 defn mt-import-fx(answer):
   vector(fs-mkdir("mt-import-dir" "assets") fs-copy-picked("mt-import-copy" get(answer "file") str("assets/" mt-import-name(answer))))
-# The copy answered: the folders are listed again, so the image is offered.
+# The copy answered (or the dialog failed): the folders are listed again, so the image is offered.
 defn mt-imported(st in):
-  err =: fs-error(in "mt-import-copy")
+  err =: fs-error(in "mt-import") || fs-error(in "mt-import-copy")
   =>: if(err assoc(st "msg" str("image not added - " err)) merge(st hash-map("listed" false "msg" "image added to assets/")))
 MT-STAMP-HINT =: vector("Stamp paints a region of a sheet. Slice a" "PNG in the Assets tool, then Refresh.")
 

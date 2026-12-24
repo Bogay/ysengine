@@ -480,7 +480,7 @@ defn ed-modeller-edits(s ui in lay):
     ui-clicked?(ui "mt-mat-look") vector(merge(st hash-map("listed" false "msg" nil)) [])
     ui-clicked?(ui "mt-img-add") vector(assoc(st "msg" nil) vector(fs-open-file("mt-import" [".png"] "file")))
     get(fs-answer(in "mt-import") "file") vector(st mt-import-fx(fs-answer(in "mt-import")))
-    fs-answer(in "mt-import-copy") vector(mt-imported(st in) [])
+    (fs-answer(in "mt-import-copy") || fs-error(in "mt-import")) vector(mt-imported(st in) [])
     mat vector(mat [])
     brush vector(brush [])
     ui-clicked?(ui "mt-new")
