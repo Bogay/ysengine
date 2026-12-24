@@ -130,7 +130,17 @@ defn mt-mat-swatch(ui cur bx y cw i):
 # What the panel says where a list of the game's files is empty, and the
 # height it takes.
 MT-HINT-H =: 44
-MT-MAT-HINT =: vector("Images are the PNG files in the game's" "assets/ folder. Add one, then Refresh.")
+MT-MAT-HINT =: vector("Images are the PNG files in the game's" "assets/ folder. Add copies one there.")
+
+# Add: the player picked a PNG (fs-open-file's "file" answer). Its bytes are
+# copied into assets/ under its own name; a name already there is refused.
+defn mt-import-name(answer): last(re-seq(re-pattern("[^/\\\\]+") str(get(answer "name"))))
+defn mt-import-fx(answer):
+  vector(fs-mkdir("mt-import-dir" "assets") fs-copy-picked("mt-import-copy" get(answer "file") str("assets/" mt-import-name(answer))))
+# The copy answered: the folders are listed again, so the image is offered.
+defn mt-imported(st in):
+  err =: fs-error(in "mt-import-copy")
+  =>: if(err assoc(st "msg" str("image not added - " err)) merge(st hash-map("listed" false "msg" "image added to assets/")))
 MT-STAMP-HINT =: vector("Stamp paints a region of a sheet. Slice a" "PNG in the Assets tool, then Refresh.")
 
 # The panel's materials: the list, then the current one's name, image,
@@ -161,8 +171,9 @@ defn mt-mat-panel(ui st x y w):
       ui =: ui-button(ui "mt-mat-solid" vector((x + half + 8) (y + 68) half 28) "To solid")
       ui =: mt-mat-colors(ui spec x (y + 102) w)
       ui =: ui-label(ui "Image" x (y + 40) {"color" "dim"})
-      ui =: ui-button(ui "mt-mat-look" vector(((x + w) - 72) (y + 34) 72 28) "Refresh")
-      ui =: ui-dropdown(ui "mt-mat-image" vector((x + 60) (y + 34) (w - 140) 28) vec(cons("(no image)" images)) if(at (at + 1) 0))
+      ui =: ui-button(ui "mt-mat-look" vector(((x + w) - 66) (y + 34) 66 28) "Refresh")
+      ui =: ui-button(ui "mt-img-add" vector(((x + w) - 114) (y + 34) 44 28) "Add")
+      ui =: ui-dropdown(ui "mt-mat-image" vector((x + 52) (y + 34) (w - 170) 28) vec(cons("(no image)" images)) if(at (at + 1) 0))
       # Where images come from, while the game has none to offer.
       ui =: if(empty?(images) reduce(\(ui-label(_1 nth(MT-MAT-HINT _2) x (y + 138 + (_2 * 18)) {"color" "dim"})) ui range(count(MT-MAT-HINT))) ui)
       =>: vector(ui (y + 140 + if(empty?(images) MT-HINT-H 0)))

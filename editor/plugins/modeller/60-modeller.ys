@@ -471,11 +471,16 @@ defn ed-modeller-edits(s ui in lay):
   axis =: first(filter(\(ui-clicked?(ui str("mt-move-" first(_)))) MT-AXES))
   # Refresh (mt-mat-look) looks at the game's folders again: models, images
   # and sheets added since.
+  # Add (mt-img-add) asks for a PNG anywhere on the disk and copies it into
+  # the game's assets/ (63-modeller-mat.ys).
   r =: cond(
     not(get(st "listed")) vector(assoc(st "listed" true) vector(fs-list("mt-ls" MT-DIR) fs-list("mt-img" "assets")))
     ui-clicked?(ui "mt-wide") vector(assoc(st "wide" not(get(st "wide"))) [])
     ui-clicked?(ui "mt-edges") vector(assoc(st "edges" not(mt-edges?(st))) [])
     ui-clicked?(ui "mt-mat-look") vector(merge(st hash-map("listed" false "msg" nil)) [])
+    ui-clicked?(ui "mt-img-add") vector(assoc(st "msg" nil) vector(fs-open-file("mt-import" [".png"] "file")))
+    get(fs-answer(in "mt-import") "file") vector(st mt-import-fx(fs-answer(in "mt-import")))
+    fs-answer(in "mt-import-copy") vector(mt-imported(st in) [])
     mat vector(mat [])
     brush vector(brush [])
     ui-clicked?(ui "mt-new")

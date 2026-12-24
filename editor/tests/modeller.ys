@@ -193,6 +193,11 @@ u-press =: test-step(u-base hash-map("mouse" {"x" u-from.0 "y" u-from.1 "pressed
 u-drag =: test-step(u-press hash-map("mouse" {"x" u-to.0 "y" u-to.1 "down" true}))
 u-done =: test-step(u-drag hash-map("mouse" {"x" u-to.0 "y" u-to.1}))
 u-gizmo-press =: test-step(mt-set(t2 assoc(st(t2) "dist" 1.5)) hash-map("mouse" hash-map("x" (get(mt-gizmo-rect(r 1) 0) + 10) "y" wide-m.y "pressed" true "down" true)))
+defn mt-fx-of(r): vec(second(r))
+# Add: a PNG picked on the disk is copied into assets/ and the folders are read again.
+i-fx =: test-effects(t2 {"fs" {"mt-import" {"name" "C:\\art\\brick.png" "file" "h1" "size" 9}}})
+i-done =: test-step(t2 {"fs" {"mt-import-copy" {"ok" true}}})
+i-bad =: test-step(t2 {"fs" {"mt-import-copy" {"error" "exists"}}})
 # To scene: the model's file is asked for, then it stands in the scene.
 place-ask =: ed-modeller-edits(t2 hash-map("events" vector(hash-map("id" "mt-place:room" "type" "click"))) {} {})
 placed =: test-step(mt-set(t2 assoc(st(t2) "placing" "room")) {"fs" {"mt-place" {"data" assoc-in(model-add(model-new("x" {"brick" {"texture" "bricks"}}) model-box([0 0 0] [1 1 1] "brick")) ["materials" "brick" "color"] "#808080")}}})
@@ -406,6 +411,9 @@ c-dent =: reply(s2 {"cmd" "model-pocket" "face" 4 "shape" "rect" "from" [-0.5 -0
   expect("the turn handle turns the whole solid in steps of 15 degrees, clockwise with the mouse" vector(mapv(\((clojure::math/round((_ * 100)) / 100.0)) get-in(st(u-done) ["model" "solids" 0 "points" 6])) (count(get(st(u-done) "undo")) - count(get(st(released) "undo")))) [[0.0 2.0 1.41] 1])
   expect("a press on a handle button is not a press on the model" get(st(u-gizmo-press) "sel") nil)
   expect("the buttons pick what the handles do" get(mt-gizmo-edits(st(t2) hash-map("events" vector(hash-map("id" "mt-gizmo-size" "type" "click")))) "gizmo") "size")
+  expect("a picked image is copied into assets under its own name" filterv(\(get(_ "file")) i-fx) [{"fs" "copy" "id" "mt-import-copy" "file" "h1" "to" "assets/brick.png"}])
+  expect("Add asks for a PNG with the file dialog" filterv(\((get(_ "fs") == "open-file")) mt-fx-of(ed-modeller-edits(t2 hash-map("events" vector(hash-map("id" "mt-img-add" "type" "click"))) {} nil))) [{"fs" "open-file" "id" "mt-import" "accept" [".png"] "as" "file"}])
+  expect("an added image has the folders read again, and a refused one is told" vector(get(st(i-done) "listed") get(st(i-bad) "msg")) [false "image not added - exists"])
   expect("the picker gives the brush any colour" vector(mt-paint-color(any-paint) get(any-paint "perase")) ["#3a7f9c" false])
   expect("eight hex digits typed there leave the last two out" vector(get-in(mt-mat-edits(st(m-tab) changed("mt-mat-c-any" "#3a7f9c80")) ["model" "materials" "a" "color"]) mt-paint-color(mt-paint-edits(st(t2) changed("mt-pc-any" "#3a7f9c80")))) ["#3a7f9c" "#3a7f9c"])
   expect("and a material, a drag in it one undo step" vector(get-in(any-mat-2 ["model" "materials" "a" "color"]) (count(get(any-mat-2 "undo")) - count(get(any-mat "undo")))) ["#3a7f9d" 0])

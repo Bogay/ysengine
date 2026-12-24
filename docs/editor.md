@@ -958,7 +958,9 @@ it.
   `assets/` and the size in units one repeat of the image covers. A click makes one the current
   one, shown in brackets; the fields under the list change its name, size and image, `+` adds a
   material and `x` removes one no face has. The image list holds the PNG files in `assets/`;
-  **Refresh** reads the folder again after one is added. **To face** gives the current material
+  **Add** opens the system's file dialog and copies the PNG picked there into `assets/` under its
+  own name (a name already there is refused), and **Refresh** reads the folder again after a file
+  is put there by hand. **To face** gives the current material
   to the picked face and **To solid** to every face of the picked solid.
   The image repeats by the world's axes, so walls side by side continue each other.
   A name is part of the baked mesh files' names, so it
