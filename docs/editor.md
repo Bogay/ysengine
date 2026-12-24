@@ -851,7 +851,8 @@ The view splits: the game above, the model below in a 3D view of its own, which 
 ground. Drag with the right or the middle button to turn the camera round the model; the wheel
 comes closer and goes away. `examples/games/outpost` is a level made with it: a hut, stairs and a
 deck, each from a list of the tool's [commands](#commands-for-agents-and-scripts) kept in its
-`tools/` folder.
+`tools/` folder. **Hide game**, in the model view's corner, gives the model the whole view,
+and **Show game** brings the game back.
 
 - **Draw** adds a shape. **Rect** and **Circle** take one drag, corner to corner or centre to
   edge; **Polygon** takes a click a corner, and a click on the first corner (or enter) closes it.

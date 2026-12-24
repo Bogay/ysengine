@@ -99,13 +99,17 @@ defn mt-double(st):
 
 # ---- the view ----
 
-# The layout: the game above, the model below.
+# The layout: the game above, the model below. With the game hidden (the
+# button in the model view's corner) the model has the whole view.
 defn ed-modeller-layout(s lay):
   r =: lay.view
-  gh =: max(80 int((r.3 * 0.25)))
+  gh =: if(get(mt-state(s) "wide") 0 max(80 int((r.3 * 0.25))))
   =>: merge(lay hash-map("view" vector(r.0 r.1 r.2 gh) "model" vector(r.0 (r.1 + gh) r.2 (r.3 - gh))))
 
 defn mt-rect(s): get(ed-lay(s) "model")
+
+# The button that hides the game above the model, in the model view's corner.
+defn mt-wide-rect(v): vector(((v.0 + v.2) - 108) (v.1 + 8) 100 26)
 
 # The outline of what is picked, as lines over the 3D view.
 defn mt-outline(st r):
@@ -163,6 +167,7 @@ defn ed-modeller-panel(ui s r):
   ui =: ui-draw(ui hash-map("rect" v "color" "#14161f"))
   ui =: if(get(st "model") reduce(ui-draw ui mt-paint-canvases(st)) ui)
   ui =: if(get(st "model") reduce(ui-draw ui concat(vector(mt-scene(st v)) mt-dots(st v) mt-outline(st v) mt-draw-lines(st v) mt-cut-lines(st v) mt-paint-lines(st v))) ui)
+  ui =: ui-button(ui "mt-wide" mt-wide-rect(v) if(get(st "wide") "Show game" "Hide game"))
   ui =: ui-panel(ui "mt-panel" r "Model")
   ui =: ui-scroll-begin(ui "mt-scroll" ui-inset(ui-body(ui "mt-panel") 10) get(st "scroll" [0 0]) {"content" mt-panel-h(st)})
   =>: ui-scroll-end(mt-panel-fields(ui st vector(0 0 (get(ui-body(ui "mt-scroll") 2) - 2) mt-panel-h(st))))
@@ -396,6 +401,7 @@ defn ed-modeller-edits(s ui in lay):
   axis =: first(filter(\(ui-clicked?(ui str("mt-move-" first(_)))) MT-AXES))
   r =: cond(
     not(get(st "listed")) vector(assoc(st "listed" true) vector(fs-list("mt-ls" MT-DIR) fs-list("mt-img" "assets")))
+    ui-clicked?(ui "mt-wide") vector(assoc(st "wide" not(get(st "wide"))) [])
     mat vector(mat [])
     brush vector(brush [])
     ui-clicked?(ui "mt-new")

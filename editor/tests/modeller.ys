@@ -153,6 +153,10 @@ m-named =: mt-mat-rename(m-face "stone")
 m-size =: reduce(\(mt-mat-set(_1 "size" _2 "mat-size")) m-added [1.25 1.5 1.75])
 # Typing in the name field, by the mouse and the keyboard.
 m-tab =: run(s2 {"cmd" "model-material" "name" "a"})
+# The button in the model view's corner hides the game above it.
+wide-at =: mt-wide-rect(r)
+wide-m =: hash-map("x" (wide-at.0 + 10) "y" (wide-at.1 + 10))
+wide =: test-step(test-step(test-step(t2 hash-map("mouse" wide-m)) hash-map("mouse" merge(wide-m {"pressed" true "released" true}))) hash-map("mouse" wide-m))
 # A widget's change, as the panel's code reads it.
 defn changed(id v): hash-map("events" vector(hash-map("id" id "type" "change" "value" v)) "values" hash-map(id v))
 any-paint =: mt-paint-edits(st(t2) changed("mt-pc-any" "#3a7f9c"))
@@ -342,6 +346,7 @@ c-dent =: reply(s2 {"cmd" "model-pocket" "face" 4 "shape" "rect" "from" [-0.5 -0
   expect("each is one undo step" vector(count(get(m-added "undo")) count(get(m-face "undo"))) [(count(get(st(c-sel) "undo")) + 1) (count(get(st(c-sel) "undo")) + 4)])
   expect("a rename reaches the faces" vector(mt-mat(m-named) get-in(m-named ["model" "solids" 0 "faces" 4 "material"]) get-in(m-named ["model" "materials" "stone"])) ["stone" "stone" {"texture" "tiles" "size" 2}])
   expect("a name another material has, or one with a space, is not taken" vector(mt-mat(mt-mat-rename(m-face "plain")) mt-mat(mt-mat-rename(m-face "my wall"))) ["mat1" "mat1"])
+  expect("Hide game gives the model the whole view" vector(get(st(wide) "wide") get(get(ed-lay(wide) "view") 3) (get(mt-rect(wide) 3) > r.3) get(st(wide) "sel")) [true 0 true nil])
   expect("the picker gives the brush any colour" vector(mt-paint-color(any-paint) get(any-paint "perase")) ["#3a7f9c" false])
   expect("and a material, a drag in it one undo step" vector(get-in(any-mat-2 ["model" "materials" "a" "color"]) (count(get(any-mat-2 "undo")) - count(get(any-mat "undo")))) ["#3a7f9d" 0])
   expect("a material faces still have stays" vector(get(mt-mat-remove(m-face) "msg") mt-mat-names(get(mt-mat-remove(m-added) "model"))) ["faces still have mat1 - give them another material first" ["plain"]])
