@@ -431,7 +431,7 @@ MT-ABOUT =::
     about: Pick a face, a point or an edge (two point numbers) of the model; with none, pick nothing.
     params:: hash-map("solid" MT-SOLID "face" {"type" "int" "min" 0 "optional" true} "point" {"type" "int" "min" 0 "optional" true} "edge" {"type" "list" "optional" true})
   move:
-    about: Move the picked face or point, or with solid a whole solid and its paint.
+    about: Move the picked face, point or edge, or with solid a whole solid and its paint.
     params:: hash-map("by" {"type" "list" "items" "number" "min" 3 "max" 3 "doc" "[x y z] in the world."} "solid" {"type" "int" "min" 0 "optional" true "doc" "Move this whole solid instead of the pick."})
   turn:
     about: Turn a whole solid round a line through its middle - a quarter round the upright line without degrees and axis. Paint not saved yet turns with it; saved paint on it is lost.

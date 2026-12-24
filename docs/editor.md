@@ -899,10 +899,10 @@ it.
   image, reads the game's images and sheets again after one is added or sliced; while the game
   has no sliced sheet the panel says so under the button.
 - Three **handles** stand on what is picked in **Face**, **Point** or **Edge**, a face, a point,
-  an edge or a whole solid: a red arrow along x, a green one along y and a blue one along z. A drag that starts on an
-  arrow's tip moves the pick along that axis alone, in the same steps as any drag, so a face can
-  slide sideways as well as push and pull. A face moved off its plane leaves its neighbours to be
-  split into triangles, as a moved point does.
+  an edge or a whole solid: a red arrow along x, a green one along y and a blue one along z. A drag
+  that starts on an arrow's tip moves the pick along that axis alone, in the same steps as any
+  drag, so a face can slide sideways as well as push and pull. A face moved off its plane leaves
+  its neighbours to be split into triangles, as a moved point does.
 - **Whole** makes a pick in **Face** stand for its whole solid, outlined on every face. A drag
   then moves the solid level, or up and down with shift held, and the six move buttons nudge it;
   **Delete** takes the solid out of the model, **Turn** turns it a quarter round the upright line
@@ -919,8 +919,9 @@ it.
   that faces the camera, the nearest first), the point nearest it, or the edge nearest it (two
   points next to each other on a face). The pick is outlined in yellow.
 - **Dragging a face** pushes and pulls it along its normal; **dragging a point or an edge** moves
-  it level, and up and down with shift held. Pulling one top edge of a box down makes a ramp. Both move in steps of 0.25 units, and one drag is one undo
-  step. The six buttons `x-` to `z+` move the pick one step along an axis.
+  it level, and up and down with shift held. Pulling one top edge of a box down makes a ramp. All
+  of them move in steps of 0.25 units, and one drag is one undo step. The six buttons `x-` to `z+`
+  move the pick one step along an axis.
 - **Shell** hollows the picked solid into walls 0.25 thick: a second skin inside the first,
   facing in. It works for a solid that bulges out everywhere with three faces to a corner (a box,
   a prism, a cylinder) and has no holes yet, so hollow a room first and cut its doors after.
@@ -1486,7 +1487,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: model-get}` | the Model tool's model as edited (`model`), what `model-check` finds wrong with it (`problems`, empty when every solid is closed and flat) and the pick (`selected`). Every `model-*` command replies these and picks the Model tool, so a `shot` after shows the model |
 | `{cmd: model-new, name: crate}` / `{cmd: model-set, model: {name: crate, materials: {...}, solids: [...]}}` | start a box, as **New box** does (a free name without `name`); replace the model with one given as data ([the format](plugins/model.md#describing-a-model)). One undo step each |
 | `{cmd: model-select, solid: 0, face: 4}` | pick a face, a point with `point: 6`, or an edge with `edge: [6, 7]`, two points next to each other on a face's outline (`solid` defaults to 0; all count from 0); with none, pick nothing |
-| `{cmd: model-move, by: [0, 0.5, 0]}` | move the picked face or point by `[x, y, z]` |
+| `{cmd: model-move, by: [0, 0.5, 0]}` | move the picked face, point or edge by `[x, y, z]` |
 | `{cmd: model-move, solid: 1, by: [0, 0, 2]}` | move a whole solid, as a drag with **Whole** on does |
 | `{cmd: model-turn, solid: 1, degrees: 90}` | turn a solid round a line through its middle: round y by a quarter without `degrees` and `axis` (`x`, `y` or `z`); `about: [x, y, z]` puts the line through another point |
 | `{cmd: model-scale, factor: 0.5}` | scale the picked face about its middle, as **Scale** does; `solid: 1` scales that whole solid about the middle of its foot instead. `factor` is a number or `[x, y, z]` for the world's axes; `about: [x, y, z]` is the point that stays where it is |
