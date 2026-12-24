@@ -87,9 +87,33 @@ defn model-paint-at(layout island p):
             r (get island "rect") lo (get island "lo") d (get layout "density")]
     [(+ (r 0) (* d (- (ab 0) (lo 0)))) (+ (r 1) (* d (- (ab 1) (lo 1))))])
 
+# How far each point of a solid moves in the paint mesh: {point offset}. A
+# corner lifted along its own face's normal alone would part from the same
+# corner on the next face, and the surface would show through as a thin line
+# along every edge. So a point moves once, to where it is MODEL-PAINT-LIFT
+# off every face that meets there (each face in turn pulls it onto its lifted
+# plane; a few rounds settle it), and no further than four lifts at a sharp
+# corner.
+defn model-impl-paint-lifts(solid normals):
+  =>: (let [faces (get solid "faces")
+            at (reduce (fn [m fi]
+                         (let [n (nth normals fi) face (nth faces fi)]
+                           (if n
+                             (reduce (fn [m2 i] (assoc m2 i (conj (get m2 i []) n))) m (distinct (apply concat (get face "loop") (get face "holes"))))
+                             m)))
+                       {} (range (count faces)))
+            pull (fn [d n] (v3-add d (v3-scale n (- MODEL-PAINT-LIFT (v3-dot d n)))))
+            far (* 4 MODEL-PAINT-LIFT)
+            settle (fn [ns]
+                     (let [d (reduce (fn [d _] (reduce pull d ns)) [0 0 0] (range 8))
+                           l (model-impl-len d)]
+                       (if (> l far) (v3-scale d (/ far l)) d)))]
+    (reduce (fn [m e] (assoc m (key e) (settle (val e)))) {} at))
+
 # The paint mesh: every face of the model lifted a hair off its surface,
-# its uvs the face's island on the paint image. A double face is there
-# twice, the same paint on both sides.
+# its uvs the face's island on the paint image, and faces that share a point
+# still meeting there. A double face is there twice, the same paint on both
+# sides.
 defn model-paint-mesh(model):
   =>: (let [layout (model-paint-layout model)
             size (get layout "size")
@@ -98,12 +122,13 @@ defn model-paint-mesh(model):
             add-solid (fn [acc si]
                         (let [solid (nth solids si) faces (get solid "faces")
                               normals (mapv (fn [f] (model-face-normal solid f)) faces)
-                              smooth (model-impl-smooth solid normals)]
+                              smooth (model-impl-smooth solid normals)
+                              lifts (model-impl-paint-lifts solid normals)]
                           (reduce (fn [a fi]
                                     (let [is (get by [si fi]) face (nth faces fi) n (nth normals fi)]
                                       (if (and is n)
                                         (let [uv-of (fn [p] (let [q (model-paint-at layout is p)] [(/ (q 0) size) (/ (q 1) size)]))
-                                              front (model-impl-add-face a solid face n smooth uv-of MODEL-PAINT-LIFT false)]
+                                              front (model-impl-add-face a solid face n smooth uv-of lifts false)]
                                           (if (get face "double") (model-impl-add-face front solid face n smooth uv-of MODEL-PAINT-LIFT true) front))
                                         a)))
                                   acc (range (count faces)))))]
