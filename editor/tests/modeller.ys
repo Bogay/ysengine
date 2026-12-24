@@ -353,6 +353,7 @@ c-dent =: reply(s2 {"cmd" "model-pocket" "face" 4 "shape" "rect" "from" [-0.5 -0
   expect("a press on its button does not reach the model behind it" vector(get(st(under("face")) "sel") some?(get(st(beside("face")) "sel")) get(st(under("paint")) "plast") some?(get(st(beside("paint")) "plast"))) [nil true nil true])
   expect("Refresh lists the game's folders again" vector(get(st(t2) "listed") get(st(first(ed-modeller-edits(t2 hash-map("events" vector(hash-map("id" "mt-mat-look" "type" "click"))) {} {}))) "listed")) [true false])
   expect("the panel says where images and sheets come from while there are none" vector(contains?(texts(m-tab) first(MT-MAT-HINT)) (mt-panel-h(assoc(st(m-tab) "images" ["bricks"])) == (mt-panel-h(st(m-tab)) - MT-HINT-H))) [true true])
+  expect("the box shows the outlines of the three faces turned to the camera, none with Edges off" vector(count(mt-edge-lines(st(t2) r)) count(mt-edge-lines(assoc(st(t2) "edges" false) r))) [3 0])
   expect("the picker gives the brush any colour" vector(mt-paint-color(any-paint) get(any-paint "perase")) ["#3a7f9c" false])
   expect("eight hex digits typed there leave the last two out" vector(get-in(mt-mat-edits(st(m-tab) changed("mt-mat-c-any" "#3a7f9c80")) ["model" "materials" "a" "color"]) mt-paint-color(mt-paint-edits(st(t2) changed("mt-pc-any" "#3a7f9c80")))) ["#3a7f9c" "#3a7f9c"])
   expect("and a material, a drag in it one undo step" vector(get-in(any-mat-2 ["model" "materials" "a" "color"]) (count(get(any-mat-2 "undo")) - count(get(any-mat "undo")))) ["#3a7f9d" 0])

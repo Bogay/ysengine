@@ -110,6 +110,8 @@ defn mt-rect(s): get(ed-lay(s) "model")
 
 # The button that hides the game above the model, in the model view's corner.
 defn mt-wide-rect(v): vector(((v.0 + v.2) - 108) (v.1 + 8) 100 26)
+# The button beside it that shows and hides the model's edges.
+defn mt-edges-rect(v): vector(((v.0 + v.2) - 188) (v.1 + 8) 74 26)
 
 # The outline of what is picked, as lines over the 3D view.
 defn mt-outline(st r):
@@ -130,6 +132,26 @@ defn mt-outline(st r):
       =>: if((seq(qs) && every?(some? qs))
             vector(hash-map("polyline" vec(mapcat(\(vector((r.0 + _.0) (r.1 + _.1))) conj(qs first(qs)))) "color" "#ffd54f" "width" 3))
             vector())
+
+# The model's edges as thin lines over it, so that the faces of a plain
+# model can be told apart (the Edges button in the view's corner; on until
+# it is turned off). Only faces turned to the camera give their outlines,
+# which keeps the far side's edges out of the picture.
+defn mt-edges?(st): get(st "edges" true)
+
+defn mt-edge-loop(r qs loop):
+  at =: mapv(\(nth(qs _)) loop)
+  =>: when((seq(at) && every?(some? at)) hash-map("polyline" vec(mapcat(\(vector((r.0 + _.0) (r.1 + _.1))) conj(at first(at)))) "color" "#0b0d12c0" "width" 1))
+
+defn mt-edge-solid(cam eye r solid):
+  pts =: get(solid "points")
+  qs =: mapv(\(cam3-project(cam _ r.2 r.3)) pts)
+  seen =: fn([face] (let [n (model-face-normal solid face)] (and n (or (get face "double") (> (v3-dot n (v3-sub eye (nth pts (first (get face "loop"))))) 0)))))
+  =>: mapcat(\(keep(partial(mt-edge-loop r qs) cons(get(_ "loop") get(_ "holes" [])))) filter(seen get(solid "faces")))
+
+defn mt-edge-lines(st r):
+  cam =: mt-cam(st)
+  =>: if(mt-edges?(st) vec(mapcat(partial(mt-edge-solid cam cam3-pos(cam) r) get-in(st ["model" "solids"]))) vector())
 
 # The points of the model as dots, in Point mode.
 defn mt-dots(st r):
@@ -168,8 +190,9 @@ defn ed-modeller-panel(ui s r):
   v =: mt-rect(s)
   ui =: ui-draw(ui hash-map("rect" v "color" "#14161f"))
   ui =: if(get(st "model") reduce(ui-draw ui mt-paint-canvases(st)) ui)
-  ui =: if(get(st "model") reduce(ui-draw ui concat(vector(mt-scene(st v)) mt-dots(st v) mt-outline(st v) mt-draw-lines(st v) mt-cut-lines(st v) mt-paint-lines(st v))) ui)
+  ui =: if(get(st "model") reduce(ui-draw ui concat(vector(mt-scene(st v)) mt-edge-lines(st v) mt-dots(st v) mt-outline(st v) mt-draw-lines(st v) mt-cut-lines(st v) mt-paint-lines(st v))) ui)
   ui =: ui-button(ui "mt-wide" mt-wide-rect(v) if(get(st "wide") "Show game" "Hide game"))
+  ui =: ui-button(ui "mt-edges" mt-edges-rect(v) if(mt-edges?(st) "[Edges]" "Edges"))
   ui =: ui-panel(ui "mt-panel" r "Model")
   ui =: ui-scroll-begin(ui "mt-scroll" ui-inset(ui-body(ui "mt-panel") 10) get(st "scroll" [0 0]) {"content" mt-panel-h(st)})
   =>: ui-scroll-end(mt-panel-fields(ui st vector(0 0 (get(ui-body(ui "mt-scroll") 2) - 2) mt-panel-h(st))))
@@ -407,6 +430,7 @@ defn ed-modeller-edits(s ui in lay):
   r =: cond(
     not(get(st "listed")) vector(assoc(st "listed" true) vector(fs-list("mt-ls" MT-DIR) fs-list("mt-img" "assets")))
     ui-clicked?(ui "mt-wide") vector(assoc(st "wide" not(get(st "wide"))) [])
+    ui-clicked?(ui "mt-edges") vector(assoc(st "edges" not(mt-edges?(st))) [])
     ui-clicked?(ui "mt-mat-look") vector(merge(st hash-map("listed" false "msg" nil)) [])
     mat vector(mat [])
     brush vector(brush [])
