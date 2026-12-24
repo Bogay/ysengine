@@ -598,8 +598,8 @@ fn dialog(op: &str, path: &str, r: &Value, rules: &Rules) -> Result<Request, Str
             let accept = accept_list(r.get("accept"))?;
             let as_ = match r.get("as") {
                 None | Some(Value::Null) => None,
-                Some(Value::String(a)) if matches!(a.as_str(), "text" | "yaml" | "json" | "image" | "file") => Some(a.clone()),
-                Some(other) => return Err(format!("open-file: as is text, yaml, json, image or file, not {other}")),
+                Some(Value::String(a)) if matches!(a.as_str(), "text" | "yaml" | "json" | "bytes" | "image" | "file") => Some(a.clone()),
+                Some(other) => return Err(format!("open-file: as is text, yaml, json, bytes, image or file, not {other}")),
             };
             Ok(Request { op: Op::OpenFile { accept, as_ }, path: String::new(), at: root, shown: ".".into() })
         }
@@ -874,7 +874,7 @@ mod tests {
             (json!({"fs": "offer", "path": "engine://notices.yaml"}), "engine's file"),
             (json!({"fs": "open-file", "accept": "yaml"}), "must be a list"),
             (json!({"fs": "open-file", "accept": ["yaml"]}), "extensions like"),
-            (json!({"fs": "open-file", "as": "bytes"}), "text, yaml, json, image or file"),
+            (json!({"fs": "open-file", "as": "blob"}), "text, yaml, json, bytes, image or file"),
         ] {
             let e = err(r.clone(), &ALL);
             assert!(e.contains(why), "{r}: {e}");
@@ -882,6 +882,11 @@ mod tests {
         let opened = opened_answer("a.yaml", b"n: 1".to_vec(), Some("yaml")).unwrap();
         assert_eq!(opened, json!({"data": {"n": 1}, "name": "a.yaml"}));
         assert!(opened_answer("a.yaml", b"n: [".to_vec(), Some("yaml")).is_err());
+        // Any file as it is, as a read "as" "bytes" answers.
+        let open = check(&json!({"fs": "open-file", "accept": [".bin"], "as": "bytes"}), &ALL).unwrap();
+        assert_eq!(open.op, Op::OpenFile { accept: vec![".bin".into()], as_: Some("bytes".into()) });
+        let opened = opened_answer("run.bin", vec![71, 72, 1, 0], Some("bytes")).unwrap();
+        assert_eq!(opened, json!({"bytes": "R0gBAA==", "size": 4, "name": "run.bin"}));
     }
 
     #[test]
