@@ -4,6 +4,16 @@ use gay_desktop::windowfx::WindowLooks;
 use super::*;
 use gay_core::{packs, platform};
 
+/// Whether a window event by itself asks for a frame. The pointer moving
+/// doesn't: a move that wakes the game draws through its update. Nor does
+/// the OS repeating a held key in a game that ticks: the game sees a held
+/// key at its next tick, which draws, and a frame for each repeat (25 or
+/// more a second) on top of the ticks' own made the frames uneven. A game
+/// without ticks (`tick-rate: 0`, the editor) still draws for each repeat.
+fn event_redraws(pointer: bool, key_repeat: bool, ticks: bool) -> bool {
+    !pointer && !(key_repeat && ticks)
+}
+
 impl App {
     /// Open the window and set up the GPU, with readable errors.
     pub(crate) fn open_window(&mut self, el: &ActiveEventLoop) -> Result<()> {
@@ -177,7 +187,9 @@ impl App {
         // Anything but the pointer moving may change the picture (a resize,
         // a dev-tools key, focus): draw the next frame. A mouse move that
         // wakes the game draws through its update.
-        if !matches!(event, WindowEvent::CursorMoved { .. } | WindowEvent::AxisMotion { .. } | WindowEvent::RedrawRequested) {
+        let pointer = matches!(event, WindowEvent::CursorMoved { .. } | WindowEvent::AxisMotion { .. } | WindowEvent::RedrawRequested);
+        let key_repeat = matches!(&event, WindowEvent::KeyboardInput { event, .. } if event.repeat);
+        if event_redraws(pointer, key_repeat, self.game.config.tick_rate > 0) {
             self.dirty = true;
         }
         match event {
@@ -452,3 +464,22 @@ impl ApplicationHandler for App {
 }
 
 //--------------------------------------------------------------- recording
+
+#[cfg(test)]
+mod tests {
+    use super::event_redraws;
+
+    #[test]
+    fn a_repeated_key_draws_no_extra_frame_in_a_game_that_ticks() {
+        // A first press, a release, a click or a resize: a frame.
+        assert!(event_redraws(false, false, true));
+        assert!(event_redraws(false, false, false));
+        // The OS repeating a held key: no frame beside the ticks' own.
+        assert!(!event_redraws(false, true, true));
+        // Without ticks (the editor) each repeat is an update and a frame.
+        assert!(event_redraws(false, true, false));
+        // The pointer moving never asks by itself.
+        assert!(!event_redraws(true, false, true));
+        assert!(!event_redraws(true, false, false));
+    }
+}
