@@ -218,7 +218,7 @@ jobs:
 
           $checks Step times and the benchmark report (\`just perf\`) are on the run's summary page.
 
-          **Merging this pull request publishes $new**: it starts **Release: publish**, which builds the engine and the browser bundles, tags the commit the checks passed on (\`$(git rev-parse --short HEAD)\`, kept on \`checked/v$new\`) \`v$new\` and makes the GitHub Release. What merges into \`main\` meanwhile is not in $new. Keep the title \`Release $new\` and the branch \`$branch\`; publish checks both.
+          **Merging this pull request publishes $new**: it starts **Release: publish**, which builds the engine and the browser bundles, tags this release commit (\`$(git rev-parse --short HEAD)\`, made right on top of the commit that was checked and kept on \`checked/v$new\`) \`v$new\` and makes the GitHub Release. What merges into \`main\` meanwhile is not in $new. Keep the title \`Release $new\` and the branch \`$branch\`; publish checks both.
 
           If \`main\` moves on and this pull request is behind or conflicts, run \`cargo xtask release-rebase\` on \`$branch\` and force-push it: that doesn't change what is released (CONTRIBUTING.md, "Making a release").
           EOF
