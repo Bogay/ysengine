@@ -598,28 +598,51 @@ defn search-json(req): json(search-entries)
 
 # --- Handlers -------------------------------------------------------------
 
-# The game on the home page.
+# The home page's live demo: the sketch (/repl/sketch.html) opens it, and
+# public/home.js packs it into the sketch's address. It turns on its own, so
+# an edit shows that the game keeps its state.
 SAMPLE =: |
   !ys-0
 
   defn config()::
-    title: Catch
+    title: Orbit
     width: 480
     height: 320
+    background: '#14161f'
 
   defn init(env)::
-    x: 208
+    t: 0
 
   defn update(s in):
-    dx =: if(in.keys.right 1 0) - if(in.keys.left 1 0)
-    assoc s "x": clamp((s.x + (dx * 300 * in.dt)) 0 416)
+    assoc s "t": s.t + in.dt
 
-  defn view(s)::
-  - rect:: vector(s.x 296 64 10)
-    color: '#7cc4ff'
+  # Change a number or a colour and save:
+  # the dots keep turning from where they are.
+  defn view(s):
+    for i range(12):
+      a =: (s.t * 1.2) + (i * 0.5236)
+      x =: 240 + (110 * det-cos(a))
+      y =: 160 + (110 * det-sin(a))
+      =>::
+        circle:: vector(x y 14)
+        color: '#ff7ab8'
+
+# The examples on the home page's wall, in this order: those the build's
+# gallery has (a build without galleries shows none). Pick ones whose
+# screenshot gives nothing away (no puzzle answers, no hidden finds).
+FEATURED =: vector('eaveline' 'skerrywind' 'glimmerward' 'wordhenge' 'halcyard' 'thrumwood' 'lanternfold' 'rulewright')
+
+defn featured(g):
+  by-name =: zipmap(map(\(get(_ 'name')) g.games) g.games)
+  vec: keep(\(get(by-name _)) FEATURED)
 
 defn home(req):
-  html: view('home' hash-map('sample' colour-code('yaml' xml-escape(SAMPLE)) 'groups' nav(nil) 'here' 'home' 'latest' first(posts)))
+  g =: gallery('examples')
+  wall =: when(g not-empty(featured(g)))
+  hero =: first(filter(\(_.name == 'eaveline') wall))
+  html: view('home' hash-map('sample' colour-code('yaml' xml-escape(SAMPLE))
+                             'wall' wall 'hero' hero
+                             'groups' nav(nil) 'here' 'home' 'latest' first(posts)))
 
 defn docs-index(req):
   html: view('docs' hash-map('groups' nav(nil) 'here' 'docs'))

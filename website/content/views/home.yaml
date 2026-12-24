@@ -2,148 +2,135 @@
 extends layout:
 - block body:
   - main.home:
+    # The hero: a short clip of Eaveline (public/media/, made with `gay movie`
+    # from a recording), swapped for the game itself on a click (public/home.js).
     - section.hero:
-      - p.kicker: Great Animated Yaml Engine
-      - h1:
-        - 'Games as data, written in '
-        - a(href=https://github.com/yaml/yamlscript): YAMLScript
-        - .
-      - p.lede:
-        - 'A game is a folder with a '
-        - code: main.ys
-        - >-
-          : four pure functions that turn input into state and state into draw
-          commands. A Rust engine owns the window, input, time, sound and the
-          GPU, and runs the same game on the desktop, in the browser, headless
-          for tests, and inside its own scene editor.
-      - p.actions:
-        - a.button.primary(href=/docs/getting-started): Get started
-        - a.button(href=https://github.com/Bogay/ysengine/releases/latest): Download
-        - a.button(href=/examples/): Play the examples
-        - a.button(href=/repl/): Try it in the browser
+      - .hero-text:
+        - p.kicker: Great Animated Yaml Engine
+        - h1:
+          - 'Games as data, written in '
+          - a(href=https://github.com/yaml/yamlscript): YAMLScript
+          - .
+        - p.lede:
+          - 'A game is a folder with a '
+          - code: main.ys
+          - >-
+            : four pure functions that turn input into state and state into
+            draw commands. A Rust engine runs it on the desktop, in the browser,
+            headless for tests, and inside its own scene editor.
+        - p.actions:
+          - a.button.primary(href=/docs/getting-started): Get started
+          - a.button(href=https://github.com/Bogay/ysengine/releases/latest): Download
+          - a.button(href=/repl/): Try it in the browser
+      - figure.stage:
+        - .screen#hero-screen:
+          - video#hero-video(src=/media/eaveline.mp4 poster=/media/eaveline.jpg autoplay muted loop playsinline preload=metadata aria-label="A line drawn on a green hill in Eaveline, and a row of Edo houses grows along it"):
+          - if hero:
+            - button.play-here#hero-play(type=button data-src="{{hero.play}}" data-title="{{hero.title}}"): ▶ Play it here
+        - figcaption:
+          - if hero:
+            - a(href="{{hero.page}}"): Eaveline
+          - else:
+            - 'Eaveline'
+          - ': draw a line, and a row of houses grows along it.'
 
-    - section.split:
-      - div:
-        - h2: Four functions
-        - p:
-          - code: config()
-          - ' sets the window, '
-          - code: init(env)
-          - ' returns the first state, '
-          - code: update(state input)
-          - ' returns the next one, and '
-          - code: view(state)
-          - ' returns what to draw. Nothing changes in place, so the same
-            inputs always give the same game.'
-        - p: >-
-            That is what makes the rest work: save the file and the game
-            reloads keeping its state, press F2 to step back in time, record a
-            session and replay it exactly, and test a game by its pictures and
-            its state.
-        - p:
-          - a(href=/docs/game-api): The game API
+    # The live demo: SAMPLE (main.ys) in the sketch (/repl/sketch.html), loaded
+    # only on a click, since the editor is a few megabytes.
+    - section.live:
+      - h2: Save, and it updates
+      - p.wide-lede:
+        - >-
+          Nothing in a game changes in place, so the engine can swap in new code
+          and keep the state. Change a number or a colour below and the dots
+          keep turning from where they are. The same works on the desktop
+          every time you save, along with stepping back in time (F2) and
+          replaying a recording exactly.
+      - .live-split#live:
+        - pre.code:
+          - code#live-code:
+            - raw: '{{{sample}}}'
+        - .live-run:
+          - img(src=/media/orbit.png alt="The game, twelve pink dots in a ring" width=480 height=320):
+          - button.button.primary#live-run(type=button): ▶ Edit it live
+          - p: Opens the sketch editor here, with this game running beside the code.
+      - p:
+        - a(href=/docs/game-api): The game API
+        - ' · '
+        - a(href=/docs/prelude/): The prelude, by task
+        - ' · '
+        - a(href=/repl/): The studio in the browser
+
+    # The wall: the featured examples the build's gallery has (main.ys, FEATURED).
+    - if wall:
+      - section:
+        - h2: Made with it
+        - p.wide-lede:
+          - >-
+            Each example was built to find what the engine was missing, and
+            the gaps it found were fixed in the engine. Click one to play it in
+            the browser.
+        - ul.wall:
+          - each g in wall:
+            - li:
+              - a(href="{{g.page}}"):
+                - img(src="{{g.shot}}" alt="" loading=lazy width=640 height=360):
+                - span.name: '{{g.title}}'
+                - span.genre: '{{g.genre}}'
+        - p.more:
+          - a(href=/examples/): All the games
           - ' · '
-          - a(href=/docs/prelude/): The prelude, by task
-      - pre.code:
-        - code:
-          - raw: '{{{sample}}}'
+          - a(href=/apps/): Apps
+          - ' · '
+          - a(href=/shaders/): Shaders
+          - ' · '
+          - a(href=/servers/): Servers
+          - ' · '
+          - a(href=https://github.com/Bogay/gay-engine-examples): Their code
+    - else:
+      - section:
+        - h2: Examples
+        - p.more:
+          - a(href=/examples/): Games
+          - ' · '
+          - a(href=/apps/): Apps
+          - ' · '
+          - a(href=/shaders/): Shaders
+          - ' · '
+          - a(href=/servers/): Servers
+          - ' · '
+          - a(href=https://github.com/Bogay/gay-engine-examples): Their code
 
     - section:
       - h2: What comes with it
       - ul.features:
         - li:
-          - h3: Desktop and browser
-          - p:
-            - >-
-              One engine on winit and wgpu: a desktop window on Vulkan or GL,
-              and the same renderer compiled to wasm for WebGPU or WebGL2 in a
-              browser tab.
-            - ' '
-            - code: gay bundle
-            - ' makes a folder, a zip or a web page to share.'
+          - a(href=/docs/sharing): Desktop and browser
+          - p: One wgpu renderer in a window and in a browser tab; a game ships as a folder, a zip or a web page.
         - li:
-          - h3: 2D and 3D
-          - p:
-            - >-
-              Sprites, sheets, nine-slice, tilemaps, TTF and CJK text, 2D lights
-              with normal maps and shadows, shaders written as
-            - ' '
-            - code: defshader
-            - ', particles, and 3D meshes with point lights and fog.'
+          - a(href=/docs/drawing): 2D and 3D
+          - p: Sprites, tilemaps, CJK text, 2D lights, shaders in YS, particles, and 3D meshes with lights and fog.
         - li:
-          - h3: A scene editor
-          - p:
-            - >-
-              Built as a GAY Engine game itself: scenes and prefabs, physics,
-              3D, animation clips and a timeline, with the game running live in
-              the view. Agents can drive it with
-            - ' '
-            - code: gay edit --cmd
-            - .
+          - a(href=/docs/editor): A scene editor
+          - p: Scenes, prefabs, physics and animation, with the game running live in the view.
         - li:
-          - h3: Batteries
-          - p: >-
-              About 1,600 prelude helpers (scenes, tweens, timers, input
-              actions, UI widgets, saves), Rapier physics, plugins for hex
-              grids, procgen, dialogue and SDF shapes, and native plugins for
-              pathfinding, tables, Markdown and terminal UIs.
+          - a(href=/docs/prelude/): Batteries
+          - p: About 1,600 helpers for scenes, tweens, input, UI and saves, plus Rapier physics and plugins.
         - li:
-          - h3: Online play
-          - p: >-
-              A relay with lobbies and rejoin, lockstep or rollback netcode,
-              WebSocket and WebTransport, and a Cloudflare Workers version to
-              host yourself.
+          - a(href=/docs/multiplayer): Online play
+          - p: A relay with lobbies, lockstep or rollback netcode, and a version for Cloudflare Workers.
         - li:
-          - h3: gay-server
-          - p: >-
-              HTTP APIs and sites written in YS, with routes as data, SQLite,
-              scheduled runs and tests, on its own server or on Cloudflare
-              Workers. This site is one: Markdown pages exported as static
-              files.
+          - a(href=/docs/server): gay-server
+          - p: HTTP APIs and sites in YS, with SQLite and scheduled runs; this site is one.
         - li:
-          - h3: Tools
-          - p:
-            - 'An LSP with completion and go to definition, '
-            - code: gay lint
-            - ' and '
-            - code: fmt
-            - ', a profiler with flame graphs and traces, headless screenshots,
-              movies of recordings, and '
-            - code: gay test
-            - .
+          - a(href=/docs/commands): Tools
+          - p: An LSP, a linter and formatter, a profiler, headless screenshots and game tests.
         - li:
-          - h3: Its own YS runtime
-          - p: >-
-              Games run on ysc, a YAMLScript compiler and runtime written in
-              Rust, built into the engine on the desktop and compiled to wasm
-              for the browser.
+          - a(href=/docs/yamlscript): Its own YS runtime
+          - p: A YAMLScript compiler and runtime in Rust, built into the engine and compiled to wasm.
       - p.fit:
         - 'Not sure it suits your game? '
         - a(href=/docs/when-to-use): When to use GAY Engine
         - ' says when Godot, Unity, Bevy or LÖVE is the better choice.'
-
-    - section:
-      - h2: Examples
-      - p:
-        - >-
-          Each example was built to find what the engine was missing, and the
-          gaps it found were fixed in the engine. Their code is in
-        - ' '
-        - a(href=https://github.com/Bogay/gay-engine-examples): gay-engine-examples
-        - ' on GitHub.'
-      - ul.cards.two:
-        - li:
-          - a(href=/examples/): Games
-          - p: A tower defense, an RTS, a cozy farm, a voxel sandbox, a 3D platformer, a racer and a retro shooter.
-        - li:
-          - a(href=/apps/): Apps
-          - p: 'Not only games: a slide deck presenter, Markdown notes, a data explorer, a map viewer, a node editor, a step sequencer and a whiteboard.'
-        - li:
-          - a(href=/shaders/): Shaders
-          - p: 'Stylized looks as defshaders, each with sliders, its code and where the technique came from: pixel dithering, Gooch shading and more.'
-        - li:
-          - a(href=/servers/): Servers
-          - p: 'gay-server apps running here as Cloudflare Workers: a shared whiteboard, an htmx todo list, a leaderboard and the servers behind the online examples.'
 
     # The newest blog post (main.ys, posts), so a release needs only its post.
     - if latest:
@@ -157,3 +144,4 @@ extends layout:
           - a(href=/blog/): All posts
           - ' · '
           - a(href=https://github.com/Bogay/ysengine/blob/main/CHANGELOG.md): Changelog
+  - script(type=module src=/home.js):
