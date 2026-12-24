@@ -19,6 +19,10 @@ on:
         description: "patch, minor, major or a number like 0.3.0"
         type: string
         default: minor
+      date:
+        description: "the date in CHANGELOG, YYYY-MM-DD (empty: today)"
+        type: string
+        default: ""
       skip_checks:
         description: "skip cargo xtask check --full (about an hour on a GitHub runner)"
         type: boolean
@@ -78,6 +82,7 @@ jobs:
           # skipping it, unless scripts/ci-skips.txt lists it (crates/xtask/src/skips.rs).
           GAY_CI: "1"
           VERSION: ${{ inputs.version }}
+          DATE: ${{ inputs.date }}
           SKIP_CHECKS: ${{ inputs.skip_checks }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: |
@@ -86,7 +91,10 @@ jobs:
           # Only a bump name or a number, so the input can't pass xtask release an option.
           [[ "$VERSION" =~ ^(patch|minor|major|[0-9]+\.[0-9]+\.[0-9]+)$ ]] \
             || { echo "::error::version must be patch, minor, major or X.Y.Z, not '$VERSION'"; exit 1; }
+          [[ -z "$DATE" || "$DATE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] \
+            || { echo "::error::date must be YYYY-MM-DD, not '$DATE'"; exit 1; }
           args=("$VERSION")
+          [ -n "$DATE" ] && args+=(--date "$DATE")
           [ "$SKIP_CHECKS" = true ] && args+=(--skip-checks)
           [ "$DRY_RUN" = true ] && args+=(--dry-run)
           # A private D-Bus session for the notification portal tests, as in ci.yml.

@@ -155,11 +155,12 @@ section.
   finds the program in `$GAY_SERVER`, next to itself, or on PATH; the Linux `gay` archive now ships it.
 - **The sketch moved to `examples/sketch/`.** It was `sketch/` at the repo root. On the desktop
   run it with `gay run examples/sketch`; the browser page is still `web/sketch.html`.
-- **A smaller engine download in the browser.** The engine's wasm module is 6.2 MB gzipped instead
-  of 6.6 MB: it no longer carries function names (`GAY_WASM_NAMES=1 scripts/build-web.sh` keeps
-  them), and code that runs only when something loads (wasm plugins, JPEGs, zips, fonts, GLSL,
-  Markdown, stories, dialogue scripts) is built for size. `cargo xtask check` now fails when a
-  package grows past its limit in `scripts/wasm-sizes.txt`.
+- **The browser engine is 8.2 MB gzipped, from 6.6 MB in 0.6.0.** Its wasm module now also holds the
+  game core and physics that `play.html?core=1` runs on. To make up for part of that, it no longer
+  carries function names (`GAY_WASM_NAMES=1 scripts/build-web.sh` keeps them) and is built for size
+  except for the code that runs every tick. The file is 24.7 MiB unpacked, under the 25 MiB a file that
+  Cloudflare serves. `cargo xtask check` now fails when a package grows past its limit in
+  `scripts/wasm-sizes.txt`.
 - **TTF text is shaped: kerning, ligatures and right-to-left scripts (#909).** Text in a TTF font
   goes through HarfRust (the HarfBuzz project's Rust port): kerning pairs ("AV", "To") and the
   font's usual ligatures ("fi") are on, scripts that join or reorder (Arabic, Hebrew, Devanagari,
