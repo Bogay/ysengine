@@ -264,8 +264,10 @@ defn mt-paint-swatch(st x y cw ui i):
 
 # The panel's brush rows: colours, sizes, the eraser. Returns [ui y].
 defn mt-paint-panel(ui st x y w):
-  cw =: (w - (7 * 6)) / 8
-  ui =: reduce(\(mt-paint-swatch(st x y cw _1 _2)) ui range(8))
+  cw =: ((w - MT-ANY-W - 6) - (7 * 6)) / 8
+  ui =: reduce(\(mt-paint-swatch(st (x + MT-ANY-W + 6) y cw _1 _2)) ui range(8))
+  # Any other colour: a picker, first in the row so that it fits in the panel.
+  ui =: ui-color(ui "mt-pc-any" vector(x y MT-ANY-W 28) mt-paint-color(st))
   y =: y + 34
   sw =: (w - (5 * 6)) / 6
   sizes =: if(get(st "pstamp") MT-STAMP-WIDTHS MT-PAINT-SIZES)
@@ -285,6 +287,7 @@ defn mt-paint-edits(st ui):
   z =: first(filter(\(ui-clicked?(ui str("mt-ps-" _))) range(5)))
   cond:
     some?(c): merge(st hash-map("pcolor" nth(MT-PAINT-COLORS c) "perase" false "pstamp" false))
+    ui-changed?(ui "mt-pc-any"): merge(st hash-map("pcolor" ui-value(ui "mt-pc-any" mt-paint-color(st)) "perase" false "pstamp" false))
     (some?(z) && get(st "pstamp")): assoc(st "swidth" z)
     some?(z): assoc(st "psize" nth(MT-PAINT-SIZES z))
     ui-clicked?(ui "mt-perase"): merge(st hash-map("perase" not(get(st "perase")) "pstamp" false))

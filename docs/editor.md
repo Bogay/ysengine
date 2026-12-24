@@ -874,7 +874,7 @@ deck, each from a list of the tool's [commands](#commands-for-agents-and-scripts
   makes a step or a ramp.
 - **Paint** paints on the model: stains, signs and colour over its materials, on the model's
   [paint layer](plugins/model.md#painting-a-model). Pick a colour and a size (the brush's radius
-  in units) and drag over the model. The brush is a ball, so a stroke near an edge runs on round
+  in units) and drag over the model; the first swatch of the row opens a picker for any colour. The brush is a ball, so a stroke near an edge runs on round
   the corner onto the next face of the same solid, and never onto a face that looks the other
   way. **Erase** rubs paint out, saved paint too. Undo and redo take one stroke back at a time
   while **Paint** is picked. **Save** writes the paint to `assets/<name>.paint.png` beside the
@@ -941,8 +941,9 @@ deck, each from a list of the tool's [commands](#commands-for-agents-and-scripts
   face and **To solid** to every face of the picked solid. The image repeats by the world's axes,
   so walls side by side continue each other. A name is part of the baked mesh files' names, so it
   keeps to letters, digits, `-` and `_`. The row of colours under the buttons gives the current
-  material a colour of its own, which tints its image when it has one; `-` takes it away. Any
-  other colour goes in with `model-material` or in the model's file.
+  material a colour of its own, which tints its image when it has one; `-` takes it away. The
+  first swatch of the row opens a picker for any other colour (a square of shades, a strip of
+  hues and a field for six hex digits).
 - The wheel scrolls the panel when the window is too low for all of it.
 - **Save** writes `models/<name>.yaml` and bakes `assets/<name>.<material>.obj`, one mesh a
   material, which a game draws with `model-draw(model)` or as `mesh: <name>.<material>`. **New
