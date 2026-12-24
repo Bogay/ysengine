@@ -5,4 +5,4 @@ a face along its normal, deletes and flips faces, makes them single or double si
 `model-new`, `model-set`, `model-select`, `model-move`, `model-face` and `model-save`, and its
 `undo` and `redo` now take back a tool's own edits as ctrl+z does. The model plugin gains
 `model-pick-face`, `model-pick-point`, `model-move-points`, `model-remove-face`, `model-flip-face`,
-`model-set-face` and `model-data-problem`. This is the first step: drawing new shapes and materials come next.
+`model-set-face` and `model-data-problem`.
