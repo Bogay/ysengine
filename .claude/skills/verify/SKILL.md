@@ -49,6 +49,8 @@ cargo xtask check --full    # also debug-checked Rust tests, each crate built al
   `fuzz/regressions/<target>/`: fix the bug and commit the file (fuzz/README.md). When the
   change adds a file format, message or answer the engine reads, the parse guard and
   `cargo test -p gay-fuzz-cases` say what it still needs (an `InputKind`, a case, a target).
+- `--full --part NAME` runs only one part of it (`rust`, `fuzz`, `web`, `crates-1`, `crates-2`:
+  `crates/xtask/src/parts.rs`), to repeat what failed in one CI job.
 - The kani and miri steps are `skip` without Kani (`cargo install --locked kani-verifier &&
   cargo kani setup`) or nightly's miri component; `just kani` and `just miri`
   install them. A failed proof prints its failed checks in `out/check/kani.log`.

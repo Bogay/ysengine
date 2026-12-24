@@ -2,7 +2,7 @@
 //! through the justfile (`just check`). Only the standard library, so it builds in a few
 //! seconds; it runs cargo, node and the other tools as child processes.
 //!
-//!   cargo xtask check [--full [--crate-tests]]   build, tests, lints; logs in out/check/
+//!   cargo xtask check [--full [--crate-tests] [--part PARTS]]   build, tests, lints; logs in out/check/
 //!   cargo xtask file-sizes [--update]         no code file over its line limit
 //!   cargo xtask wasm-sizes                    the browser's wasm packages within their gzipped sizes
 //!   cargo xtask release VERSION [options]     prepare a release commit (never tags or pushes)
@@ -17,6 +17,7 @@ mod wasm_sizes;
 mod fuzz;
 mod mutants;
 mod parse_guard;
+mod parts;
 mod release;
 mod release_edits;
 mod release_rebase;
@@ -31,7 +32,7 @@ use std::process::ExitCode;
 const USAGE: &str = "\
 cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release, just fuzz, just mutants)
 
-  check [--full [--crate-tests]]
+  check [--full [--crate-tests] [--part PARTS]]
       Check the repo before a push or a merge: build, run the tests, and print one
       summary line per step; exits 1 if any step failed. Without --full: the build,
       Rust tests (every game's, the editor's and the sketch's tests among them),
@@ -46,7 +47,8 @@ cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release, just fuz
       (only a failed build does): the end lists every failed step. Each command has a
       time limit (15 min, more for the builds and slow steps; CHECK_LIMIT_SCALE=2
       doubles them all): one past it is stopped with its child processes and its step
-      fails as timed out. Logs go to out/check/<step>.log, step times to
+      fails as timed out. --part runs only some of --full's steps: one or more of rust,
+      fuzz, web, crates-1 and crates-2 (with commas), as CI's jobs do side by side. Logs go to out/check/<step>.log, step times to
       out/check/timings.tsv.
 
   file-sizes [--update]
@@ -71,6 +73,7 @@ cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release, just fuz
       browser REPL bundle, and commit. It never tags or pushes; merging the release
       pull request publishes (.github/workflows/release-publish.yml). File formats
       (crates/gay-formats/src/version.rs) are separate numbers and stay as they are.
+        --plan-only     check the version, the CHANGELOG and the tag, then stop
         --dry-run       print the plan and the file diffs, then stop
         --skip-checks   don't build the wasm packages and run check --full first
         --no-build      don't build the engine and out/artifact/ afterwards

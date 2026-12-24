@@ -1,7 +1,9 @@
-//! `cargo xtask check [--full [--crate-tests]]`: everything before a push or a merge (the
-//! usage in main.rs). CI runs it on every pull request and push to main, and with --full
-//! nightly (.github/workflows/ci.yml); the release workflow runs --full --crate-tests first.
+//! `cargo xtask check [--full [--crate-tests] [--part PARTS]]`: everything before a push or a merge (the
+//! usage in main.rs). CI runs it on every pull request and push to main
+//! (.github/workflows/ci.yml), and with --full nightly and before a release (then with
+//! --crate-tests too), its parts side by side (.github/workflows/full-check.yml, crate::parts).
 
+use crate::parts::{self, Part};
 use crate::steps::{Log, Steps, cmd};
 use crate::util::{cores, files_ending, has, is_executable, npm_root, output, subdirs, succeeds, which};
 use crate::{parse_guard, server};
@@ -13,26 +15,36 @@ struct Options {
     full: bool,
     /// With --full: each crate's tests on its own, not only its build (crate_alone).
     crate_tests: bool,
+    /// With --full: only the steps of these parts (all of them without --part).
+    parts: Vec<Part>,
 }
 
 fn options(args: &[String]) -> Result<Options, String> {
-    let mut o = Options { full: false, crate_tests: false };
-    for a in args {
+    let mut o = Options { full: false, crate_tests: false, parts: Vec::new() };
+    let mut it = args.iter();
+    while let Some(a) = it.next() {
         match a.as_str() {
             "--full" => o.full = true,
             "--crate-tests" => o.crate_tests = true,
+            "--part" => o.parts = parts::read(it.next().ok_or("check: --part needs a part's name")?)?,
             other => return Err(format!("check: unknown argument: {other} (cargo xtask help)")),
         }
     }
     if o.crate_tests && !o.full {
         return Err("check: --crate-tests goes with --full".into());
     }
+    if !o.parts.is_empty() && !o.full {
+        return Err("check: --part goes with --full".into());
+    }
+    if o.parts.is_empty() {
+        o.parts = parts::ALL.to_vec();
+    }
     Ok(o)
 }
 
 pub fn run(args: &[String]) -> Result<bool, String> {
     let o = options(args)?;
-    let mut s = Steps::new().map_err(|e| format!("making {}: {e}", crate::steps::LOGS))?;
+    let mut s = Steps::new(&o.parts).map_err(|e| format!("making {}: {e}", crate::steps::LOGS))?;
 
     // --- File sizes: a second, so it runs first.
     s.run("file-sizes", xtask(&["file-sizes"]));
@@ -41,11 +53,17 @@ pub fn run(args: &[String]) -> Result<bool, String> {
 
     // --- Build
     s.run("build", cmd(&["cargo", "build", "--release"]));
-    if !is_executable(Path::new("target/release/gay")) {
+    if s.takes("build") && !is_executable(Path::new("target/release/gay")) {
         // Nothing after this can run without the engine.
         println!("no binary, stopping");
         s.summary();
         return Ok(false);
+    }
+
+    // The steps of the rust, fuzz and web parts that run gay-server each need it: its own
+    // cargo call, as in server-apps, so gay's features stay its own.
+    if o.full {
+        s.run("build-server", cmd(&["cargo", "build", "--release", "--quiet", "-p", "gay-server"]));
     }
 
     // --- Rust tests. With --full they build in the `checked` profile (Cargo.toml): release
@@ -63,13 +81,13 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     // dependency only another crate turns on is caught: its tests built (crate-check), or with
     // --crate-tests built and run again (about 20 minutes on a runner, for releases).
     if o.crate_tests {
-        s.step("crate-tests", |log| crate_alone(log, &["test"], profile));
+        s.step("crate-tests", |log| crate_alone(log, &["test"], profile, &o.parts));
     } else if o.full {
-        s.step("crate-check", |log| crate_alone(log, &["check", "--tests"], profile));
+        s.step("crate-check", |log| crate_alone(log, &["check", "--tests"], profile, &o.parts));
     }
 
     s.step("server-apps", server::apps);
-    // The engine's relay checks against examples/server/relay (server-apps built gay-server).
+    // The engine's relay checks against examples/server/relay.
     s.step("relay-conformance", |log| server::relay_conformance(log, profile));
 
     // The game core (crates/gay-core/src/game/ and the modules it needs) builds for the browser (web-unify G1).
@@ -167,19 +185,22 @@ fn with(mut c: Command, args: &[&str]) -> Command {
     c
 }
 
-/// `cargo ACTION -p NAME` for each crate in crates/ on its own.
-fn crate_alone(log: &mut Log, action: &[&str], profile: &[&str]) -> bool {
+/// `cargo ACTION -p NAME` for each crate in crates/ on its own: those of the halves in PARTS.
+fn crate_alone(log: &mut Log, action: &[&str], profile: &[&str], parts: &[Part]) -> bool {
     let mut failed = Vec::new();
     for dir in subdirs("crates") {
         let Ok(toml) = fs::read_to_string(dir.join("Cargo.toml")) else { continue };
         let Some(name) = package_name(&toml) else { continue };
+        if !parts.contains(&parts::half(&name)) {
+            continue;
+        }
         log.line(&format!("== {name}"));
         let mut c = with(with(cmd(&["cargo"]), action), profile);
         c.args(["-p", &name]);
         if name == "gay-ys" {
             c.args(["--features", "cli"]);
         }
-        if !log.run(&mut c) {
+        if !log.run_timed(&name, &mut c) {
             failed.push(name);
         }
     }
@@ -362,6 +383,10 @@ mod tests {
         assert!(o.full && o.crate_tests);
         assert!(!options(&args(&["--full"])).unwrap().crate_tests);
         assert!(options(&args(&["--crate-tests"])).is_err());
+        assert_eq!(options(&args(&["--full"])).unwrap().parts, parts::ALL);
+        assert_eq!(options(&args(&["--full", "--part", "rust"])).unwrap().parts, [Part::Rust]);
+        assert!(options(&args(&["--part", "rust"])).is_err());
+        assert!(options(&args(&["--full", "--part"])).is_err());
         assert!(options(&args(&["--nope"])).is_err());
     }
 }

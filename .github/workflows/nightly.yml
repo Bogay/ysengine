@@ -1,0 +1,38 @@
+# cargo xtask check --full every night, and when started by hand from the Actions tab, in
+# parallel jobs (full-check.yml). It also checks every game and app of
+# Bogay/gay-engine-examples against this engine (scripts/examples-check.ys).
+name: Full checks
+
+on:
+  schedule:
+    - cron: "0 18 * * *"   # 02:00 in Taipei
+  workflow_dispatch:
+    inputs:
+      crate_tests:
+        description: "also run each crate's tests on its own, as a release does"
+        type: boolean
+        default: false
+      examples_ref:
+        description: "The gay-engine-examples branch, tag or commit to check"
+        default: main
+
+# A second run by hand on the same branch stops the first one; it doesn't stop the nightly.
+concurrency:
+  group: full-checks-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  full:
+    permissions:
+      contents: read
+      actions: write  # full-check.yml deletes the caches its new one replaces
+    uses: ./.github/workflows/full-check.yml
+    with:
+      ref: ${{ github.sha }}
+      crate_tests: ${{ inputs.crate_tests || false }}
+      examples_ref: ${{ inputs.examples_ref || 'main' }}
+      # Only from main, so every branch's full run shares one cache.
+      save_cache: ${{ github.ref == 'refs/heads/main' }}

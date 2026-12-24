@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # scripts/ci-setup.sh [--full]: everything `cargo xtask check` needs on a GitHub runner
 # (Ubuntu), so that under CI (GAY_CI) no test or step is skipped for a missing
-# prerequisite. .github/workflows/ci.yml runs it; with --full (the nightly and
-# hand-started runs) also what only `check --full` uses. A skip CI can't avoid is listed,
+# prerequisite. .github/workflows/ci.yml runs it; with --full (full-check.yml: the nightly,
+# hand-started and release runs) also what only `check --full` uses. A skip CI can't avoid is listed,
 # with why, in scripts/ci-skips.txt.
 #
 #   always   the build's and tests' packages (ALSA, udev, nasm, lavapipe, Xvfb, xdotool,
@@ -57,7 +57,7 @@ if [ $full = 1 ]; then
   step "nightly with Miri, cargo-fuzz (fuzz and miri steps)"
   rustup toolchain install nightly --profile minimal --component miri
   cargo +nightly miri setup
-  # Kept in the cargo cache (ci.yml): installed only when missing.
+  # Kept in the cargo cache (full-check.yml): installed only when missing.
   cargo fuzz --version >/dev/null 2>&1 || cargo install cargo-fuzz --locked
   end
 

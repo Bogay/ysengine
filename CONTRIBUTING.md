@@ -83,6 +83,10 @@ cargo xtask check --full     # also each crate built alone, clippy, fuzzing and 
 `cargo xtask check` (`just check`; the code is in `crates/xtask`) prints one line per step and exits non-zero if any failed; logs go to
 `out/check/`. Steps that need something missing (node, Playwright) say `skip`. The
 full run takes about 12 minutes in a cloud container; run it before a merge.
+`--full --part NAME` runs only one part of it: `rust`, `fuzz`, `web`, `crates-1` or `crates-2`
+(several with commas). CI runs the parts side by side, a job each, and together they are the
+whole check: `crates/xtask/src/parts.rs` says which step is in which part, and a new step that
+isn't placed there runs with `web`.
 
 On CI nothing is skipped quietly. The workflows set `GAY_CI=1` and install every
 prerequisite (`scripts/ci-setup.sh`); under `GAY_CI` a test or step that misses one fails
@@ -176,11 +180,13 @@ which you start by hand, and **Release: publish** (`.github/workflows/release-pu
 which starts by itself when the release pull request is merged.
 
 1. Actions > Release: prepare > Run workflow, with `version: minor` (or `patch`, `major`,
-   `0.3.0`), runs `cargo xtask release` on `main`, pushes the `Release <version>` commit to
-   `release/v<version>` and opens the pull request `Release <version>`. `date` is the
+   `0.3.0`), runs `cargo xtask check --full --crate-tests` on `main` in five parallel jobs
+   (`.github/workflows/full-check.yml`) and `cargo xtask release --skip-checks` on the same
+   commit beside them. When all of it passed, it pushes the `Release <version>` commit to
+   `release/v<version>` and opens the pull request `Release <version>`; when anything failed,
+   it pushes nothing. `date` is the
    CHANGELOG's date when the release comes out on another day than today; `skip_checks` leaves
-   out `cargo xtask check --full` (about an hour on a GitHub runner; its logs are kept as the
-   `check-logs` artifact); `dry_run` only shows the plan.
+   out the check's jobs (each one's logs are kept as a `check-logs-<part>` artifact); `dry_run` only shows the plan.
    It then runs `gay bench` (`just perf`) on the release commit as a report only: a slower case
    doesn't stop the release. The run's summary page shows how long each `xtask release` and
    `xtask check` step took, slowest first, and the benchmark table. Locally, the step times are
@@ -284,9 +290,11 @@ send a pull request that only renames error types.
 - Say how you checked it: the `xtask check` result and what you looked at (a shot, a window, the
   browser).
 - The **Checks** workflow (`.github/workflows/ci.yml`) runs `cargo xtask check` on every pull
-  request and push to main, and `cargo xtask check --full` every night (and from Actions >
-  Checks > Run workflow). Its summary page has the step times; on a failure the logs are
-  kept as the `check-logs` artifact. The nightly and hand-started runs, and a pull request
+  request and push to main, and the **Full checks** workflow (`.github/workflows/nightly.yml`)
+  runs `cargo xtask check --full` every night in parallel jobs (and from Actions > Full checks >
+  Run workflow). Their summary pages have the step times; the logs are kept as the `check-logs`
+  artifact when Checks fails, and as `check-logs-<part>` from every full run. The nightly and
+  hand-started runs, and a pull request
   with the `examples` label, also check every game and app of
   [gay-engine-examples](https://github.com/Bogay/gay-engine-examples) against the change
   (`scripts/examples-check.ys`, `just examples-check`: `gay test`, `gay lint` and a headless
