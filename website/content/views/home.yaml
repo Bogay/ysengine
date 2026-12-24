@@ -36,6 +36,25 @@ extends layout:
             - 'Eaveline'
           - ': draw a line, and a row of houses grows along it.'
 
+    # The featured games: the most polished examples (main.ys, FEATURED).
+    - if featured:
+      - section.featured:
+        - h2: Featured games
+        - p.wide-lede: The examples that got the most polish. Each runs in the browser, and its code is on GitHub.
+        - ul.picks:
+          - each g in featured:
+            - li:
+              - a.pic(href="{{g.page}}"):
+                - img(src="{{g.shot}}" alt="" loading=lazy width=640 height=360):
+              - .body:
+                - h3:
+                  - a(href="{{g.page}}"): '{{g.title}}'
+                  - span.chip: '{{g.genre}}'
+                - p: '{{g.pitch}}'
+                - p.actions:
+                  - a.button.primary(href="{{g.page}}"): Play
+                  - a.button(href="{{g.code}}"): Code
+
     # The live demo: SAMPLE (main.ys) in the sketch (/repl/sketch.html), loaded
     # only on a click, since the editor is a few megabytes.
     - section.live:
@@ -66,7 +85,7 @@ extends layout:
     # The wall: the featured examples the build's gallery has (main.ys, FEATURED).
     - if wall:
       - section:
-        - h2: Made with it
+        - h2: More examples
         - p.wide-lede:
           - >-
             Each example was built to find what the engine was missing, and
