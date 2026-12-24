@@ -46,5 +46,6 @@ opened =: ed-con-edits(get-in(logged ["tools" "code"]) {"events" [{"id" "log-lis
   expect("and the one before" get(up2 "text") "S.n")
   expect("down goes forward" get(down "text") set-in)
   expect("the game's log lines are kept" map(\(get(_ "text")) logs) ["hello" "main.ys:4 - something"])
+  expect("the Log tab's rows show the lines, not their numbers" ed-log-items(logs) [{"id" 0 "label" "[2] hello"} {"id" 1 "label" "[3] main.ys:4 - something"}])
   expect("a line with a place opens there" [get(opened.0 "goto-after") map(\(get(_ "path")) filter(\(get(_ "fs")) opened.1))] [{"file" "main.ys" "line" 4} ["main.ys"]])
   )
