@@ -177,7 +177,8 @@ which starts by itself when the release pull request is merged.
 
 1. Actions > Release: prepare > Run workflow, with `version: minor` (or `patch`, `major`,
    `0.3.0`), runs `cargo xtask release` on `main`, pushes the `Release <version>` commit to
-   `release/v<version>` and opens the pull request `Release <version>`. `skip_checks` leaves
+   `release/v<version>` and opens the pull request `Release <version>`. `date` is the
+   CHANGELOG's date when the release comes out on another day than today; `skip_checks` leaves
    out `cargo xtask check --full` (about an hour on a GitHub runner; its logs are kept as the
    `check-logs` artifact); `dry_run` only shows the plan.
    It then runs `gay bench` (`just perf`) on the release commit as a report only: a slower case
