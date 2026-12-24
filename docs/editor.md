@@ -852,7 +852,10 @@ ground. Drag with the right or the middle button to turn the camera round the mo
 comes closer and goes away. `examples/games/outpost` is a level made with it: a hut, stairs and a
 deck, each from a list of the tool's [commands](#commands-for-agents-and-scripts) kept in its
 `tools/` folder. **Hide game**, in the model view's corner, gives the model the whole view,
-and **Show game** brings the game back.
+and **Show game** brings the game back. **Edges**, beside it, draws the outline of every face
+turned to the camera as a thin line, which tells the faces of a plain model apart; it is on until
+it is clicked off. The lines lie over the picture, so those of a solid behind another show through
+it.
 
 - **Draw** adds a shape. **Rect** and **Circle** take one drag, corner to corner or centre to
   edge; **Polygon** takes a click a corner, and a click on the first corner (or enter) closes it.
@@ -895,6 +898,11 @@ and **Show game** brings the game back.
   bakes it into the image, after which it no longer moves. **Refresh**, beside the materials'
   image, reads the game's images and sheets again after one is added or sliced; while the game
   has no sliced sheet the panel says so under the button.
+- Three **handles** stand on what is picked in **Face** or **Point**, a face, a point or a whole
+  solid: a red arrow along x, a green one along y and a blue one along z. A drag that starts on an
+  arrow's tip moves the pick along that axis alone, in the same steps as any drag, so a face can
+  slide sideways as well as push and pull. A face moved off its plane leaves its neighbours to be
+  split into triangles, as a moved point does. Edges are not picked yet.
 - **Whole** makes a pick in **Face** stand for its whole solid, outlined on every face. A drag
   then moves the solid level, or up and down with shift held, and the six move buttons nudge it;
   **Delete** takes the solid out of the model, **Turn** turns it a quarter round the upright line
@@ -954,6 +962,12 @@ and **Show game** brings the game back.
   material, which a game draws with `model-draw(model)` or as `mesh: <name>.<material>`. **New
   box** starts another model, and the list under it opens the models already in `models/`. A name
   the tool chose itself is never one a file there has.
+- **To scene**, beside a saved model in the list, puts it in the open scene: one entity at
+  `[0, 0, 0]` named after the model, with a look for each of its baked meshes (its materials'
+  images and colours, and its paint). The 3D tool ([Finding your way around](#finding-your-way-around)) then takes over with the entity picked,
+  to move, turn and size it with its gizmo, and the Entities list holds every model placed. The
+  entity shows the meshes as they were last saved, so save a changed model before placing it. A
+  game that only places models this way needs no `requires: [model]`.
 
 Undo and redo (ctrl+z, ctrl+shift+z, the toolbar's) take back its edits, 50 steps deep. Arcs
 come in a later version. A shape drawn on a face takes that face's material, one on the ground
