@@ -142,6 +142,7 @@ for files: many of them, YAML, text or [bytes](#binary-files), listed, read when
 | `{"fs" "save-as" "id" i "name" "board.png" "canvas" c}` | the same, for canvas `c` as a PNG |
 | `{"fs" "offer" "id" i "path" "user://exports/a.svg" ["name" n]}` | the same, for a file the game wrote |
 | `{"fs" "open-file" "id" i "accept" [".yaml"] "as" "yaml"}` | once the player chose: what a read answers, with `"name"`, or `{"cancelled" true}` |
+| `{"fs" "open-file" "id" i "accept" [".bin"] "as" "bytes"}` | once the player chose: `{"bytes" b64 "size" n "name" n}`, any file as it is (see [Binary files](#binary-files)) |
 | `{"fs" "open-file" "id" i "accept" [".png"] "as" "file"}` | once the player chose: `{"name" n "file" handle "size" bytes}`, a handle an http upload sends (see [http](http.md#uploading-files)) |
 
 A map read from YAML or JSON comes with its keys sorted, as `env.data` does.
