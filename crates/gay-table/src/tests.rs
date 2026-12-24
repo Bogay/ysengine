@@ -287,6 +287,18 @@ fn page_xy_and_csv_out() {
 }
 
 #[test]
+fn csv_out_numbers_read_back_the_same() {
+    // 1e300 in full is longer than a number may be, and came back as text.
+    let t = csv("n\n1\n1.0\n-0.0\n0.1\n1e15\n1e300\n5e-324\n-1.7976931348623157e308\n");
+    let out = table_csv_out(&[t.clone(), Value::Nil]).ok().unwrap();
+    assert_eq!(
+        out,
+        s("n\n1\n1.0\n-0.0\n0.1\n1000000000000000.0\n1e300\n5e-324\n-1.7976931348623157e308\n")
+    );
+    assert_eq!(pr_str(get(&csv(&display(&out)), "data")), pr_str(get(&t, "data")));
+}
+
+#[test]
 fn stats_of_a_number_column_edited_to_text() {
     // A game set a cell of a number column to text: no panic, no NaN.
     let t = csv("n\n1\n2\n");

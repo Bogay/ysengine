@@ -375,10 +375,10 @@ fn float_text(f: f64) -> String {
 }
 
 /// A value as CSV writes it: numbers in full (they read back the same).
+/// `{f:?}` gives `1.0`, not `1`, and `1e300`, which `parse_number` can read.
 fn csv_text(v: &Value) -> String {
     match v {
-        Value::Float(f) if f.fract() == 0.0 && f.abs() < 1e15 => format!("{f:.0}"),
-        Value::Float(f) => format!("{f}"),
+        Value::Float(f) => format!("{f:?}"),
         other => display(other),
     }
 }
