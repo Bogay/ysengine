@@ -58,6 +58,7 @@ $('live-run')?.addEventListener('click', async (e) => {
   let src = sketch;
   if (typeof CompressionStream === 'function') src += `#code=${await pack($('live-code').textContent)}`;
   if (narrow()) {
+    button.disabled = false; // for who comes back with the browser's Back
     location.href = src;
     return;
   }
