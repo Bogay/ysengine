@@ -130,13 +130,17 @@ defn ed-con-row(ui r lh ir):
   c =: second(row)
   =>: ui-label(ui first(row) (r.0 + 4) (r.1 + 4 + (i * lh)) {"font" "mono" "size" 12 "color" c})
 
+# The Log tab's rows for ui-list: a line's id is its place in the log, its
+# label the tick and the text (ui-list shows an item's own label; plain
+# numbers as items showed as 0, 1, 2).
+defn ed-log-item(i line): hash-map("id" i "label" ed-clip(str("[" get(line "tick") "] " get(line "text")) 120))
+defn ed-log-items(logs): vec(map-indexed(ed-log-item logs))
+
 # The Log tab: the game's log lines, newest last; enter or a double click on
 # one that names a place opens it.
 defn ed-log-panel(ui st r):
   logs =: get(st "logs" [])
-  items =: vec(range(count(logs)))
-  labels =: zipmap(items map(\(ed-clip(str("[" get(_ "tick") "] " get(_ "text")) 120)) logs))
-  ui =: ui-list(ui "log-list" vector(r.0 r.1 r.2 (r.3 - 64)) items [] {"labels" labels})
+  ui =: ui-list(ui "log-list" vector(r.0 r.1 r.2 (r.3 - 64)) ed-log-items(logs) [])
   y =: (r.1 + r.3) - 56
   ui =: ui-button(ui "log-clear" vector(r.0 y 70 24) "Clear" {"size" 12})
   note =: if(empty?(logs) LOG-EMPTY LOG-HINT)
