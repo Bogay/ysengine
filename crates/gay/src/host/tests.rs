@@ -177,3 +177,33 @@ fn a_remote_picture_is_drawn_in_its_viewport() {
     h.take_shot(&json!({"tick": 10}));
     assert_eq!(h.view.view.len(), 1);
 }
+
+/// A hosted game's answer asks for one frame, and a host whose games send
+/// nothing asks for none (the editor drew without pause while idle).
+#[cfg(unix)]
+#[test]
+fn a_hosted_game_asks_for_a_frame_only_with_news() {
+    let child = Command::new("sh")
+        .args(["-c", "read l; sleep 0.2; echo \"$l\"; sleep 30"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut hosts = Hosts::new(1);
+    let mut h = Host::new(PathBuf::from("."), false, json!({}));
+    h.proc = Some(Proc::new(child).unwrap());
+    hosts.games.insert("g".into(), h);
+    hosts.effect(&json!({"game": "state", "id": "g"}));
+    // Whatever opening it left to show is taken by the first look.
+    hosts.take_fresh();
+    assert!(!hosts.take_fresh(), "nothing came yet: no frame");
+    let t = Instant::now();
+    let mut fresh = false;
+    while !fresh && t.elapsed() < Duration::from_secs(5) {
+        std::thread::sleep(Duration::from_millis(5));
+        fresh = hosts.take_fresh();
+    }
+    assert!(fresh, "the answer asks for a frame");
+    // Idle after it: no more frames, however often the loop looks.
+    assert!((0..50).all(|_| !hosts.take_fresh()));
+}
