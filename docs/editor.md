@@ -898,6 +898,11 @@ it.
   bakes it into the image, after which it no longer moves. **Refresh**, beside the materials'
   image, reads the game's images and sheets again after one is added or sliced; while the game
   has no sliced sheet the panel says so under the button.
+- Three **handles** stand on what is picked in **Face** or **Point**, a face, a point or a whole
+  solid: a red arrow along x, a green one along y and a blue one along z. A drag that starts on an
+  arrow's tip moves the pick along that axis alone, in the same steps as any drag, so a face can
+  slide sideways as well as push and pull. A face moved off its plane leaves its neighbours to be
+  split into triangles, as a moved point does. Edges are not picked yet.
 - **Whole** makes a pick in **Face** stand for its whole solid, outlined on every face. A drag
   then moves the solid level, or up and down with shift held, and the six move buttons nudge it;
   **Delete** takes the solid out of the model, **Turn** turns it a quarter round the upright line

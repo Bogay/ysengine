@@ -190,7 +190,7 @@ defn ed-modeller-panel(ui s r):
   v =: mt-rect(s)
   ui =: ui-draw(ui hash-map("rect" v "color" "#14161f"))
   ui =: if(get(st "model") reduce(ui-draw ui mt-paint-canvases(st)) ui)
-  ui =: if(get(st "model") reduce(ui-draw ui concat(vector(mt-scene(st v)) mt-edge-lines(st v) mt-dots(st v) mt-outline(st v) mt-draw-lines(st v) mt-cut-lines(st v) mt-paint-lines(st v))) ui)
+  ui =: if(get(st "model") reduce(ui-draw ui concat(vector(mt-scene(st v)) mt-edge-lines(st v) mt-dots(st v) mt-outline(st v) mt-gizmo-lines(st v) mt-draw-lines(st v) mt-cut-lines(st v) mt-paint-lines(st v))) ui)
   ui =: ui-button(ui "mt-wide" mt-wide-rect(v) if(get(st "wide") "Show game" "Hide game"))
   ui =: ui-button(ui "mt-edges" mt-edges-rect(v) if(mt-edges?(st) "[Edges]" "Edges"))
   ui =: ui-panel(ui "mt-panel" r "Model")
@@ -291,6 +291,35 @@ defn mt-centre(st):
   pts =: when(pp mapv(\(get-in(st ["model" "solids" pp.0 "points" _])) pp.1))
   =>: when(seq(pts) v3-scale(reduce(v3-add pts) (1 / count(pts))))
 
+# ---- the handles ----
+# Three arrows stand on what is picked (a face, a point, a whole solid), one
+# along each axis: red x, green y, blue z. A drag that starts on an arrow's
+# tip moves the pick along that axis alone, in steps like any drag. They
+# keep their size on the screen (MT-GIZMO of the way to the camera long).
+MT-GIZMO =: 0.16
+MT-GIZMO-AXES =: vector(vector(vector(1 0 0) "#e53935") vector(vector(0 1 0) "#43a047") vector(vector(0 0 1) "#1e88e5"))
+MT-GIZMO-GRIP =: 10
+
+defn mt-gizmo?(st): boolean(get(st "sel") && contains?(set(["face" "point"]) get(st "mode" "face")))
+
+# The handles as [axis colour centre-on-screen tip-on-screen], for those that show.
+defn mt-gizmo-arms(st r):
+  cam =: mt-cam(st)
+  c =: when(mt-gizmo?(st) mt-centre(st))
+  q =: when(c cam3-project(cam c r.2 r.3))
+  len =: when(c (MT-GIZMO * v3-len(v3-sub(cam3-pos(cam) c))))
+  arm =: fn([a] (let [t (cam3-project cam (v3-add c (v3-scale (first a) len)) r.2 r.3)] (when (and t (> (clojure::math/hypot (- (t 0) (q 0)) (- (t 1) (q 1))) 12)) (vector (first a) (second a) q t))))
+  =>: if(q vec(keep(arm MT-GIZMO-AXES)) vector())
+
+defn mt-gizmo-lines(st r):
+  draw =: fn([g] (let [q (nth g 2) t (nth g 3)] (vector (hash-map "polyline" (vector (+ (r 0) (q 0)) (+ (r 1) (q 1)) (+ (r 0) (t 0)) (+ (r 1) (t 1))) "color" (second g) "width" 3) (hash-map "circle" (vector (+ (r 0) (t 0)) (+ (r 1) (t 1)) 6) "color" (second g)))))
+  =>: vec(mapcat(draw mt-gizmo-arms(st r)))
+
+# The axis of the handle whose tip the mouse is on, or nil.
+defn mt-gizmo-hit(st r m):
+  near =: fn([g] (let [t (nth g 3)] (<= (clojure::math/hypot (- (- (m 0) (r 0)) (t 0)) (- (- (m 1) (r 1)) (t 1))) MT-GIZMO-GRIP)))
+  =>: first(first(filter(near mt-gizmo-arms(st r))))
+
 # The line a drag keeps the pick on: a face moves along its normal (push and
 # pull), a point up and down with shift held; nil for a point without shift,
 # which moves level.
@@ -345,8 +374,8 @@ defn ed-modeller-view-input(s ui r in):
   v =: mt-rect(s)
   mouse =: get(in "mouse" {})
   m =: vector(get(mouse "x" 0) get(mouse "y" 0))
-  # The Hide game button is no part of the view it lies on.
-  over =: v && mt-in?(v m) && not(mt-in?(mt-wide-rect(v) m)) && ed-in-view?(ui v m)
+  # The Hide game and Edges buttons are no part of the view they lie on.
+  over =: v && mt-in?(v m) && not(mt-in?(mt-wide-rect(v) m)) && not(mt-in?(mt-edges-rect(v) m)) && ed-in-view?(ui v m)
   turning =: get-in(in ["keys" "mouse-right"]) || get-in(in ["keys" "mouse-middle"])
   wheel =: get(mouse "wheel" 0)
   cond:
@@ -372,10 +401,11 @@ defn ed-modeller-view-input(s ui r in):
     (get(st "mode") == "cut"): vector(mt-set(s mt-cut-input(st v m in over)) [])
     (get(st "mode") == "paint"): vector(mt-set(s mt-paint-input(st v m in over)) [])
     (over && get(mouse "pressed")):
-      sel =: mt-pick(st v m)
+      grip =: mt-gizmo-hit(st v m)
+      sel =: if(grip get(st "sel") mt-pick(st v m))
       picked =: assoc(st "sel" sel)
       at =: when(sel mt-centre(picked))
-      d =: when(at hash-map("from" get(st "model") "at" at "axis" mt-drag-axis(picked get-in(in ["keys" "shift"]))))
+      d =: when(at hash-map("from" get(st "model") "at" at "axis" (grip || mt-drag-axis(picked get-in(in ["keys" "shift"])))))
       =>: vector(mt-set(s if(d assoc(picked "drag" assoc(d "start" mt-drag-at(picked v m d))) picked)) [])
     else: vector(s [])
 
