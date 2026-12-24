@@ -1,0 +1,86 @@
+!ys-0
+
+# ---- modeller: turn and size handles ----
+# The three handles (60-modeller.ys) move the pick; the buttons in the
+# view's corner make them turn it or size it instead (state "gizmo": "move",
+# "turn" or "size"). A drag from a handle's tip then
+#   turn: turns the pick round that axis through its middle, by the angle
+#     the mouse goes round the middle on the screen, in steps of 15 degrees;
+#   size: stretches the pick along that axis about its middle, the tip's
+#     travel added to half its length, in the steps of any drag.
+# While the button is down the drag keeps the state it began from ("base")
+# and works the edit out from it again on every move, so the whole drag is
+# one undo step, and a whole solid's paint goes along as with Turn and Scale.
+
+MT-GIZMOS =: vector(vector("move" "Move") vector("turn" "Turn") vector("size" "Size"))
+MT-TURN-STEP =: 15
+
+defn mt-gizmo-rect(v i): vector((((v.0 + v.2) - 362) + (i * 58)) (v.1 + 8) 52 26)
+
+# Every button that lies on the model view: a press on one is not a press on the model.
+defn mt-corner-rects(v): vec(concat(vector(mt-wide-rect(v) mt-edges-rect(v)) map(\(mt-gizmo-rect(v _)) range(3))))
+
+defn mt-gizmo-buttons(ui st v):
+  cur =: get(st "gizmo" "move")
+  label =: \(if((first(_) == cur) str("[" second(_) "]") second(_)))
+  =>: reduce(\(ui-button(_1 str("mt-gizmo-" first(nth(MT-GIZMOS _2))) mt-gizmo-rect(v _2) label(nth(MT-GIZMOS _2)))) ui range(3))
+
+# What the three buttons did: the state, or nil.
+defn mt-gizmo-edits(st ui):
+  k =: first(filter(\(ui-clicked?(ui str("mt-gizmo-" first(_)))) MT-GIZMOS))
+  =>: when(k assoc(st "gizmo" first(k)))
+
+# A handle's tip: a dot to move, a ring to turn, a square to size.
+defn mt-gizmo-tip(kind x y color):
+  cond:
+    (kind == "turn"): hash-map("circle" vector(x y 7) "fill" false "line" 3 "color" color)
+    (kind == "size"): hash-map("rect" vector((x - 6) (y - 6) 12 12) "color" color)
+    else: hash-map("circle" vector(x y 6) "color" color)
+
+# The angle of the mouse round the pick's middle on the screen, in degrees.
+defn mt-gizmo-angle(st r m at):
+  q =: cam3-project(mt-cam(st) at r.2 r.3)
+  =>: when(q ((clojure::math/atan2(((m.1 - r.1) - q.1) ((m.0 - r.0) - q.0)) * 180.0) / clojure::math/PI))
+
+defn mt-gizmo-start(st r m axis kind):
+  at =: mt-centre(st)
+  start =: if((kind == "turn") mt-gizmo-angle(st r m at) mt-along(st r m at axis))
+  =>: if(some?(start) assoc(st "drag" hash-map("kind" kind "axis" axis "at" at "start" start "base" st)) st)
+
+# The pick turned by degrees round axis through `at`: a whole solid with
+# its paint, anything else as points, the faces round them mended.
+defn mt-turn-pick(st axis degrees at):
+  pp =: mt-picked-points(st)
+  model =: get(st "model")
+  angle =: (degrees * clojure::math/PI) / 180.0
+  cond:
+    nil?(pp): st
+    mt-whole?(st): mt-solid-turn(st pp.0 axis degrees at)
+    else: mt-edit(st model-mend(reduce(\(update-in(_1 ["solids" pp.0 "points" _2] fn([p] mt-turned-about(p at axis angle)))) model pp.1)) nil)
+
+# How far the pick reaches from `at` along axis.
+defn mt-gizmo-reach(st at axis):
+  pp =: mt-picked-points(st)
+  =>: apply(max 0 map(\(abs(v3-dot(v3-sub(get-in(st ["model" "solids" pp.0 "points" _]) at) axis))) pp.1))
+
+defn mt-gizmo-drag(st r m):
+  d =: get(st "drag")
+  base =: get(d "base")
+  axis =: get(d "axis")
+  at =: get(d "at")
+  if (get(d "kind") == "turn"):
+    then:
+      now =: mt-gizmo-angle(base r m at)
+      # Seen from the axis's tip a turn goes anticlockwise; the screen's y runs down.
+      side =: if((v3-dot(axis cam3-forward(mt-cam(base))) < 0) -1 1)
+      raw =: when(now (side * (now - get(d "start"))))
+      wrapped =: when(raw (raw - (360 * clojure::math/round((raw / 360.0)))))
+      deg =: if(wrapped (MT-TURN-STEP * clojure::math/round((wrapped / MT-TURN-STEP))) 0)
+      =>: assoc(if(zero?(deg) base mt-turn-pick(base axis deg at)) "drag" d)
+    else:
+      now =: mt-along(base r m at axis)
+      reach =: mt-gizmo-reach(base at axis)
+      by =: if(some?(now) mt-snap((now - get(d "start"))) 0)
+      f =: if((reach > 0.000001) max(0.05 ((reach + by) / reach)) 1)
+      factor =: mapv(\(if((abs(nth(axis _)) > 0.5) f 1)) range(3))
+      =>: assoc(if((f == 1) base mt-scale(base factor at)) "drag" d)
