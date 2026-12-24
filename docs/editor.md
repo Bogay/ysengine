@@ -957,6 +957,12 @@ it.
   material, which a game draws with `model-draw(model)` or as `mesh: <name>.<material>`. **New
   box** starts another model, and the list under it opens the models already in `models/`. A name
   the tool chose itself is never one a file there has.
+- **To scene**, beside a saved model in the list, puts it in the open scene: one entity at
+  `[0, 0, 0]` named after the model, with a look for each of its baked meshes (its materials'
+  images and colours, and its paint). The 3D tool ([Finding your way around](#finding-your-way-around)) then takes over with the entity picked,
+  to move, turn and size it with its gizmo, and the Entities list holds every model placed. The
+  entity shows the meshes as they were last saved, so save a changed model before placing it. A
+  game that only places models this way needs no `requires: [model]`.
 
 Undo and redo (ctrl+z, ctrl+shift+z, the toolbar's) take back its edits, 50 steps deep. Arcs
 come in a later version. A shape drawn on a face takes that face's material, one on the ground

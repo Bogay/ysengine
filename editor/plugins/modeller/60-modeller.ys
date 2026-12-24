@@ -250,7 +250,8 @@ defn mt-panel-fields(ui st b):
   y =: mp.1 + 10
   names =: get(st "names" [])
   ui =: ui-label(ui if(seq(names) "In models/ (click to open)" "No models in models/ yet") x y {"color" "dim"})
-  =>: reduce(\(ui-button(_1 str("mt-open:" nth(names _2)) vector(x ((y + 28) + (_2 * 32)) w 28) nth(names _2))) ui range(count(names)))
+  ui =: reduce(\(ui-button(_1 str("mt-open:" nth(names _2)) vector(x ((y + 28) + (_2 * 32)) (w - 86) 28) nth(names _2))) ui range(count(names)))
+  =>: reduce(\(ui-button(_1 str("mt-place:" nth(names _2)) vector(((x + w) - 80) ((y + 28) + (_2 * 32)) 80 28) "To scene")) ui range(count(names)))
 
 # ---- the mouse in the model's view ----
 
@@ -419,6 +420,7 @@ defn ed-modeller-edits(s ui in lay):
   st =: if(fs-error(in "mt-paint") merge(dissoc(st "psaving") hash-map("msg" str("paint not saved - " fs-error(in "mt-paint")))) st)
   brush =: mt-paint-edits(st ui)
   open =: first(filter(\(ui-clicked?(ui str("mt-open:" _))) get(st "names" [])))
+  place =: first(filter(\(ui-clicked?(ui str("mt-place:" _))) get(st "names" [])))
   opened =: fs-data(in "mt-open")
   read =: fs-answer(in "mt-open") && not(fs-error(in "mt-open"))
   shape =: first(filter(\(ui-clicked?(ui str("mt-shape-" first(_)))) MT-SHAPES))
@@ -437,6 +439,8 @@ defn ed-modeller-edits(s ui in lay):
     ui-clicked?(ui "mt-new")
       vector(merge(mt-paint-forget(mt-edit(st mt-new(mt-free-name(st)) nil) nil nil) hash-map("name" mt-free-name(st) "auto" true "sel" nil "msg" nil)) [])
     open vector(assoc(st "opening" open) vector(model-read("mt-open" open)))
+    (place && nil?(ed-doc(s))) vector(assoc(st "msg" "open a scene first") [])
+    place vector(assoc(st "placing" place) vector(model-read("mt-place" place)))
     (read && get(st "opening") && model-data-problem(opened))
       vector(merge(dissoc(st "opening") hash-map("msg" str("not opened - " model-data-problem(opened)))) [])
     (read && get(st "opening"))
@@ -460,7 +464,25 @@ defn ed-modeller-edits(s ui in lay):
     ui-clicked?(ui "mt-double") vector(mt-double(st) [])
     true vector(st []))
   made =: mt-remake(r.0)
-  =>: vector(mt-set(s mt-paint-fresh(made.0)) vec(concat(atl.1 r.1 made.1)))
+  =>: vector(mt-placed(mt-set(s mt-paint-fresh(made.0)) in) vec(concat(atl.1 r.1 made.1)))
+
+# To scene: a saved model stands in the open scene as one entity, with a
+# look for each of its baked meshes (model-draw's commands are looks as they
+# are: mesh, image, colour), and the 3D tool takes over with it picked, to
+# move it. The model's file was asked for when the button was clicked.
+defn mt-placed(s in):
+  st =: mt-state(s)
+  name =: get(st "placing")
+  data =: fs-data(in "mt-place")
+  bad =: fs-error(in "mt-place") || model-data-problem(data)
+  cond:
+    (nil?(name) || not(fs-answer(in "mt-place"))): s
+    bad: mt-set(s merge(dissoc(st "placing") hash-map("msg" str("not added - " bad))))
+    else:
+      e =: hash-map("id" name "pos" vector(0 0 0) "look" vec(model-draw(assoc(data "name" name))))
+      res =: ed-add(s.scene ed-doc(s) e)
+      s =: mt-set(s merge(dissoc(st "placing") hash-map("msg" str("added " res.1 " to the scene"))))
+      =>: ed-pick-tool-name(assoc(ed-edit(s res.0 str("Add " res.1) nil) "sel" res.1) "3d")
 
 # The pick, when the model still has that face or point.
 defn mt-kept-sel(model sel):
