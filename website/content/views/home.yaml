@@ -44,7 +44,7 @@ extends layout:
         - ul.picks:
           - each g in featured:
             - li:
-              - a.pic(href="{{g.page}}"):
+              - a.pic(href="{{g.page}}" tabindex=-1 aria-hidden=true):
                 - img(src="{{g.shot}}" alt="" loading=lazy width=640 height=360):
               - .body:
                 - h3:
