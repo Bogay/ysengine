@@ -129,6 +129,14 @@ impl Host for Linked {
     }
 }
 
+impl Drop for Linked {
+    /// Say goodbye here, not when the last `Arc` goes: [`keep_alive`]'s thread may hold one for its
+    /// `poll`, and the process would end before that thread had told the game.
+    fn drop(&mut self) {
+        self.far().client.end();
+    }
+}
+
 /// The address for a game on this machine, the last one.
 fn own_url(client: &Client) -> String {
     client.status()["urls"].as_array().and_then(|u| u.last()).and_then(Value::as_str).unwrap_or("").to_string()
@@ -409,4 +417,33 @@ fn png_size(b64: &str) -> Option<(u32, u32)> {
     let head = base64::engine::general_purpose::STANDARD.decode(b64.get(..32)?).ok()?;
     let n = |at: usize| head.get(at..at + 4).and_then(|b| b.try_into().ok()).map(u32::from_be_bytes);
     Some((n(16)?, n(20)?))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::remote::Remote;
+
+    /// The process ends right after the session, so the game has to hear of it before the drop
+    /// returns, also while another thread (`keep_alive`'s, in a `poll`) still holds the client.
+    #[test]
+    fn the_games_page_hears_that_the_session_ended() {
+        let here = Processes { program: "gay".into(), args: vec![], live: true, dir: std::env::temp_dir(), what: "game", patience: PATIENCE };
+        let linked = Linked::new(here, Place::Window, 0, None).unwrap();
+        let far = linked.far.clone();
+        let mut game = Remote::connect(&own_url(&linked.far().client)).unwrap();
+        let since = Instant::now();
+        while linked.far().client.linked().is_none() {
+            assert!(since.elapsed() < Duration::from_secs(20), "no link");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        drop(linked);
+        let (since, mut heard) = (Instant::now(), Vec::new());
+        while !game.over() && since.elapsed() < Duration::from_secs(5) {
+            heard.extend(game.poll());
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert!(game.over(), "{heard:?}");
+        drop(far);
+    }
 }

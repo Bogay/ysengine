@@ -127,6 +127,12 @@ impl Remote {
         self.linked.then_some(self.link)
     }
 
+    /// Did the editor say that it is done (`close`)?
+    #[cfg(test)]
+    pub(crate) fn over(&self) -> bool {
+        self.over.load(Ordering::Relaxed)
+    }
+
     pub(crate) fn held(&self) -> bool {
         self.held
     }
