@@ -122,6 +122,10 @@ try {
     p.on('pageerror', (e) => said.push(`pageerror: ${e.message}`));
     await p.goto(base + page);
     await p.waitForFunction(() => window.game?.hasState || window.game?.error, null, { timeout: 120000 });
+    // Every check runs the updates itself. A page left running would queue
+    // frames faster than a software GPU draws them (nothing paces frames
+    // drawn offscreen), and the other page's takePixels would wait for them.
+    await p.evaluate(() => { window.game.running = false; });
     return { p, said };
   };
   for (const game of GAMES) {

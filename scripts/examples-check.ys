@@ -18,6 +18,8 @@
 # - a gay-server app (app.yaml): `gay-server lint` and, when it has test/,
 #   `gay-server test --db` (a missing `static:` folder, made by a tool and
 #   not in git, is made empty first);
+# - a folder in LAID-OVER is not a game alone: its tool lays it over a copy
+#   of another game, so the copy is what is checked here too;
 # - a folder with native/build-engine.sh (Gaugeloft) is skipped: it runs on
 #   an engine with its own native plugin compiled in.
 #
@@ -43,6 +45,10 @@ FLAGS =::
   --out: out
   --ticks: ticks
   --timeout: timeout
+
+# Folders that run laid over a copy of a game, and that game.
+LAID-OVER =::
+  skerrywind-trailer: skerrywind
 
 PREFIX =: 'examples-check: '
 SKIPPED =: ' | skipped: '
@@ -131,6 +137,23 @@ defn make-static(folder):
       name =: clojure::string/replace(clojure::string/trim(first(clojure::string/split(subs(line 7) /#/))) /['"]/ '')
       ask: make-dir("$folder/$name")
 
+# The folder to check for the examples' folder: itself, or for one in
+# LAID-OVER a fresh copy of its game with the folder over it. The game's tests
+# stay out of the copy: they test the game's own main.ys.
+defn whole-game(ex name o):
+  base =: get(LAID-OVER name)
+  copy =: str(o.out '/laid-over/' name)
+  asks:
+    if base:
+      then:
+        ask: make-dir(copy)
+        ask: run(["cp" "-r" "$ex/$base/." copy])
+        ask: remove-tree("$copy/tests")
+        ask: run(["cp" "-r" "$ex/$name/." copy])
+        =>: copy
+      else:
+        =>: "$ex/$name"
+
 # The checks for one folder: a list of [name cmd], and its kind.
 defn checks(folder o):
   asks:
@@ -176,8 +199,8 @@ defn skip-folder(name):
     =>: hash-map('row' str('| ' name SKIPPED why ' | | | |') 'failed' [])
 
 defn run-checks(ex name o):
-  folder =: "$ex/$name"
   asks:
+    folder =: whole-game(ex name o)
     plan =: checks(folder o)
     if plan:
       run-plan(ex name o plan)

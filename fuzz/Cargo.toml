@@ -30,8 +30,13 @@ gay-fuzz-cases = { path = "../crates/fuzz-cases" }
 [patch.crates-io]
 rav1d = { git = "https://github.com/memorysafety/rav1d", rev = "1cdd04065421c51acf1900a5fbb03dcd4da344ed" }
 
+# `cargo fuzz` turns debug assertions on through RUSTFLAGS, where wasmi's build
+# script can't see them. It then picks its tail-call dispatch, which LLVM doesn't
+# turn into jumps in such a build, and a loop in a module overflows the stack
+# (regressions/wasm-module/). Set here too, wasmi picks its portable dispatch.
 [profile.release]
 debug = 1
+debug-assertions = true
 
 # One target per InputKind, named as InputKind::name (crates/fuzz-cases/tests/cases.rs checks).
 
