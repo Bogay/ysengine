@@ -127,7 +127,8 @@ solids: [...]
   gets half the density, and half again, until it fits.
 - The paint mesh, `<model>.paint`, is the model's faces again, lifted 0.004 units off the surface,
   each corner pointing at its place in the image. A corner moves once for all the faces that meet
-  there, so painted faces still join along their edges. `model-make`, `model-bake` and `model-draw` take
+  there, so painted faces still join along their edges. On a sheet with two sides, where the
+  faces look away from each other, each face lifts its corners alone. `model-make`, `model-bake` and `model-draw` take
   it along: `model-bake` writes `assets/<model>.paint.obj`, and `model-draw` draws it last with the
   image `<model>.paint` (or the one `paint` names under `image`).
 - A double face has the same paint on both sides.

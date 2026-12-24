@@ -150,6 +150,21 @@ pm =: assoc(m "paint" {"density" 32})
 lay =: model-paint-layout(pm)
 top-island =: model-paint-island(lay 0 4)
 pmesh =: model-paint-mesh(pm)
+# The least that any corner of a solid's paint is off its own face, in lifts.
+defn least-lift(solid):
+  mesh =: model-paint-mesh(assoc(model-add(model-new("thin") solid) "paint" {"density" 32}))
+  ps =: vec(partition(3 get(mesh "positions")))
+  faces =: get(solid "faces")
+  gap =:
+    fn([a b c]):
+      u =: v3-sub(nth(ps b) nth(ps a))
+      n =: v3-norm(v3-cross(u v3-sub(nth(ps c) nth(ps a))))
+      f =: first(sort-by(\(0 - v3-dot(n _.0)) map(\(vector(model-face-normal(solid _) nth(get(solid "points") first(get(_ "loop"))))) faces)))
+      =>: apply(min map(\(v3-dot(f.0 v3-sub(nth(ps _) f.1)) / 0.004) [a b c]))
+  =>: apply(min map(gap partition(3 get(mesh "indices"))))
+# A ramp 4 long and 1 high, whose edge is thin, and a sheet with two sides.
+thin-ramp =: hash-map("points" [[0 0 0] [4 0 0] [0 1 0] [0 0 2] [4 0 2] [0 1 2]] "faces" mapv(\(hash-map("loop" _ "material" "brick")) [[0 1 4 3] [1 2 5 4] [0 3 5 2] [0 2 1] [3 4 5]]))
+two-sided =: hash-map("points" [[0 0 0] [1 0 0] [1 0 1] [0 0 1]] "faces" mapv(\(hash-map("loop" _ "material" "brick")) [[0 1 2 3] [3 2 1 0]]))
 defn apart?(a b):
   r =: get(a "rect")
   q =: get(b "rect")
@@ -284,6 +299,7 @@ tint-over =: model-draw(tint {"color" "#00ff00"})
   expect("a corner of the top is a corner of its island" let([r get(top-island "rect") q model-paint-at(lay top-island [0 1 0])] vector(contains?(set(vector(r.0 (r.0 + r.2))) clojure::math/round(q.0)) contains?(set(vector(r.1 (r.1 + r.3))) clojure::math/round(q.1)))) [true true])
   expect("the paint mesh has every face, lifted" vector(quot(count(get(pmesh "indices")) 3) apply(max map(second partition(3 get(pmesh "positions"))))) [12 1.004])
   expect("faces that share a corner still meet there, so no edge shows the surface" count(distinct(partition(3 get(pmesh "positions")))) 8)
+  expect("the paint is above every face, also at a thin edge and on a sheet with two sides" mapv(\(least-lift(_) > 0.19) vector(box thin-ramp two-sided)) [true true true])
   expect("its uvs stay on the image" every?(\((_ >= 0) && (_ <= 1)) get(pmesh "uvs")) true)
   expect("a model with paint bakes and draws one mesh more" vector(mapv(\(get(_ "path")) model-bake("b" pm)) last(model-draw(pm)) count(model-make(pm))) [["assets/room.brick.obj" "assets/room.paint.obj"] {"mesh" "room.paint" "texture" "room.paint" "cull" "back"} 2])
   expect("a hall too large for 4096 gets a lower density" vector(get(model-paint-layout(big) "size") get(model-paint-layout(big) "density")) [4096 16.0])
