@@ -109,6 +109,10 @@ MT-MAT-COLORS =: vector("#c62828" "#ef6c00" "#f9a825" "#2e7d32" "#1565c0" "#6d4c
 # How wide the picker's swatch is at the start of a row of colours.
 MT-ANY-W =: 44
 
+# What a picker holds as "#rrggbb": its field takes eight digits too, and a model's
+# colours have no alpha.
+defn mt-picked(ui id other): subs(ui-value(ui id other) 0 7)
+
 defn mt-mat-colors(ui spec x y w):
   cw =: ((w - MT-ANY-W - 6) - (8 * 6)) / 9
   cur =: get(spec "color")
@@ -173,7 +177,7 @@ defn mt-mat-edits(st ui):
     some?(color): mt-mat-set(st "color" nth(MT-MAT-COLORS color))
     ui-clicked?(ui "mt-mat-c-none"): mt-mat-set(st "color" nil)
     # A drag in the picker is one undo step.
-    ui-changed?(ui "mt-mat-c-any"): mt-mat-set(st "color" ui-value(ui "mt-mat-c-any" "#ffffff") "mat-color")
+    ui-changed?(ui "mt-mat-c-any"): mt-mat-set(st "color" mt-picked(ui "mt-mat-c-any" "#ffffff") "mat-color")
     # Another material starts another undo step.
     row: merge(st hash-map("mat" row "edit-key" nil "mat-typed" nil))
     ui-clicked?(ui "mt-mat-add"): mt-mat-add(st)

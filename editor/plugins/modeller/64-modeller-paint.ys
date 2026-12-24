@@ -287,7 +287,7 @@ defn mt-paint-edits(st ui):
   z =: first(filter(\(ui-clicked?(ui str("mt-ps-" _))) range(5)))
   cond:
     some?(c): merge(st hash-map("pcolor" nth(MT-PAINT-COLORS c) "perase" false "pstamp" false))
-    ui-changed?(ui "mt-pc-any"): merge(st hash-map("pcolor" ui-value(ui "mt-pc-any" mt-paint-color(st)) "perase" false "pstamp" false))
+    ui-changed?(ui "mt-pc-any"): merge(st hash-map("pcolor" mt-picked(ui "mt-pc-any" mt-paint-color(st)) "perase" false "pstamp" false))
     (some?(z) && get(st "pstamp")): assoc(st "swidth" z)
     some?(z): assoc(st "psize" nth(MT-PAINT-SIZES z))
     ui-clicked?(ui "mt-perase"): merge(st hash-map("perase" not(get(st "perase")) "pstamp" false))

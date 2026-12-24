@@ -321,7 +321,8 @@ defn ed-modeller-view-input(s ui r in):
   v =: mt-rect(s)
   mouse =: get(in "mouse" {})
   m =: vector(get(mouse "x" 0) get(mouse "y" 0))
-  over =: v && mt-in?(v m) && ed-in-view?(ui v m)
+  # The Hide game button is no part of the view it lies on.
+  over =: v && mt-in?(v m) && not(mt-in?(mt-wide-rect(v) m)) && ed-in-view?(ui v m)
   turning =: get-in(in ["keys" "mouse-right"]) || get-in(in ["keys" "mouse-middle"])
   wheel =: get(mouse "wheel" 0)
   cond:
