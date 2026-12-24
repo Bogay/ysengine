@@ -11,7 +11,7 @@
 #            browser packages (scripts/build-web.sh engine physics), Playwright with
 #            Chromium, wrangler (the gay-server apps as Workers)
 #   --full        nightly with Miri and cargo-fuzz, and Kani
-#   --build-only  only the packages and Rust (a release run that skips the checks)
+#   --build-only  only the packages and Rust (the job that makes the release commit)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
