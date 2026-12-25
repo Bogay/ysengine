@@ -89,6 +89,12 @@ runs a 30-per-second game every other time. Your game must be real time for this
 (tick rate 0) has `dt` 0, so its hosted games move only by `host-step`; switch to real time while
 playing with a `{"tick-rate" 60}` effect.
 
+A hosted game that is turn-based itself updates once when it starts to play, then when its input has
+an event (a key, a click, a message, an answer), and when it asked with `update-again` or `wake-in`,
+as it does in a window. Its `wake-in` counts your game's time (`dt`), as its ticks do, so a
+recording of your game wakes it at the same updates; under a turn-based host only `update-again`
+wakes it.
+
 ### Movies
 
 `host-movie` renders what the game played since it was opened or restarted (back to the tick a
@@ -187,11 +193,13 @@ own requests. While your game runs live (`gay run`), its `http` requests
 go out, its `source` calls run and its `notify` effects show, within its
 sandbox (see below) and its own config's `http` hosts. Their answers come
 in a later input, as when it runs by itself: `input.http`, `input.sources`,
-`input.notify`.
+`input.notify`. Its `fs` and `load` requests are answered the same way, by its own process and its
+own rules, and come in `input.fs` and `input.load`; a watched folder's changes (`fs` `watch`) don't
+reach a hosted game yet. In the browser a hosted game's `fs` and `load` requests are not answered.
 
 On their way they pass through your game: each one is in your next input
 as `input.games.<id>.answers` (`{"http" {...} "sources" {...} "notify"
-{...}}`), and the hosted game gets it in its update after that. A
+{...} "fs" {...} "load" {...}}`), and the hosted game gets it in its update after that. A
 recording of your game keeps them there, so a replay, `shot` or `test`
 gives the hosted game the same answers at the same update and sends
 nothing. Under `gay edit` hosted games send nothing.

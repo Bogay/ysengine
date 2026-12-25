@@ -1517,7 +1517,7 @@ export class Game {
     }
     // A hosted game can't retitle, save to, quit or fullscreen its host's
     // page, or change its clipboard or cursor. Its host's renderer makes its meshes.
-    if (this.headless) return hostMeshEffect(this, fx);
+    if (this.headless) { if ('update-again' in fx || 'wake-in' in fx) this.schedule(fx); return hostMeshEffect(this, fx); }
     if ('mesh-make' in fx || 'mesh-free' in fx) this.renderer?.meshEffect(JSON.stringify(fx));
     if (typeof fx['image-drop'] === 'string') this.renderer?.dropImage(fx['image-drop']);
     if ('title' in fx) document.title = fx.title;
@@ -1551,8 +1551,11 @@ export class Game {
     if ('update-again' in fx && fx['update-again'] !== false) this.again = true;
     if ('wake-in' in fx) {
       const v = fx['wake-in'];
-      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) this.wakeAt = performance.now() + Math.min(v, MAX_WAKE_IN) * 1000;
-      else if (v == null || v === false) this.wakeAt = null;
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+        const secs = Math.min(v, MAX_WAKE_IN);
+        // A hosted game's is counted down by its host's time (web/host.js advance).
+        if (this.headless) this.wakeIn = secs; else this.wakeAt = performance.now() + secs * 1000;
+      } else if (v == null || v === false) this.wakeAt = this.wakeIn = null;
       else this.log(`wake-in wants seconds (0 or more), or null to cancel, not ${JSON.stringify(v)}`);
     }
   }

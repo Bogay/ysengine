@@ -697,7 +697,16 @@ export class Hosts {
       }
       const inputs = [];
       if (rate === 0) {
-        if (hasEdge(first) || h.sceneEdit || g.picks.length || h.inbox.length) inputs.push(first);
+        // Turn-based: an event, its first update, or a wake it asked for
+        // (update-again at once, wake-in counted in the host's dt, as
+        // crates/gay/src/host/wake.rs does).
+        if (g.wakeIn != null) g.wakeIn -= dt;
+        const timer = g.wakeIn != null && g.wakeIn <= 1e-9;
+        if (timer) g.wakeIn = null;
+        if (g.again || timer || g.tick === 0 || hasEdge(first) || h.sceneEdit || g.picks.length || h.inbox.length) {
+          g.again = false;
+          inputs.push(first);
+        }
       } else {
         const hdt = 1 / rate;
         h.acc += dt;
