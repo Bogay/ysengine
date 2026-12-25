@@ -11,7 +11,7 @@
 # the note the export copies there from public/repl/). It deploys the multiplayer relay (examples/server/relay, built
 # by gay-server as its own Worker, gay-relay) and writes its wss:// address into the site's /servers.json, where the
 # galleries find it for games with `online: relay`, deploys the example server apps
-# (cloud-saves and the examples' gloamwell-hall, quillmoot-server and fernreach-post,
+# (cloud-saves and the examples' gloamwell-hall, quillmoot-server, fernreach-post and eaveline-post,
 # each its own Worker, by scripts/website-servers.sh) and adds their addresses to
 # /servers.json, where the galleries pass them to games as ?server.NAME=URL, and runs `wrangler deploy`
 # with website/wrangler.toml, which puts that folder on Cloudflare as static
@@ -72,7 +72,7 @@ on:
         type: boolean
         default: true
       servers:
-        description: "Deploy the example server apps (cloud-saves, the /servers/ demos, gloamwell-hall, quillmoot-server, fernreach-post) as Workers and point the galleries' games at them"
+        description: "Deploy the example server apps (cloud-saves, the /servers/ demos, gloamwell-hall, quillmoot-server, fernreach-post, eaveline-post) as Workers and point the galleries' games at them"
         type: boolean
         default: true
       dry_run:
@@ -454,7 +454,7 @@ jobs:
         run: |
           rustup target add wasm32-unknown-unknown
           apps="cloud-saves=examples/server/cloud-saves live-board=examples/server/live-board htmx-todo=examples/server/htmx-todo leaderboard=examples/server/server-leaderboard github-sign-in=examples/server/github-sign-in"
-          for a in gloamwell-hall quillmoot-server fernreach-post; do
+          for a in gloamwell-hall quillmoot-server fernreach-post eaveline-post; do
             if [ -n "${EX:-}" ] && [ -d "$EX/$a" ]; then apps="$apps $a=$EX/$a"; fi
           done
           scripts/website-servers.sh --dry-run --var "leaderboard:BOARDS=$BOARDS" website/dist/site/servers.json $apps
@@ -477,7 +477,7 @@ jobs:
           if [ -n "$GH_OAUTH_CLIENT_ID" ] && [ -n "$GH_OAUTH_CLIENT_SECRET" ]; then
             oauth=(--secret github-sign-in:GITHUB_CLIENT_ID=GH_OAUTH_CLIENT_ID --secret github-sign-in:GITHUB_CLIENT_SECRET=GH_OAUTH_CLIENT_SECRET)
           fi
-          for a in gloamwell-hall quillmoot-server fernreach-post; do
+          for a in gloamwell-hall quillmoot-server fernreach-post eaveline-post; do
             if [ -n "${EX:-}" ] && [ -d "$EX/$a" ]; then apps="$apps $a=$EX/$a"; fi
           done
           scripts/website-servers.sh --var "leaderboard:BOARDS=$BOARDS" "${oauth[@]}" website/dist/site/servers.json $apps
