@@ -17,5 +17,8 @@
 # 1.25: 25.13 MB raw, 8.43 MB gzipped, about 1 MiB of room. Next in line when that is used up:
 # the prelude is in twice, compiled as the load and as the lint take it (build/precompile.rs),
 # about 1 MB each and nearly alike.
+# 2026-12-26, on 1.100.1: 22.15 MB raw, 8.04 MB gzipped, about 4 MB of room. The compiler's part was
+# the allocator: from Rust 1.99 on its whole dealloc was inlined at every call (web/engine/src/runtime.rs,
+# `Called`). If a new Rust makes the module bigger again, look there first.
 10000000 web/engine/pkg/gay_engine_web_bg.wasm
 1150000 web/physics/pkg/gay_physics_web_bg.wasm
