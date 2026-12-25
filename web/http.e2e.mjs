@@ -8,7 +8,8 @@
 //   - init's GET brings the board in a later input;
 //   - the score POSTed with a JSON body (a CORS preflight) gets its rank,
 //     and the board comes again with it on top;
-//   - a host the game's config doesn't list is refused without a request.
+//   - a host the game's config doesn't list is refused without a request;
+//   - a path as the url reads a file beside the page, and none above its folder.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { createServer } from 'node:net';
@@ -97,6 +98,15 @@ try {
   const refused = await until('a host off the list is refused', (s) => /not in config\(\) http/.test(s.status ?? ''));
   check('refused', refused ? 'refused' : null, 'refused');
   check('the page logged it', logs.some((l) => l.includes('[http] top') && l.includes('example.com is not in config() http')), true);
+
+  // A path is a file beside the page: read with no host listed, and only
+  // below the page's folder.
+  const beside = p.waitForResponse((r) => r.url() === `${base}serve.py`, { timeout: 10000 }).then((r) => r.status(), () => null);
+  await p.evaluate(() => window.game.httpEffect({ http: 'get', id: 'beside', url: 'serve.py' }));
+  check('a path reads a file beside the page', await beside, 200);
+  await p.evaluate(() => window.game.httpEffect({ http: 'get', id: 'above', url: '../README.md' }));
+  await p.waitForTimeout(300);
+  check('not above the page\'s folder', logs.some((l) => l.includes('[http] above') && l.includes('below the page\'s folder')), true);
 } finally {
   await browser.close();
   server.kill();

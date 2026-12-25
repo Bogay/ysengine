@@ -44,6 +44,28 @@ Redirects are not followed (a 3xx comes back as the answer), so a request
 never ends up on a host the list doesn't name. A URL can't carry a user or
 password; send a token in a header instead.
 
+## Files beside the page
+
+In the browser a `url` that is a path, with no `https://`, names a file beside the game's own
+page: `"booths/forest.gay"` is `booths/forest.gay` in the folder the page is in. It needs no entry
+in `http:`, so a game can ship big files beside its page and load each when it wants it, wherever
+the page is put.
+
+```yaml
+defn update(s in):
+  if (s.near && not(s.asked)):
+    fx(assoc(s "asked" true)
+       {"http" "get" "id" "forest" "url" "booths/forest.gay" "as" "pack" "name" "forest" "game" true})
+    s
+```
+
+- Only `get`, and only below the page's folder: a path that starts with `/` or has a `..` part is
+  refused, and a redirect is not followed.
+- A sandboxed game has no page: its paths are refused.
+- On the desktop there is no page either, and the request fails with an answer that says so. Check
+  `env.platform` and open the folder there
+  ([`host-open`](host.md#opening-a-game), or `fs` for a data file).
+
 ## Servers
 
 A game that talks to its own server (a gay-server app, a Worker) names it in

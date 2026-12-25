@@ -44,6 +44,9 @@ pub struct Http {
     /// network, by name ([`local_name`]) or as resolved ([`local_ip`]). A
     /// sandboxed game's (crates/gay-core/src/sandbox.rs).
     pub public_only: bool,
+    /// The folder the game's page is in, in the browser: a request whose
+    /// `url` is a path reads a file there ([`beside_page`]).
+    pub page: Option<String>,
     /// The program's pack check (the transport has its own copy of the rest).
     pub hooks: HttpHooks,
 }
@@ -51,7 +54,7 @@ pub struct Http {
 impl Default for Http {
     fn default() -> Self {
         let (tx, rx) = channel();
-        Http { note: |line| eprintln!("{line}"), live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), unanswered: Vec::new(), unanswered_out: Default::default(), out: 0, generation: 0, tx, rx, images: Vec::new(), packs: Vec::new(), transport: default_transport(), secrets: Box::new(std::collections::BTreeMap::new()), held: Default::default(), downloads: Vec::new(), public_only: false, hooks: HttpHooks::default() }
+        Http { note: |line| eprintln!("{line}"), live: false, queued: Vec::new(), now: Map::new(), ready: Map::new(), unanswered: Vec::new(), unanswered_out: Default::default(), out: 0, generation: 0, tx, rx, images: Vec::new(), packs: Vec::new(), transport: default_transport(), secrets: Box::new(std::collections::BTreeMap::new()), held: Default::default(), downloads: Vec::new(), public_only: false, page: None, hooks: HttpHooks::default() }
     }
 }
 
@@ -89,7 +92,7 @@ impl Http {
             return rest;
         }
         for e in &reqs {
-            match check(e, allow).and_then(|r| self.public(r)) {
+            match check_beside(e, allow, self.page.as_deref().filter(|_| !self.public_only)).and_then(|r| self.public(r)) {
                 Ok(r) => self.queued.push(r),
                 Err(a) => {
                     (self.note)(format!("[http] {}: {}", request_id(e), a["error"].as_str().unwrap_or("")));
@@ -104,7 +107,7 @@ impl Http {
     /// nobody told the answer (a refused request is only logged). The caller
     /// has chosen the one machine that sends.
     pub fn send_unanswered(&mut self, e: &Value, allow: &[String]) {
-        match check(e, allow).and_then(|r| self.public(r)) {
+        match check_beside(e, allow, self.page.as_deref().filter(|_| !self.public_only)).and_then(|r| self.public(r)) {
             Ok(r) => self.unanswered.push(r),
             Err(a) => (self.note)(format!("[http] {}: {}", request_id(e), a["error"].as_str().unwrap_or(""))),
         }

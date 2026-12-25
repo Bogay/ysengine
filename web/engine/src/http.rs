@@ -75,13 +75,15 @@ pub(crate) fn request_json(r: &http::Request) -> Value {
 /// request to this machine or its network by name is refused too, as
 /// `gay run --sandboxed` refuses it; a name that only resolves there is
 /// not seen here, since a page is not told the address fetch reaches.
+/// `page` is the folder the page is in: a path as `url` reads a file there
+/// (`gay_http::beside_page`), but not for a sandboxed game.
 #[wasm_bindgen(js_name = httpCheck)]
-pub fn http_check(effect: &str, allow: &str, public_only: Option<bool>) -> Result<String, JsError> {
+pub fn http_check(effect: &str, allow: &str, public_only: Option<bool>, page: Option<String>) -> Result<String, JsError> {
     let e = parse("http effect", effect)?;
     let allow: Vec<String> = serde_json::from_value(parse("http allow-list", allow)?)
         .map_err(|err| JsError::new(&format!("http allow-list: {err}")))?;
     let public = public_only.unwrap_or(false);
-    Ok(match http::check(&e, &allow).and_then(|r| if public { http::refuse_local(&r.url).map(|()| r) } else { Ok(r) }) {
+    Ok(match http::check_beside(&e, &allow, page.as_deref().filter(|_| !public)).and_then(|r| if public { http::refuse_local(&r.url).map(|()| r) } else { Ok(r) }) {
         Ok(r) => json!({"request": request_json(&r)}),
         Err(answer) => json!({"id": http::request_id(&e), "answer": answer}),
     }

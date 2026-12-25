@@ -41,6 +41,11 @@ async function readBody(resp, d, progress) {
   }
 }
 
+/** The folder this page is in (`https://games.example.org/fair/`): where an
+ *  `http` request whose `url` is a path reads its file. Undefined where
+ *  there is no page (a test in Node). */
+export const pageFolder = () => (globalThis.location?.href ? new URL('.', globalThis.location.href.split(/[?#]/)[0]).href : undefined);
+
 /** Send one checked request (the engine's httpCheck) with fetch: its answer.
  *  `m` is the engine's module. An `"as" "image"` request's bytes go to
  *  `image(status, name, bytes)` (the renderer's addImage), which decodes
@@ -239,7 +244,7 @@ export class Http {
       this.config = json;
       this.hosts = JSON.stringify(hosts);
     }
-    let { request, id, answer } = JSON.parse(m.httpCheck(JSON.stringify(e), this.hosts, this.publicOnly));
+    let { request, id, answer } = JSON.parse(m.httpCheck(JSON.stringify(e), this.hosts, this.publicOnly, pageFolder()));
     // Secrets go into the headers only now, as the request leaves.
     // The store may take a moment to open (web/secrets.js), or be locked.
     if (request?.secrets?.length) {
