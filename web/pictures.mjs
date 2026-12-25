@@ -1,5 +1,6 @@
 // node web/pictures.mjs --examples DIR [--old-examples DIR --old-engine DIR] [...]: a picture
-// of every game of gay-engine-examples in Chrome with WebGPU, and what changed in it.
+// of every game of gay-engine-examples in Chrome with WebGPU, the most memory it takes there
+// on WebGL2, and what changed in both.
 //
 //   --examples DIR      the games: folders with a main.ys and a gallery.yaml
 //   --engine DIR        the engine: target/release/gay, web/engine/pkg and web/physics/pkg in
@@ -18,6 +19,14 @@
 // the browser refuses leaves its draws out, often without a word in the console. A game may be
 // dark by design, hence the desktop's picture and not a number for all. Differences between the
 // days are findings to look at, never failures: games change every day.
+//
+// Memory is the most the page's wasm had in use at any moment (web/ysc.js memory(): the
+// game's code and the renderer's together), against the game's limit, 1024 MB unless its
+// config says more: a game that goes over it stops, which is a failure here too. It is
+// measured on WebGL2, where one frame that draws a lot can take many times what the game holds
+// between frames: wgpu may keep all that a frame used until the frame is over. A game near its
+// limit, or that takes much more than the day before, is reported like a changed picture. Only
+// what the steps reach is measured.
 //
 // Needs Playwright with Chromium (run with NODE_PATH=$(npm root -g)) and a software Vulkan
 // driver for `gay shot` (lavapipe). The pictures are small and drawn once, since Chromium's software
@@ -56,6 +65,10 @@ const FLATTER = 0.4, FLAT = 0.999;
 /** A day-to-day difference worth a look: this share of the pixels, each off by more than OFF levels. */
 const CHANGED = 0.005, OFF = 24;
 
+/** Memory worth a look: this share of the limit, or this much more than the day before. */
+const NEAR = 0.7, GREW = 1.25, GREW_BY = 32;
+const MB = 1024 * 1024;
+
 // Needs its own engine build (its native plugin compiled in), which has no web export.
 const SKIP = new Set(['gaugeloft']);
 const only = opts.only?.split(',');
@@ -92,22 +105,30 @@ async function serve(dir) {
   return server;
 }
 
-/** In the page: play the inputs without drawing, then draw one frame and read it back. */
-async function playAndDraw({ seed, inputs, room }) {
+/** In the page: play the inputs, drawing after every `every`th (0: none). The error, if any. */
+async function play({ seed, inputs, room, every }) {
   const g = window.game;
   if (g.config.resizable) { g.layout(room.width, room.height); g.layout = () => {}; }
   const draw = g.render;
   g.render = () => {};
   await g.start(seed);
+  let n = 0;
   for (const input of inputs) {
     if (g.error) break;
     await g.exclusive(() => g.update(input.dt, input));
+    if (every && ++n % every === 0) draw.call(g);
   }
   g.render = draw;
-  if (g.error) return { error: g.error };
+  if (g.error) return g.error;
   // The renderer asks for pictures and fonts as it meets them: let them land.
   g.render();
   await new Promise((r) => setTimeout(r, 2000));
+  return null;
+}
+
+/** In the page: draw one frame and read it back. */
+async function takePicture() {
+  const g = window.game;
   let px = null;
   // takePixels gives up after 20 s, and a slow frame may take longer: ask until time is up.
   while (!px) {
@@ -121,15 +142,20 @@ async function playAndDraw({ seed, inputs, room }) {
   return { error: g.error ?? null, png: c.toDataURL() };
 }
 
-/** A game's picture in Chrome: {png (a data URL)}, {error} or {slow}. */
-async function shoot(where, game, inputs) {
-  const dir = `${out}/web/${where.name}-${game}`;
-  const started = Date.now();
-  let server, context;
+/** In the page: draw a frame with everything there, then the most memory there ever was. */
+async function takeMemory() {
+  const g = window.game;
+  g.render();
+  await new Promise((r) => setTimeout(r, 200));
+  const { peak, limit } = await g.ys.memory();
+  return { error: g.error ?? null, peak, limit };
+}
+
+/** Play a game on a page of its own and `take` something from it: that, {error} or {slow}. */
+async function onPage(url, renderer, inputs, every, take) {
+  const context = await browser.newContext({ viewport: ROOM });
+  let timer;
   try {
-    await gay(where.engine, ['bundle', `${where.examples}/${game}`, '--out', dir, '--web']);
-    server = await serve(dir);
-    context = await browser.newContext({ viewport: ROOM });
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', (e) => errors.push(String(e)));
@@ -142,20 +168,41 @@ async function shoot(where, game, inputs) {
       setInterval(() => { if (window.game) window.game.paused = true; }, 5);
     });
     const work = (async () => {
-      await page.goto(`http://localhost:${server.address().port}/?renderer=webgpu&res=native&offscreen&mute`);
+      await page.goto(`${url}?renderer=${renderer}&res=native&offscreen&mute`);
       await page.waitForFunction(() => window.game?.hasState || window.game?.error, null, { timeout: LIMIT, polling: 100 });
       const [{ seed = 1 }, ...rest] = inputs;
-      return page.evaluate(playAndDraw, { seed, inputs: rest, room: ROOM });
+      const error = await page.evaluate(play, { seed, inputs: rest, room: ROOM, every });
+      return error ? { error } : page.evaluate(take);
     })();
     work.catch(() => {});   // after the time limit its page is closed under it
-    let timer;
     const late = new Promise((ok) => { timer = setTimeout(() => ok({ slow: true }), LIMIT); });
-    const got = await Promise.race([work, late]).finally(() => clearTimeout(timer));
-    return { ...got, error: got.error ?? errors[0]?.slice(0, 300) ?? null, took: (Date.now() - started) / 1000 };
+    const got = await Promise.race([work, late]);
+    return { ...got, error: got.error ?? errors[0]?.slice(0, 300) ?? null };
   } catch (e) {
-    return { error: said(e), took: (Date.now() - started) / 1000 };
+    return { error: said(e) };
   } finally {
-    await context?.close();
+    clearTimeout(timer);
+    await context.close();
+  }
+}
+
+/** A game in Chrome: {picture: {png}, memory: {peak, limit}}, each {error} or {slow} instead. */
+async function visit(where, game, inputs) {
+  const dir = `${out}/web/${where.name}-${game}`;
+  let server;
+  try {
+    await gay(where.engine, ['bundle', `${where.examples}/${game}`, '--out', dir, '--web']);
+    server = await serve(dir);
+    const url = `http://localhost:${server.address().port}/`;
+    const picture = await onPage(url, 'webgpu', inputs, 0, takePicture);
+    // Too slow for one frame, too slow for 40.
+    if (picture.slow) return { picture, memory: { slow: true } };
+    // About 40 frames on the way, for a peak that is over by the end.
+    const memory = await onPage(url, 'webgl', inputs, Math.max(30, Math.ceil(inputs.length / 40)), takeMemory);
+    return { picture, memory };
+  } catch (e) {
+    return { picture: { error: said(e) }, memory: { error: said(e) } };
+  } finally {
     server?.close();
     rmSync(dir, { recursive: true, force: true });
   }
@@ -208,38 +255,61 @@ async function compare({ old, now, off }) {
   return { share: n / (w * h), png: c.toDataURL() };
 }
 
-/** One game: {game, status ('ok', 'FAIL', 'changed' or 'no picture'), note, took}. */
+/** The memory cell of a game's row, and what is to be said about it (null: nothing). */
+function memoryNote(now, old) {
+  if (now.slow) return { memory: 'not measured', note: null };
+  const mb = Math.round(now.peak / MB), limit = Math.round(now.limit / MB);
+  const was = old?.peak ? Math.round(old.peak / MB) : null;
+  const memory = `${mb} MB${was !== null && was !== mb ? ` (was ${was})` : ''}`;
+  // The frame that goes over is drawn; the game's next update stops the game.
+  if (now.limit && now.peak > now.limit) return { memory, note: `memory: ${mb} MB, over the ${limit} MB it may take`, over: true };
+  if (now.limit && now.peak >= now.limit * NEAR) return { memory, note: `memory: ${mb} of the ${limit} MB it may take`, look: true };
+  if (was !== null && mb >= was * GREW && mb - was >= GREW_BY) return { memory, note: `memory: ${was} MB the day before, ${mb} now`, look: true };
+  return { memory, note: null };
+}
+
+/** The picture's half of a row, once the game was drawn: {status, note}. */
+async function lookAt(game, got, old, rec, tools) {
+  if (got.slow) return { status: 'no picture', note: `not drawn in ${opts.limit} s on a software GPU` };
+  savePng(`${out}/new/${game}.png`, got.png);
+  const desk = `${out}/desktop/${game}.png`;
+  let shares;
+  try {
+    await gay(now.engine, ['shot', `${now.examples}/${game}`, '--input', rec, '--out', desk, '--saves', `${out}/saves/${game}`]);
+    shares = await tools.evaluate(flatness, [got.png, dataUrl(desk)]);
+  } catch (e) { return { status: 'FAIL', note: `gay shot: ${said(e)}` }; }
+  const [web, desktop] = shares.map((s) => `${Math.round(s * 100)}%`);
+  if (shares[0] >= FLAT || shares[1] >= FLAT || shares[0] - shares[1] > FLATTER) {
+    return { status: 'FAIL', note: `${web} of the picture is one colour in Chrome, ${desktop} on the desktop` };
+  }
+  if (!old) return { status: 'ok', note: before ? 'a new game' : '' };
+  if (!old.png || old.error) return { status: 'changed', note: `no picture of the day before: ${old.error ?? 'too slow'}` };
+  savePng(`${out}/old/${game}.png`, old.png);
+  const { share, png } = await tools.evaluate(compare, { old: old.png, now: got.png, off: OFF });
+  if (share <= CHANGED) return { status: 'ok', note: '' };
+  savePng(`${out}/compare/${game}.png`, png);
+  return { status: 'changed', note: `${(share * 100).toFixed(1)}% of the picture, compare/${game}.png` };
+}
+
+/** One game: {game, status ('ok', 'FAIL', 'changed' or 'no picture'), memory, note, took}. */
 async function check(game, tools) {
   const started = Date.now();
-  const row = (status, note = '') => ({ game, status, note, took: (Date.now() - started) / 1000 });
-  const rec = `${out}/input/${game}.jsonl`, desk = `${out}/desktop/${game}.png`;
+  const row = (status, note, memory = '') => ({ game, status, memory, note, took: (Date.now() - started) / 1000 });
+  const rec = `${out}/input/${game}.jsonl`;
   let inputs;
   try {
     await recording(now.examples, game, rec);
     inputs = readFileSync(rec, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
   } catch (e) { return row('FAIL', `its recording: ${said(e)}`); }
-  const got = await shoot(now, game, inputs);
-  if (got.error) return row('FAIL', got.error);
-  if (got.slow) return row('no picture', `not drawn in ${opts.limit} s on a software GPU`);
-  savePng(`${out}/new/${game}.png`, got.png);
-  let shares;
-  try {
-    await gay(now.engine, ['shot', `${now.examples}/${game}`, '--input', rec, '--out', desk, '--saves', `${out}/saves/${game}`]);
-    shares = await tools.evaluate(flatness, [got.png, dataUrl(desk)]);
-  } catch (e) { return row('FAIL', `gay shot: ${said(e)}`); }
-  const [web, desktop] = shares.map((s) => `${Math.round(s * 100)}%`);
-  if (shares[0] >= FLAT || shares[1] >= FLAT || shares[0] - shares[1] > FLATTER) {
-    return row('FAIL', `${web} of the picture is one colour in Chrome, ${desktop} on the desktop`);
-  }
-  if (!before || !existsSync(`${before.examples}/${game}/main.ys`)) return row('ok', before ? 'a new game' : '');
+  const got = await visit(now, game, inputs);
+  const broken = [got.picture.error, got.memory.error && `on WebGL2: ${got.memory.error}`].filter(Boolean);
+  if (broken.length) return row('FAIL', broken.join('; '));
   // The new steps on both days, so a changed recording alone doesn't differ.
-  const old = await shoot(before, game, inputs);
-  if (!old.png || old.error) return row('changed', `no picture of the day before: ${old.error ?? 'too slow'}`);
-  savePng(`${out}/old/${game}.png`, old.png);
-  const { share, png } = await tools.evaluate(compare, { old: old.png, now: got.png, off: OFF });
-  if (share <= CHANGED) return row('ok');
-  savePng(`${out}/compare/${game}.png`, png);
-  return row('changed', `${(share * 100).toFixed(1)}% of the picture, compare/${game}.png`);
+  const old = before && existsSync(`${before.examples}/${game}/main.ys`) ? await visit(before, game, inputs) : null;
+  const picture = await lookAt(game, got.picture, old?.picture, rec, tools);
+  const { memory, note, look, over } = memoryNote(got.memory, old?.memory);
+  const status = over ? 'FAIL' : look && picture.status === 'ok' ? 'changed' : picture.status;
+  return row(status, [picture.note, note].filter(Boolean).join('; '), memory);
 }
 
 rmSync(out, { recursive: true, force: true });
@@ -254,7 +324,7 @@ try {
     for (let game = todo.shift(); game; game = todo.shift()) {
       const r = await check(game, tools);
       rows.push(r);
-      console.log(`${r.status.padEnd(10)}  ${game.padEnd(20)} ${r.took.toFixed(1).padStart(6)}s  ${r.note}`);
+      console.log(`${r.status.padEnd(10)}  ${game.padEnd(20)} ${r.took.toFixed(1).padStart(6)}s  ${r.memory.padEnd(18)} ${r.note}`);
     }
   }));
 } finally {
@@ -269,8 +339,8 @@ const order = ['FAIL', 'changed', 'no picture', 'ok'];
 rows.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || (a.game < b.game ? -1 : 1));
 const cell = (s) => s.replace(/\s+/g, ' ').replaceAll('|', '\\|');
 writeFileSync(`${out}/summary.md`, [
-  '### Pictures of the examples in Chrome', '', `${line}.`, '',
-  '| game | result | |', '|---|---|---|', ...rows.map((r) => `| ${r.game} | ${r.status} | ${cell(r.note)} |`), '',
+  '### Pictures and memory of the examples in Chrome', '', `${line}.`, '',
+  '| game | result | most memory | |', '|---|---|---|---|', ...rows.map((r) => `| ${r.game} | ${r.status} | ${r.memory} | ${cell(r.note)} |`), '',
 ].join('\n'));
 console.log(`\n${line}; ${out}/summary.md`);
 process.exit(count('FAIL') ? 1 : 0);

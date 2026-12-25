@@ -305,5 +305,7 @@ send a pull request that only renames error types.
   one flat colour where the desktop draws a picture, and its `pictures` artifact shows what
   changed since the run before side by side; a change there is for someone to look at, not a
   failure.
+  It also measures the most memory each game takes on WebGL2: over the game's limit is a failure,
+  near it or much more than the run before is reported.
 - By contributing you agree that your work is released under the project's
   [MIT License](LICENSE).
