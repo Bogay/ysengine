@@ -196,8 +196,6 @@ defshader-fn toon-tag-step(a b):
 
 # The post pass that inks the edges `toon-gbuf` shows. Params: ink (a vec3),
 # reach, tags, normals and depths.
-# The post pass that inks the edges `toon-gbuf` shows. Params: ink (a vec3),
-# reach, tags, normals and depths.
 defshader toon-edges(uv color):
   ink =: param(vec3)
   c =: sample(uv)
