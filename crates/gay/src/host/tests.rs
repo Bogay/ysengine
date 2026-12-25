@@ -207,3 +207,53 @@ fn a_hosted_game_asks_for_a_frame_only_with_news() {
     // Idle after it: no more frames, however often the loop looks.
     assert!((0..50).all(|_| !hosts.take_fresh()));
 }
+
+/// A hosted game's process has no renderer: the meshes it makes in init and
+/// in an update go back in its replies, once each, and the renderer takes
+/// them under the game's scoped names.
+#[test]
+fn a_hosted_games_meshes_go_back_in_its_replies() {
+    let dir = std::env::temp_dir().join(format!("gay-host-meshes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let tri = "\"positions\" vector(0 0 0 1 0 0 0 1 0)";
+    let code = format!(
+        "!ys-0\ndefn config():: {{width: 32, height: 18, tick-rate: 60}}\ndefn init(env): fx(hash-map(\"t\" 0) hash-map(\"mesh-make\" \"first\" {tri}))\ndefn update(s in): if((s.t == 0) fx(assoc(s \"t\" 1) hash-map(\"mesh-make\" \"second\" {tri}) hash-map(\"mesh-free\" \"first\")) s)\ndefn view(s): vector()\n"
+    );
+    std::fs::write(dir.join("main.ys"), code).unwrap();
+    let mut c = Child_::new(dir.clone(), 1, true);
+    // Opened and not yet updated (a paused game): init's mesh is there.
+    let r = c.handle(&json!({"op": "open"}));
+    assert_eq!(r["meshes"].as_array().map(Vec::len), Some(1), "{r}");
+    assert_eq!(r["meshes"][0]["mesh-make"], "first");
+    let r = c.handle(&json!({"op": "update", "inputs": [{"dt": 1.0 / 60.0}]}));
+    let names: Vec<&Value> = r["meshes"].as_array().unwrap().iter().map(|e| e.get("mesh-make").or(e.get("mesh-free")).unwrap()).collect();
+    assert_eq!(names, [&json!("second"), &json!("first")], "{r}");
+    let r = c.handle(&json!({"op": "update", "inputs": [{"dt": 1.0 / 60.0}]}));
+    assert!(r.get("meshes").is_none(), "{r}");
+    let _ = std::fs::remove_dir_all(&dir);
+
+}
+
+/// The renderer gets the last effect for each mesh, under the game's scoped
+/// name, and frees what a game made when it closes or another opens under its id.
+#[test]
+fn a_hosted_games_meshes_go_with_it() {
+    let scoped = |id: &str, name: &str| format!("{}{name}", draw::scope_prefix(id));
+    let game = |effects: &[Value]| {
+        let mut h = Host::new(PathBuf::from("."), false, json!({}));
+        h.take_meshes(effects);
+        h
+    };
+    let mut hosts = Hosts::new(1);
+    let first = [json!({"mesh-make": "hull", "positions": [0]}), json!({"mesh-make": "hull", "positions": [1]}), json!({"mesh-free": 5})];
+    hosts.games.insert("g".into(), game(&first));
+    assert_eq!(hosts.mesh_effects(), [json!({"mesh-make": scoped("g", "hull"), "positions": [1]})]);
+    assert!(hosts.mesh_effects().is_empty());
+    // Another game under the same id: the first one's mesh goes before its own come.
+    hosts.games.insert("g".into(), game(&[json!({"mesh-make": "mast"})]));
+    assert_eq!(hosts.mesh_effects(), [json!({"mesh-free": scoped("g", "hull")}), json!({"mesh-make": scoped("g", "mast")})]);
+    hosts.games.remove("g");
+    assert_eq!(hosts.mesh_effects(), [json!({"mesh-free": scoped("g", "mast")})]);
+    assert!(hosts.mesh_effects().is_empty());
+}

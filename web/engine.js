@@ -6,6 +6,7 @@
 // renderer (gpu.js) on WebGPU or WebGL2, which draws what the desktop draws.
 
 import { GameAudio } from './audio.js';
+import { hostMeshEffect } from './host-meshes.js';
 import * as net from './net.js';
 import { Hosts, viewports } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
@@ -1515,8 +1516,8 @@ export class Game {
       else this.log(`tick-rate wants a whole number from 0 to 1000: ${JSON.stringify(fx)}`);
     }
     // A hosted game can't retitle, save to, quit or fullscreen its host's
-    // page, or change its clipboard or cursor.
-    if (this.headless) return;
+    // page, or change its clipboard or cursor. Its host's renderer makes its meshes.
+    if (this.headless) return hostMeshEffect(this, fx);
     if ('mesh-make' in fx || 'mesh-free' in fx) this.renderer?.meshEffect(JSON.stringify(fx));
     if (typeof fx['image-drop'] === 'string') this.renderer?.dropImage(fx['image-drop']);
     if ('title' in fx) document.title = fx.title;

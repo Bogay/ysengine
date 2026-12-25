@@ -50,7 +50,7 @@ use gay_core::platform::Overlay;
 use gay_core::save::Saves;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -186,8 +186,16 @@ struct Child_ {
     outbox: Vec<Value>,
     /// Its `log` effects since the last reply: `{"tick" "text"}`.
     logs: Vec<Value>,
+    /// Its `mesh-make` and `mesh-free` effects since the last reply: this
+    /// process has no renderer, so the one that draws its view makes them.
+    meshes: Vec<Value>,
     /// Its requests go out (src/host_answers.rs).
     live: bool,
+}
+
+/// A `mesh-make` or `mesh-free` effect.
+fn is_mesh_effect(e: &Value) -> bool {
+    e.get("mesh-make").is_some() || e.get("mesh-free").is_some()
 }
 
 /// The most log lines kept for the hosting game between its inputs.
@@ -231,6 +239,7 @@ impl Child_ {
             movie: None,
             outbox: Vec::new(),
             logs: Vec::new(),
+            meshes: Vec::new(),
             live: false,
         }
     }
@@ -437,6 +446,7 @@ impl Child_ {
                     if self.logs.len() > MAX_LOGS {
                         self.logs.drain(..self.logs.len() - MAX_LOGS);
                     }
+                    self.meshes.extend(fx.iter().filter(|e| is_mesh_effect(e)).cloned());
                     // Sounds and logs here; a hosted game can't quit its host.
                     self.audio.game_started(g.starts, &g.config.buses);
                     let rate = g.config.tick_rate;
@@ -573,6 +583,12 @@ impl Child_ {
         if let Some(a) = crate::host_answers::take(g) {
             extra.insert("answers".into(), a);
         }
+        // Init's meshes go with the first reply, before any update: a game
+        // opened paused shows them too.
+        self.meshes.extend(g.take_init_meshes());
+        if !self.meshes.is_empty() {
+            extra.insert("meshes".into(), Value::Array(std::mem::take(&mut self.meshes)));
+        }
         extra.insert("tick".into(), json!(g.tick));
         extra.insert("config".into(), g.raw_config.clone());
         // Its tick rate now, which a tick-rate effect may have changed.
@@ -686,6 +702,9 @@ pub struct Hosts {
     views: draw::Hosted,
     /// A hosted game reloaded its assets: the renderer should too.
     reload_assets: bool,
+    /// The meshes each hosted game made, by their scoped names: freed once
+    /// the game is closed or another opens under its id (src/host/shown.rs).
+    made_meshes: BTreeMap<String, BTreeSet<String>>,
     /// Hosted games' mounts the renderer has (id -> dir).
     mounted: BTreeMap<String, PathBuf>,
     /// The `defshader` tables, merged with scoped names (see `shaders`).
@@ -728,6 +747,11 @@ struct Host {
     shaders: Value,
     /// Its particle systems (src/game/ `particles`).
     particles: Value,
+    /// The last `mesh-make` or `mesh-free` effect for each mesh name that the
+    /// renderer has not had yet (`Hosts::sync`).
+    meshes: BTreeMap<String, Value>,
+    /// Opened since the last `sync`: what an earlier game under its id made goes.
+    new: bool,
     /// Unspent time (seconds) toward the next update.
     acc: f64,
     /// The game's own pick effects, answered in its next input.
@@ -866,6 +890,8 @@ impl Host {
             view: Arc::new(HostedView::default()),
             shaders: Value::Null,
             particles: Value::Null,
+            meshes: BTreeMap::new(),
+            new: true,
             acc: 0.0,
             picks: Vec::new(),
             scene_edit: None,
@@ -1055,6 +1081,9 @@ impl Host {
         if let Some(p) = r.get("particles") {
             self.particles = p.clone();
         }
+        if let Some(Value::Array(m)) = r.get("meshes") {
+            self.take_meshes(m);
+        }
         if let Some(m) = r.get("movie") {
             self.movie = Some(m.clone());
         }
@@ -1200,6 +1229,7 @@ impl Hosts {
             views: draw::Hosted::new(),
             reload_assets: false,
             mounted: BTreeMap::new(),
+            made_meshes: BTreeMap::new(),
             merged: None,
             gpu_ms: None,
             windows: Default::default(),
@@ -1601,43 +1631,6 @@ impl Hosts {
         }
     }
 
-    /// Hand the renderer the hosted games' views and asset folders.
-    pub fn sync(&mut self, gpu: &mut gay_render::gpu::Gpu) {
-        self.poll();
-        // This frame shows what has come in.
-        self.fresh = false;
-        self.gpu_ms = if gpu.gpu_timing() { gpu.gpu_ms().map(Some) } else { Some(None) };
-        for h in self.games.values_mut() {
-            self.reload_assets |= std::mem::take(&mut h.reloaded);
-        }
-        for (id, h) in &self.games {
-            let key = h.mount_key();
-            if self.mounted.get(id) != Some(&key) {
-                h.mount(gpu, id);
-                self.mounted.insert(id.clone(), key);
-            }
-        }
-        if std::mem::take(&mut self.reload_assets) {
-            gpu.reload_assets();
-        }
-        gpu.hosted = self.views().clone();
-    }
-
-    /// The hosted games' folders by id, for answering mesh questions
-    /// without a GPU (`draw::MeshFiles::of_dir_with_mounts`): a question
-    /// about `host-asset(id name)` reads that game's `assets/`.
-    pub fn mesh_mounts(&self) -> Vec<(String, PathBuf)> {
-        self.games.iter().map(|(id, h)| (id.clone(), h.dir.clone())).collect()
-    }
-
-    /// The hosted games' views, by id.
-    pub fn views(&mut self) -> &draw::Hosted {
-        if std::mem::take(&mut self.dirty) {
-            self.views = self.games.iter().map(|(id, h)| (id.clone(), h.view.clone())).collect();
-        }
-        &self.views
-    }
-
     /// The hosting game's `defshader` table with every hosted game's added,
     /// under scoped names (`draw::scope_prefix`).
     pub fn shaders(&mut self, own: &Value) -> Value {
@@ -1722,5 +1715,6 @@ fn spawn(dir: &Path, seed: u64, mute: bool, in_memory: bool, sandbox: Option<&ga
 
 pub(crate) mod ops;
 mod remote;
+mod shown;
 #[cfg(test)]
 mod tests;

@@ -43,6 +43,7 @@ const WEB_FILES: &[(&str, &str)] = &[
     ("core-game.js", include_str!("../../../web/core-game.js")),
     ("engine.js", include_str!("../../../web/engine.js")),
     ("host.js", include_str!("../../../web/host.js")),
+    ("host-meshes.js", include_str!("../../../web/host-meshes.js")),
     ("windows.js", include_str!("../../../web/windows.js")),
     ("window-store.js", include_str!("../../../web/window-store.js")),
     ("frame.js", include_str!("../../../web/frame.js")),
