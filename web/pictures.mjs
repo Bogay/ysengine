@@ -23,10 +23,10 @@
 // Memory is the most the page's wasm had in use at any moment (web/ysc.js memory(): the
 // game's code and the renderer's together), against the game's limit, 1024 MB unless its
 // config says more: a game that goes over it stops, which is a failure here too. It is
-// measured on WebGL2, where wgpu frees nothing a frame used until the frame is over, so one
-// frame that draws a lot can take many times what the game holds between frames. A game near its limit,
-// or that takes much more than the day before, is reported like a changed picture. Only what
-// the steps reach is measured.
+// measured on WebGL2, where one frame that draws a lot can take many times what the game holds
+// between frames: wgpu may keep all that a frame used until the frame is over. A game near its
+// limit, or that takes much more than the day before, is reported like a changed picture. Only
+// what the steps reach is measured.
 //
 // Needs Playwright with Chromium (run with NODE_PATH=$(npm root -g)) and a software Vulkan
 // driver for `gay shot` (lavapipe). The pictures are small and drawn once, since Chromium's software
