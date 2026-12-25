@@ -469,6 +469,9 @@ impl ApplicationHandler for App {
             if self.hosts.any_busy() {
                 wake = wake.min(Instant::now() + HOSTED_POLL);
             }
+            if let Some(t) = self.hosts.next_wake() {
+                wake = wake.min(t.max(Instant::now() + HOSTED_POLL));
+            }
         }
         if let Some(w) = &self.win
             && self.wants_frame() {

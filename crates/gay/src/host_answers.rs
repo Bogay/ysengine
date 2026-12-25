@@ -1,6 +1,6 @@
 //! Answers to a hosted game's requests (docs/prelude/host.md, "What a
-//! hosted game may do"): its `http` requests, `source` calls and `notify`
-//! asks.
+//! hosted game may do"): its `http` requests, `source` calls, `notify`
+//! asks, and its `fs` and `load` requests.
 //!
 //! A hosted game's process sends them itself when the hosting game runs
 //! live (`run`; never a replay, `shot` or `test`), within its sandbox. Their
@@ -15,7 +15,7 @@ use gay_core::game::Game;
 use serde_json::{json, Value};
 
 /// The input keys the answers come in.
-const KEYS: [&str; 3] = ["http", "sources", "notify"];
+const KEYS: [&str; 5] = ["http", "sources", "notify", "fs", "load"];
 
 /// Make a hosted game's requests go out (`live`), or not.
 pub fn set_live(g: &mut Game, live: bool) {
@@ -32,11 +32,17 @@ pub fn take(g: &mut Game) -> Option<Value> {
     g.answer_http(&mut a);
     g.answer_sources(&mut a);
     g.answer_notify(&mut a);
+    // Its files and saves are read and written here, in its own process and
+    // by its own rules, only live: a replay brings the recorded answers.
+    if g.http.live {
+        g.answer_fs(&mut a);
+        g.answer_load(&mut a);
+    }
     a.as_object().is_some_and(|m| !m.is_empty()).then_some(a)
 }
 
-/// Add answers to the ones waiting: `http` and `sources` are maps by
-/// request id (a later one wins), `notify` the latest.
+/// Add answers to the ones waiting: `http`, `sources`, `fs` and `load` are
+/// maps by request id or slot (a later one wins), `notify` the latest.
 pub fn merge(into: &mut Value, a: &Value) {
     if !into.is_object() {
         *into = json!({});

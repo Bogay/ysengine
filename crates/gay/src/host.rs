@@ -189,6 +189,7 @@ struct Child_ {
     /// Its `mesh-make` and `mesh-free` effects since the last reply: this
     /// process has no renderer, so the one that draws its view makes them.
     meshes: Vec<Value>,
+    wake: Option<Option<f64>>, // the next reply's `wake` (host/wake.rs)
     /// Its requests go out (src/host_answers.rs).
     live: bool,
 }
@@ -240,6 +241,7 @@ impl Child_ {
             outbox: Vec::new(),
             logs: Vec::new(),
             meshes: Vec::new(),
+            wake: None,
             live: false,
         }
     }
@@ -447,6 +449,7 @@ impl Child_ {
                         self.logs.drain(..self.logs.len() - MAX_LOGS);
                     }
                     self.meshes.extend(fx.iter().filter(|e| is_mesh_effect(e)).cloned());
+                    self.wake = wake::of_effects(&fx).or(self.wake);
                     // Sounds and logs here; a hosted game can't quit its host.
                     self.audio.game_started(g.starts, &g.config.buses);
                     let rate = g.config.tick_rate;
@@ -589,6 +592,8 @@ impl Child_ {
         if !self.meshes.is_empty() {
             extra.insert("meshes".into(), Value::Array(std::mem::take(&mut self.meshes)));
         }
+        self.wake_reply(&mut extra);
+        let g = self.game.as_mut().unwrap();
         extra.insert("tick".into(), json!(g.tick));
         extra.insert("config".into(), g.raw_config.clone());
         // Its tick rate now, which a tick-rate effect may have changed.
@@ -781,6 +786,7 @@ struct Host {
     opened: Value,
     /// Input that came while it was busy, gathered for its next update.
     held: Option<Value>,
+    wake_at: Option<Instant>, // a turn-based game's next update without an event (host/wake.rs)
     /// Whole seconds it has not answered for, as its viewport says.
     slow: u64,
     /// An effect of the hosting game was answered (or the game died) since
@@ -906,6 +912,7 @@ impl Host {
             wait,
             opened,
             held: None,
+            wake_at: None,
             slow: 0,
             news: false,
             movie: None,
@@ -1101,6 +1108,7 @@ impl Host {
             // A turn-based hosting game updates to read them.
             self.news = true;
         }
+        self.wake_from(r);
         if let Some(a) = r.get("answers") {
             crate::host_answers::merge(&mut self.answers, a);
             self.news = true;
@@ -1591,7 +1599,7 @@ impl Hosts {
             if rate == 0 {
                 // Turn-based: one update when something happened.
                 let edge = has_edge(&first) || h.scene_edit.is_some() || !h.picks.is_empty() || !h.inbox.is_empty() || !crate::host_answers::none(&h.deliver);
-                if edge {
+                if h.wake_due() || edge {
                     inputs.push(first);
                 }
             } else {
@@ -1716,5 +1724,6 @@ fn spawn(dir: &Path, seed: u64, mute: bool, in_memory: bool, sandbox: Option<&ga
 pub(crate) mod ops;
 mod remote;
 mod shown;
+mod wake;
 #[cfg(test)]
 mod tests;
