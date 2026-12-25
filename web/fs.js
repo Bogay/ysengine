@@ -589,6 +589,21 @@ export async function gameFile(game, path, init) {
   return url ? fetch(url) : new Response(null, { status: 404 });
 }
 
+/** The game folder's files that `gay bundle --web` ships, path -> Shipped,
+ *  from its game/files.json ([path, size] pairs) in `game`'s folder (gameFile). None where
+ *  there is no files.json (the REPL's games, a folder served by serve.py). */
+export async function shippedFiles(game) {
+  const r = await gameFile(game, 'files.json', { cache: 'no-cache' });
+  if (!r.ok) return {};
+  const files = {};
+  for (const [path, size] of await r.json()) {
+    if (typeof path === 'string' && !path.split('/').some((p) => p === '' || p === '.' || p === '..')) {
+      files[path] = new Shipped(new URL(path.split('/').map(encodeURIComponent).join('/'), game.gameUrl), Number(size) || 0);
+    }
+  }
+  return files;
+}
+
 /** A file a web export ships (game/files.json, crates/gay-packages/src/bundle.rs): MemoryFolder
  * fetches it from `url` on its first read and keeps it. `size` is for list. */
 export class Shipped {

@@ -20,7 +20,7 @@ globalThis.fetch = async (u, init) => {
   if (url.protocol !== 'file:') return netFetch(u, init);
   return new Response(await readFile(url));
 };
-const { HandleFolder, MemoryFolder, Shipped, Watches, fileDialog } = await import('./fs.js');
+const { HandleFolder, MemoryFolder, Shipped, Watches, fileDialog, shippedFiles } = await import('./fs.js');
 const { pickedFile } = await import('./picked.js');
 const { LOG_LINES, keepLog, reports } = await import('./report.js');
 const { loadEngine } = await import('./wasm.js');
@@ -309,7 +309,7 @@ const fetched = [];
 globalThis.fetch = async (url) => {
   fetched.push(String(url));
   const body = served[String(url)];
-  return { ok: !!body, status: body ? 200 : 404, arrayBuffer: async () => body.buffer };
+  return { ok: !!body, status: body ? 200 : 404, arrayBuffer: async () => body.buffer, json: async () => JSON.parse(new TextDecoder().decode(body)) };
 };
 const shipped = new MemoryFolder({
   'decks/a.md': new Shipped('http://x/game/decks/a.md', 5),
@@ -325,6 +325,15 @@ check('shipped fetched once', fetched, ['http://x/game/decks/a.md']);
 check('shipped bytes', [...(await shipped.readBytes(['b.bin']))], [0xff, 0, 1]);
 a = await shipped.answer([{ fs: 'read', id: 'g', path: 'gone.txt' }]);
 check('shipped missing', /gone\.txt: 404/.test(a.g.error), true);
+
+// The list itself: the paths under the game's folder, none that climbs out, and
+// none at all where the folder has no files.json (web/engine.js asks it which
+// assets the export has before it fetches one).
+served['http://x/game/files.json'] = new TextEncoder().encode(JSON.stringify([['assets/a b.obj', 7], ['../x', 1], ['main.ys', 2]]));
+const list = await shippedFiles({ gameUrl: new URL("http://x/game/") });
+check('shipped names', Object.keys(list), ['assets/a b.obj', 'main.ys']);
+check('shipped url and size', [String(list['assets/a b.obj'].url), list['assets/a b.obj'].size], ['http://x/game/assets/a%20b.obj', 7]);
+check('no files.json', await shippedFiles({ gameUrl: new URL("http://x/other/") }), {});
 
 // save-as, offer and open-file (crates/gay-core/src/dialogs.rs on the desktop), with a fake page.
 {

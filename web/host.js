@@ -761,6 +761,14 @@ export class Hosts {
     return out;
   }
 
+  /** Is the scoped name an asset of a hosted game package that the package doesn't have?
+   *  Its files are all in the page (fs.js gameFile), so there is nothing to ask the server. */
+  lacks(scoped) {
+    const u = unscope(scoped);
+    const g = u && this.games.get(u[0])?.game;
+    return !!g?.inMemory && !u[1].startsWith('pack://') && !g.fileUrls?.has(`assets/${u[1]}`);
+  }
+
   /** The URL of a hosted game's asset (a scoped name), or null. */
   assetUrl(scoped) {
     const u = unscope(scoped);

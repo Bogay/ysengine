@@ -11,7 +11,7 @@ import * as net from './net.js';
 import { Hosts, viewports } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { keepLog, reports } from './report.js';
-import { DIALOG_OPS, MemoryFolder, ServerFolder, Shipped, Watches, fileDialog, gameFile, opfsFolder, pictures } from './fs.js';
+import { DIALOG_OPS, MemoryFolder, ServerFolder, Watches, fileDialog, gameFile, opfsFolder, pictures, shippedFiles } from './fs.js';
 import { Http, isHttpEffect } from './http.js';
 import { GamePacks } from './game-packs.js';
 import { Passkey, SecretVault } from './secrets.js';
@@ -407,6 +407,8 @@ export class Game {
     this.ys = ys;
     this.canvas = canvas;
     this.gameUrl = gameUrl;
+    /** @type {ReturnType<typeof shippedFiles> | null} files.json's files, once asked for */
+    this.shipped = /** @type {ReturnType<typeof shippedFiles> | null} */ (null);
     this.srcUrl = srcUrl;
     this.log = keepLog(this, log);
     this.name = name;
@@ -2034,24 +2036,10 @@ export class Game {
     return files;
   }
 
-  /** The game folder's files that `gay bundle --web` ships, from its
-   *  game/files.json ([path, size] pairs), each fetched on its first read
-   *  (fs.js Shipped). None where there is no files.json (the REPL's games). */
-  async shippedFiles() {
-    try {
-      const r = await gameFile(this, 'files.json', { cache: 'no-cache' });
-      if (!r.ok) return {};
-      const files = {};
-      for (const [path, size] of await r.json()) {
-        if (typeof path === 'string' && !path.split('/').some((p) => p === '' || p === '.' || p === '..')) {
-          files[path] = new Shipped(new URL(path.split('/').map(encodeURIComponent).join('/'), this.gameUrl), Number(size) || 0);
-        }
-      }
-      return files;
-    } catch (e) {
-      this.log(`files.json: ${e.message}`);
-      return {};
-    }
+  /** The game folder's files that `gay bundle --web` ships (fs.js
+   *  shippedFiles), asked for once. None where there is no files.json. */
+  shippedFiles() {
+    return this.shipped ??= shippedFiles(this).catch((e) => (this.log(`files.json: ${e.message}`), {}));
   }
 
   /** Answer the last update's fs requests as input.fs. The update waits
@@ -3481,10 +3469,15 @@ export class Game {
         fetching.delete(file);
         continue;
       }
-      written
-        .then(async (mine) => {
+      // A web export lists the game's files, so one it doesn't have (a mesh
+      // name's .glb and .gltf, tried before its .obj) is missing without a request.
+      // A hosted game package has every file it has in the page already.
+      const unlisted = own && !this.fileUrls?.has(`assets/${file}`)
+        ? this.shippedFiles().then((all) => Object.keys(all).length > 0 && !(`assets/${file}` in all)) : Promise.resolve(this.hosts.lacks(file));
+      Promise.all([written, unlisted])
+        .then(async ([mine, gone]) => {
           if (mine) return mine;
-          if (!url) return null;
+          if (!url || gone) return null;
           const r = await fetch(url);
           return r.ok ? new Uint8Array(await r.arrayBuffer()) : null;
         })

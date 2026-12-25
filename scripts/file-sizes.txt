@@ -3,16 +3,16 @@
 # file, a small fix may raise the number by a few lines (said in the pull request), and
 # cargo xtask file-sizes --update lowers it after a split. `LINES PATH  # why` is an exception,
 # one thing that reads better whole: its number may go up in a pull request that says why.
+1824 crates/gay-core/prelude/45-scene.ys
 1828 crates/gay-formats/src/load.rs
+1813 crates/gay-packages/src/pkg.rs
 1590 crates/gay-physics/src/world.rs
-1634 crates/gay-render/src/mesh.rs
+1617 crates/gay-render/src/mesh.rs
 1768 crates/gay-table/src/lib.rs
 2464 crates/gay-ys-front/src/yaml.rs  # the YAML scanner and parser: one state machine
 1742 crates/gay-ys-host/src/code.rs
-3517 crates/gay-ys/src/core.rs
+3515 crates/gay-ys/src/core.rs
 2123 crates/gay-ys/src/eval.rs
 1728 crates/gay/src/host.rs
 1956 crates/gay/src/network/net.rs
-1813 crates/gay-packages/src/pkg.rs
-1824 crates/gay-core/prelude/45-scene.ys
-3675 web/engine.js
+3668 web/engine.js
