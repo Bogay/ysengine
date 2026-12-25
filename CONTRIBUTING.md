@@ -297,8 +297,8 @@ send a pull request that only renames error types.
   hand-started runs, and a pull request
   with the `examples` label, also check every game and app of
   [gay-engine-examples](https://github.com/Bogay/gay-engine-examples) against the change
-  (`scripts/examples-check.ys`, `just examples-check`: `gay test`, `gay lint` and a headless
-  shot each). A failure there may mean the example needs updating to a changed API, not
+  (`scripts/examples-check.ys`, `just examples-check`: `gay test`, `gay lint`, a headless
+  shot, and its shaders compiled by Chrome each). A failure there may mean the example needs updating to a changed API, not
   that the engine broke; the summary names the game and the check.
 - By contributing you agree that your work is released under the project's
   [MIT License](LICENSE).

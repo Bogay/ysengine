@@ -219,7 +219,9 @@ pub(crate) fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Ar
 /// game's files with the plugins line and the driver; `test_assert` and
 /// `test_game` for test files), init's `env`, the `fonts` metrics handed to
 /// the prelude and the `tick_rate`, for running a game outside the engine
-/// (such as on the `ysc` binary). `test_game`'s helpers call natives only
+/// (such as on the `ysc` binary). `shaders` holds the WGSL modules made from the game's
+/// `defshader`s ({name: {"2d", "3d"}}, null where a shader can't draw that) and
+/// `shader_problems` the ones that failed; web/shaders.e2e.mjs gives them to a browser. `test_game`'s helpers call natives only
 /// `gay test` defines (`engine-test-picks`, the `engine-test-physics-*` ones
 /// in crates/gay-devtools/src/testphys.rs), so outside it they need stand-ins. The prelude's
 /// shaping natives (`text-impl-advs` and friends, crates/gay-core/src/text_fns.rs)
@@ -235,6 +237,8 @@ pub(crate) fn dump(args: Args) -> Result<()> {
     let (body, _) = game::join_sources(1 + pre.lines().count() as i64, &texts);
     let (mut fonts, _) = gay_render::fonts::metrics_of(game::game_fonts(&platform::Native, &args.dir), |p| std::fs::read(p));
     gay_render::fonts::add_fallbacks(&mut fonts, &game.config.font_fallbacks);
+    let (shaders, shader_problems) = gay_render::gpu::compile_shaders(&game.shaders);
+    let shaders: serde_json::Map<_, _> = shaders.into_iter().map(|s| (s.name, json!({"2d": s.wgsl.ok(), "3d": s.wgsl3d.ok()}))).collect();
     println!(
         "{}",
         json!({
@@ -246,6 +250,8 @@ pub(crate) fn dump(args: Args) -> Result<()> {
             "fonts": fonts,
             "lang": game.lang_arg(),
             "tick_rate": game.config.tick_rate,
+            "shaders": shaders,
+            "shader_problems": shader_problems,
         })
     );
     Ok(())

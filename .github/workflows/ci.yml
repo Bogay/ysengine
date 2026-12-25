@@ -4,7 +4,8 @@
 # cargo xtask check --full runs every night, and when started by hand, in nightly.yml.
 # When started by hand, and on a pull request labelled `examples`, this also checks every
 # game and app of Bogay/gay-engine-examples against this engine
-# (scripts/examples-check.ys, a gay script: gay test, gay lint and a headless shot each, about 2 minutes).
+# (scripts/examples-check.ys, a gay script: gay test, gay lint, a headless shot and
+# Chrome compiling its shaders each, about 3 minutes).
 #
 # Free: the repository is public, and standard GitHub-hosted runners cost nothing there.
 # Pull requests from forks run with a read-only token and no secrets.
