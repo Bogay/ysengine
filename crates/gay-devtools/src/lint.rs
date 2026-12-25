@@ -123,7 +123,8 @@ fn check(dir: &std::path::Path, layout: bool, max_line: Option<u64>, overrides: 
             req["overrides"] = Value::Object(overrides.clone());
         }
         let req = gay_core::files::with_lint_config(&req, root_of(dir));
-        let a = gay_core::ysc_backend::on_big_stack(|| gay_server_core::code::script_answer(&req, &name, Some(&text))).map_err(anyhow::Error::msg)?;
+        let files = crate::script::required(&dir.to_string_lossy(), &text).map_err(anyhow::Error::msg)?;
+        let a = gay_core::ysc_backend::on_big_stack(|| gay_server_core::code::script_answer(&req, &name, Some(&text), &files)).map_err(anyhow::Error::msg)?;
         return Ok(a["problems"].as_array().cloned().unwrap_or_default());
     }
     // A gay-server app (app.yaml here) is checked as `gay-server lint` does:

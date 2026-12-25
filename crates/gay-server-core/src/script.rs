@@ -17,7 +17,7 @@ pub use crate::script_test::{check_tests, ScriptTest, TestAnswer};
 pub const SCRIPT_PRELUDE: &str = include_str!("script-prelude.ys");
 
 /// What a script asks for beyond a server's asks.
-pub const SCRIPT_KINDS: &[&str] = &["file", "upload", "stdin", "run", "spawn", "proc", "at-exit", "remote"];
+pub const SCRIPT_KINDS: &[&str] = &["file", "upload", "stdin", "run", "spawn", "proc", "at-exit", "remote", "now"];
 
 /// Where a script is after a step.
 pub enum Step {
@@ -33,6 +33,8 @@ pub struct Start<'a> {
     /// The script's name in errors (its path, as typed).
     pub name: &'a str,
     pub src: &'a str,
+    /// The files its `requires` names ([`required_files`]), in load order.
+    pub files: &'a [(String, String)],
     pub args: &'a [String],
     pub env: &'a BTreeMap<String, String>,
     pub cwd: &'a str,
@@ -42,14 +44,57 @@ pub struct Script {
     inst: Instance,
 }
 
-/// The built-in packages a script names in a top-level `requires` written on
-/// one line (`requires =:: [html, template]`). Only that line counts, so a
-/// script that holds a game's text (`requires: [physics]`) loads nothing.
-pub fn requires(src: &str) -> Vec<String> {
+/// What a script names in a top-level `requires` written on one line
+/// (`requires =:: [html, ./harness.ys]`). Only that line counts, so a script
+/// that holds a game's text (`requires: [physics]`) loads nothing.
+fn named(src: &str) -> Vec<String> {
     src.lines()
         .filter_map(|l| l.strip_prefix("requires")?.trim_start().strip_prefix('='))
-        .flat_map(|list| crate::plugin_manifest::requires_in_source(&format!("requires{list}")))
+        .flat_map(|list| crate::plugin_manifest::requires_named_in_source(&format!("requires{list}")))
         .collect()
+}
+
+/// The built-in packages among them: every name that isn't a file's.
+pub fn requires(src: &str) -> Vec<String> {
+    named(src).iter().filter(|n| !n.ends_with(".ys")).map(|n| crate::plugin_manifest::short_name(n).to_string()).collect()
+}
+
+/// The YS files a script's `requires` names (`./harness.ys`: a path from the
+/// file that names it), and the ones those name, as (path, text): each after
+/// the ones it names itself, and once. `read` reads one; no I/O happens here.
+pub fn required_files(script: &str, src: &str, read: &dyn Fn(&str) -> Result<String, String>) -> Result<Vec<(String, String)>, String> {
+    fn visit(at: &str, src: &str, read: &dyn Fn(&str) -> Result<String, String>, seen: &mut Vec<String>, out: &mut Vec<(String, String)>) -> Result<(), String> {
+        for name in named(src).into_iter().filter(|n| n.ends_with(".ys")) {
+            let path = beside(at, &name);
+            if seen.contains(&path) {
+                continue;
+            }
+            seen.push(path.clone());
+            let text = read(&path).map_err(|e| format!("{at}: requires {name}: {e}"))?;
+            visit(&path, &text, read, seen, out)?;
+            out.push((path, text));
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    visit(script, src, read, &mut vec![beside("", script)], &mut out)?;
+    Ok(out)
+}
+
+/// `name` from the folder of `at`, without `.` and with `..` followed up.
+fn beside(at: &str, name: &str) -> String {
+    let dir = at.rfind('/').map_or("", |i| &at[..=i]);
+    let whole = if name.starts_with('/') { name.to_string() } else { format!("{dir}{name}") };
+    let mut parts: Vec<&str> = Vec::new();
+    for p in whole.split('/').filter(|p| !p.is_empty() && *p != ".") {
+        match (p, parts.last()) {
+            ("..", Some(last)) if *last != ".." => {
+                parts.pop();
+            }
+            _ => parts.push(p),
+        }
+    }
+    format!("{}{}", if whole.starts_with('/') { "/" } else { "" }, parts.join("/"))
 }
 
 fn strings(v: impl IntoIterator<Item = String>) -> Value {
@@ -84,12 +129,16 @@ impl Script {
         inst.define("clojure.core/ENV", Value::map(gay_ys::map::Map::from_distinct(env)));
         inst.define("clojure.core/CWD", Value::str(start.cwd));
         // The built-in packages the script names (`requires =:: [html]`),
-        // before any of its code runs.
-        for (file, src) in crate::packages::files_for(&requires(start.src)).map_err(|e| format!("{}: {e}", start.name))? {
+        // or a file it requires does, before any of their code runs.
+        let names: Vec<String> = start.files.iter().map(|f| f.1.as_str()).chain([start.src]).flat_map(requires).collect();
+        for (file, src) in crate::packages::files_for(&names).map_err(|e| format!("{}: {e}", start.name))? {
             inst.eval_file(file, &crate::packages::as_ys(src)).map_err(|e| format!("plugin file {file}: {e}"))?;
         }
         inst.set_call_limit(f64::INFINITY);
         natives(&mut inst);
+        for (name, src) in start.files {
+            inst.eval_file(name, src).map_err(|e| e.to_string())?;
+        }
         let r = inst.eval_file_value_within(start.name, start.src, f64::INFINITY).map_err(|e| e.to_string())?;
         let mut script = Script { inst };
         let step = script.split(r)?;
@@ -134,7 +183,7 @@ mod tests {
     fn start(src: &str, args: &[&str]) -> Result<(Script, Step), String> {
         let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
         let env = BTreeMap::from([("HOME".to_string(), "/home/ann".to_string())]);
-        Script::start(&Start { name: "t.ys", src, args: &args, env: &env, cwd: "/work" }, |_| {})
+        Script::start(&Start { name: "t.ys", src, files: &[], args: &args, env: &env, cwd: "/work" }, |_| {})
     }
 
     #[test]
@@ -205,6 +254,24 @@ mod tests {
         // A name gay-server lacks is an error.
         let e = start("!ys-0\nrequires =:: [nope]\n", &[]).err().unwrap();
         assert!(e.starts_with("t.ys: requires names \"nope\""), "{e}");
+    }
+
+    #[test]
+    fn requires_loads_files_beside_the_script() {
+        let disk = |p: &str| match p {
+            "tools/lib.ys" => Ok("!ys-0\nrequires =:: [html, ../more.ys]\ndefn twice(x): more(x * 2)\n".to_string()),
+            "more.ys" => Ok("!ys-0\nrequires =:: [tools/lib.ys]\ndefn more(x): x + 1\n".to_string()),
+            _ => Err("no such file".to_string()),
+        };
+        let src = "!ys-0\nrequires =:: [./lib.ys, 'lib.ys']\ndefn main(): exit(twice(4) html-escape('<'))\n";
+        assert!(requires(src).is_empty());
+        let files = required_files("tools/t.ys", src, &disk).unwrap();
+        assert_eq!(files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["more.ys", "tools/lib.ys"]);
+        let start = Start { name: "tools/t.ys", src, files: &files, args: &[], env: &BTreeMap::new(), cwd: "." };
+        let step = Script::start(&start, |_| {}).unwrap().1;
+        assert!(matches!(step, Step::Exit { code: 9, message: Some(m) } if m == "&lt;"));
+        let e = required_files("/a/t.ys", "requires =:: [../nope.ys]\n", &|p| Err(format!("read {p}"))).unwrap_err();
+        assert_eq!(e, "/a/t.ys: requires ../nope.ys: read /nope.ys");
     }
 
     #[test]

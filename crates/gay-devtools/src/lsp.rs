@@ -318,7 +318,7 @@ impl Server {
                 req = gay_core::files::with_lint_config(&req, dir);
             }
             req["files"] = json!({name.clone(): text});
-            return gay_server_core::code::script_answer(&req, &name, Some(&text));
+            return gay_server_core::code::script_answer(&req, &name, Some(&text), &crate::script::required(&path.to_string_lossy(), &text).unwrap_or_default());
         }
         let place = self.place(path);
         if place.app {
@@ -935,6 +935,19 @@ mod tests {
         let ds = diags["params"]["diagnostics"].as_array().unwrap();
         // Only the game prelude's draw-rect is unknown (inside the asks block too).
         assert_eq!(ds.iter().map(|d| (d["code"].as_str().unwrap(), d["range"]["start"]["line"].as_u64().unwrap())).collect::<Vec<_>>(), vec![("unknown-name", 6)], "{ds:?}");
+    }
+
+    #[test]
+    fn a_script_knows_the_files_it_requires() {
+        let d = tmp("script-files");
+        std::fs::write(d.join("lib.ys"), "!ys-0\nrequires =:: [html]\n# Doubles x.\ndefn twice(x): x * 2\n").unwrap();
+        let text = "#!/usr/bin/env -S gay script\n!ys-0\nrequires =:: [./lib.ys]\ndefn main():\n  say: twice(2) html-escape('<')\n  say: thrice(2)\n";
+        std::fs::write(d.join("tool.ys"), text).unwrap();
+        let mut s = Server::new(None);
+        let out = send(&mut s, &[open(&path_to_uri(&d.join("tool.ys")), text)]);
+        let diags = out.iter().find(|m| m["method"] == "textDocument/publishDiagnostics").unwrap();
+        let ds = diags["params"]["diagnostics"].as_array().unwrap();
+        assert_eq!(ds.iter().map(|d| (d["code"].as_str().unwrap(), d["range"]["start"]["line"].as_u64().unwrap())).collect::<Vec<_>>(), vec![("unknown-name", 5)], "{ds:?}");
     }
 
     #[test]

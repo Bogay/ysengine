@@ -58,9 +58,16 @@ pub fn run_with(args: Vec<String>, more: &More) -> ! {
         };
         std::process::exit(code);
     }
+    let files = match required(file, &src) {
+        Ok(f) => f,
+        Err(e) => {
+            eprintln!("{e}");
+            std::process::exit(1);
+        }
+    };
     let env: BTreeMap<String, String> = std::env::vars().collect();
     let cwd = std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default();
-    let start = Start { name: file, src: &src, args: &args[1..], env: &env, cwd: &cwd };
+    let start = Start { name: file, src: &src, files: &files, args: &args[1..], env: &env, cwd: &cwd };
     let mut log = Vec::new();
     let recording = mode == Some("--record");
     if recording {
@@ -86,6 +93,11 @@ pub fn run_with(args: Vec<String>, more: &More) -> ! {
     }
     let _ = std::io::stdout().flush();
     std::process::exit(code);
+}
+
+/// The YS files a script's `requires` names, read from the disk.
+pub fn required(file: &str, src: &str) -> Result<Vec<(String, String)>, String> {
+    gay_server_core::script::required_files(file, src, &|p| std::fs::read_to_string(p).map_err(|e| format!("read {p}: {e}")))
 }
 
 /// The status a script's run ends with, its error (if any) on stderr.
@@ -154,7 +166,8 @@ fn tests_path(file: &str) -> std::path::PathBuf {
 /// the test says.
 fn run_test(file: &str, src: &str, t: &gay_server_core::script::ScriptTest) -> Result<(), String> {
     SINK.with(|s| *s.borrow_mut() = Sink::Capture(String::new(), String::new()));
-    let start = Start { name: file, src, args: &t.args, env: &t.env, cwd: &t.cwd };
+    let files = required(file, src)?;
+    let start = Start { name: file, src, files: &files, args: &t.args, env: &t.env, cwd: &t.cwd };
     let mut answers = t.answers.iter();
     let mut n = 0;
     let mut wrong = None;
@@ -272,7 +285,8 @@ fn perform(effect: &Value, more: &More) -> Result<Value, String> {
             std::io::stdin().read_to_string(&mut t).map_err(|e| format!("read-stdin: {e}"))?;
             Value::String(t)
         }
-        "fetch" => fetch(body),
+        "fetch" => fetch(body)?,
+        "now" => json!(now_ms()),
         "upload" => upload(body)?,
         "run" => run_program(body)?,
         "spawn" => spawn(body)?,
@@ -310,17 +324,32 @@ fn own_host(e: &Value) -> Vec<String> {
 }
 
 /// A fetch from a script may reach any host: the script is the user's own
-/// tool, not a game or an app on the web.
-fn fetch(body: &Value) -> Value {
+/// tool, not a game or an app on the web. A `"file"` that can't be read, or a
+/// `"to"` that can't be written, stops the script, as a file ask does.
+fn fetch(body: &Value) -> Result<Value, String> {
+    use gay_server_core::asks::reword;
     let mut e = body.clone();
     if !e.is_object() {
-        return failed("fetch wants {\"url\" ..}");
+        return Ok(failed("fetch wants {\"url\" ..}"));
     }
     e["id"] = json!("fetch");
-    match gay_http::check_server(&e, &own_host(&e)) {
-        Ok(req) => gay_server_core::asks::reword(gay_http::send(&req, &gay_http::HttpHooks::default()).value),
-        Err(a) => gay_server_core::asks::reword(a),
-    }
+    let s = match gay_http::check_script(&e, &own_host(&e)) {
+        Ok(s) => s,
+        Err(a) => return Ok(reword(a)),
+    };
+    let raw = match s.raw {
+        None => None,
+        Some(gay_http::RawBody::Text(t)) => Some(gay_http::Outgoing::bytes(t.into_bytes(), s.kind.as_deref().unwrap_or("text/plain; charset=utf-8"))),
+        Some(gay_http::RawBody::File(path)) => {
+            let (file, size) = open_file("fetch", &path)?;
+            Some(gay_http::Outgoing::file(file, size, s.kind.as_deref().unwrap_or(gay_server_core::files::content_type(&path))))
+        }
+    };
+    let to: Option<Box<dyn Write + Send>> = match &s.to {
+        None => None,
+        Some(p) => Some(Box::new(std::fs::File::create(p).map_err(|e| format!("fetch: write {p}: {e}"))?)),
+    };
+    Ok(reword(gay_http::send_script(&s.req, raw, to)))
 }
 
 /// The seconds an upload-file may take, unless it says (`timeout`), and at most.
@@ -357,7 +386,7 @@ fn upload(body: &Value) -> Result<Value, String> {
         Ok(req) if !req.secrets.is_empty() => return Ok(failed("upload-file: scripts have no stored secrets (put the header's text itself)")),
         Ok(mut req) => {
             req.timeout = Duration::from_secs_f64(secs);
-            gay_http::send_file(&req, file, size, &kind).value
+            gay_http::send_script(&req, Some(gay_http::Outgoing::file(file, size, &kind)), None)
         }
         Err(a) => a,
     };
@@ -745,7 +774,7 @@ pub(crate) fn run_embedded(name: &str, src: &str, args: &[String]) -> anyhow::Re
 /// with the environment `env`, and `more` for the asks the caller answers.
 pub fn run_builtin(name: &str, src: &str, args: &[String], env: &BTreeMap<String, String>, more: &More) -> anyhow::Result<i32> {
     let cwd = std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default();
-    let start = Start { name, src, args, env, cwd: &cwd };
+    let start = Start { name, src, files: &[], args, env, cwd: &cwd };
     let r = Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step, &mut |e, all| if all { perform_all(e, more) } else { perform(e, more) }));
     at_exit(more);
     stop_spawned();
@@ -774,7 +803,7 @@ mod tests {
     fn run_src(src: &str, args: &[&str]) -> Result<i32, String> {
         let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
         let env = BTreeMap::new();
-        let start = Start { name: "t.ys", src, args: &args, env: &env, cwd: "." };
+        let start = Start { name: "t.ys", src, files: &[], args: &args, env: &env, cwd: "." };
         Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step, &mut |e, all| if all { perform_all(e, &none) } else { perform(e, &none) }))
     }
 
@@ -943,6 +972,78 @@ defn main(dir):
         std::fs::remove_dir_all(&d).unwrap();
     }
 
+    /// What a fetch sends and answers beyond a server app's: HEAD, OPTIONS,
+    /// text, a file, a cookie, the answer's headers, its bytes in a file.
+    #[test]
+    fn a_fetch_sends_and_keeps_what_a_tool_needs() {
+        let d = std::env::temp_dir().join(format!("gay-script-fetch-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let path = |n: &str| d.join(n).display().to_string();
+        std::fs::write(d.join("a.png"), [0x89, 0, 0xff]).unwrap();
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/k", l.local_addr().unwrap());
+        let replies: [&[u8]; 6] = [
+            b"200 OK\r\ncontent-length: 9000000\r\nETag: \"v1\"\r\n\r\n",
+            b"204 No Content\r\nset-cookie: a=1\r\nset-cookie: b=2; Path=/\r\n\r\n",
+            b"303 See Other\r\nlocation: /next\r\ncontent-length: 0\r\n\r\n",
+            b"201 Created\r\ncontent-length: 2\r\n\r\n[]",
+            b"200 OK\r\ncontent-length: 4\r\n\r\n\x89\x00\xff\n",
+            b"404 Not Found\r\ncontent-length: 2\r\n\r\nno",
+        ];
+        let server = std::thread::spawn(move || {
+            replies.map(|reply| {
+                let (mut s, _) = l.accept().unwrap();
+                let (mut all, mut buf) = (Vec::new(), [0u8; 4096]);
+                loop {
+                    let n = s.read(&mut buf).unwrap();
+                    all.extend_from_slice(&buf[..n]);
+                    let Some(end) = all.windows(4).position(|w| w == b"\r\n\r\n") else { continue };
+                    let head = String::from_utf8_lossy(&all[..end]).to_ascii_lowercase();
+                    let len: usize = head.lines().find_map(|l| l.strip_prefix("content-length: ")).map_or(0, |n| n.parse().unwrap());
+                    if all.len() >= end + 4 + len {
+                        s.write_all(&[b"HTTP/1.1 ", reply].concat()).unwrap();
+                        break (head, all[end + 4..].to_vec());
+                    }
+                }
+            })
+        });
+        let ask = |mut e: Value| {
+            e["url"] = json!(url);
+            perform(&json!({"fetch": e}), &none).unwrap()
+        };
+        let head = ask(json!({"http": "head"}));
+        assert_eq!((&head["ok"], &head["headers"]["etag"], &head["text"]), (&json!(true), &json!("\"v1\""), &json!("")), "{head}");
+        let options = ask(json!({"http": "options", "headers": {"origin": "https://a.example"}}));
+        assert_eq!((&options["status"], &options["headers"]["set-cookie"]), (&json!(204), &json!(["a=1", "b=2; Path=/"])), "{options}");
+        let text = ask(json!({"http": "post", "text": "{ \"a\": 1.50 }", "type": "application/json", "headers": {"Cookie": "sid=1"}}));
+        assert_eq!((&text["status"], &text["headers"]["location"]), (&json!(303), &json!("/next")), "{text}");
+        let file = ask(json!({"http": "post", "file": path("a.png")}));
+        assert_eq!((&file["status"], &file["body"]), (&json!(201), &json!([])), "{file}");
+        let kept = ask(json!({"http": "get", "as": "file", "to": path("b.bin")}));
+        assert_eq!((&kept["ok"], &kept["size"], &kept["headers"]["content-length"]), (&json!(true), &json!(4), &json!("4")), "{kept}");
+        assert_eq!(std::fs::read(d.join("b.bin")).unwrap(), [0x89, 0, 0xff, b'\n']);
+        let gone = ask(json!({"http": "get", "as": "file", "to": path("c.bin")}));
+        assert_eq!((&gone["ok"], &gone["status"], &gone["text"]), (&json!(false), &json!(404), &json!("no")), "{gone}");
+        let got = server.join().unwrap();
+        assert!(got[0].0.starts_with("head /k ") && got[1].0.starts_with("options /k ") && got[1].0.contains("origin: https://a.example"), "{got:?}");
+        assert!(got[2].0.contains("content-type: application/json") && got[2].0.contains("cookie: sid=1"), "{}", got[2].0);
+        assert_eq!(got[2].1, b"{ \"a\": 1.50 }");
+        assert!(got[3].0.contains("content-type: image/png"), "{}", got[3].0);
+        assert_eq!(got[3].1, [0x89, 0, 0xff]);
+
+        let bad = |e: Value| ask(e)["error"].as_str().unwrap().to_string();
+        assert!(bad(json!({"http": "get", "text": "x"})).contains("a get has no body"));
+        assert!(bad(json!({"http": "head", "body": 1})).contains("a head has no body"));
+        assert!(bad(json!({"http": "post", "text": "x", "body": 1})).contains("one of body, text, form"));
+        assert!(bad(json!({"http": "post", "body": 1, "type": "text/plain"})).contains("goes with"));
+        assert!(bad(json!({"http": "get", "as": "image", "name": "x"})).contains("\"as\" \"file\""));
+        assert!(bad(json!({"http": "trace"})).contains("unknown method"));
+        assert!(perform(&json!({"fetch": {"http": "post", "url": url, "file": path("nope")}}), &none).unwrap_err().contains("nope: "));
+        let now = perform(&json!({"now": "ms"}), &none).unwrap().as_u64().unwrap();
+        assert!(now > 1_700_000_000_000, "{now}");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     #[test]
     fn programs_run_capture_fail_and_spawn() {
         let src = r#"!ys-0
@@ -974,7 +1075,7 @@ defn main():
 
     fn run_src_with(src: &str, ask: &mut dyn FnMut(&Value, bool) -> Result<Value, String>) -> Result<i32, String> {
         let env = BTreeMap::new();
-        let start = Start { name: "t.ys", src, args: &[], env: &env, cwd: "." };
+        let start = Start { name: "t.ys", src, files: &[], args: &[], env: &env, cwd: "." };
         Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step, ask))
     }
 

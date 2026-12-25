@@ -4,9 +4,9 @@
 #
 # A script's main(& args) gives back a value, or an ask as a server's
 # handler does (asks: blocks work the same). Besides the server's asks
-# (fetch, sleep, random, hash, ..) a script asks for files, the standard
-# input and other programs. ARGV, ENV and CWD hold the command line, the
-# environment and the working folder.
+# (fetch, sleep, random, hash, ..; its fetch does more, docs/scripts.md) a
+# script asks for files, the standard input and other programs. ARGV, ENV and
+# CWD hold the command line, the environment and the working folder.
 
 # Stop with this exit status (and a message on stderr).
 defn exit:
@@ -33,6 +33,9 @@ defn move-file(from to): hash-map("file" hash-map("op" "move" "path" from "to" t
 defn remove-file(path): hash-map("file" hash-map("op" "remove" "path" path))
 defn remove-tree(path): hash-map("file" hash-map("op" "remove-tree" "path" path))
 defn temp-dir(): hash-map("file" hash-map("op" "temp-dir"))
+
+# The time: milliseconds since 1970, as a server's req.now.
+defn now-ms(): hash-map("now" "ms")
 
 # PUT a file's bytes, any kind and size, to url. opts: "headers" {name value}
 # (its "content-type", else the name's type) and "timeout" (seconds, 600).
