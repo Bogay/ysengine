@@ -354,9 +354,15 @@ pub fn pick_hosted_in(textures: &mut dyn Textures, game: &HostedView, id: &str, 
     }
     let shapes = b.take_ids(game.size);
     let (loads, points): (Vec<Value>, Vec<Value>) = picks.iter().cloned().partition(is_preload_ask);
+    // Its questions about its own meshes (a VRM's file, a model's clips) and
+    // particle systems.
+    let (asks, points): (Vec<Value>, Vec<Value>) = points.into_iter().partition(|e| is_mesh_ask(e) || is_particle_ask(e));
     let mut out = answer_picks(&shapes, &points);
     for e in &loads {
         out[pick_tag(e)] = preload_answer(textures, e, &scope_prefix(id));
+    }
+    for e in &asks {
+        out[pick_tag(e)] = own_answer(textures, e, id);
     }
     out
 }
@@ -452,6 +458,24 @@ pub(super) fn mesh_answer(textures: &mut dyn Textures, e: &Value, hosted: &Hoste
         None => Err("pick mesh needs mesh: name".into()),
     };
     r.unwrap_or_else(|why| serde_json::json!({"error": why}))
+}
+
+/// The answer to hosted game `id`'s question about a mesh or particle
+/// system of its own: asked by its scoped name. It hosts no games, so a
+/// `:` in the name is part of it.
+fn own_answer(textures: &mut dyn Textures, e: &Value, id: &str) -> Value {
+    let mut ask = e.clone();
+    let key = if is_mesh_ask(e) { "mesh" } else { "particles" };
+    let scope = |name: &mut Value| {
+        if let Some(n) = name.as_str() {
+            *name = Value::String(format!("{}{n}", scope_prefix(id)));
+        }
+    };
+    ask.get_mut(key).map(scope);
+    // A `retarget` names the mesh that has the clips.
+    ask.get_mut("retarget").and_then(|r| r.get_mut("mesh")).map(scope);
+    let none = Hosted::default();
+    if key == "mesh" { mesh_answer(textures, &ask, &none) } else { particle_answer(textures, &ask, &none) }
 }
 
 /// The answer to a particle question: `Textures::particle_info` for the

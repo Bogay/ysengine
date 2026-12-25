@@ -364,6 +364,10 @@ without it. A pick through the viewport walks the view in place, as it did.
 | `host-particles(id tag name [opts])` | Asks the engine about the hosted game's particle system `name`: see [Counting particles](#counting-particles). |
 | `host-to-game(cmd config [x y])`, `host-from-game(cmd config [x y])` | A point of your canvas in the hosted game's canvas, for the viewport command `cmd` and the game's config (`host-config`), and the other way, to draw gizmos over the game's things. Both assume the viewport is not inside a moved group. |
 
+A hosted game's own picks are answered in its own input: points among its own draw ids, `preload`,
+and questions about its own meshes (`{"pick" "mesh"}`, which the [vrm](../plugins/vrm.md) plugin
+asks) and particle systems (`{"pick" "particles"}`).
+
 Your own plain picks see the viewport command (and its `id`), never the hosted game's ids. An
 editor draws a palette or thumbnails of the game's art with `host-asset`, as in
 `{"sprite" host-asset("game" "tiles") "region" "wall" "x" 0 "y" 0}`.

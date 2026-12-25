@@ -510,7 +510,11 @@ fn particle_questions_are_answered_beside_picks() {
         json!({"pick": "particles", "tag": "lost", "particles": "g:nope"}),
         json!({"pick": [5, 5], "tag": "plain"}),
     ];
-    let a = pick_view_with(&mut ParticlesOnly(lib), &view, 1.0, (100, 100), &picks, &hosted);
+    // The hosted game's own question names its system as it does.
+    let mut lib = ParticlesOnly(lib);
+    let own = pick_hosted(&mut lib, &hosted["g"], "g", 1.0, &[json!({"pick": "particles", "tag": "n", "particles": "flame", "t": 0.5})]);
+    assert!((10..=11).contains(&own["n"]["live"].as_u64().unwrap()), "{own}");
+    let a = pick_view_with(&mut lib, &view, 1.0, (100, 100), &picks, &hosted);
     // 20 a second for a second's life: about 10 alive at 0.5, 5 at
     // 0.25, 20 once the first die.
     let n = |v: &Value| v.as_u64().unwrap();
@@ -1042,6 +1046,19 @@ fn preload_without_a_gpu() {
     let hosted = hosted_one(json!([]));
     let own = pick_hosted(&mut files, &hosted["g"], "g", 1.0, &[ask, json!({"pick": [1, 1], "tag": "p"})]);
     assert_eq!((&own["t"]["ready"], own["t"]["failed"].get("nope").is_some(), &own["p"]), (&json!(true), true, &json!([])), "{own}");
+}
+
+/// A hosted game's question about its own mesh is answered by its own
+/// name (a VRM avatar reads its file this way), not taken for a point.
+#[test]
+fn a_hosted_game_asks_about_its_own_mesh() {
+    let cubes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/games/cubes");
+    let mut files = MeshFiles::of_dir_with_mounts(&cubes, vec![("g".to_string(), cubes.clone())]);
+    let hosted = hosted_one(json!([]));
+    let asks = [json!({"pick": "mesh", "mesh": "crate", "tag": "c"}), json!({"pick": "mesh", "mesh": "nope", "tag": "n"})];
+    let own = pick_hosted(&mut files, &hosted["g"], "g", 1.0, &asks);
+    assert!(own["c"].is_object() && own["c"].get("error").is_none(), "{own}");
+    assert!(own["n"]["error"].is_string(), "{own}");
 }
 
 /// camera3d's `sky` and light3d's `ambient: sky` parse; fog takes the sky
