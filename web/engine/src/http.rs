@@ -62,6 +62,7 @@ pub(crate) fn request_json(r: &http::Request) -> Value {
         "secrets": r.secrets,
         "timeout": r.timeout.as_secs_f64(),
         "image": r.image,
+        "beside": r.beside,
         "pack": r.pack.as_ref().map(|p| json!({"name": p.name, "hash": p.hash, "game": p.game, "from": p.from})),
         "upload": r.upload.as_ref().map(http::upload_json),
     })
@@ -112,6 +113,7 @@ pub fn http_fill(request: &str, secrets: &str) -> Result<String, JsError> {
         upload: None,
         release: None,
         public_only: false,
+        beside: false,
     };
     Ok(match http::fill_secrets(&mut req, &|n| secrets.get(n).cloned()) {
         Ok(()) => {

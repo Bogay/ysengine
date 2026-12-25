@@ -55,7 +55,7 @@ const folderAt = (baseURI) => {
 check('the page\'s folder', [pageFolder() ?? null, ...['https://h.dev/fair/play.html?server.x=/a/b#pong', 'about:srcdoc', 'blob:https://h.dev/1-2', 'file:///home/a/play.html'].map(folderAt)],
   [null, 'https://h.dev/fair/', null, null, null]);
 check('post request', checked({ http: 'POST', id: 'send', url: 'https://h.dev/s', body: { score: 3, name: 'ann' }, headers: { Authorization: 'Bearer x' }, timeout: 2 }, ['h.dev']),
-  { request: { body: '{"name":"ann","score":3}', form: false, headers: [['Authorization', 'Bearer x']], id: 'send', image: null, method: 'POST', pack: null, secrets: [], timeout: 2, upload: null, url: 'https://h.dev/s' } });
+  { request: { beside: false, body: '{"name":"ann","score":3}', form: false, headers: [['Authorization', 'Bearer x']], id: 'send', image: null, method: 'POST', pack: null, secrets: [], timeout: 2, upload: null, url: 'https://h.dev/s' } });
 // A "form" post (#682): urlencoded fields, sent with that content type.
 const form = checked({ http: 'post', id: 'f', url: 'https://h.dev/t', form: { code: 'a b&c', n: 2 } }, ['h.dev']).request;
 check('form request', [form.form, form.body], [true, 'code=a+b%26c&n=2']);

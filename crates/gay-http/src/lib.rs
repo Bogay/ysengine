@@ -284,6 +284,10 @@ pub struct Request {
     /// Only to public addresses, as resolved too (a sandboxed game:
     /// [`Http::public_only`]).
     pub public_only: bool,
+    /// A file beside the game's page ([`beside_page`]): the page asks for it
+    /// as it asks for its own files, with the cookies of its own origin,
+    /// which a host that serves the page only to its visitor wants.
+    pub beside: bool,
     /// A POST or PUT body made of files (`"file"` or `"multipart"`), read
     /// only as the request goes out.
     pub upload: Option<Upload>,
@@ -718,7 +722,7 @@ pub fn beside_page(e: &Value, page: Option<&str>) -> Result<Option<(Value, Strin
 /// [`check`], with a path as `url` read as a file beside the page ([`beside_page`]).
 pub fn check_beside(e: &Value, allow: &[String], page: Option<&str>) -> Result<Request, Value> {
     match beside_page(e, page)? {
-        Some((e, host)) => check(&e, &[allow, &[host]].concat()),
+        Some((e, host)) => check(&e, &[allow, &[host]].concat()).map(|r| Request { beside: true, ..r }),
         None => check(e, allow),
     }
 }
@@ -870,7 +874,7 @@ fn check_methods(e: &Value, allow: &[String], methods: &[Method]) -> Result<Requ
         }
         Some(other) => return Err(failed(format!("\"as\" is \"image\", \"pack\", \"release\" or \"body\", not {other}"))),
     }
-    Ok(Request { id, method, url: url.to_string(), body, form: form.is_some(), headers, secrets, timeout: Duration::from_secs_f64(secs), image, pack, release, upload, public_only: false })
+    Ok(Request { id, method, url: url.to_string(), body, form: form.is_some(), headers, secrets, timeout: Duration::from_secs_f64(secs), image, pack, release, upload, public_only: false, beside: false })
 }
 
 /// The content type of a checked request's body.

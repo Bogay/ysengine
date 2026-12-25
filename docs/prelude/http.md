@@ -61,6 +61,8 @@ defn update(s in):
 
 - Only `get`, and only below the page's folder: a path that starts with `/` or has a `..` part is
   refused, and a redirect is not followed.
+- It is asked for as the page's own files are, with the cookies of the page's own origin, so it
+  also works where a host serves the page to its visitor alone. Every other request carries none.
 - A sandboxed game has no page: its paths are refused.
 - On the desktop there is no page either, and the request fails with an answer that says so. Check
   `env.platform` and open the folder there

@@ -105,9 +105,12 @@ export async function send(m, r, fetchFn = globalThis.fetch, image = null, pack 
     let resp;
     try {
       // No cookies, and no redirects: a request never leaves the allowed hosts.
+      // A file beside the page is asked for as the page's own files are, with
+      // its own origin's cookies: a host that serves the page to its visitor
+      // alone (a frame of a private page) answers 403 without them.
       resp = await fetchFn(r.url, {
         method: r.method, headers, body,
-        credentials: 'omit', redirect: 'error', signal: ctl.signal, cache: 'no-store',
+        credentials: r.beside ? 'same-origin' : 'omit', redirect: 'error', signal: ctl.signal, cache: 'no-store',
       });
     } catch (err) {
       if (ctl.signal.aborted) return failed(`timed out after ${r.timeout} s`);
