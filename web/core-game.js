@@ -29,8 +29,13 @@
 // A pack that comes over `http` is checked, mounted and kept by the page
 // (`sendHttp`), and the page's `?server.NAME=URL` go to the core.
 //
-// Not on the core yet, so not in this mode: online play.
-import { Game, fontList, serverOverrides } from './engine.js';
+// Videos, notifications and sources are the page's, as on engine.js
+// (video.js, notify.js, web/engine/src/source.rs): the core hands their
+// effects back, and what they answer goes in with the input.
+//
+// Online play: the connection and the bookkeeping stay engine.js's and
+// net.js's, and the ticks run on the core (`coreOnline`).
+import { Game, fontList, isSourceEffect, serverOverrides } from './engine.js';
 import { hostMeshEffect } from './host-meshes.js';
 import { pageFolder, send } from './http.js';
 import { gameFile } from './fs.js';
@@ -51,7 +56,7 @@ export function coreReads(path) {
 
 /** The effects the core has carried out itself, or that this mode leaves out:
  *  the page's `effect` must not see them. */
-const NOT_THE_PAGES = ['physics', 'locale', 'pick', 'fs', 'load', 'http', 'source', 'video', 'notify', 'secret', 'game', 'pack-forget', 'to-host'];
+const NOT_THE_PAGES = ['physics', 'locale', 'pick', 'fs', 'load', 'http', 'secret'];
 
 /** The debugger's part of a YS runtime as host.js, remote.js and engine.js
  *  ask it (ysc.js), answered by the game's core, whose runtime is inside. */
@@ -181,6 +186,8 @@ export class CoreGame extends Game {
     const files = new m.WebFiles();
     for (const [path, bytes] of this.coreFiles) if (path !== 'main.ys') files.add(path, bytes);
     files.add('main.ys', new TextEncoder().encode(text));
+    // What a config's `requires:` can name and this page lacks (physics is the core's own).
+    m.WebGame.setMissing(JSON.stringify(await this.missingCapabilities(['gamepad', 'clipboard', 'audio'])));
     m.WebGame.setServers(JSON.stringify(serverOverrides(globalThis.location?.search)));
     this.notes = () => { for (const line of JSON.parse(m.WebGame.takeNotes())) this.log(line); };
     const reload = keepState && !!this.core && this.hasState;
@@ -221,6 +228,8 @@ export class CoreGame extends Game {
     if (cfg && typeof cfg === 'object') {
       this.config = { ...this.config, ...cfg };
       this.hasConfig = true;
+      if (this.desk && this.config['window-moves'] === true) this.desk.used = true;
+      this.readOverrides(cfg);   // for assetUrl; the core said the warnings
       this.audio.buses(cfg.buses ?? null);
       this.configRate = this.config['tick-rate'];
     }
@@ -255,6 +264,11 @@ export class CoreGame extends Game {
     this.starts++;
     this.hasState = true;
     this.tick = 0;
+    this.fsEvents = {};
+    this.watches.clear();
+    this.sourceSet?.reset();
+    this.notifier?.reset();
+    this.videos?.reset();
     this.takeView();
     this.keepSaved();
     this.sendHttp();
@@ -270,7 +284,7 @@ export class CoreGame extends Game {
     }
     this.followCore();
     this.audio.stopVoices();
-    for (const fx of JSON.parse(this.core.initWake())) this.schedule(fx);
+    for (const fx of [...JSON.parse(this.core.initWake()), ...JSON.parse(this.core.initPage())]) this.carry(fx);
   }
 
   /** What the page's loop reads and the core decides: the tick rate (a
@@ -285,6 +299,7 @@ export class CoreGame extends Game {
   /** The view the core drew: packed for the page's renderer, or as a
    *  hosted game's draw commands for its host's viewport (host.js hostedView). */
   takeView() {
+    this.viewLate = false;
     if (this.headless) this.view = JSON.parse(this.core.view());
     else this.viewBytes = this.core.viewPacked();
   }
@@ -355,13 +370,21 @@ export class CoreGame extends Game {
 
   /** Keep the state as `name` (a host's `keep`); why not, when it can't. */
   keepAs(name) {
-    return this.core.keep(name) ?? null;
+    const err = this.core.keep(name) ?? null;
+    if (!err) {
+      this.keptVideos ??= new Map();
+      this.keptVideos.get(name)?.free?.();
+      this.keptVideos.set(name, this.videos?.snapshot() ?? null);
+    }
+    return err;
   }
 
   /** Go back to the state kept as `name` (a host's `recall`); false when nothing is. */
   recallAs(name) {
     if (!this.core.recall(name)) return false;
     this.picks = [];
+    const videos = this.keptVideos?.get(name);
+    if (videos) this.videos?.restore(videos); else this.videos?.reset();
     this.changed();
     return true;
   }
@@ -401,9 +424,10 @@ export class CoreGame extends Game {
         // already answers with no download, and an update fetches what changed.
         const http = this.http;
         const delta = http.deltaGame && ((req, f, p, clock) => http.deltaGame(req, f, p, clock, wanted));
+        const progress = ({ got, size }) => { if (wanted()) core.httpProgress(n, got, size ?? 0); };
         const sent = Promise.resolve(r.pack?.game ? http.keptGame?.(r.pack, wanted) : null).then((kept) => kept ??
           // The core has filled in the secrets a header names.
-          send(m, r, http.fetchFn ?? globalThis.fetch.bind(globalThis), http.image, http.pack, null, delta, wanted));
+          send(m, r, http.fetchFn ?? globalThis.fetch.bind(globalThis), http.image, http.pack, progress, delta, wanted));
         sent.then((a) => JSON.stringify(a), failed).then((a) => {
           // A page that loaded the game again has freed this core.
           if (this.core === core) core.httpDone(n, a);
@@ -436,9 +460,14 @@ export class CoreGame extends Game {
 
   /** One update on the core: the input the page's events made goes in, the
    *  view comes back packed for the renderer, and the effects left for the
-   *  page are carried out by engine.js's `effect`. */
-  async update(dt, sent) {
+   *  page are carried out by engine.js's `effect`. `shown` false: no frame
+   *  will show it, so its view waits (engine.js freshView). */
+  async update(dt, sent, shown = true) {
     if (this.error || !this.hasState || this.core.debugPaused()) return;
+    if (this.viewLate && this.viewWanted()) {
+      await this.freshView();
+      if (this.error) return;
+    }
     feedCanvases(this);
     const t0 = performance.now();
     const input = sent ?? this.takeInput(dt);
@@ -447,14 +476,27 @@ export class CoreGame extends Game {
     const core = this.core;
     await this.answerFs(input);
     if (this.core !== core || this.error) return;
+    if (this.sceneEditPending) {
+      // Scene files a linked editor changed (web/remote.js).
+      input['scene-edit'] = this.sceneEditPending;
+      this.sceneEditPending = null;
+    }
     if (this.pageInbox?.length) { input['from-host'] = this.pageInbox; this.pageInbox = []; }
+    if (this.cmds.length && !this.cmdSent) {
+      input.cmd = this.cmds[0].c;
+      this.cmdSent = true;
+    }
     // The games it hosts (host.js): the effects waiting are carried out,
     // input.games says how each one is, and `places` is where the view shows them.
     const places = await this.hostBefore(input);
     if (this.core !== core || this.error) return;
     // What the game asked to pick in the view it last drew: the renderer's answer.
     this.answerPicks(input);
-    if (!this.coreStep(input, t0)) return;
+    this.answerSources(input);
+    this.answerNotify(input);
+    if (this.lobby) input.lobby = this.lastLobby = this.lobby.snapshot();
+    this.videoTick(input, dt);
+    if (!this.coreStep(input, t0, shown || 'scene-edit' in input)) return;
     // Its hosted games advance by this update's dt, on the input routed to them.
     await this.hostAfter(input, dt, places);
     this.timedTick(t0);
@@ -465,12 +507,8 @@ export class CoreGame extends Game {
   async hostedUpdate(input) {
     if (this.error || !this.hasState || this.core.debugPaused()) return;
     const t0 = performance.now();
+    this.videoTick(input, input.dt);
     if (!this.coreStep(input, t0)) return;
-    // The studio edits a particle file while the game plays.
-    if (input['scene-edit']) {
-      this.particles = JSON.parse(this.core.particles()) ?? {};
-      this.particlesVersion++;
-    }
     this.timedTick(t0);
   }
 
@@ -484,7 +522,9 @@ export class CoreGame extends Game {
       // The loop counts the tick itself when it ran.
       if (!this.error) this.tick = this.core.tick() - 1;
     } else if (fn === 'engine-redraw') {
+      const t0 = performance.now();
       this.core.render();
+      this.stats.lastMs = performance.now() - t0;
       this.notes();
       this.error = this.core.error() ?? null;
       this.takeView();
@@ -516,12 +556,12 @@ export class CoreGame extends Game {
   }
 
   /** The core's update on `input`, and what it left for the page. False
-   *  when the module trapped. */
-  coreStep(input, t0) {
+   *  when the module trapped. `shown` false leaves the view for later. */
+  coreStep(input, t0, shown = true) {
     this.core.setNow(performance.now());
     let fx;
     try {
-      fx = JSON.parse(this.core.update(JSON.stringify(input)));
+      fx = JSON.parse(this.core.update(JSON.stringify(input), shown));
     } catch (e) {
       // A trap in the module (a panic) leaves the game unusable.
       this.error = `update(): ${e?.message ?? e}`;
@@ -531,22 +571,39 @@ export class CoreGame extends Game {
     // With the answers the core gave the game.
     if (this.far) this.far.input(JSON.parse(this.core.lastInput()));
     this.error = this.core.error() ?? null;
-    this.takeView();
+    // A window's size comes from its canvas in the view, which may be new this tick.
+    if (!shown && !this.error && fx.some((f) => 'window' in f)) {
+      this.core.render();
+      this.error = this.core.error() ?? null;
+      shown = true;
+    }
+    if (shown) this.takeView(); else this.viewLate = !this.error;
     this.tick = this.core.tick();
+    // A linked editor or the studio changed a particle file while the game plays.
+    if (input['scene-edit']) {
+      this.particles = JSON.parse(this.core.particles()) ?? {};
+      this.particlesVersion++;
+    }
     this.followCore();
     this.keepSaved();
     this.sendHttp();
     this.syncSecrets();
     this.fsRequests.push(...JSON.parse(this.core.takeFs()));
     this.picks.push(...JSON.parse(this.core.takePicks()));
-    for (const f of fx) {
-      // As engine.js `take`: a hosted game (headless) hosts none itself, and
-      // its to-host messages wait for its host (host.js reads `toHost`).
-      if ('game' in f) { if (!this.headless) this.gameFx.push(f); }
-      else if ('to-host' in f) { if (this.headless) (this.toHost ??= []).push(f['to-host']); else this.onToHost?.(f['to-host']); }
-      else if ('pack-forget' in f) { if (!this.headless) this.keptGames.forget(f['pack-forget']); }
-      else if (!NOT_THE_PAGES.some((k) => k in f)) this.effect(f);
-    }
+    for (const f of fx) this.carry(f);
     return true;
+  }
+
+  /** Carry out an effect the core left for the page, as engine.js `take`: a
+   *  hosted game (headless) hosts none itself, and its to-host messages wait
+   *  for its host (host.js reads `toHost`). */
+  carry(f) {
+    if (isSourceEffect(f)) this.sourceEffect(f);
+    else if ('video' in f) this.videoEffect(f);
+    else if (typeof f.notify === 'string') this.notifyEffect(f);
+    else if ('game' in f) { if (!this.headless) this.gameFx.push(f); }
+    else if ('to-host' in f) { if (this.headless) (this.toHost ??= []).push(f['to-host']); else this.onToHost?.(f['to-host']); }
+    else if ('pack-forget' in f) { if (!this.headless) this.keptGames.forget(f['pack-forget']); }
+    else if (!NOT_THE_PAGES.some((k) => k in f)) this.effect(f);
   }
 }

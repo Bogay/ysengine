@@ -1,7 +1,7 @@
-// node web/mcp.e2e.mjs [core]: `gay mcp --listen` (docs/mcp.md) plays games on a real browser page.
+// node web/mcp.e2e.mjs [old]: `gay mcp --listen` (docs/mcp.md) plays games on a real browser page.
 // Needs web/engine/pkg (scripts/build-web.sh engine), target/release/gay (GAY_ENGINE names another
-// build) and Playwright with Chromium (run with NODE_PATH=$(npm root -g)). `core` runs the pages on
-// the game core (?core=1).
+// build) and Playwright with Chromium (run with NODE_PATH=$(npm root -g)). `old` runs the pages on
+// engine.js's own game flow (?core=0).
 //
 // It is the agent, over stdin and stdout, and the person, with Playwright's keyboard: steps go at
 // the game's speed, a person's keys end up in the recording, which plays back the same on the
@@ -19,7 +19,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const root = fileURLToPath(new URL('..', import.meta.url));
 const GAY = process.env.GAY_ENGINE ?? join(root, 'target/release/gay');
-const CORE = process.argv[2] === 'core';
+const OLD = process.argv[2] === 'old';
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 const MOVER = `!ys-0
@@ -126,7 +126,7 @@ async function open(browser, s) {
   page.said = [];
   page.on('console', (m) => page.said.push(m.text()));
   page.on('pageerror', (e) => page.said.push(`pageerror: ${e.message}`));
-  await page.goto(url + (CORE ? '&core=1' : ''));
+  await page.goto(url + (OLD ? '&core=0' : ''));
   for (let i = 0; i < 600 && !(await s.call('link')).linked; i++) await wait(100);
   return page;
 }
@@ -139,7 +139,7 @@ try {
   check('link has the page, and its QR code', /^http:.*\/\?remote=ws/.test(r.page) && r.qr.split('\n').length > 15 && !r.linked, r);
   check('a step says how to link', /no game is linked/.test((await s.call('step')).refused));
   const page = await open(browser, s);
-  check('it runs on the page asked for', page.said.some((t) => t.includes('running on the game core')) === CORE, page.said);
+  check('it runs on the page asked for', page.said.some((t) => t.includes("engine.js's own game flow")) === OLD, page.said);
 
   // A slot the player has: the game starts with it, and it stays as it is.
   const slot = () => page.evaluate(() => localStorage.getItem(`gay-engine:${window.game.name}:main`));

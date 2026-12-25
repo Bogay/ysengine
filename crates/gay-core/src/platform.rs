@@ -73,6 +73,20 @@ pub trait Platform: Disk {
         "desktop"
     }
 
+    /// Whether this is a browser page, which plays videos, shows notifications
+    /// and runs sources itself (web/video.js, web/notify.js, web/engine's
+    /// `SourceSet`): an update gives their effects back with the shell's, and
+    /// the page puts what they answer in the input.
+    fn page(&self) -> bool {
+        false
+    }
+
+    /// Why this machine lacks capability `name` (config `requires:`), or None
+    /// when it has it.
+    fn missing(&self, name: &str) -> Option<String> {
+        crate::capabilities::native_missing(name)
+    }
+
     /// How `http` requests go out (crates/gay-http). None: requests that would
     /// go out fail with an answer that says so.
     fn http_transport(&self) -> Option<Box<dyn crate::http::Transport>>;

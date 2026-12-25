@@ -34,8 +34,9 @@ const freePort = () => new Promise((ok) => {
   const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); });
 });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-// `core`: the pages run on the game core (play.html?core=1).
-const core = process.argv.includes('core') ? '&core=1' : '';
+// `old`: the pages run on engine.js's own game flow (play.html?core=0).
+const old = process.argv.includes('old');
+const core = old ? '&core=0' : '';
 const at = process.argv.indexOf('--relay');
 const given = at > 0 ? process.argv[at + 1].replace(/\/$/, '') : '';
 const relayPort = await freePort();
@@ -79,7 +80,7 @@ try {
       throw new Error(`the spectator page didn't start: ${JSON.stringify(seen)} (${e.message})`);
     });
   const [first, second] = pages;
-  if (core) check('the pages run on the game core', (await Promise.all([first, second, fan].map((p) => p.evaluate(() => !!window.game.core)))).every(Boolean));
+  if (!old) check('the pages run on the game core', (await Promise.all([first, second, fan].map((p) => p.evaluate(() => !!window.game.core)))).every(Boolean));
   // The second page's lobby looks only once the first page's input is in.
   await second.evaluate(() => {
     const lobby = window.game.lobby;
@@ -102,7 +103,7 @@ try {
     if (now.every((s) => s.tick >= goal) || now.some((s) => s.error)) break;
   }
   check('both pages started the room online', now.every((s) => s.tick > 0), JSON.stringify(now));
-  if (core) {
+  if (!old) {
     const ticks = await Promise.all(pages.map((p) => p.evaluate(() => window.game.core.tick())));
     check('the core ran the room\'s ticks', ticks.every((t) => t >= goal - 10), JSON.stringify(ticks));
   }

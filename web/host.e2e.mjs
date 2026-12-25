@@ -16,8 +16,8 @@
 //   - host-keep and host-recall: the state and tick go back to the kept ones;
 //   - a hosted game's reload keeps its state and runs the changed file;
 //   - host-debug stops a hosted game at its next tick.
-// `node web/host.e2e.mjs core` runs it all on play.html?core=1, where the
-// hosting game and each hosted game run on the game core (web/core-game.js).
+// `node web/host.e2e.mjs old` runs it all on play.html?core=0, where the
+// hosting game and each hosted game run on engine.js's own game flow.
 // It writes its games under examples/games/zzh-*/ and removes them after.
 // Needs web/engine/pkg and web/physics/pkg (scripts/build-web.sh).
 import { spawn } from 'node:child_process';
@@ -43,7 +43,7 @@ const hosting = (name, init, update = '') => {
   fs.writeFileSync(`${d}/main.ys`, `defn init(env):\n  fx({} ${init} host-play("b"))\n\ndefn update(s in):\n  ${update || 's'}\n\ndefn view(s):\n  vector:\n    hash-map("rect" [0 0 10 10] "color" "#fff")\n`);
   return d;
 };
-const CORE = process.argv.includes('core');
+const CORE = !process.argv.includes('old');
 const made = [];
 let failed = 0;
 const check = (what, ok, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: ${detail}`}`); };
@@ -104,7 +104,7 @@ try {
     const p = await b.newPage();
     const logs = [];
     p.on('console', (m) => logs.push(m.text()));
-    await p.goto(`${base}play.html${CORE ? '?core=1' : ''}#${name}`);
+    await p.goto(`${base}play.html${CORE ? '' : '?core=0'}#${name}`);
     await p.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
     return [p, logs];
   };

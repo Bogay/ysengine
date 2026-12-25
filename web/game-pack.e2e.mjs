@@ -30,8 +30,8 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-// `core`: on play.html?core=1, where the game runs on the game core (web/core-game.js).
-const CORE = process.argv.includes('core') ? '?core=1' : '';
+// `old`: on play.html?core=0, where the game runs on engine.js's own game flow.
+const CORE = process.argv.includes('old') ? '?core=0' : '';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const root = fileURLToPath(new URL('..', import.meta.url));

@@ -2,12 +2,22 @@
 
 use super::*;
 
-/// The names the prelude defines (worked out once, when a game has plugins).
+/// The names the prelude defines, read off its lines when a game has plugins:
+/// each starts a line (`defn clamp(...)`, `shaken =: ...`). Compiling the
+/// whole prelude a second time for them took a fifth of a small game's opening.
 pub(super) fn prelude_defs() -> &'static std::collections::HashSet<String> {
     static DEFS: std::sync::OnceLock<std::collections::HashSet<String>> = std::sync::OnceLock::new();
-    DEFS.get_or_init(|| {
-        gay_ys_host::inspect_defs(&format!("!ys-0\n{PRELUDE}=>: nil\n")).map(|d| d.defs).unwrap_or_default()
-    })
+    DEFS.get_or_init(|| PRELUDE.lines().filter_map(top_name).map(String::from).collect())
+}
+
+/// The name a line at the left edge defines.
+fn top_name(line: &str) -> Option<&str> {
+    let (first, rest) = line.split_once(' ')?;
+    match first {
+        "defn" | "defn-" | "def" | "defmacro" | "defscript" | "defshader" => rest.trim_start().split(['(', ':', ' ']).next(),
+        name => (!name.is_empty() && rest.trim_start().starts_with("=:")).then_some(name),
+    }
+    .filter(|n| !n.is_empty())
 }
 
 /// The game's own hooks: a plugin that defines one replaces the game's.

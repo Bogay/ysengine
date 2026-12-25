@@ -609,6 +609,8 @@ pub struct Game {
     /// init's `update-again` and `wake-in` effects, for the window to
     /// schedule the first update of a turn-based game by (#477, #492).
     pub init_wake: Vec<Value>,
+    /// On a browser page: init's `source`, `video` and `notify` effects, for it to carry out (`Platform::page`).
+    pub init_page: Vec<Value>,
     /// How many times init has run: a restart stops the game's sound voices.
     pub starts: u64,
     /// The language a `locale` effect chose (`set-locale`), ahead of the

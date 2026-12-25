@@ -11,6 +11,7 @@
 //! config section and docs/stability.md list the names.
 
 use anyhow::{bail, Result};
+use crate::platform::Platform;
 use serde_json::Value;
 
 /// Every capability a game can ask for, in the order the docs list them.
@@ -19,7 +20,7 @@ pub const ALL: &[&str] = &["webgpu", "shaders", "3d", "physics", "net", "http", 
 /// Why this desktop engine lacks `name`, or None when it has it. The
 /// renderer, physics, online play and HTTP are always built in; sound,
 /// gamepads and the clipboard are cargo features (on by default).
-fn native_missing(name: &str) -> Option<String> {
+pub fn native_missing(name: &str) -> Option<String> {
     let why = match name {
         "audio" if !cfg!(feature = "audio") => "this engine was built without the audio feature",
         "gamepad" if !cfg!(feature = "gamepad") => "this engine was built without the gamepad feature",
@@ -29,13 +30,18 @@ fn native_missing(name: &str) -> Option<String> {
     Some(why.to_string())
 }
 
-/// Check config `requires:` against this desktop engine. `loaded` are the
+/// Check config `requires:` against `platform`. `loaded` are the
 /// plugins the game loaded (built-in plugins and its own `plugins/<name>/`,
 /// which stands in for the built-in of that name), `builtin` all the
 /// built-in plugins this engine has, `native` its native plugins.
-pub fn check_requires(need: Option<&Value>, loaded: &[String], builtin: &[&str], native: &[&str]) -> Result<()> {
-    let missing = |name: &str| if native.contains(&name) { None } else { native_missing(name) };
-    check_requires_with(need, missing, "engine", loaded, builtin, native)
+pub fn check_requires(need: Option<&Value>, platform: &dyn Platform, loaded: &[String], builtin: &[&str], native: &[&str]) -> Result<()> {
+    let missing = |name: &str| if native.contains(&name) { None } else { platform.missing(name) };
+    check_requires_with(need, missing, host(platform), loaded, builtin, native)
+}
+
+/// What a message calls the program that runs the game.
+fn host(platform: &dyn Platform) -> &'static str {
+    if platform.page() { "browser" } else { "engine" }
 }
 
 /// `missing(name)` says why a known capability or native plugin is missing,
@@ -96,9 +102,9 @@ pub fn check_requires_with(
 
 /// Check the capabilities that a game's plugins require (`needs`,
 /// `(capability, plugin)` from crates/gay-formats/src/plugin_manifest.rs `capabilities_of`)
-/// against this desktop engine.
-pub fn check_plugin_needs(needs: &[(String, String)]) -> Result<()> {
-    check_plugin_needs_with(needs, native_missing, "engine")
+/// against `platform`.
+pub fn check_plugin_needs(needs: &[(String, String)], platform: &dyn Platform) -> Result<()> {
+    check_plugin_needs_with(needs, |name| platform.missing(name), host(platform))
 }
 
 /// [`check_plugin_needs`] with `missing` and `host` as in
@@ -142,7 +148,7 @@ mod tests {
         assert!(check_plugin_needs_with(&needs[..1], without_audio, "engine").is_ok());
         // The desktop engine built with its default features has them all.
         if cfg!(all(feature = "audio", feature = "gamepad", feature = "clipboard")) {
-            assert!(check_requires(Some(&json!(ALL)), &[], &[], &[]).is_ok());
+            assert!(check_requires(Some(&json!(ALL)), &crate::platform::Native, &[], &[], &[]).is_ok());
         }
     }
 
@@ -159,7 +165,7 @@ mod tests {
 
     #[test]
     fn requires_names_native_plugins() {
-        let check = |v: Value| check_requires(Some(&v), &[], &[], &["spatial"]);
+        let check = |v: Value| check_requires(Some(&v), &crate::platform::Native, &[], &[], &["spatial"]);
         assert!(check(json!(["physics", "spatial"])).is_ok());
         let e = check(json!(["teleport"])).unwrap_err().to_string();
         assert!(e.contains(", spatial"), "{e}");

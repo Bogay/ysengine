@@ -73,6 +73,9 @@ impl Game {
     /// the rest. Online games don't call sources (each machine would get its
     /// own answer at its own tick): they are dropped.
     pub(super) fn take_sources(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        if self.platform.page() {
+            return fx;
+        }
         if self.net.is_null() {
             return self.sources.take(fx);
         }
@@ -87,7 +90,7 @@ impl Game {
     /// them; returns the rest. Every machine of an online game plays them
     /// alike, on the shared tick clock.
     pub(super) fn take_videos(&mut self, fx: Vec<Value>) -> Vec<Value> {
-        if !fx.iter().any(crate::videos::is_effect) {
+        if self.platform.page() || !fx.iter().any(crate::videos::is_effect) {
             return fx;
         }
         let assets = GameAssets { platform: self.platform.as_ref(), dir: &self.dir };
@@ -114,6 +117,9 @@ impl Game {
     /// Take the `notify` effects among fx (src/notify.rs); returns the rest.
     /// Online games drop them: every machine runs every player's update.
     pub(super) fn take_notify(&mut self, fx: Vec<Value>) -> Vec<Value> {
+        if self.platform.page() {
+            return fx;
+        }
         if self.net.is_null() {
             return self.notify.take(fx, &self.config.title, &self.config.app_id);
         }

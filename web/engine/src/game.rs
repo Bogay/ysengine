@@ -97,6 +97,8 @@ struct Page {
 struct Requests {
     next: u32,
     to_send: Vec<(u32, Value)>,
+    /// Where a coming game package's bytes are counted ([`WebGame::http_progress`]).
+    progress: BTreeMap<u32, gay_http::Progress>,
     replies: BTreeMap<u32, Box<dyn FnOnce(gay_http::Answer) + Send>>,
 }
 
@@ -112,6 +114,9 @@ impl gay_http::Transport for Fetch {
         let n = out.next;
         out.next = out.next.wrapping_add(1);
         out.to_send.push((n, crate::http::request_json(&req)));
+        if let Some(pack) = &req.pack {
+            out.progress.insert(n, pack.progress.clone());
+        }
         out.replies.insert(n, reply);
     }
 }
@@ -232,6 +237,14 @@ impl Platform for Page {
         "web"
     }
 
+    fn page(&self) -> bool {
+        true
+    }
+
+    fn missing(&self, name: &str) -> Option<String> {
+        MISSING.with_borrow(|m| m.get(name).cloned())
+    }
+
     fn http_transport(&self) -> Option<Box<dyn gay_http::Transport>> {
         Some(Box::new(Fetch(self.http.clone())))
     }
@@ -240,6 +253,11 @@ impl Platform for Page {
     fn saved(&self, slot: &str, data: Option<&Value>) {
         self.saved.borrow_mut().push((slot.to_string(), data.cloned()));
     }
+}
+
+thread_local! {
+    /// What this page lacks, capability -> why ([`WebGame::set_missing`]).
+    static MISSING: RefCell<BTreeMap<String, String>> = const { RefCell::new(BTreeMap::new()) };
 }
 
 /// A game running on the core.
@@ -316,6 +334,15 @@ impl WebGame {
         Ok(())
     }
 
+    /// What the page lacks of what a config's `requires:` can name (JSON
+    /// text, `{capability: why}`): a game opened after that needs one stops and says why.
+    #[wasm_bindgen(js_name = setMissing)]
+    pub fn set_missing(missing: &str) -> Result<(), JsError> {
+        let all = serde_json::from_str(missing).map_err(|e| JsError::new(&format!("missing: {e}")))?;
+        MISSING.set(all);
+        Ok(())
+    }
+
     /// The page's clock, in milliseconds (`performance.now()`), for what the
     /// core times. Set it before a call that should see the time moved on.
     #[wasm_bindgen(js_name = setNow)]
@@ -327,8 +354,9 @@ impl WebGame {
     }
 
     /// One update on `input` (JSON text, as a recording's line). Answers the
-    /// effects the page has to carry out, as JSON text (a list).
-    pub fn update(&mut self, input: &str) -> Result<String, JsError> {
+    /// effects the page has to carry out, as JSON text (a list). With `shown`
+    /// false no frame will show the tick, and view waits for [`WebGame::render`].
+    pub fn update(&mut self, input: &str, shown: Option<bool>) -> Result<String, JsError> {
         let mut input = parse("input", input)?;
         self.game.answer_load(&mut input);
         self.game.answer_http(&mut input);
@@ -337,7 +365,7 @@ impl WebGame {
         if let Some(last) = &mut self.last {
             *last = input.to_string();
         }
-        let fx = self.game.update(&input);
+        let fx = self.game.update_shown(&input, shown.unwrap_or(true));
         Ok(Value::Array(fx).to_string())
     }
 
@@ -804,11 +832,26 @@ impl WebGame {
     #[wasm_bindgen(js_name = httpDone)]
     pub fn http_done(&mut self, n: u32, answer: &str) -> Result<(), JsError> {
         let answer = parse("http answer", answer)?;
-        let reply = self.http.borrow_mut().replies.remove(&n);
+        let reply = {
+            let mut out = self.http.borrow_mut();
+            out.progress.remove(&n);
+            out.replies.remove(&n)
+        };
         if let Some(reply) = reply {
             reply(answer.into());
         }
         Ok(())
+    }
+
+    /// How much of the game package that request `n` asked for has come: `got`
+    /// bytes of `size` (0: not known). The game sees it in a later input's `http-progress`.
+    #[wasm_bindgen(js_name = httpProgress)]
+    pub fn http_progress(&mut self, n: u32, got: f64, size: f64) {
+        use std::sync::atomic::Ordering::Relaxed;
+        if let Some(p) = self.http.borrow().progress.get(&n) {
+            p.0.0.store(got as u64, Relaxed);
+            p.0.1.store(size as u64, Relaxed);
+        }
     }
 
     /// Whether an `http` answer waits for the next update (a game that
@@ -823,6 +866,13 @@ impl WebGame {
     #[wasm_bindgen(js_name = initGames)]
     pub fn init_games(&self) -> String {
         Value::Array(self.game.init_games.clone()).to_string()
+    }
+
+    /// Init's `source`, `video` and `notify` effects, as JSON text: the page
+    /// carries these out (an update's come back with its others).
+    #[wasm_bindgen(js_name = initPage)]
+    pub fn init_page(&self) -> String {
+        Value::Array(self.game.init_page.clone()).to_string()
     }
 
     /// Updates a second now: config's `tick-rate`, or what a `tick-rate`

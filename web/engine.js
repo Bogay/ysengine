@@ -1147,6 +1147,19 @@ export class Game {
     return why;
   }
 
+  /** Package files the game's config replaces (crates/gay-core/src/pack_override.rs): assetUrl
+   *  and the data in env follow the map. Answers the warnings. */
+  readOverrides(config) {
+    const names = [...(this.sources ?? []), ...(this.pluginManifests ?? [])].map((f) => f.name);
+    const packs = [...new Set(names.map((n) => n.match(/^plugins\/([^/]+)\//)?.[1]).filter(Boolean))];
+    // Each plugin's manifest (plugins/<p>/plugin.yaml), for its renamed:.
+    const manifests = (this.pluginManifests ?? []).map(({ name, text }) => ({ name: name.split('/')[1], text }));
+    const o = JSON.parse(rules.packOverrides(JSON.stringify(config ?? null), JSON.stringify(packs), JSON.stringify(manifests)));
+    this.packOverrides = o.map;
+    this.packRenamed = o.renamed;
+    return o.warnings;
+  }
+
   async finishLoad({ keepState, mergeInit = false }) {
     await loadRules();
     const cfg = await this.ys.eval('=>: (if (resolve (quote config)) (config) {})');
@@ -1161,16 +1174,7 @@ export class Game {
     }
     if (!cfg.error) for (const w of pluginConfigWarnings(cfg.data, this.plugins ?? [])) this.log(`warning: ${w}`);
     if (!cfg.error) {
-      // Package files the game replaces (crates/gay-core/src/pack_override.rs): assetUrl and
-      // the data in env follow the map.
-      const names = [...(this.sources ?? []), ...(this.pluginManifests ?? [])].map((f) => f.name);
-      const packs = [...new Set(names.map((n) => n.match(/^plugins\/([^/]+)\//)?.[1]).filter(Boolean))];
-      // Each plugin's manifest (plugins/<p>/plugin.yaml), for its renamed:.
-      const manifests = (this.pluginManifests ?? []).map(({ name, text }) => ({ name: name.split('/')[1], text }));
-      const o = JSON.parse(rules.packOverrides(JSON.stringify(cfg.data ?? null), JSON.stringify(packs), JSON.stringify(manifests)));
-      this.packOverrides = o.map;
-      this.packRenamed = o.renamed;
-      for (const w of o.warnings) {
+      for (const w of this.readOverrides(cfg.data)) {
         if (!this.overrideWarned?.has(w)) this.log(`warning: config: ${w}`);
         (this.overrideWarned ??= new Set()).add(w);
       }
