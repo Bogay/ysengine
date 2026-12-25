@@ -533,7 +533,8 @@ export class CoreGame extends Game {
 
   /** Rollback: one tick without view (engine.js rollbackRun, which sorts
    *  the effects it answers by kind). The core has applied the ones that
-   *  are part of a frame (physics, tick-rate, locale, video). */
+   *  are part of a frame (physics, tick-rate, locale), except `video`, which
+   *  is the page's. */
   coreAdvance(input) {
     this.core.setNow(performance.now());
     this.core.setCatchingUp(this.catchingUp());
