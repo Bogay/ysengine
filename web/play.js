@@ -3,6 +3,7 @@
 import { openYs } from './ys.js';
 import { Game, attachInput } from './engine.js';
 import { makeRenderer, showNoRenderer } from './gpu.js';
+import { loadEngine } from './wasm.js';
 import { setLogin, setMeta } from './net.js';
 
 const $ = (id) => document.getElementById(id);
@@ -94,8 +95,15 @@ console.log(`[gay-engine] drawing with ${note}`);
 const onCore = new URLSearchParams(location.search).get('core') === '1';
 const GameClass = onCore ? (await import('./core-game.js')).CoreGame : Game;
 if (onCore) console.log('[gay-engine] running on the game core (?core=1)');
+
+// ?param.NAME=VALUE: the game's start parameters, env.params (the desktop's --param NAME=VALUE).
+const given = [...new URLSearchParams(location.search)].filter(([k]) => k.startsWith('param.')).map(([k, v]) => [k.slice(6), v]);
+const start = given.length ? JSON.parse((await loadEngine()).startParams(JSON.stringify(given))) : { warnings: [] };
+for (const w of start.warnings) console.warn(`[gay-engine] ?${w}`);
+const pageEnv = Object.keys(start.params ?? {}).length ? { params: start.params } : null;
+
 const game = new GameClass({
-  ys, canvas, gameUrl, name, renderer, srcUrl: new URL('src/', root),
+  ys, canvas, gameUrl, name, renderer, srcUrl: new URL('src/', root), pageEnv,
   res: new URLSearchParams(location.search).get('res') ?? 'auto',
   log: (t) => console.log(`[${name}] ${t}`),
 });

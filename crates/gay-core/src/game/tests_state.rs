@@ -1011,6 +1011,26 @@ fn config_servers_are_in_env_and_the_allow_list() {
     }
 }
 
+/// Start parameters reach init as env.params; without any, or online, there is no env.params.
+#[test]
+fn start_params_are_in_env() {
+    let dir = PathBuf::from("/nowhere/gay-engine-params-game");
+    let open = |net: Value| {
+        let mut platform = Memory::default();
+        platform.files.insert(dir.join("main.ys"), b"!ys-0\ndefn init(env)::\n  params:: get(env \"params\" \"none\")\n\ndefn update(s in): s\n\ndefn view(s):: []\n".to_vec());
+        Game::open_on(Box::new(platform), &dir, 1, Saves::memory(Map::new()), net, Value::Null).unwrap()
+    };
+    let mut game = open(Value::Null);
+    assert_eq!(game.state()["params"], "none");
+    game.params = params::from_head(&json!({"params": {"town": "K7QX2M9A"}}));
+    game.start();
+    assert!(game.error.is_none(), "{:?}", game.error);
+    assert_eq!(game.state()["params"], json!({"town": "K7QX2M9A"}));
+    game.net = json!({"me": 0, "players": 2});
+    game.start();
+    assert_eq!(game.state()["params"], "none");
+}
+
 /// The core reads its game only through the platform: a game that
 /// exists nowhere on disk loads, plays and saves (as the browser's will).
 #[test]

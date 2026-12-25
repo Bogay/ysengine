@@ -434,7 +434,7 @@ export class Game {
     /** @type {boolean | undefined} */ this.paused = undefined;
     /** @type {string | undefined} */ this.netcodeOverride = undefined;
     this.edit = edit;   // env.edit: {dir}, for the editor game (web/edit.js)
-    this.pageEnv = pageEnv;   // more env keys from the page: env.sketch (web/sketch.js)
+    this.pageEnv = pageEnv;   // more env keys from the page, not online: env.sketch (web/sketch.js), env.params (web/play.js)
     // Where a hosted game's `dir` starts from (web/host.js): the folder holding
     // examples/games/ (three up from the game), like the desktop's cwd.
     this.rootUrl = rootUrl ?? new URL('../../../', gameUrl);
@@ -1260,7 +1260,7 @@ export class Game {
     if (Object.keys(this.scenes.story ?? {}).length) env.story = this.scenes.story;
     if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);
     if (this.lobbyEnv) env.lobby = this.lobbyEnv;
-    if (this.pageEnv) Object.assign(env, this.pageEnv);
+    if (this.pageEnv && !this.net) Object.assign(env, this.pageEnv);
     if (this.edit) env.edit = this.edit;
     else if (this.sceneOverrides?.edit) env.edit = this.sceneOverrides.edit;   // a hosted game under the scene editor
     return env;

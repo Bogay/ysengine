@@ -278,6 +278,9 @@ like `"0.1.0"`), plus:
 - `servers`: config `servers`, with any `--server NAME=URL` (desktop) or `?server.NAME=URL`
   (browser) in place: `{"hall" "https://hall.example.dev"}`. Only there when config lists
   servers. See [Servers](prelude/http.md#servers).
+- `params`: the game's start parameters, `{name: text}`, from `--param NAME=VALUE` (desktop) or
+  `?param.NAME=VALUE` in the page's address (browser). Only there when some are given, and never
+  online. See [Start parameters](#start-parameters).
 - `saves`: the game's save slots, `{slot: data}` (see the `save` effect).
 - `data`: every `data/<name>.json`, `data/<name>.yaml` and `data/<name>.yml` in the game folder,
   `{name: data}`. YAML is for tables a designer edits by hand (waves, items, prices): comments are
@@ -294,6 +297,27 @@ like `"0.1.0"`), plus:
 
 It returns the initial state: any JSON-able data (maps, vectors, strings,
 numbers, booleans, nil). The [save](prelude/save.md) helpers read both.
+
+## Start parameters
+
+A link can lead into a game: to a level, a puzzle or a friend's town. The page's address gives
+the game short texts by name, and `init` gets them as `env.params`:
+
+```yaml
+defn init(env)::
+  level:: get({"cave" 3, "tower" 7} get-in(env ["params" "level"]) 1)
+```
+
+`https://example.dev/my-game/?param.level=cave` starts this one at level 3, and so does
+`gay run my-game --param level=cave` on the desktop.
+
+- Whoever wrote the link chose the text, so a game checks it like any text from outside, and asks
+  the player before a link replaces something they made.
+- A value is always text. A name has up to 32 of `a-z`, `0-9` and `-`, a value up to 2,000
+  characters without control characters, and a game takes 16 at most. The engine leaves out any
+  other, with a warning.
+- A restart sees them again, and a recording keeps them.
+- Hosted games don't get the parameters of the game that hosts them.
 
 ## Scene files
 

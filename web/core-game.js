@@ -198,7 +198,8 @@ export class CoreGame extends Game {
       this.hasState = false;
       try {
         // A host's scenes in place of the files' (host.js setOverrides).
-        this.core = m.WebGame.open(files, this.seed ?? 1, JSON.stringify(this.saves()), this.sceneOverrides ? JSON.stringify(this.sceneOverrides) : undefined);
+        this.core = m.WebGame.open(files, this.seed ?? 1, JSON.stringify(this.saves()), this.sceneOverrides ? JSON.stringify(this.sceneOverrides) : undefined,
+          this.pageEnv?.params ? JSON.stringify(this.pageEnv.params) : undefined);
       } catch (e) {
         this.notes();
         this.error = String(e?.message ?? e);

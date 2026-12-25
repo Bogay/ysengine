@@ -33,6 +33,7 @@ mod debug;
 mod fuzz;
 pub use fuzz::Rest;
 mod open;
+pub mod params;
 mod plugins;
 mod reload;
 mod shadow_hint;
@@ -380,6 +381,14 @@ pub fn server_overrides() -> &'static [(String, String)] {
     SERVER_OVERRIDES.get().map(Vec::as_slice).unwrap_or(&[])
 }
 
+static START_PARAMS: std::sync::Mutex<Option<serde_json::Map<String, Value>>> = std::sync::Mutex::new(None);
+
+/// The `--param NAME=VALUE` flags of this process ([`params::read`]), or those a recording was made
+/// with: what the games opened from now on see as `env.params`.
+pub fn set_start_params(p: serde_json::Map<String, Value>) {
+    *START_PARAMS.lock().unwrap_or_else(|e| e.into_inner()) = Some(p);
+}
+
 /// The system's languages, best first, as BCP 47 codes ("zh-TW"): LANGUAGE
 /// (a `:` list), then LC_ALL, LC_MESSAGES and LANG ("zh_TW.UTF-8"); "C" and
 /// "POSIX" are none. (Windows and macOS keep theirs elsewhere; on them
@@ -492,6 +501,8 @@ pub struct Game {
     /// Scene and prefab files that init sees in place of the ones on disk:
     /// `{"scenes": {name: scene}, "prefabs": {name: prefab}}` or null.
     pub scene_overrides: Value,
+    /// What init sees as `env.params` (params.rs).
+    pub params: serde_json::Map<String, Value>,
     /// The step time limit set by `set_time_limit`, kept over a new runtime.
     time_limit: Option<f64>,
     /// The state as last fetched from YS; None when it is stale or unknown.

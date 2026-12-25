@@ -81,7 +81,7 @@ defn config()::
   servers: {hall: "http://localhost:8787"}
 
 defn init(env)::
-  hall: get-in(env ["servers" "hall"])
+  hall:: get-in(env ["servers" "hall"])
 ```
 
 Then the same game can be pointed at a deployed copy without a change:

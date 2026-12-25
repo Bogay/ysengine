@@ -103,6 +103,7 @@ impl Game {
             first_config: None,
             config_warned: Default::default(),
             scene_overrides: Value::Null,
+            params: START_PARAMS.lock().unwrap_or_else(|e| e.into_inner()).clone().unwrap_or_default(),
             time_limit: None,
             state_cache: None,
             has_state: false,
