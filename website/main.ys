@@ -474,6 +474,10 @@ SERVERS =::
   title: Fernreach's post
   about: Accounts and matches played by turns for Fernreach, the hex tactics game.
   links: [[Play Fernreach, /examples/]]
+- name: eaveline-post
+  title: Eaveline's post
+  about: Towns of Eaveline kept under a short code, so that a small stamp on a postcard is enough to find one.
+  links: [[Play Eaveline, /examples/]]
 - name: cloud-saves
   title: Cloud saves
   about: Save slots that follow a player to another device (the cloud-save plugin). Fernreach keeps its record there.
