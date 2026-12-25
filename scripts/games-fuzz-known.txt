@@ -1,0 +1,7 @@
+# Problems scripts/games-fuzz.ys finds that are known and not fixed yet, so that they don't fail
+# every night. One a line: the game's folder, a colon, a piece of the problem's message, and
+# after two spaces and a # why it stays or where it is tracked:
+#
+#   weftwork: Can't get x of nil  # issue 123
+#
+# Take the line out with the fix: until then the summary lists what it hid.

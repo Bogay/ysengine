@@ -1,0 +1,186 @@
+#!/usr/bin/env -S gay script
+!ys-0
+
+# ---- games-fuzz: play every game on random input for a while ----
+#
+#   gay script scripts/games-fuzz.ys                       # examples/games, 30 s a game
+#   gay script scripts/games-fuzz.ys --also ../gay-engine-examples --time 60
+#   gay script scripts/games-fuzz.ys --only pong,ledge --fuzz-seed 7
+#
+# Runs `gay fuzz` (docs/testing.md) on each game of examples/games and of the
+# --also folder, --jobs of them at a time. The nightly run does this
+# (.github/workflows/nightly.yml), with another --fuzz-seed each night, so it
+# goes on finding things; pull requests don't, as what it finds is seldom
+# theirs.
+#
+# Left out are gay-server apps (app.yaml), folders that aren't a game alone
+# (no main.ys with an init, a native plugin to build, or in NOT-ALONE) and
+# games `gay fuzz` refuses. A problem listed in scripts/games-fuzz-known.txt is shown and is no
+# failure.
+#
+# It runs from the engine's top folder with target/release/gay built. Each
+# game's output and the recordings of what was found, for `gay replay`, go to
+# out/games-fuzz/<game>/ and the results to out/games-fuzz/summary.md. Exits 1
+# when a game had a problem that isn't known. `gay script --test
+# scripts/games-fuzz.ys` runs its tests (games-fuzz.test.yaml).
+
+GAY =: 'target/release/gay'
+GAMES =: 'examples/games'
+KNOWN =: 'scripts/games-fuzz-known.txt'
+PREFIX =: 'games-fuzz: '
+USAGE =: |
+  usage: gay script scripts/games-fuzz.ys [--also DIR] [--only A,B] [--time SECS]
+         [--jobs N] [--fuzz-seed N] [--out DIR]
+FLAGS =::
+  --also: also
+  --only: only
+  --time: time
+  --jobs: jobs
+  --fuzz-seed: seed
+  --out: out
+DEFAULTS =::
+  time: '30'
+  jobs: '4'
+  out: out/games-fuzz
+
+BAD-LINE =: " has a line without a game, a colon and a piece of the message: "
+IS-KNOWN =: 'known: '
+
+# Folders that a tool lays over a copy of another game (examples-check.ys LAID-OVER).
+NOT-ALONE =:: [skerrywind-trailer]
+
+# How long after --time a game may take to shorten what it found.
+GRACE =: 300
+
+# The command line as a map, or a string saying what is wrong with it.
+defn parse-args(argv):
+  loop [args argv opts DEFAULTS]:
+    a =: first(args)
+    key =: get(FLAGS a)
+    cond:
+      empty?(args): if((parse-long(opts.time) && parse-long(opts.jobs)) opts str(PREFIX "--time and --jobs take a number\n" USAGE))
+      (a == '--help') || (a == '-h'): USAGE
+      nil?(key): str(PREFIX 'unknown argument ' a "\n" USAGE)
+      (count(args) < 2): str(PREFIX a " needs a value\n" USAGE)
+      # The command line gives numbers as numbers.
+      else: recur(drop(2 args) assoc(opts key str(second(args))))
+
+# The known problems: a list of {"game" .. "part" ..}.
+defn known-of(text):
+  lines =: map(\(clojure::string/trim(first(clojure::string/split(_ /(^|\s+)#/)))) clojure::string/split-lines(text))
+  =>: mapv(known-line remove(clojure::string/blank? lines))
+
+defn known-line(line):
+  at =: clojure::string/index-of(line ':')
+  when (nil?(at) || clojure::string/blank?(subs(line (at + 1)))):
+    throw: ex-info(str(KNOWN BAD-LINE line) {})
+  =>: hash-map('game' subs(line 0 at) 'part' clojure::string/trim(subs(line (at + 1))))
+
+defn known?(known game message):
+  boolean: some(\((_.game == game) && clojure::string/includes?(message _.part)) known)
+
+# The games of a folder: {"name" .. "dir" ..}, only those that can run alone.
+defn games-in(folder):
+  asks:
+    names =: ask(list-dir(folder))
+    found =: map-asks(names \(game-at(_ str(folder '/' _))))
+    =>: remove(nil? found)
+
+defn game-at(name dir):
+  asks:
+    there =: ask-all(vector(file-exists?("$dir/main.ys") file-exists?("$dir/app.yaml") file-exists?("$dir/native/build-engine.sh")))
+    main =: if((there == [true false false]) ask(read-file("$dir/main.ys")) '')
+    =>: when((not(some(\(_ == name) NOT-ALONE)) && re-find(/(?m)^(defn )?init\b/ main)) hash-map('name' name 'dir' dir))
+
+# The asks for one game's run, so that --jobs of them go out together.
+defn fuzz(o game):
+  limit =: str((parse-long(o.time) + GRACE))
+  cmd =: vector('timeout' limit GAY 'fuzz' game.dir '--time' o.time '--fuzz-seed' o.seed '--out' str(o.out '/' game.name) '--json')
+  =>: run(cmd {"capture" true "check" false})
+
+# What a run came to: {"name" "state" (ok, FAIL, known or skip) "updates" "said" (a line
+# per problem)}.
+defn result-of(o known game r):
+  events =: keep(event-of clojure::string/split-lines(str(r.out)))
+  problems =: filter(\(_.event == 'problem') events)
+  ending =: first(filter(\(_.event == 'end') events))
+  new =: remove(\(known?(known game.name _.message)) problems)
+  err =: clojure::string/trim(str(r.err))
+  state =:
+    cond:
+      clojure::string/includes?(err 'gay fuzz does not run those yet'): 'skip'
+      nil?(ending) || seq(new): 'FAIL'
+      seq(problems): 'known'
+      else: 'ok'
+  said =:
+    cond:
+      state == 'skip': vector('it opens other games in init')
+      nil?(ending): vector(if((r.status == 124) 'stopped, it took too long' str('ended with ' r.status ' ' last(clojure::string/split-lines(err)))))
+      else: mapv(\(str(if(known?(known game.name _.message) IS-KNOWN '') _.message ' (`' _.replay '`)')) problems)
+  =>: hash-map('name' game.name 'state' state 'updates' get(ending 'updates') 'said' said)
+
+defn event-of(line):
+  when clojure::string/starts-with?(line '{'):
+    json/load: line
+
+defn pad(s n): str(s apply(str repeat((n - count(str(s))) ' ')))
+
+defn show(o game r res):
+  asks:
+    ask: make-dir(str(o.out '/' game.name))
+    ask: write-file(str(o.out '/' game.name '/fuzz.log') str(r.out r.err))
+    say: str(pad(res.state 5) ' ' pad(res.name 20) ' ' pad((res.updates || '') 9) ' ' clojure::string/join('; ' res.said))
+    =>: res
+
+# --jobs games at a time; the next ones start when all of them are done, which
+# is about the same moment.
+defn fuzz-all(o known games):
+  asks:
+    results =:
+      map-asks partition-all(parse-long(o.jobs) games):
+        fn(some-games):
+          asks:
+            rs =: ask-all(mapv(\(fuzz(o _)) some-games))
+            =>: map-asks(mapv(vector some-games rs) \(show(o _.0 _.1 result-of(o known _.0 _.1))))
+    =>: vec(apply(concat results))
+
+defn cell(text): clojure::string/replace(clojure::string/replace(str(text) '|' '\|') "\n" ' ')
+
+defn summary(o results):
+  bad =: filter(\(_.state == 'FAIL') results)
+  total =: reduce(+ 0 map(\(_.updates || 0) results))
+  rows =: map(\(str('| ' _.name ' | ' _.state ' | ' _.updates ' | ' cell(clojure::string/join('; ' _.said)) ' |')) results)
+  head =:: ['| game | result | updates | what |', '|---|---|---|---|']
+  title =: '### Games on random input'
+  line =: str(count(results) ' games, ' o.time ' s each with fuzz seed ' o.seed ', ' total ' updates, ' count(bad) ' with a new problem.')
+  note =: 'The recordings are in the `games-fuzz` artifact; unpack it into `out/` for the commands below.'
+  =>: concat([title '' line ''] when(seq(bad) [note '']) head rows)
+
+defn main(*argv):
+  o =: parse-args(argv)
+  asks:
+    when string?(o):
+      exit: if(clojure::string/starts-with?(o 'usage') 0 2) o
+    built =: ask(file-exists?(GAY))
+    when-not built:
+      exit: 1 str(PREFIX GAY ' is missing; run `just build` (cargo build --release -p gay-engine)')
+    list =: ask(read-file(KNOWN))
+    known =: known-of(list)
+    clock =: ask(sh('date +%s' {"capture" true}))
+    o =: assoc(o 'seed' (o.seed || clojure::string/trim(str(clock.out))))
+    ask: remove-tree(o.out)
+    ask: make-dir(o.out)
+    own =: games-in(GAMES)
+    others =: if(o.also games-in(o.also) [])
+    only =: when(o.only set(clojure::string/split(o.only /,/)))
+    games =: filter(\(nil?(only) || contains?(only _.name)) concat(own others))
+    missing =: when(only remove(set(map(\(_.name) games)) only))
+    when seq(missing):
+      exit: 2 str(PREFIX 'no game called ' clojure::string/join(', ' sort(missing)))
+    say: str(PREFIX count(games) ' games, ' o.time ' s each, fuzz seed ' o.seed)
+    results =: fuzz-all(o known games)
+    ask: write-file(str(o.out '/summary.md') str(clojure::string/join("\n" summary(o results)) "\n"))
+    bad =: filter(\(_.state == 'FAIL') results)
+    say: str("\n" count(games) ' games, ' count(bad) ' with a new problem; summary in ' o.out '/summary.md')
+    when seq(bad):
+      exit: 1

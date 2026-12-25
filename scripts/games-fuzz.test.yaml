@@ -1,0 +1,78 @@
+- name: an unknown argument
+  args: [--bogus]
+  answers: []
+  exit: 2
+- name: a flag without its value
+  args: [--only]
+  answers: []
+  exit: 2
+- name: a time that is no number
+  args: [--time, soon]
+  answers: []
+  exit: 2
+- name: the engine isn't built
+  args: []
+  answers:
+  - answer: false
+  exit: 1
+- name: a known problem, a new one, a game it refuses and one that hangs
+  args: [--time, 5, --fuzz-seed, 7]
+  answers:
+  - answer: true
+  - answer: |
+      # a comment
+      one: index  # issue 1
+  - answer: {ok: true, status: 0, out: "1798229192\n", err: ''}
+  - answer: null
+  - answer: null
+  - answer: [notes.txt, one, server, two, three, four]
+  - answer: [false, false, false]
+  - answer: [true, false, false]
+  - answer: "defn init(cfg): {}\n"
+  - answer: [true, true, false]
+  - answer: [true, false, false]
+  - answer: "defn init(cfg): {}\n"
+  - answer: [true, false, false]
+  - answer: "defn init(cfg): {}\n"
+  - answer: [true, false, false]
+  - answer: "defn init(cfg): {}\n"
+  - answer:
+    - ok: false
+      status: 1
+      out: |
+        {"event":"start","game":"one"}
+        {"event":"problem","message":"main.ys:3: index 5 out of bounds","replay":"gay replay one x.jsonl"}
+        {"event":"end","updates":100}
+      err: ''
+    - ok: false
+      status: 1
+      out: |
+        {"event":"problem","message":"index 5 | 6","replay":"gay replay two y.jsonl"}
+        {"event":"end","updates":200}
+      err: ''
+    - ok: false
+      status: 1
+      out: ''
+      err: "Error: this game opens other games in init; gay fuzz does not run those yet\n"
+    - ok: false
+      status: 124
+      out: ''
+      err: ''
+  - {answer: null}
+  - {answer: null}
+  - {answer: null}
+  - {answer: null}
+  - {answer: null}
+  - {answer: null}
+  - {answer: null}
+  - {answer: null}
+  - answer: null
+  exit: 1
+  out: |
+    games-fuzz: 4 games, 5 s each, fuzz seed 7
+    known one                  100       known: main.ys:3: index 5 out of bounds (`gay replay one x.jsonl`)
+    FAIL  two                  200       index 5 | 6 (`gay replay two y.jsonl`)
+    skip  three                          it opens other games in init
+    FAIL  four                           stopped, it took too long
+
+    4 games, 2 with a new problem; summary in out/games-fuzz/summary.md

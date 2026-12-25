@@ -1,6 +1,7 @@
 # cargo xtask check --full every night, and when started by hand from the Actions tab, in
 # parallel jobs (full-check.yml). It also checks every game and app of
-# Bogay/gay-engine-examples against this engine (scripts/examples-check.ys).
+# Bogay/gay-engine-examples against this engine (scripts/examples-check.ys), and plays every
+# game on random input (scripts/games-fuzz.ys).
 name: Full checks
 
 on:
@@ -36,3 +37,71 @@ jobs:
       examples_ref: ${{ inputs.examples_ref || 'main' }}
       # Only from main, so every branch's full run shares one cache.
       save_cache: ${{ github.ref == 'refs/heads/main' }}
+
+  # Every game of both repositories on random input (scripts/games-fuzz.ys), with another seed
+  # each night. A job of its own, so what it finds never holds up a release's checks.
+  game-fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Make room on the runner
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Restore the cargo cache
+        # The quick check's (ci.yml), which main's pushes save: the same paths, or it isn't found.
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cargo/bin/wasm-bindgen
+            ~/.cargo/bin/cargo-fuzz
+            ~/.cargo/bin/kani
+            ~/.cargo/bin/cargo-kani
+            target
+            web/engine/target
+            web/physics/target
+          key: cargo-quick-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            cargo-quick-${{ hashFiles('Cargo.lock') }}-
+            cargo-quick-
+
+      - name: Install build prerequisites
+        run: scripts/ci-setup.sh
+
+      - name: Build the engine
+        run: cargo build --release -p gay-engine
+
+      - name: The examples repo's games
+        env:
+          REF: ${{ inputs.examples_ref || 'main' }}
+        run: |
+          git init -q --object-format=sha256 out/examples
+          git -C out/examples fetch -q --depth 1 https://github.com/Bogay/gay-engine-examples "$REF"
+          git -C out/examples checkout -q FETCH_HEAD
+
+      - name: Play every game on random input
+        env:
+          SEED: ${{ github.run_id }}
+        run: |
+          target/release/gay script --test scripts/games-fuzz.ys
+          target/release/gay script scripts/games-fuzz.ys --also out/examples --fuzz-seed "$SEED"
+
+      - name: Results on the summary page
+        if: ${{ always() }}
+        run: |
+          [ ! -s out/games-fuzz/summary.md ] || cat out/games-fuzz/summary.md >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the logs and recordings
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: games-fuzz
+          path: out/games-fuzz/
+          if-no-files-found: ignore
+          retention-days: 30
