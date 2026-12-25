@@ -140,6 +140,10 @@ impl Textures for Gpu {
         Some(Ok(draw::ParticlePlan { sys, inst, runs, quality: self.vfx_quality }))
     }
 
+    fn particles_ready(&mut self, blend: draw::Blend) -> bool {
+        self.particle_pipe(blend, true)
+    }
+
     fn mesh_bounds(&mut self, mesh: u32) -> Option<([f32; 3], [f32; 3])> {
         self.meshes.get(mesh as usize).map(|m| m.bounds)
     }

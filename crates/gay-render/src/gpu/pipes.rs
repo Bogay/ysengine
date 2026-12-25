@@ -13,7 +13,9 @@
 //!   (`Textures::hosted_ready`), so the host's own picture is seen there;
 //! - a canvas that left something out is drawn again; one with `feedback`,
 //!   and a picture taken to be kept (`render_to_image`, `finish_canvases`),
-//!   waits.
+//!   waits;
+//! - particles are worked out on the CPU (`particle_pipe`), in any picture.
+//!   Theirs are wanted as soon as the game has a particle system.
 
 use super::three::pipeline_3d;
 use super::*;
@@ -38,6 +40,8 @@ pub(super) struct Code {
     /// It reads images by name, and has `each` params.
     pub(super) images: bool,
     pub(super) each: bool,
+    /// It draws particle programs, not vertices.
+    particles: bool,
     modules: [OnceLock<wgpu::ShaderModule>; 2],
     /// Building one of its pipelines failed on the thread: it draws nothing.
     failed: AtomicBool,
@@ -45,7 +49,12 @@ pub(super) struct Code {
 
 impl Code {
     pub(super) fn new(wgsl: Option<String>, wgsl3d: Option<String>, images: bool, each: bool) -> Code {
-        Code { wgsl, wgsl3d, images, each, modules: Default::default(), failed: AtomicBool::new(false) }
+        Code { wgsl, wgsl3d, images, each, particles: false, modules: Default::default(), failed: AtomicBool::new(false) }
+    }
+
+    /// PARTICLE_SHADER's.
+    pub(super) fn particles() -> Code {
+        Code { particles: true, ..Code::new(Some(crate::particles_gpu::render_wgsl()), None, false, false) }
     }
 
     /// As if the driver had refused it.
@@ -67,7 +76,9 @@ impl Code {
             let source = wgpu::ShaderSource::Wgsl(src.into());
             device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source })
         });
-        if kind.three {
+        if self.particles {
+            crate::particles_gpu::pipeline(device, layout, module, format, kind.blend)
+        } else if kind.three {
             pipeline_3d(device, layout, module, format, kind.blend, kind.cull, self.each)
         } else {
             make_pipeline(device, layout, format, module, blend_state(kind.blend))
@@ -198,6 +209,32 @@ impl Gpu {
         true
     }
 
+    /// Whether particles can be drawn on the GPU with `blend`: their pipeline
+    /// is made now where nothing builds behind the frames, else asked for
+    /// (`soon`: before what no frame has needed). The CPU draws the same
+    /// picture until it is there, so no frame waits for it, not even the
+    /// first, nor counts as `missing` something.
+    pub(super) fn particle_pipe(&mut self, blend: draw::Blend, soon: bool) -> bool {
+        let kind = Kind::flat(blend);
+        if self.pipes.made.contains_key(&(PARTICLE_SHADER, kind)) {
+            return true;
+        }
+        let pg = self.particle_gpu();
+        let (code, layout) = (pg.code.clone(), pg.pipeline_layout.clone());
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(b) = &mut self.pipes.behind {
+            if !code.failed.load(Ordering::Relaxed) {
+                b.ask(behind::Job { code, kind, layout, format: self.draw_format }, soon);
+            }
+            return false;
+        }
+        #[cfg(target_arch = "wasm32")]
+        let _ = soon;
+        let pipe = code.build(&self.device, &layout, self.draw_format, kind);
+        self.pipes.made.insert((PARTICLE_SHADER, kind), pipe);
+        true
+    }
+
     /// Have what these draws need made. True when all of it is there.
     pub(super) fn want_drawn(&mut self, batches: &[Batch], scenes3d: &[draw::Scene3d]) -> bool {
         let mut all = true;
@@ -211,10 +248,16 @@ impl Gpu {
         all
     }
 
-    /// Have every `defshader`'s usual pipelines made: all now where nothing
-    /// builds behind the frames, else after what the frames ask for.
-    /// `three`: the mesh ones too, or only those.
+    /// Have every `defshader`'s usual pipelines made, and the particles' in a
+    /// game that has them: all now where nothing builds behind the frames,
+    /// else after what the frames ask for. `three`: the mesh ones too, or
+    /// only those.
     pub(super) fn want_all(&mut self, two: bool, three: bool) {
+        if two && self.gpu_particles && !self.particles.is_empty() {
+            for blend in draw::Blend::ALL {
+                self.particle_pipe(blend, false);
+            }
+        }
         for shader in 1..self.codes.len() as u32 {
             for kind in [two.then(|| Kind::usual(false)), three.then(|| Kind::usual(true))].into_iter().flatten().flatten() {
                 if !self.pipes.has_thread() {
@@ -240,7 +283,7 @@ impl Gpu {
         }
     }
 
-    /// The shader table changed: what no frame asks for is wanted as well.
+    /// The shaders or the particle systems changed: what no frame asks for is wanted as well.
     pub(super) fn warm_pipes(&mut self) {
         if self.pipes.has_thread() {
             self.pipes.warm = true;
@@ -261,10 +304,17 @@ impl Gpu {
                     if done.code.failed.swap(true, Ordering::Relaxed) {
                         continue;
                     }
+                    if done.code.particles {
+                        gay_formats::note!("particles: the graphics driver couldn't build their shader, so the CPU draws them");
+                        continue;
+                    }
                     let name = self.shader_names.iter().find(|(_, (id, _))| self.codes.get(*id as usize).is_some_and(|c| Arc::ptr_eq(c, &done.code)));
                     gay_formats::note!("shader {}: the graphics driver couldn't build it", name.map_or("(closed)", |(n, _)| n));
                     continue;
                 };
+                if done.code.particles && done.format == self.draw_format {
+                    self.pipes.made.insert((PARTICLE_SHADER, done.kind), pipe.clone());
+                }
                 // Not from a table, or for a format, that is gone.
                 for (id, c) in self.codes.iter().enumerate() {
                     if Arc::ptr_eq(c, &done.code) && done.format == self.draw_format {

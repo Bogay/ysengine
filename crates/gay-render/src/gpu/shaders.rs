@@ -6,6 +6,8 @@ use super::*;
 /// `defshader` pipelines: BLOOM_SHADER + k runs BUILTIN_FS[k].
 pub(super) const BLOOM_SHADER: u32 = 0xFFFF_FF00;
 /// The built-in tone map's pass (BUILTIN_FS[4]).
+/// The particle programs' shader (crates/gay-render/src/particles_gpu.rs).
+pub(super) const PARTICLE_SHADER: u32 = u32::MAX;
 pub(super) const TONEMAP_SHADER: u32 = BLOOM_SHADER + 4;
 
 /// What an `hdr` frame is drawn in: colours past white are kept.

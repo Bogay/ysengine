@@ -920,7 +920,7 @@ impl<'a> Builder<'a> {
 
     /// One GPU batch per output block of a planned `{particles ...}`
     /// command, or None when it has to be drawn on the CPU after all (draw
-    /// order would show, or a sprite isn't loaded).
+    /// order would show, a sprite isn't loaded, or the pipeline isn't built).
     pub(super) fn gpu_particles(&mut self, plan: &ParticlePlan) -> Option<Result<(), String>> {
         use gay_particles::system::Look;
         let sys = &plan.sys;
@@ -934,6 +934,9 @@ impl<'a> Builder<'a> {
             // Several spawn blocks interleave by spawn time on the CPU,
             // block by block on the GPU: only additive blending hides that.
             if blend == Blend::Alpha && gay_particles::gpu::order_differs(sys) {
+                return None;
+            }
+            if !self.textures.particles_ready(blend) {
                 return None;
             }
             let (texture, linear, uvs) = match &o.look {

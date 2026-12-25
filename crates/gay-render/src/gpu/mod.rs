@@ -643,7 +643,9 @@ struct ShadowGpu {
 
 /// What drawing GPU particles needs (crates/gay-render/src/particles_gpu.rs).
 struct ParticleGpu {
-    pipelines: [wgpu::RenderPipeline; draw::Blend::ALL.len()],
+    /// Its pipelines are in `Pipes`, as PARTICLE_SHADER's.
+    code: Arc<Code>,
+    pipeline_layout: wgpu::PipelineLayout,
     layout: wgpu::BindGroupLayout,
     indices: wgpu::Buffer,
     /// The programs' uniform buffer, kept between frames and grown when a
