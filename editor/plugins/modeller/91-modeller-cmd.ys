@@ -17,6 +17,7 @@
 #   {cmd: model-scale, solid: 1, factor: [1, 2, 1]}       # a whole solid about the middle of its foot
 #   {cmd: model-copy, solid: 1, by: [3, 0, 0]}            # a second one, picked after
 #   {cmd: model-remove, solid: 1}
+#   {cmd: model-add, name: chair, at: [2, 0, 0]}          # the solids of models/chair.yaml, picked after
 #   {cmd: model-face, do: flip}                           # or delete, double, single
 #   {cmd: model-shape, shape: rect, from: [0, 0], to: [2, 1], height: 1}   # on the ground, [x z]
 #   {cmd: model-shape, shape: circle, centre: [0, 1], radius: 0.5, solid: 0, face: 0}   # on a face
@@ -167,6 +168,20 @@ defn mt-cmd-remove(s c):
   s =: mt-cmd-tool(s)
   st =: mt-state(s)
   =>: mt-cmd-solid(s c \(mt-solid-remove(st _)))
+
+# Add a saved model's solids to this one, as Add does. The reply waits for
+# the file and gives the number of the first solid added.
+defn mt-cmd-add(s c):
+  s =: mt-cmd-tool(s)
+  st =: mt-state(s)
+  name =: get(c "name")
+  at =: get(c "at")
+  cond:
+    not(string?(name) && seq(name) && (mt-clean-name(name) == name)): ed-cmd-fail(s c "name is a model's in models/, without .yaml")
+    not(nil?(at) || mt-cmd-xyz?(at)): ed-cmd-fail(s c "at is [x y z], where the added model's own [0 0 0] goes")
+    else:
+      r =: ed-cmd-wait(vector(mt-set(s mt-add-ask(st name when(at vec(at)))) vector(model-read("mt-add" name))) c "mt-add" hash-map("solid" count(get-in(st ["model" "solids"]))))
+      =>: vector(update-in(r.0 ["cmd-wait"] merge hash-map("has" vector("solids" 0) "hasnt" str(model-path(name) " has no solids"))) r.1)
 
 # Replies once models/<name>.yaml is written.
 defn mt-cmd-save(s c):
@@ -445,6 +460,9 @@ MT-ABOUT =::
   remove:
     about: Take a solid out of the model. The solids after it count one down.
     params:: hash-map("solid" {"type" "int" "min" 0})
+  add:
+    about: Add the solids of a saved model to this one, as Add beside it in the list does - beside what is there along x without at. They are picked as one with Whole on, and the reply's `solid` is the number of the first. Its materials come along, its paint does not.
+    params:: hash-map("name" {"type" "string" "doc" "The model's name in models/, without .yaml."} "at" {"type" "list" "items" "number" "min" 3 "max" 3 "optional" true "doc" "[x y z] where the added model's own origin goes."})
   face:
     about: Delete or flip the picked face, or make it show from both sides or one.
     params:: hash-map("do" {"type" "string" "doc" "delete, flip, double or single."})
@@ -486,4 +504,4 @@ MT-ABOUT =::
     params:: hash-map()
 
 defn ed-modeller-cmds():
-  =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-turn" vector(mt-cmd-turn nil MT-ABOUT.turn) "model-copy" vector(mt-cmd-copy nil MT-ABOUT.copy) "model-scale" vector(mt-cmd-scale nil MT-ABOUT.scale) "model-remove" vector(mt-cmd-remove nil MT-ABOUT.remove) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-cut" vector(mt-cmd-cut nil MT-ABOUT.cut) "model-fill" vector(mt-cmd-fill nil MT-ABOUT.fill) "model-pocket" vector(mt-cmd-pocket nil MT-ABOUT.pocket) "model-shell" vector(mt-cmd-shell nil MT-ABOUT.shell) "model-join" vector(mt-cmd-join nil MT-ABOUT.join) "model-tidy" vector(mt-cmd-tidy nil MT-ABOUT.tidy) "model-material" vector(mt-cmd-material nil MT-ABOUT.material) "model-assign" vector(mt-cmd-assign nil MT-ABOUT.assign) "model-paint" vector(mt-cmd-paint nil MT-ABOUT.paint) "model-stamp" vector(mt-cmd-stamp nil MT-ABOUT.stamp) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))
+  =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-turn" vector(mt-cmd-turn nil MT-ABOUT.turn) "model-copy" vector(mt-cmd-copy nil MT-ABOUT.copy) "model-scale" vector(mt-cmd-scale nil MT-ABOUT.scale) "model-remove" vector(mt-cmd-remove nil MT-ABOUT.remove) "model-add" vector(mt-cmd-add nil MT-ABOUT.add) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-cut" vector(mt-cmd-cut nil MT-ABOUT.cut) "model-fill" vector(mt-cmd-fill nil MT-ABOUT.fill) "model-pocket" vector(mt-cmd-pocket nil MT-ABOUT.pocket) "model-shell" vector(mt-cmd-shell nil MT-ABOUT.shell) "model-join" vector(mt-cmd-join nil MT-ABOUT.join) "model-tidy" vector(mt-cmd-tidy nil MT-ABOUT.tidy) "model-material" vector(mt-cmd-material nil MT-ABOUT.material) "model-assign" vector(mt-cmd-assign nil MT-ABOUT.assign) "model-paint" vector(mt-cmd-paint nil MT-ABOUT.paint) "model-stamp" vector(mt-cmd-stamp nil MT-ABOUT.stamp) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))

@@ -14,6 +14,39 @@ defn mt-whole?(st): boolean(get(st "whole") && some?(get-in(st ["sel" "face"])))
 defn mt-solid-lo(solid k): apply(min map(\(nth(_ k)) get(solid "points")))
 defn mt-solid-hi(solid k): apply(max map(\(nth(_ k)) get(solid "points")))
 
+# ---- a pick of several solids ----
+# A model added from models/ (68-modeller-add.ys) may be several solids. The
+# pick then names the others in "also", and with Whole on they move, turn,
+# scale, copy and go as one, each edit one undo step, until a click picks
+# something else.
+
+# The numbers of the solids a pick with Whole on stands for.
+defn mt-group(st): vec(cons(get-in(st ["sel" "solid"]) get-in(st ["sel" "also"] [])))
+
+# What a click picked, with the group kept when it is one of its solids.
+defn mt-group-pick(st sel):
+  group =: mt-group(st)
+  =>: if((mt-whole?(st) && sel && (count(group) > 1) && some(\(_ == get(sel "solid")) group))
+        assoc(sel "also" filterv(\(_ != get(sel "solid")) group))
+        sel)
+
+# What is picked as [solid ids] for each solid of it.
+defn mt-picks(st):
+  one =: mt-picked-points(st)
+  cond:
+    nil?(one): vector()
+    mt-whole?(st): mapv(\(vector(_ vec(range(count(get-in(st ["model" "solids" _ "points"])))))) mt-group(st))
+    else: vector(one)
+
+# Every point of the pick, in the world.
+defn mt-picked-world(st): vec(mapcat(\(mt-solid-points(st first(_) second(_))) mt-picks(st)))
+defn mt-solid-points(st si ids): mapv(\(get-in(st ["model" "solids" si "points" _])) ids)
+
+# f(st solid) for each solid of ids, as the one undo step the first makes.
+defn mt-solids-each(st ids f):
+  begun =: f(st first(ids))
+  =>: assoc(reduce(f begun rest(ids)) "undo" get(begun "undo"))
+
 # The middle of a solid's box.
 defn mt-solid-middle(solid): mapv(\((mt-solid-lo(solid _) + mt-solid-hi(solid _)) / 2) range(3))
 
@@ -112,6 +145,25 @@ defn mt-solid-copy(st si by=nil):
   n =: count(get(model "solids"))
   =>: assoc(mt-edit(st update-in(model ["solids"] conj copy) nil) "sel" hash-map("solid" n "face" get-in(st ["sel" "face"] 0)))
 
+# Turn and Copy for all the pick stands for: a quarter round the middle of
+# it all, and a second one beside it all, picked.
+defn mt-group-turn(st):
+  mid =: mt-solid-middle(hash-map("points" mt-picked-world(st)))
+  =>: mt-solids-each(st mt-group(st) \(mt-solid-turn(_1 _2 [0 1 0] 90 mid)))
+
+defn mt-group-copy(st):
+  box =: hash-map("points" mt-picked-world(st))
+  by =: vector(((mt-solid-hi(box 0) - mt-solid-lo(box 0)) + MT-STEP) 0 0)
+  n =: count(get-in(st ["model" "solids"]))
+  group =: mt-group(st)
+  done =: mt-solids-each(st group \(mt-solid-copy(_1 _2 by)))
+  =>: assoc(done "sel" mt-group-sel(n count(group) get-in(st ["sel" "face"] 0)))
+
+# The pick of k solids from number n on.
+defn mt-group-sel(n k face):
+  sel =: hash-map("solid" n "face" face)
+  =>: if((k > 1) assoc(sel "also" vec(range((n + 1) (n + k)))) sel)
+
 defn mt-solid-remove(st si):
   model =: get(st "model")
   solids =: get(model "solids")
@@ -133,16 +185,20 @@ defn mt-scaled(p about factor):
 defn mt-scale(st factor about=nil):
   pp =: mt-picked-points(st)
   model =: get(st "model")
-  solid =: when(pp get-in(model ["solids" pp.0]))
-  foot =: when(solid assoc(mt-solid-middle(solid) 1 mt-solid-lo(solid 1)))
+  box =: when(pp hash-map("points" mt-picked-world(st)))
+  foot =: when(box assoc(mt-solid-middle(box) 1 mt-solid-lo(box 1)))
   mid =: about || if(mt-whole?(st) foot mt-centre(st))
   f =: \(mt-scaled(_ mid factor))
   cond:
     (nil?(pp) || some?(get-in(st ["sel" "point"]))): assoc(st "msg" "pick a face to scale it, or a solid with Whole on")
-    else:
-      scaled =: reduce(\(update-in(_1 ["solids" pp.0 "points" _2] f)) model pp.1)
-      done =: mt-edit(st model-mend(scaled) nil)
-      =>: if(mt-whole?(st) mt-solid-step(st mt-solid-strokes(mt-solid-saved(done model nil pp.0) pp.0 f identity)) done)
+    mt-whole?(st): mt-solids-each(st mt-group(st) \(mt-solid-scale(_1 _2 f)))
+    else: mt-edit(st model-mend(reduce(\(update-in(_1 ["solids" pp.0 "points" _2] f)) model pp.1)) nil)
+
+# Solid si with every point through f, and its unsaved paint.
+defn mt-solid-scale(st si f):
+  model =: get(st "model")
+  done =: mt-edit(st model-mend(update-in(model ["solids" si "points"] \(mapv(f _)))) nil)
+  =>: mt-solid-step(st mt-solid-strokes(mt-solid-saved(done model nil si) si f identity))
 
 # ---- the panel ----
 
@@ -161,19 +217,20 @@ defn mt-scale-row(ui st x y quarter):
 
 # What the row did: the state, or nil.
 defn mt-solid-edits(st ui):
-  si =: get-in(st ["sel" "solid"])
   cond:
     ui-changed?(ui "mt-scale-by"): assoc(st "scale-by" ui-value(ui "mt-scale-by" 0.5))
     ui-clicked?(ui "mt-scale"): mt-scale(st get(st "scale-by" 0.5))
     ui-clicked?(ui "mt-whole"): merge(st hash-map("whole" not(get(st "whole")) "msg" if(get(st "whole") nil "a pick now stands for its whole solid - drag it, turn it, copy it")))
-    (mt-whole?(st) && ui-clicked?(ui "mt-turn")): mt-solid-turn(st si [0 1 0] 90)
-    (mt-whole?(st) && ui-clicked?(ui "mt-copy")): mt-solid-copy(st si)
+    (mt-whole?(st) && ui-clicked?(ui "mt-turn")): mt-group-turn(st)
+    (mt-whole?(st) && ui-clicked?(ui "mt-copy")): mt-group-copy(st)
     else: nil
 
-# Every face of the picked solid outlined.
-defn mt-solid-outline(st r):
+# Every face of the picked solids outlined.
+defn mt-solid-outline(st r): vec(mapcat(\(mt-one-outline(st r _)) mt-group(st)))
+
+defn mt-one-outline(st r si):
   cam =: mt-cam(st)
-  solid =: get-in(st ["model" "solids" get-in(st ["sel" "solid"])])
+  solid =: get-in(st ["model" "solids" si])
   pts =: get(solid "points")
   line =: fn([face] mt-solid-line(cam r pts get(face "loop" [])))
   =>: vec(keep(line get(solid "faces" [])))

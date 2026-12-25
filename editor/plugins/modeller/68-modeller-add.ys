@@ -1,0 +1,61 @@
+!ys-0
+
+# ---- modeller: a saved model added to this one ----
+# Add, beside a model in the list, reads models/<name>.yaml and puts its
+# solids in the model being worked on, one undo step: beside what is there,
+# along x, or where a command says. They come picked as one with Whole on
+# (66-modeller-solid.ys), to move against or into the rest and join or cut
+# there. It is a copy: the file is not touched, and later changes to it don't
+# show here. Its materials come along; a name both models use for something
+# different gets a number. Its paint stays behind, since a model has one
+# paint image.
+#
+# State, in s.tools.modeller: "adding" is {"name" "at"} while the file is read.
+
+defn mt-add-ask(st name at): merge(st hash-map("adding" hash-map("name" name "at" at) "msg" nil))
+
+# The added model with each material that this one has under the same name,
+# but with another image, size or colour, under a name of its own.
+defn mt-add-materials(model added):
+  spec =: fn([m k] (get-in(m ["materials" k]) || {}))
+  mine =: set(mt-mat-names(model))
+  clash =: filter(\(contains?(mine _) && (spec(model _) != spec(added _))) mt-mat-names(added))
+  =>: reduce(\(mt-mat-renamed(_1 _2 mt-add-free(_2 set(concat(mine mt-mat-names(_1)))))) added clash)
+
+defn mt-add-free(name taken): first(remove(\(contains?(taken _)) map(\(str(name _)) range(2 1000))))
+
+# Where an added model goes without a place of its own: a step past the far
+# side of what is there, along x.
+defn mt-add-beside(model added):
+  xs =: \(mapv(first mapcat(\(get(_ "points")) get(_ "solids"))))
+  mine =: xs(model)
+  its =: xs(added)
+  =>: if((seq(mine) && seq(its)) vector(((apply(max mine) + MT-STEP) - apply(min its)) 0 0) vector(0 0 0))
+
+# The camera turned to the middle of the model, and back until all of it shows.
+defn mt-add-look(st):
+  box =: hash-map("points" vec(mapcat(\(get(_ "points")) get-in(st ["model" "solids"]))))
+  size =: v3-len(mapv(\(mt-solid-hi(box _) - mt-solid-lo(box _)) range(3)))
+  =>: merge(st hash-map("target" mt-solid-middle(box) "dist" max(get(st "dist" 8) min(60 (size * 1.3)))))
+
+# The state with the solids of the model `data` added and picked as one.
+defn mt-add-model(st data at):
+  model =: get(st "model")
+  by =: at || mt-add-beside(model data)
+  added =: mt-add-materials(model data)
+  solids =: mapv(\(assoc(_ "points" mapv(partial(v3-add by) get(_ "points")))) get(added "solids"))
+  n =: count(get(model "solids"))
+  new =: merge(model hash-map("materials" merge(get(added "materials" {}) get(model "materials" {})) "solids" into(vec(get(model "solids")) solids)))
+  st =: mt-add-look(dissoc(mt-edit(st new nil) "draw" "cut" "hover"))
+  =>: merge(st hash-map("mode" "face" "whole" true "sel" mt-group-sel(n count(solids) 0)))
+
+# The file asked for with "adding" was read, or could not be.
+defn mt-added(st in):
+  name =: get-in(st ["adding" "name"])
+  at =: get-in(st ["adding" "at"])
+  data =: fs-data(in "mt-add")
+  bad =: fs-error(in "mt-add") || model-data-problem(data) || when(empty?(get(data "solids")) "it has no solids")
+  st =: dissoc(st "adding")
+  =>: if(bad
+        assoc(st "msg" str("not added - " bad))
+        assoc(mt-add-model(st data at) "msg" str("added " name if(model-paint?(data) " without its paint" ""))))

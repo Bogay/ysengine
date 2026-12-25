@@ -973,6 +973,13 @@ it.
   material, which a game draws with `model-draw(model)` or as `mesh: <name>.<material>`. **New
   box** starts another model, and the list under it opens the models already in `models/`. A name
   the tool chose itself is never one a file there has.
+- **Add**, beside a saved model in the list, puts its solids in the model being worked on, a step
+  past what is there along x, as one undo step, and turns the camera to show it all. They come picked as one, with **Whole** on: a
+  drag, the handles, **Turn**, **Scale**, **Copy** and **Delete** take them all together until a
+  click picks something else, and from then on each is a solid of its own. Move them face to face
+  with the rest and **Join** makes two solids one. It adds a copy, so the saved file stays as it
+  is and later changes to it don't show here. Its materials come along (one whose name means
+  something else here gets a number after it), its paint does not.
 - **To scene**, beside a saved model in the list, puts it in the open scene: one entity at
   `[0, 0, 0]` named after the model, with a look for each of its baked meshes (its materials'
   images and colours, and its paint). The 3D tool ([Finding your way around](#finding-your-way-around)) then takes over with the entity picked,
@@ -1502,6 +1509,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: model-scale, factor: 0.5}` | scale the picked face about its middle, as **Scale** does; `solid: 1` scales that whole solid about the middle of its foot instead. `factor` is a number or `[x, y, z]` for the world's axes; `about: [x, y, z]` is the point that stays where it is |
 | `{cmd: model-copy, solid: 1, by: [3, 0, 0]}` | add a copy of a solid, moved by `by` (beside it along x without it); the copy is the last solid and is picked |
 | `{cmd: model-remove, solid: 1}` | take a solid out of the model; the solids after it count one down |
+| `{cmd: model-add, name: chair, at: [2, 0, 0]}` | add the solids of `models/chair.yaml` with its origin at `at` (beside what is there along x without it), as **Add** does; the reply's `solid` is the number of the first one added |
 | `{cmd: model-face, do: flip}` | `delete`, `flip`, `double` or `single` the picked face |
 | `{cmd: model-shape, shape: rect, from: [0, 0], to: [2, 1], height: 1}` | add a solid from an outline, as **Draw** does: `rect` (`from`, `to`), `circle` (`centre`, `radius`, `sides`, 24 without it) or `poly` (`points`), each point `[a, b]` on the plane drawn on: the ground, where it is `[x, z]`, or the face `face` of `solid`. `height` pushes it out of the plane (into it when negative; 1 on the ground and 0.25 on a face without it); `material` and `smooth` as the solid's faces take them. The far face is picked after. On a face, `[a, b]` counts along the plane's own two axes from the point of the plane nearest the world's origin (`model-face-plane` in the [model plugin](plugins/model.md)): `[x, y]` on a wall that faces +z, `[y, z]` on one that faces +x |
 | `{cmd: model-cut, solid: 0, face: 4, from: [-1, 2, 0], to: [1, 2, 0]}` | cut a face in two along the line between two points `[x, y, z]` of its outline, as **Cut** does. The first piece keeps the face's number and is picked; the second is the solid's last face |
