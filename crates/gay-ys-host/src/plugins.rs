@@ -20,6 +20,8 @@ fn built_in() -> &'static [&'static dyn NativePlugin] {
         &gay_spatial::Spatial,
         #[cfg(feature = "slice")]
         &gay_slice::Slice,
+        #[cfg(feature = "csg")]
+        &gay_csg::Csg,
         #[cfg(feature = "nav")]
         &gay_nav::Nav,
         #[cfg(feature = "tui")]
