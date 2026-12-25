@@ -11,7 +11,7 @@ import * as net from './net.js';
 import { Hosts, viewports } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { keepLog, reports } from './report.js';
-import { DIALOG_OPS, MemoryFolder, ServerFolder, Shipped, Watches, fileDialog, opfsFolder, pictures } from './fs.js';
+import { DIALOG_OPS, MemoryFolder, ServerFolder, Shipped, Watches, fileDialog, gameFile, opfsFolder, pictures } from './fs.js';
 import { Http, isHttpEffect } from './http.js';
 import { GamePacks } from './game-packs.js';
 import { Passkey, SecretVault } from './secrets.js';
@@ -455,6 +455,7 @@ export class Game {
     // Binary files of the game's own (a zip's): path -> blob: URL (assetUrl),
     // and the same for a game hosted from a folder (hostFileUrls(url)).
     this.fileUrls = null;
+    this.inMemory = false;   // a game package (host.js): it has no folder on the server (fs.js gameFile)
     this.hostFileUrls = null;
     this.particles = {};            // particle-registry: the systems the renderer draws
     this.particlesFrom = null;      // what it was made from (JSON)
@@ -648,7 +649,7 @@ export class Game {
         // most games don't have (#502).
         const named = [...this.sources, ...this.pluginManifests];
         if (!named.some((f) => f.name.startsWith('plugins/'))) return;
-        const r = await fetch(new URL('plugins.lock', this.gameUrl), { cache: 'no-cache' });
+        const r = await gameFile(this, 'plugins.lock', { cache: 'no-cache' });
         text = r.ok ? await r.text() : '';
       }
       // Over the plugins it loads: sources.json lists only those.
@@ -672,7 +673,7 @@ export class Game {
       }
       if (!bytes) {
         try {
-          const r = await fetch(new URL(file, this.gameUrl), { cache: 'no-cache' });
+          const r = await gameFile(this, file, { cache: 'no-cache' });
           if (!r.ok) return `${file}: HTTP ${r.status} ${r.statusText}`;
           bytes = new Uint8Array(await r.arrayBuffer());
         } catch (e) {
@@ -692,7 +693,7 @@ export class Game {
     this.pluginManifests = [];
     try {
       // no-cache: a hot reload (web/host.js) must see the files as saved.
-      const r = await fetch(new URL('sources.json', this.gameUrl), { cache: 'no-cache' });
+      const r = await gameFile(this, 'sources.json', { cache: 'no-cache' });
       if (!r.ok && r.status !== 404) this.log(`sources.json: HTTP ${r.status} ${r.statusText}`);
       const listed = r.ok ? await r.json() : [];
       // A hosted game's files in memory (web/host.js) lie over what the
@@ -702,7 +703,7 @@ export class Game {
       const names = mergeSourceNames(listed, Object.keys(mem ?? {}));
       const files = await Promise.all(names.map(async (name) => {
         if (mem && name in mem) return { name, text: mem[name] };
-        const f = await fetch(new URL(name, this.gameUrl), { cache: 'no-cache' });
+        const f = await gameFile(this, name, { cache: 'no-cache' });
         if (!f.ok) throw new Error(`${name}: HTTP ${f.status}`);
         return { name, text: await f.text() };
       }));
@@ -743,7 +744,7 @@ export class Game {
   /** data/*.json, joined into one data.json by serve.py and build-artifact.sh. */
   async loadData() {
     try {
-      const r = await fetch(new URL('data.json', this.gameUrl));
+      const r = await gameFile(this, 'data.json');
       // 404 means no data folder (a plain static host); anything else is worth a note.
       if (!r.ok && r.status !== 404) this.log(`data.json: HTTP ${r.status} ${r.statusText}`);
       this.data = r.ok ? await r.json() : {};
@@ -773,7 +774,7 @@ export class Game {
     const none = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {}, input: {}, lang: {}, dialogue: {}, story: {} };
     this.sceneError = null;
     try {
-      const r = await fetch(new URL('scenes.json', this.gameUrl));
+      const r = await gameFile(this, 'scenes.json');
       if (!r.ok && r.status !== 404) this.log(`scenes.json: HTTP ${r.status} ${r.statusText}`);
       let got = r.ok ? await r.json() : none;
       if (got.yaml && this.overlay) got.yaml = overlayYaml(got.yaml, this.overlay);
@@ -2038,7 +2039,7 @@ export class Game {
    *  (fs.js Shipped). None where there is no files.json (the REPL's games). */
   async shippedFiles() {
     try {
-      const r = await fetch(new URL('files.json', this.gameUrl), { cache: 'no-cache' });
+      const r = await gameFile(this, 'files.json', { cache: 'no-cache' });
       if (!r.ok) return {};
       const files = {};
       for (const [path, size] of await r.json()) {

@@ -577,6 +577,18 @@ export async function opfsFolder(parts) {
   return new HandleFolder(d);
 }
 
+/** The file `path` of a game's folder on the server. A game package (`inMemory`) has no folder there:
+ *  its files are in its overlay and fileUrls, and one it doesn't have is a 404 without a request.
+ *  (Asking is not harmless: Cloudflare sends Chrome round in circles for a missing address with a
+ *  %2B or %3D in it, as a package's hash has, so the fetch throws.) */
+export async function gameFile(game, path, init) {
+  if (!game.inMemory) return fetch(new URL(path, game.gameUrl), init);
+  const text = game.overlay?.[path];
+  if (typeof text === 'string') return new Response(text);
+  const url = game.fileUrls?.get(path);
+  return url ? fetch(url) : new Response(null, { status: 404 });
+}
+
 /** A file a web export ships (game/files.json, crates/gay-packages/src/bundle.rs): MemoryFolder
  * fetches it from `url` on its first read and keeps it. `size` is for list. */
 export class Shipped {

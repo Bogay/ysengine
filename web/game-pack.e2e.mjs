@@ -9,7 +9,8 @@
 // after) and checks that:
 //   - the package is checked and kept in the page's memory, its answer as the
 //     desktop's (an unsigned one says so);
-//   - host-open-pack runs it as a hosted game from memory: its code, and its
+//   - host-open-pack runs it as a hosted game from memory, with no request
+//     for its files: its code (main.ys and src/), and its
 //     pictures as blob: URLs (pack://world/... for the hub too);
 //   - its to-host messages reach the hub;
 //   - a signed package is verified against its signer's DID document
@@ -57,8 +58,10 @@ const game = (name, config, update, view) => {
     `defn init(env):\n  hash-map("n" 0)\n\ndefn update(s in):\n${update}\n\ndefn view(s):\n  vector:\n    ${view}\n`);
 };
 game('world', '  title: Packed world\n',
-  '  n =: get(s "n") + 1\n  s2 =: assoc(s "n" n)\n  =>: if((n == 10) fx(s2 to-host(hash-map("hello" "from the pack"))) s2)',
+  '  n =: get(s "n") + 1\n  s2 =: assoc(s "n" n)\n  =>: if((n == 10) fx(s2 to-host(hash-map("hello" FROM))) s2)',
   'hash-map("sprite" "dot" "x" 0 "y" 0 "w" 16 "h" 16)');
+mkdirSync(`${tmp}/world/src`);
+writeFileSync(`${tmp}/world/src/words.ys`, '!ys-0\n\nFROM =: "from the pack"\n');
 copyFileSync(`${root}examples/games/delve/assets/tiles.png`, `${tmp}/world/assets/dot.png`);
 game('sworld', '  title: Signed world\n  id: example.org/sworld\n  version: 1.0.0\n',
   '  assoc(s "n" (get(s "n") + 1))', 'hash-map("rect" [0 0 4 4] "color" "#fff")');
@@ -149,6 +152,10 @@ try {
   p.on('console', (m) => logs.push(m.text()));
   // The signer's DID document, as its domain would serve it.
   await p.route('https://example.org/.well-known/did.json', (r) => r.fulfill({ body: DID, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' } }));
+  // A package has no folder on the server. Cloudflare sends who asks for one of its files round in
+  // circles, so asking throws, as here.
+  const asked = [];
+  await p.route('**/game-packs/**', (r) => { asked.push(r.request().url()); return r.abort(); });
   await p.goto(`${base}play.html${CORE}#zzp-hub`);
   await p.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
   // getState is async, so poll it from here.
@@ -163,7 +170,7 @@ try {
   };
   let s = await until('both answers come', (s) => s?.answers?.world && s?.answers?.sworld);
   const w = s.answers.world;
-  check('the world: kept', [w.ok, w.pack, w.files, w.hash?.startsWith('sha256-'), w.signature], [true, 'world', 2, true, { verified: false, why: 'unsigned' }]);
+  check('the world: kept', [w.ok, w.pack, w.files, w.hash?.startsWith('sha256-'), w.signature], [true, 'world', 3, true, { verified: false, why: 'unsigned' }]);
   const sw = s.answers.sworld.signature;
   check('the signed world: verified', [sw?.verified, sw?.did, sw?.id, sw?.version], [true, 'did:web:example.org', 'example.org/sworld', '1.0.0']);
   s = await until('the hosted world talks to the hub', (s) => s?.got?.length >= 1);
@@ -176,6 +183,7 @@ try {
   s = await until('asked again by its hash', (s) => s?.answers?.again);
   check('kept, no download', [s.answers.again.kept, s.answers.again.hash, 'size' in s.answers.again], [true, w.hash, false]);
   check('pack-forget keeps it while it runs', [logs.some((l) => /pack-forget\] not done/.test(l)), await p.evaluate((h) => window.game.keptGames.has(h), w.hash)], [true, true]);
+  check('the server is asked for none of its files', asked, []);
   check('no draw problems', logs.filter((l) => /draw:|missing/.test(l)), []);
 
   // The kept copies in the page's storage, as a later visit finds them: a
@@ -205,7 +213,7 @@ try {
   }, h);
   await visit();
   const sh = s.answers.sworld.hash;
-  check('after a reload: answered from storage', await ask(w.hash), { kept: true, hash: w.hash, size: false, files: 2, verified: false, mem: true });
+  check('after a reload: answered from storage', await ask(w.hash), { kept: true, hash: w.hash, size: false, files: 3, verified: false, mem: true });
   check('its signature verdict is kept', (await ask(sh))?.verified, true);
   // A stored file changed: fails the hash check, so the request goes out.
   await later.evaluate(async (h) => {

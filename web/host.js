@@ -280,6 +280,7 @@ class HostedGame {
     this.game.seed = typeof effect.seed === 'number' ? effect.seed : parent.seed ?? 1;
     this.game.muted = this.hosts.mute;
     this.game.memFiles = memFiles;
+    this.game.inMemory = !!pack;
     // The studio's Scene mode: the edited game runs with the studio's edits.
     this.game.overlay = pack?.overlay ?? parent.hostOverlay?.(gameUrl) ?? null;
     this.game.fileUrls = pack?.fileUrls ?? parent.hostFileUrls?.(gameUrl) ?? null;
