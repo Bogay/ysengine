@@ -234,6 +234,7 @@ impl Gpu {
             hosted_shown: Default::default(),
             pipeline_layout: layout,
             image_layout,
+            image_binds: Default::default(),
             image_pipeline_layout,
             clear_view,
             shader_images: HashMap::new(),
