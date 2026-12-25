@@ -71,7 +71,8 @@ that has 32 about 4 ms, and a round pillar of 64 sides from another about 4 ms.
   happen to be. `model-check` finds such faces, and `csg-boolean` refuses them.
 - `csg-boolean` refuses open solids, solids turned inside out, and a result it can't put together.
   Of 33,584 cuts and joins of random boxes on a grid, straight and turned, one after another so that
-  faces and edges meet all the time, it refused four.
+  faces and edges meet all the time, it refused four. Of 9,591 with boxes and round pillars at any
+  angle it refused six.
 - On solids whose faces already meet in many corners, a result can have a flat fin: two faces back to
   back with nothing between. The volume is right.
 - A solid that goes through itself isn't looked for. The result of one can be wrong or refused.
@@ -80,6 +81,6 @@ that has 32 about 4 ms, and a round pillar of 64 sides from another about 4 ms.
 
 `cargo test -p gay-csg` runs known cases, runs of random boxes checked by volume, boxes and pillars at
 any angle checked point by point, and meshes that go through themselves. `CSG_RUNS=20` makes the
-random ones 20 times as long. The booleans are
+random ones 20 times as long; they then fail with a list of the few refusals named under Limits. The booleans are
 [boolmesh](https://github.com/komietty/boolmesh)'s, with the changes in
 [`vendor/boolmesh/CHANGES.md`](../vendor/boolmesh/CHANGES.md).
