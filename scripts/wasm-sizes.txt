@@ -12,5 +12,10 @@
 # (web/engine/Cargo.toml) made it 21.0 MiB raw, 7.5 MB gzipped, on Rust 1.97.
 # The compiler counts: 2026-12-24, one commit is 21.5 MiB raw (7.7 MB gzipped) on Rust 1.97
 # and 24.7 MiB (8.2 MB) on 1.100.1, which CI and the release use. Measure with theirs.
+# 2026-12-25, on 1.100.1: 26.09 MB raw, 0.12 MB under the 25 MiB (26.21 MB). The csg plugin adds
+# 0.30 MB, and embedding the third-party notices gzipped (crates/gay-core/build.rs) takes off
+# 1.25: 25.13 MB raw, 8.43 MB gzipped, about 1 MiB of room. Next in line when that is used up:
+# the prelude is in twice, compiled as the load and as the lint take it (build/precompile.rs),
+# about 1 MB each and nearly alike.
 10000000 web/engine/pkg/gay_engine_web_bg.wasm
 1150000 web/physics/pkg/gay_physics_web_bg.wasm

@@ -1620,6 +1620,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "bytemuck",
+ "flate2",
  "gay-formats",
  "gay-http",
  "gay-physics",
