@@ -1551,8 +1551,11 @@ export class Game {
     if ('update-again' in fx && fx['update-again'] !== false) this.again = true;
     if ('wake-in' in fx) {
       const v = fx['wake-in'];
-      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) this.wakeAt = performance.now() + Math.min(v, MAX_WAKE_IN) * 1000;
-      else if (v == null || v === false) this.wakeAt = null;
+      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
+        const secs = Math.min(v, MAX_WAKE_IN);
+        // A hosted game's is counted down by its host's time (web/host.js advance).
+        if (this.headless) this.wakeIn = secs; else this.wakeAt = performance.now() + secs * 1000;
+      } else if (v == null || v === false) this.wakeAt = this.wakeIn = null;
       else this.log(`wake-in wants seconds (0 or more), or null to cancel, not ${JSON.stringify(v)}`);
     }
   }
