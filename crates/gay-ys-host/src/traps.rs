@@ -37,6 +37,13 @@ const FN_ARG: &[(&str, usize)] = &[
 /// passed as a function that way, they were meant to take a second.
 const ONE_ARG_SAME: &[&str] = &["conj", "merge", "into", "concat", "max", "min", "dissoc", "disj", "comp", "partial"];
 
+/// The numbers of `in.mouse` and of a pad's `axes` that are floats.
+const MOUSE_FLOATS: &[&str] = &["x", "y", "dx", "dy", "wheel", "wheel-x"];
+const PAD_FLOATS: &[&str] = &["lx", "ly", "rx", "ry", "lt", "rt"];
+
+/// Calls that give a float when an argument is one.
+const FLOAT_ARITHMETIC: &[&str] = &["+", "-", "*", "/", "add+", "sub+", "mul+", "div+", "abs", "max", "min", "floor", "ceil"];
+
 /// Calls that look an index or key up; the argument it is.
 const INDEXED: &[(&str, usize)] = &[("get", 2), ("get+", 2), ("nth", 2), ("contains?", 2)];
 
@@ -59,6 +66,35 @@ pub struct Trap {
 
 fn is_op(v: &Value) -> bool {
     v.as_sym().is_some_and(|s| OPS.contains(&s))
+}
+
+/// Whether v is the whole number 0.
+fn is_zero(v: &Value) -> bool {
+    matches!(v, Value::Int(0))
+}
+
+/// The key a `get` or the end of a `get-in` path looks up.
+fn last_key(v: &Value) -> Option<String> {
+    match v {
+        Value::Str(s) | Value::Kw(s) | Value::Sym(s) => Some(s.to_string()),
+        Value::Vec(xs) => xs.iter().last().and_then(last_key),
+        Value::List(l) => match l.as_slice() {
+            [Value::Sym(q), k] if &**q == "quote" => last_key(k),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// Whether v has key in it, as a name or a string, or one of the locals.
+fn names(v: &Value, key: &str, locals: &[String]) -> bool {
+    match v {
+        Value::Str(s) | Value::Kw(s) => &**s == key,
+        Value::Sym(s) => &**s == key || locals.iter().any(|m| m == &**s),
+        Value::List(l) => l.as_slice().iter().any(|x| names(x, key, locals)),
+        Value::Vec(xs) => xs.iter().any(|x| names(x, key, locals)),
+        _ => false,
+    }
 }
 
 /// An operator as it is written in YS.
@@ -148,6 +184,8 @@ struct Finder<'a> {
     in_fn_literal: usize,
     /// Locals bound to a mouse position in this top-level form (`y =: in.mouse.y`).
     mouse_locals: Vec<String>,
+    /// Locals bound to an input number that is a float (`dx =: in.mouse.dx`).
+    float_locals: Vec<String>,
 }
 
 impl Finder<'_> {
@@ -179,6 +217,27 @@ impl Finder<'_> {
                 let items = l.as_slice();
                 items.first().and_then(Value::as_sym).is_some_and(|h| FLOAT_KEEPING.contains(&h))
                     && items[1..].iter().any(|x| self.reads_mouse(x))
+            }
+            _ => false,
+        }
+    }
+
+    /// Whether v is an input number the engine gives as a float: a mouse
+    /// field (`in.mouse.dx`), a pad's axis (`pad.axes.lx`), arithmetic on
+    /// one, or a local bound to one.
+    fn input_float(&self, v: &Value) -> bool {
+        match v {
+            Value::Sym(s) => self.float_locals.iter().any(|m| m == &**s),
+            Value::List(l) => {
+                let items = l.as_slice();
+                match items.first().and_then(Value::as_sym).unwrap_or("") {
+                    "get" | "get+" | "get-in" => {
+                        let Some(key) = items.get(2).and_then(last_key) else { return false };
+                        (MOUSE_FLOATS.contains(&&*key) && names(v, "mouse", &self.mouse_locals)) || (PAD_FLOATS.contains(&&*key) && names(v, "axes", &[]))
+                    }
+                    h if FLOAT_ARITHMETIC.contains(&h) => items[1..].iter().any(|x| self.input_float(x)),
+                    _ => false,
+                }
             }
             _ => false,
         }
@@ -329,6 +388,14 @@ impl Finder<'_> {
                 {
                     self.mouse_locals.push(name.to_string());
                 }
+                if let [Value::Sym(name), x] = pair {
+                    let float = self.input_float(x);
+                    // A name bound again (`dx =: int(dx)`) is what it is now.
+                    self.float_locals.retain(|m| m != &**name);
+                    if float {
+                        self.float_locals.push(name.to_string());
+                    }
+                }
             }
         }
         if let Some(&(_, i)) = FN_ARG.iter().find(|(f, _)| *f == h)
@@ -357,6 +424,18 @@ impl Finder<'_> {
                     "this `{h}` looks up a number made from a mouse position, which is a float: `quot(y 44)` is `2.0`, and `{h}(xs 2.0)` \
                      finds nothing (`2 == 2.0` is false); make it whole first, like `int(floor(y / 44))`"
                 ),
+            );
+        }
+        if let "=" | "not=" = h
+            && let [_, a, b] = items
+            && ((is_zero(b) && self.input_float(a)) || (is_zero(a) && self.input_float(b)))
+        {
+            let (op, instead) = if h == "not=" { ("!=", "not(zero?(..))") } else { ("==", "zero?(..)") };
+            let always = if h == "not=" { "true" } else { "false" };
+            self.push(
+                off,
+                "float-zero",
+                format!("`{op} 0` on an input number that is a float in a window: `0.0 {op} 0` is always {always}; write `{instead}`"),
             );
         }
         if h == "get-in"
@@ -420,9 +499,10 @@ impl Finder<'_> {
 pub fn find(clj: &str) -> Vec<Trap> {
     let Ok((forms, lists)) = gay_ys::reader::read_all_with_offsets(clj) else { return Vec::new() };
     let at: HashMap<usize, usize> = lists.into_iter().collect();
-    let mut f = Finder { at: &at, out: Vec::new(), in_fn_literal: 0, mouse_locals: Vec::new() };
+    let mut f = Finder { at: &at, out: Vec::new(), in_fn_literal: 0, mouse_locals: Vec::new(), float_locals: Vec::new() };
     for form in &forms {
         f.mouse_locals.clear();
+        f.float_locals.clear();
         f.walk(form, 0);
     }
     f.out
@@ -443,6 +523,35 @@ mod tests {
     fn rules(ys: &str) -> Vec<&'static str> {
         let clj = gay_ys_front::compile(&format!("!ys-0\n{ys}\n")).unwrap();
         find(&clj).into_iter().map(|t| t.rule).collect()
+    }
+
+    #[test]
+    fn an_input_float_compared_with_zero() {
+        for bad in [
+            "x =: in.mouse.dx != 0",
+            "x =: 0 == in.mouse.wheel",
+            "x =: get-in(in [\"mouse\" \"dy\"]) == 0",
+            "x =: (in.mouse.dx + in.mouse.dy) == 0",
+            "x =: pad.axes.lx == 0",
+            "defn f(in):\n  dx =: in.mouse.dx\n  =>: dx != 0",
+            "defn f(in):\n  m =: in.mouse\n  =>: m.dx != 0",
+        ] {
+            assert_eq!(rules(bad), ["float-zero"], "{bad}");
+        }
+        for ok in [
+            "x =: zero?(in.mouse.dx)",
+            "x =: in.mouse.dx == 0.0",
+            "x =: in.mouse.clicks == 0",
+            "x =: s.vel.dx == 0",
+            "x =: s.player.x == 0",
+            "x =: int(in.mouse.x) == 0",
+            "x =: in.mouse.dx > 0",
+            "defn f(in):\n  dx =: in.mouse.dx\n  dx =: int(dx)\n  =>: dx != 0",
+        ] {
+            assert_eq!(rules(ok), Vec::<&str>::new(), "{ok}");
+        }
+        let clj = gay_ys_front::compile("!ys-0\nx =: in.mouse.dx != 0\n").unwrap();
+        assert!(find(&clj)[0].msg.contains("`0.0 != 0` is always true; write `not(zero?(..))`"));
     }
 
     #[test]
