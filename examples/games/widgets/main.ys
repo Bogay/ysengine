@@ -103,10 +103,26 @@ defn title-update(s ui):
 
 # ---- play: there is no game here, only the settings it would use ----
 
+# Placed by ui-layout (79-ui-measure.ys): the second line wraps and pushes the
+# button down when the text is bigger.
+defn play-page(s ui)::
+  align: center
+  pad: 20
+  gap: 24
+  rows:
+  - '*'
+  - {id: who, text:: str("Playing as " s.name), font: outfit, size:: ui-em(ui 32)}
+  - {id: how, text:: play-line(s), font: outfit, size:: ui-em(ui 20), align: center}
+  - {id: done, w: 140, h:: ui-em(ui 40)}
+  - '*'
+
+defn play-line(s):
+  =>: str("volume " int(clojure::math/round(double(s.volume * 100))) "%, speed " s.speed ", music " if(s.music "on" "off") ", shake " if(s.shake "on" "off"))
+
 defn play-ui(s ui):
-  ui =: ui-label(ui str("Playing as " s.name) (W / 2) 120 {"size" 32 "align" "center"})
-  ui =: ui-label(ui text-wrap(str("volume " int(clojure::math/round(double(s.volume * 100))) "%, speed " s.speed ", music " if(s.music "on" "off") ", shake " if(s.shake "on" "off")) 600 ui-impl-text-opts(ui {})) (W / 2) (120 + ui-em(ui 50)) {"align" "center" "color" "dim"})
-  =>: ui-button(ui "done" vector(250 (120 + ui-em(ui 120)) 140 ui-em(ui 40)) "Done")
+  at =: ui-layout([0 0 W H] play-page(s ui))
+  ui =: ui-draw(ui merge(at.texts.who {"color" ui-theme-color(ui "text")}) merge(at.texts.how {"color" ui-theme-color(ui "dim")}))
+  =>: ui-button(ui "done" at.rects.done "Done")
 
 defn play-update(s ui):
   if ui-clicked?(ui "done"):

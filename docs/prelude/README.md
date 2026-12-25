@@ -138,6 +138,7 @@ client.
 | text fields, number fields, colour pickers, a text area | `ui-text-field`, `ui-number`, `ui-color`, `ui-text-area` | [ui](ui.md), [ui-fields](ui-fields.md) |
 | syntax colours in a text area | `ui-syntax-spans`, `ui-syntax-dark`, `ui-syntax-light` | [ui-code](ui-code.md) |
 | panes, panels, tabs, scroll views | `ui-split`, `ui-panel`, `ui-tabs`, `ui-scroll-begin` | [ui-layout](ui-layout.md) |
+| a page or dialog that sizes itself to its text | `ui-layout` | [ui-measure](ui-measure.md) |
 | lists, trees, drag and drop, popups, context menus | `ui-list`, `ui-tree`, `ui-drag-start`, `ui-context-menu`, `ui-modal` | [ui-lists](ui-lists.md) |
 | a message that shows for a few seconds | `ui-toast`, `ui-toasts` | [ui-lists](ui-lists.md) |
 | undo and redo | `undo-new`, `undo-do`, `undo-undo`, `undo-redo` | [ui-lists](ui-lists.md) |
@@ -178,6 +179,7 @@ client.
 [sprite](sprite.md) · [timeline](timeline.md) · [camera](camera.md) · [tween](tween.md) ·
 [text](text.md) · [lang](lang.md) · [rich](rich.md) · [ui](ui.md) ·
 [ui-fields](ui-fields.md) · [ui-code](ui-code.md) · [ui-layout](ui-layout.md) · [ui-lists](ui-lists.md) ·
+[ui-measure](ui-measure.md) ·
 [save](save.md) · [task](task.md) · [sound](sound.md) ·
 [vfx](vfx.md) · [net](net.md) · [lobby](lobby.md) · [fs](fs.md) · [host](host.md) ·
 [http](http.md) · [source](source.md)

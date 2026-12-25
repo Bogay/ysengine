@@ -1,0 +1,57 @@
+# Tests for 79-ui-measure.ys. The bitmap font at size 2: a character is 16 px
+# wide, a line 16 px high and the next one 20 px lower.
+
+ui-ms-area =:: [0, 0, 400, 300]
+defn ui-ms(tree): ui-layout(ui-ms-area tree)
+defn ui-ms-r(tree): ui-ms(tree).rects
+
+ui-ms-words =: "ab cd ef gh"
+# In 72 px this is 114 px high at size 3, 76 at size 2 and 18 at size 1.
+ui-ms-sizes =: hash-map("id" "t" "w" 72 "text" ui-ms-words "sizes" [3 2 1])
+
+ui-ms-column =: ui-ms(hash-map("rows" [{"id" "a" "h" 30} {"id" "b" "h" "*"} {"id" "c" "h" "25%"}]))
+ui-ms-gaps =: ui-ms-r(hash-map("pad" [10 20] "gap" 5 "cols" [{"id" "a" "w" "*"} {"id" "b" "w" "2*"} {"id" "c" "w" 70}]))
+ui-ms-bounds =: ui-ms-r(hash-map("cols" [{"id" "a" "w" "*" "min-w" 200} {"id" "b" "w" "2*"} {"id" "c" "w" "*" "max-w" 20}]))
+ui-ms-shrink =: ui-ms(hash-map("cols" [{"id" "a" "w" 300 "min-w" 100} {"id" "b" "w" 300 "min-w" 200}]))
+ui-ms-thirds =: ui-ms-r(hash-map("cols" [{"id" "a" "w" "*"} {"id" "b" "w" "*"} {"id" "c" "w" "*"}]))
+ui-ms-tall =: ui-ms(hash-map("cols" [{"id" "a" "w" "*"} {"id" "b" "w" 100 "h" 420}]))
+ui-ms-both =: ui-ms(hash-map("cols" [{"id" "a" "w" 450 "rows" [{"id" "x" "h" 330}]}]))
+ui-ms-push =: ui-ms-r(hash-map("cols" ["*" {"id" "a" "w" 90} nil 10 {"id" "b" "w" 60}]))
+ui-ms-align =: ui-ms-r(hash-map("align" "center" "rows" [{"id" "a" "w" 50 "h" 30} {"id" "b" "text" "HELLO" "size" 2}]))
+ui-ms-end =: ui-ms-r(hash-map("align" "end" "cols" [{"id" "a" "w" 50 "h" 30} {"id" "b" "w" 50 "text" "A" "size" 2}]))
+ui-ms-fit =: ui-ms-r(hash-map("id" "box" "w" "fit" "h" "fit" "pad" 10 "gap" 4 "rows" [{"id" "a" "w" 50 "h" 30} "*" {"cols" [{"id" "b" "text" "OK" "size" 2 "pad" [6 2]} {"id" "c" "w" "*" "min-w" 40}]}]))
+ui-ms-most =: ui-ms-r(hash-map("id" "box" "w" "fit" "h" "fit" "max-w" 100 "rows" [{"id" "t" "text" ui-ms-words "size" 2}]))
+ui-ms-root =: ui-ms-r({"id" "r" "h" "*"})
+ui-ms-offset =: ui-layout([100 50 200 100] {"id" "r" "w" 100 "h" 20}).rects
+
+ui-ms-big =: ui-ms(hash-map("rows" vector(ui-ms-sizes)))
+ui-ms-less =: ui-ms(hash-map("rows" vector(ui-ms-sizes {"id" "p" "h" 280 "min-h" 100})))
+ui-ms-none =: ui-ms(hash-map("rows" vector(ui-ms-sizes {"id" "p" "h" 290})))
+ui-ms-line =: ui-ms(hash-map("w" 40 "rows" [{"id" "t" "text" "ab cd" "size" 2 "wrap" false}]))
+ui-ms-cjk =: ui-ms(hash-map("cols" [{"id" "t" "text" "中文換行" "size" 2} {"id" "b" "w" 368}]))
+ui-ms-mid =: ui-ms(hash-map("pad" 10 "rows" [{"id" "a" "text" "ab" "size" 2 "align" "center"} {"id" "b" "text" "ab" "size" 2 "align" "end"}]))
+ui-ms-empty =: ui-ms(hash-map("rows" [{"id" "t" "text" "" "size" 2}]))
+
+=>: check(
+  expect("rows" ui-ms-column.rects {"a" [0 0 400 30] "b" [0 30 400 195] "c" [0 225 400 75]})
+  expect("it fits" [ui-ms-column.fits ui-ms-column.over] [true {"w" 0 "h" 0}])
+  expect("pad, gap and shares" ui-ms-gaps {"a" [10 20 100 260] "b" [115 20 200 260] "c" [320 20 70 260]})
+  expect("shares keep their bounds" ui-ms-bounds {"a" [0 0 200 300] "b" [200 0 180 300] "c" [380 0 20 300]})
+  expect("both shrink by the same part" ui-ms-shrink.rects {"a" [0 0 167 300] "b" [167 0 233 300]})
+  expect("whole px that add up" mapv(\(get-in(ui-ms-thirds [_ 2])) ["a" "b" "c"]) [133 134 133])
+  expect("across too tall" [ui-ms-tall.fits ui-ms-tall.over] [false {"w" 0 "h" 120}])
+  expect("each axis has its own number" ui-ms-both.over {"w" 50 "h" 30})
+  expect("empty space, and nil left out" ui-ms-push {"a" [240 0 90 300] "b" [340 0 60 300]})
+  expect("align center" ui-ms-align {"a" [175 0 50 30] "b" [160 30 80 16]})
+  expect("align end" ui-ms-end {"a" [0 270 50 30] "b" [50 284 50 16]})
+  expect("fit by content" ui-ms-fit {"box" [148 111 104 78] "a" [158 121 50 30] "b" [158 159 44 20] "c" [202 159 40 20]})
+  expect("a greatest width wraps" ui-ms-most {"box" [150 132 100 36] "t" [150 132 100 36]})
+  expect("a share root fills" ui-ms-root {"r" [0 0 400 300]})
+  expect("a sized root stands in the middle" ui-ms-offset {"r" [150 90 100 20]})
+  expect("the largest text" ui-ms-big.texts.t {"text" "ab\ncd\nef\ngh" "size" 3 "x" 0 "y" 0})
+  expect("a smaller text leaves its room to the others" [ui-ms-less.texts.t.size ui-ms-less.rects.t ui-ms-less.rects.p] [2 [0 0 72 76] [0 76 400 224]])
+  expect("no text small enough" [ui-ms-none.texts.t.size ui-ms-none.fits ui-ms-none.over.h] [1 false 8])
+  expect("wrap false" [ui-ms-line.texts.t.text ui-ms-line.over.w] ["ab cd" 0])
+  expect("chinese wraps anywhere" [ui-ms-cjk.texts.t.text ui-ms-cjk.fits] ["中文\n換行" true])
+  expect("a text in the middle or at the end" mapv(\(select-keys(get(ui-ms-mid.texts _) ["x" "align"])) ["a" "b"]) [{"x" 200 "align" "center"} {"x" 390 "align" "right"}])
+  expect("no text at all" ui-ms-empty.rects.t [0 0 400 16]))
