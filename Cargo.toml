@@ -10,7 +10,7 @@ default-members = ["crates/gay"]
 # fuzz/ is its own workspace (cargo fuzz, nightly): cargo xtask fuzz.
 # crates/gay-extra stays out, so an app's own crate of that name can take its
 # place (scripts/plugins.sh): a member would be picked with it and clash.
-exclude = ["fuzz", "crates/gay-extra"]
+exclude = ["fuzz", "crates/gay-extra", "vendor/boolmesh"]
 
 # Dependencies build optimised in dev builds too: games are slow otherwise.
 [profile.dev.package."*"]

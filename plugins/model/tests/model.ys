@@ -183,7 +183,14 @@ defn csg-same?(solid):
   mine =: mapcat(\(model-face-triangles(solid _)) get(solid "faces"))
   =>: (count(apply(concat csg-triangles(solid))) == count(mine)) && near?(csg-area(solid) reduce(+ 0 map(\(tri-area(solid _)) mine)))
 
+# A door cut down to the floor by the csg plugin is a solid as this plugin wants it.
+cut-wall =: model-outline-solid(model-ground() model-rect([0 0] [4 0.25]) 3 "brick")
+cut-door =: csg-boolean(cut-wall model-outline-solid(model-ground() model-rect([1.5 -1] [2.5 1]) 2 "frame") "subtract")
+
 =>: check(
+  expect("csg-boolean's door is one closed solid" vector(count(get(cut-door "solids")) model-check(cut-door)) [1 []])
+  expect("the frame of the door looks like what cut it" frequencies(map(\(get(_ "material")) get-in(cut-door ["solids" 0 "faces"]))) {"brick" 7 "frame" 3})
+  expect("csg-boolean says what is wrong with a solid" csg-boolean({"points" [] "faces" []} cut-wall "union") {"error" "the first solid has no faces"})
   expect("the csg plugin cuts the same faces into as many triangles" mapv(csg-same? vector(box wall ell two diamonds kite open)) [true true true true true true true])
   expect("a material's colour goes on its mesh, with its image when it has one" mapv(\(vector(get(_ "mesh") get(_ "color") get(_ "texture"))) tint-draw) [["tint.red" "#ff0000" nil] ["tint.wall" "#808080" "bricks"]])
   expect("a colour given to model-draw wins" mapv(\(get(_ "color")) tint-over) ["#00ff00" "#00ff00"])

@@ -423,7 +423,8 @@ fn built(manifest: &Path, target: &str, features: Option<&[String]>, patch: Opti
 }
 
 /// The crates in `built`, with their licenses from `meta`. Path crates are the repo's (`root`) own
-/// and left out, except, with `app`, those outside it: an app's plugins.
+/// and left out, except those in `vendor/`, which are others' with changes of ours, and, with
+/// `app`, those outside it: an app's plugins.
 fn reachable(meta: &Value, built: &BTreeSet<(String, String)>, root: &Path, app: bool) -> Result<Vec<Crate>, String> {
     let seen: BTreeSet<&str> = meta["packages"]
         .as_array()
@@ -441,7 +442,8 @@ fn reachable(meta: &Value, built: &BTreeSet<(String, String)>, root: &Path, app:
         .iter()
         .filter(|p| {
             let ours = p["source"].is_null()
-                && (!app || Path::new(p["manifest_path"].as_str().unwrap()).starts_with(root));
+                && (!app || Path::new(p["manifest_path"].as_str().unwrap()).starts_with(root))
+                && !Path::new(p["manifest_path"].as_str().unwrap()).starts_with(root.join("vendor"));
             seen.contains(p["id"].as_str().unwrap()) && !ours
         })
         .map(|p| {
