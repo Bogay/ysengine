@@ -510,7 +510,11 @@ fn particle_questions_are_answered_beside_picks() {
         json!({"pick": "particles", "tag": "lost", "particles": "g:nope"}),
         json!({"pick": [5, 5], "tag": "plain"}),
     ];
-    let a = pick_view_with(&mut ParticlesOnly(lib), &view, 1.0, (100, 100), &picks, &hosted);
+    // The hosted game's own question names its system as it does.
+    let mut lib = ParticlesOnly(lib);
+    let own = pick_hosted(&mut lib, &hosted["g"], "g", 1.0, &[json!({"pick": "particles", "tag": "n", "particles": "flame", "t": 0.5})]);
+    assert!((10..=11).contains(&own["n"]["live"].as_u64().unwrap()), "{own}");
+    let a = pick_view_with(&mut lib, &view, 1.0, (100, 100), &picks, &hosted);
     // 20 a second for a second's life: about 10 alive at 0.5, 5 at
     // 0.25, 20 once the first die.
     let n = |v: &Value| v.as_u64().unwrap();
