@@ -8,6 +8,7 @@
 // hosting game's YS never sees their draw commands.
 
 import { openYs } from './ys.js';
+import { freeHostMeshes, hostMeshScope } from './host-meshes.js';
 import { loadEngine } from './wasm.js';
 import { Windows } from './windows.js';
 
@@ -275,6 +276,7 @@ class HostedGame {
     // `requires:` checks the renderer that draws it: the page's, through any
     // hosts in between.
     this.game.hostRenderer = parent.headless ? parent.hostRenderer ?? null : parent.renderer ?? null;
+    hostMeshScope(this.game, scopePrefix(this.id));
     this.game.seed = typeof effect.seed === 'number' ? effect.seed : parent.seed ?? 1;
     this.game.muted = this.hosts.mute;
     this.game.memFiles = memFiles;
@@ -399,6 +401,7 @@ class HostedGame {
     g.audio?.close();
     g.physics?.free?.();
     g.videos?.close(this.hosts.parent.renderer, scopePrefix(this.id));
+    freeHostMeshes(g);
     for (const k of this.kept.values()) { k.physics?.free?.(); k.videos?.free?.(); }
     this.kept.clear();
   }

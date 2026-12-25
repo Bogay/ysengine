@@ -345,6 +345,8 @@ and a 3D game gets a 3D pass of its own: it projects into the game's canvas as f
 `camera`), as in a window, and the rect cuts it (see `clip` in [the game
 API](../game-api.md#viewstate)). A hosted game's `post` passes are left out (they would cover your
 whole frame), its shaders see your game's time, and a hosted game can't host games itself.
+The meshes it makes (`mesh-make`) are made in your renderer under its own names, so they never
+meet yours, and go when the game is closed.
 
 ## Picking and gizmos
 

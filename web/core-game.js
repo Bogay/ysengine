@@ -31,6 +31,7 @@
 //
 // Not on the core yet, so not in this mode: online play.
 import { Game, fontList, serverOverrides } from './engine.js';
+import { hostMeshEffect } from './host-meshes.js';
 import { send } from './http.js';
 import { netEnv } from './net.js';
 import { loadEngine } from './wasm.js';
@@ -259,9 +260,11 @@ export class CoreGame extends Game {
     this.picks = JSON.parse(this.core.takePicks());
     // A hosted game hosts none itself, as on engine.js.
     this.gameFx = this.headless ? [] : JSON.parse(this.core.initGames());
-    // Init's meshes are there for the first frame (a hosted game's reach
-    // its host's renderer with its first update's effects).
-    if (!this.headless) for (const fx of JSON.parse(this.core.takeInitMeshes())) this.renderer?.meshEffect(JSON.stringify(fx));
+    // Init's meshes are there for the first frame; a hosted game's go to
+    // its host's renderer, so a game opened paused shows them too.
+    for (const fx of JSON.parse(this.core.takeInitMeshes())) {
+      if (this.headless) hostMeshEffect(this, fx); else this.renderer?.meshEffect(JSON.stringify(fx));
+    }
     this.followCore();
     this.audio.stopVoices();
     for (const fx of JSON.parse(this.core.initWake())) this.schedule(fx);
