@@ -354,9 +354,14 @@ pub fn pick_hosted_in(textures: &mut dyn Textures, game: &HostedView, id: &str, 
     }
     let shapes = b.take_ids(game.size);
     let (loads, points): (Vec<Value>, Vec<Value>) = picks.iter().cloned().partition(is_preload_ask);
+    // Its questions about its own meshes (a VRM's file, a model's clips).
+    let (meshes, points): (Vec<Value>, Vec<Value>) = points.into_iter().partition(is_mesh_ask);
     let mut out = answer_picks(&shapes, &points);
     for e in &loads {
         out[pick_tag(e)] = preload_answer(textures, e, &scope_prefix(id));
+    }
+    for e in &meshes {
+        out[pick_tag(e)] = hosted_mesh_answer(textures, e, id);
     }
     out
 }
@@ -449,6 +454,19 @@ pub(super) fn mesh_answer(textures: &mut dyn Textures, e: &Value, hosted: &Hoste
     }
     let r = match ask.get("mesh").and_then(Value::as_str) {
         Some(_) => textures.mesh_info(&ask),
+        None => Err("pick mesh needs mesh: name".into()),
+    };
+    r.unwrap_or_else(|why| serde_json::json!({"error": why}))
+}
+
+/// A hosted game's own mesh question: its mesh's name in its scope.
+fn hosted_mesh_answer(textures: &mut dyn Textures, e: &Value, id: &str) -> Value {
+    let mut ask = e.clone();
+    let r = match e.get("mesh").and_then(Value::as_str) {
+        Some(name) => {
+            ask["mesh"] = Value::String(format!("{}{name}", scope_prefix(id)));
+            textures.mesh_info(&ask)
+        }
         None => Err("pick mesh needs mesh: name".into()),
     };
     r.unwrap_or_else(|why| serde_json::json!({"error": why}))
