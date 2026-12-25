@@ -194,6 +194,8 @@ impl Gpu {
             let px = if l.size < 1.0 { (((px.0 as f32 * l.size).round() as u32).max(1), ((px.1 as f32 * l.size).round() as u32).max(1)) } else { px };
             let out = self.take_layer_target(px);
             let view = self.layer_view(out);
+            // A hosted game's frame is laid out on that game's canvas.
+            let logical = l.logical.unwrap_or(logical);
             self.draw_offscreen(&view, px, logical, [0.0; 4], &l.batches, &l.lights, &l.scenes3d, &l.posts);
             ids.push(out);
         }

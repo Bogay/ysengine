@@ -126,7 +126,7 @@ impl<'a> Builder<'a> {
             // would be wrong: inside a lit group (its lights don't reach into a
             // layer), holding 3D of this scene (the layer has no depth or sky of
             // it), or a single plain shape (nothing to overlap).
-            let can_layer = self.logical.is_some() && self.ids.is_none() && self.scope.is_empty();
+            let can_layer = self.logical.is_some() && self.ids.is_none() && (self.scope.is_empty() || self.own_frame);
             let fading = alpha < 1.0 && self.ids.is_none() && into.is_none();
             let lit_here = self.lit.is_some() || self.light_set.is_some();
             let layered = can_layer
@@ -140,11 +140,12 @@ impl<'a> Builder<'a> {
             } else if let Some((name, size)) = into {
                 // Drawn into an image, not here: nothing of it is on screen to pick.
                 if self.ids.is_none() {
-                    problem = if self.logical.is_none() || !self.scope.is_empty() {
-                        Err(format!("group into {name}: a hosted game's view can't draw into an image"))
+                    problem = if self.logical.is_none() || !(self.scope.is_empty() || self.own_frame) {
+                        Err(format!("group into {name}: a hosted game's view can't draw into an image here"))
                     } else {
                         let (k, problem) = self.layer_frame(children.iter().copied(), size);
-                        self.targets.insert(name, LAYER_TEXTURE + k);
+                        // Under the name its readers look it up by (a hosted game's is scoped).
+                        self.targets.insert(self.sc(&name).into_owned(), LAYER_TEXTURE + k);
                         problem
                     };
                 }
@@ -181,8 +182,9 @@ impl<'a> Builder<'a> {
         if let Some(post) = cmd.get("post") {
             // A post-process pass over the whole frame: {post: name, params: {...}}.
             let Some(name) = post.as_str() else { return Err("post needs a shader name".into()) };
-            if !self.scope.is_empty() {
-                // A hosted game's post passes would cover the whole frame.
+            if !self.scope.is_empty() && !self.own_frame {
+                // A hosted game's post passes would cover the whole frame:
+                // they run when its view has a frame of its own.
                 return Ok(());
             }
             (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
@@ -271,6 +273,7 @@ impl<'a> Builder<'a> {
         (b.scale, b.xf, b.xf3, b.clip, b.rect, b.pass, b.linear, b.blend) = (scale, xf, xf3, clip, rect, pass, linear, blend);
         (b.fog, b.no_sky) = (self.fog, self.no_sky);
         (b.hosted, b.layers, b.targets, b.logical, b.batch3d, b.scene) = (hosted, layers, targets, Some(logical), batch3d, scene);
+        (b.scope, b.no_ids, b.own_frame) = (self.scope.clone(), self.no_ids, self.own_frame);
         for c in children {
             if let Err(e) = b.command(c)
                 && problem.is_ok() {
@@ -279,7 +282,7 @@ impl<'a> Builder<'a> {
         }
         let mut scenes3d = vec![b.scene];
         scenes3d.append(&mut b.clipped);
-        let layer = Layer { batches: b.batches, scenes3d, lights: b.lights, posts: b.posts, size };
+        let layer = Layer { batches: b.batches, scenes3d, lights: b.lights, posts: b.posts, size, logical: self.own_frame.then_some(logical) };
         (self.layers, self.targets, self.batch3d) = (b.layers, b.targets, b.batch3d);
         let k = self.layers.len() as u32;
         self.layers.push(layer);
