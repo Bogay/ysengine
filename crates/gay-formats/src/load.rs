@@ -723,14 +723,11 @@ impl Fuzzable for HttpAnswer {
     const KINDS: &'static [InputKind] = &[InputKind::Http];
     type Input<'a> = (u16, &'a str);
     fn parse((status, text): (u16, &str)) -> Result<HttpAnswer, LoadError> {
-        let mut a = json!({"ok": (200..300).contains(&status), "status": status});
-        match serde_json::from_str::<Value>(text) {
-            Ok(v) => a["body"] = v,
-            Err(_) => {
-                a["body"] = Value::Null;
-                a["text"] = Value::String(text.to_string());
-            }
-        }
+        let ok = (200..300).contains(&status);
+        let a = match serde_json::from_str::<Value>(text) {
+            Ok(v) => json!({"ok": ok, "status": status, "body": v}),
+            Err(_) => json!({"ok": ok, "status": status, "body": null, "text": text}),
+        };
         Ok(HttpAnswer(a))
     }
 }
@@ -981,71 +978,55 @@ pub fn multipart_boundary(content_type: &str) -> Option<String> {
 /// names lowercased, quoted values unquoted (a backslash escapes `"` and `\`).
 fn header_params(s: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
-    let b = s.as_bytes();
-    let mut i = 0;
-    while i < b.len() {
-        while i < b.len() && (b[i] == b';' || b[i].is_ascii_whitespace()) {
-            i += 1;
+    let mut rest = s;
+    loop {
+        rest = rest.trim_start_matches(|c: char| c == ';' || c.is_ascii_whitespace());
+        if rest.is_empty() {
+            return out;
         }
-        let name_at = i;
-        while i < b.len() && b[i] != b'=' && b[i] != b';' {
-            i += 1;
-        }
-        let name = s[name_at..i].trim().to_ascii_lowercase();
-        if i >= b.len() || b[i] == b';' {
-            if !name.is_empty() {
-                out.push((name, String::new()));
-            }
-            continue;
-        }
-        i += 1; // '='
-        while i < b.len() && b[i] == b' ' {
-            i += 1;
-        }
-        let mut value = Vec::new();
-        if i < b.len() && b[i] == b'"' {
-            i += 1;
-            while i < b.len() && b[i] != b'"' {
-                // \" and \\ only: a Windows path's other backslashes stay.
-                if b[i] == b'\\' && matches!(b.get(i + 1), Some(b'"' | b'\\')) {
-                    i += 1;
+        let (name, after) = rest.split_at(rest.find(['=', ';']).unwrap_or(rest.len()));
+        let name = name.trim().to_ascii_lowercase();
+        let mut value = String::new();
+        rest = match after.strip_prefix('=').map(|v| v.trim_start_matches(' ')) {
+            None => after,
+            Some(v) => match v.strip_prefix('"') {
+                Some(quoted) => {
+                    let mut chars = quoted.chars();
+                    while let Some(c) = chars.next().filter(|c| *c != '"') {
+                        // \" and \\ only: a Windows path's other backslashes stay.
+                        let escaped = chars.clone().next().filter(|n| c == '\\' && matches!(n, '"' | '\\'));
+                        if escaped.is_some() {
+                            chars.next();
+                        }
+                        value.push(escaped.unwrap_or(c));
+                    }
+                    let after = chars.as_str();
+                    after.find(';').map_or("", |i| after.split_at(i).1)
                 }
-                value.push(b[i]);
-                i += 1;
-            }
-            i += 1; // the closing quote
-            while i < b.len() && b[i] != b';' {
-                i += 1;
-            }
-        } else {
-            let at = i;
-            while i < b.len() && b[i] != b';' {
-                i += 1;
-            }
-            value.extend_from_slice(s[at..i].trim().as_bytes());
-        }
+                None => {
+                    let (v, after) = v.split_at(v.find(';').unwrap_or(v.len()));
+                    value.push_str(v.trim());
+                    after
+                }
+            },
+        };
         if !name.is_empty() {
-            out.push((name, String::from_utf8_lossy(&value).into_owned()));
+            out.push((name, value));
         }
     }
-    out
 }
 
 /// Where `needle` first is in `hay` from `from`.
 fn find_bytes(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
-    if from > hay.len() || needle.is_empty() {
-        return None;
-    }
-    let first = needle[0];
+    let first = needle.first()?;
     let mut i = from;
-    while i + needle.len() <= hay.len() {
-        i += hay[i..hay.len() - needle.len() + 1].iter().position(|&c| c == first)?;
-        if &hay[i..i + needle.len()] == needle {
+    loop {
+        i += hay.get(i..)?.iter().position(|c| c == first)?;
+        if hay.get(i..)?.starts_with(needle) {
             return Some(i);
         }
         i += 1;
     }
-    None
 }
 
 /// Add a form field: a name given twice becomes a list, in order.
@@ -1080,16 +1061,16 @@ impl Fuzzable for ServerMultipart {
         };
         let mut out = ServerMultipart { fields: Vec::new(), files: Vec::new() };
         let mut parts = 0;
+        // The body from byte `i` on: nothing past its end.
+        let from = |i: usize| body.get(i..).unwrap_or_default();
         loop {
             let mut p = at + delim.len();
-            if body[p..].starts_with(b"--") {
+            if from(p).starts_with(b"--") {
                 return Ok(out);
             }
             // Transport padding, then the line break.
-            while p < body.len() && (body[p] == b' ' || body[p] == b'\t') {
-                p += 1;
-            }
-            if !body[p..].starts_with(b"\r\n") {
+            p += from(p).iter().take_while(|c| matches!(c, b' ' | b'\t')).count();
+            if !from(p).starts_with(b"\r\n") {
                 return bad("a boundary is followed by neither a line break nor --");
             }
             p += 2;
@@ -1097,12 +1078,13 @@ impl Fuzzable for ServerMultipart {
             if parts > MAX_PARTS {
                 return bad(&format!("more than {MAX_PARTS} parts"));
             }
-            let (head, start) = if body[p..].starts_with(b"\r\n") {
-                (&body[p..p], p + 2)
+            let (head, start) = if from(p).starts_with(b"\r\n") {
+                (&[][..], p + 2)
             } else {
-                let window = &body[p..body.len().min(p + MAX_PART_HEAD + 4)];
+                let window = from(p);
+                let window = window.get(..MAX_PART_HEAD + 4).unwrap_or(window);
                 match find_bytes(window, b"\r\n\r\n", 0) {
-                    Some(i) => (&body[p..p + i], p + i + 4),
+                    Some(i) => (window.get(..i).unwrap_or_default(), p + i + 4),
                     None => return bad(&format!("a part's headers don't end within {MAX_PART_HEAD} bytes")),
                 }
             };
@@ -1137,7 +1119,7 @@ impl Fuzzable for ServerMultipart {
                 .or_else(|| param("filename"));
             // Only the name's last path part (old browsers sent the whole path).
             match filename.map(|f| f.rsplit(['/', '\\']).next().unwrap_or("").to_string()) {
-                None => out.fields.push((name, String::from_utf8_lossy(&body[start..end]).into_owned())),
+                None => out.fields.push((name, String::from_utf8_lossy(body.get(start..end).unwrap_or_default()).into_owned())),
                 Some(f) if f.is_empty() && start == end => {}
                 Some(filename) => {
                     let content_type = ctype.filter(|t| !t.is_empty()).unwrap_or_else(|| "application/octet-stream".into());
@@ -1244,8 +1226,8 @@ impl Fuzzable for ServerCookies {
             }
             let Some((name, value)) = pair.split_once('=') else { continue };
             let (name, mut value) = (name.trim(), value.trim());
-            if value.len() >= 2 && value.starts_with('"') && value.ends_with('"') {
-                value = &value[1..value.len() - 1];
+            if let Some(inner) = value.strip_prefix('"').and_then(|v| v.strip_suffix('"')) {
+                value = inner;
             }
             if !cookie_name_ok(name) || !cookie_value_ok(value) || out.contains_key(name) {
                 continue;
@@ -1300,10 +1282,9 @@ const B64: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz012
 pub fn phc_b64(b: &[u8]) -> String {
     let mut out = String::with_capacity(b.len().div_ceil(3) * 4);
     for c in b.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
-        for i in 0..=c.len() {
-            out.push(B64[(n >> (18 - 6 * i) & 63) as usize] as char);
-        }
+        let byte = |i: usize| c.get(i).map_or(0, |b| u32::from(*b));
+        let n = byte(0) << 16 | byte(1) << 8 | byte(2);
+        out.extend((0..=c.len()).filter_map(|i| B64.get((n >> (18 - 6 * i) & 63) as usize)).map(|b| char::from(*b)));
     }
     out
 }
@@ -1476,7 +1457,7 @@ fn pem_base64(text: &str) -> Option<Vec<u8>> {
             return None;
         }
         let mut n = 0u32;
-        for &c in &q[..4 - pad] {
+        for &c in q.iter().take(4 - pad) {
             n = n << 6 | val(c)?;
         }
         n <<= 6 * pad as u32;
@@ -1485,7 +1466,7 @@ fn pem_base64(text: &str) -> Option<Vec<u8>> {
             return None;
         }
         let bytes = [(n >> 16) as u8, (n >> 8) as u8, n as u8];
-        out.extend_from_slice(&bytes[..3 - pad]);
+        out.extend(bytes.iter().take(3 - pad));
     }
     Some(out)
 }
@@ -1562,30 +1543,31 @@ impl Fuzzable for ServerBundle {
     type Input<'a> = &'a [u8];
     fn parse(bytes: &[u8]) -> Result<ServerBundle, LoadError> {
         let bad = |why: &str| LoadError(format!("the app inside this binary: {why}"));
-        let n = bytes.len();
-        if n < 16 || &bytes[n - 8..] != BUNDLE_TRAILER {
+        let Some((before, len)) = bytes.strip_suffix(BUNDLE_TRAILER).and_then(|b| b.split_last_chunk::<8>()) else {
             return Err(bad("there is none"));
-        }
-        let len = u64::from_le_bytes(bytes[n - 16..n - 8].try_into().expect("8 bytes"));
-        if len > MAX_BUNDLE_BYTES || len as usize > n - 16 {
+        };
+        let len = Some(u64::from_le_bytes(*len)).filter(|len| *len <= MAX_BUNDLE_BYTES);
+        let Some(body) = len.and_then(|len| before.get(before.len().checked_sub(len as usize)?..)) else {
             return Err(bad("its length is wrong"));
-        }
-        let body = &bytes[n - 16 - len as usize..n - 16];
+        };
         if !body.starts_with(BUNDLE_MAGIC) {
             return Err(bad("it doesn't start where its length says"));
         }
         let mut at = BUNDLE_MAGIC.len();
         let take = |at: &mut usize, k: usize| -> Result<&[u8], LoadError> {
-            let end = at.checked_add(k).filter(|e| *e <= body.len()).ok_or_else(|| bad("it is cut short"))?;
-            let part = &body[*at..end];
-            *at = end;
+            let part = body.get(*at..).and_then(|b| b.get(..k)).ok_or_else(|| bad("it is cut short"))?;
+            *at += k;
             Ok(part)
+        };
+        let number = |at: &mut usize| -> Result<usize, LoadError> {
+            let four = take(at, 4)?.first_chunk::<4>().ok_or_else(|| bad("it is cut short"))?;
+            Ok(u32::from_le_bytes(*four) as usize)
         };
         let mut files = Vec::new();
         while at < body.len() {
-            let name_len = u32::from_le_bytes(take(&mut at, 4)?.try_into().expect("4 bytes")) as usize;
+            let name_len = number(&mut at)?;
             let name = std::str::from_utf8(take(&mut at, name_len)?).map_err(|_| bad("a file name isn't UTF-8"))?.to_string();
-            let data_len = u32::from_le_bytes(take(&mut at, 4)?.try_into().expect("4 bytes")) as usize;
+            let data_len = number(&mut at)?;
             let data = take(&mut at, data_len)?.to_vec();
             let ok_name = !name.is_empty()
                 && name.len() <= 1024
@@ -1631,21 +1613,15 @@ pub fn percent_decode(s: &str, plus: bool) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
-    while i < b.len() {
-        let hex = |c: u8| (c as char).to_digit(16);
-        match b[i] {
-            b'%' if i + 2 < b.len() => {
-                match (hex(b[i + 1]), hex(b[i + 2])) {
-                    (Some(h), Some(l)) => {
-                        out.push((h * 16 + l) as u8);
-                        i += 3;
-                        continue;
-                    }
-                    _ => out.push(b'%'),
-                }
+    let hex = |i: usize| b.get(i).and_then(|c| char::from(*c).to_digit(16));
+    while let Some(&c) = b.get(i) {
+        match (c, hex(i + 1), hex(i + 2)) {
+            (b'%', Some(h), Some(l)) => {
+                out.push((h * 16 + l) as u8);
+                i += 2;
             }
-            b'+' if plus => out.push(b' '),
-            c => out.push(c),
+            (b'+', ..) if plus => out.push(b' '),
+            _ => out.push(c),
         }
         i += 1;
     }
@@ -1711,11 +1687,10 @@ impl Fuzzable for FsRead {
 
 /// A PNG's width and height from its header, without decoding it.
 pub fn png_size(b: &[u8]) -> Option<(u32, u32)> {
-    if b.len() < 24 || &b[..8] != b"\x89PNG\r\n\x1a\n" || &b[12..16] != b"IHDR" {
-        return None;
-    }
-    let n = |i: usize| u32::from_be_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
-    Some((n(16), n(20)))
+    // The signature, the first chunk's length, its name, then the two sizes.
+    let (_, rest) = b.strip_prefix(b"\x89PNG\r\n\x1a\n")?.split_first_chunk::<4>()?;
+    let (w, rest) = rest.strip_prefix(b"IHDR")?.split_first_chunk::<4>()?;
+    Some((u32::from_be_bytes(*w), u32::from_be_bytes(*rest.first_chunk::<4>()?)))
 }
 
 /// A `--input` recording: its header line and one input per line (blank

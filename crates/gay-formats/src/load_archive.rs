@@ -117,7 +117,7 @@ impl<R: Read> Read for Capped<R> {
             };
         }
         let n = buf.len().min(self.left.min(usize::MAX as u64) as usize);
-        let got = self.inner.read(&mut buf[..n])?;
+        let got = self.inner.read(buf.get_mut(..n).unwrap_or_default())?;
         self.left -= got as u64;
         Ok(got)
     }

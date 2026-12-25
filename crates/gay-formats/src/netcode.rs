@@ -56,25 +56,30 @@ pub fn net_env(me: usize, players: usize, start: &Value) -> Value {
     let start = wire::Start::of(start);
     let open = start.is_open();
     if let Some(a) = start.accounts {
-        env["accounts"] = json!(a);
+        crate::set(&mut env, "accounts", json!(a));
     }
     if let Some(m) = start.meta {
-        env["meta"] = json!(m);
+        crate::set(&mut env, "meta", json!(m));
     }
     // An open room (#485): `players` is how many seats it may have, and
     // `seated` who sat when it started.
     if open {
-        env["seats"] = json!("open");
-        env["seated"] = json!(start.seated);
+        crate::set(&mut env, "seats", json!("open"));
+        crate::set(&mut env, "seated", json!(start.seated));
     }
     env
+}
+
+/// Did player `p` send their input for the tick of `slot`?
+fn has(slot: &[Option<Value>], p: usize) -> bool {
+    slot.get(p).is_some_and(Option::is_some)
 }
 
 /// A hello with what the player says about themselves (`wire::check_meta`;
 /// nothing when it is empty, as before meta).
 pub fn with_meta(mut hello: Value, meta: &serde_json::Map<String, Value>) -> Value {
     if !meta.is_empty() {
-        hello["meta"] = Value::Object(meta.clone());
+        crate::set(&mut hello, "meta", Value::Object(meta.clone()));
     }
     hello
 }
@@ -299,7 +304,7 @@ pub fn state_diff(a: &Value, b: &Value, max: usize) -> Vec<String> {
     }
     fn short(v: &Value) -> String {
         let s = v.to_string();
-        if s.len() > 60 { format!("{}...", &s[..s.floor_char_boundary(57)]) } else { s }
+        if s.len() > 60 { format!("{}...", s.split_at(s.floor_char_boundary(57)).0) } else { s }
     }
     fn show(v: Option<&Value>) -> String {
         v.map_or("(missing)".into(), short)
@@ -409,10 +414,10 @@ impl Roster {
         }
         let mut who = json!({"player": p});
         if let Some(meta) = c.meta {
-            who["meta"] = Value::Object(meta);
+            crate::set(&mut who, "meta", Value::Object(meta));
         }
         if let Some(account) = c.account {
-            who["account"] = Value::Object(account);
+            crate::set(&mut who, "account", Value::Object(account));
         }
         self.changes.entry(tick).or_default().push((p, joined, who));
         Some(tick)
@@ -439,9 +444,10 @@ impl Roster {
             if t >= tick {
                 break;
             }
-            let (_, cs) = self.changes.pop_first().expect("there is one");
-            for (p, joined, _) in cs {
-                self.first[p] = joined;
+            for (p, joined, _) in self.changes.remove(&t).unwrap_or_default() {
+                if let Some(first) = self.first.get_mut(p) {
+                    *first = joined;
+                }
             }
         }
     }
@@ -493,7 +499,9 @@ impl Lockstep {
             return;
         }
         let slot = self.inputs.entry(tick).or_insert_with(|| vec![None; self.players]);
-        slot[player] = Some(input);
+        if let Some(at) = slot.get_mut(player) {
+            *at = Some(input);
+        }
     }
 
     /// Take the seats from the room's `start`: an open room's (`Roster`),
@@ -512,7 +520,7 @@ impl Lockstep {
     /// The seated players whose input for the next tick has not arrived.
     pub fn waiting_for(&self) -> Vec<usize> {
         let slot = self.inputs.get(&self.next);
-        (0..self.players).filter(|&p| self.roster.here(p, self.next) && slot.is_none_or(|s| s[p].is_none())).collect()
+        (0..self.players).filter(|&p| self.roster.here(p, self.next) && slot.is_none_or(|s| !has(s, p))).collect()
     }
 
     /// A `joined` or `left` from the relay (see `Roster`). Its tick has not
@@ -706,10 +714,12 @@ impl Rollback {
         if player >= self.players || tick < self.base {
             return;
         }
-        self.heard[player] = Some(self.heard[player].map_or(tick, |h| h.max(tick)));
+        if let Some(heard) = self.heard.get_mut(player) {
+            *heard = Some(heard.map_or(tick, |h| h.max(tick)));
+        }
         let slot = self.inputs.entry(tick).or_insert_with(|| vec![None; self.players]);
-        if slot[player].is_none() {
-            slot[player] = Some(input);
+        if let Some(at) = slot.get_mut(player) {
+            at.get_or_insert(input);
         }
         self.forget();
     }
@@ -770,7 +780,7 @@ impl Rollback {
     pub fn predicted(&self, player: usize, tick: u64) -> Value {
         let since = self.roster.sat_down(player, tick);
         let latest = self.inputs.range(since.unwrap_or(0)..tick).rev().find_map(|(_, s)| s.get(player)?.as_ref());
-        without_edges(latest.unwrap_or(if since.is_some() { &self.neutral } else { &self.last[player] }))
+        without_edges(latest.or(if since.is_some() { None } else { self.last.get(player) }).unwrap_or(&self.neutral))
     }
 
     /// An empty seat's input is null, and not a guess.
@@ -814,7 +824,7 @@ impl Rollback {
     /// is still missing. Every tick below it has every real input.
     pub fn confirmed(&self) -> u64 {
         let mut t = self.base;
-        while self.inputs.get(&t).is_some_and(|s| (0..self.players).all(|p| s[p].is_some() || !self.roster.here(p, t))) {
+        while self.inputs.get(&t).is_some_and(|s| (0..self.players).all(|p| has(s, p) || !self.roster.here(p, t))) {
             t += 1;
         }
         t
@@ -848,7 +858,7 @@ impl Rollback {
     /// frame), and starts averaging afresh.
     pub fn should_skip(&mut self, rtt_ticks: f64) -> bool {
         let others: Option<Vec<u64>> =
-            (0..self.players).filter(|&p| p != self.me && self.roster.here(p, self.next)).map(|p| self.heard[p]).collect();
+            (0..self.players).filter(|&p| p != self.me && self.roster.here(p, self.next)).map(|p| self.heard.get(p).copied().flatten()).collect();
         let Some(theirs) = others.and_then(|h| h.into_iter().min()) else { return false };
         let theirs = theirs as f64 - self.delay as f64 + rtt_ticks / 2.0;
         self.samples.push_back(self.next as f64 - theirs);
@@ -934,12 +944,12 @@ pub fn clean_room(name: &str) -> String {
 /// room), the relay's `token` from the URL, and our login token: the URL's
 /// `login`, or else `login`.
 pub fn credentials(mut msg: Value, url: &str, runtime: &str, login: Option<&str>) -> Value {
-    msg["runtime"] = json!(runtime);
+    crate::set(&mut msg, "runtime", json!(runtime));
     if let Some(t) = token_of(url) {
-        msg["token"] = json!(t);
+        crate::set(&mut msg, "token", json!(t));
     }
     if let Some(l) = login_param(url).or_else(|| login.filter(|l| !l.is_empty()).map(str::to_string)) {
-        msg["login"] = json!(l);
+        crate::set(&mut msg, "login", json!(l));
     }
     msg
 }
@@ -954,7 +964,7 @@ pub fn hello_message(room: &str, game: &str, players: usize, delay: u64, url: &s
 /// nothing, as before rollback.
 pub fn with_netcode(mut hello: Value, rollback: bool) -> Value {
     if rollback {
-        hello["netcode"] = json!("rollback");
+        crate::set(&mut hello, "netcode", json!("rollback"));
     }
     hello
 }
@@ -964,8 +974,8 @@ pub fn with_netcode(mut hello: Value, rollback: bool) -> Value {
 /// with fixed seats says nothing, as before.
 pub fn with_seats(mut hello: Value, open: Option<usize>) -> Value {
     if let Some(max) = open {
-        hello["seats"] = json!("open");
-        hello["max"] = json!(max);
+        crate::set(&mut hello, "seats", json!("open"));
+        crate::set(&mut hello, "max", json!(max));
     }
     hello
 }
@@ -986,7 +996,7 @@ pub fn packs_text<'a>(packages: impl IntoIterator<Item = (&'a str, &'a str)>) ->
 /// its room; a game without says nothing, as before.
 pub fn with_packs(mut hello: Value, packs: Option<&str>) -> Value {
     if let Some(p) = packs.filter(|p| !p.is_empty()) {
-        hello["packs"] = json!(p);
+        crate::set(&mut hello, "packs", json!(p));
     }
     hello
 }
@@ -1001,8 +1011,8 @@ pub fn starts_rollback(start: &Value) -> bool {
 /// for.
 pub fn rejoin_message(url: &str, game: &str, secret: &str, from: u64, runtime: &str, login: Option<&str>) -> Value {
     let mut h = hello_message(&room_of(url), game, 0, 0, url, runtime, login);
-    h["rejoin"] = json!(secret);
-    h["from"] = json!(from);
+    crate::set(&mut h, "rejoin", json!(secret));
+    crate::set(&mut h, "from", json!(from));
     h
 }
 
@@ -1069,8 +1079,9 @@ pub const DATAGRAM_BYTES: usize = 1150;
 /// same. An input with other fields altogether is sent whole again.
 pub fn pack(entries: &[(u64, Value)], player: Option<usize>, max: usize) -> Option<String> {
     let mut list: Vec<wire::Entry> = vec![];
-    for (i, (tick, input)) in entries.iter().take(REPEAT).enumerate() {
-        let newer = i.checked_sub(1).map(|j| &entries[j].1);
+    let mut before = None;
+    for (tick, input) in entries.iter().take(REPEAT) {
+        let newer = before.replace(input);
         let tick = *tick;
         list.push(match (input.as_object(), newer.and_then(Value::as_object)) {
             (Some(old), Some(new)) if old.keys().eq(new.keys()) => {

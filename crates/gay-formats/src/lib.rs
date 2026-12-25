@@ -9,6 +9,23 @@
 //! the same code. Features: `media` (images and fonts), `audio` (sounds, with
 //! rodio), `archive` (zip, `.gay` and `.tgz` packages).
 
+// Outside input must never stop the engine: what can panic is an error here, in the whole crate.
+// Where a panic can't happen for a reason the compiler doesn't see, `#[expect]` the lint there and
+// give the reason. Tests may panic.
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::string_slice,
+        clippy::panic,
+        clippy::unreachable,
+        clippy::todo,
+        clippy::unimplemented
+    )
+)]
+
 pub mod audio_buses;
 pub mod audio_rules;
 pub mod auth;
@@ -35,3 +52,10 @@ pub mod version;
 pub mod wire;
 pub mod yaml_out;
 pub mod yaml_patch;
+
+/// Set `key` of a message, a JSON object.
+pub(crate) fn set(message: &mut serde_json::Value, key: &str, to: serde_json::Value) {
+    if let Some(m) = message.as_object_mut() {
+        m.insert(key.to_string(), to);
+    }
+}

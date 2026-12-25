@@ -48,9 +48,10 @@ fn packet_samples(data: &[u8]) -> u64 {
     let config = toc >> 3;
     // Frame length in 1/400 s (2.5 ms), by mode.
     let quarter_ms: u64 = match config {
-        0..=11 => [4, 8, 16, 24][usize::from(config % 4)],
-        12..=15 => [4, 8][usize::from(config % 2)],
-        _ => [1, 2, 4, 8][usize::from(config % 4)],
+        0..=11 if config % 4 == 3 => 24,
+        0..=11 => 4 << (config % 4),
+        12..=15 => 4 << (config % 2),
+        _ => 1 << (config % 4),
     };
     let frames = match toc & 3 {
         0 => 1,
@@ -212,8 +213,8 @@ impl Iterator for OpusSource {
                 if self.pos >= self.buf.len() {
                     continue;
                 }
+                let s = self.buf.get(self.pos).copied().unwrap_or_default();
                 self.pos += 1;
-                let s = self.buf[self.pos - 1];
                 if self.drop > 0 {
                     self.drop -= 1;
                     continue;
@@ -231,10 +232,10 @@ impl Source for OpusSource {
         None
     }
     fn channels(&self) -> ChannelCount {
-        ChannelCount::new(self.sound.channels).unwrap_or(ChannelCount::new(1).expect("not 0"))
+        ChannelCount::new(self.sound.channels).unwrap_or(ChannelCount::MIN)
     }
     fn sample_rate(&self) -> SampleRate {
-        SampleRate::new(RATE).expect("not 0")
+        const { SampleRate::new(RATE).unwrap() }
     }
     fn total_duration(&self) -> Option<Duration> {
         (!self.looping).then_some(self.sound.length)

@@ -40,6 +40,11 @@ pub fn join_sources(first: i64, files: &[(String, String)]) -> (String, SourceMa
     (out, SourceMap(map))
 }
 
+/// The digits a text starts with, and what comes after them.
+fn number(text: &str) -> (&str, &str) {
+    text.split_at(text.find(|c: char| !c.is_ascii_digit()).unwrap_or(text.len()))
+}
+
 impl SourceMap {
     /// The game file and its own line for line `n` of the joined source,
     /// or None when `n` is outside the game's files (prelude, driver).
@@ -53,11 +58,11 @@ impl SourceMap {
     /// Does the message have a line number inside one of the game's files?
     pub fn has_position(&self, msg: &str) -> bool {
         let has_l = msg.match_indices('L').any(|(i, _)| {
-            let digits: String = msg[i + 1..].chars().take_while(|c| c.is_ascii_digit()).collect();
+            let (digits, _) = number(msg.split_at(i + 1).1);
             digits.parse::<i64>().is_ok_and(|n| self.map_line(n).is_some())
         });
         let has_ys = msg.match_indices("ys:").any(|(i, _)| {
-            let digits: String = msg[i + 3..].chars().take_while(|c| c.is_ascii_digit()).collect();
+            let (digits, _) = number(msg.split_at(i + 3).1);
             digits.parse::<i64>().is_ok_and(|n| self.map_line(n).is_some())
         });
         has_l || has_ys
@@ -81,14 +86,13 @@ impl SourceMap {
                 let mut fixed_line = String::new();
                 let mut rest = line;
                 while let Some(i) = rest.find(" (ys:") {
-                    fixed_line.push_str(&rest[..i]);
-                    let after = &rest[i + 5..];
-                    let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
-                    let after_line = &after[digits.len()..];
+                    let (before, after) = rest.split_at(i + 5);
+                    fixed_line.push_str(before.strip_suffix(" (ys:").unwrap_or(before));
+                    let (digits, after_line) = number(after);
                     let (col_part, tail) = if let Some(c_rest) = after_line.strip_prefix(':') {
-                        let col_digits: String = c_rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-                        if !col_digits.is_empty() && c_rest[col_digits.len()..].starts_with(')') {
-                            (Some(col_digits.clone()), &c_rest[col_digits.len() + 1..])
+                        let (col_digits, after_col) = number(c_rest);
+                        if let Some(tail) = after_col.strip_prefix(')').filter(|_| !col_digits.is_empty()) {
+                            (Some(col_digits), tail)
                         } else {
                             (None, after_line)
                         }
@@ -120,10 +124,10 @@ impl SourceMap {
 
             // Check for snippet line: `  <n> | ...`
             if let Some(after_ws) = line.strip_prefix("  ") {
-                let digits: String = after_ws.chars().take_while(|c| c.is_ascii_digit()).collect();
+                let (digits, after_digits) = number(after_ws);
                 if follows_ys
                     && !digits.is_empty()
-                    && let Some(rest_after_bar) = after_ws[digits.len()..].strip_prefix(" | ")
+                    && let Some(rest_after_bar) = after_digits.strip_prefix(" | ")
                     && let Ok(n) = digits.parse::<i64>()
                     && let Some((_, m)) = self.map_line(n)
                 {
@@ -151,7 +155,7 @@ impl SourceMap {
                 {
                     had_ys = true;
                     after_ys_header = true;
-                    out_lines.push(format!("{name}:{m}{}", &rest_after_ys[digits.len()..]));
+                    out_lines.push(format!("{name}:{m}{}", number(rest_after_ys).1));
                     continue;
                 }
             }
@@ -174,9 +178,10 @@ impl SourceMap {
         let mut rest = spanned.as_str();
         let mut file: Option<&str> = None;
         while let Some(i) = rest.find('L') {
-            out.push_str(&rest[..i + 1]);
-            rest = &rest[i + 1..];
-            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            let (before, after) = rest.split_at(i + 1);
+            out.push_str(before);
+            rest = after;
+            let (digits, after) = number(rest);
             if !digits.is_empty() {
                 let n: i64 = digits.parse().unwrap_or(0);
                 match self.map_line(n) {
@@ -184,9 +189,9 @@ impl SourceMap {
                         file.get_or_insert(name);
                         out.push_str(&m.to_string());
                     }
-                    None => out.push_str(&digits),
+                    None => out.push_str(digits),
                 }
-                rest = &rest[digits.len()..];
+                rest = after;
             }
         }
         out.push_str(rest);
@@ -202,16 +207,15 @@ impl SourceMap {
         let mut out = String::new();
         let mut rest = spanned.as_str();
         while let Some(i) = rest.find(" (L") {
-            out.push_str(&rest[..i]);
-            let after = &rest[i + 3..];
-            let digits: String = after.chars().take_while(|c| c.is_ascii_digit()).collect();
-            let close = after[digits.len()..].starts_with(')');
-            match digits.parse::<i64>() {
-                Ok(n) if close => {
+            let (before, after) = rest.split_at(i + 3);
+            out.push_str(before.strip_suffix(" (L").unwrap_or(before));
+            let (digits, tail) = number(after);
+            match digits.parse::<i64>().ok().zip(tail.strip_prefix(')')) {
+                Some((n, tail)) => {
                     if let Some((name, m)) = self.map_line(n) {
                         out.push_str(&format!(" ({name} L{m})"));
                     }
-                    rest = &after[digits.len() + 1..];
+                    rest = tail;
                 }
                 _ => {
                     out.push_str(" (L");

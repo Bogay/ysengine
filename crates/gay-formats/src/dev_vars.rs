@@ -58,7 +58,7 @@ impl Fuzzable for DevVars {
         let text = text.strip_prefix('\u{feff}').unwrap_or(text);
         let mut out: Vec<(String, String)> = Vec::new();
         let mut rest = text;
-        let line_of = |rest: &str| text[..text.len() - rest.len()].matches('\n').count() + 1;
+        let line_of = |rest: &str| text.strip_suffix(rest).unwrap_or(text).matches('\n').count() + 1;
         loop {
             rest = rest.trim_start();
             if rest.is_empty() {
@@ -80,26 +80,29 @@ impl Fuzzable for DevVars {
             }
             let Some(after) = after.trim_start_matches([' ', '\t']).strip_prefix('=') else { return Err(bad(&format!("wants {name}=value"))) };
             let after = after.trim_start_matches([' ', '\t']);
-            let (value, after) = match after.chars().next() {
+            let mut inner = after.chars();
+            let first = inner.next();
+            let inner = inner.as_str();
+            let (value, after) = match first {
                 Some(q @ ('\'' | '`')) => {
-                    let Some((v, r)) = after[1..].split_once(q) else { return Err(bad(&format!("{name}: the quote {q} never closes"))) };
+                    let Some((v, r)) = inner.split_once(q) else { return Err(bad(&format!("{name}: the quote {q} never closes"))) };
                     (v.to_string(), Some(r))
                 }
                 Some('"') => {
-                    let (mut v, mut chars, mut closed) = (String::new(), after[1..].char_indices(), None);
-                    while let Some((i, c)) = chars.next() {
+                    let (mut v, mut chars, mut closed) = (String::new(), inner.chars(), None);
+                    while let Some(c) = chars.next() {
                         match c {
                             '"' => {
-                                closed = Some(&after[1 + i + 1..]);
+                                closed = Some(chars.as_str());
                                 break;
                             }
                             '\\' => match chars.next() {
-                                Some((_, 'n')) => v.push('\n'),
-                                Some((_, 'r')) => v.push('\r'),
-                                Some((_, 't')) => v.push('\t'),
-                                Some((_, c @ ('"' | '\\'))) => v.push(c),
+                                Some('n') => v.push('\n'),
+                                Some('r') => v.push('\r'),
+                                Some('t') => v.push('\t'),
+                                Some(c @ ('"' | '\\')) => v.push(c),
                                 // Any other is kept with its backslash, as dotenv keeps it.
-                                Some((_, c)) => {
+                                Some(c) => {
                                     v.push('\\');
                                     v.push(c);
                                 }
@@ -115,12 +118,12 @@ impl Fuzzable for DevVars {
                     let (l, r) = after.split_once('\n').map_or((after, ""), |(l, r)| (l, r));
                     // A comment starts at a # after a space. wrangler starts one at
                     // any #, so a value with one inside would differ there.
-                    let cut = l.find('#').unwrap_or(l.len());
-                    if cut > 0 && cut < l.len() && !l[..cut].ends_with([' ', '\t']) {
+                    let (value, note) = l.split_at(l.find('#').unwrap_or(l.len()));
+                    if !note.is_empty() && !value.is_empty() && !value.ends_with([' ', '\t']) {
                         return Err(bad(&format!("{name}: a value with a # in it wants quotes")));
                     }
                     rest = r;
-                    (l[..cut].trim().to_string(), None)
+                    (value.trim().to_string(), None)
                 }
             };
             // After a closing quote: nothing but a comment.

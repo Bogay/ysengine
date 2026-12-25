@@ -382,7 +382,7 @@ pub fn wasm_of(name: &str, file: &str, m: &Map<String, Value>) -> Result<WasmSpe
             .collect::<Result<Vec<_>, _>>()?,
     };
     for (i, f) in functions.iter().enumerate() {
-        if functions[..i].iter().any(|g| g.name == f.name) {
+        if functions.iter().take(i).any(|g| g.name == f.name) {
             return Err(format!("{file}: functions: two functions are both called {} in YS", f.name));
         }
     }
@@ -466,14 +466,16 @@ pub fn renamed_of(file: &str, v: Option<&Value>) -> Result<Vec<(String, String)>
     let mut flat = Vec::with_capacity(out.len());
     for (old, first) in &out {
         let mut path = vec![old.clone(), first.clone()];
-        while let Some(n) = next(path.last().unwrap()) {
+        let mut last = first.clone();
+        while let Some(n) = next(&last) {
             if path.contains(&n) {
                 path.push(n);
                 return Err(format!("{file}: renamed: {} goes in a circle; list each file's latest move once", path.join(" -> ")));
             }
-            path.push(n);
+            path.push(n.clone());
+            last = n;
         }
-        flat.push((old.clone(), path.pop().unwrap()));
+        flat.push((old.clone(), last));
     }
     Ok(flat)
 }
@@ -614,7 +616,7 @@ pub fn check_all_with(manifests: &[(String, Value)], plugins: &[String], others:
     for (name, v) in manifests {
         let (m, w) = check(name, v)?;
         warnings.extend(w);
-        for r in m["requires"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+        for r in m.get("requires").and_then(Value::as_array).into_iter().flatten().filter_map(Value::as_str) {
             if !plugins.iter().any(|p| p == r) && !others.contains(&r) {
                 return Err(format!(
                     "{}: plugin {name} needs the plugin {r}, which this game doesn't have: add its folder as plugins/{r}",
@@ -640,13 +642,11 @@ pub fn check_all_with(manifests: &[(String, Value)], plugins: &[String], others:
         let have = info.get(r).and_then(|m| m.get("version")).and_then(Value::as_str);
         let short: Vec<&(String, String)> =
             wants.iter().filter(|(_, want)| !have.and_then(crate::version::parse).is_some_and(|h| Some(h) >= crate::version::parse(want))).collect();
-        if short.is_empty() {
-            continue;
-        }
+        let Some((asker, _)) = short.first() else { continue };
         let who: Vec<String> = wants.iter().map(|(n, want)| format!("{n} needs {want} or newer")).collect();
         return Err(format!(
             "{}: plugins/{r} is {}, but {}: a game has one copy of each plugin, so update it to the newest they need (`gay pkg update {r}`)",
-            shown(&short[0].0),
+            shown(asker),
             have.map(|h| format!("version {h}")).unwrap_or_else(|| "without a version".into()),
             who.join(", ")
         ));
@@ -739,12 +739,12 @@ pub fn requires_named_in_source(text: &str) -> Vec<String> {
     for line in text.lines().filter(|l| !l.trim_start().starts_with('#')) {
         let mut rest = line;
         while let Some(i) = rest.find("requires") {
-            let after = rest[i + "requires".len()..].trim_start_matches(['"', '\'']).trim_start();
+            rest = rest.split_at(i + "requires".len()).1;
+            let after = rest.trim_start_matches(['"', '\'']).trim_start();
             let after = after.trim_start_matches(':').trim_start();
-            rest = &rest[i + "requires".len()..];
             let Some(list) = after.strip_prefix('[') else { continue };
-            let Some(end) = list.find(']') else { continue };
-            for item in list[..end].split([',', ' ', '\t']) {
+            let Some((list, _)) = list.split_once(']') else { continue };
+            for item in list.split([',', ' ', '\t']) {
                 let item = item.trim().trim_matches(['"', '\'']);
                 if !item.is_empty() {
                     out.push(item.to_string());
@@ -864,7 +864,7 @@ pub fn plugin_order(names: &[String], deps: &[(String, Vec<String>)]) -> Result<
             return Ok(());
         }
         if let Some(at) = path.iter().position(|p| p == n) {
-            let mut cycle = path[at..].to_vec();
+            let mut cycle: Vec<String> = path.iter().skip(at).cloned().collect();
             cycle.push(n.to_string());
             return Err(format!(
                 "plugins {} require each other, so none can load first: take one out of the other's requires: in its {FILE}",
@@ -985,17 +985,15 @@ pub fn builtin_lint<'a>(wanted: &[String], lint: &[(&'a str, &'a str, &'a str)])
         if !wanted.iter().any(|w| w == p) {
             continue;
         }
-        let at = match out.iter().position(|(n, _, _)| n == p) {
-            Some(i) => i,
-            None => {
-                out.push((p.to_string(), None, Vec::new()));
-                out.len() - 1
+        if !out.iter().any(|(n, _, _)| n == p) {
+            out.push((p.to_string(), None, Vec::new()));
+        }
+        for (_, config, rules) in out.iter_mut().filter(|(n, _, _)| n == p) {
+            if *f == "lint.yaml" {
+                *config = Some(t);
+            } else {
+                rules.push((format!("{p}/{f}"), t));
             }
-        };
-        if *f == "lint.yaml" {
-            out[at].1 = Some(t);
-        } else {
-            out[at].2.push((format!("{p}/{f}"), t));
         }
     }
     out

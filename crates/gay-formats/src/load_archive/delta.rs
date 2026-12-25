@@ -90,10 +90,10 @@ impl Parts {
         let (lo, mut buf) = match left {
             Some(s) => {
                 let mut buf = self.parts.remove(&s).unwrap_or_default();
-                let off = (start - s) as usize;
-                let over = buf.len().saturating_sub(off).min(bytes.len());
-                buf[off..off + over].copy_from_slice(&bytes[..over]);
-                buf.extend_from_slice(&bytes[over..]);
+                let old = buf.get_mut((start - s) as usize..).unwrap_or_default();
+                let over = old.len().min(bytes.len());
+                old.iter_mut().zip(&bytes).for_each(|(o, b)| *o = *b);
+                buf.extend(bytes.into_iter().skip(over));
                 (s, buf)
             }
             None => (start, bytes),
@@ -103,8 +103,7 @@ impl Parts {
             let hi = lo + buf.len() as u64;
             let Some(s) = self.parts.range(lo..=hi).next().map(|(s, _)| *s) else { break };
             let v = self.parts.remove(&s).unwrap_or_default();
-            let past = ((hi - s) as usize).min(v.len());
-            buf.extend_from_slice(&v[past..]);
+            buf.extend_from_slice(v.get((hi - s) as usize..).unwrap_or_default());
         }
         self.parts.insert(lo, buf);
     }
@@ -135,9 +134,7 @@ impl Read for Sparse {
             return Ok(0);
         }
         if let Some((s, v)) = p.holding(at) {
-            let off = (at - s) as usize;
-            let n = buf.len().min(v.len() - off);
-            buf[..n].copy_from_slice(&v[off..off + n]);
+            let n = v.get((at - s) as usize..).unwrap_or_default().read(buf)?;
             p.at += n as u64;
             return Ok(n);
         }
@@ -340,7 +337,8 @@ impl Delta {
             return Err(Halt::Fail("the zip's files are not the index's".into()));
         }
         let mut planned = Vec::new();
-        let mut take = Vec::new();
+        // The entries to fetch, by their place in `planned`.
+        let mut take: std::collections::BTreeMap<usize, &Ent> = Default::default();
         for (path, size, sha256) in files {
             let e = ent(&path).map_err(|_| Halt::Fail(format!("{path} is in the index, not in the zip")))?;
             if e.size != size {
@@ -349,23 +347,24 @@ impl Delta {
             match self.old.get(&sha256) {
                 Some(old) => planned.push(Planned { path, size, sha256, source: Source::Old(old.clone()) }),
                 None => {
-                    take.push((planned.len(), e));
+                    take.insert(planned.len(), e);
                     planned.push(Planned { path, size, sha256, source: Source::Bytes(Vec::new()) });
                 }
             }
         }
         let sig_ent = found.get(package::SIGNATURE);
-        let mut spans: Vec<(u64, u64)> = take.iter().map(|(_, e)| (e.start, e.end)).collect();
+        let mut spans: Vec<(u64, u64)> = take.values().map(|e| (e.start, e.end)).collect();
         spans.extend(sig_ent.map(|e| (e.start, e.end)));
         // The files taken are held inflated until the caller writes them.
-        let inflated: u64 = take.iter().map(|(i, _)| planned[*i].size).sum();
+        let inflated: u64 = take.values().map(|e| e.size).sum();
         self.need(&merge(spans, MERGE_GAP), inflated)?;
-        for (i, e) in take {
-            let bytes = read_entry(&mut z, e, planned[i].size)?;
-            if package::sha256_hex(&bytes) != planned[i].sha256 {
-                return Err(Halt::Fail(format!("{}: its bytes don't match the index", planned[i].path)));
+        for (i, file) in planned.iter_mut().enumerate() {
+            let Some(e) = take.get(&i) else { continue };
+            let bytes = read_entry(&mut z, e, file.size)?;
+            if package::sha256_hex(&bytes) != file.sha256 {
+                return Err(Halt::Fail(format!("{}: its bytes don't match the index", file.path)));
             }
-            planned[i].source = Source::Bytes(bytes);
+            file.source = Source::Bytes(bytes);
         }
         let signature = sig_ent.map(|e| read_entry(&mut z, e, MAX_META)).transpose()?;
         Ok(Rebuilt { files: planned, index, game, signature, size: total, fetched: self.fetched() })

@@ -563,8 +563,9 @@ impl Buses {
         }
         // Built-in ones in place, then the game's, each after its parent.
         for b in read.iter().filter(|b| [MASTER, MUSIC, SOUND].contains(&b.name.as_str())) {
-            let slot = list.iter_mut().find(|x| x.name == b.name).expect("built in");
-            *slot = b.clone();
+            if let Some(slot) = list.iter_mut().find(|x| x.name == b.name) {
+                *slot = b.clone();
+            }
         }
         let mut rest: Vec<Bus> = read.into_iter().filter(|b| ![MASTER, MUSIC, SOUND].contains(&b.name.as_str())).collect();
         rest.sort_by(|a, b| a.name.cmp(&b.name));
@@ -648,7 +649,7 @@ impl Buses {
             Some(Value::String(s)) => s.clone(),
             v => return Err(format!("bus wants a bus name, not {}", v.unwrap_or(&Value::Null))),
         };
-        let m = e.as_object().expect("has a key");
+        let m = e.as_object().into_iter().flatten();
         let mut c = Change { name, volume: None, effects: Vec::new(), fade: 0.0, at: None };
         for (k, v) in m {
             match k.as_str() {
@@ -668,17 +669,17 @@ impl Buses {
     /// (`world lowpass=600`); Err says what is wrong with the effect.
     pub fn change(&mut self, e: &Value) -> Result<Option<(Cmd, String)>, String> {
         let c = Self::change_of(e)?;
-        let Some(i) = self.list.iter().position(|b| b.name == c.name) else {
+        let Some(was) = self.list.iter_mut().find(|b| b.name == c.name) else {
             return Err(format!("bus {:?} is no bus (use master, music, sound or one of config's buses)", c.name));
         };
-        let mut b = self.list[i].clone();
+        let mut b = was.clone();
         if let Some(v) = c.volume {
             b.volume = v;
         }
         for (k, v) in &c.effects {
             b.effects.set(k, v).map_err(|e| format!("bus {:?}: {e}", c.name))?;
         }
-        if b == self.list[i] {
+        if b == *was {
             return Ok(None);
         }
         let mut log = vec![b.name.clone()];
@@ -695,7 +696,7 @@ impl Buses {
         }
         let kinds: Vec<String> = c.effects.iter().map(|(k, _)| k.clone()).collect();
         let cmd = Cmd::Bus { name: b.name.clone(), volume: c.volume.map(|_| b.volume), level: None, effects: EffectsChange::of(&b.effects, &kinds), fade: c.fade, at: c.at };
-        self.list[i] = b;
+        *was = b;
         Ok(Some((cmd, log.join(" "))))
     }
 

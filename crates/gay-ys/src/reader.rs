@@ -1,4 +1,18 @@
 //! A reader for the Clojure text YS compiles to.
+//!
+//! Text it can't read is an error and never a panic, which these lints hold it to
+//! (gay-formats has the same ones for all outside input).
+#![cfg_attr(
+    not(test),
+    deny(
+        clippy::unwrap_used,
+        clippy::expect_used,
+        clippy::indexing_slicing,
+        clippy::string_slice,
+        clippy::panic,
+        clippy::unreachable
+    )
+)]
 
 use crate::value::{Map, Set, Value};
 use std::rc::Rc;
@@ -69,8 +83,9 @@ impl<'a> Reader<'a> {
                 self.pos += 1;
                 let items = self.read_until(b'}')?;
                 let mut m = Map::default();
-                for kv in items.chunks(2) {
-                    m.insert(kv[0].clone(), kv.get(1).cloned().unwrap_or(Value::Nil));
+                let mut items = items.into_iter();
+                while let Some(k) = items.next() {
+                    m.insert(k, items.next().unwrap_or(Value::Nil));
                 }
                 Value::map(m)
             }
@@ -128,7 +143,7 @@ impl<'a> Reader<'a> {
                         let at = self.pos - 1;
                         self.pos += 1;
                         let body = Value::list(self.read_until(b')')?);
-                        let f = anon_fn(body);
+                        let f = anon_fn(body).or_else(|e| self.fail(e))?;
                         if let Value::List(l) = &f
                             && let Some(b) = l.as_slice().get(2)
                         {
@@ -156,8 +171,11 @@ impl<'a> Reader<'a> {
                     Some(b) if b >= 0xe0 => 3,
                     _ => 2,
                 };
-                let end = (start + width).min(self.s.len());
-                let Some(first) = std::str::from_utf8(&self.s[start..end]).ok().and_then(|t| t.chars().next())
+                let Some(first) = self
+                    .s
+                    .get(start..start + width)
+                    .and_then(|c| std::str::from_utf8(c).ok())
+                    .and_then(|t| t.chars().next())
                 else {
                     return self.fail("EOF while reading a character".to_string());
                 };
@@ -171,7 +189,7 @@ impl<'a> Reader<'a> {
                         }
                     }
                 }
-                let tok = std::str::from_utf8(&self.s[start..self.pos]).unwrap_or_default();
+                let tok = self.since(start);
                 let ch = match tok {
                     "newline" => "\n".to_string(),
                     "space" => " ".to_string(),
@@ -189,6 +207,13 @@ impl<'a> Reader<'a> {
         Ok(Some(v))
     }
 
+    /// The text from `start` to here. Both are at an ASCII character's edge in
+    /// a text that was a `&str`, so it is never cut inside a character.
+    fn since(&self, start: usize) -> &str {
+        let read = self.s.get(start..self.pos).unwrap_or_default();
+        std::str::from_utf8(read).unwrap_or_default()
+    }
+
     fn note(&mut self, v: &Value, at: usize) {
         if let Value::List(l) = v {
             self.lists.push((Rc::as_ptr(&l.items) as usize, at));
@@ -197,13 +222,10 @@ impl<'a> Reader<'a> {
 
     /// The line and column (1-based, columns in chars) of a byte offset.
     pub fn line_col(&self, at: usize) -> (u32, u32) {
-        let before = &self.s[..at.min(self.s.len())];
+        let before = self.s.get(..at).unwrap_or(self.s);
         let line = before.iter().filter(|&&c| c == b'\n').count() as u32 + 1;
-        let start = before
-            .iter()
-            .rposition(|&c| c == b'\n')
-            .map_or(0, |i| i + 1);
-        let col = String::from_utf8_lossy(&before[start..]).chars().count() as u32 + 1;
+        let last = before.rsplit(|&c| c == b'\n').next().unwrap_or_default();
+        let col = String::from_utf8_lossy(last).chars().count() as u32 + 1;
         (line, col)
     }
 
@@ -240,9 +262,7 @@ impl<'a> Reader<'a> {
                 None => return self.fail("unterminated regex"),
                 Some(b'\\') => self.pos += 2,
                 Some(b'"') => {
-                    let s = std::str::from_utf8(&self.s[start..self.pos])
-                        .unwrap()
-                        .to_string();
+                    let s = self.since(start).to_string();
                     self.pos += 1;
                     return Ok(s);
                 }
@@ -302,8 +322,7 @@ impl<'a> Reader<'a> {
             }
             self.pos += 1;
         }
-        let tok = std::str::from_utf8(&self.s[start..self.pos]).unwrap();
-        Ok(parse_atom(tok))
+        Ok(parse_atom(self.since(start)))
     }
 }
 
@@ -331,9 +350,8 @@ fn parse_atom(tok: &str) -> Value {
     if let Some(k) = tok.strip_prefix(':') {
         return Value::kw(k.trim_start_matches(':'));
     }
-    let b = tok.as_bytes();
-    let numeric = b[0].is_ascii_digit()
-        || (b.len() > 1 && (b[0] == b'-' || b[0] == b'+') && b[1].is_ascii_digit());
+    let digits = tok.strip_prefix(['-', '+']).unwrap_or(tok);
+    let numeric = digits.starts_with(|c: char| c.is_ascii_digit());
     if numeric {
         let t = tok.trim_end_matches('N').trim_end_matches('M');
         if let Ok(i) = t.parse::<i64>() {
@@ -360,12 +378,15 @@ fn parse_atom(tok: &str) -> Value {
     Value::sym(tok)
 }
 
+/// The highest `%N` of a `#(...)`, as in Clojure.
+const MAX_ANON_ARGS: usize = 20;
+
 /// #(... % %2 ...) to (fn [%1 %2 & %&] ...)
-fn anon_fn(body: Value) -> Value {
+fn anon_fn(body: Value) -> R<Value> {
     fn walk(v: &Value, max: &mut usize, rest: &mut bool) -> Value {
         match v {
             Value::Sym(s) if s.starts_with('%') => {
-                let name = &s[1..];
+                let name = s.strip_prefix('%').unwrap_or_default();
                 if name.is_empty() {
                     *max = (*max).max(1);
                     return Value::sym("%1");
@@ -386,12 +407,15 @@ fn anon_fn(body: Value) -> Value {
     }
     let (mut max, mut rest) = (0, false);
     let body = walk(&body, &mut max, &mut rest);
+    if max > MAX_ANON_ARGS {
+        return Err(format!("#(...) takes at most {MAX_ANON_ARGS} arguments, not %{max}"));
+    }
     let mut params: Vec<Value> = (1..=max).map(|i| Value::sym(&format!("%{i}"))).collect();
     if rest {
         params.push(Value::sym("&"));
         params.push(Value::sym("%&"));
     }
-    Value::list(vec![Value::sym("fn"), Value::vec(params), body])
+    Ok(Value::list(vec![Value::sym("fn"), Value::vec(params), body]))
 }
 
 pub fn read_all(src: &str) -> R<Vec<Value>> {
@@ -420,14 +444,16 @@ pub fn read_all_with_positions(src: &str, file: u32) -> R<(Vec<Value>, Positions
     // Byte offsets to lines and columns in one pass over the text (YS's
     // Clojure can be one very long line).
     let mut pos = Positions::with_capacity(lists.len());
-    let bytes = src.as_bytes();
+    let mut bytes = src.bytes();
     let (mut i, mut line, mut col) = (0usize, 1u32, 1u32);
     for (id, at) in lists {
-        while i < at.min(bytes.len()) {
-            if bytes[i] == b'\n' {
+        while i < at
+            && let Some(b) = bytes.next()
+        {
+            if b == b'\n' {
                 line += 1;
                 col = 1;
-            } else if bytes[i] & 0xC0 != 0x80 {
+            } else if b & 0xC0 != 0x80 {
                 col += 1;
             }
             i += 1;
@@ -491,5 +517,18 @@ mod tests {
         assert!(matches!(&v[..], [Value::Str(got)] if &**got == s), "{json}: {v:?}");
         let v = read_all("\"a\\/b\"").unwrap();
         assert!(matches!(&v[..], [Value::Str(got)] if &**got == "a/b"));
+    }
+
+    /// Text cut short or wrong anywhere is an error or a value, never a panic.
+    #[test]
+    fn broken_text_is_an_error() {
+        for text in ["#\"a\\", "\"\\u12", "\\", "\\\u{e9}", "#(", "{:a", "'", "%", "+", "-", "#\"\\\u{e9}\"", "{:a 1 :b}"] {
+            for end in (0..=text.len()).filter(|i| text.is_char_boundary(*i)) {
+                let _ = read_all_with_positions(&text[..end], 0);
+            }
+        }
+        assert!(read_all("#(+ % %20)").is_ok());
+        let e = read_all("#(+ % %21)").unwrap_err();
+        assert_eq!(e, "1:11: #(...) takes at most 20 arguments, not %21");
     }
 }

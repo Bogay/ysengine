@@ -686,7 +686,7 @@ impl Mixer {
         self.start_voice(&id, out);
         // Only this effect's start is timed: a loop that waits for audio
         // starts at once when it can.
-        for c in &mut out[from..] {
+        for c in out.iter_mut().skip(from) {
             if let Cmd::Start { at, .. } = c {
                 *at = s.at;
             }
@@ -708,7 +708,7 @@ impl Mixer {
         }
         let (gain, pan) = self.mix(v.volume, v.pan, v.place.as_ref());
         let key = self.key();
-        let v = self.voices.get_mut(id).expect("checked above");
+        let Some(v) = self.voices.get_mut(id) else { return };
         v.key = Some(key);
         out.push(Cmd::Start {
             key,
@@ -792,7 +792,7 @@ impl Mixer {
             return;
         }
         let key = self.key();
-        let t = self.track.as_mut().expect("checked above");
+        let Some(t) = self.track.as_mut() else { return };
         t.key = Some(key);
         out.push(Cmd::Start {
             key,
@@ -867,7 +867,7 @@ impl Mixer {
         let mut playing: Vec<&Voice> = self.voices.values().filter(|v| v.key.is_some() && (!placed || v.place.is_some())).collect();
         playing.sort_by_key(|v| v.key);
         for v in playing {
-            let key = v.key.expect("filtered");
+            let Some(key) = v.key else { continue };
             let (gain, pan) = self.mix(v.volume, v.pan, v.place.as_ref());
             out.push(Cmd::Set { key, gain, pitch: v.pitch, pan, fade, at: None });
         }
@@ -912,7 +912,7 @@ impl Mixer {
             let mut ids: Vec<String> = self.voices.keys().cloned().collect();
             ids.sort();
             for id in ids {
-                let v = self.voices.get_mut(&id).expect("listed");
+                let Some(v) = self.voices.get_mut(&id) else { continue };
                 let Some(key) = v.key.take() else { continue };
                 out.push(Cmd::Stop { key, fade: 0.0, at: None });
                 if !v.looping {
@@ -948,14 +948,9 @@ impl Mixer {
     /// The sound under `key` loaded while audio could not play: a loop or
     /// the music waits to start again, any other voice is dropped.
     pub fn unstarted(&mut self, key: u32) {
-        let id = self.voices.iter().find(|(_, v)| v.key == Some(key)).map(|(k, _)| k.clone());
-        if let Some(id) = id {
-            let v = self.voices.get_mut(&id).expect("found");
-            if v.looping {
-                v.key = None;
-            } else {
-                self.voices.remove(&id);
-            }
+        self.voices.retain(|_, v| v.key != Some(key) || v.looping);
+        for v in self.voices.values_mut().filter(|v| v.key == Some(key)) {
+            v.key = None;
         }
         if let Some(t) = self.track.as_mut().filter(|t| t.key == Some(key)) {
             t.key = None;

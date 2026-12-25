@@ -32,8 +32,8 @@ pub fn alpha_rows(bytes: &[u8], shown: &str) -> Result<serde_json::Value, LoadEr
         return Err(LoadError(format!("read {shown}: {w}x{h} is too big to read as alpha (at most {MAX_ALPHA_PIXELS} pixels)")));
     }
     let Png(img) = crate::load::load::<Png>(bytes).map_err(|e| LoadError(format!("read {shown}: {}", e.0)))?;
-    const HEX: &[u8; 16] = b"0123456789abcdef";
-    let rows: Vec<serde_json::Value> = img.rows().map(|r| serde_json::Value::String(r.map(|p| HEX[usize::from(p[3] >> 4)] as char).collect())).collect();
+    let hex = |alpha: u8| char::from_digit(u32::from(alpha >> 4), 16).unwrap_or('0');
+    let rows: Vec<serde_json::Value> = img.rows().map(|r| serde_json::Value::String(r.map(|p| hex(p.0[3])).collect())).collect();
     Ok(serde_json::json!({ "data": { "size": [img.width(), img.height()], "alpha": rows } }))
 }
 
@@ -190,18 +190,20 @@ fn opus_track(tracks: &[matroska_demuxer::TrackEntry]) -> Result<OpusTrack, Load
     // OpusHead (RFC 7845 5.1): "OpusHead", version, channels, pre-skip
     // (LE u16), rate (LE u32), output gain (LE i16, Q7.8 dB), mapping family.
     let head = track.codec_private().unwrap_or_default();
-    if head.len() < 19 || &head[..8] != b"OpusHead" || head[8] >> 4 != 0 {
+    let Some(&[_, channels, skip0, skip1, _, _, _, _, gain0, gain1, mapping]) =
+        head.strip_prefix(b"OpusHead").and_then(|h| h.first_chunk::<11>()).filter(|h| h[0] >> 4 == 0)
+    else {
         return Err(LoadError("the Opus track has no OpusHead this engine reads".into()));
+    };
+    let channels = u16::from(channels);
+    if !(1..=2).contains(&channels) || mapping != 0 {
+        return Err(LoadError(format!("only mono or stereo Opus is played, not {channels} channels (mapping {mapping})")));
     }
-    let channels = u16::from(head[9]);
-    if !(1..=2).contains(&channels) || head[18] != 0 {
-        return Err(LoadError(format!("only mono or stereo Opus is played, not {channels} channels (mapping {})", head[18])));
-    }
-    let q = i16::from_le_bytes([head[16], head[17]]);
+    let q = i16::from_le_bytes([gain0, gain1]);
     Ok(OpusTrack {
         number: track.track_number().get(),
         channels,
-        pre_skip: u64::from(u16::from_le_bytes([head[10], head[11]])),
+        pre_skip: u64::from(u16::from_le_bytes([skip0, skip1])),
         gain: 10f32.powf(f32::from(q) / 5120.0),
     })
 }
@@ -443,7 +445,9 @@ mod video {
         }
         packets.sort_by(|a, b| a.time.total_cmp(&b.time));
         // Decoding has to start somewhere.
-        packets[0].key = true;
+        if let Some(first) = packets.first_mut() {
+            first.key = true;
+        }
         let last = packets.last().map_or(0.0, |p| p.time + frame_secs.unwrap_or(0.0));
         let length = duration.filter(|d| d.is_finite()).unwrap_or(0.0).max(last);
         Ok(Video { width: size.0 as u32, height: size.1 as u32, length, packets, sound })
@@ -480,7 +484,7 @@ mod video {
             let mut s = MaybeUninit::<Dav1dSettings>::uninit();
             // SAFETY: dav1d_default_settings writes every field of `s`.
             let mut s = unsafe {
-                dav1d::dav1d_default_settings(NonNull::new(s.as_mut_ptr()).expect("a stack pointer"));
+                dav1d::dav1d_default_settings(NonNull::from(&mut s).cast());
                 s.assume_init()
             };
             s.n_threads = threads.min(64) as i32;
@@ -537,8 +541,10 @@ mod video {
 
         /// Forget everything sent so far, to start again at a keyframe (a seek).
         pub fn flush(&mut self) {
-            // SAFETY: the context is open.
-            unsafe { dav1d::dav1d_flush(self.ctx.expect("an open decoder")) };
+            if let Some(ctx) = self.ctx {
+                // SAFETY: the context is open.
+                unsafe { dav1d::dav1d_flush(ctx) };
+            }
         }
 
         /// Every picture that is ready.
@@ -615,7 +621,7 @@ mod video {
         let wide = pic.p.bpc > 8;
         let (ystride, cstride) = (pic.stride[0], pic.stride[1]);
         let sample = |plane: usize, stride: isize, x: usize, y: usize| -> i32 {
-            let Some(base) = pic.data[plane] else { return 128 };
+            let Some(base) = pic.data.get(plane).copied().flatten() else { return 128 };
             // SAFETY: (x, y) is inside the plane, whose rows are `stride` bytes apart.
             unsafe {
                 if wide {
@@ -627,15 +633,12 @@ mod video {
             }
         };
         let clamp = |v: i32| ((v + 32768) >> 16).clamp(0, 255) as u8;
-        for y in 0..h {
-            let row = &mut out[y * w * 4..(y + 1) * w * 4];
-            for x in 0..w {
+        // At least 1: `chunks_exact_mut` takes no 0, and a picture without width has no pixels.
+        for (y, row) in out.chunks_exact_mut((w * 4).max(1)).enumerate() {
+            for (x, px) in row.as_chunks_mut::<4>().0.iter_mut().enumerate() {
                 let l = (sample(0, ystride, x, y) - yoff) * yk;
                 let (u, v) = if gray { (0, 0) } else { (sample(1, cstride, x >> sx, y >> sy) - 128, sample(2, cstride, x >> sx, y >> sy) - 128) };
-                let px = &mut row[x * 4..x * 4 + 3];
-                px[0] = clamp(l + rv * v);
-                px[1] = clamp(l + gu * u + gv * v);
-                px[2] = clamp(l + bu * u);
+                *px = [clamp(l + rv * v), clamp(l + gu * u + gv * v), clamp(l + bu * u), 255];
             }
         }
         Picture { packet, width: w as u32, height: h as u32, rgba: out }
