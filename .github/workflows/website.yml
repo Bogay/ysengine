@@ -3,6 +3,7 @@
 #
 # It builds gay-server, the browser REPL (web/build-artifact.sh --site) and the
 # example games, apps and shaders of Bogay/gay-engine-examples (its tools/gallery.ys --site),
+# makes the API reference under /doc/ (scripts/website-api.sh, the functions of the engine above),
 # then exports the site to website/dist/site
 # (static files only; exporting fails on a broken link) with the docs search's wasm
 # module at /search/ (scripts/build-web.sh search), which draws /examples/ and
@@ -258,6 +259,18 @@ jobs:
         run: |
           cargo build --release --locked -p gay-engine
           scripts/build-web.sh
+
+      # The API reference (/doc/): the functions of that engine, on pages this
+      # checkout's scripts make. It needs a gay program, so a run without the REPL
+      # and the galleries leaves the page's note.
+      - name: Build the API reference
+        if: inputs.repl || inputs.galleries
+        run: |
+          if [ ! -x "$ENGINE/target/release/gay" ]; then
+            sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev
+            cargo build --release --locked -p gay-engine
+          fi
+          scripts/website-api.sh "$ENGINE/target/release/gay" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # The examples repo (public) uses SHA-256 object names; plain git handles that.
       - name: Clone gay-engine-examples

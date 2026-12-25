@@ -41,7 +41,7 @@ const index = JSON.parse(readFileSync(indexFile, 'utf8'));
 assert.ok(index.length > 300, `only ${index.length} entries`);
 for (const e of index) {
   for (const k of ['p', 'h', 'u', 'b']) assert.equal(typeof e[k], 'string', `${JSON.stringify(e)}: ${k}`);
-  assert.ok(e.u.startsWith('/docs/'), e.u);
+  assert.ok(e.u.startsWith('/docs/') || e.u.startsWith('/doc/'), e.u);
 }
 const search = runtime(index);
 const heads = (q, n = 3) => search(q).slice(0, n).map((r) => index[r.i].h);

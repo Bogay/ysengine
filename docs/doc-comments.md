@@ -103,6 +103,19 @@ defn anim-play(player name):
 - **Internal names.** Definitions named with `-impl-` (the prelude's
   convention) and `defn-` functions are left out unless you pass `--private`.
 
+## On the website
+
+The project's website shows the same reference under
+[API](https://gay-engine-website.bogay.workers.dev/doc/), in its own look and with its own search,
+which finds functions and docs together. The guides stay under Docs, and the two link to each
+other. A plugin of one module is one page there. `scripts/website-api.sh` makes the pages:
+
+```bash
+cargo build --release
+scripts/website-api.sh                 # writes website/content/api/
+target/release/gay-server dev website  # /doc/ shows it
+```
+
 ## Making the pages another way
 
 `gay doc` reads in Rust and writes in YS. The Rust half

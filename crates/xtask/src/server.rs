@@ -33,6 +33,11 @@ pub fn apps(log: &mut Log) -> bool {
         log.line(&format!("== {}", app.display()));
         ok &= log.run(cmd(&["target/release/gay-server", "test"]).arg(app).arg("--db"));
     }
+    // Its API reference (/doc/) comes from `gay doc`; without the engine built, the page says so.
+    if Path::new("target/release/gay").exists() {
+        log.line("== website: API reference");
+        ok &= log.run_quiet(&mut cmd(&["scripts/website-api.sh"]));
+    }
     log.line("== website: export");
     ok &= log.run_quiet(&mut cmd(&["target/release/gay-server", "export", "website", "--out", "out/website", "--strict-anchors"]));
     if has("node") {
