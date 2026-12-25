@@ -3175,6 +3175,7 @@ export class Game {
       const wait = () => Math.max(0, (rate > 0 && !this.paused ? (1 / rate - acc) * 1000 : period) - (performance.now() - now));
       const drew = await this.pace.draw(wait());
       await new Promise((r) => setTimeout(r, wait()));
+      if (rate > 0 && !this.paused) await this.pace.settle(now + (1 / rate - acc) * 1000, period);
       if (drew || rate === 0 || this.paused) {
         this.stats.fps = 1000 / (performance.now() - last);
         if (drew && rate > 0) this.stats.frames?.frame(performance.now() - last);
