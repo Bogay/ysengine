@@ -388,10 +388,13 @@ impl Finder<'_> {
                 {
                     self.mouse_locals.push(name.to_string());
                 }
-                if let [Value::Sym(name), x] = pair
-                    && self.input_float(x)
-                {
-                    self.float_locals.push(name.to_string());
+                if let [Value::Sym(name), x] = pair {
+                    let float = self.input_float(x);
+                    // A name bound again (`dx =: int(dx)`) is what it is now.
+                    self.float_locals.retain(|m| m != &**name);
+                    if float {
+                        self.float_locals.push(name.to_string());
+                    }
                 }
             }
         }
@@ -543,6 +546,7 @@ mod tests {
             "x =: s.player.x == 0",
             "x =: int(in.mouse.x) == 0",
             "x =: in.mouse.dx > 0",
+            "defn f(in):\n  dx =: in.mouse.dx\n  dx =: int(dx)\n  =>: dx != 0",
         ] {
             assert_eq!(rules(ok), Vec::<&str>::new(), "{ok}");
         }
