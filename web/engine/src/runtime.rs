@@ -30,18 +30,19 @@ fn clock() -> f64 {
     date_now()
 }
 
-/// Counts the wasm memory in use, for the memory limit (`gay_ys::mem`): a
-/// runaway allocation stops the game instead of crashing the tab.
 #[global_allocator]
-static GLOBAL: gay_ys::mem::Counting<Talc> = gay_ys::mem::Counting(Talc(talc::wasm::new_wasm_dynamic_allocator()));
+static GLOBAL: Called = Called(gay_ys::mem::Counting(talc::wasm::new_wasm_dynamic_allocator()));
 
-/// The page's allocator, talc: much faster than Rust's default wasm one
-/// (dlmalloc). Called, not inlined at every allocation, which would add
-/// about 1.3 MB to the module.
-struct Talc(talc::wasm::WasmDynamicTalc);
+/// The page's allocator: talc, much faster than Rust's default wasm one
+/// (dlmalloc), with a count of the wasm memory in use for the memory limit
+/// (`gay_ys::mem`): a runaway allocation stops the game instead of crashing
+/// the tab. Called, not inlined at every allocation: this has to be the outermost
+/// layer, because since LLVM 23 (Rust 1.99) `__rust_dealloc` itself is inlined
+/// with all that it inlines, which made the module 3.4 MB bigger.
+struct Called(gay_ys::mem::Counting<talc::wasm::WasmDynamicTalc>);
 
-// SAFETY: every call goes to talc unchanged.
-unsafe impl std::alloc::GlobalAlloc for Talc {
+// SAFETY: every call goes to the counted talc unchanged.
+unsafe impl std::alloc::GlobalAlloc for Called {
     #[inline(never)]
     unsafe fn alloc(&self, layout: std::alloc::Layout) -> *mut u8 {
         unsafe { self.0.alloc(layout) }
