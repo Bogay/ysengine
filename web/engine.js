@@ -408,7 +408,7 @@ export class Game {
     this.canvas = canvas;
     this.gameUrl = gameUrl;
     /** @type {ReturnType<typeof shippedFiles> | null} files.json's files, once asked for */
-    this.shipped = null;
+    this.shipped = /** @type {ReturnType<typeof shippedFiles> | null} */ (null);
     this.srcUrl = srcUrl;
     this.log = keepLog(this, log);
     this.name = name;
@@ -3471,8 +3471,9 @@ export class Game {
       }
       // A web export lists the game's files, so one it doesn't have (a mesh
       // name's .glb and .gltf, tried before its .obj) is missing without a request.
+      // A hosted game package has every file it has in the page already.
       const unlisted = own && !this.fileUrls?.has(`assets/${file}`)
-        ? this.shippedFiles().then((all) => Object.keys(all).length > 0 && !(`assets/${file}` in all)) : Promise.resolve(false);
+        ? this.shippedFiles().then((all) => Object.keys(all).length > 0 && !(`assets/${file}` in all)) : Promise.resolve(this.hosts.lacks(file));
       Promise.all([written, unlisted])
         .then(async ([mine, gone]) => {
           if (mine) return mine;

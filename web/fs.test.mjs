@@ -330,10 +330,10 @@ check('shipped missing', /gone\.txt: 404/.test(a.g.error), true);
 // none at all where the folder has no files.json (web/engine.js asks it which
 // assets the export has before it fetches one).
 served['http://x/game/files.json'] = new TextEncoder().encode(JSON.stringify([['assets/a b.obj', 7], ['../x', 1], ['main.ys', 2]]));
-const list = await shippedFiles(new URL('http://x/game/'));
+const list = await shippedFiles({ gameUrl: new URL("http://x/game/") });
 check('shipped names', Object.keys(list), ['assets/a b.obj', 'main.ys']);
 check('shipped url and size', [String(list['assets/a b.obj'].url), list['assets/a b.obj'].size], ['http://x/game/assets/a%20b.obj', 7]);
-check('no files.json', await shippedFiles(new URL('http://x/other/')), {});
+check('no files.json', await shippedFiles({ gameUrl: new URL("http://x/other/") }), {});
 
 // save-as, offer and open-file (crates/gay-core/src/dialogs.rs on the desktop), with a fake page.
 {
