@@ -179,7 +179,7 @@ defn queue-up(ctx kind cmd):
         else: unfit(ctx.env kind pull)
     why =: if((why || (kind == 'try')) why review-missing(ctx ctx.pr))
     when why: answer(ctx str('Not queued, as ' why '.'))
-    q =: ask(sql("INSERT INTO queue (pr, kind, head, who, priority, added) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (pr, kind) DO UPDATE SET state = CASE WHEN head = excluded.head AND state <> 'left' THEN state ELSE 'waiting' END, head = excluded.head, who = excluded.who, priority = CASE WHEN ? THEN excluded.priority ELSE priority END, tries = 0, note = NULL" ctx.pr kind head ctx.who (get(cmd 'priority') || 0) ctx.now if(get(cmd 'priority') 1 0)))
+    q =: ask(sql("INSERT INTO queue (pr, kind, head, title, who, priority, added) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (pr, kind) DO UPDATE SET state = CASE WHEN head = excluded.head AND state <> 'left' THEN state ELSE 'waiting' END, started = CASE WHEN head = excluded.head AND state <> 'left' THEN started END, ci = CASE WHEN head = excluded.head AND state <> 'left' THEN ci END, head = excluded.head, title = excluded.title, who = excluded.who, priority = CASE WHEN ? THEN excluded.priority ELSE priority END, tries = 0, note = NULL" ctx.pr kind head get(pull 'title') ctx.who (get(cmd 'priority') || 0) ctx.now if(get(cmd 'priority') 1 0)))
     when-not q.ok: answer(ctx 'My queue failed. Please try again.')
     n =: ask(sql("SELECT COUNT(*) AS n FROM queue AS q, queue AS me WHERE me.pr = ? AND me.kind = 'merge' AND q.kind = 'merge' AND q.id <> me.id AND (q.state <> 'waiting' OR q.priority > me.priority OR (q.priority = me.priority AND q.id < me.id))" ctx.pr))
     ahead =: get(first(n.rows) 'n' 0)
@@ -329,6 +329,7 @@ defn step(ctx row):
   asks:
     r =: ask(github(ctx 'get' str('/pulls/' get(row 'pr'))))
     pull =: r.body
+    _ =: if((r.ok && (get(pull 'title') != get(row 'title'))) ask(keep(row 'title' get(pull 'title'))) nil)
     why =: when(r.ok if((get-in(pull ['head' 'sha']) != get(row 'head')) PUSHED unfit(ctx.env get(row 'kind') pull)))
     cond:
       not(r.ok): github-failed(ctx row 'reading the pull request' r)
@@ -339,6 +340,10 @@ defn step(ctx row):
       get(row 'state') != 'waiting': watch(ctx row)
       try?(row): start-test(ctx row)
       else: start-reviewed(ctx row)
+
+# Keep something about a queued pull request for the page: its title or ci.
+defn keep(row column value):
+  sql: str('UPDATE queue SET ' column ' = ? WHERE id = ? AND head = ?') value get(row 'id') get(row 'head')
 
 # The review may have been dismissed since the r+.
 defn start-reviewed(ctx row):
@@ -381,7 +386,7 @@ defn start-ci(ctx row base tree):
 defn testing(ctx row base sha):
   said =: not-yet(str(number-of(row) ' is being tested'))
   asks:
-    r =: ask(sql("UPDATE queue SET state = 'testing', base = ?, test_sha = ?, started = ?, tries = 0, note = NULL WHERE id = ? AND head = ? AND state <> 'left'" base sha ctx.now get(row 'id') get(row 'head')))
+    r =: ask(sql("UPDATE queue SET state = 'testing', base = ?, test_sha = ?, started = ?, ci = NULL, tries = 0, note = NULL WHERE id = ? AND head = ? AND state <> 'left'" base sha ctx.now get(row 'id') get(row 'head')))
     # Taken back while the branch was made: nobody else deletes it.
     _ =: if((get(r 'changes' 0) > 0) nil ask(delete-branch(ctx test-branch(row))))
     =>: said
@@ -405,6 +410,8 @@ defn watch(ctx row):
     checks =: if((r.ok && not(moved)) map-asks(names \(check-of(ctx row _))) [])
     lost =: first(filter(\(not(get(_ 'ok'))) checks))
     red =: first(filter(\(get(_ 'result') == 'red') checks))
+    url =: get(red 'url') || some(\(get(_ 'url')) checks)
+    _ =: if((url && (url != get(row 'ci'))) ask(keep(row 'ci' url)) nil)
     minutes =: (ctx.now - get(row 'started')) / 60000
     limit =: parse-long(setting(ctx.env 'TEST_MINUTES' '90')) || 90
     cond:
@@ -416,14 +423,15 @@ defn watch(ctx row):
       minutes > limit: drop-pull(ctx row str('its checks took more than ' limit ' minutes'))
       else: not-yet(str(number-of(row) ' waits for its checks'))
 
-# One required check on the test commit: green, red or waiting.
+# One required check on the test commit: green, red or waiting, and where to
+# read about it.
 defn check-of(ctx row name):
   asks:
     r =: ask(github(ctx 'get' str('/commits/' get(row 'test_sha') '/check-runs?check_name=' url-encode(name))))
     runs =: get(r.body 'check_runs')
     bad =: first(filter(red-run? runs))
     result =: if(bad 'red' if((some?(seq(runs)) && every?(green-run? runs)) 'green' 'waiting'))
-    =>: hash-map('ok' r.ok 'answer' r 'name' name 'result' result 'url' get(bad 'html_url'))
+    =>: hash-map('ok' r.ok 'answer' r 'name' name 'result' result 'url' get((bad || first(runs)) 'html_url'))
 
 # As GitHub counts a required check.
 defn green-run?(run):
@@ -461,7 +469,7 @@ defn finish(ctx row result why):
   id =: get(row 'id')
   head =: get(row 'head')
   asks:
-    r =: ask(sql-batch(vector(vector('INSERT INTO done (pr, kind, head, who, priority, result, reason, at) SELECT pr, kind, head, who, priority, ?, ?, ? FROM queue WHERE id = ? AND head = ?' result why ctx.now id head) vector('DELETE FROM queue WHERE id = ? AND head = ?' id head))))
+    r =: ask(sql-batch(vector(vector('INSERT INTO done (pr, kind, head, title, who, priority, ci, started, result, reason, at) SELECT pr, kind, head, title, who, priority, ci, started, ?, ?, ? FROM queue WHERE id = ? AND head = ?' result why ctx.now id head) vector('DELETE FROM queue WHERE id = ? AND head = ?' id head))))
     _ =: if((get(row 'state') != 'waiting') ask(delete-branch(ctx test-branch(row))) nil)
     =>: merge(finished(str(number-of(row) ' ' result)) hash-map('mine' (get(second(get(r 'results')) 'changes' 0) > 0)))
 
@@ -528,17 +536,69 @@ defn trade(url token):
 
 # ---- the page
 
+# Anyone may read it, so it only shows, and only what the runs kept: a visit
+# asks GitHub nothing. What people wrote (titles, names) goes in as text and
+# attributes, which html-string escapes.
 defn page(req):
   asks:
     q =: ask(sql("SELECT * FROM queue ORDER BY kind, state = 'waiting', priority DESC, id"))
     d =: ask(sql('SELECT * FROM done ORDER BY id DESC LIMIT 20'))
-    =>: html(html-string(page-tree(req.env get(q 'rows') get(d 'rows'))))
+    =>: html(str('<!doctype html>' html-string(page-tree(req.env req.now get(q 'rows') get(d 'rows')))))
 
-STYLE =: 'body{font:16px/1.5 system-ui;max-width:44rem;margin:2rem auto;padding:0 1rem}li{margin:.4rem 0}small{opacity:.7}:root{color-scheme:light dark}'
+# Seconds between the page's own reloads. The queue moves once a minute.
+REFRESH =: 30
 
-defn page-tree(env queue done):
-  link =: \(hash-map(str('a(href="https://github.com/' setting(env 'GITHUB_REPO' '') '/pull/' get(_ 'pr') '")') number-of(_)))
-  level =: \(when((get(_ 'priority') > 0) str(' p=' get(_ 'priority'))))
-  waiting =: \(hash-map('li' vector(link(_) str(' ' get(_ 'state') level(_)) hash-map('small' str(' by ' get(_ 'who') ' ' get(_ 'note'))))))
-  gone =: \(hash-map('li' vector(link(_) str(' ' get(_ 'result')) hash-map('small' str(' ' get(_ 'reason'))))))
-  =>: vector(hash-map('title' 'GAYtekeeper') hash-map('style' STYLE) hash-map('h1' 'GAYtekeeper') hash-map('h2' 'In the queue') if(empty?(queue) hash-map('p' 'Nothing is waiting.') hash-map('ol' mapv(waiting queue))) hash-map('h2' 'Done') hash-map('ul' mapv(gone done)))
+STYLE =: 'body{font:16px/1.5 system-ui;max-width:48rem;margin:2rem auto;padding:0 1rem}h2{font-size:1.1rem;margin:2rem 0 .5rem}ul{list-style:none;margin:0;padding:0}li{padding:.7rem 0;border-top:1px solid #8884;overflow-wrap:anywhere}a{color:inherit}b{font-weight:600}small{display:block;opacity:.75}i{font-style:normal;font-size:.85rem;padding:.1rem .5rem;margin-right:.5rem;border-radius:1rem;background:#8883}.testing,.merging{background:#d9a30055}.merged,.passed{background:#2da44e55}.dropped,.failed{background:#e5534b55}:root{color-scheme:light dark}'
+
+defn page-tree(env now queue done):
+  waits =: mapv(\(queue-item(env now _)) queue)
+  gone =: mapv(\(done-item(env now _)) done)
+  =>:
+    vector:
+      hash-map('title' 'GAYtekeeper')
+      hash-map(str('meta(http-equiv=refresh content=' REFRESH ')') nil)
+      hash-map('meta(name=viewport content="width=device-width")' nil)
+      hash-map('style' STYLE)
+      hash-map('h1' 'GAYtekeeper')
+      hash-map('h2' 'In the queue')
+      if(empty?(waits) hash-map('p' 'Nothing is waiting.') hash-map('ul' waits))
+      hash-map('h2' 'Done')
+      if(empty?(gone) hash-map('p' 'Nothing yet.') hash-map('ul' gone))
+
+defn queue-item(env now row):
+  state =: get(row 'state')
+  busy =: (state == 'testing') || (state == 'merging')
+  time =: if(busy str(' for ' span((now - get(row 'started')))))
+  ci =: when(busy (get(row 'ci') || str(repo-url(env) '/commit/' get(row 'test_sha'))))
+  level =: when((get(row 'priority') > 0) str(', p=' get(row 'priority')))
+  item: env row state time ci 'CI' vector(str('by ' get(row 'who') level) get(row 'note'))
+
+defn done-item(env now row):
+  result =: get(row 'result')
+  shown =: if((try?(row) && (result == 'dropped')) 'failed' result)
+  took =: when(get(row 'started') str('tested for ' span((get(row 'at') - get(row 'started')))))
+  why =: clojure::string/replace(str(get(row 'reason')) str(', see ' get(row 'ci')) '')
+  ago =: str(span((now - get(row 'at'))) ' ago')
+  item: env row shown nil get(row 'ci') if((result == 'dropped') 'log' 'CI') vector(why ago str('by ' get(row 'who')) took)
+
+# One pull request: its state, number and title, then the facts there are.
+defn item(env row state time ci ci-name facts):
+  words =: clojure::string/join(' · ' remove(\(empty?(str(_))) facts))
+  more =: vector(clojure::string/replace(words '`' '"') when(ci ' · ') when(ci link(ci ci-name)))
+  =>: hash-map('li' vector(hash-map(str('i.' state) str(state time)) link(str(repo-url(env) '/pull/' get(row 'pr')) number-of(row)) ' ' hash-map('b' get(row 'title')) hash-map('small' more)))
+
+defn repo-url(env): str('https://github.com/' setting(env 'GITHUB_REPO' ''))
+
+# A link, or only its words when the address isn't one of a web page.
+defn link(url words):
+  =>: if(clojure::string/starts-with?(str(url) 'https://') hash-map('a' vector(hash-map('&' hash-map('href' url)) words)) words)
+
+# A time in words: "under a minute", "12 min", "3 h 5 min", "4 days".
+defn span(ms):
+  minutes =: quot(max(0 ms) 60000)
+  hours =: quot(minutes 60)
+  cond:
+    minutes < 1: 'under a minute'
+    hours < 1: str(minutes ' min')
+    hours < 48: str(hours ' h ' rem(minutes 60) ' min')
+    else: str(quot(hours 24) ' days')

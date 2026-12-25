@@ -60,7 +60,7 @@ class GitHub {
   open(n, files) {
     const from = this.refs.main;
     const sha = this.commit({ ...this.files(from), ...files }, [from]);
-    this.pulls[n] = { number: n, state: 'open', merged: false, draft: false, review: null, head: { sha }, base: { ref: 'main' }, from };
+    this.pulls[n] = { number: n, title: `Change ${n}`, state: 'open', merged: false, draft: false, review: null, head: { sha }, base: { ref: 'main' }, from };
     return this.pulls[n];
   }
 
@@ -214,7 +214,8 @@ const tick = async (base) => {
   if (runs() === before) check('a run says how it went', 'nothing in 5 s', 'a line');
 };
 
-const text = async (base) => (await (await fetch(base)).text()).replace(/<style>.*?<\/style>/s, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+const html = async (base) => (await fetch(base)).text();
+const text = async (base) => (await html(base)).replace(/<style>.*?<\/style>/s, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
 async function checks(base, where) {
   hub = new GitHub();
@@ -252,10 +253,17 @@ async function checks(base, where) {
   await tick(base);
   ok('one test branch, no scratch left', hub.branches(), ['main', 'mq/pr-1']);
   ok('the test commit is the squash on main', [hub.commits[hub.refs['mq/pr-1']].parents, hub.files('mq/pr-1')], [[hub.refs.main], { 'a.txt': '1', 'b.txt': 'one' }]);
-  ok('the page', await text(base), 'GAYtekeeper GAYtekeeper In the queue #1 testing by bo #2 waiting by ann Done');
+  ok('the page', await text(base), 'GAYtekeeper GAYtekeeper In the queue testing for under a minute #1 Change 1 by bo · CI waiting #2 Change 2 by ann Done Nothing yet.');
+  ok('CI is the test commit until its check is there', (await html(base)).includes(`href="https://github.com/${REPO}/commit/${hub.refs['mq/pr-1']}"`), true);
   await tick(base);
   hub.ci(1, null);
+  one.title = '<img src=x onerror=alert(1)> & "one"';
   await tick(base);
+  const shown = await html(base);
+  ok('then the check, and a new title, as text', [shown.includes('href="https://ci.example/check"'), shown.includes('&lt;img src=x onerror=alert(1)&gt; &amp; &quot;one&quot;'), shown.includes('<img')], [true, true, false]);
+  const asked = hub.log.length;
+  await html(base);
+  ok('a visit asks GitHub nothing', hub.log.length, asked);
   ok('it waits for CI', [one.state, hub.branches()], ['open', ['main', 'mq/pr-1']]);
   const testing = hub.refs['mq/pr-1'];
   await say(base, 1, 'gaytekeeper r+');
@@ -292,6 +300,7 @@ async function checks(base, where) {
   hub.ci(3, 'failure');
   await tick(base);
   ok('red: dropped with a comment', [hub.pulls[3].merged, last()], [false, `**GAYtekeeper:** I took this out of the queue at ${short(3)}, as the check \`check\` failed, see https://ci.example/check. \`gaytekeeper retry\` tests it again.`]);
+  ok('the page says why, with the log', /dropped #3 Change 3 the check &quot;check&quot; failed · under a minute ago · by ann · tested for under a minute · log/.test(await text(base)), true);
   ok('the higher priority is up', hub.branches(), ['main', 'mq/pr-4']);
   hub.ci(4, 'success');
   await tick(base);
@@ -308,7 +317,7 @@ async function checks(base, where) {
   ok('retry is not for eve', await say(base, 6, 'gaytekeeper retry', { who: 'eve' }), 'confused');
   ok('retry', await say(base, 6, 'gaytekeeper retry'), `Approved ${short(6)} by ann, with 0 ahead of it in the queue.`);
   ok('retry twice', await say(base, 6, 'gaytekeeper retry'), 'It is in the queue already.');
-  ok('it keeps its priority', /#6 waiting p=3/.test(await text(base)), true);
+  ok('it keeps its priority', /waiting #6 Change 6 by ann, p=3/.test(await text(base)), true);
   await tick(base);
   hub.ci(6, 'failure');
   await tick(base);
@@ -350,7 +359,7 @@ async function checks(base, where) {
   ok('r+ after r-', hub.branches(), ['main', 'mq/pr-7']);
   await hook(base, { action: 'closed', pull_request: Object.assign(hub.pulls[7], { state: 'closed' }) });
   await tick(base);
-  ok('closed: it left', [hub.branches(), /#7 left/.test(await text(base))], [['main'], true]);
+  ok('closed: it left', [hub.branches(), /left #7/.test(await text(base))], [['main'], true]);
 
   // r- while a run is at it: before CI has its branch, and as GitHub merges it.
   hub.open(12, { 'l.txt': 'twelve' });
@@ -416,7 +425,7 @@ async function checks(base, where) {
   ok('a command GitHub does not vouch for', await say(base, 9, 'gaytekeeper r-'), '502 GitHub did not say who may write here');
   await tick(base);
   await tick(base);
-  ok('GitHub is down', /#9 waiting by ann reading the pull request failed \(502, Server Error\)/.test(await text(base)), true);
+  ok('GitHub is down', /waiting #9 Change 9 by ann · reading the pull request failed \(502, Server Error\)/.test(await text(base)), true);
   hub.down = false;
   await tick(base);
   hub.ci(9, 'success');
@@ -435,7 +444,7 @@ async function checks(base, where) {
   await Promise.all([tick(base), tick(base)]);
   await tick(base);
   ok('merged once', [hub.pulls[9].merged, hub.log.filter((l) => l === 'PUT /pulls/9/merge').length], [true, 4]);
-  ok('the page has what became of them', /Done #9 merged #9 dropped GitHub refused .* try of #10 left/.test(await text(base)), true);
+  ok('the page has what became of them', /Done merged #9 .* dropped #9 Change 9 GitHub refused .* left try of #10/.test(await text(base)), true);
   ok('no comment of its own is a command', hub.comments.every(([, t]) => t.startsWith('**GAYtekeeper:** ') && !t.includes('\n')), true);
 }
 
