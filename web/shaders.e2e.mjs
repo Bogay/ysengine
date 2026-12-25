@@ -60,14 +60,19 @@ try {
     return a && `${a.info.vendor} ${a.info.architecture}`;
   });
   if (!adapter) throw new Error('Chromium has no WebGPU adapter');
+  // A module may ask the browser to take an image read inside a branch
+  // (`diagnostic(off, derivative_uniformity);`), so that the game draws all the same. The
+  // mistake is still one, so here the browser is always strict.
+  const strict = (code) => code.replace(/diagnostic\s*\(\s*(off|info|warning)\s*,\s*derivative_uniformity\s*\)\s*;/g, '');
   /** The errors of one module: [{line, message}]. */
   const compile = (code) => page.evaluate(async (code) => {
     const { messages } = await window.device.createShaderModule({ code }).getCompilationInfo();
     return messages.filter((m) => m.type === 'error').map((m) => ({ line: m.lineNum, message: m.message }));
-  }, code);
+  }, strict(code));
 
   // The browser must refuse the very thing this test is for, or a pass says nothing.
-  const branchy = `@group(0) @binding(0) var t: texture_2d<f32>; @group(0) @binding(1) var s: sampler;
+  const branchy = `diagnostic(off, derivative_uniformity);
+    @group(0) @binding(0) var t: texture_2d<f32>; @group(0) @binding(1) var s: sampler;
     @fragment fn fs(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {
       if (uv.x > 0.5) { return textureSample(t, s, uv); } return vec4<f32>(0.0); }`;
   if (!(await compile(branchy)).length) fail('self-test', 'Chromium took an image read inside a branch');
