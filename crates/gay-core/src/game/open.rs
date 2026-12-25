@@ -154,7 +154,7 @@ impl Game {
             rate_override: None,
             config_rate: 60,
             init_games: Vec::new(),
-            init_volume: Vec::new(),
+            init_late: Vec::new(),
             init_wake: Vec::new(),
             init_page: Vec::new(),
             starts: 0,

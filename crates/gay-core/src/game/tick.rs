@@ -105,15 +105,13 @@ impl Game {
     /// init's answer: keep the effects it may have.
     pub(super) fn finish_start(&mut self, r: Result<Value, YsError>) {
         match self.take_step(r, "init") {
-            // Only save, physics, fs, pick, game, locale, volume, content-scale,
-            // font-fallback, mesh, sound-make, video, update-again and wake-in effects are honoured from init (the web build applies all of
-            // them; saves and physics must match so both keep the same slots
-            // and the same world). fs requests are answered in the first
-            // update's input, and volume, content-scale, font-fallback, mesh and sound-make effects come
-            // out with the first update's effects (a game sets the player's
-            // saved levels and zoom, and makes its meshes and sounds, in init).
-            // Picks wait for the first update's input, as update's wait for
-            // the next one.
+            // Every effect is honoured from init as from update. What the core
+            // answers or keeps itself (fs, saves, physics, the locale, the
+            // tick rate) is taken at once, a hosted game's, a wake-up's and
+            // a page's own wait where the window or the page asks for them,
+            // and the rest come out with the first update's effects. Picks
+            // wait for the first update's input, as update's wait for the
+            // next one.
             Ok(fx) => {
                 let (picks, fx): (Vec<Value>, Vec<Value>) = fx.into_iter().partition(crate::draw::is_pick);
                 self.picks = picks;
@@ -125,12 +123,23 @@ impl Game {
                 let fx = self.take_notify(fx);
                 let fx = self.take_secrets(fx);
                 let fx = self.apply_saves(fx);
+                let fx = self.apply_tick_rate(fx);
                 let fx = self.apply_locale(fx);
                 self.apply_physics(&fx);
-                self.init_page = if self.platform.page() { fx.iter().filter(|e| crate::plugin_sources::is_effect(e) || crate::videos::is_effect(e) || crate::notify::is_effect(e)).cloned().collect() } else { Vec::new() };
-                self.init_volume = fx.iter().filter(|e| crate::audio_rules::is_volume_effect(e) || crate::audio_rules::is_bus_effect(e) || crate::audio_rules::is_listener_effect(e) || e.get("content-scale").is_some() || e.get("font-fallback").is_some() || e.get("mesh-make").is_some() || e.get("mesh-free").is_some() || e.get("sound-make").is_some()).cloned().collect();
-                self.init_wake = fx.iter().filter(|e| e.get("update-again").is_some() || e.get("wake-in").is_some()).cloned().collect();
-                self.init_games = fx.into_iter().filter(|e| e.get("game").is_some()).collect();
+                let page = self.platform.page();
+                (self.init_page, self.init_wake, self.init_games, self.init_late) = Default::default();
+                for e in fx.into_iter().filter(|e| !Physics::is_effect(e)) {
+                    let kept = if page && (crate::plugin_sources::is_effect(&e) || crate::videos::is_effect(&e) || crate::notify::is_effect(&e)) {
+                        &mut self.init_page
+                    } else if e.get("update-again").is_some() || e.get("wake-in").is_some() {
+                        &mut self.init_wake
+                    } else if e.get("game").is_some() {
+                        &mut self.init_games
+                    } else {
+                        &mut self.init_late
+                    };
+                    kept.push(e);
+                }
             }
             Err(e) => self.error = Some(e.0),
         }
@@ -140,8 +149,8 @@ impl Game {
     /// update: a window applies them as soon as it has a renderer, so the first frame has the meshes.
     pub fn take_init_meshes(&mut self) -> Vec<Value> {
         let (meshes, rest) =
-            std::mem::take(&mut self.init_volume).into_iter().partition(|e| e.get("mesh-make").is_some() || e.get("mesh-free").is_some());
-        self.init_volume = rest;
+            std::mem::take(&mut self.init_late).into_iter().partition(|e| e.get("mesh-make").is_some() || e.get("mesh-free").is_some());
+        self.init_late = rest;
         meshes
     }
 
@@ -318,10 +327,10 @@ impl Game {
                 let fx = self.apply_tick_rate(fx);
                 let fx = self.apply_locale(fx);
                 let pfx = self.apply_physics(&fx);
-                let fx = if self.init_volume.is_empty() {
+                let fx = if self.init_late.is_empty() {
                     fx
                 } else {
-                    std::mem::take(&mut self.init_volume).into_iter().chain(fx).collect()
+                    std::mem::take(&mut self.init_late).into_iter().chain(fx).collect()
                 };
                 if let Some(id) = keep {
                     let t0 = self.platform.now();
