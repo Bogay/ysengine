@@ -123,7 +123,9 @@ impl Gpu {
     /// Take the game's particle systems (crates/gay-core/prelude/56-particle-file.ys
     /// `particle-registry`: `{name system-or-{"error" why}}`).
     pub fn set_particles(&mut self, systems: &serde_json::Value) {
-        self.particles.set(systems);
+        if self.particles.set(systems) {
+            self.warm_pipes();
+        }
     }
 
     /// Read hosted game `id`'s assets (sprites, fonts, atlases, meshes) from

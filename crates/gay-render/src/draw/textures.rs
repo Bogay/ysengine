@@ -75,6 +75,11 @@ pub trait Textures {
     fn particle_plan(&mut self, _cmd: &Value) -> Option<Result<ParticlePlan, String>> {
         None
     }
+    /// Whether the GPU can draw planned particles with `blend` in this
+    /// frame: not while the pipeline for them is being built.
+    fn particles_ready(&mut self, _blend: Blend) -> bool {
+        true
+    }
     /// What a `{particles ...}` command (its name already scoped) has alive
     /// now and at `times` (`gay_particles::Library::info`), with `"ms"`, the
     /// time one evaluation of it took where the renderer can tell: the

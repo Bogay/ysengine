@@ -6,7 +6,7 @@
 //! `draw::Builder` asks the renderer for a plan (`Textures::particle_plan`),
 //! builds one program per output block and adds a batch that carries it
 //! (`Batch::particles`); `Gpu::draw_batches` draws such a batch with the
-//! pipelines here. Without a plan (`Gpu::gpu_particles` off: a software
+//! pipelines here (built as gpu/pipes.rs says). Without a plan (`Gpu::gpu_particles` off: a software
 //! adapter or `GAY_PARTICLES=cpu`; or a system the shader can't take, see
 //! `gay_particles::gpu::plan`) the CPU evaluator draws it.
 
@@ -107,28 +107,22 @@ pub fn program_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
     })
 }
 
-/// One pipeline per blend mode (`draw::Blend::index`).
-pub fn pipelines(device: &wgpu::Device, layout: &wgpu::PipelineLayout, format: wgpu::TextureFormat) -> [wgpu::RenderPipeline; draw::Blend::ALL.len()] {
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+/// The pipeline that draws them with `blend`, from `render_wgsl`'s module.
+pub fn pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, format: wgpu::TextureFormat, blend: draw::Blend) -> wgpu::RenderPipeline {
+    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("particles"),
-        source: wgpu::ShaderSource::Wgsl(render_wgsl().into()),
-    });
-    draw::Blend::ALL.map(|blend| {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-            label: Some("particles"),
-            layout: Some(layout),
-            vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
-            fragment: Some(wgpu::FragmentState {
-                module: &module,
-                entry_point: Some("fs"),
-                compilation_options: Default::default(),
-                targets: &[Some(wgpu::ColorTargetState { format, blend: Some(crate::gpu::blend_state(blend)), write_mask: wgpu::ColorWrites::ALL })],
-            }),
-            primitive: wgpu::PrimitiveState::default(),
-            depth_stencil: None,
-            multisample: wgpu::MultisampleState::default(),
-            multiview_mask: None,
-            cache: None,
-        })
+        layout: Some(layout),
+        vertex: wgpu::VertexState { module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
+        fragment: Some(wgpu::FragmentState {
+            module,
+            entry_point: Some("fs"),
+            compilation_options: Default::default(),
+            targets: &[Some(wgpu::ColorTargetState { format, blend: Some(crate::gpu::blend_state(blend)), write_mask: wgpu::ColorWrites::ALL })],
+        }),
+        primitive: wgpu::PrimitiveState::default(),
+        depth_stencil: None,
+        multisample: wgpu::MultisampleState::default(),
+        multiview_mask: None,
+        cache: None,
     })
 }

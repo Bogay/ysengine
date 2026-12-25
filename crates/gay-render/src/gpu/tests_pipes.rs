@@ -244,3 +244,76 @@ fn naga_takes_the_line_that_lets_branches_read() {
     let src = "@group(0) @binding(0) var t: texture_2d<f32>;\n@group(0) @binding(1) var s: sampler;\n@fragment fn fs(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {\n    if (uv.x > 0.5) { return textureSample(t, s, uv); }\n    return vec4<f32>(0.0);\n}\n";
     assert_eq!(shaders::validate_wgsl(&format!("{}{src}", pipes::LET_BRANCHES_READ)), Ok(()));
 }
+
+/// A particle system whose one particle covers the frame's middle.
+fn dot() -> Value {
+    json!({"dot": {
+        "spawn": [{"burst": 1}],
+        "init": [{"life": [9, 9]}, {"size": 6}],
+        "output": [{"shape": "rect"}]}})
+}
+
+fn particle_pipes(gpu: &Gpu) -> usize {
+    gpu.pipes.made.keys().filter(|(id, _)| *id == PARTICLE_SHADER).count()
+}
+
+/// Nothing waits for the particles' pipelines in a live window: the CPU
+/// draws them until the thread has built them, which it does as soon as the
+/// game has a system, drawn or not.
+#[test]
+fn particles_are_drawn_while_their_pipelines_are_built() {
+    let _one = gpu_test_lock();
+    let Some(mut gpu) = live_gpu() else { return };
+    gpu.gpu_particles = true;
+    let view = json!([{"particles": "dot", "t": 1, "x": 4, "y": 4}]);
+    assert!(gpu.set_shaders(&json!({"s": solid("1.0, 0.0, 0.0")})).is_empty());
+    gpu.set_particles(&dot());
+    assert_eq!(window(&mut gpu, &view), [255; 4], "the CPU's");
+    assert_eq!(particle_pipes(&gpu), 0);
+    let built = |gpu: &mut Gpu| {
+        for _ in 0..3000 {
+            window(gpu, &json!([]));
+            if particle_pipes(gpu) == draw::Blend::ALL.len() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        panic!("the pipelines never came");
+    };
+    built(&mut gpu);
+    assert_eq!(window(&mut gpu, &view), [255; 4], "the GPU's");
+    // Another format needs its own.
+    gpu.set_hdr(true);
+    assert_eq!(particle_pipes(&gpu), 0);
+    window(&mut gpu, &view);
+    built(&mut gpu);
+}
+
+/// A driver that can't build them leaves the particles to the CPU.
+#[test]
+fn particles_the_driver_refuses_stay_on_the_cpu() {
+    let _one = gpu_test_lock();
+    let Some(mut gpu) = live_gpu() else { return };
+    gpu.gpu_particles = true;
+    gpu.particle_gpu().code.fail();
+    gpu.set_particles(&dot());
+    let view = json!([{"particles": "dot", "t": 1, "x": 4, "y": 4}]);
+    for _ in 0..3 {
+        assert_eq!(window(&mut gpu, &view), [255; 4]);
+    }
+    assert_eq!(particle_pipes(&gpu), 0);
+}
+
+/// Where nothing builds behind the frames they are built with the game's
+/// systems, before one is drawn; a game without any never builds them.
+#[test]
+fn particle_pipelines_come_with_the_systems() {
+    let _one = gpu_test_lock();
+    let Some(mut gpu) = gpu() else { return };
+    gpu.gpu_particles = true;
+    gpu.set_particles(&json!({}));
+    assert!(gpu.set_shaders(&json!({"s": solid("1.0, 0.0, 0.0")})).is_empty());
+    assert_eq!(particle_pipes(&gpu), 0);
+    gpu.set_particles(&dot());
+    assert_eq!(particle_pipes(&gpu), draw::Blend::ALL.len());
+}

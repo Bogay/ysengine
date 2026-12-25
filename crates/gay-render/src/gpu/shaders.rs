@@ -5,6 +5,8 @@ use super::*;
 /// Shader ids from here up name built-in passes (`Gpu::builtin`), not
 /// `defshader` pipelines: BLOOM_SHADER + k runs BUILTIN_FS[k].
 pub(super) const BLOOM_SHADER: u32 = 0xFFFF_FF00;
+/// The particle programs' shader (crates/gay-render/src/particles_gpu.rs).
+pub(super) const PARTICLE_SHADER: u32 = u32::MAX;
 /// The built-in tone map's pass (BUILTIN_FS[4]).
 pub(super) const TONEMAP_SHADER: u32 = BLOOM_SHADER + 4;
 

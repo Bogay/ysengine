@@ -5,26 +5,12 @@ use super::*;
 impl Gpu {
     /// The GPU particle batches' programs in one uniform buffer, one aligned
     /// slot each, and each batch's offset into it (by batch index); None
-    /// when the frame has none. Makes the particle pipelines the first time.
+    /// when the frame has none.
     pub(super) fn particle_programs(&mut self, batches: &[Batch]) -> Option<(wgpu::BindGroup, Vec<u32>)> {
         if batches.iter().all(|b| b.particles.is_none()) {
             return None;
         }
-        if self.particle_gpu.is_none() {
-            let layout = crate::particles_gpu::program_layout(&self.device);
-            let pl = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("particles"),
-                bind_group_layouts: &[Some(&self.uniform_layout), Some(&self.tex_layout), Some(&layout)],
-                ..Default::default()
-            });
-            let pipelines = crate::particles_gpu::pipelines(&self.device, &pl, self.draw_format);
-            let indices = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("particle quad"),
-                contents: bytemuck::cast_slice(&crate::particles_gpu::INDICES),
-                usage: wgpu::BufferUsages::INDEX,
-            });
-            self.particle_gpu = Some(ParticleGpu { pipelines, layout, indices, programs: None });
-        }
+        self.particle_gpu();
         let size = crate::particles_gpu::PROGRAM_SIZE;
         let stride = (self.device.limits().min_uniform_buffer_offset_alignment as u64).max(size);
         let n = batches.iter().filter(|b| b.particles.is_some()).count() as u64;
@@ -64,6 +50,24 @@ impl Gpu {
         let (buf, bind, _) = pg.programs.as_ref().unwrap();
         self.queue.write_buffer(buf, 0, &data);
         Some((bind.clone(), offsets))
+    }
+
+    /// What GPU particles need besides their pipelines, made on first use.
+    pub(super) fn particle_gpu(&mut self) -> &ParticleGpu {
+        self.particle_gpu.get_or_insert_with(|| {
+            let layout = crate::particles_gpu::program_layout(&self.device);
+            let pipeline_layout = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+                label: Some("particles"),
+                bind_group_layouts: &[Some(&self.uniform_layout), Some(&self.tex_layout), Some(&layout)],
+                ..Default::default()
+            });
+            let indices = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: Some("particle quad"),
+                contents: bytemuck::cast_slice(&crate::particles_gpu::INDICES),
+                usage: wgpu::BufferUsages::INDEX,
+            });
+            ParticleGpu { code: Arc::new(Code::particles()), pipeline_layout, layout, indices, programs: None }
+        })
     }
 
     /// The 3D pipeline, made on first use so 2D games never build it.

@@ -157,7 +157,9 @@ impl Gpu {
                 }
                 if let Some(p) = &b.particles {
                     let (Some(pg), Some((bind, offsets))) = (&self.particle_gpu, &progs) else { continue };
-                    pass.set_pipeline(&pg.pipelines[b.blend.index()]);
+                    // There, or `particles_ready` had the CPU draw them.
+                    let Some(pipe) = self.pipes.get(PARTICLE_SHADER, Kind::flat(b.blend)) else { continue };
+                    pass.set_pipeline(pipe);
                     pass.set_bind_group(1, self.tex_bind(b.texture, b.linear), &[]);
                     pass.set_bind_group(2, bind, &[offsets[i]]);
                     pass.set_index_buffer(pg.indices.slice(..), wgpu::IndexFormat::Uint16);

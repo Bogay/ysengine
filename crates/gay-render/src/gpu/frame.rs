@@ -74,7 +74,7 @@ impl Gpu {
             (self.bloom_targets, self.bloom_sizes) = (Vec::new(), Vec::new());
             (self.post_targets, self.post_size) = (Vec::new(), (0, 0));
             self.layer_pool.clear();
-            (self.particle_gpu, self.hdr_frame) = (None, None);
+            self.hdr_frame = None;
             let canvases: Vec<u32> = self.canvases.drain().flat_map(|(_, c)| c.slots()).collect();
             for id in canvases {
                 self.free_slot(id);

@@ -102,6 +102,9 @@ evaluator for sprites (100k: about 280 ms against 160 ms a frame on lavapipe,
 4 cores), so the renderer keeps the CPU evaluator there. `GAY_PARTICLES=cpu`
 or `gpu` (desktop) and `?particles=cpu|gpu` (browser) choose instead.
 
+The shader is built as soon as a game has a particle file. A desktop window on Vulkan builds it on a
+thread, and the CPU evaluator draws the particles until it is there, so no frame waits for the driver.
+
 Some systems are always worked out on the CPU, because the shader can't do
 them the same way (`gay_particles::gpu::plan`): a `capacity` that would cut
 particles, more than 64 runs of particles (bursts every few milliseconds),

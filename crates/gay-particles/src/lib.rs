@@ -92,6 +92,11 @@ impl Library {
         true
     }
 
+    /// No systems at all.
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+
     pub fn has(&self, name: &str) -> bool {
         self.entries.contains_key(name)
     }
