@@ -364,8 +364,13 @@ fn unfinished(lines: &[String], binary: &str, all: &[String]) -> Vec<String> {
     let running = |l: &String| l.trim_start().starts_with("Running ");
     let start = lines.iter().position(|l| running(l) && binary.ends_with(path_in(l))).map_or(0, |i| i + 1);
     let end = lines[start..].iter().position(running).map_or(lines.len(), |i| start + i);
-    let done: std::collections::HashSet<&str> =
-        lines[start..end].iter().filter_map(|l| l.strip_prefix("test ")?.split_once(" ...").map(|(name, _)| name)).collect();
+    // With one thread the name comes first, and cargo's error ends up behind the crashed one's.
+    let over = |l: &String| l.starts_with("test ") && !l.contains(" ... error: ");
+    let done: std::collections::HashSet<&str> = lines[start..end]
+        .iter()
+        .filter(|l| over(l))
+        .filter_map(|l| l.strip_prefix("test ")?.split_once(" ...").map(|(name, _)| name))
+        .collect();
     all.iter().filter(|t| !done.contains(t.as_str())).take(12).cloned().collect()
 }
 
@@ -478,6 +483,8 @@ mod tests {
         .map(String::from);
         let all = ["a", "b", "c", "d"].map(String::from);
         assert_eq!(unfinished(&log, "/w/target/checked/deps/gay-1", &all), ["b", "c"]);
+        let one_thread = ["test a ... ok", "test b ... error: test failed, to rerun pass `--lib`"].map(String::from);
+        assert_eq!(unfinished(&one_thread, "/w/gay-1", &all), ["b", "c", "d"]);
     }
 
     #[test]
