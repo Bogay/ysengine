@@ -33,6 +33,7 @@
 import { Game, fontList, serverOverrides } from './engine.js';
 import { hostMeshEffect } from './host-meshes.js';
 import { pageFolder, send } from './http.js';
+import { gameFile } from './fs.js';
 import { netEnv } from './net.js';
 import { loadEngine } from './wasm.js';
 import { feedCanvases } from './gpu.js';
@@ -148,7 +149,7 @@ export class CoreGame extends Game {
     /** @type {Map<string, Uint8Array>} */
     const files = new Map();
     const mem = { ...this.overlay, ...this.memFiles };
-    const r = await fetch(new URL('files.json', this.gameUrl), { cache: 'no-cache' });
+    const r = await gameFile(this, 'files.json', { cache: 'no-cache' });
     if (r.ok) {
       const listed = (await r.json()).map(([path]) => path).filter(coreReads);
       await Promise.all(listed.map(async (path) => {
