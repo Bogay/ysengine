@@ -26,17 +26,17 @@
 
 # ---- versions
 
-defn wu-parts(v):
+defn- wu-parts(v):
   t =: clojure::string/replace(str(v) /^v/ '')
   m =: re-matches(/^([^-]*)(-(.*))?$/ t)
   =>: vector(clojure::string/split(str(get(m 1 t)) /\./) get(m 3))
 
-defn wu-cmp-part(x y):
+defn- wu-cmp-part(x y):
   if (re-matches(/^[0-9]+$/ x) && re-matches(/^[0-9]+$/ y)):
     compare(parse-long(x) parse-long(y))
     compare(x y)
 
-defn wu-cmp-parts(xs ys):
+defn- wu-cmp-parts(xs ys):
   n =: max(count(xs) count(ys))
   =>: first(remove(zero? map(\(wu-cmp-part(get(xs _ '0') get(ys _ '0'))) range(n)))) || 0
 
@@ -53,6 +53,7 @@ defn wu-older?(a b):
 
 # ---- the plugin's state
 
+# The options of `wu-new` and their defaults.
 WU-DEFAULTS =::
   every: 600       # seconds of play between two looks at a statement
   wait: 172800     # seconds a version is known here before it applies by itself
@@ -65,15 +66,17 @@ WU-DEFAULTS =::
 defn wu-new(opts={} kept={}):
   =>: hash-map("opts" merge(WU-DEFAULTS opts) "t" 0 "worlds" kept "events" [])
 
-defn wu-state(s): get(s "wu") || wu-new()
+defn- wu-state(s): get(s "wu") || wu-new()
 
+# What the plugin knows of the world id, or nil: its "version",
+# "hash", "allow", "pinned" and the rest.
 defn wu-world(s id): get-in(wu-state(s) ["worlds" id])
 
-defn wu-put(s id w): assoc-in(s ["wu" "worlds" id] w)
+defn- wu-put(s id w): assoc-in(s ["wu" "worlds" id] w)
 
-defn wu-opt(s k): get-in(wu-state(s) ["opts" k])
+defn- wu-opt(s k): get-in(wu-state(s) ["opts" k])
 
-defn wu-event(s e): update-in(s ["wu" "events"] \(conj(vec(_ || []) e)))
+defn- wu-event(s e): update-in(s ["wu" "events"] \(conj(vec(_ || []) e)))
 
 # What a hub saves to keep its worlds' records (versions, what was
 # allowed, pins, when each version was first seen), without what is in
@@ -113,7 +116,7 @@ defn wu-open(s id):
 
 # ---- what a version asks for beyond what the world has
 
-defn wu-hosts(allow):
+defn- wu-hosts(allow):
   =>: set(keep(\(second(re-matches(/^http=(.*)$/ str(_)))) allow))
 
 # What release entry r wants that world w wasn't given: lines to show
@@ -155,10 +158,10 @@ defn wu-resolve(base url):
     clojure::string/starts-with?(url '/'): str(re-find(/^[a-z]+:\/\/[^\/]+/ base) url)
     else: str(clojure::string/replace(base /[^\/]*$/ '') url)
 
-defn wu-newest(rs):
+defn- wu-newest(rs):
   =>: reduce(\(if((nil?(_1) || wu-older?(get(_1 "version") get(_2 "version"))) _2 _1)) nil rs)
 
-defn wu-ask-poll(s id w):
+defn- wu-ask-poll(s id w):
   srcs =: get(w "sources" [])
   i =: get(w "src" 0)
   if (i < count(srcs)):
@@ -186,7 +189,7 @@ defn wu-read(s id w a):
     not(best): wu-put(s id w)
     else: wu-decide(s id assoc-in(w ["seen" get(best "hash")] (get-in(w ["seen" get(best "hash")]) || now)) best now yanked?)
 
-defn wu-decide(s id w r now yanked?):
+defn- wu-decide(s id w r now yanked?):
   more =: wu-more(s w r)
   own? =: some(\(_ == get(w "did")) wu-opt(s "own"))
   waited =: now - get-in(w ["seen" get(r "hash")] now)
@@ -237,6 +240,8 @@ defn wu-answer(s id choice):
 defn wu-pin(s id):
   w =: assoc(wu-world(s id) "pinned" get(wu-world(s id) "hash") "ask" nil)
   =>: wu-put(s id if(contains?(set(["fetch" "ready"]) get(w "step")) merge(w {"step" nil "next" nil}) w))
+
+# Let a world that `wu-pin` kept update again.
 defn wu-unpin(s id): wu-put(s id assoc(wu-world(s id) "pinned" nil))
 
 # ---- every update
@@ -246,7 +251,7 @@ defn wu-unpin(s id): wu-put(s id assoc(wu-world(s id) "pinned" nil))
 # (applies at next entry), "failed", "yanked", "unknown", "rolled-back".
 defn wu-events(s): get(wu-state(s) "events" [])
 
-defn wu-fail(s id w why):
+defn- wu-fail(s id w why):
   nid =: get(w "trial")
   old =: get(w "shown" id)
   back =: if((get(w "step") == "enter") vector(host-open-pack(id get(w "hash") get(w "allow")) host-play(id)) vector(host-play(old)))
@@ -273,7 +278,7 @@ defn wu-wait(s id w ids):
   s2 =: wu-event(wu-put(s id merge(w {"step" "ready" "trial" nil "old" nil})) {"world" id "event" "ready" "version" get(get(w "next") "version")})
   =>: apply(fx s2 map(host-close ids))
 
-defn wu-late?(s w): (get(w "until") && (get(wu-state(s) "t") > get(w "until")))
+defn- wu-late?(s w): (get(w "until") && (get(wu-state(s) "t") > get(w "until")))
 
 # One world's step this update.
 defn wu-step(s in id):

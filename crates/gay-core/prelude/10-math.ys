@@ -39,10 +39,19 @@ defn round-to(x step):
 defn flash(t hz):
   mod((t * hz) 1) < 0.5
 
+# a + b, as a new [x y].
 defn v-add(a b): vector((a.0 + b.0) (a.1 + b.1))
+
+# a - b: the vector from b to a.
 defn v-sub(a b): vector((a.0 - b.0) (a.1 - b.1))
+
+# The vector a times the number k.
 defn v-scale(a k): vector((a.0 * k) (a.1 * k))
+
+# The length of a.
 defn v-len(a): clojure::math/sqrt((a.0 * a.0) + (a.1 * a.1))
+
+# The distance between the points a and b.
 defn v-dist(a b): v-len(v-sub(b a))
 
 # Unit vector in the direction of a; [0 0] stays [0 0].

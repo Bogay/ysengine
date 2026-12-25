@@ -1,6 +1,7 @@
 # ---- rng: dice, picks and shuffles on top of roll ----
 # Each one takes the state and returns [value new-state], passing
-# state.seed along the way roll does:   n s =: roll-int(s 1 6)
+# state.seed along the way roll does:
+#   n s =: roll-int(s 1 6)
 
 # A whole number from lo to hi, both included.
 defn roll-int(state lo hi):

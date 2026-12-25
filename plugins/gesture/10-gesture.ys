@@ -11,6 +11,7 @@
 #   m =: gesture-match(get(g "done"))           {"name" "circle" "score" 0.93}, or nil
 #   v =: gesture-view(g {"color" "#ffd38a"})    the stroke being drawn
 
+# The points every stroke is resampled to before it is compared.
 GESTURE-POINTS =: 32
 
 # Defaults of gesture-match's options.
@@ -37,7 +38,9 @@ defn gesture-impl-add(was pts p):
   =>: if((was && seq(pts)) if((gesture-impl-dist(last(pts) p) >= 2) conj(pts p) pts) vector(p))
 
 # The tracker after this update's input: the first finger on the screen if
-# there is one, else the mouse with its button held.
+# there is one, else the mouse with its button held. Start with g nil. The
+# update the pointer comes up, the stroke is in "done", for that update only:
+# {"drawing" bool "points" [[x y] ...] "done" [[x y] ...]}.
 defn gesture-step(g in):
   t =: first(get(in "touches" vector()))
   m =: get(in "mouse" hash-map())
@@ -217,4 +220,5 @@ defn gesture-impl-unit(flat):
   mag =: clojure::math/sqrt(reduce(+ 0 map(* flat flat)))
   =>: when((mag > 0) mapv(\(_ / mag) flat))
 
+# The templates that come with the plugin, ready to match.
 gesture-builtin =: gesture-impl-builtin()

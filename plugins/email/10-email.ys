@@ -32,9 +32,11 @@ EMAIL-PROVIDERS =::
 # Seconds to wait for the provider.
 EMAIL-TIMEOUT =: 15
 
+# What one plain address looks like.
 EMAIL-ADDRESS =: /^[^\s@<>(),;:\\"\[\]\x00-\x1f]{1,64}@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/
 
-# Is it one plain address (ann@example.com; no name, no list)?
+# Is it one plain address (ann@example.com; no name, no list, 254
+# characters at most)?
 defn email-address?(address):
   string?(address) && (count(address) <= 254) && boolean(re-matches(EMAIL-ADDRESS address))
 
@@ -46,11 +48,12 @@ defn email-env(req name):
 # The key's handle (app.yaml secrets), which only the fetch can send; nil when unset.
 defn email-key(req): get(req.secrets 'EMAIL_KEY')
 
-defn email-fail(k error): k(hash-map('ok' false 'error' error))
+defn- email-fail(k error): k(hash-map('ok' false 'error' error))
 
 # Send a message {"to" address "subject" text "text" text ("html" text)
 # ("from" address) ("reply-to" address)}; k gets {"ok" true} once the
-# provider has taken it, or {"ok" false "error" text}.
+# provider has taken it, or {"ok" false "error" text}. What the provider said
+# goes to the log, not to k.
 defn email-send(req msg k):
   name =: email-env(req 'EMAIL_PROVIDER')
   full =: merge(hash-map('from' email-env(req 'EMAIL_FROM')) msg)
@@ -79,11 +82,11 @@ defn email-log(msg k):
   say: str('[email] to ' get(msg 'to') "\n" get(msg 'subject') "\n" get(msg 'text' get(msg 'html')))
   k: hash-map('ok' true)
 
-defn email-url(req p):
+defn- email-url(req p):
   base =: or(email-env(req 'EMAIL_BASE') get(p 'base'))
   =>: str(base clojure::string/replace(get(p 'path') '{account}' url-encode(str(email-env(req 'EMAIL_ACCOUNT')))))
 
-defn email-post(req p msg k):
+defn- email-post(req p msg k):
   parts =: filter(\(some?(get(msg key(_)))) get(p 'fields'))
   body =: into({} map(\(vector(val(_) get(msg key(_)))) parts))
   headers =: hash-map(get(p 'header') str(get(p 'prefix') email-key(req)))

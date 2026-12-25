@@ -60,6 +60,7 @@ defn rgba(r g b a):
     base
     str(base ab)
 
+# An opaque colour from red, green and blue in 0..255.
 defn rgb(r g b): rgba(r g b 1)
 
 # Build a color from hue in degrees, saturation and lightness in 0..1.
@@ -68,9 +69,11 @@ defn color-impl-hsl(k0 h s l):
   amp =: s * min(l (1 - l))
   =>: 255 * (l - (amp * max(-1 min((k - 3) (9 - k) 1))))
 
+# A colour from hue in degrees, and saturation, lightness and alpha in 0..1.
 defn hsla(h s l a):
   rgba: color-impl-hsl(0 h s l) color-impl-hsl(8 h s l) color-impl-hsl(4 h s l) a
 
+# An opaque colour from hue in degrees, and saturation and lightness in 0..1.
 defn hsl(h s l): hsla(h s l 1)
 
 # Split a color into [h s l a]: h in 0..360, s l a in 0..1.
@@ -104,6 +107,7 @@ defn color-lighten(c amt):
   v =: color-rgba(c)
   rgba: (v.0 + ((255 - v.0) * amt)) (v.1 + ((255 - v.1) * amt)) (v.2 + ((255 - v.2) * amt)) v.3
 
+# Move a color toward black by amt in 0..1. Alpha is kept.
 defn color-darken(c amt):
   v =: color-rgba(c)
   k =: 1 - amt

@@ -51,6 +51,7 @@ defn structure-fx(name bricks pairs opts={}):
   welds =: map(\(structure-impl-weld(o get(by-id first(_)) get(by-id second(_)))) pairs)
   =>: concat(adds welds)
 
+# The id of the brick at row i, place j of the structure name: "name/i/j".
 defn structure-id(name i j): str(name "/" i "/" j)
 
 # All the structure's bricks as one batch: cmd's mesh (default "cube"),

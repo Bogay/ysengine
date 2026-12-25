@@ -10,7 +10,10 @@
 #   sfx =: ui-value(ui "sfx" s.sfx)
 # and sfx-data(doc) is what goes in the file.
 
+# The kinds of sound the editor's buttons make (`synth-preset`).
 SFX-KINDS =:: [coin, laser, explosion, powerup, hit, jump, blip, kick, snare, hat, random]
+
+# The wave shapes the editor offers.
 SFX-WAVES =:: [square, saw, sine, triangle, noise]
 # The sliders: [key label min max step], freq on a log2 scale, 0 is off
 # for the filters.
@@ -33,6 +36,7 @@ defn sfx-data(doc):
   r =: \(if(float?(_) (clojure::math/round((_ * 1000.0)) / 1000.0) _))
   =>: into({} map(\(vector(key(_) into({} map(\(vector(key(_) r(val(_)))) val(_))))) get(doc "sounds")))
 
+# The parameters of the effect being edited, or nil.
 defn sfx-params(doc): get-in(doc ["sounds" get(doc "name")])
 
 defn sfx-impl-put(doc name p):
@@ -46,6 +50,7 @@ defn sfx-add(doc kind):
   name =: first(filter(\(not(contains?(taken _))) map(\(str(kind _)) range(n (n + 1000)))))
   =>: assoc(sfx-impl-put(doc name synth-preset(kind n)) "n" n)
 
+# Change the effect being edited a little, at random.
 defn sfx-mutate(doc):
   p =: sfx-params(doc)
   n =: get(doc "n" 0) + 1
@@ -53,6 +58,7 @@ defn sfx-mutate(doc):
     then: assoc(sfx-impl-put(doc get(doc "name") synth-mutate(p 0.15 n)) "n" n)
     else: doc
 
+# Remove the effect being edited; the first of the rest is picked.
 defn sfx-remove(doc):
   sounds =: dissoc(get(doc "sounds") get(doc "name"))
   =>: merge(doc hash-map("sounds" sounds "name" first(sort(keys(sounds))) "v" (get(doc "v" 0) + 1)))

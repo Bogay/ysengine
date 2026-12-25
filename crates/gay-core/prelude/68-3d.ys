@@ -4,17 +4,37 @@
 # Vectors are [x y z]; matrices are 16 numbers in column-major order;
 # quaternions are [x y z w]; rot [x y z] means R = Ry * Rx * Rz.
 
+# The vector [x y z].
 defn v3(x y z): vector(x y z)
+
+# a + b.
 defn v3-add(a b): vector((a.0 + b.0) (a.1 + b.1) (a.2 + b.2))
+
+# a - b: the vector from b to a.
 defn v3-sub(a b): vector((a.0 - b.0) (a.1 - b.1) (a.2 - b.2))
+
+# The vector a times the number k.
 defn v3-scale(a k): vector((a.0 * k) (a.1 * k) (a.2 * k))
+
+# a times b, axis by axis.
 defn v3-mul(a b): vector((a.0 * b.0) (a.1 * b.1) (a.2 * b.2))
+
+# a pointing the other way.
 defn v3-neg(a): vector((0 - a.0) (0 - a.1) (0 - a.2))
+
+# The dot product, a number: 0 when a and b are at right angles.
 defn v3-dot(a b): (a.0 * b.0) + (a.1 * b.1) + (a.2 * b.2)
+
+# The length of a.
 defn v3-len(a): clojure::math/sqrt(v3-dot(a a))
+
+# The distance between the points a and b.
 defn v3-dist(a b): v3-len(v3-sub(b a))
+
+# The point t of the way from a (t = 0) to b (t = 1).
 defn v3-lerp(a b t): v3-add(a v3-scale(v3-sub(b a) t))
 
+# The cross product: a vector at right angles to both a and b.
 defn v3-cross(a b):
   vector: ((a.1 * b.2) - (a.2 * b.1)) ((a.2 * b.0) - (a.0 * b.2)) ((a.0 * b.1) - (a.1 * b.0))
 
@@ -25,6 +45,7 @@ defn v3-norm(a):
 
 # ---- 4x4 matrices (column major: element (row r, column c) is at c*4 + r)
 
+# The matrix that changes nothing.
 def m4-identity: vector(1 0 0 0 0 1 0 0 0 0 1 0 0 0 0 1)
 
 defn m4-impl-cell(a b c r):
@@ -44,6 +65,7 @@ m4-impl-compose-fn =: deref(resolve(symbol("gay.m4/compose")))
 # a * b: the transform that applies b first, then a.
 defn m4-mul(a b): m4-impl-mul-fn(a b)
 
+# The matrix that moves by v, an [x y z].
 defn m4-translate(v):
   vector: 1 0 0 0 0 1 0 0 0 0 1 0 v.0 v.1 v.2 1
 
@@ -52,16 +74,19 @@ defn m4-scale(k):
   s =: if(number?(k) vector(k k k) k)
   =>: vector(s.0 0 0 0 0 s.1 0 0 0 0 s.2 0 0 0 0 1)
 
+# The matrix that turns by a radians around the x axis.
 defn m4-rot-x(a):
   c =: clojure::math/cos(a)
   s =: clojure::math/sin(a)
   =>: vector(1 0 0 0 0 c s 0 0 (0 - s) c 0 0 0 0 1)
 
+# The matrix that turns by a radians around the y axis.
 defn m4-rot-y(a):
   c =: clojure::math/cos(a)
   s =: clojure::math/sin(a)
   =>: vector(c 0 (0 - s) 0 0 1 0 0 s 0 c 0 0 0 0 1)
 
+# The matrix that turns by a radians around the z axis.
 defn m4-rot-z(a):
   c =: clojure::math/cos(a)
   s =: clojure::math/sin(a)
@@ -71,6 +96,7 @@ defn m4-rot-z(a):
 defn m4-euler(r):
   m4-mul(m4-rot-y(r.1) m4-mul(m4-rot-x(r.0) m4-rot-z(r.2)))
 
+# The matrix that turns as the quaternion q does.
 defn m4-from-quat(q):
   q =: quat-norm(q)
   x =: q.0
@@ -115,6 +141,7 @@ defn m4-apply4(m v):
     for r range(4):
       (get(m r) * v.0) + (get(m (4 + r)) * v.1) + (get(m (8 + r)) * v.2) + (get(m (12 + r)) * v.3)
 
+# m with its rows and columns swapped.
 defn m4-transpose(m):
   vec: for([r range(4) c range(4)] get(m ((c * 4) + r)))
 
@@ -146,8 +173,10 @@ defn m4-ortho(height aspect near far):
 
 # ---- quaternions [x y z w]
 
+# The quaternion that turns nothing.
 def quat-identity: vector(0 0 0 1)
 
+# q scaled to length 1 (`quat-identity` when its length is 0).
 defn quat-norm(q):
   l =: clojure::math/sqrt((q.0 * q.0) + (q.1 * q.1) + (q.2 * q.2) + (q.3 * q.3))
   =>: if(zero?(l) quat-identity vector((q.0 / l) (q.1 / l) (q.2 / l) (q.3 / l)))
@@ -193,6 +222,8 @@ defn quat-impl-slerp(a b t d):
   sb =: det-sin(t * th) / st
   =>: mapv(fn([x y] ((x * sa) + (y * sb))) a b)
 
+# The turn t of the way from a (t = 0) to b (t = 1), at an even speed and the
+# short way round.
 defn quat-slerp(a b t):
   d0 =: (a.0 * b.0) + (a.1 * b.1) + (a.2 * b.2) + (a.3 * b.3)
   b2 =: if((d0 < 0) mapv(fn([x] (0 - x)) b) b)
@@ -201,6 +232,8 @@ defn quat-slerp(a b t):
 
 # ---- cameras: maps shaped like the engine's camera3d command
 
+# What a camera without a key uses: its place, target, up, fov in degrees,
+# near and far.
 def cam3-defaults::
   camera3d: [0, 2, 6]
   target: [0, 0, 0]
@@ -229,9 +262,16 @@ defn cam3-follow(cam goal offset rate dt):
   pos =: v3-lerp(cam3-impl-get(cam "camera3d") v3-add(goal offset) k)
   =>: assoc(cam "camera3d" pos "target" goal)
 
+# Where the camera is, as [x y z].
 defn cam3-pos(cam): cam3-impl-get(cam "camera3d")
+
+# The unit vector the camera looks along.
 defn cam3-forward(cam): v3-norm(v3-sub(cam3-impl-get(cam "target") cam3-pos(cam)))
+
+# The unit vector to the right of the camera's picture.
 defn cam3-right(cam): m4-impl-side(cam3-forward(cam) cam3-impl-get(cam "up"))
+
+# The unit vector to the top of the camera's picture.
 defn cam3-up(cam): v3-cross(cam3-right(cam) cam3-forward(cam))
 
 # Forward along the ground (y = 0), for walking where the camera faces.
@@ -239,6 +279,8 @@ defn cam3-flat-forward(cam):
   f =: cam3-forward(cam)
   =>: v3-norm(vector(f.0 0 f.2))
 
+# The camera's projection matrix; aspect is the canvas's width over its
+# height.
 defn cam3-proj(cam aspect):
   o =: get(cam "ortho")
   near =: cam3-impl-get(cam "near")
@@ -279,7 +321,10 @@ defn cam3-ray(cam x y w h):
 # a sphere is a centre and a radius. Hits return the distance t along the
 # ray (in units of dir's length) of the first hit at or after the origin.
 
+# A ray from the point origin along dir.
 defn ray3(origin dir): hash-map("origin" origin "dir" dir)
+
+# The point t along the ray, in units of dir's length.
 defn ray3-at(ray t): v3-add(get(ray "origin") v3-scale(get(ray "dir") t))
 
 # The box of a mesh drawn at pos with scale size (a number or [x y z]):
@@ -288,8 +333,10 @@ defn box3(pos size=1):
   h =: v3-scale(if(number?(size) vector(size size size) size) 0.5)
   =>: hash-map("min" v3-sub(pos h) "max" v3-add(pos h))
 
+# The middle of a box.
 defn box3-center(b): v3-scale(v3-add(get(b "min") get(b "max")) 0.5)
 
+# Is the point p in the box (or on its edge)?
 defn box3-contains?(b p):
   lo =: get(b "min")
   hi =: get(b "max")
@@ -301,10 +348,12 @@ defn box3-hit?(a b):
     fn([k] ((get-in(a ["min" k]) < get-in(b ["max" k])) && (get-in(b ["min" k]) < get-in(a ["max" k]))))
     range(3)
 
+# Do two spheres overlap? ca and cb are their centres, ra and rb their radii.
 defn sphere3-hit?(ca ra cb rb):
   d =: v3-sub(cb ca)
   =>: v3-dot(d d) < ((ra + rb) * (ra + rb))
 
+# Does the sphere with centre c and radius r overlap the box b?
 defn sphere3-box3-hit?(c r b):
   lo =: get(b "min")
   hi =: get(b "max")
@@ -339,10 +388,14 @@ defn ray3-impl-slab(ray b acc k):
     (tmin <= tmax): vector(tmin tmax)
     else: nil
 
+# How far along the ray it meets the box b, or nil when it misses. 0 when it
+# starts inside.
 defn ray3-box(ray b):
   r =: reduce(partial(ray3-impl-slab ray b) vector(0 1000000000000) range(3))
   when r: r.0
 
+# How far along the ray it meets the sphere with centre c and radius r, or nil
+# when it misses.
 defn ray3-sphere(ray c r):
   o =: get(ray "origin")
   d =: get(ray "dir")

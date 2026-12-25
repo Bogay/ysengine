@@ -30,8 +30,13 @@ hex-diagonal-dirs =:: [[2, -1], [1, -2], [-1, -1], [-2, 1], [-1, 2], [1, 1]]
 # The hex [q r].
 defn hex(q r): vector(q r)
 
+# The hexes a and b added: a moved by b.
 defn hex-add(a b): vector((a.0 + b.0) (a.1 + b.1))
+
+# The step from hex b to hex a.
 defn hex-sub(a b): vector((a.0 - b.0) (a.1 - b.1))
+
+# The hex a times k: k steps of a.
 defn hex-scale(a k): vector((a.0 * k) (a.1 * k))
 
 # Cube coordinates [q r s] of a hex (q + r + s is always 0).

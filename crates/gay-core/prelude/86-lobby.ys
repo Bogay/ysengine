@@ -39,9 +39,15 @@ defn lobby-list:
 defn lobby-watch:
   (room): lobby-watch(room {})
   (room opts): merge(opts hash-map("lobby" "watch" "room" room))
+
+# Sit in a room. opts: "password" and "meta" (a flat map the other players get
+# in env.net.meta).
 defn lobby-join:
   (room): lobby-join(room {})
   (room opts): merge(opts hash-map("lobby" "join" "room" room))
+
+# Open a new room and sit in it. opts: "room" (its name, made up when left
+# out), "players" (2), "delay", "private" (not listed), "password" and "meta".
 defn lobby-create:
   (): lobby-create({})
   (opts): merge(opts hash-map("lobby" "join"))
@@ -67,8 +73,10 @@ defn lobby-leave:
 # room nobody can sit in now watches it; "only": a lobby to watch games in,
 # where choosing any room, or naming one, watches it and no room is opened).
 
+# The seconds between two times the lobby screen lists the rooms.
 lobby-every =: 2
 
+# A new lobby screen for the state. The section's text says what opts take.
 defn lobby-new:
   (): lobby-new({})
   (opts):
@@ -84,8 +92,11 @@ defn lobby-fx(lb): get(lb "fx") || []
 # true when Back was pressed in the last lobby-update.
 defn lobby-back?(lb): boolean(get(lb "back"))
 
+# The draw commands of the lobby screen.
 defn lobby-view(lb): ui-view(get(lb "ui"))
 
+# The lobby screen after this update's input. Send `lobby-fx` of what it
+# returns.
 defn lobby-update(lb in):
   seen =: get(in "lobby") || hash-map()
   busy =: (get(seen "status" "idle") != "idle")

@@ -121,6 +121,7 @@ defn task-run(s name steps):
   others =: filterv(\(get(_ "name") != name) task-impl-list(s))
   assoc s "tasks": conj(others hash-map("name" name "root" root "pending" [] "inbox" hash-map() "fresh" true))
 
+# Is the task called name still going?
 defn task-running?(s name):
   boolean: some(\(get(_ "name") == name) task-impl-list(s))
 

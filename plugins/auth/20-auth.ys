@@ -7,6 +7,8 @@
 # answer: {"ok" true "account" {"id" n "name" text} ..} or {"ok" false
 # "error" text}. An account in a session is that {"id" "name"} map.
 
+# The account names that can sign up: 2 to 32 letters, digits, `_` and `-`,
+# starting with a letter or digit.
 AUTH-NAME =: /^[A-Za-z0-9][A-Za-z0-9_-]{1,31}$/
 
 # Wrong-name-or-password tries: per address (10 a minute) and per name (5).
@@ -16,11 +18,12 @@ AUTH-LIMITS =::
   sign-up-ip: [5, 3600]
   link-ip: [10, 60]
 
+# Give k the answer {"ok" false "error" error}.
 defn auth-fail(k error): k(hash-map('ok' false 'error' error))
 
-defn auth-ok(k account): k(hash-map('ok' true 'account' account))
+defn- auth-ok(k account): k(hash-map('ok' true 'account' account))
 
-defn auth-account(row): hash-map('id' get(row 'id') 'name' get(row 'name'))
+defn- auth-account(row): hash-map('id' get(row 'id') 'name' get(row 'name'))
 
 # go() when under AUTH-LIMITS' which for key; a failure to k otherwise.
 defn auth-limited(req which key go k):
@@ -34,13 +37,14 @@ defn auth-limited(req which key go k):
 # with a letter or digit.
 defn auth-name-ok?(name): string?(name) && boolean(re-matches(AUTH-NAME name))
 
-# A new account with a password (5 an hour per address).
+# A new account with a password (5 an hour per address). k gets
+# {"ok" true "account" a}, or why not: "that name is taken", say.
 defn auth-sign-up(req name password k):
   cond:
     not(auth-name-ok?(name)): auth-fail(k 'a name is 2 to 32 letters, digits, _ or -')
     else: auth-limited(req 'sign-up-ip' req.ip \(auth-sign-up-hash(req name password k)) k)
 
-defn auth-sign-up-hash(req name password k):
+defn- auth-sign-up-hash(req name password k):
   ask password-hash(password):
     fn(h):
       if h.ok:
@@ -60,14 +64,15 @@ defn auth-sign-up-store(req name hash k):
 
 # Sign in with a name and password. An unknown name runs the same password
 # check (against nothing), and both failures say the same, so neither the
-# answer nor its timing tells which names exist.
+# answer nor its timing tells which names exist. k gets {"ok" true
+# "account" a} or {"ok" false "error" "wrong name or password"}.
 defn auth-sign-in(req name password k):
   key =: clojure::string/lower-case(str(name))
   auth-limited req 'sign-in-ip' req.ip:
     \(auth-limited(req 'sign-in-name' key \(auth-sign-in-find(req name password k)) k))
     k
 
-defn auth-sign-in-find(req name password k):
+defn- auth-sign-in-find(req name password k):
   q =: 'SELECT a.id, a.name, p.hash FROM accounts a JOIN passwords p ON p.account = a.id WHERE a.name = ?'
   ask sql(q str(name)):
     fn(r):
@@ -87,7 +92,7 @@ defn auth-rehash(req account password k):
       store =: sql('UPDATE passwords SET hash = ?, changed = ? WHERE account = ?' get(h 'hash') req.now get(account 'id'))
       =>: if(h.ok later(auth-ok(k account) store) auth-ok(k account))
 
-# Set (or change) an account's password.
+# Set (or change) an account's password. k gets {"ok" true "account" a}.
 defn auth-set-password(req account password k):
   ask password-hash(password):
     fn(h):
@@ -95,7 +100,7 @@ defn auth-set-password(req account password k):
         auth-store-password(req account h.hash k)
         auth-fail(k get(h 'error'))
 
-defn auth-store-password(req account hash k):
+defn- auth-store-password(req account hash k):
   q =: 'INSERT INTO passwords (account, hash, changed) VALUES (?, ?, ?) ON CONFLICT (account) DO UPDATE SET hash = excluded.hash, changed = excluded.changed'
   ask sql(q get(account 'id') hash req.now):
     fn(r):
@@ -147,6 +152,7 @@ defn auth-take(key k):
 #
 #   AUTH-PROVIDERS =: assoc(AUTH-PROVIDERS 'google' auth-oidc('https://accounts.google.com' 'GOOGLE'))   # lint: allow(duplicate-def)
 
+# The providers players can sign in with, by name.
 AUTH-PROVIDERS =::
   github:
     authorize: /login/oauth/authorize
@@ -175,22 +181,23 @@ defn auth-oidc(issuer prefix):
     'scope' 'openid profile email' 'login' ['preferred_username' 'nickname' 'name' 'email']
     'client-id' str(prefix '_CLIENT_ID') 'client-secret' str(prefix '_CLIENT_SECRET'))
 
-defn auth-env(req name default):
+defn- auth-env(req name default):
   v =: get(req.env name)
   =>: if((nil?(v) || (v == '')) default v)
 
-defn auth-base(req p which):
+defn- auth-base(req p which):
   pair =: get(p which)
   =>: auth-env(req first(pair) second(pair))
 
+# The app's own address (PUBLIC_URL in its env), without a slash at the end.
 defn auth-public-url(req): clojure::string/replace(str(auth-env(req 'PUBLIC_URL' '')) /\/+$/ '')
 
-defn auth-redirect-uri(req provider): str(auth-public-url(req) '/auth/' provider '/callback')
+defn- auth-redirect-uri(req provider): str(auth-public-url(req) '/auth/' provider '/callback')
 
-defn auth-query(pairs):
+defn- auth-query(pairs):
   clojure::string/join('&' map(\(str(first(_) '=' url-encode(second(_)))) pairs))
 
-defn auth-client-id(req p): str(get(req.env get(p 'client-id')))
+defn- auth-client-id(req p): str(get(req.env get(p 'client-id')))
 
 # The client secret's handle (app.yaml secrets), which only a fetch can send.
 defn auth-client-secret(req p): get(req.secrets get(p 'client-secret'))
@@ -212,14 +219,14 @@ defn auth-oidc-ends(req p k):
     auth-fail(k 'no issuer is set for this provider')
     auth-oidc-cached(issuer key k)
 
-defn auth-oidc-cached(issuer key k):
+defn- auth-oidc-cached(issuer key k):
   ask kv-get(key):
     fn(r):
       if map?(r.value):
         k(hash-map('ok' true 'ends' r.value))
         auth-oidc-discover(issuer key k)
 
-defn auth-oidc-discover(issuer key k):
+defn- auth-oidc-discover(issuer key k):
   url =: str(clojure::string/replace(issuer /\/+$/ '') '/.well-known/openid-configuration')
   ask fetch(url):
     fn(res):
@@ -251,7 +258,7 @@ defn auth-oauth-start(req provider next):
             json(502 hash-map('error' get(r 'error')))
     else: auth-oauth-go(req provider p auth-oauth-ends(req p) next)
 
-defn auth-oauth-go(req provider p ends next):
+defn- auth-oauth-go(req provider p ends next):
   ask-all [random-hex(16) random-hex(32) random-hex(16)]:
     fn(r):
       state =: first(r)
@@ -293,7 +300,7 @@ defn auth-oauth-callback(req provider k):
             auth-oauth-take(req provider p state done)
             auth-fail(done 'the sign-in expired; try again')
 
-defn auth-oauth-take(req provider p state done):
+defn- auth-oauth-take(req provider p state done):
   ask sha256(state):
     fn(h):
       key =: str('oauth:' h)
@@ -330,7 +337,7 @@ defn auth-oauth-token(req provider p entry done):
         get(ends 'issuer'): auth-oidc-user(req provider p id entry get(b 'id_token') done)
         else: auth-oauth-user(req provider p entry tok done)
 
-defn auth-oauth-user(req provider p entry tok done):
+defn- auth-oauth-user(req provider p entry tok done):
   ask fetch(get-in(entry ['ends' 'user']) hash-map('headers' hash-map('authorization' str('Bearer ' tok)))):
     fn(res):
       user =: res.body
@@ -350,7 +357,7 @@ defn auth-oidc-user(req provider p id entry token done):
     auth-oidc-keys(ends false \(auth-oidc-signed(req provider p entry token opts _1 _2 done)))
     auth-oidc-claims(req provider p entry token opts done)
 
-defn auth-oidc-signed(req provider p entry token opts keys cached done):
+defn- auth-oidc-signed(req provider p entry token opts keys cached done):
   cond:
     nil?(keys): auth-fail(done str('could not read the ' provider ' keys'))
     cached: auth-oidc-retry(req provider p entry token opts keys done)
@@ -371,14 +378,14 @@ defn auth-oidc-keys(ends fresh k):
     auth-oidc-fetch-keys(ends key k)
     auth-oidc-kept-keys(ends key k)
 
-defn auth-oidc-kept-keys(ends key k):
+defn- auth-oidc-kept-keys(ends key k):
   ask kv-get(key):
     fn(r):
       if map?(r.value):
         k(r.value true)
         auth-oidc-fetch-keys(ends key k)
 
-defn auth-oidc-fetch-keys(ends key k):
+defn- auth-oidc-fetch-keys(ends key k):
   ask fetch(get(ends 'jwks')):
     fn(res):
       good =: res.ok && map?(res.body) && vector?(get(res.body 'keys'))
@@ -387,17 +394,20 @@ defn auth-oidc-fetch-keys(ends key k):
         later(k(keys false) kv-put(key keys 3600))
         k(nil false)
 
-defn auth-oidc-claims(req provider p entry token opts done):
+defn- auth-oidc-claims(req provider p entry token opts done):
   ask id-token(token opts):
     \(auth-oidc-answer(req provider p entry _ done))
 
-defn auth-oidc-answer(req provider p entry r done):
+defn- auth-oidc-answer(req provider p entry r done):
   claims =: get(r 'claims')
   login =: some(\(get(claims _)) get(p 'login' ['preferred_username']))
   if get(r 'ok'):
     auth-oauth-identity(req provider entry str(get(claims 'sub')) str(login) done)
     auth-fail(done str(provider ' sign-in failed (' get(r 'error') ')'))
 
+# Sign in the account linked to the provider's `subject`, or link or create
+# one, and give done the answer. entry is a map with "next" (where to go
+# after) and "link" (the account to link to, or nil).
 defn auth-oauth-identity(req provider entry subject login done):
   q =: 'SELECT a.id, a.name FROM identities i JOIN accounts a ON a.id = i.account WHERE i.provider = ? AND i.subject = ?'
   ask sql(q provider subject):
@@ -413,7 +423,7 @@ defn auth-oauth-identity(req provider entry subject login done):
         some?(link): auth-oauth-link(req provider subject login link next done)
         else: auth-oauth-new(req provider subject login next done)
 
-defn auth-oauth-link(req provider subject login link next done):
+defn- auth-oauth-link(req provider subject login link next done):
   ask sql('SELECT id, name FROM accounts WHERE id = ?' link):
     fn(a):
       row =: when(a.ok first(a.rows))
@@ -442,7 +452,7 @@ defn auth-oauth-new(req provider subject login next done):
         ask(random-hex(2) \(auth-oauth-create(req provider subject login str(base '-' _) next done)))
         auth-oauth-create(req provider subject login name next done)
 
-defn auth-oauth-create(req provider subject login name next done):
+defn- auth-oauth-create(req provider subject login name next done):
   one =: vector('INSERT INTO accounts (name, created) VALUES (?, ?)' name req.now)
   two =: vector('INSERT INTO identities (provider, subject, account, login, created) SELECT ?, ?, id, ?, ? FROM accounts WHERE name = ?' provider subject login req.now name)
   ask sql-batch(vector(one two)):
@@ -452,7 +462,7 @@ defn auth-oauth-create(req provider subject login name next done):
         done(hash-map('ok' true 'account' account 'created' true 'linked' false 'next' next))
         auth-fail(done 'the account store failed')
 
-defn auth-oauth-insert(req provider subject login account next done):
+defn- auth-oauth-insert(req provider subject login account next done):
   q =: 'INSERT INTO identities (provider, subject, account, login, created) VALUES (?, ?, ?, ?, ?)'
   ask sql(q provider subject get(account 'id') login req.now):
     fn(r):
@@ -462,7 +472,8 @@ defn auth-oauth-insert(req provider subject login account next done):
 
 # ---- API tokens (games and scripts: Authorization: Bearer <token>)
 
-# A new token for account: {"ok" true "token" t} (shown once; kept hashed).
+# A new API token for account, called label. k gets {"ok" true "token" t
+# "account" a}: show it once, only its hash is kept.
 defn auth-token-new(req account label k):
   ask random-hex(24):
     fn(raw):
@@ -483,7 +494,7 @@ defn need-token(next):
       auth-token-find(req t next)
       json(401 hash-map('error' 'send an API token (Authorization header, Bearer <token>)'))
 
-defn auth-token-find(req t next):
+defn- auth-token-find(req t next):
   ask sha256(t):
     fn(h):
       q =: 'SELECT a.id, a.name, t.used FROM api_tokens t JOIN accounts a ON a.id = t.account WHERE t.hash = ?'
@@ -494,21 +505,25 @@ defn auth-token-find(req t next):
             later(next(assoc(req 'account' auth-account(row) 'token-hash' h)) sql('UPDATE api_tokens SET used = ? WHERE hash = ?' req.now h))
             json(401 hash-map('error' 'that API token is not valid'))
 
-# The account's tokens: [{"id" "label" "created" "used"}] (id: a hash prefix,
-# for auth-token-revoke).
+# The account's tokens. k gets {"ok" true "tokens" [{"id" "label" "created"
+# "used"} ...]}; id is a hash prefix, for auth-token-revoke.
 defn auth-tokens(account k):
   ask sql('SELECT substr(hash, 1, 12) AS id, label, created, used FROM api_tokens WHERE account = ? ORDER BY created' get(account 'id')):
     fn(r): k(hash-map('ok' r.ok 'tokens' get(r 'rows' [])))
 
+# Delete one of the account's tokens; id is the one `auth-tokens` lists. k
+# gets {"ok" bool}.
 defn auth-token-revoke(account id k):
   ask sql('DELETE FROM api_tokens WHERE account = ? AND substr(hash, 1, 12) = ?' get(account 'id') str(id)):
     fn(r): k(hash-map('ok' (r.ok && (get(r 'changes' 0) > 0))))
 
 # ---- link codes: a game signs in with a code shown on the site
 
+# The characters of a link code, without the ones that look alike (0 and O, 1
+# and I).
 AUTH-CODE-CHARS =: 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
-defn auth-code-key(code): str('link-code:' clojure::string/upper-case(clojure::string/replace(str(code) /[\s-]/ '')))
+defn- auth-code-key(code): str('link-code:' clojure::string/upper-case(clojure::string/replace(str(code) /[\s-]/ '')))
 
 # A letter of a code from two hex digits (5 of their 8 bits).
 defn auth-code-char(pair):
@@ -526,14 +541,15 @@ defn auth-link-code(account k):
             k(hash-map('ok' true 'code' code))
             auth-fail(k 'the account store failed')
 
-# A game's code for an API token (10 tries a minute per address):
+# The game's side: a new API token for the account that made code (10 tries a
+# minute per address). Case, spaces and dashes in it don't matter. k gets
 # {"ok" true "token" t "account" a}.
 defn auth-link-claim(req code label k):
   auth-limited req 'link-ip' req.ip:
     \(auth-link-take(req code label k))
     k
 
-defn auth-link-take(req code label k):
+defn- auth-link-take(req code label k):
   key =: auth-code-key(code)
   auth-take key:
     fn(account):

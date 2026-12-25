@@ -234,7 +234,6 @@ defn tl-targets?(clip):
 # own value there, so a track only some clips have mixes with it; when
 # the entity has no value there, only the clips that have the track count.
 # Ties go to the earlier layer. One layer is tl-apply.
-
 defn tl-mix(entity layers clips):
   tl-impl-mix-by: entity layers clips \(nil?(get(_ "target")))
 

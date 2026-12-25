@@ -302,7 +302,8 @@ defn tween-impl-advance(s tw dt):
   vector: s if(done nil assoc(tw "t" t1 "segs" segs)) evs
 
 # A tick-run stage (46-script.ys): tweens-step by in.dt, its events queued
-# as "tween.NAME".   tick-after(pipeline "scripts" vector("tweens" tick-tweens))
+# as "tween.NAME".
+#   tick-after(pipeline "scripts" vector("tweens" tick-tweens))
 defn tick-tweens(s in):
   r =: tweens-step(s get(in "dt" 0))
   =>: events-add(r.0 r.1 "tween")

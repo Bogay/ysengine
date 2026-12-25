@@ -437,8 +437,9 @@ ag-impl-state-keys =: set(["clip" "blend" "by" "clips" "sync" "events" "loop" "s
 ag-impl-ops =: set(["above" "below" "at-least" "at-most" "not"])
 
 # What is wrong with a graph, as a vector of messages ([]: nothing): unknown
-# states, a "to" with no state, params the graph doesn't declare, states
-# nothing reaches, and keys with the wrong kind of value. With clips (the
+# states, a "to" with no state, params the graph doesn't declare,
+# blends whose values don't rise, events outside 0..1, states nothing
+# reaches, and keys with the wrong kind of value. With clips (the
 # game's animations) it also names clips that are graphs, and states that
 # need a clip's length (a one-shot, then, at, events, sync) when the clip
 # is neither a frame or timeline clip there nor in the graph's lengths.

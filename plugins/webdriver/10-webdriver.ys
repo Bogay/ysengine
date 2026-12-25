@@ -171,7 +171,8 @@ defn wd-shot:
 # [{"level" "message" "timestamp"} ..] (Chrome only).
 defn wd-logs(b): wd-ask(b "post" "/se/log" hash-map("type" "browser"))
 
-# Those of them that are errors.
+# The entries of wd-logs whose level is "SEVERE": errors, and files that
+# failed to load.
 defn wd-errors(b):
   asks:
     logs =: wd-logs(b)

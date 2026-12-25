@@ -13,6 +13,7 @@ defn scene-go(state name):
   s =: assoc(state "scene" name "scene-prev" get(state "scene"))
   =>: if(contains?(s "scene-stack") dissoc(s "scene-stack") s)
 
+# Is name the scene showing now?
 defn scene-is?(state name):
   (get(state "scene") == name)
 
@@ -139,7 +140,8 @@ defn scene-impl-fade-rect(state):
 scene-format =: 2
 
 # nil when doc (a scene or prefab file) is a format this engine reads, else
-# why not, naming it by name.   scene-format-error("scenes/a.yaml" doc)
+# why not, naming it by name.
+#   scene-format-error("scenes/a.yaml" doc)
 defn scene-format-error(name doc):
   f =: if(map?(doc) get(doc "format" 1) 1)
   cond:
@@ -456,7 +458,8 @@ defn scene-impl-cycle-from(live id p n):
 # Adds prefab name as entity id at pos, with its "children" (ids
 # "<id>/<child>"), merged over by opts (any entity fields, "children" too).
 # The prefabs are the state's "prefabs", or a spawned file's. Returns
-# fx(s effects...) with a phys-add for each body.   scene-instance(s "tank" "t2" [300 200] {"rot" 0.5})
+# fx(s effects...) with a phys-add for each body.
+#   scene-instance(s "tank" "t2" [300 200] {"rot" 0.5})
 defn scene-instance(s name id pos opts=nil):
   prefabs =: scene-impl-all-prefabs(s)
   e0 =: assoc(merge(opts hash-map("prefab" name "pos" pos)) "id" id)
@@ -709,7 +712,11 @@ defn scene-impl-check-player(file anims e):
 defn scene-impl-merge(a b where="the prefab override"):
   scene-impl-merge-at: where [] a b
 
+# The key "$delete", which removes a key or a named item in a prefab override.
 SCENE-DELETE =: str("$" "delete")
+
+# The key "$replace", which makes an override's list replace the prefab's
+# whole list.
 SCENE-REPLACE =: str("$" "replace")
 
 defn scene-impl-directive?(k): string?(k) && clojure::string/starts-with?(k "$")
@@ -793,7 +800,8 @@ defn scene-impl-merge-named(where path base own):
 # prefab's key, and lists were always replaced whole: so every null in an
 # entity's maps becomes {$delete: true}, and a list that would now merge by
 # name gets a {$replace: true} item first. A format 2 (or newer) doc, or one
-# that isn't a map, comes back as it is.   scene-upgrade(env.scenes.level1)
+# that isn't a map, comes back as it is.
+#   scene-upgrade(env.scenes.level1)
 defn scene-upgrade(doc):
   if (map?(doc) && (get(doc "format" 1) == 1)):
     then:

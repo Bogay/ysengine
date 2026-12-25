@@ -13,7 +13,8 @@
 # Entity id's path as a baked curve in world space (its pos, rot, scale and
 # parents applied), or nil for an unknown id or an entity without a path.
 # opts: "n" points per Bezier segment (default 16; straight segments are
-# straight whatever n is).   curve-at(scene-curve(s "patrol") 50)
+# straight whatever n is).
+#   curve-at(scene-curve(s "patrol") 50)
 defn scene-curve:
   (s id): scene-curve(s id {})
   (s id opts):

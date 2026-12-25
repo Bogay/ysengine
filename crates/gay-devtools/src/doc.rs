@@ -1017,6 +1017,10 @@ def demo-d: vector(1 2)
             assert!(!m.summary.is_empty(), "{} has no summary", m.file);
         }
         let site = Site::new(pkgs, false);
+        // The engine's own reference is complete: a new public name gets a doc
+        // comment, and an internal one `defn-` or `-impl-` in its name.
+        let undoc = site.counts().1;
+        assert!(undoc.is_empty(), "no doc comment: {undoc:?}");
         let json = site.to_json();
         for p in json["packages"].as_array().unwrap() {
             assert!(!p["description"].as_str().unwrap().is_empty(), "{} has no description", p["name"]);

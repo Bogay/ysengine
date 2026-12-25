@@ -77,8 +77,10 @@ defn dlg-choose:
 # "line", "options", "wait" (a <<wait>>) or "done" (never started, or ended).
 defn dlg-status(s): get(get(s "dlg") "status" "done")
 
+# Is a dialogue going on (a line, options or a wait)?
 defn dlg-running?(s): not((dlg-status(s) == "done"))
 
+# Has the dialogue ended, or none started?
 defn dlg-done?(s): (dlg-status(s) == "done")
 
 # The line shown, or nil: {"speaker" "Mae" "text" "Hi, Ana!" "full" "Mae:
@@ -169,7 +171,7 @@ defn dlg-view:
 
 #---------------------------------------------------------------- internals
 
-defn dlg-impl(s):
+defn- dlg-impl(s):
   d =: get(s "dlg")
   if map?(d): d hash-map("status" "done" "vars" {} "visits" {} "seen" {} "stack" [])
 

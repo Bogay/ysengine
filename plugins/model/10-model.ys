@@ -10,6 +10,7 @@
 #   model-draw(m)                  the mesh commands, one a material
 #   model-collider(m)              a physics shape
 
+# Distances smaller than this count as none.
 MODEL-EPS =: 0.0001
 
 # ---- making ----
@@ -21,6 +22,7 @@ defn model-new:
   (name): model-new(name {})
   (name materials): hash-map("name" name "materials" materials "solids" vector())
 
+# The model with one more solid.
 defn model-add(model solid): update-in(model ["solids"] conj solid)
 
 defn model-impl-face:
@@ -533,11 +535,11 @@ defn model-pick-edge(model cam x y w h radius):
 # The point numbers a face uses, outline and holes.
 defn model-face-points(face): vec(distinct(apply(concat model-impl-loops(face))))
 
-# The model with points ids of solid si moved by delta ([x y z]).
+# The model with the points numbered ids of solid number si moved by delta ([x y z]).
 defn model-move-points(model si ids delta):
   =>: (reduce (fn [m k] (update-in m ["solids" si "points" k] (fn [p] (v3-add p delta)))) model ids)
 
-# The model without face fi of solid si (the solid is then open).
+# The model without face number fi of solid number si (it is then open).
 defn model-remove-face(model si fi):
   =>: (update-in model ["solids" si "faces"] (fn [fs] (vec (concat (subvec fs 0 fi) (subvec fs (inc fi))))))
 

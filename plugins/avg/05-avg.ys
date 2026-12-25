@@ -52,6 +52,7 @@ defn avg-suspend(s): get(avg-impl(s) "suspend")
 # "mode" (the game's own screen), "input" (a value from the game) or "end".
 defn avg-status(s): get(avg-impl(s) "status" "start")
 
+# Has the story ended?
 defn avg-done?(s): (avg-status(s) == "end")
 
 # The ending reached (a name, or nil for a plain #end), once avg-done?.
@@ -161,6 +162,8 @@ defn avg-view-stage:
     a =: avg-impl(s)
     =>: vec(concat(avg-impl-draw-bg(a opts) avg-impl-draw-chars(a opts)))
 
+# The upper layer of `avg-view`: the text box, menus, ending and errors. It
+# takes the same opts.
 defn avg-view-ui:
   (s): avg-view-ui(s {})
   (s opts):
@@ -179,7 +182,7 @@ defn avg-view-ui:
 
 avg-impl-stage0 =:: {"bg": null, "chars": [], "anims": []}
 
-defn avg-impl(s):
+defn- avg-impl(s):
   a =: get(s "avg")
   when-not map?(a):
     throw: ex-info("no story loaded - call avg-load(s env name) in init, and put requires [avg] in config" {})

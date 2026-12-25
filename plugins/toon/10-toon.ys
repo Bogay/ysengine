@@ -73,6 +73,7 @@ defshader toon-ramp(uv color):
 defshader-vertex toon-outline(pos):
   =>: pos + (smooth-normal * width * length(pos - cam-pos) * color.a)
 
+# The outline's colour: `ink`, a vec3, where the mesh's image isn't clear.
 defshader toon-outline(uv color):
   ink =: param(vec3)
   =>: vec4(ink sample(uv).a)
@@ -189,9 +190,12 @@ defshader toon-gbuf(uv color):
 defshader-fn toon-tagged(a b):
   =>: step(0.001 a) * step(0.001 b)
 
+# 1 where the tags a and b differ and both are of toon meshes, else 0.
 defshader-fn toon-tag-step(a b):
   =>: step(0.006 abs(a - b)) * toon-tagged(a b)
 
+# The post pass that inks the edges `toon-gbuf` shows. Params: ink (a vec3),
+# reach, tags, normals and depths.
 defshader toon-edges(uv color):
   ink =: param(vec3)
   c =: sample(uv)
@@ -216,6 +220,7 @@ defshader toon-edges(uv color):
   e =: max(max((te * tags) (ne * step(0.001 normals))) (de * step(0.001 depths))) * on
   =>: vec4(mix(c.rgb ink e) c.a)
 
+# The params of `toon-edges` when none are given.
 toon-edge-defaults =::
   reach: 2
   tags: 1

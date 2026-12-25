@@ -81,12 +81,14 @@ defshader-fn sdf-box(p b):
   q =: abs(p) - b
   =>: length(max(q vec2(0 0))) + min(max(q.x q.y) 0)
 
+# The distance from p to the line from a to b.
 defshader-fn sdf-segment(p a b):
   pa =: p - a
   ba =: b - a
   h =: clamp((dot(pa ba) / dot(ba ba)) 0 1)
   =>: length(pa - (ba * h))
 
+# The distance from p to the triangle p0 p1 p2, negative inside.
 defshader-fn sdf-triangle(p p0 p1 p2):
   e0 =: p1 - p0
   e1 =: p2 - p1
@@ -116,6 +118,7 @@ defshader-fn sdf-smin(a b k):
   h =: clamp((0.5 + (0.5 * ((b - a) / kk))) 0 1)
   =>: mix(b a h) - (kk * h * (1 - h))
 
+# The smooth maximum of a and b, joining over about k pixels.
 defshader-fn sdf-smax(a b k): 0 - sdf-smin((- a) (- b) k)
 
 # Colour a distance: fill with color, an outline line wide in line-color,

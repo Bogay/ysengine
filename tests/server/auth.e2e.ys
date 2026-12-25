@@ -6,13 +6,13 @@
 # Worker under `wrangler dev`. The fake always runs on gay-server; --fetch-also
 # (GAY_FETCH_ALSO on the Worker) lets the app reach it.
 #
-#   gay script plugins/auth/e2e.ys
+#   gay script tests/server/auth.e2e.ys
 #
 # GAY_SERVER (default target/release/gay-server) runs the native one; the
 # Worker needs wrangler (WRANGLER=path, or on PATH) and is skipped without
 # it (and builds the wasm module, which needs the wasm32-unknown-unknown target).
 
-requires =:: [../../tests/server/harness.ys]
+requires =:: [./harness.ys]
 
 HTTP =: 'http://'
 
