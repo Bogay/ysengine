@@ -895,9 +895,9 @@ it.
   reaches over an edge it folds onto the face beyond, so a sign or a crack bends round a corner
   without stretching; it folds once, not on round a second corner. A stamp is paint like a
   stroke: it covers what is under it, the eraser rubs it out, undo takes it back and **Save**
-  bakes it into the image, after which it no longer moves. **Refresh**, beside the materials'
-  image, reads the game's images and sheets again after one is added or sliced; while the game
-  has no sliced sheet the panel says so under the button.
+  bakes it into the image, after which it no longer moves. A sheet sliced and saved in the
+  Assets tool is in the list when the Model tool is picked again; while the game has no sliced
+  sheet the panel says so under the button, with a **Refresh** beside it.
 - Three **handles** stand on what is picked in **Face**, **Point** or **Edge**, a face, a point,
   an edge or a whole solid: a red arrow along x, a green one along y and a blue one along z. A drag
   that starts on an arrow's tip moves the pick along that axis alone, in the same steps as any
@@ -960,7 +960,7 @@ it.
   material and `x` removes one no face has. The image list holds the PNG files in `assets/`;
   **Add** opens the system's file dialog and copies the PNG picked there into `assets/` under its
   own name (a name already there is refused), and **Refresh** reads the folder again after a file
-  is put there by hand. **To face** gives the current material
+  is put there by hand while the tool is open. Picking the tool reads it again too. **To face** gives the current material
   to the picked face and **To solid** to every face of the picked solid.
   The image repeats by the world's axes, so walls side by side continue each other.
   A name is part of the baked mesh files' names, so it

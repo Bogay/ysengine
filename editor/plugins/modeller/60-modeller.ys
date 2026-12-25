@@ -423,6 +423,11 @@ defn ed-modeller-view-input(s ui r in):
 
 # ---- the panel's buttons, the files ----
 
+# While another tool is on, the lists of the game's files are marked as old:
+# an image added or a sheet sliced there is offered when this tool is back.
+defn ed-modeller-update(s in):
+  =>: vector(if(((s.tool != "modeller") && get(mt-state(s) "listed")) assoc-in(s ["tools" "modeller" "listed"] false) s) [])
+
 defn mt-names(entries):
   =>: vec(sort(keep(\(second(re-matches(/(.+)\.yaml/ get(_ "name")))) entries)))
 
@@ -469,15 +474,15 @@ defn ed-modeller-edits(s ui in lay):
   mode =: first(filter(\(ui-clicked?(ui str("mt-mode-" first(_)))) MT-MODES))
   how =: first(filter(\(ui-clicked?(ui str("mt-how-" first(_)))) MT-HOWS))
   axis =: first(filter(\(ui-clicked?(ui str("mt-move-" first(_)))) MT-AXES))
-  # Refresh (mt-mat-look) looks at the game's folders again: models, images
-  # and sheets added since.
+  # Refresh (mt-mat-look, and mt-stamp-look while there is no sheet) looks at
+  # the game's folders again: models, images and sheets added since.
   # Add (mt-img-add) asks for a PNG anywhere on the disk and copies it into
   # the game's assets/ (63-modeller-mat.ys).
   r =: cond(
     not(get(st "listed")) vector(assoc(st "listed" true) vector(fs-list("mt-ls" MT-DIR) fs-list("mt-img" "assets")))
     ui-clicked?(ui "mt-wide") vector(assoc(st "wide" not(get(st "wide"))) [])
     ui-clicked?(ui "mt-edges") vector(assoc(st "edges" not(mt-edges?(st))) [])
-    ui-clicked?(ui "mt-mat-look") vector(merge(st hash-map("listed" false "msg" nil)) [])
+    (ui-clicked?(ui "mt-mat-look") || ui-clicked?(ui "mt-stamp-look")) vector(merge(st hash-map("listed" false "msg" nil)) [])
     ui-clicked?(ui "mt-img-add") vector(assoc(st "msg" nil) vector(fs-open-file("mt-import" [".png"] "file")))
     get(fs-answer(in "mt-import") "file") vector(st mt-import-fx(fs-answer(in "mt-import")))
     (fs-answer(in "mt-import-copy") || fs-error(in "mt-import")) vector(mt-imported(st in) [])

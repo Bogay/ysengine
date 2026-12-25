@@ -18,16 +18,20 @@ MT-STAMP-WIDTHS =: vector(0.25 0.5 1 2 4)
 # [state effects]. A sheet whose atlas can't be read has no regions. The
 # stamps a command asked for before its sheet was read ("swait") are put
 # on once it is.
+# A region is written as [x y w h], or as {"rect" [x y w h] "pivot" ...} once
+# the Assets tool gave it a pivot: a stamp takes the rect of both.
 defn mt-stamp-atlases(st in):
   listed =: fs-answer(in "mt-img")
   stems =: when(listed vec(sort(keep(\(second(re-matches(/(.+)\.atlas\.json/ get(_ "name")))) (fs-entries(in "mt-img") || [])))))
   st =: if(listed assoc(st "atlas-asked" vec(distinct(concat(get(st "atlas-asked" []) stems)))) st)
   got =: filter(\(fs-answer(in str("mt-atlas/" _))) get(st "atlas-asked" []))
-  st =: reduce(\(assoc-in(_1 ["atlases" _2] get((fs-data(in str("mt-atlas/" _2)) || {}) "regions" {}))) st got)
+  st =: reduce(\(assoc-in(_1 ["atlases" _2] mt-stamp-rects(fs-data(in str("mt-atlas/" _2))))) st got)
   ready =: filter(\(contains?(get(st "atlases" {}) get(_ "sheet"))) get(st "swait" []))
   st =: if(seq(ready) assoc(st "swait" vec(remove(\(contains?(get(st "atlases" {}) get(_ "sheet"))) get(st "swait")))) st)
   st =: reduce(mt-stamp-put st ready)
   =>: vector(st if(listed mapv(\(fs-read(str("mt-atlas/" _) str("assets/" _ ".atlas.json") "json")) stems) vector()))
+
+defn mt-stamp-rects(atlas): into({} keep(\(when(sequential?(get(val(_) "rect")) vector(key(_) get(val(_) "rect")))) ed-slice-regions-of(atlas)))
 
 # A stamp a command asked for, {"solid" "face" "at" "sheet" "region"
 # "width" "turn"}, put on; a region its sheet doesn't have only leaves a
@@ -155,6 +159,7 @@ defn mt-stamp-panel(ui st x y w):
   ui =: if(seq(regions) ui-dropdown(ui "mt-sregion" vector((x + (2 * (bw + 6))) y bw 28) regions at(regions get(picked "region"))) ui)
   ui =: if(seq(sheets) ui-dropdown(ui "mt-ssheet" vector((x + bw + 6) y bw 28) sheets at(sheets get(picked "sheet"))) ui-label(ui "no sheet" (x + bw + 12) (y + 6) {"color" "dim"}))
   # Where sheets come from, while the game has none sliced.
+  ui =: if(empty?(sheets) ui-button(ui "mt-stamp-look" vector((x + (2 * (bw + 6))) y bw 28) "Refresh") ui)
   ui =: if(empty?(sheets) reduce(\(ui-label(_1 nth(MT-STAMP-HINT _2) x (y + 32 + (_2 * 18)) {"color" "dim"})) ui range(count(MT-STAMP-HINT))) ui)
   =>: vector(ui (y + 34 + if(empty?(sheets) MT-HINT-H 0)))
 

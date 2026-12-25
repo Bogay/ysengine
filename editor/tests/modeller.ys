@@ -255,6 +255,12 @@ k-rub =: run(k-one {"cmd" "model-paint" "face" 0 "points" [[0 1 1]] "erase" true
 k-wait =: run(s2 {"cmd" "model-stamp" "face" 0 "at" [0 1 1] "sheet" "signs" "region" "f"})
 k-got =: test-step(k-wait {"fs" {"mt-atlas/signs" {"data" {"regions" {"f" [0 0 16 16]}}}}})
 k-less =: test-step(k-wait {"fs" {"mt-atlas/signs" {"data" {"regions" {"g" [0 0 16 16]}}}}})
+# A region with a pivot is a map in the file. Sheets sliced in another tool are read on the way back.
+k-seen =: test-step(k-listed {"fs" {"mt-img" {"entries" [{"name" "signs.atlas.json" "dir" false "size" 9}]}}})
+k-pivot =: run(test-step(k-seen {"fs" {"mt-atlas/signs" {"data" {"regions" {"f" {"rect" [0 0 32 16] "pivot" [0.5 1]} "odd" {"pivot" [0 0]}}}}}}) {"cmd" "model-stamp" "face" 0 "at" [0 1 1] "sheet" "signs" "region" "f" "width" 1})
+k-away =: test-step(ed-pick-tool-name(t2 "assets") {})
+k-again =: filterv(\(get(_ "fs") && contains?(set(["mt-ls" "mt-img"]) get(_ "id"))) test-effects(ed-pick-tool-name(k-away "modeller") {}))
+k-look =: st(first(ed-modeller-edits(t2 hash-map("events" vector(hash-map("id" "mt-stamp-look" "type" "click"))) {} {})))
 k-cut =: run(k-one {"cmd" "model-cut" "face" 0 "from" [0 0 1] "to" [0 2 1]})
 # Whole solids (66-modeller-solid.ys): a slab beside the box, with a stroke on its top.
 w-two =: run(run(s2 {"cmd" "model-shape" "shape" "rect" "from" [2 -1] "to" [3 1] "height" 0.5}) {"cmd" "model-paint" "solid" 1 "face" 1 "points" [[2.5 0.5 0]] "size" 0.1})
@@ -451,6 +457,9 @@ c-dent =: reply(s2 {"cmd" "model-pocket" "face" 4 "shape" "rect" "from" [-0.5 -0
   expect("saved paint is scaled to another density" vector(count(get(p-half "pbase")) get-in(first(get(p-half "pbase")) ["group" 0 "w"])) [6 128.0])
   expect("two triangles in one box are told apart" count(distinct(p-keys)) 2)
   expect("the atlases of the sheets listed are read" mapv(\(get(_ "path")) filter(\(get(_ "id") == "mt-atlas/signs") k-asks)) ["assets/signs.atlas.json"])
+  expect("a region with a pivot is stamped by its rect, one without a rect is not offered" vector(mt-stamp-regions(st(k-pivot) "signs") count(get(st(k-pivot) "strokes")) get-in(first(get(st(k-pivot) "pdraw")) ["group" 0 "h"])) [["f"] 1 16.0])
+  expect("coming back from another tool lists the game's folders again, staying does not" vector(get(st(k-away) "listed") count(k-again) count(filter(\(get(_ "id") == "mt-img") test-effects(t2 {})))) [false 2 0])
+  expect("Refresh in the stamp row, while there is no sheet, lists them too" vector(get(k-look "listed") contains?(texts(mt-set(t2 assoc(st(t2) "mode" "paint"))) "Refresh")) [false true])
   expect("a stamp is one stroke, upright on a wall" vector(count(get(st(k-one) "strokes")) get(st(k-one) "mode") get(k-place "right") get(k-place "down")) [1 "paint" [1.0 0.0 0.0] [0.0 -1.0 0.0]])
   expect("it draws its region as wide as asked, at 32 px a unit" vector(get(k-draw "region") get(k-draw "w") get(k-draw "h") boolean(get(k-draw "sprite"))) ["f" 32 32 true])
   expect("near an edge it folds onto the face beyond, its right turned with it" vector(mapv(\(get(_ "right")) k-folded) count(get(st(k-fold) "pdraw"))) [[[1.0 0.0 0.0] [0.0 0.0 -1.0]] 2])
