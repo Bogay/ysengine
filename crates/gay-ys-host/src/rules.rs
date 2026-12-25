@@ -206,6 +206,14 @@ pub const RULES: &[Rule] = &[
         explain: "A `defshader` body is compiled to WGSL, so it can call the WGSL built-ins (`sin`, `mix`, `smoothstep`, ...), the forms defshader knows (`if`, `reduce`, `sample`, ...), `Math/` names and `defshader-fn` helpers, not the game's or the prelude's YS functions. `det-sin(x)` there fails when the shader loads (\"unknown function det-sin\") and its draws fall back to the built-in shader. Write `sin(x)`, or define the helper with `defshader-fn`.",
     },
     Rule {
+        id: "shader-branch-read",
+        group: "correctness",
+        kind: "trap",
+        level: None,
+        summary: "an image read or `fwidth` in a branch of a shader that depends on the pixel",
+        explain: "The `if` or `cond` at the end of a `reduce` fn runs only the branch taken. Where its test differs from pixel to pixel, WGSL doesn't allow `image`, `image-repeat`, `sample`, `fwidth`, `dpdx` or `dpdy` in it, nor a `defshader-fn` that uses them: they compare the pixel with its neighbours, which may have taken another branch. The desktop and WebGL2 don't check it, but a browser with WebGPU may refuse the shader and draw nothing. Read the image before the `reduce` and use the value in the branch. `image-pixel` compares nothing, so it can be read anywhere.",
+    },
+    Rule {
         id: "wrong-arity",
         group: "correctness",
         kind: "arity",

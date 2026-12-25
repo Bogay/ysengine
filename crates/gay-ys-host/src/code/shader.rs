@@ -1,53 +1,89 @@
 //! defshader bodies for the analysis: the calls in them are checked against
 //! the prelude's `sh-known-names` (crates/gay-core/prelude/90-shader.ys),
 //! `Math/` names and the project's `defshader-fn`s (lint rule
-//! unknown-shader-fn), since WGSL has no other functions.
+//! unknown-shader-fn), since WGSL has no other functions. The bodies are
+//! kept as `Form`s too, for the reads browsers refuse (code/shader_flow.rs).
 
 use super::*;
+
+/// A form of a shader's body, with where its calls are written.
+#[derive(Debug)]
+pub(super) enum Form {
+    Name(String),
+    Vec(Vec<Form>),
+    Call(Call),
+    /// A number, a string, a keyword or a quoted name.
+    Plain,
+}
+
+#[derive(Debug)]
+pub(super) struct Call {
+    pub op: String,
+    pub args: Vec<Form>,
+    /// Its line, first and last column.
+    pub at: (u32, u32, u32),
+}
+
+/// A `defshader`, `defshader-vertex` or `defshader-fn`.
+#[derive(Debug)]
+pub(super) struct Shader {
+    pub head: String,
+    pub name: String,
+    pub args: Vec<String>,
+    pub body: Vec<Form>,
+}
 
 impl Walker<'_> {
     /// `defshader name(args): body` and the like: note the calls in the
     /// body (checked against the shader's known calls by the project) and
     /// the name a `defshader-fn` defines.
     pub(super) fn shader_form(&mut self, head: &str, f: &[Value]) {
-        if head == "defshader-fn"
-            && let Some(Value::List(sig)) = f.get(1)
-            && let Some(n) = sig.as_slice().first().and_then(Value::as_sym)
-        {
-            self.info.shader_fns.push(n.to_string());
-        }
+        let sig: Vec<String> = match f.get(1) {
+            Some(Value::List(sig)) => sig.as_slice().iter().filter_map(Value::as_sym).map(str::to_string).collect(),
+            _ => Vec::new(),
+        };
         let saved = self.pos;
-        for x in f.iter().skip(2) {
-            self.shader_calls(x);
-        }
+        let body = f.iter().skip(2).map(|x| self.shader_body(x)).collect();
         self.pos = saved;
+        if let Some((name, args)) = sig.split_first() {
+            self.info.shaders.push(Shader { head: head.to_string(), name: name.clone(), args: args.to_vec(), body });
+        }
     }
 
-    fn shader_calls(&mut self, v: &Value) {
+    /// v as a `Form`, its calls noted in `shader_calls`.
+    fn shader_body(&mut self, v: &Value) -> Form {
         match v {
-            Value::Vec(xs) => xs.iter().for_each(|x| self.shader_calls(x)),
+            Value::Sym(n) => Form::Name(n.to_string()),
+            Value::Vec(xs) => Form::Vec(xs.iter().map(|x| self.shader_body(x)).collect()),
             Value::List(l) => {
                 let saved = self.pos;
                 if let Some(&p) = self.at.get(&(Rc::as_ptr(&l.items) as usize)) {
                     self.pos = p;
                 }
                 let f = l.as_slice();
-                match f.first() {
-                    Some(Value::Sym(h)) if &**h == "quote" => {}
+                let form = match f.first() {
+                    Some(Value::Sym(h)) if &**h == "quote" => Form::Plain,
                     Some(Value::Sym(h)) => {
-                        let h = h.to_string();
-                        let (line, col, end) = self.find(&h);
-                        let line = self.here(line);
+                        let op = h.to_string();
+                        let (line, col, end) = self.find(&op);
+                        let at = (self.here(line), col, end);
+                        self.info.shader_calls.push((op.clone(), at.0, col, end));
                         // A reduce's fn: its parameters are not calls.
-                        let skip = if h == "fn" { 2 } else { 1 };
-                        self.info.shader_calls.push((h, line, col, end));
-                        f.iter().skip(skip).for_each(|x| self.shader_calls(x));
+                        let args = match f.get(1) {
+                            Some(Value::Vec(ps)) if op == "fn" => {
+                                let ps = ps.iter().filter_map(Value::as_sym).map(|p| Form::Name(p.to_string())).collect();
+                                std::iter::once(Form::Vec(ps)).chain(f.iter().skip(2).map(|x| self.shader_body(x))).collect()
+                            }
+                            _ => f.iter().skip(1).map(|x| self.shader_body(x)).collect(),
+                        };
+                        Form::Call(Call { op, args, at })
                     }
-                    _ => f.iter().for_each(|x| self.shader_calls(x)),
-                }
+                    _ => Form::Vec(f.iter().map(|x| self.shader_body(x)).collect()),
+                };
                 self.pos = saved;
+                form
             }
-            _ => {}
+            _ => Form::Plain,
         }
     }
 }
@@ -61,7 +97,7 @@ impl Project {
         if known.is_empty() {
             return Vec::new();
         }
-        let fns: HashSet<&str> = std::iter::once(&self.prelude).chain(self.files.iter().map(|(_, i)| i)).flat_map(|i| i.shader_fns.iter().map(String::as_str)).collect();
+        let fns: HashSet<&str> = std::iter::once(&self.prelude).chain(self.files.iter().map(|(_, i)| i)).flat_map(|i| i.shaders.iter()).filter(|s| s.head == "defshader-fn").map(|s| s.name.as_str()).collect();
         info.shader_calls
             .iter()
             .filter(|(n, ..)| !n.starts_with("Math/") && !known.contains(n) && !fns.contains(n.as_str()))

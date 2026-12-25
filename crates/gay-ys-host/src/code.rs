@@ -40,6 +40,7 @@ use gay_ys::value::Value;
 mod defscript;
 mod scenes;
 mod shader;
+mod shader_flow;
 
 /// The path the prelude goes by in answers (its text is `prelude`'s answer).
 pub const PRELUDE_FILE: &str = "prelude.ys";
@@ -157,8 +158,8 @@ struct FileInfo {
     scripts: Vec<Json>,
     /// The calls in its defshader bodies: name, line, first and last column.
     shader_calls: Vec<(String, u32, u32, u32)>,
-    /// The names its `defshader-fn`s define.
-    shader_fns: Vec<String>,
+    /// Its shaders and shader fns, for the reads browsers refuse.
+    shaders: Vec<shader::Shader>,
     /// The calls a shader may make (the prelude's `sh-known-names`).
     shader_known: Vec<String>,
 }
@@ -1040,6 +1041,8 @@ struct Project {
     /// does at run time), else the prelude's.
     globals: HashMap<String, Def>,
     macros: HashSet<String>,
+    /// The reads in its shaders that browsers refuse, once asked for.
+    branch_reads: std::cell::OnceCell<Vec<Problem>>,
 }
 
 impl Project {
@@ -1058,7 +1061,7 @@ impl Project {
         }
         globals.extend(game);
         let macros = globals.values().filter(|d| d.kind == "macro").map(|d| d.name.clone()).collect();
-        Project { files, prelude, globals, macros }
+        Project { files, prelude, globals, macros, branch_reads: Default::default() }
     }
 
     /// The native plugins whose functions the game calls by their own
@@ -1161,6 +1164,7 @@ impl Project {
             }
         }
         out.extend(self.shader_problems(path, info));
+        out.extend(self.branch_reads.get_or_init(|| self.shader_branch_reads()).iter().filter(|p| p.file == path).cloned());
         out.sort_by_key(|p| (p.line, p.col));
         out
     }
