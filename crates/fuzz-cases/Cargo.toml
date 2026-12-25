@@ -20,9 +20,9 @@ serde = "1"
 serde_yaml_ng = "0.10"
 stacker = "0.1"
 gay-ys-front = { path = "../gay-ys-front" }
-gay-ys-host = { path = "../gay-ys-host" }
+gay-ys-host = { path = "../gay-ys-host", features = ["qr"] }
 gay-particles = { path = "../gay-particles" }
-gay-formats = { path = "../gay-formats", features = ["media", "archive"] }
+gay-formats = { path = "../gay-formats", features = ["media", "archive", "qr"] }
 gay-render = { path = "../gay-render" }
 # Downloads (the http case): the same machine the engine reads responses with.
 gay-http = { path = "../gay-http" }

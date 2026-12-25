@@ -102,6 +102,9 @@ input_kinds! {
     MeshVerts = "mesh-verts",
     /// PNG images: sprites, textures, the window icon and cursors.
     Image = "image",
+    /// A picture that a game hands the qr native plugin (crates/gay-qr,
+    /// `qr-read`), and the QR codes in it.
+    Qr = "qr",
     /// TTF and OTF fonts.
     Font = "font",
     /// WAV, OGG and MP3 sounds.

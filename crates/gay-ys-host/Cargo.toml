@@ -31,6 +31,7 @@ gay-avg = { path = "../gay-avg", optional = true }
 gay-blender = { path = "../gay-blender", optional = true }
 gay-video = { path = "../gay-video", optional = true }
 gay-synth = { path = "../gay-synth", optional = true }
+gay-qr = { path = "../gay-qr", optional = true }
 gay-schema = { path = "../gay-schema", optional = true }
 # WebAssembly plugins (#489, plugin.yaml `kind: wasm`): modules a game
 # ships, run on wasmi (pure Rust, so the browser's module has it too).
@@ -60,6 +61,9 @@ blender = ["dep:gay-blender"]
 synth = ["dep:gay-synth"]
 # Checking data against a schema written as data: schema-check, schema-fill (#537).
 schema = ["dep:gay-schema"]
+# QR codes: qr-encode, qr-read. Off by default, as it brings the image
+# decoders, which gay-server has no use for; the engine turns it on.
+qr = ["dep:gay-qr"]
 # `kind: wasm` plugins: WebAssembly modules in a game's plugins/ (#489).
 wasm = ["dep:gay-guest", "dep:gay-wasm"]
 # AV1 video in WebM for the `video` effect (#908): decoded with rav1d, whose

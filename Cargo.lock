@@ -1761,6 +1761,7 @@ dependencies = [
  "image",
  "matroska-demuxer",
  "opus-pure",
+ "quircs",
  "rav1d",
  "rodio",
  "serde",
@@ -1908,6 +1909,18 @@ version = "0.7.0"
 dependencies = [
  "gay-ys",
  "serde_json",
+]
+
+[[package]]
+name = "gay-qr"
+version = "0.7.0"
+dependencies = [
+ "base64 0.22.1",
+ "gay-formats",
+ "gay-plugin",
+ "gay-ys",
+ "image",
+ "qrcodegen",
 ]
 
 [[package]]
@@ -2111,6 +2124,7 @@ dependencies = [
  "gay-markdown",
  "gay-nav",
  "gay-plugin",
+ "gay-qr",
  "gay-schema",
  "gay-slice",
  "gay-spatial",
@@ -4394,6 +4408,17 @@ dependencies = [
  "socket2",
  "tracing",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "quircs"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d71dee9e56835add6f9c26227e6c690b19eda9414f5affc666c3ec833ba140dc"
+dependencies = [
+ "num-derive 0.4.2",
+ "num-traits",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

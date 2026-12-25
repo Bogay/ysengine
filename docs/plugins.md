@@ -226,7 +226,7 @@ manifest, but `plugin-info` gives what it says about itself, with `kind: native`
 and `native-plugins()` lists them:
 
 ```yaml
-native-plugins()        # ["avg" "markdown" "nav" "slice" "spatial" "synth" "table" "tui" "yarn"]
+native-plugins()        # ["avg" "markdown" "nav" "qr" "schema" "slice" "spatial" "synth" "table" "tui" "yarn"]
 plugin-info("spatial")  # {"name" "spatial" "kind" "native" "version" "0.2.0" "license" "MIT"
                         #  "description" "A spatial hash: ..." "functions" ["spatial-grid" ...]}
 ```
@@ -1056,6 +1056,7 @@ This engine has these:
 | `avg` | `avg-story(ir)`, `avg-start(ir)`, `avg-step(ir state answer opts)` | [plugins/avg.md](plugins/avg.md) |
 | `blender` | none: a source (`find`, `inspect`, `export`) that runs Blender to export `.blend` files to glTF, for the editor's Blender import | [blender.md](blender.md) |
 | `schema` | `schema-check(schema value)`, `schema-fill(schema value)` | [schema.md](schema.md) |
+| `qr` | `qr-encode(text level?)`, `qr-read(bytes)` | [qr.md](qr.md) |
 | `video` | none: draws the frames of the `video` effect's AV1 videos (off by default: build with `--features video`) | [video.md](video.md) |
 | `markdown` | `md-parse(text)`, `md-search(notes query opts)`, `md-outline(text)`, `md-plain(text)`, `md-html(text)`, `md-page(text opts?)`, `md-words(text)` | [markdown.md](markdown.md) |
 

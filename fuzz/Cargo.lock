@@ -712,6 +712,7 @@ dependencies = [
  "image",
  "matroska-demuxer",
  "opus-pure",
+ "quircs",
  "rav1d",
  "rodio",
  "serde",
@@ -813,6 +814,17 @@ version = "0.7.0"
 dependencies = [
  "gay-ys",
  "serde_json",
+]
+
+[[package]]
+name = "gay-qr"
+version = "0.7.0"
+dependencies = [
+ "base64",
+ "gay-formats",
+ "gay-plugin",
+ "gay-ys",
+ "qrcodegen",
 ]
 
 [[package]]
@@ -943,6 +955,7 @@ dependencies = [
  "gay-markdown",
  "gay-nav",
  "gay-plugin",
+ "gay-qr",
  "gay-schema",
  "gay-slice",
  "gay-spatial",
@@ -1816,6 +1829,23 @@ name = "pxfm"
 version = "0.1.30"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
+
+[[package]]
+name = "qrcodegen"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
+
+[[package]]
+name = "quircs"
+version = "0.10.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d71dee9e56835add6f9c26227e6c690b19eda9414f5affc666c3ec833ba140dc"
+dependencies = [
+ "num-derive 0.4.2",
+ "num-traits",
+ "thiserror",
+]
 
 [[package]]
 name = "quote"
