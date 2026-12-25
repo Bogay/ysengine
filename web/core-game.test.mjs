@@ -9,7 +9,8 @@
 //   - a clock that is not a number or without end changes nothing;
 //   - online play's calls: env.net, frames (snap, load, advance, render), hashes,
 //     and a save that waits for its tick to settle;
-//   - a game package's progress, and `requires:` of what the page lacks.
+//   - a game package's progress, and `requires:` of what the page lacks;
+//   - env keys from the page, and a sandbox.
 // Skipped when web/engine/pkg is not built (scripts/build-web.sh).
 import { existsSync, readFileSync } from 'node:fs';
 import { skip } from './test-skip.mjs';
@@ -176,6 +177,38 @@ defn view(state): vector()
 `);
   check('requires: what the page lacks is an error', /webgpu/.test(g.error() ?? '') && /WebGL2/.test(g.error()), String(g.error()));
   m.WebGame.setMissing('{}');
+  g.free();
+}
+{
+  // Env keys from the page: the studio's edit, the sketch's code.
+  const files = new m.WebFiles();
+  files.add('main.ys', new TextEncoder().encode(`!ys-0
+defn init(env):
+  =>: hash-map("dir" get-in(env vector("edit" "dir")) "code" get-in(env vector("sketch" "code")))
+defn update(state in): state
+defn view(state): vector()
+`));
+  const g = m.WebGame.open(files, 1, '', undefined, undefined, JSON.stringify({ edit: { dir: 'pong' }, sketch: { code: 'x' } }));
+  const s = JSON.parse(g.state());
+  check('init sees the env keys the page gave', !g.error() && s.dir === 'pong' && s.code === 'x', `${g.error()} ${g.state()}`);
+  g.free();
+}
+{
+  // Last: a sandbox holds for the module's life.
+  check('an allow list with a word it does not know is said to be wrong', /fly/.test(m.WebGame.sandbox('["fly"]') ?? ''), 'no answer');
+  const g = open(`!ys-0
+defn config():
+  =>: hash-map("title" "t" "http" vector("example.com"))
+defn init(env):
+  =>: fx(hash-map("got" nil) hash-map("http" "get" "id" "a" "url" "https://example.com/x"))
+defn update(state in):
+  =>: assoc(state "got" or(get(in "http") state.got))
+defn view(state): vector()
+`);
+  g.setLive(true);
+  update(g);
+  update(g);
+  check('and allows nothing: http is refused', g.takeHttp() === '[]' && !!JSON.parse(g.state()).got?.a?.error, `${g.error()} ${g.state()}`);
   g.free();
 }
 console.log(failed ? `${failed} failed` : 'the game core stands on its own');

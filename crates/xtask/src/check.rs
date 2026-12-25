@@ -322,8 +322,10 @@ fn browser_e2e(s: &mut Steps) {
     s.run("web-render", node(&["web/render.e2e.mjs"]));
     // The studio (web/edit.html): the Games dialog, copies and zips.
     s.run("web-edit", node(&["web/edit.e2e.mjs"]));
+    s.run("web-edit-old", node(&["web/edit.e2e.mjs", "old"]));
     // The sketch (web/sketch.html): Live, Run and a shared link.
     s.run("web-sketch", node(&["web/sketch.e2e.mjs"]));
+    s.run("web-sketch-old", node(&["web/sketch.e2e.mjs", "old"]));
     // Hosted games: files in memory, the time limit and game-relative folders.
     s.run("web-host", node(&["web/host.e2e.mjs"]));
     // The same on play.html?core=0: the hosting and the hosted game on engine.js's own game flow.

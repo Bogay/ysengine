@@ -81,6 +81,12 @@ pub trait Platform: Disk {
         false
     }
 
+    /// More keys of init's env, from the page around the game: `edit` for the
+    /// studio's editor (web/edit.js), `sketch` (web/sketch.js). None by default.
+    fn env(&self) -> serde_json::Map<String, Value> {
+        serde_json::Map::new()
+    }
+
     /// Why this machine lacks capability `name` (config `requires:`), or None
     /// when it has it.
     fn missing(&self, name: &str) -> Option<String> {

@@ -92,7 +92,7 @@ using it load.
 - `play.html` runs a game on the desktop's own `Game` (`crates/gay-core/src/game/`, exported as
   `WebGame`): `core-game.js` hands it the game's files and each update's input, and `engine.js`
   does the drawing, the sound, the input and the storage around it. `?core=0` goes back to
-  `engine.js`'s own flow, which the studio, the sketch and sandboxed frames still use
+  `engine.js`'s own flow; a sandboxed frame always runs on the core
   ([ENGINE.md](ENGINE.md)).
 - `engine.js`'s own flow follows `crates/gay-core/src/game/`: it loads `src/prelude.ys` (`serve.py` joins
   `crates/gay-core/prelude/*.ys` into it) + `main.ys` + `crates/gay-core/src/driver.ys` into the runtime, then drives

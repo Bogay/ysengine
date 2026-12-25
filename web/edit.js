@@ -15,6 +15,7 @@
 // - url:<folder URL>: any folder served with files.json or sources.json.
 import { openYs } from './ys.js';
 import { Game, attachInput } from './engine.js';
+import { CoreGame } from './core-game.js';
 import { makeRenderer, showNoRenderer } from './gpu.js';
 import { ServerFolder, pickFile, saveFile } from './fs.js';
 import { ProjectFolder } from './project-folder.js';
@@ -134,7 +135,8 @@ function studioInfo() {
   };
 }
 
-const game = new Game({
+// ?core=0: on engine.js's own game flow, as on play.html.
+const game = new (params.get('core') === '0' ? Game : CoreGame)({
   ys, canvas, name: 'editor', renderer,
   gameUrl: new URL('editor/', root), srcUrl: new URL('src/', root),
   rootUrl: spec.url,

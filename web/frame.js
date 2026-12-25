@@ -104,7 +104,9 @@ async function start(m) {
   fit();
   attachInput(canvas, () => game);
 
-  await Promise.all([game.init(), ys.ready, loadEngine()]);
+  const [engine] = await Promise.all([loadEngine(), game.init(), ys.ready]);
+  // For good, before any game opens (a list it can't read allows nothing: Box.rules says so).
+  engine.WebGame.sandbox(JSON.stringify(m.allow ?? null));
   await ys.setCallLimit?.(Number.isFinite(m.limit) && m.limit > 0 ? m.limit : TIME_LIMIT_MS);
   await game.load(pack.overlay['main.ys'], { keepState: false });
   fit();
