@@ -131,6 +131,11 @@ pub async fn create_renderer(canvas: web_sys::HtmlCanvasElement, allow_webgpu: b
     };
     let mut desc = wgpu::InstanceDescriptor::new_without_display_handle();
     desc.backends = backends;
+    // A WebGL fence can't signal before the page's task ends, so without
+    // this nothing a frame submitted is freed until the frame is over, and a
+    // frame of many passes (a street repainting fifty canvases) held over
+    // 1 GB of wgpu's command buffers and their trackers.
+    desc.backend_options.gl.fence_behavior = wgpu::GlFenceBehavior::AutoFinish;
     let instance = wgpu::Instance::new(desc);
     let surface = instance
         .create_surface(wgpu::SurfaceTarget::Canvas(canvas))
