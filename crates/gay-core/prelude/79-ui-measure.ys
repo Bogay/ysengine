@@ -58,7 +58,7 @@ defn ui-impl-measure-content(k axis fit):
 # Lengths of shares in left px. Those that a bound stops get the bound, and
 # the others share the rest again.
 defn ui-impl-measure-grow(items left):
-  all =: ui-impl-measure-sum(\(_.share) items)
+  all =: max(0.001 ui-impl-measure-sum(\(_.share) items))
   tried =: mapv(\((max(0 left) * _.share) / all) items)
   held =: mapv(\(ui-impl-measure-clamp(_1 _2.lo _2.hi)) tried items)
   off =: reduce(+ 0 held) - reduce(+ 0 tried)
@@ -201,21 +201,22 @@ defn ui-impl-measure-heights(n pad):
 
 defn ui-impl-measure-lack(out axis px): if((px > 0.01) assoc-in(out ["over" axis] max(px get-in(out ["over" axis]))) out)
 
-# The children of rows with their heights in room px. A text takes the
-# largest size that stands in its part, and what it leaves goes to the others.
+# [children heights least] of rows in room px, least being the sum of their
+# least heights. A text takes the largest size that stands in its part, and
+# what it leaves goes to the others.
 defn ui-impl-measure-high(kids items room):
   hs =: ui-impl-measure-deal(items room)
   if (ui-impl-measure-sum(\(_.want) items) <= room):
-    then: vector(kids hs)
+    then: vector(kids hs ui-impl-measure-sum(\(_.lo) items))
     else:
       kids =: mapv(\(if((some?(_1.text) && nil?(_1.h)) ui-impl-measure-picked(_1 _2) _1)) kids hs)
       again =: mapv(\(if(_1.set hash-map("lo" _1.set-h "want" _1.set-h) _2)) kids items)
-      =>: vector(kids ui-impl-measure-deal(again room))
+      =>: vector(kids ui-impl-measure-deal(again room) ui-impl-measure-sum(\(_.lo) again))
 
 defn ui-impl-measure-picked(k h):
   p =: ui-impl-measure-pad(k)
   set =: ui-impl-measure-pick(k (h - (p.1 + p.3)))
-  =>: assoc(k "set" set "set-h" (set.h + p.1 + p.3))
+  =>: assoc(k "set" set "set-h" max((set.h + p.1 + p.3) (k.min-h || 0)))
 
 defn ui-impl-measure-place(out n x y h):
   p =: ui-impl-measure-pad(n)
@@ -254,9 +255,9 @@ defn ui-impl-measure-place-cols(out n x0 y0 in):
 defn ui-impl-measure-place-rows(out n x0 y0 in wide):
   room =: in - ui-impl-measure-gaps(n.kids n.gap)
   items =: mapv(\(ui-impl-measure-item(_ "h" room (fn [] _.H))) n.kids)
-  kids hs =: ui-impl-measure-high(n.kids items room)
+  kids hs least =: ui-impl-measure-high(n.kids items room)
   ys =: ui-impl-layout-starts(y0 hs (n.gap || 0))
-  out =: ui-impl-measure-lack(out "h" (ui-impl-measure-sum(\(_.lo) items) - room))
+  out =: ui-impl-measure-lack(out "h" (least - room))
   one =: fn([out [k y h]] if(k.space out ui-impl-measure-place(out k (x0 + ui-impl-measure-start(n.align wide k.W)) y h)))
   reduce: one out mapv(vector kids ys hs)
 
