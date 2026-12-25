@@ -1131,6 +1131,10 @@ pub struct Builder<'a> {
     /// Inside a viewport: ids are not recorded (the hosted game's ids are
     /// picked through the viewport, see `pick_view_with`).
     no_ids: bool,
+    /// Drawing a hosted game's view into a frame of its own
+    /// (`Builder::hosted_frame`): its posts and its groups `into` images
+    /// run there, over its own canvas.
+    own_frame: bool,
     /// Sprites and tilemaps without a `filter:` of their own draw smoothly
     /// (the game's `config: filter: linear`).
     pub linear: bool,
@@ -1257,6 +1261,9 @@ pub struct Layer {
     /// Its frame's size as a share of the canvas's on screen (a group
     /// `into` a named image can ask for less, `into: {size: 0.5}`).
     pub size: f32,
+    /// The canvas its commands are laid out on, when it is not the frame's
+    /// own: a hosted game's (`Builder::hosted_frame`).
+    pub logical: Option<(u32, u32)>,
 }
 
 /// A group's `into`: `name`, or `{name: n, size: s}` (s from 1/16 to 1,

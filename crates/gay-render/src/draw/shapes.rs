@@ -28,6 +28,19 @@ impl<'a> Builder<'a> {
         // the whole rect: the rect only cuts it.
         let clip_cmd = serde_json::json!({"group": [], "clip": [x, y, w, h]});
         let (_, clip) = self.group_clip(&clip_cmd)?.expect("a clip");
+        // A view with posts or groups drawn into images gets a frame of its
+        // own, laid over the fitted canvas (picking walks it in place).
+        if self.logical.is_some() && self.ids.is_none() && game.view.iter().any(wants_frame) {
+            let (k, r) = self.hosted_frame(&children, id, &game, &view3d);
+            let (gw, gh) = (game.size.0.max(1) as f32, game.size.1.max(1) as f32);
+            let at = compose(self.xf, m);
+            let corner = |p: [f32; 2], uv: [f32; 2]| Vertex { pos: apply(at, p), uv, color: [1.0; 4] };
+            let (a, b, c, d) = (corner([0.0, 0.0], [0.0, 0.0]), corner([gw, 0.0], [1.0, 0.0]), corner([gw, gh], [1.0, 1.0]), corner([0.0, gh], [0.0, 1.0]));
+            self.cut = false;
+            self.batches.push(Batch { texture: LAYER_TEXTURE + k, shader: 0, params: [0.0; MAX_PARAMS], verts: vec![a, b, c, a, c, d], clip: Some(clip), linear: true, blend: Blend::Over, particles: None, lit: None, normal: None, images: [0; IMAGE_SLOTS] });
+            self.viewport_error(&game, [x, y, w]);
+            return r;
+        }
         let (outer, outer_clip, outer_rect, outer_pass) = (self.xf, self.clip, self.rect, self.pass);
         self.xf = compose(outer, m);
         let (gw, gh) = (game.size.0.max(1) as f32, game.size.1.max(1) as f32);
@@ -60,8 +73,19 @@ impl<'a> Builder<'a> {
         (self.scope, self.no_ids, self.linear, self.blend) = saved;
         (self.lit, self.light_set) = saved_lit;
         (self.xf, self.clip, self.rect, self.pass) = (outer, outer_clip, outer_rect, outer_pass);
+        self.viewport_error(&game, [x, y, w]);
+        r
+    }
+
+    /// Say that what this builder draws has a frame of its own (a canvas):
+    /// a hosted game's posts and groups `into` images run in it.
+    pub fn frame_of_its_own(&mut self) {
+        self.own_frame = true;
+    }
+
+    /// The hosted game's error, on a red bar along the top of its viewport's rect.
+    fn viewport_error(&mut self, game: &HostedView, [x, y, w]: [f32; 3]) {
         if let Some(e) = &game.error {
-            // The hosted game's error, on a red bar along the top of the rect.
             let line = e.lines().next().unwrap_or("");
             let size = 1.0;
             let fit = ((w - 8.0) / (8.0 * size)).max(0.0) as usize;
@@ -69,7 +93,40 @@ impl<'a> Builder<'a> {
             self.solid_quad([[x, y], [x + w, y], [x + w, y + 14.0], [x, y + 14.0]], [0.6, 0.02, 0.02, 0.9]);
             self.text(&shown, x + 4.0, y + 3.0, size, [1.0; 4]);
         }
-        r
+    }
+
+    /// Hosted game `id`'s view (`children`: its background and commands)
+    /// drawn by a builder of its own over the game's own canvas, with its
+    /// posts and its groups `into` images: the `Layer`'s index in `layers`,
+    /// and the first problem. Its images are named in the game's scope, so
+    /// they never meet the hosting game's.
+    fn hosted_frame(&mut self, children: &[Value], id: &str, game: &HostedView, view3d: &View3d) -> (u32, Result<(), String>) {
+        let (layers, targets) = (std::mem::take(&mut self.layers), std::mem::take(&mut self.targets));
+        let (scale, batch3d) = (self.scale, self.batch3d);
+        let mut problem = Ok(());
+        let mut b = Builder::new(&mut *self.textures);
+        (b.scale, b.layers, b.targets, b.logical, b.batch3d) = (scale, layers, targets, Some(game.size), batch3d);
+        (b.scope, b.no_ids, b.linear, b.own_frame) = (scope_prefix(id), true, game.linear, true);
+        for c in children {
+            if let Err(e) = b.command(c)
+                && problem.is_ok() {
+                problem = Err(e);
+            }
+        }
+        let mut scenes3d = vec![b.scene];
+        scenes3d.append(&mut b.clipped);
+        let mut lights = b.lights;
+        if *view3d != View3d::default() {
+            scenes3d.iter_mut().for_each(|s| view3d.apply(s));
+            if view3d.full_bright {
+                lights.iter_mut().for_each(LightSet::full_bright);
+            }
+        }
+        let layer = Layer { batches: b.batches, scenes3d, lights, posts: b.posts, size: 1.0, logical: Some(game.size) };
+        (self.layers, self.targets, self.batch3d) = (b.layers, b.targets, b.batch3d);
+        let k = self.layers.len() as u32;
+        self.layers.push(layer);
+        (k, problem)
     }
 
     /// `occluder: true` on a command in a lit group: its outline, placed by
@@ -495,4 +552,12 @@ impl<'a> Builder<'a> {
         }
         Ok(())
     }
+}
+
+/// Whether a hosted game's command needs a frame of its own to draw as the
+/// game means it: a `post`, or a group drawn `into` an image, at any depth.
+fn wants_frame(c: &Value) -> bool {
+    c.get("post").is_some()
+        || c.get("into").is_some_and(|v| !v.is_null())
+        || c.get("group").and_then(Value::as_array).is_some_and(|g| g.iter().any(wants_frame))
 }

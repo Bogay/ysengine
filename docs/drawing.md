@@ -1020,7 +1020,8 @@ Commands after it draw the image by name, as they would a canvas or `assets/<nam
   image, and the name means an asset again. A group whose image nothing drawn reads is not drawn at
   all: no command names it, or only meshes and billboards the camera doesn't see wear it (a portal
   behind the player), or only such an unread image draws it. Inside a canvas the name is the
-  canvas's own; a hosted game can't draw into an image.
+  canvas's own, and in a hosted game's view it is that game's own (see
+  [host](prelude/host.md#the-viewport)).
 - The 3D camera given before the group brings its `fog` and `sky` along. For a data pass (world
   normals, ids) put `sky: false` on the group, so the image is clear where no mesh is, and
   `fog: false` on it (or on each mesh) so far meshes keep their colour instead of fading into

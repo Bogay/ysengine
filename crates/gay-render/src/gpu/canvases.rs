@@ -138,6 +138,8 @@ impl Gpu {
             b.linear = linear;
             b.scope = scope.to_string();
             b.logical = Some(size);
+            // A hosted game's canvas is a frame of that game's own.
+            b.frame_of_its_own();
             for cmd in cmds.as_array().into_iter().flatten() {
                 if let Err(e) = b.command(cmd) {
                     problems.push(e);

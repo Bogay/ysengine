@@ -27,6 +27,7 @@ impl<'a> Builder<'a> {
             hosted: Hosted::new(),
             scope: String::new(),
             no_ids: false,
+            own_frame: false,
             linear: false,
             blend: Blend::Alpha,
             lights: Vec::new(),
