@@ -96,6 +96,7 @@ pub(crate) fn fetch_did_document(did: &str, timeout: Duration) -> Result<Value> 
         pack: None,
         release: None,
         public_only: true,
+        beside: false,
         upload: None,
     };
     let ans = gay_http::send(&req, &gay_http::HttpHooks::default()).value;
