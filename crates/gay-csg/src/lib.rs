@@ -23,7 +23,7 @@ static FUNCTIONS: &[NativeFunction] = &[NativeFunction {
     name: "csg-triangles",
     args: "solid",
     min_args: 1,
-    doc: "The triangles of each face of a solid {\"points\" \"faces\"}: [[a b c] ...] for each face, as numbers of the solid's points, turning the way the face's loop does. Holes are left out, every point of the outline and the holes is kept, and loops may touch in a point. nil for a face that can't be cut: one with no area, or whose loops cross.",
+    doc: "The triangles of each face of a solid {\"points\" \"faces\"}: [[a b c] ...] for each face, as numbers of the solid's points, turning the way the face's loop does. Holes are left out, every point of the outline and the holes is kept, and loops may touch in a point or along an edge. nil for a face that can't be cut: one with no area, or whose loops cross.",
     f: csg_triangles,
 }];
 

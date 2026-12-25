@@ -13,7 +13,7 @@ use std::collections::HashMap;
 pub type V3 = [f64; 3];
 
 /// How near a point must be to an edge, against the face's size, to count as lying on it when
-/// the edge can't be laid straight.
+/// the edge can't be laid straight, and to another point to count as in its place (`cut`'s `snap`).
 const NEAR: f64 = 1e-9;
 
 pub fn sub(a: V3, b: V3) -> V3 {
@@ -46,8 +46,9 @@ pub fn face(points: &[V3], loops: &[Vec<usize>]) -> Result<Vec<[usize; 3]>, Stri
     let Some(outline) = loops.first() else { return Err("has no outline".into()) };
     let n = newell(points, outline);
     let len = dot(n, n).sqrt();
-    // NaN is no area either.
-    if !(len > 1e-300 && len.is_finite()) {
+    // Points on one line can have a speck of area from rounding. NaN is no area either.
+    let wide = outline.iter().map(|&i| sub(points[i], points[outline[0]])).fold(0.0f64, |m, d| m.max(dot(d, d)));
+    if !(len > 1e-300 && len > wide * 1e-14 && len.is_finite()) {
         return Err("has no area".into());
     }
     if let ([_], [a, b, c]) = (loops, outline.as_slice()) {
@@ -68,7 +69,8 @@ pub fn face(points: &[V3], loops: &[Vec<usize>]) -> Result<Vec<[usize; 3]>, Stri
         // spade refuses coordinates nearer zero than about 1e-43.
         [dot(d, u), dot(d, v)].map(|x| if x.abs() < 1e-40 { 0.0 } else { x })
     };
-    cut(&loops.iter().map(|l| l.iter().map(|&i| (i, flat(i))).collect()).collect::<Vec<_>>())
+    let flat: Vec<Vec<_>> = loops.iter().map(|l| l.iter().map(|&i| (i, flat(i))).collect()).collect();
+    cut(&flat, false).or_else(|_| cut(&flat, true))
 }
 
 /// One corner of a loop: its point's number, where it comes from and where it goes.
@@ -80,17 +82,23 @@ struct Corner {
 
 type Cdt = ConstrainedDelaunayTriangulation<Point2<f64>>;
 
-fn cut(loops: &[Vec<(usize, [f64; 2])>]) -> Result<Vec<[usize; 3]>, String> {
+/// Rounding can put a hole's point that lies on the outline's edge a hair outside it, and the loops
+/// then seem to cross. With `snap`, points nearly in one place are one, and every edge goes through
+/// the points nearly on it; it looks at every point for every edge, so it is the second try.
+fn cut(loops: &[Vec<(usize, [f64; 2])>], snap: bool) -> Result<Vec<[usize; 3]>, String> {
     let mut cdt = Cdt::new();
     let mut corners: Vec<Vec<Corner>> = vec![];
     let mut rings: Vec<Vec<FixedVertexHandle>> = vec![];
-    let mut size = 0.0f64;
+    let near = loops.iter().flatten().fold(0.0f64, |m, (_, p)| m.max(p[0].abs()).max(p[1].abs())) * NEAR;
     for l in loops {
         let mut ring = Vec::with_capacity(l.len());
         for (i, &(id, p)) in l.iter().enumerate() {
-            size = size.max(p[0].abs()).max(p[1].abs());
-            // A point in the same place as an earlier one gives that one's handle.
-            let h = cdt.insert(Point2::new(p[0], p[1])).map_err(|e| format!("has a point out of range ({e})"))?;
+            let same = |q: Point2<f64>| (q.x - p[0]).hypot(q.y - p[1]) <= near;
+            let h = match snap.then(|| cdt.vertices().find(|v| same(v.position()))).flatten() {
+                Some(v) => v.fix(),
+                // A point in the same place as an earlier one gives that one's handle.
+                None => cdt.insert(Point2::new(p[0], p[1])).map_err(|e| format!("has a point out of range ({e})"))?,
+            };
             if h.index() == corners.len() {
                 corners.push(vec![]);
             }
@@ -103,22 +111,27 @@ fn cut(loops: &[Vec<(usize, [f64; 2])>]) -> Result<Vec<[usize; 3]>, String> {
     let mut net: HashMap<(usize, usize), i32> = HashMap::new();
     for ring in &rings {
         for (i, &a) in ring.iter().enumerate() {
-            for (p, q) in lay(&mut cdt, a, ring[(i + 1) % ring.len()], size * NEAR)? {
+            for (p, q) in lay(&mut cdt, a, ring[(i + 1) % ring.len()], near, snap)? {
                 *net.entry((p.index(), q.index())).or_default() += 1;
                 *net.entry((q.index(), p.index())).or_default() -= 1;
             }
         }
     }
-    inside(&cdt, &net)?.into_iter().map(|t| Ok([0, 1, 2].map(|i| corner_id(&corners[t[i].index()], &cdt, t, i)))).collect()
+    let faces = inside(&cdt, &net)?;
+    // A sliver whose points are all nearly on one line, too thin to have a triangle.
+    if faces.is_empty() {
+        return Err("has no area".into());
+    }
+    faces.into_iter().map(|t| Ok([0, 1, 2].map(|i| corner_id(&corners[t[i].index()], &cdt, t, i)))).collect()
 }
 
 /// The edge a-b as a constraint: the pieces it is in the triangulation, more than one when it
 /// goes through other points.
-fn lay(cdt: &mut Cdt, a: FixedVertexHandle, b: FixedVertexHandle, near: f64) -> Result<Vec<(FixedVertexHandle, FixedVertexHandle)>, String> {
+fn lay(cdt: &mut Cdt, a: FixedVertexHandle, b: FixedVertexHandle, near: f64, snap: bool) -> Result<Vec<(FixedVertexHandle, FixedVertexHandle)>, String> {
     if a == b {
         return Ok(vec![]);
     }
-    if !cdt.try_add_constraint(a, b).is_empty() && cdt.get_edge_from_neighbors(a, b).is_some() {
+    if !snap && !cdt.try_add_constraint(a, b).is_empty() && cdt.get_edge_from_neighbors(a, b).is_some() {
         return Ok(vec![(a, b)]);
     }
     let (p, q) = (cdt.vertex(a).position(), cdt.vertex(b).position());
@@ -284,6 +297,9 @@ mod tests {
         assert!(face(&ps, &[vec![0, 1, 2, 7]]).is_err());
         // An edge of the outline crosses another.
         assert!(face(&ps, &[vec![0, 4, 3, 1, 2]]).is_err());
+        // Points on one line, which rounding gives a speck of area.
+        let line: Vec<V3> = [0.0, 0.1, 0.7, 0.3].map(|x: f64| [x, x * 0.3, x / 7.0]).to_vec();
+        assert!(face(&line, &[vec![0, 1, 2, 3]]).unwrap_err().contains("no area"));
         // A hole the wrong way round, and one outside the outline.
         let q = plane(&[[0., 0.], [4., 0.], [4., 4.], [0., 4.], [1., 1.], [2., 1.], [2., 2.], [5., 5.], [6., 6.], [6., 5.]]);
         assert!(face(&q, &[vec![0, 1, 2, 3], vec![4, 5, 6]]).unwrap_err().contains("wrong way"));
@@ -382,5 +398,40 @@ mod tests {
             assert!(bounds(&t, &loops), "seed {seed}");
             assert_eq!(t, face(&ps3, &loops).unwrap(), "the same every time");
         }
+    }
+
+    #[test]
+    fn holes_that_touch_an_edge_are_cut_turned_any_way() {
+        // A corner of the hole on the outline's bottom edge, a side on part of it, two holes that share
+        // part of a side, and a hole with a corner on another hole's side.
+        let square = [[0., 0.], [4., 0.], [4., 4.], [0., 4.]];
+        // The last has a corner nearly in the place of another hole's.
+        type Case<'a> = (&'a [[f64; 2]], &'a [&'a [usize]], f64);
+        let cases: [Case; 5] = [
+            (&[[2., 0.], [3., 1.], [1., 1.]], &[&[4, 6, 5]], 15.0),
+            (&[[1., 0.], [3., 0.], [3., 1.], [1., 1.]], &[&[4, 7, 6, 5]], 14.0),
+            (&[[1., 1.], [2., 1.], [2., 3.], [1., 3.], [2., 1.5], [3., 1.5], [3., 2.], [2., 2.]], &[&[4, 7, 6, 5], &[8, 11, 10, 9]], 13.5),
+            (&[[1., 1.], [2., 1.], [2., 3.], [1., 3.], [2., 2.], [3., 1.5], [3., 2.5]], &[&[4, 7, 6, 5], &[8, 10, 9]], 13.5),
+            (&[[1., 1.], [2., 1.], [2., 2.], [1., 2.], [2.0 + 1e-15, 2.0 - 1e-15], [3., 2.], [3., 3.], [2., 3.]], &[&[4, 7, 6, 5], &[8, 11, 10, 9]], 14.0),
+        ];
+        let mut bad = [0; 5];
+        for (k, (more, holes, want)) in cases.iter().enumerate() {
+            let ps = plane(&[&square[..], more].concat());
+            let mut loops = vec![vec![0, 1, 2, 3]];
+            loops.extend(holes.iter().map(|h| h.to_vec()));
+            for turn in 0..500 {
+                let (a, b) = (turn as f64 * 0.37, turn as f64 * 0.11);
+                let turned = |p: V3| {
+                    let (x, y) = (p[0] * a.cos() - p[1] * a.sin(), p[0] * a.sin() + p[1] * a.cos());
+                    [x, y * b.cos() - p[2] * b.sin(), y * b.sin() + p[2] * b.cos()]
+                };
+                let ps: Vec<V3> = ps.iter().map(|p| turned(*p).map(|x| x + 3.0)).collect();
+                match face(&ps, &loops) {
+                    Ok(t) if (area(&ps, &t, turned(UP)) - want).abs() < 1e-6 && t.iter().all(|t| t[0] != t[1] && t[1] != t[2] && t[2] != t[0]) => {}
+                    _ => bad[k] += 1,
+                }
+            }
+        }
+        assert_eq!(bad, [0; 5], "of 500 turns each");
     }
 }

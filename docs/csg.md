@@ -38,7 +38,9 @@ are left alone.
 - Every point of the outline and the holes is a corner of some triangle, also one in the middle of a
   straight edge, so two faces that share an edge meet along it without gaps.
 - No point is added.
-- A hole may touch the outline, another hole or itself in a point.
+- A hole may touch the outline, another hole or itself, in a point or along an edge. Where its corner
+  lies in the middle of the outline's edge, that edge is cut in two there, but the edge of the face
+  on the other side is not.
 - Triangles are as close to equal-sided as the points allow (a constrained Delaunay triangulation).
 
 ## Cost
