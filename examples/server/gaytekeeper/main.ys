@@ -578,8 +578,8 @@ defn done-item(env now row):
   shown =: if((try?(row) && (result == 'dropped')) 'failed' result)
   took =: when(get(row 'started') str('tested for ' span((get(row 'at') - get(row 'started')))))
   why =: clojure::string/replace(str(get(row 'reason')) str(', see ' get(row 'ci')) '')
-  when =: str(span((now - get(row 'at'))) ' ago')
-  item: env row shown nil get(row 'ci') if((result == 'dropped') 'log' 'CI') vector(why when str('by ' get(row 'who')) took)
+  ago =: str(span((now - get(row 'at'))) ' ago')
+  item: env row shown nil get(row 'ci') if((result == 'dropped') 'log' 'CI') vector(why ago str('by ' get(row 'who')) took)
 
 # One pull request: its state, number and title, then the facts there are.
 defn item(env row state time ci ci-name facts):
