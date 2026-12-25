@@ -35,19 +35,26 @@ impl Gpu {
     /// Returns one message per shader that failed to compile; those draw
     /// with the built-in shader instead.
     pub fn set_shaders(&mut self, shaders: &serde_json::Value) -> Vec<String> {
+        if self.pipes.take() {
+            // A canvas drawn while its shader was pending is drawn again.
+            self.canvases.values_mut().for_each(Canvas::forget_key);
+        }
         if *shaders == self.shader_source {
             return Vec::new();
         }
+        let t0 = std::time::Instant::now();
         self.shader_source = shaders.clone();
         self.pipelines.truncate(1);
         self.pipeline_wgsl.truncate(1);
+        self.wgsl_ids.truncate(1);
         self.depth_shaders.clear();
         self.sun_shaders.clear();
         self.extra_pipelines.retain(|k, _| k.0 == 0 || k.0 >= BLOOM_SHADER);
         self.shader_names.clear();
         self.shader_images.clear();
         self.each_shaders.clear();
-        let (ok, problems) = compile_shaders(shaders);
+        let (ok, problems) = if self.pipes.on() { self.pipes.compile(shaders) } else { compile_shaders(shaders) };
+        self.pipes.note(&format!("compile_shaders, {} of them", ok.len()), t0);
         self.shaders3d.clear();
         self.warping.clear();
         self.smoothing.clear();
@@ -60,12 +67,15 @@ impl Gpu {
             let layout = if sh.images.is_empty() { &self.pipeline_layout } else { &self.image_pipeline_layout };
             // A mesh-only shader keeps a slot: 2D draws with it are refused (`shader_works`).
             let (pipeline, wgsl) = match &sh.wgsl {
+                Ok(src) if self.pipes.on() => (self.pipelines[0].clone(), src.clone()),
                 Ok(src) => (make_pipelines(&self.device, layout, self.draw_format, src), src.clone()),
                 Err(_) => (self.pipelines[0].clone(), self.pipeline_wgsl[0].clone()),
             };
             self.pipelines.push(pipeline);
+            self.wgsl_ids.push(pipes::hash_src(&wgsl));
             self.pipeline_wgsl.push(wgsl);
             let id = (self.pipelines.len() - 1) as u32;
+            let two = sh.wgsl.is_ok();
             if sh.reads_depth {
                 self.depth_shaders.insert(id);
             }
@@ -86,7 +96,11 @@ impl Gpu {
             }
             self.shaders3d.insert(id, (sh.wgsl.err(), sh.wgsl3d));
             self.shader_names.insert(sh.name, (id, sh.params));
+            if two && self.pipes.eager() {
+                let _ = draw::Blend::ALL.map(|b| self.want_2d(id, b));
+            }
         }
+        self.pipes.note("set_shaders in all", t0);
         problems
     }
 

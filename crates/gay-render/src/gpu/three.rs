@@ -193,15 +193,22 @@ impl Gpu {
     /// `culled` lists the (shader, blend index, cull) of the frame's draws
     /// that leave faces out: their pipelines are made here, once.
     pub(super) fn prepare_3d(&mut self, target_size: (u32, u32), shadow: Option<(u32, usize)>, culled: &[(Option<u32>, usize, draw::Cull)]) {
+        let t0 = std::time::Instant::now();
+        let piped = self.pipes.on();
+        if piped {
+            self.want_3d(culled);
+        }
         let device = self.device.clone();
         let format = self.draw_format;
         let mut sources: Vec<(u32, String, bool, bool)> = self
             .shaders3d
             .iter()
+            .filter(|_| !piped)
             .filter(|(id, _)| self.three.as_ref().is_none_or(|t| !t.shaders.contains_key(*id)))
             .filter_map(|(id, (_, src))| Some((*id, src.as_ref().ok()?.clone(), self.shader_images.contains_key(id), self.each_shaders.contains_key(id))))
             .collect();
         sources.sort_unstable_by_key(|s| s.0);
+        let n = sources.len();
         let three = self.three();
         for (id, src, images, each) in sources {
             let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("3d shader"), source: wgpu::ShaderSource::Wgsl(src.into()) });
@@ -210,7 +217,7 @@ impl Gpu {
             three.modules.insert(id, (module, images, each));
         }
         for &key in culled {
-            if three.culled.contains_key(&key) {
+            if three.culled.contains_key(&key) || (piped && key.0.is_some()) {
                 continue;
             }
             let (module, layout, each) = match key.0 {
@@ -224,6 +231,10 @@ impl Gpu {
             let pipe = pipeline_3d(&device, layout, module, format, draw::Blend::ALL[key.1], key.2, each);
             three.culled.insert(key, pipe);
         }
+        if n > 0 {
+            self.pipes.note(&format!("prepare_3d: {n} shaders"), t0);
+        }
+        let three = self.three.as_mut().unwrap();
         if three.depth.as_ref().map(|d| d.1) != Some(target_size) {
             let tex = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("depth"),
@@ -555,6 +566,7 @@ impl Gpu {
                     let pipe = match (key.0, cull) {
                         (_, draw::Cull::Back | draw::Cull::Front) => three.culled.get(&(key.0, d.blend.index(), cull)),
                         (None, _) => Some(&three.pipelines[d.blend.index()]),
+                        (Some(_), _) if self.pipes.on() => three.culled.get(&(key.0, d.blend.index(), cull)),
                         (Some(id), _) => three.shaders.get(&id).map(|p| &p[d.blend.index()]),
                     };
                     // A shader without a mesh module was refused when parsed.

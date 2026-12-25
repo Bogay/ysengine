@@ -82,6 +82,7 @@ mod frame;
 mod layer_reads;
 mod live;
 mod passes;
+mod pipes;
 mod pipeline;
 mod preload;
 mod setup;
@@ -206,6 +207,9 @@ pub struct Gpu {
     /// By shader id: the WGSL each of `pipelines` came from, so a pipeline
     /// for one of the renderer's own blends (`extra_pipelines`) can be made.
     pipeline_wgsl: Vec<String>,
+    /// Their hashes, and the prototype's pipeline store (pipes.rs).
+    wgsl_ids: Vec<u64>,
+    pipes: pipes::Pipes,
     /// Pipelines for the blends commands can't name (`draw::Blend::Copy`,
     /// `Over`, `Plus`), by (shader id, blend), made when first drawn.
     extra_pipelines: HashMap<(u32, draw::Blend), wgpu::RenderPipeline>,
@@ -417,6 +421,10 @@ struct Drawing {
 }
 
 impl Canvas {
+    fn forget_key(&mut self) {
+        self.key = 0;
+    }
+
     /// Its slots in `Gpu::textures`.
     fn slots(&self) -> impl Iterator<Item = u32> + use<> {
         [Some(self.id), self.feedback.map(|f| f.prev)].into_iter().flatten()

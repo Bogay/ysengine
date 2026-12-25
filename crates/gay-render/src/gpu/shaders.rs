@@ -257,6 +257,7 @@ pub(super) fn layout_each(list: &[serde_json::Value], params: &mut [draw::Shader
 }
 
 /// A shader from the game's `defshader` table, checked and ready to build.
+#[derive(Clone)]
 pub struct ShaderSource {
     pub name: String,
     /// The 2D module, or why it doesn't validate (a shader that reads

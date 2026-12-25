@@ -233,7 +233,7 @@ impl Gpu {
                 let passes = if shader == draw::BLOOM_POST {
                     self.bloom_pass(src, px, logical, &quad, params, true)
                 } else {
-                    vec![Batch { normal: Some(depth), images, ..quad_batch(src, self.post_shader(shader), params, &quad, draw::Blend::Copy) }]
+                    vec![Batch { normal: Some(depth), images, ..quad_batch(src, self.post_shader(shader, draw::Blend::Copy), params, &quad, draw::Blend::Copy) }]
                 };
                 if i + 1 == posts.len() {
                     self.draw_batches(out, px, logical, clear, &passes, &[], &[]);
@@ -296,6 +296,9 @@ impl Gpu {
     /// The pipeline for shader `shader` drawing with `blend`, one of the
     /// renderer's own blends: made from the shader's WGSL the first time.
     pub(super) fn ensure_extra_pipeline(&mut self, shader: u32, blend: draw::Blend) {
+        if self.piped(shader) {
+            return;
+        }
         if self.extra_pipelines.contains_key(&(shader, blend)) {
             return;
         }
@@ -321,10 +324,14 @@ impl Gpu {
 
     /// The shader a post pass runs: a `defshader`'s own id, or for a
     /// built-in step other than bloom (`draw::TONEMAP_POST`) its pass.
-    pub(super) fn post_shader(&mut self, shader: u32) -> u32 {
+    pub(super) fn post_shader(&mut self, shader: u32, blend: draw::Blend) -> u32 {
         if shader == draw::TONEMAP_POST {
             self.ensure_builtin();
             return TONEMAP_SHADER;
+        }
+        // Still being built: the picture goes through unchanged.
+        if self.piped(shader) && !self.want_2d(shader, blend) {
+            return 0;
         }
         shader
     }

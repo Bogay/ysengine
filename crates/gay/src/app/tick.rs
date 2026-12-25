@@ -674,6 +674,8 @@ impl App {
             }
         }
         w.gpu.queue.present(frame);
+        // Draw again until the pipelines the frame lacked are there.
+        self.dirty |= w.gpu.pipelines_pending() > 0;
         self.desk.present(&mut w.gpu);
     }
 }

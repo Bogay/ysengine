@@ -16,6 +16,11 @@ impl Gpu {
         for b in batches.iter().filter(|b| b.blend.index() >= draw::Blend::ALL.len()) {
             self.ensure_extra_pipeline(b.shader, b.blend);
         }
+        for b in batches.iter().filter(|b| b.particles.is_none()) {
+            if self.piped(b.shader) {
+                self.want_2d(b.shader, b.blend);
+            }
+        }
         for b in batches.iter().filter(|b| b.linear && b.texture < POST_TEXTURE) {
             self.ensure_smooth(b.texture);
             if let Some(n) = b.normal {
@@ -135,7 +140,7 @@ impl Gpu {
             let mut culled: Vec<(Option<u32>, usize, draw::Cull)> = scenes
                 .iter()
                 .flat_map(|(_, s)| s.draws.iter())
-                .filter(|d| d.cull != draw::Cull::None)
+                .filter(|d| d.cull != draw::Cull::None || (self.pipes.on() && d.shader.is_some()))
                 .map(|d| (d.shader.as_ref().map(|s| s.0), d.blend.index(), d.cull.under(&d.model)))
                 .collect();
             culled.sort_unstable();
@@ -181,9 +186,15 @@ impl Gpu {
                     Some(k) => &self.builtin[k as usize],
                     None => &self.pipelines[b.shader as usize],
                 };
+                if self.piped(b.shader) {
+                    // Still being built: nothing is drawn for it.
+                    let Some(p) = self.pipes.get(&self.key_2d(b.shader, b.blend)) else { continue };
+                    pass.set_pipeline(p);
+                } else {
                 match pipes.get(b.blend.index()) {
                     Some(p) => pass.set_pipeline(p),
                     None => pass.set_pipeline(&self.extra_pipelines[&(b.shader, b.blend)]),
+                }
                 }
                 pass.set_bind_group(2, &pbind, &[(stride * (i as u64 + 1)) as u32]);
                 pass.set_bind_group(1, self.tex_bind(b.texture, b.linear), &[]);

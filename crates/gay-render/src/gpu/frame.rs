@@ -540,7 +540,7 @@ impl Gpu {
             let batches = if shader == draw::BLOOM_POST {
                 self.bloom_pass(src, px, logical, &quad, params, false)
             } else {
-                vec![Batch { normal: Some(depth), images, ..quad_batch(src, self.post_shader(shader), params, &quad, draw::Blend::Alpha) }]
+                vec![Batch { normal: Some(depth), images, ..quad_batch(src, self.post_shader(shader, draw::Blend::Alpha), params, &quad, draw::Blend::Alpha) }]
             };
             if i + 1 == posts.len() {
                 self.scaling = saved;

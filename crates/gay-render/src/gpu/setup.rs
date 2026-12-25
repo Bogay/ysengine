@@ -229,6 +229,8 @@ impl Gpu {
             present_pipe: None,
             blit_pipe: None,
             pipelines: vec![pipeline],
+            wgsl_ids: vec![0],
+            pipes: pipes::Pipes::new(),
             pipeline_wgsl: vec![default_wgsl],
             extra_pipelines: HashMap::new(),
             pipeline_layout: layout,

@@ -141,6 +141,7 @@ impl Gpu {
     #[cfg(not(target_arch = "wasm32"))]
     pub fn load_in_background(&mut self) {
         self.background = true;
+        self.pipes.live();
     }
 
     fn preloaded(&self, kind: Kind, name: &str) -> bool {
