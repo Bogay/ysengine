@@ -1,0 +1,263 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# The relay written in YS (examples/server/relay) on gay-server and, with
+# wrangler, as a Worker, spoken to the way the engine's clients do
+# (docs/multiplayer.md): seating and the start, forwarding, away/back with the
+# input log, leave, the lobby, refusals, open seats (joined/left with their
+# ticks), spectators, the token gate, and a held seat running out.
+#
+#   gay script tests/server/relay.e2e.ys
+
+requires =:: [./harness.ys]
+
+SETTINGS =::
+  RELAY_TOKEN: sesame
+  REJOIN_TIMEOUT: '2'
+
+# ---- a client: messages parsed (the relay sends JSON or KYAML; JSON here)
+
+defn tell(c message):
+  asks:
+    ask: conn-send(c json/dump(message))
+
+# The next message, waiting ms (5000); nil when none came.
+defn hear:
+  (c): hear(c 5000)
+  (c ms): hear-parsed(c ms)
+
+defn hear-parsed(c ms):
+  asks:
+    m =: ask(conn-next(c ms))
+    =>: if(string?(get(m 'text')) json/load(m.text) m)
+
+defn hear-n(c n): map-asks(range(n) fn([_] hear(c)))
+
+# The next message of this type (others before it are dropped).
+defn until:
+  (c type): until(c type 5000)
+  (c type ms): until-parsed(c type ms)
+
+defn until-parsed(c type ms):
+  asks:
+    began =: ask(now-ms())
+    m =: hear(c ms)
+    now =: ask(now-ms())
+    left =: ms - (now - began)
+    =>: if((nil?(m) || (get(m 'type') == type) || get(m 'closed')) m until(c type max(1 left)))
+
+# Nothing more within 400 ms.
+defn quiet(c):
+  asks:
+    m =: hear(c 400)
+    =>: nil?(m)
+
+ROOMS =: atom(0)
+defn fresh(p):
+  asks:
+    hex =: ask(random-hex(3))
+    =>: "$p-$hex-$(swap!(ROOMS inc))"
+
+HELLO =::
+  type: hello
+  version: 2
+  players: 2
+  delay: 2
+  game: G
+  runtime: ysc test
+  token: sesame
+
+LIST =::
+  type: list
+  version: 2
+  game: G
+  runtime: ysc test
+  token: sesame
+
+defn sit(base room more):
+  asks:
+    c =: socket(base "/$room")
+    tell: c merge(HELLO {'room' room} more)
+    =>: c
+
+defn hang-up(clients):
+  asks:
+    for-asks [c clients]:
+      ask: conn-close(c)
+
+# The room in the lobby's list, asked for with `more`.
+defn listed(lobby room more):
+  asks:
+    tell: lobby merge(LIST more)
+    m =: until(lobby 'rooms')
+    =>: first(filter(\(get(_ 'room') == room) m.rooms))
+
+# ---- the checks
+
+defn checks(base):
+  asks:
+    lobby =: socket(base '/_rooms')
+    seating: base lobby
+    leaving: base
+    refusals: base
+    open-seats: base
+    spectators: base
+    hang-up: vector(lobby)
+
+defn seating(base lobby):
+  asks:
+    room =: fresh('r')
+    a =: sit(base room {})
+    wa =: hear(a)
+    check 'first player, welcome as 0': vector(wa.type wa.player wa.players wa.room string?(wa.rejoin)) vector('welcome' 0 2 room true)
+    mine =: listed(lobby room {})
+    check 'the lobby lists a waiting room': vector(mine.seated mine.players mine.locked mine.full) [1 2 false nil]
+    b =: sit(base room {})
+    wb =: hear(b)
+    check 'second player, welcome as 1': vector(wb.type wb.player) ['welcome' 1]
+    sa =: hear(a)
+    sb =: hear(b)
+    check 'both get start': vector(sa.type sb.type (sa.seed == sb.seed) sa.players sa.delay) ['start' 'start' true 2 2]
+    check 'a seed below 2^31': (int?(sa.seed) && (sa.seed >= 0) && (sa.seed < 2147483648)) true
+    after =: listed(lobby room {})
+    check 'a started room is listed only to watch': after nil
+    watchable =: listed(lobby room {'watch' true})
+    check '...with started and full': vector(watchable.started watchable.full) [true true]
+
+    # Forwarding.
+    tell: a {'type' 'input' 'tick' 2 'input' {'keys' {'up' true}}}
+    got =: hear(b)
+    check 'an input goes to the others, stamped': got {'type' 'input' 'tick' 2 'input' {'keys' {'up' true}} 'player' 0}
+    none =: quiet(a)
+    check '...not back to its sender (fixed seats)': none true
+    tell: b {'type' 'hash' 'tick' 2 'hash' 123}
+    got =: hear(a)
+    check 'a hash too': got {'type' 'hash' 'tick' 2 'hash' 123 'player' 1}
+    tell: b {'type' 'input' 'tick' 2 'input' {}}
+    hear: a
+    tell: b {'type' 'input' 'tick' 3 'input' {'k' 1}}
+    hear: a
+    away-and-back: base room a b wb.rejoin sa.seed
+
+defn away-and-back(base room a b rejoin seed):
+  asks:
+    hang-up: vector(b)
+    away =: until(a 'away')
+    check 'a dropped player is away': away {'type' 'away' 'player' 1 'seconds' 2}
+    b2 =: sit(base room {'rejoin' rejoin 'from' 3})
+    w2 =: hear(b2)
+    check 'their secret takes the seat back': vector(w2.type w2.player w2.rejoined w2.resume) ['welcome' 1 true 4]
+    s2 =: hear(b2)
+    check 'then start': s2.seed seed
+    logged =: hear(b2)
+    check 'then the log from tick 3': vector(logged.type logged.player logged.tick) ['input' 1 3]
+    none =: quiet(b2)
+    check '...and nothing older': none true
+    back =: until(a 'back')
+    check 'the others hear back': back {'type' 'back' 'player' 1}
+
+    # A held seat runs out (REJOIN_TIMEOUT 2 s), and the game ends.
+    hang-up: vector(b2)
+    until: a 'away'
+    left =: until(a 'leave' 6000)
+    check 'after the grace, leave': left {'type' 'leave' 'player' 1}
+    hang-up: vector(a)
+
+# leave: at once, no seat held.
+defn leaving(base):
+  asks:
+    room =: fresh('l')
+    # Each one seated before the next says hello: two hellos on two sockets may reach the
+    # relay in either order, and the checks name seats 0 and 1.
+    c =: sit(base room {})
+    until: c 'welcome'
+    d =: sit(base room {})
+    until: c 'start'
+    until: d 'start'
+    tell: d {'type' 'leave'}
+    left =: until(c 'leave')
+    check 'leave frees the seat at once': left {'type' 'leave' 'player' 1}
+    hang-up: vector(c d)
+
+defn refused(base what room more want):
+  asks:
+    x =: sit(base room more)
+    m =: until(x 'error')
+    check what: clojure::string/includes?(str(m.message) want) true
+    hang-up: vector(x)
+
+defn refusals(base):
+  asks:
+    room =: fresh('v')
+    refused: base 'an old protocol version' room {'version' 1} 'protocol version 2'
+    room =: fresh('t')
+    refused: base 'no token' room {'token' 'nope'} 'needs a token'
+    room =: fresh('p')
+    e =: sit(base room {'password' 'pw' 'players' 3})
+    hear: e
+    refused: base 'a wrong password' room {'password' 'no' 'players' 3} 'has another password'
+    refused: base 'another game' room {'password' 'pw' 'game' 'H' 'players' 3} 'is playing "G", not "H"'
+    refused: base 'another runtime' room {'password' 'pw' 'runtime' 'ysc 9' 'players' 3} 'YS runtime'
+    room =: fresh('m')
+    refused: base 'a bad meta' room {'meta' {'a' [1]}} 'flat map'
+    room =: fresh('s')
+    refused: base 'a shape the schema refuses' room {'players' 'two'} 'players'
+    hang-up: vector(e)
+
+# Open seats: a newcomer joins a game that plays, with its tick.
+defn open-seats(base):
+  asks:
+    room =: fresh('o')
+    open =: hash-map('seats' 'open' 'max' 3 'players' 1)
+    p0 =: sit(base room open)
+    first-two =: hear-n(p0 2)
+    check 'an open room of one starts at once': vector(first-two.0.player first-two.1.type) [0 'start']
+    tell: p0 {'type' 'input' 'tick' 2 'input' {'a' 1}}
+    echo =: hear(p0)
+    check 'open rooms echo an input to its sender': echo.player 0
+    tell: p0 {'type' 'input' 'tick' 3 'input' {'a' 1}}
+    hear: p0
+    p1 =: sit(base room merge(open {'meta' {'name' 'Cy'}}))
+    w =: hear(p1)
+    check 'a newcomer, joined, with resume': vector(w.player w.joined w.resume) [1 true 4]
+    st =: hear(p1)
+    check "their start is the room's": vector(st.type st.seats st.players st.seated) ['start' 'open' 3 [0]]
+    replay =: hear-n(p1 3)
+    check 'then the log, with their own joined': mapv(\(get(_ 'type')) replay) ['input' 'input' 'joined']
+    joined =: until(p0 'joined')
+    check 'the others hear joined, with its tick and number': vector(joined.player joined.tick joined.n joined.meta.name) [1 4 0 'Cy']
+    tell: p1 {'type' 'leave'}
+    left =: until(p0 'left')
+    check 'one who leaves an open room, left, and the game goes on': vector(left.player left.tick left.n) [1 4 1]
+    hang-up: vector(p0 p1)
+
+defn spectators(base):
+  asks:
+    room =: fresh('w')
+    q0 =: sit(base room {})
+    until: q0 'welcome'
+    q1 =: sit(base room {})
+    until: q0 'start'
+    until: q1 'start'
+    tell: q0 {'type' 'input' 'tick' 2 'input' {'z' 1}}
+    hear: q1
+    v =: sit(base room {'watch' true})
+    vw =: hear(v)
+    check 'a spectator, watching, no seat': vector(vw.watching vw.player vw.resume) [true nil 2]
+    then =: hear-n(v 2)
+    check 'then start and the log': vector(then.0.type then.1.tick) ['start' 2]
+    tell: q1 {'type' 'input' 'tick' 2 'input' {}}
+    heard =: hear(v)
+    # Every message, so a failure shows what came instead.
+    check "then what the players hear ($(json/dump(heard)))": vector(heard.type heard.player heard.tick) ['input' 1 2]
+    until: q0 'input'
+    tell: v {'type' 'input' 'tick' 9 'input' {}}
+    none =: quiet(q0)
+    check 'what a spectator sends goes nowhere': none true
+    hang-up: vector(q0 q1 v)
+
+defn main():
+  asks:
+    app =: 'examples/server/relay'
+    opts =: hash-map('ready' '/health' 'env' fn([_] SETTINGS))
+    on-both: app opts checks
+    finish:

@@ -1,6 +1,5 @@
 // What the end-to-end tests of server apps still in JavaScript share
-// (tests/server/*.e2e.mjs, crates/gay-server/tests/actors-e2e.mjs,
-// crates/gay-server/workers/e2e.mjs; harness.ys is the YS tests'): finding gay-server and wrangler, starting an app and
+// (tests/server/*.e2e.mjs, crates/gay-server/workers/e2e.mjs; harness.ys is the YS tests'): finding gay-server and wrangler, starting an app and
 // waiting until it answers, checks that count their failures, and the exit code.
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';

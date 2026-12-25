@@ -1,6 +1,6 @@
 !ys-0
 # What the end-to-end tests of server apps written in YS share (tests/server/*.e2e.ys,
-# tests/server/auth.e2e.ys): finding gay-server and wrangler, starting an app and
+# crates/gay-server/tests/actors.e2e.ys): finding gay-server and wrangler, starting an app and
 # waiting until it answers, checks that count their failures, and the exit
 # status. The tests still in JavaScript have harness.mjs. A script requires it
 # by its path (docs/scripts.md, "Sharing code between scripts") and runs from
@@ -142,6 +142,7 @@ defn stop(s):
 # Run the app in the folder `app` on gay-server and give `body` (a function) its base address. opts:
 #   "ready"  the path that answers once it is up ("")
 #   "args"   more arguments for `gay-server run`
+#   "worker-args"  and for `wrangler dev`
 #   "env"    a function of the base address: the app's settings, a map
 defn on-gay-server(app opts body):
   asks:
@@ -173,7 +174,7 @@ defn on-wrangler(wrangler app opts body):
     env =: when(get(opts 'env') call(get(opts 'env') base))
     vars =: mapcat(fn([k v] vector('--var' "$k:$v")) keys(env) vals(env))
     argv =: vec(concat([wrangler 'dev' '--port' port '--ip' '127.0.0.1' '--persist-to' "$dir/wrangler"
-      '--show-interactive-dev-session=false'] vars))
+      '--show-interactive-dev-session=false'] get(opts 'worker-args') vars))
     # No questions, no metrics.
     s =: start('Worker (wrangler dev)' argv base get(opts 'ready') dir {'cwd' dist 'env' {'CI' '1' 'WRANGLER_SEND_METRICS' 'false'}})
     reset!: E2E-WHERE 'Worker, '
@@ -210,6 +211,17 @@ defn request(base method path opts):
 
 defn get-it(base path): request(base 'get' path {})
 defn post-it(base path body): request(base 'post' path {'body' body})
+
+# base + path as a WebSocket's address.
+defn ws-address(base path): str(clojure::string/replace(base /^http/ 'ws') path)
+
+# An open WebSocket to base + path; one that is refused ends the script.
+defn socket(base path):
+  asks:
+    ws =: ask(open-socket(ws-address(base path)))
+    when not(ws.ok):
+      exit: 1 "FAIL no WebSocket at $path, $(ws.status) $(ws.error)"
+    =>: ws
 
 # n of a text, one after the other.
 defn times-text(text n): clojure::string/join(repeat(n text))

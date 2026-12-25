@@ -174,7 +174,7 @@ gay run examples/games/pong --net "ws://localhost:8787/pong?token=sesame"
 ```
 
 The engine's relay checks in `crates/gay/src/network/net.rs` run against it as against the
-native relay, and `tests/server/relay.e2e.mjs` runs its own checks on both:
+native relay, and `tests/server/relay.e2e.ys` runs its own checks on both:
 
 ```bash
 GAY_RELAY_URL=ws://localhost:8787 GAY_RELAY_TOKEN=sesame cargo test -- --ignored external_relay

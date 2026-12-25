@@ -1,0 +1,105 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# tests/actors-app (app.yaml `actors`) on gay-server and as a Cloudflare Worker
+# under `wrangler dev`, with the same checks on each: joining by path (and the
+# index key), the open event's socket id and query, sends to others, schema
+# refusals, replays of the log, alarms, tells to another actor, closes with an
+# app code, the socket cap (503), a frame over message-bytes (1009) and plain
+# HTTP beside.
+#
+#   gay script crates/gay-server/tests/actors.e2e.ys
+#
+# The Worker is skipped without wrangler; its build needs the
+# wasm32-unknown-unknown target.
+
+requires =:: [../../../tests/server/harness.ys]
+
+defn tell(ws message):
+  asks:
+    ask: conn-send(ws json/dump(message))
+
+# The next frame's text, `close <code> <reason>`, or `nothing`.
+defn heard(ws):
+  asks:
+    m =: ask(conn-next(ws))
+    =>:
+      cond:
+        nil?(m): 'nothing'
+        m.closed: "close $(m.code) $(m.reason)"
+        else: m.text
+
+defn heard-n(ws n): map-asks(range(n) fn([_] heard(ws)))
+
+defn heard-json(ws):
+  asks:
+    t =: heard(ws)
+    =>: json/load(t)
+
+defn checks(base):
+  asks:
+    beside =: get-it(base '/')
+    check 'plain HTTP beside': beside.text 'a chat actor at /c/<key>'
+    a =: socket(base '/c/room?name=ann')
+    hi =: heard-json(a)
+    check 'open with hi': hi {'type' 'hi' 'you' 1 'key' 'room' 'q' {'name' 'ann'} 'joined' 1}
+    b =: socket(base '/c/room')
+    hi =: heard-json(b)
+    check 'second socket': hi {'type' 'hi' 'you' 2 'key' 'room' 'q' {} 'joined' 2}
+    tell: b {'type' 'say' 'text' 'hello'}
+    said =: heard-json(a)
+    check 'say goes to the others': said {'type' 'say' 'text' 'hello'}
+    tell: b hash-map('type' 'say' 'text' times-text('x' 60))
+    no =: heard-json(b)
+    check 'a message outside its schema is refused': no.type 'error'
+    tell: b {'type' 'nope'}
+    no =: heard-json(b)
+    check 'an unknown type is refused': no.type 'error'
+    ask: conn-send(b KYAML)
+    said =: heard(a)
+    check 'the socket stays, KYAML is read': said KYAML
+    tell: b {'type' 'replay' 'from' 2}
+    # Each open logged one (at 1), two (at 2) and note (no at).
+    log =: heard-n(b 4)
+    check 'replay from 2': vec(log) ['two' 'note' 'two' 'note']
+    tell: a {'type' 'alarm'}
+    ding =: heard(a)
+    dong =: heard(b)
+    check 'alarm': vector(ding dong) ['ding' 'ding']
+    o =: socket(base '/c/')
+    hi =: heard-json(o)
+    check 'the index key': hi.key 'lobby'
+    tell: a {'type' 'tell' 'key' 'lobby' 'text' 'psst'}
+    told =: heard-json(o)
+    check 'tell another actor': told {'told' 'psst' 'from' 'room'}
+    c =: socket(base '/c/room')
+    hi =: heard-json(c)
+    check 'third socket': hi.you 3
+    full =: ask(open-socket(ws-address(base '/c/room')))
+    check 'a fourth is refused (3 sockets)': full.status 503
+    tell: c {'type' 'kick'}
+    kicked =: heard(c)
+    check 'close with an app code': kicked 'close 4000 bye'
+    ask: conn-send(b times-text('x' 201))
+    big =: heard-json(b)
+    gone =: ask(conn-next(b))
+    check 'over message-bytes, an error, then 1009': vector(big.type gone.code) ['error' 1009]
+    tell: a {'type' 'boom'}
+    tell: a {'type' 'say' 'text' 'after'}
+    d =: socket(base '/c/room')
+    hi =: heard-json(d)
+    check 'an error in the reducer keeps the actor': hi.joined 4
+    for-asks [s [a d o]]:
+      ask: conn-close(s)
+    ask: sleep(500)
+    e =: socket(base '/c/room')
+    hi =: heard-json(e)
+    check 'once nil with no sockets, the actor ends and a new one starts': hi {'type' 'hi' 'you' 1 'key' 'room' 'q' {} 'joined' 1}
+    ask: conn-close(e)
+
+KYAML =:: '{type: "say", text: "yaml"}'
+
+defn main():
+  asks:
+    app =: 'crates/gay-server/tests/actors-app'
+    on-both: app {} checks
+    finish:

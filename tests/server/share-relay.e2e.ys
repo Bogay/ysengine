@@ -1,0 +1,288 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# The share package's relay (plugins/share/server, on
+# examples/server/share-relay) against a fake Discord and GitHub
+# (tests/server/fake-discord), on gay-server and as a Cloudflare Worker under
+# `wrangler dev`: files are checked, seen only once their report is sent, and
+# nothing is posted twice. The game's half has its own tests
+# (plugins/share/tests).
+#
+#   gay script tests/server/share-relay.e2e.ys
+
+requires =:: [./harness.ys]
+
+HTTP =: 'http://'
+PNG =: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+# {} and a line's end, gzipped.
+GZ =: 'H4sIAAAAAAAAA6uu5QIABrCh3QMAAAA='
+
+# A file in the folder dir, of the bytes base64 stands for: what a player sends.
+defn file(dir name base64 private):
+  asks:
+    path =: "$dir/$name"
+    ask: write-bytes(path base64)
+    h =: ask(hash-file(path))
+    =>: hash-map('name' name 'path' path 'private' private 'size' h.size 'sha256' h.sha256)
+
+# ---- a player's side: answers are [status body]
+
+defn said(r): vector(r.status r.body)
+
+REPORT =:: {kind: report, game: Ledge, version: '1.2', title: Fell}
+
+defn begin(app files more):
+  asks:
+    listed =: mapv(\(select-keys(_ ['name' 'size' 'private'])) files)
+    r =: post-it(app '/share' merge(REPORT {'files' listed} more))
+    =>: said(r)
+
+defn send-put(app id name body):
+  asks:
+    r =: request(app 'put' "/share/$id/files/$name" merge(body {'type' 'application/octet-stream'}))
+    =>: said(r)
+
+defn put-file(app id f): send-put(app id f.name {'file' f.path})
+
+defn end-ask(app id): fetch("$app/share/$id/finish" {'method' 'post' 'body' {}})
+defn end(app id): ask(end-ask(app id) said)
+
+defn send(app files more):
+  asks:
+    begun =: begin(app files more)
+    id =: begun.1.id
+    for-asks [f files]:
+      put-file: app id f
+    =>: id
+
+defn links(text): vec(re-seq(/http:\/\/[^\s>)]+/ text))
+
+# ---- the fake's side
+
+defn next-answers(fake & answers): post-it(fake '/test/next' vec(answers))
+defn posts(fake):
+  asks:
+    r =: get-it(fake '/test/posts')
+    =>: r.body
+defn forget(fake): request(fake 'delete' '/test/posts' {})
+
+defn message-files(m): mapv(\(vector(_.name _.filename first(clojure::string/split(_.type /;/)))) m.files)
+
+# ---- only the team's channel is set: everything of a report goes there
+
+ABOUT =: 'see https://evil.example/x and discord.gg/abc @everyone'
+
+defn to-the-team(fake files app):
+  asks:
+    forget: fake
+    screen =: files.0
+    log =: files.1
+    run =: files.2
+    begun =: begin(app files {'about' ABOUT 'nick' 'Ann' 'engine' '0.7.0' 'context' {'level' 3}})
+    id =: begun.1.id
+    check 'a report is taken, its files come here': vector(begun.0 begun.1.files) [201 [{'name' 'screen.png'} {'name' 'log.txt'} {'name' 'run.jsonl.gz'}]]
+    r =: send-put(app id 'screen.png' {'text' times-text('.' screen.size)})
+    check 'not a picture': r [400 {'error' 'screen.png is not what its name says'}]
+    r =: send-put(app id 'log.txt' {'text' 'hello, all'})
+    check 'another size': r.0 400
+    r =: send-put(app id 'other.txt' {'text' 'x'})
+    check 'a file it did not name': r.0 404
+    put-file: app id screen
+    r =: end(app id)
+    check 'not all there yet': r [409 {'error' 'log.txt has not arrived' 'missing' true}]
+    so-far =: posts(fake)
+    check 'nothing said so far': so-far []
+    put-file: app id log
+    r =: put-file(app id run)
+    check 'the last file': r [201 {'ok' true}]
+
+    next-answers: fake [500 {'message' 'down'}]
+    r =: end(app id)
+    check 'Discord is down': r [502 {'error' 'Discord did not take the message (500)'}]
+    both =: ask-all([end-ask(app id) end-ask(app id)])
+    sent =: posts(fake)
+    check 'sent once by two at once': vector(count(sent) boolean(some(\(_.status == 200) both))) [1 true]
+    r =: end(app id)
+    sent =: posts(fake)
+    check 'asked again, the same answer': vector(r count(sent)) [[200 {'ok' true 'url' nil}] 1]
+    r =: put-file(app id log)
+    check 'too late for a file': r.0 409
+    m =: first(sent)
+    check 'to the team, calling nobody': vector(m.to m.allowed_mentions) ['/team?wait=true' {'parse' []}]
+    check 'the words, without links': vec(take(5 clojure::string/split-lines(m.content)))
+      vector('**Fell**' 'see [link] and [link] @everyone' '— Ann' LEVEL 'GAY Engine 0.7.0')
+    behind-links: screen links(m.content)
+    limits: fake app screen log
+
+LEVEL =: "Ledge 1.2 · level\u003a 3"
+
+defn behind-links(screen urls):
+  asks:
+    kept =: "$(screen.path).got"
+    got =: ask(fetch(urls.0 {'as' 'file' 'to' kept}))
+    h =: ask(hash-file(kept))
+    check 'the picture behind its link': vector(get(got.headers 'content-type') h.sha256 get(got.headers 'x-content-type-options')) vector('image/png' screen.sha256 'nosniff')
+    log =: ask(fetch(urls.1))
+    check 'the log': log.text 'hello'
+    other =: clojure::string/replace(urls.1 /shared\/\w+/ re-find(/shared\/\w+/ urls.0))
+    no =: ask(fetch(other))
+    check "the picture's key does not open the log": no.status 404
+    run =: ask(fetch(urls.2 {'as' 'file' 'to' kept}))
+    check 'the recording': get(run.headers 'content-type') 'application/gzip'
+
+defn limits(fake app screen log):
+  asks:
+    begun =: begin(app vector(log) {})
+    put-file: app begun.1.id log
+    # A long text gives way to the links.
+    context =: into({} map(\(vector("k$_" times-text('v' 300))) range(12)))
+    long =: send(app vector(screen) {'about' times-text('a ' 3000) 'context' context})
+    end: app long
+    sent =: posts(fake)
+    text =: sent.1.content
+    check 'a long one still fits, with its link': vector((count(text) <= 2000) count(links(text))) [true 1]
+    last =: until-status(429 12 \(begin(app [] {})))
+    check 'too many from one address': last 429
+    until-status: 404 40 \(end(app 'nope'))
+    last =: until-status(429 40 \(end(app 'nope')))
+    check 'too many tries to end one': last 429
+
+# Ask again until the status comes, at most `tries` times: the last status.
+defn until-status(status tries f):
+  asks:
+    r =: f()
+    =>: if(((r.0 == status) || (tries <= 1)) r.0 until-status(status (tries - 1) f))
+
+# ---- a forum for everyone and a channel for the team, with the files in the
+# messages, and an issue
+
+FELL =: |-
+  It fell.
+  ``` @ann #12
+
+BODY =: |-
+  ```text
+  It fell.
+  ''' @ann #12
+  — Bo
+  ```
+
+  ```text
+  Ledge 1.2
+  ```
+
+  ![screen.png](PICTURE)
+
+  Files only the team sees (2) are not here.
+
+MP4 =: '....ftypisom'
+
+defn to-all(fake files app):
+  asks:
+    forget: fake
+    log =: files.1
+    run =: files.2
+    id =: send(app files {'about' FELL 'nick' 'Bo'})
+    next-answers: fake [200 {'id' '5' 'channel_id' '6'}] [429 {'retry_after' 0.2}] [404 {'message' 'Unknown Webhook'}]
+      [403 {'message' 'Resource not accessible'}]
+    r =: end(app id)
+    check 'the second message fails': r [502 {'error' 'Discord did not take the message (404)'}]
+    sent =: posts(fake)
+    team =: first(sent)
+    check 'the first is there, with the private files': vector(count(sent) team.to message-files(team))
+      vector(1 '/team?wait=true' [['files[0]' 'log.txt' 'text/plain'] ['files[1]' 'run.jsonl.gz' 'application/gzip']])
+    check 'whole': mapv(\(get(_ 'sha256')) team.files) vector(log.sha256 run.sha256)
+    next-answers: fake [429 {'retry_after' 0.2}] nil [403 {'message' 'Resource not accessible'}]
+    r =: end(app id)
+    check 'GitHub refuses': r [502 {'error' 'GitHub did not take the issue (403)'}]
+    r =: end(app id)
+    check 'sent, with a link': r [200 {'ok' true 'url' 'https://discord.com/channels/42/7/101'}]
+    sent =: posts(fake)
+    check 'each only once': mapv(\(get(_ 'to')) sent) ['/team?wait=true' '/forum?a=1&wait=true' '/repos/ann/game/issues']
+    m =: sent.1
+    issue =: sent.2
+    check 'a post of its own that points to the first': vector(m.thread_name message-files(m) clojure::string/includes?(m.content 'https://discord.com/channels/42/6/5'))
+      vector('Fell' [['files[0]' 'screen.png' 'image/png']] true)
+    check 'and names no private file': re-find(/log\.txt|run\.jsonl/ m.content) nil
+    check 'the issue': vector(issue.auth issue.title issue.labels) ['Bearer ghp_x' 'Fell' ['bug' 'player']]
+    picture =: first(links(issue.body))
+    check 'its words call nobody, its private files stay private': issue.body clojure::string/replace(BODY 'PICTURE' picture)
+    got =: ask(fetch(picture {'as' 'file' 'to' "$(log.path).got"}))
+    check 'its picture': got.status 200
+    clips: fake app log.path picture
+
+defn clips(fake app beside picture):
+  asks:
+    ask: write-file("$beside.mp4" MP4)
+    id =: send(app vector(hash-map('name' 'clip.mp4' 'path' "$beside.mp4" 'size' count(MP4))) {'kind' 'clip' 'title' ''})
+    next-answers: fake [413 {'message' 'Request entity too large'}]
+    end: app id
+    sent =: posts(fake)
+    last =: sent.3
+    check 'a clip has no channel of its own here, and is too big for Discord, so a link for the team and no issue': vector(count(sent) last.to count(links(last.content)))
+      vector(4 '/team?wait=true' 1)
+    get-it: app '/__scheduled?cron=20+*+*+*+*'
+    gone =: ask(fetch(picture))
+    check 'kept for KEEP_DAYS, then gone': gone.status 404
+
+# ---- with a bucket's keys, a file gets a signed address of its own
+
+defn to-a-bucket(app):
+  asks:
+    begun =: begin(app [{'name' 'clip.mp4' 'size' 50000000}] {'kind' 'clip'})
+    f =: begun.1.files.0
+    where =: re-matches(/https:\/\/([^\/]+)(\/files\/share\/\w+\/clip\.mp4)\?.*/ str(f.url))
+    check 'a signed address': vector(second(where) count(where) get(f.headers 'content-type')) ['acc.r2.cloudflarestorage.com' 3 'video/mp4']
+
+# ---- both targets, once for each way to set it up
+
+NONE =::
+  SHARE_OFF: ''
+  KEEP_DAYS: ''
+  DISCORD_CLIPS: ''
+  DISCORD_REPORTS: ''
+  DISCORD_FORUM: ''
+  DISCORD_GUILD: ''
+  DISCORD_ATTACH_MB: '0'
+  GITHUB_REPO: ''
+  GITHUB_TOKEN: ''
+  GITHUB_LABELS: ''
+  GITHUB_PRIVATE: ''
+  GITHUB_API: ''
+  R2_ACCOUNT: ''
+  R2_BUCKET: ''
+  R2_KEY_ID: ''
+  R2_SECRET: ''
+
+EVERYWHERE =::
+  DISCORD_ATTACH_MB: ''
+  GITHUB_REPO: ann/game
+  GITHUB_TOKEN: ghp_x
+  GITHUB_LABELS: bug,player
+  DISCORD_FORUM: '1'
+  DISCORD_GUILD: '42'
+  KEEP_DAYS: '0'
+
+BUCKET =:: {R2_ACCOUNT: acc, R2_BUCKET: files, R2_KEY_ID: k, R2_SECRET: s}
+
+defn main():
+  asks:
+    server =: find-gay-server()
+    port =: free-port()
+    dir =: scratch()
+    host =: "127.0.0.1:$port"
+    fake =: str(HTTP host)
+    hub =: start('fake Discord' [server 'run' 'tests/server/fake-discord' '--port' port '--db' "$dir/fake.sqlite" '--quiet'] fake '/test/posts' dir {})
+    screen =: file(dir 'screen.png' PNG false)
+    log =: file(dir 'log.txt' 'aGVsbG8=' true)
+    run =: file(dir 'run.jsonl.gz' GZ true)
+    files =: vector(screen log run)
+    app =: 'examples/server/share-relay'
+    team =: merge(NONE {'DISCORD_HOST' host 'DISCORD_PRIVATE' "$fake/team"})
+    all =: merge(team EVERYWHERE {'GITHUB_API' fake 'DISCORD_REPORTS' "$fake/forum?a=1"})
+    opts =: fn([settings] hash-map('ready' '/health' 'args' ['--test-scheduled' '--fetch-also' host] 'worker-args' ['--test-scheduled']
+      'env' fn([base] merge(settings {'SHARE_URL' base 'GAY_FETCH_ALSO' host}))))
+    on-both: app opts(team) fn([base] to-the-team(fake files base))
+    on-both: app opts(all) fn([base] to-all(fake files base))
+    on-both: app opts(merge(team BUCKET)) to-a-bucket
+    stop: hub
+    finish:
