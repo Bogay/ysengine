@@ -61,6 +61,11 @@ const browser = await chromium.launch({ args: ['--enable-unsafe-webgpu'] });
 /** Open `game` on `renderer`; resolves to {backend, frame, errors}. */
 async function frameOf(game, renderer) {
   const p = await browser.newPage({ viewport: { width: 1200, height: 900 } });
+  // The same place on the desktop on both renderers: Chrome may open each page
+  // a little further down and right, and portholes draws what its window covers.
+  await p.addInitScript(() => {
+    for (const k of ['screenX', 'screenY']) Object.defineProperty(window, k, { get: () => 0 });
+  });
   const errors = [];
   p.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource/.test(m.text())) errors.push(m.text().slice(0, 300)); });
   p.on('pageerror', (e) => errors.push(String(e).slice(0, 300)));
