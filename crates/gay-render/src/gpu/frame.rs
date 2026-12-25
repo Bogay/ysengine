@@ -58,15 +58,18 @@ impl Gpu {
         if want != self.draw_format {
             self.draw_format = want;
             self.pipelines[0] = make_pipelines(&self.device, &self.pipeline_layout, want, &self.pipeline_wgsl[0]);
+            // Nothing made for the other format is kept.
+            self.pipelines.truncate(1);
+            self.extra_pipelines.clear();
+            self.three = None;
             let shaders = std::mem::take(&mut self.shader_source);
             let _ = self.set_shaders(&shaders);
             self.shader_source = shaders;
-            self.extra_pipelines.clear();
             self.builtin.clear();
             (self.bloom_targets, self.bloom_sizes) = (Vec::new(), Vec::new());
             (self.post_targets, self.post_size) = (Vec::new(), (0, 0));
             self.layer_pool.clear();
-            (self.three, self.particle_gpu, self.hdr_frame) = (None, None, None);
+            (self.particle_gpu, self.hdr_frame) = (None, None);
             let canvases: Vec<u32> = self.canvases.drain().flat_map(|(_, c)| c.slots()).collect();
             for id in canvases {
                 self.free_slot(id);

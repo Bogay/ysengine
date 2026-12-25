@@ -2,6 +2,26 @@
 
 use super::*;
 
+/// What a `defshader` shader's pipelines are made from, besides the frame's
+/// format: shaders with equal ones share them, whatever their names.
+#[derive(PartialEq, Eq, Hash)]
+struct BuiltFrom {
+    /// Its 2D and mesh modules; None where it can't draw.
+    wgsl: Option<String>,
+    wgsl3d: Option<String>,
+    images: bool,
+    each: bool,
+}
+
+/// A shader's pipelines, kept over a change of the shader table (see the
+/// tables of the same names in `Gpu` and `Three`).
+struct Built {
+    two: [wgpu::RenderPipeline; draw::Blend::ALL.len()],
+    extra: Vec<(draw::Blend, wgpu::RenderPipeline)>,
+    three: Option<([wgpu::RenderPipeline; 2], (wgpu::ShaderModule, bool, bool))>,
+    culled: Vec<(usize, draw::Cull, wgpu::RenderPipeline)>,
+}
+
 impl Gpu {
     pub(super) fn add_texture(&mut self, w: u32, h: u32, rgba: &[u8]) -> u32 {
         self.make_texture(w, h, rgba, wgpu::TextureUsages::empty()).0
@@ -31,51 +51,71 @@ impl Gpu {
         ((self.textures.len() - 1) as u32, texture)
     }
 
-    /// (Re)build pipelines when the game's `defshader` table changed.
+    /// (Re)build pipelines when the game's `defshader` table changed. A
+    /// shader that is as it was keeps its pipelines, so a hosted game that
+    /// opens or closes costs its own shaders only, not every open game's.
     /// Returns one message per shader that failed to compile; those draw
     /// with the built-in shader instead.
     pub fn set_shaders(&mut self, shaders: &serde_json::Value) -> Vec<String> {
         if *shaders == self.shader_source {
             return Vec::new();
         }
+        let mut old = std::mem::take(&mut self.shader_results);
+        for (name, info) in shaders.as_object().into_iter().flatten() {
+            let same = self.shader_source.get(name) == Some(info);
+            let result = old.remove(name).filter(|_| same).unwrap_or_else(|| compile_shader(name, info));
+            self.shader_results.insert(name.clone(), result);
+        }
         self.shader_source = shaders.clone();
-        self.pipelines.truncate(1);
-        self.pipeline_wgsl.truncate(1);
+        let built = self.take_built();
         self.depth_shaders.clear();
         self.sun_shaders.clear();
-        self.extra_pipelines.retain(|k, _| k.0 == 0 || k.0 >= BLOOM_SHADER);
         self.shader_names.clear();
         self.shader_images.clear();
         self.each_shaders.clear();
-        let (ok, problems) = compile_shaders(shaders);
         self.shaders3d.clear();
         self.warping.clear();
         self.smoothing.clear();
-        if let Some(t) = &mut self.three {
-            t.shaders.clear();
-            t.modules.clear();
-            t.culled.retain(|k, _| k.0.is_none());
-        }
-        for sh in ok {
-            let layout = if sh.images.is_empty() { &self.pipeline_layout } else { &self.image_pipeline_layout };
+        let mut problems = Vec::new();
+        for name in shaders.as_object().into_iter().flatten().map(|(name, _)| name) {
+            let sh = match &self.shader_results[name] {
+                Ok(sh) => sh.clone(),
+                Err(e) => {
+                    problems.push(e.clone());
+                    continue;
+                }
+            };
+            let id = self.pipelines.len() as u32;
+            let each = sh.params.iter().any(|p| p.each.is_some());
+            let key = BuiltFrom { wgsl: sh.wgsl.clone().ok(), wgsl3d: sh.wgsl3d.clone().ok(), images: !sh.images.is_empty(), each };
+            let kept = built.get(&key);
+            let layout = if key.images { &self.image_pipeline_layout } else { &self.pipeline_layout };
             // A mesh-only shader keeps a slot: 2D draws with it are refused (`shader_works`).
-            let (pipeline, wgsl) = match &sh.wgsl {
-                Ok(src) => (make_pipelines(&self.device, layout, self.draw_format, src), src.clone()),
-                Err(_) => (self.pipelines[0].clone(), self.pipeline_wgsl[0].clone()),
+            let (pipeline, wgsl) = match (&key.wgsl, kept) {
+                (Some(src), Some(b)) => (b.two.clone(), src.clone()),
+                (Some(src), None) => (make_pipelines(&self.device, layout, self.draw_format, src), src.clone()),
+                (None, _) => (self.pipelines[0].clone(), self.pipeline_wgsl[0].clone()),
             };
             self.pipelines.push(pipeline);
             self.pipeline_wgsl.push(wgsl);
-            let id = (self.pipelines.len() - 1) as u32;
+            if let Some(b) = kept {
+                self.extra_pipelines.extend(b.extra.iter().map(|(blend, p)| ((id, *blend), p.clone())));
+                if let (Some(t), Some((pipes, module))) = (&mut self.three, &b.three) {
+                    t.shaders.insert(id, pipes.clone());
+                    t.modules.insert(id, module.clone());
+                    t.culled.extend(b.culled.iter().map(|(blend, cull, p)| ((Some(id), *blend, *cull), p.clone())));
+                }
+            }
             if sh.reads_depth {
                 self.depth_shaders.insert(id);
             }
             if sh.reads_sun {
                 self.sun_shaders.insert(id);
             }
-            if !sh.images.is_empty() && (sh.wgsl.is_ok() || sh.wgsl3d.is_ok()) {
+            if key.images {
                 self.shader_images.insert(id, sh.images);
             }
-            if sh.params.iter().any(|p| p.each.is_some()) {
+            if each {
                 self.each_shaders.insert(id, sh.params.clone());
             }
             if sh.warps {
@@ -88,6 +128,34 @@ impl Gpu {
             self.shader_names.insert(sh.name, (id, sh.params));
         }
         problems
+    }
+
+    /// Take the `defshader` shaders' pipelines out of the tables that hold
+    /// them by id, by what they were made from. The built-in ones stay.
+    fn take_built(&mut self) -> HashMap<BuiltFrom, Built> {
+        let mut built = HashMap::new();
+        for (i, two) in self.pipelines.drain(1..).enumerate() {
+            let id = i as u32 + 1;
+            let Some((two_error, three)) = self.shaders3d.get(&id) else { continue };
+            let key = BuiltFrom {
+                wgsl: two_error.is_none().then(|| self.pipeline_wgsl[id as usize].clone()),
+                wgsl3d: three.clone().ok(),
+                images: self.shader_images.contains_key(&id),
+                each: self.each_shaders.contains_key(&id),
+            };
+            let extra = self.extra_pipelines.iter().filter(|(k, _)| k.0 == id).map(|(k, p)| (k.1, p.clone())).collect();
+            let three = self.three.as_ref().and_then(|t| Some((t.shaders.get(&id)?.clone(), t.modules.get(&id)?.clone())));
+            let culled = self.three.iter().flat_map(|t| &t.culled).filter(|(k, _)| k.0 == Some(id)).map(|(k, p)| (k.1, k.2, p.clone())).collect();
+            built.insert(key, Built { two, extra, three, culled });
+        }
+        self.pipeline_wgsl.truncate(1);
+        self.extra_pipelines.retain(|k, _| k.0 == 0 || k.0 >= BLOOM_SHADER);
+        if let Some(t) = &mut self.three {
+            t.shaders.clear();
+            t.modules.clear();
+            t.culled.retain(|k, _| k.0.is_none());
+        }
+        built
     }
 
     /// Take the game's particle systems (crates/gay-core/prelude/56-particle-file.ys

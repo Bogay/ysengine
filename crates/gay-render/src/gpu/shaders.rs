@@ -257,6 +257,7 @@ pub(super) fn layout_each(list: &[serde_json::Value], params: &mut [draw::Shader
 }
 
 /// A shader from the game's `defshader` table, checked and ready to build.
+#[derive(Clone)]
 pub struct ShaderSource {
     pub name: String,
     /// The 2D module, or why it doesn't validate (a shader that reads
@@ -287,78 +288,74 @@ pub struct ShaderSource {
 /// convert or validate are left out and reported as messages.
 pub fn compile_shaders(shaders: &serde_json::Value) -> (Vec<ShaderSource>, Vec<String>) {
     let (mut ok, mut problems) = (Vec::new(), Vec::new());
-    let Some(map) = shaders.as_object() else { return (ok, problems) };
-    for (name, info) in map {
-        if let Some(e) = info.get("error").and_then(|v| v.as_str()) {
-            problems.push(format!("shader {name}: {}", e.trim_end()));
-            continue;
-        }
-        // `defshader-glsl`: a whole module from GLSL, for 2D only.
-        if let Some(src) = info.get("glsl").and_then(|v| v.as_str()) {
-            let channels: Vec<String> = info.get("channels").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
-            match glsl::compile(src, &channels).and_then(|g| validate_wgsl(&g.wgsl).map(|()| g)) {
-                Ok(g) => ok.push(ShaderSource {
-                    name: name.clone(),
-                    wgsl: Ok(g.wgsl),
-                    wgsl3d: Err("it is a GLSL shader (defshader-glsl), which draws 2D shapes, posts and images, not meshes".to_string()),
-                    params: g.params.into(),
-                    reads_depth: false,
-                    reads_sun: false,
-                    images: g.images,
-                    warps: false,
-                    reads_smooth: false,
-                }),
-                Err(e) => problems.push(format!("shader {name}:\n{}", e.trim_end())),
-            }
-            continue;
-        }
-        let mut list = info.get("params").and_then(|v| v.as_array()).cloned().unwrap_or_default();
-        let vertex = info.get("vertex");
-        if let Some(e) = vertex.and_then(|v| v.get("error")).and_then(|v| v.as_str()) {
-            problems.push(format!("shader {name}: vertex part: {}", e.trim_end()));
-            continue;
-        }
-        // The vertex part shares the shader's parameters: one list, by name.
-        if let Some(vlist) = vertex.and_then(|v| v.get("params")).and_then(|v| v.as_array())
-            && let Err(e) = merge_params(&mut list, vlist) {
-            problems.push(format!("shader {name}: {e}"));
-            continue;
-        }
-        let laid = layout_params(&list).and_then(|(mut params, fields)| layout_each(&list, &mut params).map(|each| (params, fields, each)));
-        let (params, fields, each) = match laid {
-            Ok(l) => l,
-            Err(e) => {
-                problems.push(format!("shader {name}: {e}"));
-                continue;
-            }
-        };
-        // A vertex part alone draws the mesh's own colours and texture.
-        let body = info.get("wgsl").and_then(|v| v.as_str()).unwrap_or("  return in.color * textureSample(tex, samp, in.uv);\n");
-        let vbody = vertex.and_then(|v| v.get("wgsl")).and_then(|v| v.as_str());
-        let wgsl = shader_module_source(body, &fields, &each);
-        let wgsl3d = shader_module_source_3d(body, vbody, &fields, &each);
-        let two = match vbody {
-            // Only meshes have vertices to move.
-            Some(_) => Err("it has a vertex part (defshader-vertex), which moves a mesh's vertices".to_string()),
-            None => validate_wgsl(&wgsl).map(|()| wgsl),
-        };
-        let three = validate_wgsl(&wgsl3d).map(|()| wgsl3d);
-        match (two, three) {
-            // Broken for both: the mesh message for a shader that reads what
-            // only a mesh has (its 2D message is about that), else the 2D one.
-            (Err(e), Err(e3)) => {
-                let for_meshes = vbody.is_some() || reads_sun(body) || ["in.world", "in.normal"].iter().any(|k| body.contains(k));
-                problems.push(format!("shader {name}:\n{}", if for_meshes { e3 } else { e }))
-            }
-            (wgsl, wgsl3d) => {
-                let reads_depth = body.contains("ys_depth(") || body.contains("ys_world_at(");
-                // The vertex part's list starts with the fragment's: they share the slots.
-                let images = vertex.unwrap_or(info).get("images").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
-                ok.push(ShaderSource { name: name.clone(), wgsl, wgsl3d, params: params.into(), reads_depth, reads_sun: reads_sun(body), images, warps: vbody.is_some(), reads_smooth: vbody.is_some_and(|v| v.contains("ys_vsmooth")) })
-            }
+    for (name, info) in shaders.as_object().into_iter().flatten() {
+        match compile_shader(name, info) {
+            Ok(sh) => ok.push(sh),
+            Err(e) => problems.push(e),
         }
     }
     (ok, problems)
+}
+
+/// One shader of the `defshader` table, or the message that says what is
+/// wrong with it. Depends on nothing but its arguments (`Gpu::set_shaders`
+/// keeps the answer).
+pub(super) fn compile_shader(name: &str, info: &serde_json::Value) -> Result<ShaderSource, String> {
+    if let Some(e) = info.get("error").and_then(|v| v.as_str()) {
+        return Err(format!("shader {name}: {}", e.trim_end()));
+    }
+    // `defshader-glsl`: a whole module from GLSL, for 2D only.
+    if let Some(src) = info.get("glsl").and_then(|v| v.as_str()) {
+        let channels: Vec<String> = info.get("channels").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
+        let g = glsl::compile(src, &channels).and_then(|g| validate_wgsl(&g.wgsl).map(|()| g)).map_err(|e| format!("shader {name}:\n{}", e.trim_end()))?;
+        return Ok(ShaderSource {
+            name: name.to_string(),
+            wgsl: Ok(g.wgsl),
+            wgsl3d: Err("it is a GLSL shader (defshader-glsl), which draws 2D shapes, posts and images, not meshes".to_string()),
+            params: g.params.into(),
+            reads_depth: false,
+            reads_sun: false,
+            images: g.images,
+            warps: false,
+            reads_smooth: false,
+        });
+    }
+    let mut list = info.get("params").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    let vertex = info.get("vertex");
+    if let Some(e) = vertex.and_then(|v| v.get("error")).and_then(|v| v.as_str()) {
+        return Err(format!("shader {name}: vertex part: {}", e.trim_end()));
+    }
+    // The vertex part shares the shader's parameters: one list, by name.
+    if let Some(vlist) = vertex.and_then(|v| v.get("params")).and_then(|v| v.as_array()) {
+        merge_params(&mut list, vlist).map_err(|e| format!("shader {name}: {e}"))?;
+    }
+    let laid = layout_params(&list).and_then(|(mut params, fields)| layout_each(&list, &mut params).map(|each| (params, fields, each)));
+    let (params, fields, each) = laid.map_err(|e| format!("shader {name}: {e}"))?;
+    // A vertex part alone draws the mesh's own colours and texture.
+    let body = info.get("wgsl").and_then(|v| v.as_str()).unwrap_or("  return in.color * textureSample(tex, samp, in.uv);\n");
+    let vbody = vertex.and_then(|v| v.get("wgsl")).and_then(|v| v.as_str());
+    let wgsl = shader_module_source(body, &fields, &each);
+    let wgsl3d = shader_module_source_3d(body, vbody, &fields, &each);
+    let two = match vbody {
+        // Only meshes have vertices to move.
+        Some(_) => Err("it has a vertex part (defshader-vertex), which moves a mesh's vertices".to_string()),
+        None => validate_wgsl(&wgsl).map(|()| wgsl),
+    };
+    let three = validate_wgsl(&wgsl3d).map(|()| wgsl3d);
+    match (two, three) {
+        // Broken for both: the mesh message for a shader that reads what
+        // only a mesh has (its 2D message is about that), else the 2D one.
+        (Err(e), Err(e3)) => {
+            let for_meshes = vbody.is_some() || reads_sun(body) || ["in.world", "in.normal"].iter().any(|k| body.contains(k));
+            Err(format!("shader {name}:\n{}", if for_meshes { e3 } else { e }))
+        }
+        (wgsl, wgsl3d) => {
+            let reads_depth = body.contains("ys_depth(") || body.contains("ys_world_at(");
+            // The vertex part's list starts with the fragment's: they share the slots.
+            let images = vertex.unwrap_or(info).get("images").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
+            Ok(ShaderSource { name: name.to_string(), wgsl, wgsl3d, params: params.into(), reads_depth, reads_sun: reads_sun(body), images, warps: vbody.is_some(), reads_smooth: vbody.is_some_and(|v| v.contains("ys_vsmooth")) })
+        }
+    }
 }
 
 /// Whether a shader's body reads the sun, which only 3D draws have.
