@@ -300,5 +300,10 @@ send a pull request that only renames error types.
   (`scripts/examples-check.ys`, `just examples-check`: `gay test`, `gay lint`, a headless
   shot, and its shaders compiled by Chrome each). A failure there may mean the example needs updating to a changed API, not
   that the engine broke; the summary names the game and the check.
+- The **Pictures** workflow (`.github/workflows/pictures.yml`, `just pictures`) draws every
+  example in Chrome with WebGPU each night. It fails when a game stops with an error or draws
+  one flat colour where the desktop draws a picture, and its `pictures` artifact shows what
+  changed since the run before side by side; a change there is for someone to look at, not a
+  failure.
 - By contributing you agree that your work is released under the project's
   [MIT License](LICENSE).

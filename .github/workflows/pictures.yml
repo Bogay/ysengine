@@ -1,0 +1,147 @@
+# A picture of every game of Bogay/gay-engine-examples in Chrome with WebGPU, every night
+# (web/pictures.mjs). It fails when a game's page stops with an error or its picture is black
+# or one flat colour while the desktop's isn't: what a shader the browser refuses looks like.
+# It also draws the games of the run before, with that run's engine, on the same machine, and
+# puts what changed side by side in the `pictures` artifact: findings to look at, not failures.
+# The run before's engine (the built gay and the browser packages) and the examples' commit
+# come from the Actions cache; without one, or by hand with `compare` off, nothing is compared.
+name: Pictures
+
+on:
+  schedule:
+    - cron: "0 19 * * *"   # 03:00 in Taipei, between the full checks and the mutants
+  workflow_dispatch:
+    inputs:
+      examples_ref:
+        description: "The gay-engine-examples branch, tag or commit to draw"
+        default: main
+      only:
+        description: "Only these games, with commas between them (empty: all)"
+        default: ""
+      compare:
+        description: "Compare with the run before"
+        type: boolean
+        default: true
+
+concurrency:
+  group: pictures-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  pictures:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Make room on the runner
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Restore the cargo cache
+        # The quick check's (ci.yml), which main's pushes save: the same paths, or it isn't found.
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cargo/bin/wasm-bindgen
+            ~/.cargo/bin/cargo-fuzz
+            ~/.cargo/bin/kani
+            ~/.cargo/bin/cargo-kani
+            target
+            web/engine/target
+            web/physics/target
+          key: cargo-quick-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            cargo-quick-${{ hashFiles('Cargo.lock') }}-
+            cargo-quick-
+
+      - name: Install build prerequisites and Chromium
+        run: scripts/ci-setup.sh
+
+      - name: Build the engine
+        run: cargo build --release -p gay-engine
+
+      - name: The run before's engine
+        if: ${{ github.event_name == 'schedule' || inputs.compare }}
+        uses: actions/cache/restore@v6
+        with:
+          path: out/kept
+          # Never the key itself: the newest one that starts like it.
+          key: pictures-engine-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: pictures-engine-
+
+      - name: The games, today's and the run before's
+        env:
+          REF: ${{ inputs.examples_ref || 'main' }}
+        run: |
+          clone() {
+            git init -q --object-format=sha256 "$2"
+            git -C "$2" fetch -q --depth 1 https://github.com/Bogay/gay-engine-examples "$1"
+            git -C "$2" checkout -q FETCH_HEAD
+          }
+          clone "$REF" out/examples
+          if [ -f out/kept/commits ]; then
+            read -r engine examples <out/kept/commits
+            clone "$examples" out/old-examples
+            mv out/kept out/old-engine
+            {
+              echo "Compared with engine $engine and examples $examples."
+              echo
+            } >>"$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Draw and compare
+        env:
+          ONLY: ${{ inputs.only }}
+        run: |
+          set -- --examples out/examples
+          [ -z "$ONLY" ] || set -- "$@" --only "$ONLY"
+          [ ! -d out/old-engine ] || set -- "$@" --old-examples out/old-examples --old-engine out/old-engine
+          NODE_PATH=$(npm root -g) node web/pictures.mjs --limit 240 "$@"
+
+      - name: Results on the summary page
+        if: ${{ always() }}
+        run: |
+          [ ! -s out/pictures/summary.md ] || cat out/pictures/summary.md >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the pictures
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: pictures
+          path: |
+            out/pictures/summary.md
+            out/pictures/new/
+            out/pictures/old/
+            out/pictures/desktop/
+            out/pictures/compare/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: This engine for the next run
+        # Only main's nightly run, and even when a game failed: the next run compares days.
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        run: |
+          rm -rf out/kept
+          mkdir -p out/kept/target/release out/kept/web/engine out/kept/web/physics
+          cp target/release/gay out/kept/target/release/
+          cp -r web/engine/pkg out/kept/web/engine/
+          cp -r web/physics/pkg out/kept/web/physics/
+          echo "$(git rev-parse HEAD) $(git -C out/examples rev-parse HEAD)" >out/kept/commits
+
+      - name: Save it
+        if: ${{ !cancelled() && github.event_name == 'schedule' }}
+        uses: actions/cache/save@v6
+        with:
+          path: out/kept
+          key: pictures-engine-${{ github.run_id }}-${{ github.run_attempt }}

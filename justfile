@@ -95,6 +95,10 @@ examples-check *args: (build)
     cargo build --release -p gay-server
     target/release/gay script scripts/examples-check.ys {{args}}
 
+# A picture of every example in Chrome with WebGPU, against the desktop's: just pictures --examples ../gay-engine-examples [--only eaveline]
+pictures *args: (build)
+    NODE_PATH=$(npm root -g) node web/pictures.mjs {{args}}
+
 # About an hour: games and the relay keep running and their memory stays flat
 soak *args:
     scripts/soak.py {{args}}
