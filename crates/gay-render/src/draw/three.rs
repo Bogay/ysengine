@@ -20,10 +20,11 @@ impl<'a> Builder<'a> {
                 Some(v) => parse_color(v).map(|c| [c[0], c[1], c[2]]).ok_or(format!("light3d: bad color {}", v.to_json())),
             };
             if let Some(pos) = cmd.get("pos") {
-                // A point light. `light3d` itself only says so: true, nil or a name.
-                if !(dir.is_null() || dir.as_bool() == Some(true) || dir.as_str().is_some()) {
-                    return Err("light3d with pos is a point light: give light3d: true (not a direction)".into());
+                // A point light, or with a direction or a `cone` a spot light.
+                if !(dir.is_null() || dir.as_bool() == Some(true) || dir.as_str().is_some() || fixed::<N, 3>(Some(dir)).is_some()) {
+                    return Err("light3d with pos needs true (a point light) or a direction [x y z] (a spot light)".into());
                 }
+                let spot = crate::lamps::spot(cmd, self.xf3.as_ref())?;
                 let Some(p) = fixed::<N, 3>(Some(pos)) else { return Err("light3d pos needs [x y z]".into()) };
                 let p = match self.xf3 {
                     Some(g) => mesh::transform_point(&g, p),
@@ -45,7 +46,7 @@ impl<'a> Builder<'a> {
                     },
                 };
                 let color = lin3(cmd.get("color"), [1.0; 3])?.map(|c| c * energy);
-                self.scene3d().0.points.push(mesh::PointLight { pos: p, color, range });
+                self.scene3d().0.points.push(mesh::PointLight { pos: p, color, range, spot });
                 return Ok(());
             }
             let dir = match fixed(Some(dir)) {

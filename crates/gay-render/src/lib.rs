@@ -16,6 +16,7 @@ pub mod fonts;
 pub mod shaping;
 pub mod gpu;
 pub mod host_input;
+pub mod lamps;
 pub mod mesh;
 pub mod node;
 pub mod packed;
