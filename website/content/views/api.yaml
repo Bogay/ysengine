@@ -1,0 +1,26 @@
+# A page of the API reference (main.ys, api-page): what is on the page and the
+# other modules or plugins beside it.
+extends layout:
+- block title: '{{page.title}} · GAY Engine API'
+- block description: '{{page.title}} in the API reference of GAY Engine, made from the comments in its code.'
+- block body:
+  - .cols:
+    - nav.side.api-side(aria-label="API reference"):
+      - p:
+        - a(href=/doc/): All modules and plugins
+        - a(href=/doc/all): All items
+      - .inside:
+        - raw: '{{{page.inside}}}'
+      - h2: '{{nav.title}}'
+      - ul:
+        - each p in nav.pages:
+          - li:
+            - if p.current:
+              - a(href="{{p.url}}" aria-current=page): '{{p.name}}'
+            - else:
+              - a(href="{{p.url}}"): '{{p.name}}'
+    - main.doc.api:
+      - if guide:
+        - p.api-link:
+          - a(href="{{guide.url}}"): 'Read the guide: {{guide.title}} →'
+      - raw: '{{{page.body}}}'

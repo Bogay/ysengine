@@ -45,6 +45,14 @@
   request: {path: /docs/search.json}
   reply: {status: 200, headers: {content-type: application/json}}
 
+- name: the API reference (a note when scripts/website-api.sh hasn't written content/api/)
+  request: {path: /doc/}
+  reply: {status: 200}
+
+- name: an API page that isn't there is the 404 page
+  request: {path: /doc/nope}
+  reply: {status: 404}
+
 - name: the docs search's YS
   request: {path: /search.ys}
   reply: {status: 200}

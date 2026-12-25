@@ -21,6 +21,8 @@ routes =::
 - [GET, /docs/,   docs-index]
 - [GET, /docs/search.json, search-json]
 - [GET, /docs/*,  doc]
+- [GET, /doc/,    api-index]
+- [GET, /doc/*,   api-page]
 - [GET, /examples/,      games-page]
 - [GET, /examples/:name, game-page]
 - [GET, /apps/,          apps-page]
@@ -46,9 +48,10 @@ views =:
 
 # The top bar's links: [ids href text]. A view's `here` marks the link whose
 # ids hold it: every example page marks Examples. The game API is one of
-# the docs, in their side nav.
+# the docs, in their side nav; API is the reference of the functions.
 TABS =::
 - [[docs], /docs/, Docs]
+- [[api], /doc/, API]
 - [[games, apps, servers], /examples/, Examples]
 - [[shaders], /shaders/, Shaders]
 - [[repl], /repl/, REPL]
@@ -314,6 +317,65 @@ defn nav(here):
       for [p g.pages]:
         assoc(p 'current' (p.name == section))
 
+# --- The API reference ------------------------------------------------------
+
+# /doc/ is what `gay doc` reads out of the code's comments: the prelude's
+# modules and the engine's plugins, a page each. scripts/website-api.sh writes
+# the pages' parts into content/api/ (crates/gay-devtools/src/doc/site.ys,
+# "the website's parts"): index.json with every page's address, the lists and
+# the search's entries, and <page>.json {title inside body} per page. Without
+# them (a local checkout that hasn't run it) /doc/ says so.
+defn content-file?(path):
+  boolean: some(\(_ == path) content-paths(path))
+
+api =:
+  when content-file?('content/api/index.json'):
+    json/load(content-file('content/api/index.json'))
+
+api-urls =: set(get(api 'pages'))
+
+# Native plugins whose guide isn't docs/<name>.md.
+API-GUIDES =::
+  nav: pathfinding
+
+# The hand-written guide of a package or prelude module: its docs page, or nil.
+defn api-guide(rest):
+  parts =: clojure::string/split(rest /\//)
+  names =:
+    if parts.0 == 'prelude':
+      then: vector(if(parts.1 str('prelude/' parts.1) 'prelude'))
+      else: vector(str('plugins/' parts.0) get(API-GUIDES parts.0 parts.0))
+  =>: when-not((get(parts 1) == 'src') some(\(get(pages _)) names))
+
+# The side nav's lists: the prelude's modules, or the plugins.
+defn api-nav(url):
+  prelude =: clojure::string/starts-with?(url '/doc/prelude/')
+  top =: if(prelude nil re-find(/^\/doc\/[^\/]+\// url))
+  hash-map 'title' if(prelude 'Prelude' 'Plugins') 'pages':
+    for [p get(api if(prelude 'prelude' 'plugins'))]:
+      assoc(p 'current' ((p.url == url) || (p.url == top)))
+
+defn api-index(req):
+  html: view('api-index' hash-map('here' 'api' 'api' api))
+
+defn api-page(req):
+  # A folder's page (/doc/hex/) comes without its last slash.
+  name =: get(req.params '*')
+  rest =: if(contains?(api-urls str('/doc/' name '/')) str(name '/') name)
+  url =: str('/doc/' rest)
+  if contains?(api-urls url):
+    then:
+      file =: if(clojure::string/ends-with?(url '/') str(rest 'index') rest)
+      page =: json/load(content-file(str('content/api/' file '.json')))
+      html: view('api' hash-map('here' 'api' 'page' page 'nav' api-nav(url) 'guide' api-guide(rest)))
+    else: not-found(req)
+
+# The API page of a docs page (plugins/hex, prelude/core, spatial), or nil.
+defn api-of(name):
+  names =: conj(for([[k v] API-GUIDES :when (v == name)] k) clojure::string/replace(name /^plugins\// ''))
+  some \(get(api-urls _)):
+    for [n names end ['/' '']]: str('/doc/' n end)
+
 # --- The example games and apps -------------------------------------------
 
 # The Website workflow builds Bogay/gay-engine-examples with its
@@ -374,14 +436,11 @@ defn repo-links(base html):
           =>: str('<' m.1 '=' QUOTE dir url QUOTE)
         else: str('<' m.1 '=' QUOTE QUOTE)
 
-defn has-content?(path):
-  boolean: some(\(_ == path) content-paths(path))
-
 # A gallery, or nil when this build has none: {kind games engine examples},
 # each game with its page and its files' addresses on the site.
 defn gallery(kind):
   path =: str('content/gallery/' kind '/gallery.json')
-  when has-content?(path):
+  when content-file?(path):
     g =: json/load(content-file(path))
     root =: str('/' kind '/')
     at =: \(when(_ str(root _)))
@@ -416,7 +475,7 @@ defn play-html(kind games i):
   n =: count(games)
   path =: str('content/gallery/' kind '/' card.friction)
   friction =:
-    when card.friction && has-content?(path):
+    when card.friction && content-file?(path):
       friction-links card: get(page-of(content-file(path)) 'html')
   html: view('play' hash-map('here' k.nav 'kind' k 'root' str('/' kind '/') 'game' card 'friction' friction
                              'prev' nth(games mod((i - 1) n)) 'next' nth(games mod((i + 1) n))))
@@ -598,7 +657,10 @@ search-entries =:
         page =: get(pages name)
         =>: page-entries(page content-file(str('content/' page.repo)))
 
-defn search-json(req): json(search-entries)
+# The API's functions are searched with the docs.
+search-all =: vec(concat(search-entries get(api 'search')))
+
+defn search-json(req): json(search-all)
 
 # --- Handlers -------------------------------------------------------------
 
@@ -666,7 +728,7 @@ defn doc(req):
   name =: clojure::string/replace(get(req.params '*') re-pattern('/$') '')
   page =: get(pages name)
   if page:
-    html: view('page' hash-map('page' page 'groups' nav(name) 'toc' filterv(\(_.level == 2) page.outline) 'here' 'docs'))
+    html: view('page' hash-map('page' page 'groups' nav(name) 'toc' filterv(\(_.level == 2) page.outline) 'here' 'docs' 'api' api-of(name)))
     =>: not-found(req)
 
 defn not-found(req):
@@ -676,10 +738,11 @@ defn not-found(req):
 # /404.html is the page static hosts send for a path they don't have.
 defn export-paths():
   concat:
-    vector('/' '/docs/' '/docs/search.json' '/404.html' '/examples/' '/apps/' '/shaders/' '/servers/'
+    vector('/' '/docs/' '/doc/' '/docs/search.json' '/404.html' '/examples/' '/apps/' '/shaders/' '/servers/'
            '/play/' '/blog/' '/blog/feed.xml')
     map(\(_.url) vals(pages))
     map(\(_.url) posts)
+    get(api 'pages')
     gallery-pages('examples')
     gallery-pages('apps')
     gallery-pages('shaders')

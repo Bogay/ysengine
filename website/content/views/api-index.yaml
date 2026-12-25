@@ -1,0 +1,42 @@
+# /doc/: the prelude's modules and the plugins (main.ys, api).
+extends layout:
+- block title: API reference · GAY Engine
+- block description: Every function of GAY Engine's prelude and plugins, made from the comments in its code.
+- block body:
+  - .wide.api:
+    - h1: API reference
+    - if api:
+      - p:
+        - 'Every function a game can call, made from the comments in the engine''s code by '
+        - a(href=/docs/doc-comments): gay doc
+        - '. The '
+        - a(href=/docs/): docs
+        - ' explain how to use them. '
+        - a(href=/doc/all): All items
+        - ' is one list of names.'
+      - h2: Prelude
+      - p: Helpers every game has, with nothing to turn on.
+      - table.items:
+        - each m in api.prelude:
+          - tr:
+            - td:
+              - a(href="{{m.url}}"): '{{m.name}}'
+            - td:
+              - raw: '{{{m.html}}}'
+      - h2: Plugins
+      - p:
+        - 'Part of the engine too. A game names those it wants in config: '
+        - code: 'requires: [hex]'
+        - .
+      - table.items:
+        - each m in api.plugins:
+          - tr:
+            - td:
+              - a(href="{{m.url}}"): '{{m.name}}'
+            - td:
+              - raw: '{{{m.html}}}'
+    - else:
+      - p:
+        - 'This build of the site has no API reference. In a checkout, '
+        - code: scripts/website-api.sh
+        - ' makes it.'

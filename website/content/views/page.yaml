@@ -10,6 +10,9 @@ extends layout:
         - each h in toc:
           - li:
             - a(href="#{{h.id}}"): '{{h.text}}'
+  - if api:
+    - p.api-link:
+      - a(href="{{api}}"): 'API reference: every function →'
   - article.md:
     - raw: '{{{page.html}}}'
   - p.edit:

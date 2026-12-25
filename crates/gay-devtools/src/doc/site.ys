@@ -9,6 +9,10 @@
 # and the search script are written beside them by doc.rs. Markdown
 # (guides, READMEs) goes through md-page (crates/gay-markdown); code in it
 # links to the definitions it names.
+#
+# `gay script site.ys --website OUT doc.json` writes the same pages as parts
+# for the project's website instead (see "the website's parts" below), from
+# what `gay doc --json` printed.
 
 SEP =: ' :: '
 SYM =: "\\p{L}\\p{N}\\-_?!*+<>=/.'&$%"
@@ -209,15 +213,25 @@ defn markdown(site names root base md):
 HEAD =: "<!doctype html>\n<html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n"
 SEARCH-BOX =: "<input id=\"search\" type=\"search\" placeholder=\"Search (press / )\" autocomplete=\"off\" spellcheck=\"false\">\n"
 
-defn page(root title sidebar body):
-  top =: str(HEAD '<title>' esc(title) '</title><link rel="stylesheet" href="' root "style.css\"></head>\n")
+# A page: its place in the site (root, the way up to the top), its title, the
+# side bar's lists (nav: its package's modules or the site's; inside: what is
+# on the page) and its body.
+defn page(root title nav inside body):
+  =>: hash-map('root' root 'title' title 'nav' nav 'inside' inside 'body' body)
+
+# A page as a file of its own.
+defn page-html(p):
+  root =: p.root
+  top =: str(HEAD '<title>' esc(p.title) '</title><link rel="stylesheet" href="' root "style.css\"></head>\n")
   bar =: str('<body data-root="' root "\">\n" '<header><a class="brand" href="' root "index.html\">GAY Engine docs</a>\n" SEARCH-BOX)
   bar2 =: str('<a class="all" href="' root "all.html\">All items</a></header>\n")
-  main =: str('<div class="wrap"><nav class="side">' sidebar "</nav>\n" '<main id="main">' body "</main><main id=\"results\" hidden></main></div>\n")
+  main =: str('<div class="wrap"><nav class="side">' p.nav p.inside "</nav>\n" '<main id="main">' p.body "</main><main id=\"results\" hidden></main></div>\n")
   end =: str('<script src="' root 'search-index.js"></script><script src="' root "search.js\"></script>\n" "</body></html>\n")
   =>: str(top bar bar2 main end)
 
-defn url(p m): str(p.name '/' m.key '.html')
+# A module's page. A `solo` package's one module is on the package's own page
+# (the website's parts).
+defn url(p m): str(p.name '/' if(p.solo 'index' m.key) '.html')
 
 defn package-sidebar(p root current):
   head =: str('<h3><a href="' root p.name '/index.html">' esc(p.name) '</a></h3><ul>')
@@ -291,6 +305,12 @@ defn module-details(names m):
             =>: str('<div class="item">' sigs doc '</div>')
       vector: str(head body) side
 
+defn contents-html(table):
+  =>: if((table != '') str('<h2 id="contents">Contents</h2><table class="items">' table '</table>') '')
+
+defn module-inside(m details):
+  =>: if(seq(details) str('<h3>In ' esc(m.key) '</h3>' apply(str map(second details))) '')
+
 defn render-module(names p m):
   root =: '../'
   file =: if(get(m 'has-source') str('<a href="src/' m.key '.html">' esc(m.file) '</a>') esc(m.file))
@@ -299,15 +319,14 @@ defn render-module(names p m):
   crumbs =: str('<div class="crumbs"><a href="index.html">' esc(p.name) '</a>' SEP '</div><h1>Module <span class="mod">' esc(m.key) '</span></h1>')
   meta =: str('<div class="meta">' file if(m.guide str(' · <a href="' m.key '-guide.html">Guide</a>') '') '</div>')
   summary =: if(((m.summary != '') && (m.summary != get(m 'doc-first'))) str('<p class="summary">' inline(names root m.summary) '</p>') '')
-  contents =: if((table != '') str('<h2 id="contents">Contents</h2><table class="items">' table '</table>') '')
-  body =: str(crumbs meta summary doc-html(names root m.doc) contents apply(str map(first details)))
-  sidebar =: str(package-sidebar(p root m.key) '<h3>In ' esc(m.key) '</h3>' apply(str map(second details)))
-  =>: page(root str(m.key ' - ' p.name) sidebar body)
+  body =: str(crumbs meta summary doc-html(names root m.doc) contents-html(table) apply(str map(first details)))
+  =>: page(root str(m.key ' - ' p.name) package-sidebar(p root m.key) module-inside(m details) body)
 
 defn render-source(p m):
   root =: '../../'
   lines =: clojure::string/split-lines(m.source)
-  crumbs =: str('<div class="crumbs"><a href="../index.html">' esc(p.name) '</a>' SEP '<a href="../' m.key '.html">' esc(m.key) '</a>' SEP '</div>')
+  module =: when-not(p.solo str('<a href="../' m.key '.html">' esc(m.key) '</a>' SEP))
+  crumbs =: str('<div class="crumbs"><a href="../index.html">' esc(p.name) '</a>' SEP module '</div>')
   code =:
     apply str:
       map-indexed _ lines:
@@ -316,13 +335,13 @@ defn render-source(p m):
           cls =: if(clojure::string/starts-with?(clojure::string/triml(l) '#') ' class="c"' '')
           =>: str('<span id="L' n '"' cls '><a class="ln" href="#L' n '">' n '</a>' esc(l) '</span>')
   body =: str(crumbs '<h1>' esc(m.file) '</h1><pre class="source">' code '</pre>')
-  =>: page(root m.file package-sidebar(p root m.key) body)
+  =>: page(root m.file package-sidebar(p root m.key) '' body)
 
 defn render-guide(site names p m):
   root =: '../'
   crumbs =: str('<div class="crumbs"><a href="index.html">' esc(p.name) '</a>' SEP '<a href="' m.key '.html">' m.key '</a>' SEP '</div>')
   body =: str(crumbs '<div class="guide">' markdown(site names root 'docs/prelude' m.guide) '</div>')
-  =>: page(root str(m.key ' guide') package-sidebar(p root m.key) body)
+  =>: page(root str(m.key ' guide') package-sidebar(p root m.key) '' body)
 
 KIND-WORD =::
   prelude: Prelude
@@ -394,19 +413,26 @@ defn render-package(site names p):
       summary =: if((p.description != '') str('<p class="summary">' inline(names root p.description) '</p>') '')
       meta =: if(empty?(links) '' str('<div class="meta">' clojure::string/join(' · ' links) '</div>'))
       =>: str(summary meta manifest-html(site p root))
+  solo =: when(p.solo first(p.modules))
+  details =: when(solo remove(nil? module-details(names solo)))
   mods =:
-    when seq(p.modules):
-      str('<h2>Modules</h2><table class="items">' apply(str map(\(row(str(_.key '.html') 'mod' _.key inline(names root _.summary))) p.modules)) '</table>')
+    cond:
+      solo:
+        source =: when(get(solo 'has-source') str('<div class="meta"><a href="src/' solo.key '.html">' esc(solo.file) '</a></div>'))
+        =>: str(source doc-html(names root solo.doc) contents-html(module-contents(names p solo)) apply(str map(first details)))
+      seq(p.modules):
+        str('<h2>Modules</h2><table class="items">' apply(str map(\(row(str(_.key '.html') 'mod' _.key inline(names root _.summary))) p.modules)) '</table>')
   readme =:
     when p.readme:
       str('<h2>README</h2><div class="guide readme">' markdown(site names root get(p 'readme-base') p.readme) '</div>')
-  =>: page(root p.name package-sidebar(p root nil) str(head about mods readme))
+  inside =: if(solo module-inside(solo details) '')
+  =>: page(root p.name package-sidebar(p root nil) inside str(head about mods readme))
 
 defn render-package-guide(site names p):
   root =: '../'
   body =:
     str('<div class="crumbs"><a href="index.html">' esc(p.name) '</a>' SEP '</div><div class="guide">' markdown(site names root 'docs/plugins' p.guide) '</div>')
-  =>: page(root str(p.name ' guide') package-sidebar(p root nil) body)
+  =>: page(root str(p.name ' guide') package-sidebar(p root nil) '' body)
 
 GROUPS =::
 - [Prelude, [prelude]]
@@ -433,7 +459,7 @@ defn render-index(site names-of):
         body =: if(engine index-engine(names-of title list) apply(str map(\(index-package(names-of _)) list)))
         =>: vector(side body)
   parts =: remove(nil? parts)
-  =>: page('' 'GAY Engine docs' apply(str map(first parts)) str('<h1>GAY Engine docs</h1>' apply(str map(second parts))))
+  =>: page('' 'GAY Engine docs' apply(str map(first parts)) '' str('<h1>GAY Engine docs</h1>' apply(str map(second parts))))
 
 defn all-items(site):
   for [p site.packages m p.modules s m.sections g s.groups it g.items]:
@@ -450,7 +476,7 @@ defn render-all(site):
   # One entry per name and package (the last module wins), by name then package.
   rows =: into(hash-map() map(all-row all-items(site)))
   rows =: map(second sort-by(first rows))
-  =>: page('' 'All items' '' str('<h1>All items</h1><ul class="all">' apply(str rows) '</ul>'))
+  =>: page('' 'All items' '' '' str('<h1>All items</h1><ul class="all">' apply(str rows) '</ul>'))
 
 defn search-rows(p):
   own =: if(contains?(set(['prelude' 'game']) p.kind) vector() vector(vector(p.name 'mod' p.name '' str(p.name '/index.html') get(p 'description-first'))))
@@ -486,15 +512,13 @@ defn names-by-package(site):
 
 # ---- the site
 
-# Every page: [path html].
-defn doc-pages(site):
-  by-name =: names-by-package(site)
+# Every page: [path page].
+defn doc-pages(site by-name):
   names-of =: \(get(by-name _.name))
   top =:
     vector:
       vector('index.html' render-index(site names-of))
       vector('all.html' render-all(site))
-      vector('search-index.js' search-index(site))
   pkgs =:
     for [p site.packages]:
       package-pages(site names-of(p) p)
@@ -505,17 +529,90 @@ defn package-pages(site names p):
   guide =: when(p.guide vector(str(p.name '/guide.html') render-package-guide(site names p)))
   mods =:
     for [m p.modules]:
-      page =: vector(url(p m) render-module(names p m))
+      page =: when-not(p.solo vector(url(p m) render-module(names p m)))
       src =: when(get(m 'has-source') vector(str(p.name '/src/' m.key '.html') render-source(p m)))
       g =: when(m.guide vector(str(p.name '/' m.key '-guide.html') render-guide(site names p m)))
       =>: remove(nil? vector(page src g))
   =>: remove(nil? concat(vector(index guide) apply(concat mods)))
 
-defn main(out site-json):
-  pages =: doc-pages(json/load(site-json))
-  dirs =: distinct(remove(nil? map(\(second(re-find(/^(.*)\/[^\/]*$/ first(_)))) pages)))
+# Files to write: [path text], in folders made first.
+defn write-all(out files):
+  dirs =: distinct(remove(nil? map(\(second(re-find(/^(.*)\/[^\/]*$/ first(_)))) files)))
   asks:
-    for-asks [d dirs]:
+    for-asks [d cons('' dirs)]:
       ask: make-dir(str(out '/' d))
-    for-asks [f pages]:
+    for-asks [f files]:
       ask: write-file(str(out '/' first(f)) second(f))
+
+defn write-site(out site):
+  pages =: doc-pages(site names-by-package(site))
+  files =: map(\(vector(first(_) page-html(second(_)))) pages)
+  =>: write-all(out cons(vector('search-index.js' search-index(site)) files))
+
+# ---- the website's parts
+# The website (website/main.ys) shows these pages under /doc/ in its own frame:
+# <page>.json is {title inside body}, and index.json lists every page's
+# address, the packages and modules for the front page and the side nav, and
+# the search's entries. The hand-written guides are the site's own docs, so no
+# page is made of them, and a plugin of one module is one page.
+
+# A page's address: `hex/index.html` is /doc/hex/ and `prelude/core.html` is
+# /doc/prelude/core.
+defn web-url(path): str('/doc/' rep(path /(^|\/)index\.html$|\.html$/ '$1'))
+
+HREF =: /\bhref="([^"]*)"/
+
+# The page's links as addresses on the website.
+defn web-links(path html):
+  base =: or(second(re-find(/^(.*)\/[^\/]*$/ path)) '')
+  clojure::string/replace html HREF:
+    fn(m):
+      parts =: clojure::string/split(nth(m 1) /#/ 2)
+      file =: first(parts)
+      if (file == '') || re-find(/^[a-z]+:/ file):
+        then: nth(m 0)
+        else: str('href="' web-url(resolve-path(base file)) if((count(parts) > 1) str('#' second(parts)) '') '"')
+
+defn web-site(site):
+  assoc site 'packages':
+    vec:
+      for [p site.packages]:
+        solo =: (p.kind != 'prelude') && (count(p.modules) == 1)
+        modules =: mapv(\(assoc(_ 'guide' nil)) p.modules)
+        =>: assoc(p 'solo' solo 'guide' nil 'readme' when-not(p.guide p.readme) 'modules' modules)
+
+defn web-item(names name path summary):
+  html =: web-links('index.html' inline(names '' summary))
+  =>: hash-map('name' name 'url' web-url(path) 'text' summary 'html' html)
+
+defn web-index(site by-name pages):
+  prelude? =: \(_.kind == 'prelude')
+  modules =:
+    for [p filter(prelude? site.packages) m p.modules]:
+      web-item(get(by-name p.name) m.key url(p m) m.summary)
+  plugins =:
+    for [p sort-by(\(_.name) remove(prelude? site.packages))]:
+      web-item(get(by-name p.name) p.name str(p.name '/index.html') get(p 'description-first'))
+  items =:
+    for [p site.packages m p.modules s m.sections g s.groups it g.items]:
+      where =: if((p.solo || (p.name == m.key)) p.name str(p.name ' ' m.key))
+      =>: hash-map('p' str('API · ' where) 'h' it.name 'u' str(web-url(url(p m)) '#' anchor(it.name)) 'b' str(g.sum))
+  tops =: for([i concat(modules plugins)] hash-map('p' 'API reference' 'h' i.name 'u' i.url 'b' i.text))
+  =>: hash-map('pages' mapv(\(web-url(first(_))) pages) 'prelude' vec(modules) 'plugins' vec(plugins) 'search' vec(concat(tops items)))
+
+defn write-website(out json-file):
+  asks:
+    text =: ask(read-file(json-file))
+    site =: web-site(json/load(text))
+    by-name =: names-by-package(site)
+    pages =: vec(doc-pages(site by-name))
+    files =:
+      for [[path p] pages]:
+        body =: hash-map('title' p.title 'inside' p.inside 'body' web-links(path p.body))
+        =>: vector(str(subs(path 0 (count(path) - 5)) '.json') json/dump(body))
+    =>: write-all(out conj(vec(files) vector('index.json' json/dump(web-index(site by-name pages)))))
+
+defn main(*argv):
+  if first(argv) == '--website':
+    then: write-website(nth(argv 1) nth(argv 2))
+    else: write-site(first(argv) json/load(second(argv)))
