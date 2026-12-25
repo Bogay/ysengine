@@ -68,6 +68,8 @@ pub enum Kind {
     /// `"as" "pack"`: its name, the hash it must have, and whether it is a
     /// whole game package.
     Pack { name: String, hash: Option<String>, game: bool },
+    /// A script's `"as" "file"`: any bytes, spooled to its file.
+    File,
 }
 
 /// What a download came to.
@@ -148,7 +150,7 @@ impl Download {
             (false, _) | (true, Kind::Text) => self.limits.response,
             (true, Kind::Image(_)) => self.limits.image,
             (true, Kind::Pack { game: false, .. }) => self.limits.pack,
-            (true, Kind::Pack { game: true, .. }) => self.limits.game_pack,
+            (true, Kind::Pack { game: true, .. } | Kind::File) => self.limits.game_pack,
         }
     }
 
@@ -239,7 +241,7 @@ impl Download {
             };
         }
         match self.kind {
-            Kind::Text => Done::Answer(answer(status, &String::from_utf8_lossy(&self.body))),
+            Kind::Text | Kind::File => Done::Answer(answer(status, &String::from_utf8_lossy(&self.body))),
             Kind::Image(name) => Done::Image { status, name, bytes: self.body },
             Kind::Pack { name, hash, .. } => Done::Pack(PackBytes { name, hash, status, bytes: self.body }),
         }

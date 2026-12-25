@@ -96,32 +96,12 @@ defn short-head(dir):
     r =: ask(run(["git" "-C" dir "rev-parse" "--short" "HEAD"] {"capture" true "check" false}))
     =>: if(r.ok line-of(r) '?')
 
-# Milliseconds from a clock that doesn't step back: the time since boot
-# (/proc/uptime), or the wall clock where there is none.
-defn now-ms():
-  asks:
-    up? =: ask(file-exists?('/proc/uptime'))
-    if up?:
-      uptime-ms()
-      date-ms()
-
-defn uptime-ms():
-  asks:
-    text =: ask(read-file('/proc/uptime'))
-    secs =: first(clojure::string/split(clojure::string/trim(text) /\s+/))
-    =>: long(parse-double(secs) * 1000)
-
-defn date-ms():
-  asks:
-    r =: ask(sh('date +%s%3N' {"capture" true}))
-    =>: parse-long(line-of(r))
-
 # Run cmd in cwd, its output to log: {"ok" "took" (seconds) "last" (its last line)}.
 defn check(cmd log cwd timeout):
   asks:
-    start =: now-ms()
+    start =: ask(now-ms())
     r =: ask(run(concat(["timeout" timeout] cmd) {"cwd" cwd "capture" true "check" false}))
-    end =: now-ms()
+    end =: ask(now-ms())
     took =: max(0 (end - start)) / 1000.0
     stopped =: when((r.status == 124) str("\n(stopped after " timeout " s)\n"))
     text =: str(r.out r.err stopped)

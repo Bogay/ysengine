@@ -43,7 +43,7 @@ pub fn prelude() -> &'static str {
 /// the program as main.ys and the packages as plugins/<name>/<file>, and
 /// the answer names them back as the app does.
 pub fn answer(req: &Value, config: &AppConfig, main: Option<&str>) -> Result<Value, String> {
-    answer_with(req, config.main.as_str(), main, &config.requires, "app.yaml", prelude())
+    answer_with(req, config.main.as_str(), main, &[], &config.requires, "app.yaml", prelude())
 }
 
 /// What `gay script` has loaded when a script runs: the server's
@@ -64,14 +64,15 @@ pub fn script_prelude() -> &'static str {
 }
 
 /// Ask the analysis about a script: `name` is its file name (as `only` and
-/// `file` name it), `text` its code on disk.
-pub fn script_answer(req: &Value, name: &str, text: Option<&str>) -> Result<Value, String> {
-    let requires = text.map(crate::script::requires).unwrap_or_default();
-    answer_with(req, name, text, &requires, name, script_prelude())
+/// `file` name it), `text` its code on disk, `files` the files it requires
+/// ([`crate::script::required_files`]).
+pub fn script_answer(req: &Value, name: &str, text: Option<&str>, files: &[(String, String)]) -> Result<Value, String> {
+    let requires: Vec<String> = files.iter().map(|f| f.1.as_str()).chain(text).flat_map(crate::script::requires).collect();
+    answer_with(req, name, text, files, &requires, name, script_prelude())
 }
 
 /// `place` names where `requires` came from, for an error: app.yaml, or the script.
-fn answer_with(req: &Value, own: &str, main: Option<&str>, requires: &[String], place: &str, prelude: &str) -> Result<Value, String> {
+fn answer_with(req: &Value, own: &str, main: Option<&str>, beside: &[(String, String)], requires: &[String], place: &str, prelude: &str) -> Result<Value, String> {
     let rename = |name: &str, from: &str, to: &str| if name == from { to.to_string() } else { name.to_string() };
     let mut req = req.clone();
     if own != "main.ys" {
@@ -113,6 +114,12 @@ fn answer_with(req: &Value, own: &str, main: Option<&str>, requires: &[String], 
     for (file, text) in packages::files_for(requires).map_err(|e| format!("{place}: {e}"))? {
         let name = packages::PACKAGES.iter().find(|p| p.files.iter().any(|f| f.0 == file)).map_or("package", |p| p.name);
         disk.push((format!("plugins/{name}/{file}"), packages::as_ys(text)));
+    }
+    // A script's files are read as a plugin's, before its own code. Each has
+    // a `requires` line of its own, which is no definition the others lose.
+    for (path, text) in beside {
+        let text: Vec<&str> = text.lines().map(|l| if l.starts_with("requires") { "" } else { l }).collect();
+        disk.push((format!("plugins/beside/{}", path.replace('/', ":")), text.join("\n")));
     }
     let mut a = gay_ys_host::code::answer(&req, &disk, prelude).map_err(|e| e.to_string())?;
     if let Some(Value::Array(problems)) = a.get_mut("problems") {

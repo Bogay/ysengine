@@ -64,6 +64,10 @@ pub use upload::*;
 mod native;
 #[cfg(feature = "ureq")]
 pub use native::*;
+#[cfg(feature = "ureq")]
+mod script;
+#[cfg(feature = "ureq")]
+pub use script::*;
 mod queue;
 pub use queue::*;
 
@@ -223,13 +227,18 @@ pub enum Method {
     Put,
     Patch,
     Delete,
+    Head,
+    Options,
 }
 
 impl Method {
     /// What a game's `http` effect sends.
     const GAME: &[Method] = &[Method::Get, Method::Post, Method::Put];
-    /// What a server app's or a script's `fetch` sends.
+    /// What a server app's `fetch` sends.
     const SERVER: &[Method] = &[Method::Get, Method::Post, Method::Put, Method::Patch, Method::Delete];
+    /// What a script's `fetch` sends.
+    #[cfg(feature = "ureq")]
+    const SCRIPT: &[Method] = &[Method::Get, Method::Post, Method::Put, Method::Patch, Method::Delete, Method::Head, Method::Options];
 
     /// The name on the wire.
     pub fn name(self) -> &'static str {
@@ -239,6 +248,8 @@ impl Method {
             Method::Put => "PUT",
             Method::Patch => "PATCH",
             Method::Delete => "DELETE",
+            Method::Head => "HEAD",
+            Method::Options => "OPTIONS",
         }
     }
 
@@ -250,6 +261,8 @@ impl Method {
             Method::Put => "put",
             Method::Patch => "patch",
             Method::Delete => "delete",
+            Method::Head => "head",
+            Method::Options => "options",
         }
     }
 

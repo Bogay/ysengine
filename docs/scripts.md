@@ -71,6 +71,23 @@ defn main(name):
 - Plugins that keep data (`auth`, `session`, `rate-limit`, `registry`, `shelf`) ask for the
   database, which scripts don't have: use them in a server app.
 
+## Sharing code between scripts
+
+A name that ends in `.ys` in the same `requires` line is a file: its path from the script's own
+folder. Its functions are there before the script's code runs.
+
+```yaml
+#!/usr/bin/env -S gay script
+!ys-0
+
+requires =:: [html, ./report.ys, ../lib/names.ys]
+```
+
+- A file can have a `requires` line too, with paths from its own folder. Each file loads once,
+  after the ones it requires.
+- A file that isn't there stops the script before it starts, as one with an error does.
+- `gay lint` and `gay lsp` know the files' functions.
+
 ## Arguments, environment, output
 
 - `ARGV`: the arguments as text. `ARGS`: the same, with numbers as numbers (what `main`
@@ -106,9 +123,37 @@ and says what failed, as an exception would in Python.
 | `spawn(argv opts)` | `{"id" "pid"}`, for `wait-for` and `kill` |
 | `wait-for(proc)` | `{"ok" "status"}` when it ends |
 | `kill(proc)` | nil, once it has stopped |
+| `now-ms()` | the time, in milliseconds since 1970 |
 | `at-exit(ask)` | nil. The ask is done when the script ends, however it ends (an error and `exit` too), the last one left first, before the programs still running are stopped. Nobody gets its answer. |
 | `remote-listen(opts)`, `remote-ask(req)`, .. | a game on a remote link ("Playing a game from a script") |
-| `fetch(url ..)`, `sleep(ms)`, `random-hex(n)`, `sha256(text)`, `hmac-sha256(..)`, .. | as in a server (docs/server.md); `fetch` may reach any host |
+| `fetch(url ..)`, `sleep(ms)`, `random-hex(n)`, `sha256(text)`, `hmac-sha256(..)`, .. | as in a server (docs/server.md); `fetch` may reach any host and does more ("Fetching") |
+
+## Fetching
+
+`fetch(url opts)` is a server app's `fetch` (its `"method"`, `"body"`, `"form"`, `"query"`,
+`"headers"` and `"timeout"`; [server.md](server.md#asks-io-without-async)), and every answer that
+came also has its `"headers"`. The server's own rules stay: redirects are not followed, and the
+engine sets `host`, `content-type` and `content-length`.
+
+```yaml
+defn main(base):
+  asks:
+    r =: ask(fetch("$base/sign-in" {"method" "post" "form" {"name" "ann" "password" ENV.PASSWORD}}))
+    when r.status != 303:
+      exit: 1 "not signed in ($(r.error || r.status))"
+    sid =: first(clojure::string/split(get(r.headers "set-cookie") /;/))
+    page =: ask(fetch("$base$(r.headers.location)" {"headers" {"cookie" sid} "as" "file" "to" "page.html"}))
+    say: "$(page.size) bytes, $(get(page.headers "content-type"))"
+```
+
+| Key | Meaning |
+|---|---|
+| `"headers"` in the answer | A map by lower-case name. A header that came more than once is a list. |
+| `"method" "head"`, `"method" "options"` | A request for the headers alone, and a CORS preflight. |
+| `"text" t` | The body, sent as it is: JSON with its own spaces for a signature, or no JSON at all. `"type"` is its content type (`text/plain; charset=utf-8` without it). |
+| `"file" path` | The body is the file's bytes, with the type its name says unless `"type"` gives one. A file that can't be read stops the script. |
+| `"as" "file" "to" path` | A 2xx answer's bytes go to that file (512 MB at most), and the answer has `"size"` in place of `"body"`. Any other status answers its body as usual, and the file is empty. |
+| `"headers" {"cookie" c}` | A script may send a cookie, which a server app's `fetch` refuses. |
 
 ## Sending files
 
