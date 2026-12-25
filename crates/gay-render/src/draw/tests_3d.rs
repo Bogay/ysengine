@@ -1300,3 +1300,39 @@ fn lod_band_without_a_rig_draws_still() {
     let (_, r) = draws3d(&mut CubeAndImage, json!([{"mesh": "cube", "anim": "Walk", "lod": [[30, "card"]]}]));
     assert!(r.is_err());
 }
+
+/// A hosted view with a post or a group drawn into an image gets a frame of
+/// its own, laid out on the game's canvas and drawn over the fitted canvas;
+/// a view with neither is drawn in place, as before.
+#[test]
+fn a_hosted_view_with_posts_or_image_groups_gets_a_frame_of_its_own() {
+    let view = json!([
+        {"group": [{"rect": [0, 0, 400, 200], "color": "#ff0000"}], "into": "glow"},
+        {"sprite": "glow", "x": 0, "y": 0},
+        {"post": "bloom"},
+    ]);
+    let hosted = hosted_one(view);
+    let mut t = Cube;
+    let mut b = Builder::new(&mut t);
+    (b.hosted, b.logical) = (hosted, Some((200, 200)));
+    b.command(&json!({"viewport": "g", "rect": [0, 0, 200, 200]})).unwrap();
+    // The image group's frame first, then the view's.
+    assert_eq!(b.layers.len(), 2);
+    let frame = &b.layers[1];
+    assert_eq!((frame.logical, frame.posts.len()), (Some((400, 200)), 1));
+    assert_eq!(b.layers[0].logical, Some((400, 200)));
+    // The game's sprite reads its own image; the name is the game's, not the host's.
+    assert!(frame.batches.iter().any(|x| x.texture == LAYER_TEXTURE));
+    assert!(b.targets.keys().all(|k| unscope(k) == Some(("g", "glow"))), "{:?}", b.targets.keys());
+    // Here the frame lies over the fitted canvas (y 50 to 150), cut by the rect.
+    let quad = b.batches.last().unwrap();
+    assert_eq!((quad.texture, quad.clip), (LAYER_TEXTURE + 1, Some([0.0, 0.0, 200.0, 200.0])));
+    let ys: Vec<f32> = quad.verts.iter().map(|v| v.pos[1]).collect();
+    assert_eq!((ys.iter().copied().fold(f32::MAX, f32::min), ys.iter().copied().fold(f32::MIN, f32::max)), (50.0, 150.0));
+    drop(b);
+
+    let mut b = Builder::new(&mut t);
+    (b.hosted, b.logical) = (hosted_one(json!([{"rect": [0, 0, 400, 200]}])), Some((200, 200)));
+    b.command(&json!({"viewport": "g", "rect": [0, 0, 200, 200]})).unwrap();
+    assert!(b.layers.is_empty());
+}

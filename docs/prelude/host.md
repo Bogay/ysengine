@@ -343,10 +343,17 @@ them the pixels are the same as before.
 The viewport draws as a `group` with `clip: rect`, so nothing of the game shows outside the rect,
 and a 3D game gets a 3D pass of its own: it projects into the game's canvas as fitted (and moved by
 `camera`), as in a window, and the rect cuts it (see `clip` in [the game
-API](../game-api.md#viewstate)). A hosted game's `post` passes are left out (they would cover your
-whole frame), its shaders see your game's time, and a hosted game can't host games itself.
+API](../game-api.md#viewstate)). Its shaders see your game's time, and a hosted game can't host
+games itself.
 The meshes it makes (`mesh-make`) are made in your renderer under its own names, so they never
 meet yours, and go when the game is closed or another opens under its id.
+
+A hosted game whose view has a `post`, or a group drawn `into` an image, is drawn into a frame of
+its own first, laid out on its own canvas, and that frame is then drawn in the rect. Its posts run
+over its own picture and not over your frame, and its images are its own, so their names never meet
+yours. The frame has as many pixels as yours, and its colours are HDR only when your game's are
+(`hdr: true` in your `config()`): a hosted game that counts on HDR for its bloom glows less in a host
+without it. A pick through the viewport walks the view in place, as it did.
 
 ## Picking and gizmos
 

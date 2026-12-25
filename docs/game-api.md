@@ -698,7 +698,8 @@ viewports all fade as one picture. (3D does not: see the fallback below.) Nested
   strength, and a command that draws it can fade it with its own `color` alpha.
 - Where a frame would be wrong or isn't there, the alpha is multiplied into the colours of what is
   inside instead (the fallback), so shapes that overlap do show through each other. That is the case
-  in a hosted game's view; in or under a lit group (lights don't reach into a frame, and `unlit:
+  in a hosted game's view that has no `post` and no group drawn `into` an image (it is drawn in
+  place, without a frame of its own); in or under a lit group (lights don't reach into a frame, and `unlit:
   true` doesn't change that); in a group that holds `mesh`, `meshes`, `billboard`, `billboards`,
   `ribbon`, `camera3d`, `light3d` or a `particles` played with `pos` (as 3D systems are; a 3D system
   played without `pos` isn't seen, so give it one) of its own scene, at any depth in nested groups
