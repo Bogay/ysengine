@@ -57,7 +57,7 @@ defn init(env)::
 defn update(s in):
   s =: if(get(in.pressed "tab") switch-orient(s) s)
   under =: hex-from-pixel(layout(s) vector(in.mouse.x in.mouse.y))
-  moved =: (in.mouse.dx != 0) || (in.mouse.dy != 0)
+  moved =: not(zero?(in.mouse.dx) && zero?(in.mouse.dy))
   s =: if((moved && hex-grid-in?(MAP under kind(s))) assoc(s "target" under) s)
   s =: if(in.mouse.pressed walk-to(s s.target) s)
   =>: step(s)

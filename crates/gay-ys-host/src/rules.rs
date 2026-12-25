@@ -246,6 +246,14 @@ pub const RULES: &[Rule] = &[
         explain: "Mouse positions are floats, so `quot((y - top) 44)` is `2.0`, not `2`. `get(rows 2.0)` and `nth` find nothing and `2 == 2.0` is false, as in Clojure. Make it whole first: `int(floor((y - top) / 44))`. The lint follows `in.mouse` into `quot`, `/`, `floor` and `ceil`, also through a local (`y =: in.mouse.y`), into `get`, `nth`, `contains?` and a `get-in` path.",
     },
     Rule {
+        id: "float-zero",
+        group: "suspicious",
+        kind: "trap",
+        level: None,
+        summary: "a mouse or pad number compared with `== 0` or `!= 0`: `in.mouse.dx != 0` is always true in a window",
+        explain: "In a window the mouse's `x`, `y`, `dx`, `dy`, `wheel` and `wheel-x` and a pad's axes are floats, and `0.0 == 0` is false, as in Clojure. So `in.mouse.dx != 0` is true for a mouse that lies still, though a test with whole numbers passes. Write `zero?(in.mouse.dx)` or `not(zero?(in.mouse.dx))`, which take both. The lint follows the number through arithmetic and a local (`dx =: in.mouse.dx`).",
+    },
+    Rule {
         id: "shadow-core",
         group: "suspicious",
         kind: "shadow",
