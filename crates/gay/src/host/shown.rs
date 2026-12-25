@@ -17,12 +17,26 @@ impl Host {
     /// Keep the mesh effects of a reply for the renderer. Only the last one
     /// for each name counts, so a host that draws nothing (a test, `gay fuzz`)
     /// doesn't gather every version of a mesh its game makes again and again.
+    /// A `mesh-free` waits for `let_meshes_go`.
     pub(super) fn take_meshes(&mut self, effects: &[Value]) {
         for e in effects {
-            if let Some((_, name)) = mesh_name(e) {
-                self.meshes.insert(name.to_string(), e.clone());
+            match mesh_name(e) {
+                Some(("mesh-make", name)) => {
+                    self.leaving.remove(name);
+                    self.meshes.insert(name.to_string(), e.clone());
+                }
+                Some((_, name)) => {
+                    self.leaving.insert(name.to_string(), e.clone());
+                }
+                None => {}
             }
         }
+    }
+
+    /// Another update's view came: no view shown from now on has the meshes
+    /// freed before it.
+    pub(super) fn let_meshes_go(&mut self) {
+        self.meshes.append(&mut self.leaving);
     }
 }
 

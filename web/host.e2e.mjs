@@ -14,6 +14,8 @@
 //     it), and its log lines come back as host-logs-of;
 //   - host-step's input: the first update gets it, the rest hold its keys.
 //   - host-keep and host-recall: the state and tick go back to the kept ones;
+//   - the renderer gets the view of the update before too (a viewport's
+//     between), however many ran, and none after a recall;
 //   - a hosted game's reload keeps its state and runs the changed file;
 //   - host-debug stops a hosted game at its next tick.
 // `node web/host.e2e.mjs old` runs it all on play.html?core=0, where the
@@ -91,6 +93,13 @@ made.push(hosting('zzh-msg', `host-open("b" "echo" hash-map("files" ${ysFiles({ 
     'defn update(s in):\n  t =: get(s "t" 0)\n  a =: host-state-of(in "b")\n' +
     '  s2 =: assoc(s "t" (t + 1) "seen" if(a conj(get(s "seen" []) [host-tick(in "b") get(a "n")]) get(s "seen" [])))\n' +
     '  =>: apply(fx s2 ask(t))\n\ndefn view(s):\n  vector()\n');
+  made.push(d);
+}
+{
+  // Its rect stands at x = its tick; the check below steps it.
+  const child = 'defn init(env):\n  hash-map("n" 0)\n\ndefn update(s in):\n  assoc(s "n" (s.n + 1))\n\ndefn view(s):\n  vector:\n    hash-map("rect" vector(s.n 0 4 4) "color" "#fff")\n';
+  const d = hosting('zzh-pair', `host-open("b" "c" hash-map("files" ${ysFiles({ 'main.ys': child })}))`);
+  fs.writeFileSync(`${d}/main.ys`, fs.readFileSync(`${d}/main.ys`, 'utf8').replace(' host-play("b")', ''));
   made.push(d);
 }
 made.push(hosting('zzh-old', 'host-open("b" "examples/games/tumble")'));
@@ -187,6 +196,25 @@ try {
     await until(p, 'b', 'h.problem || (h.tick >= 3 && !h.busy)');
     const got = await p.evaluate(async () => (await window.game.hosts.games.get('b').game.getState())?.got);
     check('host-step with input: held in every update, pressed in the first', JSON.stringify(got) === '[[true,true],[true,null],[true,null]]', JSON.stringify(got));
+    await p.close();
+  }
+  {
+    const [p] = await open('zzh-pair');
+    await until(p, 'b', 'h.problem || (h.game?.hasState && !h.busy)');
+    const got = await p.evaluate(async () => {
+      const hs = window.game.hosts;
+      const h = hs.games.get('b');
+      const x = (v) => (Array.isArray(v) ? v[0].rect[0] : v);
+      const out = [];
+      for (const e of [{ game: 'step', ticks: 1 }, { game: 'keep' }, { game: 'step', ticks: 3 }, { game: 'step', ticks: 1 }, { game: 'recall' }]) {
+        await h.send(e.game, () => hs.request(h, { ...e, id: 'b' }));
+        const given = h.shown; // the page's own frames may have given one already
+        const v = h.forRenderer();
+        out.push([x(v.before === true ? given : v.before), x(v.view)]);
+      }
+      return out;
+    });
+    check('the view of the update before goes with the view', JSON.stringify(got) === '[[0,1],[0,1],[3,4],[4,5],[null,1]]', JSON.stringify(got));
     await p.close();
   }
   {

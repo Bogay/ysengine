@@ -103,3 +103,50 @@ pub(crate) fn debug_reply(g: &Game, extra: &mut Map<String, Value>) {
 pub(crate) fn log_text(m: &Value) -> String {
     m.as_str().map(str::to_string).unwrap_or_else(|| m.to_string())
 }
+
+/// The scene overrides a request gives (`scenes`, `prefabs`, `animations`, `tilesets`, `particles`, `input`, and `edit`), each kind
+/// left as in `old` when the request doesn't name it.
+pub(super) fn overrides(req: &Value, old: &Value) -> Value {
+    let mut out = json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}});
+    for kind in gay_core::scenes::KINDS {
+        match req.get(kind) {
+            Some(v @ Value::Object(_)) => out[kind] = v.clone(),
+            Some(Value::Null) | None => {
+                if let Some(v) = old.get(kind).filter(|v| v.is_object()) {
+                    out[kind] = v.clone();
+                }
+            }
+            Some(_) => {}
+        }
+    }
+    // input.yaml's data, from an editor's unsaved input actions: kept like a kind.
+    match req.get(gay_core::scenes::INPUT) {
+        Some(v @ Value::Object(_)) => out[gay_core::scenes::INPUT] = v.clone(),
+        Some(Value::Null) | None => {
+            if let Some(v) = old.get(gay_core::scenes::INPUT).filter(|v| v.is_object()) {
+                out[gay_core::scenes::INPUT] = v.clone();
+            }
+        }
+        Some(_) => {}
+    }
+    // env.edit ({"scene" path}: the scene file an editor has open), kept the same way.
+    match req.get("edit") {
+        Some(v @ Value::Object(_)) => out["edit"] = v.clone(),
+        Some(Value::Null) | None => {
+            if let Some(v) = old.get("edit").filter(|v| v.is_object()) {
+                out["edit"] = v.clone();
+            }
+        }
+        Some(_) => {}
+    }
+    out
+}
+
+/// The name a keep or recall effect uses (`as`), as a string.
+pub(super) fn key(e: &Value) -> String {
+    match e.get("as") {
+        Some(Value::String(s)) => s.clone(),
+        None | Some(Value::Null) => "kept".into(),
+        Some(v) => v.to_string(),
+    }
+}

@@ -341,6 +341,10 @@ background colour.
 | `"camera3d"` | | A `camera3d` command (or a bare `[x y z]`) used in place of the game's own, where the game puts its own (an editor's orbit camera). Picks through the viewport see the game through it too. |
 | `"cut-y"` | | The game's 3D is not drawn above this world height (each pixel above it is left out, so a wall through the cut shows its lower part), and picks through the viewport skip meshes wholly above it: an editor's view of an indoor level without its ceiling. |
 | `"full-bright"` | false | The game in plain light: see below. |
+| `"between"` | 1 | Draws a moment between its last two updates, from 0 (the one before) to 1: see [Between two updates](#between-two-updates). |
+| `"hud"` | true | `false` leaves out the 2D drawn after the game's last 3D command. Its posts stay, and a game without 3D keeps its whole picture. |
+| `"light3d"` | | A `light3d` command (or a bare direction `[x y z]`) used in place of the game's sun. Its point lights stay. |
+| `"with"` | | A list of your own commands drawn in the game's 3D scene, after its last 3D command and under its overlay: see [Your own things in its scene](#your-own-things-in-its-scene). |
 | `"input"` | false | While it plays, it gets your keys and text, and the mouse in its own canvas coordinates (the buttons and the wheel only while the mouse is inside the rect). You still get your own input too. |
 | `"id"` | | An id for your own picks of the viewport. |
 
@@ -366,6 +370,54 @@ over its own picture and not over your frame, and its images are its own, so the
 yours. The frame has as many pixels as yours, and its colours are HDR only when your game's are
 (`hdr: true` in your `config()`): a hosted game that counts on HDR for its bloom glows less in a host
 without it. A pick through the viewport walks the view in place, as it did.
+
+### Between two updates
+
+A film in slow motion, or a replay at a fifth of the speed, shows each update of the hosted game
+several times. `"between"` draws the steps in between: `0.25` is a quarter of the way from the
+update before to the last one. Step the game and move `"between"` in turns:
+
+```yaml
+# A fifth of the speed: one update of the game to five of this one.
+defn update(s in):
+  n =: s.n + 1
+  s =: assoc(s "n" n)
+  if ((n % 5) == 0): fx(s host-step("run")) s
+
+defn view(s):
+  vector: host-viewport("run" [0 0 640 360] {"between" ((s.n % 5) / 5.0) "hud" false})
+```
+
+- The commands of the two views pair up by what they draw (a mesh, an image, a rect), by `id` and
+  in order. Their numbers mix: places, sizes, colours given as lists, a clip's `time`. A `rot`
+  turns the short way round.
+- Text, names, regions, tiles and colours given as strings stay those of the update before.
+- When the game draws more or fewer of one thing, those commands stay as they were until the next
+  update, and a clip that starts over holds its last pose.
+- After `host-open`, `host-restart`, `host-recall`, `host-scrub` and `host-set-state` there is no
+  update before, so the last view shows as it is.
+- A thing that jumps to another place, or an `offset` that wraps round, slides there for that one
+  step. An `id` on things that come and go keeps them apart.
+- A hosted game's answer comes one of your updates later in a window, so there the picture may
+  trail by an update. `gay movie` waits for each answer.
+
+### Your own things in its scene
+
+`"with"` puts your own meshes, billboards and lights beside the game's, behind and in front of its
+things as the depth says:
+
+```yaml
+defn view(s):
+  shot =::
+    camera3d: {camera3d: [35, 4, 49], target: [6, 12, 38]}
+    light3d: {light3d: [1, -0.3, 0], color: '#ffb070'}
+    with:
+    - {mesh: title, pos: [6, 12, 38]}
+  =>: vector(host-viewport("run" [0 0 640 360] shot))
+```
+
+Names in it are your game's (`host-asset` names the hosted game's). Its 2D commands are laid out on
+the game's canvas. A viewport can't stand in it, and its ids are not picked.
 
 ## Picking and gizmos
 

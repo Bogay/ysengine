@@ -721,7 +721,8 @@ fn viewport_cut_y_and_full_bright() {
     gpu.hosted = draw::Hosted::from([(
         "g".to_string(),
         std::sync::Arc::new(draw::HostedView {
-            view: game.as_array().unwrap().clone(),
+            view: std::sync::Arc::new(game.as_array().unwrap().clone()),
+            before: None,
             size: (32, 32),
             scale: "fit".into(),
             background: serde_json::json!("#000000"),

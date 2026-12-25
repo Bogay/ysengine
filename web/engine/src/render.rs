@@ -520,7 +520,9 @@ impl Renderer {
 
     /// Show hosted game `id` in `viewport` commands (src/host.rs): `json`
     /// is `{"view" [...], "size" [w h], "scale" s, "background" c, "error"
-    /// e}`, or null to forget the game. Its assets are asked for by
+    /// e "before" b}`, or null to forget the game. `before` is the view of the
+    /// update before (`true`: the view given last; missing: none), for a
+    /// viewport's `between`. Its assets are asked for by
     /// `takeWanted` with their names scoped (`\u{1}id\u{1}file`).
     #[wasm_bindgen(js_name = setHosted)]
     pub fn set_hosted(&mut self, id: &str, json: &str) {
@@ -531,7 +533,12 @@ impl Renderer {
         }
         let num = |i: usize| v["size"].get(i).and_then(Value::as_u64).unwrap_or(1) as u32;
         let game = draw::HostedView {
-            view: v.get("view").and_then(Value::as_array).cloned().unwrap_or_default(),
+            before: match v.get("before") {
+                Some(Value::Bool(true)) => self.gpu.hosted.get(id).map(|g| g.view.clone()),
+                Some(Value::Array(a)) => Some(std::sync::Arc::new(a.clone())),
+                _ => None,
+            },
+            view: std::sync::Arc::new(v.get("view").and_then(Value::as_array).cloned().unwrap_or_default()),
             size: (num(0), num(1)),
             scale: v.get("scale").and_then(Value::as_str).unwrap_or("fit").to_string(),
             background: v.get("background").cloned().unwrap_or(Value::Null),

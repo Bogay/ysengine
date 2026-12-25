@@ -8,7 +8,7 @@
 // hosting game's YS never sees their draw commands.
 
 import { openYs } from './ys.js';
-import { freeHostMeshes, hostMeshScope } from './host-meshes.js';
+import { freeHostMeshes, hostMeshScope, letHostMeshesGo } from './host-meshes.js';
 import { loadEngine } from './wasm.js';
 import { Windows } from './windows.js';
 
@@ -17,6 +17,8 @@ const MAX_STEPS = 5;
 // not answering (crates/gay/src/host.rs SLOW and SLOW_OPEN).
 const SLOW_MS = 2000;
 const SLOW_OPEN_MS = 30000;
+// Requests after which the last two pictures are not one update apart (crates/gay/src/host.rs).
+const CUTS = new Set(['open', 'reload', 'restart', 'recall', 'set-state', 'eval']);
 const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx'];
 
 // --- viewports and input routing: crates/gay-render/src/draw/ and crates/gay-render/src/host_input.rs, in
@@ -171,6 +173,8 @@ class HostedGame {
     this.logs = [];            // its log lines ({tick, text}), for the host's next input
     this.kept = new Map();     // name -> {id, tick, physics}
     this.version = 0;          // bumps when the view changes
+    this.before = null;        // the view of the update before the last (null after a cut), for a viewport's between
+    this.shown = null;         // the view the renderer has
     // Requests run one after another in this chain, and the host doesn't
     // wait for them: a game that is loading, slow or stuck never stalls it.
     this.queue = Promise.resolve();
@@ -193,6 +197,7 @@ class HostedGame {
     const w = { op, at: performance.now() };
     this.waiting.push(w);
     const run = async () => {
+      if (CUTS.has(op)) this.before = null;
       try { await fn(); } catch (e) { this.error = e.message ?? String(e); }
       if (op !== 'update') this.news = true;
       const i = this.waiting.indexOf(w);
@@ -336,7 +341,10 @@ class HostedGame {
     const dt = g.config['tick-rate'] ? 1 / g.config['tick-rate'] : 0;
     for (const input of inputs) {
       if (g.error || !g.hasState || g.ys.debugPaused?.()) break;
+      const last = g.view;
+      letHostMeshesGo(g);
       await g.hostedUpdate(fillInput(input, dt, g.tick));
+      this.before = g.view === last ? null : last;
       if (g.toHost?.length) {
         this.messages.push(...g.toHost);
         g.toHost = [];
@@ -378,7 +386,7 @@ class HostedGame {
     return s;
   }
 
-  /** For Renderer.setHosted. */
+  /** Its view and how a viewport fits it. */
   hostedView() {
     /** @type {any} */
     const c = this.game?.config ?? {};
@@ -388,6 +396,15 @@ class HostedGame {
       background: c.background ?? [0.2478, 0.2478, 0.3133, 1], error: this.note,
       filter: c.filter === 'linear' ? 'linear' : 'nearest',
     };
+  }
+
+  /** hostedView with the view of the update before, for `between`: `true`
+   *  when the renderer has that one already. */
+  forRenderer() {
+    const v = this.hostedView();
+    const before = this.before && this.before === this.shown ? true : this.before;
+    this.shown = v.view;
+    return { ...v, before };
   }
 
   close() {
@@ -735,7 +752,7 @@ export class Hosts {
     for (const [id, h] of this.games) {
       h.game?.videos?.draw(renderer, scopePrefix(id));
       if (this.sent.get(id) === h.version) continue;
-      renderer.setHosted(id, JSON.stringify(h.hostedView()));
+      renderer.setHosted(id, JSON.stringify(h.forRenderer()));
       this.sent.set(id, h.version);
     }
     for (const id of [...this.sent.keys()]) {
