@@ -1517,7 +1517,7 @@ export class Game {
     }
     // A hosted game can't retitle, save to, quit or fullscreen its host's
     // page, or change its clipboard or cursor. Its host's renderer makes its meshes.
-    if (this.headless) return hostMeshEffect(this, fx);
+    if (this.headless) { if ('update-again' in fx || 'wake-in' in fx) this.schedule(fx); return hostMeshEffect(this, fx); }
     if ('mesh-make' in fx || 'mesh-free' in fx) this.renderer?.meshEffect(JSON.stringify(fx));
     if (typeof fx['image-drop'] === 'string') this.renderer?.dropImage(fx['image-drop']);
     if ('title' in fx) document.title = fx.title;

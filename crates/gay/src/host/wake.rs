@@ -4,7 +4,8 @@
 //! when it starts to play, as a window's first events give it. Its own
 //! process knows what it asked, so each
 //! reply says when the next update is due (`"wake"`: seconds from now,
-//! or null to call a `wake-in` off) and the hosting process keeps the time.
+//! or null to call a `wake-in` off; `Child_::wake` holds it until then),
+//! and the hosting process counts it down by its game's `dt`.
 
 use super::*;
 
@@ -56,36 +57,38 @@ impl Child_ {
 }
 
 impl Host {
-    /// Keep a reply's `wake`.
+    /// Keep a reply's `wake` (`Host::wake_in`: the seconds until a
+    /// turn-based game's next update without an event).
     pub(super) fn wake_from(&mut self, r: &Value) {
         match r.get("wake") {
-            Some(Value::Null) => self.wake_at = None,
+            Some(Value::Null) => self.wake_in = None,
             Some(v) => {
                 if let Some(secs) = v.as_f64().filter(|s| s.is_finite() && *s >= 0.0) {
-                    let at = Instant::now() + Duration::from_secs_f64(secs.min(MAX_WAKE_IN));
-                    self.wake_at = Some(at);
+                    self.wake_in = Some(secs.min(MAX_WAKE_IN));
                 }
             }
             None => {}
         }
     }
 
-    /// Is an update due without an event? A wake is taken when it is.
-    pub(super) fn wake_due(&mut self) -> bool {
-        let due = self.wake_at.is_some_and(|t| Instant::now() >= t);
+    /// Is an update due without an event, `dt` of the hosting game's
+    /// time on? A wake is taken when it is. The hosting game's time and
+    /// not the clock's, as a hosted game's own ticks are, so a shot, a
+    /// replay and a test wake it at the same updates as a window does. A
+    /// turn-based host has `dt` 0: there only an `update-again` is due.
+    pub(super) fn wake_due(&mut self, dt: f64) -> bool {
+        let due = match &mut self.wake_in {
+            Some(left) => {
+                *left -= dt;
+                *left <= 1e-9
+            }
+            None => false,
+        };
         if due {
-            self.wake_at = None;
+            self.wake_in = None;
         }
         // Its first update needs no event.
         due || self.tick == 0
-    }
-}
-
-impl Hosts {
-    /// When the next hosted game that plays wants its wake, for the
-    /// window's loop to come back by then.
-    pub fn next_wake(&self) -> Option<Instant> {
-        self.games.values().filter(|h| h.playing && h.error.is_none()).filter_map(|h| h.wake_at).min()
     }
 }
 

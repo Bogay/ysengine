@@ -189,7 +189,7 @@ struct Child_ {
     /// Its `mesh-make` and `mesh-free` effects since the last reply: this
     /// process has no renderer, so the one that draws its view makes them.
     meshes: Vec<Value>,
-    wake: Option<Option<f64>>, // the next reply's `wake` (host/wake.rs)
+    wake: Option<Option<f64>>,
     /// Its requests go out (src/host_answers.rs).
     live: bool,
 }
@@ -569,6 +569,7 @@ impl Child_ {
     }
 
     fn reply(&mut self, mut extra: Map<String, Value>) -> Value {
+        self.wake_reply(&mut extra);
         if !self.outbox.is_empty() {
             extra.insert("messages".into(), Value::Array(std::mem::take(&mut self.outbox)));
         }
@@ -592,8 +593,6 @@ impl Child_ {
         if !self.meshes.is_empty() {
             extra.insert("meshes".into(), Value::Array(std::mem::take(&mut self.meshes)));
         }
-        self.wake_reply(&mut extra);
-        let g = self.game.as_mut().unwrap();
         extra.insert("tick".into(), json!(g.tick));
         extra.insert("config".into(), g.raw_config.clone());
         // Its tick rate now, which a tick-rate effect may have changed.
@@ -786,7 +785,7 @@ struct Host {
     opened: Value,
     /// Input that came while it was busy, gathered for its next update.
     held: Option<Value>,
-    wake_at: Option<Instant>, // a turn-based game's next update without an event (host/wake.rs)
+    wake_in: Option<f64>,
     /// Whole seconds it has not answered for, as its viewport says.
     slow: u64,
     /// An effect of the hosting game was answered (or the game died) since
@@ -912,7 +911,7 @@ impl Host {
             wait,
             opened,
             held: None,
-            wake_at: None,
+            wake_in: None,
             slow: 0,
             news: false,
             movie: None,
@@ -1599,7 +1598,7 @@ impl Hosts {
             if rate == 0 {
                 // Turn-based: one update when something happened.
                 let edge = has_edge(&first) || h.scene_edit.is_some() || !h.picks.is_empty() || !h.inbox.is_empty() || !crate::host_answers::none(&h.deliver);
-                if h.wake_due() || edge {
+                if h.wake_due(dt) || edge {
                     inputs.push(first);
                 }
             } else {

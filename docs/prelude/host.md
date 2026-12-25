@@ -91,7 +91,9 @@ playing with a `{"tick-rate" 60}` effect.
 
 A hosted game that is turn-based itself updates once when it starts to play, then when its input has
 an event (a key, a click, a message, an answer), and when it asked with `update-again` or `wake-in`,
-as it does in a window.
+as it does in a window. Its `wake-in` counts your game's time (`dt`), as its ticks do, so a
+recording of your game wakes it at the same updates; under a turn-based host only `update-again`
+wakes it.
 
 ### Movies
 
@@ -193,7 +195,7 @@ sandbox (see below) and its own config's `http` hosts. Their answers come
 in a later input, as when it runs by itself: `input.http`, `input.sources`,
 `input.notify`. Its `fs` and `load` requests are answered the same way, by its own process and its
 own rules, and come in `input.fs` and `input.load`; a watched folder's changes (`fs` `watch`) don't
-reach a hosted game yet.
+reach a hosted game yet. In the browser a hosted game's `fs` and `load` requests are not answered.
 
 On their way they pass through your game: each one is in your next input
 as `input.games.<id>.answers` (`{"http" {...} "sources" {...} "notify"
