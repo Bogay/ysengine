@@ -192,6 +192,12 @@ async function visit(where, game, inputs) {
   let server;
   try {
     await gay(where.engine, ['bundle', `${where.examples}/${game}`, '--out', dir, '--web']);
+    // gallery.yaml's `packs:` (the examples' tools/gallery.ys pack-games): the games this one
+    // hosts, each as one package beside its page, which it fetches as the player comes near.
+    const packs = loadYaml(readFileSync(`${where.examples}/${game}/gallery.yaml`, 'utf8'))?.packs ?? {};
+    for (const g of packs.games ?? []) {
+      await gay(where.engine, ['bundle', `${where.examples}/${g}`, '--out', `${dir}/${packs.to ?? 'game/packs'}/${g}.gay`]);
+    }
     server = await serve(dir);
     const url = `http://localhost:${server.address().port}/`;
     const picture = await onPage(url, 'webgpu', inputs, 0, takePicture);
