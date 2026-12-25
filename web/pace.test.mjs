@@ -1,5 +1,6 @@
 // node web/pace.test.mjs: when the page's loop draws (web/pace.js), with a
-// screen of its own that shows a frame when the test says so.
+// screen of its own that shows a frame when the test says so, and which ticks
+// wait for the screen's refresh.
 import { FramePace } from './pace.js';
 
 let failed = 0;
@@ -44,6 +45,31 @@ check('not shown in time', [await tick(10), draws], [false, 8]);
 // A hidden page gets no animation frames: a draw a second.
 pace.last.at -= 2000;
 check('a hidden page', [await pace.draw(), await tick(), draws], [true, false, 9]);
+
+// Ticks beside a refresh wait for it: a screen of 60 Hz whose last refresh was at 1000.
+{
+  const p = new FramePace(() => {});
+  const at = (due) => Math.round(p.near(due) * 10) / 10;
+  check('no wait before the rate is known', at(1015), 0);
+  p.refreshed = 1000;
+  p.period = 16.7;
+  check('well clear of a refresh', [at(1003), at(1008)], [0, 0]);
+  check('just before one', at(1015), 1016.7);
+  check('a hair after one that has not been seen', at(1017.2), 1016.7);
+  p.refreshed = 1016.7;
+  check('not when it has come', [at(1015), at(1017.2)], [0, 0]);
+  p.refreshed = 1000;
+  check('waiting starts at 5 ms', [at(1008), at(1011)], [0, 0]);
+  check('and goes on until 7 ms', [at(1013), at(1011), at(1009), at(1011)], [1016.7, 1016.7, 0, 0]);
+  p.period = 6.9;   // 144 Hz
+  check('at most half a period', [at(1003), at(1005)], [0, 1006.9]);
+  // The wait ends without an animation frame too.
+  p.refreshed = performance.now();
+  p.period = 20;
+  const t = performance.now();
+  await p.settle(p.refreshed + 19);
+  check('a refresh that never comes', performance.now() - t < 200, true);
+}
 
 console.log(failed ? `${failed} failed` : 'pace: ok');
 process.exit(failed ? 1 : 0);

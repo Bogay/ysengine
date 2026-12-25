@@ -4,11 +4,25 @@
 // that pile up unseen, each later than the last, until almost nothing reaches
 // the screen. So a frame waits until the browser has shown the one before
 // (its animation frame came), and ticks go on in the meantime.
+// A tick due just before the screen refreshes waits for the refresh: a timer
+// lands on either side of it by chance, and then one refresh shows two frames
+// and the next none.
 
 /** The longest a frame waits, in ms: a hidden page gets no animation frames. */
 const LONGEST = 1000;
 /** Frames in a row the browser shows in time before one may go ahead of it again. */
 const IN_TIME = 10;
+/** A tick due less than this before a refresh waits for it, in ms: browsers
+ *  run a timer up to 4 ms late. */
+const NEAR = 5;
+/** And, once ticks wait, until it is due this much before one. */
+const NEAR_STILL = 7;
+/** So does one due this little after it. */
+const AFTER = 1;
+/** How late a refresh's animation frame may come, in ms. */
+const LATE = 2;
+/** Gaps between refreshes the screen's rate is taken from. */
+const GAPS = 15;
 
 export class FramePace {
   /** @param {() => void | Promise<void>} render draws the game as it is */
@@ -21,6 +35,53 @@ export class FramePace {
     // screen's own doesn't miss it. A browser that is behind has to keep up
     // for a while first, or every spare frame would be one more in the pile.
     this.inTime = IN_TIME;
+    this.refreshed = 0;    // when the screen's last refresh came (its animation frame's time)
+    this.period = 0;       // ms from one refresh to the next, 0 until it is known
+    /** @type {number[]} */
+    this.gaps = [];
+    this.watching = false;
+    this.beside = false;   // ticks are waiting for the refresh
+  }
+
+  /** Watch the screen's refreshes for as long as frames are drawn. */
+  watch() {
+    if (this.watching) return;
+    this.watching = true;
+    this.refreshed = 0;
+    this.gaps.length = 0;
+    const seen = (t = performance.now()) => {
+      if (this.refreshed) {
+        this.gaps.push(t - this.refreshed);
+        if (this.gaps.length > GAPS) this.gaps.shift();
+        this.period = this.gaps.length < GAPS ? 0 : [...this.gaps].sort((a, b) => a - b)[GAPS >> 1];
+      }
+      this.refreshed = t;
+      if (this.last && performance.now() - this.last.at < LONGEST) requestAnimationFrame(seen);
+      else { this.watching = false; this.period = 0; }
+    };
+    requestAnimationFrame(seen);
+  }
+
+  /** When the refresh comes (in performance.now()'s time) that the tick due
+   *  at `due` waits for, 0 when it waits for none. It goes by when the tick was
+   *  due, which is steady, not by when its timer ran. */
+  near(due) {
+    const { period } = this;
+    if (!period) return 0;
+    const next = this.refreshed + period * Math.ceil((due - AFTER - this.refreshed) / period);
+    this.beside = next - due < Math.min(this.beside ? NEAR_STILL : NEAR, period / 2);
+    // Its animation frame may have come already.
+    return this.beside && next > this.refreshed + AFTER ? next : 0;
+  }
+
+  /** Wait out the refresh that the tick due at `due` is beside. */
+  async settle(due) {
+    const next = this.near(due);
+    if (!next) return;
+    await new Promise((r) => {
+      const timer = setTimeout(r, Math.max(0, next + LATE - performance.now()));
+      requestAnimationFrame(() => { clearTimeout(timer); r(undefined); });
+    });
   }
 
   /** Draw if something is due, once the last frame has been shown; false
@@ -70,5 +131,6 @@ export class FramePace {
       });
     });
     this.last = last;
+    this.watch();
   }
 }
