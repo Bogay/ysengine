@@ -3063,17 +3063,16 @@ export class Game {
         this.pace.due = true;
       } else if (now >= due) {
         ran = await this.netTick();
-        if (ran) {
-          due += period;
-          this.stats.fps = 1000 / Math.max(1, performance.now() - last);
-          this.stats.frames?.frame(performance.now() - last);
-          last = performance.now();
-        }
+        if (ran) due += period;
         if (ran || this.netProblem()) this.pace.due = true;
       }
       // Waiting for someone's input: look again in a couple of milliseconds.
       const wait = () => (ran ? Math.max(0, due - performance.now()) : Math.max(2, Math.min(4, due - performance.now())));
-      await this.pace.draw(wait());
+      if (await this.pace.draw(wait())) {
+        this.stats.fps = 1000 / Math.max(1, performance.now() - last);
+        this.stats.frames?.frame(performance.now() - last);
+        last = performance.now();
+      }
       await new Promise((r) => setTimeout(r, wait()));
     }
   }
