@@ -1044,6 +1044,19 @@ fn preload_without_a_gpu() {
     assert_eq!((&own["t"]["ready"], own["t"]["failed"].get("nope").is_some(), &own["p"]), (&json!(true), true, &json!([])), "{own}");
 }
 
+/// A hosted game's question about its own mesh is answered by its own
+/// name (a VRM avatar reads its file this way), not taken for a point.
+#[test]
+fn a_hosted_game_asks_about_its_own_mesh() {
+    let cubes = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/games/cubes");
+    let mut files = MeshFiles::of_dir_with_mounts(&cubes, vec![("g".to_string(), cubes.clone())]);
+    let hosted = hosted_one(json!([]));
+    let asks = [json!({"pick": "mesh", "mesh": "crate", "tag": "c"}), json!({"pick": "mesh", "mesh": "nope", "tag": "n"})];
+    let own = pick_hosted(&mut files, &hosted["g"], "g", 1.0, &asks);
+    assert!(own["c"].is_object() && own["c"].get("error").is_none(), "{own}");
+    assert!(own["n"]["error"].is_string(), "{own}");
+}
+
 /// camera3d's `sky` and light3d's `ambient: sky` parse; fog takes the sky
 /// when it names no colour.
 #[test]
