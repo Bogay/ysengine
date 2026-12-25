@@ -654,11 +654,14 @@ impl App {
         self.dev.gpu_frame(w.gpu.gpu_timing(), w.gpu.gpu_ms());
         let scale = gay_render::gpu::viewport(size, logical, w.gpu.scaling)[2] / logical.0 as f32;
         let ui = w.window.scale_factor().round().max(1.0) as f32;
-        let state = self.dev.wants_state(self.game.tick).then(|| self.game.state().clone());
+        if self.dev.wants_state(self.game.tick) {
+            let tick = self.game.tick;
+            self.dev.show_state(self.game.state(), tick);
+        }
         if self.dev.overlay {
             self.dev.mem = gay_ys_host::memory::overlay(&self.game.mem);
         }
-        w.gpu.hud = self.dev.hud(state.as_ref(), self.game.tick, self.game.view.nodes(), logical, scale, ui);
+        w.gpu.hud = self.dev.hud(self.game.tick, self.game.view.nodes(), logical, scale, ui);
         let net_problem = self.net.as_ref().and_then(NetPlay::problem);
         let problems = w.gpu.render(
             &view,
