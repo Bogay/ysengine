@@ -220,28 +220,65 @@ pub fn pretty(v: &Value, max_lines: usize) -> Vec<String> {
 const INLINE_MAX: usize = 48;
 
 fn inline(v: &Value) -> String {
+    let mut s = String::new();
+    inline_into(v, usize::MAX, &mut s);
+    s
+}
+
+/// Write `v` on one line at the end of `out`; false, leaving off there, once
+/// `out` is longer than `max` bytes, so a large map costs no more than its
+/// first few values.
+fn inline_into(v: &Value, max: usize, out: &mut String) -> bool {
     match v {
-        Value::String(s) => serde_json::to_string(s).unwrap_or_default(),
-        Value::Array(a) => format!("[{}]", a.iter().map(inline).collect::<Vec<_>>().join(" ")),
-        Value::Object(m) => format!("{{{}}}", m.iter().map(|(k, v)| format!("{k}: {}", inline(v))).collect::<Vec<_>>().join(", ")),
+        Value::String(s) => out.push_str(&serde_json::to_string(s).unwrap_or_default()),
+        Value::Array(a) => {
+            out.push('[');
+            for (i, x) in a.iter().enumerate() {
+                if i > 0 {
+                    out.push(' ');
+                }
+                if !inline_into(x, max, out) {
+                    return false;
+                }
+            }
+            out.push(']');
+        }
+        Value::Object(m) => {
+            out.push('{');
+            for (i, (k, x)) in m.iter().enumerate() {
+                if i > 0 {
+                    out.push_str(", ");
+                }
+                out.push_str(k);
+                out.push_str(": ");
+                if !inline_into(x, max, out) {
+                    return false;
+                }
+            }
+            out.push('}');
+        }
         Value::Number(n) => match n.as_f64() {
             Some(f) if n.is_f64() => {
                 let s = format!("{f:.3}");
-                s.trim_end_matches('0').trim_end_matches('.').to_string()
+                out.push_str(s.trim_end_matches('0').trim_end_matches('.'));
             }
-            _ => n.to_string(),
+            _ => out.push_str(&n.to_string()),
         },
-        other => other.to_string(),
+        other => out.push_str(&other.to_string()),
     }
+    out.len() <= max
 }
 
 /// Inline form when it is short, None when the value needs its own lines.
 fn short(v: &Value) -> Option<String> {
-    match v {
-        Value::Object(m) if !m.is_empty() => Some(inline(v)).filter(|s| s.len() <= INLINE_MAX && m.len() <= 4),
-        Value::Array(a) if !a.is_empty() => Some(inline(v)).filter(|s| s.len() <= INLINE_MAX),
-        _ => Some(inline(v)),
-    }
+    let max = match v {
+        Value::Object(m) if m.len() > 4 => return None,
+        Value::Object(m) if !m.is_empty() => INLINE_MAX,
+        Value::Array(a) if !a.is_empty() => INLINE_MAX,
+        _ => usize::MAX,
+    };
+    let mut s = String::new();
+    inline_into(v, max, &mut s).then_some(s)
 }
 
 fn pretty_into(v: &Value, indent: usize, out: &mut Vec<String>, max: usize) {
@@ -366,5 +403,10 @@ mod tests {
         assert_eq!(pretty(&json!(3), 10), vec!["3"]);
         let long = json!((0..100).collect::<Vec<_>>().iter().map(|i| json!({"i": i, "s": "x".repeat(50)})).collect::<Vec<_>>());
         assert_eq!(pretty(&long, 20).len(), 21);
+        // 48 bytes fit on a line, 49 don't, and neither do 5 keys.
+        let fits = |n: usize| pretty(&json!([["x".repeat(n - 4)]]), 9);
+        assert_eq!((fits(48).len(), fits(49).len()), (1, 2));
+        assert_eq!(pretty(&json!([{"a": 1, "b": 2, "c": 3, "d": 4}]), 9), vec!["- {a: 1, b: 2, c: 3, d: 4}"]);
+        assert_eq!(pretty(&json!([{"a": 1, "b": 2, "c": 3, "d": 4, "e": 5}]), 9).len(), 6);
     }
 }

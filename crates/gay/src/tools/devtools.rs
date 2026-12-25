@@ -177,12 +177,17 @@ impl Devtools {
         self.overlay && self.meter.wants_state((tick, self.restores), now, self.paused)
     }
 
+    /// Show `state`, which is `tick`'s, in the overlay's state view.
+    pub fn show_state(&mut self, state: &Value, tick: u64) {
+        let now = self.clock();
+        self.meter.set_state(state, (tick, self.restores), now);
+    }
+
     /// Draw commands for the overlay and pause bar, in logical pixels.
     /// `scale` is physical pixels per logical pixel, and `ui` the size of
     /// one font pixel in physical pixels.
     pub fn hud<'v, N: gay_render::node::Node<'v>>(
         &mut self,
-        state: Option<&Value>,
         tick: u64,
         view: impl IntoIterator<Item = N>,
         logical: (u32, u32), scale: f32, ui: f32) -> Vec<Value> {
@@ -195,10 +200,6 @@ impl Devtools {
         let line_h = 10.0 * px;
         let bar_h = if self.paused { 3.0 * line_h + 8.0 * px } else { 0.0 };
         if self.overlay {
-            if let Some(state) = state {
-                let now = self.clock();
-                self.meter.set_state(state, (tick, self.restores), now);
-            }
             out = self.meter.draw(&Shown {
                 tick,
                 commands: gay_render::node::count_commands(view),
@@ -443,7 +444,7 @@ mod tests {
         // The overlay draws the graph, and the pause bar marks the spikes.
         d.overlay = true;
         d.pause();
-        let hud = d.hud(None, 8, Vec::<Value>::new().iter(), (640, 360), 1.0, 1.0);
+        let hud = d.hud(8, Vec::<Value>::new().iter(), (640, 360), 1.0, 1.0);
         assert!(hud.iter().any(|c| c["color"] == "#ff6060"), "a red spike");
         assert!(hud.iter().any(|c| c["text"].as_str().is_some_and(|t| t.contains("SPIKE (tick)"))));
     }
