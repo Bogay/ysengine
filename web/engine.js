@@ -407,6 +407,8 @@ export class Game {
     this.ys = ys;
     this.canvas = canvas;
     this.gameUrl = gameUrl;
+    /** @type {ReturnType<typeof shippedFiles> | null} files.json's files, once asked for */
+    this.shipped = null;
     this.srcUrl = srcUrl;
     this.log = keepLog(this, log);
     this.name = name;
