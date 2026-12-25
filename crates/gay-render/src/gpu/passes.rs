@@ -277,7 +277,7 @@ impl Gpu {
                 texture: Some(texture),
                 name: None,
                 smooth: Some(Some(smooth)),
-                view: None,
+                view: Some(view),
                 wrap: Default::default(),
                 alpha: Alpha::Soft,
             };
@@ -333,7 +333,8 @@ impl Gpu {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
-            let bind = self.bind_texture_with(&texture.create_view(&Default::default()), &self.linear_sampler);
+            let view = texture.create_view(&Default::default());
+            let bind = self.bind_texture_with(&view, &self.linear_sampler);
             self.bloom_targets.push(Tex {
                 bind,
                 w: w as f32,
@@ -341,7 +342,7 @@ impl Gpu {
                 texture: Some(texture),
                 name: None,
                 smooth: None,
-                view: None,
+                view: Some(view),
                 wrap: Default::default(),
                 alpha: Alpha::Soft,
             });
@@ -366,7 +367,8 @@ impl Gpu {
                 usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
                 view_formats: &[],
             });
-            let bind = self.bind_texture(&texture.create_view(&Default::default()));
+            let view = texture.create_view(&Default::default());
+            let bind = self.bind_texture(&view);
             self.post_targets.push(Tex {
                 bind,
                 w: size.0 as f32,
@@ -374,7 +376,7 @@ impl Gpu {
                 texture: Some(texture),
                 name: None,
                 smooth: None,
-                view: None,
+                view: Some(view),
                 wrap: Default::default(),
                 alpha: Alpha::Soft,
             });
@@ -480,6 +482,7 @@ impl Gpu {
     /// Group 3 for a batch whose shader reads images by name: its normal
     /// map (or a post's depth) and its images (`Batch::images`).
     /// A mesh's shader has no normal map there (`normal` None).
+    /// One is kept for as long as frames ask for the same views.
     pub(super) fn image_bind(&self, normal: Option<u32>, images: &[u32; draw::IMAGE_SLOTS]) -> wgpu::BindGroup {
         let view = |id: u32| self.tex_view(id).unwrap_or_else(|| self.clear_view.clone());
         // An image a shader reads by name is sampled through its mip chain
@@ -488,18 +491,29 @@ impl Gpu {
             Some(Some((_, v))) => v.clone(),
             _ => view(id),
         };
-        let normal = view(normal.unwrap_or(0));
-        let images = images.map(|id| if id == 0 { self.clear_view.clone() } else { mipped(id) });
+        let views = std::array::from_fn(|k| match k {
+            0 => view(normal.unwrap_or(0)),
+            _ if images[k - 1] == 0 => self.clear_view.clone(),
+            _ => mipped(images[k - 1]),
+        });
+        let mut kept = self.image_binds.borrow_mut();
+        let now = kept.frame;
+        if let Some((bind, used)) = kept.made.get_mut(&views) {
+            *used = now;
+            return bind.clone();
+        }
         let mut entries = vec![
-            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&normal) },
+            wgpu::BindGroupEntry { binding: 0, resource: wgpu::BindingResource::TextureView(&views[0]) },
             wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
             wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::Sampler(&self.linear_sampler) },
             wgpu::BindGroupEntry { binding: 7, resource: wgpu::BindingResource::Sampler(&self.wrap_samplers[5]) },
         ];
-        for (k, v) in images.iter().enumerate() {
+        for (k, v) in views[1..].iter().enumerate() {
             entries.push(wgpu::BindGroupEntry { binding: 2 + k as u32, resource: wgpu::BindingResource::TextureView(v) });
         }
-        self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("images"), layout: &self.image_layout, entries: &entries })
+        let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor { label: Some("images"), layout: &self.image_layout, entries: &entries });
+        kept.made.insert(views, (bind.clone(), now));
+        bind
     }
 
     /// A view of texture `id` (any of `tex_bind`'s), if it has one.

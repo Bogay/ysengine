@@ -136,7 +136,7 @@ struct Tex {
     /// None inside when the file could not be read again. With its view,
     /// for `wrap`.
     smooth: Option<Option<(wgpu::BindGroup, wgpu::TextureView)>>,
-    /// The image's own view (None for render targets), for `wrap`.
+    /// The image's own view, for `wrap` and `image_bind`.
     view: Option<wgpu::TextureView>,
     /// Bind groups with a repeating sampler for meshes and billboards with
     /// `repeat`, made on first use: `wrap_index(linear, repeat)`.
@@ -215,6 +215,9 @@ pub struct Gpu {
     /// (or depth) and IMAGE_SLOTS images (`IMAGES`), and the pipelines'
     /// layout with it; with `clear_view`, what a slot with no image reads.
     image_layout: wgpu::BindGroupLayout,
+    /// The bind groups `image_bind` made, by the views in them, so a shader
+    /// whose images stay the same keeps its own from frame to frame.
+    image_binds: std::cell::RefCell<ImageBinds>,
     image_pipeline_layout: wgpu::PipelineLayout,
     clear_view: wgpu::TextureView,
     /// By shader id: the images a `defshader` reads (only those that read any).
@@ -461,6 +464,25 @@ struct GpuTimer {
     last: Option<f64>,
     total_ms: f64,
     frames: u64,
+}
+
+/// Bind groups of images by their views (the normal map, then the images). A
+/// view that is replaced makes a new key, so nothing here goes stale; those
+/// not used for `KEEP` frames go, and let their textures go with them.
+#[derive(Default)]
+struct ImageBinds {
+    made: HashMap<[wgpu::TextureView; draw::IMAGE_SLOTS + 1], (wgpu::BindGroup, u32)>,
+    frame: u32,
+}
+
+impl ImageBinds {
+    const KEEP: u32 = 4;
+
+    fn end_frame(&mut self) {
+        self.frame = self.frame.wrapping_add(1);
+        let now = self.frame;
+        self.made.retain(|_, (_, used)| now.wrapping_sub(*used) <= Self::KEEP);
+    }
 }
 
 struct Readback {

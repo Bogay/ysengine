@@ -585,3 +585,44 @@ fn image_alpha_kinds() {
     assert_eq!(Alpha::of(&[1, 2, 3, 255, 0, 0, 0, 0, 9, 9, 9, 2]), Alpha::Cutout);
     assert_eq!(Alpha::of(&[1, 2, 3, 255, 0, 0, 0, 0, 9, 9, 9, 128]), Alpha::Soft);
 }
+
+/// Shaders that read images by name share one bind group a set of images, from
+/// frame to frame; a replaced image gets a new one and the old one goes.
+#[test]
+fn image_bind_groups_are_kept_while_their_images_stay() {
+    let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, std::env::temp_dir())) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    let solid = |c: [u8; 4]| image::RgbaImage::from_pixel(2, 2, image::Rgba(c));
+    gpu.add_image("a", solid([255, 0, 0, 255]));
+    gpu.add_image("b", solid([0, 255, 0, 255]));
+    let reads = |name: &str| serde_json::json!({"wgsl": "  return vec4<f32>(textureSampleLevel(ys_img0, ys_isamp, in.uv, 0.0).rgb, 1.0);\n", "images": [name]});
+    assert_eq!(gpu.set_shaders(&serde_json::json!({"ra": reads("a"), "rb": reads("b")})), Vec::<String>::new());
+    let view = serde_json::json!([
+        {"rect": [0, 0, 8, 8], "shader": "ra"},
+        {"rect": [8, 0, 8, 8], "shader": "rb"},
+        {"rect": [16, 0, 8, 8], "shader": "ra"},
+        {"camera3d": [0, 0, 5]},
+        {"mesh": "cube", "scale": 0.5, "shader": "rb", "unlit": true}
+    ]);
+    let draw = |gpu: &mut Gpu| {
+        let img = gpu.render_to_image((32, 8), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        let mut made: Vec<wgpu::BindGroup> = gpu.image_binds.borrow().made.values().map(|(b, _)| b.clone()).collect();
+        made.sort();
+        (img, made)
+    };
+    let (first, made) = draw(&mut gpu);
+    assert_eq!(made.len(), 2, "one for each image, in 2D and 3D");
+    let (second, again) = draw(&mut gpu);
+    assert_eq!(again, made, "the next frame makes none");
+    assert!(first == second, "and draws the same");
+    gpu.add_image("a", solid([0, 0, 255, 255]));
+    let (third, more) = draw(&mut gpu);
+    assert_eq!((first.get_pixel(4, 4).0, third.get_pixel(4, 4).0), ([255, 0, 0, 255], [0, 0, 255, 255]), "the replaced image is seen");
+    assert_eq!(more.iter().filter(|b| !made.contains(b)).count(), 1);
+    let last = (0..=ImageBinds::KEEP).map(|_| draw(&mut gpu).1.len()).last();
+    assert_eq!(last, Some(2), "what no frame asks for goes");
+}

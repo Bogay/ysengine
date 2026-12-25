@@ -38,6 +38,7 @@ impl Gpu {
         self.end_pipes();
         self.drop_unseen_canvases();
         self.end_posed_frame();
+        self.image_binds.get_mut().end_frame();
         // Each problem once a frame: a broken shader fails every draw that
         // uses it, often a hundred a frame.
         let mut seen = std::collections::HashSet::new();
@@ -435,6 +436,7 @@ impl Gpu {
         self.in_frame = false;
         self.drop_unseen_canvases();
         self.end_posed_frame();
+        self.image_binds.get_mut().end_frame();
     }
 
     /// Before a canvas is saved: draw again those that left out a draw
