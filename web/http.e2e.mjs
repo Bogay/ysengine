@@ -101,9 +101,16 @@ try {
 
   // A path is a file beside the page: read with no host listed, and only
   // below the page's folder.
+  // It carries the page's cookies; a whole address carries none (a cookie of
+  // localhost would go to all its ports).
+  await p.context().addCookies([{ name: 'visitor', value: 'ann', url: base }]);
+  const cookieOf = (url) => p.waitForRequest((r) => r.url() === url, { timeout: 10000 }).then(async (r) => (await r.allHeaders()).cookie ?? 'none', () => null);
+  const cookies = Promise.all([cookieOf(`${base}serve.py`), cookieOf(`${board}?limit=1`)]);
   const beside = p.waitForResponse((r) => r.url() === `${base}serve.py`, { timeout: 10000 }).then((r) => r.status(), () => null);
   await p.evaluate(() => window.game.httpEffect({ http: 'get', id: 'beside', url: 'serve.py' }));
   check('a path reads a file beside the page', await beside, 200);
+  await p.evaluate((url) => window.game.httpEffect({ http: 'get', id: 'whole', url }), `${board}?limit=1`);
+  check('the page\'s cookies go with it alone', await cookies, ['visitor=ann', 'none']);
   await p.evaluate(() => window.game.httpEffect({ http: 'get', id: 'above', url: '../README.md' }));
   await p.waitForTimeout(300);
   check('not above the page\'s folder', logs.some((l) => l.includes('[http] above') && l.includes('below the page\'s folder')), true);

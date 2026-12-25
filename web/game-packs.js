@@ -375,7 +375,9 @@ class RangeSource {
     try {
       const headers = { accept: 'application/zip,application/octet-stream', ...Object.fromEntries(this.r.headers), range: `bytes=${spec}` };
       if (this.etag && this.sameOrigin) headers['if-range'] = this.etag;
-      const resp = await this.fetchFn(this.r.url, { method: 'GET', headers, credentials: 'omit', redirect: 'error', signal: ctl.signal, cache: 'no-store' });
+      // Cookies only for a package beside the page, as in web/http.js send.
+      const credentials = this.r.beside ? 'same-origin' : 'omit';
+      const resp = await this.fetchFn(this.r.url, { method: 'GET', headers, credentials, redirect: 'error', signal: ctl.signal, cache: 'no-store' });
       if (resp.status !== 206) {
         resp.body?.cancel?.().catch(() => {});
         // 200 to If-Range, or 412 from a server that took it as a precondition.

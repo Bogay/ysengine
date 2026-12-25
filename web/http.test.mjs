@@ -110,6 +110,9 @@ check('send answer', sent, { body: { rank: 3 }, ok: true, status: 201 });
 check('send request', asked[0], { url: 'https://h.dev/s', method: 'POST',
   headers: { accept: 'application/json', 'X-Key': 'k', 'content-type': 'application/json' }, body: '{"score":7}',
   credentials: 'omit', redirect: 'error', cache: 'no-store' });
+// The page's own cookies go only with a file beside it.
+await send(m, { id: 'b', method: 'GET', url: 'https://h.dev/fair/a.json', beside: true, headers: [], timeout: 1 }, fakeFetch({ status: 200, text: '1' }));
+check('a file beside the page', [asked.at(-1).credentials, asked.at(-1).redirect], ['same-origin', 'error']);
 await send(m, { ...form, timeout: 1 }, fakeFetch({ status: 200, text: '1' }));
 check('form content type', [asked.at(-1).headers['content-type'], asked.at(-1).body], ['application/x-www-form-urlencoded', 'code=a+b%26c&n=2']);
 has('send refused', (await send(m, { id: 'x', method: 'GET', url: 'https://h.dev/', headers: [], timeout: 1 }, fakeFetch(new TypeError('Failed to fetch')))).error, 'CORS');
