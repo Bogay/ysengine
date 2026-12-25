@@ -217,7 +217,7 @@ fn main() {
             }
         }
         "build" => {
-            let (mut target, mut out, mut wasm) = (None, None, gay_server::workers::Wasm::Build);
+            let (mut target, mut out, mut wasm) = (None, None, gay_server::workers::Wasm::Default);
             let mut vars = Vec::new();
             let mut i = 0;
             while i < rest.len() {

@@ -97,6 +97,10 @@ own name, and a private repository's checks can be read:
 
 ### 3. Deploy it
 
+With `gay-server` and `gay-server.wasm` from a release's `gay-server-<version>-linux-x86_64.tar.gz`
+(0.8.0 or later), run that `gay-server` in place of `target/release/gay-server` and leave out the
+`rustup` line.
+
 ```bash
 rustup target add wasm32-unknown-unknown
 target/release/gay-server build examples/server/gaytekeeper --target workers \
