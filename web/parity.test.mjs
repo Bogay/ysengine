@@ -141,8 +141,10 @@ function desktopState(name, file) {
   return JSON.parse(readFileSync(state, 'utf8'));
 }
 
-/** The browser engine's state after the same inputs. */
-async function browserState(name, { head, inputs }) {
+/** The browser engine's state and view after the same inputs. `every`: only
+ *  each so manieth update makes its view, as when the browser shows fewer
+ *  frames than there are ticks (engine.js freshView). */
+async function browserState(name, { head, inputs }, every = 1) {
   const logs = [];
   const gameUrl = new URL(`examples/games/${name}/`, base);
   const ys = openYs({ wasmUrl });
@@ -160,11 +162,12 @@ async function browserState(name, { head, inputs }) {
   for (const input of inputs) {
     if (game.error) break;
     next = input;
-    await game.update(input.dt ?? 1 / 60);
-    game.render();
+    await game.update(input.dt ?? 1 / 60, undefined, game.tick % every === 0);
+    if (!game.viewLate) game.render();
   }
+  await game.freshView();
   if (game.error) throw new Error(`the browser engine stopped: ${String(game.error).split('\n')[0]}`);
-  return { state: await game.getState(), ticks: game.tick };
+  return { state: await game.getState(), view: game.view, ticks: game.tick };
 }
 
 /** Every file under `dir`. */
@@ -205,7 +208,7 @@ try {
     try {
       const rec = recording(`${root}${file}`);
       const desktop = desktopState(name, file);
-      const { state, ticks } = await Promise.race([browserState(name, rec), late]);
+      const { state, view, ticks } = await Promise.race([browserState(name, rec), late]);
       check(`${name}: the browser ran the recording's ${rec.inputs.length} updates`, ticks === rec.inputs.length, `it ran ${ticks}`);
       const all = differences(desktop, state);
       const isKnown = (d) => known.some((k) => d.startsWith(`${k}:`) || d.startsWith(`${k}.`) || d.startsWith(`${k}[`));
@@ -213,6 +216,9 @@ try {
       check(`${name}: the same state on the desktop and in the browser after ${ticks} updates`, fresh.length === 0, `\n     ${fresh.join('\n     ')}`);
       const stale = known.filter((k) => !all.some((d) => d.startsWith(`${k}:`) || d.startsWith(`${k}.`) || d.startsWith(`${k}[`)));
       check(`${name}: every known difference is still there (drop the ones that are not)`, stale.length === 0, stale.join(', '));
+      const few = await Promise.race([browserState(name, rec, 3), late]);
+      const lateDiff = differences({ state, view }, { state: few.state, view: few.view }).map((d) => d.replace('desktop', 'every view').replace('browser', 'one in three'));
+      check(`${name}: the same state and view when only one update in three makes its view`, lateDiff.length === 0, `\n     ${lateDiff.join('\n     ')}`);
       const core = await coreState(name, rec);
       check(`${name}: the core in the wasm module ran the recording's ${rec.inputs.length} updates`, core.ticks === rec.inputs.length, `it ran ${core.ticks}`);
       const coreDiff = differences(desktop, core.state).map((d) => d.replaceAll('browser', 'core'));

@@ -11,7 +11,7 @@ const LONGEST = 1000;
 const IN_TIME = 10;
 
 export class FramePace {
-  /** @param {() => void} render draws the game as it is */
+  /** @param {() => void | Promise<void>} render draws the game as it is */
   constructor(render) {
     this.render = render;
     this.due = false;      // something changed since the last draw
@@ -26,14 +26,19 @@ export class FramePace {
   /** Draw if something is due, once the last frame has been shown; false
    *  when it hasn't been within ms, and the frame stays due. */
   async draw(ms = 0) {
-    if (!this.due || !(await this.free(ms))) return false;
+    if (!this.due || !(await this.turn(ms))) return false;
     this.due = false;
-    this.render();
+    await this.render();
     this.drawn();
     return true;
   }
 
-  async free(ms) {
+  /** Whether a frame due now would be drawn at once. */
+  free() {
+    return !this.last || this.last.shown || this.inTime >= IN_TIME;
+  }
+
+  async turn(ms) {
     const { last } = this;
     if (!last || last.shown) {
       this.inTime = last?.late ? 0 : this.inTime + 1;

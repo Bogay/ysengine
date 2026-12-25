@@ -653,6 +653,11 @@ This returns a list of draw commands. Coordinates are logical pixels with the or
 at the top left. Colours can be `"#rgb"`, `"#rrggbb"` or `"#rrggbbaa"`, a few names
 (`white`, `red`, ...), or `[r g b a]` in 0..1.
 
+`view` runs after an update, but not after every one: in a browser that shows fewer frames than
+there are ticks, and in online games with rollback, only a state that is drawn gets a view. So
+`view` only reads the state, and an error in it can show a few ticks after the update that led to
+it, with the state of that later tick.
+
 | Command | Fields |
 |---|---|
 | `rect: [x y w h]` | `color`, `fill` (default true), `line` (outline width), `rot` (radians) |
