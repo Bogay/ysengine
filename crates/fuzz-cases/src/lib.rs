@@ -288,6 +288,21 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             let _ = load::<load_media::Png>(data);
             let _ = load::<load_media::NetImage>(data);
         }
+        InputKind::Qr => {
+            let _ = load::<load_media::QrCodes>(data);
+            // The same bytes as a square of dark and light, three pixels to each and with a light border: few
+            // changed pictures are still pictures.
+            let n = (data.len().min(4096) * 8).isqrt() as u32;
+            let grey = image::GrayImage::from_fn((n + 8) * 3, (n + 8) * 3, |x, y| {
+                let (x, y) = ((x / 3).wrapping_sub(4), (y / 3).wrapping_sub(4));
+                let i = (y.wrapping_mul(n)).wrapping_add(x);
+                let dark = x < n && y < n && data[i as usize / 8] >> (i % 8) & 1 == 1;
+                image::Luma([if dark { 20 } else { 235 }])
+            });
+            if let Err(e) = load_media::QrCodes::in_grey(&grey) {
+                return Err(Finding(format!("a QR code wasn't read: {e}")));
+            }
+        }
         InputKind::Font => {
             if let Ok(load_media::Font(f)) = load::<load_media::Font>(data.to_vec()) {
                 let _ = fonts::metrics(&f);
@@ -534,6 +549,8 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Atlas => glob(&["examples/games/*/assets", "editor/assets"], &["json"]),
         InputKind::Mesh => glob(&["examples/games/*/assets", "crates/gay/src/testdata"], &["obj", "gltf", "glb"]),
         InputKind::MeshVerts => vec![],
+        // fuzz/seeds/qr/: a small picture, and codes as bits (scripts/fuzz-seeds-qr.py writes them).
+        InputKind::Qr => vec![],
         InputKind::Image => glob(&["examples/games/*/assets", "editor/assets"], &["png"]),
         InputKind::Font => glob(&["examples/games/*/assets", "tests/fonts"], &["ttf", "otf"]),
         InputKind::Sound => glob(&["examples/games/*/assets", "tests/sound"], &["wav", "ogg", "mp3", "webm"]),

@@ -9,6 +9,8 @@ publish = false
 [features]
 # Images and fonts (load_media).
 media = ["dep:image", "dep:ab_glyph", "dep:harfrust", "dep:ttf-parser"]
+# The QR codes in a picture (load_media's QrCodes), for the gay-qr plugin.
+qr = ["media", "dep:quircs"]
 # Sounds, decoded with rodio (load_media's Sound).
 audio = ["media", "dep:rodio"]
 # Package archives: zip, .gay and .tgz (load_archive, package).
@@ -42,6 +44,7 @@ ttf-parser = { version = "0.25", optional = true }
 matroska-demuxer = { version = "0.8", optional = true }
 # The Rust port of dav1d. Both bit depths: 1.1.0 doesn't link with 8-bit alone.
 rav1d = { version = "1.1", optional = true }
+quircs = { version = "0.10", optional = true }
 opus-pure = { version = "0.2.6", optional = true }
 zip = { version = "9.5.1", optional = true, default-features = false, features = ["deflate"] }
 serde_path_to_error = "0.1"

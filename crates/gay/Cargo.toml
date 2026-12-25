@@ -40,7 +40,7 @@ tokio = { version = "1", features = ["rt", "sync", "time", "macros"] }
 wgpu = "30"
 # The engine's own YS runtime (ysc): the Rust YS front end
 # compiles YS to Clojure and ysc runs it (see crates/gay-ys/README.md).
-gay-ys-host = { path = "../gay-ys-host" }
+gay-ys-host = { path = "../gay-ys-host", features = ["qr"] }
 # The game core (crates/gay-core): the Game, its tick and view, the platform seam.
 gay-core = { path = "../gay-core" }
 # What owns an OS handle: audio, gamepads, the clipboard, dialogs, the

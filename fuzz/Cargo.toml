@@ -202,6 +202,13 @@ doc = false
 bench = false
 
 [[bin]]
+name = "qr"
+path = "fuzz_targets/qr.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
 name = "font"
 path = "fuzz_targets/font.rs"
 test = false

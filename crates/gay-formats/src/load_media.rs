@@ -64,6 +64,11 @@ impl NetImage {
     }
 }
 
+#[cfg(feature = "qr")]
+mod qr_codes;
+#[cfg(feature = "qr")]
+pub use qr_codes::QrCodes;
+
 /// A TTF or OTF font.
 pub struct Font(pub ab_glyph::FontArc);
 

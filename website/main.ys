@@ -287,7 +287,7 @@ GROUPS =::
 - title: Online
   pages: [multiplayer, cloudflare, leaderboard, server]
 - title: Plugins
-  pages: [plugins, spatial, pathfinding, tui, table, markdown, ldtk, aseprite]
+  pages: [plugins, spatial, pathfinding, tui, table, markdown, qr, ldtk, aseprite]
 - title: Built-in plugins
   pages: [plugins/hex, plugins/procgen, plugins/yarn, plugins/avg, plugins/template,
           plugins/html, plugins/sdf, plugins/credits, plugins/cloud-save, plugins/share,
