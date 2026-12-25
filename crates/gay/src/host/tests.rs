@@ -309,3 +309,69 @@ fn a_view_comes_with_the_one_before_it() {
     assert_eq!(ask(json!({"op": "restart"})), (None, 0));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// An open with a recording plays it: its seed, saves and params, its inputs
+/// in place of the ones sent, back with a recall or a restart, and no
+/// further than its end. `watch` tells the state after each update.
+#[test]
+fn a_hosted_game_plays_a_recording() {
+    let dir = std::env::temp_dir().join(format!("gay-host-replay-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let code = "!ys-0\ndefn config():: {width: 32, height: 18}\ndefn init(env): hash-map(\"x\" 0 \"best\" get-in(env [\"saves\" \"main\" \"best\"]) \"way\" get-in(env [\"params\" \"way\"]))\ndefn update(s in): fx(assoc(s \"x\" (s.x + if(get(in.keys \"right\") 10 1))) hash-map(\"save\" hash-map(\"best\" 99)))\ndefn view(s)::\n- rect:: vector(s.x 0 1 1)\n";
+    std::fs::write(dir.join("main.ys"), code).unwrap();
+    let mut rec = json!({"format": 1, "seed": 5, "saves": {"main": {"best": 7}}, "params": {"way": "north"}}).to_string();
+    for k in [json!({}), json!({"right": true}), json!({}), json!({}), json!({"right": true})] {
+        rec += &format!("\n{}", json!({"keys": k}));
+    }
+    std::fs::write(dir.join("run.jsonl"), rec).unwrap();
+
+    let mut c = Child_::new(dir.clone(), 1, true);
+    let mut h = Host::new(dir.clone(), true, json!({}));
+    let r = c.handle(&json!({"op": "open", "replay": dir.join("run.jsonl"), "live": true}));
+    assert_eq!((r["error"].clone(), r["replay"].clone()), (Value::Null, json!(5)), "{r}");
+    let g = c.game.as_ref().unwrap();
+    assert_eq!((g.seed, g.recorded, g.http.live), (5, true, false));
+    gay_core::game::set_start_params(Map::new()); // the process's: other tests open games too
+    let state = |c: &mut Child_| c.handle(&json!({"op": "state"}))["state"].clone();
+    assert_eq!(state(&mut c), json!({"x": 0, "best": 7, "way": "north"}));
+    // The keys sent are not the ones it gets.
+    let steps = |n: usize| json!({"op": "update", "inputs": vec![json!({"keys": {"right": true}}); n], "watch": {"x": ["x"], "none": ["y", "z"]}});
+    let r = c.handle(&steps(3));
+    assert_eq!(r["watch"], json!({"from": 1, "values": {"x": [1, 11, 12], "none": [null, null, null]}}), "{r}");
+    assert_eq!((&r["view"][0]["rect"][0], &r["before"][0]["rect"][0]), (&json!(12), &json!(11)));
+    c.handle(&json!({"op": "keep", "as": "k"}));
+    h.playing = true;
+    h.take(&r);
+    assert!(h.playing);
+    // Past the end: only the updates there are.
+    let r = c.handle(&steps(9));
+    assert_eq!((&r["tick"], &r["watch"]["values"]["x"]), (&json!(5), &json!([13, 23])));
+    h.take(&r);
+    assert!(!h.playing, "it pauses at the end");
+    let s = h.status(None);
+    assert_eq!(s["replay"], json!({"ticks": 5, "done": true}));
+    assert_eq!(s["watch"][1], json!({"from": 4, "values": {"x": [13, 23], "none": [null, null]}}), "{s}");
+    assert!(h.status(None).get("watch").is_none(), "told once");
+    let r = c.handle(&steps(1));
+    assert!(r.get("watch").is_none() && r["tick"] == 5, "{r}");
+    // Back to the kept state, and on with the inputs that followed it.
+    c.handle(&json!({"op": "recall", "as": "k"}));
+    let r = c.handle(&steps(2));
+    assert_eq!(r["watch"], json!({"from": 4, "values": {"x": [13, 23], "none": [null, null]}}));
+    // A restart begins with the recording's saves, not what the game saved since.
+    c.handle(&json!({"op": "restart"}));
+    assert_eq!(state(&mut c), json!({"x": 0, "best": 7, "way": "north"}));
+    assert_eq!(c.handle(&steps(2))["watch"]["values"]["x"], json!([1, 11]));
+    // No history, and no movie of its own.
+    assert!(c.timeline.is_empty() && c.take.is_none());
+    let r = c.handle(&json!({"op": "movie", "out": "m"}));
+    assert!(r["problem"].as_str().unwrap().contains("gay movie"), "{r}");
+    // A file that is no recording is the game's error.
+    let r = Child_::new(dir.clone(), 1, true).handle(&json!({"op": "open", "replay": dir.join("main.ys")}));
+    assert!(r["error"].as_str().unwrap().contains("main.ys"), "{r}");
+    std::fs::write(dir.join("online.jsonl"), json!({"format": 1, "seed": 5, "net": {"player": 0, "players": 2}}).to_string() + "\n").unwrap();
+    let r = Child_::new(dir.clone(), 1, true).handle(&json!({"op": "open", "replay": dir.join("online.jsonl")}));
+    assert!(r["error"].as_str().unwrap().contains("recorded online"), "{r}");
+    let _ = std::fs::remove_dir_all(&dir);
+}

@@ -35,7 +35,8 @@ Each names the game by an `id` you pick.
 | `host-restart(id [opts])` | Runs its `init` again: see [Restarting](#restarting). |
 | `host-play(id)`, `host-pause(id)` | Plays or pauses it: see [Playing](#playing). |
 | `host-step(id [n input])` | Runs `n` updates (default 1) right away, with no input, paused or not. `input` is what the first of them gets, such as `{"keys" {"right" true} "pressed" {"right" true}}`; the rest keep its keys and mouse buttons held, with nothing newly pressed. A game on [another device](#games-on-another-device) steps on its own input unless the step sends one. |
-| `host-keep(id [name])`, `host-recall(id [name])` | Keeps its state (and physics world and tick) as `name`, and goes back to it. That is Play and Stop: keep before playing, recall to stop, and the edit-time state is back. |
+| `host-watch(id n parts)` | Runs `n` updates as `host-step` does and answers with those parts of its state after each one: see [Playing a recording](#playing-a-recording). Desktop only. |
+| `host-keep(id [name])`, `host-recall(id [name])` | Keeps its state (and physics world and tick) as `name`, and goes back to it. That is Play and Stop: keep before playing, recall to stop, and the edit-time state is back. The meshes it had made come back too (on the desktop). |
 | `host-state(id [parts])` | Asks for its state, which the next input carries. `host-state(id {name path ...})` asks for only those parts, answered as `{name value}` (each `get-in` of the state): the editor reads one entity and its body ten times a second this way, without the whole state crossing. |
 | `host-set-state(id state)` | Replaces its state (and redraws it). |
 | `host-scene-edit(id edit)` | Hands it `input.scene-edit` (`{"scenes" {name scene-or-nil} "prefabs" {...}}`) on its next update: its `scene-edited` hook applies the change while it plays. |
@@ -59,6 +60,8 @@ folder.
 | --- | --- | --- |
 | `"scenes"`, `"prefabs"` | | `{name data}`, used in place of its files of the same names (an editor's unsaved scene: see [scene](scene.md)). |
 | `"seed"` | your game's seed | The hosted game's seed. |
+| `"mute"` | false | No sound from it. |
+| `"replay"` | | A recording for it to play: see [Playing a recording](#playing-a-recording). Desktop only. |
 | `"files"` | | `{path text}`: the hosted game's source in memory (see below). |
 | `"time-limit"` | 1000 | How many milliseconds one update (and a restart's init) may take before it stops with an error, at most 5000 (ysc's own limit). |
 
@@ -95,6 +98,40 @@ as it does in a window. Its `wake-in` counts your game's time (`dt`), as its tic
 recording of your game wakes it at the same updates; under a turn-based host only `update-again`
 wakes it.
 
+### Playing a recording
+
+`"replay"` names a recording (`gay run --record`, or a saved take) and the hosted game plays it: a
+film, a replay theatre, or a ghost run beside the player's. It is found as `dir` is, from your
+game's folder. The game starts as the recording did, with its seed, saves, languages and start
+parameters, and each update takes its input from the recording, whether the game plays or steps.
+
+```yaml
+# Learn where the hero goes in the whole run, then show it with a camera that follows.
+defn init(env):
+  fx: hash-map("path" [] "n" 0)
+    host-open("run" "../skerrywind" {"replay" "run.jsonl" "mute" true})
+    host-keep("run" "start")
+    host-watch("run" 600 {"hero" ["hero" "pos"]})
+    host-recall("run" "start")
+    host-play("run")
+
+defn update(s in):
+  seen =: first(host-watch-of(in "run"))
+  =>: if(seen assoc(s "path" (seen.values).hero) s)
+```
+
+- Which input comes next follows from the game's tick, so `host-recall` and `host-restart` go
+  back in the recording too. It keeps no history for `host-scrub`; keep a state every few
+  seconds and recall the nearest.
+- At the end it pauses, and a step does nothing. `host-replay-of(in id)` tells how long the
+  recording is.
+- Your input, messages and scene edits don't reach it. It saves nothing and sends nothing.
+- A recording of an online game (`--net`) can't play this way; its viewport says so.
+- `host-watch` runs its updates in one go, at most 10,000, and draws only the last two. A game
+  that takes over 2 seconds for them says so on its viewport, so ask for a long run in pieces.
+- A `"seed"` beside `"replay"` is left out: the recording's counts. When the game's code
+  changed since, the replay may differ, and the engine prints a warning.
+
 ### Movies
 
 `host-movie` renders what the game played since it was opened or restarted (back to the tick a
@@ -121,6 +158,8 @@ st "busy" true}}`, for every open game, from the first game effect on:
 | `host-error(in id)` | Its error, or nil when it is fine. |
 | `host-config(in id)` | What its `config()` returned (`{}` until it loaded). |
 | `host-state-of(in id)` | The state (or the parts) a `host-state` request asked for, in the first input after it answers. |
+| `host-watch-of(in id)` | What `host-watch` saw, in the first input after it answers: a list of `{"from" tick "values" {name [value ...]}}`, one for each `host-watch`, with the values after update `from`, the next one and so on (`[]` when nothing came). |
+| `host-replay-of(in id)` | `{"ticks" n "done" bool}` for a game that plays a recording: its length in updates, and whether it is at the end. Otherwise nil. |
 | `host-movie-of(in id)` | The last movie's progress: `{"status" "rendering"\|"done"\|"error" "frames" k "of" n "out" path "error" msg}`. |
 | `host-busy?(in id)` | True while it has not answered its last request: it is loading, or an update is slow or stuck. |
 | `host-messages-of(in id)` | The list of its `to-host` messages that came since your last input, oldest first (`[]` when none did). |

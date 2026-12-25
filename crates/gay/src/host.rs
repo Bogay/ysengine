@@ -9,12 +9,14 @@
 //!   {"game" "open" "id" id "dir" "examples/games/tumble" "scenes" {...} "prefabs" {...}}
 //!   {"game" "restart" "id" id "scenes" ... "prefabs" ...}
 //!   {"game" "play"|"pause"|"close" "id" id}
-//!   {"game" "step" "id" id "ticks" n "input" {...}}
+//!   {"game" "step" "id" id "ticks" n "input" {...} "watch" {name path}}
 //!   {"game" "keep"|"recall" "id" id "as" k}
 //!   {"game" "state" "id" id}, {"game" "set-state" "id" id "state" s}
 //!   {"game" "eval" "id" id "code" ys "set" b "n" k}
 //!   {"game" "scene-edit" "id" id "edit" {...}}
 //!   {"game" "movie" "id" id "out" "movies/take.mp4" "fps" n "scale" n "mute" b}
+//!
+//! (an open with "replay" plays a recording: host/replay.rs)
 //!
 //! and tells it about them in the next input, as `input.games` = `{id:
 //! {"status" "paused"|"playing"|"error" "tick" n "config" {...} "error" msg
@@ -159,8 +161,8 @@ struct Child_ {
     /// Why there is no game (main.ys missing, a load error).
     failed: Option<String>,
     audio: gay_desktop::audio::Audio,
-    /// Kept states: name -> (id in YS, tick, physics).
-    kept: BTreeMap<String, (u64, u64, gay_physics::Physics)>,
+    /// Kept states: name -> (id in YS, tick, physics, meshes).
+    kept: BTreeMap<String, (u64, u64, gay_physics::Physics, meshes::Made)>,
     /// Time-travel timeline: (tick, kept_id) in chronological order.
     timeline: VecDeque<(u64, u64)>,
     /// When scrubbed back, the kept_id currently restored; future entries are
@@ -186,18 +188,14 @@ struct Child_ {
     outbox: Vec<Value>,
     /// Its `log` effects since the last reply: `{"tick" "text"}`.
     logs: Vec<Value>,
-    /// Its `mesh-make` and `mesh-free` effects since the last reply: this
-    /// process has no renderer, so the one that draws its view makes them.
-    meshes: Vec<Value>,
+    meshes: meshes::Meshes,
     before: pair::Before,
+    /// The recording it plays (host/replay.rs), and its header until the game has opened.
+    replay: Option<replay::Replay>,
+    recording: Option<crate::Recording>,
     wake: Option<Option<f64>>,
     /// Its requests go out (src/host_answers.rs).
     live: bool,
-}
-
-/// A `mesh-make` or `mesh-free` effect.
-fn is_mesh_effect(e: &Value) -> bool {
-    e.get("mesh-make").is_some() || e.get("mesh-free").is_some()
 }
 
 /// The most log lines kept for the hosting game between its inputs.
@@ -241,16 +239,31 @@ impl Child_ {
             movie: None,
             outbox: Vec::new(),
             logs: Vec::new(),
-            meshes: Vec::new(),
+            meshes: Default::default(),
             before: Default::default(),
+            replay: None,
+            recording: None,
             wake: None,
             live: false,
         }
     }
 
+    /// The time-travel history starts over from the state as it is now (a
+    /// replay has none).
+    fn new_history(&mut self) {
+        self.timeline.clear();
+        self.scrubbed_kept = None;
+        if self.replay.is_none()
+            && let Some(g) = &mut self.game
+            && let Some(id) = g.keep()
+        {
+            self.timeline.push_back((g.tick, id));
+        }
+    }
+
     /// A new take starts from the game as it is now (just started).
     fn new_take(&mut self) {
-        self.take = Some(Vec::new());
+        self.take = self.replay.is_none().then(Vec::new);
         self.take_from = self.game.as_ref().map_or(0, |g| g.tick);
     }
 
@@ -262,6 +275,9 @@ impl Child_ {
     fn start_movie(&mut self, out: &str, req: &Value) -> Result<(), String> {
         if self.movie_rendering() {
             return Err("a movie is still rendering".into());
+        }
+        if self.replay.is_some() {
+            return Err("this game plays a recording already: `gay movie` renders it".into());
         }
         let take = self.take.clone().filter(|t| !t.is_empty()).ok_or("nothing to render yet: play the game first (a recall or a reload of main.ys starts the take over)")?;
         let rel = Path::new(out);
@@ -327,7 +343,7 @@ impl Child_ {
             self.time_limit = ms;
         }
         let opened = given.map_err(anyhow::Error::msg).and_then(|()| {
-            let saves = crate::host_saves::child(req, self.game.as_ref().map(|g| &g.saves));
+            let saves = self.replay_saves().unwrap_or_else(|| crate::host_saves::child(req, self.game.as_ref().map(|g| &g.saves)));
             Game::open_on(Box::new(self.files.clone()), &self.dir, self.seed, saves, Value::Null, overrides)
         });
         match opened {
@@ -336,16 +352,15 @@ impl Child_ {
                 g.set_time_limit(self.time_limit);
                 g.history = crate::devtools::HISTORY;
                 g.history_bytes = crate::devtools::HISTORY_BYTES;
+                self.replaying(&mut g);
+                // Code that failed to load has no state to keep (and no engine-keep).
+                let runs = g.error.is_none() && !g.load_failed();
+                self.game = Some(g);
                 self.timeline.clear();
                 self.scrubbed_kept = None;
-                // Code that failed to load has no state to keep (and no engine-keep).
-                if g.error.is_none()
-                    && !g.load_failed()
-                    && let Some(id) = g.keep()
-                {
-                    self.timeline.push_back((g.tick, id));
+                if runs {
+                    self.new_history();
                 }
-                self.game = Some(g);
                 self.failed = None;
                 self.new_take();
             }
@@ -362,7 +377,10 @@ impl Child_ {
         match op {
             "open" => {
                 self.live = req.get("live") == Some(&Value::Bool(true));
-                self.open_game(req, overrides(req, &Value::Null))
+                match self.open_replay(req) {
+                    Ok(()) => self.open_game(req, overrides(req, &Value::Null)),
+                    Err(e) => self.failed = Some(format!("{e:#}")),
+                }
             }
             _ if self.game.is_none() => {}
             "saves-dir" => crate::host_saves::saves_dir(self.game.as_mut(), req),
@@ -403,20 +421,21 @@ impl Child_ {
                 g.scene_overrides = overrides(req, &g.scene_overrides);
                 if !g.load_failed() {
                     g.error = None;
+                    if let Some(r) = &self.replay {
+                        g.saves = r.saves.clone();
+                    }
                     g.start();
                     g.clear_history();
-                    self.timeline.clear();
-                    self.scrubbed_kept = None;
-                    if let Some(id) = g.keep() {
-                        self.timeline.push_back((g.tick, id));
-                    }
+                    self.new_history();
                     self.new_take();
                 }
             }
             "update" => {
                 self.poll_reload(&mut extra);
                 let inputs = req.get("inputs").and_then(Value::as_array).cloned().unwrap_or_default();
+                let inputs = self.recorded(inputs, self.game.as_ref().map_or(0, |g| g.tick));
                 let g = self.game.as_mut().unwrap();
+                let mut watch = replay::Watch::new(req, g);
                 if let Some(kept_id) = self.scrubbed_kept.take() {
                     g.forget_after(kept_id);
                     if let Some(pos) = self.timeline.iter().position(|(_, id)| *id == kept_id) {
@@ -439,8 +458,15 @@ impl Child_ {
                         }
                     }
                     self.before.update(i, n, g);
+                    if self.replay.is_some() {
+                        replay::answer(g, &mut input);
+                    }
                     let started = std::time::Instant::now();
-                    let fx = g.update(&input);
+                    // Only the last two views leave this process (a history keeps each).
+                    let fx = g.update_shown(&input, i + 2 >= n);
+                    if let Some(w) = &mut watch {
+                        w.see(g);
+                    }
                     self.frames.set_rate(g.config.tick_rate);
                     self.frames.tick(g.tick, started.elapsed().as_secs_f64() * 1000.0, g.ys_time.as_secs_f64() * 1000.0);
                     // Its messages for the hosting game go back with the reply.
@@ -455,7 +481,7 @@ impl Child_ {
                     if self.logs.len() > MAX_LOGS {
                         self.logs.drain(..self.logs.len() - MAX_LOGS);
                     }
-                    self.meshes.extend(fx.iter().filter(|e| is_mesh_effect(e)).cloned());
+                    self.meshes.take(&fx);
                     self.wake = wake::of_effects(&fx).or(self.wake);
                     // Sounds and logs here; a hosted game can't quit its host.
                     self.audio.game_started(g.starts, &g.config.buses);
@@ -467,6 +493,9 @@ impl Child_ {
                     {
                         self.timeline.push_back((g.tick, id));
                     }
+                }
+                if let Some(w) = watch {
+                    w.reply(&mut extra);
                 }
                 if let Some(oldest) = g.oldest_kept() {
                     while self.timeline.front().is_some_and(|(_, id)| *id < oldest) {
@@ -508,7 +537,7 @@ impl Child_ {
                 };
                 match g.keep_as(id) {
                     Ok(()) => {
-                        self.kept.insert(name, (id, g.tick, g.physics.clone()));
+                        self.kept.insert(name, (id, g.tick, g.physics.clone(), self.meshes.now()));
                     }
                     Err(e) => {
                         extra.insert("problem".into(), json!(format!("keep: {e}")));
@@ -519,16 +548,13 @@ impl Child_ {
                 let name = key(req);
                 let g = self.game.as_mut().unwrap();
                 match self.kept.get(&name) {
-                    Some((id, tick, physics)) => {
+                    Some((id, tick, physics, made)) => {
                         g.recall(*id, *tick, physics.clone());
+                        self.meshes.back_to(made);
                         // A kept state can't be replayed from the start.
                         self.take = None;
                         g.clear_history();
-                        self.timeline.clear();
-                        self.scrubbed_kept = None;
-                        if let Some(kid) = g.keep() {
-                            self.timeline.push_back((g.tick, kid));
-                        }
+                        self.new_history();
                     }
                     None => {
                         extra.insert("problem".into(), json!(format!("recall: nothing kept as {name:?}")));
@@ -577,6 +603,7 @@ impl Child_ {
 
     fn reply(&mut self, mut extra: Map<String, Value>) -> Value {
         self.wake_reply(&mut extra);
+        self.replay_reply(&mut extra);
         std::mem::take(&mut self.before).reply(&mut extra);
         if !self.outbox.is_empty() {
             extra.insert("messages".into(), Value::Array(std::mem::take(&mut self.outbox)));
@@ -597,9 +624,10 @@ impl Child_ {
         }
         // Init's meshes go with the first reply, before any update: a game
         // opened paused shows them too.
-        self.meshes.extend(g.take_init_meshes());
-        if !self.meshes.is_empty() {
-            extra.insert("meshes".into(), Value::Array(std::mem::take(&mut self.meshes)));
+        self.meshes.take(&g.take_init_meshes());
+        let made = self.meshes.send();
+        if !made.is_empty() {
+            extra.insert("meshes".into(), Value::Array(made));
         }
         extra.insert("tick".into(), json!(g.tick));
         extra.insert("config".into(), g.raw_config.clone());
@@ -761,6 +789,7 @@ struct Host {
     movie_asked: Option<Instant>,
     /// A game on another device: listening for it, or linked (host/remote.rs).
     remote: Option<crate::remote::Listener>,
+    replay: replay::Played,
     side: remote::Side, // a linked game's last poll and picture (host/remote.rs)
 }
 
@@ -882,6 +911,7 @@ impl Host {
             movie: None,
             movie_asked: None,
             remote: None,
+            replay: Default::default(),
             side: Default::default(),
         }
     }
@@ -1075,6 +1105,7 @@ impl Host {
             // A turn-based hosting game updates to read them.
             self.news = true;
         }
+        self.take_replay(r);
         self.wake_from(r);
         if let Some(a) = r.get("answers") {
             crate::host_answers::merge(&mut self.answers, a);
@@ -1184,6 +1215,7 @@ impl Host {
         {
             s["gpu-ms"] = json!(ms);
         }
+        self.replay_status(&mut s);
         self.remote_status(&mut s);
         s
     }
@@ -1357,7 +1389,11 @@ impl Hosts {
                     crate::host_answers::merge(first, &std::mem::take(&mut h.deliver));
                 }
                 if n > 0 {
-                    h.send_as("step".into(), json!({"op": "update", "inputs": inputs}));
+                    let mut req = json!({"op": "update", "inputs": inputs});
+                    if let Some(w) = e.get("watch") {
+                        req["watch"] = w.clone();
+                    }
+                    h.send_as("step".into(), req);
                 }
             }
             "scrub" => {
@@ -1429,51 +1465,6 @@ impl Hosts {
         }
     }
 
-    /// Where an open effect's `dir` is: relative to the hosting game's own
-    /// folder (as its `fs` paths are; under `gay edit`, the edited
-    /// folder's root). It may go up with `..` (examples/games/studio opens
-    /// `../tumble`) but must stay inside the root folder (the current
-    /// directory under `run`) or the game's own folder. Until 0.3 a `dir`
-    /// not found in the game's folder but found in the root folder (what
-    /// `dir` was always relative to) is taken from there, with a warning.
-    /// `check`: whether the folder has to exist for that fallback (not for
-    /// a game whose files come in memory).
-    fn resolve(&self, rel: &str, check: bool) -> Result<PathBuf, String> {
-        let bad = || format!("game open: dir must be a relative path inside the root, not {rel:?}");
-        if rel.is_empty() || Path::new(rel).is_absolute() || rel.contains(':') {
-            return Err(bad());
-        }
-        let Some(own) = &self.game_dir else {
-            // The editor: relative to the root, with no way out of it.
-            return if Path::new(rel).components().any(|c| c.as_os_str() == "..") { Err(bad()) } else { Ok(self.root.join(rel)) };
-        };
-        let real = |p: &Path| std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
-        let (root, own_real) = (real(&self.root), real(own));
-        let here = lexical(&own_real.join(rel)).filter(|p| p.starts_with(&root) || p.starts_with(&own_real)).ok_or_else(|| {
-            format!(
-                "game open: {rel:?} leads out of the current directory ({}) and the game's folder; run from a folder that holds both",
-                root.display()
-            )
-        })?;
-        if !check || here.is_dir() || Path::new(rel).components().any(|c| c.as_os_str() == "..") {
-            return Ok(here);
-        }
-        let there = self.root.join(rel);
-        if there.is_dir() {
-            // The same folder named from the game's: up to the root, then down.
-            let up = own_real.strip_prefix(&root).map_or(0, |p| p.components().count());
-            gay_formats::note!(
-                "warning: host-open {rel:?}: no folder {} in the game's folder; using {} from the current directory instead. \
-                 That fallback goes away in 0.3: name it from the game's folder: {:?}",
-                here.display(),
-                there.display(),
-                format!("{}{rel}", "../".repeat(up))
-            );
-            return Ok(there);
-        }
-        Ok(here)
-    }
-
     /// `slots`: the ones a package's open waited for (src/host_saves.rs).
     pub(crate) fn open(&mut self, id: &str, e: &Value, slots: Option<Value>) {
         self.dirty = true;
@@ -1485,9 +1476,14 @@ impl Hosts {
         let sandbox = from.as_ref().ok().and_then(|o| o.sandbox.clone());
         let mut dir = match from {
             Ok(crate::host_pack::Opened { pack: Some(d), .. }) => Ok(d),
-            Ok(_) => self.resolve(rel, !given),
+            Ok(_) => self.resolve("dir", rel, !given),
             Err(e) => Err(e),
         };
+        // The recording it plays is found as the folder is.
+        let replay = e.get("replay").and_then(Value::as_str).map(|p| self.resolve("replay", p, false));
+        if let Some(Err(e)) = &replay {
+            dir = Err(e.clone());
+        }
         let Some(saves) = self.pack_saves.on_open(id, e, &mut dir, self.live, slots) else { return };
         let mut h = Host::new(dir.clone().unwrap_or_else(|_| self.root.join("-")), self.wait, e.clone());
         if id == "pack" {
@@ -1497,11 +1493,16 @@ impl Hosts {
         } else {
             let seed = e.get("seed").and_then(Value::as_u64).unwrap_or(self.seed);
             let in_memory = e.get("files").and_then(|f| f.get("main.ys")).is_some_and(Value::is_string);
-            match spawn(&h.dir, seed, self.mute, in_memory, sandbox.as_ref()) {
+            let mute = self.mute || e.get("mute") == Some(&Value::Bool(true));
+            match spawn(&h.dir, seed, mute, in_memory, sandbox.as_ref()) {
                 Ok(p) => {
                     h.proc = Some(p);
                     let mut req = json!({"op": "open", "live": self.live});
                     req["saves"] = saves;
+                    if let Some(Ok(p)) = &replay {
+                        // Whole: the game's process reads it.
+                        req["replay"] = json!(std::path::absolute(p).unwrap_or_else(|_| p.clone()));
+                    }
                     for k in gay_core::scenes::KINDS.iter().chain(&CARRIED) {
                         if let Some(v) = e.get(*k) {
                             req[*k] = v.clone();
@@ -1654,26 +1655,6 @@ impl Hosts {
     }
 }
 
-/// `path` with its `.` and `..` parts worked out by name (it need not
-/// exist); None if a `..` would climb above its start.
-fn lexical(path: &Path) -> Option<PathBuf> {
-    use std::path::Component;
-    let mut out = PathBuf::new();
-    for c in path.components() {
-        match c {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                if !matches!(out.components().next_back(), Some(Component::Normal(_))) {
-                    return None;
-                }
-                out.pop();
-            }
-            other => out.push(other),
-        }
-    }
-    Some(out)
-}
-
 /// Start `gay host <dir>` (this same executable).
 fn spawn(dir: &Path, seed: u64, mute: bool, in_memory: bool, sandbox: Option<&gay_core::sandbox::Allow>) -> Result<Proc> {
     if !in_memory && !dir.join("main.ys").is_file() {
@@ -1690,8 +1671,11 @@ fn spawn(dir: &Path, seed: u64, mute: bool, in_memory: bool, sandbox: Option<&ga
 }
 
 pub(crate) mod ops;
+mod meshes;
 mod pair;
+mod place;
 mod remote;
+mod replay;
 mod shown;
 mod wake;
 use ops::{key, overrides};

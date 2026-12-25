@@ -21,7 +21,7 @@ impl Hosts {
     pub(super) fn listen(&mut self, id: &str, e: &Value) {
         self.dirty = true;
         self.games.remove(id);
-        let dir = e.get("dir").and_then(Value::as_str).map(|d| self.resolve(d, true));
+        let dir = e.get("dir").and_then(Value::as_str).map(|d| self.resolve("dir", d, true));
         let mut h = Host::new(self.root.join("-"), false, e.clone());
         match &dir {
             Some(Ok(d)) => h.dir = d.clone(),
