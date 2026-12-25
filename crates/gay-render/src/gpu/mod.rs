@@ -238,6 +238,8 @@ pub struct Gpu {
     outlined: [std::collections::HashSet<u32>; 2],
     /// The game's shader table that `pipelines` was built from.
     shader_source: serde_json::Value,
+    /// What `compile_shader` made of each shader in it, by name.
+    shader_results: HashMap<String, Result<ShaderSource, String>>,
     /// The game's particle systems (and its hosted games', scoped), for
     /// `{particles ...}` commands.
     particles: gay_particles::Library,

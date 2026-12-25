@@ -244,6 +244,7 @@ impl Gpu {
             smoothing: Default::default(),
             outlined: Default::default(),
             shader_source: serde_json::Value::Null,
+            shader_results: HashMap::new(),
             particles: gay_particles::Library::new(),
             vfx_quality: 1.0,
             gpu_particles: gpu_particles_default(&adapter),
