@@ -83,7 +83,7 @@ defn mt-move(st delta key):
   pp =: mt-picked-points(st)
   cond:
     nil?(pp): st
-    mt-whole?(st): mt-solid-move(st pp.0 delta key)
+    mt-whole?(st): mt-solids-each(st mt-group-along(st get(st "model") delta) \(mt-solid-move(_1 _2 delta key)))
     else: mt-edit(st model-mend(model-move-points(get(st "model") pp.0 pp.1 delta)) key)
 
 defn mt-face-op(st f):
@@ -91,7 +91,7 @@ defn mt-face-op(st f):
   =>: if((sel && some?(get(sel "face"))) mt-edit(st f(get(st "model") get(sel "solid") get(sel "face")) nil) st)
 
 defn mt-delete(st):
-  =>: if(mt-whole?(st) mt-solid-remove(st get-in(st ["sel" "solid"])) dissoc(mt-face-op(st model-remove-face) "sel"))
+  =>: if(mt-whole?(st) mt-solids-each(st reverse(sort(mt-group(st))) mt-solid-remove) dissoc(mt-face-op(st model-remove-face) "sel"))
 
 defn mt-double(st):
   sel =: get(st "sel")
@@ -257,7 +257,8 @@ defn mt-panel-fields(ui st b):
   y =: mp.1 + 10
   names =: get(st "names" [])
   ui =: ui-label(ui if(seq(names) "In models/ (click to open)" "No models in models/ yet") x y {"color" "dim"})
-  ui =: reduce(\(ui-button(_1 str("mt-open:" nth(names _2)) vector(x ((y + 28) + (_2 * 32)) (w - 86) 28) nth(names _2))) ui range(count(names)))
+  ui =: reduce(\(ui-button(_1 str("mt-open:" nth(names _2)) vector(x ((y + 28) + (_2 * 32)) (w - 136) 28) nth(names _2))) ui range(count(names)))
+  ui =: reduce(\(ui-button(_1 str("mt-add:" nth(names _2)) vector(((x + w) - 130) ((y + 28) + (_2 * 32)) 44 28) "Add")) ui range(count(names)))
   =>: reduce(\(ui-button(_1 str("mt-place:" nth(names _2)) vector(((x + w) - 80) ((y + 28) + (_2 * 32)) 80 28) "To scene")) ui range(count(names)))
 
 # ---- the mouse in the model's view ----
@@ -295,8 +296,7 @@ defn mt-on-floor(st r m at):
   =>: when(t ray3-at(ray t))
 
 defn mt-centre(st):
-  pp =: mt-picked-points(st)
-  pts =: when(pp mapv(\(get-in(st ["model" "solids" pp.0 "points" _])) pp.1))
+  pts =: mt-picked-world(st)
   =>: when(seq(pts) v3-scale(reduce(v3-add pts) (1 / count(pts))))
 
 # ---- the handles ----
@@ -355,9 +355,8 @@ defn mt-drag(st r m):
   if (some?(now) && some?(start)):
     then:
       delta =: if(get(d "axis") v3-scale(get(d "axis") mt-snap((now - start))) mapv(mt-snap v3-sub(now start)))
-      pp =: mt-picked-points(assoc(st "model" get(d "from")))
-      onto =: mt-drag-onto(st r m d)
-      =>: assoc(st "model" model-move-points(get(d "from") pp.0 pp.1 (onto || delta)))
+      by =: mt-drag-onto(st r m d) || delta
+      =>: assoc(st "model" reduce(\(model-move-points(_1 first(_2) second(_2) by)) get(d "from") mt-picks(assoc(st "model" get(d "from")))))
     else: st
 
 # A dragged point snaps onto another point of the model that shows within
@@ -402,7 +401,7 @@ defn ed-modeller-view-input(s ui r in):
           q0 =: get-in(from ["solids" si "points" 0])
           went =: when((mt-whole?(st) && p0 && q0) v3-sub(p0 q0))
           edited =: mt-edit(assoc(done "model" from) model-mend(moved) nil)
-          =>: vector(mt-set(s if((moved == from) done if(went mt-solid-step(assoc(done "model" from) mt-solid-carried(edited from si went)) edited))) [])
+          =>: vector(mt-set(s if((moved == from) done if(went mt-solid-step(assoc(done "model" from) reduce(\(mt-solid-carried(_1 from _2 went)) edited mt-group-along(st from went))) edited))) [])
     (over && turning):
       vector(mt-set(s merge(st hash-map("yaw" (get(st "yaw" 0.7) - (get(mouse "dx" 0) * 0.01)) "pitch" max(-1.5 min(1.5 (get(st "pitch" 0.45) + (get(mouse "dy" 0) * 0.01))))))) [])
     (over && not(zero?(wheel))):
@@ -413,7 +412,7 @@ defn ed-modeller-view-input(s ui r in):
     (over && get(mouse "pressed")):
       grip =: mt-gizmo-hit(st v m)
       kind =: get(st "gizmo" "move")
-      sel =: if(grip get(st "sel") mt-pick(st v m))
+      sel =: if(grip get(st "sel") mt-group-pick(st mt-pick(st v m)))
       picked =: assoc(st "sel" sel)
       at =: when(sel mt-centre(picked))
       d =: when(at hash-map("from" get(st "model") "at" at "axis" (grip || mt-drag-axis(picked get-in(in ["keys" "shift"])))))
@@ -462,12 +461,14 @@ defn ed-modeller-edits(s ui in lay):
   st =: if(ui-changed?(ui "mt-scroll") assoc(st "scroll" ui-value(ui "mt-scroll" [0 0])) st)
   atl =: mt-stamp-atlases(st in)
   st =: atl.0
+  st =: if((get(st "adding") && fs-answer(in "mt-add")) mt-added(st in) st)
   mat =: mt-mat-edits(st ui) || mt-solid-edits(st ui) || mt-gizmo-edits(st ui)
   st =: if((fs-ok?(in "mt-paint") && get(st "psaving")) mt-paint-written(st) st)
   st =: if(fs-error(in "mt-paint") merge(dissoc(st "psaving") hash-map("msg" str("paint not saved - " fs-error(in "mt-paint")))) st)
   brush =: mt-paint-edits(st ui)
   open =: first(filter(\(ui-clicked?(ui str("mt-open:" _))) get(st "names" [])))
   place =: first(filter(\(ui-clicked?(ui str("mt-place:" _))) get(st "names" [])))
+  add =: first(filter(\(ui-clicked?(ui str("mt-add:" _))) get(st "names" [])))
   opened =: fs-data(in "mt-open")
   read =: fs-answer(in "mt-open") && not(fs-error(in "mt-open"))
   shape =: first(filter(\(ui-clicked?(ui str("mt-shape-" first(_)))) MT-SHAPES))
@@ -493,6 +494,7 @@ defn ed-modeller-edits(s ui in lay):
     open vector(assoc(st "opening" open) vector(model-read("mt-open" open)))
     (place && nil?(ed-doc(s))) vector(assoc(st "msg" "open a scene first") [])
     place vector(assoc(st "placing" place) vector(model-read("mt-place" place)))
+    add vector(mt-add-ask(st add nil) vector(model-read("mt-add" add)))
     (read && get(st "opening") && model-data-problem(opened))
       vector(merge(dissoc(st "opening") hash-map("msg" str("not opened - " model-data-problem(opened)))) [])
     (read && get(st "opening"))
@@ -542,7 +544,8 @@ defn mt-kept-sel(model sel):
   solid =: when(sel get-in(model ["solids" get(sel "solid")]))
   n =: if(some?(get(sel "face")) count(get(solid "faces")) count(get(solid "points")))
   at =: when(sel (get(sel "face") || get(sel "point") || apply(max get(sel "edge"))))
-  =>: when((solid && (at < n)) sel)
+  all =: every?(\(_ < count(get(model "solids"))) get(sel "also" []))
+  =>: when((solid && (at < n)) if(all sel dissoc(sel "also")))
 
 # Undo and redo: the model's own steps. Going back past New box or a model
 # opened from the list brings back the name of the one before it too.

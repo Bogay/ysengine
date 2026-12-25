@@ -55,13 +55,12 @@ defn mt-turn-pick(st axis degrees at):
   angle =: (degrees * clojure::math/PI) / 180.0
   cond:
     nil?(pp): st
-    mt-whole?(st): mt-solid-turn(st pp.0 axis degrees at)
+    mt-whole?(st): mt-solids-each(st mt-group(st) \(mt-solid-turn(_1 _2 axis degrees at)))
     else: mt-edit(st model-mend(reduce(\(update-in(_1 ["solids" pp.0 "points" _2] fn([p] mt-turned-about(p at axis angle)))) model pp.1)) nil)
 
 # How far the pick reaches from `at` along axis.
 defn mt-gizmo-reach(st at axis):
-  pp =: mt-picked-points(st)
-  =>: apply(max 0 map(\(abs(v3-dot(v3-sub(get-in(st ["model" "solids" pp.0 "points" _]) at) axis))) pp.1))
+  =>: apply(max 0 map(\(abs(v3-dot(v3-sub(_ at) axis))) mt-picked-world(st)))
 
 defn mt-gizmo-drag(st r m):
   d =: get(st "drag")
