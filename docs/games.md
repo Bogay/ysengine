@@ -102,7 +102,8 @@
 - **`examples/games/widgets`**: a title menu and a settings page built from the [ui](prelude/ui.md)
   widgets: sliders, toggles, a text field and buttons, with the mouse, keys or a gamepad. Its
   Layout page shows split panes, panels, tabs and a scroll view ([ui-layout](prelude/ui-layout.md)),
-  and its Accessibility page a text size and a high-contrast theme ([accessibility](accessibility.md)).
+  its Play page is placed by its content ([ui-measure](prelude/ui-measure.md)), and its Accessibility
+  page a text size and a high-contrast theme ([accessibility](accessibility.md)).
 - **`examples/games/inspector`**: an entity inspector built from the [ui fields](prelude/ui-fields.md):
   number fields you drag or type into, vector fields, a dropdown, a colour picker and a text area.
 - **`examples/games/outliner`**: a level outline built from the [ui lists](prelude/ui-lists.md) widgets:

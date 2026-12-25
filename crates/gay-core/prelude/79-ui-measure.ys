@@ -1,0 +1,284 @@
+# ---- ui-measure: layout sized by its content (see docs/prelude/ui-measure.md) ----
+# ui-layout takes a space and a description of what goes in it, and gives a
+# rect for each name, which you hand to the widgets as any other rect.
+#   at =: ui-layout([0 0 640 400] page())
+#   ui =: ui-button(ui "ok" at.rects.ok "OK")
+# The order of work is Clay's (https://github.com/nicbarker/clay): widths from
+# the top down, then the text wrapped in them, then heights from the content
+# up, then the places.
+# Internals start with ui-impl-measure-.
+
+# ---- sizes ----
+
+# The children of node n; one that is only a size is empty space along the direction.
+defn ui-impl-measure-kids(n):
+  mapv: \(if(map?(_) _ hash-map("space" true "w" _ "h" _))) remove(nil? (n.rows || n.cols))
+
+# [left top right bottom] of a node's pad, as in ui-inset.
+defn ui-impl-measure-pad(n):
+  p =: n.pad || 0
+  cond:
+    number?(p): vector(p p p p)
+    (count(p) == 2): vector(p.0 p.1 p.0 p.1)
+    else: p
+
+defn ui-impl-measure-clamp(x lo hi): max((lo || 0) if(hi min(x hi) x))
+
+defn ui-impl-measure-sum(f items): reduce(+ 0 map(f items))
+
+defn ui-impl-measure-gaps(kids gap): ((gap || 0) * max(0 (count(kids) - 1)))
+
+# What node k asks for on an axis ("w" or "h"): {"lo" "want"}, or {"lo" "want"
+# "hi" "share"} for a share. room is what a percent is of, nil while the
+# parent is measured; fit is a function that gives the content's [least want].
+defn ui-impl-measure-item(k axis room fit):
+  s =: k.$axis || "fit"
+  lo =: get(k str("min-" axis))
+  hi =: get(k str("max-" axis))
+  share =: if((s == "fit") nil ui-impl-layout-share(s))
+  cond:
+    share:
+      least =: lo || 0
+      =>: hash-map("lo" least "want" least "hi" hi "share" share)
+    ((s == "fit") || (string?(s) && nil?(room))):
+      f =: fit()
+      want =: ui-impl-measure-clamp(f.1 lo hi)
+      =>: hash-map("lo" min(want (lo || f.0)) "want" want)
+    else:
+      px =: ui-impl-measure-clamp(ui-impl-layout-fixed(s room) lo hi)
+      =>: hash-map("lo" min(px (lo || px)) "want" px)
+
+# A share asks for its content while its parent is measured, as nothing is left over yet.
+defn ui-impl-measure-content(k axis fit):
+  it =: ui-impl-measure-item(k axis nil fit)
+  if (it.share && not(k.space)):
+    then: ui-impl-measure-item(assoc(k axis "fit") axis nil fit)
+    else: it
+
+# Lengths of shares in left px. Those that a bound stops get the bound, and
+# the others share the rest again.
+defn ui-impl-measure-grow(items left):
+  all =: max(0.001 ui-impl-measure-sum(\(_.share) items))
+  tried =: mapv(\((max(0 left) * _.share) / all) items)
+  held =: mapv(\(ui-impl-measure-clamp(_1 _2.lo _2.hi)) tried items)
+  off =: reduce(+ 0 held) - reduce(+ 0 tried)
+  stop =: mapv(fn([t h] ((off * (h - t)) > 0)) tried held)
+  if not(some(identity stop)):
+    then: held
+    else:
+      open =: vec(keep(identity map(\(when(not(_2) _1)) items stop)))
+      used =: reduce(+ 0 map(\(if(_2 _1 0)) held stop))
+      ui-impl-measure-merge: stop held if(empty?(open) [] ui-impl-measure-grow(open (left - used)))
+
+# xs where own is true, and the next of others where it isn't.
+defn ui-impl-measure-merge(own xs others):
+  first:
+    reduce _ vector(vector() 0) map(vector own xs):
+      fn([[out n] [mine x]] if(mine vector(conj(out x) n) vector(conj(out nth(others n)) (n + 1))))
+
+# Lengths in whole px: each edge is rounded, so they add up and none passes its bounds.
+defn ui-impl-measure-round(lens):
+  edges =: mapv(\(int(floor((_ + 0.5)))) reductions(+ 0 lens))
+  mapv: \(_2 - _1) edges rest(edges)
+
+# The lengths of items in room px. Too little room takes the same part of
+# what each can give up; what is left over goes to the shares.
+defn ui-impl-measure-deal(items room):
+  want =: ui-impl-measure-sum(\(_.want) items)
+  lo =: ui-impl-measure-sum(\(_.lo) items)
+  shares =: filterv(\(_.share) items)
+  ui-impl-measure-round:
+    cond:
+      (want > room):
+        k =: if((want > lo) (max(0 (room - lo)) / (want - lo)) 0)
+        =>: mapv(\(_.lo + ((_.want - _.lo) * k)) items)
+      empty?(shares): mapv(\(_.want) items)
+      else:
+        fixed =: ui-impl-measure-sum(\(if(_.share 0 _.want)) items)
+        ui-impl-measure-merge: mapv(\(nil?(_.share)) items) mapv(\(_.want) items) ui-impl-measure-grow(shares (room - fixed))
+
+# [length least] of child k across the direction, in room px. It fills them,
+# unless it has a size of its own or the parent aligns its children.
+defn ui-impl-measure-across(k axis room fit aligned):
+  it =: ui-impl-measure-item(if((k.$axis || aligned) k assoc(k axis "*")) axis room fit)
+  =>: vector(first(ui-impl-measure-deal(vector(it) max(0 room))) it.lo)
+
+defn ui-impl-measure-start(align free size):
+  room =: max(0 (free - size))
+  cond:
+    (align == "center"): quot(room 2)
+    (align == "end"): room
+    else: 0
+
+# ---- text ----
+
+defn ui-impl-measure-sizes(n): (n.sizes || vector(n.size))
+
+defn ui-impl-measure-opts(n size):
+  o =: hash-map("font" n.font "size" size "features" n.features)
+  into: hash-map() filter(\(some?(second(_))) o)
+
+defn ui-impl-measure-ceil(x): int(clojure::math/ceil(double(x)))
+
+# Text n wrapped at w in one of its sizes, as a text command, and its height "h".
+defn ui-impl-measure-set(n w size):
+  o =: ui-impl-measure-opts(n size)
+  text =: if((n.wrap == false) str(n.text) text-wrap(str(n.text) w o))
+  =>: hash-map("cmd" assoc(o "text" text) "h" ui-impl-measure-ceil(text-height(text o)))
+
+# [least want] width of a text: its widest piece that can't break, in the
+# smallest size, and its widest line in the largest.
+defn ui-impl-measure-text-wide(n):
+  o =: ui-impl-measure-opts(n last(ui-impl-measure-sizes(n)))
+  text =: str(n.text)
+  least =:
+    if (n.wrap == false):
+      then: text-width(text o)
+      else: reduce(max 0 map(\(text-width(_ o)) distinct(mapcat(text-impl-pieces words(text)))))
+  want =: ui-impl-measure-ceil(text-width(text ui-impl-measure-opts(n first(ui-impl-measure-sizes(n)))))
+  =>: vector(min(want ui-impl-measure-ceil(least)) want)
+
+# The largest size of text n that stands in h px, or its smallest.
+defn ui-impl-measure-pick(n h):
+  if (n.big.h <= h):
+    then: n.big
+    else: first(filter(\(_.h <= h) map(partial(ui-impl-measure-set n n.in) rest(butlast(ui-impl-measure-sizes(n)))))) || n.small
+
+# ---- the content's sizes ----
+
+# [least want] of a node's children on an axis; along says it is their direction.
+defn ui-impl-measure-range(items along gaps pad):
+  if along:
+    then: vector((ui-impl-measure-sum(\(_.lo) items) + gaps + pad) (ui-impl-measure-sum(\(_.want) items) + gaps + pad))
+    else: vector((reduce(max 0 map(\(_.lo) items)) + pad) (reduce(max 0 map(\(_.want) items)) + pad))
+
+defn ui-impl-measure-solid(kids): remove(\(_.space) kids)
+
+# [least want] width of what is in n, with its pad.
+defn ui-impl-measure-wide(n):
+  p =: ui-impl-measure-pad(n)
+  pad =: p.0 + p.2
+  if some?(n.text):
+    then: mapv(\(_ + pad) ui-impl-measure-text-wide(n))
+    else:
+      kids =: ui-impl-measure-kids(n)
+      items =: mapv(\(ui-impl-measure-content(_ "w" (fn [] ui-impl-measure-wide(_)))) if(n.cols kids ui-impl-measure-solid(kids)))
+      ui-impl-measure-range: items n.cols ui-impl-measure-gaps(kids n.gap) pad
+
+# ---- pass 1: widths from the top down, then heights from the content up ----
+# Adds to each node its width "W", its content's [least want] height "H", its
+# "kids", and what they lack in width, "lack".
+
+defn ui-impl-measure-widths(n w):
+  p =: ui-impl-measure-pad(n)
+  in =: w - (p.0 + p.2)
+  kids =: ui-impl-measure-kids(n)
+  n =: assoc(n "W" w)
+  cond:
+    some?(n.text): ui-impl-measure-text(assoc(n "in" max(0 in)) (p.1 + p.3))
+    n.cols:
+      room =: in - ui-impl-measure-gaps(kids n.gap)
+      items =: mapv(\(ui-impl-measure-item(_ "w" room (fn [] ui-impl-measure-wide(_)))) kids)
+      lack =: ui-impl-measure-sum(\(_.lo) items) - room
+      ui-impl-measure-heights: assoc(n "lack" lack "kids" mapv(ui-impl-measure-widths kids ui-impl-measure-deal(items room))) (p.1 + p.3)
+    else:
+      got =: mapv(\(if(_.space vector(0 0) ui-impl-measure-across(_ "w" in (fn [] ui-impl-measure-wide(_)) n.align))) kids)
+      lack =: reduce(max 0 map(second got)) - in
+      ui-impl-measure-heights: assoc(n "lack" lack "kids" mapv(\(ui-impl-measure-widths(_1 _2.0)) kids got)) (p.1 + p.3)
+
+defn ui-impl-measure-text(n pad):
+  sizes =: ui-impl-measure-sizes(n)
+  big =: ui-impl-measure-set(n n.in first(sizes))
+  small =: if((count(sizes) > 1) ui-impl-measure-set(n n.in last(sizes)) big)
+  =>: assoc(n "big" big "small" small "H" vector((small.h + pad) (big.h + pad)))
+
+defn ui-impl-measure-heights(n pad):
+  kids =: if(n.cols ui-impl-measure-solid(n.kids) n.kids)
+  items =: mapv(\(ui-impl-measure-content(_ "h" (fn [] _.H))) kids)
+  =>: assoc(n "H" ui-impl-measure-range(items not(n.cols) ui-impl-measure-gaps(n.kids n.gap) pad))
+
+# ---- pass 2: heights and places ----
+
+defn ui-impl-measure-lack(out axis px): if((px > 0.01) assoc-in(out ["over" axis] max(px get-in(out ["over" axis]))) out)
+
+# [children heights least] of rows in room px, least being the sum of their
+# least heights. A text takes the largest size that stands in its part, and
+# what it leaves goes to the others.
+defn ui-impl-measure-high(kids items room):
+  hs =: ui-impl-measure-deal(items room)
+  if (ui-impl-measure-sum(\(_.want) items) <= room):
+    then: vector(kids hs ui-impl-measure-sum(\(_.lo) items))
+    else:
+      kids =: mapv(\(if((some?(_1.text) && nil?(_1.h)) ui-impl-measure-picked(_1 _2) _1)) kids hs)
+      again =: mapv(\(if(_1.set hash-map("lo" _1.set-h "want" _1.set-h) _2)) kids items)
+      =>: vector(kids ui-impl-measure-deal(again room) ui-impl-measure-sum(\(_.lo) again))
+
+defn ui-impl-measure-picked(k h):
+  p =: ui-impl-measure-pad(k)
+  set =: ui-impl-measure-pick(k (h - (p.1 + p.3)))
+  =>: assoc(k "set" set "set-h" max((set.h + p.1 + p.3) (k.min-h || 0)))
+
+defn ui-impl-measure-place(out n x y h):
+  p =: ui-impl-measure-pad(n)
+  in =: h - (p.1 + p.3)
+  x0 =: x + p.0
+  y0 =: y + p.1
+  out =: if(n.id assoc-in(out ["rects" n.id] vector(x y n.W h)) out)
+  out =: ui-impl-measure-lack(out "w" (n.lack || 0))
+  cond:
+    some?(n.text):
+      set =: n.set || ui-impl-measure-pick(n in)
+      out =: if(n.id assoc-in(out ["texts" n.id] ui-impl-measure-put(set.cmd n.align x0 y0 n.in)) out)
+      ui-impl-measure-lack: out "h" (set.h - in)
+    n.cols: ui-impl-measure-place-cols(out n x0 y0 in)
+    n.rows: ui-impl-measure-place-rows(out n x0 y0 in (n.W - (p.0 + p.2)))
+    else: out
+
+# The text command cmd in a box in px wide, the block at its start, middle or end.
+defn ui-impl-measure-put(cmd align x y in):
+  cond:
+    (align == "center"): assoc(cmd "x" (x + quot(in 2)) "y" y "align" "center")
+    (align == "end"): assoc(cmd "x" (x + in) "y" y "align" "right")
+    else: assoc(cmd "x" x "y" y)
+
+defn ui-impl-measure-place-cols(out n x0 y0 in):
+  xs =: ui-impl-layout-starts(x0 mapv(\(_.W) n.kids) (n.gap || 0))
+  one =:
+    fn(out [k x]):
+      if k.space:
+        then: out
+        else:
+          h least =: ui-impl-measure-across(k "h" in (fn [] k.H) n.align)
+          ui-impl-measure-place: ui-impl-measure-lack(out "h" (least - in)) k x (y0 + ui-impl-measure-start(n.align in h)) h
+  reduce: one out mapv(vector n.kids xs)
+
+defn ui-impl-measure-place-rows(out n x0 y0 in wide):
+  room =: in - ui-impl-measure-gaps(n.kids n.gap)
+  items =: mapv(\(ui-impl-measure-item(_ "h" room (fn [] _.H))) n.kids)
+  kids hs least =: ui-impl-measure-high(n.kids items room)
+  ys =: ui-impl-layout-starts(y0 hs (n.gap || 0))
+  out =: ui-impl-measure-lack(out "h" (least - room))
+  one =: fn([out [k y h]] if(k.space out ui-impl-measure-place(out k (x0 + ui-impl-measure-start(n.align wide k.W)) y h)))
+  reduce: one out mapv(vector kids ys hs)
+
+# ---- the layout ----
+
+# Lay out tree in rect r. Returns
+#   "rects"  {id [x y w h]}, for the widgets
+#   "texts"  {id text command}: the text wrapped, in the size that fits, with its place
+#   "fits"   false when something has less than its least size
+#   "over"   {"w" px "h" px}: how much is missing, 0 when it fits
+# A node is a map: "id", "w", "h", "min-w", "max-w", "min-h", "max-h", "rows"
+# or "cols" with its children, "gap", "pad", "align", or "text" with "font"
+# and "size" or "sizes". The tree fills r, or stands in its middle when it has
+# a size of its own.
+#   ui-layout([0 0 100 60] {"rows" [{"id" "a" "h" 20} {"id" "b" "h" "*"}]}).rects
+#     =>  {"a" [0 0 100 20] "b" [0 20 100 40]}
+defn ui-layout(r tree):
+  w least-w =: ui-impl-measure-across(tree "w" r.2 (fn [] ui-impl-measure-wide(tree)) false)
+  n =: ui-impl-measure-widths(tree w)
+  h least-h =: ui-impl-measure-across(n "h" r.3 (fn [] n.H) false)
+  out =: hash-map("rects" {} "texts" {} "over" {"w" 0 "h" 0})
+  out =: ui-impl-measure-lack(ui-impl-measure-lack(out "w" (least-w - r.2)) "h" (least-h - r.3))
+  out =: ui-impl-measure-place(out n (r.0 + ui-impl-measure-start("center" r.2 w)) (r.1 + ui-impl-measure-start("center" r.3 h)) h)
+  =>: assoc(out "fits" (zero?(out.over.w) && zero?(out.over.h)))

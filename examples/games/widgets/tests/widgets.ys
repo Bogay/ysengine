@@ -28,6 +28,10 @@ listed =: test-step(credits {"fs" {"credits/notices" {"data" notices}}})
 left =: test-step(listed {"mouse" {"x" 80 "y" 380 "pressed" true "released" true}})
 bigger =: test-step(access {"pressed" ["right"]})
 contrast =: test-run(bigger [{"pressed" ["down"]}, {"pressed" ["enter"]}])
+# Enter on Play; the bigger text wraps there and pushes Done down.
+play =: test-step(s0 {"pressed" ["enter"]})
+play-big =: test-step(assoc(bigger "page" "play" "ui" ui-new({"theme" {"font" "outfit" "size" 20 "text-scale" 2}})) {})
+play-done =: \(ui-layout([0 0 W H] play-page(_ _.ui)).rects.done)
 # Down twice then enter opens the layout page.
 layout =: test-run(s0 [{"pressed" ["down"]}, {"pressed" ["down"]}, {"pressed" ["enter"]}])
 # Hovering the side divider (x 200..206) asks for the resize cursor.
@@ -61,6 +65,9 @@ clicked-fx =: fn([in] ui-effects(ui-end(ui-button(ui-begin(ui-new({}) in) "b" [0
   expect("nil color draws the themed fill" boolean(get(first(nilbtn) "color")) true)
   expect("quit" quit [{"quit" true}])
   expect("layout page" layout.page "layout")
+  expect("Play is placed by its content" play-done(play) [250 238 140 40])
+  expect("bigger text is still in the window" ui-layout([0 0 W H] play-page(play-big play-big.ui)).fits true)
+  truthy("and pushes Done down" \(_ > 238) play-done(play-big).1)
   expect("credits page" credits.page "credits")
   truthy("it asks for the notices" \(some(fn([e] (get(e "path") == "engine://notices.yaml")) _)) credits-fx)
   truthy("the game's own credit and the engine's crates are listed" \(and(clojure::string/includes?(_ "Outfit font") clojure::string/includes?(_ "ab_glyph 0.2.32"))) str(test-view(listed)))

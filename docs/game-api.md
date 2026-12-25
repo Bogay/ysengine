@@ -887,6 +887,8 @@ a timer as text, steering) before you write your own:
   high-contrast theme (`ui-theme-high-contrast`)
 - [ui-layout](prelude/ui-layout.md): rect cutting (`ui-rows`, `ui-cols`, `ui-cut`), split panes,
   panels, tabs, scroll views and a status bar
+- [ui-measure](prelude/ui-measure.md): layout sized by its content (`ui-layout`): text that wraps,
+  least and greatest sizes, and whether it all fits
 - [ui fields](prelude/ui-fields.md): editor fields for the ui widgets (`ui-number`, `ui-vector`,
   `ui-color`, `ui-dropdown`, `ui-text-area`)
 - [ui lists](prelude/ui-lists.md): lists, trees and thumbnail grids, context menus, dialogs,

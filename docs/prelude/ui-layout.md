@@ -47,7 +47,8 @@ These are plain functions of rects `[x y w h]`; they don't need the ui.
 A size is px (`24`), a percent of the space (`"25%"`), or a share of what is
 left over (`"*"` is one share, `"2*"` two). `nil` is one share. `gap` is the
 px between pieces (a number, or `{"gap" n}`). Sizes that don't fit leave the
-shares at 0; nothing is ever negative.
+shares at 0; nothing is ever negative. When sizes depend on what is inside, such as a text
+that wraps, or have a least and a greatest, use `ui-layout` ([ui-measure](ui-measure.md)).
 
 ```yaml
 ui-rows([0 0 640 400] [30 "*" 20])     # [[0 0 640 30] [0 30 640 350] [0 380 640 20]]
