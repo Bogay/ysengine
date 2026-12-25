@@ -920,6 +920,23 @@ That is `let n = i32(steps); for (var k = 0i; k < 16i; k++) { if (k >= n) { brea
 `reduced(x)` works in it as in any loop. As with any loop that may stop early, derivatives
 can't be taken inside.
 
+`image`, `image-repeat`, `sample` and the derivatives (`fwidth`, `dpdx`, `dpdy`) compare the pixel
+with its neighbours, so WGSL has no value for them in a branch that depends on the pixel, or in a
+loop that some pixels leave early. The desktop and WebGL2 don't check it; a browser with WebGPU may
+refuse the shader and draw nothing. `gay lint` reports them (`shader-branch-read`), also in a
+`defshader-fn` called there. Read before the loop and use the value in the branch:
+
+```yaml
+defshader shore(uv color):
+  waves =: image("waves" (uv * 8)).r      # not in the if below
+  =>:
+    reduce _ color range(1):
+      fn(c i): if((uv.y > 0.6) vec4((c.rgb * waves) 1) c)
+```
+
+A test that is the same for the whole draw (a parameter, `time`, the loop's `i`) is no such branch,
+and `image-pixel` compares nothing, so it can be read anywhere.
+
 ### Hash and noise
 
 Built-ins for the random-looking numbers stylized shaders need. WGSL has no overloads, so
