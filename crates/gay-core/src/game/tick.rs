@@ -40,6 +40,10 @@ impl Game {
         if !self.config.servers.is_empty() {
             env["servers"] = Value::Object(self.config.servers.clone());
         }
+        // Online, init sees the same env on every machine.
+        if !self.params.is_empty() && self.net.is_null() {
+            env["params"] = Value::Object(self.params.clone());
+        }
         // dialogue/*.yarn as text, for the yarn plugin (docs/plugins/yarn.md);
         // left out when there is none, so older games' env is as it was.
         let dialogue = self.scenes.get(scenes::DIALOGUE);

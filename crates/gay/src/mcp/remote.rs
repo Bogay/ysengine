@@ -94,7 +94,7 @@ impl Host for Linked {
         if again {
             let mut game = self.here.open(seed, true)?;
             let start = self.far().start.clone();
-            game.ask(&json!({"op": "begin", "saves": start["saves"], "locales": start["locales"], "platform": start["platform"]}))?;
+            game.ask(&json!({"op": "begin", "saves": start["saves"], "locales": start["locales"], "platform": start["platform"], "params": start["params"]}))?;
             return Ok(game);
         }
         // What the files here say of the game: its title, its keys and the names of its tools.

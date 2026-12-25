@@ -1,6 +1,6 @@
 //! GAY Engine: write 2D games in YAMLScript; the engine renders with wgpu.
 //!
-//!   gay run  <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--history N] [--mute] [--net URL [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay URL] [--name N] [--meta JSON] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file] [--server NAME=URL]
+//!   gay run  <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--history N] [--mute] [--net URL [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay URL] [--name N] [--meta JSON] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file] [--server NAME=URL] [--param NAME=VALUE]
 //!   gay edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-] [--profile ...]
 //!   gay token keygen [--hs256] | new --id ID [--name N] [--key KEY] | check TOKEN [--key KEY]
 //!   gay replay <game-dir> <FILE>
@@ -157,7 +157,7 @@ fn main() -> Result<()> {
     // A bundle made by `gay bundle` starts its game with no arguments.
     if cli_args().len() == 1
         && let Some(dir) = bundle::bundled_game() {
-        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, web: false, renderer: None, settle: None, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![], sandboxed: false, allow: Default::default(), remote: None };
+        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, web: false, renderer: None, settle: None, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![], params: vec![], sandboxed: false, allow: Default::default(), remote: None };
         game::set_player_locales(game::system_locales());
         return run_window(a, true).inspect_err(|e| {
             if let Some(p) = gay_desktop::crash::log_error(e) {
@@ -180,6 +180,10 @@ fn main() -> Result<()> {
     if let Some(p) = recorded.as_ref().and_then(|r| r.platform.as_deref()) {
         game::set_played_on(p);
     }
+    // So are the start parameters, with --param over them.
+    let mut params = recorded.as_ref().map(|r| r.params.clone()).unwrap_or_default();
+    params.extend(game::params::read(&args.params, &mut |w| gay_formats::note!("warning: --{w}")));
+    game::set_start_params(params);
     let recorded = recorded.and_then(|r| r.locales);
     match (&args.locale, recorded, args.cmd.as_str()) {
         (Some(l), _, _) => game::set_player_locales(l.clone()),

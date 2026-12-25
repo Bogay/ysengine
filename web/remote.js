@@ -100,7 +100,7 @@ export class Kept {
     this.starts = this.game.starts;
     this.inputs = [];
     this.over = false;
-    this.start = { seed: this.game.seed ?? 1, saves: this.startSaves ?? {}, locales: playerLocales(), platform: 'web' };
+    this.start = { seed: this.game.seed ?? 1, saves: this.startSaves ?? {}, locales: playerLocales(), platform: 'web', params: this.game.pageEnv?.params ?? {} };
   }
 
   /** Did it start over by itself (changed data, or macros)? */

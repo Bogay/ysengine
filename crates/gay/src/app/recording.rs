@@ -13,6 +13,7 @@ use gay_core::{game, platform};
 /// "packs" the id of its package files (`package::Lock::id`, null for none),
 /// "code" a hash of its code and data files (`Game::code_hash`), "version"
 /// the game's own version, when its config has one.
+/// "params" the start parameters (`env.params`), when there were some.
 /// A `.jsonl.gz` is the same, gzip'd (what a `take` saves).
 /// An online game's header also has "net" ({"me": n, "players": n}, what
 /// init saw as env.net), and its inputs are the merged ones, with "players".
@@ -31,6 +32,8 @@ pub(crate) struct Recording {
     pub locales: Option<Vec<String>>,
     /// `env.platform`, when it was not recorded on the desktop.
     pub platform: Option<String>,
+    /// `env.params` it started with.
+    pub params: serde_json::Map<String, Value>,
     /// The id of the package files it was recorded with (Some(None): the
     /// game had none). Recordings from before 0.3 don't say.
     pub packs: Option<Option<String>>,
@@ -58,6 +61,9 @@ pub(crate) fn recording_head(game: &Game, saves: &Value) -> Value {
     }
     if let Some(p) = game::played_on().filter(|p| *p != "desktop") {
         head["platform"] = json!(p);
+    }
+    if !game.params.is_empty() {
+        head["params"] = Value::Object(game.params.clone());
     }
     if !game.net.is_null() {
         head["net"] = game.net.clone();
@@ -134,7 +140,7 @@ pub(crate) fn parse_recording(bytes: &[u8], path: &Path) -> Result<Recording> {
     let locales = head.get("locales").and_then(Value::as_array).map(|a| a.iter().filter_map(Value::as_str).map(str::to_string).collect());
     let packs = head.get("packs").map(|p| p.as_str().map(str::to_string));
     let text = |k: &str| head.get(k).and_then(Value::as_str).map(str::to_string);
-    Ok(Recording { seed, saves, net, inputs, scenes, runtime, locales, platform: text("platform"), packs, code: text("code"), version: text("version") })
+    Ok(Recording { seed, saves, net, inputs, scenes, runtime, locales, platform: text("platform"), params: game::params::from_head(&head), packs, code: text("code"), version: text("version") })
 }
 
 //--------------------------------------------------------------------- CLI

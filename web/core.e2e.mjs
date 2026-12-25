@@ -481,6 +481,32 @@ defn view(state):
   const srvEq = JSON.stringify(sorted(srvCore)) === JSON.stringify(sorted(srvPage));
   check('?server.NAME=URL: the same as on play.html', srvEq, srvEq ? '' : `core ${JSON.stringify(sorted(srvCore))} ... engine.js ${JSON.stringify(sorted(srvPage))}`);
 
+  // ?param.NAME=VALUE: env.params, without the ones whose name isn't sound.
+  const GIVEN = `!ys-0
+defn init(env):
+  =>: hash-map("params" env.params)
+defn update(state in): state
+defn view(state): vector()
+`;
+  const given = async (query) => {
+    const { p } = await open(`play.html?${query}renderer=${RENDERER}&offscreen#pong`);
+    const got = await p.evaluate(async (text) => {
+      const g = window.game;
+      g.running = false;
+      await new Promise((r) => setTimeout(r, 100));
+      await g.load(text, { keepState: false });
+      return { params: (await g.getState())?.params ?? null, error: g.error ?? null };
+    }, GIVEN);
+    await p.close();
+    return JSON.stringify(got);
+  };
+  const town = 'param.town=K7QX%202M&param.No=1&';
+  const parCore = await given(`core=1&${town}`);
+  const parPage = await given(town);
+  check('?param.NAME=VALUE on the core: env.params', parCore === '{"params":{"town":"K7QX 2M"},"error":null}', parCore);
+  check('?param.NAME=VALUE: the same as on play.html', parCore === parPage, parPage);
+  const parNone = [await given('core=1&'), await given('')];
+  check('no ?param: no env.params', parNone.every((g) => g === '{"params":null,"error":null}'), JSON.stringify(parNone));
 
   const { p } = await open(`play.html?core=1&renderer=${RENDERER}&offscreen#pong`);
   const SAVER = `!ys-0

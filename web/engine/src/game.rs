@@ -275,8 +275,9 @@ impl WebGame {
     /// it starts with, as JSON text (`{"slot": data}`; "" for none).
     /// A game whose code fails to load still opens: [`WebGame::error`] says why.
     /// `overrides` (JSON text, or none) is what a host gave in place of the
-    /// game's scene files: `{"scenes": {...}, "prefabs": {...}}`.
-    pub fn open(files: WebFiles, seed: f64, saves: &str, overrides: Option<String>) -> Result<WebGame, JsError> {
+    /// game's scene files: `{"scenes": {...}, "prefabs": {...}}`. `params` (JSON text, or none) is
+    /// `env.params`, as [`start_params`](crate::rules::start_params) gives it.
+    pub fn open(files: WebFiles, seed: f64, saves: &str, overrides: Option<String>, params: Option<String>) -> Result<WebGame, JsError> {
         let overrides = match overrides.as_deref() {
             None | Some("") => Value::Null,
             Some(o) => parse("overrides", o)?,
@@ -298,6 +299,7 @@ impl WebGame {
         let http = Outbox::default();
         let files: Disked = Rc::new(RefCell::new(files.files.into_iter().map(|(k, v)| (k, (v, 0))).collect()));
         let page = Page { files: files.clone(), now: now.clone(), saved: saved.clone(), http: http.clone() };
+        gay_core::game::set_start_params(gay_core::game::params::from_head(&serde_json::json!({ "params": parse("params", params.as_deref().unwrap_or("null"))? })));
         let game = Game::open_on(Box::new(page), Path::new(ROOT), seed as u64, Saves::memory(slots), Value::Null, overrides)
             .map_err(|e| JsError::new(&format!("{e:#}")))?;
         Ok(WebGame { game, now, saved, http, secrets: Secrets::default(), live: false, files, loads: 0, last: None, kept: BTreeMap::new() })

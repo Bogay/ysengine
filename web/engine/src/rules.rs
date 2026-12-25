@@ -22,6 +22,16 @@ pub fn engine_version() -> String {
     version::VERSION.to_string()
 }
 
+/// The page's `?param.NAME=VALUE` (JSON text of `[[name value] ..]`) as `env.params`:
+/// `{"params" {..} "warnings" [..]}`.
+#[wasm_bindgen(js_name = startParams)]
+pub fn start_params(list: &str) -> Result<String, JsError> {
+    let list: Vec<(String, String)> = serde_json::from_value(parse("start params", list)?).map_err(|e| JsError::new(&format!("start params: {e}")))?;
+    let mut warnings = Vec::new();
+    let params = gay_core::game::params::read(&list, &mut |w| warnings.push(w));
+    Ok(json!({ "params": params, "warnings": warnings }).to_string())
+}
+
 /// The `format` of a data file named `what`, given its `format` value as
 /// JSON (null when it has none): 1 when missing, else an error when it is
 /// newer than this engine reads or not a whole number.
