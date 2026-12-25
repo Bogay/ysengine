@@ -131,6 +131,13 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     } else {
         s.skip("web-types", "no tsc (npm install -g typescript@7)");
     }
+    // Chrome compiles the sample games' shaders (seconds): it refuses WGSL that naga, and so
+    // the desktop, takes. Without Playwright the script itself prints the skip.
+    if has("node") {
+        s.run("web-shaders", with(cmd(&["env"]), &[&format!("NODE_PATH={}", npm_root()), "node", "web/shaders.e2e.mjs"]));
+    } else {
+        s.skip("web-shaders", "no node");
+    }
 
     // The browser's wasm packages within their gzipped sizes (scripts/wasm-sizes.txt).
     if Path::new("web/engine/pkg/gay_engine_web_bg.wasm").exists() {

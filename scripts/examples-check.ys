@@ -14,7 +14,8 @@
 #
 # For each folder of the examples repo (tools/ aside):
 # - a game or app (main.ys, no app.yaml): `gay test` (when it has tests/),
-#   `gay lint`, and `gay shot` for --ticks updates with no input;
+#   `gay lint`, `gay shot` for --ticks updates with no input, and its shaders
+#   compiled by Chrome (web/shaders.e2e.mjs; left out without npm);
 # - a gay-server app (app.yaml): `gay-server lint` and, when it has test/,
 #   `gay-server test --db` (a missing `static:` folder, made by a tool and
 #   not in git, is made empty first);
@@ -35,6 +36,7 @@
 REPO =: 'https://github.com/Bogay/gay-engine-examples'
 GAY =: 'target/release/gay'
 SERVER =: 'target/release/gay-server'
+SHADERS =: 'web/shaders.e2e.mjs'
 USAGE =: |
   usage: gay script scripts/examples-check.ys [--examples DIR] [--ref REF] [--only A,B]
          [--out DIR] [--ticks N] [--timeout SECS]
@@ -54,7 +56,7 @@ PREFIX =: 'examples-check: '
 SKIPPED =: ' | skipped: '
 TITLE =: '### Examples check: engine '
 LOGS =: ' failed checks. Logs: out/examples-check/<folder>/<check>.log.'
-TABLE-HEAD =:: ['| folder | kind | test | lint | shot |', '|---|---|---|---|---|']
+TABLE-HEAD =:: ['| folder | kind | test | lint | shot | wgsl |', '|---|---|---|---|---|---|']
 COLON =: ': '
 DEFAULTS =::
   ref: main
@@ -166,6 +168,7 @@ defn checks(folder o):
     server =: o.server
     shots =: str(o.out '/shots')
     ticks =: o.ticks
+    modules =: o.modules
     cond:
       app?:
         =>: hash-map('kind' 'server app' 'todo'
@@ -175,7 +178,8 @@ defn checks(folder o):
         =>: hash-map('kind' 'game' 'todo'
               concat(when(tests? [['test' [gay 'test' folder]]])
                 [['lint' [gay 'lint' folder]]
-                 ['shot' [gay 'shot' folder '--out' "$shots/$name.png" '--ticks' ticks]]]))
+                 ['shot' [gay 'shot' folder '--out' "$shots/$name.png" '--ticks' ticks]]]
+                when(modules [['wgsl' ['env' "NODE_PATH=$modules" 'node' o.shaders '--gay' gay folder]]])))
       else: nil
 
 defn pad(s n): str(s apply(str repeat((n - count(str(s))) ' ')))
@@ -196,7 +200,7 @@ defn skip-folder(name):
   why =: 'needs its own engine build (native/build-engine.sh compiles its native plugin in)'
   asks:
     say: str('skip  ' pad(name 18) ' ' why)
-    =>: hash-map('row' str('| ' name SKIPPED why ' | | | |') 'failed' [])
+    =>: hash-map('row' str('| ' name SKIPPED why ' | | | | |') 'failed' [])
 
 defn run-checks(ex name o):
   asks:
@@ -222,7 +226,7 @@ defn run-plan(ex name o plan):
             =>: assoc(r 'check' what)
     cells =: into(hash-map() map(\(vector(_.check str(if(_.ok 'ok' 'FAIL') ' ' secs(_.took)))) results))
     failed =: mapv(\(str(name ' ' _.check COLON subs(_.last 0 min(200 count(_.last))))) remove(\(_.ok) results))
-    row =: str('| ' name ' | ' plan.kind ' | ' clojure::string/join(' | ' map(\(get(cells _ '')) ['test' 'lint' 'shot'])) ' |')
+    row =: str('| ' name ' | ' plan.kind ' | ' clojure::string/join(' | ' map(\(get(cells _ '')) ['test' 'lint' 'shot' 'wgsl'])) ' |')
     =>: hash-map('row' row 'failed' failed)
 
 # A path from the working folder, made absolute (checks run in the examples folder).
@@ -242,6 +246,8 @@ defn main(*argv):
     have =: ask-all([file-exists?(GAY) file-exists?(SERVER)])
     when-not every?(identity have):
       exit: 1 str(PREFIX GAY ' or ' SERVER ' is missing; run `just build` (cargo build --release -p gay-engine -p gay-server)')
+    npm =: ask(sh('npm root -g' {"capture" true "check" false}))
+    o =: assoc(o 'modules' when(npm.ok line-of(npm)) 'shaders' from-cwd(SHADERS))
     ask: remove-tree(o.out)
     ask: make-dir(str(o.out '/shots'))
     ex =: or(o.examples str(o.out '/examples'))
