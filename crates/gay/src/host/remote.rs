@@ -195,7 +195,8 @@ impl Host {
         let size = |i: usize, d: u64| shot.get("size").and_then(|s| s.get(i)).and_then(Value::as_u64).unwrap_or(d) as u32;
         let (w, h) = (size(0, 800), size(1, 600));
         self.view = Arc::new(HostedView {
-            view: vec![json!({"sprite": format!("remote-shot-{n}"), "x": 0, "y": 0, "w": w, "h": h})],
+            view: Arc::new(vec![json!({"sprite": format!("remote-shot-{n}"), "x": 0, "y": 0, "w": w, "h": h})]),
+            before: None,
             size: (w, h),
             scale: self.config.get("scale").and_then(Value::as_str).unwrap_or("fit").to_string(),
             background: json!([0, 0, 0, 1]),

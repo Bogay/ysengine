@@ -322,7 +322,7 @@ impl Gpu {
             b.logical = Some(game.size);
             b.linear = game.linear;
             b.frame_of_its_own();
-            for c in &game.view {
+            for c in game.view.iter() {
                 let _ = b.command(c);
             }
             let mut scenes3d = vec![b.scene];

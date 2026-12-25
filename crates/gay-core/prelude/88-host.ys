@@ -225,7 +225,9 @@ defn host-gpu-ms-of(in id):
 
 # The draw command that shows it in rect [x y w h]. opts: "camera"
 # {"x" "y" "zoom"} (pan in its pixels, zoom around the rect's centre),
-# "camera3d" (a camera3d command for its 3D, in place of its own), "input"
+# "camera3d" (a camera3d command for its 3D, in place of its own), "light3d"
+# (its sun), "with" (this game's own commands in its scene), "hud" false (no
+# 2D over its 3D), "between" 0..1 (a moment between its last two updates), "input"
 # true (while it plays, it gets the keys, the text, and the mouse inside the
 # rect), "id" (an id for this game's own picks).
 defn host-viewport(id rect opts={}):

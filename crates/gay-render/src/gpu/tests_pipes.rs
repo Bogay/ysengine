@@ -140,7 +140,8 @@ fn a_hosted_game_shows_once_its_shaders_are_built() {
     let _one = gpu_test_lock();
     let Some(mut gpu) = live_gpu() else { return };
     let game = |shader: &str| draw::HostedView {
-        view: vec![json!({"rect": [0, 0, 8, 8], "color": "#00ff00"}), json!({"rect": [0, 0, 8, 8], "shader": shader})],
+        view: Arc::new(vec![json!({"rect": [0, 0, 8, 8], "color": "#00ff00"}), json!({"rect": [0, 0, 8, 8], "shader": shader})]),
+        before: None,
         size: (8, 8),
         scale: "fit".into(),
         background: json!("#000000"),
@@ -166,7 +167,7 @@ fn a_hosted_game_shows_once_its_shaders_are_built() {
         gpu.hosted.clear();
         window(&mut gpu, &view);
         gpu.set_shaders(&json!({scoped(shader): solid(code)}));
-        gpu.hosted = [("g".to_string(), Arc::new(draw::HostedView { view: view_of.as_array().unwrap().clone(), ..game("a") }))].into();
+        gpu.hosted = [("g".to_string(), Arc::new(draw::HostedView { view: Arc::new(view_of.as_array().unwrap().clone()), ..game("a") }))].into();
         assert_eq!(window(&mut gpu, &view), BLUE, "the host's card, for {shader}");
         assert_eq!(settled(&mut gpu, &view), shown, "{shader}");
     }

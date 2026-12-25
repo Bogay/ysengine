@@ -189,6 +189,7 @@ struct Child_ {
     /// Its `mesh-make` and `mesh-free` effects since the last reply: this
     /// process has no renderer, so the one that draws its view makes them.
     meshes: Vec<Value>,
+    before: pair::Before,
     wake: Option<Option<f64>>,
     /// Its requests go out (src/host_answers.rs).
     live: bool,
@@ -241,6 +242,7 @@ impl Child_ {
             outbox: Vec::new(),
             logs: Vec::new(),
             meshes: Vec::new(),
+            before: Default::default(),
             wake: None,
             live: false,
         }
@@ -354,6 +356,9 @@ impl Child_ {
     fn handle(&mut self, req: &Value) -> Value {
         let op = req.get("op").and_then(Value::as_str).unwrap_or("");
         let mut extra = Map::new();
+        if matches!(op, "open" | "restart" | "scrub" | "recall" | "set-state" | "eval") {
+            self.before = pair::Before::Cut;
+        }
         match op {
             "open" => {
                 self.live = req.get("live") == Some(&Value::Bool(true));
@@ -418,7 +423,8 @@ impl Child_ {
                         self.timeline.truncate(pos + 1);
                     }
                 }
-                for mut input in inputs {
+                let n = inputs.len();
+                for (i, mut input) in inputs.into_iter().enumerate() {
                     if g.error.is_some() {
                         break;
                     }
@@ -432,6 +438,7 @@ impl Child_ {
                             self.take = None;
                         }
                     }
+                    self.before.update(i, n, g);
                     let started = std::time::Instant::now();
                     let fx = g.update(&input);
                     self.frames.set_rate(g.config.tick_rate);
@@ -570,6 +577,7 @@ impl Child_ {
 
     fn reply(&mut self, mut extra: Map<String, Value>) -> Value {
         self.wake_reply(&mut extra);
+        std::mem::take(&mut self.before).reply(&mut extra);
         if !self.outbox.is_empty() {
             extra.insert("messages".into(), Value::Array(std::mem::take(&mut self.outbox)));
         }
@@ -609,53 +617,6 @@ impl Child_ {
         }
         ops::debug_reply(g, &mut extra);
         Value::Object(extra)
-    }
-}
-
-/// The scene overrides a request gives (`scenes`, `prefabs`, `animations`, `tilesets`, `particles`, `input`, and `edit`), each kind
-/// left as in `old` when the request doesn't name it.
-fn overrides(req: &Value, old: &Value) -> Value {
-    let mut out = json!({"scenes": {}, "prefabs": {}, "animations": {}, "tilesets": {}, "particles": {}, "vfx": {}});
-    for kind in gay_core::scenes::KINDS {
-        match req.get(kind) {
-            Some(v @ Value::Object(_)) => out[kind] = v.clone(),
-            Some(Value::Null) | None => {
-                if let Some(v) = old.get(kind).filter(|v| v.is_object()) {
-                    out[kind] = v.clone();
-                }
-            }
-            Some(_) => {}
-        }
-    }
-    // input.yaml's data, from an editor's unsaved input actions: kept like a kind.
-    match req.get(gay_core::scenes::INPUT) {
-        Some(v @ Value::Object(_)) => out[gay_core::scenes::INPUT] = v.clone(),
-        Some(Value::Null) | None => {
-            if let Some(v) = old.get(gay_core::scenes::INPUT).filter(|v| v.is_object()) {
-                out[gay_core::scenes::INPUT] = v.clone();
-            }
-        }
-        Some(_) => {}
-    }
-    // env.edit ({"scene" path}: the scene file an editor has open), kept the same way.
-    match req.get("edit") {
-        Some(v @ Value::Object(_)) => out["edit"] = v.clone(),
-        Some(Value::Null) | None => {
-            if let Some(v) = old.get("edit").filter(|v| v.is_object()) {
-                out["edit"] = v.clone();
-            }
-        }
-        Some(_) => {}
-    }
-    out
-}
-
-/// The name a keep or recall effect uses (`as`), as a string.
-fn key(e: &Value) -> String {
-    match e.get("as") {
-        Some(Value::String(s)) => s.clone(),
-        None | Some(Value::Null) => "kept".into(),
-        Some(v) => v.to_string(),
     }
 }
 
@@ -754,6 +715,9 @@ struct Host {
     /// The last `mesh-make` or `mesh-free` effect for each mesh name that the
     /// renderer has not had yet (`Hosts::sync`).
     meshes: BTreeMap<String, Value>,
+    /// The `mesh-free`s of its last update, by name: they wait for the next
+    /// one, because a viewport's `between` still draws the view before.
+    leaving: BTreeMap<String, Value>,
     /// Opened since the last `sync`: what an earlier game under its id made goes.
     new: bool,
     /// Unspent time (seconds) toward the next update.
@@ -896,6 +860,7 @@ impl Host {
             shaders: Value::Null,
             particles: Value::Null,
             meshes: BTreeMap::new(),
+            leaving: BTreeMap::new(),
             new: true,
             acc: 0.0,
             picks: Vec::new(),
@@ -1087,6 +1052,9 @@ impl Host {
         if let Some(p) = r.get("particles") {
             self.particles = p.clone();
         }
+        if r.get("before").is_some() {
+            self.let_meshes_go();
+        }
         if let Some(Value::Array(m)) = r.get("meshes") {
             self.take_meshes(m);
         }
@@ -1117,7 +1085,8 @@ impl Host {
             let num = |k: &str, d: u64| self.config.get(k).and_then(Value::as_u64).unwrap_or(d) as u32;
             let background = self.config.get("background").cloned().unwrap_or(json!([0.2478, 0.2478, 0.3133, 1]));
             self.view = Arc::new(HostedView {
-                view: view.clone(),
+                before: self.before(r),
+                view: Arc::new(view.clone()),
                 size: (num("width", 800), num("height", 600)),
                 scale: self.config.get("scale").and_then(Value::as_str).unwrap_or("fit").to_string(),
                 background,
@@ -1721,8 +1690,10 @@ fn spawn(dir: &Path, seed: u64, mute: bool, in_memory: bool, sandbox: Option<&ga
 }
 
 pub(crate) mod ops;
+mod pair;
 mod remote;
 mod shown;
 mod wake;
+use ops::{key, overrides};
 #[cfg(test)]
 mod tests;

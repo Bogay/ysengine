@@ -168,7 +168,7 @@ fn a_remote_picture_is_drawn_in_its_viewport() {
     let mut h = Host::new(dir.clone(), false, json!({}));
     let png = vec![137u8, 80, 78, 71];
     h.take_shot(&json!({"shot": {"png": base64::engine::general_purpose::STANDARD.encode(&png), "size": [320, 180], "tick": 9}}));
-    assert_eq!(h.view.view, vec![json!({"sprite": "remote-shot-1", "x": 0, "y": 0, "w": 320, "h": 180})]);
+    assert_eq!(h.view.view, vec![json!({"sprite": "remote-shot-1", "x": 0, "y": 0, "w": 320, "h": 180})].into());
     assert_eq!(h.view.size, (320, 180));
     let mut assets = h.side.shot.assets(&dir);
     assert_eq!(assets.read("remote-shot-1.png"), Ok(Some(png)));
@@ -256,4 +256,56 @@ fn a_hosted_games_meshes_go_with_it() {
     hosts.games.remove("g");
     assert_eq!(hosts.mesh_effects(), [json!({"mesh-free": scoped("g", "mast")})]);
     assert!(hosts.mesh_effects().is_empty());
+}
+
+/// A mesh freed by an update stays until the next one: a viewport's `between`
+/// still draws the view before, which has it. Made again, it isn't freed.
+#[test]
+fn a_freed_mesh_stays_for_the_view_before() {
+    let scoped = |name: &str| format!("{}{name}", draw::scope_prefix("g"));
+    let update = |hosts: &mut Hosts, effects: Value| {
+        hosts.games.get_mut("g").unwrap().take(&json!({"before": true, "view": [], "meshes": effects}));
+        hosts.mesh_effects()
+    };
+    let mut hosts = Hosts::new(1);
+    hosts.games.insert("g".into(), Host::new(PathBuf::from("."), false, json!({})));
+    assert_eq!(update(&mut hosts, json!([{"mesh-make": "hull"}])), [json!({"mesh-make": scoped("hull")})]);
+    assert!(update(&mut hosts, json!([{"mesh-free": "hull"}])).is_empty());
+    // A reply without an update (a keep) shows the same pair again.
+    hosts.games.get_mut("g").unwrap().take(&json!({"view": []}));
+    assert!(hosts.mesh_effects().is_empty());
+    assert_eq!(update(&mut hosts, json!([])), [json!({"mesh-free": scoped("hull")})]);
+    assert_eq!(update(&mut hosts, json!([{"mesh-make": "mast"}])), [json!({"mesh-make": scoped("mast")})]);
+    assert!(update(&mut hosts, json!([{"mesh-free": "mast"}])).is_empty());
+    assert_eq!(update(&mut hosts, json!([{"mesh-make": "mast"}])), [json!({"mesh-make": scoped("mast")})]);
+    assert!(update(&mut hosts, json!([])).is_empty());
+}
+
+/// A viewport's `between` gets the views of the last two updates, however
+/// many ran at once, and none across a restart, a recall or a new state.
+#[test]
+fn a_view_comes_with_the_one_before_it() {
+    let dir = std::env::temp_dir().join(format!("gay-host-pair-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let code = "!ys-0\ndefn config():: {width: 32, height: 18}\ndefn init(env):: {t: 0}\ndefn update(s in): assoc(s \"t\" (s.t + 1))\ndefn view(s)::\n- rect:: vector(s.t 0 1 1)\n";
+    let mut c = Child_::new(dir.clone(), 1, true);
+    let mut h = Host::new(dir.clone(), true, json!({}));
+    let mut ask = |req: Value| {
+        h.take(&c.handle(&req));
+        let x = |v: &Vec<Value>| v[0]["rect"][0].as_i64().unwrap();
+        (h.view.before.as_deref().map(x), x(&h.view.view))
+    };
+    let steps = |n: usize| json!({"op": "update", "inputs": vec![json!({}); n]});
+    assert_eq!(ask(json!({"op": "open", "files": {"main.ys": code}})), (None, 0));
+    assert_eq!(ask(steps(1)), (Some(0), 1));
+    assert_eq!(ask(steps(4)), (Some(4), 5));
+    assert_eq!(ask(json!({"op": "keep"})), (Some(4), 5), "nothing moved: the same pair");
+    assert_eq!(ask(json!({"op": "state"})), (Some(4), 5));
+    assert_eq!(ask(steps(1)), (Some(5), 6));
+    assert_eq!(ask(json!({"op": "recall"})), (None, 5));
+    assert_eq!(ask(steps(1)), (Some(5), 6));
+    assert_eq!(ask(json!({"op": "set-state", "state": {"t": 20}})), (None, 20));
+    assert_eq!(ask(json!({"op": "restart"})), (None, 0));
+    let _ = std::fs::remove_dir_all(&dir);
 }

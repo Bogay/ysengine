@@ -269,7 +269,8 @@ fn pick_meshes_in_3d_groups() {
 
 fn hosted_one(view: Value) -> Hosted {
     let game = HostedView {
-        view: view.as_array().unwrap().clone(),
+        view: std::sync::Arc::new(view.as_array().unwrap().clone()),
+        before: None,
         size: (400, 200),
         scale: "fit".into(),
         background: json!("#000000"),
@@ -1352,4 +1353,63 @@ fn a_hosted_view_with_posts_or_image_groups_gets_a_frame_of_its_own() {
     (b.hosted, b.logical) = (hosted_one(json!([{"rect": [0, 0, 400, 200]}])), Some((200, 200)));
     b.command(&json!({"viewport": "g", "rect": [0, 0, 200, 200]})).unwrap();
     assert!(b.layers.is_empty());
+}
+
+/// A viewport's `with` draws in the hosted game's scene with the host's
+/// names, in place and in a frame of its own (a view with a post).
+#[test]
+fn viewport_with_draws_in_the_games_scene() {
+    #[derive(Default)]
+    struct Names(Vec<String>);
+    impl Textures for Names {
+        fn sprite(&mut self, _: &str) -> Option<(u32, f32, f32)> {
+            None
+        }
+        fn mesh(&mut self, name: &str) -> Result<u32, String> {
+            self.0.push(name.to_string());
+            Ok(1)
+        }
+    }
+    let own = format!("{}hero", scope_prefix("g"));
+    let port = json!({"viewport": "g", "rect": [0, 0, 400, 200], "camera3d": [0, 0, 7], "with": [{"mesh": "word"}, {"mesh": "g:hero"}]});
+    let scene = json!([{"camera3d": [0, 0, 5]}, {"mesh": "hero"}, {"rect": [0, 0, 9, 9]}]);
+    for post in [false, true] {
+        let mut view = scene.clone();
+        if post {
+            view.as_array_mut().unwrap().push(json!({"post": "bloom"}));
+        }
+        let mut t = Names::default();
+        let mut b = Builder::new(&mut t);
+        b.hosted = hosted_one(view);
+        b.logical = Some((400, 200));
+        b.command(&port).unwrap();
+        let scenes = if post { &b.layers[0].scenes3d } else { &b.clipped };
+        let drawn: Vec<_> = scenes.iter().filter(|s| !s.draws.is_empty()).map(|s| (s.camera.pos, s.draws.len())).collect();
+        assert_eq!(drawn, [([0.0, 0.0, 7.0], 3)], "post {post}");
+        let after = b.command(&json!({"mesh": "mine"}));
+        assert!(after.is_ok());
+        drop(b);
+        assert_eq!(t.0, [own.clone(), "word".into(), own.clone(), "mine".into()], "post {post}");
+    }
+}
+
+/// `between` draws a moment between the last two updates; right after a cut
+/// there is no pair and the last picture shows.
+#[test]
+fn viewport_between_moves_what_it_draws() {
+    let at = |before: Option<Value>, k: Value| {
+        let mut game = (*hosted_one(json!([{"rect": [100, 0, 10, 10]}]))["g"]).clone();
+        game.before = before.map(|b| std::sync::Arc::new(b.as_array().unwrap().clone()));
+        let mut t = Cube;
+        let mut b = Builder::new(&mut t);
+        b.hosted = Hosted::from([("g".to_string(), std::sync::Arc::new(game))]);
+        b.command(&json!({"viewport": "g", "rect": [0, 0, 400, 200], "between": k})).unwrap();
+        // The background's six corners, then the rect's.
+        b.batches.iter().flat_map(|b| &b.verts).skip(6).map(|v| v.pos[0]).fold(f32::MAX, f32::min)
+    };
+    let before = || Some(json!([{"rect": [0, 0, 10, 10]}]));
+    assert_eq!(at(before(), json!(0.25)), 25.0);
+    assert_eq!(at(before(), json!(1)), 100.0);
+    assert_eq!(at(before(), Value::Null), 100.0);
+    assert_eq!(at(None, json!(0.25)), 100.0);
 }

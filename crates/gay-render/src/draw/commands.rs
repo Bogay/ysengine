@@ -69,6 +69,9 @@ impl<'a> Builder<'a> {
     }
 
     pub(super) fn draw_command<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<(), String> {
+        if !self.with.is_empty() && cmd.get(shown::WITH_MARK).is_some() {
+            return self.host_commands();
+        }
         if let Some(v) = cmd.get("viewport") {
             return self.viewport(v, cmd);
         }
@@ -274,6 +277,7 @@ impl<'a> Builder<'a> {
         (b.fog, b.no_sky) = (self.fog, self.no_sky);
         (b.hosted, b.layers, b.targets, b.logical, b.batch3d, b.scene) = (hosted, layers, targets, Some(logical), batch3d, scene);
         (b.scope, b.no_ids, b.own_frame) = (self.scope.clone(), self.no_ids, self.own_frame);
+        b.with = std::mem::take(&mut self.with);
         for c in children {
             if let Err(e) = b.command(c)
                 && problem.is_ok() {
@@ -283,7 +287,7 @@ impl<'a> Builder<'a> {
         let mut scenes3d = vec![b.scene];
         scenes3d.append(&mut b.clipped);
         let layer = Layer { batches: b.batches, scenes3d, lights: b.lights, posts: b.posts, size, logical: self.own_frame.then_some(logical) };
-        (self.layers, self.targets, self.batch3d) = (b.layers, b.targets, b.batch3d);
+        (self.layers, self.targets, self.batch3d, self.with) = (b.layers, b.targets, b.batch3d, b.with);
         let k = self.layers.len() as u32;
         self.layers.push(layer);
         (k, problem)

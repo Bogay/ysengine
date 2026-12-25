@@ -53,7 +53,8 @@ fn shapes(text: &str) -> draw::Hosted {
             let [w, h] = fixed::<2>(s.get("size")).unwrap_or([800.0, 600.0]);
             let scale = s.get("scale").and_then(Value::as_str).unwrap_or("fit").to_string();
             let game = HostedView {
-                view: Vec::new(),
+                view: Default::default(),
+                before: None,
                 size: (w.max(0.0) as u32, h.max(0.0) as u32),
                 scale,
                 background: Value::Null,

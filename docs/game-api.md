@@ -701,7 +701,7 @@ it, with the state of that later tick.
 | `light2d: [x y]` | a 2D light in a lit group: `radius` (default 100), `color`, `energy` (default 1), `cone` (its width in radians; without one, a point light), `rot` (the way a cone points), `soft` (0..1, how much of the cone's edge fades, default 0.2), `height` (how far above the canvas it is, for [normal maps](drawing.md#normal-maps); default a quarter of `radius`), `shadows: false` (ignore the group's occluders), `penumbra` (how wide the lamp is, in pixels: wider casts softer [shadows](drawing.md#shadows); default 0). See [2D lights](drawing.md#2d-lights) |
 | `mesh: name`, `camera3d: [x y z]`, `light3d: [dx dy dz]` (or a point light, with `pos`) | 3D, see [3d.md](3d.md) |
 | `canvas: name` | draws `draw: [cmd ...]` into an image of `size: [w h]` pixels over `background` (default clear) that later commands name like a PNG: `sprite`, `sprites`, a tilemap `sheet`, a `mesh` `texture`, a `billboard`. Draws nothing where it stands. See [Canvases](drawing.md#canvases) |
-| `viewport: id` | a hosted game's last view in `rect: [x y w h]`, with `camera` `{x y zoom}`, `camera3d`, `cut-y`, `full-bright` and `input`. See [host](prelude/host.md) |
+| `viewport: id` | a hosted game's last view in `rect: [x y w h]`, with `camera` `{x y zoom}`, `camera3d`, `light3d`, `with`, `hud`, `between`, `cut-y`, `full-bright` and `input`. See [host](prelude/host.md) |
 
 Any command may carry `blend: add`: its colour is added to what is under it (scaled by its
 alpha) instead of covering it, for glows, fire, sparks and light. `blend: alpha` is the

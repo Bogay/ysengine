@@ -51,11 +51,13 @@ pub fn pick_view<'v, N: Node<'v>>(
 }
 
 /// A hosted game as the renderer needs it (see crates/gay/src/host.rs): its last view,
+/// the view of the update before it (None right after a cut: a start, a recall),
 /// its canvas size, how it fits a rect (`scale` in its config: fit, integer
 /// or stretch), its background, and its error if it has one.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HostedView {
-    pub view: Vec<Value>,
+    pub view: Arc<Vec<Value>>,
+    pub before: Option<Arc<Vec<Value>>>,
     pub size: (u32, u32),
     pub scale: String,
     pub background: Value,
@@ -130,28 +132,45 @@ pub fn viewport_camera3d<'v, N: Node<'v>>(cmd: N) -> Result<Option<Value>, Strin
 
 /// A hosted game's view with its own camera3d commands swapped for `camera`
 /// when there is one: in their place, so the 2D before the game's 3D still
-/// draws behind it (first, when the game has none). The game's `sky` stays
-/// (an editor's camera shows the game's sky) unless `camera` has its own.
+/// draws behind it (first, when the game has none), in a group too. The
+/// game's `sky` stays (an editor's camera shows the game's sky) unless
+/// `camera` has its own.
 pub(super) fn with_camera3d(view: &[Value], camera: Option<&Value>) -> Vec<Value> {
     let Some(c) = camera else { return view.to_vec() };
-    let own = view.iter().any(|v| v.get("camera3d").is_some());
-    let sky = view.iter().rev().find_map(|v| v.get("camera3d").and(v.get("sky")));
-    let with_sky;
-    let c = match (sky, c.get("sky")) {
-        (Some(sky), None) if c.is_object() => {
-            let mut m = c.clone();
-            m["sky"] = sky.clone();
-            with_sky = m;
-            &with_sky
-        }
-        _ => c,
-    };
-    let swapped = view.iter().map(|v| if v.get("camera3d").is_some() { c.clone() } else { v.clone() });
-    if own {
-        swapped.collect()
-    } else {
-        std::iter::once(c.clone()).chain(swapped).collect()
+    let mut c = c.clone();
+    if let Some(sky) = own_sky(view)
+        && c.is_object() && c.get("sky").is_none() {
+        c["sky"] = sky.clone();
     }
+    let mut out = view.to_vec();
+    if !swap_cameras(&mut out, &c) {
+        out.insert(0, c);
+    }
+    out
+}
+
+/// The commands of a group drawn where it stands (not `into` an image, whose
+/// scene is another one).
+pub(super) fn shown_group(c: &Value) -> Option<&Vec<Value>> {
+    c.get("group").filter(|_| c.get("into").is_none_or(Value::is_null)).and_then(Value::as_array)
+}
+
+fn own_sky(view: &[Value]) -> Option<&Value> {
+    view.iter().rev().find_map(|v| if v.get("camera3d").is_some() { v.get("sky") } else { shown_group(v).and_then(|g| own_sky(g)) })
+}
+
+fn swap_cameras(view: &mut [Value], camera: &Value) -> bool {
+    let mut any = false;
+    for v in view {
+        if v.get("camera3d").is_some() {
+            *v = camera.clone();
+            any = true;
+        } else if shown_group(v).is_some()
+            && let Some(inner) = v.get_mut("group").and_then(Value::as_array_mut) {
+            any |= swap_cameras(inner, camera);
+        }
+    }
+    any
 }
 
 /// The map from a hosted game's canvas to the rect [x y w h] that shows it:
@@ -318,7 +337,7 @@ pub fn pick_view_with<'v, N: Node<'v>>(
                 let game = match &place.camera3d {
                     None => game.as_ref(),
                     Some(c) => {
-                        shown = HostedView { view: with_camera3d(&game.view, Some(c)), ..game.as_ref().clone() };
+                        shown = HostedView { view: Arc::new(with_camera3d(&game.view, Some(c))), ..game.as_ref().clone() };
                         &shown
                     }
                 };
@@ -345,7 +364,7 @@ pub fn pick_hosted_in(textures: &mut dyn Textures, game: &HostedView, id: &str, 
     b.scale = scale;
     b.scope = scope_prefix(id);
     b.record_ids();
-    for cmd in &game.view {
+    for cmd in game.view.iter() {
         let _ = b.command(cmd);
     }
     view3d.apply(&mut b.scene);

@@ -8,7 +8,8 @@ impl<'a> Builder<'a> {
     /// `viewport_transform`). It is drawn as a `group` with `clip: rect`
     /// (its 3D projected into the fitted canvas, not the whole rect), the
     /// game's background behind it, its assets and shaders from its
-    /// own folder, and its ids left out of the editor's picks.
+    /// own folder, and its ids left out of the editor's picks. `between`, `hud`,
+    /// `light3d` and `with` change what it shows (draw/shown.rs).
     pub(super) fn viewport<'v, N: Node<'v>>(&mut self, v: N, cmd: N) -> Result<(), String> {
         let Some(id) = v.as_str() else { return Err("viewport needs a game id".into()) };
         let Some([x, y, w, h]) = fixed(cmd.get("rect")) else { return Err("viewport needs rect: [x y w h]".into()) };
@@ -24,9 +25,11 @@ impl<'a> Builder<'a> {
         let m = viewport_transform([x, y, w, h], game.size, &game.scale, cmd.get("camera"));
         let camera3d = viewport_camera3d(cmd)?;
         let view3d = View3d::of(cmd)?;
-        let mut children = Vec::with_capacity(game.view.len() + 2);
+        let (shown, with) = shown::shown_view(&game, cmd, camera3d.as_ref())?;
+        let mut children = Vec::with_capacity(shown.len() + 1);
         children.push(serde_json::json!({"rect": [0, 0, game.size.0, game.size.1], "color": game.background}));
-        children.extend(with_camera3d(&game.view, camera3d.as_ref()));
+        children.extend(shown);
+        self.with = with;
         // Drawn like a `group` with `clip: rect`, except that its 3D projects
         // into the game's own (fitted) canvas, as in a window, and not over
         // the whole rect: the rect only cuts it.
@@ -111,6 +114,8 @@ impl<'a> Builder<'a> {
         let mut b = Builder::new(&mut *self.textures);
         (b.scale, b.layers, b.targets, b.logical, b.batch3d) = (scale, layers, targets, Some(game.size), batch3d);
         (b.scope, b.no_ids, b.linear, b.own_frame) = (scope_prefix(id), true, game.linear, true);
+        // For the host's own commands in it.
+        (b.hosted, b.with) = (self.hosted.clone(), std::mem::take(&mut self.with));
         for c in children {
             if let Err(e) = b.command(c)
                 && problem.is_ok() {

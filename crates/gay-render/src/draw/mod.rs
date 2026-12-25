@@ -52,7 +52,8 @@
 //!   {mesh: "name", pos: [x y z], rot, scale, color, unlit: true, matrix}
 //!     3D, see crates/gay-render/src/mesh.rs. 2D commands before the first 3D command draw
 //!     behind the 3D scene; the ones after it draw on top (a HUD).
-//!   {viewport: id, rect: [x y w h], camera: {x y zoom}, camera3d, input}
+//!   {viewport: id, rect: [x y w h], camera: {x y zoom}, camera3d, input,
+//!    between, hud, light3d, with}   (draw/shown.rs)
 //!     a hosted game's last view (crates/gay/src/host.rs), fitted into the rect.
 //!   {particles: "name", t, seed, x, y, rot, scale, with: {param: v}, path, burst, rate, until}
 //!     the live particles of particles/<name>.yaml, `t` seconds after it
@@ -86,10 +87,11 @@ mod commands;
 mod geom;
 mod pick;
 mod shapes;
+mod shown;
 mod sprites;
 mod textures;
 mod three;
-pub use self::{alpha::*, commands::has_feedback, geom::*, pick::*, sprites::*, textures::*};
+pub use self::{alpha::*, commands::has_feedback, geom::*, pick::*, shown::mix_views, sprites::*, textures::*};
 
 /// How the logical canvas fills the window (`scale` in config).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -1131,6 +1133,9 @@ pub struct Builder<'a> {
     /// Inside a viewport: ids are not recorded (the hosted game's ids are
     /// picked through the viewport, see `pick_view_with`).
     no_ids: bool,
+    /// A viewport's `with` commands, until the hosted view's marked place is
+    /// drawn (draw/shown.rs).
+    with: Vec<Value>,
     /// Drawing a hosted game's view into a frame of its own
     /// (`Builder::hosted_frame`): its posts and its groups `into` images
     /// run there, over its own canvas.

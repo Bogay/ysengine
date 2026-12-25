@@ -28,6 +28,7 @@ impl<'a> Builder<'a> {
             scope: String::new(),
             no_ids: false,
             own_frame: false,
+            with: Vec::new(),
             linear: false,
             blend: Blend::Alpha,
             lights: Vec::new(),
