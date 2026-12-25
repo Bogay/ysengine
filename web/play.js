@@ -2,6 +2,7 @@
 // it as index.html next to the game; from the repo it is web/play.html#<game>.
 import { openYs } from './ys.js';
 import { Game, attachInput } from './engine.js';
+import { CoreGame } from './core-game.js';
 import { makeRenderer, showNoRenderer } from './gpu.js';
 import { loadEngine } from './wasm.js';
 import { setLogin, setMeta } from './net.js';
@@ -90,11 +91,11 @@ try {
 const { renderer, canvas, note } = made;
 console.log(`[gay-engine] drawing with ${note}`);
 
-// ?core=1: the game runs on the game core in the wasm module (web/core-game.js),
-// not on engine.js's own game flow.
-const onCore = new URLSearchParams(location.search).get('core') === '1';
-const GameClass = onCore ? (await import('./core-game.js')).CoreGame : Game;
-if (onCore) console.log('[gay-engine] running on the game core (?core=1)');
+// The game runs on the desktop's game core in the wasm module (web/core-game.js).
+// ?core=0: on engine.js's own game flow, which it replaced.
+const onCore = new URLSearchParams(location.search).get('core') !== '0';
+const GameClass = onCore ? CoreGame : Game;
+if (!onCore) console.log("[gay-engine] running on engine.js's own game flow (?core=0)");
 
 // ?param.NAME=VALUE: the game's start parameters, env.params (the desktop's --param NAME=VALUE).
 const given = [...new URLSearchParams(location.search)].filter(([k]) => k.startsWith('param.')).map(([k, v]) => [k.slice(6), v]);

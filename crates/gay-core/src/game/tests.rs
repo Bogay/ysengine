@@ -60,8 +60,11 @@ fn plugins_that_reuse_a_name_are_warned_about_or_stopped() {
     assert!(w[1].contains("defines view, the game's own hook"), "{}", w[1]);
     let e = e.unwrap_or_default();
     assert!(e.contains("plugins/zap/05-zap.ys and plugins/trail/05-trail.ys both define trail-push") && e.contains("(trail/..., zap/...)"), "{e}");
-    // The real prelude reads.
+    // The real prelude's names, as the compiler finds them.
     assert!(prelude_defs().contains("clamp"));
+    let compiled = gay_ys_host::inspect_defs(&format!("!ys-0\n{PRELUDE}=>: nil\n")).unwrap().defs;
+    let odd: Vec<&String> = compiled.symmetric_difference(prelude_defs()).collect();
+    assert!(odd.is_empty(), "{odd:?}");
 }
 
 #[test]

@@ -8,7 +8,8 @@
 //   - init's meshes come out before the first update (takeInitMeshes);
 //   - a clock that is not a number or without end changes nothing;
 //   - online play's calls: env.net, frames (snap, load, advance, render), hashes,
-//     and a save that waits for its tick to settle.
+//     and a save that waits for its tick to settle;
+//   - a game package's progress, and `requires:` of what the page lacks.
 // Skipped when web/engine/pkg is not built (scripts/build-web.sh).
 import { existsSync, readFileSync } from 'node:fs';
 import { skip } from './test-skip.mjs';
@@ -136,6 +137,45 @@ defn view(state):
   g.setOnline(undefined, undefined, JSON.stringify({ main: { n: 9 } }));
   g.restart(1);
   check('offline again, init sees its slots and no env.net', st().me == null && st().slots === 1, g.state());
+  g.free();
+}
+{
+  // A game package on its way: the page says how much has come.
+  const g = open(`!ys-0
+defn config():
+  =>: hash-map("title" "t" "http" vector("example.com"))
+defn init(env):
+  =>: fx(hash-map("p" nil) hash-map("http" "get" "id" "farm" "url" "https://example.com/farm.gay" "as" "pack" "name" "farm" "game" true))
+defn update(state in):
+  =>: assoc(state "p" get-in(in vector("http-progress" "farm")))
+defn view(state):
+  =>: vector(hash-map("text" "x" "at" vector(0 0)))
+`);
+  g.setLive(true);
+  update(g);
+  const [[n]] = JSON.parse(g.takeHttp());
+  g.httpProgress(n, 300, 1000);
+  update(g);
+  const p = JSON.parse(g.state()).p;
+  check('a game package\'s progress is in http-progress', p?.got === 300 && p?.size === 1000, `${g.error()} ${g.state()}`);
+  g.httpDone(n, JSON.stringify({ ok: false, status: 404 }));
+  update(g);
+  check('and gone once it is answered', JSON.parse(g.state()).p == null, g.state());
+  g.free();
+}
+{
+  // What the page says it lacks stops a game that requires it.
+  m.WebGame.setMissing(JSON.stringify({ webgpu: 'drawing with WebGL2' }));
+  const g = open(`!ys-0
+defn config():
+  =>: hash-map("title" "t" "requires" vector("webgpu"))
+defn init(env):
+  =>: hash-map()
+defn update(state in): state
+defn view(state): vector()
+`);
+  check('requires: what the page lacks is an error', /webgpu/.test(g.error() ?? '') && /WebGL2/.test(g.error()), String(g.error()));
+  m.WebGame.setMissing('{}');
   g.free();
 }
 console.log(failed ? `${failed} failed` : 'the game core stands on its own');

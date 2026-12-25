@@ -156,6 +156,7 @@ impl Game {
             init_games: Vec::new(),
             init_volume: Vec::new(),
             init_wake: Vec::new(),
+            init_page: Vec::new(),
             starts: 0,
             locale_choice: None,
             lang_set: false,
@@ -356,6 +357,7 @@ impl Game {
                 if self.error.is_none()
                     && let Err(e) = crate::capabilities::check_requires(
                         v.get("requires"),
+                        &*self.platform,
                         &self.plugins,
                         &builtin_names(),
                         &gay_ys_host::plugins::names(),
@@ -366,7 +368,7 @@ impl Game {
                 // And what the plugins it loads require.
                 let needs = crate::plugin_manifest::capabilities_of(&manifests, &self.plugins, crate::capabilities::ALL);
                 if self.error.is_none()
-                    && let Err(e) = crate::capabilities::check_plugin_needs(&needs)
+                    && let Err(e) = crate::capabilities::check_plugin_needs(&needs, &*self.platform)
                 {
                     self.error = Some(format!("config(): {e}"));
                 }

@@ -94,8 +94,10 @@ const game = m.WebGame.open(files, 1, '');
 const fx = JSON.parse(game.update(JSON.stringify({ dt: 1 / 60 })));
 ```
 
-`play.html?core=1` runs the game on it (`web/core-game.js`, a `Game` whose load, start, update
-and state go to `WebGame`). The input, the drawing, the sounds and the save slots' storage are
+`play.html` runs the game on it (`web/core-game.js`, a `Game` whose load, start, update
+and state go to `WebGame`). `play.html?core=0` runs it on `engine.js`'s own flow, the way back until
+that flow is deleted, one release after the core became the page's default. The studio
+(`edit.html`), the sketch and a sandboxed frame still run on `engine.js`'s flow. The input, the drawing, the sounds and the save slots' storage are
 still `engine.js`'s code. `web/parity.test.mjs` plays the recordings on `WebGame`, and
 `web/core.e2e.mjs` compares the two pages in a browser: the same state and the same frame after
 the same events.
@@ -159,9 +161,15 @@ A pack that comes over `http` (`"as" "pack"`) is checked and kept by the page, w
 engine.js has for it: the core hands the request over like any other, and the page's answer goes
 back whole. An asset pack is mounted for the renderer (`loadPack`), a game package is kept for
 `host-open-pack` (`web/game-packs.js`), one kept already answers with no download, and a
-`pack-forget` effect reaches the page's keeper. A download's progress is not reported to the
-game in this mode. The page's `?server.NAME=URL` go to the core once (`WebGame.setServers`), as
+`pack-forget` effect reaches the page's keeper. While a game package comes the page says how much
+has (`httpProgress`), for `input.http-progress`. The page's `?server.NAME=URL` go to the core once (`WebGame.setServers`), as
 the desktop's `--server NAME=URL` do.
+
+Videos, notifications and plugin sources are the page's to carry out as well: the core hands their
+effects back (`Platform::page`), init's with `initPage`, and what they answer goes in with the
+input, by the code `engine.js` has for them. `setMissing` tells the core what a config's
+`requires:` can name and this page lacks. An update that no frame shows runs without `view`
+(`update(input, false)`); `freshView` draws the state when something needs the view after all.
 
 Online play runs on the core too. The connection, the lobby and the bookkeeping of lockstep and
 rollback stay engine.js's and `web/net.js`'s for now (`goOnline`, `netTick`, `rollbackStep`); what
@@ -177,7 +185,7 @@ on both pages; the desktop sends the ones of the player they name.
 
 Physics runs inside the core (it holds `gay-physics`), so the module links Rapier: 9.0 MB
 gzipped with `WebGame`, 6.6 MB before. The separate `web/physics` module (1.15 MB gzipped) and
-the YS runtime's own exports stay until the pages move over.
+the YS runtime's own exports stay for the pages that run on `engine.js`'s flow.
 
 ## Tests
 

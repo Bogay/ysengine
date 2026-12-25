@@ -89,7 +89,12 @@ using it load.
   the per-tick calls (`engine-start`, `engine-tick`, from `crates/gay-core/src/driver.ys`) use. The state
   stays in the runtime between ticks, so only the input goes in and only the view and
   effects come out. `game.getState()` fetches the state.
-- `engine.js` follows `crates/gay-core/src/game/`: it loads `src/prelude.ys` (`serve.py` joins
+- `play.html` runs a game on the desktop's own `Game` (`crates/gay-core/src/game/`, exported as
+  `WebGame`): `core-game.js` hands it the game's files and each update's input, and `engine.js`
+  does the drawing, the sound, the input and the storage around it. `?core=0` goes back to
+  `engine.js`'s own flow, which the studio, the sketch and sandboxed frames still use
+  ([ENGINE.md](ENGINE.md)).
+- `engine.js`'s own flow follows `crates/gay-core/src/game/`: it loads `src/prelude.ys` (`serve.py` joins
   `crates/gay-core/prelude/*.ys` into it) + `main.ys` + `crates/gay-core/src/driver.ys` into the runtime, then drives
   `init`, `update` and `view`. A tick that runs past 5 s stops with an error instead of
   freezing the tab. The rules it shares with the desktop come from `src/` in
@@ -167,8 +172,9 @@ so the page draws at the game's size there and lets the browser scale it up.
 ## Physics
 
 `web/physics` builds the engine's physics (`crates/gay-physics`, Rapier 2D and 3D) for
-`wasm32-unknown-unknown` with the same wasm-bindgen as the renderer. `engine.js`
-loads it the first time a game returns a `physics` effect, steps it before each
+`wasm32-unknown-unknown` with the same wasm-bindgen as the renderer. The game core on
+`play.html` has the same code inside; `engine.js`'s own flow
+loads this module the first time a game returns a `physics` effect, steps it before each
 update and applies the effects after, as `crates/gay-core/src/game/` does. Rapier runs with
 enhanced-determinism, so a game gives the same bodies in the browser as on the
 desktop: `examples/games/tumble` ends 120 ticks bit for bit equal to `gay shot`.

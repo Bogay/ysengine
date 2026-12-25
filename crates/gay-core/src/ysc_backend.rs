@@ -13,6 +13,7 @@ use std::cell::RefCell;
 /// (`gay_ys::eval::STACK_BUDGET`) is sized for at least 8 MB, which the main
 /// thread has but test and helper threads don't, so every call runs on a
 /// stack of its own this big (only touched pages cost memory).
+#[cfg(not(target_arch = "wasm32"))]
 const STACK: usize = 32 << 20;
 
 /// After a run of game code: say what its `say`, `out` and `println` wrote
@@ -208,8 +209,13 @@ impl Ysc {
     }
 }
 
-/// Run `f` on a stack of [`STACK`] bytes.
+/// Run `f` on a stack of [`STACK`] bytes. In the browser it runs where it is:
+/// the module's own stack is big enough for YS (scripts/build-web.sh), and a
+/// second one would stay in the page's memory for good.
 pub fn on_big_stack<R>(f: impl FnOnce() -> R) -> R {
+    #[cfg(target_arch = "wasm32")]
+    return f();
+    #[cfg(not(target_arch = "wasm32"))]
     stacker::grow(STACK, f)
 }
 

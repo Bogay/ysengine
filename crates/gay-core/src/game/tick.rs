@@ -124,6 +124,7 @@ impl Game {
                 let fx = self.apply_saves(fx);
                 let fx = self.apply_locale(fx);
                 self.apply_physics(&fx);
+                self.init_page = if self.platform.page() { fx.iter().filter(|e| crate::plugin_sources::is_effect(e) || crate::videos::is_effect(e) || crate::notify::is_effect(e)).cloned().collect() } else { Vec::new() };
                 self.init_volume = fx.iter().filter(|e| crate::audio_rules::is_volume_effect(e) || crate::audio_rules::is_bus_effect(e) || crate::audio_rules::is_listener_effect(e) || e.get("content-scale").is_some() || e.get("font-fallback").is_some() || e.get("mesh-make").is_some() || e.get("mesh-free").is_some() || e.get("sound-make").is_some()).cloned().collect();
                 self.init_wake = fx.iter().filter(|e| e.get("update-again").is_some() || e.get("wake-in").is_some()).cloned().collect();
                 self.init_games = fx.into_iter().filter(|e| e.get("game").is_some()).collect();
@@ -212,6 +213,13 @@ impl Game {
 
     /// Run one update. Returns the effects the game asked for.
     pub fn update(&mut self, input: &Value) -> Vec<Value> {
+        self.update_shown(input, true)
+    }
+
+    /// [`Game::update`]; with `shown` false no frame will show this tick, so
+    /// view doesn't run and `view` stays the last one made (`render` makes it).
+    /// A tick kept for time travel has its view anyway.
+    pub fn update_shown(&mut self, input: &Value, shown: bool) -> Vec<Value> {
         if self.error.is_some() || self.debug_paused() {
             return Vec::new();
         }
@@ -221,7 +229,10 @@ impl Game {
             Value::Object(o) => YscValue::map(from_json_object_interned(o, &mut self.ysc_keys)),
             other => from_json_interned(other, &mut self.ysc_keys),
         };
-        self.update_ysc(ysc_input, dt)
+        if shown || self.history > 0 {
+            return self.update_ysc(ysc_input, dt);
+        }
+        self.update_step(ysc_input, dt, "engine-advance")
     }
 
     /// Make a step's call on this game's runtime.
@@ -232,7 +243,12 @@ impl Game {
         }
     }
 
-    pub(super) fn update_ysc(&mut self, mut input: YscValue, dt: f64) -> Vec<Value> {
+    pub(super) fn update_ysc(&mut self, input: YscValue, dt: f64) -> Vec<Value> {
+        self.update_step(input, dt, "engine-tick")
+    }
+
+    /// One update by the driver's `step`: `engine-tick`, or `engine-advance`, which makes no view.
+    fn update_step(&mut self, mut input: YscValue, dt: f64, step: &str) -> Vec<Value> {
         let keep = (self.history > 0).then_some(self.next_keep);
         if let Some(report) = self.physics.tick(dt)
             && let YscValue::Map(m) = &mut input
@@ -261,7 +277,7 @@ impl Game {
                     forget,
                 ],
             ),
-            None => ("engine-tick", vec![input]),
+            None => (step, vec![input]),
         };
         self.picks.clear();
         self.fs_requests.clear();
@@ -273,7 +289,11 @@ impl Game {
         let r = self.ys.ysc().call_values(name, &args);
         self.ys_time = self.platform.now().saturating_sub(started);
         self.trace_tick(traced, "tick");
+        let last = (step == "engine-advance").then(|| self.view.clone());
         let res = self.take_step_ysc(r, "update");
+        if let Some(view) = last {
+            self.view = view;
+        }
         self.finish_update(res, keep, dt)
     }
 
