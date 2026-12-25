@@ -884,3 +884,23 @@ fn did_web_allows_only_get_and_local_ip_covers_reserved_ranges() {
     assert!(!is_explicit_local(&allow(&[DID_WEB]), &url::Url::parse(url).unwrap()));
     assert!(!is_explicit_local(&allow(&["api.example.com"]), &url::Url::parse("https://api.example.com/x").unwrap()));
 }
+
+#[test]
+fn a_path_reads_a_file_beside_the_page() {
+    let page = Some("https://games.example.org/fair/");
+    let get = |u: &str, page: Option<&str>| check_beside(&json!({"http": "get", "id": "a", "url": u}), &[], page);
+    let why = |r: Result<Request, Value>| r.unwrap_err()["error"].as_str().unwrap().to_string();
+    // Below the page's folder, with no host listed in config.
+    assert_eq!(get("booths/forest.gay", page).unwrap().url, "https://games.example.org/fair/booths/forest.gay");
+    assert_eq!(get("data.json?v=2", page).unwrap().url, "https://games.example.org/fair/data.json?v=2");
+    // Nowhere else: up, the site's root, another host, another scheme.
+    for u in ["../other/x.gay", "booths/../../x.gay", "/x.gay", "//evil.example/x.gay", "a\\..\\b", "", "%2e%2e/x.gay", "a/.%2E/%2e%2e/x.gay", "\t//evil.example/x.gay", ".\n./x.gay"] {
+        assert!(why(get(u, page)).contains("bad url") || why(get(u, page)).contains("needs"), "{u}: {}", why(get(u, page)));
+    }
+    assert!(why(get("https://evil.example/x.gay", page)).contains("requests are off"));
+    // Only read.
+    let post = check_beside(&json!({"http": "post", "url": "scores", "body": {}}), &[], page);
+    assert!(why(post).contains("only read"));
+    // Off the browser, and for a sandboxed game, there is no page.
+    assert!(why(get("booths/forest.gay", None)).contains("only a game in the browser"));
+}

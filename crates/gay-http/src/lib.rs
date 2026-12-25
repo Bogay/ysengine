@@ -682,6 +682,47 @@ pub fn check_server(e: &Value, allow: &[String]) -> Result<Request, Value> {
     check_methods(e, allow, Method::SERVER)
 }
 
+/// A request for a file beside the game's own page: an `http` effect whose
+/// `url` is a path (`"booths/forest.gay"`), with `page`, the address of the
+/// folder the page is in (None off the browser, and for a sandboxed game).
+/// Answers the effect with the whole address and the host to allow for it,
+/// None for any other effect, or the answer that refuses it: only a `get`,
+/// only below the page's folder.
+pub fn beside_page(e: &Value, page: Option<&str>) -> Result<Option<(Value, String)>, Value> {
+    let Some(raw) = e.get("url").and_then(Value::as_str) else { return Ok(None) };
+    if !matches!(url::Url::parse(raw), Err(url::ParseError::RelativeUrlWithoutBase)) {
+        return Ok(None);
+    }
+    let Some(page) = page else {
+        return Err(failed(format!("bad url {raw:?}: a path names a file beside the game's page, which only a game in the browser has (and not a sandboxed one); give an http or https address")));
+    };
+    if !e.get("http").and_then(Value::as_str).is_some_and(|m| m.eq_ignore_ascii_case("get")) {
+        return Err(failed(format!("a file beside the page is only read: use get for {raw:?}")));
+    }
+    let path = raw.split(['?', '#']).next().unwrap_or("");
+    if path.is_empty() || path.starts_with('/') || path.contains('\\') || path.split('/').any(|part| part == "..") {
+        return Err(failed(format!("bad url {raw:?}: a file beside the page is a path below the page's folder (no leading /, no ..)")));
+    }
+    let base = url::Url::parse(page).map_err(|err| failed(format!("the page's address {page:?}: {err}")))?;
+    let url = base.join(raw).map_err(|err| failed(format!("bad url {raw:?}: {err}")))?;
+    if !base.path().ends_with('/') || base.query().is_some() || base.fragment().is_some() || !url.as_str().starts_with(base.as_str()) {
+        return Err(failed(format!("bad url {raw:?}: a file beside the page is a path below the page's folder")));
+    }
+    let host = url.host_str().unwrap_or("");
+    let at = url.port().map(|p| format!("{host}:{p}")).unwrap_or_else(|| host.to_string());
+    let mut e = e.clone();
+    e["url"] = Value::String(url.into());
+    Ok(Some((e, at)))
+}
+
+/// [`check`], with a path as `url` read as a file beside the page ([`beside_page`]).
+pub fn check_beside(e: &Value, allow: &[String], page: Option<&str>) -> Result<Request, Value> {
+    match beside_page(e, page)? {
+        Some((e, host)) => check(&e, &[allow, &[host]].concat()),
+        None => check(e, allow),
+    }
+}
+
 fn check_methods(e: &Value, allow: &[String], methods: &[Method]) -> Result<Request, Value> {
     let id = request_id(e);
     let asked = e.get("http").and_then(Value::as_str).unwrap_or("").to_ascii_lowercase();

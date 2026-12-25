@@ -32,7 +32,7 @@
 // Not on the core yet, so not in this mode: online play.
 import { Game, fontList, serverOverrides } from './engine.js';
 import { hostMeshEffect } from './host-meshes.js';
-import { send } from './http.js';
+import { pageFolder, send } from './http.js';
 import { netEnv } from './net.js';
 import { loadEngine } from './wasm.js';
 import { feedCanvases } from './gpu.js';
@@ -207,6 +207,7 @@ export class CoreGame extends Game {
         return false;
       }
       this.core.setLive(!this.headless);
+      if (!this.headless) this.core.setPage(pageFolder());
       if (this.timeLimit) this.core.setTimeLimit(this.timeLimit);
     }
     this.notes();

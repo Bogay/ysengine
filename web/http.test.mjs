@@ -5,7 +5,7 @@
 // skipped when web/engine/pkg is not built (scripts/build-web.sh).
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
-import { send, Http, uploadBody } from './http.js';
+import { pageFolder, send, Http, uploadBody } from './http.js';
 import { skip } from './test-skip.mjs';
 
 let failed = 0;
@@ -47,6 +47,13 @@ await m.default({ module_or_path: await readFile(new URL('gay_engine_web_bg.wasm
 
 // The module's side, as the page sees it.
 const checked = (e, hosts) => JSON.parse(m.httpCheck(JSON.stringify(e), JSON.stringify(hosts)));
+// Where a path as the url reads its file: the document's base; one without an http address has no such folder.
+const folderAt = (baseURI) => {
+  globalThis.document = { baseURI };
+  try { return pageFolder() ?? null; } finally { delete globalThis.document; }
+};
+check('the page\'s folder', [pageFolder() ?? null, ...['https://h.dev/fair/play.html?server.x=/a/b#pong', 'about:srcdoc', 'blob:https://h.dev/1-2', 'file:///home/a/play.html'].map(folderAt)],
+  [null, 'https://h.dev/fair/', null, null, null]);
 check('post request', checked({ http: 'POST', id: 'send', url: 'https://h.dev/s', body: { score: 3, name: 'ann' }, headers: { Authorization: 'Bearer x' }, timeout: 2 }, ['h.dev']),
   { request: { body: '{"name":"ann","score":3}', form: false, headers: [['Authorization', 'Bearer x']], id: 'send', image: null, method: 'POST', pack: null, secrets: [], timeout: 2, upload: null, url: 'https://h.dev/s' } });
 // A "form" post (#682): urlencoded fields, sent with that content type.

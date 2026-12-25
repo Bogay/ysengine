@@ -721,6 +721,13 @@ impl WebGame {
         Value::Array(std::mem::take(&mut self.game.fs_requests)).to_string()
     }
 
+    /// The folder the page is in (`https://games.example.org/fair/`): an
+    /// `http` request whose `url` is a path reads a file there.
+    #[wasm_bindgen(js_name = setPage)]
+    pub fn set_page(&mut self, page: Option<String>) {
+        self.game.http.page = page;
+    }
+
     /// Whether the game's `http` requests go out (a page someone plays). Off,
     /// as a game opens, they are checked and dropped and the inputs bring
     /// their answers: a replay or a test (`gay shot --input`).
