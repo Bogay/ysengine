@@ -1,6 +1,6 @@
 // node web/sketch.e2e.mjs: the sketch (web/sketch.html, examples/sketch/main.ys). It
 // starts web/serve.py on a free port and checks, in Playwright's Chromium (run
-// with NODE_PATH=$(npm root -g)), that:
+// with NODE_PATH=$(npm root -g); `old` runs it on ?core=0), that:
 //   - the page opens the starter game beside its code, playing;
 //   - typing with Live on loads the change into the running game (host-eval),
 //     and F5 starts it afresh;
@@ -22,6 +22,8 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const root = fileURLToPath(new URL('..', import.meta.url));
 
+// `old`: the page on engine.js's own game flow (?core=0).
+const CORE = process.argv.includes('old') ? '?core=0' : '';
 const freePort = () => new Promise((ok) => {
   const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); });
 });
@@ -48,7 +50,7 @@ try {
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
   // A key of the sketch's state.
-  const get = (pg, k) => pg.evaluate(async (key) => (await window.game.ys.eval(`!ys-0\n=>: get(engine-get-state() "${key}")\n`)).data, k);
+  const get = (pg, k) => pg.evaluate(async (key) => (await window.game.getState())?.[key], k);
   // Until the page's game has run n more ticks.
   const ticks = async (pg, n) => {
     const t = (await pg.evaluate(() => window.game.tick)) + n;
@@ -59,7 +61,7 @@ try {
     await pg.waitForTimeout(1500);
   };
 
-  await p.goto(`${base}sketch.html`);
+  await p.goto(`${base}sketch.html${CORE}`);
   await ready(p);
   check('the starter game opens', /defn view/.test(await get(p, 'code')));
   const playing = await p.evaluate(() => window.game.hosts.status().play?.status);
@@ -114,7 +116,7 @@ try {
   const d = await ctx.newPage();
   d.on('pageerror', (e) => errors.push(e.message));
   d.on('console', (m) => { if (/error|fail/i.test(m.text()) && !/404|GL Driver/.test(m.text())) console.log(`  [page] ${m.text().slice(0, 200)}`); });
-  await d.goto(`${base}sketch.html#code=${link}`);
+  await d.goto(`${base}sketch.html${CORE}#code=${link}`);
   await ready(d);
   const reddish = () => d.evaluate(async () => {
     window.game.renderer.capture();
@@ -179,7 +181,7 @@ try {
   check('Save says where it went', /^saved data\/sfx\.yaml/.test(await get(d, 'note')), await get(d, 'note'));
   const yaml = await d.evaluate(() => window.game.folder.project.overlay()['play/data/sfx.yaml'] ?? '');
   check('the effects are kept as numbers', /^coin1:\n\s+arp: /m.test(yaml), yaml.slice(0, 200));
-  const heard = await d.evaluate(async () => (await window.game.hosts.games.get('play').game.ys.eval('!ys-0\n=>: get(engine-get-state() "sfx")\n')).data);
+  const heard = await d.evaluate(async () => (await window.game.hosts.games.get('play').game.getState()).sfx);
   check('and the game finds them in env.data', JSON.stringify(heard) === '["coin1"]', JSON.stringify(heard));
   check('no uncaught page errors', errors.length === 0, errors.join('; '));
 } finally {

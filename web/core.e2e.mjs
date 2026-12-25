@@ -269,7 +269,7 @@ defn view(state):
       await g.profileRequest({ on: true });
       await step(10);
       const pr = await g.profileRequest({ take: true, report: true });
-      out.rows = (pr.rows ?? []).filter((r) => r.file === 'main.ys').map((r) => [r.name, r.calls, r.file, r.line]);
+      out.rows = (pr.rows ?? []).filter((r) => r.file === 'main.ys').map((r) => [r.name, r.calls, r.file, r.line]).sort((a, b) => a[3] - b[3]);   // the profiler's order is by time
       out.report = { keys: Object.keys(pr.report ?? {}).sort(), ticks: pr.report?.ticks, functions: (pr.report?.functions ?? []).length > 0, frames: !!pr.frames, memory: Object.keys(pr.memory ?? {}).sort(), folded: (pr.folded ?? '').includes('bump') };
       await g.profileRequest({ on: false });
       await step(3);
@@ -294,7 +294,7 @@ defn view(state):
   };
   const devCore = await probed(`play.html?renderer=${RENDERER}&offscreen#pong`);
   const devPage = await probed(`play.html?core=0&renderer=${RENDERER}&offscreen#pong`);
-  check('the profiler on the core counts the game\'s functions in its files', JSON.stringify(devCore.rows) === '[["update",10,"main.ys",9],["bump",10,"main.ys",6],["view",10,"main.ys",12]]' && devCore.report?.ticks === 10 && devCore.report?.folded, JSON.stringify(devCore.rows) + JSON.stringify(devCore.report));
+  check('the profiler on the core counts the game\'s functions in its files', JSON.stringify(devCore.rows) === '[["bump",10,"main.ys",6],["update",10,"main.ys",9],["view",10,"main.ys",12]]' && devCore.report?.ticks === 10 && devCore.report?.folded, JSON.stringify(devCore.rows) + JSON.stringify(devCore.report));
   check('the profiler on the core counts nothing once it is off', devCore.offRows === 0, JSON.stringify(devCore.offRows));
   check('the debugger on the core stops at a breakpoint with its locals', devCore.paused === true && devCore.stop?.file === 'main.ys' && devCore.stop?.line === 7 && devCore.stop?.func === 'bump' && devCore.value?.value === 13, JSON.stringify([devCore.paused, devCore.stop, devCore.value]));
   check('the debugger on the core holds the game while it is stopped: two more updates do nothing', devCore.held?.tick === 14 && devCore.held?.n === 14, JSON.stringify(devCore.held));

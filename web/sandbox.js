@@ -18,7 +18,8 @@
 //   {op: 'open', url}                   the `open` effect, when allowed
 //   {op: 'notify', effect}              a checked `notify` effect, when allowed
 
-import { Game, openUrl } from './engine.js';
+import { CoreGame } from './core-game.js';
+import { openUrl } from './engine.js';
 import { MemoryFolder } from './fs.js';
 import { checkNotify } from './notify.js';
 import { loadedEngine } from './wasm.js';
@@ -105,9 +106,11 @@ export class Box {
   }
 }
 
-/** A Game that keeps to its Box. */
-export class SandboxedGame extends Game {
-  /** @param {ConstructorParameters<typeof Game>[0]} opts @param {Box} box */
+/** A game that keeps to its Box. The core refuses what isn't allowed
+ *  (`WebGame.sandbox`, web/frame.js): http hosts, sources and pictures. What
+ *  the page carries out itself is checked here. */
+export class SandboxedGame extends CoreGame {
+  /** @param {ConstructorParameters<typeof CoreGame>[0]} opts @param {Box} box */
   constructor(opts, box) {
     super(opts);
     this.box = box;
@@ -121,15 +124,7 @@ export class SandboxedGame extends Game {
 
   saves() { return structuredClone(this.box.saves); }
 
-  save(fx) {
-    let key, slot;
-    try {
-      ({ key, slot } = JSON.parse(loadedEngine().saveTarget(JSON.stringify(fx))));
-    } catch (e) {
-      this.log(e.message);
-      return;
-    }
-    const data = fx[key] ?? null;
+  keepSlot(slot, data) {
     if (data == null) delete this.box.saves[slot];
     else this.box.saves[slot] = structuredClone(data);
     this.box.post({ op: 'save', slot, data });
@@ -146,23 +141,15 @@ export class SandboxedGame extends Game {
     return folder;
   }
 
-  httpEffect(fx) {
-    if (this.net) { this.log('[http] requests are off in online games: 1 dropped'); return; }
-    const a = this.allowed();
-    this.http.publicOnly = a['public-only'];
-    this.http.request(fx, a.hosts, (m) => this.log(m), () => (a.secrets ? this.box.secrets.all() : {}));
-  }
-
   /** Sources reach the system: a sandboxed game has none. */
   sourceEffect() {
     this.log('[source] sources are off in a sandboxed game: 1 dropped');
   }
 
-  secrets() { return this.box.secrets; }
-
-  secretEffect(fx) {
-    if (!this.allowed().secrets) { this.log('[secret] not kept: a sandboxed game, without "secrets" allowed'); return; }
-    super.secretEffect(fx);
+  /** The launcher's secrets, or none at all without "secrets" allowed. */
+  secrets() {
+    if (this.allowed().secrets) return this.box.secrets;
+    return { all: async () => ({}), set: async () => 'not kept: a sandboxed game, without "secrets" allowed' };
   }
 
   notifyEffect(fx) {

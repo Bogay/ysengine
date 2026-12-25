@@ -88,6 +88,7 @@ struct Page {
     now: Rc<Cell<Duration>>,
     saved: Saved,
     http: Outbox,
+    env: Map<String, Value>,
 }
 
 /// The `http` requests the core sent and the page has not answered: what
@@ -241,6 +242,10 @@ impl Platform for Page {
         true
     }
 
+    fn env(&self) -> Map<String, Value> {
+        self.env.clone()
+    }
+
     fn missing(&self, name: &str) -> Option<String> {
         MISSING.with_borrow(|m| m.get(name).cloned())
     }
@@ -294,8 +299,9 @@ impl WebGame {
     /// A game whose code fails to load still opens: [`WebGame::error`] says why.
     /// `overrides` (JSON text, or none) is what a host gave in place of the
     /// game's scene files: `{"scenes": {...}, "prefabs": {...}}`. `params` (JSON text, or none) is
-    /// `env.params`, as [`start_params`](crate::rules::start_params) gives it.
-    pub fn open(files: WebFiles, seed: f64, saves: &str, overrides: Option<String>, params: Option<String>) -> Result<WebGame, JsError> {
+    /// `env.params`, as [`start_params`](crate::rules::start_params) gives it. `env` (JSON text, or none) is a
+    /// map of more env keys from the page (`edit`, `sketch`).
+    pub fn open(files: WebFiles, seed: f64, saves: &str, overrides: Option<String>, params: Option<String>, env: Option<String>) -> Result<WebGame, JsError> {
         let overrides = match overrides.as_deref() {
             None | Some("") => Value::Null,
             Some(o) => parse("overrides", o)?,
@@ -307,6 +313,13 @@ impl WebGame {
                 _ => return Err(JsError::new("saves must be a map of slot to data")),
             },
         };
+        let env = match env.as_deref() {
+            None | Some("") => Map::new(),
+            Some(e) => match parse("env", e)? {
+                Value::Object(o) => o,
+                _ => return Err(JsError::new("env must be a map")),
+            },
+        };
         // The core's runtime stops an endless loop and a runaway allocation,
         // as the page's own runtimes do.
         crate::runtime::page_limits();
@@ -316,7 +329,7 @@ impl WebGame {
         let saved = Saved::default();
         let http = Outbox::default();
         let files: Disked = Rc::new(RefCell::new(files.files.into_iter().map(|(k, v)| (k, (v, 0))).collect()));
-        let page = Page { files: files.clone(), now: now.clone(), saved: saved.clone(), http: http.clone() };
+        let page = Page { files: files.clone(), now: now.clone(), saved: saved.clone(), http: http.clone(), env };
         gay_core::game::set_start_params(gay_core::game::params::from_head(&serde_json::json!({ "params": parse("params", params.as_deref().unwrap_or("null"))? })));
         let game = Game::open_on(Box::new(page), Path::new(ROOT), seed as u64, Saves::memory(slots), Value::Null, overrides)
             .map_err(|e| JsError::new(&format!("{e:#}")))?;
@@ -341,6 +354,20 @@ impl WebGame {
         let all = serde_json::from_str(missing).map_err(|e| JsError::new(&format!("missing: {e}")))?;
         MISSING.set(all);
         Ok(())
+    }
+
+    /// Keep every game of this module to what `allow` lists (JSON text, as an
+    /// `"allow"`: words, `"all"` or null), as `gay run --sandboxed --allow` does.
+    /// Call it once, before the first game opens (web/frame.js). A list that
+    /// names something else allows nothing; the answer says what is wrong with it.
+    #[wasm_bindgen(js_name = sandbox)]
+    pub fn sandbox(allow: &str) -> Result<Option<String>, JsError> {
+        let (allow, wrong) = match gay_core::sandbox::Allow::from_effect(Some(&parse("allow", allow)?)) {
+            Ok(a) => (a, None),
+            Err(e) => (gay_core::sandbox::Allow::default(), Some(e)),
+        };
+        gay_core::sandbox::set(allow);
+        Ok(wrong)
     }
 
     /// The page's clock, in milliseconds (`performance.now()`), for what the

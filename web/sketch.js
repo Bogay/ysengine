@@ -4,6 +4,7 @@
 // #code=<the code, deflate-raw, base64url>. A link with one opens that code.
 import { openYs } from './ys.js';
 import { Game, attachInput } from './engine.js';
+import { CoreGame } from './core-game.js';
 import { makeRenderer, showNoRenderer } from './gpu.js';
 import { Project, IdbStore, MemoryStore } from './project.js';
 import { ProjectFolder } from './project-folder.js';
@@ -63,7 +64,8 @@ if (project.storeProblem) {
   project = await new Project('sketch-page', sketchUrl, new MemoryStore(), undefined, { siteless: true }).open();
 }
 
-const game = new Game({
+// ?core=0: on engine.js's own game flow, as on play.html.
+const game = new (params.get('core') === '0' ? Game : CoreGame)({
   ys, canvas, name: 'sketch', renderer,
   gameUrl: sketchUrl, srcUrl: new URL('src/', root),
   folder: new ProjectFolder(project),

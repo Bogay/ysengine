@@ -67,6 +67,9 @@ impl Game {
             // A hosted game under the scene editor: the scene file it has open.
             env["edit"] = e.clone();
         }
+        if self.net.is_null() {
+            env.as_object_mut().into_iter().for_each(|o| o.extend(self.platform.env()));
+        }
         env
     }
 

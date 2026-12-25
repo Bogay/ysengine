@@ -97,7 +97,9 @@ const fx = JSON.parse(game.update(JSON.stringify({ dt: 1 / 60 })));
 `play.html` runs the game on it (`web/core-game.js`, a `Game` whose load, start, update
 and state go to `WebGame`). `play.html?core=0` runs it on `engine.js`'s own flow, the way back until
 that flow is deleted, one release after the core became the page's default. The studio
-(`edit.html`), the sketch and a sandboxed frame still run on `engine.js`'s flow. The input, the drawing, the sounds and the save slots' storage are
+(`edit.html`) and the sketch are the same. A sandboxed frame (`frame.html`) has no way back: its game runs
+on the core, which holds the allow list itself (`WebGame.sandbox`, `crates/gay-core/src/sandbox.rs`), set
+before the game loads. The input, the drawing, the sounds and the save slots' storage are
 still `engine.js`'s code. `web/parity.test.mjs` plays the recordings on `WebGame`, and
 `web/core.e2e.mjs` compares the two pages in a browser: the same state and the same frame after
 the same events.

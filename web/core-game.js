@@ -58,10 +58,11 @@ export function coreReads(path) {
  *  the page's `effect` must not see them. */
 const NOT_THE_PAGES = ['physics', 'locale', 'pick', 'fs', 'load', 'http', 'secret'];
 
-/** The debugger's part of a YS runtime as host.js, remote.js and engine.js
- *  ask it (ysc.js), answered by the game's core, whose runtime is inside. */
+/** The debugger's part of a YS runtime, and the limit on one call, as host.js,
+ *  remote.js, frame.js and engine.js ask it (ysc.js), answered by the game's core, whose runtime is inside. */
 function coreDebugger(game) {
   return {
+    setCallLimit: async (ms) => { game.timeLimit = ms; game.core?.setTimeLimit(ms); },
     debugPaused: () => !!game.core?.debugPaused(),
     debugState: async () => ({ data: game.core ? JSON.parse(game.core.debugState()) : null }),
   };
@@ -71,7 +72,6 @@ function coreDebugger(game) {
  *  each), for a game whose runtime is inside its core. */
 function coreRuntime(game) {
   return {
-    setCallLimit: async (ms) => { game.timeLimit = ms; game.core?.setTimeLimit(ms); },
     ...coreDebugger(game),
     stop: () => { game.hasState = false; game.core?.free(); game.core = null; },
   };
@@ -164,8 +164,15 @@ export class CoreGame extends Game {
       }));
     } else if (r.status === 404 && this.hostFiles?.()) {
       for (const [path, bytes] of this.hostFiles()) files.set(path, bytes);
-    } else if (!(r.status === 404 && Object.keys(mem).length)) {
+    } else if (r.status !== 404) {
       throw new Error(`files.json: HTTP ${r.status} (the game core needs the list of the game's files)`);
+    } else if (!this.inMemory) {
+      // A folder served with a sources.json alone (the studio's Open URL): its
+      // code, scenes and data as engine.js read them. What else it has, a
+      // font say, nothing tells.
+      for (const [path, text] of Object.entries(this.memoryFiles(await loadEngine()))) {
+        if (path !== 'main.ys' && typeof text === 'string') files.set(path, new TextEncoder().encode(text));
+      }
     }
     // A game package's fonts come as blob: URLs.
     await Promise.all([...(this.fileUrls ?? [])].filter(([path]) => coreReads(path)).map(async ([path, url]) => {
@@ -207,7 +214,7 @@ export class CoreGame extends Game {
       try {
         // A host's scenes in place of the files' (host.js setOverrides).
         this.core = m.WebGame.open(files, this.seed ?? 1, JSON.stringify(this.saves()), this.sceneOverrides ? JSON.stringify(this.sceneOverrides) : undefined,
-          this.pageEnv?.params ? JSON.stringify(this.pageEnv.params) : undefined);
+          this.pageEnv?.params ? JSON.stringify(this.pageEnv.params) : undefined, this.moreEnv());
       } catch (e) {
         this.notes();
         this.error = String(e?.message ?? e);
@@ -379,6 +386,13 @@ export class CoreGame extends Game {
     return err;
   }
 
+  /** Env keys from the page besides env.params (JSON text): the studio's
+   *  `edit`, the sketch's `sketch`. */
+  moreEnv() {
+    const { params: _, ...env } = { ...this.pageEnv, ...(this.edit ? { edit: this.edit } : {}) };
+    return Object.keys(env).length ? JSON.stringify(env) : undefined;
+  }
+
   /** Go back to the state kept as `name` (a host's `recall`); false when nothing is. */
   recallAs(name) {
     if (!this.core.recall(name)) return false;
@@ -391,15 +405,18 @@ export class CoreGame extends Game {
 
   /** The slots the core wrote, into the page's storage (as engine.js `save`). */
   keepSaved() {
-    for (const [slot, data] of JSON.parse(this.core.takeSaved())) {
-      if (this.far) { this.far.save(slot, data); continue; }
-      const at = `${SAVE_PREFIX}${this.name}:${slot}`;
-      try {
-        if (data == null) localStorage.removeItem(at);
-        else localStorage.setItem(at, JSON.stringify(data));
-      } catch (e) {
-        this.log(`save: ${e.message}`);
-      }
+    for (const [slot, data] of JSON.parse(this.core.takeSaved())) this.keepSlot(slot, data);
+  }
+
+  /** Keep one slot (data null: forget it). */
+  keepSlot(slot, data) {
+    if (this.far) { this.far.save(slot, data); return; }
+    const at = `${SAVE_PREFIX}${this.name}:${slot}`;
+    try {
+      if (data == null) localStorage.removeItem(at);
+      else localStorage.setItem(at, JSON.stringify(data));
+    } catch (e) {
+      this.log(`save: ${e.message}`);
     }
   }
 
