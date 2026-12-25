@@ -1,0 +1,56 @@
+# ---- film: lines of type, and tags that bring them in (docs/plugins/film.md) ----
+#
+#   text:
+#   - {text: "[pop]SKERRYWIND[/pop]", x: 320, y: 60, size: 60, align: center, from: 0.1}
+#
+# The tags work in any rich-text: rich-text(line assoc(OPTS "t" s.t "tags" film-tags)).
+
+# A number a tag was given (`gap=0.1` comes as text), or `default`.
+defn film-impl-arg(g k default):
+  v =: get(g.args k)
+  n =: if(string?(v) parse-double(v) v)
+  =>: if((number?(n) && (abs(n) < 1000000.0)) n default)
+
+# How far in a letter is, 0 to 1 by the tag's ease, or nil before it starts.
+# from: when the first one starts; gap: how much later the next one does;
+# dur: how long each takes; by=word brings whole words.
+defn film-impl-in(g kind):
+  i =: if((get(g.args "by") == "word") g.word g.n)
+  t =: g.t - film-impl-arg(g "from" 0) - (i * film-impl-arg(g "gap" 0.05))
+  k =: t / double(max(0.001 film-impl-arg(g "dur" 0.4)))
+  if (k > 0): ease(get(g.args "ease" kind) min(1.0 k)) nil
+
+defn film-impl-shade(g k): assoc(g "color" color-alpha((g.color || "#ffffff") clamp(k 0 1)))
+
+# Each letter grows from nothing, a little past its size.
+defn film-pop(g):
+  k =: film-impl-in(g "out-back")
+  if (k && (k > 0)): assoc(g "scale" k) nil
+
+# Each letter fades in while it comes up from `far` pixels below.
+defn film-rise(g):
+  k =: film-impl-in(g "out-cubic")
+  if k: assoc(film-impl-shade(g k) "y" (g.y + ((1 - k) * film-impl-arg(g "far" 16)))) nil
+
+# Each letter falls into place from `far` pixels above, and bounces.
+defn film-drop(g):
+  k =: film-impl-in(g "out-bounce")
+  if k: assoc(film-impl-shade(g (k * 3)) "y" (g.y - ((1 - k) * film-impl-arg(g "far" 60)))) nil
+
+# Each letter grows while it turns, `turns` times round.
+defn film-spin(g):
+  k =: film-impl-in(g "out-cubic")
+  if (k && (k > 0)): assoc(g "scale" k "rot" ((k - 1) * film-impl-arg(g "turns" 0.5) * 6.283185)) nil
+
+# The type tags for rich text's "tags", by name: pop, rise, drop and spin.
+film-tags =: hash-map("pop" film-pop "rise" film-rise "drop" film-drop "spin" film-spin)
+
+# The lines of the shot shown, each from its "from" until its "until".
+defn film-impl-lines(f):
+  u =: f.spot.u
+  shot =: f.spot.shot
+  on =: filter(\((get(_ "from" 0) <= u) && (u < get(_ "until" (get(shot "for") + 1)))) get(shot "text" []))
+  =>: map(\(film-impl-line(_ (u - get(_ "from" 0)))) on)
+
+defn film-impl-line(line t):
+  rich-text: line.text assoc(dissoc(line "text" "from" "until") "t" t "tags" film-tags)

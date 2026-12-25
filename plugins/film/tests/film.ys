@@ -1,0 +1,103 @@
+!ys-0
+# Tests for the film plugin: run with scripts/test-packages.sh film.
+
+ft-sheet =::
+  game: ../g
+  run: run.jsonl
+  shots:
+  - name: a
+    for: 2
+    run: {from: 10, speed: 0.25}
+    follow: {path: [hero, pos], axes: [1, 0, 0]}
+    tracks:
+    - {path: eye, keys: [{t: 0, v: [0, 1, 5]}, {t: 2, v: [0, 3, 5]}]}
+    sounds: [{t: 0.5, sound: hit}]
+    text: [{text: "hi", from: 0.5, until: 1}]
+  - {name: b, for: 1, own: {word: HI}}
+  - name: c
+    for: 1
+    tracks: [{path: clock, keys: [{t: 0, v: 2}, {t: 1, v: 4}]}]
+
+defn ft-named(name): assoc(ft-sheet "looks" {"dusk" {"sky" "red"}} "shots" [assoc(get-in(ft-sheet ["shots" 0]) "look" name)])
+
+ft-plan =: film-plan(ft-sheet)
+ft-spot =: \(film-spot(ft-plan _ 60 100000))
+# How many of three letters show a while in, by a tag with options.
+defn ft-tag-shows(tag):
+  line =: str("[" tag " from=0.1 gap=0.5 dur=0.4 far=40 turns=1 ease=out-sine]abc[/" tag "]")
+  =>: count(get(rich-text(line hash-map("t" 0.4 "tags" film-tags)) "group"))
+ft-near =: \(< abs((_1 - _2)) 0.001)
+
+# A film whose hosted game answers at once: run its effects, note them, and
+# give back [film-state effects-of-each-update].
+defn ft-status(tick watch): hash-map("status" "paused" "tick" tick "config" {"tick-rate" 60} "replay" {"ticks" 3000 "done" false} "watch" watch)
+defn ft-input(tick keys watch=[]):
+  =>: hash-map("dt" (1.0 / 60) "keys" keys "pressed" keys "repeated" {} "mouse" {"x" 0 "y" 0 "down" false "pressed" false} "games" {"film" ft-status(tick watch)})
+ft-env =: hash-map("mode" "run" "width" 640 "height" 360 "data" {"t" ft-sheet})
+
+defn ft-up(s tick keys={} watch=[]): fx-split(film-update(s ft-input(tick keys watch)))
+ft-init =: fx-split(film-init(ft-env "t"))
+ft-learn =: ft-up(ft-init.0 0)
+ft-need =: get-in(ft-learn.0 ["film" "need"])
+ft-ran =: reduce(+ keep(\(get(_ "ticks")) ft-learn.1))
+ft-hero =: mapv(\(vector(_ 7 7)) range(1 (ft-need + 1)))
+ft-seen =: vector(hash-map("from" 1 "values" hash-map(pr-str(["hero" "pos"]) ft-hero)))
+ft-wait =: \(reduce(fn([s _] ft-up(s ft-need).0) _1 range(_2)))
+ft-first =: ft-up(ft-wait(ft-up(ft-learn.0 ft-need {} ft-seen).0 3) ft-need)
+ft-play =: \(reduce(fn([s _] ft-up(s 0).0) ft-first.0 range(_)))
+ft-port =: \(first(film-view(_)))
+
+=>: check(
+  expect("a good sheet" film-check(ft-sheet) [])
+  expect("a look by name" get-in(film-plan(ft-named("dusk")) ["shots" 0 "look"]) {"sky" "red"})
+  expect("a good name" film-check(ft-named("dusk")) [])
+  expect("a wrong name" film-check(ft-named("dawn")) ["shot a - no look named dawn in looks"])
+  expect("no sheet" count(film-check(nil)) 1)
+  expect("an empty sheet" count(film-check({})) 3)
+  expect("a shot's mistakes" film-check(assoc(ft-sheet "shots" [{"name" "x" "fro" 1 "look" {"sky" {}}}]))
+    ["shot x - unknown key fro" "shot x - for needs a length in seconds" "shot x - the sky and fog of look need an eye track"])
+  expect("shots follow each other" mapv(\(get(_ "at")) get(ft-plan "shots")) [0 2 3])
+  expect("the film's length" get(ft-plan "length") 4)
+  expect("a shot without run goes on from the one before" ft-near(get(nth(get(ft-plan "shots") 1) "start") 10.5) true)
+  expect("slow motion" (get(ft-spot(1) "tick") == 615) true)
+  expect("between updates" ft-near(get(ft-spot((1 / 60.0)) "between") 0.25) true)
+  expect("a whole update" ft-near(get(ft-spot(0) "between") 1) true)
+  expect("a clock track" get(ft-spot(3.5) "tick") 180)
+  expect("the end is the last shot's" get(ft-spot(9) "index") 2)
+  expect("the run's end holds" get(film-spot(ft-plan 0 60 300) "tick") 300)
+
+  expect("init opens the game" ft-init.1 [{"game" "open" "id" "film" "dir" "../g" "replay" "run.jsonl" "mute" true}])
+  expect("the last update needed" ft-need 689)
+  expect("the run is played once, whole" ft-ran ft-need)
+  expect("it starts by keeping the start" first(ft-learn.1) {"game" "keep" "id" "film" "as" "film-0"})
+  expect("each shot's start has a state" every?(set(get-in(ft-learn.0 ["film" "marks"])) [599 629 119]) true)
+  expect("the first frame" get-in(ft-first.0 ["film" "phase"]) "play")
+  expect("it recalls the state before and steps" ft-first.1
+    [{"game" "recall" "id" "film" "as" "film-599"} {"game" "step" "id" "film" "ticks" 1}])
+  expect("the camera follows on one axis" get-in(ft-port(ft-first.0) ["camera3d" "camera3d"]) [600.0 1.0 5.0])
+  expect("four frames to an update" get-in(ft-play(4) ["film" "tick"]) 601)
+  expect("and it moves between them" ft-near(get(ft-port(ft-play(2)) "between") 0.5) true)
+  expect("a sound at its time" ft-up(ft-play(29) 0).1 [{"sound" "hit" "id" "film-0" "at" 0.0}])
+  expect("a line of type comes and goes" [count(film-view(ft-play(20))) count(film-view(ft-play(40)))] [count(film-view(ft-play(70))) (count(film-view(ft-play(20))) + 1)])
+  expect("space pauses" get-in(ft-up(ft-up(ft-play(5) 0 {"space" true}).0 0).0 ["film" "n"]) 5)
+  expect("an arrow steps back" get-in(ft-up(ft-play(5) 0 {"left" true}).0 ["film" "n"]) 4)
+  expect("down is the next shot" film-now(ft-up(ft-play(5) 0 {"down" true}).0) {"name" "b" "t" 0.0 "at" 2.0 "length" 4 "own" {"word" "HI"} "place" nil})
+  expect("where the hero is" get(film-now(ft-first.0) "place") [600.0 0.0 0.0])
+  expect("a jump is silent" some(\(get(_ "sound-stop")) ft-up(ft-play(5) 0 {"end" true}).1) "film-0")
+  expect("a new sheet keeps the moment"
+    get-in(ft-up(assoc(ft-play(9) "film-sheet" {"name" "t" "data" assoc-in(ft-sheet ["shots" 0 "hud"] false)}) 0).0 ["film" "n"]) 10)
+  expect("one that needs more of the run plays it again"
+    ft-up(assoc(ft-play(9) "film-sheet" {"name" "t" "data" assoc-in(ft-sheet ["shots" 0 "run" "from"] 20)}) 0).1 ft-init.1)
+  expect("a broken one says so" count(film-view(ft-up(assoc(ft-play(9) "film-sheet" {"name" "t" "data" {}}) 0).0)) 2)
+
+  expect("pop starts hidden" film-pop({"n" 1 "word" 0 "t" 0.04 "args" {}}) nil)
+  expect("pop ends at its size" ft-near(get(film-pop({"n" 1 "word" 0 "t" 2 "args" {}}) "scale") 1) true)
+  expect("by word" boolean(film-pop({"n" 9 "word" 0 "t" 0.1 "args" {"by" "word"}})) true)
+  expect("rise ends in place" ft-near(get(film-rise({"n" 0 "word" 0 "t" 2 "y" 30 "args" {}}) "y") 30) true)
+  expect("spin ends upright" ft-near(get(film-spin({"n" 0 "word" 0 "t" 2 "args" {}}) "rot") 0) true)
+  expect("a tag's options" mapv(ft-tag-shows ["pop" "rise" "drop" "spin"]) [1 1 1 1])
+  expect("a bad option falls back" ft-near(get(film-rise({"n" 0 "word" 0 "t" 0 "y" 30 "args" {"from" "-1" "dur" "2" "ease" "linear" "far" "x"}}) "y") 38) true)
+  expect("a level camera has no up" contains?(film-camera({"eye" [0 0 5]} nil 0) "up") false)
+  expect("a roll leans it" ft-near(first(get(film-camera({"eye" [0 0 5] "roll" 1.5708} nil 0) "up")) 1) true)
+  expect("pan" film-pan({"x" 3 "zoom" 2} [10 20] 0) {"x" 13.0 "y" 20.0 "zoom" 2})
+  expect("no pan" film-pan({"eye" [0 0 5]} nil 0) nil))

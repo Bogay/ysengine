@@ -1,0 +1,309 @@
+# ---- film: playing a sheet (docs/plugins/film.md) ----
+#
+#   defn init(env): film-init(env "trailer")
+#   defn update(s in): film-update(s in)
+#   defn view(s): film-view(s)
+#
+# s.film holds the film. Its "phase" goes from "open" (waiting for the
+# hosted game's config) through "learn" (it plays the run once, keeping
+# states and noting the followed places) to "play".
+
+# The game a film hosts, as the host- functions and viewports name it.
+film-id =: "film"
+
+# The film's first frame shows at this update, 0.1 s in: a movie has what
+# the run is about by then (gay movie --from 0.1).
+film-lead =: 6
+
+film-impl-speed =: 60
+
+# The state of a film of data/<name>.yaml, and the effects that open its game.
+defn film-init(env name):
+  sheet =: get-in(env ["data" name])
+  problems =: film-check(sheet)
+  f =: hash-map("phase" "open" "n" 0 "lead" 0 "dt" (1.0 / film-impl-speed) "playing" true "tick" 0 "seen" {} "marks" [0]
+    "size" vector(get(env "width" 640) get(env "height" 360)) "preview" (get(env "mode") == "run") "awake" 0)
+  # "film-sheet" is gone after the next update. When a data file is saved the
+  # engine adds init's keys that the state lacks, so a new sheet comes in by it.
+  s =: hash-map("film" f "film-sheet" hash-map("name" name "data" sheet))
+  =>: if(empty?(problems) fx(s film-impl-open(sheet)) s)
+
+defn film-impl-open(sheet):
+  host-open: film-id get(sheet "game") hash-map("replay" get(sheet "run") "mute" true)
+
+# The film's next update: s with the run played on to what the next frame
+# shows, and the effects that ask for it. Give it every update's input.
+defn film-update(s in):
+  f0 effects0 =: film-impl-take-sheet(s.film get(s "film-sheet"))
+  f1 effects1 =: film-impl-step(f0 in)
+  =>: apply(fx dissoc(assoc(s "film" f1) "film-sheet") concat(effects0 effects1))
+
+# A new sheet: the same moment of it, with the run played again only when it
+# needs more of the run than the film knows.
+defn film-impl-take-sheet(f new):
+  sheet =: get(new "data")
+  old =: get(f "sheet")
+  problems =: if(new film-check(sheet) [])
+  if (nil?(new) || (sheet == old)):
+    then: vector(f [])
+    else:
+      f2 =: assoc(f "sheet" sheet "name" get(new "name") "problems" problems)
+      same =: old && empty?(get(f "problems")) && (select-keys(old ["game" "run"]) == select-keys(sheet ["game" "run"]))
+      cond:
+        seq(problems): vector(f2 [])
+        nil?(old): vector(assoc(f2 "plan" film-plan(sheet)) [])
+        not(same): vector(assoc(f2 "plan" film-plan(sheet) "phase" "open") vector(film-impl-open(sheet)))
+        else: vector(film-impl-replan(f2 film-plan(sheet)) [])
+
+defn film-impl-replan(f plan):
+  f2 =: assoc(f "plan" plan "n" min(get(f "n") film-impl-last(plan get(f "dt"))))
+  if (get(f "phase") == "play"):
+    then:
+      known =: get(f "seen")
+      ok =: (film-impl-need(plan f.rate f.ticks) <= get(f "need")) && every?(\(contains?(known _)) keys(film-impl-paths(plan)))
+      if ok: f2 assoc(f2 "phase" "again")
+    else: f2
+
+# The film's last frame.
+defn film-impl-last(plan dt):
+  max: 0 (int(clojure::math/ceil(((get(plan "length") / dt) - 0.001))) - 1)
+
+defn film-impl-step(f in):
+  st =: host-status(in film-id)
+  lead =: f.lead + 1
+  f1 =: assoc(f "lead" lead "dt" if((in.dt > 0) in.dt f.dt) "error" host-error(in film-id) "at" host-tick(in film-id))
+  cond:
+    (seq(f.problems) || nil?(f.sheet) || f1.error): vector(f1 [])
+    (f.phase == "again"): vector(assoc(f1 "phase" "open" "seen" {}) vector(film-impl-open(f.sheet)))
+    (f.phase == "open"):
+      if ((get(st "busy") != true) && get(st "replay")):
+        then: film-impl-learn(f1 in)
+        else: vector(f1 [])
+    (f.phase == "learn"): film-impl-learnt(f1 in)
+    else: film-impl-play(f1 in)
+
+# Play the run once: keep a state at each mark, and watch what shots follow.
+defn film-impl-learn(f in):
+  rate =: get(host-config(in film-id) "tick-rate" 60)
+  ticks =: get(host-replay-of(in film-id) "ticks")
+  if (rate == 0):
+    then: vector(assoc(f "problems" ["a turn-based game (tick-rate 0) can't be filmed"]) [])
+    else:
+      need =: film-impl-need(f.plan rate ticks)
+      marks =: film-impl-marks(f.plan rate ticks need)
+      paths =: film-impl-paths(f.plan)
+      go =: \(if((_ > 0) vector(if(empty?(paths) host-step(film-id _) host-watch(film-id _ paths))) []))
+      pieces =: mapcat(fn([a b] concat(go((b - a)) vector(host-keep(film-id film-impl-mark(b))))) cons(0 marks) marks)
+      f2 =: assoc(f "phase" "learn" "rate" rate "ticks" ticks "need" need "marks" marks "seen" {} "tick" need)
+      =>: vector(f2 concat(pieces go((need - last(marks)))))
+
+defn film-impl-mark(tick): str("film-" tick)
+
+# The run is known once the last piece is answered.
+defn film-impl-learnt(f in):
+  seen =: reduce(\(merge-with(into _1 get(_2 "values"))) f.seen host-watch-of(in film-id))
+  f2 =: assoc(f "seen" seen)
+  if ((f.at >= f.need) && not(host-busy?(in film-id)) && (f.lead >= film-lead)):
+    then: film-impl-show(assoc(f2 "phase" "play") f.n [])
+    else: vector(f2 [])
+
+# One update of the preview's keys and bar, or of a movie.
+defn film-impl-play(f in):
+  last-n =: film-impl-last(f.plan f.dt)
+  f1 =: if(f.preview film-impl-keys(f in last-n) assoc(f "to" nil))
+  if get(f1 "to"):
+    then: film-impl-show(f1 clamp(f1.to 0 last-n) film-impl-hush(f1))
+    else:
+      cond:
+        not(f1.playing): vector(f1 if(f.playing film-impl-hush(f1) []))
+        (f.n >= last-n): vector(assoc(f1 "playing" false) [])
+        else: film-impl-show(f1 (f.n + 1) [])
+
+# Show frame n: get the game to its update, and play the sounds that start.
+defn film-impl-show(f n effects):
+  t =: n * f.dt
+  spot =: film-spot(f.plan t f.rate f.ticks)
+  tick =: get(spot "tick")
+  f2 =: assoc(f "n" n "spot" spot "tick" tick)
+  sounds =: if(f.playing film-impl-sounds(f t) [])
+  =>: vector(f2 concat(effects film-impl-go(f tick) sounds))
+
+# The effects that take the game from the update it is at to `tick`, always
+# by a step at the end, so there is an update before it to draw between.
+defn film-impl-go(f tick):
+  mark =: last(filter(\(_ <= max(0 (tick - 1))) f.marks))
+  cond:
+    (tick == f.tick): vector()
+    ((tick > f.tick) && ((mark <= f.tick) || ((tick - f.tick) <= 4))): vector(host-step(film-id (tick - f.tick)))
+    (tick == mark): vector(host-recall(film-id film-impl-mark(mark)))
+    else: vector(host-recall(film-id film-impl-mark(mark)) host-step(film-id (tick - mark)))
+
+# ---- sounds
+
+# The sound cues of the film, at film times: [secs cue id].
+defn film-impl-cues(f):
+  shots =: get(f.plan "shots")
+  own =: map(\(vector(get(_ "t" 0) _)) get(f.sheet "sounds" []))
+  theirs =: mapcat(fn([shot] map(\(vector((shot.at + get(_ "t" 0)) _)) get(shot "sounds" []))) shots)
+  =>: map-indexed(fn([i cue] conj(cue str("film-" i))) concat(own theirs))
+
+defn film-impl-sounds(f t):
+  due =: filter(fn([[at _ _]] ((at < ((t + f.dt) - 0.000001)) && (at >= (t - 0.000001)))) film-impl-cues(f))
+  =>: map(fn([[at cue id]] merge({"id" id} dissoc(cue "t") {"at" max(0 (at - t))})) due)
+
+# Stop what the film plays: a pause and a jump are silent.
+defn film-impl-hush(f): map(fn([[_ cue id]] stop-sound(get(cue "id" id))) film-impl-cues(f))
+
+# ---- the preview
+
+# How long the bar stays after the last key or move of the mouse, in updates.
+film-impl-awake =: 120
+
+film-impl-bar =: 18
+
+defn film-impl-keys(f in last-n):
+  p =: in.pressed
+  again =: merge(p get(in "repeated" {}))
+  m =: in.mouse
+  w h =: f.size
+  on-bar =: m.pressed && (m.y >= (h - film-impl-bar))
+  drag =: m.down && (on-bar || get(f "drag"))
+  moved =: (get(f "mouse") != vector(m.x m.y)) || seq(in.keys) || m.down
+  starts =: mapv(\(int(clojure::math/round((get(_ "at") / f.dt)))) get(f.plan "shots"))
+  to =:
+    cond:
+      drag: int(((m.x / double(w)) * (last-n + 1)))
+      get(again "right"): f.n + 1
+      get(again "left"): f.n - 1
+      p.home: 0
+      p.end: last-n
+      p.down: first(filter(\(_ > f.n) starts)) || last-n
+      p.up: last(filter(\(_ < f.n) starts)) || 0
+      (p.space && not(f.playing) && (f.n >= last-n)): 0
+      else: nil
+  toggled =: if(p.space not(f.playing) f.playing)
+  still =: to && not(p.space)
+  =>: assoc(f "to" to "drag" drag "mouse" vector(m.x m.y) "playing" if(still false toggled)
+    "awake" if(moved film-impl-awake max(0 (f.awake - 1))))
+
+# ---- drawing
+
+# The film's picture. `with`: commands of your own for the game's 3D scene
+# (a viewport's "with"). What you draw after it lies over the film.
+defn film-view(s with=nil):
+  f =: s.film
+  w h =: f.size
+  problems =: concat(f.problems if(f.error [f.error] []))
+  cond:
+    seq(problems): film-impl-note(f cons(str("film " f.name) problems))
+    (f.phase != "play"): film-impl-note(f vector(film-impl-progress(f)))
+    else:
+      vec: concat(
+        vector(host-viewport(film-id vector(0 0 w h) film-impl-shown(f with)))
+        film-impl-lines(f)
+        if((f.preview && ((f.awake > 0) || not(f.playing))) film-impl-bar-view(f) []))
+
+defn film-impl-progress(f):
+  if (f.phase == "learn"):
+    then: str("Playing the run once, " int(((100 * f.at) / max(1 f.need))) "%")
+    else: "Opening the game"
+
+defn film-impl-note(f lines):
+  w h =: f.size
+  =>: vector(
+    hash-map("rect" vector(0 0 w h) "color" "#101018")
+    hash-map("text" text-wrap(join("\n" lines) (w - 24)) "x" 12 "y" 12 "color" "#e8e4d8"))
+
+# The viewport's options for the shot shown.
+defn film-impl-shown(f with):
+  spot =: f.spot
+  shot =: spot.shot
+  v =: film-values(f)
+  look =: get(shot "look" {})
+  place =: film-impl-place-of(shot f.seen spot.tick spot.between)
+  camera =: film-camera(v place (f.n * f.dt))
+  opts =: hash-map(
+    "between" spot.between "hud" get(shot "hud" true)
+    "camera3d" if(camera merge(camera select-keys(look ["sky" "fog"])) nil)
+    "light3d" get(look "sun")
+    "camera" film-pan(v place (f.n * f.dt))
+    "with" with)
+  =>: into({} remove(\(nil?(val(_))) opts))
+
+# The values of every track of the shot shown, by path.
+defn film-values(f):
+  shot =: f.spot.shot
+  =>: tl-sample(hash-map("length" get(shot "for") "tracks" get(shot "tracks" [])) f.spot.u)
+
+# One of them, for a film that draws more itself: film-value(s "bars" 0).
+defn film-value(s path default=nil):
+  if (s.film.phase == "play"): get(film-values(s.film) path default) default
+
+# What shows now: {"name" of the shot "t" seconds into it "at" seconds into
+# the film "length" of the film "own" the shot's own key "place" where what it
+# follows is}, or nil while the run is played once.
+defn film-now(s):
+  f =: s.film
+  if (f.phase == "play"):
+    then: hash-map("name" f.spot.shot.name "t" f.spot.u "at" (f.n * f.dt) "length" f.plan.length
+      "own" f.spot.shot.own "place" film-impl-place-of(f.spot.shot f.seen f.spot.tick f.spot.between))
+    else: nil
+
+# A hand-held shake: smooth, and the same every time.
+defn film-impl-shake(amount t):
+  wave =: \((clojure::math/sin((t * _1)) + clojure::math/sin(((t * _2) + 1.3))) * 0.5)
+  =>: mapv(\(amount * _) vector(wave(23.0 41.0) wave(29.0 37.0) wave(19.0 47.0)))
+
+# The camera3d command of the tracks "eye", "aim", "fov", "roll" and "shake",
+# counted from `place` when the shot follows something; nil without an eye.
+defn film-camera(v place t):
+  eye0 =: get(v "eye")
+  if eye0:
+    then:
+      from =: if((count(place) >= 3) place [0 0 0])
+      by =: film-impl-shake(get(v "shake" 0) t)
+      eye =: v3-add(v3-add(eye0 from) by)
+      aim =: v3-add(v3-add(get(v "aim" [0 0 0]) from) by)
+      roll =: get(v "roll" 0)
+      cam =: hash-map("camera3d" eye "target" aim "fov" get(v "fov" 60))
+      =>: if(zero?(roll) cam assoc(cam "up" film-impl-up(eye aim roll)))
+    else: nil
+
+defn film-impl-up(eye aim roll):
+  ahead =: v3-norm(v3-sub(aim eye))
+  right =: v3-norm(v3-cross(ahead [0 1 0]))
+  up =: v3-cross(right ahead)
+  =>: v3-add(v3-scale(up clojure::math/cos(roll)) v3-scale(right clojure::math/sin(roll)))
+
+# The viewport's 2D camera of the tracks "x", "y", "zoom" and "shake" (in 3D
+# the shake is the camera3d's); nil when the shot has none of them.
+defn film-pan(v place t):
+  if (get(v "eye") || not(some(\(contains?(v _)) ["x" "y" "zoom" "shake"]))):
+    then: nil
+    else:
+      by =: film-impl-shake(get(v "shake" 0) t)
+      =>: hash-map("x" (get(v "x" 0) + get(place 0 0) + by.0) "y" (get(v "y" 0) + get(place 1 0) + by.1) "zoom" get(v "zoom" 1))
+
+# The preview's bar: a block a shot, and where the film is.
+defn film-impl-bar-view(f):
+  w h =: f.size
+  length =: double(get(f.plan "length"))
+  x-of =: \((_ / length) * w)
+  y =: h - film-impl-bar
+  now =: film-spot(f.plan (f.n * f.dt) f.rate f.ticks)
+  blocks =:
+    map-indexed _ get(f.plan "shots"):
+      fn(i shot):
+        =>: hash-map(
+          "rect" vector((x-of(shot.at) + 1) y (x-of(get(shot "for")) - 2) film-impl-bar)
+          "color" if((i == now.index) "#4a6a9acc" "#30364ccc"))
+  label =: str((now.shot.name || (now.index + 1)) "  " film-impl-secs((f.n * f.dt)) " / " film-impl-secs(length) if(f.playing "" "  paused"))
+  =>: concat(
+    blocks
+    vector(
+      hash-map("rect" vector(x-of((f.n * f.dt)) (y - 3) 2 (film-impl-bar + 3)) "color" "#ffd24a")
+      hash-map("text" label "x" 6 "y" (y + 1) "color" "#ffffff" "shadow" [1 1 "#000000"])))
+
+defn film-impl-secs(t):
+  k =: int(((t * 10) + 0.5))
+  =>: str(quot(k 10) "." mod(k 10))
