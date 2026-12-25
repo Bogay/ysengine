@@ -300,6 +300,11 @@ send a pull request that only renames error types.
   (`scripts/examples-check.ys`, `just examples-check`: `gay test`, `gay lint`, a headless
   shot, and its shaders compiled by Chrome each). A failure there may mean the example needs updating to a changed API, not
   that the engine broke; the summary names the game and the check.
+- The nightly run also plays every game of both repositories for 30 seconds on random input
+  (`scripts/games-fuzz.ys`, `just games-fuzz`), with another seed each night. It fails when
+  [`gay fuzz`](docs/testing.md#random-input-gay-fuzz) finds a problem; its `games-fuzz` artifact has
+  the recordings, which play back with `gay replay`. A problem that has to wait goes in
+  `scripts/games-fuzz-known.txt`, so it doesn't fail every night.
 - The **Pictures** workflow (`.github/workflows/pictures.yml`, `just pictures`) draws every
   example in Chrome with WebGPU each night. It fails when a game stops with an error or draws
   one flat colour where the desktop draws a picture, and its `pictures` artifact shows what

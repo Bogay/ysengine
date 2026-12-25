@@ -95,6 +95,10 @@ examples-check *args: (build)
     cargo build --release -p gay-server
     target/release/gay script scripts/examples-check.ys {{args}}
 
+# Every game on random input for a while: just games-fuzz --also ../gay-engine-examples [--time 60]
+games-fuzz *args: (build)
+    target/release/gay script scripts/games-fuzz.ys {{args}}
+
 # A picture of every example in Chrome with WebGPU, against the desktop's: just pictures --examples ../gay-engine-examples [--only eaveline]
 pictures *args: (build)
     NODE_PATH=$(npm root -g) node web/pictures.mjs {{args}}
