@@ -38,6 +38,13 @@ The engine needs Rust 1.88 or later. `rustup update stable` updates it.
 different, so it needs `rustup` and network access the first time. With `--no-install` it
 stops instead and prints the `cargo install` command to run.
 
+## A release download doesn't start on Linux
+
+**``/lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.43' not found``**: the release's Linux programs
+are built on the current Ubuntu (26.04) and need its glibc 2.43 or a newer one. On an older system,
+build from source, which works with the glibc that is there: see [Building](#building) and
+README.md's [Quick start](../README.md#quick-start).
+
 ## The window doesn't open
 
 **`could not open a window (on Linux: is a desktop running, with DISPLAY or WAYLAND_DISPLAY set?)`**
