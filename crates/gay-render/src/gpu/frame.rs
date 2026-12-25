@@ -437,6 +437,14 @@ impl Gpu {
         self.end_posed_frame();
     }
 
+    /// Before a canvas is saved: draw again those that left out a draw
+    /// whose shader was still being built, waiting for it this time.
+    pub fn finish_canvases<'v, N: crate::node::Node<'v>>(&mut self, logical: (u32, u32), view: impl IntoIterator<Item = N>) {
+        if self.pipes.has_thread() && self.canvases.values().any(|c| c.key == 0 && c.feedback.is_none()) {
+            self.complete(|g| g.advance_canvases(logical, view));
+        }
+    }
+
     /// Whether this device can time frames on the GPU (timestamp queries:
     /// desktop and WebGPU, not WebGL2).
     pub fn gpu_timing(&self) -> bool {

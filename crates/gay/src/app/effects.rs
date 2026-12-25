@@ -210,6 +210,10 @@ pub(crate) fn answer_fs(game: &mut Game, gpu: Option<&mut gay_render::gpu::Gpu>,
     let Some(g) = gpu else { return game.answer_fs(input) };
     // Drawn before the requests run, which borrow the game.
     let screen = if game.saves_screen(input) { screen_png(game, g, logical) } else { Err("not asked for".into()) };
+    if game.saves_canvas(input) {
+        (g.tick, g.time) = (game.tick, game.time());
+        g.finish_canvases(logical, game.view.nodes());
+    }
     game.answer_fs_with(input, &mut |p| match p {
         Picture::Canvas(name) => g.canvas_png(name),
         Picture::Screen => screen.clone(),

@@ -91,6 +91,10 @@ fn a_live_window_builds_behind_its_frames() {
     gpu.set_shaders(&json!({"s": solid("1.0, 0.0, 0.0")}));
     window(&mut gpu, &rect);
     gpu.set_shaders(&json!({"s": solid("0.0, 0.0, 1.0")}));
+    // ... and until then it draws as it last did, also when another joins.
+    assert_ne!(window(&mut gpu, &rect), BLACK);
+    gpu.set_shaders(&json!({"a": solid("1.0, 1.0, 1.0"), "s": solid("0.0, 0.0, 1.0")}));
+    assert_ne!(window(&mut gpu, &rect), BLACK);
     assert_eq!(settled(&mut gpu, &rect), BLUE);
     // On a mesh, with its back faces left out.
     let cube = json!([{"camera3d": [0, 0, 2]}, {"mesh": "cube", "unlit": true, "shader": "m", "cull": "back"}]);
@@ -107,6 +111,18 @@ fn a_live_window_builds_behind_its_frames() {
     gpu.set_shaders(&json!({"c": solid("1.0, 0.0, 0.0")}));
     assert_eq!(window(&mut gpu, &canvas), BLACK);
     assert_eq!(settled(&mut gpu, &canvas), RED);
+    // Saved while it still leaves something out: drawn whole first.
+    gpu.set_shaders(&json!({"c": solid("0.0, 1.0, 0.0"), "d": solid("0.0, 0.0, 1.0")}));
+    let saved = json!([{"canvas": "d", "size": [8, 8], "draw": [{"rect": [0, 0, 8, 8], "shader": "d"}]}, {"sprite": "d", "x": 0, "y": 0}]);
+    assert_eq!(window(&mut gpu, &saved), BLACK);
+    gpu.finish_canvases((8, 8), saved.as_array().unwrap());
+    let png = image::load_from_memory(&gpu.canvas_png("d").unwrap()).unwrap().to_rgba8();
+    assert_eq!(png.get_pixel(4, 4).0, BLUE);
+    // A post the driver refuses leaves the picture as it is.
+    gpu.set_shaders(&json!({"r": solid("1.0, 0.0, 0.0")}));
+    gpu.codes[1].fail();
+    let refused = json!([{"rect": [0, 0, 8, 8], "color": "#00ff00"}, {"post": "r"}]);
+    assert_eq!(settled(&mut gpu, &refused), GREEN);
     // One with feedback, and a picture to keep, wait.
     let feedback = json!([{"canvas": "f", "size": [8, 8], "feedback": true, "draw": [{"rect": [0, 0, 8, 8], "shader": "f"}]}, {"sprite": "f", "x": 0, "y": 0}]);
     gpu.set_shaders(&json!({"f": solid("0.0, 1.0, 0.0")}));

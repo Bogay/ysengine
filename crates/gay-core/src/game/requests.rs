@@ -290,6 +290,11 @@ impl Game {
         input.is_object() && input.get("fs").is_none() && self.fs_requests.iter().any(|r| self.files.writes_screen(r))
     }
 
+    /// Does answering `input` save a canvas, that is, a `write` or `save-as` of one?
+    pub fn saves_canvas(&self, input: &Value) -> bool {
+        input.is_object() && input.get("fs").is_none() && self.fs_requests.iter().any(|r| r.get("canvas").is_some())
+    }
+
     /// `answer_fs`, reading canvases and the screen back with `pictures` for
     /// a `write` or `save-as` of one.
     pub fn answer_fs_with(&mut self, input: &mut Value, pictures: &mut crate::files::Pictures<'_>) {

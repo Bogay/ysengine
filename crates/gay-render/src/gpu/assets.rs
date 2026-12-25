@@ -47,14 +47,18 @@ impl Gpu {
             self.shader_results.insert(name.clone(), result);
         }
         self.shader_source = shaders.clone();
-        // What was built, by code and by name.
+        // What was built, by code and by name. One still waiting for its
+        // pipelines hands on those it draws with meanwhile.
         let built: HashMap<Arc<Code>, u32> = self.codes.drain(1..).zip(1..).collect();
         let named = std::mem::take(&mut self.shader_names);
         let mut had: HashMap<u32, Vec<(Kind, wgpu::RenderPipeline)>> = HashMap::new();
         for ((id, kind), pipe) in self.pipes.made.extract_if(|(id, _), _| (1..BLOOM_SHADER).contains(id)) {
             had.entry(id).or_default().push((kind, pipe));
         }
-        self.pipes.before.clear();
+        let mut waiting: HashMap<u32, Vec<(Kind, wgpu::RenderPipeline)>> = HashMap::new();
+        for ((id, kind), pipe) in self.pipes.before.drain() {
+            waiting.entry(id).or_default().push((kind, pipe));
+        }
         #[cfg(not(target_arch = "wasm32"))]
         if let Some(b) = &mut self.pipes.behind {
             b.clear();
@@ -81,12 +85,14 @@ impl Gpu {
             if let Some((same, old)) = built.get_key_value(&code) {
                 code = same.clone();
                 self.pipes.made.extend(had.get(old).into_iter().flatten().map(|(k, p)| ((id, *k), p.clone())));
+                self.pipes.before.extend(waiting.get(old).into_iter().flatten().map(|(k, p)| ((id, *k), p.clone())));
             } else if let Some((old, params)) = named.get(&sh.name)
                 && *params == sh.params
                 && built.iter().any(|(c, i)| i == old && c.images == images)
             {
                 // Edited, and what it is given is laid out as before.
-                self.pipes.before.extend(had.get(old).into_iter().flatten().map(|(k, p)| ((id, *k), p.clone())));
+                let had = waiting.get(old).into_iter().chain(had.get(old)).flatten();
+                self.pipes.before.extend(had.map(|(k, p)| ((id, *k), p.clone())));
             }
             self.codes.push(code);
             if sh.reads_depth {

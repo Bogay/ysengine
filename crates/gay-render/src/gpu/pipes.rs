@@ -12,7 +12,8 @@
 //! - a hosted game that hasn't been shown yet stays out of its viewport
 //!   (`Textures::hosted_ready`), so the host's own picture is seen there;
 //! - a canvas that left something out is drawn again; one with `feedback`,
-//!   and a picture taken to be kept (`render_to_image`), waits.
+//!   and a picture taken to be kept (`render_to_image`, `finish_canvases`),
+//!   waits.
 
 use super::three::pipeline_3d;
 use super::*;
@@ -37,6 +38,12 @@ pub(super) struct Code {
 impl Code {
     pub(super) fn new(wgsl: Option<String>, wgsl3d: Option<String>, images: bool, each: bool) -> Code {
         Code { wgsl, wgsl3d, images, each, modules: Default::default(), failed: AtomicBool::new(false) }
+    }
+
+    /// As if the driver had refused it.
+    #[cfg(test)]
+    pub(super) fn fail(&self) {
+        self.failed.store(true, Ordering::Relaxed);
     }
 
     fn parts(&self) -> (&Option<String>, &Option<String>, bool, bool) {
@@ -244,7 +251,7 @@ impl Gpu {
                         continue;
                     }
                     let name = self.shader_names.iter().find(|(_, (id, _))| self.codes.get(*id as usize).is_some_and(|c| Arc::ptr_eq(c, &done.code)));
-                    gay_formats::note!("shader {}: the graphics driver couldn't build it, so it draws nothing", name.map_or("(closed)", |(n, _)| n));
+                    gay_formats::note!("shader {}: the graphics driver couldn't build it", name.map_or("(closed)", |(n, _)| n));
                     continue;
                 };
                 // Not from a table, or for a format, that is gone.

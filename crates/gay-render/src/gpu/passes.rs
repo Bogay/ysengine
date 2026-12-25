@@ -298,15 +298,14 @@ impl Gpu {
     /// The shader a post pass runs, drawing with `blend`: a `defshader`'s
     /// own id, or for a built-in step other than bloom
     /// (`draw::TONEMAP_POST`) its pass. While a shader is being built for
-    /// the first time the built-in one, which leaves the picture as it is.
+    /// the first time, or when it can't be, the built-in one, which leaves
+    /// the picture as it is.
     pub(super) fn post_shader(&mut self, shader: u32, blend: draw::Blend) -> u32 {
         if shader == draw::TONEMAP_POST {
             return TONEMAP_SHADER;
         }
-        if self.want_pipe(shader, Kind::flat(blend)) || self.pipes.get(shader, Kind::flat(blend)).is_some() {
-            return shader;
-        }
-        0
+        self.want_pipe(shader, Kind::flat(blend));
+        if self.pipes.get(shader, Kind::flat(blend)).is_some() { shader } else { 0 }
     }
 
     /// Bloom's frames for a `px` post size: each level
