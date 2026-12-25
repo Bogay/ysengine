@@ -14,6 +14,9 @@ use gay_ys_host::gay_ys;
 use gay_ys::eval::R;
 use gay_ys::value::Value as YsValue;
 
+#[path = "script_conn.rs"]
+mod conn;
+
 pub const USAGE: &str = "usage: gay script FILE.ys [ARGS..]
        gay script --test FILE.ys [NAME]      run FILE.test.yaml's tests
        gay script --record FILE.ys [ARGS..]  run it, and add the run to FILE.test.yaml
@@ -291,6 +294,7 @@ fn perform(effect: &Value, more: &More) -> Result<Value, String> {
         "run" => run_program(body)?,
         "spawn" => spawn(body)?,
         "proc" => proc(body)?,
+        "conn" => conn::perform(body)?,
         "at-exit" => {
             AT_EXIT.lock().map_err(|e| e.to_string())?.push(body.clone());
             Value::Null
@@ -323,33 +327,41 @@ fn own_host(e: &Value) -> Vec<String> {
     host.into_iter().collect()
 }
 
-/// A fetch from a script may reach any host: the script is the user's own
-/// tool, not a game or an app on the web. A `"file"` that can't be read, or a
-/// `"to"` that can't be written, stops the script, as a file ask does.
+/// A fetch from a script. A `"to"` that can't be written stops the script, as a file ask does.
 fn fetch(body: &Value) -> Result<Value, String> {
-    use gay_server_core::asks::reword;
-    let mut e = body.clone();
-    if !e.is_object() {
-        return Ok(failed("fetch wants {\"url\" ..}"));
-    }
-    e["id"] = json!("fetch");
-    let s = match gay_http::check_script(&e, &own_host(&e)) {
-        Ok(s) => s,
-        Err(a) => return Ok(reword(a)),
-    };
-    let raw = match s.raw {
-        None => None,
-        Some(gay_http::RawBody::Text(t)) => Some(gay_http::Outgoing::bytes(t.into_bytes(), s.kind.as_deref().unwrap_or("text/plain; charset=utf-8"))),
-        Some(gay_http::RawBody::File(path)) => {
-            let (file, size) = open_file("fetch", &path)?;
-            Some(gay_http::Outgoing::file(file, size, s.kind.as_deref().unwrap_or(gay_server_core::files::content_type(&path))))
-        }
+    let (s, raw) = match script_request("fetch", body)? {
+        Ok(r) => r,
+        Err(a) => return Ok(a),
     };
     let to: Option<Box<dyn Write + Send>> = match &s.to {
         None => None,
         Some(p) => Some(Box::new(std::fs::File::create(p).map_err(|e| format!("fetch: write {p}: {e}"))?)),
     };
-    Ok(reword(gay_http::send_script(&s.req, raw, to)))
+    Ok(gay_server_core::asks::reword(gay_http::send_script(&s.req, raw, to)))
+}
+
+/// The request a script's `ask` (fetch, open-stream) makes and its body, or the answer to a bad
+/// one. It may go to any host: the script is the user's own tool, not a game or an app on the
+/// web. A `"file"` that can't be read stops the script.
+fn script_request(ask: &str, body: &Value) -> Result<Result<(gay_http::ScriptRequest, Option<gay_http::Outgoing>), Value>, String> {
+    let mut e = body.clone();
+    if !e.is_object() {
+        return Ok(Err(failed(format!("{ask} wants {{\"url\" ..}}"))));
+    }
+    e["id"] = json!(ask);
+    let s = match gay_http::check_script(&e, &own_host(&e)) {
+        Ok(s) => s,
+        Err(a) => return Ok(Err(gay_server_core::asks::reword(a))),
+    };
+    let raw = match &s.raw {
+        None => None,
+        Some(gay_http::RawBody::Text(t)) => Some(gay_http::Outgoing::bytes(t.clone().into_bytes(), s.kind.as_deref().unwrap_or("text/plain; charset=utf-8"))),
+        Some(gay_http::RawBody::File(path)) => {
+            let (file, size) = open_file(ask, path)?;
+            Some(gay_http::Outgoing::file(file, size, s.kind.as_deref().unwrap_or(gay_server_core::files::content_type(path))))
+        }
+    };
+    Ok(Ok((s, raw)))
 }
 
 /// The seconds an upload-file may take, unless it says (`timeout`), and at most.
@@ -652,8 +664,9 @@ fn proc(body: &Value) -> Result<Value, String> {
     }
 }
 
-/// Stop the programs still running when the script ends.
+/// Stop the programs still running when the script ends, and hang up its connections.
 fn stop_spawned() {
+    conn::close_all();
     if let Ok(mut m) = SPAWNED.lock() {
         for (_, mut c) in std::mem::take(&mut *m) {
             let _ = c.kill();

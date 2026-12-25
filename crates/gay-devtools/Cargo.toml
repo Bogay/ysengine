@@ -18,6 +18,8 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 serde_yaml_ng = "0.10"
 # `gay script`'s hash-file (script.rs).
 sha2 = "0.10"
+# `gay script`'s open-socket (script_conn.rs): the relay client's WebSockets, built for it already.
+tungstenite = { version = "0.30", default-features = false, features = ["handshake", "rustls-tls-native-roots", "rustls-tls-webpki-roots"] }
 # The host of the URL a `gay script` fetch asks for (script.rs).
 url = "2"
 gay-core = { path = "../gay-core" }

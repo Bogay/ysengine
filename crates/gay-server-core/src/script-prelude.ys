@@ -80,6 +80,27 @@ defn kill(proc): hash-map("proc" hash-map("op" "kill" "id" get(proc "id")))
 # running are stopped, and nobody gets their answers.
 defn at-exit(ask): hash-map("at-exit" ask)
 
+# ---- Sockets and streams (docs/scripts.md, "Sockets and streams") ----
+# Open a WebSocket (ws:// or wss://): {"ok" true "status" 101 "id"} for the
+# asks below, or {"ok" false "status" "error"} from a server that refused.
+defn open-socket(url): hash-map("conn" hash-map("op" "socket" "url" url))
+
+# Fetch url (opts as for fetch), and answer when the headers are there:
+# {"ok" "status" "headers" "id"}. Its text comes with conn-next.
+defn open-stream:
+  (url): open-stream(url {})
+  (url opts): hash-map("conn" merge(get(fetch(url opts) "fetch") hash-map("op" "stream")))
+
+# What came next, waiting ms for it (5000): {"text" t}, nil when nothing
+# came, or {"closed" true "code" "reason"} once it is over.
+defn conn-next:
+  (conn): conn-next(conn 5000)
+  (conn ms): hash-map("conn" hash-map("op" "next" "id" get(conn "id") "ms" ms))
+# Send text on a socket: nil.
+defn conn-send(conn text): hash-map("conn" hash-map("op" "send" "id" get(conn "id") "text" text))
+# Close it: nil.
+defn conn-close(conn): hash-map("conn" hash-map("op" "close" "id" get(conn "id")))
+
 # ---- A game on a remote link (docs/scripts.md, "Playing a game from a script") ----
 # Listen for a game: {"port" "token" "urls" [..] "linked"}, and "play" (the
 # page's address) with {"dir" game "web" true}. Start the game with one of

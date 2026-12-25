@@ -1708,6 +1708,7 @@ dependencies = [
  "serde_json",
  "serde_yaml_ng",
  "sha2 0.10.9",
+ "tungstenite 0.30.0",
  "url",
  "wat",
 ]

@@ -126,45 +126,9 @@ impl std::io::Read for Exactly {
 /// `"size"` in place of the body. Every answer that came has `"headers"`, by
 /// lower-case name: text, or a list for one that came more than once.
 pub fn send_script(req: &Request, body: Option<Outgoing>, to: Option<Box<dyn Write + Send>>) -> Value {
-    let body = match (body, &req.upload, &req.body) {
-        (Some(b), ..) => Some(b),
-        (None, Some(u), _) => match upload_body(u, &|h| Err(format!("no stored file {h:?} in a script"))) {
-            Ok((kind, bytes)) => Some(Outgoing::bytes(bytes, &kind)),
-            Err(e) => return failed(e),
-        },
-        (None, None, Some(text)) => Some(Outgoing::bytes(text.clone().into_bytes(), content_type(req))),
-        (None, None, None) => None,
-    };
-    let size = body.as_ref().map(|b| b.size);
-    let mut r = ureq::http::Request::builder().method(req.method.name()).uri(&req.url);
-    if !req.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("accept")) {
-        r = r.header("accept", if to.is_some() { "*/*" } else { "application/json" });
-    }
-    if let Some(b) = &body {
-        r = r.header("content-type", &b.kind).header("content-length", b.size.to_string());
-        // A server that refuses a big file (too large, a bad token) says so
-        // before it is sent; one that doesn't know the header costs a second.
-        if b.size > EXPECT_ABOVE {
-            r = r.header("expect", "100-continue");
-        }
-    }
-    for (k, v) in &req.headers {
-        r = r.header(k, v);
-    }
-    let request = match r.body(body.map_or_else(ureq::SendBody::none, |b| b.body)) {
+    let mut resp = match start(req, body, if to.is_some() { "*/*" } else { "application/json" }, &agent(req, req.timeout)) {
         Ok(r) => r,
-        Err(e) => return failed(e),
-    };
-    let mut resp = match agent(req, req.timeout).run(request) {
-        Ok(r) => r,
-        // The server answered and hung up while the body was still going out.
-        Err(ureq::Error::Io(e))
-            if size.is_some() && matches!(e.kind(), std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted) =>
-        {
-            let size = size.unwrap_or(0);
-            return failed(format!("the server closed the connection before the whole file was sent ({size} bytes; it may take only smaller ones): {e}"));
-        }
-        Err(e) => return failed(explain(e.to_string())),
+        Err(e) => return e,
     };
     let status = resp.status().as_u16();
     let headers = answer_headers(resp.headers());
@@ -189,6 +153,126 @@ pub fn send_script(req: &Request, body: Option<Outgoing>, to: Option<Box<dyn Wri
         m.insert("headers".into(), headers);
     }
     answer
+}
+
+/// The text of an answer, piece by piece as it comes ([`open_stream`]). Dropped, it
+/// closes the connection, also while a piece is waited for.
+pub struct Pieces {
+    agent: ureq::Agent,
+    texts: std::sync::mpsc::Receiver<Result<String, String>>,
+}
+
+impl Pieces {
+    /// The next piece: None when nothing came within `wait`. Err when the answer is over, with
+    /// why if it broke off ("" at its end).
+    pub fn next(&self, wait: std::time::Duration) -> Result<Option<String>, String> {
+        use std::sync::mpsc::RecvTimeoutError::{Disconnected, Timeout};
+        match self.texts.recv_timeout(wait) {
+            Ok(piece) => piece.map(Some),
+            Err(Timeout) => Ok(None),
+            Err(Disconnected) => Err(String::new()),
+        }
+    }
+}
+
+impl Drop for Pieces {
+    fn drop(&mut self) {
+        self.agent.clone().shutdown();
+    }
+}
+
+/// Pieces of a stream kept for a script that doesn't ask for them; past this the server waits.
+const PIECES_WAITING: usize = 256;
+
+/// Send a script's request and answer as soon as the headers are there: the body comes
+/// as [`Pieces`]. The request's `timeout` is for the headers; the body may take any time.
+pub fn open_stream(req: &Request, body: Option<Outgoing>) -> (Value, Option<Pieces>) {
+    let config = config().timeout_connect(Some(req.timeout)).timeout_recv_response(Some(req.timeout)).build();
+    let agent: ureq::Agent = config.into();
+    let resp = match start(req, body, "*/*", &agent) {
+        Ok(r) => r,
+        Err(e) => return (e, None),
+    };
+    let status = resp.status().as_u16();
+    let answer = json!({"ok": (200..300).contains(&status), "status": status, "headers": answer_headers(resp.headers())});
+    let (give, texts) = std::sync::mpsc::sync_channel(PIECES_WAITING);
+    std::thread::spawn(move || {
+        let mut body = resp.into_body().into_reader();
+        let (mut buf, mut rest) = (vec![0u8; 64 << 10], Vec::new());
+        loop {
+            let piece = match body.read(&mut buf) {
+                Ok(0) if rest.is_empty() => return,
+                Ok(0) => Ok(String::from_utf8_lossy(&std::mem::take(&mut rest)).into_owned()),
+                Ok(n) => {
+                    rest.extend_from_slice(&buf[..n]);
+                    Ok(whole_text(&mut rest))
+                }
+                Err(e) => Err(explain(e.to_string())),
+            };
+            let over = piece.is_err();
+            if piece.as_ref().is_ok_and(String::is_empty) {
+                continue;
+            }
+            if give.send(piece).is_err() || over {
+                return;
+            }
+        }
+    });
+    (answer, Some(Pieces { agent, texts }))
+}
+
+/// Take the text out of `bytes`, all but a character at the end that isn't whole yet.
+fn whole_text(bytes: &mut Vec<u8>) -> String {
+    let end = match std::str::from_utf8(bytes) {
+        Err(e) if e.error_len().is_none() => e.valid_up_to(),
+        _ => bytes.len(),
+    };
+    let rest = bytes.split_off(end);
+    String::from_utf8_lossy(&std::mem::replace(bytes, rest)).into_owned()
+}
+
+/// Send the request, with `body` in place of its own when there is one, and wait for the headers.
+fn start(req: &Request, body: Option<Outgoing>, accept: &str, agent: &ureq::Agent) -> Result<ureq::http::Response<ureq::Body>, Value> {
+    let body = match (body, &req.upload, &req.body) {
+        (Some(b), ..) => Some(b),
+        (None, Some(u), _) => match upload_body(u, &|h| Err(format!("no stored file {h:?} in a script"))) {
+            Ok((kind, bytes)) => Some(Outgoing::bytes(bytes, &kind)),
+            Err(e) => return Err(failed(e)),
+        },
+        (None, None, Some(text)) => Some(Outgoing::bytes(text.clone().into_bytes(), content_type(req))),
+        (None, None, None) => None,
+    };
+    let size = body.as_ref().map(|b| b.size);
+    let mut r = ureq::http::Request::builder().method(req.method.name()).uri(&req.url);
+    if !req.headers.iter().any(|(k, _)| k.eq_ignore_ascii_case("accept")) {
+        r = r.header("accept", accept);
+    }
+    if let Some(b) = &body {
+        r = r.header("content-type", &b.kind).header("content-length", b.size.to_string());
+        // A server that refuses a big file (too large, a bad token) says so
+        // before it is sent; one that doesn't know the header costs a second.
+        if b.size > EXPECT_ABOVE {
+            r = r.header("expect", "100-continue");
+        }
+    }
+    for (k, v) in &req.headers {
+        r = r.header(k, v);
+    }
+    let request = match r.body(body.map_or_else(ureq::SendBody::none, |b| b.body)) {
+        Ok(r) => r,
+        Err(e) => return Err(failed(e)),
+    };
+    match agent.run(request) {
+        Ok(r) => Ok(r),
+        // The server answered and hung up while the body was still going out.
+        Err(ureq::Error::Io(e))
+            if size.is_some() && matches!(e.kind(), std::io::ErrorKind::BrokenPipe | std::io::ErrorKind::ConnectionReset | std::io::ErrorKind::ConnectionAborted) =>
+        {
+            let size = size.unwrap_or(0);
+            Err(failed(format!("the server closed the connection before the whole file was sent ({size} bytes; it may take only smaller ones): {e}")))
+        }
+        Err(e) => Err(failed(explain(e.to_string()))),
+    }
 }
 
 fn answer_headers(headers: &ureq::http::HeaderMap) -> Value {
