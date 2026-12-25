@@ -33,6 +33,37 @@ Each file runs against a freshly loaded game, so definitions in one file do not
 change what the game does in the next. Names a test file defines may still be
 visible to later files, so do not rely on a name being undefined.
 
+## What no test calls: `--coverage`
+
+`--coverage` marks the functions the tests call, and lists the functions of `main.ys` and
+`src/*.ys` that none of them called:
+
+```bash
+gay test examples/games/delve --coverage
+```
+
+```text
+ok    tests/agent.ys
+ok    tests/levels.ys
+ok    tests/settings.ys
+3 passed, 0 failed
+coverage: the tests call 26 of 43 functions (60%)
+not called:
+  main.ys:284: log-say
+  main.ys:285: sfx
+  main.ys:288: dice
+  ...
+```
+
+- A function is called or not: a call that takes only one side of an `if` counts like any other.
+- The game's load calls `init` and draws a first `view`. That doesn't count, as no test looks at
+  what they return. `config` is left out of the list.
+- `defn`s count, and not a `defscript`'s hooks, a `defshader` or a plugin's functions.
+- With NAME, only the files that ran count. The exit status stays the tests' own.
+
+A function that is called can still be wrong without a test noticing. [`gay mutate`](#what-no-test-notices-gay-mutate)
+looks for that.
+
 ## Assertions
 
 Each returns nil when it passes and a message when it fails. `check` collects
@@ -327,6 +358,62 @@ The exit code is 1 when a problem was found, as without `--json`.
   and gets a warning when it does so later: those games do not run.
 - A game that reads `input.music` gets no music position while fuzzed, so its replay in a
   window may differ.
+
+## What no test notices: `gay mutate`
+
+`gay mutate` makes one change at a time to the game's code, such as `==` to `!=`, and runs the
+tests that reach the changed place. A test that fails has noticed the change. A change that no test
+notices is a rule of the game that could break without anyone hearing of it:
+
+```bash
+gay mutate examples/games/delve
+```
+
+```text
+mutate delve: 107 changes to make, 81 of them where a test reaches
+
+the game plays differently, and no test notices:
+  main.ys:203:7: dissoc(..) does nothing in update (by update 20)
+      apply fx: dissoc(s "sfx") play-music("ambient" 0.5) concat(s.sfx.map(\(play-sound(_))) vol when(answer [answer]))
+  ...
+
+no test notices, and the played input shows no difference:
+  main.ys:174:7: == becomes != in carve-level
+      (k == 1): procgen-caves(st COLS ROWS {"fill" 0.4 "steps" 3 "keep" "connect"})
+  ...
+
+no test reaches:
+  main.ys:297: attack (3 changes)
+  ...
+
+mutate delve: 11 s, the tests notice 61 of 81 changes (75%)
+```
+
+These changes are made to the functions of `main.ys` and `src/*.ys`, never to the files on disk:
+
+- A comparison turns around (`==` and `!=`, `<` and `>=`, `>` and `<=`), and `&&` and `||` swap.
+- `not(..)` goes, and the condition of an `if`, `when` or `cond` turns around.
+- `assoc`, `assoc-in`, `dissoc`, `conj`, `disj`, `update`, `update-in` and `merge` do nothing.
+
+Numbers stay as they are, since most of them are a matter of feel that no test needs to hold.
+
+What no test notices is then played beside the unchanged game, on three random runs like
+[`gay fuzz`](#random-input-gay-fuzz)'s and on the recordings given with `--input`. The list starts
+with the changes that stop the game or change its state, then those that only change the picture.
+"By update 20" is where the difference was first seen; the two games are compared every 20 updates.
+The rest may need input the runs didn't have, or make no difference at all, so read them last.
+
+The tests must pass before anything is changed. A change that stops the game or makes a test run
+far longer than before counts as noticed. The exit status is 0 whatever is found: aim for tests of
+the rules that matter, not for 100%.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--only FILE` | every file | Only change files with this in their path (`src/40`). |
+| `--input FILE` | none | A recording to play the changes on too (`gay run --record`); may be given several times. |
+| `--time SECONDS` | 600 | How long the run may take, about. The changes are tried in a mixed order, so a run cut short has looked everywhere. |
+| `--jobs N` | the machine's cores | How many changes are tried at the same time. |
+| `--json` | off | Print a line of JSON for each missed change (`missed`) and each function no test reaches (`unreached`), then the counts (`end`). |
 
 ## In a browser
 

@@ -11,6 +11,7 @@ pub mod lsp;
 pub mod fmt;
 pub mod doc;
 pub mod testrun;
+pub mod coverage;
 pub mod testphys;
 pub mod script;
 pub mod server;

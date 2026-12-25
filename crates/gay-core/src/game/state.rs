@@ -55,6 +55,12 @@ impl Game {
         self.fix_error(msg)
     }
 
+    /// The game file and its own line for line `n` of the program the game's files were joined
+    /// into; None for the engine's lines around them.
+    pub fn source_place(&self, n: i64) -> Option<(&str, i64)> {
+        self.source_map.map_line(n)
+    }
+
     /// The current game state. It lives in YS, so this costs a JSON round
     /// trip the first time after each tick; avoid calling it every frame.
     pub fn state(&mut self) -> &Value {

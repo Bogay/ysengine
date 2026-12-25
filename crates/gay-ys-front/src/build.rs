@@ -97,7 +97,8 @@ fn as_items(v: V) -> Vec<V> {
     }
 }
 
-fn build_defn_defaults(name: &V, doc: &V, args: &V, body: &V, kind: &str) -> R<Option<V>> {
+/// KIND is `defn` or `fn` as a symbol, with the place it is written.
+fn build_defn_defaults(name: &V, doc: &V, args: &V, body: &V, kind: V) -> R<Option<V>> {
     let Some(args) = args.vec_items() else { return Ok(None) };
     let dargs: Vec<&V> = args.iter().filter(|a| matches!(a.kind(), Some(K::SymD(..)))).collect();
     if dargs.is_empty() {
@@ -139,7 +140,7 @@ fn build_defn_defaults(name: &V, doc: &V, args: &V, body: &V, kind: &str) -> R<O
         call.extend(dvals);
         bodies.push(lst(vec![vect(nargs), lst(call)]));
     }
-    Ok(Some(V::L(vec![V::L(vec![sym(kind), name.clone(), doc.clone()]), V::L(bodies)])))
+    Ok(Some(V::L(vec![V::L(vec![kind, name.clone(), doc.clone()]), V::L(bodies)])))
 }
 
 fn build_defn(key: &Node, val: &Node) -> R<(V, V)> {
@@ -187,13 +188,14 @@ fn build_defn(key: &Node, val: &Node) -> R<(V, V)> {
         }
         _ => (V::Nil, body),
     };
-    if let Some(r) = build_defn_defaults(&name, &doc, &args, &body, &kind)? {
+    // The header line is where the function is written.
+    let kind = sym(kind).with_span(key.span);
+    if let Some(r) = build_defn_defaults(&name, &doc, &args, &body, kind.clone())? {
         let V::L(mut kv) = r else { unreachable!() };
         let v = kv.pop().unwrap();
         return Ok((kv.pop().unwrap(), v));
     }
-    // The header line is where the function is written.
-    Ok((V::L(vec![sym(kind).with_span(key.span), name, doc, args]), body))
+    Ok((V::L(vec![kind, name, doc, args]), body))
 }
 
 fn build_xmap(items: &[Node]) -> R<V> {
