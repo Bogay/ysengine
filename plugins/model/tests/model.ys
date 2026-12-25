@@ -177,7 +177,14 @@ tint =: assoc-in(tint ["solids" 0 "faces" 0 "material"] "wall")
 tint-draw =: model-draw(tint)
 tint-over =: model-draw(tint {"color" "#00ff00"})
 
+# The csg plugin cuts the same faces natively: as many triangles, and the same area.
+defn csg-area(solid): reduce(+ 0 map(\(tri-area(solid _)) apply(concat csg-triangles(solid))))
+defn csg-same?(solid):
+  mine =: mapcat(\(model-face-triangles(solid _)) get(solid "faces"))
+  =>: (count(apply(concat csg-triangles(solid))) == count(mine)) && near?(csg-area(solid) reduce(+ 0 map(\(tri-area(solid _)) mine)))
+
 =>: check(
+  expect("the csg plugin cuts the same faces into as many triangles" mapv(csg-same? vector(box wall ell two diamonds kite open)) [true true true true true true true])
   expect("a material's colour goes on its mesh, with its image when it has one" mapv(\(vector(get(_ "mesh") get(_ "color") get(_ "texture"))) tint-draw) [["tint.red" "#ff0000" nil] ["tint.wall" "#808080" "bricks"]])
   expect("a colour given to model-draw wins" mapv(\(get(_ "color")) tint-over) ["#00ff00" "#00ff00"])
   expect("a .glb takes the colour as linear light" model-impl-linear("#ff0000") [1.0 0.0 0.0 1])

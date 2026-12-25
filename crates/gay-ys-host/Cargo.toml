@@ -22,6 +22,7 @@ gay-plugin = { path = "../gay-plugin" }
 gay-extra = { path = "../gay-extra" }
 gay-spatial = { path = "../gay-spatial", optional = true }
 gay-slice = { path = "../gay-slice", optional = true }
+gay-csg = { path = "../gay-csg", optional = true }
 gay-tui = { path = "../gay-tui", optional = true }
 gay-nav = { path = "../gay-nav", optional = true }
 gay-yarn = { path = "../gay-yarn", optional = true }
@@ -39,10 +40,11 @@ gay-guest = { path = "../gay-guest", optional = true }
 gay-wasm = { path = "../gay-wasm", optional = true }
 
 [features]
-default = ["spatial", "slice", "tui", "nav", "yarn", "table", "markdown", "avg", "synth", "blender", "wasm", "schema"]
+default = ["spatial", "slice", "csg", "tui", "nav", "yarn", "table", "markdown", "avg", "synth", "blender", "wasm", "schema"]
 # The spatial hash: spatial-grid, grid-near, grid-pairs (#319).
 spatial = ["dep:gay-spatial"]
 slice = ["dep:gay-slice"]
+csg = ["dep:gay-csg"]
 # Terminal-style UIs with ratatui: tui-buffer, tui-text.
 tui = ["dep:gay-tui"]
 # Pathfinding: nav-grid, nav-path, nav-flow, nav-step, nav-reach.

@@ -732,6 +732,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gay-csg"
+version = "0.7.0"
+dependencies = [
+ "gay-plugin",
+ "gay-ys",
+ "spade",
+]
+
+[[package]]
 name = "gay-dsp"
 version = "0.7.0"
 dependencies = [
@@ -1007,6 +1016,7 @@ version = "0.7.0"
 dependencies = [
  "gay-avg",
  "gay-blender",
+ "gay-csg",
  "gay-extra",
  "gay-guest",
  "gay-markdown",
