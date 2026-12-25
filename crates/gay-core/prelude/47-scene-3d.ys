@@ -62,3 +62,10 @@ defn scene-camera-cmd(s id):
 defn scene-impl-pos3(e):
   p =: get(e "pos" [0 0 0])
   =>: vector(nth(p 0 0) nth(p 1 0) nth(p 2 0))
+
+# A light3d look at a 3D entity: a point light, or a spot light, which the
+# entity's rot turns from its own direction (straight down without one).
+defn scene-impl-light3d(look pos rot):
+  dir =: get(look "light3d")
+  dir =: if(sequential?(dir) dir when((get(look "cone" 0) > 0) [0 -1 0]))
+  =>: hash-map("pos" pos "light3d" if(dir m4-apply-dir(m4-rot(rot) dir) true))

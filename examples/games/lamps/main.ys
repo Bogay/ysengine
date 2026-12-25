@@ -1,12 +1,13 @@
 !ys-0
 
-# LAMPS: point lights and fog in 3D. A dark hall lit by four flickering lamps
-# on posts and a fifth carried round by a drone; fog swallows the far end.
+# LAMPS: point lights, a spot light and fog in 3D. A dark hall lit by four
+# flickering lamps on posts and a drone's searchlight; fog swallows the far end.
 #   left / right   turn the camera
 #   F              fog on and off
 #   L              the lamps on and off
-# Uses light3d with pos (a point light: color, range, energy), camera3d's
-# fog, and a 3D group that carries the drone's lamp with it.
+# Uses light3d with pos (a point light: color, range, energy; with a direction
+# and a cone a spot light), camera3d's fog, and a 3D group that carries and
+# turns the drone's searchlight.
 
 W =: 640
 H =: 360
@@ -16,7 +17,7 @@ LAMPS =:: [[[-4, 1.6, -4], '#ffb060'], [[4, 1.6, -4], '#ffb060'], [[-4, 1.6, 4],
 
 defn config()::
   title: Lamps
-  about: '3D point lights and fog: a dark hall lit by flickering lamps and a drone with its own. Left/right turn, F fog, L lamps.'
+  about: '3D point lights and fog: a dark hall lit by flickering lamps and a searchlight. Left/right turn, F fog, L lamps.'
   width:: W
   height:: H
   tick-rate: 60
@@ -47,7 +48,7 @@ defn lamp-view(s i lamp):
   parts =: if(s.lamps [post bulb light] [post])
   =>: hash-map("group" parts "pos" assoc(pos 1 0))
 
-# The drone circles the hall with its own lamp, which its group carries.
+# The drone circles the hall, its searchlight on the floor ahead of it.
 defn drone-view(s):
   a =: s.t * 0.6
   =>::
@@ -60,11 +61,13 @@ defn drone-view(s):
       scale: 0.2
       color: '#e8fff0'
       unlit: true
-    - light3d: true
+    - light3d: [0, -0.6, 1]
       pos: [0, -0.3, 0]
+      cone: 0.7
+      soft: 0.4
       color: '#c0ffe0'
-      range: 4
-      energy: 1.2
+      range: 10
+      energy: 5
     pos:: vector((6 * clojure::math/cos(a)) 1.2 (6 * clojure::math/sin(a)))
     rot:: 0 - a
 

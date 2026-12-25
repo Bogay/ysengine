@@ -656,6 +656,19 @@ fn point_lights_and_fog() {
     let p = img.get_pixel(24, 16).0;
     assert!(p[0] > 80 && p[0] < under[0] && p[1] == 0 && p[2] == 0, "a dimmer red lamp on the right: {p:?}");
     assert_eq!(img.get_pixel(8, 16).0, black);
+    // A spot light: a disc on the floor, dark outside its cone, as bright in
+    // its middle as a point light there, and turned away none at all.
+    let spot = |dir: serde_json::Value| serde_json::json!({"light3d": dir, "pos": [0, 4, 0], "range": 12, "cone": 1, "soft": 0.4});
+    let round = shoot(&mut gpu, floor(vec![serde_json::json!({"light3d": true, "pos": [0, 4, 0], "range": 12})], false));
+    let disc = shoot(&mut gpu, floor(vec![spot(serde_json::json!([0, -1, 0]))], false));
+    assert_eq!(disc.get_pixel(16, 16), round.get_pixel(16, 16), "full in the middle");
+    // Half the cone's width, 0.5 radians, is 2.2 units of floor: 6 pixels.
+    for x in 0..32u32 {
+        let (d, r) = (disc.get_pixel(x, 16).0[0], round.get_pixel(x, 16).0[0]);
+        let off = (x as f32 + 0.5 - 16.0).abs();
+        assert!(if off > 6.0 { d == 0 } else { d > 0 && d <= r }, "x {x}: {d} of {r}");
+    }
+    assert!(shoot(&mut gpu, floor(vec![spot(serde_json::json!([0, 1, 0]))], false)) == dark, "it shines up");
     // Unlit meshes ignore it.
     assert_eq!(shoot(&mut gpu, floor(vec![lamp.clone()], true)), shoot(&mut gpu, floor(vec![], true)));
     // A lamp out of reach of the floor, or fog past everything: the very same pixels.
@@ -788,7 +801,7 @@ fn camera_clip_plane() {
 #[test]
 fn shader_3d_light_array_size() {
     assert!(COMMON_3D.contains(&format!("array<PointLight, {}>", crate::mesh::MAX_POINT_LIGHTS)));
-    assert_eq!(U3_FLOATS * 4, 960);
+    assert_eq!(U3_FLOATS * 4, 1088);
 }
 
 /// `blend: add` on 3D draws adds their colour (times alpha) over what is

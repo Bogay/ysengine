@@ -75,14 +75,17 @@ fn ys_finish3(i: VOut, c: vec4<f32>) -> vec4<f32> {
         let face = s.x * 0.55 + s.z * 0.38 + s.y * select(0.3, 0.88, n.y > 0.0);
         lit = vec3<f32>(face * clamp(0.75 + 0.15 * i.world.y, 0.5, 1.0));
     }
-    // Point lights: (1 - d / range)^2, times how much the surface faces it.
+    // Point lights: (1 - d / range)^2, times how much the surface faces it,
+    // and a spot's from its cone's edge (0) to where it is full (1).
     let count = u32(u.eye.w);
     for (var k = 0u; k < count; k = k + 1u) {
         let p = u.points[k];
         let to = p.pos_range.xyz - i.world;
         let d = length(to);
         let fall = max(1.0 - d / p.pos_range.w, 0.0);
-        lit = lit + p.color.rgb * (fall * fall * max(dot(n, to / max(d, 1e-6)), 0.0));
+        let way = to / max(d, 1e-6);
+        let beam = clamp((dot(-way, p.cone.xyz) - p.cone.w) * p.color.w, 0.0, 1.0);
+        lit = lit + p.color.rgb * (fall * fall * max(dot(n, way), 0.0)) * (beam * beam * (3.0 - 2.0 * beam));
     }
     // `unlit` carries the draw's flags: 1 unlit, plus 2 for `fog: false`.
     let no_fog = i.unlit > 1.5;

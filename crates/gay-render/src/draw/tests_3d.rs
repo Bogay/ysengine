@@ -907,9 +907,9 @@ fn light3d_point_lights_parse() {
     assert_eq!(
         b.scene.points,
         [
-            PointLight { pos: [1.0, 2.0, 3.0], color: [2.0, 0.0, 0.0], range: 4.0 },
-            PointLight { pos: [0.0, 1.0, 0.0], color: [1.0; 3], range: 5.0 },
-            PointLight { pos: [1.0, 0.0, -5.0], color: [1.0; 3], range: 5.0 },
+            PointLight { pos: [1.0, 2.0, 3.0], color: [2.0, 0.0, 0.0], range: 4.0, spot: None },
+            PointLight { pos: [0.0, 1.0, 0.0], color: [1.0; 3], range: 5.0, spot: None },
+            PointLight { pos: [1.0, 0.0, -5.0], color: [1.0; 3], range: 5.0, spot: None },
         ]
     );
     assert_eq!(b.scene.light, crate::mesh::Light::default(), "the sun is left alone");
@@ -918,7 +918,7 @@ fn light3d_point_lights_parse() {
     assert_eq!(b.scene.points.len(), 3);
     // Bad values.
     let err = |c: Value| Builder::new(&mut CubeAndImage).command(&c).unwrap_err();
-    assert!(err(json!({"light3d": [0, -1, 0], "pos": [0, 0, 0]})).contains("point light"));
+    assert!(err(json!({"light3d": [0, -1], "pos": [0, 0, 0]})).contains("a direction [x y z]"));
     // The sun's shadows: off unless asked, true for the defaults, or a map of them.
     let sun = |c: Value| {
         let mut t = CubeAndImage;
@@ -947,11 +947,43 @@ fn light3d_point_lights_parse() {
     assert_eq!(b.clipped[0].points.len(), 1);
 }
 
+/// A `light3d` with `pos` and a direction or a `cone` is a spot light, which
+/// 3D groups turn.
+#[test]
+fn light3d_spot_lights_parse() {
+    let spot = |c: Value| {
+        let mut t = CubeAndImage;
+        let mut b = Builder::new(&mut t);
+        b.command(&c).unwrap();
+        b.scene.points[0].spot
+    };
+    let near = |a: f32, b: f32| (a - b).abs() < 1e-5;
+    let s = spot(json!({"light3d": [0, 0, -2], "pos": [0, 1, 0], "cone": 1, "soft": 0.5})).unwrap();
+    assert_eq!(s.dir, [0.0, 0.0, -1.0]);
+    assert!(near(s.outer, 0.5f32.cos()) && near(s.inner, 0.25f32.cos()), "{s:?}");
+    // A direction alone has the default cone, a cone alone shines down.
+    assert!(near(spot(json!({"light3d": [1, 0, 0], "pos": [0, 1, 0]})).unwrap().outer, 0.4f32.cos()));
+    assert_eq!(spot(json!({"light3d": true, "pos": [0, 1, 0], "cone": 1})).unwrap().dir, [0.0, -1.0, 0.0]);
+    // No cone, or one all the way round: a point light.
+    assert_eq!(spot(json!({"light3d": [1, 0, 0], "pos": [0, 1, 0], "cone": 0})), None);
+    assert_eq!(spot(json!({"light3d": true, "pos": [0, 1, 0], "cone": std::f64::consts::TAU})), None);
+    // A hard edge still has an inside.
+    let hard = spot(json!({"light3d": true, "pos": [0, 1, 0], "cone": 1, "soft": 0})).unwrap();
+    assert!(hard.inner > hard.outer);
+    // A group turns it (a quarter turn around y takes -z to -x) but doesn't scale it.
+    let turned = spot(json!({"group": [{"light3d": [0, 0, -1], "pos": [0, 0, 0]}], "pos": [5, 0, 0], "rot": std::f64::consts::FRAC_PI_2, "scale": 3})).unwrap();
+    assert!(near(turned.dir[0], -1.0) && near(turned.dir[1], 0.0) && near(turned.dir[2], 0.0), "{turned:?}");
+    let err = |c: Value| Builder::new(&mut CubeAndImage).command(&c).unwrap_err();
+    assert!(err(json!({"light3d": [0, 0, 0], "pos": [0, 0, 0]})).contains("isn't 0"));
+    assert!(err(json!({"light3d": true, "pos": [0, 0, 0], "cone": 7})).contains("cone needs a number from 0 to 6.28"));
+    assert!(err(json!({"light3d": true, "pos": [0, 0, 0], "cone": 1, "soft": 2})).contains("soft needs a number from 0 to 1"));
+}
+
 /// More than MAX_POINT_LIGHTS: the nearest to the camera, ties in command order.
 #[test]
 fn point_lights_nearest_eight() {
     use crate::mesh::{nearest_points, PointLight, MAX_POINT_LIGHTS};
-    let at = |x: f32, range: f32| PointLight { pos: [x, 0.0, 0.0], color: [1.0; 3], range };
+    let at = |x: f32, range: f32| PointLight { pos: [x, 0.0, 0.0], color: [1.0; 3], range, spot: None };
     // Twelve lights, farthest first; two pairs at the same distance.
     let mut lights: Vec<PointLight> = (0..10).rev().map(|i| at(i as f32 * 2.0 + 1.0, 1.0)).collect();
     lights.push(at(-3.0, 2.0)); // as far as x 3, and after it

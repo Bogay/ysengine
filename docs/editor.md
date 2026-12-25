@@ -269,8 +269,8 @@ Code, Input and the editor plugins' tools) puts its own panel on the right.
   cameras are part of the file ([3D scenes](prelude/scene.md#3d-scenes-cameras-lights-sun-and-sky)):
   with nothing selected the Scene section adds and edits the **Sun** (direction, colour, ambient,
   which can come from the sky, and shadows), the **Sky** gradient and the **Fog**. A 3D entity's
-  Shape menu has **light3d**, a point light (Range, Energy and Colour rows; the view draws a bulb in
-  its colour, and range rings while it is selected), and **camera3d**, a camera (Priority, Fov, Look
+  Shape menu has **light3d**, a point light (Range, Energy, Colour and Cone rows, a Cone above 0 making it a spot
+  light; the view draws a bulb in its colour, and range rings or the cone while it is selected), and **camera3d**, a camera (Priority, Fov, Look
   at and Follow rows; the view draws a frustum, brighter for the live one). A camera's **Set from
   view** puts it where the view is, looking the same way (with Follow, it sets the offset), and
   **Look through** moves the view to it. In a 3D scene Add's light is a point light. For an indoor

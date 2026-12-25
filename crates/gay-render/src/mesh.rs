@@ -470,34 +470,7 @@ impl Default for Light {
     }
 }
 
-/// Most point lights one 3D scene lights per pixel: the size of the 3D
-/// shader's light array (crates/gay-render/src/gpu/). More are fine; the nearest to the
-/// camera are used (`nearest_points`).
-pub const MAX_POINT_LIGHTS: usize = 8;
-
-/// A `light3d` command with `pos`: a point light, in world space (after
-/// any 3D groups), with its colour in linear RGB times `energy`. It lights
-/// `color * (1 - d / range)^2` at distance `d`, nothing past `range`.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PointLight {
-    pub pos: [f32; 3],
-    pub color: [f32; 3],
-    pub range: f32,
-}
-
-/// The `MAX_POINT_LIGHTS` of `lights` nearest to `eye`, nearest first;
-/// lights at the same distance keep their command order.
-pub fn nearest_points(lights: &[PointLight], eye: [f32; 3]) -> Vec<PointLight> {
-    let dist = |l: &PointLight| {
-        let d = sub(l.pos, eye);
-        dot(d, d)
-    };
-    let mut v = lights.to_vec();
-    // Stable, so ties go by command order.
-    v.sort_by(|a, b| dist(a).total_cmp(&dist(b)));
-    v.truncate(MAX_POINT_LIGHTS);
-    v
-}
+pub use crate::lamps::{MAX_POINT_LIGHTS, PointLight, nearest_points};
 
 // ---------------------------------------------------------------- built-in shapes
 

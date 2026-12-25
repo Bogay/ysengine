@@ -181,8 +181,8 @@
   the grass, and each blade of the one `meshes` command has
   [values of its own](drawing.md#a-value-for-each-item-of-a-batch) for how stiff and dry it is.
   Click the pond to drop ripples; W toggles the wind, R the rain.
-- **`examples/games/lamps`**: 3D point lights and fog. A dark hall lit by four flickering lamps on posts
-  and a drone that carries its own lamp in a 3D group; fog fades the far walls. F toggles the fog,
+- **`examples/games/lamps`**: 3D point lights, a spot light and fog. A dark hall lit by four flickering
+  lamps on posts and a drone that carries a searchlight in a 3D group; fog fades the far walls. F toggles the fog,
   L the lamps.
 - **`examples/games/lines`**: concave `poly` shapes (a star, an L, an arrow) and `polyline` with each joint
   and cap, a closed line and a rope with a colour per point; hover to see picking follow the shapes.

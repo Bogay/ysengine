@@ -252,10 +252,8 @@ impl Gpu {
             u[40..44].copy_from_slice(&plane);
         }
         for (k, p) in points.iter().enumerate() {
-            let at = 44 + k * 8;
-            u[at..at + 3].copy_from_slice(&p.pos);
-            u[at + 3] = p.range;
-            u[at + 4..at + 7].copy_from_slice(&p.color);
+            let at = 44 + k * crate::lamps::LIGHT_FLOATS;
+            u[at..at + crate::lamps::LIGHT_FLOATS].copy_from_slice(&p.floats());
         }
         let sky = scene.camera.sky;
         if let Some(f) = scene.camera.fog

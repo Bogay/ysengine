@@ -886,7 +886,9 @@ entities:
   and `shadows`; see [3D](../3d.md)). `scene-draw` puts the camera and the sun before
   the entities.
 - A look `{light3d: true, range, color, energy}` is a [point light](../3d.md#point-lights-and-fog)
-  at the entity, so it moves with it and with its parent.
+  at the entity, so it moves with it and with its parent. With `cone` (and `soft`) it is a
+  [spot light](../3d.md#spot-lights): the entity's `rot` turns it from straight down, or from the
+  direction in `light3d: [x y z]`.
 - A look `{camera3d: true}` makes the entity a virtual camera; it draws nothing. The scene
   shows the one with the highest `priority` (default 0; the first in file order on a tie),
   or the one `scene-camera-use(s id)` chose. A camera is at its `pos`, turned by its `rot`

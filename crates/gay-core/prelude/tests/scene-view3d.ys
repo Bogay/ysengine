@@ -1,4 +1,4 @@
-# Tests for a 3D scene's cameras, sky, fog, sun and point lights
+# Tests for a 3D scene's cameras, sky, fog, sun, point and spot lights
 # (45-scene.ys, scene-view3d and the camera entities).
 
 v3-env =::
@@ -40,6 +40,7 @@ v3-cams =: filter(\(get(_ "camera3d")) v3-draw)
 v3-cam =: first(v3-cams)
 v3-sun =: first(filter(\(vector?(get(_ "light3d"))) v3-draw))
 v3-lamp =: first(filter(\(get(_ "light3d") == true) v3-draw))
+v3-spot =: \(mapv(fn([x] int(clojure::math/round(double(x)))) get(scene-impl-cmd(_2 [0 1 0] _1 1 "lamp") "light3d")))
 v3-wide =: first(filter(\(get(_ "camera3d")) scene-draw(scene-camera-use(v3-s "wide"))))
 v3-low =: scene-camera-cmd(v3-s "low")
 v3-moved =: first(filter(\(get(_ "camera3d")) scene-draw(assoc(v3-s "camera3d" cam3-orbit([0 0 0] 0.5 0.3 10)))))
@@ -59,6 +60,9 @@ v3-plain =: scene-draw(v3-spawn("plain"))
   expect("without look-at it looks along its -z" v3-low {"camera3d" [0 1 0] "target" [0 1 -1]})
   expect("the sun is a light3d" v3-sun {"light3d" [-0.4 -1 -0.3] "ambient" "sky" "shadows" true})
   expect("a light3d look is a point light at the entity" select-keys(v3-lamp ["pos" "range" "energy" "color" "id"]) {"pos" [2 2 0] "range" 6 "energy" 1.5 "color" "#ffb060" "id" "lamp"})
+  expect("with a cone it is a spot light, straight down" v3-spot(nil {"light3d" true "cone" 1}) [0 -1 0])
+  expect("the entity's rot turns it" v3-spot([(clojure::math/PI / 2) 0 0] {"light3d" true "cone" 1}) [0 0 -1])
+  expect("a direction of its own" v3-spot([0 (clojure::math/PI / 2) 0] {"light3d" [0 0 -1]}) [-1 0 0])
   expect("s.camera3d wins" get(v3-moved "camera3d") cam3-pos(cam3-orbit([0 0 0] 0.5 0.3 10)))
   expect("and keeps the file's sky" get(v3-moved "sky") {"top" "#203060" "horizon" "#e0a070"})
   expect("a sky without cameras gives the default camera" get(v3-hazy "camera3d") [0 2 6])

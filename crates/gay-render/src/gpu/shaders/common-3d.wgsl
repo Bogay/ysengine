@@ -1,5 +1,7 @@
-// Point lights (mesh::PointLight): pos_range: x y z range, color: linear rgb.
-struct PointLight { pos_range: vec4<f32>, color: vec4<f32> };
+// Point and spot lights (lamps::PointLight): pos_range: x y z range, color:
+// linear rgb and (w) how fast a spot's edge fades; cone: the way a spot
+// shines and (w) the cosine of its edge (-2: a point light).
+struct PointLight { pos_range: vec4<f32>, color: vec4<f32>, cone: vec4<f32> };
 // sun_dir: xyz and (w) 1 for an editor's full-bright face shading;
 // eye: the camera's position and (w) how many point lights there are;
 // fog_color: rgb and (w) 1 with fog; fog_range: near, far, and the

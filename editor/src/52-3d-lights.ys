@@ -2,7 +2,8 @@
 
 # Point lights (a look {light3d: true, range, color, energy}) in the 3D
 # view (52-3d.ys): a bulb in the light's colour at each one, and, for the
-# selected ones, three rings as wide as their range, so the lit ball shows.
+# selected ones, three rings as wide as their range, so the lit ball shows
+# (for a spot light, its cone out to the range).
 
 # The first light3d look an entity draws, or nil.
 defn ed-3d-light-of(s e):
@@ -27,6 +28,17 @@ defn ed-3d-light-rings(s pr):
   doc =: ed-doc(s)
   mapcat: partial(ed-3d-light-ring s pr doc) ed-sels(s)
 
+# A spot light's cone, as lines through points: the circle it ends in, `rad`
+# from the light at p, and four edges to it.
+defn ed-3d-cone(l p rad cone rot):
+  d =: v3-norm(get(scene-impl-light3d(l p rot) "light3d"))
+  side =: v3-norm(v3-cross(d if((abs(d.1) > 0.9) [1 0 0] [0 1 0])))
+  up =: v3-cross(side d)
+  far =: v3-add(p v3-scale(d (rad * clojure::math/cos((cone / 2)))))
+  r =: rad * clojure::math/sin((cone / 2))
+  at =: fn([a] v3-add(far v3-add(v3-scale(side (r * clojure::math/cos(a))) v3-scale(up (r * clojure::math/sin(a))))))
+  =>: conj(mapv(\(vector(p at((_ * (clojure::math/PI / 2))))) range(4)) mapv(\(at((_ * (clojure::math/PI / 24)))) range(49)))
+
 defn ed-3d-light-ring(s pr doc id):
   e =: doc && ed-entity(s.scene doc id)
   e =: e && ed-3d-placed(s e)
@@ -37,5 +49,6 @@ defn ed-3d-light-ring(s pr doc id):
     lc =: get(l "color")
     c =: if((string?(lc) && (count(lc) == 7)) str(lc "80") "#ffffff80")
     circle =: fn([f] map(\(v3-add(p f(clojure::math/cos(_) clojure::math/sin(_)))) map(\(_ * (clojure::math/PI / 24)) range(49))))
-    rings =: vector(circle(fn([a b] vector((rad * a) 0 (rad * b)))) circle(fn([a b] vector((rad * a) (rad * b) 0))) circle(fn([a b] vector(0 (rad * a) (rad * b)))))
+    cone =: get(l "cone" if(sequential?(get(l "light3d")) 0.8 0))
+    rings =: if((0 < cone < clojure::math/PI) ed-3d-cone(l p rad cone get(e "rot")) vector(circle(fn([a b] vector((rad * a) 0 (rad * b)))) circle(fn([a b] vector((rad * a) (rad * b) 0))) circle(fn([a b] vector(0 (rad * a) (rad * b))))))
     =>: mapcat(fn([ring] keep(\(when-let([l ed-3d-segment(pr first(_) second(_))] ed-3d-line(l c 1))) partition(2 1 ring))) rings)
