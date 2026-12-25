@@ -98,6 +98,7 @@ defn juice-hitstop(s secs):
 defn juice-slowmo(s factor secs):
   juice-impl-put(s {"slow" factor "slow-left" secs})
 
+# Is a hitstop on (see `juice-hitstop`)?
 defn juice-stopped?(s): get(juice-impl-of(s) "stop-left") > 0
 
 # Game time for this update: 0 during hitstop, dt * factor during slow-mo.
@@ -108,11 +109,11 @@ defn juice-dt(s dt):
     (j.slow-left > 0): dt * j.slow
     else: dt
 
+defn juice-impl-post?(c): map?(c) && contains?(c "post")
+
 # Wrap draw commands with the shake, and draw the flash on top. `post`
 # commands among them stay outside the shaken group, after the flash, so
 # they cover the whole frame (a post inside a group covers only the group).
-defn juice-impl-post?(c): map?(c) && contains?(c "post")
-
 defn juice-view(s w h cmds):
   o =: juice-shake-offset(s)
   g =: hash-map("group" vec(remove(juice-impl-post? cmds)) "x" first(o) "y" second(o))

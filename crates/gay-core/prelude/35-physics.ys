@@ -17,6 +17,7 @@ defn phys-add(id opts): merge(opts {"physics" "add" "id" id})
 # Change a body: "pos", "rot", "vel", "spin", "type", "sleep", ...
 defn phys-set(id opts): merge(opts {"physics" "set" "id" id})
 
+# Take a body out of the world.
 defn phys-remove(id): hash-map("physics" "remove" "id" id)
 
 # An instant kick, optionally "at" a world point.
@@ -42,6 +43,7 @@ defn phys-move(id v & more):
 defn phys-joint(id a b & more):
   merge: first(more) hash-map("physics" "joint" "id" id "a" a "b" b)
 
+# Take a joint away; its bodies stay.
 defn phys-unjoint(id): hash-map("physics" "unjoint" "id" id)
 
 # Cast a ray from one point to another. The answer comes with the next
@@ -67,6 +69,7 @@ defn phys-thaw(ids): hash-map("physics" "freeze" "ids" phys-impl-ids(ids) "on" f
 # Freeze every body but those in except (a list of ids).
 defn phys-freeze-all(except): hash-map("physics" "freeze" "all" true "except" except)
 
+# Thaw every frozen body.
 defn phys-thaw-all(): hash-map("physics" "freeze" "all" true "on" false)
 
 defn phys-impl-ids(ids): if(sequential?(ids) ids vector(ids))
@@ -75,8 +78,10 @@ defn phys-impl-ids(ids): if(sequential?(ids) ids vector(ids))
 # (bodies added since are gone, removed ones come back). phys-forget drops it.
 defn phys-snapshot(name): hash-map("physics" "snapshot" "name" name)
 
+# Put the world back to what `phys-snapshot` kept under name.
 defn phys-restore(name): hash-map("physics" "restore" "name" name)
 
+# Drop the copy that `phys-snapshot` kept under name.
 defn phys-forget(name): hash-map("physics" "forget" "name" name)
 
 # Keep the last `seconds` of motion so phys-rewind can play it backwards
@@ -171,6 +176,8 @@ defn phys-body(s id): get(phys-bodies(s) id)
 # Is a phys-rewind playing? phys-rewind-left(s): its seconds still to go.
 defn phys-rewinding?(s): number?(phys-rewind-left(s))
 
+# The seconds a playing `phys-rewind` still has to go: "done" in the step it
+# lands in, nil when none plays.
 defn phys-rewind-left(s): get(get(s "physics" {}) "rewind")
 
 # Did a phys-rewind land in the last step?
@@ -180,6 +187,7 @@ defn phys-rewound?(s): get(get(s "physics" {}) "rewind") == "done"
 # last step, by id; phys-broke?(s id) for one.
 defn phys-broken(s): get(get(s "physics" {}) "broken" [])
 
+# Did the joint id break in the last step?
 defn phys-broke?(s id): some(\(_ == id) phys-broken(s)) == true
 
 # A force field pushing every body in its reach, every step: kind "pull"
@@ -195,11 +203,13 @@ defn phys-field(id kind opts): merge(opts hash-map("physics" "field" "id" id "ki
 # Move or change a field by id: phys-field-set("hole" {"at" [0 2 0]}).
 defn phys-field-set(id opts): merge(opts hash-map("physics" "field" "id" id))
 
+# Take a force field away.
 defn phys-field-off(id): hash-map("physics" "field" "id" id "off" true)
 
 # The fields whose life ran out in the last step, by id; phys-spent?(s id) for one.
 defn phys-spent(s): get(get(s "physics" {}) "spent" [])
 
+# Did the field id's life run out in the last step?
 defn phys-spent?(s id): some(\(_ == id) phys-spent(s)) == true
 
 # A pack (bodies added with "pack" name): {"ids" [...] "pos" [...] "rot"
@@ -265,5 +275,7 @@ defn phys-rect(b w h)::
 defn phys-circle(b r):
   hash-map("circle" vector(b.x b.y r))
 
+# A line command from the middle of a ball body to its edge, turning with it:
+# draw it over `phys-circle`.
 defn phys-spoke(b r):
   hash-map("line" vector(b.x b.y (b.x + (r * clojure::math/cos(b.rot))) (b.y + (r * clojure::math/sin(b.rot)))))

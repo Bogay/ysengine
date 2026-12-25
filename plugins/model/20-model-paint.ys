@@ -13,10 +13,16 @@
 # the faces each time, so paint is put on after the modelling: a face whose
 # outline changes gets another island.
 
+# How far the paint sits off the faces, in units.
 MODEL-PAINT-LIFT =: 0.004
+
+# The pixels between two faces in the paint image.
 MODEL-PAINT-GAP =: 4
+
+# The sides a paint image can have, in pixels.
 MODEL-PAINT-SIZES =: vector(256 512 1024 2048 4096)
 
+# Does the model have a paint layer?
 defn model-paint?(model): map?(get(model "paint"))
 
 # The name of a model's paint mesh, and of its image: "room.paint".

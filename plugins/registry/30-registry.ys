@@ -16,6 +16,7 @@
 #
 #   routes =: vec(concat(REGISTRY-ROUTES site-routes))
 
+# The registry's routes, for the app to add to its own.
 REGISTRY-ROUTES =::
 - [GET,  /index/:owner/:file,                   registry-index]
 - [GET,  /search,                               registry-search]
@@ -28,11 +29,11 @@ REGISTRY-ROUTES =::
 REGISTRY-NAME =: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
 REGISTRY-OWNER =: /^[a-z0-9][a-z0-9.-]{0,252}$/
 
-defn registry-name-ok?(name): string?(name) && boolean(re-matches(REGISTRY-NAME name))
+defn- registry-name-ok?(name): string?(name) && boolean(re-matches(REGISTRY-NAME name))
 
-defn registry-owner-ok?(owner): string?(owner) && boolean(re-matches(REGISTRY-OWNER owner)) && clojure::string/includes?(owner '.')
+defn- registry-owner-ok?(owner): string?(owner) && boolean(re-matches(REGISTRY-OWNER owner)) && clojure::string/includes?(owner '.')
 
-defn registry-fail(status error): json(status hash-map('ok' false 'error' error))
+defn- registry-fail(status error): json(status hash-map('ok' false 'error' error))
 
 # The id without case, -, _ and .: two ids that fold the same look alike.
 defn registry-fold(id): clojure::string/replace(clojure::string/lower-case(id) /[-_.]/ '')
@@ -48,7 +49,7 @@ defn registry-index(req):
     registry-index-of(str(owner '/' name))
     registry-fail(404 'no such package')
 
-defn registry-index-of(id):
+defn- registry-index-of(id):
   q =: 'SELECT p.id AS pid, p.description, v.version, v.hash, v.requires, v.engine, v.yanked FROM registry_packages p JOIN registry_versions v ON v.id = p.id WHERE p.id = ? ORDER BY v.published, v.version'
   ask sql(q id):
     fn(r):
@@ -57,11 +58,11 @@ defn registry-index-of(id):
         registry-fail(404 str('no package ' id))
         json(registry-index-data(rows))
 
-defn registry-index-data(rows):
+defn- registry-index-data(rows):
   top =: first(rows)
   =>: hash-map('name' get(top 'pid') 'description' get(top 'description') 'versions' mapv(registry-version-data rows))
 
-defn registry-version-data(row):
+defn- registry-version-data(row):
   id =: get(row 'pid')
   v =: get(row 'version')
   m =: hash-map('version' v 'file' str('files/' id '/' v '.gay') 'hash' get(row 'hash')
@@ -103,13 +104,13 @@ defn registry-publish(req):
     registry-check(req up)
     registry-fail(400 'send the .gay as the body (gay pkg publish)')
 
-defn registry-check(req up):
+defn- registry-check(req up):
   ask package-check(get(up 'handle')):
     \(registry-checked(req up _))
 
-defn registry-id(req): str(req.params.owner '/' req.params.name)
+defn- registry-id(req): str(req.params.owner '/' req.params.name)
 
-defn registry-checked(req up p):
+defn- registry-checked(req up p):
   id =: registry-id(req)
   want-v =: header(req 'x-gay-version')
   want-h =: header(req 'x-gay-hash')
@@ -130,17 +131,17 @@ defn registry-did-url(req owner):
     str(clojure::string/replace(base /\/+$/ '') '/' owner '/did.json')
     str('https://' owner '/.well-known/did.json')
 
-defn registry-verify(req up):
+defn- registry-verify(req up):
   url =: registry-did-url(req req.params.owner)
   ask fetch(url):
     \(registry-fetched(req up url _))
 
-defn registry-fetched(req up url r):
+defn- registry-fetched(req up url r):
   if ((get(r 'status') == 200) && map?(get(r 'body'))):
     registry-verify-with(req up get(r 'body'))
     registry-fail(400 str('no DID document of the owner at ' url ' (' get(r 'status') ' ' get(r 'error' '') ')'))
 
-defn registry-verify-with(req up doc):
+defn- registry-verify-with(req up doc):
   ask package-check(get(up 'handle') doc):
     fn(v):
       if get(v 'ok'):
@@ -153,14 +154,14 @@ defn registry-standing(id version k):
   ask sql(q registry-fold(id) id version):
     \(k(first(get(_ 'rows' [{}]))))
 
-defn registry-refusal(id version s):
+defn- registry-refusal(id version s):
   have =: get(s 'have')
   cond:
     (have && (have != id)): registry-fail(409 str(id ' looks too much like ' have ' (case, -, _ and . aside)'))
     (get(s 'taken') == 1): registry-fail(409 str(id ' ' version ' is published already; publish a new version'))
     else: nil
 
-defn registry-may(req up p):
+defn- registry-may(req up p):
   id =: get(p 'id')
   version =: get(p 'version')
   registry-standing id version:
@@ -178,7 +179,7 @@ defn registry-keep(req up p):
         registry-insert(req p key)
         registry-fail(500 'the file store failed')
 
-defn registry-insert(req p key):
+defn- registry-insert(req p key):
   id =: get(p 'id')
   owner =: get(p 'owner')
   version =: get(p 'version')
@@ -191,10 +192,10 @@ defn registry-insert(req p key):
   ask sql-batch(rows):
     \(registry-inserted(id version p _))
 
-defn registry-insert-version-sql():
+defn- registry-insert-version-sql():
   =>: 'INSERT INTO registry_versions (id, version, hash, size, requires, engine, yanked, account, published, blob, key) SELECT p.id, ?, ?, ?, ?, ?, 0, ?, ?, ?, ? FROM registry_packages p WHERE p.id = ? COLLATE BINARY AND NOT EXISTS (SELECT 1 FROM registry_versions v WHERE v.id = p.id AND v.version = ?)'
 
-defn registry-inserted(id version p r):
+defn- registry-inserted(id version p r):
   added =: get(get(get(r 'results' []) 2 {}) 'changes' 0)
   cond:
     not(get(r 'ok')): registry-fail(500 'the registry store failed')
@@ -211,6 +212,7 @@ defn registry-inserted(id version p r):
 # account only says who sent it.
 REGISTRY-YANK-MS =: 600000
 
+# The handler of POST /packages/:owner/:name/:version/yank.
 defn registry-yank(req):
   b =: if(map?(req.body) req.body {})
   y =: boolean(get(b 'yanked' true))
@@ -223,12 +225,12 @@ defn registry-yank(req):
     (registry-gap(req.now time) > REGISTRY-YANK-MS): registry-fail(400 'the yank was signed too long ago, or ahead; sign it again')
     else: registry-yank-signed(req b y)
 
-defn registry-gap(a b): if((a > b) (a - b) (b - a))
+defn- registry-gap(a b): if((a > b) (a - b) (b - a))
 
-defn registry-yank-message(req y time):
+defn- registry-yank-message(req y time):
   str("gay-package-yank 1\n" registry-id(req) "\n" req.params.version "\n" if(y 'true' 'false') "\n" time "\n")
 
-defn registry-yank-signed(req b y):
+defn- registry-yank-signed(req b y):
   url =: registry-did-url(req req.params.owner)
   ask fetch(url):
     fn(r):
@@ -236,7 +238,7 @@ defn registry-yank-signed(req b y):
         registry-yank-check(req b y get(r 'body'))
         registry-fail(400 str('no DID document of the owner at ' url ' (' get(r 'status') ' ' get(r 'error' '') ')'))
 
-defn registry-yank-check(req b y doc):
+defn- registry-yank-check(req b y doc):
   ask did-signed(doc get(b 'did') get(b 'key') registry-yank-message(req y get(b 'time')) get(b 'sig')):
     fn(v):
       if get(v 'ok'):
@@ -251,7 +253,7 @@ defn registry-yank-once(req b y):
         registry-yank-do(req y)
         registry-fail(409 'this signed yank was used already, sign a new one')
 
-defn registry-yank-do(req y):
+defn- registry-yank-do(req y):
   ask sql('UPDATE registry_versions SET yanked = ? WHERE id = ? AND version = ?' if(y 1 0) registry-id(req) req.params.version):
     fn(r):
       if (get(r 'changes' 0) > 0):

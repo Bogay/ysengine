@@ -165,7 +165,8 @@ defn input-impl-again?(r old a t):
 # Pass the last update's result as prev to count held time ("time", seconds
 # per held action) and honour "repeat": a held action with a repeat is in
 # "pressed" (and "repeated") again every repeat seconds. Keep it in the
-# state (nil at first):   act =: input-actions(in s.binds s.act)
+# state (nil at first):
+#   act =: input-actions(in s.binds s.act)
 # With on-screen touch controls in binds (input.yaml's touch:), touches over
 # them press touch-<name> keys, and the result also holds "touch", what
 # touch-controls-view draws. Passing prev makes the touch keys exact (a
@@ -189,8 +190,12 @@ defn input-impl-actions(in binds):
 # One action at a time.
 defn action-held?(in binds action):
   input-impl-on?: get(input-impl-with-touch(in binds nil false) "keys") binds action
+
+# Did one of the action's keys go down in this update?
 defn action-pressed?(in binds action):
   input-impl-on?: get(input-impl-with-touch(in binds nil false) "pressed") binds action
+
+# Did one of the action's keys come up in this update?
 defn action-released?(in binds action):
   input-impl-on?: get(input-impl-with-touch(in binds nil false) "released") binds action
 
@@ -285,7 +290,8 @@ defn input-impl-file(x):
 # The bindings a game starts with: default-actions, then input.yaml's
 # actions, then the player's rebinds saved with input-save-binds (save slot
 # "_input"; before 0.2 it was "input", read while there is no "_input").
-# Keep the result in the state:   binds:: input-binds(env)
+# Keep the result in the state:
+#   binds:: input-binds(env)
 defn input-binds(env):
   saves =: get(env "saves") || hash-map()
   slot =: if(contains?(saves "_input") "_input" "input")
@@ -594,7 +600,8 @@ defn input-impl-touch-apply(in binds spec ptouch diff):
 # The name of the touch control at canvas point (x, y), or nil. act is
 # input-actions' result. Mouse emulation (a tap clicks, the first finger
 # holds mouse-left) also reaches the game, so a game that clicks things
-# can skip clicks over a control:   when-not touch-control-at(act mx my): ...
+# can skip clicks over a control:
+#   when-not touch-control-at(act mx my): ...
 defn touch-control-at(act x y):
   t =: hash-map("x" x "y" y)
   get: first(filter(fn([c] input-impl-touch-in?(c t)) get-in(act ["touch" "controls"]))) "name"

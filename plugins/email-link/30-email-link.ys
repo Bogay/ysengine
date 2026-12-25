@@ -8,6 +8,7 @@
 # changes nothing, since mail scanners open links too: the page there posts
 # the token back.
 
+# The minutes a link works for.
 EMAIL-LINK-MINUTES =: 15
 
 # Where the link in the mail goes: PUBLIC_URL + this + ?token=...
@@ -19,7 +20,7 @@ EMAIL-LINK-LIMITS =::
   ip: [20, 3600]
   address: [3, 900]
 
-defn email-link-limited(req which key go k):
+defn- email-link-limited(req which key go k):
   lim =: get(EMAIL-LINK-LIMITS which)
   rate-check req str('email-link-' which) first(lim) second(lim) key go:
     fn(_ retry): auth-fail(k str('too many e-mails; wait ' (quot(retry 60) + 1) ' minutes'))
@@ -37,9 +38,9 @@ defn email-link-send(req address next k):
         \(email-link-limited(req 'address' to \(email-link-new(req to next k)) k))
         k
 
-defn email-link-key(hash): str('email-link:' hash)
+defn- email-link-key(hash): str('email-link:' hash)
 
-defn email-link-new(req to next k):
+defn- email-link-new(req to next k):
   ask random-hex(32):
     fn(token):
       ask sha256(token):
@@ -51,7 +52,7 @@ defn email-link-new(req to next k):
                 email-link-mail(req to token k)
                 auth-fail(k 'the link store failed')
 
-defn email-link-mail(req to token k):
+defn- email-link-mail(req to token k):
   url =: str(auth-public-url(req) EMAIL-LINK-PATH '?token=' token)
   email-send req merge(email-link-message(req url) hash-map('to' to)):
     fn(r):
@@ -70,7 +71,7 @@ defn email-link-message(req url):
       str('It works once, for ' EMAIL-LINK-MINUTES " minutes. If you didn't ask for it, ignore this mail.\n")
   =>: hash-map('subject' str('Your link to ' site) 'text' text)
 
-defn email-link-expired(k): auth-fail(k 'the link has expired or was used; ask for a new one')
+defn- email-link-expired(k): auth-fail(k 'the link has expired or was used; ask for a new one')
 
 # The kv key of a token from a link, given to go; k gets a failure when it
 # has another shape.
@@ -110,7 +111,7 @@ defn email-link-elsewhere?(req entry):
   link =: get(entry 'link')
   =>: some?(link) && (link != get(req.account 'id'))
 
-defn email-link-take(req key k):
+defn- email-link-take(req key k):
   auth-take key:
     fn(entry):
       if map?(entry):

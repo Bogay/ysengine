@@ -13,13 +13,28 @@
 # pixel-save writes as a PNG; pixel-data is the doc as a file keeps it
 # (frames as rows of hex digits), and pixel-from-data reads one back.
 
+# The 16 colours of a picture made without a "palette"; the first is clear.
 PIXEL-PALETTE =:: ['#00000000', '#1b1c2a', '#5b2a46', '#2b4a7a', '#2f7d4a', '#8a4b2a', '#626a7a', '#c8ccd8', '#f0605a', '#f5a33b', '#f4e45a', '#5ad05a', '#4ab0f0', '#8a6ad8', '#f08ac0', '#ffffff']
+
+# The digit a file keeps each palette colour as.
 PIXEL-DIGITS =: "0123456789abcdef"
+
+# The colour's index for each digit of a file.
 PIXEL-DIGIT-OF =: zipmap(map(str PIXEL-DIGITS) range(16))
+
+# The most steps undo keeps.
 PIXEL-UNDO =: 50
+
+# The most frames a picture has.
 PIXEL-MAX-FRAMES =: 16
+
+# The most pixels on a side.
 PIXEL-MAX-SIDE =: 64
+
+# The editor's tools: [id label key].
 PIXEL-TOOLS =:: [[pen, Pen, p], [erase, Erase, e], [fill, Fill, f], [pick, Pick, i]]
+
+# The two colours of the checks behind clear pixels.
 PIXEL-CHECK =:: ['#3a3e4e', '#2c2f3c']
 # The picked tool's button.
 PIXEL-ON =: "#3f5d9a"
@@ -36,7 +51,10 @@ defn pixel-new:
     =>: hash-map("size" vector(w h) "palette" pal "frames" vector(vec(repeat((w * h) 0)))
       "frame" 0 "ink" min(1 (count(pal) - 1)) "tool" "pen" "fps" get(opts "fps" 8) "undo" [] "redo" [] "v" 0)
 
+# The picture's width in pixels.
 defn pixel-w(doc): first(get(doc "size"))
+
+# The picture's height in pixels.
 defn pixel-h(doc): second(get(doc "size"))
 
 # The doc as a file keeps it: {"size" "fps" "palette" "frames"}, each
@@ -123,6 +141,7 @@ defn pixel-impl-push(doc):
   merge doc:
     hash-map("undo" vec(take-last(PIXEL-UNDO u)) "redo" [])
 
+# The doc without its last step (the same doc when there is none).
 defn pixel-undo(doc):
   u =: get(doc "undo" [])
   if seq(u):
@@ -132,6 +151,7 @@ defn pixel-undo(doc):
       =>: pixel-impl-frames(doc first(step))
     else: doc
 
+# The doc with the last undone step done again.
 defn pixel-redo(doc):
   r =: get(doc "redo" [])
   if seq(r):
@@ -141,9 +161,13 @@ defn pixel-redo(doc):
       =>: pixel-impl-frames(doc first(step))
     else: doc
 
+# Is there a step to take back?
 defn pixel-can-undo?(doc): boolean(seq(get(doc "undo")))
+
+# Is there an undone step to do again?
 defn pixel-can-redo?(doc): boolean(seq(get(doc "redo")))
 
+# The current frame's pixels, row by row, as palette indexes.
 defn pixel-cells(doc): nth(get(doc "frames") get(doc "frame" 0))
 
 # Set cells ks of the current frame to colour c.
@@ -181,6 +205,8 @@ defn pixel-impl-region(doc k):
           keep(identity vector(when((x > 0) (q - 1)) when((x < (w - 1)) (q + 1)) when((y > 0) (q - w)) when((y < (h - 1)) (q + w)))))
         recur: into(pop(todo) nb) into(seen nb)
 
+# Fill the area of one colour around the pixel k (an index into `pixel-cells`)
+# with the picked colour.
 defn pixel-fill(doc k): pixel-impl-paint(doc vec(pixel-impl-region(doc k)) get(doc "ink"))
 
 # Frames: add (a copy of the current one, after it), remove, move to.
@@ -193,6 +219,7 @@ defn pixel-add-frame(doc):
       fs2 =: vec(concat(subvec(fs 0 (f + 1)) vector(nth(fs f)) subvec(fs (f + 1))))
       =>: assoc(pixel-impl-frames(pixel-impl-push(doc) fs2) "frame" (f + 1))
 
+# Remove the current frame; the last one stays.
 defn pixel-remove-frame(doc):
   fs =: get(doc "frames")
   f =: get(doc "frame" 0)
@@ -202,6 +229,7 @@ defn pixel-remove-frame(doc):
       fs2 =: vec(concat(subvec(fs 0 f) subvec(fs (f + 1))))
       =>: assoc(pixel-impl-frames(pixel-impl-push(doc) fs2) "frame" min(f (count(fs2) - 1)))
 
+# Make k the current frame, going round past the ends.
 defn pixel-go-frame(doc k): assoc(doc "frame" mod(k count(get(doc "frames"))))
 
 # ---- drawing

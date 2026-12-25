@@ -103,6 +103,10 @@ defn anim-play(player name):
 - **Internal names.** Definitions named with `-impl-` (the prelude's
   convention) and `defn-` functions are left out unless you pass `--private`.
 
+Every public name of the prelude and the engine's plugins has a doc comment (a test in
+`crates/gay-devtools/src/doc.rs` checks it). YS has no types, so say in words what each argument is
+when its name doesn't, what the function returns, and when that is nil.
+
 ## On the website
 
 The project's website shows the same reference under

@@ -1,7 +1,8 @@
 # ---- sound: sound, voice and music effects (docs/prelude/sound.md) ----
 #
 # The engine plays assets/<name>.wav, .ogg or .mp3. These build the effects;
-# return them with fx like any other:   fx(s play-sound("hit") play-music("theme"))
+# return them with fx like any other:
+#   fx(s play-sound("hit") play-music("theme"))
 
 defn sound-impl-name(name):
   if sequential?(name):

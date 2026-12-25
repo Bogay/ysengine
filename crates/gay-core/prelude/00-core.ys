@@ -1,7 +1,8 @@
 # ---- GAY Engine prelude (helpers available to every game) ----
 
 # Deterministic RNG. The seed lives in the game state under "seed".
-# Returns [float-in-0..1 new-state]:   r s =: roll(s)
+# Returns [float-in-0..1 new-state]:
+#   r s =: roll(s)
 defn roll(state):
   seed =: mod(((state.seed * 1103515245) + 12345) 2147483648)
   vector: (seed / 2147483648.0) assoc(state "seed" seed)
@@ -91,7 +92,8 @@ engine-plugins =: vector()
 # The names of the game's plugins, sorted: ["paths" "trail"].
 defn plugins(): engine-plugins
 
-# Does the game have the plugin called name?   plugin?("trail")
+# Does the game have the plugin called name?
+#   plugin?("trail")
 defn plugin?(name): boolean(some(\(_1 == name) engine-plugins))
 
 # Each plugin's manifest (plugins/<name>/plugin.yaml), by name; the engine
@@ -99,7 +101,8 @@ defn plugin?(name): boolean(some(\(_1 == name) engine-plugins))
 engine-plugin-info =: hash-map()
 
 # A plugin's manifest, with name, kind and requires filled in, or nil when
-# it has none:   plugin-info("trail") => {"name" "trail" "version" "1.0" ...}
+# it has none:
+#   plugin-info("trail") => {"name" "trail" "version" "1.0" ...}
 # A native plugin compiled into the engine gives what it says about itself:
 #   plugin-info("spatial") => {"name" "spatial" "kind" "native" "version"
 #     "0.2.0" "license" "MIT" "description" ... "functions" [...]}

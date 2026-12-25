@@ -21,6 +21,7 @@ defn timer-start(state name secs):
 defn timer-every(state name secs):
   timer-impl-put: state name {"left" secs "len" secs "every" true}
 
+# Drop a timer; it doesn't go off. Returns the state.
 defn timer-stop(state name):
   assoc state "timers":
     dissoc: timer-impl-table(state) name
@@ -49,9 +50,11 @@ defn timers-tick(state dt):
   out =: reduce(partial(timer-impl-step dt) vector(hash-map() vector()) timer-impl-table(state))
   =>: assoc(state "timers" out.0 "timers-fired" vec(sort(out.1)))
 
+# Did the timer go off in the last `timers-tick`?
 defn timer-fired?(state name):
   boolean: some(fn([n] (n == name)) get(state "timers-fired"))
 
+# Is the timer still counting?
 defn timer-on?(state name):
   contains?: timer-impl-table(state) name
 

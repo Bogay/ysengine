@@ -877,6 +877,7 @@ defn ui-impl-lists-toast(x y to align opts u it):
 # then one key name, joined by "+". The modifiers must match exactly, so
 # ctrl+z doesn't fire for ctrl+shift+z.
 
+# The usual shortcuts of an editor, as a shortcut table.
 ui-shortcut-defaults =::
   undo: [mod+z]
   redo: [mod+shift+z, mod+y]
@@ -949,6 +950,8 @@ defn ui-shortcut-text(table action):
 #   h =: undo-undo(h)     undo-doc(h)     # the scene before the move
 # opts of undo-new: "limit" (the most steps kept, 100).
 
+# A new undo history with doc as its document. opts: "limit", the most steps
+# kept (100).
 defn undo-new:
   (doc): undo-new(doc {})
   (doc opts): hash-map("doc" doc "past" vector() "future" vector() "limit" get(opts "limit" 100) "serial" 0 "saved" 0)
@@ -1004,7 +1007,10 @@ defn undo-redo(h):
       step =: peek(fut)
       assoc: h "doc" ui-impl-lists-apply(get(h "doc") get(step "changes") "new") "past" conj(vec(get(h "past")) step) "future" pop(fut)
 
+# Is there a step to take back?
 defn undo-can-undo?(h): not(empty?(get(h "past")))
+
+# Is there an undone step to do again?
 defn undo-can-redo?(h): not(empty?(get(h "future")))
 
 # The label of the step undo / redo would take ("" when none), for a menu

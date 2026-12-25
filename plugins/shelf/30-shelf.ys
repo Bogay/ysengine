@@ -18,6 +18,7 @@
 #
 #   routes =: vec(concat(SHELF-ROUTES site-routes))
 
+# The shelf's routes, for the app to add to its own.
 SHELF-ROUTES =::
 - [GET,    /shelf.json,             shelf-list]
 - [GET,    /carts/:file,            shelf-file]
@@ -35,13 +36,15 @@ SHELF-LIST-MAX =: 200
 # The cart.yaml formats this plugin reads (the cart plugin's).
 SHELF-FORMAT =: 1
 
+# The code in a private shelf's address: 16 hex digits.
 SHELF-CODE =: /^[0-9a-f]{16}$/
 
+# The categories a game can be uploaded in.
 SHELF-CATEGORIES =: hash-set('game' 'app' 'tool')
 
-defn shelf-fail(status error): json(status hash-map('ok' false 'error' error))
+defn- shelf-fail(status error): json(status hash-map('ok' false 'error' error))
 
-defn shelf-code-ok?(code): string?(code) && boolean(re-matches(SHELF-CODE code))
+defn- shelf-code-ok?(code): string?(code) && boolean(re-matches(SHELF-CODE code))
 
 # The text a cart.yaml key holds, trimmed, at most n characters; nil when
 # there is none.
@@ -52,6 +55,7 @@ defn shelf-text(c k n):
 
 # ---- reading: a shelf, a file
 
+# The columns every query of the shelf reads.
 SHELF-COLUMNS =: 'id, name, title, author, description, scene, size, hash, created, kind, category, game_id, version, engine, requires, signer, EXISTS (SELECT 1 FROM shelf_releases r WHERE r.game_id = shelf_carts.game_id AND r.account = shelf_carts.account) AS has_release'
 
 # GET /shelf.json and /s/<code>/shelf.json.
@@ -62,7 +66,7 @@ defn shelf-list(req):
     code: shelf-list-of(req str('SELECT ' SHELF-COLUMNS ' FROM shelf_carts WHERE code = ? ORDER BY id DESC LIMIT ' SHELF-LIST-MAX) [code])
     else: shelf-list-of(req str('SELECT ' SHELF-COLUMNS ' FROM shelf_carts WHERE code IS NULL ORDER BY id DESC LIMIT ' SHELF-LIST-MAX) [])
 
-defn shelf-list-of(req q args):
+defn- shelf-list-of(req q args):
   ask apply(sql q args):
     fn(r):
       rows =: get(r 'rows' [])
@@ -104,7 +108,7 @@ defn shelf-time(ms):
   mm =: quot(mod(rest 3600) 60)
   =>: str(y '-' shelf-pad(m) '-' shelf-pad(d) 'T' shelf-pad(hh) ':' shelf-pad(mm) ':' shelf-pad(mod(rest 60)) 'Z')
 
-defn shelf-pad(n): if((n < 10) str('0' n) str(n))
+defn- shelf-pad(n): if((n < 10) str('0' n) str(n))
 
 # GET /carts/<id>.gay (the public shelf's) and /s/<code>/carts/<id>.gay.
 # A cartridge never changes (a new upload is a new id), so it is cached
@@ -120,7 +124,7 @@ defn shelf-file(req):
     release: shelf-release(release.1 code)
     else: shelf-file-of(id.1 code)
 
-defn shelf-file-of(id code):
+defn- shelf-file-of(id code):
   q =: if(code 'SELECT blob FROM shelf_carts WHERE id = ? AND code = ?' 'SELECT blob FROM shelf_carts WHERE id = ? AND code IS NULL')
   args =: if(code [id code] [id])
   ask apply(sql q args):
@@ -148,15 +152,15 @@ defn shelf-upload(req):
     (some?(category) && not(contains?(SHELF-CATEGORIES category))): shelf-fail(400 'category is game, app or tool')
     else: shelf-counted(req up want)
 
-defn shelf-counted(req up want):
+defn- shelf-counted(req up want):
   rate-check req 'shelf-uploads' SHELF-UPLOADS-A-DAY 86400 get(req.account 'id'):
     \(shelf-check(req up want))
     shelf-over
 
-defn shelf-over(_ retry):
+defn- shelf-over(_ retry):
   shelf-fail: 429 str(SHELF-UPLOADS-A-DAY ' uploads a day, try again in ' (quot(retry 3600) + 1) ' hours')
 
-defn shelf-check(req up want):
+defn- shelf-check(req up want):
   ask package-check(get(up 'handle')):
     \(shelf-checked(req up want _))
 
@@ -176,7 +180,7 @@ defn shelf-cart-error(p):
     not(some(\(_ == str('scenes/' scene '.yaml')) get(p 'paths' []))): str('its cart.yaml names the scene ' scene ', but there is no scenes/' scene '.yaml in it')
     else: nil
 
-defn shelf-checked(req up want p):
+defn- shelf-checked(req up want p):
   err =: shelf-cart-error(p)
   cond:
     err: shelf-fail(400 err)
@@ -201,7 +205,7 @@ defn shelf-keep(req up p code):
         shelf-insert(req p key code)
         shelf-fail(500 'the file store failed')
 
-defn shelf-insert(req p key code):
+defn- shelf-insert(req p key code):
   game? =: get(p 'kind') == 'game'
   # A game's text is its index's preview; a cartridge's, its cart.yaml.
   c =: if(game? get(p 'game') get-in(p ['yaml' 'cart.yaml']))
@@ -219,7 +223,7 @@ defn shelf-insert(req p key code):
         json(201 hash-map('ok' true 'id' id 'name' get(p 'name') 'kind' get(p 'kind') 'title' title 'hash' get(p 'hash') 'code' code 'url' shelf-url(id code)))
         shelf-fail(500 'the shelf store failed')
 
-defn shelf-url(id code):
+defn- shelf-url(id code):
   if code: str('/s/' code '/carts/' id '.gay') str('/carts/' id '.gay')
 
 # ---- your cartridges, deleting
@@ -242,7 +246,7 @@ defn shelf-delete(req):
         shelf-delete-row(req get(row 'blob'))
         shelf-fail(404 'no such cartridge of yours')
 
-defn shelf-delete-row(req blob):
+defn- shelf-delete-row(req blob):
   ask sql('DELETE FROM shelf_carts WHERE id = ? AND account = ?' req.params.id get(req.account 'id')):
     fn(_):
       ask sql('SELECT 1 AS y FROM shelf_carts WHERE blob = ? LIMIT 1' blob):
@@ -275,7 +279,7 @@ defn shelf-release-put(req):
 defn shelf-json(text):
   try: json/load(text) catch(Exception _ nil)
 
-defn shelf-release-owned(req doc s):
+defn- shelf-release-owned(req doc s):
   q =: 'SELECT id, code, signer FROM shelf_carts WHERE account = ? AND game_id = ? AND kind = ? ORDER BY id DESC LIMIT 1'
   ask sql(q get(req.account 'id') get(s 'id') 'game'):
     fn(r):
@@ -286,7 +290,7 @@ defn shelf-release-owned(req doc s):
         (get(row 'signer') != get(s 'did')): shelf-fail(400 str('the statement is by ' get(s 'did') ', the game is signed by ' get(row 'signer')))
         else: shelf-release-keep(req doc s row)
 
-defn shelf-release-keep(req doc s row):
+defn- shelf-release-keep(req doc s row):
   q =: 'INSERT INTO shelf_releases (account, game_id, doc, seq, created) VALUES (?, ?, ?, ?, ?) ON CONFLICT (account, game_id) DO UPDATE SET doc = excluded.doc, seq = excluded.seq, created = excluded.created WHERE excluded.seq > shelf_releases.seq'
   code =: get(row 'code')
   url =: str(if(code str('/s/' code) '') '/carts/' get(row 'id') '.release.json')

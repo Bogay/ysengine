@@ -4,13 +4,15 @@
 # env.data to init. A game saves by returning the "save" effect from update.
 
 # The effect that writes data to a save slot ("main" unless named).
-# Saving nil deletes the slot.   fx(s save-effect(s.best) {"sound" "yay"})
+# Saving nil deletes the slot.
+#   fx(s save-effect(s.best) {"sound" "yay"})
 defn save-effect(data slot='main'):
   =>: hash-map("save" data "slot" slot)
 
 # The effect that asks for a slot as it is now (not as the game started):
 # the next update's input has it in input.load, {slot: data}, nil for an
-# empty slot. Not available in online games.   fx(s load-effect("world"))
+# empty slot. Not available in online games.
+#   fx(s load-effect("world"))
 defn load-effect(slot='main'):
   =>: hash-map("load" slot)
 
@@ -18,7 +20,8 @@ defn load-effect(slot='main'):
 defn loaded-data(in slot='main'):
   get-in: in vector("load" slot)
 
-# Return the state and save data in one go:   save-game(s {"best" 12})
+# Return the state and save data in one go:
+#   save-game(s {"best" 12})
 defn save-game(state data slot='main'):
   fx: state save-effect(data slot)
 

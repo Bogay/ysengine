@@ -127,6 +127,8 @@ defn det-impl-reduce(x):
       y0 =: r3 - w3
       =>: vector(mod(long(n) 4) y0 ((r3 - y0) - w3))
 
+# The sine of x radians, with the same bits on every machine and in the
+# browser.
 defn det-sin(x):
   q a b =: det-impl-reduce(double(x))
   cond:
@@ -135,6 +137,8 @@ defn det-sin(x):
     (q == 2): (- det-impl-ksin(a b))
     else: (- det-impl-kcos(a b))
 
+# The cosine of x radians, with the same bits on every machine and in the
+# browser.
 defn det-cos(x):
   q a b =: det-impl-reduce(double(x))
   cond:
@@ -143,6 +147,7 @@ defn det-cos(x):
     (q == 2): (- det-impl-kcos(a b))
     else: det-impl-ksin(a b)
 
+# The tangent of x radians: `det-sin` over `det-cos`.
 defn det-tan(x): det-sin(x) / det-cos(x)
 
 det-impl-atan-hi =:: [0.4636476090008061, 0.7853981633974483, 0.982793723247329, 1.5707963267948966]

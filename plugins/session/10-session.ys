@@ -11,9 +11,10 @@
 # on, before its handler runs. With PUBLIC_URL on https the
 # cookie is `__Host-sid` and Secure; on plain http (dev) it is `sid`.
 
+# The days a session lasts after its last visit.
 SESSION-DAYS =: 30
 
-defn session-ttl(): SESSION-DAYS * 86400
+defn- session-ttl(): SESSION-DAYS * 86400
 
 # ---- cookies
 
@@ -26,7 +27,7 @@ defn cookie(req name): get-in(req ['cookies' name])
 defn set-cookie(answer name value opts):
   after answer: \(append-header(_ 'set-cookie' cookie-text(name value opts)))
 
-defn cookie-text(name value opts):
+defn- cookie-text(name value opts):
   max-age =: get(opts 'max-age')
   parts =:
     vector:
@@ -44,17 +45,17 @@ defn cookie-text(name value opts):
 defn session-secure?(req):
   clojure::string/starts-with?(str(get-in(req ['env' 'PUBLIC_URL'])) 'https://')
 
-defn session-cookie-name(req): if(session-secure?(req) '__Host-sid' 'sid')
+defn- session-cookie-name(req): if(session-secure?(req) '__Host-sid' 'sid')
 
-defn session-cookie(answer req sid max-age):
+defn- session-cookie(answer req sid max-age):
   set-cookie answer session-cookie-name(req) sid:
     hash-map('max-age' max-age 'secure' session-secure?(req))
 
-defn session-key(hash): str('session:' hash)
+defn- session-key(hash): str('session:' hash)
 
-defn session-account-id(account): if(map?(account) get(account 'id') account)
+defn- session-account-id(account): if(map?(account) get(account 'id') account)
 
-defn session-index-key(account hash): str('account-sessions:' session-account-id(account) ':' hash)
+defn- session-index-key(account hash): str('account-sessions:' session-account-id(account) ':' hash)
 
 # ---- middleware
 
@@ -67,7 +68,7 @@ defn session-load(next):
       session-find(next req plain sid)
       next(plain)
 
-defn session-find(next req plain sid):
+defn- session-find(next req plain sid):
   ask sha256(sid):
     fn(hash):
       ask kv-get(session-key(hash)):
@@ -77,7 +78,7 @@ defn session-find(next req plain sid):
             session-loaded(next req s hash)
             next(plain)
 
-defn session-loaded(next req s hash):
+defn- session-loaded(next req s hash):
   go =:
     fn():
       next(assoc(req 'session' s 'account' get(s 'account') 'session-hash' hash))
@@ -100,7 +101,7 @@ defn need-account(next):
       next(req)
       redirect(303 str('/sign-in?next=' url-encode(session-here(req))))
 
-defn session-here(req):
+defn- session-here(req):
   q =: clojure::string/join('&' map(\(str(url-encode(key(_)) '=' url-encode(val(_)))) get(req 'query')))
   =>: if(empty?(q) req.path str(req.path '?' q))
 
@@ -180,14 +181,14 @@ defn csrf(next):
           csrf-refused(req 'no csrf token')
           csrf-compare(next req sent)
 
-defn csrf-compare(next req sent):
+defn- csrf-compare(next req sent):
   ask same-secret(sent get(req.session 'csrf')):
     fn(same):
       if same == true:
         next(req)
         csrf-refused(req 'a wrong csrf token')
 
-defn csrf-same-site?(req):
+defn- csrf-same-site?(req):
   site =: header(req 'sec-fetch-site')
   origin =: header(req 'origin')
   cond:
@@ -200,7 +201,7 @@ defn csrf-origin(req):
   m =: re-find(/^[a-zA-Z][a-zA-Z0-9+.-]*:\/\/[^\/?#]+/ str(get-in(req ['env' 'PUBLIC_URL'])))
   =>: if(string?(m) m first(m))
 
-defn csrf-sent(req):
+defn- csrf-sent(req):
   body =: req.body
   field =: when(map?(body) get(body 'csrf'))
   =>: if(string?(field) field header(req 'x-csrf-token'))

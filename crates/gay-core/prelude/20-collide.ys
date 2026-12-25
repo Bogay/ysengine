@@ -5,7 +5,8 @@
 # do not count as a hit, the same as hit?, except that a point on a rect's
 # top or left edge is inside it (so a grid of rects covers every point once).
 
-# Is point p inside rect r?   point-in-rect?([mx my] [10 10 80 20])
+# Is point p inside rect r?
+#   point-in-rect?([mx my] [10 10 80 20])
 defn point-in-rect?(p r):
   px py =: collide-impl-pt(p)
   x y w h =: collide-impl-rect(r)

@@ -14,6 +14,7 @@
 # string, number, key, keyword, name (a name being defined), punct,
 # heading, code (Markdown), link (Markdown).
 
+# The syntax colours for a dark theme, by kind.
 ui-syntax-dark =::
   comment: '#7f8aa3'
   string: '#a8d8a0'

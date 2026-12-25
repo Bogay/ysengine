@@ -2,19 +2,34 @@
 # Every curve maps t in [0, 1] with 0 -> 0 and 1 -> 1; the back curves go
 # a little past the ends on the way (an overshoot), the rest stay in [0, 1].
 
+# A quarter of a sine wave, the gentlest curve: starts slow and speeds up.
 defn ease-in-sine(t): 1 - det-cos((t * clojure::math/PI) / 2)
+
+# ease-in-sine the other way round: starts fast and slows down.
 defn ease-out-sine(t): det-sin((t * clojure::math/PI) / 2)
+
+# ease-in-sine for the first half and ease-out-sine for the second.
 defn ease-in-out-sine(t): (1 - det-cos(clojure::math/PI * t)) / 2
 
+# t squared: starts slow and speeds up.
 defn ease-in-quad(t): t * t
+
+# ease-in-quad the other way round: starts fast and slows down.
 defn ease-out-quad(t): 1 - ((1 - t) * (1 - t))
+
+# ease-in-quad for the first half and ease-out-quad for the second.
 defn ease-in-out-quad(t):
   cond:
     (t < 0.5): 2 * t * t
     else: 1 - (((2 - (2 * t)) * (2 - (2 * t))) / 2)
 
+# t cubed, steeper than quad: starts slow and speeds up.
 defn ease-in-cubic(t): t * t * t
+
+# ease-in-cubic the other way round: starts fast and slows down.
 defn ease-out-cubic(t): 1 - ((1 - t) * (1 - t) * (1 - t))
+
+# ease-in-cubic for the first half and ease-out-cubic for the second.
 defn ease-in-out-cubic(t):
   cond:
     (t < 0.5): 4 * t * t * t
@@ -28,23 +43,36 @@ defn ease-in-back(t): (ease-back-c3 * t * t * t) - (ease-back-c1 * t * t)
 defn ease-out-back(t):
   u =: t - 1
   =>: 1 + (ease-back-c3 * u * u * u) + (ease-back-c1 * u * u)
+
+# ease-in-back for the first half and ease-out-back for the second.
 defn ease-in-out-back(t):
   c2 =: ease-back-c1 * 1.525
   cond:
     (t < 0.5): ((2 * t) * (2 * t) * (((c2 + 1) * 2 * t) - c2)) / 2
     else: (((((2 * t) - 2) * ((2 * t) - 2)) * (((c2 + 1) * ((t * 2) - 2)) + c2)) + 2) / 2
 
+# A quarter circle: flat at one end, very steep at the other: starts slow and
+# speeds up.
 defn ease-in-circ(t): 1 - clojure::math/sqrt(1 - (t * t))
+
+# ease-in-circ the other way round: starts fast and slows down.
 defn ease-out-circ(t): clojure::math/sqrt(1 - ((t - 1) * (t - 1)))
+
+# ease-in-circ for the first half and ease-out-circ for the second.
 defn ease-in-out-circ(t):
   cond:
     (t < 0.5): (1 - clojure::math/sqrt(1 - ((2 * t) * (2 * t)))) / 2
     else: (clojure::math/sqrt(1 - ((2 - (2 * t)) * (2 - (2 * t)))) + 1) / 2
 
+# A power of 2, the steepest curve: starts slow and speeds up.
 defn ease-in-expo(t):
   if((t <= 0) 0 det-pow(2 ((10 * t) - 10)))
+
+# ease-in-expo the other way round: starts fast and slows down.
 defn ease-out-expo(t):
   if((t >= 1) 1 (1 - det-pow(2 (-10 * t))))
+
+# ease-in-expo for the first half and ease-out-expo for the second.
 defn ease-in-out-expo(t):
   cond:
     (t <= 0): 0
@@ -81,6 +109,8 @@ defn ease(kind t):
     throw: ex-info(str("unknown ease " pr-str(kind)) {})
   =>: f(max(0 min(1 t)))
 
+# The value k of the way from a to b (k 0 is a, 1 is b); a and b are numbers
+# or equal-length vectors.
 defn tween-mix(a b k):
   if number?(a):
     =>: a + ((b - a) * k)
@@ -96,6 +126,7 @@ defn tween(from to dur kind="linear"):
 defn tween-step(tw dt):
   assoc tw "t": min(tw.dur (tw.t + dt))
 
+# true once the tween has run its whole dur.
 defn tween-done?(tw):
   tw.t >= tw.dur
 

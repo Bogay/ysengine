@@ -146,8 +146,13 @@ defn ui-events(ui): get(ui "events") || vector()
 defn ui-event(ui id type):
   first: filter(fn([e] ((get(e "id") == id) && (get(e "type") == type))) ui-events(ui))
 
+# Was the button id clicked in this frame?
 defn ui-clicked?(ui id): boolean(ui-event(ui id "click"))
+
+# Did the value of the widget id change in this frame?
 defn ui-changed?(ui id): boolean(ui-event(ui id "change"))
+
+# Was enter pressed in the text field id in this frame?
 defn ui-submitted?(ui id): boolean(ui-event(ui id "submit"))
 
 # The index a menu chose this frame, or nil.
@@ -719,7 +724,8 @@ defn ui-block(ui id r):
 
 # Is the mouse over a widget or a popup (ui-block rect) so far this frame?
 # Ask after the widgets and before ui-end, to keep a click from also reaching
-# the game under them.   when(not(ui-over?(ui)) place-tower(s))
+# the game under them.
+#   when(not(ui-over?(ui)) place-tower(s))
 defn ui-over?(ui):
   m =: ui-impl-mouse(ui)
   boolean: get(ui "over") || ui-impl-in-block?(get(ui "blocks") get(m "x") get(m "y")) || ui-impl-in-block?(get(ui "next-blocks") get(m "x") get(m "y"))

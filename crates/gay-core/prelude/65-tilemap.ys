@@ -83,6 +83,7 @@ defn cell-to-world:
       "isometric": vector((ox + ((cx - cy) * (w / 2))) (oy + ((cx + cy) * (h / 2))))
       "staggered": vector((ox + (cx * w) + if((mod(cy 2) == 1) (w / 2) 0)) (oy + (cy * (h / 2))))
 
+# The world position of the middle of a cell, as [x y].
 defn cell-center:
   (cx cy size): cell-center(cx cy size nil)
   (cx cy size origin):
@@ -105,6 +106,7 @@ defn grid-to-world:
       "isometric": vector((ox + ((gx - gy) * (w / 2)) + (w / 2)) (oy + ((gx + gy) * (h / 2))))
       "staggered": tilemap-impl-no-grid-space("grid-to-world")
 
+# A world point as [gx gy] in grid space, the way back from `grid-to-world`.
 defn world-to-grid:
   (x y size): world-to-grid(x y size nil)
   (x y size origin):
