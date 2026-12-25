@@ -155,6 +155,37 @@ defn main(base):
 | `"as" "file" "to" path` | A 2xx answer's bytes go to that file (512 MB at most), and the answer has `"size"` in place of `"body"`. Any other status answers its body as usual, and the file is empty. |
 | `"headers" {"cookie" c}` | A script may send a cookie, which a server app's `fetch` refuses. |
 
+## Sockets and streams
+
+`open-socket(url)` opens a WebSocket, and `open-stream(url)` fetches an answer that keeps coming
+(server-sent events, a log). Both answer a connection, and `conn-next` gives what came on it, one
+message or piece at a time. A script that plays a server's client is written this way.
+
+```yaml
+defn main(base):
+  asks:
+    room =: ask(open-socket("$base/room/tea"))
+    when not(room.ok):
+      exit: 1 "no room ($(room.status) $(room.error))"
+    ask: conn-send(room json/dump({"type" "say" "text" "hello"}))
+    m =: ask(conn-next(room 2000))
+    say: if(m str(m.text || m.reason) "nobody answered")
+    ask: conn-close(room)
+```
+
+| Ask | Answer |
+|---|---|
+| `open-socket(url)` | `{"ok" true "status" 101 "id"}` for a `ws://` or `wss://` address, or `{"ok" false "status" "error"}` from a server that refuses (status 0 when it can't be reached). |
+| `open-stream(url opts)` | `{"ok" "status" "headers" "id"}` as soon as the headers are there. `opts` are `fetch`'s, without `"as"`; the `"timeout"` is for the headers, and the rest may take any time. |
+| `conn-next(conn)`, `conn-next(conn ms)` | `{"text" t}`: a socket's next message, or the text a stream sent since the last one. nil when nothing came in `ms` (5000). `{"closed" true "code" c "reason" r}` once the connection is over; a stream has no code. |
+| `conn-send(conn text)` | nil. Sends text on a socket; on one that is over, it goes nowhere. |
+| `conn-close(conn)` | nil, once the server knows. |
+
+- A piece of a stream ends anywhere, in the middle of an event too, so join the pieces before you
+  read them.
+- A socket's pings are answered while `conn-next` waits. Bytes arrive as text.
+- The connections still open close when the script ends.
+
 ## Sending files
 
 `read-file` is for text. `list-files`, `hash-file` and `upload-file` work on files of any kind and

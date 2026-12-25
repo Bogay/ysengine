@@ -51,16 +51,19 @@ pub(crate) fn system_roots<'a>(certs: impl Iterator<Item = &'a [u8]>) -> ureq::t
     }
 }
 
+/// What every agent is set to: no redirects, the engine's name, the system's certificates.
+pub(crate) fn config() -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
+    ureq::Agent::config_builder()
+        .http_status_as_error(false)
+        .max_redirects(0)
+        .user_agent(format!("gay-engine/{}", crate::version::VERSION))
+        .tls_config(ureq::tls::TlsConfig::builder().root_certs(roots().clone()).build())
+}
+
 /// The agent a request goes out through: no redirects, `timeout` for the
 /// whole of it, and (for `public_only`) a resolver that skips local addresses.
 pub(crate) fn agent(req: &Request, timeout: std::time::Duration) -> ureq::Agent {
-    let config = ureq::Agent::config_builder()
-        .http_status_as_error(false)
-        .max_redirects(0)
-        .timeout_global(Some(timeout))
-        .user_agent(format!("gay-engine/{}", crate::version::VERSION))
-        .tls_config(ureq::tls::TlsConfig::builder().root_certs(roots().clone()).build())
-        .build();
+    let config = config().timeout_global(Some(timeout)).build();
     if req.public_only {
         ureq::Agent::with_parts(config, ureq::unversioned::transport::DefaultConnector::default(), PublicResolver::default())
     } else {
