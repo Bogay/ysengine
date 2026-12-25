@@ -1,8 +1,10 @@
 # A picture of every game of Bogay/gay-engine-examples in Chrome with WebGPU, every night
 # (web/pictures.mjs). It fails when a game's page stops with an error or its picture is black
 # or one flat colour while the desktop's isn't: what a shader the browser refuses looks like.
-# It also draws the games of the run before, with that run's engine, on the same machine, and
-# puts what changed side by side in the `pictures` artifact: findings to look at, not failures.
+# It also measures the most memory each game takes on WebGL2: over its limit is a failure too.
+# It also plays the games of the run before, with that run's engine, on the same machine. What
+# changed is in the summary, and the pictures side by side in the `pictures` artifact: findings
+# to look at, not failures.
 # The run before's engine (the built gay and the browser packages) and the examples' commit
 # come from the Actions cache; without one, or by hand with `compare` off, nothing is compared.
 name: Pictures
@@ -36,7 +38,7 @@ env:
 jobs:
   pictures:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - name: Make room on the runner
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
