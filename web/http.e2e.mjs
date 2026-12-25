@@ -60,6 +60,19 @@ const up = async (url) => {
   throw new Error(`${url} never came up`);
 };
 
+// A game that returns the effects the page sends it (input.from-host) and
+// keeps the http answers it gets.
+const SENDER = `!ys-0
+defn config():
+  =>: hash-map("title" "sender" "width" 64 "height" 64 "tick-rate" 60 "http" vector("localhost:8787"))
+defn init(env):
+  =>: hash-map("got" hash-map())
+defn update(state in):
+  =>: apply(fx assoc(state "got" merge(state.got get(in "http" hash-map()))) get(in "from-host" vector()))
+defn view(state):
+  =>: vector()
+`;
+
 const browser = await chromium.launch();
 try {
   await up(base);
@@ -94,8 +107,10 @@ try {
   check('the board again', placed?.top?.map((e) => e.name), ['ann', 'bot']);
 
   // A host the config doesn't list: refused in the page, nothing sent.
-  await p.evaluate(() => window.game.httpEffect({ http: 'get', id: 'top', url: 'https://example.com/' }));
-  const refused = await until('a host off the list is refused', (s) => /not in config\(\) http/.test(s.status ?? ''));
+  await p.evaluate((text) => window.game.load(text, { keepState: false }), SENDER);
+  const send = (fx) => p.evaluate((fx) => { (window.game.pageInbox ??= []).push(fx); }, fx);
+  await send({ http: 'get', id: 'top', url: 'https://example.com/' });
+  const refused = await until('a host off the list is refused', (s) => /not in config\(\) http/.test(s.got?.top?.error ?? ''));
   check('refused', refused ? 'refused' : null, 'refused');
   check('the page logged it', logs.some((l) => l.includes('[http] top') && l.includes('example.com is not in config() http')), true);
 
@@ -107,11 +122,11 @@ try {
   const cookieOf = (url) => p.waitForRequest((r) => r.url() === url, { timeout: 10000 }).then(async (r) => (await r.allHeaders()).cookie ?? 'none', () => null);
   const cookies = Promise.all([cookieOf(`${base}serve.py`), cookieOf(`${board}?limit=1`)]);
   const beside = p.waitForResponse((r) => r.url() === `${base}serve.py`, { timeout: 10000 }).then((r) => r.status(), () => null);
-  await p.evaluate(() => window.game.httpEffect({ http: 'get', id: 'beside', url: 'serve.py' }));
+  await send({ http: 'get', id: 'beside', url: 'serve.py' });
   check('a path reads a file beside the page', await beside, 200);
-  await p.evaluate((url) => window.game.httpEffect({ http: 'get', id: 'whole', url }), `${board}?limit=1`);
+  await send({ http: 'get', id: 'whole', url: `${board}?limit=1` });
   check('the page\'s cookies go with it alone', await cookies, ['visitor=ann', 'none']);
-  await p.evaluate(() => window.game.httpEffect({ http: 'get', id: 'above', url: '../README.md' }));
+  await send({ http: 'get', id: 'above', url: '../README.md' });
   await p.waitForTimeout(300);
   check('not above the page\'s folder', logs.some((l) => l.includes('[http] above') && l.includes('below the page\'s folder')), true);
 } finally {

@@ -69,31 +69,42 @@ const up = async (url) => {
   throw new Error(`${url} never came up`);
 };
 
+// A game that returns the effects the page sends it (input.from-host) and
+// keeps the http answers it gets.
+const SENDER = `!ys-0
+defn config():
+  =>: hash-map("title" "sender" "width" 64 "height" 64 "tick-rate" 60 "http" vector("localhost:8787"))
+defn init(env):
+  =>: hash-map("got" hash-map())
+defn update(state in):
+  =>: apply(fx assoc(state "got" merge(state.got get(in "http" hash-map()))) get(in "from-host" vector()))
+defn view(state):
+  =>: vector()
+`;
+
 const browser = await chromium.launch();
 try {
   await up(base);
   await up('http://localhost:8787/');
   const ctx = await browser.newContext();
+  // Run SENDER from its start: it has read no secret yet.
+  const sender = (p) => p.evaluate((text) => window.game.load(text, { keepState: false }), SENDER);
   const open = async () => {
     const p = await ctx.newPage();
     const logs = [];
     p.on('console', (m) => logs.push(m.text()));
     await p.goto(`${base}play.html#leaderboard`);
     await p.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
+    await sender(p);
     return { p, logs };
   };
   // Send a request naming secret `name` with id `id`, and wait for its answer
   // to reach the game's input.
   const ask = (p, id, name) => p.evaluate(async ([id, name]) => {
     const g = window.game;
-    if (!window.answers) {
-      window.answers = {};
-      const answer = g.http.answer.bind(g.http);
-      g.http.answer = (input) => { answer(input); Object.assign(window.answers, input.http ?? {}); };
-    }
-    g.httpEffect({ http: 'get', id, url: 'http://localhost:8787/k', headers: { 'X-Key': { secret: name } } });
+    (g.pageInbox ??= []).push({ http: 'get', id, url: 'http://localhost:8787/k', headers: { 'X-Key': { secret: name } } });
     for (let i = 0; i < 200; i++) {
-      const a = window.answers[id];
+      const a = (await g.getState())?.got?.[id];
       if (a) return a;
       await new Promise((r) => setTimeout(r, 50));
     }
@@ -102,7 +113,7 @@ try {
 
   const { p, logs } = await open();
   const name = await p.evaluate(() => window.game.name);
-  await p.evaluate((t) => window.game.secretEffect({ secret: 'set', name: 'api', value: t }), TOKEN);
+  await p.evaluate((t) => { (window.game.pageInbox ??= []).push({ secret: 'set', name: 'api', value: t }); }, TOKEN);
   const a = await ask(p, 'k1', 'api');
   check('the header carried the secret', a?.body?.match, true);
   const entry = await p.evaluate((n) => localStorage.getItem(`gay-engine-secrets:${n}`), name);
@@ -154,7 +165,11 @@ try {
   } });
   const caps = await pk.p.evaluate(async () => (await PublicKeyCredential.getClientCapabilities?.())?.['extension:prf'] ?? null);
   check('passkey: the browser lists PRF', caps, true);
-  const usePasskey = () => pk.p.evaluate(() => { window.game.config.secrets = 'passkey'; window.game.secretVault = null; });
+  const usePasskey = async () => {
+    await pk.p.evaluate(() => { window.game.secretVault = null; });
+    await sender(pk.p);
+    await pk.p.evaluate(() => { window.game.config.secrets = 'passkey'; });
+  };
   await usePasskey();
   const moved = await ask(pk.p, 'p1', 'api');
   check('passkey: the moved secret still fills the header', moved?.body?.match, true);
@@ -178,7 +193,7 @@ try {
   // web/secrets.test.mjs: Chromium's virtual authenticator keeps refusing
   // once user verification was turned off).
   await cdp.send('WebAuthn.setUserVerified', { authenticatorId, isUserVerified: false });
-  await pk.p.evaluate(() => { window.game.secretVault = null; });
+  await usePasskey();
   const no = await ask(pk.p, 'p3', 'api');
   check('passkey: refused, the request answers locked', /secrets are locked: their passkey didn't unlock them/.test(no?.error ?? ''), true);
   check('passkey: the token never in the page log', pk.logs.some((l) => l.includes(TOKEN)), false);
