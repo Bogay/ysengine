@@ -23,6 +23,7 @@ import { fallbackRasterizer, fallbackStyle } from './fallback-font.js';
 import { feedCanvases, rememberWebGpuLost } from './gpu.js';
 import { Desk, MAIN as MAIN_WINDOW } from './desk.js';
 import { PerfOverlay } from './perf.js';
+import { FramePace } from './pace.js';
 
 /** Is fx a `source` effect (#490)? `{source: NAME, ...}`, or `{source: null,
  *  close: ID}` (crates/gay-core/src/plugin_sources.rs is_effect). */
@@ -515,6 +516,7 @@ export class Game {
     // frames: each kept tick's times (frameHistory(), docs/performance.md#spikes-each-ticks-time).
     this.stats = { lastMs: 0, frames: null };
     this.perf = new PerfOverlay(this);   // the F1 overlay
+    this.pace = new FramePace(() => this.render());   // the loop's draws
     this.mem = null;          // the memory profiler's samples (memoryWatch())
     this.physics = null;      // the Rapier world, once the game uses physics
     this.physicsFx = [];      // physics effects not applied yet
@@ -3058,7 +3060,7 @@ export class Game {
         // at a time so the page stays responsive.
         while (this.net && this.catchingUp() && performance.now() - now < 50 && await this.netTick()) ran = true;
         due = performance.now();
-        this.render();
+        this.pace.due = true;
       } else if (now >= due) {
         ran = await this.netTick();
         if (ran) {
@@ -3067,10 +3069,12 @@ export class Game {
           this.stats.frames?.frame(performance.now() - last);
           last = performance.now();
         }
-        if (ran || this.netProblem()) this.render();
+        if (ran || this.netProblem()) this.pace.due = true;
       }
       // Waiting for someone's input: look again in a couple of milliseconds.
-      await new Promise((r) => setTimeout(r, ran ? Math.max(0, due - performance.now()) : Math.max(2, Math.min(4, due - performance.now()))));
+      const wait = () => (ran ? Math.max(0, due - performance.now()) : Math.max(2, Math.min(4, due - performance.now())));
+      await this.pace.draw(wait());
+      await new Promise((r) => setTimeout(r, wait()));
     }
   }
 
@@ -3119,7 +3123,7 @@ export class Game {
           steps++;
         }
         if (steps === MAX_CATCH_UP) acc = 0;   // falling behind: drop time rather than spiral
-        if (steps) this.render();
+        if (steps) this.pace.due = true;
       } else if (rate === 0 && !this.paused && (this.pollPads(), this.wakes() || lobbyMoved || (this.cmds.length && !this.cmdSent) || this.pageInbox?.length || this.picks.length || fsWaiting || (this.hosts.used && this.hosts.answered()) || this.againDue(now) || this.timerDue(now))) {
         // update-again (at most about 60 a second in a row) and wake-in say why in input.woke.
         const again = this.againDue(now), timer = this.timerDue(now);
@@ -3128,22 +3132,21 @@ export class Game {
         this.againLast = again ? now : null;
         this.again = false;
         await this.exclusive(() => this.update(0));
-        this.render();
+        this.pace.due = true;
       } else if (rate === 0 && this.hosts.used && this.hosts.dirty) {
         // A hosted game's answer came after the last update (they don't
         // wait for each other): show its new view.
-        this.render();
+        this.pace.due = true;
       }
       if (rate === 0 || this.paused) acc = 0;
       if (this.paused) this.videos?.pause();
       // Until the next tick is due (the time left of a frame, turn-based).
-      const wait = rate > 0 && !this.paused
-        ? Math.max(0, (1 / rate - acc) * 1000 - (performance.now() - now))
-        : Math.max(0, period - (performance.now() - now));
-      await new Promise((r) => setTimeout(r, wait));
-      if (steps || rate === 0 || this.paused) {
+      const wait = () => Math.max(0, (rate > 0 && !this.paused ? (1 / rate - acc) * 1000 : period) - (performance.now() - now));
+      const drew = await this.pace.draw(wait());
+      await new Promise((r) => setTimeout(r, wait()));
+      if (drew || rate === 0 || this.paused) {
         this.stats.fps = 1000 / (performance.now() - last);
-        if (steps) this.stats.frames?.frame(performance.now() - last);
+        if (drew && rate > 0) this.stats.frames?.frame(performance.now() - last);
         last = performance.now();
       }
     }
