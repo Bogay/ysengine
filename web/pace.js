@@ -23,6 +23,17 @@ const AFTER = 1;
 const LATE = 2;
 /** Gaps between refreshes the screen's rate is taken from. */
 const GAPS = 15;
+/** A gap this many ms off the usual one is uneven. */
+const UNEVEN = 1;
+
+/** The screen's ms from one refresh to the next, or 0 when its refreshes come
+ *  unevenly (a computer that can't keep up, a variable refresh rate): then
+ *  nobody knows when the next one is, and waiting for it does harm. */
+export function steady(gaps) {
+  const period = [...gaps].sort((a, b) => a - b)[gaps.length >> 1];
+  const off = gaps.filter((g) => Math.abs(g - period) > UNEVEN).length;
+  return off > gaps.length / 10 ? 0 : period;
+}
 
 export class FramePace {
   /** @param {() => void | Promise<void>} render draws the game as it is */
@@ -53,7 +64,7 @@ export class FramePace {
       if (this.refreshed) {
         this.gaps.push(t - this.refreshed);
         if (this.gaps.length > GAPS) this.gaps.shift();
-        this.period = this.gaps.length < GAPS ? 0 : [...this.gaps].sort((a, b) => a - b)[GAPS >> 1];
+        this.period = this.gaps.length < GAPS ? 0 : steady(this.gaps);
       }
       this.refreshed = t;
       if (this.last && performance.now() - this.last.at < LONGEST) requestAnimationFrame(seen);
@@ -64,10 +75,15 @@ export class FramePace {
 
   /** When the refresh comes (in performance.now()'s time) that the tick due
    *  at `due` waits for, 0 when it waits for none. It goes by when the tick was
-   *  due, which is steady, not by when its timer ran. */
-  near(due) {
+   *  due, which is steady, not by when its timer ran. `tick` is the ms from one
+   *  tick to the next: with several ticks to a refresh none waits, since each
+   *  refresh has a new frame anyway. */
+  near(due, tick) {
     const { period } = this;
-    if (!period) return 0;
+    if (!period || period > 1.2 * tick) {
+      this.beside = false;
+      return 0;
+    }
     const next = this.refreshed + period * Math.ceil((due - AFTER - this.refreshed) / period);
     this.beside = next - due < Math.min(this.beside ? NEAR_STILL : NEAR, period / 2);
     // Its animation frame may have come already.
@@ -75,8 +91,8 @@ export class FramePace {
   }
 
   /** Wait out the refresh that the tick due at `due` is beside. */
-  async settle(due) {
-    const next = this.near(due);
+  async settle(due, tick) {
+    const next = this.near(due, tick);
     if (!next) return;
     await new Promise((r) => {
       const timer = setTimeout(r, Math.max(0, next + LATE - performance.now()));
