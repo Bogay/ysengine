@@ -638,8 +638,8 @@ SAMPLE =: |
 FEATURED =::
 - name: eaveline
   pitch: Draw a line and a street of Edo townhouses grows along it. Paths open gates, rivers get bridges, and the town lives through day, night and four seasons.
-- name: wordhenge
-  pitch: Steles say what each room is like, in words nobody explains. Move a word and the room obeys the new sentence.
+- name: wordhenge-3d
+  pitch: Walk through stone rooms whose steles say what each room is like, in words nobody explains. Move a word and the room obeys the new sentence.
 - name: rulewright
   pitch: Lay out a small works, put the rules its machines follow in order, and watch the shift play out the same every time.
 
