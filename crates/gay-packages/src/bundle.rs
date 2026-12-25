@@ -785,11 +785,12 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink, notices: &dyn crate::
     sink.file("src/driver.ys", gay_core::game::DRIVER.as_bytes(), false)?;
 
     let read = Lists::read(game, scenes)?;
-    web_game(game, "game", &read, sink)?;
     // The games it hosts from its own folder (host-open) are read the same way, each from its folder.
-    for (dir, read) in &hosted {
+    // Innermost first: a game leaves out the files that are written already.
+    for (dir, read) in hosted.iter().rev() {
         web_game(&game.join(dir), &format!("game/{dir}"), read, sink)?;
     }
+    web_game(game, "game", &read, sink)?;
 
     // Netlify and Cloudflare Pages read this; it makes the page cross-origin
     // isolated, which browsers without WebAssembly JSPI need. frame.html runs

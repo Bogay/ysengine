@@ -152,6 +152,9 @@ fn web_export_lists_the_games_inside() {
     assert!(all.contains(&"booths/pong/main.ys".to_string()) && !all.iter().any(|f| f.ends_with("sources.json")), "{all:?}");
     // One that doesn't read as a game goes along as files.
     assert!(out.join("game/booths/broken/main.ys").is_file() && !out.join("game/booths/broken/sources.json").exists());
+    // Each file is written once, which a zip insists on.
+    let zipped = tmp("web-hosted-zip").with_extension("zip");
+    run(args(&[g.to_str().unwrap(), "--web", "--out", zipped.to_str().unwrap()]), &TestNotices).unwrap();
 }
 
 /// Where a desktop bundle made by this binary keeps the game: beside
