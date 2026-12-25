@@ -20,6 +20,14 @@ use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::OnceLock;
 
+/// Put before a game's shader in the browser. Chrome refuses a whole shader
+/// that reads an image or takes a derivative in a branch that depends on the
+/// pixel; the desktop and WebGL2 don't check it and draw it. This lets the
+/// browser draw it too: at the branch's edge the image's mip level is then
+/// any. No line of its own, so an error's line stays right.
+#[cfg(any(target_arch = "wasm32", test))]
+pub(super) const LET_BRANCHES_READ: &str = "diagnostic(off, derivative_uniformity); ";
+
 /// What a shader's pipelines are made from, besides the frame's format:
 /// shaders with equal ones share them, whatever their names. The modules
 /// are made by whoever needs them first.
@@ -53,7 +61,10 @@ impl Code {
     fn build(&self, device: &wgpu::Device, layout: &wgpu::PipelineLayout, format: wgpu::TextureFormat, kind: Kind) -> wgpu::RenderPipeline {
         let (src, label) = if kind.three { (&self.wgsl3d, "3d shader") } else { (&self.wgsl, "2d") };
         let module = self.modules[kind.three as usize].get_or_init(|| {
-            let source = wgpu::ShaderSource::Wgsl(src.clone().unwrap_or_default().into());
+            let src = src.clone().unwrap_or_default();
+            #[cfg(target_arch = "wasm32")]
+            let src = format!("{LET_BRANCHES_READ}{src}");
+            let source = wgpu::ShaderSource::Wgsl(src.into());
             device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source })
         });
         if kind.three {

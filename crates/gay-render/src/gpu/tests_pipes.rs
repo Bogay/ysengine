@@ -237,3 +237,10 @@ fn unchanged_shaders_keep_their_pipelines() {
         assert_eq!(draw(&mut gpu, "m"), [255, 0, 0, 255]);
     }
 }
+
+/// In the browser WebGL2 goes through naga, which has to take the line too.
+#[test]
+fn naga_takes_the_line_that_lets_branches_read() {
+    let src = "@group(0) @binding(0) var t: texture_2d<f32>;\n@group(0) @binding(1) var s: sampler;\n@fragment fn fs(@location(0) uv: vec2<f32>) -> @location(0) vec4<f32> {\n    if (uv.x > 0.5) { return textureSample(t, s, uv); }\n    return vec4<f32>(0.0);\n}\n";
+    assert_eq!(shaders::validate_wgsl(&format!("{}{src}", pipes::LET_BRANCHES_READ)), Ok(()));
+}
