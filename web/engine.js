@@ -516,7 +516,13 @@ export class Game {
     // frames: each kept tick's times (frameHistory(), docs/performance.md#spikes-each-ticks-time).
     this.stats = { lastMs: 0, frames: null };
     this.perf = new PerfOverlay(this);   // the F1 overlay
-    this.pace = new FramePace(() => this.render());   // the loop's draws
+    this.viewLate = false;   // the last update left its view for later (freshView)
+    this.lateMs = 0;         // what such views took since the last tick was timed
+    // The loop's draws.
+    this.pace = new FramePace(async () => {
+      if (this.viewLate) await this.exclusive(() => this.freshView());
+      this.render();
+    });
     this.mem = null;          // the memory profiler's samples (memoryWatch())
     this.physics = null;      // the Rapier world, once the game uses physics
     this.physicsFx = [];      // physics effects not applied yet
@@ -1311,10 +1317,15 @@ export class Game {
     const t0 = performance.now();
     // On ysc with the wgpu renderer the view comes packed, and the renderer
     // and hosted games' viewports (web/host.js) read the bytes as they are.
-    const packed = this.ys.callView && this.renderer;
+    const packed = this.ys.callView && this.renderer && fn !== 'engine-advance';
     const r = packed ? await this.ys.callView(fn, ...args) : await this.ys.call(fn, ...args);
     this.stats.lastMs = performance.now() - t0;
     if (what === 'update') await this.traceTick(t0, 'tick');
+    // A window's size comes from its canvas in the view, which may be new this tick.
+    if (fn === 'engine-advance' && r.data?.fx?.some((fx) => 'window' in fx)) {
+      this.viewLate = true;
+      await this.freshView();
+    }
     this.take(r, what);
     await this.applyPhysics();
     await this.applyLocaleFx();
@@ -1364,9 +1375,10 @@ export class Game {
     }
     const d = r.data || {};
     this.hasState = true;
+    this.viewLate = !r.viewBytes && !('view' in d);   // engine-advance has none
     if (r.viewBytes) {
       this.viewBytes = r.viewBytes;
-    } else {
+    } else if (!this.viewLate) {
       this.view = Array.isArray(d.view) ? d.view : d.view == null ? [] : [d.view];
     }
     for (const fx of d.fx || []) {
@@ -2123,9 +2135,15 @@ export class Game {
 
   /** One update. `sent` is an input to run it on in place of the page's own
    *  (a remote link's step, web/remote.js): it gets the answers the page
-   *  owes the game (picks, files, http) as the page's own input would. */
-  async update(dt, sent) {
+   *  owes the game (picks, files, http) as the page's own input would.
+   *  `shown` false: no frame will show it as it is, so its view waits
+   *  (freshView). */
+  async update(dt, sent, shown = true) {
     if (this.error || !this.hasState || this.ys.debugPaused?.()) return;
+    if (this.viewLate && this.viewWanted()) {
+      await this.freshView();
+      if (this.error) return;
+    }
     feedCanvases(this);
     const t0 = performance.now();
     const input = sent ?? this.takeInput(dt);
@@ -2153,16 +2171,35 @@ export class Game {
     const report = this.physics?.tick(dt);
     if (report) input.physics = JSON.parse(report);
     this.videoTick(input, dt);
-    await this.step('engine-tick', [input], 'update');
+    // A scene edit goes through engine-tick only.
+    await this.step(shown || input['scene-edit'] ? 'engine-tick' : 'engine-advance', [input], 'update');
     if (!this.error) this.tick++;
     await this.watchMemory();
     await this.hostAfter(input, dt, places);
     this.timedTick(t0);
   }
 
-  /** The update that started at t0 is done: keep its times. */
+  /** The view of the state as it is, when the last update left it for later. */
+  async freshView() {
+    if (!this.viewLate || this.error) return;
+    await this.step('engine-redraw', [], 'view');
+    this.lateMs += this.stats.lastMs;
+  }
+
+  /** Whether the next update reads the last one's view, shown or not: to
+   *  answer picks and fs requests, to place hosted games and to feed `feedback` canvases.
+   *  Other windows draw from it when they like. */
+  viewWanted() {
+    return this.picks.length > 0 || this.fsRequests.length > 0 || this.hosts.used || !!this.desk?.windows.size
+      || (!this.gpuLost && !!this.renderer?.feeding?.(this.tick));
+  }
+
+  /** The update that started at t0 is done: keep its times, with those of a
+   *  late view, which would have been in the tick before. */
   timedTick(t0) {
-    this.frameHistory()?.tick(this.tick, performance.now() - t0, this.stats.lastMs);
+    const { lateMs } = this;
+    this.lateMs = 0;
+    this.frameHistory()?.tick(this.tick, performance.now() - t0 + lateMs, this.stats.lastMs + lateMs);
   }
 
   /** `stats.frames` (crates/gay-ys-host/src/frames.rs), once the engine module is loaded. */
@@ -3117,9 +3154,11 @@ export class Game {
         // paused is checked each step: catching up awaits each update, and a
         // pause (or a restart) can come in between.
         while (acc >= dt && steps < MAX_CATCH_UP && this.running && !this.net && !this.paused) {
-          await this.exclusive(() => this.update(dt));
           acc -= dt;
           steps++;
+          // Only the last of a few is drawn, and that one once the browser is free.
+          const shown = (acc < dt || steps === MAX_CATCH_UP) && this.pace.free();
+          await this.exclusive(() => this.update(dt, undefined, shown));
         }
         if (steps === MAX_CATCH_UP) acc = 0;   // falling behind: drop time rather than spiral
         if (steps) this.pace.due = true;

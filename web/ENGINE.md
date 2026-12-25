@@ -48,7 +48,7 @@ browser calls and stay, in a thinner file.
 | `net.js` | 622 | Sockets (WebSocket, WebTransport), reconnect, lobby client | Sockets stay; the session logic moves |
 | `game-packs.js` | 491 | Fetching, checking and keeping game packs | Fetch and storage stay; checks are Rust (`pack_check`) |
 | `perf.js` | 101 | The F1 overlay's keys, the performance record, and what both need from the page | Stays, over the Rust `gay_ys_host::overlay` |
-| `pace.js` | 69 | When the loop draws: no frame before the browser has shown the last one | Stays: animation frames |
+| `pace.js` | 74 | When the loop draws: no frame before the browser has shown the last one | Stays: animation frames |
 | `desk.js` | 419 | A game's other windows as frames and popups | Stays: DOM |
 | `secrets.js` | 404 | Sealed secrets, passkeys | Stays: WebCrypto, IndexedDB |
 | `audio.js`, `audio-bus.js` | 731 | Web Audio playback of the mixer's commands, buses | Stays: Web Audio |
