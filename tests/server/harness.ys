@@ -1,6 +1,6 @@
 !ys-0
 # What the end-to-end tests of server apps written in YS share (tests/server/*.e2e.ys,
-# plugins/auth/e2e.ys): finding gay-server and wrangler, starting an app and
+# tests/server/auth.e2e.ys): finding gay-server and wrangler, starting an app and
 # waiting until it answers, checks that count their failures, and the exit
 # status. The tests still in JavaScript have harness.mjs. A script requires it
 # by its path (docs/scripts.md, "Sharing code between scripts") and runs from

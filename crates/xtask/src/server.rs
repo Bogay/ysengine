@@ -22,7 +22,7 @@ fn app_tests() -> Vec<PathBuf> {
 const YS_E2E: &[&str] = &[
     "tests/server/server-leaderboard.e2e.ys",
     "tests/server/cloud-saves.e2e.ys",
-    "plugins/auth/e2e.ys",
+    "tests/server/auth.e2e.ys",
     "tests/server/registry.e2e.ys",
     "tests/server/cart-shelf.e2e.ys",
     "tests/server/docs-colours.e2e.ys",
