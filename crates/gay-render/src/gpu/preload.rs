@@ -137,10 +137,14 @@ const UPLOAD_BUDGET: std::time::Duration = std::time::Duration::from_millis(4);
 
 impl Gpu {
     /// Let `preload` read files on a thread and answer before they are all
-    /// there: for a live window. Without it an ask waits for every file.
+    /// there, and build pipelines behind the frames (pipes.rs): for a live
+    /// window. Without it an ask waits for every file.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn load_in_background(&mut self) {
         self.background = true;
+        if self.builds_behind {
+            self.pipes.behind = pipes::behind::Behind::start(&self.device);
+        }
     }
 
     fn preloaded(&self, kind: Kind, name: &str) -> bool {

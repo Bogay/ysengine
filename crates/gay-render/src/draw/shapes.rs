@@ -17,6 +17,10 @@ impl<'a> Builder<'a> {
         }
         // Not open yet (or closed): nothing to draw.
         let Some(game) = self.hosted.get(id).cloned() else { return Ok(()) };
+        // Nor is one whose shaders are still being built.
+        if !self.textures.hosted_ready(id, &game) {
+            return Ok(());
+        }
         let m = viewport_transform([x, y, w, h], game.size, &game.scale, cmd.get("camera"));
         let camera3d = viewport_camera3d(cmd)?;
         let view3d = View3d::of(cmd)?;

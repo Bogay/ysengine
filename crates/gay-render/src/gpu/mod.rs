@@ -82,6 +82,7 @@ mod frame;
 mod layer_reads;
 mod live;
 mod passes;
+mod pipes;
 mod pipeline;
 mod preload;
 mod setup;
@@ -89,7 +90,7 @@ mod shaders;
 mod textures;
 mod three;
 pub use self::{pipeline::*, shaders::*, textures::*};
-use self::three::mesh_image;
+use self::{pipes::{Code, Kind, Pipes}, three::mesh_image};
 
 /// Shared by every pipeline: uniforms, texture, and the vertex stage.
 const COMMON: &str = include_str!("shaders/common.wgsl");
@@ -200,15 +201,15 @@ pub struct Gpu {
     present_pipe: Option<(wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
     /// The pass that stretches a canvas over another window (`show_canvas`).
     blit_pipe: Option<(wgpu::RenderPipeline, wgpu::BindGroupLayout)>,
-    /// Index 0 is the built-in shader; the rest come from `defshader`.
-    /// Each has one pipeline per blend mode (`draw::Blend::index`).
-    pipelines: Vec<[wgpu::RenderPipeline; draw::Blend::ALL.len()]>,
-    /// By shader id: the WGSL each of `pipelines` came from, so a pipeline
-    /// for one of the renderer's own blends (`extra_pipelines`) can be made.
-    pipeline_wgsl: Vec<String>,
-    /// Pipelines for the blends commands can't name (`draw::Blend::Copy`,
-    /// `Over`, `Plus`), by (shader id, blend), made when first drawn.
-    extra_pipelines: HashMap<(u32, draw::Blend), wgpu::RenderPipeline>,
+    /// The pipelines of 2D draws and meshes, by shader id (pipes.rs).
+    pipes: Pipes,
+    /// By shader id, what its pipelines are made from: 0 is the built-in
+    /// shader, the rest come from `defshader`.
+    codes: Vec<Arc<Code>>,
+    /// The same for the built-in passes (BLOOM_SHADER + k).
+    pass_codes: Vec<Arc<Code>>,
+    /// Hosted games whose view has been drawn whole (`hosted_has_pipes`).
+    hosted_shown: std::collections::HashSet<String>,
     pipeline_layout: wgpu::PipelineLayout,
     /// For shaders that read images by name: group 3 holds the normal map
     /// (or depth) and IMAGE_SLOTS images (`IMAGES`), and the pipelines'
@@ -222,9 +223,9 @@ pub struct Gpu {
     each_shaders: HashMap<u32, Arc<[draw::ShaderParam]>>,
     params_layout: wgpu::BindGroupLayout,
     pub shader_names: HashMap<String, (u32, Arc<[draw::ShaderParam]>)>,
-    /// By shader id: why it can't draw 2D (None: it can), and its module
-    /// for meshes or why it has none (see `ShaderSource`).
-    shaders3d: HashMap<u32, (Option<String>, Result<String, String>)>,
+    /// By shader id: why it can't draw 2D, and why it can't draw meshes
+    /// (None: it can; see `ShaderSource`).
+    shaders3d: HashMap<u32, (Option<String>, Option<String>)>,
     /// Shader ids with a vertex part (`ShaderSource::warps`): their draws
     /// are never culled.
     warping: std::collections::HashSet<u32>,
@@ -236,7 +237,7 @@ pub struct Gpu {
     /// drawn plain and then with its outline is posed with outline normals
     /// from the first draw on, not twice.
     outlined: [std::collections::HashSet<u32>; 2],
-    /// The game's shader table that `pipelines` was built from.
+    /// The game's shader table that `codes` was made from.
     shader_source: serde_json::Value,
     /// What `compile_shader` made of each shader in it, by name.
     shader_results: HashMap<String, Result<ShaderSource, String>>,
@@ -300,9 +301,6 @@ pub struct Gpu {
     /// Offscreen frames for `post` passes (ping-pong), with their size.
     post_targets: Vec<Tex>,
     post_size: (u32, u32),
-    /// The built-in passes' pipelines (BLOOM_SHADER + k), made the first
-    /// time a view asks for bloom.
-    builtin: Vec<[wgpu::RenderPipeline; draw::Blend::ALL.len()]>,
     /// Bloom's frames, made for a post size: down k then up k for each
     /// level (half, quarter, ... the size), with their sizes.
     bloom_targets: Vec<Tex>,
@@ -351,6 +349,11 @@ pub struct Gpu {
     /// `preload` reads files on a thread (`load_in_background`), and the thread.
     #[cfg(not(target_arch = "wasm32"))]
     background: bool,
+    /// Its driver builds pipelines on another thread without holding up
+    /// this one: Vulkan's does. (wgpu's GL holds its context all the while;
+    /// the others are untried.)
+    #[cfg(not(target_arch = "wasm32"))]
+    builds_behind: bool,
     #[cfg(not(target_arch = "wasm32"))]
     loader: preload::Loader,
     /// Physical pixels per logical pixel in the last frame drawn, so picking
@@ -627,25 +630,13 @@ struct ParticleGpu {
 }
 
 struct Three {
-    /// One per blend mode (`draw::Blend::index`).
-    pipelines: [wgpu::RenderPipeline; 2],
-    /// For `defshader` shaders on meshes: the 3D groups plus the shader's
-    /// params (group 2, as in 2D), and each shader's pipelines (by its id),
-    /// made the first time a frame draws with it.
-    shader_layout: wgpu::PipelineLayout,
-    /// The same for shaders that read images by name: group 3 holds them
-    /// (`Gpu::image_layout`, as in 2D).
-    image_shader_layout: wgpu::PipelineLayout,
-    shaders: HashMap<u32, [wgpu::RenderPipeline; 2]>,
-    /// Each shader's module, whether it reads images (its layout) and
-    /// whether it has `each` params (a third vertex buffer), and
-    /// the built-in one's, kept to make `culled` pipelines from.
-    modules: HashMap<u32, (wgpu::ShaderModule, bool, bool)>,
-    default_module: wgpu::ShaderModule,
+    /// The built-in shader's pipelines' layout; for `defshader` shaders on
+    /// meshes the 3D groups plus the shader's params (group 2, as in 2D);
+    /// and the same for shaders that read images by name: group 3 holds
+    /// them (`Gpu::image_layout`, as in 2D).
     default_layout: wgpu::PipelineLayout,
-    /// Pipelines that leave faces out (`cull`), by (shader, blend index,
-    /// cull), made the first frame a draw asks for one.
-    culled: HashMap<(Option<u32>, usize, draw::Cull), wgpu::RenderPipeline>,
+    shader_layout: wgpu::PipelineLayout,
+    image_shader_layout: wgpu::PipelineLayout,
     /// Each scene gets its own uniforms (camera and light), since a frame
     /// may draw several.
     layout: wgpu::BindGroupLayout,
@@ -1029,7 +1020,7 @@ impl Gpu {
     /// How many `defshader` shaders on meshes have their pipelines made
     /// (the engine's renderer tests check that they are warmed up front).
     pub fn mesh_shader_count(&self) -> usize {
-        self.three.as_ref().map_or(0, |t| t.shaders.len())
+        (1..self.codes.len() as u32).filter(|id| self.pipes.made.keys().any(|(i, k)| i == id && k.three)).count()
     }
 }
 
@@ -1047,3 +1038,5 @@ fn gpu_test_lock() -> std::sync::MutexGuard<'static, ()> {
 mod tests;
 #[cfg(test)]
 mod tests_3d;
+#[cfg(test)]
+mod tests_pipes;
