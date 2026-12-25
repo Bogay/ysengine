@@ -170,6 +170,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           RELAY: ${{ inputs.relay }}
         run: |
+          # A cached one of another release wouldn't fit this gay-server.
+          rm -f target/release/gay-server.wasm
           if [ -n "${TAG:-}" ] && [ "$RELAY" = true ] && [ "$(printf '%s\n' "${TAG#v}" 0.6.0 | sort -V | head -1)" != 0.6.0 ]; then
             echo "$TAG's gay-server has no actors, which the relay needs; building gay-server from ref."
             TAG=
@@ -182,6 +184,8 @@ jobs:
               (cd "$dl" && grep -E " $n\.tar\.gz$" SHA256SUMS | sha256sum -c -)
               tar xzf "$dl/$n.tar.gz" -C "$dl"
               mkdir -p target/release && cp "$dl/$n/gay-server" target/release/gay-server
+              # The release's Workers module, looked for next to the program (releases before 0.8.0 have none).
+              if [ -f "$dl/$n/gay-server.wasm" ]; then cp "$dl/$n/gay-server.wasm" target/release/; fi
               echo "gay-server: release $TAG ($(target/release/gay-server --version))." | tee -a "$GITHUB_STEP_SUMMARY"
               exit 0
             fi

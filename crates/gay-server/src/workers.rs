@@ -24,8 +24,9 @@ pub const WORKER_JS: &str = include_str!("../workers/worker.js");
 
 /// Where the wasm module comes from.
 pub enum Wasm {
-    /// Build crates/gay-server/workers/wasm (from a source checkout).
-    Build,
+    /// The gay-server.wasm next to this program, as a release ships it, or one built from
+    /// crates/gay-server/workers/wasm (in a source checkout).
+    Default,
     /// A module built before.
     File(PathBuf),
 }
@@ -214,11 +215,18 @@ pub fn worker_name(dir: &Path) -> String {
     if n.is_empty() { "gay-server-app".into() } else { n }
 }
 
+/// The release's module beside the program EXE: built from the same commit, so it fits the
+/// worker.js in the program (a checkout this one was built in may have moved on).
+fn wasm_beside(exe: &Path) -> Option<PathBuf> {
+    let p = exe.canonicalize().ok()?.with_file_name("gay-server.wasm");
+    p.is_file().then_some(p)
+}
+
 fn build_wasm() -> Result<PathBuf, String> {
     let crate_dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("workers/wasm");
     if !crate_dir.join("Cargo.toml").exists() {
         return Err(format!(
-            "{} isn't here (gay-server was built elsewhere): pass --wasm FILE, a gay-server.wasm built before",
+            "{} isn't here (gay-server was built elsewhere) and there is no gay-server.wasm next to this program: pass --wasm FILE, the release's gay-server-<version>.wasm",
             crate_dir.display()
         ));
     }
@@ -249,7 +257,10 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm, vars: &[(String, String)]) -> R
     };
     let wasm_path = match wasm {
         Wasm::File(p) => p,
-        Wasm::Build => build_wasm()?,
+        Wasm::Default => match std::env::current_exe().ok().as_deref().and_then(wasm_beside) {
+            Some(p) => p,
+            None => build_wasm()?,
+        },
     };
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     let write = |name: &str, bytes: &[u8]| std::fs::write(out.join(name), bytes).map_err(|e| format!("{}: {e}", out.join(name).display()));
@@ -309,4 +320,21 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm, vars: &[(String, String)]) -> R
     }
     eprintln!("[gay-server] {} as a Worker in {} (gay-server.wasm {} KB)", dir.display(), out.display(), module.len() >> 10);
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn finds_the_wasm_module_next_to_the_program() {
+        let dir = std::env::temp_dir().join(format!("gay-server-beside-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("gay-server");
+        std::fs::write(&exe, "").unwrap();
+        assert_eq!(wasm_beside(&exe), None);
+        std::fs::write(dir.join("gay-server.wasm"), "").unwrap();
+        assert_eq!(wasm_beside(&exe), Some(dir.canonicalize().unwrap().join("gay-server.wasm")));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 }

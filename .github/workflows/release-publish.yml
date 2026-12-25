@@ -170,6 +170,17 @@ jobs:
       - name: cargo build --release --locked
         # gay-server only for Linux, where server apps and the Website workflow run.
         run: cargo build --release --locked -p gay-engine ${{ runner.os == 'Linux' && '-p gay-server' || '' }}
+      - name: Build gay-server.wasm
+        # What `gay-server build --target workers` puts in every Worker: with it no app needs
+        # the source to be deployed to Cloudflare (docs/server.md).
+        if: runner.os == 'Linux'
+        run: |
+          rustup target add wasm32-unknown-unknown
+          # From its own folder: its .cargo/config.toml sets the stack and keeps wasm-bindgen's
+          # imports out, which no Worker gives it (it wouldn't start).
+          (cd crates/gay-server/workers/wasm && cargo build --release --locked --target wasm32-unknown-unknown)
+          cp crates/gay-server/workers/wasm/target/wasm32-unknown-unknown/release/gay_server_worker.wasm target/release/gay-server.wasm
+          if grep -aq __wbindgen target/release/gay-server.wasm; then echo "::error::gay-server.wasm has wasm-bindgen imports"; exit 1; fi
       - name: Check the version
         env:
           VERSION: ${{ needs.plan.outputs.version }}
@@ -185,7 +196,7 @@ jobs:
           exe=gay; [ "$RUNNER_OS" = Windows ] && exe=gay.exe
           cp "target/release/$exe" README.md CHANGELOG.md LICENSE "dist/$NAME/"
           # `gay server` runs it from next to gay (docs/server.md); built on Linux only.
-          if [ "$RUNNER_OS" = Linux ]; then cp target/release/gay-server "dist/$NAME/"; fi
+          if [ "$RUNNER_OS" = Linux ]; then cp target/release/gay-server{,.wasm} "dist/$NAME/"; fi
           cp -r licenses "dist/$NAME/"
           mkdir -p "dist/$NAME/examples" && cp -r examples/games "dist/$NAME/examples/"
           cd dist
@@ -194,13 +205,17 @@ jobs:
           ls -l
       # gay-server on its own, for hosting server apps (docs/commands.md) and for the
       # Website workflow, which takes it from here instead of building it. Linux only.
+      # gay-server.wasm is in it, next to the program that looks for it there, and also a
+      # download of its own, for a gay-server built elsewhere (`--wasm FILE`).
       - name: Package gay-server
         if: runner.os == 'Linux'
         env:
           NAME: gay-server-${{ needs.plan.outputs.version }}-${{ matrix.target }}
+          VERSION: ${{ needs.plan.outputs.version }}
         run: |
           mkdir -p "dist/$NAME"
-          cp target/release/gay-server README.md CHANGELOG.md LICENSE "dist/$NAME/"
+          cp target/release/gay-server.wasm "dist/gay-server-$VERSION.wasm"
+          cp target/release/gay-server{,.wasm} README.md CHANGELOG.md LICENSE "dist/$NAME/"
           cp -r licenses "dist/$NAME/"
           tar czf "dist/$NAME.tar.gz" -C dist "$NAME"
           rm -rf "dist/$NAME"
@@ -296,7 +311,8 @@ jobs:
           the example games, and the browser REPL bundle (\`-web\`, as web/build-artifact.sh makes it; its server
           must send the COOP/COEP headers that web/serve.py sends), and the browser wasm packages
           (\`-web-pkg-\`, which \`gay bundle --web\` downloads and checks by itself). \`gay-server-\` is the server
-          for server apps, for Linux (x86_64). Checksums are in SHA256SUMS.
+          for server apps, for Linux (x86_64), with the module it deploys to Cloudflare Workers; that is also
+          \`gay-server-$VERSION.wasm\`, for \`gay-server build --target workers --wasm FILE\`. Checksums are in SHA256SUMS.
           Every file has a build attestation: \`gh attestation verify FILE --repo $GITHUB_REPOSITORY\` checks that it was
           built by this repository's workflows ([Checking a download]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/v$VERSION/docs/getting-started.md#checking-a-download)).
           \`gay-engine-$VERSION.cdx.json\` and \`-web.cdx.json\` are CycloneDX SBOMs of what the engine and the browser

@@ -1500,12 +1500,16 @@ npx wrangler deploy
 ```
 
 `build` writes four files: `worker.js` (the same for every app), `gay-server.wasm` (the server's
-core: routes, YS, crypto, the `fetch:` allow-list, about 2.2 MB), `app.js` (app.yaml, main.ys, the
+core: routes, YS, crypto, the `fetch:` allow-list, about 2.2 MB gzipped), `app.js` (app.yaml, main.ys, the
 `content:` files and the migrations), and `wrangler.toml`, which it writes only when there is none,
 so your edits stay; with `static:`, it also copies that folder to `public/`. `--out DIR` puts them
-elsewhere. `build` compiles the wasm module from crates/gay-server/workers/wasm, which needs a
-source checkout and `rustup target add wasm32-unknown-unknown`; `--wasm FILE` takes one built
-before. `--var KEY=VALUE` (repeatable) sets a variable in the new `wrangler.toml`'s `[vars]`, over
+elsewhere. A [release](https://github.com/Bogay/ysengine/releases)'s Linux downloads have
+`gay-server.wasm` next to `gay-server`, and `build` takes it from there, so it needs no source
+checkout and no Rust. Without one there, `build` compiles the module from
+crates/gay-server/workers/wasm, which needs a source checkout and
+`rustup target add wasm32-unknown-unknown`. `--wasm FILE` takes the module from anywhere, such as
+the release's `gay-server-<version>.wasm`: use the one of gay-server's own version, since
+`worker.js` comes from the program and the two belong together. `--var KEY=VALUE` (repeatable) sets a variable in the new `wrangler.toml`'s `[vars]`, over
 app.yaml `workers.vars`.
 
 A new `wrangler.toml` names the Worker after the app folder, binds a D1 database of that name
