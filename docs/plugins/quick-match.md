@@ -176,5 +176,5 @@ player in two rooms. On Cloudflare Workers those are D1 reads and writes.
 ## Tests
 
 `plugins/quick-match/tests/` checks what the game's half asks for, step by step.
-`tests/server/quick-match.e2e.mjs` runs the queue with up to twenty players at once, on gay-server
+`tests/server/quick-match.e2e.ys` runs the queue with up to twenty players at once, on gay-server
 and as a Worker under `wrangler dev`.

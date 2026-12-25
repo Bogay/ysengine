@@ -1,0 +1,156 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# The leaderboard app driven over HTTP the way a game's `http` effect would:
+# docs/leaderboard.md's API and rules. Three servers start in turn, each with
+# its own settings: open boards (every rule of a board), a shared key
+# (SCORE_KEY) and login tokens (JWT_KEY).
+#
+#   gay script tests/server/server-leaderboard.e2e.ys
+#
+# It runs the app on gay-server (GAY_SERVER names the binary,
+# target/release/gay-server when unset; without one the test says so and
+# passes). With LEADERBOARD_DIR, a folder made by `gay-server build
+# examples/server/server-leaderboard --target workers --out DIR`, it runs that under
+# `wrangler dev` instead (WRANGLER=path, or on PATH), D1 and all.
+
+requires =:: [./harness.ys]
+
+APP =: 'examples/server/server-leaderboard'
+SECRET =: 'hs256:0123456789abcdef0123456789abcdef'
+
+BOARDS =::
+  mash: {max: 500, per_minute: 100}
+  speedrun: {order: low, keep: best, min: 1000, per_minute: 100}
+  tiny: {rows: 3, per_minute: 100}
+  slow: {per_minute: 2}
+
+defn with-settings(env body):
+  asks:
+    dir =: get(ENV 'LEADERBOARD_DIR')
+    opts =: hash-map('env' fn([_] env) 'dist' dir)
+    if dir:
+      on-worker(APP opts body)
+      on-gay-server(APP opts body)
+
+defn score(base board entry): score-as(base board entry nil)
+defn score-as(base board entry token): request(base 'post' "/boards/$board/scores" {'body' entry 'token' token})
+defn entry(name score): hash-map('name' name 'score' score)
+defn placed(rank of kept): hash-map('rank' rank 'of' of 'kept' kept)
+defn origin(r): get(r.headers 'access-control-allow-origin')
+
+defn open-boards(base):
+  asks:
+    pre =: request(base 'options' '/boards/mash/scores' {'headers' {'origin' 'https://game.example' 'access-control-request-method' 'POST' 'access-control-request-headers' 'content-type'}})
+    check 'preflight answers': pre.status 204
+    check 'preflight allows content-type': clojure::string/includes?(str(get(pre.headers 'access-control-allow-headers')) 'content-type') true
+    check 'any origin by default': origin(pre) '*'
+
+    empty =: get-it(base '/boards/mash')
+    check 'an empty board': empty.body []
+    ann =: score(base 'mash' entry('ann' 20))
+    check 'ann goes first': ann.body placed(1 1 true)
+    bob =: score(base 'mash' entry('bob' 12))
+    check 'bob below her': bob.body placed(2 2 true)
+    cy =: score(base 'mash' entry('cy' 30))
+    check 'cy on top': cy.body placed(1 3 true)
+    dee =: score(base 'mash' entry('dee' 20))
+    check 'a tie goes after the earlier score': dee.body placed(3 4 true)
+    top =: get-it(base '/boards/mash?limit=3')
+    check 'the top three, best first': top.body vector(entry('cy' 30) entry('ann' 20) entry('dee' 20))
+    check 'answers carry CORS': origin(top) '*'
+    eve =: score(base 'mash' entry('eve' 1))
+    check 'a POST answers 201': eve.status 201
+
+    high =: score(base 'mash' entry('x' 501))
+    check 'too high a score': high.status 422
+    half =: score(base 'mash' entry('x' 2.5))
+    check 'not a whole number': half.status 400
+    long-name =: score(base 'mash' entry(times-text('x' 17) 1))
+    check 'too long a name': long-name.status 422
+    broken =: request(base 'post' '/boards/mash/scores' {'text' '{' 'type' 'application/json'})
+    check 'not JSON': broken.status 400
+    big =: score(base 'mash' assoc(entry('x' 1) 'pad' times-text('p' 5000)))
+    check 'too big': big.status 413
+    nope =: get-it(base '/boards/nope')
+    check 'a board BOARDS lacks': nope.status 404
+    limit =: get-it(base '/boards/mash?limit=1000')
+    check 'a bad limit': limit.status 400
+    wrong =: get-it(base '/boards/mash/scores')
+    check 'GET on scores': wrong.status 405
+    admin =: get-it(base '/admin')
+    check 'another path': admin.status 404
+
+    # Lower is better, and each player keeps their best.
+    first-time =: score(base 'speedrun' entry('ann' 5000))
+    check 'a first time': first-time.body placed(1 1 true)
+    slower =: score(base 'speedrun' entry('ann' 6000))
+    check 'a slower one is not kept': slower.body placed(1 1 false)
+    faster =: score(base 'speedrun' entry('bob' 4000))
+    check 'bob is faster': faster.body placed(1 2 true)
+    better =: score(base 'speedrun' entry('ann' 3000))
+    check 'ann beats her best': better.body placed(1 2 true)
+    rows =: get-it(base '/boards/speedrun')
+    check 'one row each, fastest first': rows.body vector(entry('ann' 3000) entry('bob' 4000))
+    under =: score(base 'speedrun' entry('cy' 999))
+    check 'under min': under.status 422
+
+    # A full board drops its worst.
+    for-asks [e vector(entry('a' 5) entry('b' 7) entry('c' 6))]:
+      score: base 'tiny' e
+    pushed =: score(base 'tiny' entry('d' 9))
+    check 'pushes out the worst': pushed.body placed(1 3 true)
+    low =: score(base 'tiny' entry('e' 1))
+    check 'too low for a full board': low.body placed(0 3 false)
+    tiny =: get-it(base '/boards/tiny')
+    check 'the board kept its best three': mapv(\(get(_ 'name')) tiny.body) ['d' 'b' 'c']
+
+    # The rate limit.
+    score: base 'slow' entry('a' 1)
+    score: base 'slow' entry('a' 2)
+    third =: score(base 'slow' entry('a' 3))
+    check 'the third score in a minute is refused': third.status 429
+    check 'with a Retry-After': pos?(parse-long(str(get(third.headers 'retry-after' 0)))) true
+    check 'and CORS, so the page can read it': origin(third) '*'
+
+defn shared-key(base):
+  asks:
+    e =: entry('ann' 1)
+    none =: score(base 'mash' e)
+    check 'no key': none.status 401
+    wrong =: score-as(base 'mash' e 'nope')
+    check 'a wrong key': wrong.status 401
+    right =: score-as(base 'mash' e 'open-sesame')
+    check 'the key': right.status 201
+    r =: get-it(base '/boards/mash')
+    check 'reading needs no key': r.body vector(e)
+    check 'one allowed origin': origin(r) 'https://game.example'
+
+# A login token as the engine makes them.
+defn login(id name):
+  asks:
+    gay =: get(ENV 'GAY_ENGINE' 'target/release/gay')
+    r =: ask(run([gay 'token' 'new' '--id' id '--name' name '--key' SECRET] {'capture' true}))
+    =>: last(clojure::string/split(clojure::string/trim(r.out) /\s+/))
+
+defn login-tokens(base):
+  asks:
+    none =: score(base 'mash' entry('ann' 1))
+    check 'no token': none.status 401
+    bad =: score-as(base 'mash' entry('ann' 1) 'abc')
+    check 'not a token': bad.status 401
+    ann =: login('github:1' 'Ann')
+    r =: score-as(base 'mash' entry('someone else' 8) ann)
+    check 'a login token': r.body placed(1 1 true)
+    worse =: score-as(base 'mash' entry('x' 5) ann)
+    check 'best per account': worse.body placed(1 1 false)
+    other =: login('github:2' 'Ann')
+    score-as: base 'mash' {'score' 9} other
+    rows =: get-it(base '/boards/mash')
+    check 'the token names the player': rows.body vector(entry('Ann' 9) entry('Ann' 8))
+
+defn main():
+  asks:
+    with-settings: hash-map('BOARDS' json/dump(BOARDS)) open-boards
+    with-settings: hash-map('BOARDS' '{"mash":{}}' 'SCORE_KEY' 'open-sesame' 'ALLOW_ORIGIN' 'https://game.example') shared-key
+    with-settings: hash-map('BOARDS' '{"mash":{"keep":"best"}}' 'JWT_KEY' SECRET) login-tokens
+    finish:

@@ -30,5 +30,5 @@ Point the shell at it with `--server carts=https://cart-shelf.<you>.workers.dev`
 shell's `config()` must let that host through (`servers:` or `http:`).
 
 Tests: `gay-server test examples/server/cart-shelf --db` (no token needed), and
-`node tests/server/cart-shelf.e2e.mjs`, which uploads, lists, downloads and deletes on
-gay-server and (with wrangler) wrangler dev.
+`target/release/gay script tests/server/cart-shelf.e2e.ys`, which uploads, lists, downloads
+and deletes on gay-server and (with wrangler) wrangler dev.

@@ -1,0 +1,215 @@
+!ys-0
+# What the end-to-end tests of server apps written in YS share (tests/server/*.e2e.ys,
+# plugins/auth/e2e.ys): finding gay-server and wrangler, starting an app and
+# waiting until it answers, checks that count their failures, and the exit
+# status. The tests still in JavaScript have harness.mjs. A script requires it
+# by its path (docs/scripts.md, "Sharing code between scripts") and runs from
+# the repo's top folder:
+#
+#   gay script tests/server/cloud-saves.e2e.ys
+#
+# GAY_SERVER names the server (target/release/gay-server by default) and
+# WRANGLER the wrangler that runs an app as a Cloudflare Worker (or one on PATH).
+
+E2E-FAILED =: atom(0)
+# The server the checks run on now, in front of each one's line.
+E2E-WHERE =: atom('')
+
+# ---- checks
+
+# Check that got is want: check 'two accounts': count(accounts) 2
+defn check(what got want):
+  where =: str(deref(E2E-WHERE) what)
+  if got == want:
+    say: "ok   $where"
+    do:
+      swap!: E2E-FAILED inc
+      say: str("FAIL $where, got " json/dump(got) ', want ' json/dump(want))
+
+# Say how the checks went; status 1 if one failed.
+defn finish():
+  n =: deref(E2E-FAILED)
+  say: if(zero?(n) 'all passed' "$n failed")
+  exit: if(zero?(n) 0 1)
+
+# A test, or a part of it, that misses what it needs. Under CI (GAY_CI) that
+# fails the script, unless scripts/ci-skips.txt lists the id (web/test-skip.mjs
+# is the same for the JavaScript tests).
+defn skip(id why):
+  asks:
+    say: "SKIP $id: $why"
+    listed =: ask(read-file('scripts/ci-skips.txt'))
+    allowed =: set(map(\(first(clojure::string/split(_ /\s+/))) clojure::string/split-lines(listed)))
+    ci =: get(ENV 'GAY_CI' '')
+    when not(some(\(_ == ci) ['' '0'])) && not(contains?(allowed id)):
+      say: "FAIL $id, $why"
+      exit: 1 'Under CI (GAY_CI) a missing prerequisite fails. Provide it in scripts/ci-setup.sh, or list its id in scripts/ci-skips.txt with why CI cannot have it.'
+
+# ---- programs
+
+# The binary a variable names, target/release/<name> without it. The script
+# ends here, passing, when it isn't built.
+defn binary(variable name):
+  asks:
+    path =: get(ENV variable "target/release/$name")
+    there =: ask(file-exists?(path))
+    when not(there):
+      skip 'server-binary': str("no $path (cargo build --release)")
+      exit: 0
+    r =: ask(run(['realpath' path] {'capture' true}))
+    =>: clojure::string/trim(r.out)
+
+defn find-gay-server(): binary('GAY_SERVER' 'gay-server')
+
+WRANGLER-WHY =: 'the Worker needs wrangler (WRANGLER=path, or on PATH)'
+
+# The wrangler to run: WRANGLER, else the one on PATH; nil, and a skip line, without one.
+defn find-wrangler():
+  asks:
+    r =: ask(sh('command -v "${WRANGLER:-wrangler}"' {'capture' true 'check' false}))
+    if r.ok:
+      clojure::string/trim(r.out)
+      no-wrangler()
+
+defn no-wrangler():
+  asks:
+    skip 'wrangler': WRANGLER-WHY
+    =>: nil
+
+# A port nothing listens on, below the ones the system gives out itself.
+defn free-port():
+  asks:
+    hex =: ask(random-hex(2))
+    port =: 20000 + rem(read-string("0x$hex") 12000)
+    r =: ask(fetch("http://127.0.0.1:$port/" {'timeout' 2}))
+    =>: if(clojure::string/includes?(str(r.error) 'refused') port free-port())
+
+# A folder that is gone when the script ends.
+defn scratch():
+  asks:
+    dir =: ask(temp-dir())
+    ask: at-exit(remove-tree(dir))
+    =>: dir
+
+# Start a server and wait until base + ready answers (anything: an error page
+# counts). opts are spawn's, "cwd" and "env". Gives what `stop` and `log` take.
+defn start(name argv base ready dir opts):
+  asks:
+    hex =: ask(random-hex(4))
+    file =: "$dir/$hex.log"
+    proc =: ask(spawn(argv merge(opts {'out' file 'err' "$file.err"})))
+    s =: hash-map('name' name 'base' base 'proc' proc 'log' file)
+    # Should the script stop early: wrangler ends its workerd when it is asked to, not when killed.
+    ask: at-exit(sh("kill -INT $(proc.pid) 2>/dev/null && sleep 1" {'check' false}))
+    wait-up: s str(base ready) 450
+    say: "# $name"
+    =>: s
+
+defn wait-up(s url tries):
+  asks:
+    r =: ask(fetch(url {'timeout' 60}))
+    =>: if(zero?(r.status) wait-more(s url tries) true)
+
+defn wait-more(s url tries):
+  asks:
+    # A program that ended waits as a zombie until it is waited for.
+    here =: ask(sh("ps -o stat= -p $(s.proc.pid) | grep -qv Z" {'check' false}))
+    when not(here.ok) || (tries < 1):
+      text =: log(s)
+      exit: 1 str(s.name " didn't start:\n" text)
+    ask: sleep(200)
+    again =: wait-up(s url (tries - 1))
+    =>: again
+
+# What the server has printed.
+defn log(s):
+  asks:
+    texts =: ask-all([read-file(s.log) read-file("$(s.log).err")])
+    =>: apply(str texts)
+
+# Stop it as Ctrl-C does, by force after 5 s; its log is shown when a check failed.
+defn stop(s):
+  asks:
+    pid =: s.proc.pid
+    ask: sh("kill -INT $pid; (sleep 5; kill -KILL $pid) >/dev/null 2>&1 &" {'check' false})
+    ask: wait-for(s.proc)
+    text =: log(s)
+    when pos?(deref(E2E-FAILED)):
+      say: text
+
+# ---- an app on both targets
+
+# Run the app in the folder `app` on gay-server and give `body` (a function) its base address. opts:
+#   "ready"  the path that answers once it is up ("")
+#   "args"   more arguments for `gay-server run`
+#   "env"    a function of the base address: the app's settings, a map
+defn on-gay-server(app opts body):
+  asks:
+    server =: find-gay-server()
+    port =: free-port()
+    dir =: scratch()
+    base =: "http://127.0.0.1:$port"
+    argv =: vec(concat([server 'run' app '--port' port '--db' "$dir/app.sqlite" '--quiet'] get(opts 'args')))
+    env =: when(get(opts 'env') call(get(opts 'env') base))
+    s =: start('gay-server' argv base get(opts 'ready') dir {'env' (env || {})})
+    reset!: E2E-WHERE 'gay-server, '
+    call: body base
+    stop: s
+
+# The same app built as a Cloudflare Worker, under `wrangler dev`; skipped
+# without wrangler. The settings go in as --var. "dist" is a folder built already.
+defn on-worker(app opts body):
+  asks:
+    wrangler =: find-wrangler()
+    when wrangler:
+      on-wrangler: wrangler app opts body
+
+defn on-wrangler(wrangler app opts body):
+  asks:
+    port =: free-port()
+    dir =: scratch()
+    base =: "http://127.0.0.1:$port"
+    dist =: worker-folder(app get(opts 'dist') dir)
+    env =: when(get(opts 'env') call(get(opts 'env') base))
+    vars =: mapcat(fn([k v] vector('--var' "$k:$v")) keys(env) vals(env))
+    argv =: vec(concat([wrangler 'dev' '--port' port '--ip' '127.0.0.1' '--persist-to' "$dir/wrangler"
+      '--show-interactive-dev-session=false'] vars))
+    # No questions, no metrics.
+    s =: start('Worker (wrangler dev)' argv base get(opts 'ready') dir {'cwd' dist 'env' {'CI' '1' 'WRANGLER_SEND_METRICS' 'false'}})
+    reset!: E2E-WHERE 'Worker, '
+    call: body base
+    stop: s
+
+# The built Worker's folder: `built`, or the app built now.
+defn worker-folder(app built dir):
+  =>: if(built built build-worker(app "$dir/dist"))
+
+defn build-worker(app dist):
+  asks:
+    server =: find-gay-server()
+    ask: run([server 'build' app '--target' 'workers' '--out' dist])
+    =>: dist
+
+defn on-both(app opts body):
+  asks:
+    on-gay-server: app opts body
+    on-worker: app opts body
+
+# ---- requests
+
+# A request to base + path as a fetch's answer. opts are fetch's, and "token"
+# for a bearer token. A request that got no answer ends the script.
+defn request(base method path opts):
+  asks:
+    token =: get(opts 'token')
+    headers =: merge(get(opts 'headers') when(token {'authorization' "Bearer $token"}))
+    r =: ask(fetch("$base$path" merge(dissoc(opts 'token') {'method' method 'headers' headers})))
+    when zero?(r.status):
+      exit: 1 "FAIL $method $path, $(r.error)"
+    =>: r
+
+defn get-it(base path): request(base 'get' path {})
+defn post-it(base path body): request(base 'post' path {'body' body})
+
+# n of a text, one after the other.
+defn times-text(text n): clojure::string/join(repeat(n text))

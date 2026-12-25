@@ -1,6 +1,6 @@
 # gay-server test examples/server/cart-shelf --db: a fresh database per file. A new
 # account's token is random, so uploads, private shelves and deleting are in
-# tests/server/cart-shelf.e2e.mjs (both targets).
+# tests/server/cart-shelf.e2e.ys (both targets).
 - name: the home page
   request: {path: /}
   reply: {status: 200}

@@ -1,0 +1,226 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# The registry app on gay-server and on wrangler dev, driven by gay pkg
+# (publish, search, add reg:, update) and by fetch (what pkg doesn't send:
+# other accounts, yanks, owners, a wrong name or version, a file that isn't a
+# package, a bad signature). A DID server (tests/server/did-server) gives
+# example.org's DID document (the test key, a seed of 32 sevens) to the registry
+# and to pkg.
+#
+#   gay script tests/server/registry.e2e.ys
+#
+# GAY_SERVER and GAY_ENGINE name the binaries (target/release/... by default),
+# WRANGLER the wrangler to run; without them the test says so and passes.
+# openssl signs the one yank that is sent by hand.
+
+requires =:: [./harness.ys]
+
+APP =: 'examples/server/registry'
+TRAIL =: 'examples/server/registry/test/trail'
+GAY =: 'examples/server/registry/test/trail-1.0.0.gay'
+ID =: 'example.org/trail'
+DID =: 'did:web:example.org'
+# The test signing key: base64url of 32 sevens, and as a file openssl reads.
+SIGNING-KEY =: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc'
+PEM =: |
+  -----BEGIN PRIVATE KEY-----
+  MC4CAQAwBQYDK2VwBCIEIAcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcH
+  -----END PRIVATE KEY-----
+
+defn has?(text part): clojure::string/includes?(str(text) part)
+defn lines-of(r): clojure::string/split-lines(clojure::string/trim(r.out))
+
+# gay pkg with these arguments, as the account of `token`, against the
+# registry at c.base: {"ok" "out"}, with what it says of an error in "out" too.
+defn pkg(c token args): pkg-alone(c token concat(args ['--registry' c.base]))
+defn pkg-alone(c token args):
+  asks:
+    env =: hash-map('RUST_BACKTRACE' '0' 'GAY_SIGNING_KEY' SIGNING-KEY 'GAY_DID_WEB' c.did-web 'GAY_REGISTRY_TOKEN' str(token))
+    r =: ask(run(concat([c.gay 'pkg'] args) {'capture' true 'check' false 'env' env}))
+    =>: hash-map('ok' r.ok 'out' if(r.ok r.out str(r.out r.err)))
+
+defn said(r): vector(r.ok clojure::string/trim(r.out))
+
+ID-LINE =: 'id: '
+NAME-LINE =: 'name: '
+PREFIX-LINE =: 'prefix: trail'
+
+# trail with another version and, given one, another plugin.yaml id:, as a
+# folder for pkg publish; its path.
+defn trail(c version id):
+  asks:
+    dir =: ask(temp-dir())
+    ask: at-exit(remove-tree(dir))
+    files =: ask(list-files(TRAIL))
+    for-asks [f files]:
+      ask: make-dir(clojure::string/replace("$dir/$(f.path)" /\/[^\/]*$/ ''))
+      ask: copy-file("$TRAIL/$(f.path)" "$dir/$(f.path)")
+    yaml =: ask(read-file("$dir/plugin.yaml"))
+    new =: clojure::string/replace(yaml '"1.0.0"' "\"$version\"")
+    ask: write-file("$dir/plugin.yaml" if(id renamed(new id) new))
+    =>: dir
+
+defn renamed(yaml id):
+  with-id =: clojure::string/replace(yaml /(?m)^id:.*/ str(ID-LINE id "\n" PREFIX-LINE))
+  =>: clojure::string/replace(with-id /(?m)^name:.*/ str(NAME-LINE second(clojure::string/split(id /\//))))
+
+MAIN =: |
+  !ys-0
+  defn init(): {}
+
+# A new game's folder.
+defn game():
+  asks:
+    dir =: ask(temp-dir())
+    ask: at-exit(remove-tree(dir))
+    ask: write-file("$dir/main.ys" MAIN)
+    =>: dir
+
+# A yank signed with the test key, as gay pkg yank sends it
+# (crates/gay-formats/src/package.rs yank_message).
+defn signed-yank(id version yanked):
+  asks:
+    dir =: ask(temp-dir())
+    time =: ask(now-ms())
+    ask: write-file("$dir/key.pem" PEM)
+    ask: write-file("$dir/message" "gay-package-yank 1\n$id\n$version\n$yanked\n$time\n")
+    r =: ask(sh('openssl pkeyutl -sign -rawin -inkey key.pem -in message | base64 -w0' {'cwd' dir 'capture' true}))
+    ask: remove-tree(dir)
+    sig =: clojure::string/replace(clojure::string/replace(clojure::string/replace(clojure::string/trim(r.out) '+' '-') '/' '_') '=' '')
+    =>: hash-map('yanked' yanked 'time' time 'did' DID 'key' "$DID#gay-1" 'sig' sig)
+
+defn send-package(base token id opts):
+  request(base 'put' "/packages/$id" merge({'token' token 'type' 'application/octet-stream'} opts))
+defn yank(base token body): request(base 'post' "/packages/$ID/1.1.0/yank" merge({'token' token} body))
+
+defn account(base path name): post-it(base path {'name' name 'password' 'correct horse'})
+
+defn checks(gay did-web base):
+  asks:
+    c =: hash-map('gay' gay 'did-web' did-web 'base' base)
+    ann =: account(base '/api/accounts' 'ann')
+    check 'an account and its token': vector(ann.status ann.body.ok) [201 true]
+    bob =: account(base '/api/accounts' 'bob')
+    carol =: account(base '/api/accounts' 'carol')
+    again =: account(base '/api/tokens' 'ann')
+    check 'another token for the same account': vector(again.status again.body.name) [200 'ann']
+    tokens =: hash-map('ann' ann.body.token 'bob' bob.body.token 'carol' carol.body.token)
+    publishing: c tokens
+    by-hand: c tokens
+    reading: c
+    first-game: c
+    yanking: c tokens
+
+# gay pkg publish signs, packs, sends, and the registry checks the signature
+# against example.org's DID document.
+defn publishing(c tokens):
+  asks:
+    r =: pkg(c nil ['publish' TRAIL])
+    check 'pkg publish wants a token': vector(r.ok has?(r.out 'token')) [false true]
+    r =: pkg(c tokens.ann ['publish' TRAIL])
+    check 'pkg publish example.org/trail 1.0.0': said(r) vector(true "published $ID 1.0.0 to $(c.base)")
+    r =: pkg(c tokens.ann ['publish' TRAIL])
+    check 'a version only once': vector(r.ok has?(r.out 'published already')) [false true]
+    dir =: trail(c '1.1.0' nil)
+    r =: pkg(c tokens.bob ['publish' dir])
+    check "the owner's signature is what counts, not the account": said(r) vector(true "published $ID 1.1.0 to $(c.base)")
+    dir =: trail(c '1.0.0' 'wrongkey.example/trail')
+    r =: pkg(c tokens.ann ['publish' dir])
+    check "a signature the owner's DID document doesn't back": vector(r.ok has?(r.out 'signature does not check out')) [false true]
+    dir =: trail(c '1.0.0' 'example.org/tra-il')
+    r =: pkg(c tokens.ann ['publish' dir])
+    check 'a look-alike name': vector(r.ok has?(r.out 'looks too much like example.org/trail')) [false true]
+
+# What pkg wouldn't send.
+defn by-hand(c tokens):
+  asks:
+    r =: send-package(c.base tokens.ann 'example.org/Trail' {'file' GAY})
+    check "a package's id is what it calls itself": vector(r.status r.body.error) [400 'the package is example.org/trail, not example.org/Trail (plugin.yaml id:)']
+    r =: send-package(c.base tokens.ann ID {'file' GAY 'headers' {'x-gay-version' '9.0.0'}})
+    check 'x-gay-version has to match': vector(r.status r.body.error) [400 'the package is version 1.0.0, not 9.0.0']
+    r =: send-package(c.base tokens.ann ID {'text' 'not a zip'})
+    check "a file that isn't a package": vector(r.status r.body.ok) [400 false]
+    dir =: trail(c '3.0.0' nil)
+    pkg-alone: c nil vector('pack' dir '--out' "$dir/unsigned.gay")
+    r =: send-package(c.base tokens.ann ID {'file' "$dir/unsigned.gay"})
+    check 'an unsigned package': vector(r.status has?(r.body.error 'is not signed')) [400 true]
+    r =: send-package(c.base nil ID {'file' GAY})
+    check 'publishing takes a token': r.status 401
+
+# The index, search, files.
+defn reading(c):
+  asks:
+    r =: get-it(c.base "/index/$ID.json")
+    versions =: mapv(fn([v] vector(v.version v.file v.yanked v.engine)) r.body.versions)
+    check 'the index': vector(r.status r.body.name versions)
+      vector(200 ID vector(['1.0.0' "files/$ID/1.0.0.gay" false '0.3'] ['1.1.0' "files/$ID/1.1.0.gay" false '0.3']))
+    # What pkg publish sent: test/trail packed and signed by this gay-engine
+    # (test/trail-1.0.0.gay is the same unless the .gay format moved on).
+    dir =: game()
+    pkg-alone: c nil ['pack' TRAIL '--sign' '--out' "$dir/sent.gay"]
+    file =: request(c.base 'get' "/files/$ID/1.0.0.gay" {'as' 'file' 'to' "$dir/got.gay"})
+    hashes =: ask-all([hash-file("$dir/sent.gay") hash-file("$dir/got.gay")])
+    check 'the file, unchanged and cached for good': vector(file.status (first(hashes) == second(hashes)) get(file.headers 'cache-control')) [200 true 'public, max-age=31536000, immutable']
+    r =: pkg(c nil ['search' 'dotted'])
+    check 'pkg search': vector(r.ok take(2 clojure::string/split(first(lines-of(r)) /\s+/))) vector(true vector(ID '1.1.0'))
+
+# pkg add reg: into a game; the lock names the owner.
+defn first-game(c):
+  asks:
+    dir =: game()
+    r =: pkg(c nil ['add' dir "reg:$ID@^1"])
+    check 'pkg add reg:example.org/trail@^1': vector(r.ok has?(r.out "added trail 1.1.0 from $(c.base)")) [true true]
+    there =: ask(file-exists?("$dir/plugins/trail/10-trail.ys"))
+    check 'its files': there true
+    lock =: ask(read-file("$dir/plugins.lock"))
+    check 'its owner in the lock': boolean(re-find(/"owner":\s"did:web:example.org"/ lock)) true
+
+# The owner signs a yank (pkg yank), whichever account sends it; the newest
+# version that isn't yanked is picked.
+defn yanking(c tokens):
+  asks:
+    r =: yank(c.base tokens.ann {'text' ''})
+    check 'an unsigned yank, even from a publisher': vector(r.status has?(r.body.error 'is signed by did:web:example.org')) [400 true]
+    now =: ask(now-ms())
+    old =: hash-map('yanked' true 'time' (now - 3600000) 'did' DID 'key' "$DID#gay-1" 'sig' 'AAAA')
+    r =: yank(c.base tokens.ann {'body' old})
+    check 'a yank signed an hour ago': vector(r.status has?(r.body.error 'too long ago')) [400 true]
+    r =: pkg(c tokens.carol ['yank' 'wrongkey.example/trail@1.1.0'])
+    check "a yank the owner's DID document doesn't back": vector(r.ok has?(r.out 'signature')) [false true]
+    r =: pkg(c tokens.carol ['yank' "$ID@1.1.0"])
+    check 'pkg yank example.org/trail@1.1.0': said(r) vector(true "yanked $ID 1.1.0 at $(c.base)")
+    dir =: game()
+    r =: pkg(c nil ['add' dir "reg:$ID@^1"])
+    check "a yanked version isn't picked": vector(r.ok has?(r.out "added trail 1.0.0 from $(c.base)")) [true true]
+    r =: pkg(c tokens.carol ['yank' "$ID@1.1.0" '--undo'])
+    check 'and put back': said(r) vector(true "put back $ID 1.1.0 at $(c.base)")
+    # A signed yank works once: sent again, it is a replay.
+    signed =: signed-yank(ID '1.1.0' true)
+    r =: yank(c.base tokens.ann {'body' signed})
+    check 'a signed yank': vector(r.status r.body) [200 {'ok' true 'yanked' true}]
+    r =: yank(c.base tokens.ann {'body' signed})
+    check 'sent again, a replay': vector(r.status has?(r.body.error 'used already')) [409 true]
+    r =: pkg(c tokens.carol ['yank' "$ID@1.1.0" '--undo'])
+    check 'put back again': r.ok true
+    new =: trail(c '2.0.0' nil)
+    r =: get-it(c.base '/owners/example.org')
+    check "the owner's publishers": r.body {'owner' DID 'accounts' ['ann' 'bob']}
+    r =: pkg(c tokens.bob ['publish' new])
+    check '2.0.0': said(r) vector(true "published $ID 2.0.0 to $(c.base)")
+    r =: pkg(c nil ['update' dir])
+    check 'update stays in ^1': vector(r.ok has?(r.out '1.1.0')) [true true]
+
+defn main():
+  asks:
+    gay =: binary('GAY_ENGINE' 'gay')
+    server =: find-gay-server()
+    port =: free-port()
+    dir =: scratch()
+    did-web =: "http://127.0.0.1:$port"
+    dids =: start('DID server' [server 'run' 'tests/server/did-server' '--port' port '--quiet'] did-web '/example.org/did.json' dir {})
+    host =: "127.0.0.1:$port"
+    # The registry may reach the DID server: --fetch-also, GAY_FETCH_ALSO on the Worker.
+    opts =: hash-map('args' ['--fetch-also' host] 'env' fn([_] {'DID_WEB' did-web 'GAY_FETCH_ALSO' host}))
+    on-both: APP opts fn([base] checks(gay did-web base))
+    stop: dids
+    finish:

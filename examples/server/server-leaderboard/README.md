@@ -3,11 +3,11 @@
 GAY Engine's leaderboard ([docs/leaderboard.md](../../../docs/leaderboard.md): API, rules,
 deploying) as a [gay-server](../../../docs/server.md) app: YS for every rule, and every score a row in
 SQLite (`migrations/001-scores.sql`), so a score costs about the same at 10,000 rows as at
-10. `tests/server/server-leaderboard.e2e.mjs` runs its 42 checks over HTTP:
+10. `tests/server/server-leaderboard.e2e.ys` runs its 42 checks over HTTP:
 
 ```bash
-cargo build --release -p gay-server
-node tests/server/server-leaderboard.e2e.mjs
+cargo build --release && cargo build --release -p gay-server
+target/release/gay script tests/server/server-leaderboard.e2e.ys
 target/release/gay-server test examples/server/server-leaderboard --db
 ```
 
@@ -16,7 +16,7 @@ checks there:
 
 ```bash
 target/release/gay-server build examples/server/server-leaderboard --target workers   # into dist/
-WRANGLER=path/to/wrangler node tests/server/server-leaderboard.e2e.mjs   # under wrangler dev
+LEADERBOARD_DIR=examples/server/server-leaderboard/dist target/release/gay script tests/server/server-leaderboard.e2e.ys   # under wrangler dev
 ```
 
 Run it with the Worker's settings as environment variables:

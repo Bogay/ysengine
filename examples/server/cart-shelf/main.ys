@@ -7,7 +7,7 @@
 #
 #   gay-server dev examples/server/cart-shelf          then: gay run examples/games/cartshell --server carts=http://127.0.0.1:8787
 #   gay-server test examples/server/cart-shelf --db
-#   node tests/server/cart-shelf.e2e.mjs            (uploads, shelves and files on both targets)
+#   target/release/gay script tests/server/cart-shelf.e2e.ys   (uploads, shelves and files on both targets)
 
 SITE-ROUTES =::
 - [GET,  /,             home]

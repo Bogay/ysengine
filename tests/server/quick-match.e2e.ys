@@ -1,0 +1,92 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# The quick-match package's queue (plugins/quick-match, on
+# examples/server/quick-match) with many players at once, on gay-server and as a
+# Cloudflare Worker under `wrangler dev`: every match is made once, by
+# rating, wider with time, and never with a player who left. The game's half
+# has its own tests (plugins/quick-match/tests).
+#
+#   gay script tests/server/quick-match.e2e.ys
+#
+# GAY_SERVER (default target/release/gay-server) runs the native one; the
+# Worker needs wrangler (WRANGLER=path, or on PATH) and is skipped without it.
+
+requires =:: [./harness.ys]
+
+# The players of one round, [mode rating] each: everyone joins at once, and
+# those still waiting poll as a game does, until all are matched or `ms` have
+# passed. Their last answers, each with "took", the milliseconds it waited.
+defn play(base players ms):
+  asks:
+    from =: ask(now-ms())
+    tickets =: ask-all(mapv(fn([p] join-ask(base first(p) second(p))) players))
+    last =: poll-all(base mapv(\(get(_ 'body')) tickets) from ms)
+    =>: last
+
+defn join-ask(base mode rating): fetch("$base/quick-match" {'method' 'post' 'body' {'mode' mode 'rating' rating}})
+defn waiting?(t): t.status == 'waiting'
+
+defn poll-all(base tickets from ms):
+  asks:
+    now =: ask(now-ms())
+    left =: filterv(waiting? tickets)
+    if empty?(left) || ((now - from) > ms):
+      tickets
+      poll-again(base tickets left from ms)
+
+defn poll-again(base tickets left from ms):
+  asks:
+    ask: sleep(get(first(left) 'poll') * 1000)
+    answers =: ask-all(mapv(\(fetch("$base/quick-match/$(_.ticket)")) left))
+    now =: ask(now-ms())
+    new =: into({} map(fn([t r] [t.ticket assoc(merge(t r.body) 'took' (now - from))]) left answers))
+    =>: poll-all(base mapv(\(get(new _.ticket _)) tickets) from ms)
+
+# The matches: how many players each room's tickets were told of.
+defn rooms(tickets):
+  =>: sort(map(\(clojure::string/join(' ' map(\(get(_ 'players')) second(_)))) group-by(\(get(_ 'room')) tickets)))
+
+defn status(t): get(t 'status')
+
+defn checks(base):
+  asks:
+    # Twenty at once, all in each other's range: ten rooms of two.
+    duels =: play(base mapv(\(vector('duel' (1000 + _))) range(20)) 20000)
+    check 'twenty players at once make ten duels': rooms(duels) repeat(10 '2 2')
+    one =: first(duels)
+    again =: get-it(base "/quick-match/$(one.ticket)")
+    check 'a matched ticket keeps its room': again.body.room one.room
+    leave =: post-it(base "/quick-match/$(one.ticket)/leave" {})
+    check "and can't leave the queue any more": leave.body {'left' false}
+    brawls =: play(base repeat(12 ['brawl' 0]) 20000)
+    check 'twelve make three brawls of four': rooms(brawls) repeat(3 '4 4 4 4')
+
+    # Leaving the queue.
+    gone =: ask(join-ask(base 'duel' 12000))
+    left =: post-it(base "/quick-match/$(gone.body.ticket)/leave" {})
+    check 'leaving the queue': left.body {'left' true}
+    next =: ask(join-ask(base 'duel' 12000))
+    check 'the next one waits': next.body.status 'waiting'
+
+    # Someone who closed the game: no polls for over 12 seconds, while the others below play.
+    ask: join-ask(base 'duel' 15000)
+    since =: ask(now-ms())
+    # 100 at first and 10 a second: 140 apart takes about 4 seconds.
+    near =: play(base [['duel' 3000] ['duel' 3140]] 20000)
+    check 'ratings further apart are matched later': vector(status(first(near)) (get(first(near) 'room') == get(second(near) 'room')) (get(first(near) 'took') > 3900))
+      vector('matched' true true)
+    far =: play(base [['duel' 6000] ['duel' 9000]] 6000)
+    check 'ratings far apart are not': mapv(status far) ['waiting' 'waiting']
+    now =: ask(now-ms())
+    ask: sleep(max(0 (13000 - (now - since))))
+    late =: ask(join-ask(base 'duel' 15000))
+    check 'a player who is gone is not matched': late.body.status 'waiting'
+
+    # The app's own rule: a brawl starts short after 20 seconds.
+    three =: play(base repeat(3 ['brawl' 0]) 30000)
+    check 'after 20 seconds three make a brawl': rooms(three) ['3 3 3']
+
+defn main():
+  asks:
+    on-both 'examples/server/quick-match': hash-map('ready' '/health') checks
+    finish:
