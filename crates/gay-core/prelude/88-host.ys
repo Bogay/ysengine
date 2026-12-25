@@ -12,7 +12,8 @@
 # give "scenes" and "prefabs" ({name data}) to use in place of its files of
 # the same names (an editor's unsaved scene), "seed", "files" ({path text}:
 # its source in memory, laid over the folder: code a player typed) and
-# "time-limit" (ms an update may take, default 1000).
+# "time-limit" (ms an update may take, default 1000), "mute" true (no sound)
+# and "replay" (a recording, found as `dir` is: it plays that. Desktop only).
 defn host-open(id dir opts={}):
   merge: opts hash-map("game" "open" "id" id "dir" dir)
 
@@ -51,6 +52,12 @@ defn host-pause(id): hash-map("game" "pause" "id" id)
 # update gets it) on the first; the rest keep what it holds down.
 defn host-step(id n=1 input=nil):
   merge: hash-map("game" "step" "id" id "ticks" n) if(input hash-map("input" input) {})
+
+# Run n updates now, as host-step does, and learn what parts of its state were
+# after each: paths is {name [key ...]}, as for host-state, and
+# host-watch-of(in id) has the answer. A film finds where a hero goes in a
+# recording this way, before it shows it. Desktop only.
+defn host-watch(id n paths): assoc(host-step(id n) "watch" paths)
 
 # Pause and restore the kept state closest to `tick` (time travel).
 defn host-scrub(id tick): hash-map("game" "scrub" "id" id "tick" tick)
@@ -135,6 +142,16 @@ defn host-config(in id): get(host-status(in id) "config" {})
 
 # The state a host-state request asked for (in the input right after it).
 defn host-state-of(in id): get(host-status(in id) "state")
+
+# What host-watch saw, in the input after it answers: a list with one
+# {"from" tick "values" {name [value ...]}} for each host-watch, the values
+# after updates from, from + 1 and on; [] when nothing came.
+defn host-watch-of(in id): get(host-status(in id) "watch" [])
+
+# How far a game opened with "replay" is: {"ticks" n "done" bool}, the
+# recording's length in updates and whether it has reached the end; nil for
+# other games.
+defn host-replay-of(in id): get(host-status(in id) "replay")
 
 # Render a movie of what it played since it was opened or restarted (back to
 # the tick a scrub left it at): the same updates replayed from the start, as

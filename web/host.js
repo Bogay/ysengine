@@ -526,6 +526,10 @@ export class Hosts {
         h.error = packed;
         return;
       }
+      if (e.replay != null) {
+        h.error = 'game open: "replay" plays a recording on the desktop only';
+        return;
+      }
       h.pack = e.pack ?? null;
       // A package's game has no folder: its files come from memory (open).
       const where = h.pack ? { url: new URL(`game-packs/${encodeURIComponent(h.pack)}/`, this.parent.gameUrl ?? this.parent.rootUrl), fallback: null } : resolveDir(rel, this.parent);
