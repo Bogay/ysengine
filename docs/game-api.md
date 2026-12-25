@@ -494,7 +494,6 @@ show its own "leave site?" prompt instead.
 window, the sound or the page (`title`, `window`, `music`, ...) come out with the first update's,
 ahead of its own, so a turn-based game's wait until it first updates.
 
-
 | Effect | Meaning |
 |---|---|
 | `{"sound" "hit"}` | play `assets/hit.wav`, `.ogg` or `.mp3` once (a name ending `.webm` plays that video's Opus track: desktop builds need `--features video`); optional `"volume"` (1), `"pitch"` (1; 2 is an octave up), `"pan"` (-1 left .. 1 right), `"at"` (start that many seconds after the tick's nominal time, for sequencers: see [sound](prelude/sound.md#timing-a-sound-within-its-tick)) and `"from"` (start that many seconds into the file; a loop goes round to its start) |
