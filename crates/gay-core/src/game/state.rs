@@ -384,10 +384,10 @@ impl Game {
                 let fx = self.apply_tick_rate(fx);
                 let fx = self.apply_locale(fx);
                 self.apply_physics(&fx);
-                let fx = if self.init_volume.is_empty() {
+                let fx = if self.init_late.is_empty() {
                     fx
                 } else {
-                    std::mem::take(&mut self.init_volume).into_iter().chain(fx).collect()
+                    std::mem::take(&mut self.init_late).into_iter().chain(fx).collect()
                 };
                 let mut fx: Vec<Value> = fx.into_iter().filter(|e| !Physics::is_effect(e)).collect();
                 fx.extend(self.videos.take_out());

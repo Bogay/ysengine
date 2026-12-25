@@ -603,9 +603,9 @@ pub struct Game {
     /// init's `game` effects (hosted games, crates/gay/src/host.rs), for the engine to
     /// carry out before the next update.
     pub init_games: Vec<Value>,
-    /// init's `volume` and `content-scale` effects, put before the first
-    /// update's effects.
-    init_volume: Vec<Value>,
+    /// init's effects that nothing takes earlier (`volume`, `title`, `window`,
+    /// ...), put before the first update's effects.
+    init_late: Vec<Value>,
     /// init's `update-again` and `wake-in` effects, for the window to
     /// schedule the first update of a turn-based game by (#477, #492).
     pub init_wake: Vec<Value>,

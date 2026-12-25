@@ -14,7 +14,7 @@ pub struct Rest {
     picks: Vec<Value>,
     fs_requests: Vec<Value>,
     load_requests: Vec<String>,
-    init_volume: Vec<Value>,
+    init_late: Vec<Value>,
 }
 
 impl Rest {
@@ -24,7 +24,7 @@ impl Rest {
         self.slots.iter().map(|(k, v)| k.len() + v.to_string().len()).sum::<usize>()
             + len(&self.picks)
             + len(&self.fs_requests)
-            + len(&self.init_volume)
+            + len(&self.init_late)
             + self.load_requests.iter().map(String::len).sum::<usize>()
     }
 }
@@ -37,7 +37,7 @@ impl Game {
             picks: self.picks.clone(),
             fs_requests: self.fs_requests.clone(),
             load_requests: self.load_requests.clone(),
-            init_volume: self.init_volume.clone(),
+            init_late: self.init_late.clone(),
         }
     }
 
@@ -50,7 +50,7 @@ impl Game {
         self.picks = rest.picks.clone();
         self.fs_requests = rest.fs_requests.clone();
         self.load_requests = rest.load_requests.clone();
-        self.init_volume = rest.init_volume.clone();
+        self.init_late = rest.init_late.clone();
         self.fs_events.clear();
         self.error = None;
         self.state_cache = None;

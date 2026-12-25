@@ -34,12 +34,39 @@ fn init_meshes_come_out_for_the_window() {
     let dir = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games/mesh-terrain");
     let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
     assert!(game.error.is_none(), "{:?}", game.error);
-    game.init_volume.push(json!({"volume": 0.5}));
+    game.init_late.push(json!({"volume": 0.5}));
     let made = game.take_init_meshes();
     assert_eq!(made.len(), 1, "{made:?}");
     assert_eq!(made[0]["mesh-make"], "terrain");
-    assert_eq!(game.init_volume, [json!({"volume": 0.5})]);
+    assert_eq!(game.init_late, [json!({"volume": 0.5})]);
     assert!(game.take_init_meshes().is_empty());
+}
+
+/// What init asks for is done as if the first update had asked, ahead of its own.
+#[test]
+fn every_effect_is_honoured_from_init() {
+    let dir = std::env::temp_dir().join(format!("gay-init-fx-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = r#"!ys-0
+defn config()::
+  title: T
+  tick-rate: 60
+defn init(env):
+  fx({"n" 0} {"window" "side" "size" [100 80]} {"title" "Hi"} {"tick-rate" 30} {"wake-in" 1} {"soudn" "x"})
+defn update(s in):
+  fx({"n" (s.n + 1)} {"cursor" false})
+defn view(s): vector()
+"#;
+    std::fs::write(dir.join("main.ys"), src).unwrap();
+    let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+    assert!(game.error.is_none(), "{:?}", game.error);
+    assert_eq!(game.config.tick_rate, 30);
+    assert_eq!(game.init_wake, [json!({"wake-in": 1})]);
+    let first = game.update(&json!({}));
+    let rest = [json!({"window": "side", "size": [100, 80]}), json!({"title": "Hi"}), json!({"soudn": "x"}), json!({"cursor": false})];
+    assert_eq!(first, rest);
+    assert_eq!(game.update(&json!({})), [json!({"cursor": false})]);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]
