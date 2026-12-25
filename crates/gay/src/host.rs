@@ -50,7 +50,7 @@ use gay_core::platform::Overlay;
 use gay_core::save::Saves;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Map, Value};
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{BufRead, BufReader, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -702,10 +702,10 @@ pub struct Hosts {
     views: draw::Hosted,
     /// A hosted game reloaded its assets: the renderer should too.
     reload_assets: bool,
-    /// Hosted games' mounts the renderer has (id -> dir).
     /// The meshes each hosted game made, by their scoped names: freed once
-    /// the game is closed.
-    made_meshes: BTreeMap<String, std::collections::BTreeSet<String>>,
+    /// the game is closed or another opens under its id (src/host/shown.rs).
+    made_meshes: BTreeMap<String, BTreeSet<String>>,
+    /// Hosted games' mounts the renderer has (id -> dir).
     mounted: BTreeMap<String, PathBuf>,
     /// The `defshader` tables, merged with scoped names (see `shaders`).
     merged: Option<(Value, Value)>,
@@ -747,9 +747,11 @@ struct Host {
     shaders: Value,
     /// Its particle systems (src/game/ `particles`).
     particles: Value,
-    /// Its `mesh-make` and `mesh-free` effects that the renderer has not
-    /// had yet (`Hosts::sync`).
-    meshes: Vec<Value>,
+    /// The last `mesh-make` or `mesh-free` effect for each mesh name that the
+    /// renderer has not had yet (`Hosts::sync`).
+    meshes: BTreeMap<String, Value>,
+    /// Opened since the last `sync`: what an earlier game under its id made goes.
+    new: bool,
     /// Unspent time (seconds) toward the next update.
     acc: f64,
     /// The game's own pick effects, answered in its next input.
@@ -888,7 +890,8 @@ impl Host {
             view: Arc::new(HostedView::default()),
             shaders: Value::Null,
             particles: Value::Null,
-            meshes: Vec::new(),
+            meshes: BTreeMap::new(),
+            new: true,
             acc: 0.0,
             picks: Vec::new(),
             scene_edit: None,
@@ -1079,7 +1082,7 @@ impl Host {
             self.particles = p.clone();
         }
         if let Some(Value::Array(m)) = r.get("meshes") {
-            self.meshes.extend(m.iter().cloned());
+            self.take_meshes(m);
         }
         if let Some(m) = r.get("movie") {
             self.movie = Some(m.clone());

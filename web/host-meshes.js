@@ -10,7 +10,7 @@ const hosted = new WeakMap();
 /** Say that `game` is hosted under `scope`.
  *  @param {object} game @param {string} scope */
 export function hostMeshScope(game, scope) {
-  hosted.set(game, { scope, made: hosted.get(game)?.made ?? new Set() });
+  hosted.set(game, { scope, made: new Set() });
 }
 
 /** Give a hosted game's `mesh-make` or `mesh-free` to its host's renderer;
@@ -32,5 +32,6 @@ export function freeHostMeshes(game) {
   const h = hosted.get(game);
   if (!h) return;
   for (const name of h.made) game.hostRenderer?.meshEffect(JSON.stringify({ 'mesh-free': name }));
-  h.made.clear();
+  // An update still under way as it closes makes none after this.
+  hosted.delete(game);
 }

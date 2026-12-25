@@ -1,21 +1,29 @@
 //! What the renderer gets of the hosted games: their views, their asset
 //! folders and the meshes they make (src/host.rs).
 
-use super::Hosts;
+use super::{Host, Hosts};
 use gay_render::draw;
 use serde_json::{json, Value};
 use std::path::PathBuf;
 
-/// Hosted game `id`'s mesh effect as the renderer takes it: the mesh's name
-/// scoped as the game's view names it (`draw::scope_prefix`). Also the
-/// scoped name, and whether it makes the mesh (else it frees it). None when
-/// the effect names no mesh.
-pub(super) fn scoped_mesh_effect(id: &str, mut e: Value) -> Option<(Value, String, bool)> {
-    let made = e.get("mesh-make").is_some();
-    let key = if made { "mesh-make" } else { "mesh-free" };
-    let name = format!("{}{}", draw::scope_prefix(id), e.get(key)?.as_str()?);
-    e[key] = json!(name);
-    Some((e, name, made))
+/// The mesh name in a `mesh-make` or `mesh-free` effect, and which of the two
+/// keys has it. None when the effect names no mesh.
+fn mesh_name(e: &Value) -> Option<(&'static str, &str)> {
+    let key = if e.get("mesh-make").is_some() { "mesh-make" } else { "mesh-free" };
+    Some((key, e.get(key)?.as_str()?))
+}
+
+impl Host {
+    /// Keep the mesh effects of a reply for the renderer. Only the last one
+    /// for each name counts, so a host that draws nothing (a test, `gay fuzz`)
+    /// doesn't gather every version of a mesh its game makes again and again.
+    pub(super) fn take_meshes(&mut self, effects: &[Value]) {
+        for e in effects {
+            if let Some((_, name)) = mesh_name(e) {
+                self.meshes.insert(name.to_string(), e.clone());
+            }
+        }
+    }
 }
 
 impl Hosts {
@@ -38,24 +46,36 @@ impl Hosts {
         if std::mem::take(&mut self.reload_assets) {
             gpu.reload_assets();
         }
-        // The meshes hosted games made, under their `host-asset` names, and
-        // out again once their game is closed.
-        for (id, h) in &mut self.games {
-            for e in std::mem::take(&mut h.meshes) {
-                if let Some((e, name, made)) = scoped_mesh_effect(id, e) {
-                    gpu.mesh_effect(&e);
-                    let names = self.made_meshes.entry(id.clone()).or_default();
-                    if made { names.insert(name) } else { names.remove(&name) };
-                }
-            }
-        }
-        let closed: Vec<String> = self.made_meshes.keys().filter(|id| !self.games.contains_key(*id)).cloned().collect();
-        for id in closed {
-            for name in self.made_meshes.remove(&id).unwrap_or_default() {
-                gpu.free_mesh(&name);
-            }
+        for e in self.mesh_effects() {
+            gpu.mesh_effect(&e);
         }
         gpu.hosted = self.views().clone();
+    }
+
+    /// The mesh effects the renderer has not had yet: the ones that free what
+    /// a closed or replaced game made, then the games' own, each mesh's name
+    /// scoped as the game's view names it (`draw::scope_prefix`).
+    pub(super) fn mesh_effects(&mut self) -> Vec<Value> {
+        let mut out = Vec::new();
+        self.made_meshes.retain(|id, names| {
+            let same = self.games.get(id).is_some_and(|h| !h.new);
+            if !same {
+                out.extend(names.iter().map(|n| json!({"mesh-free": n})));
+            }
+            same
+        });
+        for (id, h) in &mut self.games {
+            h.new = false;
+            for mut e in std::mem::take(&mut h.meshes).into_values() {
+                let Some((key, name)) = mesh_name(&e) else { continue };
+                let name = format!("{}{name}", draw::scope_prefix(id));
+                e[key] = json!(name);
+                out.push(e);
+                let made = self.made_meshes.entry(id.clone()).or_default();
+                if key == "mesh-make" { made.insert(name) } else { made.remove(&name) };
+            }
+        }
+        out
     }
 
     /// The hosted games' folders by id, for answering mesh questions

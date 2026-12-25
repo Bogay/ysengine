@@ -233,10 +233,27 @@ fn a_hosted_games_meshes_go_back_in_its_replies() {
     assert!(r.get("meshes").is_none(), "{r}");
     let _ = std::fs::remove_dir_all(&dir);
 
-    let (e, name, made) = shown::scoped_mesh_effect("g", json!({"mesh-make": "hull", "positions": [0, 0, 0]})).unwrap();
-    assert_eq!(name, format!("{}hull", draw::scope_prefix("g")));
-    assert_eq!((e["mesh-make"].as_str(), made), (Some(name.as_str()), true));
-    let (e, name, made) = shown::scoped_mesh_effect("g", json!({"mesh-free": "hull"})).unwrap();
-    assert_eq!((e["mesh-free"].as_str(), made), (Some(name.as_str()), false));
-    assert!(shown::scoped_mesh_effect("g", json!({"mesh-free": 5})).is_none());
+}
+
+/// The renderer gets the last effect for each mesh, under the game's scoped
+/// name, and frees what a game made when it closes or another opens under its id.
+#[test]
+fn a_hosted_games_meshes_go_with_it() {
+    let scoped = |id: &str, name: &str| format!("{}{name}", draw::scope_prefix(id));
+    let game = |effects: &[Value]| {
+        let mut h = Host::new(PathBuf::from("."), false, json!({}));
+        h.take_meshes(effects);
+        h
+    };
+    let mut hosts = Hosts::new(1);
+    let first = [json!({"mesh-make": "hull", "positions": [0]}), json!({"mesh-make": "hull", "positions": [1]}), json!({"mesh-free": 5})];
+    hosts.games.insert("g".into(), game(&first));
+    assert_eq!(hosts.mesh_effects(), [json!({"mesh-make": scoped("g", "hull"), "positions": [1]})]);
+    assert!(hosts.mesh_effects().is_empty());
+    // Another game under the same id: the first one's mesh goes before its own come.
+    hosts.games.insert("g".into(), game(&[json!({"mesh-make": "mast"})]));
+    assert_eq!(hosts.mesh_effects(), [json!({"mesh-free": scoped("g", "hull")}), json!({"mesh-make": scoped("g", "mast")})]);
+    hosts.games.remove("g");
+    assert_eq!(hosts.mesh_effects(), [json!({"mesh-free": scoped("g", "mast")})]);
+    assert!(hosts.mesh_effects().is_empty());
 }
