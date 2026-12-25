@@ -142,7 +142,7 @@ defn mt-import-fx(answer):
 defn mt-imported(st in):
   err =: fs-error(in "mt-import") || fs-error(in "mt-import-copy")
   =>: if(err assoc(st "msg" str("image not added - " err)) merge(st hash-map("listed" false "msg" "image added to assets/")))
-MT-STAMP-HINT =: vector("Stamp paints a region of a sheet. Slice a" "PNG in the Assets tool, then Refresh.")
+MT-STAMP-HINT =: vector("Stamp paints a region of a sheet. Slice a" "PNG in the Assets tool and Save it there.")
 
 # The panel's materials: the list, then the current one's name, image,
 # size and colour, and the buttons that give it to what is picked. Returns [ui y].
