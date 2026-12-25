@@ -144,7 +144,7 @@ leaderboard:
 
 # Its 42 API checks on gay-server (skips without target/release/gay-server)
 leaderboard-test:
-    node tests/server/server-leaderboard.e2e.mjs
+    target/release/gay script tests/server/server-leaderboard.e2e.ys
 
 # Build the tree-sitter grammar for YS as a shared library, for editors and scripts/ast-grep.sh (crates/tree-sitter-ys)
 tree-sitter-ys:

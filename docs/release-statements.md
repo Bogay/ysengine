@@ -162,4 +162,4 @@ act on it.
   `bundle::tests::game_packages` writes them.
 - `scripts/world-trial-test.sh` (in `cargo xtask check --full`) reads one with `http` in a hub
   and refuses an older one.
-- `tests/server/cart-shelf.e2e.mjs` uploads statements to a shelf.
+- `tests/server/cart-shelf.e2e.ys` uploads statements to a shelf.

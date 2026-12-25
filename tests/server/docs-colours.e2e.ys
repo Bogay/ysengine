@@ -1,0 +1,108 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# The colours the website puts in the docs' code blocks (website/main.ys,
+# TOKENS), read from the site's export:
+#
+#   gay-server export website --out out/website
+#   gay script tests/server/docs-colours.e2e.ys
+#
+# cargo xtask check runs both.
+
+requires =:: [./harness.ys]
+
+SITE =: 'out/website'
+COLOURED =:: [yaml, json, toml, bash, rust]
+# What the home page's game shows, a token of each kind.
+HOME =::
+- [kw, defn]
+- [fn, update]
+- [kw, for]
+- [fn, vector]
+- [key, title]
+- [num, '480']
+- [str, "'#ff7ab8'"]
+
+# A block's text without its colours.
+defn plain(html):
+  bare =: clojure::string/replace(html /<[^>]*>/ '')
+  =>: reduce(fn([s p] clojure::string/replace(s first(p) second(p))) bare vector(['&lt;' '<'] ['&gt;' '>'] ['&quot;' '"'] ['&amp;' '&']))
+
+# The coloured blocks of a page, [language html] each.
+defn blocks(html):
+  mapv: rest re-seq(/(?s)<pre><code class="language-([\w-]+)">(.*?)<\/code><\/pre>/ html)
+
+# The fences with a language in a Markdown file, [language text] each, without
+# the indentation of the fence itself.
+defn fences(text):
+  loop [lines clojure::string/split-lines(text) open nil out vector()]:
+    line =: first(lines)
+    start =: when(line re-matches(/( *)```([\w-]+).*/ line))
+    cond:
+      empty?(lines): out
+      open && clojure::string/starts-with?(line str(open.indent '```')):
+        recur(rest(lines) nil conj(out vector(open.lang apply(str open.text))))
+      open:
+        recur(rest(lines) assoc(open 'text' conj(open.text str(outdent(line open.indent) "\n"))) out)
+      start:
+        recur(rest(lines) {'indent' nth(start 1) 'lang' nth(start 2) 'text' vector()} out)
+      else: recur(rest(lines) nil out)
+
+defn outdent(line indent):
+  if clojure::string/starts-with?(line indent): subs(line count(indent)) line
+
+defn coloured?(b): clojure::string/includes?(second(b) '<span class="c-')
+
+# What is wrong with a page's blocks, given its Markdown file's text, or nil.
+defn wrong(html source):
+  found =: blocks(html)
+  dull =: first(filter(\(some(fn([l] (l == first(_))) COLOURED) && not(coloured?(_))) found))
+  loud =: first(filter(\((first(_) == 'text') && clojure::string/includes?(second(_) '<span')) found))
+  cond:
+    mapv(\(vector(first(_) plain(second(_)))) found) != fences(source): 'its blocks are not the fences of its file'
+    dull: str('no colours in ' second(dull))
+    loud: str('colours in ' second(loud))
+    else: nil
+
+# The Markdown file a page is made from, or nil (the index, the API pages).
+defn source-of(name):
+  asks:
+    other =: if((name == 'docs/overview') 'README.md' clojure::string/replace(name /index$/ 'README.md'))
+    there =: ask-all([file-exists?("$name.md") file-exists?(other)])
+    =>: cond(first(there) "$name.md" second(there) other)
+
+# The blocks of a page as it should be, 0 for a page with no file.
+defn check-page(path):
+  asks:
+    name =: subs(path 0 (count(path) - 5))
+    file =: source-of(name)
+    =>: if((file && (name != 'docs/index')) compare-page(path file) 0)
+
+defn compare-page(path file):
+  asks:
+    texts =: ask-all([read-file("$SITE/$path") read-file(file)])
+    why =: wrong(first(texts) second(texts))
+    when why:
+      check(path why nil)
+    =>: count(blocks(first(texts)))
+
+defn main():
+  asks:
+    there =: ask(file-exists?("$SITE/docs/getting-started.html"))
+    when not(there):
+      skip 'website-export': str('no ' SITE '/docs (gay-server export website --out ' SITE ')')
+      exit: 0
+    files =: ask(list-files("$SITE/docs"))
+    pages =: filterv(\(clojure::string/ends-with?(_ '.html')) map(\(str('docs/' _.path)) files))
+    counts =: map-asks(pages check-page)
+    n =: apply(+ counts)
+    check 'the blocks of every page, more than 400': (n > 400) true
+
+    index =: ask(read-file("$SITE/index.html"))
+    home =: second(re-find(/(?s)<pre class="code">(.*?)<\/pre>/ index))
+    for-asks [t HOME]:
+      token =: str('<span class="c-' first(t) '">' second(t) '</span>')
+      check token: clojure::string/includes?(home token) true
+    notes =: map(second re-seq(/(?s)<span class="c-note">(.*?)<\/span>/ home))
+    check 'a colour in quotes is not a comment': (pos?(count(notes)) && every?(\(clojure::string/starts-with?(_ '# ')) notes)) true
+    say: "docs-colours: $n code blocks"
+    finish:

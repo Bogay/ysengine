@@ -198,13 +198,13 @@ wrangler reads instead.
 
 ```bash
 target/release/gay-server test examples/server/server-leaderboard --db   # its test/ files
-node tests/server/server-leaderboard.e2e.mjs                         # the 42 checks over HTTP
+target/release/gay script tests/server/server-leaderboard.e2e.ys   # the 42 checks over HTTP
 ```
 
-`e2e.mjs` starts the app on gay-server three times (open boards, a shared key,
+`server-leaderboard.e2e.ys` starts the app on gay-server three times (open boards, a shared key,
 login tokens) and checks every rule over HTTP; `cargo xtask check` runs it. With
-`WRANGLER=<path>` it runs the build in `dist/` under `wrangler dev` instead, and
-`cargo xtask check --full` does that when it finds wrangler.
+`LEADERBOARD_DIR=<dist folder>` it runs that build under `wrangler dev` instead
+(`WRANGLER=<path>`, or on PATH), and `cargo xtask check --full` does that when it finds wrangler.
 
 ## Later
 

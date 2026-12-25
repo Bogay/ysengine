@@ -18,11 +18,24 @@ fn app_tests() -> Vec<PathBuf> {
     tests
 }
 
+/// The e2e tests written in YS, run with `gay script` (tests/server/harness.ys is what they share).
+const YS_E2E: &[&str] = &[
+    "tests/server/server-leaderboard.e2e.ys",
+    "tests/server/cloud-saves.e2e.ys",
+    "plugins/auth/e2e.ys",
+    "tests/server/registry.e2e.ys",
+    "tests/server/cart-shelf.e2e.ys",
+    "tests/server/docs-colours.e2e.ys",
+    "tests/server/quick-match.e2e.ys",
+];
+
 /// The apps' tests on both targets, the website's export (every link between the docs),
-/// and the e2e scripts against a running gay-server: the leaderboard's 42 HTTP checks, the
-/// cloud-saves flows, channels over real streams, signing in with the fake GitHub (also in
-/// a browser: level-hub, github-sign-in), a package registry with gay pkg, a cartridge
-/// shelf, the merge queue with a fake GitHub, the YS relay, the website's docs search on its wasm module and its code colours, and every kind of ask as a Cloudflare Worker (with wrangler on PATH or in WRANGLER).
+/// and the e2e tests against a running gay-server, with wrangler (on PATH or in WRANGLER)
+/// also as a Cloudflare Worker. In YS: the leaderboard's 42 HTTP checks, the cloud-saves
+/// flows, signing in with the fake GitHub, a package registry with gay pkg, a cartridge
+/// shelf, the website's code colours and the quick-match queue. In JavaScript: channels
+/// over real streams, level-hub and github-sign-in in a browser, the website's docs search
+/// on its wasm module, the merge queue with a fake GitHub, the relays and every kind of ask.
 pub fn apps(log: &mut Log) -> bool {
     if !log.run(&mut cmd(&["cargo", "build", "--release", "--quiet", "-p", "gay-server"])) {
         return false;
@@ -35,20 +48,17 @@ pub fn apps(log: &mut Log) -> bool {
     }
     log.line("== website: export");
     ok &= log.run_quiet(&mut cmd(&["target/release/gay-server", "export", "website", "--out", "out/website", "--strict-anchors"]));
+    for script in YS_E2E {
+        log.line(&format!("== {script}"));
+        ok &= log.run(&mut cmd(&["target/release/gay", "script", script]));
+    }
     if has("node") {
         let server = "target/release/gay-server";
         let e2e: &[(&str, &[(&str, &str)])] = &[
-            ("tests/server/server-leaderboard.e2e.mjs", &[("GAY_SERVER", server)]),
-            ("tests/server/cloud-saves.e2e.mjs", &[("GAY_SERVER", server)]),
             ("tests/server/live-board.e2e.mjs", &[("GAY_SERVER", server)]),
-            ("plugins/auth/e2e.mjs", &[]),
             ("tests/server/level-hub.e2e.mjs", &[("NODE_PATH", npm_root())]),
             ("tests/server/github-sign-in.e2e.mjs", &[("NODE_PATH", npm_root())]),
-            ("tests/server/registry.e2e.mjs", &[]),
-            ("tests/server/cart-shelf.e2e.mjs", &[]),
             ("tests/server/docs-search.e2e.mjs", &[]),
-            ("tests/server/docs-colours.e2e.mjs", &[]),
-            ("tests/server/quick-match.e2e.mjs", &[("GAY_SERVER", server)]),
             ("tests/server/share-relay.e2e.mjs", &[("GAY_SERVER", server)]),
             ("tests/server/gaytekeeper.e2e.mjs", &[("GAY_SERVER", server)]),
             ("crates/gay-server/workers/e2e.mjs", &[]),
@@ -60,7 +70,7 @@ pub fn apps(log: &mut Log) -> bool {
             ok &= log.run(cmd(&["node", script]).envs(env.iter().copied()));
         }
     } else {
-        log.line("SKIP node: no node: the e2e scripts against gay-server");
+        log.line("SKIP node: no node: the JavaScript e2e scripts against gay-server");
         ok &= crate::skips::may_skip("node");
     }
     ok
@@ -78,7 +88,7 @@ pub fn leaderboard_workers(log: &mut Log) -> bool {
         "--out",
         "out/leaderboard-worker",
     ])) && log.run(
-        cmd(&["node", "tests/server/server-leaderboard.e2e.mjs"]).env("LEADERBOARD_DIR", "out/leaderboard-worker"),
+        cmd(&["target/release/gay", "script", "tests/server/server-leaderboard.e2e.ys"]).env("LEADERBOARD_DIR", "out/leaderboard-worker"),
     )
 }
 

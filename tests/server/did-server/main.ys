@@ -1,0 +1,21 @@
+!ys-0
+# GET /<domain>/did.json: the domain's DID document, with the key of the test
+# signing key (a seed of 32 sevens). wrongkey.example has another key.
+
+routes =::
+- [GET, /:domain/did.json, did]
+
+TEST-KEY =: 'z6MkvDqGT54cXesYGvABpF1UapVNwjCqRcafi4Px6Thv5T3Z'
+OTHER-KEY =: 'z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK'
+
+defn did(req):
+  domain =: req.params.domain
+  id =: "did:web:$domain"
+  key =: "$id#gay-1"
+  multibase =: if((domain == 'wrongkey.example') OTHER-KEY TEST-KEY)
+  method =::
+    id:: key
+    type: Multikey
+    controller:: id
+    publicKeyMultibase:: multibase
+  json: hash-map('id' id 'verificationMethod' vector(method) 'assertionMethod' vector(key))

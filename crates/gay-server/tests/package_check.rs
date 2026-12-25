@@ -1,5 +1,5 @@
 //! package-check (the registry's publish): a .gay checked as gay pkg does.
-//! The flows over HTTP are in tests/server/registry.e2e.mjs.
+//! The flows over HTTP are in tests/server/registry.e2e.ys.
 
 use serde_json::json;
 use gay_server_core::gaypkg::check;

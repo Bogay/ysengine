@@ -1,0 +1,201 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# The cart-shelf app (the shelf package) on gay-server and on wrangler dev:
+# accounts, uploading cartridges and game packages, the public and private
+# shelves in gay-shelf/1 (docs/shelf-format.md), files, release statements,
+# deleting, and what a shelf refuses (no token, not a .gay, an asset pack
+# without cart.yaml, a category that isn't one, someone else's private shelf
+# or cartridge).
+#
+#   gay script tests/server/cart-shelf.e2e.ys
+#
+# GAY_SERVER names the binary (target/release/gay-server by default),
+# WRANGLER the wrangler to run (or on PATH); without wrangler only
+# gay-server runs.
+
+requires =:: [./harness.ys]
+
+APP =: 'examples/server/cart-shelf'
+NOTE =: 'examples/server/cart-shelf/test/note.gay'
+PLAIN =: 'examples/server/cart-shelf/test/plain.gay'
+# A signed game package (gay bundle --out hop.gay --sign), example.org/hop 1.0.0.
+HOP =: 'examples/server/cart-shelf/test/hop.gay'
+HOP-ID =: 'example.org/hop'
+HOP-HASH =: 'sha256-grJf30YL55YEP5n38Eh1EzCHhOq9cOskAQ5s6oQ9bfk='
+# note.gay's files hash (what gay pkg show prints, and http "as" "pack" pins).
+NOTE-HASH =: 'sha256-wVzy7Q3VNJ53MlgAqzPs86DX+ryzOGltnDqMq6JN1kE='
+DID =: 'did:web:example.org'
+
+defn account(base name):
+  asks:
+    r =: post-it(base '/api/accounts' {'name' name 'password' 'correct horse'})
+    =>: r.body.token
+
+# Upload a file to a shelf: query is what goes after /api/carts.
+defn put-cart(base token query file):
+  request: base 'post' "/api/carts$query" {'token' token 'file' file 'type' 'application/octet-stream'}
+defn remove-cart(base token id): request(base 'delete' "/api/carts/$id" {'token' token})
+defn put-statement(base token release): request(base 'put' '/api/releases' {'token' token 'body' release})
+defn shelf(base): get-it(base '/shelf.json')
+
+# A file of the shelf: the answer, with its bytes' "sha256".
+defn download(base path):
+  asks:
+    dir =: ask(temp-dir())
+    r =: request(base 'get' path {'as' 'file' 'to' "$dir/file"})
+    h =: ask(hash-file("$dir/file"))
+    ask: remove-tree(dir)
+    =>: assoc(r 'sha256' h.sha256)
+
+# A release statement (docs/release-statements.md): the shelf passes it on; the engine checks the signature.
+defn said(seq): said-by(seq HOP-ID DID)
+defn said-by(seq id did):
+  statement =: json/dump({'id' id 'did' did 'seq' seq 'expires' (seq + 100) 'releases' [{'version' '1.0.0' 'hash' HOP-HASH}]})
+  =>: hash-map('format' 'gay-release/1' 'statement' statement 'key' "$did#gay-1" 'sig' 'c2ln')
+
+defn says?(r part): clojure::string/includes?(str(r.body.error) part)
+defn urls(r): mapv(\(get(_ 'url')) r.body.games)
+
+defn checks(base):
+  asks:
+    ann =: account(base 'ann')
+    bo =: account(base 'bo')
+    check 'two accounts': mapv(string? vector(ann bo)) [true true]
+    note =: ask(hash-file(NOTE))
+    hop =: ask(hash-file(HOP))
+
+    none =: put-cart(base nil '' NOTE)
+    check 'an upload takes a token': none.status 401
+    not-gay =: request(base 'post' '/api/carts' {'token' ann 'text' 'hello' 'type' 'application/octet-stream'})
+    check 'a file that is not a .gay': vector(not-gay.status says?(not-gay 'not a .gay')) [400 true]
+    plain =: put-cart(base ann '' PLAIN)
+    check 'an asset pack without cart.yaml': vector(plain.status says?(plain 'no cart.yaml')) [400 true]
+    no-code =: put-cart(base ann '?shelf=mine' NOTE)
+    check 'a shelf that is no code': no-code.status 400
+
+    up =: put-cart(base ann '' NOTE)
+    check 'a cartridge on the public shelf': vector(up.status up.body.name up.body.title up.body.hash up.body.code) vector(201 'note' 'A note for Ann' NOTE-HASH nil)
+    check 'its url': up.body.url "/carts/$(up.body.id).gay"
+    s =: shelf(base)
+    dated =: boolean(re-matches(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/ str(s.body.updated)))
+    check 'a gay-shelf/1 shelf': vector(s.body.format s.body.title dated) ['gay-shelf/1' 'Shelf' true]
+    e =: first(s.body.games)
+    check 'the shelf lists it': vector(count(s.body.games) e.kind e.name e.title e.author e.hash e.url contains?(e 'id') e.updated e.size)
+      vector(1 'assets' 'note' 'A note for Ann' 'Bo' NOTE-HASH "carts/$(up.body.id).gay" false s.body.updated note.size)
+
+    toy =: put-cart(base ann '?category=toy' HOP)
+    check 'a category that is not one': toy.status 400
+    game =: put-cart(base ann '?category=tool&author=Ann' HOP)
+    check 'a game package on the shelf': vector(game.status game.body.kind game.body.name game.body.title game.body.hash) vector(201 'game' 'hop' 'Hop' HOP-HASH)
+    s2 =: shelf(base)
+    g =: first(s2.body.games)
+    check 'listed newest first, with what a launcher shows': dissoc(g 'updated')
+      hash-map('about' 'A square that hops when you press space.' 'author' 'Ann' 'category' 'tool' 'engine' '0.4'
+        'hash' HOP-HASH 'id' HOP-ID 'kind' 'game' 'name' 'hop' 'requires' vector() 'signer' DID 'size' hop.size
+        'title' 'Hop' 'url' "carts/$(game.body.id).gay" 'version' '1.0.0')
+    file =: download(base "/carts/$(game.body.id).gay")
+    check 'its file': file.sha256 hop.sha256
+
+    statements: base ann bo up.body.id game.body.id
+    removed =: remove-cart(base ann game.body.id)
+    check 'removed again': removed.status 204
+
+    check 'the shelf is open to games elsewhere': get(s.headers 'access-control-allow-origin') '*'
+    same =: download(base "/carts/$(up.body.id).gay")
+    check 'the file is the upload': vector(same.status same.sha256) vector(200 note.sha256)
+    check 'kept for good': get(same.headers 'cache-control') 'public, max-age=31536000, immutable'
+    private: base ann bo up.body.id note.sha256
+
+# The release statements of the game `id`, with `cart` a cartridge.
+defn statements(base ann bo cart id):
+  asks:
+    none =: put-statement(base nil said(100))
+    check 'a statement takes a token': none.status 401
+    odd =: put-statement(base ann {'format' 'x'})
+    check 'a statement that is not one': odd.status 400
+    other =: put-statement(base ann said-by(100 'example.org/other' DID))
+    check 'a statement of a game not on the shelf': other.status 404
+    theirs =: put-statement(base bo said(100))
+    check "a statement of someone else's game": theirs.status 404
+    signer =: put-statement(base ann said-by(100 HOP-ID 'did:web:example.com'))
+    check 'a statement by another signer': signer.status 400
+    put =: put-statement(base ann said(100))
+    at =: "/carts/$id.release.json"
+    check 'a statement kept': vector(put.status put.body.seq put.body.url) vector(200 100 at)
+    broken =: put-statement(base ann assoc(said(100) 'statement' '{'))
+    check 'a statement that is not JSON': broken.status 400
+    older =: put-statement(base ann said(99))
+    check 'an older one is refused': older.status 409
+    newer =: put-statement(base ann said(101))
+    check 'a newer one replaces it': newer.status 200
+    rel =: get-it(base at)
+    check 'passed on as signed': vector(rel.status rel.body.statement rel.body.sig) vector(200 get(said(101) 'statement') 'c2ln')
+    s =: shelf(base)
+    check 'the shelf entry names it': get-in(s.body ['games' 0 'release']) subs(at 1)
+    no =: get-it(base "/carts/$cart.release.json")
+    check 'no statement of a cartridge': no.status 404
+
+    # Someone else uploads the same package to a private shelf, with a made-up statement: the owner's stays.
+    copy =: put-cart(base bo '?shelf=new' HOP)
+    c =: copy.body
+    made =: put-statement(base bo said(9000000000))
+    check "another account's statement is its own": vector(made.status made.body.url) vector(200 "/s/$(c.code)/carts/$(c.id).release.json")
+    found =: get-it(base made.body.url)
+    check 'found with the code': found.body.statement get(said(9000000000) 'statement')
+    hidden =: get-it(base "/carts/$(c.id).release.json")
+    check 'and not without': hidden.status 404
+    stays =: get-it(base at)
+    check 'the first one stays': stays.body.statement get(said(101) 'statement')
+    more =: put-statement(base ann said(102))
+    check 'and can still be replaced': more.status 200
+    removed =: remove-cart(base bo c.id)
+    check 'the copy removed': removed.status 204
+
+# Private shelves, with `public` the public shelf's only cartridge, then deleting all of them.
+defn private(base ann bo public sha):
+  asks:
+    priv =: put-cart(base ann '?shelf=new' NOTE)
+    code =: str(priv.body.code)
+    check 'a new private shelf': vector(priv.status boolean(re-matches(/[0-9a-f]{16}/ code)) priv.body.url) vector(201 true "/s/$code/carts/$(priv.body.id).gay")
+    more =: put-cart(base ann "?shelf=$code" NOTE)
+    check 'another cartridge on it': vector(more.status more.body.code) vector(201 code)
+    theirs =: put-cart(base bo "?shelf=$code" NOTE)
+    check 'someone else can not add to it': theirs.status 404
+    ps =: get-it(base "/s/$code/shelf.json")
+    check 'the private shelf lists its two, newest first': urls(ps) vector("carts/$(more.body.id).gay" "carts/$(priv.body.id).gay")
+    s =: shelf(base)
+    check 'the public shelf does not': urls(s) vector("carts/$public.gay")
+    file =: download(base "/s/$code/carts/$(priv.body.id).gay")
+    check 'a private file is under its code': file.sha256 sha
+    bare =: get-it(base "/carts/$(priv.body.id).gay")
+    check 'not on the public shelf': bare.status 404
+    other =: get-it(base "/s/0123456789abcdef/carts/$(priv.body.id).gay")
+    check 'nor under another code': other.status 404
+
+    mine =: request(base 'get' '/api/carts' {'token' ann})
+    check 'your uploads, with codes': mapv(\(vector(get(_ 'n') get(_ 'code'))) mine.body.games)
+      vector(vector(more.body.id code) vector(priv.body.id code) vector(public nil))
+    bos =: request(base 'get' '/api/carts' {'token' bo})
+    check 'none of bo': bos.body.games []
+
+    no =: remove-cart(base bo public)
+    check "bo can not delete ann's": no.status 404
+    yes =: remove-cart(base ann priv.body.id)
+    check 'ann deletes one': yes.status 204
+    still =: download(base "/s/$code/carts/$(more.body.id).gay")
+    check 'the same bytes still download for the others': still.sha256 sha
+    remove-cart: base ann more.body.id
+    gone =: get-it(base "/s/$code/shelf.json")
+    check 'an emptied private shelf is gone': gone.body.games []
+    late =: put-cart(base ann "?shelf=$code" NOTE)
+    check 'and can not be added to': late.status 404
+    remove-cart: base ann public
+    empty =: shelf(base)
+    check 'the shelf is empty': empty.body.games []
+    lost =: get-it(base "/carts/$public.gay")
+    check 'and its file gone': lost.status 404
+
+defn main():
+  asks:
+    on-both: APP hash-map() checks
+    finish:

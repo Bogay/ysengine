@@ -6,7 +6,7 @@
 #
 #   gay-server dev examples/server/registry          then: gay pkg login --registry http://127.0.0.1:8787
 #   gay-server test examples/server/registry --db
-#   node tests/server/registry.e2e.mjs            (gay pkg against both targets)
+#   target/release/gay script tests/server/registry.e2e.ys   (gay pkg against both targets)
 
 SITE-ROUTES =::
 - [GET,  /,             home]

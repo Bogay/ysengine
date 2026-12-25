@@ -1,5 +1,5 @@
 # gay-server test examples/server/quick-match --db (ids are random, so matches
-# are checked by tests/server/quick-match.e2e.mjs).
+# are checked by tests/server/quick-match.e2e.ys).
 - name: health
   request: {path: /health}
   reply: {status: 200, json: {ok: true}}

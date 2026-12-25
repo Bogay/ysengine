@@ -1,0 +1,256 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# The auth plugin's test-app signing in with the fake GitHub
+# (plugins/auth/fake-github), and with the same fake as an OpenID Connect
+# provider, over real HTTP with cookies: on gay-server, and as a Cloudflare
+# Worker under `wrangler dev`. The fake always runs on gay-server; --fetch-also
+# (GAY_FETCH_ALSO on the Worker) lets the app reach it.
+#
+#   gay script plugins/auth/e2e.ys
+#
+# GAY_SERVER (default target/release/gay-server) runs the native one; the
+# Worker needs wrangler (WRANGLER=path, or on PATH) and is skipped without
+# it (and builds the wasm module, which needs the wasm32-unknown-unknown target).
+
+requires =:: [../../tests/server/harness.ys]
+
+HTTP =: 'http://'
+
+# ---- a browser: its cookies, kept per host, sent back to the same host
+
+defn browser(): atom(hash-map())
+defn host-of(url): second(re-find(/^http:\/\/([^\/]+)/ url))
+defn cookie(b url name): get-in(deref(b) vector(host-of(url) name))
+
+# Keep a set-cookie line; Max-Age=0 forgets the cookie.
+defn keep-cookie(jar line):
+  parts =: clojure::string/split(line /; /)
+  pair =: re-matches(/([^=]+)=(.*)/ first(parts))
+  if some(\(_ == 'Max-Age=0') parts):
+    dissoc(jar nth(pair 1))
+    assoc(jar nth(pair 1) nth(pair 2))
+
+# A request with the browser's cookies: a fetch's answer with "cookies", the
+# set-cookie lines, and "location", the whole address a redirect goes to.
+defn go(b url opts):
+  asks:
+    host =: host-of(url)
+    jar =: get(deref(b) host hash-map())
+    sent =: clojure::string/join('; ' map(\(clojure::string/join('=' _)) jar))
+    headers =: merge(get(opts 'headers') when(seq(jar) {'cookie' sent}))
+    r =: request(url get(opts 'method' 'get') '' merge(opts {'headers' headers}))
+    set =: get(r.headers 'set-cookie' vector())
+    lines =: if(string?(set) vector(set) set)
+    swap!: b assoc host reduce(keep-cookie jar lines)
+    =>: merge(r {'cookies' lines 'location' get(r.headers 'location')})
+
+defn get-page(b url): go(b url {})
+# A query's value, decoded, of an address.
+defn query(url name):
+  value =: second(re-find(re-pattern("[?&]$name=([^&]*)") str(url)))
+  =>: when(value url-decode(value))
+defn url-decode(text):
+  clojure::string/replace: clojure::string/replace(text '+' ' ') /%([0-9A-Fa-f]{2})/
+    fn([m] str(char(read-string(str('0x' second(m))))))
+defn href(page id): clojure::string/replace(str(second(re-find(re-pattern(str('id="' id '" href="([^"]+)"')) page.text))) '&amp;' '&')
+# An address on a page, whole.
+defn absolute(link url): if(clojure::string/starts-with?(link '/') str(HTTP host-of(url) link) link)
+
+# Sign in (or link) with the fake as `login`: the app's start, the fake's page
+# and approve link, and the callback.
+defn sign-in(b app login next provider):
+  asks:
+    start =: get-page(b "$app/auth/$provider$(when(next str('?next=' url-encode(next))))")
+    page =: get-page(b start.location)
+    approve =: get-page(b absolute(href(page "as-$login") start.location))
+    callback =: get-page(b approve.location)
+    =>: hash-map('start' start 'approve' approve 'callback' callback)
+
+defn github(b app login): sign-in(b app login nil 'github')
+
+defn send(b app path body):
+  asks:
+    csrf =: get-page(b "$app/csrf")
+    token =: if(string?(csrf.body) csrf.body '')
+    r =: go(b "$app$path" {'method' 'post' 'headers' {'x-csrf-token' token} 'body' body})
+    =>: r
+
+defn account-of(b app):
+  asks:
+    r =: get-page(b "$app/")
+    =>: r.body
+
+defn matches?(pattern text): boolean(re-matches(pattern str(text)))
+defn failed(r): vector(r.status r.body.error)
+
+# A browser that has the state cookie of a sign-in again, at its callback.
+defn replay(app approve):
+  asks:
+    b =: browser()
+    state =: hash-map('oauth_state' query(approve.location 'state'))
+    swap!: b assoc host-of(app) state
+    r =: get-page(b approve.location)
+    =>: r
+
+# ---- the checks
+
+defn checks(fake app):
+  asks:
+    ann =: browser()
+    r =: sign-in(ann app 'octocat' '/after' 'github')
+    loc =: r.start.location
+    check "start goes to the provider's authorize page": vector(first(clojure::string/split(loc /\?/)) query(loc 'client_id') query(loc 'code_challenge_method') query(loc 'redirect_uri'))
+      vector("$fake/login/oauth/authorize" 'cid' 'S256' "$app/auth/github/callback")
+    check 'with a state cookie': matches?(/oauth_state=[0-9a-f]{32}; Path=\/; Max-Age=600; HttpOnly; SameSite=Lax/ first(r.start.cookies)) true
+    when r.callback.status != 303:
+      say: r.callback.text
+    check 'the callback signs in and goes on to next': vector(r.callback.status r.callback.location count(cookie(ann app 'sid')) cookie(ann app 'oauth_state')) vector(303 '/after' 64 nil)
+    octocat =: hash-map('account' {'id' 1 'name' 'octocat'})
+    me =: account-of(ann app)
+    check 'a new account named after the login': me octocat
+
+    # The same code and state again (the cookie is gone; put it back).
+    again =: replay(app r.approve)
+    check 'a callback works once': failed(again) [400 'the sign-in expired; try again']
+    ways-in: ann app octocat
+    names: ann app
+    tokens: ann app
+    passwords: ann app
+
+defn ways-in(ann app octocat):
+  asks:
+    ways =: get-page(ann "$app/ways")
+    linked =: vector({'provider' 'github' 'login' 'octocat'})
+    check 'ways in': ways.body hash-map('ok' true 'password' false 'identities' linked)
+    no =: send(ann app '/unlink/github' {})
+    check "the last way in can't be unlinked": no.body.error 'it is the only way into this account (set a password first)'
+    set =: send(ann app '/password' {'password' 'correct horse'})
+    check 'set a password': set.status 200
+    off =: send(ann app '/unlink/github' {})
+    check 'then unlink': off.status 200
+    ways =: get-page(ann "$app/ways")
+    check 'ways in after': ways.body {'ok' true 'password' true 'identities' []}
+    link =: github(ann app 'octocat')
+    sids =: count(filter(\(clojure::string/starts-with?(_ 'sid=')) link.callback.cookies))
+    check 'signed in, the callback links (and keeps the session)': vector(link.callback.status sids) [303 0]
+    ways =: get-page(ann "$app/ways")
+    check 'linked again': ways.body.identities linked
+    b =: browser()
+    github: b app 'octocat'
+    me =: account-of(b app)
+    check 'GitHub signs in to the same account': me octocat
+
+# A name already taken gets a suffix; a login that isn't a good name, the provider's id.
+defn names(ann app):
+  asks:
+    bo =: browser()
+    up =: send(bo app '/sign-up' {'name' 'mona' 'password' 'correct horse'})
+    check 'sign up mona with a password': up.body.account.name 'mona'
+    mona =: browser()
+    github: mona app 'mona'
+    me =: account-of(mona app)
+    check "GitHub's mona gets mona-<4 hex>": matches?(/mona-[0-9a-f]{4}/ me.account.name) true
+    x =: browser()
+    github: x app 'x'
+    me =: account-of(x app)
+    check 'a login too short for a name': me.account.name 'github-3'
+    taken =: github(ann app 'mona')
+    check "a GitHub account linked elsewhere can't be linked here": failed(taken.callback) [400 'that github account is linked to another account']
+
+# API tokens and link codes.
+defn tokens(ann app):
+  asks:
+    made =: send(ann app '/tokens' {'label' 'script'})
+    token =: made.body.token
+    check 'a new API token': matches?(/gh_[0-9a-f]{48}/ token) true
+    me =: request(app 'get' '/api/me' {'token' token})
+    check 'the token works': vector(me.status me.body) [200 {'account' {'id' 1 'name' 'octocat'}}]
+    list =: get-page(ann "$app/tokens")
+    check 'the token is listed': mapv(\(get(_ 'label')) list.body.tokens) ['script']
+    off =: send(ann app '/tokens/revoke' {'id' get(first(list.body.tokens) 'id')})
+    check 'revoke it': off.body {'ok' true}
+    me =: request(app 'get' '/api/me' {'token' token})
+    check 'a revoked token': me.status 401
+    made =: send(ann app '/link-code' {})
+    code =: str(made.body.code)
+    check 'a link code': matches?(/[A-HJ-NP-Z2-9]{6}/ code) true
+    typed =: str(subs(code 0 3) '-' clojure::string/lower-case(subs(code 3)))
+    claimed =: post-it(app '/api/link' {'code' typed 'label' 'my game'})
+    check 'a game trades the code for a token': vector(claimed.body.ok claimed.body.account) [true {'id' 1 'name' 'octocat'}]
+    me =: request(app 'get' '/api/me' {'token' claimed.body.token})
+    check 'which works': me.status 200
+    twice =: post-it(app '/api/link' {'code' code})
+    check 'a code works once': twice.body.ok false
+
+# Passwords and sign-out.
+defn passwords(ann app):
+  asks:
+    out =: send(ann app '/sign-out' {})
+    check 'sign out': out.status 200
+    me =: account-of(ann app)
+    check 'signed out': me {'account' nil}
+    back =: send(ann app '/sign-in' {'name' 'OctoCat' 'password' 'correct horse'})
+    check 'sign in with the password set before': vector(back.status back.body.account) [200 {'id' 1 'name' 'octocat'}]
+    b =: browser()
+    start =: get-page(b "$app/auth/github")
+    page =: get-page(b start.location)
+    no =: get-page(b href(page 'deny'))
+    check 'the cancel link': no.body {'ok' false 'error' 'sign-in was cancelled'}
+
+# OpenID Connect against the same fake (FAKE_ISSUER): the built-in `oidc`
+# provider, and `corp`, one the test app adds.
+defn oidc(fake app):
+  asks:
+    b =: browser()
+    r =: sign-in(b app 'octocat' '/after' 'oidc')
+    loc =: r.start.location
+    check 'OIDC start uses the discovered endpoint, with a nonce': vector(first(clojure::string/split(loc /\?/)) query(loc 'response_type') query(loc 'scope') matches?(/[0-9a-f]{32}/ query(loc 'nonce')) query(loc 'code_challenge_method'))
+      vector("$fake/login/oauth/authorize" 'code' 'openid profile email' true 'S256')
+    when r.callback.status != 303:
+      say: r.callback.text
+    check 'OIDC sign-in (client_secret_basic, ID token and its EdDSA signature checked)': vector(r.callback.status r.callback.location count(cookie(b app 'sid'))) [303 '/after' 64]
+    me =: account-of(b app)
+    check 'a new account; octocat is taken, so a suffix': matches?(/octocat-[0-9a-f]{4}/ me.account.name) true
+    again =: browser()
+    sign-in: again app 'octocat' nil 'oidc'
+    same =: account-of(again app)
+    check 'the same sub signs in to the same account': same me
+    ways =: get-page(b "$app/ways")
+    check 'ways in': ways.body.identities [{'provider' 'oidc' 'login' 'octocat'}]
+    twice =: replay(app r.approve)
+    check 'an OIDC callback works once': twice.body.error 'the sign-in expired; try again'
+    x =: browser()
+    sign-in: x app 'x' nil 'oidc'
+    me =: account-of(x app)
+    check "a login that isn't a name, <provider>-<sub>": me.account.name 'oidc-user-3'
+    m =: sign-in(browser() app 'mallory' nil 'oidc')
+    check "an ID token signed with a key the provider doesn't list": failed(m.callback) vector(400 "oidc sign-in failed (the ID token's signature is not the provider's)")
+    corp =: browser()
+    c =: sign-in(corp app 'mona' nil 'corp')
+    me =: account-of(corp app)
+    check 'a provider the app added': vector(c.callback.status matches?(/mona-[0-9a-f]{4}/ me.account.name)) [303 true]
+    link =: sign-in(b app 'mona' nil 'corp')
+    check "a corp user linked elsewhere can't be linked here": failed(link.callback) [400 'that corp account is linked to another account']
+    link =: sign-in(b app 'octocat' nil 'corp')
+    ways =: get-page(b "$app/ways")
+    check 'link a second provider while signed in': vector(link.callback.status mapv(\(get(_ 'provider')) ways.body.identities)) [303 ['corp' 'oidc']]
+
+defn both(fake app):
+  asks:
+    checks: fake app
+    oidc: fake app
+
+defn main():
+  asks:
+    server =: find-gay-server()
+    port =: free-port()
+    dir =: scratch()
+    host =: "127.0.0.1:$port"
+    fake =: str(HTTP host)
+    env =: hash-map('FAKE_CLIENT_ID' 'cid' 'FAKE_CLIENT_SECRET' 'sec' 'FAKE_ISSUER' fake)
+    hub =: start('fake GitHub' [server 'run' 'plugins/auth/fake-github' '--port' port '--db' "$dir/fake.sqlite" '--quiet'] fake '' dir {'env' env})
+    ids =: into({} mapcat(fn([p] vector(vector(str(p '_CLIENT_ID') 'cid') vector(str(p '_CLIENT_SECRET') 'sec'))) ['GITHUB' 'OIDC' 'CORP']))
+    settings =: fn([base] merge(ids {'PUBLIC_URL' base 'GITHUB_BASE' fake 'GITHUB_API' fake 'OIDC_ISSUER' fake 'CORP_ISSUER' fake 'GAY_FETCH_ALSO' host}))
+    on-both 'plugins/auth/test-app': hash-map('args' ['--fetch-also' host] 'env' settings) fn([base] both(fake base))
+    stop: hub
+    finish:

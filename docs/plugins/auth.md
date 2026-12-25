@@ -144,7 +144,7 @@ GITHUB_CLIENT_ID=cid GITHUB_CLIENT_SECRET=sec PUBLIC_URL=http://localhost:8080 \
 
 On a Worker under `wrangler dev`, pass the same as `--var NAME:value`, with
 `GAY_FETCH_ALSO:127.0.0.1:9771` in place of `--fetch-also`.
-[`plugins/auth/e2e.mjs`](../../plugins/auth/e2e.mjs) runs the whole flow this way on
+[`plugins/auth/e2e.ys`](../../plugins/auth/e2e.ys) runs the whole flow this way on
 both targets: sign-in, a replayed callback, linking and unlinking, a name already
 taken, API tokens, link codes and the cancel link.
 
@@ -199,7 +199,7 @@ The fake GitHub doubles as an OpenID Connect provider for tests: with `FAKE_ISSU
 to its own address it serves a discovery document, the same authorize page (the nonce
 kept), a token endpoint that wants `client_secret_basic` and answers an EdDSA-signed ID
 token, and its key at `/oidc/jwks` (user `mallory`'s tokens are signed with another key,
-to see that refused). `plugins/auth/e2e.mjs` signs in through it on both
+to see that refused). `plugins/auth/e2e.ys` signs in through it on both
 targets with the built-in `oidc` provider and with one the test app adds.
 
 ## Sign in with a link by e-mail

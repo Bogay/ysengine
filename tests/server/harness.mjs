@@ -1,6 +1,6 @@
-// What the end-to-end tests of server apps share (tests/server/*.e2e.mjs,
-// crates/gay-server/tests/actors-e2e.mjs, crates/gay-server/workers/e2e.mjs,
-// plugins/auth/e2e.mjs): finding gay-server and wrangler, starting an app and
+// What the end-to-end tests of server apps still in JavaScript share
+// (tests/server/*.e2e.mjs, crates/gay-server/tests/actors-e2e.mjs,
+// crates/gay-server/workers/e2e.mjs; harness.ys is the YS tests'): finding gay-server and wrangler, starting an app and
 // waiting until it answers, checks that count their failures, and the exit code.
 import { spawn, execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
@@ -13,7 +13,7 @@ import { skip } from '../../web/test-skip.mjs';
 export const root = fileURLToPath(new URL('../..', import.meta.url));
 
 /** The binary a variable names (target/release/<name> without it). Skips the whole script when it isn't built. */
-export function binary(variable, name) {
+function binary(variable, name) {
   const bin = resolve(process.env[variable] || join(root, 'target/release', name));
   if (!existsSync(bin)) {
     skip('server-binary', `no ${bin} (cargo build --release)`);

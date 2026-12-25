@@ -137,7 +137,7 @@ on your machine, `run` or the one-file `build` on a server, behind a proxy for H
 ```bash
 cargo build --release -p gay-server
 target/release/gay-server dev examples/server/cloud-saves      # http://127.0.0.1:8788
-node tests/server/cloud-saves.e2e.mjs                        # its checks over HTTP
+target/release/gay script tests/server/cloud-saves.e2e.ys   # its checks over HTTP
 ```
 
 | Request | Answer |

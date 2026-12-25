@@ -1,5 +1,5 @@
 # gay-server test examples/server/cloud-saves --db: a fresh database per file. A new
-# account's token is random, so the flows that use one are in tests/server/cloud-saves.e2e.mjs.
+# account's token is random, so the flows that use one are in tests/server/cloud-saves.e2e.ys.
 - name: home
   request: {path: /}
   reply: {status: 200, headers: {access-control-allow-origin: "*"}}

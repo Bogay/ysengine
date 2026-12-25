@@ -1,5 +1,5 @@
 # gay-server test plugins/auth/test-app --db (OAuth and anything that
-# needs cookies from one request to the next: plugins/auth/e2e.mjs).
+# needs cookies from one request to the next: plugins/auth/e2e.ys).
 - name: sign-up makes an account and a session
   request: {method: POST, path: /sign-up, body: {name: ann, password: correct horse}}
   reply: {status: 200, json: {ok: true, account: {id: 1, name: ann}}}

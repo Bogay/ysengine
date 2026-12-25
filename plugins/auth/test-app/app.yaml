@@ -1,5 +1,5 @@
 # The auth plugin's test app: gay-server test plugins/auth/test-app --db
-# (what needs no cookie jar), and plugins/auth/e2e.mjs (sign-in with the
+# (what needs no cookie jar), and plugins/auth/e2e.ys (sign-in with the
 # fake GitHub, on gay-server and under wrangler dev).
 requires: [auth]
 env: [PUBLIC_URL, GITHUB_BASE, GITHUB_API, GITHUB_CLIENT_ID, OIDC_ISSUER, OIDC_CLIENT_ID, CORP_ISSUER, CORP_CLIENT_ID]

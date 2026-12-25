@@ -1,5 +1,5 @@
 # gay-server test examples/server/server-leaderboard --db: each file gets a fresh
-# database, and its tests run in order on it. (tests/server/server-leaderboard.e2e.mjs runs the full 42
+# database, and its tests run in order on it. (tests/server/server-leaderboard.e2e.ys runs the full 42
 # checks over HTTP: see README.md.)
 - name: an empty board
   request: {path: /boards/mash}

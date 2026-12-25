@@ -1,0 +1,134 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# The cloud-saves app on gay-server, driven over HTTP as the cloud-save
+# package's requests would: accounts, tokens, link codes, versions and
+# conflicts, limits, sign-out and delete.
+#
+#   gay script tests/server/cloud-saves.e2e.ys
+#
+# GAY_SERVER names the binary (target/release/gay-server by default); without
+# it the test says so and passes.
+
+requires =:: [./harness.ys]
+
+APP =: 'examples/server/cloud-saves'
+
+defn read(base token path): request(base 'get' path {'token' token})
+defn save(base token path body): request(base 'post' "/games/$path" {'token' token 'body' body})
+# A POST with nothing in it.
+defn poke(base token path): request(base 'post' path {'token' token 'text' ''})
+defn sign-up(base body): post-it(base '/accounts' body)
+
+# A slot's answer without its time.
+defn slot(r): vector(r.status r.body.version r.body.data)
+defn written(r): vector(r.status r.body.version)
+
+defn saves(base):
+  asks:
+    a =: sign-up(base {})
+    check 'a new account': a.status 201
+    t =: a.body.token
+    check 'its token': boolean(re-matches(/cs_[0-9a-f]{48}/ t)) true
+    who =: read(base t '/account')
+    check 'who': who.body {'account' a.body.account}
+    none =: read(base nil '/games/g/saves')
+    check 'no token is a 401': none.status 401
+    bare =: read(base nil '/account')
+    check 'a 401 still has CORS': get(bare.headers 'access-control-allow-origin') '*'
+    wrong =: read(base 'cs_nope' '/account')
+    check 'a wrong token is a 401': wrong.status 401
+
+    empty =: read(base t '/games/g/saves')
+    check 'no saves yet': empty.body {}
+    v1 =: save(base t 'g/saves/main' {'data' {'level' 1} 'base' 0})
+    check 'a new slot is version 1': written(v1) [200 1]
+    again =: save(base t 'g/saves/main' {'data' {'level' 9} 'base' 0})
+    check 'base 0 on a slot that exists is a 409 with the slot': slot(again) [409 1 {'level' 1}]
+    v2 =: save(base t 'g/saves/main' {'data' {'level' 2} 'base' 1})
+    check 'the right base writes version 2': written(v2) [200 2]
+    stale =: save(base t 'g/saves/main' {'data' {'level' 3} 'base' 1})
+    check 'a stale base is a 409': slot(stale) [409 2 {'level' 2}]
+    lww =: save(base t 'g/saves/main' {'data' {'level' 4}})
+    check 'no base, last write wins': written(lww) [200 3]
+    one =: read(base t '/games/g/saves/main')
+    check 'one slot': one.body.data {'level' 4}
+    missing =: read(base t '/games/g/saves/other')
+    check 'a missing slot is a 404': missing.status 404
+    all =: read(base t '/games/g/saves')
+    check 'the list has versions only': sort(keys(all.body.main)) ['at' 'version']
+    data =: read(base t '/games/g/saves?slot=main')
+    check '?slot= adds the data': data.body.main.data {'level' 4}
+
+    del =: save(base t 'g/saves/main' {'data' nil 'base' 3})
+    check 'null deletes, as a new version': written(del) [200 4]
+    after =: read(base t '/games/g/saves?slot=main')
+    check 'a deleted slot lists with null data': after.body {'main' {'version' 4 'at' del.body.at 'data' nil}}
+
+    dot =: save(base t 'g/saves/a.b' {'data' 1})
+    check 'a slot name with a dot is a 404': dot.status 404
+    bare =: save(base t 'g/saves/x' {'base' 0})
+    check 'no data is a 400': bare.status 400
+    bad =: save(base t 'g/saves/x' {'data' 1 'base' -1})
+    check 'a bad base is a 400': bad.status 400
+    big =: save(base t 'g/saves/x' {'data' times-text('x' 1100)})
+    check 'over SLOT_KB is a 413': big.status 413
+    save: base t 'g/saves/s2' {'data' 2}
+    save: base t 'other/saves/s3' {'data' 3}
+    full =: save(base t 'g/saves/s4' {'data' 4})
+    check 'SLOTS counts every game of the account': full.status 507
+    kept =: save(base t 'g/saves/s2' {'data' 5})
+    check 'a slot that exists still writes': kept.status 200
+    other =: read(base t '/games/other/saves')
+    check 'games are apart': vec(keys(other.body)) ['s3']
+
+    # A second device: a code from the first, typed any way.
+    c =: poke(base t '/account/link-code')
+    check 'a link code': vector(c.status boolean(re-matches(/[0-9A-F]{5}-[0-9A-F]{5}/ c.body.code))) [201 true]
+    typed =: clojure::string/replace(clojure::string/lower-case(c.body.code) '-' ' ')
+    b =: sign-up(base {'code' typed})
+    check 'the code signs the second device in': vector(b.status b.body.account) vector(201 a.body.account)
+    check 'with a token of its own': (string?(b.body.token) && (b.body.token != t)) true
+    same =: read(base b.body.token '/games/g/saves/s2')
+    check 'which sees the same saves': same.body.data 5
+    twice =: sign-up(base {'code' typed})
+    check 'a code works once': twice.status 404
+    number =: sign-up(base {'code' 7})
+    check 'a code that is not text is a 400': number.status 400
+
+    fourth =: sign-up(base {})
+    check 'the 4th try this minute': fourth.status 201
+    fifth =: sign-up(base {})
+    check 'PER_MINUTE, the 5th is a 429': fifth.status 429
+
+    # Sign-out forgets only that token; delete forgets the account.
+    out =: poke(base b.body.token '/account/sign-out')
+    check 'sign out': out.body {'signed-out' true}
+    gone =: read(base b.body.token '/account')
+    check 'the signed-out token is a 401': gone.status 401
+    still =: read(base t '/account')
+    check 'the other still works': still.status 200
+    deleted =: poke(base t '/account/delete')
+    check 'delete the account': deleted.body {'deleted' 3}
+    after =: read(base t '/account')
+    check 'its token is gone': after.status 401
+
+defn keyed(base):
+  asks:
+    none =: sign-up(base {})
+    check 'SIGNUP_KEY, no key is a 401': none.status 401
+    wrong =: request(base 'post' '/accounts' {'body' {} 'token' 'nope'})
+    check 'a wrong key is a 401': wrong.status 401
+    a =: request(base 'post' '/accounts' {'body' {} 'token' 'open-sesame'})
+    check 'the key makes an account': a.status 201
+    check 'ALLOW_ORIGIN': get(a.headers 'access-control-allow-origin') 'https://game.example'
+    pre =: request(base 'options' '/games/g/saves/main' {'headers' {'origin' 'https://game.example' 'access-control-request-method' 'POST'}})
+    check 'a preflight': vector(pre.status get(pre.headers 'access-control-allow-headers')) [204 'content-type, authorization']
+    c =: poke(base a.body.token '/account/link-code')
+    linked =: sign-up(base {'code' c.body.code})
+    check 'a code needs no key': linked.status 201
+
+defn main():
+  asks:
+    on-gay-server: APP hash-map('env' fn([_] {'PER_MINUTE' '4' 'SLOTS' '3' 'SLOT_KB' '1'})) saves
+    on-gay-server: APP hash-map('env' fn([_] {'SIGNUP_KEY' 'open-sesame' 'ALLOW_ORIGIN' 'https://game.example'})) keyed
+    finish:
