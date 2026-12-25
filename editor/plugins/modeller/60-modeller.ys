@@ -83,7 +83,7 @@ defn mt-move(st delta key):
   pp =: mt-picked-points(st)
   cond:
     nil?(pp): st
-    mt-whole?(st): mt-solids-each(st mt-group(st) \(mt-solid-move(_1 _2 delta key)))
+    mt-whole?(st): mt-solids-each(st mt-group-along(st get(st "model") delta) \(mt-solid-move(_1 _2 delta key)))
     else: mt-edit(st model-mend(model-move-points(get(st "model") pp.0 pp.1 delta)) key)
 
 defn mt-face-op(st f):
@@ -401,7 +401,7 @@ defn ed-modeller-view-input(s ui r in):
           q0 =: get-in(from ["solids" si "points" 0])
           went =: when((mt-whole?(st) && p0 && q0) v3-sub(p0 q0))
           edited =: mt-edit(assoc(done "model" from) model-mend(moved) nil)
-          =>: vector(mt-set(s if((moved == from) done if(went mt-solid-step(assoc(done "model" from) reduce(\(mt-solid-carried(_1 from _2 went)) edited mt-group(st))) edited))) [])
+          =>: vector(mt-set(s if((moved == from) done if(went mt-solid-step(assoc(done "model" from) reduce(\(mt-solid-carried(_1 from _2 went)) edited mt-group-along(st from went))) edited))) [])
     (over && turning):
       vector(mt-set(s merge(st hash-map("yaw" (get(st "yaw" 0.7) - (get(mouse "dx" 0) * 0.01)) "pitch" max(-1.5 min(1.5 (get(st "pitch" 0.45) + (get(mouse "dy" 0) * 0.01))))))) [])
     (over && not(zero?(wheel))):

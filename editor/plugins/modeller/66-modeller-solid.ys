@@ -47,6 +47,13 @@ defn mt-solids-each(st ids f):
   begun =: f(st first(ids))
   =>: assoc(reduce(f begun rest(ids)) "undo" get(begun "undo"))
 
+# The group in the order to move it by delta: the one furthest that way first.
+# Saved paint is found by where its face is, so of two solids alike none may
+# come to stand where the other still is.
+defn mt-group-along(st model delta):
+  far =: \(v3-dot(mt-solid-middle(get-in(model ["solids" _])) delta))
+  =>: vec(reverse(sort-by(far mt-group(st))))
+
 # The middle of a solid's box.
 defn mt-solid-middle(solid): mapv(\((mt-solid-lo(solid _) + mt-solid-hi(solid _)) / 2) range(3))
 
