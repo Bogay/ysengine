@@ -85,6 +85,26 @@ defn test-idle(s n): test-run(s repeat(n {}))
 # Draw commands for a state.
 defn test-view(s): view(s)
 
+# How many steps f() takes: a step is a call of a function written in YS or a round of a loop,
+# and the count is the same on every machine. What f returns is worked out whole.
+#   test-steps(\(test-step(s {})))
+defn test-steps(f):
+  before =: engine-test-steps(nil)
+  after =: engine-test-steps(f())
+  =>: after - before
+
+# Passes when f() takes at most `most` steps.
+#   expect-steps("an idle frame" \(test-frame(s {})) 4000)
+defn expect-steps(label f most):
+  got =: test-steps(f)
+  when (got > most):
+    str: label " -- took " got " steps, want at most " most
+
+# One frame: the state after an update and what it draws.
+defn test-frame(s in):
+  s2 =: test-step(s in)
+  =>: vector(s2 test-view(s2))
+
 # The answers to the pick effects among fx, against s's view, as the next
 # update's input.picks gets them in a run without a GPU: point picks find
 # ids by shape (meshes by their rest bounds), and mesh picks read assets/
