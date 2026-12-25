@@ -46,7 +46,9 @@ assets/generated/**
   (`web/engine/pkg`) and the physics (`web/physics/pkg`). Every web export needs the engine's
   module, which draws it. A game that uses physics (`phys-` calls, or scene entities with a `body`)
   is not bundled when the physics is missing, rather than exported without it; `--allow-missing`
-  bundles it anyway.
+  bundles it anyway. A folder inside the game with a `main.ys` of its own, a game it opens with
+  [`host-open`](prelude/host.md), gets the same lists and built-in plugins, so the page opens it too.
+  Games outside the game's folder (`"../tumble"`) are not in the export.
 
 **Another system, Steam Deck and older Linux.** `--engine FILE` ships that binary instead of the one
 bundling: the release download for Windows, macOS or Linux, so one machine bundles for all three.

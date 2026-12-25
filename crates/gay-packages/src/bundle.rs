@@ -732,7 +732,20 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink, notices: &dyn crate::
         },
     };
     let scenes = gay_core::scenes::Scenes::read(&gay_core::platform::Native, game)?;
-    let uses = Uses::of(game, &scenes)?;
+    let mut uses = Uses::of(game, &scenes)?;
+    let mut hosted = Vec::new();
+    for dir in games_inside(game)? {
+        let at = game.join(&dir);
+        let read = gay_core::scenes::Scenes::read(&gay_core::platform::Native, &at).and_then(|s| {
+            uses.physics |= Uses::of(&at, &s)?.physics;
+            Lists::read(&at, s)
+        });
+        match read {
+            Ok(r) => hosted.push((dir, r)),
+            // Perhaps not a game it opens: the export has its files, without the lists.
+            Err(e) => eprintln!("note: {dir}/ has a main.ys but doesn't read as a game, so the page can't open it: {e:#}"),
+        }
+    }
     check_packages(name, &uses, physics_pkg.is_some(), o.allow_missing)?;
 
     // The engine's module: ysc and the wgpu renderer.
@@ -771,74 +784,12 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink, notices: &dyn crate::
     sink.file("src/prelude.ys", gay_core::game::PRELUDE.as_bytes(), false)?;
     sink.file("src/driver.ys", gay_core::game::DRIVER.as_bytes(), false)?;
 
-    sink.file("game/main.ys", &fs::read(game.join("main.ys"))?, false)?;
-    // src/*.ys and plugins/<name>/*.ys load before main.ys; the browser
-    // can't list a folder, so sources.json says which, in load order, and
-    // then the plugins' manifests (plugins/<name>/plugin.yaml).
-    // The built-in plugins it requires (src/game/ game_texts) come in
-    // among them as plugins/<name>/<file>, their manifests after the
-    // plugins'.
-    let mut names = Vec::new();
-    let (texts, packages) = gay_core::game::game_texts(&gay_core::platform::Native, game)?;
-    for (name, text) in texts.iter().filter(|(n, _)| n != "main.ys") {
-        sink.file(&format!("game/{name}"), text.as_bytes(), false)?;
-        names.push(name.clone());
+    let read = Lists::read(game, scenes)?;
+    web_game(game, "game", &read, sink)?;
+    // The games it hosts from its own folder (host-open) are read the same way, each from its folder.
+    for (dir, read) in &hosted {
+        web_game(&game.join(dir), &format!("game/{dir}"), read, sink)?;
     }
-    for p in gay_core::game::plugin_manifests(&gay_core::platform::Native, game) {
-        let rel = p.strip_prefix(game).unwrap_or(&p);
-        let name = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
-        sink.file(&format!("game/{name}"), &fs::read(&p)?, false)?;
-        names.push(name);
-    }
-    for (p, f, t) in gay_core::game::PACKAGES {
-        if *f == gay_formats::plugin_manifest::FILE && packages.iter().any(|w| w == p) {
-            let name = format!("plugins/{p}/{f}");
-            sink.file(&format!("game/{name}"), t.as_bytes(), false)?;
-            names.push(name);
-        }
-    }
-    sink.file("game/sources.json", serde_json::to_string(&names)?.as_bytes(), false)?;
-    if game.join("assets").is_dir() {
-        copy_tree(&game.join("assets"), "game/assets", sink, &|_| true, None)?;
-    }
-    // Each package's assets/, where the page looks for pack://<name>/<path>
-    // (web/engine.js assetUrl); their data files are in scenes.json.
-    for (name, dir) in gay_core::packs::all(&gay_core::platform::Native, game) {
-        let rel = format!("plugins/{name}");
-        if dir.join("assets").is_dir() {
-            copy_tree(&dir.join("assets"), &format!("game/{rel}/assets"), sink, &|_| true, None)?;
-        }
-    }
-    // The browser can't list a folder, so data/*.json and data/*.yaml go as one data.json,
-    // the way web/serve.py serves it.
-    let data = gay_core::save::read_data(&gay_core::platform::Native, game)?;
-    sink.file("game/data.json", serde_json::to_string(&data)?.as_bytes(), false)?;
-    // scenes/, prefabs/, animations/, tilesets/, particles/, vfx/ and input.yaml go the same way, already parsed, as one scenes.json.
-    // Always, `{}` when there are none, so the page never asks for a missing file (#502).
-    sink.file("game/scenes.json", scenes.0.to_string().as_bytes(), false)?;
-    // The rest of the game folder, as a desktop bundle has it, so `fs` reads
-    // and lists in the page's in-memory folder see the same files and names
-    // (data/x.yaml stays data/x.yaml, decks/*.md and seed/ are there: #495,
-    // #508, #466). The page can't list a folder, so files.json lists every
-    // one with its size, and the page fetches a file on its first read.
-    // Not tests/ or out/, which a game doesn't read while it runs.
-    let mut listed = Vec::new();
-    for rel in game_files(game)? {
-        if ["tests", "out"].iter().any(|d| Path::new(&rel).starts_with(d)) {
-            continue;
-        }
-        if ["data.json", "scenes.json", "sources.json", "files.json"].contains(&rel.as_str()) {
-            eprintln!("note: the web export's own game/{rel} takes the place of the game's {rel}, so fs reads of it see that instead");
-            continue;
-        }
-        let bytes = fs::read(game.join(&rel))?;
-        let to = format!("game/{rel}");
-        if !sink.has(&to) {
-            sink.file(&to, &bytes, false)?;
-        }
-        listed.push(serde_json::json!([rel, bytes.len()]));
-    }
-    sink.file("game/files.json", serde_json::to_string(&listed)?.as_bytes(), false)?;
 
     // Netlify and Cloudflare Pages read this; it makes the page cross-origin
     // isolated, which browsers without WebAssembly JSPI need. frame.html runs
@@ -863,6 +814,107 @@ fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink, notices: &dyn crate::
     sink.file("THIRD_PARTY_NOTICES.txt", txt.as_bytes(), false)?;
     sink.file("THIRD_PARTY_NOTICES.yaml", yaml.as_bytes(), false)?;
     sink.file("README.txt", readme.as_bytes(), false)
+}
+
+/// What a web export reads of a game's folder before it writes any of it.
+struct Lists {
+    texts: Vec<(String, String)>,
+    /// The built-in plugins it requires.
+    packages: Vec<String>,
+    data: serde_json::Map<String, serde_json::Value>,
+    scenes: gay_core::scenes::Scenes,
+}
+
+impl Lists {
+    fn read(game: &Path, scenes: gay_core::scenes::Scenes) -> Result<Lists> {
+        let (texts, packages) = gay_core::game::game_texts(&gay_core::platform::Native, game)?;
+        let data = gay_core::save::read_data(&gay_core::platform::Native, game)?;
+        Ok(Lists { texts, packages, data, scenes })
+    }
+}
+
+/// The folders inside a (staged) game that hold a game of their own (a `main.ys`), as `/`-separated
+/// paths, sorted. Not in tests/ or out/, and not in plugins/ or assets/.
+fn games_inside(game: &Path) -> Result<Vec<String>> {
+    let not = ["tests", "out", "plugins", "assets"];
+    Ok(game_files(game)?
+        .iter()
+        .filter_map(|f| f.strip_suffix("/main.ys"))
+        .filter(|d| !d.split('/').any(|part| not.contains(&part)))
+        .map(str::to_string)
+        .collect())
+}
+
+/// The game's own part of a web export, from `game` to the folder `to`, with the lists a page needs
+/// because it can't list a folder.
+fn web_game(game: &Path, to: &str, read: &Lists, sink: &mut Sink) -> Result<()> {
+    sink.file(&format!("{to}/main.ys"), &fs::read(game.join("main.ys"))?, false)?;
+    // src/*.ys and plugins/<name>/*.ys load before main.ys; the browser
+    // can't list a folder, so sources.json says which, in load order, and
+    // then the plugins' manifests (plugins/<name>/plugin.yaml).
+    // The built-in plugins it requires (src/game/ game_texts) come in
+    // among them as plugins/<name>/<file>, their manifests after the
+    // plugins'.
+    let mut names = Vec::new();
+    for (name, text) in read.texts.iter().filter(|(n, _)| n != "main.ys") {
+        sink.file(&format!("{to}/{name}"), text.as_bytes(), false)?;
+        names.push(name.clone());
+    }
+    for p in gay_core::game::plugin_manifests(&gay_core::platform::Native, game) {
+        let rel = p.strip_prefix(game).unwrap_or(&p);
+        let name = rel.components().map(|c| c.as_os_str().to_string_lossy()).collect::<Vec<_>>().join("/");
+        sink.file(&format!("{to}/{name}"), &fs::read(&p)?, false)?;
+        names.push(name);
+    }
+    for (p, f, t) in gay_core::game::PACKAGES {
+        if *f == gay_formats::plugin_manifest::FILE && read.packages.iter().any(|w| w == p) {
+            let name = format!("plugins/{p}/{f}");
+            sink.file(&format!("{to}/{name}"), t.as_bytes(), false)?;
+            names.push(name);
+        }
+    }
+    sink.file(&format!("{to}/sources.json"), serde_json::to_string(&names)?.as_bytes(), false)?;
+    if game.join("assets").is_dir() {
+        copy_tree(&game.join("assets"), &format!("{to}/assets"), sink, &|_| true, None)?;
+    }
+    // Each package's assets/, where the page looks for pack://<name>/<path>
+    // (web/engine.js assetUrl); their data files are in scenes.json.
+    for (name, dir) in gay_core::packs::all(&gay_core::platform::Native, game) {
+        let rel = format!("plugins/{name}");
+        if dir.join("assets").is_dir() {
+            copy_tree(&dir.join("assets"), &format!("{to}/{rel}/assets"), sink, &|_| true, None)?;
+        }
+    }
+    // The browser can't list a folder, so data/*.json and data/*.yaml go as one data.json,
+    // the way web/serve.py serves it.
+    sink.file(&format!("{to}/data.json"), serde_json::to_string(&read.data)?.as_bytes(), false)?;
+    // scenes/, prefabs/, animations/, tilesets/, particles/, vfx/ and input.yaml go the same way, already parsed, as one scenes.json.
+    // Always, `{}` when there are none, so the page never asks for a missing file (#502).
+    sink.file(&format!("{to}/scenes.json"), read.scenes.0.to_string().as_bytes(), false)?;
+    // The rest of the game folder, as a desktop bundle has it, so `fs` reads
+    // and lists in the page's in-memory folder see the same files and names
+    // (data/x.yaml stays data/x.yaml, decks/*.md and seed/ are there: #495,
+    // #508, #466). The page can't list a folder, so files.json lists every
+    // one with its size, and the page fetches a file on its first read.
+    // Not tests/ or out/, which a game doesn't read while it runs.
+    let mut listed = Vec::new();
+    for rel in game_files(game)? {
+        if ["tests", "out"].iter().any(|d| Path::new(&rel).starts_with(d)) {
+            continue;
+        }
+        if ["data.json", "scenes.json", "sources.json", "files.json"].contains(&rel.as_str()) {
+            eprintln!("note: the web export's own {to}/{rel} takes the place of the game's {rel}, so fs reads of it see that instead");
+            continue;
+        }
+        let bytes = fs::read(game.join(&rel))?;
+        let file = format!("{to}/{rel}");
+        if !sink.has(&file) {
+            sink.file(&file, &bytes, false)?;
+        }
+        listed.push(serde_json::json!([rel, bytes.len()]));
+    }
+    sink.file(&format!("{to}/files.json"), serde_json::to_string(&listed)?.as_bytes(), false)?;
+    Ok(())
 }
 
 /// Which optional browser packages a game's code and scene files ask for.

@@ -111,6 +111,49 @@ fn web_export_to_folder() {
     assert!(run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap()]), &TestNotices).is_err());
 }
 
+/// The games a game opens from its own folder (host-open) have the lists a page reads a game by, and
+/// the built-in plugins they require.
+#[test]
+fn web_export_lists_the_games_inside() {
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let g = sample_game("web-hosted");
+    let put = |f: &str, text: &str| {
+        fs::create_dir_all(g.join(f).parent().unwrap()).unwrap();
+        fs::write(g.join(f), text).unwrap();
+    };
+    put("booths/pong/main.ys", "!ys-0\ndefn config(): {'requires' ['hex']}\ndefn update(s in): s\ndefn view(s): []\n");
+    put("booths/pong/src/ball.ys", "!ys-0\nBALL =: 1\n");
+    put("booths/pong/data/level.json", r#"{"n": 7}"#);
+    put("booths/pong/scenes/court.yaml", "entities:\n- {id: net}\n");
+    put("booths/pong/assets/a.png", "png");
+    put("booths/broken/main.ys", "!ys-0\n");
+    put("booths/broken/scenes/x.yaml", "entities: [");
+    put("tests/fixture/main.ys", "!ys-0\n");
+    assert_eq!(games_inside(&g).unwrap(), ["booths/broken", "booths/pong"]);
+    if find_engine_pkg().is_none() {
+        gay_test_skip::skip("web-pkg", "web/engine/pkg not built (scripts/build-web.sh): the export of a game with games inside");
+        return;
+    }
+    let out = tmp("web-hosted");
+    run(args(&[g.to_str().unwrap(), "--web", "--out", out.to_str().unwrap()]), &TestNotices).unwrap();
+    let json = |f: &str| -> serde_json::Value { serde_json::from_str(&fs::read_to_string(out.join("game").join(f)).unwrap()).unwrap() };
+    let sources = json("booths/pong/sources.json");
+    let sources: Vec<&str> = sources.as_array().unwrap().iter().map(|s| s.as_str().unwrap()).collect();
+    assert!(sources.contains(&"src/ball.ys") && sources.contains(&"plugins/hex/plugin.yaml"), "{sources:?}");
+    for f in sources {
+        assert!(out.join("game/booths/pong").join(f).is_file(), "missing {f}");
+    }
+    assert_eq!(json("booths/pong/data.json")["level"]["n"], 7);
+    assert_eq!(json("booths/pong/scenes.json")["scenes"]["court"]["entities"][0]["id"], "net");
+    let names = |v: serde_json::Value| -> Vec<String> { v.as_array().unwrap().iter().map(|f| f[0].as_str().unwrap().to_string()).collect() };
+    assert_eq!(names(json("booths/pong/files.json")), ["assets/a.png", "data/level.json", "main.ys", "scenes/court.yaml", "src/ball.ys"]);
+    // The game around it still has their files, and none of the lists.
+    let all = names(json("files.json"));
+    assert!(all.contains(&"booths/pong/main.ys".to_string()) && !all.iter().any(|f| f.ends_with("sources.json")), "{all:?}");
+    // One that doesn't read as a game goes along as files.
+    assert!(out.join("game/booths/broken/main.ys").is_file() && !out.join("game/booths/broken/sources.json").exists());
+}
+
 /// Where a desktop bundle made by this binary keeps the game: beside
 /// the binary, or in a macOS app's Contents/Resources.
 fn data_dir(g: &Path) -> String {
