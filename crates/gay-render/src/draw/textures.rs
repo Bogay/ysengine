@@ -52,6 +52,11 @@ pub trait Textures {
     fn shader_works(&mut self, _id: u32, _three: bool) -> Result<(), String> {
         Ok(())
     }
+    /// Whether hosted game `id` can be shown: not while the shaders its first
+    /// picture draws with are being built.
+    fn hosted_ready(&mut self, _id: &str, _game: &HostedView) -> bool {
+        true
+    }
     /// Does shader `id`'s vertex part read `smooth-normal` (an outline
     /// pushed out along it)? Only then does a posed mesh it draws need its
     /// outline normals worked out ([`Textures::posed_mesh`]).

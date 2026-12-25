@@ -131,6 +131,7 @@ impl Gpu {
         self.canvas_draws += 1;
         let feedback = self.canvases.get(name).and_then(|c| c.feedback);
         self.canvases.insert(name.to_string(), Canvas { id, size, key: 0, seen: true, version: self.canvas_draws, deps: Vec::new(), inner: Vec::new(), feedback });
+        let missing = std::mem::take(&mut self.pipes.missing);
         self.drawing_canvases.push(Drawing { name: name.to_string(), deps: Vec::new(), inner: Vec::new() });
         let mut problems = Vec::new();
         let (mut batches, mut scenes3d, lights, mut posts, layers) = {
@@ -161,9 +162,11 @@ impl Gpu {
         // Its posts cover the canvas.
         self.draw_offscreen(&view, size, size, background, &batches, &lights, &scenes3d, &posts);
         if let (Some(d), Some(c)) = (self.drawing_canvases.pop(), self.canvases.get_mut(name)) {
-            c.key = key;
+            // Drawn again next frame when something was left out.
+            c.key = if self.pipes.missing { 0 } else { key };
             (c.deps, c.inner) = (d.deps, d.inner);
         }
+        self.pipes.missing |= missing;
         problems
     }
 }

@@ -13,9 +13,6 @@ impl Gpu {
         lights: &[draw::LightSet],
         scenes3d: &[draw::Scene3d],
     ) {
-        for b in batches.iter().filter(|b| b.blend.index() >= draw::Blend::ALL.len()) {
-            self.ensure_extra_pipeline(b.shader, b.blend);
-        }
         for b in batches.iter().filter(|b| b.linear && b.texture < POST_TEXTURE) {
             self.ensure_smooth(b.texture);
             if let Some(n) = b.normal {
@@ -132,16 +129,9 @@ impl Gpu {
                 let (size, n) = most.unwrap_or_default();
                 Some((size.max(sh.size), n.max(sh.cascades)))
             });
-            let mut culled: Vec<(Option<u32>, usize, draw::Cull)> = scenes
-                .iter()
-                .flat_map(|(_, s)| s.draws.iter())
-                .filter(|d| d.cull != draw::Cull::None)
-                .map(|d| (d.shader.as_ref().map(|s| s.0), d.blend.index(), d.cull.under(&d.model)))
-                .collect();
-            culled.sort_unstable();
-            culled.dedup();
-            self.prepare_3d(target_size, shadow, &culled);
+            self.prepare_3d(target_size, shadow);
         }
+        self.want_drawn(batches, scenes3d);
         let [vx, vy, vw, vh] = viewport(target_size, logical, self.scaling);
         let scissor = clip_scissor(target_size, logical, [vx, vy, vw, vh]);
         let mut starts = Vec::with_capacity(batches.len() + 1);
@@ -177,14 +167,9 @@ impl Gpu {
                 if vbuf.is_none() || starts[i] == starts[i + 1] {
                     continue;
                 }
-                let pipes = match b.shader.checked_sub(BLOOM_SHADER) {
-                    Some(k) => &self.builtin[k as usize],
-                    None => &self.pipelines[b.shader as usize],
-                };
-                match pipes.get(b.blend.index()) {
-                    Some(p) => pass.set_pipeline(p),
-                    None => pass.set_pipeline(&self.extra_pipelines[&(b.shader, b.blend)]),
-                }
+                // Still being built, or it can't be: nothing is drawn.
+                let Some(pipe) = self.pipes.get(b.shader, Kind::flat(b.blend)) else { continue };
+                pass.set_pipeline(pipe);
                 pass.set_bind_group(2, &pbind, &[(stride * (i as u64 + 1)) as u32]);
                 pass.set_bind_group(1, self.tex_bind(b.texture, b.linear), &[]);
                 // Batches without a normal map never read it: any texture.
@@ -218,7 +203,7 @@ impl Gpu {
                 ..Default::default()
             });
             pass.set_viewport(vx, vy, vw, vh, 0.0, 1.0);
-            pass.set_pipeline(&self.pipelines[0][0]);
+            pass.set_pipeline(&self.pipes.made[&(0, Kind::flat(draw::Blend::Alpha))]);
             pass.set_bind_group(0, &self.uniform_bind, &[]);
             pass.set_bind_group(2, &pbind, &[0]);
             // Background: a full-canvas quad (keeps the letterbox black).

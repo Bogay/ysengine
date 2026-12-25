@@ -310,7 +310,11 @@ defn update(s in):
 Your game never waits for a hosted game. Effects go out at once, and their
 answers (a new view and tick, a `state`) come in the first input after the
 game has them. Opening a game takes a moment while it loads, so its viewport
-stays empty and `host-busy?` is true until then. A game whose update is slow
+stays empty and `host-busy?` is true until then. A game with shaders the
+graphics driver hasn't seen can take a few seconds more on the desktop: they
+are built while your game goes on, and the viewport stays empty until those of
+its first picture are ready. So draw the game's card or a loading picture
+under the viewport, and leave it there. A game whose update is slow
 keeps the input and time that come meanwhile, up to 5 of its updates' worth,
 and gets them in its next update. A game stuck in an endless loop keeps its
 last view, and after 2 seconds its viewport says it is not answering

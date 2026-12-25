@@ -144,11 +144,6 @@ impl Gpu {
                 bind_group_layouts: &[Some(&layout), Some(&self.tex_layout)],
                 ..Default::default()
             });
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-                label: Some("3d"),
-                source: wgpu::ShaderSource::Wgsl(format!("{COMMON_3D}{VS_3D}{FINISH_3D}{DEFAULT_FS_3D}").into()),
-            });
-            let pipelines = pipelines_3d(device, &pl, &module, self.draw_format, false);
             let default_layout = pl;
             let shader_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("3d shaders"),
@@ -162,16 +157,11 @@ impl Gpu {
             });
             let sky_pipe = sky_pipeline(device, &layout, self.draw_format);
             self.three = Some(Three {
-                pipelines,
                 layout,
                 depth: None,
                 shader_layout,
                 image_shader_layout,
-                shaders: HashMap::new(),
-                modules: HashMap::new(),
-                default_module: module,
                 default_layout,
-                culled: HashMap::new(),
                 shadow: None,
                 no_shadow,
                 shadow_samp,
@@ -179,51 +169,20 @@ impl Gpu {
                 shadow_layout,
                 sky_pipe,
             });
+            for blend in draw::Blend::ALL {
+                self.want_pipe(0, Kind::mesh(blend, draw::Cull::None));
+            }
+            self.warm_meshes();
         }
         self.three.as_mut().unwrap()
     }
 
-    /// The 3D pipeline, a depth buffer the size of the target, and the
-    /// pipelines of every `defshader` shader that can draw meshes. They are
-    /// all built the first time a frame draws in 3D (and again after the
-    /// shaders change), not when a draw first uses one, so a shader's first
-    /// draw later on doesn't stall the frame it appears in.
-    /// `shadow` is the size of the biggest shadow map the frame's scenes ask
-    /// for, and the most cascades.
-    /// `culled` lists the (shader, blend index, cull) of the frame's draws
-    /// that leave faces out: their pipelines are made here, once.
-    pub(super) fn prepare_3d(&mut self, target_size: (u32, u32), shadow: Option<(u32, usize)>, culled: &[(Option<u32>, usize, draw::Cull)]) {
+    /// What 3D draws need besides their pipelines (`want_drawn`), and a depth
+    /// buffer the size of the target. `shadow` is the size of the biggest
+    /// shadow map the frame's scenes ask for, and the most cascades.
+    pub(super) fn prepare_3d(&mut self, target_size: (u32, u32), shadow: Option<(u32, usize)>) {
         let device = self.device.clone();
-        let format = self.draw_format;
-        let mut sources: Vec<(u32, String, bool, bool)> = self
-            .shaders3d
-            .iter()
-            .filter(|(id, _)| self.three.as_ref().is_none_or(|t| !t.shaders.contains_key(*id)))
-            .filter_map(|(id, (_, src))| Some((*id, src.as_ref().ok()?.clone(), self.shader_images.contains_key(id), self.each_shaders.contains_key(id))))
-            .collect();
-        sources.sort_unstable_by_key(|s| s.0);
         let three = self.three();
-        for (id, src, images, each) in sources {
-            let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("3d shader"), source: wgpu::ShaderSource::Wgsl(src.into()) });
-            let pipes = pipelines_3d(&device, if images { &three.image_shader_layout } else { &three.shader_layout }, &module, format, each);
-            three.shaders.insert(id, pipes);
-            three.modules.insert(id, (module, images, each));
-        }
-        for &key in culled {
-            if three.culled.contains_key(&key) {
-                continue;
-            }
-            let (module, layout, each) = match key.0 {
-                None => (&three.default_module, &three.default_layout, false),
-                Some(id) => match three.modules.get(&id) {
-                    Some((m, images, each)) => (m, if *images { &three.image_shader_layout } else { &three.shader_layout }, *each),
-                    // A shader without a mesh module: refused when parsed.
-                    None => continue,
-                },
-            };
-            let pipe = pipeline_3d(&device, layout, module, format, draw::Blend::ALL[key.1], key.2, each);
-            three.culled.insert(key, pipe);
-        }
         if three.depth.as_ref().map(|d| d.1) != Some(target_size) {
             let tex = device.create_texture(&wgpu::TextureDescriptor {
                 label: Some("depth"),
@@ -552,12 +511,8 @@ impl Gpu {
                 let cull = d.cull.under(&plan[start].1);
                 let key = (d.shader.as_ref().map(|b| b.0), d.blend, cull);
                 if pipeline != Some(key) {
-                    let pipe = match (key.0, cull) {
-                        (_, draw::Cull::Back | draw::Cull::Front) => three.culled.get(&(key.0, d.blend.index(), cull)),
-                        (None, _) => Some(&three.pipelines[d.blend.index()]),
-                        (Some(id), _) => three.shaders.get(&id).map(|p| &p[d.blend.index()]),
-                    };
-                    // A shader without a mesh module was refused when parsed.
+                    // Refused when parsed, or still being built.
+                    let pipe = self.pipes.get(key.0.unwrap_or(0), Kind::mesh(d.blend, cull));
                     let Some(pipe) = pipe else { continue };
                     pass.set_pipeline(pipe);
                     pipeline = Some(key);
@@ -724,11 +679,18 @@ impl Gpu {
         if size != logical {
             self.scaling = Scaling::Stretch;
         }
-        let problems = self.render(&view_tex, size, logical, background, view, overlay);
+        // A picture to keep: nothing is left out of it.
+        let problems = self.complete(|g| g.render(&view_tex, size, logical, background, view, overlay));
         self.scaling = saved;
         for p in problems {
             gay_formats::note!("draw: {p}");
         }
+        self.read_image(&tex, size)
+    }
+
+    /// The pixels of `tex` (in the target's format, `size` pixels) as RGBA8.
+    pub(super) fn read_image(&self, tex: &wgpu::Texture, size: (u32, u32)) -> Result<image::RgbaImage> {
+        let row = (size.0 * 4).div_ceil(256) * 256;
         let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: row as u64 * size.1 as u64,
@@ -807,13 +769,6 @@ fn index_range(range: Option<[u32; 2]>, count: u32) -> std::ops::Range<u32> {
         Some([first, n]) => first.min(count)..first.saturating_add(n).min(count),
         None => 0..count,
     }
-}
-
-/// The 3D pass's pipelines for one shader module, one per blend
-/// (`draw::Blend::index`).
-pub(super) fn pipelines_3d(device: &wgpu::Device, pl: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, format: wgpu::TextureFormat, each: bool) -> [wgpu::RenderPipeline; 2] {
-    // One pipeline per blend (`draw::Blend::index`), both sides drawn.
-    draw::Blend::ALL.map(|blend| pipeline_3d(device, pl, module, format, blend, draw::Cull::None, each))
 }
 
 /// A 3D pipeline: `add` tests depth but doesn't write it, so glows never

@@ -674,6 +674,8 @@ impl App {
             }
         }
         w.gpu.queue.present(frame);
+        // A shader still being built was left out: look again soon.
+        self.dirty |= w.gpu.waits_for_pipelines();
         self.desk.present(&mut w.gpu);
     }
 }

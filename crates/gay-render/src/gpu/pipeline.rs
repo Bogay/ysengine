@@ -210,20 +210,7 @@ pub(super) fn quad_batch(texture: u32, shader: u32, params: [f32; draw::MAX_PARA
     Batch { texture, shader, params, verts: quad.to_vec(), clip: None, linear: false, blend, particles: None, lit: None, normal: None, images: [0; draw::IMAGE_SLOTS] }
 }
 
-/// A shader's pipelines, one per blend mode, from one compiled module.
-pub(super) fn make_pipelines(
-    device: &wgpu::Device,
-    layout: &wgpu::PipelineLayout,
-    format: wgpu::TextureFormat,
-    src: &str,
-) -> [wgpu::RenderPipeline; draw::Blend::ALL.len()] {
-    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("2d"),
-        source: wgpu::ShaderSource::Wgsl(src.into()),
-    });
-    draw::Blend::ALL.map(|blend| make_pipeline(device, layout, format, &module, blend_state(blend)))
-}
-
+/// A 2D pipeline: one shader module drawing with one blend.
 pub(super) fn make_pipeline(
     device: &wgpu::Device,
     layout: &wgpu::PipelineLayout,

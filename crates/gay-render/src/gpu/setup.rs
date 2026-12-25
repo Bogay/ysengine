@@ -155,7 +155,7 @@ impl Gpu {
             )
             .create_view(&Default::default());
         let default_wgsl = format!("{}{DEFAULT_FS}", common());
-        let pipeline = make_pipelines(&device, &layout, format, &default_wgsl);
+        let default_3d = format!("{COMMON_3D}{VS_3D}{FINISH_3D}{DEFAULT_FS_3D}");
         let uniform = device.create_buffer(&wgpu::BufferDescriptor {
             label: None,
             size: (U_FLOATS * 4) as u64,
@@ -228,9 +228,10 @@ impl Gpu {
             hdr_frame: None,
             present_pipe: None,
             blit_pipe: None,
-            pipelines: vec![pipeline],
-            pipeline_wgsl: vec![default_wgsl],
-            extra_pipelines: HashMap::new(),
+            pipes: Pipes { now: true, ..Default::default() },
+            codes: vec![Arc::new(Code::new(Some(default_wgsl), Some(default_3d), false, false))],
+            pass_codes: BUILTIN_FS.iter().map(|fs| Arc::new(Code::new(Some(builtin_module_source(fs)), None, false, false))).collect(),
+            hosted_shown: Default::default(),
             pipeline_layout: layout,
             image_layout,
             image_pipeline_layout,
@@ -285,7 +286,6 @@ impl Gpu {
             depth_copy_pipe: None,
             depth_shaders: Default::default(),
             sun_shaders: Default::default(),
-            builtin: Vec::new(),
             bloom_targets: Vec::new(),
             bloom_sizes: Vec::new(),
             three: None,
@@ -304,6 +304,8 @@ impl Gpu {
             #[cfg(not(target_arch = "wasm32"))]
             background: false,
             #[cfg(not(target_arch = "wasm32"))]
+            builds_behind: adapter.get_info().backend == wgpu::Backend::Vulkan,
+            #[cfg(not(target_arch = "wasm32"))]
             loader: Default::default(),
             net_images: HashMap::new(),
             image_version: 0,
@@ -316,6 +318,9 @@ impl Gpu {
             canvas_draws: 0,
             in_frame: false,
         };
+        for blend in draw::Blend::ALL {
+            gpu.want_pipe(0, Kind::flat(blend));
+        }
         gpu.timer = GpuTimer::new(&gpu.device, &gpu.queue);
         gpu.add_texture(draw::ATLAS_W, draw::ATLAS_H, &draw::font_atlas());
         // Texture 1: plain white, what `sample` sees on untextured shapes.

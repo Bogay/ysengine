@@ -235,7 +235,7 @@ impl Gpu {
                 let passes = if shader == draw::BLOOM_POST {
                     self.bloom_pass(src, px, logical, &quad, params, true)
                 } else {
-                    vec![Batch { normal: Some(depth), images, ..quad_batch(src, self.post_shader(shader), params, &quad, draw::Blend::Copy) }]
+                    vec![Batch { normal: Some(depth), images, ..quad_batch(src, self.post_shader(shader, draw::Blend::Copy), params, &quad, draw::Blend::Copy) }]
                 };
                 if i + 1 == posts.len() {
                     self.draw_batches(out, px, logical, clear, &passes, &[], &[]);
@@ -295,47 +295,23 @@ impl Gpu {
         self.layer_pool[(id - POST_TEXTURE - LAYER_POOL) as usize].texture.as_ref().unwrap().create_view(&Default::default())
     }
 
-    /// The pipeline for shader `shader` drawing with `blend`, one of the
-    /// renderer's own blends: made from the shader's WGSL the first time.
-    pub(super) fn ensure_extra_pipeline(&mut self, shader: u32, blend: draw::Blend) {
-        if self.extra_pipelines.contains_key(&(shader, blend)) {
-            return;
-        }
-        let src = match shader.checked_sub(BLOOM_SHADER) {
-            Some(k) => builtin_module_source(BUILTIN_FS[k as usize]),
-            None => self.pipeline_wgsl[shader as usize].clone(),
-        };
-        let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("2d"), source: wgpu::ShaderSource::Wgsl(src.into()) });
-        let layout = if self.shader_images.contains_key(&shader) { &self.image_pipeline_layout } else { &self.pipeline_layout };
-        let pipe = make_pipeline(&self.device, layout, self.draw_format, &module, blend_state(blend));
-        self.extra_pipelines.insert((shader, blend), pipe);
-    }
-
-    /// The built-in passes' pipelines (BUILTIN_FS).
-    pub(super) fn ensure_builtin(&mut self) {
-        if self.builtin.is_empty() {
-            for fs in BUILTIN_FS {
-                let src = builtin_module_source(fs);
-                self.builtin.push(make_pipelines(&self.device, &self.pipeline_layout, self.draw_format, &src));
-            }
-        }
-    }
-
-    /// The shader a post pass runs: a `defshader`'s own id, or for a
-    /// built-in step other than bloom (`draw::TONEMAP_POST`) its pass.
-    pub(super) fn post_shader(&mut self, shader: u32) -> u32 {
+    /// The shader a post pass runs, drawing with `blend`: a `defshader`'s
+    /// own id, or for a built-in step other than bloom
+    /// (`draw::TONEMAP_POST`) its pass. While a shader is being built for
+    /// the first time, or when it can't be, the built-in one, which leaves
+    /// the picture as it is.
+    pub(super) fn post_shader(&mut self, shader: u32, blend: draw::Blend) -> u32 {
         if shader == draw::TONEMAP_POST {
-            self.ensure_builtin();
             return TONEMAP_SHADER;
         }
-        shader
+        self.want_pipe(shader, Kind::flat(blend));
+        if self.pipes.get(shader, Kind::flat(blend)).is_some() { shader } else { 0 }
     }
 
-    /// Bloom's pipelines, and its frames for a `px` post size: each level
+    /// Bloom's frames for a `px` post size: each level
     /// half the last, down to BLOOM_LEVELS or 2 pixels, bound to the
     /// linear sampler so the passes read between texels.
     pub(super) fn ensure_bloom(&mut self, px: (u32, u32)) {
-        self.ensure_builtin();
         let mut sizes = Vec::new();
         let (mut w, mut h) = px;
         while sizes.len() < BLOOM_LEVELS && (sizes.is_empty() || w.min(h) >= 4) {

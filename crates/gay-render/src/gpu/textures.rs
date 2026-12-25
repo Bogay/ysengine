@@ -103,9 +103,13 @@ impl Textures for Gpu {
         match (self.shaders3d.get(&id), three) {
             (Some((Some(e), _)), false) if self.warping.contains(&id) => Err(format!("{e}, so it can't draw 2D")),
             (Some((Some(e), _)), false) => Err(format!("it reads inputs only meshes have (world-pos, world-normal, view-dir or the sun's), so it can't draw 2D:\n{e}")),
-            (Some((_, Err(e))), true) => Err(format!("it can't draw meshes:\n{e}")),
+            (Some((_, Some(e))), true) => Err(format!("it can't draw meshes:\n{e}")),
             _ => Ok(()),
         }
+    }
+
+    fn hosted_ready(&mut self, id: &str, game: &draw::HostedView) -> bool {
+        self.hosted_has_pipes(id, game)
     }
 
     fn particles(&mut self, cmd: &serde_json::Value) -> Result<Vec<serde_json::Value>, String> {
@@ -335,7 +339,8 @@ impl Textures for Gpu {
             return vec![format!("{} x {} is larger than this GPU allows ({max} x {max})", size.0, size.1)];
         }
         if feedback {
-            return self.feed_canvas(name, size, background, cmds, scope, linear, key);
+            // It draws over its last picture, so what it left out would stay out.
+            return self.complete(|g| g.feed_canvas(name, size, background, cmds, scope, linear, key));
         }
         if self.canvases.get(name).is_some_and(|c| c.feedback.is_some()) {
             self.drop_canvas(name);
