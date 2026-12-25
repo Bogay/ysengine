@@ -22,14 +22,18 @@ pub const ENGINE: &str = "engine://";
 
 /// The third-party notices this build embeds: notices.yaml at the repo
 /// root, or, in a build with an app's own native plugins, that file made
-/// again with their crates (build/notices.rs `write_yaml`).
-pub const NOTICES_BASE: &str = include_str!(concat!(env!("OUT_DIR"), "/notices.yaml"));
+/// again with their crates (build/notices.rs `write_yaml`). They are packed (build.rs), and
+/// unpacked at each call.
+pub fn notices_base() -> String {
+    static PACKED: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/notices.yaml.gz"));
+    String::from_utf8(gay_formats::load_archive::gunzip_own(PACKED)).unwrap_or_default()
+}
 
-/// `engine://notices.yaml`: [`NOTICES_BASE`] and the native plugins
+/// `engine://notices.yaml`: [`notices_base`] and the native plugins
 /// compiled in ([`plugin_notices`]) as `plugins:`.
 pub fn engine_notices() -> &'static str {
     static S: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    S.get_or_init(|| with_plugins(NOTICES_BASE, &plugin_notices()))
+    S.get_or_init(|| with_plugins(&notices_base(), &plugin_notices()))
 }
 
 /// The native plugins compiled into this build, as the notices list them:

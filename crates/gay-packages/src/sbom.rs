@@ -235,7 +235,7 @@ fn hex_of(hash: &str) -> String {
 /// its components (notices.yaml: this binary's, or with `web` the browser
 /// module's), or those of `notices` (a notices.yaml text) when given.
 fn engine_component(web: bool, notices: Option<&str>) -> Value {
-    let notices = gay_formats::load::load::<gay_formats::load::Yaml>(notices.unwrap_or(gay_core::fs_check::NOTICES_BASE)).map(|y| y.0).unwrap_or(Value::Null);
+    let notices = gay_formats::load::load::<gay_formats::load::Yaml>(&notices.map_or_else(gay_core::fs_check::notices_base, str::to_string)).map(|y| y.0).unwrap_or(Value::Null);
     let section = &notices[if web { "web" } else { "native" }];
     let mut parts: Vec<Value> = Vec::new();
     for c in section["crates"].as_array().into_iter().flatten() {

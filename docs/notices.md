@@ -7,10 +7,13 @@ Third-party code keeps its own licence:
 
 - `web/vendor/js-yaml.mjs` is MIT (see `web/vendor/js-yaml.LICENSE`).
 - Rust dependencies are permissive (MIT, Apache-2.0, BSD, ISC, Zlib, Unicode-3.0 and similar),
-  except the Symphonia audio decoders pulled in by `rodio`, which are MPL-2.0. MPL-2.0 is
-  file-level copyleft: it does not affect this crate's licence, but a shipped binary must say
-  where the Symphonia source can be found. Rapier, parry, nalgebra and winit are Apache-2.0,
+  except the Symphonia audio decoders pulled in by `rodio` and boolmesh (below), which are MPL-2.0.
+  MPL-2.0 is file-level copyleft: it does not affect this crate's licence, but a shipped binary must
+  say where their source can be found. Rapier, parry, nalgebra and winit are Apache-2.0,
   which asks for their notices to travel with binaries.
+- `vendor/boolmesh/` is boolmesh with changes of ours (`vendor/boolmesh/CHANGES.md`), and stays
+  MPL-2.0. Crates in `vendor/` are in the notices although they are path dependencies, with their
+  source in this repo.
 
 ## Third-party notices
 

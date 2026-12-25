@@ -2,7 +2,7 @@
 name = "gay-csg"
 version = "0.7.0"
 edition = "2024"
-description = "GAY Engine's solids of flat faces, a native plugin: cut faces with holes into triangles, keeping every point of their outlines."
+description = "GAY Engine's solids of flat faces, a native plugin: cut faces with holes into triangles, and join, subtract and intersect solids."
 license = "MIT"
 publish = false
 
@@ -11,3 +11,5 @@ gay-plugin = { path = "../gay-plugin" }
 gay-ys = { path = "../gay-ys", default-features = false }
 # Constrained Delaunay triangulation with exact predicates; parry3d already brings it in.
 spade = "2.15"
+# Mesh booleans, with changes of ours (vendor/boolmesh/CHANGES.md).
+boolmesh = { path = "../../vendor/boolmesh" }

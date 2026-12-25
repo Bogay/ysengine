@@ -19,4 +19,9 @@ fn main() {
     precompile::write(&std::fs::read_to_string(out.join("prelude.ys")).unwrap(), true);
     let web = std::env::var("CARGO_CFG_TARGET_ARCH").is_ok_and(|a| a == "wasm32");
     notices::write_yaml(&root, if web { notices::Section::Web } else { notices::Section::Native });
+    // Embedded gzipped: 1.4 MB of licence texts, a tenth of it packed. The browser's module has to
+    // stay under 25 MiB (scripts/wasm-sizes.txt).
+    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::best());
+    std::io::Write::write_all(&mut gz, &std::fs::read(out.join("notices.yaml")).unwrap()).unwrap();
+    std::fs::write(out.join("notices.yaml.gz"), gz.finish().unwrap()).unwrap();
 }

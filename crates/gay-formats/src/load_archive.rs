@@ -225,7 +225,7 @@ fn gunzip(bytes: &[u8], cap: u64) -> Result<Vec<u8>, LoadError> {
     Ok(out)
 }
 
-/// Bytes [`gzip`] packed in this process.
+/// Bytes [`gzip`] packed in this process, or a build script of the engine's.
 pub fn gunzip_own(bytes: &[u8]) -> Vec<u8> {
     gunzip(bytes, u64::MAX).unwrap_or_default()
 }

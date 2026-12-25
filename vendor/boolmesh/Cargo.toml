@@ -1,0 +1,25 @@
+# boolmesh 0.2.3 with GAY Engine's changes (CHANGES.md). The manifest is cut down to what the engine builds.
+[package]
+name = "boolmesh"
+version = "0.2.3"
+edition = "2024"
+authors = ["Saki Komikado <komietty@gmail.com>"]
+description = "Robust 3D mesh boolean library in pure Rust"
+license = "MPL-2.0"
+readme = "README.md"
+# Where this changed copy's source is; the original is https://github.com/komietty/boolmesh.
+repository = "https://github.com/Bogay/ysengine/tree/main/vendor/boolmesh"
+publish = false
+
+[dependencies]
+glam = "0.32.1"
+
+[features]
+default = []
+f32 = []
+verbose = []
+
+[lints.rust]
+# Its rayon feature, left out here, and what only that uses.
+unexpected_cfgs = "allow"
+dead_code = "allow"

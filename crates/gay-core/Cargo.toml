@@ -33,6 +33,8 @@ gay-ys-host = { path = "../gay-ys-host" }
 gay-http = { path = "../gay-http", features = ["images", "ureq"] }
 
 [build-dependencies]
+# build.rs packs the third-party notices.
+flate2 = "1"
 # build/precompile.rs compiles the prelude once, at build time.
 gay-ys-front = { path = "../gay-ys-front" }
 # build/notices.rs reads notices.yaml (and cargo metadata for an app's plugins).

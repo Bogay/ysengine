@@ -573,6 +573,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "boolmesh"
+version = "0.2.3"
+dependencies = [
+ "glam 0.32.1",
+]
+
+[[package]]
 name = "bumpalo"
 version = "3.20.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1613,6 +1620,7 @@ dependencies = [
  "anyhow",
  "base64 0.22.1",
  "bytemuck",
+ "flate2",
  "gay-formats",
  "gay-http",
  "gay-physics",
@@ -1635,6 +1643,7 @@ dependencies = [
 name = "gay-csg"
 version = "0.7.0"
 dependencies = [
+ "boolmesh",
  "gay-plugin",
  "gay-ys",
  "spade",

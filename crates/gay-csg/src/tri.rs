@@ -45,32 +45,56 @@ pub fn newell(points: &[V3], l: &[usize]) -> V3 {
 pub fn face(points: &[V3], loops: &[Vec<usize>]) -> Result<Vec<[usize; 3]>, String> {
     let Some(outline) = loops.first() else { return Err("has no outline".into()) };
     let n = newell(points, outline);
-    let len = dot(n, n).sqrt();
-    // Points on one line can have a speck of area from rounding. NaN is no area either.
+    // Points on one line can have a speck of area from rounding.
     let wide = outline.iter().map(|&i| sub(points[i], points[outline[0]])).fold(0.0f64, |m, d| m.max(dot(d, d)));
-    if !(len > 1e-300 && len > wide * 1e-14 && len.is_finite()) {
-        return Err("has no area".into());
-    }
+    let speck = dot(n, n).sqrt() <= wide * 1e-14;
+    let plane = outline.first().filter(|_| !speck).and_then(|&i| Plane::new(n, points[i]));
+    let Some(plane) = plane else { return Err("has no area".into()) };
     if let ([_], [a, b, c]) = (loops, outline.as_slice()) {
         return Ok(vec![[*a, *b, *c]]);
     }
-    let n = n.map(|x| x / len);
-    // Axes of the plane, u x v = n, from the axis the normal leans on least.
-    let k = (0..3).min_by(|a, b| n[*a].abs().total_cmp(&n[*b].abs())).unwrap_or(0);
-    let mut axis = [0.0; 3];
-    axis[k] = 1.0;
-    let u = cross(axis, n);
-    let ul = dot(u, u).sqrt();
-    let u = u.map(|x| x / ul);
-    let v = cross(n, u);
-    let origin = points[outline[0]];
-    let flat = |i: usize| {
-        let d = sub(points[i], origin);
-        // spade refuses coordinates nearer zero than about 1e-43.
-        [dot(d, u), dot(d, v)].map(|x| if x.abs() < 1e-40 { 0.0 } else { x })
-    };
-    let flat: Vec<Vec<_>> = loops.iter().map(|l| l.iter().map(|&i| (i, flat(i))).collect()).collect();
+    let flat: Vec<Vec<_>> = loops.iter().map(|l| l.iter().map(|&i| (i, plane.flat(points[i]))).collect()).collect();
     cut(&flat, false).or_else(|_| cut(&flat, true))
+}
+
+/// A plane with axes on it.
+pub struct Plane {
+    pub origin: V3,
+    pub normal: V3,
+    u: V3,
+    v: V3,
+}
+
+impl Plane {
+    /// None when the normal has no length.
+    pub fn new(normal: V3, origin: V3) -> Option<Self> {
+        let len = dot(normal, normal).sqrt();
+        // NaN is no length either.
+        if !(len > 1e-300 && len.is_finite()) {
+            return None;
+        }
+        let n = normal.map(|x| x / len);
+        // u x v = n, from the axis the normal leans on least.
+        let k = (0..3).min_by(|a, b| n[*a].abs().total_cmp(&n[*b].abs())).unwrap_or(0);
+        let mut axis = [0.0; 3];
+        axis[k] = 1.0;
+        let u = cross(axis, n);
+        let ul = dot(u, u).sqrt();
+        let u = u.map(|x| x / ul);
+        Some(Plane { origin, normal: n, u, v: cross(n, u) })
+    }
+
+    /// Where p is on the plane, seen from its front.
+    pub fn flat(&self, p: V3) -> [f64; 2] {
+        let d = sub(p, self.origin);
+        // spade refuses coordinates nearer zero than about 1e-43.
+        [dot(d, self.u), dot(d, self.v)].map(|x| if x.abs() < 1e-40 { 0.0 } else { x })
+    }
+
+    /// How far p is in front of the plane.
+    pub fn height(&self, p: V3) -> f64 {
+        dot(sub(p, self.origin), self.normal)
+    }
 }
 
 /// One corner of a loop: its point's number, where it comes from and where it goes.
