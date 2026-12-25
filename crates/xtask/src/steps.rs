@@ -333,10 +333,45 @@ fn print_failure(log: &Path) {
     };
     for l in failing_lines(&lines).take(10) {
         println!("    {}", l.trim_start());
+        if let Some(left) = crashed_binary(l).and_then(|b| tests_of(b).map(|all| unfinished(&lines, b, &all))) {
+            println!("    it crashed while these ran, or before they did: {}", left.join(", "));
+        }
     }
     for l in &lines[lines.len().saturating_sub(20)..] {
         println!("    {l}");
     }
+}
+
+/// The test binary a signal stopped, from cargo's line about it:
+/// "process didn't exit successfully: `PATH ARGS` (signal: 11, SIGSEGV: ..)".
+fn crashed_binary(line: &str) -> Option<&str> {
+    let (_, rest) = line.split_once("process didn't exit successfully: `")?;
+    let (command, why) = rest.split_once('`')?;
+    if why.contains("(signal: ") { command.split_whitespace().next() } else { None }
+}
+
+/// Every test of the binary, in the order it starts them.
+fn tests_of(binary: &str) -> Option<Vec<String>> {
+    let out = Command::new(binary).arg("--list").stdin(Stdio::null()).stderr(Stdio::null()).output().ok()?;
+    let text = String::from_utf8_lossy(&out.stdout);
+    Some(text.lines().filter_map(|l| l.strip_suffix(": test")).map(str::to_string).collect())
+}
+
+/// The first of the binary's tests (ALL, in order) that the log has no result for. A test
+/// is named in the log only once it is over, so the one that crashed is among them: tests
+/// start in order, a few at a time.
+fn unfinished(lines: &[String], binary: &str, all: &[String]) -> Vec<String> {
+    let running = |l: &String| l.trim_start().starts_with("Running ");
+    let start = lines.iter().position(|l| running(l) && binary.ends_with(path_in(l))).map_or(0, |i| i + 1);
+    let end = lines[start..].iter().position(running).map_or(lines.len(), |i| start + i);
+    let done: std::collections::HashSet<&str> =
+        lines[start..end].iter().filter_map(|l| l.strip_prefix("test ")?.split_once(" ...").map(|(name, _)| name)).collect();
+    all.iter().filter(|t| !done.contains(t.as_str())).take(12).cloned().collect()
+}
+
+/// The path in cargo's `Running unittests src/main.rs (PATH)`.
+fn path_in(line: &str) -> &str {
+    line.rsplit_once('(').map_or("?", |(_, p)| p.trim_end_matches(')'))
 }
 
 /// The lines of a step's log that say what failed.
@@ -424,6 +459,25 @@ mod tests {
         let log = ["ok    csv", "FAIL  particles: x", "thread 'a' panicked at b.rs:9:9:", "the check passed, then it threw", "ok    yarn"];
         let lines = log.map(String::from);
         assert_eq!(failing_lines(&lines).collect::<Vec<_>>(), log[1..4].iter().collect::<Vec<_>>());
+    }
+
+    #[test]
+    fn a_crash_names_the_tests_that_had_no_result() {
+        let line = "  process didn't exit successfully: `/w/target/checked/deps/gay-1 --quiet` (signal: 11, SIGSEGV: invalid memory reference)";
+        assert_eq!(crashed_binary(line), Some("/w/target/checked/deps/gay-1"));
+        assert_eq!(crashed_binary("process didn't exit successfully: `/w/gay-1` (exit status: 101)"), None);
+        let log = [
+            "     Running unittests src/lib.rs (target/checked/deps/other-2)",
+            "test b ... ok",
+            "     Running unittests src/main.rs (target/checked/deps/gay-1)",
+            "test a ... ok",
+            "test d ... ignored",
+            "     Running tests/x.rs (target/checked/deps/x-3)",
+            "test c ... ok",
+        ]
+        .map(String::from);
+        let all = ["a", "b", "c", "d"].map(String::from);
+        assert_eq!(unfinished(&log, "/w/target/checked/deps/gay-1", &all), ["b", "c"]);
     }
 
     #[test]
