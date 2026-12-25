@@ -13,8 +13,12 @@ on a pull request and it waits its turn. The first in line is then:
    the `r+`. A comment says why.
 
 When `main` moves during the test, the test starts again on the new `main`. Closing the pull
-request takes it out. The app's page, `/`, shows the queue and the last 20 results to anyone who
-has the address.
+request takes it out.
+
+The app's page, `/`, shows the queue and the last 20 results: each pull request's title, how long
+its test has run, a link to its CI, and why one was dropped with a link to the log. It reloads
+itself twice a minute. It only shows, and anyone who has the address can read it, the titles of a
+private repository too.
 
 ## Commands
 
@@ -46,7 +50,8 @@ node tests/server/gaytekeeper.e2e.mjs                             # the whole qu
 
 GitHub's webhook brings the comments, and the commands write the queue. A cron run each minute does
 the rest, one step at a time, by looking at what is so on GitHub now, so a run that is cut short is
-picked up by the next. One run holds the queue at a time. An empty queue asks GitHub nothing.
+picked up by the next. One run holds the queue at a time. An empty queue asks GitHub nothing, and
+neither does a visit to the page: the runs keep what it shows.
 
 ## Reviews and CODEOWNERS
 
@@ -116,6 +121,14 @@ npx wrangler secret put GITHUB_APP_KEY < the-key.pem
 ```
 
 Until the secrets are there, the webhook answers 500 and the queue stays empty.
+
+A newer version goes up with the same `build`, into the same folder (your `wrangler.toml` there
+stays as it is), and `npx wrangler deploy`. The secrets and the queue stay, and new tables or
+columns are added at the first request.
+
+A copy you run on your own machine is a real one when it has a token and `GITHUB_REPO`: `gay-server`
+reads `GH_TOKEN` from the shell, and comments and merges with it. Leave one of them out to try the
+page.
 
 ### 4. Add the webhook
 
