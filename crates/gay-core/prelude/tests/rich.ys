@@ -92,6 +92,15 @@ rich-test-layout =: check(
   expect("escape close" rich-plain(rich-escape('x\]y[/b]')) 'x\]y[/b]')
   expect("a map works as spans" rich-test-lines(rich-text([{"text" "hi"} {"text" "!" "b" true}] {"size" 1})) ["hi!"]))
 
+# Effects that scale, turn and read the word.
+rich-test-turn-tags =: hash-map("tall" fn([g] assoc(g "scale" [2 1])) "lean" fn([g] assoc(g "rot" 0.5)))
+defn rich-test-turn(text opts):
+  get: rich-text(text merge({"size" 1 "tags" rich-test-turn-tags} opts)) "group"
+rich-test-turned =: mapv(\(select-keys(_1 ["origin" "scale" "rot"])) rich-test-turn("[tall]a[/tall][lean]b" {"x" 8}))
+defn rich-test-words(text):
+  tags =: hash-map("w" fn([g] assoc(g "char" str(g.word g.char))))
+  mapv \(get(_1 "text")): get(rich-text(str("[w]" text) hash-map("size" 1 "tags" tags)) "group")
+
 rich-test-draw =: check(
   expect("faux bold and italic" mapv(\(vector(get(_1 "bold") get(_1 "italic") get(_1 "font"))) get(rich-text("a [b]b[/b] [i]a[/i]" rich-test-tf) "group")) [[nil nil "rich-font"] [true nil "rich-font"] [nil true "rich-font"]])
   near("a bold font instead of faux bold" mapv(\(vector(get(_1 "text") get(_1 "bold") get(_1 "italic") get(_1 "font") get(_1 "x"))) get(rich-test-g2 "group")) [["a " nil nil "rich-font" 0] ["b" nil nil "rich-bold" 7.5] ["a" nil true "rich-font" 18]])
@@ -107,7 +116,13 @@ rich-test-draw =: check(
   expect("an icon and a key inside an effect still draw" count(get(rich-text("[wave]a[icon x][key jump][/wave]" {"size" 1 "binds" rich-test-binds "t" 0.3}) "group")) 4)
   expect("a huge or bad number in a tag falls back" count(get(rich-text("[shake rate=1e400 amp=nan]ab[/shake][shake rate=99999999999]c" rich-test-fx-t) "group")) 3)
   expect("rainbow colours each letter" count(distinct(map(\(get(_1 "color")) get(rich-text("[rainbow]abc" {"tags" {"rainbow" rich-rainbow}}) "group")))) 3)
-  expect("id" get(rich-text("a" {"id" "box"}) "id") "box"))
+  expect("id" get(rich-text("a" {"id" "box"}) "id") "box")
+  near("a scaled letter turns about its middle" rich-test-turned [{"origin" [12 4] "scale" [2 1] "rot" 0} {"origin" [20 4] "scale" 1 "rot" 0.5}])
+  expect("its outline is in its group" get-in(rich-test-turn("[tall]a" {"outline" [1 "red"]}) [0 "group" 0 "outline"]) [1 "red"])
+  expect("an icon and a key turn too" mapv(\(get(_1 "scale")) rich-test-turn("[tall][icon x][key jump]" {"binds" rich-test-binds})) [[2 1] [2 1] [2 1]])
+  expect("letters know their word" rich-test-words("ab c\nde") ["0a" "0b" "0 " "1c" "2d" "2e"])
+  expect("a style inside a word doesn't end it" rich-test-words("a[b]b[/b] c") ["0a" "0b" "0 " "1c"])
+  expect("a Chinese character is a word" rich-test-words("你好 a") ["0你" "1好" "1 " "2a"]))
 
 # Finding links: spans with a key rich text doesn't know.
 rich-test-links =: rich-layout([{"text" "a "} {"text" "ab" "link" "x"} {"text" " b"}] rich-test-tf)

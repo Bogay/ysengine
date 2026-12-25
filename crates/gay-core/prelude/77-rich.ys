@@ -495,31 +495,37 @@ defn rich-impl-place(line):
   r =: reduce(fn([acc u] vector(conj(acc.0 assoc(u "x" acc.1)) (acc.1 + get(u "w")))) vector([] 0) line)
   hash-map "units" r.0 "w": r.1
 
-# Number every unit ("n", its first character's index in the text, and
-# "len", 1), then join neighbouring letters from spans with the same keys
-# (so the same look, and the same "link" or other key of the game's) and no
-# effects into runs, one text command each. Returns the lines and, last,
-# the count.
+# Number every unit ("n", its first character's index in the text, "len", 1,
+# and "word", the number of its word), then join neighbouring letters from
+# spans with the same keys (so the same look, and the same "link" or other key
+# of the game's) and no effects into runs, one text command each. Returns the
+# lines and, last, the count.
 defn rich-impl-number(lines):
-  r =: reduce(rich-impl-number-line vector([] 0) lines)
+  r =: reduce(rich-impl-number-line vector([] 0 -1) lines)
   =>: vector(r.0 r.1)
 
 defn rich-impl-number-line(acc line):
-  r =: reduce(rich-impl-run-step vector([] acc.1) line.units)
-  =>: vector(conj(acc.0 assoc(line "units" r.0)) r.1)
+  r =: reduce(rich-impl-run-step vector([] acc.1 acc.2 nil) line.units)
+  =>: vector(conj(acc.0 assoc(line "units" r.0)) r.1 r.2)
 
 # A unit's span keys and style, without its letters and place.
 defn rich-impl-span-of(u):
-  dissoc: u "c" "w" "x" "n" "len"
+  dissoc: u "c" "w" "x" "n" "len" "word"
 
 defn rich-impl-run-step(acc u0):
-  us n =: acc
-  u =: assoc(u0 "n" n "len" 1)
+  us n k before =: acc
+  # A new word starts where a line could break, not at a space.
+  k2 =: if(rich-impl-space?(u0) k if((before && rich-impl-joins?(before u0)) k (k + 1)))
+  u =: assoc(u0 "n" n "len" 1 "word" max(0 k2))
   l =: peek(us)
   join =: l && get(u "c") && get(l "c") && empty?(get(u "fx")) && empty?(get(l "fx")) && (rich-impl-span-of(l) == rich-impl-span-of(u))
   if join:
-    then: vector(conj(pop(us) assoc(l "c" str(get(l "c") get(u "c")) "w" (get(l "w") + get(u "w")) "len" (get(l "len") + 1))) (n + 1))
-    else: vector(conj(us u) (n + 1))
+    then: vector(conj(pop(us) assoc(l "c" str(get(l "c") get(u "c")) "w" (get(l "w") + get(u "w")) "len" (get(l "len") + 1))) (n + 1) k2 u0)
+    else: vector(conj(us u) (n + 1) k2 u0)
+
+defn rich-impl-space?(u):
+  c =: get(u "c")
+  =>: (c == " ") || (c == "\n")
 
 defn rich-impl-line-pieces(l row y lh lx):
   keep _ l.units:
@@ -529,7 +535,7 @@ defn rich-impl-line-pieces(l row y lh lx):
 defn rich-impl-piece(u lx y lh row):
   c =: get(u "c")
   when-not (c == "\n"):
-    p =: dissoc(u "c" "f" "fb" "fi" "look" "len")
+    p =: dissoc(u "c" "f" "fb" "fi" "look" "len" "word")
     p1 =: if(c assoc(p "text" c) p)
     =>: assoc(p1 "x" (lx + get(u "x")) "y" y "h" lh "line" row)
 
@@ -610,7 +616,13 @@ defn rich-impl-apply-fx(u tags opts layout):
       # An icon or a key has no letter: it keeps no "c", or it would be
       # taken for text and dropped.
       when r:
-        if contains?(u "c"): assoc(r "c" get(r "char") "moved" true) r
+        r2 =: if(contains?(u "c") assoc(r "c" get(r "char")) r)
+        if (get(r2 "scale") || get(r2 "rot")): assoc(r2 "mid" rich-impl-middle(r2 layout)) r2
+
+# The middle of a letter as the eye sees it: of its width, and of a capital's
+# height in a TTF font.
+defn rich-impl-middle(u layout):
+  vector: (get(u "x") + (get(u "w") / 2.0)) (get(u "y") + if(layout.ttf (layout.base * 0.65) (layout.box / 2.0)))
 
 # A unit cut to the first limit characters of the text, or nil when it
 # starts past them.
@@ -630,7 +642,19 @@ defn rich-impl-text-cmd(r opts layout):
   c =: hash-map("text" get(r "c") "x" get(r "x") "y" get(r "y") "size" layout.size "color" or(get(r "color") get(opts "color" "white")))
   c1 =: if(get(r "f") assoc(c "font" get(r "f") "features" rich-impl-features(opts)) c)
   c2 =: if(get(r "fb") assoc(c1 "bold" true) c1)
-  if get(r "fi"): assoc(c2 "italic" true) c2
+  c3 =: if(get(r "fi") assoc(c2 "italic" true) c2)
+  =>: first(rich-impl-turned(r vector(c3)))
+
+# The commands of a unit that an effect gave a "scale" or a "rot", in one
+# group turned about the unit's middle; else the commands as they are.
+defn rich-impl-turned(u cmds):
+  if get(u "mid"):
+    then: vector(hash-map("group" cmds "origin" get(u "mid") "scale" or(get(u "scale") 1) "rot" or(get(u "rot") 0)))
+    else: cmds
+
+# Set keys on a text command, or on the ones in a turned letter's group.
+defn rich-impl-restyle(c kvs):
+  if get(c "group"): assoc(c "group" mapv(\(merge(_1 kvs)) get(c "group"))) merge(c kvs)
 
 # Icons and key caps: shape and sprite commands, and the key's label (a
 # glyph-like map, drawn with the text).
@@ -643,14 +667,15 @@ defn rich-impl-extra(u opts layout):
       spec =: get(get(opts "icons" {}) get(u "icon"))
       sp =: if(map?(spec) spec hash-map("sprite" or(spec get(u "icon"))))
       mid =: if(layout.ttf ((y + layout.base) - (layout.size * 0.35)) (y + (layout.box / 2)))
-      =>: vector(merge(sp hash-map("x" (x + (em * 0.05)) "y" (mid - (side / 2)) "w" side "h" side "fit" true)))
+      rich-impl-turned: u
+        vector(merge(sp hash-map("x" (x + (em * 0.05)) "y" (mid - (side / 2)) "w" side "h" side "fit" true)))
     else:
       pad =: em * 0.12
       col =: or(get(u "color") get(opts "color" "white"))
       w =: get(u "w") - (em * 0.2)
       lw =: max(1 (em / 12))
       cap =: hash-map("rect" vector((x + (em * 0.1)) (y - pad) w (layout.box + (pad * 2))) "color" col "fill" false "line" lw)
-      =>: vector(cap assoc(u "c" get(u "label") "x" (x + (em * 0.4)) "text" true))
+      =>: conj(rich-impl-turned(u vector(cap)) assoc(u "c" get(u "label") "x" (x + (em * 0.4)) "text" true))
 
 # Outline and shadow over several commands: every shadow first, then every
 # outline, then the text (rich-draw adds it), as one text command would.
@@ -658,6 +683,6 @@ defn rich-impl-layers(texts opts):
   o =: get(opts "outline")
   sh =: get(opts "shadow")
   ghost =: if(o vector(first(o) "transparent") nil)
-  shadows =: if(sh mapv(fn([c] assoc(c "color" "transparent" "shadow" sh "outline" ghost)) texts) vector())
-  outlines =: if(o mapv(fn([c] assoc(c "color" "transparent" "outline" o)) texts) vector())
+  shadows =: if(sh mapv(\(rich-impl-restyle(_1 hash-map("color" "transparent" "shadow" sh "outline" ghost))) texts) vector())
+  outlines =: if(o mapv(\(rich-impl-restyle(_1 hash-map("color" "transparent" "outline" o))) texts) vector())
   vec: concat(shadows outlines)

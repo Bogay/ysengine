@@ -204,8 +204,24 @@ rich-tags =: hash-map("hero" "[color=gold][b]Ana[/b][/color]" "npc" "[color=#8cf
 
 An effect gets one map per letter and returns it changed, or nil to hide the
 letter. The map holds `"char"` (the letter, a string), `"x"` and `"y"` (its top
-left on screen), `"color"`, `"n"` (its index in the text), `"t"` (opts' time)
-and `"args"` (the tag's arguments). Change `"x"`, `"y"`, `"color"` or `"char"`.
+left on screen), `"w"` (its width), `"color"`, `"n"` (its index in the text),
+`"word"` (the number of its word, from 0; a space has that of the word before),
+`"t"` (opts' time) and `"args"` (the tag's arguments). Change `"x"`, `"y"`,
+`"color"` or `"char"`, or give it a `"scale"` (a number or `[x y]`) or a `"rot"`
+(radians), which turn the letter with its outline and shadow about its own
+middle. An icon or a key takes them too.
+
+```yaml
+# [pop]...[/pop]: letters jump in one after the other, a little past their size.
+defn pop(g):
+  k =: (g.t - (g.n * 0.05)) / 0.5
+  when (k > 0):
+    =>: assoc(g "scale" ease("out-back" min(1 k)))
+```
+
+`g.word` in place of `g.n` brings the text in word by word; a Chinese or Japanese character is
+a word of its own, unless a line can't break beside it.
+
 Effects nest: `[wave][rainbow]...[/rainbow][/wave]` runs both. Keep effects
 pure (use `"t"` and `"n"`, not a clock or `roll`), so every player and every
 replay draws the same.
