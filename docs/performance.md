@@ -830,7 +830,8 @@ until the next release, and `reference-error` says what is missing. Its `instruc
 with the night before, when the games have not changed since.
 
 Each night adds one line of JSON to `nightly.jsonl` on the `metrics` branch, which shares no history
-with `main`:
+with `main`. The website's [Speed page](https://gay-engine-website.bogay.workers.dev/speed/)
+(`website/public/speed.js`) draws the last 90 nights. To read them in a terminal:
 
 ```bash
 git fetch origin metrics

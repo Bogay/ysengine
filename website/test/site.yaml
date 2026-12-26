@@ -85,6 +85,10 @@
   request: {path: /servers/}
   reply: {status: 200}
 
+- name: the page of the nightly numbers (public/speed.js draws them)
+  request: {path: /speed/}
+  reply: {status: 200}
+
 - name: the blog lists the posts in content/blog/
   request: {path: /blog/}
   reply: {status: 200}
