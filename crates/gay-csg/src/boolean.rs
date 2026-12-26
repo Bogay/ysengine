@@ -63,7 +63,15 @@ pub fn boolean(a: &Solid, b: &Solid, op: Op) -> Result<Vec<Solid>, String> {
     // A point of the solids that is still there comes back as it was, to the last bit.
     let was: HashMap<[u64; 3], V3> = b.points.iter().chain(&a.points).map(|p| (frame.key(frame.to(*p)), *p)).collect();
     let back = |p: V3| was.get(&frame.key(p)).copied().unwrap_or_else(|| frame.from(p));
-    Ok(solids.into_iter().map(|s| Solid { points: s.points.into_iter().map(back).collect(), faces: s.faces }).collect())
+    let whole = |s: &Solid| s.faces.iter().all(|f| tri::face(&s.points, &f.loops).is_ok());
+    let out = solids.into_iter().map(|s| {
+        // A face that touches itself can come to cross itself by the little its points move here.
+        // The places they were all put on have no such steps.
+        let exact = Solid { points: s.points.iter().map(|p| back(*p)).collect(), faces: s.faces.clone() };
+        let even = || Solid { points: s.points.iter().map(|p| frame.from(*p)).collect(), faces: s.faces };
+        Some(exact).filter(&whole).or_else(|| Some(even()).filter(&whole)).ok_or_else(|| NO_SOLID.to_string())
+    });
+    out.collect()
 }
 
 /// Axes along the solids, and the places along each where points are. A building that stands at
@@ -352,6 +360,21 @@ fn faces(m: &Mesh, groups: &[Group], size: f64) -> Result<Solid, String> {
         let group = groups.get(g).ok_or(NO_SOLID)?;
         let left = net[&g].iter().filter(|x| *x.1 > 0).flat_map(|(e, n)| (0..*n).map(move |_| *e));
         let loops = trace(left, &|i| group.plane.flat(m.points[i]))?;
+        // Two points in one place, each on its way to the spike's end or back: one point.
+        if let Some((one, other)) = loops.iter().find_map(|l| twins(&m.points, l, near)) {
+            let name = |i: usize| if i == other { one } else { i };
+            for (g, e) in &mut net {
+                if e.keys().any(|(a, b)| *a == other || *b == other) {
+                    let mut new: BTreeMap<(usize, usize), i32> = BTreeMap::new();
+                    e.iter().filter(|((a, b), _)| name(*a) != name(*b)).for_each(|((a, b), n)| *new.entry((name(*a), name(*b))).or_default() += n);
+                    *e = new;
+                    todo.push(*g);
+                }
+            }
+            todo.sort_unstable();
+            todo.dedup();
+            continue;
+        }
         let Some((long, stop)) = loops.iter().find_map(|l| fold(&m.points, l, near)) else {
             traced.insert(g, loops);
             continue;
@@ -409,6 +432,15 @@ fn weld(m: &Mesh, near: f64) -> Vec<usize> {
         }
     }
     (0..to.len()).map(|i| root(&mut to, i)).collect()
+}
+
+/// Where a loop turns back to the place it came from, by another point there: the two points.
+fn twins(points: &[V3], l: &[usize], near: f64) -> Option<(usize, usize)> {
+    (0..l.len()).find_map(|i| {
+        let (p, r) = (l[(i + l.len() - 1) % l.len()], l[(i + 1) % l.len()]);
+        let d = sub(points[p], points[r]);
+        (p != r && dot(d, d) <= near * near).then_some((p.min(r), p.max(r)))
+    })
 }
 
 /// Where a loop turns straight back on itself: the longer of the two edges there, and the end of

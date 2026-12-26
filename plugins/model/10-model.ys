@@ -213,7 +213,8 @@ defn model-data-problem(model):
                 (cond
                   (not (and (map? solid) (sequential? (get solid "points")) (sequential? (get solid "faces")))) (str at " needs points and faces, two lists")
                   (not (every? point? (get solid "points"))) (str at " has a point that is not [x y z]")
-                  :else (first (keep-indexed (fn [fi f] (model-impl-face-data (str at " face " fi) f (count (get solid "points")))) (get solid "faces"))))))]
+                  :else (or (first (keep-indexed (fn [fi f] (model-impl-face-data (str at " face " fi) f (count (get solid "points")))) (get solid "faces")))
+                            (when-let [why (model-impl-holes-problem solid)] (str at " " why))))))]
     (cond
       (not (and (map? model) (sequential? (get model "solids")))) "not a model, which needs solids, a list"
       (not (or (nil? (get model "materials")) (and (map? (get model "materials")) (every? (fn [m] (or (nil? m) (map? m))) (vals (get model "materials"))))))
@@ -466,8 +467,16 @@ defn model-pick-edge(model cam x y w h radius):
 defn model-face-points(face): vec(distinct(apply(concat model-impl-loops(face))))
 
 # The model with the points numbered ids of solid number si moved by delta ([x y z]).
+# Holes go along with a whole solid (40-model-holes.ys); of a part of one, those
+# near the faces that moved settle.
 defn model-move-points(model si ids delta):
-  =>: (reduce (fn [m k] (update-in m ["solids" si "points" k] (fn [p] (v3-add p delta)))) model ids)
+  =>: (let [solid (get-in model ["solids" si])
+            moved (update-in solid ["points"] (fn [pts] (reduce (fn [ps k] (update-in ps [k] (fn [p] (v3-add p delta)))) (vec pts) ids)))]
+    (assoc-in model ["solids" si]
+      (cond
+        (nil? (get solid "cuts")) moved
+        (== (count (distinct ids)) (count (get solid "points"))) (model-map-solid solid (fn [p] (v3-add p delta)))
+        :else (model-impl-holes-moved moved solid))))
 
 # The model without face number fi of solid number si (it is then open).
 defn model-remove-face(model si fi):
@@ -570,8 +579,10 @@ defn model-cut-face(model si fi p q):
             inside (and nrm (some (fn [t] (model-impl-in-tri3? pts t nrm mid)) (model-face-triangles solid2 face2))
                         (not (model-impl-cut-blocked? pts l nrm ka kb)))]
         (when (and gap (> gap 1) (< gap (dec n)) inside)
-          (update-in (assoc-in m ["solids" si "faces" fi] (assoc face2 "loop" (walk ia ib)))
-                     ["solids" si "faces"] conj (assoc face2 "loop" (walk ib ia)))))))
+          (update-in
+            (update-in (assoc-in m ["solids" si "faces" fi] (assoc face2 "loop" (walk ia ib)))
+                       ["solids" si "faces"] conj (assoc face2 "loop" (walk ib ia)))
+            ["solids" si] (fn [so] (model-impl-holes-same so solid)))))))
 
 # The loops that a list of open edges makes, at most one through each point.
 defn model-impl-open-loops(lone):
@@ -740,7 +751,7 @@ defn model-pocket(model si fi outline depth):
             so (if back
                  (assoc-in so ["faces" (back 0)] (holed (nth (get so "faces") (back 0)) rear))
                  (update-in so ["faces"] conj (model-impl-face rear mat)))]
-        (assoc-in model ["solids" si] so))))
+        (assoc-in model ["solids" si] (model-impl-holes-pocket so solid ring n deep (boolean back) mat)))))
 
 # Where three planes meet: each plane a unit normal and its distance from
 # the origin along it. nil when two of them are parallel.
@@ -955,7 +966,7 @@ defn model-join(model si sj):
             joined (when done (assoc done "faces" (mapv (fn [f] (dissoc f "of")) (get done "faces"))))
             wrong (fn [so] (count (model-check (assoc model "solids" [so]))))]
         (when (and joined (<= (wrong joined) (+ (wrong a) (wrong b))))
-          (assoc model "solids" (model-impl-without (assoc (vec solids) si joined) sj))))))
+          (assoc model "solids" (model-impl-without (assoc (vec solids) si (model-impl-holes-joined joined a b)) sj))))))
 
 # Two loops that share the edge a-b (one walks a b, the other b a) as one loop.
 defn model-impl-weld-loops(l1 l2 a b):
@@ -1046,7 +1057,7 @@ defn model-impl-tidy-solid(solid):
 # cutting and joining leave behind comes together again.
 defn model-tidy(model si):
   =>: (if (get-in model ["solids" si])
-        (update-in model ["solids" si] model-impl-tidy-solid)
+        (update-in model ["solids" si] (fn [so] (model-impl-holes-same (model-impl-tidy-solid so) so)))
         model)
 
 # ---- mending ----
@@ -1079,7 +1090,7 @@ defn model-impl-mend-solid(solid):
 # a point of a face with four corners or more leaves behind. A flat model
 # comes back as it is.
 defn model-mend(model):
-  =>: (assoc model "solids" (mapv model-impl-mend-solid (get model "solids")))
+  =>: (assoc model "solids" (mapv (fn [so] (model-impl-holes-same (model-impl-mend-solid so) so)) (get model "solids")))
 
 # ---- drawing shapes ----
 # A plane to draw on is {"origin" [x y z] "u" [..] "v" [..] "n" [..]}: a point

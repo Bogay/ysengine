@@ -263,3 +263,40 @@ fn solids_that_cross_themselves_do_not_panic() {
 fn runs(n: u64) -> u64 {
     n * std::env::var("CSG_RUNS").ok().and_then(|x| x.parse().ok()).unwrap_or(1)
 }
+
+/// The solids of a file: a line `p x y z` for each point, a line `f look outline / hole ...` for
+/// each face, and `end` after each solid.
+fn solids(text: &str) -> Vec<Solid> {
+    let mut out = vec![Solid::default()];
+    for line in text.lines() {
+        let last = out.len() - 1;
+        let s = &mut out[last];
+        match line.split_once(' ') {
+            Some(("p", at)) => {
+                let xs: Vec<f64> = at.split(' ').map(|x| x.parse().unwrap()).collect();
+                s.points.push([xs[0], xs[1], xs[2]]);
+            }
+            Some((_, face)) => {
+                let (look, loops) = face.split_once(' ').unwrap();
+                let loops = loops.split(" / ").map(|l| l.split(' ').map(|i| i.parse().unwrap()).collect()).collect();
+                s.faces.push(Face { loops, look: look.parse().unwrap() });
+            }
+            None => out.push(Solid::default()),
+        }
+    }
+    out
+}
+
+/// Two holes of a turned wall meet in a corner, which has a point for each. With one filled
+/// again, the other's outline ran out to the filled one's corner and back.
+#[test]
+fn a_hole_filled_beside_one_that_touches_it() {
+    let s = solids(include_str!("../testdata/touching-holes.txt"));
+    let got = boolean(&s[0], &s[1], Op::Union).unwrap();
+    assert_eq!(got.len(), 1);
+    assert!((volume(&got[0]) - volume(&s[0]) - volume(&s[1])).abs() < 1e-5);
+    for f in &got[0].faces {
+        assert!(tri::face(&got[0].points, &f.loops).is_ok(), "{f:?}");
+        assert!(f.loops.iter().all(|l| twins(&got[0].points, l, 1e-5).is_none()), "{f:?}");
+    }
+}

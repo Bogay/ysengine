@@ -49,7 +49,7 @@ defn model-boolean(model si sj op):
     get(made "error"): made
     idle: hash-map("error" idle)
     else:
-      new =: mapv(\(merge(a _)) parts)
+      new =: model-impl-holes-after(mapv(\(merge(a _)) parts) a b op)
       left =: model-impl-without(assoc(solids si first(new)) sj)
       at =: if((sj < si) (si - 1) si)
       more =: range(count(left) (count(left) + count(rest(new))))
