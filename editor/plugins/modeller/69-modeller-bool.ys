@@ -51,10 +51,23 @@ defn mt-bool-with(st sj):
     some(\(_ == sj) group): assoc(st "msg" "that is the picked one, click another")
     else:
       done =: mt-bool-solids(get(st "model") main others op)
-      n =: count(get(done "solids"))
       =>: if(get(done "error")
             merge(dissoc(st "bool") hash-map("msg" get(done "error")))
-            merge(mt-carry(dissoc(st "bool") get(done "model") get(done "sources")) hash-map("sel" hash-map("solid" first(get(done "solids")) "face" 0) "msg" if((n == 1) "done - one solid" str("done - " n " solids")))))
+            merge(mt-carry(dissoc(st "bool") get(done "model") get(done "sources")) hash-map("sel" hash-map("solid" first(get(done "solids")) "face" 0) "msg" mt-bool-said(get(st "model") main others op done))))
+
+# What the panel says after an operation: how many solids came of it, and
+# whether holes that could be moved before no longer can.
+defn mt-bool-said(model main others op done):
+  n =: count(get(done "solids"))
+  solids =: get(model "solids")
+  had =: mt-hole-count(mapv(\(nth(solids _)) if((op == "union") cons(main others) vector(main))))
+  has =: mt-hole-count(mapv(\(get-in(done ["model" "solids" _])) get(done "solids")))
+  cond:
+    mt-hole-settled((had - has)): mt-hole-settled((had - has))
+    (n > 1): str("done - " n " solids")
+    (op == "subtract"): "done - Hole moves the cut"
+    else: "done - one solid"
+
 
 # ---- several at once ----
 

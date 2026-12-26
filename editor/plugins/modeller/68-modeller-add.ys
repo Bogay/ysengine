@@ -43,11 +43,11 @@ defn mt-add-model(st data at):
   model =: get(st "model")
   by =: at || mt-add-beside(model data)
   added =: mt-add-materials(model data)
-  solids =: mapv(\(assoc(_ "points" mapv(partial(v3-add by) get(_ "points")))) get(added "solids"))
+  solids =: mapv(\(model-map-solid(_ partial(v3-add by))) get(added "solids"))
   n =: count(get(model "solids"))
   new =: merge(model hash-map("materials" merge(get(added "materials" {}) get(model "materials" {})) "solids" into(vec(get(model "solids")) solids)))
   st =: mt-add-look(dissoc(mt-edit(st new nil) "draw" "cut" "hover"))
-  =>: merge(st hash-map("mode" "face" "whole" true "sel" mt-group-sel(n count(solids) 0)))
+  =>: merge(st hash-map("mode" "face" "whole" true "hole" false "sel" mt-group-sel(n count(solids) 0)))
 
 # The file asked for with "adding" was read, or could not be.
 defn mt-added(st in):

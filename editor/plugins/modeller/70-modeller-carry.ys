@@ -27,8 +27,11 @@ defn mt-carry(st new sources):
   from =: get(st "model")
   edited =: mt-edit(st new nil)
   =>: if(model-paint?(from)
-        mt-solid-step(st mt-carry-strokes(mt-carry-saved(edited from new sources) from new sources))
+        mt-solid-step(st mt-carry-paint(edited from new sources))
         edited)
+
+# The paint alone, from the model `from` to `new`.
+defn mt-carry-paint(st from new sources): mt-carry-strokes(mt-carry-saved(st from new sources) from new sources)
 
 # Is solid n of the new model an old one as it was?
 defn mt-carry-old?(from new sources n):

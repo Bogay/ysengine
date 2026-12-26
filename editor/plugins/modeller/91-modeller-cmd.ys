@@ -28,6 +28,8 @@
 #   {cmd: model-shell, solid: 0, thickness: 0.25}
 #   {cmd: model-join, solid: 1, with: 0}                  # two solids that touch face to face, as one
 #   {cmd: model-boolean, solid: 0, with: 1, op: subtract}  # or union, intersect: two solids that go through each other
+#   {cmd: model-hole, do: list}                           # the holes that can still be moved
+#   {cmd: model-hole, solid: 0, hole: 1, do: move, by: [0.5, 0, 0]}   # into the wall is deeper; or copy, delete
 #   {cmd: model-tidy, solid: 0}                           # faces in one plane made one; every solid without solid
 #   {cmd: model-material, name: brick, texture: bricks, size: 2}   # add or change one; remove: true takes it away
 #   {cmd: model-material, name: rust, color: '#d9772f'}            # a colour of its own, with or without an image
@@ -448,6 +450,41 @@ defn mt-stamp-cmd-wait(s st c e):
   r =: ed-cmd-wait(vector(mt-set(s st) vector(fs-read(str("mt-atlas/" sheet) str("assets/" sheet ".atlas.json") "json"))) c str("mt-atlas/" sheet) hash-map("sheet" sheet "region" region))
   =>: vector(update-in(r.0 ["cmd-wait"] merge hash-map("has" vector("regions" region) "hasnt" str("no region " region " in sheet " sheet))) r.1)
 
+# The holes that can still be moved, or what Hole does to one of them: a move
+# (into the wall is deeper), a second one, or the wall closed again.
+defn mt-cmd-hole(s c):
+  s =: mt-cmd-tool(s)
+  st =: mt-state(s)
+  model =: get(st "model")
+  op =: get(c "do" "list")
+  by =: get(c "by")
+  si =: get(c "solid" 0)
+  hi =: get(c "hole" 0)
+  solid =: when(integer?(si) get-in(model ["solids" si]))
+  hole =: when((solid && integer?(hi)) get(model-holes(solid) hi))
+  picked =: when(hole assoc(st "sel" hash-map("solid" si "hole" hi "n" model-hole-normal(solid hole))))
+  list =: \(hash-map("holes" mt-cmd-holes(get(mt-state(_) "model"))))
+  cond:
+    (op == "list"): mt-cmd-reply(s c list(s))
+    not(contains?(set(["move" "copy" "delete"]) op)): ed-cmd-fail(s c "model-hole needs do, one of list, move, copy, delete")
+    nil?(solid): ed-cmd-fail(s c str("no solid " si " (the model has " count(get(model "solids")) ")"))
+    nil?(hole): ed-cmd-fail(s c str("solid " si " has no hole " hi " that can be moved (it has " count(model-holes(solid)) ")"))
+    not(mt-cmd-xyz?(by) || (nil?(by) && (op != "move"))): ed-cmd-fail(s c "by is [x y z], how far the hole goes")
+    else:
+      done =:
+        cond:
+          (op == "move"): mt-hole-moved(model get(picked "sel") vec(by))
+          (op == "delete"): model-remove-hole(model si hi)
+          by: model-copy-hole(model si hi vec(by))
+          else: mt-hole-beside(picked)
+      =>: if(get(done "error")
+            ed-cmd-fail(s c get(done "error"))
+            (let [s2 (mt-set s (mt-hole-put picked done))] (mt-cmd-reply s2 c (list s2))))
+
+defn mt-cmd-holes(model):
+  hole =: fn([si solid] map-indexed(fn([hi h] (let [box (mt-hole-box (mapcat (fn [p] (get p "points")) (get h "plug")))] (hash-map "solid" si "hole" hi "from" (first box) "to" (second box) "faces" (model-hole-normal solid h)))) model-holes(solid)))
+  =>: vec(apply(concat map-indexed(hole get(model "solids"))))
+
 # What `gay mcp --edit` tells agents of them.
 MT-SOLID =:: {type: int, min: 0, optional: true, default: 0, doc: 'The solid, counted from 0.'}
 MT-AB =:: {type: list, items: number, min: 2, max: 2, optional: true, doc: 'A point [a b] on the plane drawn on: [x z] on the ground.'}
@@ -506,6 +543,9 @@ MT-ABOUT =::
   boolean:
     about: Put two closed solids together where they go through each other. `union` makes them one, `subtract` takes `with` away from `solid`, `intersect` keeps what both have. Both go and the result takes the place of `solid`; more parts are added at the end, and the reply's `solids` are the numbers of all. The inside of a cut has the materials of `with`. Fails, and changes nothing, when they don't touch or nothing would be left.
     params:: hash-map("solid" MT-SOLID "with" {"type" "int" "min" 0 "doc" "The second solid, the one taken away."} "op" {"type" "string" "doc" "union, subtract or intersect."})
+  hole:
+    about: The holes cut with model-boolean's subtract or model-pocket, which can still be moved. `list` replies them as `holes`, each with its `solid` and `hole` numbers, the box `from` `to` of what it cut out and `faces`, the way it looks out. `move` slides one along its wall by `by`; the part of `by` into the wall makes it deeper. `copy` cuts a second one, beside it without `by`. `delete` closes the wall. An edit near a hole can settle it - it stays, and is no longer listed. Fails, and changes nothing, when the hole would leave the solid or cut it in two.
+    params:: hash-map("do" {"type" "string" "optional" true "default" "list" "doc" "list, move, copy or delete."} "solid" MT-SOLID "hole" {"type" "int" "min" 0 "optional" true "default" 0 "doc" "The solid's hole, counted from 0."} "by" {"type" "list" "items" "number" "min" 3 "max" 3 "optional" true "doc" "[x y z], how far it goes."})
   tidy:
     about: Make faces that lie in one plane, share an edge and look the same one face, and drop needless points, as Tidy does, in a solid or in every solid. Faces and points are renumbered.
     params:: hash-map("solid" {"type" "int" "min" 0 "optional" true})
@@ -526,4 +566,4 @@ MT-ABOUT =::
     params:: hash-map()
 
 defn ed-modeller-cmds():
-  =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-turn" vector(mt-cmd-turn nil MT-ABOUT.turn) "model-copy" vector(mt-cmd-copy nil MT-ABOUT.copy) "model-scale" vector(mt-cmd-scale nil MT-ABOUT.scale) "model-remove" vector(mt-cmd-remove nil MT-ABOUT.remove) "model-add" vector(mt-cmd-add nil MT-ABOUT.add) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-cut" vector(mt-cmd-cut nil MT-ABOUT.cut) "model-fill" vector(mt-cmd-fill nil MT-ABOUT.fill) "model-pocket" vector(mt-cmd-pocket nil MT-ABOUT.pocket) "model-shell" vector(mt-cmd-shell nil MT-ABOUT.shell) "model-join" vector(mt-cmd-join nil MT-ABOUT.join) "model-boolean" vector(mt-cmd-boolean nil MT-ABOUT.boolean) "model-tidy" vector(mt-cmd-tidy nil MT-ABOUT.tidy) "model-material" vector(mt-cmd-material nil MT-ABOUT.material) "model-assign" vector(mt-cmd-assign nil MT-ABOUT.assign) "model-paint" vector(mt-cmd-paint nil MT-ABOUT.paint) "model-stamp" vector(mt-cmd-stamp nil MT-ABOUT.stamp) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))
+  =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-turn" vector(mt-cmd-turn nil MT-ABOUT.turn) "model-copy" vector(mt-cmd-copy nil MT-ABOUT.copy) "model-scale" vector(mt-cmd-scale nil MT-ABOUT.scale) "model-remove" vector(mt-cmd-remove nil MT-ABOUT.remove) "model-add" vector(mt-cmd-add nil MT-ABOUT.add) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-cut" vector(mt-cmd-cut nil MT-ABOUT.cut) "model-fill" vector(mt-cmd-fill nil MT-ABOUT.fill) "model-pocket" vector(mt-cmd-pocket nil MT-ABOUT.pocket) "model-shell" vector(mt-cmd-shell nil MT-ABOUT.shell) "model-join" vector(mt-cmd-join nil MT-ABOUT.join) "model-boolean" vector(mt-cmd-boolean nil MT-ABOUT.boolean) "model-hole" vector(mt-cmd-hole nil MT-ABOUT.hole) "model-tidy" vector(mt-cmd-tidy nil MT-ABOUT.tidy) "model-material" vector(mt-cmd-material nil MT-ABOUT.material) "model-assign" vector(mt-cmd-assign nil MT-ABOUT.assign) "model-paint" vector(mt-cmd-paint nil MT-ABOUT.paint) "model-stamp" vector(mt-cmd-stamp nil MT-ABOUT.stamp) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))

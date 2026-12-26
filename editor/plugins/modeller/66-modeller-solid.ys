@@ -140,7 +140,7 @@ defn mt-solid-turn(st si axis degrees about=nil):
   angle =: (degrees * clojure::math/PI) / 180.0
   fp =: \(mt-turned-about(_ mid axis angle))
   fd =: \(mt-turned(_ axis angle))
-  turned =: assoc-in(model ["solids" si "points"] mapv(fp get(solid "points")))
+  turned =: assoc-in(model ["solids" si] model-map-solid(solid fp))
   =>: mt-solid-step(st mt-solid-strokes(mt-solid-saved(mt-edit(st turned nil) model nil si) si fp fd))
 
 # A copy of solid si, moved by `by` (beside it along x without it), picked.
@@ -148,7 +148,7 @@ defn mt-solid-copy(st si by=nil):
   model =: get(st "model")
   solid =: get-in(model ["solids" si])
   by =: by || vector(((mt-solid-hi(solid 0) - mt-solid-lo(solid 0)) + MT-STEP) 0 0)
-  copy =: assoc(solid "points" mapv(\(v3-add(_ by)) get(solid "points")))
+  copy =: model-map-solid(solid \(v3-add(_ by)))
   n =: count(get(model "solids"))
   =>: assoc(mt-edit(st update-in(model ["solids"] conj copy) nil) "sel" hash-map("solid" n "face" get-in(st ["sel" "face"] 0)))
 
@@ -199,22 +199,24 @@ defn mt-scale(st factor about=nil):
   cond:
     (nil?(pp) || some?(get-in(st ["sel" "point"]))): assoc(st "msg" "pick a face to scale it, or a solid with Whole on")
     mt-whole?(st): mt-solids-each(st mt-group(st) \(mt-solid-scale(_1 _2 f)))
-    else: mt-edit(st model-mend(reduce(\(update-in(_1 ["solids" pp.0 "points" _2] f)) model pp.1)) nil)
+    else: mt-edit(st model-mend(model-keep-holes(reduce(\(update-in(_1 ["solids" pp.0 "points" _2] f)) model pp.1) model)) nil)
 
 # Solid si with every point through f, and its unsaved paint.
 defn mt-solid-scale(st si f):
   model =: get(st "model")
-  done =: mt-edit(st model-mend(update-in(model ["solids" si "points"] \(mapv(f _)))) nil)
+  done =: mt-edit(st model-mend(update-in(model ["solids" si] \(model-map-solid(_ f)))) nil)
   =>: mt-solid-step(st mt-solid-strokes(mt-solid-saved(done model nil si) si f identity))
 
 # ---- the panel ----
 
-# The row: Whole, Turn, Copy. Returns ui.
+# The row: Whole, Hole (71-modeller-hole.ys), Turn, Copy. Returns ui.
 defn mt-solid-row(ui st x y quarter):
   off =: not(mt-whole?(st))
-  ui =: ui-button(ui "mt-whole" vector(x y quarter 28) if(get(st "whole") "[Whole]" "Whole"))
-  ui =: ui-button(ui "mt-turn" vector((x + quarter + 8) y quarter 28) "Turn" hash-map("disabled" off))
-  =>: ui-button(ui "mt-copy" vector((x + ((quarter + 8) * 2)) y quarter 28) "Copy" hash-map("disabled" off))
+  at =: \(vector((x + ((quarter + 8) * _)) y quarter 28))
+  ui =: ui-button(ui "mt-whole" at(0) if(get(st "whole") "[Whole]" "Whole"))
+  ui =: ui-button(ui "mt-hole" at(1) if(get(st "hole") "[Hole]" "Hole"))
+  ui =: ui-button(ui "mt-turn" at(2) "Turn" hash-map("disabled" off))
+  =>: ui-button(ui "mt-copy" at(3) "Copy" hash-map("disabled" (off && not(mt-hole?(st)))))
 
 # The row under it: Scale and the factor it scales by. Returns ui.
 defn mt-scale-row(ui st x y quarter):
@@ -226,10 +228,12 @@ defn mt-scale-row(ui st x y quarter):
 defn mt-solid-edits(st ui):
   cond:
     ui-changed?(ui "mt-scale-by"): assoc(st "scale-by" ui-value(ui "mt-scale-by" 0.5))
-    ui-clicked?(ui "mt-scale"): mt-scale(st get(st "scale-by" 0.5))
-    ui-clicked?(ui "mt-whole"): merge(st hash-map("whole" not(get(st "whole")) "msg" if(get(st "whole") nil "a pick now stands for its whole solid - drag it, turn it, copy it")))
+    ui-clicked?(ui "mt-scale"): mt-hole-edit(st \(mt-scale(_ get(st "scale-by" 0.5))))
+    ui-clicked?(ui "mt-hole"): mt-hole-turn(st)
+    ui-clicked?(ui "mt-whole"): merge(st hash-map("whole" not(get(st "whole")) "hole" false "sel" when-not(mt-hole?(st) get(st "sel")) "msg" if(get(st "whole") nil "a pick now stands for its whole solid - drag it, turn it, copy it")))
     (mt-whole?(st) && ui-clicked?(ui "mt-turn")): mt-group-turn(st)
     (mt-whole?(st) && ui-clicked?(ui "mt-copy")): mt-group-copy(st)
+    (mt-hole?(st) && ui-clicked?(ui "mt-copy")): mt-hole-copy(st)
     else: nil
 
 # Every face of the picked solids outlined.

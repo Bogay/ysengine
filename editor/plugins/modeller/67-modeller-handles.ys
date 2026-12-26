@@ -56,7 +56,7 @@ defn mt-turn-pick(st axis degrees at):
   cond:
     nil?(pp): st
     mt-whole?(st): mt-solids-each(st mt-group(st) \(mt-solid-turn(_1 _2 axis degrees at)))
-    else: mt-edit(st model-mend(reduce(\(update-in(_1 ["solids" pp.0 "points" _2] fn([p] mt-turned-about(p at axis angle)))) model pp.1)) nil)
+    else: mt-edit(st model-mend(model-keep-holes(reduce(\(update-in(_1 ["solids" pp.0 "points" _2] fn([p] mt-turned-about(p at axis angle)))) model pp.1) model)) nil)
 
 # How far the pick reaches from `at` along axis.
 defn mt-gizmo-reach(st at axis):
