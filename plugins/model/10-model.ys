@@ -121,9 +121,17 @@ defn model-impl-on?(a b p):
 # A face's triangles as point numbers of its solid: [[a b c] ...]. The csg
 # plugin cuts it (docs/csg.md). A face it can't cut, whose outline crosses
 # itself while a point is dragged, say, gets a fan round its outline, so it
-# still shows.
+# still shows. csg-triangles reads every point it gets, so it gets only the
+# face's own, numbered anew.
 defn model-face-triangles(solid face):
-  =>: (or (first (csg-triangles (hash-map "points" (get solid "points") "faces" [face])))
+  =>: (or (let [ids (vec (distinct (apply concat (model-impl-loops face))))
+                own (zipmap ids (range))
+                ring (fn [l] (mapv own l))
+                pts (get solid "points")
+                tris (first (csg-triangles
+                              (hash-map "points" (mapv (fn [i] (nth pts i)) ids)
+                                        "faces" [(hash-map "loop" (ring (get face "loop")) "holes" (mapv ring (get face "holes" [])))])))]
+            (when tris (mapv (fn [t] (mapv ids t)) tris)))
           (if (model-face-normal solid face)
             (let [l (get face "loop")]
               (mapv (fn [i] [(nth l 0) (nth l i) (nth l (inc i))]) (range 1 (dec (count l)))))
