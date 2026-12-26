@@ -116,6 +116,37 @@ whole value is read as YAML, so use `hash-map()` there.
 See `examples/games/snake/tests/` and `examples/games/pong/tests/` for examples. `cargo test`
 runs them too.
 
+## How much work a frame is: `expect-steps`
+
+A game can get slow a little at a time, and a test that measures milliseconds passes on one machine
+and fails on the next. `test-steps` counts work in place of time: a step is a call of a function
+written in YS or a round of a loop, and the count is the same on every machine. A budget for a
+frame then fails when a change makes it much more work:
+
+```yaml
+!ys-0
+s =: test-idle(test-init(1) 60)
+
+=>: check(
+  expect-steps("an idle frame" \(test-frame(s {})) 4000)
+  expect-steps("a frame of walking" \(test-frame(s {"keys" ["right"]})) 6000))
+```
+
+| Function | What it does |
+|---|---|
+| `test-steps(f)` | Calls `f()`, works out everything lazy in what it returns, and gives the number of steps. |
+| `test-frame(state opts)` | One frame: `[new-state draw-commands]`, from an update and a `view`. |
+| `expect-steps(label f most)` | Passes when `f()` takes at most `most` steps. A failure says how many it took. |
+
+To set a budget, start with 0, read the number in the failure, and leave about a quarter of room so
+that small changes pass. When a budget fails, `gay shot <dir> --profile --out out/x.png` lists the
+calls of each function, which shows where the new steps are.
+
+A function of the engine counts nothing for the data it goes through (`sort` of a thousand items),
+only for the YS functions it calls (`mapv` calls yours once for each item), so a budget doesn't
+replace [`gay bench`](performance.md#regression-check).
+`editor/tests/steps.ys` has a budget for each tool of the scene editor.
+
 ## Physics
 
 A game's physics world runs in its tests the way it runs in `shot` and `run` (see

@@ -12,7 +12,7 @@
 2464 crates/gay-ys-front/src/yaml.rs  # the YAML scanner and parser: one state machine
 1742 crates/gay-ys-host/src/code.rs
 3515 crates/gay-ys/src/core.rs
-2123 crates/gay-ys/src/eval.rs
+1979 crates/gay-ys/src/eval.rs
 1728 crates/gay/src/host.rs
 1956 crates/gay/src/network/net.rs
 3673 web/engine.js

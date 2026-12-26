@@ -25,6 +25,7 @@ pub mod census;
 mod chars;
 pub mod debug;
 pub mod eval;
+pub mod limits;
 pub mod macros;
 pub mod map;
 pub mod mem;

@@ -41,6 +41,12 @@ fn test_picks(a: &[gay_ys_host::gay_ys::value::Value]) -> gay_ys_host::gay_ys::e
     Ok(from_json(&answer))
 }
 
+/// `engine-test-steps(value)` (`test-steps` in src/test-game.ys): the steps counted so far, once
+/// everything lazy in VALUE is worked out, as the engine works out a view to draw it.
+fn test_steps(a: &[gay_ys_host::gay_ys::value::Value]) -> gay_ys_host::gay_ys::eval::R<gay_ys_host::gay_ys::value::Value> {
+    gay_ys_host::gay_ys::value::to_json(&a[0]);
+    Ok(gay_ys_host::gay_ys::value::Value::Int(gay_ys_host::gay_ys::eval::steps() as i64))
+}
 
 /// The outcome of one test file: the failure messages (empty when it passed).
 pub struct FileResult {
@@ -105,6 +111,7 @@ pub fn run_file_counting(dir: &Path, file: &Path, limit: f64, called: Option<&mu
     }
     TESTING.with(|t| *t.borrow_mut() = Some((dir.to_path_buf(), (game.config.width, game.config.height))));
     game.define_native("clojure.core/engine-test-picks", test_picks, 2);
+    game.define_native("clojure.core/engine-test-steps", test_steps, 1);
     // The game's physics world (#353): src/testphys.rs.
     crate::testphys::reset();
     game.define_native("clojure.core/engine-test-physics-start", crate::testphys::start, 2);
@@ -322,6 +329,25 @@ mod tests {
         failures.sort();
         assert!(ran >= 14, "only {ran} test files ran");
         assert!(failures.is_empty(), "game test failures:\n{}", failures.join("\n"));
+    }
+
+    /// `test-steps` counts the same work the same way each time, with what is lazy in it, and
+    /// `expect-steps` fails over its budget.
+    #[test]
+    fn steps_are_counted_and_held_to_a_budget() {
+        let dir = std::env::temp_dir().join(format!("gay-steps-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("tests")).unwrap();
+        std::fs::write(dir.join("main.ys"), "!ys-0\ndefn init(env): hash-map('n' 0)\ndefn update(s in): s\ndefn view(s): map(\\(hash-map('text' str(_) 'x' _ 'y' 0)) range(s.n))\n").unwrap();
+        let file = dir.join("tests/a.ys");
+        std::fs::write(
+            &file,
+            "!ys-0\nframe =: \\(test-steps(fn([] test-frame(hash-map('n' _) {}))))\nfew =: frame(10)\nmany =: frame(200000)\n=>: check(\n  expect('the same again' frame(10) few)\n  expect('each call counts, lazy or not' ((many - few) >= 199990) true)\n  expect-steps('under' \\(inc(1)) 5)\n  expect-steps('over' \\(mapv(\\(_ + 1) range(100))) 5))\n",
+        )
+        .unwrap();
+        let r = run_file(&dir, &file).unwrap();
+        assert_eq!(r.failures.len(), 1, "{:?}", r.failures);
+        assert!(r.failures[0].starts_with("over -- took ") && r.failures[0].ends_with(" steps, want at most 5"), "{:?}", r.failures);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A failing check and a YS error are both reported, with the error's
