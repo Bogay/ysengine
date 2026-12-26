@@ -239,6 +239,16 @@ fn record(file: &str, args: &[String], log: &[(Value, Result<Value, String>)], c
     Ok(())
 }
 
+/// Which run of a script this thread works for. What a script leaves open is
+/// kept in tables of the whole process, and tests run scripts side by side:
+/// the end of one run stops only what that run started.
+#[derive(Clone, Copy, PartialEq)]
+struct RunId(u64);
+
+thread_local! {
+    static RUN: std::cell::Cell<RunId> = const { std::cell::Cell::new(RunId(0)) };
+}
+
 /// The most asks of one `ask-all` done at the same time.
 const ASKS_AT_ONCE: usize = 32;
 
@@ -247,7 +257,9 @@ fn perform_all(effects: &Value, more: &More) -> Result<Value, String> {
     // A bounded number at once: a folder's files, each with a file and a
     // connection open, would run into the system's limit.
     let next = std::sync::atomic::AtomicUsize::new(0);
+    let run = RUN.get();
     let worker = || {
+        RUN.set(run);
         let mut done = Vec::new();
         loop {
             let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
@@ -296,7 +308,7 @@ fn perform(effect: &Value, more: &More) -> Result<Value, String> {
         "proc" => proc(body)?,
         "conn" => conn::perform(body)?,
         "at-exit" => {
-            AT_EXIT.lock().map_err(|e| e.to_string())?.push(body.clone());
+            AT_EXIT.lock().map_err(|e| e.to_string())?.push((RUN.get(), body.clone()));
             Value::Null
         }
         "sleep" => match body.as_f64().filter(|n| *n >= 0.0 && n.is_finite()) {
@@ -543,7 +555,7 @@ fn file(body: &Value) -> Result<Value, String> {
 
 /// The programs `spawn` started, by id, until they are waited for or
 /// stopped; [`stop_spawned`] stops the rest when the script ends.
-static SPAWNED: std::sync::Mutex<BTreeMap<u64, std::process::Child>> = std::sync::Mutex::new(BTreeMap::new());
+static SPAWNED: std::sync::Mutex<BTreeMap<u64, (RunId, std::process::Child)>> = std::sync::Mutex::new(BTreeMap::new());
 static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
 
 /// A program to start, from a run or spawn ask: argv, cwd and env.
@@ -643,7 +655,7 @@ fn spawn(body: &Value) -> Result<Value, String> {
     }
     let id = NEXT_ID.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let pid = child.id();
-    SPAWNED.lock().map_err(|e| e.to_string())?.insert(id, child);
+    SPAWNED.lock().map_err(|e| e.to_string())?.insert(id, (RUN.get(), child));
     Ok(json!({"id": id, "pid": pid}))
 }
 
@@ -652,7 +664,7 @@ fn proc(body: &Value) -> Result<Value, String> {
     let op = body.get("op").and_then(Value::as_str).unwrap_or("");
     let id = body.get("id").and_then(Value::as_u64).ok_or_else(|| format!("{op}: wants what spawn answered, not {}", body.get("id").unwrap_or(&Value::Null)))?;
     let child = SPAWNED.lock().map_err(|e| e.to_string())?.remove(&id);
-    let Some(mut child) = child else { return Err(format!("{op}: no program {id} (it was waited for already, or never spawned)")) };
+    let Some((_, mut child)) = child else { return Err(format!("{op}: no program {id} (it was waited for already, or never spawned)")) };
     match op {
         "wait" => Ok(status_of(child.wait().map_err(|e| format!("wait-for: {e}"))?)),
         "kill" => {
@@ -664,11 +676,13 @@ fn proc(body: &Value) -> Result<Value, String> {
     }
 }
 
-/// Stop the programs still running when the script ends, and hang up its connections.
+/// Stop this run's programs still running when the script ends, and hang up its connections.
 fn stop_spawned() {
     conn::close_all();
     if let Ok(mut m) = SPAWNED.lock() {
-        for (_, mut c) in std::mem::take(&mut *m) {
+        let (own, others): (BTreeMap<_, _>, _) = std::mem::take(&mut *m).into_iter().partition(|(_, (run, _))| *run == RUN.get());
+        *m = others;
+        for (_, (_, mut c)) in own {
             let _ = c.kill();
             let _ = c.wait();
         }
@@ -676,14 +690,14 @@ fn stop_spawned() {
 }
 
 /// The asks a script left for its end (`at-exit`), oldest first.
-static AT_EXIT: std::sync::Mutex<Vec<Value>> = std::sync::Mutex::new(Vec::new());
+static AT_EXIT: std::sync::Mutex<Vec<(RunId, Value)>> = std::sync::Mutex::new(Vec::new());
 
 /// Do the asks the script left for its end, the last one first, whatever
 /// they answer: a WebDriver session is deleted this way, so a script that
 /// stops on an error leaves no browser behind.
 fn at_exit(more: &More) {
-    let asks = AT_EXIT.lock().map(|mut a| std::mem::take(&mut *a)).unwrap_or_default();
-    for ask in asks.iter().rev() {
+    let asks = AT_EXIT.lock().map(|mut a| a.extract_if(.., |(run, _)| *run == RUN.get()).collect::<Vec<_>>()).unwrap_or_default();
+    for (_, ask) in asks.iter().rev() {
         let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| perform(ask, more)));
     }
 }
@@ -788,9 +802,12 @@ pub(crate) fn run_embedded(name: &str, src: &str, args: &[String]) -> anyhow::Re
 pub fn run_builtin(name: &str, src: &str, args: &[String], env: &BTreeMap<String, String>, more: &More) -> anyhow::Result<i32> {
     let cwd = std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default();
     let start = Start { name, src, files: &[], args, env, cwd: &cwd };
+    static RUNS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
+    let outer = RUN.replace(RunId(RUNS.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
     let r = Script::start(&start, install).and_then(|(mut s, step)| drive(&mut s, step, &mut |e, all| if all { perform_all(e, more) } else { perform(e, more) }));
     at_exit(more);
     stop_spawned();
+    RUN.set(outer);
     r.map_err(anyhow::Error::msg)
 }
 

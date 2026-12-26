@@ -110,3 +110,20 @@ fn a_stream_comes_in_pieces_and_closes_while_it_waits() {
     let to_file = perform(&json!({"op": "stream", "url": url, "http": "get", "as": "file", "to": "x"})).unwrap();
     assert!(to_file["error"].as_str().unwrap().contains("piece by piece"), "{to_file}");
 }
+
+/// `gay doc` runs a script inside this process, as other tests do beside this one.
+#[test]
+fn the_end_of_another_script_leaves_a_connection_open() {
+    let l = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("ws://{}/", l.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let mut ws = tungstenite::accept(l.accept().unwrap().0).unwrap();
+        ws.read().unwrap().to_string()
+    });
+    let s = perform(&json!({"op": "socket", "url": url})).unwrap();
+    let src = "!ys-0\ndefn main():\n  asks:\n    =>: 0\n";
+    crate::script::run_embedded("t.ys", src, &[]).unwrap();
+    ask("send", &s["id"], json!({"text": "still here"}));
+    assert_eq!(server.join().unwrap(), "still here");
+    ask("close", &s["id"], json!({}));
+}
