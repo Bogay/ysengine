@@ -6,6 +6,8 @@ impl<'a> Builder<'a> {
     pub fn new(textures: &'a mut dyn Textures) -> Self {
         Builder {
             batches: Vec::new(),
+            spare: Vec::new(),
+            scratch: Vec::new(),
             textures,
             shader: 0,
             params: [0.0; MAX_PARAMS],
@@ -169,7 +171,8 @@ impl<'a> Builder<'a> {
             || self.batches.last().filter(|b| b.particles.is_none()).map(|b| (b.texture, b.shader, b.params, b.clip, b.linear, b.blend, b.lit, b.normal, b.images)) != Some(key)
         {
             let (shader, params, clip, blend, lit) = (self.shader, self.params, self.clip, self.blend, self.lit);
-            self.batches.push(Batch { texture, shader, params, verts: Vec::new(), clip, linear, blend, particles: None, lit, normal, images });
+            let verts = self.spare.pop().unwrap_or_default();
+            self.batches.push(Batch { texture, shader, params, verts, clip, linear, blend, particles: None, lit, normal, images });
         }
         &mut self.batches.last_mut().unwrap().verts
     }
@@ -194,9 +197,7 @@ impl<'a> Builder<'a> {
     pub(super) fn quad_filtered(&mut self, tex: u32, p: [[f32; 2]; 4], uv: [[f32; 2]; 4], color: [f32; 4], linear: bool) {
         let xf = self.xf;
         let v = self.out_filtered(tex, linear);
-        for i in [0, 1, 2, 0, 2, 3] {
-            v.push(Vertex { pos: apply(xf, p[i]), uv: uv[i], color });
-        }
+        push_quad(v, xf, p, uv, color);
     }
 
     /// Under a custom shader, `uv` runs 0..1 across the quad's corners, or

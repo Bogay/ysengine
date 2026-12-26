@@ -528,6 +528,24 @@ pub fn parse_color<'a, N: Node<'a>>(v: N) -> Option<[f32; 4]> {
     parse_srgb(v).map(|[r, g, b, a]| [lin(r), lin(g), lin(b), a])
 }
 
+/// `parse_color` for a list of colours: the same text again costs no parsing.
+#[derive(Default)]
+struct LastColor<'a>(Option<(&'a str, [f32; 4])>);
+
+impl<'a> LastColor<'a> {
+    fn parse<N: Node<'a>>(&mut self, v: N) -> Option<[f32; 4]> {
+        let Some(s) = v.as_str() else { return parse_color(v) };
+        match self.0 {
+            Some((last, c)) if last == s => Some(c),
+            _ => {
+                let c = parse_color(v)?;
+                self.0 = Some((s, c));
+                Some(c)
+            }
+        }
+    }
+}
+
 fn parse_srgb<'a, N: Node<'a>>(v: N) -> Option<[f32; 4]> {
     if let Some(s) = v.as_str() {
         gay_particles::math::color_str(s).map(|c| c.map(|x| x as f32))
@@ -546,7 +564,11 @@ fn batch_nums<'a, N: Node<'a>>(v: N, per: usize, what: &str) -> Result<Vec<f32>,
     if n % per != 0 {
         return Err(format!("{what} needs {per} numbers per item, got {n} numbers"));
     }
-    a.map(|x| x.as_f64().map(|x| x as f32).ok_or_else(|| format!("{what}: {} is not a number", x.to_json()))).collect()
+    let mut nums = Vec::with_capacity(n);
+    for x in a {
+        nums.push(x.as_f64().ok_or_else(|| format!("{what}: {} is not a number", x.to_json()))? as f32);
+    }
+    Ok(nums)
 }
 
 /// The points of a flat list `[x0 y0 x1 y1 ...]` (a list whose first item
@@ -604,7 +626,11 @@ fn batch_colors<'a, N: Node<'a>>(cmd: N, what: &str) -> Result<Option<Vec<[f32; 
     if len != n {
         return Err(format!("{what}: {n} items but {len} colors"));
     }
-    cs.map(|c| parse_color(c).ok_or_else(|| format!("{what}: bad color {}", c.to_json()))).collect::<Result<_, _>>().map(Some)
+    let (mut colors, mut last) = (Vec::with_capacity(n), LastColor::default());
+    for c in cs {
+        colors.push(last.parse(c).ok_or_else(|| format!("{what}: bad color {}", c.to_json()))?);
+    }
+    Ok(Some(colors))
 }
 
 /// A batch command's `rots`: one turn (radians) per item, or None to use `rot`.
@@ -1089,6 +1115,11 @@ fn box_zoom(clip: [f32; 4], rect: [f32; 4]) -> crate::mesh::Mat4 {
 
 pub struct Builder<'a> {
     pub batches: Vec<Batch>,
+    /// Empty vertex lists for the next batches, first one last: a renderer
+    /// that hands back the last frame's saves growing them again.
+    pub spare: Vec<Vec<Vertex>>,
+    /// What a batch command's vertices are gathered in (`draw_copies`).
+    scratch: Vec<Vertex>,
     /// Physical pixels per logical pixel. TTF text is rasterized at this
     /// scale so it stays sharp in a big window.
     pub scale: f32,
@@ -1220,6 +1251,12 @@ fn compose(o: [f32; 6], i: [f32; 6]) -> [f32; 6] {
 
 fn apply(m: [f32; 6], [x, y]: [f32; 2]) -> [f32; 2] {
     [m[0] * x + m[2] * y + m[4], m[1] * x + m[3] * y + m[5]]
+}
+
+/// Two triangles for a quad's corners, moved by `xf`.
+fn push_quad(v: &mut Vec<Vertex>, xf: [f32; 6], p: [[f32; 2]; 4], uv: [[f32; 2]; 4], color: [f32; 4]) {
+    let [a, b, c, d] = std::array::from_fn(|k| Vertex { pos: apply(xf, p[k]), uv: uv[k], color });
+    v.extend_from_slice(&[a, b, c, a, c, d]);
 }
 
 /// The transform of a `group` command: p -> (x, y) + origin + R*S*(p - origin).

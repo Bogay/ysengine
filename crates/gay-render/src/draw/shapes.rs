@@ -394,8 +394,20 @@ impl<'a> Builder<'a> {
             let colors = batch_colors(cmd, "rects")?;
             let a = batch_nums(r, 4, "rects")?;
             let rots = batch_rots(cmd, a.len() / 4, "rects")?;
+            let of = |i: usize| colors.as_ref().map_or(color, |cs| cs[i]);
+            if fill && self.shader == 0 && !a.is_empty() {
+                // All in one batch, so it is looked up once.
+                let xf = self.xf;
+                let v = self.out(0);
+                v.reserve(a.len() / 4 * 6);
+                for (i, q) in a.as_chunks::<4>().0.iter().enumerate() {
+                    let p = rotated(*q, rots.as_ref().map_or(rot, |r| r[i]));
+                    push_quad(v, xf, p, [WHITE_UV; 4], of(i));
+                }
+                return Ok(());
+            }
             for (i, q) in a.chunks_exact(4).enumerate() {
-                let c = colors.as_ref().map_or(color, |cs| cs[i]);
+                let c = of(i);
                 self.rect_shape([q[0], q[1], q[2], q[3]], rots.as_ref().map_or(rot, |r| r[i]), fill, lw, c);
             }
         } else if let Some(r) = cmd.get("circles") {

@@ -493,7 +493,9 @@ impl Gpu {
         let hosted = self.hosted.clone();
         let linear = self.linear;
         let (mut scene, mut posts, mut scenes3d, mut lights, layers) = {
+            let spare = std::mem::take(&mut self.spare_verts);
             let mut b = draw::Builder::new(self);
+            b.spare = spare;
             b.scale = scale;
             b.hosted = hosted;
             b.linear = linear;
@@ -539,6 +541,7 @@ impl Gpu {
             let mut all = scene;
             all.extend(over);
             self.draw_batches(target, target_size, logical, background, &all, &lights, &scenes3d);
+            self.keep_verts(all);
             return problems;
         }
         // Render to texture: draw the scene offscreen at the size the canvas
@@ -552,6 +555,7 @@ impl Gpu {
         self.scaling = Scaling::Stretch;
         let depth = self.begin_posts(&posts, &scenes3d, logical);
         self.draw_batches(&views[0], px, logical, background, &scene, &lights, &scenes3d);
+        self.keep_verts(scene);
         self.keep_depth = None;
         // Which of the two frames holds the picture so far.
         let mut at = 0;
