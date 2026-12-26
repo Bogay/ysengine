@@ -27,7 +27,7 @@ make the D1 database and the R2 bucket the generated `wrangler.toml` names
 (`npx wrangler d1 create cart-shelf`, `npx wrangler r2 bucket create cart-shelf-blobs`), then
 `npx wrangler deploy` ([docs/server.md](../../../docs/server.md#on-cloudflare-workers)).
 Point the shell at it with `--server carts=https://cart-shelf.<you>.workers.dev`; the
-shell's `config()` must let that host through (`servers:` or `http:`).
+shell's `config()` must let that host through (`servers:` or `hosts:` in `http`).
 
 Tests: `gay-server test examples/server/cart-shelf --db` (no token needed), and
 `target/release/gay script tests/server/cart-shelf.e2e.ys`, which uploads, lists, downloads

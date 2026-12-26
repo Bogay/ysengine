@@ -90,7 +90,7 @@ GPU.
 
 **The window is tiny, huge or blurry**
 
-The window opens at the game's `width` and `height` times `zoom` from `config()`, in
+The window opens at the game's `width` and `height` times `window: zoom` from `config()`, in
 logical pixels, so the OS's display scaling applies. `scale` in `config()` picks how the
 canvas fills the window (`fit`, `integer` or `stretch`); see [`config()`](game-api.md#config-optional).
 

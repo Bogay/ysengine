@@ -12,8 +12,8 @@ defn config()::
   title: Duel
   engine: '0.6'
   requires: [quick-match]
-  relay: ws://localhost:7878
-  servers: {match: "http://localhost:7879"}
+  online: {relay: ws://localhost:7878}
+  http: {servers: {match: "http://localhost:7879"}}
 
 defn init(env)::
   net:: env.net

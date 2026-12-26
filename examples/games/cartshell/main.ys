@@ -23,7 +23,7 @@ defn config()::
   background: '#14121c'
   requires: [cart]
   # Where the shelf is: `gay run examples/games/cartshell --server carts=https://...`
-  servers: {carts: "http://localhost:8765"}
+  http: {servers: {carts: "http://localhost:8765"}}
 
 defn init(env):
   base =: get-in(env ["servers" "carts"]) || "http://localhost:8765"

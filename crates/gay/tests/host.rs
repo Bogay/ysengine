@@ -558,7 +558,7 @@ fn a_hosted_games_answers_come_through_the_hosts_input() {
     std::fs::create_dir_all(dir.join("world")).unwrap();
     std::fs::write(
         dir.join("world/main.ys"),
-        "!ys-0\ndefn config()::\n  http:\n  - api.example.org\n\n\
+        "!ys-0\ndefn config()::\n  http: {hosts: [api.example.org]}\n\n\
          defn init(env):\n  fx:\n    hash-map()\n    hash-map(\"http\" \"get\" \"id\" \"hi\" \"url\" \"https://api.example.org/hi\")\n\n\
          defn update(s in):\n  a =: http-answer(in \"hi\")\n  if a:\n    then: fx(s to-host(get(a \"text\")))\n    else: s\n\n\
          defn view(s): vector()\n",

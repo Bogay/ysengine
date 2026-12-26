@@ -23,7 +23,7 @@ defn config()::
   height:: H
   tick-rate: 60
   background: '#14100e'
-  hdr: true
+  graphics: {hdr: true}
 
 # How far each pixel wavers: the red of the rings drawn into warp.
 defshader haze(uv color):

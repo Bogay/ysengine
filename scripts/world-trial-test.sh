@@ -107,7 +107,7 @@ check "newest first" has 3 '["3.0.0" "2.0.0" "1.0.0"]'
 check "an older statement is refused" has 3 'old release http: the release statement: the release statement is older'
 
 run 4
-check "3.0.0 failed as it was tried, and 1.0.0 played on" has 4 'event {"world" "w", "event" "failed", "why" "init(): main.ys:21:3: v3 is broken'
+check "3.0.0 failed as it was tried, and 1.0.0 played on" has 4 'event {"world" "w", "event" "failed", "why" "init(): main.ys:22:3: v3 is broken'
 check "2.0.0 took 1.0.0's state over" has 4 'event {"world" "w", "event" "switched", "shown" "w@2.0.0"}'
 check "and was kept" has 4 'event {"world" "w", "event" "updated", "version" "2.0.0", "from" "1.0.0"}'
 check "the shown world is 2.0.0, migrated from 1.0.0" has 4 '"migrated" "1.0.0"'

@@ -65,7 +65,8 @@ defn config()::
   background: '#14161f'
   requires: [world-update]
   http:
-  - localhost:8765
+    hosts:
+    - localhost:8765
 
 defn init(env)::
   globals:: hash-map("items" [] "visited" [] "flowers" 0)

@@ -483,7 +483,7 @@ export class RemoteLink {
     if (this.logs.length) { r.logs = this.logs; this.logs = []; }
     const debugPaused = !!g.ys?.debugPaused?.();
     Object.assign(r, {
-      tick: g.tick, rate: g.config?.['tick-rate'] ?? 60, config: g.config ?? {}, title: g.config?.title ?? '',
+      tick: g.tick, rate: g.config?.['tick-rate'] ?? 60, config: g.writtenConfig ?? {}, title: g.config?.title ?? '',
       playing: !g.paused && !debugPaused,
     });
     if (g.error) r.error = g.error;

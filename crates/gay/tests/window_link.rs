@@ -209,7 +209,8 @@ defn config()::
   height: 64
   tick-rate: 60
   http:
-  - localhost:{port}
+    hosts:
+    - localhost:{port}
 
 defn init(env):
   fx:
@@ -310,7 +311,8 @@ defn config()::
   height: 64
   tick-rate: 60
   http:
-  - localhost:{port}
+    hosts:
+    - localhost:{port}
 
 defn init(env):
   fx:

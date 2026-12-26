@@ -212,7 +212,7 @@ mod tests {
 
     #[test]
     fn a_webhook_address() {
-        for ys in ["HOOK =: 'https://discord.com/api/webhooks/1/x'", "defn config()::\n  servers: {r: 'https://discordapp.com/api/webhooks/1/x'}"] {
+        for ys in ["HOOK =: 'https://discord.com/api/webhooks/1/x'", "defn config()::\n  http: {servers: {r: 'https://discordapp.com/api/webhooks/1/x'}}"] {
             let ms = found(ys);
             assert!(ms.len() == 1 && ms[0].contains("--server"), "{ms:?}");
         }

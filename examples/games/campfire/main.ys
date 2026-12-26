@@ -21,8 +21,9 @@ defn config()::
   height:: H
   tick-rate: 60
   background: '#0d1018'
-  seats: open       # online: players join and leave while it runs
-  max-players: 8
+  online:
+    seats: open       # online: players join and leave while it runs
+    max-players: 8
 
 defn init(env):
   seated =: or(get-in(env ["net" "seated"]) [0])

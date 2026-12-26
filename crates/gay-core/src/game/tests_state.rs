@@ -996,8 +996,8 @@ impl Platform for Memory {
 #[test]
 fn config_servers_are_in_env_and_the_allow_list() {
     for (cfg, want) in [
-        ("  servers: {hall: \"http://localhost:8787\"}\n  http: [api.example.com]\n", json!({"hall": "http://localhost:8787"})),
-        ("  http: [api.example.com]\n", Value::Null),
+        ("  http: {hosts: [api.example.com], servers: {hall: \"http://localhost:8787\"}}\n", json!({"hall": "http://localhost:8787"})),
+        ("  http: {hosts: [api.example.com]}\n", Value::Null),
     ] {
         let dir = PathBuf::from("/nowhere/gay-engine-servers-game");
         let mut platform = Memory::default();
@@ -1088,7 +1088,7 @@ fn online_http_is_sent_once_by_one_player_when_settled() {
     std::fs::write(
         dir.join("main.ys"),
         "!ys-0\n\
-         defn config():: {http: [api.example.com]}\n\
+         defn config():: {http: {hosts: [api.example.com]}}\n\
          defn init(env):: {n: 0}\n\
          defn update(s in):\n  s2 =: assoc(s \"n\" inc(s.n))\n  \
            cond:\n    (s2.n == 2): fx(s2 hash-map(\"http\" \"post\" \"url\" \"https://api.example.com/run\" \"body\" s2))\n    else: s2\n\

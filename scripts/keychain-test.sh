@@ -53,7 +53,7 @@ python3 "$work/echo.py" "$port" "$TOKEN" & server=$!
 mkdir -p "$work/game"
 cat > "$work/game/main.ys" <<EOF
 !ys-0
-defn config():: {title: keychain-test, width: 64, height: 64, tick-rate: 30, http: ["127.0.0.1:$port"]}
+defn config():: {title: keychain-test, width: 64, height: 64, tick-rate: 30, http: {hosts: ["127.0.0.1:$port"]}}
 defn init(env):: {t: 0}
 defn view(s): vector()
 defn update(s in):

@@ -934,4 +934,11 @@ impl WebGame {
     pub fn config(&self) -> String {
         self.game.raw_config.to_string()
     }
+
+    /// The same with the keys of its groups in one flat map (`zoom`, not
+    /// `window: zoom`), as JSON text.
+    #[wasm_bindgen(js_name = flatConfig)]
+    pub fn flat_config(&self) -> String {
+        crate::config_keys::flat(&self.game.raw_config).to_string()
+    }
 }

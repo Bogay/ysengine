@@ -640,7 +640,7 @@ with the usual rules for the kind: a sprite `pack://kenney-ui/buttons/blue`
 is `assets/buttons/blue.png` (and its `.atlas.json`), a sound
 `pack://kenney-ui/click` tries `.wav`, `.ogg` and `.mp3`. That covers
 `sprite`, `sprites`, `text`'s `font`, `sound`, `music`, `mesh`, cursor
-images, config's `icon`, tile sheets and particle sprites. In code,
+images, config's `window: icon`, tile sheets and particle sprites. In code,
 `pack-asset("kenney-ui" "buttons/blue")` builds one.
 
 - **Data files** (`scenes/`, `prefabs/`, `animations/`, `tilesets/`,

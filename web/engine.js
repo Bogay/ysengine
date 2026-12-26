@@ -18,7 +18,7 @@ import { Passkey, SecretVault } from './secrets.js';
 import { Notifier, checkNotify } from './notify.js';
 import { gameVideoEffect, gameVideoTick } from './video.js';
 import { codeRequest } from './ysc.js';
-import { loadEngine, loadedEngine } from './wasm.js';
+import { flatConfig, loadEngine, loadedEngine } from './wasm.js';
 import { fallbackRasterizer, fallbackStyle } from './fallback-font.js';
 import { feedCanvases, rememberWebGpuLost } from './gpu.js';
 import { Desk, MAIN as MAIN_WINDOW } from './desk.js';
@@ -1162,7 +1162,7 @@ export class Game {
 
   async finishLoad({ keepState, mergeInit = false }) {
     await loadRules();
-    const cfg = await this.ys.eval('=>: (if (resolve (quote config)) (config) {})');
+    const cfg = flatConfig(await this.ys.eval('=>: (if (resolve (quote config)) (config) {})'));
     if (cfg.error) this.error = `config(): ${cfg.error}`;
     else {
       try {
@@ -1192,7 +1192,7 @@ export class Game {
     }
     if (!cfg.error) {
       this.config = { ...this.config, ...cfg.data };
-      this.hasConfig = true;
+      this.writtenConfig = cfg.written;
       this.audio.buses(cfg.data.buses ?? null); // the audio buses, built or changed (web/audio.js)
       this.configRate = this.config['tick-rate'];
       if (this.desk && this.config['window-moves'] === true) this.desk.used = true;
@@ -2542,7 +2542,7 @@ export class Game {
   }
 
   lobbyEffect(fx) {
-    if (!this.lobby) { this.log('this game has no relay: open it with ?relay=ws://HOST:PORT (or set relay in config)'); return; }
+    if (!this.lobby) { this.log('this game has no relay: open it with ?relay=ws://HOST:PORT (or set online: {relay: ..} in config)'); return; }
     if (this.net) {
       // Online, every machine leaves together (they ran the same update),
       // or with `player`, that player alone: the relay frees their seat (an

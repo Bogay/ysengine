@@ -14,7 +14,7 @@ SERVER =: 'https://saves.example.com'
 defn config()::
   title: Mash
   engine: "0.2"
-  http: [saves.example.com]
+  http: {hosts: [saves.example.com]}
   requires: [cloud-save]
 
 defn init(env):
@@ -108,7 +108,7 @@ Options of `cloud-save-start`:
 
 | Option | |
 |---|---|
-| `"url"` | the server (`http://` or `https://`); its host must be in config's `http` list |
+| `"url"` | the server (`http://` or `https://`); its host must be in config's `http: hosts` |
 | `"game"` | the game's name on the server: 1 to 64 letters, digits, `_`, `.`, `-` |
 | `"slots"` | the slots it syncs, `["main"]` by default; others `cloud-save-game` only saves here. Not `_` slots |
 | `"settle"` | seconds a slot stays unchanged before it is sent (3) |

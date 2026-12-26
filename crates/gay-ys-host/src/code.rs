@@ -37,6 +37,7 @@ use std::hash::{Hash, Hasher};
 use std::rc::Rc;
 use gay_ys::value::Value;
 
+mod config;
 mod defscript;
 mod scenes;
 mod shader;
@@ -149,7 +150,7 @@ struct FileInfo {
     problems: Vec<Problem>,
     /// The keys of a `defn config()` returning a literal map, each at its
     /// line and column (the engine's `unknown-config-key`).
-    config: Vec<(String, u32, u32)>,
+    config: Vec<config::Placed>,
     /// The Clojure the file compiles to and where its lists start in the
     /// file (offset to line and column), for lint.yaml's custom rules.
     clj: String,
@@ -856,30 +857,8 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
         let kind = r.map_or("style", |r| r.kind);
         info.problems.push(Problem { file: path.to_string(), line, col, end: col, severity, kind, msg: t.msg, rule: t.rule });
     }
-    for (k, off) in crate::perf::config_keys(&clj) {
-        let (line, col) = at_line(off);
-        // The key's own line, when it is written as `key:` below.
-        let found = lines.iter().enumerate().skip(line as usize - 1 + shift as usize).take(60).find_map(|(i, l)| {
-            let t: String = l.iter().collect();
-            let lead = t.len() - t.trim_start().len();
-            t.trim_start().starts_with(&format!("{k}:")).then_some((i as u32 + 1 - shift, lead as u32 + 1))
-        });
-        let (line, col) = found.unwrap_or((line, col));
-        info.config.push((k, line, col));
-    }
-    // app-id-domain: an app-id that doesn't start with the id's domain backwards.
-    let texts = crate::perf::config_texts(&clj);
-    let text_of = |k: &str| texts.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
-    if let (Some(id), Some(app)) = (text_of("id"), text_of("app-id"))
-        && let Some(want) = id_prefix(id)
-        && !app.starts_with(&want)
-        && let Some((_, line, col)) = info.config.iter().find(|(k, ..)| k == "app-id")
-    {
-        let r = crate::rules::rule("app-id-domain");
-        let severity = r.map_or("warning", |r| crate::rules::default_level(r).name());
-        let msg = format!("app-id {app:?} doesn't start with {want:?}, the domain of id {id:?} backwards: a fork that kept the old app-id? (drop app-id to have it made from id)");
-        info.problems.push(Problem { file: path.to_string(), line: *line, col: *col, end: *col + 5, severity, kind: "engine", msg, rule: "app-id-domain" });
-    }
+    info.config = config::place(&clj, &lines, shift, at_line);
+    info.problems.extend(config::app_id_domain(path, &info.config));
     for t in crate::traps::find(&clj) {
         let (mut line, mut col) = spans.get(&t.off).copied().unwrap_or((1 + shift, 1));
         if let Some((a, b)) = &t.ops
@@ -1483,22 +1462,19 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                     }
                     problems.push(j);
                 }
-                // The keys the engine reads, which the host passes in
-                // (crates/gay-formats/src/config_keys.rs on the desktop).
-                if let Some(known) = req.get("config-keys").and_then(Json::as_array) {
-                    let known: Vec<String> = known.iter().filter_map(Json::as_str).map(str::to_string).collect();
+                if let Some(known) = config::Known::of(req) {
                     let level = config.level(path, "unknown-config-key");
-                    for (k, line, col) in info.config.iter().filter(|(k, ..)| !known.contains(k)) {
-                        let r = crate::rules::rule("unknown-config-key").expect("a rule");
-                        if level == crate::rules::Level::Off || allows.allows(*line, r) {
+                    let r = crate::rules::rule("unknown-config-key").expect("a rule");
+                    for at in &info.config {
+                        if level == crate::rules::Level::Off || allows.allows(at.line, r) {
                             continue;
                         }
-                        let msg = match crate::perf::near(k, &known) {
-                            Some(n) => format!("config key {k:?} is not one the engine reads: did you mean {n:?}?"),
-                            None => format!("config key {k:?} is not one this engine reads, so it is ignored (a newer engine may know it)"),
-                        };
-                        let end = col + k.chars().count() as u32 - 1;
-                        let p = Problem { file: path.clone(), line: *line, col: *col, end, severity: level.name(), kind: "engine", msg, rule: "unknown-config-key" };
+                        let Some((msg, stops)) = known.problem(&at.key) else { continue };
+                        let name = at.key.path.rsplit('.').next().unwrap_or_default();
+                        let end = at.col + name.chars().count() as u32 - 1;
+                        // A key that stops the game is an error at any level.
+                        let severity = if stops { "error" } else { level.name() };
+                        let p = Problem { file: path.clone(), line: at.line, col: at.col, end, severity, kind: "engine", msg, rule: "unknown-config-key" };
                         problems.push(p.json());
                     }
                 }
@@ -1725,17 +1701,6 @@ pub fn load_order_in(paths: &[String], order: Option<&[String]>) -> Vec<String> 
     }
     rest.sort();
     rest.into_iter().map(|(_, _, _, p)| p).chain(main).collect()
-}
-
-/// The reverse-DNS start a game's `id` (`bogay.dev/farm`) gives its
-/// `app-id` (`dev.bogay.`); the engine's `notify::id_prefix`, here so the
-/// lint needs no engine. None for an id that isn't `<domain>/<name>`.
-fn id_prefix(id: &str) -> Option<String> {
-    let (domain, name) = id.split_once('/')?;
-    if name.is_empty() || !domain.contains('.') || domain.split('.').any(str::is_empty) {
-        return None;
-    }
-    Some(format!("{}.", domain.split('.').rev().collect::<Vec<_>>().join(".")))
 }
 
 #[cfg(test)]

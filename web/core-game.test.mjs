@@ -144,7 +144,7 @@ defn view(state):
   // A game package on its way: the page says how much has come.
   const g = open(`!ys-0
 defn config():
-  =>: hash-map("title" "t" "http" vector("example.com"))
+  =>: hash-map("title" "t" "http" hash-map("hosts" vector("example.com")))
 defn init(env):
   =>: fx(hash-map("p" nil) hash-map("http" "get" "id" "farm" "url" "https://example.com/farm.gay" "as" "pack" "name" "farm" "game" true))
 defn update(state in):
@@ -198,7 +198,7 @@ defn view(state): vector()
   check('an allow list with a word it does not know is said to be wrong', /fly/.test(m.WebGame.sandbox('["fly"]') ?? ''), 'no answer');
   const g = open(`!ys-0
 defn config():
-  =>: hash-map("title" "t" "http" vector("example.com"))
+  =>: hash-map("title" "t" "http" hash-map("hosts" vector("example.com")))
 defn init(env):
   =>: fx(hash-map("got" nil) hash-map("http" "get" "id" "a" "url" "https://example.com/x"))
 defn update(state in):

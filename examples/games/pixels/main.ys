@@ -20,8 +20,7 @@ defn config()::
   tick-rate: 60
   background: '#0b1020'
   scale: integer
-  zoom: 6
-  resizable: true
+  window: {zoom: 6, resizable: true}
 
 # Runs over the whole frame (a `post` command): bends the picture like an
 # old tube, darkens every other half pixel row and the corners.

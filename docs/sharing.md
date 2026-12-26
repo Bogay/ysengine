@@ -94,7 +94,7 @@ what a game may do is decided when it runs, by what the launcher allows.
 
 Two `config()` keys name a game for packages:
 
-- `id: <domain>/<name>`, such as `bogay.dev/pong`: the game's full name, in the same form as a
+- `id: <domain>/<name>` in config's `package`, such as `bogay.dev/pong`: the game's full name, in the same form as a
   plugin's `id:` ([Owners and signatures](plugins.md#owners-and-signatures)). Games and plugins
   share their owner's names. Without `app-id`, the system's name for the game is made from it
   (`dev.bogay.pong`; see [Notifications](game-api.md#notifications)).
@@ -146,12 +146,12 @@ allowed by default, and the engine enforces it where effects and backends run, w
   (their effects answer `ok` false);
 - the game's folder takes no writes; `user://` files, save slots and secrets go in a folder of its
   own in the player's data folder (`GAY Engine games/<key>/`);
-- `http` reaches only the hosts both its config `http` and an `--allow http=HOST` name (repeat
+- `http` reaches only the hosts both its config's `http: hosts` and an `--allow http=HOST` name (repeat
   `http=` for more), and never this machine or its network (`localhost`, `*.local`, loopback,
   private and link-local addresses, also when a public name resolves to one), unless
   `--allow http-local`;
 - `open`, `notify`, the OS keychain for secrets (without it they stay in the game's own file) and
-  online play through a config `relay` only with `--allow open`, `notify`, `secrets`, `net`;
+  online play through a config's `online: relay` only with `--allow open`, `notify`, `secrets`, `net`;
 - pictures of its own screen, handles to its files for uploads ([fs](prelude/fs.md#saving-the-screen)),
   movies of its [take](takes.md), and `engine://system.yaml` and `engine://log.txt` only with
   `--allow capture`;

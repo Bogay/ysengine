@@ -21,7 +21,7 @@
 #   Pad A / pad B                        rumble every pad: both motors / the
 #                                        small one (input-rumble)
 # The cursor is a pointer over the dot and elsewhere an image, assets/aim.png
-# (input-cursor-image); assets/icon.png is the window icon (config icon:).
+# (input-cursor-image); assets/icon.png is the window icon (config window: icon).
 # The bottom line lists every key name held now: mouse buttons and gamepad
 # buttons show up there too, as mouse-right, pad-a, pad-lstick-left and so on.
 
@@ -46,7 +46,7 @@ defn config()::
   tick-rate: 60
   wake: [mouse-move]
   background: '#14161f'
-  icon: icon
+  window: {icon: icon}
 
 defn init(env)::
   x: 320

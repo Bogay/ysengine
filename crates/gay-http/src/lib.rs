@@ -192,7 +192,7 @@ pub fn servers(v: Option<&Value>, overrides: &[(String, String)], warn: &mut dyn
     }
     for (name, url) in overrides {
         if !out.contains_key(name) {
-            warn(format!("server {name} (--server or ?server.{name}=): the game has no server named {name:?} in config servers"));
+            warn(format!("server {name} (--server or ?server.{name}=): the game has no server named {name:?} in config http: servers"));
         // The address may be a secret, and warnings go in the log, which bug reports send.
         } else if check(name, url, "what --server or ?server. gave", warn) {
             out.insert(name.clone(), json!(url));
@@ -760,7 +760,7 @@ fn check_methods(e: &Value, allow: &[String], methods: &[Method]) -> Result<Requ
         return Err(failed("no user or password in the url (use a header)"));
     }
     if allow.is_empty() {
-        return Err(failed("requests are off: list the hosts the game may use in config(), http: [\"api.example.com\"]"));
+        return Err(failed("requests are off: list the hosts the game may use in config(), http: {hosts: [api.example.com]}"));
     }
     if !host_allowed_explicit(allow, &url) {
         if did_web_allowed(allow, &url) {
@@ -770,7 +770,7 @@ fn check_methods(e: &Value, allow: &[String], methods: &[Method]) -> Result<Requ
         } else {
             let host = url.host_str().unwrap_or("");
             let at = url.port().map(|p| format!("{host}:{p}")).unwrap_or_else(|| host.to_string());
-            return Err(failed(format!("{at} is not in config() http")));
+            return Err(failed(format!("{at} is not in config() http: hosts")));
         }
     }
     let form = e.get("form").filter(|f| !f.is_null());

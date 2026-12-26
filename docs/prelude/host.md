@@ -230,7 +230,7 @@ keep them.
 A hosted game runs its own `update` in its own process, so it makes its
 own requests. While your game runs live (`gay run`), its `http` requests
 go out, its `source` calls run and its `notify` effects show, within its
-sandbox (see below) and its own config's `http` hosts. Their answers come
+sandbox (see below) and its own config's `http: hosts`. Their answers come
 in a later input, as when it runs by itself: `input.http`, `input.sources`,
 `input.notify`. Its `fs` and `load` requests are answered the same way, by its own process and its
 own rules, and come in `input.fs` and `input.load`; a watched folder's changes (`fs` `watch`) don't
@@ -407,7 +407,7 @@ A hosted game whose view has a `post`, or a group drawn `into` an image, is draw
 its own first, laid out on its own canvas, and that frame is then drawn in the rect. Its posts run
 over its own picture and not over your frame, and its images are its own, so their names never meet
 yours. The frame has as many pixels as yours, and its colours are HDR only when your game's are
-(`hdr: true` in your `config()`): a hosted game that counts on HDR for its bloom glows less in a host
+(`graphics: {hdr: true}` in your `config()`): a hosted game that counts on HDR for its bloom glows less in a host
 without it. A pick through the viewport walks the view in place, as it did.
 
 ### Between two updates

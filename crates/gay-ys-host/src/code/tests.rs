@@ -207,10 +207,10 @@ fn app_id_from_another_domain_warns() {
     let rules = |main: &str| {
         lint(&[("main.ys", main)], PRE).iter().filter(|p| p["rule"] == "app-id-domain").map(|p| p["line"].as_u64().unwrap()).collect::<Vec<_>>()
     };
-    assert_eq!(rules("!ys-0\ndefn config()::\n  id: alice.dev/farm\n  app-id: dev.bogay.farm\n"), [4]);
-    assert!(rules("!ys-0\ndefn config()::\n  id: bogay.dev/farm\n  app-id: dev.bogay.farm-days\n").is_empty());
-    assert!(rules("!ys-0\ndefn config()::\n  app-id: dev.bogay.farm\n").is_empty());
-    assert!(rules("!ys-0\ndefn config()::\n  id: alice.dev/farm\n  app-id: dev.bogay.farm # lint: allow(app-id-domain)\n").is_empty());
+    assert_eq!(rules("!ys-0\ndefn config()::\n  package:\n    id: alice.dev/farm\n    app-id: dev.bogay.farm\n"), [5]);
+    assert!(rules("!ys-0\ndefn config()::\n  package: {id: bogay.dev/farm, app-id: dev.bogay.farm-days}\n").is_empty());
+    assert!(rules("!ys-0\ndefn config()::\n  package: {app-id: dev.bogay.farm}\n").is_empty());
+    assert!(rules("!ys-0\ndefn config()::\n  package:\n    id: alice.dev/farm\n    app-id: dev.bogay.farm # lint: allow(app-id-domain)\n").is_empty());
 }
 
 #[test]
@@ -229,6 +229,20 @@ fn config_keys_the_host_knows_and_perf() {
     assert_eq!(got(&ps), ["5:15 math-interop error", "4:3 unknown-config-key warning"], "{ps:?}");
     assert!(ps[1]["msg"].as_str().unwrap().contains("did you mean \"width\""), "{ps:?}");
     assert_eq!(ps[1]["group"], "engine");
+    // Groups: the nearest key beside it, then anywhere; a key that moved is
+    // an error; `plugins:` holds the plugins' own keys.
+    let main = "!ys-0\ndefn config()::\n  http: [a.dev]\n  zoom: 2\n  window: {icn: i, zoom: 1}\n  online:\n    seat: open\n  resizeable: true\n  plugins: {a: {b: 1}}\n";
+    let known = json!({"op": "lint", "only": ["main.ys"], "config-keys": ["http", "http.hosts", "window", "window.zoom", "window.icon", "window.resizable", "online", "online.seats", "plugins"],
+                       "config-moved": {"http": "http.hosts", "zoom": "window.zoom"}});
+    let ps = request(&known, &[("main.ys".to_string(), main.to_string())], PRE).unwrap()["problems"].as_array().unwrap().clone();
+    let got2: Vec<String> = ps.iter().map(|p| format!("{}:{}-{} {} {}", p["line"], p["col"], p["end"], p["severity"].as_str().unwrap(), p["msg"].as_str().unwrap())).collect();
+    assert_eq!(got2, [
+        "3:3-6 error config key \"http\" moved, and the game doesn't start with it here: write http: {hosts: ..}",
+        "4:3-6 error config key \"zoom\" moved, and the game doesn't start with it here: write window: {zoom: ..}",
+        "5:12-14 warning config key \"window.icn\" is not one the engine reads: did you mean \"window.icon\"?",
+        "7:5-8 warning config key \"online.seat\" is not one the engine reads: did you mean \"online.seats\"?",
+        "8:3-12 warning config key \"resizeable\" is not one the engine reads: did you mean \"window.resizable\"?",
+    ]);
     // Without the host's keys (the browser today) nothing is said.
     assert_eq!(got(&ask(json!({}))), ["5:15 math-interop error"]);
     let off = ask(json!({"config-keys": ["title"], "config": {"groups": {"engine": "off", "correctness": "warning"}}}));

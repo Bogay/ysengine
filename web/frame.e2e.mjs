@@ -66,7 +66,7 @@ defn config()::
   title: Boxed
   width: 320
   height: 200
-  http: ['api.example.com', 'other.example.com', '${LOCAL}']
+  http: {hosts: ['api.example.com', 'other.example.com', '${LOCAL}']}
 
 defn init(env)::
   saves:: get(env "saves")

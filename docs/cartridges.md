@@ -120,7 +120,7 @@ A game loads a cartridge with `http` and `"as" "pack"`, and the
 ```yaml
 defn config()::
   requires: [cart]
-  http: [carts.example.org]
+  http: {hosts: [carts.example.org]}
 
 defn init(env):
   fx: hash-map() cart-load("cart" "https://carts.example.org/letter.gay" "letter")

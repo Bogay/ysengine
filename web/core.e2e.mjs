@@ -357,7 +357,7 @@ defn view(state):
   // engine://performance.json: the page's times, for a game whose config asks.
   const RECORDED = (key) => `!ys-0
 defn config():
-  =>: hash-map("title" "recorded" "version" "1.2.0" "width" 64 "height" 64 "tick-rate" 60 ${key})
+  =>: hash-map("title" "recorded" "package" hash-map("version" "1.2.0") "width" 64 "height" 64 "tick-rate" 60 ${key})
 defn init(env):
   =>: hash-map("n" 0)
 defn update(s in):
@@ -382,7 +382,7 @@ defn view(s):
   };
   for (const [what, query] of [['engine.js', 'core=0&'], ['the core', '']]) {
     const page = `play.html?${query}renderer=${RENDERER}&offscreen#pong`;
-    const r = (await recorded(page, '"performance-record" true'))?.data;
+    const r = (await recorded(page, '"run" hash-map("performance-record" true)'))?.data;
     check(`${what}: a game reads its performance record`, r?.platform === 'web' && r.game?.title === 'recorded' && r.game?.version === '1.2.0'
       && r['tick-rate'] === 60 && r.frames?.count === 5 && r.gpu?.timed === (RENDERER === 'webgpu') && r.memory?.['state-bytes'] > 0 && r.memory?.['heap-bytes'] > 1e6, JSON.stringify(r)?.slice(0, 500));
     const no = await recorded(page, '');
@@ -449,7 +449,7 @@ defn view(state):
   // has it, and its host joins the http allow-list.
   const SERVED = `!ys-0
 defn config():
-  =>: hash-map("title" "served" "width" 64 "height" 64 "tick-rate" 60 "servers" hash-map("hall" "http://localhost:8787" "shelf" "http://localhost:8765"))
+  =>: hash-map("title" "served" "width" 64 "height" 64 "tick-rate" 60 "http" hash-map("servers" hash-map("hall" "http://localhost:8787" "shelf" "http://localhost:8765")))
 defn init(env):
   =>: fx(hash-map("servers" env.servers "answer" nil) http-get("ping" str(get(env.servers "hall") "/examples/games/pong/files.json")))
 defn update(state in):
@@ -545,7 +545,7 @@ defn view(state):
   // file and a missing one, and a host its config doesn't list for anything.
   const ASKER = `!ys-0
 defn config():
-  =>: hash-map("title" "asker" "width" 64 "height" 64 "tick-rate" 60 "http" vector("localhost:${port}"))
+  =>: hash-map("title" "asker" "width" 64 "height" 64 "tick-rate" 60 "http" hash-map("hosts" vector("localhost:${port}")))
 defn init(env):
   =>: fx(hash-map("got" hash-map()) http-get("list" "http://localhost:${port}/examples/games/pong/files.json") http-get("none" "http://localhost:${port}/examples/games/pong/no-such-file.json") http-get("far" "http://example.invalid/x"))
 defn update(state in):
@@ -600,7 +600,7 @@ defn view(state):
   const file = `http://localhost:${port}/examples/games/pong/files.json`;
   const KEEPER = `!ys-0
 defn config():
-  =>: hash-map("title" "keeper" "width" 64 "height" 64 "tick-rate" 60 "http" vector("localhost:${port}"))
+  =>: hash-map("title" "keeper" "width" 64 "height" 64 "tick-rate" 60 "http" hash-map("hosts" vector("localhost:${port}")))
 defn init(env):
   =>: fx(hash-map("got" hash-map()) secret-set("token" "s3cret-e2e") http-get("with" "${file}?with" hash-map("X-Token" http-secret("token"))) http-get("without" "${file}?without" hash-map("X-Token" http-secret("nope"))))
 defn update(state in):
@@ -620,7 +620,7 @@ defn view(state):
   // core: the game after the reload never sets it.
   const USER = `!ys-0
 defn config():
-  =>: hash-map("title" "keeper" "width" 64 "height" 64 "tick-rate" 60 "http" vector("localhost:${port}"))
+  =>: hash-map("title" "keeper" "width" 64 "height" 64 "tick-rate" 60 "http" hash-map("hosts" vector("localhost:${port}")))
 defn init(env):
   =>: fx(hash-map("got" hash-map()) http-get("later" "${file}?later" hash-map("X-Token" http-secret("token"))))
 defn update(state in):

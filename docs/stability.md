@@ -43,6 +43,9 @@ can't ignore without playing the game wrongly warns even when the game has no `e
 
 A config key the engine doesn't know, or a value of the wrong type, is a warning, never an
 error: a game made for a newer engine keeps running on an older one, without what it can't do.
+The one exception is a key that moved into a group (`zoom:`, now `window: {zoom: ..}`): the game
+stops with an error that names the new place, because a game that ran on without its `netcode` or
+its `http` hosts would go wrong later and say nothing.
 
 A game can also list the capabilities it can't run without, so it is refused with a
 clear message where one is missing instead of running without it:

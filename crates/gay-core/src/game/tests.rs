@@ -1035,7 +1035,7 @@ fn start_only_config_keys_outlast_a_hot_reload() {
     std::fs::create_dir_all(&dir).unwrap();
     let src = |title: &str, relay: &str| {
         format!(
-            "!ys-0\ndefn config()::\n  title: {title}\n  relay: {relay}\n  tick_rate: 5\n\
+            "!ys-0\ndefn config()::\n  title: {title}\n  online: {{relay: {relay}}}\n  tick_rate: 5\n\
              defn init(env): 0\ndefn update(s in): s\ndefn view(s): vector()\n"
         )
     };
@@ -1050,8 +1050,40 @@ fn start_only_config_keys_outlast_a_hot_reload() {
     assert!(game.error.is_none(), "{:?}", game.error);
     assert_eq!(game.config.title, "Two", "a live key changes");
     assert_eq!(game.config.relay.as_deref(), Some("wss://a"), "relay is start-only");
-    assert_eq!(game.raw_config["relay"], "wss://a");
-    assert!(game.config_warned.contains("relay changed: it takes effect when the game restarts"), "{:?}", game.config_warned);
+    assert_eq!(game.raw_config["online"]["relay"], "wss://a");
+    assert!(game.config_warned.contains("online.relay changed: it takes effect when the game restarts"), "{:?}", game.config_warned);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A config key from before the groups stops a game that starts, and in a hot
+/// reload leaves the running game its config until it is fixed.
+#[test]
+fn moved_config_keys_stop_the_game() {
+    let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("gay-cfg-moved-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let write = |config: &str| {
+        let src = format!("!ys-0\ndefn config():: {{{config}}}\ndefn init(env): 0\ndefn update(s in): s\ndefn view(s): vector()\n");
+        std::fs::write(dir.join("main.ys"), src).unwrap();
+    };
+    write("zoom: 2, http: [a.dev]");
+    let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
+    let e = game.error.clone().unwrap();
+    assert!(e.contains("zoom, http moved: write window: {zoom: 2} and http: {hosts: [a.dev]}"), "{e}");
+    let mut reload = |config: &str| {
+        write(config);
+        game.stamp.clear();
+        assert!(game.poll_reload());
+        (game.error.clone(), game.config.zoom, game.config.http.clone(), game.raw_config.clone())
+    };
+    // Fixed: it starts, with every key as written (zoom is start-only).
+    let grouped = json!({"window": {"zoom": 2}, "http": {"hosts": ["a.dev"]}});
+    assert_eq!(reload("window: {zoom: 2}, http: {hosts: [a.dev]}"), (None, 2.0, vec!["a.dev".to_string()], grouped.clone()));
+    let (error, zoom, http, raw) = reload("window: {zoom: 2}, http: [b.dev]");
+    assert!(error.unwrap().contains("http moved"));
+    assert_eq!((zoom, http, raw), (2.0, vec!["a.dev".to_string()], grouped));
+    assert_eq!(reload("window: {zoom: 2}, http: {hosts: [b.dev]}").2, ["b.dev"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
 

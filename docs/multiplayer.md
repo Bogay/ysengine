@@ -19,7 +19,7 @@ gay run examples/games/pong --relay ws://localhost:7878
 # in a browser: web/play.html?relay=ws://localhost:7878#pong
 ```
 
-or set `relay: wss://...` in the game's `config()`, so a bundled game finds its
+or set `online: {relay: wss://...}` in the game's `config()`, so a bundled game finds its
 relay by itself (`--relay` and `?relay=` win over it). The game then starts
 offline, with `env.lobby` in `init` and `input.lobby` in every update:
 
@@ -107,8 +107,9 @@ A game opts in from `config()`:
 ```yaml
 defn config()::
   title: My Game
-  netcode: rollback   # online: rollback instead of lockstep
-  rollback-window: 8  # optional: ticks it may run on guesses (8)
+  online:
+    netcode: rollback   # online: rollback instead of lockstep
+    rollback-window: 8  # optional: ticks it may run on guesses (8)
 ```
 
 Then a machine does not wait for the others' inputs. It runs the next tick at
@@ -389,15 +390,16 @@ on the machine whose file changed, so the games can drift apart.
 
 A room is a fixed set of seats by default: it starts when it is full, turns
 newcomers away once it plays, and ends for everyone when a player leaves for
-good. A game that says `seats: open` in its `config()` plays in rooms that take
+good. A game that says `online: {seats: open}` in its `config()` plays in rooms that take
 players in and let them go while it runs (drop-in co-op, a shared sandbox, a
 whiteboard):
 
 ```yaml
 defn config()::
   title: Campfire
-  seats: open        # online: players come and go while it runs
-  max-players: 8     # the most a room takes (8 when not set; at most 16)
+  online:
+    seats: open        # online: players come and go while it runs
+    max-players: 8     # the most a room takes (8 when not set; at most 16)
 ```
 
 ```bash

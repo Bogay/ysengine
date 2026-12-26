@@ -8,7 +8,7 @@
 #                                         the server (docs/leaderboard.md), in another terminal
 #   gay run examples/games/leaderboard
 #
-# The server's address is config() `servers: leaderboard`, which also allows
+# The server's address is config() `http: servers: leaderboard`, which also allows
 # requests to it; `--server leaderboard=URL` (or ?server.leaderboard=URL in
 # the browser) points the game at another one, as the project website does. An answer
 # comes in a later input (input.http), so the game keeps running while a
@@ -28,7 +28,7 @@ defn config()::
   height:: H
   tick-rate: 60
   background: '#141820'
-  servers: {leaderboard: 'http://localhost:8787'}
+  http: {servers: {leaderboard: 'http://localhost:8787'}}
 
 defn init(env):
   s =:: {mode: ready, count: 0, left: 0, name: '', top: null, rank: null, status: loading the board...}

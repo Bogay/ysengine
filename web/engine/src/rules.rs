@@ -8,7 +8,7 @@
 //!
 //! Values cross as JSON text, as the runtime's do.
 
-use crate::{capabilities, pack_override, plugin_manifest, save_slot, sources, version};
+use crate::{capabilities, config_keys, pack_override, plugin_manifest, save_slot, sources, version};
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
@@ -149,6 +149,18 @@ pub fn source_order(files_json: &str, manifests_json: &str, main: &str) -> Resul
     let files: Vec<String> = serde_json::from_value(parse("sources", files_json)?).map_err(|e| JsError::new(&format!("sources: {e}")))?;
     let manifests = manifest_pairs(&parse("plugin manifests", manifests_json)?);
     Ok(json!(plugin_manifest::in_load_order(&files, &manifests, main)).to_string())
+}
+
+/// A game's `config()` as written (as JSON) with the keys of its groups in
+/// one flat map (crates/gay-formats/src/config_keys.rs `flat`). A key at its
+/// place from before the groups is an error that says where it went.
+#[wasm_bindgen(js_name = flatConfig)]
+pub fn flat_config(config_json: &str) -> Result<String, JsError> {
+    let config = parse("config", config_json)?;
+    match config_keys::moved(&config) {
+        Some(e) => Err(JsError::new(&e)),
+        None => Ok(config_keys::flat(&config).to_string()),
+    }
 }
 
 /// The warnings for config `plugins:` (the config as JSON) when the game

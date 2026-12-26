@@ -31,7 +31,7 @@ defn config()::
   about: 'Write a small game in one main.ys with the game running beside it: Run, or Live as you type, and share it as a link.'
   width: 1200
   height: 720
-  resizable: true
+  window: {resizable: true}
   tick-rate: 60
   background: '#101218'
   fonts: [outfit, mono]

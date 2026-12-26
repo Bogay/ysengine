@@ -556,7 +556,10 @@ pub fn with_lint_config(r: &Value, root: &Path) -> Value {
     }
     // The keys config() may return, for the unknown-config-key rule.
     if lint && r.get("config-keys").is_none() {
-        r["config-keys"] = crate::config_keys::KEYS.iter().map(|k| k.name).collect();
+        use crate::config_keys::{GROUPS, KEYS};
+        r["config-keys"] = GROUPS.iter().chain(KEYS).map(|k| k.path()).collect();
+        // The names from before the groups, and where each went.
+        r["config-moved"] = Value::Object(KEYS.iter().filter(|k| k.place.is_some()).map(|k| (k.name.to_string(), k.path().into())).collect());
     }
     r
 }

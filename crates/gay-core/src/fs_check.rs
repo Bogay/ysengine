@@ -652,7 +652,7 @@ pub fn engine_answer(as_: Option<&str>, shown: &str, text: Option<&str>) -> Resu
     let text = match shown {
         "engine://packages.yaml" => engine_packages(),
         PERFORMANCE => text
-            .ok_or_else(|| format!("{PERFORMANCE}: wants performance-record: true in config(), and a game someone plays (not shot, test or replay)"))?,
+            .ok_or_else(|| format!("{PERFORMANCE}: wants run: {{performance-record: true}} in config(), and a game someone plays (not shot, test or replay)"))?,
         SYSTEM_FILE | LOG_FILE => text.ok_or_else(|| format!("read {shown}: not known here"))?,
         _ => engine_notices(),
     };

@@ -1,6 +1,6 @@
 # Takes: a player's run as a recording or a clip
 
-A game with `take: true` in `config()` keeps every input since it started. At any moment the `take`
+A game with `run: {take: true}` in `config()` keeps every input since it started. At any moment the `take`
 effect saves them as a recording, for a bug report that you
 [replay](testing.md#input-recordings-run---record-shot---input) up to the key press, or renders the
 last seconds as a video, for a clip to share. Nothing has to be planned: `gay run --record` is for a
@@ -8,7 +8,7 @@ run you know beforehand that you want. The [share](plugins/share.md) plugin has 
 window and the sending to Discord ready.
 
 ```yaml
-defn config():: {title: Ledge, take: true}
+defn config():: {title: Ledge, run: {take: true}}
 
 defn init(env):: {saved: null}
 
