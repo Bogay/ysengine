@@ -10,10 +10,17 @@ use serde_json::Value;
 use std::path::Path;
 
 #[derive(Debug)]
-pub struct Editor;
+pub struct Editor {
+    /// A person sits at the window, so the editor may ask whether to install
+    /// a plugin a project needs. Without one (`--cmd`) it only names it.
+    pub asks: bool,
+}
 
 /// The editor's requests, for [`gay_core::files::Files::editor`].
-pub static EDITOR: Editor = Editor;
+pub static EDITOR: Editor = Editor { asks: true };
+
+/// The same for `gay edit --cmd`.
+pub static EDITOR_CMD: Editor = Editor { asks: false };
 
 impl EditorFs for Editor {
     fn pkg(&self, root: &Path, r: &Value) -> Result<Value, String> {
@@ -26,6 +33,14 @@ impl EditorFs for Editor {
 
     fn server_code(&self, dir: &Path, r: &Value, main: Option<&str>) -> Result<Value, String> {
         gay_server_core::code::answer(r, &server_app(dir).unwrap_or_default(), main)
+    }
+
+    fn offers(&self, editor: &Path, root: &Path) -> Value {
+        let mut v = gay_packages::pkg::offers(editor, root);
+        if !v.is_null() {
+            v["ask"] = self.asks.into();
+        }
+        v
     }
 }
 

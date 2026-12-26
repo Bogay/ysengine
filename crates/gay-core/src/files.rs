@@ -120,6 +120,12 @@ pub trait EditorFs: Sync + std::fmt::Debug {
     /// Answer a `code` request about the gay-server app in `dir`, whose
     /// program reads as `main` (None: it doesn't read).
     fn server_code(&self, dir: &Path, r: &Value, main: Option<&str>) -> Result<Value, String>;
+    /// `env.edit.offers`: the editor plugins the user could install, with
+    /// the files of the project in `root` they are for. `editor` is the
+    /// editor's own folder. Null for none.
+    fn offers(&self, _editor: &Path, _root: &Path) -> Value {
+        Value::Null
+    }
 }
 
 impl Files {

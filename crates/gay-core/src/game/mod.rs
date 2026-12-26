@@ -661,7 +661,8 @@ pub struct Game {
     /// brings the dialogs' answers: no note that a request waits unanswered.
     pub recorded: bool,
     /// `gay edit <dir>`: `{"dir": "<dir>"}` (with `"server-app"
-    /// {"main" ..}` for a gay-server app's folder), passed to init as
+    /// {"main" ..}` for a gay-server app's folder, `"offers"` with editor
+    /// plugins to install, `EditorFs::offers`), passed to init as
     /// env.edit. Null otherwise.
     pub edit: Value,
 }

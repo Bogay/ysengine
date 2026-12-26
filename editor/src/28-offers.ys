@@ -1,0 +1,104 @@
+!ys-0
+# Official editor plugins that aren't installed (docs/editor.md, "Plugins
+# for a file format"). env.edit.offers says which, with the files of the
+# project each one reads (crates/gay-packages/src/pkg/editor.rs `offers`):
+# {"project" path "ask" bool "plugins" [{name id version description files}]}.
+# When the project has such files the editor asks once, in a dialog, whether
+# to install the plugin; the Plugins tool lists every one of them. Nothing is
+# fetched before a yes. Only `gay edit` in a window asks: the browser has no
+# env.edit.offers, and `--cmd` has "ask" false.
+#
+# State (s.offers): the map above and
+#   open   names the dialog still has to ask about, the first one now
+#   busy   the plugin being installed
+#   error  why the last one failed
+#   done   names installed since the editor opened; they load in the next one
+# The prefs keep "offers-asked", [name project] for each answered question
+# (the last ED-OFFERS-KEPT), and "offers-off" after Never ask.
+
+ED-OFFER-ID =: "offer-ask"
+ED-OFFERS-KEPT =: 200
+
+defn ed-offers(s): get(s "offers") || {}
+
+# The plugins still not installed.
+defn ed-offers-left(o):
+  done =: set(get(o "done"))
+  =>: vec(remove(\(contains?(done get(_ "name"))) get(o "plugins")))
+
+defn ed-offers-named(o name): first(filter(\(get(_ "name") == name) get(o "plugins")))
+
+# s.offers at the start, from env.edit.offers and the prefs.
+defn ed-offers-new(offers prefs):
+  asked =: set(get(prefs "offers-asked"))
+  wanted? =: \(seq(get(_ "files")) && not(contains?(asked vector(get(_ "name") get(offers "project")))))
+  ask? =: get(offers "ask") && not(get(prefs "offers-off"))
+  =>: if(offers assoc(offers "open" if(ask? mapv(\(get(_ "name")) filter(wanted? get(offers "plugins"))) []) "done" []) nil)
+
+# Install the plugin name, for the editor (not the game). Returns [s effects].
+defn ed-offer-install(s name):
+  o =: merge(ed-offers(s) {"busy" name "error" nil})
+  =>: vector(assoc(s "offers" o) vector(hash-map("fs" "pkg" "id" ED-OFFER-ID "op" "offer" "name" name)))
+
+defn ed-offers-drop(o name): assoc(o "open" vec(remove(\(_ == name) get(o "open"))))
+
+# The answer to it.
+defn ed-offers-answer(s in):
+  o =: ed-offers(s)
+  name =: get(o "busy")
+  a =: fs-answer(in ED-OFFER-ID)
+  err =: get(a "error")
+  cond:
+    not(name && a): s
+    err: assoc(s "offers" merge(o {"busy" nil "error" err}))
+    else:
+      o =: ed-offers-drop(merge(o {"busy" nil "error" nil}) name)
+      =>: merge(s {"offers" assoc(o "done" conj(vec(get(o "done")) name)) "msg" str("installed " name " - open the editor again to use it")})
+
+# The question about name is answered for this project.
+defn ed-offers-asked(s name):
+  o =: ed-offers(s)
+  p =: ed-prefs(s)
+  asked =: conj(vec(get(p "offers-asked")) vector(name get(o "project")))
+  =>: merge(s {"offers" assoc(ed-offers-drop(o name) "error" nil) "prefs" assoc(p "offers-asked" vec(take-last(ED-OFFERS-KEPT asked)))})
+
+# The dialog's buttons. Returns [s effects].
+defn ed-offers-take(s ui):
+  o =: ed-offers(s)
+  name =: first(get(o "open"))
+  c =: ui-modal-choice(ui "offer")
+  cond:
+    (nil?(name) || get(o "busy")): vector(s [])
+    (c == 1): ed-offer-install(s name)
+    ((c == 0) || ui-cancelled?(ui "offer")): vector(ed-offers-asked(s name) [])
+    (c == 2): vector(merge(s {"offers" merge(o {"open" [] "error" nil}) "prefs" assoc(ed-prefs(s) "offers-off" true)}) [])
+    else: vector(s [])
+
+defn ed-offer-text(o p):
+  name =: get(p "name")
+  cond:
+    get(o "busy"): str("Installing " name "...")
+    get(o "error"): str(name " could not be installed.\n\n" get(o "error"))
+    else: str("This project has " clojure::string/join(", " get(p "files")) ".\n\nThe editor plugin " name " reads such files. " get(p "description") "\n\nInstall version " get(p "version") " from GAY Engine's official plugins? Like the editor, it can read and write the folders you edit. You can also install it later in the Plugins tool.")
+
+defn ed-offers-dialog(ui s):
+  o =: ed-offers(s)
+  p =: ed-offers-named(o first(get(o "open")))
+  sc =: s.screen
+  w =: min((sc.0 - 40) 480)
+  # As high as the wrapped text, with the title above and the buttons below.
+  opts =: ui-impl-text-opts(ui {})
+  text =: text-wrap(ed-offer-text(o p) (w - 24) opts)
+  lines =: count(clojure::string/split-lines(text))
+  h =: min((sc.1 - 40) (((lines + 2) * text-line-height(opts)) + 80))
+  r =: vector(quot((sc.0 - w) 2) quot((sc.1 - h) 2) w h)
+  # Not now has the focus: an enter meant for something else installs nothing.
+  buttons =: if(get(o "busy") ["Wait..."] vector("Not now" if(get(o "error") "Try again" "Install") "Never ask"))
+  ui-modal: ui "offer" r hash-map("title" "Install an editor plugin?" "text" text "buttons" buttons)
+
+# What to say after "unknown command": the plugin that has such commands
+# (ldtk-init is ldtk-import's) and how to get it, or "".
+defn ed-offers-cmd-hint(s name):
+  word =: \(first(clojure::string/split(str(_) /-/)))
+  p =: first(filter(\(word(get(_ "name")) == word(name)) ed-offers-left(ed-offers(s))))
+  =>: if(p str(". The editor plugin " get(p "name") " has such commands and isn't installed - gay pkg add --editor " get(p "name")) "")

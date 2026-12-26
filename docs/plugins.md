@@ -476,7 +476,8 @@ A registry lists packages by their full id and version, so a game can ask
 for `reg:bogay.dev/trail@^1.2` instead of a URL. Every name in a registry has
 its owner's domain in front ([Owners and signatures](#owners-and-signatures));
 names without one (`hex`, `synth`) are the built-in plugins'. The package
-installs as its short name, `plugins/trail/`. There is no official one: a registry is
+installs as its short name, `plugins/trail/`. The engine names no registry for games (the
+[official editor plugins](#editor-tools) have one of their own): a registry is
 a server you run (`examples/server/registry` is one, a gay-server app built on the
 [registry package](plugins/registry.md)) or a
 folder with the same layout, for a team share or tests, which any static host
@@ -823,6 +824,17 @@ gay pkg add --editor git+https://github.com/someone/gay-tiled-import#v1
 gay pkg list --editor
 gay pkg update --editor
 ```
+
+**Official editor plugins** that don't come with the engine are in the registry
+[gay-plugins](https://github.com/Bogay/gay-plugins), a GitHub repo served as plain files. An
+engine has a copy of its `index.json` from when it was built
+(`crates/gay-packages/official.json`), so `gay pkg add --editor NAME` needs only the short name, and
+installs exactly the version and hash listed there (what the plugin itself `requires` from a registry comes
+in its newest version that fits, as for any package). `gay pkg update --editor` brings an official
+plugin up to the version in your engine's list, so a newer engine can bring a newer importer. The editor offers one when the project has
+files that the plugin's `opens:` names ([Plugins for a file
+format](editor.md#plugins-for-a-file-format)). To try a plugin before it is published there, publish it to a folder and
+name the folder in `GAY_EDITOR_PLUGINS`: `gay edit` then offers what that folder's `index.json` lists.
 
 The folder is `<data>/GAY Engine editor/plugins/` (with its `plugins.lock`
 beside it), where `<data>` is `~/.local/share` on Linux (`$XDG_DATA_HOME`),

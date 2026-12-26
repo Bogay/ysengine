@@ -69,6 +69,11 @@ impl Game {
         // A gay-server app: the editor shows its program, not a game.
         if let Some(main) = editor.server_main(root) {
             game.edit["server-app"] = json!({ "main": main });
+        } else {
+            let offers = editor.offers(dir, root);
+            if !offers.is_null() {
+                game.edit["offers"] = offers;
+            }
         }
         game.load_source().context("loading the editor")?;
         if game.error.is_none() {
