@@ -825,6 +825,10 @@ misses. The summary page warns when a scene takes 3 % more instructions than the
 it was 25 % slower than the reference for three nights, and when its state is so small that the input no longer
 leads to the scene. None of these fails the run.
 
+The games are the newest ones, so a game that already uses what the release doesn't have has no `ratio`
+until the next release, and `reference-error` says what is missing. Its `instructions` are then compared
+with the night before, when the games have not changed since.
+
 Each night adds one line of JSON to `nightly.jsonl` on the `metrics` branch, which shares no history
 with `main`:
 
