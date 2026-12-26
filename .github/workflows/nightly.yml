@@ -1,7 +1,7 @@
 # cargo xtask check --full every night, and when started by hand from the Actions tab, in
 # parallel jobs (full-check.yml). It also checks every game and app of
-# Bogay/gay-engine-examples against this engine (scripts/examples-check.ys), and plays every
-# game on random input (scripts/games-fuzz.ys).
+# Bogay/gay-engine-examples against this engine (scripts/examples-check.ys), looks for a stale
+# notices.yaml, and plays every game on random input (scripts/games-fuzz.ys).
 name: Full checks
 
 on:
@@ -37,6 +37,22 @@ jobs:
       examples_ref: ${{ inputs.examples_ref || 'main' }}
       # Only from main, so every branch's full run shares one cache.
       save_cache: ${{ github.ref == 'refs/heads/main' }}
+
+  # notices.yaml, the licences that every build ships, goes stale when a dependency changes.
+  # A release makes it again (cargo xtask release), but until then main's builds lack them.
+  notices:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Install Linux packages
+        run: sudo apt-get update && sudo apt-get install -y just libasound2-dev libudev-dev
+      - name: Install Rust
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: notices.yaml is current
+        run: just notices-check
 
   # Every game of both repositories on random input (scripts/games-fuzz.ys), with another seed
   # each night. A job of its own, so what it finds never holds up a release's checks.

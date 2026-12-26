@@ -1,0 +1,11 @@
+# The maze's ground tilinds the paths the ghosts take.
+sheet: tiles
+tile: 16
+tiles:
+  wall: {solid: true}
+  mud: {cost: 3}
+terrains:
+  grass:
+    mode: blob
+    layout: blob-47
+    at:

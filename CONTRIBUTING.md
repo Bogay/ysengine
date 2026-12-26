@@ -308,6 +308,7 @@ send a pull request that only renames error types.
   (`scripts/examples-check.ys`, `just examples-check`: `gay test`, `gay lint`, a headless
   shot, and its shaders compiled by Chrome each). A failure there may mean the example needs updating to a changed API, not
   that the engine broke; the summary names the game and the check.
+- The nightly run also fails when `notices.yaml` is stale (`just notices` makes it again).
 - The nightly run also plays every game of both repositories for 30 seconds on random input
   (`scripts/games-fuzz.ys`, `just games-fuzz`), with another seed each night. It fails when
   [`gay fuzz`](docs/testing.md#random-input-gay-fuzz) finds a problem; its `games-fuzz` artifact has

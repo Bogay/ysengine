@@ -84,7 +84,7 @@ defn ed-tset-list(v): if(terrain-impl-variants?(v) vec(v) vector(v))
 defn ed-tset-layout-table(t):
   layout =: get(t "layout")
   mode =: get(t "mode")
-  at =: get(t "at" [0 0])
+  at =: get(t "at") || [0 0]
   when (layout && (get(terrain-layouts layout) == mode)):
     pairs =: keep(\(ed-tset-layout-pair(layout at _)) terrain-impl-masks(mode))
     =>: into(hash-map() pairs)
@@ -573,7 +573,7 @@ defn ed-tset-marks(s tr ts r):
   block =:
     if (lay && (get(terrain-layouts lay) == get(t "mode"))):
       then:
-        at =: get(t "at" [0 0])
+        at =: get(t "at") || [0 0]
         n =: ed-tset-layout-size(lay)
         lr =: ed-slice-screen-rect(tr r vector((at.0 * wh.0) (at.1 * wh.1) (n.0 * wh.0) (n.1 * wh.1)))
         =>: vector(ed-slice-outline(lr color 2) hash-map("text" lay "x" lr.0 "y" (lr.1 - 14) "size" 1 "color" color))
