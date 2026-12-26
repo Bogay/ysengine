@@ -1133,6 +1133,16 @@ fn post_commands() {
     // The next shape is back on the built-in shader.
     b.command(&json!({"rect": [0, 0, 1, 1]})).unwrap();
     assert_eq!(b.batches.last().unwrap().shader, 0);
+    // With `into`, a post draws an image, which holds a place among the layers.
+    b.logical = Some((10, 10));
+    b.command(&json!({"post": "glow", "params": {"glow-amt": 1}, "into": {"name": "a", "size": 0.5}})).unwrap();
+    assert_eq!(b.posts[3].3, Some(PostInto { slot: 0, size: 0.5 }));
+    assert!(b.layers[0].by_post);
+    let e = b.command(&json!({"post": "glow", "params": {"glow-amt": 1}, "into": 3})).unwrap_err();
+    assert!(e.starts_with("post into needs an image name"), "{e}");
+    let e = b.command(&json!({"post": "bloom", "into": "a"})).unwrap_err();
+    assert!(e.contains("only a defshader's post can"), "{e}");
+    assert_eq!(b.posts.len(), 4);
 }
 
 pub(super) fn picks_of(t: &mut dyn Textures, view: Value, at: [f32; 2]) -> Vec<String> {

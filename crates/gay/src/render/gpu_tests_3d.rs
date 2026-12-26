@@ -744,17 +744,17 @@ fn ao_plugin_darkens_corners() {
         if ao {
             world.extend(posts.iter().cloned());
         }
-        let view = json!([{"rect": [0, 0, 64, 64], "color": [1, 0, 0, 1]}, {"group": world}]);
-        gpu.render_to_image((64, 64), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap()
+        let view = json!([{"rect": [0, 0, 128, 128], "color": [1, 0, 0, 1]}, {"group": world}]);
+        gpu.render_to_image((128, 128), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap()
     };
     let (plain, ao) = (shot(false), shot(true));
     let at = |img: &image::RgbaImage, x: u32, y: u32| img.get_pixel(x, y).0;
-    // 8 pixels a unit: the box ends at pixel 24, the floor at 56.
-    for y in [0, 32, 63] {
-        assert_eq!(at(&plain, 25, y), [255; 4]);
-        assert!(at(&ao, 25, y)[0] < 225, "beside the step at y {y}: {:?}", at(&ao, 25, y));
-        assert_eq!(at(&ao, 45, y), [255; 4], "the open floor at y {y}");
-        assert_eq!(at(&ao, 16, y), [255; 4], "the top of the step at y {y}");
-        assert_eq!(at(&ao, 60, y), [255, 0, 0, 255], "past the floor at y {y}");
+    // 16 pixels a unit: the box ends at pixel 48, the floor at 112.
+    for y in [0, 64, 127] {
+        assert_eq!(at(&plain, 49, y), [255; 4]);
+        assert!(at(&ao, 49, y)[0] < 225, "beside the step at y {y}: {:?}", at(&ao, 49, y));
+        assert_eq!(at(&ao, 90, y), [255; 4], "the open floor at y {y}");
+        assert_eq!(at(&ao, 32, y), [255; 4], "the top of the step at y {y}");
+        assert_eq!(at(&ao, 120, y), [255, 0, 0, 255], "past the floor at y {y}");
     }
 }

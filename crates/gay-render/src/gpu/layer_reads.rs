@@ -12,19 +12,23 @@ impl Gpu {
     /// it: a 2D batch's image or the images its shader reads, a post's
     /// images, or a 3D draw the scene's plan keeps (`Scene3d::plan`, as
     /// `draw_3d` culls). A layer's own reads count only when it is read.
-    pub(super) fn layers_read(&self, layers: &[draw::Layer], batches: &[Batch], scenes3d: &[draw::Scene3d], posts: &[draw::Post], logical: (u32, u32)) -> Vec<bool> {
+    pub(super) fn layers_read(&self, layers: &[draw::Layer], batches: &[Batch], scenes3d: &[draw::Scene3d], posts: &[draw::PostPass], logical: (u32, u32)) -> Vec<bool> {
         let mut read = vec![false; layers.len()];
         self.mark_reads(&mut read, batches, scenes3d, posts, logical);
         for k in (0..layers.len()).rev() {
+            let l = &layers[k];
+            // A layer whose posts draw an image that is read runs for that image.
+            if l.posts.iter().any(|p| p.3.is_some_and(|i| read[i.slot as usize])) {
+                read[k] = true;
+            }
             if read[k] {
-                let l = &layers[k];
                 self.mark_reads(&mut read, &l.batches, &l.scenes3d, &l.posts, logical);
             }
         }
         read
     }
 
-    fn mark_reads(&self, read: &mut [bool], batches: &[Batch], scenes3d: &[draw::Scene3d], posts: &[draw::Post], logical: (u32, u32)) {
+    fn mark_reads(&self, read: &mut [bool], batches: &[Batch], scenes3d: &[draw::Scene3d], posts: &[draw::PostPass], logical: (u32, u32)) {
         let mut mark = |t: u32| {
             if t >= LAYER_TEXTURE
                 && let Some(r) = read.get_mut((t - LAYER_TEXTURE) as usize)

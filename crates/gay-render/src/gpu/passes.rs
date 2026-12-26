@@ -2,6 +2,22 @@
 
 use super::*;
 
+/// `size` (up to 1) of a frame of `px` pixels a side: an `into`'s pixels.
+fn share_of(px: (u32, u32), size: f32) -> (u32, u32) {
+    let part = |n: u32| ((n as f32 * size).round() as u32).max(1);
+    if size < 1.0 { (part(px.0), part(px.1)) } else { px }
+}
+
+/// `posts` as they run over a frame: the last one draws the frame, so when it
+/// has an `into`, one that leaves the picture as it is follows.
+pub(super) fn frame_posts(posts: &[draw::PostPass]) -> Vec<draw::PostPass> {
+    let mut posts = posts.to_vec();
+    if posts.last().is_some_and(|p| p.3.is_some()) {
+        posts.push((0, [0.0; draw::MAX_PARAMS], [0; draw::IMAGE_SLOTS], None));
+    }
+    posts
+}
+
 impl Gpu {
     /// The built-in `post: bloom` step over frame `src` (a post target of
     /// `px` pixels): cut out what is brighter than the threshold at half
@@ -159,7 +175,7 @@ impl Gpu {
     /// they see (`post_cam`), from the first of its `scenes3d` that draws
     /// anything, and whether that scene's depth is kept for them (only when
     /// one reads it). Returns the texture post passes bind as their depth.
-    pub(super) fn begin_posts(&mut self, posts: &[draw::Post], scenes3d: &[draw::Scene3d], logical: (u32, u32)) -> u32 {
+    pub(super) fn begin_posts(&mut self, posts: &[draw::PostPass], scenes3d: &[draw::Scene3d], logical: (u32, u32)) -> u32 {
         let first = scenes3d.iter().position(|s| !s.draws.is_empty() || s.camera.sky.is_some());
         self.post_cam = match first {
             Some(k) => post_cam(&scenes3d[k].camera, &scenes3d[k].view_proj(logical)),
@@ -184,19 +200,22 @@ impl Gpu {
     pub(super) fn draw_layers(&mut self, layers: Vec<draw::Layer>, read: &[bool], px: (u32, u32), logical: (u32, u32)) -> Vec<u32> {
         let mut ids = Vec::new();
         for (k, mut l) in layers.into_iter().enumerate() {
-            if !read.get(k).copied().unwrap_or(true) {
+            if l.by_post || !read.get(k).copied().unwrap_or(true) {
                 ids.push(draw::LAYER_TEXTURE + k as u32);
                 continue;
             }
             place_layers(&mut l.batches, &mut l.scenes3d, &ids);
             place_post_images(&mut l.posts, &ids);
             // A group drawn `into` a smaller image (`into: {size: 0.5}`).
-            let px = if l.size < 1.0 { (((px.0 as f32 * l.size).round() as u32).max(1), ((px.1 as f32 * l.size).round() as u32).max(1)) } else { px };
+            let px = share_of(px, l.size);
             let out = self.take_layer_target(px);
             let view = self.layer_view(out);
             // A hosted game's frame is laid out on that game's canvas.
             let logical = l.logical.unwrap_or(logical);
-            self.draw_offscreen(&view, px, logical, [0.0; 4], &l.batches, &l.lights, &l.scenes3d, &l.posts);
+            // Its posts' own images take their places, for what comes after it.
+            for (slot, id) in self.draw_offscreen(&view, px, logical, [0.0; 4], &l.batches, &l.lights, &l.scenes3d, &l.posts) {
+                ids[slot as usize] = id;
+            }
             ids.push(out);
         }
         ids
@@ -205,7 +224,8 @@ impl Gpu {
     /// Draw a frame of its own (a layer or a canvas) into `out`, `px`
     /// pixels over a `logical` canvas cleared to `clear`, then run its post
     /// passes over it in turn, each one's result written as it comes out
-    /// (`Blend::Copy`), the last into `out`.
+    /// (`Blend::Copy`), the last into `out`. Returns the images its posts drew
+    /// `into`: their slots and texture ids.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw_offscreen(
         &mut self,
@@ -216,22 +236,29 @@ impl Gpu {
         batches: &[Batch],
         lights: &[draw::LightSet],
         scenes3d: &[draw::Scene3d],
-        posts: &[draw::Post],
-    ) {
+        posts: &[draw::PostPass],
+    ) -> Vec<(u32, u32)> {
+        let mut made = Vec::new();
         let saved = (self.scaling, self.canvas_clear);
         (self.scaling, self.canvas_clear) = (Scaling::Stretch, Some(clear));
         if posts.is_empty() {
             self.draw_batches(out, px, logical, clear, batches, lights, scenes3d);
         } else {
             let quad = full_quad(logical);
+            let mut posts = frame_posts(posts);
             let a = self.take_layer_target(px);
-            let b = if posts.len() > 1 { self.take_layer_target(px) } else { a };
+            let b = if posts.iter().filter(|p| p.3.is_none()).count() > 1 { self.take_layer_target(px) } else { a };
             let view = self.layer_view(a);
-            let depth = self.begin_posts(posts, scenes3d, logical);
+            let depth = self.begin_posts(&posts, scenes3d, logical);
             self.draw_batches(&view, px, logical, clear, batches, lights, scenes3d);
             self.keep_depth = None;
             let mut src = a;
-            for (i, &(shader, params, images)) in posts.iter().enumerate() {
+            for i in 0..posts.len() {
+                let (shader, params, images, into) = posts[i];
+                if into.is_some() {
+                    made.push(self.post_into(&mut posts[i..], src, depth, px, logical, &quad));
+                    continue;
+                }
                 let passes = if shader == draw::BLOOM_POST {
                     self.bloom_pass(src, px, logical, &quad, params, true)
                 } else {
@@ -249,6 +276,30 @@ impl Gpu {
             self.end_posts();
         }
         (self.scaling, self.canvas_clear) = saved;
+        made
+    }
+
+    /// Run the first of `posts`, which has an `into`, over frame `src` (`px`
+    /// pixels, `depth` its depth) into an image of its own, and give the image
+    /// to the posts after it that read it. Until its shader is built the image
+    /// is clear. Returns the image's slot and texture id. At Stretch scaling.
+    pub(super) fn post_into(&mut self, posts: &mut [draw::PostPass], src: u32, depth: u32, px: (u32, u32), logical: (u32, u32), quad: &[Vertex]) -> (u32, u32) {
+        let (shader, params, images, into) = posts[0];
+        let draw::PostInto { slot, size } = into.expect("a post with an into");
+        let px = share_of(px, size);
+        let out = self.take_layer_target(px);
+        let view = self.layer_view(out);
+        let shader = self.post_shader(shader, draw::Blend::Copy);
+        let passes = if shader == 0 {
+            Vec::new()
+        } else {
+            vec![Batch { normal: Some(depth), images, ..quad_batch(src, shader, params, quad, draw::Blend::Copy) }]
+        };
+        self.draw_batches(&view, px, logical, [0.0; 4], &passes, &[], &[]);
+        for t in posts[1..].iter_mut().flat_map(|p| p.2.iter_mut()).filter(|t| **t == draw::LAYER_TEXTURE + slot) {
+            *t = out;
+        }
+        (slot, out)
     }
 
     /// The next frame of `layer_pool`, made (again) at `size` if it isn't
