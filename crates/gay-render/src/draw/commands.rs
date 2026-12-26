@@ -117,7 +117,7 @@ impl<'a> Builder<'a> {
             }
             let into = match cmd.get("into").filter(|v| !v.is_null()) {
                 None => None,
-                Some(v) => Some(into_target(v)?),
+                Some(v) => Some(into_target("group", v)?),
             };
             // An `into` group ignores `alpha` (even a bad one).
             let alpha = if into.is_some() { 1.0 } else { group_alpha(cmd)? };
@@ -191,17 +191,29 @@ impl<'a> Builder<'a> {
                 return Ok(());
             }
             (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
+            let into = cmd.get("into").filter(|v| !v.is_null()).map(|v| into_target("post", v)).transpose()?;
             // A game's own defshader named bloom or tonemap wins over the built-in step.
             if let Some(&(_, id, keys)) = BUILTIN_POSTS.iter().find(|b| b.0 == name)
                 && self.textures.shader(&self.sc(name)).is_none()
             {
+                if into.is_some() {
+                    return Err(format!("post {name} can't draw into an image: only a defshader's post can"));
+                }
                 let (params, problem) = builtin_params(cmd, name, keys);
-                self.posts.push((id, params, [0; IMAGE_SLOTS]));
+                self.posts.push((id, params, [0; IMAGE_SLOTS], None));
                 return problem;
             }
             let problem = self.use_shader(name, cmd, false);
             if self.shader != 0 {
-                self.posts.push((self.shader, self.params, self.shader_images()));
+                let images = self.shader_images();
+                // Named only now: the shader's own reads of the name mean the image before it.
+                let into = into.map(|(name, size)| {
+                    let slot = self.layers.len() as u32;
+                    self.layers.push(Layer::by_post());
+                    self.targets.insert(self.sc(&name).into_owned(), LAYER_TEXTURE + slot);
+                    PostInto { slot, size }
+                });
+                self.posts.push((self.shader, self.params, images, into));
             }
             (self.shader, self.params) = (0, [0.0; MAX_PARAMS]);
             return problem;
@@ -286,7 +298,7 @@ impl<'a> Builder<'a> {
         }
         let mut scenes3d = vec![b.scene];
         scenes3d.append(&mut b.clipped);
-        let layer = Layer { batches: b.batches, scenes3d, lights: b.lights, posts: b.posts, size, logical: self.own_frame.then_some(logical) };
+        let layer = Layer { batches: b.batches, scenes3d, lights: b.lights, posts: b.posts, size, logical: self.own_frame.then_some(logical), by_post: false };
         (self.layers, self.targets, self.batch3d, self.with) = (b.layers, b.targets, b.batch3d, b.with);
         let k = self.layers.len() as u32;
         self.layers.push(layer);

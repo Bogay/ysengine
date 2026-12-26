@@ -1087,6 +1087,34 @@ defn view(s)::
 - It works in post passes, on 2D shapes and on meshes, billboards and ribbons, and in a mesh
   shader's [vertex part](#moving-vertices-by-an-image), which can move vertices by it.
 
+#### Post into an image
+
+A `post` with `into: name` draws its result into an image of that name and leaves the frame as it
+is. The posts after it read the image, so a step that costs much can run on fewer pixels and
+still see the whole frame and its [depth](#depth-and-the-camera-in-post-shaders):
+
+```yaml
+- group:
+  - # the 3D world
+  - post: find-shade
+    into: {name: shade, size: 0.5}      # a quarter of the pixels
+  - post: smooth-shade                  # reads image("shade" uv), draws the next one
+    into: {name: shade, size: 0.5}
+  - post: darken                        # sample(uv) is the frame, image("shade" uv) the shade
+```
+
+- `into` takes what a group's does: a name, or `{name: shade, size: 0.5}` with a size from 1/16 to 1.
+- In the shader, `sample(uv)`, `depth(uv)` and `image` read what they always do. `fwidth(uv)` is a
+  pixel of the image it draws. At half size a pixel's middle lies between four of the frame's.
+- A shader that reads the name it draws into gets the image from before it, so steps can take turns
+  on one name.
+- What is drawn after the group reads the image too (`sprite: shade` shows it, to look at a step).
+  At the top level, where posts run last, only the posts after it do.
+- The image holds what the shader returns, clear until the shader is ready in the first frames.
+  Let 0 mean "nothing" in it.
+- Only a `defshader`'s post takes `into`; `bloom` and `tonemap` don't.
+- The [ao](plugins/ao.md) plugin works this way.
+
 #### Render recipes
 
 `hdr`, groups with posts, `into` and `image` are the parts the engine's own steps are made
@@ -1170,6 +1198,8 @@ A post shader can see the 3D under the part of the frame it covers:
   distance in front of the camera, the same measure as `depth`. A point behind the camera
   has `.z` below 0 and a mirrored `.xy`, so check `.z > 0` before using its place.
 - `cam-pos`: where the camera is.
+- `depth-size`: how many pixels wide and high the depth is (a vec2). `vec2(1 1) / depth-size` is
+  the step from one of its pixels to the next, also in a post that draws into a smaller image.
 
 The 3D they see is the post's own: in a group with posts, the group's 3D (a scene that
 starts from the `camera3d` before the group), else the frame's 3D. When that has several
@@ -1194,14 +1224,14 @@ defshader marker(uv color):
   =>: vec4(mix(c.rgb [1 1 0] on) max(c.a on))
 ```
 
-Only a frame or group whose posts read `depth` or `world-at` keeps its depth for them (one
+Only a frame or group whose posts read `depth`, `world-at` or `depth-size` keeps its depth for them (one
 small extra pass); `screen-pos` and `cam-pos` cost nothing. `depth`, `world-at` and
 `screen-pos` read 3D in post passes and in mesh shaders (below); on a 2D shape they read nothing
 useful. `cam-pos` also works in a mesh's shader, where it is the scene's camera.
 
 #### Depth in mesh shaders
 
-`depth(uv)`, `world-at(uv)` and `screen-pos(p)` work in a `defshader` that draws meshes,
+`depth(uv)`, `world-at(uv)`, `screen-pos(p)` and `depth-size` work in a `defshader` that draws meshes,
 billboards or ribbons too, for an intersection glow: a shield that lights up where it cuts into
 the scene.
 

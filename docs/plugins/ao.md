@@ -3,8 +3,8 @@
 An optional plugin for 3D scenes: corners, cracks and the ground under things get a little less
 light, as they do in a real room (ambient occlusion). It makes plain meshes look as if they stand on
 the floor. A game wants it when its scenes have much even light and few shadows. It is plain YS in
-[`plugins/ao/`](../../plugins/ao/): three [post passes](../drawing.md#post-processing) that work on
-the finished picture and its depth, so the meshes and their shaders stay as they are.
+[`plugins/ao/`](../../plugins/ao/): [post passes](../drawing.md#post-processing) that work on the
+finished picture and its depth, so the meshes and their shaders stay as they are.
 
 ## Using it
 
@@ -46,7 +46,7 @@ defn view(s):
 
 | Function | What it does |
 |---|---|
-| `ao-posts(opts=nil)` | The post passes, a list of three commands for the end of the group with the 3D. `opts` has any of the keys below. |
+| `ao-posts(opts=nil)` | The post passes, a list of commands for the end of the group with the 3D. `opts` has any of the keys below. |
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -54,16 +54,17 @@ defn view(s):
 | `distance` | 60 | How far from the camera there is shade, in world units. |
 | `strength` | 1.5 | How dark the shade is. 0 is none, 0.5 is faint and 3 is heavy. |
 | `tint` | `[0, 0, 0]` | The colour (linear, 0 to 1) that full shade multiplies the picture by. |
+| `size` | 0.5 | How big the image is that the shade is worked out in, a share of the picture's. 1 is a little finer on thin things and costs more than twice as much ([Cost](#cost)). |
 
-`ao-defaults` holds the defaults. The shaders are `ao-find` and `ao-smooth`; a game can copy the
-plugin's folder and change them.
+`ao-defaults` holds the defaults. The shaders are `ao-find`, `ao-smooth` and `ao-darken`; a
+game can copy the plugin's folder and change them.
 
 ## Cost
 
-It costs nothing per mesh and three passes over the picture: the first reads the depth 18 times a
-pixel, the other two 6 times each. The cost grows with the window's size and not with the scene.
-On a GTX 1060 at 1920x1080 it takes about 2.8 ms a frame with the default `radius`: 1.9 ms to find
-the shade and 0.9 ms to smooth it. Give players a switch for slow graphics cards.
+It costs nothing per mesh. Three passes work on an image of half the picture's size (`size`), and one
+puts the shade on the whole picture. The cost grows with the window's size and not with the scene.
+On a GTX 1060 at 1920x1080 all of it takes about 1.6 ms a frame, and about 3.5 ms with `size: 1`.
+Give players a switch for slow graphics cards.
 
 ## Limits
 
@@ -73,5 +74,3 @@ the shade and 0.9 ms to smooth it. Give players a switch for slow graphics cards
   ambient light.
 - See-through meshes count as solid: a window pane shades and is shaded, and what is behind it gets
   no shade. Meshes with `blend: add` count as not there.
-- The surfaces it covers come out solid. A half see-through edge of a mesh in a group without a sky
-  turns opaque.

@@ -131,7 +131,7 @@ impl<'a> Builder<'a> {
                 lights.iter_mut().for_each(LightSet::full_bright);
             }
         }
-        let layer = Layer { batches: b.batches, scenes3d, lights, posts: b.posts, size: 1.0, logical: Some(game.size) };
+        let layer = Layer { batches: b.batches, scenes3d, lights, posts: b.posts, size: 1.0, logical: Some(game.size), by_post: false };
         (self.layers, self.targets, self.batch3d) = (b.layers, b.targets, b.batch3d);
         let k = self.layers.len() as u32;
         self.layers.push(layer);

@@ -194,7 +194,7 @@ pub(super) fn place_layers(batches: &mut [Batch], scenes3d: &mut [draw::Scene3d]
 }
 
 /// The same for the images post passes read by name.
-pub(super) fn place_post_images(posts: &mut [draw::Post], ids: &[u32]) {
+pub(super) fn place_post_images(posts: &mut [draw::PostPass], ids: &[u32]) {
     for t in posts.iter_mut().flat_map(|p| p.2.iter_mut()) {
         if *t >= draw::LAYER_TEXTURE
             && let Some(&id) = ids.get((*t - draw::LAYER_TEXTURE) as usize)

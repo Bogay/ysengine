@@ -372,6 +372,56 @@ fn group_into_draws_a_named_image() {
     assert!(b.command(&json!({"group": [], "into": {"name": "x", "size": "big"}})).is_err());
 }
 
+/// A post `into` a named image leaves the frame as it is: the posts after it
+/// read what it drew, at its own size, and so does what comes after its group.
+#[test]
+fn post_into_draws_a_named_image() {
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("gay-engine-post-into-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // step: how much of the picture one pixel is, in red; the picture's red in green.
+    let src = "!ys-0\ndefshader step(uv color):\n  =>: vec4(fwidth(uv).x sample(uv).r 0 1)\n\
+               defshader more(uv color):\n  =>: image(\"side\" uv) + vec4(0 0 0.25 0)\n\
+               defshader show(uv color):\n  =>: vec4(image(\"side\" uv).rgb 1)\n\
+               defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+    std::fs::write(dir.join("main.ys"), src).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
+    assert_eq!(game.error, None);
+    let instance = instance();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    assert!(gpu.set_shaders(&game.shaders).is_empty());
+    use serde_json::json;
+    // Linear light, in eighths.
+    let shot = |gpu: &mut Gpu, view: serde_json::Value| {
+        let img = gpu.render_to_image((16, 8), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        let eighths = |v: u8| (f64::from(v) / 255.0).powf(2.2) * 8.0;
+        let p = img.get_pixel(3, 3).0;
+        [p[0], p[1], p[2]].map(|v| eighths(v).round() as u32)
+    };
+    let red = json!({"rect": [0, 0, 16, 8], "color": [1, 0, 0, 1]});
+    let side = |post: &str, size: f64| json!({"post": post, "into": {"name": "side", "size": size}});
+    let show = json!({"post": "show"});
+    // One pixel in 8 across at half size, one in 4 at a quarter.
+    assert_eq!(shot(&mut gpu, json!([red, side("step", 0.5), show])), [1, 8, 0]);
+    assert_eq!(shot(&mut gpu, json!([red, side("step", 0.25), show])), [2, 8, 0]);
+    // A post reads the name's image from before it draws the next one.
+    assert_eq!(shot(&mut gpu, json!([red, side("step", 0.5), side("more", 0.5), side("more", 0.5), show])), [1, 8, 4]);
+    // Alone it leaves the frame as it is.
+    assert_eq!(shot(&mut gpu, json!([red, side("step", 0.5)])), [8, 0, 0]);
+    // In a group: the group shows as it was, and what is drawn after it reads the image.
+    let group = json!({"group": [red, side("step", 0.5)]});
+    assert_eq!(shot(&mut gpu, json!([group])), [8, 0, 0]);
+    assert_eq!(shot(&mut gpu, json!([group, {"sprite": "side"}])), [1, 8, 0]);
+    let hidden = json!({"group": [red, side("step", 0.5)], "into": "unread"});
+    assert_eq!(shot(&mut gpu, json!([hidden, {"sprite": "side"}])), [1, 8, 0], "a group not read itself still draws it");
+    // In a canvas.
+    let canvas = json!({"canvas": "c", "size": [16, 8], "draw": [red, side("step", 0.5), show]});
+    assert_eq!(shot(&mut gpu, json!([canvas, {"sprite": "c"}])), [1, 8, 0]);
+}
+
 /// Shaders read images by name: a post composing a group drawn `into`
 /// an image over the frame, a shape reading a canvas; a name with no
 /// image reads clear and says so.

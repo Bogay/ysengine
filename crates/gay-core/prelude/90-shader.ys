@@ -4,8 +4,8 @@
 #     =>: vec4(color.rgb (intensity * (1 - d)))
 # The arguments name the texture coordinate and the vertex color. Also in
 # scope: xy (canvas pixel), time, size; in post passes and on meshes depth(uv),
-# world-at(uv), screen-pos(p) (on meshes: the opaque meshes' depth, uv is xy / size)
-# and cam-pos. image("glow" uv) reads the
+# world-at(uv), screen-pos(p) (on meshes: the opaque meshes' depth, uv is xy / size),
+# depth-size (the depth's pixels) and cam-pos. image("glow" uv) reads the
 # image of that name (a group drawn into it, a canvas or an asset; up to 4
 # names a shader; image-repeat("rock" uv) tiles it, image-pixel("mask" uv) reads one pixel) on 2D shapes, meshes and in post passes. On meshes also
 # world-pos, world-normal, view-dir, sun-dir, sun-color, ambient and sunlit.
@@ -47,6 +47,8 @@ sh-builtins =::
   sunlit: ys_sunlit(in.world, normalize(in.normal))
   # In post passes: the camera of the 3D the post covers.
   cam-pos: u.cam_pos.xyz
+  # How many pixels wide and high the depth is (on meshes too).
+  depth-size: ys_depth_size()
 
 defn- sh-fail(msg): throw(ex-info(msg {}))
 
@@ -116,6 +118,7 @@ sh-value-types =::
   'ys_ambient_at(normalize(in.normal))': vec3
   'ys_sunlit(in.world, normalize(in.normal))': float
   'u.cam_pos.xyz': vec3
+  'ys_depth_size()': vec2
   'u.eye.xyz': vec3
   'ys_vnormal': vec3
   'ys_vsmooth': vec3
@@ -687,8 +690,8 @@ defn- sh-vertex-build(f typed fs):
   ret =: sh-do(drop(3 f) env)
   st =: deref(sh-impl-state)
   body =: str(apply(str map(fn([l] str(l "\n")) get(st "stmts"))) "  return " ret ";\n")
-  when re-find(/\bin\./ body):
-    sh-fail: "a vertex part can't read xy, world-pos, view-dir, ambient or sunlit (they are the fragment's); it has its position, world-normal, smooth-normal, color, uv, sun-dir, sun-color, time, size, cam-pos and parameters"
+  when re-find(/\bin\.|ys_depth_size/ body):
+    sh-fail: "a vertex part can't read xy, world-pos, view-dir, ambient or sunlit (they are the fragment's), nor depth-size; it has its position, world-normal, smooth-normal, color, uv, sun-dir, sun-color, time, size, cam-pos and parameters"
   =>::
     wgsl:: body
     params:: sh-param-list(st)

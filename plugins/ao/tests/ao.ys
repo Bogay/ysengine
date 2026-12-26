@@ -3,12 +3,13 @@
 
 ao-sh =: \(get(deref(engine-shaders) _))
 ao-plain =: ao-posts()
-ao-mine =: ao-posts({"radius" 2 "tint" [0.1 0 0.2] "strength" 1})
+ao-mine =: ao-posts({"radius" 2 "tint" [0.1 0 0.2] "strength" 1 "size" 1})
 ao-params =: \(mapv(fn([c] get(c "params")) _))
 
 =>: check(
-  expect("every shader compiles" mapv(\(get(ao-sh(_) "error")) ["ao-find" "ao-smooth"]) [nil nil])
-  expect("find, smooth across, smooth down" mapv(\(get(_ "post")) ao-plain) ["ao-find" "ao-smooth" "ao-smooth"])
-  expect("only the last pass darkens" mapv(\(get(_ "strength")) rest(ao-params(ao-plain))) [0 get(ao-defaults "strength")])
-  expect("each way once" mapv(\(get(_ "dir")) rest(ao-params(ao-plain))) [[1 0] [0 1]])
-  expect("options go to the passes that take them" ao-params(ao-mine) [{"radius" 2 "distance" 60} {"dir" [1 0] "distance" 60 "tint" [0.1 0 0.2] "strength" 0} {"dir" [0 1] "distance" 60 "tint" [0.1 0 0.2] "strength" 1}]))
+  expect("every shader compiles" mapv(\(get(ao-sh(_) "error")) ["ao-find" "ao-smooth" "ao-darken"]) [nil nil nil])
+  expect("find, smooth across and down, darken" mapv(\(get(_ "post")) ao-plain) ["ao-find" "ao-smooth" "ao-smooth" "ao-darken"])
+  expect("all but the last draw into the half-size image" mapv(\(get-in(_ ["into" "size"])) ao-plain) [0.5 0.5 0.5 nil])
+  expect("each way once" mapv(\(get(_ "dir")) subvec(ao-params(ao-plain) 1 3)) [[1 0] [0 1]])
+  expect("size is kept where the engine takes it" mapv(\(get-in(ao-posts({"size" _}) [0 "into" "size"])) [0 0.3 7]) [0.0625 0.3 1])
+  expect("options go to the passes that take them" [first(ao-params(ao-mine)) last(ao-params(ao-mine))] [{"radius" 2 "distance" 60} {"tint" [0.1 0 0.2] "strength" 1 "part" 1}]))

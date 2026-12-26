@@ -352,7 +352,7 @@ pub(super) fn compile_shader(name: &str, info: &serde_json::Value) -> Result<Sha
             Err(format!("shader {name}:\n{}", if for_meshes { e3 } else { e }))
         }
         (wgsl, wgsl3d) => {
-            let reads_depth = body.contains("ys_depth(") || body.contains("ys_world_at(");
+            let reads_depth = ["ys_depth(", "ys_world_at(", "ys_depth_size("].iter().any(|k| body.contains(k));
             // The vertex part's list starts with the fragment's: they share the slots.
             let images = vertex.unwrap_or(info).get("images").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
             Ok(ShaderSource { name: name.to_string(), wgsl, wgsl3d, params: params.into(), reads_depth, reads_sun: reads_sun(body), images, warps: vbody.is_some(), reads_smooth: vbody.is_some_and(|v| v.contains("ys_vsmooth")) })
@@ -397,7 +397,7 @@ pub(super) fn shader_module_source_3d(body: &str, vertex: Option<&str>, fields: 
     let decl = &each.decl;
     let images = if [&body, vertex.unwrap_or("")].iter().any(|b| b.contains("ys_img")) { IMAGES } else { "" };
     let noise = noise_for(&[&body, vertex.unwrap_or("")]);
-    let depth = if ["ys_depth(", "ys_world_at(", "ys_screen_pos("].iter().any(|k| body.contains(k)) { DEPTH_3D } else { "" };
+    let depth = if ["ys_depth(", "ys_world_at(", "ys_screen_pos(", "ys_depth_size("].iter().any(|k| body.contains(k)) { DEPTH_3D } else { "" };
     format!(
         "{common}{images}{noise}{depth}struct YsParams {{ {fields}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
          @group(2) @binding(0) var<uniform> ys_params: YsParams;\n{decl}\

@@ -37,13 +37,14 @@
 //!     inside: vertex colours and 3D tints, so a `defshader` shape whose shader
 //!     ignores `color` doesn't fade, and GPU particles keep their own alpha.
 //!     `into` ignores `alpha`.
-//!   {post: "shader", params: {...}}
+//!   {post: "shader", params: {...}, into: {name: "glow", size: 0.5}}
 //!     after the frame is drawn, runs a `defshader` shader over all of it
 //!     (`sample(uv)` reads the frame). Several run in view order. A `post`
 //!     among a group's own commands covers only that group: the group is
 //!     drawn into a frame of its own (`Layer`), its posts run over that, and
 //!     the result is drawn where the group stands. Inside a `canvas`, a post
-//!     covers the canvas.
+//!     covers the canvas. With `into`, its result goes into that image, for the
+//!     posts after it to read, and the frame stays as it is.
 //!   {camera3d: [x y z], target: [x y z], up, fov: 60, near, far, ortho: h}
 //!   {light3d: [dx dy dz], color, ambient, shadows}  (a sun shining along [dx dy dz])
 //!   {light3d: true, pos: [x y z], color, range: 5, energy: 1}  (a point light)
@@ -213,6 +214,18 @@ pub const IMAGE_SLOTS: usize = 4;
 /// A `post` pass, or a 3D draw's `defshader`: its shader, params and the
 /// images it reads (see `Batch`).
 pub type Post = (u32, [f32; MAX_PARAMS], [u32; IMAGE_SLOTS]);
+
+/// A `post` command: its shader, params and images as in `Post`, and the image
+/// it draws into instead of the frame, if it has an `into`.
+pub type PostPass = (u32, [f32; MAX_PARAMS], [u32; IMAGE_SLOTS], Option<PostInto>);
+
+/// A `post`'s `into`: the image is texture `LAYER_TEXTURE + slot`, `size` times
+/// the frame's size (`into_target`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PostInto {
+    pub slot: u32,
+    pub size: f32,
+}
 
 /// Most `light2d` lights one frame can have: the size of the renderer's
 /// light array (crates/gay-render/src/gpu/). Lights past it are left out, with a message.
@@ -1091,9 +1104,9 @@ pub struct Builder<'a> {
     /// The enclosing 3D groups' transform (#550), applied to meshes and
     /// billboards; None outside any.
     xf3: Option<crate::mesh::Mat4>,
-    /// `post` commands in view order: (pipeline, params) for each
-    /// full-screen pass run over the finished frame.
-    pub posts: Vec<Post>,
+    /// `post` commands in view order: the full-screen passes run over the
+    /// finished frame.
+    pub posts: Vec<PostPass>,
     pub scene: Scene3d,
     /// The 3D scenes of clipped groups, in the order they started.
     pub clipped: Vec<Scene3d>,
@@ -1256,28 +1269,38 @@ pub struct Layer {
     pub batches: Vec<Batch>,
     pub scenes3d: Vec<Scene3d>,
     pub lights: Vec<LightSet>,
-    pub posts: Vec<Post>,
+    pub posts: Vec<PostPass>,
     /// Its frame's size as a share of the canvas's on screen (a group
     /// `into` a named image can ask for less, `into: {size: 0.5}`).
     pub size: f32,
     /// The canvas its commands are laid out on, when it is not the frame's
     /// own: a hosted game's (`Builder::hosted_frame`).
     pub logical: Option<(u32, u32)>,
+    /// Only holds the place of the image a `post` draws (`PostInto::slot`):
+    /// there is nothing to draw for it here.
+    pub by_post: bool,
 }
 
-/// A group's `into`: `name`, or `{name: n, size: s}` (s from 1/16 to 1,
+impl Layer {
+    /// The place of a post's image.
+    fn by_post() -> Layer {
+        Layer { batches: Vec::new(), scenes3d: Vec::new(), lights: Vec::new(), posts: Vec::new(), size: 1.0, logical: None, by_post: true }
+    }
+}
+
+/// A group's or a post's (`what`) `into`: `name`, or `{name: n, size: s}` (s from 1/16 to 1,
 /// default 1: the image's size as a share of the canvas on screen).
-fn into_target<'v, N: Node<'v>>(v: N) -> Result<(String, f32), String> {
+fn into_target<'v, N: Node<'v>>(what: &str, v: N) -> Result<(String, f32), String> {
     let (name, size) = match v.as_str() {
         Some(n) => (Some(n.to_string()), None),
         None => (v.get("name").and_then(|n| n.as_str().map(str::to_string)), v.get("size")),
     };
-    let Some(name) = name.filter(|n| !n.is_empty()) else { return Err("group into needs an image name (into: glow, or into: {name: glow, size: 0.5})".into()) };
+    let Some(name) = name.filter(|n| !n.is_empty()) else { return Err(format!("{what} into needs an image name (into: glow, or into: {{name: glow, size: 0.5}})")) };
     let size = match size.filter(|s| !s.is_null()) {
         None => 1.0,
         Some(s) => match s.as_f64().filter(|x| x.is_finite()) {
             Some(x) => (x as f32).clamp(1.0 / 16.0, 1.0),
-            None => return Err(format!("group into {name}: size should be a number from 1/16 to 1")),
+            None => return Err(format!("{what} into {name}: size should be a number from 1/16 to 1")),
         },
     };
     Ok((name, size))

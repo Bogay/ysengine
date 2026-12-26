@@ -544,6 +544,7 @@ impl Gpu {
         // Render to texture: draw the scene offscreen at the size the canvas
         // has on screen, then run each post shader over the previous frame.
         self.ensure_post_targets(px);
+        let mut posts = passes::frame_posts(&posts);
         let quad = full_quad(logical);
         let views: Vec<wgpu::TextureView> =
             self.post_targets.iter().map(|t| t.texture.as_ref().unwrap().create_view(&Default::default())).collect();
@@ -552,8 +553,15 @@ impl Gpu {
         let depth = self.begin_posts(&posts, &scenes3d, logical);
         self.draw_batches(&views[0], px, logical, background, &scene, &lights, &scenes3d);
         self.keep_depth = None;
-        for (i, &(shader, params, images)) in posts.iter().enumerate() {
-            let src = POST_TEXTURE + (i % 2) as u32;
+        // Which of the two frames holds the picture so far.
+        let mut at = 0;
+        for i in 0..posts.len() {
+            let (shader, params, images, into) = posts[i];
+            let src = POST_TEXTURE + at as u32;
+            if into.is_some() {
+                self.post_into(&mut posts[i..], src, depth, px, logical, &quad);
+                continue;
+            }
             let batches = if shader == draw::BLOOM_POST {
                 self.bloom_pass(src, px, logical, &quad, params, false)
             } else {
@@ -566,7 +574,8 @@ impl Gpu {
                 self.draw_batches(target, target_size, logical, [0.0, 0.0, 0.0, 1.0], &all, &lights, &[]);
                 break;
             }
-            self.draw_batches(&views[(i + 1) % 2], px, logical, [0.0, 0.0, 0.0, 1.0], &batches, &[], &[]);
+            at = 1 - at;
+            self.draw_batches(&views[at], px, logical, [0.0, 0.0, 0.0, 1.0], &batches, &[], &[]);
         }
         self.end_posts();
         self.scaling = saved;
