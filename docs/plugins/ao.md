@@ -52,7 +52,7 @@ defn view(s):
 |---|---|---|
 | `radius` | 0.8 | How far things shade each other, in world units. |
 | `distance` | 60 | How far from the camera there is shade, in world units. |
-| `strength` | 1.5 | How dark the shade is. 0.5 is faint and 3 is heavy; keep it above 0. |
+| `strength` | 1.5 | How dark the shade is. 0 is none, 0.5 is faint and 3 is heavy. |
 | `tint` | `[0, 0, 0]` | The colour (linear, 0 to 1) that full shade multiplies the picture by. |
 
 `ao-defaults` holds the defaults. The shaders are `ao-find` and `ao-smooth`; a game can copy the
@@ -62,9 +62,8 @@ plugin's folder and change them.
 
 It costs nothing per mesh and three passes over the picture: the first reads the depth 18 times a
 pixel, the other two 6 times each. The cost grows with the window's size and not with the scene.
-On a
-GTX 1060 at 1920x1080 it takes about 2.8 ms a frame with the default `radius`: 1.9 ms to find the
-shade and 0.9 ms to smooth it. Give players a switch for slow graphics cards.
+On a GTX 1060 at 1920x1080 it takes about 2.8 ms a frame with the default `radius`: 1.9 ms to find
+the shade and 0.9 ms to smooth it. Give players a switch for slow graphics cards.
 
 ## Limits
 

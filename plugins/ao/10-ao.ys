@@ -2,7 +2,7 @@
 # ---- ao: ambient occlusion ----
 # An optional plugin (docs/plugins/ao.md): corners, cracks and the ground
 # under things darken, found in the picture's depth after it is drawn.
-#   ao({"radius" 0.6})
+#   ao-posts({"radius" 0.6})
 # gives the post passes, for after the 3D and before the 2D on top. The first
 # keeps what it finds in the picture's alpha, the others smooth it and darken
 # the picture by it.
@@ -78,7 +78,7 @@ defshader ao-smooth(uv color):
 
 # The params when none are given: `radius`, how far things shade each other,
 # and `distance`, how far from the camera (both in world units); `strength`,
-# how dark (1 as found, 2 darker); `tint`, what shade turns a colour toward.
+# how dark (0 none, 1 as found, 2 darker); `tint`, what shade turns a colour toward.
 ao-defaults =::
   radius: 0.8
   distance: 60
@@ -87,11 +87,12 @@ ao-defaults =::
 
 # The post passes that darken corners, cracks and the ground under things:
 # a list of commands for the end of the group that draws the 3D. `opts` has
-# any of `ao-defaults`' keys.
+# any of `ao-defaults`' keys. The last pass's strength stays above 0, or it
+# would leave in the alpha what ao-find keeps there.
 defn ao-posts(opts=nil):
   p =: merge(ao-defaults (opts || {}))
   smooth =: \(hash-map("post" "ao-smooth" "params" hash-map("dir" _1 "distance" p.distance "tint" p.tint "strength" _2)))
   =>: vector(
     hash-map("post" "ao-find" "params" select-keys(p ["radius" "distance"]))
     smooth([1 0] 0)
-    smooth([0 1] p.strength))
+    smooth([0 1] max(0.001 p.strength)))
