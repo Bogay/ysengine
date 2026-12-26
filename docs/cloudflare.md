@@ -128,7 +128,7 @@ The export already has what Pages needs:
 ## 3. Play
 
 Players can pick a room in the relay's lobby: open the game page with
-`?relay=wss://relay.<you>.workers.dev` (or set `relay:` in the game's
+`?relay=wss://relay.<you>.workers.dev` (or set `online: {relay: ..}` in the game's
 `config()` before bundling it, and then nothing is needed in the URL), and on the
 desktop run `gay run examples/games/pong --relay wss://relay.<you>.workers.dev`.
 See [the lobby](multiplayer.md#the-lobby).

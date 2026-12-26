@@ -122,7 +122,7 @@ impl TakeKeeper {
     /// this kind of run can't be replayed from its inputs alone.
     pub fn new(game: &Game, saves: &Value, why_not: Option<&str>) -> TakeKeeper {
         let take = match why_not {
-            _ if !game.config.take => Err("wants take: true in config(), when the game starts".to_string()),
+            _ if !game.config.take => Err("wants run: {take: true} in config(), when the game starts".to_string()),
             Some(w) => Err(w.to_string()),
             None => Ok(Take::new(&recording_head(game, saves))),
         };
@@ -338,7 +338,7 @@ mod tests {
 
     const GAME: &str = "!ys-0
 
-defn config():: {title: T, width: 32, height: 20, take: true}
+defn config():: {title: T, width: 32, height: 20, run: {take: true}}
 
 defn init(env):: {x: 0}
 

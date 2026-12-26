@@ -578,7 +578,7 @@ const PREVIEW_KEYS: &[&str] = &["id", "title", "about", "version", "engine", "re
 
 /// What a game will ask its sandbox for, from its config, for a launcher to
 /// show (and suggest `--allow` words from) before it runs it: `{"http"
-/// [hosts] "net" true}`, the hosts its config `http` and `servers` name and
+/// [hosts] "net" true}`, the hosts config's `http` names (its `hosts` and `servers`) and
 /// whether it plays online through a `relay`. A preview like the rest: the
 /// sandbox enforces what the launcher allows, whatever this says. None for
 /// a game that wants neither.
@@ -607,7 +607,7 @@ fn game_pack(o: &Opts, name: &str) -> Result<()> {
         println!("{line}");
     }
     if o.sign {
-        let (config, raw) = gay_core::game::Game::read_raw_config(&o.game).context("reading the game's config")?;
+        let (config, raw) = gay_core::game::Game::read_flat_config(&o.game).context("reading the game's config")?;
         let at = crate::release_file::write(&o.out, &p, &config, &crate::release_file::Extra { shared: raw.get("shared").cloned(), migrates_from: o.migrates_from.clone(), yank: o.yank.clone() })?;
         println!("wrote its release statement to {} (publish it as {})", at.0.display(), at.1);
     }
@@ -630,7 +630,7 @@ pub struct GamePackage {
 /// `name` is the package's name when the game has no id. The editor's
 /// `{"fs" "pkg" "op" "game"}` packs with it too (src/pkg.rs).
 pub fn game_package(game: &Path, out: &Path, name: &str, sign: bool) -> Result<GamePackage> {
-    let (config, raw) = gay_core::game::Game::read_raw_config(game).context("reading the game's config")?;
+    let (config, raw) = gay_core::game::Game::read_flat_config(game).context("reading the game's config")?;
     let mut ignore = Ignore::load(game);
     if ignore.matches(Path::new("main.ys"), false).is_some() {
         bail!("{IGNORE_FILE} leaves out main.ys, so the package could not start");

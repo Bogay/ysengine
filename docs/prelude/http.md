@@ -10,7 +10,7 @@ The code is in [`crates/gay-core/prelude/89-http.ys`](../../crates/gay-core/prel
 ```yaml
 defn config()::
   title: Mash
-  http: [scores.example.com]
+  http: {hosts: [scores.example.com]}
 
 defn init(env):
   fx: {"top" nil} http-get("top" "https://scores.example.com/boards/mash?limit=10")
@@ -78,7 +78,7 @@ from `env.servers` instead of writing it into the code:
 
 ```yaml
 defn config()::
-  servers: {hall: "http://localhost:8787"}
+  http: {servers: {hall: "http://localhost:8787"}}
 
 defn init(env)::
   hall:: get-in(env ["servers" "hall"])
@@ -93,7 +93,7 @@ is left out, with a warning.
 - Each `http://` or `https://` server's host and port join the allowed hosts,
   so `http` needn't list them. `ws://` and `wss://` addresses are allowed too,
   for a game to hand on (to `?net=` or the lobby, say); they add no host.
-- `servers: {reports: null}` names a server without an address, which only `--server` gives: for one
+- `http: {servers: {reports: null}}` names a server without an address, which only `--server` gives: for one
   that is a secret, such as a [webhook](../plugins/share.md). `init` sees nil without it.
 - `env.servers` is there only when the config lists servers.
 - Online, give every machine the same servers if the state keeps an address,
@@ -528,7 +528,7 @@ in.finished: fx(s assoc(http-post("run" "https://scores.example.com/runs" s.resu
 The **answer is not delivered** online: each machine would get its own at its own
 tick, and an input that only one machine had would desync the game. `input.http`
 stays empty, so post the result and don't wait for a reply (a request the engine
-refuses, such as a host not in `config()` `http`, is only logged on the sending
+refuses, such as a host not in `config()`'s `http: hosts`, is only logged on the sending
 machine). A player who rejoins and replays the relay's log doesn't send it again.
 Offline behaviour is as described above. The browser build still drops online
 `http` effects.

@@ -117,7 +117,7 @@ fn pack_makes_an_asset_pack_of_chosen_files() {
 fn game_packs_the_whole_game_unsigned() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let g = game();
-    fs::write(g.0.join("main.ys"), "!ys-0\ndefn config()::\n  title: Hop\n  id: example.org/hop\n  version: \"2.0.0\"\n").unwrap();
+    fs::write(g.0.join("main.ys"), "!ys-0\ndefn config()::\n  title: Hop\n  package: {id: example.org/hop, version: \"2.0.0\"}\n").unwrap();
     fs::create_dir_all(g.0.join("saves")).unwrap();
     fs::write(g.0.join("saves/1.yaml"), "a: 1\n").unwrap();
     let req = serde_json::json!({"fs": "pkg", "op": "game", "out": "carts/hop.gay"});

@@ -322,8 +322,8 @@ pub const RULES: &[Rule] = &[
         group: "engine",
         kind: "engine",
         level: None,
-        summary: "a key in a literal `config()` map that the engine doesn't read",
-        explain: "`defn config()::` with `widht: 640` is ignored when the game runs (the engine warns then). The lint finds it before, with the nearest key it knows. Only a `config()` that returns a literal map is checked, and only where the host knows the keys (`gay lint`, the LSP and the desktop editor).",
+        summary: "a key in a literal `config()` map that the engine doesn't read, or that moved into a group",
+        explain: "`defn config()::` with `widht: 640` is ignored when the game runs (the engine warns then). The lint finds it before, with the nearest key it knows. A key from before the groups (`zoom:`, now `window: {zoom: ..}`) is an error, because the game doesn't start with it. Only a `config()` that returns a literal map is checked, and only where the host knows the keys (`gay lint`, the LSP and the desktop editor).",
     },
     Rule {
         id: "app-id-domain",
@@ -331,7 +331,7 @@ pub const RULES: &[Rule] = &[
         kind: "engine",
         level: None,
         summary: "config `app-id` doesn't start with the game's `id` domain backwards",
-        explain: "Without `app-id`, a game's `id: bogay.dev/farm` gives `dev.bogay.farm`. One written out may change the name part (when the made one won't do), but starting with another domain usually means a fork changed `id` and kept the old `app-id`, so the system takes both games for one: their notifications mix and macOS bundles clash. Change or drop `app-id`; when it is meant (a game that changed hands but keeps its system name), allow it on that line. Only for a `config()` that returns a literal map.",
+        explain: "Both are in config's `package`. Without `app-id`, a game's `id: bogay.dev/farm` gives `dev.bogay.farm`. One written out may change the name part (when the made one won't do), but starting with another domain usually means a fork changed `id` and kept the old `app-id`, so the system takes both games for one: their notifications mix and macOS bundles clash. Change or drop `app-id`; when it is meant (a game that changed hands but keeps its system name), allow it on that line. Only for a `config()` that returns a literal map.",
     },
     Rule {
         id: "unused-plugin",
@@ -379,7 +379,7 @@ pub const RULES: &[Rule] = &[
         kind: "engine",
         level: None,
         summary: "a Discord webhook's address written in the code",
-        explain: "Whoever has a webhook's address can post to its channel, and a game's files, bundles and repository are read by others. Name the server in config (`servers: {share-reports: null}`), start the game with `--server share-reports=https://discord.com/api/webhooks/...` and read it from `env.servers` (docs/plugins/share.md). An address that was committed or shipped is known: delete that webhook in Discord and make a new one.",
+        explain: "Whoever has a webhook's address can post to its channel, and a game's files, bundles and repository are read by others. Name the server in config (`http: {servers: {share-reports: null}}`), start the game with `--server share-reports=https://discord.com/api/webhooks/...` and read it from `env.servers` (docs/plugins/share.md). An address that was committed or shipped is known: delete that webhook in Discord and make a new one.",
     },
     Rule {
         id: "secret-compare",

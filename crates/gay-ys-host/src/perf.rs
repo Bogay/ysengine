@@ -223,9 +223,23 @@ pub fn find(clj: &str) -> Vec<Trap> {
     f.out
 }
 
-/// The keys of a `defn config()` that returns a literal map, with the
-/// offset of the map: `(defn config [] (% "title" "Pong" ...))`.
-pub fn config_keys(clj: &str) -> Vec<(String, usize)> {
+/// A key of a literal `config()` map.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ConfigKey {
+    /// `title`, or `window.zoom` for a key of a map inside the config.
+    pub path: String,
+    /// The offset of the map it is in.
+    pub at: usize,
+    /// Its value when that is written out as text.
+    pub text: Option<String>,
+    /// Its value is written out as text, a number or a list, so not a map.
+    pub plain: bool,
+}
+
+/// The keys of a `defn config()` that returns a literal map, and those of
+/// the literal maps right inside it:
+/// `(defn config [] (% "title" "Pong" "window" (% "zoom" 2)))`.
+pub fn config_keys(clj: &str) -> Vec<ConfigKey> {
     let Ok((forms, lists)) = gay_ys::reader::read_all_with_offsets(clj) else { return Vec::new() };
     let at: HashMap<usize, usize> = lists.into_iter().collect();
     fn find(v: &Value) -> Option<&[Value]> {
@@ -237,40 +251,27 @@ pub fn config_keys(clj: &str) -> Vec<(String, usize)> {
             _ => None,
         }
     }
-    let Some(defn) = forms.iter().find_map(find) else { return Vec::new() };
-    let Some(body @ Value::List(l)) = defn.last() else { return Vec::new() };
-    if head(body) != Some("%") {
-        return Vec::new();
-    }
-    let off = at.get(&(Rc::as_ptr(&l.items) as usize)).copied().unwrap_or(0);
-    l.as_slice()[1..].iter().step_by(2).filter_map(|k| match k {
-        Value::Str(s) => Some((s.to_string(), off)),
-        _ => None,
-    }).collect()
-}
-
-/// The text values of a literal config map's keys, as [`config_keys`]
-/// finds the map: `id: bogay.dev/farm` gives ("id", "bogay.dev/farm").
-pub fn config_texts(clj: &str) -> Vec<(String, String)> {
-    let Ok((forms, _)) = gay_ys::reader::read_all_with_offsets(clj) else { return Vec::new() };
-    fn find(v: &Value) -> Option<&[Value]> {
-        let Value::List(l) = v else { return None };
-        let xs = l.as_slice();
-        match xs.first().and_then(Value::as_sym)? {
-            "defn" if xs.get(1).and_then(Value::as_sym) == Some("config") => Some(xs),
-            "+++" | "do" => xs.iter().skip(1).find_map(find),
-            _ => None,
+    fn keys(map: &Value, within: &str, at: &HashMap<usize, usize>, out: &mut Vec<ConfigKey>) {
+        let Value::List(l) = map else { return };
+        if head(map) != Some("%") {
+            return;
+        }
+        let off = at.get(&(Rc::as_ptr(&l.items) as usize)).copied().unwrap_or(0);
+        for kv in l.as_slice()[1..].chunks(2) {
+            let [Value::Str(k), v] = kv else { continue };
+            let text = if let Value::Str(t) = v { Some(t.to_string()) } else { None };
+            let plain = matches!(v, Value::Str(_) | Value::Int(_) | Value::Float(_) | Value::Vec(_));
+            out.push(ConfigKey { path: format!("{within}{k}"), at: off, text, plain });
+            if within.is_empty() {
+                keys(v, &format!("{k}."), at, out);
+            }
         }
     }
-    let Some(defn) = forms.iter().find_map(find) else { return Vec::new() };
-    let Some(body @ Value::List(l)) = defn.last() else { return Vec::new() };
-    if head(body) != Some("%") {
-        return Vec::new();
+    let mut out = Vec::new();
+    if let Some(body) = forms.iter().find_map(find).and_then(<[Value]>::last) {
+        keys(body, "", &at, &mut out);
     }
-    l.as_slice()[1..].chunks(2).filter_map(|kv| match kv {
-        [Value::Str(k), Value::Str(v)] => Some((k.to_string(), v.to_string())),
-        _ => None,
-    }).collect()
+    out
 }
 
 /// A key name close to name among known (an edit or two apart, or the
@@ -374,7 +375,10 @@ mod tests {
     #[test]
     fn reads_a_literal_config() {
         let ks = config_keys(&clj("defn config()::\n  title: Pong\n  widht: 640"));
-        assert_eq!(ks.iter().map(|k| k.0.as_str()).collect::<Vec<_>>(), ["title", "widht"]);
+        assert_eq!(ks.iter().map(|k| k.path.as_str()).collect::<Vec<_>>(), ["title", "widht"]);
+        let ks = config_keys(&clj("defn config()::\n  http: [a.dev]\n  window: {zoom: 2, icon: i}\n  plugins: {a: {b: 1}}"));
+        let got: Vec<_> = ks.iter().map(|k| (k.path.as_str(), k.text.as_deref(), k.plain)).collect();
+        assert_eq!(got, [("http", None, true), ("window", None, false), ("window.zoom", None, true), ("window.icon", Some("i"), true), ("plugins", None, false), ("plugins.a", None, false)]);
         assert!(config_keys(&clj("defn config(): merge(base {\"title\" \"x\"})")).is_empty());
         let known = ["title".to_string(), "width".to_string(), "pixel-art".to_string()];
         assert_eq!(near("widht", &known), Some("width"));

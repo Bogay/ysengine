@@ -73,7 +73,7 @@ const up = async (url) => {
 // keeps the http answers it gets.
 const SENDER = `!ys-0
 defn config():
-  =>: hash-map("title" "sender" "width" 64 "height" 64 "tick-rate" 60 "http" vector("localhost:8787"))
+  =>: hash-map("title" "sender" "width" 64 "height" 64 "tick-rate" 60 "http" hash-map("hosts" vector("localhost:8787")))
 defn init(env):
   =>: hash-map("got" hash-map())
 defn update(state in):

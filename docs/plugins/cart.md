@@ -13,7 +13,7 @@ defn config()::
   title: Shell
   engine: "0.4"
   requires: [cart]
-  http: [carts.example.org]
+  http: {hosts: [carts.example.org]}
 
 defn init(env):
   fx: hash-map("mode" "loading") cart-load("cart" "https://carts.example.org/letter.gay" "letter")

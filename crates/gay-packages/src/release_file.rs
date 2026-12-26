@@ -108,7 +108,7 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         let g = dir.join("farm");
         fs::create_dir_all(&g).unwrap();
-        fs::write(g.join("main.ys"), "!ys-0\ndefn config()::\n  title: Farm\n  id: bogay.dev/farm\n  version: \"1.2.0\"\n  http: [api.example.com]\n  relay: wss://relay.example.org\n  shared: [items]\n").unwrap();
+        fs::write(g.join("main.ys"), "!ys-0\ndefn config()::\n  title: Farm\n  package: {id: bogay.dev/farm, version: \"1.2.0\", shared: [items]}\n  http: {hosts: [api.example.com]}\n  online: {relay: wss://relay.example.org}\n").unwrap();
         let out = dir.join("farm-1.2.0.gay");
         let bundle = |extra: &[&str]| {
             let mut a = vec![g.to_str().unwrap().to_string(), "--out".into(), out.to_str().unwrap().into(), "--sign".into()];

@@ -148,7 +148,7 @@ between count the last measured growth, so the cap still holds.
 
 To see its share, press F1 (`history 600 (0.12 ms)`: states kept and the time per update)
 or use `run --profile`, which ends with `history: X ms per update`. To turn it down or off
-for a game that doesn't need time travel, use `run --history N` (0 for none) or `history: N`
+for a game that doesn't need time travel, use `run --history N` (0 for none) or `run: {history: N}`
 in `config()`. With no history, F2 has nothing to step back through.
 
 ## Inside YS: what is slow in the browser
@@ -675,7 +675,7 @@ from making every frame a spike).
 
 ## A record from a player
 
-A game that runs badly runs badly on someone else's machine. With `performance-record: true` in
+A game that runs badly runs badly on someone else's machine. With `run: {performance-record: true}` in
 `config()`, a game can read `engine://performance.json`: how it has run where it is running now, in a
 bundle and in the browser as well as in `gay run`. A menu entry reads it and hands it to the player to
 save, as [`examples/games/sparks`](../examples/games/sparks/main.ys) does with P:
@@ -684,7 +684,7 @@ save, as [`examples/games/sparks`](../examples/games/sparks/main.ys) does with P
 !ys-0
 defn config()::
   title: Embers
-  performance-record: true
+  run: {performance-record: true}
 
 defn init(env)::
   ran: 0

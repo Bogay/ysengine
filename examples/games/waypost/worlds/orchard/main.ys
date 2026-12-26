@@ -12,8 +12,9 @@ H =: 360
 
 defn config()::
   title: Orchard
-  id: orchard.example/orchard
-  version:: VERSION
+  package:
+    id: orchard.example/orchard
+    version:: VERSION
   about: 'A Waypost world from another signer: Space picks an apple.'
   width:: W
   height:: H

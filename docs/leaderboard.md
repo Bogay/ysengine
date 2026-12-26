@@ -75,7 +75,7 @@ web page. To make it the default, put it in `config()`, which also allows reques
 ```yaml
 defn config()::
   title: Mash
-  servers: {leaderboard: 'https://server-leaderboard.<you>.workers.dev'}
+  http: {servers: {leaderboard: 'https://server-leaderboard.<you>.workers.dev'}}
 ```
 
 Rename the Worker by changing `name` in `wrangler.toml`. A custom domain works as

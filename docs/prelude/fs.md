@@ -76,7 +76,7 @@ images, atlases, meshes, fonts and sounds under its `assets/`, by `/` path)
 and its `atlases` (each `.atlas.json`'s data by path without the ending).
 
 `engine://performance.json` is how the game has run on this machine, for a game with
-`performance-record: true` in `config()`
+`run: {performance-record: true}` in `config()`
 ([A record from a player](../performance.md#a-record-from-a-player)).
 
 `engine://system.yaml` and `engine://log.txt` are for a bug report, and say how things are when they

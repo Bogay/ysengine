@@ -27,8 +27,8 @@ defn config()::
   background: '#1b2030'
   engine: "0.6"
   requires: [anim-graph, share]
-  take: true
-  servers: {ledge-clips: null, ledge-reports: null}   # webhooks: gay run ... --server ledge-clips=URL
+  run: {take: true}
+  http: {servers: {ledge-clips: null, ledge-reports: null}}   # webhooks: gay run ... --server ledge-clips=URL
 
 defn init(env):
   s0 =: hash-map("scenes" env.scenes "prefabs" env.prefabs "animations" env.animations "vy" 0 "ground" true "dust" [] "steps" 0)

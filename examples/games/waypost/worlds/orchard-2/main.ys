@@ -12,8 +12,10 @@ H =: 360
 
 defn config()::
   title: Orchard
-  id: orchard.example/orchard
-  version:: VERSION
+  package:
+    id: orchard.example/orchard
+    version:: VERSION
+    shared: [apples]
   about: 'A Waypost world from another signer: Space picks an apple.'
   width:: W
   height:: H
@@ -21,7 +23,6 @@ defn config()::
   background: '#1d2a1a'
   engine: "0.6"
   requires: [world-update]
-  shared: [apples]
 
 defn init(env)::
   trees: [5, 5]

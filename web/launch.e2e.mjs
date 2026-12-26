@@ -55,7 +55,7 @@ const game = (name, config) => {
     'defn view(s)::\n- rect:: vector(0 0 40 40)\n  color: \'#7cc4ff\'\n');
 };
 game('world', '  title: Packed world\n');
-game('sworld', '  title: Signed world\n  id: example.org/sworld\n  version: 1.0.0\n');
+game('sworld', '  title: Signed world\n  package:\n    id: example.org/sworld\n    version: 1.0.0\n');
 const env = { ...process.env, GAY_SIGNING_KEY: KEY };
 execFileSync(bin, ['bundle', `${tmp}/world`, '--out', `${tmp}/world.gay`], { env, stdio: 'ignore' });
 execFileSync(bin, ['bundle', `${tmp}/sworld`, '--out', `${tmp}/sworld.gay`, '--sign'], { env, stdio: 'ignore' });
@@ -78,7 +78,8 @@ defn config()::
   height: 180
   tick-rate: 60
   http:
-  - localhost:8767
+    hosts:
+    - localhost:8767
 
 defn fetch(name):
   hash-map("http" "get" "id" name "url" str("http://localhost:8767/" name ".gay") "as" "pack" "name" name "game" true)

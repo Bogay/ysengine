@@ -217,7 +217,7 @@ class HostedGame {
   }
 
   get tick() { return this.game?.tick ?? 0; }
-  get config() { return this.game?.hasConfig ? this.game.config : {}; }
+  get config() { return this.game?.writtenConfig ?? {}; }
   get rate() { return this.game?.config['tick-rate'] ?? 60; }
   get problem() { return this.error ?? this.game?.error ?? null; }
   get note() { return this.problem ?? (this.slow ? `not answering for ${this.slow} s` : null); }

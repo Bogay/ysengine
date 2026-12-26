@@ -46,7 +46,7 @@ fn game(tag: &str, phase: &str, body: &str) -> PathBuf {
     // 4 s alone, so under a loaded full test run the 5 s time limit could
     // stop an allocation first and the test would see the wrong reason.
     let main = format!(
-        "!ys-0\ndefn config(): hash-map(\"memory-limit\" 256)\ndefn bad(): !clj {body}\ndefn init(env): {init}\ndefn update(s in): {update}\ndefn view(s): {view}\n"
+        "!ys-0\ndefn config(): hash-map(\"run\" hash-map(\"memory-limit\" 256))\ndefn bad(): !clj {body}\ndefn init(env): {init}\ndefn update(s in): {update}\ndefn view(s): {view}\n"
     );
     std::fs::write(dir.join("main.ys"), main).unwrap();
     dir

@@ -79,3 +79,18 @@ export function loadEngine(wasmUrl = WASM_URL, onProgress) {
 export function loadedEngine() {
   return loaded;
 }
+
+/** A config() answer of the YS runtime with the keys of its groups in one
+ *  flat map (crates/gay-formats/src/config_keys.rs), and as the game wrote
+ *  it (`written`, what a hosting game sees). A key at its place from before
+ *  the groups is the answer's error. For web/engine.js, once the module is
+ *  loaded; the core flattens its own. */
+export function flatConfig(answer) {
+  if (answer.error) return answer;
+  try {
+    const flat = JSON.parse(loadedEngine().flatConfig(JSON.stringify(answer.data ?? null)));
+    return { ...answer, data: flat, written: answer.data ?? {} };
+  } catch (e) {
+    return { ...answer, error: e.message };
+  }
+}

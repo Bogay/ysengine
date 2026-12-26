@@ -32,7 +32,7 @@ defn config()::
   width:: W
   height:: H
   scale: integer
-  zoom: 3
+  window: {zoom: 3}
   tick-rate: 60
   background: '#0b0c12'
 

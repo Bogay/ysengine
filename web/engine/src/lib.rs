@@ -48,7 +48,7 @@ use gay_formats::version;
 use gay_core::capabilities;
 use gay_formats::sources;
 use gay_formats::save_slot;
-use gay_formats::plugin_manifest;
+use gay_formats::{config_keys, plugin_manifest};
 use gay_core::pack_override;
 // Asset packs a game loads while it runs (http "as" "pack"): checked as
 // on the desktop, their files handed to the page (http.rs httpPack).

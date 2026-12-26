@@ -30,7 +30,7 @@ defn config()::
   width:: W
   height:: H
   background: '#1d2420'
-  http: [localhost:8788]
+  http: {hosts: [localhost:8788]}
   engine: "0.2"
   requires: [cloud-save]
 

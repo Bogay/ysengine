@@ -133,7 +133,7 @@ The signature is over `gay-release 1\n` followed by the bytes of `statement`. Th
 | `releases[].hash` | required unless yanked | The package's hash (`sha256-...`): download it with `"hash"` so that nothing else is taken. |
 | `releases[].urls` | | Where the package is: absolute, or relative to the statement's address. |
 | `releases[].published` | | When it was bundled, in Unix seconds. |
-| `releases[].wants` | | What the version asks its sandbox for: `http` hosts, `net`, the `relay` it plays through, and the `shared` state keys it asks its hub to write (its `config()`'s `shared:`). Signed, unlike the package index's preview, so a launcher can ask the player before more is wanted than before. |
+| `releases[].wants` | | What the version asks its sandbox for: `http` hosts, `net`, the `relay` it plays through, and the `shared` state keys it asks its hub to write (its `config()`'s `package: shared`). Signed, unlike the package index's preview, so a launcher can ask the player before more is wanted than before. |
 | `releases[].migrates-from` | | The oldest version whose running state this one takes over. |
 | `releases[].previous` | | The hash of the version it replaces, for an update that fetches only the changed files ([Game packages](prelude/http.md#game-packages)). |
 | `releases[].yanked` | `false` | The owner took it back. |

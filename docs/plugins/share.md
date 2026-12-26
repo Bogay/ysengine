@@ -10,8 +10,8 @@ in [`plugins/share/`](../../plugins/share/).
 defn config()::
   title: Mash
   requires: [share]
-  take: true                                       # clips and recordings need it
-  servers: {mash-clips: null, mash-reports: null}  # the addresses come when the game starts
+  run: {take: true}                                       # clips and recordings need it
+  http: {servers: {mash-clips: null, mash-reports: null}}  # the addresses come when the game starts
 
 defn init(env):
   s =: new-game(env)
@@ -36,7 +36,7 @@ gay run mash --server mash-clips=https://discord.com/api/webhooks/... \
 
 1. In Discord, open the channel's settings, then Integrations, and make a webhook for the clips and
    one for the reports. Copy their addresses.
-2. Add `requires: [share]`, `take: true` and the two servers to `config()`, and call the four
+2. Add `requires: [share]`, `run: {take: true}` and the two servers to `config()`, and call the four
    functions as above. When `play` returns effects, take them apart first:
    `s fxs =: fx-split(play(s in))`, and give `apply(fx r.0 concat(fxs r.1))`.
 3. Start the game with `--server` for each webhook.
@@ -58,8 +58,8 @@ GitHub issues or both. The game names it in `"relay"`, in place of the webhooks:
 defn config()::
   title: Mash
   requires: [share]
-  take: true
-  servers: {mash-share: "https://share.example.com/share"}
+  run: {take: true}
+  http: {servers: {mash-share: "https://share.example.com/share"}}
 
 defn init(env):
   =>: share-start(new-game(env) env {"name" "Mash" "version" "1.2" "relay" "mash-share"})
@@ -253,7 +253,7 @@ the data is for.
 | Option of `share-start` | Default | Meaning |
 |---|---|---|
 | `"name"`, `"version"` | | the game's, for the messages |
-| `"clips"`, `"reports"`, `"private"` | nil | names of config `servers`: where each goes |
+| `"clips"`, `"reports"`, `"private"` | nil | names of config's `http: servers`: where each goes |
 | `"relay"` | nil | the name of a config server: [a relay](#a-relay) in place of those three |
 | `"keys"` | `{"clip" "f9" "report" "f8"}` | the keys; nil turns one off |
 | `"seconds"`, `"fps"`, `"scale"` | 30, 30, 1 | the clip's length, frames a second and size against the game's |

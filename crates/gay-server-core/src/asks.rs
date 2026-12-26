@@ -29,9 +29,9 @@ pub fn failed(msg: impl std::fmt::Display) -> Value {
 pub fn reword(mut a: Value) -> Value {
     if let Some(Value::String(e)) = a.get_mut("error") {
         *e = e
-            .replace("http: ", "fetch: ")
-            .replace("list the hosts the game may use in config(), http: [\"api.example.com\"]", "list the hosts the app may fetch in app.yaml, fetch: [api.example.com]")
-            .replace("is not in config() http", "is not in app.yaml fetch");
+            .replace("list the hosts the game may use in config(), http: {hosts: [api.example.com]}", "list the hosts the app may fetch in app.yaml, fetch: [api.example.com]")
+            .replace("is not in config() http: hosts", "is not in app.yaml fetch")
+            .replace("http: ", "fetch: ");
     }
     a
 }

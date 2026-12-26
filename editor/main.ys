@@ -48,7 +48,7 @@ defn config()::
   title: GAY Engine editor
   width: 1200
   height: 720
-  resizable: true
+  window: {resizable: true}
   tick-rate: 0
   wake: [mouse-move]
   background: '#101218'

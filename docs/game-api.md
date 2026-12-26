@@ -78,55 +78,67 @@ game's `plugins/` to use it.
 defn config()::
   title: My Game
   about: 'Arrow keys move.' # optional: a sentence or two on the game, shown in game lists (the browser studio's)
-  id: example.dev/mygame # optional: the game's full name, <domain>/<name>; signs its game package (docs/sharing.md#game-packages)
-  version: "1.0.0"   # optional: the game's own version, for game packages
-  app-id: dev.example.mygame # optional: the system's name for the game, which its notifications come from (see Notifications); made from id when not given
   width: 640         # logical canvas size; the window letterboxes to keep the aspect ratio
   height: 480
+  scale: fit         # fit (default) | integer | stretch, see below
   tick-rate: 60      # updates per second; 0 = turn-based (update only on key/mouse/pad press)
   wake: [mouse-move] # optional: a turn-based game also updates when the mouse moves
   background: '#101018'
   fonts: [outfit]    # optional: TTF fonts the browser should load, and fallbacks (see Text and fonts)
-  # Window options, all optional:
-  scale: fit         # fit (default) | integer | stretch, see below
-  filter: nearest    # nearest (default, sharp pixels) | linear (smooth): how sprites and tilemaps are sampled
-  hdr: false         # true: draw in 16-bit float colour, keeping colours past white for bloom and post: tonemap (drawing.md, "HDR")
-  resizable: false   # true: the logical size follows the window (see input.screen)
-  fullscreen: false  # start in borderless fullscreen
-  zoom: 1            # the window starts at width x height times this; auto: the biggest whole zoom that fits the screen
-  icon: icon         # optional: assets/icon.png is the window icon (the page's favicon in the browser)
-  transparent: false # true: the window is see-through where the frame is clear (see Window looks)
-  decorations: true  # false: no title bar or border (drag the window with the window-drag effect)
-  always-on-top: false # true: the window stays above other windows
-  click-through: false # true: clicks go through the window to the desktop or app under it
-  window-moves: false # true: the game reads and places its windows on the desktop (see Windows)
-  take: true         # optional: a desktop run keeps its inputs since the start, for the take effect (docs/takes.md)
-  relay: wss://...   # optional: start in this relay's lobby (see docs/multiplayer.md)
-  netcode: rollback  # optional: online play by rollback instead of lockstep (ysc; docs/multiplayer.md#rollback)
-  rollback-window: 8 # optional: ticks a rollback game may run on guessed inputs before it waits
-  seats: open        # optional: online rooms take players in and let them go while the game runs (docs/multiplayer.md#open-seats)
-  max-players: 8     # optional, with seats: open: the most players a room takes (8)
-  http: [api.example.com] # optional: hosts the http effect may reach; requests are off without it (docs/prelude/http.md)
-  shared: [items]    # optional: a hosted world's shared-state keys it asks its hub to write (docs/plugins/world-update.md)
-  servers: {hall: "http://localhost:8787"} # optional: the game's servers by name (env.servers); see "Servers" in docs/prelude/http.md
-  buses: {voice: {parent: sound}} # optional: audio buses, each with a parent, volume, effects and duck (docs/prelude/sound.md#buses)
-  secrets: passkey      # optional: in the browser, the secret effect's secrets unlock with a passkey (WebAuthn PRF) once per page load (docs/prelude/http.md)
   engine: "0.1"      # optional: the GAY Engine version the game was made for
   requires: [physics] # optional: capabilities the game can't run without, see below
-  memory-limit: 1024 # optional: MB the game may use before it stops with an error (ysc)
   default-locale: en # optional: the language of lang/*.yaml every key has (docs/prelude/lang.md)
+  buses: {voice: {parent: sound}} # optional: audio buses, each with a parent, volume, effects and duck (docs/prelude/sound.md#buses)
   plugins: {trail: {length: 16}} # optional: each plugin's settings, read with plugin-config (docs/plugins.md)
   assets: {override: {pack://ui/blue: my-blue}}  # optional: plugin files replaced by the game's own (docs/plugins.md)
-  vfx-quality: 1     # optional: the share of cosmetic particles drawn, 0 to 1 (docs/prelude/particle-file.md#quality)
-  history: 600       # optional: states `run` keeps for F2 time travel, 0 for none (docs/performance.md#time-travel-history)
-  performance-record: true # optional: the game may read engine://performance.json, how it ran on the player's machine (docs/performance.md#a-record-from-a-player)
+  secrets: passkey   # optional: in the browser, the secret effect's secrets unlock with a passkey (WebAuthn PRF) once per page load (docs/prelude/http.md)
+  # The groups, and every key in them, are optional too.
+  window:            # the desktop window
+    zoom: 1          # it starts at width x height times this; auto: the biggest whole zoom that fits the screen
+    icon: icon       # assets/icon.png is its icon (the page's favicon in the browser)
+    resizable: false # true: the logical size follows the window (see input.screen)
+    fullscreen: false # true: start in borderless fullscreen
+    transparent: false # true: the window is see-through where the frame is clear (see Window looks)
+    decorations: true # false: no title bar or border (drag the window with the window-drag effect)
+    always-on-top: false # true: the window stays above other windows
+    click-through: false # true: clicks go through the window to the desktop or app under it
+    moves: false     # true: the game reads and places its windows on the desktop (see Windows)
+  graphics:          # how the picture is drawn
+    filter: nearest  # nearest (default, sharp pixels) | linear (smooth): how sprites and tilemaps are sampled
+    hdr: false       # true: draw in 16-bit float colour, keeping colours past white for bloom and post: tonemap (drawing.md, "HDR")
+    vfx-quality: 1   # the share of cosmetic particles drawn, 0 to 1 (docs/prelude/particle-file.md#quality)
+  online:            # online play (docs/multiplayer.md)
+    relay: wss://... # start in this relay's lobby
+    netcode: rollback # online play by rollback instead of lockstep (ysc; docs/multiplayer.md#rollback)
+    rollback-window: 8 # ticks a rollback game may run on guessed inputs before it waits
+    seats: open      # rooms take players in and let them go while the game runs (docs/multiplayer.md#open-seats)
+    max-players: 8   # with seats: open, the most players a room takes (8)
+  http:              # what the http effect may reach; requests are off without it (docs/prelude/http.md)
+    hosts: [api.example.com]
+    servers: {hall: "http://localhost:8787"} # the game's servers by name (env.servers); see "Servers" in docs/prelude/http.md
+  package:           # the game's name for packages and the system
+    id: example.dev/mygame # the game's full name, <domain>/<name>; signs its game package (docs/sharing.md#game-packages)
+    version: "1.0.0" # the game's own version, for game packages
+    app-id: dev.example.mygame # the system's name for the game, which its notifications come from (see Notifications); made from id when not given
+    shared: [items]  # a hosted world's shared-state keys it asks its hub to write (docs/plugins/world-update.md)
+  run:               # limits and records of a run
+    memory-limit: 1024 # MB the game may use before it stops with an error (ysc)
+    history: 600     # states `run` keeps for F2 time travel, 0 for none (docs/performance.md#time-travel-history)
+    take: true       # a desktop run keeps its inputs since the start, for the take effect (docs/takes.md)
+    performance-record: true # the game may read engine://performance.json, how it ran on the player's machine (docs/performance.md#a-record-from-a-player)
 ```
 
 A key the engine doesn't know, or a value of the wrong type, gives one warning when the game loads
 (`warning: config: unknown key "tick_rate": did you mean "tick-rate"?`) and is otherwise ignored, so
-a game made for a newer engine still runs. `zoom`, `transparent`, `window-moves`, `take`, `relay`,
-`netcode`, `rollback-window`, `seats` and `max-players` are read when the game starts: changing them
-during a hot reload warns that a restart is needed.
+a game made for a newer engine still runs. Every key of `online`, the `zoom`, `transparent` and
+`moves` of `window`, and `run`'s `take` are read when the game starts: changing them during a hot
+reload warns that a restart is needed.
+
+Before the groups, their keys stood at the top level. A key still written there stops the game with
+an error that says what to write instead (`config(): zoom moved: write window: {zoom: 2}`), because
+an engine that ignored it would start the game without its netcode or its hosts. During a hot
+reload the running game keeps the config it has until the error is fixed. `window-moves` is `moves`
+in `window` now, and the list that was `http` is its `hosts`.
 
 `engine` makes a game fail with a clear error on an engine older than it needs (`this game needs GAY
 Engine 0.2 or newer, but this is 0.1.0`), and warn on one from a newer release line, which may have
@@ -175,7 +187,7 @@ How the canvas fills the window:
   canvas falls back to `fit`.
 - `stretch` fills the window and ignores the aspect ratio.
 
-With `resizable: true` the canvas has no fixed size: the game draws to whatever the window
+With `window: {resizable: true}` the canvas has no fixed size: the game draws to whatever the window
 holds, and `update` gets the current size as `input.screen` (`{"width" w "height" h}`, in
 logical pixels). With `scale: integer`, `width`/`height` are the least the game shows: the
 window is divided by the largest whole zoom that still fits them, and the remainder becomes
@@ -184,8 +196,8 @@ size, and the first `update` brings the real one. Turn-based resizable games als
 update when the size changes. The size is part of the recorded input, so `replay` and `shot`
 draw at the recorded sizes, whatever the replay window is.
 
-`zoom` only sets the window's first size on the desktop (the browser fits the page). A small
-pixel-art canvas such as 480 x 270 opens a 480 x 270 window at `zoom: 1`; `zoom: auto` opens it
+`window: {zoom: ..}` only sets the window's first size on the desktop (the browser fits the page). A small
+pixel-art canvas such as 480 x 270 opens a 480 x 270 window at `zoom: 1`; `window: {zoom: auto}` opens it
 at the biggest whole zoom that fits the screen with room for the window's frame (3 on a
 1920 x 1080 screen, 2 on a 1440 x 900 laptop), so it looks the same size on any display.
 
@@ -199,7 +211,7 @@ draw a canvas per window and name it. The game opens up to 16, moves, sizes and 
 with more `window` effects (`id` `main` places the main window) and closes them with
 `window-close`. Keys, mouse buttons and the wheel reach the game from any of its windows.
 
-Once a game has opened a window, or with `window-moves: true` in its config from the first
+Once a game has opened a window, or with `window: {moves: true}` in its config from the first
 update, its input also has:
 
 ```json
@@ -216,7 +228,7 @@ units `window` effects take. A window's `xy` is where its inside starts, below a
 `window-moves` is false where windows can't be placed: on Linux under Wayland, which has no
 way to tell a window where it is. There `xy` is left out and `window` effects' `xy` does
 nothing, so a game should still play when the windows sit wherever the desktop puts them. A
-game with `window-moves: true` in its config runs through X11 (XWayland) on a Wayland desktop
+game with `window: {moves: true}` in its config runs through X11 (XWayland) on a Wayland desktop
 that has it, so it can place windows. A window move, resize, focus change or close wakes a
 turn-based game. The window data is part of the recorded input, so replays and online play
 see the same windows; `shot` opens no other windows (its input has no `windows`).
@@ -237,7 +249,7 @@ frame or two.
 
 ### Window looks
 
-`transparent: true` makes the window see-through where the frame is clear: give `background`
+These keys go in config's `window`. `transparent: true` makes the window see-through where the frame is clear: give `background`
 an alpha below 1 (`'#00000000'` for none) and the desktop shows through it and through the
 letterbox, while what the view draws keeps its own alpha. It is read when the window opens.
 `decorations: false` takes the title bar and border off; such a window can be moved with the
@@ -252,9 +264,7 @@ defn config()::
   width: 160
   height: 160
   background: '#00000000'
-  transparent: true
-  decorations: false
-  always-on-top: true
+  window: {transparent: true, decorations: false, always-on-top: true}
 ```
 
 On the desktop transparency needs a compositor: macOS and Windows have one, and on Linux Wayland
@@ -275,7 +285,7 @@ like `"0.1.0"`), plus:
   which recordings don't keep, can use recorded or sample data when it isn't `"run"`, so
   shots, tests and replays come out the same every time.
 
-- `servers`: config `servers`, with any `--server NAME=URL` (desktop) or `?server.NAME=URL`
+- `servers`: config's `http: servers`, with any `--server NAME=URL` (desktop) or `?server.NAME=URL`
   (browser) in place: `{"hall" "https://hall.example.dev"}`. Only there when config lists
   servers. See [Servers](prelude/http.md#servers).
 - `params`: the game's start parameters, `{name: text}`, from `--param NAME=VALUE` (desktop) or
@@ -518,7 +528,7 @@ ahead of its own, so a turn-based game's wait until it first updates.
 | `{"pick" [x y] "tag" "hover"}` | which draw `id`s are under a canvas point; the next update gets `input.picks` = `{"hover" [id ...]}`, topmost first. See [pick](prelude/pick.md) |
 | `{"pick" "mesh" "mesh" "robot" "tag" "robot"}` | a 3D mesh's animation clips and their lengths in seconds, and its bounds: `input.picks` = `{"robot" {"anims" {name seconds} "bounds" [lo hi]}}`; with `"geometry" true` also its triangles as `mesh-make` takes them. See [Animated meshes](3d.md#animated-meshes) and [A mesh's triangles](3d.md#a-meshs-triangles) |
 | `{"pick" "preload" "meshes" ["tree"] "images" ["bark"] "tag" "ruin"}` | load meshes and images before the view draws them: `input.picks` = `{"ruin" {"ready" false "done" 1 "total" 2 "failed" {}}}`; ask each update until it is `ready`. See [Loading ahead and freeing](3d.md#loading-ahead-and-freeing) |
-| `{"take" "save" "id" "bug" "out" "user://bug.jsonl.gz"}` | with `take: true` in `config()`: save every input since the game started as a recording, for a bug report; `{"take" "movie" "out" "user://clip.mp4" "last" 20}` renders the last seconds as a video in the background. The next update's `input.take` is `{"bug" {"status" "done" "out" path "updates" n "size" bytes}}`. A live desktop `run` only. See [takes](takes.md) |
+| `{"take" "save" "id" "bug" "out" "user://bug.jsonl.gz"}` | with `run: {take: true}` in `config()`: save every input since the game started as a recording, for a bug report; `{"take" "movie" "out" "user://clip.mp4" "last" 20}` renders the last seconds as a video in the background. The next update's `input.take` is `{"bug" {"status" "done" "out" path "updates" n "size" bytes}}`. A live desktop `run` only. See [takes](takes.md) |
 | `{"tick-rate" 60}` | change the update rate until the next `init`; 0 is turn-based. Each input records its `dt`, so replays still match |
 | `{"update-again" true}` | a turn-based game: one more update straight away, with `input.woke` `"again"` and nothing pressed. For widgets built before this update changed the state (the ui prelude asks for it itself after a frame with ui events). A game that asks every time runs at most about 60 of them a second. Not online |
 | `{"wake-in" 1.0}` | a turn-based game: one more update after that many seconds, with `input.woke` `"timer"`; a later one replaces it, `null` cancels it. An app that changes once a second can stay turn-based. Not online |
@@ -531,7 +541,7 @@ ahead of its own, so a turn-based game's wait until it first updates.
 | `{"cursor" "pointer"}` | the mouse cursor over the game: `default pointer text move grab grabbing crosshair ew-resize ns-resize not-allowed`, `none` (hidden), `lock` (hidden and held in the window for mouse look, see input.mouse), or an image, `{"image" "hand" "hot" [4 2]}` (`assets/hand.png`, pointing from the pixel `hot`) |
 | `{"rumble" 0 "strong" 0.8 "weak" 0.3 "secs" 0.2}` | shake gamepad `0` (its `id`; `"all"` for every pad): `strong` is the big low motor and `weak` the small high one, each 0 to 1, for `secs` (0.2; at most 5). A new rumble replaces the one playing; `"secs" 0` stops it. Output only, like sound |
 | `{"fs" "read" "id" "lvl" "path" "scenes/a.yaml" "as" "yaml"}` | list, read, write, rename, copy, delete files in the game's folder, or in the player's own folder for paths that start with `user://` (`engine://notices.yaml` reads the engine's license list, `engine://packages.yaml` its built-in plugins, `engine://performance.json` how the game ran, `engine://system.yaml` and `engine://log.txt` the machine and the log for a bug report; `"bytes"` writes and `"as" "bytes"` reads binary files, as base64; `"screen" true` writes the whole picture as a PNG, and `handle` lets an http upload send a file under `user://`); the next update gets `input.fs` = `{"lvl" answer}`. `save-as`, `offer` and `open-file` ask the player for a file of their own, through a save or open dialog (a download or file picker in the browser), and answer once they chose. See [fs](prelude/fs.md) |
-| `{"http" "get" "id" "top" "url" "https://api.example.com/top"}` | a GET (or `"post"` or `"put"` with a JSON `"body"`) to a host listed in `config` `http`; an input after the response came back gets `input.http` = `{"top" {"ok" true "status" 200 "body" data}}`. Recorded, so replays need no server. Online it is sent once its tick is settled, by player `"from"` (default 0) only, and its answer is not delivered. A header value `{"secret" "github"}` is filled in from the stored secrets as the request goes out. With `"as" "image" "name" n` the response is a PNG or JPEG that sprites, tilemaps and meshes draw by name `n` (answer `{"ok" true "status" 200 "image" n "size" [w h]}`). With `"as" "pack" "name" n` it is a `kind: assets` `.gay` whose files `pack://n/...` addresses then use (answer `{"ok" true "pack" n "hash" h "files" [...] "data" {path data}}`, the YAML files read); add `"game" true` for a whole game package (`gay bundle --out FILE.gay`, up to 512 MB, kept on disk, its signature verified; `input.http-progress` counts the bytes while it comes). See [http](prelude/http.md) |
+| `{"http" "get" "id" "top" "url" "https://api.example.com/top"}` | a GET (or `"post"` or `"put"` with a JSON `"body"`) to a host listed in config's `http: hosts`; an input after the response came back gets `input.http` = `{"top" {"ok" true "status" 200 "body" data}}`. Recorded, so replays need no server. Online it is sent once its tick is settled, by player `"from"` (default 0) only, and its answer is not delivered. A header value `{"secret" "github"}` is filled in from the stored secrets as the request goes out. With `"as" "image" "name" n` the response is a PNG or JPEG that sprites, tilemaps and meshes draw by name `n` (answer `{"ok" true "status" 200 "image" n "size" [w h]}`). With `"as" "pack" "name" n` it is a `kind: assets` `.gay` whose files `pack://n/...` addresses then use (answer `{"ok" true "pack" n "hash" h "files" [...] "data" {path data}}`, the YAML files read); add `"game" true` for a whole game package (`gay bundle --out FILE.gay`, up to 512 MB, kept on disk, its signature verified; `input.http-progress` counts the bytes while it comes). See [http](prelude/http.md) |
 | `{"pack-forget" "sha256-..."}` | remove a pack kept on disk (`http` `"as" "pack"`) by its hash: this game stops using it, and its files go unless another game running here (or opened from here in a window and still running) still uses it. Replays only show it; a [sandboxed](sharing.md#sandboxed-runs) game can't. See [http](prelude/http.md#game-packages) |
 | `{"image-drop" "tile-5-3-12"}` | forget an image fetched with `"as" "image"` (a tile cache stays bounded). See [http](prelude/http.md#images) |
 | `{"source" "sysstat" "call" "sample" "id" "cpu"}` | asks a plugin's source (one the game `requires:`) to read the outside world; a later input gets `input.sources` = `{"cpu" {"ok" true "value" data}}`. `"open"` instead of `"call"` starts a stream whose events come in each input that has some, until `{"source" nil "close" "cpu"}`. Recorded, so replays, `shot` and `test` never call it; off online. A hosted game calls it in a live `run` (see [host](prelude/host.md#what-a-hosted-game-may-do)). See [source](prelude/source.md) and [plugins.md](plugins.md#sources) |
@@ -647,7 +657,7 @@ Where it is shown:
   `"allowed" false`.
 - Built without the `notify` feature: off, like a system without them.
 
-The system knows the game by `app-id` in `config`, a reverse-DNS name such as
+The system knows the game by `app-id` in config's `package`, a reverse-DNS name such as
 `dev.example.farm` (letters, digits and `-` in parts joined by dots, at most 128 characters).
 Without one it comes from the game's `id`: the domain backwards, then the name, with `_` and
 `.` in it as `-` (`id: bogay.github.io/my_farm` is `io.github.bogay.my-farm`). Without either it

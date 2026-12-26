@@ -310,7 +310,7 @@ impl App {
 
     pub(crate) fn lobby_effect(&mut self, e: &Value) {
         let Some(lobby) = &mut self.lobby else {
-            gay_formats::note!("[lobby] this game has no relay: start it with --relay ws://HOST:PORT (or set relay in config)");
+            gay_formats::note!("[lobby] this game has no relay: start it with --relay ws://HOST:PORT (or set online: {{relay: ..}} in config)");
             return;
         };
         let leave = e.get("lobby").and_then(Value::as_str) == Some("leave");

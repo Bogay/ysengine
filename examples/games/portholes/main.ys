@@ -23,7 +23,7 @@ defn config()::
   height:: H
   tick-rate: 60
   background: '#0d1220'
-  window-moves: true
+  window: {moves: true}
   engine: "0.3"
   requires: [windows]
 

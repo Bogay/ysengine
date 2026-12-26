@@ -26,7 +26,7 @@
 # Start syncing: s with the plugin's state, asking the server for the
 # slots on the first cloud-save-step. opts:
 #   "url"          the server, e.g. "https://saves.example.com" (its host must
-#                  be in config's http list)
+#                  be in config's http: hosts)
 #   "game"         the game's name on the server (letters, digits, _ . -)
 #   "slots"        the slots to keep there, ["main"] unless given
 #   "settle"       seconds a slot must stay unchanged before it is sent (3)

@@ -39,7 +39,7 @@ over while it plays:
 defn config()::
   title: Hub
   requires: [world-update]
-  http: [shelf.example.org]
+  http: {hosts: [shelf.example.org]}
 ```
 
 ## Keeping a world up to date
@@ -124,7 +124,7 @@ Physics bodies and music start afresh in the new version's process: restore what
 A world asks its hub to change shared state with `to-host` ([Messages and shared
 state](../prelude/host.md#messages-and-shared-state)). `wu-may-set?(s id k)` says whether world
 `id` may write key `k`: a key every world may write (`"shared"` in the options) or one it was
-granted. A world names the keys it wants in its `config()` (`shared: [items]`), and `gay bundle
+granted. A world names the keys it wants in its `config()` (`package: {shared: [items]}`), and `gay bundle
 --sign` signs them into its statement's `wants`, so a new version that wants a key it wasn't
 granted asks first.
 

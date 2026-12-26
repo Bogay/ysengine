@@ -18,7 +18,8 @@ defn config()::
   tick-rate: 60
   requires: [world-update]
   http:
-  - 127.0.0.1:PORT
+    hosts:
+    - 127.0.0.1:PORT
 
 defn init(env):
   =>: hash-map("step" 0 "wait" 0 "hashes" {})

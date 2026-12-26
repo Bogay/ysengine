@@ -1,7 +1,7 @@
 # ---- http: GET, POST and PUT to a game's own backend (docs/prelude/http.md) ----
 #
 # Requests are off until config() lists the hosts the game may reach:
-#   defn config():: {http: ["scores.example.com" "localhost:8787"]}
+#   defn config():: {http: {hosts: ["scores.example.com" "localhost:8787"]}}
 # Each request has an id; an input after the response came back (a few
 # ticks later, or many) answers it in input.http, which http-answer reads:
 #   defn init(env): fx({"top" nil} http-get("top" "https://scores.example.com/top"))

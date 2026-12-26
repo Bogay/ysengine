@@ -298,7 +298,7 @@ fn read_gay(path: &Path) -> (gay_formats::package::Files, serde_json::Value, Opt
 fn game_packages() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let g = sample_game("gay");
-    fs::write(g.join("main.ys"), "!ys-0\ndefn config()::\n  title: Farm\n  about: Grow things.\n  id: bogay.dev/farm\n  version: \"1.2.0\"\n  requires: [trail]\n  http: [api.example.com]\n  servers: {hall: \"http://localhost:8787\"}\n  relay: wss://relay.example.org\n").unwrap();
+    fs::write(g.join("main.ys"), "!ys-0\ndefn config()::\n  title: Farm\n  about: Grow things.\n  package: {id: bogay.dev/farm, version: \"1.2.0\"}\n  requires: [trail]\n  http: {hosts: [api.example.com], servers: {hall: \"http://localhost:8787\"}}\n  online: {relay: wss://relay.example.org}\n").unwrap();
     fs::write(g.join(IGNORE_FILE), "data/\n").unwrap();
     let out = tmp("farm.gay");
     run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap()]), &TestNotices).unwrap();
@@ -451,7 +451,7 @@ fn desktop_bundle_with_another_engine() {
         fs::write(&mac, [0xcf, 0xfa, 0xed, 0xfe, 0, 0]).unwrap();
         let g = tmp("engine-mac-game");
         fs::create_dir_all(&g).unwrap();
-        fs::write(g.join("main.ys"), "!ys-0\ndefn config():: {title: \"Farm & Co\", app-id: dev.example.farm}\n").unwrap();
+        fs::write(g.join("main.ys"), "!ys-0\ndefn config():: {title: \"Farm & Co\", package: {app-id: dev.example.farm}}\n").unwrap();
         let out = tmp("engine-out-mac");
         run(args(&[g.to_str().unwrap(), "--out", out.to_str().unwrap(), "--engine", mac.to_str().unwrap()]), &TestNotices).unwrap();
         let app = out.join(format!("{}.app/Contents", g.file_name().unwrap().to_str().unwrap()));

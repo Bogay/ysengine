@@ -1122,7 +1122,7 @@ impl Host {
                 scale: self.config.get("scale").and_then(Value::as_str).unwrap_or("fit").to_string(),
                 background,
                 error: self.error.clone(),
-                linear: self.config.get("filter").and_then(Value::as_str) == Some("linear"),
+                linear: self.config["graphics"]["filter"] == "linear",
             });
         } else {
             self.note(self.error.clone());

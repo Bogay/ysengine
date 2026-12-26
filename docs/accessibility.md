@@ -58,7 +58,7 @@ Beyond the theme, don't let colour alone carry meaning: a selected row is also m
 
 ## Zoom (resizable games)
 
-A game with `resizable: true` draws to whatever the window holds, one logical pixel per
+A game with `window: {resizable: true}` draws to whatever the window holds, one logical pixel per
 display point. The `{"content-scale" 1.5}` effect zooms it: the canvas becomes the window
 divided by 1.5, and everything, text, widgets and the mouse, scales together, as a
 browser's zoom does. Values go from 0.5 to 4; 1 is the normal size. It is honoured from

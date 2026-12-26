@@ -231,10 +231,10 @@ export class CoreGame extends Game {
     this.error = this.core.error() ?? null;
     this.loadFailed = this.core.loadFailed();
     this.reported = new Set();
-    const cfg = JSON.parse(this.core.config());
+    const cfg = JSON.parse(this.core.flatConfig());
+    this.writtenConfig = JSON.parse(this.core.config());   // what a hosting game sees
     if (cfg && typeof cfg === 'object') {
       this.config = { ...this.config, ...cfg };
-      this.hasConfig = true;
       if (this.desk && this.config['window-moves'] === true) this.desk.used = true;
       this.readOverrides(cfg);   // for assetUrl; the core said the warnings
       this.audio.buses(cfg.buses ?? null);

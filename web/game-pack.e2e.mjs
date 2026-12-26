@@ -63,7 +63,7 @@ game('world', '  title: Packed world\n',
 mkdirSync(`${tmp}/world/src`);
 writeFileSync(`${tmp}/world/src/words.ys`, '!ys-0\n\nFROM =: "from the pack"\n');
 copyFileSync(`${root}examples/games/delve/assets/tiles.png`, `${tmp}/world/assets/dot.png`);
-game('sworld', '  title: Signed world\n  id: example.org/sworld\n  version: 1.0.0\n',
+game('sworld', '  title: Signed world\n  package:\n    id: example.org/sworld\n    version: 1.0.0\n',
   '  assoc(s "n" (get(s "n") + 1))', 'hash-map("rect" [0 0 4 4] "color" "#fff")');
 const env = { ...process.env, GAY_SIGNING_KEY: KEY };
 execFileSync(bin, ['bundle', `${tmp}/world`, '--out', `${tmp}/world.gay`], { env, stdio: 'ignore' });
@@ -89,7 +89,8 @@ defn config()::
   height: 180
   tick-rate: 60
   http:
-  - localhost:8766
+    hosts:
+    - localhost:8766
 
 defn fetch(id name hash):
   hash-map("http" "get" "id" id "url" str("http://localhost:8766/" name ".gay") "as" "pack" "name" name "game" true "hash" hash)

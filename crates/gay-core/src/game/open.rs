@@ -33,14 +33,15 @@ impl Game {
         Ok(game)
     }
 
-    /// [`Game::read_config`], with config() as it returned it.
+    /// [`Game::read_config`], with config() as it returned it but for its
+    /// groups, whose keys are in one flat map (`config_keys::flat`).
     #[cfg(not(target_arch = "wasm32"))]
-    pub fn read_raw_config(dir: &Path) -> Result<(Config, Value)> {
+    pub fn read_flat_config(dir: &Path) -> Result<(Config, Value)> {
         let mut game = Game::new(Box::new(crate::platform::Native), dir, 0, Saves::default(), Value::Null)?;
         game.load_source().context("loading game")?;
         match game.error {
             Some(e) => Err(anyhow::anyhow!("{e}")),
-            None => Ok((game.config, game.raw_config)),
+            None => Ok((game.config, crate::config_keys::flat(&game.raw_config))),
         }
     }
 
@@ -49,7 +50,7 @@ impl Game {
     /// macOS app after it.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn read_config(dir: &Path) -> Result<Config> {
-        Game::read_raw_config(dir).map(|(config, _)| config)
+        Game::read_flat_config(dir).map(|(config, _)| config)
     }
 
     /// Open the editor game in `dir` for `gay edit <root>`: its `fs`
@@ -317,12 +318,24 @@ impl Game {
                 {
                     v = first.clone();
                 }
+                // Keys from before the groups: a game that never loaded doesn't
+                // start, and a running one keeps the config it has.
+                let moved = crate::config_keys::moved(&v);
+                let old_names = moved.is_some();
+                if let Some(e) = moved {
+                    self.error = Some(format!("config(): {e}"));
+                    v = self.raw_config.clone();
+                }
                 let mut warn = crate::config_keys::check(&v);
                 match &self.first_config {
                     Some(first) => warn.extend(crate::config_keys::keep_start_only(first, &mut v)),
-                    None if v.is_object() => self.first_config = Some(v.clone()),
+                    None if v.is_object() && !old_names => self.first_config = Some(v.clone()),
                     None => {}
                 }
+                // Every reader below takes the flat keys; the host and the
+                // tools see config() as the game wrote it.
+                let written = std::mem::replace(&mut v, Value::Null);
+                v = crate::config_keys::flat(&written);
                 self.config = Config::read(&v, &mut warn);
                 // Sandboxed: http only to the hosts the launcher allowed too.
                 if let Some(a) = crate::sandbox::current() {
@@ -399,7 +412,7 @@ impl Game {
                         self.sources.off = Some("a sandboxed game runs no sources (they reach the system)".into());
                     }
                 }
-                self.raw_config = if v.is_object() { v } else { json!({}) };
+                self.raw_config = if written.is_object() { written } else { json!({}) };
             }
             Err(e) => self.error = Some(format!("config(): {e}")),
         }

@@ -329,7 +329,7 @@ What changes in a 3D file:
 
 `vfx-quality` (0 to 1) is the share of particles drawn: each particle is kept or
 dropped by its own hash, so lowering it thins an effect evenly and the same
-particles stay. Set it in `config` (`vfx-quality: 0.5`) or with
+particles stay. Set it in `config` (`graphics: {vfx-quality: 0.5}`) or with
 `gay run --vfx-quality 0.5`; in the browser, `?vfx-quality=0.5`. Canvas
 2D draws at most half (0.5) unless the page asks for more. `shot`, `movie`,
 `vfx-strip` and tests draw everything (1) unless given `--vfx-quality`.

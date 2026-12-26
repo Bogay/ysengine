@@ -76,8 +76,8 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `scene-prop` | suspicious | a scene entity's prop that doesn't fit its script's `props::` type or options, or an entity prop naming an id not in the scene |
 | `scene-listens` | suspicious | a scene entity's `listens` with a sender not in the scene, no `on-` hook for it, or an event the sender's `emits::` doesn't list |
 | `plugin-prefix` | engine | a public name in one of the game's plugins that doesn't start with the plugin's prefix (`trail/push`, `trail-push`; `prefix:` in plugin.yaml) |
-| `app-id-domain` | engine | config `app-id` doesn't start with the `id`'s domain backwards (`id: alice.dev/farm` with `app-id: dev.bogay.farm`): a fork that kept the old `app-id` |
-| `unknown-config-key` | engine | a key in a literal `config()` map the engine doesn't read, with the nearest one it does (`widht` → `width`) |
+| `app-id-domain` | engine | config's `package: app-id` doesn't start with the `id`'s domain backwards (`id: alice.dev/farm` with `app-id: dev.bogay.farm`): a fork that kept the old `app-id` |
+| `unknown-config-key` | engine | a key in a literal `config()` map the engine doesn't read, with the nearest one it does (`widht` → `width`); a key that moved into a group (`zoom`, now `window: {zoom: ..}`) is an error, because the game doesn't start with it |
 | `webhook-address` | engine | a Discord webhook's address written in the code, where anyone with the game's files can post with it; give it with `--server` ([share](plugins/share.md)) |
 | `secret-compare` | engine | a gay-server app's secret (`req.secrets.NAME`) compared with `==` or read with `includes?`, `count` and the like: that reads the handle, so compare with `same-secret` ([server](server.md#secrets-keys-the-app-never-reads)); an error |
 | `secret-in-env` | engine | a name under a gay-server app's `env:` that reads like a secret (SECRET, TOKEN or PASSWORD in it, or KEY at its end), which belongs under `secrets:`; `gay-server lint` only |

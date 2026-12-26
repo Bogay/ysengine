@@ -23,7 +23,7 @@ defn config()::
   height:: H
   tick-rate: 60
   background: '#14161f'
-  netcode: rollback
+  online: {netcode: rollback}
   engine: "0.5"
   requires: [anim-graph]
 

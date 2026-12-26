@@ -17,9 +17,7 @@ defn config()::
   height:: H
   tick-rate: 60
   background: '#00000000'
-  transparent: true
-  decorations: false
-  always-on-top: true
+  window: {transparent: true, decorations: false, always-on-top: true}
 
 defn init(env)::
   t: 0

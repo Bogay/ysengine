@@ -22,7 +22,7 @@ the shell lists only its cartridges (`kind: assets`), not whole games.
 (relative to the shelf), and `hash` (optional, what `gay pkg show` prints)
 pins it. Point the shell at another server with
 `gay run examples/games/cartshell --server carts=https://carts.example.org` (its host
-must be one `config()` lets through, so add it to `servers:` too).
+must be one `config()` lets through, so add it to `http: servers` too).
 
 `examples/server/cart-shelf` is a shelf server to upload cartridges to,
 with private shelves (`--server carts=https://host/s/<code>`) for a

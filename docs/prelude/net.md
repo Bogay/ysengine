@@ -56,7 +56,7 @@ a `"me"` anywhere else differs between machines and every machine reports "out o
 
 ## Open seats
 
-A game with `seats: open` in its `config()` plays in rooms that players join
+A game with `online: {seats: open}` in its `config()` plays in rooms that players join
 and leave while it runs ([open seats](../multiplayer.md#open-seats)).
 `input.players` then has a place for every seat (`env.net.players` of them), nil
 for an empty one, and the tick someone sits down or leaves has `input.joined` or

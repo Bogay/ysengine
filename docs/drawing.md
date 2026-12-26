@@ -38,7 +38,7 @@ optional `pivot` and an optional `slice` (see below). Draw one with `region:`:
 - Without `region`, the whole image is drawn.
 - **Filtering.** Sprites are sampled with nearest filtering by default, so pixel
   art stays sharp when scaled. Hand-drawn or high-resolution art that is scaled
-  down or rotated looks better smooth: `filter: linear` in `config()` makes it
+  down or rotated looks better smooth: `graphics: {filter: linear}` in `config()` makes it
   the game's default, and `filter: linear` or `filter: nearest` on a `sprite` or
   `tilemap` command (or a scene look or tilemap layer) chooses for that one
   draw. Linear sampling is bilinear between pixels and blends between mipmaps
@@ -119,7 +119,7 @@ defshader water(uv color):
   slope =: image("pond" (uv + vec2(0.004 0.004))).r - image("pond" uv).r
   =>: vec4((color.rgb * (1 + (slope * 4))) 1)
 
-defn config():: {width: 240, height: 240, hdr: true}
+defn config():: {width: 240, height: 240, graphics: {hdr: true}}
 
 defn init(env): hash-map("at" [120 120] "push" 0.6)
 
@@ -152,7 +152,7 @@ defn view(s)::
   restart). To clear one, leave it out of the view for a tick.
 - The picture isn't part of the game's state: saves and replays don't hold it, and the game can't
   read it. What the game must know, such as a wave that moves a boat, is worked out in `update`.
-- Give a simulation `hdr: true` in the config. Canvases then hold 16-bit float numbers,
+- Give a simulation `graphics: {hdr: true}` in the config. Canvases then hold 16-bit float numbers,
   below 0 and above 1 too. Without it a channel holds 0 to 1 in 256 steps, which is enough for a
   picture that fades but not for small changes: a slow fade stops a little short of black.
 - The shader's alpha blends its colour over the `background`, so return 1 for it when `r`, `g`
@@ -1319,7 +1319,7 @@ white. A `defshader` of your own named
 
 #### HDR
 
-With `hdr: true` in `config`, frames are drawn in 16-bit float colour, so colours past white
+With `graphics: {hdr: true}` in `config`, frames are drawn in 16-bit float colour, so colours past white
 are kept: a colour channel above 1 (`color: [1.5, 0.4, 0.1]`), shapes and glows added
 over each other with `blend: add`, and what a `defshader` returns. Bloom sees how far past
 white a pixel is, so a brighter light glows more instead of the same as white, and a

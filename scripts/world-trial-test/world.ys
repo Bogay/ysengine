@@ -10,8 +10,9 @@ VERSION =: 'VERSION'
 
 defn config()::
   title: Trial world
-  id: example.org/world
-  version:: VERSION
+  package:
+    id: example.org/world
+    version:: VERSION
   width: 64
   height: 64
   tick-rate: 60
