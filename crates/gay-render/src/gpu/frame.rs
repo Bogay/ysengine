@@ -494,8 +494,10 @@ impl Gpu {
         let linear = self.linear;
         let (mut scene, mut posts, mut scenes3d, mut lights, layers) = {
             let spare = std::mem::take(&mut self.spare_verts);
+            let kept = std::mem::take(&mut self.kept_lists);
             let mut b = draw::Builder::new(self);
             b.spare = spare;
+            b.kept = kept;
             b.scale = scale;
             b.hosted = hosted;
             b.linear = linear;
@@ -507,7 +509,11 @@ impl Gpu {
             }
             let mut scenes3d = vec![b.scene];
             scenes3d.append(&mut b.clipped);
-            (b.batches, b.posts, scenes3d, b.lights, b.layers)
+            let mut kept = b.kept;
+            kept.end_frame();
+            let drawn = (b.batches, b.posts, scenes3d, b.lights, b.layers);
+            self.kept_lists = kept;
+            drawn
         };
         // Layers are drawn at the size the canvas has on screen.
         let px = (vw.round().max(1.0) as u32, vh.round().max(1.0) as u32);

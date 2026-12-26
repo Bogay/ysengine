@@ -5,7 +5,10 @@
 
 use crate::node::Node;
 use serde_json::Value;
+use std::any::Any;
 use std::borrow::Cow;
+use std::rc::Rc;
+use gay_ys_host::gay_ys::Vector;
 use gay_ys_host::gay_ys::value::{print, to_json as ysc_to_json, Value as YscValue};
 
 /// The commands of a view.
@@ -181,6 +184,18 @@ impl<'a> Node<'a> for ViewNode<'a> {
             ViewNode::Ysc(v) => v.at(i).map(ViewNode::Ysc),
         }
     }
+    fn address(self) -> Option<usize> {
+        match self {
+            ViewNode::Json(_) => None,
+            ViewNode::Ysc(v) => v.address(),
+        }
+    }
+    fn hold(self) -> Option<Rc<dyn Any>> {
+        match self {
+            ViewNode::Json(_) => None,
+            ViewNode::Ysc(v) => v.hold(),
+        }
+    }
 }
 
 /// A ysc value read as the JSON `gay_ys::value::to_json` would make of it:
@@ -204,7 +219,7 @@ fn key_str(k: &YscValue) -> Cow<'_, str> {
 #[derive(Clone)]
 pub enum YscItems<'a> {
     /// A big vector (a small one is a slice) and the index of its next item.
-    Vec(&'a gay_ys_host::gay_ys::Vector, usize),
+    Vec(&'a Vector, usize),
     Slice(std::slice::Iter<'a, YscValue>),
     Set(gay_ys_host::gay_ys::value::SetIter<'a>),
 }
@@ -299,7 +314,7 @@ impl<'a> Node<'a> for YscNode<'a> {
     }
     fn items(self) -> Option<YscItems<'a>> {
         match self.0 {
-            YscValue::Vec(gay_ys_host::gay_ys::Vector::Small(v)) => Some(YscItems::Slice(v.iter())),
+            YscValue::Vec(Vector::Small(v)) => Some(YscItems::Slice(v.iter())),
             YscValue::Vec(v) => Some(YscItems::Vec(v, 0)),
             YscValue::List(l) => Some(YscItems::Slice(l.as_slice().iter())),
             YscValue::Set(s) => Some(YscItems::Set(s.iter())),
@@ -331,6 +346,20 @@ impl<'a> Node<'a> for YscNode<'a> {
             _ => None,
         }
         .map(YscNode)
+    }
+    fn address(self) -> Option<usize> {
+        match self.0 {
+            YscValue::Vec(Vector::Small(v)) => Some(Rc::as_ptr(v) as usize),
+            YscValue::Vec(Vector::Big(v)) => Some(Rc::as_ptr(v) as usize),
+            _ => None,
+        }
+    }
+    fn hold(self) -> Option<Rc<dyn Any>> {
+        match self.0 {
+            YscValue::Vec(Vector::Small(v)) => Some(v.clone()),
+            YscValue::Vec(Vector::Big(v)) => Some(v.clone()),
+            _ => None,
+        }
     }
 }
 

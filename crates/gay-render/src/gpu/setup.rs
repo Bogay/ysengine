@@ -237,6 +237,7 @@ impl Gpu {
             image_binds: Default::default(),
             flat_verts: None,
             spare_verts: Vec::new(),
+            kept_lists: Default::default(),
             image_pipeline_layout,
             clear_view,
             shader_images: HashMap::new(),

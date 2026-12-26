@@ -52,6 +52,10 @@ The batch cuts the view part by about 75% on desktop and about half in the
 browser. `particle-view` draws one batch per emitter; there the per-particle
 colour and size math costs more than the maps did, so sparks gains only 5-10%.
 
+A `rects` or [`riders`](drawing.md#moving-many-sprites-along-paths) command whose vectors are the ones
+of the last frame isn't read again. Walls, belts and other things that seldom change are cheapest as
+vectors kept in the state, made again only when something in them changes.
+
 Particle files (`{particles: name, t, seed, x, y}`) skip YS altogether: the
 engine works each particle out in Rust from its age, so the state and the view
 stay a few numbers per effect. The `particles/circles-2000` and

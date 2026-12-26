@@ -34,6 +34,17 @@ pub trait Node<'a>: Copy + 'a {
     /// The same value as JSON, for the few places that keep or print one.
     fn to_json(self) -> serde_json::Value;
 
+    /// Where a list lives in memory, when it is one that stays as it is
+    /// while something holds it (`hold`): two lists at one place are the
+    /// same one.
+    fn address(self) -> Option<usize> {
+        None
+    }
+    /// A hold on such a list.
+    fn hold(self) -> Option<std::rc::Rc<dyn std::any::Any>> {
+        None
+    }
+
     fn is_map(self) -> bool {
         self.entries().is_some()
     }
