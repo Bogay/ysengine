@@ -523,8 +523,10 @@ pub struct Game {
     /// (structure it shares costs nothing). Measured only with a byte cap on
     /// ysc; the first entry is not used, `kept_base` stands for it.
     kept_growth: VecDeque<usize>,
-    /// Bytes of one whole kept state, re-measured every `BASE_EVERY` keeps.
+    /// Bytes of one whole kept state, re-measured from `base_due` on.
     kept_base: usize,
+    /// The first id whose keep walks a whole state again (`measure_growth`).
+    base_due: u64,
     /// Measure the growth of every Nth keep (adapts to how long a measure took).
     measure_every: u64,
     /// Keeps since the last measure, and the growth it found: the estimate for

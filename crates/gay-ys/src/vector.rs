@@ -138,6 +138,15 @@ impl Vector {
         }
     }
 
+    /// Item `i`, to change where it is: None when something else holds this
+    /// vector too, or it has no such item.
+    pub fn own_slot(&mut self, i: usize) -> Option<&mut Value> {
+        match self {
+            Vector::Small(v) => Rc::get_mut(v)?.get_mut(i),
+            Vector::Big(v) => Rc::get_mut(v)?.get_mut(i),
+        }
+    }
+
     /// The items from `range`, as a vector of their own.
     pub fn slice(&self, range: std::ops::Range<usize>) -> Vector {
         match self {

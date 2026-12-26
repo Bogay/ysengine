@@ -463,15 +463,20 @@ impl Game {
     }
 
     /// What the state just kept as `id` adds on top of the newest one kept
-    /// before it, and every `BASE_EVERY` keeps the size of a whole state.
+    /// before it, and every `base_every` keeps the size of a whole state.
     ///
     /// Walking a big state costs most of a tick, so the growth is measured
     /// only every `measure_every` keeps: 1 while a measure is cheap, more
     /// (up to `MAX_EVERY`) as it gets dearer. The keeps in between take the
     /// last measured growth as their estimate; the next measure corrects the
     /// running total from then on (`kept_bytes` sums the per-state numbers).
+    /// The walk of a whole state is dearer still (25 ms for a factory of 20
+    /// MB, a frame lost each time), so a big state's comes round less often.
     pub(super) fn measure_growth(&mut self, id: u64) -> usize {
         const BASE_EVERY: u64 = 64;
+        /// What the walks of whole states may cost a keep on average, past
+        /// `BASE_EVERY`.
+        const BASE_COST: Duration = Duration::from_micros(25);
         const MAX_EVERY: u64 = 16;
         /// A measure dearer than this makes the next ones rarer.
         const CHEAP: Duration = Duration::from_micros(300);
@@ -479,13 +484,14 @@ impl Game {
             return 0;
         }
         let key = YscValue::Int(id as i64);
-        let base_due = self.kept_base == 0 || self.kept.is_empty() || id.is_multiple_of(BASE_EVERY);
+        let base_due = self.kept_base == 0 || self.kept.is_empty() || id >= self.base_due;
         let prev = self.kept.back().map(|&p| YscValue::Int(p as i64));
         if prev.is_some() && !base_due && self.measure_skipped + 1 < self.measure_every {
             self.measure_skipped += 1;
             return self.last_growth;
         }
         let y = self.ys.ysc();
+        let t0 = self.platform.now();
         let base = base_due.then(|| y.global_entry_bytes("engine-kept", &key, None));
         let t1 = self.platform.now();
         let growth = match prev {
@@ -495,6 +501,8 @@ impl Game {
         let cost = self.platform.now().saturating_sub(t1);
         if let Some(b) = base {
             self.kept_base = b;
+            let every = t1.saturating_sub(t0).as_nanos().div_ceil(BASE_COST.as_nanos()) as u64;
+            self.base_due = id + every.clamp(BASE_EVERY, 1024);
         }
         self.measure_skipped = 0;
         self.last_growth = growth;

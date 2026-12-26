@@ -5,6 +5,7 @@ use crate::eval::{
     BoundKind, Flow, Function, R, call, call_mut, def, def_native, def_native_mut, err, ex_info,
     find_var,
 };
+use crate::nested::{assoc_in, get_in, update_in};
 use crate::value::{Lazy, List, Map, Set, Value, Vector, fmt_float, pr_str, print};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -246,7 +247,7 @@ pub fn get3(m: &Value, k: &Value, d: Value) -> Value {
     }
 }
 
-fn contains(m: &Value, k: &Value) -> bool {
+pub(crate) fn contains(m: &Value, k: &Value) -> bool {
     match m {
         Value::Map(mm) => mm.contains_key(k),
         Value::Set(s) => set_find(s, k).is_some(),
@@ -904,45 +905,6 @@ fn sort_values(v: &mut [Value], cmp: Option<&Value>) -> R<()> {
         Some(x) => Err(x),
         None => Ok(()),
     }
-}
-
-fn get_in(m: &Value, path: &Value, d: Value) -> R<Value> {
-    let mut cur = m.clone();
-    for k in seq_vec(path)? {
-        if !contains(&cur, &k) {
-            return Ok(d);
-        }
-        cur = get3(&cur, &k, Value::Nil);
-    }
-    Ok(cur)
-}
-
-fn assoc_in(m: &Value, path: &[Value], v: Value) -> R<Value> {
-    // Clojure's (assoc-in m [] v) is (assoc m nil v).
-    if path.is_empty() {
-        return assoc(m, Value::Nil, v);
-    }
-    if path.len() == 1 {
-        return assoc(m, path[0].clone(), v);
-    }
-    let inner = get3(m, &path[0], Value::Nil);
-    assoc(m, path[0].clone(), assoc_in(&inner, &path[1..], v)?)
-}
-
-fn update_in(m: &Value, path: &[Value], f: &Value, extra: &[Value]) -> R<Value> {
-    // As Clojure's: an empty path updates the nil key.
-    if path.is_empty() {
-        return update_in(m, &[Value::Nil], f, extra);
-    }
-    let inner = get3(m, &path[0], Value::Nil);
-    let nv = if path.len() == 1 {
-        let mut args = vec![inner];
-        args.extend_from_slice(extra);
-        call(f, &args)?
-    } else {
-        update_in(&inner, &path[1..], f, extra)?
-    };
-    assoc(m, path[0].clone(), nv)
 }
 
 fn into_mut(mut out: Value, from: &Value) -> R<Value> {
@@ -2036,29 +1998,27 @@ pub fn install() {
         }
         Ok(m)
     });
-    native!("assoc-in", |a| assoc_in(
-        &a[0],
-        &seq_vec(&a[1])?,
-        a[2].clone()
-    ));
+    native_mut!("assoc-in", |a| {
+        let mut m = std::mem::replace(&mut a[0], Value::Nil);
+        assoc_in(&mut m, &seq_vec(&a[1])?, std::mem::replace(&mut a[2], Value::Nil))?;
+        Ok(m)
+    });
     native_mut!("dissoc", |a| {
         let (head, rest) = a.split_first_mut().unwrap();
         let mut m = std::mem::replace(head, Value::Nil);
         dissoc_mut(&mut m, rest)?;
         Ok(m)
     });
-    native!("update", |a| update_in(
-        &a[0],
-        std::slice::from_ref(&a[1]),
-        &a[2],
-        &a[3..]
-    ));
-    native!("update-in", |a| update_in(
-        &a[0],
-        &seq_vec(&a[1])?,
-        &a[2],
-        &a[3..]
-    ));
+    native_mut!("update", |a| {
+        let mut m = std::mem::replace(&mut a[0], Value::Nil);
+        update_in(&mut m, std::slice::from_ref(&a[1]), &a[2], &a[3..])?;
+        Ok(m)
+    });
+    native_mut!("update-in", |a| {
+        let mut m = std::mem::replace(&mut a[0], Value::Nil);
+        update_in(&mut m, &seq_vec(&a[1])?, &a[2], &a[3..])?;
+        Ok(m)
+    });
     native_mut!("merge", |a| {
         let mut out = Value::Nil;
         for m in a.iter_mut() {

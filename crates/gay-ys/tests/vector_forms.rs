@@ -64,3 +64,39 @@ fn vectors_are_the_same_across_the_small_limit() {
                 (range 0 70))",
     );
 }
+
+#[test]
+fn nested_changes_leave_old_values_alone() {
+    let mut rt = Runtime::new();
+    let rt = &mut rt;
+    // assoc-in, update and update-in change what only they hold in place;
+    // a value something else still holds, at any depth, stays as it was.
+    check(
+        rt,
+        "(let [row (vec (range 70)) a {:rows [row row] :n {:k [1]}}
+               b (assoc-in a [:rows 1 40] :x)
+               c (assoc-in (update-in b [:rows 0] conj 70) [:rows 0 0] :y)
+               d (update (update c :n assoc :k [2]) :n assoc :j 3)]
+           (and (= row (vec (range 70)))
+                (= a {:rows [row row] :n {:k [1]}})
+                (= b {:rows [row (assoc row 40 :x)] :n {:k [1]}})
+                (= c {:rows [(assoc (conj row 70) 0 :y) (assoc row 40 :x)] :n {:k [1]}})
+                (= d (assoc c :n {:k [2] :j 3}))))",
+    );
+    // Over and over, keeping every version.
+    check(
+        rt,
+        "(= (reductions (fn [m i] (update-in (assoc-in m [:v (rem i 40)] i) [:sum] + i))
+                        {:v (vec (repeat 40 0)) :sum 0} (range 1 100))
+            (reductions (fn [m i] (assoc (assoc m :v (assoc (:v m) (rem i 40) i)) :sum (+ (:sum m) i)))
+                        {:v (vec (repeat 40 0)) :sum 0} (range 1 100)))",
+    );
+    // A function that throws leaves the value, which is still held, alone.
+    check(
+        rt,
+        "(let [a {:x {:y 1}}] (try (update-in a [:x :y] (fn [_] (throw (ex-info \"no\" {})))) (catch Exception e nil)) (= a {:x {:y 1}}))",
+    );
+    // Missing keys and nil on the way make maps; a wrong path is an error.
+    check(rt, "(= (assoc-in nil [:a :b] 1) (update-in {:a nil} [:a :b] (constantly 1)) {:a {:b 1}})");
+    check(rt, "(= :no (try (assoc-in {:a [1]} [:a 5] 1) (catch Exception e :no)))");
+}
