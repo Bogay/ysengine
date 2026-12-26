@@ -142,6 +142,9 @@ c-knob =: run(s2 {"cmd" "model-shape" "shape" "rect" "from" [-0.5 -0.5] "to" [0.
 c-join =: reply(c-knob {"cmd" "model-join" "solid" 1})
 c-beside =: run(s2 {"cmd" "model-shape" "shape" "rect" "from" [1 -1] "to" [2 1] "height" 2})
 c-slab =: reply(c-beside {"cmd" "model-join" "solid" 0 "with" 1})
+# The box is 2 wide from [-1 0 -1]: a passage 1 wide and 1 high through it.
+c-bar =: run(s2 {"cmd" "model-shape" "shape" "rect" "from" [-0.5 -2] "to" [0.5 2] "height" 1})
+defn c-bool(op): reply(c-bar hash-map("cmd" "model-boolean" "solid" 0 "with" 1 "op" op))
 c-halved =: run(s2 {"cmd" "model-cut" "face" 4 "from" [-1 2 0] "to" [1 2 0]})
 c-tidy =: reply(c-halved {"cmd" "model-tidy"})
 # Materials (63-modeller-mat.ys).
@@ -423,6 +426,9 @@ c-dent =: reply(s2 {"cmd" "model-pocket" "face" 4 "shape" "rect" "from" [-0.5 -0
   expect("a door whose sill lies on the room's floor is refused, not cut out of the far wall" get(c-sill "ok") false)
   expect("model-join makes a knob part of its box" vector(count(get-in(c-join ["model" "solids"])) get(c-join "problems") count(get-in(c-join ["model" "solids" 0 "faces"]))) [1 [] 11])
   expect("model-join tidies two boxes side by side into one box" vector(count(get-in(c-slab ["model" "solids"])) get(c-slab "problems") count(get-in(c-slab ["model" "solids" 0 "faces"])) count(get-in(c-slab ["model" "solids" 0 "points"]))) [1 [] 6 8])
+  expect("model-boolean cuts, joins and keeps what both have, as one solid" mapv(\(vector(get(_ "solids") count(get-in(_ ["model" "solids"])) get(_ "problems") count(get-in(_ ["model" "solids" 0 "faces"])))) mapv(c-bool ["subtract" "union" "intersect"])) [[[0] 1 [] 10] [[0] 1 [] 14] [[0] 1 [] 6]])
+  expect("model-boolean is one undo step" count(get-in(run(run(c-bar {"cmd" "model-boolean" "with" 1 "op" "subtract"}) {"cmd" "undo"}) ["tools" "modeller" "model" "solids"])) 2)
+  expect("model-boolean says why not" mapv(\(get(reply(c-bar _) "error")) [{"cmd" "model-boolean" "with" 1 "op" "cut"} {"cmd" "model-boolean" "op" "union"} {"cmd" "model-boolean" "with" 7 "op" "union"} {"cmd" "model-boolean" "solid" 1 "with" 1 "op" "union"}]) ["op is union, subtract or intersect" "with is the number of the second solid" "no solid 7" "a solid can't be put together with itself"])
   expect("model-join with nothing touching" get(reply(s2 {"cmd" "model-join" "solid" 0}) "ok") false)
   expect("model-join with no such solid" get(reply(s2 {"cmd" "model-join" "solid" 0 "with" 7}) "error") "no solid 7")
   expect("model-tidy takes a cut back" vector(count(get-in(run(c-halved {"cmd" "model-get"}) ["tools" "modeller" "model" "solids" 0 "faces"])) count(get-in(c-tidy ["model" "solids" 0 "faces"])) get(c-tidy "problems")) [7 6 []])

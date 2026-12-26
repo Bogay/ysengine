@@ -185,9 +185,35 @@ defn csg-same?(solid):
 
 # A door cut down to the floor by the csg plugin is a solid as this plugin wants it.
 cut-wall =: model-outline-solid(model-ground() model-rect([0 0] [4 0.25]) 3 "brick")
+defn bool-block(p q lo height mat): model-outline-solid(assoc(model-ground() "origin" vector(0 lo 0)) model-rect(p q) height mat)
+defn bool-of(solids si sj op): model-boolean(reduce(model-add model-new("bool") solids) si sj op)
+bool-far =: bool-block([9 9] [10 10] 0 1 "far")
+bool-door =: bool-block([1.5 -1] [2.5 1] 0 2 "frame")
+bool-bar =: bool-block([1 -1] [2 1] 0 3 "stone")
+bool-round =: model-outline-solid({"origin" [0 0 -1] "u" [1 0 0] "v" [0 1 0] "n" [0 0 1]} model-circle([2 1.5] 0.5 24) 3 "frame" true)
+bool-slit =: bool-of(vector(cut-wall bool-block([1.5 -1] [2.5 1] -1 5 "frame") bool-far) 0 1 "subtract")
+bool-window =: bool-of(vector(cut-wall bool-round) 0 1 "subtract")
+bool-cross =: bool-of(vector(cut-wall bool-bar) 0 1 "union")
+# What a result is: its solids' numbers, every solid's volume and face count, and what is wrong with it.
+defn bool-sum(r):
+  bm =: get(r "model")
+  =>: vector(get(r "solids") mapv(\((clojure::math/round((volume-of(bm _) * 1000)) / 1000.0)) range(count(get(bm "solids")))) mapv(\(count(get(_ "faces"))) get(bm "solids")) model-check(bm))
+defn bool-tidied(r): mapv(\(count(get(_ "faces"))) get(reduce(model-tidy get(r "model") range(count(get-in(r ["model" "solids"])))) "solids"))
+defn bool-painted(r): count(get(model-paint-layout(get(r "model")) "islands"))
 cut-door =: csg-boolean(cut-wall model-outline-solid(model-ground() model-rect([1.5 -1] [2.5 1]) 2 "frame") "subtract")
 
 =>: check(
+  expect("model-boolean cuts a door to the floor, and the block that cut it is gone" bool-sum(bool-of(vector(bool-far cut-wall bool-door bool-far) 1 2 "subtract")) [[1] [1.0 2.5 1.0] [6 10 6] []])
+  expect("the solid cut counts one down when the cutter came before it" bool-sum(bool-of(vector(bool-door bool-far cut-wall) 2 0 "subtract")) [[1] [1.0 2.5] [6 10] []])
+  expect("a slit leaves two solids, the second at the end" bool-sum(bool-slit) [[0 2] [1.125 1.0 1.125] [6 6 6] []])
+  expect("a round window keeps its smooth sides and the cutter's material" vector(bool-sum(bool-window) frequencies(map(\(vector(get(_ "material") get(_ "smooth"))) get-in(bool-window ["model" "solids" 0 "faces"])))) [[[0] [2.806] [30] []] {["brick" nil] 6 ["frame" true] 24}])
+  expect("a union of two that cross" bool-sum(bool-cross) [[0] [8.25] [18] []])
+  expect("a union face to face" bool-sum(bool-of(vector(cut-wall bool-block([4 0] [5 0.25] 0 3 "brick")) 0 1 "union")) [[0] [3.75] [6] []])
+  expect("a union of one inside the other" bool-sum(bool-of(vector(bool-block([0 0] [3 3] 0 3 "a") bool-block([1 1] [2 2] 1 1 "b")) 0 1 "union")) [[0] [27.0] [6] []])
+  expect("a hollow is part of its solid" bool-sum(bool-of(vector(bool-block([0 0] [3 3] 0 3 "a") bool-block([1 1] [2 2] 1 1 "b")) 0 1 "subtract")) [[0] [26.0] [12] []])
+  expect("an intersect" bool-sum(bool-of(vector(cut-wall bool-bar) 0 1 "intersect")) [[0] [0.75] [6] []])
+  expect("nothing is left for Tidy, and every face has its place in the paint" mapv(\(vector(bool-tidied(_) bool-painted(_))) vector(bool-slit bool-window bool-cross)) [[[6 6 6] 18] [[30] 30] [[18] 18]])
+  expect("model-boolean says why not" mapv(\(get(_ "error")) vector(bool-of(vector(cut-wall bool-far) 0 1 "union") bool-of(vector(cut-wall bool-block([4 0.25] [5 1] 0 3 "brick")) 0 1 "union") bool-of(vector(cut-wall bool-block([4 0] [5 0.25] 0 3 "brick")) 0 1 "subtract") bool-of(vector(cut-wall bool-far) 0 1 "intersect") bool-of(vector(cut-wall bool-block([-1 -1] [5 5] -1 5 "frame")) 0 1 "subtract") bool-of(vector(open cut-wall) 0 1 "union") bool-of(vector(cut-wall) 0 3 "union") bool-of(vector(cut-wall) 0 0 "union"))) ["the solids don't touch" "the solids don't touch" "the solids have no space in common" "the solids have no space in common" "nothing would be left" "the first solid is not closed" "no solid 3" "a solid can't be put together with itself"])
   expect("csg-boolean's door is one closed solid" vector(count(get(cut-door "solids")) model-check(cut-door)) [1 []])
   expect("the frame of the door looks like what cut it" frequencies(map(\(get(_ "material")) get-in(cut-door ["solids" 0 "faces"]))) {"brick" 7 "frame" 3})
   expect("csg-boolean says what is wrong with a solid" csg-boolean({"points" [] "faces" []} cut-wall "union") {"error" "the first solid has no faces"})
