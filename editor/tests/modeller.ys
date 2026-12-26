@@ -469,7 +469,7 @@ c-dent =: reply(s2 {"cmd" "model-pocket" "face" 4 "shape" "rect" "from" [-0.5 -0
   expect("model-boolean cuts, joins and keeps what both have, as one solid" mapv(\(vector(get(_ "solids") count(get-in(_ ["model" "solids"])) get(_ "problems") count(get-in(_ ["model" "solids" 0 "faces"])))) mapv(c-bool ["subtract" "union" "intersect"])) [[[0] 1 [] 10] [[0] 1 [] 14] [[0] 1 [] 6]])
   expect("model-boolean is one undo step" count(get-in(run(run(c-bar {"cmd" "model-boolean" "with" 1 "op" "subtract"}) {"cmd" "undo"}) ["tools" "modeller" "model" "solids"])) 2)
   expect("model-boolean says why not" mapv(\(get(reply(c-bar _) "error")) [{"cmd" "model-boolean" "with" 1 "op" "cut"} {"cmd" "model-boolean" "op" "union"} {"cmd" "model-boolean" "with" 7 "op" "union"} {"cmd" "model-boolean" "solid" 1 "with" 1 "op" "union"}]) ["op is union, subtract or intersect" "with is the number of the second solid" "no solid 7" "a solid can't be put together with itself"])
-  expect("a click on the second solid cuts, the second solid goes and the result stays picked" b-look(st(b-click)) [[10 6 6] 0 nil "done - one solid"])
+  expect("a click on the second solid cuts, the second solid goes and the result stays picked" b-look(st(b-click)) [[10 6 6] 0 nil "done - Hole moves the cut"])
   expect("the click is one undo step" count(get(st(b-click) "undo")) (count(get(st(b-wait) "undo" [])) + 1))
   expect("escape stops waiting" get(st(test-step(b-wait {"pressed" {"escape" true}})) "bool") nil)
   expect("union and intersect" vector(first(b-with("union" {} 1)) first(b-with("intersect" {} 1))) [[14 6 6] [6 6 6]])

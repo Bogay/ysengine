@@ -918,6 +918,19 @@ it.
   yet goes along with a move and a turn, and saved paint with a move; a turn loses the solid's
   saved paint, and a copy starts without paint. Undo brings back the model's paint of before with
   the solid; after a **Save** it puts only the solid back.
+- **Hole** makes a click pick a hole that **Subtract**, **In** or **Through** cut: click the inside of
+  it or its empty middle, and the block that cut it is outlined. A drag slides the hole along the
+  face it opens in, in the steps of any drag, and the wall closes behind it; with shift held it gets
+  deeper or less deep. The six move buttons nudge it, **Delete** closes the wall, and **Copy** cuts a
+  second one beside it and picks that. Each is one undo step. Where the hole can't be, off the
+  wall or where it would cut the solid in two, its outline turns orange and it goes back when the
+  button is let go; the line under the buttons says why. Paint on the inside of the hole goes along
+  with it, and the paint the wall had where the hole was shows again.
+- **Some edits settle a hole**: it stays, but can't be moved any more, and the line under the buttons
+  says so. Pulling a face the hole goes through does it (a wall made thicker; one made higher
+  or longer keeps its holes), and so do **Shell** and a solid that fills part of the hole.
+  Moving, turning, scaling or copying the whole solid keeps its holes. The holes of
+  a model saved by 0.7 or older are settled ([how it works](plugins/model.md#moving-a-hole)).
 - **Scale** makes the picked face as many times its size as the field beside it says, about the
   face's middle: 0.5 on a box's top tapers the box, on a round's top it makes a cone's stump. With
   **Whole** on it scales the solid about the middle of its foot, so the solid stays standing where
@@ -943,7 +956,7 @@ it.
   each other: they make them one, take the second away from the first, or keep what both have. Pick
   a face of the main solid, press the button, then click the second solid. To cut a door, draw a
   block through the wall, pick the wall, press **Subtract** and click the block. The second solid
-  is gone afterwards (press **Copy** first to keep one), and the inside of the cut has its
+  is gone afterwards (press **Copy** first to keep one; **Hole** moves the cut), and the inside of the cut has its
   materials. The result stays picked for the next cut, and one operation is one undo step. While
   the button waits for the second click its name is in brackets; escape or a second press stops it.
   A cut that leaves several parts makes each a solid. When the two don't touch (an edge or a point
@@ -1547,6 +1560,8 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: model-shell, solid: 0, thickness: 0.25}` | hollow a solid into walls `thickness` thick, as **Shell** does |
 | `{cmd: model-join, solid: 1, with: 0}` | join two solids where a face of one lies on a face of the other, as **Join** does, and tidy the result; without `with`, the first solid it touches. The joined solid takes the lower number and later solids move up one |
 | `{cmd: model-boolean, solid: 0, with: 1, op: subtract}` | put two closed solids together where they go through each other: `union`, `subtract` (`with` taken away from `solid`) or `intersect`. Both go and the result takes the place of `solid`; more parts go to the end of the model, and the reply's `solids` are the numbers of all. The inside of a cut has the materials of `with`. It fails and changes nothing when they don't touch or nothing would be left |
+| `{cmd: model-hole, do: list}` | the holes that can still be moved, as **Hole** picks them: the reply's `holes` are `[{solid, hole, from, to, faces}]`, the box of what each cut out and the way it looks out |
+| `{cmd: model-hole, solid: 0, hole: 1, do: move, by: [0.5, 0, 0]}` | slide a hole along its wall; the part of `by` that goes into the wall makes it deeper. `do: copy` cuts a second one, moved by `by` or beside it, and `do: delete` closes the wall. It fails and changes nothing when the hole would be off the solid or cut it in two |
 | `{cmd: model-tidy, solid: 0}` | make faces in one plane one and drop needless points, as **Tidy** does; without `solid`, in every solid |
 | `{cmd: model-material, name: brick, texture: bricks, size: 2}` | add a material or change its image (`assets/bricks.png`), size and colour (`color: '#d9772f'`, any six hex digits; `color: null` takes it away), as the **Materials** fields do; `remove: true` takes away one no face has |
 | `{cmd: model-assign, material: brick, solid: 0, face: 4}` | give a face a material, as **To face** does; without `face`, every face of the solid, as **To solid** does. A material the model lacks is added |

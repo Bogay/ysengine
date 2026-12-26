@@ -284,11 +284,11 @@ fx(s model-export("glb" m "user://room.glb"))
 ## Cost
 
 Building meshes runs in YS when the game asks, not every frame; cutting the faces is native
-([`csg-triangles`](../csg.md#cost)). A box's mesh takes well under 0.1 ms, a 24-sided cylinder's about
-1 ms and that of a wall with 32 windows about 3 ms. Bake or make a model once and keep the result.
-`model-boolean` takes about 0.5 ms for two boxes. Moving a hole of a wall with 32 windows takes about
-13 ms, and a wall with 8 windows is a file of about 10 KB, 3 KB of it the wall. `model-glb` turns every number into bytes in YS,
-about 15 ms for a thousand corners.
+([`csg-triangles`](../csg.md#cost)). A box's mesh takes well under 0.1 ms, a 24-sided cylinder's
+about 1 ms and that of a wall with 32 windows about 3 ms. Bake or make a model once and keep the
+result. `model-boolean` takes about 0.5 ms for two boxes. Moving a hole of a wall with 32 windows
+takes about 13 ms, and a wall with 8 windows is a file of about 10 KB, 3 KB of it the wall.
+`model-glb` turns every number into bytes in YS, about 15 ms for a thousand corners.
 
 ## Limits
 
