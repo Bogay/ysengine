@@ -3,7 +3,7 @@
 # LDTK DEMO: a small top-down world made in LDtk (https://ldtk.io).
 #
 # The levels are LDtk's "Typical TopDown" sample (ldtk/world.ldtk, MIT, licence in
-# assets/LDtk-LICENSE.txt). The editor's ldtk-import plugin turned it
+# assets/LDtk-LICENSE.txt). The ldtk-import editor plugin turned it
 # into scenes/World_Level_*.yaml and tilesets/ldtk-world.yaml; ldtk/
 # import.yaml says which prefabs the entities use and that the IntGrid
 # "walls" are solid. Nothing here reads LDtk's JSON: the game only knows

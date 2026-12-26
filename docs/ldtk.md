@@ -1,12 +1,24 @@
 # LDtk levels
 
-[LDtk](https://ldtk.io) is a free level editor. The editor's `ldtk-import`
-plugin (`editor/plugins/ldtk-import/`) turns an LDtk project into the files
+[LDtk](https://ldtk.io) is a free level editor. The official editor plugin `ldtk-import`
+turns an LDtk project into the files
 the engine already reads: a scene per level, a tileset, and entities that use
 your prefabs. It is one way: LDtk stays the place where levels are edited,
 and each import replaces what the last one wrote. The scenes then work
 everywhere a scene does (`run`, `shot`, `test`, bundles, the browser, the
 editor's tools, path preview).
+
+## Installing the importer
+
+The plugin doesn't come with the engine. The editor offers to install it when a project has a `.ldtk` file,
+or run this once and open the editor again:
+
+```bash
+gay pkg add --editor ldtk-import
+```
+
+It lives in [gay-plugins](https://github.com/Bogay/gay-plugins/tree/main/plugins/ldtk-import), and is installed for every
+project ([Plugins for a file format](editor.md#plugins-for-a-file-format)).
 
 ## The workflow
 
@@ -120,7 +132,7 @@ warns about them.
 `examples/games/ldtk-demo` is LDtk's "Typical TopDown" sample (MIT; its licence is in
 `examples/games/ldtk-demo/assets/LDtk-LICENSE.txt`) as a small game: three rooms, keys,
 doors and buttons. Run it with `gay run examples/games/ldtk-demo`, or open it in
-the editor (`gay edit examples/games/ldtk-demo`) and pick **ldtk-import**.
+the editor (`gay edit examples/games/ldtk-demo`) and, with the importer installed, pick **ldtk-import**.
 
 - `ldtk/world.ldtk` is the project as LDtk saved it, with its tileset pointed
   at `../assets/TopDown_by_deepnight.png`.

@@ -230,13 +230,6 @@ doc = false
 bench = false
 
 [[bin]]
-name = "ldtk"
-path = "fuzz_targets/ldtk.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
 name = "csv"
 path = "fuzz_targets/csv.rs"
 test = false
@@ -281,13 +274,6 @@ bench = false
 [[bin]]
 name = "wasm-answer"
 path = "fuzz_targets/wasm-answer.rs"
-test = false
-doc = false
-bench = false
-
-[[bin]]
-name = "aseprite"
-path = "fuzz_targets/aseprite.rs"
 test = false
 doc = false
 bench = false

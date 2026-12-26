@@ -34,7 +34,7 @@ defn ed-on-disk(s in):
 
 # The reads that bring the editor up to date with files changed on disk
 # (paths): the outside changes the watch sees, and files a command wrote
-# for itself (the ldtk-import plugin).
+# for itself (an importer plugin).
 defn ed-reread-fx(s changed):
   path =: s.scene && ed-scene-path(s s.scene)
   vec:

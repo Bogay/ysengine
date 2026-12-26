@@ -369,20 +369,6 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
                 }
             }
         }
-        InputKind::Ldtk => {
-            let Ok(Json(d)) = load::<Json>(data) else { return Ok(()) };
-            // ldtk-convert lists the problems LDtk users make (missing
-            // images, unknown layers); a file LDtk itself wouldn't write may
-            // throw, and the import command shows that error. So only panics
-            // and hangs count here.
-            let _ = ys_call("fuzz-ldtk", &[d]);
-        }
-        InputKind::Aseprite => {
-            let Ok(Json(d)) = load::<Json>(data) else { return Ok(()) };
-            // aseprite-convert answers any JSON with files or errors; only
-            // panics and hangs count, as for LDtk.
-            let _ = ys_call("fuzz-aseprite", &[d]);
-        }
         InputKind::Fs => {
             // The first byte picks how the game asked for the file, and
             // whether its maps keep their order.
@@ -528,7 +514,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         }
         // The seed example (examples/seed.rs) compiles the YS seeds to Clojure for the reader.
         InputKind::Clojure | InputKind::Lsp => vec![],
-        InputKind::Scene => glob(&["examples/games/*/scenes", "editor/plugins/ldtk-import/tests"], &["yaml", "yml"]),
+        InputKind::Scene => glob(&["examples/games/*/scenes"], &["yaml", "yml"]),
         InputKind::Prefab => glob(&["examples/games/*/prefabs"], &["yaml", "yml"]),
         InputKind::Animation => glob(&["examples/games/*/animations"], &["yaml", "yml"]),
         InputKind::Tileset => glob(&["examples/games/*/tilesets"], &["yaml", "yml"]),
@@ -555,8 +541,6 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::Font => glob(&["examples/games/*/assets", "tests/fonts"], &["ttf", "otf"]),
         InputKind::Sound => glob(&["examples/games/*/assets", "tests/sound"], &["wav", "ogg", "mp3", "webm"]),
         InputKind::Video => glob(&["examples/games/*/assets", "tests/video"], &["webm"]),
-        InputKind::Ldtk => glob(&["examples/games/*/ldtk", "tests/ldtk"], &["ldtk", "ldtkl"]),
-        InputKind::Aseprite => glob(&["examples/games/*/aseprite"], &["json"]),
         InputKind::Fs => glob(&["crates/gay/src/testdata/files", "examples/games/*/scenes", "examples/games/*/assets"], &["yaml", "json", "png", "txt"]),
         InputKind::Http | InputKind::SourceLine => vec![],
         InputKind::RichText => glob(&["examples/games/*/lang", "docs/prelude"], &["yaml", "md"]),
@@ -888,8 +872,6 @@ thread_local! {
 
 const PRELUDE: &str = include_str!(concat!(env!("OUT_DIR"), "/prelude.ys"));
 const PROBES: &str = include_str!("probes.ys");
-const LDTK: &str = include_str!("../../../editor/plugins/ldtk-import/20-ldtk-convert.ys");
-const ASEPRITE: &str = include_str!("../../../editor/plugins/aseprite-import/20-aseprite-convert.ys");
 
 /// Run `f` on this thread's ysc with the prelude and the probes loaded
 /// (once per thread: the probes are pure, so inputs don't see each other).
@@ -900,8 +882,6 @@ fn with_ys<R>(f: impl FnOnce(&mut gay_ys_host::Instance) -> R) -> R {
             big_stack(|| {
                 let mut ys = gay_ys_host::Instance::new();
                 ys.eval(&format!("!ys-0\n{PRELUDE}=>: nil\n")).expect("the prelude loads");
-                ys.eval_file("ldtk-convert.ys", LDTK).expect("ldtk-convert loads");
-                ys.eval_file("aseprite-convert.ys", ASEPRITE).expect("aseprite-convert loads");
                 ys.eval_file("probes.ys", PROBES).expect("the probes load");
                 std::mem::ManuallyDrop::new(ys)
             })

@@ -62,7 +62,7 @@ ED-HOOKS =:: [panel, edits, view-input, camera?, overlay, markers?, viewport, la
 
 # A plugin may also define ed-<p>-update(s in) -> [s fx], which runs on
 # every update whichever tool is on, after the agent's command: for work that
-# goes on in the background (the ldtk-import plugin's Watch). It is not a
+# goes on in the background (the blender-import plugin's Watch). It is not a
 # tool hook, so it alone doesn't make the plugin a tool.
 defn ed-plugin-update-1(in r f):
   x =: f(r.0 in)

@@ -4,8 +4,8 @@
 #
 # aseprite/hero.json and aseprite/ui.json are what Aseprite's
 # File > Export Sprite Sheet writes (JSON Data: Array, with Tags and Slices;
-# the sheets assets/hero.png and assets/ui.png beside it). The editor's
-# aseprite-import plugin turned them into the files this game reads:
+# the sheets assets/hero.png and assets/ui.png beside it). The
+# aseprite-import editor plugin turned them into the files this game reads:
 #   assets/hero.atlas.json   a region per frame (idle-0, run-2...), each with
 #                            the pivot of the "feet" slice
 #   animations/hero-*.yaml   a clip per tag: idle (ping-pong), run, moonwalk

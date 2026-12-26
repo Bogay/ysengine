@@ -856,10 +856,9 @@ and tooltip with `editor: {icon: ruler, tip: "Ruler - measure distances"}` (an i
 gives the tool a key of its own (a combo as the editor's shortcut table writes them), in place of
 Ctrl+<its place>; the tooltip and the Keyboard shortcuts list show it. `editor/plugins/ruler/` is
 the example (with a manifest): drag in the view to measure a distance in game units. The importers
-are bigger ones, each a tool with commands for agents: `editor/plugins/ldtk-import/`
-([LDtk](ldtk.md)), `editor/plugins/aseprite-import/` ([Aseprite](aseprite.md)) and
-`editor/plugins/blender-import/` ([Blender](blender.md), which runs Blender through the `blender`
-native plugin's source). `editor/plugins/vfx-graph/` ([VFX Graph](editor.md#vfx-graph)) splits the
+are bigger ones, each a tool with commands for agents: `editor/plugins/blender-import/`
+([Blender](blender.md), which runs Blender through the `blender` native plugin's source), and in
+gay-plugins the ones for [LDtk](ldtk.md) and [Aseprite](aseprite.md). `editor/plugins/vfx-graph/` ([VFX Graph](editor.md#vfx-graph)) splits the
 view for a node canvas and has its own undo. `editor/plugins/path/` ([Path
 tool](editor.md#path-tool)) edits an entity's `path:` and shows the hooks below.
 `editor/plugins/graphs/` ([Graphs](editor.md#graphs)) uses a game plugin in the editor
@@ -875,7 +874,7 @@ defn ed-ruler-panel(ui s r): ...           # the right panel
 ```
 
 A plugin can also define `ed-<name>-update(s in)`, returning `[s effects]`:
-it runs on every update whichever tool is picked (the `ldtk-import` plugin's
+it runs on every update whichever tool is picked (the `blender-import` plugin's
 Watch uses it to keep importing while you use other tools). On its own it
 doesn't make the plugin a tool.
 

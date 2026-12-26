@@ -92,11 +92,11 @@
   the layer as origin), and a click walks there along `scene-path`. Its art comes from
   its `tools/make-art.py`.
 - **`examples/games/ldtk-demo`**: a top-down world of three rooms made in [LDtk](https://ldtk.io) (its
-  "Typical TopDown" sample) and imported with the editor's `ldtk-import` tool: IntGrid walls for
+  "Typical TopDown" sample) and imported with the `ldtk-import` editor plugin: IntGrid walls for
   `tilemap-move`, doors that need a key or a button (LDtk fields and entity references), items,
   and walking off a room's edge into its LDtk neighbour. See [ldtk.md](ldtk.md).
 - **`examples/games/aseprite-demo`**: a hero drawn as an [Aseprite](https://www.aseprite.org) sprite sheet
-  and imported with the editor's `aseprite-import` tool: a clip per tag (ping-pong idle, run,
+  and imported with the `aseprite-import` editor plugin: a clip per tag (ping-pong idle, run,
   a reversed moonwalk, a one-shot attack), pivots from a slice at its feet, and a panel and
   button from 9-patch slices. See [aseprite.md](aseprite.md).
 - **`examples/games/widgets`**: a title menu and a settings page built from the [ui](prelude/ui.md)
