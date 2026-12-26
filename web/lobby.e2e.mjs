@@ -64,6 +64,9 @@ try {
     page.on('pageerror', (e) => console.log(`  [p${i}] ${e.message}`));
     await page.goto(`${base}play.html?wt=0${core}&relay=${encodeURIComponent(relayUrl)}#pong`);
     await page.waitForFunction(() => window.game?.hasState && window.game.lobby, null, { timeout: 180000 });
+    // A game that waits draws nothing, so the next page has the software GPU to itself: on a
+    // slow runner one that starts beside running games may wait for minutes to get a renderer.
+    await page.evaluate(() => { window.game.paused = true; });
     pages.push(page);
   }
   // The third page (the spectator, below) loads now, while nothing plays: on a
@@ -80,6 +83,7 @@ try {
       throw new Error(`the spectator page didn't start: ${JSON.stringify(seen)} (${e.message})`);
     });
   const [first, second] = pages;
+  for (const page of pages) await page.evaluate(() => { window.game.paused = false; });
   if (!old) check('the pages run on the game core', (await Promise.all([first, second, fan].map((p) => p.evaluate(() => !!window.game.core)))).every(Boolean));
   // The second page's lobby looks only once the first page's input is in.
   await second.evaluate(() => {

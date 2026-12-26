@@ -51,6 +51,8 @@ try {
   // Downloads, not the save picker (headless shows none).
   await ctx.addInitScript(() => { delete window.showSaveFilePicker; });
   const p = await ctx.newPage();
+  // As in web/sketch.e2e.mjs: heard of before the click, or a slow runner misses the chooser.
+  p.on('filechooser', () => {});
   const errors = [];
   p.on('pageerror', (e) => errors.push(e.message));
   const ready = async (pg = p) => {
