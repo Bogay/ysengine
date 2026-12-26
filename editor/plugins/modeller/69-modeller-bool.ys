@@ -1,0 +1,139 @@
+!ys-0
+
+# ---- modeller: Union, Subtract, Intersect ----
+# Two solids that go through each other put together (model-boolean in the
+# model plugin). Pick a face of the main solid, press a button, then click
+# the second solid, which is gone afterwards. A group just added with Add
+# (68-modeller-add.ys) can be the second one as a whole: with it picked,
+# press a button, then click the main solid.
+#
+# State, in s.tools.modeller: "bool" is the operation while the second click
+# is waited for. Escape, the same button or another mode ends the wait.
+MT-BOOLS =: vector(vector("union" "Union") vector("subtract" "Subtract") vector("intersect" "Intersect"))
+
+# The row of the three buttons. Returns ui.
+defn mt-bool-row(ui st x y third):
+  label =: \(if((first(_) == get(st "bool")) str("[" second(_) "]") second(_)))
+  button =: \(ui-button(_1 str("mt-bool-" first(nth(MT-BOOLS _2))) vector((x + (_2 * (third + 8))) y third 28) label(nth(MT-BOOLS _2))))
+  =>: reduce(button ui range(3))
+
+# What a click on one of them did: the state, or nil.
+defn mt-bool-edits(st ui):
+  hit =: first(filter(\(ui-clicked?(ui str("mt-bool-" first(_)))) MT-BOOLS))
+  =>: when(hit mt-bool-start(st first(hit)))
+
+defn mt-bool-start(st op):
+  cond:
+    (op == get(st "bool")): merge(dissoc(st "bool") hash-map("msg" nil))
+    nil?(get-in(st ["sel" "solid"])): merge(dissoc(st "bool") hash-map("msg" "pick a face of the main solid first"))
+    mt-bool-group?(st): merge(st hash-map("bool" op "msg" "now click the main solid"))
+    else: merge(st hash-map("bool" op "msg" if((op == "subtract") "now click the solid to take away" "now click the second solid")))
+
+defn mt-bool-group?(st): boolean((mt-whole?(st) && (count(mt-group(st)) > 1)))
+
+# The mouse in the view while the second click is waited for.
+defn mt-bool-input(st r m in over):
+  hit =: when((over && get-in(in ["mouse" "pressed"])) model-pick-face(get(st "model") mt-ray(st r m)))
+  cond:
+    get-in(in ["pressed" "escape"]): merge(dissoc(st "bool") hash-map("msg" nil))
+    nil?(hit): st
+    else: mt-bool-with(st get(hit "solid"))
+
+# The pick and the clicked solid sj put together, one undo step. The result
+# stays picked, so another button and click go on with it.
+defn mt-bool-with(st sj):
+  op =: get(st "bool")
+  group =: if(mt-bool-group?(st) mt-group(st) vector(get-in(st ["sel" "solid"])))
+  main =: if(mt-bool-group?(st) sj first(group))
+  others =: if(mt-bool-group?(st) group vector(sj))
+  cond:
+    nil?(first(group)): merge(dissoc(st "bool") hash-map("msg" "pick a face of the main solid first"))
+    some(\(_ == sj) group): assoc(st "msg" "that is the picked one, click another")
+    else:
+      done =: mt-bool-solids(get(st "model") main others op)
+      n =: count(get(done "solids"))
+      =>: if(get(done "error")
+            merge(dissoc(st "bool") hash-map("msg" get(done "error")))
+            merge(mt-edit(dissoc(st "bool") get(done "model") nil) hash-map("sel" hash-map("solid" first(get(done "solids")) "face" 0) "msg" if((n == 1) "done - one solid" str("done - " n " solids")))))
+
+# ---- several at once ----
+
+# Solid a with solid b: {"parts" [solids]}, "apart" true with it when they
+# don't meet and a stays as it is, or {"error" text}.
+defn mt-bool-two(a b op):
+  done =: model-boolean(hash-map("solids" vector(a b)) 0 1 op)
+  error =: get(done "error")
+  cond:
+    contains?(MODEL-APART error): hash-map("parts" if((op == "intersect") [] vector(a)) "apart" true)
+    (error == MODEL-NOTHING-LEFT): hash-map("parts" [])
+    error: done
+    else: hash-map("parts" get-in(done ["model" "solids"]))
+
+# The parts so far with one more solid b. "met" says whether any met one.
+defn mt-bool-cut(op so b):
+  each =: when-not(get(so "error") mapv(\(mt-bool-two(_ b op)) get(so "parts")))
+  error =: get(so "error") || some(\(get(_ "error")) each)
+  =>: if(error hash-map("error" error) merge(so hash-map("parts" vec(mapcat(\(get(_ "parts")) each)) "met" (get(so "met") || boolean(some(\(not(get(_ "apart"))) each))))))
+
+# Every part that touches b made one with it. Without one, b goes to "left".
+defn mt-bool-add(so b):
+  add =: fn([acc p] (let [r (mt-bool-two p (get acc "b") "union")]
+    (cond
+      (or (get acc "error") (get r "error")) (hash-map "error" (or (get acc "error") (get r "error")))
+      (get r "apart") (update-in acc ["parts"] conj p)
+      :else (merge acc (hash-map "b" (first (get r "parts")) "met" true "parts" (into (get acc "parts") (rest (get r "parts"))))))))
+  done =: reduce(add hash-map("b" b "parts" []) get(so "parts"))
+  cond:
+    (get(so "error") || get(done "error")): hash-map("error" (get(so "error") || get(done "error")))
+    get(done "met"): merge(so hash-map("parts" into(vector(get(done "b")) get(done "parts")) "met" true))
+    else: update-in(so ["left"] conj b)
+
+# The parts with all the solids bs added, again and again while one of those
+# left over meets what the others made.
+defn mt-bool-union(parts bs):
+  so =: reduce(mt-bool-add hash-map("parts" parts "left" []) bs)
+  left =: get(so "left")
+  =>: if((get(so "error") || empty?(left) || (count(left) == count(bs))) so assoc(mt-bool-union(get(so "parts") left) "met" true))
+
+# The solids bs as one for Intersect: those that meet made one, so none of the
+# parts share space.
+defn mt-bool-joined(bs):
+  so =: mt-bool-union(vector(first(bs)) rest(bs))
+  more =: when(seq(get(so "left")) mt-bool-joined(get(so "left")))
+  error =: get(so "error") || get(more "error")
+  =>: if(error hash-map("error" error) hash-map("parts" into(get(so "parts") get(more "parts"))))
+
+# Solid `main` of the model put together with the solids `others`: union and
+# subtract take them one by one, intersect takes them as one. Returns what
+# model-boolean does. Solids of a union that touch nothing stay.
+defn mt-bool-solids(model main others op):
+  solids =: get(model "solids")
+  a =: nth(solids main)
+  bs =: mapv(\(nth(solids _)) others)
+  so =:
+    cond:
+      (op == "union"): mt-bool-union(vector(a) bs)
+      (op == "subtract"): reduce(partial(mt-bool-cut op) hash-map("parts" vector(a)) bs)
+      else: mt-bool-common(a mt-bool-joined(bs))
+  parts =: get(so "parts")
+  =>:
+    cond:
+      get(so "error"): so
+      not(get(so "met")): hash-map("error" if((op == "union") "they don't touch" "they have no space in common"))
+      empty?(parts): hash-map("error" "nothing would be left")
+      else: mt-bool-placed(model main others vec(concat(parts get(so "left"))) count(parts))
+
+# What solid a has in common with any part of `so` (mt-bool-joined).
+defn mt-bool-common(a so):
+  each =: mapv(\(mt-bool-two(a _ "intersect")) get(so "parts"))
+  error =: get(so "error") || some(\(get(_ "error")) each)
+  =>: hash-map("error" error "parts" vec(mapcat(\(get(_ "parts")) each)) "met" boolean(some(\(not(get(_ "apart"))) each)))
+
+# The model with the first of `new` in main's place, the others gone and the
+# rest of `new` at the end; the first n of `new` are the result.
+defn mt-bool-placed(model main others new n):
+  gone =: set(others)
+  kept =: filterv(\(not(contains?(gone _))) range(count(get(model "solids"))))
+  at =: count(filter(\(_ < main) kept))
+  solids =: assoc(mapv(\(get-in(model ["solids" _])) kept) at first(new))
+  =>: hash-map("model" assoc(model "solids" into(solids rest(new))) "solids" vec(cons(at range(count(solids) (count(solids) + (n - 1))))))
