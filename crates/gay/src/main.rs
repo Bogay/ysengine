@@ -10,7 +10,7 @@
 //!   gay shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]
 //!   gay movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]
 //!   gay vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]
-//!   gay test <game-dir> [NAME]
+//!   gay test <game-dir> [NAME] [--coverage]
 //!   gay doc [<dir>|<plugin>...] [--out DIR] [--private] [--no-prelude] [--no-builtin] [--missing]
 //!   gay bench [--only NAME,..] [--update] [--tolerance PCT] ...
 //!   gay fmt <game-dir|file.ys>... [--check]   (crates/gay-devtools/src/fmt.rs)
@@ -32,7 +32,7 @@ mod packages;
 pub(crate) use packages::licenses;
 pub(crate) use gay_packages::{pkg, runtime_packs, sandbox_storage, sbom, bundle};
 mod tools;
-pub(crate) use tools::{bench, movie, editcmd, devtools, fuzz};
+pub(crate) use tools::{bench, movie, editcmd, devtools, fuzz, mutate};
 pub(crate) use gay_devtools::{editor_fs, lint, lsp, fmt, doc, vfxstrip, testrun, script, yarn};
 mod app;
 mod host;
@@ -146,6 +146,9 @@ fn main() -> Result<()> {
     if cli_args().nth(1).as_deref() == Some("fuzz") {
         return fuzz::run(cli_args().skip(2));
     }
+    if cli_args().nth(1).as_deref() == Some("mutate") {
+        return mutate::run(cli_args().skip(2));
+    }
     #[cfg(feature = "mcp")]
     if cli_args().nth(1).as_deref() == Some("mcp") {
         return mcp::run(cli_args().skip(2));
@@ -157,7 +160,7 @@ fn main() -> Result<()> {
     // A bundle made by `gay bundle` starts its game with no arguments.
     if cli_args().len() == 1
         && let Some(dir) = bundle::bundled_game() {
-        let a = Args { cmd: "run".into(), dir, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, web: false, renderer: None, settle: None, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![], params: vec![], sandboxed: false, allow: Default::default(), remote: None };
+        let a = Args { cmd: "run".into(), dir, coverage: false, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, web: false, renderer: None, settle: None, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![], params: vec![], sandboxed: false, allow: Default::default(), remote: None };
         game::set_player_locales(game::system_locales());
         return run_window(a, true).inspect_err(|e| {
             if let Some(p) = gay_desktop::crash::log_error(e) {
@@ -237,7 +240,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         "test" => {
-            let passed = testrun::run(&args.dir, args.filter.as_deref());
+            let passed = testrun::run(&args.dir, args.filter.as_deref(), args.coverage);
             wait_lint();
             if !passed? {
                 std::process::exit(1);

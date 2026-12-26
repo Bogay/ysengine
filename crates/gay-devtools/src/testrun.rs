@@ -5,6 +5,7 @@
 //! (crates/gay-core/src/test-assert.ys) and game helpers (`src/test-game.ys`) are loaded
 //! first. A file ends with `=>: check(...)`, which returns its failures.
 
+use crate::coverage::Called;
 use gay_core::game::{Game, TEST_ASSERT};
 use gay_core::save::Saves;
 use anyhow::{bail, Context, Result};
@@ -69,6 +70,12 @@ pub fn test_files(dir: &Path, filter: Option<&str>) -> Result<Vec<PathBuf>> {
 /// `kind: wasm` plugin runs twice, and a different second answer fails the
 /// file: plugin functions must not keep state between calls (#489).
 pub fn run_file(dir: &Path, file: &Path) -> Result<FileResult> {
+    run_file_counting(dir, file, FILE_LIMIT_MS, None)
+}
+
+/// `run_file`, stopping the file as an endless loop after LIMIT ms and adding the functions it
+/// calls to CALLED when there is one.
+pub fn run_file_counting(dir: &Path, file: &Path, limit: f64, called: Option<&mut Called>) -> Result<FileResult> {
     struct Restore(bool);
     impl Drop for Restore {
         fn drop(&mut self) {
@@ -80,6 +87,9 @@ pub fn run_file(dir: &Path, file: &Path) -> Result<FileResult> {
     let body = std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     let fail = |msg: String| Ok(FileResult { name: name.clone(), failures: vec![msg] });
 
+    if called.is_some() {
+        gay_ys_host::probe::arm(gay_ys_host::probe::Plan::MarkFunctions);
+    }
     // A fresh game per file, so a file that redefines a game function does
     // not change what the next file sees. Saves start empty for determinism.
     let game = Game::open(dir, 1, Saves::default())?;
@@ -109,19 +119,24 @@ pub fn run_file(dir: &Path, file: &Path) -> Result<FileResult> {
     // place names the file it is in: the game's functions keep their own
     // places (mapped to src/ files below) and the test file's lines are its
     // own.
+    // What ran while the game loaded is no test's work (`--coverage`, `gay mutate`).
+    gay_ys_host::probe::take_reached();
     let result = match game.eval_named(HELPERS, &prefix) {
         Ok(_) => {
             // A file without a `!ys` header gets one, a line above its own.
             let text = body.trim_start_matches('\u{feff}');
             let headerless = gay_core::game::strip_header(text).len() == text.len();
             let src = if headerless { format!("!ys-0\n{text}") } else { text.to_string() };
-            game.eval_named_within(&name, &src, FILE_LIMIT_MS).map_err(|e| {
+            game.eval_named_within(&name, &src, limit).map_err(|e| {
                 let msg = place_ysc_error(&game, &e.0);
                 if headerless { unshift_lines(&msg, &name) } else { msg }
             })
         }
         Err(e) => Err(format!("test helpers: {e}")),
     };
+    if let Some(called) = called {
+        called.collect(&game);
+    }
     Ok(FileResult {
         name: name.clone(),
         failures: match result {
@@ -144,7 +159,7 @@ pub fn run_file(dir: &Path, file: &Path) -> Result<FileResult> {
 /// How long one test file may run before it stops as an endless loop. A file
 /// plays a game through many updates, so it gets more than a game's load does:
 /// the editor's longest take 10 s alone and over 20 s on a busy machine.
-const FILE_LIMIT_MS: f64 = 60_000.0;
+pub const FILE_LIMIT_MS: f64 = 60_000.0;
 
 /// The name the test helpers load under (ysc's error places name it).
 const HELPERS: &str = "test-helpers";
@@ -233,8 +248,9 @@ fn unshift_lines(msg: &str, name: &str) -> String {
     out.join("\n")
 }
 
-/// Run every test file and print a report. Returns true if all passed.
-pub fn run(dir: &Path, filter: Option<&str>) -> Result<bool> {
+/// Run every test file and print a report, with COVERAGE also of the functions no file calls.
+/// Returns true if all passed.
+pub fn run(dir: &Path, filter: Option<&str>, coverage: bool) -> Result<bool> {
     let files = test_files(dir, filter)?;
     if files.is_empty() {
         match filter {
@@ -243,8 +259,9 @@ pub fn run(dir: &Path, filter: Option<&str>) -> Result<bool> {
         }
     }
     let mut failed = 0;
+    let mut called = Called::default();
     for f in &files {
-        let r = run_file(dir, f)?;
+        let r = run_file_counting(dir, f, FILE_LIMIT_MS, coverage.then_some(&mut called))?;
         if r.failures.is_empty() {
             println!("ok    {}", r.name);
         } else {
@@ -256,6 +273,9 @@ pub fn run(dir: &Path, filter: Option<&str>) -> Result<bool> {
         }
     }
     println!("{} passed, {failed} failed", files.len() - failed);
+    if coverage {
+        print!("{}", called.report());
+    }
     Ok(failed == 0)
 }
 

@@ -142,7 +142,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Opts> {
 //--------------------------------------------------------------------- random numbers
 
 /// SplitMix64: small, and the same numbers everywhere for a seed.
-struct Rng(u64);
+pub(super) struct Rng(pub(super) u64);
 
 impl Rng {
     fn next(&mut self) -> u64 {
@@ -154,7 +154,7 @@ impl Rng {
     }
 
     /// A number below `n` (0 for n = 0).
-    fn below(&mut self, n: u64) -> u64 {
+    pub(super) fn below(&mut self, n: u64) -> u64 {
         if n == 0 { 0 } else { self.next() % n }
     }
 
@@ -168,7 +168,7 @@ impl Rng {
 
 /// The keys a game may read: those its `input.yaml` binds to actions and the key names its source
 /// files use; the default set when that finds fewer than two. `mouse-left` is always among them.
-fn key_pool(game: &Game) -> Vec<String> {
+pub(super) fn key_pool(game: &Game) -> Vec<String> {
     let mut keys = keys_in(game, false);
     if keys.len() < 2 {
         keys.extend(DEFAULT_KEYS.iter().map(|k| k.to_string()));
@@ -293,7 +293,7 @@ fn keys_named_in(text: &str, plainly: bool) -> BTreeSet<String> {
 
 /// Makes one run's inputs: a set of keys held for up to HOLD updates, then the next set. Every
 /// update pressing other keys would only make the game twitch in place.
-struct Maker {
+pub(super) struct Maker {
     pool: Vec<String>,
     size: (u32, u32),
     held: BTreeSet<String>,
@@ -303,7 +303,7 @@ struct Maker {
 }
 
 impl Maker {
-    fn new(pool: Vec<String>, size: (u32, u32)) -> Maker {
+    pub(super) fn new(pool: Vec<String>, size: (u32, u32)) -> Maker {
         Maker { pool, size, held: BTreeSet::new(), mouse: (0, 0), left: 0 }
     }
 
@@ -317,7 +317,7 @@ impl Maker {
 
     /// The next update's input. A turn-based game (`turns`) updates on a press, so each of its
     /// inputs lets go of everything and presses anew.
-    fn next(&mut self, rng: &mut Rng, turns: bool) -> Value {
+    pub(super) fn next(&mut self, rng: &mut Rng, turns: bool) -> Value {
         let was = self.held.clone();
         let before = self.mouse;
         let mut again = BTreeSet::new();
@@ -367,10 +367,10 @@ impl Maker {
 //--------------------------------------------------------------------- one game, stepped
 
 /// A game open for fuzzing: nothing it does leaves the process.
-struct Run {
-    game: Game,
+pub(super) struct Run {
+    pub(super) game: Game,
     hosts: host::Hosts,
-    size: (u32, u32),
+    pub(super) size: (u32, u32),
     /// The game defines `fuzz-key(state)` (and it has not failed).
     has_key: bool,
     /// The game defines `fuzz-check(state)` (and it has not failed).
@@ -379,16 +379,20 @@ struct Run {
 
 impl Run {
     fn open(o: &Opts, slots: &Map<String, Value>) -> Result<Run> {
-        let mut game = Game::open_net(&o.dir, o.seed, Saves::memory(slots.clone()), Value::Null)?;
+        Run::open_dir(&o.dir, o.seed, o.step_limit, slots)
+    }
+
+    pub(super) fn open_dir(dir: &Path, seed: u64, step_limit: f64, slots: &Map<String, Value>) -> Result<Run> {
+        let mut game = Game::open_net(dir, seed, Saves::memory(slots.clone()), Value::Null)?;
         if let Some(e) = &game.error {
             bail!("the game does not start: {e}");
         }
         if !game.init_games.is_empty() {
-            bail!("this game opens other games in init; gay fuzz does not run those yet");
+            bail!("this game opens other games in init; gay fuzz and gay mutate do not run those yet");
         }
         game.history = 0;
-        game.set_time_limit(o.step_limit);
-        let mut hosts = host::Hosts::new(o.seed);
+        game.set_time_limit(step_limit);
+        let mut hosts = host::Hosts::new(seed);
         hosts.mute = true;
         hosts.game_dir = Some(game.dir.clone());
         let size = (game.config.width, game.config.height);
@@ -435,7 +439,7 @@ impl Run {
     /// One update on `input`, as a headless replay makes it. Returns the input the game got, with
     /// the answers to what the update before asked for: a recording holds these, so a replay
     /// gives the same answers without asking again.
-    fn step(&mut self, mut input: Value) -> (Value, Vec<Value>) {
+    pub(super) fn step(&mut self, mut input: Value) -> (Value, Vec<Value>) {
         let rate = self.game.config.tick_rate;
         let dt = if rate == 0 { 0.0 } else { 1.0 / f64::from(rate) };
         gay_render::host_input::fill_input(&mut input, dt, self.game.tick);
@@ -539,7 +543,7 @@ fn panic_message(p: Box<dyn std::any::Any + Send>) -> String {
 }
 
 /// The game asked to quit: it gets no more updates, from a player or in a replay.
-fn quits(fx: &[Value]) -> bool {
+pub(super) fn quits(fx: &[Value]) -> bool {
     fx.iter().any(|e| e.get("quit").is_some())
 }
 

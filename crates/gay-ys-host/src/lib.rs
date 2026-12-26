@@ -16,6 +16,8 @@ pub mod overlay;
 pub mod pack;
 pub mod perf;
 pub mod plugins;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod probe;
 pub mod profile;
 pub mod record;
 pub mod rulefns;
@@ -260,7 +262,12 @@ impl Instance {
         let defs = defn_lines(src);
         let has_fns = defs.values().any(|d| d.function) || self.game_src.is_none();
         let file_key = if has_fns { "ys" } else { "ys-eval" };
-        let (clj, spans) = compile_spanned(src, file_key)?;
+        #[allow(unused_mut)]
+        let (mut clj, mut spans) = compile_spanned(src, file_key)?;
+        #[cfg(not(target_arch = "wasm32"))]
+        if has_fns && probe::apply(&mut clj, &mut spans) {
+            self.define_native(probe::REACHED_FN.0, probe::REACHED_FN.1, 1);
+        }
         if has_fns {
             self.defs = defs.into_iter().map(|(k, d)| (k, d.line)).collect();
             self.game_src = Some(src.to_string());
