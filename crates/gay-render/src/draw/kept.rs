@@ -113,13 +113,15 @@ impl KeptRiders {
         if len % 2 != 0 {
             return Err(bad());
         }
-        if len > 0 {
-            self.path.read(l.path, turns)?;
-        }
-        let mut colors = each_rider(l.colors, "colors", k, len / 2)?;
-        let mut regions = each_rider(l.regions, "regions", k, len / 2)?;
         self.riders.clear();
         self.names.clear();
+        if len == 0 {
+            // Nobody on this path: its other lists don't matter.
+            return Ok(());
+        }
+        self.path.read(l.path, turns)?;
+        let mut colors = each_rider(l.colors, "colors", k, len / 2)?;
+        let mut regions = each_rider(l.regions, "regions", k, len / 2)?;
         let mut last = LastColor::default();
         while let (Some(start), Some(stop)) = (nums.next(), nums.next()) {
             let (Some(start), Some(stop)) = (start.as_f64(), stop.as_f64()) else { return Err(bad()) };

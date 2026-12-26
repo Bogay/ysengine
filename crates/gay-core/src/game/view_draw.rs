@@ -123,6 +123,7 @@ fn kept_lists_draw_what_the_view_says_now() {
      [rects (assoc-in ride ["paths" 0] [0 0 0 20])]
      [rects (assoc-in ride ["regions" 0] ["2" "nope"])]
      [rects (assoc ride "turn" true)]
+     [rects (assoc-in ride ["riders" 0] [])]
      [rects (dissoc ride "regions")]
      [rects (assoc (dissoc ride "regions") "colors" [["#fff" "#00f"] [] ["#123" "#123" "#456"]])]
      a
