@@ -54,7 +54,7 @@ defn view(s):
 | `distance` | 60 | How far from the camera there is shade, in world units. |
 | `strength` | 1.5 | How dark the shade is. 0 is none, 0.5 is faint and 3 is heavy. |
 | `tint` | `[0, 0, 0]` | The colour (linear, 0 to 1) that full shade multiplies the picture by. |
-| `size` | 0.5 | How big the image is that the shade is worked out in, a share of the picture's. 1 is a little finer on thin things and costs about three times as much. |
+| `size` | 0.5 | How big the image is that the shade is worked out in, a share of the picture's. 1 is a little finer on thin things and costs more than twice as much ([Cost](#cost)). |
 
 `ao-defaults` holds the defaults. The shaders are `ao-find`, `ao-smooth` and `ao-darken`; a
 game can copy the plugin's folder and change them.
@@ -63,8 +63,8 @@ game can copy the plugin's folder and change them.
 
 It costs nothing per mesh. Three passes work on an image of half the picture's size (`size`), and one
 puts the shade on the whole picture. The cost grows with the window's size and not with the scene.
-On a GTX 1060 at 1920x1080 all of it at full size took about 2.8 ms a frame. Give players a switch
-for slow graphics cards.
+On a GTX 1060 at 1920x1080 all of it takes about 1.6 ms a frame, and about 3.5 ms with `size: 1`.
+Give players a switch for slow graphics cards.
 
 ## Limits
 

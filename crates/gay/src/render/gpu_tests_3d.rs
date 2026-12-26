@@ -735,19 +735,19 @@ fn ao_plugin_darkens_corners() {
     assert_eq!(gpu.set_shaders(&game.shaders), Vec::<String>::new());
     use serde_json::json;
     let posts: Vec<serde_json::Value> = game.view.nodes().map(gay_render::node::Node::to_json).collect();
-    let mut shot = |ao: bool| {
+    let mut shot = |ao: bool, (w, h): (u32, u32)| {
         let mut world = vec![
-            json!({"camera3d": [0, 10, 0], "target": [0, 0, 0], "up": [0, 0, -1], "ortho": 8}),
+            json!({"camera3d": [0, 10, 0], "target": [0, 0, 0], "up": [0, 0, -1], "ortho": h as f64 / 16.0}),
             json!({"mesh": "plane", "scale": [6, 1, 20], "unlit": true, "color": "white"}),
             json!({"mesh": "cube", "pos": [-2, 0.15, 0], "scale": [2, 0.3, 20], "unlit": true, "color": "white"}),
         ];
         if ao {
             world.extend(posts.iter().cloned());
         }
-        let view = json!([{"rect": [0, 0, 128, 128], "color": [1, 0, 0, 1]}, {"group": world}]);
-        gpu.render_to_image((128, 128), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap()
+        let view = json!([{"rect": [0, 0, w, h], "color": [1, 0, 0, 1]}, {"group": world}]);
+        gpu.render_to_image((w, h), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap()
     };
-    let (plain, ao) = (shot(false), shot(true));
+    let (plain, ao) = (shot(false, (128, 128)), shot(true, (128, 128)));
     let at = |img: &image::RgbaImage, x: u32, y: u32| img.get_pixel(x, y).0;
     // 16 pixels a unit: the box ends at pixel 48, the floor at 112.
     for y in [0, 64, 127] {
@@ -756,5 +756,19 @@ fn ao_plugin_darkens_corners() {
         assert_eq!(at(&ao, 90, y), [255; 4], "the open floor at y {y}");
         assert_eq!(at(&ao, 32, y), [255; 4], "the top of the step at y {y}");
         assert_eq!(at(&ao, 120, y), [255, 0, 0, 255], "past the floor at y {y}");
+    }
+    // At odd sizes the half-size image's pixels aren't two by two: a normal
+    // read from one depth pixel twice would draw lines over the open floor.
+    for (w, h) in [(641, 361), (643, 363)] {
+        let (plain, ao) = (shot(false, (w, h)), shot(true, (w, h)));
+        // The box ends one unit left of the middle, the floor three right of it.
+        let mid = w / 2;
+        let row: Vec<u8> = (mid - 20..mid + 10).map(|x| at(&ao, x, h / 2)[0]).collect();
+        assert!(row[4] < 225, "beside the step at {w}x{h}: {row:?}");
+        for y in 0..h {
+            for x in (mid + 10..mid + 40).chain(mid - 46..mid - 20) {
+                assert_eq!(at(&ao, x, y), at(&plain, x, y), "flat ground at {x} {y} of {w}x{h}");
+            }
+        }
     }
 }

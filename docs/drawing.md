@@ -1198,6 +1198,8 @@ A post shader can see the 3D under the part of the frame it covers:
   distance in front of the camera, the same measure as `depth`. A point behind the camera
   has `.z` below 0 and a mirrored `.xy`, so check `.z > 0` before using its place.
 - `cam-pos`: where the camera is.
+- `depth-size`: how many pixels wide and high the depth is (a vec2). `vec2(1 1) / depth-size` is
+  the step from one of its pixels to the next, also in a post that draws into a smaller image.
 
 The 3D they see is the post's own: in a group with posts, the group's 3D (a scene that
 starts from the `camera3d` before the group), else the frame's 3D. When that has several
@@ -1222,14 +1224,14 @@ defshader marker(uv color):
   =>: vec4(mix(c.rgb [1 1 0] on) max(c.a on))
 ```
 
-Only a frame or group whose posts read `depth` or `world-at` keeps its depth for them (one
+Only a frame or group whose posts read `depth`, `world-at` or `depth-size` keeps its depth for them (one
 small extra pass); `screen-pos` and `cam-pos` cost nothing. `depth`, `world-at` and
 `screen-pos` read 3D in post passes and in mesh shaders (below); on a 2D shape they read nothing
 useful. `cam-pos` also works in a mesh's shader, where it is the scene's camera.
 
 #### Depth in mesh shaders
 
-`depth(uv)`, `world-at(uv)` and `screen-pos(p)` work in a `defshader` that draws meshes,
+`depth(uv)`, `world-at(uv)`, `screen-pos(p)` and `depth-size` work in a `defshader` that draws meshes,
 billboards or ribbons too, for an intersection glow: a shield that lights up where it cuts into
 the scene.
 

@@ -12,6 +12,10 @@ fn ys_depth_raw(uv: vec2<f32>) -> f32 {
     let t = textureLoad(ys_ntex, p, 0);
     return dot(round(t.rgb * 255.0), vec3<f32>(65536.0, 256.0, 1.0)) / 16777215.0;
 }
+// How many pixels wide and high the camera's view of it is.
+fn ys_depth_size() -> vec2<f32> {
+    return u.depth_view.zw;
+}
 fn ys_world_at(uv: vec2<f32>) -> vec3<f32> {
     let c = u.inv_vp * vec4<f32>(uv.x * 2.0 - 1.0, 1.0 - uv.y * 2.0, ys_depth_raw(uv), 1.0);
     return c.xyz / c.w;

@@ -25,12 +25,11 @@ defshader-fn ao-hides(q p n r2):
   =>: (f * f * f) * max(((dot(v n) / sqrt(vv + 0.0001)) - 0.12) 0)
 
 # Finds how much of its sky each pixel's surface loses (0 none, 1 all).
-# Nothing from `distance` on. Params: radius and distance, in world units, and
-# part, the size of the image it draws, a share of the picture's.
+# Nothing from `distance` on. Params: radius and distance, in world units.
 defshader ao-find(uv color):
-  # A pixel of the depth, which is the picture's size. A pixel of the smaller
-  # image can lie right between two of them: take the middle of one.
-  px =: fwidth(uv) * part
+  # A pixel of the depth. A pixel of the smaller image can lie right between
+  # two of them: take the middle of one, or two looks could read the same.
+  px =: vec2(1 1) / depth-size
   here =: (floor((uv / px) - 0.25) + 0.5) * px
   d =: depth(here)
   # Off the picture there is no surface: the outermost pixels take their
@@ -84,7 +83,8 @@ defshader ao-darken(uv color):
   tint =: param(vec3)
   c =: sample(uv)
   d =: depth(uv)
-  cell =: fwidth(uv) / part
+  # The smaller image's pixels, rounded as the engine does.
+  cell =: vec2(1 1) / max(floor((depth-size * part) + 0.5) 1)
   p =: (uv / cell) - 0.5
   corner =: floor(p)
   f =: p - corner
@@ -103,7 +103,7 @@ defshader ao-darken(uv color):
 # and `distance`, how far from the camera (both in world units); `strength`,
 # how dark (0 none, 1 as found, 2 darker); `tint`, what shade turns a colour toward;
 # `size`, how big the image the shade is worked out in is (a share of the
-# picture's: 1 is finer and costs about three times as much).
+# picture's: 1 is finer and costs more than twice as much).
 ao-defaults =::
   radius: 0.8
   distance: 60
@@ -116,10 +116,12 @@ ao-defaults =::
 # any of `ao-defaults`' keys.
 defn ao-posts(opts=nil):
   p =: merge(ao-defaults (opts || {}))
-  into =: hash-map("name" "ao-shade" "size" p.size)
+  # What the engine takes for an image's size, so the shaders reckon with the same.
+  part =: max(0.0625 min(p.size 1))
+  into =: hash-map("name" "ao-shade" "size" part)
   smooth =: \(hash-map("post" "ao-smooth" "params" hash-map("dir" _) "into" into))
   =>: vector(
-    hash-map("post" "ao-find" "params" hash-map("radius" p.radius "distance" p.distance "part" p.size) "into" into)
+    hash-map("post" "ao-find" "params" hash-map("radius" p.radius "distance" p.distance) "into" into)
     smooth([1 0])
     smooth([0 1])
-    hash-map("post" "ao-darken" "params" hash-map("tint" p.tint "strength" p.strength "part" p.size)))
+    hash-map("post" "ao-darken" "params" hash-map("tint" p.tint "strength" p.strength "part" part)))
