@@ -191,7 +191,7 @@ defn terrain-impl-table(name t):
   mode =: get(t "mode")
   over =: terrain-impl-overrides(get(t "tiles" {}) mode)
   layout =: get(t "layout")
-  at =: get(t "at" [0 0])
+  at =: get(t "at") || [0 0]
   full =: get(over get(terrain-impl-used mode)) || name
   tile-of =:
     fn(m):

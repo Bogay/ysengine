@@ -7,6 +7,8 @@ tr-lone =: tilemap-parse("...\n.g.\n...\n")
 tr-strip =: tilemap-parse(".....\n.ggg.\n.....\n")
 
 tr-sides =:: {"sheet": "tiles", "tile": 16, "terrains": {"g": {"mode": "sides", "layout": "sides-4x4", "at": [0, 4]}}}
+# `at:` with nothing after it.
+tr-no-at =:: {"terrains": {"g": {"mode": "sides", "layout": "sides-4x4", "at": null}}}
 tr-wang =:: {"terrains": {"g": {"mode": "corners", "layout": "wang-4x4", "at": [4, 0]}}}
 tr-blob =:: {"terrains": {"g": {"mode": "blob", "layout": "blob-47"}}}
 tr-over =:: {"terrains": {"g": {"mode": "sides", "layout": "sides-4x4", "tiles": {"s e": "corner", "w e": [9, 9]}}}}
@@ -96,6 +98,7 @@ tr-tiles-env =: assoc-in(tr-env ["scenes" "level" "layers" 0 "tiles"] {"wall" "b
   expect("resolve-at at the edge" terrain-resolve-at(terrain-resolve(tr-full tr-sides) tile-set(tr-full 0 0 ".") 0 0 tr-sides)
     terrain-resolve(tile-set(tr-full 0 0 ".") tr-sides))
   expect("good tilesets" mapcat(tileset-check [tr-sides tr-wang tr-blob tr-over tr-vars tr-bare tr-fullonly]) [])
+  expect("an at left empty is the sheet's corner" vector(tileset-check(tr-no-at) terrain-resolve([["g"]] tr-no-at)) [[] [[[3 3]]]])
   expect("not a map" tileset-check(3) ["a tileset should be a map with sheet, tile, tiles and terrains"])
   expect("bad tileset" tileset-check(tr-bad)
     ["sheet should be the name of a sprite sheet in assets/"
