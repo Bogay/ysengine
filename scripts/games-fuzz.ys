@@ -14,9 +14,9 @@
 # theirs.
 #
 # Left out are gay-server apps (app.yaml), folders that aren't a game alone
-# (no main.ys with an init, a native plugin to build, or in NOT-ALONE) and
-# games `gay fuzz` refuses. A problem listed in scripts/games-fuzz-known.txt is shown and is no
-# failure.
+# (no main.ys with an init, or a native plugin to build) and games `gay fuzz`
+# refuses, such as a film of another game. A problem listed in
+# scripts/games-fuzz-known.txt is shown and is no failure.
 #
 # It runs from the engine's top folder with target/release/gay built. Each
 # game's output and the recordings of what was found, for `gay replay`, go to
@@ -45,9 +45,6 @@ DEFAULTS =::
 
 BAD-LINE =: " has a line without a game, a colon and a piece of the message: "
 IS-KNOWN =: 'known: '
-
-# Folders that a tool lays over a copy of another game (examples-check.ys LAID-OVER).
-NOT-ALONE =:: [skerrywind-trailer]
 
 # How long after --time a game may take to shorten what it found.
 GRACE =: 300
@@ -90,7 +87,7 @@ defn game-at(name dir):
   asks:
     there =: ask-all(vector(file-exists?("$dir/main.ys") file-exists?("$dir/app.yaml") file-exists?("$dir/native/build-engine.sh")))
     main =: if((there == [true false false]) ask(read-file("$dir/main.ys")) '')
-    =>: when((not(some(\(_ == name) NOT-ALONE)) && re-find(/(?m)^(defn )?init\b/ main)) hash-map('name' name 'dir' dir))
+    =>: when(re-find(/(?m)^(defn )?init\b/ main) hash-map('name' name 'dir' dir))
 
 # The asks for one game's run, so that --jobs of them go out together.
 defn fuzz(o game):
