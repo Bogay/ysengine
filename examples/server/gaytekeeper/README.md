@@ -126,6 +126,11 @@ A newer version goes up with the same `build`, into the same folder (your `wrang
 stays as it is), and `npx wrangler deploy`. The secrets and the queue stay, and new tables or
 columns are added at the first request.
 
+In this repository, the **GAYtekeeper: deploy** workflow does the update from the Actions tab, with
+the Cloudflare secrets of the Website workflow. It runs `scripts/deploy-gaytekeeper.sh`, which asks
+Cloudflare for the Worker's database and keeps its variables and secrets, so it needs no
+`wrangler.toml` from the first deploy. Tick `dry_run` to check the token without uploading.
+
 A copy you run on your own machine is a real one when it has a token and `GITHUB_REPO`: `gay-server`
 reads `GH_TOKEN` from the shell, and comments and merges with it. Leave one of them out to try the
 page.

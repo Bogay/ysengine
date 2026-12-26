@@ -1,0 +1,58 @@
+# Update GAYtekeeper, the merge queue (examples/server/gaytekeeper), on Cloudflare from the
+# Actions tab (Actions > GAYtekeeper: deploy > Run workflow). It runs only when started by hand.
+#
+# It builds gay-server and the app from the branch the run is started on, and puts the code
+# onto the Worker that is there (scripts/deploy-gaytekeeper.sh). The Worker's database,
+# variables and secrets stay as they are. It never makes a new Worker.
+#
+# It uses the Website workflow's two repository secrets, CLOUDFLARE_API_TOKEN (the "Edit
+# Cloudflare Workers" template is enough, without D1 permission) and CLOUDFLARE_ACCOUNT_ID.
+name: "GAYtekeeper: deploy"
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: "Build and check only: finds the Worker and its database, uploads nothing"
+        type: boolean
+        default: false
+
+concurrency:
+  group: gaytekeeper
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install stable --profile minimal --target wasm32-unknown-unknown
+          rustup default stable
+
+      - name: Build gay-server
+        run: cargo build --release --locked -p gay-server
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      # The only step that sees the Cloudflare secrets.
+      - name: ${{ inputs.dry_run && 'Check' || 'Deploy' }}
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DRY: ${{ inputs.dry_run && '--dry-run' || '' }}
+        run: scripts/deploy-gaytekeeper.sh $DRY
