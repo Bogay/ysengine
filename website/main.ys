@@ -31,6 +31,7 @@ routes =::
 - [GET, /shaders/,       shaders-page]
 - [GET, /shaders/:name,  shader-page]
 - [GET, /servers/,       servers-page]
+- [GET, /speed/,         speed-page]
 - [GET, /blog/,          blog-index]
 - [GET, /blog/feed.xml,  blog-feed]
 - [GET, /blog/:name,     blog-post]
@@ -555,6 +556,12 @@ servers =:
 defn servers-page(req):
   html: view('servers' hash-map('here' 'servers' 'servers' servers))
 
+# --- The nightly numbers -----------------------------------------------------
+
+# The charts are public/speed.js's work.
+defn speed-page(req):
+  html: view('speed' hash-map('here' 'speed'))
+
 # --- The blog ---------------------------------------------------------------
 
 # content/blog/<slug>.md is the post at /blog/<slug>. Its front matter has
@@ -738,7 +745,7 @@ defn not-found(req):
 # /404.html is the page static hosts send for a path they don't have.
 defn export-paths():
   concat:
-    vector('/' '/docs/' '/doc/' '/docs/search.json' '/404.html' '/examples/' '/apps/' '/shaders/' '/servers/'
+    vector('/' '/docs/' '/doc/' '/docs/search.json' '/404.html' '/examples/' '/apps/' '/shaders/' '/servers/' '/speed/'
            '/play/' '/blog/' '/blog/feed.xml')
     map(\(_.url) vals(pages))
     map(\(_.url) posts)

@@ -254,3 +254,27 @@ footer p { margin: 0; }
 .api-side li { overflow-wrap: anywhere; }
 /* On a phone the page's own Contents stands in for the lists. */
 @media (max-width: 860px) { .api-side { columns: 1; } .api-side .inside, .api-side h2, .api-side ul { display: none; } }
+
+/* /speed/: the charts (public/speed.js). */
+.speed { --s1: #257de0; --s2: #f47230; --s3: #00b894; }
+.speed section { margin: 32px 0; }
+.speed h2 { margin: 0; font-size: 20px; }
+.speed section > p { margin: 2px 0 8px; color: var(--soft); font-size: 15px; }
+.speed .legend { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.speed .key { display: inline-block; width: 14px; height: 3px; border-radius: 2px; margin-right: 6px; vertical-align: middle; }
+.speed .key.s1 { background: var(--s1); } .speed .key.s2 { background: var(--s2); } .speed .key.s3 { background: var(--s3); }
+.speed .plot { position: relative; max-width: 860px; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px; }
+.speed svg { display: block; width: 100%; height: auto; touch-action: pan-y; }
+.speed svg text { font-size: 12px; fill: var(--soft); font-variant-numeric: tabular-nums; }
+.speed svg line { stroke: var(--line); stroke-width: 1; }
+.speed svg line.release { stroke: var(--soft); stroke-width: 1.5; stroke-dasharray: 6 4; }
+.speed svg line.cross { stroke: var(--soft); }
+.speed svg path { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.speed svg path.s1 { stroke: var(--s1); } .speed svg path.s2 { stroke: var(--s2); } .speed svg path.s3 { stroke: var(--s3); }
+.speed svg circle { stroke: var(--card); stroke-width: 2; }
+.speed svg circle.s1 { fill: var(--s1); } .speed svg circle.s2 { fill: var(--s2); } .speed svg circle.s3 { fill: var(--s3); }
+.speed .tip { position: absolute; top: 14px; padding: 8px 12px; background: var(--card); border: 1px solid var(--line); border-radius: 8px;
+  box-shadow: 0 6px 20px rgba(29, 27, 38, 0.12); font-size: 14px; line-height: 1.5; pointer-events: none; }
+.speed .scroll { overflow-x: auto; }
+.speed table { border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; margin: 12px 0; }
+.speed th, .speed td { text-align: left; padding: 4px 14px 4px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }

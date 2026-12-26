@@ -1,0 +1,30 @@
+# /speed/: what the engine costs, night by night. public/speed.js draws the charts from the
+# lines the Performance workflow adds to the repository's `metrics` branch.
+extends layout:
+- block title: Speed · GAY Engine
+- block description: >-
+    What heavy moments of three example games cost the engine every night, against its last
+    release.
+- block body:
+  - main.wide.speed:
+    - h1: Speed
+    - p.lede:
+      - >-
+        Every night, heavy moments of three example games run on that night's engine and on the
+        last release's, on the same machine: a castle town in Eaveline, a battle of 400 units in
+        Saltmarch and a factory with thousands of machines in Rulewright. Lower is better.
+    - p#speed-note(role=status): Loading the numbers.
+    - noscript:
+      - p: The charts need JavaScript.
+    - .charts#charts:
+    - details#nights(hidden):
+      - summary: The numbers as a table
+      - .scroll:
+        - table:
+          - thead:
+          - tbody:
+    - p:
+      - >-
+        The instructions are counted by valgrind and come out the same on every machine. The
+        times waver by up to 25 % from run to run, so look at several nights in a row.
+  - script(src=/speed.js type=module):
