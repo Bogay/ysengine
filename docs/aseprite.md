@@ -188,7 +188,7 @@ JSON, and Aseprite's `-b` batch mode can run it from a build script.
 
 The game reads only what the importer wrote: arrows run, shift moonwalks,
 space attacks once, and the panel and button stretch around the text. Its
-`tests/demo.ys` plays the clips; the importer's own tests, in gay-plugins, import these
+`examples/games/aseprite-demo/tests/demo.ys` plays the clips; the importer's own tests, in gay-plugins, import these
 exports and check that the files match the ones here.
 The sprites were made for the demo, with their JSON in the shape Aseprite 1.3's export writes.
 

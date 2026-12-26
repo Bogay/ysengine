@@ -16,7 +16,7 @@ WANT-NEW =: "!ys-0\ndefn config()::\n  title: Hop\n  assets:\n    override:\n   
 
 put-ov =: \(ed-assets-add-override(_ "pack://ui/buttons/blue" "ui/buttons/blue"))
 
-# The Assets tool with plugins/ui picked, its buttons/ listed: blue.png with an atlas, and click.ogg.
+# The Assets tool with the ui plugin picked, its buttons/ listed: blue.png with an atlas, and click.ogg.
 defn with-events(s evs): assoc(s.ui "events" evs)
 s0 =: test-init(1)
 s1 =: test-step(s0 {"fs" {"scenes" {"entries" [{"name" "level.yaml" "dir" false "size" 10}]}}})

@@ -40,10 +40,10 @@ impl WindowLooks for Looks {
         if self.always_on_top != was.always_on_top {
             w.set_window_level(self.level());
         }
-        if self.click_through != was.click_through {
-            if let Err(e) = w.set_cursor_hittest(!self.click_through) {
-                gay_formats::note!("click-through: this platform can't pass clicks through a window ({e})");
-            }
+        if self.click_through != was.click_through
+            && let Err(e) = w.set_cursor_hittest(!self.click_through)
+        {
+            gay_formats::note!("click-through: this platform can't pass clicks through a window ({e})");
         }
     }
 }

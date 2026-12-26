@@ -171,7 +171,7 @@ impl History {
     pub fn keep(&mut self, id: u64, now: &Physics, step: Option<(f64, Vec<Value>)>) {
         let follows = self.entries.back().is_some_and(|(last, _)| *last + 1 == id);
         let entry = match step {
-            Some((dt, fx)) if follows && id % EVERY != 0 => Entry::Step { dt, fx },
+            Some((dt, fx)) if follows && !id.is_multiple_of(EVERY) => Entry::Step { dt, fx },
             _ => Entry::Full(now.clone()),
         };
         self.entries.push_back((id, entry));

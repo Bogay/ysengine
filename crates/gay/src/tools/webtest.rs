@@ -30,7 +30,7 @@ pub(crate) fn run(args: &Args) -> Result<bool> {
         dir.display().to_string(),
         gay.display().to_string(),
         recording,
-        args.ticks.map_or(IDLE_TICKS, |t| t as u64).to_string(),
+        args.ticks.unwrap_or(IDLE_TICKS).to_string(),
         args.seed.unwrap_or(1).to_string(),
         out.display().to_string(),
         args.renderer.clone().unwrap_or_else(|| "-".into()),

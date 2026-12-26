@@ -51,7 +51,7 @@ Where things are:
 | `examples/server/` | Example gay-server apps, each with its own `test/`; some are deployed as public demos; `relay` is the multiplayer relay |
 | `website/` | The project website, a gay-server app exported as static files |
 | `crates/tree-sitter-ys` | A tree-sitter grammar for YS, for ast-grep (`sgconfig.yml`, `scripts/ast-grep.sh`) and editor highlighting; not part of the engine |
-| `crates/xtask` | The repo's checks and release as a Rust program: `cargo xtask check`, `file-sizes`, `wasm-sizes`, `release` |
+| `crates/xtask` | The repo's checks and release as a Rust program: `cargo xtask check`, `file-sizes`, `paths`, `wasm-sizes`, `release` |
 | `crates/gay/tests/` | The engine's Rust integration tests (their files are in `tests/`) |
 | `tests/` | Test files: fonts and net fixtures; `tests/server/` has the e2e tests of the example apps |
 | `build/` | Build-script code shared by the engine, crates/gay-core and web/engine (prelude, notices, precompile) |
@@ -104,6 +104,11 @@ new file (a small fix may raise a number by a few lines, said in the pull reques
 after you split one by topic (a folder module in Rust, another numbered file in the prelude), run
 `cargo xtask file-sizes --update`. A few are exceptions with a reason on their line (one
 parser, say); their number may go up when the pull request says why.
+
+The next, `cargo xtask paths`, fails on a comment or a doc that names a file or folder that isn't
+there. Write a path from the repo's root (`crates/gay-render/src/mesh.rs`), or from the crate or
+plugin that the text is in. A path that is only an example goes in `scripts/made-up-paths.txt`.
+In a doc comment, link a Rust item (``[`Mesh`]``), which rustdoc checks, and not its file.
 
 Its `wasm-sizes` step (`cargo xtask wasm-sizes`) keeps the browser's wasm packages under the
 gzipped sizes in `scripts/wasm-sizes.txt`. A change that needs more raises the number and says

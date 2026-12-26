@@ -82,10 +82,10 @@ fn demux(bytes: &[u8]) -> Result<WebmSound, LoadError> {
             continue;
         }
         let mut at = (frame.timestamp as f64 * scale * f64::from(RATE)).round().max(0.0) as u64;
-        if let Some((prev, end)) = last {
-            if at == prev {
-                at = end;
-            }
+        if let Some((prev, end)) = last
+            && at == prev
+        {
+            at = end;
         }
         let n = packet_samples(&frame.data);
         last = Some((at, at.saturating_add(n)));

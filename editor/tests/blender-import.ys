@@ -2,7 +2,7 @@
 # The blender-import plugin (editor/plugins/blender-import/): the
 # blender-find / blender-info / blender-import commands and the panel, with
 # the blender source's answers given by hand (crates/gay-blender runs the
-# real Blender; tests/blender.rs runs it where Blender is installed).
+# real Blender, and its tests do so where Blender is installed).
 
 defn replies(fx): mapv(\(get(_ "cmd-reply")) filter(\(get(_ "cmd-reply")) fx))
 defn ids(fx): set(keep(\(get(_ "id")) fx))

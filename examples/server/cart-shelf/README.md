@@ -13,8 +13,8 @@ curl -X POST localhost:8787/api/carts -H 'authorization: Bearer gh_...' \
 gay run examples/games/cartshell --server carts=http://127.0.0.1:8787
 ```
 
-Whole games go on the same shelf: `gay bundle examples/games/hop --out hop.gay [--sign]`, then
-`curl -X POST 'localhost:8787/api/carts?category=game&author=Bo' ... --data-binary @hop.gay`.
+Whole games go on the same shelf: `gay bundle examples/games/pong --out pong.gay [--sign]`, then
+`curl -X POST 'localhost:8787/api/carts?category=game&author=Bo' ... --data-binary @pong.gay`.
 `/shelf.json` lists both in [gay-shelf/1](../../../docs/shelf-format.md): a launcher
 shows the games, the shell plays the cartridges. Set `SHELF_TITLE` in the app's env to
 name the shelf.

@@ -1,0 +1,38 @@
+# Paths that comments and docs name though the repo has no such file: `PATH  # why`, each with
+# what is under it. `cargo xtask paths` finds the others. One that only a build makes needs no
+# line (git ignores it), and a line that nothing needs any more has to go.
+
+# Examples of a game's, an app's or a plugin's own files
+docs/b.md  # website/main.ys: a link in a page
+docs/getting-started.html  # a page of the exported website
+docs/index.html  # a server app's
+docs/prelude/x.md  # any page of a prelude module
+editor/plugins/t  # an editor tool's plugin
+editor/src/5x-t.ys  # an editor tool's file
+examples/games/catch  # the game that docs/getting-started.md makes
+tests/catch.ys  # the same game's tests
+plugins/geom
+plugins/kenney-ui
+plugins/math
+plugins/spatial  # a game's copy of crates/gay-spatial/reference.ys
+plugins/tail/plugin.yaml
+plugins/trail
+web/DIR  # scripts/build-web.sh: any of its packages
+
+# Made while a test runs, or in the user's data folder
+editor/saves
+examples/games/zzl-hub
+examples/games/zzp-hub
+
+# Gone, and the text says so
+crates/gay-ys-front/parity
+scripts/get-libys.sh
+scripts/parity.sh
+perf/baseline.json
+web/codecache.js
+web/ys-worker.js
+
+# In another repository
+crates/gpui_platform_macos
+crates/gpui_platform_windows
+tests/expr-tests.json  # where crates/avg-vm comes from

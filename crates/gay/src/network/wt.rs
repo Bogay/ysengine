@@ -229,7 +229,7 @@ mod tests {
     use crate::net::Lockstep;
 
     fn input(n: u64) -> Value {
-        json!({"keys": {"up": n % 2 == 0}, "pressed": {}, "mouse": {"x": n, "y": 0}})
+        json!({"keys": {"up": n.is_multiple_of(2)}, "pressed": {}, "mouse": {"x": n, "y": 0}})
     }
 
     /// Run `ticks` ticks of one player sending to another through datagrams,

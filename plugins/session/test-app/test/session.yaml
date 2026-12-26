@@ -1,5 +1,5 @@
 # gay-server test plugins/session/test-app --db (signing in and the CSRF
-# token's path need cookies from one request to the next: tests/packages.rs).
+# token's path need cookies from one request to the next: crates/gay-server/tests/packages.rs).
 - name: no cookie, no account
   request: {path: /}
   reply: {status: 200, json: {account: null}}

@@ -12,7 +12,7 @@ pub fn content_range(header: &str) -> Option<(u64, u64, u64)> {
 }
 
 /// What the parts of one package fetched so far said about it: its size and
-/// its ETag, from the first answer (natively.rs `Ranges`; web/game-packs.js
+/// its ETag, from the first answer (native.rs `Ranges`; web/game-packs.js
 /// RangeSource checks the same).
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Package {

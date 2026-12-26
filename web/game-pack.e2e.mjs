@@ -1,5 +1,5 @@
 // node web/game-pack.e2e.mjs: game packages in the browser (http "as" "pack"
-// "game" true) opened as hosted games (host-open-pack), as tests/host.rs and
+// "game" true) opened as hosted games (host-open-pack), as crates/gay/tests/host.rs and
 // crates/gay-packages/src/runtime_packs.rs check them on the desktop. Needs
 // target/release/gay (it packs the games with `gay bundle --out FILE.gay`),
 // web/engine/pkg (scripts/build-web.sh engine) and Playwright with Chromium

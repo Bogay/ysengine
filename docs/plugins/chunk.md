@@ -49,7 +49,7 @@ A map keyed by `[cx cz]` doesn't survive a save slot: slots are JSON, and JSON t
 chunks are made from instead, such as the player's place and their edits as a list of
 `[cx cz edits]`, and leave the chunks out of the saved data. After loading, `chunk-step`
 makes them again around the player, the edits applied as each one is made
-(`examples/games/tidecairn` in the examples repository does this).
+(`tidecairn` in the examples repository does this).
 
 ## Making and dropping
 

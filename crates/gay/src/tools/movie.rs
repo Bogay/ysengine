@@ -307,7 +307,7 @@ fn fit(img: RgbaImage, size: (u32, u32)) -> RgbaImage {
     if img.dimensions() == size {
         return img;
     }
-    let whole = size.0 % img.width() == 0 && size.1 % img.height() == 0;
+    let whole = size.0.is_multiple_of(img.width()) && size.1.is_multiple_of(img.height());
     let filter = if whole { image::imageops::FilterType::Nearest } else { image::imageops::FilterType::Triangle };
     image::imageops::resize(&img, size.0, size.1, filter)
 }

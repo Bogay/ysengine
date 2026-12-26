@@ -29,7 +29,7 @@ pub fn sample(game: &mut Game, now: bool) {
         return;
     }
     let every = game.config.tick_rate.max(1) as u64;
-    if !now && game.tick % every != 0 {
+    if !now && !game.tick.is_multiple_of(every) {
         return;
     }
     let s = Sample {

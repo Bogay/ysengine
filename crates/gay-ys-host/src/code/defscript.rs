@@ -58,7 +58,7 @@ impl Walker<'_> {
 /// calls.
 fn data_json(v: &Value) -> Json {
     match v {
-        Value::List(l) if l.as_slice().first().and_then(Value::as_sym).is_some_and(|h| &*h == "%") => {
+        Value::List(l) if l.as_slice().first().and_then(Value::as_sym).is_some_and(|h| h == "%") => {
             let kv = &l.as_slice()[1..];
             Json::Object(kv.chunks(2).map(|p| (data_json(&p[0]).as_str().map_or_else(|| data_json(&p[0]).to_string(), str::to_string), p.get(1).map_or(Json::Null, data_json))).collect())
         }

@@ -192,7 +192,7 @@
   a thousand dots, every touching pair from `grid-pairs` each tick, and the dots by the mouse
   from `grid-near`.
 - **`examples/games/terrace`**: a [WebAssembly plugin](plugins.md#webassembly-plugins) written in
-  Rust (`plugins/terra`, source in `plugin-src`): land drawn from its fractal noise, 2304 calls a
+  Rust (`examples/games/terrace/plugins/terra`, source in `plugin-src`): land drawn from its fractal noise, 2304 calls a
   frame, and the convex hull of the flags you plant, worked out from YS data.
 - **`examples/games/horde`**: the [pathfinding](pathfinding.md) native plugin (`requires: [nav]`):
   three hundred chasers on one flow field find their way to you around walls and mud. Point at
@@ -212,7 +212,7 @@
   on gay-server, or as a Worker under `npx wrangler dev`. Sending is
   a [task](prelude/task.md): post, wait for the answer, fetch the board again.
 - **`examples/games/logtail`**: a process source ([plugins.md](plugins.md#process-sources)):
-  a Python program in `plugins/tail/` reads `log.txt` and streams each line added to it
+  a Python program in `examples/games/logtail/plugins/tail/` reads `log.txt` and streams each line added to it
   (`echo hi >> examples/games/logtail/log.txt`), answered in later inputs, so recordings replay it.
   Desktop only; `shot`, `test` and the browser show sample lines.
 - **`examples/games/studio`**: hosted games. Tumble, Sprites and Picking run beside it in viewports, each

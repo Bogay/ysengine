@@ -1082,7 +1082,7 @@ fn two_parts_json(rigged: bool) -> (serde_json::Value, Vec<u8>) {
 fn glb(json: &serde_json::Value, bin: Vec<u8>) -> Vec<u8> {
     let j = serde_json::to_vec(json).unwrap();
     let pad = |mut v: Vec<u8>, b: u8| {
-        while v.len() % 4 != 0 {
+        while !v.len().is_multiple_of(4) {
             v.push(b);
         }
         v

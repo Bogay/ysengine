@@ -230,7 +230,7 @@ process, so none of the costs above apply in the same way:
   `boundary/view-1000` went from about 1.4 ms to 0.95 ms.
   `games_draw_the_same_from_ysc_values_as_from_json` checks that every game draws the same triangles
   both ways.
-- **No JSON for the view in the browser either.** web/ysc and the wgpu renderer (web/render) were
+- **No JSON for the view in the browser either.** ysc and the wgpu renderer were
   two wasm modules then (one since, web/engine), and the view used to cross four times: JSON text
   out of ysc, `JSON.parse`, `JSON.stringify`, and serde_json in the renderer. Now `callView` hands
   it over as packed bytes (crates/gay-render/src/packed.rs, written by
@@ -307,7 +307,7 @@ stops before each call.
 
 It replaced a tree evaluator, which walked the compiled expression tree: the default from
 0.4.0, the only core from 0.5.0. `crates/gay-ys/tests/vm.rs` checks the VM against the
-tree evaluator's answers, recorded before it went (`tests/vm.golden`: values, errors and
+tree evaluator's answers, recorded before it went (`crates/gay-ys/tests/vm.golden`: values, errors and
 their places, debugger stops, profiler counts). Before it went, the repo's and the
 example games (85 of them, 600 ticks each, the stress replays for Nightglow, Bramblekeep
 and Tidecairn) gave the same pictures, states and output on 0.4.0's tree evaluator and on
