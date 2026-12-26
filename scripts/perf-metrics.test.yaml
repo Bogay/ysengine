@@ -78,3 +78,36 @@
   - answer: null
   - answer: null
   exit: 1
+- name: a reference that can't play the scene, whose own count grew
+  args: [--examples, ex, --reference, old/gay, --history, h.jsonl, --rounds, 1, --source, nightly]
+  answers:
+  - answer: true
+  - answer: |
+      - {name: fight, game: marsh, steps: ["9"], ticks: 3, last: 2, state-bytes: 10}
+  - answer: null
+  - answer:
+    - {ok: true, status: 0, out: "abc\n"}
+    - {ok: true, status: 0, out: "def\n"}
+    - {ok: true, status: 0, out: "2026-12-26T20:30:00Z\n"}
+    - {ok: true, status: 0, out: "A CPU\n"}
+  - answer: {ok: true, status: 0, out: "gay-engine 0.7.0 (1234567) (scene/prefab format 2)\n"}
+  - answer: false
+  - answer: {ok: true, status: 0}
+  - answer: null
+  - answer: null
+  - answer: {ok: true, status: 0}
+  - answer: null
+  - answer: {ok: true, status: 0}
+  - answer: '{"frames":{"ticks":[{"tick-ms":80},{"tick-ms":2},{"tick-ms":4}]},"functions":[{"calls":5}],"memory":{"state-bytes":10,"heap-peak-bytes":50}}'
+  - answer: {ok: false, status: 1, err: "error: main.ys:3: unknown name qr-encode\nError: the game stopped with the error above (tick 0)\n"}
+  - answer:
+    - {ok: true, status: 0, err: "==7== I   refs:      1,100,000,000\n"}
+    - {ok: false, status: 1, err: "Error: no\n"}
+  - answer: true
+  - answer: |
+      {"source":"nightly","commit":"n1","examples":"def","reference":"gay-engine 0.7.0","scenes":{"fight":{"instructions":1000000000}}}
+  - answer: null
+  - answer: null
+  out: |
+    fight  no times the reference in instructions, no times in time, 3.0 ms an update (the reference stopped, error: main.ys:3: unknown name qr-encode)
+    ::warning::fight takes 10.0 % more instructions than the night before (engine n1)

@@ -19,7 +19,8 @@
 #
 # The line goes to out/perf-metrics/line.json, and the nightly run adds it to nightly.jsonl
 # on the `metrics` branch. --history is that file as it was. A warning, never a failure: a
-# scene that takes MORE times the instructions of the night before, one that was SLOW times
+# scene that takes MORE times the instructions of the night before (by its ratio, or by its
+# count when the reference can't play it and the games are the same), one that was SLOW times
 # as slow as the reference for the last NIGHTS nights, and one whose steps no longer reach
 # it. An engine that can't play a scene fails the run. The summary is
 # out/perf-metrics/summary.md. `gay script --test scripts/perf-metrics.ys` runs the tests
@@ -73,9 +74,11 @@ defn play(o scene engine):
   asks:
     r =: ask(run(cmd {"capture" true "check" false}))
     text =: when(r.ok ask(read-file(report)))
-    =>: if(r.ok numbers-of(scene json/load(text)) hash-map('error' last-line(str(r.err))))
+    =>: if(r.ok numbers-of(scene json/load(text)) hash-map('error' why-not(str(r.err))))
 
 defn input-of(scene): str(OUT '/' scene.name '.jsonl')
+# The engine's first error, which names the place; the last line only says that it stopped.
+defn why-not(text): first(filter(\(re-find(/^error:/ _)) clojure::string/split-lines(text))) || last-line(text)
 defn last-line(text): last(cons('it ended without a word' remove(clojure::string/blank? clojure::string/split-lines(text))))
 
 defn numbers-of(scene report):
@@ -141,7 +144,11 @@ defn result-of(now old):
     else: merge(now {'ms' to-places(now.ms 1000) 'reference-ms' to-places(old.ms 1000) 'time-ratio' to-places((now.ms / old.ms) 1000)})
 
 defn show(scene res):
-  str(scene.name '  ' if(res.error res.error str((res.ratio || 'no') ' times the reference in instructions, ' (get(res 'time-ratio') || 'no') ' times in time, ' res.ms ' ms an update')))
+  str(scene.name '  ' if(res.error res.error str((res.ratio || 'no') ' times the reference in instructions, ' (get(res 'time-ratio') || 'no') ' times in time, ' res.ms ' ms an update' problem-of(res))))
+
+defn problem-of(res):
+  why =: get(res 'reference-error') || get(res 'count-error')
+  =>: when(why str(' (' if(get(res 'reference-error') 'the reference stopped, ' '') why ')'))
 
 # What to look at: scenes that take more than the night before, that were slow for NIGHTS
 # nights, and that the steps don't reach.
@@ -150,8 +157,10 @@ defn warnings(line scenes history):
   before =: take-last((NIGHTS - 1) nights)
   value =: \(get-in(_1 ['scenes' _2 _3]))
   slow? =: \((_ || 0) > SLOW)
+  # Without a ratio the counts themselves compare, as long as the games are the same.
+  key =: \(if((value(line _ 'ratio') || (line.examples != last(before).examples)) 'ratio' 'instructions'))
   grown =:
-    for [s scenes :let [r value(line s.name 'ratio') was value(last(before) s.name 'ratio')] :when (r && was && (r > (was * MORE)))]:
+    for [s scenes :let [r value(line s.name key(s.name)) was value(last(before) s.name key(s.name))] :when (r && was && (r > (was * MORE)))]:
       str(s.name ' takes ' to-places((((r / was) - 1) * 100) 10) ' % more instructions than the night before (engine ' last(before).commit ')')
   late =:
     for [s scenes :let [all map(\(value(_ s.name 'time-ratio')) conj(vec(before) line))] :when ((count(all) == NIGHTS) && every?(slow? all))]:
