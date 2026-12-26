@@ -113,6 +113,7 @@ impl Game {
             kept: VecDeque::new(),
             kept_growth: VecDeque::new(),
             kept_base: 0,
+            base_due: 0,
             measure_every: 1,
             measure_skipped: 0,
             last_growth: 0,

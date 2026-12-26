@@ -29,6 +29,7 @@ pub mod limits;
 pub mod macros;
 pub mod map;
 pub mod mem;
+mod nested;
 pub mod profile;
 pub mod reader;
 mod unicode_names;
