@@ -10,7 +10,7 @@ cargo build --release -p gay-server
 export DISCORD_PRIVATE=https://discord.com/api/webhooks/...
 target/release/gay-server run examples/server/share-relay        # http://localhost:7881/share
 target/release/gay-server test examples/server/share-relay --db  # what it refuses
-node tests/server/share-relay.e2e.mjs                            # whole reports, with stand-ins
+target/release/gay script tests/server/share-relay.e2e.ys   # whole reports, with stand-ins
 ```
 
 ## Settings

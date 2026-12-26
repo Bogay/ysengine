@@ -1,0 +1,133 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# The live-board app on gay-server with real channels: two event streams on
+# one board see each other arrive and leave, a stroke reaches the other but not
+# its sender, and a channel is gone once nobody listens. With wrangler the same
+# checks run on the app built as a Cloudflare Worker, channels in Durable
+# Objects (the build needs the wasm32-unknown-unknown target).
+#
+#   gay script tests/server/live-board.e2e.ys
+
+requires =:: [./harness.ys]
+
+# ---- an event stream: its events as they come, {"event" "data"}
+
+defn listen(url):
+  asks:
+    s =: ask(open-stream(url))
+    =>: hash-map('conn' s 'status' s.status 'type' get(s.headers 'content-type') 'events' atom([]) 'rest' atom(''))
+
+# One block of `event:` and `data:` lines; nil for a comment.
+defn event(block):
+  lines =: clojure::string/split-lines(block)
+  data =: keep(\(second(re-matches(/data:\s(.*)/ _))) lines)
+  name =: first(keep(\(second(re-matches(/event:\s(.*)/ _))) lines))
+  when seq(data):
+    hash-map('event' (name || 'message') 'data' json/load(clojure::string/join("\n" data)))
+
+defn take-text(l text):
+  parts =: clojure::string/split(str(deref(l.rest) text) /\n\n/ -1)
+  reset!: l.rest last(parts)
+  swap!: l.events into vec(keep(event butlast(parts)))
+
+# The event at index n, waiting up to 3 s; nil when it doesn't come.
+defn at(l n):
+  asks:
+    now =: ask(now-ms())
+    e =: at-until(l n (now + 3000))
+    =>: e
+
+defn at-until(l n end):
+  asks:
+    now =: ask(now-ms())
+    waited =: (count(deref(l.events)) > n) || (now >= end)
+    =>: if(waited get(deref(l.events) n) more(l n end (end - now)))
+
+defn more(l n end ms):
+  asks:
+    m =: ask(conn-next(l.conn ms))
+    text =: when(m m.text)
+    when text:
+      take-text: l text
+    e =: if(m.closed get(deref(l.events) n) at-until(l n end))
+    =>: e
+
+defn seen(e): vector(e.event e.data)
+
+# ---- the checks
+
+defn checks(base sees-disconnects):
+  asks:
+    ann =: listen("$base/boards/art/events?name=ann")
+    check 'a stream of server-sent events': vector(ann.status ann.type) [200 'text/event-stream']
+    a0 =: at(ann 0)
+    check 'ann is subscribed, alone': vector(a0.event a0.data.members) ['subscribed' {'board:art' []}]
+
+    bo =: listen("$base/boards/art/events?name=bo")
+    b0 =: at(bo 0)
+    check 'bo sees ann already there': vector(b0.event b0.data.members) ['subscribed' {'board:art' [{'name' 'ann'}]}]
+    a1 =: at(ann 1)
+    check 'ann sees bo join': seen(a1) ['joined' {'channel' 'board:art' 'joined' {'name' 'bo'}}]
+
+    who =: get-it(base '/boards/art/who')
+    check 'who is on the board': who.body {'count' 2 'names' ['ann' 'bo']}
+    boards =: get-it(base '/boards')
+    check 'the boards in use': boards.body {'boards' [{'board' 'art' 'count' 2}]}
+
+    post =: post-it(base '/boards/art/strokes' {'points' [1 2 30 40] 'color' '#ff0000' 'from' a0.data.id})
+    check 'the stroke went to one other': post.body {'seen-by' 1}
+    b1 =: at(bo 1)
+    check "bo gets ann's stroke": seen(b1) ['message' {'channel' 'board:art' 'data' {'points' [1 2 30 40] 'color' '#ff0000'}}]
+
+    # Another board doesn't hear it.
+    cy =: listen("$base/boards/other/events?name=cy")
+    at: cy 0
+    post-it: base '/boards/art/strokes' {'points' [5 5]}
+    b2 =: at(bo 2)
+    check 'bo gets the second stroke': b2.data.data.points [5 5]
+    a2 =: at(ann 2)
+    check 'ann (who never sent it) gets it too': a2.data.data.points [5 5]
+    other =: ask(conn-next(cy.conn 100))
+    when other.text:
+      take-text: cy other.text
+    check 'nothing on the other board': count(deref(cy.events)) 1
+
+    ask: conn-close(bo.conn)
+    if sees-disconnects:
+      leaving(base ann cy)
+      no-leaving(ann cy)
+    long =: get-it(base "/boards/art/events?name=$(times-text('x' 41))")
+    check 'a too long name is refused': long.status 400
+
+defn leaving(base ann cy):
+  asks:
+    a3 =: at(ann 3)
+    check 'ann sees bo leave': seen(a3) ['left' {'channel' 'board:art' 'left' {'name' 'bo'}}]
+    ask: conn-close(ann.conn)
+    ask: conn-close(cy.conn)
+    boards =: no-boards(base 30)
+    check 'no boards once everyone left': boards {'boards' []}
+
+# wrangler dev doesn't pass a client's disconnect on to the Worker (in
+# production request.signal does); crates/gay-server/workers/e2e.mjs checks
+# leaving a channel there with a request that ends by itself.
+defn no-leaving(ann cy):
+  asks:
+    skip 'wrangler-dev-close': "ann sees bo leave, no boards once everyone left (wrangler dev keeps a closed client's request open)"
+    ask: conn-close(ann.conn)
+    ask: conn-close(cy.conn)
+
+defn no-boards(base tries):
+  asks:
+    r =: get-it(base '/boards')
+    when seq(r.body.boards) && (tries > 0):
+      ask: sleep(100)
+    =>: if((seq(r.body.boards) && (tries > 0)) no-boards(base (tries - 1)) r.body)
+
+defn main():
+  asks:
+    app =: 'examples/server/live-board'
+    opts =: hash-map('ready' '/boards')
+    on-gay-server: app opts fn([base] checks(base true))
+    on-worker: app opts fn([base] checks(base false))
+    finish:

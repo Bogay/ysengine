@@ -763,7 +763,7 @@ you don't, add a token.
   runs the engine's protocol checks against any relay (`external_relay_webtransport` and,
   given `GAY_JWT_KEY`, `external_relay_accounts` too); the relay-conformance step of
   `cargo xtask check` runs them against `gay-server run examples/server/relay`.
-  `tests/server/relay.e2e.mjs` checks it on gay-server and as a Worker, and the browser
+  `tests/server/relay.e2e.ys` checks it on gay-server and as a Worker, and the browser
   e2e tests (`web/open-seats.e2e.mjs`, `web/watch.e2e.mjs`, `web/lobby.e2e.mjs`,
   `web/net-physics.e2e.mjs`) and `scripts/soak.py` start it (web/relay.mjs).
 

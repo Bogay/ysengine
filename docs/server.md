@@ -736,7 +736,7 @@ process: every isolate and every reload shares them, but several machines behind
 don't (that needs a broker; not built). As a Cloudflare Worker, each channel is a Durable Object,
 which every isolate everywhere reaches (see "On Cloudflare Workers"). In `gay-server test`, channel
 asks get answers from the test like fetch; `examples/server/live-board` is a whiteboard built on
-them, and `tests/server/live-board.e2e.mjs` runs two listeners against a real server and, with
+them, and `tests/server/live-board.e2e.ys` runs two listeners against a real server and, with
 wrangler, against the Worker.
 
 Anything room-shaped (a maximum, an owner, a lobby listing) belongs in a plugin on top:
@@ -1571,7 +1571,7 @@ request; `GAY_LOG = "json"` logs one object per request with the same fields as 
 lines go in its `log`. For backups D1 has Time Travel (restore to any minute of the last 30 days)
 and `wrangler d1 export`; R2 keeps the blobs. `node crates/gay-server/workers/e2e.mjs` runs every
 kind of ask on gay-server and, with wrangler, on the Worker
-(`crates/gay-server/tests/actors-e2e.mjs` does the same for actors), and
+(`crates/gay-server/tests/actors.e2e.ys` does the same for actors), and
 `examples/server/server-leaderboard` passes the leaderboard's 42 checks as a Worker too
 (`docs/leaderboard.md`).
 

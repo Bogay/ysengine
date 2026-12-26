@@ -1,5 +1,5 @@
 # gay-server test examples/server/share-relay --db: what the relay refuses. Ids are random,
-# so whole reports are in tests/server/share-relay.e2e.mjs.
+# so whole reports are in tests/server/share-relay.e2e.ys.
 - name: health
   request: {path: /health}
   reply: {status: 200, json: {ok: true}}

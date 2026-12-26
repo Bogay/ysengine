@@ -1,5 +1,5 @@
 # Channel asks get their answers from the test, as any ask does; the e2e
-# test (tests/server/live-board.e2e.mjs) runs them for real.
+# test (tests/server/live-board.e2e.ys) runs them for real.
 - name: a stroke is published to the board's channel, except its sender
   request:
     method: POST

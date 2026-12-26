@@ -7,7 +7,7 @@
 #
 #   gay-server dev examples/server/live-board     then open localhost:8789/ in two windows
 #   gay-server test examples/server/live-board
-#   node tests/server/live-board.e2e.mjs       (two listeners over real HTTP)
+#   target/release/gay script tests/server/live-board.e2e.ys   (two listeners over real HTTP)
 
 routes =::
 - [GET,  /,                     page]

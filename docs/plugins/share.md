@@ -300,5 +300,5 @@ has run.
 ## Tests
 
 `plugins/share/tests/share.ys` plays the engine's, Discord's and a relay's answers to the plugin, and
-`tests/server/share-relay.e2e.mjs` runs the relay on gay-server and as a Worker against a fake
+`tests/server/share-relay.e2e.ys` runs the relay on gay-server and as a Worker against a fake
 Discord and GitHub. None has been tried against Discord or GitHub itself, or a real bucket, yet.

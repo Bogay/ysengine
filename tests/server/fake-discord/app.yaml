@@ -1,0 +1,2 @@
+# A Discord and a GitHub for tests/server/share-relay.e2e.ys: it keeps what is posted.
+limits: {upload-mb: 25}

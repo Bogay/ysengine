@@ -1,0 +1,81 @@
+!ys-0
+# Webhooks and issues that are posted here are kept, for the test to read. It
+# answers as Discord and GitHub do, or what the test says first.
+#
+#   POST /test/next    [[status answer] ..]: the next answers, null for the usual one
+#   GET  /test/posts   what was taken, in order
+#   DELETE /test/posts forget them
+
+routes =::
+- [POST, /test/next, say-next]
+- [GET, /test/posts, posts]
+- [DELETE, /test/posts, forget]
+- [POST, /team, message]
+- [POST, /forum, message]
+- [POST, /repos/:owner/:name/issues, issue]
+
+# Lists in the store, as name/0, name/1, ..: a counter gives each item its place.
+defn keep-item(item name):
+  asks:
+    n =: ask(kv-add(str(name "-count") 1))
+    ask: kv-put("$name/$(n.value - 1)" item)
+
+defn say-next(req):
+  asks:
+    for-asks [answer req.body]:
+      keep-item: hash-map('answer' answer) 'next'
+    =>: json({'ok' true})
+
+# The answer the test asked for, if one is left.
+defn next-answer():
+  asks:
+    said =: ask(kv-get('next-count'))
+    taken =: ask(kv-get('next-taken'))
+    n =: taken.value || 0
+    one =: if((n < (said.value || 0)) take-answer(n) nil)
+    =>: one
+
+defn take-answer(n):
+  asks:
+    ask: kv-add('next-taken' 1)
+    r =: ask(kv-get("next/$n"))
+    =>: r.value.answer
+
+defn posts(req):
+  asks:
+    count =: ask(kv-get('posts-count'))
+    all =: map-asks(range(count.value || 0) fn([n] ask(kv-get("posts/$n") \(get(_ 'value')))))
+    =>: json(vec(all))
+
+defn forget(req):
+  asks:
+    ask: kv-delete('posts-count')
+    =>: json({'ok' true})
+
+defn address(req):
+  query =: clojure::string/join('&' map(fn([[k v]] "$k=$v") sort(req.query)))
+  =>: if(empty?(query) req.path "$(req.path)?$query")
+
+defn answer-with(req post usual):
+  asks:
+    said =: next-answer()
+    answer =: said || usual
+    kept =: merge(post {'to' address(req) 'auth' get(req.headers 'authorization')})
+    when answer.0 < 300:
+      keep-item: kept 'posts'
+    =>: json(answer.0 answer.1)
+
+defn message(req):
+  asks:
+    count =: ask(kv-get('posts-count'))
+    id =: str(100 + (count.value || 0))
+    said =: if(req.files json/load(req.body.payload_json) req.body)
+    files =: mapv(\(select-keys(_ ['name' 'filename' 'type' 'sha256'])) req.files)
+    r =: answer-with(req merge(said {'files' files}) vector(200 {'id' id 'channel_id' '7'}))
+    =>: r
+
+ISSUE =::
+- 201
+- html_url: https://github.com/ann/game/issues/7
+
+defn issue(req): answer-with(req req.body ISSUE)
