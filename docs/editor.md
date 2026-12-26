@@ -990,9 +990,10 @@ it.
   past what is there along x, as one undo step, and turns the camera to show it all. They come picked as one, with **Whole** on: a
   drag, the handles, **Turn**, **Scale**, **Copy** and **Delete** take them all together until a
   click picks something else, and from then on each is a solid of its own. Move them face to face
-  with the rest and **Join** makes two solids one, or into it for **Union** and **Subtract**. It adds a copy, so the saved file stays as it
-  is and later changes to it don't show here. Its materials come along (one whose name means
-  something else here gets a number after it), its paint does not.
+  with the rest and **Join** makes two solids one, or into it for **Union** and **Subtract**. It
+  adds a copy, so the saved file stays as it is and later changes to it don't show here. Its
+  materials come along (one whose name means something else here gets a number after it), its paint
+  does not.
 - **To scene**, beside a saved model in the list, puts it in the open scene: one entity at
   `[0, 0, 0]` named after the model, with a look for each of its baked meshes (its materials'
   images and colours, and its paint). The 3D tool ([Finding your way around](#finding-your-way-around)) then takes over with the entity picked,

@@ -95,6 +95,14 @@ defn mt-bool-union(parts bs):
   left =: get(so "left")
   =>: if((get(so "error") || empty?(left) || (count(left) == count(bs))) so assoc(mt-bool-union(get(so "parts") left) "met" true))
 
+# The solids bs as one for Intersect: those that meet made one, so none of the
+# parts share space.
+defn mt-bool-joined(bs):
+  so =: mt-bool-union(vector(first(bs)) rest(bs))
+  more =: when(seq(get(so "left")) mt-bool-joined(get(so "left")))
+  error =: get(so "error") || get(more "error")
+  =>: if(error hash-map("error" error) hash-map("parts" into(get(so "parts") get(more "parts"))))
+
 # Solid `main` of the model put together with the solids `others`: union and
 # subtract take them one by one, intersect takes them as one. Returns what
 # model-boolean does. Solids of a union that touch nothing stay.
@@ -106,7 +114,7 @@ defn mt-bool-solids(model main others op):
     cond:
       (op == "union"): mt-bool-union(vector(a) bs)
       (op == "subtract"): reduce(partial(mt-bool-cut op) hash-map("parts" vector(a)) bs)
-      else: mt-bool-common(a mt-bool-union(vector(first(bs)) rest(bs)))
+      else: mt-bool-common(a mt-bool-joined(bs))
   parts =: get(so "parts")
   =>:
     cond:
@@ -115,9 +123,9 @@ defn mt-bool-solids(model main others op):
       empty?(parts): hash-map("error" "nothing would be left")
       else: mt-bool-placed(model main others vec(concat(parts get(so "left"))) count(parts))
 
-# What solid a has in common with any part of the union `so`.
+# What solid a has in common with any part of `so` (mt-bool-joined).
 defn mt-bool-common(a so):
-  each =: mapv(\(mt-bool-two(a _ "intersect")) concat(get(so "parts") get(so "left")))
+  each =: mapv(\(mt-bool-two(a _ "intersect")) get(so "parts"))
   error =: get(so "error") || some(\(get(_ "error")) each)
   =>: hash-map("error" error "parts" vec(mapcat(\(get(_ "parts")) each)) "met" boolean(some(\(not(get(_ "apart"))) each)))
 
