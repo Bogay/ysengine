@@ -90,6 +90,9 @@ try {
   check('Share puts the code in the address', /#code=[\w-]+$/.test(url), url.slice(0, 120));
   check('and says the link was copied', /^link copied/.test(await get(p, 'note')), await get(p, 'note'));
   const q = await ctx.newPage();
+  // Playwright catches a file chooser only once it knows that someone listens. Told at the click,
+  // a slow runner may open the chooser first, and then the test never hears of it.
+  q.on('filechooser', () => {});
   await q.goto(url);
   await ready(q);
   check('the link opens the same code', (await get(q, 'code')) === code);
