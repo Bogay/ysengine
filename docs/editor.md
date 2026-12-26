@@ -936,7 +936,8 @@ it.
   face of the other, both faces go and the larger keeps what the smaller doesn't cover, so a
   porch drawn beside a house or a chimney drawn on its roof becomes part of it. The smaller face
   may sit inside the larger, reach its edges or cover it. Solids that only overlap in part, or
-  that pass through each other, don't join; they stay two solids of the same model.
+  that pass through each other, don't join; they stay two solids of the same model. The
+  [`model-boolean` command](#commands-for-agents-and-scripts) puts those together.
 - **Tidy** makes faces that lie in one plane, share an edge and look the same into one face, and
   drops the points left as needless stops on straight edges, in the picked solid or in all of
   them. It gathers up what cuts, bent faces and joins leave behind, and the model bakes to fewer
@@ -1517,6 +1518,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: model-pocket, solid: 0, face: 4, shape: rect, from: [0.5, 1], to: [1.5, 2], depth: 0.25}` | push an outline into a face, as **In** and **Through** do: a pocket `depth` deep (0.25 without it) whose floor is picked, or with `through: true` a hole out through the face behind. The outline is `model-shape`'s, on the face's plane |
 | `{cmd: model-shell, solid: 0, thickness: 0.25}` | hollow a solid into walls `thickness` thick, as **Shell** does |
 | `{cmd: model-join, solid: 1, with: 0}` | join two solids where a face of one lies on a face of the other, as **Join** does, and tidy the result; without `with`, the first solid it touches. The joined solid takes the lower number and later solids move up one |
+| `{cmd: model-boolean, solid: 0, with: 1, op: subtract}` | put two closed solids together where they go through each other: `union`, `subtract` (`with` taken away from `solid`) or `intersect`. Both go and the result takes the place of `solid`; more parts go to the end of the model, and the reply's `solids` are the numbers of all. The inside of a cut has the materials of `with`. It fails and changes nothing when they don't touch or nothing would be left |
 | `{cmd: model-tidy, solid: 0}` | make faces in one plane one and drop needless points, as **Tidy** does; without `solid`, in every solid |
 | `{cmd: model-material, name: brick, texture: bricks, size: 2}` | add a material or change its image (`assets/bricks.png`), size and colour (`color: '#d9772f'`, any six hex digits; `color: null` takes it away), as the **Materials** fields do; `remove: true` takes away one no face has |
 | `{cmd: model-assign, material: brick, solid: 0, face: 4}` | give a face a material, as **To face** does; without `face`, every face of the solid, as **To solid** does. A material the model lacks is added |

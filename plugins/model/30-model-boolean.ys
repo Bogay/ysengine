@@ -1,0 +1,51 @@
+!ys-0
+
+# ---- solids that go through each other ----
+# csg-boolean (the native csg plugin, docs/csg.md) on two solids of a model.
+
+# What csg-boolean makes of two solids, [] when it can't.
+defn model-impl-boolean(a b op): get(csg-boolean(a b op) "solids" [])
+
+defn model-impl-marked(solid by): update-in(solid ["faces"] \(mapv(fn([f] assoc(f "of" by)) _)))
+
+# Do two solids meet in more than an edge or a point: do they share space, or
+# does a face of one lie on a face of the other? In a union of solids that
+# only lie face to face, some part then has faces of both.
+defn model-impl-meet?(a b):
+  both? =: \((count(distinct(map(fn([f] get(f "of")) get(_ "faces")))) == 2))
+  =>: boolean(seq(model-impl-boolean(a b "intersect")) || some(both? model-impl-boolean(model-impl-marked(a "a") model-impl-marked(b "b") "union")))
+
+# Why there is nothing to do with solids a and b, whose `op` made `parts`, or nil.
+defn model-impl-boolean-idle(a b op parts):
+  cond:
+    (op == "intersect"): when(empty?(parts) "the solids have no space in common")
+    empty?(parts): "nothing would be left"
+    (op == "subtract"): when(empty?(model-impl-boolean(a b "intersect")) "the solids have no space in common")
+    (count(parts) == 1): nil
+    else: when(not(model-impl-meet?(a b)) "the solids don't touch")
+
+# Solids si and sj of the model put together: op is "union", "subtract" (sj
+# taken away from si) or "intersect" (what both have). Returns {"model" m
+# "solids" [numbers]} with the numbers of the result's solids, one for each
+# part, or {"error" text}. The first part takes si's place and sj is gone, so
+# later solids move up one; more parts go to the end of the model. Faces keep
+# their keys, and the inside of a cut has sj's.
+defn model-boolean(model si sj op):
+  solids =: vec(get(model "solids"))
+  a =: get(solids si)
+  b =: get(solids sj)
+  made =: when((a && b && (si != sj)) csg-boolean(a b op))
+  parts =: get(made "solids")
+  idle =: when(parts model-impl-boolean-idle(a b op parts))
+  cond:
+    nil?(a): hash-map("error" str("no solid " si))
+    nil?(b): hash-map("error" str("no solid " sj))
+    (si == sj): hash-map("error" "a solid can't be put together with itself")
+    get(made "error"): made
+    idle: hash-map("error" idle)
+    else:
+      new =: mapv(\(merge(a _)) parts)
+      left =: model-impl-without(assoc(solids si first(new)) sj)
+      at =: if((sj < si) (si - 1) si)
+      more =: range(count(left) (count(left) + count(rest(new))))
+      =>: hash-map("model" assoc(model "solids" into(left rest(new))) "solids" into(vector(at) more))

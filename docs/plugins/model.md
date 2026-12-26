@@ -150,6 +150,31 @@ as a fixed body. A triangle mesh is a surface with nothing inside, so give fast 
 fx(s phys-add("room" merge(model-collider(m) {"type" "fixed" "pos" [0 0 0]})))
 ```
 
+## Cutting solids with solids
+
+`model-boolean` takes one solid away from another, makes two into one or keeps what both have,
+wherever they go through each other. This cuts a door down to the floor:
+
+```yaml
+defn block(p q height material): model-outline-solid(model-ground() model-rect(p q) height material)
+
+# Solid 0 is a brick wall, solid 1 the block that cuts the door.
+defn with-door():
+  wall =: model-add(model-new("wall") block([0 0] [4 0.25] 3 "brick"))
+  both =: model-add(wall block([1.5 -1] [2.5 1] 2 "wood"))
+  =>: get(model-boolean(both 0 1 "subtract") "model")
+```
+
+- The second solid is gone afterwards, and later solids move up one. The result takes the first
+  one's place. A cut that leaves several parts, as a slit through a wall does, makes each a solid: the
+  first takes the place and the others go to the end of the model. `solids` has all their numbers.
+- Faces keep their material. The inside of a cut has the second solid's: the door frame above is wood.
+- `error` says why nothing was done: a solid is open or has a bent face, `nothing would be left`,
+  `the solids have no space in common`, or, for a union, `the solids don't touch`. An edge or a point
+  in common doesn't count as touching.
+
+The cutting is [`csg-boolean`](../csg.md)'s; [its limits](../csg.md#limits) hold here too.
+
 ## Exporting to glTF
 
 `model-export(id model path)` writes the model as a `.glb` file (glTF 2.0) for Blender and other
@@ -192,6 +217,7 @@ fx(s model-export("glb" m "user://room.glb"))
 | `model-pocket(model solid face outline depth)` | The model with an outline (`[a b]` points on the face's plane) pushed into a face: the face gets it as a hole, with walls behind it and a floor `depth` down, the solid's last face. With `depth` `"through"` the hole comes out of the face that lies behind and there is no floor. nil when the outline does not lie inside the face clear of its edges and holes, nothing lies behind, or another part of the solid is in the way (its far side, another pocket). |
 | `model-shell(model solid thickness)` | The model with a solid hollowed: a second skin `thickness` inside the first, facing in. nil unless the solid is convex with three planes to a corner and no holes, and wider than its walls. |
 | `model-join(model solid other)` | The model with two solids joined into one: wherever a face of one lies on a face of the other (inside it, reaching its edges or covering it), both faces go and the larger keeps what the smaller doesn't cover (and the smaller what lies over a hole of the larger, as a lid over a pocket). The joined solid takes `solid`'s place, `other` is gone and later solids move up one. nil when no face of one lies wholly on a face of the other, or the result isn't closed (two boxes that would meet along a bare edge). |
+| `model-boolean(model solid other op)` | Two solids that go through each other put together: `op` is `"union"`, `"subtract"` or `"intersect"`. Returns `{"model" model "solids" [numbers]}` or `{"error" text}` ([Cutting solids with solids](#cutting-solids-with-solids)). |
 | `model-tidy(model solid)` | The model with a solid's faces that lie in one plane, share an edge and look the same (material, `double`, `smooth`; none with holes) made one face, and the points left as needless stops on straight edges, the triangles without area beside them and the points nothing uses dropped. Faces and points are renumbered. |
 | `model-mend(model)` | The model with every face that is not flat cut into triangles; the first keeps the face's number, the others are the solid's last faces. A flat model comes back as it is. |
 | `model-ground()` | The ground as a plane to draw on, `{"origin" "u" "v" "n"}`: a point `[a b]` of it is `[a 0 b]` in the world. |
@@ -224,7 +250,7 @@ Cutting faces and building meshes runs in YS when the game asks, not every frame
 takes about 0.3 ms and a 24-sided cylinder's about 2 ms. A convex face without holes is cut as a
 fan; any other face is cut ear by ear, and each ear looks at every other point of the outline, so
 a wall face with two windows also takes about 2 ms. Bake or make a model once and keep the result.
-`model-glb` turns every number into bytes in YS, about 15 ms for a thousand corners.
+`model-boolean` takes about 0.5 ms for two boxes. `model-glb` turns every number into bytes in YS, about 15 ms for a thousand corners.
 
 ## Limits
 
@@ -235,7 +261,7 @@ a wall face with two windows also takes about 2 ms. Bake or make a model once an
 - `model-check` finds an outline that crosses itself, but not two faces that cross each other or a
   solid turned inside out.
 - `model-join` joins solids that meet face to face. Solids that pass through each other, or
-  faces that overlap only in part, are not joined.
+  faces that overlap only in part, are not joined; `model-boolean` joins those.
 - `model-tidy` leaves two faces apart when one of them has a hole, or when they meet along two
   separate runs of edges.
 - An outline that touches itself, or a hole that touches the outline, may lose a triangle.
@@ -244,5 +270,5 @@ a wall face with two windows also takes about 2 ms. Bake or make a model once an
 ## Tests
 
 `scripts/test-packages.sh model` runs `plugins/model/tests/model.ys`: closed and open solids,
-faces with holes and concave outlines keeping their area, smooth normals on a cylinder, the OBJ
+faces with holes and concave outlines keeping their area, solids cut and joined keeping their volume, smooth normals on a cylinder, the OBJ
 text, the draw commands, the physics shape and the `.glb` header, floats and UTF-8.

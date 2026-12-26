@@ -27,6 +27,7 @@
 #   {cmd: model-pocket, solid: 0, face: 4, shape: rect, from: [0.5, 1], to: [1.5, 2], depth: 0.25}   # or through: true
 #   {cmd: model-shell, solid: 0, thickness: 0.25}
 #   {cmd: model-join, solid: 1, with: 0}                  # two solids that touch face to face, as one
+#   {cmd: model-boolean, solid: 0, with: 1, op: subtract}  # or union, intersect: two solids that go through each other
 #   {cmd: model-tidy, solid: 0}                           # faces in one plane made one; every solid without solid
 #   {cmd: model-material, name: brick, texture: bricks, size: 2}   # add or change one; remove: true takes it away
 #   {cmd: model-material, name: rust, color: '#d9772f'}            # a colour of its own, with or without an image
@@ -41,10 +42,10 @@ defn mt-cmd-tool(s):
   st =: mt-state(s)
   =>: if(get(st "model") s mt-set(s merge(st hash-map("model" mt-new("model1") "name" "model1" "auto" true))))
 
-defn mt-cmd-reply(s c):
+defn mt-cmd-reply(s c more={}):
   st =: mt-state(s)
   m =: get(st "model")
-  ed-cmd-ok: s c hash-map("model" m "problems" model-check(m) "selected" get(st "sel"))
+  ed-cmd-ok: s c merge(hash-map("model" m "problems" model-check(m) "selected" get(st "sel")) more)
 
 defn mt-cmd-get(s c): mt-cmd-reply(mt-cmd-tool(s) c)
 
@@ -325,6 +326,23 @@ defn mt-cmd-join(s c):
             mt-cmd-reply(mt-set(s assoc(mt-edit(st done.0 nil) "sel" nil)) c)
             ed-cmd-fail(s c "nothing to join - a face of one solid must lie wholly on a face of the other"))
 
+# Two solids put together where they go through each other; the reply's
+# solids are the numbers of what came of them.
+defn mt-cmd-boolean(s c):
+  s =: mt-cmd-tool(s)
+  op =: get(c "op")
+  bad =:
+    cond:
+      not(contains?(set(["union" "subtract" "intersect"]) op)): "op is union, subtract or intersect"
+      not(integer?(get(c "with"))): "with is the number of the second solid"
+      else: nil
+  st =: mt-state(s)
+  done =: when-not(bad model-boolean(get(st "model") get(c "solid" 0) get(c "with") op))
+  problem =: bad || get(done "error")
+  =>: if(problem
+        ed-cmd-fail(s c problem)
+        mt-cmd-reply(mt-set(s assoc(mt-edit(st get(done "model") nil) "sel" nil)) c hash-map("solids" get(done "solids"))))
+
 # Make faces in one plane one, as Tidy does.
 defn mt-cmd-tidy(s c):
   s =: mt-cmd-tool(s)
@@ -484,6 +502,9 @@ MT-ABOUT =::
   join:
     about: Join two solids into one where a face of one lies wholly on a face of the other, as Join does, and tidy the result. The joined solid takes the lower number's place and later solids move up one. Without `with`, the first solid it touches.
     params:: hash-map("solid" MT-SOLID "with" {"type" "int" "min" 0 "optional" true})
+  boolean:
+    about: Put two closed solids together where they go through each other. `union` makes them one, `subtract` takes `with` away from `solid`, `intersect` keeps what both have. Both go and the result takes the place of `solid`; more parts are added at the end, and the reply's `solids` are the numbers of all. The inside of a cut has the materials of `with`. Fails, and changes nothing, when they don't touch or nothing would be left.
+    params:: hash-map("solid" MT-SOLID "with" {"type" "int" "min" 0 "doc" "The second solid, the one taken away."} "op" {"type" "string" "doc" "union, subtract or intersect."})
   tidy:
     about: Make faces that lie in one plane, share an edge and look the same one face, and drop needless points, as Tidy does, in a solid or in every solid. Faces and points are renumbered.
     params:: hash-map("solid" {"type" "int" "min" 0 "optional" true})
@@ -504,4 +525,4 @@ MT-ABOUT =::
     params:: hash-map()
 
 defn ed-modeller-cmds():
-  =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-turn" vector(mt-cmd-turn nil MT-ABOUT.turn) "model-copy" vector(mt-cmd-copy nil MT-ABOUT.copy) "model-scale" vector(mt-cmd-scale nil MT-ABOUT.scale) "model-remove" vector(mt-cmd-remove nil MT-ABOUT.remove) "model-add" vector(mt-cmd-add nil MT-ABOUT.add) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-cut" vector(mt-cmd-cut nil MT-ABOUT.cut) "model-fill" vector(mt-cmd-fill nil MT-ABOUT.fill) "model-pocket" vector(mt-cmd-pocket nil MT-ABOUT.pocket) "model-shell" vector(mt-cmd-shell nil MT-ABOUT.shell) "model-join" vector(mt-cmd-join nil MT-ABOUT.join) "model-tidy" vector(mt-cmd-tidy nil MT-ABOUT.tidy) "model-material" vector(mt-cmd-material nil MT-ABOUT.material) "model-assign" vector(mt-cmd-assign nil MT-ABOUT.assign) "model-paint" vector(mt-cmd-paint nil MT-ABOUT.paint) "model-stamp" vector(mt-cmd-stamp nil MT-ABOUT.stamp) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))
+  =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-turn" vector(mt-cmd-turn nil MT-ABOUT.turn) "model-copy" vector(mt-cmd-copy nil MT-ABOUT.copy) "model-scale" vector(mt-cmd-scale nil MT-ABOUT.scale) "model-remove" vector(mt-cmd-remove nil MT-ABOUT.remove) "model-add" vector(mt-cmd-add nil MT-ABOUT.add) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-cut" vector(mt-cmd-cut nil MT-ABOUT.cut) "model-fill" vector(mt-cmd-fill nil MT-ABOUT.fill) "model-pocket" vector(mt-cmd-pocket nil MT-ABOUT.pocket) "model-shell" vector(mt-cmd-shell nil MT-ABOUT.shell) "model-join" vector(mt-cmd-join nil MT-ABOUT.join) "model-boolean" vector(mt-cmd-boolean nil MT-ABOUT.boolean) "model-tidy" vector(mt-cmd-tidy nil MT-ABOUT.tidy) "model-material" vector(mt-cmd-material nil MT-ABOUT.material) "model-assign" vector(mt-cmd-assign nil MT-ABOUT.assign) "model-paint" vector(mt-cmd-paint nil MT-ABOUT.paint) "model-stamp" vector(mt-cmd-stamp nil MT-ABOUT.stamp) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))
