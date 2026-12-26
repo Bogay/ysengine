@@ -341,13 +341,15 @@ pub struct Published {
     pub requires: Vec<(String, Option<String>)>,
     /// The GAY Engine it needs (its plugin.yaml `engine`).
     pub engine: Option<String>,
+    /// The files it is for, as their names' ends (its plugin.yaml `opens`).
+    pub opens: Vec<String>,
     /// Taken back by its owner: never picked for a new add, but a lock
     /// that names it still installs it.
     pub yanked: bool,
 }
 
 /// A registry's `index/<name>.json`: `{"name" "description"? "versions"
-/// [{"version" "file" "hash" "requires"? "engine"? "yanked"?}]}`.
+/// [{"version" "file" "hash" "requires"? "engine"? "opens"? "yanked"?}]}`.
 #[derive(Debug, Clone, PartialEq)]
 pub struct RegIndex {
     pub name: String,
@@ -370,12 +372,66 @@ pub fn reg_index_from(v: &Value) -> Result<RegIndex, String> {
         let requires = crate::plugin_manifest::requires_with_ids(&format!("{name} {version}"), e.get("requires"))?.into_iter().map(|(n, v, id)| (id.unwrap_or(n), v)).collect();
         let engine = text("engine").map(str::to_string);
         let yanked = e.get("yanked").and_then(Value::as_bool).unwrap_or(false);
-        versions.push(Published { version, file, hash, requires, engine, yanked });
+        let opens = crate::plugin_manifest::opens_of(&format!("{name} {version}"), e.get("opens"))?;
+        versions.push(Published { version, file, hash, requires, engine, opens, yanked });
     }
     Ok(RegIndex { name, description, versions })
 }
 
+/// A package in a registry's `index.json`: its newest version.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Listed {
+    /// Its full id, `<owner>/<name>`.
+    pub name: String,
+    pub version: Version,
+    pub description: String,
+    /// [`tree_hash`] of that version's files.
+    pub hash: String,
+    /// The files it is for, as their names' ends.
+    pub opens: Vec<String>,
+}
+
+/// Check a registry's `index.json`, the list of its packages (read with
+/// load::Json): `{"packages" [{"name" "version" "hash" "description"?
+/// "opens"?}]}`.
+pub fn reg_list_from(v: &Value) -> Result<Vec<Listed>, String> {
+    let list = v.get("packages").and_then(Value::as_array).ok_or("a registry's index.json needs a packages list")?;
+    let mut out = Vec::with_capacity(list.len());
+    for e in list {
+        let text = |k: &str| e.get(k).and_then(Value::as_str);
+        let name = text("name").filter(|n| parse_id(n).is_ok()).ok_or("a package in index.json needs its full name (owner/name)")?.to_string();
+        let version = text("version").and_then(Version::parse_full).ok_or_else(|| format!("{name}: its version in index.json is missing or wrong"))?;
+        let hash = text("hash").filter(|h| h.starts_with("sha256-")).ok_or_else(|| format!("{name}: its hash in index.json is missing or wrong"))?.to_string();
+        let opens = crate::plugin_manifest::opens_of(&name, e.get("opens"))?;
+        out.push(Listed { name, version, description: text("description").unwrap_or_default().to_string(), hash, opens });
+    }
+    Ok(out)
+}
+
+/// `list` as an `index.json` ([`reg_list_from`]).
+pub fn reg_list_json(list: &[Listed]) -> Value {
+    let packages: Vec<Value> = list
+        .iter()
+        .map(|p| {
+            let mut m = json!({"name": p.name, "version": p.version.to_string(), "description": p.description, "hash": p.hash});
+            if let (Some(m), false) = (m.as_object_mut(), p.opens.is_empty()) {
+                m.insert("opens".into(), json!(p.opens));
+            }
+            m
+        })
+        .collect();
+    json!({ "packages": packages })
+}
+
 impl RegIndex {
+    /// The package as `index.json` lists it: its newest version that isn't
+    /// yanked, or None. A pre-release only when there is no other, since a
+    /// range doesn't take one either ([`Range::matches`]).
+    pub fn listed(&self) -> Option<Listed> {
+        let p = self.versions.iter().filter(|p| !p.yanked).max_by_key(|p| (p.version.release, &p.version))?;
+        Some(Listed { name: self.name.clone(), version: p.version.clone(), description: self.description.clone().unwrap_or_default(), hash: p.hash.clone(), opens: p.opens.clone() })
+    }
+
     /// The newest version that fits `range`, isn't yanked and runs on this
     /// engine, or why there is none.
     pub fn pick(&self, range: &Range) -> Result<&Published, String> {
@@ -1366,6 +1422,12 @@ mod tests {
         assert!(pick("~1.6").unwrap_err().contains("newer"));
         assert!(pick("~1.5").unwrap_err().contains("no version"));
         assert_eq!(pick("1.0.0").unwrap(), "1.0.0");
+        let listed = |versions: &[&str]| {
+            let versions: Vec<Value> = versions.iter().map(|v| json!({"version": v, "file": "f", "hash": "sha256-a"})).collect();
+            reg_index_from(&json!({"name": "bogay.dev/trail", "versions": versions})).unwrap().listed().map(|p| p.version.to_string())
+        };
+        assert_eq!(listed(&["1.0.0", "1.1.0-rc.1", "0.9.0"]).as_deref(), Some("1.0.0"), "a pre-release isn't what an add installs");
+        assert_eq!((listed(&["1.0.0-a", "1.0.0-b"]).as_deref(), listed(&[])), (Some("1.0.0-b"), None));
         for bad in [json!([]), json!({"name": "../x", "versions": []}), json!({"name": "t"}), json!({"name": "t", "versions": [{"version": "1.2", "file": "f", "hash": "sha256-a"}]}),
             json!({"name": "t", "versions": [{"version": "1.2.0", "file": "f", "hash": "md5-a"}]}), json!({"name": "t", "versions": [{"version": "1.2.0", "hash": "sha256-a"}]})] {
             assert!(reg_index_from(&bad).is_err(), "{bad}");

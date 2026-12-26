@@ -665,6 +665,7 @@ fn a_folder_registry_publishes_adds_by_range_and_updates() {
     assert!(e.contains("06-more.ys:4: stray is public") && e.contains("loose/"), "{e}");
     let found = crate::registry::search(&crate::registry::Reg::parse(reg.0.to_str().unwrap()).unwrap(), "TRAIL").unwrap();
     assert_eq!(found, vec![("example.org/trail".to_string(), "2.0.0".to_string(), "trail things".to_string())]);
+    assert_eq!(list_of(&reg.0).iter().map(|p| (p.name.as_str(), p.version.to_string())).collect::<Vec<_>>(), [("example.org/geom", "1.3.0".into()), ("example.org/trail", "2.0.0".into())]);
 
     // ^1 takes the newest 1.x, and what it requires comes along.
     let g = game();
@@ -851,6 +852,41 @@ fn a_signed_package_names_its_owner_and_a_bad_signature_is_refused() {
     run(args(&["update", &gs])).unwrap();
     let e = &read_lock(&g.0).unwrap().packages["trail"];
     assert_eq!((e.version.as_deref(), e.extra.get("owner").and_then(Value::as_str)), (Some("1.1"), Some("did:web:example.org")));
+}
+
+fn list_of(reg: &Path) -> Vec<package::Listed> {
+    let gay_formats::load::Json(v) = load::<gay_formats::load::Json>(&fs::read(reg.join("index.json")).unwrap()).unwrap();
+    package::reg_list_from(&v).unwrap()
+}
+
+#[test]
+fn a_static_registry_lists_what_its_plugins_open_and_is_searched_by_it() {
+    signing();
+    let src = TempDir::new().unwrap();
+    let reg = TempDir::new().unwrap();
+    let r = reg.0.to_str().unwrap();
+    publish(&reg.0, &pkg_with(&src.0, "maps", "1.0.0", "opens: [.ldtk]\n")).unwrap();
+    publish(&reg.0, &pkg_with(&src.0, "maps", "1.1.0", "opens: [.ldtk, .ldtkl]\n")).unwrap();
+    publish(&reg.0, &pkg_with(&src.0, "geom", "1.0.0", "")).unwrap();
+    let opens = |reg: &Path| list_of(reg).into_iter().map(|p| (p.name, p.version.to_string(), p.opens)).collect::<Vec<_>>();
+    let geom = ("example.org/geom".to_string(), "1.0.0".to_string(), vec![]);
+    assert_eq!(opens(&reg.0), [geom.clone(), ("example.org/maps".into(), "1.1.0".into(), vec![".ldtk".into(), ".ldtkl".into()])]);
+    // A yanked version leaves the list, and a lost list is written again.
+    run(args(&["yank", "example.org/maps@1.1.0", "--registry", r])).unwrap();
+    let after = [geom, ("example.org/maps".into(), "1.0.0".into(), vec![".ldtk".into()])];
+    assert_eq!(opens(&reg.0), after);
+    fs::remove_file(reg.0.join("index.json")).unwrap();
+    run(args(&["index", r])).unwrap();
+    assert_eq!(opens(&reg.0), after);
+    assert!(run(args(&["index", src.0.to_str().unwrap()])).unwrap_err().to_string().contains("not a registry"));
+    // A host with files only has no search.
+    let (base, t) = http_registry(vec![("/index.json".to_string(), fs::read(reg.0.join("index.json")).unwrap())], 2);
+    let found = crate::registry::search(&crate::registry::Reg::parse(&base).unwrap(), "MAPS").unwrap();
+    assert_eq!(found, [("example.org/maps".to_string(), "1.0.0".to_string(), "maps things".to_string())]);
+    t.join().unwrap();
+    // The ends of names only.
+    let e = format!("{:#}", publish(&reg.0, &pkg_with(&src.0, "bad", "1.0.0", "opens: [ldtk]\n")).unwrap_err());
+    assert!(e.contains("opens should list"), "{e}");
 }
 
 #[test]
