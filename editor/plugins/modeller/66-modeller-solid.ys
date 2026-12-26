@@ -76,7 +76,7 @@ defn mt-solid-ball(si fp fd b):
   cond:
     (get(b "solid") != si): b
     get(b "stamp"): merge(b hash-map("n" fd(get(b "n")) "places" mapv(\(merge(_ hash-map("p" fp(get(_ "p")) "right" fd(get(_ "right")) "down" fd(get(_ "down"))))) get(b "places"))))
-    else: merge(b hash-map("p" fp(get(b "p")) "n" fd(get(b "n"))))
+    else: merge(b hash-map("p" fp(get(b "p")) "n" fd(get(b "n"))) when(get(b "planes") hash-map("planes" mapv(\(vector(fp(first(_)) fd(second(_)))) get(b "planes")))))
 
 defn mt-solid-strokes(st si fp fd):
   move =: fn([stroke] mapv(partial(mt-solid-ball si fp fd) stroke))

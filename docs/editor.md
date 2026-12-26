@@ -867,10 +867,10 @@ it.
   On a face, **Out**, **In** and **Through** choose what the shape becomes: **Out** is that solid;
   **In** pushes the outline into the face as a pocket 0.25 deep, its floor picked to drag deeper;
   **Through** cuts a hole out through the face that lies behind, which makes a window, or a door
-  into a hollowed solid. For **In** and **Through** the outline must lie inside the face, clear
-  of its edges and of other holes, so a door stands a step above the floor, the room's own
-  included. Nothing is cut when another part of the solid is in the way: a pocket is not as deep
-  as the solid, and does not run into another one.
+  into a hollowed solid. The outline may reach the face's edge or go over it, so a door stands on
+  the ground; only its middle must lie on the face. **Through** ends at the face behind the
+  outline's middle: a door in a hollowed room leaves the wall across the room alone. **In** cuts
+  nothing where the solid is no deeper than the pocket.
 - **Cut** cuts a face in two. Click two points on the outline of one face: each lands on the
   edge nearest the mouse, in steps of 0.25 units from the edge's start, and a line shows where
   the cut runs. The faces across those edges get the new points too, so the solid stays closed.
@@ -884,9 +884,10 @@ it.
   **Erase** rubs paint out, saved paint too. Undo and redo take one stroke back at a time
   while **Paint** is picked. **Save** writes the paint to `assets/<name>.paint.png` beside the
   meshes; the game draws it with `model-draw(model)`. The first stroke gives the model its paint
-  layer, at 32 pixels a unit. Paint stays with its face when other faces change; a face whose
-  outline or place changes after its paint was saved loses that paint, so model first and paint
-  after. Strokes made since the last save move with the model.
+  layer, at 32 pixels a unit. Paint stays with its face when other faces change. **Union**,
+  **Subtract**, **Intersect**, **Join**, **Tidy** and a cut at a face's edge take paint along, and the
+  inside of a cut shows the paint of the solid taken away. Any other edit that changes a face's
+  outline or place after its paint was saved loses that paint, so model first and paint after. Strokes made since the last save move with the model.
   **Stamp** puts a picture on the model as paint instead of a colour: a region of one of the
   game's sheets, one that `assets/<sheet>.atlas.json` names (the [Assets tool](#slicing-a-sprite-sheet)
   slices a sheet into regions). Pick the sheet and the region beside the button, a width in units
@@ -949,7 +950,8 @@ it.
   in common doesn't count) or nothing would be left, the line under the buttons says so and the
   model stays as it is. A group put in with **Add** counts as one second solid: with the group picked,
   press the button, then click the main solid. In a **Union** those of the group that touch nothing
-  stay solids of their own.
+  stay solids of their own. Paint that a cut took away can show again where a later **Union** fills
+  the same place.
 - **Tidy** makes faces that lie in one plane, share an edge and look the same into one face, and
   drops the points left as needless stops on straight edges, in the picked solid or in all of
   them. It gathers up what cuts, bent faces and joins leave behind, and the model bakes to fewer
@@ -1528,7 +1530,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: model-shape, shape: rect, from: [0, 0], to: [2, 1], height: 1}` | add a solid from an outline, as **Draw** does: `rect` (`from`, `to`), `circle` (`centre`, `radius`, `sides`, 24 without it) or `poly` (`points`), each point `[a, b]` on the plane drawn on: the ground, where it is `[x, z]`, or the face `face` of `solid`. `height` pushes it out of the plane (into it when negative; 1 on the ground and 0.25 on a face without it); `material` and `smooth` as the solid's faces take them. The far face is picked after. On a face, `[a, b]` counts along the plane's own two axes from the point of the plane nearest the world's origin (`model-face-plane` in the [model plugin](plugins/model.md)): `[x, y]` on a wall that faces +z, `[y, z]` on one that faces +x |
 | `{cmd: model-cut, solid: 0, face: 4, from: [-1, 2, 0], to: [1, 2, 0]}` | cut a face in two along the line between two points `[x, y, z]` of its outline, as **Cut** does. The first piece keeps the face's number and is picked; the second is the solid's last face |
 | `{cmd: model-fill, solid: 0}` | put a face on every opening of a solid, as **Fill** does; of every solid without `solid`. Fails when nothing is open |
-| `{cmd: model-pocket, solid: 0, face: 4, shape: rect, from: [0.5, 1], to: [1.5, 2], depth: 0.25}` | push an outline into a face, as **In** and **Through** do: a pocket `depth` deep (0.25 without it) whose floor is picked, or with `through: true` a hole out through the face behind. The outline is `model-shape`'s, on the face's plane |
+| `{cmd: model-pocket, solid: 0, face: 4, shape: rect, from: [0.5, 1], to: [1.5, 2], depth: 0.25}` | push an outline into a face, as **In** and **Through** do: a pocket `depth` deep (0.25 without it) whose floor is picked, or with `through: true` a hole out through the face behind. The outline may go over the face's edge; its middle must lie on the face. The outline is `model-shape`'s, on the face's plane |
 | `{cmd: model-shell, solid: 0, thickness: 0.25}` | hollow a solid into walls `thickness` thick, as **Shell** does |
 | `{cmd: model-join, solid: 1, with: 0}` | join two solids where a face of one lies on a face of the other, as **Join** does, and tidy the result; without `with`, the first solid it touches. The joined solid takes the lower number and later solids move up one |
 | `{cmd: model-boolean, solid: 0, with: 1, op: subtract}` | put two closed solids together where they go through each other: `union`, `subtract` (`with` taken away from `solid`) or `intersect`. Both go and the result takes the place of `solid`; more parts go to the end of the model, and the reply's `solids` are the numbers of all. The inside of a cut has the materials of `with`. It fails and changes nothing when they don't touch or nothing would be left |

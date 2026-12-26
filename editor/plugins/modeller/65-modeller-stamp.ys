@@ -117,10 +117,11 @@ defn mt-stamp-once(places b):
 # One place of a stamp as a face's patch takes it, or nil when the face
 # isn't in the place's plane or in the stamp's reach: a sprite turned to the
 # stamp's right, mirrored when the patch's own axes run the other way round.
+# One with "flip" is on the inside of a cut, seen from behind.
 defn mt-stamp-disc(layout d place is):
   plane =: when((get(is "solid") == get(d "solid")) get(is "plane"))
   off =: when(plane v3-dot(v3-sub(get(place "p") get(plane "origin")) get(plane "n")))
-  when (off && (abs(off) < 0.01) && (v3-dot(get(plane "n") v3-cross(get(place "right") get(place "down"))) < -0.9)):
+  when (off && (abs(off) < 0.01) && ((v3-dot(get(plane "n") v3-cross(get(place "right") get(place "down"))) * if(get(d "flip") -1 1)) < -0.9)):
     a =: model-paint-at(layout is get(place "p"))
     rx =: vector(v3-dot(get(place "right") get(plane "u")) v3-dot(get(place "right") get(plane "v")))
     dn =: vector(v3-dot(get(place "down") get(plane "u")) v3-dot(get(place "down") get(plane "v")))

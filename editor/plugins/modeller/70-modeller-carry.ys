@@ -1,0 +1,154 @@
+!ys-0
+
+# ---- modeller: paint over an edit that makes new solids ----
+# Union, Subtract, Intersect, Join and Tidy make solids whose faces have new
+# numbers and outlines. The paint is found again by place: a face of the
+# result takes the paint of the faces that lay in its plane, moved to its own
+# patch of the image. The inside of a cut takes the paint of the solid that
+# was taken away, seen from the other side.
+#
+# Where the solids came from is a list with an entry for each solid of the
+# new model: [[old flip] ...], the old solids it was made of, the main one
+# first; flip is true for one taken away.
+
+# The entries for solids that keep their places: each is made of itself.
+defn mt-carry-same(model): mapv(\(vector(vector(_ false))) range(count(get(model "solids"))))
+
+# The entries after the solids `others` of n went into solid `main`: the
+# result where main was, and `more` other parts of it at the end.
+defn mt-carry-from(n main others more flip):
+  gone =: set(others)
+  made =: vec(cons(vector(main false) map(\(vector(_ flip)) others)))
+  kept =: mapv(\(if((_ == main) made vector(vector(_ false)))) remove(\(contains?(gone _)) range(n)))
+  =>: into(kept repeat(more made))
+
+# The state with the model `new`, one undo step, and its paint.
+defn mt-carry(st new sources):
+  from =: get(st "model")
+  edited =: mt-edit(st new nil)
+  =>: if(model-paint?(from)
+        mt-solid-step(st mt-carry-strokes(mt-carry-saved(edited from new sources) from new sources))
+        edited)
+
+# Is solid n of the new model an old one as it was?
+defn mt-carry-old?(from new sources n):
+  s =: nth(sources n)
+  =>: (count(s) == 1) && (get-in(from ["solids" first(first(s))]) == get-in(new ["solids" n]))
+
+# ---- strokes that are not saved yet ----
+
+# Each ball goes to every solid its own went into, and there paints only the
+# planes it painted before, not the faces a cut made beside it. An image
+# being written counts the strokes, so none may go then.
+defn mt-carry-strokes(st from new sources):
+  add =: fn([m n] reduce(\(update-in(_1 vector(first(_2)) fn([v] conj((v || vector()) vector(n second(_2)))))) m nth(sources n)))
+  to =: reduce(add {} range(count(sources)))
+  one =: fn([b nf] (if (mt-carry-old? from new sources (first nf)) (assoc b "solid" (first nf)) (mt-carry-ball from b (first nf) (second nf))))
+  ball =: fn([b] mapv(partial(one b) get(to get(b "solid") [])))
+  strokes =: mapv(\(vec(mapcat(ball _))) get(st "strokes" []))
+  =>: merge(st hash-map("strokes" if(get(st "psaving") strokes filterv(seq strokes)) "predo" vector() "pstale" true))
+
+defn mt-carry-ball(from b n flip):
+  back =: \(if(flip v3-scale(_ -1) _))
+  planes =: get(b "planes") || when-not(get(b "stamp") mt-carry-planes(get-in(from ["solids" get(b "solid")]) b))
+  b =: assoc(b "solid" n)
+  =>: if(get(b "stamp")
+        if(flip assoc(b "flip" not(get(b "flip"))) b)
+        merge(b hash-map("n" back(get(b "n")) "planes" mapv(\(vector(first(_) back(second(_)))) planes))))
+
+# The planes [point normal] of the faces that a ball paints.
+defn mt-carry-planes(solid b):
+  plane =: fn([face] (let [n (model-face-normal solid face) o (nth (get solid "points") (first (get face "loop")))]
+    (when (and n (< (abs (v3-dot (v3-sub (get b "p") o) n)) (get b "r")) (> (v3-dot n (get b "n")) -0.5)) (vector o n))))
+  =>: vec(keep(plane get(solid "faces")))
+
+# Does a ball paint a face in this plane?
+defn mt-carry-on?(b plane):
+  n =: get(plane "n")
+  in? =: \((v3-dot(n second(_)) > 0.9999) && (abs(v3-dot(v3-sub(first(_) get(plane "origin")) n)) < 0.002))
+  =>: nil?(get(b "planes")) || boolean(some(in? get(b "planes")))
+
+# ---- the saved image ----
+
+# The saved places are [key x y], a face's patch in the image as it was
+# written (64-modeller-paint.ys). A face of a result can have several, each
+# [key x y flip cx cy cw ch]: its patch of today starts at pixel x y of the
+# image and runs up instead of down it when flip is true, and only the
+# box cx cy cw ch is there to show.
+defn mt-carry-saved(st from new sources):
+  paths =: filterv(\(seq(get-in(st conj(_ "islands")))) vector(["pwas"] ["psaving" "was"]))
+  if seq(paths):
+    then:
+      ns =: vec(remove(\(mt-carry-old?(from new sources _)) range(count(sources))))
+      kept =: set(map(\(first(first(nth(sources _)))) remove(set(ns) range(count(sources)))))
+      olds =: mt-carry-faces(st from remove(kept range(count(get(from "solids")))))
+      news =: mt-carry-faces(st new ns)
+      =>: reduce(\(assoc-in(_1 conj(_2 "islands") mt-carry-places(get-in(st _2) olds news sources get-in(from ["paint" "density"] 32)))) st paths)
+    else: st
+
+# The faces of the solids `which` with their places on the image: [island key].
+defn mt-carry-faces(st model which):
+  which =: set(which)
+  now =: (get-in(st ["pl" "of"]) == vector(get(model "solids") get-in(model ["paint" "density"])))
+  layout =: if(now mt-paint-layout(st) model-paint-layout(model))
+  =>: mapv(\(vector(_ mt-paint-key(model _))) filter(\(contains?(which get(_ "solid"))) get(layout "islands")))
+
+defn mt-carry-places(was olds news sources density):
+  scale =: get(was "scale" density) * 1.0
+  places =: group-by(first get(was "islands"))
+  gone =: set(map(second olds))
+  by =: group-by(\(get(first(_) "solid")) olds)
+  # The main solid's paint comes last, over the others'.
+  face =: fn([t] (for [src (reverse (nth sources (get (first t) "solid"))) f (get by (first src)) :when (mt-carry-meets? (first f) (first t) (second src)) e (get places (second f)) :let [p (mt-carry-place e (first f) t (second src) scale)] :when p] p))
+  =>: vec(concat(remove(\(contains?(gone first(_))) get(was "islands")) mapcat(face news)))
+
+# Do two patches lie in one plane, looking the same way (or opposite ways, for flip)?
+defn mt-carry-meets?(a b flip):
+  pa =: get(a "plane")
+  pb =: get(b "plane")
+  nb =: v3-scale(get(pb "n") if(flip -1 1))
+  =>: (v3-dot(get(pa "n") nb) > 0.9999) && (v3-dot(get(pa "u") get(pb "u")) > 0.999) && (abs(v3-dot(v3-sub(get(pa "origin") get(pb "origin")) nb)) < 0.002)
+
+# The part of [x y w h] a that is in b.
+defn mt-carry-both(a b):
+  x =: max(a.0 b.0)
+  y =: max(a.1 b.1)
+  =>: vector(x y (min((a.0 + a.2) (b.0 + b.2)) - x) (min((a.1 + a.3) (b.1 + b.3)) - y))
+
+# The saved place e of the patch f as the new face t = [island key] takes
+# it, or nil when they don't overlap. A plane and the same plane seen from
+# behind have one origin and one u, and v the other way.
+defn mt-carry-place(e f t flip scale):
+  is =: first(t)
+  size =: \(mapv(fn([s] clojure::math/round(clojure::math/ceil(((s * scale) - 0.000001)))) get(_ "span")))
+  box =: fn([x y up wh] vector(x if(up (y - wh.1) y) wh.0 wh.1))
+  up =: boolean(get(e 3))
+  mine =: box(e.1 e.2 up size(f))
+  clip =: if((count(e) > 4) mt-carry-both(mine subvec(e 4)) mine)
+  x =: e.1 + ((get-in(is ["lo" 0]) - get-in(f ["lo" 0])) * scale)
+  b =: get-in(is ["lo" 1]) * if(flip -1 1)
+  y =: e.2 + ((b - get-in(f ["lo" 1])) * scale * if(up -1 1))
+  now =: (up != flip)
+  seen =: mt-carry-both(clip box(x y now size(is)))
+  =>: when(((seen.2 > 0.5) && (seen.3 > 0.5)) into(vector(second(t) mt-round6(x) mt-round6(y) now) mapv(mt-round6 clip)))
+
+# A saved place as the paint canvas draws it on the patch `is`, k times the
+# size it was saved at. Where the box to show ends at the patch's side, the
+# pixels round the patch are drawn too.
+defn mt-carry-draw(image size k is e):
+  r =: get(is "rect")
+  up =: get(e 3)
+  across =: \(r.0 + ((_ - e.1) * k))
+  down =: \(r.1 + ((_ - e.2) * k * if(up -1 1)))
+  y0 =: down(if(up (e.5 + e.7) e.5))
+  x1 =: across((e.4 + e.6))
+  y1 =: y0 + (e.7 * k)
+  pad =: min(2 (2 * k))
+  lo =: fn([v side] if((v < (side + 1)) (side - pad) v))
+  hi =: fn([v side] if((v > (side - 1)) (side + pad) v))
+  x =: lo(across(e.4) r.0)
+  y =: lo(y0 r.1)
+  w =: hi(x1 (r.0 + r.2)) - x
+  h =: hi(y1 (r.1 + r.3)) - y
+  sprite =: hash-map("sprite" image "x" across(0) "y" down(0) "w" (size * k) "h" (size * k))
+  =>: when(((w > 0) && (h > 0)) hash-map("group" vector(if(up merge(sprite hash-map("flip-y" true "pivot" vector(0 0))) sprite)) "clip" vector(x y w h)))

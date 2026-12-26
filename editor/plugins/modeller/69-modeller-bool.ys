@@ -54,7 +54,7 @@ defn mt-bool-with(st sj):
       n =: count(get(done "solids"))
       =>: if(get(done "error")
             merge(dissoc(st "bool") hash-map("msg" get(done "error")))
-            merge(mt-edit(dissoc(st "bool") get(done "model") nil) hash-map("sel" hash-map("solid" first(get(done "solids")) "face" 0) "msg" if((n == 1) "done - one solid" str("done - " n " solids")))))
+            merge(mt-carry(dissoc(st "bool") get(done "model") get(done "sources")) hash-map("sel" hash-map("solid" first(get(done "solids")) "face" 0) "msg" if((n == 1) "done - one solid" str("done - " n " solids")))))
 
 # ---- several at once ----
 
@@ -121,7 +121,7 @@ defn mt-bool-solids(model main others op):
       get(so "error"): so
       not(get(so "met")): hash-map("error" if((op == "union") "they don't touch" "they have no space in common"))
       empty?(parts): hash-map("error" "nothing would be left")
-      else: mt-bool-placed(model main others vec(concat(parts get(so "left"))) count(parts))
+      else: mt-bool-placed(model main others vec(concat(parts get(so "left"))) count(parts) (op == "subtract"))
 
 # What solid a has in common with any part of `so` (mt-bool-joined).
 defn mt-bool-common(a so):
@@ -130,10 +130,64 @@ defn mt-bool-common(a so):
   =>: hash-map("error" error "parts" vec(mapcat(\(get(_ "parts")) each)) "met" boolean(some(\(not(get(_ "apart"))) each)))
 
 # The model with the first of `new` in main's place, the others gone and the
-# rest of `new` at the end; the first n of `new` are the result.
-defn mt-bool-placed(model main others new n):
+# rest of `new` at the end; the first n of `new` are the result. "sources"
+# says where each came from, for the paint.
+defn mt-bool-placed(model main others new n flip):
   gone =: set(others)
   kept =: filterv(\(not(contains?(gone _))) range(count(get(model "solids"))))
   at =: count(filter(\(_ < main) kept))
   solids =: assoc(mapv(\(get-in(model ["solids" _])) kept) at first(new))
-  =>: hash-map("model" assoc(model "solids" into(solids rest(new))) "solids" vec(cons(at range(count(solids) (count(solids) + (n - 1))))))
+  =>: hash-map("model" assoc(model "solids" into(solids rest(new))) "solids" vec(cons(at range(count(solids) (count(solids) + (n - 1))))) "sources" mt-carry-from(count(get(model "solids")) main others count(rest(new)) flip))
+
+# ---- In and Through at a face's edge ----
+
+# The face behind an outline's middle where solid si ends, as [distance
+# normal], or nil when the middle isn't on the solid.
+defn mt-notch-behind(model si plane middle):
+  solid =: get-in(model ["solids" si])
+  n =: get(plane "n")
+  ray =: fn([up dir] hash-map("origin" v3-add(middle v3-scale(n up)) "dir" v3-scale(n dir)))
+  only =: hash-map("solids" vector(solid))
+  front =: model-pick-face(only ray(MT-NOTCH-EPS -1))
+  turned =: assoc(solid "faces" mapv(\(get-in(model-flip-face(only 0 _) ["solids" 0 "faces" _])) range(count(get(solid "faces")))))
+  back =: model-pick-face(hash-map("solids" vector(turned)) ray((0 - MT-NOTCH-EPS) -1))
+  =>: when((front && back && (get(front "t") < (2 * MT-NOTCH-EPS)))
+        vector((get(back "t") + MT-NOTCH-EPS) model-face-normal(solid get-in(solid ["faces" get(back "face")]))))
+
+MT-NOTCH-EPS =: 0.001
+
+# An outline pushed into a face where model-pocket can't, since it reaches
+# the face's edge or beyond: a block is taken away instead. "through" ends
+# at the plane of the face behind the outline's middle, so a door in a hollowed
+# solid leaves the wall across the room alone. Returns {"model" "sources"
+# "floor" [x y z]}, or nil when nothing can be cut that way.
+defn mt-notch(model si fi outline depth):
+  solid =: get-in(model ["solids" si])
+  face =: get-in(solid ["faces" fi])
+  plane =: when(face model-face-plane(solid face))
+  at =: when(plane mapv(\(model-plane-point(plane _)) outline))
+  middle =: when(seq(at) v3-scale(reduce(v3-add at) (1.0 / count(at))))
+  behind =: when(middle mt-notch-behind(model si plane middle))
+  if behind:
+    then:
+      n =: get(plane "n")
+      far =: first(behind)
+      end =: v3-sub(middle v3-scale(n far))
+      slant =: v3-dot(n second(behind))
+      # How deep each corner is over the plane of the face behind.
+      deep =: when((slant < -0.01) mapv(\((v3-dot(v3-sub(end _) second(behind)) / (0 - slant))) at))
+      deep =: if((depth == "through") when(deep apply(max deep)) when((depth < (far - MT-NOTCH-EPS)) depth))
+      block =: when(deep model-outline-solid(plane outline (0 - deep) get(face "material")))
+      last =: count(get(model "solids"))
+      done =: when(block mt-bool-solids(assoc(model "solids" conj(vec(get(model "solids")) block)) si vector(last) "subtract"))
+      =>: when((done && not(get(done "error")))
+            hash-map("model" get(done "model") "sources" get(done "sources") "floor" v3-sub(middle v3-scale(n deep)) "n" n))
+    else: nil
+
+# The state with that cut made, the pocket's floor picked.
+defn mt-add-notch(st on outline depth):
+  done =: mt-notch(get(st "model") get(on "solid") get(on "face") outline depth)
+  when done:
+    n =: get(done "n")
+    floor =: when((depth != "through") model-pick-face(get(done "model") hash-map("origin" v3-add(get(done "floor") v3-scale(n MT-NOTCH-EPS)) "dir" v3-scale(n -1))))
+    =>: merge(mt-carry(dissoc(st "draw") get(done "model") get(done "sources")) hash-map("sel" when(floor hash-map("solid" get(floor "solid") "face" get(floor "face"))) "mode" "face" "msg" if((depth == "through") "cut through" "drag the picked floor to deepen it")))
