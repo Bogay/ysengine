@@ -105,7 +105,7 @@ defn result-of(o known game r):
   err =: clojure::string/trim(str(r.err))
   state =:
     cond:
-      clojure::string/includes?(err 'gay fuzz does not run those yet'): 'skip'
+      clojure::string/includes?(err 'gay fuzz and gay mutate do not run those yet'): 'skip'
       nil?(ending) || seq(new): 'FAIL'
       seq(problems): 'known'
       else: 'ok'

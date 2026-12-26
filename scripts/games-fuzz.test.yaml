@@ -53,7 +53,7 @@
     - ok: false
       status: 1
       out: ''
-      err: "Error: this game opens other games in init; gay fuzz does not run those yet\n"
+      err: "Error: this game opens other games in init; gay fuzz and gay mutate do not run those yet\n"
     - ok: false
       status: 124
       out: ''
