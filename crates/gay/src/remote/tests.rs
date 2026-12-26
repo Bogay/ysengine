@@ -5,6 +5,7 @@ use gay_core::game::Game;
 use crate::host::Hosts;
 use gay_core::save::Saves;
 use serde_json::{json, Value};
+use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 #[test]
@@ -424,13 +425,27 @@ fn a_listener_serves_the_page_under_its_token() {
 #[test]
 fn big_files_go_packed() {
     use std::io::Read;
-    let dir = std::env::temp_dir().join(format!("gay-remote-packed-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
     let body = vec![7u8; 100_000];
-    for f in ["a.wasm", "a.png"] {
-        std::fs::write(dir.join(f), &body).unwrap();
-    }
-    let web = web::Web::made(dir.clone());
+    let web = web::Web::new(PathBuf::new());
+    // Nothing of an export stays on disk, one that failed included: Ctrl-C would leave it there.
+    let mut out = PathBuf::new();
+    let failed = web.files_from(|dir| {
+        out = dir.to_path_buf();
+        std::fs::create_dir_all(dir)?;
+        std::fs::write(dir.join("half"), "")?;
+        anyhow::bail!("no engine")
+    });
+    assert!(failed.is_err() && out.is_absolute() && !out.exists());
+    let made = web.files_from(|dir| {
+        out = dir.to_path_buf();
+        std::fs::create_dir_all(dir.join("sub"))?;
+        for f in ["a.wasm", "a.png", "sub/b.json"] {
+            std::fs::write(dir.join(f), &body)?;
+        }
+        Ok(())
+    });
+    assert_eq!(made.unwrap().len(), 3);
+    assert!(!out.exists());
     let get = |file: &str, gzip: bool| {
         let l = std::net::TcpListener::bind(("127.0.0.1", 0)).unwrap();
         let mut c = std::net::TcpStream::connect(l.local_addr().unwrap()).unwrap();
@@ -445,7 +460,7 @@ fn big_files_go_packed() {
     let (head, packed) = get("a.wasm", true);
     assert!(head.contains("Content-Encoding: gzip\r\n") && head.contains(&format!("Content-Length: {}\r\n", packed.len())), "{head}");
     assert_eq!(gay_formats::load_archive::gunzip_own(&packed), body);
-    for (file, gzip) in [("a.wasm", false), ("a.png", true)] {
+    for (file, gzip) in [("a.wasm", false), ("a.png", true), ("sub/b.json", false)] {
         let (head, got) = get(file, gzip);
         assert!(!head.contains("gzip") && got == body, "{file}: {head}");
     }
