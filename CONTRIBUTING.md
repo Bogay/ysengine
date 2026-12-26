@@ -312,5 +312,8 @@ send a pull request that only renames error types.
   failure.
   It also measures the most memory each game takes on WebGL2: over the game's limit is a failure,
   near it or much more than the run before is reported.
+- The **Performance** workflow (`.github/workflows/perf.yml`, `just perf-metrics`) counts what three
+  heavy scenes cost each night against the last release's engine. A scene that got slower is a
+  warning on its summary page ([Numbers every night](docs/performance.md#numbers-every-night)).
 - By contributing you agree that your work is released under the project's
   [MIT License](LICENSE).

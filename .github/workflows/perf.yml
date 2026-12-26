@@ -1,0 +1,155 @@
+# What the engine costs, as numbers, every night (scripts/perf-metrics.ys): three heavy scenes
+# of Bogay/gay-engine-examples on tonight's engine and on the last release's, on the same
+# machine. Each night's line of numbers is added to nightly.jsonl on the `metrics` branch,
+# which has no history in common with main and holds nothing else. A scene that got slower is a
+# warning on the summary page, not a failure: the run fails when an engine can't play a scene.
+# docs/performance.md, "Numbers every night".
+name: Performance
+
+on:
+  schedule:
+    - cron: "30 20 * * *"   # 04:30 in Taipei, after the checks and the pictures
+  workflow_dispatch:
+    inputs:
+      examples_ref:
+        description: "The gay-engine-examples branch, tag or commit to play"
+        default: main
+      release:
+        description: "The release to compare with (empty: the last one)"
+        default: ""
+
+concurrency:
+  group: perf-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - name: Make room on the runner
+        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Restore the cargo cache
+        # The quick check's (ci.yml), which main's pushes save: the same paths, or it isn't found.
+        uses: actions/cache/restore@v6
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            ~/.cargo/bin/wasm-bindgen
+            ~/.cargo/bin/cargo-fuzz
+            ~/.cargo/bin/kani
+            ~/.cargo/bin/cargo-kani
+            target
+            web/engine/target
+            web/physics/target
+          key: cargo-quick-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
+          restore-keys: |
+            cargo-quick-${{ hashFiles('Cargo.lock') }}-
+            cargo-quick-
+
+      - name: Install build prerequisites, valgrind and faketime
+        run: |
+          scripts/ci-setup.sh --build-only
+          sudo apt-get install -y valgrind faketime
+
+      - name: Build the engine, for the desktop and the browser
+        run: |
+          cargo build --release -p gay-engine
+          scripts/build-web.sh engine
+
+      - name: The last release's engine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          mkdir -p out/reference
+          gh release download ${RELEASE:+"$RELEASE"} --pattern 'gay-engine-*-linux-x86_64.tar.gz' --output - |
+            tar xz -C out/reference --strip-components 1
+
+      - name: The games, and the nights before
+        env:
+          REF: ${{ inputs.examples_ref || 'main' }}
+        run: |
+          git init -q --object-format=sha256 out/examples
+          git -C out/examples fetch -q --depth 1 https://github.com/Bogay/gay-engine-examples "$REF"
+          git -C out/examples checkout -q FETCH_HEAD
+          if [ -n "$(git ls-remote origin refs/heads/metrics)" ]; then
+            git fetch -q --depth 1 origin metrics
+            git show FETCH_HEAD:nightly.jsonl >out/nightly.jsonl
+          fi
+
+      - name: Measure
+        env:
+          SOURCE: ${{ github.event_name == 'schedule' && 'nightly' || 'by-hand' }}
+        run: |
+          target/release/gay script --test scripts/perf-metrics.ys
+          target/release/gay script scripts/perf-metrics.ys --examples out/examples \
+            --reference out/reference/gay --history out/nightly.jsonl --source "$SOURCE"
+
+      - name: Results on the summary page
+        if: ${{ always() }}
+        run: |
+          [ ! -s out/perf-metrics/summary.md ] || cat out/perf-metrics/summary.md >>"$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the profiles
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: perf-metrics
+          path: |
+            out/perf-metrics/line.json
+            out/perf-metrics/summary.md
+            out/perf-metrics/*.png
+            out/perf-metrics/*.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+  # A job of its own, as only this one may write to the repository, and it runs no game.
+  record:
+    needs: measure
+    if: ${{ github.event_name == 'schedule' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: perf-metrics
+          path: measured
+
+      - name: Add the line to the metrics branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # One line of JSON, and a small one: numbers only.
+          jq -ce 'select(.source == "nightly" and (.scenes | length) > 0)' measured/line.json >line
+          [ "$(wc -l <line)" = 1 ]
+          [ "$(wc -c <line)" -lt 20000 ]
+          url="https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY"
+          if [ -n "$(git ls-remote "$url" refs/heads/metrics)" ]; then
+            git clone -q --depth 1 --branch metrics "$url" metrics
+          else
+            git init -q -b metrics metrics
+            git -C metrics remote add origin "$url"
+            echo "One line of numbers a night, from .github/workflows/perf.yml on main." >metrics/README.md
+          fi
+          cat line >>metrics/nightly.jsonl
+          cd metrics
+          git add README.md nightly.jsonl
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -qm "Numbers of $(date -u +%F)"
+          git push -q origin metrics

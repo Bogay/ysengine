@@ -1,0 +1,212 @@
+#!/usr/bin/env -S gay script
+!ys-0
+
+# ---- perf-metrics: what tonight's engine costs, as one line of numbers ----
+#
+#   gay script scripts/perf-metrics.ys --examples ../gay-engine-examples --reference DIR/gay
+#
+# Plays the scenes of perf/scenes.yaml without a window on target/release/gay and on the
+# --reference engine, which is the last release's in the nightly run
+# (.github/workflows/perf.yml):
+#
+# - once each under valgrind (and faketime), which counts the machine instructions of the whole run, the
+#   game's load too. The count is the same to a millionth on every run, whatever the
+#   machine's speed, so this is the number to look at;
+# - --rounds times each by turns, for the milliseconds of an update. A machine in the cloud
+#   changes speed by a quarter from one minute to the next, so one night's time says little.
+#
+# "ratio" and "time-ratio" are this engine's number over the reference's: 1.1 is 10 % more.
+#
+# The line goes to out/perf-metrics/line.json, and the nightly run adds it to nightly.jsonl
+# on the `metrics` branch. --history is that file as it was. A warning, never a failure: a
+# scene that takes MORE times the instructions of the night before, one that was SLOW times
+# as slow as the reference for the last NIGHTS nights, and one whose steps no longer reach
+# it. An engine that can't play a scene fails the run. The summary is
+# out/perf-metrics/summary.md. `gay script --test scripts/perf-metrics.ys` runs the tests
+# (perf-metrics.test.yaml). docs/performance.md, "Numbers every night".
+
+GAY =: 'target/release/gay'
+SCENES =: 'perf/scenes.yaml'
+WASM =: 'web/engine/pkg/gay_engine_web_bg.wasm'
+OUT =: 'out/perf-metrics'
+PREFIX =: 'perf-metrics: '
+CPU =: 'sed -n "s/^model name[^:]*:[ ]*//p" /proc/cpuinfo | head -1'
+MORE =: 1.03
+SLOW =: 1.25
+NIGHTS =: 3
+SLOW-CLOCK =: '+0 x0.01'
+USAGE =: |
+  usage: gay script scripts/perf-metrics.ys --examples DIR [--reference GAY]
+         [--history FILE] [--rounds N] [--only A,B] [--source NAME]
+FLAGS =::
+  --examples: examples
+  --reference: reference
+  --history: history
+  --rounds: rounds
+  --only: only
+  --source: source
+DEFAULTS =::
+  rounds: '3'
+  source: by-hand
+
+# The command line as a map, or a string saying what is wrong with it.
+defn parse-args(argv):
+  loop [args argv opts DEFAULTS]:
+    a =: first(args)
+    key =: get(FLAGS a)
+    cond:
+      (a == '--help') || (a == '-h'): USAGE
+      empty?(args) && nil?(opts.examples): str(PREFIX "--examples is missing\n" USAGE)
+      empty?(args) && not(pos?((parse-long(opts.rounds) || 0))): str(PREFIX "--rounds takes a number\n" USAGE)
+      empty?(args): opts
+      nil?(key): str(PREFIX 'unknown argument ' a "\n" USAGE)
+      (count(args) < 2): str(PREFIX a " needs a value\n" USAGE)
+      # The command line gives numbers as numbers.
+      else: recur(drop(2 args) assoc(opts key str(second(args))))
+
+defn to-places(x k): round((x * k)) / double(k)
+
+# One run of a scene: its numbers, or {"error" ..}.
+defn play(o scene engine):
+  report =: str(OUT '/' scene.name '.json')
+  cmd =: vector('timeout' '600' engine 'shot' str(o.examples '/' scene.game) '--input' input-of(scene) '--ticks' str(scene.ticks) '--out' str(OUT '/' scene.name '.png') '--profile-out' report)
+  asks:
+    r =: ask(run(cmd {"capture" true "check" false}))
+    text =: when(r.ok ask(read-file(report)))
+    =>: if(r.ok numbers-of(scene json/load(text)) hash-map('error' last-line(str(r.err))))
+
+defn input-of(scene): str(OUT '/' scene.name '.jsonl')
+defn last-line(text): last(cons('it ended without a word' remove(clojure::string/blank? clojure::string/split-lines(text))))
+
+defn numbers-of(scene report):
+  ticks =: mapv(\(get(_ 'tick-ms')) take-last(scene.last report.frames.ticks))
+  memory =: report.memory
+  =>: hash-map('ticks' ticks 'calls' reduce(+ 0 map(\(_.calls) report.functions)) 'state-bytes' get(memory 'state-bytes') 'heap-peak-bytes' get(memory 'heap-peak-bytes'))
+
+# The runs of a scene by one engine as one. A tick does the same work in every run and noise
+# only ever adds time, so each tick counts with its quickest run; "ms" is their mean.
+defn best(runs):
+  bad =: first(filter(\(_.error) runs))
+  quickest =: when-not(bad apply(mapv min map(\(_.ticks) runs)))
+  =>: bad || assoc(dissoc(first(runs) 'ticks') 'ms' (reduce(+ 0.0 quickest) / count(quickest)))
+
+# A scene on both engines by turns, --rounds times.
+defn measure(o scene):
+  engines =: remove(nil? vector(GAY o.reference))
+  # The one that went first goes second in the next round.
+  turns =: apply(concat take(parse-long(o.rounds) cycle([engines reverse(engines)])))
+  asks:
+    ask: run(concat([GAY 'script' str(o.examples '/tools/make_input.ys') input-of(scene)] scene.steps))
+    ask: remove-tree(game-of(scene))
+    ask: make-dir(str(OUT '/games'))
+    ask: run(vector('cp' '-r' str(o.examples '/' scene.game) game-of(scene)))
+    ask: copy-file(input-of(scene) str(game-of(scene) '/bench.jsonl'))
+    runs =: map-asks(turns \(play(o scene _)))
+    counts =: ask-all(mapv(\(count-of(o scene _)) engines))
+    refs =: mapv(instructions counts)
+    lost =: first(keep(count-problem counts))
+    of =: group-by(first map(vector turns runs))
+    now =: best(map(second get(of GAY)))
+    old =: when(o.reference best(map(second get(of o.reference))))
+    res =: merge(with-counts(result-of(now old) refs) when(lost {'count-error' lost}))
+    say: show(scene res)
+    =>: vector(scene.name res)
+
+# `gay bench` plays a game's own bench.jsonl without a GPU, whose driver's threads would
+# make the count waver. Valgrind runs it about 25 times slower, so the clock it sees goes
+# slower too: an update of a big scene would meet the engine's time limit.
+defn game-of(scene): str(OUT '/games/' scene.name)
+defn count-of(o scene engine):
+  log =: str(OUT '/' scene.name '.bench.json')
+  cmd =: vector('timeout' '1800' 'faketime' '-f' SLOW-CLOCK 'valgrind' '--tool=cachegrind' '--cache-sim=no' '--cachegrind-out-file=/dev/null' engine 'bench' '--games' game-of(scene) '--only' scene.name '--runs' '1' '--warmup' '0' '--ticks' str(scene.ticks) '--update' '--baseline' log)
+  =>: run(cmd {"capture" true "check" false})
+
+# The instructions a run under valgrind took, or nil when it failed.
+defn instructions(r):
+  found =: re-find(/I\s+refs:\s+([\d,]+)/ str(r.err))
+  =>: when((r.ok && found) parse-long(clojure::string/replace(second(found) ',' '')))
+
+defn count-problem(r): when-not(instructions(r) str('no count, ' last-line(clojure::string/join("\n" remove(\(clojure::string/starts-with?(_ '==')) clojure::string/split-lines(str(r.err)))))))
+
+defn with-counts(res refs):
+  now old =: refs
+  =>: merge(res {'instructions' now 'reference-instructions' old 'ratio' when((now && old) to-places((now / double(old)) 10000))})
+
+defn result-of(now old):
+  cond:
+    now.error: hash-map('error' now.error)
+    nil?(old): assoc(now 'ms' to-places(now.ms 1000))
+    # The scene may need what the release doesn't have yet.
+    old.error: merge(now {'ms' to-places(now.ms 1000) 'reference-error' old.error})
+    else: merge(now {'ms' to-places(now.ms 1000) 'reference-ms' to-places(old.ms 1000) 'time-ratio' to-places((now.ms / old.ms) 1000)})
+
+defn show(scene res):
+  str(scene.name '  ' if(res.error res.error str((res.ratio || 'no') ' times the reference in instructions, ' (get(res 'time-ratio') || 'no') ' times in time, ' res.ms ' ms an update')))
+
+# What to look at: scenes that take more than the night before, that were slow for NIGHTS
+# nights, and that the steps don't reach.
+defn warnings(line scenes history):
+  nights =: filter(\((_.source == 'nightly') && (_.reference == line.reference)) history)
+  before =: take-last((NIGHTS - 1) nights)
+  value =: \(get-in(_1 ['scenes' _2 _3]))
+  slow? =: \((_ || 0) > SLOW)
+  grown =:
+    for [s scenes :let [r value(line s.name 'ratio') was value(last(before) s.name 'ratio')] :when (r && was && (r > (was * MORE)))]:
+      str(s.name ' takes ' to-places((((r / was) - 1) * 100) 10) ' % more instructions than the night before (engine ' last(before).commit ')')
+  late =:
+    for [s scenes :let [all map(\(value(_ s.name 'time-ratio')) conj(vec(before) line))] :when ((count(all) == NIGHTS) && every?(slow? all))]:
+      str(s.name ' has been slower than the reference for ' NIGHTS ' nights, now ' last(all) ' times its time')
+  lost =:
+    for [s scenes :let [size value(line s.name 'state-bytes')] :when (size && (size < get(s 'state-bytes')))]:
+      str(s.name ' has a state of only ' size ' bytes, so its steps in ' SCENES ' may no longer reach the scene')
+  =>: concat(grown late lost)
+
+defn in-millions(n): when(n quot(n 1000000))
+
+defn row(scene r):
+  cells =: vector(scene.name in-millions(r.instructions) in-millions(get(r 'reference-instructions')) r.ratio r.ms get(r 'reference-ms') get(r 'time-ratio') r.calls get(r 'state-bytes') get(r 'heap-peak-bytes') (r.error || get(r 'reference-error') || get(r 'count-error')))
+  =>: str('| ' clojure::string/join(' | ' map(\(clojure::string/replace(str(_) '|' '\|')) cells)) ' |')
+
+defn summary(line scenes warned):
+  about =: str('Engine `' line.commit '` against ' line.reference ' on ' line.machine '. Browser engine ' get-in(line ['wasm' 'gzip']) ' bytes gzipped.')
+  head =:: ['| scene | million instructions | reference | ratio | ms an update | reference | ratio | calls | state bytes | peak heap bytes | problem |', '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|']
+  =>: concat(['### Performance' '' about ''] map(\(str('- ' _)) warned) [''] head map(\(row(_ get(line.scenes _.name))) scenes))
+
+defn trimmed(r): clojure::string/trim(str(r.out))
+
+defn wasm-sizes():
+  asks:
+    there =: ask(file-exists?(WASM))
+    sizes =: when(there ask(sh(str('wc -c <' WASM '; gzip -9 -c ' WASM ' | wc -c') {"capture" true})))
+    raw gzip =: when(there mapv(parse-long clojure::string/split(trimmed(sizes) /\s+/)))
+    =>: when(there hash-map('raw' raw 'gzip' gzip))
+
+defn main(*argv):
+  o =: parse-args(argv)
+  asks:
+    when string?(o):
+      exit: if(clojure::string/starts-with?(o 'usage') 0 2) o
+    built =: ask(file-exists?(GAY))
+    when-not built:
+      exit: 1 str(PREFIX GAY ' is missing; run `just build` (cargo build --release -p gay-engine)')
+    text =: ask(read-file(SCENES))
+    only =: when(o.only set(clojure::string/split(o.only /,/)))
+    scenes =: filterv(\(nil?(only) || contains?(only _.name)) yaml/load(text))
+    ask: make-dir(OUT)
+    facts =: ask-all(vector(sh('git rev-parse HEAD' {"capture" true}) sh(str('git -C ' o.examples ' rev-parse HEAD') {"capture" true}) sh('date -u +%Y-%m-%dT%H:%M:%SZ' {"capture" true}) sh(CPU {"capture" true})))
+    commit examples at cpu =: mapv(trimmed facts)
+    ref =: when(o.reference ask(run(vector(o.reference '--version') {"capture" true})))
+    wasm =: wasm-sizes()
+    measured =: map-asks(scenes \(measure(o _)))
+    results =: into({} measured)
+    line =: hash-map('at' at 'source' o.source 'commit' commit 'examples' examples 'machine' cpu 'reference' if(ref first(clojure::string/split(trimmed(ref) /\s[(]/)) 'nothing') 'wasm' wasm 'scenes' results)
+    kept =: when(o.history ask(file-exists?(o.history)))
+    old =: if(kept ask(read-file(o.history)) '')
+    history =: mapv(json/load remove(clojure::string/blank? clojure::string/split-lines(old)))
+    warned =: warnings(line scenes history)
+    ask: write-file(str(OUT '/line.json') str(json/dump(line) "\n"))
+    ask: write-file(str(OUT '/summary.md') str(clojure::string/join("\n" summary(line scenes warned)) "\n"))
+    when seq(warned):
+      say: clojure::string/join("\n" map(\(str('::warning::' _)) warned))
+    when some(\(_.error) vals(results)):
+      exit: 1 str(PREFIX 'the engine could not play every scene')
