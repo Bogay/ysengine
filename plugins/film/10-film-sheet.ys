@@ -1,0 +1,124 @@
+# ---- film: the sheet of shots, and where a moment of the film falls (docs/plugins/film.md) ----
+#
+# A film's sheet is data/<name>.yaml. film-plan lays its shots one after
+# another; the rest of the plugin asks it which shot a moment is in and
+# which update of the run that shows.
+
+film-impl-shot-keys =: set(["name" "for" "run" "tracks" "follow" "look" "hud" "text" "sounds" "own"])
+film-impl-sheet-keys =: set(["game" "run" "shots" "sounds" "looks"])
+
+# What is wrong with a sheet, as a list of lines ([] when nothing is).
+defn film-check(sheet):
+  if not(map?(sheet)):
+    then: vector("no such file in data/, or it is not a map")
+    else:
+      shots =: get(sheet "shots")
+      =>: vec(concat(
+        if(string?(get(sheet "game")) [] ["game names the folder of the game to film"])
+        if(string?(get(sheet "run")) [] ["run names a recording (gay run <game> --record FILE)"])
+        if((sequential?(shots) && seq(shots)) [] ["shots needs at least one shot"])
+        map(\(str("unknown key " _)) remove(film-impl-sheet-keys keys(sheet)))
+        apply(concat map-indexed(partial(film-impl-check-shot get(sheet "looks" {})) if(sequential?(shots) shots [])))))
+
+defn film-impl-check-shot(looks i shot):
+  if not(map?(shot)):
+    then: vector(str("shot " (i + 1) " is not a map"))
+    else:
+      who =: str("shot " (get(shot "name") || (i + 1)) " - ")
+      length =: get(shot "for")
+      paths =: set(map(\(get(_ "path")) get(shot "tracks" [])))
+      follow =: get(shot "follow")
+      named =: get(shot "look" {})
+      look =: if(string?(named) get(looks named) named)
+      problems =: concat(
+        map(\(str("unknown key " _)) remove(film-impl-shot-keys keys(shot)))
+        if((number?(length) && (length > 0)) [] ["for needs a length in seconds"])
+        if((nil?(follow) || sequential?(get(follow "path"))) [] ["follow needs a path, such as [hero, pos]"])
+        if(map?(look) [] [str("no look named " named " in looks")])
+        if(((get(look "sky") || get(look "fog")) && not(contains?(paths "eye"))) ["the sky and fog of look need an eye track"] []))
+      =>: map(\(str(who _)) problems)
+
+# The sheet's shots laid one after another: {"shots" [...] "length" secs},
+# each shot with "at" (its start in the film) and "start" and "speed" (its
+# stretch of the run). A shot that doesn't say goes on from the one before.
+defn film-plan(sheet):
+  looks =: get(sheet "looks" {})
+  shots =: map(\(if(string?(get(_ "look")) assoc(_ "look" get(looks get(_ "look"))) _)) get(sheet "shots"))
+  r =: reduce(film-impl-place vector([] 0 0) shots)
+  =>: hash-map("shots" r.0 "length" r.1)
+
+defn film-impl-place(acc shot):
+  shots at moment =: acc
+  run =: get(shot "run" {})
+  placed =: assoc(shot "at" at "start" get(run "from" moment) "speed" get(run "speed" 1))
+  length =: get(shot "for")
+  =>: vector(conj(shots placed) (at + length) film-moment(placed length))
+
+# The moment of the run, in seconds, that a placed shot shows u seconds in:
+# its clock track, or its start and speed.
+defn film-moment(shot u):
+  clock =: film-impl-track(shot "clock" u)
+  =>: if(clock clock (get(shot "start") + (get(shot "speed") * u)))
+
+# The value of one of a shot's tracks u seconds in, or nil without it.
+defn film-impl-track(shot path u):
+  tracks =: filterv(\(get(_ "path") == path) get(shot "tracks" []))
+  =>: if(empty?(tracks) nil get(tl-sample(hash-map("length" get(shot "for") "tracks" tracks) u) path))
+
+# The index of the shot at film time t (the last one from the end on).
+defn film-impl-index(plan t):
+  max: 0 (count(filter(\(get(_ "at") <= (t + 0.000001)) get(plan "shots"))) - 1)
+
+# What film time t shows: {"index" i "shot" shot "u" secs into it "tick" the
+# update of the run "between" how far from the one before to it}.
+defn film-spot(plan t rate ticks):
+  i =: film-impl-index(plan t)
+  shot =: nth(get(plan "shots") i)
+  u =: clamp((t - get(shot "at")) 0 get(shot "for"))
+  at =: clamp((film-moment(shot u) * rate) 0 ticks)
+  # A moment that only rounding puts past an update is that update's.
+  tick =: int(clojure::math/ceil((at - 0.0001)))
+  =>: hash-map("index" i "shot" shot "u" u "tick" tick "between" clamp(((at - tick) + 1.0) 0 1))
+
+# The last update of the run that the film shows, by asking every frame.
+defn film-impl-need(plan rate ticks):
+  frames =: int(clojure::math/ceil((get(plan "length") * 60)))
+  =>: reduce(max 0 map(\(get(film-spot(plan (_ / 60.0) rate ticks) "tick")) range(0 (frames + 1))))
+
+# The updates whose states the film keeps, in order: one every 2 seconds of
+# the run and the one before each shot, so a cut has little to play.
+defn film-impl-marks(plan rate ticks need):
+  starts =: map(\(max(0 (get(film-spot(plan get(_ "at") rate ticks) "tick") - 1))) get(plan "shots"))
+  =>: vec(sort(distinct(concat([0] range(0 need (rate * 2)) starts))))
+
+# The parts of the game's state that shots follow, as host-watch takes them.
+defn film-impl-paths(plan):
+  into(hash-map() mapcat(film-impl-shot-paths get(plan "shots")))
+
+defn film-impl-shot-paths(shot):
+  path =: get-in(shot ["follow" "path"])
+  cond:
+    empty?(path): vector()
+    sequential?(first(path)): mapv(\(vector(pr-str(_) _)) path)
+    else: vector(vector(pr-str(path) path))
+
+# Where the thing a shot follows is, times the shot's axes; nil when it
+# follows nothing. seen has its place after each update of the run.
+defn film-impl-place-of(shot seen tick between):
+  paths =: film-impl-shot-paths(shot)
+  if empty?(paths):
+    then: nil
+    else:
+      at =: \(film-impl-seen(paths seen _))
+      a =: at((tick - 1))
+      b =: at(tick)
+      axes =: get-in(shot ["follow" "axes"] [1 1 1])
+      =>: mapv(fn([p q k] (k * lerp(p q between))) a b axes)
+
+defn film-impl-seen(paths seen tick):
+  parts =:
+    map _ paths:
+      fn([name _]):
+        vs =: get(seen name)
+        nth: vs clamp((tick - 1) 0 (count(vs) - 1)) 0
+  if (some(nil? parts) || empty?(parts)): vector() vec(flatten(parts))
