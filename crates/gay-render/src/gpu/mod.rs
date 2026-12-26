@@ -745,7 +745,8 @@ const DEPTH_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth24Plus;
 /// `MAX_POINT_LIGHTS` lights of three vec4s each, the size and time, then the
 /// sun's shadow maps: a matrix and a vec4 for each of `MAX_CASCADES`, and two
 /// vec4s, then the sky: the inverse view-projection and four vec4s, then two
-/// vec4s for the depth shaders read (1088 bytes).
+/// vec4s for the depth shaders read (3776 bytes). The lights' tiles
+/// (`lamps::Lit::tiles`, 1024 bytes of bits) come after them.
 pub const U3_FLOATS: usize = 16 + 7 * 4 + crate::mesh::MAX_POINT_LIGHTS * crate::lamps::LIGHT_FLOATS + 4 + U3_SHADOW + U3_SKY + U3_DEPTH;
 const U3_DEPTH: usize = 8;
 const U3_SHADOW: usize = crate::mesh::MAX_CASCADES * (16 + 4) + 8;

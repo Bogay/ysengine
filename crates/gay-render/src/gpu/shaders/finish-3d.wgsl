@@ -57,6 +57,52 @@ fn ys_ambient_at(n: vec3<f32>) -> vec3<f32> {
     return u.ambient.rgb;
 }
 
+// The light of the lamp `p` on a surface at `world` facing `n`:
+// (1 - d / range)^2, times how much the surface faces it, and a spot's from
+// its cone's edge (0) to where it is full (1).
+fn ys_lamp(p: PointLight, world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let to = p.pos_range.xyz - world;
+    let d = length(to);
+    let fall = max(1.0 - d / p.pos_range.w, 0.0);
+    let way = to / max(d, 1e-6);
+    let beam = clamp((dot(-way, p.cone.xyz) - p.cone.w) * p.color.w, 0.0, 1.0);
+    return p.color.rgb * (fall * fall * max(dot(n, way), 0.0)) * (beam * beam * (3.0 - 2.0 * beam));
+}
+
+// Lamp `k` of all of them.
+fn ys_point(k: u32) -> PointLight {
+    if (k < 8u) { return u.points[k]; }
+    return u.more_points[k - 8u];
+}
+
+// `start` and the light of the lamps: of eight or fewer, all; of more, those
+// that reach the tile of the picture `world` is in. Picking them costs more
+// than working out a few that light nothing. The first eight are an array of
+// their own: with one long array, a scene of eight lamps drew a quarter slower
+// on Mesa.
+fn ys_lamps(start: vec3<f32>, world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    var lit = start;
+    let count = u32(u.eye.w);
+    if (count <= 8u) {
+        for (var k = 0u; k < count; k = k + 1u) { lit = lit + ys_lamp(u.points[k], world, n); }
+        return lit;
+    }
+    let c = u.view_proj * vec4<f32>(world, 1.0);
+    let at = vec2<u32>(clamp((c.xy / c.w * vec2<f32>(0.5, -0.5) + 0.5) * vec2<f32>(16.0, 8.0), vec2<f32>(0.0), vec2<f32>(15.0, 7.0)));
+    let tile = at.y * 16u + at.x;
+    let pair = u.lamp_tiles[tile / 2u];
+    let words = select(pair.xy, pair.zw, tile % 2u == 1u);
+    // The lowest bit's place is its exponent as a float (WebGL2 has no
+    // firstTrailingBit).
+    for (var bits = words.x; bits != 0u; bits = bits & (bits - 1u)) {
+        lit = lit + ys_lamp(ys_point((bitcast<u32>(f32(bits & (~bits + 1u))) >> 23u) - 127u), world, n);
+    }
+    for (var bits = words.y; bits != 0u; bits = bits & (bits - 1u)) {
+        lit = lit + ys_lamp(ys_point((bitcast<u32>(f32(bits & (~bits + 1u))) >> 23u) - 95u), world, n);
+    }
+    return lit;
+}
+
 // Light, cut out and fog the surface colour `c` (vertex colour times tint
 // times texture, or what a shader made of them).
 fn ys_finish3(i: VOut, c: vec4<f32>) -> vec4<f32> {
@@ -75,18 +121,7 @@ fn ys_finish3(i: VOut, c: vec4<f32>) -> vec4<f32> {
         let face = s.x * 0.55 + s.z * 0.38 + s.y * select(0.3, 0.88, n.y > 0.0);
         lit = vec3<f32>(face * clamp(0.75 + 0.15 * i.world.y, 0.5, 1.0));
     }
-    // Point lights: (1 - d / range)^2, times how much the surface faces it,
-    // and a spot's from its cone's edge (0) to where it is full (1).
-    let count = u32(u.eye.w);
-    for (var k = 0u; k < count; k = k + 1u) {
-        let p = u.points[k];
-        let to = p.pos_range.xyz - i.world;
-        let d = length(to);
-        let fall = max(1.0 - d / p.pos_range.w, 0.0);
-        let way = to / max(d, 1e-6);
-        let beam = clamp((dot(-way, p.cone.xyz) - p.cone.w) * p.color.w, 0.0, 1.0);
-        lit = lit + p.color.rgb * (fall * fall * max(dot(n, way), 0.0)) * (beam * beam * (3.0 - 2.0 * beam));
-    }
+    if (u.eye.w > 0.5) { lit = ys_lamps(lit, i.world, n); }
     // `unlit` carries the draw's flags: 1 unlit, plus 2 for `fog: false`.
     let no_fog = i.unlit > 1.5;
     let light = mix(lit, vec3<f32>(1.0), select(i.unlit, i.unlit - 2.0, no_fog));

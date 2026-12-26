@@ -470,7 +470,7 @@ impl Default for Light {
     }
 }
 
-pub use crate::lamps::{MAX_POINT_LIGHTS, PointLight, nearest_points};
+pub use crate::lamps::{MAX_POINT_LIGHTS, PointLight};
 
 // ---------------------------------------------------------------- built-in shapes
 
