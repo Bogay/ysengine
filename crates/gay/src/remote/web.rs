@@ -6,19 +6,25 @@
 //! `ws://` one). The page runs on WebGL2 there: WebGPU needs https.
 
 use anyhow::{Context, Result};
+use std::collections::BTreeMap;
 use std::io::Write;
 use std::net::TcpStream;
 use std::path::{Component, Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 /// The page's side of the link. A bundle doesn't ship it (play.js says so on
 /// `?remote=`), so only this page, made for debugging, links.
 const REMOTE_JS: &str = include_str!("../../../../web/remote.js");
 
-/// The game's web export, made the first time a browser asks for it.
+/// The export's files by their path in it.
+type Files = BTreeMap<PathBuf, Vec<u8>>;
+
+/// The game's web export, made the first time a browser asks for it. It is
+/// kept in memory: a folder would stay in the temp folder (30 MB) whenever
+/// the program ends by Ctrl-C, which runs no destructor.
 pub(super) struct Web {
     game: PathBuf,
-    built: Mutex<Option<PathBuf>>,
+    built: Mutex<Option<Arc<Files>>>,
 }
 
 impl Web {
@@ -26,29 +32,30 @@ impl Web {
         Web { game, built: Mutex::new(None) }
     }
 
-    #[cfg(test)]
-    pub(super) fn made(folder: PathBuf) -> Web {
-        Web { game: PathBuf::new(), built: Mutex::new(Some(folder)) }
+    /// The export's files (`gay bundle --web` into a temporary folder, gone
+    /// once they are read), made once.
+    fn files(&self) -> Result<Arc<Files>> {
+        self.files_from(|out| {
+            let args = [self.game.to_string_lossy().into_owned(), "--web".into(), "--out".into(), out.to_string_lossy().into_owned()];
+            // Nothing goes to stdout: `gay mcp --listen` speaks to its agent there.
+            crate::bundle::make(args.into_iter(), &crate::licenses::Notices)?;
+            Ok(std::fs::write(out.join("remote.js"), REMOTE_JS)?)
+        })
     }
 
-    /// The export's folder (`gay bundle --web` into a temporary folder),
-    /// made once.
-    fn folder(&self) -> Result<PathBuf> {
+    /// The same, with `make` writing the export into the folder it is given.
+    pub(super) fn files_from(&self, make: impl FnOnce(&Path) -> Result<()>) -> Result<Arc<Files>> {
         let mut built = self.built.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(dir) = &*built {
-            return Ok(dir.clone());
+        if let Some(files) = &*built {
+            return Ok(files.clone());
         }
         let out = std::env::temp_dir().join(format!("gay-remote-web-{}-{}", std::process::id(), super::wire::token()));
-        let args = [self.game.to_string_lossy().into_owned(), "--web".into(), "--out".into(), out.to_string_lossy().into_owned()];
-        // Nothing goes to stdout: `gay mcp --listen` speaks to its agent there.
-        let made = crate::bundle::make(args.into_iter(), &crate::licenses::Notices).and_then(|_| Ok(std::fs::write(out.join("remote.js"), REMOTE_JS)?));
+        let mut files = Files::new();
+        let made = make(&out).and_then(|()| Ok(read_all(&out, Path::new(""), &mut files)?));
+        let _ = std::fs::remove_dir_all(&out);
         // A failure is tried again on the next request (the packages may be built by then).
-        if let Err(e) = made {
-            let _ = std::fs::remove_dir_all(&out);
-            return Err(e).context("the web export failed");
-        }
-        *built = Some(out.clone());
-        Ok(out)
+        made.context("the web export failed")?;
+        Ok(built.insert(Arc::new(files)).clone())
     }
 
     /// Answer one GET (`target` is the request's path and query): `/TOKEN/`
@@ -75,26 +82,32 @@ impl Web {
         if rel.components().any(|c| !matches!(c, Component::Normal(_))) {
             return send(stream, "404 Not Found", "text/plain", b"not found");
         }
-        let folder = match self.folder() {
+        let files = match self.files() {
             Ok(f) => f,
             Err(e) => return send(stream, "500 Internal Server Error", "text/plain", format!("{e:#}").as_bytes()),
         };
-        match std::fs::read(folder.join(rel)) {
-            Ok(body) if gzip && body.len() >= PACK && packs(rel) => {
-                send_as(stream, "200 OK", kind(rel), &format!("Content-Encoding: gzip\r\nX-Unpacked-Length: {}\r\n{KEEP}", body.len()), &gay_formats::load_archive::gzip_small(&body))
+        match files.get(rel) {
+            Some(body) if gzip && body.len() >= PACK && packs(rel) => {
+                send_as(stream, "200 OK", kind(rel), &format!("Content-Encoding: gzip\r\nX-Unpacked-Length: {}\r\n{KEEP}", body.len()), &gay_formats::load_archive::gzip_small(body))
             }
-            Ok(body) => send_as(stream, "200 OK", kind(rel), if kind(rel).starts_with("text/html") { FRESH } else { KEEP }, &body),
-            Err(_) => send(stream, "404 Not Found", "text/plain", b"not found"),
+            Some(body) => send_as(stream, "200 OK", kind(rel), if kind(rel).starts_with("text/html") { FRESH } else { KEEP }, body),
+            None => send(stream, "404 Not Found", "text/plain", b"not found"),
         }
     }
 }
 
-impl Drop for Web {
-    fn drop(&mut self) {
-        if let Some(dir) = &*self.built.lock().unwrap_or_else(|e| e.into_inner()) {
-            let _ = std::fs::remove_dir_all(dir);
+/// Read every file under `root`/`at` into `files`.
+fn read_all(root: &Path, at: &Path, files: &mut Files) -> std::io::Result<()> {
+    for e in std::fs::read_dir(root.join(at))? {
+        let rel = at.join(e?.file_name());
+        let path = root.join(&rel);
+        if path.is_dir() {
+            read_all(root, &rel, files)?;
+        } else {
+            files.insert(rel, std::fs::read(path)?);
         }
     }
+    Ok(())
 }
 
 /// A file's Content-Type, by its extension.
