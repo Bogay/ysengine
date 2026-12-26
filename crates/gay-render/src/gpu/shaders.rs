@@ -348,7 +348,7 @@ pub(super) fn compile_shader(name: &str, info: &serde_json::Value) -> Result<Sha
         // Broken for both: the mesh message for a shader that reads what
         // only a mesh has (its 2D message is about that), else the 2D one.
         (Err(e), Err(e3)) => {
-            let for_meshes = vbody.is_some() || reads_sun(body) || ["in.world", "in.normal"].iter().any(|k| body.contains(k));
+            let for_meshes = vbody.is_some() || reads_sun(body) || ["in.world", "in.normal", "ys_sky_at("].iter().any(|k| body.contains(k));
             Err(format!("shader {name}:\n{}", if for_meshes { e3 } else { e }))
         }
         (wgsl, wgsl3d) => {

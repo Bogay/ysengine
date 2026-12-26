@@ -70,3 +70,12 @@ fn ys_sky(d: vec3<f32>, level: f32) -> vec3<f32> {
     }
     return mix(u.sky_horizon.rgb, u.sky_bottom.rgb, sqrt(-d.y));
 }
+
+// A shader's `sky(dir blur)`: the sky's colour seen along `dir` (any
+// length); an image's at `blur` 0 is sharp and at 1 as smooth as `ambient:
+// sky` has it. Without a sky, the plain ambient light.
+fn ys_sky_at(dir: vec3<f32>, blur: f32) -> vec3<f32> {
+    if (u.sky_top.w < 0.5) { return u.ambient.rgb; }
+    let d = dir / max(length(dir), 1e-6);
+    return ys_sky(d, clamp(blur, 0.0, 1.0) * max(u.sky_info.y - 5.0, 0.0));
+}
