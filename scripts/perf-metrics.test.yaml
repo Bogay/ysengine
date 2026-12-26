@@ -1,0 +1,80 @@
+- name: no examples
+  args: []
+  answers: []
+  exit: 2
+- name: an unknown argument
+  args: [--examples, ex, --bogus, x]
+  answers: []
+  exit: 2
+- name: rounds that are no number
+  args: [--examples, ex, --rounds, soon]
+  answers: []
+  exit: 2
+- name: a scene that grew, was slow for three nights and is no longer reached
+  args: [--examples, ex, --reference, old/gay, --history, h.jsonl, --rounds, 2, --source, nightly]
+  answers:
+  - answer: true
+  - answer: |
+      - {name: fight, game: marsh, steps: ["1 b", "9"], ticks: 3, last: 2, state-bytes: 1000}
+  - answer: null
+  - answer:
+    - {ok: true, status: 0, out: "abc\n"}
+    - {ok: true, status: 0, out: "def\n"}
+    - {ok: true, status: 0, out: "2026-12-26T20:30:00Z\n"}
+    - {ok: true, status: 0, out: "A CPU\n"}
+  - answer: {ok: true, status: 0, out: "gay-engine 0.7.0 (1234567) (scene/prefab format 2)\n"}
+  - answer: true
+  - answer: {ok: true, status: 0, out: "2000\n900\n"}
+  - ask: {run: {argv: [target/release/gay, script, ex/tools/make_input.ys, out/perf-metrics/fight.jsonl, 1 b, "9"]}}
+    answer: {ok: true, status: 0}
+  - answer: null
+  - answer: null
+  - answer: {ok: true, status: 0}
+  - answer: null
+  - answer: {ok: true, status: 0}
+  - answer: '{"frames":{"ticks":[{"tick-ms":90},{"tick-ms":4},{"tick-ms":9}]},"functions":[{"calls":5},{"calls":6}],"memory":{"state-bytes":10,"heap-peak-bytes":50}}'
+  - answer: {ok: true, status: 0}
+  - answer: '{"frames":{"ticks":[{"tick-ms":80},{"tick-ms":2},{"tick-ms":3}]},"functions":[{"calls":5}],"memory":{"state-bytes":10,"heap-peak-bytes":50}}'
+  - answer: {ok: true, status: 0}
+  - answer: '{"frames":{"ticks":[{"tick-ms":80},{"tick-ms":2},{"tick-ms":3}]},"functions":[{"calls":5}],"memory":{"state-bytes":10,"heap-peak-bytes":50}}'
+  - answer: {ok: true, status: 0}
+  - answer: '{"frames":{"ticks":[{"tick-ms":80},{"tick-ms":8},{"tick-ms":4}]},"functions":[{"calls":5},{"calls":6}],"memory":{"state-bytes":10,"heap-peak-bytes":50}}'
+  - answer:
+    - {ok: true, status: 0, err: "==7== I   refs:      1,100,000,000\n"}
+    - {ok: true, status: 0, err: "==8== I   refs:      1,000,000,000\n"}
+  - answer: true
+  - answer: |
+      {"source":"nightly","commit":"n1","reference":"gay-engine 0.7.0","scenes":{"fight":{"ratio":1.0,"time-ratio":1.3}}}
+      {"source":"by-hand","commit":"n2","reference":"gay-engine 0.7.0","scenes":{"fight":{"ratio":1.1,"time-ratio":1.0}}}
+      {"source":"nightly","commit":"n3","reference":"gay-engine 0.7.0","scenes":{"fight":{"ratio":1.0,"time-ratio":1.4}}}
+  - answer: null
+  - answer: null
+  out: |
+    fight  1.1 times the reference in instructions, 1.6 times in time, 4.0 ms an update
+    ::warning::fight takes 10.0 % more instructions than the night before (engine n3)
+    ::warning::fight has been slower than the reference for 3 nights, now 1.6 times its time
+    ::warning::fight has a state of only 10 bytes, so its steps in perf/scenes.yaml may no longer reach the scene
+- name: an engine that can't play the scene
+  args: [--examples, ex, --rounds, 1]
+  answers:
+  - answer: true
+  - answer: |
+      - {name: fight, game: marsh, steps: ["9"], ticks: 3, last: 2, state-bytes: 1000}
+  - answer: null
+  - answer:
+    - {ok: true, status: 0, out: "abc\n"}
+    - {ok: true, status: 0, out: "def\n"}
+    - {ok: true, status: 0, out: "2026-12-26T20:30:00Z\n"}
+    - {ok: true, status: 0, out: ""}
+  - answer: false
+  - answer: {ok: true, status: 0}
+  - answer: null
+  - answer: null
+  - answer: {ok: true, status: 0}
+  - answer: null
+  - answer: {ok: false, status: 1, err: "Error: main.ys does not load\n"}
+  - answer:
+    - {ok: false, status: 1, err: "Error: no\n"}
+  - answer: null
+  - answer: null
+  exit: 1

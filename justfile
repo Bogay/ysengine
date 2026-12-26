@@ -103,6 +103,10 @@ games-fuzz *args: (build)
 pictures *args: (build)
     NODE_PATH=$(npm root -g) node web/pictures.mjs {{args}}
 
+# What this engine costs in the scenes of perf/scenes.yaml, needs valgrind and faketime: just perf-metrics --examples ../gay-engine-examples [--reference DIR/gay]
+perf-metrics *args: (build)
+    target/release/gay script scripts/perf-metrics.ys {{args}}
+
 # About an hour: games and the relay keep running and their memory stays flat
 soak *args:
     scripts/soak.py {{args}}

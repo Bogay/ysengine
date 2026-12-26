@@ -796,6 +796,41 @@ floor's own noise shows in them. (On libys, before 0.3.0, the floor was about 3 
 `perf/baseline.json` held its numbers.)
 A change to the runtime itself (crates/gay-ys) is what moves these numbers.
 
+## Numbers every night
+
+The Performance workflow (`.github/workflows/perf.yml`) measures every night what heavy moments of
+three [example games](https://github.com/Bogay/gay-engine-examples) cost: Eaveline's castle town, a
+battle of 400 units in Saltmarch and the big works in Rulewright. `perf/scenes.yaml` lists them, each
+with the input that leads there. To run it on your machine, with `valgrind` and `faketime` installed:
+
+```bash
+just perf-metrics --examples ../gay-engine-examples --reference ../gay-engine-0.7.0/gay
+```
+
+It takes about 15 minutes. Each scene plays on this engine and on the `--reference` one, which is the
+last release's in the nightly run, so a new release starts the ratios at 1 again:
+
+| Number | Meaning |
+|---|---|
+| `instructions`, `reference-instructions`, `ratio` | The machine instructions of the whole run, the game's load too, counted by valgrind on both engines. Two runs differ by about a millionth, whatever the machine's speed. A `ratio` of 1.1 is 10 % more than the reference. |
+| `ms`, `reference-ms`, `time-ratio` | The mean time of an update over the scene's last updates, each with its quickest of 3 runs. The same engine twice differs by up to 25 % on a cloud machine, so only several nights in a row say something. |
+| `calls` | The calls of YS functions in the whole run, the same on every machine. |
+| `state-bytes`, `heap-peak-bytes` | The size of the state at the end, and the most memory the run took. |
+| `wasm` | The browser engine's size in bytes, `raw` and as `gzip -9`. |
+
+An instruction count sees no cache misses and no waiting, so the times are there to catch what it
+misses. The summary page warns when a scene takes 3 % more instructions than the night before, when
+it was 25 % slower than the reference for three nights, and when its state is so small that the input no longer
+leads to the scene. None of these fails the run.
+
+Each night adds one line of JSON to `nightly.jsonl` on the `metrics` branch, which shares no history
+with `main`:
+
+```bash
+git fetch origin metrics
+git show FETCH_HEAD:nightly.jsonl | jq -c '[.at, .commit[:8], (.scenes | map_values(.ratio))]'
+```
+
 ## Memory over a long run (soak test)
 
 ```bash
