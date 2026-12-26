@@ -11,8 +11,11 @@
 //! - `index/<owner>/<name>.json`: the package's versions ([`package::RegIndex`]);
 //! - `files/<owner>/<name>/<version>.gay`: each version's `.gay` (an index entry's
 //!   `file`, from the registry's top, or a full URL);
+//! - `index.json`: every package with its newest version ([`package::Listed`]),
+//!   which `pkg publish` to a folder keeps;
 //! - `search?q=`: `{"packages" [{"name" "version" "description"}]}` (a
-//!   folder is searched by reading its index files);
+//!   static host has none and is searched by its `index.json`, a folder by
+//!   its index files);
 //! - `PUT packages/<owner>/<name>`: publish a signed `.gay`, with `Authorization: Bearer
 //!   <token>` and the version and tree hash in `x-gay-version` and
 //!   `x-gay-hash`; answers `{"ok" true ..}` or `{"error" ..}`.
@@ -171,47 +174,86 @@ fn encode(s: &str) -> String {
 }
 
 /// `pkg search`: packages whose name or description has `q`, each with its
-/// newest version.
+/// newest version. A registry without a search of its own (a static host)
+/// is searched by its `index.json`.
 pub fn search(reg: &Reg, q: &str) -> Result<Vec<(String, String, String)>> {
-    match reg {
+    let list = match reg {
         Reg::Http(base) => {
             let url = format!("{base}/search?q={}", encode(q));
             let (status, body) = get(&url)?;
-            if status != 200 {
-                bail!("{url}: {status} {}", why(&body));
+            if status == 200 {
+                let Json(v) = load::<Json>(&body).map_err(|e| anyhow!("{url}: {e}"))?;
+                let text = |p: &Value, k: &str| p.get(k).and_then(Value::as_str).unwrap_or("").to_string();
+                return Ok(v.get("packages").and_then(Value::as_array).into_iter().flatten().map(|p| (text(p, "name"), text(p, "version"), text(p, "description"))).collect());
             }
-            let Json(v) = load::<Json>(&body).map_err(|e| anyhow!("{url}: {e}"))?;
-            let text = |p: &Value, k: &str| p.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-            Ok(v.get("packages").and_then(Value::as_array).into_iter().flatten().map(|p| (text(p, "name"), text(p, "version"), text(p, "description"))).collect())
+            let at = format!("{base}/{LIST}");
+            match get(&at)? {
+                (200, list) if status == 404 => {
+                    let Json(v) = load::<Json>(&list).map_err(|e| anyhow!("{at}: {e}"))?;
+                    package::reg_list_from(&v).map_err(|e| anyhow!("{at}: {e}"))?
+                }
+                _ => bail!("{url}: {status} {}", why(&body)),
+            }
         }
-        Reg::Folder(dir) => {
-            let q = q.to_lowercase();
-            let mut out = Vec::new();
-            // index/<owner>/<name>.json
-            let mut ids: Vec<String> = Vec::new();
-            for owner in fs::read_dir(dir.join("index")).into_iter().flatten().flatten() {
-                let o = owner.file_name().to_string_lossy().into_owned();
-                for f in fs::read_dir(owner.path()).into_iter().flatten().flatten() {
-                    if let Some(n) = f.file_name().to_str().and_then(|n| n.strip_suffix(".json")) {
-                        ids.push(format!("{o}/{n}"));
-                    }
-                }
+        Reg::Folder(dir) => listed(dir)?,
+    };
+    let q = q.to_lowercase();
+    Ok(list.into_iter().filter(|p| p.name.to_lowercase().contains(&q) || p.description.to_lowercase().contains(&q)).map(|p| (p.name, p.version.to_string(), p.description)).collect())
+}
+
+/// The list of a registry's packages, from its top.
+const LIST: &str = "index.json";
+
+/// The packages of a folder registry, from its `index/<owner>/<name>.json`
+/// files, by id.
+fn listed(dir: &Path) -> Result<Vec<package::Listed>> {
+    let mut ids: Vec<String> = Vec::new();
+    for owner in fs::read_dir(dir.join("index")).into_iter().flatten().flatten() {
+        let o = owner.file_name().to_string_lossy().into_owned();
+        for f in fs::read_dir(owner.path()).into_iter().flatten().flatten() {
+            if let Some(n) = f.file_name().to_str().and_then(|n| n.strip_suffix(".json")) {
+                ids.push(format!("{o}/{n}"));
             }
-            ids.sort();
-            for id in ids {
-                let Ok(i) = index(reg, &id) else { continue };
-                let desc = i.description.clone().unwrap_or_default();
-                if !i.name.to_lowercase().contains(&q) && !desc.to_lowercase().contains(&q) {
-                    continue;
-                }
-                let newest = i.versions.iter().filter(|v| !v.yanked).map(|v| &v.version).max();
-                if let Some(v) = newest {
-                    out.push((i.name.clone(), v.to_string(), desc));
-                }
-            }
-            Ok(out)
         }
     }
+    ids.sort();
+    let reg = Reg::Folder(dir.to_path_buf());
+    let all = ids.iter().map(|id| Ok(index(&reg, id)?.listed())).collect::<Result<Vec<_>>>()?;
+    Ok(all.into_iter().flatten().collect())
+}
+
+/// `pkg index`: write a folder registry's `index.json` from its index files.
+/// `publish` and `yank` do it too; this is for after a merge of two
+/// branches that both published. How many packages it lists.
+pub fn write_list(dir: &Path) -> Result<usize> {
+    let list = listed(dir)?;
+    let p = dir.join(LIST);
+    fs::write(&p, serde_json::to_string_pretty(&package::reg_list_json(&list))? + "\n").with_context(|| format!("writing {}", p.display()))?;
+    Ok(list.len())
+}
+
+/// `gay pkg index <folder>`.
+pub fn index_cmd(args: &[String]) -> Result<()> {
+    let [dir] = args else { bail!("pkg index: give the registry's folder") };
+    let Reg::Folder(dir) = Reg::parse(dir)? else { bail!("{dir}: only a folder registry's {LIST} is written here") };
+    if !dir.join("index").is_dir() {
+        bail!("{}: not a registry (no index/ folder)", dir.display());
+    }
+    println!("{}: {} packages", dir.join(LIST).display(), write_list(&dir)?);
+    Ok(())
+}
+
+/// `gay pkg search <words>` in `reg`, printed.
+pub fn search_cmd(words: &[String], reg: &Reg) -> Result<()> {
+    let found = search(reg, &words.join(" "))?;
+    if found.is_empty() {
+        println!("nothing found in {}", reg.text());
+    }
+    let w = found.iter().map(|(n, v, _)| n.len() + v.len() + 1).max().unwrap_or(0);
+    for (n, v, d) in found {
+        println!("{:w$}  {d}", format!("{n} {v}"));
+    }
+    Ok(())
 }
 
 /// A packed `.gay` ready to publish.
@@ -224,6 +266,7 @@ pub struct Packed {
     pub requires: Vec<(String, Option<String>)>,
     pub engine: Option<String>,
     pub description: Option<String>,
+    pub opens: Vec<String>,
 }
 
 /// The token to publish with: `GAY_REGISTRY_TOKEN`, else the one `pkg
@@ -343,11 +386,15 @@ pub fn publish(reg: &Reg, p: &Packed, token: Option<&str>) -> Result<String> {
             if let Some(e) = &p.engine {
                 entry["engine"] = json!(e);
             }
+            if !p.opens.is_empty() {
+                entry["opens"] = json!(p.opens);
+            }
             v["versions"].as_array_mut().ok_or_else(|| anyhow!("{}: no versions list", ip.display()))?.push(entry);
             let out = dir.join(&file);
             fs::create_dir_all(out.parent().unwrap_or(dir)).with_context(|| format!("making {}", out.display()))?;
             fs::write(&out, &p.bytes).with_context(|| format!("writing {}", out.display()))?;
             fs::write(&ip, serde_json::to_string_pretty(&v)? + "\n").with_context(|| format!("writing {}", ip.display()))?;
+            write_list(dir)?;
             Ok(format!("published {} {} to {}", p.name, p.version, dir.display()))
         }
     }
@@ -383,6 +430,7 @@ pub fn yank(reg: &Reg, id: &str, version: &str, yanked: bool, signed: Option<(St
             let entry = v["versions"].as_array_mut().and_then(|vs| vs.iter_mut().find(|e| e["version"] == version)).ok_or_else(|| anyhow!("{id} has no version {version} in {}", dir.display()))?;
             entry["yanked"] = json!(yanked);
             fs::write(&ip, serde_json::to_string_pretty(&v)? + "\n").with_context(|| format!("writing {}", ip.display()))?;
+            write_list(dir)?;
             Ok(format!("{what} {id} {version} in {}", dir.display()))
         }
     }

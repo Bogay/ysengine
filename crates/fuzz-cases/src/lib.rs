@@ -1317,6 +1317,11 @@ fn package_lock(data: &[u8]) -> Result<(), Finding> {
 /// newest that does, and is never yanked; every range reads back as written.
 fn registry(data: &[u8]) -> Result<(), Finding> {
     let Ok(load::Json(v)) = load::<load::Json>(data) else { return Ok(()) };
+    if let Ok(list) = package::reg_list_from(&v)
+        && package::reg_list_from(&package::reg_list_json(&list)).as_ref() != Ok(&list)
+    {
+        return Err(Finding(format!("a registry's list doesn't read back as written: {list:?}")));
+    }
     let Ok(index) = package::reg_index_from(&v) else { return Ok(()) };
     let mut ranges = vec![String::new(), "*".into()];
     for p in &index.versions {

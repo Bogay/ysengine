@@ -49,6 +49,7 @@ const USAGE: &str = "usage:
   gay pkg show <source> [--subdir DIR]
   gay pkg search <words> [--registry URL]
   gay pkg publish <plugin-dir> [--registry URL]    (token: pkg login, or GAY_REGISTRY_TOKEN)
+  gay pkg index <registry-dir>                     (writes a folder registry's index.json again)
   gay pkg login <registry>                         (reads the API token from standard input)
   gay pkg yank <owner>/<name>@<version> [--undo] [--registry URL]   (signed with the owner's key; --undo puts it back)
 --editor in place of <game-dir>: the editor's own plugins, which every gay edit loads
@@ -108,15 +109,10 @@ pub fn run(mut args: impl Iterator<Item = String>, undocumented: crate::Undocume
             bail!("pkg search: give words to look for\n{USAGE}");
         }
         let reg = crate::registry::choose(registry.as_deref(), Some(Path::new(".")))?;
-        let found = crate::registry::search(&reg, &pos.join(" "))?;
-        if found.is_empty() {
-            println!("nothing found in {}", reg.text());
-        }
-        let w = found.iter().map(|(n, v, _)| n.len() + v.len() + 1).max().unwrap_or(0);
-        for (n, v, d) in found {
-            println!("{:w$}  {d}", format!("{n} {v}"));
-        }
-        return Ok(());
+        return crate::registry::search_cmd(&pos, &reg);
+    }
+    if cmd == "index" {
+        return crate::registry::index_cmd(&pos);
     }
     if cmd == "publish" {
         let [dir] = &pos[..] else { bail!("pkg publish: give the plugin's folder\n{USAGE}") };
@@ -1578,6 +1574,7 @@ struct PackedDir {
     requires: Vec<(String, Option<String>)>,
     engine: Option<String>,
     description: Option<String>,
+    opens: Vec<String>,
 }
 
 /// `pkg publish`: pack the folder; the registry wants a name and a whole
@@ -1597,7 +1594,7 @@ fn pack_bytes_for_registry(dir: &Path, undocumented: crate::Undocumented) -> Res
     }
     unprefixed_names(dir, &p.name)?;
     warn_undocumented(dir, &p.name, undocumented);
-    Ok(crate::registry::Packed { name: id, version: p.version, hash: p.hash, bytes: p.bytes, requires: p.requires, engine: p.engine, description: p.description })
+    Ok(crate::registry::Packed { name: id, version: p.version, hash: p.hash, bytes: p.bytes, requires: p.requires, engine: p.engine, description: p.description, opens: p.opens })
 }
 
 /// A published plugin's public names all take its prefix (docs/plugins.md,
@@ -1682,6 +1679,7 @@ fn pack_files(files: Files, hint: Option<&str>, sign: bool) -> Result<PackedDir>
         no_manifest: m.is_none(),
         engine: text("engine"),
         description: text("description"),
+        opens: plugin_manifest::opens_of(plugin_manifest::FILE, raw.as_ref().and_then(|r| r.get("opens"))).map_err(|e| anyhow!("{e}"))?,
         name,
         version: version.unwrap_or_default(),
         bytes,

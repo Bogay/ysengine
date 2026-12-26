@@ -253,6 +253,7 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
     m.insert("requires".into(), Value::Array(requires));
     renamed_of(&file, m.get("renamed"))?;
     prefix_of(&file, name, m.get("prefix"))?;
+    opens_of(&file, m.get("opens"))?;
     license_file_of(&file, m.get("license_file"))?;
     crate::pack_exports::exports_of(&file, m.get("exports"))?;
     Ok((Value::Object(m), warnings))
@@ -441,6 +442,21 @@ pub fn license_file_of(file: &str, v: Option<&Value>) -> Result<Option<String>, 
         Some(p) if !plain(&p) => Err(format!("{file}: license_file should be a file in the plugin's folder, like LICENSE, got {}", json!(p))),
         p => Ok(p),
     }
+}
+
+/// A manifest's `opens:`, the files an importer is for, each as the end of
+/// their names: `[.ldtk]`, `[.aseprite, .aseprite-import.yaml]`. A registry
+/// lists them (registry.rs), so the editor can offer the plugin for a
+/// project that has such a file. In lower case, as names are compared.
+pub fn opens_of(file: &str, v: Option<&Value>) -> Result<Vec<String>, String> {
+    let ends = key::<Vec<String>>(file, "opens", v)?.unwrap_or_default();
+    for e in &ends {
+        let rest = e.strip_prefix('.').unwrap_or_default();
+        if rest.is_empty() || rest.starts_with('.') || !rest.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || "._-".contains(c)) {
+            return Err(format!("{file}: opens should list how the files' names end, in lower case, like [.ldtk], got {}", json!(e)));
+        }
+    }
+    Ok(ends)
 }
 
 /// A manifest's `renamed:`, the files a package moved: `{old path: new

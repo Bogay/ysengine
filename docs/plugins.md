@@ -184,6 +184,7 @@ renamed: {old/path: new/path}   # optional: files the plugin moved (below)
 exports: [buttons/**, click]    # optional: its public files (below); without it, all are
 override: true       # optional: a fetched plugin that stands in for the built-in of its name
 prefix: trail        # optional: what its public names start with (Names, above); a list for more
+opens: [.ldtk]       # optional, for an importer: how the names of the files it reads end, in lower case
 ```
 
 An entry in `requires` can also ask for the oldest version it works with:
@@ -479,7 +480,8 @@ installs as its short name, `plugins/trail/`. There is no official one: a regist
 a server you run (`examples/server/registry` is one, a gay-server app built on the
 [registry package](plugins/registry.md)) or a
 folder with the same layout, for a team share or tests, which any static host
-can serve read-only.
+can serve read-only: a GitHub repo is one, at
+`https://raw.githubusercontent.com/<you>/<repo>/main`.
 
 ```bash
 gay pkg add examples/games/mygame reg:bogay.dev/trail@^1.2 --registry https://reg.example.org
@@ -543,15 +545,18 @@ next to `bogay.dev/trail`) is refused. An `https://` registry wants an
 API token: `pkg login <registry>` reads it from standard input into the OS
 keychain, or set `GAY_REGISTRY_TOKEN`. (The editor's cartridge tool publishes to a
 [cartridge shelf](cartridges.md#publishing-from-the-editor) with a token kept the same way.) A folder registry needs none: publish
-writes the file and its index entry.
+writes the file, its index entry and the list of all packages, `index.json`. When two branches of a
+registry kept in git both published, their `index.json` clash: `gay pkg index <folder>` writes it again
+from the index entries.
 
 What a registry serves, from its top URL or folder:
 
 | path | what |
 | --- | --- |
-| `index/<owner>/<name>.json` | `{"name" "description" "versions" [{"version" "file" "hash" "requires" "engine" "yanked"}]}`: `name` is the full id, `file` is from the registry's top (or a full URL), `hash` the files' `sha256-...` |
+| `index/<owner>/<name>.json` | `{"name" "description" "versions" [{"version" "file" "hash" "requires" "engine" "opens" "yanked"}]}`: `name` is the full id, `file` is from the registry's top (or a full URL), `hash` the files' `sha256-...` |
 | `files/<owner>/<name>/<version>.gay` | each version's `.gay` |
-| `search?q=words` | `{"packages" [{"name" "version" "description"}]}`; a folder is searched by reading its index files |
+| `index.json` | `{"packages" [{"name" "version" "description" "hash" "opens"}]}`: every package with its newest version that isn't yanked. A folder has it; a server needs none |
+| `search?q=words` | `{"packages" [{"name" "version" "description"}]}`. When it answers 404, as on a static host, `pkg search` looks in `index.json`; a folder is searched by its index files |
 | `PUT packages/<owner>/<name>` | publish: the signed `.gay` as the body, with `Authorization: Bearer <token>`, `x-gay-version` and `x-gay-hash`; answers `{"ok" true}` or `{"error" ..}` |
 
 ### Packages online and in replays
