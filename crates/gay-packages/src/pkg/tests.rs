@@ -628,7 +628,7 @@ fn relative_paths() {
 }
 
 /// A plugin folder with a plugin.yaml carrying `more` (requires, ...).
-fn pkg_with(root: &Path, name: &str, version: &str, more: &str) -> PathBuf {
+pub(super) fn pkg_with(root: &Path, name: &str, version: &str, more: &str) -> PathBuf {
     let d = root.join(format!("{name}-{version}"));
     fs::create_dir_all(&d).unwrap();
     fs::write(d.join("plugin.yaml"), format!("name: {name}\nid: example.org/{name}\nversion: \"{version}\"\ndescription: {name} things\n{more}")).unwrap();
@@ -636,7 +636,7 @@ fn pkg_with(root: &Path, name: &str, version: &str, more: &str) -> PathBuf {
     d
 }
 
-fn publish(reg: &Path, dir: &Path) -> Result<()> {
+pub(super) fn publish(reg: &Path, dir: &Path) -> Result<()> {
     run(args(&["publish", dir.to_str().unwrap(), "--registry", reg.to_str().unwrap()]))
 }
 

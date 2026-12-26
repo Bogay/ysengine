@@ -1,0 +1,24 @@
+{
+  "packages": [
+    {
+      "description": "Imports Aseprite sprite-sheet exports (JSON) as an atlas, anim clips and nine-slice regions.",
+      "hash": "sha256-Kp2kA88OxPUTNAuhGkkaiCEpj+57bjpumFIq+fcdrLQ=",
+      "name": "gay-engine-website.bogay.workers.dev/aseprite-import",
+      "opens": [
+        ".aseprite",
+        ".ase",
+        ".aseprite-import.yaml"
+      ],
+      "version": "1.0.0"
+    },
+    {
+      "description": "Imports LDtk projects as scenes, tilesets and entities.",
+      "hash": "sha256-YkdDotVgj+LRy5iJq5608FkSiOCR90ijcEJTLv495dI=",
+      "name": "gay-engine-website.bogay.workers.dev/ldtk-import",
+      "opens": [
+        ".ldtk"
+      ],
+      "version": "1.0.0"
+    }
+  ]
+}

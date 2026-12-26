@@ -36,6 +36,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+mod editor;
+pub use editor::{answer, offers};
+
 const USAGE: &str = "usage:
   gay pkg add <game-dir> <source> [--name N] [--subdir DIR] [--hash sha256-...] [--force] [--registry URL]
   gay pkg update <game-dir> [NAME...] [--force] [--accept] [--fix-addresses]
@@ -165,9 +168,18 @@ pub fn run(mut args: impl Iterator<Item = String>, undocumented: crate::Undocume
     match cmd.as_str() {
         "add" => {
             let [src] = rest else { bail!("pkg add: give one source\n{USAGE}") };
+            if editor && let Some(o) = editor::Official::get()?.named(src) {
+                if name.is_some() || subdir.is_some() || hash.is_some() || registry.is_some() {
+                    bail!("pkg add --editor {src}: an official plugin takes no --name, --subdir, --hash or --registry; give its source for those");
+                }
+                return o.install(&game, force);
+            }
             add(&game, src, Opts { name, subdir, hash, force, registry })
         }
         "update" => {
+            if editor {
+                editor::Official::get()?.update(&game, rest, force)?;
+            }
             update(&game, rest, force, accept)?;
             if fix {
                 fix_addresses(&game, rest)?;
@@ -239,39 +251,6 @@ pub fn packages_json(game: &Path) -> Result<Value> {
         out.push(v);
     }
     Ok(Value::Array(out))
-}
-
-/// An editor request `{"fs": "pkg", "op": ..}` on the folder being edited
-/// (crates/gay-core/src/files.rs): "list" answers `{"packages": [...]}` (packages_json);
-/// "add" (`source`, and `subdir` / `name` optionally), "update" (`name`, or
-/// every package), "install" and "remove" (`name`) do what `gay pkg`
-/// does and answer with the new list. They run while the editor waits, so a
-/// fetch holds its frame. Nothing is replaced that was edited since it was
-/// installed unless `force` is true. "pack" packs files of the game as an
-/// asset pack ([`pack_assets`]) and "game" the whole game as a game package
-/// ([`pack_game`]); both answer with it, not the list.
-pub fn answer(game: &Path, r: &Value) -> Result<Value, String> {
-    let s = |k: &str| r.get(k).and_then(Value::as_str).map(str::to_string);
-    let force = r.get("force").and_then(Value::as_bool).unwrap_or(false);
-    let done = match s("op").as_deref().unwrap_or("list") {
-        "list" => Ok(()),
-        "add" => {
-            let src = s("source").ok_or("pkg add: give a source")?;
-            add(game, &src, Opts { name: s("name"), subdir: s("subdir"), hash: s("hash"), force, registry: s("registry") })
-        }
-        "update" => {
-            let accept = if r.get("accept") == Some(&Value::Bool(true)) { crate::update_asks::Accept::Yes } else { crate::update_asks::Accept::No };
-            update(game, &s("name").into_iter().collect::<Vec<_>>(), force, accept)
-        }
-        "install" => install(game),
-        "remove" => remove(game, &s("name").ok_or("pkg remove: which package?")?),
-        "pack" => return pack_assets(game, r).map_err(|e| format!("{e:#}")),
-        "game" => return pack_game(game, r).map_err(|e| format!("{e:#}")),
-        "upload" => return upload_file(game, r).map_err(|e| format!("{e:#}")),
-        other => return Err(format!("pkg: unknown op {other:?} (list, add, update, install, remove, pack, game or upload)")),
-    };
-    done.map_err(|e| format!("{e:#}"))?;
-    Ok(serde_json::json!({"packages": packages_json(game).map_err(|e| format!("{e:#}"))?}))
 }
 
 struct Opts {

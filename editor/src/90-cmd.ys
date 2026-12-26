@@ -1075,7 +1075,7 @@ defn ed-cmd-run(s c):
   has =: \(boolean(ed-doc(s) && ed-entity(s.scene ed-doc(s) str(_))))
   cond:
     not(map?(c)): ed-cmd-fail(s {} "a command is a map with cmd")
-    nil?(h): ed-cmd-fail(s c str("unknown command " pr-str(name) " (commands " ed-cmd-names(sort(concat(keys(ED-CMDS) keys(more)))) ", commands, shot)"))
+    nil?(h): ed-cmd-fail(s c str("unknown command " pr-str(name) " (commands " ed-cmd-names(sort(concat(keys(ED-CMDS) keys(more)))) ", commands, shot)" ed-offers-cmd-hint(s name)))
     get(s "cmd-wait"): ed-cmd-fail(s c "busy with the last command")
     (h.1 && nil?(s.hist)): ed-cmd-fail(s c "no scene is open")
     ((h.1 == "entity") && nil?(id)): ed-cmd-fail(s c str(name " needs id"))

@@ -1312,6 +1312,19 @@ and a game under `gay run` can't send these requests.
 Your own editor plugins (not the game's) are installed with `gay pkg
 add --editor`: see [Editor tools](plugins.md#editor-tools).
 
+### Plugins for a file format
+
+An importer for another tool's files can be an official plugin that doesn't come with the engine. When the
+project has files that one of them reads and it isn't installed, the editor asks once whether to
+install it, and names the files. **Install** fetches it and checks its hash and signature;
+it works from the next time you open the editor, for every project. **Not now** doesn't ask again for this
+project, and **Never ask** not for any. The Plugins tool lists the ones you don't have under
+**For the editor**, each with its own **Install**. Nothing is fetched before you press Install, and the
+browser's editor has none of this.
+
+A script gets no question: with `--cmd`, a command such a plugin has fails with the line that installs it,
+such as `gay pkg add --editor NAME`.
+
 ## Cartridge
 
 Pick **cartridge** in the toolbar to export the open scene and every file

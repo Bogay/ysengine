@@ -1,0 +1,45 @@
+!ys-0
+# Official editor plugins that aren't installed (28-offers.ys): asked about
+# once a project, installed only on a yes, and listed in the Plugins tool.
+
+offers =::
+  project: /home/me/game
+  ask: true
+  plugins:
+    - {name: ldtk-import, version: "1.0.0", description: Imports LDtk projects., files: [ldtk/world.ldtk]}
+    - {name: aseprite-import, version: "1.0.0", description: Imports Aseprite exports., files: []}
+    - {name: tiled-import, version: "1.0.0", description: Imports Tiled maps., files: []}
+
+open-with =: fn([offers prefs] engine-split(init(merge(engine-env {"seed" 1 "saves" {"editor" prefs} "edit" {"dir" "." "offers" offers}}))).0)
+open? =: \(get-in(_ ["offers" "open"]))
+texts =: \(clojure::string/join(" " keep(\(get(_ "text")) flatten(test-view(_)))))
+choose =: fn([s i] ed-offers-take(s {"events" vector({"id" "offer" "type" "choose" "value" i})}))
+
+s0 =: test-step(open-with(offers {}) {})
+yes =: choose(s0 1)
+ok =: ed-offers-answer(yes.0 {"fs" {"offer-ask" {"installed" "ldtk-import"}}})
+bad =: test-step(ed-offers-answer(yes.0 {"fs" {"offer-ask" {"error" "no network"}}}) {})
+later =: choose(s0 0).0
+never =: choose(s0 2).0
+cmd =: ed-cmd-run(open-with(assoc(offers "ask" false) {}) {"cmd" "tiled-init"})
+tool =: test-step(assoc(later "tool" "packages") {})
+
+=>: check(
+  expect("it asks about the plugin the files need, not the other" open?(s0) ["ldtk-import"])
+  expect("the dialog names the file" clojure::string/includes?(texts(s0) "ldtk/world.ldtk") true)
+  expect("Install asks for that plugin" yes.1 [{"fs" "pkg" "id" "offer-ask" "op" "offer" "name" "ldtk-import"}])
+  expect("nothing is asked for before" choose(s0 nil).1 [])
+  expect("while it installs, the dialog says so" clojure::string/includes?(texts(test-step(yes.0 {})) "Installing ldtk-import...") true)
+  expect("installed, the dialog closes" open?(ok) [])
+  expect("and says to open the editor again" ok.msg "installed ldtk-import - open the editor again to use it")
+  expect("an error stays in the dialog" clojure::string/includes?(texts(bad) "no network") true)
+  expect("and it can be tried again" open?(bad) ["ldtk-import"])
+  expect("Not now is kept for this project" get-in(later ["prefs" "offers-asked"]) [["ldtk-import" "/home/me/game"]])
+  expect("so it doesn't ask there again" open?(open-with(offers later.prefs)) [])
+  expect("another project does" open?(open-with(assoc(offers "project" "/other") later.prefs)) ["ldtk-import"])
+  expect("Never ask holds everywhere" open?(open-with(assoc(offers "project" "/other") never.prefs)) [])
+  expect("--cmd never asks" open?(open-with(assoc(offers "ask" false) {})) [])
+  expect("an unknown command names the plugin" clojure::string/includes?(str(cmd.1) "gay pkg add --editor tiled-import") true)
+  expect("without offers there is no dialog" open?(open-with(nil {})) nil)
+  expect("the Plugins tool lists them" every?(\(clojure::string/includes?(texts(tool) _)) ["ldtk-import  1.0.0" "aseprite-import  1.0.0"]) true)
+  )

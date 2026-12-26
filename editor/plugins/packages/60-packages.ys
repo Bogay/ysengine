@@ -27,6 +27,8 @@ PKG-OK =: "#8fd18f"
 PKG-FONT =:: {font: outfit, size: 13}
 PKG-ID =: "packages-ask"
 PKG-ROW =: 58
+# An offered plugin: its name and up to three lines about it.
+PKG-OFFER-ROW =: 74
 
 defn pkg-st(s): get-in(s ["tools" "packages"] {})
 defn pkg-set(s st): assoc-in(s ["tools" "packages"] st)
@@ -60,6 +62,10 @@ defn pkg-row-op(ui n):
 defn pkg-row-click(ui st):
   first: keep(partial(pkg-row-op ui) map(\(get(_ "name")) get(st "list" [])))
 
+# The official editor plugin whose Install was clicked, or nil.
+defn pkg-offer-click(ui s):
+  first: filter(\(ui-clicked?(ui str("pkg-offer-" _))) map(\(get(_ "name")) ed-offers-left(ed-offers(s))))
+
 defn ed-packages-edits(s ui in lay):
   st =: pkg-st(s)
   busy =: boolean(get(st "asking"))
@@ -71,6 +77,8 @@ defn ed-packages-edits(s ui in lay):
     ui-changed?(ui "pkg-source"): vector(pkg-set(s assoc(st "source" ui-value(ui "pkg-source" ""))) [])
     ui-changed?(ui "pkg-force"): vector(pkg-set(s assoc(st "force" boolean(ui-value(ui "pkg-force" false)))) [])
     ui-changed?(ui "pkg-accept"): vector(pkg-set(s assoc(st "accept" boolean(ui-value(ui "pkg-accept" false)))) [])
+    get(ed-offers(s) "busy"): vector(s [])
+    pkg-offer-click(ui s): ed-offer-install(s pkg-offer-click(ui s))
     ui-clicked?(ui "pkg-refresh"): pkg-ask(s "list" {} "Looked")
     ui-clicked?(ui "pkg-update-all"): pkg-ask(s "update" {} "Updated every plugin")
     ui-clicked?(ui "pkg-install"): pkg-ask(s "install" {} "Installed the missing ones")
@@ -144,9 +152,41 @@ defn ed-packages-panel(ui s r):
   ui =: reduce(fn([u il] pkg-label(u second(il) x (y + (first(il) * 17)) second(status))) ui map-indexed(vector lines))
   y =: y + (count(lines) * 17) + if(seq(lines) 8 0)
   list =: get(st "list")
+  ui =: pkg-rows(ui st list busy x y b)
+  y =: y + if(seq(list) (count(list) * PKG-ROW) 30)
+  =>: pkg-offers(ui ed-offers(s) x y b)
+
+defn pkg-rows(ui st list busy x y b):
   cond:
     # The browser answers with an error and no list: the error is all.
     (nil?(list) && get(st "error")): ui
     nil?(list): pkg-label(ui "Looking at the plugins..." x y PKG-DIM)
     empty?(list): pkg-label(ui "Nothing in plugins/ yet. Add one above." x y PKG-DIM)
     else: reduce(partial(pkg-row vector(x y b.2 ((b.1 + b.3) - y)) busy) ui map-indexed(vector list))
+
+# Under the game's plugins, the official ones for the editor itself that
+# aren't installed (editor/src/28-offers.ys), each with an Install button.
+defn pkg-offers(ui o x y b):
+  left =: ed-offers-left(o)
+  note =:
+    cond:
+      get(o "busy"): vector(str("Installing " get(o "busy") "...") PKG-DIM)
+      get(o "error"): vector(get(o "error") PKG-ERR)
+      seq(get(o "done")): vector(str("Installed " clojure::string/join(", " get(o "done")) ". Open the editor again to use it.") PKG-OK)
+      else: vector("Not installed. They read other tools' files." PKG-DIM)
+  if empty?(get(o "plugins")):
+    then: ui
+    else:
+      ui =: pkg-label(ui "For the editor" x y PKG-TEXT)
+      text =: text-wrap(first(note) b.2 PKG-FONT)
+      ui =: pkg-label(ui text x (y + 18) second(note))
+      y =: y + 26 + (count(clojure::string/split-lines(text)) * 17)
+      =>: reduce(partial(pkg-offer-row vector(x y b.2) boolean(get(o "busy"))) ui map-indexed(vector left))
+
+defn pkg-offer-row(b busy ui ip):
+  p =: second(ip)
+  n =: get(p "name")
+  y =: b.1 + (first(ip) * PKG-OFFER-ROW)
+  ui =: pkg-label(ui str(n "  " get(p "version" "")) b.0 y PKG-TEXT)
+  ui =: ui-button(ui str("pkg-offer-" n) vector(((b.0 + b.2) - 68) y 68 24) "Install" {"disabled" busy})
+  =>: pkg-label(ui text-wrap(get(p "description" "") (b.2 - 80) PKG-FONT) b.0 (y + 17) PKG-DIM)
