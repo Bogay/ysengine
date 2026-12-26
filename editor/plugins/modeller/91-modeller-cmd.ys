@@ -293,7 +293,7 @@ defn mt-cmd-pocket(s c):
     not((depth == "through") || (number?(depth) && (depth > 0))): ed-cmd-fail(s c "depth is a number above 0 (or through, true)")
     else:
       done =: mt-add-pocket(st hash-map("solid" si "face" fi) mt-cmd-outline(c) depth)
-      =>: if(done mt-cmd-reply(mt-set(s done) c) ed-cmd-fail(s c "no pocket - the outline must lie inside the face, clear of its edges and holes, with nothing in the way behind it, and for through also inside the face behind"))
+      =>: if(done mt-cmd-reply(mt-set(s done) c) ed-cmd-fail(s c "no pocket - the middle of the outline must lie on the face, and the solid be deeper there than the pocket"))
 
 # Hollow a solid, as Shell does.
 defn mt-cmd-shell(s c):
@@ -323,7 +323,7 @@ defn mt-cmd-join(s c):
     else:
       done =: if(some?(sj) mt-joined(model si sj) first(keep(\(mt-joined(model si _)) range(n))))
       =>: if(done
-            mt-cmd-reply(mt-set(s assoc(mt-edit(st done.0 nil) "sel" nil)) c)
+            mt-cmd-reply(mt-set(s assoc(mt-carry(st done.0 done.2) "sel" nil)) c)
             ed-cmd-fail(s c "nothing to join - a face of one solid must lie wholly on a face of the other"))
 
 # Two solids put together where they go through each other; the reply's
@@ -337,11 +337,12 @@ defn mt-cmd-boolean(s c):
       not(integer?(get(c "with"))): "with is the number of the second solid"
       else: nil
   st =: mt-state(s)
-  done =: when-not(bad model-boolean(get(st "model") get(c "solid" 0) get(c "with") op))
+  si =: get(c "solid" 0)
+  done =: when-not(bad model-boolean(get(st "model") si get(c "with") op))
   problem =: bad || get(done "error")
   =>: if(problem
         ed-cmd-fail(s c problem)
-        mt-cmd-reply(mt-set(s assoc(mt-edit(st get(done "model") nil) "sel" nil)) c hash-map("solids" get(done "solids"))))
+        mt-cmd-reply(mt-set(s assoc(mt-carry(st get(done "model") mt-carry-from(count(get-in(st ["model" "solids"])) si vector(get(c "with")) (count(get(done "solids")) - 1) (op == "subtract"))) "sel" nil)) c hash-map("solids" get(done "solids"))))
 
 # Make faces in one plane one, as Tidy does.
 defn mt-cmd-tidy(s c):
@@ -494,7 +495,7 @@ MT-ABOUT =::
     about: Put a face on every opening of a solid (of every solid without `solid`), as Fill does.
     params:: hash-map("solid" {"type" "int" "min" 0 "optional" true})
   pocket:
-    about: Push an outline into a face, as Draw's In and Through do. It gives a pocket `depth` deep whose floor is picked, or with `through` a hole out through the face behind (a window, a door into a shell). The outline is given as model-shape's, on the face's plane, and must lie inside the face clear of its edges and holes.
+    about: Push an outline into a face, as Draw's In and Through do. It gives a pocket `depth` deep whose floor is picked, or with `through` a hole out through the face behind (a window, a door into a shell). The outline is given as model-shape's, on the face's plane; it may go over the face's edge, but its middle must lie on the face.
     params:: hash-map("solid" MT-SOLID "face" {"type" "int" "min" 0} "shape" {"type" "string" "doc" "rect (from, to), circle (centre, radius) or poly (points)."} "from" MT-AB "to" MT-AB "centre" MT-AB "radius" {"type" "number" "optional" true} "sides" {"type" "int" "min" 3 "max" 256 "optional" true "default" 24} "points" {"type" "list" "optional" true "doc" "A poly's corners, each [a b]."} "depth" {"type" "number" "optional" true "default" 0.25} "through" {"type" "bool" "optional" true})
   shell:
     about: Hollow a solid into a shell with walls `thickness` thick, as Shell does. It works for a convex solid with three faces to a corner and no holes.

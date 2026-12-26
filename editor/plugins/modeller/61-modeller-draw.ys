@@ -70,14 +70,17 @@ defn mt-add-shape(st plane outline height material smooth):
 
 # The state with an outline pushed into the face it was drawn on, one undo
 # step: a pocket MT-BOSS deep with its floor picked, or a hole through to
-# the face behind. nil when model-pocket makes none.
+# the face behind. An outline that reaches the face's edge is cut out with
+# mt-notch (69-modeller-bool.ys). nil when neither can be made.
 defn mt-add-pocket(st on outline depth):
   model =: get(st "model")
   si =: get(on "solid")
   cut =: model-pocket(model si get(on "face") outline depth)
-  when cut:
+  if cut:
+   then:
     floor =: hash-map("solid" si "face" (count(get-in(cut ["solids" si "faces"])) - 1))
     =>: merge(mt-edit(dissoc(st "draw") cut nil) hash-map("sel" if((depth == "through") nil floor) "mode" "face" "msg" if((depth == "through") "cut through" "drag the picked floor to deepen it")))
+   else: mt-add-notch(st on outline depth)
 
 # The drawing made into a solid, a pocket or a hole (the "how" of the
 # state: "out", "in" or "through"; the ground only takes "out"), or dropped
@@ -93,8 +96,8 @@ defn mt-draw-finish(st):
             mt-add-pocket(st on outline if((how == "through") "through" MT-BOSS)))
   why =: cond(
     (how == "out") "that outline has no area"
-    (how == "through") "no hole - the outline must lie inside the face and inside the one behind it"
-    true "no pocket - the outline must lie inside the face, with nothing in the way behind it")
+    (how == "through") "no hole - the middle of the outline must lie on the face"
+    true "no pocket - its middle must lie on the face, with more than its depth behind")
   =>: done || merge(dissoc(st "draw") hash-map("msg" why))
 
 # A click of a polygon: on its first corner it closes, elsewhere it adds one.

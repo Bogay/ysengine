@@ -60,7 +60,7 @@ defn mt-paint-disc(layout d is):
   n =: get(plane "n")
   off =: v3-dot(v3-sub(get(d "p") get(plane "origin")) n)
   rr =: (get(d "r") * get(d "r")) - (off * off)
-  when ((get(is "solid") == get(d "solid")) && (rr > 0) && (v3-dot(n get(d "n")) > -0.5)):
+  when ((get(is "solid") == get(d "solid")) && (rr > 0) && (v3-dot(n get(d "n")) > -0.5) && mt-carry-on?(d plane)):
     a =: model-paint-at(layout is v3-sub(get(d "p") v3-scale(n off)))
     pr =: clojure::math/sqrt(rr) * get(layout "density")
     r =: get(is "rect")
@@ -110,10 +110,11 @@ defn mt-paint-saved(st): mapv(\(vector(_1 get-in(_2 ["rect" 0]) get-in(_2 ["rect
 
 # One saved patch where its face's patch is now, `k` times the size it was
 # saved at: a model that grew past the largest image has fewer pixels a unit.
-defn mt-paint-base-patch(at image size k is key):
-  o =: get(at key)
+# A face of a solid cut or joined since then can have parts of several
+# (70-modeller-carry.ys).
+defn mt-paint-base-patch(image size k is o):
   r =: get(is "rect")
-  =>: when(o hash-map("group" vector(hash-map("sprite" image "x" (r.0 - (o.0 * k)) "y" (r.1 - (o.1 * k)) "w" (size * k) "h" (size * k))) "clip" mt-paint-clip(is min(2 (2 * k)))))
+  =>: if((count(o) > 3) mt-carry-draw(image size k is o) hash-map("group" vector(hash-map("sprite" image "x" (r.0 - (o.1 * k)) "y" (r.1 - (o.2 * k)) "w" (size * k) "h" (size * k))) "clip" mt-paint-clip(is min(2 (2 * k)))))
 
 # The saved image's patches, each drawn where its face's patch is now.
 defn mt-paint-base(st):
@@ -124,9 +125,9 @@ defn mt-paint-base(st):
   =>:
     if (layout && size && get(was "islands") && get(st "pname")):
       then:
-        at =: reduce(\(assoc(_1 _2.0 vector(_2.1 _2.2))) {} get(was "islands"))
+        at =: group-by(first get(was "islands"))
         k =: get(layout "density") / (get(was "scale" get(layout "density")) * 1.0)
-        =>: vec(keep(identity map(\(mt-paint-base-patch(at image size k _1 _2)) get(layout "islands") get-in(st ["pl" "keys"]))))
+        =>: vec(mapcat(fn([is key] keep(\(mt-paint-base-patch(image size k is _)) get(at key))) get(layout "islands") get-in(st ["pl" "keys"])))
       else: vector()
 
 # The two canvases, the eraser's first: [] for a model without paint.
