@@ -541,7 +541,7 @@ pub fn strip_top(files: Files) -> Files {
     if !files.iter().all(|(p, _)| top(p).as_deref() == Some(first.as_str())) {
         return files;
     }
-    files.into_iter().map(|(p, b)| (p[first.len() + 1..].to_string(), b)).collect()
+    files.into_iter().map(|(p, b)| (p.split_once('/').map_or("", |(_, rest)| rest).to_string(), b)).collect()
 }
 
 /// Only the files under `subdir` (a package in a folder of a bigger
@@ -758,7 +758,7 @@ fn base58_encode(b: &[u8]) -> String {
         }
     }
     let mut s = "1".repeat(zeros);
-    s.extend(digits.iter().rev().map(|&d| B58[d as usize] as char));
+    s.extend(digits.iter().rev().filter_map(|&d| B58.get(usize::from(d))).map(|&c| char::from(c)));
     s
 }
 
@@ -844,9 +844,9 @@ fn git_home(url: &str) -> Option<(&'static str, Vec<String>, String)> {
     let mut parts: Vec<String> = path.split('/').filter(|p| !p.is_empty()).map(str::to_string).collect();
     let repo = parts.pop()?;
     match host.as_str() {
-        "github.com" | "bitbucket.org" if parts.len() == 1 => {
+        "github.com" | "bitbucket.org" if let [owner] = parts.as_slice() => {
             let ty = if host == "github.com" { "github" } else { "bitbucket" };
-            Some((ty, vec![parts[0].to_ascii_lowercase()], repo.to_ascii_lowercase()))
+            Some((ty, vec![owner.to_ascii_lowercase()], repo.to_ascii_lowercase()))
         }
         _ => Some(("git", std::iter::once(host).chain(parts).collect(), repo)),
     }
@@ -870,15 +870,15 @@ fn purl_unescape(s: &str) -> String {
     let b = s.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
-    while i < b.len() {
-        if b[i] == b'%'
+    while let Some(&c) = b.get(i) {
+        if c == b'%'
             && let Some(v) = s.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(h, 16).ok())
         {
             out.push(v);
             i += 3;
             continue;
         }
-        out.push(b[i]);
+        out.push(c);
         i += 1;
     }
     String::from_utf8_lossy(&out).into_owned()

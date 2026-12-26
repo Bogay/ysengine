@@ -10,6 +10,8 @@
 //! follow (an anchor, a flow map over several lines, a document marker) is
 //! written by yaml_out.rs instead, one value or the whole file.
 
+#![expect(clippy::indexing_slicing, clippy::string_slice, reason = "every index here is into the lines and entries this file cut itself, and the fuzz target for saves over a file runs it")]
+
 use crate::load::{load, yaml_order, Order, Yaml};
 use crate::yaml_out::{block_entry, block_item, inline, is_flow, keys_by, number};
 use serde_json::{Map, Value};

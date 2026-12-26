@@ -321,6 +321,7 @@ pub fn nearest<'a>(name: &str, known: impl Iterator<Item = &'a str> + Clone) -> 
 }
 
 /// Levenshtein distance.
+#[expect(clippy::indexing_slicing, reason = "the row is made one longer than `b`, and every index is at most its length")]
 fn edits(a: &str, b: &str) -> usize {
     let b: Vec<char> = b.chars().collect();
     let mut row: Vec<usize> = (0..=b.len()).collect();

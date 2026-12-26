@@ -112,7 +112,8 @@ fn float(x: f64) -> Option<String> {
     let body = if k <= n && n <= 21 {
         format!("{digits}{}", "0".repeat((n - k) as usize))
     } else if 0 < n && n <= 21 {
-        format!("{}.{}", &digits[..n as usize], &digits[n as usize..])
+        let (whole, part) = digits.split_at(n as usize);
+        format!("{whole}.{part}")
     } else if -6 < n && n <= 0 {
         format!("0.{}{digits}", "0".repeat((-n) as usize))
     } else {
@@ -121,7 +122,8 @@ fn float(x: f64) -> Option<String> {
         if k == 1 {
             format!("{digits}e{es}")
         } else {
-            format!("{}.{}e{es}", &digits[..1], &digits[1..])
+            let (first, others) = digits.split_at(1);
+            format!("{first}.{others}e{es}")
         }
     };
     Some(format!("{sign}{body}"))
@@ -254,7 +256,7 @@ pub(crate) fn block_item(v: &Value, indent: usize, order: &Order, out: &mut Stri
         // The item's first line goes after the dash.
         let mut inner = String::new();
         block(v, indent + 2, order, &mut inner);
-        out.push_str(&inner[indent + 2..]);
+        out.push_str(inner.split_at(indent + 2).1);
     }
 }
 

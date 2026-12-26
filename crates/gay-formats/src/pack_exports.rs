@@ -30,7 +30,7 @@ const END: &str = "\"'()[]{},;`<>|\\";
 /// Does the `pack://` at byte `i` of `text` start an address, rather than end
 /// a longer scheme (`mypack://`, `x-pack://`)?
 fn starts_address(text: &str, i: usize) -> bool {
-    !text[..i].chars().next_back().is_some_and(|c| c.is_alphanumeric() || "+-._".contains(c))
+    !text.get(..i).and_then(|t| t.chars().next_back()).is_some_and(|c| c.is_alphanumeric() || "+-._".contains(c))
 }
 
 /// The folders a package's files are in, as a pattern may start with them
@@ -53,18 +53,18 @@ pub fn exports_of(file: &str, v: Option<&Value>) -> Result<Option<Vec<String>>, 
 /// name, `**` any number of whole folders (and names).
 pub fn glob(pat: &str, path: &str) -> bool {
     fn parts(p: &[&str], s: &[&str]) -> bool {
-        match (p.first(), s.first()) {
+        match (p.split_first(), s.split_first()) {
             (None, None) => true,
-            (Some(&"**"), _) => parts(&p[1..], s) || (!s.is_empty() && parts(p, &s[1..])),
-            (Some(a), Some(b)) => name(a.as_bytes(), b.as_bytes()) && parts(&p[1..], &s[1..]),
+            (Some((&"**", ps)), rest) => parts(ps, s) || rest.is_some_and(|(_, ss)| parts(p, ss)),
+            (Some((a, ps)), Some((b, ss))) => name(a.as_bytes(), b.as_bytes()) && parts(ps, ss),
             _ => false,
         }
     }
     fn name(p: &[u8], s: &[u8]) -> bool {
-        match (p.first(), s.first()) {
+        match (p.split_first(), s.split_first()) {
             (None, None) => true,
-            (Some(b'*'), _) => name(&p[1..], s) || (!s.is_empty() && name(p, &s[1..])),
-            (Some(a), Some(b)) => a == b && name(&p[1..], &s[1..]),
+            (Some((b'*', ps)), rest) => name(ps, s) || rest.is_some_and(|(_, ss)| name(p, ss)),
+            (Some((a, ps)), Some((b, ss))) => a == b && name(ps, ss),
             _ => false,
         }
     }
@@ -91,11 +91,11 @@ pub fn addresses(text: &str) -> Vec<(String, String)> {
     let mut out = Vec::new();
     let mut rest = text;
     while let Some(i) = rest.find(SCHEME) {
-        let after = &rest[i + SCHEME.len()..];
-        let end = after.find(|c: char| c.is_whitespace() || END.contains(c)).unwrap_or(after.len());
-        let addr = &after[..end];
-        if !starts_address(rest, i) {
-            rest = &after[end..];
+        let after = rest.split_at(i + SCHEME.len()).1;
+        let (addr, next) = after.split_at(after.find(|c: char| c.is_whitespace() || END.contains(c)).unwrap_or(after.len()));
+        let whole = starts_address(rest, i);
+        rest = next;
+        if !whole {
             continue;
         }
         if let Some((pack, path)) = addr.split_once('/') {
@@ -108,7 +108,6 @@ pub fn addresses(text: &str) -> Vec<(String, String)> {
                 out.push((pack.to_string(), path.to_string()));
             }
         }
-        rest = &after[end..];
     }
     out
 }
@@ -123,11 +122,9 @@ pub fn fix_addresses(text: &str, pack: &str, renamed: &[(String, String)]) -> Op
     let mut rest = text;
     let mut changed = false;
     while let Some(i) = rest.find(SCHEME) {
-        let start = i + SCHEME.len();
-        out.push_str(&rest[..start]);
-        let after = &rest[start..];
-        let end = after.find(|c: char| c.is_whitespace() || END.contains(c)).unwrap_or(after.len());
-        let addr = &after[..end];
+        let (before, after) = rest.split_at(i + SCHEME.len());
+        out.push_str(before);
+        let (addr, next) = after.split_at(after.find(|c: char| c.is_whitespace() || END.contains(c)).unwrap_or(after.len()));
         let moved = addr.split_once('/').filter(|(p, _)| *p == pack && starts_address(rest, i)).and_then(|(_, path)| {
             let found = addresses(&format!("{SCHEME}{addr}")).pop()?.1;
             let new = &renamed.iter().find(|(o, _)| *o == found)?.1;
@@ -141,7 +138,7 @@ pub fn fix_addresses(text: &str, pack: &str, renamed: &[(String, String)]) -> Op
             }
             None => out.push_str(addr),
         }
-        rest = &after[end..];
+        rest = next;
     }
     out.push_str(rest);
     changed.then_some(out)
@@ -192,7 +189,7 @@ fn file_kind(path: &str) -> Option<(&'static str, String)> {
     }
     // Data files: the top of a kind's folder, by name (crates/gay-core/src/scenes.rs reads no subfolders).
     if KIND_DIRS.contains(&dir) && !rest.contains('/') {
-        let stem = [".yaml", ".yml", ".json"].iter().find_map(|e| lower.ends_with(e).then(|| &rest[..rest.len() - e.len()]))?;
+        let stem = [".yaml", ".yml", ".json"].iter().find_map(|e| rest.get(..lower.strip_suffix(e)?.len()))?;
         let kind = match dir {
             "scenes" => "scene",
             "prefabs" => "prefab",
@@ -227,9 +224,9 @@ pub fn completions(packs: &[(String, Option<String>, Vec<String>)]) -> Vec<Value
             let name = format!("{SCHEME}{pack}/{path}");
             let item = serde_json::json!({"name": name, "kind": "address", "sig": format!("{kind}: {pack}'s {f}"), "doc": ""});
             // An image and its atlas are one address, named by the image.
-            let same = out.iter().position(|(n, v)| *n == name && v["sig"].as_str().is_some_and(|s| s.starts_with(&format!("{kind}:"))));
+            let same = out.iter_mut().find(|(n, v)| *n == name && v["sig"].as_str().is_some_and(|s| s.starts_with(&format!("{kind}:"))));
             match same {
-                Some(i) if !f.ends_with(".atlas.json") => out[i].1 = item,
+                Some(one) if !f.ends_with(".atlas.json") => one.1 = item,
                 Some(_) => {}
                 None => out.push((name, item)),
             }

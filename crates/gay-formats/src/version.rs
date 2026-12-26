@@ -92,7 +92,7 @@ fn check_engine_named(need: Option<&Value>, have: &str, who: &str, key: &str) ->
     let Some(n) = parse(need) else {
         bail!("{key}: want a version like \"{}\", got {need:?}", short(have));
     };
-    let h = parse(have).expect("the crate version parses");
+    let Some(h) = parse(have) else { bail!("{have:?} is no version") };
     if n > h {
         bail!("{who} needs GAY Engine {need} or newer, but this is {have}: update the engine to play it");
     }

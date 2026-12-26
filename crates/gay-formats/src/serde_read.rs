@@ -30,6 +30,7 @@ pub fn read_each<T: DeserializeOwned>(file: &str, at: &str, v: &Value) -> (T, Ve
                 match key.and_then(|k| rest.as_object_mut().and_then(|m| m.remove(&k))) {
                     Some(_) => {}
                     // Not a map, or an error that names no key: nothing is left to read.
+                    #[expect(clippy::unreachable, reason = "every T here has a default for every key, and no input reaches this")]
                     None => return (read(file, at, &Value::Object(Default::default())).unwrap_or_else(|_| unreachable!("T reads an empty map")), bad),
                 }
             }

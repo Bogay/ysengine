@@ -106,9 +106,9 @@ fn without_home(text: &str, home: &str) -> String {
     }
     for h in [home.replace('\\', "\\\\"), home.to_string(), home.replace('\\', "/")] {
         let mut at = 0;
-        while let Some(i) = out[at..].find(&h).map(|i| at + i) {
+        while let Some(i) = out.get(at..).and_then(|t| t.find(&h)).map(|i| at + i) {
             let end = i + h.len();
-            if out[end..].starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-') {
+            if out.get(end..).is_some_and(|t| t.starts_with(|c: char| c.is_alphanumeric() || c == '_' || c == '-')) {
                 at = end;
             } else {
                 out.replace_range(i..end, "~");

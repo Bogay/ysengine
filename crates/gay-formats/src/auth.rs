@@ -153,7 +153,7 @@ impl Key {
         match self {
             Key::Hs256(s) => {
                 // HMAC takes a key of any length.
-                let mut mac = Hmac::<Sha256>::new_from_slice(s).expect("HMAC takes any key length");
+                let mut mac = Hmac::<Sha256>::new_from_slice(s).map_err(|_| KeyError::Shape)?;
                 mac.update(data);
                 Ok(mac.finalize().into_bytes().to_vec())
             }
@@ -249,18 +249,16 @@ impl Verifier {
     /// The claims of a token signed by one of our keys (not yet checked
     /// for expiry and the rest).
     fn claims(&self, token: &str) -> Result<Value, TokenError> {
-        let mut parts = token.trim().split('.');
-        let (Some(h), Some(c), Some(s), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
-            return Err(TokenError::NotJwt);
-        };
+        // header.claims.signature, and what is signed is the first two.
+        let (signed, s) = token.trim().rsplit_once('.').ok_or(TokenError::NotJwt)?;
+        let (h, c) = signed.split_once('.').filter(|(_, c)| !c.contains('.')).ok_or(TokenError::NotJwt)?;
         let json_of = |part: &str| -> Result<Value, TokenError> {
             crate::load::load::<crate::load::Json>(&B64.decode(part).map_err(|_| TokenError::NotJwt)?).map(|j| j.0).map_err(|_| TokenError::NotJwt)
         };
         let header = json_of(h)?;
         let alg = header.get("alg").and_then(Value::as_str).unwrap_or("");
         let sig = B64.decode(s).map_err(|_| TokenError::NotJwt)?;
-        let signed = &token.trim().as_bytes()[..h.len() + 1 + c.len()];
-        if !self.keys.iter().any(|k| k.checks(alg, signed, &sig)) {
+        if !self.keys.iter().any(|k| k.checks(alg, signed.as_bytes(), &sig)) {
             return Err(TokenError::UntrustedSignature { alg: alg.to_string() });
         }
         let claims = json_of(c)?;
@@ -288,10 +286,10 @@ pub fn clean_name(name: &str) -> String {
 pub fn claims(account: &Account, now: u64, ttl: u64, issuer: Option<&str>, audience: Option<&str>) -> Value {
     let mut c = json!({"sub": account.id, "name": account.name, "iat": now, "exp": now + ttl});
     if let Some(i) = issuer {
-        c["iss"] = json!(i);
+        crate::set(&mut c, "iss", json!(i));
     }
     if let Some(a) = audience {
-        c["aud"] = json!(a);
+        crate::set(&mut c, "aud", json!(a));
     }
     c
 }

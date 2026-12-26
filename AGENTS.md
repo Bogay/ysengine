@@ -119,6 +119,9 @@ working (headless shot, Xvfb window or browser). Use it before opening or mergin
 Outside input (files, saves, messages, answers, assets, package archives) is parsed only in `crates/gay-formats/src/load.rs`,
 `crates/gay-formats/src/load_media.rs` (with its submodules in `load_media/`) and `crates/gay-formats/src/load_archive.rs`: each kind is an `InputKind` with a fuzz case in `crates/fuzz-cases`, and
 clippy.toml disallows the raw parsers anywhere else (fuzz/README.md, "Adding a kind of input").
+Those files, all of gay-formats and gay-ys's reader can't panic: clippy denies `unwrap`, `expect`, `x[i]`,
+slicing and `panic!` there outside tests. Return an error, or use `get`, `strip_prefix`, `split_at` on a place
+just found; `#[expect(clippy::..., reason = "...")]` is for a place that can't fail for a reason you can write down.
 
 ## Running games without a GPU or display (cloud containers)
 

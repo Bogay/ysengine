@@ -65,7 +65,7 @@ pub fn bare_key(b: &str) -> bool {
         && !["true", "false", "null"].iter().any(|w| w.eq_ignore_ascii_case(b))
 }
 
-impl Reader<'_> {
+impl<'a> Reader<'a> {
     fn err(&self, what: impl Into<String>) -> Error {
         Error { at: self.i, what: what.into() }
     }
@@ -81,7 +81,8 @@ impl Reader<'_> {
                 b' ' | b'\t' | b'\n' | b'\r' => self.i += 1,
                 b'#' => {
                     // YAML: a comment starts at a line's start or after a space.
-                    if self.i > 0 && !matches!(self.s[self.i - 1], b' ' | b'\t' | b'\n' | b'\r') {
+                    let before = self.i.checked_sub(1).and_then(|i| self.s.get(i));
+                    if before.is_some_and(|c| !matches!(c, b' ' | b'\t' | b'\n' | b'\r')) {
                         return Err(self.err("a # comment needs a space before it"));
                     }
                     while let Some(c) = self.peek() {
@@ -98,7 +99,8 @@ impl Reader<'_> {
     }
 
     fn value(&mut self, depth: usize) -> Result<Value, Error> {
-        if self.s[self.i..].starts_with(b"---") || self.s[self.i..].starts_with(b"...") {
+        let rest = self.text.get(self.i..).unwrap_or_default();
+        if rest.starts_with("---") || rest.starts_with("...") {
             return Err(self.err("a document marker (--- or ...)"));
         }
         match self.peek() {
@@ -112,7 +114,7 @@ impl Reader<'_> {
                 while self.peek().is_some_and(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-') {
                     self.i += 1;
                 }
-                let word = &self.text[start..self.i];
+                let word = self.since(start);
                 let v = match word {
                     "true" => Value::Bool(true),
                     "false" => Value::Bool(false),
@@ -136,7 +138,12 @@ impl Reader<'_> {
     }
 
     fn char_here(&self) -> char {
-        self.text[self.i..].chars().next().unwrap_or(' ')
+        self.text.get(self.i..).and_then(|t| t.chars().next()).unwrap_or(' ')
+    }
+
+    /// The text from `start` to here (both between characters).
+    fn since(&self, start: usize) -> &'a str {
+        self.text.get(start..self.i).unwrap_or_default()
     }
 
     /// After a bare word or a number: the end, a space, or `,` `]` `}`.
@@ -166,7 +173,7 @@ impl Reader<'_> {
                     while self.peek().is_some_and(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-') {
                         self.i += 1;
                     }
-                    let k = &self.text[at..self.i];
+                    let k = self.since(at);
                     if !bare_key(k) {
                         self.i = at;
                         return Err(self.err(format!("{k} as a key is a {}, not a string: write \"{k}\"", k.to_ascii_lowercase())));
@@ -247,7 +254,7 @@ impl Reader<'_> {
         if n == 0 {
             return Err(self.err("a number with no digits"));
         }
-        if n > 1 && self.s[int_at] == b'0' {
+        if n > 1 && self.s.get(int_at) == Some(&b'0') {
             self.i = int_at;
             return Err(self.err("a number with a leading 0"));
         }
@@ -267,7 +274,7 @@ impl Reader<'_> {
             }
         }
         self.end_of_scalar()?;
-        let text = &self.text[start..self.i];
+        let text = self.since(start);
         match text.parse::<Number>() {
             Ok(n) => Ok(Value::Number(n)),
             // Past f64 (1e999): serde_json won't hold it.
@@ -284,7 +291,7 @@ impl Reader<'_> {
             while self.peek().is_some_and(|c| c != b'"' && c != b'\\' && c >= 0x20 && c != 0x7f) {
                 self.i += 1;
             }
-            out.push_str(&self.text[start..self.i]);
+            out.push_str(self.since(start));
             match self.peek() {
                 None => return Err(self.err("a string with no closing \"")),
                 Some(b'"') => {
