@@ -86,12 +86,15 @@ mod builder;
 pub mod mesh_geometry;
 mod commands;
 mod geom;
+mod kept;
 mod pick;
 mod shapes;
 mod shown;
 mod sprites;
 mod textures;
 mod three;
+
+pub use kept::KeptLists;
 pub use self::{alpha::*, commands::has_feedback, geom::*, pick::*, shown::mix_views, sprites::*, textures::*};
 
 /// How the logical canvas fills the window (`scale` in config).
@@ -1118,6 +1121,9 @@ pub struct Builder<'a> {
     /// Empty vertex lists for the next batches, first one last: a renderer
     /// that hands back the last frame's saves growing them again.
     pub spare: Vec<Vec<Vertex>>,
+    /// What the last frame's long lists were read as (a renderer hands it
+    /// back as well).
+    pub kept: KeptLists,
     /// What a batch command's vertices are gathered in (`draw_copies`).
     scratch: Vec<Vertex>,
     /// Physical pixels per logical pixel. TTF text is rasterized at this

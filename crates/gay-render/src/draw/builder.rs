@@ -7,6 +7,7 @@ impl<'a> Builder<'a> {
         Builder {
             batches: Vec::new(),
             spare: Vec::new(),
+            kept: KeptLists::default(),
             scratch: Vec::new(),
             textures,
             shader: 0,

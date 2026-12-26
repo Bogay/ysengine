@@ -223,6 +223,8 @@ pub struct Gpu {
     /// The last frame's vertex lists, emptied, for the next one to fill
     /// (`keep_verts`).
     spare_verts: Vec<Vec<Vertex>>,
+    /// The last frame's lists, for the next one to find read (`draw/kept.rs`).
+    kept_lists: draw::KeptLists,
     image_pipeline_layout: wgpu::PipelineLayout,
     clear_view: wgpu::TextureView,
     /// By shader id: the images a `defshader` reads (only those that read any).

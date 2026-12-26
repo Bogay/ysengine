@@ -89,3 +89,77 @@ fn view_breakdown() {
         crate::note!("n={n} call {:.2} ms  to_json {:.2} ms  draw json {:.2} ms  draw ysc {:.2} ms", tc * k, tj * k, td * k, tv * k);
     }
 }
+
+/// One 64 x 16 sheet, `items`, with four regions named by their column.
+struct Items;
+impl crate::draw::Textures for Items {
+    fn sprite(&mut self, name: &str) -> Option<(u32, f32, f32)> {
+        (name == "items").then_some((2, 64.0, 16.0))
+    }
+    fn region(&mut self, _: &str, name: &str) -> Result<crate::draw::Region, String> {
+        let col: f32 = name.parse().map_err(|_| format!("no region {name}"))?;
+        Ok(crate::draw::Region { rect: [col * 16.0, 0.0, 16.0, 16.0], pivot: None, slice: None })
+    }
+}
+
+/// Lists kept read from the frame before draw what reading them again does,
+/// whatever changed in between.
+#[test]
+fn kept_lists_draw_what_the_view_says_now() {
+    let ys = crate::ysc_backend::Ysc::new();
+    let frames = ys
+        .eval_value(
+            r##"!ys-0
+=>: !clj |
+  (let [rects {"rects" (vec (range 80)) "colors" (vec (take 20 (cycle ["#f00" "#0f0" [0 0 1]])))}
+        ride {"riders" [[0 9 2 8] [] [1 50 3 40 5 30]] "paths" [[0 0 20 0] [0 5 9 5] [0 9 0 40 30 40]]
+              "regions" [["0" "1"] [] ["1" "1" "2"]] "speeds" [1 1 2.5] "sprite" "items" "size" 4 "now" 6}
+        a [rects ride]]
+    [a a
+     [rects (assoc ride "now" 9)]
+     [rects (assoc-in ride ["riders" 2] [4 50 5 40 6 30])]
+     [rects (assoc-in ride ["riders" 1] [4 50]) ]
+     [rects (assoc-in (assoc-in ride ["riders" 1] [4 50]) ["regions" 1] ["3"])]
+     [rects (assoc-in ride ["paths" 0] [0 0 0 20])]
+     [rects (assoc-in ride ["regions" 0] ["2" "nope"])]
+     [rects (assoc ride "turn" true)]
+     [rects (dissoc ride "regions")]
+     [rects (assoc (dissoc ride "regions") "colors" [["#fff" "#00f"] [] ["#123" "#123" "#456"]])]
+     a
+     [ride rects ride]
+     [(assoc-in rects ["rects" 3] 99) ride]
+     [(dissoc rects "colors") ride]
+     [(assoc rects "colors" ["#fff"]) ride]
+     [(assoc rects "fill" false "color" "#0ff") ride]
+     [] a])
+"##,
+        )
+        .unwrap();
+    let mut kept = crate::draw::KeptLists::default();
+    let (mut drew, mut failed) = (0, 0);
+    for (i, frame) in crate::node::Node::items(crate::view::YscNode(&frames)).unwrap().enumerate() {
+        let draw = |b: &mut crate::draw::Builder, json: bool| {
+            let mut problems = Vec::new();
+            for cmd in crate::node::Node::items(frame).unwrap() {
+                // JSON lists have no address, so they are always read.
+                let done = if json { b.command(&crate::node::Node::to_json(cmd)) } else { b.command(cmd) };
+                problems.extend(done.err());
+            }
+            let verts: Vec<_> = b.batches.iter().map(|x| (x.texture, bytemuck::cast_slice::<_, u8>(&x.verts).to_vec())).collect();
+            (verts, problems)
+        };
+        let mut tex = Items;
+        let mut b = crate::draw::Builder::new(&mut tex);
+        b.kept = kept;
+        let now = draw(&mut b, false);
+        kept = b.kept;
+        kept.end_frame();
+        let mut tex = Items;
+        assert_eq!(now, draw(&mut crate::draw::Builder::new(&mut tex), true), "frame {i}");
+        drew += now.0.len();
+        failed += now.1.len();
+    }
+    assert!(drew > 25, "{drew} batches");
+    // An unknown region, one rider more than regions, one colour for 20.
+    assert_eq!(failed, 3);
+}

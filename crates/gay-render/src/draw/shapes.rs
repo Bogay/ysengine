@@ -391,8 +391,10 @@ impl<'a> Builder<'a> {
             // Many rects in one command: [x y w h x y w h ...], each in its
             // own `colors` entry if given. Far cheaper for a game to build
             // (and to send as JSON) than one map per rect.
-            let colors = batch_colors(cmd, "rects")?;
-            let a = batch_nums(r, 4, "rects")?;
+            let mut kept = std::mem::take(&mut self.kept);
+            let read = kept.rects();
+            read.read(cmd, r)?;
+            let (a, colors) = (&read.nums, &read.colors);
             let rots = batch_rots(cmd, a.len() / 4, "rects")?;
             let of = |i: usize| colors.as_ref().map_or(color, |cs| cs[i]);
             if fill && self.shader == 0 && !a.is_empty() {
@@ -404,12 +406,14 @@ impl<'a> Builder<'a> {
                     let p = rotated(*q, rots.as_ref().map_or(rot, |r| r[i]));
                     push_quad(v, xf, p, [WHITE_UV; 4], of(i));
                 }
+                self.kept = kept;
                 return Ok(());
             }
             for (i, q) in a.chunks_exact(4).enumerate() {
                 let c = of(i);
                 self.rect_shape([q[0], q[1], q[2], q[3]], rots.as_ref().map_or(rot, |r| r[i]), fill, lw, c);
             }
+            self.kept = kept;
         } else if let Some(r) = cmd.get("circles") {
             let colors = batch_colors(cmd, "circles")?;
             for (i, q) in batch_nums(r, 3, "circles")?.chunks_exact(3).enumerate() {
