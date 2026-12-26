@@ -177,11 +177,12 @@ tint =: assoc-in(tint ["solids" 0 "faces" 0 "material"] "wall")
 tint-draw =: model-draw(tint)
 tint-over =: model-draw(tint {"color" "#00ff00"})
 
-# The csg plugin cuts the same faces natively: as many triangles, and the same area.
-defn csg-area(solid): reduce(+ 0 map(\(tri-area(solid _)) apply(concat csg-triangles(solid))))
-defn csg-same?(solid):
-  mine =: mapcat(\(model-face-triangles(solid _)) get(solid "faces"))
-  =>: (count(apply(concat csg-triangles(solid))) == count(mine)) && near?(csg-area(solid) reduce(+ 0 map(\(tri-area(solid _)) mine)))
+# Is every face cut whole: two triangles fewer than its corners, and two more for each hole?
+defn cut-whole?(solid):
+  want =: \((count(get(_ "loop")) + reduce(+ 0 map(count get(_ "holes" []))) + (2 * count(get(_ "holes" [])))) - 2)
+  =>: every?(\((count(model-face-triangles(solid _)) == want(_))) get(solid "faces"))
+# Two corners the wrong way round: the outline crosses itself.
+bent-over =: hash-map("points" vector([0 0 0] [2 0 0] [0 1 0] [1 3 0]) "faces" vector({"loop" [0 1 2 3]}))
 
 # A door cut down to the floor by the csg plugin is a solid as this plugin wants it.
 cut-wall =: model-outline-solid(model-ground() model-rect([0 0] [4 0.25]) 3 "brick")
@@ -217,7 +218,9 @@ cut-door =: csg-boolean(cut-wall model-outline-solid(model-ground() model-rect([
   expect("csg-boolean's door is one closed solid" vector(count(get(cut-door "solids")) model-check(cut-door)) [1 []])
   expect("the frame of the door looks like what cut it" frequencies(map(\(get(_ "material")) get-in(cut-door ["solids" 0 "faces"]))) {"brick" 7 "frame" 3})
   expect("csg-boolean says what is wrong with a solid" csg-boolean({"points" [] "faces" []} cut-wall "union") {"error" "the first solid has no faces"})
-  expect("the csg plugin cuts the same faces into as many triangles" mapv(csg-same? vector(box wall ell two diamonds kite open)) [true true true true true true true])
+  expect("every face is cut whole, holes or not" mapv(cut-whole? vector(box wall ell two diamonds kite open)) [true true true true true true true])
+  expect("a face whose outline crosses itself still shows, as a fan" model-face-triangles(bent-over get-in(bent-over ["faces" 0])) [[0 1 2] [0 2 3]])
+  expect("a face without area has no triangles" model-face-triangles(bent-over {"loop" [0 1 1]}) [])
   expect("a material's colour goes on its mesh, with its image when it has one" mapv(\(vector(get(_ "mesh") get(_ "color") get(_ "texture"))) tint-draw) [["tint.red" "#ff0000" nil] ["tint.wall" "#808080" "bricks"]])
   expect("a colour given to model-draw wins" mapv(\(get(_ "color")) tint-over) ["#00ff00" "#00ff00"])
   expect("a .glb takes the colour as linear light" model-impl-linear("#ff0000") [1.0 0.0 0.0 1])

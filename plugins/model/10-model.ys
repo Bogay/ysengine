@@ -112,100 +112,30 @@ defn model-impl-cross?(a b c d):
             d3 (model-impl-cross2 c d a) d4 (model-impl-cross2 c d b)]
     (and (< (* d1 d2) -1.0e-12) (< (* d3 d4) -1.0e-12)))
 
-# Is p inside triangle abc or on its edge (abc counter-clockwise)?
-defn model-impl-in-tri?(p a b c):
-  =>: (and (>= (model-impl-cross2 a b p) -1.0e-12) (>= (model-impl-cross2 b c p) -1.0e-12) (>= (model-impl-cross2 c a p) -1.0e-12))
-
 # Does p lie on segment ab, away from its ends?
 defn model-impl-on?(a b p):
   =>: (and (<= (abs (model-impl-cross2 a b p)) 1.0e-12)
            (not (model-impl-same2 p a)) (not (model-impl-same2 p b))
            (< (+ (* (- (a 0) (p 0)) (- (b 0) (p 0))) (* (- (a 1) (p 1)) (- (b 1) (p 1)))) 0))
 
-# Does the way from corner i of loop l to point q start inside the face (which
-# lies to the left of its loops)? An outline with holes tied in passes some
-# points twice, and only one of the two corners there faces q.
-defn model-impl-faces?(flat l i q):
-  =>: (let [n (count l)
-            a (get flat (nth l (rem (+ i n -1) n))) b (get flat (nth l i)) c (get flat (nth l (rem (inc i) n)))
-            ab? (> (model-impl-cross2 a b q) 1.0e-12) bc? (> (model-impl-cross2 b c q) 1.0e-12)]
-    (if (> (model-impl-cross2 a b c) 1.0e-12) (and ab? bc?) (or ab? bc?)))
-
-# A hole joined to the outline: both are lists of point numbers into flat (2D
-# points). The hole's rightmost point is tied to the nearest outline point it
-# can see, and the outline then walks out along that tie, round the hole and back.
-defn model-impl-bridge(flat outer hole others):
-  =>: (let [hn (count hole)
-            hi (apply max-key (fn [i] ((get flat (nth hole i)) 0)) (range hn))
-            h (get flat (nth hole hi))
-            loops (into [outer hole] others)
-            blocked? (fn [p]
-                       (some (fn [l]
-                               (let [n (count l)]
-                                 (some (fn [i] (let [q (get flat (nth l i))]
-                                                 (or (model-impl-on? h p q) (model-impl-cross? h p q (get flat (nth l (rem (inc i) n)))))))
-                                       (range n))))
-                             loops))
-            dist (fn [i] (let [p (get flat (nth outer i))] (+ (* (- (p 0) (h 0)) (- (p 0) (h 0))) (* (- (p 1) (h 1)) (- (p 1) (h 1))))))
-            seen (filter (fn [i] (let [p (get flat (nth outer i))]
-                                   (and (model-impl-faces? flat outer i h) (model-impl-faces? flat hole hi p) (not (blocked? p)))))
-                         (range (count outer)))
-            oi (if (empty? seen) 0 (apply min-key dist seen))
-            turned (mapv (fn [k] (nth hole (rem (+ hi k) hn))) (range (inc hn)))]
-    (vec (concat (subvec outer 0 (inc oi)) turned (subvec outer oi))))
-
-# Triangles [[a b c] ...] of point numbers for an outline (counter-clockwise
-# in flat) with holes (clockwise), by cutting ears. A corner is an ear when it
-# turns left and no other point of the outline lies in its triangle.
-defn model-impl-ears(flat outline):
-  =>: (loop [l outline out [] guard 0]
-    (let [n (count l)]
-      (cond
-        (< n 3) out
-        (== n 3) (conj out l)
-        (> guard (* n n)) out
-        :else
-        (let [ear? (fn [i]
-                     (let [ia (nth l (rem (+ i n -1) n)) ib (nth l i) ic (nth l (rem (inc i) n))
-                           a (get flat ia) b (get flat ib) c (get flat ic)]
-                       (and (> (model-impl-cross2 a b c) 1.0e-12)
-                            (not (some (fn [k]
-                                         (let [p (get flat k)]
-                                           (and (not (model-impl-same2 p a)) (not (model-impl-same2 p b)) (not (model-impl-same2 p c))
-                                                (model-impl-in-tri? p a b c))))
-                                       l)))))
-              i (first (filter ear? (range n)))
-              flat-at (when (nil? i)
-                        (first (filter (fn [k] (<= (abs (model-impl-cross2 (get flat (nth l (rem (+ k n -1) n))) (get flat (nth l k)) (get flat (nth l (rem (inc k) n))))) 1.0e-12)) (range n))))
-              cut (fn [k] (vec (concat (subvec l 0 k) (subvec l (inc k)))))]
-          (cond
-            (some? i) (recur (cut i) (conj out [(nth l (rem (+ i n -1) n)) (nth l i) (nth l (rem (inc i) n))]) 0)
-            (some? flat-at) (recur (cut flat-at) out (inc guard))
-            :else out)))))
-
-# Does every corner of the outline turn left? Then a fan from its first point cuts it.
-defn model-impl-convex?(flat l):
-  =>: (let [n (count l)]
-    (every? (fn [i] (> (model-impl-cross2 (get flat (nth l i)) (get flat (nth l (rem (inc i) n))) (get flat (nth l (rem (+ i 2) n)))) 1.0e-12)) (range n)))
-
-defn model-impl-fan(l):
-  =>: (mapv (fn [i] [(nth l 0) (nth l i) (nth l (inc i))]) (range 1 (dec (count l))))
-
-# A face's triangles as point numbers of its solid: [[a b c] ...].
+# A face's triangles as point numbers of its solid: [[a b c] ...]. The csg
+# plugin cuts it (docs/csg.md). A face it can't cut, whose outline crosses
+# itself while a point is dragged, say, gets a fan round its outline, so it
+# still shows. csg-triangles reads every point it gets, so it gets only the
+# face's own, numbered anew.
 defn model-face-triangles(solid face):
-  =>: (let [pts (get solid "points")
-            n (model-face-normal solid face)]
-    (if (nil? n)
-      []
-      (let [frame (model-impl-frame n)
-            used (distinct (apply concat (model-impl-loops face)))
-            flat (reduce (fn [m i] (assoc m i (model-impl-flat frame (nth pts i)))) {} used)
-            holes (sort-by (fn [h] (- (apply max (map (fn [i] ((get flat i) 0)) h)))) (get face "holes" []))
-            outline (loop [o (vec (get face "loop")) hs (vec holes)]
-                      (if (empty? hs) o (recur (model-impl-bridge flat o (vec (first hs)) (vec (rest hs))) (vec (rest hs)))))]
-        (if (and (empty? holes) (model-impl-convex? flat outline))
-          (model-impl-fan outline)
-          (model-impl-ears flat outline)))))
+  =>: (or (let [ids (vec (distinct (apply concat (model-impl-loops face))))
+                own (zipmap ids (range))
+                ring (fn [l] (mapv own l))
+                pts (get solid "points")
+                tris (first (csg-triangles
+                              (hash-map "points" (mapv (fn [i] (nth pts i)) ids)
+                                        "faces" [(hash-map "loop" (ring (get face "loop")) "holes" (mapv ring (get face "holes" [])))])))]
+            (when tris (mapv (fn [t] (mapv ids t)) tris)))
+          (if (model-face-normal solid face)
+            (let [l (get face "loop")]
+              (mapv (fn [i] [(nth l 0) (nth l i) (nth l (inc i))]) (range 1 (dec (count l)))))
+            []))
 
 # ---- checking ----
 
