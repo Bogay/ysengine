@@ -11,6 +11,268 @@ section.
 
 ## Unreleased
 
+## 0.8.0 (2026-12-26)
+
+- **`config()` keys are in groups.** **Breaking:** 27 keys moved into six maps: `window` (`zoom`,
+  `icon`, `resizable`, `fullscreen`, `transparent`, `decorations`, `always-on-top`, `click-through`,
+  and `moves`, which was `window-moves`), `graphics` (`filter`, `hdr`, `vfx-quality`), `online`
+  (`relay`, `netcode`, `rollback-window`, `seats`, `max-players`), `http` (`hosts`, which was the list
+  `http`, and `servers`), `package` (`id`, `version`, `app-id`, `shared`) and `run` (`memory-limit`,
+  `history`, `take`, `performance-record`). Write `window: {zoom: 2, icon: icon}` for `zoom: 2` and
+  `icon: icon`. A game that still has one at the top level stops with an error that says what to write
+  instead, and `gay lint` finds them before a run. Pack a `.gay` game again after the change, and
+  publish a hosted world's new version before its hub moves to this engine: a version with the old
+  keys doesn't start there, so it can't hand over its state. `host-config` gives the groups as the
+  hosted game wrote them ([docs/game-api.md](docs/game-api.md#config-optional)).
+- **The LDtk and Aseprite importers are installed when you need them.** They no longer come with the
+  engine. **Breaking** for a script that runs `ldtk-import` or `aseprite-import`: run
+  `gay pkg add --editor ldtk-import` (or `aseprite-import`) once on that machine. In a window the editor offers
+  it when a project has such files. Scenes, atlases and clips imported before work as they are
+  ([docs/ldtk.md](docs/ldtk.md), [docs/aseprite.md](docs/aseprite.md)).
+- **Darker corners in 3D scenes.** The new [`ao`](docs/plugins/ao.md) plugin darkens corners, cracks and
+  the ground under things (ambient occlusion): `ao-posts` at the end of the group that draws the 3D.
+- **Compare two engines' speed.** `gay bench --against ENGINE` measures another `gay` in the same run and
+  reports what got slower ([docs/performance.md](docs/performance.md#regression-check)). The committed
+  `perf/baseline-ysc.json` is gone, as one machine's numbers did not fit another; `--update` keeps your
+  own in `out/perf-baseline.json`.
+- **Browser games run on the desktop's game core.** `play.html`, and so a web export and the website's
+  player, now loads, starts and updates a game with the same Rust code as `gay run`, where it had a second
+  copy in JavaScript. Games play and look the same. So do the studio (`edit.html`), the sketch and
+  a launcher's sandboxed frames (`frame.html`). `?core=0` in the address of a page other than `frame.html`
+  goes back to the old copy for a release, in case a game behaves differently there; please report it if
+  one does.
+- **Solids joined, cut and intersected.** The native plugin `csg` has `csg-boolean(a b op)`: `"union"`,
+  `"subtract"` or `"intersect"` of two closed solids of flat faces, the shape the model plugin keeps.
+  The result has flat faces again, with their materials ([docs/csg.md](docs/csg.md)).
+- **Cutting faces with holes into triangles, natively.** The new native plugin `csg`
+  (`requires: [csg]`) has `csg-triangles(solid)` for solids of flat faces, the shape the model plugin
+  keeps. A face with 64 holes takes well under a millisecond ([docs/csg.md](docs/csg.md)).
+- `gay dump` also prints the WGSL made from a game's shaders (`shaders`, and `shader_problems` for
+  those that failed), so that a browser or another compiler can check them.
+- **The editor offers to install an official editor plugin** when the project has files that the plugin
+  reads, once a project, and never installs one by itself. The Plugins tool lists the ones you don't have, and
+  `gay pkg add --editor NAME` installs one by its short name
+  ([docs/editor.md](docs/editor.md#plugins-for-a-file-format)).
+- **Films of a game from a recorded run.** The new [`film`](docs/plugins/film.md) plugin reads a
+  YAML file of shots (a stretch of the run, a camera of its own, slow motion, moving type, sounds),
+  previews it with a bar to drag, and `gay movie` renders it. The game itself does not change.
+- **GAYtekeeper's page** shows each pull request's title, how long its test has run and a link to its
+  CI, and for a dropped one the reason with a link to the log. It reloads itself, and new columns are
+  added to the database at the first request after a deploy.
+- **A hosted game plays a recording.** `host-open` takes `"replay"` (a file from `gay run --record`)
+  and `"mute"`. `host-watch` runs updates and answers with parts of the state after each, so a camera
+  can follow a hero through a run it has not shown yet. Desktop only
+  ([host](docs/prelude/host.md#playing-a-recording)).
+  `host-recall` also brings back the meshes the game had made (`mesh-make`).
+- **A hosted game can make meshes.** `mesh-make` and `mesh-free` in a game opened with
+  `host-open` now reach the renderer that draws it, on the desktop and in the browser, so games
+  that build their ground or models as they run (chunks, lathes, built towns) show whole in a
+  `viewport`. They were dropped before, and the meshes were missing.
+- **A hosted game's posts and image groups draw.** A game shown in a `viewport` whose view has a
+  `post`, or a group drawn `into` an image, now gets a frame of its own, so its post-processing and
+  its portals, outlines and masks look as they do in a window. Its posts were left out before, and a
+  group drawn `into` an image was an error. HDR follows the hosting game's `hdr`.
+- **In the browser a game reads files beside its own page.** An `http` `get` whose `url` is a path (`"booths/forest.gay"`) asks for that file in the folder the page is in, with no host listed in `config()`: a street of game booths keeps each game as one `.gay` file beside the page and loads it when the player comes near. Only below the page's folder, and not for a sandboxed game (docs/prelude/http.md, "Files beside the page").
+- **`gay lint` finds `== 0` on a mouse or pad number.** In a window these are floats and `0.0 == 0`
+  is false, so `in.mouse.dx != 0` is true for a mouse that lies still. The new rule `float-zero`
+  suggests `zero?(...)` ([docs/lint.md](docs/lint.md)).
+- **`gay lint` finds image reads that browsers refuse.** The new rule `shader-branch-read` reports
+  `image`, `sample` or `fwidth` in a branch of a `defshader` that depends on the pixel, also inside a
+  `defshader-fn` called there: Chrome with WebGPU can refuse such a shader and draw nothing, while the
+  desktop draws it ([docs/drawing.md](docs/drawing.md#helper-functions-and-loops)).
+- **64 lights in a 3D scene.** A 3D scene uses up to 64 `light3d` lamps at a time instead of 8, and
+  only those that reach something in the picture count. Each part of the picture works out only the
+  lamps that reach it. A game that already sent more than 8 now shows more of them lit.
+- **Add a saved model to the one being modelled.** **Add**, beside each model in the Model tool's
+  list, puts its solids and materials in the open model, picked as one to move, turn, size, copy or
+  delete together, and `{cmd: model-add, name: chair}` does the same
+  ([docs/editor.md](docs/editor.md#model)).
+- **Models: solids cut with solids.** `model-boolean(model solid other op)` in the model plugin makes two
+  solids of a model one, takes one away from the other or keeps what both have, wherever they go through
+  each other: a door down to the floor, a slit that leaves two walls, a round window. The scene editor's
+  command is `{cmd: model-boolean, solid: 0, with: 1, op: subtract}`
+  ([docs/plugins/model.md](docs/plugins/model.md#cutting-solids-with-solids)).
+- **Union, Subtract and Intersect in the Model tool.** Pick a solid, press the button and click the solid
+  that goes through it: the two become one, the second is cut out of the first (a door down to the
+  floor), or what both have stays ([docs/editor.md](docs/editor.md#model)).
+- **Model tool: paint stays through cuts, doors stand on the ground.** Paint, saved or not, follows Union,
+  Subtract, Intersect, Join and Tidy, and the inside of a cut shows the paint of the solid taken away.
+  In and Through take an outline that reaches the face's edge, so a door needs no sill
+  ([docs/editor.md](docs/editor.md#model)).
+- **The Model tool moves holes.** With **Hole** on, a click picks a window, a door or a pocket that was cut
+  before; a drag slides it along the wall, with shift it gets deeper, **Copy** makes a second one and **Delete**
+  closes the wall. Its paint goes along. Scripts and agents have the `model-hole` command
+  ([docs/editor.md](docs/editor.md#model)).
+- **A hole can be moved after it was cut.** A solid of the model plugin remembers what
+  `model-boolean`'s `"subtract"` and `model-pocket` cut out of it. `model-move-hole`, `model-deepen-hole`,
+  `model-copy-hole` and `model-remove-hole` move a window along its wall, change its depth, make a second one or
+  close the wall again
+  ([docs/plugins/model.md](docs/plugins/model.md#moving-a-hole)).
+- **`gay mutate`** changes one place of a game's code at a time (`==` to `!=`, an `assoc` that does
+  nothing) and lists the changes no test notices, the ones that change how the game plays first
+  ([docs/testing.md](docs/testing.md#what-no-test-notices-gay-mutate)).
+- **Post passes that draw an image.** A `post` with `into: {name: shade, size: 0.5}` puts its result in an
+  image for the posts after it, at a smaller size if you like, and still reads the whole frame and its
+  depth. `depth-size` in a shader is how many pixels that depth has. The `ao` plugin uses both to work out
+  its shade at half size.
+- **QR codes.** The native plugin `qr` (`requires: [qr]`) makes a QR code of a text with `qr-encode` and
+  gives the texts of the codes in a PNG or JPEG with `qr-read`, on the desktop and in the browser
+  ([docs/qr.md](docs/qr.md)).
+- **Letters that grow and turn.** A `rich-text` effect can give a letter a `"scale"` and a `"rot"`,
+  about its own middle and with its outline and shadow, and reads `"word"`, the number of its word
+  ([docs/prelude/rich.md](docs/prelude/rich.md#custom-tags)).
+- **Scripts can test a server.** `fetch` in a `gay script` answers the response's `"headers"`, sends
+  HEAD and OPTIONS, a cookie, and a body of plain text (`"text"`) or a file (`"file"`), and keeps the
+  answer's bytes in a file (`"as" "file" "to" path`). `now-ms()` is the time, and `requires` takes
+  `.ys` files beside the script, for code that scripts share ([docs/scripts.md](docs/scripts.md)).
+- **Scripts can open WebSockets and streams.** In a `gay script`, `open-socket(url)` and
+  `open-stream(url)` give a connection, and `conn-next`, `conn-send` and `conn-close` use it, so a
+  script can play a client of an actor or read server-sent events
+  ([docs/scripts.md](docs/scripts.md)).
+- **Deploying a server app to Cloudflare Workers needs no source checkout.** The release's Linux
+  downloads have `gay-server.wasm` next to `gay-server`, and `gay-server build --target workers` takes it
+  from there. It is also a download of its own, `gay-server-<version>.wasm`, for `--wasm FILE`
+  ([docs/server.md](docs/server.md#on-cloudflare-workers)).
+- **Meshes can mirror the sky.** A `defshader` on a mesh reads the camera's sky in any direction with
+  `sky(dir)`, or `sky(dir blur)` for a duller surface, and `scene-light` is all the light the surface
+  takes, point and spot lights included. docs/drawing.md, "Shaders on meshes", has a shiny material.
+- **Spot lights in 3D.** A `light3d` with a `pos` and a direction (`light3d: [0, -1, 0]`) lights only
+  what is inside its `cone` (its width in radians), with an edge as `soft` as you like. 3D groups turn
+  it, and so does an entity's `rot` when its look has a `cone`; the scene editor has a Cone row for it.
+- **A link can lead into a game.** `?param.NAME=VALUE` in the page's address, or
+  `gay run --param NAME=VALUE`, gives the game a short text that `init` finds in `env.params`: a level
+  to start at, or the code of a friend's town
+  ([docs/game-api.md](docs/game-api.md#start-parameters)).
+- **A plugin registry can be plain files on any static host**, such as a GitHub repo: `gay pkg publish` to a
+  folder also writes `index.json`, which lists every package, and `gay pkg search` reads it when the host has
+  no search. `gay pkg index <folder>` writes it again. A plugin's `opens: [.ldtk]` in `plugin.yaml` says
+  which files it is for, and the registry lists that too ([docs/plugins.md](docs/plugins.md#registries)).
+- **`gay test --coverage`** lists the functions of `main.ys` and `src/*.ys` that no test calls, each
+  with its line, and how many the tests do call ([docs/testing.md](docs/testing.md)).
+- **`expect-steps` and `test-steps`** in `gay test` count how much work a frame is, the same on every
+  machine, so a test can hold a budget for it ([docs/testing.md](docs/testing.md#how-much-work-a-frame-is-expect-steps)).
+- **Layout sized by its content.** `ui-layout(rect tree)` places a page, a dialog or a card from a
+  description of its parts: sizes by content (`fit`) beside px, percents and shares, each with a least
+  and a greatest, text that wraps and picks the largest size that fits, and `fits` and `over` to tell
+  when something doesn't. It gives a rect for each name, for the widgets you already use
+  ([docs/prelude/ui-measure.md](docs/prelude/ui-measure.md)).
+- **Film a hosted game with your own camera.** `host-viewport` takes `"between" k`, which draws a
+  moment between the game's last two updates so that slow motion is smooth, `"hud" false` (no 2D
+  overlay), `"light3d"` (another sun) and `"with" [commands]` (your own things in its 3D scene)
+  ([docs/prelude/host.md](docs/prelude/host.md#the-viewport)).
+- **The website has an API reference**: every function of the prelude and the engine's plugins, a page
+  per module, made from the comments in the code as `gay doc` does. The site's search finds functions
+  and docs together, and each guide links to its functions.
+- **`#(...)` takes at most 20 arguments.** A higher `%N` is an error that says so; a large number,
+  such as `%9999999999`, used to take all the memory.
+- **Every function of the prelude and the engine's plugins has a description in `gay doc`.** The 200
+  or so public names that had none are described, internal helpers of the shader compiler and of the
+  `auth`, `registry`, `shelf`, `session`, `email` and `world-update` plugins are no longer listed, and
+  the answers of `auth`'s steps are spelt out.
+- **The editor no longer draws while nothing changes.** A game that hosts others (the editor
+  hosts the game it edits) drew a frame on every pass of its event loop, as fast as the window
+  let it: hundreds of frames a second with the editor left alone. It now draws when a hosted game
+  sends a new picture, and looks for one every 2 ms while an answer is awaited.
+- **The editor's Log tab shows the game's log lines.** It showed 0, 1, 2 in place of each line's
+  tick and text.
+- **Views with tens of thousands of 2D things draw faster.** `riders`, `rects` and `sprites` with long lists
+  are read in about half the time, and their vertices go to the GPU without being gathered and copied again
+  each frame. Rulewright's big works, with 3,600 belts and 30,000 items in view, takes 9 ms of processor
+  time a frame where it took 15 (without a graphics card).
+- **`fs-open-file(id accept "bytes")` reads the file the player picks as bytes**, as
+  docs/prelude/fs.md says. It answered "open-file: as is text, yaml, json, image or file".
+- **No more dropped frame every 64 updates in a game with a big state.** `gay run` keeps past states to
+  step back through, and measured the size of a whole one that often, 25 ms for a state of 20 MB. The bigger
+  the state, the less often it does so now.
+- **A hosted game's mesh questions are answered.** A `{"pick" "mesh"}` effect of a hosted game was
+  taken for a point and answered `[]`, so a VRM avatar in a hosted game never loaded and stood in its
+  T-pose. It is answered about the game's own mesh now, and `{"pick" "particles"}` about its own
+  particle system.
+- **A hosted turn-based game wakes and reads its files.** A hosted game with `tick-rate: 0` now takes
+  its first update when it starts to play, and its `update-again` and `wake-in` effects wake it as in
+  a window. A hosted game's `fs` and `load` requests are answered (they never were), through the
+  hosting game's input like its `http` answers, so tools such as Siftglass and Wayglass work inside
+  another game.
+- **A file beside the page is read where the host wants the visitor's cookies.** An `http` `get` whose `url` is a path goes out as the page's own requests do, with the cookies of the page's own origin, so a game in the frame of a private page can load the files beside it (it got a 403). Requests to a whole address still carry no cookies.
+- **Shaders that read images draw faster.** What a `defshader` with `image(...)` needs of its
+  images was made anew for every draw of every frame; now it is made once and kept while the images
+  stay the same. A 3D game with many meshes under such a shader gains most, in the browser above all.
+- **`init` can return any effect.** `window`, `title`, `cursor`, `fullscreen`, `music`, `tick-rate`
+  and others were dropped without a word on the desktop, and since the browser runs the Rust core there
+  too. They now come out with the first update's effects.
+- **A hosted game that opens or closes no longer rebuilds every shader.** The engine built the
+  pipelines of all shaders again, the host's and every open game's, each time a hosted game with
+  shaders opened or closed, which froze the picture. A shader that didn't change now keeps its
+  pipelines; reloading code that changes one shader builds that one only.
+- **A held key no longer adds frames in a window.** The engine drew an extra frame each time the
+  OS repeated a held key (25 or more a second), on top of the frames its ticks draw, so a heavy
+  game's frames came at uneven gaps while a key was down. A game that ticks now draws only for
+  its ticks; a game with `tick-rate: 0` still updates and draws for each repeat.
+- **Which Linux the release runs on.** The Linux downloads need glibc 2.43 (Ubuntu 26.04), as 0.6.0
+  and 0.7.0 already did, not 2.39 as the docs said. [docs/sharing.md](docs/sharing.md) says how to
+  build for older systems, and `gay bundle` compares with the right version.
+- **New sheets in the Model tool's stamp list.** A sheet sliced in the Assets tool shows in the
+  **Stamp** list when the Model tool is picked again, without a restart or **Refresh**, and so
+  does an added image. A region with a pivot can be stamped: before, it stopped the editor's update
+  ([docs/editor.md](docs/editor.md#model)).
+- **Models with many windows no longer stall the Model tool.** The model plugin cuts faces into
+  triangles with the native `csg-triangles`, so the mesh of a wall with 32 windows takes a few
+  milliseconds instead of about 4 seconds, and `model-collider` gains as much. An outline that touches
+  itself keeps all its triangles.
+- **`assoc-in`, `update-in` and `update` change big data faster.** When nothing else holds the value, they
+  change it in place at every level, where they copied part of each vector or map on the way: one item in a
+  vector of 3,600 inside a map takes 0.3 microseconds instead of 1.8. `assoc(s "xs" assoc(s.xs i x))` still
+  copies, so `assoc-in(s ["xs" i] x)` is now the faster way to write it.
+- **The F1 overlay no longer stalls a game with a large state.** Four times a second it wrote out
+  every part of the state several times over to find what fits on a line, about 25 ms for a state of 3.8 MB.
+- **A game package runs on every host.** In the browser, a game opened from a package (`host-open-pack`)
+  asked the site for the files a package doesn't have. On Cloudflare that request failed instead of
+  answering 404, and the package's `src/` files and plugins were left out, so the game didn't start.
+- **A flat particle file with a range for `angle`, `spread` or `drag` says what is wrong.** These
+  take a number in a flat file, and `[0, 1]` there passed the check and then stopped the game with an
+  internal error when `particle-emitter` ran it. A malformed `parts` list did the same.
+- **A particle file's first draw no longer stops the game**: with an empty shader cache, the first
+  frame that drew particles waited about half a second on the desktop for the graphics driver. Their
+  shader is now built in the background as soon as the game has a particle file, and the CPU draws the
+  particles until it is ready.
+- **New shaders no longer freeze a game's window on Linux and Windows with Vulkan.** A window now
+  opens once the shaders of its first frame are built, and the engine builds the others in the
+  background while the game runs. Until a shader is ready, an edited one draws as it did before the
+  edit, a post pass leaves the picture as it is and any other draw with it is left out; a hosted game
+  stays out of its viewport, so what the hosting game draws under the viewport shows. Screenshots,
+  movies and tests, and the browser and macOS versions, wait for every shader as before.
+- **The browser engine is 5% smaller to download** (8.04 MB gzipped, from 8.46). A change in the Rust
+  compiler had copied the memory allocator into every place that frees memory.
+- **Steadier motion in the browser.** When a game's updates happened to fall just before the screen's refresh, a
+  few in a hundred refreshes showed no new frame and as many skipped one. Such an update now waits the few
+  milliseconds for the refresh.
+- **Long lists that stay the same are read once.** A `rects` or `riders` command that gets the same vectors
+  as in the last frame is drawn from what was read then, so keep such lists in the state instead of making
+  them again in `view`. Rulewright's big works goes from 47 to 58 frames a second on a GTX 1060.
+- **A web export has everything the games inside it need.** For a game that opens others from its own folder
+  (`host-open`), `gay bundle --web` now writes each one's file lists and built-in plugins, where the page met
+  missing files and, on `?core=0`, "unknown plugin".
+- **A game that is heavy to draw no longer grinds to a halt in the browser.** The page drew after
+  every tick, whether or not the browser had shown the last frame. On a phone, or anywhere a frame took
+  longer to draw than a tick, frames piled up until hardly any reached the screen. A frame now waits
+  until the browser has shown the one before, while the ticks keep their rate.
+- **A web export no longer asks the server for mesh files the game doesn't have.** A mesh named without an
+  ending made the page ask for its `.glb` and `.gltf` before its `.obj`, two requests answered 404 for each OBJ
+  mesh. The page now looks in the export's list of files first.
+- **Games run faster in the browser on a slow computer.** The page ran `view` after every tick, also for
+  ticks that no frame showed. It now runs it only for a state that is drawn, or whose view is needed (by a
+  pick, a hosted game or another window). With the CPU slowed 4 times in Chrome, Eaveline goes from about 18
+  to 30 fps, at its full speed. An error in `view` can show a few ticks later there. A computer that keeps up
+  draws as before.
+- **A frame of many passes no longer runs the browser page out of memory.** On WebGL2 the page kept
+  everything a frame submitted to the GPU until the frame was over, so a frame that drew many
+  canvases, layers or hosted games at once could pass the page's 1024 MB and stop the game with
+  "memory went over its limit". What a frame submits is now freed as the frame goes.
+- **Chrome no longer goes black over an image read in a branch.** A shader (`defshader` or
+  `defshader-glsl`) that reads an image or takes a derivative in an `if` that depends on the pixel
+  drew on the desktop, but Chrome with WebGPU refused it, and with it all the 3D or 2D it was drawn with. The
+  browser now draws it as the desktop does.
+
 ## 0.7.0 (2026-12-25)
 
 - **Breaking: a gay-server app reaches a local address only by name.** In app.yaml `fetch:`, `*`,

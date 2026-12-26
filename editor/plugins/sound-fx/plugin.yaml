@@ -2,7 +2,7 @@
 # editor's plugins are built into the binary with the rest of the editor.
 name: sound-fx
 version: "1.0"
-engine: "0.7"
+engine: "0.8"
 kind: ys
 prefix: [sx, ed-sound-fx]   # its own names, and its editor hooks (ed-<tool>-...)
 description: An editor tool that makes sound effects for the game's data/sfx.yaml (the sfx plugin's editor, as in the sketch).

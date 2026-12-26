@@ -1,6 +1,6 @@
 [package]
 name = "gay-qr"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 description = "GAY Engine's QR plugin, a native plugin: text as a QR code's modules, and the texts of the QR codes in a PNG or JPEG."
 license = "MIT"

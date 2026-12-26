@@ -1,1 +1,0 @@
-**A file beside the page is read where the host wants the visitor's cookies.** An `http` `get` whose `url` is a path goes out as the page's own requests do, with the cookies of the page's own origin, so a game in the frame of a private page can load the files beside it (it got a 403). Requests to a whole address still carry no cookies.

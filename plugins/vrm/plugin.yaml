@@ -2,7 +2,7 @@
 # `requires: [vrm]`, or copies this folder into its plugins/.
 name: vrm
 version: "0.1.0"
-engine: "0.7"
+engine: "0.8"
 kind: ys
 requires: [toon]
 description: VRM avatars (0.x and 1.0) - humanoid bone names, expressions as morph weights, MToon materials as toon looks, clips borrowed from an animation library by humanoid bones, eyes and head that look at a point, and spring bones (hair, skirts) kept in the game's state.

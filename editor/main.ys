@@ -54,7 +54,7 @@ defn config()::
   wake: [mouse-move]
   background: '#101218'
   fonts: [outfit, mono]
-  engine: "0.7"
+  engine: "0.8"
   # blender: the Blender import runs Blender (editor/plugins/blender-import).
   # anim-graph: the Graphs tool checks graphs with it (editor/plugins/graphs).
   requires: [credits, blender, pixel, sfx, synth, anim-graph, model, plugins/*]

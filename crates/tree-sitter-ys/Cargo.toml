@@ -1,6 +1,6 @@
 [package]
 name = "tree-sitter-ys"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 rust-version = "1.85"
 description = "Tree-sitter grammar for YS, the language of GAY Engine games (for ast-grep and editors)"

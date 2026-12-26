@@ -2,6 +2,6 @@
 # `requires: [toon]`, or copies this folder into its plugins/.
 name: toon
 version: "0.1.0"
-engine: "0.7"
+engine: "0.8"
 kind: ys
 description: Toon (cel) shading for 3D meshes - two-tone light with soft edges and tinted shade, rim light, hair highlights, a gentler face, ramp images and inverted-hull outlines - as defshaders and a toon-mesh helper.

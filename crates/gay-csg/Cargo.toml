@@ -1,6 +1,6 @@
 [package]
 name = "gay-csg"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 description = "GAY Engine's solids of flat faces, a native plugin: cut faces with holes into triangles, and join, subtract and intersect solids."
 license = "MIT"
