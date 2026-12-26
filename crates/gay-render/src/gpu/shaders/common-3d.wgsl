@@ -31,7 +31,7 @@ struct U3 {
     // depth_fwd: the way the camera looks and (w) its far distance.
     depth_view: vec4<f32>, depth_fwd: vec4<f32>,
     // The lights that reach each of the picture's 16 x 8 tiles (lamps::Lit),
-    // two bits' words a tile, so two tiles a vec4.
+    // two words of bits a tile, so two tiles a vec4.
     lamp_tiles: array<vec4<u32>, 64>,
 };
 @group(0) @binding(0) var<uniform> u: U3;

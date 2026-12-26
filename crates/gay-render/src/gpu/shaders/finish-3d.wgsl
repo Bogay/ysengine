@@ -75,15 +75,15 @@ fn ys_point(k: u32) -> PointLight {
     return u.more_points[k - 8u];
 }
 
-// `start` and the light of the lamps: of eight or fewer, all; of more, those that reach
-// the tile of the picture `world` is in. Picking them costs more than working
-// out a few that light nothing. The first eight are an array of their own:
-// with one long array, a scene of eight lamps drew a quarter slower on Mesa.
+// `start` and the light of the lamps: of eight or fewer, all; of more, those
+// that reach the tile of the picture `world` is in. Picking them costs more
+// than working out a few that light nothing. The first eight are an array of
+// their own: with one long array, a scene of eight lamps drew a quarter slower
+// on Mesa.
 fn ys_lamps(start: vec3<f32>, world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     var lit = start;
     let count = u32(u.eye.w);
     if (count <= 8u) {
-        // A fixed end lets the driver unroll the loop.
         for (var k = 0u; k < count; k = k + 1u) { lit = lit + ys_lamp(u.points[k], world, n); }
         return lit;
     }
