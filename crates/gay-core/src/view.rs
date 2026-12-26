@@ -88,7 +88,7 @@ pub enum ViewNode<'a> {
     Ysc(YscNode<'a>),
 }
 
-/// The items or entries of a [`ViewNode`].
+/// The entries of a [`ViewNode`].
 pub enum Either<A, B> {
     A(A),
     B(B),
@@ -104,15 +104,13 @@ impl<T, A: Iterator<Item = T>, B: Iterator<Item = T>> Iterator for Either<A, B> 
     }
 }
 
-type JsonItems<'a> = std::iter::Map<std::slice::Iter<'a, Value>, fn(&'a Value) -> ViewNode<'a>>;
-type YscViewItems<'a> = std::iter::Map<YscItems<'a>, fn(YscNode<'a>) -> ViewNode<'a>>;
 type JsonEntries<'a> =
     std::iter::Map<<&'a Value as Node<'a>>::Entries, fn((Cow<'a, str>, &'a Value)) -> (Cow<'a, str>, ViewNode<'a>)>;
 type YscViewEntries<'a> =
     std::iter::Map<YscEntries<'a>, fn((Cow<'a, str>, YscNode<'a>)) -> (Cow<'a, str>, ViewNode<'a>)>;
 
 impl<'a> Node<'a> for ViewNode<'a> {
-    type Items = Either<JsonItems<'a>, YscViewItems<'a>>;
+    type Items = ViewNodes<'a>;
     type Entries = Either<JsonEntries<'a>, YscViewEntries<'a>>;
 
     fn get(self, k: &str) -> Option<Self> {
@@ -153,8 +151,8 @@ impl<'a> Node<'a> for ViewNode<'a> {
     }
     fn items(self) -> Option<Self::Items> {
         match self {
-            ViewNode::Json(v) => Node::items(v).map(|it| Either::A(it.map(ViewNode::Json as fn(_) -> _))),
-            ViewNode::Ysc(v) => v.items().map(|it| Either::B(it.map(ViewNode::Ysc as fn(_) -> _))),
+            ViewNode::Json(v) => Node::items(v).map(ViewNodes::Json),
+            ViewNode::Ysc(v) => v.items().map(ViewNodes::Ysc),
         }
     }
     fn len(self) -> Option<usize> {
@@ -205,7 +203,7 @@ fn key_str(k: &YscValue) -> Cow<'_, str> {
 
 #[derive(Clone)]
 pub enum YscItems<'a> {
-    /// A vector and the index of its next item.
+    /// A big vector (a small one is a slice) and the index of its next item.
     Vec(&'a gay_ys_host::gay_ys::Vector, usize),
     Slice(std::slice::Iter<'a, YscValue>),
     Set(gay_ys_host::gay_ys::value::SetIter<'a>),
@@ -301,6 +299,7 @@ impl<'a> Node<'a> for YscNode<'a> {
     }
     fn items(self) -> Option<YscItems<'a>> {
         match self.0 {
+            YscValue::Vec(gay_ys_host::gay_ys::Vector::Small(v)) => Some(YscItems::Slice(v.iter())),
             YscValue::Vec(v) => Some(YscItems::Vec(v, 0)),
             YscValue::List(l) => Some(YscItems::Slice(l.as_slice().iter())),
             YscValue::Set(s) => Some(YscItems::Set(s.iter())),

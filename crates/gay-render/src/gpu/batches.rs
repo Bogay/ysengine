@@ -3,6 +3,42 @@
 use super::*;
 
 impl Gpu {
+    /// Take the vertex lists of batches that have been drawn, so the next
+    /// frame fills the same memory: last first, since a `Builder` takes them
+    /// from the end and a view's batches seldom change much. One far bigger
+    /// than what was in it is let go.
+    pub(super) fn keep_verts(&mut self, batches: Vec<Batch>) {
+        self.spare_verts = batches.into_iter().rev().map(|b| b.verts).filter(|v| v.capacity() <= v.len().max(256) * 4).collect();
+        self.spare_verts.iter_mut().for_each(Vec::clear);
+    }
+
+    /// Put the batches' vertices, one batch after another, in the vertex
+    /// buffer kept for 2D: None when there are none. What is written goes in
+    /// just before the next submit, so each `draw_batches` (which ends with
+    /// one) can use the same buffer.
+    fn write_vertices(&mut self, batches: &[Batch]) -> Option<wgpu::Buffer> {
+        let bytes = batches.iter().map(|b| std::mem::size_of_val(&b.verts[..])).sum::<usize>() as u64;
+        let size = wgpu::BufferSize::new(bytes)?;
+        if self.flat_verts.as_ref().is_none_or(|b| b.size() < bytes) {
+            let most = self.device.limits().max_buffer_size;
+            self.flat_verts = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("2d vertices"),
+                size: bytes.next_power_of_two().clamp(1 << 16, most).max(bytes),
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+                mapped_at_creation: false,
+            }));
+        }
+        let buf = self.flat_verts.clone()?;
+        let mut to = self.queue.write_buffer_with(&buf, 0, size)?;
+        let mut at = 0;
+        for b in batches {
+            let verts: &[u8] = bytemuck::cast_slice(&b.verts);
+            to.slice(at..at + verts.len()).copy_from_slice(verts);
+            at += verts.len();
+        }
+        Some(buf)
+    }
+
     pub(super) fn draw_batches(
         &mut self,
         target: &wgpu::TextureView,
@@ -47,14 +83,7 @@ impl Gpu {
         if self.keep_depth.is_some() || scenes3d.iter().any(|s| self.reads_opaque_depth(s)) {
             self.prepare_depth_copy(target_size);
         }
-        let all: Vec<Vertex> = batches.iter().flat_map(|b| b.verts.iter().copied()).collect();
-        let vbuf = (!all.is_empty()).then(|| {
-            self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: None,
-                contents: bytemuck::cast_slice(&all),
-                usage: wgpu::BufferUsages::VERTEX,
-            })
-        });
+        let vbuf = self.write_vertices(batches);
         // One aligned slot of shader parameters per batch (slot 0: background).
         let stride = (self.device.limits().min_uniform_buffer_offset_alignment as u64).max(PARAMS_SIZE);
         // The lit groups' lights, one after another; each group's first.

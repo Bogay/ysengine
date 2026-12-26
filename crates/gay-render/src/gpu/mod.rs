@@ -218,6 +218,11 @@ pub struct Gpu {
     /// The bind groups `image_bind` made, by the views in them, so a shader
     /// whose images stay the same keeps its own from frame to frame.
     image_binds: std::cell::RefCell<ImageBinds>,
+    /// The buffer the 2D batches' vertices go in (`write_vertices`).
+    flat_verts: Option<wgpu::Buffer>,
+    /// The last frame's vertex lists, emptied, for the next one to fill
+    /// (`keep_verts`).
+    spare_verts: Vec<Vec<Vertex>>,
     image_pipeline_layout: wgpu::PipelineLayout,
     clear_view: wgpu::TextureView,
     /// By shader id: the images a `defshader` reads (only those that read any).

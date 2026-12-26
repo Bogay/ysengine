@@ -13,76 +13,78 @@ struct Copies<'v> {
     linear: bool,
     flip: [bool; 2],
     pivot: Option<[f32; 2]>,
-    region: Option<Region>,
     /// Regions looked up so far, and the last one: copies next to each other
     /// often show the same.
-    regions: HashMap<&'v str, Region>,
-    last: Option<(&'v str, Region)>,
+    regions: HashMap<&'v str, Look>,
+    last: Option<(&'v str, Look)>,
+    /// What a copy without a region of its own shows.
+    shared: Look,
     /// The quads so far. They go to the frame together, since finding their
     /// batch costs more than a quad.
     verts: Vec<Vertex>,
 }
 
+/// The part of the image a copy shows.
+#[derive(Clone, Copy)]
+struct Look {
+    size: [f32; 2],
+    uv: [[f32; 2]; 4],
+    pivot: Option<[f32; 2]>,
+}
+
 impl<'v> Copies<'v> {
-    fn region_of<N: Node<'v>>(&mut self, b: &mut Builder, r: N) -> Result<Region, String> {
+    fn region_of<N: Node<'v>>(&mut self, b: &mut Builder, r: N) -> Result<Look, String> {
         let (what, name) = (self.what, self.name);
         let Some(r) = r.as_str() else { return Err(format!("{what} {name}: region {} is not a name", r.to_json())) };
-        if let Some((_, reg)) = self.last.filter(|l| l.0 == r) {
-            return Ok(reg);
+        if let Some((_, look)) = self.last.filter(|l| l.0 == r) {
+            return Ok(look);
         }
-        let reg = match self.regions.get(r) {
-            Some(&reg) => reg,
-            None => b.textures.region(&self.sheet, r).map_err(|e| format!("{what} {name}: {e}"))?,
+        let look = match self.regions.get(r) {
+            Some(&look) => look,
+            None => self.look(b.textures.region(&self.sheet, r).map_err(|e| format!("{what} {name}: {e}"))?),
         };
-        self.regions.insert(r, reg);
-        self.last = Some((r, reg));
-        Ok(reg)
+        self.regions.insert(r, look);
+        self.last = Some((r, look));
+        Ok(look)
     }
 
-    /// The part of the image a copy shows: its own region, else the shared
-    /// one, else all of it.
-    fn source(&self, region: Option<Region>) -> [f32; 4] {
-        region.or(self.region).map_or([0.0, 0.0, self.size[0], self.size[1]], |r| r.rect)
-    }
-
-    fn pivot_of(&self, region: Option<Region>) -> Option<[f32; 2]> {
-        self.pivot.or(region.or(self.region).and_then(|r| r.pivot))
-    }
-
-    fn quad(&mut self, xf: [f32; 6], pts: [[f32; 2]; 4], src: [f32; 4], color: [f32; 4]) {
-        let pts = pts.map(|p| apply(xf, p));
-        let uv = region_uvs(src, self.size, self.flip[0], self.flip[1]);
-        self.verts.extend([0, 1, 2, 0, 2, 3].map(|k| Vertex { pos: pts[k], uv: uv[k], color }));
+    fn look(&self, r: Region) -> Look {
+        let [_, _, w, h] = r.rect;
+        Look { size: [w, h], uv: region_uvs(r.rect, self.size, self.flip[0], self.flip[1]), pivot: self.pivot.or(r.pivot) }
     }
 }
 
-/// The paths of a `riders` command, measured: each straight part's start
+/// One path of a `riders` command, measured: each straight part's start
 /// along the path, first point, direction (a unit vector) and turn.
+#[derive(Default)]
 struct Path {
     parts: Vec<(f64, [f32; 2], [f32; 2], f32)>,
     len: f64,
 }
 
 impl Path {
-    fn read<'v, N: Node<'v>>(path: N) -> Result<Path, String> {
+    /// Measure `path` here in place of the last one. The turns cost an
+    /// arctangent each, so they are 0 unless asked for.
+    fn read<'v, N: Node<'v>>(&mut self, path: N, turns: bool) -> Result<(), String> {
         let pts = line_points(path, "riders path")?;
         if pts.len() < 2 {
             return Err(format!("a riders path needs two points or more, got {}", pts.len()));
         }
-        let (mut parts, mut len) = (Vec::with_capacity(pts.len() - 1), 0.0);
+        self.parts.clear();
+        self.len = 0.0;
         for w in pts.windows(2) {
             let (dx, dy) = (w[1][0] - w[0][0], w[1][1] - w[0][1]);
             let d = (dx * dx + dy * dy).sqrt();
             if d > 0.0 {
-                parts.push((len, w[0], [dx / d, dy / d], dy.atan2(dx)));
-                len += d as f64;
+                self.parts.push((self.len, w[0], [dx / d, dy / d], if turns { dy.atan2(dx) } else { 0.0 }));
+                self.len += d as f64;
             }
         }
-        if parts.is_empty() {
+        if self.parts.is_empty() {
             // Every point the same: all stand there.
-            parts.push((0.0, pts[0], [0.0, 0.0], 0.0));
+            self.parts.push((0.0, pts[0], [0.0, 0.0], 0.0));
         }
-        Ok(Path { parts, len })
+        Ok(())
     }
 
     /// The point `at` along the path and the turn there.
@@ -135,21 +137,25 @@ impl Builder<'_> {
             linear,
             flip: [flip("flip-x"), flip("flip-y")],
             pivot,
-            region: None,
             regions: HashMap::new(),
             last: None,
-            verts: Vec::new(),
+            shared: Look { size: [w, h], uv: Default::default(), pivot },
+            verts: std::mem::take(&mut self.scratch),
         };
         if let Some(r) = cmd.get("region").filter(|v| !v.is_null()) {
-            c.region = Some(c.region_of(self, r)?);
+            c.shared = c.region_of(self, r)?;
+        } else {
+            c.shared = c.look(Region { rect: [0.0, 0.0, w, h], pivot: None, slice: None });
         }
         Ok(c)
     }
 
     fn draw_copies(&mut self, mut c: Copies) {
         if !c.verts.is_empty() {
-            self.out_filtered(c.texture, c.linear).append(&mut c.verts);
+            self.out_filtered(c.texture, c.linear).extend_from_slice(&c.verts);
+            c.verts.clear();
         }
+        self.scratch = c.verts;
     }
 
     /// `{sprites: [x y w h ...], sprite: name}`: many copies of one image in
@@ -175,12 +181,12 @@ impl Builder<'_> {
         };
         copies.verts.reserve(n * 6);
         for (i, q) in a.as_chunks::<4>().0.iter().enumerate() {
-            let region = match &each {
-                Some(rs) => Some(copies.region_of(self, rs[i])?),
-                None => None,
+            let look = match &each {
+                Some(rs) => copies.region_of(self, rs[i])?,
+                None => copies.shared,
             };
-            let pts = sprite_corners(*q, copies.pivot_of(region), copies.flip[0], copies.flip[1], rots.as_ref().map_or(rot, |r| r[i]));
-            copies.quad(self.xf, pts, copies.source(region), colors.as_ref().map_or(color, |cs| cs[i]));
+            let pts = sprite_corners(*q, look.pivot, copies.flip[0], copies.flip[1], rots.as_ref().map_or(rot, |r| r[i]));
+            push_quad(&mut copies.verts, self.xf, pts, look.uv, colors.as_ref().map_or(color, |cs| cs[i]));
         }
         self.draw_copies(copies);
         Ok(())
@@ -209,6 +215,7 @@ impl Builder<'_> {
         let turn = cmd.get("turn").and_then(N::as_bool).unwrap_or(false);
         let mut copies = self.copies(cmd, "riders")?;
         copies.verts.reserve(riders.iter().filter_map(|r| N::len(*r)).sum::<usize>() * 3);
+        let (mut path, mut last) = (Path::default(), LastColor::default());
         for (k, nums) in riders.into_iter().enumerate() {
             let bad = || format!("riders on path {k}: needs a flat list of numbers, a start and a stop for each");
             let (Some(len), Some(mut nums)) = (nums.len(), nums.items()) else { return Err(bad()) };
@@ -218,29 +225,28 @@ impl Builder<'_> {
             if len == 0 {
                 continue;
             }
-            let path = Path::read(paths[k])?;
+            path.read(paths[k], turn)?;
             let speed = speeds.as_ref().map_or(Ok(speed), |s| number(s[k], "speeds"))?;
             let mut colors = each_rider(&colors, "colors", k, len / 2)?;
             let mut regions = each_rider(&regions, "regions", k, len / 2)?;
             while let (Some(start), Some(stop)) = (nums.next(), nums.next()) {
                 let (Some(start), Some(stop)) = (start.as_f64(), stop.as_f64()) else { return Err(bad()) };
                 let color = match colors.as_mut().and_then(Iterator::next) {
-                    Some(c) => parse_color(c).ok_or_else(|| format!("riders: bad color {}", c.to_json()))?,
+                    Some(c) => last.parse(c).ok_or_else(|| format!("riders: bad color {}", c.to_json()))?,
                     None => color,
                 };
-                let region = match regions.as_mut().and_then(Iterator::next) {
-                    Some(r) => Some(copies.region_of(self, r)?),
-                    None => None,
+                let look = match regions.as_mut().and_then(Iterator::next) {
+                    Some(r) => copies.region_of(self, r)?,
+                    None => copies.shared,
                 };
                 if now < start {
                     continue;
                 }
                 let ([x, y], along) = path.point(((now - start) * speed).min(stop).min(path.len).max(0.0));
-                let src = copies.source(region);
-                let [w, h] = size.unwrap_or([src[2], src[3]]);
-                let pivot = copies.pivot_of(region).or(Some([0.5, 0.5]));
+                let [w, h] = size.unwrap_or(look.size);
+                let pivot = look.pivot.or(Some([0.5, 0.5]));
                 let pts = sprite_corners([x, y, w, h], pivot, copies.flip[0], copies.flip[1], if turn { rot + along } else { rot });
-                copies.quad(self.xf, pts, src, color);
+                push_quad(&mut copies.verts, self.xf, pts, look.uv, color);
             }
         }
         self.draw_copies(copies);
