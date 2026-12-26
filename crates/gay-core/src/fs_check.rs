@@ -178,10 +178,10 @@ pub fn rewrite_over(r: &Value, old: &str) -> Option<String> {
     if r.get("text").is_some() {
         return None;
     }
-    if r.get("header").is_none() {
-        if let Some(text) = crate::yaml_patch::patch_yaml(old, d) {
-            return Some(text);
-        }
+    if r.get("header").is_none()
+        && let Some(text) = crate::yaml_patch::patch_yaml(old, d)
+    {
+        return Some(text);
     }
     let order = crate::load::yaml_order(old)?;
     Some(yaml_header(r.get("header")).ok()? + &yaml_out::to_yaml_ordered(d, &order))

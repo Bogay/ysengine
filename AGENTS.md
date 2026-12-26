@@ -68,7 +68,8 @@ Pages in `docs/` follow one shape and one voice. Match this when you write or ch
   describe the engine in the third person. No "simply", "just", "easily", "e.g." or "Note:";
   write the note as a sentence where it belongs.
 - Name things as the code does: commands as `gay shot`, functions with their arguments the
-  first time, files as paths from the repo root (`crates/gay-render/src/mesh.rs`).
+  first time, files as paths from the repo root (`crates/gay-render/src/mesh.rs`;
+  `cargo xtask paths`, a step of the check, fails on one that isn't there).
 - Wrap lines at about 100 characters (tables and links may run longer).
 - Link the page that explains a term the first time the page uses it. A renamed heading
   changes its anchor: fix the links to it (`gay-server export website --strict-anchors`

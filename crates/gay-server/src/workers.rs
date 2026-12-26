@@ -46,10 +46,10 @@ fn workers_settings(app: &App, vars: &[(String, String)]) -> Result<gay_server_c
     w.vars.extend(vars.iter().cloned());
     let mut env = serde_json::Map::new();
     for (key, var) in [("name", "GAY_WORKERS_NAME"), ("d1", "GAY_WORKERS_D1"), ("r2", "GAY_WORKERS_R2")] {
-        if let Ok(v) = std::env::var(var) {
-            if !v.trim().is_empty() {
-                env.insert(key.into(), serde_json::Value::String(v));
-            }
+        if let Ok(v) = std::env::var(var)
+            && !v.trim().is_empty()
+        {
+            env.insert(key.into(), serde_json::Value::String(v));
         }
     }
     let from_env = gay_server_core::config::workers_config(&serde_json::Value::Object(env)).map_err(|e| {

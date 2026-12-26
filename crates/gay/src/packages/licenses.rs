@@ -178,12 +178,12 @@ mod tests {
         {
             if l.starts_with('[') {
                 in_deps = l == "[dependencies]";
-            } else if in_deps && !l.starts_with('#') {
-                if let Some((n, rest)) = l.split_once(" = ") {
-                    // Path crates are the workspace's own: not listed.
-                    if !rest.contains("path =") {
-                        names.push(n.trim().to_string());
-                    }
+            } else if in_deps && !l.starts_with('#')
+                && let Some((n, rest)) = l.split_once(" = ")
+            {
+                // Path crates are the workspace's own: not listed.
+                if !rest.contains("path =") {
+                    names.push(n.trim().to_string());
                 }
             }
         }

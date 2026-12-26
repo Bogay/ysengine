@@ -190,7 +190,7 @@ server: https://carts.example.org
 private: {letter-ann: 84406b215735d910, letter-bo: 1f0c9e2a7b3d4c55}
 ```
 
-From a script: `gay edit examples/games/letters --cmd '[{cmd: cart-publish, scene:
+From a script: `gay edit mygame --cmd '[{cmd: cart-publish, scene:
 letter, name: letter-ann, private: true}]'`.
 
 ## How it is split

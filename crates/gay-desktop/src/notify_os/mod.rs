@@ -82,6 +82,12 @@ pub struct Thread {
     make: fn() -> Option<Box<dyn Backend>>,
 }
 
+impl Default for Thread {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Thread {
     pub fn new() -> Thread {
         Thread { started: false, to: None, from: None, make: backend }

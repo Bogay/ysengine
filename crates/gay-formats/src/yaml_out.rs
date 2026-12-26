@@ -42,10 +42,10 @@ impl Order {
 
     fn item(&self, i: usize, v: &Value) -> &Order {
         let Order::List(items) = self else { return &LEAF };
-        if let Some(id) = v.get("id").and_then(Value::as_str) {
-            if let Some((_, o)) = items.iter().find(|(n, _)| n.as_deref() == Some(id)) {
-                return o;
-            }
+        if let Some(id) = v.get("id").and_then(Value::as_str)
+            && let Some((_, o)) = items.iter().find(|(n, _)| n.as_deref() == Some(id))
+        {
+            return o;
         }
         match items.get(i) {
             Some((None, o)) => o,

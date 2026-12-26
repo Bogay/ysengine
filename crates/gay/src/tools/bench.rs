@@ -771,7 +771,7 @@ fn rollback(args: impl Iterator<Item = String>) -> Result<()> {
         if !wanted(&o, &name) {
             continue;
         }
-        if o.input.is_none() && recording(&dir, None).map_or(false, |(_, from)| from.is_none()) {
+        if o.input.is_none() && recording(&dir, None).is_ok_and(|(_, from)| from.is_none()) {
             eprintln!("{name}: no bench.jsonl or demo.jsonl (and no --input): timing empty input, which is only the title screen for a game with one");
         }
         let mut runs = Vec::new();

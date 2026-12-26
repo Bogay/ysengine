@@ -28,6 +28,10 @@ check *args:
 file-sizes *args:
     cargo xtask file-sizes {{args}}
 
+# Every file that a comment or a doc names is there (examples: scripts/made-up-paths.txt)
+paths:
+    cargo xtask paths
+
 # Play a game in a window: just run pong
 run game *args: build
     {{bin}} run examples/games/{{game}} {{args}}

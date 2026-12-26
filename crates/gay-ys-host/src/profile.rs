@@ -296,9 +296,9 @@ impl Profile {
             x += self.stacks[r].total_ms * scale;
         }
         let base = h - PAD - ROW;
-        let _ = write!(
+        let _ = writeln!(
             boxes,
-            "<g><title>all: {:.3} ms in YS functions{}</title><rect x=\"{PAD}\" y=\"{base}\" width=\"{:.2}\" height=\"{}\" fill=\"#c8c8d0\" rx=\"2\"/><text x=\"{}\" y=\"{}\">all</text></g>\n",
+            "<g><title>all: {:.3} ms in YS functions{}</title><rect x=\"{PAD}\" y=\"{base}\" width=\"{:.2}\" height=\"{}\" fill=\"#c8c8d0\" rx=\"2\"/><text x=\"{}\" y=\"{}\">all</text></g>",
             all / per,
             if ticks > 0 { " per tick" } else { "" },
             W - 2.0 * PAD,

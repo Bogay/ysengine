@@ -460,7 +460,7 @@ defn claims?(r seat i h):
 defn claimed(r h away):
   first: keep-indexed(\(when((claims?(r _2 _1 h) && (some?(get(_2 "away")) == away)) _1)) st(r "seats"))
 
-# Seat a player (relay.rs Room::seat, seat_logged).
+# Seat a player in the room the hello names.
 defn seat(r id h event):
   r =: if(nil?(st(r "room")) put-st(r "room" new-room(h)) r)
   name =: h.room
@@ -618,7 +618,7 @@ defn entry-step(out e):
     map?(prev): conj(out vector(tick merge(prev or(get(e "changed") hash-map()))))
     else: conj(out vector(tick prev))
 
-# A spectator (relay.rs Room::watch).
+# A spectator of the room the hello names.
 defn watch(r id h event):
   name =: h.room
   n-watching =: count(watchers(r))

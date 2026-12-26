@@ -184,7 +184,7 @@ class Handler(http.server.SimpleHTTPRequestHandler):
         # crates/gay-core/src/save.rs reads them (the browser can't list a folder), and
         # scenes/ + prefabs/ + animations/ + tilesets/ + particles/ + vfx/ + lang/ as scenes.json (see game_scenes).
         # The editor game (editor/, for web/edit.html) is served the same way, and so is a game nested
-        # in another's folder (examples/games/wickline/machine/, which wickline hosts): any folder under games/.
+        # in another's folder (gay-engine-examples has wickline/machine/, which wickline hosts): any folder under games/.
         # A built-in plugin's file, as a game's sources.json names it
         # (plugins/<name>/..., when the game has no plugins/<name>/ of its own), or
         # one of its assets (pack://<name>/<path>, web/engine.js assetUrl).

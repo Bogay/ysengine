@@ -969,10 +969,10 @@ fn story(data: &[u8]) {
     let Some(text) = std::str::from_utf8(data).ok() else { return };
     let native = |name: &str| gay_ys_host::plugins::function(name).unwrap_or_else(|| panic!("no {name}: build gay-ys-host with the avg feature")).f;
     let ir = V::str(text);
-    if native("avg-story")(&[ir.clone()]).is_err() {
+    if native("avg-story")(std::slice::from_ref(&ir)).is_err() {
         return;
     }
-    let Ok(mut st) = native("avg-start")(&[ir.clone()]) else { return };
+    let Ok(mut st) = native("avg-start")(std::slice::from_ref(&ir)) else { return };
     let mut ans = V::Nil;
     for i in 0..200usize {
         let opts = from_json(&json!({"debug": i % 2 == 0}));
@@ -1226,10 +1226,10 @@ fn markdown(data: &[u8]) {
     let _ = native("md-html")(std::slice::from_ref(&t));
     // A web page: with raw HTML off (the default) no tag of the text's own
     // gets through, whatever the text.
-    if let Ok(V::Map(p)) = &native("md-page")(std::slice::from_ref(&t)) {
-        if let Some(V::Str(h)) = p.get(&V::str("html")) {
-            assert!(!h.to_ascii_lowercase().contains("<script"), "md-page let a script tag through: {h:?}");
-        }
+    if let Ok(V::Map(p)) = &native("md-page")(std::slice::from_ref(&t))
+        && let Some(V::Str(h)) = p.get(&V::str("html"))
+    {
+        assert!(!h.to_ascii_lowercase().contains("<script"), "md-page let a script tag through: {h:?}");
     }
     let opts = V::map(Map::from_distinct(vec![(V::str("raw-html"), V::Bool(true)), (V::str("md-links"), V::str(".html"))]));
     let _ = native("md-page")(&[t.clone(), opts]);

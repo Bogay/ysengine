@@ -148,7 +148,7 @@ the editor (`gay edit examples/games/ldtk-demo`) and, with the importer installe
   picked up, or a button's `targets` field (an LDtk entity reference, now an
   entity id) points at it. Walking off a room's edge finds the neighbour in
   `ldtk.neighbours` whose `ldtk.world` rectangle holds that point, and enters
-  it there. `tests/demo.ys` checks each of these.
+  it there. `examples/games/ldtk-demo/tests/demo.ys` checks each of these.
 
 To try the round trip, open the project in LDtk, move a door or paint a wall,
 and save with the editor's Watch on: the scene reloads in the editor, and a

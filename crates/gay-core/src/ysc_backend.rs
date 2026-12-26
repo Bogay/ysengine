@@ -30,6 +30,12 @@ pub struct Ysc {
     rt: RefCell<gay_ys_host::Instance>,
 }
 
+impl Default for Ysc {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Ysc {
     pub fn new() -> Ysc {
         crate::game::register_precompiled_prelude();
