@@ -936,8 +936,20 @@ it.
   face of the other, both faces go and the larger keeps what the smaller doesn't cover, so a
   porch drawn beside a house or a chimney drawn on its roof becomes part of it. The smaller face
   may sit inside the larger, reach its edges or cover it. Solids that only overlap in part, or
-  that pass through each other, don't join; they stay two solids of the same model. The
-  [`model-boolean` command](#commands-for-agents-and-scripts) puts those together.
+  that pass through each other, don't join: use **Union** for those. Unlike **Union**, **Join** also
+  takes solids that are open somewhere.
+- **Union**, **Subtract** and **Intersect** put two closed solids together where they go through
+  each other: they make them one, take the second away from the first, or keep what both have. Pick
+  a face of the main solid, press the button, then click the second solid. To cut a door, draw a
+  block through the wall, pick the wall, press **Subtract** and click the block. The second solid
+  is gone afterwards (press **Copy** first to keep one), and the inside of the cut has its
+  materials. The result stays picked for the next cut, and one operation is one undo step. While
+  the button waits for the second click its name is in brackets; escape or a second press stops it.
+  A cut that leaves several parts makes each a solid. When the two don't touch (an edge or a point
+  in common doesn't count) or nothing would be left, the line under the buttons says so and the
+  model stays as it is. A group put in with **Add** counts as one second solid: with the group picked,
+  press the button, then click the main solid. In a **Union** those of the group that touch nothing
+  stay solids of their own.
 - **Tidy** makes faces that lie in one plane, share an edge and look the same into one face, and
   drops the points left as needless stops on straight edges, in the picked solid or in all of
   them. It gathers up what cuts, bent faces and joins leave behind, and the model bakes to fewer
@@ -978,7 +990,7 @@ it.
   past what is there along x, as one undo step, and turns the camera to show it all. They come picked as one, with **Whole** on: a
   drag, the handles, **Turn**, **Scale**, **Copy** and **Delete** take them all together until a
   click picks something else, and from then on each is a solid of its own. Move them face to face
-  with the rest and **Join** makes two solids one. It adds a copy, so the saved file stays as it
+  with the rest and **Join** makes two solids one, or into it for **Union** and **Subtract**. It adds a copy, so the saved file stays as it
   is and later changes to it don't show here. Its materials come along (one whose name means
   something else here gets a number after it), its paint does not.
 - **To scene**, beside a saved model in the list, puts it in the open scene: one entity at

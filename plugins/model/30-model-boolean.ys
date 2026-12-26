@@ -3,6 +3,11 @@
 # ---- solids that go through each other ----
 # csg-boolean (the native csg plugin, docs/csg.md) on two solids of a model.
 
+# What model-boolean says when the two solids don't meet, and when the second
+# covers all of the first.
+MODEL-APART =: set(["the solids have no space in common" "the solids don't touch"])
+MODEL-NOTHING-LEFT =: "nothing would be left"
+
 # What csg-boolean makes of two solids, [] when it can't.
 defn model-impl-boolean(a b op): get(csg-boolean(a b op) "solids" [])
 
@@ -19,7 +24,7 @@ defn model-impl-meet?(a b):
 defn model-impl-boolean-idle(a b op parts):
   cond:
     (op == "intersect"): when(empty?(parts) "the solids have no space in common")
-    empty?(parts): "nothing would be left"
+    empty?(parts): MODEL-NOTHING-LEFT
     (op == "subtract"): when(empty?(model-impl-boolean(a b "intersect")) "the solids have no space in common")
     (count(parts) == 1): nil
     else: when(not(model-impl-meet?(a b)) "the solids don't touch")

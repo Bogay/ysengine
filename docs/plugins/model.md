@@ -246,11 +246,12 @@ fx(s model-export("glb" m "user://room.glb"))
 
 ## Cost
 
-Cutting faces and building meshes runs in YS when the game asks, not every frame. A box's mesh
-takes about 0.3 ms and a 24-sided cylinder's about 2 ms. A convex face without holes is cut as a
-fan; any other face is cut ear by ear, and each ear looks at every other point of the outline, so
-a wall face with two windows also takes about 2 ms. Bake or make a model once and keep the result.
-`model-boolean` takes about 0.5 ms for two boxes. `model-glb` turns every number into bytes in YS, about 15 ms for a thousand corners.
+Cutting faces and building meshes runs in YS when the game asks, not every frame. A box's mesh takes
+about 0.3 ms and a 24-sided cylinder's about 2 ms. A convex face without holes is cut as a fan; any
+other face is cut ear by ear, and each ear looks at every other point of the outline, so a wall face
+with two windows also takes about 2 ms. Bake or make a model once and keep the result.
+`model-boolean` takes about 0.5 ms for two boxes. `model-glb` turns every number into bytes in YS,
+about 15 ms for a thousand corners.
 
 ## Limits
 
@@ -269,6 +270,7 @@ a wall face with two windows also takes about 2 ms. Bake or make a model once an
 
 ## Tests
 
-`scripts/test-packages.sh model` runs `plugins/model/tests/model.ys`: closed and open solids,
-faces with holes and concave outlines keeping their area, solids cut and joined keeping their volume, smooth normals on a cylinder, the OBJ
-text, the draw commands, the physics shape and the `.glb` header, floats and UTF-8.
+`scripts/test-packages.sh model` runs `plugins/model/tests/model.ys`: closed and open solids, faces
+with holes and concave outlines keeping their area, solids cut and joined keeping their volume,
+smooth normals on a cylinder, the OBJ text, the draw commands, the physics shape and the `.glb`
+header, floats and UTF-8.
