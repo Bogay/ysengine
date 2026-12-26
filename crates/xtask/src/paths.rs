@@ -22,16 +22,16 @@ struct Named {
 }
 
 pub fn run() -> Result<bool, String> {
-    let files = tracked(&[])?;
-    let folders: BTreeSet<&str> = files.iter().flat_map(|f| f.match_indices('/').map(|(i, _)| &f[..i])).collect();
-    let tops: BTreeSet<&str> = files.iter().filter_map(|f| Some(f.split_once('/')?.0)).collect();
+    let all = files(&[])?;
+    let folders: BTreeSet<&str> = all.iter().flat_map(|f| f.match_indices('/').map(|(i, _)| &f[..i])).collect();
+    let tops: BTreeSet<&str> = all.iter().filter_map(|f| Some(f.split_once('/')?.0)).collect();
     let text = fs::read_to_string(LIST).map_err(|e| format!("reading {LIST}: {e}"))?;
     let made_up = made_up(&text);
-    let there = |p: &str| files.contains(p) || folders.contains(p);
+    let there = |p: &str| all.contains(p) || folders.contains(p);
 
     let mut missing = Vec::new();
     let mut used = BTreeSet::new();
-    for file in tracked(KINDS)? {
+    for file in files(KINDS)? {
         if HISTORY.iter().any(|h| file.starts_with(h)) || file.contains("/vendor/") {
             continue;
         }
@@ -125,8 +125,9 @@ fn paths<'a>(line: &'a str, tops: &BTreeSet<&str>) -> Vec<&'a str> {
     out
 }
 
-fn tracked(kinds: &[&str]) -> Result<BTreeSet<String>, String> {
-    let out = Command::new("git").args(["ls-files", "-z", "--"]).args(kinds).output().map_err(|e| format!("running git ls-files: {e}"))?;
+/// The repo's files of these kinds, with those not added yet: the check runs before a commit.
+fn files(kinds: &[&str]) -> Result<BTreeSet<String>, String> {
+    let out = Command::new("git").args(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"]).args(kinds).output().map_err(|e| format!("running git ls-files: {e}"))?;
     if !out.status.success() {
         return Err("git ls-files failed".into());
     }
