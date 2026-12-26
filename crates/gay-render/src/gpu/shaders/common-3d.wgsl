@@ -10,7 +10,7 @@ struct PointLight { pos_range: vec4<f32>, color: vec4<f32>, cone: vec4<f32> };
 // dot(vec4(world, 1), clip) below 0 left out (all zeros: none).
 struct U3 {
     view_proj: mat4x4<f32>, sun_dir: vec4<f32>, sun_color: vec4<f32>, ambient: vec4<f32>,
-    eye: vec4<f32>, fog_color: vec4<f32>, fog_range: vec4<f32>, clip: vec4<f32>, points: array<PointLight, 8>,
+    eye: vec4<f32>, fog_color: vec4<f32>, fog_range: vec4<f32>, clip: vec4<f32>, points: array<PointLight, 8>, more_points: array<PointLight, 56>,
     // The canvas size and game time, as `defshader` shaders read them.
     size: vec2<f32>, time: f32, _pad3: f32,
     // The sun's shadow maps (mesh::sun_shadow_views), sharpest first, tiles of
@@ -30,6 +30,9 @@ struct U3 {
     // depth_view: the viewport in target pixels (x, y, width, height);
     // depth_fwd: the way the camera looks and (w) its far distance.
     depth_view: vec4<f32>, depth_fwd: vec4<f32>,
+    // The lights that reach each of the picture's 16 x 8 tiles (lamps::Lit),
+    // two bits' words a tile, so two tiles a vec4.
+    lamp_tiles: array<vec4<u32>, 64>,
 };
 @group(0) @binding(0) var<uniform> u: U3;
 @group(0) @binding(1) var shadow_map: texture_depth_2d;

@@ -234,9 +234,9 @@ impl Gpu {
         u[16..19].copy_from_slice(&l.dir);
         u[20..23].copy_from_slice(&l.color);
         u[24..27].copy_from_slice(&l.ambient);
-        let points = scene.point_lights();
+        let lit = crate::lamps::lit(&scene.points, scene.camera.pos, &vp);
         u[28..31].copy_from_slice(&scene.camera.pos);
-        u[31] = points.len() as f32;
+        u[31] = lit.lights.len() as f32;
         if let Some(f) = scene.camera.fog {
             u[32..35].copy_from_slice(&f.color);
             u[35] = 1.0;
@@ -251,7 +251,7 @@ impl Gpu {
         if let Some(plane) = scene.camera.clip {
             u[40..44].copy_from_slice(&plane);
         }
-        for (k, p) in points.iter().enumerate() {
+        for (k, p) in lit.lights.iter().enumerate() {
             let at = 44 + k * crate::lamps::LIGHT_FLOATS;
             u[at..at + crate::lamps::LIGHT_FLOATS].copy_from_slice(&p.floats());
         }
@@ -394,7 +394,7 @@ impl Gpu {
         }
         let uniform = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("3d"),
-            contents: bytemuck::cast_slice(&u),
+            contents: &[bytemuck::cast_slice(&u), bytemuck::cast_slice(&lit.tiles)].concat(),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         // Group 0 for the first pass (and the only one without a shader that

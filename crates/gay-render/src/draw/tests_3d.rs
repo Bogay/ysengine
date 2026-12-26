@@ -979,31 +979,6 @@ fn light3d_spot_lights_parse() {
     assert!(err(json!({"light3d": true, "pos": [0, 0, 0], "cone": 1, "soft": 2})).contains("soft needs a number from 0 to 1"));
 }
 
-/// More than MAX_POINT_LIGHTS: the nearest to the camera, ties in command order.
-#[test]
-fn point_lights_nearest_eight() {
-    use crate::mesh::{nearest_points, PointLight, MAX_POINT_LIGHTS};
-    let at = |x: f32, range: f32| PointLight { pos: [x, 0.0, 0.0], color: [1.0; 3], range, spot: None };
-    // Twelve lights, farthest first; two pairs at the same distance.
-    let mut lights: Vec<PointLight> = (0..10).rev().map(|i| at(i as f32 * 2.0 + 1.0, 1.0)).collect();
-    lights.push(at(-3.0, 2.0)); // as far as x 3, and after it
-    lights.push(at(-1.0, 3.0)); // as far as x 1, and after it
-    let got = nearest_points(&lights, [0.0; 3]);
-    assert_eq!(got.len(), MAX_POINT_LIGHTS);
-    let xs: Vec<(f32, f32)> = got.iter().map(|l| (l.pos[0], l.range)).collect();
-    assert_eq!(xs, [(1.0, 1.0), (-1.0, 3.0), (3.0, 1.0), (-3.0, 2.0), (5.0, 1.0), (7.0, 1.0), (9.0, 1.0), (11.0, 1.0)]);
-    // Fewer: all of them. Through the scene, from its camera.
-    assert_eq!(nearest_points(&lights[..3], [0.0; 3]).len(), 3);
-    let mut t = CubeAndImage;
-    let mut b = Builder::new(&mut t);
-    b.command(&json!({"camera3d": [19, 0, 0]})).unwrap();
-    for l in &lights {
-        b.command(&json!({"light3d": true, "pos": l.pos, "range": l.range})).unwrap();
-    }
-    assert_eq!(b.scene.point_lights()[0].pos, [19.0, 0.0, 0.0]);
-    assert_eq!(b.scene.point_lights().last().unwrap().pos, [5.0, 0.0, 0.0]);
-}
-
 /// camera3d's `fog: {color near far}`.
 #[test]
 fn camera3d_fog_parses() {

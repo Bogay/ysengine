@@ -656,6 +656,13 @@ fn point_lights_and_fog() {
     let p = img.get_pixel(24, 16).0;
     assert!(p[0] > 80 && p[0] < under[0] && p[1] == 0 && p[2] == 0, "a dimmer red lamp on the right: {p:?}");
     assert_eq!(img.get_pixel(8, 16).0, black);
+    // Forty lamps in a grid each light the floor under them, the ninth and
+    // the last as the first, and dark is left between.
+    let grid: Vec<_> = (0..40).map(|i| serde_json::json!({"light3d": true, "pos": [(i % 8) as f32 * 1.4 - 4.9, 0.3, (i / 8) as f32 * 2.0 - 4.0], "range": 0.7})).collect();
+    let many = shoot(&mut gpu, floor(grid.clone(), false));
+    let sum = |img: &image::RgbaImage| img.pixels().map(|p| p.0[0] as u64).sum::<u64>();
+    let each: u64 = grid.iter().map(|l| sum(&shoot(&mut gpu, floor(vec![l.clone()], false)))).sum();
+    assert!(sum(&many) == each && each > 0, "all together as bright as one by one: {} and {each}", sum(&many));
     // A spot light: a disc on the floor, dark outside its cone, as bright in
     // its middle as a point light there, and turned away none at all.
     let spot = |dir: serde_json::Value| serde_json::json!({"light3d": dir, "pos": [0, 4, 0], "range": 12, "cone": 1, "soft": 0.4});
@@ -797,11 +804,14 @@ fn camera_clip_plane() {
     }
 }
 
-/// The 3D shader's light array is MAX_POINT_LIGHTS long.
+/// The 3D shader's two light arrays hold MAX_POINT_LIGHTS, and its tiles are `lamps::TILES`.
 #[test]
 fn shader_3d_light_array_size() {
-    assert!(COMMON_3D.contains(&format!("array<PointLight, {}>", crate::mesh::MAX_POINT_LIGHTS)));
-    assert_eq!(U3_FLOATS * 4, 1088);
+    assert!(COMMON_3D.contains(&format!("points: array<PointLight, 8>, more_points: array<PointLight, {}>", crate::mesh::MAX_POINT_LIGHTS - 8)));
+    assert_eq!(U3_FLOATS * 4, 3776);
+    let tiles = crate::lamps::TILES;
+    assert!(COMMON_3D.contains(&format!("lamp_tiles: array<vec4<u32>, {}>", tiles[0] * tiles[1] / 2)));
+    assert!(FINISH_3D.contains(&format!("vec2<f32>({:?}, {:?})", tiles[0] as f32, tiles[1] as f32)));
 }
 
 /// `blend: add` on 3D draws adds their colour (times alpha) over what is

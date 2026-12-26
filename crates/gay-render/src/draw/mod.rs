@@ -845,7 +845,7 @@ pub struct Scene3d {
     pub camera: crate::mesh::Camera,
     pub light: crate::mesh::Light,
     /// Its `light3d` commands with `pos`, in command order (the renderer
-    /// lights with the nearest `MAX_POINT_LIGHTS`, `Scene3d::point_lights`).
+    /// lights with the nearest `MAX_POINT_LIGHTS` in the picture, `lamps::lit`).
     pub points: Vec<crate::mesh::PointLight>,
     pub draws: Vec<Draw3d>,
     /// How many 2D batches draw behind the 3D scene (None: no 3D command).
@@ -932,12 +932,6 @@ pub struct DrawInfo {
 }
 
 impl Scene3d {
-    /// The point lights the renderer lights this scene with: the
-    /// `MAX_POINT_LIGHTS` nearest the camera, ties in command order.
-    pub fn point_lights(&self) -> Vec<crate::mesh::PointLight> {
-        crate::mesh::nearest_points(&self.points, self.camera.pos)
-    }
-
     /// The camera's view-projection for the aspect it is drawn at, before
     /// it is squeezed into a clip rect: its view volume is what shows.
     fn camera_proj(&self, logical: (u32, u32)) -> crate::mesh::Mat4 {
