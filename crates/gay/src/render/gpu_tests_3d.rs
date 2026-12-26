@@ -352,6 +352,67 @@ fn mesh_shaders_read_the_sun() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Mesh shaders read the camera's sky in any direction, sharp or blurred
+/// (`sky`, the ambient light without one), and all the light on the surface
+/// (`scene-light`): an `unlit` mesh lit by its shader is the plain lit mesh.
+#[test]
+fn mesh_shaders_read_the_sky_and_the_light() {
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("gay-engine-mesh-sky-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
+    // A panorama of black and white stripes.
+    image::RgbaImage::from_fn(128, 64, |x, _| image::Rgba(if x / 4 % 2 == 0 { [255; 4] } else { [0, 0, 0, 255] })).save(dir.join("assets/stripes.png")).unwrap();
+    let src = "!ys-0\ndefshader toward(uv color):\n  dir =: param(vec3)\n  =>: vec4(sky(dir) 1)\n\
+               defshader blurred(uv color):\n  =>: vec4(sky(reflect((view-dir * -1) world-normal) blur) 1)\n\
+               defshader lit(uv color):\n  =>: vec4((color.rgb * scene-light) color.a)\n\
+               defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+    std::fs::write(dir.join("main.ys"), src).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
+    assert_eq!(game.error, None);
+    let instance = instance();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    assert_eq!(gpu.set_shaders(&game.shaders), Vec::<String>::new());
+    use serde_json::json;
+    let mut shot = |cmds: serde_json::Value| gpu.render_to_image((64, 64), [0.0, 0.0, 0.0, 1.0], cmds.as_array().unwrap(), None).unwrap();
+    let mut toward = |cam: serde_json::Value, dir: [f32; 3]| {
+        let cube = json!({"mesh": "cube", "unlit": true, "shader": "toward", "params": {"dir": dir}});
+        shot(json!([cam, {"light3d": [0, 0, -1], "ambient": [0, 1, 1]}, cube])).get_pixel(32, 32).0
+    };
+    let gradient = json!({"camera3d": [0, 0, 3], "sky": {"top": [1, 0, 0], "horizon": [0, 1, 0], "bottom": [0, 0, 1]}});
+    assert_eq!(toward(gradient.clone(), [0.0, 2.0, 0.0]), [255, 0, 0, 255], "any length");
+    assert_eq!(toward(gradient.clone(), [0.0, -1.0, 0.0]), [0, 0, 255, 255]);
+    assert_eq!(toward(gradient, [1.0, 0.0, 0.0]), [0, 255, 0, 255]);
+    assert_eq!(toward(json!({"camera3d": [0, 0, 3]}), [0.0, 1.0, 0.0]), [0, 255, 255, 255], "no sky: the ambient light");
+    let mut spread = |blur: f32| {
+        let ball = json!({"mesh": "sphere", "scale": 2, "unlit": true, "shader": "blurred", "params": {"blur": blur}});
+        let img = shot(json!([{"camera3d": [0, 0, 3], "sky": "stripes"}, ball]));
+        let row: Vec<u8> = (22..42).map(|x| img.get_pixel(x, 32).0[0]).collect();
+        row.iter().max().unwrap() - row.iter().min().unwrap()
+    };
+    assert!(spread(0.0) > 200 && spread(1.0) < 40, "sharp {} and blurred {}", spread(0.0), spread(1.0));
+    let mut lit = |own: bool| {
+        let mut ball = json!({"mesh": "sphere", "scale": 2, "color": [0.8, 0.5, 0.3, 1]});
+        if own {
+            ball.as_object_mut().unwrap().extend(json!({"unlit": true, "shader": "lit", "params": {}}).as_object().unwrap().clone());
+        }
+        shot(json!([
+            {"camera3d": [0, 0, 3]},
+            {"light3d": [-1, -1, -1], "shadows": true, "color": [0.5, 0.5, 0.4]},
+            {"light3d": true, "pos": [1.5, 0, 1.5], "color": [0, 0.4, 0.6]},
+            {"light3d": [0, -1, 0], "pos": [0, 2, 0], "cone": 0.6, "color": [0.5, 0, 0]},
+            ball,
+            {"mesh": "cube", "pos": [0.6, 1.2, 0.9], "scale": 0.3}
+        ]))
+    };
+    let (own, plain) = (lit(true), lit(false));
+    let most = own.as_raw().iter().zip(plain.as_raw()).map(|(a, b)| a.abs_diff(*b)).max().unwrap();
+    assert!(most <= 1, "its own light and the engine's differ by {most}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// `defshader-vertex`: a mesh shader's vertex part moves vertices
 /// before they are drawn, shares the shader's params, and its draws are
 /// never culled (their bounds say nothing). Alone, it draws the mesh's

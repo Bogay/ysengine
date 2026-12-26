@@ -13,7 +13,7 @@ use super::*;
 
 /// The inputs that differ from pixel to pixel. Any other free name is a
 /// parameter or the same for the whole draw (`time`, `sun-dir`).
-const VARYING: &[&str] = &["uv", "color", "xy", "world-pos", "world-normal", "view-dir", "ambient", "sunlit"];
+const VARYING: &[&str] = &["uv", "color", "xy", "world-pos", "world-normal", "view-dir", "ambient", "sunlit", "scene-light"];
 
 /// Whether op compares the pixel with its neighbours.
 fn needs_neighbours(op: &str) -> bool {

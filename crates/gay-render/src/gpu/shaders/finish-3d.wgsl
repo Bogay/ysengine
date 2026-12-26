@@ -103,6 +103,23 @@ fn ys_lamps(start: vec3<f32>, world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     return lit;
 }
 
+// All the light a surface at `world` facing `n` takes: the ambient light,
+// the sun past its shadows, and the point and spot lights.
+fn ys_light_at(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let facing = max(dot(n, -u.sun_dir.xyz), 0.0);
+    var lit = ys_ambient_at(n) + u.sun_color.rgb * facing * select(1.0, ys_sunlit(world, n), facing > 0.0);
+    if (u.sun_dir.w > 0.5) {
+        // An editor's full bright (draw::View3d): a grey for each way a face
+        // turns (up lightest, then x, z, down), so a box's sides differ, and
+        // lighter higher up, so a box's top stands out from the floor.
+        let s = n * n;
+        let face = s.x * 0.55 + s.z * 0.38 + s.y * select(0.3, 0.88, n.y > 0.0);
+        lit = vec3<f32>(face * clamp(0.75 + 0.15 * world.y, 0.5, 1.0));
+    }
+    if (u.eye.w > 0.5) { lit = ys_lamps(lit, world, n); }
+    return lit;
+}
+
 // Light, cut out and fog the surface colour `c` (vertex colour times tint
 // times texture, or what a shader made of them).
 fn ys_finish3(i: VOut, c: vec4<f32>) -> vec4<f32> {
@@ -111,17 +128,7 @@ fn ys_finish3(i: VOut, c: vec4<f32>) -> vec4<f32> {
     // The camera's clip plane: only its front side.
     if (dot(vec4<f32>(i.world, 1.0), u.clip) < 0.0) { discard; }
     let n = normalize(i.normal);
-    let facing = max(dot(n, -u.sun_dir.xyz), 0.0);
-    var lit = ys_ambient_at(n) + u.sun_color.rgb * facing * select(1.0, ys_sunlit(i.world, n), facing > 0.0);
-    if (u.sun_dir.w > 0.5) {
-        // An editor's full bright (draw::View3d): a grey for each way a face
-        // turns (up lightest, then x, z, down), so a box's sides differ, and
-        // lighter higher up, so a box's top stands out from the floor.
-        let s = n * n;
-        let face = s.x * 0.55 + s.z * 0.38 + s.y * select(0.3, 0.88, n.y > 0.0);
-        lit = vec3<f32>(face * clamp(0.75 + 0.15 * i.world.y, 0.5, 1.0));
-    }
-    if (u.eye.w > 0.5) { lit = ys_lamps(lit, i.world, n); }
+    let lit = ys_light_at(i.world, n);
     // `unlit` carries the draw's flags: 1 unlit, plus 2 for `fog: false`.
     let no_fog = i.unlit > 1.5;
     let light = mix(lit, vec3<f32>(1.0), select(i.unlit, i.unlit - 2.0, no_fog));

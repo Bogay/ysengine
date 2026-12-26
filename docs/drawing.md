@@ -624,6 +624,11 @@ light and fog then apply as usual, so add `unlit: true` for an emissive look and
   `ambient: sky`).
 - `sunlit`: how much of the sun reaches the pixel past [sun shadows](3d.md#sun-shadows): 1
   in the sun, 0 in shadow, softened between; 1 when the sun casts no shadows.
+- `scene-light`: all the light the surface takes (linear): the ambient light, the sun past its
+  shadows, and the point and spot lights. A lit mesh's colour is multiplied by it.
+- `sky(dir)`: the colour of the camera's [sky](3d.md#sky) in the direction `dir` (linear; `dir`
+  can have any length). `sky(dir blur)` blurs an image sky, from 0 (sharp) to 1 (as smooth as
+  `ambient: sky`); a gradient stays as it is. Without a sky it is the `light3d`'s `ambient`.
 
 These let a shader light the mesh its own way, as a toon shader does: draw it `unlit: true`
 and work out the light from them. An `unlit` mesh whose shader reads any of them still casts
@@ -639,6 +644,34 @@ defshader toon(uv color):
   base =: sample(uv).rgb * color.rgb
   =>: vec4((base * mix(shade (sun-color + ambient) lit)) 1)
 ```
+
+A shiny surface shows the sky the way a mirror does. The shader lights the mesh with
+`scene-light` and mixes in the sky, more where the surface is seen at a slant, so draw it
+`unlit: true`:
+
+```yaml
+defshader shiny(uv color):
+  base =: sample(uv).rgb * color.rgb * scene-light
+  slant =: pow((1 - saturate(dot(world-normal view-dir))) 5)
+  mirrored =: sky(reflect((view-dir * -1) world-normal) blur)
+  =>: vec4(mix(base mirrored mix(shine 1 slant)) 1)
+
+defn view(s)::
+- camera3d: [0, 2, 7]
+  target: [0, 0.6, 0]
+  sky: {top: '#2d5fbf', horizon: '#f3d8b8', bottom: '#4d4f55'}
+- light3d: [-0.5, -1, -0.4]
+  ambient: sky
+- mesh: sphere
+  pos: [0, 1, 0]
+  scale: 2
+  color: '#888888'
+  unlit: true
+  shader: shiny
+  params: {shine: 0.8, blur: 0}      # 0.8: metal; 0.05: water, glass, varnish
+```
+
+It mirrors the sky alone: other meshes don't show in it.
 
 ```yaml
 defshader rim(uv color):
@@ -657,7 +690,7 @@ defn view(s)::
 
 `xy`, `size` and `time` mean what they do in 2D: `xy` is where the pixel is on the canvas, so
 `sample(xy / size)` lays a canvas over the screen as it stands, which is how a window into another
-camera's view (a portal, a mirror) is drawn on a mesh. A shader that reads one of the three mesh
+camera's view (a portal, a mirror) is drawn on a mesh. A shader that reads one of the mesh
 inputs works only on 3D draws (a 2D shape with it is drawn with the built-in shader, and says so).
 It is a fragment shader: the mesh keeps its shape (a [vertex
 part](#moving-vertices-defshader-vertex) moves it). A batch's items share one `params`, but for those that are
