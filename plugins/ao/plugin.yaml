@@ -1,0 +1,7 @@
+# An optional plugin (docs/plugins/ao.md): a game turns it on with
+# `requires: [ao]`, or copies this folder into its plugins/.
+name: ao
+version: "0.1.0"
+engine: "0.7"
+kind: ys
+description: Ambient occlusion for 3D scenes - corners, cracks and the ground under things darken softly - as post passes over the finished picture.

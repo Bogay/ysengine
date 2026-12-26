@@ -113,6 +113,7 @@ client.
 | keep the signed worlds a hub hosts up to date while the player is in them | `wu-*` (config `requires: [world-update]`) | [docs/plugins/world-update.md](../plugins/world-update.md) |
 | boxes, overlaps and the mouse across a game's windows on the desktop | `window-*` (config `requires: [windows]`) | [docs/plugins/windows.md](../plugins/windows.md) |
 | cel-shaded (anime) 3D models with outlines | `toon-mesh`, `toon-*` shaders (config `requires: [toon]`) | [docs/plugins/toon.md](../plugins/toon.md) |
+| darker corners and contact shadows in 3D scenes (ambient occlusion) | `ao-posts` (config `requires: [ao]`) | [docs/plugins/ao.md](../plugins/ao.md) |
 | trailers and films of a game from a recorded run: shots, slow motion, moving type | `film-*` (config `requires: [film]`) | [docs/plugins/film.md](../plugins/film.md) |
 | VRM avatars: expressions, borrowed clips, look-at, spring bones | `vrm-avatar`, `vrm-face`, `vrm-retarget`, `vrm-toon`, `vrm-look`, `vrm-spring-step` (config `requires: [vrm]`) | [docs/plugins/vrm.md](../plugins/vrm.md) |
 

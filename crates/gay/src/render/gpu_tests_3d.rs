@@ -713,3 +713,48 @@ fn mesh_alpha_modes() {
     assert_eq!(row("mask"), (0, 255), "MASK: 0.5 is under a 0.6 cutoff and over a 0.4 one");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The ao plugin (plugins/ao) darkens the floor beside a step, and leaves the
+/// open floor, the picture's edges and what no mesh covers as they are.
+#[test]
+fn ao_plugin_darkens_corners() {
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("gay-engine-ao-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // The view is only the posts; the test draws the world they go over.
+    let src = "!ys-0\ndefn config(): hash-map(\"requires\" [\"ao\"])\ndefn init(env): hash-map()\ndefn update(s i): s\n\
+               defn view(s): ao-posts({\"radius\" 1 \"strength\" 3})\n";
+    std::fs::write(dir.join("main.ys"), src).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
+    assert_eq!(game.error, None);
+    let instance = instance();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    assert_eq!(gpu.set_shaders(&game.shaders), Vec::<String>::new());
+    use serde_json::json;
+    let posts: Vec<serde_json::Value> = game.view.nodes().map(gay_render::node::Node::to_json).collect();
+    let mut shot = |ao: bool| {
+        let mut world = vec![
+            json!({"camera3d": [0, 10, 0], "target": [0, 0, 0], "up": [0, 0, -1], "ortho": 8}),
+            json!({"mesh": "plane", "scale": [6, 1, 20], "unlit": true, "color": "white"}),
+            json!({"mesh": "cube", "pos": [-2, 0.15, 0], "scale": [2, 0.3, 20], "unlit": true, "color": "white"}),
+        ];
+        if ao {
+            world.extend(posts.iter().cloned());
+        }
+        let view = json!([{"rect": [0, 0, 64, 64], "color": [1, 0, 0, 1]}, {"group": world}]);
+        gpu.render_to_image((64, 64), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap()
+    };
+    let (plain, ao) = (shot(false), shot(true));
+    let at = |img: &image::RgbaImage, x: u32, y: u32| img.get_pixel(x, y).0;
+    // 8 pixels a unit: the box ends at pixel 24, the floor at 56.
+    for y in [0, 32, 63] {
+        assert_eq!(at(&plain, 25, y), [255; 4]);
+        assert!(at(&ao, 25, y)[0] < 225, "beside the step at y {y}: {:?}", at(&ao, 25, y));
+        assert_eq!(at(&ao, 45, y), [255; 4], "the open floor at y {y}");
+        assert_eq!(at(&ao, 16, y), [255; 4], "the top of the step at y {y}");
+        assert_eq!(at(&ao, 60, y), [255, 0, 0, 255], "past the floor at y {y}");
+    }
+}

@@ -1,0 +1,98 @@
+!ys-0
+# ---- ao: ambient occlusion ----
+# An optional plugin (docs/plugins/ao.md): corners, cracks and the ground
+# under things darken, found in the picture's depth after it is drawn.
+#   ao-posts({"radius" 0.6})
+# gives the post passes, for after the 3D and before the 2D on top. The first
+# keeps what it finds in the picture's alpha, the others smooth it and darken
+# the picture by it.
+
+# A number from 0 to 1 for the pixel `p`, spread evenly among its neighbours.
+defshader-fn ao-noise(p):
+  =>: fract(52.9829189 * fract((p.x * 0.06711056) + (p.y * 0.00583715)))
+
+# The shorter of two steps along a surface, the one that crosses no edge.
+defshader-fn ao-shorter(a b):
+  =>: if((dot(a a) < dot(b b)) a b)
+
+# How much the surface at `q` hides the sky from the point `p` facing `n`:
+# most when near and right above, nothing past the radius (`r2`, squared).
+defshader-fn ao-hides(q p n r2):
+  v =: q - p
+  vv =: dot(v v)
+  f =: max((1 - (vv / r2)) 0)
+  =>: (f * f * f) * max(((dot(v n) / sqrt(vv + 0.0001)) - 0.12) 0)
+
+# Finds how open each pixel's surface is (1 open, 0 shut in) and keeps it in
+# alpha. From `distance` on, and where no mesh is, the picture stays as it is.
+# Params: radius and distance, in world units.
+defshader ao-find(uv color):
+  c =: sample(uv)
+  d =: depth(uv)
+  px =: fwidth(uv)
+  # Off the picture there is no surface: the outermost pixels take their
+  # neighbours' place, and no look goes past the edge.
+  at =: clamp(uv (px * 1.5) (vec2(1 1) - (px * 1.5)))
+  p =: world-at(at)
+  dx =: vec2(px.x 0)
+  dy =: vec2(0 px.y)
+  across =: ao-shorter((world-at(at + dx) - p) (p - world-at(at - dx)))
+  down =: ao-shorter((world-at(at + dy) - p) (p - world-at(at - dy)))
+  way =: p - cam-pos
+  n0 =: normalize(cross(across down))
+  n =: if((dot(n0 way) > 0) (n0 * -1) n0)
+  # The radius on the screen: how far a step to the side goes, a share of
+  # the height, and no more than a quarter of it.
+  side =: normalize(cross(way vec3(0.0123 0.9998 0.0157)))
+  flat =: vec2((px.y / px.x) 1)
+  wide =: min(length((screen-pos(p + (side * radius)).xy - at) * flat) 0.25)
+  turn =: ao-noise(floor(uv / px)) * 6.2832
+  hidden =:
+    reduce _ 0 range(12):
+      fn(acc i):
+        a =: turn + (i * 2.4)
+        to =: (vec2(cos(a) sin(a)) / flat) * (wide * sqrt((i + 0.5) / 12))
+        =>: acc + ao-hides(world-at(clamp((at + to) vec2(0 0) vec2(1 1))) p n (radius * radius))
+  open =: mix((1 - clamp((hidden / 2.5) 0 1)) 1 smoothstep((distance * 0.7) distance d))
+  =>: vec4(c.rgb if((d < distance) open c.a))
+
+# Smooths what ao-find found along `dir` (in pixels), not across an edge in
+# the depth. The last pass has `strength` above 0: it darkens the picture
+# toward `tint` and makes its surfaces solid again.
+defshader ao-smooth(uv color):
+  dir =: param(vec2)
+  tint =: param(vec3)
+  c =: sample(uv)
+  d =: depth(uv)
+  step-to =: fwidth(uv) * dir
+  sums =:
+    reduce _ vec2(0 0) range(5):
+      fn(acc i):
+        at =: uv + (step-to * (i - 2))
+        w =: max((1 - (abs(depth(at) - d) / (d * 0.02))) 0.0001)
+        =>: acc + (vec2(sample(at).a 1) * w)
+  open =: sums.x / sums.y
+  dark =: c.rgb * mix(tint vec3(1 1 1) pow(open strength))
+  done =: if((strength > 0) vec4(dark 1) vec4(c.rgb open))
+  =>: if((d < distance) done c)
+
+# The params when none are given: `radius`, how far things shade each other,
+# and `distance`, how far from the camera (both in world units); `strength`,
+# how dark (0 none, 1 as found, 2 darker); `tint`, what shade turns a colour toward.
+ao-defaults =::
+  radius: 0.8
+  distance: 60
+  strength: 1.5
+  tint: [0, 0, 0]
+
+# The post passes that darken corners, cracks and the ground under things:
+# a list of commands for the end of the group that draws the 3D. `opts` has
+# any of `ao-defaults`' keys. The last pass's strength stays above 0, or it
+# would leave in the alpha what ao-find keeps there.
+defn ao-posts(opts=nil):
+  p =: merge(ao-defaults (opts || {}))
+  smooth =: \(hash-map("post" "ao-smooth" "params" hash-map("dir" _1 "distance" p.distance "tint" p.tint "strength" _2)))
+  =>: vector(
+    hash-map("post" "ao-find" "params" select-keys(p ["radius" "distance"]))
+    smooth([1 0] 0)
+    smooth([0 1] max(0.001 p.strength)))
