@@ -63,7 +63,7 @@ defn bl-blend?(p): clojure::string/ends-with?(clojure::string/lower-case(str(p))
 
 #---------------------------------------------------------------- waiting
 
-# As in the aseprite-import plugin: a run is an agent's command (it waits in
+# A run is an agent's command (it waits in
 # s.cmd-wait) or the panel's (c has "panel"; it waits in s.bl-wait and its
 # ids start with "panel/"). bl-ok and bl-fail end a run.
 defn bl-panel?(c): boolean(get(c "panel"))

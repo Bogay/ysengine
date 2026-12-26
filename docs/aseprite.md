@@ -1,8 +1,8 @@
 # Aseprite sprites
 
 [Aseprite](https://www.aseprite.org) is the pixel-art editor most sprite
-artists use. The editor's `aseprite-import` plugin
-(`editor/plugins/aseprite-import/`) turns Aseprite's sprite-sheet export into
+artists use. The official editor plugin `aseprite-import`
+turns Aseprite's sprite-sheet export into
 the files the engine already reads: an atlas of named regions, a clip file per
 animation tag, and nine-slice regions. It is one way: Aseprite stays the place
 where the sprite is drawn, and each import replaces what the last one wrote.
@@ -12,6 +12,19 @@ The game only knows atlases and clips, so it runs everywhere they do (`run`,
 TexturePacker's "JSON (Hash)" and "JSON (Array)" exports have the same shape
 and import too (without tags or slices, which TexturePacker doesn't write; its
 per-frame pivot points aren't read either).
+
+## Installing the importer
+
+The plugin doesn't come with the engine. The editor offers to install it when a project has an `.aseprite` or `.ase` file
+(an export alone is a plain `.json`, which could be anything),
+or run this once and open the editor again:
+
+```bash
+gay pkg add --editor aseprite-import
+```
+
+It lives in [gay-plugins](https://github.com/Bogay/gay-plugins/tree/main/plugins/aseprite-import), and is installed for every
+project ([Plugins for a file format](editor.md#plugins-for-a-file-format)).
 
 ## The workflow
 
@@ -175,8 +188,8 @@ JSON, and Aseprite's `-b` batch mode can run it from a build script.
 
 The game reads only what the importer wrote: arrows run, shift moonwalks,
 space attacks once, and the panel and button stretch around the text. Its
-`tests/demo.ys` plays the clips, and `crates/gay/tests/aseprite.rs` imports the demo's
-exports into an empty copy and checks the files match the ones in the repo.
+`tests/demo.ys` plays the clips; the importer's own tests, in gay-plugins, import these
+exports and check that the files match the ones here.
 The sprites were made for the demo, with their JSON in the shape Aseprite 1.3's export writes.
 
 ```bash

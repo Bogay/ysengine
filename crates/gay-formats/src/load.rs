@@ -112,11 +112,6 @@ input_kinds! {
     /// AV1 video in WebM, demuxed and decoded (the video native plugin,
     /// crates/gay-video, #908).
     Video = "video",
-    /// An LDtk project through the editor's ldtk-import plugin.
-    Ldtk = "ldtk",
-    /// An Aseprite (or TexturePacker) sprite-sheet export through the
-    /// editor's aseprite-import plugin.
-    Aseprite = "aseprite",
     /// `plugins/<name>/plugin.yaml`: a plugin's manifest
     /// (crates/gay-formats/src/plugin_manifest.rs).
     PluginManifest = "plugin-manifest",
@@ -510,8 +505,6 @@ impl Fuzzable for Json {
         InputKind::Mesh,
         InputKind::Token,
         InputKind::RejoinSeats,
-        InputKind::Ldtk,
-        InputKind::Aseprite,
         InputKind::Registry,
     ];
     type Input<'a> = &'a [u8];

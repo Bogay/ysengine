@@ -53,7 +53,7 @@ Where things are:
 | `crates/tree-sitter-ys` | A tree-sitter grammar for YS, for ast-grep (`sgconfig.yml`, `scripts/ast-grep.sh`) and editor highlighting; not part of the engine |
 | `crates/xtask` | The repo's checks and release as a Rust program: `cargo xtask check`, `file-sizes`, `wasm-sizes`, `release` |
 | `crates/gay/tests/` | The engine's Rust integration tests (their files are in `tests/`) |
-| `tests/` | Test files: fonts, LDtk and net fixtures; `tests/server/` has the e2e tests of the example apps |
+| `tests/` | Test files: fonts and net fixtures; `tests/server/` has the e2e tests of the example apps |
 | `build/` | Build-script code shared by the engine, crates/gay-core and web/engine (prelude, notices, precompile) |
 | `docs/` | Guides; `docs/prelude/` has one page per prelude module |
 
@@ -61,6 +61,9 @@ Where things are:
 
 The engine keeps a plugin (`plugins/<name>/`, or a native crate; [docs/plugins.md](docs/plugins.md))
 when several kinds of game can use it, or when it reads a file format or talks to a service.
+An editor plugin that imports one other tool's files goes in
+[gay-plugins](https://github.com/Bogay/gay-plugins) instead, and the editor offers it to projects that
+have such files ([docs/plugins.md](docs/plugins.md#editor-tools)). The Blender import is still here.
 `structure` (bricks welded together that break under force) and `gesture` (recognising drawn
 strokes) are this kind: neither is tied to one game's design.
 

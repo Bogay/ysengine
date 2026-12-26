@@ -85,7 +85,8 @@ A change a game author could notice gets a file in `changelog.d/` (`<name>.<kind
 - Keep the engine core thin. A new feature goes in a plugin (docs/plugins.md) when it
   can; change the core only for what a plugin can't do.
 - A new plugin goes in the engine when more than one kind of game can use it, or it reads
-  a format or talks to a service; one game's rules stay in that game's own `plugins/` in
+  a format or talks to a service; an editor plugin that imports one other tool's files goes in
+  Bogay/gay-plugins; one game's rules stay in that game's own `plugins/` in
   gay-engine-examples (CONTRIBUTING.md, "Where a new plugin goes").
 - Before each minor release, and after a big refactor merges (a crate split, a replaced subsystem),
   review code quality: duplicate helpers, stale comments, oversized files, inconsistent patterns.

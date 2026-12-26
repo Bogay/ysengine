@@ -1330,7 +1330,7 @@ add --editor`: see [Editor tools](plugins.md#editor-tools).
 ### Plugins for a file format
 
 An importer for another tool's files can be an official plugin that doesn't come with the engine. When the
-project has files that one of them reads and it isn't installed, the editor asks once whether to
+project has files that one of them reads ([LDtk](ldtk.md), [Aseprite](aseprite.md)) and it isn't installed, the editor asks once whether to
 install it, and names the files. **Install** fetches it and checks its hash and signature;
 it works from the next time you open the editor, for every project. **Not now** doesn't ask again for this
 project, and **Never ask** not for any. The Plugins tool lists the ones you don't have under
@@ -1338,7 +1338,7 @@ project, and **Never ask** not for any. The Plugins tool lists the ones you don'
 browser's editor has none of this.
 
 A script gets no question: with `--cmd`, a command such a plugin has fails with the line that installs it,
-such as `gay pkg add --editor NAME`.
+such as `gay pkg add --editor ldtk-import`.
 
 ## Cartridge
 
@@ -1534,8 +1534,8 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: scripts}` | the game's `defscript`s, read from its code now: `scripts` maps each name to its `file`, `line`, `props` (the schema), `emits`, `listens` and `hooks` |
 | `{cmd: check-scripts}` | what the Inspector's **Check scripts** finds in the open scene, as `problems` (strings), with the defined `scripts` |
 | `{cmd: complete, prefix: cla, file: main.ys, line: 12}` | the names that start with `prefix` (`items`: `name`, `kind`, `sig`, `doc`), as the Code tool's list: the locals at `file` and `line` first, then the game's, the prelude's and clojure.core's (up to `limit`, 40). A `prefix` starting `pack:` gives the game's package addresses (`kind: address`) |
-| `{cmd: ldtk-info, file: ldtk/world.ldtk}` / `{cmd: ldtk-import, file: ..., dry-run: true}` / `{cmd: ldtk-init, file: ...}` | LDtk projects to scenes, from the `ldtk-import` plugin: see [LDtk](ldtk.md#commands) |
-| `{cmd: aseprite-info, file: aseprite/hero.json}` / `{cmd: aseprite-import, file: ..., dry-run: true}` | Aseprite sprite-sheet exports to an atlas and clips, from the `aseprite-import` plugin: see [Aseprite](aseprite.md#commands) |
+| `{cmd: ldtk-info, file: ldtk/world.ldtk}` / `{cmd: ldtk-import, file: ..., dry-run: true}` / `{cmd: ldtk-init, file: ...}` | LDtk projects to scenes, from the `ldtk-import` plugin, which you install: see [LDtk](ldtk.md#commands) |
+| `{cmd: aseprite-info, file: aseprite/hero.json}` / `{cmd: aseprite-import, file: ..., dry-run: true}` | Aseprite sprite-sheet exports to an atlas and clips, from the `aseprite-import` plugin, which you install: see [Aseprite](aseprite.md#commands) |
 | `{cmd: cart-publish, scene: letter, server: https://carts.example.org, private: true}` | pack it as `cart-pack` does (the same keys) and publish it to that shelf (the one in `carts/shelf.yaml` without `server`); replies with the cartridge and `published`: `url`, `shelf` (the address a player plays), `code`, `id`. See [Cartridges](cartridges.md#publishing-from-the-editor) |
 | `{cmd: game-publish, server: https://shelf.example.org, category: game, private: false}` | pack the whole game as `gay bundle --out FILE.gay` does (unsigned) into `carts/game.gay` and publish it to that shelf, listed as `kind: game` with `category` (`game`, `app` or `tool`; default `game`) for launchers ([gay-shelf/1](shelf-format.md)); needs no open scene; replies like `cart-publish` |
 | `{cmd: cart-pack, scene: letter, title: For Ann}` | pack a scene (the open one without `scene`) and what it uses as a cartridge, `carts/<name>.gay`, from the `cartridge` plugin; replies with its `path`, `files`, `size`, `hash` and `warnings`: see [Cartridges](cartridges.md#packing-one) |
@@ -1703,7 +1703,7 @@ where `f(s c)` returns `[s effects]` with a `cmd-reply` effect
 (`ed-cmd-ok`, `ed-cmd-fail`). A command that needs several rounds of file
 answers puts `{"plugin" p ...}` in `s.cmd-wait`; `ed-p-cmd-step(s in)` then
 runs on each update until it replies and takes `cmd-wait` off.
-`editor/plugins/ldtk-import/91-ldtk-cmd.ys` does this. For work that goes on
+`editor/plugins/blender-import/91-blender-cmd.ys` does this. For work that goes on
 whichever tool is picked, a plugin defines `ed-p-update(s in)` -> `[s effects]`
 (`25-tools.ys`), which runs on every update after the command; the same
 plugin's panel uses it to run imports and its Watch.
@@ -1762,4 +1762,4 @@ with the command's reply.
 `gay test editor` runs the editor's own tests (`editor/tests/`), headless: they drive the panels
 and the commands as a person and an agent would. `editor/tests/tools.ys` checks each tool hook,
 and the editor plugins' tools and commands have tests there too (`cartridge.ys`,
-`aseprite-import.ys`).
+`blender-import.ys`).

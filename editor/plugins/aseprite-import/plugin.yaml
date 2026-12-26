@@ -1,9 +1,0 @@
-# The plugin's manifest (docs/plugins.md). The editor's plugins are built
-# into the binary with the rest of the editor.
-name: aseprite-import
-version: "1.0"
-engine: "0.7"
-kind: ys
-prefix: [ase, aseprite, ed-aseprite-import]   # its own names, and its editor hooks (ed-<tool>-...)
-description: Imports Aseprite sprite-sheet exports (JSON) as an atlas, anim clips and nine-slice regions.
-editor: {icon: image, tip: "Aseprite import - sprite sheets as atlases and clips"}   # its toolbar button (editor/src/26-ui.ys)

@@ -213,8 +213,8 @@ run      {"commands": [{"cmd": "save"}]}
 
 Scene files are written only by `save`, and the game's own server loads them with its next call.
 `undo` takes a change back. A plugin of the editor that describes its commands adds them as tools: the
-built-in ones do for paths, graphs, cartridges and imports from LDtk, Aseprite and Blender, and
-[yours can](plugins.md#editor-tools). After a change to a plugin, `restart` loads it again. Commands
+built-in ones do for paths, graphs, cartridges and imports from Blender, the LDtk and Aseprite importers do once
+installed, and [yours can](plugins.md#editor-tools). After a change to a plugin, `restart` loads it again. Commands
 that publish a game to a server are refused without `--live`.
 
 ## Agents that call tools from code
