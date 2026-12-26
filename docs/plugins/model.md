@@ -202,7 +202,7 @@ fx(s model-export("glb" m "user://room.glb"))
 | `model-data-problem(model)` | What keeps a value from being a model the other functions can read (a sentence), or nil. |
 | `model-open-edges(solid)` | The edges `[a b]` that keep a solid from being closed. |
 | `model-face-normal(solid face)` | A face's unit normal, or nil when it has no area. |
-| `model-face-triangles(solid face)` | A face cut into triangles `[[a b c] ...]` of its solid's point numbers. |
+| `model-face-triangles(solid face)` | A face cut into triangles `[[a b c] ...]` of its solid's point numbers. The cutting is [`csg-triangles`](../csg.md#functions)'s. |
 | `model-pick-face(model ray)` | The nearest face a [ray](../prelude/3d.md) hits from its front (a `double` face from either side): `{"solid" "face" "t" "point"}`, or nil. |
 | `model-pick-edge(model cam x y w h radius)` | The edge drawn nearest that pixel, within `radius` pixels: `{"solid" "edge" [a b]}`, the numbers of its two points with the lower first, or nil. An edge is two points next to each other on a face's outline or a hole's. |
 | `model-pick-point(model cam x y w h radius)` | The point drawn nearest the pixel `x`, `y` of a `w` by `h` view of camera `cam`, within `radius` pixels: `{"solid" "point"}`, or nil. |
@@ -246,10 +246,9 @@ fx(s model-export("glb" m "user://room.glb"))
 
 ## Cost
 
-Cutting faces and building meshes runs in YS when the game asks, not every frame. A box's mesh takes
-about 0.3 ms and a 24-sided cylinder's about 2 ms. A convex face without holes is cut as a fan; any
-other face is cut ear by ear, and each ear looks at every other point of the outline, so a wall face
-with two windows also takes about 2 ms. Bake or make a model once and keep the result.
+Building meshes runs in YS when the game asks, not every frame; cutting the faces is native
+([`csg-triangles`](../csg.md#cost)). A box's mesh takes well under 0.1 ms, a 24-sided cylinder's about
+1 ms and that of a wall with 32 windows about 3 ms. Bake or make a model once and keep the result.
 `model-boolean` takes about 0.5 ms for two boxes. `model-glb` turns every number into bytes in YS,
 about 15 ms for a thousand corners.
 
@@ -265,7 +264,8 @@ about 15 ms for a thousand corners.
   faces that overlap only in part, are not joined; `model-boolean` joins those.
 - `model-tidy` leaves two faces apart when one of them has a hole, or when they meet along two
   separate runs of edges.
-- An outline that touches itself, or a hole that touches the outline, may lose a triangle.
+- A face whose outline crosses itself can't be cut properly. It is drawn as a fan round its outline,
+  and `model-check` names it.
 - The `.glb` export names images by path and doesn't pack them into the file.
 
 ## Tests
