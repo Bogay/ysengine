@@ -1,0 +1,317 @@
+!ys-0
+
+# ---- holes that can still be moved ----
+# A solid remembers what was cut out of it, so that a window can go
+# somewhere else after it was made:
+#
+#   "cuts" [{"cutter" solid "plug" [solids]} ...]
+#   "cuts-mark" n
+#
+# "cutter" is the solid that was taken away and "plug" is what it cut out of
+# this one. A hole moves by putting its plug back and cutting again with the
+# cutter somewhere else. The solid never has anything inside a cutter of its
+# list: model-boolean and the edits here keep that so.
+#
+# "cuts-mark" is a number made from the solid's points and faces. An edit that
+# knows nothing of the holes leaves it as it was, it no longer fits, and
+# the holes count as settled: they stay, and can't be moved any more.
+
+# How far a pocket's cutter stands out of its face.
+MODEL-HOLE-EDGE =: 0.25
+
+# ---- the record ----
+
+defn model-impl-mark(solid):
+  mix =: fn([h v] (rem (+ (* h 31) v) 1000000007))
+  each =: fn([h p] (reduce (fn [a x] (mix a (clojure::math/round (* x 10000.0)))) h p))
+  loops =: mapcat(\(cons([-1] model-impl-loops(_))) get(solid "faces"))
+  =>: reduce(fn([h l] reduce(mix mix(h -2) l)) reduce(each 7 get(solid "points")) loops)
+
+# The solid with these holes and no others.
+defn model-impl-with-holes(solid cuts):
+  bare =: dissoc(solid "cuts" "cuts-mark")
+  =>: if(seq(cuts) merge(bare hash-map("cuts" vec(cuts) "cuts-mark" model-impl-mark(bare))) bare)
+
+# The holes of a solid that can be moved: [{"cutter" solid "plug" [solids]}
+# ...], [] when it has none or was changed since in a way that settled them.
+defn model-holes(solid):
+  =>: if((seq(get(solid "cuts")) && (get(solid "cuts-mark") == model-impl-mark(solid))) vec(get(solid "cuts")) vector())
+
+# `after` with the holes of `before`, whose shape it has: only its faces were
+# cut or put together another way.
+defn model-impl-holes-same(after before):
+  =>: if((get(before "cuts") && (after != before)) model-impl-with-holes(after model-holes(before)) after)
+
+# What keeps the holes of a solid read from a file from being used, or nil.
+defn model-impl-holes-problem(solid):
+  cuts =: get(solid "cuts")
+  ok? =: \((map?(_) && map?(get(_ "cutter")) && sequential?(get(_ "plug")) && every?(map? get(_ "plug"))))
+  cond:
+    nil?(cuts): nil
+    not((sequential?(cuts) && every?(ok? cuts))): "cuts wants a list of {cutter, plug}"
+    else: when(model-data-problem(hash-map("solids" mapv(\(dissoc(_ "cuts")) mapcat(\(cons(get(_ "cutter") get(_ "plug"))) cuts)))) "has a hole whose cutter or plug is no solid")
+
+# ---- holes and other edits ----
+
+defn model-impl-solid-through(solid f): assoc(solid "points" mapv(f get(solid "points")))
+
+# A solid with every point through f, which moves, turns or scales it as a
+# whole. Its holes go along.
+defn model-map-solid(solid f):
+  through =: \(model-impl-solid-through(_ f))
+  hole =: \(merge(_ hash-map("cutter" through(get(_ "cutter")) "plug" mapv(through get(_ "plug")))))
+  =>: model-impl-with-holes(through(solid) mapv(hole model-holes(solid)))
+
+# The box round some points: [lo hi].
+defn model-impl-around(pts): vector(reduce(\(mapv(min _1 _2)) pts) reduce(\(mapv(max _1 _2)) pts))
+defn model-impl-boxes-meet?(a b):
+  =>: every?(\(((nth(first(a) _) <= (nth(second(b) _) + MODEL-EPS)) && (nth(first(b) _) <= (nth(second(a) _) + MODEL-EPS)))) [0 1 2])
+
+# The space that faces swept over from the points `was` to `now`: a box for
+# each face that left its plane.
+defn model-impl-swept(solid was now):
+  moved =: set(filter(\((nth(was _) != nth(now _))) range(count(was))))
+  box =: fn([face] (let [ids (model-face-points face)]
+    (when (some (fn [i] (contains? moved i)) ids)
+      (let [n (model-face-normal (assoc solid "points" was) face) o (nth was (first ids))]
+        (when-not (and n (every? (fn [i] (< (abs (v3-dot n (v3-sub (nth now i) o))) MODEL-EPS)) ids))
+          (model-impl-around (concat (map (fn [i] (nth was i)) ids) (map (fn [i] (nth now i)) ids))))))))
+  =>: vec(keep(box get(solid "faces")))
+
+# `after` is `before` with some of its points moved. A hole stays movable
+# when no face passed near it; the others settle.
+defn model-impl-holes-moved(after before):
+  holes =: when(get(before "cuts") model-holes(before))
+  if seq(holes):
+    then:
+      swept =: model-impl-swept(before get(before "points") get(after "points"))
+      room =: \(model-impl-around(mapcat(fn([s] get(s "points")) cons(get(_ "cutter") get(_ "plug")))))
+      clear? =: \(not(some(partial(model-impl-boxes-meet? room(_)) swept)))
+      =>: model-impl-with-holes(after filterv(clear? holes))
+    else: after
+
+# The model with the holes of `before`, which had the same solids with some of
+# their points elsewhere: those that no face passed near stay movable.
+defn model-keep-holes(model before):
+  =>: assoc(model "solids" vec(map-indexed(\(model-impl-holes-moved(_2 get-in(before ["solids" _1]))) get(model "solids"))))
+
+# The holes of solid a after solid b was joined to it: one that b fills
+# settles. Where b lies in front of one, as a step does before a door, the
+# cutter is made as short as the hole is deep.
+defn model-impl-holes-beside(a b):
+  free? =: \((get(csg-boolean(_ b "intersect") "solids") == []))
+  hole =: fn([h] (let [plug (get h "plug")]
+    (cond
+      (free? (get h "cutter")) h
+      (and (== (count plug) 1) (free? (first plug))) (assoc h "cutter" (dissoc (first plug) "cuts" "cuts-mark"))
+      :else nil)))
+  =>: keep(hole model-holes(a))
+
+defn model-impl-holes-joined(solid a b):
+  =>: model-impl-with-holes(solid concat(model-impl-holes-beside(a b) model-impl-holes-beside(b a)))
+
+# The parts that `op` made of solids a and b, with their holes. A solid cut in
+# several has none that can be moved.
+defn model-impl-holes-after(parts a b op):
+  bare =: \(dissoc(_ "cuts" "cuts-mark"))
+  # What each piece has in common with b, or nil when that can't be worked out.
+  both =: fn([pieces] (let [each (mapv (fn [p] (get (csg-boolean p b "intersect") "solids")) pieces)] (when (every? some? each) (vec (apply concat each)))))
+  kept =: when((op == "intersect") mapv(\(assoc(_ "plug" both(get(_ "plug")))) model-holes(a)))
+  plug =: when((op == "subtract") both(vector(a)))
+  cond:
+    (count(parts) != 1): mapv(bare parts)
+    (op == "union"): vector(model-impl-holes-joined(first(parts) a b))
+    (op == "intersect"): vector(model-impl-with-holes(first(parts) when(every?(\(get(_ "plug")) kept) filterv(\(seq(get(_ "plug"))) kept))))
+    else: vector(model-impl-with-holes(first(parts) when(plug conj(model-holes(a) model-impl-hole(bare(b) mapv(bare plug))))))
+
+defn model-impl-hole(cutter plug): hash-map("cutter" cutter "plug" plug)
+
+# A solid with the hole model-pocket made in it, an outline (ring, points
+# [x y z] on a face with normal n) pushed `deep` in. Its cutter stands a
+# little out of the wall where there is room.
+defn model-impl-holes-pocket(solid before ring n deep through material):
+  block =: fn([out more] model-prism(mapv(\(mapv(model-impl-round v3-sub(_ v3-scale(n (deep + more))))) ring) v3-scale(n (deep + more + out)) material))
+  long =: block(MODEL-HOLE-EDGE if(through MODEL-HOLE-EDGE 0))
+  plug =: block(0 0)
+  cutter =: if((get(csg-boolean(solid long "intersect") "solids") == []) long plug)
+  =>: model-impl-with-holes(solid conj(model-holes(before) model-impl-hole(cutter vector(plug))))
+
+# ---- moving a hole ----
+
+# Solid `piece` with each face that lies in a face of `solid` looking like that
+# one: a plug is put back with the wall's look of today. With `back`, faces that
+# look at it from the other side: a cutter with what the inside of its hole,
+# which has the points `at`, looks like today.
+defn model-impl-dressed(piece solid back at):
+  pts =: get(solid "points")
+  side =: if(back -1 1)
+  planes =: vec(keep(fn([f] (when-let [n (model-face-normal solid f)] [n (nth pts (first (get f "loop"))) f])) get(solid "faces")))
+  look =: fn([face] (let [n (model-face-normal piece face)
+                          mine (mapv (fn [i] (nth (get piece "points") i)) (get face "loop"))
+                          same (filter (fn [w] (and n (> (* side (v3-dot n (w 0))) 0.99999) (< (abs (v3-dot n (v3-sub (first mine) (w 1)))) 0.0001))) planes)
+                          touches (fn [w] (some (fn [i] (some (fn [p] (model-impl-same3? p (nth pts i))) (or at mine))) (model-face-points (w 2))))
+                          near (filter touches same)
+                          alike (fn [w] (== (dissoc (w 2) "loop" "holes") (dissoc face "loop" "holes")))
+                          wall (or (first (filter alike near)) (first near) (when-not back (first same)))]
+    (if wall (merge (select-keys face ["loop" "holes"]) (dissoc (wall 2) "loop" "holes")) face)))
+  =>: update-in(piece ["faces"] \(mapv(look _)))
+
+# The cutter of a hole as it is cut again, moved by `by`.
+defn model-impl-cutter-by(solid hole by):
+  cutter =: model-impl-dressed(get(hole "cutter") solid true vec(mapcat(\(get(_ "points")) get(hole "plug"))))
+  =>: model-impl-solid-through(cutter \(mapv(model-impl-round v3-add(_ by))))
+
+defn model-impl-hole-no(text): hash-map("error" text)
+
+# One solid from an operation: {"solid" s} or {"error" text}.
+defn model-impl-one(a b op split):
+  made =: csg-boolean(a b op)
+  parts =: get(made "solids")
+  cond:
+    get(made "error"): made
+    empty?(parts): model-impl-hole-no("nothing would be left")
+    (count(parts) > 1): model-impl-hole-no(split)
+    else: hash-map("solid" merge(dissoc(a "cuts" "cuts-mark") first(parts)))
+
+# The plugs put back into a solid.
+defn model-impl-filled(solid plug):
+  add =: fn([acc p] if(get(acc "error") acc model-impl-one(get(acc "solid") model-impl-dressed(p get(acc "solid") false nil) "union" "the hole can't be filled")))
+  =>: reduce(add hash-map("solid" solid) plug)
+
+# Hole o cut again where the filling of another one went into it: `acc` is
+# {"solid" "holes"}, and o goes to its holes with what was cut out now.
+defn model-impl-cut-again(cutter acc o):
+  near =: when-not(get(acc "error") csg-boolean(get(o "cutter") cutter "intersect"))
+  into-it =: when((near && (get(near "solids") != [])) csg-boolean(get(acc "solid") get(o "cutter") "intersect"))
+  more =: get(into-it "solids")
+  cond:
+    get(acc "error"): acc
+    get(into-it "error"): into-it
+    empty?(more): update-in(acc ["holes"] conj o)
+    else:
+      cut =: model-impl-one(get(acc "solid") get(o "cutter") "subtract" "the holes beside it would cut the solid in two")
+      # Pieces that touch are one again, so that each can be put back alone.
+      join =: fn([plug p] (let [touch? (fn [q] (== 1 (count (model-impl-boolean q p "union"))))
+                                one (reduce (fn [acc q] (when acc (first (model-impl-boolean acc q "union")))) p (filter touch? plug))]
+        (conj (if one (vec (remove touch? plug)) plug) (or one p))))
+      =>: if(get(cut "error") cut merge(cut hash-map("holes" conj(get(acc "holes") assoc(o "plug" reduce(join get(o "plug") more))))))
+
+# The solid without hole hi: {"solid" s "holes" [the others]} or {"error" text}.
+defn model-impl-hole-out(solid holes hi):
+  h =: nth(holes hi)
+  full =: model-impl-filled(solid get(h "plug"))
+  =>: if(get(full "error") full reduce(partial(model-impl-cut-again get(h "cutter")) assoc(full "holes" []) model-impl-without(holes hi)))
+
+# The faces of a hole's plug through which it opens: those with no wall of the
+# solid behind them. [] for a hole closed in all round.
+defn model-impl-hole-openings(solid hole):
+  pts =: get(solid "points")
+  walls =: vec(keep(\(when-let([n model-face-normal(solid _)] vector(n mapv(partial(nth pts) model-face-points(_))))) get(solid "faces")))
+  open =: fn([p] (keep (fn [face]
+    (let [n (model-face-normal p face)
+          mine (mapv (fn [i] (nth (get p "points") i)) (get face "loop"))
+          behind (fn [w] (and (< (v3-dot n (w 0)) -0.99999) (< (abs (v3-dot n (v3-sub (first mine) (first (w 1))))) 0.0001) (some (fn [q] (some (fn [m] (model-impl-same3? q m)) mine)) (w 1))))]
+      (when (and n (not (some behind walls))) (hash-map "n" n "area" (abs (v3-dot n (reduce v3-add (map (fn [a b] (v3-cross (v3-sub a (first mine)) (v3-sub b (first mine)))) mine (rest mine))))))))) (get p "faces")))
+  =>: vec(mapcat(open get(hole "plug")))
+
+# The way a hole of the solid looks out: the normal [x y z] of the face it
+# opens in, the largest of them when there are several (a door also opens at
+# its foot); nil for one closed in.
+defn model-hole-normal(solid hole):
+  open =: model-impl-hole-openings(solid hole)
+  =>: get(first(filter(\(get(_ "area") >= (reduce(max 0 map(fn([o] get(o "area")) open)) - MODEL-EPS)) open)) "n")
+
+# A solid with a hole cut by `cutter`: {"solid" s "hole" hole} or {"error"
+# text}. `was` is the hole as it was, in the solid it was in: one that opened
+# somewhere may not end up closed in, where nobody finds it.
+defn model-impl-hole-in(solid cutter was-in was):
+  plug =: csg-boolean(solid cutter "intersect")
+  cut =: when(seq(get(plug "solids")) model-impl-one(solid cutter "subtract" "the hole would cut the solid in two"))
+  cond:
+    get(plug "error"): plug
+    nil?(cut): model-impl-hole-no("the hole would be off the solid")
+    get(cut "error"): cut
+    (nil?(model-hole-normal(get(cut "solid") hash-map("plug" get(plug "solids")))) && some?(model-hole-normal(was-in was))): model-impl-hole-no("the hole would be closed in the solid")
+    else: assoc(cut "hole" model-impl-hole(cutter get(plug "solids")))
+
+# f(solid holes) for hole hi of solid si, when there is one: {"solid" s
+# "holes" hs "hole" n} or {"error" text}, as {"model" m "hole" n} or the error.
+defn model-impl-hole-edit(model si hi f):
+  solid =: get(vec(get(model "solids")) si)
+  holes =: when(solid model-holes(solid))
+  done =: when(get(holes hi) f(solid holes))
+  cond:
+    nil?(solid): model-impl-hole-no(str("no solid " si))
+    nil?(done): model-impl-hole-no(if((seq(get(solid "cuts")) && empty?(holes)) "the holes of this solid are settled, they can't be moved" str("no hole " hi " in solid " si)))
+    get(done "error"): select-keys(done ["error"])
+    else: merge(hash-map("model" assoc-in(assoc(model "solids" vec(get(model "solids"))) ["solids" si] model-impl-with-holes(get(done "solid") get(done "holes")))) when(get(done "hole") hash-map("hole" get(done "hole"))))
+
+# The model with hole hi of solid si moved by `by` ([x y z]): {"model" m
+# "hole" hi}, or {"error" text} when it would leave the solid or cut it in
+# two. The wall closes where the hole was.
+defn model-move-hole(model si hi by):
+  =>:
+    model-impl-hole-edit: model si hi
+      fn([solid holes]
+        (let [out (model-impl-hole-out solid holes hi)
+              cutter (model-impl-cutter-by solid (nth holes hi) by)]
+          (model-impl-hole-again solid holes hi out cutter)))
+
+# Hole hi, taken out before (`out`), cut again by `cutter` in its place.
+defn model-impl-hole-again(solid holes hi out cutter):
+  in =: if(get(out "error") out model-impl-hole-in(get(out "solid") cutter solid nth(holes hi)))
+  hs =: get(out "holes")
+  =>: if(get(in "error") in hash-map("solid" get(in "solid") "hole" hi "holes" vec(concat(subvec(hs 0 hi) vector(get(in "hole")) subvec(hs hi)))))
+
+# The model with hole hi of solid si `by` units deeper, or less deep with a
+# negative one: its floor moves, against the normal n of the face it opens in
+# (model-hole-normal's without n), and its opening stays. {"model" m "hole"
+# hi} or {"error" text}.
+defn model-deepen-hole(model si hi by n=nil):
+  =>:
+    model-impl-hole-edit: model si hi
+      fn([solid holes]
+        (let [hole (nth holes hi)
+              n (or n (model-hole-normal solid hole))
+              cutter (when n (model-impl-hole-deeper (model-impl-cutter-by solid hole [0 0 0]) hole n by))]
+          (cond
+            (nil? n) (model-impl-hole-no "the hole is closed in the solid")
+            (get cutter "error") cutter
+            :else (model-impl-hole-again solid holes hi (model-impl-hole-out solid holes hi) cutter))))
+
+# The cutter of a hole with every point that is deeper than the opening `by`
+# further in. Its sides must run along n, or they would bend.
+defn model-impl-hole-deeper(cutter hole n by):
+  high =: \(v3-dot(n _))
+  level =: apply(max map(high mapcat(\(get(_ "points")) get(hole "plug")))) - MODEL-EPS
+  deep? =: \((high(_) < level))
+  pts =: get(cutter "points")
+  went =: mapv(\(if(deep?(_) mapv(model-impl-round v3-sub(_ v3-scale(n by))) _)) pts)
+  deep =: map(\(nth(went _)) filter(\(deep?(nth(pts _))) range(count(pts))))
+  side? =: fn([face] (let [ds (set (map (fn [i] (boolean (deep? (nth pts i)))) (model-face-points face))) m (model-face-normal cutter face)] (or (== (count ds) 1) (and m (< (abs (v3-dot m n)) 0.00001)))))
+  cond:
+    not(every?(side? get(cutter "faces"))): model-impl-hole-no("the hole's sides are slanted, its depth can't change")
+    (empty?(deep) || some(\((high(_) >= level)) deep)): model-impl-hole-no("the hole would be off the solid")
+    else: assoc(cutter "points" went)
+
+# The model with hole hi of solid si filled: {"model" m} or {"error" text}.
+# Later holes of the solid move down one.
+defn model-remove-hole(model si hi): model-impl-hole-edit(model si hi \(model-impl-hole-out(_1 _2 hi)))
+
+# The model with a second hole like hole hi of solid si, moved by `by`:
+# {"model" m "hole" its number}, or {"error" text}.
+defn model-copy-hole(model si hi by):
+  =>:
+    model-impl-hole-edit: model si hi
+      fn([solid holes]
+        (let [in (model-impl-hole-in solid (model-impl-cutter-by solid (nth holes hi) by) solid (nth holes hi))]
+          (if (get in "error") in
+            (hash-map "solid" (get in "solid") "hole" (count holes) "holes" (conj holes (get in "hole"))))))
+
+# The nearest hole a ray goes into, through its opening, with nothing in
+# front of it: {"solid" si "hole" hi "t" distance}, or nil.
+defn model-pick-hole(model ray):
+  wall =: model-pick-face(model ray)
+  each =: fn([si solid] map-indexed(fn([hi h] (when-let [hit (model-pick-face (hash-map "solids" (get h "plug")) ray)] (hash-map "solid" si "hole" hi "t" (get hit "t")))) model-holes(solid)))
+  hits =: filter(\((_ && (nil?(wall) || (get(_ "t") <= (get(wall "t") + MODEL-EPS))))) apply(concat map-indexed(each get(model "solids"))))
+  =>: when(seq(hits) apply(min-key \(get(_ "t")) hits))

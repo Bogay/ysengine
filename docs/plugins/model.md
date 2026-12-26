@@ -175,6 +175,34 @@ defn with-door():
 
 The cutting is [`csg-boolean`](../csg.md)'s; [its limits](../csg.md#limits) hold here too.
 
+## Moving a hole
+
+A solid remembers the holes cut into it with `model-boolean`'s `"subtract"` and with `model-pocket`,
+so a window can go elsewhere afterwards. The wall closes where the hole was:
+
+```yaml
+# The door of with-door() a unit further along the wall, and then a second one.
+defn two-doors():
+  moved =: get(model-move-hole(with-door() 0 0 [1 0 0]) "model")
+  =>: get(model-copy-hole(moved 0 0 [-2 0 0]) "model")
+```
+
+- A solid keeps its holes under `cuts`: for each the `cutter`, the solid that was taken away, and the
+  `plug`, what it cut out. They go into the model's file with it. Drawing, colliding and exporting
+  don't look at them.
+- `error` says why a hole stayed where it was: `the hole would be off the solid`, `the hole would cut
+  the solid in two`, `the hole would be closed in the solid`, or that `csg-boolean` could not put it
+  together.
+- `model-deepen-hole` moves only the floor of a hole and leaves its opening, so a pocket gets deeper
+  or goes through the wall.
+- What is put back looks like the wall round it today, and the inside of the hole keeps its look.
+- Holes go along when the whole solid moves, and through `model-map-solid`, which turns and scales it.
+- An edit can settle a hole: it stays, and can't be moved any more. A face that is pulled settles the
+  holes it passes near, so a wall made thicker settles its windows and one made higher
+  keeps them. A block that fills part of a hole settles it, and a cut that leaves several solids
+  settles all of theirs. So does any change to `points` or `faces` made without this plugin's
+  functions: `cuts-mark` is a number made from them, and holes whose mark doesn't fit are left alone.
+
 ## Exporting to glTF
 
 `model-export(id model path)` writes the model as a `.glb` file (glTF 2.0) for Blender and other
@@ -207,7 +235,7 @@ fx(s model-export("glb" m "user://room.glb"))
 | `model-pick-edge(model cam x y w h radius)` | The edge drawn nearest that pixel, within `radius` pixels: `{"solid" "edge" [a b]}`, the numbers of its two points with the lower first, or nil. An edge is two points next to each other on a face's outline or a hole's. |
 | `model-pick-point(model cam x y w h radius)` | The point drawn nearest the pixel `x`, `y` of a `w` by `h` view of camera `cam`, within `radius` pixels: `{"solid" "point"}`, or nil. |
 | `model-face-points(face)` | The point numbers a face uses, its outline's and its holes', each once. |
-| `model-move-points(model solid points delta)` | The model with those points of solid number `solid` moved by `delta`. |
+| `model-move-points(model solid points delta)` | The model with those points of solid number `solid` moved by `delta`. [Holes](#moving-a-hole) near a face that moved settle; with all points of the solid they go along. |
 | `model-remove-face(model solid face)`, `model-flip-face(model solid face)` | The model without face number `face`; with it turned to face the other way. |
 | `model-set-face(model solid face key value)` | The model with one key of a face set; a false `double` or `smooth` is left out. |
 | `model-split-edge(model solid a b p)` | `[model k]`: the model with point `p` put on the edge between points `a` and `b`, in every face that has the edge, and the point's number. |
@@ -218,6 +246,15 @@ fx(s model-export("glb" m "user://room.glb"))
 | `model-shell(model solid thickness)` | The model with a solid hollowed: a second skin `thickness` inside the first, facing in. nil unless the solid is convex with three planes to a corner and no holes, and wider than its walls. |
 | `model-join(model solid other)` | The model with two solids joined into one: wherever a face of one lies on a face of the other (inside it, reaching its edges or covering it), both faces go and the larger keeps what the smaller doesn't cover (and the smaller what lies over a hole of the larger, as a lid over a pocket). The joined solid takes `solid`'s place, `other` is gone and later solids move up one. nil when no face of one lies wholly on a face of the other, or the result isn't closed (two boxes that would meet along a bare edge). |
 | `model-boolean(model solid other op)` | Two solids that go through each other put together: `op` is `"union"`, `"subtract"` or `"intersect"`. Returns `{"model" model "solids" [numbers]}` or `{"error" text}` ([Cutting solids with solids](#cutting-solids-with-solids)). |
+| `model-holes(solid)` | The holes of a solid that can be moved, `[{"cutter" solid "plug" [solids]} ...]`, `[]` when there are none. |
+| `model-move-hole(model solid hole by)` | Hole number `hole` of a solid moved by `by`, `[x y z]`. Returns `{"model" model "hole" n}` or `{"error" text}` ([Moving a hole](#moving-a-hole)). |
+| `model-deepen-hole(model solid hole by n=nil)` | The hole made `by` units deeper, or less deep with a negative number, against `n`, the normal of the face it opens in (`model-hole-normal`'s without it). The same answer. |
+| `model-hole-normal(solid hole)` | The normal of the face that a hole (one of `model-holes(solid)`) opens in, the largest when it opens in several (a door opens at its foot too); nil for one that opens nowhere. |
+| `model-copy-hole(model solid hole by)` | A second hole like it, moved by `by`: the same answer, `"hole"` the new one's number. |
+| `model-remove-hole(model solid hole)` | The hole filled again: `{"model" model}` or `{"error" text}`. Later holes move down one. |
+| `model-pick-hole(model ray)` | The nearest hole a ray goes into with nothing in front of it, also where it goes on through the opening: `{"solid" "hole" "t"}`, or nil. |
+| `model-map-solid(solid f)` | The solid with every point through `f`, its holes too: for a move, a turn or a scale of the whole solid. |
+| `model-keep-holes(model before)` | The model with the holes that `before` had, for a game that moved some points of `before`'s solids itself: holes near a face that moved settle. |
 | `model-tidy(model solid)` | The model with a solid's faces that lie in one plane, share an edge and look the same (material, `double`, `smooth`; none with holes) made one face, and the points left as needless stops on straight edges, the triangles without area beside them and the points nothing uses dropped. Faces and points are renumbered. |
 | `model-mend(model)` | The model with every face that is not flat cut into triangles; the first keeps the face's number, the others are the solid's last faces. A flat model comes back as it is. |
 | `model-ground()` | The ground as a plane to draw on, `{"origin" "u" "v" "n"}`: a point `[a b]` of it is `[a 0 b]` in the world. |
@@ -249,7 +286,8 @@ fx(s model-export("glb" m "user://room.glb"))
 Building meshes runs in YS when the game asks, not every frame; cutting the faces is native
 ([`csg-triangles`](../csg.md#cost)). A box's mesh takes well under 0.1 ms, a 24-sided cylinder's about
 1 ms and that of a wall with 32 windows about 3 ms. Bake or make a model once and keep the result.
-`model-boolean` takes about 0.5 ms for two boxes. `model-glb` turns every number into bytes in YS,
+`model-boolean` takes about 0.5 ms for two boxes. Moving a hole of a wall with 32 windows takes about
+13 ms, and a wall with 8 windows is a file of about 10 KB, 3 KB of it the wall. `model-glb` turns every number into bytes in YS,
 about 15 ms for a thousand corners.
 
 ## Limits
@@ -270,7 +308,8 @@ about 15 ms for a thousand corners.
 
 ## Tests
 
-`scripts/test-packages.sh model` runs `plugins/model/tests/model.ys`: closed and open solids, faces
+`scripts/test-packages.sh model` runs `plugins/model/tests/`: closed and open solids, faces
 with holes and concave outlines keeping their area, solids cut and joined keeping their volume,
 smooth normals on a cylinder, the OBJ text, the draw commands, the physics shape and the `.glb`
-header, floats and UTF-8.
+header, floats and UTF-8. `holes.ys` moves, copies and removes holes, and compares 40 random walls after
+each edit with what cutting all their holes anew makes.

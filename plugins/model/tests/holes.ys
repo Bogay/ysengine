@@ -1,0 +1,100 @@
+!ys-0
+
+# Holes that can still be moved (plugins/model/40-model-holes.ys).
+
+defn hl-block(lo hi mat): model-outline-solid(assoc(model-ground() "origin" vector(0 lo.1 0)) model-rect(vector(lo.0 lo.2) vector(hi.0 hi.2)) (hi.1 - lo.1) mat)
+defn hl-volume(so):
+  p =: get(so "points")
+  =>: (reduce(+ 0 map(\(v3-dot(nth(p _.0) v3-cross(nth(p _.1) nth(p _.2)))) apply(concat csg-triangles(so)))) / 6.0)
+defn hl-model(solids): reduce(model-add model-new("m") solids)
+defn hl-with(m so op): model-boolean(model-add(m so) 0 count(get(m "solids")) op)
+defn hl-cut(m c): get(hl-with(m c "subtract") "model")
+
+# Each solid's volume in thousandths and how many holes of it can be moved.
+defn hl-sum(m): mapv(\(vector(clojure::math/round((hl-volume(_) * 1000)) count(model-holes(_)))) get(m "solids"))
+# What an edit made: [hole [volume holes] ...], or why not. A model that
+# model-check finds something wrong with says that.
+defn hl-did(r): if(get(r "error") get(r "error") if(empty?(model-check(get(r "model"))) vec(cons(get(r "hole") hl-sum(get(r "model")))) model-check(get(r "model"))))
+defn hl-looks(r): frequencies(map(\(get(_ "material")) get-in(r ["model" "solids" 0 "faces"])))
+
+hl-wall =: hl-model(vector(hl-block([0 0 0] [4 3 0.25] "a")))
+hl-window =: hl-cut(hl-wall hl-block([1 1 -1] [2 2 1] "c"))
+hl-both =: hl-cut(hl-window hl-block([2.5 -1 -1] [3 2 1] "d"))
+defn hl-facing(m n): first(filter(\((v3-dot(model-face-normal(get-in(m ["solids" 0]) get-in(m ["solids" 0 "faces" _])) n) > 0.9)) range(count(get-in(m ["solids" 0 "faces"])))))
+hl-front =: hl-facing(hl-wall [0 0 1])
+defn hl-points(m on?): vec(keep-indexed(\(when(on?(_2) _1)) get-in(m ["solids" 0 "points"])))
+hl-top =: hl-points(hl-both \((_.1 > 2.9)))
+hl-outer =: hl-points(hl-both \((_.2 > 0.2)))
+hl-every =: hl-points(hl-both \(some?(_)))
+hl-jamb =: hl-points(hl-window \(((_.0 > 1.9) && (_.0 < 2.1))))
+hl-step =: hl-block([0.5 0 0.25] [2.5 1.5 0.75] "s")
+hl-porch =: get(hl-with(hl-window hl-step "union") "model")
+hl-pocket =: model-pocket(hl-wall 0 hl-front [[1 1] [2 1] [2 2] [1 2]] 0.1)
+hl-through =: model-pocket(hl-wall 0 hl-front [[1 1] [2 1] [2 2] [1 2]] "through")
+defn hl-hole(m): first(model-holes(get-in(m ["solids" 0])))
+defn hl-deep(by): model-deepen-hole(hl-pocket 0 0 by)
+hl-block3 =: hl-model(vector(hl-block([0 0 0] [4 3 2] "a")))
+hl-thick =: model-pocket(hl-block3 0 hl-facing(hl-block3 [0 0 1]) [[1 1] [2 1] [2 2] [1 2]] 0.5)
+hl-slant =: model-map-solid(hl-block([1 1 0.1] [2 2 1] "c") \(vector((_.0 + _.2) _.1 _.2)))
+hl-renamed =: update-in(hl-window ["solids" 0 "faces"] \(mapv(fn([f] assoc(f "material" if((get(f "material") == "a") "wall" "frame"))) _)))
+hl-turned =: update-in(hl-both ["solids" 0] \(model-map-solid(_ \(vector(_.2 _.1 (0 - _.0))))))
+hl-moved =: model-move-hole(hl-both 0 1 [-1 0 0])
+
+# ---- random walls ----
+# A wall gets holes one after another, which move, are copied and go again.
+# After each edit it must be what cutting all its holes anew makes.
+defn hl-next(x): rem(((x * 1103515245) + 12345) 2147483648)
+defn hl-rolls(seed): map(\(quot(_ 1024)) iterate(hl-next seed))
+defn hl-anew(cutters): reduce(fn([parts c] (vec (mapcat (fn [p] (get (csg-boolean p c "subtract") "solids" [])) parts))) vector(hl-block([0 0 0] [6 3 0.25] "a")) cutters)
+defn hl-by(so d): assoc(so "points" mapv(\(v3-add(_ d)) get(so "points")))
+defn hl-edit(st rolls):
+  =>: (let [m (get st "m") cs (get st "cs")
+            [op x y w h q dx dy] (map rem rolls [8 22 10 6 8 3 9 5])
+            n (count cs) hi (if (> n 0) (rem (first rolls) n) 0)
+            by [(* 0.25 (- dx 4)) (* 0.25 (- dy 2)) 0]
+            c (hl-block [(* 0.25 x) (- (* 0.25 y) 0.25) -0.5] [(* 0.25 (+ x w 1)) (* 0.25 (+ y h)) (+ 0.125 (* q 0.25))] "c")
+            [r cs2] (cond
+                      (or (< op 3) (== n 0)) [(hl-with m c "subtract") (conj cs c)]
+                      (< op 6) [(model-move-hole m 0 hi by) (assoc cs hi (when (> n 0) (hl-by (nth cs hi) by)))]
+                      (== op 6) [(model-remove-hole m 0 hi) (model-impl-without cs hi)]
+                      :else [(model-copy-hole m 0 hi by) (conj cs (hl-by (nth cs hi) by))])
+            ok (and (nil? (get r "error")) (== 1 (count (get-in r ["model" "solids"]))))
+            now (if ok (get r "model") m) all (if ok cs2 cs)
+            off (abs (- (hl-volume (get-in now ["solids" 0])) (reduce + 0 (map hl-volume (hl-anew all)))))]
+    (hash-map "m" now "cs" all "wrong" (+ (get st "wrong") (if (and (< off 0.0001) (== (count all) (count (model-holes (get-in now ["solids" 0]))))) 0 1)) "done" (+ (get st "done") (if ok 1 0))))
+defn hl-run(seed): reduce(hl-edit hash-map("m" hl-model(hl-anew([])) "cs" [] "wrong" 0 "done" 0) partition(8 take(80 hl-rolls((seed * 7919)))))
+hl-runs =: mapv(hl-run range(1 41))
+
+=>: check(
+  expect("a cut is remembered" vector(hl-sum(hl-wall) hl-sum(hl-window) hl-sum(hl-both)) [[[3000 0]] [[2750 1]] [[2500 2]]])
+  expect("a hole moves and the wall closes behind it" hl-did(model-move-hole(hl-window 0 0 [1 0 0])) [0 [2750 1]])
+  expect("a hole moves onto another one" hl-did(model-move-hole(hl-both 0 0 [1 0 0])) [0 [2625 2]])
+  expect("and off it again, which leaves the other whole" vector(hl-did(hl-moved) hl-did(model-move-hole(get(hl-moved "model") 0 1 [1 0 0]))) [[1 [2625 2]] [1 [2500 2]]])
+  expect("a hole that would leave the wall stays" hl-did(model-move-hole(hl-window 0 0 [9 0 0])) "the hole would be off the solid")
+  expect("a slit from floor to top makes two solids, with no holes to move" hl-sum(hl-cut(hl-window hl-block([2.5 -1 -1] [3 4 1] "c"))) [[1625 0] [750 0]])
+  expect("a move that would cut the wall in two is refused" hl-did(model-move-hole(hl-cut(hl-cut(hl-wall hl-block([1 1.5 -1] [1.5 4 1] "c")) hl-block([2 -1 -1] [2.5 1.5 1] "c")) 0 1 [-1 0 0])) "the hole would cut the solid in two")
+  expect("a removed hole leaves the wall as it was" vector(hl-did(model-remove-hole(hl-window 0 0)) hl-looks(model-remove-hole(hl-window 0 0))) [[nil [3000 0]] {"a" 6}])
+  expect("a copy is one more hole" hl-did(model-copy-hole(hl-window 0 0 [1.25 0 0])) [1 [2500 2]])
+  expect("a hole that isn't there" vector(hl-did(model-move-hole(hl-window 0 3 [1 0 0])) hl-did(model-remove-hole(hl-window 2 0))) ["no hole 3 in solid 0" "no solid 2"])
+  expect("a pocket and a hole through move too" vector(hl-did(model-move-hole(hl-pocket 0 0 [1 0 0])) hl-did(model-move-hole(hl-through 0 0 [1 0 0])) hl-did(model-remove-hole(hl-pocket 0 0))) [[0 [2900 1]] [0 [2750 1]] [nil [3000 0]]])
+  expect("a pocket gets deeper, its front open" hl-did(model-move-hole(hl-pocket 0 0 [0 0 -0.1])) [0 [2800 1]])
+  expect("a hole looks out of the face it opens in" vector(model-hole-normal(get-in(hl-pocket ["solids" 0]) hl-hole(hl-pocket)) set(map(\(get(_ "n")) model-impl-hole-openings(get-in(hl-window ["solids" 0]) hl-hole(hl-window))))) vector([0.0 0.0 1.0] set([[0.0 0.0 1.0] [0.0 0.0 -1.0]])))
+  expect("a door looks out of the wall, not of its foot" abs(get(model-hole-normal(get-in(hl-both ["solids" 0]) second(model-holes(get-in(hl-both ["solids" 0])))) 2)) 1.0)
+  expect("a pocket made deeper keeps its opening" vector(hl-did(hl-deep(0.1)) hl-did(hl-deep(-0.05)) hl-did(hl-deep(0.2)) hl-did(hl-deep(-0.1))) [[0 [2800 1]] [0 [2950 1]] [0 [2750 1]] "the hole would be off the solid"])
+  expect("a hole never closes in the solid" hl-did(model-move-hole(hl-thick 0 0 [0 0 -0.5])) "the hole would be closed in the solid")
+  expect("a hole with slanted sides keeps its depth" hl-did(model-deepen-hole(hl-cut(hl-wall hl-slant) 0 0 0.1 [0 0 1])) "the hole's sides are slanted, its depth can't change")
+  expect("the look of the wall and of the hole's inside today go along" vector(hl-looks(model-move-hole(hl-renamed 0 0 [1 0 0])) hl-looks(model-remove-hole(hl-renamed 0 0)) hl-looks(model-copy-hole(hl-renamed 0 0 [1.5 0 0]))) [{"wall" 6 "frame" 4} {"wall" 6} {"wall" 6 "frame" 8}])
+  expect("holes go along with a whole solid" hl-sum(model-move-points(hl-both 0 hl-every [5 0 1])) [[2500 2]])
+  expect("and through a turn" hl-did(model-move-hole(hl-turned 0 0 [0 0 -1])) [0 [2625 2]])
+  expect("a wall made higher keeps its holes" hl-sum(model-move-points(hl-both 0 hl-top [0 1 0])) [[3500 2]])
+  expect("one made thicker settles them" hl-sum(model-move-points(hl-both 0 hl-outer [0 0 0.25])) [[5000 0]])
+  expect("a pulled jamb settles its own hole" hl-sum(model-move-points(hl-window 0 hl-jamb [0.25 0 0])) [[2688 0]])
+  expect("a settled hole says so" hl-did(model-move-hole(update-in(hl-window ["solids" 0 "points" 0] \(v3-add(_ [0 -1 0]))) 0 0 [1 0 0])) "the holes of this solid are settled, they can't be moved")
+  expect("a step before a hole isn't cut when it moves" vector(hl-sum(hl-porch) hl-did(model-move-hole(hl-porch 0 0 [1.5 0 0]))) [[[4250 1]] [0 [4250 1]]])
+  expect("a block that fills a hole settles it" hl-sum(get(hl-with(hl-window hl-block([1.5 0.5 0] [2.5 1.5 0.25] "f") "union") "model")) [[2813 0]])
+  expect("intersect trims a hole" hl-did(model-remove-hole(get(hl-with(hl-window hl-block([-1 -1 -1] [1.5 4 1] "k") "intersect") "model") 0 0)) [nil [1125 0]])
+  expect("tidy and mend keep them" vector(hl-sum(model-tidy(hl-both 0)) hl-sum(model-mend(hl-both))) [[[2500 2]] [[2500 2]]])
+  expect("a ray through the opening finds the hole" model-pick-hole(hl-both {"origin" [1.5 1.5 5] "dir" [0 0 -1]}) {"solid" 0 "hole" 0 "t" 4.75})
+  expect("one that hits the wall doesn't" model-pick-hole(hl-both {"origin" [0.5 1.5 5] "dir" [0 0 -1]}) nil)
+  expect("a file's holes are checked" vector(model-data-problem(hl-both) model-data-problem(assoc-in(hl-both ["solids" 0 "cuts"] 3)) model-data-problem(assoc-in(hl-both ["solids" 0 "cuts" 0 "plug"] vector(hash-map())))) [nil "solid 0 cuts wants a list of {cutter, plug}" "solid 0 has a hole whose cutter or plug is no solid"])
+  expect("random walls are what cutting anew makes" vector(reduce(+ 0 map(\(get(_ "wrong")) hl-runs)) (reduce(+ 0 map(\(get(_ "done")) hl-runs)) > 250)) [0 true]))
