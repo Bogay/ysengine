@@ -28,7 +28,9 @@ enum Conn {
     Closed(Value),
 }
 
-static CONNS: Mutex<BTreeMap<u64, Arc<Mutex<Conn>>>> = Mutex::new(BTreeMap::new());
+/// By id, each with the run that opened it.
+type Conns = BTreeMap<u64, (super::RunId, Arc<Mutex<Conn>>)>;
+static CONNS: Mutex<Conns> = Mutex::new(BTreeMap::new());
 static NEXT_ID: AtomicU64 = AtomicU64::new(1);
 
 /// How long a server may take to accept a WebSocket or a message.
@@ -109,23 +111,23 @@ pub(super) fn perform(body: &Value) -> Result<Value, String> {
     }
 }
 
-/// Close what is still open when the script ends.
+/// Close what this run left open when the script ends.
 pub(super) fn close_all() {
     if let Ok(mut all) = CONNS.lock() {
-        all.clear();
+        all.retain(|_, (run, _)| *run != super::RUN.get());
     }
 }
 
 fn keep(c: Conn) -> Result<u64, String> {
     let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
-    CONNS.lock().map_err(|e| e.to_string())?.insert(id, Arc::new(Mutex::new(c)));
+    CONNS.lock().map_err(|e| e.to_string())?.insert(id, (super::RUN.get(), Arc::new(Mutex::new(c))));
     Ok(id)
 }
 
 /// Its own lock, so a wait on one connection doesn't hold the others.
 fn find(ask: &str, body: &Value) -> Result<Arc<Mutex<Conn>>, String> {
     let id = body.get("id").and_then(Value::as_u64).ok_or_else(|| format!("{ask}: wants what open-socket or open-stream answered, one that is ok"))?;
-    CONNS.lock().map_err(|e| e.to_string())?.get(&id).cloned().ok_or_else(|| format!("{ask}: connection {id} was closed with conn-close"))
+    CONNS.lock().map_err(|e| e.to_string())?.get(&id).map(|(_, c)| c.clone()).ok_or_else(|| format!("{ask}: connection {id} was closed with conn-close"))
 }
 
 fn dial(url: &str) -> Result<Socket, Error> {
