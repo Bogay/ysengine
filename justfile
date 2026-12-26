@@ -80,9 +80,9 @@ release-rebase:
 
 # --- slower checks ----------------------------------------------------------------
 
-# About 2 minutes. Any `gay bench` flag works: --only pong,sparks, --update (re-measure and
-# rewrite perf/baseline-ysc.json), --gpu (GPU ms per frame, shown only), --runs N, --tolerance PCT.
-# Time every game against the perf baseline (docs/performance.md)
+# About 2 minutes. Any `gay bench` flag works: --against OTHER/gay (compare with another build,
+# twice the time), --only pong,sparks, --update (keep the numbers in out/ to compare with later), --gpu (GPU ms per frame, shown only), --runs N, --tolerance PCT.
+# Time every game (docs/performance.md)
 perf *args: build
     {{bin}} bench {{args}}
 

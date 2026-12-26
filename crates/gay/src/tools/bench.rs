@@ -2,12 +2,14 @@
 //!
 //! It times every game in `examples/games/` (load, then update ticks on the game's
 //! recorded input or on idle input) plus the boundary cases of
-//! `docs/performance.md`, and compares each against a committed baseline
-//! (`perf/baseline-ysc.json`). A case that got slower than the tolerance fails
-//! the run; `--update` writes the new numbers instead.
+//! `docs/performance.md`, and compares each with a baseline: another engine's
+//! numbers, measured now (`--against ENGINE`), or a file `--update` wrote on
+//! this machine. A case that got slower than the tolerance fails the run.
+//! Without a baseline it only prints the numbers. None is committed, as the
+//! numbers of one machine don't fit another.
 //!
-//! Machines differ a lot in speed, so the check does not compare raw
-//! milliseconds. Most of a tick is spent inside the YS runtime, so each run
+//! A machine's speed changes from minute to minute, so the check does not compare
+//! raw milliseconds. Most of a tick is spent inside the YS runtime, so each run
 //! also times the cheapest call there is (`=>: 1`, "the floor") and every
 //! case is compared as a multiple of it. A 2x faster machine makes both
 //! halves 2x faster and leaves the ratio alone. Each case is a median (of the
@@ -25,7 +27,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-const USAGE: &str = "usage: gay bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--baseline FILE] [--update] [--tolerance PCT] [--runs N] [--ticks N] [--warmup N] [--absolute] [--gpu]";
+const USAGE: &str = "usage: gay bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--against ENGINE | --baseline FILE] [--update] [--tolerance PCT] [--runs N] [--ticks N] [--warmup N] [--absolute] [--gpu]";
 
 struct Opts {
     games: PathBuf,
@@ -33,6 +35,8 @@ struct Opts {
     input: Option<PathBuf>,
     only: Vec<String>,
     baseline: PathBuf,
+    /// `--against ENGINE`: another `gay`, measured first for the baseline.
+    against: Option<PathBuf>,
     update: bool,
     /// Allowed slowdown, as a fraction (0.25 = 25% slower still passes).
     tolerance: f64,
@@ -50,7 +54,8 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Opts> {
         games: "examples/games".into(),
         input: None,
         only: vec![],
-        baseline: "perf/baseline-ysc.json".into(),
+        baseline: "out/perf-baseline.json".into(),
+        against: None,
         update: false,
         tolerance: 0.25,
         runs: 3,
@@ -83,6 +88,7 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Opts> {
             "--input" => o.input = Some(val()?.into()),
             "--only" => o.only = val()?.split(',').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect(),
             "--baseline" => o.baseline = val()?.into(),
+            "--against" => o.against = Some(val()?.into()),
             "--tolerance" => o.tolerance = val()?.trim_end_matches('%').parse::<f64>()? / 100.0,
             "--runs" => o.runs = val()?.parse()?,
             "--ticks" => o.ticks = val()?.parse()?,
@@ -92,6 +98,9 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Opts> {
     }
     if o.runs == 0 || o.ticks == 0 {
         bail!("--runs and --ticks must be at least 1");
+    }
+    if o.against.is_some() && o.update {
+        bail!("--against measures its own baseline, so it doesn't go with --update");
     }
     Ok(o)
 }
@@ -526,6 +535,61 @@ fn round(x: f64, places: i32) -> f64 {
     (x * k).round() / k
 }
 
+/// Put `again`'s numbers in `base` where they are the slower ones.
+fn keep_slower(base: &mut Value, again: &Value) {
+    let (Some(cases), Some(new)) = (base.get_mut("cases").and_then(Value::as_object_mut), again.get("cases").and_then(Value::as_object)) else { return };
+    for (name, case) in new {
+        for key in ["ms", "x_floor"] {
+            if let (Some(old), Some(n)) = (cases.get_mut(name).and_then(|c| c.get_mut(key)), case.get(key))
+                && n.as_f64() > old.as_f64()
+            {
+                *old = n.clone();
+            }
+        }
+    }
+}
+
+/// The baseline file; no cases when it isn't there.
+fn read_baseline(o: &Opts) -> Result<Value> {
+    match std::fs::read_to_string(&o.baseline) {
+        Ok(s) => gay_formats::load::trusted_json(&s).with_context(|| format!("parsing {}", o.baseline.display())),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            if !o.update {
+                eprintln!("no baseline at {}: nothing is compared (--against ENGINE compares with another engine, --update writes the file)", o.baseline.display());
+            }
+            Ok(json!({}))
+        }
+        Err(e) => bail!("reading {}: {e}", o.baseline.display()),
+    }
+}
+
+/// `--against`: the other engine's own `bench --update`, a game at a time, so a
+/// game that needs what that engine doesn't have only leaves its cases without
+/// a baseline.
+fn measure_other(engine: &Path, o: &Opts, names: &[String], dirs: &BTreeMap<String, PathBuf>) -> Result<Value> {
+    let file = std::env::temp_dir().join(format!("gay-bench-{}.json", std::process::id()));
+    let games = dirs.keys().map(|g| format!("{g}/")).filter(|g| names.iter().any(|n| n.starts_with(g.as_str())));
+    let own = names.iter().filter(|n| !dirs.keys().any(|g| n.starts_with(&format!("{g}/")))).cloned().collect::<Vec<_>>().join(",");
+    for only in games.chain((!own.is_empty()).then_some(own)) {
+        eprintln!("{}: {}", engine.display(), only.trim_end_matches('/'));
+        let out = std::process::Command::new(engine)
+            .args(["bench", "--update", "--baseline"])
+            .arg(&file)
+            .arg("--games")
+            .arg(&o.games)
+            .args(["--only", &only, "--runs", &o.runs.to_string(), "--ticks", &o.ticks.to_string(), "--warmup", &o.warmup.to_string()])
+            .output()
+            .with_context(|| format!("running {}", engine.display()))?;
+        if !out.status.success() {
+            let err = String::from_utf8_lossy(&out.stderr);
+            eprintln!("  not measured: {}", err.lines().rfind(|l| l.starts_with("Error")).or(err.lines().last()).unwrap_or("it ended without a word"));
+        }
+    }
+    let text = std::fs::read_to_string(&file).with_context(|| format!("{} measured nothing", engine.display()))?;
+    let _ = std::fs::remove_file(&file);
+    gay_formats::load::trusted_json(&text).with_context(|| format!("parsing the numbers of {}", engine.display()))
+}
+
 pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     let args: Vec<String> = args.collect();
     if args.iter().any(|a| a == "--rollback") {
@@ -535,12 +599,6 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     if o.input.is_some() {
         bail!("--input needs --rollback\n{USAGE}");
     }
-    let base: Value = match std::fs::read_to_string(&o.baseline) {
-        Ok(s) => gay_formats::load::trusted_json(&s).with_context(|| format!("parsing {}", o.baseline.display()))?,
-        Err(_) if o.update => json!({}),
-        Err(e) => bail!("reading {}: {e} (run with --update to create it)", o.baseline.display()),
-    };
-
     let dirs: BTreeMap<String, PathBuf> = game_dirs(&o.games)?
         .into_iter()
         .filter_map(|p| Some((p.file_name()?.to_string_lossy().into_owned(), p)))
@@ -560,6 +618,11 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         }
     }
 
+    let mut base = match &o.against {
+        Some(engine) => measure_other(engine, &o, &names, &dirs)?,
+        None => read_baseline(&o)?,
+    };
+
     let mut floor = Vec::new();
     let mut measured = measure(&o, &names, &dirs, &mut floor)?;
     let mut floor_ms = median(&mut floor.clone());
@@ -577,6 +640,10 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
         if !suspects.is_empty() {
             eprintln!("measuring again: {}", suspects.join(", "));
             let mut floor2 = Vec::new();
+            // The other engine again too: the machine may have been quicker for its turn.
+            if let Some(engine) = &o.against {
+                keep_slower(&mut base, &measure_other(engine, &o, &suspects, &dirs)?);
+            }
             let again = measure(&o, &suspects, &dirs, &mut floor2)?;
             floor.extend(floor2);
             floor_ms = median(&mut floor.clone());
@@ -652,14 +719,16 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
     }
     if !slower.is_empty() {
         eprintln!(
-            "performance regression: {} (more than {:.0}% slower than {}). If it is expected, run with --update and commit the baseline.",
+            "performance regression: {} (more than {:.0}% slower than {})",
             slower.join(", "),
             o.tolerance * 100.0,
-            o.baseline.display()
+            o.against.as_ref().unwrap_or(&o.baseline).display()
         );
         std::process::exit(1);
     }
-    println!("no regressions");
+    if base.get("cases").is_some() {
+        println!("no regressions");
+    }
     Ok(())
 }
 
@@ -847,6 +916,13 @@ mod tests {
     }
 
     #[test]
+    fn a_second_look_at_the_other_engine_keeps_the_slower_numbers() {
+        let mut base = json!({"cases": {"a/tick": {"ms": 1.0, "x_floor": 10.0}, "b/tick": {"ms": 1.0, "x_floor": 10.0}}});
+        keep_slower(&mut base, &json!({"cases": {"a/tick": {"ms": 2.0, "x_floor": 9.0}, "c/tick": {"ms": 1.0, "x_floor": 1.0}}}));
+        assert_eq!(base, json!({"cases": {"a/tick": {"ms": 2.0, "x_floor": 10.0}, "b/tick": {"ms": 1.0, "x_floor": 10.0}}}));
+    }
+
+    #[test]
     fn medians() {
         assert_eq!(median(&mut [3.0, 1.0, 2.0]), 2.0);
         assert_eq!(median(&mut [4.0, 1.0, 3.0, 2.0]), 2.5);
@@ -860,6 +936,8 @@ mod tests {
         assert_eq!(o.only, ["pong", "boundary"]);
         assert!(o.update);
         assert!(wanted(&o, "pong/tick") && wanted(&o, "boundary/view-1000") && !wanted(&o, "snake/tick"));
+        assert_eq!(parse(["--against", "old/gay"].map(String::from).into_iter()).unwrap().against, Some("old/gay".into()));
+        assert!(parse(["--against", "old/gay", "--update"].map(String::from).into_iter()).is_err());
         assert!(parse(["--runs", "0"].map(String::from).into_iter()).is_err());
     }
 

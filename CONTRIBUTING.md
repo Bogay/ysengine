@@ -123,7 +123,7 @@ display, a window under `xvfb-run` on a machine without one, or the browser thro
   (`crates/gay-test-skip`, a dev-dependency) or `skip('ID', 'why')` from `web/test-skip.mjs`
   in the node tests, never with a bare return: locally it prints `SKIP ID: why` and
   passes, under CI it fails unless `scripts/ci-skips.txt` lists ID.
-- `just perf` checks for slowdowns against `perf/baseline-ysc.json`; see
+- `just perf --against OTHER/gay` checks for slowdowns against another build of the engine; see
   [docs/performance.md](docs/performance.md#regression-check).
 
 ## Changelog, versions and formats
@@ -187,7 +187,7 @@ which starts by itself when the release pull request is merged.
    it pushes nothing. `date` is the
    CHANGELOG's date when the release comes out on another day than today; `skip_checks` leaves
    out the check's jobs (each one's logs are kept as a `check-logs-<part>` artifact); `dry_run` only shows the plan.
-   It then runs `gay bench` (`just perf`) on the release commit as a report only: a slower case
+   It then runs `gay bench` (`just perf`) on the release commit against the last release, as a report only: a slower case
    doesn't stop the release. The run's summary page shows how long each `xtask release` and
    `xtask check` step took, slowest first, and the benchmark table. Locally, the step times are
    in `out/release/timings.tsv` and `out/check/timings.tsv`.

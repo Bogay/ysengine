@@ -738,9 +738,9 @@ To look at a spike, replay the run to that tick: `shot <game> --input FILE --tic
 ## Regression check
 
 ```bash
-just perf                      # build in release mode, then gay bench
+just perf --against ../old/gay # build in release mode, then compare with another engine
 just perf --only pong,boundary # only cases whose name contains one of these
-just perf --update             # re-measure and rewrite perf/baseline-ysc.json
+just perf --update             # keep this machine's numbers in out/perf-baseline.json
 ```
 
 `gay bench` runs headless (no window, no GPU) and measures these cases:
@@ -761,39 +761,41 @@ just perf --update             # re-measure and rewrite perf/baseline-ysc.json
 - With `--gpu`, also each game's GPU time per frame, for information only (see
   [GPU time](#gpu-time)).
 
-It compares them with `perf/baseline-ysc.json` and exits 1 if any case is more than the
-tolerance (25% by default, `--tolerance PCT`) slower. A new game is reported as `new`
-and does not fail. A case more than the tolerance faster is reported as `faster`; run
-`--update` to lock that in. After an intended slowdown, run `--update` too and commit
-the new baseline with the change that caused it.
+`--against ENGINE` first has another `gay` measure the same cases, such as a build of `main` or the
+last release's, and compares the two. A case more than the tolerance (25% by default,
+`--tolerance PCT`) slower makes the command exit 1, and one that much faster is reported as `faster`.
+A game the other engine can't run is `new` and does not fail.
 
-### Dealing with noise and different machines
+Without `--against`, the numbers are compared with `out/perf-baseline.json` (or `--baseline FILE`),
+which `--update` writes: measure, change the engine, measure again. When there is no such file they
+are only printed. The repository holds no baseline, because one machine's numbers don't fit another:
+the particle cases spend their time in memory and the floor below in the YS runtime, and how the two
+compare depends on the processor.
 
-Tick times differ a lot from one machine to the next, so the check does not compare
+### Dealing with noise
+
+A machine is not equally fast from one minute to the next, so the check does not compare
 milliseconds by default:
 
 - **Relative to a floor.** Each run also
   times the cheapest YS call there is (`=>: 1`, the floor), and every
   case is stored and compared as a multiple of it (`x_floor` in the baseline). A
-  machine that is twice as fast makes both twice as fast, so the ratio stays. The
-  milliseconds are kept in the baseline for reference; `--absolute` compares them
-  instead, which only makes sense on the machine that wrote the baseline.
+  machine that is twice as fast for a while makes both twice as fast, so the ratio stays.
+  `--absolute` compares the milliseconds instead.
 - **Medians and warmup.** A run ticks a game `--warmup` times (20) without counting
   them, then takes the median of the next `--ticks` (120). Each case runs `--runs`
   times (3), interleaved with the other cases so a slow patch on the machine is
   spread over all of them, and the median run counts.
-- **A second look.** A case that comes out too slow is measured again and the faster
-  of the two counts, so one noisy stretch does not fail the check.
+- **A second look.** A case that comes out too slow is measured again, on the other engine
+  too, and this engine's faster and the other's slower number count, so one noisy stretch
+  does not fail the check.
 
 In a cloud container, back-to-back runs stayed within about 10% of each other per
 case (`load` up to about 17%), which is why the default tolerance is 25%. On a laptop,
 plug it in and close busy programs first. The
 `boundary/view-1000` case is the most sensitive to engine-side changes.
 
-The baseline in the repository was written in a cloud container (Linux x86_64) with
-`--runs 5`. The floor is tiny (about 0.02 ms), so `x_floor` ratios are large and the
-floor's own noise shows in them. (On libys, before 0.3.0, the floor was about 3 ms and
-`perf/baseline.json` held its numbers.)
+The floor is tiny (about 0.02 ms), so the ratios are large and the floor's own noise shows in them.
 A change to the runtime itself (crates/gay-ys) is what moves these numbers.
 
 ## Memory over a long run (soak test)

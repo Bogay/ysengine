@@ -57,7 +57,8 @@ cargo xtask check --full    # also debug-checked Rust tests, each crate built al
 - The browser e2e step needs `web/engine/pkg` (`scripts/build-web.sh engine`) and Playwright;
   it is reported as `skip` without them. Build the package when the change touches `web/`.
 - When the change is on a hot path (`crates/gay-core/src/game/`, `crates/gay-core/src/driver.ys`, `crates/gay-render/src/draw/`,
-  `crates/gay-core/prelude/`, `web/engine.js`), also run `just perf` and report any slowdown.
+  `crates/gay-core/prelude/`, `web/engine.js`), also run
+  `just perf --against OTHER/gay`, with a `gay` built from main, and report any slowdown.
 
 ## 3. See the change working
 
