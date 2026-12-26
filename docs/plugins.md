@@ -555,7 +555,7 @@ What a registry serves, from its top URL or folder:
 | --- | --- |
 | `index/<owner>/<name>.json` | `{"name" "description" "versions" [{"version" "file" "hash" "requires" "engine" "opens" "yanked"}]}`: `name` is the full id, `file` is from the registry's top (or a full URL), `hash` the files' `sha256-...` |
 | `files/<owner>/<name>/<version>.gay` | each version's `.gay` |
-| `index.json` | `{"packages" [{"name" "version" "description" "hash" "opens"}]}`: every package with its newest version that isn't yanked. A folder has it; a server needs none |
+| `index.json` | `{"packages" [{"name" "version" "description" "hash" "opens"}]}`: every package with its newest version that isn't yanked (a pre-release only when it has no other). A folder has it; a server needs none |
 | `search?q=words` | `{"packages" [{"name" "version" "description"}]}`. When it answers 404, as on a static host, `pkg search` looks in `index.json`; a folder is searched by its index files |
 | `PUT packages/<owner>/<name>` | publish: the signed `.gay` as the body, with `Authorization: Bearer <token>`, `x-gay-version` and `x-gay-hash`; answers `{"ok" true}` or `{"error" ..}` |
 

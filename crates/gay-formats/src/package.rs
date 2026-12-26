@@ -425,9 +425,10 @@ pub fn reg_list_json(list: &[Listed]) -> Value {
 
 impl RegIndex {
     /// The package as `index.json` lists it: its newest version that isn't
-    /// yanked; None without one.
+    /// yanked, or None. A pre-release only when there is no other, since a
+    /// range doesn't take one either ([`Range::matches`]).
     pub fn listed(&self) -> Option<Listed> {
-        let p = self.versions.iter().filter(|p| !p.yanked).max_by(|a, b| a.version.cmp(&b.version))?;
+        let p = self.versions.iter().filter(|p| !p.yanked).max_by_key(|p| (p.version.release, &p.version))?;
         Some(Listed { name: self.name.clone(), version: p.version.clone(), description: self.description.clone().unwrap_or_default(), hash: p.hash.clone(), opens: p.opens.clone() })
     }
 
@@ -1421,6 +1422,12 @@ mod tests {
         assert!(pick("~1.6").unwrap_err().contains("newer"));
         assert!(pick("~1.5").unwrap_err().contains("no version"));
         assert_eq!(pick("1.0.0").unwrap(), "1.0.0");
+        let listed = |versions: &[&str]| {
+            let versions: Vec<Value> = versions.iter().map(|v| json!({"version": v, "file": "f", "hash": "sha256-a"})).collect();
+            reg_index_from(&json!({"name": "bogay.dev/trail", "versions": versions})).unwrap().listed().map(|p| p.version.to_string())
+        };
+        assert_eq!(listed(&["1.0.0", "1.1.0-rc.1", "0.9.0"]).as_deref(), Some("1.0.0"), "a pre-release isn't what an add installs");
+        assert_eq!((listed(&["1.0.0-a", "1.0.0-b"]).as_deref(), listed(&[])), (Some("1.0.0-b"), None));
         for bad in [json!([]), json!({"name": "../x", "versions": []}), json!({"name": "t"}), json!({"name": "t", "versions": [{"version": "1.2", "file": "f", "hash": "sha256-a"}]}),
             json!({"name": "t", "versions": [{"version": "1.2.0", "file": "f", "hash": "md5-a"}]}), json!({"name": "t", "versions": [{"version": "1.2.0", "hash": "sha256-a"}]})] {
             assert!(reg_index_from(&bad).is_err(), "{bad}");
