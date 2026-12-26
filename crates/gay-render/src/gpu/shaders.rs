@@ -272,8 +272,8 @@ pub struct ShaderSource {
     /// It reads the 3D depth (`depth` or `world-at`), so a post pass with it
     /// needs the depth kept (`Gpu::begin_posts`).
     pub reads_depth: bool,
-    /// It reads the scene's sun (`sun-dir`, `sun-color`, `ambient` or
-    /// `sunlit`), so it lights its meshes itself (`Gpu::sun_shaders`).
+    /// It reads the scene's sun (`sun-dir`, `sun-color`, `ambient`,
+    /// `sunlit` or `scene-light`), so it lights its meshes itself (`Gpu::sun_shaders`).
     pub reads_sun: bool,
     /// The images it reads by name, by slot (`image("glow" uv)`).
     pub images: Vec<String>,
@@ -348,7 +348,7 @@ pub(super) fn compile_shader(name: &str, info: &serde_json::Value) -> Result<Sha
         // Broken for both: the mesh message for a shader that reads what
         // only a mesh has (its 2D message is about that), else the 2D one.
         (Err(e), Err(e3)) => {
-            let for_meshes = vbody.is_some() || reads_sun(body) || ["in.world", "in.normal"].iter().any(|k| body.contains(k));
+            let for_meshes = vbody.is_some() || reads_sun(body) || ["in.world", "in.normal", "ys_sky_at("].iter().any(|k| body.contains(k));
             Err(format!("shader {name}:\n{}", if for_meshes { e3 } else { e }))
         }
         (wgsl, wgsl3d) => {
@@ -362,7 +362,7 @@ pub(super) fn compile_shader(name: &str, info: &serde_json::Value) -> Result<Sha
 
 /// Whether a shader's body reads the sun, which only 3D draws have.
 fn reads_sun(body: &str) -> bool {
-    ["u.sun_dir", "u.sun_color", "ys_ambient_at(", "ys_sunlit("].iter().any(|k| body.contains(k))
+    ["u.sun_dir", "u.sun_color", "ys_ambient_at(", "ys_sunlit(", "ys_light_at("].iter().any(|k| body.contains(k))
 }
 
 /// Check WGSL with naga before handing it to wgpu (which panics on bad shaders).
