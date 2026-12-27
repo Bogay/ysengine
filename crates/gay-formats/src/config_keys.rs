@@ -231,12 +231,12 @@ impl Key {
 /// The groups: maps of the keys whose [`Key::place`] names them.
 /// `needs_engine`: without what is in `online` and `http`, a game plays wrongly.
 pub const GROUPS: &[Key] = &[
-    key("window", Type::Map, UNRELEASED, "the desktop window"),
-    key("graphics", Type::Map, UNRELEASED, "how the picture is drawn"),
-    Key { needs_engine: true, ..key("online", Type::Map, UNRELEASED, "online play") },
-    Key { needs_engine: true, ..key("http", Type::Map, UNRELEASED, "what the http effect may reach") },
-    key("package", Type::Map, UNRELEASED, "the game's name and version for packages and the system"),
-    key("run", Type::Map, UNRELEASED, "limits and records of a run"),
+    key("window", Type::Map, "0.8.0", "the desktop window"),
+    key("graphics", Type::Map, "0.8.0", "how the picture is drawn"),
+    Key { needs_engine: true, ..key("online", Type::Map, "0.8.0", "online play") },
+    Key { needs_engine: true, ..key("http", Type::Map, "0.8.0", "what the http effect may reach") },
+    key("package", Type::Map, "0.8.0", "the game's name and version for packages and the system"),
+    key("run", Type::Map, "0.8.0", "limits and records of a run"),
 ];
 
 /// Every key, in docs/game-api.md's order.

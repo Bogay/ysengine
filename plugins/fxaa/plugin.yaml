@@ -2,6 +2,6 @@
 # `requires: [fxaa]`, or copies this folder into its plugins/.
 name: fxaa
 version: "0.1.0"
-engine: "0.7"
+engine: "0.8"
 kind: ys
 description: Smooth edges in 3D scenes (FXAA) - a post pass that finds the stair steps in the finished picture and blends them away.

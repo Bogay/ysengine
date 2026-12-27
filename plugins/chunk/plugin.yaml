@@ -2,6 +2,6 @@
 # `requires: [chunk]`, or copies this folder into its plugins/.
 name: chunk
 version: "0.1.0"
-engine: "0.7"
+engine: "0.8"
 kind: ys
 description: Chunk streaming for big worlds - which chunks to make around the player, nearest first and a few a tick, and which to drop once they are well behind.

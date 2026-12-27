@@ -541,7 +541,7 @@ dependencies = [
 
 [[package]]
 name = "gay-avg"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "avg-vm",
  "gay-plugin",
@@ -552,7 +552,7 @@ dependencies = [
 
 [[package]]
 name = "gay-blender"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gay-plugin",
  "serde_json",
@@ -560,7 +560,7 @@ dependencies = [
 
 [[package]]
 name = "gay-csg"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "boolmesh",
  "gay-plugin",
@@ -570,14 +570,14 @@ dependencies = [
 
 [[package]]
 name = "gay-dsp"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "libm",
 ]
 
 [[package]]
 name = "gay-explore"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -585,14 +585,14 @@ dependencies = [
 
 [[package]]
 name = "gay-extra"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gay-plugin",
 ]
 
 [[package]]
 name = "gay-formats"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -612,7 +612,7 @@ dependencies = [
 
 [[package]]
 name = "gay-guest"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gay-guest-abi",
  "gay-ys",
@@ -620,11 +620,11 @@ dependencies = [
 
 [[package]]
 name = "gay-guest-abi"
-version = "0.7.0"
+version = "0.8.0"
 
 [[package]]
 name = "gay-http"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gay-formats",
  "getrandom 0.3.4",
@@ -636,7 +636,7 @@ dependencies = [
 
 [[package]]
 name = "gay-markdown"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -646,7 +646,7 @@ dependencies = [
 
 [[package]]
 name = "gay-nav"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -654,7 +654,7 @@ dependencies = [
 
 [[package]]
 name = "gay-plugin"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gay-ys",
  "serde_json",
@@ -662,7 +662,7 @@ dependencies = [
 
 [[package]]
 name = "gay-schema"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -672,7 +672,7 @@ dependencies = [
 
 [[package]]
 name = "gay-server-core"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "argon2",
  "base64 0.22.1",
@@ -696,7 +696,7 @@ dependencies = [
 
 [[package]]
 name = "gay-server-worker"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "base64 0.22.1",
  "gay-guest",
@@ -709,7 +709,7 @@ dependencies = [
 
 [[package]]
 name = "gay-slice"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -718,7 +718,7 @@ dependencies = [
 
 [[package]]
 name = "gay-spatial"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -726,7 +726,7 @@ dependencies = [
 
 [[package]]
 name = "gay-synth"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gay-dsp",
  "gay-plugin",
@@ -736,7 +736,7 @@ dependencies = [
 
 [[package]]
 name = "gay-table"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "csv",
  "gay-plugin",
@@ -745,7 +745,7 @@ dependencies = [
 
 [[package]]
 name = "gay-tui"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -757,7 +757,7 @@ dependencies = [
 
 [[package]]
 name = "gay-wasm"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gay-guest",
  "gay-guest-abi",
@@ -767,7 +767,7 @@ dependencies = [
 
 [[package]]
 name = "gay-yarn"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gay-plugin",
  "gay-ys",
@@ -776,7 +776,7 @@ dependencies = [
 
 [[package]]
 name = "gay-ys"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "imbl",
  "indexmap",
@@ -790,7 +790,7 @@ dependencies = [
 
 [[package]]
 name = "gay-ys-front"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "regex",
  "thiserror",
@@ -798,7 +798,7 @@ dependencies = [
 
 [[package]]
 name = "gay-ys-host"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "gay-avg",
  "gay-blender",
