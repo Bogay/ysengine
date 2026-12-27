@@ -14,6 +14,7 @@
 //! - [`files`]: the app's `content:` and `static:` folders.
 //! - [`blobs`]: the `blob` ask, checked, and what a `blob-reply` sends.
 //! - [`jobs`]: background jobs, the `job` ask and what a job's steps write.
+//! - [`plugins`]: the app's own WebAssembly plugins.
 //! - [`code`]: the app's code as the engine's lint, completion and
 //!   go-to-definition see it (`gay-server lint`, `gay lsp`, the editor).
 
@@ -50,6 +51,7 @@ pub mod oidc;
 pub mod packages;
 pub mod gaypkg;
 pub mod password;
+pub mod plugins;
 pub mod presign;
 pub mod request;
 pub mod actors;

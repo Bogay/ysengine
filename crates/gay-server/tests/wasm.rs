@@ -1,0 +1,173 @@
+//! An app's own WebAssembly plugins (docs/server.md, "WebAssembly plugins"):
+//! the same answers as wasmi gives a game, and nothing a module does holds
+//! up or takes down the server.
+
+use gay_server::isolate::{App, Isolate, Step};
+use gay_server::server::{start, Options, Running};
+use gay_server::wasm::read_app;
+use serde_json::{json, Map, Value};
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+#[global_allocator]
+static GLOBAL: gay_ys::mem::Counting<std::alloc::System> = gay_ys::mem::Counting(std::alloc::System);
+
+const MOD: &str = r#"(module
+  (memory (export "memory") 1)
+  (global $n (mut i32) (i32.const 0))
+  (func (export "add") (param i32 i32) (result i32) (i32.add (local.get 0) (local.get 1)))
+  (func (export "half") (param f64) (result f64) (f64.div (local.get 0) (f64.const 2)))
+  (func (export "nan") (param f64) (result f64) (f64.div (local.get 0) (f64.const 0)))
+  (func (export "div") (param i64 i64) (result i64) (i64.div_s (local.get 0) (local.get 1)))
+  (func (export "spin") (param i32) (result i32) (loop $l (br $l)) (i32.const 0))
+  (func $deep (export "deep") (param i32) (result i32) (i32.add (i32.const 1) (call $deep (local.get 0))))
+  (func (export "grow") (param i32) (result i32) (memory.grow (local.get 0)))
+  ;; Leaves the stack one place lower when it traps, as compiled code does.
+  (func (export "trap") (result i32) (global.set $n (i32.add (global.get $n) (i32.const 1))) (unreachable))
+  (func (export "count") (result i32) (global.set $n (i32.add (global.get $n) (i32.const 1))) (global.get $n)))"#;
+
+/// An app with the plugin `m`, whose one route runs `body` with `req`.
+fn app(name: &str, body: &str, yaml: &str, wat: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("gay-server-wasm-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("plugins/m")).unwrap();
+    std::fs::write(dir.join("main.ys"), format!("!ys-0\ndefn home(req): json({body})\ndefn ok(req): text('ok')\nroutes =:: [[GET, /, home], [GET, /ok, ok]]\n")).unwrap();
+    std::fs::write(dir.join("app.yaml"), format!("requires: [m]\n{yaml}")).unwrap();
+    std::fs::write(dir.join("plugins/m/plugin.yaml"), "name: m\nkind: wasm\nfunctions:\n  add: {args: a b}\n  half: {args: x}\n  nan: {args: x}\n  div: {args: a b}\n  spin: {args: x}\n  deep: {args: x}\n  grow: {args: pages}\n  count: {}\n  trap: {}\n").unwrap();
+    std::fs::write(dir.join("plugins/m/m.wasm"), wat::parse_str(wat).unwrap()).unwrap();
+    dir
+}
+
+fn answer(app: &App) -> Result<Value, String> {
+    let mut iso = Isolate::load(app)?;
+    let Value::Object(req) = json!({"method": "GET", "path": "/", "headers": {}, "query": {}}) else { unreachable!() };
+    match iso.begin(req as Map<String, Value>)? {
+        Step::Reply(r) => Ok(r.data["json"].clone()),
+        _ => Err("not a reply".into()),
+    }
+}
+
+fn serve(dir: &Path, dev: bool) -> Running {
+    start(dir, Options { port: Some(0), isolates: Some(1), quiet: true, dev, ..Options::default() }).unwrap()
+}
+
+fn get(s: &Running, path: &str) -> String {
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    agent.get(format!("http://{}{path}", s.addr)).call().unwrap().body_mut().read_to_string().unwrap()
+}
+
+/// A module that stopped halfway isn't used again: its stack is where the
+/// trap left it.
+#[test]
+fn a_call_after_a_trap_gets_a_fresh_module() {
+    for (name, yaml) in [("fresh", ""), ("fresh-wasmi", "same-as-game: [m]\n")] {
+        let dir = app(name, "do(try(m-trap() catch(Throwable e nil)) try(m-trap() catch(Throwable e nil)) m-count())", yaml, MOD);
+        assert_eq!(answer(&read_app(&dir).unwrap()).unwrap(), json!(1));
+    }
+}
+
+/// A real module (numbers and data) on both runtimes, and what a wrong call says.
+#[test]
+fn answers_are_the_ones_a_game_gets() {
+    let dir = app("same", "vector(terra-fbm(1.25 7.5 5) terra-hull([{'x' 0 'y' 0} {'x' 4 'y' 0} {'x' 1 'y' 1} {'x' 0 'y' 4}]) str(m-nan(0.0)) m-half(3) m-add(2 3))", "", MOD);
+    let terra = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/games/terrace/plugins/terra");
+    std::fs::create_dir_all(dir.join("plugins/terra")).unwrap();
+    for f in ["plugin.yaml", "terra.wasm"] {
+        std::fs::copy(terra.join(f), dir.join("plugins/terra").join(f)).unwrap();
+    }
+    std::fs::write(dir.join("app.yaml"), "requires: [m, terra, template]\n").unwrap();
+    let fast = read_app(&dir).unwrap();
+    assert!(fast.plugins.iter().all(|p| p.runtime.is_some()));
+    std::fs::write(dir.join("app.yaml"), "requires: [m, terra, template]\nsame-as-game: [m, terra]\n").unwrap();
+    let slow = read_app(&dir).unwrap();
+    assert!(slow.plugins.iter().all(|p| p.runtime.is_none()));
+    let a = answer(&fast).unwrap();
+    assert_eq!(a, answer(&slow).unwrap());
+    assert_eq!((&a[1].as_array().unwrap().len(), &a[3], &a[4]), (&3, &json!(1.5), &json!(5)), "{a}");
+}
+
+#[test]
+fn what_goes_wrong_in_a_module_is_an_error_in_the_app() {
+    let err = |name: &str, body: &str, yaml: &str| answer(&read_app(&app(name, body, yaml, MOD)).unwrap()).unwrap_err();
+    for yaml in ["", "same-as-game: [m]\n"] {
+        let n = |s: &str| format!("{s}{}", yaml.len());
+        assert!(err(&n("args"), "m-add(1)", yaml).contains("plugin m: wants 2 arguments, got 1"));
+        assert!(err(&n("int"), "m-add(1 2.5)", yaml).contains("plugin m: wants an int, got a "));
+        assert!(err(&n("zero"), "m-div(1 0)", yaml).contains("plugin m: "));
+        assert!(err(&n("deep"), "m-deep(1)", yaml).contains("plugin m: "));
+        // It stops by cpu-ms, as a loop in YS does.
+        let t = Instant::now();
+        let e = err(&n("spin"), "m-spin(1)", yaml);
+        assert!(e.contains("stopped after 100 ms") && t.elapsed() < Duration::from_secs(5), "{e}");
+        // 64 MB at most: more isn't given.
+        let a = answer(&read_app(&app(&n("grow"), "vector(m-grow(1000) m-grow(100))", yaml, MOD)).unwrap()).unwrap();
+        assert_eq!(a, json!([1, -1]));
+    }
+}
+
+#[test]
+fn a_server_goes_on_after_a_module_that_hangs() {
+    let dir = app("serve", "m-spin(1)", "", MOD);
+    let s = serve(&dir, true);
+    for _ in 0..3 {
+        assert!(get(&s, "/").contains("stopped after 100 ms"));
+        assert_eq!(get(&s, "/ok"), "ok");
+    }
+    // A new module in dev is loaded as a new main.ys is.
+    std::fs::write(dir.join("plugins/m/m.wasm"), wat::parse_str(MOD.replace("(loop $l (br $l)) (i32.const 0)", "(i32.const 42)")).unwrap()).unwrap();
+    let t = Instant::now();
+    while get(&s, "/") != "42" {
+        assert!(t.elapsed() < Duration::from_secs(20));
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn what_doesnt_load_says_why() {
+    let load = |name: &str, yaml: &str, wat: &str| read_app(&app(name, "1", yaml, wat)).and_then(|a| answer(&a)).unwrap_err();
+    let e = load("import", "", r#"(module (import "env" "now" (func (result i32))) (memory (export "memory") 1))"#);
+    assert_eq!(e, "m.wasm imports env::now, but a plugin may import nothing");
+    let e = load("missing", "", r#"(module (memory (export "memory") 1))"#);
+    assert!(e.contains("has no function add of numbers"), "{e}");
+    let e = load("start", "", r#"(module (memory (export "memory") 1) (func $s (loop $l (br $l))) (start $s))"#);
+    assert!(e.contains("its start took more than 2 s"), "{e}");
+    let e = load("name", "same-as-game: [other]\n", MOD);
+    assert!(e.contains("same-as-game names \"other\""), "{e}");
+    let dir = app("kind", "1", "", MOD);
+    std::fs::write(dir.join("plugins/m/plugin.yaml"), "name: m\n").unwrap();
+    assert!(read_app(&dir).unwrap_err().contains("kind: wasm"));
+    std::fs::write(dir.join("app.yaml"), "requires: [html]\n").unwrap();
+    std::fs::create_dir_all(dir.join("plugins/html")).unwrap();
+    std::fs::write(dir.join("plugins/html/plugin.yaml"), "name: html\n").unwrap();
+    assert!(read_app(&dir).unwrap_err().contains("built-in plugin html"));
+    let e = gay_server::workers::build(&app("workers", "1", "", MOD), &dir.join("dist"), gay_server::workers::Wasm::File("x".into()), &[]).unwrap_err();
+    assert!(e.contains("Workers"), "{e}");
+}
+
+#[test]
+fn lint_and_tests_know_the_plugin() {
+    let dir = app("lint", "vector(m-add(1 2) m-add(1) m-nope(1))", "", MOD);
+    let p = gay_server::lint::check(&dir, &gay_server::lint::parse(&[dir.display().to_string()]).unwrap().1).unwrap();
+    let msgs: Vec<&str> = p.iter().filter_map(|p| p["msg"].as_str()).collect();
+    assert!(msgs.len() == 2 && msgs.iter().any(|m| m.contains("m-nope")), "{msgs:?}");
+    // A function that counts its calls would answer by which isolate it is in.
+    let dir = app("twice", "m-count()", "", MOD);
+    std::fs::create_dir_all(dir.join("test")).unwrap();
+    std::fs::write(dir.join("test/a.yaml"), "- {name: a, request: {path: /}, reply: {status: 200}}\n").unwrap();
+    let o = gay_server::testrun::run(&dir, None, false).unwrap();
+    assert!(o.failed.len() == 1, "{:?}", o.failed);
+}
+
+/// ysc stops a recursion that goes too deep; a module called just before that
+/// still has room for a recursion of its own.
+#[test]
+fn a_module_called_from_deep_in_ys_has_a_stack() {
+    let dir = app("stack", "mapv(why range(0 4000 100))", "limits: {cpu-ms: 60000}\n", MOD);
+    let main = std::fs::read_to_string(dir.join("main.ys")).unwrap();
+    let why = "!ys-0\ndefn down(n): if((n == 0) m-deep(1) (1 + down((n - 1))))\ndefn why(n): try(down(n) catch(Throwable e str(e)))\n";
+    std::fs::write(dir.join("main.ys"), main.replacen("!ys-0\n", why, 1)).unwrap();
+    let s = serve(&dir, true);
+    let said = get(&s, "/");
+    assert!(said.contains("call stack exhausted") && said.contains("nested too deeply"), "{said}");
+    assert_eq!(get(&s, "/ok"), "ok");
+}

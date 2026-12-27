@@ -29,7 +29,7 @@ sound: `cargo build --release --no-default-features --features audio`.
 
 **Errors about `let` chains, edition 2024 or an unknown feature**
 
-The engine needs Rust 1.88 or later. `rustup update stable` updates it.
+The engine needs Rust 1.98 or later. `rustup update stable` updates it.
 
 **The web build fails**
 

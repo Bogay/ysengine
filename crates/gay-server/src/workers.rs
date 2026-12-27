@@ -252,6 +252,9 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm, vars: &[(String, String)]) -> R
     if !app.config.jobs.is_empty() {
         return Err("app.yaml has jobs, which don't run on Cloudflare Workers yet".into());
     }
+    if let Some(p) = app.plugins.first() {
+        return Err(format!("plugins/{} is a WebAssembly plugin, which doesn't run on Cloudflare Workers yet", p.name));
+    }
     let migs: Vec<_> = migrations(dir, &app.config.requires)?.into_iter().map(|(name, sql)| json!([name, split_sql(&sql)])).collect();
     let config_text = match std::fs::read_to_string(dir.join("app.yaml")) {
         Ok(t) => Some(t),

@@ -47,17 +47,20 @@ pub struct App {
     pub content: std::sync::Arc<BTreeMap<String, String>>,
     /// The `static:` folder, served before the routes.
     pub statics: std::sync::Arc<Statics>,
+    /// Its own WebAssembly plugins (`plugins/`).
+    pub plugins: Vec<crate::plugins::Plugin>,
 }
 
 impl App {
     /// Read `dir/app.yaml` (optional) and the main program.
     pub fn read(dir: &Path) -> Result<App, String> {
         let cfg_path = dir.join("app.yaml");
-        let config = match std::fs::read_to_string(&cfg_path) {
+        let mut config = match std::fs::read_to_string(&cfg_path) {
             Ok(text) => config_from_text(&text)?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => AppConfig::default(),
             Err(e) => return Err(format!("{}: {e}", cfg_path.display())),
         };
+        let plugins = crate::plugins::read(dir, &mut config)?;
         let main_path = dir.join(&config.main);
         let main_src = std::fs::read_to_string(&main_path).map_err(|e| format!("{}: {e}", main_path.display()))?;
         let content = read_content(dir, &config.content).map_err(|e| format!("app.yaml content: {e}"))?;
@@ -65,12 +68,12 @@ impl App {
             Some(f) => Statics { headers: config.static_headers.clone(), ..Statics::read(dir, f, config.static_cache.as_deref()).map_err(|e| format!("app.yaml static: {e}"))? },
             None => Statics::default(),
         };
-        Ok(App { dir: dir.to_path_buf(), main_name: config.main.clone(), config, main_src, content: content.into(), statics: statics.into() })
+        Ok(App { dir: dir.to_path_buf(), main_name: config.main.clone(), config, main_src, content: content.into(), statics: statics.into(), plugins })
     }
 
     /// An app from its program alone (no folder), with no content or static files.
     pub fn from_source(config: AppConfig, main_src: String) -> App {
-        App { dir: ".".into(), main_name: config.main.clone(), config, main_src, content: Default::default(), statics: Default::default() }
+        App { dir: ".".into(), main_name: config.main.clone(), config, main_src, content: Default::default(), statics: Default::default(), plugins: Vec::new() }
     }
 }
 
@@ -358,6 +361,9 @@ impl Isolate {
         let mut inst = base_instance(&app.content)?;
         for (file, src) in crate::packages::files_for(&app.config.requires).map_err(|e| format!("app.yaml: {e}"))? {
             inst.eval_file(file, &crate::packages::as_ys(src)).map_err(|e| format!("plugin file {file}: {e}"))?;
+        }
+        for p in &app.plugins {
+            crate::plugins::load(&mut inst, p)?;
         }
         inst.eval_file(&app.main_name, &app.main_src).map_err(|e| e.to_string())?;
         let m = &app.main_name;

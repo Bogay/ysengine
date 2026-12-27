@@ -70,6 +70,19 @@ pub fn wasm_check_twice(on: bool) -> bool {
     }
 }
 
+/// What runs a `kind: wasm` plugin's functions, for [`Instance::load_guest`].
+#[cfg(feature = "wasm")]
+pub use gay_guest::Guest;
+
+/// The module `wasm` of plugin `plugin` on wasmi, its exports in the order of `functions`.
+#[cfg(feature = "wasm")]
+pub fn wasmi_guest(plugin: &str, wasm: &[u8], functions: &[&str]) -> Result<std::rc::Rc<dyn Guest>, String> {
+    thread_local! {
+        static ENGINE: gay_wasm::Engine = gay_wasm::engine();
+    }
+    ENGINE.with(|e| gay_wasm::load(e, plugin, wasm, functions)).map(|g| std::rc::Rc::new(g) as std::rc::Rc<dyn Guest>)
+}
+
 /// One function of a `kind: wasm` plugin, for [`Instance::load_wasm`].
 #[derive(Clone, Debug, Default)]
 pub struct WasmFunction {
@@ -179,9 +192,14 @@ impl Instance {
     /// functions a game holds call the new code.
     #[cfg(feature = "wasm")]
     pub fn load_wasm(&mut self, plugin: &str, wasm: &[u8], functions: &[WasmFunction]) -> Result<(), String> {
-        thread_local! {
-            static ENGINE: gay_wasm::Engine = gay_wasm::engine();
-        }
+        let exports: Vec<&str> = functions.iter().map(|f| f.export.as_str()).collect();
+        self.load_guest(plugin, functions, || wasmi_guest(plugin, wasm, &exports))
+    }
+
+    /// [`Instance::load_wasm`] with a module some other runtime runs:
+    /// `make` gives it, its exports in the order of `functions`.
+    #[cfg(feature = "wasm")]
+    pub fn load_guest(&mut self, plugin: &str, functions: &[WasmFunction], make: impl FnOnce() -> Result<std::rc::Rc<dyn Guest>, String>) -> Result<(), String> {
         let old = self.wasm.get(plugin).copied();
         // A name the prelude, a native plugin or another plugin has: the
         // other one would be called, or this one would hide it.
@@ -194,11 +212,10 @@ impl Instance {
                 f.name
             ));
         }
-        let exports: Vec<&str> = functions.iter().map(|f| f.export.as_str()).collect();
-        let guest = ENGINE.with(|e| gay_wasm::load(e, plugin, wasm, &exports))?;
+        let guest = make()?;
         let names: Vec<gay_guest::Export> =
             functions.iter().map(|f| gay_guest::Export { name: f.name.clone(), args: f.args.clone(), doc: f.doc.clone() }).collect();
-        let slot = gay_guest::install(&mut self.rt, &names, std::rc::Rc::new(guest), old);
+        let slot = gay_guest::install(&mut self.rt, &names, guest, old);
         self.wasm.insert(plugin.to_string(), slot);
         Ok(())
     }

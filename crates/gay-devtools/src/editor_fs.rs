@@ -32,7 +32,8 @@ impl EditorFs for Editor {
     }
 
     fn server_code(&self, dir: &Path, r: &Value, main: Option<&str>) -> Result<Value, String> {
-        gay_server_core::code::answer(r, &server_app(dir).unwrap_or_default(), main)
+        let config = server_app(dir).unwrap_or_default();
+        gay_server_core::code::answer(r, &config, main, &gay_server_core::plugins::manifests(dir, &config.requires))
     }
 
     fn offers(&self, editor: &Path, root: &Path) -> Value {

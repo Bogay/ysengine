@@ -935,6 +935,48 @@ A name gay-server doesn't have is an error when the app loads.
 A plugin may keep tables of its own: its `migrations/*.sql` run before the app's, once
 each, named `<plugin>/<file>` in `_migrations`, on gay-server and on Workers alike.
 
+### WebAssembly plugins
+
+For work that is too slow in YS, an app brings a function of its own, written in Rust or anything that
+builds a WebAssembly module. It is the plugin games use, in the same files
+([WebAssembly plugins](plugins.md#webassembly-plugins) says how to write one), so one module can serve a
+game and its server:
+
+```text
+my-api/app.yaml                  requires: [terra]
+my-api/plugins/terra/plugin.yaml
+my-api/plugins/terra/terra.wasm
+```
+
+```yaml
+defn height(req):
+  json: terra-fbm(parse-double(req.query.x) parse-double(req.query.y) 5)
+```
+
+- **It is compiled.** gay-server turns the module into machine code when the app loads
+  ([wasmtime](https://wasmtime.dev)), once for all isolates. Heavy work inside a module runs about
+  ten times as fast as in a game, which interprets it. A call itself costs as much as a call to a YS
+  function, so many small calls gain less.
+- **The same limits hold.** A call counts in `limits.cpu-ms` and stops there, an endless loop too.
+  A module imports nothing, so it can't reach files, the network, the clock or a secret. It has at
+  most 64 MB of memory in each isolate, which `limits.memory-mb` doesn't count. Each instance also
+  reserves 4 GB of addresses, not memory, so the app doesn't load under a tight `ulimit -v`.
+- **A function keeps nothing between calls**, as each isolate has an instance of its own.
+  `gay-server test` calls every plugin function twice and fails when the answers differ.
+- **Reloads, `lint` and one-file builds** take the `plugins/` folder along with the rest of the app.
+
+Numbers come out as in a game, bit for bit, with two exceptions: the inner bits of a NaN inside the
+module, and how deep a function may call itself. A server that computes a game's result again, to check
+a score, can't have even those. It names the plugin under `same-as-game`, and the plugin runs on the
+games' own interpreter:
+
+```yaml
+requires: [rules]
+same-as-game: [rules]
+```
+
+An app's own plugin is `kind: wasm`; gay-server doesn't load other kinds from an app's folder.
+
 ### Content and static files
 
 An app can't read files while it runs, but it can name folders to read when it loads:
@@ -1047,7 +1089,8 @@ tls: {cert: cert.pem, key: key.pem}   # HTTPS (--tls CERT KEY); none by default
 metrics: 127.0.0.1:9090               # Prometheus metrics (--metrics); none by default
 cron: ['*/15 * * * *', '0 3 * * mon'] # when to call scheduled(event); see "Scheduled runs"
 jobs: {check-score: {tries: 5}}      # functions that run in the background (docs/server-jobs.md)
-requires: [template]  # built-in plugins to load (see "Built-in plugins")
+requires: [template]  # built-in plugins to load (see "Built-in plugins"), and the app's own (see "WebAssembly plugins")
+same-as-game: []      # own plugins that run exactly as in a game, about ten times slower
 content: [content]    # folders of text read at load (see "Content and static files")
 static: public        # a folder served as it is, before the routes
 static-cache: "public, max-age=0, must-revalidate"   # the static files' cache-control
@@ -1573,6 +1616,7 @@ The app runs unchanged, with these differences:
 | uploads | `limits.upload-mb`, checked before the body is read | the same limit, checked once the body is read (Cloudflare itself takes bodies up to 100 MB on the Free and Pro plans); the module hashes the bytes, which counts toward the Worker's CPU time |
 | `cron` | a timer in the server | Cron Triggers: `build` copies app.yaml `cron` into a new `wrangler.toml`'s `[triggers] crons`; with your own file, keep the two the same (`build` warns when one is missing) |
 | `jobs` | in the server process ([server-jobs.md](server-jobs.md)) | not yet: `build` refuses an app that has them |
+| the app's own `plugins/` | compiled with wasmtime | not yet: `build` refuses an app that has them |
 
 Loading the app takes about 80 ms when a Worker isolate starts (the module compiles the YS then),
 and a request costs about 50 µs of wasm before its first ask. `GAY_LOG = "1"` logs a line per

@@ -944,7 +944,8 @@ plugin `noise` is `noise-grid-near`. `functions:` can also be a plain list
 word each; any other `args`, or none, takes any number). The module is
 `<name>.wasm` in the plugin's folder unless `module:` names another file there
 (`module: bin/terra.wasm`). `examples/games/terrace` is a whole example, the plugin's
-Rust source in `examples/games/terrace/plugin-src`.
+Rust source in `examples/games/terrace/plugin-src`. A gay-server app loads the same plugins
+([server.md](server.md#webassembly-plugins)).
 
 - **Numbers.** A function whose parameters and result are all numbers (`i32`,
   `i64`, `f32`, `f64`) is called straight, with no copying: the cheapest kind,

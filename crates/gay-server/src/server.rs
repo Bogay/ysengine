@@ -301,7 +301,7 @@ fn worker(
     ready: mpsc::Sender<Result<Vec<Route>, String>>,
     dev: bool,
 ) {
-    let mut iso = match catch_unwind(|| Isolate::load(&app)).unwrap_or_else(|_| Err("loading the app panicked".into())) {
+    let mut iso = match catch_unwind(AssertUnwindSafe(|| Isolate::load(&app))).unwrap_or_else(|_| Err("loading the app panicked".into())) {
         Ok(i) => i,
         Err(e) => {
             let _ = ready.send(Err(e));
@@ -354,7 +354,7 @@ fn worker(
                 done(&load);
                 if panicked {
                     ctx.metrics.isolate_restarted();
-                    match catch_unwind(|| Isolate::load(&app)) {
+                    match catch_unwind(AssertUnwindSafe(|| Isolate::load(&app))) {
                         Ok(Ok(i)) => iso = i,
                         _ => {
                             crate::log::server(&format!("{}: reloading the isolate failed; this worker stops", app.main_name));
@@ -515,7 +515,7 @@ fn worker(
                     p.out.fail(dev || p.job.is_some(), &p.id, "the runtime panicked", &rt, log, p.asks, &app.main_name);
                     done(&load);
                 }
-                match catch_unwind(|| Isolate::load(&app)) {
+                match catch_unwind(AssertUnwindSafe(|| Isolate::load(&app))) {
                     Ok(Ok(i)) => iso = i,
                     _ => {
                         crate::log::server(&format!("{}: reloading the isolate failed; this worker stops", app.main_name));
@@ -744,7 +744,7 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
     let hub = Hub::new();
     let actors = Registry::new();
     actors.set_lag(opts.lag);
-    let (pool, broken, config, env) = match App::read(dir) {
+    let (pool, broken, config, env) = match crate::wasm::read_app(dir) {
         Ok(mut app) => {
             app.config.fetch.extend(opts.fetch_also.iter().cloned());
             let config = app.config.clone();
@@ -980,7 +980,7 @@ async fn reload(st: &Arc<State>, dir: &Path, rt: tokio::runtime::Handle) {
     let (dir2, opts, dev, metrics, hub) = (dir.to_path_buf(), st.opts.clone(), st.opts.dev, st.metrics.clone(), st.hub.clone());
     let started = Instant::now();
     let r = tokio::task::spawn_blocking(move || {
-        let mut app = App::read(&dir2)?;
+        let mut app = crate::wasm::read_app(&dir2)?;
         app.config.fetch.extend(opts.fetch_also.iter().cloned());
         let config = app.config.clone();
         let n = isolates(&config, &opts);

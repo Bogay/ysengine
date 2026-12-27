@@ -335,7 +335,7 @@ fn main() {
             }
         }
         "routes" => {
-            let app = App::read(&dir).unwrap_or_else(|e| {
+            let app = gay_server::wasm::read_app(&dir).unwrap_or_else(|e| {
                 eprintln!("{e}");
                 exit(1)
             });

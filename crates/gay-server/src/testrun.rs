@@ -48,7 +48,7 @@ pub struct Outcome {
 /// file gets a fresh database (migrations run), which its tests share in
 /// order; `answers` then lists only the other asks (fetch, sleep).
 pub fn run(dir: &Path, filter: Option<&str>, db: bool) -> Result<Outcome, String> {
-    let app = App::read(dir)?;
+    let app = crate::wasm::read_app(dir)?;
     // A load error once, not once per test.
     Isolate::load(&app)?;
     let tdir = dir.join("test");
@@ -112,6 +112,14 @@ pub fn run(dir: &Path, filter: Option<&str>, db: bool) -> Result<Outcome, String
 
 /// One test in a fresh isolate, so tests never see each other's globals.
 pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), String> {
+    // A plugin that keeps state between calls answers by which isolate it is asked in.
+    let was = gay_ys_host::wasm_check_twice(true);
+    let r = run_one(app, case, db);
+    gay_ys_host::wasm_check_twice(was);
+    r
+}
+
+fn run_one(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), String> {
     // A file of the static: folder, as the server sends it.
     if case.scheduled.is_none()
         && case.job.is_none()

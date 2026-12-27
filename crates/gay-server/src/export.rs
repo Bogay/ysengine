@@ -25,7 +25,7 @@
 //! so files from an earlier export never linger and nothing else is ever
 //! deleted.
 
-use crate::isolate::{App, Reply};
+use crate::isolate::Reply;
 use crate::load::percent_decode;
 use crate::server::Local;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -67,7 +67,7 @@ pub struct Report {
 
 /// Export the app in `dir` into `out`.
 pub fn export(dir: &Path, out: &Path, opts: &Options) -> Result<Report, String> {
-    let app = App::read(dir)?;
+    let app = crate::wasm::read_app(dir)?;
     clear(out)?;
     let statics = app.statics.clone();
     let local = Local::start(app, opts.db.as_deref())?;
