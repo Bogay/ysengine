@@ -79,6 +79,47 @@ fn a_call_after_a_trap_gets_a_fresh_module() {
     }
 }
 
+/// A function given files runs beside the requests and stops at the
+/// deadline, and gay-server test --db runs it too.
+#[test]
+fn a_function_given_files() {
+    let wat = r#"(module (memory (export "memory") 1)
+      (data (i32.const 0) "\07\02\00\00\00\05\04\00\00\00busy\05\05\00\00\00first")
+      (func (export "gay_exports") (result i64) (i64.const 24))
+      (func (export "gay_alloc") (param i32) (result i32) (i32.const 1025))
+      (func (export "gay_call") (param $f i32) (param i32 i32) (result i64)
+        (if (i32.eqz (local.get $f)) (then (loop $l (br $l))))
+        (i64.or (i64.const 0x40500000000) (i64.extend_i32_u (i32.add (i32.load (i32.const 1031)) (i32.const 6))))))"#;
+    let dir = app("files", "nil", "limits: {deadline-ms: 700}\n", wat);
+    std::fs::write(dir.join("plugins/m/plugin.yaml"), "name: m\nkind: wasm\nfunctions: [busy, first]\n").unwrap();
+    let main = "!ys-0\ndefn ok(req): text('ok')\ndefn put(req): ask(blob-put-text('a' 'abc') json)\ndefn first(req): ask(plugin-file('m-first' 'a' 'b') json)\ndefn busy(req): ask(plugin-file('m-busy' 'a' 'b') json)\ndefn b(req): blob-reply('b')\nroutes =:: [[GET, /ok, ok], [GET, /put, put], [GET, /first, first], [GET, /busy, busy], [GET, /b, b]]\n";
+    std::fs::write(dir.join("main.ys"), main).unwrap();
+    let s = serve(&dir, false);
+    get(&s, "/put");
+    assert!(get(&s, "/first").contains("\"size\":3"));
+    assert_eq!(get(&s, "/b"), "abc");
+    // Every place there is for such a call.
+    let cores = std::thread::available_parallelism().unwrap().get();
+    std::thread::scope(|t| {
+        let busy: Vec<_> = (0..cores).map(|_| t.spawn(|| get(&s, "/busy"))).collect();
+        std::thread::sleep(Duration::from_millis(100));
+        // Its one isolate answers others meanwhile.
+        let now = Instant::now();
+        assert_eq!(get(&s, "/ok"), "ok");
+        assert!(now.elapsed() < Duration::from_millis(500));
+        for b in busy {
+            let _ = b.join().unwrap();
+        }
+    });
+    // The loops ended: a call gets a place again.
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(get(&s, "/first").contains("\"size\":3"));
+    std::fs::create_dir_all(dir.join("test")).unwrap();
+    std::fs::write(dir.join("test/a.yaml"), "- {name: put, request: {path: /put}, reply: {status: 200}}\n- {name: first, request: {path: /first}, reply: {status: 200, json: {ok: true, key: b, size: 3, sha256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad}}}\n").unwrap();
+    let out = std::process::Command::new(env!("CARGO_BIN_EXE_gay-server")).arg("test").arg(&dir).arg("--db").output().unwrap();
+    assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+}
+
 /// A real module (numbers and data) on both runtimes, and what a wrong call says.
 #[test]
 fn answers_are_the_ones_a_game_gets() {

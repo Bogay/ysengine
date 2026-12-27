@@ -2245,6 +2245,8 @@ dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
  "gay-formats",
+ "gay-guest",
+ "gay-guest-abi",
  "gay-http",
  "gay-schema",
  "gay-ys",

@@ -29,6 +29,7 @@ pub mod jobs;
 pub mod lint;
 pub mod log;
 pub mod metrics;
+mod plugin_file;
 pub mod server;
 pub mod sources;
 pub mod storage;

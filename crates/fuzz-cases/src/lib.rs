@@ -1111,7 +1111,7 @@ fn plugin_call(data: &[u8]) {
                 k[1..].parse::<usize>().ok().and_then(|i| answers.get(i)).cloned().unwrap_or(V::Nil)
             }
             Val::Vec(xs) => V::vec(xs.into_iter().map(|x| with_answers(x, answers)).collect()),
-            other => gay_guest::from_val(other),
+            other => gay_guest::from_val(other).unwrap_or(V::Nil),
         }
     }
     let mut rest = data;
@@ -1206,8 +1206,8 @@ fn wasm_answer(data: &[u8]) -> Result<(), Finding> {
         if again != data {
             return Err(Finding(format!("decode then encode changed the bytes: {} -> {}", data.len(), again.len())));
         }
-        let y = gay_guest::from_val(v);
-        if gay_guest::to_val(&y).is_err() {
+        // An error when a file's bytes are in it, which YS has no value for.
+        if gay_guest::from_val(v).is_ok_and(|y| gay_guest::to_val(&y).is_err()) {
             return Err(Finding("a value from a plugin can't go back to one".into()));
         }
     }

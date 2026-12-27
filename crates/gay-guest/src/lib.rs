@@ -189,23 +189,25 @@ pub fn to_val(v: &Value) -> R<Val> {
 }
 
 /// Plain data as a ysc value (keywords stay keywords, maps keep their order).
-pub fn from_val(v: Val) -> Value {
-    match v {
+/// An error when there are bytes in it, which YS has no value for.
+pub fn from_val(v: Val) -> R<Value> {
+    Ok(match v {
         Val::Nil => Value::Nil,
         Val::Bool(b) => Value::Bool(b),
         Val::Int(i) => Value::Int(i),
         Val::Float(f) => Value::Float(f),
         Val::Str(s) => Value::str(&s),
         Val::Kw(s) => Value::kw(&s),
-        Val::Vec(xs) => Value::vec(xs.into_iter().map(from_val).collect()),
+        Val::Vec(xs) => Value::vec(xs.into_iter().map(from_val).collect::<R<_>>()?),
         Val::Map(kv) => {
             let mut m = gay_ys::map::Map::default();
             for (k, x) in kv {
-                m.insert(from_val(k), from_val(x));
+                m.insert(from_val(k)?, from_val(x)?);
             }
             Value::map(m)
         }
-    }
+        Val::Bytes(_) => return err("a plugin function gave a file's bytes: gay-server's plugin-file keeps those"),
+    })
 }
 
 #[cfg(test)]
@@ -272,7 +274,7 @@ mod tests {
     fn values_map_both_ways() {
         let mut rt = gay_ys::Runtime::new();
         let v = rt.load(r#"{:k [1 2.5 "s" nil true] "m" {:x 'sym} :l (list 1) :s #{3}}"#).unwrap();
-        let back = from_val(to_val(&v).ok().unwrap());
+        let back = from_val(to_val(&v).ok().unwrap()).ok().unwrap();
         let want = rt.load(r#"{:k [1 2.5 "s" nil true] "m" {:x "sym"} :l [1] :s [3]}"#).unwrap();
         assert_eq!(back, want);
         let f = rt.load("inc").unwrap();

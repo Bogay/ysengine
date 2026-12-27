@@ -977,6 +977,39 @@ requires: [rules]
 same-as-game: [rules]
 ```
 
+#### Working on stored files
+
+A picture to shrink or a level to check is too large to pass through YS. `plugin-file` gives a
+function the bytes of [stored files](#files-blobs) and keeps the bytes it gives back as another file:
+
+```yaml
+defn shrink(req):
+  from =: str('pictures/' req.params.name)
+  ask plugin-file('thumb-shrink' from str('small/' req.params.name) [320] {'type' 'image/png'}):
+    fn(r): json(r)
+```
+
+| Call | What it does |
+|---|---|
+| `plugin-file(function from to args=[] opts={})` | Calls the plugin function named `function` with the bytes of the file under the key `from` (or of each key in a list, up to 16), then `args`. |
+
+- **Bytes it gives** are kept under `to`, over a file that is there, with the content type
+  `opts` `"type"` (`application/octet-stream` unless given). The answer is `blob-put`'s:
+  `{"ok" true "key" k "size" n "sha256" hex}`.
+- **Anything else it gives** is the answer's value, `{"ok" true "value" v}`, and no file is kept. `to`
+  is nil for a function that only looks at a file.
+- **What goes wrong is an answer**, `{"ok" false "error" why}`, with `"missing" true` for a key that isn't there.
+- **The function takes data, not only numbers.** In Rust its first arguments are
+  `gay_guest_abi::Val::Bytes`, and it gives a `Val::Bytes` back
+  ([Writing one in Rust](plugins.md#writing-one-in-rust)).
+- **Each call has a module of its own**, which ends with it. It runs beside the isolates, so other
+  requests are answered meanwhile, and it stops at the request's deadline (`limits.deadline-ms`);
+  `limits.cpu-ms` doesn't count it. As many run at once as the machine has cores, and the rest wait.
+  On Workers it runs in the isolate, under Cloudflare's own CPU limit.
+- **Files are at most 16 MB together**, and so is the one it gives. The module's 64 MB of
+  memory holds the files, their copy as `Val::Bytes`, and the function's own work.
+- **A `same-as-game` plugin takes no files**: its interpreter is too slow for them.
+
 An app's own plugin is `kind: wasm`; gay-server doesn't load other kinds from an app's folder.
 
 ### Content and static files
@@ -1553,7 +1586,7 @@ npx wrangler d1 create my-api                                # once, for sql and
 npx wrangler deploy
 ```
 
-`build` writes six files: `worker.js` and its `channels.js` (the same for every app), `gay-server.wasm` (the server's
+`build` writes `worker.js` with its `channels.js`, `plugin-calls.js` and `util.js` (the same for every app), `gay-server.wasm` (the server's
 core: routes, YS, crypto, the `fetch:` allow-list, about 2.4 MB gzipped), `app.js` (app.yaml, main.ys, the
 `content:` files and the migrations), `plugins.js` (which imports the app's own WebAssembly plugins, each
 copied to a `plugin-NAME.wasm`), and `wrangler.toml`, which it writes only when there is none,

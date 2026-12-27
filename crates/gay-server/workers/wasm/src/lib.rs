@@ -69,7 +69,8 @@ use gay_server_core::load::{PasswordAlg, PasswordHash};
 use gay_server_core::password::{self, Own};
 use gay_server_core::secrets::Secrets;
 use gay_server_core::jobs::Taken;
-use gay_server_core::{actors, crypto, http};
+use gay_server_core::plugins::Plugin;
+use gay_server_core::{actors, crypto, http, plugin_file};
 use gay_ys::value::Value;
 
 #[link(wasm_import_module = "env")]
@@ -115,6 +116,8 @@ struct Pending {
 struct State {
     iso: Isolate,
     config: AppConfig,
+    /// The app's own WebAssembly plugins, in app.js's order.
+    plugins: Vec<Plugin>,
     pending: HashMap<u64, Pending>,
     next: u64,
     /// What `later` said, for the step's log.
@@ -205,7 +208,7 @@ pub extern "C" fn gs_load(ptr: *mut u8, len: usize) -> u32 {
         let main_src = v.get("src").and_then(Json::as_str).ok_or("the app has no main.ys")?.to_string();
         let own = plugins::read(&v, &mut config)?;
         let mut app = App::from_source(config.clone(), main_src);
-        app.plugins = own;
+        app.plugins = own.clone();
         // The content: folders, which gay-server build put in app.js. The
         // static: folder is Cloudflare's to serve ([assets] in wrangler.toml).
         if let Some(Json::Object(files)) = v.get("content") {
@@ -230,7 +233,7 @@ pub extern "C" fn gs_load(ptr: *mut u8, len: usize) -> u32 {
                 "log-bytes": a.limits.log_mb << 20,
             }))).collect::<Map<String, Json>>(),
         });
-        ST.with(|s| *s.borrow_mut() = Some(State { iso, config, pending: HashMap::new(), next: 0, later_log: Vec::new(), nonce: None }));
+        ST.with(|s| *s.borrow_mut() = Some(State { iso, config, plugins: own, pending: HashMap::new(), next: 0, later_log: Vec::new(), nonce: None }));
         Ok(out.to_string().into_bytes())
     })())
 }
@@ -537,6 +540,7 @@ fn job_of(e: &Json, i: usize, st: &State, secrets: &Secrets, now: u64, uploads: 
         Sorted::Password(e) => return password_job(&e, i),
         Sorted::Sleep(ms) => json!({"i": i, "sleep": ms}),
         Sorted::Blob(a) => return blob_job(a, i, config, uploads),
+        Sorted::File(a) => return file_job(a, i, &st.plugins).map(|(j, f)| (j, Some(f))),
         // worker.js keeps channels in Durable Objects.
         Sorted::Channel(a) => json!({"i": i, "channel": a.to_json()}),
         Sorted::Store(e) => {
@@ -603,6 +607,34 @@ fn blob_job(a: BlobAsk, i: usize, config: &AppConfig, uploads: &[Upload]) -> Res
     Ok((json!({"i": i, "blob": b}), None))
 }
 
+/// A `plugin-file` ask as a job for worker.js, which moves the files between
+/// R2 and the plugin's memory: `args` is what follows their bytes, written
+/// as gay-guest-abi has it.
+fn file_job(a: plugin_file::Ask, i: usize, plugins: &[Plugin]) -> Result<(Json, Finish), Json> {
+    use base64::Engine as _;
+    let (p, f) = plugin_file::find(plugins, &a.function).map_err(plugin_file::failed)?;
+    let own = plugin_file::args(&a).map_err(plugin_file::failed)?;
+    let mut bytes = Vec::new();
+    for v in &own {
+        gay_guest_abi::encode(v, &mut bytes);
+    }
+    let name = &plugins[p].name;
+    let job = json!({"i": i, "plugin-file": {
+        "plugin": p,
+        "name": name,
+        "function": f,
+        "from": a.from,
+        "to": a.to,
+        "type": a.content_type.unwrap_or_else(|| plugin_file::TYPE.into()),
+        "count": a.from.len() + own.len(),
+        "args": base64::engine::general_purpose::STANDARD.encode(&bytes),
+        "max": plugin_file::MAX_BYTES,
+        "too-big": plugin_file::too_big(),
+        "numbers-only": plugin_file::numbers_only(&a.function),
+    }});
+    Ok((job, Finish::File { plugin: name.clone(), to: a.to }))
+}
+
 /// What a job's raw answer from worker.js becomes.
 enum Finish {
     /// `{"bytes" b64}` of a slice of the body: a read-upload's answer.
@@ -612,6 +644,9 @@ enum Finish {
     Package { did: Option<Json> },
     /// `{"status" n "text" t}` or `{"error" why}`: [`http::answer`].
     Fetch,
+    /// `{"answer" b64}`: what a `plugin-file` function gave when it wasn't a
+    /// file to keep. Anything else is the ask's answer.
+    File { plugin: String, to: Option<String> },
     /// `{"derived" hex}` of a new password's PBKDF2: its PHC string.
     Hash { salt: Vec<u8>, i: u32 },
     /// `{"derived" hex}` with a stored hash's parameters: does it match.
@@ -642,6 +677,14 @@ impl Finish {
                     Some(Err(e)) => failed(format!("package-check: {e}")),
                     None => failed(format!("package-check: {}", text(a.get("error")))),
                 }
+            }
+            Finish::File { plugin, to } => {
+                use base64::Engine as _;
+                let Some(b) = a.get("answer").and_then(Json::as_str) else { return a.clone() };
+                let bytes = base64::engine::general_purpose::STANDARD.decode(b).unwrap_or_default();
+                let v = gay_guest_abi::decode_answer(&bytes).unwrap_or_else(|| Err("gave back bytes that aren't an answer".into()));
+                // worker.js keeps a file itself, so one here is a fault of ours.
+                plugin_file::gave(&plugin, to.as_deref(), v).map_or_else(|a| a, |_| failed("plugin-file: a file worker.js didn't keep"))
             }
             Finish::Hash { salt, i } => match derived() {
                 Ok(d) => json!({"ok": true, "hash": password::pbkdf2_hash(salt, i, d).to_phc()}),

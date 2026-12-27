@@ -34,8 +34,8 @@
 //   takes it from the table, and a Cron Trigger each minute (`tend`) finds
 //   the ones whose message was lost or whose run went away
 //
-// The app's own plugins (`kind: wasm`) are modules of their own, imported by
-// plugins.js; the module calls them through this file (pluginImports).
+// The app's own plugins (`kind: wasm`) are modules of their own, which
+// plugin-calls.js calls.
 //
 // app.yaml `cron` runs main.ys's scheduled(event) on Cron Triggers: list the
 // same schedules under [triggers] crons in wrangler.toml (gay-server build
@@ -43,8 +43,9 @@
 
 import wasm from './gay-server.wasm';
 import app from './app.js';
-import plugins from './plugins.js';
 import { channel, Channel } from './channels.js';
+import { pluginFile, pluginImports } from './plugin-calls.js';
+import { base64, failed, fromBase64, missing, toHex } from './util.js';
 
 export { Channel };
 
@@ -54,69 +55,6 @@ const MAX_ROWS = 10000;
 const MAX_RESPONSE = 1 << 20;
 // Reply headers the runtime sets itself (crates/gay-server/src/server.rs FRAMING).
 const FRAMING = ['content-length', 'transfer-encoding', 'connection', 'keep-alive', 'upgrade', 'te', 'trailer'];
-
-/**
- * gay-server.wasm's imports for the app's own plugins (workers/wasm/src/plugins.rs):
- * app.js `plugins` says each function's types, plugins.js has the modules in
- * the same order. What a plugin throws (a trap, too deep a recursion) stays
- * here and becomes an error for the app: past gay-server.wasm it would take
- * the whole runtime down. `own()` is gay-server.wasm's exports.
- */
-function pluginImports(own) {
-  const instances = new Map();
-  let next = 0;
-  let error = '';
-  /** `f()`, or `failed` when it throws. */
-  const guard = (failed, f) => {
-    try {
-      return f();
-    } catch (e) {
-      error = String(e?.message ?? e);
-      return failed;
-    }
-  };
-  /** `bytes` in a buffer of gay-server.wasm's: ptr << 32 | len. */
-  const give = (bytes) => {
-    const ptr = own().gs_alloc(bytes.length);
-    new Uint8Array(own().memory.buffer, ptr, bytes.length).set(bytes);
-    return (BigInt(ptr) << 32n) | BigInt(bytes.length);
-  };
-  return {
-    gs_plugin_new: (plugin) => guard(-1, () => {
-      const x = new WebAssembly.Instance(plugins[plugin], {}).exports;
-      // The build has read the names; a module may set itself up in it.
-      x.gay_exports?.();
-      instances.set(next, { x, functions: app.plugins[plugin].functions });
-      return next++;
-    }),
-    gs_plugin_call: (instance, index, slots) => guard(1, () => {
-      const { x, functions } = instances.get(instance);
-      const f = functions[index];
-      const view = new DataView(own().memory.buffer, slots, 8 * Math.max(1, f.in.length));
-      const r = x[f.name](...f.in.map((t, i) => (t === 'i64' ? view.getBigInt64(8 * i, true) : view.getFloat64(8 * i, true))));
-      if (f.out === 'i64') view.setBigInt64(0, r, true);
-      else view.setFloat64(0, r, true);
-      return 0;
-    }),
-    gs_plugin_data: (instance, index, ptr, len) => {
-      const answer = guard(null, () => {
-        const { x } = instances.get(instance);
-        const at = x.gay_alloc(len) >>> 0;
-        if (at + len > x.memory.buffer.byteLength) throw new Error("gay_alloc gave memory it doesn't have");
-        new Uint8Array(x.memory.buffer, at, len).set(new Uint8Array(own().memory.buffer, ptr, len));
-        const packed = BigInt.asUintN(64, x.gay_call(index, at, len));
-        const [from, size] = [Number(packed >> 32n), Number(packed & 0xffffffffn)];
-        if (from + size > x.memory.buffer.byteLength) throw new Error("gave back bytes that aren't an answer");
-        return new Uint8Array(x.memory.buffer, from, size);
-      });
-      return answer ? give(answer) : -1n;
-    },
-    gs_plugin_error: () => give(enc.encode(error)),
-    gs_plugin_drop: (instance) => {
-      instances.delete(instance);
-    },
-  };
-}
 
 class Core {
   constructor() {
@@ -535,8 +473,6 @@ async function later(out, env, id, info) {
   });
 }
 
-const failed = (error) => ({ ok: false, error: String(error && error.message ? error.message : error) });
-
 /** Do one job: [i, its answer]. */
 async function job(j, env, deadline, req) {
   const { i } = j;
@@ -545,6 +481,7 @@ async function job(j, env, deadline, req) {
     if (j.channel) return [i, await channel(j.channel, env, deadline, req)];
     if (j.pbkdf2) return [i, await pbkdf2(j.pbkdf2)];
     if (j.blob) return [i, await blob(j.blob, env, req)];
+    if (j['plugin-file']) return [i, await pluginFile(j['plugin-file'], env)];
     if ('sleep' in j) {
       await new Promise((ok) => setTimeout(ok, Math.min(j.sleep, Math.max(0, deadline - Date.now()))));
       return [i, null];
@@ -585,18 +522,6 @@ async function blobReply(reply, request, env, own) {
   // "manual" the Workers runtime would compress them again.
   const encodeBody = headers.some(([k]) => k === 'content-encoding') ? 'manual' : 'automatic';
   return new Response(body, { status: h.status, headers, encodeBody });
-}
-
-const missing = (key) => ({ ok: false, missing: true, error: `no blob ${JSON.stringify(key)}` });
-
-function base64(bytes) {
-  let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s);
-}
-
-function fromBase64(text) {
-  return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
 }
 
 /** A blob job (crates/gay-server/workers/wasm blob_job): the same answers
@@ -671,7 +596,6 @@ async function blob(b, env, req) {
 }
 
 const fromHex = (h) => new Uint8Array(h.match(/../g)?.map((x) => parseInt(x, 16)) || []);
-const toHex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');
 
 /** A password's PBKDF2-SHA256 (32 bytes) in WebCrypto: {derived: hex}. The
  * module builds or checks the hash from it (crates/gay-server-core/src/password.rs). */

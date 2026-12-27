@@ -3,7 +3,10 @@
 //! The output folder holds:
 //!
 //! - `worker.js`: the Worker (crates/gay-server/workers/worker.js), the same
-//!   for every app: it reads requests and does the asks (fetch, sleep, D1); `channels.js` is its part for channels.
+//!   for every app: it reads requests and does the asks (fetch, sleep, D1).
+//!   `channels.js` is its part for channels,
+//!   `plugin-calls.js` calls the app's own plugins for it, and `util.js` is
+//!   what they share.
 //! - `gay-server.wasm`: crates/gay-server/workers/wasm, gay-server-core as a
 //!   wasm module: routes, YS, crypto, the fetch allow-list.
 //! - `app.js`: the app as data: app.yaml, main.ys, the `content:` folders'
@@ -26,7 +29,8 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub const WORKER_JS: &str = include_str!("../workers/worker.js");
-const CHANNELS_JS: &str = include_str!("../workers/channels.js");
+/// The files beside it that it imports.
+const WORKER_PARTS: [(&str, &str); 3] = [("channels.js", include_str!("../workers/channels.js")), ("plugin-calls.js", include_str!("../workers/plugin-calls.js")), ("util.js", include_str!("../workers/util.js"))];
 
 /// Where the wasm module comes from.
 pub enum Wasm {
@@ -364,7 +368,9 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm, vars: &[(String, String)]) -> R
         write(name, bytes)?;
     }
     write("worker.js", WORKER_JS.as_bytes())?;
-    write("channels.js", CHANNELS_JS.as_bytes())?;
+    for (name, js) in WORKER_PARTS {
+        write(name, js.as_bytes())?;
+    }
     let module = std::fs::read(&wasm_path).map_err(|e| format!("{}: {e}", wasm_path.display()))?;
     write("gay-server.wasm", &module)?;
     if !out.join("wrangler.toml").exists() {

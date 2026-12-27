@@ -326,6 +326,16 @@ defn package-check:
   (handle): hash-map("blob" hash-map("package" handle))
   (handle did-doc): hash-map("blob" hash-map("package" handle "did-document" did-doc))
 
+# Call a function of the app's own WebAssembly plugin with stored files: from
+# is a blob's key or a list of them, args what comes after their bytes. Bytes
+# it gives are kept under to (opts: "type"), which answers as blob-put does;
+# anything else is the answer's "value", and to may be nil.
+# Answer: {"ok" "key" "size" "sha256"}, {"ok" "value"}, or {"ok" false "error"}.
+defn plugin-file:
+  (function from to): plugin-file(function from to [])
+  (function from to args): plugin-file(function from to args {})
+  (function from to args opts): hash-map("plugin-file" merge(opts hash-map("function" function "from" from "to" to "args" args)))
+
 # Send a stored file: content-type, ETag (its sha256), Range (206) and
 # If-None-Match (304) are the server's. headers: more of them, like
 # cache-control (no-cache unless given); an etag, content-type or

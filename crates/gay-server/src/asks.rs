@@ -7,9 +7,11 @@ use crate::blobs::Uploads;
 use crate::channels::Me;
 use crate::config::AppConfig;
 use crate::storage::Slot;
-use crate::{crypto, http};
+use crate::{crypto, http, plugin_file};
+use gay_server_core::isolate::App;
 use gay_server_core::jobs::Taken;
 use gay_server_core::password::{self, Own};
+use gay_server_core::plugins::Plugin;
 use gay_server_core::secrets::Secrets;
 use serde_json::Value;
 use std::sync::Arc;
@@ -34,12 +36,17 @@ pub struct Ctx {
     pub hashes: Arc<tokio::sync::Semaphore>,
     /// Told when an ask may have added a job, so it runs at once.
     pub added: Arc<tokio::sync::Notify>,
+    /// The app's own WebAssembly plugins, for `plugin-file`.
+    pub plugins: Vec<Plugin>,
+    /// `plugin-file` calls running at once: one for each core.
+    pub files: Arc<tokio::sync::Semaphore>,
 }
 
 impl Ctx {
-    pub fn new(config: AppConfig, db: Slot, env: Arc<crate::sources::Env>, metrics: Arc<crate::metrics::Metrics>, hub: Arc<crate::channels::Hub>) -> Ctx {
-        let n = if config.hashes > 0 { config.hashes } else { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4) };
-        Ctx { config, db: Arc::new(db), added: Default::default(), env, metrics, hub, retired: tokio::sync::watch::Sender::new(false), hashes: Arc::new(tokio::sync::Semaphore::new(n)) }
+    pub fn new(config: AppConfig, plugins: Vec<Plugin>, db: Slot, env: Arc<crate::sources::Env>, metrics: Arc<crate::metrics::Metrics>, hub: Arc<crate::channels::Hub>) -> Ctx {
+        let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
+        let hashes = Arc::new(tokio::sync::Semaphore::new(if config.hashes > 0 { config.hashes } else { cores }));
+        Ctx { config, db: Arc::new(db), added: Default::default(), env, metrics, hub, retired: tokio::sync::watch::Sender::new(false), hashes, plugins, files: Arc::new(tokio::sync::Semaphore::new(cores)) }
     }
 }
 
@@ -57,23 +64,30 @@ fn random(body: &Value) -> Value {
 
 /// The asks done on this machine with no waiting on the world: storage,
 /// blobs and crypto. None for fetch, sleep or an unknown kind. `gay-server
-/// test --db` does these for real. `cap`: limits.body-kb in bytes.
+/// test --db` does these for real.
 /// `secrets`: the test's, filled and scrubbed as the server does.
-pub fn local(effect: &Value, secrets: &Secrets, db: &Slot, up: Option<&Uploads>, cap: usize, now_ms: u64) -> Option<Value> {
+pub fn local(effect: &Value, secrets: &Secrets, app: &App, db: &Slot, up: Option<&Uploads>, now_ms: u64) -> Option<Value> {
     let filled = match secrets.fill(effect) {
         Ok(f) => f,
         Err(answer) => return Some(answer),
     };
-    local_filled(filled.as_ref().unwrap_or(effect), db, up, cap, now_ms).map(|a| secrets.scrub(a))
+    local_filled(filled.as_ref().unwrap_or(effect), app, db, up, now_ms).map(|a| secrets.scrub(a))
 }
 
-fn local_filled(effect: &Value, db: &Slot, up: Option<&Uploads>, cap: usize, now_ms: u64) -> Option<Value> {
+fn local_filled(effect: &Value, app: &App, db: &Slot, up: Option<&Uploads>, now_ms: u64) -> Option<Value> {
     if let Some(body) = effect.get("random") {
         return Some(random(body));
     }
     if let Some(body) = effect.get("blob") {
         return Some(match gay_server_core::blobs::parse(body) {
-            Ok(a) => db.blob(a, up, cap, now_ms),
+            Ok(a) => db.blob(a, up, app.config.body_kb << 10, now_ms),
+            Err(e) => failed(e),
+        });
+    }
+    if let Some(body) = effect.get("plugin-file") {
+        let deadline = Instant::now() + Duration::from_millis(app.config.deadline_ms);
+        return Some(match gay_server_core::plugin_file::parse(body) {
+            Ok(a) => plugin_file::perform(a, &app.plugins, db, deadline, now_ms),
             Err(e) => failed(e),
         });
     }
@@ -133,6 +147,22 @@ async fn perform_with(effect: Value, secrets: &Secrets, ctx: Arc<Ctx>, deadline:
                 Ok(Ok(a)) => a,
                 Ok(Err(e)) => failed(e),
                 Err(_) => failed("blob: no answer before the request's deadline"),
+            }
+        }
+        Sorted::File(ask) => {
+            let work = async {
+                let Ok(permit) = ctx.files.clone().acquire_owned().await else { return failed("the server is stopping") };
+                let c = ctx.clone();
+                tokio::task::spawn_blocking(move || {
+                    let _permit = permit;
+                    plugin_file::perform(ask, &c.plugins, &c.db, deadline, now_ms())
+                })
+                .await
+                .unwrap_or_else(failed)
+            };
+            match tokio::time::timeout(left, work).await {
+                Ok(a) => a,
+                Err(_) => failed("plugin-file: no answer before the request's deadline"),
             }
         }
         Sorted::Sleep(ms) => {

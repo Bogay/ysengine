@@ -130,7 +130,6 @@ fn run_one(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), String> 
     let mut iso = Isolate::load(app)?;
     // This request's uploads, for blob asks done for real (--db).
     let mut up: Option<Uploads> = None;
-    let cap = app.config.body_kb << 10;
     // The test's secrets: the app's own names, with handles a test file can write out.
     if let Some(n) = case.secrets.keys().find(|n| !app.config.secrets.contains(n)) {
         return Err(format!("secrets: {n} isn't in app.yaml secrets"));
@@ -206,9 +205,9 @@ fn run_one(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), String> 
             Step::Ask { effect, k, all } => {
                 if let Some(db) = db {
                     let real = if all {
-                        effect.as_array().and_then(|l| l.iter().map(|e| local(e, &secrets, db, up.as_ref(), cap, case.now)).collect::<Option<Vec<_>>>()).map(serde_json::Value::Array)
+                        effect.as_array().and_then(|l| l.iter().map(|e| local(e, &secrets, app, db, up.as_ref(), case.now)).collect::<Option<Vec<_>>>()).map(serde_json::Value::Array)
                     } else {
-                        local(&effect, &secrets, db, up.as_ref(), cap, case.now)
+                        local(&effect, &secrets, app, db, up.as_ref(), case.now)
                     };
                     if let Some(a) = real {
                         step = if streamed.is_some() { iso.part(k, &a) } else { iso.resume(k, &a) };
@@ -238,7 +237,7 @@ fn run_one(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), String> 
     // test of the file sees it); without, the test can check reply `later`.
     if let Some(db) = db {
         for e in reply.later() {
-            if let Some(a) = local(&e, &secrets, db, None, cap, case.now)
+            if let Some(a) = local(&e, &secrets, app, db, None, case.now)
                 && a.get("ok") == Some(&Value::Bool(false))
             {
                 return Err(format!("a later ask failed: {e}\n  {a}"));

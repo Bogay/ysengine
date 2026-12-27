@@ -6,7 +6,7 @@
 // down every socket but the sender's, and sees a request leave when its
 // socket closes: the request ended, or its isolate went away.
 
-const failed = (error) => ({ ok: false, error: String(error && error.message ? error.message : error) });
+import { failed } from './util.js';
 
 const PER_SUBSCRIBER = 64;
 const QUEUE = 256;

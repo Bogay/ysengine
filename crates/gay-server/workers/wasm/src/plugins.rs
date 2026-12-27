@@ -162,7 +162,7 @@ impl Handle {
             return self.fail(why());
         }
         match decode_answer(&taken(packed)) {
-            Some(Ok(v)) => Ok(gay_guest::from_val(v)),
+            Some(Ok(v)) => gay_guest::from_val(v),
             Some(Err(msg)) => self.fail(msg),
             None => self.fail("gave back bytes that aren't an answer"),
         }
