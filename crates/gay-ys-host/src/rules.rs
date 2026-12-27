@@ -886,6 +886,20 @@ fn allow_names(line: &str) -> Option<Vec<String>> {
     Some(rest[..close].split(',').map(|n| n.trim().to_string()).filter(|n| !n.is_empty()).collect())
 }
 
+/// What of a `lint` answer is said when a game loads, one line each (`warning: main.ys:12:
+/// cell-center replaces the prelude's cell-center [shadow-prelude]`): the `correctness` rules
+/// and the `shadow` ones. `gay run`, `test` and `shot` print them, and the browser's play page.
+pub fn load_lines(answer: &Json) -> Vec<String> {
+    let problems = answer["problems"].as_array().into_iter().flatten();
+    problems
+        .filter(|p| p["kind"] == "shadow" || p["group"] == "correctness")
+        .map(|p| {
+            let s = |k: &str| p[k].as_str().unwrap_or("");
+            format!("{}: {}:{}: {} [{}]", s("severity"), s("file"), p["line"], s("msg"), s("rule"))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

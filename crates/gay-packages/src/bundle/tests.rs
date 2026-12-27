@@ -496,7 +496,8 @@ fn desktop_bundle_to_zip() {
 
 /// Every module a shipped file imports by a relative path ships too
 /// (frames.js was left out once, and every web export stopped at
-/// "loading…"). Not the wasm packages, nor remote.js (remote/web.rs adds it).
+/// "loading…"). Not the wasm packages, nor remote.js (remote/web.rs adds it), nor
+/// load-lint.js (an export doesn't lint).
 #[test]
 fn web_files_ship_what_they_import() {
     let shipped: Vec<&str> = WEB_FILES.iter().map(|(n, _)| *n).collect();
@@ -507,7 +508,7 @@ fn web_files_ship_what_they_import() {
                     let rest = &text[i + pat.len()..];
                     let Some(end) = rest.find(quote) else { continue };
                     let dep = &rest[..end];
-                    if dep.contains("/pkg/") || dep == "remote.js" { continue }
+                    if dep.contains("/pkg/") || dep == "remote.js" || dep == "load-lint.js" { continue }
                     assert!(shipped.contains(&dep), "{file} imports ./{dep}, which WEB_FILES doesn't ship");
                 }
             }

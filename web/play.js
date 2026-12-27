@@ -211,6 +211,13 @@ try {
     showCrash('Something went wrong inside the engine, so the game stopped.', errorText(e));
   });
   canvas.focus();
+  // What `gay run` warns about when it loads a game, in the console. A web export
+  // (it names its game) is for players and says nothing.
+  if (!meta('ysweb-game')) {
+    import('./load-lint.js').then((m) => m.loadFindings(game))
+      .then((lines) => { for (const line of lines) console.warn(`[${name}] ${line}`); })
+      .catch((e) => console.warn(`[gay-engine] the lint didn't run: ${e?.message ?? e}`));
+  }
   // A YS error stops the game (it waits for a fix that a player can't make).
   setInterval(() => {
     if (game.error) showCrash('The game hit an error and can\'t go on.', game.error);
