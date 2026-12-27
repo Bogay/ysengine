@@ -839,7 +839,7 @@ fn ao_plugin_darkens_corners() {
 #[test]
 fn fxaa_plugin_smooths_edges() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-fxaa-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-fxaa-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefn config(): hash-map(\"requires\" [\"fxaa\"])\ndefn init(env): hash-map()\ndefn update(s i): s\n\
                defn view(s): vector(fxaa-post())\n";

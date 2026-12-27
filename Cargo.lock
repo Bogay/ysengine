@@ -1823,6 +1823,7 @@ version = "0.7.0"
 dependencies = [
  "gay-plugin",
  "gay-test-skip",
+ "gay-test-tmp",
  "serde_json",
 ]
 
@@ -1838,6 +1839,7 @@ dependencies = [
  "gay-http",
  "gay-physics",
  "gay-render",
+ "gay-test-tmp",
  "gay-ys-front",
  "gay-ys-host",
  "image",
@@ -1888,6 +1890,7 @@ dependencies = [
  "gay-http",
  "gay-render",
  "gay-test-skip",
+ "gay-test-tmp",
  "gay-ys-host",
  "getrandom 0.3.4",
  "gilrs",
@@ -1924,6 +1927,7 @@ dependencies = [
  "gay-physics",
  "gay-render",
  "gay-server-core",
+ "gay-test-tmp",
  "gay-yarn",
  "gay-ys-host",
  "getrandom 0.3.4",
@@ -1961,6 +1965,7 @@ dependencies = [
  "gay-physics",
  "gay-render",
  "gay-test-skip",
+ "gay-test-tmp",
  "gay-ys-host",
  "getrandom 0.3.4",
  "image",
@@ -2078,6 +2083,7 @@ name = "gay-http"
 version = "0.7.0"
 dependencies = [
  "gay-formats",
+ "gay-test-tmp",
  "image",
  "rustls-native-certs",
  "serde_json",
@@ -2102,6 +2108,7 @@ dependencies = [
  "base64 0.22.1",
  "gay-formats",
  "gay-schema",
+ "gay-test-tmp",
  "rmcp",
  "serde_json",
  "tokio",
@@ -2128,6 +2135,7 @@ dependencies = [
  "gay-formats",
  "gay-http",
  "gay-test-skip",
+ "gay-test-tmp",
  "gay-ys-host",
  "getrandom 0.3.4",
  "serde_json",
@@ -2185,6 +2193,7 @@ dependencies = [
  "gay-formats",
  "gay-particles",
  "gay-test-skip",
+ "gay-test-tmp",
  "harfrust",
  "image",
  "naga",
@@ -2214,6 +2223,7 @@ dependencies = [
  "gay-guest",
  "gay-guest-abi",
  "gay-server-core",
+ "gay-test-tmp",
  "gay-wasm",
  "gay-ys",
  "gay-ys-host",
@@ -2249,6 +2259,7 @@ dependencies = [
  "gay-guest-abi",
  "gay-http",
  "gay-schema",
+ "gay-test-tmp",
  "gay-ys",
  "gay-ys-host",
  "hmac",
@@ -2300,6 +2311,10 @@ dependencies = [
 
 [[package]]
 name = "gay-test-skip"
+version = "0.7.0"
+
+[[package]]
+name = "gay-test-tmp"
 version = "0.7.0"
 
 [[package]]
@@ -7825,6 +7840,9 @@ checksum = "e450f9b2ed1dff33c94c12589a87338689467b9c4f5d8a5710bd09a847d2c8a7"
 [[package]]
 name = "xtask"
 version = "0.7.0"
+dependencies = [
+ "gay-test-tmp",
+]
 
 [[package]]
 name = "yasna"

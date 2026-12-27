@@ -28,7 +28,7 @@ const MOD: &str = r#"(module
 
 /// An app with the plugin `m`, whose one route runs `body` with `req`.
 fn app(name: &str, body: &str, yaml: &str, wat: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("gay-server-wasm-{name}-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-server-wasm-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("plugins/m")).unwrap();
     std::fs::write(dir.join("main.ys"), format!("!ys-0\ndefn home(req): json({body})\ndefn ok(req): text('ok')\nroutes =:: [[GET, /, home], [GET, /ok, ok]]\n")).unwrap();

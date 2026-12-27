@@ -515,7 +515,7 @@ mod wasm_tests {
 
     #[test]
     fn a_failed_file_names_what_it_replaces() {
-        let tmp = std::env::temp_dir().join(format!("gay-test-replaced-{}", std::process::id()));
+        let tmp = gay_test_tmp::dir().join(format!("gay-test-replaced-{}", std::process::id()));
         std::fs::create_dir_all(tmp.join("tests")).unwrap();
         std::fs::write(tmp.join("main.ys"), "!ys-0\ndefn init(env): 1\ndefn big?(x): x >= 3\ndefn seen(x): big?(x)\ndefn view(s): vector()\n").unwrap();
         std::fs::write(tmp.join("tests/a.ys"), "!ys-0\n\nge =: 3\nfine =: 1\nbig? =: 2\n# shadow-ok\nseen =: 2\nlast =: 3\n=>: check(expect(\"big\" (4 >= last) true))\n").unwrap();
