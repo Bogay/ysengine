@@ -313,10 +313,12 @@ async function logs(base, where, output) {
 /** Background jobs. `tick()` does what happens on its own after a while. */
 async function jobs(base, where, tick) {
   const add = async (path) => (await getJson(base, `/job-add/${path}`))[1];
-  /** The job once its state is `state` (or as it is after 20 s). */
+  /** The job once its state is `state`, or as it is after a minute. wrangler dev
+   * hands out one message at a time, so a job waits for a cancelled one before it
+   * to stop, which takes up to 20 s (worker.js BEAT_MS). */
   const until = async (id, state) => {
     let j;
-    for (let i = 0; i < 200; i++) {
+    for (const t0 = Date.now(); Date.now() - t0 < 60_000;) {
       [, j] = await getJson(base, `/job/${id}`);
       if (j.state === state) break;
       await new Promise((ok) => setTimeout(ok, 100));
@@ -353,7 +355,8 @@ async function jobs(base, where, tick) {
   const one = await add('slow/x?key=k');
   const two = await add('slow/x?key=k');
   check(`${where}: one job for a key`, [one.new, two.new, two.id === one.id], [true, false, true]);
-  check(`${where}: a job called off`, (await getJson(base, `/job-cancel/${one.id}`))[1], { ok: true, cancelled: true });
+  await until(one.id, 'running');
+  check(`${where}: a running job called off`, (await getJson(base, `/job-cancel/${one.id}`))[1], { ok: true, cancelled: true });
   check(`${where}: is cancelled`, [(await until(one.id, 'cancelled')).state, (await getJson(base, `/job-cancel/${one.id}`))[1].cancelled], ['cancelled', false]);
   check(`${where}: no such job`, (await getJson(base, '/job/nope'))[1].missing, true);
   // What something that went away leaves: a job nobody was told of, and one it was running.
