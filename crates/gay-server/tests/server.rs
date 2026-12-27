@@ -457,7 +457,7 @@ fn package_migrations_come_first() {
     let mut all = m.clone();
     all.extend(gay_server::storage::migrations(&dir, &[]).unwrap());
     let slot = gay_server::storage::Slot::new(dir.join("db.sqlite"), all.clone()).unwrap();
-    let r = slot.perform(&serde_json::json!({"sql": {"query": "SELECT name FROM _migrations ORDER BY rowid", "args": []}}), 0).unwrap();
+    let r = slot.perform(&serde_json::json!({"sql": {"query": "SELECT name FROM _migrations ORDER BY rowid", "args": []}}), 0, None).unwrap();
     assert_eq!(r["rows"].as_array().unwrap().len(), 3, "{r}");
     drop(slot);
     gay_server::storage::Slot::new(dir.join("db.sqlite"), all).unwrap();

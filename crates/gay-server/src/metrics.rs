@@ -12,6 +12,10 @@ use std::time::Duration;
 /// Request latency buckets, in seconds.
 const BUCKETS: [f64; 12] = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 10.0];
 
+/// What a run of a job leaves it in, and the states jobs are counted in.
+const JOB_ENDS: [&str; 5] = ["done", "waiting", "finishing", "failed", "cancelled"];
+const JOB_STATES: [&str; 4] = ["waiting", "running", "finishing", "failed"];
+
 #[derive(Default)]
 pub struct Metrics {
     /// Replies by status class: 1xx .. 5xx.
@@ -34,6 +38,13 @@ pub struct Metrics {
     /// Scheduled runs (app.yaml cron), and the ones that failed (a 5xx).
     scheduled: AtomicU64,
     scheduled_failures: AtomicU64,
+    /// Runs of background jobs by the state they left the job in ([`JOB_ENDS`]),
+    /// and their time.
+    job_runs: [AtomicU64; JOB_ENDS.len()],
+    job_us: AtomicU64,
+    /// Jobs in each state ([`JOB_STATES`]) and how long the first one due has waited, when last counted.
+    jobs: [AtomicU64; JOB_STATES.len()],
+    job_wait_ms: AtomicU64,
     /// `later` work running after its reply went out, and the asks of it
     /// that failed.
     later: AtomicI64,
@@ -108,6 +119,24 @@ impl Metrics {
         }
     }
 
+    /// A run of a background job ended after `took`, leaving it in `state`.
+    pub fn ran_job(&self, state: &str, took: Duration) {
+        if let Some(i) = JOB_ENDS.iter().position(|s| *s == state) {
+            self.job_runs[i].fetch_add(1, Relaxed);
+        }
+        self.job_us.fetch_add(took.as_micros() as u64, Relaxed);
+    }
+
+    /// The jobs now, as [`gay_server_core::jobs::counts`] gives them.
+    pub fn jobs_now(&self, rows: &[Value], now: u64) {
+        let row = |state: &str| rows.iter().find(|r| r["state"] == state);
+        for (state, slot) in JOB_STATES.iter().zip(&self.jobs) {
+            slot.store(row(state).and_then(|r| r["n"].as_u64()).unwrap_or(0), Relaxed);
+        }
+        let due = row("waiting").and_then(|r| r["due"].as_u64()).unwrap_or(now);
+        self.job_wait_ms.store(now.saturating_sub(due), Relaxed);
+    }
+
     /// `later` work started; it counts until the guard drops.
     pub fn later_started(self: &Arc<Self>) -> Later {
         self.later.fetch_add(1, Relaxed);
@@ -161,6 +190,12 @@ impl Metrics {
         counter("gay_server_isolate_restarts_total", "Isolates loaded again after the runtime panicked.", "counter", &[(String::new(), g(&self.isolate_restarts))]);
         counter("gay_server_scheduled_total", "Scheduled runs (app.yaml cron).", "counter", &[(String::new(), g(&self.scheduled))]);
         counter("gay_server_scheduled_failures_total", "Scheduled runs that failed.", "counter", &[(String::new(), g(&self.scheduled_failures))]);
+        let ends: Vec<_> = JOB_ENDS.iter().zip(&self.job_runs).map(|(s, a)| (format!("{{state=\"{s}\"}}"), g(a))).collect();
+        counter("gay_server_job_runs_total", "Runs of background jobs, by the state each left its job in.", "counter", &ends);
+        counter("gay_server_job_seconds_total", "Time those runs took.", "counter", &[(String::new(), format!("{}", self.job_us.load(Relaxed) as f64 / 1e6))]);
+        let states: Vec<_> = JOB_STATES.iter().zip(&self.jobs).map(|(s, a)| (format!("{{state=\"{s}\"}}"), g(a))).collect();
+        counter("gay_server_jobs", "Background jobs in each state.", "gauge", &states);
+        counter("gay_server_job_wait_seconds", "How long the first waiting job has been due.", "gauge", &[(String::new(), format!("{}", self.job_wait_ms.load(Relaxed) as f64 / 1000.0))]);
         counter("gay_server_later_in_flight", "Work asked for with later, still running after its reply.", "gauge", &[(String::new(), self.later.load(Relaxed).to_string())]);
         counter("gay_server_later_failures_total", "Asks done with later that failed.", "counter", &[(String::new(), g(&self.later_failures))]);
         counter("gay_server_channels", "Pub/sub channels with subscribers.", "gauge", &[(String::new(), channels.0.to_string())]);

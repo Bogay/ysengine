@@ -5,6 +5,7 @@
 //!
 //! - `{"fetch" {..}}` (crates/gay-http/src/lib.rs's allow-list), `{"sleep" ms}`
 //! - `{"sql" ..}`, `{"sql-batch" ..}`, `{"kv" ..}`: the host's database
+//! - `{"job" ..}`: background jobs ([`crate::jobs`]), kept in that database
 //! - `{"hash" ..}`, `{"hmac" ..}`, `{"same" ..}`, `{"jwt" ..}`,
 //!   `{"sign-jwt" ..}`, `{"id-token" ..}`: [`crate::crypto`]; `{"random" ..}`: the host's randomness
 //! - `{"blob" ..}`: files ([`crate::blobs`]), kept by the host
@@ -19,7 +20,7 @@ use crate::{blobs, channels, crypto, http};
 use serde_json::{json, Value};
 
 /// Every kind of ask, for the error on an unknown one.
-pub const KINDS: &[&str] = &["fetch", "sleep", "sql", "sql-batch", "kv", "hash", "hmac", "same", "random", "jwt", "sign-jwt", "id-token", "channel", "password-hash", "password-check", "blob", "did-signed", "upload-url"];
+pub const KINDS: &[&str] = &["fetch", "sleep", "sql", "sql-batch", "kv", "hash", "hmac", "same", "random", "jwt", "sign-jwt", "id-token", "channel", "password-hash", "password-check", "blob", "did-signed", "upload-url", "job"];
 
 pub fn failed(msg: impl std::fmt::Display) -> Value {
     json!({"ok": false, "status": 0, "error": msg.to_string()})
@@ -48,7 +49,7 @@ pub enum Sorted {
     Fetch(http::Request, Vec<String>),
     /// Wait this many milliseconds (never past the request's deadline); answer nil.
     Sleep(f64),
-    /// `sql`, `sql-batch` or `kv`, for the host's database.
+    /// `sql`, `sql-batch`, `kv` or `job`, for the host's database.
     Store(Value),
     /// `{"random" body}`: [`crypto::random`] with the host's randomness.
     Random(Value),
@@ -171,7 +172,8 @@ pub fn sort(effect: &Value, config: &AppConfig, secrets: &Secrets, left_ms: f64,
             Some(ms) => Sorted::Sleep(ms.min(left_ms.max(0.0))),
             None => Sorted::Done(failed("sleep wants milliseconds")),
         },
-        "sql" | "sql-batch" | "kv" => Sorted::Store(effect.clone()),
+        "job" | "sql-batch" if crate::jobs::adds(effect) && config.jobs.is_empty() => Sorted::Done(failed("app.yaml lists no jobs")),
+        "sql" | "sql-batch" | "kv" | "job" => Sorted::Store(effect.clone()),
         "random" => Sorted::Random(m["random"].clone()),
         "password-hash" | "password-check" => Sorted::Password(effect.clone()),
         "blob" => match blobs::parse(&m["blob"]) {

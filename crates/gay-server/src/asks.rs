@@ -8,6 +8,7 @@ use crate::channels::Me;
 use crate::config::AppConfig;
 use crate::storage::Slot;
 use crate::{crypto, http};
+use gay_server_core::jobs::Taken;
 use gay_server_core::password::{self, Own};
 use gay_server_core::secrets::Secrets;
 use serde_json::Value;
@@ -19,7 +20,7 @@ pub use gay_server_core::asks::{failed, reword, sent_file, sort, Sorted, KINDS};
 /// the server's metrics, which count them).
 pub struct Ctx {
     pub config: AppConfig,
-    pub db: Slot,
+    pub db: Arc<Slot>,
     /// Where the app's secrets are (read again as their files change).
     pub env: Arc<crate::sources::Env>,
     pub metrics: Arc<crate::metrics::Metrics>,
@@ -31,12 +32,14 @@ pub struct Ctx {
     /// Password hashes running at once (app.yaml limits.hashes): each holds
     /// 19 MiB, so memory stays near that times this.
     pub hashes: Arc<tokio::sync::Semaphore>,
+    /// Told when an ask may have added a job, so it runs at once.
+    pub added: Arc<tokio::sync::Notify>,
 }
 
 impl Ctx {
     pub fn new(config: AppConfig, db: Slot, env: Arc<crate::sources::Env>, metrics: Arc<crate::metrics::Metrics>, hub: Arc<crate::channels::Hub>) -> Ctx {
         let n = if config.hashes > 0 { config.hashes } else { std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4) };
-        Ctx { config, db, env, metrics, hub, retired: tokio::sync::watch::Sender::new(false), hashes: Arc::new(tokio::sync::Semaphore::new(n)) }
+        Ctx { config, db: Arc::new(db), added: Default::default(), env, metrics, hub, retired: tokio::sync::watch::Sender::new(false), hashes: Arc::new(tokio::sync::Semaphore::new(n)) }
     }
 }
 
@@ -76,21 +79,22 @@ fn local_filled(effect: &Value, db: &Slot, up: Option<&Uploads>, cap: usize, now
     }
     // Tests hash cheaply: never for real passwords.
     let pw = || password::perform(effect, Own::Argon2id, password::TEST_COST, fill);
-    crypto::perform(effect, now_ms).or_else(|| gay_server_core::extend::perform(effect, now_ms)).or_else(pw).or_else(|| db.perform(effect, now_ms))
+    crypto::perform(effect, now_ms).or_else(|| gay_server_core::extend::perform(effect, now_ms)).or_else(pw).or_else(|| db.perform(effect, now_ms, None))
 }
 
 /// Do one ask; the answer comes back by `deadline` at the latest. `me`:
 /// the request's channel subscription, when it makes channel asks; `up`:
 /// its uploads, for blob asks; `scope`: what the handles it holds were made
-/// for (the request's id: [`Secrets::scoped`]).
-pub async fn perform(effect: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option<Me>, up: Option<Arc<Uploads>>, scope: Arc<str>) -> Value {
+/// for (the request's id: [`Secrets::scoped`]); `job`: the background job whose
+/// function asks.
+pub async fn perform(effect: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option<Me>, up: Option<Arc<Uploads>>, scope: Arc<str>, job: Option<Arc<Taken>>) -> Value {
     let secrets = ctx.env.secrets().scoped(&scope);
-    let answer = perform_with(effect, &secrets, ctx, deadline, me, up).await;
+    let answer = perform_with(effect, &secrets, ctx, deadline, me, up, job).await;
     // Whatever came back (an error quoting a key, an echo): never a secret's value.
     secrets.scrub(answer)
 }
 
-async fn perform_with(effect: Value, secrets: &Secrets, ctx: Arc<Ctx>, deadline: Instant, me: Option<Me>, up: Option<Arc<Uploads>>) -> Value {
+async fn perform_with(effect: Value, secrets: &Secrets, ctx: Arc<Ctx>, deadline: Instant, me: Option<Me>, up: Option<Arc<Uploads>>, job: Option<Arc<Taken>>) -> Value {
     let left = deadline.saturating_duration_since(Instant::now());
     match sort(&effect, &ctx.config, secrets, left.as_secs_f64() * 1000.0, now_ms()) {
         Sorted::Done(a) => a,
@@ -137,9 +141,14 @@ async fn perform_with(effect: Value, secrets: &Secrets, ctx: Arc<Ctx>, deadline:
         }
         Sorted::Store(effect) => {
             let kind = effect.as_object().and_then(|m| m.keys().next().cloned()).unwrap_or_default();
+            let adds = gay_server_core::jobs::adds(&effect);
             let c = ctx.clone();
-            let work = tokio::task::spawn_blocking(move || c.db.perform(&effect, now_ms()).unwrap_or_else(|| failed("not a storage ask")));
-            match tokio::time::timeout(left, work).await {
+            let work = tokio::task::spawn_blocking(move || c.db.perform(&effect, now_ms(), job.as_deref()).unwrap_or_else(|| failed("not a storage ask")));
+            let answer = tokio::time::timeout(left, work).await;
+            if adds {
+                ctx.added.notify_one();
+            }
+            match answer {
                 Ok(Ok(a)) => a,
                 Ok(Err(e)) => failed(e),
                 Err(_) => failed(format!("{kind}: no answer before the request's deadline")),
@@ -149,9 +158,9 @@ async fn perform_with(effect: Value, secrets: &Secrets, ctx: Arc<Ctx>, deadline:
 }
 
 /// Do every ask at once; their answers in order.
-pub async fn perform_all(effects: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option<Me>, up: Option<Arc<Uploads>>, scope: Arc<str>) -> Value {
+pub async fn perform_all(effects: Value, ctx: Arc<Ctx>, deadline: Instant, me: Option<Me>, up: Option<Arc<Uploads>>, scope: Arc<str>, job: Option<Arc<Taken>>) -> Value {
     let Value::Array(list) = effects else { return failed("ask-all wants a list of asks") };
-    let tasks: Vec<_> = list.into_iter().map(|e| tokio::spawn(perform(e, ctx.clone(), deadline, me.clone(), up.clone(), scope.clone()))).collect();
+    let tasks: Vec<_> = list.into_iter().map(|e| tokio::spawn(perform(e, ctx.clone(), deadline, me.clone(), up.clone(), scope.clone(), job.clone()))).collect();
     let mut out = Vec::new();
     for t in tasks {
         out.push(t.await.unwrap_or_else(failed));

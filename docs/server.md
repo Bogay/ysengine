@@ -169,6 +169,9 @@ defn page(req):
   later: html(render(req)) kv-put(str('seen:' req.ip) req.now 86400)
 ```
 
+Work that has to be tried again when it fails, or that must outlast a restart, is a
+[background job](server-jobs.md): `job('check-score' args)`.
+
 ### Replies in parts
 
 `stream(status headers next)` sends the status and headers at once, then the body in parts
@@ -1043,6 +1046,7 @@ blobs: .data/blobs    # the blob asks' files (with --db, beside that file)
 tls: {cert: cert.pem, key: key.pem}   # HTTPS (--tls CERT KEY); none by default
 metrics: 127.0.0.1:9090               # Prometheus metrics (--metrics); none by default
 cron: ['*/15 * * * *', '0 3 * * mon'] # when to call scheduled(event); see "Scheduled runs"
+jobs: {check-score: {tries: 5}}      # functions that run in the background (docs/server-jobs.md)
 requires: [template]  # built-in plugins to load (see "Built-in plugins")
 content: [content]    # folders of text read at load (see "Content and static files")
 static: public        # a folder served as it is, before the routes
@@ -1059,7 +1063,9 @@ limits:
   upload-mb: 10       # larger uploads (see "Uploads") get a 413
   deadline-ms: 30000  # a whole request, reading the body and asks included; then a 408 or 504
   asks: 64            # per request
-  drain-ms: 10000     # on SIGTERM, how long requests in flight get to finish
+  jobs-at-once: 0     # background jobs running at once; 0: as many as isolates
+  job-asks: 1000      # asks in one run of a job
+  drain-ms: 10000     # on SIGTERM, how long requests in flight (and jobs) get to finish
   hashes: 0           # password hashes at once (19 MiB each); 0: one per core
   connections: 10000  # client connections open at once; one more gets a 503. 0: no limit
 ```
@@ -1223,7 +1229,7 @@ the log with the request's id), and:
 - **Metrics:** `--metrics 127.0.0.1:9090` (or app.yaml `metrics:`) serves Prometheus text
   at `/metrics` on an address of its own, away from the app's: requests by status class,
   in flight, connections open and turned away, a latency histogram, asks by kind, reloads,
-  isolate restarts, channels and their subscribers, and the memory the process holds.
+  isolate restarts, background jobs, channels and their subscribers, and the memory the process holds.
 - **Logs:** plain text on stderr by default, a line per request (`GET /hi 200 0.4 ms`,
   with `?...` in place of a query, which may hold a token) and the app's own lines (`say`) as
   they come. `--log json` writes one JSON object per line
@@ -1237,7 +1243,8 @@ the log with the request's id), and:
   failed, so a request's whole story is one line. `path` leaves out the query (it may hold
   a token). A streamed reply has no `bytes`, and lines its later parts log come as
   `{"time" "id" "log"}`, as do `later` effects that failed. A scheduled run is `{"time" "id"
-  "cron" "status" "ms" "asks" "log"}`, and the server's own messages (start, reload, stop)
+  "cron" "status" "ms" "asks" "log"}`, a run of a background job is `{"time" "id" "job" "attempt"
+  "finishing" "state" "error" "ms" "asks" "log"}`, and the server's own messages (start, reload, stop)
   are `{"time" "msg"}`. With `--quiet`, only lines that have a log or a 5xx are written.
 - **Backups:** `gay-server db backup <app> backup.sqlite` copies the app's database (app.yaml
   `db`, or `--db FILE`) in one read transaction, so the copy is consistent and taking it is
@@ -1429,6 +1436,8 @@ A test of `scheduled(event)` has `scheduled: {cron, time}` instead of `request`;
   reply: {json: false}
 ```
 
+A test of a background job has `job: {name, args}` instead ([Testing a job](server-jobs.md#testing-a-job)).
+
 - `request`: `method` (GET), `path` (with the query), `headers`, `body` (a map or list is
   sent as JSON, a string as text), `now`, and for uploads `upload` or `files`:
 
@@ -1563,6 +1572,7 @@ The app runs unchanged, with these differences:
 | passwords | argon2id | PBKDF2-SHA256, 100,000 iterations, in WebCrypto (about 20 ms under `wrangler dev`; it counts toward the Worker's CPU time, so the Free plan's 10 ms may need the Paid plan for sign-ups and sign-ins). Checking an argon2id hash runs in wasm |
 | uploads | `limits.upload-mb`, checked before the body is read | the same limit, checked once the body is read (Cloudflare itself takes bodies up to 100 MB on the Free and Pro plans); the module hashes the bytes, which counts toward the Worker's CPU time |
 | `cron` | a timer in the server | Cron Triggers: `build` copies app.yaml `cron` into a new `wrangler.toml`'s `[triggers] crons`; with your own file, keep the two the same (`build` warns when one is missing) |
+| `jobs` | in the server process ([server-jobs.md](server-jobs.md)) | not yet: `build` refuses an app that has them |
 
 Loading the app takes about 80 ms when a Worker isolate starts (the module compiles the YS then),
 and a request costs about 50 µs of wasm before its first ask. `GAY_LOG = "1"` logs a line per

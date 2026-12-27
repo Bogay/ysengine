@@ -9,6 +9,7 @@
 //! - [`asks`], [`storage`], [`blobs`]: what the app asks for (fetch, sleep,
 //!   SQLite, files).
 //! - [`channels`]: pub/sub channels between requests.
+//! - [`jobs`]: background jobs, kept in the app's database.
 //! - [`testrun`]: `gay-server test`, requests with scripted answers.
 //! - [`workers`]: `gay-server build --target workers`.
 //! - [`export`]: `gay-server export`, the app as a static site.
@@ -23,6 +24,7 @@ pub mod bundle;
 pub mod channels;
 pub mod export;
 mod first_bytes;
+pub mod jobs;
 pub mod lint;
 pub mod log;
 pub mod metrics;

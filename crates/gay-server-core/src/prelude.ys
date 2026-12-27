@@ -189,9 +189,12 @@ defn sleep(ms): hash-map("sleep" ms)
 defn sql(query & args): hash-map("sql" hash-map("query" query "args" vec(args)))
 
 # Statements ([query arg ..] each) in one transaction: {"ok" true "results"
-# [..]}, or none of them and {"ok" false "error" .. "at" i}.
-defn sql-batch(statements):
-  hash-map "sql-batch": mapv(\(hash-map("query" first(_) "args" vec(rest(_)))) statements)
+# [..]}, or none of them and {"ok" false "error" .. "at" i}. job(..) may be
+# one of them: the job is there only if the rest went in too.
+defn sql-batch(statements): hash-map("sql-batch" server-impl-statements(statements))
+
+defn server-impl-statements(statements):
+  mapv(\(if(map?(_) _ hash-map("query" first(_) "args" vec(rest(_))))) statements)
 
 # Keys and values (any data). Answers: {"ok" true "value" v} (nil when
 # missing), {"ok" true}, {"ok" true "deleted" bool}, {"ok" true "keys" [..]}.
@@ -211,6 +214,44 @@ defn kv-list:
 defn kv-add:
   (key n): hash-map("kv" hash-map("add" key "n" n))
   (key n ttl): hash-map("kv" hash-map("add" key "n" n "ttl" ttl))
+
+# ---- background jobs (docs/server-jobs.md): main.ys functions that run
+# apart from any request, listed in app.yaml `jobs:`
+
+# Run the job `name` in the background, soon, with args (any data) as its
+# event.args. opts: "key" (a job of this name and key that isn't over yet is
+# the one you get), "in-ms" (not before that many ms). Answer: {"ok" true
+# "id" text "new" bool}. It may be one of the statements of a sql-batch.
+defn job:
+  (name args): job(name args {})
+  (name args opts): hash-map("job" merge(opts hash-map("add" name "args" args)))
+
+# How a job is doing: {"ok" true "id" "name" "state" "progress" "note"
+# "result" "error" "tries" "created" "updated"}, or {"ok" false "missing"
+# true}. state is waiting, running, finishing, done, failed or cancelled;
+# result is nil until it is done.
+defn job-get(id): hash-map("job" hash-map("get" id))
+
+# Call a job off. Answer: {"ok" true "cancelled" bool} (false: its work was
+# over already).
+defn job-cancel(id): hash-map("job" hash-map("cancel" id))
+
+# In a job's function: how far it has come (0 to 1) and a short text, for job-get.
+defn job-progress:
+  (progress): hash-map("job" hash-map("progress" progress))
+  (progress note): hash-map("job" hash-map("progress" progress "note" str(note)))
+
+# What a job's function ends with. job-done: the work is done, with a result
+# (any data) and statements, as sql-batch takes them, that go in together
+# with it. job-fail: it can't work, so don't try again. job-retry: try later.
+defn job-done:
+  (): job-done(nil)
+  (result): job-done(result [])
+  (result statements): server-impl-job("done" hash-map("result" result "sql" server-impl-statements(statements)))
+defn job-fail(why): server-impl-job("fail" hash-map("error" why))
+defn job-retry(why): server-impl-job("retry" hash-map("error" why))
+
+defn server-impl-job(end more): hash-map("reply" merge(more hash-map("status" 200 "job" end)))
 
 # ---- files: blobs, kept by the server (a folder natively, R2 on Workers)
 # Keys are paths like "pictures/cat.png". Uploads arrive as handles

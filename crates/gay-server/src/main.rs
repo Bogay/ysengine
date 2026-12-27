@@ -6,6 +6,7 @@
 //!   gay-server routes <app>
 //!   gay-server db backup <app> OUT [--db FILE]
 //!   gay-server db restore <app> IN [--db FILE]
+//!   gay-server jobs <app> [retry ID | cancel ID] [--db FILE]
 //!   gay-server export <app> [--out DIR] [--no-crawl] [--strict-anchors] [--db FILE]
 //!   gay-server build <app> [--out FILE]
 //!   gay-server build <app> --target workers [--out DIR] [--wasm FILE] [--var KEY=VALUE]...
@@ -36,6 +37,7 @@ const USAGE: &str = "usage:
   gay-server routes <app>                                                  print the route table
   gay-server db backup <app> OUT [--db FILE]     a consistent copy of the app's database, safe while it runs
   gay-server db restore <app> IN [--db FILE]     replace the database with a copy (the server must be stopped)
+  gay-server jobs <app> [retry ID | cancel ID] [--db FILE]   the background jobs waiting, running or failed; run one again, or call it off
   gay-server export <app> [--out DIR] [--no-crawl] [--strict-anchors] [--db FILE]   the app as a static site (in <app>/dist/site)
   gay-server build <app> [--out FILE]  one file to deploy: this binary with the app inside (<app>/dist/<name>)
   gay-server build <app> --target workers [--out DIR] [--wasm FILE] [--var KEY=VALUE]...   a Cloudflare Worker (in <app>/dist)
@@ -138,6 +140,44 @@ fn bundled(bundle: &gay_server::load::ServerBundle, args: &[String]) {
     serve(&dir, &name, opts)
 }
 
+/// The app's app.yaml.
+fn config(dir: &Path) -> gay_server::config::AppConfig {
+    let p = dir.join("app.yaml");
+    match std::fs::read_to_string(&p) {
+        Ok(t) => gay_server_core::isolate::config_from_text(&t).unwrap_or_else(|e| die(e)),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
+        Err(e) => die(format!("{}: {e}", p.display())),
+    }
+}
+
+/// `gay-server jobs <app> [retry ID | cancel ID] [--db FILE]`.
+fn jobs(args: &[String]) {
+    let Some(dir) = args.first().map(Path::new) else { die(USAGE) };
+    let (rest, over) = match args[1..].iter().position(|a| a == "--db") {
+        None => (args[1..].to_vec(), None),
+        Some(i) => {
+            let mut rest = args[1..].to_vec();
+            let file = rest.get(i + 1).cloned().unwrap_or_else(|| die("--db wants a value"));
+            rest.drain(i..=i + 1);
+            (rest, Some(PathBuf::from(file)))
+        }
+    };
+    let config = config(dir);
+    let db = over.unwrap_or_else(|| dir.join(&config.db));
+    if !db.is_file() {
+        eprintln!("{}: no such database (the app makes it when it first runs)", db.display());
+        exit(1)
+    }
+    let r = gay_server::storage::Store::open(&db, &[]).and_then(|s| gay_server::jobs::command(&s, &config, &rest));
+    match r {
+        Ok(text) => print!("{text}"),
+        Err(e) => {
+            eprintln!("{e}");
+            exit(1)
+        }
+    }
+}
+
 /// `gay-server db backup|restore <app> FILE [--db FILE]`.
 fn db(args: &[String]) {
     let (Some(what), Some(dir), Some(file)) = (args.first(), args.get(1), args.get(2)) else { die(USAGE) };
@@ -147,18 +187,7 @@ fn db(args: &[String]) {
         _ => die(USAGE),
     };
     let dir = Path::new(dir);
-    let db = match over {
-        Some(f) => f,
-        None => {
-            let p = dir.join("app.yaml");
-            let config = match std::fs::read_to_string(&p) {
-                Ok(t) => gay_server_core::isolate::config_from_text(&t).unwrap_or_else(|e| die(e)),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Default::default(),
-                Err(e) => die(format!("{}: {e}", p.display())),
-            };
-            dir.join(config.db)
-        }
-    };
+    let db = over.unwrap_or_else(|| dir.join(config(dir).db));
     let file = Path::new(file);
     let r = match what.as_str() {
         "backup" => gay_server::storage::backup(&db, file).map(|n| eprintln!("[gay-server] {} -> {} ({n} bytes)", db.display(), file.display())),
@@ -191,6 +220,10 @@ fn main() {
     }
     if cmd == "lint" {
         exit(gay_server::lint::run(&args[1..]));
+    }
+    if cmd == "jobs" {
+        jobs(&args[1..]);
+        return;
     }
     if cmd == "db" {
         db(&args[1..]);

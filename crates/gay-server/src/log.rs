@@ -6,6 +6,8 @@
 //!   `error: ..` line when it failed); `bytes` is the body sent (none for a
 //!   streamed reply);
 //! - a scheduled run: `{"time" "id" "cron" "status" "ms" "asks" "log"}`;
+//! - a background job's run: `{"time" "id" "job" "attempt" "finishing"
+//!   "state" "error" "ms" "asks" "log"}`;
 //! - lines about a request after its reply went (a streamed reply's later
 //!   parts, `later` effects that failed): `{"time" "id" "log"}`;
 //! - the server's own messages (start, reload, stop): `{"time" "msg"}`.
@@ -130,6 +132,21 @@ pub fn scheduled(id: &str, cron: &str, status: u16, ms: f64, asks: usize, log: V
         put(obj(json!({"id": id, "cron": cron, "status": status, "ms": round(ms), "asks": asks, "log": log})));
     } else if !quiet || status >= 500 {
         eprintln!("cron {cron:?} {status} {ms:.1} ms (id {id})");
+    }
+}
+
+/// One run of a background job and the state it left the job in: in text,
+/// only when not quiet.
+pub fn job(job: &gay_server_core::jobs::Taken, end: &str, error: Option<&str>, ms: f64, asks: usize, log: Vec<String>, quiet: bool) {
+    if json() {
+        if quiet && log.is_empty() {
+            return;
+        }
+        put(obj(json!({"id": job.id, "job": job.name, "attempt": job.attempt, "finishing": job.finishing, "state": end, "error": error, "ms": round(ms), "asks": asks, "log": log})));
+    } else if !quiet {
+        let part = if job.finishing { " (done)" } else { "" };
+        let why = error.map(|e| format!(": {e}")).unwrap_or_default();
+        eprintln!("job {}{part} {end} {ms:.1} ms (id {}, attempt {}){why}", job.name, job.id, job.attempt);
     }
 }
 
