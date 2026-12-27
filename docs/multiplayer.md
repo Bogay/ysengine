@@ -302,11 +302,13 @@ ends the match:
    machines match again: the terminal or console says "caught up: the state hash
    matches the others' at tick T".
 
-The log costs the relay memory (about 150 bytes an input, so roughly 1 MB a
-minute for two players at 60 ticks a second), and replaying costs the returning
-player time (a YS tick is a few milliseconds, so ten minutes of play takes a
-minute or two to replay). Past 64 MiB the relay drops a room's log, and from
-then on a disconnect ends that game as before. A native relay also caps the
+The log costs the relay memory (an input is about 280 bytes in a game like Pong, so
+roughly 2 MB a minute for two players at 60 ticks a second), and replaying costs the
+returning player time (a YS tick is a few milliseconds, so ten minutes of play takes a
+minute or two to replay). Past 64 MiB, about half an hour of such a game, the relay
+drops a room's log. From then on a disconnect ends the game: the others hear `leave`,
+and a player who comes back gets an error. A room with [open seats](#open-seats)
+plays on, but takes nobody new and is listed as full. A native relay also caps the
 logs of all its rooms together at 512 MiB: past that, a room that would grow its
 log drops it instead. (A Cloudflare room keeps its log in its own storage.) Both
 numbers are app.yaml `limits` (`log-mb`, `logs-mb`).

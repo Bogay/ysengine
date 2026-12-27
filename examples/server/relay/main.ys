@@ -167,7 +167,7 @@ defn finish(r event):
     server-impl-ask?(r): server-impl-bind(r \(finish(_ event)))
     else:
       r =: if((nil?(st(r "room")) || some(taken? st(r "seats"))) r empty-room(r))
-      l =: listing(r event.key)
+      l =: listing(r event.key get(event.log "full"))
       r =:
         if l == st(r "told"):
           =>: r
@@ -491,6 +491,7 @@ defn seat(r id h event):
       else: nil
   cond:
     early: refuse(r id early)
+    some?(back) && get(event.log "full"): too-late(r id back name)
     some?(back): reclaim(r id back h event)
     not(rm(r "started")) && (h.from > 0) && rejoining:
       refuse(r id "room $name has no game to go back to; your seat there is gone")
@@ -503,6 +504,7 @@ defn seat(r id h event):
     refusal(r h): refuse(r id refusal(r h))
     some?(h.account) && some(\(get(_ "connected") && (get-in(_ ["account" "id"]) == get(h.account "id"))) seats):
       refuse(r id "$(get(h.account 'name')) is already in room $name")
+    joining && get(event.log "full"): refuse(r id "room $name has played too long for anyone to join it now")
     else: sit(r id h free joining event)
 
 defn sit(r id h free joining event):
@@ -534,6 +536,14 @@ defn sit(r id h free joining event):
       r =: send-to(r id welcome)
       =>: tell-others(r nil start)
     else: send-to(r id welcome)
+
+# A player asks for their seat back, but the log went over its limit and was
+# dropped (app.yaml log-mb), so they can't catch up: they leave, as when a
+# connection closes in such a room, and hear why.
+defn too-late(r id me name):
+  old =: get-in(r ["state" "seats" me "socket"])
+  r =: if(some?(old) shut(r old) r)
+  =>: refuse(leave(r me) id "room $name has played too long for you to come back to it")
 
 # A player takes their seat back: welcome, start, the log from `from` on;
 # the others hear `back` (unless they never heard it was away). A seat whose
@@ -655,8 +665,9 @@ defn frontier(r):
 
 #----------------------------------------------------------------- listing
 
-# The room as the lobby lists it (nil: private, or nobody in it).
-defn listing(r name):
+# The room as the lobby lists it (nil: private, or nobody in it). `log-gone`: its
+# log was dropped, so a game that plays takes nobody new.
+defn listing(r name log-gone):
   rmap =: st(r "room")
   seats =: st(r "seats")
   cond:
@@ -664,7 +675,7 @@ defn listing(r name):
     else:
       open =: rm(r "open")
       started =: rm(r "started")
-      full =: (some?(open) && (count(filter(taken? seats)) >= open)) || (started && nil?(open))
+      full =: (some?(open) && (count(filter(taken? seats)) >= open)) || (started && (nil?(open) || log-gone))
       l =: hash-map("room" name "game" rm(r "game") "players" rm(r "players") "seated" seated(r)
                     "delay" rm(r "delay") "locked" not(blank-str?(rm(r "password"))) "runtime" rm(r "runtime"))
       l =: if(blank-str?(rm(r "packs")) l assoc(l "packs" rm(r "packs")))
