@@ -1,0 +1,73 @@
+- name: a flag that wants a number
+  args: [--top, soon]
+  answers: []
+  exit: 2
+- name: an unknown argument
+  args: [--bogus]
+  answers: []
+  exit: 2
+- name: jscpd isn't there
+  args: []
+  answers:
+  - answer: null
+  - answer: null
+  - answer: {ok: false, status: 127, out: "", err: "npx: not found"}
+  - answer: false
+  exit: 1
+# a.rs and b.rs share a block, b.rs and c.ys the same one: one entry of three places. The block
+# d.js and e.js share saves more, so it comes first. jscpd gives whole paths, the report has them
+# from the folder the script runs in. t.rs has its own from line 2, in its tests.
+- name: pairs that share a place are one entry, what saves most comes first
+  args: [--top, 1, crates]
+  answers:
+  - ask: {file: {op: remove-tree, path: out/duplicate-code}}
+    answer: null
+  - answer: null
+  - answer: {ok: true, status: 0, out: "", err: ""}
+  - answer: true
+  - answer: |
+      {"duplicates": [
+        {"kind": "exact", "fragment": "}\n\nfn helper(x: u32) {\n", "firstFile": {"name": "/repo/a.rs", "start": 10, "end": 19}, "secondFile": {"name": "/repo/b.rs", "start": 30, "end": 39}},
+        {"kind": "similar", "fragment": "let same = 1;", "firstFile": {"name": "/repo/b.rs", "start": 31, "end": 39}, "secondFile": {"name": "/repo/c.ys", "start": 5, "end": 13}},
+        {"kind": "exact", "fragment": "import { spawn }", "firstFile": {"name": "/repo/d.js", "start": 1, "end": 30}, "secondFile": {"name": "/repo/e.js", "start": 1, "end": 30}},
+        {"kind": "exact", "fragment": "in a test", "firstFile": {"name": "/repo/a.rs", "start": 60, "end": 90}, "secondFile": {"name": "/repo/t.rs", "start": 70, "end": 100}}]}
+  - ask: {run: {argv: [pwd, -P], capture: true}}
+    answer: {ok: true, status: 0, out: "/repo\n", err: ""}
+  - answer: ["fn a() {}\n", "fn b() {}\n", "fn t() {}\n#[cfg(test)]\nmod tests {}\n"]
+  - ask:
+      file:
+        op: write
+        text: |
+          # Code that looks written twice
+
+          2 blocks of code are in more than one place. With one helper for each, about 49 lines would go. What saves most comes first.
+
+          ### 1. 2 places, saves 30 lines
+
+          `import { spawn }`
+
+          - `d.js:1-30`
+          - `e.js:1-30`
+
+          ### 2. 3 places, saves 19 lines, not all alike to the letter
+
+          `fn helper(x: u32) {`
+
+          - `a.rs:10-19`
+          - `b.rs:30-39`
+          - `c.ys:5-13`
+
+    answer: null
+  out: |
+    # Code that looks written twice
+
+    2 blocks of code are in more than one place. With one helper for each, about 49 lines would go. What saves most comes first.
+
+    ### 1. 2 places, saves 30 lines
+
+    `import { spawn }`
+
+    - `d.js:1-30`
+    - `e.js:1-30`
+
+    All 2 are in out/duplicate-code/report.md

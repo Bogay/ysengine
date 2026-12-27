@@ -149,8 +149,10 @@ display, a window under `xvfb-run` on a machine without one, or the browser thro
 ## Making a release (maintainers)
 
 Before a minor release (and after a big refactor merges), review code quality: duplicate
-helpers, stale comments, oversized files, inconsistent patterns. Fix what it finds in small
-pull requests, then prepare the release.
+helpers, stale comments, oversized files, inconsistent patterns. `just duplicate-code` lists the
+code that looks written twice, what saves most first; it only lists, so read each place and decide
+whether one helper is better. Fix what the review finds in small pull requests, then prepare the
+release.
 
 `cargo xtask release` (`just release`) prepares a release commit on the current branch. It
 never tags or pushes.

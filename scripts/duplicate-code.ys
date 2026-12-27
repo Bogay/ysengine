@@ -1,0 +1,143 @@
+#!/usr/bin/env -S gay script
+!ys-0
+
+# ---- duplicate-code: the places that look written twice ----
+#
+#   gay script scripts/duplicate-code.ys [--tests] [--min-lines N] [--top N] [PATH ..]
+#
+# jscpd (https://github.com/kucherenko/jscpd, fetched with npx, so node is needed) looks
+# through the repo's Rust, YS, JavaScript, Python and shell code for blocks with the same
+# tokens, and for Rust, JavaScript and Python functions of the same shape under other names.
+# It reports pairs. This script puts the pairs that share a place together, so a block that
+# is in five files is one entry with five places, and sorts the entries by the lines a shared
+# helper would save. All of them go to out/duplicate-code/report.md, the first --top (20) are
+# printed.
+#
+# It only lists: nothing runs it by itself, and what it finds never fails it. Whoever reads
+# the list decides what is worth one helper. Two short blocks that happen to look alike, or
+# that will change for different reasons, are better left as they are.
+#
+# Test files and what follows a Rust file's `#[cfg(test)]` are left out unless --tests is
+# given. `gay script --test scripts/duplicate-code.ys` runs the tests (duplicate-code.test.yaml).
+
+JSCPD =: 'jscpd@5.4.4'
+OUT =: 'out/duplicate-code'
+PREFIX =: 'duplicate-code: '
+FORMATS =: 'rust,javascript,clojure,python,bash'
+# jscpd has no YS: Clojure's tokens are near enough for blocks with the same text.
+EXTENSIONS =: 'clojure:ys;javascript:js,mjs'
+# Other people's code, and code a generator wrote.
+IGNORED =:: ['**/vendor/**', 'crates/tree-sitter-ys/src/**']
+TESTS =:: ['**/tests/**', '**/*tests*', '**/*test.*', '**/*.e2e.*', '**/testdata/**']
+USAGE =: "usage: gay script scripts/duplicate-code.ys [--tests] [--min-lines N] [--top N] [PATH ..]\n"
+DEFAULTS =::
+  min-lines: 5
+  top: 20
+  paths: []
+
+# The command line as a map, or a string saying what is wrong with it.
+defn parse-args(argv):
+  loop [args argv opts DEFAULTS]:
+    a =: first(args)
+    key =: get({'--min-lines' 'min-lines' '--top' 'top'} a)
+    n =: when(key parse-long(str(second(args))))
+    cond:
+      empty?(args): opts
+      (a == '--help') || (a == '-h'): USAGE
+      (a == '--tests'): recur(rest(args) assoc(opts 'tests' true))
+      key && not((n && pos?(n))): str(PREFIX a " takes a number\n" USAGE)
+      key: recur(drop(2 args) assoc(opts key n))
+      clojure::string/starts-with?(a '-'): str(PREFIX 'unknown argument ' a "\n" USAGE)
+      else: recur(rest(args) update(opts 'paths' conj a))
+
+defn command(o):
+  ignored =: if(o.tests IGNORED concat(IGNORED TESTS))
+  paths =: or(seq(o.paths) ['.'])
+  options =: vector('--format' FORMATS '--formats-exts' EXTENSIONS '--ignore' clojure::string/join(',' ignored) '--min-lines' str(o.min-lines) '--similarity' '--max-gap-lines' '2' '--absolute' '--reporters' 'json' '--output' OUT '--no-tips' '--silent')
+  =>: vec(concat(['npx' '--yes' JSCPD] options paths))
+
+# A pair's two places, each {"file" "from" "to"}, with the block's first line that says
+# something (not only a bracket) for a reader.
+# jscpd names a file from the PATH it was given, so it is asked for whole paths; `here` is the
+# folder the script runs in, and what lies under it is named from there.
+defn place(here f):
+  name =: if(clojure::string/starts-with?(f.name here) subs(f.name count(here)) f.name)
+  =>: hash-map('file' name 'from' f.start 'to' f.end)
+defn pair(here d):
+  text =: str(d.fragment)
+  first-line =: first(filter(\(re-find(/[a-z]{4}/ _)) clojure::string/split-lines(text)))
+  =>: hash-map('places' vector(place(here d.firstFile) place(here d.secondFile)) 'text' clojure::string/trim(str(first-line)) 'similar' (d.kind == 'similar'))
+
+defn size(p): (p.to - p.from) + 1
+
+# The lines two places have in common.
+defn shared(a b): if((a.file == b.file) max(0 ((min(a.to b.to) - max(a.from b.from)) + 1)) 0)
+# Do two places show the same block? They do when each covers most of the other.
+defn same-place?(a b): (shared(a b) * 3) >= (max(size(a) size(b)) * 2)
+
+# A place that lies partly over another of the entry's is no copy of its own: the longer stays.
+defn add-place(places p):
+  over =: filterv(\(pos?(shared(_ p))) places)
+  longer? =: some(\(size(_) >= size(p)) over)
+  =>: if(longer? places conj(filterv(\(not(pos?(shared(_ p)))) places) p))
+
+defn joined(a b):
+  places =: reduce(add-place a.places b.places)
+  =>: hash-map('places' places 'text' a.text 'similar' (a.similar || b.similar))
+
+# The pairs as entries: one takes in every pair that shares a place with it.
+defn entries(pairs):
+  reduce _ [] pairs:
+    fn(done p):
+      shares? =: \(some((fn [a] some(\(same-place?(a _)) p.places)) _.places))
+      near =: filterv(shares? done)
+      =>: if(empty?(near) conj(done p) conj(filterv(\(not(shares?(_))) done) reduce(joined near.0 conj(vec(rest(near)) p))))
+
+# The lines that go when one place stays, the longest.
+defn saves(e): reduce(+ 0 map(size e.places)) - apply(max map(size e.places))
+
+defn ranked(es): sort-by(\(vector((0 - saves(_)) _.places.0.file _.places.0.from)) es)
+
+# Is this place in a Rust file's tests? `starts` has the line of each file's first #[cfg(test)].
+defn in-tests?(starts p):
+  at =: get(starts p.file)
+  =>: boolean((at && (p.from >= at)))
+
+defn test-start(text):
+  before =: count(take-while(\(not(clojure::string/starts-with?(_ '#[cfg(test)]'))) clojure::string/split-lines(text)))
+  =>: when((before < count(clojure::string/split-lines(text))) inc(before))
+
+defn entry-text(i e):
+  how =: if(e.similar ', not all alike to the letter' '')
+  head =: str('### ' inc(i) '. ' count(e.places) ' places, saves ' saves(e) ' lines' how)
+  =>: concat([head '' str('`' clojure::string/replace(e.text '`' "'") '`') ''] map(\(str('- `' _.file ':' _.from '-' _.to '`')) sort-by(\(vector(_.file _.from)) e.places)) [''])
+
+defn report(es top):
+  total =: reduce(+ 0 map(saves es))
+  about =: str(count(es) ' blocks of code are in more than one place. With one helper for each, about ' total ' lines would go. What saves most comes first.')
+  =>: concat(['# Code that looks written twice' '' about ''] mapcat(entry-text range() take(top es)))
+
+defn main(*argv):
+  o =: parse-args(argv)
+  asks:
+    when string?(o):
+      exit: if(clojure::string/starts-with?(o 'usage') 0 2) o
+    ask: remove-tree(OUT)
+    ask: make-dir(OUT)
+    r =: ask(run(command(o) {"capture" true "check" false}))
+    file =: str(OUT '/jscpd-report.json')
+    there =: ask(file-exists?(file))
+    when-not (r.ok && there):
+      exit: 1 str(PREFIX "jscpd did not make its report\n" r.out r.err)
+    text =: ask(read-file(file))
+    cwd =: ask(run(['pwd' '-P'] {"capture" true}))
+    here =: str(clojure::string/trim(cwd.out) '/')
+    pairs =: mapv(partial(pair here) get(json/load(text) 'duplicates'))
+    rust =: distinct(filter(\(clojure::string/ends-with?(_ '.rs')) map(\(_.file) mapcat(\(_.places) pairs))))
+    texts =: when-not(o.tests ask-all(mapv(read-file rust)))
+    starts =: zipmap(rust map(test-start texts))
+    kept =: remove(\(some((fn [p] in-tests?(starts p)) _.places)) pairs)
+    es =: ranked(filter(\(next(_.places)) entries(kept)))
+    ask: write-file(str(OUT '/report.md') str(clojure::string/trimr(clojure::string/join("\n" report(es count(es)))) "\n"))
+    say: clojure::string/join("\n" report(es o.top))
+    say: str('All ' count(es) ' are in ' OUT '/report.md')

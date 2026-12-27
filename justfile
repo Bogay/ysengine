@@ -123,6 +123,10 @@ soak-server *args:
 fuzz *args:
     cargo xtask fuzz {{args}}
 
+# List code that looks written twice, needs node (scripts/duplicate-code.ys): just duplicate-code [--tests] [--min-lines N] [--top N] [PATH ..]
+duplicate-code *args: (build)
+    target/release/gay script scripts/duplicate-code.ys {{args}}
+
 # Mutation testing report (cargo-mutants) of gay-ys and gay-physics: just mutants [--since WHEN] [--weekly] [--engine N]
 mutants *args:
     cargo xtask mutants {{args}}
