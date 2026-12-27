@@ -91,3 +91,31 @@ fn ordered_json_maps_keep_their_order() {
     // Anything else with that key is a plain map.
     assert!(matches!(&from_json(&serde_json::json!({ ORDERED: [1] })), Value::Map(m) if m.len() == 1));
 }
+
+/// Maps of flags that differ only in which flag is set hash apart (they
+/// used to add up to the same number about half the time), and so do sets
+/// of small numbers with the same sum.
+#[test]
+fn flags_set_differently_hash_apart() {
+    use gay_ys::value::Value;
+    use std::hash::{Hash, Hasher};
+    let hash = |v: &Value| {
+        let mut h = gay_ys::value::FxHasher::default();
+        v.hash(&mut h);
+        h.finish()
+    };
+    let names = ["a", "b", "c", "d", "door", "key", "lamp", "bridge"];
+    let flags = |one: &str, other: &str| Value::map(Map::from_distinct(vec![(Value::str(one), Value::Int(1)), (Value::str(other), Value::Int(0))]));
+    for (i, a) in names.iter().enumerate() {
+        for b in &names[i + 1..] {
+            assert_ne!(hash(&flags(a, b)), hash(&flags(b, a)), "{a} or {b} set");
+        }
+    }
+    // A flag moved after the hash was cached takes the O(1) way.
+    let mut m = Map::from_distinct(vec![(Value::str("door"), Value::Int(1)), (Value::str("key"), Value::Int(0))]);
+    let before = m.structural_hash();
+    m.insert(Value::str("door"), Value::Int(0));
+    m.insert(Value::str("key"), Value::Int(1));
+    assert_ne!(m.structural_hash(), before);
+    assert_eq!(m.structural_hash(), Map::from_distinct(vec![(Value::str("door"), Value::Int(0)), (Value::str("key"), Value::Int(1))]).structural_hash());
+}

@@ -402,11 +402,28 @@ impl PartialEq for Value {
 }
 impl Eq for Value {}
 
+/// A map entry's share of its map's hash, which is the sum of them (so the
+/// order of the entries doesn't matter and one changed entry costs O(1)).
+/// The sum needs every share well mixed: FxHasher's last step is a
+/// multiplication, so for two entries with small whole numbers the plain
+/// hashes of `{a 1, b 0}` and `{a 0, b 1}` added up to the same number, as did
+/// most states that are flags, and the desync check and every map or set
+/// keyed by such maps took them for each other.
 pub(crate) fn entry_hash(k: &Value, v: &Value) -> u64 {
     let mut hh = FxHasher::default();
     k.hash(&mut hh);
     v.hash(&mut hh);
-    hh.finish()
+    mix(hh.finish())
+}
+
+/// The 64-bit finalizer of MurmurHash3: each bit of the input changes about
+/// half the bits of the output, which a hash that is added to others needs.
+pub fn mix(mut x: u64) -> u64 {
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xff51_afd7_ed55_8ccd);
+    x ^= x >> 33;
+    x = x.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+    x ^ (x >> 33)
 }
 
 impl Hash for Value {
@@ -456,7 +473,7 @@ impl Hash for Value {
                 for k in s.iter() {
                     let mut hh = FxHasher::default();
                     k.hash(&mut hh);
-                    acc = acc.wrapping_add(hh.finish());
+                    acc = acc.wrapping_add(mix(hh.finish()));
                 }
                 h.write_u8(10);
                 h.write_u64(acc)

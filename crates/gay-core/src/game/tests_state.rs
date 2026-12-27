@@ -22,8 +22,12 @@ fn state_hashes_for_the_desync_check() {
     assert_eq!(a, b, "key order does not matter");
     assert_ne!(a, c, "the last bit of a float does");
     assert_ne!(a, d, "and so does 2 vs 2.0");
+    // Which flag is set matters: the entries' hashes are added up, and these two used to add up alike.
+    let door = hash(json!({"door": 1, "key": 0, "n": 5}), 360);
+    let key = hash(json!({"door": 0, "key": 1, "n": 5}), 420);
+    assert_ne!(door, key, "the door open or the key taken");
     // The same on the desktop and in the browser.
-    assert_eq!(a, 626086485);
+    assert_eq!(a, 2851622638);
     assert_eq!(game.hashed_state(120)["v"], json!([1, 2]));
     game.state_hash(300, Some(60)).unwrap();
     assert!(game.hashed_state(60).is_null());

@@ -30,7 +30,7 @@ check('floats round-trip', JSON.parse(ys.call('plus', '[179.85015368852459, 0]')
 // The desync check's hash (driver.ys engine-hash): the same number as
 // crates/gay-core/src/game/ state_hashes_for_the_desync_check pins for the desktop.
 const state = JSON.stringify(JSON.stringify({ seed: 1, n: 2, x: 0.1, v: [1, 2] }));
-check('desync hash', ev(`=>: hash(ys::v0::json/load(${state}))\n`), { ok: 626086485 });
+check('desync hash', ev(`=>: hash(ys::v0::json/load(${state}))\n`), { ok: 2851622638 });
 check('errors', 'err' in ev('=>: nope()\n'), true);
 check('instances are separate', 'err' in JSON.parse(new m.YsInstance().call('plus', '[1, 2]')), true);
 // Regex script classes, with their libys meaning (crates/gay-ys-host/tests/server_gaps.rs).
