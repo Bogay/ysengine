@@ -90,6 +90,101 @@ pub fn parse(body: &Value, jobs: &[(String, JobConfig)]) -> Result<Ask, String> 
     Err(wants())
 }
 
+/// A checked ask as one statement for the database, and what its answer
+/// becomes. `running`: the job whose function asks, for `job-progress`;
+/// `id`: a new random one.
+pub fn plan(ask: Ask, jobs: &[(String, JobConfig)], running: Option<&Taken>, id: &mut dyn FnMut() -> Result<String, String>, now: u64) -> Result<(Value, Then), String> {
+    Ok(match ask {
+        Ask::Add { name, args, key, in_ms } => {
+            let id = id()?;
+            (add(&name, &args, key.as_deref(), in_ms, &id, now), Then::Added { id, in_ms })
+        }
+        Ask::Get(id) => (get(&id), Then::Got(id)),
+        Ask::Cancel(id) => (cancel(&id, jobs, now), Then::Cancelled),
+        Ask::Progress { progress: p, note } => {
+            let job = running.ok_or("job-progress is for a job's own function")?;
+            (progress(job, p, note.as_deref(), now), Then::Progressed)
+        }
+    })
+}
+
+/// What a [`plan`]ned statement's answer (a `sql` ask's) becomes.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Then {
+    /// `job(..)`, with the id it would give the job, due in so many ms.
+    Added { id: String, in_ms: u64 },
+    Got(String),
+    Cancelled,
+    Progressed,
+}
+
+impl Then {
+    pub fn answer(&self, sql: &Value) -> Value {
+        if sql.get("ok") != Some(&Value::Bool(true)) {
+            return failed(sql.get("error").and_then(Value::as_str).unwrap_or("no answer"));
+        }
+        let row = sql.get("rows").and_then(|r| r.get(0));
+        match self {
+            Then::Added { id, .. } => match row.and_then(|r| r.get("id")).and_then(Value::as_str) {
+                Some(got) => json!({"ok": true, "id": got, "new": got == id}),
+                None => failed("the job wasn't stored"),
+            },
+            Then::Got(id) => match row.and_then(Value::as_object) {
+                None => json!({"ok": false, "missing": true, "error": format!("no job {id:?}")}),
+                Some(r) => {
+                    let mut r = r.clone();
+                    if let Some(t) = r.get("result").and_then(Value::as_str) {
+                        let result = data(t);
+                        r.insert("result".into(), result);
+                    }
+                    r.insert("ok".into(), json!(true));
+                    Value::Object(r)
+                }
+            },
+            Then::Cancelled => json!({"ok": true, "cancelled": row.is_some()}),
+            Then::Progressed if sql.get("changes").and_then(Value::as_u64) == Some(0) => failed("the job was cancelled, or is another run's now"),
+            Then::Progressed => json!({"ok": true}),
+        }
+    }
+}
+
+/// Statements, and beside each what its result becomes, if it is a job's.
+pub type Batch = (Vec<Value>, Vec<Option<Then>>);
+
+/// A `sql-batch`'s statements with each `job(..)` among them turned into its
+/// own, and beside each what its result becomes, if it was one. The error
+/// has the place of the statement it is about.
+pub fn batch(list: &[Value], jobs: &[(String, JobConfig)], id: &mut dyn FnMut() -> Result<String, String>, now: u64) -> Result<Batch, (usize, String)> {
+    let mut one = |s: &Value| match s.get("job") {
+        None => Ok((s.clone(), None)),
+        Some(body) => match parse(body, jobs)? {
+            ask @ Ask::Add { .. } => plan(ask, jobs, None, id, now).map(|(st, then)| (st, Some(then))),
+            _ => Err("in a sql-batch or a job-done, a job ask is job(..)".to_string()),
+        },
+    };
+    let done: Result<Vec<_>, _> = list.iter().enumerate().map(|(i, s)| one(s).map_err(|e| (i, e))).collect();
+    Ok(done?.into_iter().unzip())
+}
+
+/// The answer to a [`batch`], with what each `job(..)` in it answers.
+pub fn batch_answer(mut a: Value, then: &[Option<Then>]) -> Value {
+    for (r, t) in a.get_mut("results").and_then(Value::as_array_mut).into_iter().flatten().zip(then) {
+        if let Some(t) = t {
+            *r = t.answer(r);
+        }
+    }
+    a
+}
+
+fn failed(msg: &str) -> Value {
+    json!({"ok": false, "error": msg})
+}
+
+/// JSON text from the table.
+fn data(t: &str) -> Value {
+    crate::load::load::<crate::load::Json>(t.as_bytes()).map(|j| j.0).unwrap_or(Value::Null)
+}
+
 /// Is there a `job` ask in this effect, or in this `sql-batch`?
 pub fn adds(effect: &Value) -> bool {
     effect.get("job").is_some() || effect.get("sql-batch").and_then(Value::as_array).is_some_and(|l| l.iter().any(|s| s.get("job").is_some()))
@@ -231,7 +326,6 @@ impl Taken {
 
     /// The event its function gets, without `env` and `secrets`.
     pub fn event(&self, now: u64) -> Value {
-        let data = |t: &str| crate::load::load::<crate::load::Json>(t.as_bytes()).map(|j| j.0).unwrap_or(Value::Null);
         let mut e = json!({"id": self.id, "name": self.name, "args": data(&self.args), "now": now, "try": if self.finishing { self.done_tries } else { self.tries } + 1});
         if self.finishing {
             e["outcome"] = json!(self.outcome);
@@ -334,6 +428,61 @@ pub struct Next {
     /// The transaction. When its first statement fails, the job was no
     /// longer this run's, and nothing changed.
     pub statements: Vec<Value>,
+    /// How many of them are the app's own (after the first).
+    pub own: usize,
+    /// In how many ms each job that the app's own add is due.
+    pub added: Vec<u64>,
+}
+
+/// What became of a [`Next`]'s transaction.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Wrote {
+    Yes,
+    /// The job was no longer this run's.
+    Lost,
+    /// One of the app's own statements failed, and so nothing went in:
+    /// settle the job with this verdict instead.
+    Again(Verdict),
+    /// The database can't be written: the job's lease runs out, and it is tried again.
+    No(String),
+}
+
+/// Read the `sql-batch` answer `a` to a transaction with `own` statements of
+/// the app's. Not every database says which statement failed (`"at"`): D1
+/// never does, and SQLite not when the end of the transaction fails, as with
+/// a foreign key that is checked there.
+pub fn wrote(a: &Value, own: usize) -> Wrote {
+    if a.get("ok") == Some(&Value::Bool(true)) {
+        return Wrote::Yes;
+    }
+    let why = a.get("error").and_then(Value::as_str).unwrap_or("no answer");
+    match a.get("at").and_then(Value::as_u64) {
+        None | Some(0) if why.contains("_jobs_guard") => Wrote::Lost,
+        Some(i) if i > 0 && i <= own as u64 => Wrote::Again(Verdict::Broke(format!("job-done's statement {i}: {why}"))),
+        None if own > 0 => Wrote::Again(Verdict::Broke(format!("job-done's statements: {why}"))),
+        _ => Wrote::No(why.to_string()),
+    }
+}
+
+/// [`settle`] for the job as app.yaml has it, with each `job(..)` among
+/// `job-done`'s statements made its own.
+pub fn end(job: &Taken, mut verdict: Verdict, jobs: &[(String, JobConfig)], id: &mut dyn FnMut() -> Result<String, String>, now: u64, chance: f64) -> Next {
+    // A job no longer in app.yaml can't get here, except on a reload that
+    // took it out while it ran.
+    let gone = JobConfig::default();
+    let mut added = Vec::new();
+    if let Verdict::Done { sql, .. } = &mut verdict {
+        // D1 would run a second statement; SQLite refuses it.
+        let many = crate::sql::more_than_one(&json!({"sql-batch": sql})).map(|a| (a["at"].as_u64().unwrap_or(0) as usize, a["error"].as_str().unwrap_or("").to_string()));
+        match many.map_or_else(|| batch(sql, jobs, id, now), Err) {
+            Ok((list, then)) => {
+                *sql = list;
+                added = then.iter().flatten().filter_map(|t| if let Then::Added { in_ms, .. } = t { Some(*in_ms) } else { None }).collect();
+            }
+            Err((i, e)) => verdict = Verdict::Broke(format!("job-done's statement {}: {e}", i + 1)),
+        }
+    }
+    Next { added, ..settle(job, verdict, config(jobs, &job.name).unwrap_or(&gone), now, chance) }
 }
 
 /// What `verdict` on `job` writes. `chance`: 0 to 1, random ([`wait_ms`]).
@@ -416,12 +565,13 @@ pub fn settle(job: &Taken, verdict: Verdict, config: &JobConfig, now: u64, chanc
             }
         }
     };
+    let own = statements.len() - 1;
     // Statements of the app's go before the row's: a failing one stops both.
     statements.push(statement(
         "UPDATE _jobs SET state = ?2, tries = ?3, done_tries = ?4, outcome = ?5, result = ?6, error = ?7, run_at = ?8, lease_until = NULL, updated = ?9 WHERE id = ?1",
         json!([job.id, state, tries, done_tries, outcome, result, error, run_at, now]),
     ));
-    Next { state, run_at, error, statements }
+    Next { state, run_at, error, statements, own, added: Vec::new() }
 }
 
 #[cfg(test)]
@@ -461,6 +611,22 @@ mod tests {
         assert_eq!(ends(job(true, Some("ok"), 0, 0), no(Verdict::Retry), true), ("waiting", 1100));
         assert_eq!(ends(job(true, Some("ok"), 2, 0), no(Verdict::Retry), true), ("finishing", 1000));
         assert_eq!(ends(job(true, Some("ok"), 0, 0), no(Verdict::Fail), true), ("failed", 1000));
+    }
+
+    #[test]
+    fn what_a_transaction_came_to() {
+        let no = |at: Value, e: &str, own| wrote(&json!({"ok": false, "error": e, "at": at}), own);
+        assert_eq!(wrote(&json!({"ok": true, "results": []}), 1), Wrote::Yes);
+        // SQLite says where; D1 doesn't.
+        for at in [json!(0), json!(null)] {
+            assert_eq!(no(at, "NOT NULL constraint failed: _jobs_guard.held", 1), Wrote::Lost);
+        }
+        assert_eq!(no(json!(2), "no", 2), Wrote::Again(Verdict::Broke("job-done's statement 2: no".into())));
+        assert_eq!(no(json!(null), "no", 2), Wrote::Again(Verdict::Broke("job-done's statements: no".into())));
+        // Only the job's own row was to be written.
+        for at in [json!(null), json!(1)] {
+            assert_eq!(no(at, "no", 0), Wrote::No("no".into()));
+        }
     }
 
     #[test]

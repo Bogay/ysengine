@@ -11,7 +11,7 @@
 use crate::config::{AppConfig, JobConfig};
 use crate::metrics::Metrics;
 use crate::storage::{Slot, Store};
-use gay_server_core::jobs::{self, Ask, Taken, Verdict};
+use gay_server_core::jobs::{self, Taken, Verdict, Wrote};
 use serde_json::{json, Value};
 use std::future::Future;
 use std::sync::Arc;
@@ -58,104 +58,31 @@ fn changes(store: &Store, statement: Value) -> Result<u64, String> {
     a["changes"].as_u64().ok_or_else(|| a["error"].as_str().unwrap_or("no answer").to_string())
 }
 
-/// An `Add`'s statement, and the id it would give the job.
-fn add(ask: Ask, now: u64) -> Result<(Value, String), String> {
-    let Ask::Add { name, args, key, in_ms } = ask else { return Err("in a sql-batch or a job-done, a job ask is job(..)".into()) };
-    let id = random_id()?;
-    Ok((jobs::add(&name, &args, key.as_deref(), in_ms, &id, now), id))
-}
-
-/// What `job(..)` answers, from its statement's row.
-fn added(row: Option<&Value>, id: &str) -> Value {
-    match row.and_then(|r| r["id"].as_str()) {
-        Some(got) => json!({"ok": true, "id": got, "new": got == id}),
-        None => failed("the job wasn't stored"),
-    }
-}
-
 /// The `job` ask. `running`: the job whose function asks, for `job-progress`.
 pub fn perform(body: &Value, store: &Store, config: &[(String, JobConfig)], running: Option<&Taken>, now: u64) -> Value {
-    let work = || -> Result<Value, String> {
-        Ok(match jobs::parse(body, config)? {
-            ask @ Ask::Add { .. } => {
-                let (st, id) = add(ask, now)?;
-                added(rows(store, st)?.first(), &id)
-            }
-            Ask::Get(id) => match rows(store, jobs::get(&id))?.pop() {
-                None => json!({"ok": false, "missing": true, "error": format!("no job {id:?}")}),
-                Some(mut r) => {
-                    if let Some(t) = r["result"].as_str() {
-                        r["result"] = crate::load::load::<crate::load::Json>(t.as_bytes()).map(|j| j.0).unwrap_or(Value::Null);
-                    }
-                    r["ok"] = json!(true);
-                    r
-                }
-            },
-            Ask::Cancel(id) => json!({"ok": true, "cancelled": !rows(store, jobs::cancel(&id, config, now))?.is_empty()}),
-            Ask::Progress { progress, note } => {
-                let job = running.ok_or("job-progress is for a job's own function")?;
-                match changes(store, jobs::progress(job, progress, note.as_deref(), now))? {
-                    0 => return Err("the job was cancelled, or is another run's now".into()),
-                    _ => json!({"ok": true}),
-                }
-            }
-        })
-    };
-    work().unwrap_or_else(failed)
-}
-
-/// Statements, and beside each the id it would give a job, if it adds one.
-type Statements = (Vec<Value>, Vec<Option<String>>);
-
-/// A `sql-batch`'s statements with each `job(..)` among them turned into its
-/// own, and the ids those would give their jobs.
-fn statements(list: &[Value], config: &[(String, JobConfig)], now: u64) -> Result<Statements, (usize, String)> {
-    let one = |s: &Value| match s.get("job") {
-        None => Ok((s.clone(), None)),
-        Some(body) => jobs::parse(body, config).and_then(|a| add(a, now)).map(|(st, id)| (st, Some(id))),
-    };
-    let done: Result<Vec<_>, _> = list.iter().enumerate().map(|(i, s)| one(s).map_err(|e| (i, e))).collect();
-    Ok(done?.into_iter().unzip())
+    match jobs::parse(body, config).and_then(|ask| jobs::plan(ask, config, running, &mut random_id, now)) {
+        Ok((st, then)) => then.answer(&store.perform(&json!({"sql": st}), now).unwrap_or_default()),
+        Err(e) => failed(e),
+    }
 }
 
 /// A `sql-batch` that puts jobs in the table too.
 pub fn batch(body: &Value, store: &Store, config: &[(String, JobConfig)], now: u64) -> Value {
-    let (list, ids) = match statements(body.as_array().map(Vec::as_slice).unwrap_or_default(), config, now) {
-        Ok(x) => x,
-        Err((at, e)) => return json!({"ok": false, "error": e, "at": at}),
-    };
-    let mut a = store.perform(&json!({"sql-batch": list}), now).unwrap_or_default();
-    for (r, id) in a["results"].as_array_mut().into_iter().flatten().zip(&ids) {
-        if let Some(id) = id {
-            *r = added(r["rows"].get(0), id);
-        }
+    match jobs::batch(body.as_array().map(Vec::as_slice).unwrap_or_default(), config, &mut random_id, now) {
+        Ok((list, then)) => jobs::batch_answer(store.perform(&json!({"sql-batch": list}), now).unwrap_or_default(), &then),
+        Err((at, e)) => json!({"ok": false, "error": e, "at": at}),
     }
-    a
 }
 
 /// Write how a run ended. None: the job was no longer that run's.
-fn settle(store: &Store, config: &AppConfig, job: &Taken, mut verdict: Verdict, now: u64) -> Result<Option<jobs::Next>, String> {
-    // A job no longer in app.yaml can't get here, except on a reload that
-    // took it out while it ran.
-    let gone = JobConfig::default();
-    let c = jobs::config(&config.jobs, &job.name).unwrap_or(&gone);
-    if let Verdict::Done { sql, .. } = &mut verdict {
-        match statements(sql, &config.jobs, now) {
-            Ok((list, _)) => *sql = list,
-            Err((i, e)) => verdict = Verdict::Broke(format!("job-done's statement {}: {e}", i + 1)),
-        }
-    }
-    let next = jobs::settle(job, verdict, c, now, chance());
-    let a = store.perform(&json!({"sql-batch": next.statements}), now).unwrap_or_default();
-    match (a["ok"].as_bool(), a["at"].as_u64()) {
-        (Some(true), _) => Ok(Some(next)),
-        (_, Some(0)) if a["error"].as_str().is_some_and(|e| e.contains("_jobs_guard")) => Ok(None),
-        // One of the app's own statements, and so nothing went in: a failed try.
-        (_, Some(i)) if i as usize + 1 < next.statements.len() => {
-            let why = format!("job-done's statement {i}: {}", a["error"].as_str().unwrap_or("failed"));
-            settle(store, config, job, Verdict::Broke(why), now)
-        }
-        _ => Err(a["error"].as_str().unwrap_or("no answer").to_string()),
+fn settle(store: &Store, config: &AppConfig, job: &Taken, verdict: Verdict, now: u64) -> Result<Option<jobs::Next>, String> {
+    let next = jobs::end(job, verdict, &config.jobs, &mut random_id, now, chance());
+    match jobs::wrote(&store.perform(&json!({"sql-batch": next.statements}), now).unwrap_or_default(), next.own) {
+        Wrote::Yes => Ok(Some(next)),
+        Wrote::Lost => Ok(None),
+        // (That verdict brings no statements of the app's, so once is enough.)
+        Wrote::Again(verdict) => settle(store, config, job, verdict, now),
+        Wrote::No(e) => Err(e),
     }
 }
 
