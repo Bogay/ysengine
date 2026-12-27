@@ -6,7 +6,9 @@
 # changed is in the summary, and the pictures side by side in the `pictures` artifact: findings
 # to look at, not failures.
 # The run before's engine (the built gay and the browser packages) and the examples' commit
-# come from the Actions cache; without one, or by hand with `compare` off, nothing is compared.
+# come from the `pictures-engine` artifact of the last nightly run on main that has one (not
+# from the Actions cache, which had dropped it by the next night: main's cargo caches share its
+# 10 GB). Without one, or by hand with `compare` off, nothing is compared, and the summary says so.
 name: Pictures
 
 on:
@@ -30,6 +32,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
+  actions: read  # the run before's artifact
   contents: read
 
 env:
@@ -75,12 +78,19 @@ jobs:
 
       - name: The run before's engine
         if: ${{ github.event_name == 'schedule' || inputs.compare }}
-        uses: actions/cache/restore@v6
-        with:
-          path: out/kept
-          # Never the key itself: the newest one that starts like it.
-          key: pictures-engine-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: pictures-engine-
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # Scheduled runs are main's only, so no pull request's file is ever run here.
+        run: |
+          runs="repos/$GITHUB_REPOSITORY/actions/workflows/pictures.yml/runs"
+          for id in $(gh api "$runs?event=schedule&branch=main&status=completed&per_page=7" --jq '.workflow_runs[].id'); do
+            if gh run download "$id" --repo "$GITHUB_REPOSITORY" --name pictures-engine --dir out/kept; then
+              chmod +x out/kept/target/release/gay  # an artifact keeps no modes
+              echo "From run $id."
+              exit 0
+            fi
+          done
+          echo "::warning::No run before has its engine, so nothing is compared."
 
       - name: The games, today's and the run before's
         env:
@@ -143,7 +153,9 @@ jobs:
 
       - name: Save it
         if: ${{ !cancelled() && github.event_name == 'schedule' }}
-        uses: actions/cache/save@v6
+        uses: actions/upload-artifact@v7
         with:
+          name: pictures-engine
           path: out/kept
-          key: pictures-engine-${{ github.run_id }}-${{ github.run_attempt }}
+          overwrite: true
+          retention-days: 7
