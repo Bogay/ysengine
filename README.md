@@ -37,7 +37,7 @@ cargo run --release -- run examples/games/delve
 cargo run --release -- run examples/games/pong
 ```
 
-You need a recent stable Rust (1.88 or later). On Linux you also need the usual desktop
+You need a recent stable Rust (1.98 or later). On Linux you also need the usual desktop
 libraries (X11 or Wayland, `libxkbcommon-x11`), a Vulkan or GL driver, and two development
 packages: the ALSA headers for audio and libudev for gamepads. On Debian or Ubuntu:
 

@@ -157,3 +157,17 @@ fn lint_and_tests_know_the_plugin() {
     let o = gay_server::testrun::run(&dir, None, false).unwrap();
     assert!(o.failed.len() == 1, "{:?}", o.failed);
 }
+
+/// ysc stops a recursion that goes too deep; a module called just before that
+/// still has room for a recursion of its own.
+#[test]
+fn a_module_called_from_deep_in_ys_has_a_stack() {
+    let dir = app("stack", "mapv(why range(0 4000 100))", "limits: {cpu-ms: 60000}\n", MOD);
+    let main = std::fs::read_to_string(dir.join("main.ys")).unwrap();
+    let why = "!ys-0\ndefn down(n): if((n == 0) m-deep(1) (1 + down((n - 1))))\ndefn why(n): try(down(n) catch(Throwable e str(e)))\n";
+    std::fs::write(dir.join("main.ys"), main.replacen("!ys-0\n", why, 1)).unwrap();
+    let s = serve(&dir, true);
+    let said = get(&s, "/");
+    assert!(said.contains("call stack exhausted") && said.contains("nested too deeply"), "{said}");
+    assert_eq!(get(&s, "/ok"), "ok");
+}
