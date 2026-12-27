@@ -12,7 +12,7 @@
 //! audio can play at all ([`Mixer::set_running`]: a browser allows audio
 //! only after a key or mouse press).
 
-pub use crate::audio_buses::{BusDef, Buses, Effects, EffectsChange, MUSIC, SOUND};
+pub use crate::audio_buses::{BusDef, BusSteer, Buses, Effects, EffectsChange, MUSIC, SOUND, Sends};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
@@ -459,9 +459,9 @@ pub enum Cmd {
     /// (a bus no longer listed stays for what plays on it).
     Buses(Vec<BusDef>),
     /// Steer a bus: ramp what it names (the game's volume, the player's
-    /// level, effects) over `fade`, leaving the rest; an effect taken out
+    /// level, effects, sends) over `fade`, leaving the rest; an effect taken out
     /// heads for where it does nothing, then stops. `at` as for Play.
-    Bus { name: String, volume: Option<f32>, level: Option<f32>, effects: EffectsChange, fade: f32, at: Option<f32> },
+    Bus { name: String, volume: Option<f32>, level: Option<f32>, effects: EffectsChange, sends: Sends, fade: f32, at: Option<f32> },
     /// A note about a bad effect, given once.
     Note(String),
 }
@@ -491,8 +491,8 @@ impl Cmd {
                 "op": "make", "name": m.name, "rate": m.rate, "channels": m.channels, "samples": m.samples,
             }),
             Cmd::Buses(list) => json!({"op": "buses", "buses": list.iter().map(BusDef::json).collect::<Vec<_>>()}),
-            Cmd::Bus { name, volume, level, effects, fade, at } => {
-                json!({"op": "bus", "name": name, "volume": volume, "level": level, "effects": effects.json(), "fade": fade, "at": at})
+            Cmd::Bus { name, volume, level, effects, sends, fade, at } => {
+                json!({"op": "bus", "name": name, "volume": volume, "level": level, "effects": effects.json(), "sends": sends, "fade": fade, "at": at})
             }
             Cmd::Note(text) => json!({"op": "note", "text": text}),
         }
@@ -846,7 +846,7 @@ impl Mixer {
         out
     }
 
-    /// A `bus` effect: change a bus's volume and effects live. The second
+    /// A `bus` effect: change a bus's volume, effects and sends live. The second
     /// value says what changed, for a log (`world lowpass=600`).
     pub fn bus(&mut self, e: &Value) -> (Vec<Cmd>, Option<String>) {
         let mut out = Vec::new();

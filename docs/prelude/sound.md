@@ -174,7 +174,7 @@ always three: `master`, and `music` and `sound` under it; the music plays on `mu
 every sound on `sound`. A game adds its own in `config()`:
 
 ```yaml
-defn config():
+defn config()::
   buses:
     voice: {parent: sound}                     # lines of dialogue
     world: {parent: sound, effects: {lowpass: 20000}}
@@ -204,13 +204,15 @@ defn config():
   plays on the bus `by` names (or on one under it), and comes back over `release` once nothing
   does. `duck: voice` is `{by: voice, to: 0.35, attack: 0.1, release: 0.6}`. A bus can't
   duck by a bus it plays through, or by one that plays through it.
+- `sends`: other buses it also plays into, each at an amount from 0 to 4: see
+  [Sharing a reverb](#sharing-a-reverb).
 
 A `sound` or `music` effect picks its bus with `"bus"`: `play-sound("line-07" "bus" "voice")`,
 `{"music" "theme" "bus" "score"}`. A voice sent again with another bus starts again there. A
 bus that isn't there is noted once and the sound plays on its default.
 
 `set-bus` (the `bus` effect) changes a bus while the game runs, ramping over `"fade"`
-seconds: its `"volume"`, and its effects by name, `nil` taking one out:
+seconds: its `"volume"`, its `"sends"`, and its effects by name, `nil` taking one out:
 
 ```yaml
 # Under water: muffle the world in half a second, and clear it again on the way out.
@@ -236,6 +238,29 @@ fades to a new, empty room over `"fade"`, where the desktop's room changes size 
 ringing. Muted runs, `shot` and `replay`
 print `[bus] world lowpass=500 fade=0.5` for a change and `[sound] line-07 bus=voice` for a
 sound on a bus other than its default.
+
+### Sharing a reverb
+
+A bus with `sends` plays into its parent as always, and also into each bus it names, at that
+send's amount. Many buses then share one reverb or echo, each with its own part in it, where an
+effect on every bus would run as many reverbs:
+
+```yaml
+defn config()::
+  buses:
+    room: {parent: sound, effects: {reverb: {room: 0.7, mix: 1}}}   # only the reverb: the dry sound is on the tracks
+    drums: {parent: sound, sends: {room: 0.1}}
+    keys: {parent: sound, sends: {room: 0.4}}
+```
+
+- A send is taken at the end of the bus, after its effects, volume, level and ducking, so a bus
+  turned down takes its part in the reverb down with it.
+- `set-bus("keys" "sends" {"room" 0.6} "fade" 0.1)` ramps the sends it names and leaves the others;
+  0 or `nil` turns one off. A send that config didn't have starts from 0.
+- A bus can't send to itself, or to one that plays into it through parents and other sends: the
+  sound would go round in a loop. Such a send is noted and left out. A send turned off with
+  `set-bus` still counts here until config is read again, since it may be fading.
+- What plays on a bus doesn't count as playing on the ones it sends to, for `duck`.
 
 ## Where the music is
 

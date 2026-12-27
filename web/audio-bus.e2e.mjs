@@ -2,7 +2,7 @@
 // browser's Web Audio, rendered offline (an OfflineAudioContext, so no sound
 // card is needed): a lowpass on a bus muffles a high tone, a delay echoes,
 // a compressor turns a loud tone down as the desktop's does, a reverb plays
-// its impulse, a level reaches a bus, and music ducks while something plays on the bus
+// its impulse, a send reaches the bus it names, a level reaches a bus, and music ducks while something plays on the bus
 // that ducks it. web/audio-bus.test.mjs checks the same code on a fake Web
 // Audio; this one checks the real nodes do what it asks of them.
 //
@@ -141,7 +141,20 @@ try {
     const g = (await c4.startRendering()).getChannelData(0);
     let q4 = 0;
     for (let i = 0.6 * rate; i < rate; i++) q4 += g[i] * g[i];
+    // Sends: a click dry on its bus, and part of it, after the bus's volume,
+    // into another that delays it.
+    const c5 = new OfflineAudioContext(1, rate, rate);
+    const b5 = new window.Buses(() => c5, echo);
+    b5.define([{ name: 'cave', parent: 'master', volume: 1, level: 1, duck: null, sends: {},
+                 effects: { ...none, delay: { time: 0.25, feedback: 0, mix: 1 } } },
+               { name: 'tr', parent: 'master', volume: 0.5, level: 1, duck: null, sends: { cave: 0.4 }, effects: none }]);
+    const cs5 = c5.createBufferSource();
+    cs5.buffer = click;
+    cs5.connect(b5.input('tr'));
+    cs5.start(0.1);
+    const h = (await c5.startRendering()).getChannelData(0);
     return {
+      sentDry: h[0.1 * rate + 10], sent: h[0.35 * rate + 10],
       soft: Math.sqrt(q4 / (0.4 * rate)),
       squashed: Math.sqrt(q / (0.4 * rate)),
       roomDry: f[1.2 * rate + 10], roomWet: f[1.25 * rate + 10],
@@ -168,6 +181,8 @@ try {
   check('a soft-knee compressor as the desktop\'s', Math.abs(20 * Math.log10(r.soft / sine) - 0.76) < 1);
   check('a reverb at mix 0.5: the dry half', Math.abs(r.roomDry - 0.5) < 1e-3);
   check('and its impulse, not normalised', Math.abs(r.roomWet - 0.25) < 1e-3);
+  check('a send leaves the bus itself as it was', Math.abs(r.sentDry - 0.5) < 1e-3);
+  check('and reaches the bus it goes to, after the volume', Math.abs(r.sent - 0.2) < 1e-3);
   console.log(failed ? `${failed} failed` : 'audio buses in Chromium: all passed');
 } finally {
   await browser.close();
