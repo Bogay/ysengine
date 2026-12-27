@@ -15,7 +15,8 @@
   - answer: false
   exit: 1
 # a.rs and b.rs share a block, b.rs and c.ys the same one: one entry of three places. The block
-# d.js and e.js share saves more, so it comes first. t.rs has its own from line 2, in its tests.
+# d.js and e.js share saves more, so it comes first. jscpd gives whole paths, the report has them
+# from the folder the script runs in. t.rs has its own from line 2, in its tests.
 - name: pairs that share a place are one entry, what saves most comes first
   args: [--top, 1, crates]
   answers:
@@ -26,10 +27,12 @@
   - answer: true
   - answer: |
       {"duplicates": [
-        {"kind": "exact", "fragment": "}\n\nfn helper(x: u32) {\n", "firstFile": {"name": "a.rs", "start": 10, "end": 19}, "secondFile": {"name": "b.rs", "start": 30, "end": 39}},
-        {"kind": "similar", "fragment": "let same = 1;", "firstFile": {"name": "b.rs", "start": 31, "end": 39}, "secondFile": {"name": "c.ys", "start": 5, "end": 13}},
-        {"kind": "exact", "fragment": "import { spawn }", "firstFile": {"name": "d.js", "start": 1, "end": 30}, "secondFile": {"name": "e.js", "start": 1, "end": 30}},
-        {"kind": "exact", "fragment": "in a test", "firstFile": {"name": "a.rs", "start": 60, "end": 90}, "secondFile": {"name": "t.rs", "start": 70, "end": 100}}]}
+        {"kind": "exact", "fragment": "}\n\nfn helper(x: u32) {\n", "firstFile": {"name": "/repo/a.rs", "start": 10, "end": 19}, "secondFile": {"name": "/repo/b.rs", "start": 30, "end": 39}},
+        {"kind": "similar", "fragment": "let same = 1;", "firstFile": {"name": "/repo/b.rs", "start": 31, "end": 39}, "secondFile": {"name": "/repo/c.ys", "start": 5, "end": 13}},
+        {"kind": "exact", "fragment": "import { spawn }", "firstFile": {"name": "/repo/d.js", "start": 1, "end": 30}, "secondFile": {"name": "/repo/e.js", "start": 1, "end": 30}},
+        {"kind": "exact", "fragment": "in a test", "firstFile": {"name": "/repo/a.rs", "start": 60, "end": 90}, "secondFile": {"name": "/repo/t.rs", "start": 70, "end": 100}}]}
+  - ask: {run: {argv: [pwd, -P], capture: true}}
+    answer: {ok: true, status: 0, out: "/repo\n", err: ""}
   - answer: ["fn a() {}\n", "fn b() {}\n", "fn t() {}\n#[cfg(test)]\nmod tests {}\n"]
   - ask:
       file:

@@ -53,16 +53,20 @@ defn parse-args(argv):
 defn command(o):
   ignored =: if(o.tests IGNORED concat(IGNORED TESTS))
   paths =: or(seq(o.paths) ['.'])
-  options =: vector('--format' FORMATS '--formats-exts' EXTENSIONS '--ignore' clojure::string/join(',' ignored) '--min-lines' str(o.min-lines) '--similarity' '--max-gap-lines' '2' '--reporters' 'json' '--output' OUT '--no-tips' '--silent')
+  options =: vector('--format' FORMATS '--formats-exts' EXTENSIONS '--ignore' clojure::string/join(',' ignored) '--min-lines' str(o.min-lines) '--similarity' '--max-gap-lines' '2' '--absolute' '--reporters' 'json' '--output' OUT '--no-tips' '--silent')
   =>: vec(concat(['npx' '--yes' JSCPD] options paths))
 
 # A pair's two places, each {"file" "from" "to"}, with the block's first line that says
 # something (not only a bracket) for a reader.
-defn place(f): hash-map('file' f.name 'from' f.start 'to' f.end)
-defn pair(d):
+# jscpd names a file from the PATH it was given, so it is asked for whole paths; `here` is the
+# folder the script runs in, and what lies under it is named from there.
+defn place(here f):
+  name =: if(clojure::string/starts-with?(f.name here) subs(f.name count(here)) f.name)
+  =>: hash-map('file' name 'from' f.start 'to' f.end)
+defn pair(here d):
   text =: str(d.fragment)
   first-line =: first(filter(\(re-find(/[a-z]{4}/ _)) clojure::string/split-lines(text)))
-  =>: hash-map('places' vector(place(d.firstFile) place(d.secondFile)) 'text' clojure::string/trim(str(first-line)) 'similar' (d.kind == 'similar'))
+  =>: hash-map('places' vector(place(here d.firstFile) place(here d.secondFile)) 'text' clojure::string/trim(str(first-line)) 'similar' (d.kind == 'similar'))
 
 defn size(p): (p.to - p.from) + 1
 
@@ -126,7 +130,9 @@ defn main(*argv):
     when-not (r.ok && there):
       exit: 1 str(PREFIX "jscpd did not make its report\n" r.out r.err)
     text =: ask(read-file(file))
-    pairs =: mapv(pair get(json/load(text) 'duplicates'))
+    cwd =: ask(run(['pwd' '-P'] {"capture" true}))
+    here =: str(clojure::string/trim(cwd.out) '/')
+    pairs =: mapv(partial(pair here) get(json/load(text) 'duplicates'))
     rust =: distinct(filter(\(clojure::string/ends-with?(_ '.rs')) map(\(_.file) mapcat(\(_.places) pairs))))
     texts =: when-not(o.tests ask-all(mapv(read-file rust)))
     starts =: zipmap(rust map(test-start texts))
