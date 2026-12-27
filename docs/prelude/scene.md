@@ -135,7 +135,7 @@ defn view(s): scene-draw(s)
 | `scene-despawn(s name)` | Takes a spawned file's entities out again, with `phys-remove` and `phys-unjoint` effects. Entities from elsewhere that were attached to them become roots where they are. |
 | `scene-entity(s id)` | The entity with this id, or nil. |
 | `scene-find(s tag)` | The entities whose `tags` hold `tag`, sorted by id. |
-| `scene-draw(s)` | Draw commands for the spawned files: tilemap and image layers, then each entity's look (sorted by the look's `z`, a child's added to its parent's), posed by its timeline clip and placed by its parent. A layer with `z` sorts among the looks instead, and a `hidden` layer draws nothing (see "Layer order and hidden layers"). Layers and looks with `parallax` carry it for `scene-camera-view` (see "Parallax and image layers"). Effect looks draw their effect, and the effects playing on the `"world"` layer of `s["vfx"]` sort in by their `z`. Every command carries `id` (entity id or layer name), for picking. |
+| `scene-draw(s extra=[])` | Draw commands for the spawned files: tilemap and image layers, then each entity's look (sorted by the look's `z`, a child's added to its parent's), posed by its timeline clip and placed by its parent. A layer with `z` sorts among the looks instead, and a `hidden` layer draws nothing (see "Layer order and hidden layers"). Layers and looks with `parallax` carry it for `scene-camera-view` (see "Parallax and image layers"). Effect looks draw their effect, and the effects playing on the `"world"` layer of `s["vfx"]` sort in by their `z`. Every command carries `id` (entity id or layer name), for picking. `extra` is a list of the game's own draw commands, drawn over all of these and lit with them (see "Lights"). |
 | `scene-tilemaps(file)` | The file's tilemap layers in order, hidden ones too, each with `grid` (rows of cells), `size` (cell size, default `tile`) and `draw` (a `tilemap` command). A layer with a `tileset` also has `drawn`, the tiles its terrains resolve to (see "Tilemap layers with a tileset"). |
 | `scene-animate(s dt)` | Steps the `anim` player of every live entity that plays a clip (an animated look, or `anim: {clip: ...}`) by `dt` times its `speed`, skipping paused ones, and returns `[s events]`, by entity id: the timeline events the step passed (each with `"id"`, `"clip"` and `"at"` added), then `{"id" id "name" "end" "clip" name}` for each non-looping clip that reached its end (see "Animated looks" and "Timeline clips"). An event with `vfx` plays that effect at the entity and comes back with `"vfx-id"` (see "Effects from clip events"). |
 | `scene-anim-play(s id name)` | Switches entity `id`'s player to the clip `name`, a timeline or a frame clip, or a clip of the glTF file a mesh look draws. The clip already playing keeps its time; another starts from 0. `speed` and `paused` stay. |
@@ -834,6 +834,10 @@ entities:
   `ambient`, so lights only brighten). Everything in it is multiplied by the
   ambient plus the lights; add your HUD after it and it stays unlit.
   `scene-camera-view` reaches into that group for parallax.
+- Sprites the game draws itself go inside the lit group as `scene-draw`'s second argument:
+  `scene-draw(s things-view(s))`. They draw over the scene's looks, and a light among them
+  (`light2d`) lights the scene too. Without lights and `ambient` they follow the other
+  commands, unlit.
 - `unlit: true` on a look leaves it out of the lighting (flames, glowing
   eyes, a lamp's own bulb).
 - Lights move with their entity, so a light on the player or on a child
