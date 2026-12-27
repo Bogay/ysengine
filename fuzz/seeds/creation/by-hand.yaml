@@ -1,0 +1,10 @@
+# Written by hand: no quotes, a list, a block text, a field from later.
+format: 1
+kind: town
+game: a.example/towns
+version: 12
+title: 'A town, plain: "it''s"'
+about: |
+  one
+  two
+later: [1, {x: 2.5}]

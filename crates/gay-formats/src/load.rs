@@ -121,6 +121,9 @@ input_kinds! {
     /// A package's `.zip` or `.tgz` as `gay pkg` downloads it
     /// (crates/gay-formats/src/load_archive.rs).
     PackageArchive = "package-archive",
+    /// A player's creation, a `.gay` that a game opens with the creation native plugin
+    /// (crates/gay-formats/src/creation.rs).
+    Creation = "creation",
     /// A package registry's answers to `gay pkg` (`index/<name>.json`,
     /// search, publish) and a game's `plugins.yaml` naming its registry
     /// (crates/gay-formats/src/package.rs `reg_index_from`, crates/gay-packages/src/registry.rs).

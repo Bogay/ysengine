@@ -44,6 +44,8 @@ fn built_in() -> &'static [&'static dyn NativePlugin] {
         &gay_schema::Schema,
         #[cfg(feature = "qr")]
         &gay_qr::Qr,
+        #[cfg(feature = "creation")]
+        &gay_creation::CreationPlugin,
         #[cfg(feature = "video")]
         &gay_video::Video,
         #[cfg(feature = "echo")]

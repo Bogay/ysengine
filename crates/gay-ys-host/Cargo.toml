@@ -34,6 +34,7 @@ gay-blender = { path = "../gay-blender", optional = true }
 gay-video = { path = "../gay-video", optional = true }
 gay-synth = { path = "../gay-synth", optional = true }
 gay-qr = { path = "../gay-qr", optional = true }
+gay-creation = { path = "../gay-creation", optional = true }
 gay-schema = { path = "../gay-schema", optional = true }
 # WebAssembly plugins (#489, plugin.yaml `kind: wasm`): modules a game
 # ships, run on wasmi (pure Rust, so the browser's module has it too).
@@ -69,6 +70,9 @@ schema = ["dep:gay-schema"]
 # QR codes: qr-encode, qr-read. Off by default, as it brings the image
 # decoders, which gay-server has no use for; the engine turns it on.
 qr = ["dep:gay-qr"]
+# Players' creations as .gay files: creation-pack, creation-open. Off by
+# default as qr is, since a server only checks one (gay-formats).
+creation = ["dep:gay-creation"]
 # `kind: wasm` plugins: WebAssembly modules in a game's plugins/ (#489).
 wasm = ["dep:gay-guest", "dep:gay-wasm"]
 # AV1 video in WebM for the `video` effect (#908): decoded with rav1d, whose

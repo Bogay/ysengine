@@ -1,0 +1,13 @@
+[package]
+name = "gay-creation"
+version = "0.7.0"
+edition = "2024"
+description = "GAY Engine's creation plugin, a native plugin: what a player made (a blueprint, a level) packed into a .gay file to share, and opened from one."
+license = "MIT"
+publish = false
+
+[dependencies]
+base64 = "0.22"
+gay-formats = { path = "../gay-formats", features = ["creation"] }
+gay-plugin = { path = "../gay-plugin" }
+gay-ys = { path = "../gay-ys", default-features = false }
