@@ -6,6 +6,7 @@
 // that --fetch-also (GAY_FETCH_ALSO on the Worker) lets the app reach, and uploads
 // (a binary body, an `upload: true` route, multipart files, limits.upload-mb),
 // the app's own WebAssembly plugins (what a module does right and wrong),
+// background jobs (D1 and a queue on the Worker),
 // and blobs (every blob ask, blob-reply with ETag, Range and 304; R2 on the Worker).
 //
 // GAY_SERVER (default target/release/gay-server) runs the native one; the
@@ -298,6 +299,62 @@ async function logs(base, where, output) {
   check(`${where}: JSON log line of an error`, boom.test(flat()), true);
 }
 
+/** Background jobs. `tick()` does what happens on its own after a while. */
+async function jobs(base, where, tick) {
+  const add = async (path) => (await getJson(base, `/job-add/${path}`))[1];
+  /** The job once its state is `state` (or as it is after 20 s). */
+  const until = async (id, state) => {
+    let j;
+    for (let i = 0; i < 200; i++) {
+      [, j] = await getJson(base, `/job/${id}`);
+      if (j.state === state) break;
+      await new Promise((ok) => setTimeout(ok, 100));
+    }
+    return j;
+  };
+  const seen = async (n) => {
+    let l;
+    for (let i = 0; i < 200; i++) {
+      [, l] = await getJson(base, '/seen');
+      if (l.length >= n) break;
+      await new Promise((ok) => setTimeout(ok, 100));
+    }
+    return l;
+  };
+  const a = await add('work/hi');
+  check(`${where}: a job is added`, [a.ok, a.new, a.id?.length], [true, true, 32]);
+  const w = await until(a.id, 'done');
+  check(`${where}: a job runs, and its done: function gets the result`, [w.state, w.result], ['done', ['hi', 1, 'running', 0.5, 'half', 'ok']]);
+  check(`${where}: its statements and the job it adds go in with its end`, await seen(2), ['hi', 'after hi']);
+  const f = await until((await add('flaky/x')).id, 'done');
+  check(`${where}: a job that fails is tried again`, [f.state, f.result, f.tries], ['done', 2, 1]);
+  const b = await until((await add('bad/x')).id, 'failed');
+  check(`${where}: a statement that fails is a failed try`, [b.state, /no such table: nope/.test(b.error)], ['failed', true]);
+  const o = await until((await add('owes/x')).id, 'failed');
+  // (The D1 under wrangler dev says no more than "internal error" of this.)
+  check(`${where}: a transaction that fails at its end is a failed try`, [o.state, o.error.startsWith("job-done's statements: ")], ['failed', true]);
+  check(`${where}: jobs in a sql-batch`, (await getJson(base, '/job-batch'))[1], [true, true, false]);
+  check(`${where}: and nothing of a batch that failed`, await seen(4), ['hi', 'after hi', 'batch', 'after batch']);
+  // (Its own message never came, so only cancelling can start its done: function.)
+  await getJson(base, '/job-left/off/waiting/none');
+  await getJson(base, '/job-cancel/off');
+  check(`${where}: a cancelled job's done: function starts at once`, (await until('off', 'cancelled')).state, 'cancelled');
+  const one = await add('slow/x?key=k');
+  const two = await add('slow/x?key=k');
+  check(`${where}: one job for a key`, [one.new, two.new, two.id === one.id], [true, false, true]);
+  check(`${where}: a job called off`, (await getJson(base, `/job-cancel/${one.id}`))[1], { ok: true, cancelled: true });
+  check(`${where}: is cancelled`, [(await until(one.id, 'cancelled')).state, (await getJson(base, `/job-cancel/${one.id}`))[1].cancelled], ['cancelled', false]);
+  check(`${where}: no such job`, (await getJson(base, '/job/nope'))[1].missing, true);
+  // What something that went away leaves: a job nobody was told of, and one it was running.
+  await getJson(base, '/job-left/quiet/waiting/none');
+  await tick();
+  check(`${where}: a job nobody was told of runs`, (await until('quiet', 'done')).result, 2);
+  await getJson(base, '/job-left/gone/running/1');
+  await tick();
+  const g = await until('gone', 'done');
+  check(`${where}: a run that went away is a failed try`, [g.state, g.result, g.tries], ['done', 2, 1]);
+}
+
 async function hmacHex(key, text) {
   const { createHmac } = await import('node:crypto');
   return createHmac('sha256', key).update(text).digest('hex');
@@ -325,6 +382,7 @@ try {
   await serve('gay-server', gayServer, ['run', appDir, '--port', String(port), '--db', join(state, 'e2e.sqlite'), '--test-scheduled', '--log', 'json', '--fetch-also', echoHost],
     { base: `http://127.0.0.1:${port}`, env: { ...process.env, ...secretValues } }, async (b, output) => {
       await checks(b, 'gay-server');
+      await jobs(b, 'gay-server', () => {});
       await seams(b, 'gay-server', echo);
       await pr2(b, 'gay-server');
       await uploads(b, 'gay-server');
@@ -355,6 +413,7 @@ try {
       { cwd: dist, base: `http://127.0.0.1:${wport}`, env: quiet },
       async (b, output) => {
         await checks(b, 'Worker');
+        await jobs(b, 'Worker', () => fetch(`${b}/__scheduled?cron=*+*+*+*+*`));
         await seams(b, 'Worker', echo);
         await pr2(b, 'Worker');
         await uploads(b, 'Worker');

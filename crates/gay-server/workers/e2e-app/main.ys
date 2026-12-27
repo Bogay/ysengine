@@ -7,6 +7,12 @@ routes =::
 - [GET,  /kv,     kv-steps]
 - [GET,  /nums,   nums-steps]
 - [GET,  /nums-game, nums-game-steps]
+- [GET,  /job-add/:name/:arg, job-add]
+- [GET,  /job/:id, job-look]
+- [GET,  /job-cancel/:id, job-off]
+- [GET,  /job-batch, job-batch]
+- [GET,  /job-left/:id/:state/:lease, job-left]
+- [GET,  /seen,   seen]
 - [GET,  /sql,    sql-steps]
 - [GET,  /sql-meta, sql-meta]
 - [GET,  /crypto, crypto]
@@ -311,3 +317,42 @@ defn nums-steps(req):
 
 defn nums-game-steps(req):
   plugin-steps: nums-game-add nums-game-add-long nums-game-third nums-game-third-short nums-game-div nums-game-deep nums-game-grow nums-game-count nums-game-trap nums-game-echo nums-game-fail nums-game-lost
+
+# Background jobs (docs/server-jobs.md). work says how far it is, stores a row
+# and adds another job with its end; work-over checks the result.
+defn job-add(req): ask(job(req.params.name req.params.arg {'key' req.query.key}) \(json(_)))
+defn job-look(req): ask(job-get(req.params.id) \(json(_)))
+defn job-off(req): ask(job-cancel(req.params.id) \(json(_)))
+defn seen(req): ask(sql('SELECT what FROM seen ORDER BY rowid') \(json(mapv(\(_.what) _.rows))))
+
+defn work(event):
+  asks:
+    ask: job-progress(0.5 'half')
+    p =: ask(job-get(event.id))
+    =>: job-done(vector(event.args event.try p.state p.progress p.note) vector(vector('INSERT INTO seen (what) VALUES (?)' event.args) job('follow' event.args)))
+defn work-over(event): job-done(conj(event.result event.outcome))
+defn follow(event): job-done(nil vector(vector('INSERT INTO seen (what) VALUES (?)' str('after ' event.args))))
+
+# Fails once.
+defn flaky(event): if((event.try == 1) job-retry('not yet') job-done(event.try))
+defn flaky-over(event): job-done()
+
+# Its second statement fails, so the first must not go in either.
+defn bad(event): job-done(nil vector(vector('INSERT INTO seen (what) VALUES (?)' 'never') vector('INSERT INTO nope VALUES (1)')))
+
+# A foreign key that is checked at the end of the transaction.
+defn owes(event): job-done(nil vector(vector('INSERT INTO debts (id, to_id) VALUES (1, 99)')))
+
+defn slow(event): ask(sleep(60000) \(job-done(_)))
+
+# Two jobs with a row, or none of them.
+defn job-batch(req):
+  ask sql-batch(vector(vector('INSERT INTO seen (what) VALUES (?)' 'batch') job('follow' 'batch'))):
+    fn(good):
+      ask sql-batch(vector(job('follow' 'never') vector('INSERT INTO nope VALUES (1)'))):
+        fn(bad): json(vector(good.ok get-in(good.results [1 'new']) bad.ok))
+
+# A row as a Worker or a server that went away leaves it; lease: a time, or none.
+defn job-left(req):
+  ask sql('INSERT INTO _jobs (id, name, args, state, attempt, run_at, lease_until, created, updated) VALUES (?1, ?4, ?1, ?2, 1, 1, nullif(?3, ?5), 1, 1)' req.params.id req.params.state req.params.lease 'flaky' 'none'):
+    \(json(_.ok))

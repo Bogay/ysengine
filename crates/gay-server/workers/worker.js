@@ -11,7 +11,7 @@
 //   migrations/*.sql applied on first use, as gay-server does at start
 //
 // - channel: pub/sub channels, one Durable Object per channel (the Channel
-//   class below, bound as CHANNELS); each subscribed request holds a
+//   class in channels.js, bound as CHANNELS); each subscribed request holds a
 //   WebSocket to each of its channels' objects while it lasts
 //
 // - actors (app.yaml `actors`): a WebSocket upgrade at an actor's path goes
@@ -29,6 +29,11 @@
 //
 // Crypto asks never leave the module (random reads crypto.getRandomValues).
 //
+// - jobs (app.yaml `jobs`): kept in D1, in the table gay-server has. A message
+//   in the queue bound as JOBS only says that there is one to run: `queue`
+//   takes it from the table, and a Cron Trigger each minute (`tend`) finds
+//   the ones whose message was lost or whose run went away
+//
 // The app's own plugins (`kind: wasm`) are modules of their own, imported by
 // plugins.js; the module calls them through this file (pluginImports).
 //
@@ -39,6 +44,9 @@
 import wasm from './gay-server.wasm';
 import app from './app.js';
 import plugins from './plugins.js';
+import { channel, Channel } from './channels.js';
+
+export { Channel };
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -185,6 +193,16 @@ class Core {
     return this.step((x) => x.gs_scheduled(...this.put(JSON.stringify(event))));
   }
 
+  /** Start a run of the job in a row of _jobs. */
+  job(input) {
+    return this.step((x) => x.gs_job(...this.put(JSON.stringify(input))));
+  }
+
+  /** What to write for a step of a job's life: workers/wasm/src/jobs.rs gs_jobs. */
+  jobs(input) {
+    return JSON.parse(this.out(this.x.gs_jobs(...this.put(JSON.stringify(input))), 'a job'));
+  }
+
   resume(k, generation, answers) {
     if (generation !== this.generation) return { error: 'the runtime trapped while this request waited', status: 500, log: [] };
     return this.step((x) => x.gs_resume(k, ...this.put(JSON.stringify({ now: Date.now(), answers }))));
@@ -310,7 +328,24 @@ export default {
   },
 
   async scheduled(controller, env, ctx) {
+    if (hasJobs()) ctx.waitUntil(tend(env));
+    // Each minute's trigger is there for the jobs, unless app.yaml has it too.
+    if (hasJobs() && controller.cron === EACH_MINUTE && !core.settings.cron.includes(EACH_MINUTE)) return;
     ctx.waitUntil(runScheduled(controller, env));
+  },
+
+  /** A message in the JOBS queue: take a job that is due and run it. */
+  async queue(batch, env) {
+    await Promise.all(batch.messages.map(async (m) => {
+      try {
+        await nextJob(env, m.body?.more === true);
+        m.ack();
+      } catch (e) {
+        // The table can't be read now: come back to it.
+        console.error(`[gay-server] jobs: ${e?.message ?? e}`);
+        m.retry({ delaySeconds: 10 });
+      }
+    }));
   },
 };
 
@@ -423,7 +458,7 @@ function clientIp(request, s) {
 
 /** Do the jobs a step hands out until it is something else: a reply, a
  * streamed reply's head, a chunk, the end, an error, or {late} after the
- * deadline. */
+ * deadline (or once `req.stopped`, a promise of null, is there). */
 async function settle(out, env, deadline, id, req) {
   const info = req.info;
   for (;;) {
@@ -437,7 +472,7 @@ async function settle(out, env, deadline, id, req) {
     if (info) info.asks++;
     let timer;
     const late = new Promise((ok) => { timer = setTimeout(() => ok(null), Math.max(0, deadline - Date.now())); });
-    const answers = await Promise.race([Promise.all(out.jobs.map((j) => job(j, env, deadline, req))), late]);
+    const answers = await Promise.race([Promise.all(out.jobs.map((j) => job(j, env, deadline, req))), late, ...(req.stopped ? [req.stopped] : [])]);
     clearTimeout(timer);
     if (answers === null) {
       core.drop(k, generation);
@@ -517,8 +552,12 @@ async function job(j, env, deadline, req) {
     const db = env.DB;
     if (!db) return [i, failed('no database: bind a D1 database as DB in wrangler.toml')];
     await migrate(db);
-    if ('sql' in j) return [i, await sql(db, j.sql)];
-    if ('sql-batch' in j) return [i, await sqlBatch(db, j['sql-batch'])];
+    if (j.ring?.length && !env.JOBS) return [i, failed('no jobs: bind a queue as JOBS in wrangler.toml')];
+    if ('sql' in j || 'sql-batch' in j) {
+      const a = 'sql' in j ? await sql(db, j.sql) : await sqlBatch(db, j['sql-batch']);
+      if (a.ok && j.ring) await ring(env, j.ring);
+      return [i, a];
+    }
     if ('kv' in j) return [i, await kv(db, j.kv)];
     return [i, failed(`not an ask the Worker does: ${JSON.stringify(j)}`)];
   } catch (e) {
@@ -706,6 +745,7 @@ function migrate(db) {
       db.prepare('CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, at INTEGER NOT NULL)'),
       db.prepare('CREATE TABLE IF NOT EXISTS _kv (key TEXT PRIMARY KEY, value TEXT NOT NULL, expires INTEGER)'),
       db.prepare('CREATE INDEX IF NOT EXISTS _kv_expires ON _kv (expires) WHERE expires IS NOT NULL'),
+      ...(app.tables || []).map((q) => db.prepare(q)),
     ]);
     const done = new Set((await db.prepare('SELECT name FROM _migrations').all()).results.map((r) => r.name));
     for (const [name, statements] of app.migrations) {
@@ -850,337 +890,117 @@ async function kv(db, m) {
   return failed('kv wants get, put, add, delete or list');
 }
 
-// ---- channels (docs/server.md, "Channels"): the same asks and answers as
-// gay-server's (crates/gay-server/src/channels.rs), kept in Durable Objects.
-//
-// A request's Sub holds its messages and one WebSocket per channel it is in,
-// to that channel's Channel object. The object sends each published message
-// down every socket but the sender's, and sees a request leave when its
-// socket closes: the request ended, or its isolate went away.
+// ---- background jobs (docs/server-jobs.md)
 
-const PER_SUBSCRIBER = 64;
-const QUEUE = 256;
-const QUEUE_BYTES = 1 << 20;
-const LIST_MAX = 1000;
-// The object that knows which channels have subscribers (channel-list). A
-// channel's object is named '#' + its name, so no channel can be the index.
-const INDEX = 'index';
-// While a channel has subscribers, its object recounts them this often and
-// tells the index: sockets a deploy or restart dropped send no close.
-const RECOUNT_MS = 5 * 60_000;
-const utf8 = new TextEncoder();
+const EACH_MINUTE = '* * * * *';
+const BEAT_MS = 20_000; // crates/gay-server-core/src/jobs.rs BEAT_MS
+const DAY_S = 86_400; // The longest a queue holds a message back.
+const hasJobs = () => (app.tables || []).length > 0;
 
-const stubNamed = (env, id) => env.CHANNELS.get(env.CHANNELS.idFromName(id));
-const channelStub = (env, name) => stubNamed(env, '#' + name);
-const channelUrl = (path, name) => `https://channel/${path}?name=${encodeURIComponent(name)}`;
-
-// A channel in Sub.sockets whose socket is still opening.
-const OPENING = 'opening';
-
-class Sub {
-  constructor(env) {
-    this.env = env;
-    // Unique across isolates: publish's `except` names it.
-    this.id = Math.floor(Math.random() * 2 ** 53);
-    this.member = null;
-    this.sockets = new Map();
-    this.queue = [];
-    this.bytes = 0;
-    this.missed = 0;
-    this.gone = false;
-    this.wake = null;
-  }
-
-  push(text) {
-    // Bytes as UTF-8, as gay-server counts them.
-    const n = utf8.encode(text).length;
-    this.queue.push([text, n]);
-    this.bytes += n;
-    while (this.queue.length > 1 && (this.queue.length > QUEUE || this.bytes > QUEUE_BYTES)) {
-      this.bytes -= this.queue.shift()[1];
-      this.missed++;
-    }
-    this.poke();
-  }
-
-  poke() {
-    const w = this.wake;
-    this.wake = null;
-    if (w) w();
-  }
-
-  /** Join one channel: open its socket, say who we are, get the others.
-   * join reserved the name in `sockets` (as OPENING) before calling. */
-  async open(name) {
-    let res;
-    try {
-      res = await channelStub(this.env, name).fetch(channelUrl('join', name), { headers: { upgrade: 'websocket' } });
-    } catch (e) {
-      if (this.sockets.get(name) === OPENING) this.sockets.delete(name);
-      throw e;
-    }
-    const ws = res.webSocket;
-    if (!ws) {
-      if (this.sockets.get(name) === OPENING) this.sockets.delete(name);
-      throw new Error(`channel ${name}: the Channel object answered ${res.status}`);
-    }
-    ws.accept();
-    // Unsubscribed (or the request ended) while the socket was opening.
-    if (this.sockets.get(name) !== OPENING) {
-      try { ws.close(1000, 'unsubscribed'); } catch {}
-      return [];
-    }
-    let welcome;
-    const others = new Promise((ok) => { welcome = ok; });
-    ws.addEventListener('message', (e) => {
-      if (welcome) {
-        const w = welcome;
-        welcome = null;
-        w(JSON.parse(e.data).members);
-      } else this.push(e.data);
-    });
-    ws.addEventListener('close', () => {
-      if (welcome) welcome([]);
-      if (this.sockets.get(name) === ws) this.sockets.delete(name);
-      this.poke();
-    });
-    this.sockets.set(name, ws);
-    ws.send(JSON.stringify({ id: this.id, member: this.member }));
-    return others;
-  }
-
-  async join(names, member) {
-    const fresh = [...new Set(names.filter((n) => !this.sockets.has(n)))];
-    if (this.sockets.size + fresh.length > PER_SUBSCRIBER) return failed(`channel subscribe: at most ${PER_SUBSCRIBER} channels per request`);
-    if (member !== null && member !== undefined && JSON.stringify(member) !== JSON.stringify(this.member)) {
-      this.member = member;
-      // As in gay-server, one member for all of the request's channels:
-      // the ones it is already in show the new one (no `joined` again).
-      const hello = JSON.stringify({ id: this.id, member });
-      for (const ws of this.sockets.values()) if (ws !== OPENING) try { ws.send(hello); } catch {}
-    }
-    // Reserved now, so a name twice (or two subscribes at once) opens one socket.
-    for (const n of fresh) this.sockets.set(n, OPENING);
-    const members = {};
-    await Promise.all([...new Set(names)].map(async (name) => {
-      if (fresh.includes(name)) {
-        members[name] = await this.open(name);
-      } else {
-        const r = await (await channelStub(this.env, name).fetch(channelUrl('members', name))).json();
-        members[name] = r.members.filter((m) => m.id !== this.id).map((m) => m.member);
-      }
-    }));
-    const ordered = {};
-    for (const n of names) ordered[n] = members[n];
-    return { ok: true, id: this.id, members: ordered };
-  }
-
-  leave(names) {
-    for (const n of names) {
-      const ws = this.sockets.get(n);
-      this.sockets.delete(n);
-      if (ws && ws !== OPENING) try { ws.close(1000, 'unsubscribed'); } catch {}
-    }
-  }
-
-  /** The request is over (gone: the client went away first). */
-  close(gone = false) {
-    if (gone) this.gone = true;
-    this.leave([...this.sockets.keys()]);
-    this.poke();
-  }
-
-  async receive(ms, deadline) {
-    // A little before the deadline, so the answer beats settle's timer.
-    const until = Math.min(Date.now() + ms, deadline - 20);
-    for (;;) {
-      if (this.queue.length) {
-        const messages = this.queue.map(([t]) => JSON.parse(t));
-        const missed = this.missed;
-        this.queue = [];
-        this.bytes = 0;
-        this.missed = 0;
-        return { ok: true, messages, missed };
-      }
-      if (this.gone) return { ok: true, messages: [], missed: 0, gone: true };
-      if (!this.sockets.size) return failed('channel receive: subscribe to a channel first');
-      const left = until - Date.now();
-      if (left <= 0) return { ok: true, messages: [], missed: 0 };
-      let timer;
-      await new Promise((ok) => {
-        this.wake = ok;
-        timer = setTimeout(ok, left);
-      });
-      clearTimeout(timer);
-    }
+/** Have a consumer look for a job in each of `delays` ms. One due later
+ * than a queue can wait is found by `tend`, and so is one whose message
+ * couldn't be sent. */
+async function ring(env, delays, more = false) {
+  const messages = delays.map((ms) => ({ body: { more }, delaySeconds: Math.ceil(ms / 1000) })).filter((m) => m.delaySeconds <= DAY_S);
+  try {
+    for (let i = 0; i < messages.length; i += 100) await env.JOBS.sendBatch(messages.slice(i, i + 100));
+  } catch (e) {
+    console.error(`[gay-server] jobs: the queue took no message, so the job starts within a minute: ${e?.message ?? e}`);
   }
 }
 
-/** A channel ask, as the module checked it. */
-async function channel(a, env, deadline, req) {
-  if (!env.CHANNELS) return failed('no channels: bind the Channel Durable Object as CHANNELS in wrangler.toml');
-  const sub = () => (req.sub ||= new Sub(env));
-  if ('subscribe' in a) return sub().join(a.subscribe, a.as);
-  if ('unsubscribe' in a) {
-    req.sub?.leave(a.unsubscribe);
-    return { ok: true };
-  }
-  if ('receive' in a) return sub().receive(a.receive, deadline);
-  if ('publish' in a) {
-    const r = await channelStub(env, a.publish).fetch(channelUrl('publish', a.publish), {
-      method: 'POST',
-      body: JSON.stringify({ data: a.data, except: a.except }),
-    });
-    return r.json();
-  }
-  if ('members' in a) {
-    const r = await (await channelStub(env, a.members).fetch(channelUrl('members', a.members))).json();
-    return { ok: true, count: r.count, members: r.members.map((m) => m.member).filter((m) => m !== null) };
-  }
-  if ('list' in a) {
-    const r = await stubNamed(env, INDEX).fetch(`https://channel/list?prefix=${encodeURIComponent(a.list)}`);
-    return r.json();
-  }
-  return failed(`not a channel ask: ${JSON.stringify(a)}`);
+const rowsOf = async (db, s) => (await statement(db, s).all()).results;
+
+/** Take the job that has been due the longest, if there is one, and run it.
+ * `more`: there may be more of them than messages, so ring for the next. */
+async function nextJob(env, more) {
+  if (!hasJobs()) return;
+  if (!env.DB) throw new Error('no database: bind a D1 database as DB in wrangler.toml');
+  await migrate(env.DB);
+  const [row] = await rowsOf(env.DB, core.jobs({ op: 'take', worker: 'cloudflare', now: Date.now() }));
+  if (!row) return;
+  if (more) await ring(env, [0], true);
+  await runJob(row, env);
 }
 
-/**
- * A Durable Object per channel name (and one more, the index, for
- * channel-list). Its subscribers are WebSockets it accepts with the
- * hibernation API, so an idle channel costs no duration; each socket's
- * attachment is {id, member, at} once the subscriber said who it is.
- */
-export class Channel {
-  constructor(state, env) {
-    this.state = state;
-    this.env = env;
-    this.indexing = Promise.resolve();
-  }
-
-  async fetch(request) {
-    const url = new URL(request.url);
-    const name = url.searchParams.get('name');
-    if (url.pathname === '/list') return this.list(url.searchParams.get('prefix') || '');
-    if (url.pathname === '/count') return this.setCount(name, Number(url.searchParams.get('count')));
-    if (url.pathname === '/join') {
-      if (request.headers.get('upgrade') !== 'websocket') return new Response('a WebSocket upgrade', { status: 426 });
-      const [client, server] = Object.values(new WebSocketPair());
-      this.state.acceptWebSocket(server, [name]);
-      return new Response(null, { status: 101, webSocket: client });
-    }
-    const subs = this.joined();
-    if (url.pathname === '/members') {
-      subs.sort((a, b) => a.at - b.at);
-      return Response.json({ ok: true, count: subs.length, members: subs.map((s) => ({ id: s.id, member: s.member })) });
-    }
-    if (url.pathname === '/publish') {
-      const { data, except } = await request.json();
-      const text = JSON.stringify({ channel: name, data: data ?? null });
-      let n = 0;
-      for (const s of subs) {
-        if (s.id === except) continue;
-        try {
-          s.ws.send(text);
-          n++;
-        } catch {}
-      }
-      return Response.json({ ok: true, subscribers: n });
-    }
-    return new Response('not found', { status: 404 });
-  }
-
-  /** The sockets whose subscriber said who it is, but not `skip`. */
-  joined(skip) {
-    const out = [];
-    for (const ws of this.state.getWebSockets()) {
-      if (ws === skip || ws.readyState > 1) continue;
-      const a = ws.deserializeAttachment();
-      if (a) out.push({ ws, ...a });
-    }
-    return out;
-  }
-
-  name(ws) {
-    return this.state.getTags(ws)[0];
-  }
-
-  /** The subscriber's messages, {id, member}: the first says who it is,
-   * later ones change its member (a subscribe with a new `as`). */
-  async webSocketMessage(ws, text) {
-    let hello;
+/** One run of a job, to its end in the table. */
+async function runJob(row, env) {
+  const t0 = Date.now();
+  const info = newInfo(env);
+  const id = `${row.id}-${row.attempt}`;
+  const req = { info };
+  let lost = false;
+  let stop;
+  req.stopped = new Promise((ok) => { stop = () => ok(null); });
+  const beat = setInterval(async () => {
     try {
-      hello = JSON.parse(text);
+      const r = await statement(env.DB, core.jobs({ op: 'beat', row, now: Date.now() })).run();
+      if (r.meta.changes) return;
+      lost = true;
+      stop();
     } catch {
-      return ws.close(1003, 'not JSON');
+      // A database that is busy for a moment is no reason to stop.
     }
-    const was = ws.deserializeAttachment();
-    if (was) {
-      ws.serializeAttachment({ ...was, member: hello.member ?? null });
-      return;
+  }, BEAT_MS);
+  let end;
+  try {
+    core.fetchAlso(env.GAY_FETCH_ALSO);
+    const ms = core.settings.jobs[row.name];
+    const out = await settle(core.job({ row, now: t0, env: plainEnv(env), secrets: secretEnv(env), id }), env, t0 + ms, id, req);
+    await later(out, env, id, info);
+    if (out.ended) end = { ended: out.ended };
+    else end = { broke: out.late ? `no end in ${ms} ms (app.yaml jobs.${row.name}.deadline-ms)` : out.error };
+  } catch (e) {
+    end = { broke: e?.message ?? String(e) };
+  } finally {
+    clearInterval(beat);
+    req.sub?.close();
+  }
+  const done = lost ? { state: 'stopped', error: 'cancelled, or another run has it' } : await endJob(row, end, env);
+  logJob(row, done, Date.now() - t0, info, env);
+}
+
+/** Write how a run ended, and ring for what is to run next: {state, error}. */
+async function endJob(row, end, env) {
+  for (;;) {
+    const now = Date.now();
+    const e = core.jobs({ op: 'end', row, now, ...end });
+    const answer = await sqlBatch(env.DB, e.statements);
+    const w = core.jobs({ op: 'wrote', own: e.own, answer: { ok: answer.ok, error: answer.error, at: answer.at }, now });
+    if (w.end === 'yes') {
+      await ring(env, e.ring);
+      return e;
     }
-    const name = this.name(ws);
-    const others = this.joined(ws);
-    others.sort((a, b) => a.at - b.at);
-    const member = hello.member ?? null;
-    ws.serializeAttachment({ id: hello.id, member, at: Date.now() });
-    ws.send(JSON.stringify({ members: others.map((s) => s.member).filter((m) => m !== null) }));
-    if (member !== null) {
-      const text2 = JSON.stringify({ channel: name, joined: member });
-      for (const s of others) try { s.ws.send(text2); } catch {}
+    if (w.end === 'lost') return { state: 'stopped', error: 'cancelled, or another run has it' };
+    // Its lease runs out, and the job is tried again.
+    if (w.end === 'no') return { state: 'lost', error: w.error };
+    end = { broke: w.broke };
+  }
+}
+
+/** One line a run, as gay-server's crates/gay-server/src/log.rs `job`. */
+function logJob(row, { state, error }, ms, info, env) {
+  const finishing = row.state === 'finishing';
+  if (info.log) console.log({ time: new Date().toISOString(), id: row.id, job: row.name, attempt: row.attempt, finishing, state, error, ms, asks: info.asks, log: info.log });
+  else if (error || env.GAY_LOG === '1') console.log(`job ${row.name}${finishing ? ' (done)' : ''} ${state} ${ms} ms (id ${row.id}, attempt ${row.attempt})${error ? `: ${error}` : ''}`);
+}
+
+/** Each minute: end the runs that went away, ring when a job is due whose
+ * message didn't come, and delete old jobs. */
+async function tend(env) {
+  try {
+    if (!env.DB) return;
+    await migrate(env.DB);
+    const now = Date.now();
+    for (const row of await rowsOf(env.DB, core.jobs({ op: 'lost', now }))) {
+      const end = await endJob(row, { broke: 'what ran it stopped, or lost touch for a minute' }, env);
+      logJob(row, end, 0, newInfo(env), env);
     }
-    this.count(name, others.length + 1);
-  }
-
-  async webSocketClose(ws, code) {
-    const a = ws.deserializeAttachment();
-    try { ws.close(code === 1005 ? 1000 : code, 'bye'); } catch {}
-    if (!a) return;
-    // Announced once, though an error may come with the close.
-    ws.serializeAttachment(null);
-    const name = this.name(ws);
-    const others = this.joined(ws);
-    if (a.member !== null) {
-      const text = JSON.stringify({ channel: name, left: a.member });
-      for (const s of others) try { s.ws.send(text); } catch {}
-    }
-    this.count(name, others.length);
-  }
-
-  async webSocketError(ws) {
-    return this.webSocketClose(ws, 1011);
-  }
-
-  /** Recount (RECOUNT_MS while anyone is here), for the sockets that went
-   * without a close: a deploy or a restart drops them silently. */
-  async alarm() {
-    const name = await this.state.storage.get('name');
-    if (name !== undefined) this.count(name, this.joined().length);
-  }
-
-  /** Tell the index how many subscribe here now (in order). */
-  count(name, n) {
-    if (n > 0) {
-      if (!this.named) this.named = this.state.storage.put('name', name);
-      this.state.storage.getAlarm().then((t) => t ?? this.state.storage.setAlarm(Date.now() + RECOUNT_MS));
-    }
-    const index = stubNamed(this.env, INDEX);
-    this.indexing = this.indexing
-      .then(() => index.fetch(`https://channel/count?name=${encodeURIComponent(name)}&count=${n}`))
-      .catch((e) => console.error(`[gay-server] channel index: ${e}`));
-    this.state.waitUntil?.(this.indexing);
-  }
-
-  // ---- as the index
-
-  async setCount(name, n) {
-    if (n > 0) await this.state.storage.put(name, n);
-    else await this.state.storage.delete(name);
-    return new Response(null, { status: 204 });
-  }
-
-  async list(prefix) {
-    const m = await this.state.storage.list({ prefix, limit: LIST_MAX });
-    return Response.json({ ok: true, channels: [...m].map(([name, count]) => ({ name, count })) });
+    const [due] = await rowsOf(env.DB, core.jobs({ op: 'due', now }));
+    if (due && due.at !== null && due.at <= now) await ring(env, [0], true);
+    if (new Date(now).getUTCMinutes() % 10 === 0) await statement(env.DB, core.jobs({ op: 'sweep', now })).run();
+  } catch (e) {
+    console.error(`[gay-server] jobs: ${e?.message ?? e}`);
   }
 }
 
@@ -1360,7 +1180,7 @@ export class Actor {
     const puts = {};
     for (const [at, text] of out.log) {
       if (log.full) break;
-      log.bytes += utf8.encode(text).length;
+      log.bytes += enc.encode(text).length;
       if (log.bytes > limits['log-bytes']) {
         for (const k in puts) delete puts[k];
         await this.dropLog();

@@ -15,3 +15,10 @@ static: public
 error-headers: {content-security-policy: "default-src 'none'"}
 requires: [markdown, nums, nums-game]
 same-as-game: [nums-game]
+jobs:
+  work: {done: work-over}
+  follow: {tries: 1}
+  flaky: {retry-ms: 1000, done: flaky-over}
+  bad: {tries: 1}
+  owes: {tries: 1}
+  slow: {}

@@ -170,6 +170,45 @@ waiting job has been due, which tells when the server falls behind), `gay_server
   minute later.
 - **Tidying:** a `done` job stays for 7 days, and a `failed` or `cancelled` one for 30.
 
+## On Cloudflare Workers
+
+The same app runs its jobs as a [Worker](server.md#on-cloudflare-workers). The jobs are in the D1
+database, and a [Cloudflare queue](https://developers.cloudflare.com/queues/) wakes the Worker when
+there is one to run. Make the queue once; `build` writes the rest into a new `wrangler.toml`:
+
+```bash
+gay-server build my-app --target workers
+cd my-app/dist                                # or the --out folder
+npx wrangler queues create my-app-jobs        # the name in wrangler.toml, <the Worker's name>-jobs
+npx wrangler deploy
+```
+
+A message in the queue holds nothing but "look for a job", so one that comes twice finds none, and
+the database alone says what has run. A Cron Trigger each minute (`* * * * *`) looks after what no
+message brings: a job whose message was lost, or whose run went away. It calls `scheduled` in main.ys
+only when app.yaml `cron` has that schedule too.
+
+These things differ from `gay-server run`:
+
+| | gay-server | Worker |
+|---|---|---|
+| `deadline-ms` | up to 24 hours | up to 14 minutes (840000); `build` refuses more |
+| computing | `limits.cpu-ms` for each call into YS | 30 seconds of CPU time for a whole run, or up to 5 minutes on the Paid plan (`[limits] cpu_ms` in `wrangler.toml`). A run says that it is alive only while it waits for an ask, so one that computes for more than about 40 seconds without an ask counts as gone and is tried again |
+| `jobs-at-once` | 0: as many as there are isolates | the queue's `max_concurrency`, up to 250; 0: Cloudflare decides |
+| starting | at once | when the queue delivers, after a moment; a job whose message was lost, or that is due more than a day later, within a minute of its time |
+| a run that went away | starts again about a minute later | within two minutes |
+
+`gay-server jobs` reads a SQLite file, so on Cloudflare ask D1 instead. The second command runs a
+failed job again within a minute:
+
+```bash
+npx wrangler d1 execute my-app --remote --command "SELECT id, name, state, tries, error FROM _jobs WHERE state != 'done' ORDER BY n DESC LIMIT 50"
+npx wrangler d1 execute my-app --remote --command "UPDATE _jobs SET state = 'waiting', outcome = NULL, error = NULL, tries = 0, done_tries = 0, run_at = 0 WHERE id = 'ID' AND state = 'failed'"
+```
+
+A `wrangler.toml` from before the app had jobs needs the queue's binding (`JOBS`), its consumer and the
+cron added by hand: `build` says which is missing, and a build into a new folder shows the lines.
+
 ## Testing a job
 
 A test in `test/*.yaml` has `job:` in place of `request:`. With `outcome` it calls the `done:` function:
@@ -198,10 +237,12 @@ A job costs about three small writes to the database (added, taken, ended), and 
 once a second while nothing is due. A job added by the server itself starts at once; one added by
 another process, such as `gay-server jobs`, starts within a second.
 
+On Cloudflare a job is also a message through the queue and a Worker invocation, one more of each for
+every new try and for a `done:` function, and looking after jobs is an invocation each minute.
+
 ## Limits
 
-- `gay-server build --target workers` refuses an app with `jobs:`; they don't run on Cloudflare yet.
-- Jobs run on the server's own isolates. There are no worker machines, priorities or separate queues.
+- Jobs run on the server's own isolates, or in the Worker. There are no worker machines, priorities or separate queues.
 - Jobs start in the order they come due, but several run at once, so they don't end in order.
 - How long finished jobs are kept can't be set.
 
@@ -209,4 +250,5 @@ another process, such as `gay-server jobs`, starts within a second.
 
 `crates/gay-server/tests/jobs.rs` runs jobs on a real server: retries, deadlines, `done:`, keys, a
 graceful stop and a crash. The states themselves are tested in
-`crates/gay-server-core/src/jobs.rs`.
+`crates/gay-server-core/src/jobs.rs`. `crates/gay-server/workers/e2e.mjs` runs the same jobs on
+gay-server and, with wrangler, on the Worker.

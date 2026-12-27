@@ -10,6 +10,8 @@
 //!   gs_begin(meta, body) -> 0 | 1          {"method" "target" "headers" [[k v]] "ip" "id" "now" "env" "secrets"}, raw body
 //!   gs_scheduled(event) -> 0 | 1          {"cron" "time" "id" "now" "env" "secrets"}: main.ys's scheduled(event)
 //!   gs_scrub(input) -> 0                   {"secrets" "text"}: text with no secret's value in it, for a log line
+//!   gs_job(input) -> 0 | 1                 {"row" "now" "env" "secrets" "id"}: a run of the background job in that row of `_jobs`
+//!   gs_jobs(input) -> 0 | 1                {"op" ..}: what to write to that table (jobs.rs)
 //!   gs_resume(k, answers) -> 0 | 1         [[i answer] ..] for the jobs of ask k
 //!   gs_drop(k)                             forget ask k (its request timed out)
 //!   gs_fetch_also(hosts) -> 0              more hosts to fetch, comma-separated (GAY_FETCH_ALSO)
@@ -29,6 +31,7 @@
 //!   bad ones are answered here and never show up as jobs. Passwords: a
 //!   `{"i" n "pbkdf2" {"password" "salt" hex "iterations"}}` job answers
 //!   `{"derived" hex}` (32 bytes, WebCrypto); checking an argon2id hash runs here.
+//! - `{"ended" reply "later" [jobs] "log" [..]}`: what a job's function ended with.
 //! - `{"error" text "status" 400|500 "log" [..]}`: the request failed.
 //! - `{"stream" {"status" n "headers" [[k v]]} "k" n "log" [..]}`: a reply
 //!   sent in parts; gs_resume(n, []) pulls the first part, which is
@@ -47,6 +50,7 @@
 //! that holds for its route and content type. ysc's CPU limit needs a clock, which a Worker
 //! doesn't advance while code runs: Workers' own CPU limit applies instead.
 
+mod jobs;
 mod plugins;
 
 use serde_json::{json, Map, Value as Json};
@@ -64,6 +68,7 @@ use gay_server_core::router::is_upload;
 use gay_server_core::load::{PasswordAlg, PasswordHash};
 use gay_server_core::password::{self, Own};
 use gay_server_core::secrets::Secrets;
+use gay_server_core::jobs::Taken;
 use gay_server_core::{actors, crypto, http};
 use gay_ys::value::Value;
 
@@ -103,6 +108,8 @@ struct Pending {
     uploads: Rc<[Upload]>,
     /// The app's secrets, with this request's handles.
     secrets: Rc<Secrets>,
+    /// The background job this is a run of.
+    run: Option<Rc<Taken>>,
 }
 
 struct State {
@@ -116,6 +123,13 @@ struct State {
     /// a handle from another isolate stands for nothing here. Made with
     /// the first request, as a Worker has no randomness while it loads.
     nonce: Option<String>,
+}
+
+impl State {
+    /// How long what `run` is part of may take: a request, or a job's run.
+    fn deadline_ms(&self, run: Option<&Taken>) -> u64 {
+        run.and_then(|r| gay_server_core::jobs::config(&self.config.jobs, &r.name)).map_or(self.config.deadline_ms, |c| c.deadline_ms)
+    }
 }
 
 /// The app's secrets as worker.js sent them (`"secrets"`: each name's
@@ -208,6 +222,7 @@ pub extern "C" fn gs_load(ptr: *mut u8, len: usize) -> u32 {
             "trust-proxy": config.trust_proxy,
             "error-headers": config.error_headers,
             "cron": config.cron.iter().map(|c| c.expr.clone()).collect::<Vec<_>>(),
+            "jobs": config.jobs.iter().map(|(n, j)| (n.clone(), json!(j.deadline_ms))).collect::<Map<String, Json>>(),
             "actors": config.actors.iter().map(|(kind, a)| (kind.clone(), json!({
                 "sockets": a.limits.sockets,
                 "per-ip": a.limits.per_ip,
@@ -341,8 +356,12 @@ pub extern "C" fn gs_begin(meta: *mut u8, meta_len: usize, body: *mut u8, body_l
         // gs_drop never came) is long past its deadline: forget its ask.
         // A streamed reply may go on for hours: each of its parts has a
         // deadline of its own, and waits as long as its client reads slowly.
-        let stale = st.config.deadline_ms.saturating_mul(2);
-        st.pending.retain(|_, p| p.now.saturating_add(if p.part { stale.max(PART_STALE_MS) } else { stale }) > now);
+        let mut pending = std::mem::take(&mut st.pending);
+        pending.retain(|_, p| {
+            let stale = st.deadline_ms(p.run.as_deref()).saturating_mul(2);
+            p.now.saturating_add(if p.part { stale.max(PART_STALE_MS) } else { stale }) > now
+        });
+        st.pending = pending;
         let secrets = secrets_of(st, &m, text(m.get("id")));
         let handles = secrets.handles();
         let incoming = Incoming {
@@ -365,7 +384,7 @@ pub extern "C" fn gs_begin(meta: *mut u8, meta_len: usize, body: *mut u8, body_l
             Err((status, e)) => return Ok(error(status, &e, st)),
         };
         let step = st.iso.begin(req);
-        Ok(next(st, step, 0, now, false, uploads, secrets))
+        Ok(next(st, step, 0, now, false, uploads, secrets, None))
     }))
 }
 
@@ -381,7 +400,7 @@ pub extern "C" fn gs_scheduled(ptr: *mut u8, len: usize) -> u32 {
         let secrets = secrets_of(st, &m, text(m.get("id")));
         let event = scheduled_event(text(m.get("cron")), time, now, &env, &secrets.handles(), text(m.get("id")));
         let step = st.iso.scheduled(event);
-        Ok(next(st, step, 0, now, false, Rc::from([]), secrets))
+        Ok(next(st, step, 0, now, false, Rc::from([]), secrets, None))
     }))
 }
 
@@ -391,7 +410,7 @@ pub extern "C" fn gs_resume(k: u32, ptr: *mut u8, len: usize) -> u32 {
     put(with_state(|st| {
         let Some(mut p) = st.pending.remove(&(k as u64)) else { return Err(format!("no ask {k}")) };
         let m = json_in(&input, "the answers")?;
-        if p.part {
+        if p.part || p.run.is_some() {
             p.now = m.get("now").and_then(Json::as_u64).unwrap_or(p.now);
         }
         for pair in m.get("answers").and_then(Json::as_array).into_iter().flatten() {
@@ -408,7 +427,7 @@ pub extern "C" fn gs_resume(k: u32, ptr: *mut u8, len: usize) -> u32 {
         let answers: Vec<Json> = p.answers.into_iter().map(|a| a.unwrap_or_else(|| failed("no answer"))).collect();
         let answer = if p.all { Json::Array(answers) } else { answers.into_iter().next().unwrap_or(Json::Null) };
         let step = if p.part { st.iso.part(p.k, &answer) } else { st.iso.resume(p.k, &answer) };
-        Ok(next(st, step, p.asks, p.now, p.part, p.uploads, p.secrets))
+        Ok(next(st, step, p.asks, p.now, p.part, p.uploads, p.secrets, p.run))
     }))
 }
 
@@ -489,12 +508,13 @@ fn error(status: u16, e: &str, st: &mut State) -> Vec<u8> {
 /// One ask as a job for the Worker (`{"i" i "fetch" ..}`, `{"i" i "sleep"
 /// ms}`, `{"i" i "sql" ..}`, `{"i" i "channel" ..}`), or its answer when it
 /// is answered here (crypto, random, a bad ask).
-fn job(e: &Json, i: usize, config: &AppConfig, secrets: &Secrets, now: u64, uploads: &[Upload]) -> Result<(Json, Option<Finish>), Json> {
-    job_of(e, i, config, secrets, now, uploads).map_err(|a| secrets.scrub(a))
+fn job(e: &Json, i: usize, st: &State, secrets: &Secrets, now: u64, uploads: &[Upload], run: Option<&Taken>) -> Result<(Json, Option<Finish>), Json> {
+    job_of(e, i, st, secrets, now, uploads, run).map_err(|a| secrets.scrub(a))
 }
 
-fn job_of(e: &Json, i: usize, config: &AppConfig, secrets: &Secrets, now: u64, uploads: &[Upload]) -> Result<(Json, Option<Finish>), Json> {
-    Ok((match sort(e, config, secrets, config.deadline_ms as f64, now) {
+fn job_of(e: &Json, i: usize, st: &State, secrets: &Secrets, now: u64, uploads: &[Upload], run: Option<&Taken>) -> Result<(Json, Option<Finish>), Json> {
+    let config = &st.config;
+    Ok((match sort(e, config, secrets, st.deadline_ms(run) as f64, now) {
         Sorted::Done(a) => return Err(a),
         Sorted::Random(body) => {
             // SAFETY: gs_random fills exactly b.len() bytes of b.
@@ -523,6 +543,9 @@ fn job_of(e: &Json, i: usize, config: &AppConfig, secrets: &Secrets, now: u64, u
             // D1 would run a second statement; SQLite refuses it.
             if let Some(a) = gay_server_core::sql::more_than_one(&e) {
                 return Err(a);
+            }
+            if gay_server_core::jobs::adds(&e) {
+                return jobs::ask(&e, i, config, now, run).map(|(j, f)| (j, Some(f)));
             }
             let mut j = e;
             j["i"] = json!(i);
@@ -593,6 +616,9 @@ enum Finish {
     Hash { salt: Vec<u8>, i: u32 },
     /// `{"derived" hex}` with a stored hash's parameters: does it match.
     Check { stored: PasswordHash, dummy: bool },
+    /// A `job` ask's statement, and a `sql-batch` with jobs in it.
+    Job(gay_server_core::jobs::Then),
+    Jobs(Vec<Option<gay_server_core::jobs::Then>>),
 }
 
 impl Finish {
@@ -603,6 +629,8 @@ impl Finish {
         };
         match self {
             Finish::Fetch => fetched(a),
+            Finish::Job(then) => then.answer(a),
+            Finish::Jobs(then) => gay_server_core::jobs::batch_answer(a.clone(), &then),
             Finish::Slice { start, end, size } => match a.get("bytes").and_then(Json::as_str) {
                 Some(b) => json!({"ok": true, "bytes": b, "start": start, "end": end, "size": size}),
                 None => failed(format!("blob read-upload: {}", text(a.get("error")))),
@@ -665,7 +693,7 @@ fn later_jobs(r: &Reply, st: &mut State, secrets: &Secrets, now: u64) -> Vec<Jso
     }
     let mut jobs = Vec::new();
     for (i, e) in list.iter().enumerate() {
-        match job(e, i, &st.config, secrets, now, &[]) {
+        match job(e, i, st, secrets, now, &[], None) {
             Ok((j, _)) => jobs.push(j),
             Err(a) if a.get("ok") == Some(&Json::Bool(false)) => st.later_log.push(format!("later: {}", text(a.get("error")))),
             Err(_) => {}
@@ -683,18 +711,19 @@ fn log(st: &mut State) -> Vec<String> {
 
 /// Answer what the app gave: a reply, jobs for the Worker, or (with every
 /// ask answered here) straight on into the app again.
-fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u64, part: bool, uploads: Rc<[Upload]>, secrets: Rc<Secrets>) -> Vec<u8> {
+fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u64, part: bool, uploads: Rc<[Upload]>, secrets: Rc<Secrets>, run: Option<Rc<Taken>>) -> Vec<u8> {
     // Wait for k with nothing to answer but nil: pulling a part.
     let waits = secrets.clone();
     let pull = |st: &mut State, k, uploads: &Rc<[Upload]>| {
         let n = st.next;
         st.next += 1;
-        st.pending.insert(n, Pending { k, answers: vec![Some(Json::Null)], finish: HashMap::new(), all: false, asks: 0, now, part: true, uploads: uploads.clone(), secrets: waits.clone() });
+        st.pending.insert(n, Pending { k, answers: vec![Some(Json::Null)], finish: HashMap::new(), all: false, asks: 0, now, part: true, uploads: uploads.clone(), secrets: waits.clone(), run: None });
         n
     };
     loop {
         let (effect, all, k) = match step {
             Err(e) => return error(500, &e, st),
+            Ok(Step::Stream { .. }) if run.is_some() => return error(500, "a job's function can't answer with a stream", st),
             Ok(Step::Stream { reply, k }) if !part => {
                 let n = pull(st, k, &uploads);
                 let later = later_jobs(&reply, st, &secrets, now);
@@ -711,6 +740,10 @@ fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u6
             Ok(Step::End) if part => return json!({"end": true, "log": st.iso.take_log()}).to_string().into_bytes(),
             Ok(Step::Stream { .. } | Step::Chunk { .. } | Step::End) => return error(500, "a streamed reply's part out of place", st),
             Ok(Step::Reply(_)) if part => return error(500, "a reply in the middle of a streamed one", st),
+            Ok(Step::Reply(r)) if run.is_some() => {
+                let later = later_jobs(&r, st, &secrets, now);
+                return json!({"ended": r.data, "later": later, "log": log(st)}).to_string().into_bytes();
+            }
             Ok(Step::Reply(r)) => {
                 let r = r.with_error_headers(&st.config.error_headers);
                 let later = later_jobs(&r, st, &secrets, now);
@@ -722,8 +755,9 @@ fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u6
             }
             Ok(Step::Ask { effect, all, k }) => (effect, all, k),
         };
-        if asks >= st.config.asks {
-            return error(500, &format!("more than {} asks in one request (app.yaml limits.asks)", st.config.asks), st);
+        let (most, of) = if run.is_some() { (st.config.job_asks, "one run of a job (app.yaml limits.job-asks)") } else { (st.config.asks, "one request (app.yaml limits.asks)") };
+        if asks >= most {
+            return error(500, &format!("more than {most} asks in {of}"), st);
         }
         asks += 1;
         let effects = match (all, effect) {
@@ -739,7 +773,7 @@ fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u6
         let mut jobs = Vec::new();
         let mut finish = HashMap::new();
         for (i, e) in effects.iter().enumerate() {
-            match job(e, i, &st.config, &secrets, now, &uploads) {
+            match job(e, i, st, &secrets, now, &uploads, run.as_deref()) {
                 Err(a) => answers.push(Some(a)),
                 Ok((job, f)) => {
                     if let Some(f) = f {
@@ -758,7 +792,7 @@ fn next(st: &mut State, mut step: Result<Step, String>, mut asks: usize, now: u6
         }
         let n = st.next;
         st.next += 1;
-        st.pending.insert(n, Pending { k, answers, finish, all, asks, now, part, uploads, secrets });
+        st.pending.insert(n, Pending { k, answers, finish, all, asks, now, part, uploads, secrets, run });
         return json!({"jobs": jobs, "k": n, "log": st.iso.take_log()}).to_string().into_bytes();
     }
 }

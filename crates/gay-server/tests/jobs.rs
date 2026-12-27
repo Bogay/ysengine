@@ -238,11 +238,39 @@ fn the_command_line_and_what_doesnt_load() {
     assert!(run(&[]).unwrap().contains("waiting"));
     assert!(run(&["cancel", &id]).is_ok());
 
-    let e = gay_server::workers::build(&dir, &dir.join("dist"), gay_server::workers::Wasm::File("x".into()), &[]).unwrap_err();
-    assert!(e.contains("Workers"), "{e}");
     let dir = app("none", "", "jobs: {work: {done: check}}\n");
     let e = start(&dir, Options { port: Some(0), ..Options::default() }).err().unwrap();
     assert_eq!(e, "app.yaml has jobs.work, but main.ys defines no work(event) for it");
+}
+
+/// What `build --target workers` writes for jobs (workers/e2e.mjs runs them there).
+#[test]
+fn a_worker_gets_a_queue_and_a_cron() {
+    let build = |name: &str, yaml: &str| {
+        let dir = app(name, "defn work(event): job-done()\ndefn scheduled(event): text('')\n", yaml);
+        let (dist, wasm) = (dir.join("dist"), dir.join("w.wasm"));
+        std::fs::write(&wasm, "").unwrap();
+        gay_server::workers::build(&dir, &dist, gay_server::workers::Wasm::File(wasm), &[]).map(|()| std::fs::read_to_string(dist.join("wrangler.toml")).unwrap())
+    };
+    let t = build("queue", "jobs: {work: }\nlimits: {jobs-at-once: 3}\ncron: ['0 * * * *']\nworkers: {name: shop}\n").unwrap();
+    for part in ["binding = \"JOBS\"\nqueue = \"shop-jobs\"", "[[queues.consumers]]\nqueue = \"shop-jobs\"", "max_concurrency = 3\n", "crons = [\"0 * * * *\", \"* * * * *\"]"] {
+        assert!(t.contains(part), "no {part} in {t}");
+    }
+    let t = build("no-queue", "cron: ['0 * * * *']\n").unwrap();
+    assert!(!t.contains("queues") && t.contains("crons = [\"0 * * * *\"]"), "{t}");
+    let e = build("too-long", "jobs: {work: {deadline-ms: 900000}}\n").unwrap_err();
+    assert!(e.contains("jobs.work.deadline-ms is 900000 ms"), "{e}");
+}
+
+/// The error of a transaction that fails as it ends names no statement.
+#[test]
+fn a_constraint_checked_at_the_end_is_a_failed_try() {
+    let main = "defn work(event): job-done(nil vector(vector('INSERT INTO debts (id, to_id) VALUES (1, 99)')))\n";
+    let dir = app("commit", main, "jobs: {work: {tries: 1}}\n");
+    std::fs::write(dir.join("migrations/002.sql"), "CREATE TABLE debts (id INTEGER PRIMARY KEY, to_id INTEGER REFERENCES debts (id) DEFERRABLE INITIALLY DEFERRED);").unwrap();
+    let s = serve(&dir);
+    let j = until(&s, &add(&s, "work/x"), "failed");
+    assert_eq!(j["error"], "job-done's statements: FOREIGN KEY constraint failed");
 }
 
 #[test]

@@ -3,7 +3,7 @@
 //! The output folder holds:
 //!
 //! - `worker.js`: the Worker (crates/gay-server/workers/worker.js), the same
-//!   for every app: it reads requests and does the asks (fetch, sleep, D1).
+//!   for every app: it reads requests and does the asks (fetch, sleep, D1); `channels.js` is its part for channels.
 //! - `gay-server.wasm`: crates/gay-server/workers/wasm, gay-server-core as a
 //!   wasm module: routes, YS, crypto, the fetch allow-list.
 //! - `app.js`: the app as data: app.yaml, main.ys, the `content:` folders'
@@ -26,6 +26,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 pub const WORKER_JS: &str = include_str!("../workers/worker.js");
+const CHANNELS_JS: &str = include_str!("../workers/channels.js");
 
 /// Where the wasm module comes from.
 pub enum Wasm {
@@ -65,6 +66,20 @@ fn workers_settings(app: &App, vars: &[(String, String)]) -> Result<gay_server_c
     w.d1 = from_env.d1.or(w.d1);
     w.r2 = from_env.r2.or(w.r2);
     Ok(w)
+}
+
+/// The longest a job may run on Workers.
+const JOB_MS: u64 = 14 * 60_000;
+/// The Cron Trigger that looks after jobs (worker.js `tend`).
+const EACH_MINUTE: &str = "* * * * *";
+
+/// The Cron Triggers a Worker needs: app.yaml `cron`, and one for jobs.
+fn crons(app: &App) -> Vec<&str> {
+    let mut l: Vec<&str> = app.config.cron.iter().map(|c| c.expr.as_str()).collect();
+    if !app.config.jobs.is_empty() && !l.contains(&EACH_MINUTE) {
+        l.push(EACH_MINUTE);
+    }
+    l
 }
 
 fn wrangler_toml(name: &str, app: &App, w: &gay_server_core::config::WorkersConfig, has_migrations: bool) -> String {
@@ -164,10 +179,16 @@ bucket_name = \"{bucket}\"
             "\n# app.yaml static: the folder's files, copied to public/ by gay-server build.\n# Cloudflare serves them before the Worker runs; static-cache and static-headers\n# go into public/_headers.\n[assets]\ndirectory = \"./public\"\n",
         );
     }
-    if !app.config.cron.is_empty() {
-        let crons: Vec<String> = app.config.cron.iter().map(|c| format!("\"{}\"", c.expr)).collect();
+    if !app.config.jobs.is_empty() {
+        let most = if app.config.jobs_at_once > 0 { format!("max_concurrency = {}\n", app.config.jobs_at_once.min(250)) } else { String::new() };
         t.push_str(&format!(
-            "\n# app.yaml cron: when Cloudflare calls main.ys's scheduled(event) (UTC). Keep\n# the two lists the same; `wrangler dev --test-scheduled` runs one at /__scheduled.\n[triggers]\ncrons = [{}]\n",
+            "\n# Background jobs (app.yaml jobs): a queue that wakes the Worker when there is one\n# (the jobs themselves are in the database). Make it once with\n#   npx wrangler queues create {name}-jobs\n# `wrangler dev` uses a local one.\n[[queues.producers]]\nbinding = \"JOBS\"\nqueue = \"{name}-jobs\"\n\n[[queues.consumers]]\nqueue = \"{name}-jobs\"\nmax_batch_size = 1\nmax_batch_timeout = 0\n{most}\n# A call's CPU time is at most 30 s; the Paid plan allows up to 5 minutes:\n# [limits]\n# cpu_ms = 300000\n"
+        ));
+    }
+    let crons: Vec<String> = crons(app).iter().map(|c| format!("\"{c}\"")).collect();
+    if !crons.is_empty() {
+        t.push_str(&format!(
+            "\n# app.yaml cron: when Cloudflare calls main.ys's scheduled(event) (UTC). Keep\n# the two lists the same (app.yaml jobs need \"* * * * *\" too); `wrangler dev --test-scheduled` runs one at /__scheduled.\n[triggers]\ncrons = [{}]\n",
             crons.join(", ")
         ));
     }
@@ -286,10 +307,14 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm, vars: &[(String, String)]) -> R
     // Fail here, not on the first request: the app must load.
     Isolate::load(&app)?;
     if !app.config.jobs.is_empty() {
-        return Err("app.yaml has jobs, which don't run on Cloudflare Workers yet".into());
+        // A queue's consumer has 15 minutes, and what comes after the job takes a moment.
+        if let Some((name, j)) = app.config.jobs.iter().find(|(_, j)| j.deadline_ms > JOB_MS) {
+            return Err(format!("app.yaml: jobs.{name}.deadline-ms is {} ms, but a job may run for at most {JOB_MS} ms (14 minutes) on Cloudflare Workers", j.deadline_ms));
+        }
     }
     let (plugins, plugin_files) = own_plugins(dir, &app)?;
     let migs: Vec<_> = migrations(dir, &app.config.requires)?.into_iter().map(|(name, sql)| json!([name, split_sql(&sql)])).collect();
+    let tables = if app.config.jobs.is_empty() { Vec::new() } else { split_sql(gay_server_core::jobs::TABLES) };
     let config_text = match std::fs::read_to_string(dir.join("app.yaml")) {
         Ok(t) => Some(t),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -304,7 +329,7 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm, vars: &[(String, String)]) -> R
     };
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     let write = |name: &str, bytes: &[u8]| std::fs::write(out.join(name), bytes).map_err(|e| format!("{}: {e}", out.join(name).display()));
-    let data = json!({"config": config_text, "main": app.main_name, "src": app.main_src, "migrations": migs, "content": *app.content, "plugins": plugins});
+    let data = json!({"config": config_text, "main": app.main_name, "src": app.main_src, "migrations": migs, "tables": tables, "content": *app.content, "plugins": plugins});
     // The static: folder, as Cloudflare's static assets: served before the
     // Worker runs, with their own ETags and caching.
     let assets = out.join("public");
@@ -339,10 +364,11 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm, vars: &[(String, String)]) -> R
         write(name, bytes)?;
     }
     write("worker.js", WORKER_JS.as_bytes())?;
+    write("channels.js", CHANNELS_JS.as_bytes())?;
     let module = std::fs::read(&wasm_path).map_err(|e| format!("{}: {e}", wasm_path.display()))?;
     write("gay-server.wasm", &module)?;
     if !out.join("wrangler.toml").exists() {
-        write("wrangler.toml", wrangler_toml(&worker_name(dir), &app, &workers_settings(&app, vars)?, !migs.is_empty()).as_bytes())?;
+        write("wrangler.toml", wrangler_toml(&worker_name(dir), &app, &workers_settings(&app, vars)?, !migs.is_empty() || !tables.is_empty()).as_bytes())?;
     } else {
         let t = std::fs::read_to_string(out.join("wrangler.toml")).unwrap_or_default();
         if !t.contains("CHANNELS") {
@@ -354,8 +380,11 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm, vars: &[(String, String)]) -> R
         if app.config.static_dir.is_some() && !t.contains("[assets]") {
             eprintln!("[gay-server] note: {} has no [assets] directory = \"./public\", so app.yaml static isn't served", out.join("wrangler.toml").display());
         }
-        if let Some(c) = app.config.cron.iter().find(|c| !t.contains(&format!("\"{}\"", c.expr))) {
-            eprintln!("[gay-server] note: app.yaml cron {:?} isn't in {}'s [triggers] crons", c.expr, out.join("wrangler.toml").display());
+        if !app.config.jobs.is_empty() && !t.contains("JOBS") {
+            eprintln!("[gay-server] note: {} binds no JOBS queue, so app.yaml jobs can't run (see docs/server-jobs.md)", out.join("wrangler.toml").display());
+        }
+        if let Some(c) = crons(&app).into_iter().find(|c| !t.contains(&format!("\"{c}\""))) {
+            eprintln!("[gay-server] note: {} needs the cron {c:?} in {}'s [triggers] crons", if c == EACH_MINUTE { "app.yaml jobs" } else { "app.yaml cron" }, out.join("wrangler.toml").display());
         }
     }
     if let Some((kind, _)) = app.config.actors.iter().find(|(_, a)| a.webtransport) {
