@@ -596,13 +596,13 @@ pub fn code_answer(root: &Path, r: &Value, editor: Option<&'static dyn EditorFs>
 /// cell-center [shadow-prelude]`): the `correctness` rules and the
 /// `shadow` ones, at the levels lint.yaml gives them. A `# shadow-ok`
 /// comment right above a definition, or `# lint: allow(rule)`, silences one.
-/// The names test files replace are left out: `gay test` prints those of a file that fails.
+/// Test files are not read for it: `gay test` prints the names that one that fails replaces.
 pub fn load_findings(root: &Path) -> Vec<String> {
     let only = code_paths(root);
     if only.is_empty() {
         return vec![];
     }
-    let Ok(a) = Files::new(root, Access::Read).code(&json!({"fs": "code", "op": "lint", "only": only})) else { return vec![] };
+    let Ok(a) = Files::new(root, Access::Read).code(&json!({"fs": "code", "op": "lint", "only": only, "tests": []})) else { return vec![] };
     gay_ys_host::rules::load_lines(&a)
 }
 
