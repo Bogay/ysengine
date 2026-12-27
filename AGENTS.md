@@ -90,9 +90,9 @@ A change a game author could notice gets a file in `changelog.d/` (`<name>.<kind
   Bogay/gay-plugins; one game's rules stay in that game's own `plugins/` in
   gay-engine-examples (CONTRIBUTING.md, "Where a new plugin goes").
 - Before each minor release, and after a big refactor merges (a crate split, a replaced subsystem),
-  review code quality: duplicate helpers, stale comments, oversized files, inconsistent patterns.
-  Fix what it finds in small pull requests before the release is prepared (CONTRIBUTING.md,
-  "Making a release").
+  review code quality: duplicate helpers (`just duplicate-code` lists candidates), stale comments,
+  oversized files, inconsistent patterns. Fix what it finds in small pull requests before the
+  release is prepared (CONTRIBUTING.md, "Making a release").
 
 ## Setup
 
