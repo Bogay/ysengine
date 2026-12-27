@@ -76,6 +76,8 @@ A file that opens is still a stranger's:
 - **Show a card before anything changes.** `title`, `about`, `author` and the texts in `from` come without the
   characters that turn the writing's direction. `author` is only what the file says, so write "says it is
   by Ann".
+- **The data may not parse.** `data.yaml` is known to be YAML, but nothing has read `data.json` or `data.txt`,
+  so load JSON as `try(json/load(work.data) catch(Exception e nil))`: a bad file then gives nil, not an error.
 - **Check every value of the data** as you would a save from another player. [`schema`](schema.md) helps with
   the shape. When the version is an older one, the game brings it up to date first.
 - **A blueprint gives no resources.** What it places costs the player what it always costs.
