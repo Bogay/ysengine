@@ -207,6 +207,21 @@ export class GameAudio {
     return { name, pos, playing: running() };
   }
 
+  /** How loud the metered buses are, for the next update's input.audio:
+   *  `{levels: {voice: {peak, rms}}}`, or null without any. */
+  levels() {
+    const levels = this.busGraph.levels();
+    return levels && { levels };
+  }
+
+  /** Give an update's input what this machine's audio knows, where the input
+   *  doesn't say already: input.music and input.audio. */
+  fill(input) {
+    const music = this.music(), audio = this.levels();
+    if (music && !input.music) input.music = music;
+    if (audio && !input.audio) input.audio = audio;
+  }
+
   /** Carry out the rules' commands (JSON text). */
   apply(text) {
     for (const c of JSON.parse(text)) {

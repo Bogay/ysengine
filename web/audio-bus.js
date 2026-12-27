@@ -20,7 +20,8 @@
 // where its filters stop) and nothing is reconnected.
 //
 // A bus with sends also goes, from its duck through a gain for each, into the
-// buses it names, which are made with it.
+// buses it names, which are made with it. A metered bus also goes, from its
+// duck, into an AnalyserNode for each of its two channels, which `levels` reads.
 //
 // Two differences, both small: the compressor looks 6 ms ahead, so a bus with
 // one is that much later than on the desktop, and a reverb whose room or
@@ -36,6 +37,7 @@ const TOP = 0.45; // of the sample rate: the highest cutoff, where the lowpass s
 const MAX_DELAY = 2; // crates/gay-formats/src/audio_buses.rs MAX_DELAY
 const Q = (q) => 20 * Math.log10(q); // a biquad's lowpass/highpass Q is in dB
 const QUIET = 3e-5; // -90 dB: where a reverb's impulse is cut off
+const METER_SIZE = 4096; // samples a meter keeps: 85 ms at 48 kHz, more than an update at 12 a second
 const ROOMS = 8; // impulses kept, for rooms set again
 
 /** Where `param` is at time `t`, by the ramp this file last gave it. */
@@ -83,9 +85,12 @@ export class Buses {
   constructor(context, impulse) {
     this.context = context;   // () => the AudioContext, once there is one
     this.impulse = impulse;   // (room, damp, rate, channel) => Float32Array: a reverb's wet sound
-    this.defs = new Map();    // name -> {name, parent, volume, level, effects, duck, sends}
+    this.defs = new Map();    // name -> {name, parent, volume, level, effects, duck, sends, meter}
     this.nodes = new Map();   // name -> the bus's nodes, once made
     this.active = new Map();  // name -> sounds playing on it or under it
+    this.heard = new Map();   // metered bus -> its level when last read
+    this.heardAt = 0;         // when that was, on the context's clock
+    this.samples = null;      // what a meter's samples are read into
     this.rooms = new Map();   // "rate room damp" -> the reverb's impulse as an AudioBuffer
     for (const name of ['master', 'music', 'sound']) {
       this.defs.set(name, { name, parent: name === 'master' ? null : 'master', volume: 1, level: 1, effects: {}, duck: null, sends: {} });
@@ -115,10 +120,17 @@ export class Buses {
       this.apply(n, this.defs.get(d.name), this.context().currentTime, 0, false, true);
     }
     const now = this.context()?.currentTime ?? 0;
-    // A bus config dropped plays on, but sends nowhere.
+    // A bus config dropped plays on, but sends nowhere and has no meter.
     const listed = new Set(list.map((d) => d.name));
-    for (const d of this.defs.values()) if (!listed.has(d.name)) d.sends = {};
-    for (const [name, n] of [...this.nodes]) this.route(n, this.defs.get(name).sends, now);
+    for (const d of this.defs.values()) {
+      if (listed.has(d.name)) continue;
+      d.sends = {};
+      d.meter = false;
+    }
+    for (const [name, n] of [...this.nodes]) {
+      this.route(n, this.defs.get(name).sends, now);
+      this.meter(n, this.defs.get(name).meter);
+    }
     for (const d of this.defs.values()) {
       const n = this.nodes.get(d.name);
       if (!n) continue;
@@ -156,6 +168,58 @@ export class Buses {
       }
       to(s.gain.gain, amount);
     }
+  }
+
+  /** Put a meter on node `n`, or take it off: always two channels, as the
+   *  desktop plays, so a mono sound reads the same as there. */
+  meter(n, on) {
+    if (!!on === !!n.meter) return;
+    if (!on) {
+      n.duck.disconnect(n.meter.stereo);
+      n.meter = null;
+      return;
+    }
+    const ctx = this.context();
+    const stereo = ctx.createGain();
+    stereo.channelCount = 2;
+    stereo.channelCountMode = 'explicit';
+    const split = ctx.createChannelSplitter(2);
+    n.duck.connect(stereo).connect(split);
+    const sides = [0, 1].map((c) => {
+      const a = ctx.createAnalyser();
+      a.fftSize = METER_SIZE;
+      split.connect(a, c);
+      return a;
+    });
+    n.meter = { stereo, sides };
+  }
+
+  /** How loud the metered buses came out since the last call, for the next
+   *  update's input.audio: `{name: {peak, rms}}`, or null without any. Two
+   *  calls at the same time on the audio clock read the same. */
+  levels() {
+    const names = [...this.defs.values()].filter((d) => d.meter).map((d) => d.name);
+    if (!names.length) return null;
+    const ctx = this.context();
+    const now = ctx?.currentTime ?? 0;
+    if (now === this.heardAt) return Object.fromEntries(names.map((n) => [n, this.heard.get(n) ?? { peak: 0, rms: 0 }]));
+    const count = Math.max(1, Math.min(METER_SIZE, Math.round((now - this.heardAt) * ctx.sampleRate)));
+    this.heardAt = now;
+    this.samples ??= new Float32Array(METER_SIZE);
+    const round = (x) => Math.round(x * 1e4) / 1e4;
+    this.heard = new Map(names.map((name) => {
+      let peak = 0, sum = 0;
+      for (const side of this.nodes.get(name)?.meter?.sides ?? []) {
+        side.getFloatTimeDomainData(this.samples); // the newest last
+        for (let i = METER_SIZE - count; i < METER_SIZE; i++) {
+          const x = Math.abs(this.samples[i]);
+          if (x > peak) peak = x;
+          sum += x * x;
+        }
+      }
+      return [name, { peak: round(peak), rms: round(Math.sqrt(sum / (2 * count))) }];
+    }));
+    return Object.fromEntries(this.heard);
   }
 
   /** A `bus` command: ramp what it names (volume, level, effects, sends) over
@@ -234,6 +298,7 @@ export class Buses {
       room: null, // the reverb playing: {room, damp, convolver, wet}
       gone: [],   // reverbs fading out: {convolver, wet, end}
       volume: gain(1), level: gain(1), duck: gain(1),
+      meter: null, // {stereo, sides: an analyser for each channel}, on a metered bus
       sends: new Map(), // the bus sent to -> {gain, into: that bus's nodes}
       on: { highpass: false, lowpass: false, compressor: false, delay: false, reverb: false },
       idleAt: {}, // when an effect turned off stops: its filter steps to doing nothing
@@ -249,6 +314,7 @@ export class Buses {
     this.nodes.set(name, n);
     this.apply(n, d, ctx.currentTime, 0, true, true);
     this.sendAt(n, d.sends, (param, v) => setAt(param, v, ctx.currentTime));
+    this.meter(n, d.meter);
     const on = d.duck && (this.active.get(d.duck.by) ?? 0) > 0;
     if (on) rampTo(n.duck.gain, d.duck.to, ctx.currentTime, d.duck.attack, false);
     return n;

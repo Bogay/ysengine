@@ -10,6 +10,7 @@
 //! Touches are `input.touches` (see `Touch`); the first finger down also
 //! moves the mouse and holds `mouse-left`, so mouse UIs work on a touch screen.
 
+use gay_formats::audio_buses::Level;
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
@@ -349,6 +350,8 @@ pub struct Input {
     pub preedit_changed: bool,
     /// The music now (input.music), set by the host before each update.
     pub music: Option<MusicState>,
+    /// How loud the metered buses are (input.audio), set as the music is.
+    pub levels: Option<Levels>,
     /// input.mouse.clicks: 1, 2 or 3 when a mouse button was pressed since
     /// the last update (a single, double or triple click), else 0.
     pub clicks: u8,
@@ -381,6 +384,16 @@ pub struct MusicState {
     pub name: String,
     pub pos: f64,
     pub playing: bool,
+}
+
+/// The levels of the metered buses by name: `input.audio` is
+/// `{"levels" {"voice" {"peak" 0.71 "rms" 0.32}}}`, absent without any.
+pub type Levels = BTreeMap<String, Level>;
+
+/// `input.audio` as JSON.
+pub fn levels_json(levels: &Levels) -> Value {
+    let of = |l: &Level| json!({"peak": l.peak, "rms": l.rms});
+    json!({"levels": levels.iter().map(|(n, l)| (n.clone(), of(l))).collect::<Map<_, _>>()})
 }
 
 /// One player's input with nothing held or pressed, as it travels: what every
@@ -441,6 +454,9 @@ impl Input {
         }
         if let Some(m) = &self.music {
             v["music"] = json!(m);
+        }
+        if let Some(l) = &self.levels {
+            v["audio"] = levels_json(l);
         }
         if let Some(w) = &self.mouse_window {
             v["mouse"]["window"] = json!(w);
@@ -585,6 +601,9 @@ impl Input {
                     (YscValue::str("playing"), YscValue::Bool(mu.playing)),
                 ])),
             );
+        }
+        if let Some(l) = &self.levels {
+            m.insert(keys.intern("audio"), from_json_interned(&levels_json(l), keys));
         }
         if let Some(d) = &self.desk {
             for (k, v) in d {
@@ -1108,6 +1127,17 @@ mod tests {
         let ysc = i.to_ysc(0.0, 0, &mut YscKeyCache::default());
         let j = gay_ys_host::gay_ys::value::to_json(&YscValue::map(ysc));
         assert_eq!(j["music"], i.to_json(0.0, 0)["music"]);
+    }
+
+    #[test]
+    fn levels_are_input_only_with_meters() {
+        let mut i = Input::default();
+        assert!(i.to_json(0.0, 0).get("audio").is_none());
+        i.levels = Some(Levels::from([("tr0".into(), Level { peak: 0.71, rms: 0.0 })]));
+        let want = json!({"levels": {"tr0": {"peak": 0.71, "rms": 0.0}}});
+        assert_eq!(i.to_json(0.0, 0)["audio"], want);
+        let ysc = i.to_ysc(0.0, 0, &mut YscKeyCache::default());
+        assert_eq!(gay_ys_host::gay_ys::value::to_json(&YscValue::map(ysc))["audio"], want);
     }
 
     #[test]

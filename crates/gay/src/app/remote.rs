@@ -235,6 +235,11 @@ impl App {
         {
             input["music"] = json!(m);
         }
+        if let Some(l) = self.audio.levels_state()
+            && input.get("audio").is_none()
+        {
+            input["audio"] = gay_core::input::levels_json(&l);
+        }
     }
 
     /// The game's picture now, for the editor: `{"shot" {"png" base64 "size"

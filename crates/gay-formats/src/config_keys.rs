@@ -273,7 +273,7 @@ pub const KEYS: &[Key] = &[
     at("http", "hosts", key("http", Type::NameOrNames, "0.2.0", "hosts the http effect may reach")),
     within("package", key("shared", Type::Names, "0.7.0", "the shared-state keys a hosted world asks its hub to write: gay bundle --sign signs them into its release statement's wants (docs/plugins/world-update.md)")),
     within("http", key("servers", Type::Map, "0.4.0", "the game's servers by name, each an address (env.servers); --server or ?server.NAME= points one elsewhere, and http may reach them")),
-    key("buses", Type::Map, "0.6.0", "audio buses by name, each with a parent, volume, effects, duck and sends (docs/prelude/sound.md, Buses)"),
+    key("buses", Type::Map, "0.6.0", "audio buses by name, each with a parent, volume, effects, duck, sends and meter (docs/prelude/sound.md, Buses)"),
     key("secrets", Type::Text, "0.3.0", "passkey: the browser unlocks the secret effect's secrets with a passkey (WebAuthn PRF)"),
     key("engine", Type::Text, "0.1.0", "the GAY Engine version the game was made for"),
     within("run", key("memory-limit", Type::Whole, "0.2.0", "MB the game may use (ysc)")),

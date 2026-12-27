@@ -173,6 +173,11 @@ check('a bad effect is noted once', logs.filter((l) => l.includes('bad sound-sto
 
 a.effect({ music: null });
 check('no music, no input.music', a.music() === null);
+{
+  const input = {};
+  a.fill(input);
+  check('no meters, no input.audio', same(input, {}));
+}
 
 // `at`: placed on the context's clock from the tick's nominal time, a fixed
 // latency ahead (crates/gay-formats/src/audio_rules.rs Timeline), while other sounds start at once.

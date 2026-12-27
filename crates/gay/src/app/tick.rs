@@ -280,6 +280,7 @@ impl App {
             return;
         }
         self.input.music = self.audio.music_state(dt);
+        self.input.levels = self.audio.levels_state();
         if self.can_fast_tick() {
             self.feed_canvases();
             if let Some((w, h)) = self.input.screen && w > 0 && h > 0 {

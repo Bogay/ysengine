@@ -374,8 +374,7 @@ export class RemoteLink {
         input = fill(input, g.tick);
         if (req.exact === false) {
           if (g.config?.resizable && g.screen && !input.screen) input.screen = { ...g.screen };
-          const music = g.audio?.music?.();
-          if (music && !input.music) input.music = music;
+          g.audio?.fill?.(input);
           if (turns && again === 0 && g.wakeAt != null && !hasEdge(input)) input.woke = 'timer';
           g.wakeAt = null;
         }

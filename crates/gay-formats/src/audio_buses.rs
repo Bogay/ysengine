@@ -30,6 +30,9 @@
 //! after the bus's effects, gain and ducking. Parents and sends together never
 //! make a loop: a send that would is refused.
 //!
+//! A bus with `meter: true` is metered: how loud it comes out reaches the
+//! game in its input ([`Level`], `in.audio.levels`).
+//!
 //! The `bus` effect changes a bus's volume and effects live, ramping over
 //! `fade`: `{"bus" "world" "lowpass" 600 "fade" 0.4}` muffles it,
 //! `"lowpass" nil` takes the filter out again (it opens up over the fade),
@@ -129,6 +132,26 @@ pub struct BusDef {
     pub effects: Effects,
     pub duck: Option<Duck>,
     pub sends: Sends,
+    /// The game reads how loud it is.
+    pub meter: bool,
+}
+
+/// How loud a metered bus came out since the update before: its highest
+/// sample, and the RMS of them all, over the left and right channels, after
+/// its effects, gain and ducking. Over 1 is louder than the speakers take.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct Level {
+    pub peak: f64,
+    pub rms: f64,
+}
+
+impl Level {
+    /// From the highest sample and the sum of the squares of `n` of them.
+    /// Rounded, so a recording doesn't carry digits nobody hears.
+    pub fn of(peak: f64, sum: f64, n: u64) -> Level {
+        let round = |x: f64| (x * 1e4).round() / 1e4;
+        Level { peak: round(peak), rms: if n == 0 { 0.0 } else { round((sum / n as f64).sqrt()) } }
+    }
 }
 
 /// The buses a bus also plays into, by name, and how much of it reaches
@@ -400,7 +423,7 @@ impl BusDef {
     pub fn json(&self) -> Value {
         json!({
             "name": self.name, "parent": self.parent, "volume": self.volume, "level": self.level,
-            "effects": self.effects.json(), "duck": self.duck.as_ref().map(Duck::json), "sends": self.sends,
+            "effects": self.effects.json(), "duck": self.duck.as_ref().map(Duck::json), "sends": self.sends, "meter": self.meter,
         })
     }
 }
@@ -414,6 +437,7 @@ struct Bus {
     effects: Effects,
     duck: Option<Duck>,
     sends: Sends,
+    meter: bool,
 }
 
 /// The buses of one game, parents before their children, and the player's
@@ -442,6 +466,7 @@ fn built_in() -> Vec<Bus> {
         effects: Effects::default(),
         duck: None,
         sends: Sends::new(),
+        meter: false,
     };
     vec![bus(MASTER, None), bus(MUSIC, Some(MASTER)), bus(SOUND, Some(MASTER))]
 }
@@ -487,7 +512,12 @@ impl Buses {
     }
 
     fn def(&self, b: &Bus) -> BusDef {
-        BusDef { name: b.name.clone(), parent: b.parent.clone(), volume: b.volume, level: self.level(&b.name), effects: b.effects, duck: b.duck.clone(), sends: b.sends.clone() }
+        BusDef { name: b.name.clone(), parent: b.parent.clone(), volume: b.volume, level: self.level(&b.name), effects: b.effects, duck: b.duck.clone(), sends: b.sends.clone(), meter: b.meter }
+    }
+
+    /// The buses whose levels the game reads.
+    pub fn metered(&self) -> impl Iterator<Item = &str> {
+        self.list.iter().filter(|b| b.meter).map(|b| b.name.as_str())
     }
 
     /// Every bus, parents first, as the player builds them.
@@ -541,7 +571,7 @@ impl Buses {
     }
 
     /// config()'s `buses:` (nil or a map of bus name to `{parent volume
-    /// effects duck sends}`). Returns the commands (the whole set of buses, when
+    /// effects duck sends meter}`). Returns the commands (the whole set of buses, when
     /// it changed) and notes for whatever it could not use. The buses start
     /// again from config (the `bus` effect's changes go); the player's
     /// levels stay.
@@ -572,7 +602,7 @@ impl Buses {
         let mut read: Vec<Bus> = Vec::new();
         for (name, s) in &decl {
             let what = format!("bus {name:?}");
-            if let Some(n) = unknown_keys(s, &["parent", "volume", "effects", "duck", "sends"], &what) {
+            if let Some(n) = unknown_keys(s, &["parent", "volume", "effects", "duck", "sends", "meter"], &what) {
                 notes.push(n);
             }
             let built = [MASTER, MUSIC, SOUND].contains(&name.as_str());
@@ -630,8 +660,16 @@ impl Buses {
                     Sends::new()
                 }),
             };
+            let meter = match s.get("meter") {
+                None | Some(Value::Null) => false,
+                Some(Value::Bool(b)) => *b,
+                Some(v) => {
+                    notes.push(format!("{what}: meter wants true or false, not {v}"));
+                    false
+                }
+            };
             let parent = if built { list.iter().find(|b| b.name == *name).and_then(|b| b.parent.clone()) } else { Some(parent.unwrap_or_else(|| MASTER.into())) };
-            read.push(Bus { name: name.clone(), parent, volume, effects, duck, sends });
+            read.push(Bus { name: name.clone(), parent, volume, effects, duck, sends, meter });
         }
         // Built-in ones in place, then the game's, each after its parent.
         for b in read.iter().filter(|b| [MASTER, MUSIC, SOUND].contains(&b.name.as_str())) {
@@ -972,6 +1010,18 @@ mod tests {
         assert_eq!(sends(&b, "a")["echo"], 0.0);
         assert!(b.change(&json!({"bus": "echo", "sends": {"a": 1}})).unwrap_err().contains("loop"));
         assert!(b.change(&json!({"bus": "ghost", "sends": {"a": 1}})).unwrap_err().contains("\"ghost\" is no bus"));
+    }
+
+    #[test]
+    fn meters_are_opt_in() {
+        let mut b = Buses::default();
+        assert_eq!(b.metered().count(), 0);
+        let (_, notes) = b.configure(&json!({"voice": {"meter": true}, "master": {"meter": true}, "world": {"meter": false}, "x": {"meter": 3}}));
+        assert_eq!(notes, ["bus \"x\": meter wants true or false, not 3"]);
+        assert_eq!(b.metered().collect::<Vec<_>>(), ["master", "voice"]);
+        assert!(b.defs().iter().all(|d| d.json()["meter"] == d.meter));
+        assert_eq!(Level::of(0.5, 2.0, 8), Level { peak: 0.5, rms: 0.5 });
+        assert_eq!(Level::of(0.0, 0.0, 0), Level::default());
     }
 
     #[test]
