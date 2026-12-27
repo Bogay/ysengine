@@ -1,6 +1,6 @@
 // GAYtekeeper (examples/server/gaytekeeper), the merge queue, against a fake
 // GitHub: comments from those who may write (r+, r-, retry, p=, try) queue pull
-// requests, which are tested one at a time on top of main, and merged, dropped or
+// requests, at once or after a release, which are tested one at a time on top of main, and merged, dropped or
 // tested again as GitHub answers. On
 // gay-server and as a Cloudflare Worker under `wrangler dev`, each with a
 // token (GH_TOKEN) and as a GitHub App (an RS256 token traded for one).
@@ -35,6 +35,7 @@ class GitHub {
     this.runs = {};
     this.refs = { main: this.commit({ 'a.txt': '1' }, []) };
     this.pulls = {};
+    this.releases = ['v0.7.0'];
     this.log = [];
     this.comments = [];
     this.reactions = [];
@@ -105,6 +106,9 @@ class GitHub {
     if (method === 'GET' && who) return this.levels[who] ? [200, { permission: this.levels[who] }] : [404, { message: 'Not Found' }];
     const said = path.match(/^\/issues\/comments\/(\d+)\/reactions$/)?.[1];
     if (method === 'POST' && said) return this.reactions.push([+said, body.content]) && [201, {}];
+    const tag = path.match(/^\/releases\/tags\/(.+)$/)?.[1];
+    if (method === 'GET' && path === '/releases/latest') return [200, { tag_name: this.releases.at(-1) }];
+    if (method === 'GET' && tag) return this.releases.includes(decodeURIComponent(tag)) ? [200, { tag_name: tag }] : [404, { message: 'Not Found' }];
     const [, n, rest] = path.match(/^\/(?:pulls|issues)\/(\d+)(.*)$/) || [];
     const pull = this.pulls[n];
     if (!pull) return [404, { message: 'Not Found' }];
@@ -417,6 +421,57 @@ async function checks(base, where) {
   await tick(base);
   ok('changes asked for since', [/a reviewer asked for changes/.test(last()), hub.branches()], [true, ['main']]);
   ok('an unknown command', [(await say(base, 11, 'gaytekeeper rollup')).startsWith('I know `r+`'), (await say(base, 11, 'gaytekeeper r+ please')).startsWith('I know `r+`')], [true, true]);
+
+  // after=: it waits for a release, and others go on meanwhile.
+  for (const n of [20, 21, 22, 23]) hub.open(n, { [`n${n}.txt`]: 'x' });
+  const waits = (n) => `Approved ${short(n)} by ann. It waits for release 0.8.0 (the newest is v0.7.0), then for its turn.`;
+  ok('r+ after a release', await say(base, 20, 'gaytekeeper r+ after=0.8.0'), waits(20));
+  ok('with its v, a priority and the commit', await say(base, 21, `gaytekeeper r+ after=v0.8.0 p=9 ${hub.pulls[21].head.sha}`), waits(21));
+  ok('after a release that is out', await say(base, 22, 'gaytekeeper r+ after=0.7.0'), `Approved ${short(22)} by ann, with 0 ahead of it in the queue, as release 0.7.0 is out already.`);
+  ok('r+ again keeps the wait', await say(base, 20, 'gaytekeeper r+'), `Approved ${short(20)} by ann. It waits for release 0.8.0, then for its turn.`);
+  for (const wrong of ['r+ after=12', 'r+ after=', 'r+ after=soon', 'r+ after=#22', 'r+ after=0.8.0 after=0.9.0', 'try after=0.8.0', 'after=0.8.0'])
+    ok(wrong, (await say(base, 23, `gaytekeeper ${wrong}`)).startsWith('I know `r+`'), true);
+  await tick(base);
+  ok('only the one that need not wait is tested', hub.branches(), ['main', 'mq/pr-22']);
+  ok('the page says what they wait for', /waiting #21 Change 21 by ann, p=9 · until release 0.8.0 waiting #20 Change 20 by ann · until release 0.8.0/.test(await text(base)), true);
+
+  // An after= for the one being tested: its test stops, green or not.
+  await say(base, 22, 'gaytekeeper r+ after=0.8.0');
+  hub.ci(22, 'success');
+  await tick(base);
+  ok('after= during the test', [hub.pulls[22].merged, hub.branches()], [false, ['main']]);
+  await say(base, 22, 'gaytekeeper r-');
+  await say(base, 22, 'gaytekeeper r+');
+  await tick(base);
+  await say(base, 22, 'gaytekeeper r+ after=0.8.0');
+  await say(base, 22, 'gaytekeeper r-');
+  ok('r- and r+ drop the wait during a test too', await say(base, 22, 'gaytekeeper r+'), `Approved ${short(22)} by ann, with 0 ahead of it in the queue.`);
+  await tick(base);
+  hub.ci(22, 'success');
+  hub.meanwhile['GET /git/ref/heads/main'] = async () => { await say(base, 22, 'gaytekeeper r+ after=0.8.0'); };
+  await tick(base);
+  ok('after= right before the merge', hub.pulls[22].merged, false);
+  await tick(base);
+  ok('then it waits', hub.branches(), ['main']);
+
+  // A push drops one that waits, and the way back keeps the wait.
+  await hook(base, { action: 'synchronize', pull_request: push(22, { 'y.txt': '1' }) });
+  ok('a push while it waits', /`gaytekeeper r\+ after=0\.8\.0` queues the newest one\.$/.test(last()), true);
+
+  // GitHub failing is not a release; the release is. Then by priority.
+  hub.down = true;
+  await tick(base);
+  hub.down = false;
+  ok('GitHub is down: still waiting', /#20 Change 20 by ann · until release 0.8.0/.test(await text(base)), true);
+  hub.releases.push('v0.8.0');
+  await tick(base);
+  ok('released: the higher priority first', hub.branches(), ['main', 'mq/pr-21']);
+  hub.ci(21, 'success');
+  await tick(base);
+  ok('then the next', [hub.pulls[21].merged, hub.branches()], [true, ['main', 'mq/pr-20']]);
+  hub.ci(20, 'success');
+  await tick(base);
+  ok('and both are in', [hub.pulls[20].merged, hub.branches()], [true, ['main']]);
 
   // GitHub down for a while: the queue keeps its place.
   hub.open(9, { 'i.txt': 'nine' });

@@ -32,6 +32,9 @@ MERGE-TRIES =: 3
 MAX-STEPS =: 2
 MAX-LOOKS =: 2
 
+# In one run: the releases that pull requests wait for it asks GitHub about.
+MAX-WAITS =: 3
+
 defn setting(env name default):
   v =: get(env name)
   =>: if(empty?(str(v)) default str(v))
@@ -101,8 +104,8 @@ defn may-write(ctx who):
 # ---- commands
 
 # The first line of a comment that starts with the bot's name, read:
-# {"name" "r+" "priority" 5 "sha" ".."}, "name" "?" when it isn't a command,
-# or nil without such a line. A quoted line starts with >, so it is none.
+# {"name" "r+" "priority" 5 "sha" ".." "after" "0.8.0"}, "name" "?" when it
+# isn't a command, or nil without such a line. A quoted line starts with >, so it is none.
 defn command-in(bot body):
   lines =: map(\(words-of(_)) clojure::string/split(body /\r?\n/))
   said =: first(filter(\(called?(bot first(_))) lines))
@@ -119,12 +122,13 @@ defn read-command(words):
   more =: rest(words)
   level =: first(filter(some? map(priority-in words)))
   sha =: first(filter(\(re-matches(/[0-9a-f]{7,40}/ _)) more))
-  known =: count(filter(some? [level sha]))
+  after =: first(filter(some? map(after-in more)))
+  known =: count(filter(some? [level sha after]))
   whole =: count(more) == known
   cond:
-    (name == 'r+') && whole: hash-map('name' 'r+' 'priority' level 'sha' sha)
+    (name == 'r+') && whole: hash-map('name' 'r+' 'priority' level 'sha' sha 'after' after)
     (name == 'try') && (more == ['cancel']): hash-map('name' 'try cancel')
-    (name == 'try') && whole && nil?(level): hash-map('name' 'try' 'sha' sha)
+    (name == 'try') && whole && nil?(level) && nil?(after): hash-map('name' 'try' 'sha' sha)
     some?(level) && empty?(more): hash-map('name' 'p' 'priority' level)
     ((name == 'r-') || (name == 'retry')) && empty?(more): hash-map('name' name)
     else: hash-map('name' '?')
@@ -133,6 +137,11 @@ defn read-command(words):
 defn priority-in(word):
   digits =: second(re-matches(/p=(\d{1,4})/ str(word)))
   =>: when(digits parse-long(digits))
+
+# '0.8.0' for after=0.8.0 or after=v0.8.0, else nil. It has a dot, so that the
+# number of a pull request isn't taken for a release.
+defn after-in(word):
+  second(re-matches(/after=v?(\d+\.[0-9a-z.+-]{1,40})/ str(word)))
 
 defn run-command(ctx cmd):
   name =: get(cmd 'name')
@@ -143,7 +152,7 @@ defn run-command(ctx cmd):
     name == 'try cancel': take-back(ctx 'try')
     name == 'retry': retry(ctx)
     name == 'p': set-priority(ctx get(cmd 'priority'))
-    else: answer(ctx 'I know `r+`, `r+ p=5`, `r-`, `retry`, `p=5`, `try` and `try cancel`, after my name at the start of a line.')
+    else: answer(ctx 'I know `r+`, `r+ p=5`, `r+ after=0.8.0`, `r-`, `retry`, `p=5`, `try` and `try cancel`, after my name at the start of a line.')
 
 # Answers on the pull request: words, or a reaction to the comment when
 # there is nothing to add. My name is in bold, so no line of mine is a
@@ -164,7 +173,8 @@ defn react(ctx how):
 
 # r+ and try: queue the pull request at the commit it has now, or at the one
 # the command names if that is still its newest. Again for the same commit
-# keeps its place and its test.
+# keeps its place and its test, and what it waits for if the command names
+# nothing else.
 defn queue-up(ctx kind cmd):
   asks:
     r =: ask(github(ctx 'get' str('/pulls/' ctx.pr)))
@@ -179,13 +189,51 @@ defn queue-up(ctx kind cmd):
         else: unfit(ctx.env kind pull)
     why =: if((why || (kind == 'try')) why review-missing(ctx ctx.pr))
     when why: answer(ctx str('Not queued, as ' why '.'))
-    q =: ask(sql("INSERT INTO queue (pr, kind, head, title, who, priority, added) VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (pr, kind) DO UPDATE SET state = CASE WHEN head = excluded.head AND state <> 'left' THEN state ELSE 'waiting' END, started = CASE WHEN head = excluded.head AND state <> 'left' THEN started END, ci = CASE WHEN head = excluded.head AND state <> 'left' THEN ci END, head = excluded.head, title = excluded.title, who = excluded.who, priority = CASE WHEN ? THEN excluded.priority ELSE priority END, tries = 0, note = NULL" ctx.pr kind head get(pull 'title') ctx.who (get(cmd 'priority') || 0) ctx.now if(get(cmd 'priority') 1 0)))
+    after =: get(cmd 'after')
+    out =: if(after released(ctx after))
+    when (out == 'unknown'): answer(ctx str('Not queued, as I could not ask GitHub about release ' after '. Please try again.'))
+    wait =: if((out == 'yes') nil after)
+    q =: ask(sql("INSERT INTO queue (pr, kind, head, title, who, priority, added, wait_for) VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (pr, kind) DO UPDATE SET state = CASE WHEN head = excluded.head AND state <> 'left' THEN state ELSE 'waiting' END, started = CASE WHEN head = excluded.head AND state <> 'left' THEN started END, ci = CASE WHEN head = excluded.head AND state <> 'left' THEN ci END, head = excluded.head, title = excluded.title, who = excluded.who, priority = CASE WHEN ? THEN excluded.priority ELSE priority END, wait_for = CASE WHEN ? THEN excluded.wait_for WHEN state <> 'left' THEN wait_for END, tries = 0, note = NULL" ctx.pr kind head get(pull 'title') ctx.who (get(cmd 'priority') || 0) ctx.now wait if(get(cmd 'priority') 1 0) if(after 1 0)))
     when-not q.ok: answer(ctx 'My queue failed. Please try again.')
-    n =: ask(sql("SELECT COUNT(*) AS n FROM queue AS q, queue AS me WHERE me.pr = ? AND me.kind = 'merge' AND q.kind = 'merge' AND q.id <> me.id AND (q.state <> 'waiting' OR q.priority > me.priority OR (q.priority = me.priority AND q.id < me.id))" ctx.pr))
-    ahead =: get(first(n.rows) 'n' 0)
-    if (kind == 'try'):
-      answer(ctx str('I will test ' short(head) ' with the newest ' base-branch(ctx.env) ', without merging it.'))
-      answer(ctx str('Approved ' short(head) ' by ' ctx.who ', with ' ahead ' ahead of it in the queue.'))
+    # Those that wait for something themselves are not ahead of it.
+    n =: ask(sql("SELECT wait_for, (SELECT COUNT(*) FROM queue AS q WHERE q.kind = 'merge' AND q.id <> me.id AND (q.state <> 'waiting' OR (q.wait_for IS NULL AND (q.priority > me.priority OR (q.priority = me.priority AND q.id < me.id))))) AS n FROM queue AS me WHERE pr = ? AND kind = 'merge'" ctx.pr))
+    held =: get(first(n.rows) 'wait_for')
+    newest =: if(wait newest-release(ctx))
+    approved =: str('Approved ' short(head) ' by ' ctx.who)
+    cond:
+      kind == 'try': answer(ctx str('I will test ' short(head) ' with the newest ' base-branch(ctx.env) ', without merging it.'))
+      held: answer(ctx str(approved '. It waits for release ' held newest ', then for its turn.'))
+      else: answer(ctx str(approved ', with ' get(first(n.rows) 'n' 0) ' ahead of it in the queue' if(after str(', as release ' after ' is out already')) '.'))
+
+# ---- after=: the release a pull request waits for before its turn
+
+# Is it out: 'yes', 'no', or 'unknown' when GitHub doesn't say. GitHub finds a
+# release by its tag, v0.8.0 or 0.8.0, once it is published.
+defn released(ctx version):
+  asks:
+    v =: ask(github(ctx 'get' str('/releases/tags/v' url-encode(version))))
+    r =: if((v.status == 404) ask(github(ctx 'get' str('/releases/tags/' url-encode(version)))) v)
+    =>: if(r.ok 'yes' if((r.status == 404) 'no' 'unknown'))
+
+# Beside the version it waits for, so that a mistyped one is seen.
+defn newest-release(ctx):
+  asks:
+    r =: ask(github(ctx 'get' '/releases/latest'))
+    =>: when(r.ok str(' (the newest is ' get(r.body 'tag_name') ')'))
+
+# In each run, before the queue: ask about the releases waited for, the ones
+# asked about longest ago first, and let those go whose wait is over.
+defn look-at-waits(ctx):
+  asks:
+    r =: ask(sql('SELECT wait_for FROM queue WHERE wait_for IS NOT NULL GROUP BY wait_for ORDER BY MIN(looked), MIN(id) LIMIT ?' MAX-WAITS))
+    =>: map-asks(get(r 'rows' []) \(look-at-wait(ctx get(_ 'wait_for'))))
+
+defn look-at-wait(ctx version):
+  asks:
+    _ =: ask(sql('UPDATE queue SET looked = ? WHERE wait_for = ?' ctx.now version))
+    out =: released(ctx version)
+    _ =: if((out == 'yes') ask(sql('UPDATE queue SET wait_for = NULL WHERE wait_for = ?' version)) nil)
+    =>: str('release ' version if((out == 'yes') ' is out' ' is waited for'))
 
 # Why an open pull request can't be queued, or nil.
 defn unfit(env kind pull):
@@ -295,9 +343,10 @@ defn run-locked(env secrets now):
 defn signed-in(env secrets now):
   asks:
     ctx =: context(env secrets now)
+    waits =: if(get(ctx 'token') look-at-waits(ctx) [])
     tries =: if(get(ctx 'token') look-at-tries(ctx) [])
     said =: if(get(ctx 'token') steps(ctx MAX-STEPS) str('no access to GitHub, ' get(ctx 'error')))
-    =>: clojure::string/join('; ' concat(tries vector(said)))
+    =>: clojure::string/join('; ' concat(waits tries vector(said)))
 
 # Tries don't wait for each other: the ones looked at longest ago go first.
 defn look-at-tries(ctx):
@@ -312,10 +361,11 @@ defn look(ctx row):
     =>: get(said 'said')
 
 # Go on to the next pull request while the first one is done with. The one
-# being tested stays the first, whatever the others' priorities.
+# being tested stays the first, whatever the others' priorities. One that waits
+# for something has no turn yet.
 defn steps(ctx left):
   asks:
-    r =: ask(sql("SELECT * FROM queue WHERE kind = 'merge' ORDER BY state = 'waiting', priority DESC, id LIMIT 1"))
+    r =: ask(sql("SELECT * FROM queue WHERE kind = 'merge' AND (state <> 'waiting' OR wait_for IS NULL) ORDER BY state = 'waiting', priority DESC, id LIMIT 1"))
     row =: first(get(r 'rows'))
     said =: if(row step(ctx row) 'the queue is empty')
     more =: some?(row) && get(said 'done') && (left > 1)
@@ -337,9 +387,17 @@ defn step(ctx row):
       get(pull 'state') != 'open': finish(ctx row 'left' 'closed')
       get(row 'state') == 'left': finish(ctx row 'left' 'taken back')
       why: drop-pull(ctx row why)
+      get(row 'wait_for'): back-to-wait(ctx row)
       get(row 'state') != 'waiting': watch(ctx row)
       try?(row): start-test(ctx row)
       else: start-reviewed(ctx row)
+
+# An r+ after= came while it was tested: stop the test.
+defn back-to-wait(ctx row):
+  asks:
+    _ =: ask(delete-branch(ctx test-branch(row)))
+    _ =: ask(sql("UPDATE queue SET state = 'waiting', started = NULL, ci = NULL WHERE id = ? AND state <> 'left'" get(row 'id')))
+    =>: finished(str(number-of(row) ' waits for release ' get(row 'wait_for')))
 
 # Keep something about a queued pull request for the page: its title or ci.
 defn keep(row column value):
@@ -449,14 +507,14 @@ defn passed(ctx row):
 defn merge-pull(ctx row):
   path =: str('/pulls/' get(row 'pr') '/merge')
   asks:
-    # Only if nobody took it back since this run began.
-    mine =: ask(sql("UPDATE queue SET state = 'merging' WHERE id = ? AND head = ? AND state <> 'left'" get(row 'id') get(row 'head')))
+    # Only if nobody took it back, or made it wait, since this run began.
+    mine =: ask(sql("UPDATE queue SET state = 'merging' WHERE id = ? AND head = ? AND state <> 'left' AND wait_for IS NULL" get(row 'id') get(row 'head')))
     ours =: get(mine 'changes' 0) > 0
     r =: if(ours ask(github(ctx 'put' path hash-map('sha' get(row 'head') 'merge_method' 'squash'))) {})
     # A 405 may only mean that GitHub is still working out if it can be merged.
     refused =: (r.status == 409) || ((r.status == 405) && (get(row 'tries') >= (MERGE-TRIES - 1)))
     cond:
-      not(ours): not-yet(str(number-of(row) ' was taken back'))
+      not(ours): not-yet(str(number-of(row) ' was taken back, or has to wait'))
       r.ok: finish(ctx row 'merged' nil)
       refused: drop-pull(ctx row str('GitHub refused the merge, "' get(r.body 'message') '"'))
       else: github-failed(ctx row 'merging it' r)
@@ -476,9 +534,10 @@ defn finish(ctx row result why):
 # Out of the queue without a merge: say why on the pull request.
 defn drop-pull(ctx row why):
   bot =: bot-name(ctx.env)
+  after =: get(row 'wait_for')
   again =:
     if (why == PUSHED):
-      str('`' bot if(try?(row) ' try`' ' r+`') ' queues the newest one')
+      str('`' bot if(try?(row) ' try' ' r+') when(after str(' after=' after)) '` queues the newest one')
       str('`' bot ' retry` tests it again')
   words =: str(if(try?(row) 'The try of ' 'I took this out of the queue at ') short(get(row 'head')) if(try?(row) ' did not pass, as ' ', as ') why '. ' again '.')
   asks:
@@ -541,7 +600,7 @@ defn trade(url token):
 # attributes, which html-string escapes.
 defn page(req):
   asks:
-    q =: ask(sql("SELECT * FROM queue ORDER BY kind, state = 'waiting', priority DESC, id"))
+    q =: ask(sql("SELECT * FROM queue ORDER BY kind, state = 'waiting', wait_for IS NOT NULL, priority DESC, id"))
     d =: ask(sql('SELECT * FROM done ORDER BY id DESC LIMIT 20'))
     =>: html(str('<!doctype html>' html-string(page-tree(req.env req.now get(q 'rows') get(d 'rows')))))
 
@@ -571,7 +630,8 @@ defn queue-item(env now row):
   time =: if(busy str(' for ' span((now - get(row 'started')))))
   ci =: when(busy (get(row 'ci') || str(repo-url(env) '/commit/' get(row 'test_sha'))))
   level =: when((get(row 'priority') > 0) str(', p=' get(row 'priority')))
-  item: env row state time ci 'CI' vector(str('by ' get(row 'who') level) get(row 'note'))
+  wait =: when(get(row 'wait_for') str('until release ' get(row 'wait_for')))
+  item: env row state time ci 'CI' vector(str('by ' get(row 'who') level) wait get(row 'note'))
 
 defn done-item(env now row):
   result =: get(row 'result')
