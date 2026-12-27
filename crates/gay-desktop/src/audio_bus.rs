@@ -2,7 +2,10 @@
 //! decides, played with rodio. Each bus is a rodio mixer of its own whose
 //! output runs through the bus's effects (highpass, lowpass, compressor,
 //! delay, reverb, in that order), its gain and its ducking, into its parent's mixer; `master` goes
-//! into the device's (or, for `movie`, the offline) mixer. The filters and
+//! into the device's (or, for `movie`, the offline) mixer. A bus with sends
+//! also plays, at each send's own amount, into the buses it names: the first
+//! that asks for a frame of a bus (its parent, or a bus it sends to) has it
+//! worked out, and the others take the same frame, so nothing is late. The filters and
 //! the echo are crates/gay-dsp's, the same maths as the browser's Web Audio
 //! nodes (web/audio.js).
 //!
@@ -13,7 +16,7 @@
 //! itself on that bus and the ones above it while it plays, which is what
 //! a ducked bus listens for.
 
-use crate::audio_rules::{BusDef, EffectsChange, SOUND};
+use crate::audio_rules::{BusDef, EffectsChange, SOUND, Sends, BusSteer};
 use gay_dsp::{Compressor, Delay, Ramp, Reverb, Room, Squash, Svf};
 use gay_formats::audio_buses::{MASTER, MAX_DELAY};
 use rodio::mixer::{Mixer, MixerSource};
@@ -44,28 +47,32 @@ pub struct BusCtl {
 }
 
 /// A change to a bus: new targets for what it names (the game's volume,
-/// the player's level, effects), ramped over `fade` from `at` on the audio
-/// clock (None: at once), or its ducking.
+/// the player's level, effects, sends), ramped over `fade` from `at` on the audio
+/// clock (None: at once), or its ducking, or the buses that send to it.
 enum Msg {
     /// `snap`: no ramp at all (a bus just built takes its settings at once).
     /// `lines` and `rooms`: a delay's lines and a reverb's state, made on
     /// the engine's thread the first time a bus needs them.
-    Set { at: Option<f64>, volume: Option<f32>, level: Option<f32>, effects: EffectsChange, fade: f32, snap: bool, lines: Option<Vec<Delay>>, rooms: Option<Vec<Reverb>> },
+    Set { at: Option<f64>, to: BusSteer, fade: f32, snap: bool, lines: Option<Vec<Delay>>, rooms: Option<Vec<Reverb>> },
     Duck(Option<DuckLink>),
+    From(Vec<Arc<Mutex<Bus>>>),
 }
 
 impl Msg {
     fn at(&self) -> f64 {
         match self {
             Msg::Set { at, .. } => at.unwrap_or(0.0),
-            Msg::Duck(_) => 0.0,
+            Msg::Duck(_) | Msg::From(_) => 0.0,
         }
     }
 
     /// A newer change `m` that comes sooner takes what it sets out of this
     /// later one, as Web Audio's cancelAndHoldAtTime does in the browser.
     fn give_way(&mut self, m: &Msg) {
-        if let (Msg::Set { volume, level, effects, .. }, Msg::Set { volume: v2, level: l2, effects: e2, .. }) = (self, m) {
+        if let (Msg::Set { to, .. }, Msg::Set { to: newer, .. }) = (self, m) {
+            let BusSteer { volume, level, effects, sends } = to;
+            let BusSteer { volume: v2, level: l2, effects: e2, sends: s2 } = newer;
+            sends.retain(|bus, _| !s2.contains_key(bus));
             if v2.is_some() {
                 *volume = None;
             }
@@ -115,7 +122,10 @@ impl BusCtl {
 struct Node {
     mixer: Mixer,
     ctl: Arc<BusCtl>,
+    bus: Arc<Mutex<Bus>>,
     parent: Option<String>,
+    /// The buses it sends to, or did since the buses were built.
+    sends: Vec<String>,
     /// Delay lines, and a reverb's state, have been sent (once on, they stay).
     lines: bool,
     rooms: bool,
@@ -165,10 +175,20 @@ impl Graph {
                 let (mixer, src) = rodio::mixer::mixer(self.channels, self.rate);
                 let ctl = Arc::new(BusCtl::default());
                 let now = Now { frames: self.clock.clone(), rate: self.rate.get() };
-                into.add(BusOut::new(src, ctl.clone(), now));
-                self.nodes.insert(d.name.clone(), Node { mixer, ctl, parent: d.parent.clone(), lines: false, rooms: false });
+                let bus = Arc::new(Mutex::new(Bus::new(d.name.clone(), src, ctl.clone(), now)));
+                into.add(BusOut { bus: bus.clone(), ctl: ctl.clone(), channels: self.channels, rate: self.rate, out: vec![0.0; usize::from(self.channels.get())], ch: 0 });
+                self.nodes.insert(d.name.clone(), Node { mixer, ctl, bus, parent: d.parent.clone(), sends: Vec::new(), lines: false, rooms: false });
             }
-            self.send(&d.name, Some(d.volume), Some(d.level), &EffectsChange::all(&d.effects), 0.0, !same, None);
+            let to = BusSteer { volume: Some(d.volume), level: Some(d.level), effects: EffectsChange::all(&d.effects), sends: d.sends.clone() };
+            self.send(&d.name, to, 0.0, !same, None);
+        }
+        // Link every bus to the ones that send to it now (one dropped from
+        // config plays on, but sends nowhere).
+        for (name, n) in &mut self.nodes {
+            n.sends = defs.iter().find(|d| d.name == *name).map(|d| d.sends.keys().cloned().collect()).unwrap_or_default();
+        }
+        for name in self.nodes.keys() {
+            self.link(name);
         }
         // Link the ducked buses to the ones they listen to (rebuilt or not).
         for d in defs {
@@ -182,14 +202,29 @@ impl Graph {
         }
     }
 
-    /// Ramp what a bus change names (volume, level, effects) over `fade`
-    /// seconds, from `at` on the audio clock (None: now).
-    pub fn steer(&mut self, name: &str, volume: Option<f32>, level: Option<f32>, effects: &EffectsChange, fade: f32, at: Option<f64>) {
-        self.send(name, volume, level, effects, fade, false, at);
+    /// Tell bus `name` which buses send to it.
+    fn link(&self, name: &str) {
+        let Some(to) = self.nodes.get(name) else { return };
+        let mut from: Vec<(&String, &Node)> = self.nodes.iter().filter(|(_, n)| n.sends.iter().any(|s| s == name)).collect();
+        // Always added up in one order: a sum of floats depends on it.
+        from.sort_by_key(|(from, _)| *from);
+        to.ctl.send(Msg::From(from.into_iter().map(|(_, n)| n.bus.clone()).collect()));
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn send(&mut self, name: &str, volume: Option<f32>, level: Option<f32>, effects: &EffectsChange, fade: f32, snap: bool, at: Option<f64>) {
+    /// Ramp what a bus change names (volume, level, effects, sends) over
+    /// `fade` seconds, from `at` on the audio clock (None: now).
+    pub fn steer(&mut self, name: &str, to: BusSteer, fade: f32, at: Option<f64>) {
+        let Some(n) = self.nodes.get_mut(name) else { return };
+        let new: Vec<String> = to.sends.keys().filter(|s| !n.sends.contains(s)).cloned().collect();
+        n.sends.extend(new.iter().cloned());
+        self.send(name, to, fade, false, at);
+        for s in new {
+            self.link(&s);
+        }
+    }
+
+    fn send(&mut self, name: &str, to: BusSteer, fade: f32, snap: bool, at: Option<f64>) {
+        let effects = &to.effects;
         let want_lines = matches!(effects.delay, Some(Some(_))) && self.nodes.get(name).is_some_and(|n| !n.lines);
         let lines = want_lines.then(|| self.lines());
         let want_rooms = matches!(effects.reverb, Some(Some(_))) && self.nodes.get(name).is_some_and(|n| !n.rooms);
@@ -198,7 +233,7 @@ impl Graph {
         let Some(n) = self.nodes.get_mut(name) else { return };
         n.lines |= lines.is_some();
         n.rooms |= rooms.is_some();
-        n.ctl.send(Msg::Set { at, volume, level, effects: *effects, fade, snap, lines, rooms });
+        n.ctl.send(Msg::Set { at, to, fade, snap, lines, rooms });
     }
 
     /// Where a sound on `bus` goes: that bus's mixer, and the buses it
@@ -381,17 +416,22 @@ struct RoomSlot {
     rooms: Vec<Reverb>,
 }
 
-/// A bus's output: its mixer through its effects, gain and ducking. Silent
-/// (never ended) while nothing plays on it, so it stays in its parent.
-struct BusOut {
+/// A bus: its mixer, and what other buses send to it, through its effects,
+/// gain and ducking, a frame at a time.
+struct Bus {
+    name: String,
     input: MixerSource,
+    /// The buses that send to it, and its own sends' amounts.
+    from: Vec<Arc<Mutex<Bus>>>,
+    sends: Vec<(String, Ramp)>,
+    /// The frame on the audio clock that `out` is.
+    made: Option<u64>,
     ctl: Arc<BusCtl>,
     seq: u32,
     clock: Now,
     pending: Vec<Msg>,
     rate: f64,
     channels: usize,
-    ch: usize,
     volume: Ramp,
     level: Ramp,
     highpass: FilterSlot,
@@ -399,7 +439,7 @@ struct BusOut {
     delay: DelaySlot,
     compressor: CompSlot,
     reverb: RoomSlot,
-    /// The frame being given out, worked out whole (the compressor hears every channel).
+    /// The last frame, worked out whole (the compressor hears every channel).
     out: Vec<f64>,
     /// Per frame, the filters' coefficients: (highpass g, lowpass g).
     g: (f64, f64),
@@ -410,19 +450,22 @@ struct BusOut {
     duck_step: f64,
 }
 
-impl BusOut {
-    fn new(input: MixerSource, ctl: Arc<BusCtl>, clock: Now) -> BusOut {
+impl Bus {
+    fn new(name: String, input: MixerSource, ctl: Arc<BusCtl>, clock: Now) -> Bus {
         let rate = f64::from(input.sample_rate().get());
         let channels = usize::from(input.channels().get());
-        BusOut {
+        Bus {
+            name,
             input,
+            from: Vec::new(),
+            sends: Vec::new(),
+            made: None,
             ctl,
             seq: 0,
             clock,
             pending: Vec::with_capacity(16),
             rate,
             channels,
-            ch: 0,
             volume: Ramp::new(1.0, false),
             level: Ramp::new(1.0, false),
             highpass: FilterSlot::new(HIGHPASS_OFF, rate * LOWPASS_OFF, channels),
@@ -484,7 +527,8 @@ impl BusOut {
     fn apply(&mut self, m: Msg) {
         match m {
             Msg::Duck(link) => self.duck = link,
-            Msg::Set { volume, level, effects, fade, snap, lines, rooms, .. } => {
+            Msg::From(buses) => self.from = buses,
+            Msg::Set { to: BusSteer { volume, level, effects, sends }, fade, snap, lines, rooms, .. } => {
                 let steps = if snap { 0 } else { (f64::from(fade).max(MIN_RAMP) * self.rate) as u64 };
                 if let Some(v) = volume {
                     self.volume.to(f64::from(v), steps);
@@ -492,6 +536,7 @@ impl BusOut {
                 if let Some(l) = level {
                     self.level.to(f64::from(l), steps);
                 }
+                self.send_at(sends, steps);
                 if let Some(f) = effects.highpass {
                     self.highpass.set(f, steps);
                 }
@@ -529,11 +574,25 @@ impl BusOut {
         }
     }
 
+    /// Head the sends for their new amounts; a new one starts from none.
+    fn send_at(&mut self, sends: Sends, steps: u64) {
+        for (to, amount) in sends {
+            let i = self.sends.iter().position(|(s, _)| *s == to).unwrap_or_else(|| {
+                self.sends.push((to, Ramp::new(0.0, false)));
+                self.sends.len() - 1
+            });
+            self.sends[i].1.to(f64::from(amount), steps);
+        }
+    }
+
     /// Once a frame: the ramps step, the ducking follows what plays on its bus.
     fn frame(&mut self) {
         self.read_ctl();
         self.volume.step();
         self.level.step();
+        self.sends.iter_mut().for_each(|(_, amount)| {
+            amount.step();
+        });
         self.highpass.step();
         self.lowpass.step();
         self.g = (Svf::g(self.highpass.freq.value, self.rate), Svf::g(self.lowpass.freq.value, self.rate));
@@ -573,14 +632,47 @@ impl BusOut {
     }
 }
 
-impl BusOut {
+impl Bus {
+    /// Have `out` be the frame the mixer is making: the first to ask for it
+    /// works it out.
+    fn make(&mut self) {
+        let now = self.clock.frames.load(Ordering::Relaxed);
+        if self.made != Some(now) {
+            self.made = Some(now);
+            self.frame();
+            self.work();
+        }
+    }
+
+    /// Take in what plays on the bus, and what other buses send to it.
+    fn take_in(&mut self) {
+        // An empty mixer says None; the bus stays, silent, for what comes.
+        for x in &mut self.out {
+            *x = f64::from(self.input.next().unwrap_or(0.0));
+        }
+        for from in &self.from {
+            // Only the audio thread locks a bus, so one that is locked is
+            // waiting for this one: a loop. The rules let none be, but two
+            // buses that swap which sends to which may read their changes
+            // a frame apart; that frame goes without the send.
+            let Ok(mut from) = from.try_lock() else { continue };
+            if from.ctl.removed.load(Ordering::Relaxed) {
+                continue;
+            }
+            from.make();
+            let Some(amount) = from.sends.iter().find(|(to, _)| *to == self.name).map(|(_, r)| r.value) else { continue };
+            if amount != 0.0 {
+                self.out.iter_mut().zip(&from.out).for_each(|(x, s)| *x += s * amount);
+            }
+        }
+    }
+
     /// Work out the next frame: each channel through the filters, the
     /// compressor on the loudest of them, then the echo and the reverb.
     fn work(&mut self) {
-        let n = self.channels;
-        for c in 0..n {
-            // An empty mixer says None; the bus stays, silent, for what comes.
-            let mut x = f64::from(self.input.next().unwrap_or(0.0));
+        self.take_in();
+        for c in 0..self.channels {
+            let mut x = self.out[c];
             if self.highpass.running {
                 x = self.highpass.svf[c].step(x, self.g.0, self.highpass.k).high;
             }
@@ -660,6 +752,18 @@ impl RoomSlot {
     }
 }
 
+/// A bus's output, in its parent's mixer. Silent (never ended) while nothing
+/// plays on it, so it stays there.
+struct BusOut {
+    bus: Arc<Mutex<Bus>>,
+    ctl: Arc<BusCtl>,
+    channels: ChannelCount,
+    rate: SampleRate,
+    /// The frame being given out.
+    out: Vec<f64>,
+    ch: usize,
+}
+
 impl Iterator for BusOut {
     type Item = Sample;
 
@@ -668,11 +772,17 @@ impl Iterator for BusOut {
             return None;
         }
         if self.ch == 0 {
-            self.frame();
-            self.work();
+            // Locked already: see `Bus::take_in`.
+            match self.bus.try_lock() {
+                Ok(mut bus) => {
+                    bus.make();
+                    self.out.copy_from_slice(&bus.out);
+                }
+                Err(_) => self.out.fill(0.0),
+            }
         }
         let x = self.out[self.ch];
-        self.ch = (self.ch + 1) % self.channels;
+        self.ch = (self.ch + 1) % self.out.len();
         Some(x as Sample)
     }
 }
@@ -682,10 +792,10 @@ impl Source for BusOut {
         None
     }
     fn channels(&self) -> ChannelCount {
-        self.input.channels()
+        self.channels
     }
     fn sample_rate(&self) -> SampleRate {
-        self.input.sample_rate()
+        self.rate
     }
     fn total_duration(&self) -> Option<Duration> {
         None
@@ -776,6 +886,73 @@ mod tests {
         assert!((at(4_810) - 0.5).abs() < 1e-6, "the echo 0.1 s later: {}", at(4_810));
         assert!((at(9_610) - 0.25).abs() < 1e-6, "fed back once: {}", at(9_610));
         assert_eq!(at(2_000), 0.0);
+    }
+
+    /// `frames` frames of the left channel.
+    fn left(a: &mut Audio, frames: usize) -> Vec<f32> {
+        let mut buf = Vec::new();
+        a.pull(frames, &mut buf);
+        buf.iter().step_by(2).copied().collect()
+    }
+
+    #[test]
+    fn a_send_adds_a_part_of_a_bus_to_another() {
+        // Both ways round: the bus sent to is asked for before the one that
+        // sends to it, and after. Neither is a frame late.
+        for (from, to) in [("a", "z"), ("z", "a")] {
+            let mut a = Audio::offline(PathBuf::from("/nonexistent"));
+            a.make(&json!({"sound-make": "click", "rate": 48000, "samples": vec![0.5; 48]}));
+            a.buses(&json!({from: {"volume": 0.5, "sends": {to: 0.4}}, to: {"effects": {"delay": {"time": 0.01, "feedback": 0, "mix": 1}}}}));
+            a.sound(&json!({"sound": "click", "bus": from}));
+            let l = left(&mut a, 960);
+            assert!((l[0] - 0.25).abs() < 1e-6 && l[48] == 0.0, "dry: {}", l[0]);
+            assert_eq!(l[479], 0.0, "{from} to {to}");
+            // After the bus's gain: 0.5 * 0.5 * 0.4, exactly 480 frames on.
+            assert!((l[480] - 0.1).abs() < 1e-6 && (l[527] - 0.1).abs() < 1e-6 && l[528] == 0.0, "{from} to {to}: {}", l[480]);
+        }
+    }
+
+    #[test]
+    fn sends_chain_and_change_live() {
+        let mut a = with_tone("tone", 440.0, 4.0);
+        a.buses(&json!({"tr": {"sends": {"mid": 0.5}}, "mid": {"volume": 0.5, "sends": {"far": 1}}, "far": {}}));
+        a.sound(&json!({"sound": "tone", "bus": "tr"}));
+        rms(&mut a, 960);
+        let r = rms(&mut a, 4_800);
+        assert!((r - SINE * 1.5).abs() < 0.01, "dry, mid's quarter and far's: {r}");
+        // Off over 0.1 s, and one config didn't have.
+        a.bus(&json!({"bus": "tr", "sends": {"mid": 0, "far": 1}, "fade": 0.1}));
+        rms(&mut a, 5_760);
+        let r = rms(&mut a, 4_800);
+        assert!((r - SINE * 2.0).abs() < 0.01, "dry and far: {r}");
+        // The player's level for the bus takes its sends down too.
+        a.volume(&json!({"volume": {"tr": 0}}));
+        rms(&mut a, 960);
+        assert!(rms(&mut a, 4_800) < 1e-6);
+    }
+
+    #[test]
+    fn sends_survive_buses_built_again() {
+        let mut a = with_tone("tone", 440.0, 6.0);
+        let sent = |a: &mut Audio| {
+            a.sound(&json!({"sound": "tone", "id": "t", "bus": "tr"}));
+            rms(a, 960);
+            let r = rms(a, 4_800);
+            a.stop(&json!({"sound-stop": "t"}));
+            rms(a, 960);
+            r / SINE
+        };
+        a.buses(&json!({"tr": {"sends": {"room": 0.5}}, "room": {}}));
+        assert!((sent(&mut a) - 1.5).abs() < 0.02);
+        // The bus sent to moves; then the one that sends; then they swap.
+        a.buses(&json!({"tr": {"sends": {"room": 0.5}}, "room": {"parent": "sound"}}));
+        assert!((sent(&mut a) - 1.5).abs() < 0.02);
+        a.buses(&json!({"tr": {"parent": "sound", "sends": {"room": 0.5}}, "room": {"parent": "sound"}}));
+        assert!((sent(&mut a) - 1.5).abs() < 0.02);
+        a.buses(&json!({"tr": {"parent": "sound"}, "room": {"parent": "sound", "sends": {"tr": 0.5}}}));
+        assert!((sent(&mut a) - 1.0).abs() < 0.02);
+        a.buses(&json!({"tr": {"parent": "sound"}}));
+        assert!((sent(&mut a) - 1.0).abs() < 0.02);
     }
 
     #[test]

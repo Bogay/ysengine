@@ -19,6 +19,9 @@
 // or off is a ramp (from or to the desktop's 10 Hz and 0.45 of the sample rate,
 // where its filters stop) and nothing is reconnected.
 //
+// A bus with sends also goes, from its duck through a gain for each, into the
+// buses it names, which are made with it.
+//
 // Two differences, both small: the compressor looks 6 ms ahead, so a bus with
 // one is that much later than on the desktop, and a reverb whose room or
 // damping changes crossfades to a new, empty convolver over the fade (its
@@ -80,12 +83,12 @@ export class Buses {
   constructor(context, impulse) {
     this.context = context;   // () => the AudioContext, once there is one
     this.impulse = impulse;   // (room, damp, rate, channel) => Float32Array: a reverb's wet sound
-    this.defs = new Map();    // name -> {name, parent, volume, level, effects, duck}
+    this.defs = new Map();    // name -> {name, parent, volume, level, effects, duck, sends}
     this.nodes = new Map();   // name -> the bus's nodes, once made
     this.active = new Map();  // name -> sounds playing on it or under it
     this.rooms = new Map();   // "rate room damp" -> the reverb's impulse as an AudioBuffer
     for (const name of ['master', 'music', 'sound']) {
-      this.defs.set(name, { name, parent: name === 'master' ? null : 'master', volume: 1, level: 1, effects: {}, duck: null });
+      this.defs.set(name, { name, parent: name === 'master' ? null : 'master', volume: 1, level: 1, effects: {}, duck: null, sends: {} });
     }
   }
 
@@ -97,11 +100,12 @@ export class Buses {
     const rebuilt = new Set();
     for (const d of list) {
       const old = this.defs.get(d.name);
-      this.defs.set(d.name, { ...d, effects: { ...d.effects } });
+      this.defs.set(d.name, { ...d, effects: { ...d.effects }, sends: { ...d.sends } });
       const n = this.nodes.get(d.name);
       if (!n) continue;
       if (old?.parent !== d.parent || rebuilt.has(d.parent)) {
         n.duck.disconnect();
+        for (const s of n.sends.values()) s.gain.disconnect();
         for (const g of n.gone) this.unhook(n, g);
         if (n.room) this.unhook(n, n.room);
         this.nodes.delete(d.name);
@@ -111,6 +115,10 @@ export class Buses {
       this.apply(n, this.defs.get(d.name), this.context().currentTime, 0, false, true);
     }
     const now = this.context()?.currentTime ?? 0;
+    // A bus config dropped plays on, but sends nowhere.
+    const listed = new Set(list.map((d) => d.name));
+    for (const d of this.defs.values()) if (!listed.has(d.name)) d.sends = {};
+    for (const [name, n] of [...this.nodes]) this.route(n, this.defs.get(name).sends, now);
     for (const d of this.defs.values()) {
       const n = this.nodes.get(d.name);
       if (!n) continue;
@@ -122,15 +130,44 @@ export class Buses {
     return rebuilt;
   }
 
-  /** A `bus` command: ramp what it names (volume, level, effects) over
+  /** Send node `n` to the buses in `sends` and no others: drop the sends it
+   *  has to any other, or to one that was made again, and ramp the rest. */
+  route(n, sends, t) {
+    for (const [to, s] of n.sends) {
+      if (to in sends && this.nodes.get(to) === s.into) continue;
+      n.duck.disconnect(s.gain);
+      s.gain.disconnect();
+      n.sends.delete(to);
+    }
+    this.sendAt(n, sends, (param, v) => rampTo(param, v, t, 0, false));
+  }
+
+  /** Head the sends of `n` for their new amounts; a new one starts from none.
+   *  The rules let no send make a loop, so making the bus it goes to ends. */
+  sendAt(n, sends, to) {
+    for (const [name, amount] of Object.entries(sends)) {
+      let s = n.sends.get(name);
+      if (!s) {
+        const into = this.make(name);
+        const gain = this.context().createGain();
+        gain.gain.value = 0;
+        n.duck.connect(gain).connect(into.input);
+        n.sends.set(name, s = { gain, into });
+      }
+      to(s.gain.gain, amount);
+    }
+  }
+
+  /** A `bus` command: ramp what it names (volume, level, effects, sends) over
    *  `fade`, from `when` on the context's clock (now when absent or past). */
   steer(c) {
     const d = this.defs.get(c.name);
     if (!d) return;
-    const change = { effects: c.effects ?? {} };
+    const change = { effects: c.effects ?? {}, sends: c.sends ?? {} };
     if (c.volume != null) d.volume = change.volume = c.volume;
     if (c.level != null) d.level = change.level = c.level;
     Object.assign(d.effects, change.effects);
+    Object.assign(d.sends, change.sends);
     const n = this.nodes.get(c.name);
     if (!n) return;
     const ctx = this.context();
@@ -197,6 +234,7 @@ export class Buses {
       room: null, // the reverb playing: {room, damp, convolver, wet}
       gone: [],   // reverbs fading out: {convolver, wet, end}
       volume: gain(1), level: gain(1), duck: gain(1),
+      sends: new Map(), // the bus sent to -> {gain, into: that bus's nodes}
       on: { highpass: false, lowpass: false, compressor: false, delay: false, reverb: false },
       idleAt: {}, // when an effect turned off stops: its filter steps to doing nothing
     };
@@ -210,12 +248,13 @@ export class Buses {
     n.volume.connect(n.level).connect(n.duck).connect(d.parent ? this.input(d.parent) : ctx.destination);
     this.nodes.set(name, n);
     this.apply(n, d, ctx.currentTime, 0, true, true);
+    this.sendAt(n, d.sends, (param, v) => setAt(param, v, ctx.currentTime));
     const on = d.duck && (this.active.get(d.duck.by) ?? 0) > 0;
     if (on) rampTo(n.duck.gain, d.duck.to, ctx.currentTime, d.duck.attack, false);
     return n;
   }
 
-  /** Head the nodes for what `s` names (volume, level, and the effects it
+  /** Head the nodes for what `s` names (volume, level, sends, and the effects it
    *  has keys for; `all`: every effect, a missing one off), from `t`, over
    *  `fade` (`snap`: at once). */
   apply(n, s, t, fade, snap, all) {
@@ -224,6 +263,7 @@ export class Buses {
     const to = (param, v, exp) => (snap ? (setAt(param, v, t), t) : rampTo(param, v, t, fade, exp));
     if (s.volume != null) to(n.volume.gain, s.volume);
     if (s.level != null) to(n.level.gain, s.level);
+    if (!all) this.sendAt(n, s.sends ?? {}, to);
     const fx = s.effects ?? {};
     const has = (k) => all || k in fx;
     // A filter turned on starts from where the desktop's starts; one turned

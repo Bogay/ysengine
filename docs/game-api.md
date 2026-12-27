@@ -88,7 +88,7 @@ defn config()::
   engine: "0.1"      # optional: the GAY Engine version the game was made for
   requires: [physics] # optional: capabilities the game can't run without, see below
   default-locale: en # optional: the language of lang/*.yaml every key has (docs/prelude/lang.md)
-  buses: {voice: {parent: sound}} # optional: audio buses, each with a parent, volume, effects and duck (docs/prelude/sound.md#buses)
+  buses: {voice: {parent: sound}} # optional: audio buses, each with a parent, volume, effects, duck and sends (docs/prelude/sound.md#buses)
   plugins: {trail: {length: 16}} # optional: each plugin's settings, read with plugin-config (docs/plugins.md)
   assets: {override: {pack://ui/blue: my-blue}}  # optional: plugin files replaced by the game's own (docs/plugins.md)
   secrets: passkey   # optional: in the browser, the secret effect's secrets unlock with a passkey (WebAuthn PRF) once per page load (docs/prelude/http.md)
@@ -514,7 +514,7 @@ ahead of its own, so a turn-based game's wait until it first updates.
 | `{"sound" "fire" "pos" [3 0 -2]}` | a sound in the world (`pos` is `[x y z]` or `[x y]`), heard from the `listener`: full volume within `"near"` (1), then `near / distance`, fading to silence at `"range"` (50), and panned by which side of the listener it is on (added to its own `"pan"`). A voice with `pos` follows when the listener moves; send it again with a new `pos` to move it. See [sound](prelude/sound.md#sounds-in-the-world) |
 | `{"listener" [0 1.7 4] "target" [0 1 0]}` | who hears the sounds with `pos`: where it stands, with `"target"` and `"up"` as on `camera3d` (by default it faces -z with +y up, as a 2D screen does). Usually the camera: `sound-listener(cam)` |
 | `{"volume" {"master" 0.8 "music" 0.5 "sound" 1}}` | the player's volume settings, each 0 to 1 (1 at start): each is its bus's level, so what plays changes at once; a game's own bus from `buses:` may be named too; a level left out stays. See [sound](prelude/sound.md#volume-settings) |
-| `{"bus" "world" "lowpass" 600 "fade" 0.4}` | change an audio bus live (one of config's `buses:`, or `master`, `music` or `sound`): its `"volume"` and its effects (`"lowpass"`, `"highpass"`, `"compressor"`, `"delay"`, `"reverb"`; `nil` takes one out), ramped over `"fade"` seconds; `"at"` as a sound's. A `sound` or `music` effect plays on a bus with `"bus" "voice"`. See [sound](prelude/sound.md#buses) |
+| `{"bus" "world" "lowpass" 600 "fade" 0.4}` | change an audio bus live (one of config's `buses:`, or `master`, `music` or `sound`): its `"volume"` and its effects (`"lowpass"`, `"highpass"`, `"compressor"`, `"delay"`, `"reverb"`; `nil` takes one out), and its `"sends"` to other buses (`{"room" 0.5}`), ramped over `"fade"` seconds; `"at"` as a sound's. A `sound` or `music` effect plays on a bus with `"bus" "voice"`. See [sound](prelude/sound.md#buses) |
 | `{"log" "text"}` | print to the console |
 | `{"title" "text"}` | set the window title |
 | `{"fullscreen" true}` | enter (`true`) or leave (`false`) fullscreen, or toggle it (`"toggle"`). In the browser this works only right after a key press or click |

@@ -67,7 +67,7 @@
 //! device needs.
 
 pub use crate::audio_rules::{is_bus_effect, is_listener_effect, is_one_shot, is_volume_effect};
-use crate::audio_rules::{Cmd, Mixer, Music, SoundStop, Timeline, file_names, missing_note};
+use crate::audio_rules::{BusSteer, Cmd, Mixer, Music, SoundStop, Timeline, file_names, missing_note};
 #[cfg(doc)]
 use crate::audio_rules::AT_LATENCY;
 use crate::input::MusicState;
@@ -334,10 +334,10 @@ impl Audio {
                         out.define_buses(&defs);
                     }
                 }
-                Cmd::Bus { name, volume, level, effects, fade, at } => {
+                Cmd::Bus { name, volume, level, effects, sends, fade, at } => {
                     let when = self.when_steered(at);
                     if let Some(out) = &mut self.out {
-                        out.steer_bus(&name, volume, level, &effects, fade, when);
+                        out.steer_bus(&name, BusSteer { volume, level, effects, sends }, fade, when);
                     }
                 }
                 Cmd::Note(n) => self.warn(&n.clone(), n),
@@ -561,8 +561,8 @@ mod backend {
             self.graph.define(defs);
         }
 
-        pub fn steer_bus(&mut self, name: &str, volume: Option<f32>, level: Option<f32>, fx: &crate::audio_rules::EffectsChange, fade: f32, at: Option<f64>) {
-            self.graph.steer(name, volume, level, fx, fade, at);
+        pub fn steer_bus(&mut self, name: &str, to: crate::audio_rules::BusSteer, fade: f32, at: Option<f64>) {
+            self.graph.steer(name, to, fade, at);
         }
 
         /// Keep a sound made from samples, replacing one of that name.
@@ -1248,7 +1248,7 @@ mod backend {
         pub fn define_buses(&mut self, _: &[crate::audio_rules::BusDef]) {
             match *self {}
         }
-        pub fn steer_bus(&mut self, _: &str, _: Option<f32>, _: Option<f32>, _: &crate::audio_rules::EffectsChange, _: f32, _: Option<f64>) {
+        pub fn steer_bus(&mut self, _: &str, _: crate::audio_rules::BusSteer, _: f32, _: Option<f64>) {
             match *self {}
         }
         pub fn now(&self) -> f64 {

@@ -65,9 +65,11 @@ defn set-volume(& levels):
   =>: hash-map("volume" if(map?(first(levels)) first(levels) apply(hash-map levels)))
 
 # Change an audio bus (one of config()'s buses:, or master, music or sound)
-# live: its "volume" and its effects ("lowpass", "highpass", "delay"; nil
-# takes one out), ramped over "fade" seconds; "at" times it within its tick.
+# live: its "volume", its effects ("lowpass", "highpass", "delay"; nil takes
+# one out) and its "sends" to other buses, ramped over "fade" seconds; "at"
+# times it within its tick.
 #   set-bus("world" "lowpass" 600 "fade" 0.4)   set-bus("world" "lowpass" nil "fade" 1)
+#   set-bus("drums" "sends" {"room" 0.5} "fade" 0.1)
 defn set-bus(name & opts):
   merge: apply(hash-map opts) hash-map("bus" name)
 

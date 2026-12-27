@@ -187,6 +187,31 @@ const tail = new Buses(() => ctx, () => new Float32Array([0.5, 0.1, 1e-5, 0]));
 tail.define([bus('master', null, { effects: fx({ reverb: { room: 0.5, damp: 0.5, mix: 0.25 } }) })]);
 check('an impulse cut at -90 dB', tail.make('master').room.convolver.buffer.length === 2);
 
+// Sends (#1043): a gain from the bus's end into the bus sent to.
+{
+  const c5 = { ...ctx, currentTime: 0 };
+  const b5 = new Buses(() => c5, impulse);
+  const list = (tr, room = {}, more = []) => [bus('master', null), bus('sound', 'master'), bus('music', 'master'),
+    bus('room', 'master', room), bus('tr', 'sound', tr), ...more];
+  b5.define(list({ sends: { room: 0.3 } }));
+  const tr = b5.make('tr'), room = b5.nodes.get('room'), s1 = tr.sends.get('room');
+  check('a bus made makes the ones it sends to', !!room && tr.duck.outs.includes(s1.gain) && s1.gain.outs[0] === room.input);
+  check('at its amount at once, and still into its parent', s1.gain.gain.value === 0.3 && tr.duck.outs[0] === b5.nodes.get('sound').input);
+  c5.currentTime = 1;
+  b5.steer({ name: 'tr', effects: {}, sends: { room: 0.5 }, fade: 0.2 });
+  check('a send changed live ramps', JSON.stringify(last(s1.gain.gain)) === JSON.stringify(['ramp', 0.5, 1.2]) && tr.sends.size === 1);
+  b5.steer({ name: 'tr', effects: {}, sends: { music: 1 }, fade: 0.2 });
+  const s2 = tr.sends.get('music');
+  check('a new one starts from none', JSON.stringify(s2.gain.gain.events.slice(-2)) === JSON.stringify([['set', 0, 1], ['ramp', 1, 1.2]]) && last(s1.gain.gain)[1] === 0.5);
+  b5.define(list({ sends: { room: 0.3 } }));
+  check('config again: its sends only', tr.sends.size === 1 && !tr.duck.outs.includes(s2.gain) && s2.gain.outs.length === 0 && last(s1.gain.gain)[1] === 0.3);
+  b5.define(list({ sends: { room: 0.3 } }, { parent: 'sound' }));
+  const s3 = tr.sends.get('room');
+  check('the bus sent to made again elsewhere: sent there', b5.nodes.get('tr') === tr && s3 !== s1 && !tr.duck.outs.includes(s1.gain) && s3.gain.outs[0] === b5.nodes.get('room').input && s3.into !== room);
+  b5.define(list({}, { parent: 'sound', sends: { tr: 1 } }));
+  check('a send taken away', tr.sends.size === 0 && tr.duck.outs.length === 1 && b5.nodes.get('room').sends.get('tr').into === tr);
+}
+
 // A bus moved to another parent takes its reverbs out of the graph too.
 {
   const c4 = { ...ctx, currentTime: 0 };

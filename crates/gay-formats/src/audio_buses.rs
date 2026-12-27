@@ -6,7 +6,7 @@
 //! (web/audio.js) build and steer the buses as the [`Cmd`]s say.
 //!
 //! ```yaml
-//! defn config():
+//! defn config()::
 //!   buses:
 //!     voice: {parent: sound}
 //!     world: {parent: sound, effects: {lowpass: 20000}}
@@ -25,9 +25,15 @@
 //! seconds) while anything plays on the bus it names or on one under that,
 //! and comes back over `release` once nothing does.
 //!
+//! A bus with `sends` also plays, at an amount of its own for each, into the
+//! buses it names: one shared reverb for eight tracks, say. A send is taken
+//! after the bus's effects, gain and ducking. Parents and sends together never
+//! make a loop: a send that would is refused.
+//!
 //! The `bus` effect changes a bus's volume and effects live, ramping over
 //! `fade`: `{"bus" "world" "lowpass" 600 "fade" 0.4}` muffles it,
-//! `"lowpass" nil` takes the filter out again (it opens up over the fade).
+//! `"lowpass" nil` takes the filter out again (it opens up over the fade),
+//! and `"sends" {"room" 0.5}` turns one send up.
 
 use crate::audio_rules::{Cmd, MAX_AT, MAX_FADE};
 use serde_json::{Map, Value, json};
@@ -122,7 +128,12 @@ pub struct BusDef {
     pub level: f32,
     pub effects: Effects,
     pub duck: Option<Duck>,
+    pub sends: Sends,
 }
+
+/// The buses a bus also plays into, by name, and how much of it reaches
+/// each. One turned down to 0 live stays here at 0: it may still be fading.
+pub type Sends = BTreeMap<String, f32>;
 
 fn num_of(v: &Value, what: &str, lo: f32, hi: f32) -> Result<f32, String> {
     match v.as_f64().filter(|x| x.is_finite()) {
@@ -305,6 +316,16 @@ pub struct EffectsChange {
     pub reverb: Option<Option<Verb>>,
 }
 
+/// What a change to a bus sets, for the player that steers it: None (or a
+/// send it doesn't name) stays as it is.
+#[derive(Debug, Clone, Default)]
+pub struct BusSteer {
+    pub volume: Option<f32>,
+    pub level: Option<f32>,
+    pub effects: EffectsChange,
+    pub sends: Sends,
+}
+
 impl EffectsChange {
     /// Every effect, as `fx` has it (a bus built or set again whole).
     pub fn all(fx: &Effects) -> EffectsChange {
@@ -379,7 +400,7 @@ impl BusDef {
     pub fn json(&self) -> Value {
         json!({
             "name": self.name, "parent": self.parent, "volume": self.volume, "level": self.level,
-            "effects": self.effects.json(), "duck": self.duck.as_ref().map(Duck::json),
+            "effects": self.effects.json(), "duck": self.duck.as_ref().map(Duck::json), "sends": self.sends,
         })
     }
 }
@@ -392,6 +413,7 @@ struct Bus {
     volume: f32,
     effects: Effects,
     duck: Option<Duck>,
+    sends: Sends,
 }
 
 /// The buses of one game, parents before their children, and the player's
@@ -419,15 +441,25 @@ fn built_in() -> Vec<Bus> {
         volume: 1.0,
         effects: Effects::default(),
         duck: None,
+        sends: Sends::new(),
     };
     vec![bus(MASTER, None), bus(MUSIC, Some(MASTER)), bus(SOUND, Some(MASTER))]
 }
 
-/// The bus changes a `bus` effect asks for: the volume and the effects it names.
+/// `sends` as written: a map of bus name to its amount, 0 to 4 (`nil` is 0).
+fn parse_sends(v: &Value) -> Result<Sends, String> {
+    let Some(m) = v.as_object() else {
+        return Err(format!("sends wants a map of bus names to amounts, like {{room: 0.3}}, not {v}"));
+    };
+    m.iter().map(|(k, v)| Ok((k.clone(), if v.is_null() { 0.0 } else { num_of(v, &format!("sends to {k:?}"), 0.0, 4.0)? }))).collect()
+}
+
+/// The bus changes a `bus` effect asks for: the volume, the effects and the sends it names.
 struct Change {
     name: String,
     volume: Option<f32>,
     effects: Vec<(String, Value)>,
+    sends: Sends,
     fade: f32,
     at: Option<f32>,
 }
@@ -455,7 +487,7 @@ impl Buses {
     }
 
     fn def(&self, b: &Bus) -> BusDef {
-        BusDef { name: b.name.clone(), parent: b.parent.clone(), volume: b.volume, level: self.level(&b.name), effects: b.effects, duck: b.duck.clone() }
+        BusDef { name: b.name.clone(), parent: b.parent.clone(), volume: b.volume, level: self.level(&b.name), effects: b.effects, duck: b.duck.clone(), sends: b.sends.clone() }
     }
 
     /// Every bus, parents first, as the player builds them.
@@ -475,8 +507,41 @@ impl Buses {
         false
     }
 
+    /// Does what plays on `a` reach `b`, through parents and sends?
+    fn reaches(&self, a: &str, b: &str) -> bool {
+        let mut seen: Vec<&str> = Vec::new();
+        let mut next = vec![a];
+        while let Some(n) = next.pop() {
+            if n == b {
+                return true;
+            }
+            if seen.contains(&n) {
+                continue;
+            }
+            seen.push(n);
+            if let Some(x) = self.get(n) {
+                next.extend(x.parent.as_deref());
+                next.extend(x.sends.keys().map(String::as_str));
+            }
+        }
+        false
+    }
+
+    /// Why bus `from` can't send to `to`, if it can't.
+    fn bad_send(&self, from: &str, to: &str) -> Option<String> {
+        if from == to {
+            Some("can't send to itself".into())
+        } else if !self.has(to) {
+            Some(format!("sends to {to:?}, which is no bus (use one of config's buses)"))
+        } else if self.reaches(to, from) {
+            Some(format!("can't send to {to:?}, which plays into it (the sound would go round in a loop)"))
+        } else {
+            None
+        }
+    }
+
     /// config()'s `buses:` (nil or a map of bus name to `{parent volume
-    /// effects duck}`). Returns the commands (the whole set of buses, when
+    /// effects duck sends}`). Returns the commands (the whole set of buses, when
     /// it changed) and notes for whatever it could not use. The buses start
     /// again from config (the `bus` effect's changes go); the player's
     /// levels stay.
@@ -507,7 +572,7 @@ impl Buses {
         let mut read: Vec<Bus> = Vec::new();
         for (name, s) in &decl {
             let what = format!("bus {name:?}");
-            if let Some(n) = unknown_keys(s, &["parent", "volume", "effects", "duck"], &what) {
+            if let Some(n) = unknown_keys(s, &["parent", "volume", "effects", "duck", "sends"], &what) {
                 notes.push(n);
             }
             let built = [MASTER, MUSIC, SOUND].contains(&name.as_str());
@@ -558,8 +623,15 @@ impl Buses {
                     }
                 },
             };
+            let sends = match s.get("sends") {
+                None | Some(Value::Null) => Sends::new(),
+                Some(v) => parse_sends(v).unwrap_or_else(|e| {
+                    notes.push(format!("{what}: {e}"));
+                    Sends::new()
+                }),
+            };
             let parent = if built { list.iter().find(|b| b.name == *name).and_then(|b| b.parent.clone()) } else { Some(parent.unwrap_or_else(|| MASTER.into())) };
-            read.push(Bus { name: name.clone(), parent, volume, effects, duck });
+            read.push(Bus { name: name.clone(), parent, volume, effects, duck, sends });
         }
         // Built-in ones in place, then the game's, each after its parent.
         for b in read.iter().filter(|b| [MASTER, MUSIC, SOUND].contains(&b.name.as_str())) {
@@ -606,6 +678,17 @@ impl Buses {
                 b.duck = None;
             }
         }
+        // The sends go in one by one, so the one that would close a loop is the one refused.
+        let sends: Vec<(String, Sends)> = self.list.iter_mut().map(|b| (b.name.clone(), std::mem::take(&mut b.sends))).collect();
+        for (name, sends) in sends {
+            for (to, amount) in sends {
+                if let Some(why) = self.bad_send(&name, &to) {
+                    notes.push(format!("bus {name:?}: {why}"));
+                } else if let Some(b) = self.list.iter_mut().find(|b| b.name == name) {
+                    b.sends.insert(to, amount);
+                }
+            }
+        }
         self.from = v.clone();
         (vec![Cmd::Buses(self.defs())], notes)
     }
@@ -639,7 +722,7 @@ impl Buses {
             .list
             .iter()
             .filter(|b| changed.contains(&b.name))
-            .map(|b| Cmd::Bus { name: b.name.clone(), volume: None, level: Some(self.level(&b.name)), effects: EffectsChange::default(), fade: 0.0, at: None })
+            .map(|b| Cmd::Bus { name: b.name.clone(), volume: None, level: Some(self.level(&b.name)), effects: EffectsChange::default(), sends: Sends::new(), fade: 0.0, at: None })
             .collect();
         (out, (!bad.is_empty()).then(|| format!("volume: {}", bad.join("; "))))
     }
@@ -650,25 +733,29 @@ impl Buses {
             v => return Err(format!("bus wants a bus name, not {}", v.unwrap_or(&Value::Null))),
         };
         let m = e.as_object().into_iter().flatten();
-        let mut c = Change { name, volume: None, effects: Vec::new(), fade: 0.0, at: None };
+        let mut c = Change { name, volume: None, effects: Vec::new(), sends: Sends::new(), fade: 0.0, at: None };
         for (k, v) in m {
             match k.as_str() {
                 "bus" => {}
                 "volume" => c.volume = Some(num_of(v, "volume", 0.0, 4.0)?),
                 "fade" => c.fade = num_of(v, "fade", 0.0, MAX_FADE)?,
                 "at" => c.at = Some(num_of(v, "at", 0.0, MAX_AT)?),
+                "sends" => c.sends = parse_sends(v)?,
                 kind if EFFECTS.contains(&kind) => c.effects.push((kind.to_string(), v.clone())),
-                other => return Err(format!("bus: unknown {other:?} (use volume, {}, fade or at)", EFFECTS.join(", "))),
+                other => return Err(format!("bus: unknown {other:?} (use volume, {}, sends, fade or at)", EFFECTS.join(", "))),
             }
         }
         Ok(c)
     }
 
-    /// A `bus` effect: change a bus's volume and effects live. Returns the
+    /// A `bus` effect: change a bus's volume, effects and sends live. Returns the
     /// command, when something changed, and what changed for the log
     /// (`world lowpass=600`); Err says what is wrong with the effect.
     pub fn change(&mut self, e: &Value) -> Result<Option<(Cmd, String)>, String> {
         let c = Self::change_of(e)?;
+        if let Some(why) = c.sends.keys().filter(|_| self.has(&c.name)).find_map(|to| self.bad_send(&c.name, to)) {
+            return Err(format!("bus {:?}: {why}", c.name));
+        }
         let Some(was) = self.list.iter_mut().find(|b| b.name == c.name) else {
             return Err(format!("bus {:?} is no bus (use master, music, sound or one of config's buses)", c.name));
         };
@@ -679,6 +766,7 @@ impl Buses {
         for (k, v) in &c.effects {
             b.effects.set(k, v).map_err(|e| format!("bus {:?}: {e}", c.name))?;
         }
+        b.sends.extend(c.sends.clone());
         if b == *was {
             return Ok(None);
         }
@@ -691,11 +779,12 @@ impl Buses {
             let shown = on.split(' ').find(|s| s.starts_with(&format!("{k}="))).map_or(format!("{k}=off"), str::to_string);
             log.push(shown);
         }
+        log.extend(c.sends.iter().map(|(to, amount)| format!("sends.{to}={amount}")));
         if c.fade > 0.0 {
             log.push(format!("fade={}", c.fade));
         }
         let kinds: Vec<String> = c.effects.iter().map(|(k, _)| k.clone()).collect();
-        let cmd = Cmd::Bus { name: b.name.clone(), volume: c.volume.map(|_| b.volume), level: None, effects: EffectsChange::of(&b.effects, &kinds), fade: c.fade, at: c.at };
+        let cmd = Cmd::Bus { name: b.name.clone(), volume: c.volume.map(|_| b.volume), level: None, effects: EffectsChange::of(&b.effects, &kinds), sends: c.sends, fade: c.fade, at: c.at };
         *was = b;
         Ok(Some((cmd, log.join(" "))))
     }
@@ -846,6 +935,43 @@ mod tests {
         let (bus, note) = b.route(&json!({"sound": "x", "bus": "nope"}), SOUND);
         assert_eq!(bus, "sound");
         assert!(note.unwrap().contains("plays on sound"));
+    }
+
+    #[test]
+    fn sends_never_make_a_loop() {
+        let mut b = Buses::default();
+        let (_, notes) = b.configure(&json!({
+            "room": {"parent": "sound", "sends": {"echo": 0.5, "a": 1}},
+            "echo": {},
+            "a": {"parent": "sound", "sends": {"room": 0.3, "a": 1, "ghost": 1}},
+            "b": {"parent": "a", "sends": {"room": 9, "a": 0.5}},
+            "c": {"sends": "room"},
+            "sound": {"sends": {"b": 1}},
+        }));
+        let all = notes.join("\n");
+        // A bus and the ones under it, itself, one that isn't there; and of a
+        // and room, each sending to the other, the second is refused.
+        for want in ["\"sound\": can't send to \"b\"", "\"a\": can't send to itself", "\"ghost\", which is no bus", "\"room\": can't send to \"a\"", "\"c\": sends wants a map"] {
+            assert!(all.contains(want), "{want}: {all}");
+        }
+        assert_eq!(notes.len(), 5, "{all}");
+        let sends = |b: &Buses, n: &str| b.get(n).unwrap().sends.clone();
+        assert_eq!(sends(&b, "a"), Sends::from([("room".into(), 0.3)]));
+        assert_eq!(sends(&b, "b"), Sends::from([("a".into(), 0.5), ("room".into(), 4.0)]), "clamped; its parent is fine");
+        let room = b.defs().into_iter().find(|d| d.name == "room").unwrap();
+        assert_eq!(room.json()["sends"], json!({"echo": 0.5}));
+        // Live: only what it names, and never round.
+        let (c, log) = b.change(&json!({"bus": "a", "sends": {"echo": 0.25}, "fade": 0.5})).unwrap().unwrap();
+        assert_eq!(log, "a sends.echo=0.25 fade=0.5");
+        assert!(matches!(&c, Cmd::Bus { sends, volume: None, .. } if *sends == Sends::from([("echo".into(), 0.25)])));
+        assert_eq!(c.to_json()["sends"], json!({"echo": 0.25}));
+        assert!(b.change(&json!({"bus": "a", "sends": {"echo": 0.25}})).unwrap().is_none(), "no change");
+        assert!(b.change(&json!({"bus": "echo", "sends": {"b": 1}})).unwrap_err().contains("loop"));
+        // Turned off, it may still be fading: the way back stays closed.
+        b.change(&json!({"bus": "a", "sends": {"echo": null}})).unwrap().unwrap();
+        assert_eq!(sends(&b, "a")["echo"], 0.0);
+        assert!(b.change(&json!({"bus": "echo", "sends": {"a": 1}})).unwrap_err().contains("loop"));
+        assert!(b.change(&json!({"bus": "ghost", "sends": {"a": 1}})).unwrap_err().contains("\"ghost\" is no bus"));
     }
 
     #[test]
