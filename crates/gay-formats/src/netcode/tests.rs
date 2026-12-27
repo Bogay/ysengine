@@ -162,6 +162,39 @@ fn lockstep_waits_for_every_player() {
     assert!(l.has(0, 6) && !l.has(1, 6));
 }
 
+/// A restarted engine, back in its seat, replays the relay's log. Until its
+/// own input for a tick arrives it waits, however slowly the log comes:
+/// sampling a new one would run (and send) something the others never ran.
+#[test]
+fn rejoining_waits_for_our_own_logged_input() {
+    let neutral = json!({"keys": {}});
+    let start = json!({"players": 2, "delay": 2});
+    let mut l = Lockstep::new(0, 2, 2, &neutral);
+    l.seat(&start, Some(4));
+    let mut r = Rollback::new(0, 2, 2, ROLLBACK_WINDOW, &neutral);
+    r.seat(&start, Some(4));
+    for _ in 0..2 {
+        assert_eq!(l.local(json!("now")), None);
+        l.take();
+        assert_eq!(r.local(json!("now")), None);
+        r.run(r.next);
+    }
+    // The other's half of the log is here, ours is not.
+    for t in 2..4 {
+        l.receive(1, t, json!("them"));
+        r.receive(1, t, json!("them"));
+    }
+    assert_eq!((l.waiting_for(), r.confirmed()), (vec![0], 2));
+    for t in 2..4 {
+        l.receive(0, t, json!("logged"));
+        r.receive(0, t, json!("logged"));
+    }
+    // From `resume` on, our input is ours to make again.
+    assert_eq!((l.local(json!("now")), r.local(json!("now"))), (Some(4), Some(4)));
+    assert_eq!(l.take(), vec![json!("logged"), json!("them")]);
+    assert_eq!(r.run(2).inputs, vec![json!("logged"), json!("them")]);
+}
+
 /// tests/net/rollback-vectors.yaml.
 #[test]
 fn rollback_vectors() {

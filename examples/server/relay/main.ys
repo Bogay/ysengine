@@ -11,7 +11,7 @@
 #   seats  by player number: {connected secret away account meta socket
 #          wt-key wt ws-tick ahead}: wt is the seat's WebTransport socket
 #   socks  socket id -> {role: new | player | watcher | wt-new | wt, seat}
-#   next   by seat: one past the tick of their last logged input
+#   next   by seat: the first tick the log lacks their input for
 #   notes  how many joined/left notes the log has
 #   told   the listing the lobby has of this room
 
@@ -226,27 +226,36 @@ defn grace-ms(env):
 # A seated player's input, over the WebSocket or (`dg`) in a WebTransport
 # datagram: to everyone else over the WebSockets (and back to its sender in
 # an open room, where it counts only once the relay has it), and into the
-# log, the first time only. A player's WebSocket inputs come in tick order;
-# `ahead` holds the ticks that came by datagram first.
+# log, the first time only: a tick has one input, whatever an engine sends
+# again. A player's WebSocket inputs come in tick order; `ahead` holds the
+# ticks that came by datagram first.
 defn heard(r me m dg):
   tick =: m.tick
   seat =: get(st(r "seats") me)
   ahead =: or(get(seat "ahead") vector())
   ws-tick =: get(seat "ws-tick")
   seen =: boolean(some(\(_ == tick) ahead))
-  new =: if(dg (not(seen) && (nil?(ws-tick) || (tick > ws-tick))) not(seen))
+  new =: not(seen) && (nil?(ws-tick) || (tick > ws-tick))
   seat =:
     if dg:
       =>: if(new assoc(seat "ahead" conj(ahead tick)) seat)
-      =>: merge(seat hash-map("ws-tick" tick "ahead" filterv(\(_ > tick) ahead)))
+      =>: merge(seat hash-map("ws-tick" max(tick or(ws-tick tick)) "ahead" filterv(\(_ > tick) ahead)))
   r =: assoc-in(r ["state" "seats" me] seat)
+  r =: bump(r me reached(r me tick dg get(seat "ahead")))
   cond:
     new:
       msg =: assoc(m "player" me)
       r =: if(rm(r "open") send-to(r everyone(r nil) msg) tell-others(r me msg))
-      r =: update-in(r ["log"] conj hash-map("at" tick "json" msg))
-      =>: bump(r me (tick + 1))
+      =>: update-in(r ["log"] conj hash-map("at" tick "json" msg))
     else: r
+
+# The first tick the log lacks this seat's input for, now that it has the one
+# for `tick`. Datagrams get lost, so one may leave ticks out before it, and a
+# player who comes back has to send those.
+defn reached(r me tick dg ahead):
+  at =: if(dg resume(r me) max(resume(r me) (tick + 1)))
+  here =: set(ahead)
+  =>: first(remove(\(contains?(here _)) range(at (at + count(here) + 1))))
 
 defn bump(r me n):
   next =: st(r "next")

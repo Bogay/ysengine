@@ -337,8 +337,8 @@ pub struct Roster {
     /// The number (`n`) the next change from the relay has: one heard
     /// again (the log replayed after a rejoin) is skipped.
     next_n: u64,
-    /// The tick our own seat counts from, for a player who came in while
-    /// the game played (the welcome's `resume`).
+    /// The first tick our own input is asked for, for a player who came in
+    /// or back while the game played (the welcome's `resume`).
     sits: Option<u64>,
 }
 
@@ -370,6 +370,13 @@ impl Roster {
             }
         }
         here
+    }
+
+    /// Whether we (seat `me`) make the input for `tick`. A player who came
+    /// back doesn't for the ticks before the welcome's `resume`: the relay
+    /// has those, and one sampled now would differ from what the others ran.
+    fn ours(&self, me: usize, tick: u64) -> bool {
+        self.here(me, tick) && self.sits.is_none_or(|t| tick >= t)
     }
 
     /// Whether we (seat `me`) owe an input for `tick` but the `joined` that
@@ -546,13 +553,13 @@ impl Lockstep {
 
     /// Our own input, sampled now: it is for the tick `delay` ahead of the
     /// next one. Returns that tick, to send with it, or None when our input
-    /// for it is already here (a player who rejoined replays their own
-    /// inputs from the relay's log until they reach the present).
+    /// for it is already here, or is still to come from the relay's log (a
+    /// player who rejoined replays their own inputs up to `resume`).
     /// In an open room, we send nothing for a tick our seat is not taken
     /// on (before we joined).
     pub fn local(&mut self, input: Value) -> Option<u64> {
         let tick = self.next + self.delay;
-        if self.has(self.me, tick) || !self.roster.here(self.me, tick) {
+        if self.has(self.me, tick) || !self.roster.ours(self.me, tick) {
             return None;
         }
         if self.echo {
@@ -741,11 +748,11 @@ impl Rollback {
     }
 
     /// Our own input, sampled now, for the tick `delay` after the next one.
-    /// Returns that tick, or None when our input for it is already here
-    /// (replayed from the relay's log after a rejoin), as `Lockstep::local`.
+    /// Returns that tick, or None when our input for it is already here or
+    /// comes from the relay's log (after a rejoin), as `Lockstep::local`.
     pub fn local(&mut self, input: Value) -> Option<u64> {
         let tick = self.next + self.delay;
-        if self.has(self.me, tick) || !self.roster.here(self.me, tick) {
+        if self.has(self.me, tick) || !self.roster.ours(self.me, tick) {
             return None;
         }
         if self.echo {

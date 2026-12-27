@@ -631,6 +631,27 @@ fn wt_mixes(base: &str, tag: &str) {
         std::thread::sleep(Duration::from_millis(1));
     }
     assert_eq!(inputs_from(&pair[1].0, 0, 2..30), 28, "each input over the WebSocket exactly once");
+
+    // A tick whose datagrams were all lost: whoever comes back to the seat
+    // is asked for it, though the log has later ones.
+    let url = format!("{base}/hole{tag}");
+    let c = Client::connect_with(&url, dg).unwrap();
+    c.send(hello(&room_of(&url), "Test", 2, 2, &url));
+    let secret = expect(&c, "welcome")["rejoin"].as_str().unwrap().to_string();
+    let other = join(&url, "Test", 2, 2).unwrap();
+    expect(&c, "start");
+    let t = Instant::now();
+    while !c.datagrams() {
+        assert!(t.elapsed() < Duration::from_secs(5), "WebTransport did not come up");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    for t in [2, 3, 5] {
+        c.send(json!({"type": "input", "tick": t, "input": {"n": t}}));
+    }
+    inputs_from(&other.client, 0, 5..6);
+    let back = Client::connect(&url).unwrap();
+    back.send(rejoin_hello(&url, "Test", &secret, 0, false));
+    assert_eq!(expect(&back, "welcome")["resume"], json!(4), "tick 4 never came");
 }
 
 #[test]

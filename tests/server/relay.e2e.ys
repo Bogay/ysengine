@@ -155,6 +155,17 @@ defn away-and-back(base room a b rejoin seed):
     back =: until(a 'back')
     check 'the others hear back': back {'type' 'back' 'player' 1}
 
+    # An engine that sends a tick again with another input: the first one stays.
+    tell: b2 {'type' 'input' 'tick' 3 'input' {'k' 'again'}}
+    tell: b2 {'type' 'input' 'tick' 4 'input' {'k' 2}}
+    next =: until(a 'input')
+    check 'a tick sent again goes to nobody': vector(next.tick next.input) [4 {'k' 2}]
+    v =: sit(base room {'watch' true})
+    replay =: hear-n(v 6)
+    ticks =: mapv(\(vector(get(_ 'player') get(_ 'tick'))) drop(2 replay))
+    check '...and not into the log': ticks [[0 2] [1 2] [1 3] [1 4]]
+    hang-up: vector(v)
+
     # A held seat runs out (REJOIN_TIMEOUT 2 s), and the game ends.
     hang-up: vector(b2)
     until: a 'away'
