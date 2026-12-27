@@ -4,7 +4,8 @@
 # wrangler, as a Worker, spoken to the way the engine's clients do
 # (docs/multiplayer.md): seating and the start, forwarding, away/back with the
 # input log, leave, the lobby, refusals, open seats (joined/left with their
-# ticks), spectators, the token gate, and a held seat running out.
+# ticks), spectators, the token gate, a held seat running out, and a room
+# whose log was dropped.
 #
 #   gay script tests/server/relay.e2e.ys
 
@@ -255,9 +256,54 @@ defn spectators(base):
     check 'what a spectator sends goes nowhere': none true
     hang-up: vector(q0 q1 v)
 
+# ---- a relay that keeps no log (log-mb 0), as every room is once its log went over the limit
+
+defn no-log-checks(base):
+  asks:
+    # The relay still has the old connection open when its player comes back.
+    room =: fresh('n')
+    a =: sit(base room {})
+    until: a 'welcome'
+    b =: sit(base room {})
+    wb =: until(b 'welcome')
+    until: a 'start'
+    tell: a {'type' 'input' 'tick' 2 'input' {'k' 1}}
+    until: b 'input'
+    b2 =: sit(base room {'rejoin' wb.rejoin 'from' 2})
+    m =: hear(b2)
+    check 'without the log, coming back is refused': vector(m.type clojure::string/includes?(str(m.message) 'played too long')) ['error' true]
+    left =: until(a 'leave')
+    check '...and the game ends for the others': left {'type' 'leave' 'player' 1}
+    old =: until(b 'none')
+    check '...and the old connection closes': boolean(get(old 'closed')) true
+
+    # An open room plays on, but nobody can catch up with it.
+    room =: fresh('q')
+    open =: hash-map('seats' 'open' 'max' 3 'players' 1)
+    p0 =: sit(base room open)
+    until: p0 'start'
+    tell: p0 {'type' 'input' 'tick' 2 'input' {'a' 1}}
+    until: p0 'input'
+    p1 =: sit(base room open)
+    m =: hear(p1)
+    check 'without the log, nobody joins a game that plays': vector(m.type clojure::string/includes?(str(m.message) 'played too long')) ['error' true]
+    tell: p0 {'type' 'input' 'tick' 3 'input' {'a' 1}}
+    echo =: until(p0 'input')
+    check '...and it plays on': echo.tick 3
+    hang-up: vector(a b2 p0 p1)
+
+# The relay's folder with the log's limit at 0.
+defn relay-without-log():
+  asks:
+    dir =: scratch()
+    ask: sh("cp -r examples/server/relay '$dir/relay' && sed -i.bak -E 's/(log-mb:) 64/\\1 0/' '$dir/relay/app.yaml' && grep -q 'log-mb:.0' '$dir/relay/app.yaml'")
+    =>: "$dir/relay"
+
 defn main():
   asks:
     app =: 'examples/server/relay'
     opts =: hash-map('ready' '/health' 'env' fn([_] SETTINGS))
     on-both: app opts checks
+    no-log =: relay-without-log()
+    on-both: no-log opts no-log-checks
     finish:

@@ -482,6 +482,7 @@ defn seat(r id h event):
       else: nil
   cond:
     early: refuse(r id early)
+    some?(back) && get(event.log "full"): too-late(r id back name)
     some?(back): reclaim(r id back h event)
     not(rm(r "started")) && (h.from > 0) && rejoining:
       refuse(r id "room $name has no game to go back to; your seat there is gone")
@@ -494,6 +495,7 @@ defn seat(r id h event):
     refusal(r h): refuse(r id refusal(r h))
     some?(h.account) && some(\(get(_ "connected") && (get-in(_ ["account" "id"]) == get(h.account "id"))) seats):
       refuse(r id "$(get(h.account 'name')) is already in room $name")
+    joining && get(event.log "full"): refuse(r id "room $name has played too long for anyone to join it now")
     else: sit(r id h free joining event)
 
 defn sit(r id h free joining event):
@@ -525,6 +527,14 @@ defn sit(r id h free joining event):
       r =: send-to(r id welcome)
       =>: tell-others(r nil start)
     else: send-to(r id welcome)
+
+# A player asks for their seat back, but the log went over its limit and was
+# dropped (app.yaml log-mb), so they can't catch up: they leave, as when a
+# connection closes in such a room, and hear why.
+defn too-late(r id me name):
+  old =: get-in(r ["state" "seats" me "socket"])
+  r =: if(some?(old) shut(r old) r)
+  =>: refuse(leave(r me) id "room $name has played too long for you to come back to it")
 
 # A player takes their seat back: welcome, start, the log from `from` on;
 # the others hear `back` (unless they never heard it was away). A seat whose
