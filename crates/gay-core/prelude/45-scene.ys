@@ -222,7 +222,10 @@ defn scene-find(s tag):
 # "world" layer of s["vfx"] (vfx-play, clip events) join the z sort by
 # their "z" (after the looks of the same z), so a game with scene files
 # doesn't call vfx-view for that layer.
-defn scene-draw(s):
+# extra is a list of draw commands of the game's own (in world coordinates),
+# drawn over all of these and lit with them: in a scene with lights they join
+# its lit group.
+defn scene-draw(s extra=[]):
   files =: scene-impl-files(s)
   layers =: remove(\(get(_ "hidden")) mapcat(scene-impl-drawn-layers files))
   under =: map(\(get(_ "draw")) remove(scene-impl-layer-z layers))
@@ -232,7 +235,7 @@ defn scene-draw(s):
   ents =: map-indexed(\(vector(nth(_2 1) 1 _1 nth(_2 0) scene-impl-feet(files nth(_2 0)))) scene-impl-tree(s clips files))
   fxs =: if(v map-indexed(\(vector(get(_2 "z" 0) 2 _1 _2 0)) filter(\(get(_ "layer") == "world") get(v "playing"))) [])
   items =: sort-by(\(vector(nth(_ 0) nth(_ 1) nth(_ 4) nth(_ 2))) concat(zlayers ents fxs))
-  scene-impl-lit: files vec(concat(under scene-view3d(s) mapcat(partial(scene-impl-draw-item s clips v) items)))
+  scene-impl-lit: files vec(concat(under scene-view3d(s) mapcat(partial(scene-impl-draw-item s clips v) items) extra))
 
 # A scene with an "ambient" colour, or with light looks, draws as one lit
 # group: its lights light it, darkened to "ambient" (white without one).
