@@ -27,6 +27,8 @@ private repository too.
 | `gaytekeeper r+` | Approves the newest commit and queues it. The answer names the commit. |
 | `gaytekeeper r+ 1a2b3c4` | The same, only if that is still the newest commit (7 characters or more). |
 | `gaytekeeper r+ p=5` | The same, with a priority: a higher one goes first, 0 is the usual one. |
+| `gaytekeeper r+ after=0.8.0` | The same, but it waits until the repository has that release. |
+| `gaytekeeper r+ after=#12` | The same, but it waits until pull request 12 is merged. |
 | `gaytekeeper p=5` | Changes the priority of one in the queue. The one being tested is not interrupted. |
 | `gaytekeeper r-` | Takes the approval back. |
 | `gaytekeeper retry` | Tests the same commit again after its test, or its try, failed. |
@@ -39,6 +41,20 @@ private repository too.
   answers anyone else with a 😕 reaction.
 - A 👍 or a comment is its answer. Without one it didn't hear you (GitHub or the Worker was down),
   so comment again.
+
+## Waiting for a release or another pull request
+
+With `after=` a pull request is approved now and gets its turn later. The others go on meanwhile,
+so a fix can still get in before a release that ten more wait for. Once the release is there, those
+that waited are tested and merged one by one, by priority and then in the order they were queued.
+Each run asks GitHub about up to three of the things waited for.
+
+- A release is there when it is published on GitHub, not as a draft, with the tag `v0.8.0` or
+  `0.8.0`. The answer names the version and the newest release, so a mistyped one shows.
+- When the pull request it waits for is closed without a merge, it leaves the queue with a comment.
+- New commits take it out of the queue, as always. The comment has the command with its `after=`.
+- `r+` alone keeps the wait, and another `after=` replaces it. To drop it, `r-` and then `r+`.
+- It takes one `after=`, and combines with `p=` and a commit. A `try` doesn't wait.
 
 ```bash
 cargo build --release -p gay-server
@@ -171,6 +187,7 @@ the server sends the token to GitHub's API alone.
   push gets. Read it first, and name the commit you read (`r+ 1a2b3c4`), as a push may come in
   between.
 - It tests one pull request at a time, so a queue takes as long as its CI runs added up.
+- Two pull requests that wait for each other wait until one is taken back.
 - There is no `rollup` (several pull requests in one test) and no `r=name` or `delegate`.
 - GitHub is asked for `main` right before the merge. A push by hand in the second between the two
   is merged onto untested.
