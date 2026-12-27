@@ -646,7 +646,7 @@ defn ed-ph3-set-kind(s i kind):
   j =: nth(ed-ph-joints(doc) i)
   pa =: ed-ph3-anchor(s doc j "a")
   pb =: ed-ph3-anchor(s doc j "b")
-  len =: if((pa && pb) max(0.1 (v3-dist(pa pb))) 1)
+  len =: if((pa && pb) max(0.1 v3-dist(pa pb)) 1)
   extra =:
     cond:
       some(\(_ == kind) ["rope" "spring"]): if(number?(get(j "length")) hash-map() hash-map("length" len))
@@ -797,9 +797,9 @@ defn ed-ph3-drag-handle(s r d m):
           kind =: get(d "kind")
           kvs =:
             cond:
-              (kind == "radius"): hash-map("radius" max(0.01 (v3-len(vector(local.0 0 local.2)))))
-              (kind == "height"): hash-map("height" max(0.02 (* 2 (abs(local.1)))))
-              else: hash-map("size" assoc(ed-ph3-size(b) kind max(0.02 (* 2 (abs(nth(local kind)))))))
+              (kind == "radius"): hash-map("radius" max(0.01 v3-len(vector(local.0 0 local.2))))
+              (kind == "height"): hash-map("height" max(0.02 (2 * abs(local.1))))
+              else: hash-map("size" assoc(ed-ph3-size(b) kind max(0.02 (2 * abs(nth(local kind))))))
           =>: ed-ph-body-set(s id kvs "Resize" str("ph3-size:" id))
         else: s
     else: s

@@ -16,7 +16,7 @@ gay lint --explain unused-local      # what a rule checks and why
 
 Each line reads `examples/games/pong/main.ys:12:5: error unknown-name: unknown name foo`: the file, line and
 column, the level, the rule and the message. It checks a game's `main.ys`, `src/*.ys` and
-`plugins/<name>/*.ys`. A gay-server app (a folder with `app.yaml`) is checked as
+`plugins/<name>/*.ys` (of `tests/*.ys`, only the names they replace: `test-shadow`). A gay-server app (a folder with `app.yaml`) is checked as
 `gay-server lint` checks it ([server.md](server.md#lint)): its program, against the server
 prelude and the plugins `app.yaml` requires.
 
@@ -51,6 +51,7 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `operator-in-body` | correctness | an operator standing alone among a body's forms: `fn([c] a && b)` returns `b`; write `fn([c] (a && b))`. `fn([m] m.kind == "x")` always returns `"x"` |
 | `nested-fn-literal` | correctness | a `\(...)` inside another whose `_` names are used only in the inner one, where they are the inner one's own |
 | `fn-literal-many-forms` | correctness | `\(if(a b c) d)`: two forms, so the first one's value is called (`((if a b c) d)`), failing when it runs |
+| `call-of-value` | correctness | a second pair of parentheses around a value, `((x - 10))`: it calls the number, failing when it runs; also around an `if`, a text or a collection |
 | `percent-in-fn-literal` | correctness | `%` as the argument of `\(...)`: it is the remainder in YS (`\(+ % 2)` is `rem(+ 2)`); write `_` |
 | `namespace-slash` | correctness | `clojure.string/join(...)` is read as `string/join(clojure ...)`; write `clojure::string/join(...)` |
 | `math-interop` | correctness | `Math/sin`, `Math/PI` and other `Math/` host calls: ysc stops the game on them (host interop); write `clojure::math/sin` (not checked in `defshader`) |
@@ -63,12 +64,14 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `wrong-arity` | correctness | a call with a number of arguments the function doesn't take |
 | `unused-local` | suspicious | a local (`x =: ...`) nothing reads; `_x` is never flagged |
 | `one-arg-call-as-fn` | suspicious | `update-in(s ["log"] conj(a))`: YS has no partial application, so `conj(a)` is just `a`, passed as the function; write `update-in(s ["log"] conj a)` |
+| `extra-parens` | suspicious | a second pair of parentheses around a call, `max(1 (f(x)))`: it calls what `f(x)` gives, with no arguments; take the outer pair away |
 | `float-index` | suspicious | `get(rows quot(in.mouse.y 44))`: mouse positions are floats, so the index is `2.0` and finds nothing; write `int(floor(y / 44))` |
 | `float-zero` | suspicious | `in.mouse.dx != 0`, `pad.axes.lx == 0`: in a window these are floats and `0.0 == 0` is false, so the first is always true; write `zero?(...)` or `not(zero?(...))` |
 | `shadow-core` | suspicious | a definition that replaces a clojure.core name, for all code |
 | `shadow-prelude` | suspicious | a game definition that replaces a prelude one |
 | `duplicate-def` | suspicious | two of the game's files define the same name |
 | `duplicate-ui-id` | suspicious | two ui widgets given the same literal id where one frame calls both (`ui-button(ui "ok" ...)` twice, or once in the fn a `reduce` calls per item), so they share focus and events |
+| `test-shadow` | suspicious | a name in `tests/*.ys` that replaces one of the game's or the prelude's for the game's code too, or a clojure.core one the file still calls (`ge =: 3`, then `>=`); [`gay test`](testing.md) names them under a file that fails |
 | `nth-on-seq` | perf | `nth(map(f xs) i)`: `nth` walks a lazy sequence from the start; index a vector instead |
 | `last-on-vector` | perf | `last(mapv(f xs))`: `peek` gives a vector's last item in one step |
 | `concat-in-reduce` | perf | `concat` onto the accumulator in `reduce`: slow, and can overflow the stack; use `into` or `mapcat` |
