@@ -303,6 +303,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
                 return Err(Finding(format!("a QR code wasn't read: {e}")));
             }
         }
+        InputKind::Creation => creation(data)?,
         InputKind::Font => {
             if let Ok(load_media::Font(f)) = load::<load_media::Font>(data.to_vec()) {
                 let _ = fonts::metrics(&f);
@@ -529,6 +530,8 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::LintConfig => glob(&["examples/games/*/"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "lint")).collect(),
         InputKind::PackageLock => glob(&["crates/gay/src/testdata/packages", "examples/games/*"], &["lock"]),
         InputKind::PackageArchive => glob(&["crates/gay/src/testdata/packages"], &["gay", "zip", "tgz"]),
+        // fuzz/seeds/creation/: creation.yaml texts, which the case puts in a .gay.
+        InputKind::Creation => vec![],
         InputKind::Registry => vec![],
         InputKind::GameData => glob(&["examples/games/*/data", "crates/gay/src/testdata/savegame/data"], &["json", "yaml", "yml"]),
         InputKind::Save => glob(&["examples/games/*/saves"], &["json"]),
@@ -1360,6 +1363,28 @@ fn package_archive(data: &[u8]) -> Result<(), Finding> {
     });
     if let Some(p) = outside {
         return Err(Finding(format!("zip_each gave the path {p:?}, outside the package")));
+    }
+    Ok(())
+}
+
+/// A creation: the bytes as the file, and as the creation.yaml of a whole one, as few changed zips
+/// are still zips. What is read can be written again and says the same.
+fn creation(data: &[u8]) -> Result<(), Finding> {
+    use gay_formats::creation::{self, Creation};
+    let _ = load::<Creation>(data);
+    let files = vec![(creation::ABOUT.to_string(), data.to_vec()), ("plugin.yaml".to_string(), creation::MANIFEST.into()), ("data.txt".to_string(), b"x".to_vec())];
+    let index = gay_formats::gay_file::index_yaml(&package::index("creation", Some("1.0.0"), Some("assets"), &files));
+    let bytes = gay_formats::gay_file::gay_archive("creation-1.0.0", &files, &index, None).map_err(|e| Finding(e.to_string()))?;
+    let Ok(c) = load::<Creation>(bytes.as_slice()) else { return Ok(()) };
+    let again = creation::pack(&c.about, c.data_type, &c.data, &c.assets).map_err(|e| Finding(format!("a creation that was read can't be written: {e}")))?.1;
+    if again.about != c.about || again.content != c.content {
+        return Err(Finding(format!("written again, {:?} became {:?}", c.about, again.about)));
+    }
+    // Whoever reads the pack as any other asset pack gets the same words.
+    let text = std::str::from_utf8(data).map_err(|e| Finding(e.to_string()))?;
+    let plain = load::<load::Yaml>(text).map_err(|e| Finding(format!("another YAML reader refuses it: {e}")))?.0;
+    if plain["game"] != json!(c.about.game) || plain["version"] != json!(c.about.version) || plain.get("title").and_then(Value::as_str).unwrap_or_default() != c.about.credit.title.as_deref().unwrap_or_default() {
+        return Err(Finding(format!("another YAML reader sees {plain}, not {:?}", c.about)));
     }
     Ok(())
 }

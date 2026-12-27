@@ -15,6 +15,8 @@ qr = ["media", "dep:quircs"]
 audio = ["media", "dep:rodio"]
 # Package archives: zip, .gay and .tgz (load_archive, package).
 archive = ["dep:zip", "dep:tar", "dep:flate2"]
+# A player's creation in a `.gay` (creation), for the gay-creation plugin.
+creation = ["archive", "dep:gay-ys-front"]
 # AV1 video in WebM (load_media's Video, #908): the demuxer and rav1d, whose
 # x86 assembly needs nasm to build. Off by default: only the gay-video plugin
 # turns it on.
@@ -46,6 +48,8 @@ matroska-demuxer = { version = "0.8", optional = true }
 rav1d = { version = "1.1", optional = true }
 quircs = { version = "0.10", optional = true }
 opus-pure = { version = "0.2.6", optional = true }
+# Its YAML events, for creation.yaml, whose reader refuses what serde_yaml_ng lets pass.
+gay-ys-front = { path = "../gay-ys-front", optional = true }
 zip = { version = "9.5.1", optional = true, default-features = false, features = ["deflate"] }
 serde_path_to_error = "0.1"
 

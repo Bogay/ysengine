@@ -1640,6 +1640,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gay-creation"
+version = "0.7.0"
+dependencies = [
+ "base64 0.22.1",
+ "gay-formats",
+ "gay-plugin",
+ "gay-ys",
+]
+
+[[package]]
 name = "gay-csg"
 version = "0.7.0"
 dependencies = [
@@ -1782,6 +1792,7 @@ dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
  "flate2",
+ "gay-ys-front",
  "gay-ys-host",
  "harfrust",
  "hmac",
@@ -2146,6 +2157,7 @@ version = "0.7.0"
 dependencies = [
  "gay-avg",
  "gay-blender",
+ "gay-creation",
  "gay-csg",
  "gay-explore",
  "gay-extra",

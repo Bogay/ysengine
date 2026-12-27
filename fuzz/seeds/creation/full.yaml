@@ -1,0 +1,11 @@
+format: 1
+game: "a.example/works"
+kind: "works"
+version: 1
+title: "A \"mill\"\u2028"
+about: "one\ntwo"
+author: "Ann"
+license: "CC-BY-4.0"
+from:
+  - {hash: "sha256-kP5TFLow4fzfFLJZc8yfL9epLt5VzZBqqP+wG7EVRso=", title: "Two dies", author: "Bo", license: "CC0-1.0"}
+  - {hash: "sha256-ungWv48Bz+pBQUDeXa4iI7ADYaOWF3qctBD/YfIAFa0="}

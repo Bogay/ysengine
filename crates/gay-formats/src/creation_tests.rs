@@ -1,0 +1,193 @@
+use super::*;
+
+const GAME: &str = "gay-engine-website.bogay.workers.dev/rulewright";
+
+fn about() -> About {
+    About { game: GAME.into(), kind: "works".into(), version: 1, credit: Credit::default(), about: None, from: vec![] }
+}
+
+fn hash_of(s: &str) -> String {
+    package::tree_hash(&[("data.txt".into(), s.into())])
+}
+
+/// A `.gay` with these files, `.gay/index.yaml` made for them and `meta` beside it.
+fn gay(files: &[(&str, &[u8])], meta: &[(&str, &[u8])]) -> Vec<u8> {
+    let files: Files = files.iter().map(|(p, b)| (p.to_string(), b.to_vec())).collect();
+    let index = gay_file::index_yaml(&package::index("creation", Some("1.0.0"), Some("assets"), &files));
+    let all: Files = files.into_iter().chain(meta.iter().map(|(p, b)| (p.to_string(), b.to_vec()))).collect();
+    gay_file::gay_archive("any-name", &all, &index, None).unwrap()
+}
+
+fn with_yaml(yaml: &str) -> Result<Creation, Refused> {
+    check(&gay(&[("plugin.yaml", MANIFEST.as_bytes()), (ABOUT, yaml.as_bytes()), ("data.txt", b"x")], &[]))
+}
+
+fn head(rest: &str) -> String {
+    format!("format: 1\ngame: a.b/c\nkind: k\nversion: 1\n{rest}")
+}
+
+#[test]
+fn a_packed_creation_reads_back() {
+    let odd = "a \"b\" \\ c: #1 \u{2028}\u{200F}\u{FEFF}\u{FFFF}\u{85A9}\u{1F600}";
+    let a = About {
+        credit: Credit { title: Some(odd.into()), author: Some("2048".into()), license: Some("CC-BY-4.0".into()) },
+        about: Some("one\n\n  two".into()),
+        from: vec![Source { hash: hash_of("1"), credit: Credit { title: Some("}, x: {".into()), ..Default::default() } }, Source { hash: hash_of("2"), credit: Credit::default() }],
+        ..about()
+    };
+    for t in DataType::ALL {
+        let (bytes, c) = pack(&a, t, "{\"a\": 1}\n", &vec![("assets/a.png".into(), b"abc".to_vec())]).unwrap();
+        assert_eq!(c.about, a);
+        assert_eq!((c.data_type, c.data.as_str(), c.assets.len(), c.signature.clone()), (t, "{\"a\": 1}\n", 1, None));
+        assert_eq!(pack(&a, t, "{\"a\": 1}\n", &c.assets).unwrap().0, bytes, "the same bytes again");
+        // The other checks of a pack take it too.
+        let files = crate::load::load::<load_archive::Files>(bytes.as_slice()).unwrap().0;
+        let (files, _) = package::split_meta(package::strip_top(files));
+        assert_eq!(package::tree_hash(&files), c.file);
+        let yaml = files.iter().find(|(p, _)| p == ABOUT).unwrap();
+        let v = crate::load::load::<crate::load::Yaml>(std::str::from_utf8(&yaml.1).unwrap()).unwrap().0;
+        assert_eq!(v["title"], odd);
+        assert_eq!(v["from"][0]["title"], "}, x: {");
+    }
+}
+
+/// These can't change once a file is out.
+#[test]
+fn the_written_file_stays_as_it_is() {
+    assert_eq!(MANIFEST.len(), 45);
+    let a = About { credit: Credit { title: Some("\u{4E00}".into()), ..Default::default() }, ..about() };
+    assert_eq!(write_about(&a), format!("format: 1\ngame: \"{GAME}\"\nkind: \"works\"\nversion: 1\ntitle: \"\u{4E00}\"\n"));
+    let (_, c) = pack(&a, DataType::Txt, "0 1\n1 0\n", &vec![("assets/a.png".into(), b"abc".to_vec())]).unwrap();
+    assert_eq!(c.content, "sha256-kP5TFLow4fzfFLJZc8yfL9epLt5VzZBqqP+wG7EVRso=");
+}
+
+#[test]
+fn a_new_title_is_the_same_work_in_another_file() {
+    let (_, a) = pack(&about(), DataType::Txt, "x", &vec![]).unwrap();
+    let titled = About { credit: Credit { title: Some("t".into()), ..Default::default() }, ..about() };
+    let (_, b) = pack(&titled, DataType::Txt, "x", &vec![]).unwrap();
+    assert_eq!(a.content, b.content);
+    assert_ne!(a.file, b.file);
+}
+
+#[test]
+fn the_yaml_is_read_strictly() {
+    assert!(with_yaml(&head("title: plain words\nlater: {a: [1, 2.5, true]}\n")).is_ok());
+    assert_eq!(with_yaml(&head("title: \"\"\n")).unwrap().about.credit.title, None);
+    for bad in [
+        "title: 2048\n",
+        "title: 1.5\n",
+        "title: -.INF\n",
+        "title: 0x1F\n",
+        "title: true\n",
+        "title: ~\n",
+        "title:\n",
+        "title: [a]\n",
+        "title: !!str a\n",
+        "title: ! a\n",
+        "title: &a x\n",
+        "title: a\nabout: b\ntitle: c\n",
+        "later: &a x\n",
+        "later: null\n",
+        "later: {a: 1, \"a\": 2}\n",
+        "title: \"a\\tb\"\n",
+        "title: \"a\\u0085b\"\n",
+        "title: |\n  a\n",
+        "about: \"a\\rb\"\n",
+        "license: \"MIT OR X\"\n",
+        "from: {}\n",
+        "from: [a]\n",
+        "from: [{title: a}]\n",
+        "from: [{hash: \"sha256-abc\"}]\n",
+        "version: 2\n",
+        "---\na: 1\n",
+        "<<: *a\n",
+    ] {
+        assert_eq!(with_yaml(&head(bad)).map_err(|e| e.code), Err(Code::NotCreation), "{bad}");
+    }
+    let of = |format: &str, version: &str, game: &str, kind: &str| with_yaml(&format!("format: {format}\ngame: {game}\nkind: {kind}\nversion: {version}\n")).map(|_| ()).map_err(|e| e.code);
+    assert_eq!(of("1", "1000000", "a.b/c", "k-2"), Ok(()));
+    for v in ["0", "1000001", "1.0", "0x1", "+1", "01", "-1", "\"1\"", "1e0", "99999999999999999999"] {
+        assert_eq!(of("1", v, "a.b/c", "k"), Err(Code::NotCreation), "version {v}");
+    }
+    for f in ["0", "1.0", "\"1\"", "+1", "2.0", "x"] {
+        assert_eq!(of(f, "1", "a.b/c", "k"), Err(Code::NotCreation), "format {f}");
+    }
+    // A newer format is told before anything else about the file.
+    for f in ["2", "99999999999999999999"] {
+        assert_eq!(of(f, "x", "[]", "k"), Err(Code::Newer), "format {f}");
+    }
+    for g in ["rulewright", "A.b/c", "a.b/c/d", "a.b/"] {
+        assert_eq!(of("1", "1", g, "k"), Err(Code::NotCreation), "game {g}");
+    }
+    for k in ["K", "2k", "k_a", "-k", "\u{4E00}"] {
+        assert_eq!(of("1", "1", "a.b/c", k), Err(Code::NotCreation), "kind {k}");
+    }
+}
+
+#[test]
+fn lengths_are_in_bytes() {
+    let title = |n: usize| pack(&About { credit: Credit { title: Some("\u{4E00}".repeat(n)), ..Default::default() }, ..about() }, DataType::Txt, "x", &vec![]);
+    assert!(title(66).is_ok());
+    assert!(title(67).is_err());
+    let from = |n: usize| pack(&About { from: (0..n).map(|i| Source { hash: hash_of(&i.to_string()), credit: Credit::default() }).collect(), ..about() }, DataType::Txt, "x", &vec![]);
+    assert!(from(16).is_ok());
+    assert!(from(17).is_err());
+}
+
+#[test]
+fn only_a_creations_own_files_are_taken() {
+    let yaml = head("");
+    let base: Vec<(&str, &[u8])> = vec![("plugin.yaml", MANIFEST.as_bytes()), (ABOUT, yaml.as_bytes()), ("data.txt", b"x")];
+    let with = |p: &str, b: &[u8]| {
+        let mut f = base.clone();
+        f.push((p, b));
+        check(&gay(&f, &[])).map(|_| ()).map_err(|e| e.code)
+    };
+    assert_eq!(with("assets/fur_2/a-b.glb", b""), Ok(()));
+    let long = format!("assets/{}.png", "a".repeat(90));
+    for p in ["LICENSE", "main.ys", "assets/a.webp", "assets/A.png", "assets/a.PNG", "assets/.png", "assets/a.b.png", "assets/_a.png", "assets/png", "b/a.png", ".GAY/a", "data.json", &long] {
+        assert_eq!(with(p, b"{}"), Err(Code::NotCreation), "{p}");
+    }
+    assert!(check(&gay(&base, &[(AUTHOR, b"{}")])).is_ok_and(|c| c.signature == Some(b"{}".to_vec())));
+    assert_eq!(check(&gay(&base, &[(".gay/more", b"")])).unwrap_err().code, Code::NotCreation);
+    assert_eq!(check(&gay(&base, &[(AUTHOR, &[b' '; 4001])])).unwrap_err().code, Code::TooBig);
+    assert_eq!(check(&gay(&[base[0], base[1]], &[])).unwrap_err().code, Code::NotCreation, "no data");
+    assert_eq!(check(&gay(&[base[1], base[2]], &[])).unwrap_err().code, Code::NotCreation, "no plugin.yaml");
+    assert_eq!(check(&gay(&[("plugin.yaml", b"name: creation\nkind: assets\n"), base[1], base[2]], &[])).unwrap_err().code, Code::NotCreation);
+    assert_eq!(check(&gay(&[base[0], base[1], ("data.yaml", b"a: [")], &[])).unwrap_err().code, Code::NotCreation);
+    assert_eq!(check(&gay(&[base[0], base[1], ("data.txt", b"\xff")], &[])).unwrap_err().code, Code::NotCreation);
+}
+
+#[test]
+fn damaged_and_large_files_are_told_apart() {
+    let (bytes, _) = pack(&about(), DataType::Txt, "some data", &vec![]).unwrap();
+    assert_eq!(check(b"hello").unwrap_err().code, Code::Damaged);
+    assert_eq!(check(&bytes[..bytes.len() - 40]).unwrap_err().code, Code::Damaged);
+    assert_eq!(check(&vec![0; MAX_FILE + 1]).unwrap_err().code, Code::TooBig);
+    assert_eq!(pack(&about(), DataType::Txt, &" ".repeat(MAX_DATA + 1), &vec![]).unwrap_err().code, Code::TooBig);
+    let many: Files = (0..MAX_FILES).map(|i| (format!("assets/{i}.png"), vec![])).collect();
+    assert_eq!(pack(&about(), DataType::Txt, "x", &many).unwrap_err().code, Code::TooBig);
+    // 40 MB of zeros in a small file (stored files don't shrink, so under another name).
+    let bomb = gay(&[("zeros.txt", &vec![0; 40_000_000])], &[]);
+    assert!(bomb.len() < 100_000);
+    assert_eq!(check(&bomb).unwrap_err().code, Code::TooBig);
+    // An index that doesn't fit the files.
+    let files: Files = vec![("data.txt".into(), b"x".to_vec())];
+    let index = gay_file::index_yaml(&package::index("creation", None, Some("assets"), &[]));
+    assert_eq!(check(&gay_file::gay_archive("t", &files, &index, None).unwrap()).unwrap_err().code, Code::Damaged);
+}
+
+#[test]
+fn sources_are_listed_once_and_the_first_work_stays() {
+    let s = |n: &str| Source { hash: hash_of(n), credit: Credit { title: Some(n.into()), ..Default::default() } };
+    let titles = |v: Vec<Source>| v.into_iter().map(|s| s.credit.title.unwrap()).collect::<Vec<_>>().join(" ");
+    assert_eq!(titles(from_sources(&[(s("a"), vec![s("x"), s("b")]), (s("b"), vec![s("y"), s("x")])])), "a b x y");
+    let long: Vec<Source> = (0..16).map(|i| s(&i.to_string())).collect();
+    assert_eq!(titles(from_sources(&[(s("a"), long)])), "a 0 1 2 3 4 5 6 7 8 9 10 11 12 13 15");
+}
+
+#[test]
+fn shown_text_keeps_its_direction() {
+    assert_eq!(shown("a\u{202E}b\u{2066}c\u{61C}\u{200F}\u{200D}\u{4E00}"), "abc\u{200D}\u{4E00}");
+}

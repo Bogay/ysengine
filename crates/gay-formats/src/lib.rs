@@ -30,7 +30,11 @@ pub mod audio_buses;
 pub mod audio_rules;
 pub mod auth;
 pub mod config_keys;
+#[cfg(feature = "creation")]
+pub mod creation;
 pub mod dev_vars;
+#[cfg(feature = "archive")]
+pub mod gay_file;
 pub mod kyaml;
 pub mod load;
 #[cfg(feature = "archive")]
