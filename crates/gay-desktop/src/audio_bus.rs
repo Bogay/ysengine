@@ -18,7 +18,7 @@
 
 use crate::audio_rules::{BusDef, BusSteer, EffectsChange, SOUND, Sends};
 use gay_dsp::{Compressor, Delay, Ramp, Reverb, Room, Squash, Svf};
-use gay_formats::audio_buses::{MASTER, MAX_DELAY};
+use gay_formats::audio_buses::{Level, MASTER, MAX_DELAY};
 use rodio::mixer::{Mixer, MixerSource};
 use rodio::source::Source;
 use rodio::{ChannelCount, Sample, SampleRate};
@@ -42,9 +42,24 @@ pub struct BusCtl {
     changes: Mutex<Vec<Msg>>,
     /// Sounds playing on this bus or a bus under it.
     active: AtomicU32,
+    /// The game reads its level: the samples since it last did, and what it read.
+    metered: AtomicBool,
+    heard: Mutex<(Heard, Level)>,
     /// The bus was built again (another parent): this one ends.
     removed: AtomicBool,
 }
+
+/// The samples a meter has heard: the highest, the sum of their squares, how many.
+#[derive(Default, Clone, Copy)]
+struct Heard {
+    peak: f64,
+    sum: f64,
+    n: u64,
+}
+
+/// A bus passes on what its meter heard every so many frames: a part of the
+/// shortest tick (a 60th of a second is 800 frames at 48 kHz).
+const METER_FRAMES: u64 = 16;
 
 /// A change to a bus: new targets for what it names (the game's volume,
 /// the player's level, effects, sends), ramped over `fade` from `at` on the audio
@@ -110,6 +125,18 @@ impl BusCtl {
     fn send(&self, m: Msg) {
         self.changes.lock().unwrap_or_else(|e| e.into_inner()).push(m);
         self.seq.fetch_add(1, Ordering::Release);
+    }
+
+    /// How loud the bus was since the last call. When the mixer made nothing
+    /// since (the device takes sound in bigger lots than a tick), as then.
+    fn level(&self) -> Level {
+        let mut h = self.heard.lock().unwrap_or_else(|e| e.into_inner());
+        let (heard, last) = &mut *h;
+        if heard.n > 0 {
+            *last = Level::of(heard.peak, heard.sum, heard.n);
+            *heard = Heard::default();
+        }
+        *last
     }
 
     /// Sounds playing on the bus or under it now.
@@ -179,6 +206,9 @@ impl Graph {
                 into.add(BusOut { bus: bus.clone(), ctl: ctl.clone(), channels: self.channels, rate: self.rate, out: vec![0.0; usize::from(self.channels.get())], ch: 0 });
                 self.nodes.insert(d.name.clone(), Node { mixer, ctl, bus, parent: d.parent.clone(), sends: Vec::new(), lines: false, rooms: false });
             }
+            if let Some(n) = self.nodes.get(&d.name) {
+                n.ctl.metered.store(d.meter, Ordering::Relaxed);
+            }
             // A send this config doesn't have heads for none, where it starts if it comes back.
             let mut sends: Sends = self.nodes.get(&d.name).into_iter().flat_map(|n| &n.sends).map(|s| (s.clone(), 0.0)).collect();
             sends.extend(d.sends.clone());
@@ -203,6 +233,11 @@ impl Graph {
                 n.ctl.send(Msg::Duck(link));
             }
         }
+    }
+
+    /// How loud bus `name` was since the last call.
+    pub fn level(&self, name: &str) -> Level {
+        self.nodes.get(name).map(|n| n.ctl.level()).unwrap_or_default()
     }
 
     /// Tell bus `name` which buses send to it.
@@ -427,6 +462,8 @@ struct Bus {
     /// The buses that send to it, and its own sends' amounts.
     from: Vec<Arc<Mutex<Bus>>>,
     sends: Vec<(String, Ramp)>,
+    /// What its meter heard since it last passed that on.
+    heard: Heard,
     /// The frame on the audio clock that `out` is.
     made: Option<u64>,
     ctl: Arc<BusCtl>,
@@ -462,6 +499,7 @@ impl Bus {
             input,
             from: Vec::new(),
             sends: Vec::new(),
+            heard: Heard::default(),
             made: None,
             ctl,
             seq: 0,
@@ -644,6 +682,27 @@ impl Bus {
             self.made = Some(now);
             self.frame();
             self.work();
+            if self.ctl.metered.load(Ordering::Relaxed) {
+                self.meter();
+            }
+        }
+    }
+
+    /// Hear the frame: its left and right channels, as the browser's meters do.
+    fn meter(&mut self) {
+        let h = &mut self.heard;
+        for x in self.out.iter().take(2) {
+            h.peak = h.peak.max(x.abs());
+            h.sum += x * x;
+            h.n += 1;
+        }
+        // While the engine reads the level, this waits for the next lot.
+        if h.n >= METER_FRAMES * self.channels.min(2) as u64
+            && let Ok(mut to) = self.ctl.heard.try_lock()
+        {
+            let to = &mut to.0;
+            *to = Heard { peak: to.peak.max(h.peak), sum: to.sum + h.sum, n: to.n + h.n };
+            *h = Heard::default();
         }
     }
 
@@ -970,6 +1029,28 @@ mod tests {
         a.bus(&json!({"bus": "tr", "sends": {"room": 1}, "fade": 2}));
         let r = rms(&mut a, 2_400) / SINE;
         assert!((r - 1.0).abs() < 0.05, "a fade that has only begun: {r}");
+    }
+
+    #[test]
+    fn a_meter_reads_what_comes_out_of_its_bus() {
+        let mut a = with_tone("tone", 480.0, 1.0);
+        assert!(a.levels_state().is_none(), "no meters");
+        a.buses(&json!({"tr": {"volume": 0.5, "meter": true}, "master": {"meter": true}, "quiet": {}}));
+        let levels = |a: &mut Audio| a.levels_state().unwrap();
+        assert_eq!(levels(&mut a)["tr"], Default::default());
+        a.sound(&json!({"sound": "tone", "bus": "tr"}));
+        a.sound(&json!({"sound": "tone"}));
+        rms(&mut a, 800); // a tick at 60 a second: 8 waves
+        let l = levels(&mut a);
+        assert_eq!(l.keys().collect::<Vec<_>>(), ["master", "tr"]);
+        assert!((l["tr"].peak - 0.25).abs() < 1e-4 && (l["tr"].rms - SINE * 0.5).abs() < 1e-4, "after its volume: {l:?}");
+        assert!((l["master"].peak - 0.75).abs() < 1e-4, "both sounds: {l:?}");
+        assert_eq!(levels(&mut a), l, "nothing made since: as it was");
+        a.volume(&json!({"volume": {"tr": 0}}));
+        rms(&mut a, 960);
+        levels(&mut a);
+        rms(&mut a, 800);
+        assert_eq!(levels(&mut a)["tr"], Default::default(), "only since the last read");
     }
 
     #[test]

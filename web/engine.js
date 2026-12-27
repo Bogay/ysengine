@@ -1881,8 +1881,7 @@ export class Game {
     if (this.woke) input.woke = this.woke;
     this.woke = null;
     if (this.preedit) input.preedit = { text: this.preedit.text, cursor: this.preedit.cursor };
-    const music = this.audio.music();
-    if (music) input.music = music;
+    this.audio.fill(input);
     this.pressed = {}; this.released = {}; this.repeated = {}; this.typed = '';
     this.pasted = ''; this.clicks = 0; this.moved = false; this.preeditChanged = false;
     this.wheelX = 0; this.wheelY = 0; this.mouseDx = 0; this.mouseDy = 0;

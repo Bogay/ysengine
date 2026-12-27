@@ -204,6 +204,7 @@ defn config()::
   plays on the bus `by` names (or on one under it), and comes back over `release` once nothing
   does. `duck: voice` is `{by: voice, to: 0.35, attack: 0.1, release: 0.6}`. A bus can't
   duck by a bus it plays through, or by one that plays through it.
+- `meter`: true puts a level meter on the bus: see [How loud a bus is](#how-loud-a-bus-is).
 - `sends`: other buses it also plays into, each at an amount from 0 to 4: see
   [Sharing a reverb](#sharing-a-reverb).
 
@@ -261,6 +262,38 @@ defn config()::
   sound would go round in a loop. Such a send is noted and left out. A send turned off with
   `set-bus` still counts here until config is read again, since it may be fading.
 - What plays on a bus doesn't count as playing on the ones it sends to, for `duck`.
+
+### How loud a bus is
+
+A bus with `meter: true` tells the game how loud it comes out, for a mixer's meters, a needle, or a
+picture that moves with the music:
+
+```yaml
+defn config()::
+  buses:
+    drums: {parent: sound, meter: true}
+    master: {meter: true}
+
+defn update(s in):
+  level =: get-in(in ["audio" "levels" "drums" "peak"] 0)
+  # Up at once, down slowly, as a meter does.
+  assoc: s "drums" max(level ((s.drums || 0) * 0.92))
+```
+
+`in.audio.levels` holds `{"peak" 0.71 "rms" 0.32}` for each metered bus, and `in.audio` is absent
+without one. Both are taken at the end of the bus, after its effects, volume, level and ducking,
+over the left and right channels and the time since the update before: `peak` is the highest sample,
+`rms` the average loudness (a sine wave at `peak` 1 has an `rms` of 0.707). A quiet bus reads 0, and
+a `master` over 1 is louder than the speakers take, so it clips.
+
+- The levels are recorded in the input like a key press, so replays see the same
+  values. Online games leave them out, as they do `in.music`.
+- With no audio (`--mute`, `replay`, `shot`, no output device) every level is 0. `gay movie` mixes
+  the sound, so there they are what the film sounds like.
+- A device takes sound in lots that may be longer than an update. An update with no new sound since
+  the one before gets the same levels again.
+- In the browser a meter holds the last 85 ms (at 48 kHz), so after a longer gap between two updates it reads only
+  the end of it.
 
 ## Where the music is
 

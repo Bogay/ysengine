@@ -88,7 +88,7 @@ defn config()::
   engine: "0.1"      # optional: the GAY Engine version the game was made for
   requires: [physics] # optional: capabilities the game can't run without, see below
   default-locale: en # optional: the language of lang/*.yaml every key has (docs/prelude/lang.md)
-  buses: {voice: {parent: sound}} # optional: audio buses, each with a parent, volume, effects, duck and sends (docs/prelude/sound.md#buses)
+  buses: {voice: {parent: sound}} # optional: audio buses, each with a parent, volume, effects, duck, sends and meter (docs/prelude/sound.md#buses)
   plugins: {trail: {length: 16}} # optional: each plugin's settings, read with plugin-config (docs/plugins.md)
   assets: {override: {pack://ui/blue: my-blue}}  # optional: plugin files replaced by the game's own (docs/plugins.md)
   secrets: passkey   # optional: in the browser, the secret effect's secrets unlock with a passkey (WebAuthn PRF) once per page load (docs/prelude/http.md)
@@ -397,6 +397,7 @@ them for changes yet.
  "from-host": [{"globals": {}}],     // only in a hosted game, after its host's host-send, see prelude/host.md
  "notify": {"allowed": true, "schedule": "running"},  // only after a notify ask effect, see Notifications
  "music": {"name" "waltz" "pos" 3.42 "playing" true},  // only while music is set, see below
+ "audio": {"levels": {"drums": {"peak": 0.71, "rms": 0.32}}},  // only with metered buses, see prelude/sound.md
  "videos": {"intro": {"time": 1.5, "length": 12.0, "playing": true}},  // only while videos play, see video.md
  "pads": [],                        // connected gamepads, see below
  "touches": []}                     // fingers on the screen, see below

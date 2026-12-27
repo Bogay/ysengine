@@ -2,7 +2,7 @@
 // browser's Web Audio, rendered offline (an OfflineAudioContext, so no sound
 // card is needed): a lowpass on a bus muffles a high tone, a delay echoes,
 // a compressor turns a loud tone down as the desktop's does, a reverb plays
-// its impulse, a send reaches the bus it names, a level reaches a bus, and music ducks while something plays on the bus
+// its impulse, a send reaches the bus it names, a meter reads a bus, a level reaches a bus, and music ducks while something plays on the bus
 // that ducks it. web/audio-bus.test.mjs checks the same code on a fake Web
 // Audio; this one checks the real nodes do what it asks of them.
 //
@@ -153,7 +153,20 @@ try {
     cs5.connect(b5.input('tr'));
     cs5.start(0.1);
     const h = (await c5.startRendering()).getChannelData(0);
+    // A meter: a mono tone at half its volume, read 50 ms apart.
+    const c6 = new OfflineAudioContext(2, rate, rate);
+    const b6 = new window.Buses(() => c6, echo);
+    b6.define([{ name: 'tr', parent: 'master', volume: 0.5, level: 1, duck: null, sends: {}, meter: true, effects: none }]);
+    const o6 = c6.createOscillator();
+    o6.frequency.value = 480;
+    o6.connect(b6.input('tr'));
+    o6.start(0);
+    o6.stop(0.5);
+    const read = [];
+    for (const t of [0.4, 0.45, 0.6, 0.65]) c6.suspend(t).then(() => { read.push(b6.levels().tr); c6.resume(); });
+    await c6.startRendering();
     return {
+      meter: read,
       sentDry: h[0.1 * rate + 10], sent: h[0.35 * rate + 10],
       soft: Math.sqrt(q4 / (0.4 * rate)),
       squashed: Math.sqrt(q / (0.4 * rate)),
@@ -183,6 +196,8 @@ try {
   check('and its impulse, not normalised', Math.abs(r.roomWet - 0.25) < 1e-3);
   check('a send leaves the bus itself as it was', Math.abs(r.sentDry - 0.5) < 1e-3);
   check('and reaches the bus it goes to, after the volume', Math.abs(r.sent - 0.2) < 1e-3);
+  check('a meter reads the bus after its volume', Math.abs(r.meter[1].peak - 0.5) < 5e-3 && Math.abs(r.meter[1].rms - 0.5 * Math.SQRT1_2) < 5e-3);
+  check('and is silent once it is', r.meter[3].peak === 0 && r.meter[3].rms === 0);
   console.log(failed ? `${failed} failed` : 'audio buses in Chromium: all passed');
 } finally {
   await browser.close();

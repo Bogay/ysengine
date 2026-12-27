@@ -70,7 +70,7 @@ pub use crate::audio_rules::{is_bus_effect, is_listener_effect, is_one_shot, is_
 use crate::audio_rules::{BusSteer, Cmd, Mixer, Music, SoundStop, Timeline, file_names, missing_note};
 #[cfg(doc)]
 use crate::audio_rules::AT_LATENCY;
-use crate::input::MusicState;
+use crate::input::{Levels, MusicState};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -409,6 +409,14 @@ impl Audio {
         Some(MusicState { name, pos, playing })
     }
 
+    /// How loud the metered buses were since the last update, for `input.audio`:
+    /// None without any. Silent when nothing plays them (no device).
+    pub fn levels_state(&mut self) -> Option<Levels> {
+        let of = |name: &str| self.out.as_ref().map(|o| o.level(name)).unwrap_or_default();
+        let levels: Levels = self.mixer.buses().metered().map(|n| (n.to_string(), of(n))).collect();
+        (!levels.is_empty()).then_some(levels)
+    }
+
     /// A `volume` effect: change the levels; the music and voices follow at once.
     pub fn volume(&mut self, e: &Value) {
         self.forget_ended();
@@ -465,6 +473,7 @@ impl Audio {
 #[cfg(feature = "audio")]
 mod backend {
     use crate::audio_rules::pan_gains;
+    use gay_formats::audio_buses::Level;
     use anyhow::{Context, Result};
     use rodio::source::{ChannelVolume, Source, Speed, UniformSourceIterator};
     use crate::audio_rules::SoundMake;
@@ -555,6 +564,11 @@ mod backend {
 
         pub fn clear_cache(&mut self) {
             self.clips.clear();
+        }
+
+        /// How loud a bus was since the last call.
+        pub fn level(&self, bus: &str) -> Level {
+            self.graph.level(bus)
         }
 
         pub fn define_buses(&mut self, defs: &[crate::audio_rules::BusDef]) {
@@ -1218,79 +1232,8 @@ mod backend {
 }
 
 #[cfg(not(feature = "audio"))]
-mod backend {
-    use crate::audio_rules::SoundMake;
-    use anyhow::{bail, Result};
-    use std::path::{Path, PathBuf};
-
-    pub enum What<'a> {
-        File(PathBuf),
-        Made(&'a str),
-    }
-
-    pub enum Out {}
-    pub enum Handle {}
-
-    impl Out {
-        pub fn open() -> Result<Out> {
-            bail!("built without the `audio` feature")
-        }
-        pub fn offline() -> Result<Out> {
-            bail!("built without the `audio` feature")
-        }
-        pub fn rate_channels(&self) -> (u32, u16) {
-            match *self {}
-        }
-        pub fn pull(&mut self, _: usize, _: &mut Vec<f32>) {
-            match *self {}
-        }
-        pub fn clear_cache(&mut self) {}
-        pub fn define_buses(&mut self, _: &[crate::audio_rules::BusDef]) {
-            match *self {}
-        }
-        pub fn steer_bus(&mut self, _: &str, _: crate::audio_rules::BusSteer, _: f32, _: Option<f64>) {
-            match *self {}
-        }
-        pub fn now(&self) -> f64 {
-            match *self {}
-        }
-        pub fn make(&mut self, _: &SoundMake) {
-            match *self {}
-        }
-        pub fn has_made(&self, _: &str) -> bool {
-            match *self {}
-        }
-        #[allow(clippy::too_many_arguments)]
-        pub fn play(&mut self, _: What, _: &str, _: f32, _: f32, _: f32, _: Option<f64>, _: f32) -> Result<()> {
-            match *self {}
-        }
-        #[allow(clippy::too_many_arguments)]
-        pub fn start(&mut self, _: What, _: &str, _: bool, _: f32, _: f32, _: f32, _: f32, _: Option<f64>, _: f32) -> Result<Handle> {
-            match *self {}
-        }
-        pub fn start_music(&mut self, _: &Path, _: &str, _: f32, _: f32) -> Result<Handle> {
-            match *self {}
-        }
-        pub fn start_made_music(&mut self, _: &str, _: &str, _: f32, _: f32) -> Result<Handle> {
-            match *self {}
-        }
-    }
-
-    impl Handle {
-        pub fn set(&self, _: f32, _: f32, _: f32, _: f32, _: Option<f64>) {
-            match *self {}
-        }
-        pub fn stop(&self, _: f32, _: Option<f64>) {
-            match *self {}
-        }
-        pub fn ended(&self) -> bool {
-            match *self {}
-        }
-        pub fn position(&self) -> Option<(f64, bool)> {
-            match *self {}
-        }
-    }
-}
+#[path = "audio_off.rs"]
+mod backend;
 
 #[cfg(test)]
 mod tests {

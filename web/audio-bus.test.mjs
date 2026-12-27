@@ -212,6 +212,33 @@ check('an impulse cut at -90 dB', tail.make('master').room.convolver.buffer.leng
   check('a send taken away', tr.sends.size === 0 && tr.duck.outs.length === 1 && b5.nodes.get('room').sends.get('tr').into === tr);
 }
 
+// Meters (#1044): an analyser for each channel, read once an update.
+{
+  let wave = [0.5, -0.5];
+  const c6 = { ...ctx, currentTime: 0,
+    createChannelSplitter() { return node({ connect(n, out) { this.outs[out] = n; } }); },
+    createAnalyser() { return node({ getFloatTimeDomainData(a) { a.fill(9); for (let i = 1; i <= 480; i++) a[a.length - i] = wave[i % 2]; } }); } };
+  const b6 = new Buses(() => c6, impulse);
+  const list = (meter, parent = 'sound') => [bus('master', null), bus('sound', 'master'), bus('music', 'master'), bus('tr', parent, { meter })];
+  b6.define(list(false));
+  check('no meters, no levels', b6.levels() === null);
+  b6.define(list(true));
+  const eq = (a, peak, rms) => JSON.stringify(a) === JSON.stringify({ tr: { peak, rms } });
+  check('a metered bus not made is silent', eq(b6.levels(), 0, 0));
+  const tr = b6.make('tr');
+  check('always two channels', tr.meter.stereo.channelCount === 2 && tr.meter.stereo.channelCountMode === 'explicit' && tr.meter.sides.length === 2);
+  c6.currentTime = 0.01; // 480 samples on
+  check('the samples since the last read, and no older', eq(b6.levels(), 0.5, 0.5));
+  wave = [0, 0];
+  check('the clock where it was: the same', eq(b6.levels(), 0.5, 0.5));
+  c6.currentTime = 0.02;
+  check('then the new ones', eq(b6.levels(), 0, 0));
+  b6.define(list(true, 'music'));
+  check('a bus made again is metered again', b6.make('tr') !== tr && b6.make('tr').meter.sides.length === 2);
+  b6.define(list(false, 'music'));
+  check('the meter taken off', b6.levels() === null && b6.make('tr').meter === null && b6.make('tr').duck.outs.length === 1);
+}
+
 // A bus moved to another parent takes its reverbs out of the graph too.
 {
   const c4 = { ...ctx, currentTime: 0 };

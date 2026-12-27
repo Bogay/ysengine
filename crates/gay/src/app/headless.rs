@@ -105,13 +105,19 @@ impl Headless {
         // The rate may change (a tick-rate effect); recorded inputs carry their dt.
         let dt = if game.config.tick_rate == 0 { 0.0 } else { 1.0 / game.config.tick_rate as f64 };
         gay_render::host_input::fill_input(&mut input, dt, game.tick);
-        // Recorded input keeps the music it was recorded with; older
-        // recordings and hand-written input get the update-time position.
+        // Recorded input keeps the music and the levels it was recorded with;
+        // older recordings and hand-written input get the update-time
+        // position, and the levels of `movie`'s mix (0 without one).
         let music = self.audio.music_state(dt);
         if let (Some(m), Some(o)) = (music, input.as_object_mut())
             && !o.contains_key("music")
         {
             o.insert("music".into(), serde_json::json!(m));
+        }
+        if let (Some(l), Some(o)) = (self.audio.levels_state(), input.as_object_mut())
+            && !o.contains_key("audio")
+        {
+            o.insert("audio".into(), gay_core::input::levels_json(&l));
         }
         let places = host_before(hosts, game, Some(&mut self.gpu), &mut input);
         answer_picks(game, Some(&mut self.gpu), self.size, &mut input, hosts);
