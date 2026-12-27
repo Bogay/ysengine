@@ -125,7 +125,8 @@ defn score-checked(event):
 | `job-retry(why)` | Counts a failed try, and tries again later. |
 
 An id is random, so knowing one job's id doesn't give another's. `job-get` doesn't check who asks:
-when a job's result is private, keep the owner in a table and check it first.
+when a job's result is private, keep the owner in a table and check it first. `error` is the
+whole message, with the place in `main.ys` when the function threw, so send players a text of your own.
 
 ## Keys
 

@@ -174,7 +174,12 @@ fn a_key_is_one_job_until_it_is_over() {
     let id = first["id"].as_str().unwrap();
     assert_eq!(get(&s, &format!("/job/{id}"))["state"], "waiting");
     get(&s, &format!("/cancel/{id}"));
-    assert_eq!(get(&s, "/add/work/a?key=k")["new"], true);
+    assert_eq!(get(&s, "/add/work/a?key=k&later=1")["new"], true);
+    // The one called off can't come back beside it.
+    let config = gay_server::isolate::App::read(&dir).unwrap().config;
+    let store = Store::open(&dir.join(".data/app.sqlite"), &[]).unwrap();
+    let e = gay_server::jobs::command(&store, &config, &["retry".into(), id.into()]).unwrap_err();
+    assert_eq!(e, format!("another job with {id}'s name and key waits or runs already"));
 }
 
 #[test]

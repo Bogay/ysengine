@@ -369,7 +369,8 @@ pub fn command(store: &Store, config: &AppConfig, args: &[String]) -> Result<Str
             }
             Ok(if out.is_empty() { "no jobs waiting, running or failed\n".into() } else { out })
         }
-        [what, id] if what == "retry" => match ids(jobs::retry(id, &config.jobs, now))? {
+        // The table lets one job of a name and key wait or run.
+        [what, id] if what == "retry" => match ids(jobs::retry(id, &config.jobs, now)).map_err(|e| if e.contains("UNIQUE") { format!("another job with {id}'s name and key waits or runs already") } else { e })? {
             true => Ok(format!("{id} runs again\n")),
             false => Err(format!("no failed or cancelled job {id}")),
         },
