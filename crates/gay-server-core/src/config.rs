@@ -90,6 +90,65 @@ pub struct AppConfig {
     /// sessions come in on, for kinds with `webtransport: true` (default:
     /// the HTTP port's number).
     pub webtransport_port: Option<u16>,
+    /// app.yaml `jobs`: main.ys's functions the `job` ask may run in the
+    /// background ([`crate::jobs`]), by name in file order.
+    pub jobs: Vec<(String, JobConfig)>,
+    /// Jobs run at once; 0: as many as there are isolates.
+    pub jobs_at_once: usize,
+    /// The most asks one run of a job may make.
+    pub job_asks: usize,
+}
+
+/// One job under app.yaml `jobs`; its function has the job's name.
+#[derive(Debug, Clone, PartialEq)]
+pub struct JobConfig {
+    /// The function that gets the job once its work is over, however it went.
+    pub done: Option<String>,
+    /// Wall time one run may take, asks included.
+    pub deadline_ms: u64,
+    /// How often it is tried before it counts as failed.
+    pub tries: u64,
+    /// The wait before the second try; each one after waits twice as long.
+    pub retry_ms: u64,
+}
+
+impl Default for JobConfig {
+    fn default() -> Self {
+        JobConfig { done: None, deadline_ms: 300_000, tries: 5, retry_ms: 10_000 }
+    }
+}
+
+/// One job as written: `{}` or nothing at all for the defaults.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "kebab-case", expecting = "a map like {tries: 3}")]
+struct JobFile {
+    done: Option<String>,
+    deadline_ms: Option<u64>,
+    tries: Option<u64>,
+    retry_ms: Option<u64>,
+}
+
+fn jobs_config(m: Map<String, Value>) -> Result<Vec<(String, JobConfig)>, String> {
+    let mut out = Vec::new();
+    for (name, v) in &m {
+        if name.trim().is_empty() || name.contains(char::is_whitespace) {
+            return Err(format!("app.yaml: jobs: {name:?} isn't a function's name"));
+        }
+        let mut j = JobConfig::default();
+        if !v.is_null() {
+            let key = |k: &str| format!("jobs.{name}.{k}");
+            let f: JobFile = read(FILE, &format!("jobs.{name}"), v)?;
+            if f.done.as_ref().is_some_and(|d| d.trim().is_empty()) {
+                return Err(format!("app.yaml: {} wants a function's name", key("done")));
+            }
+            j.done = f.done.map(|d| d.trim().to_string());
+            set(&mut j.deadline_ms, f.deadline_ms, &key("deadline-ms"), 1, 86_400_000, |n| n)?;
+            set(&mut j.tries, f.tries, &key("tries"), 1, 100, |n| n)?;
+            set(&mut j.retry_ms, f.retry_ms, &key("retry-ms"), 1, 3_600_000, |n| n)?;
+        }
+        out.push((name.clone(), j));
+    }
+    Ok(out)
 }
 
 /// One kind of actor under app.yaml `actors`: where its WebSockets come in
@@ -422,6 +481,9 @@ impl Default for AppConfig {
             workers: WorkersConfig::default(),
             actors: Vec::new(),
             webtransport_port: None,
+            jobs: Vec::new(),
+            jobs_at_once: 0,
+            job_asks: 1000,
         }
     }
 }
@@ -456,6 +518,7 @@ struct SettingsFile {
     workers: Option<WorkersFile>,
     actors: Option<Map<String, Value>>,
     webtransport: Option<WebTransport>,
+    jobs: Option<Map<String, Value>>,
 }
 
 #[derive(Deserialize)]
@@ -470,6 +533,8 @@ struct LimitsOfApp {
     drain_ms: Option<u64>,
     hashes: Option<u64>,
     connections: Option<u64>,
+    jobs_at_once: Option<u64>,
+    job_asks: Option<u64>,
 }
 
 #[derive(Deserialize)]
@@ -685,6 +750,8 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
         set(&mut c.drain_ms, l.drain_ms, "limits.drain-ms", 0, 3_600_000, |n| n)?;
         set(&mut c.hashes, l.hashes, "limits.hashes", 0, 1024, |n| n as usize)?;
         set(&mut c.connections, l.connections, "limits.connections", 0, 1 << 20, |n| n as usize)?;
+        set(&mut c.jobs_at_once, l.jobs_at_once, "limits.jobs-at-once", 0, 1024, |n| n as usize)?;
+        set(&mut c.job_asks, l.job_asks, "limits.job-asks", 0, 1_000_000, |n| n as usize)?;
     }
     if let Some(h) = s.host {
         if h.is_empty() {
@@ -739,6 +806,7 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
     if let Some(w) = s.workers {
         c.workers = workers(w)?;
     }
+    c.jobs = s.jobs.map(jobs_config).transpose()?.unwrap_or_default();
     c.actors = s.actors.map(actors_config).transpose()?.unwrap_or_default();
     if let Some(p) = s.webtransport.and_then(|w| w.port) {
         c.webtransport_port = Some(u16::try_from(p).ok().filter(|p| *p >= 1).ok_or(format!("app.yaml: webtransport.port wants a UDP port, 1 to 65535, not {p}"))?);
@@ -999,9 +1067,23 @@ pub struct TestCase {
     /// A scheduled run instead of a request: its cron expression (`now` is
     /// its time).
     pub scheduled: Option<String>,
+    /// A run of a job instead of a request.
+    pub job: Option<TestJob>,
 }
 
-const TEST_KEYS: &[&str] = &["name", "request", "scheduled", "env", "secrets", "answers", "reply"];
+/// `job: {name, args, try}`, or with `outcome` its `done:` function.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TestJob {
+    pub name: String,
+    pub args: Value,
+    pub tried: u64,
+    pub outcome: Option<String>,
+    pub result: Value,
+    pub error: Value,
+}
+
+const TEST_KEYS: &[&str] = &["name", "request", "scheduled", "job", "env", "secrets", "answers", "reply"];
+const JOB_KEYS: &[&str] = &["name", "args", "try", "outcome", "result", "error", "now"];
 const SCHEDULED_KEYS: &[&str] = &["cron", "time"];
 const REQUEST_KEYS: &[&str] = &["method", "path", "headers", "body", "upload", "files", "now"];
 const FILE_KEYS: &[&str] = &["name", "filename", "type", "file", "base64", "text"];
@@ -1090,7 +1172,7 @@ impl TestCase {
         Ok(out)
     }
 }
-const REPLY_KEYS: &[&str] = &["status", "headers", "json", "text", "html", "later", "blob"];
+const REPLY_KEYS: &[&str] = &["status", "headers", "json", "text", "html", "later", "blob", "job", "result", "sql", "error"];
 
 /// Check a test file: a list of tests.
 pub fn check_tests(file: &str, v: &Value) -> Result<Vec<TestCase>, String> {
@@ -1098,6 +1180,23 @@ pub fn check_tests(file: &str, v: &Value) -> Result<Vec<TestCase>, String> {
         return Err(format!("{file}: wants a list of tests"));
     };
     items.iter().enumerate().map(|(i, t)| check_test(file, i, t)).collect()
+}
+
+/// A test's `job`, and its time.
+fn test_job(at: &str, v: &Value) -> Result<(u64, TestJob), String> {
+    let Value::Object(m) = v else { return Err(format!("{at}: job wants a map like {{name, args}}, not {v}")) };
+    if let Some(k) = m.keys().find(|k| !JOB_KEYS.contains(&k.as_str())) {
+        return Err(unknown(&format!("{at} job"), k, JOB_KEYS));
+    }
+    let name = m.get("name").and_then(Value::as_str).ok_or(format!("{at}: job wants a name"))?.to_string();
+    let whole = |k: &str, none: u64| m.get(k).map_or(Ok(none), |v| v.as_u64().ok_or(format!("{at}: job {k} wants a whole number, not {v}")));
+    let outcome = match m.get("outcome") {
+        None => None,
+        Some(Value::String(s)) if ["ok", "failed", "cancelled"].contains(&s.as_str()) => Some(s.clone()),
+        Some(v) => return Err(format!("{at}: job outcome wants ok, failed or cancelled, not {v}")),
+    };
+    let data = |k: &str| m.get(k).cloned().unwrap_or(Value::Null);
+    Ok((whole("now", 0)?, TestJob { name, args: data("args"), tried: whole("try", 1)?, outcome, result: data("result"), error: data("error") }))
 }
 
 fn check_test(file: &str, i: usize, t: &Value) -> Result<TestCase, String> {
@@ -1112,7 +1211,13 @@ fn check_test(file: &str, i: usize, t: &Value) -> Result<TestCase, String> {
         Some(other) => return Err(format!("{at}: name wants text, not {other}")),
     };
     let at = format!("{file}: {name}");
+    let job = match m.get("job") {
+        None => None,
+        Some(_) if m.contains_key("request") || m.contains_key("scheduled") => return Err(format!("{at}: wants a request, scheduled or job, only one of them")),
+        Some(v) => Some(test_job(&at, v)?),
+    };
     let scheduled = match (m.get("request"), m.get("scheduled")) {
+        (None, None) if job.is_some() => None,
         (None, Some(Value::Object(s))) => {
             if let Some(k) = s.keys().find(|k| !SCHEDULED_KEYS.contains(&k.as_str())) {
                 return Err(unknown(&format!("{at} scheduled"), k, SCHEDULED_KEYS));
@@ -1130,9 +1235,14 @@ fn check_test(file: &str, i: usize, t: &Value) -> Result<TestCase, String> {
         }
         (Some(Value::Object(_)), None) => None,
         (Some(_), Some(_)) => return Err(format!("{at}: wants a request or scheduled, not both")),
-        _ => return Err(format!("{at}: wants a request: {{method, path, headers, body}}, or scheduled: {{cron, time}}")),
+        _ => return Err(format!("{at}: wants a request: {{method, path, headers, body}}, scheduled: {{cron, time}}, or job: {{name, args}}")),
     };
-    if let Some((cron, now)) = scheduled {
+    let of_no_request = match (scheduled, job) {
+        (Some((cron, now)), _) => Some((now, Some(cron), None)),
+        (None, Some((now, job))) => Some((now, None, Some(job))),
+        (None, None) => None,
+    };
+    if let Some((now, scheduled, job)) = of_no_request {
         let (env, secrets) = (test_map(&at, m, "env")?, test_secrets(&at, m)?);
         let reply = match m.get("reply") {
             None => Map::new(),
@@ -1157,7 +1267,8 @@ fn check_test(file: &str, i: usize, t: &Value) -> Result<TestCase, String> {
             now,
             answers: test_answers(&at, m.get("answers"))?,
             reply,
-            scheduled: Some(cron),
+            scheduled,
+            job,
         });
     }
     let Some(Value::Object(req)) = m.get("request") else { unreachable!("checked above") };
@@ -1265,7 +1376,7 @@ fn check_test(file: &str, i: usize, t: &Value) -> Result<TestCase, String> {
     if let Some(k) = reply.keys().find(|k| !REPLY_KEYS.contains(&k.as_str())) {
         return Err(unknown(&format!("{at} reply"), k, REPLY_KEYS));
     }
-    Ok(TestCase { name, method, target, headers, content_type, body, upload, files, fields, env, secrets, now, answers, reply, scheduled: None })
+    Ok(TestCase { name, method, target, headers, content_type, body, upload, files, fields, env, secrets, now, answers, reply, scheduled: None, job: None })
 }
 
 type Answers = Vec<(Option<Value>, Value)>;

@@ -13,6 +13,7 @@
 //!   keeps the channels.
 //! - [`files`]: the app's `content:` and `static:` folders.
 //! - [`blobs`]: the `blob` ask, checked, and what a `blob-reply` sends.
+//! - [`jobs`]: background jobs, the `job` ask and what a job's steps write.
 //! - [`code`]: the app's code as the engine's lint, completion and
 //!   go-to-definition see it (`gay-server lint`, `gay lsp`, the editor).
 
@@ -43,6 +44,7 @@ pub mod crypto;
 pub mod extend;
 pub mod files;
 pub mod isolate;
+pub mod jobs;
 pub mod lag;
 pub mod oidc;
 pub mod packages;

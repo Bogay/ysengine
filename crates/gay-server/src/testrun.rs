@@ -17,6 +17,11 @@
 //! A test of main.ys's `scheduled(event)` (app.yaml `cron`) has `scheduled:
 //! {cron, time}` in place of the request; its reply (optional) is what the
 //! run ended with, as a handler's would be (nil: 204).
+//!
+//! A test of a background job (app.yaml `jobs`) has `job: {name, args, try}`
+//! in place of the request, and with `outcome` it calls the job's `done:`
+//! function; its reply is `{job: done, result, sql}`, or `{job: fail, error}`
+//! (or `retry`).
 
 use crate::asks::local;
 use crate::blobs::Uploads;
@@ -74,7 +79,9 @@ pub fn run(dir: &Path, filter: Option<&str>, db: bool) -> Result<Outcome, String
         let slot = match &db_file {
             Some(p) => {
                 remove(p);
-                Some(Slot::new(p.clone(), migrations(dir, &app.config.requires)?).map_err(|e| format!("{shown}: {e}"))?)
+                let mut slot = Slot::new(p.clone(), migrations(dir, &app.config.requires)?).map_err(|e| format!("{shown}: {e}"))?;
+                slot.jobs = app.config.jobs.clone();
+                Some(slot)
             }
             None => None,
         };
@@ -107,6 +114,7 @@ pub fn run(dir: &Path, filter: Option<&str>, db: bool) -> Result<Outcome, String
 pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), String> {
     // A file of the static: folder, as the server sends it.
     if case.scheduled.is_none()
+        && case.job.is_none()
         && let Some(r) = app.statics.serve(&case.method, &case.target, &case.headers)
     {
         return check_reply(&case.reply, &r);
@@ -121,9 +129,19 @@ pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), Str
     }
     let secrets = Secrets::new(TEST_NONCE, &case.secrets).opaque(&app.config.secret_opaque).settings(&case.env);
     let handles = secrets.handles();
-    let mut step = match &case.scheduled {
-        Some(cron) => iso.scheduled(scheduled_event(cron, case.now, case.now, &case.env, &handles, "test")),
-        None => {
+    let mut step = match (&case.scheduled, &case.job) {
+        (None, Some(j)) => {
+            let mut event = serde_json::json!({"id": "test", "name": j.name, "args": j.args, "now": case.now, "try": j.tried, "env": case.env, "secrets": handles});
+            if let Some(o) = &j.outcome {
+                event["outcome"] = o.as_str().into();
+                event["result"] = j.result.clone();
+                event["error"] = j.error.clone();
+            }
+            let Value::Object(event) = event else { unreachable!("a map") };
+            iso.job(&j.name, j.outcome.is_some(), event)
+        }
+        (Some(cron), _) => iso.scheduled(scheduled_event(cron, case.now, case.now, &case.env, &handles, "test")),
+        (None, None) => {
             let body = case.body_bytes(&app.dir)?;
             let path = case.target.split('?').next().unwrap_or("/");
             let incoming = Incoming {

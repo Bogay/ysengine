@@ -264,6 +264,8 @@ pub struct Isolate {
     scheduled: Option<Value>,
     /// main.ys's actor reducers, by kind (app.yaml `actors`).
     actors: std::collections::HashMap<String, Value>,
+    /// main.ys's job functions (app.yaml `jobs`), by name, each with its `done:` one.
+    jobs: std::collections::HashMap<String, (Value, Option<Value>)>,
     cpu_ms: f64,
     memory_mb: usize,
     /// The opaque secrets handed to main.ys (`secrets: {NAME: {opaque:
@@ -383,6 +385,7 @@ impl Isolate {
             not_allowed: Value::Nil,
             scheduled: None,
             actors: Default::default(),
+            jobs: Default::default(),
             cpu_ms: app.config.cpu_ms,
             memory_mb: app.config.memory_mb,
             opaque: Vec::new(),
@@ -445,6 +448,12 @@ impl Isolate {
             let (f, _) = resolve(&iso.inst, &Value::str(&a.handler), "app.yaml actors handler")
                 .map_err(|_| format!("app.yaml has actors.{kind}, but {m} defines no {}(state event now) for it", a.handler))?;
             iso.actors.insert(kind.clone(), f);
+        }
+        for (name, j) in &app.config.jobs {
+            let find = |f: &str, key: &str| resolve(&iso.inst, &Value::str(f), "job").map(|(f, _)| f).map_err(|_| format!("app.yaml has {key}, but {m} defines no {f}(event) for it"));
+            let work = find(name, &format!("jobs.{name}"))?;
+            let done = j.done.as_ref().map(|d| find(d, &format!("jobs.{name}.done"))).transpose()?;
+            iso.jobs.insert(name.clone(), (work, done));
         }
         Ok(iso)
     }
@@ -574,6 +583,16 @@ impl Isolate {
     /// handler's would (nil: 204), which the host only logs.
     pub fn scheduled(&mut self, event: Map<String, Json>) -> Result<Step, String> {
         let f = self.scheduled.clone().ok_or("main.ys defines no scheduled(event)")?;
+        let event = self.arg(&Json::Object(event));
+        self.run(f, event)
+    }
+
+    /// Start a run of job `name` (app.yaml `jobs`): its function, or with
+    /// `done` its `done:` one, on `event`. It asks as a handler does, and
+    /// what it ends with is read by [`crate::jobs::verdict`].
+    pub fn job(&mut self, name: &str, done: bool, event: Map<String, Json>) -> Result<Step, String> {
+        let f = self.jobs.get(name).and_then(|(work, finish)| if done { finish.clone() } else { Some(work.clone()) });
+        let f = f.ok_or(format!("app.yaml has no jobs.{name}{}", if done { ".done" } else { "" }))?;
         let event = self.arg(&Json::Object(event));
         self.run(f, event)
     }

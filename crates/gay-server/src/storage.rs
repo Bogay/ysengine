@@ -14,6 +14,8 @@
 //!   ttl is set when the key is new (or had expired), a missing key counts
 //!   from 0. [`KV_ADD`] is the statement, the same on D1.
 //!
+//! The `job` ask and its table `_jobs` are [`crate::jobs`]'.
+//!
 //! The `blob` asks keep their files' keys in the table `_blobs`
 //! ([`crate::blobs`]).
 //!
@@ -85,6 +87,7 @@ impl Store {
              CREATE TABLE IF NOT EXISTS _blobs (key TEXT PRIMARY KEY, size INTEGER NOT NULL, type TEXT NOT NULL, sha256 TEXT NOT NULL, updated INTEGER NOT NULL);
              CREATE INDEX IF NOT EXISTS _blobs_sha256 ON _blobs (sha256);",
         )
+        .and_then(|()| c.execute_batch(gay_server_core::jobs::TABLES))
         .map_err(|e| format!("{}: {e}", path.display()))?;
         for (name, sql) in migrations {
             // Checked inside the write lock, so two servers on one file
@@ -437,12 +440,14 @@ pub struct Slot {
     store: std::sync::OnceLock<Result<Store, String>>,
     /// The blob files (app.yaml `blobs:`; beside the database by default).
     pub blobs: crate::blobs::Folder,
+    /// app.yaml `jobs`, for the `job` ask.
+    pub jobs: Vec<(String, crate::config::JobConfig)>,
 }
 
 impl Slot {
     pub fn new(path: PathBuf, migrations: Vec<(String, String)>) -> Result<Slot, String> {
         let blobs = crate::blobs::Folder::new(path.with_extension("blobs"));
-        let slot = Slot { path, migrations, store: std::sync::OnceLock::new(), blobs };
+        let slot = Slot { path, migrations, store: std::sync::OnceLock::new(), blobs, jobs: Vec::new() };
         if !slot.migrations.is_empty() {
             slot.get()?;
         }
@@ -456,6 +461,7 @@ impl Slot {
             None => dir.join(&config.db),
         };
         let mut slot = Slot::new(path, migrations(dir, &config.requires)?)?;
+        slot.jobs = config.jobs.clone();
         // With --db, the blobs go beside that file (`x.sqlite`: `x.blobs/`).
         if over.is_none() {
             slot.blobs = crate::blobs::Folder::new(dir.join(&config.blobs));
@@ -485,11 +491,19 @@ impl Slot {
         self.store.get_or_init(|| Store::open(&self.path, &self.migrations)).as_ref().map_err(Clone::clone)
     }
 
-    /// Do a storage ask, None for another kind.
-    pub fn perform(&self, effect: &Value, now_ms: u64) -> Option<Value> {
+    /// Do a storage ask, None for another kind. `running`: the job whose
+    /// function asks.
+    pub fn perform(&self, effect: &Value, now_ms: u64, running: Option<&gay_server_core::jobs::Taken>) -> Option<Value> {
         let kind = effect.as_object()?.keys().next()?;
-        if !matches!(kind.as_str(), "sql" | "sql-batch" | "kv") {
+        if !matches!(kind.as_str(), "sql" | "sql-batch" | "kv" | "job") {
             return None;
+        }
+        if gay_server_core::jobs::adds(effect) {
+            return Some(match (self.get(), effect.get("job")) {
+                (Err(e), _) => failed(e),
+                (Ok(s), Some(body)) => crate::jobs::perform(body, s, &self.jobs, running, now_ms),
+                (Ok(s), None) => crate::jobs::batch(&effect["sql-batch"], s, &self.jobs, now_ms),
+            });
         }
         Some(match self.get() {
             Ok(s) => s.perform(effect, now_ms)?,

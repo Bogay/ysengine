@@ -24,6 +24,8 @@ use crate::metrics::{Connection, Metrics};
 use crate::storage::Slot;
 use crate::config::AppConfig;
 use crate::first_bytes::FirstBytes;
+use crate::jobs::Ran;
+use gay_server_core::jobs::{Taken, Verdict};
 use crate::isolate::{scheduled_event, App, Isolate, Reply, Step};
 use crate::request::{body_limit, build, too_big, Incoming};
 use crate::router::{is_upload, Route};
@@ -97,6 +99,8 @@ enum Job {
     Request { req: Map<String, Json>, up: Option<Arc<Uploads>>, reply: oneshot::Sender<Answer> },
     /// A scheduled run (app.yaml cron): main.ys's `scheduled(event)`.
     Scheduled { event: Map<String, Json>, reply: oneshot::Sender<Answer> },
+    /// A run of a background job ([`crate::jobs`]).
+    Work { job: Arc<Taken>, event: Map<String, Json>, deadline: Instant, reply: oneshot::Sender<Answer> },
     Answer { id: u64, answer: Json },
     /// One event of an actor (app.yaml `actors`): `actor(state event now)`.
     Actor { kind: String, state: Json, event: Json, now: u64, reply: oneshot::Sender<Result<Json, String>> },
@@ -240,6 +244,11 @@ impl Pool {
         self.send(|reply| Job::Scheduled { event, reply })
     }
 
+    /// Hand a job's run to the least busy worker.
+    fn dispatch_job(&self, job: Arc<Taken>, event: Map<String, Json>, deadline: Instant) -> oneshot::Receiver<Answer> {
+        self.send(|reply| Job::Work { job, event, deadline, reply })
+    }
+
     /// Hand an actor's event to the least busy worker.
     fn dispatch_actor(&self, kind: &str, state: Json, event: Json, now: u64) -> oneshot::Receiver<Result<Json, String>> {
         let (tx, rx) = oneshot::channel();
@@ -256,7 +265,7 @@ impl Pool {
         let (tx, rx) = oneshot::channel();
         let w = self.workers.iter().min_by_key(|w| w.load.load(Ordering::Relaxed)).expect("a pool has workers");
         w.load.fetch_add(1, Ordering::Relaxed);
-        if let Err(mpsc::SendError(Job::Request { reply, .. } | Job::Scheduled { reply, .. })) = w.tx.send(job(tx)) {
+        if let Err(mpsc::SendError(Job::Request { reply, .. } | Job::Scheduled { reply, .. } | Job::Work { reply, .. })) = w.tx.send(job(tx)) {
             w.load.fetch_sub(1, Ordering::Relaxed);
             let _ = reply.send(Reply::error(503, json!({"error": "the server is restarting"})).into());
         }
@@ -277,6 +286,8 @@ struct Pending {
     sub: Option<Arc<Subscription>>,
     /// Its uploads, for blob asks; dropped when the request ends.
     up: Option<Arc<Uploads>>,
+    /// The background job it is a run of.
+    job: Option<Arc<Taken>>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -328,7 +339,7 @@ fn worker(
             return;
         }
         let Ok(job) = rx.recv() else { return };
-        let (step, out, asks, deadline, id, sub, up) = match job {
+        let (step, out, asks, deadline, id, sub, up, work) = match job {
             Job::Stop => {
                 stopping = true;
                 continue;
@@ -356,12 +367,16 @@ fn worker(
             Job::Request { req, up, reply } => {
                 let id = req.get("id").and_then(Json::as_str).unwrap_or("").to_string();
                 let deadline = Instant::now() + Duration::from_millis(config.deadline_ms);
-                (catch_unwind(AssertUnwindSafe(|| iso.begin(req))), Out::Reply(reply), 0, deadline, id, None, up)
+                (catch_unwind(AssertUnwindSafe(|| iso.begin(req))), Out::Reply(reply), 0, deadline, id, None, up, None)
             }
             Job::Scheduled { event, reply } => {
                 let id = event.get("id").and_then(Json::as_str).unwrap_or("").to_string();
                 let deadline = Instant::now() + Duration::from_millis(config.deadline_ms);
-                (catch_unwind(AssertUnwindSafe(|| iso.scheduled(event))), Out::Reply(reply), 0, deadline, id, None, None)
+                (catch_unwind(AssertUnwindSafe(|| iso.scheduled(event))), Out::Reply(reply), 0, deadline, id, None, None, None)
+            }
+            Job::Work { job, event, deadline, reply } => {
+                let id = format!("{}-{}", job.id, job.attempt);
+                (catch_unwind(AssertUnwindSafe(|| iso.job(&job.name, job.finishing, event))), Out::Reply(reply), 0, deadline, id, None, None, Some(job))
             }
             Job::Answer { id, answer } => {
                 let Some(p) = pending.remove(&id) else { continue };
@@ -373,9 +388,11 @@ fn worker(
                     Out::Reply(_) => catch_unwind(AssertUnwindSafe(|| iso.resume(p.k, &answer))),
                     Out::Stream(_) => catch_unwind(AssertUnwindSafe(|| iso.part(p.k, &answer))),
                 };
-                (step, p.out, p.asks, p.deadline, p.id, p.sub, p.up)
+                (step, p.out, p.asks, p.deadline, p.id, p.sub, p.up, p.job)
             }
         };
+        // A job's error is for the table and the log: whole, as in dev.
+        let dev = dev || work.is_some();
         let lines = iso.take_log();
         if json {
             // A streamed reply's head went with its line: later parts' lines
@@ -394,7 +411,7 @@ fn worker(
         let mut wait = |k, out, asks, deadline, id, sub, up| {
             let n = next;
             next += 1;
-            pending.insert(n, Pending { k, out, asks, deadline, id, sub, up });
+            pending.insert(n, Pending { k, out, asks, deadline, id, sub, up, job: work.clone() });
             n
         };
         match step {
@@ -450,8 +467,9 @@ fn worker(
             }
             Ok(Ok(Step::Ask { effect, all, k })) => {
                 ctx.metrics.asked(&effect, all);
-                if asks >= config.asks {
-                    let e = format!("more than {} asks in one request (app.yaml limits.asks)", config.asks);
+                let (most, of) = if work.is_some() { (config.job_asks, "one run of a job (app.yaml limits.job-asks)") } else { (config.asks, "one request (app.yaml limits.asks)") };
+                if asks >= most {
+                    let e = format!("more than {most} asks in {of}");
                     let log = ended(&mut logs, &id, Some(&e));
                     out.fail(dev, &id, &e, &rt, log, asks, &app.main_name);
                     done(&load);
@@ -474,9 +492,9 @@ fn worker(
                 });
                 let scope: Arc<str> = id.as_str().into();
                 let n = wait(k, out, asks + 1, deadline, id, sub, up.clone());
-                let (me, ctx) = (self_tx.clone(), ctx.clone());
+                let (me, ctx, job) = (self_tx.clone(), ctx.clone(), work.clone());
                 rt.spawn(async move {
-                    let answer = if all { perform_all(effect, ctx, deadline, chan, up, scope).await } else { perform(effect, ctx, deadline, chan, up, scope).await };
+                    let answer = if all { perform_all(effect, ctx, deadline, chan, up, scope, job).await } else { perform(effect, ctx, deadline, chan, up, scope, job).await };
                     let _ = me.send(Job::Answer { id: n, answer });
                 });
             }
@@ -494,7 +512,7 @@ fn worker(
                 done(&load);
                 for (_, p) in pending.drain() {
                     let log = ended(&mut logs, &p.id, Some("the runtime panicked"));
-                    p.out.fail(dev, &p.id, "the runtime panicked", &rt, log, p.asks, &app.main_name);
+                    p.out.fail(dev || p.job.is_some(), &p.id, "the runtime panicked", &rt, log, p.asks, &app.main_name);
                     done(&load);
                 }
                 match catch_unwind(|| Isolate::load(&app)) {
@@ -527,7 +545,7 @@ fn later(reply: &Reply, ctx: &Arc<Ctx>, rt: &tokio::runtime::Handle, app: &str, 
     rt.spawn(async move {
         let _running = guard;
         let deadline = Instant::now() + Duration::from_millis(ctx.config.deadline_ms);
-        let answers = perform_all(Json::Array(list.clone()), ctx.clone(), deadline, None, None, id.as_str().into()).await;
+        let answers = perform_all(Json::Array(list.clone()), ctx.clone(), deadline, None, None, id.as_str().into(), None).await;
         for (e, a) in list.iter().zip(answers.as_array().into_iter().flatten()) {
             if a.get("ok") == Some(&Json::Bool(false)) {
                 ctx.metrics.later_failed();
@@ -603,6 +621,39 @@ impl Host for State {
 
     fn app(&self) -> String {
         self.pool.read().unwrap().as_ref().map(|p| p.app.main_name.clone()).unwrap_or_else(|| "app".into())
+    }
+}
+
+impl crate::jobs::Host for State {
+    fn app(&self) -> Option<crate::jobs::Now> {
+        let pool = self.pool.read().unwrap().clone()?;
+        let config = pool.ctx.config.clone();
+        let places = if config.jobs_at_once > 0 { config.jobs_at_once } else { pool.workers.len() };
+        Some(crate::jobs::Now { places, config, db: pool.ctx.db.clone(), added: pool.ctx.added.clone() })
+    }
+
+    async fn run(&self, job: Arc<Taken>, run: &str, deadline: Duration) -> Ran {
+        let broke = |why: String| Ran { verdict: Verdict::Broke(why), asks: 0, log: Vec::new() };
+        let Some(pool) = self.pool.read().unwrap().clone() else { return broke("the app doesn't load".into()) };
+        let Json::Object(mut event) = job.event(crate::jobs::now_ms()) else { return broke("no event".into()) };
+        event.insert("env".into(), Json::Object(self.env_now()));
+        event.insert("secrets".into(), Json::Object(self.handles_now(run)));
+        let rx = pool.dispatch_job(job, event, Instant::now() + deadline);
+        drop(pool);
+        let Ok(a) = rx.await else { return broke("the worker stopped".into()) };
+        let verdict = match a.reply.data.get("json").and_then(|j| j.get("error")).and_then(Json::as_str) {
+            Some(e) if a.reply.own_error => Verdict::Broke(e.to_string()),
+            _ => gay_server_core::jobs::verdict(&a.reply.data),
+        };
+        Ran { verdict, asks: a.asks, log: a.log }
+    }
+
+    fn metrics(&self) -> &Arc<Metrics> {
+        &self.metrics
+    }
+
+    fn quiet(&self) -> bool {
+        self.opts.quiet
     }
 }
 
@@ -741,6 +792,8 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
     let webtransport = start_webtransport(&rt, &state, &host, addr.port(), tls_files.clone())?;
     let (stop, mut stopping) = watch::channel(false);
     let (drained_tx, drained) = oneshot::channel();
+    let (give_up, given_up) = watch::channel(false);
+    let jobs = rt.spawn(crate::jobs::runner(state.clone(), stop.subscribe(), given_up));
     let st = state.clone();
     rt.spawn(async move {
         let graceful = hyper_util::server::graceful::GracefulShutdown::new();
@@ -801,12 +854,20 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
         st.actors.close();
         let drain = Duration::from_millis(st.config.read().unwrap().drain_ms);
         // Requests in flight, then the work they left with `later`.
-        let all = tokio::time::timeout(drain, async {
-            graceful.shutdown().await;
-            st.metrics.later_done().await;
-        })
-        .await
-        .is_ok();
+        // Jobs get the same time, then go back in the queue.
+        tokio::pin!(jobs);
+        let (all, jobs_over) = tokio::join!(
+            tokio::time::timeout(drain, async {
+                graceful.shutdown().await;
+                st.metrics.later_done().await;
+            }),
+            tokio::time::timeout(drain, &mut jobs)
+        );
+        if jobs_over.is_err() {
+            let _ = give_up.send(true);
+            let _ = tokio::time::timeout(Duration::from_secs(5), jobs).await;
+        }
+        let all = all.is_ok();
         let _ = drained_tx.send(all);
     });
     {
