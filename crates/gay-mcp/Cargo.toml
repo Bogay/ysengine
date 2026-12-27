@@ -1,6 +1,6 @@
 [package]
 name = "gay-mcp"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 description = "The Model Context Protocol server of `gay mcp`: the tools an agent plays a game with, the session they act on (inputs, checkpoints, recordings) and the process the game runs in."
 license = "MIT"

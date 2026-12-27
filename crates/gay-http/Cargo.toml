@@ -1,6 +1,6 @@
 [package]
 name = "gay-http"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 description = "GAY Engine's http effect: request checks, allow-lists, secrets, uploads, limits and answers, and the request queue. Sending with ureq is the `ureq` feature; the browser sends with fetch."
 license = "MIT"
