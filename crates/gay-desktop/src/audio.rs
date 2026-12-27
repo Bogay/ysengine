@@ -70,6 +70,8 @@ pub use crate::audio_rules::{is_bus_effect, is_listener_effect, is_one_shot, is_
 use crate::audio_rules::{BusSteer, Cmd, Mixer, Music, SoundStop, Timeline, file_names, missing_note};
 #[cfg(doc)]
 use crate::audio_rules::AT_LATENCY;
+use crate::audio_record::Recording;
+use crate::game::record_sound::{Recorded, Recorder};
 use crate::input::{Levels, MusicState};
 use serde_json::Value;
 use std::collections::{HashMap, HashSet};
@@ -114,6 +116,8 @@ pub struct Audio {
     silent_made: HashMap<String, f64>,
     /// Without a device: seconds of update time since the music was set.
     silent_pos: f64,
+    /// The buses being recorded, by request id.
+    recordings: HashMap<String, Recording>,
     /// The game's start count when the voices began (see `game_started`).
     starts: u64,
     /// Where sounds with `at` go on the audio clock.
@@ -137,6 +141,7 @@ impl Audio {
             silent_music: None,
             silent_made: HashMap::new(),
             silent_pos: 0.0,
+            recordings: HashMap::new(),
             starts: 0,
             timeline: Timeline::default(),
             tick: None,
@@ -215,6 +220,7 @@ impl Audio {
         self.buses(buses);
         if starts != self.starts {
             self.starts = starts;
+            self.recordings.clear();
             let cmds = self.mixer.stop_voices();
             self.run(cmds);
         }
@@ -470,6 +476,31 @@ impl Audio {
     }
 }
 
+impl Recorder for Audio {
+    fn record(&mut self, id: &str, bus: &str, secs: f64) -> Result<(), String> {
+        if !self.mixer.buses().has(bus) {
+            return Err(format!("{bus:?} is no bus (use master, music, sound or one of config's buses)"));
+        }
+        let started = self.out.as_ref().and_then(|o| o.record(bus, secs));
+        self.recordings.insert(id.into(), started.ok_or("no sound here to record (no output device, or --mute)")?);
+        Ok(())
+    }
+
+    fn stop_recording(&mut self, id: &str) {
+        if let Some(r) = self.recordings.get(id) {
+            r.stop();
+        }
+    }
+
+    fn recorded(&mut self) -> Vec<(String, Recorded)> {
+        let ended: Vec<(String, Recorded)> = self.recordings.iter().filter_map(|(id, r)| Some((id.clone(), r.recorded()?))).collect();
+        for (id, _) in &ended {
+            self.recordings.remove(id);
+        }
+        ended
+    }
+}
+
 #[cfg(feature = "audio")]
 mod backend {
     use crate::audio_rules::pan_gains;
@@ -564,6 +595,11 @@ mod backend {
 
         pub fn clear_cache(&mut self) {
             self.clips.clear();
+        }
+
+        /// Record what a bus plays, from now, up to `secs` seconds.
+        pub fn record(&self, bus: &str, secs: f64) -> Option<crate::audio_record::Recording> {
+            self.graph.record(bus, secs)
         }
 
         /// How loud a bus was since the last call.

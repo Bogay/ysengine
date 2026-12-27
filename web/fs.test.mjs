@@ -20,7 +20,7 @@ globalThis.fetch = async (u, init) => {
   if (url.protocol !== 'file:') return netFetch(u, init);
   return new Response(await readFile(url));
 };
-const { HandleFolder, MemoryFolder, Shipped, Watches, fileDialog, shippedFiles } = await import('./fs.js');
+const { HandleFolder, MemoryFolder, Shipped, Watches, fileDialog, isLater, laterAnswer, shippedFiles } = await import('./fs.js');
 const { pickedFile } = await import('./picked.js');
 const { LOG_LINES, keepLog, reports } = await import('./report.js');
 const { loadEngine } = await import('./wasm.js');
@@ -357,6 +357,28 @@ check('no files.json', await shippedFiles({ gameUrl: new URL("http://x/other/") 
     return req.error != null ? { error: req.error } : fileDialog(m, folder, req, win);
   };
   const plain = { document: fakeDoc(null) };
+  // A bus recorded into the player's folder: two answers, the file between them.
+  {
+    const sound = { fs: 'write', id: 'b', path: 'user://b.wav', sound: { secs: 2 } };
+    const stop = { fs: 'stop-sound', id: 'b' };
+    let done, fails = null, on = true;
+    const game = { fsEvents: {}, audio: {
+      record: async (id, bus, secs) => { if (fails) throw new Error(fails); check('records what was asked', [id, bus, secs], ['b', 'master', 2]); return { ended: new Promise((ok) => { done = ok; }) }; },
+      stopRecording: () => on } };
+    const later = (r) => laterAnswer(game, m, folder, JSON.parse(m.fsCheck(JSON.stringify(r), true)));
+    check('which are later', [sound, stop, { fs: 'offer' }, { fs: 'write', text: 'a' }].map(isLater), [true, true, true, false]);
+    const answer = later(sound);
+    await new Promise((ok) => setTimeout(ok));
+    check('recording', game.fsEvents, { b: { recording: true } });
+    done({ wav: new Uint8Array([82, 73]), secs: 1.5 });
+    check('its file', [await answer, [...await folder.user.readBytes(['b.wav'])]], [{ ok: true, secs: 1.5 }, [82, 73]]);
+    check('a stop has no answer of its own', await later(stop), null);
+    on = false;
+    check('nothing to stop', await later(stop).catch((e) => e.message), 'stop-sound: nothing records as "b"');
+    fails = 'no sound';
+    check('no sound', await later(sound).catch((e) => e.message), 'write user://b.wav: no sound');
+    check('a header for the samples', m.wavHeader(48000, 2, 10).length, 44);
+  }
   check('save-as downloads', await ask({ fs: 'save-as', name: 'board.yaml', text: 'n: 1\n' }, plain), { ok: true, name: 'board.yaml' });
   check('the download is named', saved.at(-1)[0], 'board.yaml');
   check('offer downloads the file', await ask({ fs: 'offer', path: 'user://exports/b.txt' }, plain), { ok: true, name: 'b.txt' });

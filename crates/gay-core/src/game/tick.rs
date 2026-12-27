@@ -90,6 +90,7 @@ impl Game {
         self.fs_requests.clear();
         self.load_requests.clear();
         self.fs_events.clear();
+        self.recordings.clear();
         self.files.clear_watches();
         self.http.reset();
         self.sources.reset();

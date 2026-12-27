@@ -295,6 +295,12 @@ a `master` over 1 is louder than the speakers take, so it clips.
 - In the browser a meter holds the last 85 ms (at 48 kHz), so after a longer gap between two updates it reads only
   the end of it.
 
+### Saving what a bus plays
+
+`fs-write-sound("bounce" "user://song.wav" 16)` records 16 seconds of `master`, or of the bus named
+after the seconds, as a WAV file, on the desktop and in the browser: see
+[Recording a bus](fs.md#recording-a-bus).
+
 ## Where the music is
 
 `in.music` is `{"name" "waltz" "pos" 3.42 "playing" true}` while a track is set (`play-music`), and

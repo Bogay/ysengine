@@ -209,6 +209,11 @@ pub enum Op {
     /// A `write` of the whole picture as a PNG (`"screen" true`), as the
     /// last update's view draws it at the game's own size.
     WriteScreen,
+    /// A `write` of what a bus plays, as a WAV file (`"sound" {"bus" "secs"}`):
+    /// the shell records it, and the answers come in later inputs.
+    WriteSound { bus: String, secs: f64 },
+    /// `stop-sound`: end the recording of the request's id now.
+    StopSound,
     /// `handle`: a file under `user://` as a handle that an `http` upload
     /// sends it by (`picked_answer`).
     Handle,
@@ -306,6 +311,43 @@ fn screen_of(r: &Value) -> Result<bool, String> {
     }
 }
 
+/// The longest recording of a bus, in seconds: 58 MB at 48 kHz.
+pub const MAX_SOUND: f64 = 300.0;
+
+/// Is this a request to record a bus, or to stop?
+pub fn is_sound(r: &Value) -> bool {
+    match r.get("fs").and_then(Value::as_str) {
+        Some("write") => r.get("sound").is_some_and(|s| !s.is_null()),
+        Some("stop-sound") => true,
+        _ => false,
+    }
+}
+
+/// The bus a `write` records (`"sound" {"bus" "master" "secs" 16}`) and for
+/// how long, or None when it writes something else.
+fn sound_of(r: &Value) -> Result<Option<(String, f64)>, String> {
+    let m = match r.get("sound") {
+        None | Some(Value::Null) => return Ok(None),
+        Some(Value::Object(m)) => m,
+        Some(other) => return Err(format!("write: sound wants a map like {{\"bus\" \"master\" \"secs\" 16}}, not {other}")),
+    };
+    if ["text", "yaml", "json", "bytes", "canvas", "screen"].iter().any(|k| r.get(*k).is_some()) {
+        return Err("write: sound or text, yaml, json, bytes, canvas, screen, not both".into());
+    }
+    if let Some(k) = m.keys().find(|k| !["bus", "secs"].contains(&k.as_str())) {
+        return Err(format!("write: sound: unknown {k:?} (use bus and secs)"));
+    }
+    let bus = match m.get("bus") {
+        None | Some(Value::Null) => "master".to_string(),
+        Some(Value::String(b)) => b.clone(),
+        Some(other) => return Err(format!("write: sound: bus wants a bus's name, not {other}")),
+    };
+    match m.get("secs").and_then(Value::as_f64) {
+        Some(secs) if secs > 0.0 && secs <= MAX_SOUND => Ok(Some((bus, secs))),
+        _ => Err(format!("write: sound: secs wants a number over 0, up to {MAX_SOUND}, not {}", m.get("secs").unwrap_or(&Value::Null))),
+    }
+}
+
 /// May the game save its picture, hand out its files and read about the
 /// machine here?
 fn capture(op: &str, rules: &Rules) -> Result<(), String> {
@@ -367,7 +409,7 @@ fn content(r: &Value, what: &str) -> Result<String, String> {
     } else if let Some(d) = r.get("json") {
         Ok(yaml_out::to_json(d))
     } else {
-        Err(format!("{what} needs text, yaml{}", if what == "write" { ", json, bytes, canvas or screen" } else { " or json" }))
+        Err(format!("{what} needs text, yaml{}", if what == "write" { ", json, bytes, canvas, screen or sound" } else { " or json" }))
     }
 }
 
@@ -506,19 +548,25 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
             if screen {
                 capture("write", rules)?;
             }
+            let sound = sound_of(r)?;
             let canvas = canvas_of(r, "write")?;
             let bytes = if canvas.is_some() { None } else { bytes_of(r, "write")? };
-            let text = if screen || canvas.is_some() || bytes.is_some() { String::new() } else { content(r, "write")? };
+            let text = if screen || sound.is_some() || canvas.is_some() || bytes.is_some() { String::new() } else { content(r, "write")? };
             if at.is_root() {
                 return Err("write needs a path".into());
             }
             match (canvas, bytes) {
+                _ if sound.is_some() => {
+                    let (bus, secs) = sound.unwrap_or_default();
+                    Op::WriteSound { bus, secs }
+                }
                 (Some(canvas), _) => Op::WriteCanvas { canvas },
                 (None, Some(bytes)) => Op::WriteBytes { bytes },
                 (None, None) if screen => Op::WriteScreen,
                 (None, None) => Op::Write { text },
             }
         }
+        "stop-sound" => Op::StopSound,
         "handle" => {
             if !at.user || at.is_root() {
                 return Err(format!("handle: {path:?}: only a file under user:// has a handle"));
@@ -566,7 +614,7 @@ pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
             Op::Mkdir
         }
         other => return Err(format!(
-            "unknown fs operation {other:?} (list, read, write, rename, copy, handle, delete, mkdir, watch, code, pkg, save-as, open-file, offer)"
+            "unknown fs operation {other:?} (list, read, write, rename, copy, handle, delete, mkdir, watch, stop-sound, code, pkg, save-as, open-file, offer)"
         )),
     };
     Ok(Request { op, path: path.into(), at, shown })
@@ -989,7 +1037,7 @@ mod tests {
         );
         assert_eq!(err(json!({"fs": "write", "path": "a", "yaml": {}, "header": 3}), &ALL), "write: header must be a string");
         assert_eq!(err(json!({"fs": "write", "path": "", "text": "x"}), &ALL), "write needs a path");
-        assert_eq!(err(json!({"fs": "write", "path": "a"}), &ALL), "write needs text, yaml, json, bytes, canvas or screen");
+        assert_eq!(err(json!({"fs": "write", "path": "a"}), &ALL), "write needs text, yaml, json, bytes, canvas, screen or sound");
         // A canvas's pixels, as a PNG (#688): the renderer reads it back.
         assert_eq!(check(&json!({"fs": "write", "path": "user://b.png", "canvas": "board"}), &ALL).unwrap().op, Op::WriteCanvas { canvas: "board".into() });
         assert_eq!(err(json!({"fs": "write", "path": "b.png", "canvas": "board", "text": "x"}), &ALL), "write: canvas or text, yaml, json, bytes, not both");
@@ -1007,6 +1055,29 @@ mod tests {
         assert!(err(json!({"fs": "write", "path": "b.png", "canvas": "board"}), &Rules { read_only: true, ..ALL }).contains("read-only"));
         let save = check(&json!({"fs": "save-as", "name": "board.png", "canvas": "board"}), &ALL).unwrap();
         assert_eq!(save.op, Op::SaveCanvas { name: "board.png".into(), canvas: "board".into() });
+    }
+
+    #[test]
+    fn a_bus_as_a_sound_file() {
+        let w = |sound: Value| json!({"fs": "write", "path": "user://a.wav", "sound": sound});
+        let op = |sound: Value| check(&w(sound), &ALL).unwrap().op;
+        assert_eq!(op(json!({"secs": 16})), Op::WriteSound { bus: "master".into(), secs: 16.0 });
+        assert_eq!(op(json!({"bus": "drums", "secs": 0.5})), Op::WriteSound { bus: "drums".into(), secs: 0.5 });
+        for (sound, want) in [
+            (json!(3), "sound wants a map"),
+            (json!({"bus": "a"}), "secs wants a number over 0, up to 300, not null"),
+            (json!({"secs": 0}), "secs wants"),
+            (json!({"secs": 301}), "secs wants"),
+            (json!({"secs": 1, "bus": 2}), "bus wants"),
+            (json!({"secs": 1, "rate": 2}), "unknown \"rate\""),
+        ] {
+            assert!(err(w(sound.clone()), &ALL).contains(want), "{sound}");
+        }
+        assert!(err(json!({"fs": "write", "path": "a.wav", "sound": {"secs": 1}, "text": "x"}), &ALL).contains("not both"));
+        assert!(err(w(json!({"secs": 1})), &Rules { read_only: true, ..ALL }).contains("read-only"));
+        let stop = json!({"fs": "stop-sound", "id": "a"});
+        assert_eq!(check(&stop, &ALL).unwrap().op, Op::StopSound);
+        assert!(is_sound(&stop) && is_sound(&w(json!({"secs": 1}))) && !is_sound(&json!({"fs": "write", "path": "a", "text": "b"})));
     }
 
     #[test]

@@ -2,7 +2,7 @@
 // browser's Web Audio, rendered offline (an OfflineAudioContext, so no sound
 // card is needed): a lowpass on a bus muffles a high tone, a delay echoes,
 // a compressor turns a loud tone down as the desktop's does, a reverb plays
-// its impulse, a send reaches the bus it names, a meter reads a bus, a level reaches a bus, and music ducks while something plays on the bus
+// its impulse, a send reaches the bus it names, a meter reads a bus, a recording keeps its samples, a level reaches a bus, and music ducks while something plays on the bus
 // that ducks it. web/audio-bus.test.mjs checks the same code on a fake Web
 // Audio; this one checks the real nodes do what it asks of them.
 //
@@ -165,7 +165,21 @@ try {
     const read = [];
     for (const t of [0.4, 0.45, 0.6, 0.65]) c6.suspend(t).then(() => { read.push(b6.levels().tr); c6.resume(); });
     await c6.startRendering();
+    // A recording: half a second of a bus at half its volume, and one of
+    // master, stopped at 0.6 s (a block or so later).
+    const c7 = new OfflineAudioContext(2, rate, rate);
+    const b7 = new window.Buses(() => c7, echo);
+    b7.define([{ name: 'tr', parent: 'master', volume: 0.5, level: 1, duck: null, sends: {}, effects: none }]);
+    const cs7 = c7.createConstantSource();
+    cs7.offset.value = 0.5;
+    cs7.connect(b7.input('tr'));
+    cs7.start(0.1);
+    const one = await b7.record('tr', 0.5), two = await b7.record('master', 10);
+    c7.suspend(0.6).then(async () => { two.stop(); await new Promise((ok) => setTimeout(ok, 50)); c7.resume(); });
+    await c7.startRendering();
+    const [t1, t2] = [await one.ended, await two.ended];
     return {
+      taped: [t1.length, t1[2 * 4000], t1[2 * 4800], t1[2 * 4800 + 1], t1.at(-1), t2.length, t2[2 * 4800]],
       meter: read,
       sentDry: h[0.1 * rate + 10], sent: h[0.35 * rate + 10],
       soft: Math.sqrt(q4 / (0.4 * rate)),
@@ -198,6 +212,9 @@ try {
   check('and reaches the bus it goes to, after the volume', Math.abs(r.sent - 0.2) < 1e-3);
   check('a meter reads the bus after its volume', Math.abs(r.meter[1].peak - 0.5) < 5e-3 && Math.abs(r.meter[1].rms - 0.5 * Math.SQRT1_2) < 5e-3);
   check('and is silent once it is', r.meter[3].peak === 0 && r.meter[3].rms === 0);
+  const quarter = Math.round(0.25 * 32767);
+  check('a recording is as long as asked, to the sample', JSON.stringify(r.taped.slice(0, 5)) === JSON.stringify([48000, 0, quarter, quarter, quarter]));
+  check('and ends when it is stopped', r.taped[5] >= 2 * 0.6 * 48000 && r.taped[5] < 2 * 0.65 * 48000 && r.taped[6] === quarter);
   console.log(failed ? `${failed} failed` : 'audio buses in Chromium: all passed');
 } finally {
   await browser.close();

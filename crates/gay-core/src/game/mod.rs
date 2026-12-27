@@ -37,6 +37,7 @@ pub mod params;
 mod plugins;
 mod reload;
 mod shadow_hint;
+pub mod record_sound;
 mod requests;
 mod state;
 mod tick;
@@ -633,6 +634,8 @@ pub struct Game {
     /// Watched files that changed (see Files::poll_watches), for the next
     /// input's fs.
     fs_events: Map<String, Value>,
+    /// The buses being recorded: request id -> the path to write (game/record_sound.rs).
+    recordings: std::collections::BTreeMap<String, String>,
     /// An answered `fs` request changed a file under assets/ (the editor
     /// sliced a sheet, a game wrote a mesh): the renderer should reload
     /// these (paths in its folder: its own `assets/...`, and a hosted

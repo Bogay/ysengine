@@ -11,7 +11,7 @@ import * as net from './net.js';
 import { Hosts, viewports } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { keepLog, reports } from './report.js';
-import { DIALOG_OPS, MemoryFolder, ServerFolder, Watches, fileDialog, gameFile, opfsFolder, pictures, shippedFiles } from './fs.js';
+import { MemoryFolder, ServerFolder, Watches, gameFile, isLater, laterAnswer, opfsFolder, pictures, shippedFiles } from './fs.js';
 import { Http, isHttpEffect } from './http.js';
 import { GamePacks } from './game-packs.js';
 import { Passkey, SecretVault } from './secrets.js';
@@ -2057,9 +2057,9 @@ export class Game {
     // The id each request is answered under (crates/gay-core/src/fs_check.rs request_id).
     const m = await loadEngine();
     const ids = reqs.map((r) => m.fsId(JSON.stringify(r)));
-    // save-as, offer and open-file ask the player: answered in a later input.
-    const plain = reqs.filter((r) => !DIALOG_OPS.has(r.fs));
-    for (const r of reqs) if (DIALOG_OPS.has(r.fs)) this.fileDialog(m, r);
+    // save-as, offer and open-file ask the player, and a bus takes time to record: answered in a later input.
+    const plain = reqs.filter((r) => !isLater(r));
+    for (const r of reqs) if (isLater(r)) this.answerLater(m, r);
     try {
       input.fs = plain.length ? await (await this.getFolder()).answer(plain, this.watches) : {};
     } catch (e) {
@@ -2081,22 +2081,22 @@ export class Game {
     if (assets) this.assetsChanged();
   }
 
-  /** Ask the player for a file (fs save-as, offer, open-file: web/fs.js
-   *  fileDialog), and put the answer in a later input's fs, as a watched
+  /** Ask the player for a file, or record a bus (web/fs.js
+   *  laterAnswer), and put the answer in a later input's fs, as a watched
    *  file's change. A hosted game can't. */
-  async fileDialog(m, r) {
+  async answerLater(m, r) {
     const id = m.fsId(JSON.stringify(r));
     let answer;
     try {
-      if (this.headless) throw new Error(`${r.fs}: a hosted game can't ask the player for files`);
+      if (this.headless) throw new Error(`${r.fs}: a hosted game can't ask the player for files or record`);
       const folder = await this.getFolder();
       const req = JSON.parse(m.fsCheck(JSON.stringify(r), !!folder.user));
       if (req.error != null) throw new Error(req.error);
-      answer = await fileDialog(m, folder, req);
+      answer = await laterAnswer(this, m, folder, req);
     } catch (e) {
       answer = { error: e.message ?? String(e) };
     }
-    this.fsEvents[id] = answer;
+    if (answer) this.fsEvents[id] = answer;
   }
 
   /** Forget the renderer's loaded assets (this game's and its hosted

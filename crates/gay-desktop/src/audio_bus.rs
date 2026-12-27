@@ -16,6 +16,7 @@
 //! itself on that bus and the ones above it while it plays, which is what
 //! a ducked bus listens for.
 
+use crate::audio_record::{Recording, Tap};
 use crate::audio_rules::{BusDef, BusSteer, EffectsChange, SOUND, Sends};
 use gay_dsp::{Compressor, Delay, Ramp, Reverb, Room, Squash, Svf};
 use gay_formats::audio_buses::{Level, MASTER, MAX_DELAY};
@@ -63,7 +64,8 @@ const METER_FRAMES: u64 = 16;
 
 /// A change to a bus: new targets for what it names (the game's volume,
 /// the player's level, effects, sends), ramped over `fade` from `at` on the audio
-/// clock (None: at once), or its ducking, or the buses that send to it.
+/// clock (None: at once), or its ducking, the buses that send to it,
+/// or a recording to make of it.
 enum Msg {
     /// `snap`: no ramp at all (a bus just built takes its settings at once).
     /// `lines` and `rooms`: a delay's lines and a reverb's state, made on
@@ -71,13 +73,14 @@ enum Msg {
     Set { at: Option<f64>, to: BusSteer, fade: f32, snap: bool, lines: Option<Vec<Delay>>, rooms: Option<Vec<Reverb>> },
     Duck(Option<DuckLink>),
     From(Vec<Arc<Mutex<Bus>>>),
+    Tap(Tap),
 }
 
 impl Msg {
     fn at(&self) -> f64 {
         match self {
             Msg::Set { at, .. } => at.unwrap_or(0.0),
-            Msg::Duck(_) | Msg::From(_) => 0.0,
+            Msg::Duck(_) | Msg::From(_) | Msg::Tap(_) => 0.0,
         }
     }
 
@@ -233,6 +236,14 @@ impl Graph {
                 n.ctl.send(Msg::Duck(link));
             }
         }
+    }
+
+    /// Record what bus `name` plays, from now, up to `secs` seconds.
+    pub fn record(&self, name: &str, secs: f64) -> Option<Recording> {
+        let n = self.nodes.get(name)?;
+        let (tap, recording) = crate::audio_record::start(self.rate.get(), self.channels.get(), secs);
+        n.ctl.send(Msg::Tap(tap));
+        Some(recording)
     }
 
     /// How loud bus `name` was since the last call.
@@ -464,6 +475,8 @@ struct Bus {
     sends: Vec<(String, Ramp)>,
     /// What its meter heard since it last passed that on.
     heard: Heard,
+    /// The recordings being made of it.
+    taps: Vec<Tap>,
     /// The frame on the audio clock that `out` is.
     made: Option<u64>,
     ctl: Arc<BusCtl>,
@@ -500,6 +513,7 @@ impl Bus {
             from: Vec::new(),
             sends: Vec::new(),
             heard: Heard::default(),
+            taps: Vec::new(),
             made: None,
             ctl,
             seq: 0,
@@ -569,6 +583,7 @@ impl Bus {
         match m {
             Msg::Duck(link) => self.duck = link,
             Msg::From(buses) => self.from = buses,
+            Msg::Tap(tap) => self.taps.push(tap),
             Msg::Set { to: BusSteer { volume, level, effects, sends }, fade, snap, lines, rooms, .. } => {
                 let steps = if snap { 0 } else { (f64::from(fade).max(MIN_RAMP) * self.rate) as u64 };
                 if let Some(v) = volume {
@@ -685,6 +700,8 @@ impl Bus {
             if self.ctl.metered.load(Ordering::Relaxed) {
                 self.meter();
             }
+            let out = &self.out;
+            self.taps.retain_mut(|t| t.frame(out));
         }
     }
 
@@ -1029,6 +1046,41 @@ mod tests {
         a.bus(&json!({"bus": "tr", "sends": {"room": 1}, "fade": 2}));
         let r = rms(&mut a, 2_400) / SINE;
         assert!((r - 1.0).abs() < 0.05, "a fade that has only begun: {r}");
+    }
+
+    #[test]
+    fn a_bus_is_recorded_as_a_wav() {
+        use crate::game::record_sound::Recorder;
+        let mut a = with_tone("tone", 480.0, 1.0);
+        a.buses(&json!({"tr": {"volume": 0.5}}));
+        assert!(a.record("r", "ghost", 1.0).unwrap_err().contains("no bus"));
+        a.record("tr", "tr", 0.01).unwrap();
+        a.record("all", "master", 100.0).unwrap();
+        a.sound(&json!({"sound": "tone", "bus": "tr"}));
+        a.sound(&json!({"sound": "tone"}));
+        let mut buf = Vec::new();
+        a.pull(400, &mut buf);
+        assert!(a.recorded().is_empty());
+        a.pull(400, &mut buf);
+        a.stop_recording("all");
+        let got = a.recorded();
+        assert!(matches!(&got[..], [(id, r)] if id == "tr" && r.secs == 0.01 && r.wav.len() == 44 + 480 * 4));
+        a.pull(1, &mut buf);
+        let all = a.recorded().remove(0).1;
+        assert_eq!(all.wav.len(), 44 + 800 * 4, "up to the stop");
+        // To the sample: what came out of the mix, and half of the tone.
+        let at = |w: &[u8], i: usize| f32::from(i16::from_le_bytes([w[44 + 2 * i], w[45 + 2 * i]])) / 32767.0;
+        for i in [0, 51, 202, 777] {
+            assert!((at(&all.wav, i) - buf[i]).abs() < 1e-4 && (at(&got[0].1.wav, i) - buf[i] / 3.0).abs() < 1e-4, "{i}");
+        }
+        assert!(a.recorded().is_empty());
+        // A restart drops them.
+        a.record("old", "master", 0.001).unwrap();
+        a.game_started(7, &json!({}));
+        a.pull(100, &mut buf);
+        assert!(a.recorded().is_empty());
+        let mut silent = Audio::silent();
+        assert!(silent.record("r", "master", 1.0).unwrap_err().contains("no sound here"));
     }
 
     #[test]
