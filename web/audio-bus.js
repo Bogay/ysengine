@@ -120,9 +120,13 @@ export class Buses {
       this.apply(n, this.defs.get(d.name), this.context().currentTime, 0, false, true);
     }
     const now = this.context()?.currentTime ?? 0;
-    // A bus config dropped plays on, but sends nowhere.
+    // A bus config dropped plays on, but sends nowhere and has no meter.
     const listed = new Set(list.map((d) => d.name));
-    for (const d of this.defs.values()) if (!listed.has(d.name)) d.sends = {};
+    for (const d of this.defs.values()) {
+      if (listed.has(d.name)) continue;
+      d.sends = {};
+      d.meter = false;
+    }
     for (const [name, n] of [...this.nodes]) {
       this.route(n, this.defs.get(name).sends, now);
       this.meter(n, this.defs.get(name).meter);

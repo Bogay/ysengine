@@ -235,6 +235,9 @@ check('an impulse cut at -90 dB', tail.make('master').room.convolver.buffer.leng
   check('then the new ones', eq(b6.levels(), 0, 0));
   b6.define(list(true, 'music'));
   check('a bus made again is metered again', b6.make('tr') !== tr && b6.make('tr').meter.sides.length === 2);
+  b6.define(list(true, 'music').slice(0, 3));
+  check('a bus gone from config is no longer read', b6.levels() === null);
+  b6.define(list(true, 'music'));
   b6.define(list(false, 'music'));
   check('the meter taken off', b6.levels() === null && b6.make('tr').meter === null && b6.make('tr').duck.outs.length === 1);
 }
