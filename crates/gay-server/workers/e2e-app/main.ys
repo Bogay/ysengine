@@ -5,6 +5,8 @@
 
 routes =::
 - [GET,  /kv,     kv-steps]
+- [GET,  /nums,   nums-steps]
+- [GET,  /nums-game, nums-game-steps]
 - [GET,  /sql,    sql-steps]
 - [GET,  /sql-meta, sql-meta]
 - [GET,  /crypto, crypto]
@@ -285,3 +287,27 @@ defn password-check-it(req):
   ask password-check(req.body.password req.body.hash): \(json(_))
 
 defn password-hash-it(req): ask(password-hash("correct horse") \(json(_)))
+
+# The app's own WebAssembly plugins, right and wrong: what a module does wrong
+# is an error here, and the call after it gets a fresh module.
+defn tried(f):
+  try: f() catch(Exception e str('error, ' ex-message(e)))
+
+defn plugin-steps(add add-long third third-short div deep grow count trap echo fail lost):
+  numbers =: vector(add(2 -5) add-long(9007199254740993 1) third(1) third-short(1))
+  data =: echo('é' hash-map('a' vector(1 2.5 nil true)) vector())
+  args =: tried(\(add(1)))
+  wrong-type =: tried(\(add(1 2.5)))
+  zero =: tried(\(div(1 0)))
+  deeper =: tried(\(deep(1)))
+  failed =: tried(\(fail()))
+  lost-it =: tried(\(lost()))
+  grown =: vector(grow(1000) grow(2000))
+  fresh =: vector(tried(trap) tried(trap) count())
+  json: hash-map('numbers' numbers 'data' data 'args' args 'type' wrong-type 'div' zero 'deep' deeper 'fail' failed 'lost' lost-it 'grow' grown 'fresh' fresh)
+
+defn nums-steps(req):
+  plugin-steps: nums-add nums-add-long nums-third nums-third-short nums-div nums-deep nums-grow nums-count nums-trap nums-echo nums-fail nums-lost
+
+defn nums-game-steps(req):
+  plugin-steps: nums-game-add nums-game-add-long nums-game-third nums-game-third-short nums-game-div nums-game-deep nums-game-grow nums-game-count nums-game-trap nums-game-echo nums-game-fail nums-game-lost

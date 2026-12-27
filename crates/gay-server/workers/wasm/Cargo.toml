@@ -17,11 +17,14 @@ path = "src/lib.rs"
 [dependencies]
 serde_json = { version = "1", features = ["float_roundtrip"] }
 gay-server-core = { path = "../../../gay-server-core" }
+# The app's own WebAssembly plugins (plugins.rs).
+gay-guest = { path = "../../../gay-guest" }
+gay-guest-abi = { path = "../../../gay-guest-abi" }
 gay-ys = { path = "../../../gay-ys", default-features = false, features = ["json-order"] }
 # RSA and P-256 (id-token's signature checks) pull in getrandom 0.2, which
 # has no source on plain wasm32: it gets the Worker's, through gs_random.
 getrandom = { version = "0.2", features = ["custom"] }
-# package-check: the upload comes back from worker.js as base64.
+# package-check: the upload comes back from worker.js as base64; a same-as-game plugin.
 base64 = "0.22"
 
 [profile.release]

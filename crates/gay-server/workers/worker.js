@@ -29,12 +29,16 @@
 //
 // Crypto asks never leave the module (random reads crypto.getRandomValues).
 //
+// The app's own plugins (`kind: wasm`) are modules of their own, imported by
+// plugins.js; the module calls them through this file (pluginImports).
+//
 // app.yaml `cron` runs main.ys's scheduled(event) on Cron Triggers: list the
 // same schedules under [triggers] crons in wrangler.toml (gay-server build
 // writes them there when it writes the file).
 
 import wasm from './gay-server.wasm';
 import app from './app.js';
+import plugins from './plugins.js';
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -42,6 +46,69 @@ const MAX_ROWS = 10000;
 const MAX_RESPONSE = 1 << 20;
 // Reply headers the runtime sets itself (crates/gay-server/src/server.rs FRAMING).
 const FRAMING = ['content-length', 'transfer-encoding', 'connection', 'keep-alive', 'upgrade', 'te', 'trailer'];
+
+/**
+ * gay-server.wasm's imports for the app's own plugins (workers/wasm/src/plugins.rs):
+ * app.js `plugins` says each function's types, plugins.js has the modules in
+ * the same order. What a plugin throws (a trap, too deep a recursion) stays
+ * here and becomes an error for the app: past gay-server.wasm it would take
+ * the whole runtime down. `own()` is gay-server.wasm's exports.
+ */
+function pluginImports(own) {
+  const instances = new Map();
+  let next = 0;
+  let error = '';
+  /** `f()`, or `failed` when it throws. */
+  const guard = (failed, f) => {
+    try {
+      return f();
+    } catch (e) {
+      error = String(e?.message ?? e);
+      return failed;
+    }
+  };
+  /** `bytes` in a buffer of gay-server.wasm's: ptr << 32 | len. */
+  const give = (bytes) => {
+    const ptr = own().gs_alloc(bytes.length);
+    new Uint8Array(own().memory.buffer, ptr, bytes.length).set(bytes);
+    return (BigInt(ptr) << 32n) | BigInt(bytes.length);
+  };
+  return {
+    gs_plugin_new: (plugin) => guard(-1, () => {
+      const x = new WebAssembly.Instance(plugins[plugin], {}).exports;
+      // The build has read the names; a module may set itself up in it.
+      x.gay_exports?.();
+      instances.set(next, { x, functions: app.plugins[plugin].functions });
+      return next++;
+    }),
+    gs_plugin_call: (instance, index, slots) => guard(1, () => {
+      const { x, functions } = instances.get(instance);
+      const f = functions[index];
+      const view = new DataView(own().memory.buffer, slots, 8 * Math.max(1, f.in.length));
+      const r = x[f.name](...f.in.map((t, i) => (t === 'i64' ? view.getBigInt64(8 * i, true) : view.getFloat64(8 * i, true))));
+      if (f.out === 'i64') view.setBigInt64(0, r, true);
+      else view.setFloat64(0, r, true);
+      return 0;
+    }),
+    gs_plugin_data: (instance, index, ptr, len) => {
+      const answer = guard(null, () => {
+        const { x } = instances.get(instance);
+        const at = x.gay_alloc(len) >>> 0;
+        if (at + len > x.memory.buffer.byteLength) throw new Error("gay_alloc gave memory it doesn't have");
+        new Uint8Array(x.memory.buffer, at, len).set(new Uint8Array(own().memory.buffer, ptr, len));
+        const packed = BigInt.asUintN(64, x.gay_call(index, at, len));
+        const [from, size] = [Number(packed >> 32n), Number(packed & 0xffffffffn)];
+        if (from + size > x.memory.buffer.byteLength) throw new Error("gave back bytes that aren't an answer");
+        return new Uint8Array(x.memory.buffer, from, size);
+      });
+      return answer ? give(answer) : -1n;
+    },
+    gs_plugin_error: () => give(enc.encode(error)),
+    gs_plugin_drop: (instance) => {
+      instances.delete(instance);
+    },
+  };
+}
 
 class Core {
   constructor() {
@@ -55,6 +122,7 @@ class Core {
     let x;
     const env = {
       gs_random: (ptr, len) => crypto.getRandomValues(new Uint8Array(x.memory.buffer, ptr, len)),
+      ...pluginImports(() => x),
     };
     x = this.x = new WebAssembly.Instance(wasm, { env }).exports;
     this.generation = (this.generation || 0) + 1;

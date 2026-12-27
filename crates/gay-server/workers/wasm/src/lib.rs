@@ -1,10 +1,12 @@
 //! gay-server's core (crates/gay-server-core) as a plain wasm module for a
 //! Cloudflare Worker: no wasm-bindgen, JSON in and out through the module's
-//! memory, and one import (`env.gs_random`, the Worker's
-//! `crypto.getRandomValues`). worker.js is the JavaScript side.
+//! memory, and a few imports: `env.gs_random`, the Worker's
+//! `crypto.getRandomValues`, and the app's own plugins (plugins.rs).
+//! worker.js is the JavaScript side.
 //!
 //!   gs_alloc(len) -> ptr                   a buffer for the caller to fill
-//!   gs_load(app) -> 0 | 1                  {"config": app.yaml text | null, "main": name, "src": text, "content": {path text}}
+//!   gs_load(app) -> 0 | 1                  {"config": app.yaml text | null, "main": name, "src": text, "content": {path text},
+//!                                          "plugins": [{"name" "yaml" "functions" | "wasm" base64}]}
 //!   gs_begin(meta, body) -> 0 | 1          {"method" "target" "headers" [[k v]] "ip" "id" "now" "env" "secrets"}, raw body
 //!   gs_scheduled(event) -> 0 | 1          {"cron" "time" "id" "now" "env" "secrets"}: main.ys's scheduled(event)
 //!   gs_scrub(input) -> 0                   {"secrets" "text"}: text with no secret's value in it, for a log line
@@ -44,6 +46,8 @@
 //! and `limits.upload-mb`; gs_begin answers 413 when it is past the one
 //! that holds for its route and content type. ysc's CPU limit needs a clock, which a Worker
 //! doesn't advance while code runs: Workers' own CPU limit applies instead.
+
+mod plugins;
 
 use serde_json::{json, Map, Value as Json};
 use std::cell::RefCell;
@@ -180,12 +184,14 @@ pub extern "C" fn gs_load(ptr: *mut u8, len: usize) -> u32 {
     let input = take(ptr, len);
     put((|| {
         let v = json_in(&input, "the app")?;
-        let config = match v.get("config").and_then(Json::as_str) {
+        let mut config = match v.get("config").and_then(Json::as_str) {
             Some(t) => config_from_text(t)?,
             None => AppConfig::default(),
         };
         let main_src = v.get("src").and_then(Json::as_str).ok_or("the app has no main.ys")?.to_string();
+        let own = plugins::read(&v, &mut config)?;
         let mut app = App::from_source(config.clone(), main_src);
+        app.plugins = own;
         // The content: folders, which gay-server build put in app.js. The
         // static: folder is Cloudflare's to serve ([assets] in wrangler.toml).
         if let Some(Json::Object(files)) = v.get("content") {

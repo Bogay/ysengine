@@ -56,6 +56,19 @@ fn get(s: &Running, path: &str) -> String {
     agent.get(format!("http://{}{path}", s.addr)).call().unwrap().body_mut().read_to_string().unwrap()
 }
 
+/// workers/e2e-app's module is its text, assembled; `GAY_WRITE=1` writes it.
+#[test]
+fn the_e2e_apps_module_is_its_text() {
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("workers/e2e-app/plugins");
+    let wasm = wat::parse_file(dir.join("nums/nums.wat")).unwrap();
+    for f in ["nums/nums.wasm", "nums-game/nums-game.wasm"] {
+        if std::env::var_os("GAY_WRITE").is_some() {
+            std::fs::write(dir.join(f), &wasm).unwrap();
+        }
+        assert!(std::fs::read(dir.join(f)).unwrap() == wasm, "{f} isn't nums.wat assembled: run this test with GAY_WRITE=1");
+    }
+}
+
 /// A module that stopped halfway isn't used again: its stack is where the
 /// trap left it.
 #[test]
@@ -140,8 +153,28 @@ fn what_doesnt_load_says_why() {
     std::fs::create_dir_all(dir.join("plugins/html")).unwrap();
     std::fs::write(dir.join("plugins/html/plugin.yaml"), "name: html\n").unwrap();
     assert!(read_app(&dir).unwrap_err().contains("built-in plugin html"));
-    let e = gay_server::workers::build(&app("workers", "1", "", MOD), &dir.join("dist"), gay_server::workers::Wasm::File("x".into()), &[]).unwrap_err();
-    assert!(e.contains("Workers"), "{e}");
+}
+
+/// What `build --target workers` writes for a plugin (workers/e2e.mjs runs it).
+#[test]
+fn a_worker_gets_the_modules_as_files() {
+    let dir = app("workers", "1", "", MOD);
+    let (dist, worker) = (dir.join("dist"), dir.join("worker.wasm"));
+    std::fs::write(&worker, "").unwrap();
+    gay_server::workers::build(&dir, &dist, gay_server::workers::Wasm::File(worker), &[]).unwrap();
+    let text = |f: &str| std::fs::read_to_string(dist.join(f)).unwrap();
+    assert!(text("plugins.js").ends_with("import m0 from './plugin-m.wasm';\nexport default [m0];\n"), "{}", text("plugins.js"));
+    assert!(text("app.js").contains(r#"{"in":["i32","i32"],"name":"add","out":"i32"}"#) || text("app.js").contains(r#"{"name":"add","in":["i32","i32"],"out":"i32"}"#));
+    // The module says itself how much memory it may have, whatever it said before.
+    let engine = wasmtime::Engine::default();
+    for (declared, max) in [("1", 1024), ("1 5000", 1024), ("1 7", 7)] {
+        let wat = MOD.replace("(export \"memory\") 1)", &format!("(export \"memory\") {declared})"));
+        std::fs::write(dir.join("plugins/m/m.wasm"), wat::parse_str(wat).unwrap()).unwrap();
+        let (_, module) = gay_server::wasm::for_workers(&read_app(&dir).unwrap().plugins[0]).unwrap();
+        let module = wasmtime::Module::new(&engine, module).unwrap();
+        let Some(wasmtime::ExternType::Memory(m)) = module.get_export("memory") else { panic!("no memory") };
+        assert_eq!((m.minimum(), m.maximum()), (1, Some(max)));
+    }
 }
 
 #[test]

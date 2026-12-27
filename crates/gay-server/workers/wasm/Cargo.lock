@@ -687,6 +687,8 @@ name = "gay-server-worker"
 version = "0.7.0"
 dependencies = [
  "base64 0.22.1",
+ "gay-guest",
+ "gay-guest-abi",
  "gay-server-core",
  "gay-ys",
  "getrandom 0.2.17",
