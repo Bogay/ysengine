@@ -335,6 +335,10 @@ async function jobs(base, where, tick) {
   check(`${where}: a transaction that fails at its end is a failed try`, [o.state, o.error.startsWith("job-done's statements: ")], ['failed', true]);
   check(`${where}: jobs in a sql-batch`, (await getJson(base, '/job-batch'))[1], [true, true, false]);
   check(`${where}: and nothing of a batch that failed`, await seen(4), ['hi', 'after hi', 'batch', 'after batch']);
+  // (Its own message never came, so only cancelling can start its done: function.)
+  await getJson(base, '/job-left/off/waiting/none');
+  await getJson(base, '/job-cancel/off');
+  check(`${where}: a cancelled job's done: function starts at once`, (await until('off', 'cancelled')).state, 'cancelled');
   const one = await add('slow/x?key=k');
   const two = await add('slow/x?key=k');
   check(`${where}: one job for a key`, [one.new, two.new, two.id === one.id], [true, false, true]);

@@ -21,9 +21,14 @@ fn id() -> Result<String, String> {
 }
 
 /// A `job` ask, or a `sql-batch` with jobs in it, as a job for worker.js:
-/// its statements, and under `"ring"` in how many ms each new one is due.
+/// its statements, and under `"ring"` in how many ms there is one to run: each
+/// new one, and a cancelled one's `done:` function.
 pub fn ask(e: &Json, i: usize, config: &AppConfig, now: u64, run: Option<&Taken>) -> Result<(Json, Finish), Json> {
-    let ring = |then: &jobs::Then| if let jobs::Then::Added { in_ms, .. } = then { Some(*in_ms) } else { None };
+    let ring = |then: &jobs::Then| match then {
+        jobs::Then::Added { in_ms, .. } => Some(*in_ms),
+        jobs::Then::Cancelled if config.jobs.iter().any(|(_, c)| c.done.is_some()) => Some(0),
+        _ => None,
+    };
     if let Some(body) = e.get("job") {
         let (st, then) = jobs::parse(body, &config.jobs).and_then(|a| jobs::plan(a, &config.jobs, run, &mut id, now)).map_err(crate::failed)?;
         return Ok((json!({"i": i, "sql": st, "ring": ring(&then).into_iter().collect::<Vec<_>>()}), Finish::Job(then)));

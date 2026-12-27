@@ -335,6 +335,7 @@ defn follow(event): job-done(nil vector(vector('INSERT INTO seen (what) VALUES (
 
 # Fails once.
 defn flaky(event): if((event.try == 1) job-retry('not yet') job-done(event.try))
+defn flaky-over(event): job-done()
 
 # Its second statement fails, so the first must not go in either.
 defn bad(event): job-done(nil vector(vector('INSERT INTO seen (what) VALUES (?)' 'never') vector('INSERT INTO nope VALUES (1)')))

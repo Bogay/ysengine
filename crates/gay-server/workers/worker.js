@@ -29,12 +29,13 @@
 //
 // Crypto asks never leave the module (random reads crypto.getRandomValues).
 //
-// The app's own plugins (`kind: wasm`) are modules of their own, imported by
-// plugins.js; the module calls them through this file (pluginImports).
 // - jobs (app.yaml `jobs`): kept in D1, in the table gay-server has. A message
 //   in the queue bound as JOBS only says that there is one to run: `queue`
 //   takes it from the table, and a Cron Trigger each minute (`tend`) finds
 //   the ones whose message was lost or whose run went away
+//
+// The app's own plugins (`kind: wasm`) are modules of their own, imported by
+// plugins.js; the module calls them through this file (pluginImports).
 //
 // app.yaml `cron` runs main.ys's scheduled(event) on Cron Triggers: list the
 // same schedules under [triggers] crons in wrangler.toml (gay-server build

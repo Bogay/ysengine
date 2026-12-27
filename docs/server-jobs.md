@@ -193,7 +193,7 @@ These things differ from `gay-server run`:
 | | gay-server | Worker |
 |---|---|---|
 | `deadline-ms` | up to 24 hours | up to 14 minutes (840000); `build` refuses more |
-| computing | `limits.cpu-ms` for each call into YS | 30 seconds of CPU time for a whole run, or up to 5 minutes on the Paid plan (`[limits] cpu_ms` in `wrangler.toml`) |
+| computing | `limits.cpu-ms` for each call into YS | 30 seconds of CPU time for a whole run, or up to 5 minutes on the Paid plan (`[limits] cpu_ms` in `wrangler.toml`). A run says that it is alive only while it waits for an ask, so one that computes for more than about 40 seconds without an ask counts as gone and is tried again |
 | `jobs-at-once` | 0: as many as there are isolates | the queue's `max_concurrency`, up to 250; 0: Cloudflare decides |
 | starting | at once | when the queue delivers, after a moment; a job whose message was lost, or that is due more than a day later, within a minute of its time |
 | a run that went away | starts again about a minute later | within two minutes |
