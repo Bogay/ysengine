@@ -190,7 +190,7 @@ export class GameAudio {
 
   /** Record what `bus` plays as a WAV file (an fs write of its sound, web/fs.js
    *  `laterAnswer`), from now, up to `secs` seconds. Once it records, `ended` is a
-   *  promise of `{wav, secs}`, or null when the game restarted. */
+   *  promise of `{wav, secs}`. Null, here or there, when the game restarted. */
   async record(id, bus, secs) {
     if (this.recordings.has(id)) throw new Error(`${JSON.stringify(id)} is still recording`);
     const own = { stop: null, dropped: false, stopped: false };
@@ -202,6 +202,7 @@ export class GameAudio {
       const { stop, ended } = await this.busGraph.record(bus, secs);
       own.stop = stop;
       if (own.stopped || own.dropped) stop();
+      if (own.dropped) return null;
       return { ended: ended.then((samples) => {
         if (own.dropped) return null;
         this.recordings.delete(id);
@@ -212,7 +213,8 @@ export class GameAudio {
         return { wav, secs: samples.length / 2 / ctx.sampleRate };
       }) };
     } catch (e) {
-      if (!own.dropped) this.recordings.delete(id);
+      if (own.dropped) return null;
+      this.recordings.delete(id);
       throw e;
     }
   }

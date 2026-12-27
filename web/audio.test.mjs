@@ -278,5 +278,31 @@ await settle();
 check('closed for good', a.nodes.size === 0);
 
 
+// A recording and a restart: whenever it comes, the new start hears nothing of it.
+{
+  const a = new GameAudio({ url: (p) => p, log: () => {} });
+  a.unlock?.();
+  fakeCtx.state = 'running';
+  let made, stops = 0;
+  a.busGraph.record = () => new Promise((ok, no) => { made = { ok, no }; });
+  const tape = () => ({ stop: () => { stops++; }, ended: Promise.resolve(new Int16Array(4)) });
+  const ask = async (then) => {
+    made = null;
+    const r = a.record('b', 'master', 1);
+    while (!made) await new Promise((ok) => setTimeout(ok));
+    then();
+    return r;
+  };
+  const kept = await ask(() => made.ok(tape()));
+  check('a recording gives its file', (await kept.ended).wav.length === 44 + 8 && !a.stopRecording('b'));
+  check('a restart while it starts ends it', (await ask(() => { a.stopVoices(); made.ok(tape()); })) === null && stops === 1);
+  check('nor is its error told', (await ask(() => { a.stopVoices(); made.no(new Error('x')); })) === null);
+  let end;
+  const cut = await ask(() => made.ok({ ...tape(), ended: new Promise((ok) => { end = ok; }) }));
+  a.stopVoices();
+  end(new Int16Array(4));
+  check('nor its file', (await cut.ended) === null && stops === 2);
+}
+
 console.log(`audio: ${cases - failed}/${cases} passed`);
 if (failed) process.exit(1);

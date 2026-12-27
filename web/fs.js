@@ -235,9 +235,10 @@ export async function laterAnswer(game, m, folder, req) {
   }
   if (req.op !== 'write-sound') return fileDialog(m, folder, req);
   try {
-    const { ended } = await game.audio.record(req.id, req.bus, req.secs);
+    const started = await game.audio.record(req.id, req.bus, req.secs);
+    if (!started) return null; // the game restarted meanwhile: it asked for nothing
     game.fsEvents[req.id] = { recording: true };
-    const got = await ended;
+    const got = await started.ended;
     if (!got) return null;
     await (req.user ? folder.user : folder).write(req.parts, got.wav);
     return { ok: true, secs: got.secs };

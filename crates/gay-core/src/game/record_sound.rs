@@ -153,6 +153,13 @@ mod tests {
         let mut input = json!({});
         g.answer_fs(&mut input);
         assert!(input["fs"]["b"]["error"].as_str().unwrap().contains("no sound"), "{input}");
+        // A replay's inputs have the answers; a stop had none, and gets none.
+        g.files.access = crate::files::Access::Read;
+        g.recorded = true;
+        g.fs_requests = vec![json!({"fs": "stop-sound", "id": "b"})];
+        let mut input = json!({});
+        g.answer_fs(&mut input);
+        assert_eq!(input, json!({}));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

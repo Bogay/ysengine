@@ -375,6 +375,10 @@ check('no files.json', await shippedFiles({ gameUrl: new URL("http://x/other/") 
     check('a stop has no answer of its own', await later(stop), null);
     on = false;
     check('nothing to stop', await later(stop).catch((e) => e.message), 'stop-sound: nothing records as "b"');
+    game.fsEvents = {};
+    game.audio.record = ((record) => async (...a) => (fails === 'restarted' ? null : record(...a)))(game.audio.record);
+    fails = 'restarted';
+    check('a restart while it starts: no answer', [await later(sound), game.fsEvents], [null, {}]);
     fails = 'no sound';
     check('no sound', await later(sound).catch((e) => e.message), 'write user://b.wav: no sound');
     check('a header for the samples', m.wavHeader(48000, 2, 10).length, 44);
