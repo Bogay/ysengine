@@ -12,6 +12,8 @@
 //! - `6` keyword: as a string (comes back to YS as a keyword)
 //! - `7` vector: u32 count + items
 //! - `8` map: u32 count + key, value pairs (in the map's order)
+//! - `9` bytes: u32 length + them. YS has no such value: it is a stored file, in
+//!   or out, of gay-server's `plugin-file` (docs/server.md, "WebAssembly plugins")
 //!
 //! A function's answer (what `gay_call` gives back) is one more byte in
 //! front: `0` and the value, or `1` and an error message as a string
@@ -40,6 +42,8 @@ pub enum Val {
     Kw(String),
     Vec(Vec<Val>),
     Map(Vec<(Val, Val)>),
+    /// A file's (gay-server's `plugin-file` only).
+    Bytes(Vec<u8>),
 }
 
 impl Val {
@@ -101,6 +105,11 @@ pub fn encode(v: &Val, out: &mut Vec<u8>) {
                 encode(x, out);
             }
         }
+        Val::Bytes(b) => {
+            out.push(9);
+            out.extend_from_slice(&(b.len() as u32).to_le_bytes());
+            out.extend_from_slice(b);
+        }
     }
 }
 
@@ -129,6 +138,11 @@ fn decode_at(b: &[u8], depth: usize) -> Option<(Val, &[u8])> {
             let (s, rest) = b.split_at_checked(n)?;
             let s = String::from(core::str::from_utf8(s).ok()?);
             (if tag == 5 { Val::Str(s) } else { Val::Kw(s) }, rest)
+        }
+        9 => {
+            let (n, b) = u32_at(b)?;
+            let (x, rest) = b.split_at_checked(n)?;
+            (Val::Bytes(x.to_vec()), rest)
         }
         7 | 8 if depth >= MAX_DEPTH => return None,
         7 => {
@@ -268,11 +282,16 @@ pub mod __rt {
         // SAFETY: the engine wrote `len` bytes where `alloc(len)` said.
         let bytes = unsafe { Vec::from_raw_parts(ptr as usize as *mut u8, len.max(0) as usize, len.max(0) as usize) };
         let Some(f) = f else { return give(Err("no such function")) };
-        match decode_all(&bytes) {
-            Some(Val::Vec(args)) => match f(&args) {
-                Ok(v) => give(Ok(&v)),
-                Err(e) => give(Err(&e)),
-            },
+        // Each copy of the arguments goes as soon as the next one is made: a
+        // file in them may be a quarter of the module's memory.
+        let args = decode_all(&bytes);
+        drop(bytes);
+        match args {
+            Some(Val::Vec(args)) => {
+                let answer = f(&args);
+                drop(args);
+                give(answer.as_ref().map_err(String::as_str))
+            }
             _ => give(Err("arguments that aren't a list")),
         }
     }
@@ -311,6 +330,7 @@ mod tests {
             Val::Float(f64::NAN),
             s("héllo"),
             Val::Kw("k".into()),
+            Val::Bytes(vec![0, 255]),
             Val::Map(vec![(s("b"), Val::Int(1)), (Val::Kw("a".into()), Val::Vec(vec![]))]),
         ]);
         let mut b = Vec::new();
@@ -322,14 +342,16 @@ mod tests {
         assert_eq!(b, again);
         assert_eq!(back.get("x"), None);
         let Val::Vec(xs) = back else { panic!() };
-        assert_eq!(xs[8].get("a"), Some(&Val::Vec(vec![])));
-        assert_eq!(xs[8].get("b").and_then(Val::as_i64), Some(1));
+        assert_eq!(xs[9].get("a"), Some(&Val::Vec(vec![])));
+        assert_eq!(xs[9].get("b").and_then(Val::as_i64), Some(1));
     }
 
     #[test]
     fn bad_bytes_dont_decode() {
         assert_eq!(decode_all(&[]), None);
         assert_eq!(decode_all(&[9]), None);
+        assert_eq!(decode_all(&[9, 2, 0, 0, 0, 1]), None, "fewer bytes than it says");
+        assert_eq!(decode_all(&[10]), None);
         assert_eq!(decode_all(&[0, 0]), None, "something after the value");
         assert_eq!(decode_all(&[3, 1, 2]), None, "short int");
         assert_eq!(decode_all(&[5, 255, 255, 255, 255, b'a']), None, "string longer than the bytes");

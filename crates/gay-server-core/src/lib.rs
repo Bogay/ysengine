@@ -51,6 +51,7 @@ pub mod oidc;
 pub mod packages;
 pub mod gaypkg;
 pub mod password;
+pub mod plugin_file;
 pub mod plugins;
 pub mod presign;
 pub mod request;

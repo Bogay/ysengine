@@ -9,6 +9,7 @@
 //! - `{"hash" ..}`, `{"hmac" ..}`, `{"same" ..}`, `{"jwt" ..}`,
 //!   `{"sign-jwt" ..}`, `{"id-token" ..}`: [`crate::crypto`]; `{"random" ..}`: the host's randomness
 //! - `{"blob" ..}`: files ([`crate::blobs`]), kept by the host
+//! - `{"plugin-file" ..}`: a WebAssembly plugin's function given such files ([`crate::plugin_file`])
 //! - `{"upload-url" ..}`: a signed URL to put a file in a bucket ([`crate::presign`])
 //! - `{"channel" ..}`: pub/sub channels ([`crate::channels`]), kept by the host
 //! - `{"password-hash" ..}`, `{"password-check" ..}`: [`crate::password`],
@@ -16,11 +17,11 @@
 
 use crate::config::AppConfig;
 use crate::secrets::Secrets;
-use crate::{blobs, channels, crypto, http};
+use crate::{blobs, channels, crypto, http, plugin_file};
 use serde_json::{json, Value};
 
 /// Every kind of ask, for the error on an unknown one.
-pub const KINDS: &[&str] = &["fetch", "sleep", "sql", "sql-batch", "kv", "hash", "hmac", "same", "random", "jwt", "sign-jwt", "id-token", "channel", "password-hash", "password-check", "blob", "did-signed", "upload-url", "job"];
+pub const KINDS: &[&str] = &["fetch", "sleep", "sql", "sql-batch", "kv", "hash", "hmac", "same", "random", "jwt", "sign-jwt", "id-token", "channel", "password-hash", "password-check", "blob", "did-signed", "upload-url", "job", "plugin-file"];
 
 pub fn failed(msg: impl std::fmt::Display) -> Value {
     json!({"ok": false, "status": 0, "error": msg.to_string()})
@@ -59,6 +60,9 @@ pub enum Sorted {
     Password(Value),
     /// A blob ask, checked; the host keeps the files.
     Blob(blobs::Ask),
+    /// A plugin's function to call with files, checked but for the app
+    /// having it ([`plugin_file::find`]).
+    File(plugin_file::Ask),
 }
 
 /// The stored files a `"multipart"` sends, `{"blob" key "name" n "type" t}`
@@ -178,6 +182,10 @@ pub fn sort(effect: &Value, config: &AppConfig, secrets: &Secrets, left_ms: f64,
         "password-hash" | "password-check" => Sorted::Password(effect.clone()),
         "blob" => match blobs::parse(&m["blob"]) {
             Ok(a) => Sorted::Blob(a),
+            Err(e) => Sorted::Done(failed(e)),
+        },
+        "plugin-file" => match plugin_file::parse(&m["plugin-file"]) {
+            Ok(a) => Sorted::File(a),
             Err(e) => Sorted::Done(failed(e)),
         },
         "channel" => match channels::parse(&m["channel"]) {

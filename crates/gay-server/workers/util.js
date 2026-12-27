@@ -1,0 +1,17 @@
+// What worker.js and the files beside it share: an ask's answers when it
+// can't be done, and bytes as text.
+
+export const failed = (error) => ({ ok: false, error: String(error && error.message ? error.message : error) });
+export const missing = (key) => ({ ok: false, missing: true, error: `no blob ${JSON.stringify(key)}` });
+
+export function base64(bytes) {
+  let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+}
+
+export function fromBase64(text) {
+  return Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+}
+
+export const toHex = (b) => [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join('');

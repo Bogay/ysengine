@@ -8,6 +8,8 @@ publish = false
 
 [dependencies]
 gay-ys = { path = "../gay-ys", default-features = false }
+gay-guest = { path = "../gay-guest" }
+gay-guest-abi = { path = "../gay-guest-abi" }
 gay-ys-host = { path = "../gay-ys-host" }
 gay-formats = { path = "../gay-formats", features = ["archive"] }
 # app.yaml actors.<kind>.messages: each message type's schema (#537).

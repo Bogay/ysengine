@@ -138,7 +138,8 @@ enum Way {
 
 struct Limits {
     memory: StoreLimits,
-    /// While the module starts: when it has to be done. Then ysc's limits hold.
+    /// When the module has to be done: while it starts, and in [`call_once`].
+    /// None: ysc's limits hold.
     start_by: Option<Instant>,
 }
 
@@ -236,6 +237,31 @@ impl Runtime for Compiled {
         let (st, ways) = self.open(functions)?;
         Ok(Rc::new(WasmGuest { st: RefCell::new(st), ways, plugin: self.plugin.clone(), host: self.host }))
     }
+}
+
+/// Call `p`'s function number `function` with `args` in an instance of its
+/// own, which ends with the call and stops at `deadline`. None: a function
+/// of numbers.
+pub fn call_once(p: &Plugin, function: usize, args: Vec<Val>, deadline: Instant) -> Result<Option<Val>, String> {
+    let c = compiled(p)?;
+    let (mut st, ways) = c.open(&[&p.spec.functions[function].export])?;
+    let (Some(Way::Bytes(index)), Some(alloc), Some(call)) = (ways.first(), st.alloc.clone(), st.call.clone()) else { return Ok(None) };
+    let e = |x: wasmtime::Error| match x.downcast_ref::<wasmtime::Trap>() {
+        Some(wasmtime::Trap::Interrupt) => "stopped at the deadline".to_string(),
+        Some(t) => t.to_string(),
+        None => format!("{x:#}"),
+    };
+    let mut buf = Vec::new();
+    encode(&Val::Vec(args), &mut buf);
+    let len = i32::try_from(buf.len()).map_err(|_| "arguments too big")?;
+    st.store.data_mut().start_by = Some(deadline);
+    let _running = Running::start(c.host);
+    st.store.set_epoch_deadline(1);
+    let ptr = alloc.call(&mut st.store, len).map_err(e)?;
+    st.mem.write(&mut st.store, ptr as u32 as usize, &buf).map_err(|_| "gay_alloc gave memory it doesn't have")?;
+    drop(buf);
+    let packed = call.call(&mut st.store, (*index, ptr, len)).map_err(e)?;
+    read(&st, packed).and_then(decode_answer).ok_or("gave back bytes that aren't an answer")?.map(Some)
 }
 
 /// What `build --target workers` needs of `p`: its functions as worker.js
@@ -383,7 +409,7 @@ impl WasmGuest {
         }
         let packed = self.done(f.call(&mut st.store, (index, ptr, len)))?;
         match read(st, packed).and_then(decode_answer) {
-            Some(Ok(v)) => Ok(gay_guest::from_val(v)),
+            Some(Ok(v)) => gay_guest::from_val(v),
             Some(Err(msg)) => self.fail(msg),
             None => self.fail("gave back bytes that aren't an answer"),
         }

@@ -1037,6 +1037,10 @@ cargo build --release --target wasm32-unknown-unknown
 cp target/wasm32-unknown-unknown/release/terra.wasm ../plugins/terra/
 ```
 
+A file's bytes are `Val::Bytes`, which only gay-server's `plugin-file` gives a function and takes from it
+([Working on stored files](server.md#working-on-stored-files)). YS has no such value, so a function that
+gives one to a game, or to a call in `main.ys`, is an error.
+
 In another language, export `memory` and the functions of numbers by name. For
 functions of data, export `gay_alloc(len: i32) -> i32` (room for the
 arguments, which the module owns from then on), `gay_exports() -> i64` (where

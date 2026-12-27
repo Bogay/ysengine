@@ -51,6 +51,17 @@ async function checks(base, where) {
     check(`${where}: plugin ${name}: 64 MB at most`, r.grow, [1, -1]);
     check(`${where}: plugin ${name}: a fresh module after a trap`, [failed(r.fresh[0]), failed(r.fresh[1]), r.fresh[2]], [true, true, 1]);
   }
+  const { answers, kept } = (await getJson(base, '/plugin-file'))[1];
+  const hello = { size: 6, sha256: createHash('sha256').update('héllo').digest('hex') };
+  check(`${where}: plugin-file: a file kept, and other answers`, answers.slice(0, 3),
+    [{ ok: true, key: 'plug/b.bin', ...hello }, { ok: true, value: 6 }, { ok: true, value: 6 }]);
+  check(`${where}: plugin-file: only the good call kept one`, [{ ...kept[0], updated: 0 }, kept[1].missing], [{ ok: true, size: hello.size, type: 'image/png', sha256: hello.sha256, updated: 0 }, true]);
+  check(`${where}: plugin-file: what goes wrong`, answers.slice(3).map((a) => [a.ok, a.error]), [
+    'plugin nums: gave a file, and plugin-file has no key to keep it under', 'no blob "plug/none"', 'plugin nums: no such thing',
+    "plugin nums: gave back bytes that aren't an answer", "plugin nums: a plugin function gave a file's bytes: gay-server's plugin-file keeps those",
+    'plugin-file: nums-add takes only numbers, not a file', "plugin-file: nums-game-size is a same-as-game plugin's, and those take no files",
+    'plugin-file: no WebAssembly plugin of this app has a function nums-nope',
+  ].map((e) => [false, e]));
   check(`${where}: sql batches, one rolled back`, await getJson(base, '/sql'), [200, { added: [1, 1], bad: false, bodies: ['one', 'two'] }]);
   check(`${where}: changes and last-id; one statement per sql`, await getJson(base, '/sql-meta'), [200, {
     insert: [1, true], read: [0, null], update: [1, null], two: false,
