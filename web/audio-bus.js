@@ -224,13 +224,25 @@ export class Buses {
     return Object.fromEntries(this.heard);
   }
 
+  /** Load the recorder into `ctx`, once. One that failed is asked for again next
+   *  time, by another address: the browser keeps a worklet's failure by its URL. */
+  loadTap(ctx) {
+    const url = new URL('./audio-tap.js', import.meta.url);
+    if (ctx.gayTapFailed) url.search = `retry=${ctx.gayTapFailed}`;
+    return ctx.gayTap ??= ctx.audioWorklet.addModule(url).catch((e) => {
+      ctx.gayTap = null;
+      ctx.gayTapFailed = (ctx.gayTapFailed ?? 0) + 1;
+      throw e;
+    });
+  }
+
   /** Record what bus `name` plays, from now, up to `secs` seconds: `ended` is
    *  a promise of its samples as 16-bit left and right, in turn. It ends
    *  early at `stop()`, and when the bus is made again elsewhere. */
   async record(name, secs) {
     const ctx = this.context();
     if (!ctx.audioWorklet) throw new Error('this page can\'t record sound (no AudioWorklet: it needs https)');
-    await (ctx.gayTap ??= ctx.audioWorklet.addModule(new URL('./audio-tap.js', import.meta.url)));
+    await this.loadTap(ctx);
     const n = this.make(name);
     const tap = new AudioWorkletNode(ctx, 'gay-tap', {
       outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit',

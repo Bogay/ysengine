@@ -16,6 +16,7 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const web = fileURLToPath(new URL('.', import.meta.url));
 
+let tapAsked = 0;
 const server = createServer(async (req, res) => {
   const path = new URL(req.url, 'http://x').pathname;
   if (path === '/') {
@@ -23,6 +24,8 @@ const server = createServer(async (req, res) => {
     res.end('<!doctype html><script type="module">import { Buses } from "./audio-bus.js"; window.Buses = Buses;</script>');
     return;
   }
+  // The recorder's first load fails, as on a bad connection.
+  if (path === '/audio-tap.js' && !tapAsked++) { res.writeHead(503).end(); return; }
   try {
     const body = await readFile(`${web}${path.slice(1)}`);
     res.writeHead(200, { 'content-type': 'text/javascript' });
@@ -174,11 +177,13 @@ try {
     cs7.offset.value = 0.5;
     cs7.connect(b7.input('tr'));
     cs7.start(0.1);
+    const noTap = await b7.record('tr', 0.5).then(() => null, (e) => e.message);
     const one = await b7.record('tr', 0.5), two = await b7.record('master', 10);
     c7.suspend(0.6).then(async () => { two.stop(); await new Promise((ok) => setTimeout(ok, 50)); c7.resume(); });
     await c7.startRendering();
     const [t1, t2] = [await one.ended, await two.ended];
     return {
+      noTap,
       taped: [t1.length, t1[2 * 4000], t1[2 * 4800], t1[2 * 4800 + 1], t1.at(-1), t2.length, t2[2 * 4800]],
       meter: read,
       sentDry: h[0.1 * rate + 10], sent: h[0.35 * rate + 10],
@@ -213,6 +218,7 @@ try {
   check('a meter reads the bus after its volume', Math.abs(r.meter[1].peak - 0.5) < 5e-3 && Math.abs(r.meter[1].rms - 0.5 * Math.SQRT1_2) < 5e-3);
   check('and is silent once it is', r.meter[3].peak === 0 && r.meter[3].rms === 0);
   const quarter = Math.round(0.25 * 32767);
+  check('a recorder that fails to load says so, and loads the next time', /audio-tap/.test(r.noTap));
   check('a recording is as long as asked, to the sample', JSON.stringify(r.taped.slice(0, 5)) === JSON.stringify([48000, 0, quarter, quarter, quarter]));
   check('and ends when it is stopped', r.taped[5] >= 2 * 0.6 * 48000 && r.taped[5] < 2 * 0.65 * 48000 && r.taped[6] === quarter);
   console.log(failed ? `${failed} failed` : 'audio buses in Chromium: all passed');
