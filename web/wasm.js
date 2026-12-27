@@ -18,6 +18,19 @@ let loaded = null;
 const TRIES = 3;
 const AGAIN_MS = 1000;
 
+/** The smallest module with a SIMD instruction in it. scripts/build-web.sh builds the engine
+ *  with them, and a browser without them can only say that its code is not valid. */
+const SIMD = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]);
+
+/** The browser is older than the engine's module: `message` is for the player. */
+export class OldBrowser extends Error {
+  constructor() {
+    super('This browser is too old for GAY Engine games. They need Safari or iOS 16.4, '
+      + 'Chrome or Edge 91, Firefox 89, or anything newer.');
+    this.name = 'OldBrowser';
+  }
+}
+
 /** A response's bytes, telling `onProgress(got, total)` as they come. `total` is 0 when nobody says
  *  it: Content-Length counts what is sent, so a packed answer has its own (crates/gay/src/remote/web.rs). */
 async function read(res, onProgress) {
@@ -59,6 +72,8 @@ export function loadEngine(wasmUrl = WASM_URL, onProgress) {
   if (onProgress) listeners.add(onProgress);
   if (!modules.has(wasmUrl)) {
     const loading = (async () => {
+      // Before the download: it would be megabytes for nothing.
+      if (!WebAssembly.validate(SIMD)) throw new OldBrowser();
       const m = await import(new URL('gay_engine_web.js', PKG).href);
       const bytes = await download(wasmUrl, (got, total) => { for (const f of listeners) f(got, total); });
       listeners.clear();

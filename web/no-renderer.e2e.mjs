@@ -4,6 +4,8 @@
 //   - with WebGL and WebGPU turned off (--disable-3d-apis), the player page,
 //     the studio and the sketch each show the "can't draw" message in place of
 //     the canvas, with the browser's reason under it, and start no game;
+//   - in a browser without WebAssembly SIMD, which the engine's module needs, they say it is
+//     too old, before they download the module;
 //   - with them on, the player page draws pong on wgpu and answers a pick
 //     through the renderer (crates/gay-render/src/draw/), with no Canvas 2D left to fall to.
 // Needs web/engine/pkg (scripts/build-web.sh).
@@ -54,6 +56,19 @@ try {
 
   const on = await chromium.launch();
   try {
+    for (const page of ['play.html#pong', 'edit.html#maze', 'sketch.html']) {
+      const p = await on.newPage();
+      let asked = 0;
+      p.on('request', (r) => { if (r.url().endsWith('gay_engine_web_bg.wasm')) asked++; });
+      // An old browser finds a module with SIMD in it not valid.
+      await p.addInitScript(() => { WebAssembly.validate = () => false; });
+      await p.goto(base + page);
+      const box = await p.waitForSelector('.no-renderer', { timeout: 60000 }).catch(() => null);
+      const text = box ? await box.innerText() : '';
+      check(`${page}: says the browser is too old`, /too old/.test(text) && /iOS 16\.4/.test(text), JSON.stringify(text));
+      check(`${page}: doesn't download the engine for it`, asked === 0, `${asked} requests`);
+      await p.close();
+    }
     const p = await on.newPage();
     await p.goto(`${base}play.html#pong`);
     await p.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });

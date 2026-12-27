@@ -139,6 +139,12 @@ on). The line under the message is the browser's own reason. Every current Chrom
 Firefox and Safari has WebGL2. The browser console says which renderer is in use (`drawing with ...`);
 `?renderer=webgpu` or `?renderer=webgl` in the URL picks one.
 
+**"This browser is too old for GAY Engine games"**
+
+The engine's module uses WebAssembly SIMD, which came with Safari and iOS 16.4, Chrome and
+Edge 91 and Firefox 89. Update the browser, or the system on an iPhone or iPad; an iPhone 7 and
+older can't be updated that far.
+
 **"The engine's module (web/engine/pkg) is not built"**
 
 Run `scripts/build-web.sh`: every page needs the engine's module to draw.
