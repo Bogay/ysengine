@@ -121,7 +121,7 @@ pub fn payload(dir: &Path) -> Result<Vec<u8>, String> {
 /// Build `out`: this binary (without any app it already holds) and the app
 /// in `dir`.
 pub fn build(dir: &Path, out: &Path) -> Result<(), String> {
-    let app = crate::isolate::App::read(dir)?;
+    let app = crate::wasm::read_app(dir)?;
     // Fail here, not when the binary starts: the app must load.
     crate::isolate::Isolate::load(&app)?;
     let exe = std::env::current_exe().map_err(|e| format!("finding this binary: {e}"))?;

@@ -67,6 +67,9 @@ pub struct AppConfig {
     pub cron: Vec<Cron>,
     /// Built-in plugins to load before main.ys (src packages.rs).
     pub requires: Vec<String>,
+    /// The app's own WebAssembly plugins that run on wasmi, as games run
+    /// them, for answers equal to a game's (src plugins.rs).
+    pub same_as_game: Vec<String>,
     /// Folders of text the app reads as data (src files.rs), relative to the app.
     pub content: Vec<String>,
     /// The folder of files served as they are, relative to the app.
@@ -473,6 +476,7 @@ impl Default for AppConfig {
             metrics: None,
             cron: Vec::new(),
             requires: Vec::new(),
+            same_as_game: Vec::new(),
             content: Vec::new(),
             static_dir: None,
             static_cache: None,
@@ -509,6 +513,7 @@ struct SettingsFile {
     metrics: Option<Metrics>,
     cron: Option<Names>,
     requires: Option<Names>,
+    same_as_game: Option<Names>,
     content: Option<Names>,
     #[serde(rename = "static")]
     static_dir: Option<String>,
@@ -793,6 +798,7 @@ pub fn check_config(v: &Value) -> Result<AppConfig, String> {
         return Err(format!("app.yaml: {both} is in env and in secrets; a secret's value is never the app's to read, so keep it in secrets alone"));
     }
     c.requires = names(s.requires, "requires")?;
+    c.same_as_game = names(s.same_as_game, "same-as-game")?;
     c.content = names(s.content, "content")?.iter().map(|f| folder(f, "content")).collect::<Result<_, _>>()?;
     c.static_dir = s.static_dir.map(|f| folder(&f, "static")).transpose()?;
     if let Some(t) = s.static_cache {

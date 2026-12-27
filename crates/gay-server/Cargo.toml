@@ -40,6 +40,12 @@ time = { version = "0.3", optional = true }
 rusqlite = { version = "0.43", features = ["bundled"] }
 # The random ask (crypto there is in gay-server-core).
 getrandom = "0.3"
+# The app's own WebAssembly plugins (src/wasm.rs), compiled. Only here: games
+# run theirs on wasmi, so every machine answers the same.
+wasmtime = { version = "52", default-features = false, features = ["cranelift", "runtime", "std", "parallel-compilation"] }
+gay-guest = { path = "../gay-guest" }
+gay-guest-abi = { path = "../gay-guest-abi" }
+gay-wasm = { path = "../gay-wasm" }
 # Naming the folder a one-file build unpacks into.
 sha2 = "0.10"
 
@@ -57,6 +63,8 @@ libc = "0.2"
 # tests/server.rs talks to the server over HTTP.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 base64 = "0.22"
+# tests/wasm.rs writes its modules as text.
+wat = "1"
 # tests/actors.rs talks to actors over WebSockets.
 tungstenite = { version = "0.28", default-features = false, features = ["handshake"] }
 # tests/webtransport.rs opens sessions.

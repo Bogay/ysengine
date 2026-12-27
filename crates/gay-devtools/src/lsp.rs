@@ -330,7 +330,8 @@ impl Server {
                 }
                 req = gay_core::files::with_lint_config(&req, root);
             }
-            return gay_server_core::code::answer(&req, &config, main.as_deref());
+            let own = place.root.as_ref().map(|r| gay_server_core::plugins::manifests(r, &config.requires)).unwrap_or_default();
+            return gay_server_core::code::answer(&req, &config, main.as_deref(), &own);
         }
         let mut disk = Vec::new();
         let mut files = serde_json::Map::new();

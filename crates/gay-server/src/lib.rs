@@ -10,6 +10,7 @@
 //!   SQLite, files).
 //! - [`channels`]: pub/sub channels between requests.
 //! - [`jobs`]: background jobs, kept in the app's database.
+//! - [`wasm`]: the app's own WebAssembly plugins, on wasmtime.
 //! - [`testrun`]: `gay-server test`, requests with scripted answers.
 //! - [`workers`]: `gay-server build --target workers`.
 //! - [`export`]: `gay-server export`, the app as a static site.
@@ -33,6 +34,7 @@ pub mod sources;
 pub mod storage;
 pub mod testrun;
 pub mod tls;
+pub mod wasm;
 pub mod workers;
 #[cfg(feature = "webtransport")]
 pub mod wt;

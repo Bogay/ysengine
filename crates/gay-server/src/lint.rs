@@ -89,7 +89,7 @@ pub fn check(dir: &Path, o: &Options) -> Result<Vec<Value>, String> {
     if let Ok(text) = std::fs::read_to_string(dir.join(gay_ys_host::code::LINT_FILE)) {
         req["config"] = gay_server_core::load::lint_config(&text);
     }
-    let a = code::answer(&req, &config, Some(&src))?;
+    let a = code::answer(&req, &config, Some(&src), &gay_server_core::plugins::manifests(dir, &config.requires))?;
     let mut problems = a["problems"].as_array().cloned().unwrap_or_default();
     // app.yaml's own rule: a secret among the settings.
     let levels = gay_ys_host::rules::Config::from_json(req.get("config"), req.get("overrides"));

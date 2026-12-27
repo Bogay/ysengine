@@ -42,8 +42,10 @@ pub fn prelude() -> &'static str {
 /// app.yaml `main` does; the analysis reads a folder as a game's, so it sees
 /// the program as main.ys and the packages as plugins/<name>/<file>, and
 /// the answer names them back as the app does.
-pub fn answer(req: &Value, config: &AppConfig, main: Option<&str>) -> Result<Value, String> {
-    answer_with(req, config.main.as_str(), main, &[], &config.requires, "app.yaml", prelude())
+/// `own`: the plugin.yaml of the app's own plugins ([`crate::plugins::manifests`]).
+pub fn answer(req: &Value, config: &AppConfig, main: Option<&str>, own: &[(String, String)]) -> Result<Value, String> {
+    let requires: Vec<String> = config.requires.iter().filter(|n| !own.iter().any(|(o, _)| o == *n)).cloned().collect();
+    answer_with(req, config.main.as_str(), main, &[], &crate::plugin_manifest::wasm_stubs(own), &requires, "app.yaml", prelude())
 }
 
 /// What `gay script` has loaded when a script runs: the server's
@@ -68,11 +70,12 @@ pub fn script_prelude() -> &'static str {
 /// ([`crate::script::required_files`]).
 pub fn script_answer(req: &Value, name: &str, text: Option<&str>, files: &[(String, String)]) -> Result<Value, String> {
     let requires: Vec<String> = files.iter().map(|f| f.1.as_str()).chain(text).flat_map(crate::script::requires).collect();
-    answer_with(req, name, text, files, &requires, name, script_prelude())
+    answer_with(req, name, text, files, &[], &requires, name, script_prelude())
 }
 
+/// `stubs`: files as [`crate::plugin_manifest::wasm_stubs`] gives them.
 /// `place` names where `requires` came from, for an error: app.yaml, or the script.
-fn answer_with(req: &Value, own: &str, main: Option<&str>, beside: &[(String, String)], requires: &[String], place: &str, prelude: &str) -> Result<Value, String> {
+fn answer_with(req: &Value, own: &str, main: Option<&str>, beside: &[(String, String)], stubs: &[(String, String)], requires: &[String], place: &str, prelude: &str) -> Result<Value, String> {
     let rename = |name: &str, from: &str, to: &str| if name == from { to.to_string() } else { name.to_string() };
     let mut req = req.clone();
     if own != "main.ys" {
@@ -115,6 +118,7 @@ fn answer_with(req: &Value, own: &str, main: Option<&str>, beside: &[(String, St
         let name = packages::PACKAGES.iter().find(|p| p.files.iter().any(|f| f.0 == file)).map_or("package", |p| p.name);
         disk.push((format!("plugins/{name}/{file}"), packages::as_ys(text)));
     }
+    disk.extend(stubs.iter().cloned());
     // A script's files are read as a plugin's, before its own code. Each has
     // a `requires` line of its own, which is no definition the others lose.
     for (path, text) in beside {
@@ -161,10 +165,10 @@ mod tests {
     #[test]
     fn knows_the_server_prelude() {
         let main = "!ys-0\ndefn home(req): redirect(\"/\")\ndefn bad(req): draw-rect(0 0 1 1)\ndefn not-found(req): text(404 \"none\")\nroutes =:: [[GET, /, home]]\n";
-        let a = answer(&json!({"op": "lint"}), &AppConfig::default(), Some(main)).unwrap();
+        let a = answer(&json!({"op": "lint"}), &AppConfig::default(), Some(main), &[]).unwrap();
         assert_eq!(rules(&a), vec![("main.ys".into(), "unknown-name".into(), 3)]);
         // Completion offers the server's names.
-        let c = answer(&json!({"op": "complete", "prefix": "redir", "file": "main.ys", "line": 2}), &AppConfig::default(), Some(main)).unwrap();
+        let c = answer(&json!({"op": "complete", "prefix": "redir", "file": "main.ys", "line": 2}), &AppConfig::default(), Some(main), &[]).unwrap();
         assert!(c.to_string().contains("\"redirect\""), "{c}");
     }
 
@@ -175,9 +179,9 @@ mod tests {
         let config = AppConfig { main: "app.ys".into(), ..AppConfig::default() };
         let disk = "!ys-0\ndefn home(req): text(\"hi\")\nroutes =:: [[GET, /, home]]\n";
         let req = json!({"op": "lint", "only": ["app.ys"], "files": {"app.ys": "!ys-0\ndefn home(req): nosuch(req)\nroutes =:: [[GET, /, home]]\n"}});
-        let a = answer(&req, &config, Some(disk)).unwrap();
+        let a = answer(&req, &config, Some(disk), &[]).unwrap();
         assert_eq!(rules(&a), vec![("app.ys".into(), "unknown-name".into(), 2)]);
-        let d = answer(&json!({"op": "def-of", "name": "home", "file": "app.ys", "line": 3}), &config, Some(disk)).unwrap();
+        let d = answer(&json!({"op": "def-of", "name": "home", "file": "app.ys", "line": 3}), &config, Some(disk), &[]).unwrap();
         assert_eq!((d["file"].as_str(), d["line"].as_u64()), (Some("app.ys"), Some(2)), "{d}");
     }
 }
