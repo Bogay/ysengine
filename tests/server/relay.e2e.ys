@@ -97,6 +97,7 @@ defn checks(base):
   asks:
     lobby =: socket(base '/_rooms')
     seating: base lobby
+    both-drop: base
     leaving: base
     refusals: base
     open-seats: base
@@ -161,6 +162,25 @@ defn away-and-back(base room a b rejoin seed):
     left =: until(a 'leave' 6000)
     check 'after the grace, leave': left {'type' 'leave' 'player' 1}
     hang-up: vector(a)
+
+# Both players drop and one comes back: the other's seat still runs out.
+defn both-drop(base):
+  asks:
+    room =: fresh('b')
+    a =: sit(base room {})
+    wa =: until(a 'welcome')
+    b =: sit(base room {})
+    until: a 'start'
+    until: b 'start'
+    hang-up: vector(b)
+    until: a 'away'
+    hang-up: vector(a)
+    a2 =: sit(base room {'rejoin' wa.rejoin})
+    back =: until(a2 'welcome')
+    check 'one of two dropped players comes back': back.rejoined true
+    left =: until(a2 'leave' 6000)
+    check "...and the other's seat runs out": left {'type' 'leave' 'player' 1}
+    hang-up: vector(a2)
 
 # leave: at once, no seat held.
 defn leaving(base):
