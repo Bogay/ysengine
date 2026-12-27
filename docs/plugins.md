@@ -227,7 +227,7 @@ manifest, but `plugin-info` gives what it says about itself, with `kind: native`
 and `native-plugins()` lists them:
 
 ```yaml
-native-plugins()        # ["avg" "csg" "markdown" "nav" "qr" "schema" "slice" "spatial" "synth" "table" "tui" "yarn"]
+native-plugins()        # ["avg" "csg" "explore" "markdown" "nav" "qr" "schema" "slice" "spatial" "synth" "table" "tui" "yarn"]
 plugin-info("spatial")  # {"name" "spatial" "kind" "native" "version" "0.2.0" "license" "MIT"
                         #  "description" "A spatial hash: ..." "functions" ["spatial-grid" ...]}
 ```
@@ -1063,6 +1063,7 @@ This engine has these:
 | Name | Functions | Docs |
 | --- | --- | --- |
 | `spatial` | `spatial-grid(ents cell)`, `grid-near(g x y r)`, `grid-pairs(g r)` | [spatial.md](spatial.md) |
+| `explore` | `explore(start next opts)` | [explore.md](explore.md) |
 | `slice` | `mesh-slice(mesh point normal opts)`, `mesh-islands(mesh)`, `mesh-center(mesh)`, `mesh-hulls(mesh opts)` | [slice.md](slice.md) |
 | `csg` | `csg-triangles(solid)`, `csg-boolean(a b op)` | [csg.md](csg.md) |
 | `nav` | `nav-grid(rows passable opts)`, `nav-path(nav from to opts)`, `nav-flow(nav goals opts)`, `nav-step(flow cell blocked)`, `nav-dist(flow cell)`, `nav-cuts?(nav cells goals starts opts)`, `nav-reach(nav from budget opts)`, `nav-set(nav cells cost)`, `nav-cost(nav cell)` | [pathfinding.md](pathfinding.md) |

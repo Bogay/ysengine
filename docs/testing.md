@@ -390,6 +390,14 @@ The exit code is 1 when a problem was found, as without `--json`.
 - A game that reads `input.music` gets no music position while fuzzed, so its replay in a
   window may differ.
 
+## Every state: `explore`
+
+`gay fuzz` plays at random, so it can miss the one order of moves that leaves a player stuck.
+Where a piece of logic is small enough to list (an adventure's flags, a puzzle room), the
+[`explore` plugin](explore.md) visits every state its moves lead to from a test file. It says
+whether a rule holds in all of them and whether the game can still be won from everywhere, with
+the shortest way to the state where it can't.
+
 ## What no test notices: `gay mutate`
 
 `gay mutate` makes one change at a time to the game's code, such as `==` to `!=`, and runs the
