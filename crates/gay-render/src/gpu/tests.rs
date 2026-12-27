@@ -626,3 +626,43 @@ fn image_bind_groups_are_kept_while_their_images_stay() {
     let last = (0..=ImageBinds::KEEP).map(|_| draw(&mut gpu).1.len()).last();
     assert_eq!(last, Some(2), "what no frame asks for goes");
 }
+
+#[test]
+fn from_device_draws_on_a_device_made_elsewhere() {
+    let dir = std::env::temp_dir().join(format!("gay-engine-from-device-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
+    let Ok(adapter) = pollster::block_on(instance.request_adapter(&Default::default())) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    // The host's device, made as the host likes.
+    let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+        label: Some("host"),
+        required_limits: wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
+        ..Default::default()
+    }))
+    .unwrap();
+    let format = wgpu::TextureFormat::Rgba8UnormSrgb;
+    let (mut gpu, _) = Gpu::from_device(adapter, device, queue, format, dir.clone()).unwrap();
+    // The host's own texture: the renderer draws into it and reads nothing back.
+    let tex = gpu.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("host target"),
+        size: wgpu::Extent3d { width: 4, height: 2, depth_or_array_layers: 1 },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format,
+        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+        view_formats: &[],
+    });
+    let target = tex.create_view(&Default::default());
+    let view = serde_json::json!([{"rect": [0, 0, 2, 2], "color": [1, 0, 0, 1]}]);
+    let problems = gpu.complete(|g| g.render(&target, (4, 2), (4, 2), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None));
+    assert!(problems.is_empty(), "{problems:?}");
+    let img = gpu.read_image(&tex, (4, 2)).unwrap();
+    assert_eq!(img.get_pixel(0, 0).0, [255, 0, 0, 255]);
+    assert_eq!(img.get_pixel(3, 1).0, [0, 0, 0, 255]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
