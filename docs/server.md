@@ -963,7 +963,9 @@ defn height(req):
   reserves 4 GB of addresses, not memory, so the app doesn't load under a tight `ulimit -v`.
 - **A function keeps nothing between calls**, as each isolate has an instance of its own.
   `gay-server test` calls every plugin function twice and fails when the answers differ.
-- **Reloads, `lint` and one-file builds** take the `plugins/` folder along with the rest of the app.
+- **A call that fails is an error `main.ys` can catch**, and the next call gets a fresh module.
+- **Reloads, `lint`, one-file builds and [Workers](#on-cloudflare-workers)** take the `plugins/` folder
+  along with the rest of the app.
 
 Numbers come out as in a game, bit for bit, with two exceptions: the inner bits of a NaN inside the
 module, and how deep a function may call itself. A server that computes a game's result again, to check
@@ -1551,9 +1553,10 @@ npx wrangler d1 create my-api                                # once, for sql and
 npx wrangler deploy
 ```
 
-`build` writes four files: `worker.js` (the same for every app), `gay-server.wasm` (the server's
-core: routes, YS, crypto, the `fetch:` allow-list, about 2.2 MB gzipped), `app.js` (app.yaml, main.ys, the
-`content:` files and the migrations), and `wrangler.toml`, which it writes only when there is none,
+`build` writes five files: `worker.js` (the same for every app), `gay-server.wasm` (the server's
+core: routes, YS, crypto, the `fetch:` allow-list, about 2.4 MB gzipped), `app.js` (app.yaml, main.ys, the
+`content:` files and the migrations), `plugins.js` (which imports the app's own WebAssembly plugins, each
+copied to a `plugin-NAME.wasm`), and `wrangler.toml`, which it writes only when there is none,
 so your edits stay; with `static:`, it also copies that folder to `public/`. `--out DIR` puts them
 elsewhere. A [release](https://github.com/Bogay/ysengine/releases)'s Linux downloads have
 `gay-server.wasm` next to `gay-server`, and `build` takes it from there, so it needs no source
@@ -1616,7 +1619,7 @@ The app runs unchanged, with these differences:
 | uploads | `limits.upload-mb`, checked before the body is read | the same limit, checked once the body is read (Cloudflare itself takes bodies up to 100 MB on the Free and Pro plans); the module hashes the bytes, which counts toward the Worker's CPU time |
 | `cron` | a timer in the server | Cron Triggers: `build` copies app.yaml `cron` into a new `wrangler.toml`'s `[triggers] crons`; with your own file, keep the two the same (`build` warns when one is missing) |
 | `jobs` | in the server process ([server-jobs.md](server-jobs.md)) | not yet: `build` refuses an app that has them |
-| the app's own `plugins/` | compiled with wasmtime | not yet: `build` refuses an app that has them |
+| the app's own `plugins/` | compiled with wasmtime, stopped by `cpu-ms` | compiled by Cloudflare as the Worker is deployed; an endless loop runs until Workers' own CPU limit ends the request. Heavy work took about 3 times as long as on gay-server under `wrangler dev`. A `same-as-game` plugin is interpreted by a module that is itself WebAssembly: about 30 times as slow as a compiled one there |
 
 Loading the app takes about 80 ms when a Worker isolate starts (the module compiles the YS then),
 and a request costs about 50 µs of wasm before its first ask. `GAY_LOG = "1"` logs a line per

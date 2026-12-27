@@ -13,4 +13,5 @@ cron: ['*/10 * * * *']
 content: [content]
 static: public
 error-headers: {content-security-policy: "default-src 'none'"}
-requires: [markdown]
+requires: [markdown, nums, nums-game]
+same-as-game: [nums-game]

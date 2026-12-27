@@ -9,8 +9,10 @@
 //! next loop or call and asks ysc whether to go on.
 //!
 //! Integers and floats come out as on wasmi, bit for bit. What a NaN is made
-//! of may differ, so a NaN handed back is made the usual one.
+//! of may differ, so a NaN handed back is made the usual one
+//! ([`Num::value`]).
 
+use gay_guest::{number, Num, NumType};
 use gay_guest_abi::{decode_all, decode_answer, encode, Val};
 use gay_server_core::isolate::App;
 use gay_server_core::plugins::{Plugin, Runtime};
@@ -18,6 +20,7 @@ use gay_wasm::{MAX_MEMORY, MAX_TABLE_ELEMENTS};
 use gay_ys::eval::{err, R};
 use gay_ys::value::Value;
 use gay_ys_host::Guest;
+use serde_json::{json, Value as Json};
 use sha2::{Digest, Sha256};
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -107,7 +110,7 @@ struct Compiled {
 
 /// `p`'s module, compiled. A module still in use somewhere (a reload that
 /// changed other files) isn't compiled again.
-fn compiled(p: &Plugin) -> Result<Arc<dyn Runtime>, String> {
+fn compiled(p: &Plugin) -> Result<Arc<Compiled>, String> {
     type Key = (String, [u8; 32]);
     static MADE: Mutex<Option<HashMap<Key, Weak<Compiled>>>> = Mutex::new(None);
     let host = host()?;
@@ -129,7 +132,7 @@ fn compiled(p: &Plugin) -> Result<Arc<dyn Runtime>, String> {
 
 /// How YS reaches one function (as in gay-wasm).
 enum Way {
-    Direct(Func, Vec<ValType>, ValType),
+    Direct(Func, Vec<NumType>, NumType),
     Bytes(i32),
 }
 
@@ -153,12 +156,19 @@ struct WasmGuest {
     host: &'static Host,
 }
 
-fn is_number(t: &ValType) -> bool {
-    matches!(t, ValType::I32 | ValType::I64 | ValType::F32 | ValType::F64)
+fn num_type(t: ValType) -> Option<NumType> {
+    Some(match t {
+        ValType::I32 => NumType::I32,
+        ValType::I64 => NumType::I64,
+        ValType::F32 => NumType::F32,
+        ValType::F64 => NumType::F64,
+        _ => return None,
+    })
 }
 
-impl Runtime for Compiled {
-    fn instance(&self, functions: &[&str]) -> Result<Rc<dyn Guest>, String> {
+impl Compiled {
+    /// A started module, and how each of `functions` is reached.
+    fn open(&self, functions: &[&str]) -> Result<(State, Vec<Way>), String> {
         let file = format!("{}.wasm", self.plugin);
         let e = |x: wasmtime::Error| match x.downcast_ref::<wasmtime::Trap>() {
             Some(wasmtime::Trap::Interrupt) => format!("{file}: its start took more than {} s", START.as_secs()),
@@ -200,10 +210,10 @@ impl Runtime for Compiled {
         for name in functions {
             let direct = inst.get_func(&mut st.store, name).and_then(|f| {
                 let ty = f.ty(&st.store);
-                let params: Vec<ValType> = ty.params().collect();
-                let results: Vec<ValType> = ty.results().collect();
-                match results.as_slice() {
-                    [r] if is_number(r) && params.iter().all(is_number) => Some(Way::Direct(f, params, r.clone())),
+                let params = ty.params().map(num_type).collect::<Option<_>>()?;
+                let mut results = ty.results().map(num_type);
+                match (results.next(), results.next()) {
+                    (Some(Some(r)), None) => Some(Way::Direct(f, params, r)),
                     _ => None,
                 }
             });
@@ -217,18 +227,97 @@ impl Runtime for Compiled {
             });
         }
         st.store.data_mut().start_by = None;
+        Ok((st, ways))
+    }
+}
+
+impl Runtime for Compiled {
+    fn instance(&self, functions: &[&str]) -> Result<Rc<dyn Guest>, String> {
+        let (st, ways) = self.open(functions)?;
         Ok(Rc::new(WasmGuest { st: RefCell::new(st), ways, plugin: self.plugin.clone(), host: self.host }))
     }
+}
+
+/// What `build --target workers` needs of `p`: its functions as worker.js
+/// calls them (`{"name", "in": types, "out": type}`, or `{"name", "call":
+/// index}` through gay_call), since JavaScript can't ask a module for its
+/// types; and its module, with a cap on its memory in it, since a Worker
+/// has no other way to hold one back.
+pub fn for_workers(p: &Plugin) -> Result<(Vec<Json>, Vec<u8>), String> {
+    let exports: Vec<&str> = p.spec.functions.iter().map(|f| f.export.as_str()).collect();
+    let (_, ways) = compiled(p)?.open(&exports)?;
+    let name = |t: &NumType| match t {
+        NumType::I32 => "i32",
+        NumType::I64 => "i64",
+        NumType::F32 => "f32",
+        NumType::F64 => "f64",
+    };
+    let functions = exports.iter().zip(&ways).map(|(e, w)| match w {
+        Way::Direct(_, params, result) => json!({"name": e, "in": params.iter().map(name).collect::<Vec<_>>(), "out": name(result)}),
+        Way::Bytes(i) => json!({"name": e, "call": i}),
+    });
+    let module = capped(&p.wasm).ok_or_else(|| format!("{}.wasm: its memory section can't be read", p.name))?;
+    Ok((functions.collect(), module))
+}
+
+/// An unsigned LEB128 number at the front of `b`, and the rest.
+fn leb(b: &[u8]) -> Option<(u64, &[u8])> {
+    let mut n = 0;
+    for (i, x) in b.iter().enumerate().take(10) {
+        n |= u64::from(x & 0x7f).checked_shl(7 * i as u32)?;
+        if x & 0x80 == 0 {
+            return Some((n, &b[i + 1..]));
+        }
+    }
+    None
+}
+
+fn put_leb(mut n: u64, out: &mut Vec<u8>) {
+    while n > 0x7f {
+        out.push(n as u8 | 0x80);
+        n >>= 7;
+    }
+    out.push(n as u8);
+}
+
+/// The module `wasm` (one that loaded) with the most its memory may grow to
+/// no more than [`MAX_MEMORY`]; the rest of it is as it was.
+fn capped(wasm: &[u8]) -> Option<Vec<u8>> {
+    /// The memory section, and a memory's flag that it has a maximum.
+    const MEMORY: u8 = 5;
+    const HAS_MAX: u8 = 1;
+    let most = (MAX_MEMORY >> 16) as u64;
+    let (head, mut rest) = wasm.split_at_checked(8)?;
+    let mut out = head.to_vec();
+    while let Some((&id, after)) = rest.split_first() {
+        let (len, body) = leb(after)?;
+        let (body, next) = body.split_at_checked(usize::try_from(len).ok()?)?;
+        if id == MEMORY {
+            let (count, b) = leb(body)?;
+            let (&flags, b) = b.split_first()?;
+            let (min, b) = leb(b)?;
+            let max = if flags & HAS_MAX == 0 { most } else { leb(b)?.0.min(most) };
+            if count != 1 {
+                return None;
+            }
+            let mut section = vec![1, flags | HAS_MAX];
+            put_leb(min, &mut section);
+            put_leb(max, &mut section);
+            out.push(id);
+            put_leb(section.len() as u64, &mut out);
+            out.extend(section);
+        } else {
+            out.extend(&rest[..rest.len() - next.len()]);
+        }
+        rest = next;
+    }
+    Some(out)
 }
 
 /// The bytes at `ptr << 32 | len` in the module's memory.
 fn read(st: &State, packed: i64) -> Option<&[u8]> {
     let (ptr, len) = ((packed as u64 >> 32) as usize, (packed as u64 & 0xffff_ffff) as usize);
     st.mem.data(&st.store).get(ptr..ptr.checked_add(len)?)
-}
-
-fn one_nan(x: f64) -> f64 {
-    if x.is_nan() { f64::NAN } else { x }
 }
 
 impl WasmGuest {
@@ -252,38 +341,32 @@ impl WasmGuest {
         }
     }
 
-    fn call_direct(&self, st: &mut State, f: &Func, params: &[ValType], result: &ValType, args: &[Value]) -> R<Value> {
+    fn call_direct(&self, st: &mut State, f: &Func, params: &[NumType], result: NumType, args: &[Value]) -> R<Value> {
         if args.len() != params.len() {
             return self.fail(format_args!("wants {} arguments, got {}", params.len(), args.len()));
         }
         let mut wargs = Vec::with_capacity(args.len());
         for (a, t) in args.iter().zip(params) {
-            wargs.push(match (t, a) {
-                (ValType::I32, Value::Int(i)) => match i32::try_from(*i) {
-                    Ok(i) => WVal::I32(i),
-                    Err(_) => return self.fail(format_args!("{i} doesn't fit a 32-bit int")),
-                },
-                (ValType::I64, Value::Int(i)) => WVal::I64(*i),
-                (ValType::F32, Value::Int(i)) => WVal::F32((*i as f32).to_bits()),
-                (ValType::F32, Value::Float(x)) => WVal::F32((*x as f32).to_bits()),
-                (ValType::F64, Value::Int(i)) => WVal::F64((*i as f64).to_bits()),
-                (ValType::F64, Value::Float(x)) => WVal::F64(x.to_bits()),
-                (ValType::I32 | ValType::I64, other) => return self.fail(format_args!("wants an int, got a {}", other.type_name())),
-                (_, other) => return self.fail(format_args!("wants a number, got a {}", other.type_name())),
+            wargs.push(match number(a, *t) {
+                Ok(Num::I32(i)) => WVal::I32(i),
+                Ok(Num::I64(i)) => WVal::I64(i),
+                Ok(Num::F32(x)) => WVal::F32(x.to_bits()),
+                Ok(Num::F64(x)) => WVal::F64(x.to_bits()),
+                Err(e) => return self.fail(e),
             });
         }
         let mut out = [match result {
-            ValType::I32 => WVal::I32(0),
-            ValType::I64 => WVal::I64(0),
-            ValType::F32 => WVal::F32(0),
-            _ => WVal::F64(0),
+            NumType::I32 => WVal::I32(0),
+            NumType::I64 => WVal::I64(0),
+            NumType::F32 => WVal::F32(0),
+            NumType::F64 => WVal::F64(0),
         }];
         self.done(f.call(&mut st.store, &wargs, &mut out))?;
         Ok(match out[0] {
-            WVal::I32(i) => Value::Int(i64::from(i)),
-            WVal::I64(i) => Value::Int(i),
-            WVal::F32(b) => Value::Float(one_nan(f64::from(f32::from_bits(b)))),
-            WVal::F64(b) => Value::Float(one_nan(f64::from_bits(b))),
+            WVal::I32(i) => Num::I32(i).value(),
+            WVal::I64(i) => Num::I64(i).value(),
+            WVal::F32(b) => Num::F32(f32::from_bits(b)).value(),
+            WVal::F64(b) => Num::F64(f64::from_bits(b)).value(),
             _ => Value::Nil,
         })
     }
@@ -314,7 +397,7 @@ impl Guest for WasmGuest {
         // The epoch may have moved on since the last call.
         st.store.set_epoch_deadline(1);
         match &self.ways[index] {
-            Way::Direct(f, p, r) => self.call_direct(&mut st, f, p, r, args),
+            Way::Direct(f, p, r) => self.call_direct(&mut st, f, p, *r, args),
             Way::Bytes(i) => self.call_bytes(&mut st, *i, args),
         }
     }

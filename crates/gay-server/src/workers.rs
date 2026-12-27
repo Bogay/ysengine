@@ -9,12 +9,17 @@
 //! - `app.js`: the app as data: app.yaml, main.ys, the `content:` folders'
 //!   files, and migrations/*.sql split into statements (D1 runs a migration
 //!   as one batch; gay-server-core's [`split_sql`]).
+//! - `plugins.js` and a `plugin-NAME.wasm` for each of the app's own
+//!   WebAssembly plugins: Cloudflare compiles only modules that are imported,
+//!   as they are deployed.
 //! - `public/`: the `static:` folder, as Cloudflare's static assets.
 //! - `wrangler.toml`, written only when the folder has none, so edits stay
 //!   (app.yaml `cron` becomes its `[triggers] crons`).
 
 use crate::isolate::{App, Isolate};
 use crate::storage::migrations;
+use crate::wasm::read_app;
+use base64::Engine;
 use gay_server_core::sql::split_sql;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -242,19 +247,48 @@ fn build_wasm() -> Result<PathBuf, String> {
     Ok(crate_dir.join("target/wasm32-unknown-unknown/release/gay_server_worker.wasm"))
 }
 
+/// The app's own plugins as app.js has them (`{"name", "yaml"}` with its
+/// `"functions"`, or with its module in base64 as `"wasm"` when it runs on
+/// wasmi inside gay-server.wasm, app.yaml `same-as-game:`), and the files
+/// for the others: each module, and the plugins.js that imports them.
+fn own_plugins(dir: &Path, app: &App) -> Result<(Vec<serde_json::Value>, Vec<(String, Vec<u8>)>), String> {
+    let (mut out, mut files) = (Vec::new(), Vec::new());
+    let (mut imports, mut list) = (String::new(), Vec::new());
+    for (i, p) in app.plugins.iter().enumerate() {
+        let path = dir.join("plugins").join(&p.name).join("plugin.yaml");
+        let yaml = std::fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        if p.runtime.is_none() {
+            let wasm = base64::engine::general_purpose::STANDARD.encode(&p.wasm);
+            out.push(json!({"name": p.name, "yaml": yaml, "wasm": wasm}));
+            list.push("null".to_string());
+            continue;
+        }
+        let (functions, module) = crate::wasm::for_workers(p)?;
+        out.push(json!({"name": p.name, "yaml": yaml, "functions": functions}));
+        let file = format!("plugin-{}.wasm", p.name);
+        imports.push_str(&format!("import m{i} from './{file}';\n"));
+        list.push(format!("m{i}"));
+        files.push((file, module));
+    }
+    let js = format!(
+        "// The app's own WebAssembly plugins, for worker.js, in the order of app.js `plugins`\n// (null: one that runs inside gay-server.wasm): written by gay-server build.\n{imports}export default [{}];\n",
+        list.join(", ")
+    );
+    files.push(("plugins.js".into(), js.into_bytes()));
+    Ok((out, files))
+}
+
 /// Build the Worker for the app in `dir` into `out`.
 /// `vars` (`--var KEY=VALUE`) go into a new wrangler.toml's `[vars]` over
 /// app.yaml `workers.vars`.
 pub fn build(dir: &Path, out: &Path, wasm: Wasm, vars: &[(String, String)]) -> Result<(), String> {
-    let app = App::read(dir)?;
+    let app = read_app(dir)?;
     // Fail here, not on the first request: the app must load.
     Isolate::load(&app)?;
     if !app.config.jobs.is_empty() {
         return Err("app.yaml has jobs, which don't run on Cloudflare Workers yet".into());
     }
-    if let Some(p) = app.plugins.first() {
-        return Err(format!("plugins/{} is a WebAssembly plugin, which doesn't run on Cloudflare Workers yet", p.name));
-    }
+    let (plugins, plugin_files) = own_plugins(dir, &app)?;
     let migs: Vec<_> = migrations(dir, &app.config.requires)?.into_iter().map(|(name, sql)| json!([name, split_sql(&sql)])).collect();
     let config_text = match std::fs::read_to_string(dir.join("app.yaml")) {
         Ok(t) => Some(t),
@@ -270,7 +304,7 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm, vars: &[(String, String)]) -> R
     };
     std::fs::create_dir_all(out).map_err(|e| format!("{}: {e}", out.display()))?;
     let write = |name: &str, bytes: &[u8]| std::fs::write(out.join(name), bytes).map_err(|e| format!("{}: {e}", out.join(name).display()));
-    let data = json!({"config": config_text, "main": app.main_name, "src": app.main_src, "migrations": migs, "content": *app.content});
+    let data = json!({"config": config_text, "main": app.main_name, "src": app.main_src, "migrations": migs, "content": *app.content, "plugins": plugins});
     // The static: folder, as Cloudflare's static assets: served before the
     // Worker runs, with their own ETags and caching.
     let assets = out.join("public");
@@ -301,6 +335,9 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm, vars: &[(String, String)]) -> R
         "app.js",
         format!("// The app, for worker.js: written by gay-server build from {}.\nexport default {data};\n", dir.display()).as_bytes(),
     )?;
+    for (name, bytes) in &plugin_files {
+        write(name, bytes)?;
+    }
     write("worker.js", WORKER_JS.as_bytes())?;
     let module = std::fs::read(&wasm_path).map_err(|e| format!("{}: {e}", wasm_path.display()))?;
     write("gay-server.wasm", &module)?;

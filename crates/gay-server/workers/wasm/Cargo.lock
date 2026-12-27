@@ -576,6 +576,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "gay-explore"
+version = "0.7.0"
+dependencies = [
+ "gay-plugin",
+ "gay-ys",
+]
+
+[[package]]
 name = "gay-extra"
 version = "0.7.0"
 dependencies = [
@@ -687,6 +695,8 @@ name = "gay-server-worker"
 version = "0.7.0"
 dependencies = [
  "base64 0.22.1",
+ "gay-guest",
+ "gay-guest-abi",
  "gay-server-core",
  "gay-ys",
  "getrandom 0.2.17",
@@ -789,6 +799,7 @@ dependencies = [
  "gay-avg",
  "gay-blender",
  "gay-csg",
+ "gay-explore",
  "gay-extra",
  "gay-guest",
  "gay-markdown",

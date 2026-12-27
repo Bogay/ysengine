@@ -5,6 +5,7 @@
 // req.cookies, a header sent twice, `later` work, a form POST to a local echo server
 // that --fetch-also (GAY_FETCH_ALSO on the Worker) lets the app reach, and uploads
 // (a binary body, an `upload: true` route, multipart files, limits.upload-mb),
+// the app's own WebAssembly plugins (what a module does right and wrong),
 // and blobs (every blob ask, blob-reply with ETag, Range and 304; R2 on the Worker).
 //
 // GAY_SERVER (default target/release/gay-server) runs the native one; the
@@ -36,6 +37,19 @@ async function checks(base, where) {
     put: { ok: true }, got: { ok: true, value: { n: 1 } }, keys: { ok: true, keys: ['a', 'b'] },
     deleted: { ok: true, deleted: true }, gone: { ok: true, value: null },
   }]);
+  // Compiled (nums), and on the interpreter games have (nums-game): one module, the same answers.
+  for (const name of ['nums', 'nums-game']) {
+    const [status, r] = await getJson(base, `/${name}`);
+    const failed = (s, what = '') => typeof s === 'string' && s.startsWith(`error, plugin ${name}: ${what}`);
+    check(`${where}: plugin ${name}: numbers and data`, [status, r.numbers, r.data],
+      [200, [-3, 9007199254740994, 1 / 3, Math.fround(1 / 3)], ['é', { a: [1, 2.5, null, true] }, []]]);
+    check(`${where}: plugin ${name}: what goes wrong is the app's to catch`, [
+      failed(r.args, 'wants 2 arguments, got 1'), failed(r.type, 'wants an int, got a '), failed(r.div), failed(r.deep),
+      failed(r.fail, 'no such thing'), failed(r.lost, "gave back bytes that aren't an answer"),
+    ], [true, true, true, true, true, true]);
+    check(`${where}: plugin ${name}: 64 MB at most`, r.grow, [1, -1]);
+    check(`${where}: plugin ${name}: a fresh module after a trap`, [failed(r.fresh[0]), failed(r.fresh[1]), r.fresh[2]], [true, true, 1]);
+  }
   check(`${where}: sql batches, one rolled back`, await getJson(base, '/sql'), [200, { added: [1, 1], bad: false, bodies: ['one', 'two'] }]);
   check(`${where}: changes and last-id; one statement per sql`, await getJson(base, '/sql-meta'), [200, {
     insert: [1, true], read: [0, null], update: [1, null], two: false,

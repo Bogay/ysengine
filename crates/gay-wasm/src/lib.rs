@@ -25,7 +25,7 @@
 //! the game is stopped anyway). Its memory is capped at [`MAX_MEMORY`], its tables at
 //! [`MAX_TABLE_ELEMENTS`] elements.
 
-use gay_guest::{Export, Guest};
+use gay_guest::{Export, Guest, Num, NumType, number};
 use gay_guest_abi::{Val, decode_all, decode_answer, encode};
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -53,7 +53,7 @@ const MAX_TABLES: usize = 16;
 /// How YS reaches one function.
 enum Way {
     /// Numbers in, a number out: called straight.
-    Direct(Func, Vec<ValType>, ValType),
+    Direct(Func, Vec<NumType>, ValType),
     /// Through gay_call, with this index.
     Bytes(i32),
 }
@@ -63,6 +63,16 @@ struct State {
     mem: Memory,
     alloc: Option<TypedFunc<i32, i32>>,
     call: Option<TypedFunc<(i32, i32, i32), i64>>,
+}
+
+fn num_type(t: &ValType) -> Option<NumType> {
+    Some(match t {
+        ValType::I32 => NumType::I32,
+        ValType::I64 => NumType::I64,
+        ValType::F32 => NumType::F32,
+        ValType::F64 => NumType::F64,
+        _ => return None,
+    })
 }
 
 /// A loaded module.
@@ -117,9 +127,11 @@ pub fn load(engine: &Engine, plugin: &str, wasm: &[u8], fns: &[&str]) -> Result<
     for name in fns {
         let direct = inst.get_func(&st.store, name).and_then(|f| {
             let ty = f.ty(&st.store);
-            let num = |t: &ValType| matches!(t, ValType::I32 | ValType::I64 | ValType::F32 | ValType::F64);
-            (ty.params().iter().all(num) && ty.results().len() == 1 && num(&ty.results()[0]))
-                .then(|| Way::Direct(f, ty.params().to_vec(), ty.results()[0]))
+            let params = ty.params().iter().map(num_type).collect::<Option<_>>()?;
+            match ty.results() {
+                [r] if num_type(r).is_some() => Some(Way::Direct(f, params, *r)),
+                _ => None,
+            }
         });
         match (direct, byte_names.iter().position(|n| n == name)) {
             (Some(d), _) => ways.push(d),
@@ -155,24 +167,18 @@ impl WasmGuest {
         err(format!("plugin {}: {what}", self.plugin))
     }
 
-    fn call_direct(&self, st: &mut State, f: &Func, params: &[ValType], result: ValType, args: &[Value]) -> R<Value> {
+    fn call_direct(&self, st: &mut State, f: &Func, params: &[NumType], result: ValType, args: &[Value]) -> R<Value> {
         if args.len() != params.len() {
             return self.fail(format_args!("wants {} arguments, got {}", params.len(), args.len()));
         }
         let mut wargs = Vec::with_capacity(args.len());
         for (a, t) in args.iter().zip(params) {
-            wargs.push(match (t, a) {
-                (ValType::I32, Value::Int(i)) => match i32::try_from(*i) {
-                    Ok(i) => WVal::I32(i),
-                    Err(_) => return self.fail(format_args!("{i} doesn't fit a 32-bit int")),
-                },
-                (ValType::I64, Value::Int(i)) => WVal::I64(*i),
-                (ValType::F32, Value::Int(i)) => WVal::F32((*i as f32).into()),
-                (ValType::F32, Value::Float(x)) => WVal::F32((*x as f32).into()),
-                (ValType::F64, Value::Int(i)) => WVal::F64((*i as f64).into()),
-                (ValType::F64, Value::Float(x)) => WVal::F64((*x).into()),
-                (ValType::I32 | ValType::I64, other) => return self.fail(format_args!("wants an int, got a {}", other.type_name())),
-                (_, other) => return self.fail(format_args!("wants a number, got a {}", other.type_name())),
+            wargs.push(match number(a, *t) {
+                Ok(Num::I32(i)) => WVal::I32(i),
+                Ok(Num::I64(i)) => WVal::I64(i),
+                Ok(Num::F32(x)) => WVal::F32(x.into()),
+                Ok(Num::F64(x)) => WVal::F64(x.into()),
+                Err(e) => return self.fail(e),
             });
         }
         let mut out = [WVal::default_for_ty(result)];
@@ -190,10 +196,10 @@ impl WasmGuest {
             }
         }
         Ok(match out[0] {
-            WVal::I32(i) => Value::Int(i as i64),
-            WVal::I64(i) => Value::Int(i),
-            WVal::F32(f) => Value::Float(f32::from(f) as f64),
-            WVal::F64(f) => Value::Float(f64::from(f)),
+            WVal::I32(i) => Num::I32(i).value(),
+            WVal::I64(i) => Num::I64(i).value(),
+            WVal::F32(f) => Num::F32(f.into()).value(),
+            WVal::F64(f) => Num::F64(f.into()).value(),
             _ => Value::Nil,
         })
     }

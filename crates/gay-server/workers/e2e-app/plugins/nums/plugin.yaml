@@ -1,0 +1,3 @@
+name: nums
+kind: wasm
+functions: [add, add_long, third, third_short, div, deep, grow, count, trap, echo, fail, lost]

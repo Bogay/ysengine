@@ -39,6 +39,53 @@ pub trait Guest {
     fn call(&self, index: usize, args: &[Value]) -> R<Value>;
 }
 
+/// The type of a number a WebAssembly function takes or gives.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NumType {
+    I32,
+    I64,
+    F32,
+    F64,
+}
+
+/// A number on its way into or out of a WebAssembly function.
+#[derive(Clone, Copy, Debug)]
+pub enum Num {
+    I32(i32),
+    I64(i64),
+    F32(f32),
+    F64(f64),
+}
+
+/// The argument `v` as a function that takes a `t` gets it, the same on
+/// every runtime; or what is wrong with it.
+pub fn number(v: &Value, t: NumType) -> Result<Num, String> {
+    Ok(match (t, v) {
+        (NumType::I32, Value::Int(i)) => Num::I32(i32::try_from(*i).map_err(|_| format!("{i} doesn't fit a 32-bit int"))?),
+        (NumType::I64, Value::Int(i)) => Num::I64(*i),
+        (NumType::F32, Value::Int(i)) => Num::F32(*i as f32),
+        (NumType::F32, Value::Float(x)) => Num::F32(*x as f32),
+        (NumType::F64, Value::Int(i)) => Num::F64(*i as f64),
+        (NumType::F64, Value::Float(x)) => Num::F64(*x),
+        (NumType::I32 | NumType::I64, other) => return Err(format!("wants an int, got a {}", other.type_name())),
+        (_, other) => return Err(format!("wants a number, got a {}", other.type_name())),
+    })
+}
+
+impl Num {
+    /// The YS value. What a NaN is made of differs from one runtime to the
+    /// next, so a NaN is made the usual one.
+    pub fn value(self) -> Value {
+        let float = |x: f64| Value::Float(if x.is_nan() { f64::NAN } else { x });
+        match self {
+            Num::I32(i) => Value::Int(i64::from(i)),
+            Num::I64(i) => Value::Int(i),
+            Num::F32(x) => float(f64::from(x)),
+            Num::F64(x) => float(x),
+        }
+    }
+}
+
 /// A loaded guest and the YS names of its functions.
 type Loaded = (Rc<dyn Guest>, Rc<[String]>);
 
