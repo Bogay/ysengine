@@ -15,7 +15,7 @@ defn steps(s):
     when(((s.at > 0) && (s.at != 4)) vector(walk(-1)))
     when(((s.at == 1) && not(s.key)) vector(vector("take" assoc(s "key" true)))))
 
-r =: explore(hash-map("at" 0 "key" false) steps hash-map("goal" fn([s] (s.at == 5) && s.key)))
+r =: explore(hash-map("at" 0 "key" false) steps hash-map("goal" fn([s] ((s.at == 5) && s.key))))
 
 =>: check(
   expect("every state was seen" r.complete true)
@@ -92,7 +92,7 @@ the same answer and the same paths on every run.
 | --- | --- | --- |
 | `"goal"` | none | A function of a state, true at a state the game is won in. With it the answer has `"goal"`, `"goals"`, `"stuck"` and `"stuck-at"`. |
 | `"always"` | none | A function of a state, true where the rule holds. The search stops at the first state where it is false. |
-| `"allow"` | none | A function of a state. A state where it is false is never entered, as if no move led there: "can it be won without this?". |
+| `"allow"` | none | A function of a state. A state where it is false is never entered, as if no move led there: "can it be won without this?". It must allow the start. |
 | `"key"` | the state | A function of a state giving what makes two states the same. Use it to leave out what the next moves don't depend on, such as a move counter. |
 | `"max-states"` | 100000 | The most states to keep. Reaching it ends the search with `"ended" "limit"`. |
 | `"stop"` | none | `"goal"` stops at the first goal state, for "how many moves does it take?". No stuck states are counted then. |

@@ -275,7 +275,9 @@ fn explore(args: &[Value]) -> R<Value> {
     let o = opts(args.get(2))?;
     let back = (o.goal.is_some() && !o.stop_at_goal).then(Vec::new);
     let mut s = Search { o, seen: Vec::new(), index: HashMap::new(), back, edges: 0, broken: None, first_goal: None };
-    s.add(start.clone(), None)?;
+    if let Added::No = s.add(start.clone(), None)? {
+        return err(format!("{F}: allow is false for the start, so there is nothing to look at"));
+    }
     let mut ended = Ended::All;
     // Every state fewer than `depth` moves from the start has had its moves
     // looked at, so every state within `depth` moves has been seen.
@@ -308,10 +310,11 @@ fn explore(args: &[Value]) -> R<Value> {
             depth = s.seen.last().map_or(0, |l| l.depth);
         }
     }
-    // A rule broken by the last state found ends it too.
-    if ended == Ended::All && s.broken.is_some() {
+    // Found among the moves of the last state looked at, whether they were
+    // the last there are or `max-states` was reached at one of them.
+    if s.broken.is_some() {
         ended = Ended::Broken;
-    } else if ended == Ended::All && s.o.stop_at_goal && s.first_goal.is_some() {
+    } else if s.o.stop_at_goal && s.first_goal.is_some() {
         ended = Ended::Goal;
     }
     let complete = ended == Ended::All;

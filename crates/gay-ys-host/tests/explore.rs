@@ -112,6 +112,16 @@ fn stop_at_the_goal_gives_the_fewest_moves() {
 }
 
 #[test]
+fn what_was_found_counts_before_the_limit() {
+    // The start leads to 1, 2 and 3, and there is room for 1 and 2 only.
+    let three = r#"fn([i] when((i == 0) map(fn([n] vector(n n)) vector(1 2 3))))"#;
+    let r = run(&format!(r#"explore(0 {three} {{"max-states" 3 "always" fn([i] (i != 2))}})"#));
+    assert_eq!((&r["ended"], &r["broken"]["path"]), (&json!("broken"), &json!([2])));
+    let g = run(&format!(r#"explore(0 {three} {{"max-states" 3 "goal" fn([i] (i == 2)) "stop" "goal"}})"#));
+    assert_eq!((&g["ended"], &g["goal"]["path"]), (&json!("goal"), &json!([2])));
+}
+
+#[test]
 fn key_says_which_states_are_the_same() {
     // Counting the moves makes every state new; the key leaves the count out.
     let counted = r#"fn([s] map(fn([m] vector(m.0 assoc(m.1 "n" (s.n + 1)))) steps(s)))"#;
@@ -134,4 +144,6 @@ fn mistakes_are_named() {
     assert!(fails(r#"explore(0 count-to(3) {"gaol" true?})"#).contains("opts takes"));
     assert!(fails(r#"explore(0 count-to(3) {"max-states" 0})"#).contains("max-states"));
     assert!(fails(r#"explore(0 count-to(3) {"stop" "goal"})"#).contains("needs a goal"));
+    // Not a proof over no states at all.
+    assert!(fails(r#"explore(0 count-to(3) {"allow" fn([i] (i > 0))})"#).contains("allow is false for the start"));
 }
