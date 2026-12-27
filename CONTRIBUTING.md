@@ -110,6 +110,11 @@ there. Write a path from the repo's root (`crates/gay-render/src/mesh.rs`), or f
 plugin that the text is in. A path that is only an example goes in `scripts/made-up-paths.txt`.
 In a doc comment, link a Rust item (``[`Mesh`]``), which rustdoc checks, and not its file.
 
+Its `docs` step builds the Rust documentation and fails on any warning. A doc comment links only
+to what is in scope (``[`run()`]`` when a macro or module has the name too), a public item's
+comment names a private one in plain backticks, and `<name>` or `x[0]` goes in backticks as well.
+A usage text of several lines goes between ` ```text ` fences.
+
 Its `wasm-sizes` step (`cargo xtask wasm-sizes`) keeps the browser's wasm packages under the
 gzipped sizes in `scripts/wasm-sizes.txt`. A change that needs more raises the number and says
 why, with the sizes before and after.

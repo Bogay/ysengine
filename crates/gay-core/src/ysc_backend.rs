@@ -215,7 +215,7 @@ impl Ysc {
     }
 }
 
-/// Run `f` on a stack of [`STACK`] bytes. In the browser it runs where it is:
+/// Run `f` on a stack of `STACK` bytes. In the browser it runs where it is:
 /// the module's own stack is big enough for YS (scripts/build-web.sh), and a
 /// second one would stay in the page's memory for good.
 pub fn on_big_stack<R>(f: impl FnOnce() -> R) -> R {

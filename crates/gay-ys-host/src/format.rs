@@ -10,7 +10,7 @@
 //!
 //! It is safe by construction and checked as well: the formatted text is
 //! compiled with gay-ys-front and must give the same Clojure as the original,
-//! or [`format`] refuses and the file is left as it was. A file that doesn't
+//! or [`format()`] refuses and the file is left as it was. A file that doesn't
 //! compile is refused too, since nothing could check the result.
 
 /// Why a file was not formatted.

@@ -5,7 +5,7 @@
 //! transaction (`{"query" "args"}` each, as the `sql-batch` ask takes them)
 //! and the host runs them. They are the same for any SQLite database, and
 //! none of them reads first and writes later: a statement that ends a run
-//! starts with [`guard`], which fails the whole transaction when the run is
+//! starts with `guard`, which fails the whole transaction when the run is
 //! no longer the current one.
 //!
 //! A job's `state` is `waiting`, `running`, `finishing` (its work is over

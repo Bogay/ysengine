@@ -797,7 +797,7 @@ pub(crate) fn run_embedded(name: &str, src: &str, args: &[String]) -> anyhow::Re
     run_builtin(name, src, args, &BTreeMap::new(), &|_, _| None)
 }
 
-/// [`run_embedded`] for a command of the binary's own (`gay test --web`):
+/// `run_embedded` for a command of the binary's own (`gay test --web`):
 /// with the environment `env`, and `more` for the asks the caller answers.
 pub fn run_builtin(name: &str, src: &str, args: &[String], env: &BTreeMap<String, String>, more: &More) -> anyhow::Result<i32> {
     let cwd = std::env::current_dir().map(|p| p.display().to_string()).unwrap_or_default();

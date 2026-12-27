@@ -159,7 +159,7 @@ pub const FEATURES_NOT_A_LIST: &str = "text features needs a list of names like 
 /// command and the prelude's natives read the same way: names like "liga",
 /// "-kern" (off), "ss01" or "salt=2". `name` gives an item's string (None if
 /// it is not one) and `show` how to print it in the message. A range
-/// ("kern[3:5]") is not supported: features apply to the whole line.
+/// (`"kern[3:5]"`) is not supported: features apply to the whole line.
 pub fn parse_feature_items<T>(items: impl IntoIterator<Item = T>, name: impl Fn(&T) -> Option<String>, show: impl Fn(&T) -> String) -> Result<Vec<Feature>, String> {
     items
         .into_iter()

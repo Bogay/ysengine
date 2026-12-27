@@ -1,5 +1,6 @@
 //! GAY Engine: write 2D games in YAMLScript; the engine renders with wgpu.
 //!
+//! ```text
 //!   gay run  <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--history N] [--mute] [--net URL [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay URL] [--name N] [--meta JSON] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file] [--server NAME=URL] [--param NAME=VALUE]
 //!   gay edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-] [--profile ...]
 //!   gay token keygen [--hs256] | new --id ID [--name N] [--key KEY] | check TOKEN [--key KEY]
@@ -23,6 +24,7 @@
 //!   gay host <game-dir> [--seed N] [--mute]   (a hosted game; see src/host.rs)
 //!   gay mcp [<game-dir>] [--seed N] [--read-only] [--live]   (an agent's tools for a game; src/mcp/, crates/gay-mcp)
 //!   gay notify-daemon <app-id> [--login]   (Linux: a game's notifications after it closed; crates/gay-desktop/src/notify_os/later.rs)
+//! ```
 
 
 mod render;

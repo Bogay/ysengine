@@ -23,7 +23,7 @@ use std::collections::BTreeMap;
 /// A `{"rumble" pad "strong" s "weak" w "secs" t}` effect.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Rumble {
-    /// The pad's id (input.pads[i].id); None is every pad (`"all"`).
+    /// The pad's id (`input.pads[i].id`); None is every pad (`"all"`).
     pub pad: Option<usize>,
     /// The low-frequency (big, left) motor, 0 to 1.
     pub strong: f32,

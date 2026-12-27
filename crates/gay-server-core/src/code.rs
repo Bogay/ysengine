@@ -40,7 +40,7 @@ pub fn prelude() -> &'static str {
 /// program on disk is `main` (None: not there). The request is the one the
 /// engine takes (`op`, `files`, `only`, `file`, ...), naming the program as
 /// app.yaml `main` does; the analysis reads a folder as a game's, so it sees
-/// the program as main.ys and the packages as plugins/<name>/<file>, and
+/// the program as main.ys and the packages as `plugins/<name>/<file>`, and
 /// the answer names them back as the app does.
 /// `own`: the plugin.yaml of the app's own plugins ([`crate::plugins::manifests`]).
 pub fn answer(req: &Value, config: &AppConfig, main: Option<&str>, own: &[(String, String)]) -> Result<Value, String> {

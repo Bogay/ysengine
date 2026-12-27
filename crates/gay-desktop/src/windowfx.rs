@@ -57,7 +57,7 @@ pub enum Cursor {
     Shape(CursorIcon),
     /// `none`: no cursor over the window.
     Hidden,
-    /// `{"image" name "hot" [x y]}`: assets/<name>.png, its hot spot `hot`
+    /// `{"image" name "hot" [x y]}`: `assets/<name>.png`, its hot spot `hot`
     /// pixels from its top left.
     Image { name: String, hot: (u16, u16) },
     /// `lock`: hidden, and held so it can't leave the window.
@@ -103,7 +103,7 @@ pub fn parse_cursor(v: &Value) -> Result<Cursor, String> {
     }
 }
 
-/// assets/<name>.png as RGBA pixels, width and height.
+/// `assets/<name>.png` as RGBA pixels, width and height.
 pub fn load_png(assets: &Path, name: &str) -> Result<(Vec<u8>, u32, u32), String> {
     let path = crate::packs::asset_path(assets, &format!("{name}.png"))?;
     let bytes = std::fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;

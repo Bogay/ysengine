@@ -57,7 +57,7 @@
 //!    between, hud, light3d, with}   (draw/shown.rs)
 //!     a hosted game's last view (crates/gay/src/host.rs), fitted into the rect.
 //!   {particles: "name", t, seed, x, y, rot, scale, with: {param: v}, path, burst, rate, until}
-//!     the live particles of particles/<name>.yaml, `t` seconds after it
+//!     the live particles of `particles/<name>.yaml`, `t` seconds after it
 //!     started (crates/gay-particles); drawn as rects, circles or sprites.
 //!   {group: [...], ambient: color}   a lit group: what it draws is lit by
 //!     `ambient` plus every `light2d` inside it (LightSet)

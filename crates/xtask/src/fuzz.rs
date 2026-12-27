@@ -3,10 +3,10 @@
 //! crates/fuzz-cases (fuzz/README.md).
 //!
 //! A crash (a panic, or a case's check that failed) leaves its input in
-//! fuzz/artifacts/<target>/. With --all it is also copied to fuzz/regressions/<target>/ and
+//! `fuzz/artifacts/<target>/`. With --all it is also copied to `fuzz/regressions/<target>/` and
 //! the task fails: fix the bug, then commit that file, and `cargo test -p gay-fuzz-cases`
 //! keeps it fixed. Timeouts and out-of-memory reports are kept the same way. Logs go to
-//! out/fuzz/<target>.log. Needs nightly and cargo-fuzz, installed when missing.
+//! `out/fuzz/<target>.log`. Needs nightly and cargo-fuzz, installed when missing.
 
 use crate::steps::cmd;
 use crate::util::succeeds;
@@ -168,7 +168,7 @@ pub fn run_task(args: &[String]) -> Result<bool, String> {
     Ok(!failed.into_inner().unwrap())
 }
 
-/// Run one target for SECS; on a crash keep its input in fuzz/regressions/<target>/.
+/// Run one target for SECS; on a crash keep its input in `fuzz/regressions/<target>/`.
 fn fuzz_one(t: &str, secs: &str) -> bool {
     let log_path = format!("out/fuzz/{t}.log");
     let Ok(log) = fs::File::create(&log_path) else {

@@ -6,7 +6,7 @@
 //! The unsigned index only decides what to fetch. The rebuilt folder is
 //! checked as a whole download is (its hash is the one asked for, its
 //! signature verifies) and must be signed by the owner of the old copy, then
-//! kept the same way ([`super::runtime_packs::keep_unpacked`]). Anything
+//! kept the same way (`super::runtime_packs::keep_unpacked`). Anything
 //! else, `None`: the package is downloaded whole as if `"from"` was not given.
 
 use super::runtime_packs::{self as packs, VERDICT};

@@ -8,7 +8,7 @@
 //! and one twentieth of gay-ys (a different twentieth each week). `--engine N` runs up
 //! to N of the diff's missed mutants again against gay-engine's tests (the prelude and
 //! game tests reach much of gay-ys; about 4 minutes a mutant). Every run's mutants.out is
-//! in out/mutants/<run>/, and out/mutants/summary.md lists what was missed. It fails only
+//! in `out/mutants/<run>/`, and out/mutants/summary.md lists what was missed. It fails only
 //! when cargo-mutants itself can't run (a missed mutant is a finding, not a failure).
 
 use crate::steps::cmd;

@@ -5,7 +5,7 @@
 //! The protocol is gay-wasm's (its first lines say what a module gives), and
 //! so are the limits: nothing to import, [`gay_wasm::MAX_MEMORY`] of memory,
 //! and ysc's time limit, which holds while a module runs. A thread moves the
-//! engine's epoch on every [`TICK`] while a call runs; compiled code sees that at its
+//! engine's epoch on every `TICK` while a call runs; compiled code sees that at its
 //! next loop or call and asks ysc whether to go on.
 //!
 //! Integers and floats come out as on wasmi, bit for bit. What a NaN is made

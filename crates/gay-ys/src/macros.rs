@@ -352,7 +352,7 @@ pub fn expand(h: &str, f: &[Value]) -> CR<Option<Value>> {
     }))
 }
 
-/// (fn name? [params] body...) or (fn name? ([params] body...)+) into fn*
+/// `(fn name? [params] body...)` or `(fn name? ([params] body...)+)` into fn*
 /// with plain symbol params.
 fn expand_fn(a: &[Value]) -> CR<Value> {
     let (name, rest) = match a.first() {

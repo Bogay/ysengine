@@ -85,7 +85,7 @@ pub fn error(app: &str, id: &str, msg: &str) {
 pub struct Done<'a> {
     pub id: &'a str,
     pub method: &'a str,
-    /// Path and query; the log has the path only ([`path_shown`]).
+    /// Path and query; the log has the path only (`path_shown`).
     pub target: &'a str,
     pub status: u16,
     pub ms: f64,

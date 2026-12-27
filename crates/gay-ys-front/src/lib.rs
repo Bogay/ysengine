@@ -9,7 +9,7 @@
 //!        ─build─▶ forms (form::V) ─transform (+ references)─▶ ─construct─▶ ─print─▶ Clojure text
 //! ```
 //!
-//! [`read`] runs the stages up to the YS AST; [`compile`] and
+//! [`read`] runs the stages up to the YS AST; [`compile()`] and
 //! [`compile_blocks`] run them all and return what upstream's
 //! `yamlscript.compiler/compile` returns. `canon` prints the early stages in
 //! one text form that the parity tool (removed after 0.3.0) also got from

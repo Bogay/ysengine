@@ -132,7 +132,7 @@ fn entries(body: &str) -> Vec<String> {
     out
 }
 
-/// A Cargo.toml's [package] name and version, and the version line's byte range.
+/// A Cargo.toml's `[package]` name and version, and the version line's byte range.
 pub fn cargo_package(toml: &str) -> Option<(String, String, std::ops::Range<usize>)> {
     let mut in_package = false;
     let (mut name, mut version) = (None, None);

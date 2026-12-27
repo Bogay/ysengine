@@ -15,7 +15,7 @@
 //! where it returns. Top-level forms compile and run the same way as
 //! function bodies ([`eval_top`]).
 //!
-//! The profiler sees each closure call (`hook_enter` in [`vcall`] and
+//! The profiler sees each closure call (`hook_enter` in `vcall` and
 //! `call_closure`). With the debugger on, a
 //! function runs its debug code (`Arity::debug_code`): the same body with a
 //! [`Op::DebugHere`] before each call's arguments and a [`Op::DebugCallPos`]
@@ -78,10 +78,10 @@ pub enum Op {
     Throw(u32),
     /// `try`: run `subs[body]`; a throw out of it, when there is a handler,
     /// goes into register `slot` and `subs[handler]` runs; `subs[finally]`
-    /// runs after either ([`NONE`]: no handler or finally). A `recur` in the
+    /// runs after either (`NONE`: no handler or finally). A `recur` in the
     /// handler or the finally (the compiler lets those reach the enclosing
     /// loop; only the body can't) goes to `head`, or out of this code when
-    /// it is a `try`'s too (`head` is [`NONE`]).
+    /// it is a `try`'s too (`head` is `NONE`).
     Try { dst: u32, body: u32, slot: u32, handler: u32, finally: u32, head: u32 },
     /// `defonce`: when `vars[var]` is bound, dst = the var and go to `skip`.
     DefOnce { dst: u32, var: u32, skip: u32 },

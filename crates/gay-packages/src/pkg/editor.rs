@@ -168,8 +168,8 @@ fn project_files(project: &Path) -> Vec<String> {
 /// installed unless `force` is true. "offer" (`name`) installs an official
 /// plugin ([`offers`]) for the editor itself, not the game, and answers
 /// `{"installed": name}`. "pack" packs files of the game as an
-/// asset pack ([`pack_assets`]) and "game" the whole game as a game package
-/// ([`pack_game`]); both answer with it, not the list.
+/// asset pack (`pack_assets`) and "game" the whole game as a game package
+/// (`pack_game`); both answer with it, not the list.
 pub fn answer(game: &Path, r: &Value) -> Result<Value, String> {
     let s = |k: &str| r.get(k).and_then(Value::as_str).map(str::to_string);
     let force = r.get("force").and_then(Value::as_bool).unwrap_or(false);

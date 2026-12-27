@@ -138,14 +138,14 @@ fn list(v: &Json) -> Vec<Json> {
 }
 
 /// The nearest entity called name seen from id, as scripts-step finds it:
-/// id's child "<id>/<name>", a sibling in the same prefab instance, then
+/// id's child `<id>/<name>`, a sibling in the same prefab instance, then
 /// the plain name.
 fn nearest(ids: &std::collections::HashSet<String>, id: &str, name: &str) -> String {
     let parts: Vec<&str> = id.split('/').collect();
     (1..=parts.len()).rev().map(|n| format!("{}/{name}", parts[..n].join("/"))).find(|c| ids.contains(c)).unwrap_or_else(|| name.to_string())
 }
 
-/// The ids of an entity's prefab children, "<id>/<name>" and theirs in
+/// The ids of an entity's prefab children, `<id>/<name>` and theirs in
 /// turn, as the scene module expands them (45-scene.ys scene-impl-expand):
 /// a listens or an entity prop may name one.
 fn child_ids(e: &Json, id: &str, prefabs: Option<&serde_json::Map<String, Json>>, depth: u32, ids: &mut std::collections::HashSet<String>) {

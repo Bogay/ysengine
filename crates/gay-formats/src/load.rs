@@ -37,7 +37,7 @@ macro_rules! input_kinds {
             /// Every kind, in this order.
             pub const ALL: &'static [InputKind] = &[$(InputKind::$kind,)*];
 
-            /// The kind's fuzz target name (fuzz/fuzz_targets/<name>.rs).
+            /// The kind's fuzz target name (`fuzz/fuzz_targets/<name>.rs`).
             pub const fn name(self) -> &'static str {
                 match self {
                     $(InputKind::$kind => $name,)*
@@ -431,7 +431,7 @@ fn yaml_key(k: serde_yaml_ng::Value) -> Result<String, LoadError> {
     })
 }
 
-/// `gay_ys::value::ORDERED` (crates/gay-ys), the key of an [`ordered_map`].
+/// `gay_ys::value::ORDERED` (crates/gay-ys), the key of an `ordered_map`.
 pub const ORDERED: &str = "\u{0}ordered";
 
 /// A map that keeps its keys' order through the engine's JSON, which sorts
@@ -1636,7 +1636,7 @@ pub struct FsInput<'a> {
     pub as_: Option<&'a str>,
     pub shown: &'a str,
     /// `"ordered" true`: yaml and json maps keep the file's key order, as
-    /// [`ordered_map`]s.
+    /// `ordered_map`s.
     pub ordered: bool,
 }
 
