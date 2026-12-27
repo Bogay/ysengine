@@ -44,6 +44,13 @@ pub fn reverb_impulse(room: f64, damp: f64, rate: f64, channel: usize) -> Vec<f3
     gay_dsp::reverb_impulse(gay_dsp::Room { room, damp }, rate, channel)
 }
 
+/// The start of a 16-bit WAV file, before its samples (crates/gay-formats/src/wav.rs):
+/// the page's recordings of a bus are the desktop's files.
+#[wasm_bindgen(js_name = wavHeader)]
+pub fn wav_header(rate: u32, channels: u16, frames: u32) -> Vec<u8> {
+    gay_formats::wav::header(rate, channels, u64::from(frames))
+}
+
 #[wasm_bindgen]
 pub struct AudioRules {
     mixer: Mixer,

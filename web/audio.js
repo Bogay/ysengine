@@ -105,6 +105,7 @@ export class GameAudio {
     this.made = new Map();    // name -> {rate, channels, samples}: sound-make's sounds
     this.musicKey = null;     // the key the music track plays under
     this.nodes = new Map();   // key -> { want: {gain, pitch, pan}, src?, gain?, panner? }
+    this.recordings = new Map(); // fs request id -> {stop, dropped}: buses being recorded
     this.busGraph = new Buses(() => ctx, (...a) => this.module.reverbImpulse(...a)); // where sounds go: master, music, sound and the game's
   }
 
@@ -176,13 +177,60 @@ export class GameAudio {
     if (this.rules) this.call((r) => r.setMuted(muted));
   }
 
-  /** Stop every voice at once (the game restarts). */
+  /** Stop every voice at once (the game restarts), and drop its recordings. */
   stopVoices() {
+    this.dropRecordings();
     if (this.rules || this.queue.length) this.with((r) => r.stopVoices());
+  }
+
+  dropRecordings() {
+    for (const r of this.recordings.values()) { r.dropped = true; r.stop?.(); }
+    this.recordings.clear();
+  }
+
+  /** Record what `bus` plays as a WAV file (an fs write of its sound, web/fs.js
+   *  `laterAnswer`), from now, up to `secs` seconds. Once it records, `ended` is a
+   *  promise of `{wav, secs}`. Null, here or there, when the game restarted. */
+  async record(id, bus, secs) {
+    if (this.recordings.has(id)) throw new Error(`${JSON.stringify(id)} is still recording`);
+    const own = { stop: null, dropped: false, stopped: false };
+    this.recordings.set(id, own);
+    try {
+      const m = await loadEngine();
+      if (!running() || this.muted) throw new Error('no sound here to record (the page plays none before the first click or key press, or it is muted)');
+      if (!this.busGraph.defs.has(bus)) throw new Error(`${JSON.stringify(bus)} is no bus (use master, music, sound or one of config's buses)`);
+      const { stop, ended } = await this.busGraph.record(bus, secs);
+      own.stop = stop;
+      if (own.stopped || own.dropped) stop();
+      if (own.dropped) return null;
+      return { ended: ended.then((samples) => {
+        if (own.dropped) return null;
+        this.recordings.delete(id);
+        const head = m.wavHeader(ctx.sampleRate, 2, samples.length / 2);
+        const wav = new Uint8Array(head.length + samples.byteLength);
+        wav.set(head);
+        wav.set(new Uint8Array(samples.buffer), head.length); // little-endian, as every browser's machine is
+        return { wav, secs: samples.length / 2 / ctx.sampleRate };
+      }) };
+    } catch (e) {
+      if (own.dropped) return null;
+      this.recordings.delete(id);
+      throw e;
+    }
+  }
+
+  /** End a recording now, with what it has; false when there is none of that id. */
+  stopRecording(id) {
+    const own = this.recordings.get(id);
+    if (!own) return false;
+    own.stopped = true;
+    own.stop?.();
+    return true;
   }
 
   /** The game is going away: stop its music and voices for good. */
   close() {
+    this.dropRecordings();
     if (this.rules) this.call((r) => r.close());
     this.busGraph.close();
     this.closed = true;

@@ -220,6 +220,33 @@ export class Folder {
 /** The fs operations that ask the player (crates/gay-core/src/fs_check.rs DIALOG_OPS). */
 export const DIALOG_OPS = new Set(['save-as', 'open-file', 'offer']);
 
+/** Is request `r` answered in a later input? One that asks the player, or
+ *  that records a bus or stops doing so (crates/gay-core/src/fs_check.rs is_sound). */
+export const isLater = (r) => DIALOG_OPS.has(r.fs) || r.fs === 'stop-sound' || (r.fs === 'write' && r.sound != null);
+
+/** Carry out a checked request that `isLater` (fsCheck's answer req, for
+ *  the folder) for `game`, and give its answer; null for none. A recording
+ *  answers twice, as crates/gay-core/src/game/record_sound.rs does: once it
+ *  records, and once its file is there. */
+export async function laterAnswer(game, m, folder, req) {
+  if (req.op === 'stop-sound') {
+    if (!game.audio.stopRecording(req.id)) throw new Error(`stop-sound: nothing records as ${JSON.stringify(req.id)}`);
+    return null;
+  }
+  if (req.op !== 'write-sound') return fileDialog(m, folder, req);
+  try {
+    const started = await game.audio.record(req.id, req.bus, req.secs);
+    if (!started) return null; // the game restarted meanwhile: it asked for nothing
+    game.fsEvents[req.id] = { recording: true };
+    const got = await started.ended;
+    if (!got) return null;
+    await (req.user ? folder.user : folder).write(req.parts, got.wav);
+    return { ok: true, secs: got.secs };
+  } catch (e) {
+    throw new Error(`write ${req.shown}: ${e.message ?? e}`);
+  }
+}
+
 /** The largest file an open-file reads (crates/gay-core/src/dialogs.rs MAX_OPEN). */
 export const MAX_OPEN = 64 << 20;
 

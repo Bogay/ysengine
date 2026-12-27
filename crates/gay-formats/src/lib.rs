@@ -49,6 +49,7 @@ pub mod save_slot;
 pub mod serde_read;
 pub mod sources;
 pub mod version;
+pub mod wav;
 pub mod wire;
 pub mod yaml_out;
 pub mod yaml_patch;

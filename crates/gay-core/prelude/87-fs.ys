@@ -66,6 +66,16 @@ defn fs-write-canvas(id path canvas): hash-map("fs" "write" "id" id "path" path 
 #   fx(s fs-write-screen("shot" "user://shots/1.png"))
 defn fs-write-screen(id path): hash-map("fs" "write" "id" id "path" path "screen" true)
 
+# Record what an audio bus plays as a WAV file, for secs seconds (up to 300).
+# It is answered twice: fs-recording? once it records (start the song then),
+# and fs-ok? once the file is there. fs-stop-sound ends it early.
+#   fx(s fs-write-sound("bounce" "user://song.wav" 16))
+defn fs-write-sound(id path secs bus="master"):
+  =>: hash-map("fs" "write" "id" id "path" path "sound" hash-map("bus" bus "secs" secs))
+
+# End the recording of this id now: its file has what played so far.
+defn fs-stop-sound(id): hash-map("fs" "stop-sound" "id" id)
+
 # Write bytes as they are: a base64 string (what a "bytes" read answers) or
 # a list of integers 0 to 255. Answers like fs-write. For a game's own
 # binary data (a packed level, a recorded replay, a custom format) in a
@@ -151,10 +161,13 @@ defn fs-changed(in id): get(fs-answer(in id) "changed")
 # no such request.
 defn fs-answer(in id): get-in(in ["fs" id])
 
-# Did that request succeed? nil while unanswered.
+# Did that request succeed? nil while unanswered, or still recording.
 defn fs-ok?(in id):
   a =: fs-answer(in id)
-  when a: not(contains?(a "error"))
+  when (a && not(get(a "recording"))): not(contains?(a "error"))
+
+# Did that fs-write-sound start recording, in this input?
+defn fs-recording?(in id): boolean(get(fs-answer(in id) "recording"))
 
 # Its error message, or nil.
 defn fs-error(in id): get(fs-answer(in id) "error")

@@ -302,6 +302,18 @@ impl Files {
         self.place(path, &req.at)
     }
 
+    /// Check a request against what may be done here (fs_check.rs `check`).
+    pub fn check(&self, r: &Value) -> Result<fs_check::Request, String> {
+        fs_check::check(r, &self.rules())
+    }
+
+    /// Write a file the engine made for the game, a recorded sound, where its `write` asked.
+    pub fn write_made(&self, path: &str, bytes: &[u8]) -> Result<(), String> {
+        let req = self.check(&json!({"fs": "write", "path": path, "text": ""}))?;
+        let at = self.place(path, &req.at)?;
+        write_atomic(&at, bytes).map_err(|e| req.io_error("write", e.kind() == std::io::ErrorKind::NotFound, &e.to_string()))
+    }
+
     /// Is this a `write` of the whole picture that goes ahead?
     pub fn writes_screen(&self, r: &Value) -> bool {
         r.get("screen") == Some(&Value::Bool(true)) && fs_check::check(r, &self.rules()).is_ok_and(|q| q.op == Op::WriteScreen)
@@ -401,6 +413,9 @@ impl Files {
                 write_atomic(&at, &png).map_err(|e| io("write", e))?;
                 Ok(json!({ "ok": true }))
             }
+            // The shell takes these out first (Game::start_sounds).
+            Op::WriteSound { .. } => Err(format!("write {}: no sound here to record", req.shown)),
+            Op::StopSound => Err("stop-sound: no sound here to record".into()),
             Op::Handle => {
                 let meta = std::fs::metadata(&at).map_err(|e| io("handle", e))?;
                 if !meta.is_file() {

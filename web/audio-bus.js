@@ -21,7 +21,8 @@
 //
 // A bus with sends also goes, from its duck through a gain for each, into the
 // buses it names, which are made with it. A metered bus also goes, from its
-// duck, into an AnalyserNode for each of its two channels, which `levels` reads.
+// duck, into an AnalyserNode for each of its two channels, which `levels` reads,
+// and one being recorded into an AudioWorkletNode (web/audio-tap.js).
 //
 // Two differences, both small: the compressor looks 6 ms ahead, so a bus with
 // one is that much later than on the desktop, and a reverb whose room or
@@ -111,6 +112,7 @@ export class Buses {
       if (old?.parent !== d.parent || rebuilt.has(d.parent)) {
         n.duck.disconnect();
         for (const s of n.sends.values()) s.gain.disconnect();
+        for (const stop of n.taps) stop();
         for (const g of n.gone) this.unhook(n, g);
         if (n.room) this.unhook(n, n.room);
         this.nodes.delete(d.name);
@@ -222,6 +224,37 @@ export class Buses {
     return Object.fromEntries(this.heard);
   }
 
+  /** Record what bus `name` plays, from now, up to `secs` seconds: `ended` is
+   *  a promise of its samples as 16-bit left and right, in turn. It ends
+   *  early at `stop()`, and when the bus is made again elsewhere. */
+  async record(name, secs) {
+    const ctx = this.context();
+    if (!ctx.audioWorklet) throw new Error('this page can\'t record sound (no AudioWorklet: it needs https)');
+    await (ctx.gayTap ??= ctx.audioWorklet.addModule(new URL('./audio-tap.js', import.meta.url)));
+    const n = this.make(name);
+    const tap = new AudioWorkletNode(ctx, 'gay-tap', {
+      outputChannelCount: [1], channelCount: 2, channelCountMode: 'explicit',
+      processorOptions: { frames: Math.round(secs * ctx.sampleRate) },
+    });
+    const parts = [];
+    const stop = () => tap.port.postMessage('stop');
+    const ended = new Promise((resolve) => {
+      tap.port.onmessage = ({ data }) => {
+        if (data) { parts.push(data); return; }
+        n.taps.delete(stop);
+        try { n.duck.disconnect(tap); } catch { /* the bus was made again */ }
+        tap.disconnect();
+        const all = new Int16Array(parts.reduce((sum, p) => sum + p.length, 0));
+        let at = 0;
+        for (const p of parts) { all.set(p, at); at += p.length; }
+        resolve(all);
+      };
+    });
+    n.taps.add(stop);
+    n.duck.connect(tap).connect(ctx.destination); // its output is silent: it runs only while it leads somewhere
+    return { stop, ended };
+  }
+
   /** A `bus` command: ramp what it names (volume, level, effects, sends) over
    *  `fade`, from `when` on the context's clock (now when absent or past). */
   steer(c) {
@@ -299,6 +332,7 @@ export class Buses {
       gone: [],   // reverbs fading out: {convolver, wet, end}
       volume: gain(1), level: gain(1), duck: gain(1),
       meter: null, // {stereo, sides: an analyser for each channel}, on a metered bus
+      taps: new Set(), // the stop() of each recording being made of it
       sends: new Map(), // the bus sent to -> {gain, into: that bus's nodes}
       on: { highpass: false, lowpass: false, compressor: false, delay: false, reverb: false },
       idleAt: {}, // when an effect turned off stops: its filter steps to doing nothing

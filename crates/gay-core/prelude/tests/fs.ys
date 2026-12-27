@@ -1,6 +1,6 @@
 # Tests for 87-fs.ys.
 
-fs-test-in =:: {"fs": {"lvl": {"data": {"id": "x"}}, "txt": {"text": "hi"}, "ls": {"entries": [{"name": "a", "dir": false, "size": 1}]}, "w": {"ok": true}, "bad": {"error": "read nope - not found"}}}
+fs-test-in =:: {"fs": {"lvl": {"data": {"id": "x"}}, "txt": {"text": "hi"}, "ls": {"entries": [{"name": "a", "dir": false, "size": 1}]}, "w": {"ok": true}, "rec": {"recording": true}, "bad": {"error": "read nope - not found"}}}
 
 =>: check(
   expect("fs-list" fs-list("ls") {"fs" "list" "id" "ls" "path" ""})
@@ -32,6 +32,12 @@ fs-test-in =:: {"fs": {"lvl": {"data": {"id": "x"}}, "txt": {"text": "hi"}, "ls"
   expect("unbase64 spaces" fs-base64-bytes("R0 FZ\n") [71 65 89])
   expect("unbase64 empty" fs-base64-bytes("") [])
   expect("round trip" fs-base64-bytes(fs-bytes-base64(range(256))) vec(range(256)))
+  expect("fs-write-sound" fs-write-sound("b" "user://a.wav" 16) {"fs" "write" "id" "b" "path" "user://a.wav" "sound" {"bus" "master" "secs" 16}})
+  expect("fs-write-sound bus" get-in(fs-write-sound("b" "user://a.wav" 2 "drums") ["sound" "bus"]) "drums")
+  expect("fs-stop-sound" fs-stop-sound("b") {"fs" "stop-sound" "id" "b"})
+  expect("fs-recording?" fs-recording?(fs-test-in "rec") true)
+  expect("fs-recording? done" fs-recording?(fs-test-in "w") false)
+  expect("fs-ok? while recording" fs-ok?(fs-test-in "rec") nil)
   expect("fs-write-screen" fs-write-screen("s" "user://a.png") {"fs" "write" "id" "s" "path" "user://a.png" "screen" true})
   expect("fs-handle" fs-handle("h" "user://a.mp4") {"fs" "handle" "id" "h" "path" "user://a.mp4"})
   expect("fs-rename" fs-rename("r" "a" "b") {"fs" "rename" "id" "r" "path" "a" "to" "b"})

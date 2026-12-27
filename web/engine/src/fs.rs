@@ -20,7 +20,7 @@ fn target(t: &Target) -> Value {
 /// `no_capture`: a sandboxed game without `capture` allowed) before any IO.
 /// Answers `{"id", "error"}`, or what to do:
 /// `{"id", "op", "user", "parts", "shown"}` plus `as` (read), `text`
-/// (write), nothing more (write-screen, handle), `bytes` (write-bytes, base64), `canvas` (write-canvas, and save-as of a canvas), `to` {user parts} and `clash` (rename), `paths` (watch),
+/// (write), nothing more (write-screen, stop-sound, handle), `bus` and `secs` (write-sound), `bytes` (write-bytes, base64), `canvas` (write-canvas, and save-as of a canvas), `to` {user parts} and `clash` (rename), `paths` (watch),
 /// `emptyIfMissing` (list), `name` and `text` (save-as), `name` (offer) and
 /// `accept` and `as` (open-file).
 #[wasm_bindgen(js_name = fsCheck)]
@@ -41,6 +41,8 @@ pub fn fs_check(request: &str, has_user: bool, no_capture: Option<bool>) -> Resu
         Op::WriteBytes { bytes } => ("write-bytes", json!({ "bytes": fs_check::base64(bytes) })),
         Op::WriteCanvas { canvas } => ("write-canvas", json!({ "canvas": canvas })),
         Op::WriteScreen => ("write-screen", json!({})),
+        Op::WriteSound { bus, secs } => ("write-sound", json!({ "bus": bus, "secs": secs })),
+        Op::StopSound => ("stop-sound", json!({})),
         Op::Handle => ("handle", json!({})),
         Op::Rename { to, clash } => ("rename", json!({ "to": target(to), "clash": clash })),
         Op::Copy { to, clash } => ("copy", json!({ "to": target(to), "clash": clash })),

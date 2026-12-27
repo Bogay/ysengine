@@ -313,7 +313,11 @@ impl Game {
             // Dialogs answer in a later input, once the player chose (a bad
             // request at once, with the error). Outside a live run nothing
             // answers them: a replay's recording brings the player's answer.
-            let (dialogs, reqs): (Vec<Value>, Vec<Value>) = reqs.into_iter().partition(crate::fs_check::is_dialog);
+            let (dialogs, mut reqs): (Vec<Value>, Vec<Value>) = reqs.into_iter().partition(crate::fs_check::is_dialog);
+            // So do the recordings of a bus: a stop had no answer of its own.
+            if self.files.access == crate::files::Access::Read && (mode() == "replay" || self.recorded) {
+                reqs.retain(|r| !crate::fs_check::is_sound(r));
+            }
             let mut failed = Map::new();
             for r in dialogs {
                 let id = crate::files::request_id(&r);

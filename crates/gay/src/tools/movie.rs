@@ -12,6 +12,7 @@
 
 use crate::Headless;
 use gay_desktop::audio::Audio;
+use gay_formats::wav;
 use anyhow::{bail, Context, Result};
 use image::RgbaImage;
 use std::io::{Seek, SeekFrom, Write};
@@ -200,39 +201,11 @@ struct Track {
     buf: Vec<f32>,
 }
 
-/// The 44 bytes before a 16-bit PCM WAV's samples.
-fn wav_header(rate: u32, channels: u16, frames: u64) -> [u8; 44] {
-    let align = u32::from(channels) * 2;
-    let data = (frames * u64::from(align)).min(u64::from(u32::MAX - 36)) as u32;
-    let mut h = [0u8; 44];
-    let parts: [&[u8]; 13] = [
-        b"RIFF",
-        &(36 + data).to_le_bytes(),
-        b"WAVEfmt ",
-        &16u32.to_le_bytes(),
-        &1u16.to_le_bytes(), // PCM
-        &channels.to_le_bytes(),
-        &rate.to_le_bytes(),
-        &(rate * align).to_le_bytes(),
-        &(align as u16).to_le_bytes(),
-        &16u16.to_le_bytes(),
-        b"data",
-        &data.to_le_bytes(),
-        &[],
-    ];
-    let mut i = 0;
-    for p in parts {
-        h[i..i + p.len()].copy_from_slice(p);
-        i += p.len();
-    }
-    h
-}
-
 impl Track {
     fn open(path: PathBuf, rate: u32, channels: u16, from: f64) -> Result<Track> {
         let f = std::fs::File::create(&path).with_context(|| format!("writing {}", path.display()))?;
         let mut file = std::io::BufWriter::new(f);
-        file.write_all(&wav_header(rate, channels, 0))?;
+        file.write_all(&wav::header(rate, channels, 0))?;
         let first = (from * f64::from(rate)).round() as u64;
         Ok(Track { file, path, rate, channels, pulled: 0, first, written: 0, heard: false, buf: Vec::new() })
     }
@@ -270,7 +243,7 @@ impl Track {
         let frames = frames.min(self.written);
         f.set_len(44 + frames * u64::from(self.channels) * 2)?;
         f.seek(SeekFrom::Start(0))?;
-        f.write_all(&wav_header(self.rate, self.channels, frames))?;
+        f.write_all(&wav::header(self.rate, self.channels, frames))?;
         Ok(true)
     }
 }
@@ -477,17 +450,6 @@ mod tests {
         assert_eq!(place("user://clips/a.gif"), (dir.join("a-2.gif"), "user://clips/a-2.gif".into()));
         assert_eq!(place("a.gif").1, "a-2.gif");
         std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[test]
-    fn wav_header_reads_back() {
-        let h = wav_header(48_000, 2, 10);
-        assert_eq!(&h[0..4], b"RIFF");
-        assert_eq!(u32::from_le_bytes(h[4..8].try_into().unwrap()), 36 + 40);
-        assert_eq!(u16::from_le_bytes(h[22..24].try_into().unwrap()), 2);
-        assert_eq!(u32::from_le_bytes(h[24..28].try_into().unwrap()), 48_000);
-        assert_eq!(u32::from_le_bytes(h[28..32].try_into().unwrap()), 192_000);
-        assert_eq!(u32::from_le_bytes(h[40..44].try_into().unwrap()), 40);
     }
 
     #[cfg(feature = "audio")]

@@ -130,6 +130,8 @@ for files: many of them, YAML, text or [bytes](#binary-files), listed, read when
 | `{"fs" "write" "id" i "path" "user://ghost.bin" "bytes" b}` | `{"ok" true}`: bytes as they are, `b` a base64 string or a list of integers 0 to 255 (at most 64 MiB) |
 | `{"fs" "write" "id" i "path" "user://board.png" "canvas" c}` | `{"ok" true}`: canvas `c` as a PNG (see [Saving a canvas](#saving-a-canvas)) |
 | `{"fs" "write" "id" i "path" "user://shot.png" "screen" true}` | `{"ok" true}`: the whole picture as a PNG (see [Saving the screen](#saving-the-screen)) |
+| `{"fs" "write" "id" i "path" "user://a.wav" "sound" {"bus" "master" "secs" 16}}` | `{"recording" true}` once it records, then `{"ok" true "secs" 16.0}` once the file is there (see [Recording a bus](#recording-a-bus)) |
+| `{"fs" "stop-sound" "id" i}` | none of its own: the recording of that id ends and answers |
 | `{"fs" "handle" "id" i "path" "user://shot.png"}` | `{"name" n "file" handle "size" bytes}`: a handle that an http upload sends the file by (see [http](http.md#uploading-files)) |
 | `{"fs" "rename" "id" i "path" p "to" q}` | `{"ok" true}` |
 | `{"fs" "copy" "id" i "path" p "to" q}` | `{"ok" true}`: a file's bytes as they are (an image, a sound), to a new path |
@@ -247,6 +249,37 @@ is until the upload is answered: the desktop reads it as the request goes out.
 - A [sandboxed game](../sharing.md#sandboxed-runs) gets both only with `--allow capture`, and a
   hosted game gets no fs answers.
 
+## Recording a bus
+
+`"sound"` in a `write` records what an [audio bus](sound.md#buses) plays as a WAV file: a music
+app's export button, a player's jam, a voice line made from the game's own sounds.
+
+```yaml
+defn update(s in):
+  cond:
+    in.pressed.e: fx(s fs-write-sound("bounce" "user://song.wav" 16))
+    fs-recording?(in "bounce"): fx(s play-music("song"))
+    fs-ok?(in "bounce"): fx(s fs-offer("save" "user://song.wav" "My song.wav"))
+    fs-error(in "bounce"): fx(s {"log" fs-error(in "bounce")})
+    else: s
+```
+
+It takes as long as it lasts, since it records the sound as it plays. The answer comes twice:
+`{"recording" true}` once it records, which is when to start the song, and
+`{"ok" true "secs" 16.0}` once the file is there. `fs-stop-sound("bounce")` ends it early, and the
+file has what played so far.
+
+- The file is 16-bit PCM, at the rate the machine plays at (48,000 Hz on most), in stereo (mono on
+  a mono device). It starts with the few milliseconds before the game's first sound.
+- The sound is taken at the end of the bus, after its effects, volume, level and ducking; `master`
+  is what the speakers get. What is over 1 clips, as it does there.
+- A recording lasts up to 300 seconds, which is 58 MB at 48,000 Hz. Two may run at once under two
+  ids; a second request under the id of one still going answers an error.
+- With no sound (`--mute`, no output device, a page before its first click or key press) the
+  answer is an error. `gay movie` renders a whole recording's sound without playing it.
+- A restart drops the recording and writes nothing. A hot reload that moves the bus to another
+  parent ends it there.
+
 ## Binary files
 
 A game's own binary data (a packed level, a recorded ghost run, a file format of its own, a picture it
@@ -360,6 +393,8 @@ The effects:
 | `fs-write-yaml(id path data [header])`, `fs-write-json(id path data)`, `fs-write-text(id path text)` | Writes as YAML (with `header` lines as comments), JSON or text whatever the path. |
 | `fs-write-bytes(id path bytes)`, `fs-write-canvas(id path canvas)` | Writes bytes as they are, and a canvas as a PNG. |
 | `fs-write-screen(id path)` | Writes the whole picture as a PNG: see [Saving the screen](#saving-the-screen). |
+| `fs-write-sound(id path secs bus="master")` | Records what a bus plays as a WAV file: see [Recording a bus](#recording-a-bus). |
+| `fs-stop-sound(id)` | Ends that recording now. |
 | `fs-handle(id path)` | Asks for a handle to a file under `user://`, for an http upload; `fs-file(in id)` reads it from the answer. |
 | `fs-rename(id path to)`, `fs-copy(id path to)`, `fs-delete(id path)`, `fs-mkdir(id path)` | Renames, copies, deletes and makes files and folders. |
 | `fs-copy-picked(id file to)` | Copies a file the player picked into the game's folder (or `user://`): see below. |
@@ -371,7 +406,8 @@ Reading the answers:
 | Function | What it does |
 | --- | --- |
 | `fs-answer(in id)` | The whole answer, or `nil` when this input answers no request with that id. |
-| `fs-ok?(in id)` | True, false, or `nil` (unanswered). |
+| `fs-ok?(in id)` | True, false, or `nil` (unanswered, or still recording). |
+| `fs-recording?(in id)` | Did that `fs-write-sound` start to record in this input? |
 | `fs-error(in id)`, `fs-data(in id)`, `fs-text(in id)`, `fs-entries(in id)` | One part of the answer, or `nil` when it isn't there. |
 | `fs-bytes(in id)` | A bytes read's bytes, decoded to a vector. |
 | `fs-changed(in id)` | A watch's changed paths. |

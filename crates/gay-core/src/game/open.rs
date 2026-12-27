@@ -174,6 +174,7 @@ impl Game {
             sources: crate::plugin_sources::Sources::new(if mode() == "shot" { crate::plugin_sources::Mode::Off } else { crate::plugin_sources::Mode::Quiet }),
             notify: crate::notify::Notify::new(if mode() == "shot" { crate::notify::Mode::Off } else { crate::notify::Mode::Quiet }, notifier),
             fs_events: Map::new(),
+            recordings: Default::default(),
             assets_written: Vec::new(),
             dialogs: Default::default(),
             recorded: false,

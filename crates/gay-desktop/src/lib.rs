@@ -8,6 +8,7 @@
 pub mod audio;
 #[cfg(feature = "audio")]
 pub mod audio_bus;
+pub mod audio_record;
 #[cfg(feature = "audio")]
 pub mod audio_source;
 pub mod clipboard;

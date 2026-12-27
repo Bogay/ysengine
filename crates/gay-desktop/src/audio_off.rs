@@ -28,6 +28,9 @@ impl Out {
         match *self {}
     }
     pub fn clear_cache(&mut self) {}
+    pub fn record(&self, _: &str, _: f64) -> Option<crate::audio_record::Recording> {
+        match *self {}
+    }
     pub fn level(&self, _: &str) -> Level {
         match *self {}
     }

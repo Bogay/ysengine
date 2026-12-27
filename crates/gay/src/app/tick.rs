@@ -81,6 +81,9 @@ impl App {
         let places = host_before(&mut self.hosts, &mut self.game, self.win.as_mut().map(|w| &mut w.gpu), &mut input);
         answer_picks(&self.game, self.win.as_mut().map(|w| &mut w.gpu), logical, &mut input, &mut self.hosts);
         self.game.performance_record(&self.dev.meter.frames, self.dev.meter.gpu_ms());
+        // A game that starts may record at once: its buses are there first.
+        self.audio.game_started(self.game.starts, &self.game.config.buses);
+        self.game.start_sounds(&mut self.audio, &input);
         answer_fs(&mut self.game, self.win.as_mut().map(|w| &mut w.gpu), logical, &mut input);
         self.game.answer_load(&mut input);
         self.game.answer_http(&mut input);
@@ -491,7 +494,7 @@ impl App {
         let elapsed = (now - self.last).as_secs_f64().min(0.25);
         self.last = now;
 
-        if self.game.poll_dialogs() {
+        if self.game.poll_dialogs() | self.game.finish_sounds(&mut self.audio) {
             self.dirty = true;
         }
         // The launcher's requests, answered even while the game is stopped by an error.
