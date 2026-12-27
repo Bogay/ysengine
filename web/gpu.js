@@ -17,7 +17,7 @@
 // device lost later (Game notices it: renderer.lost) is remembered for the
 // tab, so a reload starts on WebGL2.
 
-import { loadEngine } from './wasm.js';
+import { loadEngine, OldBrowser } from './wasm.js';
 
 /** Why the page can't draw: the module isn't built, or the browser has
  *  neither WebGPU nor WebGL2. `message` is for the player; `canvas` is the
@@ -63,6 +63,7 @@ export async function makeRenderer(canvas, choice = 'auto') {
   try {
     mod = await loadEngine();
   } catch (e) {
+    if (e instanceof OldBrowser) throw new NoRenderer(e.message, 'WebAssembly SIMD: not supported', canvas);
     const text = e?.status === 404 ? 'The engine\'s module (web/engine/pkg) is not built: run scripts/build-web.sh.'
       : 'The engine\'s module did not load. Check the connection and reload the page.';
     throw new NoRenderer(text, e?.message ?? String(e), canvas);
