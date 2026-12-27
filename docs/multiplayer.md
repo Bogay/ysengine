@@ -308,7 +308,7 @@ returning player time (a YS tick is a few milliseconds, so ten minutes of play t
 minute or two to replay). Past 64 MiB, about half an hour of such a game, the relay
 drops a room's log. From then on a disconnect ends the game: the others hear `leave`,
 and a player who comes back gets an error. A room with [open seats](#open-seats)
-plays on, but takes nobody new. A native relay also caps the
+plays on, but takes nobody new and is listed as full. A native relay also caps the
 logs of all its rooms together at 512 MiB: past that, a room that would grow its
 log drops it instead. (A Cloudflare room keeps its log in its own storage.) Both
 numbers are app.yaml `limits` (`log-mb`, `logs-mb`).

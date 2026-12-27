@@ -290,7 +290,12 @@ defn no-log-checks(base):
     tell: p0 {'type' 'input' 'tick' 3 'input' {'a' 1}}
     echo =: until(p0 'input')
     check '...and it plays on': echo.tick 3
-    hang-up: vector(a b2 p0 p1)
+    lobby =: socket(base '/_rooms')
+    unlisted =: listed(lobby room {})
+    check '...and the lobby offers it to nobody': nil?(unlisted) true
+    l =: listed(lobby room {'watch' true})
+    check '...but lists it as full': vector(l.full l.seated) [true 1]
+    hang-up: vector(a b2 p0 p1 lobby)
 
 # The relay's folder with the log's limit at 0.
 defn relay-without-log():

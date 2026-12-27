@@ -167,7 +167,7 @@ defn finish(r event):
     server-impl-ask?(r): server-impl-bind(r \(finish(_ event)))
     else:
       r =: if((nil?(st(r "room")) || some(taken? st(r "seats"))) r empty-room(r))
-      l =: listing(r event.key)
+      l =: listing(r event.key get(event.log "full"))
       r =:
         if l == st(r "told"):
           =>: r
@@ -656,8 +656,9 @@ defn frontier(r):
 
 #----------------------------------------------------------------- listing
 
-# The room as the lobby lists it (nil: private, or nobody in it).
-defn listing(r name):
+# The room as the lobby lists it (nil: private, or nobody in it). `log-gone`: its
+# log was dropped, so a game that plays takes nobody new.
+defn listing(r name log-gone):
   rmap =: st(r "room")
   seats =: st(r "seats")
   cond:
@@ -665,7 +666,7 @@ defn listing(r name):
     else:
       open =: rm(r "open")
       started =: rm(r "started")
-      full =: (some?(open) && (count(filter(taken? seats)) >= open)) || (started && nil?(open))
+      full =: (some?(open) && (count(filter(taken? seats)) >= open)) || (started && (nil?(open) || log-gone))
       l =: hash-map("room" name "game" rm(r "game") "players" rm(r "players") "seated" seated(r)
                     "delay" rm(r "delay") "locked" not(blank-str?(rm(r "password"))) "runtime" rm(r "runtime"))
       l =: if(blank-str?(rm(r "packs")) l assoc(l "packs" rm(r "packs")))
