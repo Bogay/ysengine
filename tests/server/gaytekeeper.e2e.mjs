@@ -443,6 +443,10 @@ async function checks(base, where) {
   await say(base, 22, 'gaytekeeper r-');
   await say(base, 22, 'gaytekeeper r+');
   await tick(base);
+  await say(base, 22, 'gaytekeeper r+ after=0.8.0');
+  await say(base, 22, 'gaytekeeper r-');
+  ok('r- and r+ drop the wait during a test too', await say(base, 22, 'gaytekeeper r+'), `Approved ${short(22)} by ann, with 0 ahead of it in the queue.`);
+  await tick(base);
   hub.ci(22, 'success');
   hub.meanwhile['GET /git/ref/heads/main'] = async () => { await say(base, 22, 'gaytekeeper r+ after=0.8.0'); };
   await tick(base);
