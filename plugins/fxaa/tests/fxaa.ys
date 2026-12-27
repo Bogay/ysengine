@@ -1,0 +1,7 @@
+!ys-0
+# Tests for the fxaa plugin: run with scripts/test-packages.sh fxaa.
+
+=>: check(
+  expect("the shader compiles" get(get(deref(engine-shaders) "fxaa-smooth") "error") nil)
+  expect("the post pass" fxaa-post() {"post" "fxaa-smooth" "params" {"soft" 0.5}})
+  expect("soft stays from 0 to 1" mapv(\(get-in(fxaa-post(_) ["params" "soft"])) [-1 0 0.75 3]) [0 0 0.75 1]))

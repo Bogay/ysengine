@@ -833,3 +833,48 @@ fn ao_plugin_darkens_corners() {
         }
     }
 }
+
+/// The fxaa plugin (plugins/fxaa) gives a slanted edge steps in between, also
+/// where the picture ends in nothing, and leaves flat surfaces as they are.
+#[test]
+fn fxaa_plugin_smooths_edges() {
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = std::env::temp_dir().join(format!("gay-engine-fxaa-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = "!ys-0\ndefn config(): hash-map(\"requires\" [\"fxaa\"])\ndefn init(env): hash-map()\ndefn update(s i): s\n\
+               defn view(s): vector(fxaa-post())\n";
+    std::fs::write(dir.join("main.ys"), src).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
+    assert_eq!(game.error, None);
+    let instance = instance();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    assert_eq!(gpu.set_shaders(&game.shaders), Vec::<String>::new());
+    use serde_json::json;
+    let posts: Vec<serde_json::Value> = game.view.nodes().map(gay_render::node::Node::to_json).collect();
+    let mut shot = |smooth: bool, color: &str| {
+        let mut world = vec![
+            json!({"camera3d": [0, 0, 10], "target": [0, 0, 0], "ortho": 8}),
+            json!({"mesh": "cube", "rot": [0, 0, 0.1], "scale": [4, 4, 1], "unlit": true, "color": color}),
+        ];
+        if smooth {
+            world.extend(posts.iter().cloned());
+        }
+        let view = json!([{"rect": [0, 0, 128, 128], "color": [1, 1, 1, 1]}, {"group": world}]);
+        gpu.render_to_image((128, 128), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap()
+    };
+    for color in ["black", "red"] {
+        let (plain, smooth) = (shot(false, color), shot(true, color));
+        let flat = [*plain.get_pixel(64, 64), *plain.get_pixel(5, 5)];
+        let between = |img: &image::RgbaImage| img.pixels().filter(|p| !flat.contains(p)).count();
+        assert_eq!(between(&plain), 0, "{color}: hard edges without it");
+        // Four edges of 64 pixels, most of them blended.
+        assert!(between(&smooth) > 120, "{color}: {} pixels in between", between(&smooth));
+        for (x, y) in [(64, 64), (40, 64), (64, 88), (5, 5), (120, 64)] {
+            assert_eq!(smooth.get_pixel(x, y), plain.get_pixel(x, y), "{color}: flat at {x} {y}");
+        }
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
