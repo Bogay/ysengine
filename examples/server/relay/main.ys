@@ -408,7 +408,7 @@ defn hello-gated(r id m g rand event now):
         "runtime" runtime-of(m) "netcode" netcode-of(m) "packs" packs-of(m)
         "open" when((seats == "open") max(players min(max-seats or(get(m "max") max-seats))))
         "watch" boolean(get(m "watch")) "secret" subs(rand 0 32) "seed" seed-of(subs(rand 32 48))
-        "wt-key" subs(rand 48))
+        "wt-key" subs(rand 48) "now" now)
       =>: if(h.watch watch(r id h event) seat(r id h event))
 
 defn meta-problem(meta):
@@ -565,7 +565,7 @@ defn reclaim(r id me h event):
   r =: send-to(r id start-message(r))
   r =: update-in(r ["send"] conj hash-map("to" id "replay" h.from))
   r =: if(took-over r tell-others(r me hash-map("type" "back" "player" me)))
-  =>: alarm(r 0)
+  =>: alarm(r h.now)
 
 #----------------------------------------------------------- WebTransport
 
