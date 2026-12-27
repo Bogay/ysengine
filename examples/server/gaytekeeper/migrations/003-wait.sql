@@ -1,5 +1,3 @@
--- What an approved pull request waits for before its turn: a release ('0.8.0')
--- or another pull request ('#12'), NULL for nothing or once it is there. `done`
--- keeps it for `retry`.
+-- The release ('0.8.0') an approved pull request waits for before its turn, NULL
+-- for none or once it is out.
 ALTER TABLE queue ADD COLUMN wait_for TEXT;
-ALTER TABLE done ADD COLUMN wait_for TEXT;
