@@ -494,7 +494,7 @@ pub fn load_findings(files: &str, prelude: &str) -> String {
     };
     let only: Vec<&String> = own.keys().filter(code).collect();
     let said: Value = serde_json::from_str(&code_request(&json!({"op": "lint", "only": only}).to_string(), files, prelude)).unwrap_or_default();
-    json!(gay_ys_host::code::load_lines(&said["ok"])).to_string()
+    json!(gay_ys_host::rules::load_lines(&said["ok"])).to_string()
 }
 
 /// `ysc <version>`.

@@ -597,7 +597,7 @@ pub fn load_findings(root: &Path) -> Vec<String> {
         return vec![];
     }
     let Ok(a) = Files::new(root, Access::Read).code(&json!({"fs": "code", "op": "lint", "only": only})) else { return vec![] };
-    gay_ys_host::code::load_lines(&a)
+    gay_ys_host::rules::load_lines(&a)
 }
 
 /// The game's YS files under root, relative to it: main.ys, src/*.ys and
