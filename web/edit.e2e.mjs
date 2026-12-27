@@ -14,7 +14,7 @@ import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
-import { mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -108,7 +108,9 @@ try {
 
   await openGames();
   const [dl] = await Promise.all([p.waitForEvent('download', { timeout: 30000 }), click(ZIP)]);
-  const zipPath = join(mkdtempSync(join(tmpdir(), 'gay-edit-e2e-')), 'my-snake.zip');
+  const zipDir = mkdtempSync(join(tmpdir(), 'gay-edit-e2e-'));
+  process.on('exit', () => rmSync(zipDir, { recursive: true, force: true }));
+  const zipPath = join(zipDir, 'my-snake.zip');
   await dl.saveAs(zipPath);
   check('Download zip names it for the copy', dl.suggestedFilename() === 'my-snake.zip', dl.suggestedFilename());
   const zip = readFileSync(zipPath);

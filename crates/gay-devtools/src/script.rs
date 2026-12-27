@@ -841,7 +841,7 @@ mod tests {
     /// when the script stops on an error.
     #[test]
     fn bytes_are_written_and_the_end_has_its_asks() {
-        let d = std::env::temp_dir().join(format!("gay-script-end-{}", std::process::id()));
+        let d = gay_test_tmp::dir().join(format!("gay-script-end-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         let src = r#"!ys-0
@@ -876,7 +876,7 @@ defn main(dir):
 
     #[test]
     fn files_lists_and_exit_status() {
-        let d = std::env::temp_dir().join(format!("gay-script-test-{}", std::process::id()));
+        let d = gay_test_tmp::dir().join(format!("gay-script-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let src = r#"!ys-0
 defn main(dir):
@@ -903,7 +903,7 @@ defn main(dir):
 
     #[test]
     fn files_below_a_folder_hashes_and_uploads() {
-        let d = std::env::temp_dir().join(format!("gay-script-files-{}", std::process::id()));
+        let d = gay_test_tmp::dir().join(format!("gay-script-files-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("a/b")).unwrap();
         // Not UTF-8, and larger than one read.
@@ -1006,7 +1006,7 @@ defn main(dir):
     /// text, a file, a cookie, the answer's headers, its bytes in a file.
     #[test]
     fn a_fetch_sends_and_keeps_what_a_tool_needs() {
-        let d = std::env::temp_dir().join(format!("gay-script-fetch-{}", std::process::id()));
+        let d = gay_test_tmp::dir().join(format!("gay-script-fetch-{}", std::process::id()));
         std::fs::create_dir_all(&d).unwrap();
         let path = |n: &str| d.join(n).display().to_string();
         std::fs::write(d.join("a.png"), [0x89, 0, 0xff]).unwrap();

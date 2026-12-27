@@ -406,7 +406,7 @@ mod tests {
 
     #[test]
     fn finds_the_wasm_module_next_to_the_program() {
-        let dir = std::env::temp_dir().join(format!("gay-server-beside-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-server-beside-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let exe = dir.join("gay-server");
         std::fs::write(&exe, "").unwrap();

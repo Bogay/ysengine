@@ -187,7 +187,7 @@ fn yarn_spinner_test_plans() {
         }));
         plans.push((name, runs));
     }
-    let game = std::env::temp_dir().join(format!("gay-yarn-plans-{}", std::process::id()));
+    let game = gay_test_tmp::dir().join(format!("gay-yarn-plans-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&game);
     std::fs::create_dir_all(game.join("data")).unwrap();
     std::fs::write(game.join("main.ys"), MAIN).unwrap();

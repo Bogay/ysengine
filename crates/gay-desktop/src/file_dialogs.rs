@@ -154,7 +154,7 @@ mod tests {
 
     #[test]
     fn save_and_open_the_chosen_file() {
-        let dir = std::env::temp_dir().join(format!("gay-dialogs-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-dialogs-{}", std::process::id()));
         let at = dir.join("out/board.yaml");
         let saved = finish(Job::Save { name: "x.yaml".into(), bytes: b"n: 1\n".to_vec() }, Chosen::File(at.clone()));
         assert_eq!(saved, json!({"ok": true, "name": "board.yaml"}));

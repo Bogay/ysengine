@@ -50,6 +50,7 @@ clipboard = []
 notify = []
 
 [dev-dependencies]
+gay-test-tmp = { path = "../gay-test-tmp" }
 # The renderer's test helpers, for tests that open a game.
 gay-render = { path = "../gay-render", features = ["test-support"] }
 proptest = { version = "1", default-features = false, features = ["std"] }

@@ -52,7 +52,7 @@ defn o-later(req): later(json(hash-map('hook' req.secrets.GAY_SECRETS_HOOK)) fet
 "#;
 
 fn scratch(name: &str, yaml: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("gay-secrets-{name}-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-secrets-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("app/test")).unwrap();
     std::fs::create_dir_all(dir.join("secrets")).unwrap();

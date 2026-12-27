@@ -65,6 +65,7 @@ windows = { version = "0.62", optional = true, features = ["Data_Xml_Dom", "Foun
 [dev-dependencies]
 # Skips a test that misses a prerequisite, or fails it under CI (scripts/ci-skips.txt).
 gay-test-skip = { path = "../gay-test-skip" }
+gay-test-tmp = { path = "../gay-test-tmp" }
 # The renderer's test helpers, for tests that open a game.
 gay-render = { path = "../gay-render", features = ["test-support"] }
 

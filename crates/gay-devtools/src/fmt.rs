@@ -99,7 +99,7 @@ mod tests {
 
     #[test]
     fn formats_a_game_folder_and_checks() {
-        let dir = std::env::temp_dir().join(format!("gay-fmt-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-fmt-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::create_dir_all(dir.join("tests")).unwrap();
         std::fs::write(dir.join("main.ys"), "defn init(env): 1  \r\n\n\n").unwrap();

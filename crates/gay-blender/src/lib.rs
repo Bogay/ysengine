@@ -399,7 +399,7 @@ mod tests {
             gay_test_skip::skip("blender", "a real Blender runs only with GAY_BLENDER_TESTS=1");
             return;
         }
-        let dir = std::env::temp_dir().join(format!("gay-blender-test-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-blender-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("models")).unwrap();
         let make = "import bpy\nbpy.ops.mesh.primitive_cube_add()\no=bpy.context.object\no.name='Box'\no.location.x=0\no.keyframe_insert('location',frame=1)\no.location.x=2\no.keyframe_insert('location',frame=24)\no.animation_data.action.name='Slide'\nimport sys\nbpy.ops.wm.save_as_mainfile(filepath=sys.argv[-1])\n";

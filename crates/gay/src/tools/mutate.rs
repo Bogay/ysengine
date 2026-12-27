@@ -440,7 +440,7 @@ mod tests {
 
     #[test]
     fn tells_noticed_missed_and_unreached_changes_apart() {
-        let dir = std::env::temp_dir().join(format!("gay-mutate-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-mutate-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("tests")).unwrap();
         let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
         write(

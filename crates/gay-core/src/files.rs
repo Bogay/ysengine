@@ -727,7 +727,7 @@ mod tests {
     use crate::fs_check::parse_path;
 
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("gay-engine-files-{name}-{}", std::process::id()));
+        let d = gay_test_tmp::dir().join(format!("gay-engine-files-{name}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(&d).unwrap();
         d
@@ -1007,7 +1007,7 @@ mod tests {
         // copy of a picked file (open-file "as" "file"): its bytes, by its handle.
         // The player's pick, as the desktop's file dialogs keep it.
         fn picked(handle: &str) -> Option<PathBuf> {
-            (handle == "file-1-beep").then(|| std::env::temp_dir().join(format!("gay-files-picked-{}.wav", std::process::id())))
+            (handle == "file-1-beep").then(|| gay_test_tmp::dir().join(format!("gay-files-picked-{}.wav", std::process::id())))
         }
         f.picked = Some(picked);
         let handle = "file-1-beep";
@@ -1248,8 +1248,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn dangling_symlinks_cannot_escape() {
-        let root = std::env::temp_dir().join(format!("gay-files-dangling-{}", std::process::id()));
-        let outside = std::env::temp_dir().join(format!("gay-files-outside-{}", std::process::id()));
+        let root = gay_test_tmp::dir().join(format!("gay-files-dangling-{}", std::process::id()));
+        let outside = gay_test_tmp::dir().join(format!("gay-files-outside-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let _ = std::fs::remove_dir_all(&outside);
         std::fs::create_dir_all(&root).unwrap();

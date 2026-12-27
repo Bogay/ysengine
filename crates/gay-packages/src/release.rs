@@ -111,7 +111,7 @@ mod tests {
 
     #[test]
     fn a_statement_is_checked_by_the_pinned_key_and_only_goes_forward() {
-        let base = std::env::temp_dir().join(format!("gay-release-{}", std::process::id()));
+        let base = gay_test_tmp::dir().join(format!("gay-release-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&base);
         let pk = |seed: u8| ed25519_dalek::SigningKey::from_bytes(&[seed; 32]).verifying_key().to_bytes();
         let doc_of = |seed: u8| move |did: &str| -> Result<Value, String> {

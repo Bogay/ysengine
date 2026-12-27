@@ -23,7 +23,7 @@ impl Drop for Tmp {
 }
 
 fn tmp(name: &str) -> Tmp {
-    let p = std::env::temp_dir().join(format!("gay-bundle-{}-{name}", std::process::id()));
+    let p = gay_test_tmp::dir().join(format!("gay-bundle-{}-{name}", std::process::id()));
     drop(Tmp(p.clone())); // what a killed run left
     Tmp(p)
 }

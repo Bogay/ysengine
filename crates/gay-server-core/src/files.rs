@@ -328,7 +328,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn folders() {
-        let d = std::env::temp_dir().join(format!("gs-files-{}", std::process::id()));
+        let d = gay_test_tmp::dir().join(format!("gs-files-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         std::fs::create_dir_all(d.join("public/.well-known")).unwrap();
         std::fs::create_dir_all(d.join("public/.git")).unwrap();

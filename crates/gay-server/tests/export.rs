@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 static GLOBAL: gay_ys::mem::Counting<std::alloc::System> = gay_ys::mem::Counting(std::alloc::System);
 
 fn tmp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("gay-export-{name}-{}", std::process::id()));
+    let d = gay_test_tmp::dir().join(format!("gay-export-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     d
 }

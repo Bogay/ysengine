@@ -364,7 +364,7 @@ mod tests {
 
     #[test]
     fn storage_follows_the_signer_and_pins_its_key() {
-        let home = std::env::temp_dir().join(format!("gay-sandbox-{}", std::process::id()));
+        let home = gay_test_tmp::dir().join(format!("gay-sandbox-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let (game, base) = (home.join("game"), home.join("games"));
         std::fs::create_dir_all(game.join(".gay")).unwrap();
@@ -403,7 +403,7 @@ mod tests {
     /// the old version may come back once.
     #[test]
     fn a_tried_version_moves_the_floor_only_when_confirmed() {
-        let home = std::env::temp_dir().join(format!("gay-sandbox-trial-{}", std::process::id()));
+        let home = gay_test_tmp::dir().join(format!("gay-sandbox-trial-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let (game, base) = (home.join("game"), home.join("games"));
         std::fs::create_dir_all(game.join(".gay")).unwrap();

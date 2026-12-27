@@ -6,7 +6,7 @@ use std::process::{Command, Output};
 
 /// A game folder with this `update` body (the state has x, n and items).
 fn game(name: &str, update: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("gay-fuzz-{}-{name}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-fuzz-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let src = format!(

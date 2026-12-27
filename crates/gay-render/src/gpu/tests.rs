@@ -91,7 +91,7 @@ fn transparent_frames_keep_alpha() {
 /// however many frames show it, catching up when frames are slower.
 #[test]
 fn feedback_canvases_build_on_their_last_picture() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-feedback-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-feedback-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
@@ -140,7 +140,7 @@ fn feedback_canvases_build_on_their_last_picture() {
 /// frame shows the same tick again nothing is drawn, and nothing is dropped.
 #[test]
 fn feedback_canvases_nest() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-feedback-nest-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-feedback-nest-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
@@ -172,7 +172,7 @@ fn feedback_canvases_nest() {
 
 #[test]
 fn canvases_draw_once_and_show_as_sprites() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-canvas-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-canvas-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
@@ -244,7 +244,7 @@ fn canvases_draw_once_and_show_as_sprites() {
 
 #[test]
 fn http_images_draw_by_name_until_dropped() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-netimg-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-netimg-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
@@ -335,7 +335,7 @@ fn mip_chain_averages_in_linear_light() {
 
 #[test]
 fn linear_filter_smooths_sprites() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-filter-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-filter-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // 2x1: black then white.
     let mut img = image::RgbaImage::new(2, 1);
@@ -369,7 +369,7 @@ fn linear_filter_smooths_sprites() {
 /// it (#507), drawn as that font draws it, on the same baseline.
 #[test]
 fn fallback_fonts_draw_what_a_font_lacks() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-font-fallback-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-font-fallback-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
     std::fs::copy(root.join("examples/games/typeset/assets/outfit.ttf"), dir.join("outfit.ttf")).unwrap();
@@ -409,7 +409,7 @@ fn fallback_fonts_draw_what_a_font_lacks() {
 /// scales up) shows its own letters, and the pages don't pile up.
 #[test]
 fn many_text_sizes_keep_their_letters() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-glyph-pages-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-glyph-pages-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let root = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
     std::fs::copy(root.join("examples/games/typeset/assets/outfit.ttf"), dir.join("outfit.ttf")).unwrap();
@@ -478,7 +478,7 @@ fn gpu_timing_counts_frames() {
 /// a plain sprite does.
 #[test]
 fn normal_maps_2d() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-normals-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-normals-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let fill = |name: &str, c: [u8; 4]| image::RgbaImage::from_pixel(4, 4, image::Rgba(c)).save(dir.join(format!("{name}.png"))).unwrap();
     fill("wall", [255, 255, 255, 255]);
@@ -541,7 +541,7 @@ fn normal_maps_2d() {
 #[test]
 fn invalidating_written_assets_reloads_only_those() {
     use crate::draw::Textures;
-    let dir = std::env::temp_dir().join(format!("gay-engine-inval-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-inval-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let quad = |s: f32| format!("v -{s} -{s} 0\nv {s} -{s} 0\nv {s} {s} 0\nv -{s} {s} 0\nf 1 2 3 4\n");
     std::fs::write(dir.join("a.obj"), quad(1.0)).unwrap();

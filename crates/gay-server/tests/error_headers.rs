@@ -39,7 +39,7 @@ fn serve(name: &str, yaml: &str) -> Running {
 }
 
 fn serve_main(name: &str, main: &str, yaml: &str) -> Running {
-    let dir = std::env::temp_dir().join(format!("gay-error-headers-{name}-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-error-headers-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("main.ys"), main).unwrap();

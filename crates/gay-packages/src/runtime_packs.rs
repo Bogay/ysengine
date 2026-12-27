@@ -412,7 +412,7 @@ pub(crate) mod tests {
     pub static TURNS: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
     pub fn home(name: &str) -> (PathBuf, PathBuf) {
-        let home = std::env::temp_dir().join(format!("gay-runtime-packs-{}", std::process::id()));
+        let home = gay_test_tmp::dir().join(format!("gay-runtime-packs-{}", std::process::id()));
         TEST_BASE.lock().unwrap().get_or_insert_with(|| home.join("kept"));
         let dir = home.join(name);
         let _ = std::fs::remove_dir_all(&dir);

@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 static GLOBAL: gay_ys::mem::Counting<std::alloc::System> = gay_ys::mem::Counting(std::alloc::System);
 
 fn app(name: &str, main: &str, yaml: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("gay-server-test-{name}-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-server-test-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("main.ys"), format!("!ys-0\n{main}")).unwrap();

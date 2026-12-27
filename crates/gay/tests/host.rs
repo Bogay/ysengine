@@ -11,7 +11,7 @@ fn root() -> &'static Path {
 
 /// Run Studio on these inputs (after a header) and return its last state.
 fn studio(name: &str, inputs: &[Value]) -> Value {
-    let dir = std::env::temp_dir().join(format!("gay-host-{}-{name}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-host-{}-{name}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut rec = json!({"seed": 1}).to_string() + "\n";
     for i in inputs {
@@ -69,7 +69,7 @@ fn play_keep_recall_and_pick_through_a_viewport() {
 /// editor's live inspector reads one entity this way).
 #[test]
 fn state_paths_answer_only_those_parts() {
-    let dir = std::env::temp_dir().join(format!("gay-host-{}-paths", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-host-{}-paths", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let game = r#"!ys-0
 defn init(env):
@@ -137,7 +137,7 @@ defn view(s): vector()
 /// host-profile (a game hosting a small counter).
 #[test]
 fn hosted_game_debugger_and_profiler() {
-    let dir = std::env::temp_dir().join(format!("gay-host-debug-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-host-debug-{}", std::process::id()));
     for (path, text) in [("host/main.ys", DEBUG_HOST), ("child/main.ys", DEBUG_CHILD)] {
         std::fs::create_dir_all(dir.join(path).parent().unwrap()).unwrap();
         std::fs::write(dir.join(path), text).unwrap();
@@ -219,7 +219,7 @@ defn view(s): vector()
 /// state, replaces the state with "set", and reports errors.
 #[test]
 fn hosted_game_eval_answers_and_sets_the_state() {
-    let dir = std::env::temp_dir().join(format!("gay-host-eval-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-host-eval-{}", std::process::id()));
     let child = "!ys-0\ndefn init(env): hash-map(\"n\" 2)\ndefn update(s in): fx(s hash-map(\"log\" \"hello\"))\ndefn view(s): vector()\n";
     for (path, text) in [("host/main.ys", EVAL_HOST), ("child/main.ys", child)] {
         std::fs::create_dir_all(dir.join(path).parent().unwrap()).unwrap();
@@ -260,7 +260,7 @@ fn hosted_game_eval_answers_and_sets_the_state() {
 /// the host does not try to keep a state that was never made.
 #[test]
 fn a_hosted_game_that_fails_to_load_is_quiet_and_reports_its_error() {
-    let dir = std::env::temp_dir().join(format!("gay-host-broken-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-host-broken-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("broken")).unwrap();
     std::fs::write(dir.join("broken/main.ys"), "defn init(env):\n  {\"a\": [1\n").unwrap();
     std::fs::write(
@@ -328,7 +328,7 @@ fn ys_files(files: &Value) -> String {
 }
 
 fn temp(name: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("gay-host-{name}-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-host-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir

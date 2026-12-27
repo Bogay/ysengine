@@ -10,7 +10,7 @@ fn root() -> PathBuf {
 
 #[test]
 fn save_writes_only_what_changed_in_a_hand_written_scene() {
-    let dir = std::env::temp_dir().join(format!("gay-save-order-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-save-order-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("scenes")).unwrap();
     std::fs::write(

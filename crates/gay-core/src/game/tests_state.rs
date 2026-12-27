@@ -101,7 +101,7 @@ fn kept_states_for_time_travel() {
 
 #[test]
 fn kept_history_memory_at_5000_entities() {
-    let dir = std::env::temp_dir().join(format!("gay_5k_history_{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay_5k_history_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -165,7 +165,7 @@ defn view(s): vector()
 
 #[test]
 fn kept_history_counts_a_shared_vector_once() {
-    let dir = std::env::temp_dir().join(format!("gay_shared_vec_history_{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay_shared_vec_history_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // A big level vector that never changes, and a counter that does.
@@ -204,7 +204,7 @@ defn view(s): vector()
 
 #[test]
 fn memory_profiler_finds_the_growing_part() {
-    let dir = std::env::temp_dir().join(format!("gay_memprof_{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay_memprof_{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // A trail that gains a point every tick, next to a small score.
@@ -351,7 +351,7 @@ fn restore_then_replay_matches() {
 /// a dropped frame can't be loaded; a restart forgets every frame.
 #[test]
 fn rollback_frames_keep_the_engine_side() {
-    let dir = std::env::temp_dir().join(format!("gay-rollback-frames-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-rollback-frames-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("lang")).unwrap();
     std::fs::write(dir.join("lang/en.yaml"), "hi: Hello\n").unwrap();
@@ -552,7 +552,7 @@ mod snapshot_props {
 
 #[test]
 fn ysc_incremental_reload_keeps_state_and_skips_unchanged_files() {
-    let dir = std::env::temp_dir().join(format!("gay-inc-reload-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-inc-reload-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(
@@ -603,7 +603,7 @@ fn ysc_incremental_reload_keeps_state_and_skips_unchanged_files() {
 /// of the game, with a snippet of the game's text).
 #[test]
 fn ysc_prelude_errors_name_the_prelude() {
-    let dir = std::env::temp_dir().join(format!("gay-prelude-err-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-prelude-err-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let filler: String = (0..400).map(|i| format!("# filler {i}\n")).collect();
@@ -625,7 +625,7 @@ fn ysc_prelude_errors_name_the_prelude() {
 
 #[test]
 fn ysc_reload_keeps_state_on_removed_referenced_fn() {
-    let dir = std::env::temp_dir().join(format!("gay-inc-ref-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-inc-ref-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(
@@ -713,7 +713,7 @@ mod reload_props {
         #![proptest_config(ProptestConfig::with_cases(48))]
         #[test]
         fn a_reload_merges_init_without_losing_state(state in top(), init in top()) {
-            let dir = std::env::temp_dir().join(format!("gay-reload-prop-{}", std::process::id()));
+            let dir = gay_test_tmp::dir().join(format!("gay-reload-prop-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&dir);
             std::fs::create_dir_all(&dir).unwrap();
             std::fs::write(dir.join("main.ys"), main_ys(&state)).unwrap();
@@ -746,7 +746,7 @@ mod reload_props {
 
 #[test]
 fn ysc_reload_merges_new_init_keys_into_the_state() {
-    let dir = std::env::temp_dir().join(format!("gay-inc-init-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-inc-init-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -788,7 +788,7 @@ fn ysc_reload_merges_new_init_keys_into_the_state() {
 
 #[test]
 fn a_changed_data_file_runs_init_again_and_keeps_the_state() {
-    let dir = std::env::temp_dir().join(format!("gay-inc-data-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-inc-data-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("data")).unwrap();
     // The game keeps its table outside the state, as docs/game-api.md shows.
@@ -865,7 +865,7 @@ fn a_changed_data_file_runs_init_again_and_keeps_the_state() {
 
 #[test]
 fn ysc_reload_keeps_state_when_init_is_removed() {
-    let dir = std::env::temp_dir().join(format!("gay-inc-init-rm-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-inc-init-rm-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -895,7 +895,7 @@ fn ysc_reload_keeps_state_when_init_is_removed() {
 
 #[test]
 fn ysc_reload_falls_back_to_full_restart_on_macro_change() {
-    let dir = std::env::temp_dir().join(format!("gay-inc-macro-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-inc-macro-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -1086,7 +1086,7 @@ impl crate::http::Transport for Recorder {
 #[test]
 fn online_http_is_sent_once_by_one_player_when_settled() {
     let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-online-http-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-online-http-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -1153,7 +1153,7 @@ fn online_http_is_sent_once_by_one_player_when_settled() {
 /// time, and undoes a video started after it.
 #[test]
 fn rollback_frames_keep_the_videos() {
-    let dir = std::env::temp_dir().join(format!("gay-rollback-videos-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-rollback-videos-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(

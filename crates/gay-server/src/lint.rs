@@ -180,7 +180,7 @@ mod tests {
             pub fn new() -> Dir {
                 static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
                 let n = N.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                let p = std::env::temp_dir().join(format!("gay-server-lint-{}-{n}", std::process::id()));
+                let p = gay_test_tmp::dir().join(format!("gay-server-lint-{}-{n}", std::process::id()));
                 let _ = std::fs::remove_dir_all(&p);
                 std::fs::create_dir_all(&p).unwrap();
                 Dir(p)

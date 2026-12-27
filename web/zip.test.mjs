@@ -1,7 +1,7 @@
 // node web/zip.test.mjs: the studio's zip writer (web/zip.js); python3's
 // zipfile reads what it writes back.
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { crc32, zipFiles } from './zip.js';
@@ -15,7 +15,9 @@ const check = (what, got, want) => {
 
 check('CRC-32 of "123456789"', crc32(new TextEncoder().encode('123456789')).toString(16), 'cbf43926');
 const bytes = zipFiles([['main.ys', '!ys-0\n'], ['scenes/level.yaml', 'a: 1\n'], ['assets/x.bin', new Uint8Array([0, 255, 7])], ['lang/日本.yaml', 'hi: やあ\n']]);
-const file = join(mkdtempSync(join(tmpdir(), 'zip-test-')), 'g.zip');
+const dir = mkdtempSync(join(tmpdir(), 'zip-test-'));
+process.on('exit', () => rmSync(dir, { recursive: true, force: true }));
+const file = join(dir, 'g.zip');
 writeFileSync(file, bytes);
 const py = spawnSync('python3', ['-I', '-c', `
 import json, sys, zipfile

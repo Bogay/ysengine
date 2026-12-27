@@ -711,7 +711,7 @@ mod tests {
     use super::*;
 
     fn tmp(name: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("gay-notify-{}-{name}", std::process::id()));
+        let d = gay_test_tmp::dir().join(format!("gay-notify-{}-{name}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         d
     }

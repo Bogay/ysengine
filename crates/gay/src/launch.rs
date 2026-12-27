@@ -330,7 +330,7 @@ mod tests {
     #[test]
     fn windows_are_refused_until_the_game_loaded_the_package() {
         let mut l = Launches::default();
-        let dir = std::env::temp_dir().join(format!("gay-launch-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-launch-{}", std::process::id()));
         let open = |pack: &str| json!({"game": "open", "id": "farm", "pack": pack, "display": "window"});
         assert!(l.takes("farm", &open("x")) && !l.takes("farm", &json!({"game": "send", "id": "farm"})));
         l.effect(Some(&dir), "farm", &open("sha256-nope"), true);

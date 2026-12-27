@@ -17,7 +17,7 @@ defn env(req): json(req.env)
 "#;
 
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("gay-env-files-{name}-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-env-files-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("app")).unwrap();
     std::fs::create_dir_all(dir.join("secrets")).unwrap();

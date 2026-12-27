@@ -357,7 +357,7 @@ for line in sys.stdin:
     }
 
     fn source(tag: &str) -> ProcessSource {
-        let dir = std::env::temp_dir().join(format!("gay-procsrc-{tag}-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-procsrc-{tag}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("t.py"), PY).unwrap();
         ProcessSource::new(Spec { name: "t".into(), dir: dir.clone(), game: dir, run: Some(vec!["python3".into(), "t.py".into()]) })
@@ -416,7 +416,7 @@ for line in sys.stdin:
     #[cfg(unix)]
     #[test]
     fn a_symlink_out_of_the_folder_is_refused() {
-        let dir = std::env::temp_dir().join(format!("gay-procsrc-link-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-procsrc-link-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("bin")).unwrap();
         let _ = std::fs::remove_file(dir.join("bin/sh"));
         std::os::unix::fs::symlink("/bin/sh", dir.join("bin/sh")).unwrap();

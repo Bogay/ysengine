@@ -134,7 +134,7 @@ mod tests {
     /// until it is accepted (the editor's `"accept" true`, `--accept`).
     #[test]
     fn an_update_that_asks_for_more_waits_for_a_yes() {
-        let root = std::env::temp_dir().join(format!("gay-update-asks-{}", std::process::id()));
+        let root = gay_test_tmp::dir().join(format!("gay-update-asks-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let (g, d, wisp) = (root.join("game"), root.join("src/trail"), root.join("src/wisp"));
         for f in [&g, &d, &wisp] {

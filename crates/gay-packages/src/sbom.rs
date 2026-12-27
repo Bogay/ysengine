@@ -327,7 +327,7 @@ mod tests {
 
     #[test]
     fn a_game_sbom_lists_its_plugins_and_what_requires_them() {
-        let g = std::env::temp_dir().join(format!("gay-sbom-{}", std::process::id()));
+        let g = gay_test_tmp::dir().join(format!("gay-sbom-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&g);
         std::fs::create_dir_all(g.join("plugins/trail")).unwrap();
         std::fs::create_dir_all(g.join("plugins/geom")).unwrap();

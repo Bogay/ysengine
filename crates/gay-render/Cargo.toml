@@ -33,5 +33,6 @@ wgpu = { version = "30", default-features = false, features = ["std", "wgsl"] }
 [dev-dependencies]
 # Skips a test that misses a prerequisite, or fails it under CI (scripts/ci-skips.txt).
 gay-test-skip = { path = "../gay-test-skip" }
+gay-test-tmp = { path = "../gay-test-tmp" }
 pollster = "1"
 wgpu = "30"

@@ -46,7 +46,7 @@ defn bad-key(req): ask(blob-put-text("a/../b" "x") json)
 "#;
 
 fn app(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("gay-server-blobs-{name}-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-server-blobs-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("main.ys"), format!("!ys-0\n{MAIN}")).unwrap();
@@ -216,7 +216,7 @@ fn keep_and_send_files() {
 fn cors_lets_a_page_on_another_origin_read_ranges() {
     use gay_server_core::blobs::{reply_head, Meta};
     // The test runner: the reply of an app with the `cors` middleware (a preflight and a blob).
-    let dir = std::env::temp_dir().join(format!("gay-server-blobs-cors-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-server-blobs-cors-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("test")).unwrap();
     std::fs::write(dir.join("main.ys"), "!ys-0\nroutes =::\n- [GET, /files/*, get-file]\n- [PUT, /files/*, put-file, {upload: true}]\nmiddleware =:: [cors]\ndefn key(req): get(req.params \"*\")\ndefn get-file(req): blob-reply(key(req))\ndefn put-file(req): ask(blob-put(key(req) req.upload.handle) json)\n").unwrap();

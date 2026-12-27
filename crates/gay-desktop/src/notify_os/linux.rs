@@ -307,7 +307,7 @@ pub(super) mod tests {
     /// in CI): `dbus-run-session` with a notification daemon runs it.
     #[test]
     fn shows_replaces_and_closes_on_the_session_bus() {
-        let dir = std::env::temp_dir().join(format!("gay-notify-bus-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-notify-bus-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let store = Store::in_dir(&dir, "dev.example.farm");
         let mut b = DBus { store: Some(Some(store.clone())), ..DBus::default() };

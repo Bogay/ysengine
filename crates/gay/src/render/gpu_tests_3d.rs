@@ -10,7 +10,7 @@ use gay_render::gpu::*;
 #[test]
 fn post_reads_depth_and_camera() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-post-depth-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-post-depth-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader deep(uv color):\n  =>: vec4(clamp((depth(uv) / 10) 0 1) 0 0 1)\n\
                defshader where(uv color):\n  p =: screen-pos([0 0 0])\n  =>: vec4(p.x p.y (p.z / 10) 1)\n\
@@ -59,7 +59,7 @@ fn post_reads_depth_and_camera() {
 #[test]
 fn defshader_on_meshes() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-mesh-shader-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-mesh-shader-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader tint(uv color):\n  =>: vec4(r 0 1 1)\n\
                defshader height(uv color):\n  =>: vec4(0 step(0 world-pos.y) 0 1)\n\
@@ -132,7 +132,7 @@ fn defshader_on_meshes() {
 #[test]
 fn mesh_parts_by_material() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-mesh-parts-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-mesh-parts-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("assets")).unwrap();
     std::fs::write(dir.join("assets/sq.glb"), gay_render::mesh::rig::two_parts(false)).unwrap();
     std::fs::write(dir.join("assets/sqr.glb"), gay_render::mesh::rig::two_parts(true)).unwrap();
@@ -188,7 +188,7 @@ fn mesh_parts_by_material() {
 #[test]
 fn mesh_cull_and_vertex_inputs() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-mesh-cull-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-mesh-cull-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader side(uv color):\n  =>: vec4((1 - step(0 dot(world-normal view-dir))) step(0 dot(world-normal view-dir)) 0 1)\n\
                defshader-vertex hull(p):\n  =>: p + (world-normal * w)\n\
@@ -246,7 +246,7 @@ fn mesh_cull_and_vertex_inputs() {
 #[test]
 fn smooth_normal_outline_has_no_gaps_on_a_cube() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-smooth-normal-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-smooth-normal-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader-vertex per-face(p):\n  =>: p + (world-normal * 0.25)\n\
                defshader per-face(uv color):\n  =>: vec4(0 1 0 1)\n\
@@ -307,7 +307,7 @@ fn smooth_normal_outline_has_no_gaps_on_a_cube() {
 #[test]
 fn mesh_shaders_read_the_sun() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-mesh-sun-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-mesh-sun-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader sun-col(uv color):\n  =>: vec4(sun-color 1)\n\
                defshader facing(uv color):\n  =>: vec4(max(dot(world-normal sun-dir) 0) 0 0 1)\n\
@@ -358,7 +358,7 @@ fn mesh_shaders_read_the_sun() {
 #[test]
 fn mesh_shaders_read_the_sky_and_the_light() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-mesh-sky-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-mesh-sky-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("assets")).unwrap();
     // A panorama of black and white stripes.
     image::RgbaImage::from_fn(128, 64, |x, _| image::Rgba(if x / 4 % 2 == 0 { [255; 4] } else { [0, 0, 0, 255] })).save(dir.join("assets/stripes.png")).unwrap();
@@ -420,7 +420,7 @@ fn mesh_shaders_read_the_sky_and_the_light() {
 #[test]
 fn defshader_vertex_part() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-vertex-shader-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-vertex-shader-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader-vertex shift(p):\n  =>: p + vec3(dx 0 0)\n\
                defshader shift(uv color):\n  =>: vec4(r step(0 world-pos.x) 0 1)\n\
@@ -473,7 +473,7 @@ fn defshader_vertex_part() {
 #[test]
 fn batch_items_have_their_own_params() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-each-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-each-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("assets")).unwrap();
     image::RgbaImage::from_pixel(4, 4, image::Rgba([255, 255, 255, 255])).save(dir.join("assets/dot.png")).unwrap();
     let src = "!ys-0\ndefshader-vertex lift(p):\n  up =: param(float each)\n  =>: p + vec3(0 up 0)\n\
@@ -544,7 +544,7 @@ fn batch_items_have_their_own_params() {
 #[test]
 fn vertex_parts_read_images() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-vertex-images-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-vertex-images-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("assets")).unwrap();
     image::RgbaImage::from_pixel(4, 4, image::Rgba([255, 0, 0, 255])).save(dir.join("assets/red.png")).unwrap();
     let src = "!ys-0\ndefshader-vertex push(p):\n  =>: p + vec3((image(\"map\" uv).r * dx) 0 0)\n\
@@ -598,7 +598,7 @@ fn vertex_parts_read_images() {
 #[test]
 fn shader_images_are_mipmapped() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-image-mips-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-image-mips-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("assets")).unwrap();
     let checker = image::RgbaImage::from_fn(128, 128, |x, y| if (x + y) % 2 == 0 { image::Rgba([255, 255, 255, 255]) } else { image::Rgba([0, 0, 0, 255]) });
     checker.save(dir.join("assets/chk.png")).unwrap();
@@ -634,7 +634,7 @@ fn shader_images_are_mipmapped() {
 #[test]
 fn mesh_shader_reads_opaque_depth() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-mesh-depth-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-mesh-depth-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\n\
                defshader shield(uv color):\n  p =: screen-pos(world-pos)\n  d =: abs((depth((xy / size)) - p.z))\n  g =: (1 - clamp((d / 0.3) 0 1))\n  =>: vec4(g g g 1)\n\
@@ -679,7 +679,7 @@ fn mesh_shader_reads_opaque_depth() {
 #[test]
 fn fog_and_sky_off_per_draw_or_group() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-fog-off-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-fog-off-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let instance = instance();
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
@@ -745,7 +745,7 @@ fn fog_and_sky_off_per_draw_or_group() {
 #[test]
 fn mesh_alpha_modes() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-mesh-alpha-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-mesh-alpha-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("assets")).unwrap();
     let mut png = Vec::new();
     image::RgbaImage::from_pixel(4, 4, image::Rgba([255, 255, 255, 128])).write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
@@ -780,7 +780,7 @@ fn mesh_alpha_modes() {
 #[test]
 fn ao_plugin_darkens_corners() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-ao-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-ao-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // The view is only the posts; the test draws the world they go over.
     let src = "!ys-0\ndefn config(): hash-map(\"requires\" [\"ao\"])\ndefn init(env): hash-map()\ndefn update(s i): s\n\

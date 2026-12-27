@@ -26,6 +26,7 @@ mod release_rebase;
 mod server;
 mod skips;
 mod steps;
+mod temp_files;
 mod util;
 
 use std::path::Path;

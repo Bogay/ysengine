@@ -38,7 +38,7 @@ defn part(n):
 "#;
 
 fn app(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("gay-server-ops-{name}-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-server-ops-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("migrations")).unwrap();
     std::fs::write(dir.join("main.ys"), format!("!ys-0\n{MAIN}")).unwrap();

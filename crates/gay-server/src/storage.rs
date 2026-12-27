@@ -517,7 +517,7 @@ mod tests {
     use super::*;
 
     fn store(name: &str, migs: &[(&str, &str)]) -> Store {
-        let p = std::env::temp_dir().join(format!("gay-store-{name}-{}.sqlite", std::process::id()));
+        let p = gay_test_tmp::dir().join(format!("gay-store-{name}-{}.sqlite", std::process::id()));
         for ext in ["", "-wal", "-shm"] {
             let _ = std::fs::remove_file(format!("{}{ext}", p.display()));
         }
@@ -554,7 +554,7 @@ mod tests {
 
     #[test]
     fn migrations_run_once() {
-        let p = std::env::temp_dir().join(format!("gay-store-mig-{}.sqlite", std::process::id()));
+        let p = gay_test_tmp::dir().join(format!("gay-store-mig-{}.sqlite", std::process::id()));
         let _ = std::fs::remove_file(&p);
         let m = vec![("001.sql".to_string(), "CREATE TABLE a (x);".to_string())];
         Store::open(&p, &m).unwrap();

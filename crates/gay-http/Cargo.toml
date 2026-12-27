@@ -22,4 +22,5 @@ ureq = { version = "3", optional = true, default-features = false, features = ["
 rustls-native-certs = { version = "0.8", optional = true }
 
 [dev-dependencies]
+gay-test-tmp = { path = "../gay-test-tmp" }
 image = { version = "0.25", default-features = false, features = ["png"] }

@@ -1422,7 +1422,7 @@ mod tests {
 
     #[test]
     fn finds_files() {
-        let dir = std::env::temp_dir().join(format!("gay-audio-test-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-audio-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("a.ogg"), b"").unwrap();
         std::fs::write(dir.join("a.mp3"), b"").unwrap();

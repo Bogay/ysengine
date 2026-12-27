@@ -141,7 +141,7 @@ mod tests {
 
     #[test]
     fn a_games_skills_join_the_engines() {
-        let dir = std::env::temp_dir().join(format!("gay-mcp-skills-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-mcp-skills-{}", std::process::id()));
         let write = |path: &str, text: &[u8]| {
             let p = dir.join("skills").join(path);
             std::fs::create_dir_all(p.parent().unwrap()).unwrap();

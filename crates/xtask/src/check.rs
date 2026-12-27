@@ -6,7 +6,7 @@
 use crate::parts::{self, Part};
 use crate::steps::{Log, Steps, cmd};
 use crate::util::{cores, files_ending, has, is_executable, npm_root, output, subdirs, succeeds, which};
-use crate::{parse_guard, server};
+use crate::{parse_guard, server, temp_files};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -74,10 +74,16 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     // together, so the engine's tests also run with gay-server's json-order (#714): tests must
     // not lean on key order. ysc with its `cli` feature, as its tests always have, and the
     // engine with the video plugin (off by default), so its drawn frames are tested too.
+    // They get a temporary folder of their own, and the step after them fails when they
+    // leave files there.
+    let temp = temp_files::start().map_err(|e| format!("making a temporary folder: {e}"))?;
     s.run(
         "rust-tests",
-        with(cmd(&["cargo", "test"]), profile).args(["--workspace", "--features", "gay-ys/cli,gay-engine/video", "--no-fail-fast"]),
+        with(cmd(&["cargo", "test"]), profile)
+            .args(["--workspace", "--features", "gay-ys/cli,gay-engine/video", "--no-fail-fast"])
+            .env("TMPDIR", &temp),
     );
+    s.step("temp-files", |log| temp_files::check(&temp, log));
     // With --full, each crate once more on its own, so a crate that leans on a feature or a
     // dependency only another crate turns on is caught: its tests built (crate-check), or with
     // --crate-tests built and run again (about 20 minutes on a runner, for releases).

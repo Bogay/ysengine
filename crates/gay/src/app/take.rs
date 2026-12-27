@@ -327,7 +327,7 @@ mod tests {
     use super::*;
 
     fn read(t: &Take) -> Vec<u64> {
-        let p = std::env::temp_dir().join(format!("gay-take-{}-{:?}.jsonl.gz", std::process::id(), std::thread::current().id()));
+        let p = gay_test_tmp::dir().join(format!("gay-take-{}-{:?}.jsonl.gz", std::process::id(), std::thread::current().id()));
         std::fs::write(&p, t.file()).unwrap();
         let r = read_recording(&p).unwrap();
         assert_eq!(gunzip_own(&t.file()).len(), t.plain_bytes);
@@ -352,7 +352,7 @@ defn view(s)::
 
     /// A game with a take of 90 updates.
     fn played(name: &str) -> (PathBuf, Game, TakeKeeper) {
-        let dir = std::env::temp_dir().join(format!("gay-take-{name}-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-take-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("main.ys"), GAME).unwrap();
         let mut game = Game::open_net(&dir, 7, Saves::default(), Value::Null).unwrap();

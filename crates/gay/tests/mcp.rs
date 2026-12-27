@@ -30,7 +30,7 @@ defn view(s)::
 ";
 
 fn game(name: &str, speed: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("gay-mcp-{}-{name}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-mcp-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     write(&dir, speed);

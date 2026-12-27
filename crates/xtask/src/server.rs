@@ -102,26 +102,30 @@ pub fn leaderboard_workers(log: &mut Log) -> bool {
 struct Relay {
     child: std::process::Child,
     url: String,
+    /// The folder its database is in, removed with it.
+    temp: std::path::PathBuf,
 }
 
 impl Drop for Relay {
     fn drop(&mut self) {
         let _ = self.child.kill();
         let _ = self.child.wait();
+        let _ = std::fs::remove_dir_all(&self.temp);
     }
 }
 
 fn start_relay(env: &[(&str, &str)]) -> Result<Relay, String> {
     let port = std::net::TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map_err(|e| e.to_string())?.port();
-    let db = std::env::temp_dir().join(format!("gay-relay-check-{port}.sqlite"));
+    let temp = std::env::temp_dir().join(format!("gay-relay-check-{port}"));
+    std::fs::create_dir_all(&temp).map_err(|e| format!("making {}: {e}", temp.display()))?;
     let child = std::process::Command::new("target/release/gay-server")
         .args(["run", "examples/server/relay", "--host", "127.0.0.1", "--port", &port.to_string(), "--quiet", "--db"])
-        .arg(&db)
+        .arg(temp.join("relay.sqlite"))
         .envs(env.iter().copied())
         .stdout(std::process::Stdio::null())
         .spawn()
         .map_err(|e| format!("starting the relay: {e}"))?;
-    let relay = Relay { child, url: format!("ws://127.0.0.1:{port}") };
+    let relay = Relay { child, url: format!("ws://127.0.0.1:{port}"), temp };
     for _ in 0..100 {
         if std::net::TcpStream::connect(("127.0.0.1", port)).is_ok() {
             return Ok(relay);

@@ -352,7 +352,7 @@ mod tests {
     /// `expect-steps` fails over its budget.
     #[test]
     fn steps_are_counted_and_held_to_a_budget() {
-        let dir = std::env::temp_dir().join(format!("gay-steps-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-steps-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("tests")).unwrap();
         std::fs::write(dir.join("main.ys"), "!ys-0\ndefn init(env): hash-map('n' 0)\ndefn update(s in): s\ndefn view(s): map(\\(hash-map('text' str(_) 'x' _ 'y' 0)) range(s.n))\n").unwrap();
         let file = dir.join("tests/a.ys");
@@ -371,7 +371,7 @@ mod tests {
     /// line number counted in the test file.
     #[test]
     fn failures_and_errors_are_reported() {
-        let tmp = std::env::temp_dir().join(format!("gay-engine-test-{}", std::process::id()));
+        let tmp = gay_test_tmp::dir().join(format!("gay-engine-test-{}", std::process::id()));
         std::fs::create_dir_all(tmp.join("tests")).unwrap();
         // update calls into src/, so test-step reaches the game through the helpers.
         std::fs::write(
@@ -393,7 +393,7 @@ mod tests {
     /// as a run without a GPU does.
     #[test]
     fn test_picks_answer_mesh_and_point_picks() {
-        let tmp = std::env::temp_dir().join(format!("gay-engine-test-picks-{}", std::process::id()));
+        let tmp = gay_test_tmp::dir().join(format!("gay-engine-test-picks-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(tmp.join("tests")).unwrap();
         std::fs::create_dir_all(tmp.join("assets")).unwrap();
@@ -438,7 +438,7 @@ mod place_tests {
     /// in the generated program or the test helpers), on ysc.
     #[test]
     fn errors_lead_with_the_game_or_test_file_on_ysc() {
-        let tmp = std::env::temp_dir().join(format!("gay-engine-test-places-{}", std::process::id()));
+        let tmp = gay_test_tmp::dir().join(format!("gay-engine-test-places-{}", std::process::id()));
         std::fs::create_dir_all(tmp.join("tests")).unwrap();
         std::fs::create_dir_all(tmp.join("src")).unwrap();
         // update calls into src/, so test-step reaches the game through the helpers.
@@ -488,7 +488,7 @@ mod wasm_tests {
     /// the game's tests by name; a pure one passes.
     #[test]
     fn stateful_wasm_plugins_fail_tests() {
-        let tmp = std::env::temp_dir().join(format!("gay-engine-test-wasm-{}", std::process::id()));
+        let tmp = gay_test_tmp::dir().join(format!("gay-engine-test-wasm-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(tmp.join("tests")).unwrap();
         std::fs::create_dir_all(tmp.join("plugins/tally")).unwrap();

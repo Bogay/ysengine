@@ -442,7 +442,7 @@ mod tests {
 
     #[test]
     fn a_movie_never_replaces_one() {
-        let dir = std::env::temp_dir().join(format!("gay-movie-place-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-movie-place-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let place = |shown: &str| free_place(dir.join("a.gif"), shown);
         assert_eq!(place("user://clips/a.gif"), (dir.join("a.gif"), "user://clips/a.gif".into()));
@@ -455,7 +455,7 @@ mod tests {
     #[cfg(feature = "audio")]
     #[test]
     fn track_keeps_from_from_and_ends_with_the_movie() {
-        let dir = std::env::temp_dir().join(format!("gay-movie-track-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-movie-track-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut a = Audio::offline(PathBuf::from("/nonexistent"));
         a.make(&serde_json::json!({"sound-make": "tone", "rate": 48000, "samples": vec![0.25; 48_000]}));
