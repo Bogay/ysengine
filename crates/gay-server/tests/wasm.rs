@@ -22,6 +22,8 @@ const MOD: &str = r#"(module
   (func (export "spin") (param i32) (result i32) (loop $l (br $l)) (i32.const 0))
   (func $deep (export "deep") (param i32) (result i32) (i32.add (i32.const 1) (call $deep (local.get 0))))
   (func (export "grow") (param i32) (result i32) (memory.grow (local.get 0)))
+  ;; Leaves the stack one place lower when it traps, as compiled code does.
+  (func (export "trap") (result i32) (global.set $n (i32.add (global.get $n) (i32.const 1))) (unreachable))
   (func (export "count") (result i32) (global.set $n (i32.add (global.get $n) (i32.const 1))) (global.get $n)))"#;
 
 /// An app with the plugin `m`, whose one route runs `body` with `req`.
@@ -31,7 +33,7 @@ fn app(name: &str, body: &str, yaml: &str, wat: &str) -> PathBuf {
     std::fs::create_dir_all(dir.join("plugins/m")).unwrap();
     std::fs::write(dir.join("main.ys"), format!("!ys-0\ndefn home(req): json({body})\ndefn ok(req): text('ok')\nroutes =:: [[GET, /, home], [GET, /ok, ok]]\n")).unwrap();
     std::fs::write(dir.join("app.yaml"), format!("requires: [m]\n{yaml}")).unwrap();
-    std::fs::write(dir.join("plugins/m/plugin.yaml"), "name: m\nkind: wasm\nfunctions:\n  add: {args: a b}\n  half: {args: x}\n  nan: {args: x}\n  div: {args: a b}\n  spin: {args: x}\n  deep: {args: x}\n  grow: {args: pages}\n  count: {}\n").unwrap();
+    std::fs::write(dir.join("plugins/m/plugin.yaml"), "name: m\nkind: wasm\nfunctions:\n  add: {args: a b}\n  half: {args: x}\n  nan: {args: x}\n  div: {args: a b}\n  spin: {args: x}\n  deep: {args: x}\n  grow: {args: pages}\n  count: {}\n  trap: {}\n").unwrap();
     std::fs::write(dir.join("plugins/m/m.wasm"), wat::parse_str(wat).unwrap()).unwrap();
     dir
 }
@@ -52,6 +54,16 @@ fn serve(dir: &Path, dev: bool) -> Running {
 fn get(s: &Running, path: &str) -> String {
     let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
     agent.get(format!("http://{}{path}", s.addr)).call().unwrap().body_mut().read_to_string().unwrap()
+}
+
+/// A module that stopped halfway isn't used again: its stack is where the
+/// trap left it.
+#[test]
+fn a_call_after_a_trap_gets_a_fresh_module() {
+    for (name, yaml) in [("fresh", ""), ("fresh-wasmi", "same-as-game: [m]\n")] {
+        let dir = app(name, "do(try(m-trap() catch(Throwable e nil)) try(m-trap() catch(Throwable e nil)) m-count())", yaml, MOD);
+        assert_eq!(answer(&read_app(&dir).unwrap()).unwrap(), json!(1));
+    }
 }
 
 /// A real module (numbers and data) on both runtimes, and what a wrong call says.

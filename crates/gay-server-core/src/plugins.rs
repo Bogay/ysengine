@@ -7,7 +7,10 @@
 
 use crate::config::AppConfig;
 use crate::plugin_manifest::{self, WasmSpec};
+use gay_ys::eval::{err, R};
+use gay_ys::value::Value;
 use gay_ys_host::{Guest, Instance, WasmFunction};
+use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -72,16 +75,52 @@ pub fn read(dir: &Path, config: &mut AppConfig) -> Result<Vec<Plugin>, String> {
     Ok(out)
 }
 
+/// A plugin's instance, made anew after a call that failed: a module stopped
+/// halfway (a trap, the time limit) is left as it was at that point, its
+/// stack too, and a server goes on where a game would stop.
+struct Fresh {
+    plugin: Plugin,
+    now: RefCell<Option<Rc<dyn Guest>>>,
+}
+
+impl Fresh {
+    fn make(&self) -> Result<Rc<dyn Guest>, String> {
+        let p = &self.plugin;
+        let exports: Vec<&str> = p.spec.functions.iter().map(|f| f.export.as_str()).collect();
+        match &p.runtime {
+            None => gay_ys_host::wasmi_guest(&p.name, &p.wasm, &exports),
+            Some(r) => r.instance(&exports),
+        }
+    }
+}
+
+impl Guest for Fresh {
+    fn call(&self, index: usize, args: &[Value]) -> R<Value> {
+        let now = self.now.borrow().clone();
+        let guest = match now {
+            Some(g) => g,
+            None => match self.make() {
+                Ok(g) => self.now.borrow_mut().insert(g).clone(),
+                Err(e) => return err(format!("plugin {}: {e}", self.plugin.name)),
+            },
+        };
+        let r = guest.call(index, args);
+        if r.is_err() {
+            *self.now.borrow_mut() = None;
+        }
+        r
+    }
+}
+
 /// Define the plugin's functions in `inst`.
 pub(crate) fn load(inst: &mut Instance, p: &Plugin) -> Result<(), String> {
     let fns: Vec<WasmFunction> =
         p.spec.functions.iter().map(|f| WasmFunction { export: f.export.clone(), name: f.name.clone(), args: f.args.clone(), doc: f.doc.clone() }).collect();
-    match &p.runtime {
-        None => inst.load_wasm(&p.name, &p.wasm, &fns),
-        Some(r) => {
-            let exports: Vec<&str> = fns.iter().map(|f| f.export.as_str()).collect();
-            inst.load_guest(&p.name, &fns, || r.instance(&exports))
-        }
-    }
+    inst.load_guest(&p.name, &fns, || {
+        let f = Fresh { plugin: p.clone(), now: RefCell::new(None) };
+        let first = f.make()?;
+        *f.now.borrow_mut() = Some(first);
+        Ok(Rc::new(f))
+    })
     .map_err(|e| format!("plugin {}: {e}", p.name))
 }

@@ -74,6 +74,15 @@ pub fn wasm_check_twice(on: bool) -> bool {
 #[cfg(feature = "wasm")]
 pub use gay_guest::Guest;
 
+/// The module `wasm` of plugin `plugin` on wasmi, its exports in the order of `functions`.
+#[cfg(feature = "wasm")]
+pub fn wasmi_guest(plugin: &str, wasm: &[u8], functions: &[&str]) -> Result<std::rc::Rc<dyn Guest>, String> {
+    thread_local! {
+        static ENGINE: gay_wasm::Engine = gay_wasm::engine();
+    }
+    ENGINE.with(|e| gay_wasm::load(e, plugin, wasm, functions)).map(|g| std::rc::Rc::new(g) as std::rc::Rc<dyn Guest>)
+}
+
 /// One function of a `kind: wasm` plugin, for [`Instance::load_wasm`].
 #[derive(Clone, Debug, Default)]
 pub struct WasmFunction {
@@ -183,13 +192,8 @@ impl Instance {
     /// functions a game holds call the new code.
     #[cfg(feature = "wasm")]
     pub fn load_wasm(&mut self, plugin: &str, wasm: &[u8], functions: &[WasmFunction]) -> Result<(), String> {
-        thread_local! {
-            static ENGINE: gay_wasm::Engine = gay_wasm::engine();
-        }
         let exports: Vec<&str> = functions.iter().map(|f| f.export.as_str()).collect();
-        self.load_guest(plugin, functions, || {
-            ENGINE.with(|e| gay_wasm::load(e, plugin, wasm, &exports)).map(|g| std::rc::Rc::new(g) as std::rc::Rc<dyn Guest>)
-        })
+        self.load_guest(plugin, functions, || wasmi_guest(plugin, wasm, &exports))
     }
 
     /// [`Instance::load_wasm`] with a module some other runtime runs:
