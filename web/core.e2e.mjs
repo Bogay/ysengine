@@ -23,9 +23,10 @@
 //   - fs requests get the answers they get on play.html?core=0: a write to user://,
 //     reading it back, a list, a missing file and a path that leaves the folder;
 //   - `notify`, sources, videos, `requires:` and an update no frame shows do
-//     what they do on play.html?core=0.
+//     what they do on play.html?core=0;
+//   - play.html says what the lint finds when a game loads, and a web export doesn't.
 import { spawn } from 'node:child_process';
-import { rmSync } from 'node:fs';
+import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
@@ -33,6 +34,8 @@ import { fileURLToPath } from 'node:url';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const root = fileURLToPath(new URL('..', import.meta.url));
+
+const LINT = `${root}examples/games/zzc-lint`;
 
 /** The games, and the keys held from which update to which. */
 const GAMES = [
@@ -710,7 +713,28 @@ defn view(state):
   };
   const [needCore, needPage] = [await needs(`play.html?renderer=${RENDERER}&offscreen#pong`), await needs(`play.html?core=0&renderer=${RENDERER}&offscreen#pong`)];
   check('requires: what the page lacks stops the game, as on engine.js', needCore === needPage && (RENDERER === 'webgpu' ? needCore === null : /webgpu/.test(needCore ?? '')), JSON.stringify([needCore, needPage]));
+
+  // What `gay run` warns about at load is in the console of play.html, not of a web export.
+  mkdirSync(LINT, { recursive: true });
+  writeFileSync(`${LINT}/main.ys`, '!ys-0\ndefn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\ndefn flash(x): x\ndefn f(a): nosuch(a)\n');
+  const warned = async (name, web) => {
+    const p = await browser.newPage();
+    const said = [];
+    p.on('console', (m) => { if (m.type() === 'warning') said.push(m.text()); });
+    if (web) await p.route('**/play.html*', async (r) => r.fulfill({ body: (await (await r.fetch()).text()).replace('<title>', `<meta name="ysweb-game" content="../examples/games/${name}/"><title>`), contentType: 'text/html' }));
+    await p.goto(`${base}play.html?renderer=${RENDERER}#${name}`);
+    await p.waitForFunction(() => window.game?.tick > 0, null, { timeout: 60000 });
+    // The worker loads the module again: give it time, unless the lines are there.
+    for (let i = 0; i < (web ? 20 : 300) && said.filter((t) => t.includes('main.ys')).length < 2; i++) await p.waitForTimeout(100);
+    await p.close();
+    return said.filter((t) => t.includes('main.ys') || t.includes('lint'));
+  };
+  const lines = await warned('zzc-lint', false);
+  check('play.html says what the lint finds at load, as gay run does', lines.length === 2 && lines[0].startsWith("[zzc-lint] warning: main.ys:5: flash replaces the prelude's") && lines[1] === '[zzc-lint] error: main.ys:6: unknown name nosuch [unknown-name]', JSON.stringify(lines));
+  const quiet = await warned('zzc-lint', true);
+  check('a web export says nothing of it', quiet.length === 0, JSON.stringify(quiet));
 } finally {
+  rmSync(LINT, { recursive: true, force: true });
   rmSync(`${root}examples/games/pong/user/core-e2e`, { recursive: true, force: true });
   await browser.close();
   server.kill();

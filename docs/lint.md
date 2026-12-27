@@ -23,7 +23,9 @@ prelude and the plugins `app.yaml` requires.
 `run`, `test` and `shot` print what the `correctness` rules find (and the `shadow` warnings) when
 they load a game. The check runs on its own thread beside the load, so the game starts
 without waiting for it and its lines can come just after the game's first output (`shot`
-and `test` wait for it before they finish).
+and `test` wait for it before they finish). A game opened in the browser with `web/play.html`
+(`just serve`) says the same lines in the page's console. A web export (`gay bundle --web`) is for
+players and says none.
 
 ## Rules and groups
 

@@ -1632,6 +1632,20 @@ pub fn answer(req: &Json, disk: &[(String, String)], prelude: &str) -> Result<Js
     request(req, &sources, prelude)
 }
 
+/// What of a `lint` answer is said when a game loads, one line each (`warning: main.ys:12:
+/// cell-center replaces the prelude's cell-center [shadow-prelude]`): the `correctness` rules
+/// and the `shadow` ones. `gay run`, `test` and `shot` print them, and the browser's play page.
+pub fn load_lines(answer: &Json) -> Vec<String> {
+    let problems = answer["problems"].as_array().into_iter().flatten();
+    problems
+        .filter(|p| p["kind"] == "shadow" || p["group"] == "correctness")
+        .map(|p| {
+            let s = |k: &str| p[k].as_str().unwrap_or("");
+            format!("{}: {}:{}: {} [{}]", s("severity"), s("file"), p["line"], s("msg"), s("rule"))
+        })
+        .collect()
+}
+
 /// The paths in the request's `files` that no check would read (not
 /// `main.ys`, `src/*.ys`, `plugins/<name>/*.ys`), so a caller can refuse
 /// them instead of ignoring them silently.

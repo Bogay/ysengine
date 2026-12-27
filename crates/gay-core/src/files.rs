@@ -597,12 +597,7 @@ pub fn load_findings(root: &Path) -> Vec<String> {
         return vec![];
     }
     let Ok(a) = Files::new(root, Access::Read).code(&json!({"fs": "code", "op": "lint", "only": only})) else { return vec![] };
-    let mut out = Vec::new();
-    for p in a["problems"].as_array().into_iter().flatten().filter(|p| p["kind"] == "shadow" || p["group"] == "correctness") {
-        let s = |k: &str| p[k].as_str().unwrap_or("");
-        out.push(format!("{}: {}:{}: {} [{}]", s("severity"), s("file"), p["line"], s("msg"), s("rule")));
-    }
-    out
+    gay_ys_host::code::load_lines(&a)
 }
 
 /// The game's YS files under root, relative to it: main.ys, src/*.ys and
