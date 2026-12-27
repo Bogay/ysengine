@@ -12,7 +12,7 @@
 //! audio can play at all ([`Mixer::set_running`]: a browser allows audio
 //! only after a key or mouse press).
 
-pub use crate::audio_buses::{BusDef, Buses, Effects, EffectsChange, MUSIC, SOUND, Sends, BusSteer};
+pub use crate::audio_buses::{BusDef, BusSteer, Buses, Effects, EffectsChange, MUSIC, SOUND, Sends};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 

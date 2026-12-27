@@ -16,7 +16,7 @@
 //! itself on that bus and the ones above it while it plays, which is what
 //! a ducked bus listens for.
 
-use crate::audio_rules::{BusDef, EffectsChange, SOUND, Sends, BusSteer};
+use crate::audio_rules::{BusDef, BusSteer, EffectsChange, SOUND, Sends};
 use gay_dsp::{Compressor, Delay, Ramp, Reverb, Room, Squash, Svf};
 use gay_formats::audio_buses::{MASTER, MAX_DELAY};
 use rodio::mixer::{Mixer, MixerSource};
@@ -179,7 +179,10 @@ impl Graph {
                 into.add(BusOut { bus: bus.clone(), ctl: ctl.clone(), channels: self.channels, rate: self.rate, out: vec![0.0; usize::from(self.channels.get())], ch: 0 });
                 self.nodes.insert(d.name.clone(), Node { mixer, ctl, bus, parent: d.parent.clone(), sends: Vec::new(), lines: false, rooms: false });
             }
-            let to = BusSteer { volume: Some(d.volume), level: Some(d.level), effects: EffectsChange::all(&d.effects), sends: d.sends.clone() };
+            // A send this config doesn't have heads for none, where it starts if it comes back.
+            let mut sends: Sends = self.nodes.get(&d.name).into_iter().flat_map(|n| &n.sends).map(|s| (s.clone(), 0.0)).collect();
+            sends.extend(d.sends.clone());
+            let to = BusSteer { volume: Some(d.volume), level: Some(d.level), effects: EffectsChange::all(&d.effects), sends };
             self.send(&d.name, to, 0.0, !same, None);
         }
         // Link every bus to the ones that send to it now (one dropped from
@@ -953,6 +956,20 @@ mod tests {
         assert!((sent(&mut a) - 1.0).abs() < 0.02);
         a.buses(&json!({"tr": {"parent": "sound"}}));
         assert!((sent(&mut a) - 1.0).abs() < 0.02);
+    }
+
+    /// A send config dropped starts from none when it comes back, not from where it was.
+    #[test]
+    fn a_send_taken_out_of_config_starts_again_from_none() {
+        let mut a = with_tone("tone", 440.0, 4.0);
+        a.buses(&json!({"tr": {"sends": {"room": 1}}, "room": {}}));
+        a.sound(&json!({"sound": "tone", "bus": "tr"}));
+        rms(&mut a, 960);
+        a.buses(&json!({"tr": {}, "room": {}}));
+        rms(&mut a, 4_800);
+        a.bus(&json!({"bus": "tr", "sends": {"room": 1}, "fade": 2}));
+        let r = rms(&mut a, 2_400) / SINE;
+        assert!((r - 1.0).abs() < 0.05, "a fade that has only begun: {r}");
     }
 
     #[test]
