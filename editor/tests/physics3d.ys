@@ -98,6 +98,15 @@ sprite-body =: ed-sprite-body(s0 hash-map("sprite" "hero" "w" 40 "h" 20 "pivot" 
 poly-body =:: {"shape": "poly", "points": [[0, 0], [10, 0], [10, 10]]}
 mids =: ed-ph-midpoints(poly-body)
 
+# Dragging a collider's handle to a point, and a joint's kind that needs a length.
+defn near?(x want): number?(x) && (abs(x - want) < 0.05)
+defn dragged(s id kind):
+  h =: first(filter(\(get(_ "kind") == kind) ed-ph3-handles(s)))
+  =>: get(ed-entity(s.scene ed-doc(ed-ph3-drag-handle(s r hash-map("id" id "kind" kind) ed-3d-screen(ed-3d-proj(s r) get(h "at")))) id) "body")
+ball-drag =: dragged(assoc(ph3 "sel" "b") "b" "radius")
+box-drag =: dragged(assoc(ph3 "sel" "a") "a" 0)
+rope-joint =: first(ed-ph-joints(ed-doc(ed-ph3-set-kind(ph3 0 "rope"))))
+
 =>: check(
   expect("rotate mode sticks" get(ed-3d-view(rotate) "mode") "rotate")
   expect("local space sticks" get(ed-3d-view(scale) "space") "local")
@@ -153,4 +162,7 @@ mids =: ed-ph-midpoints(poly-body)
   truthy("the 3D joint inspector shows the whole motor" fn([ok] ok) every?(fn([label] boolean(some(\(_ == label) ph3-joint-texts))) ["Motor spd" "Motor tgt" "Motor stiff" "Motor damp" "Motor force" "Break F"]))
   truthy("the physics tool shows the 3D panel" fn([ts] boolean(some(\(_ == "Physics 3D") ts))) ph3-panel-texts)
   truthy("the physics tool views through the orbit camera" fn([v] contains?(v "camera3d")) ed-physics-viewport(ph3 lay.view))
-  expect("a yaw angle shows as euler" ed-ph3-angle-vec(hash-map("angle" 1.5)) [0 1.5 0]))
+  expect("a yaw angle shows as euler" ed-ph3-angle-vec(hash-map("angle" 1.5)) [0 1.5 0])
+  truthy("a ball's radius handle keeps its size where it is" fn([x] near?(x 0.5)) get(ball-drag "radius"))
+  truthy("a box's x handle keeps its size where it is" fn([x] near?(x 1)) get-in(box-drag ["size" 0]))
+  truthy("a rope joint starts as long as its anchors are apart" fn([x] near?(x 3.606)) get(rope-joint "length")))

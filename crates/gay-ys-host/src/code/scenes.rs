@@ -3,6 +3,8 @@
 //!
 //! - `unused-plugin`: `unused-plugins`, the plugin folders config
 //!   `requires:` doesn't turn on.
+//! - `test-shadow`: `tests` ([[path text] ...]), the game's test files, whose
+//!   names replace the game's.
 //! - `scene-script`, `scene-prop`, `scene-listens`: `scenes` ({path {"text"
 //!   "data"}}) and `prefabs` ({name data}), checked against the game's
 //!   defscripts as the editor's Check scripts does (editor/src/32-script.ys):
@@ -25,6 +27,9 @@ pub(super) fn problems(p: &Project, req: &Json, config: &Config, sources: &[(Str
         let line = main.lines().position(|l| l.contains("requires")).map_or(1, |i| i as u32 + 1);
         let msg = format!("plugins/{name}/ doesn't load: add {name} to config's requires: to turn it on, or remove the folder");
         out.push(Problem { file: "main.ys".to_string(), line, col: 1, end: 1, severity: level.name(), kind: "engine", msg, rule: "unused-plugin" }.json());
+    }
+    for (path, text) in pairs(req.get("tests")) {
+        out.extend(test_shadows(p, config, &path, &text));
     }
     // Only a game that declares scripts: another may use a `script:` key of
     // its own (a dialogue's name, say), or fill scripts-step's table by hand.
@@ -49,6 +54,47 @@ pub(super) fn problems(p: &Project, req: &Json, config: &Config, sources: &[(Str
     }
     out
 }
+
+/// The names a test file defines over ones that are still called: a game's
+/// or the prelude's, which their own code finds by name when it runs, and
+/// clojure.core's, which only the code after it, the test file's, finds.
+fn test_shadows(p: &Project, config: &Config, path: &str, text: &str) -> Vec<Json> {
+    let level = config.level(path, "test-shadow");
+    let rule = crate::rules::rule("test-shadow").expect("a rule");
+    if level == Level::Off {
+        return Vec::new();
+    }
+    let info = file_info(path, text);
+    let game: HashSet<&str> = p.files.iter().map(|(_, i)| i).chain([&p.prelude]).flat_map(|i| i.refs.iter().map(|r| r.name.as_str())).collect();
+    let called: HashSet<&str> = info.refs.iter().filter(|r| r.argc.is_some()).map(|r| r.name.as_str()).collect();
+    let allows = crate::rules::Allows::new(text);
+    let mut seen = HashSet::new();
+    let mut out = Vec::new();
+    for d in &info.defs {
+        let name = d.name.as_str();
+        if d.doc.contains("shadow-ok") || allows.allows(d.line, rule) || !seen.insert(name) {
+            continue;
+        }
+        let msg = match p.globals.get(name) {
+            Some(g) if game.contains(name) => {
+                let whose = if g.file == PRELUDE_FILE { "the prelude's".to_string() } else { format!("the game's ({}:{})", g.file, g.line) };
+                format!("{name} replaces {whose} for the game's code too while this file runs")
+            }
+            // A value where the file still calls the function.
+            None if d.kind == "def" && is_core(name) && called.contains(name) => match OPERATORS.iter().find(|(f, _)| *f == name) {
+                Some((_, op)) => format!("{name} replaces clojure.core's in this file, which `{op}` calls"),
+                None => format!("{name} replaces clojure.core's in this file, which still calls it"),
+            },
+            _ => continue,
+        };
+        let end = d.col + name.chars().count() as u32 - 1;
+        out.push(Problem { file: path.to_string(), line: d.line, col: d.col, end, severity: level.name(), kind: "shadow", msg, rule: "test-shadow" }.json());
+    }
+    out
+}
+
+/// The operators that call a function with a name a test may use.
+const OPERATORS: &[(&str, &str)] = &[("ge", ">="), ("le", "<="), ("gt", ">"), ("lt", "<"), ("rem", "%"), ("pow", "**")];
 
 /// Where entity id is written: the line of its `id: <id>` (or the first).
 fn id_at(text: &str, id: &str) -> (u32, u32, u32) {

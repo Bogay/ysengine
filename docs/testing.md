@@ -33,6 +33,20 @@ Each file runs against a freshly loaded game, so definitions in one file do not
 change what the game does in the next. Names a test file defines may still be
 visible to later files, so do not rely on a name being undefined.
 
+A name a test file defines replaces the game's or the prelude's for the game's code too:
+`clamp =: 3` breaks every function that calls `clamp`. One of clojure.core's is replaced for the rest
+of the test file: after `ge =: 3`, every `>=` there calls the 3. Under a file that fails, the runner
+names what the file replaced:
+
+```text
+FAIL  tests/combat.ys
+      src/20-hits.ys:12:3: can't call a int (3) — expected a function
+      note: tests/combat.ys:9: clamp replaces the prelude's for the game's code too while this file runs
+```
+
+The lint rule `test-shadow` finds them all ([lint.md](lint.md)). A `# shadow-ok` comment above a
+definition that is meant to replace one leaves it out.
+
 ## What no test calls: `--coverage`
 
 `--coverage` marks the functions the tests call, and lists the functions of `main.ys` and

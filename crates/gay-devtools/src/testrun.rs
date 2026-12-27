@@ -277,6 +277,9 @@ pub fn run(dir: &Path, filter: Option<&str>, coverage: bool) -> Result<bool> {
             for m in &r.failures {
                 println!("      {m}");
             }
+            for w in replaced_names(dir, &r.name) {
+                println!("      note: {w}");
+            }
         }
     }
     println!("{} passed, {failed} failed", files.len() - failed);
@@ -284,6 +287,20 @@ pub fn run(dir: &Path, filter: Option<&str>, coverage: bool) -> Result<bool> {
         print!("{}", called.report());
     }
     Ok(failed == 0)
+}
+
+/// The names test file NAME defines over ones still called (lint's
+/// `test-shadow`), a likely cause when it fails: after `ge =: 3` every `>=` is wrong.
+fn replaced_names(dir: &Path, name: &str) -> Vec<String> {
+    let req = json!({"fs": "code", "op": "lint", "only": ["main.ys"], "overrides": {"test-shadow": "warning"}});
+    let Ok(a) = gay_core::files::code_answer(dir, &req, None) else { return Vec::new() };
+    a["problems"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|p| p["rule"] == "test-shadow" && p["file"] == name)
+        .map(|p| format!("{name}:{}: {}", p["line"], p["msg"].as_str().unwrap_or_default()))
+        .collect()
 }
 
 #[cfg(test)]
@@ -494,5 +511,19 @@ mod wasm_tests {
         // Only while a test runs.
         assert!(!gay_ys_host::wasm_check_twice(false));
         let _ = std::fs::remove_dir_all(&tmp);
+    }
+
+    #[test]
+    fn a_failed_file_names_what_it_replaces() {
+        let tmp = std::env::temp_dir().join(format!("gay-test-replaced-{}", std::process::id()));
+        std::fs::create_dir_all(tmp.join("tests")).unwrap();
+        std::fs::write(tmp.join("main.ys"), "!ys-0\ndefn init(env): 1\ndefn big?(x): x >= 3\ndefn seen(x): big?(x)\ndefn view(s): vector()\n").unwrap();
+        std::fs::write(tmp.join("tests/a.ys"), "!ys-0\n\nge =: 3\nfine =: 1\nbig? =: 2\n# shadow-ok\nseen =: 2\nlast =: 3\n=>: check(expect(\"big\" (4 >= last) true))\n").unwrap();
+        let w = replaced_names(&tmp, "tests/a.ys");
+        assert_eq!(w, [
+            "tests/a.ys:3: ge replaces clojure.core's in this file, which `>=` calls",
+            "tests/a.ys:5: big? replaces the game's (main.ys:3) for the game's code too while this file runs",
+        ]);
+        std::fs::remove_dir_all(&tmp).unwrap();
     }
 }

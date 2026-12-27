@@ -142,6 +142,14 @@ pub const RULES: &[Rule] = &[
         explain: "`\\(if(a b c) d)` compiles to `((if a b c) d)`: the value of the `if` is called with `d`, which fails when it runs (\"can't call nil\"). Use `fn([x] ...)` with a block body, or keep `\\(...)` to one form.",
     },
     Rule {
+        id: "call-of-value",
+        group: "correctness",
+        kind: "trap",
+        level: None,
+        summary: "a second pair of parentheses around a value, which calls it: `((x - 10))`",
+        explain: "Parentheses around an infix expression group it, `(x - 10)`; another pair around that, or one around a call or an `if(...)`, calls the value: `((x - 10))` works out the number and then calls it, which fails when that line runs. Take the outer pair away. Flagged where the value is surely no function: arithmetic, a comparison, a text, a number, a collection called without an argument, or an `if`, `when`, `let` or `do` that can give one.",
+    },
+    Rule {
         id: "percent-in-fn-literal",
         group: "correctness",
         kind: "trap",
@@ -230,6 +238,14 @@ pub const RULES: &[Rule] = &[
         explain: "The value is worked out and thrown away: a leftover, or a typo in the name where it is used. Name it `_x` (or `_`) when it is there on purpose.",
     },
     Rule {
+        id: "extra-parens",
+        group: "suspicious",
+        kind: "trap",
+        level: None,
+        summary: "a second pair of parentheses around a call, which calls its value: `(f(x))`",
+        explain: "`(f(x))` calls `f(x)` and then calls what it gives, with no arguments. When `f(x)` gives a map, a number or nil, that fails when the line runs. Take the outer pair away. Where the value is a function to call, as in `(get(actions name))`, put `# lint: allow(extra-parens)` at the end of the line, or name it first: `go =: get(actions name)` and `go()`.",
+    },
+    Rule {
         id: "one-arg-call-as-fn",
         group: "suspicious",
         kind: "trap",
@@ -268,6 +284,14 @@ pub const RULES: &[Rule] = &[
         level: None,
         summary: "a game definition that replaces a prelude one",
         explain: "The prelude's own code calls the game's version from then on. Rename it, or put `# shadow-ok` in the comment above it when the override is meant.",
+    },
+    Rule {
+        id: "test-shadow",
+        group: "suspicious",
+        kind: "shadow",
+        level: None,
+        summary: "a name in tests/*.ys that replaces one of the game's or the prelude's, or a clojure.core one the file calls",
+        explain: "A test file runs in the game's own namespace (docs/testing.md). Its `clamp =: 3` replaces the prelude's `clamp` for the game's code too, and the test fails somewhere in the game, or passes for the wrong reason. Its `ge =: 3` replaces clojure.core's `ge` in the rest of the test file, where every `>=` calls it. Rename it, or put `# shadow-ok` in the comment above it when the test replaces a function on purpose. `gay test` names these under a file that fails. Only where the host can see the game's folder (`gay lint`, the LSP and the desktop editor).",
     },
     Rule {
         id: "duplicate-def",

@@ -25,6 +25,59 @@ const REALIZE: &[&str] = &[
 /// it: `\(if(a b c) d)` is `((if a b c) d)`.
 const NOT_FNS: &[&str] = &["if", "if-not", "when", "when-not", "do", "let", "cond", "case", "println", "say", "prn", "print", "swap!", "reset!", "def"];
 
+/// Calls whose value is never a function: arithmetic, comparisons, text and
+/// numbers. (A map, a vector or a keyword can be called, with an argument.)
+const PLAIN_VALUE: &[&str] = &[
+    "+", "-", "*", "/", "add+", "sub+", "mul+", "div+", "inc", "dec", "inc+", "dec+", "rem", "mod", "quot", "pow", "abs", "sqrt",
+    "=", "==", "not=", "<", ">", "<=", ">=", "gt", "lt", "ge", "le", "not", "boolean", "zero?", "pos?", "neg?", "even?", "odd?",
+    "empty?", "some?", "nil?", "every?", "contains?", "str", "count", "int", "long", "float", "double", "floor", "ceil", "round",
+    "max", "min", "=--",
+];
+
+/// Calls that give a collection, which can only be called with an argument.
+const COLLECTION: &[&str] = &[
+    "vector", "vec", "mapv", "filterv", "map", "filter", "remove", "range", "concat", "into", "assoc", "assoc-in", "update-in", "merge",
+    "hash-map", "conj", "cons", "list", "set", "sort", "sort-by", "take", "drop", "keys", "vals", "for", "%",
+];
+
+/// What the value of a form is, as far as calling it goes.
+#[derive(Clone, Copy, PartialEq)]
+enum Callee {
+    /// It can't be called at all.
+    Plain,
+    /// It can't be called without an argument.
+    NeedsArg,
+    Unknown,
+}
+
+/// What calling v's value would meet; for an `if` and the like, the worst of
+/// the values it can give, since that one stops the game.
+fn callee(v: &Value) -> Callee {
+    let l = match v {
+        Value::List(l) => l.as_slice(),
+        Value::Int(_) | Value::Float(_) | Value::Str(_) | Value::Bool(_) | Value::Nil => return Callee::Plain,
+        Value::Vec(_) | Value::Map(_) | Value::Set(_) | Value::Kw(_) => return Callee::NeedsArg,
+        _ => return Callee::Unknown,
+    };
+    let worst = |xs: &[Value]| {
+        let all: Vec<Callee> = xs.iter().map(callee).collect();
+        if all.contains(&Callee::Plain) {
+            Callee::Plain
+        } else if all.contains(&Callee::NeedsArg) {
+            Callee::NeedsArg
+        } else {
+            Callee::Unknown
+        }
+    };
+    match l.first().and_then(Value::as_sym).unwrap_or("") {
+        h if PLAIN_VALUE.contains(&h) => Callee::Plain,
+        h if COLLECTION.contains(&h) => Callee::NeedsArg,
+        "if" | "if-not" => worst(l.get(2..).unwrap_or(&[])),
+        "do" | "let" | "let*" | "when" | "when-not" | "and" | "or" if l.len() > 1 => worst(&l[l.len() - 1..]),
+        _ => Callee::Unknown,
+    }
+}
+
 /// Calls that take a function, and the argument it is: `map(f xs)`,
 /// `update-in(m ks f)`.
 const FN_ARG: &[(&str, usize)] = &[
@@ -279,6 +332,33 @@ impl Finder<'_> {
         false
     }
 
+    /// `((x - 10))`: a second pair of parentheses calls the value inside.
+    fn extra_parens(&mut self, items: &[Value], off: usize) {
+        let [first @ Value::List(_), args @ ..] = items else { return };
+        let fails = match callee(first) {
+            Callee::Plain => true,
+            Callee::NeedsArg => args.is_empty(),
+            Callee::Unknown => false,
+        };
+        if fails {
+            self.push(
+                off,
+                "call-of-value",
+                "parentheses around an expression that has its own call its value, `((x - 10))` like `f()`: this one gives no function to \
+                 call, so it fails when it runs; take the outer pair away"
+                    .to_string(),
+            );
+        } else if args.is_empty() && !matches!(head(first), Some("fn" | "fn*" | "partial" | "comp" | "constantly")) {
+            self.push(
+                off,
+                "extra-parens",
+                "a second pair of parentheses calls what the expression inside gives, with no arguments (`(f(x))` is `f(x)` and then a call \
+                 of its value); take the outer pair away, unless the value is a function to call"
+                    .to_string(),
+            );
+        }
+    }
+
     fn walk(&mut self, v: &Value, off: usize) {
         match v {
             Value::List(l) => {
@@ -314,6 +394,7 @@ impl Finder<'_> {
         if matches!(h, "quote" | "case" | "condp" | "comment") {
             return;
         }
+        self.extra_parens(items, off);
         if !self.mixed_operators(items, off) {
             self.operator_in_body(h, items, off);
         }
@@ -334,11 +415,13 @@ impl Finder<'_> {
                         .to_string(),
                 );
             }
+            let mut told = false;
             if let Value::List(body) = &items[2] {
                 let b = body.as_slice();
                 if let Some(hh) = b.first().and_then(head)
                     && NOT_FNS.contains(&hh)
                 {
+                    told = true;
                     self.push(
                         off,
                         "fn-literal-many-forms",
@@ -350,7 +433,11 @@ impl Finder<'_> {
                 }
             }
             self.in_fn_literal += 1;
-            self.walk(&items[2], off);
+            match &items[2] {
+                // Not a second time, as call-of-value.
+                Value::List(body) if told => body.as_slice().iter().for_each(|x| self.walk(x, off)),
+                body => self.walk(body, off),
+            }
             self.in_fn_literal -= 1;
             return;
         }
@@ -581,6 +668,34 @@ mod tests {
         assert_eq!(rules("x =: get(rows quot(in.mouse.y 44))"), ["float-index"]);
         assert_eq!(rules("defn f(in):\n  y =: in.mouse.y\n  =>: nth(rows quot((y - 40) 44))"), ["float-index"]);
         assert_eq!(rules("x =: get-in(s [\"rows\" floor(get-in(in [\"mouse\" \"x\"]) / 8)])"), ["float-index"]);
+    }
+
+    #[test]
+    fn a_second_pair_of_parentheses_calls_the_value() {
+        for bad in [
+            "defn f(s): ((s.x - 10))",
+            "defn f(a b): max(0.1 (v3-dist(a b)) ((a > b)))",
+            "defn f(a): vector((if(a 1 2)))",
+            "defn f(a): vector((when(a {\"x\" 1})))",
+            "defn f(a): vector((let([x a] x + 1)))",
+            "defn f(a): vector((str(a)))",
+            "defn f(a): vector((vector(a)))",
+        ] {
+            assert_eq!(rules(bad).iter().filter(|r| **r == "call-of-value").count(), 1, "{bad}");
+        }
+        assert_eq!(rules("defn f(s): str((s.name))"), ["extra-parens"]);
+        assert_eq!(rules("defn f(a b): max(0.1 (v3-dist(a b)))"), ["extra-parens"]);
+        assert_eq!(rules("x =: map(\\(if(a b c) d) xs)"), ["fn-literal-many-forms"]);
+        for ok in [
+            "defn f(s): (s.x - 10) * 2",
+            "defn f(s): max((s.x - 10) (if s.a 1 2))",
+            "defn f(s): s.go()",
+            "defn f(a): (a > 3) && (a < 5)",
+            "defn f(a): vector((fn([] a)))",
+            "x =: map(\\((_ + 1)) xs)",
+        ] {
+            assert_eq!(rules(ok), Vec::<&str>::new(), "{ok}");
+        }
     }
 
     #[test]

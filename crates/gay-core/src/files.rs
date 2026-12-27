@@ -547,6 +547,11 @@ pub fn with_lint_config(r: &Value, root: &Path) -> Value {
         r["scenes"] = scenes;
         r["prefabs"] = prefabs;
     }
+    // The test files, for the names they replace (test-shadow).
+    #[cfg(not(target_arch = "wasm32"))]
+    if lint && r.get("tests").is_none() && root.join("main.ys").is_file() {
+        r["tests"] = rule_files(&root.join("tests"), "tests");
+    }
     // The order the game loads its plugins in (src/game/ `sources`).
     #[cfg(not(target_arch = "wasm32"))]
     if r.get("plugin-order").is_none()
@@ -591,6 +596,7 @@ pub fn code_answer(root: &Path, r: &Value, editor: Option<&'static dyn EditorFs>
 /// cell-center [shadow-prelude]`): the `correctness` rules and the
 /// `shadow` ones, at the levels lint.yaml gives them. A `# shadow-ok`
 /// comment right above a definition, or `# lint: allow(rule)`, silences one.
+/// The names test files replace are left out: `gay test` prints those of a file that fails.
 pub fn load_findings(root: &Path) -> Vec<String> {
     let only = code_paths(root);
     if only.is_empty() {
