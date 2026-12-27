@@ -340,7 +340,7 @@ rmSync(`${out}/web`, { recursive: true, force: true });
 rmSync(`${out}/saves`, { recursive: true, force: true });
 
 const count = (status) => rows.filter((r) => r.status === status).length;
-const line = `${rows.length} games: ${count('FAIL')} failed, ${count('changed')} changed, ${count('no picture')} without a picture`;
+const line = `${rows.length} games: ${count('FAIL')} failed, ${count('changed')} changed${before ? '' : ' (not compared with a day before)'}, ${count('no picture')} without a picture`;
 const order = ['FAIL', 'changed', 'no picture', 'ok'];
 rows.sort((a, b) => order.indexOf(a.status) - order.indexOf(b.status) || (a.game < b.game ? -1 : 1));
 const cell = (s) => s.replace(/\s+/g, ' ').replaceAll('|', '\\|');
