@@ -1,0 +1,7 @@
+# An optional plugin (docs/plugins/fxaa.md): a game turns it on with
+# `requires: [fxaa]`, or copies this folder into its plugins/.
+name: fxaa
+version: "0.1.0"
+engine: "0.7"
+kind: ys
+description: Smooth edges in 3D scenes (FXAA) - a post pass that finds the stair steps in the finished picture and blends them away.
