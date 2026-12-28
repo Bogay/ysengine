@@ -45,13 +45,7 @@ impl NativePlugin for Qr {
         "QR codes: a text as a code's squares, and the texts of the codes in a picture (qr-encode, qr-read)."
     }
 
-    fn version(&self) -> Option<&'static str> {
-        Some(env!("CARGO_PKG_VERSION"))
-    }
-
-    fn license(&self) -> Option<&'static str> {
-        Some(env!("CARGO_PKG_LICENSE"))
-    }
+    gay_plugin::crate_info!();
 
     fn functions(&self) -> &'static [NativeFunction] {
         FUNCTIONS

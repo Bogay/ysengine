@@ -86,13 +86,7 @@ impl NativePlugin for Spatial {
         "A spatial hash: entities near a point and near each other, and pushing a crowd apart, in Rust (spatial-grid, grid-near, grid-pairs, grid-separate)."
     }
 
-    fn version(&self) -> Option<&'static str> {
-        Some(env!("CARGO_PKG_VERSION"))
-    }
-
-    fn license(&self) -> Option<&'static str> {
-        Some(env!("CARGO_PKG_LICENSE"))
-    }
+    gay_plugin::crate_info!();
 
     fn functions(&self) -> &'static [NativeFunction] {
         FUNCTIONS

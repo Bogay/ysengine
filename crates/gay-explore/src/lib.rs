@@ -46,13 +46,7 @@ impl NativePlugin for Explore {
         "Exhaustive search for a game's small logic: every state the moves lead to, the shortest way to one that breaks a rule, and the states no goal can be reached from (explore)."
     }
 
-    fn version(&self) -> Option<&'static str> {
-        Some(env!("CARGO_PKG_VERSION"))
-    }
-
-    fn license(&self) -> Option<&'static str> {
-        Some(env!("CARGO_PKG_LICENSE"))
-    }
+    gay_plugin::crate_info!();
 
     fn functions(&self) -> &'static [NativeFunction] {
         FUNCTIONS

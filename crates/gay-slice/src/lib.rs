@@ -67,13 +67,7 @@ impl NativePlugin for Slice {
         "Mesh cutting: slice a mesh by a plane with caps, split it into parts, recentre a piece and break it into convex hulls for physics (mesh-slice, mesh-islands, mesh-center, mesh-hulls)."
     }
 
-    fn version(&self) -> Option<&'static str> {
-        Some(env!("CARGO_PKG_VERSION"))
-    }
-
-    fn license(&self) -> Option<&'static str> {
-        Some(env!("CARGO_PKG_LICENSE"))
-    }
+    gay_plugin::crate_info!();
 
     fn functions(&self) -> &'static [NativeFunction] {
         FUNCTIONS
