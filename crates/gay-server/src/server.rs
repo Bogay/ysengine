@@ -384,6 +384,19 @@ fn worker(
                     done(&load);
                     continue;
                 }
+                // Past its deadline a run is over, and what waits for it says
+                // so in a moment. Until it has, its sender stays: a dropped
+                // one is a worker that stopped. (A streamed reply goes on: its
+                // asks end at the deadline, and its next part has its own.)
+                let p = match p {
+                    Pending { out: Out::Reply(mut tx), deadline, id, .. } if Instant::now() >= deadline => {
+                        logs.remove(&id);
+                        rt.spawn(async move { tx.closed().await });
+                        done(&load);
+                        continue;
+                    }
+                    p => p,
+                };
                 let step = match p.out {
                     Out::Reply(_) => catch_unwind(AssertUnwindSafe(|| iso.resume(p.k, &answer))),
                     Out::Stream(_) => catch_unwind(AssertUnwindSafe(|| iso.part(p.k, &answer))),
