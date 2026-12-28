@@ -1644,7 +1644,7 @@ The app runs unchanged, with these differences:
 | | gay-server | Worker |
 |---|---|---|
 | `sql`, `sql-batch`, `kv` | a SQLite file | the D1 database bound as `DB`; migrations run on first use |
-| `blob` asks, `blob-reply` | a folder and the table `_blobs` | the R2 bucket bound as `BLOBS` (key = the blob's key; its sha256 in custom metadata); `build` binds it in a new `wrangler.toml` when main.ys uses blobs (`npx wrangler r2 bucket create <name>-blobs` once) |
+| `blob` asks, `blob-reply` | a folder and the table `_blobs` | the R2 bucket bound as `BLOBS` (key = the blob's key; its sha256 in custom metadata); `build` binds it in a new `wrangler.toml` when app.yaml has `workers.r2`, or when main.ys or a package it requires calls a `blob-` function or `plugin-file`, or sends a kept file in a `"multipart"` (`npx wrangler r2 bucket create <name>-blobs` once) |
 | a failed `sql-batch` | `"at"`: the statement that failed | `"at"`: nil (D1 doesn't say) |
 | `env` | environment variables and files (`NAME_FILE`, `--secrets-dir`) | the Worker's variables and secrets (`wrangler secret put`) |
 | `secrets` | handles the asks fill, values from environment variables and files | the same handles, values from the Worker's secrets (`wrangler secret put`) |

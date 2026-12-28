@@ -86,6 +86,18 @@ fn crons(app: &App) -> Vec<&str> {
     l
 }
 
+/// Does this YS source use the app's files: `blob-put` and the rest, `plugin-file`, or a kept file
+/// in a `"multipart"` (`{"blob" key}`)? A map key or a word in a comment that is only "blob" doesn't.
+fn keeps_files(src: &str) -> bool {
+    let calls = |name: &str| {
+        src.match_indices(name).any(|(i, _)| {
+            let before = src.get(..i).and_then(|s| s.chars().next_back());
+            !before.is_some_and(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '/'))
+        })
+    };
+    calls("blob-") || calls("plugin-file") || (src.contains("multipart") && (src.contains("\"blob\"") || src.contains("'blob'")))
+}
+
 fn wrangler_toml(name: &str, app: &App, w: &gay_server_core::config::WorkersConfig, has_migrations: bool) -> String {
     let name = w.name.as_deref().unwrap_or(name);
     let mut t = format!(
@@ -153,7 +165,7 @@ tag = \"actors-v1\"
 new_sqlite_classes = [\"Actor\"]
 ",
     );
-    // Files (blob asks): an R2 bucket. Bound when main.ys uses blobs; a
+    // Files (blob asks): an R2 bucket. Bound when app.yaml names one or main.ys uses blobs; a
     // binding to a bucket that doesn't exist yet would stop a deploy.
     let bucket = w.r2.clone().unwrap_or_else(|| format!("{name}-blobs"));
     let r2 = format!(
@@ -168,9 +180,9 @@ bucket_name = \"{bucket}\"
     );
     // The packages it requires count too: the registry package keeps files.
     let package_blobs = gay_server_core::packages::files_for(&app.config.requires)
-        .map(|fs| fs.iter().any(|(_, src)| src.contains("blob-")))
+        .map(|fs| fs.iter().any(|(_, src)| keeps_files(src)))
         .unwrap_or(false);
-    if app.main_src.contains("blob") || package_blobs {
+    if w.r2.is_some() || keeps_files(&app.main_src) || package_blobs {
         t.push_str(&r2);
     } else {
         t.push_str("\n# For blob asks, bind an R2 bucket as BLOBS:\n");
@@ -403,6 +415,25 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm, vars: &[(String, String)]) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_bucket_is_bound_only_for_an_app_that_keeps_files() {
+        for uses in [
+            "defn a(req): ask(blob-put('k' req.upload.handle) json)",
+            "defn a(req): blob-reply('k')",
+            "  ask plugin-file('shrink' from to):",
+            "  ask fetch(url {'multipart' {'f' {'blob' key}}}):",
+            r#"  ask fetch(url {"multipart" {"f" {"blob" key}}}):"#,
+        ] {
+            assert!(keeps_files(uses), "{uses}");
+        }
+        for not in ["get(file 'blob')", "# its name and its blob", "[GET, /blob-page, page]", "my-blob-name =: 1", "... on Blob {text}"] {
+            assert!(!keeps_files(not), "{not}");
+        }
+        // The merge queue asks GitHub about git's blobs and keeps no files of its own.
+        assert!(!keeps_files(include_str!("../../../examples/server/gaytekeeper/main.ys")));
+        assert!(keeps_files(include_str!("../../../examples/server/level-hub/main.ys")));
+    }
 
     #[test]
     fn finds_the_wasm_module_next_to_the_program() {
