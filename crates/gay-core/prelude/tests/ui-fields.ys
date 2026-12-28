@@ -136,6 +136,9 @@ uf-c-none =: uf-ta-o({} "x" [uf-ctrl("/")])
 defn uf-b(opts): uf-frame(ui-new({"focus" "ta"}) {} fn([u] ui-text-area(u "ta" [0 0 200 100] "f(a [b] c)" opts)))
 uf-t-cur =: uf-ta-run("abc\ndef" [uf-key("left")])
 uf-t-selapi =: uf-frame(ui-text-area-select(uf-t-cur "ta" 1 99) {} uf-ta("abc\ndef"))
+# A completion: the game makes the text longer and puts the cursor at its end
+# before the area draws it.
+uf-t-grown =: uf-frame(ui-text-area-select(uf-t-cur "ta" 12 12) {} uf-ta("abc\ndefghi()"))
 uf-t-swap =: uf-frame(uf-t-cur {} uf-ta("a"))
 uf-t-long =: str(clojure::string/join("\n" map(str range(10))))
 uf-t-scroll =: uf-ta-run(uf-t-long [uf-key("up")])
@@ -279,6 +282,7 @@ uf-r-4 =: uf-frame(ui-new() {} fn([u] ui-text-area(u "ta" [0 0 80 100] uf-w-text
   expect("area no auto-indent by default" ui-value(uf-t-indent-off "ta") "  ab\nc")
   expect("area cursor" ui-text-area-cursor(uf-t-cur "ta") {"cursor" 6 "anchor" 6 "top" 0})
   expect("area select clamps" ui-text-area-cursor(uf-t-selapi "ta") {"cursor" 7 "anchor" 1 "top" 0})
+  expect("area select in a longer text" ui-text-area-cursor(uf-t-grown "ta") {"cursor" 12 "anchor" 12 "top" 0})
   expect("area cursor clamped after swap" get(ui-text-area-cursor(uf-t-swap "ta") "cursor") 1)
   expect("area point" ui-text-area-point(uf-t-cur "ta" [0 0 200 100] 5) [22 26])
   expect("area press and type at once" ui-value(uf-t-burst "ta") "abcd\nefZgh")

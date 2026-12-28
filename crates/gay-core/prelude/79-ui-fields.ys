@@ -1413,12 +1413,11 @@ defn ui-text-area-cursor(ui id):
   =>: hash-map("cursor" cur "anchor" clamp(get(mem "anc" cur) 0 n) "top" get(mem "top" 0))
 
 # Select a..b in area id: the anchor at a and the cursor at b (a == b is just
-# a cursor). Both are clamped to the text, and the view scrolls to the
-# cursor on the next update.
+# a cursor). The next update clamps both to the text it is given, which may be
+# longer than the one drawn last, and scrolls to the cursor.
 defn ui-text-area-select(ui id a b):
   mem =: ui-impl-fields-mem(ui id)
-  n =: get(mem "n")
-  lim =: fn([i] if(n clamp(int(i) 0 n) max(0 int(i))))
+  lim =: fn([i] max(0 int(i)))
   =>: ui-impl-fields-keep(ui id assoc(mem "cur" lim(b) "anc" lim(a) "eol" nil "drag" false "follow" true))
 
 # Where text index i of area id (drawn in rect r, with the same opts) is on
