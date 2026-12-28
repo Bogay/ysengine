@@ -232,7 +232,7 @@ pub enum Op {
     Watch { paths: Vec<String> },
     /// The editor's Code tool: the caller answers it.
     Code,
-    /// The editor's Packages tool (crates/gay-packages/src/pkg.rs `answer`): the caller answers it.
+    /// The editor's Packages tool (crates/gay-packages/src/pkg/editor.rs `answer`): the caller answers it.
     Pkg,
     /// `save-as`: ask the player where to save `text`, offering `name`.
     /// The answer comes in a later input.

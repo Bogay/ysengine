@@ -289,7 +289,7 @@ pub(super) fn verify_within(bytes: &[u8], hash: &str, timeout: std::time::Durati
     }
 }
 
-/// The DID document of a signer (src/pkg.rs: `GAY_DID_WEB` names another
+/// The DID document of a signer (src/pkg/owner.rs: `GAY_DID_WEB` names another
 /// server to ask, as in tests).
 #[cfg(test)]
 fn did_document(did: &str) -> Result<Value, String> {

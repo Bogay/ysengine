@@ -2,8 +2,10 @@
 //! requests ([`answer`]), and the official editor plugins it offers for the
 //! files a project has ([`offers`]).
 
+use super::pack::{pack_assets, pack_game, upload_file};
 use super::*;
 use crate::registry::Reg;
+use gay_formats::load::load;
 use gay_formats::package::Listed;
 use serde_json::json;
 
