@@ -85,12 +85,19 @@ defn hang-up(clients):
     for-asks [c clients]:
       ask: conn-close(c)
 
-# The room in the lobby's list, asked for with `more`.
-defn listed(lobby room more):
+# The room in the lobby's list, asked for with `more`, once ok? holds for it. The room tells the
+# lobby after it answered its player, so the list may be a moment behind: it is asked for again for 5 s.
+defn listed(lobby room more ok? tries=50):
   asks:
     tell: lobby merge(LIST more)
     m =: until(lobby 'rooms')
-    =>: first(filter(\(get(_ 'room') == room) m.rooms))
+    it =: first(filter(\(get(_ 'room') == room) m.rooms))
+    =>: if((ok?(it) || (tries < 2)) it listed-later(lobby room more ok? tries))
+
+defn listed-later(lobby room more ok? tries):
+  asks:
+    ask: sleep(100)
+    =>: listed(lobby room more ok? (tries - 1))
 
 # ---- the checks
 
@@ -111,7 +118,7 @@ defn seating(base lobby):
     a =: sit(base room {})
     wa =: hear(a)
     check 'first player, welcome as 0': vector(wa.type wa.player wa.players wa.room string?(wa.rejoin)) vector('welcome' 0 2 room true)
-    mine =: listed(lobby room {})
+    mine =: listed(lobby room {} some?)
     check 'the lobby lists a waiting room': vector(mine.seated mine.players mine.locked mine.full) [1 2 false nil]
     b =: sit(base room {})
     wb =: hear(b)
@@ -120,9 +127,9 @@ defn seating(base lobby):
     sb =: hear(b)
     check 'both get start': vector(sa.type sb.type (sa.seed == sb.seed) sa.players sa.delay) ['start' 'start' true 2 2]
     check 'a seed below 2^31': (int?(sa.seed) && (sa.seed >= 0) && (sa.seed < 2147483648)) true
-    after =: listed(lobby room {})
+    after =: listed(lobby room {} nil?)
     check 'a started room is listed only to watch': after nil
-    watchable =: listed(lobby room {'watch' true})
+    watchable =: listed(lobby room {'watch' true} \(get(_ 'started')))
     check '...with started and full': vector(watchable.started watchable.full) [true true]
 
     # Forwarding.
@@ -322,9 +329,9 @@ defn no-log-checks(base):
     echo =: until(p0 'input')
     check '...and it plays on': echo.tick 3
     lobby =: socket(base '/_rooms')
-    unlisted =: listed(lobby room {})
+    unlisted =: listed(lobby room {} nil?)
     check '...and the lobby offers it to nobody': nil?(unlisted) true
-    l =: listed(lobby room {'watch' true})
+    l =: listed(lobby room {'watch' true} \(get(_ 'full')))
     check '...but lists it as full': vector(l.full l.seated) [true 1]
     hang-up: vector(a b2 p0 p1 lobby)
 
