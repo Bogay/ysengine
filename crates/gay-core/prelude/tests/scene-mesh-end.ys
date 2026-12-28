@@ -1,4 +1,4 @@
-# Tests for "end" events of mesh clips played once (45-scene.ys).
+# Tests for "end" events of mesh clips played once (46-scene-draw.ys).
 
 me-env =::
   scenes:

@@ -3,7 +3,8 @@
 Split a game into scenes (title, play, game over, ...) without a big `cond`
 in `update` and `view`. The current scene is the string in `s["scene"]`; set
 it in `init`.
-The code is in [`crates/gay-core/prelude/45-scene.ys`](../../crates/gay-core/prelude/45-scene.ys).
+The code is in [`crates/gay-core/prelude/45-scene.ys`](../../crates/gay-core/prelude/45-scene.ys)
+and [`46-scene-draw.ys`](../../crates/gay-core/prelude/46-scene-draw.ys).
 
 ```yaml
 defn init(env):
