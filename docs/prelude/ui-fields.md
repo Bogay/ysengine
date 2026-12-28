@@ -143,7 +143,8 @@ Several lines of text, with a cursor, a selection and scrolling.
   into the text it last drew; the selection is anchor..cursor; `top` is the
   first row shown, a line unless the area wraps);
   `ui-text-area-select(ui id a b)` selects `a..b` (anchor `a`, cursor `b`; equal
-  is a plain cursor) and scrolls to it; `ui-text-area-point(ui id r index)` is
+  is a plain cursor) and scrolls to it, clamped to the text the next update draws, so
+  it can follow an edit the game makes in the same update; `ui-text-area-point(ui id r index)` is
   the screen `[x y]` of a text index (top left of its character cell, a line
   tall), or nil when it is scrolled out of view, with `r` the rect the area is
   drawn in. A stored cursor is clamped to the text, so a game that swaps the
