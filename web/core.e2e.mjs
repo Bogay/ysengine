@@ -1,40 +1,42 @@
-// node web/core.e2e.mjs: play.html (the game on the game core,
-// web/core-game.js) against play.html?core=0 (engine.js's own game flow), in a real browser.
-// Needs web/engine/pkg (scripts/build-web.sh) and Playwright with
-// Chromium (run with NODE_PATH=$(npm root -g)). It starts web/serve.py on a
-// free port and, for each game in GAMES, checks that:
-//   - both pages load the game with no error, each on its own game flow;
-//   - restarted with the same seed and fed the same key and mouse events
-//     over the same updates, both end in the same state;
-//   - both draw the same frame (WebGL2; at most 0.5% of the pixels may
-//     differ by more than 8 levels in a channel);
-//   - a save slot the game writes on the core lands in the page's storage;
-//   - an http request gets the answer it gets on play.html?core=0: a GET of JSON, a
-//     missing page, and a host the game's config doesn't list.
-//   - a game hosts another (waypost's worlds; a game that init opens), which runs
-//     the same on both pages;
-//   - a pick is answered by the renderer (the picking game selects what was clicked);
+// node web/core.e2e.mjs: play.html (web/engine.js and web/core-game.js) in a real browser.
+// Needs web/engine/pkg (scripts/build-web.sh engine), target/release/gay (cargo build
+// --release) and Playwright with Chromium (run with NODE_PATH=$(npm root -g)). It starts
+// web/serve.py on a free port and, for each game in GAMES, checks that:
+//   - the page loads the game with no error and draws a frame;
+//   - fed key and mouse events over some updates, it ends in the state the desktop
+//     ends in (`gay shot --input`) on the inputs the page made of those events.
+// Then, with small games of its own, that:
+//   - a game hosts another (waypost's worlds; a game that init opens);
+//   - hot reload keeps the state, and a file that doesn't parse leaves it;
+//   - the profiler counts the game's functions and the debugger stops, steps and continues;
+//   - F1 shows the overlay (web/perf.js), which the game doesn't see, and PageDown
+//     scrolls its state;
+//   - engine://performance.json has the page's times, when the config asks for it;
+//   - the page follows the game's tick rate and its waiting `load`;
+//   - ?server.NAME=URL and ?param.NAME=VALUE reach the game;
+//   - a save slot the game writes lands in the page's storage;
+//   - http requests are answered: a GET of JSON, a missing page, and a host the game's
+//     config doesn't list, which shows in the page's log;
 //   - a secret the game set goes out in the header that names it, and is kept
 //     in the page's storage; a header naming a missing secret fails the request;
-//   - F1 shows the overlay on both pages (web/perf.js), which the game doesn't see,
-//     and PageDown scrolls its state;
-//   - engine://performance.json has the page's times, when the config asks for it;
-//   - what the core says (a refused request) shows in the page's log;
-//   - fs requests get the answers they get on play.html?core=0: a write to user://,
-//     reading it back, a list, a missing file and a path that leaves the folder;
-//   - `notify`, sources, videos, `requires:` and an update no frame shows do
-//     what they do on play.html?core=0;
+//   - fs requests are answered: a write to user://, reading it back, a list, a missing
+//     file and a path that leaves the folder;
+//   - `notify`, sources, videos, `requires:` and an update no frame shows work;
 //   - play.html says what the lint finds when a game loads, and a web export doesn't.
-import { spawn } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
+import { differences } from './state-diff.mjs';
 
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const root = fileURLToPath(new URL('..', import.meta.url));
 
+const GAY = process.env.GAY_ENGINE ?? `${root}target/release/gay`;
+const OUT = `${root}out/core-e2e`;
+mkdirSync(OUT, { recursive: true });
 const LINT = `${root}examples/games/zzc-lint`;
 
 /** The games, and the keys held from which update to which. */
@@ -67,10 +69,12 @@ async function play(p, { ticks, keys = [], clicks = [], hosted = null }) {
     const g = window.game;
     g.running = false;
     // A hosted game's requests are waited for, as a replay does on the
-    // desktop, so both pages run it over the same updates.
+    // desktop, so it runs over the same updates there.
     g.hosts.wait = true;
     await new Promise((r) => setTimeout(r, 100));   // the loop's last turn ends
+    g.core.keepInputs(true);
     await g.start(1);
+    const inputs = [];
     const key = (k) => ({ key: k, code: k === ' ' ? 'Space' : k.length === 1 ? `Key${k.toUpperCase()}` : k, preventDefault() {}, repeat: false });
     const rect = g.canvas.getBoundingClientRect();
     for (let t = 0; t < ticks && !g.error; t++) {
@@ -84,6 +88,7 @@ async function play(p, { ticks, keys = [], clicks = [], hosted = null }) {
         if (t === at + 2) g.mouseMove(e, false);
       }
       await g.exclusive(() => g.update(1 / (g.config['tick-rate'] || 60)));
+      inputs.push(JSON.parse(g.core.lastInput()));
     }
     g.render();
     await new Promise((r) => setTimeout(r, 1000));   // assets the frame asked for arrive
@@ -91,27 +96,23 @@ async function play(p, { ticks, keys = [], clicks = [], hosted = null }) {
     g.render();
     const px = await g.renderer.takePixels();
     const inside = hosted ? g.hosts.games.get(hosted) : null;
-    return { error: g.error ?? null, tick: g.tick, state: await g.getState(), hosted: inside ? { tick: inside.tick, problem: inside.problem, state: await inside.game?.getState() } : null, width: px?.width, height: px?.height, data: px ? Array.from(px.data) : null };
+    return { inputs, error: g.error ?? null, tick: g.tick, state: await g.getState(), hosted: inside ? { tick: inside.tick, problem: inside.problem, state: await inside.game?.getState() } : null, width: px?.width, height: px?.height, data: px ? Array.from(px.data) : null };
   }, { ticks, keys, clicks, hosted });
 }
 
-/** The share of pixels that differ by more than 8 levels in a channel. */
-function differing(a, b) {
-  if (!a || !b || a.length !== b.length) return 1;
-  let n = 0;
-  for (let i = 0; i < a.length; i += 4) {
-    if (Math.abs(a[i] - b[i]) > 8 || Math.abs(a[i + 1] - b[i + 1]) > 8 || Math.abs(a[i + 2] - b[i + 2]) > 8) n++;
-  }
-  return n / (a.length / 4);
+/** The desktop's state after the same inputs (`gay shot --input`), or an error. */
+function desktop(name, inputs) {
+  const [file, state] = [`${OUT}/${name}.jsonl`, `${OUT}/${name}.json`];
+  writeFileSync(file, [{ seed: 1 }, ...inputs].map((l) => `${JSON.stringify(l)}\n`).join(''));
+  const r = spawnSync(GAY, ['shot', `examples/games/${name}`, '--input', file, '--out', `${OUT}/${name}.png`, '--state', state], { cwd: root, encoding: 'utf8', timeout: 120000 });
+  if (r.status !== 0) throw new Error(`gay shot ${name}: ${(r.stderr || r.error?.message || '').trim().split('\n').slice(-3).join(' / ')}`);
+  return JSON.parse(readFileSync(state, 'utf8'));
 }
-
-const sorted = (v) => (Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object'
-  ? Object.fromEntries(Object.keys(v).sort().map((k) => [k, sorted(v[k])])) : v);
 
 // `node web/core.e2e.mjs webgpu` runs the same checks on WebGPU (plain
 // --enable-unsafe-webgpu, as web/render.e2e.mjs launches it); the default is WebGL2.
 // In the cloud container's Chromium (SwiftShader) a WebGPU run sometimes stops at
-// "takePixels: the GPU never finished the copy", on either page, so
+// "takePixels: the GPU never finished the copy", so
 // `cargo xtask check --full` runs the WebGL2 one only.
 const RENDERER = process.argv[2] === 'webgpu' ? 'webgpu' : 'webgl';
 const browser = await chromium.launch(RENDERER === 'webgpu' ? { args: ['--enable-unsafe-webgpu'] } : {});
@@ -135,27 +136,16 @@ try {
   };
   for (const game of GAMES) {
     const { name } = game;
-    const old = await open(`play.html?core=0&renderer=${RENDERER}&offscreen#${name}`);
-    const core = await open(`play.html?renderer=${RENDERER}&offscreen#${name}`);
-    check(`${name}: play.html runs on the core, and ?core=0 on engine.js`, await core.p.evaluate(() => !!window.game.core) && await old.p.evaluate(() => !window.game.core), core.said.slice(0, 5).join(' | '));
-    const a = await play(old.p, game);
-    const b = await play(core.p, game);
-    check(`${name}: no error on either page`, !a.error && !b.error, `engine.js: ${a.error}; core: ${b.error}`);
-    check(`${name}: both ran ${game.ticks} updates`, a.tick === game.ticks && b.tick === game.ticks, `engine.js ${a.tick}, core ${b.tick}`);
-    const same = JSON.stringify(sorted(a.state)) === JSON.stringify(sorted(b.state));
-    check(`${name}: the same state after the same events`, same, same ? '' : `engine.js ${JSON.stringify(sorted(a.state)).slice(0, 300)} ... core ${JSON.stringify(sorted(b.state)).slice(0, 300)}`);
-    const flat = (d) => !d || new Set(d.filter((_, i) => i % 4 === 0)).size < 2;
-    check(`${name}: the core page draws a frame`, !flat(b.data), `${b.width}x${b.height}`);
-    const share = differing(a.data, b.data);
-    check(`${name}: the two pages draw the same frame`, share <= 0.005, `${(share * 100).toFixed(2)}% of the pixels differ`);
-    if (game.hosted) {
-      check(`${name}: the core hosts ${game.hosted}, which ran`, !!b.hosted && !b.hosted.problem && b.hosted.tick > 0, JSON.stringify(b.hosted).slice(0, 200));
-      const sameIn = JSON.stringify(sorted(a.hosted)) === JSON.stringify(sorted(b.hosted));
-      check(`${name}: ${game.hosted} ends the same on both pages`, sameIn, sameIn ? '' : `engine.js ${JSON.stringify(sorted(a.hosted)).slice(0, 300)} ... core ${JSON.stringify(sorted(b.hosted)).slice(0, 300)}`);
-    }
-    if (game.selected) check(`${name}: the click picked ${game.selected} on the core`, b.state?.selected === game.selected, JSON.stringify(b.state?.selected));
-    await old.p.close();
-    await core.p.close();
+    const { p } = await open(`play.html?renderer=${RENDERER}&offscreen#${name}`);
+    const got = await play(p, game);
+    check(`${name}: no error`, !got.error, got.error);
+    check(`${name}: it ran ${game.ticks} updates`, got.tick === game.ticks, `${got.tick}`);
+    const diff = differences(desktop(name, got.inputs), got.state);
+    check(`${name}: the state the desktop ends in on the same inputs`, diff.length === 0, `\n     ${diff.join('\n     ')}`);
+    check(`${name}: draws a frame`, !!got.data && new Set(got.data.filter((_, i) => i % 4 === 0)).size >= 2, `${got.width}x${got.height}`);
+    if (game.hosted) check(`${name}: hosts ${game.hosted}, which ran`, !!got.hosted && !got.hosted.problem && got.hosted.tick > 0, JSON.stringify(got.hosted).slice(0, 200));
+    if (game.selected) check(`${name}: the click picked ${game.selected}`, got.state?.selected === game.selected, JSON.stringify(got.state?.selected));
+    await p.close();
   }
 
   // A game whose init opens a hosted game: the effect comes from the core's
@@ -186,10 +176,7 @@ defn view(state):
     return got;
   };
   const openedCore = await opened(`play.html?renderer=${RENDERER}&offscreen#waypost`);
-  const openedPage = await opened(`play.html?core=0&renderer=${RENDERER}&offscreen#waypost`);
-  check('a game init opens on the core runs', !openedCore.error && !!openedCore.hosted && !openedCore.hosted.problem && openedCore.hosted.tick > 0 && openedCore.state?.inside > 0, JSON.stringify(openedCore).slice(0, 300));
-  const openedEq = JSON.stringify(sorted(openedCore)) === JSON.stringify(sorted(openedPage));
-  check('a game init opens: the same host and hosted state as on engine.js', openedEq, openedEq ? '' : `core ${JSON.stringify(sorted(openedCore)).slice(0, 400)} ... engine.js ${JSON.stringify(sorted(openedPage)).slice(0, 400)}`);
+  check('a game init opens runs', !openedCore.error && !!openedCore.hosted && !openedCore.hosted.problem && openedCore.hosted.tick > 0 && openedCore.state?.inside > 0, JSON.stringify(openedCore).slice(0, 300));
 
   // Hot reload: new code runs on the state the game had, a file that does
   // not parse leaves the state and says why, and the fixed file runs on.
@@ -235,17 +222,13 @@ defn view(state):
     return got;
   };
   const hotCore = await reloaded(`play.html?renderer=${RENDERER}&offscreen#pong`);
-  const hotPage = await reloaded(`play.html?core=0&renderer=${RENDERER}&offscreen#pong`);
-  check('hot reload on the core keeps the state and the tick', hotCore.kept?.n === 5 && hotCore.kept?.tick === 5, JSON.stringify(hotCore));
-  check('hot reload on the core: the new code runs on the kept state', hotCore.newCode?.n === 25, JSON.stringify(hotCore));
-  check('hot reload on the core: a file that does not parse is an error, and the fixed one runs on', hotCore.broken?.error === 'error' && hotCore.fixed?.n === 35 && !hotCore.fixed?.error, JSON.stringify(hotCore));
-  check('hot reload on the core: a new init key joins the state', hotCore.merged?.lives === 3 && hotCore.merged?.n === 35, JSON.stringify(hotCore));
+  check('hot reload keeps the state and the tick', hotCore.kept?.n === 5 && hotCore.kept?.tick === 5, JSON.stringify(hotCore));
+  check('hot reload: the new code runs on the kept state', hotCore.newCode?.n === 25, JSON.stringify(hotCore));
+  check('hot reload: a file that does not parse is an error, and the fixed one runs on', hotCore.broken?.error === 'error' && hotCore.fixed?.n === 35 && !hotCore.fixed?.error, JSON.stringify(hotCore));
+  check('hot reload: a new init key joins the state', hotCore.merged?.lives === 3 && hotCore.merged?.n === 35, JSON.stringify(hotCore));
   check('a load that does not keep the state starts the game again', hotCore.fresh?.n === 0 && hotCore.fresh?.tick === 0, JSON.stringify(hotCore));
-  const hotEq = JSON.stringify(sorted(hotCore)) === JSON.stringify(sorted(hotPage));
-  check('hot reload: the same as on engine.js', hotEq, hotEq ? '' : `core ${JSON.stringify(sorted(hotCore))} ... engine.js ${JSON.stringify(sorted(hotPage))}`);
 
-  // The profiler and the debugger are the core's own: the same rows, stops,
-  // locals and steps as the page's YS runtime gives on engine.js.
+  // The profiler and the debugger: rows, stops, locals and steps.
   const PROBE = `!ys-0
 defn config():
   =>: hash-map("title" "probe" "width" 64 "height" 64 "tick-rate" 60)
@@ -279,8 +262,8 @@ defn view(state):
       out.offRows = ((await g.profileRequest({ take: true })).rows ?? []).length;
       out.on = await g.debugRequest({ on: true, breakpoints: [{ file: 'main.ys', line: 7 }] });
       await step(1);
-      out.paused = g.ys.debugPaused();
-      out.stop = (await g.ys.debugState()).data?.stop;
+      out.paused = g.debugPaused();
+      out.stop = g.debugState()?.stop;
       out.value = (await g.debugRequest({ value: { name: 'n', path: [] } })).value;
       await step(2);
       out.held = { tick: g.tick, n: (await g.getState()).n };
@@ -296,14 +279,11 @@ defn view(state):
     return got;
   };
   const devCore = await probed(`play.html?renderer=${RENDERER}&offscreen#pong`);
-  const devPage = await probed(`play.html?core=0&renderer=${RENDERER}&offscreen#pong`);
-  check('the profiler on the core counts the game\'s functions in its files', JSON.stringify(devCore.rows) === '[["bump",10,"main.ys",6],["update",10,"main.ys",9],["view",10,"main.ys",12]]' && devCore.report?.ticks === 10 && devCore.report?.folded, JSON.stringify(devCore.rows) + JSON.stringify(devCore.report));
-  check('the profiler on the core counts nothing once it is off', devCore.offRows === 0, JSON.stringify(devCore.offRows));
-  check('the debugger on the core stops at a breakpoint with its locals', devCore.paused === true && devCore.stop?.file === 'main.ys' && devCore.stop?.line === 7 && devCore.stop?.func === 'bump' && devCore.value?.value === 13, JSON.stringify([devCore.paused, devCore.stop, devCore.value]));
-  check('the debugger on the core holds the game while it is stopped: two more updates do nothing', devCore.held?.tick === 14 && devCore.held?.n === 14, JSON.stringify(devCore.held));
-  check('the debugger on the core steps and continues, and off lets the game run', devCore.over?.kind === 'return' && devCore.cont?.paused === false && devCore.ran?.n === 14 && devCore.end?.n === 16 && devCore.end?.tick === 16, JSON.stringify([devCore.over, devCore.cont, devCore.ran, devCore.end]));
-  const devEq = JSON.stringify(sorted(devCore)) === JSON.stringify(sorted(devPage));
-  check('the profiler and the debugger: the same answers as on engine.js', devEq, devEq ? '' : `core ${JSON.stringify(sorted(devCore)).slice(0, 1500)} ... engine.js ${JSON.stringify(sorted(devPage)).slice(0, 1500)}`);
+  check('the profiler counts the game\'s functions in its files', JSON.stringify(devCore.rows) === '[["bump",10,"main.ys",6],["update",10,"main.ys",9],["view",10,"main.ys",12]]' && devCore.report?.ticks === 10 && devCore.report?.folded, JSON.stringify(devCore.rows) + JSON.stringify(devCore.report));
+  check('the profiler counts nothing once it is off', devCore.offRows === 0, JSON.stringify(devCore.offRows));
+  check('the debugger stops at a breakpoint with its locals', devCore.paused === true && devCore.stop?.file === 'main.ys' && devCore.stop?.line === 7 && devCore.stop?.func === 'bump' && devCore.value?.value === 13, JSON.stringify([devCore.paused, devCore.stop, devCore.value]));
+  check('the debugger holds the game while it is stopped: two more updates do nothing', devCore.held?.tick === 14 && devCore.held?.n === 14, JSON.stringify(devCore.held));
+  check('the debugger steps and continues, and off lets the game run', devCore.over?.kind === 'return' && devCore.cont?.paused === false && devCore.ran?.n === 14 && devCore.end?.n === 16 && devCore.end?.tick === 16, JSON.stringify([devCore.over, devCore.cont, devCore.ran, devCore.end]));
 
   // The F1 overlay (web/perf.js): over the frame while it shows, with the
   // state's lines; the game sees neither F1 nor the PageDown that scrolls it.
@@ -351,10 +331,10 @@ defn view(state):
     await p.close();
     return got;
   };
-  for (const [what, query] of [['engine.js', 'core=0&'], ['the core', '']]) {
-    const o = await overlaid(`play.html?${query}renderer=${RENDERER}&offscreen#pong`);
-    check(`F1 on ${what}: the overlay shows, scrolls and goes, with a memory line`, !o.error && o.drawn && o.scrolled && o.gone && o.memory === 1, JSON.stringify(o));
-    check(`F1 on ${what}: the game sees neither F1 nor the keys that scroll it`, JSON.stringify(o.seen) === '["pagedown"]', JSON.stringify(o.seen));
+  {
+    const o = await overlaid(`play.html?renderer=${RENDERER}&offscreen#pong`);
+    check(`F1: the overlay shows, scrolls and goes, with a memory line`, !o.error && o.drawn && o.scrolled && o.gone && o.memory === 1, JSON.stringify(o));
+    check(`F1: the game sees neither F1 nor the keys that scroll it`, JSON.stringify(o.seen) === '["pagedown"]', JSON.stringify(o.seen));
   }
 
   // engine://performance.json: the page's times, for a game whose config asks.
@@ -383,13 +363,13 @@ defn view(s):
     await p.close();
     return got;
   };
-  for (const [what, query] of [['engine.js', 'core=0&'], ['the core', '']]) {
-    const page = `play.html?${query}renderer=${RENDERER}&offscreen#pong`;
+  {
+    const page = `play.html?renderer=${RENDERER}&offscreen#pong`;
     const r = (await recorded(page, '"run" hash-map("performance-record" true)'))?.data;
-    check(`${what}: a game reads its performance record`, r?.platform === 'web' && r.game?.title === 'recorded' && r.game?.version === '1.2.0'
+    check(`a game reads its performance record`, r?.platform === 'web' && r.game?.title === 'recorded' && r.game?.version === '1.2.0'
       && r['tick-rate'] === 60 && r.frames?.count === 5 && r.gpu?.timed === (RENDERER === 'webgpu') && r.memory?.['state-bytes'] > 0 && r.memory?.['heap-bytes'] > 1e6, JSON.stringify(r)?.slice(0, 500));
     const no = await recorded(page, '');
-    check(`${what}: no record without performance-record in config`, no?.error?.includes('performance-record: true'), JSON.stringify(no));
+    check(`no record without performance-record in config`, no?.error?.includes('performance-record: true'), JSON.stringify(no));
   }
 
   // What the page reads and the core decides: env.platform, the rate a
@@ -441,12 +421,9 @@ defn view(state):
     return got;
   };
   const folCore = await followed(`play.html?renderer=${RENDERER}&offscreen#pong`);
-  const folPage = await followed(`play.html?core=0&renderer=${RENDERER}&offscreen#pong`);
-  check('on the core env.platform is "web"', folCore.platform === 'web', JSON.stringify(folCore));
-  check('on the core the page\'s rate follows a tick-rate effect', JSON.stringify(folCore.rate) === '[60,30]', JSON.stringify(folCore));
-  check('on the core a turn-based game\'s load makes the page update', folCore.turnRate === 0 && folCore.loadWaits === true && folCore.loaded?.waits === false && !folCore.error, JSON.stringify(folCore));
-  const folEq = JSON.stringify(sorted(folCore)) === JSON.stringify(sorted(folPage));
-  check('platform, tick rate and load: the same as on engine.js', folEq, folEq ? '' : `core ${JSON.stringify(sorted(folCore))} ... engine.js ${JSON.stringify(sorted(folPage))}`);
+  check('env.platform is "web"', folCore.platform === 'web', JSON.stringify(folCore));
+  check('the page\'s rate follows a tick-rate effect', JSON.stringify(folCore.rate) === '[60,30]', JSON.stringify(folCore));
+  check('a turn-based game\'s load makes the page update', folCore.turnRate === 0 && folCore.loadWaits === true && folCore.loaded?.waits === false && !folCore.error, JSON.stringify(folCore));
 
   // The page's ?server.NAME=URL points a config server elsewhere: env.servers
   // has it, and its host joins the http allow-list.
@@ -481,10 +458,7 @@ defn view(state):
   };
   const hall = `server.hall=${encodeURIComponent(`http://localhost:${port}`)}`;
   const srvCore = await served(`play.html?${hall}&renderer=${RENDERER}&offscreen#pong`);
-  const srvPage = await served(`play.html?core=0&${hall}&renderer=${RENDERER}&offscreen#pong`);
-  check('?server.NAME=URL on the core: env.servers has it, and a request to it goes out', srvCore.servers?.hall === `http://localhost:${port}` && srvCore.servers?.shelf === 'http://localhost:8765' && srvCore.answer === 200 && !srvCore.error, JSON.stringify(srvCore));
-  const srvEq = JSON.stringify(sorted(srvCore)) === JSON.stringify(sorted(srvPage));
-  check('?server.NAME=URL: the same as on engine.js', srvEq, srvEq ? '' : `core ${JSON.stringify(sorted(srvCore))} ... engine.js ${JSON.stringify(sorted(srvPage))}`);
+  check('?server.NAME=URL: env.servers has it, and a request to it goes out', srvCore.servers?.hall === `http://localhost:${port}` && srvCore.servers?.shelf === 'http://localhost:8765' && srvCore.answer === 200 && !srvCore.error, JSON.stringify(srvCore));
 
   // ?param.NAME=VALUE: env.params, without the ones whose name isn't sound.
   const GIVEN = `!ys-0
@@ -507,11 +481,9 @@ defn view(state): vector()
   };
   const town = 'param.town=K7QX%202M&param.No=1&';
   const parCore = await given(town);
-  const parPage = await given(`core=0&${town}`);
-  check('?param.NAME=VALUE on the core: env.params', parCore === '{"params":{"town":"K7QX 2M"},"error":null}', parCore);
-  check('?param.NAME=VALUE: the same as on engine.js', parCore === parPage, parPage);
-  const parNone = [await given(''), await given('core=0&')];
-  check('no ?param: no env.params', parNone.every((g) => g === '{"params":null,"error":null}'), JSON.stringify(parNone));
+  check('?param.NAME=VALUE: env.params', parCore === '{"params":{"town":"K7QX 2M"},"error":null}', parCore);
+  const parNone = await given('');
+  check('no ?param: no env.params', parNone === '{"params":null,"error":null}', parNone);
 
   // ?locale=es: the player's language, before the browser's own.
   for (const [query, want] of [['locale=es&', 'es'], ['', 'en']]) {
@@ -548,7 +520,7 @@ defn view(state):
     await g.load(text, { keepState: false });
     return { error: g.error ?? null, first, slot, again: (await g.getState())?.n };
   }, SAVER);
-  check('a save on the core lands in the page\'s storage', !saved.error && saved.first === 0 && saved.slot === '{"n":3}', JSON.stringify(saved));
+  check('a save lands in the page\'s storage', !saved.error && saved.first === 0 && saved.slot === '{"n":3}', JSON.stringify(saved));
   check('the next load\'s init sees the slot', saved.again === 3, JSON.stringify(saved));
   await p.close();
 
@@ -594,17 +566,14 @@ defn view(state):
     return got;
   };
   const onCore = await ask(`play.html?renderer=${RENDERER}&offscreen#pong`);
-  const onPage = await ask(`play.html?core=0&renderer=${RENDERER}&offscreen#pong`);
   const g = onCore.got ?? {};
-  check('http on the core: a GET brings the JSON body', !onCore.error && g.list?.ok === true && g.list.status === 200 && Array.isArray(g.list.body), JSON.stringify(onCore).slice(0, 300));
-  check('http on the core: a missing page answers with its status', g.none?.ok === false && g.none.status === 404, JSON.stringify(g.none));
-  check('http on the core: a host the config does not list is refused', g.far?.ok === false && /example\.invalid/.test(g.far.error ?? ''), JSON.stringify(g.far));
-  check('http on the core: nothing waits once the answers are in', onCore.waiting === false, JSON.stringify(onCore.waiting));
+  check('http: a GET brings the JSON body', !onCore.error && g.list?.ok === true && g.list.status === 200 && Array.isArray(g.list.body), JSON.stringify(onCore).slice(0, 300));
+  check('http: a missing page answers with its status', g.none?.ok === false && g.none.status === 404, JSON.stringify(g.none));
+  check('http: a host the config does not list is refused', g.far?.ok === false && /example\.invalid/.test(g.far.error ?? ''), JSON.stringify(g.far));
+  check('http: nothing waits once the answers are in', onCore.waiting === false, JSON.stringify(onCore.waiting));
   // What the desktop prints to stderr reaches the page's log on the core too.
   const refusal = (r) => r.said.filter((t) => t.includes('[http] far:') && t.includes('example.invalid'));
-  check('the core\'s messages reach the page\'s log, as engine.js\'s do', refusal(onCore).length === 1 && refusal(onPage).length === 1, JSON.stringify([refusal(onCore), refusal(onPage), onCore.said.slice(-4)]).slice(0, 400));
-  const eq = JSON.stringify(sorted(onCore.got)) === JSON.stringify(sorted(onPage.got));
-  check('http: the same answers as on engine.js', eq, eq ? '' : `core ${JSON.stringify(sorted(onCore.got)).slice(0, 400)} ... engine.js ${JSON.stringify(sorted(onPage.got)).slice(0, 400)}`);
+  check('the core\'s messages reach the page\'s log', refusal(onCore).length === 1, JSON.stringify([refusal(onCore), onCore.said.slice(-4)]).slice(0, 400));
 
   // Secrets on the core: the page's vault keeps what the game set, and the
   // core puts it in the header that names it as the request leaves.
@@ -621,12 +590,11 @@ defn view(state):
 `;
   const coreSent = [];
   const keptCore = await ask(`play.html?renderer=${RENDERER}&offscreen#pong`, KEEPER, 2, coreSent);
-  const keptPage = await ask(`play.html?core=0&renderer=${RENDERER}&offscreen#pong`, KEEPER, 2);
   const k = keptCore.got ?? {};
   const withToken = coreSent.find(([url]) => url.endsWith('?with'));
-  check('secrets on the core: the request goes out with the secret in its header', !keptCore.error && k.with?.ok === true && withToken?.[1]['x-token'] === 's3cret-e2e', JSON.stringify([keptCore.error, k.with?.ok, withToken?.[1]]).slice(0, 300));
-  check('secrets on the core: a header naming no stored secret fails the request, unsent', /no secret named/.test(k.without?.error ?? '') && !coreSent.some(([url]) => url.endsWith('?without')), JSON.stringify(k.without));
-  check('secrets on the core: the page keeps them, sealed', keptCore.stored?.length === 1 && !JSON.stringify(keptCore).includes('s3cret-e2e'), JSON.stringify(keptCore.stored));
+  check('secrets: the request goes out with the secret in its header', !keptCore.error && k.with?.ok === true && withToken?.[1]['x-token'] === 's3cret-e2e', JSON.stringify([keptCore.error, k.with?.ok, withToken?.[1]]).slice(0, 300));
+  check('secrets: a header naming no stored secret fails the request, unsent', /no secret named/.test(k.without?.error ?? '') && !coreSent.some(([url]) => url.endsWith('?without')), JSON.stringify(k.without));
+  check('secrets: the page keeps them, sealed', keptCore.stored?.length === 1 && !JSON.stringify(keptCore).includes('s3cret-e2e'), JSON.stringify(keptCore.stored));
   // A secret only the page's vault holds (set before a reload) reaches the
   // core: the game after the reload never sets it.
   const USER = `!ys-0
@@ -642,7 +610,7 @@ defn view(state):
   const laterSent = [];
   const later = await ask(`play.html?renderer=${RENDERER}&offscreen#pong`, KEEPER, 2, laterSent, { text: USER, want: 1 });
   const laterToken = laterSent.find(([url]) => url.endsWith('?later'));
-  check('secrets on the core: a secret kept before a reload goes out after it', !later.error && later.got?.later?.ok === true && laterToken?.[1]['x-token'] === 's3cret-e2e', JSON.stringify([later.error, later.got?.later, laterToken?.[1]]).slice(0, 300));
+  check('secrets: a secret kept before a reload goes out after it', !later.error && later.got?.later?.ok === true && laterToken?.[1]['x-token'] === 's3cret-e2e', JSON.stringify([later.error, later.got?.later, laterToken?.[1]]).slice(0, 300));
   // A secret that the engine makes: the same one on both requests, made again
   // or after a reload, and never a second one.
   const maker = (ids) => `!ys-0
@@ -655,17 +623,15 @@ defn update(state in):
 defn view(state):
   =>: vector()
 `;
-  for (const [where, query] of [['the core', ''], ['engine.js', 'core=0&']]) {
+  {
     const sent = [];
-    const after = await ask(`play.html?${query}renderer=${RENDERER}&offscreen#pong`, maker(['one', 'two']), 2, sent, { text: maker(['three']), want: 1 });
+    const after = await ask(`play.html?renderer=${RENDERER}&offscreen#pong`, maker(['one', 'two']), 2, sent, { text: maker(['three']), want: 1 });
     const keys = ['one', 'two', 'three'].map((id) => sent.find(([url]) => url.endsWith(`?${id}`))?.[1]['x-token']);
-    check(`secrets on ${where}: one that the engine made goes out, and stays the same`, !after.error && /^[0-9a-f]{64}$/.test(keys[0] ?? '') && keys.every((k) => k === keys[0]), JSON.stringify([after.error, keys.map((k) => k?.length)]));
+    check('secrets: one that the engine made goes out, and stays the same', !after.error && /^[0-9a-f]{64}$/.test(keys[0] ?? '') && keys.every((k) => k === keys[0]), JSON.stringify([after.error, keys.map((k) => k?.length)]));
   }
-  const keptEq = JSON.stringify(sorted(keptCore.got)) === JSON.stringify(sorted(keptPage.got));
-  check('secrets: the same answers as on engine.js', keptEq, keptEq ? '' : `core ${JSON.stringify(sorted(keptCore.got)).slice(0, 400)} ... engine.js ${JSON.stringify(sorted(keptPage.got)).slice(0, 400)}`);
 
-  // fs on the core: the page's folder carries the requests out, as on
-  // play.html (here serve.py's, with user:// in examples/games/pong/user/).
+  // fs on the core: the page's folder carries the requests out
+  // (here serve.py's, with user:// in examples/games/pong/user/).
   const FILER = `!ys-0
 defn config():
   =>: hash-map("title" "filer" "width" 64 "height" 64 "tick-rate" 60)
@@ -677,16 +643,13 @@ defn view(state):
   =>: vector()
 `;
   const fsCore = await ask(`play.html?renderer=${RENDERER}&offscreen#pong`, FILER, 5);
-  const fsPage = await ask(`play.html?core=0&renderer=${RENDERER}&offscreen#pong`, FILER, 5);
   const f = fsCore.got ?? {};
-  check('fs on the core: a write to user:// is answered ok', !fsCore.error && f.w && !f.w.error, JSON.stringify(fsCore).slice(0, 300));
-  check('fs on the core: the file reads back', f.r?.data?.a === 1, JSON.stringify(f.r));
-  check('fs on the core: the folder lists it', JSON.stringify(f.l ?? '').includes('n.json'), JSON.stringify(f.l));
-  check('fs on the core: a missing file and a path out of the folder are errors', !!f.none?.error && !!f.out?.error, JSON.stringify([f.none, f.out]));
-  const fsEq = JSON.stringify(sorted(fsCore.got)) === JSON.stringify(sorted(fsPage.got));
-  check('fs: the same answers as on engine.js', fsEq, fsEq ? '' : `core ${JSON.stringify(sorted(fsCore.got)).slice(0, 400)} ... engine.js ${JSON.stringify(sorted(fsPage.got)).slice(0, 400)}`);
+  check('fs: a write to user:// is answered ok', !fsCore.error && f.w && !f.w.error, JSON.stringify(fsCore).slice(0, 300));
+  check('fs: the file reads back', f.r?.data?.a === 1, JSON.stringify(f.r));
+  check('fs: the folder lists it', JSON.stringify(f.l ?? '').includes('n.json'), JSON.stringify(f.l));
+  check('fs: a missing file and a path out of the folder are errors', !!f.none?.error && !!f.out?.error, JSON.stringify([f.none, f.out]));
 
-  // What the page answers itself on both: a notification's permission, a
+  // What the page answers itself: a notification's permission, a
   // plugin's source, a video, and an update whose view no frame shows.
   const PAGES = `!ys-0
 defn config():
@@ -721,13 +684,10 @@ defn view(state):
     return got;
   };
   const ansCore = await answered(`play.html?renderer=${RENDERER}&offscreen#pong`);
-  const ansPage = await answered(`play.html?core=0&renderer=${RENDERER}&offscreen#pong`);
-  check('notify on the core: "ask" is answered', typeof ansCore.state?.got?.notify?.allowed === 'boolean', JSON.stringify(ansCore));
-  check('a source on the core is answered', !!ansCore.state?.got?.sources?.cpu, JSON.stringify(ansCore.state));
-  check('a video on the core is in input.videos', 'video' in (ansCore.state?.got ?? {}), JSON.stringify(ansCore.state));
+  check('notify: "ask" is answered', typeof ansCore.state?.got?.notify?.allowed === 'boolean', JSON.stringify(ansCore));
+  check('a source is answered', !!ansCore.state?.got?.sources?.cpu, JSON.stringify(ansCore.state));
+  check('a video is in input.videos', 'video' in (ansCore.state?.got ?? {}), JSON.stringify(ansCore.state));
   check('an update no frame shows leaves its view for later', JSON.stringify([ansCore.late, ansCore.fresh]) === '[[true,true],[false,true]]', JSON.stringify([ansCore.late, ansCore.fresh]));
-  const ansEq = JSON.stringify(sorted(ansCore)) === JSON.stringify(sorted(ansPage));
-  check('notify, sources, videos and late views: the same as on engine.js', ansEq, ansEq ? '' : `core ${JSON.stringify(sorted(ansCore)).slice(0, 500)} ... engine.js ${JSON.stringify(sorted(ansPage)).slice(0, 500)}`);
 
   // A config that requires what the page can't do stops the game with the same words.
   const NEEDS = PAGES.replace('hash-map("title" "pages"', 'hash-map("requires" vector("webgpu") "title" "pages"');
@@ -737,8 +697,8 @@ defn view(state):
     await p.close();
     return error;
   };
-  const [needCore, needPage] = [await needs(`play.html?renderer=${RENDERER}&offscreen#pong`), await needs(`play.html?core=0&renderer=${RENDERER}&offscreen#pong`)];
-  check('requires: what the page lacks stops the game, as on engine.js', needCore === needPage && (RENDERER === 'webgpu' ? needCore === null : /webgpu/.test(needCore ?? '')), JSON.stringify([needCore, needPage]));
+  const need = await needs(`play.html?renderer=${RENDERER}&offscreen#pong`);
+  check('requires: what the page lacks stops the game', RENDERER === 'webgpu' ? need === null : /webgpu/.test(need ?? ''), JSON.stringify(need));
 
   // What `gay run` warns about at load is in the console of play.html, not of a web export.
   mkdirSync(LINT, { recursive: true });
@@ -765,5 +725,5 @@ defn view(state):
   await browser.close();
   server.kill();
 }
-console.log(failed ? `\n${failed} check(s) failed` : '\nthe core page matches engine.js');
+console.log(failed ? `\n${failed} check(s) failed` : '\nall ok');
 process.exit(failed ? 1 : 0);

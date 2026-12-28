@@ -1,7 +1,6 @@
 // A player page: one game, no editor or REPL. `gay bundle --web` ships
 // it as index.html next to the game; from the repo it is web/play.html#<game>.
-import { openYs } from './ys.js';
-import { Game, attachInput } from './engine.js';
+import { attachInput } from './engine.js';
 import { CoreGame } from './core-game.js';
 import { makeRenderer, showNoRenderer } from './gpu.js';
 import { loadEngine } from './wasm.js';
@@ -62,19 +61,12 @@ const root = new URL(meta('ysweb-root') ?? '../', import.meta.url);
 const name = meta('ysweb-game-name') ?? (location.hash.slice(1) || 'hello');
 const gameUrl = new URL(meta('ysweb-game') ?? `examples/games/${name}/`, root);
 
-let ys;
-try {
-  ys = openYs();
-} catch (e) {
-  say(e.message, true);
-  showCrash('The YAMLScript runtime could not start in this browser.', errorText(e));
-  throw e;
-}
-ys.onStderr = (t) => console.error(t);
-ys.onProgress = (got, total) => {
-  const mb = (n) => (n / 1e6).toFixed(1);
-  say(total ? `loading the engine: ${mb(got)} of ${mb(total)} MB…` : `loading the engine: ${mb(got)} MB…`);
-};
+const mb = (n) => (n / 1e6).toFixed(1);
+let loading = true;
+const engine = loadEngine(undefined, (got, total) => {
+  if (loading) say(total ? `loading the engine: ${mb(got)} of ${mb(total)} MB…` : `loading the engine: ${mb(got)} MB…`);
+});
+engine.catch(() => {});   // said where the page waits for it
 
 // The engine's wgpu renderer (shaders and all); the engine's wasm keeps
 // downloading meanwhile. A browser with neither WebGPU nor WebGL2 gets a message instead
@@ -83,7 +75,7 @@ let made;
 try {
   made = await makeRenderer($('screen'), new URLSearchParams(location.search).get('renderer') || 'auto');
 } catch (e) {
-  ys.onProgress = () => {};
+  loading = false;
   say(e.message, true);
   showNoRenderer($('screen'), e);
   throw e;
@@ -91,20 +83,14 @@ try {
 const { renderer, canvas, note } = made;
 console.log(`[gay-engine] drawing with ${note}`);
 
-// The game runs on the desktop's game core in the wasm module (web/core-game.js).
-// ?core=0: on engine.js's own game flow, which it replaced.
-const onCore = new URLSearchParams(location.search).get('core') !== '0';
-const GameClass = onCore ? CoreGame : Game;
-if (!onCore) console.log("[gay-engine] running on engine.js's own game flow (?core=0)");
-
 // ?param.NAME=VALUE: the game's start parameters, env.params (the desktop's --param NAME=VALUE).
 const given = [...new URLSearchParams(location.search)].filter(([k]) => k.startsWith('param.')).map(([k, v]) => [k.slice(6), v]);
-const start = given.length ? JSON.parse((await loadEngine()).startParams(JSON.stringify(given))) : { warnings: [] };
+const start = given.length ? JSON.parse((await engine).startParams(JSON.stringify(given))) : { warnings: [] };
 for (const w of start.warnings) console.warn(`[gay-engine] ?${w}`);
 const pageEnv = Object.keys(start.params ?? {}).length ? { params: start.params } : null;
 
-const game = new GameClass({
-  ys, canvas, gameUrl, name, renderer, srcUrl: new URL('src/', root), pageEnv,
+const game = new CoreGame({
+  canvas, gameUrl, name, renderer, srcUrl: new URL('src/', root), pageEnv,
   res: new URLSearchParams(location.search).get('res') ?? 'auto',
   log: (t) => console.log(`[${name}] ${t}`),
 });
@@ -129,7 +115,7 @@ try {
     if (!r.ok) throw new Error(`main.ys: HTTP ${r.status}`);
     return r.text();
   });
-  await Promise.all([game.init(), ys.ready]);
+  await Promise.all([game.init(), engine]);
   say('starting…');
   await game.load(await src, { keepState: false });
   document.title = game.config.title ?? document.title;

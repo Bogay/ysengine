@@ -1,7 +1,6 @@
 // The page's game on the game core: gay-core's `Game`, the one the desktop
 // runs, inside the engine's wasm module (WebGame, web/engine/src/game.rs), in
-// place of engine.js's own copy of the game flow. play.html?core=1 uses it;
-// web/ENGINE.md has the plan it is a step of.
+// the page (web/ENGINE.md).
 //
 // The core loads the game's files, runs init and update, steps physics and
 // keeps the save slots. This class keeps what only a page can do, all of it
@@ -12,7 +11,7 @@
 // input answers it); the page only sends what the core hands it, with
 // http.js's `send`.
 //
-// An `fs` request is carried out by the page, as before (fs.js: the folders
+// An `fs` request is carried out by the page, (fs.js: the folders
 // are the browser's storage): the core hands over what the game asked, and
 // the answers go in with a later input.
 //
@@ -20,7 +19,7 @@
 // secrets the core's requests use (secrets.js).
 //
 // A game that hosts other games (`game` effects, `viewport`) does so through
-// host.js, as before, and each hosted game is a core game of its own
+// host.js, and each hosted game is a core game of its own
 // (`hosted`): a headless CoreGame that host.js steps on the input it routes.
 //
 // The debugger and the profiler are the core's (`debugRequest`,
@@ -29,18 +28,18 @@
 // A pack that comes over `http` is checked, mounted and kept by the page
 // (`sendHttp`), and the page's `?server.NAME=URL` go to the core.
 //
-// Videos, notifications and sources are the page's, as on engine.js
+// Videos, notifications and sources are the page's, carried out by engine.js
 // (video.js, notify.js, web/engine/src/source.rs): the core hands their
 // effects back, and what they answer goes in with the input.
 //
-// Online play: the connection and the bookkeeping stay engine.js's and
-// net.js's, and the ticks run on the core (`coreOnline`).
+// Online play: the connection and the bookkeeping are engine.js's and
+// net.js's, and the ticks run on the core (`lockstepTick`, `advance`, `ask`).
 import { Game, fontList, isSourceEffect, playerLocales, serverOverrides } from './engine.js';
 import { hostMeshEffect } from './host-meshes.js';
 import { pageFolder, send } from './http.js';
 import { gameFile } from './fs.js';
 import { netEnv } from './net.js';
-import { loadEngine } from './wasm.js';
+import { loadEngine, loadedEngine } from './wasm.js';
 import { feedCanvases } from './gpu.js';
 
 const SAVE_PREFIX = 'gay-engine:';
@@ -58,68 +57,54 @@ export function coreReads(path) {
  *  the page's `effect` must not see them. */
 const NOT_THE_PAGES = ['physics', 'locale', 'pick', 'fs', 'load', 'http', 'secret'];
 
-/** The debugger's part of a YS runtime, and the limit on one call, as host.js,
- *  remote.js, frame.js and engine.js ask it (ysc.js), answered by the game's core, whose runtime is inside. */
-function coreDebugger(game) {
-  return {
-    setCallLimit: async (ms) => { game.timeLimit = ms; game.core?.setTimeLimit(ms); },
-    debugPaused: () => !!game.core?.debugPaused(),
-    debugState: async () => ({ data: game.core ? JSON.parse(game.core.debugState()) : null }),
-  };
-}
-
-/** What host.js asks of a hosted game's YS runtime (engine.js games have one
- *  each), for a game whose runtime is inside its core. */
-function coreRuntime(game) {
-  return {
-    ...coreDebugger(game),
-    stop: () => { game.hasState = false; game.core?.free(); game.core = null; },
-  };
-}
-
-/** What engine.js's online play asks of the page's YS runtime
- *  (`ys.call('engine-hash', ...)` and the rollback calls), answered by the
- *  game's core: the lobby, lockstep and rollback bookkeeping stay engine.js's
- *  and web/net.js's, and the game they drive is the core's. Each answers
- *  `{data}` or `{error}`, as ysc.js does. */
-function coreOnline(game, call) {
-  const why = (error) => (error ? { error } : { data: null });
-  const calls = {
-    'engine-hash': (tick, old) => ({ data: game.core.stateHash(tick, old ?? undefined) ?? null }),
-    'engine-hash-frame': (id, tick, old) => ({ data: game.core.frameHash(id, tick, old ?? undefined) ?? null }),
-    'engine-hashed-state': (tick) => ({ data: JSON.parse(game.core.hashedState(tick)) }),
-    'engine-snap': (id) => why(game.core.snap(id)),
-    'engine-load': (id) => why(game.core.load(id)),
-    'engine-drop-frames': (ids) => { game.core.dropFrames(Float64Array.from(ids)); return { data: null }; },
-    'engine-advance': (input) => game.coreAdvance(input),
-  };
-  return async (name, ...args) => {
-    if (!(name in calls)) return call(name, ...args);
-    if (!game.core) return { error: 'the game is not loaded' };
+export class CoreGame extends Game {
+  /** Ask the core: `{data}` with `fn(core)`'s answer, or `{error}`. */
+  ask(fn) {
+    if (!this.core) return { error: 'the game is not loaded' };
     try {
-      const r = calls[name](...args);
-      game.notes();
-      return r;
+      const data = fn(this.core);
+      this.notes();
+      return { data };
     } catch (e) {
       // A trap in the module (a panic) leaves the game unusable.
       return { error: `${e?.message ?? e}` };
     }
-  };
-}
-
-export class CoreGame extends Game {
-  /** Without `ys` it is a hosted game (host.js): the core has its runtime. */
-  constructor(opts) {
-    super(opts);
-    if (!opts.ys) this.ys = coreRuntime(this);
-    // The page's own runtime runs no game here: the debugger is the core's.
-    else Object.assign(this.ys, coreDebugger(this), { call: coreOnline(this, this.ys.call.bind(this.ys)) });
   }
 
-  /** A game this one hosts, for host.js: a core game too. `opts` are
-   *  engine.js Game's, without a YS runtime. */
+  /** How long one call (a tick, an init) may run, in ms, before it stops
+   *  with an error (at most 5000, the default): a hosted game's
+   *  "time-limit" (web/host.js). */
+  setCallLimit(ms) {
+    this.timeLimit = ms;
+    this.core?.setTimeLimit(ms);
+  }
+
+  /** Paused in the debugger: updates wait for a step or continue. */
+  debugPaused() { return !!this.core?.debugPaused(); }
+
+  /** The debugger's state, null before the game loads. */
+  debugState() { return this.core ? JSON.parse(this.core.debugState()) : null; }
+
+  /** The page's wasm memory: {used, peak, limit} in bytes (limit 0: none), shared by every game
+   *  on the page. With `resetPeak` the peak starts again from now. */
+  memory({ resetPeak = false } = {}) {
+    const m = loadedEngine();
+    if (resetPeak) m.memory_reset_peak();
+    return { used: m.memory_used(), peak: m.memory_peak(), limit: m.memory_limit() };
+  }
+
+  /** End the game: its core is freed. */
+  stop() {
+    this.hasState = false;
+    this.core?.free();
+    this.core = null;
+    for (const videos of this.keptVideos?.values() ?? []) videos?.free?.();
+    this.keptVideos = undefined;
+  }
+
+  /** A game this one hosts, for host.js: a core game too. */
   hosted(opts) {
-    const g = new CoreGame({ ...opts, ys: null });
+    const g = new CoreGame(opts);
     g.hostFiles = () => this.filesUnder(opts.gameUrl);
     return g;
   }
@@ -168,7 +153,7 @@ export class CoreGame extends Game {
       throw new Error(`files.json: HTTP ${r.status} (the game core needs the list of the game's files)`);
     } else if (!this.inMemory) {
       // A folder served with a sources.json alone (the studio's Open URL): its
-      // code, scenes and data as engine.js read them. What else it has, a
+      // code, scenes and data as engine.js reads them. What else it has, a
       // font say, nothing tells.
       for (const [path, text] of Object.entries(this.memoryFiles(await loadEngine()))) {
         if (path !== 'main.ys' && typeof text === 'string') files.set(path, new TextEncoder().encode(text));
@@ -194,7 +179,7 @@ export class CoreGame extends Game {
     for (const [path, bytes] of this.coreFiles) if (path !== 'main.ys') files.add(path, bytes);
     files.add('main.ys', new TextEncoder().encode(text));
     // What a config's `requires:` can name and this page lacks (physics is the core's own).
-    m.WebGame.setMissing(JSON.stringify(await this.missingCapabilities(['gamepad', 'clipboard', 'audio'])));
+    m.WebGame.setMissing(JSON.stringify(this.missingCapabilities(['gamepad', 'clipboard', 'audio'])));
     m.WebGame.setServers(JSON.stringify(serverOverrides(globalThis.location?.search)));
     this.notes = () => { for (const line of JSON.parse(m.WebGame.takeNotes())) this.log(line); };
     const reload = keepState && !!this.core && this.hasState;
@@ -282,7 +267,7 @@ export class CoreGame extends Game {
     this.syncSecrets();
     this.fsRequests = JSON.parse(this.core.takeFs());
     this.picks = JSON.parse(this.core.takePicks());
-    // A hosted game hosts none itself, as on engine.js.
+    // A hosted game hosts none itself.
     this.gameFx = this.headless ? [] : JSON.parse(this.core.initGames());
     // Init's meshes are there for the first frame; a hosted game's go to
     // its host's renderer, so a game opened paused shows them too.
@@ -299,7 +284,7 @@ export class CoreGame extends Game {
    *  waits for the next input, which a turn-based game updates for. */
   followCore() {
     const rate = this.core.tickRate();
-    if (rate !== this.config['tick-rate']) this.config['tick-rate'] = this.rateOverride = rate;
+    if (rate !== this.config['tick-rate']) this.config['tick-rate'] = rate;
     this.loadRequests = this.core.loadWaiting() ? ['core'] : [];
   }
 
@@ -315,7 +300,7 @@ export class CoreGame extends Game {
     if (!this.core) return;
     if (this.sceneOverrides) this.core.setOverrides(JSON.stringify(this.sceneOverrides));
     // Online, init sees env.net and no save slots, so every machine starts
-    // the same; with a relay it sees env.lobby (engine.js initEnv).
+    // the same; with a relay it sees env.lobby.
     const n = this.net;
     this.core.setOnline(n ? JSON.stringify(netEnv(n.lock.me, n.lock.players, n.start)) : undefined,
       this.lobbyEnv ? JSON.stringify(this.lobbyEnv) : undefined, JSON.stringify(n || this.headless ? {} : this.saves()));
@@ -351,7 +336,7 @@ export class CoreGame extends Game {
     return r;
   }
 
-  /** The core's debugger (engine.js debugRequest's answer: `{state, value}`). */
+  /** The core's debugger: `{state, value}`. */
   async debugRequest(req = {}) {
     if (!this.core) return { state: { on: false, paused: false, problem: 'the game is not loaded' } };
     const r = JSON.parse(this.core.debug(JSON.stringify(req)));
@@ -360,8 +345,8 @@ export class CoreGame extends Game {
     return r;
   }
 
-  /** The core's profiler (engine.js profileRequest's answer). The frame
-   *  times are the page's own (`stats.frames`), as on engine.js. */
+  /** The core's profiler (rows, a report, the timeline). The frame
+   *  times are the page's own (`stats.frames`). */
   async profileRequest({ on, take, report, trace } = {}) {
     const frames = take && this.frameHistory() ? JSON.parse(this.stats.frames.report()) : undefined;
     if (on === true) this.frameHistory()?.clear();
@@ -403,7 +388,7 @@ export class CoreGame extends Game {
     return true;
   }
 
-  /** The slots the core wrote, into the page's storage (as engine.js `save`). */
+  /** The slots the core wrote, into the page's storage . */
   keepSaved() {
     for (const [slot, data] of JSON.parse(this.core.takeSaved())) this.keepSlot(slot, data);
   }
@@ -435,8 +420,8 @@ export class CoreGame extends Game {
       for (const [n, r] of reqs) {
         const failed = (e) => m.httpFailed(`${e?.message ?? e}`);
         const wanted = () => this.core === core;
-        // An `"as" "pack"` answer is checked and kept by the page, as on
-        // engine.js: an asset pack is mounted for the renderer (loadPack), a
+        // An `"as" "pack"` answer is checked and kept by the
+        // page: an asset pack is mounted for the renderer (loadPack), a
         // game package kept for host-open-pack (game-packs.js), one kept
         // already answers with no download, and an update fetches what changed.
         const http = this.http;
@@ -453,8 +438,8 @@ export class CoreGame extends Game {
     });
   }
 
-  /** The page's vault behind the core's secrets (secrets.js, as engine.js
-   *  uses it): keep what the game set, and read them all the first time a
+  /** The page's vault behind the core's secrets (secrets.js):
+   *  keep what the game set, and read them all the first time a
    *  request names one, which is when a passkey would ask the player. The
    *  requests that waited go out (or fail with why) once the vault answered. */
   syncSecrets() {
@@ -479,7 +464,7 @@ export class CoreGame extends Game {
   /** One update on the core: the input the page's events made goes in, the
    *  view comes back packed for the renderer, and the effects left for the
    *  page are carried out by engine.js's `effect`. `shown` false: no frame
-   *  will show it, so its view waits (engine.js freshView). */
+   *  will show it, so its view waits (freshView). */
   async update(dt, sent, shown = true) {
     if (this.error || !this.hasState || this.core.debugPaused()) return;
     if (this.viewLate && this.viewWanted()) {
@@ -530,38 +515,44 @@ export class CoreGame extends Game {
     this.timedTick(t0);
   }
 
-  /** engine.js's online loop runs a tick with `step('engine-tick', [input])`
-   *  (lockstep: an update on every player's input) and draws the state that
-   *  rollback's ticks left with `step('engine-redraw')`. */
-  async step(fn, args, what) {
-    if (fn === 'engine-tick') {
-      this.core.setCatchingUp(this.catchingUp());
-      this.coreStep(args[0], performance.now());
-      // The loop counts the tick itself when it ran.
-      if (!this.error) this.tick = this.core.tick() - 1;
-    } else if (fn === 'engine-redraw') {
-      const t0 = performance.now();
-      this.core.render();
-      this.stats.lastMs = performance.now() - t0;
-      this.notes();
-      this.error = this.core.error() ?? null;
-      this.takeView();
-    } else await super.step(fn, args, what);
+  /** Lockstep: an update on every player's input. */
+  lockstepTick(input) {
+    this.core.setCatchingUp(this.catchingUp());
+    this.coreStep(input, performance.now());
+  }
+
+  /** Draw the state as it is: what rollback's ticks left, or an update whose view waited. */
+  redraw() {
+    const t0 = performance.now();
+    this.core.render();
+    this.stats.lastMs = performance.now() - t0;
+    this.notes();
+    this.error = this.core.error() ?? null;
+    this.takeView();
+  }
+
+  /** The view of the state as it is, when the last update left it for later. */
+  async freshView() {
+    if (!this.viewLate || this.error) return;
+    this.redraw();
+    this.lateMs += this.stats.lastMs;
   }
 
   /** Rollback: one tick without view (engine.js rollbackRun, which sorts
    *  the effects it answers by kind). The core has applied the ones that
    *  are part of a frame (physics, tick-rate, locale), except `video`, which
    *  is the page's. */
-  coreAdvance(input) {
-    this.core.setNow(performance.now());
-    this.core.setCatchingUp(this.catchingUp());
-    const fx = JSON.parse(this.core.advance(JSON.stringify(input)));
-    const error = this.core.error();
+  advance(input) {
+    const r = this.ask((core) => {
+      core.setNow(performance.now());
+      core.setCatchingUp(this.catchingUp());
+      return JSON.parse(core.advance(JSON.stringify(input)));
+    });
+    const error = r.error ?? this.core?.error();
     if (error) return { error: error.replace(/^update\(\): /, '') };
     this.followCore();
     this.syncSecrets();
-    return { data: { fx } };
+    return r;
   }
 
   /** A rollback tick's `save` waits until the tick is
@@ -613,7 +604,7 @@ export class CoreGame extends Game {
     return true;
   }
 
-  /** Carry out an effect the core left for the page, as engine.js `take`: a
+  /** Carry out an effect the core left for the page: a
    *  hosted game (headless) hosts none itself, and its to-host messages wait
    *  for its host (host.js reads `toHost`). */
   carry(f) {

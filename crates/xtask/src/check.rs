@@ -345,30 +345,22 @@ fn browser_e2e(s: &mut Steps) {
         return s.skip("web-e2e", "no web/engine/pkg (scripts/build-web.sh)");
     }
     s.run("web-e2e", node(&["web/input.e2e.mjs"]));
-    // play.html (the game on the game core, web/core-game.js) against ?core=0 (engine.js's own game flow):
-    // the same state and the same frame after the same events.
+    // play.html against the desktop: the same state after the same events, and what only a page does.
     s.run("web-core", node(&["web/core.e2e.mjs"]));
-    // An agent plays games on a page (`gay mcp --listen`, docs/mcp.md), on both kinds of page.
+    // An agent plays games on a page (`gay mcp --listen`, docs/mcp.md).
     s.run("web-mcp", node(&["web/mcp.e2e.mjs"]));
-    s.run("web-mcp-old", node(&["web/mcp.e2e.mjs", "old"]));
     // A cartridge loaded with http "as" "pack" in cartshell (a shelf on port 8765).
     s.run("web-cart", node(&["web/cart.e2e.mjs"]));
-    s.run("web-cart-old", node(&["web/cart.e2e.mjs", "old"]));
     // The wgpu renderer on WebGPU against WebGL2, every game, pixels read back.
     s.run("web-render", node(&["web/render.e2e.mjs"]));
     // The studio (web/edit.html): the Games dialog, copies and zips.
     s.run("web-edit", node(&["web/edit.e2e.mjs"]));
-    s.run("web-edit-old", node(&["web/edit.e2e.mjs", "old"]));
     // The sketch (web/sketch.html): Live, Run and a shared link.
     s.run("web-sketch", node(&["web/sketch.e2e.mjs"]));
-    s.run("web-sketch-old", node(&["web/sketch.e2e.mjs", "old"]));
     // Hosted games: files in memory, the time limit and game-relative folders.
     s.run("web-host", node(&["web/host.e2e.mjs"]));
-    // The same on play.html?core=0: the hosting and the hosted game on engine.js's own game flow.
-    s.run("web-host-old", node(&["web/host.e2e.mjs", "old"]));
     // Game packages downloaded in the page and hosted from memory (a server on port 8766).
     s.run("web-game-pack", node(&["web/game-pack.e2e.mjs"]));
-    s.run("web-game-pack-old", node(&["web/game-pack.e2e.mjs", "old"]));
     // A kept game package updated by Range requests, and the whole download where the server ignores Range.
     s.run("web-game-pack-delta", node(&["web/game-pack-delta.e2e.mjs"]));
     // A game in a launcher's sandboxed frame: no storage of its own, saves over the port, the allow list.
@@ -377,25 +369,18 @@ fn browser_e2e(s: &mut Steps) {
     s.run("web-launch", node(&["web/launch.e2e.mjs"]));
     // Two pages meet in a relay's lobby and play (the hand-over from the lobby).
     s.run("web-lobby", node(&["web/lobby.e2e.mjs"]));
-    s.run("web-lobby-old", node(&["web/lobby.e2e.mjs", "old"]));
     // Open seats (#485): a desktop player alone, browsers dropping in and out; spectators.
     if !has("Xvfb") || !has("xdotool") || !has("import") {
         s.skip("web-open-seats", "no Xvfb, xdotool or ImageMagick import");
     } else {
         s.run("web-open-seats", node(&["web/open-seats.e2e.mjs"]));
         s.run("web-open-seats-rollback", node(&["web/open-seats.e2e.mjs", "--netcode", "rollback"]));
-        // The same on play.html?core=0: the browser players' game is engine.js's own flow.
-        s.run("web-open-seats-old", node(&["web/open-seats.e2e.mjs", "--core", "0"]));
-        s.run("web-open-seats-rollback-old", node(&["web/open-seats.e2e.mjs", "--netcode", "rollback", "--core", "0"]));
         s.run("web-watch", node(&["web/watch.e2e.mjs"]));
         s.run("web-watch-lockstep", node(&["web/watch.e2e.mjs", "--netcode", "lockstep"]));
-        s.run("web-watch-old", node(&["web/watch.e2e.mjs", "--core", "0"]));
     }
     // A short mixed desktop/browser physics match (scripts/net-physics.sh runs the long
     // ones, every combination).
-    if !Path::new("web/physics/pkg").is_dir() {
-        s.skip("net-physics", "no web/physics/pkg (scripts/build-web.sh physics)");
-    } else if !has("Xvfb") || !has("xdotool") {
+    if !has("Xvfb") || !has("xdotool") {
         s.skip("net-physics", "no Xvfb or xdotool");
     } else {
         let match_ = ["web/net-physics.e2e.mjs", "--game", "tumble", "--peers", "db", "--ticks", "1200", "--netcode"];
@@ -404,9 +389,6 @@ fn browser_e2e(s: &mut Steps) {
         // Rollback (tumble's own) under relay lag: in sync on every settled tick, and they
         // did roll back.
         s.run("net-rollback", with(node(&match_), &["rollback", "--lag", "80", "--jitter", "30"]));
-        // The same two with the browser on engine.js's own game flow (web/physics).
-        s.run("net-physics-old", with(node(&match_), &["lockstep", "--core", "0"]));
-        s.run("net-rollback-old", with(node(&match_), &["rollback", "--lag", "80", "--jitter", "30", "--core", "0"]));
     }
 }
 

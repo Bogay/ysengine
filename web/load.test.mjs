@@ -1,30 +1,27 @@
 // node web/load.test.mjs: a few example games load and run in the browser
-// engine (web/engine.js on its wasm module), in Node with no browser: the page's
-// path through init, load, finishLoad and some updates and draws, with a stand-in
+// engine (web/core-game.js on the engine's wasm module), in Node with no browser: the page's
+// path through init, load and some updates and draws, with a stand-in
 // renderer and no Web Audio. Seconds, so PR CI runs it (the browser e2e tests
 // run nightly): a change that stops every browser game from loading fails here.
-// #1034 was one: a field that hid GameAudio's buses() method made finishLoad throw.
+// #1034 was one: a field that hid GameAudio's buses() method made loading throw.
 //
 // It serves the repo with web/serve.py (sources.json, scenes.json and data.json
-// are made there). Skipped when web/engine/pkg or web/physics/pkg is not built
-// (scripts/build-web.sh).
+// are made there). Skipped when web/engine/pkg is not built (scripts/build-web.sh engine).
 import { spawn } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { skip } from './test-skip.mjs';
-import { Game } from './engine.js';
-import { openYs } from './ys.js';
+import { CoreGame } from './core-game.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const built = (pkg, file) => existsSync(new URL(`${pkg}/pkg/${file}`, import.meta.url));
-if (!built('engine', 'gay_engine_web_bg.wasm') || !built('physics', 'gay_physics_web_bg.wasm')) {
-  skip('web-pkg', 'web/engine/pkg or web/physics/pkg is not built (scripts/build-web.sh)');
+if (!existsSync(new URL('engine/pkg/gay_engine_web_bg.wasm', import.meta.url))) {
+  skip('web-pkg', 'web/engine/pkg is not built (scripts/build-web.sh engine)');
   process.exit(0);
 }
 
 // The games: one plain, one with sounds, one with physics. Every load builds the
-// audio buses (finishLoad), so each would have caught #1034.
+// audio buses, so each would have caught #1034.
 const GAMES = ['pong', 'sfxlab', 'tumble'];
 const TICKS = 30;
 const LIMIT_S = 60; // a game that never finishes loading fails here, not at CI's job limit
@@ -81,8 +78,6 @@ for (let i = 0; ; i++) {
   await new Promise((r) => setTimeout(r, 50));
 }
 
-const wasmUrl = `${base}web/engine/pkg/gay_engine_web_bg.wasm`;
-
 let failed = 0;
 const check = (what, ok, detail = '') => {
   if (!ok) failed++;
@@ -98,14 +93,13 @@ try {
     let timer;
     const late = new Promise((_, no) => { timer = setTimeout(() => no(new Error(`not done after ${LIMIT_S} s`)), LIMIT_S * 1000); });
     const run = async () => {
-      const ys = openYs({ wasmUrl });
-      game = new Game({
-        ys, canvas: standInCanvas(), gameUrl, srcUrl: new URL('src/', base), name, renderer: standInRenderer(),
+      game = new CoreGame({
+        canvas: standInCanvas(), gameUrl, srcUrl: new URL('src/', base), name, renderer: standInRenderer(),
         log: (t) => logs.push(String(t)),
       });
       game.seed = 1;
       const text = await (await netFetch(new URL('main.ys', gameUrl))).text();
-      await Promise.all([game.init(), ys.ready]);
+      await game.init();
       await game.load(text, { keepState: false });
       for (let i = 0; i < TICKS && !game.error; i++) {
         await game.update(1 / 60);

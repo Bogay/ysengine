@@ -29,10 +29,9 @@
 // lockstep shares whatever was pressed, and the check is that every machine
 // computed the same game from it.
 //
-// Needs: target/release/gay; for browser peers web/engine/pkg and
-// web/physics/pkg (scripts/build-web.sh) and Playwright with Chromium
+// Needs: target/release/gay; for browser peers web/engine/pkg
+// (scripts/build-web.sh engine) and Playwright with Chromium
 // (NODE_PATH=$(npm root -g)); for desktop peers Xvfb and xdotool.
-// --core 0 runs the browser pages on engine.js's own game flow (play.html?core=0).
 import { spawn, execFileSync } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
@@ -43,7 +42,7 @@ import { relayArgs, relayBin } from './relay.mjs';
 const require = createRequire(import.meta.url);
 const root = fileURLToPath(new URL('..', import.meta.url));
 
-const opts = { game: 'tumble', peers: 'db', ticks: 5000, seed: Date.now() % 100000, timeout: 1200, lag: 0, jitter: 0, relay: '', netcode: '', core: '1' };
+const opts = { game: 'tumble', peers: 'db', ticks: 5000, seed: Date.now() % 100000, timeout: 1200, lag: 0, jitter: 0, relay: '', netcode: '' };
 for (let a = process.argv.slice(2); a.length;) {
   const k = a.shift().replace(/^--/, '');
   if (!(k in opts)) { console.error(`unknown option --${k}`); process.exit(2); }
@@ -88,7 +87,6 @@ const bin = `${root}target/release/gay`;
 const needs = [[bin, 'cargo build --release'], [relayBin, 'cargo build --release -p gay-server']];
 if (opts.peers.includes('b')) {
   needs.push([`${root}web/engine/pkg`, 'scripts/build-web.sh engine']);
-  needs.push([`${root}web/physics/pkg`, 'scripts/build-web.sh physics']);
 }
 for (const [need, what] of needs) {
   if (!existsSync(need)) { console.error(`missing ${need} (${what})`); process.exit(2); }
@@ -129,9 +127,8 @@ async function browserPeer(n, rand) {
     if (/\[net\]|desync|error/i.test(t)) console.log(`  [p${n} browser] ${t}`);
   });
   page.on('pageerror', (e) => console.log(`  [p${n} browser] ${e.message}`));
-  await page.goto(`${base}play.html?net=${encodeURIComponent(room)}&players=2${opts.netcode ? `&netcode=${opts.netcode}` : ''}&core=${opts.core}#${opts.game}`);
+  await page.goto(`${base}play.html?net=${encodeURIComponent(room)}&players=2${opts.netcode ? `&netcode=${opts.netcode}` : ''}#${opts.game}`);
   await page.waitForFunction(() => window.game?.hasState, null, { timeout: 180000 });
-  if ((opts.core !== '0') !== await page.evaluate(() => !!window.game.core)) throw new Error(`the page is not on the game flow asked for (?core=${opts.core})`);
   const box = async () => page.locator('canvas').boundingBox();
   await page.click('canvas');   // the keys go to the game
   return {

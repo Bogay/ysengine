@@ -303,22 +303,12 @@ export class RemoteLink {
         out.state = await (req.paths && typeof req.paths === 'object' ? g.getStatePaths(req.paths) : g.getState());
         break;
       case 'set-state':
-        // A game on the core (web/core-game.js) has its state there.
-        await g.exclusive(() => (g.core ? g.setState(req.state ?? null) : g.step('engine-set-state', [req.state ?? null], 'view')));
+        await g.exclusive(() => g.setState(req.state ?? null));
         break;
       case 'eval': {
         // The Console (crates/gay/src/host/ops.rs): YS with S bound to the state.
         const n = req.n ?? null;
-        if (g.core) {
-          out.eval = { n, ...await g.exclusive(() => g.console(String(req.code ?? ''), !!req.set)) };
-          break;
-        }
-        const bind = g.hasState ? 'S =: engine-get-state()\n' : '';
-        const code = req.set ? `=>: engine-set-state(${req.code})` : String(req.code ?? '');
-        const r = await g.ys.eval(`!ys-0\n${bind}${code}\n`);
-        if (r.error) out.eval = { n, error: r.error };
-        else if (req.set) { g.take(r, 'view'); out.eval = { n, value: null }; }
-        else out.eval = { n, value: r.data ?? null };
+        out.eval = { n, ...await g.exclusive(() => g.console(String(req.code ?? ''), !!req.set)) };
         break;
       }
       case 'debug': {
@@ -355,7 +345,7 @@ export class RemoteLink {
     const period = req.pace && kept && rate > 0 ? 1000 / rate : 0;
     let due = Math.max(performance.now() - CATCH_UP * period, kept?.ended ?? 0);
     if (kept) [kept.until, kept.answer] = [req.until ?? null, null];
-    const stop = () => !!(g.error || kept?.over || kept?.answer || g.ys?.debugPaused?.());
+    const stop = () => !!(g.error || kept?.over || kept?.answer || g.debugPaused());
     let done = 0;
     for (let input of sent) {
       if (stop() || (kept && kept !== this.kept)) break;
@@ -416,7 +406,7 @@ export class RemoteLink {
     if (!g.hasState || g.error) return null;
     // Each is kept under a number and the one before is dropped.
     const n = this.kept ? ++this.kept.hashes : 0;
-    const r = await g.exclusive(() => g.ys.call('engine-hash', n, n > 1 ? n - 1 : null));
+    const r = await g.exclusive(() => g.ask((core) => core.stateHash(n, n > 1 ? n - 1 : undefined)));
     return r.data ?? null;
   }
 
@@ -480,13 +470,13 @@ export class RemoteLink {
     const r = { ...extra };
     this.kept?.tell(r);
     if (this.logs.length) { r.logs = this.logs; this.logs = []; }
-    const debugPaused = !!g.ys?.debugPaused?.();
+    const debugPaused = !!g.debugPaused();
     Object.assign(r, {
       tick: g.tick, rate: g.config?.['tick-rate'] ?? 60, config: g.writtenConfig ?? {}, title: g.config?.title ?? '',
       playing: !g.paused && !debugPaused,
     });
     if (g.error) r.error = g.error;
-    const d = g.ys?.debugState ? (await g.ys.debugState()).data : null;
+    const d = g.debugState();
     if (d?.on) r.debug = d;
     return r;
   }
