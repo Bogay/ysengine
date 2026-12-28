@@ -364,9 +364,9 @@ impl Isolate {
     /// Load the prelude and the app, and build the route table.
     pub fn load(app: &App) -> Result<Isolate, String> {
         let mut inst = base_instance(&app.content)?;
-        for (file, src) in crate::packages::files_for(&app.config.requires).map_err(|e| format!("app.yaml: {e}"))? {
-            inst.eval_file(file, &crate::packages::as_ys(src)).map_err(|e| format!("plugin file {file}: {e}"))?;
-        }
+        let packages = crate::packages::files_for(&app.config.requires).map_err(|e| format!("app.yaml: {e}"))?;
+        crate::packages::clash(&packages, &app.plugins)?;
+        crate::packages::load(&mut inst, &packages)?;
         for p in &app.plugins {
             crate::plugins::load(&mut inst, p)?;
         }

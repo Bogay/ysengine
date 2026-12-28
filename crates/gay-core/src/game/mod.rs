@@ -700,6 +700,8 @@ mod tests;
 #[cfg(test)]
 mod tests_state;
 #[cfg(test)]
+mod tests_private;
+#[cfg(test)]
 mod bench;
 #[cfg(test)]
 mod view_draw;

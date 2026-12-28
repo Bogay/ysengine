@@ -254,7 +254,7 @@ impl Game {
         let pre = plugins.line;
         let (body, map) = join_sources(1 + pre.lines().count() as i64, &texts);
         let src = format!("!ys-0\n{pre}{body}{DRIVER}\n=>: nil\n");
-        match self.ys.eval(&src) {
+        match self.ys.eval_owned(&src, &owners(&map), true) {
             Ok(_) => {
                 self.error = None;
                 self.good_stamp = self.stamp.clone();
@@ -267,7 +267,7 @@ impl Game {
                     let mut defs = HashMap::new();
                     let mut init_shape = None;
                     for (name, text) in &texts {
-                        if let Ok(info) = gay_ys_host::inspect_defs(text) {
+                        if let Ok(info) = file_defs(name, text) {
                             if info.init_shape.is_some() {
                                 init_shape = info.init_shape.clone();
                             }
@@ -558,7 +558,7 @@ engine-lang =: lang-impl-load(engine-lang-in)
         };
         for (name, text) in texts.iter().filter(|(n, _)| changed(n)) {
             let (body, one) = join_sources(1, std::slice::from_ref(&(name.clone(), text.clone())));
-            if let Err(e) = self.ys.eval(&format!("!ys-0\n{body}=>: nil\n")) {
+            if let Err(e) = self.ys.eval_owned(&format!("!ys-0\n{body}=>: nil\n"), &owners(&one), false) {
                 let normalized = e.0.replace("ys-eval:", "ys:");
                 let f = one.fix(&normalized);
                 return if f.starts_with(&format!("{name}:")) {

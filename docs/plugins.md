@@ -110,7 +110,7 @@ A game names only the plugins it uses itself. What they need comes along:
 
 ## Names
 
-Everything shares one namespace with the game and the prelude: a plugin's
+A plugin's public names share one namespace with the game and the prelude: its
 `defn trail/push` is a game function like any other. So each plugin's public
 names start with its **prefix**, the plugin's name unless its `plugin.yaml`
 says otherwise:
@@ -123,6 +123,16 @@ trail/max =: 64                     # values as well
 defn- step(t): t                    # defn- is private: no prefix needed
 ```
 
+- **A `defn-` function is visible only in its own plugin**, in every file of it.
+  Another plugin or the game can have a `step` too: each calls its own, and neither
+  replaces the other. A game that calls a plugin's private function stops with an error
+  that says whose it is, and `gay lint` finds the call before. In the game's own
+  files `defn-` does the same as `defn`.
+- A private function handed over as a value works anywhere (`map(step pts)`). Its name
+  as text does not: `call("step")` and `resolve` find public names only. What a plugin's
+  `defmacro` expands to is compiled where the macro is used, so it may name public
+  functions only.
+
 - `defn trail/push(...)` and `trail/max =: 64` define slash names (GAY
   Engine's YAMLScript takes a `prefix/` in a definition's name; upstream YS
   doesn't), and the game calls `trail/push(t p)`. `trail-push` names work
@@ -134,7 +144,7 @@ defn- step(t): t                    # defn- is private: no prefix needed
 - `gay lint` warns about a public name in the game's own plugins that
   doesn't take a prefix (`plugin-prefix`), and `gay pkg publish`
   refuses one.
-- **Two plugins that define the same name stop the game** with an error that
+- **Two plugins that define the same public name stop the game** with an error that
   names both files, instead of one silently replacing the other. A plugin
   that defines `init`, `update`, `view`, `config` or `scene-edited`, or a
   name the prelude has, gets a warning (`warning: plugins/trail/05-trail.ys

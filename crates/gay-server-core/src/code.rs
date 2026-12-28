@@ -114,15 +114,20 @@ fn answer_with(req: &Value, own: &str, main: Option<&str>, beside: &[(String, St
     if let Some(t) = main {
         disk.push(("main.ys".to_string(), t.to_string()));
     }
-    for (file, text) in packages::files_for(requires).map_err(|e| format!("{place}: {e}"))? {
-        let name = packages::PACKAGES.iter().find(|p| p.files.iter().any(|f| f.0 == file)).map_or("package", |p| p.name);
+    for (name, file, text) in packages::files_for(requires).map_err(|e| format!("{place}: {e}"))? {
         disk.push((format!("plugins/{name}/{file}"), packages::as_ys(text)));
     }
     disk.extend(stubs.iter().cloned());
     // A script's files are read as a plugin's, before its own code. Each has
-    // a `requires` line of its own, which is no definition the others lose.
+    // a `requires` line of its own, which is no definition the others lose,
+    // and its `defn-` names are the whole script's, as `defn`'s are.
     for (path, text) in beside {
-        let text: Vec<&str> = text.lines().map(|l| if l.starts_with("requires") { "" } else { l }).collect();
+        let line = |l: &str| match l.strip_prefix("defn- ") {
+            Some(rest) => format!("defn {rest}"),
+            None if l.starts_with("requires") => String::new(),
+            None => l.to_string(),
+        };
+        let text: Vec<String> = text.lines().map(line).collect();
         disk.push((format!("plugins/beside/{}", path.replace('/', ":")), text.join("\n")));
     }
     let mut a = gay_ys_host::code::answer(&req, &disk, prelude).map_err(|e| e.to_string())?;

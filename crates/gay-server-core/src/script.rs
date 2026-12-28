@@ -131,9 +131,8 @@ impl Script {
         // The built-in packages the script names (`requires =:: [html]`),
         // or a file it requires does, before any of their code runs.
         let names: Vec<String> = start.files.iter().map(|f| f.1.as_str()).chain([start.src]).flat_map(requires).collect();
-        for (file, src) in crate::packages::files_for(&names).map_err(|e| format!("{}: {e}", start.name))? {
-            inst.eval_file(file, &crate::packages::as_ys(src)).map_err(|e| format!("plugin file {file}: {e}"))?;
-        }
+        let packages = crate::packages::files_for(&names).map_err(|e| format!("{}: {e}", start.name))?;
+        crate::packages::load(&mut inst, &packages)?;
         inst.set_call_limit(f64::INFINITY);
         natives(&mut inst);
         for (name, src) in start.files {
@@ -184,6 +183,16 @@ mod tests {
         let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
         let env = BTreeMap::from([("HOME".to_string(), "/home/ann".to_string())]);
         Script::start(&Start { name: "t.ys", src, files: &[], args: &args, env: &env, cwd: "/work" }, |_| {})
+    }
+
+    /// An app or script can define a name a package has privately: `auth`
+    /// and `session` keep calling their own.
+    #[test]
+    fn a_packages_private_functions_are_its_own() {
+        let src = "!ys-0\nrequires =:: [session]\ndefn session-key(x): 'mine'\ndefn main(): session-key(1)\n";
+        let Ok((s, _)) = start(src, &[]) else { panic!("no start") };
+        let has = |n: &str| s.inst.get(n).is_some();
+        assert!(has("session-key") && has("session-secure?") && !has("session-find"));
     }
 
     #[test]

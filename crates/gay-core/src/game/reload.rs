@@ -160,7 +160,7 @@ impl Game {
         let mut inspected = Vec::with_capacity(changed.len());
         let mut merge_init = false;
         for (name, text) in &changed {
-            let info = match gay_ys_host::inspect_defs(text) {
+            let info = match file_defs(name, text) {
                 Ok(info) => info,
                 Err(_) => {
                     let err = match gay_ys_host::compile_spanned(text, name) {
@@ -182,6 +182,11 @@ impl Game {
                 crate::note!("[reload] full restart: macro changed in {name}");
                 return Incremental::Restart;
             }
+            // The plugin's other files may use a name that turned private or
+            // public: they are compiled again too.
+            if self.file_defs.get(name).map(|d| &d.private) != Some(&info.private) {
+                return Incremental::Reload;
+            }
             inspected.push((name.clone(), text.clone(), info));
         }
 
@@ -195,11 +200,12 @@ impl Game {
                     old.defs
                         .iter()
                         .filter(|d| {
-                            !info.defs.contains(*d)
+                            !old.private.contains(*d)
+                                && !info.defs.contains(*d)
                                 && !self
                                     .file_defs
                                     .iter()
-                                    .any(|(other, od)| other != &name && od.defs.contains(*d))
+                                    .any(|(other, od)| other != &name && od.defs.contains(*d) && !od.private.contains(*d))
                         })
                         .cloned()
                         .collect()
