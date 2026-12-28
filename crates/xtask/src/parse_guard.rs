@@ -1,5 +1,5 @@
-//! The parse guard: outside input is parsed only in the loader (crates/gay-formats/src/load.rs,
-//! crates/gay-formats/src/load_media.rs and its submodules in load_media/,
+//! The parse guard: outside input is parsed only in the loader (crates/gay-formats/src/load.rs
+//! and its submodules in load/, crates/gay-formats/src/load_media.rs and its submodules in load_media/,
 //! crates/gay-formats/src/load_archive.rs), where every kind has a fuzz case (fuzz/README.md).
 //! clippy.toml lists the raw parsers as disallowed_methods; this fails on a call anywhere
 //! else. An allow attribute would switch the lint off, so only the files below may have
@@ -21,12 +21,16 @@ const ALLOWED: &[&str] = &[
 
 const LOADER: &[&str] = &["crates/gay-formats/src/load.rs", "crates/gay-formats/src/load_media.rs", "crates/gay-formats/src/load_archive.rs"];
 
-/// load_media.rs's submodules (load_media/*.rs), part of the loader: they
-/// inherit its allow.
-const LOADER_DIR: &str = "crates/gay-formats/src/load_media/";
+/// The submodules of load.rs and load_media.rs (load/*.rs, load_media/*.rs),
+/// part of the loader: they inherit its allow.
+const LOADER_DIRS: &[&str] = &["crates/gay-formats/src/load/", "crates/gay-formats/src/load_media/"];
+
+fn in_loader_dir(path: &str) -> bool {
+    LOADER_DIRS.iter().any(|dir| path.starts_with(dir))
+}
 
 fn in_loader(path: &str) -> bool {
-    LOADER.contains(&path) || path.starts_with(LOADER_DIR)
+    LOADER.contains(&path) || in_loader_dir(path)
 }
 
 pub fn run(log: &mut Log) -> bool {
@@ -51,7 +55,7 @@ pub fn run(log: &mut Log) -> bool {
         }
         let Ok(text) = std::fs::read_to_string(f) else { continue };
         for (i, line) in text.lines().enumerate() {
-            if !ALLOWED.contains(&path.as_str()) && !path.starts_with(LOADER_DIR) && switches_lint_off(line) {
+            if !ALLOWED.contains(&path.as_str()) && !in_loader_dir(&path) && switches_lint_off(line) {
                 switched_off.push(format!("{path}:{}:{line}", i + 1));
             }
             if !in_loader(&path) && raw_parser(line) {
