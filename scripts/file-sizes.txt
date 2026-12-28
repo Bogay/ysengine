@@ -5,6 +5,5 @@
 # one thing that reads better whole: its number may go up in a pull request that says why.
 2464 crates/gay-ys-front/src/yaml.rs  # the YAML scanner and parser: one state machine
 1707 crates/gay-ys-host/src/code.rs
-3475 crates/gay-ys/src/core.rs
 1979 crates/gay-ys/src/eval.rs
 3673 web/engine.js
