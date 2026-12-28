@@ -388,6 +388,63 @@ mod tests {
         assert_eq!((t[3].clone(), t[4].clone()), (json!(false), json!(true)), "{t:?}");
     }
 
+    /// The character (10 by 20) moves by `by` twice next to one fixed box, then its `moves` row.
+    fn beside(pos: Value, size: Value, rot: f64, by: Value) -> Vec<Value> {
+        let mut p = Physics::default();
+        p.apply(&[
+            json!({"physics": "world", "gravity": [0, 0], "unit": 16}),
+            json!({"physics": "add", "id": "hero", "type": "character", "pos": [0, 0], "shape": "box", "size": [10, 20]}),
+            json!({"physics": "add", "id": "box", "type": "fixed", "pos": pos, "rot": rot, "shape": "box", "size": size}),
+        ]);
+        report(&mut p, 1.0 / 60.0);
+        p.apply(&[json!({"physics": "move", "id": "hero", "by": by})]);
+        report(&mut p, 1.0 / 60.0);
+        p.apply(&[json!({"physics": "move", "id": "hero", "by": by})]);
+        touching(&report(&mut p, 1.0 / 60.0))
+    }
+
+    #[test]
+    fn a_wall_beside_the_character_is_not_a_ceiling() {
+        // A crate that was pushed leans a little, so its side faces slightly down.
+        for (rot, side, by_y) in [-0.3, -0.05, -0.0001, 0.0, 0.0001, 0.05, 0.3]
+            .into_iter()
+            .flat_map(|r| [1.0, -1.0].map(|s| (r, s)))
+            .flat_map(|(r, s)| [-1.25, 0.0, 1.25].map(|y| (r, s, y)))
+        {
+            let t = beside(json!([14.0 * side, 0]), json!([16, 60]), rot, json!([1.83 * side, by_y]));
+            let expect = [json!(false), json!(false), json!(side < 0.0), json!(side > 0.0)];
+            assert_eq!(t[1..5], expect, "rot {rot}, side {side}, by {by_y}");
+        }
+    }
+
+    #[test]
+    fn a_ceiling_over_the_character_is_not_a_wall() {
+        for (rot, by_x) in [-0.1, -0.0001, 0.0, 0.0001, 0.1].into_iter().flat_map(|r| [-1.8, 0.0, 1.8].map(|x| (r, x))) {
+            let t = beside(json!([0, -17]), json!([200, 10]), rot, json!([by_x, -3]));
+            assert_eq!(t[1..5], [json!(false), json!(true), json!(false), json!(false)], "roof {rot}, by {by_x}");
+        }
+    }
+
+    #[test]
+    fn a_leaning_crate_hides_no_ceiling() {
+        for side in [1.0, -1.0] {
+            let mut p = Physics::default();
+            p.apply(&[
+                json!({"physics": "world", "gravity": [0, 0], "unit": 16}),
+                json!({"physics": "add", "id": "hero", "type": "character", "pos": [0, 0], "shape": "box", "size": [10, 20]}),
+                json!({"physics": "add", "id": "crate", "type": "fixed", "pos": [14.0 * side, 0], "rot": -0.05 * side, "shape": "box", "size": [16, 60]}),
+                json!({"physics": "add", "id": "roof", "type": "fixed", "pos": [0, -17], "shape": "box", "size": [200, 10]}),
+            ]);
+            report(&mut p, 1.0 / 60.0);
+            let mut t = vec![];
+            for _ in 0..3 {
+                p.apply(&[json!({"physics": "move", "id": "hero", "by": [1.83 * side, -3]})]);
+                t = touching(&report(&mut p, 1.0 / 60.0));
+            }
+            assert_eq!(t[1..5], [json!(false), json!(true), json!(side < 0.0), json!(side > 0.0)], "side {side}");
+        }
+    }
+
     #[test]
     fn a_steep_floor_is_not_a_wall() {
         for rot in [0.7, -0.7] {
