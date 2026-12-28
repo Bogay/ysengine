@@ -13,7 +13,7 @@
 //!
 //! The world is a deterministic function of those effects and the `dt`s, so
 //! a recording replays it without storing it. Time travel keeps snapshots
-//! ([`History`]). The same code runs in the browser (web/physics), with
+//! ([`History`]). The same code runs in the browser (inside web/engine's module), with
 //! Rapier's enhanced-determinism, so both give the same numbers.
 
 use serde_json::{Map, Value};

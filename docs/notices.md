@@ -1,7 +1,7 @@
 # Licences and third-party notices
 
 GAY Engine is released under the [MIT License](../LICENSE). The engine's Rust crates (`gay-engine`,
-`web/physics`, `web/engine` and most of `crates/`) declare `license = "MIT"` in their `Cargo.toml`.
+`web/engine` and most of `crates/`) declare `license = "MIT"` in their `Cargo.toml`.
 
 Third-party code keeps its own licence:
 
@@ -24,7 +24,7 @@ The `native` section is the binary's crates and the editor's fonts, with one cra
 release target (`native.targets.<triple>`: Linux `x86_64-unknown-linux-gnu`, macOS
 `aarch64-apple-darwin`, Windows `x86_64-pc-windows-msvc`), as the crates differ by system (zbus
 on Linux, the `windows` crates on Windows, objc2 on macOS); the licence `texts` are shared. The `web`
-list is a web export's: the `web/engine` and `web/physics` wasm crates and js-yaml. The file is
+list is a web export's: the crates of the `web/engine` wasm module, and js-yaml. The file is
 generated at release time (`just notices`, run by `cargo xtask release`; `just notices-check` fails when it
 is stale), so `cargo install --git` needs no `cargo metadata`. Every build renders the text lists
 from it (`build/notices.rs`) and embeds the list for its own target, as `native: {target, features,

@@ -4,8 +4,7 @@
 # 10 Mbit/s. A new dependency or feature that goes past a limit stops here; raise it in
 # the pull request that needs it, with the sizes before and after and why.
 # 2026-12-22: engine 6.16 MB. Its limit is 10 MB, the most Bogay finds fine for now: it
-# leaves room for the engine.js port, which links physics into it (about 2.4 MB more,
-# then the separate physics module goes away). Physics 1.09 MB.
+# leaves room for the engine.js port, which linked physics into it (about 2.4 MB more).
 # Every file must also be under 25 MiB raw, the most Cloudflare serves as one file
 # (crates/xtask/src/wasm_sizes.rs RAW_MOST). With physics and WebGame linked in the engine
 # reached 26.4 MiB raw (8.5 MB gzipped); building all but its hot crates for size
@@ -21,4 +20,3 @@
 # the allocator: from Rust 1.99 on its whole dealloc was inlined at every call (web/engine/src/runtime.rs,
 # `Called`). If a new Rust makes the module bigger again, look there first.
 10000000 web/engine/pkg/gay_engine_web_bg.wasm
-1150000 web/physics/pkg/gay_physics_web_bg.wasm

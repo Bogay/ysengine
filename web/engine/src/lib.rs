@@ -1,41 +1,39 @@
 //! GAY Engine in the browser, as one wasm module (web/wasm.js loads it):
 //!
-//! - [`runtime`]: the YS runtime (gay-ys-front + ysc through crates/gay-ys-host), one
-//!   `YsInstance` per game;
+//! - [`game`]: the game core (crates/gay-core) as the page runs it, one
+//!   `WebGame` per game: its YS runtime, scenes, physics, saves and debugger;
+//! - [`runtime`]: the allocator and limits of every YS runtime in the page, and
+//!   the Code tool's requests;
 //! - [`render`]: the engine's wgpu renderer (crates/gay-render), with the
-//!   helpers the page needs (font metrics, packed views);
+//!   helpers the page needs (packed views);
 //! - [`fs`]: what `fs` effects decide (crates/gay-core/src/fs_check.rs) and the YAML
 //!   writer; web/fs.js only stores the files;
 //! - [`host`]: hosted games' viewports and input routing (crates/gay-render/src/draw/,
 //!   crates/gay-render/src/host_input.rs) for web/host.js;
-//! - [`rules`]: versions, formats, `requires:`, joined sources and their
-//!   errors, save slots;
+//! - [`rules`]: start parameters, file formats, overridden assets;
 //! - [`http`]: the checks and answers of `http` effects (web/http.js sends
 //!   them with fetch);
 //! - [`audio`]: the rules of the sound and music effects (crates/gay-formats/src/audio_rules.rs),
 //!   which web/audio.js plays with Web Audio;
 //! - [`net`]: the multiplayer protocol (crates/gay-formats/src/netcode.rs) for web/net.js;
-//! - [`profiling`]: each tick's times, the memory profiler and the profile
-//!   files (crates/gay-ys-host), for engine.js and the studio's panels.
+//! - [`profiling`]: each tick's times (crates/gay-ys-host), for engine.js and the
+//!   studio's panels.
 //!
 //! The engine's own code: the gay-formats and gay-render crates, and a few
 //! files still compiled from src/ as they are, so the browser runs the same
-//! code as the desktop. Physics (web/physics)
-//! stays a module of its own, loaded only by games that use it.
+//! code as the desktop.
 
 use gay_formats::audio_rules;
 use gay_render::draw;
 use gay_render::host_input;
 use gay_render::fonts;
-use gay_render::shaping;
 use gay_render::node;
 use gay_render::packed;
 use gay_render::gpu;
 use gay_formats::yaml_out;
-use gay_core::{fs_check, text_fns, yaml_fns};
+use gay_core::fs_check;
 // Atlases, glTF JSON, PNGs and fonts are read through the engine's loader.
 use gay_formats::load;
-use gay_formats::load_media;
 // Zips and tarballs the studio opens (web/edit.js), read as `gay pkg` reads packages.
 use gay_formats::load_archive;
 // The multiplayer protocol and its wire format, as on the desktop.
@@ -44,10 +42,6 @@ use gay_formats::wire;
 
 mod net;
 use gay_formats::version;
-// Its desktop half (cargo features) is the desktop's.
-use gay_core::capabilities;
-use gay_formats::sources;
-use gay_formats::save_slot;
 use gay_formats::{config_keys, plugin_manifest};
 use gay_core::pack_override;
 // Asset packs a game loads while it runs (http "as" "pack"): checked as

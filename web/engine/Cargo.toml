@@ -12,10 +12,6 @@ publish = false
 crate-type = ["cdylib"]
 path = "src/lib.rs"
 
-[build-dependencies]
-# build/precompile.rs compiles the prelude once, at build time.
-gay-ys-front = { path = "../../crates/gay-ys-front" }
-
 [features]
 # `echo`, a source for tests (#490): cargo build --features echo-source.
 echo-source = ["gay-ys-host/echo"]

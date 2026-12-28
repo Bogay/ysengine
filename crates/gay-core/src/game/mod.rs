@@ -63,6 +63,9 @@ pub fn register_precompiled_prelude() {
 /// text) for each one's `.ys` files and `plugin.yaml`. A game loads one when
 /// its config's `requires:` names it (docs/plugins.md, "Built-in plugins").
 pub const PACKAGES: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/packages.rs"));
+/// Their lint.yaml and lint/*.ys files, which the browser's Code tool reads
+/// (web/engine/src/runtime.rs); the desktop reads them from `plugins/`.
+pub const PACKAGES_LINT: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/packages_lint.rs"));
 pub const DRIVER: &str = include_str!("../driver.ys");
 /// (file name, source, guide) for each prelude module, in file-name order
 /// (build/prelude.rs; `gay doc` shows the guides).

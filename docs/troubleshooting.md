@@ -117,19 +117,13 @@ sounds before that are dropped, and music starts on the first press.
 
 **The page is blank, or says `loading .../gay_engine_web_bg.wasm: HTTP 404 (run scripts/build-web.sh)`**
 
-The browser engine hasn't been built. Run `scripts/build-web.sh` (both packages) or
-`scripts/build-web.sh engine` (the engine's module only). The first build takes a few minutes.
+The browser engine hasn't been built. Run `scripts/build-web.sh`. The first build takes a few minutes.
 
 **Nothing loads when the page is opened as a file**
 
 Open the pages through a web server, not as `file://...`: `python3 web/serve.py`, then
 <http://localhost:8000/web/play.html#pong>. Any static server works for `play.html` and web
 bundles; `serve.py` also lets the editor write files under `examples/games/`.
-
-**`web/physics is not built (scripts/build-web.sh physics)`**
-
-The game uses physics (`phys-` calls, or scene entities with a `body`), which runs as a
-separate wasm package in the browser. Build it with `scripts/build-web.sh physics`.
 
 **"This browser can't draw GAY Engine games"**
 
@@ -161,11 +155,9 @@ Without a GPU (or with a blocked one), the browser draws on the CPU, so the page
 the game's own size and lets the browser scale it up. `?res=native` draws at screen
 resolution instead (sharper, slower); `?res=game` forces the cheap mode.
 
-**`bundle --web` refuses a game**
+**`bundle --web` says `web/engine/pkg is not built`**
 
-A game that uses shaders or physics isn't exported without the package it needs. Run
-`scripts/build-web.sh` first, or pass `--allow-missing` to export it anyway (shaders then
-don't draw, and physics games stop with an error).
+Every web export needs the engine's wasm module. Run `scripts/build-web.sh` first.
 
 ## Online play
 

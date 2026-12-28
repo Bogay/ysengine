@@ -255,17 +255,16 @@ jobs:
           mv out/artifact "dist/$NAME"
           tar czf "dist/$NAME.tar.gz" -C dist "$NAME"
           rm -rf "dist/$NAME"
-      - name: Package the wasm packages for `gay bundle --web`
+      - name: Package the wasm module for `gay bundle --web`
         env:
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
-          # The packages web/build-artifact.sh just built (scripts/build-web.sh engine physics),
-          # as web/engine/pkg and web/physics/pkg, with a .sha256 that `bundle --web` checks.
+          # The package web/build-artifact.sh just built (scripts/build-web.sh engine),
+          # as web/engine/pkg, with a .sha256 that `bundle --web` checks.
           NAME=gay-engine-web-pkg-$VERSION.tar.gz
-          for f in web/engine/pkg/gay_engine_web_bg.wasm web/physics/pkg/gay_physics_web_bg.wasm; do
-            [ -f "$f" ] || { echo "::error::$f was not built"; exit 1; }
-          done
-          tar czf "dist/$NAME" web/engine/pkg web/physics/pkg
+          f=web/engine/pkg/gay_engine_web_bg.wasm
+          [ -f "$f" ] || { echo "::error::$f was not built"; exit 1; }
+          tar czf "dist/$NAME" web/engine/pkg
           (cd dist && sha256sum "$NAME" > "$NAME.sha256" && cat "$NAME.sha256")
       - uses: actions/upload-artifact@v7
         with:

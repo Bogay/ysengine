@@ -64,7 +64,6 @@ jobs:
             ~/.cargo/bin/cargo-kani
             target
             web/engine/target
-            web/physics/target
           key: cargo-quick-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
             cargo-quick-${{ hashFiles('Cargo.lock') }}-
@@ -145,10 +144,9 @@ jobs:
         if: ${{ !cancelled() && github.event_name == 'schedule' }}
         run: |
           rm -rf out/kept
-          mkdir -p out/kept/target/release out/kept/web/engine out/kept/web/physics
+          mkdir -p out/kept/target/release out/kept/web/engine
           cp target/release/gay out/kept/target/release/
           cp -r web/engine/pkg out/kept/web/engine/
-          cp -r web/physics/pkg out/kept/web/physics/
           echo "$(git rev-parse HEAD) $(git -C out/examples rev-parse HEAD)" >out/kept/commits
 
       - name: Save it

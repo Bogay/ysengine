@@ -62,7 +62,6 @@ check('form request', [form.form, form.body], [true, 'code=a+b%26c&n=2']);
 check('refused', checked({ http: 'get', id: 7, url: 'https://x.dev/' }, ['h.dev']),
   { answer: { error: 'http: x.dev is not in config() http: hosts', ok: false, status: 0 }, id: '7' });
 check('config hosts', JSON.parse(m.httpHosts(JSON.stringify(['a.dev', ' b.dev:80 ', 3]))).hosts, ['a.dev', 'b.dev:80']);
-check('answer', JSON.parse(m.httpAnswer(404, 'nope')), { body: null, ok: false, status: 404, text: 'nope' });
 
 // The download machine (crates/gay-http/src/download.rs), the rows of its
 // case table there, through the module: what the page gets is the desktop's.

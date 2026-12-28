@@ -158,7 +158,7 @@ without their cargo features); a browser may not:
 | `webgpu` | the wgpu renderer on WebGPU (or a native GPU API) | WebGPU, not WebGL2 |
 | `shaders` | `defshader` and `defshader-glsl` effects | always (WebGPU or WebGL2) |
 | `3d` | meshes, `camera3d`, `light3d` | always (WebGPU or WebGL2) |
-| `physics` | the `physics` effect | `web/physics` built |
+| `physics` | the `physics` effect | always |
 | `net` | online multiplayer | always |
 | `http` | the `http` effect | always |
 | `audio` | sound | Web Audio |

@@ -1,7 +1,7 @@
 //! Third-party notices: `notices.yaml` at the repo root lists every crate
 //! and asset a build is made from (name, version, SPDX license, repository,
 //! license texts), grouped as `native` (a binary: its crates and the
-//! editor's fonts) and `web` (a web export: the web/engine and web/physics
+//! editor's fonts) and `web` (a web export: the web/engine
 //! wasm crates, js-yaml).
 //!
 //! The crates a binary is made from differ by system (zbus on Linux, the
@@ -151,11 +151,7 @@ pub fn write_yaml(root: &Path, section: Section) -> Value {
     };
     let web = |texts: &mut Vec<(String, String)>| -> Result<Value, String> {
         let wasm = "wasm32-unknown-unknown";
-        let mut cs = Vec::new();
-        for dir in ["web/engine", "web/physics"] {
-            let p = if dir == "web/engine" { Some(patch.as_str()) } else { None };
-            cs.extend(entries(texts, dir, crates_with(&root.join(dir).join("Cargo.toml"), wasm, None, p, root)?));
-        }
+        let cs = entries(texts, "web/engine", crates_with(&root.join("web/engine/Cargo.toml"), wasm, None, Some(&patch), root)?);
         Ok(json!({"target": wasm, "features": ["default"], "crates": cs, "other": web_other}))
     };
     let (main, other) = match section {
@@ -240,10 +236,7 @@ fn generate(root: &Path) -> Value {
 
     // A web export: the wasm crates, then js-yaml.
     let wasm = "wasm32-unknown-unknown";
-    let mut web = Vec::new();
-    for dir in ["web/engine", "web/physics"] {
-        web.extend(entries(&mut texts, dir, crates(&root.join(dir).join("Cargo.toml"), wasm, None)));
-    }
+    let web = entries(&mut texts, "web/engine", crates(&root.join("web/engine/Cargo.toml"), wasm, None));
     json!({
         "native": {"targets": targets, "texts": native_texts, "other": native_other},
         "web": {"target": wasm, "features": ["default"], "crates": web, "texts": text_list(texts), "other": other(root, &[JS_YAML])},

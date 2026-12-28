@@ -21,8 +21,7 @@
 //! [`check`] reads one manifest, `check_all` a game's and checks that
 //! the plugins each one requires are there, and [`line()`] is what the game
 //! sees: `plugins()` and `plugin-info(name)` (crates/gay-core/prelude/00-core.ys).
-//! [`setup`] puts them together; the browser calls it through
-//! web/engine/src/rules.rs.
+//! [`setup`] puts them together.
 //!
 //! This file depends on load.rs, pack_exports.rs and version.rs only
 //! (crates/fuzz-cases fuzzes it).
@@ -686,8 +685,8 @@ pub struct Setup {
 /// A game's plugins from its source files (`sources`, relative to the game
 /// folder: `plugins/<name>/<file>.ys`) and the manifests of the plugins
 /// that have one (`manifests`, (folder name, text)). A plugin is a folder
-/// with .ys files or a manifest. A bad manifest is the error. crates/gay-core/src/game/
-/// `plugin_setup` and the browser (web/engine/src/rules.rs) both use it.
+/// with .ys files or a manifest. A bad manifest is the error (crates/gay-core/src/game/
+/// `plugin_setup`).
 /// `others` are the names a manifest's `requires:` may give that aren't
 /// plugin folders: capabilities and native plugins.
 pub fn setup(sources: &[String], manifests: &[(String, String)], others: &[&str]) -> Result<Setup, String> {

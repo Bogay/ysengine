@@ -158,9 +158,8 @@ xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
 
 `scripts/build-web.sh` (`just web`) builds the browser's wasm packages, installing the wasm32 target and
 `wasm-bindgen-cli` when missing (about 6 minutes in a fresh container, a second after that). Name packages
-to build only those: `engine` (`web/engine/pkg`: one wasm module with the pages' YS runtime and the
-wgpu renderer, the pages' only renderer, loaded by `web/wasm.js`) and `physics` (`web/physics/pkg`; games that
-use physics need it in the browser). Headless Chromium has WebGL2; for WebGPU launch it with
+to build only those: `engine` (the default; `web/engine/pkg`: one wasm module with the game core, the YS runtime,
+the physics and the wgpu renderer, loaded by `web/wasm.js`) and `search` (the website's docs search). Headless Chromium has WebGL2; for WebGPU launch it with
 `--enable-unsafe-webgpu` (its adapter is SwiftShader; adding the Vulkan flags sometimes leaves it
 with no adapter at all). It loses the WebGPU device on the first frame shown on a canvas, so a
 WebGPU page in the container shows nothing: open it with `?offscreen` and read pixels back with

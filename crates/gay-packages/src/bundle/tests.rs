@@ -213,48 +213,6 @@ fn bundles_run_on_ysc() {
 }
 
 #[test]
-fn what_a_game_uses() {
-    let g = sample_game("uses");
-    let scenes = |g: &Path| gay_core::scenes::Scenes::read(&gay_core::platform::Native, g).unwrap();
-    assert_eq!(Uses::of(&g, &scenes(&g)).unwrap(), Uses::default());
-    // Comments and longer names don't count.
-    fs::write(g.join("main.ys"), "!YS-v0\n# phys-world and \"physics\"\ndefn my-phys-x(): 1 # phys-world\n").unwrap();
-    assert_eq!(Uses::of(&g, &scenes(&g)).unwrap(), Uses::default());
-    // Shaders need nothing optional: the engine's module draws them.
-    fs::write(g.join("src/fx.ys"), "!YS-v0\ndefshader glow(uv color): color\n").unwrap();
-    assert_eq!(Uses::of(&g, &scenes(&g)).unwrap(), Uses::default());
-    fs::write(g.join("main.ys"), "!YS-v0\ndefn init(): phys-world({})\n").unwrap();
-    assert!(Uses::of(&g, &scenes(&g)).unwrap().physics);
-    fs::write(g.join("main.ys"), "!YS-v0\ndefn push(): hash-map(\"physics\" \"push\")\n").unwrap();
-    assert!(Uses::of(&g, &scenes(&g)).unwrap().physics);
-    // A scene entity with a body is physics too (scene-load adds it).
-    fs::write(g.join("main.ys"), "!YS-v0\n").unwrap();
-    // Removing a prefab's body (format 2) is no body.
-    fs::create_dir_all(g.join("scenes")).unwrap();
-    fs::write(g.join("scenes/nobody.yaml"), "format: 2\nentities:\n- {id: a, body: {$delete: true}}\n").unwrap();
-    assert_eq!(Uses::of(&g, &scenes(&g)).unwrap(), Uses::default());
-    fs::create_dir_all(g.join("prefabs")).unwrap();
-    fs::write(g.join("prefabs/ball.yaml"), "body: {shape: ball}\n").unwrap();
-    assert!(Uses::of(&g, &scenes(&g)).unwrap().physics);
-    // The real games.
-    let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("examples/games");
-    for (game, physics) in [("glow", false), ("tumble", true), ("dominoes", true), ("pong", false)] {
-        let d = root.join(game);
-        assert_eq!(Uses::of(&d, &scenes(&d)).unwrap(), Uses { physics }, "{game}");
-    }
-}
-
-#[test]
-fn missing_packages_refuse_the_web_export() {
-    let physics = Uses { physics: true };
-    let e = check_packages("g", &physics, false, false).unwrap_err().to_string();
-    assert!(e.contains("physics") && e.contains("scripts/build-web.sh"), "{e}");
-    assert!(check_packages("g", &physics, true, false).is_ok());
-    assert!(check_packages("g", &physics, false, true).is_ok());
-    assert!(check_packages("g", &Uses::default(), false, false).is_ok());
-}
-
-#[test]
 fn out_inside_the_game_folder() {
     for (tag, out) in [("in-dir", "dist"), ("in-zip", "dist.zip")] {
         let g = sample_game(tag);

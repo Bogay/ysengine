@@ -2,7 +2,7 @@
 name = "gay-physics"
 version = "0.8.0"
 edition = "2024"
-description = "GAY Engine's rigid-body physics (Rapier 2D and 3D), shared by the desktop and the browser (web/physics)"
+description = "GAY Engine's rigid-body physics (Rapier 2D and 3D), shared by the desktop and the browser"
 license = "MIT"
 publish = false
 

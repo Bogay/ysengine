@@ -108,7 +108,6 @@ jobs:
             ~/.cargo/bin/cargo-kani
             target
             web/engine/target
-            web/physics/target
           key: cargo-quick-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           restore-keys: |
             cargo-quick-${{ hashFiles('Cargo.lock') }}-
@@ -171,7 +170,6 @@ jobs:
             ~/.cargo/bin/cargo-kani
             target
             web/engine/target
-            web/physics/target
           key: cargo-quick-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
 
       - name: Drop older cargo caches

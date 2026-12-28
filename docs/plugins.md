@@ -95,8 +95,7 @@ A game names only the plugins it uses itself. What they need comes along:
 - A manifest's `requires:` can name capabilities (`physics`) and native
   plugins too, like config's. A capability a loaded plugin requires gets
   the same check at startup as one the game names: on an engine or browser
-  without it, the game stops with an error that names the plugin that asked
-  (and the browser loads `web/physics` for a plugin that needs `physics`).
+  without it, the game stops with an error that names the plugin that asked.
 - **What a dependency can't turn on.** A `kind: source` or `kind: wasm`
   plugin, and a native plugin, load only when the game's own `requires:`
   names it: a plugin you add can't start a program or load native code the

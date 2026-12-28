@@ -13,8 +13,7 @@
 # by lockstep; --netcode rollback|lockstep plays both one way. With --lag a
 # rollback match also fails unless some machine rolled back.
 #
-# Needs a release build, web/engine/pkg and web/physics/pkg
-# (scripts/build-web.sh), Playwright with Chromium, Xvfb and xdotool. Extra
+# Needs a release build, web/engine/pkg (scripts/build-web.sh), Playwright with Chromium, Xvfb and xdotool. Extra
 # arguments go to every match.
 set -uo pipefail
 cd "$(dirname "$0")/.."

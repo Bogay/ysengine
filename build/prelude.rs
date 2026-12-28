@@ -5,11 +5,9 @@
 //! It also lists the built-in plugins (`plugins/<name>/`) as `packages.rs`,
 //! and their manifests and asset files as `builtin_packs.rs` ([`packs_index`]).
 //! Each package's lint.yaml and lint/*.ys go in `packages_lint.rs`.
-//! `prelude_modules.rs` lists each module's file name and line count.
 //! `plugin_docs.rs` has each built-in plugin's README.md and, with
 //! `guides`, its guide (`docs/plugins/<name>.md`) for `gay doc`.
-//! crates/gay-core's build.rs calls [`write`];
-//! web/engine's calls only [`packages`] and [`modules`].
+//! crates/gay-core's build.rs calls [`write`].
 
 use std::{env, fs, path::Path};
 
@@ -19,7 +17,6 @@ pub fn write(root: &Path, guides: bool) {
     let dest = Path::new(&env::var("OUT_DIR").unwrap()).join("prelude.ys");
     fs::write(dest, out).unwrap();
     docs(root, &files, guides);
-    modules(root);
     packages(root);
     plugin_docs(root, guides);
 }
@@ -71,30 +68,6 @@ fn plugin_docs(root: &Path, guides: bool) {
     }
     out.push_str("]\n");
     fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("plugin_docs.rs"), out).unwrap();
-}
-
-/// Each prelude module's file name and line count, in file-name order, as
-/// `prelude_modules.rs`: `&[("00-core.ys", 120), ...]`. The browser, which
-/// loads the modules joined into one prelude.ys, names a prelude line's
-/// module with it (web/engine/src/profiling.rs preludePlace), as crates/gay-core/src/profiler.rs
-/// prelude_place does on the desktop.
-pub fn modules(root: &Path) {
-    let dir = root.join("crates/gay-core/prelude");
-    println!("cargo:rerun-if-changed={}", dir.display());
-    let mut files: Vec<_> = fs::read_dir(&dir)
-        .expect("reading crates/gay-core/prelude")
-        .map(|e| e.unwrap().path())
-        .filter(|p| p.extension().is_some_and(|x| x == "ys"))
-        .collect();
-    files.sort();
-    let mut out = String::from("&[\n");
-    for f in &files {
-        println!("cargo:rerun-if-changed={}", f.display());
-        let lines = fs::read_to_string(f).unwrap().lines().count();
-        out.push_str(&format!("    ({:?}, {lines}),\n", f.file_name().unwrap().to_str().unwrap()));
-    }
-    out.push_str("]\n");
-    fs::write(Path::new(&env::var("OUT_DIR").unwrap()).join("prelude_modules.rs"), out).unwrap();
 }
 
 /// The built-in plugins (`plugins/<name>/`): each one's top-level `.ys`

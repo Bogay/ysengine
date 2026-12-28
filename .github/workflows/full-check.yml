@@ -71,7 +71,6 @@ jobs:
             ~/.cargo/bin/cargo-kani
             target
             web/engine/target
-            web/physics/target
           key: cargo-full-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
           # With no full cache, start from the quick one: its release build is the same
           # (only the checked profile's is missing).
@@ -141,7 +140,6 @@ jobs:
             ~/.cargo/bin/cargo-kani
             target
             web/engine/target
-            web/physics/target
           key: cargo-full-${{ hashFiles('Cargo.lock') }}-${{ github.sha }}
 
       - name: Drop older cargo caches

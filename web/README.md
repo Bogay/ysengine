@@ -5,9 +5,7 @@ page) with the game running beside it, its Console running YS inside the game. T
 --web`) and runs the [scene editor](../docs/editor.md) in the browser.
 
 ```bash
-scripts/build-web.sh          # both below, installing the wasm tools when missing
-scripts/build-web.sh engine   # the engine's module (web/engine): YS runtime, wgpu renderer, particles
-scripts/build-web.sh physics  # needed by games that use physics (tumble, dominoes)
+scripts/build-web.sh          # the engine's module (web/engine), installing the wasm tools when missing
 python3 web/serve.py          # then open http://localhost:8000/web/edit.html#pong
 web/build-artifact.sh         # bundles everything into out/artifact/ for static hosting
 web/build-artifact.sh --site  # out/site-repl/, the project website's /repl/: the studio
@@ -132,7 +130,7 @@ GPU or driver), or its device was lost while the renderer showed its first two f
 checks before settling on WebGPU). A device lost later in a game stops the drawing with a
 log line, and the tab's next load starts on WebGL2. `?renderer=webgpu` or `webgl` in the
 URL picks one; `webgpu` shows the message rather than falling back. Picks
-(`crates/gay-render/src/draw/`), font metrics (`fontMetrics`, from `crates/gay-render/src/fonts.rs`) and packed views
+(`crates/gay-render/src/draw/`) and packed views
 (`unpackView`) also come from the module, so the page has no JS copy of them. A page
 can't list a folder, so it loads only the TTF fonts listed in `config()` under `fonts:`.
 `?offscreen` makes the wgpu renderer draw into a texture instead of the canvas, so
