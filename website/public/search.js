@@ -3,7 +3,7 @@
 // The matching is YS (search.ys beside this file), run by a wasm module with
 // only the YS runtime (web/search, built by `scripts/build-web.sh search`;
 // the Website workflow puts it at /search/). The index is /docs/search.json,
-// which main.ys makes from the docs. All three load when the page is idle,
+// which main.ys makes from the docs, the API and the galleries' cards. All three load when the page is idle,
 // or at once when the box gets focus or `/` is pressed, so the box is
 // usually ready before anyone types.
 //
