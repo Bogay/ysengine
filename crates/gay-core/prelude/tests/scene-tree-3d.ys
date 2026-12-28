@@ -1,4 +1,4 @@
-# Tests for 3D parents in 45-scene.ys.
+# Tests for 3D parents in 46-scene-draw.ys.
 
 p3-half =: 1.5707963267948966
 

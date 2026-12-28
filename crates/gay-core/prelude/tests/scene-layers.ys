@@ -1,4 +1,4 @@
-# Tests for players with "layers" (45-scene.ys): several clips at once by
+# Tests for players with "layers" (46-scene-draw.ys): several clips at once by
 # weight, as an animation graph writes them.
 
 ly-clips =::

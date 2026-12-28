@@ -1,5 +1,5 @@
 # ---- scene players with layers: several clips at once by weight ----
-# (45-scene.ys, "players"; docs/prelude/scene.md, "Several clips at once").
+# (46-scene-draw.ys, "players"; docs/prelude/scene.md, "Several clips at once").
 # A player may hold "layers" [[clip time weight loop] ...] instead: several
 # clips at once by weight, as an animation graph (the anim-graph plugin)
 # writes them. Whoever writes the layers moves their times; scene-animate

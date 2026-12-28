@@ -1,4 +1,4 @@
-# Tests for timeline tracks with "target" (45-scene.ys, 72-timeline.ys).
+# Tests for timeline tracks with "target" (46-scene-draw.ys, 72-timeline.ys).
 
 tg-clips =::
   wave:
