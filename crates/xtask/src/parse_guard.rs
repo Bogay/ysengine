@@ -13,7 +13,7 @@ const ALLOWED: &[&str] = &[
     "crates/gay-formats/src/load.rs", // the loader
     "crates/gay-formats/src/load_media.rs",
     "crates/gay-formats/src/load_archive.rs",
-    "crates/gay-ys/src/core.rs",   // ys::json/load; the http fuzz case covers it
+    "crates/gay-ys/src/core/state.rs", // ys::json/load; the http fuzz case covers it
     "crates/gay-ys/src/main.rs",   // the ysc CLI, a developer tool
     "build/notices.rs",            // cargo metadata's output
     "crates/gay-avg/src/lib.rs",   // a story IR (InputKind::Story; the story fuzz case covers it)

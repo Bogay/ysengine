@@ -26,7 +26,8 @@ Clojure text ─▶ reader ─▶ built-in macros (Rust) + user defmacros ─▶
   register ops on their first call, top-level forms as they load
   (docs/performance.md).
 - `src/core.rs`: about 330 natives from clojure.core, clojure.string,
-  clojure.math and ys.std.
+  clojure.math and ys.std. The natives are in `src/core/`, a file for each
+  kind; the helpers they share are in `src/core.rs`.
 - `src/value.rs`: values. `src/map.rs` is the persistent insertion-ordered
   map.
 - `src/lib.rs`: `Runtime`, the API. `src/main.rs` is the `ysc` command
