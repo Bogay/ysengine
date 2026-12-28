@@ -27,6 +27,7 @@
 #   'account-mb'  of all files of an account together (no limit)
 #   'total-mb'    of all files on the shelf together (no limit)
 
+# The options an app doesn't give.
 SHELF-DEFAULTS =::
   at: ''
   authors: false
