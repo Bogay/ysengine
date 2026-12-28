@@ -110,7 +110,8 @@ link, the page's title (which chats show) names only the game, and search engine
 
 In an app whose [`auth`](auth.md#players-of-a-game) plugin keeps players' accounts, a work belongs to the account of the
 device that uploaded it, and every device of that account lists and deletes it. The same key is the player's
-sign-in, so nothing changes in the game. The app hands three things to the accounts:
+sign-in, so nothing changes in the game. The app hands three things to the accounts, and
+one to this plugin:
 
 ```yaml
 routes =: vec(concat(AUTH-PLAYER-ROUTES CREATION-LINK-ROUTES))
@@ -120,13 +121,16 @@ defn forget-player(id): creation-links-forget(id)
 defn account-options(req): hash-map('joined' creation-links-adopt 'forget' forget-player)
 defn accounts(next): auth-players-with(next account-options)
 
+defn options(req): hash-map('games' GAMES 'there' auth-account-there?)
+defn links(next): creation-links-with(next options)
+
 defn scheduled(event): auth-players-clean([CREATION-LINKS-HOLDERS])
 ```
 
 | Name | What it does |
 |---|---|
 | `creation-links-adopt(account key-hash)` | Gives an account the works that a key uploaded outside any. |
-| `creation-links-forget(account)` | Deletes an account's works and files, 40 at a time: it gives `{'error' ..}` while there are more. |
+| `creation-links-forget(account)` | Deletes an account's works and files, 40 at a time: it gives `{'error' .. 'more' true}` while there are more. |
 | `CREATION-LINKS-HOLDERS` | The query for the accounts that have works, which stay when they have no device left. |
 
 An account that the operator stopped can't upload (403 `"disabled"`), and still lists and deletes its works.
@@ -203,6 +207,7 @@ What the server's `options` may give:
 | `'per-ip-day'`, `'per-day'` | 50, 2000 | Works kept in a day from one address, and from everyone. |
 | `'total-mb'` | 1000 | The size of all files together. |
 | `'reports'` | `[10 500]` | Reports in a day from one address, and from everyone. |
+| `'there'` | none | `fn(account-id)`, whether a player's account is still there: `auth-account-there?` in an app with accounts. An upload that crosses the account's delete is dropped by it. |
 | `'off'` | false | True takes no new works. The links there are go on. |
 
 ## In the browser

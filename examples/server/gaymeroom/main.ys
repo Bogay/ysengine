@@ -47,6 +47,7 @@ LINK-GAMES =: with-creations(GAMES)
 
 defn link-options(req)::
   games:: LINK-GAMES
+  there:: auth-account-there?
   off:: (req.env.UPLOADS == 'off')
 
 defn links(next): creation-links-with(next link-options)

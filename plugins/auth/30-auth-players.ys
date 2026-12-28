@@ -17,7 +17,8 @@
 #             key had before now belongs to the account. It may run again
 #   'forget'  fn(account-id) before an account is deleted: its files, and rows
 #             that don't go with the account by themselves. It gives nil, or
-#             {'error' text} when the account is to stay for now
+#             {'error' text} when the account is to stay for now, with 'more'
+#             true when doing it again gets further
 #   'off'     true: no new accounts
 
 # The options an app doesn't give.
@@ -230,16 +231,23 @@ defn auth-player-leave(req):
 defn auth-player-delete(req):
   asks:
     no =: auth-player-forget(get(req.account 'id') get-in(req ['auth-players' 'forget']))
-    when no: auth-player-fail(503 'server' get(no 'error'))
+    when no: auth-player-fail(503 if(get(no 'more') 'more' 'server') get(no 'error'))
     =>: auth-player-answer(200 {'ok' true 'deleted' true})
 
+# Is an account still there? For what is kept under an account without a
+# foreign key: an upload that crosses the account's delete looks after it is
+# in. It asks, and gives true, false, or nil when the store failed.
+defn auth-account-there?(id):
+  ask: sql('SELECT 1 AS y FROM accounts WHERE id = ?' id) \(when(get(_ 'ok') some?(seq(get(_ 'rows')))))
+
 # Delete a player's account: what `forget` deletes first and the account last,
-# so when something fails on the way it can be done again. It asks, and gives
-# nil or {'error' text}.
+# so when something fails on the way it can be done again. Then `forget` once
+# more, for what came in meanwhile. It asks, and gives nil or {'error' text}.
 defn auth-player-forget(id forget):
   asks:
     no =: when(forget forget(id))
     r =: when-not(no ask(sql('DELETE FROM accounts WHERE id = ? AND player = 1' id)))
+    _ =: when((get(r 'ok') && forget) forget(id))
     =>:
       cond:
         no: no

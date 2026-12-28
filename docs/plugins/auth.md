@@ -253,7 +253,7 @@ The app says there what its other plugins do with an account, because `auth` kno
 | Option | Default | Meaning |
 |---|---|---|
 | `'joined'` | none | `fn(account-id key-hash)`, after a key joined an account: what the key had before is the account's now. It may run twice. |
-| `'forget'` | none | `fn(account-id)`, before an account is deleted: its files, and rows that don't go by a foreign key. It gives nil, or `{'error' text}` when the account is to stay for now. |
+| `'forget'` | none | `fn(account-id)`, before an account is deleted: its files, and rows that don't go by a foreign key. It gives nil, or `{'error' text}` when the account is to stay for now, with `'more' true` when doing it again gets further. It runs once more after the account is gone, for what came in meanwhile. |
 | `'off'` | false | True makes no new accounts. The ones there are go on, and so do codes. |
 
 `AUTH-PLAYER-ROUTES` are these. The key goes in `Authorization`, alone or after `Bearer`.
@@ -275,14 +275,20 @@ A refusal is `{"ok" false "code" word "error" text}`:
 | `"no-code"` | 404 | The code is wrong, used or older than ten minutes. |
 | `"has-account"` | 409 | This device has another account and signs out first. The code still works. |
 | `"disabled"` | 403 | The operator stopped the account: it uploads nothing and links no device, but reads and deletes what it has. |
+| `"more"` | 503 | Deleting got through a part, as a request does only so much: send it again, until it is done. |
 | `"limit"`, `"off"`, `"server"` | 429, 503 | Try again later. |
 
 | Name | What it does |
 |---|---|
 | `auth-players-with(next options)` | Middleware: `req.account` is `{'id' 'name' 'player' 'disabled'}` for a key or token that is an account's, and `req.key-hash` the key's SHA-256. It refuses nobody. |
 | `need-player` | Middleware of a route: a player's account, or the 401. |
+| `auth-account-there?(id)` | Asks whether an account is still there, for a plugin that keeps files under accounts: an upload that crosses the account's delete looks when it is done. |
 | `auth-players-clean(holders)` | Deletes the players' accounts with no device left and nothing in them, for a nightly run. `holders` are queries for the ids of accounts that hold something. |
 | `auth-player-screens(forget)` | The operator's screen for the [admin](admin.md) plugin: every player, their devices, and buttons to stop an account, to allow it again, to make a code for a player who lost their devices, and to delete it. |
+
+Stopping an account stops its devices, not the person: a key costs nothing, so they can sign out and make another
+account. What holds against a bad work is hiding its content
+([Taking a work down](creation-links.md#taking-a-work-down)).
 
 Someone who asks for a code for an account they say is theirs may be lying, and the code gives them everything in
 it. The operator asks first for something only the player knows, such as the account's name, which the game shows.

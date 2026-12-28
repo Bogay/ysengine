@@ -23,18 +23,19 @@ defn creation-links-forget(account):
   asks:
     r =: ask(sql(str('SELECT code FROM creation_links WHERE account = ? ORDER BY code LIMIT ' CREATION-LINKS-FORGET-MOST) account))
     codes =: mapv(\(get(_ 'code')) get(r 'rows' []))
-    d =: when(seq(codes) ask(creation-links-forget-rows(account last(codes))))
+    d =: when(seq(codes) ask(creation-links-forget-rows(codes)))
     _ =: when(get(d 'ok') ask-all(mapv(\(blob-delete(creation-links-blob(_))) codes)))
     =>:
       cond:
         not(get(r 'ok')) || (some?(d) && not(get(d 'ok'))): hash-map('error' 'the works could not be deleted')
-        count(codes) == CREATION-LINKS-FORGET-MOST: hash-map('error' 'there are more works; do it again')
+        count(codes) == CREATION-LINKS-FORGET-MOST: hash-map('error' 'there are more works; do it again' 'more' true)
         else: nil
 
-# The rows up to a code, and what they took of the total.
-defn- creation-links-forget-rows(account code):
-  less =: 'UPDATE creation_links_total SET bytes = bytes - (SELECT coalesce(sum(size), 0) FROM creation_links WHERE account = ? AND code <= ?)'
-  =>: sql-batch(vector(vector(less account code) vector('DELETE FROM creation_links WHERE account = ? AND code <= ?' account code)))
+# The rows of these codes, and what they took of the total.
+defn- creation-links-forget-rows(codes):
+  these =: str('FROM creation_links WHERE code IN (' clojure::string/join(', ' repeat(count(codes) '?')) ')')
+  less =: str('UPDATE creation_links_total SET bytes = bytes - (SELECT coalesce(sum(size), 0) ' these ')')
+  =>: sql-batch(vector(into([less] codes) into([str('DELETE ' these)] codes)))
 
 # GET /v1/creations: the newest 200 works of the account, or of the key when
 # it has none: {'works' [{'code' 'game' 'kind' 'title' 'size' 'created' 'link'}]}.

@@ -104,8 +104,24 @@ defn leaving(base):
     r =: who(base BO)
     check 'the last one, when it says so': vector(b.status r.status) [200 401]
 
+# Uploads that cross the account's delete: no work is left behind.
+defn crossing(base):
+  asks:
+    a =: post(base PHONE '/accounts' {})
+    dir =: ask(temp-dir())
+    work =: creation-pack(assoc(WORK 'title' 'Late'))
+    ask: write-bytes("$dir/work.gay" work.bytes)
+    send =: "curl -s -X POST -H 'authorization: $PHONE' -H 'content-type: application/octet-stream' --data-binary @$dir/work.gay $base/v1/creations"
+    gone =: "curl -s -X POST -H 'authorization: $PHONE' -H 'content-type: application/json' -d '{}' $base/account/delete"
+    r =: ask(run(['sh' '-c' "($send; echo) & ($send; echo) & ($gone >/dev/null) & ($send; echo) & ($send; echo) & wait"] {'capture' true}))
+    ask: remove-tree(dir)
+    list =: request(base 'get' '/admin/creations?search=Late' {'token' ADMIN})
+    mine =: mine(base PHONE)
+    check 'every work that is left is one its key can delete': count(list.body.rows) count(titles(mine))
+
 defn operator(base):
   asks:
+    crossing: base
     a =: post(base ANN '/accounts' {})
     up =: upload(base ANN 'Again')
     list =: request(base 'get' "/admin/players?search=$(a.body.account)" {'token' ADMIN})

@@ -24,6 +24,8 @@
 #   'per-day'    works kept from everyone in a day (2000)
 #   'total-mb'   of all files together (1000)
 #   'reports'    [n m] reports a day from an address and from everyone ([10 500])
+#   'there'      fn(account-id) whether a player's account is still there, in an
+#                app with accounts (auth-account-there?)
 #   'off'        true: takes no new works; the ones it has stay
 
 creation-links-defaults =::
@@ -35,6 +37,7 @@ creation-links-defaults =::
   per-day: 2000
   total-mb: 1000
   reports: [10, 500]
+  there: null
   off: false
 
 CREATION-LINK-ROUTES =::
@@ -95,10 +98,14 @@ defn creation-links-code(text):
 # The delete key that a game sent, alone or after Bearer, or nil.
 defn creation-links-key(req): second(re-matches(/(?:[Bb]earer +)?([A-Za-z0-9_-]{32,128})/ str(header(req 'authorization'))))
 
+# The id of the player's account that the request has, or nil. Another account, such
+# as a shelf author's, has no works.
+defn creation-links-account(req): when(get(get(req 'account') 'player') get(get(req 'account') 'id'))
+
 # Whose works a request may delete and list, as [SQL value ..]: its
 # account's, and the ones its key (this is its sha256) uploaded outside any.
 defn creation-links-owner(req key-hash):
-  id =: get(get(req 'account') 'id')
+  id =: creation-links-account(req)
   =>:
     if id:
       vector('(account = ? OR (account IS NULL AND key_hash = ?))' id key-hash)
@@ -155,13 +162,20 @@ defn creation-links-put(req o c):
     put =: ask(blob-put-bytes(creation-links-blob(code) c.bytes 'application/octet-stream'))
     when-not put.ok: creation-links-broken()
     data =: json/dump(select-keys(c ['kind' 'version' 'title' 'about' 'author' 'license' 'from' 'type' 'assets']))
-    row =: vector('INSERT INTO creation_links (code, key_hash, content, game, size, created, data, account) SELECT ?, ?, ?, ?, ?, ?, ?, ? FROM creation_links_total WHERE bytes + ? <= ?' code owner c.content c.game c.size req.now data get(get(req 'account') 'id') c.size (o.total-mb * 1048576))
+    row =: vector('INSERT INTO creation_links (code, key_hash, content, game, size, created, data, account) SELECT ?, ?, ?, ?, ?, ?, ?, ? FROM creation_links_total WHERE bytes + ? <= ?' code owner c.content c.game c.size req.now data creation-links-account(req) c.size (o.total-mb * 1048576))
     more =: vector('UPDATE creation_links_total SET bytes = bytes + ? WHERE EXISTS (SELECT 1 FROM creation_links WHERE code = ?)' c.size code)
     done =: ask(sql-batch([row more]))
     kept =: done.ok && (get-in(done ['results' 0 'changes']) == 1)
     when-not kept:
       _ =: ask(blob-delete(creation-links-blob(code)))
       =>: if(done.ok creation-links-fail(507 'full' 'this server is full') creation-links-broken())
+    # An account deleted while the file came in must not leave a work behind.
+    look =: o.there
+    account =: creation-links-account(req)
+    there =: if((look && account) look(account) true)
+    when (there == false):
+      _ =: creation-links-drop(code 'key_hash = ?' [owner])
+      =>: creation-links-fail(401 'signed-out' 'the account of this device was deleted')
     =>: json(201 hash-map('ok' true 'code' code 'link' str('/c/' code) 'content' c.content 'file' c.file))
 
 # ---- a work by its code
