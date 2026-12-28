@@ -1,0 +1,10 @@
+# A gay-server plugin (docs/plugins/admin.md): the operator's page of an app.
+# An app turns it on with app.yaml `requires: [admin]`, which loads html,
+# template and rate-limit.
+name: admin
+version: "0.1.0"
+engine: "0.7"
+kind: ys
+requires: [rate-limit, html]
+prefix: admin
+description: The operator's page for a gay-server app - signing in with one key, tables of what the app's plugins keep, buttons that act on a row, and a log of what was done.

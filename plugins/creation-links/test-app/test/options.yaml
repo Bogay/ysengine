@@ -80,10 +80,6 @@
     upload: {file: test/plain.gay}
   reply: {status: 429}
 
-- name: no key of an operator, no operator
-  request: {path: /admin/creations/reports, headers: {authorization: Bearer x}}
-  reply: {status: 401}
-
 - name: a code that can't be one
   request: {path: /v1/creations/nope}
   reply: {status: 404, json: {ok: false, code: gone, error: no work has this code}}

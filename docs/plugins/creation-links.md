@@ -89,7 +89,7 @@ middleware =:: [cors, links]
 GAMES =::
   a.example/dots: {name: Dots, kinds: [board], play: 'https://a.example/dots/'}
 
-defn options(req): hash-map('games' GAMES 'admin' req.secrets.ADMIN_KEY)
+defn options(req): hash-map('games' GAMES)
 defn links(next): creation-links-with(next options)
 ```
 
@@ -103,20 +103,32 @@ link, the page's title (which chats show) names only the game, and search engine
 
 ### Taking a work down
 
-Give the app a long random `ADMIN_KEY`. Whoever has it reads the reports and decides, by the code in the
-link:
+The plugin has two screens for the [admin](admin.md) plugin, the operator's page at `/admin`: every work,
+newest first, with a search by code or words, and the ones that were reported. An app without that page can't
+take a work down.
 
-```bash
-curl -H "authorization: Bearer $ADMIN_KEY" https://works.example/admin/creations/reports
-curl -X POST -H "authorization: Bearer $ADMIN_KEY" https://works.example/admin/creations/K7QX2M9ARTB4/hide
+```yaml
+# app.yaml has requires: [rate-limit, html, creation-links, admin] and secrets: [ADMIN_KEY]
+routes =: vec(concat(CREATION-LINK-ROUTES ADMIN-ROUTES))
+middleware =:: [cors, links, admin]
+
+defn admin-options(req): hash-map('key' req.secrets.ADMIN_KEY 'screens' CREATION-LINKS-SCREENS)
+defn admin(next): admin-with(next admin-options)
 ```
 
-| Command | What it does |
+| Button | What it does |
 |---|---|
-| `hide` | Stops every link with the same content, whatever its title, author or game, and refuses it when it comes again. |
-| `show` | Takes that back. |
-| `keep` | Puts the reports aside: the work is in order. |
-| `delete` | Deletes this one link and its file. It may be uploaded again. |
+| Hide | Stops every link with the same content, whatever its title, author or game, and refuses it when it comes again. |
+| Show again | Takes that back. |
+| Put the reports aside | The work is in order: forgets what was reported about it. |
+| Delete this link | Deletes this one link and its file. It may be uploaded again. |
+
+A reported work stays on its screen after its uploader deleted it, with what was said about it. A script
+presses the same buttons ([Using it from a script](admin.md#using-it-from-a-script)):
+
+```bash
+curl -H "authorization: Bearer $ADMIN_KEY" -d id=K7QX2M9ARTB4 https://works.example/admin/creations/do/hide
+```
 
 A changed work has other content, so hiding one stops the same file, not a determined person. The limits
 [below](#options) are what slows that down, and `'off'` stops all uploads at once.
@@ -160,7 +172,6 @@ What the server's `options` may give:
 | `'total-mb'` | 1000 | The size of all files together. |
 | `'reports'` | `[10 500]` | Reports in a day from one address, and from everyone. |
 | `'off'` | false | True takes no new works. The links there are go on. |
-| `'admin'` | nil | The operator's key, a handle from `req.secrets`. Without it nobody can hide a work. |
 
 ## In the browser
 

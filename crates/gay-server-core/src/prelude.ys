@@ -450,6 +450,29 @@ defn accepts-encoding?(req coding):
   offer =: named(clojure::string/lower-case(coding)) || named("*")
   boolean: offer && not(re-find(/;\s*q\s*=\s*0(\.0*)?\s*$/ offer))
 
+# ---- times
+
+# Milliseconds since 1970 (req.now) as an RFC 3339 time (UTC), by the
+# days-from-civil method.
+defn time-text(ms):
+  secs =: quot(ms 1000)
+  days =: quot(secs 86400)
+  rest =: mod(secs 86400)
+  z =: days + 719468
+  era =: quot(if((z >= 0) z (z - 146096)) 146097)
+  doe =: z - (era * 146097)
+  yoe =: quot((((doe - quot(doe 1460)) + quot(doe 36524)) - quot(doe 146096)) 365)
+  doy =: doe - (((365 * yoe) + quot(yoe 4)) - quot(yoe 100))
+  mp =: quot(((5 * doy) + 2) 153)
+  d =: (doy - quot(((153 * mp) + 2) 5)) + 1
+  m =: if((mp < 10) (mp + 3) (mp - 9))
+  y =: (yoe + (era * 400)) + if((m <= 2) 1 0)
+  hh =: quot(rest 3600)
+  mm =: quot(mod(rest 3600) 60)
+  =>: str(y "-" server-impl-pad(m) "-" server-impl-pad(d) "T" server-impl-pad(hh) ":" server-impl-pad(mm) ":" server-impl-pad(mod(rest 60)) "Z")
+
+defn server-impl-pad(n): if((n < 10) str("0" n) str(n))
+
 # ---- htmx (https://htmx.org): its requests, and the reply headers it reads
 
 # True when htmx sent the request (HX-Request), except when it restores a

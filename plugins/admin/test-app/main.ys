@@ -1,0 +1,57 @@
+!ys-0
+
+# An app to test the admin plugin with: one screen, of notes.
+# examples/server/gaymeroom is a real one.
+
+routes =: vec(concat(ADMIN-ROUTES [['GET' '/' 'home']]))
+middleware =:: [admin]
+
+defn home(req): text("notes\n")
+
+defn note-rows(req q):
+  ask: sql('SELECT id, words, at FROM notes WHERE words LIKE ? ESCAPE ? ORDER BY id LIMIT ? OFFSET ?' q.like "\\" q.limit q.offset)
+
+defn note-detail(req id):
+  ask sql('SELECT id, words, at FROM notes WHERE id = ?' id):
+    fn(r): when(seq(r.rows) note-shown(first(r.rows)))
+
+defn note-shown(row)::
+  title:: row.words
+  row:: row
+  fields:
+  - {title: Words, kind: words, value:: row.words}
+  - {title: Link, kind: link, value: 'javascript:alert(1)'}
+
+defn note-new(req id body):
+  words =: str(get(body 'words'))
+  if (words == ''):
+    then:: {error: a note has words}
+    else:
+      ask sql('INSERT INTO notes (words, at) VALUES (?, ?)' words req.now):
+        fn(_): hash-map('show' str('token of ' words))
+
+defn note-delete(req id body):
+  asks:
+    _ =: ask(sql('DELETE FROM notes WHERE id = ?' id))
+    =>: nil
+
+NOTES =::
+  name: notes
+  title: {en: Notes, zh: 筆記}
+  search: Words
+  log-views: true
+  columns:
+    id: {title: 'No.', kind: number}
+    words: {title: Words}
+    at: {title: At, kind: time}
+  rows:: note-rows
+  detail:: note-detail
+  file:: \(do(_1 text(str(_2 ' ' _3))))
+  overview:: \(vector(hash-map('title' 'Path' 'value' _.path)))
+  actions:
+    delete: {title: Delete, confirm: true, do:: note-delete}
+    odd: {title: Only for even ones, when:: \(even?(_.id)), do:: \(do(_1 _2 _3 nil))}
+    new: {title: New note, fields: {words: {title: Words}}, do:: note-new}
+
+defn admin-options(req): hash-map('key' req.secrets.ADMIN_KEY 'title' 'Notes' 'screens' [NOTES])
+defn admin(next): admin-with(next admin-options)

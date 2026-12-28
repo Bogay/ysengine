@@ -1,0 +1,166 @@
+# creation-links: what the operator sees and does, as screens of the admin
+# plugin (docs/plugins/admin.md): every work, and the ones with reports.
+
+CREATION-LINKS-DISMISS =: 'DELETE FROM creation_links_reports WHERE content = ?'
+
+defn- creation-links-hidden?(row): row.hidden == 1
+
+# The name of a row's game, or its id once the server doesn't take it any more.
+defn- creation-links-game(req row): get-in(req ['creation-links' 'games' row.game 'name'] row.game)
+
+# A row of a table: what the work says of itself beside its columns.
+defn- creation-links-row(req row):
+  data =: when(row.data json/load(row.data))
+  =>: merge(dissoc(row 'data') hash-map('game' creation-links-game(req row) 'title' get(data 'title') 'author' get(data 'author')))
+
+defn- creation-links-rows(req r): if(r.ok hash-map('rows' mapv(\(creation-links-row(req _)) r.rows)) r)
+
+# Newest first; the search is a code, or words in what a work says of itself.
+defn creation-links-list(req q):
+  select =: 'SELECT code AS id, game, size, created, data, (SELECT COUNT(*) FROM creation_links_reports r WHERE r.content = l.content) AS reports, EXISTS (SELECT 1 FROM creation_links_hidden h WHERE h.content = l.content) AS hidden FROM creation_links l '
+  code =: creation-links-code(q.search)
+  asks:
+    r =:
+      if code:
+        ask(sql(str(select 'WHERE code = ? LIMIT ? OFFSET ?') code q.limit q.offset))
+        ask(sql(str(select 'WHERE data LIKE ? ESCAPE ? ORDER BY created DESC, code LIMIT ? OFFSET ?') q.like "\\" q.limit q.offset))
+    =>: creation-links-rows(req r)
+
+# A row for each content with reports, the newest report first. Its uploader
+# may have deleted the work since: what was reported stays to be looked at.
+defn creation-links-reported(req q):
+  asks:
+    r =: ask(sql('SELECT r.code AS id, MAX(r.created) AS at, COUNT(*) AS reports, l.game, l.data, l.code IS NULL AS gone FROM creation_links_reports r LEFT JOIN creation_links l ON l.code = r.code GROUP BY r.content ORDER BY at DESC LIMIT ? OFFSET ?' q.limit q.offset))
+    =>: creation-links-rows(req r)
+
+CREATION-LINKS-REASONS =::
+  illegal: {en: Against the law, zh: 內容違法}
+  hurtful: {en: Hateful or sexual, zh: 仇恨或色情內容}
+  copied: {en: Somebody else's work, zh: 這是別人的作品}
+  other: {en: Something else, zh: 其他}
+
+defn creation-links-detail(req id):
+  code =: str(creation-links-code(id))
+  asks:
+    w =: ask(sql('SELECT code AS id, content, game, size, created, data, EXISTS (SELECT 1 FROM creation_links_hidden h WHERE h.content = l.content) AS hidden FROM creation_links l WHERE code = ?' code))
+    r =: ask(sql('SELECT reason, words, created FROM creation_links_reports WHERE content IN (SELECT content FROM creation_links WHERE code = ? UNION SELECT content FROM creation_links_reports WHERE code = ?) ORDER BY id DESC LIMIT 100' code code))
+    =>:
+      cond:
+        not(w.ok && r.ok): hash-map('error' (w.error || r.error))
+        (seq(w.rows) || seq(r.rows)): creation-links-shown(req code first(w.rows) r.rows)
+        else: nil
+
+defn- creation-links-shown(req code row reports):
+  data =: if(row json/load(row.data) {})
+  =>:
+    hash-map:
+      =>: 'title'
+      =>: data.title || code
+      =>: 'row'
+      =>: if(row creation-links-row(req row) hash-map('id' code 'gone' 1))
+      =>: 'fields'
+      =>: vec(concat(when(row creation-links-work-fields(req row data)) mapcat(creation-links-report-fields reports)))
+
+defn- creation-links-work-fields(req row data)::
+- {title: {en: Page, zh: 作品頁}, kind: link, value:: when-not(creation-links-hidden?(row) str('/c/' row.id))}
+- {title: {en: File, zh: 檔案}, kind: link, value:: str('/admin/creations/' row.id '/file/' row.id '.gay')}
+- {title: {en: Title, zh: 標題}, value:: data.title}
+- {title: {en: Author, zh: 自稱作者}, value:: data.author}
+- {title: {en: About, zh: 說明}, kind: words, value:: data.about}
+- {title: {en: Licence, zh: 授權}, value:: data.license}
+- {title: {en: Game, zh: 遊戲}, value:: creation-links-game(req row)}
+- {title: {en: Kind, zh: 種類}, value:: data.kind}
+- {title: {en: Size, zh: 大小}, kind: size, value:: row.size}
+- {title: {en: Uploaded, zh: 上傳時間}, kind: time, value:: row.created}
+- {title: {en: Hidden, zh: 已隱藏}, kind: yes-no, value:: creation-links-hidden?(row)}
+
+defn- creation-links-report-fields(x)::
+- {title: {en: Reported, zh: 檢舉時間}, kind: time, value:: x.created}
+- {title: {en: Why, zh: 原因}, value:: (get(CREATION-LINKS-REASONS x.reason) || x.reason)}
+- {title: {en: Their words, zh: 補充說明}, kind: words, value:: x.words}
+
+# The file for the operator, also of a hidden work.
+defn creation-links-operator-file(req id name):
+  code =: creation-links-code(id)
+  =>:
+    if code:
+      blob-reply(creation-links-blob(code) hash-map('content-disposition' str('attachment; filename="' code '.gay"') 'cache-control' 'no-store'))
+      creation-links-lost()
+
+# Run statements on the content under a code, also of a work that its uploader
+# deleted when it was reported before. `statements` is a function of the content.
+defn- creation-links-on-content(id statements):
+  code =: str(creation-links-code(id))
+  asks:
+    r =: ask(sql('SELECT content FROM creation_links WHERE code = ? UNION SELECT content FROM creation_links_reports WHERE code = ? LIMIT 1' code code))
+    done =: when(seq(r.rows) ask(sql-batch(statements(get(first(r.rows) 'content')))))
+    =>:
+      cond:
+        not(r.ok): hash-map('error' r.error)
+        nil?(done): hash-map('error' 'no work has this code')
+        not(done.ok): hash-map('error' done.error)
+        else: nil
+
+# Hide a work: every link with the same content stops, whatever its title or
+# game, and it can't be uploaded again.
+defn creation-links-hide(req id _):
+  creation-links-on-content: id \(vector(vector('INSERT INTO creation_links_hidden (content, created) VALUES (?, ?) ON CONFLICT (content) DO NOTHING' _ req.now) vector(CREATION-LINKS-DISMISS _)))
+
+defn creation-links-show(req id _):
+  creation-links-on-content: id \(vector(vector('DELETE FROM creation_links_hidden WHERE content = ?' _)))
+
+# The work is in order: forget what was reported about it.
+defn creation-links-keep(req id _):
+  creation-links-on-content: id \(vector(vector(CREATION-LINKS-DISMISS _)))
+
+defn creation-links-remove(req id _):
+  code =: creation-links-code(id)
+  asks:
+    no =: if(code creation-links-drop(code '1 = 1' []) 'gone')
+    =>: when(no hash-map('error' if((no == 'gone') 'no work has this code' 'the database gave an error')))
+
+defn creation-links-overview(req):
+  ask: sql('SELECT (SELECT COUNT(*) FROM creation_links) AS works, (SELECT bytes FROM creation_links_total) AS bytes, (SELECT COUNT(DISTINCT content) FROM creation_links_reports) AS reported, (SELECT COUNT(*) FROM creation_links_hidden) AS hidden') \(creation-links-counts(first(get(_ 'rows'))))
+
+defn- creation-links-counts(row)::
+- {title: {en: Works, zh: 作品數}, kind: number, value:: row.works}
+- {title: {en: Together, zh: 合計大小}, kind: size, value:: row.bytes}
+- {title: {en: With reports, zh: 有檢舉的}, kind: number, value:: row.reported}
+- {title: {en: Hidden contents, zh: 已隱藏的內容}, kind: number, value:: row.hidden}
+
+CREATION-LINKS-ACTIONS =::
+  hide: {title: {en: Hide, zh: 隱藏}, confirm: true, when:: \(not(creation-links-hidden?(_))), do:: creation-links-hide}
+  show: {title: {en: Show again, zh: 取消隱藏}, when:: creation-links-hidden?, do:: creation-links-show}
+  keep: {title: {en: Put the reports aside, zh: 檢舉已處理，保留作品}, do:: creation-links-keep}
+  delete: {title: {en: Delete this link, zh: 刪除這個連結}, confirm: true, when:: \(nil?(_.gone)), do:: creation-links-remove}
+
+CREATION-LINKS-SCREENS =::
+- name: creations
+  title: {en: Works, zh: 作品}
+  search: {en: A code or words, zh: 代碼或文字}
+  columns:
+    id: {title: {en: Code, zh: 代碼}}
+    title: {title: {en: Title, zh: 標題}}
+    author: {title: {en: Author, zh: 自稱作者}}
+    game: {title: {en: Game, zh: 遊戲}}
+    size: {title: {en: Size, zh: 大小}, kind: size}
+    created: {title: {en: Uploaded, zh: 上傳時間}, kind: time}
+    reports: {title: {en: Reports, zh: 檢舉}, kind: number}
+    hidden: {title: {en: Hidden, zh: 已隱藏}, kind: yes-no}
+  overview:: creation-links-overview
+  rows:: creation-links-list
+  detail:: creation-links-detail
+  file:: creation-links-operator-file
+  actions:: CREATION-LINKS-ACTIONS
+- name: creation-reports
+  title: {en: Reported works, zh: 被檢舉的作品}
+  columns:
+    id: {title: {en: Code, zh: 代碼}}
+    title: {title: {en: Title, zh: 標題}}
+    game: {title: {en: Game, zh: 遊戲}}
+    reports: {title: {en: Reports, zh: 檢舉}, kind: number}
+    at: {title: {en: Newest, zh: 最近一次}, kind: time}
+    gone: {title: {en: Deleted by its uploader, zh: 上傳者已刪除}, kind: yes-no}
+  rows:: creation-links-reported
+  detail:: creation-links-detail
+  actions:: CREATION-LINKS-ACTIONS

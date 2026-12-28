@@ -8,7 +8,10 @@
 #   middleware =:: [cors, links]
 #   defn links(next): creation-links-with(next options)
 #   defn options(req):
-#     hash-map('games' GAMES 'admin' req.secrets.ADMIN_KEY)
+#     hash-map('games' GAMES)
+#
+# The admin plugin shows CREATION-LINKS-SCREENS to the operator, who hides and
+# deletes works there (50-creation-links-screens.ys).
 #
 # Options, given by a function of the request:
 #   'games'      {id {'name' n 'kinds' [k ..] 'play' url}}: what it takes. 'play'
@@ -21,8 +24,6 @@
 #   'total-mb'   of all files together (1000)
 #   'reports'    [n m] reports a day from an address and from everyone ([10 500])
 #   'off'        true: takes no new works; the ones it has stay
-#   'admin'      the operator's key, a handle from req.secrets. Without one,
-#                nobody can hide a work
 
 creation-links-defaults =::
   games: {}
@@ -34,7 +35,6 @@ creation-links-defaults =::
   total-mb: 1000
   reports: [10, 500]
   off: false
-  admin: null
 
 CREATION-LINK-ROUTES =::
 - [POST,   /v1/creations,                creation-links-upload, {upload: true}]
@@ -43,11 +43,6 @@ CREATION-LINK-ROUTES =::
 - [GET,    /c/:code,                     creation-links-page]
 - [GET,    /c/:code/file,                creation-links-file]
 - [POST,   /c/:code/report,              creation-links-report]
-- [GET,    /admin/creations/reports,     creation-links-reports, [creation-links-admin]]
-- [POST,   /admin/creations/:code/hide,  creation-links-hide, [creation-links-admin]]
-- [POST,   /admin/creations/:code/show,  creation-links-show, [creation-links-admin]]
-- [POST,   /admin/creations/:code/keep,  creation-links-keep, [creation-links-admin]]
-- [POST,   /admin/creations/:code/delete, creation-links-remove, [creation-links-admin]]
 
 CREATION-LINKS-DAY =: 86400
 # The longest file whose base64 fits the 1 MB that a game takes as an answer.
@@ -197,77 +192,28 @@ defn creation-links-delete(req):
   cond:
     nil?(key): creation-links-fail(401 'key' 'send the key that uploaded the work in Authorization')
     nil?(code): creation-links-lost()
-    else: ask(sha256(key) \(creation-links-drop(code 'key_hash = ?' [_])))
+    else:
+      asks:
+        owner =: ask(sha256(key))
+        no =: creation-links-drop(code 'key_hash = ?' [owner])
+        =>:
+          cond:
+            nil?(no): json(hash-map('ok' true 'code' code))
+            (no == 'gone'): creation-links-fail(404 'gone' 'no work of yours has this code')
+            else: creation-links-broken()
 
-# Delete the row of a code that also meets `who`, then its file.
+# Delete the row of a code that also meets `who`, then its file. Gives nil, or
+# why not: 'gone' or 'server'.
 defn creation-links-drop(code who args):
   one =: str('FROM creation_links WHERE code = ? AND ' who)
   less =: into([str('UPDATE creation_links_total SET bytes = bytes - (SELECT size ' one ') WHERE EXISTS (SELECT 1 ' one ')')] concat([code] args [code] args))
   gone =: into([str('DELETE ' one)] concat([code] args))
   asks:
     r =: ask(sql-batch([less gone]))
-    when-not r.ok: creation-links-broken()
-    when (get-in(r ['results' 1 'changes']) != 1): creation-links-fail(404 'gone' 'no work of yours has this code')
-    _ =: ask(blob-delete(creation-links-blob(code)))
-    =>: json(hash-map('ok' true 'code' code))
-
-# ---- the operator
-
-# Middleware: only with the operator's key, as `Authorization: Bearer <key>`.
-defn creation-links-admin(next):
-  fn(req):
-    o =: get(req 'creation-links')
-    if (o.admin && bearer(req)):
-      then:
-        same =: fn([] ask(same-secret(o.admin bearer(req)) \(if(_ next(req) creation-links-no-admin()))))
-        =>: creation-links-limit(req 'admin' 120 60 rate-by-ip(req) same)
-      else: creation-links-no-admin()
-
-defn creation-links-no-admin(): creation-links-fail(401 'admin' "only with the operator's key")
-
-# GET /admin/creations/reports: what is reported and not yet looked at.
-defn creation-links-reports(req):
-  ask sql('SELECT r.code, r.reason, r.words, r.created, r.content, l.game, l.data FROM creation_links_reports r LEFT JOIN creation_links l ON l.code = r.code ORDER BY r.id DESC LIMIT 500'):
-    fn(r): if(r.ok json(hash-map('ok' true 'reports' mapv(creation-links-reported r.rows))) creation-links-broken())
-
-defn creation-links-reported(row):
-  data =: when(row.data json/load(row.data))
-  =>: merge(dissoc(row 'data') hash-map('gone' nil?(data) 'title' get(data 'title') 'author' get(data 'author')))
-
-# The content under a code, of a work that its uploader deleted too when it
-# was reported before.
-defn creation-links-content(req k):
-  code =: creation-links-code(req.params.code)
-  ask sql('SELECT content FROM creation_links WHERE code = ? UNION SELECT content FROM creation_links_reports WHERE code = ? LIMIT 1' str(code) str(code)):
-    fn(r):
+    dropped =: get-in(r ['results' 1 'changes']) == 1
+    _ =: when(dropped ask(blob-delete(creation-links-blob(code))))
+    =>:
       cond:
-        not(r.ok): creation-links-broken()
-        empty?(r.rows): creation-links-lost()
-        else: k(code first(r.rows).content)
-
-defn creation-links-admin-do(code statements):
-  ask: sql-batch(statements) \(if(get(_ 'ok') json(hash-map('ok' true 'code' code)) creation-links-broken()))
-
-CREATION-LINKS-DISMISS =: 'DELETE FROM creation_links_reports WHERE content = ?'
-
-# Hide a work: every link with the same content stops, whatever its title or
-# game, and it can't be uploaded again.
-defn creation-links-hide(req):
-  creation-links-content req:
-    fn(code content):
-      creation-links-admin-do: code vector(vector('INSERT INTO creation_links_hidden (content, created) VALUES (?, ?) ON CONFLICT (content) DO NOTHING' content req.now) vector(CREATION-LINKS-DISMISS content))
-
-defn creation-links-show(req):
-  creation-links-content req:
-    fn(code content):
-      creation-links-admin-do: code vector(vector('DELETE FROM creation_links_hidden WHERE content = ?' content))
-
-# The work is in order: forget what was reported about it.
-defn creation-links-keep(req):
-  creation-links-content req:
-    fn(code content):
-      creation-links-admin-do: code vector(vector(CREATION-LINKS-DISMISS content))
-
-defn creation-links-remove(req):
-  code =: creation-links-code(req.params.code)
-  =>: if(code creation-links-drop(code '1 = 1' []) creation-links-lost())
+        dropped: nil
+        r.ok: 'gone'
+        else: 'server'

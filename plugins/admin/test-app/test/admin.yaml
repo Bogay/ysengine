@@ -1,0 +1,92 @@
+# gay-server test plugins/admin/test-app --db: what is refused, and the answers
+# for a script. Signing in needs a cookie from one request to the next:
+# tests/server/admin.e2e.ys.
+- name: the rest of the app is as it was
+  request: {path: /}
+  reply: {text: "notes\n"}
+
+- name: nobody is signed in
+  request: {path: /admin}
+  secrets: {ADMIN_KEY: the-key}
+  reply: {status: 303, headers: {location: /admin/sign-in}}
+
+- name: a post of nobody
+  request: {method: POST, path: /admin/notes/do/delete, body: {id: "1"}}
+  secrets: {ADMIN_KEY: the-key}
+  reply: {status: 401}
+
+- name: no key, no operator
+  request: {path: /admin, headers: {authorization: Bearer x}}
+  reply: {status: 503}
+
+- name: a wrong key
+  request: {path: /admin/notes, headers: {authorization: Bearer x}}
+  secrets: {ADMIN_KEY: the-key}
+  reply: {status: 401, json: {ok: false, code: wrong, error: That is not the key.}}
+
+- name: signing in from another page
+  request: {method: POST, path: /admin/sign-in, headers: {sec-fetch-site: same-site}, body: {key: the-key}}
+  secrets: {ADMIN_KEY: the-key}
+  reply: {status: 403}
+
+- name: signing in with a wrong key
+  request: {method: POST, path: /admin/sign-in, headers: {sec-fetch-site: same-origin}, body: {key: nope}}
+  secrets: {ADMIN_KEY: the-key}
+  reply: {status: 401}
+
+- name: signing in
+  request: {method: POST, path: /admin/sign-in, headers: {sec-fetch-site: same-origin}, body: {key: the-key}}
+  secrets: {ADMIN_KEY: the-key}
+  reply: {status: 303, headers: {location: /admin}}
+
+- name: a search finds a percent sign as it is
+  request: {path: "/admin/notes?search=0%25", headers: {authorization: Bearer the-key}}
+  secrets: {ADMIN_KEY: the-key}
+  reply: {status: 200, json: {ok: true, rows: [{id: 1, words: "<b>one</b> 100%", at: 0}], next: null}}
+
+- name: the second page
+  request: {path: "/admin/notes?from=58", headers: {authorization: Bearer the-key}}
+  secrets: {ADMIN_KEY: the-key}
+  reply: {status: 200, json: {ok: true, rows: [{id: 59, words: note 59, at: 0}, {id: 60, words: note 60, at: 0}], next: null}}
+
+- name: one row
+  request: {path: /admin/notes/2, headers: {authorization: Bearer the-key}}
+  secrets: {ADMIN_KEY: the-key}
+  reply:
+    status: 200
+    json: {ok: true, row: {id: 2, words: two, at: 86400000}, fields: [{title: Words, value: two}, {title: Link, value: "javascript:alert(1)"}]}
+
+- name: a file of a row
+  request: {path: /admin/notes/2/file/a.png, headers: {authorization: Bearer the-key}}
+  secrets: {ADMIN_KEY: the-key}
+  reply: {text: 2 a.png}
+
+- name: no such row
+  request: {path: /admin/notes/99, headers: {authorization: Bearer the-key}}
+  secrets: {ADMIN_KEY: the-key}
+  reply: {status: 404}
+
+- name: no such screen
+  request: {path: /admin/other, headers: {authorization: Bearer the-key}}
+  secrets: {ADMIN_KEY: the-key}
+  reply: {status: 404}
+
+- name: a button on a row
+  request: {method: POST, path: /admin/notes/do/delete, headers: {authorization: Bearer the-key}, body: {id: "2"}}
+  secrets: {ADMIN_KEY: the-key}
+  reply: {status: 200, json: {ok: true}}
+
+- name: a button without its row
+  request: {method: POST, path: /admin/notes/do/delete, headers: {authorization: Bearer the-key}, body: {}}
+  secrets: {ADMIN_KEY: the-key}
+  reply: {status: 400}
+
+- name: something new
+  request: {method: POST, path: /admin/notes/do/new, headers: {authorization: Bearer the-key}, body: {words: hello}}
+  secrets: {ADMIN_KEY: the-key}
+  reply: {status: 200, json: {ok: true, show: token of hello}}
+
+- name: something new that is refused
+  request: {method: POST, path: /admin/notes/do/new, headers: {authorization: Bearer the-key}, body: {words: ""}}
+  secrets: {ADMIN_KEY: the-key}
+  reply: {status: 422, json: {ok: false, code: failed, error: a note has words}}

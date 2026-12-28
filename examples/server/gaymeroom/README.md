@@ -1,10 +1,12 @@
 # GAYmeroom: one server for several games
 
 GAYmeroom ("game room") is a server put together from [server plugins](../../../docs/server.md#built-in-plugins):
-each is wired by a few lines in `main.ys`, and `config/games.yaml` says which games it serves. So far it has one
-part, the works that players share by a link, from the
-[creation-links plugin](../../../docs/plugins/creation-links.md): a game uploads what a player made and gets a
-link, whoever has the link opens it, and the player who uploaded it can delete it.
+each is wired by a few lines in `main.ys`, and `config/games.yaml` says which games it serves. It has two parts:
+
+- **Works shared by a link**, from the [creation-links plugin](../../../docs/plugins/creation-links.md): a game
+  uploads what a player made and gets a link, whoever has the link opens it, and the player who uploaded it can
+  delete it.
+- **The operator's page** at `/admin`, from the [admin plugin](../../../docs/plugins/admin.md).
 
 ```bash
 cargo build --release -p gay-server
@@ -30,20 +32,20 @@ that isn't there, and a part that the game's entry doesn't name.
 
 | Name | Meaning |
 |---|---|
-| `ADMIN_KEY` | a secret: the operator's key, long and random. Without it nobody can hide a work |
+| `ADMIN_KEY` | a secret: the operator's key for `/admin`, long and random. Without it nobody can hide a work |
 | `UPLOADS` | `off`: no new works for now. The links there are go on |
 
 ## What the operator does
 
-```bash
-# What was reported, newest first
-curl -H "authorization: Bearer $ADMIN_KEY" $SERVER/admin/creations/reports
-# Take a work down, by the code in its link. The same content can't come back under another title
-curl -X POST -H "authorization: Bearer $ADMIN_KEY" $SERVER/admin/creations/K7QX2M9ARTB4/hide
-```
+Open `/admin` and sign in with `ADMIN_KEY`. **Reported works** has what visitors reported, newest first, and
+**Works** has all of them, with a search. Hiding a work stops every link with the same content, and it can't come
+back under another title ([Taking a work down](../../../docs/plugins/creation-links.md#taking-a-work-down)). The
+**Log** says what was done. The same works from a script:
 
-`show`, `keep` and `delete` in place of `hide` take that back, put the reports aside, and delete one link
-([Taking a work down](../../../docs/plugins/creation-links.md#taking-a-work-down)).
+```bash
+curl -H "authorization: Bearer $ADMIN_KEY" $SERVER/admin/creation-reports
+curl -H "authorization: Bearer $ADMIN_KEY" -d id=K7QX2M9ARTB4 $SERVER/admin/creations/do/hide
+```
 
 ## On Cloudflare Workers
 
