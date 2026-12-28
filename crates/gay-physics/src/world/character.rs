@@ -41,7 +41,7 @@ impl World {
             Some(v) => num(v).unwrap_or(0.0),
             None => 0.2 * height,
         };
-        let cast = |from: Vector, dir: Vector, dist: Real, ignore: &[ColliderHandle]| {
+        let cast = |from: Vector, dir: Vector, dist: Real, gap: Real, ignore: &[ColliderHandle]| {
             let at = Pose::from_parts(from, start.rotation);
             let bottom = {
                 let a = shape.compute_aabb(&at);
@@ -57,7 +57,7 @@ impl World {
             };
             let filter = QueryFilter::default().exclude_rigid_body(h).exclude_sensors().predicate(&skip);
             let opts = ShapeCastOptions {
-                target_distance: skin,
+                target_distance: gap,
                 stop_at_penetration: false,
                 max_time_of_impact: dist,
                 compute_impact_geometry_on_penetration: true,
@@ -69,7 +69,7 @@ impl World {
         let first_hit_past = |from: Vector, dir: Vector, dist: Real, past: &[ColliderHandle]| {
             let mut ignore = past.to_vec();
             for _ in 0..4 {
-                let (ch, hit) = cast(from, dir, dist, &ignore)?;
+                let (ch, hit) = cast(from, dir, dist, skin, &ignore)?;
                 let mut normal = hit.normal1;
                 if normal.dot(dir) > 0.0 {
                     normal = -normal;
@@ -137,12 +137,25 @@ impl World {
         }
         let ground = floor(pos);
         grounded = grounded || ground.is_some();
-        let touching = |dir: Vector| first_hit(pos, dir, 2.0 * skin).is_some();
-        // A wall is steeper than a floor: a walkable slope beside the character is not one.
-        let wall = |dir: Vector| first_hit(pos, dir, 2.0 * skin).is_some_and(|(_, _, n)| n.dot(up) < floor_cos);
+        // What is beside the character or over it. The way a surface faces says which: a ceiling is as flat as a
+        // floor, and a wall is steeper than both. The cast looks past the others, so a crate that leans on the
+        // character hides no ceiling, and it keeps no gap, so it doesn't run into what the character slides along.
+        let touches = |dir: Vector, faces: &dyn Fn(Real) -> bool| {
+            let mut past = Vec::new();
+            for _ in 0..4 {
+                let Some((ch, hit)) = cast(pos, dir, 3.0 * skin, 0.0, &past) else { return false };
+                let normal = if hit.normal1.dot(dir) > 0.0 { -hit.normal1 } else { hit.normal1 };
+                if faces(normal.dot(up)) {
+                    return true;
+                }
+                past.push(ch);
+            }
+            false
+        };
+        let wall = |dir: Vector| touches(dir, &|n| n.abs() < floor_cos);
         let t = Touching {
             down: grounded,
-            up: touching(up),
+            up: touches(up, &|n| n <= -floor_cos),
             left: wall(-Vector::X),
             right: wall(Vector::X),
             ground,
