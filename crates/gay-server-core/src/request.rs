@@ -2,6 +2,7 @@
 
 use crate::config::AppConfig;
 use crate::load::{body_is_text, load, BodyKind, RequestInput, ServerCookies, ServerRequest};
+use crate::router::UploadRule;
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
 
@@ -20,8 +21,8 @@ pub struct Incoming<'a> {
     pub env: &'a Map<String, Value>,
     /// The handles of the app's secrets ([`crate::secrets::Secrets::handles`]).
     pub secrets: &'a Map<String, Value>,
-    /// The route is marked `upload: true` ([`crate::router::is_upload`]).
-    pub upload: bool,
+    /// What the route says about uploads ([`crate::router::upload_rule`]).
+    pub upload: UploadRule,
     /// The body limits (`limits.body-kb`, `limits.upload-mb`).
     pub config: &'a AppConfig,
 }
@@ -48,15 +49,22 @@ pub struct Built {
 
 /// The largest body a request may have, in bytes: `limits.upload-mb` for
 /// an upload (a body that isn't text, multipart, or any body on an
-/// `upload: true` route), `limits.body-kb` for the rest.
-pub fn body_limit(config: &AppConfig, content_type: Option<&str>, upload: bool) -> usize {
-    if upload || !body_is_text(content_type) { config.upload_mb << 20 } else { config.body_kb << 10 }
+/// `upload: true` route), or less where the route's `upload-mb` says so;
+/// `limits.body-kb` for the rest.
+pub fn body_limit(config: &AppConfig, content_type: Option<&str>, upload: UploadRule) -> usize {
+    if upload.any_body || !body_is_text(content_type) { upload_mb(config, upload) << 20 } else { config.body_kb << 10 }
+}
+
+fn upload_mb(config: &AppConfig, upload: UploadRule) -> usize {
+    upload.max_mb.map_or(config.upload_mb, |n| n.min(config.upload_mb))
 }
 
 /// The 413 a body past [`body_limit`] gets.
-pub fn too_big(config: &AppConfig, content_type: Option<&str>, upload: bool) -> String {
-    if upload || !body_is_text(content_type) {
-        format!("the upload is more than {} MB (app.yaml limits.upload-mb)", config.upload_mb)
+pub fn too_big(config: &AppConfig, content_type: Option<&str>, upload: UploadRule) -> String {
+    if upload.any_body || !body_is_text(content_type) {
+        let mb = upload_mb(config, upload);
+        let whose = if mb < config.upload_mb { "the route's upload-mb" } else { "app.yaml limits.upload-mb" };
+        format!("the upload is more than {mb} MB ({whose})")
     } else {
         format!("the body is more than {} KB (app.yaml limits.body-kb)", config.body_kb)
     }
@@ -71,7 +79,7 @@ pub fn build(i: &Incoming) -> Result<Built, (u16, String)> {
     if i.body.len() > body_limit(i.config, content_type, i.upload) {
         return Err((413, too_big(i.config, content_type, i.upload)));
     }
-    let ServerRequest { req: v, kind } = load::<ServerRequest>(RequestInput { target: i.target, content_type, body: i.body, upload: i.upload })
+    let ServerRequest { req: v, kind } = load::<ServerRequest>(RequestInput { target: i.target, content_type, body: i.body, upload: i.upload.any_body })
         .map_err(|e| (400, e.0))?;
     let Value::Object(mut m) = v else { unreachable!("a ServerRequest is a map") };
     let mut uploads = Vec::new();

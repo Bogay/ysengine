@@ -64,7 +64,7 @@ use gay_server_core::config::AppConfig;
 use gay_server_core::isolate::{config_from_text, scheduled_event, App, Isolate, Reply, Step};
 use gay_server_core::load::{load, Json as JsonIn};
 use gay_server_core::request::{build, Incoming};
-use gay_server_core::router::is_upload;
+use gay_server_core::router::upload_rule;
 use gay_server_core::load::{PasswordAlg, PasswordHash};
 use gay_server_core::password::{self, Own};
 use gay_server_core::secrets::Secrets;
@@ -377,7 +377,7 @@ pub extern "C" fn gs_begin(meta: *mut u8, meta_len: usize, body: *mut u8, body_l
             now,
             env: &env,
             secrets: &handles,
-            upload: is_upload(st.iso.routes(), text(m.get("method")), text(m.get("target")).split('?').next().unwrap_or("/")),
+            upload: upload_rule(st.iso.routes(), text(m.get("method")), text(m.get("target")).split('?').next().unwrap_or("/")),
             config: &st.config,
         };
         // worker.js read up to the larger of the two limits; which one holds

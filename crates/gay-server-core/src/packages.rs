@@ -209,6 +209,28 @@ mod tests {
         assert_eq!(f.iter().map(|f| f.0).collect::<Vec<_>>(), ["05-template.ys", "10-html.ys"]);
     }
 
+    /// The plugins share one namespace, so a name that two of them define
+    /// would be the one that loads last in both.
+    #[test]
+    fn no_name_is_in_two_packages() {
+        let mut seen = std::collections::HashMap::new();
+        for p in PACKAGES {
+            for (_, text) in p.files {
+                for line in text.lines() {
+                    let name = match line.strip_prefix("defn- ").or(line.strip_prefix("defn ")) {
+                        Some(rest) => rest.split(['(', ':']).next(),
+                        None if line.starts_with(|c: char| c.is_ascii_alphabetic()) => line.split_once(" =:").map(|(n, _)| n),
+                        None => None,
+                    };
+                    let Some(name) = name else { continue };
+                    let other = seen.insert(name, p.name).unwrap_or(p.name);
+                    assert_eq!(other, p.name, "{name} is in two plugins");
+                }
+            }
+        }
+        assert!(seen.len() > 200, "{}", seen.len());
+    }
+
     /// The table agrees with each package's plugin.yaml `requires`.
     #[test]
     fn requires_match_plugin_yaml() {
