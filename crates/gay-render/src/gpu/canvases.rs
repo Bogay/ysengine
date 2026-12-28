@@ -2,37 +2,20 @@
 //! their own last picture (`feedback: true`).
 
 use super::*;
+use super::targets::{target_tex, target_texture};
 
 impl Gpu {
     /// An empty image for a canvas of `size` pixels over `background`.
     fn canvas_tex(&self, size: (u32, u32), background: [f32; 4]) -> Tex {
-        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("canvas"),
-            // COPY_SRC: an fs write of the canvas reads it back (canvas_copy).
-            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: self.draw_format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&Default::default());
+        // COPY_SRC: an fs write of the canvas reads it back (canvas_copy).
+        let (texture, view) = target_texture(&self.device, "canvas", size, self.draw_format, wgpu::TextureUsages::COPY_SRC);
         // Drawn smoothly it is sampled bilinearly (no mip levels:
         // they would have to be made again at every change).
         let smooth = (self.bind_texture_with(&view, &self.linear_sampler), view.clone());
-        Tex {
-            bind: self.bind_texture(&view),
-            w: size.0 as f32,
-            h: size.1 as f32,
-            texture: Some(texture),
-            name: None,
-            smooth: Some(Some(smooth)),
-            view: Some(view),
-            wrap: Default::default(),
-            // An opaque background stays opaque under what is drawn over it.
-            alpha: if background[3] >= 1.0 { Alpha::Opaque } else { Alpha::Soft },
-        }
+        // An opaque background stays opaque under what is drawn over it.
+        let alpha = if background[3] >= 1.0 { Alpha::Opaque } else { Alpha::Soft };
+        let bind = self.bind_texture(&view);
+        target_tex(texture, view, bind, Some(smooth), alpha)
     }
 
     /// Count the canvases drawn inside canvas `name` as used this frame, when
