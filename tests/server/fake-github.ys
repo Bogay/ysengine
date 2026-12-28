@@ -1,0 +1,38 @@
+!ys-0
+# What the browser tests that sign in with GitHub share: the fake GitHub
+# (plugins/auth/fake-github) on gay-server, and an app that uses it on both
+# targets. --fetch-also (GAY_FETCH_ALSO on the Worker) lets the app reach it.
+
+requires =:: [../../web/browser.ys]
+
+FAKE-ENV =:: {FAKE_CLIENT_ID: cid, FAKE_CLIENT_SECRET: sec}
+SECRETS =:: {GITHUB_CLIENT_ID: cid, GITHUB_CLIENT_SECRET: sec}
+
+# Start the fake: its address.
+defn start-fake-github():
+  asks:
+    server =: find-gay-server()
+    port =: free-port()
+    dir =: scratch()
+    base =: "http://127.0.0.1:$port"
+    argv =: vector(server 'run' 'plugins/auth/fake-github' '--port' port '--db' "$dir/fake.sqlite" '--quiet')
+    s =: start('fake GitHub' argv base '' dir {'env' FAKE-ENV})
+    =>: s.base
+
+# on-both's options for an app that signs in with the fake; args are more
+# arguments for gay-server, env more settings.
+defn github-app(fake args env):
+  host =: clojure::string/replace(fake 'http://' '')
+  settings =: merge(SECRETS {'GITHUB_BASE' fake 'GITHUB_API' fake} env)
+  more =: hash-map('args' vec(concat(['--fetch-also' host] args)) 'worker-args' vector('--var' "GAY_FETCH_ALSO:$host"))
+  =>: assoc(more 'env' fn([base] assoc(settings 'PUBLIC_URL' base)))
+
+# The address of the fake's link that approves a sign-in as `login`, for a
+# sign-in this browser starts but doesn't finish; with a state that isn't its own.
+defn tampered-callback(b base login):
+  asks:
+    wd-go: b "$base/auth/github"
+    approve =: wd-js(b 'return document.querySelector(arguments[0]).href' ["#as-$login"])
+    r =: ask(fetch(approve))
+    back =: get(r.headers 'location')
+    =>: clojure::string/replace(back /state=[^&]*/ str('state=' times-text('f' 32)))

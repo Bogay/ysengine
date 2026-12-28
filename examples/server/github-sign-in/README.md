@@ -14,7 +14,7 @@ and "Forget me" forgets yours, with every session of it, at once.
 ```bash
 cargo build --release -p gay-server
 target/release/gay-server test examples/server/github-sign-in --db
-NODE_PATH=$(npm root -g) node tests/server/github-sign-in.e2e.mjs   # a browser, the fake GitHub, both targets
+gay script tests/server/github-sign-in.e2e.ys  # a browser, the fake GitHub, both targets
 ```
 
 ## With the fake GitHub

@@ -11,7 +11,7 @@ posts the upload form when it loads, and every form works without it.
 ```bash
 cargo build --release -p gay-server
 target/release/gay-server test examples/server/level-hub --db   # test/level-hub.yaml
-NODE_PATH=$(npm root -g) node tests/server/level-hub.e2e.mjs  # a browser, the fake GitHub, both targets
+gay script tests/server/level-hub.e2e.ys  # a browser, the fake GitHub, both targets
 ```
 
 ## Running it with the fake GitHub
