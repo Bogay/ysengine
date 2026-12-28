@@ -36,6 +36,7 @@ const YS_E2E: &[&str] = &[
     "tests/server/shelf-authors.e2e.ys",
     "tests/server/players.e2e.ys",
     "tests/server/cloud-save.e2e.ys",
+    "tests/server/reports.e2e.ys",
     "tests/server/github-sign-in.e2e.ys",
     "tests/server/level-hub.e2e.ys",
 ];

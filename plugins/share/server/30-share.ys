@@ -29,6 +29,8 @@
 #               the end of one 4 times as often
 #   'per-ip-day' reports from an address in a day (30)
 #   'per-day'   reports from everyone in a day (200)
+#   'kept-mb'   of the files of all reports together (nil: no limit); a report
+#               that would go over it gets a 507
 #   'off'       true: every report gets a 503
 
 share-relay-defaults =::
@@ -42,6 +44,7 @@ share-relay-defaults =::
   per-ip: [5, 600]
   per-ip-day: 30
   per-day: 200
+  kept-mb: null
   off: false
 
 # What a file may be, by the end of its name: its type, and the bytes from..to
@@ -127,9 +130,14 @@ defn share-begin-counted(req o):
     open =: ask(random-hex(16))
     hidden =: ask(random-hex(16))
     files =: mapv(partial(share-file-row o open hidden) get(b 'files'))
-    report =: assoc(share-report(b) 'files' files)
-    r =: ask(sql('INSERT INTO share_reports (id, created, open_key, hidden_key, data) VALUES (?, ?, ?, ?, ?)' id req.now open hidden json/dump(report)))
+    # In an app with players' accounts (the auth plugin), whose report it is.
+    account =: when(get(get(req 'account') 'player') get(get(req 'account') 'name'))
+    report =: assoc(share-report(b) 'files' files 'account' account)
+    size =: reduce(+ 0 map(\(_.size) files))
+    most =: when(o.kept-mb (o.kept-mb * 1048576))
+    r =: ask(sql('INSERT INTO share_reports (id, created, open_key, hidden_key, data, size) SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE ?7 IS NULL OR (SELECT coalesce(sum(size), 0) FROM share_reports) + ?6 <= ?7' id req.now open hidden json/dump(report) size most))
     when-not r.ok: share-fail(503 'the relay cannot keep the report')
+    when (r.changes == 0): share-fail(507 'the relay is full')
     store =: o.store || share-app-store
     to =: map-asks(files \(store(req _)))
     when-not every?(\(get(_ 'ok')) to): share-fail(503 'the relay has no place for the files')

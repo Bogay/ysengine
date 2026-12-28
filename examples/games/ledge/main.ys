@@ -28,12 +28,12 @@ defn config()::
   engine: "0.6"
   requires: [anim-graph, share]
   run: {take: true}
-  http: {servers: {ledge-clips: null, ledge-reports: null}}   # webhooks: gay run ... --server ledge-clips=URL
+  http: {servers: {reports: null}}   # examples/server/gaymeroom: gay run ... --server reports=http://127.0.0.1:7882
 
 defn init(env):
   s0 =: hash-map("scenes" env.scenes "prefabs" env.prefabs "animations" env.animations "vy" 0 "ground" true "dust" [] "steps" 0)
   s =: engine-split(scene-spawn(s0 scene-file(s0 "main"))).0
-  =>: share-start(s env {"name" "Ledge" "clips" "ledge-clips" "reports" "ledge-reports"})
+  =>: share-start(s env {"name" "Ledge" "relay" "reports"})
 
 # The ledges as [left top width height].
 defn rects(s):
