@@ -345,6 +345,11 @@ fn quoted(s: &str) -> String {
     out
 }
 
+/// Whether YAML lets `c` stand in a text as it is: no controls but tabs and line breaks.
+fn may_stand(c: char) -> bool {
+    matches!(c, '\t' | '\n' | '\r' | '\u{85}') || !(c.is_control() || matches!(c, '\u{FFFE}' | '\u{FFFF}'))
+}
+
 /// A value of creation.yaml. `plain` text had no quotes.
 enum Node {
     Text { text: String, plain: bool },
@@ -359,6 +364,10 @@ fn read_about(bytes: &[u8]) -> Result<About, Refused> {
         return too_big(ABOUT, MAX_ABOUT_FILE);
     }
     let Ok(text) = std::str::from_utf8(bytes) else { return wrong(format!("{ABOUT} is not UTF-8 text")) };
+    // Other YAML readers refuse the whole text, also when it is only a comment.
+    if let Some(c) = text.chars().find(|c| !may_stand(*c)) {
+        return wrong(format!("{ABOUT} has the character {c:?}, which YAML takes only as an escape in quotes"));
+    }
     let events = Parser::new(text).events().or_else(|e| wrong(format!("{ABOUT}: {}", e.message)))?;
     if events.iter().filter(|e| e.typ == EventType::DocumentStart).count() != 1 {
         return wrong(format!("{ABOUT} should be one YAML document"));
