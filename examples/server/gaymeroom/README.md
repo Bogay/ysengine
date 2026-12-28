@@ -1,11 +1,14 @@
 # GAYmeroom: one server for several games
 
 GAYmeroom ("game room") is a server put together from [server plugins](../../../docs/server.md#built-in-plugins):
-each is wired by a few lines in `main.ys`, and `config/games.yaml` says which games it serves. It has two parts:
+each is wired by a few lines in `main.ys`, and `config/games.yaml` says which games it serves. It has three parts:
 
 - **Works shared by a link**, from the [creation-links plugin](../../../docs/plugins/creation-links.md): a game
   uploads what a player made and gets a link, whoever has the link opens it, and the player who uploaded it can
   delete it.
+- **Whole games and worlds** from the authors the operator adds, from the
+  [shelf plugin](../../../docs/plugins/shelf.md): a launcher such as Gatehouse lists them with this server's address
+  and `/games`, so `http://127.0.0.1:7882/games`.
 - **The operator's page** at `/admin`, from the [admin plugin](../../../docs/plugins/admin.md).
 
 ```bash
@@ -15,6 +18,7 @@ gay run rulewright --server creation-links=http://127.0.0.1:7882
 target/release/gay-server routes examples/server/gaymeroom      # every address, and what it goes through
 target/release/gay-server test examples/server/gaymeroom --db   # what it refuses
 target/release/gay script tests/server/creation-links.e2e.ys    # whole uploads, on both targets
+target/release/gay script tests/server/shelf-authors.e2e.ys     # authors and their games
 ```
 
 ## Adding a game
@@ -34,6 +38,7 @@ that isn't there, and a part that the game's entry doesn't name.
 |---|---|
 | `ADMIN_KEY` | a secret: the operator's key for `/admin`, long and random. Without it nobody can hide a work |
 | `PUBLIC_URL` | the `https://` address the server is at. With it the cookie of `/admin` goes over https alone; the Website workflow sets it |
+| `SHELF_TITLE` | what a launcher shows above the games |
 | `UPLOADS` | `off`: no new works for now. The links there are go on |
 
 ## What the operator does
@@ -41,7 +46,11 @@ that isn't there, and a part that the game's entry doesn't name.
 Open `/admin` and sign in with `ADMIN_KEY`. **Reported works** has what visitors reported, newest first, and
 **Works** has all of them, with a search. Hiding a work stops every link with the same content, and it can't come
 back under another title ([Taking a work down](../../../docs/plugins/creation-links.md#taking-a-work-down)). The
-**Log** says what was done. The same works from a script:
+**Log** says what was done. **Games** and **Authors** are for whole games: add an author by a name, and send them the token that the page
+shows once ([Authors](../../../docs/plugins/shelf.md#authors)). An author has 200 MB, and all of them together 1 GB
+(`shelf-options` in `main.ys`).
+
+The same works from a script:
 
 ```bash
 curl -H "authorization: Bearer $ADMIN_KEY" $SERVER/admin/creation-reports

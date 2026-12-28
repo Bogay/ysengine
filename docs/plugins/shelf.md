@@ -56,6 +56,54 @@ itself when it downloads the package). A cartridge's title, author and
 description come from `cart.yaml` (the title is the scene's name without
 one). 50 uploads a day per account.
 
+## Options
+
+A middleware around `shelf-with` gives the shelf options, by a function of the request. Without one it has the
+defaults.
+
+```yaml
+routes =: vec(concat(routes-at('/games' SHELF-ROUTES) my-routes))
+middleware =:: [cors, games]
+
+defn games(next): shelf-with(next shelf-options)
+defn shelf-options(req):: {at: /games, authors: true, account-mb: 200, total-mb: 1000}
+```
+
+| Option | Default | Meaning |
+|---|---|---|
+| `'at'` | `''` | Where [`routes-at`](../server.md#routes) put the routes, so the `url` in an answer to an upload is right. A launcher then has the shelf at `https://host/games`. |
+| `'authors'` | false | True lets only the accounts that the operator made authors upload. Everyone still reads and downloads. |
+| `'account-mb'` | nil | The size of all uploads of an account together. Past it an upload is a 507. |
+| `'total-mb'` | nil | The size of all files on the shelf together; the same bytes uploaded twice count once. |
+
+## Authors
+
+A server that also has players' accounts wants its games from people the operator knows. With `'authors'` on,
+`SHELF-SCREENS` gives the operator's page ([admin](admin.md)) two screens:
+
+- **Games** has every upload with its author, size and signature, and takes one down.
+- **Authors** adds an author by a name. That makes an account of its own with one API token, which the page shows
+  once: send it to them. It replaces a lost token, stops an author's uploads and allows them again, and deletes an
+  author with all their games.
+
+An author uploads with the token, from the editor's cartridge tool or a command line:
+
+```bash
+gay bundle my-game --out my-game.gay --sign
+curl -H "authorization: Bearer $TOKEN" --data-binary @my-game.gay -H "content-type: application/octet-stream" https://host/games/api/carts
+curl -X PUT -H "authorization: Bearer $TOKEN" -H "content-type: application/json" --data-binary @my-game.release.json https://host/games/api/releases
+```
+
+A stopped author's games stay, and the author can still take them down. Whoever finds a token can take down that
+author's games and put up others under that name, but can't make an update of a signed game that players accept,
+because that takes the key of the author's domain.
+
+## Deleting an account
+
+`shelf-forget(account)` deletes what an account has on the shelf, and its files when no other account has the
+same ones. Call it before you delete the account: the rows go with the account by themselves, the files don't.
+It asks, and gives nil, or `{"error" text}` when it is to be called again.
+
 ## Private shelves
 
 A private shelf is its address, `<server>/s/<code>` (a code of 16 hex
@@ -71,3 +119,15 @@ kind, name, title, author, description, scene (`''` for a game), size,
 hash, private code, the blob it is kept in (`carts/<sha256>.gay`), and for
 a game its category, id, version, engine, requires and signer.
 `shelf_releases`: the newest release statement per account and game id, with its `seq`.
+`shelf_authors`: the accounts that may upload where `'authors'` is on, and when one was stopped.
+
+## Limits
+
+- A file is read whole before the server looks at the token, so `limits.upload-mb` is what anybody can send.
+- The shelf has no page for people to browse; its list is for launchers.
+- The shelf doesn't check signatures. Launchers do.
+
+## Tests
+
+`gay-server test plugins/shelf/test-app --db` tries the options, and `tests/server/cart-shelf.e2e.ys` and
+`tests/server/shelf-authors.e2e.ys` upload, list and delete on gay-server and as a Worker.
