@@ -126,6 +126,20 @@ defn slow(event): ask(sleep(20000) \\(job-done(1)))
     assert_eq!(j["error"], "no end in 150 ms (app.yaml jobs.slow.deadline-ms)");
 }
 
+/// A sleep is cut at the deadline, and its end must not get in before the
+/// deadline's own: the run would go on as if it had slept.
+#[test]
+fn a_run_past_its_deadline_never_goes_on() {
+    let main = "defn slow(event): ask(sleep(20000) \\(ask(note('went on') \\(job-done(1)))))\n";
+    let dir = app("late", main, "limits: {jobs-at-once: 8}\njobs: {slow: {tries: 1, deadline-ms: 20}}\n");
+    let s = serve(&dir);
+    let ids: Vec<String> = (0..200).map(|i| add(&s, &format!("slow/{i}"))).collect();
+    for id in ids {
+        until(&s, &id, "failed");
+    }
+    assert_eq!(get(&s, "/seen"), json!([]));
+}
+
 #[test]
 fn a_done_function_gets_every_end() {
     let main = "defn work(event):
