@@ -159,6 +159,13 @@ defn- cloud-save-write(req text size base form):
 defn- cloud-save-refused(row code error):
   cloud-save-answer: 409 merge(cloud-save-row(row true) hash-map('ok' false 'code' code 'error' error))
 
+# Delete the saves that nobody wrote since a time (ms), for a server that keeps
+# them only so long. It asks, and gives nil or {'error' text}.
+defn cloud-save-clean(before):
+  less =: vector('UPDATE cloud_saves_total SET bytes = bytes - (SELECT coalesce(sum(size), 0) FROM cloud_saves WHERE at < ?)' before)
+  ask sql-batch(vector(less vector('DELETE FROM cloud_saves WHERE at < ?' before))):
+    \(when-not(get(_ 'ok') hash-map('error' 'the saves could not be deleted')))
+
 # Delete an account's saves, before the account itself: the rows would go with
 # it, and this also takes them off the total. It asks, and gives nil or
 # {'error' text}.

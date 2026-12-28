@@ -194,6 +194,7 @@ What `save-options` may give:
 | Name | What it does |
 |---|---|
 | `cloud-save-forget(account)` | Deletes an account's saves, for the accounts' `'forget'`. |
+| `cloud-save-clean(before)` | Deletes the saves that nobody wrote since a time in ms, for a server that keeps them only so long. |
 | `CLOUD-SAVE-HOLDERS` | The query for the accounts that have saves, which stay when they have no device left. |
 | `CLOUD-SAVE-SCREENS` | The operator's screen for the [admin](admin.md) plugin: every save, with a search by player or game, and its data. Each look at one goes in the log. |
 
