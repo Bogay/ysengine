@@ -21,6 +21,54 @@ defn serve-web():
     s =: start('web/serve.py' argv base '' dir {})
     =>: s.base
 
+# A site of files for pages of another origin: {"base" (its address) "dir" (the
+# folder to put them in)}.
+FILES-APP =:: |
+  static: files
+  static-headers: {access-control-allow-origin: "*"}
+NO-ROUTES =:: |
+  !ys-0
+  routes =:: []
+
+defn serve-files():
+  asks:
+    server =: find-gay-server()
+    port =: free-port()
+    app =: scratch()
+    files =: "$app/files"
+    ask: make-dir(files)
+    ask: write-file("$app/app.yaml" FILES-APP)
+    ask: write-file("$app/main.ys" NO-ROUTES)
+    argv =: vector(server 'dev' app '--port' port '--quiet')
+    s =: start('files for other origins' argv "http://127.0.0.1:$port" '/' app {})
+    =>: hash-map('base' s.base 'dir' files)
+
+# Write one of the site's files, and wait until the site answers with it.
+defn put-file(site name text):
+  asks:
+    ask: write-file("$(site.dir)/$name" text)
+    served: site name text 100
+
+defn served(site name text tries):
+  asks:
+    ask: fetch("$(site.base)/$name" {'as' 'file' 'to' "$(site.dir)/../served"})
+    now =: ask(read-file("$(site.dir)/../served"))
+    when now != text:
+      when tries < 1:
+        exit: 1 "FAIL the site still has the old $name"
+      ask: sleep(50)
+      served: site name text (tries - 1)
+
+# examples/server/relay with a database of its own: its ws:// address.
+defn start-relay():
+  asks:
+    server =: find-gay-server()
+    port =: free-port()
+    dir =: scratch()
+    argv =: vector(server 'run' 'examples/server/relay' '--port' port '--host' '127.0.0.1' '--db' "$dir/relay.sqlite" '--quiet')
+    s =: start('relay' argv "http://127.0.0.1:$port" '/' dir {})
+    =>: clojure::string/replace(s.base /^http/ 'ws')
+
 # Chrome without a window, on a driver port of its own; opts are wd-start's.
 # A container's root can't have Chrome's sandbox, and the pages are the repo's own. Without a
 # GPU, a newer Chrome (159) draws WebGL only when it is told that software may.
@@ -98,6 +146,32 @@ defn says(text pattern): boolean(re-find(pattern str(text)))
 defn text-of(b selector): wd-js(b 'return document.querySelector(arguments[0])?.innerText' [selector])
 # How many elements a selector finds.
 defn count-of(b selector): wd-js(b 'return document.querySelectorAll(arguments[0]).length' [selector])
+
+# The game's state once the condition (JavaScript on `s`) holds, or as it is after `secs`.
+UNTIL =:: |
+  const [cond, secs] = arguments;
+  const holds = new Function('s', `return ${cond}`);
+  const end = Date.now() + secs * 1000;
+  let s = await window.game.getState();
+  while (!holds(s) && Date.now() < end) {
+    await new Promise((r) => setTimeout(r, 100));
+    s = await window.game.getState();
+  }
+  return s;
+
+defn state-when(b cond secs): page-js(b UNTIL [cond secs])
+
+# ---- windows and tabs: every ask goes to the one chosen last
+
+defn this-window(b): wd-ask(b 'get' '/window')
+defn go-to(b w): ask-it(b 'post' '/window' {'handle' w})
+
+# Open an empty tab and go to it: its window.
+defn new-tab(b):
+  asks:
+    w =: wd-ask(b 'post' '/window/new' {'type' 'tab'})
+    go-to: b w.handle
+    =>: w.handle
 
 # ---- a page's elements, by selector; a selector that finds nothing stops the script
 

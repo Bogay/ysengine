@@ -14,21 +14,7 @@
 
 requires =:: [./browser.ys]
 
-# The game's state once the condition (JavaScript on `s`) holds, or as it is after `secs`.
-UNTIL =:: |
-  const [cond, secs] = arguments;
-  const holds = new Function('s', `return ${cond}`);
-  const end = Date.now() + secs * 1000;
-  let s = await window.game.getState();
-  while (!holds(s) && Date.now() < end) {
-    await new Promise((r) => setTimeout(r, 100));
-    s = await window.game.getState();
-  }
-  return s;
-
 BOARDS =:: '{"mash": {"max": 1000}}'
-
-defn state-when(b cond secs): page-js(b UNTIL [cond secs])
 
 defn main():
   asks:

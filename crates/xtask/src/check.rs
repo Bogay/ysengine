@@ -324,6 +324,12 @@ fn browser_e2e_ys(s: &mut Steps) {
     s.run("web-http", script("web/http.e2e.ys"));
     // The secret effect: sealed in page storage, the key in IndexedDB.
     s.run("web-secrets", script("web/secrets.e2e.ys"));
+    // A cartridge loaded with http "as" "pack" in cartshell, from a shelf on another origin.
+    s.run("web-cart", script("web/cart.e2e.ys"));
+    // Hosted games: files in memory, the time limit and game-relative folders.
+    s.run("web-host", script("web/host.e2e.ys"));
+    // Two browsers meet in a relay's lobby and play (the hand-over from the lobby).
+    s.run("web-lobby", script("web/lobby.e2e.ys"));
 }
 
 /// The browser e2e tests in JavaScript (web/*.e2e.mjs) in Playwright's Chromium.
@@ -349,16 +355,12 @@ fn browser_e2e(s: &mut Steps) {
     s.run("web-core", node(&["web/core.e2e.mjs"]));
     // An agent plays games on a page (`gay mcp --listen`, docs/mcp.md).
     s.run("web-mcp", node(&["web/mcp.e2e.mjs"]));
-    // A cartridge loaded with http "as" "pack" in cartshell (a shelf on port 8765).
-    s.run("web-cart", node(&["web/cart.e2e.mjs"]));
     // The wgpu renderer on WebGPU against WebGL2, every game, pixels read back.
     s.run("web-render", node(&["web/render.e2e.mjs"]));
     // The studio (web/edit.html): the Games dialog, copies and zips.
     s.run("web-edit", node(&["web/edit.e2e.mjs"]));
     // The sketch (web/sketch.html): Live, Run and a shared link.
     s.run("web-sketch", node(&["web/sketch.e2e.mjs"]));
-    // Hosted games: files in memory, the time limit and game-relative folders.
-    s.run("web-host", node(&["web/host.e2e.mjs"]));
     // Game packages downloaded in the page and hosted from memory (a server on port 8766).
     s.run("web-game-pack", node(&["web/game-pack.e2e.mjs"]));
     // A kept game package updated by Range requests, and the whole download where the server ignores Range.
@@ -367,8 +369,6 @@ fn browser_e2e(s: &mut Steps) {
     s.run("web-frame", node(&["web/frame.e2e.mjs"]));
     // Games in windows (launch): the frame under the page's strip, input.games, hostile port messages (a server on port 8767).
     s.run("web-launch", node(&["web/launch.e2e.mjs"]));
-    // Two pages meet in a relay's lobby and play (the hand-over from the lobby).
-    s.run("web-lobby", node(&["web/lobby.e2e.mjs"]));
     // Open seats (#485): a desktop player alone, browsers dropping in and out; spectators.
     if !has("Xvfb") || !has("xdotool") || !has("import") {
         s.skip("web-open-seats", "no Xvfb, xdotool or ImageMagick import");

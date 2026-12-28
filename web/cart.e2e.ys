@@ -1,0 +1,63 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# A cartridge loaded in the browser (http "as" "pack", #844): a shelf on
+# another origin than the page, so CORS is real, holds
+# examples/server/cart-shelf/test/note.gay, and examples/games/cartshell plays it. This
+# checks that:
+#   - the shelf comes, and Enter loads the cartridge (checked by the engine's
+#     wasm, as on the desktop) and spawns its scene;
+#   - its picture is served from the page's memory as pack://note/paper.png;
+#   - a cartridge pinned to another hash is refused.
+# OUT=<dir> also saves a picture of the cartridge playing.
+#
+#   gay script web/cart.e2e.ys
+
+requires =:: [./browser.ys]
+
+NOTE =: 'examples/server/cart-shelf/test/note.gay'
+SHELF =:: {format: gay-shelf/1, games: [{kind: assets, name: note, title: A note, author: ann, url: note.gay}]}
+PINNED =:: {format: gay-shelf/1, games: [{kind: assets, name: note, url: note.gay, hash: sha256-AAAA}]}
+
+MOUNTED =:: |
+  const m = window.game.runtimePacks.get('note');
+  return m && [m.hash.startsWith('sha256-'), [...m.urls.keys()], window.game.assetUrl('pack://note/paper.png').protocol];
+
+defn main():
+  asks:
+    site =: serve-files()
+    ask: copy-file(NOTE "$(site.dir)/note.gay")
+    put-file: site 'shelf.json' json/dump(SHELF)
+    base =: serve-web()
+    b =: open-browser()
+    open-game: b str(base "play.html?server.carts=$(site.base)#cartshell")
+    s =: state-when(b 's.carts?.length === 1' 15)
+    check 'the shelf': mapv(\(get(_ 'name')) s.carts) ['note']
+
+    click-on: b 'canvas'
+    wd-press: b 'enter' 40
+    s =: state-when(b "s.mode === 'play' || s.status?.startsWith?.('could not')" 15)
+    check 'playing': vector(s.mode s.status) ['play' nil]
+    check 'its info': s.cart.pack 'note'
+    mounted =: wd-js(b MOUNTED)
+    check 'its hash, its files and a picture from memory': mounted [true ['paper.png'] 'blob:']
+    # The renderer asked for the picture and got it from the page's memory.
+    ask: sleep(800)
+    logs =: page-logs(b)
+    check 'no draw problems': filterv(\(says(_ /draw:|missing/)) logs) []
+    out =: get(ENV 'OUT')
+    when out:
+      wd-shot: b "$out/cart-browser.png"
+
+    # Pinned to another hash: refused, and the shell says why.
+    wd-press: b 'escape' 40
+    s =: state-when(b "s.mode === 'shelf'" 15)
+    check 'back on the shelf': s.mode 'shelf'
+    put-file: site 'shelf.json' json/dump(PINNED)
+    wd-press: b 'r' 40
+    s =: state-when(b "s.carts?.[0]?.hash === 'sha256-AAAA'" 15)
+    check 'the shelf again': s.carts.0.hash 'sha256-AAAA'
+    wd-press: b 'enter' 40
+    s =: state-when(b "s.status?.startsWith?.('could not')" 15)
+    check 'a pinned cartridge is refused': says(s.status /its hash is/) true
+    wd-close: b
+    finish:

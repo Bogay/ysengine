@@ -120,7 +120,7 @@ defn drag(b x y x2 y2):
 defn popups(b base):
   asks:
     open-game: b str(base 'play.html?windows=popup#portholes')
-    page =: wd-ask(b 'get' '/window')
+    page =: this-window(b)
     pops =: other-windows(b page 100)
     titles =: map-asks(pops \(title-of(b _)))
     check 'popup, two popups': sort(titles) ['Portholes, left' 'Portholes, right']
@@ -145,8 +145,6 @@ defn wait-windows(b page tries):
     ask: sleep(50)
     v =: other-windows(b page (tries - 1))
     =>: v
-
-defn go-to(b w): ask-it(b 'post' '/window' {'handle' w})
 
 defn title-of(b w):
   asks:

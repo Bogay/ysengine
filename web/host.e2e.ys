@@ -1,0 +1,368 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# Hosted games in the browser (web/host.js), as crates/gay/tests/host.rs checks them
+# on the desktop:
+#   - examples/games/studio opens its games from its own folder ("../tumble");
+#   - "files" in memory run a game whose folder doesn't exist;
+#   - a "time-limit" stops a runaway update with an error, and a restart
+#     with new files runs it again;
+#   - a game nested in a game's folder gets its src/ (serve.py sources.json);
+#   - a folder only the page's root has still opens, with a warning (until 0.3);
+#   - a dir out of the root, or with a prefix such as root://, is refused;
+#   - host-send reaches the hosted game as from-host, and its to-host
+#     messages come back as host-messages-of;
+#   - host-eval runs YS in the hosted game (S is its state; "set" replaces
+#     it), and its log lines come back as host-logs-of;
+#   - host-step's input: the first update gets it, the rest hold its keys;
+#   - host-keep and host-recall: the state and tick go back to the kept ones;
+#   - the renderer gets the view of the update before too (a viewport's
+#     between), however many ran, and none after a recall;
+#   - a hosted game's reload keeps its state and runs the changed file;
+#   - host-debug stops a hosted game at its next tick.
+# It writes its games under examples/games/zzh-*/ and removes them after.
+#
+#   gay script web/host.e2e.ys
+
+requires =:: [./browser.ys]
+
+GAMES =: 'examples/games'
+
+# ---- the games. FILES(name) stands for a hosted game's files, INNER for it.
+
+# Counts with bump, which is in src/.
+PLAYER =:: |
+  defn init(env):
+    hash-map("n" 0)
+
+  defn update(s in):
+    assoc(s "n" bump(get(s "n")))
+
+  defn view(s):
+    vector:
+      hash-map("rect" [0 0 4 4] "color" "#fff")
+BUMP =:: |
+  defn bump(n):
+    n + 1
+BUMP-1000 =:: |
+  defn bump(n):
+    n + 1000
+SPIN =:: |
+  defn spin(n):
+    recur(n + 1)
+
+  defn bump(n):
+    spin(n)
+
+HOSTING =:: |
+  defn init(env):
+    fx({} EFFECTS)
+
+  defn update(s in):
+    UPDATE
+
+  defn view(s):
+    vector:
+      hash-map("rect" [0 0 10 10] "color" "#fff")
+
+ECHO =:: |
+  defn init(env):
+    hash-map("n" 0)
+
+  defn echo(m):
+    to-host(hash-map("echo" m))
+
+  defn update(s in):
+    apply(fx s map(echo from-host(in)))
+
+  defn view(s):
+    vector:
+      hash-map("rect" [0 0 4 4] "color" "#fff")
+
+# Restarted with files that work at its update 120.
+RESTART =:: |
+  t =: get(s "t" 0)
+    s2 =: assoc(s "t" (t + 1))
+    =>: if((t == 120) fx(s2 host-restart("b" hash-map("files" INNER))) s2)
+
+# The Console's effect: host-eval, then its answers and the log lines.
+LOGS =:: |
+  defn init(env):
+    hash-map("n" 2)
+
+  defn update(s in):
+    fx(s hash-map("log" "hello"))
+
+  defn view(s):
+    vector()
+EVAL =:: |
+  EV =: "=>: S.n + 40"
+  SET =: "assoc(S \"n\" 7)"
+
+  defn init(env):
+    fx({} host-open("b" "c" hash-map("files" INNER)) host-play("b"))
+
+  defn ask(t):
+    cond:
+      (t == 30): vector(host-eval("b" EV {"n" 1}))
+      (t == 60): vector(host-eval("b" SET {"n" 2 "set" true}))
+      (t == 90): vector(host-eval("b" EV {"n" 3}))
+      else: vector()
+
+  defn update(s in):
+    t =: get(s "t" 0)
+    a =: host-eval-of(in "b")
+    s2 =: assoc(s "t" (t + 1) "evals" if(a conj(get(s "evals" []) a) get(s "evals" [])) "logs" (get(s "logs" 0) + count(host-logs-of(in "b"))))
+    =>: apply(fx s2 ask(t))
+
+  defn view(s):
+    vector()
+
+# Three updates with a key: held in all three, pressed in the first.
+KEYS =:: |
+  defn init(env):
+    hash-map("got" [])
+
+  defn update(s in):
+    assoc(s "got" conj(get(s "got") [get-in(in ["keys" "z"]) get-in(in ["pressed" "z"])]))
+
+  defn view(s):
+    vector()
+STEP =:: |
+  defn init(env):
+    fx({} host-open("b" "c" hash-map("files" INNER)) host-step("b" 3 {"keys" {"z" true} "pressed" {"z" true}}))
+
+  defn update(s in): s
+
+  defn view(s):
+    vector()
+
+# Keep at t 20, recall at t 40, and note its tick and state after each.
+KEEP =:: |
+  defn init(env):
+    fx({} host-open("b" "c" hash-map("files" INNER)) host-step("b" 3))
+
+  defn ask(t):
+    cond:
+      (t == 20): vector(host-keep("b" "here") host-step("b" 4) host-state("b"))
+      (t == 40): vector(host-recall("b" "here") host-state("b"))
+      (t == 60): vector(host-recall("b" "nowhere") host-step("b" 1) host-state("b"))
+      else: vector()
+
+  defn update(s in):
+    t =: get(s "t" 0)
+    a =: host-state-of(in "b")
+    s2 =: assoc(s "t" (t + 1) "seen" if(a conj(get(s "seen" []) [host-tick(in "b") get(a "n")]) get(s "seen" [])))
+    =>: apply(fx s2 ask(t))
+
+  defn view(s):
+    vector()
+
+# Its rect stands at x = its tick; the check steps it.
+WALKER =:: |
+  defn init(env):
+    hash-map("n" 0)
+
+  defn update(s in):
+    assoc(s "n" (s.n + 1))
+
+  defn view(s):
+    vector:
+      hash-map("rect" vector(s.n 0 4 4) "color" "#fff")
+
+# A hosted game's files as YS source.
+defn files-map(files): str('hash-map(' clojure::string/join(' ' map(json/dump apply(concat files))) ')')
+defn with-part(text name value): clojure::string/replace(text name value)
+defn one(source): files-map({'main.ys' source})
+defn player(bump): files-map({'main.ys' PLAYER 'src/10-bump.ys' bump})
+
+defn hosting(effects update): with-part(with-part(HOSTING 'EFFECTS' effects) 'UPDATE' clojure::string/trimr(update))
+defn opens(dir): hosting(str('host-open("b" "' dir '") host-play("b")') 's')
+defn opens-files(files opts more): hosting(str('host-open("b" "c" hash-map("files" ' files opts '))' more) 's')
+
+defn games():
+  good =: player(BUMP)
+  =>: hash-map(
+    'zzh-mem' opens-files(good '' ' host-play("b")')
+    'zzh-run' hosting(str('host-open("b" "c" hash-map("files" ' player(SPIN) ' "time-limit" 100)) host-play("b")') with-part(RESTART 'INNER' good))
+    'zzh-nest' opens('inner')
+    'zzh-nest/inner' PLAYER
+    'zzh-msg' hosting(str('host-open("b" "c" hash-map("files" ' one(ECHO) ')) host-send("b" "ping") host-send("b" hash-map("n" 2)) host-play("b")') 'assoc(s "got" concat(get(s "got" []) host-messages-of(in "b")))')
+    'zzh-eval' with-part(EVAL 'INNER' one(LOGS))
+    'zzh-step' with-part(STEP 'INNER' one(KEYS))
+    'zzh-keep' with-part(KEEP 'INNER' good)
+    'zzh-pair' opens-files(one(WALKER) '' '')
+    'zzh-old' opens('examples/games/tumble')
+    'zzh-out' opens('../../../../etc')
+    'zzh-rootp' opens('root://games/tumble'))
+
+defn write-game(name source):
+  asks:
+    dir =: "$GAMES/$name"
+    ask: at-exit(remove-tree(dir))
+    ask: make-dir(dir)
+    ask: write-file("$dir/main.ys" source)
+
+# ---- the hosted game on the page
+
+HOSTED =:: |
+  const h = window.game.hosts?.games.get(arguments[0]);
+  return h ? { err: h.problem ?? null, tick: h.tick, url: h.game?.gameUrl?.href ?? null } : null;
+
+# Wait until a condition (JavaScript on `h`) holds for a hosted game: whether it did.
+HOLDS =:: |
+  const [id, cond, secs] = arguments;
+  const f = new Function('h', `return ${cond}`);
+  for (const end = Date.now() + secs * 1000; Date.now() < end; await new Promise((r) => setTimeout(r, 50))) {
+    const h = window.game.hosts?.games.get(id);
+    if (h && f(h)) return true;
+  }
+  return false;
+
+DEBUG =:: |
+  const hs = window.game.hosts, h = hs.games.get('b');
+  const wait = async (f) => { for (let t = Date.now(); !f() && Date.now() - t < 20000;) await new Promise((r) => setTimeout(r, 50)); return !!f(); };
+  await h.send('debug', () => hs.request(h, { game: 'debug', id: 'b', on: true, 'break-next': true }));
+  const paused = await wait(() => h.game.debugPaused());
+  const at = h.tick;
+  await new Promise((r) => setTimeout(r, 300));
+  const held = h.tick === at;
+  await h.send('debug', () => hs.request(h, { game: 'debug', id: 'b', on: false }));
+  const ran = await wait(() => h.tick > at + 2);
+  return [paused, held, ran, h.problem ?? null];
+
+RELOAD =:: |
+  const h = window.game.hosts.games.get('b');
+  window.game.hosts.pause?.('b');
+  const before = { tick: h.tick, n: (await h.game.getState())?.n };
+  await h.reload();
+  const kept = { tick: h.tick, n: (await h.game.getState())?.n };
+  for (let t = Date.now(); h.tick < kept.tick + 3 && Date.now() - t < 20000;) await new Promise((r) => setTimeout(r, 50));
+  return { before, kept, after: (await h.game.getState())?.n, err: h.problem ?? null };
+
+INNER-STATE =:: |
+  return window.game.hosts.games.get('b').game.getState();
+
+# The rect's x in the view before and the view now, after each request.
+PAIRS =:: |
+  const hs = window.game.hosts, h = hs.games.get('b');
+  const x = (v) => (Array.isArray(v) ? v[0].rect[0] : v ?? null);
+  const out = [];
+  for (const e of [{ game: 'step', ticks: 1 }, { game: 'keep' }, { game: 'step', ticks: 3 }, { game: 'step', ticks: 1 }, { game: 'recall' }]) {
+    await h.send(e.game, () => hs.request(h, { ...e, id: 'b' }));
+    const given = h.shown; // the page's own frames may have given one already
+    const v = h.forRenderer();
+    out.push([x(v.before === true ? given : v.before), x(v.view)]);
+  }
+  return out;
+
+defn hosted(b id): wd-js(b HOSTED [id])
+defn holds(b id cond secs): page-js(b HOLDS [id cond secs])
+defn page(base name): str(base 'play.html#' name)
+
+# ---- the checks
+
+defn main():
+  asks:
+    for-asks [g games()]:
+      write-game: g.0 g.1
+    src =: "$GAMES/zzh-nest/inner/src"
+    ask: make-dir(src)
+    ask: write-file("$src/10-bump.ys" BUMP)
+    base =: serve-web()
+    b =: open-browser()
+    studio: b base
+    in-memory: b base
+    time-limit: b base
+    nested: b base src
+    messages: b base
+    steps: b base
+    evals: b base
+    keeps: b base
+    dirs: b base
+    wd-close: b
+    finish:
+
+defn studio(b base):
+  asks:
+    open-game: b page(base 'studio')
+    for-asks [id ['tumble' 'sprites' 'picking']]:
+      ready =: holds(b id '!h.busy && (h.game?.hasState || h.problem)' 60)
+      h =: hosted(b id)
+      check "the studio opens $id from ../$id": vector(ready h.err says(h.url re-pattern("/games/$id/$$"))) [true nil true]
+
+defn in-memory(b base):
+  asks:
+    open-game: b page(base 'zzh-mem')
+    ran =: holds(b 'b' 'h.tick >= 10' 60)
+    check 'files in memory run with no folder': ran true
+    dbg =: page-js(b DEBUG)
+    check 'host-debug stops the hosted game at its next tick, and it runs on once it is off': dbg [true true true nil]
+
+defn time-limit(b base):
+  asks:
+    open-game: b page(base 'zzh-run')
+    stopped =: holds(b 'b' '/kept running|time|endless/i.test(h.problem ?? "")' 30)
+    h =: hosted(b 'b')
+    say: "# $(first(clojure::string/split-lines(str(h.err))))"
+    check 'time-limit 100 stops it with an error': stopped true
+    again =: holds(b 'b' '!h.problem && h.tick >= 5' 60)
+    check 'a restart with new files runs again': again true
+
+defn nested(b base src):
+  asks:
+    open-game: b page(base 'zzh-nest')
+    ran =: holds(b 'b' 'h.tick >= 10' 60)
+    check 'a nested folder with src/ (serve.py sources.json)': ran true
+    # Hot reload of a hosted game: the changed file runs on its state.
+    ask: write-file("$src/10-bump.ys" BUMP-1000)
+    r =: page-js(b RELOAD)
+    say: "# $(json/dump(r))"
+    kept =: (r.before.n <= r.kept.n) && (r.kept.n < 1000) && (r.kept.tick >= r.before.tick)
+    check 'the reload of a hosted game keeps its state': vector(kept r.err) [true nil]
+    check 'and runs the new code': (r.after >= 1000) true
+
+defn messages(b base):
+  asks:
+    open-game: b page(base 'zzh-msg')
+    s =: state-when(b 's.got?.length >= 2' 60)
+    check 'host-send in, to-host out': s.got [{'echo' 'ping'} {'echo' {'n' 2}}]
+
+defn steps(b base):
+  asks:
+    open-game: b page(base 'zzh-step')
+    holds: b 'b' 'h.problem || (h.tick >= 3 && !h.busy)' 60
+    s =: page-js(b INNER-STATE)
+    check 'host-step with input, held in every update and pressed in the first': s.got [[true true] [true nil] [true nil]]
+    open-game: b page(base 'zzh-pair')
+    holds: b 'b' 'h.problem || (h.game?.hasState && !h.busy)' 60
+    pairs =: page-js(b PAIRS)
+    check 'the view of the update before goes with the view': pairs [[0 1] [0 1] [3 4] [4 5] [nil 1]]
+
+defn evals(b base):
+  asks:
+    open-game: b page(base 'zzh-eval')
+    s =: state-when(b 's.evals?.length >= 3' 60)
+    check 'host-eval, S is the state': get(s.evals 0) {'n' 1 'value' 42}
+    check 'host-eval, "set" replaces it': get(s.evals 2) {'n' 3 'value' 47}
+    check 'its log lines come back': (s.logs > 0) true
+
+defn keeps(b base):
+  asks:
+    open-game: b page(base 'zzh-keep')
+    s =: state-when(b 's.seen?.length >= 3' 60)
+    check 'keep and recall, the tick and state go back to the kept ones': s.seen [[7 7] [3 3] [4 4]]
+    logs =: page-logs(b)
+    check 'recall of a name nothing was kept as says so': logged?(logs /recall:\snothing kept as .*nowhere/) true
+
+defn dirs(b base):
+  asks:
+    open-game: b page(base 'zzh-old')
+    holds: b 'b' '!h.busy && (h.game?.hasState || h.problem)' 60
+    h =: hosted(b 'b')
+    logs =: page-logs(b)
+    check "a folder of the page's root works, with a warning": vector(h.err logged?(logs /goes away in 0\.3/)) [nil true]
+    for-asks [name ['zzh-out' 'zzh-rootp']]:
+      open-game: b page(base name)
+      holds: b 'b' '!!h.problem' 10
+      h =: hosted(b 'b')
+      check "$name, a dir that isn't in the root is refused": says(h.err /relative path inside the root/) true
