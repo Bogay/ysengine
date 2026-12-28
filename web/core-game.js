@@ -35,7 +35,7 @@
 //
 // Online play: the connection and the bookkeeping stay engine.js's and
 // net.js's, and the ticks run on the core (`coreOnline`).
-import { Game, fontList, isSourceEffect, serverOverrides } from './engine.js';
+import { Game, fontList, isSourceEffect, playerLocales, serverOverrides } from './engine.js';
 import { hostMeshEffect } from './host-meshes.js';
 import { pageFolder, send } from './http.js';
 import { gameFile } from './fs.js';
@@ -189,7 +189,7 @@ export class CoreGame extends Game {
     this.sourceText = text;
     const t0 = performance.now();
     const m = await loadEngine();
-    m.WebGame.setLocales(JSON.stringify(typeof navigator === 'undefined' ? [] : [...(navigator.languages ?? [])]));
+    m.WebGame.setLocales(JSON.stringify(playerLocales()));
     const files = new m.WebFiles();
     for (const [path, bytes] of this.coreFiles) if (path !== 'main.ys') files.add(path, bytes);
     files.add('main.ys', new TextEncoder().encode(text));

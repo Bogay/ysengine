@@ -513,6 +513,14 @@ defn view(state): vector()
   const parNone = [await given(''), await given('core=0&')];
   check('no ?param: no env.params', parNone.every((g) => g === '{"params":null,"error":null}'), JSON.stringify(parNone));
 
+  // ?locale=es: the player's language, before the browser's own.
+  for (const [query, want] of [['locale=es&', 'es'], ['', 'en']]) {
+    const { p } = await open(`play.html?${query}renderer=${RENDERER}&offscreen#polyglot`);
+    const got = await p.evaluate(() => window.game.console('=>: locale()'));
+    check(`the game speaks ${want} with ${query ? '?locale=es' : 'no ?locale'}`, got.value === want, JSON.stringify(got));
+    await p.close();
+  }
+
   const { p } = await open(`play.html?renderer=${RENDERER}&offscreen#pong`);
   const SAVER = `!ys-0
 defn config()::
