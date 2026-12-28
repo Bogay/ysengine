@@ -99,7 +99,7 @@ class GitHub {
     const found = [];
     for (let at = sha; at && this.commits[at].date >= since; [at] = this.commits[at].parents) {
       const [before] = this.commits[at].parents;
-      if (!before || this.files(before)[file] !== this.files(at)[file]) found.push({ oid: at, messageHeadline: this.commits[at].message });
+      if (!before || this.files(before)[file] !== this.files(at)[file]) found.push({ oid: at, message: this.commits[at].message });
     }
     return found;
   }
@@ -534,7 +534,7 @@ async function checks(base, where) {
   hub.open(32, { 'code.ys': page({ 3: 'y', 25: 'y' }), 'old.ys': undefined, 'new.ys': page({ 1: 'old', 9: 'y' }), 'pic.png': 'b\0' });
   hub.open(33, { 'code.ys': page({ 27: 'z' }), 'gone.ys': page({ 1: 'gone', 5: 'z' }), 'cut.ys': undefined });
   hub.open(34, { 'both.ys': 'mine\n' });
-  main({ 'code.ys': page({ 1: 'one\nmore', 3: 'm', 4: 'm', 12: 'm' }) }, 'Some lines (#40)');
+  main({ 'code.ys': page({ 1: 'one\nmore', 3: 'm', 4: 'm', 12: 'm' }) }, 'Some lines (#40)\n\nWhat they are for (#7)');
   main({ 'code.ys': page({ 1: 'one\nmore', 3: 'm', 4: 'm', 12: 'm', 20: 'm' }), 'old.ys': page({ 1: 'old', 9: 'm' }), 'pic.png': 'c\0' }, 'More of them (#41)');
   main({ 'both.ys': 'theirs\n' }, 'By hand');
   const byHand = hub.refs.main.slice(0, 7);

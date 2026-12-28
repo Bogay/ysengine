@@ -515,7 +515,7 @@ defn changed-there(repo i file):
   now =: get-in(repo [str('m' i) 'oid'])
   =>: when(((was != now) && (now != get(file 'blob'))) assoc(file 'gone' nil?(now)))
 
-TEXTS =: 'base: object(expression: $base) {... on Blob {text isTruncated}} ours: object(expression: $ours) {... on Blob {text isTruncated}} theirs: object(expression: $theirs) {... on Blob {text isTruncated}} main: object(expression: $main) {... on Commit {history(path: $path, since: $since, first: 20) {nodes {oid messageHeadline}}}}'
+TEXTS =: 'base: object(expression: $base) {... on Blob {text isTruncated}} ours: object(expression: $ours) {... on Blob {text isTruncated}} theirs: object(expression: $theirs) {... on Blob {text isTruncated}} main: object(expression: $main) {... on Commit {history(path: $path, since: $since, first: 20) {nodes {oid message}}}}'
 
 # One of them: {"sure" true, "words" ..}, "sure" false when git may still merge
 # it, or nil when it merges.
@@ -564,7 +564,9 @@ defn line-span(place):
 # since, as the end of a squash's title has them, else the commits.
 defn changed-by(commits base):
   since =: remove(\(get(_ 'oid') == base) commits)
-  refs =: distinct(map(\(second(re-find(/\((#\d+)\)$/ str(get(_ 'messageHeadline')))) || short(get(_ 'oid'))) since))
+  # Not messageHeadline, which GitHub cuts at 72 characters, and the number with it.
+  title =: \(str(first(clojure::string/split-lines(str(get(_ 'message'))))))
+  refs =: distinct(map(\(second(re-find(/\((#\d+)\)$/ title(_))) || short(get(_ 'oid'))) since))
   shown =: take(MAX-NAMED refs)
   =>: when(seq(refs) str(', by ' and-more(shown (count(refs) - count(shown)) 'other')))
 
