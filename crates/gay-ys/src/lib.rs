@@ -661,9 +661,6 @@ mod tests {
         }
     }
 
-    /// The engine loads small programs again and again (one per call on
-    /// libys's model); their call positions are reused, not added each time
-    /// (that grew a game's memory by about 30 MB an hour).
     /// Loads `clj`, one form per line, whose lines belong to the plugins `owners` gives.
     fn load_as(rt: &mut Runtime, clj: &str, owners: &[(u32, &str)]) -> Result<Value, Error> {
         let mut spans = Vec::new();
@@ -713,6 +710,9 @@ mod tests {
         assert_eq!(rt.find_var_references(&["target"]), [("hid".to_string(), "target".to_string())]);
     }
 
+    /// The engine loads small programs again and again (one per call on
+    /// libys's model); their call positions are reused, not added each time
+    /// (that grew a game's memory by about 30 MB an hour).
     #[test]
     fn loading_the_same_code_again_keeps_memory_flat() {
         let mut rt = Runtime::new();

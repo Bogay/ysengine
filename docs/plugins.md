@@ -132,7 +132,6 @@ defn- step(t): t                    # defn- is private: no prefix needed
   as text does not: `call("step")` and `resolve` find public names only. What a plugin's
   `defmacro` expands to is compiled where the macro is used, so it may name public
   functions only.
-
 - `defn trail/push(...)` and `trail/max =: 64` define slash names (GAY
   Engine's YAMLScript takes a `prefix/` in a definition's name; upstream YS
   doesn't), and the game calls `trail/push(t p)`. `trail-push` names work
