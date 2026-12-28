@@ -55,8 +55,14 @@ pub const PACKAGES: &[Package] = &[
     Package {
         name: "auth",
         requires: &["session", "rate-limit"],
-        files: &[("20-auth.ys", include_str!("../../../plugins/auth/20-auth.ys"))],
-        migrations: &[("001-accounts.sql", include_str!("../../../plugins/auth/migrations/001-accounts.sql"))],
+        files: &[
+            ("20-auth.ys", include_str!("../../../plugins/auth/20-auth.ys")),
+            ("30-auth-players.ys", include_str!("../../../plugins/auth/30-auth-players.ys")),
+        ],
+        migrations: &[
+            ("001-accounts.sql", include_str!("../../../plugins/auth/migrations/001-accounts.sql")),
+            ("002-players.sql", include_str!("../../../plugins/auth/migrations/002-players.sql")),
+        ],
     },
     Package {
         name: "email",
@@ -101,10 +107,12 @@ pub const PACKAGES: &[Package] = &[
             ("30-creation-links.ys", include_str!("../../../plugins/creation-links/server/30-creation-links.ys")),
             ("40-creation-links-page.ys", include_str!("../../../plugins/creation-links/server/40-creation-links-page.ys")),
             ("50-creation-links-screens.ys", include_str!("../../../plugins/creation-links/server/50-creation-links-screens.ys")),
+            ("60-creation-links-accounts.ys", include_str!("../../../plugins/creation-links/server/60-creation-links-accounts.ys")),
         ],
         migrations: &[
             ("001-creation-links.sql", include_str!("../../../plugins/creation-links/migrations/001-creation-links.sql")),
             ("002-creation-links-screens.sql", include_str!("../../../plugins/creation-links/migrations/002-creation-links-screens.sql")),
+            ("003-creation-links-accounts.sql", include_str!("../../../plugins/creation-links/migrations/003-creation-links-accounts.sql")),
         ],
     },
     Package {

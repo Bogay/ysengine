@@ -1,0 +1,134 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# Players' accounts in the gaymeroom app, on gay-server and on wrangler dev: a
+# game's key becomes an account and brings the works it uploaded, a code
+# signs another device in, signing out, deleting, and what the operator does.
+#
+#   gay script tests/server/players.e2e.ys
+#
+# GAY_SERVER names the binary (target/release/gay-server by default),
+# WRANGLER the wrangler to run (or on PATH); without wrangler only
+# gay-server runs.
+
+requires =:: [creation, ./harness.ys]
+
+APP =: 'examples/server/gaymeroom'
+ADMIN =: 'an-operators-key-for-this-test'
+ANN =: apply(str repeat(8 'a11ce5ed'))
+PHONE =: apply(str repeat(8 'a11ce0ff'))
+BO =: apply(str repeat(8 'b0b0cafe'))
+
+WORK =::
+  game: gay-engine-website.bogay.workers.dev/rulewright
+  kind: works
+  version: 1
+  type: json
+  data: '{"x": 1}'
+  title: Smelter
+  author: Ann
+
+defn key-of(key): if(key hash-map('authorization' key) {})
+defn post(base key path body): request(base 'post' path {'headers' key-of(key) 'body' body})
+defn who(base key): request(base 'get' '/account' {'headers' key-of(key)})
+defn mine(base key): request(base 'get' '/v1/creations' {'headers' key-of(key)})
+defn titles(r): mapv(\(get(_ 'title')) get(r.body 'works'))
+defn said(r): vector(r.status get(r.body 'code'))
+defn press(base button id): request(base 'post' "/admin/players/do/$button" {'token' ADMIN 'body' {'id' str(id)}})
+
+defn upload(base key title):
+  asks:
+    dir =: ask(temp-dir())
+    work =: creation-pack(assoc(WORK 'title' title))
+    ask: write-bytes("$dir/work.gay" work.bytes)
+    r =: request(base 'post' '/v1/creations' {'headers' key-of(key) 'file' "$dir/work.gay" 'type' 'application/octet-stream'})
+    ask: remove-tree(dir)
+    =>: r
+
+defn checks(base):
+  asks:
+    before =: upload(base ANN 'Before')
+    r =: who(base ANN)
+    check 'a key without an account': said(r) [401 'signed-out']
+    r =: post(base nil '/accounts' {})
+    check 'an account takes a key': said(r) [401 'key']
+    a =: post(base ANN '/accounts' {})
+    check 'a new account': vector(a.status boolean(re-matches(/guest-[0-9a-f]{12}/ str(a.body.account)))) [201 true]
+    again =: post(base str('Bearer ' ANN) '/accounts' {})
+    check 'asking again is the same account, also with Bearer': vector(again.status (again.body.account == a.body.account)) [200 true]
+    r =: who(base ANN)
+    check 'who it is': vector(r.status r.body.account r.body.devices r.body.disabled) vector(200 a.body.account 1 false)
+    r =: mine(base ANN)
+    check 'a work from before belongs to it': vector(r.status titles(r)) [200 ['Before']]
+    devices: base a.body.account before.body.code
+    leaving: base
+    operator: base
+
+# A second device by a code.
+defn devices(base account code):
+  asks:
+    c =: post(base ANN '/account/link-code' {})
+    check 'a code': vector(c.status boolean(re-matches(/[0-9A-F]{5}-[0-9A-F]{5}/ str(c.body.code)))) [201 true]
+    r =: post(base PHONE '/accounts' {'code' '00000-00000'})
+    check 'a wrong code': said(r) [404 'no-code']
+    bo =: post(base BO '/accounts' {})
+    r =: post(base BO '/accounts' hash-map('code' c.body.code))
+    check 'a device with an account keeps it': said(r) [409 'has-account']
+    up =: upload(base PHONE 'On the phone')
+    r =: post(base PHONE '/accounts' hash-map('code' clojure::string/lower-case(c.body.code)))
+    check 'the code still works, in small letters': vector(r.status r.body.account) vector(201 account)
+    r =: post(base apply(str repeat(8 'c0ffee00')) '/accounts' hash-map('code' c.body.code))
+    check 'once': said(r) [404 'no-code']
+    r =: mine(base ANN)
+    check 'both devices have both works': sort(titles(r)) ['Before' 'On the phone']
+    r =: post(base BO "/v1/creations/$code/delete" {})
+    check 'nobody else deletes one': said(r) [404 'gone']
+    r =: post(base PHONE "/v1/creations/$code/delete" {})
+    check 'the other device does': r.status 200
+
+defn leaving(base):
+  asks:
+    r =: post(base PHONE '/account/sign-out' {})
+    check 'signing a device out': r.status 200
+    r =: post(base PHONE '/v1/creations/none/delete' {})
+    phone =: mine(base PHONE)
+    check 'it has nothing any more': titles(phone) []
+    r =: post(base ANN '/account/sign-out' {})
+    check 'the last one is asked': said(r) [409 'last-device']
+    works =: mine(base ANN)
+    link =: get-in(works.body ['works' 0 'link'])
+    r =: post(base ANN '/account/delete' {})
+    page =: get-it(base link)
+    r2 =: who(base ANN)
+    check 'deleting takes the works along': vector(r.status page.status r2.status) [200 404 401]
+    b =: post(base BO '/account/sign-out' {'last' true})
+    r =: who(base BO)
+    check 'the last one, when it says so': vector(b.status r.status) [200 401]
+
+defn operator(base):
+  asks:
+    a =: post(base ANN '/accounts' {})
+    up =: upload(base ANN 'Again')
+    list =: request(base 'get' "/admin/players?search=$(a.body.account)" {'token' ADMIN})
+    row =: first(list.body.rows)
+    check 'the operator finds the player': vector(row.name row.devices) vector(a.body.account 1)
+    press: base 'stop' row.id
+    up =: upload(base ANN 'No')
+    c =: post(base ANN '/account/link-code' {})
+    check 'stopped, it uploads nothing and links nothing': vector(said(up) said(c)) [[403 'disabled'] [403 'disabled']]
+    list =: mine(base ANN)
+    check 'but still sees its works': titles(list) ['Again']
+    press: base 'resume' row.id
+    c =: press(base 'code' row.id)
+    r =: post(base PHONE '/accounts' hash-map('code' c.body.show))
+    check 'a code from the operator signs a device in': vector(r.status r.body.account) vector(201 a.body.account)
+    r =: press(base 'stop' 1)
+    check 'an id that is no player': r.status 422
+    press: base 'delete' row.id
+    r =: who(base PHONE)
+    page =: get-it(base get-in(list.body ['works' 0 'link']))
+    check 'deleted by the operator, with its works': vector(r.status page.status) [401 404]
+
+defn main():
+  asks:
+    on-both: APP hash-map('env' fn([_] hash-map('ADMIN_KEY' ADMIN))) checks
+    finish:

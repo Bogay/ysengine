@@ -1,8 +1,10 @@
 # GAYmeroom: one server for several games
 
 GAYmeroom ("game room") is a server put together from [server plugins](../../../docs/server.md#built-in-plugins):
-each is wired by a few lines in `main.ys`, and `config/games.yaml` says which games it serves. It has three parts:
+each is wired by a few lines in `main.ys`, and `config/games.yaml` says which games it serves. It has four parts:
 
+- **Players' accounts**, from the [auth plugin](../../../docs/plugins/auth.md#players-of-a-game): a game makes one
+  without asking for a name or a password, and a code signs the player in on another device.
 - **Works shared by a link**, from the [creation-links plugin](../../../docs/plugins/creation-links.md): a game
   uploads what a player made and gets a link, whoever has the link opens it, and the player who uploaded it can
   delete it.
@@ -19,6 +21,7 @@ target/release/gay-server routes examples/server/gaymeroom      # every address,
 target/release/gay-server test examples/server/gaymeroom --db   # what it refuses
 target/release/gay script tests/server/creation-links.e2e.ys    # whole uploads, on both targets
 target/release/gay script tests/server/shelf-authors.e2e.ys     # authors and their games
+target/release/gay script tests/server/players.e2e.ys           # accounts and codes
 ```
 
 ## Adding a game
@@ -39,7 +42,7 @@ that isn't there, and a part that the game's entry doesn't name.
 | `ADMIN_KEY` | a secret: the operator's key for `/admin`, long and random. Without it nobody can hide a work |
 | `PUBLIC_URL` | the `https://` address the server is at. With it the cookie of `/admin` goes over https alone; the Website workflow sets it |
 | `SHELF_TITLE` | what a launcher shows above the games |
-| `UPLOADS` | `off`: no new works for now. The links there are go on |
+| `UPLOADS` | `off`: no new works and no new accounts for now. What is there goes on |
 
 ## What the operator does
 
@@ -49,6 +52,10 @@ back under another title ([Taking a work down](../../../docs/plugins/creation-li
 **Log** says what was done. **Games** and **Authors** are for whole games: add an author by a name, and send them the token that the page
 shows once ([Authors](../../../docs/plugins/shelf.md#authors)). An author has 200 MB, and all of them together 1 GB
 (`shelf-options` in `main.ys`).
+
+**Players** has every account. A player who lost their devices gets a new code there, and nobody checks who asks:
+ask first for the account's name, which the game shows them. An account can be stopped, or deleted with everything in it.
+Every night the accounts with no device left and nothing in them go.
 
 The same works from a script:
 

@@ -927,7 +927,7 @@ does. gay-server has the ones that need no engine:
 | [template](plugins/template.md) | text and HTML pages from `{{ }}` templates: layouts, partials with locals, one block alone for htmx-style updates. [`examples/server/pages`](../examples/server/pages/) uses it |
 | [session](plugins/session.md) | sessions on kv with an HttpOnly cookie, `need-account`, sign out everywhere, cookie helpers, CSRF middleware (Sec-Fetch-Site/Origin and a per-session token) |
 | [rate-limit](plugins/rate-limit.md) | fixed-window limits by address or any key, as middleware or a step, one `kv-add` per request |
-| [auth](plugins/auth.md) | accounts: names and passwords, sign in with GitHub or any OpenID Connect provider (state, PKCE, nonce; a fake provider app for tests), linking, API tokens, link codes for games; its own tables |
+| [auth](plugins/auth.md) | accounts: names and passwords, sign in with GitHub or any OpenID Connect provider (state, PKCE, nonce; a fake provider app for tests), linking, API tokens, link codes for games, accounts for players who type nothing (`AUTH-PLAYER-ROUTES`); its own tables |
 | [admin](plugins/admin.md) | the operator's page at `/admin`, behind one key: tables, rows and buttons that the app and its plugins name, and a log of what was done |
 | [email](plugins/email.md) | sending e-mail through Resend, Postmark or Cloudflare Email Service (providers as data), or to the log |
 | [email-link](plugins/email-link.md) | sign-in links by e-mail, on auth and email: one-use links that make an account, sign in to one or add an address to it |

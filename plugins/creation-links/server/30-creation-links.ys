@@ -1,6 +1,7 @@
 # creation-links, the server's half for gay-server apps
-# (docs/plugins/creation-links.md): players' creations under random codes,
-# without accounts. Whoever has a link sees the work's page and opens it in
+# (docs/plugins/creation-links.md): players' creations under random codes.
+# It needs no accounts, and uses the app's when there are any
+# (60-creation-links-accounts.ys). Whoever has a link sees the work's page and opens it in
 # the game; whoever uploaded it deletes it with the key their game made. There
 # is no list of works, and none is found by its content.
 #
@@ -38,6 +39,7 @@ creation-links-defaults =::
 
 CREATION-LINK-ROUTES =::
 - [POST,   /v1/creations,                creation-links-upload, {upload: true, upload-mb: 1}]
+- [GET,    /v1/creations,                creation-links-mine]
 - [GET,    /v1/creations/:code,          creation-links-give]
 - [POST,   /v1/creations/:code/delete,   creation-links-delete]
 - [GET,    /c/:code,                     creation-links-page]
@@ -90,8 +92,17 @@ defn creation-links-code(text):
   code =: clojure::string/replace(clojure::string/upper-case(str(text)) 'O' '0')
   =>: re-matches(/[0-9A-HJKMNP-TV-Z]{12}/ clojure::string/replace(code /[IL]/ '1'))
 
-# The delete key that a game sent, or nil.
-defn creation-links-key(req): re-matches(/[A-Za-z0-9_-]{32,128}/ str(header(req 'authorization')))
+# The delete key that a game sent, alone or after Bearer, or nil.
+defn creation-links-key(req): second(re-matches(/(?:[Bb]earer +)?([A-Za-z0-9_-]{32,128})/ str(header(req 'authorization'))))
+
+# Whose works a request may delete and list, as [SQL value ..]: its
+# account's, and the ones its key (this is its sha256) uploaded outside any.
+defn creation-links-owner(req key-hash):
+  id =: get(get(req 'account') 'id')
+  =>:
+    if id:
+      vector('(account = ? OR (account IS NULL AND key_hash = ?))' id key-hash)
+      vector('(account IS NULL AND key_hash = ?)' key-hash)
 
 defn creation-links-blob(code): str('creations/' code '.gay')
 
@@ -104,6 +115,7 @@ defn creation-links-upload(req):
   o =: get(req 'creation-links')
   up =: req.upload
   cond:
+    get(get(req 'account') 'disabled'): creation-links-fail(403 'disabled' 'this account was stopped here')
     o.off: creation-links-fail(503 'off' 'no new works for now')
     nil?(up): creation-links-fail(400 'not-creation' 'send the .gay file as the body')
     nil?(creation-links-key(req)): creation-links-fail(401 'key' 'send a key of 32 letters or more in Authorization; it deletes the work again')
@@ -143,7 +155,7 @@ defn creation-links-put(req o c):
     put =: ask(blob-put-bytes(creation-links-blob(code) c.bytes 'application/octet-stream'))
     when-not put.ok: creation-links-broken()
     data =: json/dump(select-keys(c ['kind' 'version' 'title' 'about' 'author' 'license' 'from' 'type' 'assets']))
-    row =: vector('INSERT INTO creation_links (code, key_hash, content, game, size, created, data) SELECT ?, ?, ?, ?, ?, ?, ? FROM creation_links_total WHERE bytes + ? <= ?' code owner c.content c.game c.size req.now data c.size (o.total-mb * 1048576))
+    row =: vector('INSERT INTO creation_links (code, key_hash, content, game, size, created, data, account) SELECT ?, ?, ?, ?, ?, ?, ?, ? FROM creation_links_total WHERE bytes + ? <= ?' code owner c.content c.game c.size req.now data get(get(req 'account') 'id') c.size (o.total-mb * 1048576))
     more =: vector('UPDATE creation_links_total SET bytes = bytes + ? WHERE EXISTS (SELECT 1 FROM creation_links WHERE code = ?)' c.size code)
     done =: ask(sql-batch([row more]))
     kept =: done.ok && (get-in(done ['results' 0 'changes']) == 1)
@@ -184,8 +196,8 @@ defn creation-links-file(req):
         blob-reply(creation-links-blob(row.code) hash-map('content-disposition' str('attachment; filename="' row.code '.gay"') 'cache-control' 'no-store' 'x-robots-tag' 'noindex' 'referrer-policy' 'no-referrer'))
         creation-links-lost()
 
-# POST /v1/creations/<code>/delete, with the key that uploaded it. A hidden
-# work can be deleted too.
+# POST /v1/creations/<code>/delete, with the key that uploaded it, or any key of
+# its account. A hidden work can be deleted too.
 defn creation-links-delete(req):
   key =: creation-links-key(req)
   code =: creation-links-code(req.params.code)
@@ -195,7 +207,8 @@ defn creation-links-delete(req):
     else:
       asks:
         owner =: ask(sha256(key))
-        no =: creation-links-drop(code 'key_hash = ?' [owner])
+        who =: creation-links-owner(req owner)
+        no =: creation-links-drop(code first(who) rest(who))
         =>:
           cond:
             nil?(no): json(hash-map('ok' true 'code' code))

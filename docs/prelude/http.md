@@ -460,6 +460,11 @@ The value never enters the game, so a recording a player sends with a bug report
 player who loses it (the site's data cleared, another computer) can't get it back. The
 [creation-links](../plugins/creation-links.md) plugin uses one to delete what the player uploaded.
 
+`server-key-name(server)` gives the name of the secret that holds the player's key for a server's
+address (`player-key.` and its host, in small letters). The plugins that talk to a server use this one name,
+so it knows the same player in all of them, and another server gets another key. An address of more
+than 53 letters after `https://` is an error.
+
 ### Where secrets are kept
 
 **Desktop.** The engine keeps one random key per game in the OS keychain

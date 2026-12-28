@@ -3,26 +3,16 @@
 # creation-links: a creation (docs/creation.md) shared by a link, the game's
 # half (docs/plugins/creation-links.md). The server's half is in server/.
 #
-# Uploading, opening and deleting are each a map r that the game keeps until
-# it is done. creation-link-upload, -fetch and -delete begin one and return
+# Uploading, opening, listing and deleting are each a map r that the game keeps until
+# it is done. creation-link-upload, -fetch, -mine and
+# -delete begin one and return
 # [r effects]; creation-link-step takes the answers and returns [r effects
 # end]. `server` is the server's address, get-in(env ["servers" "NAME"]).
 
 # The letters of a code: no I, L, O or U, which are read as others.
 CREATION-LINK-CODE =: /[0-9A-HJKMNP-TV-Z]{12}/
 
-# The secret that holds the delete key for a server. A name has at most 64
-# of the letters that an address may have, but for ":", "/" and the like. A
-# longer address is refused, not cut: two servers whose addresses begin alike
-# would share the key, and each could delete at the other what it was sent.
-defn creation-link-impl-secret(server):
-  host =: clojure::string/replace(str(server) /^[a-z]+:\/\// "")
-  host =: clojure::string/replace(host /[^A-Za-z0-9.-]/ "_")
-  when (count(host) > 49):
-    die: str("creation-links takes an address of at most 49 letters after https://, not " host)
-  =>: str("creation-links." host)
-
-defn creation-link-impl-key(server): hash-map("authorization" http-secret(creation-link-impl-secret(server)))
+defn creation-link-impl-key(server): hash-map("authorization" http-secret(server-key-name(server)))
 
 defn creation-link-impl-base(server):
   when-not string?(server) && not(empty?(server)):
@@ -48,7 +38,7 @@ defn creation-link-code(server text):
 # Upload the creation in a file under user://, as creation-pack made it.
 defn creation-link-upload(server path):
   base =: creation-link-impl-base(server)
-  _ =: creation-link-impl-secret(base)      # refuses a long address before anything is sent
+  _ =: server-key-name(base)      # refuses a long address before anything is sent
   r =:: {do: upload, step: handle, server:: base}
   =>: vector(r vector(fs-handle("creation-links/upload" path)))
 
@@ -64,8 +54,15 @@ defn creation-link-delete(server code):
   send =: assoc(http-post("creation-links/delete" str(base "/v1/creations/" code "/delete") {} creation-link-impl-key(base)) "timeout" 60)
   =>: vector({"do" "delete" "step" "send" "server" base "code" code} vector(send))
 
+# List the works that this player has on the server, newest first.
+defn creation-link-mine(server):
+  base =: creation-link-impl-base(server)
+  get-it =: assoc(http-get("creation-links/mine" str(base "/v1/creations") creation-link-impl-key(base)) "timeout" 60)
+  =>: vector({"do" "mine" "step" "send" "server" base} vector(secret-make(server-key-name(base)) get-it))
+
 # Take this input's answers for r: [r effects end]. end is nil while it goes
-# on; then {"ok" true "code" c "link" l}, with "bytes" for a fetch, or
+# on; then {"ok" true "code" c "link" l}, with "bytes" for a fetch, {"ok" true
+# "works" [{"code" "link" "game" "kind" "title" "size" "created"} ..]} for a list, or
 # {"ok" false "code" why}.
 defn creation-link-step(r in):
   id =: str("creation-links/" get(r "do"))
@@ -83,7 +80,7 @@ defn creation-link-step(r in):
     else: vector(r [] {"ok" false "code" creation-link-impl-why(a)})
 
 defn creation-link-impl-send(r id file):
-  make =: secret-make(creation-link-impl-secret(r.server))
+  make =: secret-make(server-key-name(r.server))
   up =: http-upload(id str(r.server "/v1/creations") file.file "application/octet-stream" creation-link-impl-key(r.server))
   =>: vector(assoc(r "step" "send") vector(make assoc(up "timeout" 60)) nil)
 
@@ -93,6 +90,7 @@ defn creation-link-impl-done(r body):
   code =: if((r.do == "upload") re-matches(CREATION-LINK-CODE str(get(body "code"))) r.code)
   end =: hash-map("ok" true "code" code "link" creation-link-url(r.server str(code)))
   cond:
+    (r.do == "mine") && vector?(get(body "works")): hash-map("ok" true "works" mapv(\(assoc(_ "link" creation-link-url(r.server str(get(_ "code"))))) filterv(map? get(body "works"))))
     not(map?(body)) || nil?(code): hash-map("ok" false "code" "server")
     r.do != "fetch": end
     string?(get(body "bytes")): assoc(end "bytes" get(body "bytes"))
