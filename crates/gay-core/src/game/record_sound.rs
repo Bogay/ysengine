@@ -118,7 +118,7 @@ mod tests {
 
     #[test]
     fn a_recording_answers_when_it_starts_and_when_its_file_is_there() {
-        let dir = std::env::temp_dir().join(format!("gay-record-sound-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-record-sound-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("main.ys"), "!ys-0\ndefn init(env): hash-map()\ndefn update(s in): s\ndefn view(s): vector()\n").unwrap();

@@ -104,7 +104,7 @@ mod tests {
     fn bundle_sign_writes_the_release_statement() {
         let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let pk = crate::pkg::tests::signing();
-        let dir = std::env::temp_dir().join(format!("gay-release-file-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-release-file-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let g = dir.join("farm");
         fs::create_dir_all(&g).unwrap();

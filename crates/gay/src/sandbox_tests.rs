@@ -46,7 +46,7 @@ fn path() -> impl Strategy<Value = String> {
 }
 
 fn tmp(name: &str) -> PathBuf {
-    let d = std::env::temp_dir().join(format!("gay-engine-sandbox-{name}-{}", std::process::id()));
+    let d = gay_test_tmp::dir().join(format!("gay-engine-sandbox-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&d);
     std::fs::create_dir_all(&d).unwrap();
     d

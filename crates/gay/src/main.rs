@@ -327,7 +327,7 @@ mod cli_tests {
 
     #[test]
     fn recording_reads_runtime_version() {
-        let p = std::env::temp_dir().join(format!("gay_rec_rt_{}.jsonl", std::process::id()));
+        let p = gay_test_tmp::dir().join(format!("gay_rec_rt_{}.jsonl", std::process::id()));
         std::fs::write(
             &p,
             "{\"format\":1,\"engine\":\"0.1.0\",\"runtime\":\"ysc 0.1.0\",\"seed\":42,\"saves\":{}}\n{\"dt\":0.016}\n",

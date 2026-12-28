@@ -26,7 +26,7 @@ defn note(what): sql('INSERT INTO seen (what) VALUES (?)' what)
 ";
 
 fn app(name: &str, main: &str, yaml: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("gay-server-jobs-{name}-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-server-jobs-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("migrations")).unwrap();
     std::fs::write(dir.join("migrations/001.sql"), "CREATE TABLE seen (n INTEGER PRIMARY KEY, what TEXT);").unwrap();

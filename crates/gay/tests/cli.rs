@@ -9,7 +9,7 @@ fn root() -> &'static Path {
 }
 
 fn tmp(name: &str) -> PathBuf {
-    let p = std::env::temp_dir().join(format!("gay-cli-{}-{name}", std::process::id()));
+    let p = gay_test_tmp::dir().join(format!("gay-cli-{}-{name}", std::process::id()));
     let _ = std::fs::remove_dir_all(&p);
     p
 }

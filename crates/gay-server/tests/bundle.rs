@@ -6,7 +6,7 @@ use std::time::Duration;
 
 #[test]
 fn one_file_runs_its_app() {
-    let tmp = std::env::temp_dir().join(format!("gay-server-bundle-{}", std::process::id()));
+    let tmp = gay_test_tmp::dir().join(format!("gay-server-bundle-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     let app = tmp.join("app");
     std::fs::create_dir_all(app.join("migrations")).unwrap();
@@ -29,7 +29,10 @@ fn one_file_runs_its_app() {
 
     let work = tmp.join("work");
     std::fs::create_dir_all(&work).unwrap();
-    let mut child = Command::new(&out).args(["--port", "0"]).current_dir(&work).stderr(Stdio::piped()).spawn().unwrap();
+    // It unpacks its app in the temporary folder and keeps it there.
+    let unpacked = tmp.join("unpacked");
+    std::fs::create_dir_all(&unpacked).unwrap();
+    let mut child = Command::new(&out).args(["--port", "0"]).current_dir(&work).env("TMPDIR", &unpacked).stderr(Stdio::piped()).spawn().unwrap();
     let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
     let addr = loop {
         let line = lines.next().expect("the server says where it listens").unwrap();

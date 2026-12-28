@@ -134,7 +134,7 @@ mod tests {
 
     #[test]
     fn tags_checks_and_prints_strings() {
-        let dir = std::env::temp_dir().join(format!("gay-yarn-tag-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-yarn-tag-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("dialogue")).unwrap();
         std::fs::write(dir.join("dialogue/a.yarn"), "title: A\n---\nHi\n===\n").unwrap();
         std::fs::write(dir.join("dialogue/notes.txt"), "not a script").unwrap();

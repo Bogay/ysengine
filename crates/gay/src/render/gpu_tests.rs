@@ -10,7 +10,7 @@ use gay_render::gpu::*;
 #[test]
 fn defshader_cases() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-shaders-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-shaders-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("main.ys"), include_str!("../testdata/shaders.ys")).unwrap();
     let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
@@ -106,7 +106,7 @@ fn defshader_cases() {
 #[test]
 fn shader_loops_and_array_params() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-shader-arrays-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-shader-arrays-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader-fn half(x): x * 0.5\n\
                defshader sum(uv color):\n  vs =: param(float 6)\n  c =: param(vec3)\n  s =:\n    reduce _ 0 range(6):\n      \
@@ -136,7 +136,7 @@ fn shader_loops_and_array_params() {
 #[test]
 fn shader_capped_loop_and_noise() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-shader-capped-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-shader-capped-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader capped(uv color):\n  s =:\n    reduce _ 0 range-max(steps 8):\n      fn(acc i): acc + 0.1\n  \
                h =: hash2(vec2(3 4)) - hash2(vec2(3 4))\n  n =: noise3(vec3(2.5 1.5 0.5))\n  m =: noise2(vec2(2 5)) - hash2(vec2(2 5))\n  \
@@ -170,7 +170,7 @@ fn shader_capped_loop_and_noise() {
 #[test]
 fn sdf_package_gpu_matches_cpu() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-sdf-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-sdf-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // (shader name, shape, the same structure with other numbers)
     let shapes = [
@@ -231,7 +231,7 @@ fn sdf_package_gpu_matches_cpu() {
 #[test]
 fn post_passes() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-post-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-post-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader invert(uv color):\n  c =: sample(uv)\n  =>: vec4((1 - c.rgb) 1)\n\
                defshader left(uv color):\n  c =: sample(uv)\n  =>: if((uv.x < 0.5) c vec4(0 0 1 1))\n\
@@ -320,7 +320,7 @@ fn hdr_frame_keeps_colours_past_white() {
 #[test]
 fn group_into_draws_a_named_image() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-into-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-into-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader invert(uv color):\n  c =: sample(uv)\n  =>: vec4((vec3(c.a c.a c.a) - c.rgb) c.a)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
@@ -377,7 +377,7 @@ fn group_into_draws_a_named_image() {
 #[test]
 fn post_into_draws_a_named_image() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-post-into-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-post-into-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // step: how much of the picture one pixel is, in red; the picture's red in green.
     let src = "!ys-0\ndefshader step(uv color):\n  =>: vec4(fwidth(uv).x sample(uv).r 0 1)\n\
@@ -428,7 +428,7 @@ fn post_into_draws_a_named_image() {
 #[test]
 fn shaders_read_images_by_name() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-images-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-images-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader compose(uv color):\n  base =: sample(uv)\n  g =: image(\"glow\" uv)\n  =>: vec4((base.rgb + (g.rgb * k)) 1)\n\
                defshader pic(uv color):\n  =>: image(\"pic\" uv) * color\n\
@@ -558,7 +558,7 @@ fn shaders_read_images_by_name() {
 #[test]
 fn glsl_shaders() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-glsl-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-glsl-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("main.ys"), include_str!("../testdata/glsl.ys")).unwrap();
     let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
@@ -644,7 +644,7 @@ fn glsl_shaders() {
 #[test]
 fn post_in_group_covers_the_group() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-layer-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-layer-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader shift(uv color):\n  =>: sample(uv - vec2((4 / size.x) 0))\n\
                defshader same(uv color):\n  =>: sample(uv)\n\
@@ -728,7 +728,7 @@ fn post_in_group_covers_the_group() {
 fn bloom_post() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let instance = instance();
-    let dir = std::env::temp_dir().join(format!("gay-engine-bloom-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-bloom-{}", std::process::id()));
     let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
         gay_test_skip::skip("gpu", "no GPU adapter");
         return;
@@ -779,7 +779,7 @@ fn bloom_post() {
 #[test]
 fn additive_blend_with_built_in_and_defshader() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-blend-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-blend-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\ndefshader blue(uv color):\n  =>: vec4(0 0 1 1)\n\
                defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
@@ -825,7 +825,7 @@ fn additive_blend_with_built_in_and_defshader() {
 #[test]
 fn lights_2d() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-lights-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-lights-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("main.ys"), "!ys-0\ndefn init(env): 0\ndefn update(s i): s\ndefn view(s): vector()\ndefshader flat(uv color): vec4(1.0 1.0 1.0 1.0)\n").unwrap();
     let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
@@ -876,7 +876,7 @@ fn lights_2d() {
 #[test]
 fn occluder_shadows() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-shadows-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-shadows-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("main.ys"), "!ys-0\ndefn init(env): 0\ndefn update(s i): s\ndefn view(s): vector()\n").unwrap();
     let instance = instance();

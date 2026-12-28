@@ -10,7 +10,7 @@ static GLOBAL: gay_ys::mem::Counting<std::alloc::System> = gay_ys::mem::Counting
 
 fn serve() -> Running {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugins/session/test-app");
-    let db = std::env::temp_dir().join(format!("gay-session-test-{}.sqlite", std::process::id()));
+    let db = gay_test_tmp::dir().join(format!("gay-session-test-{}.sqlite", std::process::id()));
     for ext in ["", "-wal", "-shm"] {
         let _ = std::fs::remove_file(format!("{}{ext}", db.display()));
     }
@@ -111,7 +111,7 @@ fn sessions_and_csrf() {
 #[test]
 fn signing_out_a_stale_session_does_not_resurrect_it() {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugins/session/test-app");
-    let db = std::env::temp_dir().join(format!("gay-session-stale-{}.sqlite", std::process::id()));
+    let db = gay_test_tmp::dir().join(format!("gay-session-stale-{}.sqlite", std::process::id()));
     for ext in ["", "-wal", "-shm"] {
         let _ = std::fs::remove_file(format!("{}{ext}", db.display()));
     }
@@ -158,7 +158,7 @@ fn signing_out_a_stale_session_does_not_resurrect_it() {
 /// An IPv6 address is limited by its network, an IPv4 one whole.
 #[test]
 fn rate_by_ip_keys() {
-    let dir = std::env::temp_dir().join(format!("gay-rate-key-test-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-rate-key-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("app.yaml"), "requires: [rate-limit]\ntrust-proxy: true\n").unwrap();
     std::fs::write(dir.join("main.ys"), "!ys-0\nroutes =::\n- [GET, /, key]\n\ndefn key(req): text(rate-by-ip(req))\n").unwrap();

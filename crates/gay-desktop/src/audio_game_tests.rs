@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 /// and from recorded JSON, and a recording replays the same values.
 #[test]
 fn input_music_advances_and_replays() {
-    let dir = std::env::temp_dir().join(format!("gay-input-music-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-input-music-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\n\

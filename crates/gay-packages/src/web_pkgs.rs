@@ -219,7 +219,7 @@ mod tests {
     }
 
     fn tmp(tag: &str) -> PathBuf {
-        let d = std::env::temp_dir().join(format!("gay-webpkgs-{tag}-{}", std::process::id()));
+        let d = gay_test_tmp::dir().join(format!("gay-webpkgs-{tag}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         d
     }

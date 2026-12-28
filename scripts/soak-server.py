@@ -19,6 +19,7 @@ dying. Exits 1 on a failure, 2 if it could not start.
 """
 
 import argparse
+import atexit
 import csv
 import os
 import random
@@ -127,6 +128,7 @@ def main():
             return 2
     exe = os.path.join(ROOT, "target", "release", "gay-server")
     state = tempfile.mkdtemp(prefix="gay-server-soak-")
+    atexit.register(shutil.rmtree, state, ignore_errors=True)  # also when it stops midway
     port, mport = free_port(), free_port()
     log = open(os.path.join(a.out, "server.log"), "w")
     env = {**os.environ, "BOARDS": BOARDS, "ALLOW_ORIGIN": "*"}
@@ -198,7 +200,6 @@ def main():
         server.wait(timeout=30)
     except subprocess.TimeoutExpired:
         server.kill()
-    shutil.rmtree(state, ignore_errors=True)
 
     warm = max(120, seconds * 0.1) if seconds >= 1200 else seconds / 3
     series = [r for r in rows if r["t"] >= warm and r["rss_mb"] != ""]

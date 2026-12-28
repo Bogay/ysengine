@@ -62,6 +62,7 @@ webtransport = ["dep:wtransport", "dep:time"]
 libc = "0.2"
 
 [dev-dependencies]
+gay-test-tmp = { path = "../gay-test-tmp" }
 # tests/server.rs talks to the server over HTTP.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 # tests/wasm.rs writes its modules as text.

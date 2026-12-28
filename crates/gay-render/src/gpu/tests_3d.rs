@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn render_to_image_at_draws_bigger() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-scaled-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-scaled-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
@@ -35,7 +35,7 @@ fn render_to_image_at_draws_bigger() {
 
 #[test]
 fn meshes_depth_and_layers() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-3d-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-3d-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("quad.obj"), "v -1 -1 0\nv 1 -1 0\nv 1 1 0\nv -1 1 0\nf 1 2 3 4\n").unwrap();
     let instance = instance();
@@ -79,7 +79,7 @@ fn meshes_depth_and_layers() {
 
 #[test]
 fn made_meshes_draw_by_name_and_replace() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-made-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-made-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
@@ -133,7 +133,7 @@ fn made_meshes_draw_by_name_and_replace() {
 #[test]
 fn animated_meshes_pose_per_frame_and_reuse_slots() {
     use draw::{AnimLayer, Textures};
-    let dir = std::env::temp_dir().join(format!("gay-engine-rig-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-rig-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("arm.glb"), crate::mesh::rig::rigged()).unwrap();
     let instance = instance();
@@ -231,7 +231,7 @@ fn animated_meshes_pose_per_frame_and_reuse_slots() {
 #[test]
 fn morph_targets_pose_by_name_and_clip() {
     use draw::{AnimLayer, Textures};
-    let dir = std::env::temp_dir().join(format!("gay-engine-morph-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-morph-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("face.glb"), crate::mesh::rig::morphed()).unwrap();
     let instance = instance();
@@ -261,7 +261,7 @@ fn morph_targets_pose_by_name_and_clip() {
 
 #[test]
 fn textured_meshes_and_billboards() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-tex3d-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-tex3d-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // 2x2: red and blue on top, clear below.
     let mut img = image::RgbaImage::new(2, 2);
@@ -329,7 +329,7 @@ fn textured_meshes_and_billboards() {
 /// pixels) moves the image across the mesh, for billboards too.
 #[test]
 fn mesh_texture_repeat_and_offset() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-repeat3d-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-repeat3d-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // 2x1: red then blue.
     let mut img = image::RgbaImage::new(2, 1);
@@ -432,7 +432,7 @@ fn write_quads(dir: &std::path::Path) {
 /// its base colour. `texture: false` leaves the colours only.
 #[test]
 fn gltf_textures_draw_on_their_mesh() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-gltf-tex-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-gltf-tex-{}", std::process::id()));
     write_quads(&dir);
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
@@ -466,7 +466,7 @@ fn gltf_textures_draw_on_their_mesh() {
 /// buffers and the file's own image back, and the name can load again.
 #[test]
 fn preload_and_free_mesh_files() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-preload-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-preload-{}", std::process::id()));
     write_quads(&dir);
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
@@ -530,7 +530,7 @@ fn preload_and_free_mesh_files() {
 /// lit all over, as before.
 #[test]
 fn sun_shadows_fall_on_what_is_behind() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-shadows-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-shadows-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
@@ -566,7 +566,7 @@ fn sun_shadows_fall_on_what_is_behind() {
 /// the same size and distance loses the small one near the camera.
 #[test]
 fn shadow_cascades_reach_near_and_far() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-cascades-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-cascades-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
@@ -614,7 +614,7 @@ fn shadow_cascades_reach_near_and_far() {
 /// its colour. Lights out of reach and fog past everything change nothing.
 #[test]
 fn point_lights_and_fog() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-lights3d-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-lights3d-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let mut img = image::RgbaImage::new(1, 1);
     img.put_pixel(0, 0, image::Rgba([255, 255, 255, 255]));
@@ -717,7 +717,7 @@ fn point_lights_and_fog() {
 /// sun, white tints and no lamps or fog (draw::View3d).
 #[test]
 fn viewport_cut_y_and_full_bright() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-view3d-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-view3d-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let instance = instance();
     let _one_at_a_time = gpu_test_lock();
@@ -1018,7 +1018,7 @@ fn a_mesh_with_an_unread_into_image_casts_no_shadow() {
 /// play (some items behind the camera, overlapping cubes in any order).
 #[test]
 fn mesh_and_billboard_batches_draw_like_single_commands() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-batch3d-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-batch3d-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // 4x4: a red tree with clear corners, and a soft-edged copy.
     let mut tree = image::RgbaImage::from_pixel(4, 4, image::Rgba([200, 30, 30, 255]));
@@ -1069,7 +1069,7 @@ fn mesh_and_billboard_batches_draw_like_single_commands() {
 /// `ambient: sky` lights with it.
 #[test]
 fn sky_gradient_image_fog_and_ambient() {
-    let dir = std::env::temp_dir().join(format!("gay-engine-sky-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-sky-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // 8 x 4: the middle quarter (straight ahead) red, the rest blue.
     let mut img = image::RgbaImage::from_pixel(8, 4, image::Rgba([0, 0, 255, 255]));

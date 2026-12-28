@@ -129,7 +129,7 @@ fn a_launched_game_answers_its_launcher_on_stdin() {
         gay_test_skip::skip("xvfb", "no Xvfb");
         return;
     };
-    let dir = std::env::temp_dir().join(format!("gay-window-link-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-window-link-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("main.ys"), GAME).unwrap();
 
@@ -240,7 +240,7 @@ fn a_hub_launches_a_game_package_in_a_window_and_messages_it() {
         gay_test_skip::skip("xvfb", "no Xvfb");
         return;
     };
-    let tmp = std::env::temp_dir().join(format!("gay-window-hub-{}", std::process::id()));
+    let tmp = gay_test_tmp::dir().join(format!("gay-window-hub-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(tmp.join("world")).unwrap();
     std::fs::create_dir_all(tmp.join("hub")).unwrap();
@@ -342,7 +342,7 @@ fn a_game_package_in_a_viewport_keeps_its_saves_across_runs() {
         gay_test_skip::skip("xvfb", "no Xvfb");
         return;
     };
-    let tmp = std::env::temp_dir().join(format!("gay-viewport-saves-{}", std::process::id()));
+    let tmp = gay_test_tmp::dir().join(format!("gay-viewport-saves-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&tmp);
     std::fs::create_dir_all(tmp.join("counter")).unwrap();
     std::fs::create_dir_all(tmp.join("hub")).unwrap();

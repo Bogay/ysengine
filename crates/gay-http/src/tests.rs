@@ -177,9 +177,9 @@ fn a_sandboxed_upload_obeys_the_allow_list() {
 fn a_live_upload_sends_the_picked_file() {
     // The one file this test picked (the engine's are its dialogs').
     fn picked(handle: &str) -> Option<std::path::PathBuf> {
-        (handle == "file-1-cat").then(|| std::env::temp_dir().join(format!("gay-upload-{}", std::process::id())).join("cat.png"))
+        (handle == "file-1-cat").then(|| gay_test_tmp::dir().join(format!("gay-upload-{}", std::process::id())).join("cat.png"))
     }
-    let dir = std::env::temp_dir().join(format!("gay-upload-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-upload-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let at = dir.join("cat.png");
     std::fs::write(&at, [0x89, b'P', b'N', b'G', 0, 1, 2]).unwrap();

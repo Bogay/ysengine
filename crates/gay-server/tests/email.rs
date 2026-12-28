@@ -90,7 +90,7 @@ fn a_link_signs_in_once_and_adds_an_address() {
         std::env::set_var("EMAIL_BASE", format!("http://127.0.0.1:{port}"));
     }
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../plugins/email-link/test-app");
-    let db = std::env::temp_dir().join(format!("gay-email-test-{}.sqlite", std::process::id()));
+    let db = gay_test_tmp::dir().join(format!("gay-email-test-{}.sqlite", std::process::id()));
     for ext in ["", "-wal", "-shm"] {
         let _ = std::fs::remove_file(format!("{}{ext}", db.display()));
     }

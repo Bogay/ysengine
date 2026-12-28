@@ -53,7 +53,7 @@ mod tests {
 
     #[test]
     fn lists_what_the_tests_dont_call() {
-        let dir = std::env::temp_dir().join(format!("gay-coverage-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-coverage-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("tests")).unwrap();
         std::fs::create_dir_all(dir.join("src")).unwrap();
         let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();

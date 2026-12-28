@@ -129,7 +129,7 @@ mod tests {
     /// goes with drop_image.
     #[test]
     fn a_live_image_draws_by_name_and_changes_in_place() {
-        let dir = std::env::temp_dir().join(format!("gay-live-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-live-{}", std::process::id()));
         let _one_at_a_time = gpu_test_lock();
         let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance(), None, None, dir)) else {
             gay_test_skip::skip("gpu", "no GPU adapter");
@@ -156,7 +156,7 @@ mod tests {
     /// the first one, and not a PNG of the same name.
     #[test]
     fn a_live_image_draws_smoothly_as_it_is_now() {
-        let dir = std::env::temp_dir().join(format!("gay-live-smooth-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-live-smooth-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         image::RgbaImage::from_pixel(2, 1, image::Rgba([255, 0, 0, 255])).save(dir.join("bw.png")).unwrap();
         let _one_at_a_time = gpu_test_lock();

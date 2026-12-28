@@ -227,7 +227,7 @@ mod tests {
     /// player's own folder; back offline, the slots read it again (#484).
     #[test]
     fn online_saves_reach_the_players_slots() {
-        let dir = std::env::temp_dir().join(format!("gay-online-saves-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-online-saves-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut offline = Saves::open(&dir).unwrap();
         offline.apply(&json!({"save": {"prefs": 1}, "slot": "prefs"})).unwrap();
@@ -253,7 +253,7 @@ mod tests {
     /// as in scenes; a name in two files is an error, and other files are left.
     #[test]
     fn data_reads_json_and_yaml() {
-        let dir = std::env::temp_dir().join(format!("gay-data-yaml-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-data-yaml-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("data")).unwrap();
         let w = |n: &str, t: &str| std::fs::write(dir.join("data").join(n), t).unwrap();
@@ -326,7 +326,7 @@ mod tests {
 
     #[test]
     fn old_bundle_saves_are_adopted_once() {
-        let root = std::env::temp_dir().join(format!("gay-save-adopt-{}", std::process::id()));
+        let root = gay_test_tmp::dir().join(format!("gay-save-adopt-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         let (old, new) = (root.join("game/saves"), root.join("data/saves"));
         std::fs::create_dir_all(&old).unwrap();
@@ -347,7 +347,7 @@ mod tests {
 
     #[test]
     fn slots_round_trip_on_disk() {
-        let dir = std::env::temp_dir().join(format!("gay-engine-saves-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-engine-saves-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let mut s = Saves::open(&dir).unwrap();
         assert!(s.slots.is_empty());
@@ -365,7 +365,7 @@ mod tests {
 
     #[test]
     fn corrupt_slots_are_skipped_and_moved_aside() {
-        let dir = std::env::temp_dir().join(format!("gay-engine-bad-saves-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-engine-bad-saves-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("main.json"), "{\"best\": 1}").unwrap();

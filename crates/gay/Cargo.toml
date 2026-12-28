@@ -72,6 +72,7 @@ serde_yaml_ng = "0.10"
 [dev-dependencies]
 # Skips a test that misses a prerequisite, or fails it under CI (scripts/ci-skips.txt).
 gay-test-skip = { path = "../gay-test-skip" }
+gay-test-tmp = { path = "../gay-test-tmp" }
 # Tests: the particle GPU readback.
 bytemuck = { version = "1", features = ["derive"] }
 # Tests: the URL parser requests go through (src/sandbox_tests.rs).

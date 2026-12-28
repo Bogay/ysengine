@@ -84,7 +84,7 @@ fn a_plugin_adds_an_ask_and_a_signer_that_take_a_secret() {
     assert_eq!(register(&CLASH3).unwrap_err(), "plugin clash3: the ask \"stamp\" is taken");
 
     let at = echo();
-    let dir = std::env::temp_dir().join(format!("gay-extend-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-extend-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("app/test")).unwrap();
     std::fs::create_dir_all(dir.join("secrets")).unwrap();

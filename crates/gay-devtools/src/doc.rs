@@ -934,7 +934,7 @@ def demo-d: vector(1 2)
         fn new(tag: &str) -> Tmp {
             use std::sync::atomic::{AtomicUsize, Ordering};
             static N: AtomicUsize = AtomicUsize::new(0);
-            let d = std::env::temp_dir().join(format!("gay-doc-{tag}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
+            let d = gay_test_tmp::dir().join(format!("gay-doc-{tag}-{}-{}", std::process::id(), N.fetch_add(1, Ordering::SeqCst)));
             let _ = std::fs::remove_dir_all(&d);
             std::fs::create_dir_all(&d).unwrap();
             Tmp(d)

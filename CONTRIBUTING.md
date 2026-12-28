@@ -131,6 +131,9 @@ display, a window under `xvfb-run` on a machine without one, or the browser thro
   (`crates/gay-test-skip`, a dev-dependency) or `skip('ID', 'why')` from `web/test-skip.mjs`
   in the node tests, never with a bare return: locally it prints `SKIP ID: why` and
   passes, under CI it fails unless `scripts/ci-skips.txt` lists ID.
+- A Rust test writes its files under `gay_test_tmp::dir()` (`crates/gay-test-tmp`, a dev-dependency),
+  not `std::env::temp_dir()`: the folder goes away when the test program ends, also after a failed
+  test. The check's `temp-files` step fails when the Rust tests leave anything else behind.
 - `just perf --against OTHER/gay` checks for slowdowns against another build of the engine; see
   [docs/performance.md](docs/performance.md#regression-check).
 

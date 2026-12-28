@@ -9,7 +9,7 @@ use std::collections::VecDeque;
 #[test]
 fn a_video_draws_its_frame_at_its_tick_time() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-video-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-video-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("assets/clips")).unwrap();
     std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/video/steps.webm"), dir.join("assets/clips/steps.webm")).unwrap();
     let src = "!ys-0\ndefn config()::\n  width: 64\n  height: 48\n  tick-rate: 60\n  requires: [video]\n\
@@ -48,7 +48,7 @@ fn a_video_draws_its_frame_at_its_tick_time() {
 #[test]
 fn a_replay_shows_the_same_frames() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-engine-video-replay-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-video-replay-{}", std::process::id()));
     std::fs::create_dir_all(dir.join("assets")).unwrap();
     std::fs::copy(concat!(env!("CARGO_MANIFEST_DIR"), "/../../tests/video/steps.webm"), dir.join("assets/steps.webm")).unwrap();
     let src = "!ys-0\ndefn config()::\n  width: 64\n  height: 48\n  tick-rate: 20\n  requires: [video]\n\

@@ -6,7 +6,7 @@ use super::*;
 /// memory (not the folder's), and a scrub back or a recall cuts or ends it.
 #[test]
 fn a_movie_renders_the_take() {
-    let dir = std::env::temp_dir().join(format!("gay-host-movie-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-host-movie-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // On disk: a game that only draws black. In memory: one that goes white each 30th update.
@@ -213,7 +213,7 @@ fn a_hosted_game_asks_for_a_frame_only_with_news() {
 /// them under the game's scoped names.
 #[test]
 fn a_hosted_games_meshes_go_back_in_its_replies() {
-    let dir = std::env::temp_dir().join(format!("gay-host-meshes-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-host-meshes-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let tri = "\"positions\" vector(0 0 0 1 0 0 0 1 0)";
@@ -285,7 +285,7 @@ fn a_freed_mesh_stays_for_the_view_before() {
 /// many ran at once, and none across a restart, a recall or a new state.
 #[test]
 fn a_view_comes_with_the_one_before_it() {
-    let dir = std::env::temp_dir().join(format!("gay-host-pair-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-host-pair-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let code = "!ys-0\ndefn config():: {width: 32, height: 18}\ndefn init(env):: {t: 0}\ndefn update(s in): assoc(s \"t\" (s.t + 1))\ndefn view(s)::\n- rect:: vector(s.t 0 1 1)\n";
@@ -315,7 +315,7 @@ fn a_view_comes_with_the_one_before_it() {
 /// further than its end. `watch` tells the state after each update.
 #[test]
 fn a_hosted_game_plays_a_recording() {
-    let dir = std::env::temp_dir().join(format!("gay-host-replay-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-host-replay-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let code = "!ys-0\ndefn config():: {width: 32, height: 18}\ndefn init(env): hash-map(\"x\" 0 \"best\" get-in(env [\"saves\" \"main\" \"best\"]) \"way\" get-in(env [\"params\" \"way\"]))\ndefn update(s in): fx(assoc(s \"x\" (s.x + if(get(in.keys \"right\") 10 1))) hash-map(\"save\" hash-map(\"best\" 99)))\ndefn view(s)::\n- rect:: vector(s.x 0 1 1)\n";

@@ -294,7 +294,7 @@ mod tests {
     /// way is brought along; slots it didn't touch stay as the merge left them.
     #[test]
     fn saves_made_during_a_confirm_are_kept() {
-        let home = std::env::temp_dir().join(format!("gay-confirm-saves-{}", std::process::id()));
+        let home = gay_test_tmp::dir().join(format!("gay-confirm-saves-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&home);
         let (old, new) = (home.join("trial/x/saves"), home.join("saves"));
         std::fs::create_dir_all(&new).unwrap();

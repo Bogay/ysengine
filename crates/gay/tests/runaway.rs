@@ -34,7 +34,7 @@ const RUNAWAYS: &[(&str, &str, &str)] = &[
 /// A game whose `phase` (init, update or view) runs `body` (update on its
 /// second tick, so the first one passes).
 fn game(tag: &str, phase: &str, body: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("gay-runaway-{tag}-{phase}-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-runaway-{tag}-{phase}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let (init, update, view) = match phase {

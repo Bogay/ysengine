@@ -52,7 +52,7 @@ fn an_address_of_ones_own() {
 
 /// A game in a temp folder that counts its updates and logs each tenth.
 fn counter(name: &str) -> (Game, std::path::PathBuf) {
-    let dir = std::env::temp_dir().join(format!("gay-remote-{name}-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-remote-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -226,7 +226,7 @@ fn a_linked_game_answers_the_editors_tools() {
 /// playing the game): one for the first update, held after it, or one an update.
 #[test]
 fn a_step_runs_on_the_input_it_sends() {
-    let dir = std::env::temp_dir().join(format!("gay-remote-input-{}", std::process::id())).join("game");
+    let dir = gay_test_tmp::dir().join(format!("gay-remote-input-{}", std::process::id())).join("game");
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let code = "!ys-0\ndefn config():: {title: Keys, width: 32, height: 18, tick-rate: 50}\ndefn init(env):: {held: 0, pressed: 0, dts: []}\ndefn update(s in):\n  h =: if(get(in.keys \"z\") 1 0)\n  p =: if(get(in.pressed \"z\") 1 0)\n  =>: assoc(s \"held\" (s.held + h) \"pressed\" (s.pressed + p) \"dts\" conj(s.dts in.dt))\ndefn view(s):: []\n";
@@ -496,7 +496,7 @@ fn sent_files_reload_the_game() {
 /// that links gets all of them (src/remote/sync.rs); plugin manifests never go.
 #[test]
 fn a_new_link_gets_every_change_so_far() {
-    let dir = std::env::temp_dir().join(format!("gay-remote-watch-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-remote-watch-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("plugins/cam")).unwrap();
     std::fs::write(dir.join("main.ys"), "a").unwrap();

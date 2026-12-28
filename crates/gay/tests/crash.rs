@@ -13,8 +13,8 @@ fn root() -> &'static Path {
 #[cfg(target_os = "linux")]
 #[test]
 fn bundled_game_without_a_display_logs_why() {
-    let out = std::env::temp_dir().join(format!("gay-crash-bundle-{}", std::process::id()));
-    let data = std::env::temp_dir().join(format!("gay-crash-data-{}", std::process::id()));
+    let out = gay_test_tmp::dir().join(format!("gay-crash-bundle-{}", std::process::id()));
+    let data = gay_test_tmp::dir().join(format!("gay-crash-data-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&data);
     let _ = std::fs::remove_dir_all(&out);
     let made = Command::new(env!("CARGO_BIN_EXE_gay"))

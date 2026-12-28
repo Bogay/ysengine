@@ -943,7 +943,7 @@ mod tests {
 
     #[test]
     fn a_game_folder_or_a_folder_of_games() {
-        let root = std::env::temp_dir().join(format!("bench-dirs-{}", std::process::id()));
+        let root = gay_test_tmp::dir().join(format!("bench-dirs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         for g in ["a", "b"] {
             std::fs::create_dir_all(root.join(g)).unwrap();

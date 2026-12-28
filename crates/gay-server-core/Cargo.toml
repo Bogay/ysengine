@@ -49,5 +49,6 @@ json-order = ["gay-ys/json-order"]
 gay-http = { path = "../gay-http", features = ["ureq"] }
 
 [dev-dependencies]
+gay-test-tmp = { path = "../gay-test-tmp" }
 # packages.rs tests read each plugin.yaml.
 serde_yaml_ng = "0.10"

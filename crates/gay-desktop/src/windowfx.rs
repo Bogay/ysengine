@@ -259,7 +259,7 @@ mod tests {
 
     #[test]
     fn icons_and_cursor_images_load_from_assets() {
-        let dir = std::env::temp_dir().join(format!("gay-windowfx-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-windowfx-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         image::RgbaImage::from_pixel(3, 2, image::Rgba([255, 0, 0, 255])).save(dir.join("dot.png")).unwrap();
         let (rgba, w, h) = load_png(&dir, "dot").unwrap();

@@ -50,7 +50,7 @@ pub fn parts_of(name: &str) -> &'static [Part] {
         // Reads the logs of the part's own steps.
         "skips" => &ALL,
         "crate-tests" | "crate-check" => &[Part::Crates1, Part::Crates2],
-        "rust-tests" | "relay-conformance" | "clippy" | "parse-guard" | "ysc-clippy" | "kani" | "miri" => &[Part::Rust],
+        "rust-tests" | "temp-files" | "relay-conformance" | "clippy" | "parse-guard" | "ysc-clippy" | "kani" | "miri" => &[Part::Rust],
         "fuzz" | "server-apps" | "leaderboard-workers" | "core-wasm" => &[Part::Fuzz],
         _ => &[Part::Web],
     }

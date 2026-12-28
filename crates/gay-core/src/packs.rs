@@ -268,7 +268,7 @@ mod tests {
 
     #[test]
     fn pack_assets_come_from_the_plugin_folder() {
-        let dir = std::env::temp_dir().join(format!("gay-packs-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-packs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("assets")).unwrap();
         std::fs::create_dir_all(dir.join("plugins/ui/assets/buttons")).unwrap();

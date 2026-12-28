@@ -237,7 +237,7 @@ mod tests {
 
     #[test]
     fn finds_problems_in_a_game_folder() {
-        let dir = std::env::temp_dir().join(format!("gay-lint-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-lint-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(dir.join("main.ys"), "defn init(env): helper(1)  \n").unwrap();
         std::fs::write(dir.join("src/util.ys"), "defn helper(x): nosuch(x)\n").unwrap();
@@ -268,7 +268,7 @@ mod tests {
     /// arity; their stand-in file reports nothing itself.
     #[test]
     fn wasm_plugin_functions_are_known() {
-        let dir = std::env::temp_dir().join(format!("gay-lint-wasm-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-lint-wasm-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("plugins/fuzz")).unwrap();
         std::fs::write(dir.join("plugins/fuzz/plugin.yaml"), "kind: wasm\nfunctions:\n  fbm: {args: x y octaves, doc: Noise}\n  hull: {}\n").unwrap();
@@ -284,7 +284,7 @@ mod tests {
     /// A plugin folder config requires: doesn't name is unused-plugin.
     #[test]
     fn unused_plugin_folders_are_found() {
-        let dir = std::env::temp_dir().join(format!("gay-lint-unused-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-lint-unused-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("plugins/used")).unwrap();
         std::fs::create_dir_all(dir.join("plugins/idle")).unwrap();
@@ -300,7 +300,7 @@ mod tests {
 
     #[test]
     fn plugin_public_names_take_its_prefix() {
-        let dir = std::env::temp_dir().join(format!("gay-lint-prefix-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-lint-prefix-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("plugins/trail")).unwrap();
         std::fs::create_dir_all(dir.join("plugins/ase-tool")).unwrap();
@@ -320,7 +320,7 @@ mod tests {
 
     #[test]
     fn fix_rewrites_and_keeps_the_meaning() {
-        let dir = std::env::temp_dir().join(format!("gay-lint-fix-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-lint-fix-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let main = "defn init(env): 0\ndefn view(s):\n  xs =: vec(map(inc s))\n  =>: vector(first(xs) str(\"a\") if(s true false))\n";
         std::fs::write(dir.join("main.ys"), main).unwrap();
@@ -335,7 +335,7 @@ mod tests {
 
     #[test]
     fn custom_rules_from_lint_yaml() {
-        let dir = std::env::temp_dir().join(format!("gay-lint-custom-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-lint-custom-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("main.ys"), "defn init(env): 0\ndefn view(s):\n  =>: draw-image(\"hero\" 1 2)\ndefn sprite-at(i x y): draw-image(i x y)\ndefn draw-image(i x y): vector(i x y)\n").unwrap();
         let yaml = "custom:\n  - id: my-game/no-raw-draw\n    group: engine\n    message: draw sprites with sprite-at\n    pattern: draw-image($IMG $$$)\n    not-inside: defn sprite-at\n    fix: sprite-at($IMG $$$)\n";
@@ -355,7 +355,7 @@ mod tests {
 
     #[test]
     fn rule_functions_lint_as_and_a_plugin_s_rules() {
-        let dir = std::env::temp_dir().join(format!("gay-lint-fns-{}", std::process::id()));
+        let dir = gay_test_tmp::dir().join(format!("gay-lint-fns-{}", std::process::id()));
         std::fs::create_dir_all(dir.join("lint")).unwrap();
         std::fs::create_dir_all(dir.join("plugins/fx")).unwrap();
         std::fs::write(dir.join("main.ys"), "defmacro defsys [sig & body]: nil\ndefsys tick(s):\n  nosuch(s)\ndefn init(env): vector(1 2 3 4 5 6)\ndefn update(s in): fx-burst(s)\ndefn config():: {requires: [fx]}\n").unwrap();

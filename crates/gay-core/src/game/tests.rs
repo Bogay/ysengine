@@ -4,7 +4,7 @@ use super::*;
 
 #[test]
 fn requires_loads_built_in_packages_among_the_sources() {
-    let dir = std::env::temp_dir().join(format!("gay-builtins-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-builtins-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::create_dir_all(dir.join("plugins/grid")).unwrap();
@@ -45,7 +45,7 @@ fn init_meshes_come_out_for_the_window() {
 /// What init asks for is done as if the first update had asked, ahead of its own.
 #[test]
 fn every_effect_is_honoured_from_init() {
-    let dir = std::env::temp_dir().join(format!("gay-init-fx-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-init-fx-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let src = r#"!ys-0
 defn config()::
@@ -169,7 +169,7 @@ fn shaped_text_measures_and_wraps() {
 
 /// A game folder with one font, named `name`, copied from `font` (under the repo root).
 fn font_game(tag: &str, name: &str, font: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("gay-shaping-{tag}-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-shaping-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("assets")).unwrap();
     let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
@@ -320,7 +320,7 @@ fn missing_cjk_measures_its_cell() {
 /// has it (config `fonts`, #507), else as before.
 #[test]
 fn fallback_fonts_reach_text_width() {
-    let dir = std::env::temp_dir().join(format!("gay-font-fallback-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-font-fallback-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("assets")).unwrap();
     let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
@@ -350,7 +350,7 @@ fn fallback_fonts_reach_text_width() {
 
 #[test]
 fn config_overrides_replace_package_files() {
-    let dir = std::env::temp_dir().join(format!("gay-override-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-override-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     for d in ["assets", "prefabs", "plugins/ui/assets", "plugins/ui/prefabs"] {
         std::fs::create_dir_all(dir.join(d)).unwrap();
@@ -383,7 +383,7 @@ fn config_overrides_replace_package_files() {
 
 #[test]
 fn renamed_package_files_keep_their_old_address() {
-    let dir = std::env::temp_dir().join(format!("gay-renamed-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-renamed-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     for d in ["assets", "plugins/ui/assets/ui", "plugins/ui/prefabs"] {
         std::fs::create_dir_all(dir.join(d)).unwrap();
@@ -437,7 +437,7 @@ fn joined_sources_map_errors_to_their_files() {
 /// editing one hot-reloads the game and keeps its state.
 #[test]
 fn games_can_have_several_files() {
-    let dir = std::env::temp_dir().join(format!("gay-multi-file-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-multi-file-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(dir.join("src/a-base.ys"), "!ys-0\ndefn multi-base(): 40\n").unwrap();
@@ -480,7 +480,7 @@ fn games_can_have_several_files() {
 /// hot-reloads the game.
 #[test]
 fn plugins_load_with_the_game_files() {
-    let dir = std::env::temp_dir().join(format!("gay-plugins-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-plugins-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::create_dir_all(dir.join("plugins/twice")).unwrap();
@@ -543,7 +543,7 @@ fn plugins_load_with_the_game_files() {
 /// plugin with a built-in's name.
 #[test]
 fn plugin_problems_stop_the_game() {
-    let dir = std::env::temp_dir().join(format!("gay-plugin-problems-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-plugin-problems-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let w = |p: &str, t: &str| {
         let f = dir.join(p);
@@ -582,7 +582,7 @@ fn plugin_problems_stop_the_game() {
 /// game by its file.
 #[test]
 fn wasm_plugins_load_with_the_game() {
-    let dir = std::env::temp_dir().join(format!("gay-wasm-plugins-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-wasm-plugins-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("plugins/calc")).unwrap();
     let module = |k: i32| {
@@ -625,7 +625,7 @@ fn wasm_plugins_load_with_the_game() {
 /// the game by name, and a manifest edit is a hot reload.
 #[test]
 fn plugin_manifests_and_settings() {
-    let dir = std::env::temp_dir().join(format!("gay-plugin-manifests-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-plugin-manifests-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("plugins/a")).unwrap();
     std::fs::write(dir.join("plugins/a/05-a.ys"), "!ys-0\ndefn a-speed(): get(plugin-config(\"a\") \"speed\" 1)\n").unwrap();
@@ -671,7 +671,7 @@ fn plugin_manifests_and_settings() {
 /// file pauses the game until it is fixed, and the fix still arrives.
 #[test]
 fn scene_files_and_live_edits() {
-    let dir = std::env::temp_dir().join(format!("gay-scene-edit-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-scene-edit-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("scenes")).unwrap();
     std::fs::write(
@@ -736,7 +736,7 @@ fn scene_files_and_live_edits() {
 /// arrives as the "input" of input.scene-edit.
 #[test]
 fn input_file_reaches_env_and_edits() {
-    let dir = std::env::temp_dir().join(format!("gay-input-file-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-input-file-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -775,7 +775,7 @@ fn input_file_reaches_env_and_edits() {
 /// exit stops the game with an error, after a reload too.
 #[test]
 fn games_cannot_exit_the_engine() {
-    let dir = std::env::temp_dir().join(format!("gay-no-exit-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-no-exit-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     // ysc has no host interop at all (crates/gay-ys/README.md): a game can't
@@ -1030,7 +1030,7 @@ fn the_precompiled_prelude_is_this_prelude_compiled() {
 #[test]
 fn start_only_config_keys_outlast_a_hot_reload() {
     let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-cfg-reload-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-cfg-reload-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let src = |title: &str, relay: &str| {
@@ -1060,7 +1060,7 @@ fn start_only_config_keys_outlast_a_hot_reload() {
 #[test]
 fn moved_config_keys_stop_the_game() {
     let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = std::env::temp_dir().join(format!("gay-cfg-moved-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-cfg-moved-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let write = |config: &str| {
@@ -1091,7 +1091,7 @@ fn moved_config_keys_stop_the_game() {
 /// an unknown one stops it before init, and a fix on hot reload starts it.
 #[test]
 fn config_requires() {
-    let dir = std::env::temp_dir().join(format!("gay-requires-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-requires-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let src = |req: &str| format!("!ys-0\ndefn config():: {{requires: {req}}}\ndefn init(env):: {{n: 1}}\ndefn update(s in): s\ndefn view(s): vector()\n");
@@ -1127,7 +1127,7 @@ fn config_requires() {
 /// update.
 #[test]
 fn native_plugin_requires_and_runs() {
-    let dir = std::env::temp_dir().join(format!("gay-native-plugin-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-native-plugin-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -1150,7 +1150,7 @@ fn native_plugin_requires_and_runs() {
 /// changed file applies at once, and null goes back.
 #[test]
 fn lang_tables_and_locale_effect() {
-    let dir = std::env::temp_dir().join(format!("gay-lang-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-lang-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("lang")).unwrap();
     std::fs::write(dir.join("lang/en.yaml"), "hi: Hello\nbye: Bye\n").unwrap();
@@ -1209,7 +1209,7 @@ fn system_locales_from_posix_names() {
 /// hot reload; config `wake` turns on mouse-move updates.
 #[test]
 fn tick_rate_effect_and_wake() {
-    let dir = std::env::temp_dir().join(format!("gay-tick-rate-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-tick-rate-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     let src = "!ys-0\n\
@@ -1262,7 +1262,7 @@ fn picks_wait_for_the_next_input() {
 /// input, like one from update (#670).
 #[test]
 fn picks_from_init_wait_for_the_first_input() {
-    let dir = std::env::temp_dir().join(format!("gay-init-picks-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-init-picks-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -1292,7 +1292,7 @@ fn picks_from_init_wait_for_the_first_input() {
 #[test]
 fn fs_requests_are_answered_in_the_next_input() {
     let src = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../..")).join("crates/gay/src/testdata/files");
-    let root = std::env::temp_dir().join(format!("gay-engine-fs-game-{}", std::process::id()));
+    let root = gay_test_tmp::dir().join(format!("gay-engine-fs-game-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&root);
     std::fs::create_dir_all(root.join("scenes")).unwrap();
     std::fs::write(root.join("notes.txt"), "x").unwrap();
@@ -1402,7 +1402,7 @@ pub(super) fn write_and_bump_mtime(path: &Path, content: &str, secs_ahead: u64) 
 /// `cell-center`) with `src/20-grid.ys` and `main.ys` as given; the error
 /// it stops with.
 fn shadow_error(tag: &str, grid: &str, update: &str) -> String {
-    let dir = std::env::temp_dir().join(format!("gay-shadow-{tag}-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-shadow-{tag}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(dir.join("src/20-grid.ys"), grid).unwrap();
@@ -1441,7 +1441,7 @@ fn error_inside_the_replacement_called_by_the_prelude_has_the_hint() {
 /// before the game, keeps clojure.core's, so its error is not the game's doing.
 #[test]
 fn no_hint_for_a_clojure_core_name() {
-    let dir = std::env::temp_dir().join(format!("gay-shadow-core-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-shadow-core-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("src")).unwrap();
     std::fs::write(dir.join("src/20-grid.ys"), "!ys-0\ndefn take(a): a\n").unwrap();
@@ -1471,7 +1471,7 @@ fn wrong_arity_call_from_the_game_has_no_hint() {
 fn reload_of_a_src_file_reaches_its_callers() {
     let _guard = crate::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     for head in ["!ys-0\n", ""] {
-        let dir = std::env::temp_dir().join(format!("gay-reload-src-{}-{}", std::process::id(), head.len()));
+        let dir = gay_test_tmp::dir().join(format!("gay-reload-src-{}-{}", std::process::id(), head.len()));
         std::fs::create_dir_all(dir.join("src")).unwrap();
         std::fs::write(dir.join("src/10-bump.ys"), format!("{head}defn bump(n):\n  n + 1\n")).unwrap();
         std::fs::write(dir.join("main.ys"), format!("{head}defn init(env):\n  hash-map(\"n\" 0)\n\ndefn update(s in):\n  assoc(s \"n\" bump(get(s \"n\")))\n\ndefn view(s):\n  vector()\n")).unwrap();

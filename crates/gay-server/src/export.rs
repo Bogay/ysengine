@@ -393,7 +393,7 @@ mod tests {
 
     #[test]
     fn writes_only_inside() {
-        let out = std::env::temp_dir().join(format!("gay-export-unit-{}", std::process::id()));
+        let out = gay_test_tmp::dir().join(format!("gay-export-unit-{}", std::process::id()));
         for bad in ["../x", "/etc/x", "a/../../x", "", MARKER] {
             assert!(write(&out, bad, b"").is_err(), "{bad:?}");
         }

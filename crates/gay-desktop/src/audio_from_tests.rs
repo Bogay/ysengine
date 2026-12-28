@@ -85,7 +85,7 @@ fn a_loop_from_far_in_starts_at_once() {
 /// 1/1000 a second (so a sample says when in the file it is), in a fresh
 /// folder: `name`.wav there.
 fn ramp_wav(name: &str, secs: u32) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("gay-from-{name}-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-from-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let n = secs * 8000;
     let mut b = Vec::new();

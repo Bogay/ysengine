@@ -38,6 +38,7 @@ gay-yarn = { path = "../gay-yarn" }
 gay-ys-host = { path = "../gay-ys-host" }
 
 [dev-dependencies]
+gay-test-tmp = { path = "../gay-test-tmp" }
 # WebAssembly plugin modules for tests, written as WAT (testrun.rs).
 wat = "1"
 # The rigged test model (testrun.rs).

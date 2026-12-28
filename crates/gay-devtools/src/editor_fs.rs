@@ -60,7 +60,7 @@ mod tests {
 
     #[test]
     fn the_editor_answers_pkg_and_a_server_apps_code() {
-        let root = std::env::temp_dir().join(format!("gay-editor-fs-{}", std::process::id()));
+        let root = gay_test_tmp::dir().join(format!("gay-editor-fs-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         std::fs::write(root.join("main.ys"), "!ys-0\n").unwrap();
