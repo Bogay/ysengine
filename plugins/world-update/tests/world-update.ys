@@ -8,7 +8,8 @@
 H1 =: 'sha256-one'
 H2 =: 'sha256-two'
 DID =: 'did:web:bogay.dev'
-SRC =: 'https://shelf.example.org/carts/7.release.json'
+SRC =: 'https://bogay.dev/.well-known/gay/forest.json'
+ON-SHELF =: 'https://shelf.example.org/games/carts/7.release.json'
 
 defn rel(rs): hash-map("ok" true "status" 200 "now" 1000 "signer" {"did" DID} "release" hash-map("id" "bogay.dev/forest" "did" DID "releases" rs))
 
@@ -33,6 +34,18 @@ defn ops(fx): mapv(\(get(_ "http") || get(_ "game")) fx)
 polls =: step(hub() {"dt" 0.1})
 first-time =: polled(hub() [R2-PLAIN R1])
 said-now =: fx-split(wu-answer(first-time.0 "forest" "now"))
+
+# On a shelf the package has another name: its entry is found by the hash.
+defn shelved(rs): polled(hub({"own" [DID]} {"sources" [ON-SHELF]}) rs)
+defn shelf-says(r a): step(r.0 {"dt" 0.1 "http" {"wu-shelf:forest" a}})
+OTHER =:: {"id": "someone.example/forest", "version": "1.1.0", "hash": "sha256-other", "url": "carts/9.gay"}
+OURS =:: {"id": "bogay.dev/forest", "version": "1.1.0", "hash": "sha256-two", "url": "carts/8.gay"}
+look =: shelved([R2-PLAIN R1])
+listed =: shelf-says(look {"ok" true "status" 200 "body" {"format" "gay-shelf/1" "games" [OTHER OURS]}})
+unlisted =: shelf-says(look {"ok" true "status" 200 "body" {"format" "gay-shelf/1" "games" [OTHER]}})
+shelf-down =: shelf-says(look {"ok" false "error" "timed out"})
+elsewhere =: shelved([assoc(R2-PLAIN "urls" ["https://cdn.example.org/f.gay"]) R1])
+look-pinned =: step(wu-pin(look.0 "forest") {"dt" 0.1 "http" {"wu-shelf:forest" {"ok" true "status" 200 "body" {"games" [OURS]}}}})
 waited =: polled(hub({} {"asked" true}) [R2-PLAIN R1])
 long =: polled(assoc-in(hub({"wait" 500} {"asked" true}) ["wu" "worlds" "forest" "seen" H2] 0) [R2-PLAIN R1])
 wants-more =: polled(hub({} {"asked" true "allow" []}) [R2 R1])
@@ -90,7 +103,12 @@ defn w(r): get-in(r.0 ["wu" "worlds" "forest"])
   expect("the first update looks at the statement" ops(polls.1) ["get"])
   expect("as a checked release statement about the world" select-keys(first(polls.1) ["as" "game" "url"]) {"as" "release" "game" "bogay.dev/forest" "url" SRC})
   expect("the first update of a world asks" wu-asks(first-time.0) [{"world" "forest" "version" "1.1.0" "hash" H2 "more" [] "why" "first"}])
-  expect("now downloads only what changed" select-keys(first(said-now.1) ["as" "game" "hash" "from" "url"]) {"as" "pack" "game" true "hash" H2 "from" H1 "url" "https://shelf.example.org/carts/forest-1.1.0.gay"})
+  expect("now downloads only what changed" select-keys(first(said-now.1) ["as" "game" "hash" "from" "url"]) {"as" "pack" "game" true "hash" H2 "from" H1 "url" "https://bogay.dev/.well-known/gay/forest-1.1.0.gay"})
+  expect("a statement on a shelf asks the shelf first" select-keys(first(look.1) ["http" "url" "as"]) {"http" "get" "url" "https://shelf.example.org/games/shelf.json"})
+  expect("and downloads the entry with the release's hash" select-keys(first(listed.1) ["as" "game" "hash" "from" "url"]) {"as" "pack" "game" true "hash" H2 "from" H1 "url" "https://shelf.example.org/games/carts/8.gay"})
+  expect("a shelf without it, or that doesn't answer, leaves the statement's own address" [get(first(unlisted.1) "url") get(first(shelf-down.1) "url")] ["https://shelf.example.org/games/carts/forest-1.1.0.gay" "https://shelf.example.org/games/carts/forest-1.1.0.gay"])
+  expect("a whole address needs no shelf" get(first(elsewhere.1) "url") "https://cdn.example.org/f.gay")
+  expect("a pin while the shelf is asked drops the update" [ops(look-pinned.1) get(w(look-pinned) "step")] [[] nil])
   expect("once answered, a version waits until it was known long enough" [ops(waited.1) wu-asks(waited.0)] [[] []])
   expect("then it applies by itself" ops(long.1) ["get"])
   expect("wanting more always asks" get(first(wu-asks(wants-more.0)) "more") ["http api.forest.example"])
