@@ -1,5 +1,6 @@
 # The conflict plugin's source: Rust built to a WebAssembly module, which
-# ../plugins/conflict/conflict.wasm is. Rebuild it with ./build.sh after a change.
+# ../plugins/conflict/conflict.wasm is. Build it again after a change with
+# scripts/wasm-plugins.sh conflict; `cargo xtask check` fails while the two differ.
 [package]
 name = "conflict"
 version = "1.0.0"

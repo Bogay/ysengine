@@ -119,6 +119,11 @@ Its `wasm-sizes` step (`cargo xtask wasm-sizes`) keeps the browser's wasm packag
 gzipped sizes in `scripts/wasm-sizes.txt`. A change that needs more raises the number and says
 why, with the sizes before and after.
 
+Its `wasm-plugins` step (`scripts/wasm-plugins.sh --check`) builds the WebAssembly plugins kept in
+git (`terra.wasm`, `conflict.wasm`) from their `plugin-src/` again and fails when a byte differs.
+After a change to a source, or to `crates/gay-guest-abi`, run `scripts/wasm-plugins.sh` and commit
+the modules. The script names the one Rust version they are built with.
+
 Then look at the change working, not only the tests: `gay shot` for pixels without a
 display, a window under `xvfb-run` on a machine without one, or the browser through
 `python3 web/serve.py`. Agents working in this repo use the `/verify` skill

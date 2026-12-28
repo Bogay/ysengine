@@ -111,6 +111,13 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         s.skip("core-wasm", "no wasm32 target (rustup target add wasm32-unknown-unknown)");
     }
 
+    // The WebAssembly plugins kept in git are what their Rust source builds, and its tests pass.
+    if has("rustup") {
+        s.run("wasm-plugins", cmd(&["scripts/wasm-plugins.sh", "--check"]));
+    } else {
+        s.skip("wasm-plugins", "no rustup, which gets the Rust version they are built with");
+    }
+
     // The comments' links and markup, private items' too: a link to what isn't there, or a
     // <name> outside backticks, which rustdoc reads as HTML. The release profile, so build
     // scripts and macros come from the build above.

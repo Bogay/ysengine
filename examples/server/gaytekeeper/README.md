@@ -86,7 +86,7 @@ it conflicts with main in `web/engine.js` (lines 120-134 and 300 there, by #1410
 - When GitHub doesn't answer or the run is cut short, the comment is only "it conflicts with main".
 
 The merge is a function in Rust, in the WebAssembly plugin `plugins/conflict` with its source in
-`plugin-src`. `plugin-src/build.sh` builds it and holds it against `git merge-tree`.
+`plugin-src`. `scripts/wasm-plugins.sh conflict` builds it and holds it against `git merge-tree`.
 
 ## Reviews and CODEOWNERS
 
