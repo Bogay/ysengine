@@ -8,7 +8,7 @@
 //   - init's meshes come out before the first update (takeInitMeshes);
 //   - a clock that is not a number or without end changes nothing;
 //   - online play's calls: env.net, frames (snap, load, advance, render), hashes,
-//     and a save that waits for its tick to settle;
+//     a save that waits for its tick to settle, and a rollback over a tick-rate change;
 //   - a game package's progress, and `requires:` of what the page lacks;
 //   - env keys from the page, and a sandbox.
 // Skipped when web/engine/pkg is not built (scripts/build-web.sh).
@@ -28,6 +28,7 @@ globalThis.fetch = (url, opts) => {
 };
 const { loadEngine } = await import('./wasm.js');
 const m = await loadEngine();
+const { CoreGame } = await import('./core-game.js');
 
 let failed = 0;
 const check = (what, ok, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: ${detail}`}`); };
@@ -138,6 +139,39 @@ defn view(state):
   g.setOnline(undefined, undefined, JSON.stringify({ main: { n: 9 } }));
   g.restart(1);
   check('offline again, init sees its slots and no env.net', st().me == null && st().slots === 1, g.state());
+  g.free();
+}
+{
+  // A rollback over a tick-rate effect: the ticks run again get the frame's `dt`
+  // (engine.js rollbackRun and rollbackLoad, with a stand-in for the room).
+  const g = open(`!ys-0
+defn config():
+  =>: hash-map("title" "t" "tick-rate" 60)
+defn init(env):
+  =>: hash-map("n" 0 "time" 0)
+defn update(state in):
+  n =: inc(state.n)
+  s =: assoc(state "n" n "time" (state.time + in.dt))
+  =>: if((n == 2) fx(s hash-map("tick-rate" 30)) s)
+defn view(state):
+  =>: vector()
+`);
+  g.setOnline(JSON.stringify({ me: 0, players: 2 }), undefined, '{}');
+  g.restart(1);
+  const page = Object.assign(Object.create(CoreGame.prototype), {
+    core: g, config: { 'tick-rate': 60 }, tick: 0, stats: {}, error: null, log() {}, notes() {}, fsRequests: [], picks: [],
+    net: { lock: { run: () => ({ inputs: [{}, {}], changes: {} }) }, rollback: { frames: new Map(), commits: new Map(), ranTo: 0 } },
+  });
+  const ran = async (from, to) => {
+    for (let t = from; t < to; t++) await page.rollbackRun(t);
+    return JSON.parse(g.state()).time;
+  };
+  await page.rollbackSnap(0);
+  const once = await ran(0, 4);
+  await page.rollbackLoad(1);
+  check('going back over a tick-rate effect brings the rate back', page.config['tick-rate'] === 60, String(page.config['tick-rate']));
+  const again = await ran(1, 4);
+  check('and the ticks run again get the same dt', !page.error && once > 0.09 && again === once, `${page.error} ${once} ${again}`);
   g.free();
 }
 {

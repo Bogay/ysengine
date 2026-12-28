@@ -2165,6 +2165,7 @@ export class Game {
     if (!f) { this.error = `rollback: frame ${id} is not kept`; return; }
     const res = this.ask((core) => core.load(id));
     if (res.error ?? res.data) { this.error = `rollback: ${res.error ?? res.data}`; return; }
+    this.followCore();   // the tick rate of then: the next tick's `dt`
     this.tick = f.tick;
     if (f.videos) this.videos?.restore(f.videos);
     else this.videos?.reset();

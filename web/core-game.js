@@ -11,7 +11,7 @@
 // input answers it); the page only sends what the core hands it, with
 // http.js's `send`.
 //
-// An `fs` request is carried out by the page, (fs.js: the folders
+// An `fs` request is carried out by the page (fs.js: the folders
 // are the browser's storage): the core hands over what the game asked, and
 // the answers go in with a later input.
 //
@@ -388,7 +388,7 @@ export class CoreGame extends Game {
     return true;
   }
 
-  /** The slots the core wrote, into the page's storage . */
+  /** The slots the core wrote, into the page's storage. */
   keepSaved() {
     for (const [slot, data] of JSON.parse(this.core.takeSaved())) this.keepSlot(slot, data);
   }
