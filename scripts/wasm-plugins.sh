@@ -22,6 +22,10 @@ if ! cargo "+$RUST" --version >/dev/null 2>&1 || ! rustup target list --installe
 fi
 export CARGO_TARGET_DIR="$PWD/target/wasm-plugins"
 paths="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src=/registry --remap-path-prefix=$PWD=/engine"
+# With the rust-src component installed, rustc names the standard library's files by where they
+# are here, and without it as /rustc/COMMIT.
+std=$(rustc "+$RUST" --print sysroot)/lib/rustlib/src/rust
+paths+=" --remap-path-prefix=$std=/rustc/$(rustc "+$RUST" -vV | sed -n 's/^commit-hash: //p')"
 
 bad=0 found=0
 for toml in $(git ls-files '*/plugin-src/Cargo.toml'); do
