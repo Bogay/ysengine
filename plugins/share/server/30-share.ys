@@ -267,7 +267,7 @@ defn share-finish-counted(req o):
     wrong =: map-asks(report.files share-check)
     bad =: first(remove(nil? wrong))
     when bad:
-      _ =: ask(sql("UPDATE share_reports SET state = 'open', busy = 0 WHERE id = ?" row.id))
+      _ =: ask(sql("UPDATE share_reports SET state = CASE state WHEN 'sending' THEN state ELSE 'open' END, busy = 0 WHERE id = ?" row.id))
       =>: json(409 hash-map('error' bad 'missing' true))
     _ =: ask(sql("UPDATE share_reports SET state = 'sending' WHERE id = ?" row.id))
     told =: share-tell(req report o.notify)
