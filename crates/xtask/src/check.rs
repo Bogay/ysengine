@@ -348,6 +348,17 @@ fn browser_e2e_ys(s: &mut Steps) {
     s.run("web-open-seats-rollback", with(script("web/open-seats.e2e.ys"), &["rollback"]));
     s.run("web-watch", script("web/watch.e2e.ys"));
     s.run("web-watch-lockstep", with(script("web/watch.e2e.ys"), &["lockstep"]));
+    // A short mixed desktop/browser physics match (scripts/net-physics.sh runs the long
+    // ones, every combination).
+    if !has("xdotool") {
+        return s.skip("net-physics", "no xdotool");
+    }
+    let match_ = || with(script("web/net-physics.e2e.ys"), &["--game", "tumble", "--peers", "db", "--ticks", "1200", "--netcode"]);
+    // Lockstep, desktop and browser in one room.
+    s.run("net-physics", with(match_(), &["lockstep"]));
+    // Rollback (tumble's own) under relay lag: in sync on every settled tick, and they
+    // did roll back.
+    s.run("net-rollback", with(match_(), &["rollback", "--lag", "80", "--jitter", "30"]));
 }
 
 /// The browser e2e tests in JavaScript (web/*.e2e.mjs) in Playwright's Chromium.
@@ -377,18 +388,6 @@ fn browser_e2e(s: &mut Steps) {
     s.run("web-frame", node(&["web/frame.e2e.mjs"]));
     // Games in windows (launch): the frame under the page's strip, input.games, hostile port messages (a server on port 8767).
     s.run("web-launch", node(&["web/launch.e2e.mjs"]));
-    // A short mixed desktop/browser physics match (scripts/net-physics.sh runs the long
-    // ones, every combination).
-    if !has("Xvfb") || !has("xdotool") {
-        s.skip("net-physics", "no Xvfb or xdotool");
-    } else {
-        let match_ = ["web/net-physics.e2e.mjs", "--game", "tumble", "--peers", "db", "--ticks", "1200", "--netcode"];
-        // Lockstep, desktop and browser in one room.
-        s.run("net-physics", with(node(&match_), &["lockstep"]));
-        // Rollback (tumble's own) under relay lag: in sync on every settled tick, and they
-        // did roll back.
-        s.run("net-rollback", with(node(&match_), &["rollback", "--lag", "80", "--jitter", "30"]));
-    }
 }
 
 #[cfg(test)]

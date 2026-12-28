@@ -59,14 +59,15 @@ defn served(site name text tries):
       ask: sleep(50)
       served: site name text (tries - 1)
 
-# examples/server/relay with a database of its own: its ws:// address.
-defn start-relay():
+# examples/server/relay with a database of its own: its ws:// address. more are options
+# of gay-server's, such as ['--lag' '100'].
+defn start-relay(more=[]):
   asks:
     server =: find-gay-server()
     port =: free-port()
     dir =: scratch()
-    argv =: vector(server 'run' 'examples/server/relay' '--port' port '--host' '127.0.0.1' '--db' "$dir/relay.sqlite" '--quiet')
-    s =: start('relay' argv "http://127.0.0.1:$port" '/' dir {})
+    argv =: concat(vector(server 'run' 'examples/server/relay' '--port' port '--host' '127.0.0.1' '--db' "$dir/relay.sqlite" '--quiet') more)
+    s =: start('relay' vec(argv) "http://127.0.0.1:$port" '/' dir {})
     =>: clojure::string/replace(s.base /^http/ 'ws')
 
 # Chrome without a window, on a driver port of its own; opts are wd-start's.

@@ -1,0 +1,248 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# Plays a physics game online, two machines in one room, and checks that they
+# stay in sync: the engine's desync check (docs/multiplayer.md) compares the
+# players' state hashes every 60 network ticks, and this waits until every
+# peer has seen the others' hash match its own past --ticks, failing on the
+# first mismatch. scripts/net-physics.sh runs the usual combinations.
+#
+#   gay script web/net-physics.e2e.ys [--game tumble] [--peers db] [--ticks 5000]
+#     [--seed N] [--lag MS] [--jitter MS] [--relay ws://HOST:PORT] [--netcode rollback]
+#
+# --lag and --jitter start the relay with test lag (gay-server --lag MS --jitter
+# MS): lockstep plays slower, and the machines still agree. Any game works,
+# for example `--game pong --peers dd --lag 100 --jitter 30`. --relay plays
+# through a relay already running (the Worker under `wrangler dev`, say)
+# instead of starting examples/server/relay on gay-server.
+# --netcode rollback|lockstep plays that way whatever the game's config
+# says (`run --netcode`, play.html?netcode=), and fails
+# if a peer plays the other way. By rollback the machines guess late inputs,
+# go back when a guess was wrong, and must still agree on every settled tick;
+# with --lag it also checks that rollbacks happened (also for a game whose
+# config chose rollback), and prints how many.
+#
+# --peers names the machines, one letter each: d = desktop (gay run
+# --net, in its own Xvfb display, driven with xdotool), b = browser (a page in
+# Chrome, play.html?net=...). So `db` is a mixed room, `bb` two browsers, `dd`
+# two desktops.
+#
+# Every peer gets random clicks (left and right), arrow keys, space and, now
+# and then, R (which rebuilds the world), worked out from --seed, so
+# a failing run can be tried again. The inputs need not match between runs:
+# lockstep shares whatever was pressed, and the check is that every machine
+# computed the same game from it.
+#
+# Needs Xvfb, ImageMagick's import and, for desktop peers, xdotool.
+
+requires =:: [./online.ys]
+
+DEFAULTS =::
+  game: tumble
+  peers: db
+  ticks: 5000
+  seed: null
+  lag: 0
+  jitter: 0
+  relay: null
+  netcode: null
+
+# The longest a match may take, in seconds.
+TIMEOUT =: 1200
+
+# The options as a map; one that isn't there stops the script.
+defn options(args opts):
+  key =: subs(str(first(args) '  ') 2)
+  key =: clojure::string/trim(key)
+  =>:
+    cond:
+      empty?(args): opts
+      contains?(DEFAULTS key) && next(args): options(drop(2 args) assoc(opts key second(args)))
+      else: hash-map('bad' first(args))
+
+# A number from 0 to 1 for a peer's step: the same for the same seed.
+defn dice(seed step n):
+  x =: (seed * 7919) + (step * 104729) + (n * 1299709) + 1
+  turn =: fn([v] rem(((v * 48271) + 11) 2147483647))
+  =>: turn(turn(turn(rem(x 2147483647)))) / 2147483647.0
+
+# What a peer does in a step: a click at a part of the picture, a key held, or R.
+KEYS =:: [left, right, up, space]
+defn choose-act(seed step):
+  r =: dice(seed step 0)
+  x =: 0.1 + (0.8 * dice(seed step 1))
+  y =: 0.1 + (0.6 * dice(seed step 2))
+  held =: 50 + int(300 * dice(seed step 3))
+  key =: get(KEYS int(4 * dice(seed step 4)))
+  =>:
+    cond:
+      (r < 0.35): hash-map('click' if((dice(seed step 5) < 0.8) 0 2) 'x' x 'y' y)
+      (r < 0.97): hash-map('key' key 'ms' held)
+      else: hash-map('key' 'r' 'ms' 50)
+
+defn main(*args):
+  asks:
+    o =: options(args DEFAULTS)
+    when get(o 'bad'):
+      exit: 2 "net-physics, $(get(o 'bad')) is no option with a value (the script's first lines list them)"
+    lagged =: (o.lag > 0) || (o.jitter > 0)
+    when o.relay && lagged:
+      exit: 2 '--lag and --jitter set up the relay this starts; give a --relay its own lag'
+    now =: ask(now-ms())
+    seed =: o.seed || rem(now 100000)
+    lag =: if(lagged vector('--lag' o.lag '--jitter' o.jitter '--lag-seed' seed) [])
+    relay =: if(o.relay kept(o.relay) start-relay(lag))
+    base =: if(says(o.peers /b/) serve-web() kept(nil))
+    # The check runs every 60 ticks: the first one at or past --ticks.
+    target =: 60 * quot((o.ticks + 59) 60)
+    room =: "$relay/physics-$seed"
+    say: "# $(o.game) $(o.peers), $target ticks, seed $seed, lag $(o.lag) and $(o.jitter) ms"
+    m =: hash-map('opts' o 'room' room 'base' base 'began' now)
+    peers =: join-all(m vec(str(o.peers)) [])
+    last =: play(m peers seed target 0 0)
+    line =: clojure::string/join(', ' map(told last))
+    say: "# $line"
+    modes =: distinct(mapv(\(get(_ 'rollback')) last))
+    rolled =: reduce(+ 0 map(\(get(_ 'misses')) last))
+    check 'every machine is in sync': every?(\(_.matched >= target) last) true
+    check 'all by one netcode': vec(modes) vector(if(o.netcode (o.netcode == 'rollback') first(modes)))
+    when first(modes) && lagged:
+      check 'and they rolled back under the lag': (rolled > 0) true
+    finish:
+
+defn kept(v):
+  asks:
+    =>: v
+
+defn told(s): "$(s.name) in sync at tick $(s.matched) ($(s.misses) rollbacks)"
+
+# The machines, joined one after the other.
+defn join-all(m kinds peers):
+  asks:
+    if empty?(kinds):
+      =>: peers
+      join-next: m kinds peers
+
+defn join-next(m kinds peers):
+  asks:
+    name =: "p$(count(peers) + 1)"
+    p =: if((str(first(kinds)) == 'b') browser-peer(m name) desktop-peer(m name))
+    all =: join-all(m rest(kinds) conj(peers p))
+    =>: all
+
+defn browser-peer(m name):
+  asks:
+    o =: m.opts
+    b =: open-browser()
+    page-size: b 900 600
+    more =: if(o.netcode str('&netcode=' o.netcode) '')
+    wd-go: b str(m.base 'play.html?net=' url-text(m.room) '&players=2' more '#' o.game)
+    wait-game: b
+    =>: hash-map('name' "$name browser" 'browser' b)
+
+defn desktop-peer(m name):
+  asks:
+    o =: m.opts
+    r =: ask(sh('command -v xdotool' {'capture' true 'check' false}))
+    when not(r.ok):
+      skip 'xvfb-tools': 'no xdotool'
+      exit: 0
+    display =: start-display('1280x720')
+    more =: if(o.netcode vector('--netcode' o.netcode) [])
+    p =: desktop-player(display o.game m.room name concat(['--players' '2'] more))
+    =>: hash-map('name' "$name desktop" 'display' display 'log' p.log)
+
+# Every peer does something, a few times a second, until all have matched past the target:
+# how they stand then.
+defn play(m peers seed target step told-at):
+  asks:
+    for-asks [i range(count(peers))]:
+      act: get(peers i) choose-act((seed + (i * 31)) step)
+    ask: sleep((50 + int(250 * dice(seed step 9))))
+    all =: all-stand(peers [])
+    now =: ask(now-ms())
+    secs =: quot((now - m.began) 1000)
+    when secs > TIMEOUT:
+      exit: 1 "FAIL timed out after $TIMEOUT s"
+    tells =: secs >= (told-at + 15)
+    when tells:
+      line =: clojure::string/join(', ' map(told all))
+      say: "#   $secs s, $line"
+    done =: every?(\(_.matched >= target) all)
+    =>: if(done all play(m peers seed target (step + 1) if(tells secs told-at)))
+
+defn all-stand(peers all):
+  asks:
+    s =: if(empty?(peers) kept(nil) peer-stands(first(peers)))
+    =>: if(s all-stand(rest(peers) conj(all s)) all)
+
+PAGE-MATCH =:: |
+  const g = window.game, n = g.net;
+  return { matched: n?.check.matched ?? 0, rollback: !!n?.rollback, misses: n?.rollback ? n.misses : 0,
+    trouble: n?.desync ?? n?.gone ?? g.error ?? null };
+
+# {"name" "matched" (the last tick in sync) "rollback" "misses"}; trouble stops the script.
+defn peer-stands(p):
+  asks:
+    s =: if(p.browser wd-js(p.browser PAGE-MATCH) log-match(p))
+    when s.trouble:
+      exit: 1 "FAIL $(p.name), $(json/dump(s.trouble))"
+    =>: assoc(s 'name' p.name)
+
+# With GAY_NET_SYNC_LOG the desktop logs the F1 overlay's rollback line once a second.
+MISSES =: /\[net\] rollback:\s.*misses (\d+)/
+
+defn log-match(p):
+  asks:
+    matched =: synced(p)
+    misses =: logged-numbers(p MISSES)
+    bad =: log-lines(p /(?i)out of sync|left the game|lost the relay|panicked|^error|\[net\] relay:/)
+    =>: hash-map('matched' matched 'rollback' boolean(seq(misses)) 'misses' (last(misses) || 0) 'trouble' first(bad))
+
+defn act(p a):
+  asks:
+    if p.browser:
+      act-on-page: p.browser a
+      act-in-window: p a
+
+BOX =:: |
+  const r = document.querySelector('canvas').getBoundingClientRect();
+  return [r.x, r.y, r.width, r.height];
+
+defn act-on-page(b a):
+  asks:
+    if get(a 'key'):
+      wd-press: b a.key a.ms
+      click-canvas: b a
+
+defn click-canvas(b a):
+  asks:
+    box =: wd-js(b BOX)
+    x =: int((box.0 + (a.x * box.2)))
+    y =: int((box.1 + (a.y * box.3)))
+    move =: hash-map('type' 'pointerMove' 'x' x 'y' y 'duration' 0)
+    down =: hash-map('type' 'pointerDown' 'button' a.click)
+    up =: hash-map('type' 'pointerUp' 'button' a.click)
+    mouse =: hash-map('type' 'pointer' 'id' 'mouse' 'parameters' {'pointerType' 'mouse'} 'actions' vector(move down up))
+    ask-it: b 'post' '/actions' hash-map('actions' vector(mouse))
+
+XKEYS =:: {left: Left, right: Right, up: Up, space: space, r: r}
+
+# The window opens once the room starts (every player is in). There is no window manager, so
+# keys go to the window that is given the focus.
+WINDOW =:: |
+  w=$(xdotool search --onlyvisible --name . | head -n 1)
+  [ -n "$w" ] || exit 0
+  xdotool windowfocus "$w"
+CLICK =:: |
+  eval "$(xdotool getwindowgeometry --shell "$w")"
+  xdotool mousemove --window "$w" $((WIDTH * $1 / 1000)) $((HEIGHT * $2 / 1000)) click $3
+KEY =:: |
+  xdotool keydown "$1" sleep "$2" keyup "$1"
+
+defn act-in-window(p a):
+  asks:
+    argv =: if(get(a 'key') window-key(a) window-click(a))
+    ask: run(argv {'env' hash-map('DISPLAY' p.display) 'check' false 'capture' true})
+
+defn window-key(a): vector('sh' '-c' str(WINDOW KEY) 'sh' get(XKEYS a.key) str((a.ms / 1000.0)))
+defn window-click(a): vector('sh' '-c' str(WINDOW CLICK) 'sh' str(int((1000 * a.x))) str(int((1000 * a.y))) str((a.click + 1)))
