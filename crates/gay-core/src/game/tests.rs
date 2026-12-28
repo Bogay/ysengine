@@ -1019,7 +1019,7 @@ fn load_effect_is_answered_in_the_next_input() {
 #[test]
 fn the_precompiled_prelude_is_this_prelude_compiled() {
     // The sources the load (load_source_inner) and the lint's prelude.ys
-    // (gay-ys-host code.rs analyze_file) compile, as build/precompile.rs wrote them.
+    // (gay-ys-host code/read.rs analyze_file) compile, as build/precompile.rs wrote them.
     use gay_ys_host::gay_ys_front::precompiled::matches;
     assert!(matches(PRELUDE_LOAD_PRE, &format!("!ys-0\n{PRELUDE}=>: nil\n")));
     assert!(matches(PRELUDE_LINT_PRE, &format!("!ys-0\n{PRELUDE}")));

@@ -389,7 +389,7 @@ sh-impl-calls =::
 # Every call a shader body can make besides its defshader-fn helpers and
 # Math/ names: the forms defshader compiles itself, then WGSL's built-in
 # functions. gay lint reads this string to check defshader bodies
-# (crates/gay-ys-host/src/code.rs), so keep it one string of names.
+# (crates/gay-ys-host/src/code/read.rs), so keep it one string of names.
 sh-known-names =: |
   let do if cond get get+ nth count image image-repeat image-pixel reduce reduced param fn range range-max
   hash hash2 hash3 noise noise2 noise3

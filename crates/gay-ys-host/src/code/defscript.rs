@@ -3,7 +3,9 @@
 //! each script's props::, emits::, listens:: and hook names without running
 //! the game (the editor's inspector, crates/gay-ys-host/src/code.rs `request`).
 
+use super::read::Walker;
 use super::*;
+use gay_ys::value::Value;
 
 impl Walker<'_> {
     /// The prelude's `defscript name: ...` (46-script.ys): its props::,
