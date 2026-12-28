@@ -5,13 +5,12 @@
 // the game core in the engine's wasm module: web/core-game.js's CoreGame, which extends this Game.
 
 import { GameAudio } from './audio.js';
-import { hostMeshEffect } from './host-meshes.js';
 import * as net from './net.js';
 import { Hosts, viewports } from './host.js';
 import { load as loadYaml } from './vendor/js-yaml.mjs';
 import { keepLog, reports } from './report.js';
 import { MemoryFolder, ServerFolder, Watches, gameFile, isLater, laterAnswer, opfsFolder, pictures, shippedFiles } from './fs.js';
-import { Http, isHttpEffect } from './http.js';
+import { Http } from './http.js';
 import { GamePacks } from './game-packs.js';
 import { Passkey, SecretVault } from './secrets.js';
 import { Notifier, checkNotify } from './notify.js';
@@ -22,10 +21,6 @@ import { feedCanvases, rememberWebGpuLost } from './gpu.js';
 import { Desk, MAIN as MAIN_WINDOW } from './desk.js';
 import { PerfOverlay } from './perf.js';
 import { FramePace } from './pace.js';
-
-/** Is fx a `source` effect (#490)? `{source: NAME, ...}`, or `{source: null,
- *  close: ID}` (crates/gay-core/src/plugin_sources.rs is_effect). */
-export const isSourceEffect = (fx) => typeof fx?.source === 'string' || (fx?.source === null && 'close' in fx);
 
 // The engine's rules for start parameters, file formats and overridden assets
 // are the engine's Rust code, in its wasm module (web/engine/src/rules.rs). A game's loading awaits the module once;
@@ -265,26 +260,7 @@ export function playerLocales() {
   return [...(nav?.languages ?? (nav?.language ? [nav.language] : []))];
 }
 
-// {"locale": code-or-null}, from set-locale (crates/gay-core/prelude/76-lang.ys).
-export function isLocaleEffect(fx) {
-  const keys = Object.keys(fx ?? {});
-  return keys.length === 1 && keys[0] === 'locale' && (fx.locale === null || typeof fx.locale === 'string');
-}
-
 //------------------------------------------------------------ rollback
-
-/** How an effect is handled when ticks may run more than once (crates/gay/src/network/net.rs
- *  fx_class): 'state', 'offline', 'one-shot', 'voice' or 'commit'. The audio
- *  rules (which sounds are voices) are the engine module's (`engine`, loaded
- *  with the game; crates/gay-formats/src/audio_rules.rs). */
-export function fxClass(fx, engine = rules) {
-  if (typeof fx.physics === 'string' || 'tick-rate' in fx || isLocaleEffect(fx) || 'video' in fx) return 'state';
-  if (typeof fx.fs === 'string' || isHttpEffect(fx) || 'game' in fx || 'open' in fx || 'update-again' in fx || 'wake-in' in fx || 'secret' in fx || typeof fx.notify === 'string' || ('pick' in fx && !('sound' in fx))) return 'offline';
-  if ('rumble' in fx || 'log' in fx) return 'one-shot';
-  if ('mesh-make' in fx || 'mesh-free' in fx) return 'commit';
-  const audio = 'sound' in fx || 'sound-stop' in fx || 'music' in fx || 'volume' in fx || 'bus' in fx || 'sound-make' in fx || 'listener' in fx ? engine.audioFxKind(JSON.stringify(fx)) : '';
-  return audio || 'commit';
-}
 
 /** What a rollback game keeps besides net.Rollback. */
 function newRollbackPlay() {
@@ -859,8 +835,12 @@ export class Game {
   async update(_dt, _sent, _shown) { throw new Error(NO_CORE); }
   /** @returns {Promise<any>} */
   async getState() { throw new Error(NO_CORE); }
-  /** @returns {{data?: any[], error?: string}} @param {any} _input */
-  advance(_input) { throw new Error(NO_CORE); }
+  /** @returns {{data?: any, error?: string}} @param {any} _input @param {boolean} _oneShots */
+  advance(_input, _oneShots) { throw new Error(NO_CORE); }
+  /** @param {any[]} _later */
+  commit(_later) { throw new Error(NO_CORE); }
+  /** @param {any[]} _fx */
+  carry(_fx) { throw new Error(NO_CORE); }
   /** @param {any} _input */
   lockstepTick(_input) { throw new Error(NO_CORE); }
   redraw() { throw new Error(NO_CORE); }
@@ -956,44 +936,6 @@ export class Game {
   /** A message from the page (the studio, web/edit.js) in the next update's input.from-host. */
   toPage(msg) { (this.pageInbox ??= []).push(msg); }
 
-  effect(fx) {
-    if ('log' in fx) { const t = typeof fx.log === 'string' ? fx.log : JSON.stringify(fx.log); this.log(t); this.onLogEffect?.(t); /* web/remote.js */ }
-    if ('cmd-reply' in fx && this.cmdSent) {
-      this.cmdSent = false;
-      this.cmds.shift()?.resolve(fx['cmd-reply']);
-    }
-    // sound, sound-stop, music, volume and bus. Catching up plays no one-shots
-    // from the past (voices still follow); a muted hosted game plays nothing.
-    // A sound's `at` counts from the nominal time of the tick that made it.
-    const rate = this.config['tick-rate'];
-    this.audio.effect(fx, this.quiet, !!this.muted, rate ? this.tick / rate : undefined);
-    // A hosted game can't retitle, save to, quit or fullscreen its host's
-    // page, or change its clipboard or cursor. Its host's renderer makes its meshes.
-    if (this.headless) { if ('update-again' in fx || 'wake-in' in fx) this.schedule(fx); return hostMeshEffect(this, fx); }
-    if ('mesh-make' in fx || 'mesh-free' in fx) this.renderer?.meshEffect(JSON.stringify(fx));
-    if (typeof fx['image-drop'] === 'string') this.renderer?.dropImage(fx['image-drop']);
-    if ('title' in fx) document.title = fx.title;
-    if ('quit' in fx && this.far) this.far.end();
-    else if ('quit' in fx) { this.running = false; this.videos?.pause(); this.log('quit'); }
-    if ('ask-close' in fx) this.askClose(fx['ask-close'] === true);
-    if ('fullscreen' in fx) this.setFullscreen(fx.fullscreen);
-    if ('lobby' in fx) this.lobbyEffect(fx);
-    if ('copy' in fx) {
-      const t = typeof fx.copy === 'string' ? fx.copy : JSON.stringify(fx.copy);
-      navigator.clipboard?.writeText(t).catch((e) => this.log(`copy: ${e.message}`));
-    }
-    if ('open' in fx) this.openEffect(fx.open);
-    if ('update-again' in fx || 'wake-in' in fx) this.schedule(fx);
-    if ('cursor' in fx) this.setCursor(fx);
-    if ('ime' in fx) this.setIme(fx.ime);
-    if (this.desk && ('window' in fx || 'window-close' in fx)) this.desk.effect(fx);
-    if ('window-drag' in fx) this.desk?.dragUnderMouse(this.lastMouse, fx['window-drag']);
-    if ('content-scale' in fx) this.setContentScale(fx['content-scale']);
-    if ('font-fallback' in fx) this.setFontFallback(fx['font-fallback']);
-    // Like sounds, no rumbles from the past while catching up.
-    if ('rumble' in fx && !this.quiet) this.rumble(fx);
-  }
-
   /** `update-again` and `wake-in` (#477, #492): one more update of a
    *  turn-based game straight away, or after some seconds, as on the
    *  desktop (crates/gay/src/app/ schedule). Online games run in turns: not there. */
@@ -1064,10 +1006,6 @@ export class Game {
   /** The `content-scale` effect: a resizable game's zoom, 0.5 to 4. Its
    *  logical size becomes the room over this, and the canvas is scaled up. */
   setContentScale(k) {
-    if (typeof k !== 'number' || !(k >= 0.5 && k <= 4)) {
-      this.log(`content-scale wants a number from 0.5 to 4, not ${JSON.stringify(k)}`);
-      return;
-    }
     if (k === (this.contentScale ?? 1)) return;
     this.contentScale = k;
     this.layout();
@@ -2024,29 +1962,17 @@ export class Game {
     const input = { dt, players: step.inputs, tick: this.tick, ...step.changes };
     this.videoTick(input, dt);
     const t0 = performance.now();
-    const res = this.advance(input);
+    const first = t >= r.ranTo;
+    if (first) r.ranTo = t + 1;
+    const res = this.advance(input, first && !quiet);
     this.stats.lastMs = performance.now() - t0;
     this.frameHistory()?.tick(this.tick + 1, this.stats.lastMs, this.stats.lastMs);
     if (res.error) {
       this.error = `update(): ${res.error}`;
       return;
     }
-    const first = t >= r.ranTo;
-    if (first) r.ranTo = t + 1;
-    const commit = [];
-    for (const fx of res.data ?? []) {
-      switch (fxClass(fx)) {
-        case 'state':
-          // The core has applied the others itself.
-          if ('video' in fx) this.videoEffect(fx);
-          break;
-        case 'one-shot': if (first && !quiet) this.effect(fx); break;
-        case 'voice': this.effect(fx); break;
-        case 'commit': commit.push(fx); break;
-        default: break; // files, http, hosted games and picks are off online
-      }
-    }
-    r.commits.set(t, commit);
+    this.carry(res.data.now);
+    r.commits.set(t, res.data.later);
     this.tick++;
     await this.rollbackSnap(t + 1);
   }
@@ -2083,7 +2009,7 @@ export class Game {
     const lock = n.lock;
     const s = lock.settled();
     for (; r.committed < s; r.committed++) {
-      for (const fx of r.commits.get(r.committed) ?? []) this.effect(fx);
+      this.commit(r.commits.get(r.committed) ?? []);
       r.commits.delete(r.committed);
     }
     // While the log replays, only the ticks the others still remember.

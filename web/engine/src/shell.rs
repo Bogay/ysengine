@@ -1,9 +1,13 @@
-//! When a game on the page updates (crates/gay-shell), by the same rules as in a
-//! window. The page's loop (web/engine.js, web/pace.js) waits; these say for
-//! what. Times are in milliseconds (`performance.now()`).
+//! What crates/gay-shell decides, for the page: when a game updates and what its
+//! effects ask, by the same rules as in a window. The page's loop
+//! (web/engine.js, web/pace.js) waits; [`WebClock`] and [`WebRefresh`] say for
+//! what, with times in milliseconds (`performance.now()`). web/effects.js
+//! carries the effects out; [`page_effects`] says which function does it.
 
 use gay_shell::clock::Clock;
+use gay_shell::effects::{Effect, read};
 use gay_shell::refresh::Refresh;
+use serde_json::Value;
 use std::time::Duration;
 use wasm_bindgen::prelude::*;
 
@@ -127,4 +131,67 @@ impl WebRefresh {
     pub fn near(&mut self, due: f64, dt: f64) -> Option<f64> {
         self.refresh.near(at(due), dt).map(ms)
     }
+}
+
+/// The function of web/effects.js that carries an effect out, or None for one
+/// that asks the page for nothing. A `hosted` game can't retitle, quit or
+/// fullscreen its host's page, or change its clipboard or cursor.
+fn page(effect: Effect, hosted: bool) -> Option<&'static str> {
+    let (name, hosted_too) = match effect {
+        Effect::Sound | Effect::SoundMake | Effect::SoundStop | Effect::Music | Effect::Bus | Effect::Volume | Effect::Listener => ("audio", true),
+        Effect::Log => ("log", true),
+        Effect::CmdReply => ("cmdReply", true),
+        Effect::UpdateAgain | Effect::WakeIn => ("schedule", true),
+        // Its host's renderer makes its meshes.
+        Effect::MeshMake | Effect::MeshFree => ("mesh", true),
+        Effect::Source => ("source", true),
+        Effect::Video => ("video", true),
+        Effect::Notify => ("notify", true),
+        Effect::ToHost => ("toHost", true),
+        Effect::Game => ("game", false),
+        Effect::PackForget => ("packForget", false),
+        Effect::ImageDrop => ("imageDrop", false),
+        Effect::FontFallback => ("fontFallback", false),
+        Effect::Title => ("title", false),
+        Effect::Window | Effect::WindowClose => ("windows", false),
+        Effect::WindowDrag => ("windowDrag", false),
+        Effect::Fullscreen => ("fullscreen", false),
+        Effect::Copy => ("copy", false),
+        Effect::Open => ("open", false),
+        Effect::Cursor => ("cursor", false),
+        Effect::Rumble => ("rumble", false),
+        Effect::Lobby => ("lobby", false),
+        Effect::AskClose => ("askClose", false),
+        Effect::Ime => ("ime", false),
+        Effect::ContentScale => ("contentScale", false),
+        Effect::Quit => ("quit", false),
+        // Only a live run in a window has them.
+        Effect::Take | Effect::ScreenKeyboard => return None,
+        // The core has carried these out.
+        Effect::Pick | Effect::Fs | Effect::Load | Effect::Http | Effect::Secret | Effect::Save | Effect::KeptSave | Effect::TickRate | Effect::Locale | Effect::Physics => return None,
+    };
+    (hosted_too || !hosted).then_some(name)
+}
+
+/// What the page does for `fx`, in order: `[function, effect]` each. What is
+/// wrong with one goes to the console.
+pub fn page_effects(fx: Vec<Value>, hosted: bool) -> Value {
+    fx.into_iter()
+        .filter_map(|e| {
+            let (effect, wrong) = read(&e);
+            if let Some(m) = wrong {
+                gay_formats::note!("{m}");
+            }
+            Some(Value::from(vec![page(effect?, hosted)?.into(), e]))
+        })
+        .collect()
+}
+
+/// The functions web/effects.js needs (web/effects.test.mjs compares them).
+#[wasm_bindgen(js_name = pageEffectNames)]
+pub fn page_effect_names() -> Vec<String> {
+    let mut names: Vec<String> = Effect::ALL.iter().filter_map(|e| page(*e, false)).map(String::from).collect();
+    names.sort();
+    names.dedup();
+    names
 }

@@ -10,6 +10,7 @@
 // once its element has read them (VideoSet.opened): until then
 // input.videos has no length, and a video can't end.
 
+import { PAGE_EFFECTS } from './effects.js';
 import { loadedEngine } from './wasm.js';
 
 /** How far (seconds) a playing element may drift from the video's time
@@ -27,14 +28,14 @@ export function gameVideoEffect(game, fx, loaded = loadedEngine) {
   const m = loaded();
   if (!m) { game.log('[video] the engine\'s module is not loaded: 1 dropped'); return; }
   game.videos ??= new PageVideos({ module: m, assetUrl: (file) => game.assetUrl(file), log: (msg) => game.log(msg) });
-  for (const e of game.videos.effect(fx)) game.effect(e);
+  for (const e of game.videos.effect(fx)) PAGE_EFFECTS.audio(game, e);
 }
 
 /** Before a Game's update: its videos move on by dt into input.videos (a
  *  loop starts its sound again), as on the desktop. */
 export function gameVideoTick(game, input, dt) {
   if (!game.videos) return;
-  for (const e of game.videos.tick(dt)) game.effect(e);
+  for (const e of game.videos.tick(dt)) PAGE_EFFECTS.audio(game, e);
   const v = game.videos.input();
   if (v !== undefined) input.videos = v;
 }

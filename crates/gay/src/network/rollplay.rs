@@ -9,7 +9,7 @@
 //! - Frame ids are network ticks: frame `t` is the state before tick `t`
 //!   runs (so after tick `t - 1`), snapped right before `t` runs, every time
 //!   it runs.
-//! - Effects by `net::fx_class`: `State` ones are part of the frame
+//! - Effects by `gay_shell::effects::fx_class`: `State` ones are part of the frame
 //!   (`Game::advance` applies them); a `OneShot` plays the first time its
 //!   tick runs, never on a re-run, and never while catching up; a `Voice`
 //!   applies on every run, so the last one wins; a `Commit` (`save`, `http`...) waits for its
@@ -28,7 +28,8 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 
-use crate::net::{self, FxClass};
+use crate::net;
+use gay_shell::effects::sort;
 
 /// Round-trip samples kept; their median is the estimate. (The smallest
 /// would be biased low by jitter, and every one is a little high: the
@@ -172,7 +173,7 @@ impl RollPlay {
     /// `first`: the tick runs for the first time; `quiet`: catching up.
     pub fn ran(&mut self, tick: u64, input: Value, fx: Vec<Value>, first: bool, quiet: bool) -> Vec<Value> {
         self.inputs.insert(tick, input);
-        let (now, later) = sort_effects(fx, first && !quiet);
+        let (now, later) = sort(fx, first && !quiet);
         self.commits.insert(tick, later);
         now
     }
@@ -184,50 +185,10 @@ impl RollPlay {
     }
 }
 
-/// Split one run's effects into those to carry out now and those that wait
-/// for the tick to settle (see the module doc). `one_shots`: this run may
-/// play one-shot sounds and rumbles.
-pub fn sort_effects(fx: Vec<Value>, one_shots: bool) -> (Vec<Value>, Vec<Value>) {
-    let mut now = Vec::new();
-    let mut later = Vec::new();
-    for e in fx {
-        match net::fx_class(&e) {
-            FxClass::State | FxClass::Offline => {}
-            FxClass::OneShot if one_shots => now.push(e),
-            FxClass::OneShot => {}
-            FxClass::Voice => now.push(e),
-            FxClass::Commit => later.push(e),
-        }
-    }
-    (now, later)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn effects_follow_the_rules() {
-        let fx = vec![
-            json!({"sound": "hit"}),
-            json!({"sound": "engine", "id": "car", "loop": true}),
-            json!({"save": {"slot": "a", "data": 1}}),
-            json!({"lobby": "leave"}),
-            json!({"http": "post", "url": "https://x", "from": 0}),
-            json!({"tick-rate": 30}),
-        ];
-        let (now, later) = sort_effects(fx.clone(), true);
-        assert!(now.contains(&json!({"sound": "hit"})), "{now:?}");
-        assert!(now.iter().any(|e| e.get("id").is_some()), "a voice plays: {now:?}");
-        assert_eq!(
-            later,
-            vec![json!({"save": {"slot": "a", "data": 1}}), json!({"lobby": "leave"}), json!({"http": "post", "url": "https://x", "from": 0})]
-        );
-        let (again, _) = sort_effects(fx, false);
-        assert!(!again.contains(&json!({"sound": "hit"})), "a re-run plays no one-shot: {again:?}");
-        assert!(again.iter().any(|e| e.get("id").is_some()), "but voices follow it: {again:?}");
-    }
 
     /// An `http` effect waits for its tick to settle and comes out once,
     /// from the tick's last run, however often the tick was re-simulated.

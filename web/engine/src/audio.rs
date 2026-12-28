@@ -7,34 +7,10 @@
 //! Every call that can change what plays returns the commands as JSON text:
 //! a list of `{"op" ...}` maps (`Cmd::to_json`).
 
-use crate::audio_rules::{Cmd, Mixer, Timeline, is_bus_effect, is_listener_effect, is_one_shot, is_volume_effect};
+use crate::audio_rules::{Cmd, Mixer, Timeline, is_one_shot};
+use gay_shell::effects::Effect;
 use serde_json::Value;
 use wasm_bindgen::prelude::*;
-
-/// How rollback treats an audio effect (crates/gay/src/network/net.rs fx_class): "one-shot"
-/// (a sound with no voice: played on a tick's first run only), "voice"
-/// (named or looping sounds, sound-stop, sound-make, music, volume, listener: they follow every
-/// run, and the mixer steers a voice already playing rather than restarting
-/// it), or "" for anything else.
-#[wasm_bindgen(js_name = audioFxKind)]
-pub fn audio_fx_kind(fx: &str) -> String {
-    let e: Value = serde_json::from_str(fx).unwrap_or(Value::Null);
-    if is_one_shot(&e) {
-        "one-shot"
-    } else if e.get("sound").is_some_and(Value::is_string)
-        || e.get("sound-stop").is_some()
-        || e.get("sound-make").is_some()
-        || e.get("music").is_some()
-        || is_volume_effect(&e)
-        || is_bus_effect(&e)
-        || is_listener_effect(&e)
-    {
-        "voice"
-    } else {
-        ""
-    }
-    .into()
-}
 
 /// A bus's reverb (#910) for a `ConvolverNode`: crates/gay-dsp's whole wet
 /// sound for one sample of 1, on `channel` (0 left, 1 right), at `rate`,
@@ -89,29 +65,17 @@ impl AudioRules {
     /// (crates/gay-formats/src/audio_rules.rs `Timeline`).
     pub fn effect(&mut self, fx: &str, quiet: bool, muted: bool, tick: Option<f64>, now: Option<f64>) -> String {
         let e: Value = serde_json::from_str(fx).unwrap_or(Value::Null);
-        let mut out = Vec::new();
-        if e.get("sound").is_some() && !(quiet && is_one_shot(&e)) && !muted {
-            out.extend(self.mixer.sound(&e));
-        }
-        if e.get("sound-stop").is_some() {
-            out.extend(self.mixer.stop(&e).0);
-        }
-        // Made even when muted, so it is there once sound plays.
-        if e.get("sound-make").is_some() {
-            out.extend(self.mixer.make(&e));
-        }
-        if e.get("music").is_some() && !muted {
-            out.extend(self.mixer.music(&e));
-        }
-        if is_volume_effect(&e) {
-            out.extend(self.mixer.volume(&e).0);
-        }
-        if is_bus_effect(&e) {
-            out.extend(self.mixer.bus(&e).0);
-        }
-        if is_listener_effect(&e) {
-            out.extend(self.mixer.listener(&e).0);
-        }
+        let out = match Effect::of(&e) {
+            Some(Effect::Sound) if !(quiet && is_one_shot(&e)) && !muted => self.mixer.sound(&e).into_iter().collect(),
+            Some(Effect::SoundStop) => self.mixer.stop(&e).0,
+            // Made even when muted, so it is there once sound plays.
+            Some(Effect::SoundMake) => self.mixer.make(&e).into_iter().collect(),
+            Some(Effect::Music) if !muted => self.mixer.music(&e).into_iter().collect(),
+            Some(Effect::Volume) => self.mixer.volume(&e).0,
+            Some(Effect::Bus) => self.mixer.bus(&e).0,
+            Some(Effect::Listener) => self.mixer.listener(&e).0,
+            _ => Vec::new(),
+        };
         let mut cmds: Vec<Value> = Vec::with_capacity(out.len());
         for c in &out {
             let mut j = c.to_json();

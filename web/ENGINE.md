@@ -18,7 +18,6 @@ module and on the desktop and compares the states they end in.
 | Key and button names, cursors, `attachInput` and `attachIme` (DOM listeners) | `gay-core` `keys.rs`, `input.rs` |
 | Gamepads, building the input, a press quicker than an update (`Game.edge`), touches | `gay-core` `input.rs` (`Input`) |
 | The run loops, offline and online: when a tick is due, catching up | `crates/gay/src/app/run.rs`, `app/tick.rs` |
-| Carrying out the effects the core left for the page (`effect`) | `crates/gay/src/app/effects.rs` |
 | Fetching the game's files, scenes and data for the page's own readers (assets, `fs`, a linked editor) | `gay-core` `scenes.rs`, `packs.rs` |
 | Folders, `fs` answers, file dialogs, watches | `gay-core` `files.rs`, `fs_check.rs` |
 | Online play: joining, the lobby, lockstep ticks, rollback, desync reports, rejoining | `crates/gay/src/app/online.rs`, `app/netplay.rs`, `network/` |
@@ -34,6 +33,7 @@ module and on the desktop and compares the states they end in.
 | `net.js` | 622 | Sockets (WebSocket, WebTransport), reconnect, lobby client | Sockets stay; the session logic moves |
 | `game-packs.js` | 491 | Fetching, checking and keeping game packs | Fetch and storage stay; checks are Rust (`pack_check`) |
 | `perf.js` | 101 | The F1 overlay's keys, the performance record, and what both need from the page | Stays, over the Rust `gay_ys_host::overlay` |
+| `effects.js` | 66 | What the page does for each effect; which one it is, `gay-shell` says (`web/engine/src/shell.rs`) | Stays: browser calls |
 | `pace.js` | 74 | When the loop draws: no frame before the browser has shown the last one | Stays: animation frames |
 | `desk.js` | 419 | A game's other windows as frames and popups | Stays: DOM |
 | `secrets.js` | 404 | Sealed secrets, passkeys | Stays: WebCrypto, IndexedDB |
@@ -141,9 +141,8 @@ they ask of the game goes to the core, as the desktop's loop asks it (`crates/ga
 tick is an `update` on every player's input. Rollback keeps frames with `snap`, goes back with
 `load`, runs a tick without view with `advance` and draws once with `render`; the physics world,
 the tick rate and the locale are part of a frame inside the core. The desync check reads
-`stateHash`, `frameHash` and `hashedState`, and a rollback tick's `save` waits for `commitSaves`
-when the tick is settled. A rollback game's `http` effects are dropped in the browser;
-the desktop sends the ones of the player they name.
+`stateHash`, `frameHash` and `hashedState`, and what a rollback tick must not do on a guess
+(a `save`, an `http` request, a new title) waits for `commit`, when the tick is settled.
 
 Physics runs inside the core (it holds `gay-physics`), so the module links Rapier: 9.0 MB
 gzipped with `WebGame`, 6.6 MB before.

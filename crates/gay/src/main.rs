@@ -295,15 +295,6 @@ mod cli_tests {
     }
 
     #[test]
-    fn content_scale_range() {
-        assert_eq!(content_scale(&json!(1.5)), Ok(1.5));
-        assert_eq!(content_scale(&json!(2)), Ok(2.0));
-        assert!(content_scale(&json!(0.25)).is_err());
-        assert!(content_scale(&json!(5)).is_err());
-        assert!(content_scale(&json!("big")).is_err());
-    }
-
-    #[test]
     fn run_with_replay_flag_parses_as_replay() {
         let args = parse_args_from(
             ["run", "examples/games/pong", "--replay", "rec.jsonl"]

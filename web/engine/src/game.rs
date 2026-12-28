@@ -42,6 +42,8 @@ use std::rc::Rc;
 use std::time::Duration;
 use wasm_bindgen::prelude::*;
 
+use crate::shell::page_effects;
+
 /// Where the game's folder is, as the core sees it. The files are in memory;
 /// the name only has to be a path no file's name leaves.
 const ROOT: &str = "/game";
@@ -288,6 +290,8 @@ pub struct WebGame {
     http: Outbox,
     secrets: Secrets,
     live: bool,
+    /// Another game hosts it.
+    hosted: bool,
     files: Disked,
     /// How many times the files were given: [`WebGame::reload`] counts.
     loads: u64,
@@ -304,6 +308,14 @@ const KEEP_IDS: u64 = 1 << 40;
 
 fn parse(what: &str, json: &str) -> Result<Value, JsError> {
     serde_json::from_str(json).map_err(|e| JsError::new(&format!("{what}: {e}")))
+}
+
+/// A list of effects the page gives back.
+fn effects(json: &str) -> Result<Vec<Value>, JsError> {
+    match parse("effects", json)? {
+        Value::Array(fx) => Ok(fx),
+        _ => Err(JsError::new("effects must be a list")),
+    }
 }
 
 #[wasm_bindgen]
@@ -347,7 +359,7 @@ impl WebGame {
         gay_core::game::set_start_params(gay_core::game::params::from_head(&serde_json::json!({ "params": parse("params", params.as_deref().unwrap_or("null"))? })));
         let game = Game::open_on(Box::new(page), Path::new(ROOT), seed as u64, Saves::memory(slots), Value::Null, overrides)
             .map_err(|e| JsError::new(&format!("{e:#}")))?;
-        Ok(WebGame { game, now, saved, http, secrets: Secrets::default(), live: false, files, loads: 0, last: None, kept: BTreeMap::new() })
+        Ok(WebGame { game, now, saved, http, secrets: Secrets::default(), live: false, hosted: false, files, loads: 0, last: None, kept: BTreeMap::new() })
     }
 
     /// The page's `?server.NAME=URL` (JSON text, `[[name, url], ...]`): config
@@ -394,8 +406,8 @@ impl WebGame {
         }
     }
 
-    /// One update on `input` (JSON text, as a recording's line). Answers the
-    /// effects the page has to carry out, as JSON text (a list). With `shown`
+    /// One update on `input` (JSON text, as a recording's line). Answers what
+    /// the page has to do for its effects, as [`WebGame::page_effects`]. With `shown`
     /// false no frame will show the tick, and view waits for [`WebGame::render`].
     pub fn update(&mut self, input: &str, shown: Option<bool>) -> Result<String, JsError> {
         let mut input = parse("input", input)?;
@@ -407,7 +419,7 @@ impl WebGame {
             *last = input.to_string();
         }
         let fx = self.game.update_shown(&input, shown.unwrap_or(true));
-        Ok(Value::Array(fx).to_string())
+        Ok(page_effects(fx, self.hosted).to_string())
     }
 
     /// The game is played over a remote link that keeps its inputs (web/remote.js): from now on
@@ -717,22 +729,38 @@ impl WebGame {
         self.game.drop_frames(&ids);
     }
 
-    /// Rollback: one update on `input` without view. Answers its effects (JSON
-    /// text, a list): `save` and online `http` ones wait among them for
-    /// [`WebGame::commit_saves`], once every machine has confirmed the tick.
-    pub fn advance(&mut self, input: &str) -> Result<String, JsError> {
+    /// Rollback: one update on `input` without view. Answers as JSON text
+    /// `now`, what the page does at once ([`WebGame::page_effects`]; one-shot
+    /// sounds only when `one_shots`), and `later`, the effects that wait for
+    /// [`WebGame::commit`], once every machine has confirmed the tick
+    /// (gay_shell::effects::fx_class).
+    pub fn advance(&mut self, input: &str, one_shots: bool) -> Result<String, JsError> {
         let input = parse("input", input)?;
-        Ok(Value::Array(self.game.advance(&input)).to_string())
+        // Part of the frame, but the page plays them.
+        let (videos, fx) = self.game.advance(&input).into_iter().partition(gay_core::videos::is_effect);
+        let (now, later) = gay_shell::effects::sort(fx, one_shots);
+        let now = [videos, now].concat();
+        Ok(serde_json::json!({ "now": page_effects(now, self.hosted), "later": later }).to_string())
     }
 
-    /// Carry out the `save` and online `http` effects among `fx` (JSON text,
-    /// a list); answers the others.
-    #[wasm_bindgen(js_name = commitSaves)]
-    pub fn commit_saves(&mut self, fx: &str) -> Result<String, JsError> {
-        match parse("effects", fx)? {
-            Value::Array(fx) => Ok(Value::Array(self.game.commit_saves(fx)).to_string()),
-            _ => Err(JsError::new("effects must be a list")),
-        }
+    /// Carry out the effects a settled tick left (`advance`'s `later`): the
+    /// core its `save` and online `http` ones, and the page what this answers.
+    pub fn commit(&mut self, later: &str) -> Result<String, JsError> {
+        let later = self.game.commit_saves(effects(later)?);
+        Ok(page_effects(later, self.hosted).to_string())
+    }
+
+    /// What the page does for these effects (JSON text, a list), as JSON
+    /// text: `[function, effect]` each, by web/effects.js's names.
+    #[wasm_bindgen(js_name = pageEffects)]
+    pub fn page_effects(&self, fx: &str) -> Result<String, JsError> {
+        Ok(page_effects(effects(fx)?, self.hosted).to_string())
+    }
+
+    /// Another game hosts this one: it can do less to the page.
+    #[wasm_bindgen(js_name = setHosted)]
+    pub fn set_hosted(&mut self, hosted: bool) {
+        self.hosted = hosted;
     }
 
     /// Run view on the current state (after [`WebGame::load`] and

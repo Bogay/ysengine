@@ -522,6 +522,11 @@ show its own "leave site?" prompt instead.
 window, the sound or the page (`title`, `window`, `music`, ...) come out with the first update's,
 ahead of its own, so a turn-based game's wait until it first updates.
 
+An effect does one thing. A map with two effects' names (`{"title" "Delve" "copy" "text"}`) does
+one of them, and the console names the other, so return a map for each: `fx(state {"title" "Delve"}
+{"copy" "text"})`. Beside an effect the game core does itself (`save`, `load`, `fs`, `http`,
+`secret`, `physics`, `pick`, `tick-rate`) the other is left out without a word. The console also names an effect the engine doesn't know, such as a typo.
+
 | Effect | Meaning |
 |---|---|
 | `{"sound" "hit"}` | play `assets/hit.wav`, `.ogg` or `.mp3` once (a name ending `.webm` plays that video's Opus track: desktop builds need `--features video`); optional `"volume"` (1), `"pitch"` (1; 2 is an octave up), `"pan"` (-1 left .. 1 right), `"at"` (start that many seconds after the tick's nominal time, for sequencers: see [sound](prelude/sound.md#timing-a-sound-within-its-tick)) and `"from"` (start that many seconds into the file; a loop goes round to its start) |

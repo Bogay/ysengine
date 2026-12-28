@@ -330,7 +330,7 @@ impl Game {
     /// input.videos, and `physics`, `tick-rate`, `locale` and `video`
     /// effects are applied, since they are part of a frame. Saves
     /// are not: they come back with the other effects, for the caller to
-    /// apply once every machine has confirmed the tick (net::fx_class).
+    /// apply once every machine has confirmed the tick (gay_shell::effects::fx_class).
     /// Nothing is kept for time travel, and the view stays the last one
     /// rendered.
     pub fn advance(&mut self, input: &Value) -> Vec<Value> {

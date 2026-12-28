@@ -201,7 +201,7 @@ c.restore(null);
 c.reset();
 
 // What web/engine.js's Game calls.
-const game = { logs: [], fx: [], log(m) { this.logs.push(m); }, effect(f) { this.fx.push(f); }, assetUrl: (f) => f };
+const game = { logs: [], fx: [], log(m) { this.logs.push(m); }, config: {}, audio: { effect: (f) => game.fx.push(f) }, assetUrl: (f) => f };
 gameVideoEffect(game, { video: 'intro', play: 'a.webm' }, () => null);
 eq('no module: dropped and said', [game.videos, game.logs.length], [undefined, 1]);
 const quiet = { dt: 1 };
