@@ -143,6 +143,8 @@ impl App {
     /// pixels; keys, buttons and the wheel go to the game as from the main window.
     pub(crate) fn on_extra_event(&mut self, el: &dyn ActiveEventLoop, id: &str, event: WindowEvent) {
         match event {
+            // Touches are the main window's.
+            _ if matches!(pointer(&event), Some(Pointer::Touch { .. } | Pointer::TouchGone(_))) => {}
             WindowEvent::CloseRequested | WindowEvent::Destroyed => {
                 self.desk.close(id);
                 self.dirty = true;
@@ -168,7 +170,7 @@ impl App {
                 let position = match pointer(&event) {
                     Some(Pointer::Moved(p)) => p,
                     Some(Pointer::Left) => return self.input.mouse_left(),
-                    _ => return, // a finger: touches are the main window's
+                    _ => return, // a finger coming in
                 };
                 let (Some(x), Some(w)) = (self.desk.extras.get(id), &self.win) else { return };
                 if self.desk.mouse_in.as_deref() != Some(id) {
