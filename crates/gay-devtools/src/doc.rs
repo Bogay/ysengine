@@ -532,7 +532,7 @@ fn is_symbol_char(c: char) -> bool {
     c.is_alphanumeric() || "-_?!*+<>=/.'&$%".contains(c)
 }
 
-/// The text from `open` (an opening bracket at s[0]) to its match, inclusive.
+/// The text from `open` (an opening bracket at `s[0]`) to its match, inclusive.
 fn balanced(s: &str) -> Option<&str> {
     let (open, close) = match s.chars().next()? {
         '(' => ('(', ')'),

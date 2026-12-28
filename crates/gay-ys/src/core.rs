@@ -1031,7 +1031,7 @@ impl std::ops::Deref for Re {
 ///   `\b \B` become `regex`'s ASCII word boundaries;
 /// - in a class, `[` (not `[:alpha:]`), `&` and `~` are plain characters in
 ///   Go but nesting and set operators in `regex`: they are escaped;
-/// - `\p{..}` takes Go's names only (see [`unicode_class`]).
+/// - `\p{..}` takes Go's names only (see `unicode_class`).
 pub fn compile_regex(src: &str) -> Result<Re, String> {
     let pat = go_to_rust_regex(src).map_err(|e| format!("bad regex {src:?}: {e}"))?;
     regex::Regex::new(&pat)

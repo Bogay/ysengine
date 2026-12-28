@@ -111,6 +111,16 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         s.skip("core-wasm", "no wasm32 target (rustup target add wasm32-unknown-unknown)");
     }
 
+    // The comments' links and markup, private items' too: a link to what isn't there, or a
+    // <name> outside backticks, which rustdoc reads as HTML. The release profile, so build
+    // scripts and macros come from the build above.
+    s.run(
+        "docs",
+        cmd(&["cargo", "doc", "--release", "--workspace", "--no-deps", "--document-private-items"])
+            .args(["--features", "gay-ys/cli,gay-engine/video"])
+            .env("RUSTDOCFLAGS", "-D warnings"),
+    );
+
     if o.full {
         s.run("clippy", cmd(&["cargo", "clippy", "--release", "--quiet"]));
         s.step("parse-guard", parse_guard::run);

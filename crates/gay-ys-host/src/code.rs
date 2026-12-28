@@ -1296,7 +1296,7 @@ pub enum CodeError {
 /// `prelude` the engine's prelude. The ops:
 ///
 /// - `lint` (`only`: these files; `defs` true: their definitions too;
-///   `layout` true: the [`layout_problems`] too, with `max-line`; `config`:
+///   `layout` true: the `layout_problems` too, with `max-line`; `config`:
 ///   the game's lint.yaml, parsed; `overrides`: {rule-or-group level}, see
 ///   [`crate::rules`]) →
 ///   `{"problems" [{file line col end severity kind rule group msg}] "defs" [{name
@@ -1668,7 +1668,7 @@ pub fn public_names(text: &str) -> Vec<(u32, u32, String)> {
 }
 
 /// The game's source files among paths (relative to the game folder):
-/// src/*.ys and plugins/<name>/*.ys (and the built-in plugins/<name>/*.ys
+/// src/*.ys and `plugins/<name>/*.ys` (and the built-in `plugins/<name>/*.ys`
 /// it requires) together by file name (src/ first on a tie), then main.ys,
 /// the order the editor loads its files in.
 pub fn load_order(paths: &[String]) -> Vec<String> {

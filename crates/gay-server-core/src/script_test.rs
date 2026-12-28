@@ -25,7 +25,7 @@ pub struct ScriptTest {
 /// An ask's answer in a test, and what the ask must have.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TestAnswer {
-    /// The keys the ask must have ([`crate::config::partial`]).
+    /// The keys the ask must have (`crate::config::partial`).
     pub ask: Option<Json>,
     /// Ok: the answer. Err: the ask fails and stops the script (a missing
     /// file, a program that exits 1), with this message.

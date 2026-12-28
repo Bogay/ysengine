@@ -20,7 +20,7 @@
 //! first input after it finished (it also wakes a turn-based game). Redirects are not followed (a 3xx comes back as it is),
 //! so a request never leaves the allowed hosts. HTTPS trusts the system's
 //! certificates, as curl and git do (`SSL_CERT_FILE` and `SSL_CERT_DIR` count),
-//! so a network with a TLS-inspecting proxy works; see [`roots`].
+//! so a network with a TLS-inspecting proxy works; see `roots`.
 //!
 //! Determinism: the answers are part of the input, so `--record` writes them
 //! and `replay`, `shot`, `movie` and `test` play them back without touching the

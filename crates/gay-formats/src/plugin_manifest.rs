@@ -13,13 +13,13 @@
 //! manifest still loads here (docs/stability.md rule 4); a component's
 //! `interface` and `capabilities` will be such keys.
 //!
-//! The keys are serde structs ([`Manifest`], [`Detailed`], [`OpSpec`], [`FnSpec`]).
+//! The keys are serde structs (`Manifest`, `Detailed`, `OpSpec`, `FnSpec`).
 //! None has `deny_unknown_fields`, because this format keeps keys it doesn't
 //! know. A key of the wrong type is an error that names the file and the key
 //! (serde_read.rs).
 //!
-//! [`check`] reads one manifest, [`check_all`] a game's and checks that
-//! the plugins each one requires are there, and [`line`] is what the game
+//! [`check`] reads one manifest, `check_all` a game's and checks that
+//! the plugins each one requires are there, and [`line()`] is what the game
 //! sees: `plugins()` and `plugin-info(name)` (crates/gay-core/prelude/00-core.ys).
 //! [`setup`] puts them together; the browser calls it through
 //! web/engine/src/rules.rs.
@@ -618,13 +618,13 @@ pub fn capabilities_of(manifests: &[(String, String)], loaded: &[String], caps: 
 
 /// Check a game's manifests, each `(folder, parsed manifest)`, against the
 /// plugins it has (`plugins`, the folder names). Gives `{name: manifest}`
-/// for [`line`] and the warnings; the first problem is the error.
+/// for [`line()`] and the warnings; the first problem is the error.
 #[cfg(test)]
 pub fn check_all(manifests: &[(String, Value)], plugins: &[String]) -> Result<(Value, Vec<String>), String> {
     check_all_with(manifests, plugins, &[])
 }
 
-/// [`check_all`], where a manifest's `requires:` may also name `others`:
+/// `check_all`, where a manifest's `requires:` may also name `others`:
 /// capabilities and native plugins, which need no folder.
 pub fn check_all_with(manifests: &[(String, Value)], plugins: &[String], others: &[&str]) -> Result<(Value, Vec<String>), String> {
     let mut info = Map::new();
@@ -675,7 +675,7 @@ pub fn check_all_with(manifests: &[(String, Value)], plugins: &[String], others:
 }
 
 /// What a game's plugins add before its files: the lines that tell the
-/// prelude's `plugins()` and `plugin-info` about them ([`line`]), the
+/// prelude's `plugins()` and `plugin-info` about them ([`line()`]), the
 /// plugins' names and the warnings their manifests gave.
 pub struct Setup {
     pub line: String,
@@ -705,7 +705,7 @@ pub fn setup(sources: &[String], manifests: &[(String, String)], others: &[&str]
 
 /// A `kind: assets` plugin has no code, so installing or loading one can't
 /// run anything: a .ys file in one is an error naming the file. `sources`
-/// are paths relative to the game folder; `info` is [`check_all`]'s.
+/// are paths relative to the game folder; `info` is `check_all`'s.
 pub fn no_code_in_assets(sources: &[String], info: &Value) -> Result<(), String> {
     for f in sources {
         let mut parts = f.split('/');
@@ -779,7 +779,7 @@ pub const ALL_LOCAL: &str = "plugins/*";
 /// The plugins a game loads (docs/plugins.md, "Turning plugins on"): the
 /// ones config `requires:` in its main.ys (`main`) names, and what those
 /// require in their plugin.yaml, in turn. `own` are the game's
-/// plugins/<name>/ folders with their plugin.yaml text, if any;
+/// `plugins/<name>/` folders with their plugin.yaml text, if any;
 /// `packages` the built-in plugins ((name, file, text), as build.rs embeds
 /// them). A folder of the game's own stands in for the built-in plugin of
 /// that name. Other names (capabilities, native plugins) are left to
@@ -792,7 +792,7 @@ pub fn wanted(main: &str, own: &[(String, Option<String>)], packages: &[(&str, &
 /// What a game's `requires:` turns on ([`resolve`]).
 #[derive(Debug, Default, Clone, PartialEq)]
 pub struct Resolved {
-    /// The game's own plugins/<name>/ folders it loads, sorted.
+    /// The game's own `plugins/<name>/` folders it loads, sorted.
     pub local: Vec<String>,
     /// The built-in plugins it loads, sorted.
     pub builtin: Vec<String>,
@@ -961,10 +961,10 @@ fn own_in(files: &[(String, String)]) -> Vec<(String, Option<String>)> {
 
 /// Add the code of the built-in plugins (`packages`: (name, file, text),
 /// as crates/gay-core/src/game/ `PACKAGES`) that `files` (a game's files, by path
-/// relative to the game folder) ask for, as plugins/<name>/<file>, for code
+/// relative to the game folder) ask for, as `plugins/<name>/<file>`, for code
 /// analysis (the Code tool, `gay lsp`), and drop the files of its
 /// own plugins that config `requires:` doesn't turn on. Returns the
-/// built-in plugins' names. A plugins/<name>/ folder of the game's own
+/// built-in plugins' names. A `plugins/<name>/` folder of the game's own
 /// replaces a built-in one.
 pub fn add_builtin_texts(files: &mut Vec<(String, String)>, manifests: &[(String, String)], packages: &[(&str, &str, &str)]) -> Vec<String> {
     let main = files.iter().find(|(n, _)| n == "main.ys").map(|(_, t)| t.clone()).unwrap_or_default();
@@ -994,7 +994,7 @@ pub type PackageLint<'a> = (String, Option<&'a str>, Vec<(String, &'a str)>);
 /// any, its lint.yaml text and its rule files as (`<name>/lint/<rule>.ys`,
 /// text), the shape crates/gay-ys-host/src/code.rs reads as `packages`.
 /// Only the browser's Code tool (web/engine/src/runtime.rs) uses it: the
-/// desktop reads plugins/<name>/ from disk (crates/gay-core/src/files.rs `with_lint_config`).
+/// desktop reads `plugins/<name>/` from disk (crates/gay-core/src/files.rs `with_lint_config`).
 pub fn builtin_lint<'a>(wanted: &[String], lint: &[(&'a str, &'a str, &'a str)]) -> Vec<PackageLint<'a>> {
     let mut out: Vec<PackageLint> = Vec::new();
     for (p, f, t) in lint {

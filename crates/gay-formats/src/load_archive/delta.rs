@@ -4,9 +4,9 @@
 //! version that the kept old one doesn't have.
 //!
 //! The pure part, shared by the desktop (crates/gay-packages/src/pack_delta.rs) and
-//! the browser (web/engine/src/delta.rs): no IO here. [`Delta`] reads the
+//! the browser (web/engine/src/delta.rs): no IO here. `Delta` reads the
 //! package as the zip crate does, over the parts of it fetched so far; what
-//! is missing comes back as a range to fetch ([`Step::Need`]), and the
+//! is missing comes back as a range to fetch (`Step::Need`), and the
 //! caller adds it and steps again. In order it needs the zip's tail, its
 //! central directory, `.gay/index.yaml`, then (once the index says what
 //! changed) the entries to take: the new files no kept file has, and

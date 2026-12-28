@@ -139,7 +139,7 @@ impl Game {
         }
     }
 
-    /// "ysc <version>", for the start-up line and recordings (a recording
+    /// `ysc <version>`, for the start-up line and recordings (a recording
     /// made on 0.2's libys says "libys"; replaying it warns).
     pub fn runtime_version(&self) -> String {
         self.ys.version()

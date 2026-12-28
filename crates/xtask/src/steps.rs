@@ -24,7 +24,7 @@ pub const LOGS: &str = "out/check";
 /// for a slower machine.
 pub fn limit(name: &str) -> Duration {
     let minutes: u64 = match name {
-        "build" | "build-server" | "rust-tests" | "core-wasm" | "clippy" | "ysc-clippy" | "parse-guard" => 45,
+        "build" | "build-server" | "rust-tests" | "core-wasm" | "docs" | "clippy" | "ysc-clippy" | "parse-guard" => 45,
         "fuzz" => 60,
         "web-render" => 30,
         // Per crate, and per app or e2e script for server-apps (its first command builds gay-server).

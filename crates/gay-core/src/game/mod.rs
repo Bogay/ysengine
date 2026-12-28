@@ -123,7 +123,7 @@ pub struct Config {
     /// moves (once a frame at most) or a mouse button is let go. (`resize`
     /// is accepted too; a resize always wakes a resizable game.)
     pub wake_mouse: bool,
-    /// `icon: name`: the window icon, assets/<name>.png (the browser's favicon).
+    /// `icon: name`: the window icon, `assets/<name>.png` (the browser's favicon).
     pub icon: Option<String>,
     /// How the window looks: see-through, framed, on top, clicked through.
     pub looks: crate::window_looks::Looks,
@@ -317,7 +317,7 @@ pub fn is_locale_effect(e: &Value) -> bool {
 /// through a plugin can use recorded data instead when it isn't "run".
 static MODE: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
 
-/// The `env.mode` for a command (see [`MODE`]).
+/// The `env.mode` for a command (see `MODE`).
 pub fn mode_of(cmd: &str) -> &'static str {
     match cmd {
         "replay" => "replay",

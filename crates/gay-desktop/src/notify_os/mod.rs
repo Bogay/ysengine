@@ -1,11 +1,11 @@
 //! The desktop's half of the `notify` effect (crates/gay-core/src/notify.rs checks the
 //! effects and keeps a game's queue): one thread shows them and keeps the
 //! waiting ones, started the first time the game notifies. Linux talks to
-//! the freedesktop notification service over D-Bus ([`linux`]) and keeps `in`
-//! in a file that a small daemon of the same program reads ([`later`]),
-//! Windows shows toasts and keeps `in` itself ([`win`]), and macOS uses the
+//! the freedesktop notification service over D-Bus (`linux`) and keeps `in`
+//! in a file that a small daemon of the same program reads (`later`),
+//! Windows shows toasts and keeps `in` itself (`win`), and macOS uses the
 //! notification center from a game's `.app`, or `osascript` outside one
-//! ([`mac`]); other systems answer `allowed: false`.
+//! (`mac`); other systems answer `allowed: false`.
 
 pub use crate::notify::{App, Cmd, Gone, MAX_WAITING, Note, Notifier, Status};
 use crate::notify::valid_app_id;
@@ -59,7 +59,7 @@ fn backend() -> Option<Box<dyn Backend>> {
 }
 
 /// `gay notify-daemon <app-id>`: on Linux and the BSDs, the process that
-/// shows a game's notifications after it has closed ([`later`]). The game
+/// shows a game's notifications after it has closed (`later`). The game
 /// starts it; nothing else needs to.
 pub fn daemon(args: impl Iterator<Item = String>) -> anyhow::Result<()> {
     #[cfg(all(feature = "notify", any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]

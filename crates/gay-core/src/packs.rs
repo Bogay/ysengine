@@ -130,7 +130,7 @@ fn warn_renamed(old: &str, new_file: &str) {
     crate::note!("warning: {old} was renamed in {pack}'s plugin.yaml (renamed:): reading {new_file}; use the new address");
 }
 
-/// The plugins the game in `game_dir` loads, (its own plugins/<name>/
+/// The plugins the game in `game_dir` loads, (its own `plugins/<name>/`
 /// folders, built-in), as its last load found them (src/game/
 /// `wanted_plugins`).
 pub fn set_wanted(game_dir: &Path, wanted: Wanted) {

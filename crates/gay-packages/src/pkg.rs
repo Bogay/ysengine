@@ -1,5 +1,6 @@
 //! `gay pkg`: get plugins from somewhere, pin them, check them.
 //!
+//! ```text
 //!   gay pkg add <game-dir> <source> [--name N] [--subdir DIR] [--hash sha256-...] [--force]
 //!   gay pkg update <game-dir> [NAME...] [--force] [--accept] [--fix-addresses]
 //!   gay pkg install <game-dir>
@@ -13,6 +14,7 @@
 //!   gay pkg publish <plugin-dir> [--registry URL]
 //!   gay pkg login <registry>         (the API token on stdin)
 //!   gay pkg yank <owner>/<name>@<version> [--undo] [--registry URL]
+//! ```
 //!
 //! `--editor` in place of the game folder works on the editor's own
 //! plugins, which every `gay edit` loads ([`editor_root`]).

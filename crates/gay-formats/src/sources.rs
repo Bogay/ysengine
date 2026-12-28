@@ -166,7 +166,7 @@ impl SourceMap {
         (out_lines.join("\n"), had_ys)
     }
 
-    /// Turn "L<n>" or "ys:<n>:<col>" positions in a YS error into the line
+    /// Turn `L<n>` or `ys:<n>:<col>` positions in a YS error into the line
     /// numbers of the file they fall in, and name that file (the first one
     /// mentioned).
     pub fn fix(&self, msg: &str) -> String {
@@ -198,8 +198,8 @@ impl SourceMap {
         format!("{}: {out}", file.unwrap_or("main.ys"))
     }
 
-    /// Turn each call site's "(L<n>)" or "(ys:<n>:<col>)" in a ysc error into
-    /// "(file L<m>)" or "(file:<m>:<col>)", and drop those outside the game's
+    /// Turn each call site's `(L<n>)` or `(ys:<n>:<col>)` in a ysc error into
+    /// `(file L<m>)` or `(file:<m>:<col>)`, and drop those outside the game's
     /// files (the prelude and the driver, which the game author didn't
     /// write). Also rewrites `ys:<n>:<col>` headers and `<n> | ` snippets.
     pub fn fix_sites(&self, msg: &str) -> String {

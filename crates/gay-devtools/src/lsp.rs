@@ -132,7 +132,7 @@ pub struct Server {
     /// Open files by path.
     docs: HashMap<PathBuf, Doc>,
     prelude: Option<PathBuf>,
-    /// gay-server's prelude, as [`prelude_copy`] wrote it.
+    /// gay-server's prelude, as `prelude_copy` wrote it.
     pub server_prelude: Option<PathBuf>,
     shut_down: bool,
 }

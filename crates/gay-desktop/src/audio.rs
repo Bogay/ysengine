@@ -30,7 +30,7 @@
 //! tick that runs late, or in a burst with others, still sounds on time;
 //! sounds without `at` start at once. A turn-based game (`tick-rate` 0) has no
 //! nominal time, so there `at` counts from the effect. See
-//! [`Timeline`](crate::audio_rules::Timeline).
+//! [`crate::audio_rules::Timeline`].
 //!
 //! `sound-make` keeps a sound made from samples (-1 to 1, mono or
 //! interleaved stereo with `"channels" 2`, at `"rate"`, 44100 by default)

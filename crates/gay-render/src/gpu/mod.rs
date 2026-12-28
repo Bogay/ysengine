@@ -102,7 +102,7 @@ const DEFAULT_FS: &str = include_str!("shaders/default-fs.wgsl");
 
 /// The built-in `post: bloom` step's passes (`Gpu::bloom_pass`), each a
 /// fragment stage for the 2D pipeline over a full-canvas quad. Params:
-/// p[0] = threshold, strength, radius; p[1].xy = the source's texel size
+/// `p[0]` = threshold, strength, radius; `p[1].xy` = the source's texel size
 /// in uv. Bright parts are cut out at half size, halved a few times
 /// (dual filtering: a tent of 5 taps down, 8 up) and summed back up, then
 /// added over the frame.

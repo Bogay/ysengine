@@ -100,7 +100,7 @@ pub(super) fn own_plugins(disk: &dyn Disk, dir: &Path) -> Vec<(String, Option<St
     out
 }
 
-/// The plugins the game in `dir` loads, (its own plugins/<name>/ folders,
+/// The plugins the game in `dir` loads, (its own `plugins/<name>/` folders,
 /// built-in plugins): what config `requires:` in its main.ys names, and
 /// what those require (crates/gay-formats/src/plugin_manifest.rs `wanted`). A folder nothing
 /// requires isn't loaded.
@@ -284,7 +284,7 @@ pub fn plugin_manifests(disk: &dyn Disk, dir: &Path) -> Vec<PathBuf> {
 pub use crate::plugin_manifest::Setup as PluginSetup;
 
 /// Add the code of the built-in plugins that `files` (a game's YS files,
-/// by path relative to the game folder) ask for, as plugins/<name>/<file>,
+/// by path relative to the game folder) ask for, as `plugins/<name>/<file>`,
 /// and the functions of the game's `kind: wasm` plugins (in `dir`) as
 /// stand-in YS files, for code analysis (the Code tool,
 /// `gay lsp`, `gay lint`).
@@ -305,7 +305,7 @@ pub fn add_builtin_texts(_dir: &Path, files: &mut Vec<(String, String)>) {
 }
 
 /// The fonts of the game in `dir` by name: those in its assets/, and its
-/// packages' (the top of each one's assets/) as pack://<pack>/<stem>.
+/// packages' (the top of each one's assets/) as `pack://<pack>/<stem>`.
 pub fn game_fonts(disk: &dyn Disk, dir: &Path) -> Vec<(String, PathBuf)> {
     let mut fonts = crate::fonts::font_files(disk.list(&dir.join("assets")).unwrap_or_default());
     for (pack, d) in crate::packs::all(disk, dir) {

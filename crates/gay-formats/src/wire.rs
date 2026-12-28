@@ -55,7 +55,7 @@ pub use crate::load::canon;
 
 /// A message of the wire, by its `type` (the list is at the top of
 /// crates/gay/src/network/net.rs). [`parse`] reads one that [`decode`] gave;
-/// [`write`] writes one. A type or field this enum doesn't have is ignored
+/// [`write()`] writes one. A type or field this enum doesn't have is ignored
 /// (docs/stability.md rule 4): `hello` and `list` are only written here, and
 /// read by the relay, so they are [`Message::Unknown`] too. What a game sends
 /// or gets (`input`, `state`, `meta`, `accounts`, a room's listing) stays a [`Value`].

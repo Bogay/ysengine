@@ -8,7 +8,7 @@
 //!       scroll it).
 //!   F2  pauses. The engine keeps the last HISTORY states; while paused,
 //!       Left/Right step through them (Shift: 10 at a time, Home/End: oldest
-//!       and newest, [ and ]: the previous and next spike) and Up/Down
+//!       and newest, `[` and `]`: the previous and next spike) and Up/Down
 //!       scroll the state view. F2 again resumes from the state on screen
 //!       and forgets the states after it.
 //!

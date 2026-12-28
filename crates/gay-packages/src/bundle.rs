@@ -1,17 +1,19 @@
 //! `gay bundle`: package one game so it runs without the repo.
 //!
+//! ```text
 //!   gay bundle <game-dir> --out DIR|FILE.zip [--engine FILE]
 //!   gay bundle <game-dir> --web --out DIR|FILE.zip [--allow-missing]
 //!   gay bundle <game-dir> --out FILE.gay [--sign]
+//! ```
 //!
-//! The game's `bundle.ignore` (gitignore syntax, see [`Ignore`]) leaves files out
+//! The game's `bundle.ignore` (gitignore syntax, see `Ignore`) leaves files out
 //! of both; the summary says how many each line removed.
 //!
 //! The desktop bundle holds this binary and the game in `game/`. Started with
 //! no arguments, the binary runs `game/` next to it (see [`bundled_game`]),
 //! so the bundle starts with a double click. Games run on ysc, which is in
 //! the binary. `--engine FILE` ships another gay-engine binary of the same
-//! version instead (see [`Engine`]): the release build for another system,
+//! version instead (see `Engine`): the release build for another system,
 //! or one built against an older glibc, so a Linux bundle starts on SteamOS
 //! and older distributions.
 //!
@@ -26,7 +28,7 @@
 //! when the physics is not built, unless `--allow-missing` says to bundle it
 //! anyway.
 //!
-//! A game package (`--out FILE.gay`, see [`game_pack`]) is the game alone, no
+//! A game package (`--out FILE.gay`, see `game_pack`) is the game alone, no
 //! engine: one `.gay` with `kind: game` in its index, for a launcher to
 //! download and run (docs/sharing.md, "Game packages").
 
@@ -627,7 +629,7 @@ pub struct GamePackage {
     pub notes: Vec<String>,
 }
 
-/// Write the game in `game` as a game package at `out` (see [`game_pack`]);
+/// Write the game in `game` as a game package at `out` (see `game_pack`);
 /// `name` is the package's name when the game has no id. The editor's
 /// `{"fs" "pkg" "op" "game"}` packs with it too (src/pkg.rs).
 pub fn game_package(game: &Path, out: &Path, name: &str, sign: bool) -> Result<GamePackage> {

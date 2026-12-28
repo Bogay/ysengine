@@ -12,7 +12,7 @@
 //! compile until it has a case here, a target in fuzz/ and seeds in
 //! [`seeds`] (tests/cases.rs checks the target). fuzz/README.md says how to
 //! run them; `cargo test -p gay-fuzz-cases` runs every seed and every saved
-//! crash (fuzz/regressions/<target>/) on stable.
+//! crash (`fuzz/regressions/<target>/`) on stable.
 
 pub use gay_formats::load;
 pub use gay_formats::load_media;
@@ -478,7 +478,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
 }
 
 /// Where the seeds for a kind come from: files in the repo, relative to its
-/// root. The seed example (`cargo xtask fuzz`) copies them into fuzz/corpus/<target>/ (the cases
+/// root. The seed example (`cargo xtask fuzz`) copies them into `fuzz/corpus/<target>/` (the cases
 /// with a leading byte get every value of it they use).
 pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");

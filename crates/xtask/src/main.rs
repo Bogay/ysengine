@@ -2,6 +2,7 @@
 //! through the justfile (`just check`). Only the standard library, so it builds in a few
 //! seconds; it runs cargo, node and the other tools as child processes.
 //!
+//! ```text
 //!   cargo xtask check [--full [--crate-tests] [--part PARTS]]   build, tests, lints; logs in out/check/
 //!   cargo xtask file-sizes [--update]         no code file over its line limit
 //!   cargo xtask paths                         the files that comments and docs name are there
@@ -10,6 +11,7 @@
 //!   cargo xtask release-rebase                remake release/vX.Y.Z on main (CHANGELOG sorted out)
 //!   cargo xtask fuzz [TARGET [SECS] | --all [SECS] ...]   cargo-fuzz on every kind of outside input
 //!   cargo xtask mutants [--since WHEN | --base REF] [--weekly] [--engine N]   cargo-mutants report
+//! ```
 
 mod changelog_d;
 mod check;
@@ -39,7 +41,7 @@ cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release, just fuz
       Check the repo before a push or a merge: build, run the tests, and print one
       summary line per step; exits 1 if any step failed. Without --full: the build,
       Rust tests (every game's, the editor's and the sketch's tests among them),
-      gay-server apps and web unit tests. --full runs the Rust tests with debug
+      the Rust documentation without warnings, gay-server apps and web unit tests. --full runs the Rust tests with debug
       assertions on (the `checked` profile) and adds each crate's tests built on its
       own (with --crate-tests also run again, as releases do), clippy, the parse guard, 30 s of fuzzing per input kind (FUZZ_SECS), Kani, Miri,
       the keychain, the browser e2e tests and a short desktop + browser physics

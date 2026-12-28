@@ -36,7 +36,7 @@ pub struct AppConfig {
     /// Environment variables the app sees as `req.env`.
     pub env: Vec<String>,
     /// The app's secrets: it sees a handle for each as `req.secrets`
-    /// ([`crate::secrets`]), never the value.
+    /// (`crate::secrets`), never the value.
     pub secrets: Vec<String>,
     /// Where a `fetch` may send each secret (`secrets: {NAME: {hosts, in}}`);
     /// one with no rule is only ever a key.
@@ -94,7 +94,7 @@ pub struct AppConfig {
     /// the HTTP port's number).
     pub webtransport_port: Option<u16>,
     /// app.yaml `jobs`: main.ys's functions the `job` ask may run in the
-    /// background ([`crate::jobs`]), by name in file order.
+    /// background (`crate::jobs`), by name in file order.
     pub jobs: Vec<(String, JobConfig)>,
     /// Jobs run at once; 0: as many as there are isolates.
     pub jobs_at_once: usize,

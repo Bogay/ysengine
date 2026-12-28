@@ -96,7 +96,7 @@ pub enum BoundKind {
     Complement,
     Constantly,
     Fnil,
-    /// memoize: bound[0] is an atom holding {args-vector result}.
+    /// memoize: `bound[0]` is an atom holding {args-vector result}.
     Memo,
 }
 pub struct Closure {
@@ -1548,7 +1548,7 @@ impl Compiler {
         })
     }
 
-    /// (fn* name? ([params] body)+) with plain symbol params and maybe `&`.
+    /// `(fn* name? ([params] body)+)` with plain symbol params and maybe `&`.
     fn compile_fn(&mut self, f: &[Value]) -> CR<Expr> {
         let (name, rest) = match &f[1] {
             Value::Sym(n) => (Some(n.to_string()), &f[2..]),

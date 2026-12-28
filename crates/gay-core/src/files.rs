@@ -622,7 +622,7 @@ pub fn load_findings(root: &Path) -> Vec<String> {
 }
 
 /// The game's YS files under root, relative to it: main.ys, src/*.ys and
-/// plugins/<name>/*.ys (the files `code` requests read; `gay lsp`
+/// `plugins/<name>/*.ys` (the files `code` requests read; `gay lsp`
 /// reads the same).
 pub fn code_paths(root: &Path) -> Vec<String> {
     let mut paths = Vec::new();

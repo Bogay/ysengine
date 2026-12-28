@@ -42,7 +42,7 @@ pub fn may_skip(id: &str) -> bool {
     !under_ci() || allowed(id)
 }
 
-/// The `ignored N` line of the list: the most #[ignore]d tests rust-tests may report.
+/// The `ignored N` line of the list: the most `#[ignore]`d tests rust-tests may report.
 fn ignored_limit(text: &str) -> Option<u64> {
     text.lines().find_map(|l| {
         let mut w = l.split('#').next()?.split_whitespace();
@@ -60,7 +60,7 @@ fn skip_in(line: &str) -> Option<(&str, &str)> {
     ok.then_some((id, why.trim()))
 }
 
-/// The #[ignore]d tests in a cargo test log, doctests left out: the sum of each test
+/// The `#[ignore]`d tests in a cargo test log, doctests left out: the sum of each test
 /// binary's `test result: ... N ignored`, not counting those after a `Doc-tests` heading
 /// (a doc example marked `ignore` is not a test someone switched off).
 fn ignored_tests(log: &str) -> Option<u64> {

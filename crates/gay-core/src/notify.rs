@@ -231,7 +231,7 @@ impl Status {
 pub enum Cmd {
     Show(Note, f64),
     Cancel(Option<String>, App),
-    /// Ask, for the answer numbered this ([`Notify::asking`]).
+    /// Ask, for the answer numbered this (`Notify::asking`).
     Ask(App, u64),
     Login(bool, App),
 }
