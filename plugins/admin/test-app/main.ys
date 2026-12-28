@@ -9,7 +9,7 @@ middleware =:: [admin]
 defn home(req): text("notes\n")
 
 defn note-rows(req q):
-  ask: sql('SELECT id, words, at FROM notes WHERE words LIKE ? ESCAPE ? ORDER BY id LIMIT ? OFFSET ?' q.like "\\" q.limit q.offset)
+  ask: sql('SELECT id, words, at FROM notes WHERE instr(lower(words), lower(?)) > 0 ORDER BY id LIMIT ? OFFSET ?' q.search q.limit q.offset)
 
 defn note-detail(req id):
   ask sql('SELECT id, words, at FROM notes WHERE id = ?' id):

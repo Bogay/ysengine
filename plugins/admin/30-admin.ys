@@ -14,8 +14,7 @@
 #   'title'    in the menu
 #   'columns'  {key {'title' t 'kind' k}}, in order; kinds are in ADMIN-KINDS
 #   'rows'     fn(req q): {'rows' [{'id' .. key value ..}]}, or {'error' text}:
-#              what `sql` answers fits. q is {'search' text or nil 'like' the
-#              same as a pattern (ESCAPE '\') 'limit' n 'offset' n}
+#              what `sql` answers fits. q is {'search' text 'limit' n 'offset' n}
 #   'detail'   fn(req id): {'title' t 'fields' [{'title' 'kind' 'value'}] 'row' row},
 #              or nil when there is no such row
 #   'file'     fn(req id name): the reply with a file of a row (its pictures)
@@ -101,7 +100,7 @@ defn admin-check(next):
                 s =: get(r 'value')
                 cond:
                   not(map?(s)): admin-to-sign-in(req)
-                  (req.method == 'GET'): next(assoc(req 'admin-session' s 'admin-key' key))
+                  contains?({'GET' 1 'HEAD' 1} req.method): next(assoc(req 'admin-session' s 'admin-key' key))
                   else: admin-form(next assoc(req 'admin-session' s 'admin-key' key))
 
 defn- admin-bearer(next req):
@@ -128,7 +127,7 @@ defn- admin-own-page?(req):
     else: false
 
 defn- admin-to-sign-in(req):
-  if((req.method == 'GET') redirect(303 '/admin/sign-in') admin-refuse(req 401 'signed-out'))
+  if(contains?({'GET' 1 'HEAD' 1} req.method) redirect(303 '/admin/sign-in') admin-refuse(req 401 'signed-out'))
 
 defn admin-sign-in(req):
   over =: fn([_ _] admin-refuse(req 429 'tries'))
@@ -160,7 +159,7 @@ defn admin-log(req screen action target result):
   ask: sql('INSERT INTO admin_log (at, screen, action, target, result) VALUES (?, ?, ?, ?, ?)' req.now screen action str(target) str(result))
 
 defn admin-log-rows(req q):
-  ask: sql('SELECT id, at, screen, action, target, result FROM admin_log WHERE target LIKE ? ESCAPE ? ORDER BY id DESC LIMIT ? OFFSET ?' q.like "\\" q.limit q.offset)
+  ask: sql('SELECT id, at, screen, action, target, result FROM admin_log WHERE instr(lower(target), lower(?)) > 0 ORDER BY id DESC LIMIT ? OFFSET ?' q.search q.limit q.offset)
 
 # ---- the screens
 
@@ -188,7 +187,7 @@ defn admin-list(req):
   s =: admin-screen(req)
   search =: clojure::string/trim(str(get(req.query 'search')))
   from =: parse-long(str(re-matches(/[0-9]{1,9}/ str(get(req.query 'from'))))) || 0
-  q =: hash-map('search' when(seq(search) search) 'like' admin-like(search) 'limit' (ADMIN-PAGE + 1) 'offset' from)
+  q =: hash-map('search' search 'limit' (ADMIN-PAGE + 1) 'offset' from)
   asks:
     when-not s: admin-refuse(req 404 'nothing')
     r =: admin-call(get(s 'rows') req q)
@@ -196,9 +195,6 @@ defn admin-list(req):
     rows =: vec(take(ADMIN-PAGE get(r 'rows')))
     next =: when((count(get(r 'rows')) > ADMIN-PAGE) (from + ADMIN-PAGE))
     =>: admin-answer(req \(admin-list-page(req s q rows next)) hash-map('ok' true 'rows' rows 'next' next))
-
-# A LIKE pattern that finds text anywhere (with ESCAPE '\'); all rows for ''.
-defn- admin-like(text): str('%' clojure::string/replace(text /[\\%_]/ \(str("\\" _))) '%')
 
 # GET /admin/<screen>/<id>
 defn admin-one(req):
@@ -235,10 +231,12 @@ defn admin-do(req):
     when-not a: admin-refuse(req 404 'nothing')
     when (nil?(get(a 'fields')) && nil?(id)): admin-refuse(req 400 'no-row')
     when (get(a 'confirm') && not(sure)): admin-sure-page(req s name a id)
+    on =: id || clojure::string/join(' ' map(\(str(get(body _))) keys(get(a 'fields'))))
+    line =: admin-log(req get(s 'name') name on 'not finished')
+    when-not get(line 'ok'): admin-refuse(req 503 'store')
     r =: admin-call(get(a 'do') req id body)
     error =: get(r 'error')
-    on =: id || clojure::string/join(' ' map(\(str(get(body _))) keys(get(a 'fields'))))
-    _ =: admin-log(req get(s 'name') name on if(error error 'ok'))
+    _ =: ask(sql('UPDATE admin_log SET result = ? WHERE id = ?' str(error || 'ok') get(line 'last-id')))
     when error: admin-refuse(req 422 'failed' error)
     when req.admin-api: json(merge({'ok' true} r))
     when get(r 'show'): admin-show-page(req s a get(r 'show'))

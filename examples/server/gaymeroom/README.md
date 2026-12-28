@@ -33,6 +33,7 @@ that isn't there, and a part that the game's entry doesn't name.
 | Name | Meaning |
 |---|---|
 | `ADMIN_KEY` | a secret: the operator's key for `/admin`, long and random. Without it nobody can hide a work |
+| `PUBLIC_URL` | the `https://` address the server is at. With it the cookie of `/admin` goes over https alone; the Website workflow sets it |
 | `UPLOADS` | `off`: no new works for now. The links there are go on |
 
 ## What the operator does

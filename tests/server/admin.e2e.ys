@@ -46,6 +46,10 @@ defn pages(base cookie):
     check 'a time': has?(r '1970-01-02 00:00 UTC') true
     r =: page(base cookie '/admin/notes?search=note+5&from=0')
     check 'a search': count(re-seq(/<tr>/ r.text)) 12
+    r =: page(base cookie str('/admin/notes?search=' apply(str repeat(100 'x'))))
+    check 'a long search': vector(r.status has?(r 'Nothing here.')) [200 true]
+    r =: request(base 'head' '/admin/notes' {'headers' {'cookie' cookie}})
+    check 'only the headers': r.status 200
     r =: page(base cookie '/admin/notes/2')
     check 'a row, with the buttons it has': vector(r.status has?(r 'Delete') has?(r 'Only for even ones')) [200 true true]
     check 'no link to a script': has?(r 'href="javascript') false

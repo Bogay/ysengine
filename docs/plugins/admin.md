@@ -21,7 +21,7 @@ NOTES =::
     delete: {title: Delete, confirm: true, do:: note-delete}
 
 defn note-rows(req q):
-  ask: sql('SELECT id, words FROM notes WHERE words LIKE ? ESCAPE ? LIMIT ? OFFSET ?' q.like "\\" q.limit q.offset)
+  ask: sql('SELECT id, words FROM notes WHERE instr(lower(words), lower(?)) > 0 LIMIT ? OFFSET ?' q.search q.limit q.offset)
 
 defn note-delete(req id body):
   ask sql('DELETE FROM notes WHERE id = ?' id): \(when-not(_.ok hash-map('error' _.error)))
@@ -61,8 +61,9 @@ A title is text, or `{en: .., zh: ..}` for a page that follows the browser's lan
 | `file` | `fn(req id name)` gives the reply with a file of a row, at `/admin/<name>/<id>/file/<file>`: a screenshot, for an `image` field. |
 | `log-views` | True writes into the log who was looked at, too, for rows that hold private things. |
 
-`q` says which rows: `"limit"` and `"offset"` go into the query, `"search"` is what was typed or nil, and
-`"like"` is the same as a pattern for `LIKE ? ESCAPE '\'` (`%` for no search). A limit is one more than a page
+`q` says which rows: `"limit"` and `"offset"` go into the query, and `"search"` is
+what was typed, `''` for nothing, which `instr(lower(words), lower(?)) > 0` finds in every row. (`LIKE` takes no
+long pattern on Cloudflare.) A limit is one more than a page
 shows, which is how the plugin knows that there is a next page.
 
 A `kind` says how a value is drawn:
@@ -87,11 +88,12 @@ An action is a button on a row's page, or a form under the table when it has `fi
 | `title` | What the button says. |
 | `do` | `fn(req id body)` does it. It gives nil when it is done, `{"error" text}` when it isn't, or `{"show" text}` for something to read once, such as a new token. |
 | `confirm` | True asks once more on a page of its own. |
-| `when` | `fn(row)` says whether a row has the button; `row` is the `detail`'s. |
+| `when` | `fn(row)` says whether a row has the button; `row` is the `detail`'s. It only hides the button, so `do` checks what must hold. |
 | `fields` | `{name {title}}`: a form for something new. `do` gets nil as the id and the fields in `body`. |
 
 Each button that is pressed is a line in the log, a screen that every app has: when, which screen, which
-button, on what, and how it ended. `admin-log(req screen action target result)` adds a line of your own.
+button, on what, and how it ended (`not finished` when it broke off). What is typed into `fields` is in that
+line too, so a secret is no field: make it on the server and `show` it. `admin-log(req screen action target result)` adds a line of your own.
 
 ## Using it from a script
 
@@ -118,7 +120,8 @@ it too: `['GET' '/admin/notes/export' 'export' ['admin-check']]`.
 
 - The cookie holds a random id. The database keeps the session under a hash of it made with the key, so a
   copy of the database signs nobody in, and a new key signs everybody out.
-- An address has ten tries at the key in ten minutes.
+- An address has ten tries at signing in in ten minutes, and 120 requests a minute with `Authorization`. A
+  key of 64 random digits can't be guessed at that speed; a short word can.
 - A form counts only when the browser says that it comes from this very site, and with the session's own
   token in it. Other sites under the same domain, as on `workers.dev`, don't count.
 - The pages run no script and load nothing from elsewhere, and what players wrote is plain text on them.

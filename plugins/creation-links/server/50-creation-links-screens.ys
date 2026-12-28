@@ -23,7 +23,7 @@ defn creation-links-list(req q):
     r =:
       if code:
         ask(sql(str(select 'WHERE code = ? LIMIT ? OFFSET ?') code q.limit q.offset))
-        ask(sql(str(select 'WHERE data LIKE ? ESCAPE ? ORDER BY created DESC, code LIMIT ? OFFSET ?') q.like "\\" q.limit q.offset))
+        ask(sql(str(select 'WHERE instr(lower(data), lower(?)) > 0 ORDER BY created DESC, code LIMIT ? OFFSET ?') q.search q.limit q.offset))
     =>: creation-links-rows(req r)
 
 # A row for each content with reports, the newest report first. Its uploader

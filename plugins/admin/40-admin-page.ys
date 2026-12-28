@@ -27,7 +27,7 @@ admin-words =::
       tries: Too many tries. Wait ten minutes.
       signed-out: You are signed out.
       page: This form is not from this page. Open the page again and retry.
-      store: The server could not keep the session.
+      store: The database did not answer. Nothing was done.
       nothing: There is nothing at this address.
       no-row: No row was named.
       failed: 'It did not work:'
@@ -55,7 +55,7 @@ admin-words =::
       tries: 試太多次了，請等十分鐘。
       signed-out: 你已經登出了。
       page: 這張表單不是從這個頁面送出的，請重新打開頁面再試。
-      store: 伺服器沒辦法保存登入狀態。
+      store: 資料庫沒有回應，什麼都沒有做。
       nothing: 這個網址沒有東西。
       no-row: 沒有指定是哪一筆。
       failed: 沒有成功：

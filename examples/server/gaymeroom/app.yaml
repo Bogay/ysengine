@@ -6,7 +6,8 @@ content: [config]
 db: .data/gaymeroom.sqlite
 blobs: .data/blobs
 # UPLOADS=off takes no new works; the links there are go on.
-env: [UPLOADS]
+# PUBLIC_URL is the https address it is served at: /admin's cookie is https-only then.
+env: [UPLOADS, PUBLIC_URL]
 # The operator's key, for signing in at /admin.
 secrets: [ADMIN_KEY]
 limits:
