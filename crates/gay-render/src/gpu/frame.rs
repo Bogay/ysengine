@@ -1,6 +1,7 @@
 //! A frame: render, HDR, presenting, canvases and images, GPU timing, picking.
 
 use super::*;
+use super::targets::{copy_pipeline, target_tex, target_texture};
 
 impl Gpu {
     /// Build geometry for a view and draw it into `target`.
@@ -88,17 +89,7 @@ impl Gpu {
         if self.hdr_frame.as_ref().is_none_or(|f| (f.0.w as u32, f.0.h as u32) != size) {
             self.present_pipeline();
             let layout = &self.present_pipe.as_ref().unwrap().1;
-            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("hdr frame"),
-                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: HDR_FORMAT,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            });
-            let view = texture.create_view(&Default::default());
+            let (texture, view) = target_texture(&self.device, "hdr frame", size, HDR_FORMAT, wgpu::TextureUsages::empty());
             let bind = self.device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some("present"),
                 layout,
@@ -107,17 +98,8 @@ impl Gpu {
                     wgpu::BindGroupEntry { binding: 1, resource: wgpu::BindingResource::Sampler(&self.sampler) },
                 ],
             });
-            let tex = Tex {
-                bind: self.bind_texture(&view),
-                w: size.0 as f32,
-                h: size.1 as f32,
-                texture: Some(texture),
-                name: None,
-                smooth: None,
-                view: Some(view),
-                wrap: Default::default(),
-                alpha: Alpha::Soft,
-            };
+            let tex_bind = self.bind_texture(&view);
+            let tex = target_tex(texture, view, tex_bind, None, Alpha::Soft);
             self.hdr_frame = Some((tex, bind));
         }
         self.hdr_frame.as_ref().unwrap().0.view.clone().unwrap()
@@ -127,50 +109,7 @@ impl Gpu {
     /// the first time.
     pub(super) fn present_pipeline(&mut self) -> &(wgpu::RenderPipeline, wgpu::BindGroupLayout) {
         if self.present_pipe.is_none() {
-            let layout = self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("present"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
-                        count: None,
-                    },
-                ],
-            });
-            let pl = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("present"),
-                bind_group_layouts: &[Some(&layout)],
-                ..Default::default()
-            });
-            let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("present"), source: wgpu::ShaderSource::Wgsl(PRESENT.into()) });
-            let pipe = self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("present"),
-                layout: Some(&pl),
-                vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("fs"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState { format: self.format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            });
-            self.present_pipe = Some((pipe, layout));
+            self.present_pipe = Some(copy_pipeline(&self.device, "present", PRESENT, self.format));
         }
         self.present_pipe.as_ref().unwrap()
     }
@@ -181,50 +120,7 @@ impl Gpu {
     /// any other to black.
     pub fn show_canvas(&mut self, name: &str, target: &wgpu::TextureView, transparent: bool) -> bool {
         if self.blit_pipe.is_none() {
-            let layout = self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("blit"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
-                        count: None,
-                    },
-                ],
-            });
-            let pl = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("blit"),
-                bind_group_layouts: &[Some(&layout)],
-                ..Default::default()
-            });
-            let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("blit"), source: wgpu::ShaderSource::Wgsl(BLIT.into()) });
-            let pipe = self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("blit"),
-                layout: Some(&pl),
-                vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("fs"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState { format: self.format, blend: None, write_mask: wgpu::ColorWrites::ALL })],
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            });
-            self.blit_pipe = Some((pipe, layout));
+            self.blit_pipe = Some(copy_pipeline(&self.device, "blit", BLIT, self.format));
         }
         let view = self.canvases.get(name).and_then(|c| self.textures.get(c.id as usize)).and_then(|t| t.view.clone());
         let (pipe, layout) = self.blit_pipe.as_ref().unwrap();

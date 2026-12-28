@@ -1,6 +1,7 @@
 //! Render passes beyond the plain batches: bloom, depth copies, post shaders, layers and offscreen targets, and the bind groups they use.
 
 use super::*;
+use super::targets::{copy_pipeline, target_tex, target_texture};
 
 /// `size` (up to 1) of a frame of `px` pixels a side: an `into`'s pixels.
 fn share_of(px: (u32, u32), size: f32) -> (u32, u32) {
@@ -67,77 +68,15 @@ impl Gpu {
     /// The depth pack pass and its frame at `size` (`copy_depth`).
     pub(super) fn prepare_depth_copy(&mut self, size: (u32, u32)) {
         if self.depth_copy_pipe.is_none() {
-            let layout = self.device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-                label: Some("depth copy"),
-                entries: &[
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 0,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Texture {
-                            // A plain float texture: WebGL2 can't read a depth one in a shader.
-                            sample_type: wgpu::TextureSampleType::Float { filterable: false },
-                            view_dimension: wgpu::TextureViewDimension::D2,
-                            multisampled: false,
-                        },
-                        count: None,
-                    },
-                    wgpu::BindGroupLayoutEntry {
-                        binding: 1,
-                        visibility: wgpu::ShaderStages::FRAGMENT,
-                        ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::NonFiltering),
-                        count: None,
-                    },
-                ],
-            });
-            let pl = self.device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-                label: Some("depth copy"),
-                bind_group_layouts: &[Some(&layout)],
-                ..Default::default()
-            });
-            let module = self.device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("depth copy"), source: wgpu::ShaderSource::Wgsl(DEPTH_COPY.into()) });
-            let pipe = self.device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-                label: Some("depth copy"),
-                layout: Some(&pl),
-                vertex: wgpu::VertexState { module: &module, entry_point: Some("vs"), compilation_options: Default::default(), buffers: &[] },
-                fragment: Some(wgpu::FragmentState {
-                    module: &module,
-                    entry_point: Some("fs"),
-                    compilation_options: Default::default(),
-                    targets: &[Some(wgpu::ColorTargetState { format: wgpu::TextureFormat::Rgba8Unorm, blend: None, write_mask: wgpu::ColorWrites::ALL })],
-                }),
-                primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: None,
-                multisample: wgpu::MultisampleState::default(),
-                multiview_mask: None,
-                cache: None,
-            });
-            self.depth_copy_pipe = Some((pipe, layout));
+            // The depth is read as a plain float texture: WebGL2 can't read a depth one in a shader.
+            self.depth_copy_pipe = Some(copy_pipeline(&self.device, "depth copy", DEPTH_COPY, wgpu::TextureFormat::Rgba8Unorm));
         }
         if self.depth_copy.as_ref().is_some_and(|t| (t.w as u32, t.h as u32) == size) {
             return;
         }
-        let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("depth copy"),
-            size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: wgpu::TextureFormat::Rgba8Unorm,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-            view_formats: &[],
-        });
-        let view = texture.create_view(&Default::default());
-        self.depth_copy = Some(Tex {
-            bind: self.bind_texture(&view),
-            w: size.0 as f32,
-            h: size.1 as f32,
-            texture: Some(texture),
-            name: None,
-            smooth: None,
-            view: Some(view),
-            wrap: Default::default(),
-            alpha: Alpha::Opaque,
-        });
+        let (texture, view) = target_texture(&self.device, "depth copy", size, wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureUsages::empty());
+        let bind = self.bind_texture(&view);
+        self.depth_copy = Some(target_tex(texture, view, bind, None, Alpha::Opaque));
     }
 
     /// Pack the 3D depth buffer just drawn into `depth_copy`, 24 bits a
@@ -308,30 +247,11 @@ impl Gpu {
         let k = self.layer_next;
         self.layer_next += 1;
         if self.layer_pool.get(k).is_none_or(|t| (t.w as u32, t.h as u32) != size) {
-            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("layer"),
-                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: self.draw_format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            });
-            let view = texture.create_view(&Default::default());
+            let (texture, view) = target_texture(&self.device, "layer", size, self.draw_format, wgpu::TextureUsages::empty());
             // Smooth: drawn by name with `filter: linear` (a group's `into`).
             let smooth = (self.bind_texture_with(&view, &self.linear_sampler), view.clone());
-            let tex = Tex {
-                bind: self.bind_texture(&view),
-                w: size.0 as f32,
-                h: size.1 as f32,
-                texture: Some(texture),
-                name: None,
-                smooth: Some(Some(smooth)),
-                view: Some(view),
-                wrap: Default::default(),
-                alpha: Alpha::Soft,
-            };
+            let bind = self.bind_texture(&view);
+            let tex = target_tex(texture, view, bind, Some(smooth), Alpha::Soft);
             if k < self.layer_pool.len() {
                 self.layer_pool[k] = tex;
             } else {
@@ -374,29 +294,9 @@ impl Gpu {
         }
         self.bloom_targets.clear();
         for &(w, h) in sizes.iter().flat_map(|s| [s, s]) {
-            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("bloom"),
-                size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: self.draw_format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            });
-            let view = texture.create_view(&Default::default());
+            let (texture, view) = target_texture(&self.device, "bloom", (w, h), self.draw_format, wgpu::TextureUsages::empty());
             let bind = self.bind_texture_with(&view, &self.linear_sampler);
-            self.bloom_targets.push(Tex {
-                bind,
-                w: w as f32,
-                h: h as f32,
-                texture: Some(texture),
-                name: None,
-                smooth: None,
-                view: Some(view),
-                wrap: Default::default(),
-                alpha: Alpha::Soft,
-            });
+            self.bloom_targets.push(target_tex(texture, view, bind, None, Alpha::Soft));
         }
         self.bloom_sizes = sizes;
     }
@@ -408,29 +308,9 @@ impl Gpu {
         }
         self.post_targets.clear();
         for _ in 0..2 {
-            let texture = self.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("post"),
-                size: wgpu::Extent3d { width: size.0, height: size.1, depth_or_array_layers: 1 },
-                mip_level_count: 1,
-                sample_count: 1,
-                dimension: wgpu::TextureDimension::D2,
-                format: self.draw_format,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
-                view_formats: &[],
-            });
-            let view = texture.create_view(&Default::default());
+            let (texture, view) = target_texture(&self.device, "post", size, self.draw_format, wgpu::TextureUsages::empty());
             let bind = self.bind_texture(&view);
-            self.post_targets.push(Tex {
-                bind,
-                w: size.0 as f32,
-                h: size.1 as f32,
-                texture: Some(texture),
-                name: None,
-                smooth: None,
-                view: Some(view),
-                wrap: Default::default(),
-                alpha: Alpha::Soft,
-            });
+            self.post_targets.push(target_tex(texture, view, bind, None, Alpha::Soft));
         }
         self.post_size = size;
     }

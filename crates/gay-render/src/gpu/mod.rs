@@ -87,6 +87,7 @@ mod pipeline;
 mod preload;
 mod setup;
 mod shaders;
+mod targets;
 mod textures;
 mod three;
 pub use self::{pipeline::*, shaders::*, textures::*};
