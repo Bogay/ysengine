@@ -293,10 +293,33 @@ fn full_only(s: &mut Steps) {
         s.skip("mcp-remote", "needs xvfb-run and xdotool");
     }
 
+    browser_e2e_ys(s);
     browser_e2e(s);
 }
 
-/// The browser e2e tests (web/*.e2e.mjs) in Playwright's Chromium.
+/// The browser e2e tests written in YS (web/*.e2e.ys, with web/browser.ys): `gay script` drives
+/// Chrome with chromedriver. Without one the script itself prints the skip.
+fn browser_e2e_ys(s: &mut Steps) {
+    let script = |file: &str| cmd(&["target/release/gay", "script", file]);
+    // The audio buses' effects and ducking on Chrome's Web Audio, rendered offline: only
+    // web/audio-bus.js, so it needs no wasm build.
+    s.run("web-audio-bus", script("web/audio-bus.e2e.ys"));
+    if !Path::new("web/engine/pkg/gay_engine_web_bg.wasm").is_file() {
+        return s.skip("web-e2e-ys", "no web/engine/pkg (scripts/build-web.sh)");
+    }
+    // A game's other windows: frames on the page and popups (web/desk.js).
+    s.run("web-desk", script("web/desk.e2e.ys"));
+    // The pages without WebGPU and WebGL2 say so; with them, wgpu draws.
+    s.run("web-no-renderer", script("web/no-renderer.e2e.ys"));
+    // ysc's stack and memory limits hold in Chrome.
+    s.run("web-limits", script("web/limits.e2e.ys"));
+    // The http effect through fetch, against the leaderboard app on gay-server.
+    s.run("web-http", script("web/http.e2e.ys"));
+    // The secret effect: sealed in page storage, the key in IndexedDB.
+    s.run("web-secrets", script("web/secrets.e2e.ys"));
+}
+
+/// The browser e2e tests in JavaScript (web/*.e2e.mjs) in Playwright's Chromium.
 fn browser_e2e(s: &mut Steps) {
     let playwright = Command::new("node")
         .args(["-e", "require('playwright')"])
@@ -311,9 +334,6 @@ fn browser_e2e(s: &mut Steps) {
         c.args(args).env("NODE_PATH", npm_root());
         c
     };
-    // The audio buses' effects and ducking on Chromium's Web Audio, rendered offline: only
-    // web/audio-bus.js, so it needs no wasm build.
-    s.run("web-audio-bus", node(&["web/audio-bus.e2e.mjs"]));
     if !Path::new("web/engine/pkg/gay_engine_web_bg.wasm").is_file() {
         return s.skip("web-e2e", "no web/engine/pkg (scripts/build-web.sh)");
     }
@@ -324,19 +344,9 @@ fn browser_e2e(s: &mut Steps) {
     // An agent plays games on a page (`gay mcp --listen`, docs/mcp.md), on both kinds of page.
     s.run("web-mcp", node(&["web/mcp.e2e.mjs"]));
     s.run("web-mcp-old", node(&["web/mcp.e2e.mjs", "old"]));
-    // A game's other windows: frames on the page and popups (web/desk.js).
-    s.run("web-desk", node(&["web/desk.e2e.mjs"]));
-    // The pages without WebGPU and WebGL2 say so; with them, wgpu draws.
-    s.run("web-no-renderer", node(&["web/no-renderer.e2e.mjs"]));
-    // ysc's stack and memory limits hold in Chromium.
-    s.run("web-limits", node(&["web/limits.e2e.mjs"]));
-    // The http effect through fetch, against the leaderboard app on gay-server (port 8787).
-    s.run("web-http", node(&["web/http.e2e.mjs"]));
     // A cartridge loaded with http "as" "pack" in cartshell (a shelf on port 8765).
     s.run("web-cart", node(&["web/cart.e2e.mjs"]));
     s.run("web-cart-old", node(&["web/cart.e2e.mjs", "old"]));
-    // The secret effect: sealed in page storage, the key in IndexedDB (port 8787).
-    s.run("web-secrets", node(&["web/secrets.e2e.mjs"]));
     // The wgpu renderer on WebGPU against WebGL2, every game, pixels read back.
     s.run("web-render", node(&["web/render.e2e.mjs"]));
     // The studio (web/edit.html): the Games dialog, copies and zips.

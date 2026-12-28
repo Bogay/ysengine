@@ -116,5 +116,6 @@ asks, so it is called on a line of an `asks:` block (`x =: wd-js(b code)`, `wd-g
 
 `gay script --test plugins/webdriver/script/drive.ys` calls every function with the driver's
 answers scripted, and a failing request and a driver of the wrong version
-(`the_webdriver_package_drives_a_browser` in `crates/gay-devtools/src/script.rs` runs it). No test
-starts a browser.
+(`the_webdriver_package_drives_a_browser` in `crates/gay-devtools/src/script.rs` runs it). The
+engine's own browser tests (`web/*.e2e.ys`, in `cargo xtask check --full`) drive Chrome with it;
+`web/browser.ys` holds what they share.

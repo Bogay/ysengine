@@ -1,0 +1,99 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# ysc's limits hold in Chrome:
+#   - recursion far too deep stops with ysc's catchable "stack overflow"
+#     (STACK_BUDGET) before the page's ~1 MB native stack runs out, and the
+#     page runs on (a call's frames grew once, in #709, and this crashed the
+#     page near 1,000 deep instead);
+#   - an allocation past the memory limit stops the call, and the page runs on;
+#   - a frame of 1,500 canvases on WebGL2 holds little memory: wgpu kept what
+#     each pass submitted until the frame was over (a WebGL fence can't signal
+#     inside a task), 117 MB here and over 1 GB in a street of game booths,
+#     until web/engine/src/render.rs asked for fences that finish at once.
+#
+#   gay script web/limits.e2e.ys
+
+requires =:: [./browser.ys]
+
+# Run YS in the page, under a memory limit in MB when there is one.
+EVAL =:: |
+  const [src, mb] = arguments;
+  const ys = window.game.ys;
+  if (mb) await ys.setMemoryLimit(mb);
+  try {
+    return await ys.eval(src);
+  } finally {
+    if (mb) await ys.setMemoryLimit(0);
+  }
+
+DEEP =:: |
+  defn f(n): (if (zero? n) 0 (inc (f (dec n))))
+  =>: f(N)
+
+CAUGHT =:: |
+  defn f(n): (if (zero? n) 0 (inc (f (dec n))))
+  =>: (try (f 5000) (catch Exception e (str "caught " (ex-message e))))
+
+# A vector of fresh strings, far past 64 MB.
+GROW =:: |
+  =>: (loop [v [] n 0] (if (< n 50000000) (recur (conj v (str "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx" n)) (inc n)) (count v)))
+
+# Each canvas changes every tick, so every frame draws all of them again.
+CANVASES =: 'examples/games/zzl-canvases'
+PEAK-MB =: 48
+CANVASES-GAME =:: |
+  !ys-0
+
+  defn init(env):
+    hash-map("t" 0)
+
+  defn update(s in):
+    assoc(s "t" (s.t + 1))
+
+  defn pane(t i):
+    hash-map("canvas" str("c" i) "size" vector(16 16)
+             "draw" vector(hash-map("rect" vector(0 0 (1 + mod((t + i) 12)) 8) "color" "#fff")))
+
+  defn view(s):
+    mapv(\(pane(s.t _)) range(1500))
+
+# The most memory the engine held over a few frames, and the game's error.
+PEAK =:: |
+  const g = window.game;
+  await g.ys.memory({ resetPeak: true });
+  const from = g.tick, end = Date.now() + 100000;
+  while (g.tick <= from + 3 && !g.error && Date.now() < end) await new Promise((r) => setTimeout(r, 50));
+  return { peak: (await g.ys.memory()).peak, ticks: g.tick - from, error: String(g.error ?? '') };
+
+defn deep(n): clojure::string/replace(DEEP 'N' str(n))
+
+defn main():
+  asks:
+    base =: serve-web()
+    b =: open-browser()
+    open-game: b str(base 'play.html#pong')
+    r =: page-eval(b deep(1000) 0)
+    check '1,000 deep runs': r.data 1000
+    r =: page-eval(b deep(5000) 0)
+    check '5,000 deep is a stack overflow': says(r.error /^ys:\S+ stack overflow:\scalls nested too deeply/) true
+    r =: page-eval(b CAUGHT 0)
+    check 'try catches it': says(r.data /^caught stack overflow/) true
+    r =: page-eval(b GROW 64)
+    check 'past the memory limit it stops': says(r.error /memory went over its limit of 64 MB/) true
+    r =: page-eval(b deep(100) 0)
+    check 'the page runs on': r.data 100
+
+    # Without WebGPU flags the page draws on WebGL2.
+    ask: at-exit(remove-tree(CANVASES))
+    ask: make-dir(CANVASES)
+    ask: write-file("$CANVASES/main.ys" CANVASES-GAME)
+    fresh-page: b str(base 'play.html#zzl-canvases')
+    wait-game: b
+    m =: page-js(b PEAK)
+    say: "# 1,500 canvases a frame, $(quot((m.peak * 10) 1048576) / 10.0) MB at most"
+    check '1,500 canvases a frame draw on WebGL2': vector(m.error (m.ticks > 3)) vector('' true)
+    check "they stay under $PEAK-MB MB": (0 < m.peak < (PEAK-MB * 1048576)) true
+    wd-close: b
+    finish:
+
+defn page-eval(b src mb): page-js(b EVAL [src mb])

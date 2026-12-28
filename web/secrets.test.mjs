@@ -1,5 +1,5 @@
 // node web/secrets.test.mjs: the browser's secrets store (web/secrets.js)
-// with page storage and the key store in memory. web/secrets.e2e.mjs runs it
+// with page storage and the key store in memory. web/secrets.e2e.ys runs it
 // against IndexedDB in Chromium.
 import { Passkey, SecretVault, SECRET_PREFIX, newKey, seal } from './secrets.js';
 

@@ -1,0 +1,2 @@
+# Says whether a request brought the right key, for web/secrets.e2e.ys.
+secrets: [KEY]

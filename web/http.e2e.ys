@@ -1,0 +1,114 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# The http effect in Chrome: examples/games/leaderboard against the leaderboard
+# app (examples/server/server-leaderboard on gay-server) on another port than
+# the page's, so another origin, and CORS is real. It plays a round with the
+# keyboard and checks that:
+#   - init's GET brings the board in a later input;
+#   - the score POSTed with a JSON body (a CORS preflight) gets its rank,
+#     and the board comes again with it on top;
+#   - a host the game's config doesn't list is refused without a request;
+#   - a path as the url reads a file beside the page, and none above its folder.
+#
+#   gay script web/http.e2e.ys
+
+requires =:: [./browser.ys]
+
+# The game's state once the condition (JavaScript on `s`) holds, or as it is after `secs`.
+UNTIL =:: |
+  const [cond, secs] = arguments;
+  const holds = new Function('s', `return ${cond}`);
+  const end = Date.now() + secs * 1000;
+  let s = await window.game.getState();
+  while (!holds(s) && Date.now() < end) {
+    await new Promise((r) => setTimeout(r, 100));
+    s = await window.game.getState();
+  }
+  return s;
+
+BOARDS =:: '{"mash": {"max": 1000}}'
+
+defn state-when(b cond secs): page-js(b UNTIL [cond secs])
+
+defn main():
+  asks:
+    # A board that keeps every score, with no key, in a database of its own.
+    server =: find-gay-server()
+    port =: free-port()
+    dir =: scratch()
+    api =: "http://localhost:$port"
+    argv =: vector(server 'run' 'examples/server/server-leaderboard' '--port' port '--host' '127.0.0.1' '--db' "$dir/board.sqlite" '--quiet')
+    env =: hash-map('BOARDS' BOARDS 'SCORE_KEY' '' 'JWT_KEY' '')
+    s =: start('gay-server' argv api '/boards/mash' dir {'env' env})
+    r =: post-it(api '/boards/mash/scores' {'name' 'bot' 'score' 1})
+    check 'a score on the board before the game': r.status 201
+
+    base =: serve-web()
+    # The network log has each request's headers as they left, cookies too.
+    prefs =: hash-map('browser' 'ALL' 'performance' 'ALL')
+    b =: open-browser({'caps' {'goog:loggingPrefs' prefs}})
+    open-game: b str(base "play.html?server.leaderboard=$api#leaderboard")
+    shown =: state-when(b 's.top?.length === 1' 15)
+    check 'the board': shown.top [{'name' 'bot' 'score' 1}]
+
+    click-on: b 'canvas'
+    for-asks [n range(4)]:
+      wd-press: b 'space' 40
+      ask: sleep(60)
+    named =: state-when(b 's.mode === "name"' 12)
+    check 'time is up': named.mode 'name'
+    for-asks [c ['a' 'n' 'n']]:
+      wd-press: b c 40
+      ask: sleep(60)
+    ask: sleep(200)
+    wd-press: b 'enter' 40
+    placed =: state-when(b 's.rank != null && s.top?.length === 2' 15)
+    check 'the rank': placed.rank 1
+    check 'the board again': mapv(\(get(_ 'name')) placed.top) ['ann' 'bot']
+
+    # A host the config doesn't list: refused in the page, nothing sent.
+    load-sender: b "localhost:$port"
+    send-fx: b {'http' 'get' 'id' 'top' 'url' 'https://example.com/'}
+    a =: got-answer(b 'top')
+    check 'a host off the list is refused': says(a.error /not in config\(\) http/) true
+
+    # A path is a file beside the page: read with no host listed, and only
+    # below the page's folder. It carries the page's cookies; a whole address
+    # carries none (a cookie of localhost would go to all its ports).
+    ask-it: b 'post' '/cookie' {'cookie' {'name' 'visitor' 'value' 'ann'}}
+    before =: sent-requests(b)
+    check 'nothing went to that host': filterv(\(says(_.url /example\.com/)) before) []
+    send-fx: b {'http' 'get' 'id' 'beside' 'url' 'serve.py'}
+    a =: got-answer(b 'beside')
+    check 'a path reads a file beside the page': a.status 200
+    send-fx: b hash-map('http' 'get' 'id' 'whole' 'url' "$api/boards/mash?limit=1")
+    a =: got-answer(b 'whole')
+    check 'a whole address answers too': a.status 200
+    sent =: sent-requests(b)
+    check "the page's cookies go with the path": cookies-to(sent /\/web\/serve\.py$/) ['visitor=ann']
+    check 'and not with the address': cookies-to(sent /limit=1$/) ['none']
+    send-fx: b {'http' 'get' 'id' 'above' 'url' '../README.md'}
+    ask: sleep(300)
+    logs =: page-logs(b)
+    check 'the page logged the refused host': logged?(logs /\[http\] top.*example\.com is not in config\(\) http/) true
+    check "not above the page's folder": logged?(logs /\[http\] above.*below the page's folder/) true
+    wd-close: b
+    stop: s
+    finish:
+
+# The requests since the last look, [{"url" "cookie"} ..], from Chrome's network log.
+defn sent-requests(b):
+  asks:
+    log =: wd-ask(b 'post' '/se/log' {'type' 'performance'})
+    events =: mapv(\(get(json/load(get(_ 'message')) 'message')) log)
+    =>: requests-of(events)
+
+# A request's address and the headers that really left come in two events.
+defn requests-of(events):
+  of =: fn([method] filterv(\(_.method == method) events))
+  headers =: into({} map(\(vector(_.params.requestId _.params.headers)) call(of 'Network.requestWillBeSentExtraInfo')))
+  one =: fn([e] hash-map('url' e.params.request.url 'cookie' cookie-in(get(headers e.params.requestId))))
+  =>: mapv(one call(of 'Network.requestWillBeSent'))
+
+defn cookie-in(headers): get(headers 'Cookie') || get(headers 'cookie') || 'none'
+defn cookies-to(sent pattern): mapv(\(get(_ 'cookie')) filter(\(says(get(_ 'url') pattern)) sent))

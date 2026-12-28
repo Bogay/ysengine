@@ -1,0 +1,80 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# The pages draw only with the engine's wgpu renderer (WebGPU or WebGL2). In
+# Chrome this checks that:
+#   - with WebGL and WebGPU turned off (--disable-3d-apis), the player page, the
+#     studio and the sketch each show the "can't draw" message in place of the
+#     canvas, with the browser's reason under it, and start no game;
+#   - in a browser without WebAssembly SIMD, which the engine's module needs,
+#     they say it is too old, before they download the module;
+#   - with them on, the player page draws pong on wgpu and answers a pick
+#     through the renderer (crates/gay-render/src/draw/).
+#
+#   gay script web/no-renderer.e2e.ys
+
+requires =:: [./browser.ys]
+
+PAGES =:: ['play.html#pong', 'edit.html#maze', 'sketch.html']
+
+# A point inside the canvas, answered by the renderer: a list.
+PICK =:: |
+  const input = {};
+  window.game.picks = [{ pick: [1, 1], tag: 'probe' }];
+  window.game.answerPicks(input);
+  return Array.isArray(input.picks?.probe);
+
+ASKED =:: |
+  return performance.getEntriesByType('resource').filter((r) => r.name.endsWith('gay_engine_web_bg.wasm')).length;
+
+NO-GAME =:: |
+  return !document.querySelector('canvas#screen') && !window.game?.hasState;
+
+SHOWN =:: |
+  return document.querySelector('.no-renderer')?.innerText;
+
+defn main():
+  asks:
+    base =: serve-web()
+    off =: open-browser({'args' ['--disable-3d-apis']})
+    for-asks [page PAGES]:
+      no-renderer: off base page
+    wd-close: off
+
+    old =: open-browser()
+    # An old browser finds a module with SIMD in it not valid.
+    before-pages: old 'WebAssembly.validate = () => false;'
+    for-asks [page PAGES]:
+      too-old: old base page
+    wd-close: old
+
+    b =: open-browser()
+    open-game: b str(base 'play.html#pong')
+    asked =: wd-js(b ASKED)
+    check 'pong downloads the engine': asked 1
+    backend =: wd-js(b 'return window.game.renderer?.backend')
+    check 'pong draws on wgpu': contains?({'Gl' 1 'BrowserWebGpu' 1} backend) true
+    n =: count-of(b '.no-renderer')
+    check 'no message': n 0
+    picked =: wd-js(b PICK)
+    check 'picks come from the renderer': picked true
+    wd-close: b
+    finish:
+
+defn no-renderer(b base page):
+  asks:
+    fresh-page: b "$base$page"
+    text =: until-js(b SHOWN 60)
+    check "$page says it can't draw": says(text /can't draw GAY Engine games/) true
+    check "$page says what is missing": says(text /WebGPU nor WebGL2/) true
+    n =: count-of(b '.no-renderer-detail')
+    check "$page gives the browser's reason": n 1
+    none =: wd-js(b NO-GAME)
+    check "$page has no canvas and no game": none true
+
+defn too-old(b base page):
+  asks:
+    fresh-page: b "$base$page"
+    text =: until-js(b SHOWN 60)
+    check "$page says the browser is too old": vector(says(text /too old/) says(text /iOS 16\.4/)) vector(true true)
+    asked =: wd-js(b ASKED)
+    check "$page doesn't download the engine for it": asked 0

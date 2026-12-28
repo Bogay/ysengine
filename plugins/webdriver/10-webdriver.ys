@@ -85,11 +85,13 @@ defn wd-start:
       body =: hash-map("capabilities" hash-map("alwaysMatch" wd-caps(opts)))
       r =: ask(fetch(str(b.url "/session") hash-map("method" "post" "body" body "timeout" WD-TIMEOUT)))
       when not(r.ok):
-        ask: kill(proc)
+        wd-impl-stop: b
         why =: wd-impl-why(r)
         exit: 1 "wd-start failed ($why)"
       b =: assoc(b "session" get(get(r.body "value") "sessionId"))
-      # A script that stops before wd-close leaves no browser behind.
+      # A script that stops before wd-close leaves no browser and no driver behind (what is left
+      # for the end is done last first, so the browser goes before its driver).
+      ask: at-exit(fetch(str(b.url "/shutdown") hash-map("timeout" 10)))
       ask: at-exit(fetch(str(b.url "/session/" b.session) hash-map("method" "delete" "timeout" 10)))
       size =: get(opts "size")
       when size:
@@ -100,7 +102,7 @@ defn wd-start:
 defn wd-close(b):
   asks:
     r =: ask(fetch(str(b.url "/session/" b.session) hash-map("method" "delete" "timeout" 10)))
-    ask: kill(b.proc)
+    wd-impl-stop: b
 
 # One request in the browser's session: the "value" of the driver's answer.
 # path is the part after /session/ID ("/url", "/title", ..: the WebDriver
@@ -177,6 +179,13 @@ defn wd-errors(b):
   asks:
     logs =: wd-logs(b)
     =>: vec(filter(fn([l] (get(l "level") == "SEVERE")) logs))
+
+# Stop the driver. It is asked first: npm's chromedriver is a small program that starts the
+# driver, and killing that one leaves the driver running.
+defn wd-impl-stop(b):
+  asks:
+    r =: ask(fetch(str(b.url "/shutdown") hash-map("timeout" 10)))
+    ask: kill(b.proc)
 
 defn wd-impl-act(b source): wd-ask(b "post" "/actions" hash-map("actions" vector(source)))
 

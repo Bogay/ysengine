@@ -84,7 +84,7 @@ cargo xtask check --full     # also each crate built alone, clippy, fuzzing and 
 ```
 
 `cargo xtask check` (`just check`; the code is in `crates/xtask`) prints one line per step and exits non-zero if any failed; logs go to
-`out/check/`. Steps that need something missing (node, Playwright) say `skip`. The
+`out/check/`. Steps that need something missing (node, Playwright, chromedriver) say `skip`. The
 full run takes about 12 minutes in a cloud container; run it before a merge.
 `--full --part NAME` runs only one part of it: `rust`, `fuzz`, `web`, `crates-1` or `crates-2`
 (several with commas). CI runs the parts side by side, a job each, and together they are the

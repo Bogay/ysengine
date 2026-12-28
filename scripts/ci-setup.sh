@@ -53,6 +53,12 @@ npm install -g playwright wrangler@4 typescript@7.1.2
 playwright install --with-deps chromium
 end
 
+# web/*.e2e.ys drive the runner's own Chrome, and the driver takes only its own version of it.
+step "Chrome and chromedriver"
+google-chrome --version
+chromedriver --version
+end
+
 if [ $full = 1 ]; then
   step "nightly with Miri, cargo-fuzz (fuzz and miri steps)"
   rustup toolchain install nightly --profile minimal --component miri
