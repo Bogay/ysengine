@@ -2,8 +2,8 @@
 
 # The cloud-save plugin (docs/plugins/cloud-save.md): a game's save slots
 # kept on a server as well as on the machine, so progress follows the player
-# to another computer or the browser. The server is examples/server/cloud-saves, a
-# gay-server app. Loads into a game that asks for it (requires: [cloud-save]).
+# to another computer or the browser. This is the game's half; server/ is the
+# server's, for gay-server apps such as examples/server/gaymeroom. Loads into a game that asks for it (requires: [cloud-save]).
 #
 #   defn init(env):
 #     s =: hash-map("best" load-save(env {"best" 0}).best)
@@ -18,8 +18,8 @@
 #     if e.name == "pulled": assoc(s "best" get(e.data "best" 0)) s
 #
 # Everything it keeps is plain data in state "cloud-save", so it saves, hot
-# reloads and replays like the rest. The account's token is an http secret
-# (docs/prelude/http.md#secrets-api-tokens), never in the state.
+# reloads and replays like the rest. The key that signs in is an http secret
+# that the engine makes (docs/prelude/http.md#a-key-the-game-never-sees), never in the state.
 
 # ---- starting
 
@@ -33,8 +33,13 @@
 #   "on-conflict"  when this machine and the server both changed a slot:
 #                  "ask" (default: a "conflict" event, then cloud-save-resolve),
 #                  "local" (this machine's wins) or "cloud" (the server's wins)
-#   "secret"       the secret the token is kept under ("cloud-save")
-#   "sign-up-key"  sent when making an account, for a server with SIGNUP_KEY
+#   "save-version" the form of the saves this version of the game writes, and the
+#                  newest it reads (1): a whole number that goes up when an older
+#                  version couldn't read them. A save in a newer form is left
+#                  alone, with an "update-needed" event
+#   "secret"       the secret that signs in (server-key-name of the url)
+#   "sign-up-key"  sent when making an account, for examples/server/cloud-saves
+#                  with SIGNUP_KEY
 defn cloud-save-start(s env opts):
   url =: get(opts "url")
   game =: get(opts "game")
@@ -48,6 +53,8 @@ defn cloud-save-start(s env opts):
     die: str("cloud-save slots are 1 to 64 letters, digits, _ and - that don't start with _, got " pr-str(slots))
   when-not contains?(hash-set("ask" "local" "cloud") policy):
     die: str("cloud-save \"on-conflict\" is \"ask\", \"local\" or \"cloud\", got " pr-str(policy))
+  when-not (int?(get(opts "save-version" 1)) && (get(opts "save-version" 1) >= 1)):
+    die: str("cloud-save \"save-version\" is a whole number from 1, got " pr-str(get(opts "save-version")))
   url =: clojure::string/replace(url /\/+$/ "")
   saves =: get(env "saves") || {}
   kept =: get(saves "_cloud-save")
@@ -59,7 +66,8 @@ defn cloud-save-start(s env opts):
     slots:: slots
     settle:: get(opts "settle" 3)
     policy:: policy
-    secret:: get(opts "secret" "cloud-save")
+    save-version:: get(opts "save-version" 1)
+    secret:: or(get(opts "secret") server-key-name(url))
     sign-up-key:: get(opts "sign-up-key")
     local:: select-keys(saves slots)
     meta:: meta
@@ -69,6 +77,7 @@ defn cloud-save-start(s env opts):
     wait: {}
     tries: {}
     conflicts: {}
+    newer: {}
     signed-in: true
     started: false
     offline: false
@@ -110,12 +119,14 @@ defn cloud-save-link(s code):
 defn cloud-save-link-code(s):
   cloud-save-impl-queue(s ["code"])
 
-# Sign this machine out: the server forgets its token, and the slots stay here.
-defn cloud-save-sign-out(s):
-  cloud-save-impl-queue(s ["sign-out"])
+# Sign this machine out: the server forgets its key, and the slots stay here.
+# When it is the account's last device, nobody gets at the account after it:
+# a "last-device" event comes instead, and cloud-save-sign-out(s true) does it.
+defn cloud-save-sign-out(s last=false):
+  cloud-save-impl-queue(s ["sign-out" last])
 
-# Delete the account on the server: its slots there, and every device's
-# token. The slots on this machine stay.
+# Delete the account on the server: everything in it there, and every device's
+# key. The slots on this machine stay.
 defn cloud-save-delete-account(s):
   cloud-save-impl-queue(s ["delete"])
 
@@ -134,6 +145,7 @@ defn cloud-save-resolve(s slot keep):
 # ---- what the game reads
 
 # Where syncing is: "starting" (the first pull is out), "signed-out",
+# "update-needed" (the server has a slot from a newer version of the game),
 # "conflict" (a slot waits for cloud-save-resolve), "offline" (the server
 # didn't answer; it tries again), "syncing" (a slot is on its way or waiting
 # to settle) or "synced".
@@ -142,6 +154,7 @@ defn cloud-save-status(s):
   cond:
     not(c.started): "starting"
     not(c.signed-in): "signed-out"
+    not(empty?(c.newer)): "update-needed"
     not(empty?(c.conflicts)): "conflict"
     c.offline: "offline"
     not(empty?(c.out)) || not(empty?(c.wait)) || not(empty?(c.queue)): "syncing"
@@ -166,9 +179,13 @@ defn cloud-save-conflicts(s): get(cloud-save-impl-c(s) "conflicts")
 #                here too; put it in the state (data nil: it was deleted)
 #   "conflict"   {"slot" "local" "cloud" "at"}: both sides changed the slot
 #                (with "on-conflict" "ask"); call cloud-save-resolve
+#   "update-needed" {"slot" "save-version" "at"}: the server's slot is in a form
+#                newer than "save-version". It stays there as it is, and this
+#                machine's is kept here only: ask the player to update the game
 #   "signed-in"  {"account"}, "signed-out", "deleted"
+#   "last-device": see cloud-save-sign-out
 #   "code"       {"code" "expires"}: from cloud-save-link-code
-#   "error"      {"error" "slot"}: a refusal that trying again won't fix
+#   "error"      {"error" "code" "slot"}: a refusal that trying again won't fix
 #                (a slot too big, no room on the server, a wrong code)
 defn cloud-save-step(s in dt=nil):
   d =: if(nil?(dt) get(in "dt" 0) dt)
@@ -219,13 +236,16 @@ defn cloud-save-impl-send(c req):
       slot =: second(req)
       base =: get(get(c.meta slot) "version" 0)
       body =: hash-map("data" get(c.local slot) "base" base)
+      body =: if((c.save-version > 1) assoc(body "save-version" c.save-version) body)
       id =: cloud-save-impl-id("put" slot)
       cloud-save-impl-request c "put":
         http-post(id str(cloud-save-impl-saves-url(c) "/" slot) body cloud-save-impl-auth(c))
     (kind == "sign-up") || (kind == "link"):
       body =: if((kind == "link") hash-map("code" second(req)) hash-map())
-      key =: c.sign-up-key
-      headers =: when(((kind == "sign-up") && key) hash-map("Authorization" str("Bearer " key)))
+      key =: when((kind == "sign-up") c.sign-up-key)
+      headers =: if(key hash-map("Authorization" str("Bearer " key)) cloud-save-impl-auth(c))
+      # The key is made before the request that names it; one that is kept stays.
+      c =: if(key c cloud-save-impl-fx(c secret-make(c.secret)))
       cloud-save-impl-request c "sign-up":
         http-post(cloud-save-impl-id("sign-up") str(c.url "/accounts") body headers)
     kind == "code":
@@ -233,7 +253,7 @@ defn cloud-save-impl-send(c req):
         http-post(cloud-save-impl-id("code") str(c.url "/account/link-code") hash-map() cloud-save-impl-auth(c))
     kind == "sign-out":
       cloud-save-impl-request c "sign-out":
-        http-post(cloud-save-impl-id("sign-out") str(c.url "/account/sign-out") hash-map() cloud-save-impl-auth(c))
+        http-post(cloud-save-impl-id("sign-out") str(c.url "/account/sign-out") if(second(req) {"last" true} {}) cloud-save-impl-auth(c))
     kind == "delete":
       cloud-save-impl-request c "delete":
         http-post(cloud-save-impl-id("delete") str(c.url "/account/delete") hash-map() cloud-save-impl-auth(c))
@@ -261,6 +281,7 @@ defn cloud-save-impl-busy?(c slot):
   or:
     not(c.signed-in)
     contains?(c.conflicts slot)
+    contains?(c.newer slot)
     contains?(c.out cloud-save-impl-id("put" slot))
     contains?(c.out cloud-save-impl-id("pull"))
     some?(some(\(_ == ["pull"]) c.queue))
@@ -285,14 +306,19 @@ defn cloud-save-impl-error(a):
   b =: get(a "body")
   or: get(a "error") when(map?(b) get(b "error")) str("HTTP " cloud-save-impl-status(a))
 
-# No secret kept yet, or a token the server doesn't know: signed out.
+# The "error" event for a refusal, with the server's own word for it as "code".
+defn cloud-save-impl-refused(c a):
+  code =: get(when(map?(get(a "body")) get(a "body")) "code")
+  cloud-save-impl-ev c: hash-map("name" "error" "error" cloud-save-impl-error(a) "code" when(string?(code) code))
+
+# No secret kept yet, or a key the server has no account for: signed out.
 defn cloud-save-impl-no-token?(a):
   st =: cloud-save-impl-status(a)
   err =: str(get(a "error"))
   =>: (st == 401) || ((st == 0) && clojure::string/includes?(err "no secret named"))
 
 defn cloud-save-impl-sign-out-here(c forget):
-  c =: assoc(c "signed-in" false "offline" false "account" nil "code" nil "conflicts" {})
+  c =: assoc(c "signed-in" false "offline" false "account" nil "code" nil "conflicts" {} "newer" {})
   c =: update-in(c ["wait"] dissoc "_pull")
   c =: if(forget cloud-save-impl-fx(c secret-set(c.secret nil)) c)
   =>: cloud-save-impl-ev(c hash-map("name" "signed-out"))
@@ -312,7 +338,7 @@ defn cloud-save-impl-pulled(c a):
       c =: assoc(c "offline" false "signed-in" true)
       =>: reduce(\(cloud-save-impl-merge(_1 _2 get(rows _2))) update-in(c ["tries"] dissoc "_pull") c.slots)
     cloud-save-impl-no-token?(a):
-      cloud-save-impl-sign-out-here(c (cloud-save-impl-status(a) == 401))
+      cloud-save-impl-sign-out-here(c false)
     else: cloud-save-impl-retry(c "_pull")
 
 # One slot after a pull: the server's row (nil when it has none), this
@@ -322,6 +348,7 @@ defn cloud-save-impl-merge(c slot row):
   have =: contains?(c.local slot) && some?(get(c.local slot))
   l =: get(c.local slot)
   cond:
+    cloud-save-impl-newer?(c row): cloud-save-impl-newer(c slot row)
     nil?(row): if(have cloud-save-impl-push(assoc-in(c ["meta" slot] hash-map("version" 0 "dirty" true)) slot) c)
     nil?(m):
       cond:
@@ -337,6 +364,18 @@ defn cloud-save-impl-push(c slot):
   if contains?(c.wait slot):
     then: c
     else: update-in(c ["queue"] conj ["put" slot])
+
+# Is the server's row in a form that this version of the game can't read? A
+# deleted slot has none.
+defn cloud-save-impl-newer?(c row):
+  form =: get(row "save-version")
+  =>: number?(form) && (form > c.save-version)
+
+# It stays as it is there, and this machine's slot isn't sent.
+defn cloud-save-impl-newer(c slot row):
+  c =: assoc-in(c ["newer" slot] get(row "save-version"))
+  c =: update-in(c ["wait"] dissoc slot)
+  =>: cloud-save-impl-ev(c hash-map("name" "update-needed" "slot" slot "save-version" get(row "save-version") "at" get(row "at")))
 
 # The server's slot, kept here.
 defn cloud-save-impl-adopt(c slot row):
@@ -377,27 +416,31 @@ defn cloud-save-impl-put(c a slot):
       newer =: contains?(c.wait slot)
       c =: assoc-in(c ["meta" slot] hash-map("version" get(body "version") "dirty" newer))
       =>: update-in(assoc(c "offline" false) ["tries"] dissoc slot)
+    (st == 409) && map?(body) && cloud-save-impl-newer?(c body):
+      cloud-save-impl-newer(assoc(c "offline" false) slot body)
     (st == 409) && map?(body):
       cloud-save-impl-conflict(assoc(c "offline" false) slot body)
     cloud-save-impl-no-token?(a):
-      cloud-save-impl-sign-out-here(c (st == 401))
-    contains?(hash-set(400 404 413 507) st):
-      cloud-save-impl-ev(assoc(c "offline" false) hash-map("name" "error" "slot" slot "error" cloud-save-impl-error(a)))
+      cloud-save-impl-sign-out-here(c false)
+    contains?(hash-set(400 403 404 413 507) st):
+      c =: cloud-save-impl-refused(assoc(c "offline" false) a)
+      =>: assoc-in(c ["ev" (count(c.ev) - 1) "slot"] slot)
     else: cloud-save-impl-retry(c slot)
 
-# Signed in (a new account, or a code): keep the token, then pull. What was
-# synced before belonged to another account (or none), so it starts over.
+# Signed in (a new account, or a code), then pull. The server knows the key by
+# now; examples/server/cloud-saves answers with a token of its own instead, which is
+# kept in the key's place. What was synced before belonged to another account (or none), so it starts over.
 defn cloud-save-impl-signed-up(c a):
   body =: get(a "body")
   token =: when(map?(body) get(body "token"))
-  if (get(a "ok") == true) && string?(token):
+  if (get(a "ok") == true) && map?(body) && some?(get(body "account")):
     then:
-      c =: assoc(c "signed-in" true "offline" false "account" get(body "account") "code" nil "conflicts" {} "tries" {})
+      c =: assoc(c "signed-in" true "offline" false "account" get(body "account") "code" nil "conflicts" {} "newer" {} "tries" {})
       c =: assoc(c "meta" into({} map(\(vector(_ hash-map("version" 0 "dirty" true))) keys(c.local))))
-      c =: cloud-save-impl-fx(c secret-set(c.secret str("Bearer " token)))
+      c =: if(string?(token) cloud-save-impl-fx(c secret-set(c.secret str("Bearer " token))) c)
       c =: update-in(c ["queue"] conj ["pull"])
       =>: cloud-save-impl-ev(c hash-map("name" "signed-in" "account" get(body "account")))
-    else: cloud-save-impl-ev(c hash-map("name" "error" "error" cloud-save-impl-error(a)))
+    else: cloud-save-impl-refused(c a)
 
 defn cloud-save-impl-coded(c a):
   body =: get(a "body")
@@ -407,16 +450,20 @@ defn cloud-save-impl-coded(c a):
       c =: assoc(c "code" code "offline" false)
       =>: cloud-save-impl-ev(c assoc(code "name" "code"))
     cloud-save-impl-no-token?(a):
-      cloud-save-impl-sign-out-here(c (cloud-save-impl-status(a) == 401))
-    else: cloud-save-impl-ev(c hash-map("name" "error" "error" cloud-save-impl-error(a)))
+      cloud-save-impl-sign-out-here(c false)
+    else: cloud-save-impl-refused(c a)
 
-# Signed out or deleted: the token goes either way (a 401 means the server
+# Signed out or deleted: the key goes either way (a 401 means the server
 # already forgot it); the slots here stay, and no longer count as synced.
 defn cloud-save-impl-left(c a kind):
   gone =: (get(a "ok") == true) || (cloud-save-impl-status(a) == 401)
-  if gone:
-    then:
+  code =: get(when(map?(get(a "body")) get(a "body")) "code")
+  cond:
+    code == "last-device": cloud-save-impl-ev(c hash-map("name" "last-device"))
+    # A server deletes only so much in one request.
+    (kind == "delete") && (code == "more"): update-in(c ["queue"] conj ["delete"])
+    gone:
       c =: assoc(c "meta" {} "wait" {} "tries" {})
       c =: cloud-save-impl-sign-out-here(c true)
       =>: if((kind == "delete") cloud-save-impl-ev(c hash-map("name" "deleted")) c)
-    else: cloud-save-impl-ev(c hash-map("name" "error" "error" cloud-save-impl-error(a)))
+    else: cloud-save-impl-refused(c a)

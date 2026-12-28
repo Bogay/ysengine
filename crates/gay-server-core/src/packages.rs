@@ -100,6 +100,16 @@ pub const PACKAGES: &[Package] = &[
         migrations: &[("001-share.sql", include_str!("../../../plugins/share/migrations/001-share.sql"))],
     },
     Package {
+        name: "cloud-save",
+        // It uses rate-limit and auth, which app.yaml names too, as with share.
+        requires: &[],
+        files: &[
+            ("30-cloud-save-server.ys", include_str!("../../../plugins/cloud-save/server/30-cloud-save-server.ys")),
+            ("40-cloud-save-screens.ys", include_str!("../../../plugins/cloud-save/server/40-cloud-save-screens.ys")),
+        ],
+        migrations: &[("001-cloud-saves.sql", include_str!("../../../plugins/cloud-save/migrations/001-cloud-saves.sql"))],
+    },
+    Package {
         name: "creation-links",
         // It uses rate-limit and html, which app.yaml names too, as with share.
         requires: &[],

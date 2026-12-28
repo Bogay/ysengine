@@ -1,7 +1,7 @@
 # GAYmeroom: one server for several games (README.md). Each part is a plugin
 # named here and wired in main.ys.
 port: 7882
-requires: [rate-limit, html, auth, creation-links, shelf, admin]
+requires: [rate-limit, html, auth, cloud-save, creation-links, shelf, admin]
 content: [config]
 db: .data/gaymeroom.sqlite
 blobs: .data/blobs

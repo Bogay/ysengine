@@ -2,8 +2,9 @@
 
 Save slots kept on a server as well as on the player's machine, for GAY Engine
 games: saved here at once and sent once they settle, pulled at start, with
-token accounts, link codes for a second device and conflicts found by version.
-The server is [examples/server/cloud-saves](../../examples/server/cloud-saves/), a gay-server app.
+accounts that need no password, link codes for a second device and conflicts found by version.
+`server/` and `migrations/` are the server's half, for gay-server apps such as
+[examples/server/gaymeroom](../../examples/server/gaymeroom/).
 
 Load it with `requires: [cloud-save]` in a game's `config()` (see
 `examples/games/keepsake`), or copy this folder into a game's `plugins/` to change it.
