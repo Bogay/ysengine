@@ -118,7 +118,7 @@ defn finish(req): share-finish(req options(req))
 | `'per-ip'` | `[5 600]` | reports from one address in that many seconds; it may ask for the end of one four times as often |
 | `'per-ip-day'` | 30 | reports from one address in a day |
 | `'per-day'` | 200 | reports from everyone in a day |
-| `'kept-mb'` | nil | the most the files of all reports take together; a report over it gets a 507. nil: no limit |
+| `'kept-mb'` | nil | the most the files of all reports take together, with those of a report that is still coming; one over it gets a 507. nil: no limit |
 | `'off'` | false | true: every new report gets a 503 |
 
 `share-discord(hooks)` makes the notifier for Discord: `'private'` (needed), `'clips'` and `'reports'`
@@ -181,7 +181,8 @@ player wrote. A report's page shows its pictures and films, links to its other f
 and has these buttons:
 
 - **Dealt with** puts it at the end of the list, and **Look at it again** brings it back.
-- **Tell the team again** tells every notifier once more, for a message that got lost or was deleted. It is
+- **Tell the team again** tells every notifier once more, for a message that got lost or was deleted. When telling
+  failed, it tells only the ones that are left. It is
   there when `share-screens` has the options.
 - **Delete with its files** ends the links to them as well.
 
@@ -193,8 +194,9 @@ another bucket (`share-bucket-store`) are listed, but the page can't show them.
 ### Cleaning up
 
 `share-clean(event days)` in the app's [`scheduled`](../server.md#scheduled-runs-cron) deletes reports
-whose files never came, and with `days` those sent that long ago, with their files: 20 at a time, so run
-it every hour.
+whose files didn't come within an hour, and with `days` those that came that long ago, with their files:
+20 at a time, so run it every hour. A report that reached the relay while Discord or GitHub refused it is
+kept as long as the others.
 
 ## Clips
 

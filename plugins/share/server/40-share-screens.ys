@@ -78,22 +78,33 @@ defn- share-report-drop(id):
   asks:
     r =: ask(share-report-row(id))
     row =: first(get(r 'rows'))
-    _ =: when(row share-forget(row))
-    =>: when-not(row hash-map('error' 'no such report'))
+    no =: when(row share-forget(row))
+    =>: if(row no hash-map('error' 'no such report'))
 
-# Tell every notifier again, also one that was told before.
+# Tell the notifiers again: each of them when all had been told, and those
+# that are left when it had failed. `busy` keeps it apart from a player's
+# finish and from a second press.
 defn- share-report-again(req id options):
   asks:
-    r =: ask(share-report-row(id))
+    took =: ask(sql(str('UPDATE share_reports SET busy = ? WHERE id = ? AND busy < ? AND ' SHARE-HERE) req.now id (req.now - SHARE-BUSY-MS)))
+    r =: when((get(took 'changes') == 1) ask(share-report-row(id)))
     row =: first(get(r 'rows'))
-    _ =: when(row ask(sql('DELETE FROM share_sent WHERE report = ?' id)))
-    told =: when(row share-tell(req assoc(json/load(row.data) 'id' id) share-options(options(req)).notify))
-    _ =: when(get(told 'ok') ask(sql("UPDATE share_reports SET state = 'done', url = ? WHERE id = ?" told.url id)))
+    no =: when(row share-report-retell(req row share-options(options(req)).notify))
     =>:
       cond:
-        nil?(row): hash-map('error' 'no such report')
-        told.ok: nil
-        else: hash-map('error' told.error)
+        row: no
+        get(took 'ok'): hash-map('error' 'no such report, or it is being sent; try again in a minute')
+        else: hash-map('error' get(took 'error'))
+
+defn- share-report-retell(req row notify):
+  id =: row.id
+  anew =: vector(vector('DELETE FROM share_sent WHERE report = ?' id) vector("UPDATE share_reports SET state = 'sending' WHERE id = ?" id))
+  asks:
+    _ =: when((row.state == 'done') ask(sql-batch(anew)))
+    told =: share-tell(req assoc(json/load(row.data) 'id' id) notify)
+    done =: if(get(told 'ok') sql("UPDATE share_reports SET state = 'done', busy = 0, url = coalesce(?, url) WHERE id = ?" get(told 'url') id) sql('UPDATE share_reports SET busy = 0 WHERE id = ?' id))
+    _ =: ask(done)
+    =>: when-not(get(told 'ok') hash-map('error' get(told 'error')))
 
 defn- share-report-count(req):
   ask sql(str('SELECT count(*) AS n, coalesce(sum(handled IS NULL), 0) AS new, coalesce(sum(size), 0) AS size FROM share_reports WHERE ' SHARE-HERE)):

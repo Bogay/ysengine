@@ -81,7 +81,28 @@ defn checks(base):
     check 'only once': r.status 422
     ask: remove-tree(dir)
 
+# A Discord channel that can't be told: its webhook is none that app.yaml allows, so nothing goes out.
+defn untold(base):
+  asks:
+    dir =: ask(temp-dir())
+    ask: write-bytes("$dir/screen.png" PNG)
+    p =: ask(hash-file("$dir/screen.png"))
+    r =: post-it(base '/share' {'kind' 'report' 'game' 'Ledge' 'title' 'Untold' 'files' [{'name' 'screen.png' 'size' p.size}]})
+    id =: r.body.id
+    request: base 'put' "/share/$id/files/screen.png" {'file' "$dir/screen.png" 'type' 'application/octet-stream'}
+    done =: post-it(base "/share/$id/finish" {})
+    list =: operator(base 'reports')
+    check 'telling fails, and the report is here': vector(done.status mapv(\(vector(_.title _.untold)) list.body.rows)) [502 [['Untold' true]]]
+    a =: press(base 'again' id)
+    b =: press(base 'again' id)
+    check 'again fails too, and gives the report back': vector(a.status b.status (get(a.body 'error') == get(b.body 'error'))) [422 422 true]
+    get-it: base '/__scheduled?cron=20+*+*+*+*'
+    list =: operator(base 'reports')
+    check 'the hourly run leaves it': count(list.body.rows) 1
+    ask: remove-tree(dir)
+
 defn main():
   asks:
     on-both: APP hash-map('env' fn([_] hash-map('ADMIN_KEY' ADMIN))) checks
+    on-gay-server: APP hash-map('args' ['--test-scheduled'] 'env' fn([_] hash-map('ADMIN_KEY' ADMIN 'DISCORD_PRIVATE' 'http://127.0.0.1:1/hook'))) untold
     finish:

@@ -62,8 +62,9 @@ share-types =::
 # app.yaml's deadline-ms.
 SHARE-BUSY-MS =: 60000
 
-# Reports whose files never came are deleted after a day.
-SHARE-OPEN-MS =: 86400000
+# The files of a report have an hour to come. After that it takes none, and
+# share-clean deletes it: until then its room counts for 'kept-mb'.
+SHARE-OPEN-MS =: 3600000
 
 defn share-fail(status error): json(status hash-map('error' error))
 
@@ -187,6 +188,9 @@ defn share-bucket-store(bucket):
   fn(req file):
     ask: upload-url(bucket file.key hash-map('size' file.size 'type' file.type 'once' true)) \(_)
 
+# A report that isn't all here, and got no more time.
+defn- share-late?(req row): contains?(hash-set('open' 'checking') row.state) && (row.created < (req.now - SHARE-OPEN-MS))
+
 defn share-row(sql-where value): sql(str('SELECT * FROM share_reports WHERE ' sql-where) value)
 
 # PUT: one file of an open report.
@@ -198,6 +202,7 @@ defn share-upload(req opts):
     file =: when(row first(filter(\(_.name == req.params.name) json/load(row.data).files)))
     when o.off: share-fail(503 'reports are turned off for now')
     when nil?(file): share-fail(404 'no such file')
+    when share-late?(req row): share-fail(410 'the report took too long; send it again')
     when (row.state != 'open'): share-fail(409 'the report is being sent')
     when (get(req.upload 'size') != file.size): share-fail(400 'the file is not as big as it was said to be')
     kind =: share-type(file.name)
@@ -253,20 +258,22 @@ defn share-finish-counted(req o):
     when-not r.ok: share-fail(503 'the relay cannot read the report')
     when nil?(row): share-fail(404 'no such report')
     when (row.state == 'done'): share-sent(row.url)
-    took =: ask(sql("UPDATE share_reports SET busy = ?, state = 'checking' WHERE id = ? AND state <> 'done' AND busy < ?" req.now row.id (req.now - SHARE-BUSY-MS)))
+    # The game begins again on 'missing', and only asks again otherwise.
+    when share-late?(req row): json(409 hash-map('error' 'the report took too long' 'missing' true))
+    # One that is 'sending' is all here and stays so, also when this breaks off.
+    took =: ask(sql("UPDATE share_reports SET busy = ?, state = CASE state WHEN 'sending' THEN state ELSE 'checking' END WHERE id = ? AND state <> 'done' AND busy < ?" req.now row.id (req.now - SHARE-BUSY-MS)))
     when (get(took 'changes' 0) == 0): json(409 hash-map('error' 'the report is being sent') hash-map('retry-after' '5'))
     report =: assoc(json/load(row.data) 'id' row.id)
     wrong =: map-asks(report.files share-check)
     bad =: first(remove(nil? wrong))
     when bad:
       _ =: ask(sql("UPDATE share_reports SET state = 'open', busy = 0 WHERE id = ?" row.id))
-      # The game begins again on 'missing', and only asks again otherwise.
       =>: json(409 hash-map('error' bad 'missing' true))
     _ =: ask(sql("UPDATE share_reports SET state = 'sending' WHERE id = ?" row.id))
     told =: share-tell(req report o.notify)
     if told.ok:
       then:
-        _ =: ask(sql("UPDATE share_reports SET state = 'done', url = ? WHERE id = ?" told.url row.id))
+        _ =: ask(sql("UPDATE share_reports SET state = 'done', url = ?, busy = 0 WHERE id = ?" told.url row.id))
         =>: share-sent(told.url)
       else:
         _ =: ask(sql('UPDATE share_reports SET busy = 0 WHERE id = ?' row.id))
@@ -452,18 +459,25 @@ defn share-github-file(f):
 
 # ---- keeping house
 
-# Delete the reports whose files never came, and with keep-days those sent
-# that long ago, with their files: 20 at a time, for a cron run. Every hour
-# that is more than the 200 a day that may come.
+# Delete the reports whose files never came, and with keep-days those that came
+# that long ago, told or not, with their files: 20 at a time, for a cron run.
+# Every hour that is more than the 200 a day that may come.
 defn share-clean(event keep-days=nil):
-  sent-before =: if(keep-days (event.now - (keep-days * 86400000)) 0)
+  came-before =: if(keep-days (event.now - (keep-days * 86400000)) 0)
+  # Longer than share-late? says, so that no upload is under way.
+  open-before =: event.now - (SHARE-OPEN-MS + SHARE-BUSY-MS)
   asks:
-    r =: ask(sql("SELECT id, data FROM share_reports WHERE (state <> 'done' AND created < ?) OR (state = 'done' AND created < ?) ORDER BY created LIMIT 20" (event.now - SHARE-OPEN-MS) sent-before))
+    r =: ask(sql("SELECT id, data FROM share_reports WHERE (state IN ('open', 'checking') AND created < ?) OR (state IN ('sending', 'done') AND created < ?) ORDER BY created LIMIT 20" open-before came-before))
     rows =: get(r 'rows' [])
     each-ask: rows share-forget
     =>: count(rows)
 
+# Delete a report with its files. When a file can't be deleted the report
+# stays, as it alone says where the file is. It asks, and gives nil or
+# {'error' text}.
 defn share-forget(row):
   asks:
-    _ =: map-asks(json/load(row.data).files fn([f] ask(blob-delete(f.key) identity)))
-    _ =: ask(sql-batch(vector(vector('DELETE FROM share_sent WHERE report = ?' row.id) vector('DELETE FROM share_reports WHERE id = ?' row.id))))
+    gone =: map-asks(json/load(row.data).files fn([f] ask(blob-delete(f.key) identity)))
+    all =: every?(\(get(_ 'ok')) gone)
+    r =: ask(if(all sql-batch(vector(vector('DELETE FROM share_sent WHERE report = ?' row.id) vector('DELETE FROM share_reports WHERE id = ?' row.id))) sleep(0)))
+    =>: when-not((all && get(r 'ok')) hash-map('error' 'the report could not be deleted; try again'))
