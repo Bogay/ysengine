@@ -4,7 +4,6 @@
 # cargo xtask file-sizes --update lowers it after a split. `LINES PATH  # why` is an exception,
 # one thing that reads better whole: its number may go up in a pull request that says why.
 1834 crates/gay-core/prelude/45-scene.ys
-1590 crates/gay-physics/src/world.rs
 1768 crates/gay-table/src/lib.rs
 2464 crates/gay-ys-front/src/yaml.rs  # the YAML scanner and parser: one state machine
 1707 crates/gay-ys-host/src/code.rs
