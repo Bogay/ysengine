@@ -266,13 +266,14 @@ export class Desk {
   listen(w, view, scope) {
     const g = this.game;
     const over = (e, down) => {
+      if (this.mouseIn !== w.id) g.input?.mouseLeft();   // from another window, whose pixels are others
       this.mouseIn = w.id;
       g.mouseMove(e, down, this.target(w));
     };
     view.addEventListener('mousemove', (e) => over(e));
     view.addEventListener('mousedown', (e) => { view.focus(); over(e, true); e.preventDefault(); });
     view.addEventListener('mouseup', (e) => over(e, false));
-    view.addEventListener('mouseleave', () => { if (this.mouseIn === w.id) this.mouseIn = null; });
+    view.addEventListener('mouseleave', () => { if (this.mouseIn === w.id) this.mouseIn = null; g.input?.mouseLeft(); });
     view.addEventListener('wheel', (e) => { if (g.wheel(e)) e.preventDefault(); }, { passive: false });
     view.addEventListener('contextmenu', (e) => e.preventDefault());
     view.addEventListener('focus', () => { this.changed = true; });

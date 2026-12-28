@@ -261,7 +261,7 @@ impl App {
             WindowEvent::KeyboardInput { event, .. } => {
                 if let PhysicalKey::Code(code) = event.physical_key {
                     // F11 or Alt+Enter toggles fullscreen; the game never sees it.
-                    let alt_enter = code == KeyCode::Enter && self.input.held.contains("alt");
+                    let alt_enter = code == KeyCode::Enter && self.mods.alt_key();
                     if code == KeyCode::F11 || alt_enter {
                         if let (Some(w), ElementState::Pressed, false) = (&self.win, event.state, event.repeat) {
                             set_fullscreen(&*w.window, w.window.fullscreen().is_none());

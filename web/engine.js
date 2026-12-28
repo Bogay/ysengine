@@ -61,10 +61,6 @@ const BROWSER_KEYS = new Set(['F5', 'F11', 'F12']);
 export const keyName = (e) => KEY_NAMES[e.key] ?? CODE_NAMES[e.code] ??
   (/^[a-z0-9]$/i.test(e.key) ? e.key.toLowerCase() : null);
 
-const MOUSE_BUTTONS = ['mouse-left', 'mouse-middle', 'mouse-right', 'mouse-back', 'mouse-forward'];
-// Presses of the same button this close (ms, logical px) are a double or
-// triple click: input.mouse.clicks, as in crates/gay-core/src/input.rs.
-const CLICK_TIME = 500, CLICK_SLOP = 4;
 // Ticks the local loop runs in one go to catch up before it drops time (crates/gay/src/app/ step).
 const MAX_CATCH_UP = 5;
 // update-again updates in a row at most this often (ms), and the longest
@@ -112,26 +108,6 @@ export function parseRumble(fx) {
   const r = { pad, strong: num('strong', 0, 1), weak: num('weak', 0, 1), secs: num('secs', 0.2, 5) };
   return [r.strong, r.weak, r.secs].some(Number.isNaN) ? null : r;
 }
-// The browser's "standard" gamepad layout, named as in crates/gay-desktop/src/gamepad.rs.
-const PAD_BUTTONS = ['a', 'b', 'x', 'y', 'lb', 'rb', 'lt', 'rt', 'back', 'start', 'l3', 'r3',
-  'up', 'down', 'left', 'right', 'guide'];
-const PAD_AXES = ['lx', 'ly', 'rx', 'ry', 'lt', 'rt'];
-const STICK_KEY_AT = 0.5;
-
-/** Stick directions held, as key names (lstick-left ... rstick-down). */
-function stickKeys(axes) {
-  const out = [];
-  ['lstick', 'rstick'].forEach((s, i) => {
-    const x = axes[2 * i], y = axes[2 * i + 1];
-    if (x <= -STICK_KEY_AT) out.push(`${s}-left`);
-    if (x >= STICK_KEY_AT) out.push(`${s}-right`);
-    if (y <= -STICK_KEY_AT) out.push(`${s}-up`);
-    if (y >= STICK_KEY_AT) out.push(`${s}-down`);
-  });
-  return out;
-}
-const trueMap = (keys) => Object.fromEntries([...keys].map((k) => [k, true]));
-
 /** Route a canvas's keyboard, mouse, wheel and touch events to game() (which may be null). */
 export function attachInput(canvas, game) {
   const keyDown = (e) => {
@@ -146,19 +122,24 @@ export function attachInput(canvas, game) {
   canvas.addEventListener('mousemove', (e) => game()?.mouseMove(e));
   canvas.addEventListener('mousedown', (e) => { canvas.focus(); game()?.mouseMove(e, true); e.preventDefault(); });
   canvas.addEventListener('mouseup', (e) => game()?.mouseMove(e, false));
+  canvas.addEventListener('mouseleave', () => game()?.input?.mouseLeft());
   // A drag let go outside the canvas (but on the page): its mouseup goes to
   // whatever is under the pointer, so catch it on the window too. A button
-  // the game does not hold is ignored (see mouseMove).
+  // the game does not hold is ignored.
   // A frame of the game's own (web/desk.js) hands on its own mouseups.
   window.addEventListener('mouseup', (e) => {
     const el = /** @type {Element | null} */ (e.target);
-    if (el !== canvas && !el?.closest?.('.gay-window')) game()?.mouseMove(e, false);
+    if (el === canvas || el?.closest?.('.gay-window')) return;
+    game()?.mouseMove(e, false);
+    game()?.input?.mouseLeft();
   });
   canvas.addEventListener('wheel', (e) => { if (game()?.wheel(e)) e.preventDefault(); }, { passive: false });
   canvas.addEventListener('contextmenu', (e) => e.preventDefault());
-  // Touches (input.touches). The browser's own mouse emulation still clicks
-  // on a tap; touch-action: none keeps it from scrolling or zooming instead.
+  // Touches (input.touches). The first finger is the mouse too, so the browser
+  // must not send mouse events of its own for a tap: that would click twice.
+  // touch-action: none keeps it from scrolling or zooming instead.
   canvas.style.touchAction = 'none';
+  canvas.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
   const touch = (phase) => (e) => {
     if (e.pointerType !== 'touch') return;
     if (phase === 'start') {
@@ -204,8 +185,8 @@ function attachIme(canvas, game, h) {
       ta.addEventListener('keyup', h.keyUp);
       ta.addEventListener('paste', h.pasteIn);
       ta.addEventListener('blur', h.letGo);
-      ta.addEventListener('compositionstart', () => game()?.imePreedit('', null));
-      ta.addEventListener('compositionupdate', (e) => { const n = [...(e.data ?? '')].length; game()?.imePreedit(e.data ?? '', [n, n]); });
+      ta.addEventListener('compositionstart', () => game()?.input?.imePreedit(''));
+      ta.addEventListener('compositionupdate', (e) => game()?.input?.imePreedit(e.data ?? ''));
       ta.addEventListener('compositionend', (e) => { game()?.imeCommit(e.data ?? ''); ta.value = ''; });
       // Text that arrived without a key we forwarded (a phone's keyboard). Composition text
       // came through compositionend already, whatever order the browser sends them in
@@ -233,7 +214,7 @@ function attachIme(canvas, game, h) {
     if (!ta || ta.style.display === 'none') return;
     ta.style.display = 'none';
     ta.value = '';
-    game()?.imePreedit('', null);
+    game()?.input?.imePreedit('');
     if (document.activeElement === ta || document.activeElement === document.body) canvas.focus({ preventScroll: true });
   };
   // Game.setIme calls this with the game, after storing the effect's rect (or null).
@@ -463,35 +444,22 @@ export class Game {
     this.tick = 0;
     this.error = null;
     this.audio = new GameAudio({ gameUrl, log, assetUrl: (file) => this.assetUrl(file) });
-    /** @type {Record<string, boolean>} */ this.held = {};
-    /** @type {Record<string, boolean>} */ this.pressed = {};
-    /** @type {Record<string, boolean>} */ this.released = {};
-    this.repeated = {}; this.typed = ''; this.wheelX = 0; this.wheelY = 0;
-    this.pasted = ''; this.clicks = 0; this.moved = false;
-    this.preedit = null;      // the IME's text being composed, {text, cursor}, until it changes (a level)
-    this.preeditChanged = false;
     this.ime = null;          // the ime effect's caret rect {x, y, w, h} while a text field has the focus
     // A new game on the page's canvas starts with the IME off, whatever the last one left on.
     if (!headless) canvas?.imeSync?.(this);
-    this.lastClick = null;    // {b, t, x, y, n}: the last mouse press, for clicks
-    this.later = [];          // [apply, key]: input events held for a later update (see edge)
-    this.latched = false;     // the next input has events that were held back
-    this.mouse = { x: 0, y: 0 };
     // The game's other windows (web/desk.js): popups or frames on the page.
     this.desk = !headless && typeof document !== 'undefined' ? new Desk(this) : null;
-    this.mouseDx = 0; this.mouseDy = 0;  // motion since the last update, in canvas pixels
     // `{"cursor" "lock"}`: the game wants the pointer locked (until another
     // cursor effect); `locked` is whether the browser granted it.
     this.wantLock = false; this.locked = false;
     if (!headless && typeof document !== 'undefined') {
       document.addEventListener('pointerlockchange', () => {
         const on = document.pointerLockElement === this.canvas;
-        if (on !== this.locked) { this.locked = on; this.moved = true; }
+        if (on === this.locked) return;
+        this.locked = on;
+        this.input?.setLocked(on);
       });
     }
-    this.pads = new Map();  // gamepad index -> {name, held: Set, pressed: Set, released: Set, axes}
-    this.touches = new Map(); // small touch id -> {x, y, pressed, released} (input.touches)
-    this.touchIds = new Map(); // pointerId -> small touch id
     this.running = false;
     /** @type {Promise<unknown>} */
     this.lock = Promise.resolve();
@@ -1087,20 +1055,12 @@ export class Game {
     this.canvas.imeSync?.(this);
   }
 
-  /** IME composition text (input.preedit): `cursor` is [from to] in characters or null;
-   *  empty text ends it. */
-  imePreedit(text, cursor) {
-    const next = text ? { text, cursor } : null;
-    if (JSON.stringify(next) === JSON.stringify(this.preedit)) return;
-    this.preedit = next;
-    this.preeditChanged = true;
-  }
   /** Text an IME committed: typed text, and the composition is over. `keepPreedit` for
    *  text that came with no composition. */
   imeCommit(text, keepPreedit = false) {
-    const t = [...text].filter((c) => c >= ' ' && c !== '\x7f').join('');
-    if (t) this.edge(() => { this.typed += t; });
-    if (!keepPreedit) this.imePreedit('', null);
+    const t = text.replace(/[\r\n]/g, '');
+    if (keepPreedit) this.input?.typeText(t);
+    else this.input?.imeCommit(t);
   }
 
   /** The `content-scale` effect: a resizable game's zoom, 0.5 to 4. Its
@@ -1268,72 +1228,46 @@ export class Game {
     }
   }
 
+  /** What the player does, for the next update (WebInput, web/engine/src/input.rs): by the
+   *  desktop's rules, in the engine's module. Null, and events are lost, until that has loaded. */
+  get input() {
+    const m = this.gathered ? null : loadedEngine();
+    if (m) this.gathered = new m.WebInput();
+    return this.gathered;
+  }
+
   /** Read the gamepads (the browser has no gamepad events for buttons). */
   pollPads() {
-    const seen = new Set();
+    const input = this.input;
+    if (!input) return;
+    const seen = [];
     for (const gp of navigator.getGamepads?.() ?? []) {
       if (!gp || !gp.connected) continue;
-      seen.add(gp.index);
-      let p = this.pads.get(gp.index);
-      if (!p) {
-        p = { name: gp.id, held: new Set(), pressed: new Set(), released: new Set(), axes: [0, 0, 0, 0, 0, 0] };
-        this.pads.set(gp.index, p);
-        this.log(`gamepad ${gp.index}: ${gp.id}`);
-      }
-      const before = new Set([...p.held, ...stickKeys(p.axes)]);
-      p.held = new Set(PAD_BUTTONS.filter((_, i) => gp.buttons[i]?.pressed));
-      p.axes = [gp.axes[0] ?? 0, gp.axes[1] ?? 0, gp.axes[2] ?? 0, gp.axes[3] ?? 0,
-        gp.buttons[6]?.value ?? 0, gp.buttons[7]?.value ?? 0].map((v) => Math.max(-1, Math.min(1, v)));
-      const after = new Set([...p.held, ...stickKeys(p.axes)]);
-      for (const k of after) if (!before.has(k)) p.pressed.add(k);
-      for (const k of before) if (!after.has(k)) p.released.add(k);
-      if (p.pressed.size) this.audio.unlock();
+      seen.push(gp.index);
+      const held = gp.buttons.reduce((bits, b, i) => bits | (b.pressed && i < 32 ? 1 << i : 0), 0);
+      const axes = new Float32Array([0, 1, 2, 3].map((i) => gp.axes[i] ?? 0).concat([6, 7].map((i) => gp.buttons[i]?.value ?? 0)));
+      if (input.pad(gp.index, gp.id, held, axes)) this.log(`gamepad ${gp.index}: ${gp.id}`);
     }
-    for (const i of [...this.pads.keys()]) if (!seen.has(i)) this.pads.delete(i);
+    input.keepPads(new Uint32Array(seen));
+    if (input.padPressed()) this.audio.unlock();
   }
 
   /** Something a turn-based game (tick-rate 0) updates on. */
   hasEdge() {
-    return this.latched || Object.keys(this.pressed).length > 0 || Object.keys(this.repeated).length > 0 ||
-      this.typed !== '' || this.pasted !== '' || this.preeditChanged || this.resized || !!this.desk?.changed || [...this.pads.values()].some((p) => p.pressed.size) ||
-      [...this.touches.values()].some((t) => t.pressed || t.released);
+    return !!this.input?.hasEdge() || this.resized || !!this.desk?.changed;
   }
 
   /** hasEdge, plus with config `wake: [mouse-move]` the mouse moving or a
-   *  mouse button let go (as Input::wakes in crates/gay-core/src/input.rs). */
+   *  mouse button let go. */
   wakes() {
     const mouseMove = Array.isArray(this.config.wake) && this.config.wake.includes('mouse-move');
-    return this.hasEdge() ||
-      (mouseMove && (this.moved || Object.keys(this.released).some((k) => k.startsWith('mouse-'))));
+    return this.hasEdge() || !!this.input?.wakes(mouseMove);
   }
 
-  /** The input map for update(); the same shape as crates/gay-core/src/input.rs. */
+  /** The input map for update(): what the player did, and what only the page knows. */
   takeInput(dt) {
     this.pollPads();
-    const keys = { ...this.held }, pressed = { ...this.pressed }, released = { ...this.released };
-    const pads = [...this.pads.entries()].sort((a, b) => a[0] - b[0]).map(([id, p]) => {
-      for (const k of [...p.held, ...stickKeys(p.axes)]) keys[`pad-${k}`] = true;
-      for (const k of p.pressed) pressed[`pad-${k}`] = true;
-      for (const k of p.released) released[`pad-${k}`] = true;
-      return {
-        id, name: p.name,
-        buttons: trueMap([...p.held, ...stickKeys(p.axes)]),
-        pressed: trueMap(p.pressed), released: trueMap(p.released),
-        axes: Object.fromEntries(PAD_AXES.map((k, i) => [k, Math.round(p.axes[i] * 1000) / 1000])),
-      };
-    });
-    const input = {
-      dt, tick: this.tick, keys, pressed, released, repeated: this.repeated,
-      mouse: {
-        x: this.mouse.x, y: this.mouse.y,
-        down: !!this.held['mouse-left'], pressed: !!this.pressed['mouse-left'],
-        released: !!this.released['mouse-left'], wheel: this.wheelY, 'wheel-x': this.wheelX,
-        clicks: this.clicks, dx: this.mouseDx, dy: this.mouseDy, locked: this.locked,
-      },
-      text: this.typed, pads,
-      touches: [...this.touches.entries()].sort((a, b) => a[0] - b[0])
-        .map(([id, t]) => ({ id, x: t.x, y: t.y, pressed: t.pressed, released: t.released })),
-    };
+    const input = JSON.parse(this.input?.take(dt, this.tick) ?? '{}');
     if (this.config.resizable && this.screen) input.screen = { ...this.screen };
     // windows, monitors, window-moves, window-closed (as crates/gay-desktop/src/desk.rs).
     const desk = this.desk?.input();
@@ -1341,47 +1275,11 @@ export class Game {
       Object.assign(input, desk);
       if (this.desk.mouseIn) input.mouse.window = this.desk.mouseIn;
     }
-    if (this.pasted) input.paste = this.pasted;
     if (this.woke) input.woke = this.woke;
     this.woke = null;
-    if (this.preedit) input.preedit = { text: this.preedit.text, cursor: this.preedit.cursor };
     this.audio.fill(input);
-    this.pressed = {}; this.released = {}; this.repeated = {}; this.typed = '';
-    this.pasted = ''; this.clicks = 0; this.moved = false; this.preeditChanged = false;
-    this.wheelX = 0; this.wheelY = 0; this.mouseDx = 0; this.mouseDy = 0;
-    for (const p of this.pads.values()) { p.pressed.clear(); p.released.clear(); }
-    for (const [id, t] of this.touches) {
-      if (t.released) this.touches.delete(id);
-      else t.pressed = false;
-    }
     this.resized = false;
-    // The events held back for this update come now, up to the next one
-    // that has to wait again.
-    const later = this.later;
-    this.later = [];
-    this.latched = later.length > 0;
-    for (const [apply, key] of later) this.edge(apply, key);
     return input;
-  }
-
-  /**
-   * Carry out a key or button event now, or hold it back for the next
-   * input when it lets go of `key` before an update saw the press: a click
-   * or tap quicker than an update then still gives the game one update
-   * with the button down and the next with it released, as a slower one
-   * does (a game that waits for the press to land, such as the editor's
-   * pick, would miss it otherwise). Several quick presses of a key land in
-   * as many updates instead of one. Events after a held one wait too, so
-   * the order stays. A long backlog (nothing updating, e.g. paused) is
-   * carried out at once, as before.
-   */
-  edge(apply, key) {
-    if (this.later.length >= 64) {
-      for (const [f] of this.later) f();
-      this.later = [];
-    }
-    if (this.later.length || (key && this.pressed[key])) this.later.push([apply, key]);
-    else apply();
   }
 
   /** Answer the last update's pick effects as input.picks: which draw ids
@@ -2403,37 +2301,25 @@ export class Game {
     const text = e.key === 'Enter' ? '\n' : e.key;
     const typed = [...text].length === 1 && typesWith(e);
     const k = keyName(e);
-    // Text keeps its place among the held-back key presses (see edge).
-    if (typed) this.edge(() => { this.typed += text; });
+    if (typed) this.input?.typeText(text);
     if (!k) return typed;
     const browser = BROWSER_KEYS.has(e.key);
     // Ctrl+V / Cmd+V still presses v, but the browser must see the key to
     // send the paste event (see attachInput).
     const paste = k === 'v' && (e.ctrlKey || e.metaKey) && !e.repeat;
     this.audio.unlock();
-    const repeat = e.repeat;
-    this.edge(() => {
-      if (repeat) {
-        this.repeated[k] = true;
-        // Turn-based games take a held key's repeats as presses, as on the desktop.
-        if (this.config['tick-rate'] === 0) this.pressed[k] = true;
-      } else if (!this.held[k]) this.pressed[k] = true;
-      this.held[k] = true;
-    });
+    this.input?.keyDown(k, !!e.repeat, this.config['tick-rate'] === 0);
     return !paste && !browser;
   }
   /** Clipboard text from Ctrl+V / Cmd+V, for input.paste. */
   paste(text) {
-    this.pasted += text;
+    this.input?.paste(text);
     return true;
   }
   keyUp(e) {
     const k = keyName(e);
     if (!k) return false;
-    this.edge(() => {
-      if (this.held[k]) this.released[k] = true;
-      delete this.held[k];
-    }, k);
+    this.input?.keyUp(k);
     return !BROWSER_KEYS.has(e.key);
   }
   /** The mouse moved or a button went down or up, over the main canvas or
@@ -2444,90 +2330,33 @@ export class Game {
     const { width: lw, height: lh } = over ?? this.logical();
     this.lastMouse = e;
     if (this.desk && !over && e.target === this.canvas) this.desk.mouseIn = MAIN_WINDOW;
-    // Motion in canvas pixels; while locked the position stays where it was.
-    const dx = (e.movementX ?? 0) * lw / r.width, dy = (e.movementY ?? 0) * lh / r.height;
-    if (dx || dy) { this.mouseDx += dx; this.mouseDy += dy; this.moved = true; }
-    if (!this.locked) {
-      const x = (e.clientX - r.left) * lw / r.width, y = (e.clientY - r.top) * lh / r.height;
-      if (x !== this.mouse.x || y !== this.mouse.y) this.moved = true;
-      this.mouse.x = x;
-      this.mouse.y = y;
-    }
-    const { x, y } = this.mouse;
-    const b = MOUSE_BUTTONS[e.button];
-    if (down === undefined || !b) return;
+    if (this.locked) this.input?.moveLocked((e.movementX ?? 0) * lw / r.width, (e.movementY ?? 0) * lh / r.height);
+    else this.input?.moveMouse((e.clientX - r.left) * lw / r.width, (e.clientY - r.top) * lh / r.height);
+    if (down === undefined) return;
     if (down) {
       if (this.wantLock && !this.locked) this.requestLock();
-      // Double clicks count by the time between the real presses.
-      const l = this.lastClick, t = performance.now();
-      const again = l && l.b === b && t - l.t <= CLICK_TIME && Math.abs(x - l.x) <= CLICK_SLOP && Math.abs(y - l.y) <= CLICK_SLOP;
-      const n = again ? Math.min(l.n + 1, 3) : 1;
-      this.lastClick = { b, t, x, y, n };
       this.audio.unlock();
-      this.edge(() => {
-        if (!this.held[b]) {
-          this.pressed[b] = true;
-          this.clicks = n;
-        }
-        this.held[b] = true;
-      });
-    } else {
-      this.edge(() => {
-        if (!this.held[b]) return;
-        delete this.held[b];
-        this.released[b] = true;
-      }, b);
     }
+    this.input?.mouseButton(e.button, down, performance.now());
   }
   /** A touch pointer went down ('start'), moved ('move') or came up or was
-   *  cancelled ('end'): input.touches, as Input::touch in crates/gay-core/src/input.rs.
-   *  Games see small ids, the lowest free one, kept until the touch is gone.
-   *  The mouse follows the browser's own emulation, not this. */
+   *  cancelled ('end'): input.touches, and the first finger is the mouse too. */
   touch(e, phase) {
     const r = this.canvas.getBoundingClientRect();
     const { width: lw, height: lh } = this.logical();
-    const x = (e.clientX - r.left) * lw / r.width, y = (e.clientY - r.top) * lh / r.height;
-    let id = this.touchIds.get(e.pointerId);
-    if (phase === 'start' && id === undefined) {
-      id = 0;
-      while (this.touches.has(id)) id++;
-      this.touchIds.set(e.pointerId, id);
-      this.touches.set(id, { x, y, pressed: true, released: false });
-      this.moved = true;
-      this.audio.unlock();
-      return;
-    }
-    const t = this.touches.get(id);
-    if (!t) return;
-    if (t.x !== x || t.y !== y) this.moved = true;
-    t.x = x; t.y = y;
-    if (phase === 'end') {
-      t.released = true;
-      this.touchIds.delete(e.pointerId);
-    }
+    if (phase === 'start' && this.desk) this.desk.mouseIn = MAIN_WINDOW;
+    // Browsers let sound start when a finger lifts, not when it lands.
+    if (phase !== 'move') this.audio.unlock();
+    this.input?.touch(e.pointerId, phase, (e.clientX - r.left) * lw / r.width, (e.clientY - r.top) * lh / r.height, performance.now());
   }
-  /** Focus left the canvas (Input::release_all in crates/gay-core/src/input.rs): every
-   *  held key and button is released and every touch ends, in order after
-   *  the events still held back, and a press the game has not seen yet
-   *  still gets its update first (see edge). */
+  /** Focus left the canvas: every held key and button is released and every touch ends. */
   releaseAll() {
-    const quick = Object.keys(this.held).find((k) => this.pressed[k]);
-    this.edge(() => {
-      for (const k of Object.keys(this.held)) this.released[k] = true;
-      this.held = {};
-      for (const t of this.touches.values()) t.released = true;
-      this.touchIds.clear();
-    }, quick);
+    this.input?.releaseAll();
   }
   /** Wheel, in lines with +y down (as on the desktop). */
   wheel(e) {
     const per = e.deltaMode === 1 ? 1 : e.deltaMode === 2 ? 20 : 1 / 100;
-    const x = e.deltaX * per, y = e.deltaY * per;
-    this.wheelX += x; this.wheelY += y;
-    if (y < 0) this.pressed['wheel-up'] = true;
-    if (y > 0) this.pressed['wheel-down'] = true;
-    if (x < 0) this.pressed['wheel-left'] = true;
-    if (x > 0) this.pressed['wheel-right'] = true;
+    this.input?.wheel(e.deltaX * per, e.deltaY * per);
     return true;
   }
 

@@ -438,7 +438,7 @@ impl App {
             let head = recording_head(&self.game, &json!(self.game.saves.slots));
             let _ = f.set_len(0).and_then(|_| f.rewind()).and_then(|_| writeln!(f, "{head}"));
         }
-        self.input.clear_edges();
+        self.input.forget_edges();
         self.acc = 0.0;
         self.dev_snapshot(None);
     }

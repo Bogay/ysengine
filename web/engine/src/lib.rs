@@ -10,6 +10,7 @@
 //!   writer; web/fs.js only stores the files;
 //! - [`host`]: hosted games' viewports and input routing (crates/gay-render/src/draw/,
 //!   crates/gay-render/src/host_input.rs) for web/host.js;
+//! - [`input`]: what the player did (crates/gay-core/src/input.rs), from the events web/engine.js hands on;
 //! - [`rules`]: start parameters, file formats, overridden assets;
 //! - [`http`]: the checks and answers of `http` effects (web/http.js sends
 //!   them with fetch);
@@ -51,6 +52,7 @@ use gay_core::pack_check;
 mod audio;
 mod fs;
 mod host;
+mod input;
 // The http effect's checks (crates/gay-http); the page sends with fetch.
 use gay_http as engine_http;
 mod http;

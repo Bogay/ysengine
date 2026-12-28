@@ -414,6 +414,11 @@ desktop, so games do not see those there; PageUp/PageDown scroll the overlay whi
 In the browser it keeps F1 and those two the same way. Games see the other F keys there, but F5, F11
 and F12 also keep their browser meaning (reload, fullscreen, developer tools). Punctuation names the physical key, so Shift+`,` is still `,`.
 
+- **Quick taps.** A key or button pressed and let go between two updates is in both: the
+  first update has it in `keys` and `pressed`, the next has it in `released`. Several quick
+  presses of a key take as many updates. What is pressed and typed after that waits too, so its
+  order stays; the mouse's position, the wheel and `touches` don't wait.
+
 - **Mouse.** Coordinates are in logical canvas pixels. `down`/`pressed`/`released`
   are the left button. Every button is also a key name, `mouse-left`, `mouse-right`,
   `mouse-middle`, `mouse-back` and `mouse-forward`, in `keys`, `pressed` and `released`.
@@ -480,9 +485,9 @@ and F12 also keep their browser meaning (reload, fullscreen, developer tools). P
   and a quick tap can have both. Ids are small (the lowest one free when the finger went
   down) and stay the same while the finger is down. Desktop touch screens go through
   winit, the browser through pointer events (the canvas sets `touch-action: none`, so
-  a finger drags in the game instead of scrolling the page). Mouse UIs keep working: on
-  the desktop the first finger down also moves the mouse and holds `mouse-left`; in the
-  browser the browser's own emulation clicks the mouse on a tap. Hosted games get the
+  a finger drags in the game instead of scrolling the page). Mouse UIs keep working:
+  the first finger down also moves the mouse and holds `mouse-left` until it lifts, so a tap
+  clicks and a finger drags. Hosted games get the
   fingers over their canvas, in their own coordinates. On-screen buttons and sticks
   (`touch-<name>` keys) come from `input.yaml`, see
   [touch controls](prelude/input.md#touch-controls).
