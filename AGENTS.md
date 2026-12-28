@@ -118,7 +118,7 @@ just kani               # Kani proofs beside the code (`#[cfg(kani)] mod proofs`
 The `/verify` skill (`.claude/skills/verify/SKILL.md`) runs `cargo xtask check` and then shows the change
 working (headless shot, Xvfb window or browser). Use it before opening or merging a PR.
 
-Outside input (files, saves, messages, answers, assets, package archives) is parsed only in `crates/gay-formats/src/load.rs`,
+Outside input (files, saves, messages, answers, assets, package archives) is parsed only in `crates/gay-formats/src/load.rs` (with its submodules in `load/`),
 `crates/gay-formats/src/load_media.rs` (with its submodules in `load_media/`) and `crates/gay-formats/src/load_archive.rs`: each kind is an `InputKind` with a fuzz case in `crates/fuzz-cases`, and
 clippy.toml disallows the raw parsers anywhere else (fuzz/README.md, "Adding a kind of input").
 Those files, all of gay-formats and gay-ys's reader can't panic: clippy denies `unwrap`, `expect`, `x[i]`,
