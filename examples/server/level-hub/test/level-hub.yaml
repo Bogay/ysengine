@@ -1,5 +1,5 @@
 # gay-server test examples/server/level-hub --db (what needs no cookie jar; the
-# signed-in flows, GitHub and the API with tokens: tests/server/level-hub.e2e.mjs).
+# signed-in flows, GitHub and the API with tokens: tests/server/level-hub.e2e.ys).
 - name: no levels yet
   request: {path: /api/levels}
   reply: {status: 200, json: {levels: []}}

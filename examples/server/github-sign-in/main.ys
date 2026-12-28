@@ -7,7 +7,7 @@
 #
 #   gay-server dev examples/server/github-sign-in       (README.md: with the fake GitHub)
 #   gay-server test examples/server/github-sign-in --db
-#   node tests/server/github-sign-in.e2e.mjs         (a browser, the fake GitHub, both targets)
+#   gay script tests/server/github-sign-in.e2e.ys         (a browser, the fake GitHub, both targets)
 #
 # Without GITHUB_CLIENT_ID the page says the server has no GitHub app,
 # rather than send people to a GitHub error.

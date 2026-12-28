@@ -1,7 +1,7 @@
 //! The gay-server steps of `cargo xtask check` (docs/server.md).
 
 use crate::steps::{Log, cmd};
-use crate::util::{has, npm_root, subdirs};
+use crate::util::{has, subdirs};
 use std::path::{Path, PathBuf};
 
 /// Every gay-server app with a test/ folder: each examples/server/*/ and the website
@@ -32,6 +32,8 @@ const YS_E2E: &[&str] = &[
     "tests/server/relay.e2e.ys",
     "tests/server/share-relay.e2e.ys",
     "tests/server/creation-links.e2e.ys",
+    "tests/server/github-sign-in.e2e.ys",
+    "tests/server/level-hub.e2e.ys",
 ];
 
 /// The apps' tests on both targets, the website's export (every link between the docs),
@@ -39,10 +41,10 @@ const YS_E2E: &[&str] = &[
 /// also as a Cloudflare Worker. In YS: the leaderboard's 42 HTTP checks, the cloud-saves
 /// flows, signing in with the fake GitHub, a package registry with gay pkg, a cartridge
 /// shelf, the website's code colours, the quick-match queue, channels over real streams,
-/// actors and the game relay over WebSockets, the share relay with a fake Discord, and works
-/// shared by a link. In
-/// JavaScript: level-hub and github-sign-in in a browser, the website's docs search on its
-/// wasm module, the merge queue with a fake GitHub, and every kind of ask.
+/// actors and the game relay over WebSockets, the share relay with a fake Discord, works
+/// shared by a link, and level-hub and github-sign-in in a browser (chromedriver). In
+/// JavaScript: the website's docs search on its wasm module, the merge queue with a fake
+/// GitHub, and every kind of ask.
 pub fn apps(log: &mut Log) -> bool {
     if !log.run(&mut cmd(&["cargo", "build", "--release", "--quiet", "-p", "gay-server"])) {
         return false;
@@ -67,8 +69,6 @@ pub fn apps(log: &mut Log) -> bool {
     if has("node") {
         let server = "target/release/gay-server";
         let e2e: &[(&str, &[(&str, &str)])] = &[
-            ("tests/server/level-hub.e2e.mjs", &[("NODE_PATH", npm_root())]),
-            ("tests/server/github-sign-in.e2e.mjs", &[("NODE_PATH", npm_root())]),
             ("tests/server/docs-search.e2e.mjs", &[]),
             ("tests/server/gaytekeeper.e2e.mjs", &[("GAY_SERVER", server)]),
             ("crates/gay-server/workers/e2e.mjs", &[]),

@@ -99,15 +99,46 @@ defn text-of(b selector): wd-js(b 'return document.querySelector(arguments[0])?.
 # How many elements a selector finds.
 defn count-of(b selector): wd-js(b 'return document.querySelectorAll(arguments[0]).length' [selector])
 
-# A click in the middle of the first element a selector finds.
-MIDDLE =:: |
-  const r = document.querySelector(arguments[0]).getBoundingClientRect();
-  return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)];
+# ---- a page's elements, by selector; a selector that finds nothing stops the script
 
+defn element(b selector):
+  asks:
+    e =: wd-ask(b 'post' '/element' {'using' 'css selector' 'value' selector})
+    =>: first(vals(e))
+
+# A real click in the middle of it.
 defn click-on(b selector):
   asks:
-    at =: wd-js(b MIDDLE [selector])
-    wd-click: b at.0 at.1
+    e =: element(b selector)
+    ask-it: b 'post' "/element/$e/click" {}
+
+# Click what opens a page (a link, a form's button), and wait for that page: the click is
+# answered before a form's page starts to load.
+defn click-through(b selector):
+  asks:
+    wd-js: b 'window.pageBeforeClick = true;'
+    click-on: b selector
+    wd-wait: b "return !window.pageBeforeClick && document.readyState === 'complete'" {'timeout' 60}
+
+# Type a text into a field, in place of what it held.
+defn fill(b selector text):
+  asks:
+    e =: element(b selector)
+    ask-it: b 'post' "/element/$e/clear" {}
+    ask-it: b 'post' "/element/$e/value" {'text' text}
+
+# Choose a file for a file field.
+defn choose-file(b selector path):
+  asks:
+    e =: element(b selector)
+    r =: ask(run(['realpath' path] {'capture' true}))
+    ask-it: b 'post' "/element/$e/value" {'text' clojure::string/trim(r.out)}
+
+# The path of the page's address, and where it is served from.
+defn page-path(b): wd-js(b 'return location.pathname')
+defn page-origin(b): wd-js(b 'return location.origin')
+# The HTTP status the page came with.
+defn page-status(b): wd-js(b "return performance.getEntriesByType('navigation')[0].responseStatus")
 
 # The page's console since the last look, as texts.
 defn page-logs(b):

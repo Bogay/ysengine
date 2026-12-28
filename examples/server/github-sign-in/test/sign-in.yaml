@@ -1,5 +1,5 @@
 # gay-server test examples/server/github-sign-in --db (what needs no cookie jar; the
-# GitHub flow itself: tests/server/github-sign-in.e2e.mjs, with the fake GitHub).
+# GitHub flow itself: tests/server/github-sign-in.e2e.ys, with the fake GitHub).
 - name: without a GitHub app the page says so
   request: {path: /}
   reply: {status: 200}
