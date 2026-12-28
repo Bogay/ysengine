@@ -47,7 +47,7 @@ session, and `wd-start` stops the script with the driver's message, which names 
 |---|---|
 | `CHROMEDRIVER` | the driver's program, when `chromedriver` is not on the `PATH` |
 | `CHROME` | the browser's program, when the driver doesn't find one |
-| `CHROME_ARGS` | more arguments for the browser, with spaces between: `--no-sandbox` for a container that runs as root, `--enable-unsafe-webgpu` for WebGPU without a window |
+| `CHROME_ARGS` | more arguments for the browser, with spaces between: `--no-sandbox` for a container that runs as root, `--enable-unsafe-webgpu` for WebGPU without a window, `--enable-unsafe-swiftshader` for WebGL without a GPU (Chrome 159 needs it) |
 
 ## Waiting for the page
 

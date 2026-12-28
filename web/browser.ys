@@ -22,7 +22,8 @@ defn serve-web():
     =>: s.base
 
 # Chrome without a window, on a driver port of its own; opts are wd-start's.
-# A container's root can't have Chrome's sandbox, and the pages are the repo's own.
+# A container's root can't have Chrome's sandbox, and the pages are the repo's own. Without a
+# GPU, a newer Chrome (159) draws WebGL only when it is told that software may.
 defn open-browser(opts={}):
   asks:
     driver =: get(ENV 'CHROMEDRIVER' 'chromedriver')
@@ -31,7 +32,7 @@ defn open-browser(opts={}):
       skip 'chromedriver': "no $driver (it comes with Chrome for Testing)"
       exit: 0
     port =: free-port()
-    args =: vec(concat(['--no-sandbox' '--mute-audio'] get(opts 'args')))
+    args =: vec(concat(['--no-sandbox' '--mute-audio' '--enable-unsafe-swiftshader'] get(opts 'args')))
     b =: wd-start(merge({'port' port} opts {'args' args}))
     # A page may answer later than a script's 30 s: a game's first load compiles the engine.
     ask-it: b 'post' '/timeouts' {'script' 120000 'pageLoad' 120000}
@@ -50,8 +51,19 @@ defn fresh-page(b url):
     wd-go: b 'about:blank'
     wd-go: b url
 
-# Wait until the page's game has a state.
-defn wait-game(b): wd-wait(b 'return !!window.game?.hasState' {'timeout' 120})
+# Wait until the page's game has a state. A game that doesn't start ends the
+# test with what the page says about it.
+defn wait-game(b):
+  asks:
+    # The page gives up first, so that it can be asked.
+    wd-wait: b 'return !!window.game?.hasState || performance.now() > 110000' {'timeout' 120}
+    ok =: wd-js(b 'return !!window.game?.hasState')
+    when not(ok):
+      said =: text-of(b '#status')
+      shown =: text-of(b 'body')
+      logs =: page-logs(b)
+      told =: clojure::string/join("\n" concat([str(said || shown)] logs))
+      exit: 1 "no game after 110 s, and the page says\n$told"
 
 # Open a page with a game on it, and wait for the game.
 defn open-game(b url):
