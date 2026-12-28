@@ -82,6 +82,15 @@ defn shelf-author-new(req id body):
         =>: if(get(r 'ok') shelf-author-token(req get-in(r ['results' 0 'last-id'])) hash-map('error' 'that name is taken'))
     else:: {error: 'a name is 2 to 32 letters, digits, _ or -'}
 
+# A new token for an author who is one: an account of someone else's keeps its
+# tokens.
+defn shelf-author-renew(req id body):
+  asks:
+    a =: ask(sql('SELECT 1 AS y FROM shelf_authors WHERE account = ?' id))
+    =>: if(seq(get(a 'rows')) shelf-author-token(req id) SHELF-NO-AUTHOR)
+
+SHELF-NO-AUTHOR =:: {error: no such author}
+
 # A new token for an author, in place of every one it had.
 defn- shelf-author-token(req id):
   asks:
@@ -90,13 +99,18 @@ defn- shelf-author-token(req id):
     =>: if(get(r 'ok') hash-map('show' get(r 'token')) hash-map('error' str(get(r 'error'))))
 
 defn- shelf-author-set(id stopped):
-  ask: sql('UPDATE shelf_authors SET stopped = ? WHERE account = ?' stopped id) \(when-not(get(_ 'ok') hash-map('error' get(_ 'error'))))
+  ask sql('UPDATE shelf_authors SET stopped = ? WHERE account = ?' stopped id):
+    fn(r):
+      cond:
+        not(get(r 'ok')): hash-map('error' get(r 'error'))
+        get(r 'changes') == 0: SHELF-NO-AUTHOR
+        else: nil
 
-# The files first, then the account with all its rows.
+# No more uploads, then the files, then the account with all its rows.
 defn shelf-author-delete(req id body):
   asks:
-    a =: ask(sql('SELECT 1 AS y FROM shelf_authors WHERE account = ?' id))
-    no =: if(seq(get(a 'rows')) shelf-forget(id) hash-map('error' 'no such author'))
+    no =: shelf-author-set(id req.now)
+    no =: no || shelf-forget(id)
     d =: when-not(no ask(sql('DELETE FROM accounts WHERE id = ?' id)))
     =>: no || when-not(get(d 'ok') hash-map('error' get(d 'error')))
 
@@ -130,7 +144,7 @@ SHELF-SCREENS =::
   rows:: shelf-authors
   detail:: shelf-author
   actions:
-    token: {title: {en: Replace the token, zh: 換一把權杖}, confirm: true, do:: \(do(_3 shelf-author-token(_1 _2)))}
+    token: {title: {en: Replace the token, zh: 換一把權杖}, confirm: true, do:: shelf-author-renew}
     stop: {title: {en: Stop uploading, zh: 停止上傳}, when:: \(nil?(_.stopped)), do:: \(do(_3 shelf-author-set(_2 _1.now)))}
     resume: {title: {en: Allow uploading again, zh: 恢復上傳}, when:: \(some?(_.stopped)), do:: \(do(_1 _3 shelf-author-set(_2 nil)))}
     delete: {title: {en: Delete with all its games, zh: 連同所有遊戲一起刪除}, confirm: true, do:: shelf-author-delete}

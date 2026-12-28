@@ -63,10 +63,14 @@ defn stopping(base token id):
     check 'and goes on': r.status 201
     gone =: request(base 'delete' "/games/api/carts/$(r.body.id)" {'token' token})
     check 'she takes one down herself': gone.status 204
+    odd =: press(base 'authors/do/token' {'id' '999'})
+    odd2 =: press(base 'authors/do/stop' {'id' '999'})
+    check 'an account that is no author gets no token and no stop': vector(odd.status odd2.status) [422 422]
     fresh =: press(base 'authors/do/token' {'id' str(ann)})
     old =: put-game(base token NOTE)
     new =: put-game(base fresh.body.show NOTE)
     check 'a new token replaces the old one': vector(old.status new.status) [401 201]
+    check 'a number is given once, also after its upload went': (new.body.id > r.body.id) true
 
 # Deleting an author: her files go, but for the one that bo has too.
 defn files(base bo):
