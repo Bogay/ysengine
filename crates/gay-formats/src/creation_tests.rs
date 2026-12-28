@@ -70,6 +70,18 @@ fn a_new_title_is_the_same_work_in_another_file() {
     assert_ne!(a.file, b.file);
 }
 
+/// Every character is read by this reader when any other YAML reader takes it, and else refused.
+#[test]
+fn characters_that_yaml_refuses_are_refused_everywhere() {
+    let odd = (0..0xA1).chain([0x2028, 0xFEFF, 0xFFFD, 0xFFFE, 0xFFFF, 0x1F600]).filter_map(char::from_u32);
+    for c in odd.filter(|c| !matches!(c, '\n' | '\r' | '\u{85}' | '\u{2028}')) {
+        let yaml = head(&format!("# a{c}b\n"));
+        let others = crate::load::load::<crate::load::Yaml>(&yaml).is_ok();
+        assert_eq!(with_yaml(&yaml).is_ok(), others, "{c:?}");
+    }
+    assert!(with_yaml(&format!("\u{FEFF}{}", head(""))).is_ok());
+}
+
 #[test]
 fn the_yaml_is_read_strictly() {
     assert!(with_yaml(&head("title: plain words\nlater: {a: [1, 2.5, true]}\n")).is_ok());
