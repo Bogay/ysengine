@@ -407,6 +407,11 @@ impl ApplicationHandler for App {
             return el.exit();
         }
         let extra = self.desk.id_of(id).map(str::to_string);
+        // An extra window that has just closed still sends its last events
+        // (`Destroyed`, focus): taken as the main window's, they'd end the game.
+        if extra.is_none() && self.win.as_ref().is_some_and(|w| w.window.id() != id) {
+            return;
+        }
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match extra {
             Some(x) => self.on_extra_event(el, &x, event),
             None => self.on_window_event(el, event),
