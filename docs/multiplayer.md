@@ -466,10 +466,10 @@ run it:
 - **Rollback** works as usual: a machine that ran a tick on a guess runs it again
   with the new seats, and nothing settles before the relay has every input.
 
-`web/open-seats.e2e.mjs` checks it with a desktop and browsers: Ann plays alone,
+`web/open-seats.e2e.ys` checks it with a desktop and browsers: Ann plays alone,
 Bob drops in from a page and matches her state hash, leaves, and Cy takes his seat
 on a later tick and matches again. It runs against the relay on gay-server
-(web/relay.mjs starts it).
+(`start-relay` in web/browser.ys starts it).
 
 ## Spectators
 
@@ -768,8 +768,8 @@ you don't, add a token.
   given `GAY_JWT_KEY`, `external_relay_accounts` too); the relay-conformance step of
   `cargo xtask check` runs them against `gay-server run examples/server/relay`.
   `tests/server/relay.e2e.ys` checks it on gay-server and as a Worker, and the browser
-  e2e tests (`web/open-seats.e2e.mjs`, `web/watch.e2e.mjs`, `web/lobby.e2e.ys`,
-  `web/net-physics.e2e.mjs`) and `scripts/soak.py` start it (web/relay.mjs).
+  e2e tests (`web/open-seats.e2e.ys`, `web/watch.e2e.ys`, `web/lobby.e2e.ys`,
+  `web/net-physics.e2e.mjs`) and `scripts/soak.py` start it.
 
 ## WebTransport
 

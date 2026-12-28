@@ -1,0 +1,172 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# The studio (web/edit.html, the scene editor as a whole page) and its Games
+# dialog (editor/src/27-studio.ys, web/edit.js). It serves the repo with
+# web/serve.py and checks, in Chrome, that:
+#   - edit.html#snake opens the game through serve.py's /fs/, with the Code tool;
+#   - the toolbar's Games button opens the dialog, and Make a copy keeps a
+#     copy in this browser and opens it (#copy/<id>, edits in IndexedDB);
+#   - Download zip hands over the game's files, and the editor shows the
+#     page's answer (input.from-host);
+#   - Open zip... opens a zip as a copy of its own; Remove copy forgets it;
+#   - an unknown #ref opens the first game and says so.
+#
+#   gay script web/edit.e2e.ys
+
+requires =:: [./browser.ys]
+
+# Where the dialog's widgets are at 1200x760 (27-studio.ys ed-studio-body).
+GAMES =:: [1102, 22]
+COPY-NAME =:: [520, 520]
+COPY =:: [897, 520]
+ZIP =:: [302, 592]
+OPEN-ZIP =:: [450, 592]
+REMOVE =:: [597, 592]
+FILTER =:: [600, 121]
+ROW-1 =:: [400, 157]
+
+READY =:: |
+  return window.game?.hasState && !window.pageBeforeClick
+    && /editing|no game/.test(document.getElementById('status').textContent);
+CODE-TOOL =:: |
+  return window.game.console('=>: boolean(some(\\(_ == "code") ed-tools()))').value;
+STUDIO =:: |
+  const s = window.game.edit.studio;
+  return [s.games.some((g) => g.name === 'pong'), s.ref, s.saves];
+COPIES =:: |
+  return JSON.parse(localStorage.getItem('gay-engine-studio-copies'));
+HASH =: 'return decodeURIComponent(location.hash)'
+
+defn status(b): text-of(b '#status')
+defn click(b at): wd-click(b at.0 at.1)
+
+# Wait until the studio on the page is there, and a second more: it draws its first frames.
+defn ready(b):
+  asks:
+    wd-wait: b READY {'timeout' 120}
+    ask: sleep(1000)
+
+# Click what opens another game, which loads the page again.
+defn reloads(b at):
+  asks:
+    wd-js: b 'window.pageBeforeClick = true;'
+    click: b at
+    ready: b
+
+# Wait for the editor's state: a slow runner draws the dialog (and takes typed keys) a few
+# frames late.
+defn wait-state(b cond):
+  asks:
+    held =: page-js(b HOLDS [cond])
+    when not(held):
+      exit: 1 "FAIL the editor's state never had $cond"
+
+# The condition (JavaScript on the state `s`) within 30 s: the state itself is long.
+HOLDS =:: |
+  const holds = new Function('s', `return ${arguments[0]}`);
+  for (let i = 0; i < 300; i++) {
+    if (holds(await window.game.getState())) return true;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return false;
+
+NOTE =: "return (await window.game.getState())['studio-note']"
+
+defn open-games(b):
+  asks:
+    click: b GAMES
+    wait-state: b "s['studio-open'] === true"
+    ask: sleep(200)
+
+defn type-into(b at key text):
+  asks:
+    click: b at
+    ask: sleep(100)
+    wd-type: b text
+    wait-state: b "s['$key'] === '$text'"
+
+defn main():
+  asks:
+    base =: serve-web()
+    downloads =: scratch()
+    b =: open-browser()
+    page-size: b 1200 760
+    keep-choosers: b
+    keep-downloads: b downloads
+    listed: b base
+    copy: b
+    zips: b downloads
+    unknown: b base
+    logs =: page-logs(b)
+    check 'no uncaught page errors': filterv(\(says(_ /Uncaught/)) logs) []
+    wd-close: b
+    finish:
+
+defn listed(b base):
+  asks:
+    wd-go: b str(base 'edit.html#snake')
+    ready: b
+    said =: status(b)
+    check 'a listed game opens through serve.py': says(said LISTED) true
+    code =: wd-js(b CODE-TOOL)
+    check 'the Code tool is there': code true
+    info =: wd-js(b STUDIO)
+    check 'the page lists the games': info [true 'snake' 'disk']
+
+# In a block: ": " ends a key in plain code.
+LISTED =:: |-
+  examples/games/snake: Save writes its files
+
+defn copy(b):
+  asks:
+    open-games: b
+    type-into: b COPY-NAME 'studio-copy-name' 'My snake'
+    reloads: b COPY
+    hash =: wd-js(b HASH)
+    check 'Make a copy opens the copy': hash '#copy/my-snake'
+    said =: status(b)
+    check 'which keeps its saves in this browser': says(said /saves stay in this browser/) true
+    copies =: wd-js(b COPIES)
+    check 'the copy is listed': mapv(\(vector(get(_ 'from') get(_ 'title'))) copies) [['snake' 'My snake']]
+
+defn zips(b downloads):
+  asks:
+    open-games: b
+    click: b ZIP
+    zip =: "$downloads/my-snake.zip"
+    there =: file-appears(zip 30)
+    check 'Download zip names it for the copy': there true
+    names =: ask(run(['python3' '-m' 'zipfile' '-l' zip] {'capture' true}))
+    check "and has the game's files": vector(says(names.out /main\.ys/) says(names.out /assets\/eat\.wav/)) [true true]
+    wait-state: b "s['studio-note']"
+    note =: page-js(b NOTE)
+    check "the editor shows the page's answer": says(note /^my-snake\.zip:\s\d+ files/) true
+
+    # Open it again, as another game.
+    click: b OPEN-ZIP
+    wd-js: b 'window.pageBeforeClick = true;'
+    pick-file: b zip
+    ready: b
+    hash =: wd-js(b HASH)
+    check 'Open zip opens it as a copy of its own': hash '#copy/my-snake-2'
+    copies =: wd-js(b COPIES)
+    check 'which says where it came from': vec(keep(\(get(_ 'zip')) copies)) ['my-snake.zip']
+
+    open-games: b
+    type-into: b FILTER 'studio-filter' 'from my-snake.zip'
+    ask: sleep(300)
+    click: b ROW-1
+    wait-state: b "String(s['studio-pick']).startsWith('copy/')"
+    reloads: b REMOVE
+    left =: wd-js(b COPIES)
+    hash =: wd-js(b HASH)
+    check 'Remove copy forgets the open copy and opens another game': vector(mapv(\(get(_ 'id')) left) says(hash /my-snake-2/)) [['my-snake'] false]
+
+defn unknown(b base):
+  asks:
+    new-tab: b
+    page-size: b 1200 760
+    wd-go: b str(base 'edit.html#copy/nope')
+    ready: b
+    said =: status(b)
+    check 'an unknown game opens another and says so': says(said /no game copy\/nope here/) true

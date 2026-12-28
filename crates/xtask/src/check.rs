@@ -330,6 +330,22 @@ fn browser_e2e_ys(s: &mut Steps) {
     s.run("web-host", script("web/host.e2e.ys"));
     // Two browsers meet in a relay's lobby and play (the hand-over from the lobby).
     s.run("web-lobby", script("web/lobby.e2e.ys"));
+    // The studio (web/edit.html): the Games dialog, copies and zips.
+    s.run("web-edit", script("web/edit.e2e.ys"));
+    // The sketch (web/sketch.html): Live, Run and a shared link.
+    s.run("web-sketch", script("web/sketch.e2e.ys"));
+    // An agent plays games on a page (`gay mcp --listen`, docs/mcp.md).
+    s.run("web-mcp", script("web/mcp.e2e.ys"));
+    // Game packages downloaded in the page and hosted from memory.
+    s.run("web-game-pack", script("web/game-pack.e2e.ys"));
+    // Open seats (#485): a desktop player alone, browsers dropping in and out; spectators.
+    if !has("Xvfb") || !has("import") {
+        return s.skip("web-open-seats", "no Xvfb or ImageMagick import");
+    }
+    s.run("web-open-seats", script("web/open-seats.e2e.ys"));
+    s.run("web-open-seats-rollback", with(script("web/open-seats.e2e.ys"), &["rollback"]));
+    s.run("web-watch", script("web/watch.e2e.ys"));
+    s.run("web-watch-lockstep", with(script("web/watch.e2e.ys"), &["lockstep"]));
 }
 
 /// The browser e2e tests in JavaScript (web/*.e2e.mjs) in Playwright's Chromium.
@@ -353,31 +369,14 @@ fn browser_e2e(s: &mut Steps) {
     s.run("web-e2e", node(&["web/input.e2e.mjs"]));
     // play.html against the desktop: the same state after the same events, and what only a page does.
     s.run("web-core", node(&["web/core.e2e.mjs"]));
-    // An agent plays games on a page (`gay mcp --listen`, docs/mcp.md).
-    s.run("web-mcp", node(&["web/mcp.e2e.mjs"]));
     // The wgpu renderer on WebGPU against WebGL2, every game, pixels read back.
     s.run("web-render", node(&["web/render.e2e.mjs"]));
-    // The studio (web/edit.html): the Games dialog, copies and zips.
-    s.run("web-edit", node(&["web/edit.e2e.mjs"]));
-    // The sketch (web/sketch.html): Live, Run and a shared link.
-    s.run("web-sketch", node(&["web/sketch.e2e.mjs"]));
-    // Game packages downloaded in the page and hosted from memory (a server on port 8766).
-    s.run("web-game-pack", node(&["web/game-pack.e2e.mjs"]));
     // A kept game package updated by Range requests, and the whole download where the server ignores Range.
     s.run("web-game-pack-delta", node(&["web/game-pack-delta.e2e.mjs"]));
     // A game in a launcher's sandboxed frame: no storage of its own, saves over the port, the allow list.
     s.run("web-frame", node(&["web/frame.e2e.mjs"]));
     // Games in windows (launch): the frame under the page's strip, input.games, hostile port messages (a server on port 8767).
     s.run("web-launch", node(&["web/launch.e2e.mjs"]));
-    // Open seats (#485): a desktop player alone, browsers dropping in and out; spectators.
-    if !has("Xvfb") || !has("xdotool") || !has("import") {
-        s.skip("web-open-seats", "no Xvfb, xdotool or ImageMagick import");
-    } else {
-        s.run("web-open-seats", node(&["web/open-seats.e2e.mjs"]));
-        s.run("web-open-seats-rollback", node(&["web/open-seats.e2e.mjs", "--netcode", "rollback"]));
-        s.run("web-watch", node(&["web/watch.e2e.mjs"]));
-        s.run("web-watch-lockstep", node(&["web/watch.e2e.mjs", "--netcode", "lockstep"]));
-    }
     // A short mixed desktop/browser physics match (scripts/net-physics.sh runs the long
     // ones, every combination).
     if !has("Xvfb") || !has("xdotool") {

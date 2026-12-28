@@ -139,6 +139,11 @@ defn until-again(b code secs):
 # Run JavaScript in every page opened from now on, before its own scripts.
 defn before-pages(b source): ask-it(b 'post' '/goog/cdp/execute' {'cmd' 'Page.addScriptToEvaluateOnNewDocument' 'params' {'source' source}})
 
+# Give the page this many CSS pixels (a window's size counts its bars too).
+defn page-size(b w h):
+  p =: hash-map('width' w 'height' h 'deviceScaleFactor' 1 'mobile' false)
+  =>: ask-it(b 'post' '/goog/cdp/execute' {'cmd' 'Emulation.setDeviceMetricsOverride' 'params' p})
+
 # Does a text (or nil) hold the pattern?
 defn says(text pattern): boolean(re-find(pattern str(text)))
 
@@ -207,6 +212,41 @@ defn choose-file(b selector path):
     e =: element(b selector)
     r =: ask(run(['realpath' path] {'capture' true}))
     ask-it: b 'post' "/element/$e/value" {'text' clojure::string/trim(r.out)}
+
+# In pages opened from now on, a game that asks the player for a file (web/fs.js pickFile)
+# leaves its field waiting, with no window of the system's: pick-file answers it. A download
+# is a plain one, without the picker that asks where to.
+KEEP-CHOOSERS =:: |
+  const click = HTMLInputElement.prototype.click;
+  HTMLInputElement.prototype.click = function () { if (this.type !== 'file') click.call(this); };
+  delete window.showSaveFilePicker;
+defn keep-choosers(b): before-pages(b KEEP-CHOOSERS)
+
+defn pick-file(b path):
+  asks:
+    wd-wait: b "return document.querySelector('input[type=file]')" {'timeout' 30}
+    choose-file: b 'input[type=file]' path
+
+# Put what the pages download in a folder.
+defn keep-downloads(b dir):
+  asks:
+    r =: ask(run(['realpath' dir] {'capture' true}))
+    p =: hash-map('behavior' 'allow' 'downloadPath' clojure::string/trim(r.out))
+    ask-it: b 'post' '/goog/cdp/execute' {'cmd' 'Browser.setDownloadBehavior' 'params' p}
+
+# Does the file appear within secs?
+defn file-appears(path secs):
+  asks:
+    there =: ask(file-exists?(path))
+    if there || (secs <= 0):
+      =>: there
+      appears-later: path secs
+
+defn appears-later(path secs):
+  asks:
+    ask: sleep(100)
+    there =: file-appears(path (secs - 0.1))
+    =>: there
 
 # The path of the page's address, and where it is served from.
 defn page-path(b): wd-js(b 'return location.pathname')

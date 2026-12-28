@@ -1,4 +1,4 @@
-// The relay the browser e2e tests play through when not given --relay:
+// The relay web/net-physics.e2e.mjs plays through when not given --relay:
 // examples/server/relay on gay-server (docs/multiplayer.md, "Hosting a
 // relay"), on 127.0.0.1, with its database in a temporary folder, removed
 // when the test's process ends.

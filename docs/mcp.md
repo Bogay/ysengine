@@ -294,5 +294,5 @@ Their replies have the open `scene` and `dirty`, which is true while it has chan
 and the older ones with a handshake. The tools are in `crates/gay-mcp/`, with the engine's skill in
 `crates/gay-mcp/skills/`, and the game's side is in `crates/gay/src/mcp/`.
 `scripts/mcp-remote-test.py` (in `cargo xtask check --full`) plays in a real window under Xvfb, with
-`xdotool` as the person, and on a second game linked with `--listen`. `web/mcp.e2e.mjs` does the same
+`xdotool` as the person, and on a second game linked with `--listen`. `web/mcp.e2e.ys` does the same
 on a page in Chromium, and compares its recordings with the desktop engine.
