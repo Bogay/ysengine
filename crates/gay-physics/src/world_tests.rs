@@ -1,4 +1,4 @@
-//! Tests that pin the numbers of force fields and the character controller (world.rs),
+//! Tests that pin the numbers of force fields and the character controller (world/fields.rs, world/character.rs),
 //! written for the mutants `cargo xtask mutants` found no test caught.
 
 use super::*;
