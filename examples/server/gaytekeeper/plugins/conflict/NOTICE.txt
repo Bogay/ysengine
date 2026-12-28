@@ -1,0 +1,6 @@
+conflict.wasm is built from ../../plugin-src (MIT, as the engine) and holds code of these crates:
+
+imara-diff 0.2.0   Apache-2.0          https://github.com/pascalkuthe/imara-diff
+hashbrown 0.15.5   MIT or Apache-2.0   https://github.com/rust-lang/hashbrown
+foldhash 0.1.5     Zlib                https://github.com/orlp/foldhash
+memchr 2.8.4       MIT or Unlicense    https://github.com/BurntSushi/memchr

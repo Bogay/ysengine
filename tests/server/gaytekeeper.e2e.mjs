@@ -51,7 +51,7 @@ class GitHub {
     const tree = createHash('sha1').update(JSON.stringify(Object.entries(files).sort())).digest('hex');
     this.trees[tree] = files;
     const sha = this.sha([tree, parents, message]);
-    this.commits[sha] = { tree, parents };
+    this.commits[sha] = { tree, parents, message, date: new Date(1.8e12 + 1000 * Object.keys(this.commits).length).toISOString() };
     return sha;
   }
 
@@ -76,7 +76,53 @@ class GitHub {
     return { ...now, ...Object.fromEntries(changed.map((f) => [f, theirs[f]])) };
   }
 
+  blob(sha, file) {
+    const text = this.files(sha)[file];
+    return text === undefined ? null : createHash('sha1').update(text).digest('hex');
+  }
+
+  // A pull request's files as GitHub lists them: a new one with an old one's text is that one renamed.
+  changed({ from, head: { sha } }) {
+    const [was, now] = [this.files(from), this.files(sha)];
+    const names = [...new Set([...Object.keys(was), ...Object.keys(now)])].filter((f) => was[f] !== now[f]);
+    const renamed = (f) => names.find((o) => now[o] === undefined && was[f] === undefined && was[o].split('\n')[0] === now[f]?.split('\n')[0]);
+    return names.filter((f) => !names.some((o) => renamed(o) === f)).map((filename) => ({
+      filename,
+      status: renamed(filename) ? 'renamed' : now[filename] === undefined ? 'removed' : was[filename] === undefined ? 'added' : 'modified',
+      previous_filename: renamed(filename),
+      sha: this.blob(now[filename] === undefined ? from : sha, filename),
+    }));
+  }
+
+  // The commits on a branch that changed a file since a time, that one included, the newest first.
+  history(sha, file, since) {
+    const found = [];
+    for (let at = sha; at && this.commits[at].date >= since; [at] = this.commits[at].parents) {
+      const [before] = this.commits[at].parents;
+      if (!before || this.files(before)[file] !== this.files(at)[file]) found.push({ oid: at, message: this.commits[at].message });
+    }
+    return found;
+  }
+
+  // The fields of a repository a query asks for: just the ones the app knows.
+  graph(query, vars) {
+    if (query.includes('pullRequest(')) return { pullRequest: { reviewDecision: this.pulls[vars.number].review } };
+    return Object.fromEntries([...query.matchAll(/(\w+): ?object\(expression: ?\$(\w+)\)/g)].map(([, name, v]) => {
+      const [sha, file] = vars[v].split(/:(.*)/s);
+      if (!file) return [name, { history: { nodes: this.history(sha, vars.path, vars.since) } }];
+      const oid = this.blob(sha, file);
+      const text = this.files(sha)[file];
+      return [name, oid && { oid, text: text.includes('\0') ? null : text, isTruncated: text.length > 500000 }];
+    }));
+  }
+
   answer(method, path, query, body) {
+    const parted = path.match(/^\/compare\/(\w+)\.\.\.(\w+)$/);
+    if (method === 'GET' && parted) {
+      if (query.get('page') !== '2') return [200, { files: 'x'.repeat(2 << 20) }];
+      const pull = Object.values(this.pulls).find((p) => p.head.sha === parted[2]);
+      return [200, { merge_base_commit: { sha: pull.from, commit: { committer: { date: this.commits[pull.from].date } } } }];
+    }
     const ref = path.match(/^\/git\/refs?\/heads\/(.+)$/)?.[1];
     if (method === 'GET' && ref) return this.refs[ref] ? [200, { object: { sha: this.refs[ref] } }] : [404, { message: 'Not Found' }];
     if (method === 'DELETE' && ref) {
@@ -113,11 +159,12 @@ class GitHub {
     const pull = this.pulls[n];
     if (!pull) return [404, { message: 'Not Found' }];
     if (method === 'GET' && !rest) return [200, pull];
+    if (method === 'GET' && rest === '/files') return [200, this.changed(pull)];
     if (method === 'PUT' && rest === '/merge') {
       if (body.sha !== pull.head.sha) return [409, { message: 'Head branch was modified' }];
       const files = this.merged('main', pull.head.sha);
       if (!files || pull.refuse) return [405, { message: 'Pull Request is not mergeable' }];
-      this.refs.main = this.commit(files, [this.refs.main]);
+      this.refs.main = this.commit(files, [this.refs.main], `${pull.title} (#${n})`);
       Object.assign(pull, { state: 'closed', merged: true, method: body.merge_method });
       return [200, { merged: true }];
     }
@@ -160,9 +207,10 @@ const fake = httpServer((req, res) => {
     if (!['ghp_ann', 'ghs_app'].includes(token)) return send(401, { message: 'Bad credentials' });
     if (hub.down) return send(502, { message: 'Server Error' });
     if (url.pathname === '/graphql') {
-      const { owner, name, number } = body.variables;
+      const { owner, name } = body.variables;
       hub.log.push('POST /graphql');
-      return send(200, { data: { repository: { pullRequest: { reviewDecision: `${owner}/${name}` === REPO ? hub.pulls[number].review : 'WRONG' } } } });
+      if (hub.mute) return send(200, { data: null, errors: [{ message: 'Something went wrong' }] });
+      return send(200, { data: { repository: `${owner}/${name}` === REPO ? hub.graph(body.query, body.variables) : { pullRequest: { reviewDecision: 'WRONG' } } } });
     }
     const path = url.pathname.replace(`/repos/${REPO}`, '');
     hub.log.push(`${req.method} ${path}`);
@@ -308,7 +356,7 @@ async function checks(base, where) {
   ok('the higher priority is up', hub.branches(), ['main', 'mq/pr-4']);
   hub.ci(4, 'success');
   await tick(base);
-  ok('a conflict with it is dropped', [hub.pulls[4].merged, hub.comments.at(-1)[0], /conflicts with main/.test(last()), hub.branches()], [true, 5, true, ['main']]);
+  ok('a conflict with it is dropped', [hub.pulls[4].merged, hub.comments.at(-1)[0], last(), hub.branches()], [true, 5, `**GAYtekeeper:** I took this out of the queue at ${short(5)}, as it conflicts with main in \`a.txt\` (line 1 there, by #4). \`gaytekeeper retry\` tests it again.`, ['main']]);
   ok('p= out of the queue', await say(base, 5, 'gaytekeeper p=1'), 'It is not in the queue. Use `r+ p=1`.');
 
   // retry: the same commit again, and only that one.
@@ -472,6 +520,37 @@ async function checks(base, where) {
   hub.ci(20, 'success');
   await tick(base);
   ok('and both are in', [hub.pulls[20].merged, hub.branches()], [true, ['main']]);
+
+  // A conflict says where it is, and in whose changes; what isn't sure it says so.
+  const page = (change = {}) => Array.from({ length: 30 }, (_, i) => `${change[i + 1] ?? `line ${i + 1}`}\n`).join('');
+  const main = (files, message) => { hub.refs.main = hub.commit({ ...hub.files('main'), ...files }, [hub.refs.main], message); };
+  const conflict = async (n) => {
+    await say(base, n, 'gaytekeeper r+');
+    await tick(base);
+    return last().replace(/^.*it conflicts with main/, '').replace(/ `gaytekeeper retry`.*$/, '');
+  };
+  main({ 'code.ys': page(), 'old.ys': page({ 1: 'old' }), 'gone.ys': page({ 1: 'gone' }), 'cut.ys': page({ 1: 'cut' }), 'pic.png': 'a\0' }, 'Files (#30)');
+  hub.open(31, { 'code.ys': page({ 3: 'x', 4: 'x', 12: 'x', 20: 'x' }), 'fine.ys': 'x' });
+  hub.open(32, { 'code.ys': page({ 3: 'y', 25: 'y' }), 'old.ys': undefined, 'new.ys': page({ 1: 'old', 9: 'y' }), 'pic.png': 'b\0' });
+  hub.open(33, { 'code.ys': page({ 27: 'z' }), 'gone.ys': page({ 1: 'gone', 5: 'z' }), 'cut.ys': undefined });
+  hub.open(34, { 'both.ys': 'mine\n' });
+  main({ 'code.ys': page({ 1: 'one\nmore', 3: 'm', 4: 'm', 12: 'm' }) }, 'Some lines (#40)\n\nWhat they are for (#7)');
+  main({ 'code.ys': page({ 1: 'one\nmore', 3: 'm', 4: 'm', 12: 'm', 20: 'm' }), 'old.ys': page({ 1: 'old', 9: 'm' }), 'pic.png': 'c\0' }, 'More of them (#41)');
+  main({ 'both.ys': 'theirs\n' }, 'By hand');
+  const byHand = hub.refs.main.slice(0, 7);
+  ok('a conflict: the lines on main and who changed them', await conflict(31), ' in `code.ys` (lines 4-5, 13 and 21 there, by #41 and #40).');
+  ok('a renamed file, and one that is no text', await conflict(32), ' in `code.ys` (lines 4-5 there, by #41 and #40) and `new.ys` (line 9 there, by #41), and perhaps in `pic.png` (not a text, by #41).');
+  ok('both added it, in a commit with no pull request', await conflict(34), ` in \`both.ys\` (line 1 there, by \`${byHand}\`).`);
+  main({ 'gone.ys': undefined, 'cut.ys': page({ 1: 'cut', 7: 'm' }) }, 'Tidy up (#42)');
+  ok('files deleted on one side', await conflict(33), ' in `cut.ys` (deleted here, changed there, by #42), and perhaps in `gone.ys` (deleted or renamed there, by #42).');
+  hub.mute = true;
+  ok('GitHub does not say: as before', await conflict(31), '.');
+  hub.mute = false;
+  const many = (x) => Object.fromEntries([1, 2, 3, 4, 5, 6].map((i) => [`many${i}.ys`, x]));
+  hub.open(35, many('mine\n'));
+  main(many('theirs\n'), 'Many (#43)');
+  ok('many files: some of them', / and `many4.ys` \(line 1 there, by #43\), and perhaps in 2 more both changed\.$/.test(await conflict(35)), true);
+  ok('and the queue goes on', [hub.branches(), /Nothing is waiting/.test(await text(base))], [['main'], true]);
 
   // GitHub down for a while: the queue keeps its place.
   hub.open(9, { 'i.txt': 'nine' });

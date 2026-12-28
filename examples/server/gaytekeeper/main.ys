@@ -35,6 +35,11 @@ MAX-LOOKS =: 2
 # In one run: the releases that pull requests wait for it asks GitHub about.
 MAX-WAITS =: 3
 
+# Of a conflict: the files both sides changed that it reads, and the places in
+# one and the changes on the base branch that the comment names.
+MAX-READS =: 4
+MAX-NAMED =: 3
+
 defn setting(env name default):
   v =: get(env name)
   =>: if(empty?(str(v)) default str(v))
@@ -247,15 +252,10 @@ defn unfit(env kind pull):
 # GitHub refuses the merge then, so find out before CI runs for nothing.
 # GitHub's answer can be nil though a review is missing, and it may not
 # answer: then the merge itself tells.
-REVIEW-QUERY =: 'query($owner:String!,$name:String!,$number:Int!){repository(owner:$owner,name:$name){pullRequest(number:$number){reviewDecision}}}'
-
 defn review-missing(ctx pr):
-  repo =: clojure::string/split(setting(ctx.env 'GITHUB_REPO' '') /\//)
-  vars =: hash-map('owner' first(repo) 'name' second(repo) 'number' pr)
-  opts =: github-opts('post' ctx.token hash-map('query' REVIEW-QUERY 'variables' vars))
   asks:
-    r =: ask(fetch(str(api(ctx.env) '/graphql') opts))
-    got =: get-in(r.body ['data' 'repository' 'pullRequest' 'reviewDecision'])
+    repo =: ask-repository(ctx ',$number:Int!' 'pullRequest(number:$number) {reviewDecision}' hash-map('number' pr))
+    got =: get-in(repo ['pullRequest' 'reviewDecision'])
     cond:
       got == 'REVIEW_REQUIRED': 'a rule of this repository wants an approving review first, perhaps by a code owner'
       got == 'CHANGES_REQUESTED': 'a reviewer asked for changes'
@@ -425,7 +425,7 @@ defn start-test(ctx row):
     merge =: if(made.ok merge-into(ctx scratch get(row 'head')) made)
     _ =: ask(delete-branch(ctx scratch))
     cond:
-      merge.status == 409: drop-pull(ctx row str('it conflicts with ' base-branch(ctx.env)))
+      merge.status == 409: conflicted(ctx row base)
       merge.status == 204: drop-pull(ctx row str('everything in it is in ' base-branch(ctx.env) ' already'))
       not(merge.ok): github-failed(ctx row 'merging it for a test' merge)
       else: start-ci(ctx row base get-in(merge.body ['commit' 'tree' 'sha']))
@@ -456,6 +456,136 @@ defn new-branch(ctx branch sha):
     =>: ask(github(ctx 'post' '/git/refs' hash-map('ref' str('refs/heads/' branch) 'sha' sha)))
 
 defn delete-branch(ctx branch): github(ctx 'delete' str('/git/refs/heads/' branch))
+
+# ---- why it conflicts
+
+# GitHub only says that a merge conflicts, so find out where: ask which files
+# both sides changed since they parted, and merge those here. That is help and no
+# more: when an answer is missing, so is that part of the comment. A run that ends
+# in the middle of it leaves the note, and then the next one drops it without.
+defn conflicted(ctx row base):
+  words =: str('it conflicts with ' base-branch(ctx.env))
+  asks:
+    where =:
+      if (get(row 'note') != LOOKING):
+        where-conflicts(ctx row base)
+    =>: drop-pull(ctx row str(words where))
+
+LOOKING =: 'looking for what conflicts'
+
+PR-FILES =: 100
+
+defn where-conflicts(ctx row main):
+  head =: get(row 'head')
+  asks:
+    _ =: ask(keep(row 'note' LOOKING))
+    # The second page has no files. Those of the base branch can be more than
+    # a fetch takes, so ask for the pull request's only.
+    c =: ask(github(ctx 'get' str('/compare/' main '...' head '?per_page=1&page=2')))
+    from =: get(c.body 'merge_base_commit')
+    at =: hash-map('main' main 'head' head 'base' get(from 'sha') 'since' get-in(from ['commit' 'committer' 'date']))
+    f =: if((c.ok && at.base) ask(github(ctx 'get' str('/pulls/' get(row 'pr') '/files?per_page=' PR-FILES))) {})
+    files =: if(f.ok mapv(changed-file f.body) [])
+    both =: if(empty?(files) nil both-changed(ctx at files))
+    looks =: map-asks(vec(take(MAX-READS both)) \(look-in-file(ctx at _)))
+    =>: when(both conflict-words(looks (count(both) - count(looks)) (count(files) == PR-FILES)))
+
+# A file the pull request changed: its name, the one it had, and its blob, nil
+# when the pull request deletes it.
+defn changed-file(file):
+  path =: get(file 'filename')
+  status =: get(file 'status')
+  old =: if((status == 'renamed') get(file 'previous_filename') path)
+  =>: hash-map('path' path 'old' old 'blob' if((status == 'removed') nil get(file 'sha')))
+
+# The files that changed on the base branch too, and not to the same, or nil
+# when GitHub doesn't say.
+defn both-changed(ctx at files):
+  ids =: vec(range(count(files)))
+  params =: clojure::string/join(map(\(str(',$b' _ ':String!,$m' _ ':String!')) ids))
+  fields =: clojure::string/join(' ' map(\(str('b' _ ':object(expression:$b' _ ') {oid} m' _ ':object(expression:$m' _ ') {oid}')) ids))
+  names =: concat(map(\(str('b' _)) ids) map(\(str('m' _)) ids))
+  places =: concat(map(\(str(at.base ':' get(_ 'old'))) files) map(\(str(at.main ':' get(_ 'old'))) files))
+  asks:
+    repo =: ask-repository(ctx params fields zipmap(names places))
+    =>: when(repo filterv(some? map(\(changed-there(repo _1 _2)) ids files)))
+
+defn changed-there(repo i file):
+  was =: get-in(repo [str('b' i) 'oid'])
+  now =: get-in(repo [str('m' i) 'oid'])
+  =>: when(((was != now) && (now != get(file 'blob'))) assoc(file 'gone' nil?(now)))
+
+TEXTS =: 'base: object(expression: $base) {... on Blob {text isTruncated}} ours: object(expression: $ours) {... on Blob {text isTruncated}} theirs: object(expression: $theirs) {... on Blob {text isTruncated}} main: object(expression: $main) {... on Commit {history(path: $path, since: $since, first: 20) {nodes {oid message}}}}'
+
+# One of them: {"sure" true, "words" ..}, "sure" false when git may still merge
+# it, or nil when it merges.
+defn look-in-file(ctx at file):
+  old =: get(file 'old')
+  vars =: hash-map('base' str(at.base ':' old) 'ours' str(at.main ':' old) 'theirs' str(at.head ':' get(file 'path')) 'main' at.main 'path' old 'since' at.since)
+  asks:
+    repo =: ask-repository(ctx ',$base:String!,$ours:String!,$theirs:String!,$main:String!,$path:String!,$since:GitTimestamp!' TEXTS vars)
+    sides =: mapv(\(get(repo _)) ['base' 'ours' 'theirs'])
+    texts =: mapv(\(get(_ 'text')) sides)
+    # A file one side added is empty before.
+    texts =: if((some?(repo) && nil?(first(sides))) assoc(texts 0 '') texts)
+    by =: changed-by(get-in(repo ['main' 'history' 'nodes']) at.base)
+    told =: \(hash-map('sure' _1 'words' str('`' clojure::string/replace(get(file 'path') '`' "'") '` (' _2 by ')')))
+    places =: when(every?(some? texts) places-in(texts))
+    cond:
+      nil?(repo): told(false 'which I could not read')
+      get(file 'gone'): told(false 'deleted or renamed there')
+      nil?(get(file 'blob')): told(true 'deleted here, changed there')
+      some(\(get(_ 'isTruncated')) sides): told(false 'too long for me to read')
+      not(every?(some? texts)): told(false 'not a text')
+      nil?(places): told(false 'which I could not merge')
+      empty?(places): nil
+      else: told(true lines-in-words(places))
+
+# Where the three texts of a file conflict (plugins/conflict), or nil when that
+# fails.
+defn places-in(texts):
+  try:
+    conflict-lines: texts.0 texts.1 texts.2
+    catch e: nil
+
+# "lines 3-5, 9 and 2 more places there", of the base branch's file.
+defn lines-in-words(places):
+  spans =: map(line-span take(MAX-NAMED places))
+  one =: (count(places) == 1) && not(clojure::string/includes?(first(spans) '-'))
+  =>: str(if(one 'line ' 'lines ') and-more(spans (count(places) - count(spans)) 'more place') ' there')
+
+# [n n-1] is a place where the base branch has nothing, before line n.
+defn line-span(place):
+  a =: first(place)
+  b =: second(place)
+  =>: if((b > a) str(a '-' b) str(a))
+
+# ", by #12 and #13": the pull requests that changed the file on the base branch
+# since, as the end of a squash's title has them, else the commits.
+defn changed-by(commits base):
+  since =: remove(\(get(_ 'oid') == base) commits)
+  # Not messageHeadline, which GitHub cuts at 72 characters, and the number with it.
+  title =: \(str(first(clojure::string/split-lines(str(get(_ 'message'))))))
+  refs =: distinct(map(\(second(re-find(/\((#\d+)\)$/ title(_))) || short(get(_ 'oid'))) since))
+  shown =: take(MAX-NAMED refs)
+  =>: when(seq(refs) str(', by ' and-more(shown (count(refs) - count(shown)) 'other')))
+
+# "a", "a and b", "a, b and 2 others".
+defn and-more(words left what):
+  all =: if((left > 0) concat(words [str(left ' ' what if((left > 1) 's'))]) words)
+  =>: if((count(all) < 2) str(first(all)) str(clojure::string/join(', ' butlast(all)) ' and ' last(all)))
+
+# What the comment says after "it conflicts with main".
+defn conflict-words(looks left cut):
+  sure =: mapv(\(get(_ 'words')) filter(\(get(_ 'sure')) looks))
+  maybe =: mapv(\(get(_ 'words')) filter(\(some?(_) && not(get(_ 'sure'))) looks))
+  maybe =: if((left > 0) conj(maybe str(left ' more both changed')) maybe)
+  =>:
+    str:
+      when(seq(sure) str(' in ' and-more(sure 0 '')))
+      when(seq(maybe) str(if(empty?(sure) ', perhaps in ' ', and perhaps in ') and-more(maybe 0 '')))
+      when((empty?(sure) && empty?(maybe)) ', I could not find where (perhaps in a renamed file)')
+      when(cut str('; I looked at its first ' PR-FILES ' files only'))
 
 # ---- waiting for CI, then the merge
 
@@ -560,6 +690,16 @@ defn github:
   (ctx method path body):
     fetch: str(api(ctx.env) '/repos/' setting(ctx.env 'GITHUB_REPO' '') path)
       github-opts(method ctx.token body)
+
+# What GitHub's GraphQL says of the repository, or nil: the fields asked for,
+# with the types and values of their variables.
+defn ask-repository(ctx params fields vars):
+  repo =: clojure::string/split(setting(ctx.env 'GITHUB_REPO' '') /\//)
+  query =: str('query($owner:String!,$name:String!' params ') {repository(owner:$owner,name:$name) {' fields '}}')
+  all =: merge(vars hash-map('owner' first(repo) 'name' second(repo)))
+  asks:
+    r =: ask(fetch(str(api(ctx.env) '/graphql') github-opts('post' ctx.token hash-map('query' query 'variables' all))))
+    =>: get-in(r.body ['data' 'repository'])
 
 defn api(env): setting(env 'GITHUB_API' 'https://api.github.com')
 
