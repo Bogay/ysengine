@@ -70,7 +70,7 @@ pub(crate) fn video_pictures(game: &mut Game, gpu: Option<&mut gay_render::gpu::
 pub(crate) fn apply_effects(
     gpu: Option<&mut gay_render::gpu::Gpu>,
     fx: &[Value],
-    window: Option<&Window>,
+    window: Option<&dyn Window>,
     audio: &mut Audio,
     clip: Option<&mut gay_desktop::clipboard::Clipboard>,
     pads: Option<&mut gay_desktop::gamepad::Gamepads>,
@@ -371,8 +371,8 @@ pub(crate) fn host_after(hosts: &mut host::Hosts, game: &Game, gpu: Option<&mut 
     }
 }
 
-pub(crate) fn set_fullscreen(w: &Window, on: bool) {
-    w.set_fullscreen(on.then_some(winit::window::Fullscreen::Borderless(None)));
+pub(crate) fn set_fullscreen(w: &dyn Window, on: bool) {
+    w.set_fullscreen(on.then_some(winit::monitor::Fullscreen::Borderless(None)));
 }
 
 //------------------------------------------------------------------ online

@@ -740,6 +740,13 @@ impl Input {
         }
     }
 
+    /// The platform forgot a finger: a touch still down ends where it is.
+    pub fn touch_gone(&mut self, os_id: u64, now: Duration) {
+        if let Some(&Touch { x, y, .. }) = self.touch_ids.get(&os_id).and_then(|id| self.touches.get(id)) {
+            self.touch(os_id, "end", x, y, now);
+        }
+    }
+
     /// The window lost focus: the OS sends the key and button ups to
     /// another window, so every held key and mouse button is released now
     /// and every touch ends, instead of staying held until pressed again.
@@ -1054,6 +1061,24 @@ mod tests {
         assert_eq!(i.to_json(0.0, 0)["paste"], "hi");
         i.clear_edges();
         assert!(!i.wakes(true));
+    }
+
+    #[test]
+    fn a_finger_the_platform_drops_is_released_where_it_was() {
+        let now = Duration::ZERO;
+        let mut i = Input::default();
+        i.touch(9001, "start", 10.0, 20.0, now);
+        i.clear_edges();
+        i.touch_gone(9001, now);
+        let j = i.to_json(0.0, 0);
+        assert_eq!(j["touches"], json!([{"id": 0, "x": 10.0, "y": 20.0, "pressed": false, "released": true}]));
+        assert_eq!(j["mouse"]["released"], true);
+        // Again, or a finger never seen: nothing happens.
+        i.clear_edges();
+        i.touch_gone(9001, now);
+        i.touch_gone(5, now);
+        assert!(!i.has_edge());
+        assert_eq!(i.to_json(0.0, 1)["touches"], json!([]));
     }
 
     #[test]

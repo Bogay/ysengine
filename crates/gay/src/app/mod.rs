@@ -19,7 +19,7 @@ mod tick;
 pub(crate) use self::{args::*, editor::*, effects::*, headless::*, netplay::*, recording::*, run::*, take::*};
 
 pub(crate) struct Win {
-    pub(crate) window: Arc<Window>,
+    pub(crate) window: Arc<dyn Window>,
     pub(crate) surface: wgpu::Surface<'static>,
     pub(crate) surface_config: wgpu::SurfaceConfiguration,
     pub(crate) gpu: gay_render::gpu::Gpu,
@@ -136,7 +136,7 @@ pub(crate) fn auto_zoom(canvas: (u32, u32), screen: (f64, f64)) -> f64 {
 /// The event loop. A game that places its windows (`window-moves`) runs
 /// through X11 on a Wayland desktop that has XWayland, since Wayland can't
 /// tell a window where it is or move it.
-pub(crate) fn event_loop(window_moves: bool) -> Result<EventLoop<()>> {
+pub(crate) fn event_loop(window_moves: bool) -> Result<EventLoop> {
     #[cfg(target_os = "linux")]
     if window_moves && std::env::var_os("WAYLAND_DISPLAY").is_some() && std::env::var_os("DISPLAY").is_some() {
         use winit::platform::x11::EventLoopBuilderExtX11;

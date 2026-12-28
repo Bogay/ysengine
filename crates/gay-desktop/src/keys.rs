@@ -4,7 +4,7 @@
 
 use winit::event::MouseButton;
 use winit::keyboard::KeyCode;
-use winit::window::CursorIcon;
+use winit::cursor::CursorIcon;
 
 /// The cursor shapes of the `cursor` effect (CSS cursor names).
 pub fn cursor_icon(name: &str) -> Option<CursorIcon> {
@@ -30,7 +30,7 @@ pub fn mouse_button_name(b: MouseButton) -> Option<&'static str> {
         MouseButton::Middle => "mouse-middle",
         MouseButton::Back => "mouse-back",
         MouseButton::Forward => "mouse-forward",
-        MouseButton::Other(_) => return None,
+        _ => return None,
     })
 }
 

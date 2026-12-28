@@ -15,14 +15,17 @@ use serde_json::Value;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use winit::event_loop::ActiveEventLoop;
-use winit::window::{CursorGrabMode, CursorIcon, CustomCursor, Icon, Window};
+use winit::cursor::{CursorIcon, CustomCursor, CustomCursorSource};
+use winit::dpi::{PhysicalPosition, PhysicalSize};
+use winit::icon::{Icon, RgbaIcon};
+use winit::window::{CursorGrabMode, ImeCapabilities, ImeEnableRequest, ImeHint, ImePurpose, ImeRequest, ImeRequestData, Window, WindowAttributes};
 
 pub use crate::window_looks::Looks;
 
 /// What [`Looks`] (the core's) mean for a winit window.
 pub trait WindowLooks {
     fn level(&self) -> winit::window::WindowLevel;
-    fn apply(&self, was: &Looks, w: &Window);
+    fn apply(&self, was: &Looks, w: &dyn Window);
 }
 
 impl WindowLooks for Looks {
@@ -33,7 +36,7 @@ impl WindowLooks for Looks {
 
     /// Bring an open window in line with `self` (all but `transparent`,
     /// which only a new window can change). `was` is what it has now.
-    fn apply(&self, was: &Looks, w: &Window) {
+    fn apply(&self, was: &Looks, w: &dyn Window) {
         if self.decorations != was.decorations {
             w.set_decorations(self.decorations);
         }
@@ -46,6 +49,18 @@ impl WindowLooks for Looks {
             gay_formats::note!("click-through: this platform can't pass clicks through a window ({e})");
         }
     }
+}
+
+/// The attributes every window of a game starts from. A notch of the mouse
+/// wheel is one line on every platform: Windows would count its own lines per
+/// notch (3) as well.
+pub fn attributes() -> WindowAttributes {
+    let attrs = WindowAttributes::default();
+    #[cfg(windows)]
+    let attrs = attrs.with_platform_attributes(Box::new(
+        winit::platform::windows::WindowAttributesWindows::default().with_use_system_scroll_speed(false),
+    ));
+    attrs
 }
 
 /// The system cursor shapes, for messages.
@@ -77,6 +92,24 @@ pub fn parse_ime(v: &Value) -> Result<Option<[f64; 4]>, String> {
         },
         _ => Err(format!("unknown ime {v} (use {{\"x\" 0 \"y\" 0 \"w\" 2 \"h\" 12}} or false)")),
     }
+}
+
+/// Allow the IME, with its candidate window by the caret; again to move it there.
+pub fn ime_at(w: &dyn Window, pos: PhysicalPosition<f64>, size: PhysicalSize<f64>) {
+    let data = ImeRequestData::default().with_cursor_area(pos.into(), size.into());
+    let ask = if w.ime_capabilities().is_some() {
+        Some(ImeRequest::Update(data))
+    } else {
+        let data = data.with_hint_and_purpose(ImeHint::NONE, ImePurpose::Normal);
+        ImeEnableRequest::new(ImeCapabilities::new().with_cursor_area().with_hint_and_purpose(), data).map(ImeRequest::Enable)
+    };
+    // A platform without an IME says so each time; typing works without it.
+    let _ = ask.map(|a| w.request_ime_update(a));
+}
+
+/// No text widget has the focus: keys go to the game, not to the IME.
+pub fn ime_off(w: &dyn Window) {
+    let _ = w.request_ime_update(ImeRequest::Disable);
 }
 
 /// Read a `cursor` effect's value.
@@ -114,7 +147,7 @@ pub fn load_png(assets: &Path, name: &str) -> Result<(Vec<u8>, u32, u32), String
 
 /// The window icon `config: icon` names, saying why when there is none.
 pub fn window_icon(assets: &Path, name: &str) -> Option<Icon> {
-    let made = load_png(assets, name).and_then(|(rgba, w, h)| Icon::from_rgba(rgba, w, h).map_err(|e| e.to_string()));
+    let made = load_png(assets, name).and_then(|(rgba, w, h)| RgbaIcon::new(rgba, w, h).map(Icon::from).map_err(|e| e.to_string()));
     made.map_err(|e| gay_formats::note!("config icon: {e}")).ok()
 }
 
@@ -145,7 +178,7 @@ impl Cursors {
 
     /// Hold the pointer in the window: locked where the platform can
     /// (Wayland, macOS, Windows), else confined to the window (X11).
-    fn grab(&mut self, w: &Window) {
+    fn grab(&mut self, w: &dyn Window) {
         let r = w.set_cursor_grab(CursorGrabMode::Locked).or_else(|_| w.set_cursor_grab(CursorGrabMode::Confined));
         self.grabbed = r.is_ok();
         if let Err(e) = r
@@ -155,7 +188,7 @@ impl Cursors {
         }
     }
 
-    fn release(&mut self, w: &Window) {
+    fn release(&mut self, w: &dyn Window) {
         if self.grabbed {
             let _ = w.set_cursor_grab(CursorGrabMode::None);
         }
@@ -164,7 +197,7 @@ impl Cursors {
 
     /// The window gained or lost focus: a locked pointer is let go while
     /// another window has the focus, and held again when it comes back.
-    pub fn focus(&mut self, w: &Window, focused: bool) {
+    pub fn focus(&mut self, w: &dyn Window, focused: bool) {
         if !self.want_lock {
             return;
         }
@@ -176,7 +209,7 @@ impl Cursors {
     }
 
     /// Show the cursor `c` asks for (an image not made yet, at the next [`flush`](Self::flush)).
-    pub fn set(&mut self, w: &Window, c: Cursor) {
+    pub fn set(&mut self, w: &dyn Window, c: Cursor) {
         self.pending = None;
         if c != Cursor::Lock && self.want_lock {
             self.want_lock = false;
@@ -191,7 +224,7 @@ impl Cursors {
                 }
             }
             Cursor::Shape(icon) => {
-                w.set_cursor(icon);
+                w.set_cursor(icon.into());
                 w.set_cursor_visible(true);
             }
             Cursor::Hidden => w.set_cursor_visible(false),
@@ -199,7 +232,7 @@ impl Cursors {
                 let key = (name, hot.0, hot.1);
                 match self.made.get(&key) {
                     Some(Some(cursor)) => {
-                        w.set_cursor(cursor.clone());
+                        w.set_cursor(cursor.clone().into());
                         w.set_cursor_visible(true);
                     }
                     Some(None) => {}
@@ -210,7 +243,7 @@ impl Cursors {
     }
 
     /// Make and show the image cursor [`set`](Self::set) asked for.
-    pub fn flush(&mut self, el: &ActiveEventLoop, w: &Window) {
+    pub fn flush(&mut self, el: &dyn ActiveEventLoop, w: &dyn Window) {
         let Some(key) = self.pending.take() else { return };
         let (name, hx, hy) = &key;
         let source = load_png(&self.assets, name).and_then(|(rgba, iw, ih)| {
@@ -218,17 +251,17 @@ impl Cursors {
             if *hx >= iw || *hy >= ih {
                 return Err(format!("hot spot [{hx} {hy}] is outside the {iw}x{ih} image"));
             }
-            CustomCursor::from_rgba(rgba, iw, ih, *hx, *hy).map_err(|e| e.to_string())
+            CustomCursorSource::from_rgba(rgba, iw, ih, *hx, *hy).map_err(|e| e.to_string())
         });
-        let cursor = match source {
-            Ok(s) => Some(el.create_custom_cursor(s)),
+        let cursor = match source.and_then(|s| el.create_custom_cursor(s).map_err(|e| e.to_string())) {
+            Ok(c) => Some(c),
             Err(e) => {
                 gay_formats::note!("cursor image {name}: {e}");
                 None
             }
         };
         if let Some(c) = &cursor {
-            w.set_cursor(c.clone());
+            w.set_cursor(c.clone().into());
             w.set_cursor_visible(true);
         }
         self.made.insert(key, cursor);
