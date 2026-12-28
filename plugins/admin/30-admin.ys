@@ -26,6 +26,7 @@
 # (only 'file' gives one). They need no function of this plugin, so a plugin
 # has its screens ready also in an app without it.
 
+# The routes of the operator's page, for the app's `routes`.
 ADMIN-ROUTES =::
 - [GET,  /admin,                         admin-home,   [admin-check]]
 - [GET,  /admin/sign-in,                 admin-sign-in-page]
@@ -43,6 +44,7 @@ ADMIN-TRIES =: 10
 # Rows on a page. A screen is asked for one more, to know if there is a next.
 ADMIN-PAGE =: 50
 
+# The screen of what was done here, last in every admin page.
 ADMIN-LOG-SCREEN =::
   name: log
   title: {en: Log, zh: 操作紀錄}
@@ -129,6 +131,7 @@ defn- admin-own-page?(req):
 defn- admin-to-sign-in(req):
   if(contains?({'GET' 1 'HEAD' 1} req.method) redirect(303 '/admin/sign-in') admin-refuse(req 401 'signed-out'))
 
+# POST /admin/sign-in: the operator's key, as a form.
 defn admin-sign-in(req):
   over =: fn([_ _] admin-refuse(req 429 'tries'))
   key =: when(map?(req.body) get(req.body 'key'))
@@ -148,6 +151,7 @@ defn- admin-sign-in-with(req key):
     _ =: admin-log(req 'admin' 'sign-in' '' 'ok')
     =>: reply(303 hash-map('location' '/admin' 'set-cookie' admin-cookie(req first(r) (ADMIN-HOURS * 3600))))
 
+# POST /admin/sign-out.
 defn admin-sign-out(req):
   gone =: reply(303 hash-map('location' '/admin/sign-in' 'set-cookie' admin-cookie(req '' 0)))
   =>: if(req.admin-key ask(kv-delete(req.admin-key) \(do(_ gone))) gone)
@@ -158,6 +162,7 @@ defn admin-sign-out(req):
 defn admin-log(req screen action target result):
   ask: sql('INSERT INTO admin_log (at, screen, action, target, result) VALUES (?, ?, ?, ?, ?)' req.now screen action str(target) str(result))
 
+# The rows of the log's screen.
 defn admin-log-rows(req q):
   ask: sql('SELECT id, at, screen, action, target, result FROM admin_log WHERE instr(lower(target), lower(?)) > 0 ORDER BY id DESC LIMIT ? OFFSET ?' q.search q.limit q.offset)
 

@@ -2,6 +2,7 @@
 # Trees of the html plugin made in code, so everything in them that came from a
 # player is plain text. The pages run no script at all.
 
+# What the page itself says, in each language.
 admin-words =::
   en:
     lang: en
@@ -60,6 +61,7 @@ admin-words =::
       no-row: 沒有指定是哪一筆。
       failed: 沒有成功：
 
+# The page's style sheet.
 admin-style =: |
   :root { color-scheme: light dark; --ink: #22252a; --soft: #5c636e; --line: #d5d8de; --page: #f6f7f9; --card: #fff; --go: #1f5fbf; --bad: #b3261e; }
   @media (prefers-color-scheme: dark) { :root { --ink: #e6e8ec; --soft: #a2a9b5; --line: #3a3f48; --page: #16181c; --card: #1f2227; --go: #2f6fd0; --bad: #c9473f; } }
@@ -100,6 +102,7 @@ admin-style =: |
   .note.wrong { border-left-color: var(--bad); }
   a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
 
+# The headers of every page: no scripts, no framing, no copies kept.
 ADMIN-HEADERS =::
   content-security-policy: "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
   referrer-policy: same-origin
@@ -166,6 +169,7 @@ defn admin-refuse:
         words =: if(more str(said ' ' more) said)
         =>: admin-page(req status nil admin-word(req 'back') [{'p.note.wrong' words} {'p' admin-el('a' {'href' '/admin'} admin-word(req 'back'))}])
 
+# The page that asks for the key.
 defn admin-sign-in-page(req): admin-sign-in-form(req 200 nil)
 
 defn- admin-sign-in-form(req status wrong):
@@ -175,6 +179,7 @@ defn- admin-sign-in-form(req status wrong):
   form =: admin-el('form' {'method' 'post' 'action' '/admin/sign-in' 'class' 'row'} {'label' [w('key') field]} admin-el('button' {'type' 'submit' 'class' 'go'} w('sign-in')))
   =>: admin-page(req status nil w('sign-in') [note form])
 
+# The first page: each screen's numbers.
 defn admin-home-page(req parts):
   part =:
     fn(p):
@@ -210,6 +215,7 @@ defn- admin-link(req url):
     admin-el('a' {'href' url 'target' '_blank' 'rel' 'noopener noreferrer'} if((count(str(url)) > 60) admin-word(req 'open') url))
     str(url)
 
+# A number of bytes, as people read it.
 defn admin-size(n):
   cond:
     n < 1024: str(n ' B')
@@ -227,6 +233,7 @@ defn admin-fields(req fields):
 
 # ---- a screen's pages
 
+# The page with a screen's rows.
 defn admin-list-page(req s q rows next):
   w =: \(admin-word(req _))
   name =: get(s 'name')
@@ -265,6 +272,7 @@ defn- admin-new-form(req screen name a):
   button =: admin-el('button' {'type' 'submit' 'class' 'go'} admin-title(req get(a 'title')))
   =>: vector({'h2' admin-title(req get(a 'title'))} admin-form-of(req str('/admin/' screen '/do/' name) [{'div.row' conj(mapv(field get(a 'fields')) button)}]))
 
+# The page with one row and its buttons.
 defn admin-one-page(req s one):
   row =: get(one 'row')
   shown =: filter(\(nil?(get(val(_) 'fields')) && (nil?(get(val(_) 'when')) || get(val(_) 'when').call(row))) get(s 'actions'))
