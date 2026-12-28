@@ -1,5 +1,6 @@
 # The terra plugin's source: Rust built to a WebAssembly module, which
-# ../plugins/terra/terra.wasm is. Rebuild it with ./build.sh after a change.
+# ../plugins/terra/terra.wasm is. Build it again after a change with
+# scripts/wasm-plugins.sh terra; `cargo xtask check` fails while the two differ.
 [package]
 name = "terra"
 version = "1.0.0"

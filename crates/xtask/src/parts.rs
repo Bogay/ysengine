@@ -51,7 +51,7 @@ pub fn parts_of(name: &str) -> &'static [Part] {
         "skips" => &ALL,
         "crate-tests" | "crate-check" => &[Part::Crates1, Part::Crates2],
         "rust-tests" | "temp-files" | "docs" | "relay-conformance" | "clippy" | "parse-guard" | "ysc-clippy" | "kani" | "miri" => &[Part::Rust],
-        "fuzz" | "server-apps" | "leaderboard-workers" | "core-wasm" => &[Part::Fuzz],
+        "fuzz" | "server-apps" | "leaderboard-workers" | "core-wasm" | "wasm-plugins" => &[Part::Fuzz],
         _ => &[Part::Web],
     }
 }
