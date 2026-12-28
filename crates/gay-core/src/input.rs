@@ -212,6 +212,8 @@ pub struct Pad {
     pub held: BTreeSet<&'static str>,
     pub pressed: BTreeSet<&'static str>,
     pub released: BTreeSet<&'static str>,
+    /// When each of `pressed` went down.
+    pub press_times: BTreeMap<&'static str, Duration>,
     /// lx ly rx ry in -1..1 (y down), lt rt in 0..1.
     pub axes: [f32; 6],
 }
@@ -230,9 +232,10 @@ impl Pad {
         })
     }
 
-    pub fn press(&mut self, b: &'static str) {
+    pub fn press(&mut self, b: &'static str, now: Duration) {
         if self.held.insert(b) {
             self.pressed.insert(b);
+            self.press_times.insert(b, now);
         }
     }
 
@@ -244,11 +247,14 @@ impl Pad {
 
     /// Set an axis, turning stick directions that cross the threshold into
     /// presses and releases of the matching `*stick-*` keys.
-    pub fn set_axis(&mut self, i: usize, v: f32) {
+    pub fn set_axis(&mut self, i: usize, v: f32, now: Duration) {
         let before: BTreeSet<_> = self.stick_keys().collect();
         self.axes[i] = v.clamp(-1.0, 1.0);
         let after: BTreeSet<_> = self.stick_keys().collect();
-        self.pressed.extend(after.difference(&before));
+        for b in after.difference(&before) {
+            self.pressed.insert(b);
+            self.press_times.insert(b, now);
+        }
         self.released.extend(before.difference(&after));
     }
 
@@ -332,6 +338,11 @@ pub struct Input {
     mouse_known: bool,
     /// Wheel movement since the last update, in lines; +y is down, +x right.
     pub wheel: (f32, f32),
+    /// When each key and mouse button in `pressed` went down.
+    press_times: BTreeMap<String, Duration>,
+    /// When the stretch of time the next update stands for began, on the clock of the events'
+    /// times (input.press-times); None in a turn-based or online game.
+    pub tick_at: Option<Duration>,
     /// Text typed since the last update.
     pub text: String,
     /// Connected gamepads by id.
@@ -453,6 +464,10 @@ impl Input {
         }
         if !self.paste.is_empty() {
             v["paste"] = json!(self.paste);
+        }
+        let times = self.press_times();
+        if !times.is_empty() {
+            v["press-times"] = times.into_iter().map(|(k, t)| (k, json!(t))).collect::<Map<_, _>>().into();
         }
         if let Some(w) = self.woke {
             v["woke"] = json!(w);
@@ -587,6 +602,11 @@ impl Input {
         if !self.paste.is_empty() {
             m.insert(keys.paste.clone(), YscValue::str(&self.paste));
         }
+        let times = self.press_times();
+        if !times.is_empty() {
+            let times = times.into_iter().map(|(k, t)| (keys.intern(&k), YscValue::Float(t))).collect();
+            m.insert(keys.intern("press-times"), YscValue::map(YscMap::from_distinct(times)));
+        }
         if let Some(w) = self.woke {
             m.insert(keys.woke.clone(), YscValue::str(w));
         }
@@ -619,6 +639,21 @@ impl Input {
             }
         }
         m
+    }
+
+    /// input.press-times: when each key, mouse button and gamepad button in `pressed` went down,
+    /// in seconds since [`tick_at`](Self::tick_at), to a tenth of a millisecond.
+    fn press_times(&self) -> Vec<(String, f64)> {
+        let Some(start) = self.tick_at else { return Vec::new() };
+        let after = |t: &Duration| ((t.as_secs_f64() - start.as_secs_f64()) * 1e4).round() / 1e4;
+        let keys = self.press_times.iter().map(|(k, t)| (k.clone(), after(t)));
+        let pads = self.pads.values().flat_map(|p| &p.press_times).map(|(b, t)| (format!("pad-{b}"), after(t)));
+        // Two gamepads' same button is one key: the first press counts.
+        let mut all = BTreeMap::new();
+        for (k, t) in keys.chain(pads) {
+            all.entry(k).and_modify(|was: &mut f64| *was = was.min(t)).or_insert(t);
+        }
+        all.into_iter().collect()
     }
 
     /// Something happened that a turn-based game (tick-rate 0) updates on.
@@ -698,9 +733,9 @@ impl Input {
                 _ => 1,
             };
             self.last_click = Some((name.to_string(), now, self.mouse, n));
-            self.event(Event::Click(name.to_string(), n));
+            self.event(Event::Click(name.to_string(), n, now));
         } else {
-            self.key(name.to_string(), down);
+            self.key(name.to_string(), down, now);
         }
     }
 
@@ -776,6 +811,7 @@ impl Input {
     /// The update took this input: start on the next one's.
     pub fn clear_edges(&mut self) {
         self.pressed.clear();
+        self.press_times.clear();
         self.released.clear();
         self.repeated.clear();
         self.wheel = (0.0, 0.0);
@@ -794,6 +830,7 @@ impl Input {
         for p in self.pads.values_mut() {
             p.pressed.clear();
             p.released.clear();
+            p.press_times.clear();
         }
         self.clear_touch_edges();
         self.next_events();
@@ -807,19 +844,19 @@ impl Input {
         }
     }
 
-    /// A key or button went down or up.
-    pub fn key(&mut self, name: String, down: bool) {
-        self.event(if down { Event::Down(name) } else { Event::Up(name) });
+    /// A key or button went down or up at `now`.
+    pub fn key(&mut self, name: String, down: bool, now: Duration) {
+        self.event(if down { Event::Down(name, now) } else { Event::Up(name) });
     }
 
     /// A key press, which the OS may repeat while the key is held. Turn-based
     /// games (`repeat_presses`) also see each repeat as a press, so holding
     /// an arrow keeps stepping.
-    pub fn key_press(&mut self, name: String, repeat: bool, repeat_presses: bool) {
+    pub fn key_press(&mut self, name: String, repeat: bool, repeat_presses: bool, now: Duration) {
         if repeat {
             self.event(Event::Repeat(name, repeat_presses));
         } else {
-            self.key(name, true);
+            self.key(name, true, now);
         }
     }
 
@@ -892,6 +929,7 @@ impl Input {
         for p in pads.values_mut() {
             p.pressed.clear();
             p.released.clear();
+            p.press_times.clear();
         }
         self.clear_touch_edges();
         let (touches, touch_ids) = (std::mem::take(&mut self.touches), std::mem::take(&mut self.touch_ids));
@@ -937,15 +975,15 @@ mod tests {
     #[test]
     fn mouse_buttons_are_keys() {
         let mut i = Input::default();
-        i.key("mouse-right".into(), true);
-        i.key("mouse-left".into(), true);
+        i.key("mouse-right".into(), true, Duration::ZERO);
+        i.key("mouse-left".into(), true, Duration::ZERO);
         let j = i.to_json(0.0, 0);
         assert_eq!(j["keys"]["mouse-right"], true);
         assert_eq!(j["pressed"]["mouse-right"], true);
         assert_eq!(j["mouse"]["down"], true);
         assert_eq!(j["mouse"]["pressed"], true);
         i.clear_edges();
-        i.key("mouse-left".into(), false);
+        i.key("mouse-left".into(), false, Duration::ZERO);
         let j = i.to_json(0.0, 1);
         assert_eq!(j["mouse"]["down"], false);
         assert_eq!(j["mouse"]["released"], true);
@@ -957,11 +995,11 @@ mod tests {
     fn focus_loss_releases_everything() {
         let mut i = Input::default();
         let now = Duration::ZERO;
-        i.key("alt".into(), true);
-        i.key("right".into(), true);
+        i.key("alt".into(), true, Duration::ZERO);
+        i.key("right".into(), true, Duration::ZERO);
         i.touch(7, "start", 5.0, 6.0, now);
         i.clear_edges();
-        i.key_press("left".into(), false, false);
+        i.key_press("left".into(), false, false, Duration::ZERO);
         i.release_all();
         // Touches end now; the keys after the update that sees "left" down.
         let j = i.to_json(0.0, 0);
@@ -1021,9 +1059,9 @@ mod tests {
     #[test]
     fn repeats_are_not_presses() {
         let mut i = Input::default();
-        i.key_press("backspace".into(), false, false);
+        i.key_press("backspace".into(), false, false, Duration::ZERO);
         i.clear_edges();
-        i.key_press("backspace".into(), true, false);
+        i.key_press("backspace".into(), true, false, Duration::ZERO);
         let j = i.to_json(0.0, 0);
         assert_eq!(j["repeated"]["backspace"], true);
         assert!(j["pressed"].as_object().unwrap().is_empty());
@@ -1064,9 +1102,9 @@ mod tests {
         assert!(!i.wakes(false));
         assert!(i.wakes(true));
         i.clear_edges();
-        i.key("mouse-left".into(), true);
+        i.key("mouse-left".into(), true, Duration::ZERO);
         i.clear_edges();
-        i.key("mouse-left".into(), false);
+        i.key("mouse-left".into(), false, Duration::ZERO);
         assert!(!i.wakes(false));
         assert!(i.wakes(true));
         i.clear_edges();
@@ -1184,9 +1222,9 @@ mod tests {
     fn pads_become_keys() {
         let mut i = Input::default();
         let mut p = Pad { name: "Test Pad".into(), ..Pad::default() };
-        p.press("a");
-        p.set_axis(0, -0.8);
-        p.set_axis(1, 0.1234567);
+        p.press("a", Duration::ZERO);
+        p.set_axis(0, -0.8, Duration::ZERO);
+        p.set_axis(1, 0.1234567, Duration::ZERO);
         i.pads.insert(0, p);
         assert!(i.has_edge());
         let j = i.to_json(0.0, 0);
@@ -1202,7 +1240,7 @@ mod tests {
         assert_eq!(pad["axes"]["ly"], 0.123);
         i.clear_edges();
         let p = i.pads.get_mut(&0).unwrap();
-        p.set_axis(0, -0.3);
+        p.set_axis(0, -0.3, Duration::ZERO);
         p.release("a");
         p.release("a");
         let j = i.to_json(0.0, 1);
@@ -1224,9 +1262,9 @@ mod tests {
 
         let mut inp = Input::default();
         let now = Duration::ZERO;
-        inp.key("w".into(), true);
-        inp.key("space".into(), true);
-        inp.key("space".into(), false);
+        inp.key("w".into(), true, Duration::ZERO);
+        inp.key("space".into(), true, Duration::ZERO);
+        inp.key("space".into(), false, Duration::ZERO);
         inp.repeated.insert("w".into());
         inp.move_mouse(123.5, 45.25);
         inp.mouse_button("mouse-left", true, now);
@@ -1238,9 +1276,9 @@ mod tests {
         inp.touch(2, "start", 30.0, 40.0, now);
         inp.touch(2, "end", 30.0, 40.0, now);
         let mut pad = Pad { name: "Pad One".into(), ..Pad::default() };
-        pad.press("a");
-        pad.set_axis(0, -0.8);
-        pad.set_axis(1, 0.12345);
+        pad.press("a", Duration::ZERO);
+        pad.set_axis(0, -0.8, Duration::ZERO);
+        pad.set_axis(1, 0.12345, Duration::ZERO);
         pad.release("b");
         inp.pads.insert(0, pad);
 
@@ -1262,7 +1300,7 @@ mod tests {
         let mut cache = YscKeyCache::default();
         let mut inp = Input::default();
         for k in ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"] {
-            inp.key(k.into(), true);
+            inp.key(k.into(), true, Duration::ZERO);
         }
         assert_eq!(
             YscValue::map(inp.to_ysc(1.0 / 60.0, 0, &mut cache)),

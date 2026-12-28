@@ -10,16 +10,17 @@
 //! The mouse's position, the wheel, `touches` and pasted text don't wait.
 
 use super::Input;
+use std::time::Duration;
 
 /// Events that may wait. A longer backlog (nothing updates, as while paused)
 /// is carried out at once.
 const MOST: usize = 64;
 
 pub(super) enum Event {
-    /// A key or button goes down.
-    Down(String),
-    /// A mouse button goes down, for the nth click in a row.
-    Click(String, u8),
+    /// A key or button goes down, at this time.
+    Down(String, Duration),
+    /// A mouse button goes down, for the nth click in a row, at this time.
+    Click(String, u8, Duration),
     /// The OS repeats a held key; for a turn-based game (`true`) it is also a press.
     Repeat(String, bool),
     Up(String),
@@ -57,14 +58,16 @@ impl Input {
 
     fn carry_out(&mut self, e: Event) {
         match e {
-            Event::Down(k) => {
+            Event::Down(k, at) => {
                 if self.held.insert(k.clone()) {
-                    self.pressed.insert(k);
+                    self.pressed.insert(k.clone());
+                    self.press_times.insert(k, at);
                 }
             }
-            Event::Click(b, n) => {
+            Event::Click(b, n, at) => {
                 if self.held.insert(b.clone()) {
-                    self.pressed.insert(b);
+                    self.pressed.insert(b.clone());
+                    self.press_times.insert(b, at);
                     self.clicks = n;
                 }
             }
@@ -107,7 +110,7 @@ impl Input {
     /// Whether the player holds `key`, whatever the game has seen of it.
     pub(super) fn really_held(&self, key: &str) -> bool {
         let last = self.later.events.iter().rev().find_map(|e| match e {
-            Event::Down(k) | Event::Click(k, _) if k == key => Some(true),
+            Event::Down(k, _) | Event::Click(k, ..) if k == key => Some(true),
             Event::Up(k) if k == key => Some(false),
             Event::AllUp => Some(false),
             _ => None,

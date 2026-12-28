@@ -41,7 +41,7 @@ function row(i) {
   const m = i.mouse;
   const all = {
     keys: names(i.keys), pressed: names(i.pressed), released: names(i.released), repeated: names(i.repeated),
-    text: i.text, mouse: [m.x, m.y], motion: [m.dx, m.dy], clicks: m.clicks, wheel: m.wheel,
+    'press-times': i['press-times'] ?? '', text: i.text, mouse: [m.x, m.y], motion: [m.dx, m.dy], clicks: m.clicks, wheel: m.wheel,
     touches: i.touches.map((t) => [t.id, t.x, t.y, ...(t.pressed ? ['pressed'] : []), ...(t.released ? ['released'] : [])]),
   };
   const empty = (v) => v === '' || v === 0 || (Array.isArray(v) && v.every((x) => x === 0));
@@ -95,7 +95,7 @@ function run({ events, 'tick-rate': rate }) {
       if (f.tap && now - f.at < TAP_MS) for (const type of ['mousemove', 'mousedown', 'mouseup']) mouse(type, x, y);
     },
     blur: () => canvas.send('blur'),
-    update: () => updates.push(row(JSON.parse(JSON.stringify(game.takeInput(0))))),
+    update: (start) => { game.tickStart = start; updates.push(row(JSON.parse(JSON.stringify(game.takeInput(0))))); },
   };
   for (const [t, what, ...args] of events) {
     now = t;

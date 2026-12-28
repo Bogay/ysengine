@@ -92,6 +92,7 @@ pub fn player_input(mut input: Value) -> Value {
         m.remove("tick");
         m.remove("music"); // each machine's own audio: not shared
         m.remove("audio");
+        m.remove("press-times"); // on this machine's clock, and the tick runs later elsewhere
         m.remove("preedit"); // each machine's own IME: only what it commits (text) is shared
     }
     canon(input)

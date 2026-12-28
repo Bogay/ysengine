@@ -3,7 +3,7 @@
 //! [`WebInput::take`] gives the next update its input.
 //!
 //! Positions are in canvas pixels and times in milliseconds
-//! (`performance.now()`).
+//! (`performance.now()`, `Event.timeStamp`).
 
 use gay_core::input::{Input, Pad};
 use std::time::Duration;
@@ -40,16 +40,16 @@ impl WebInput {
         Input::types_with(ctrl, alt, meta, option_types)
     }
 
-    /// A key went down; `turns` in a turn-based game, where a held key's
+    /// A key went down at `now`; `turns` in a turn-based game, where a held key's
     /// repeats are presses too.
     #[wasm_bindgen(js_name = keyDown)]
-    pub fn key_down(&mut self, name: &str, repeat: bool, turns: bool) {
-        self.input.key_press(name.into(), repeat, turns);
+    pub fn key_down(&mut self, name: &str, repeat: bool, turns: bool, now: f64) {
+        self.input.key_press(name.into(), repeat, turns, at(now));
     }
 
     #[wasm_bindgen(js_name = keyUp)]
-    pub fn key_up(&mut self, name: &str) {
-        self.input.key(name.into(), false);
+    pub fn key_up(&mut self, name: &str, now: f64) {
+        self.input.key(name.into(), false, at(now));
     }
 
     /// Typed text.
@@ -126,19 +126,20 @@ impl WebInput {
     }
 
     /// Gamepad `id` as it is now: its buttons held, a bit each in the
-    /// standard layout's order, and lx ly rx ry lt rt. True when it is new.
-    pub fn pad(&mut self, id: usize, name: &str, held: u32, axes: &[f32]) -> bool {
+    /// standard layout's order, and lx ly rx ry lt rt. It last changed at `changed`
+    /// (`Gamepad.timestamp`). True when it is new.
+    pub fn pad(&mut self, id: usize, name: &str, held: u32, axes: &[f32], changed: f64) -> bool {
         let new = !self.input.pads.contains_key(&id);
         let pad = self.input.pads.entry(id).or_insert_with(|| Pad { name: name.into(), ..Pad::default() });
         for (i, b) in PAD_BUTTONS.into_iter().enumerate() {
             if held >> i & 1 == 1 {
-                pad.press(b);
+                pad.press(b, at(changed));
             } else {
                 pad.release(b);
             }
         }
         for (i, v) in axes.iter().take(pad.axes.len()).enumerate() {
-            pad.set_axis(i, *v);
+            pad.set_axis(i, *v, at(changed));
         }
         new
     }
@@ -167,10 +168,18 @@ impl WebInput {
         self.input.wakes(mouse_move)
     }
 
+    /// Forget what was pressed and typed, and what waits: only what is held stays.
+    #[wasm_bindgen(js_name = forgetEdges)]
+    pub fn forget_edges(&mut self) {
+        self.input.forget_edges();
+    }
+
     /// The next update's input as JSON; what happens from now on is for the
     /// one after it. The page adds what it knows itself (`screen`,
-    /// `windows`, `music`...).
-    pub fn take(&mut self, dt: f64, tick: f64) -> String {
+    /// `windows`, `music`...). `start` is when the time the update stands for
+    /// began, for `press-times`; without one there are none.
+    pub fn take(&mut self, dt: f64, tick: f64, start: Option<f64>) -> String {
+        self.input.tick_at = start.map(at);
         let input = self.input.to_json(dt, tick as u64).to_string();
         self.input.clear_edges();
         input

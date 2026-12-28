@@ -24,7 +24,7 @@ const game = {
   // An update on a sent input: what it was is kept.
   got: [],
   taken: 0,
-  takeInput() { this.taken++; return {}; },
+  forgetInput() { this.taken++; },
   effect(fx) { if ('log' in fx) this.onLogEffect?.(fx.log); },
   render() {},
   async getState() { return { ...this.state }; },

@@ -61,6 +61,8 @@ const BROWSER_KEYS = new Set(['F5', 'F11', 'F12']);
 export const keyName = (e) => KEY_NAMES[e.key] ?? CODE_NAMES[e.code] ??
   (/^[a-z0-9]$/i.test(e.key) ? e.key.toLowerCase() : null);
 
+/** When the browser got an input event, by performance.now()'s clock. */
+const when = (e) => e.timeStamp || performance.now();
 // Ticks the local loop runs in one go to catch up before it drops time (crates/gay/src/app/ step).
 const MAX_CATCH_UP = 5;
 // update-again updates in a row at most this often (ms), and the longest
@@ -460,6 +462,7 @@ export class Game {
         this.input?.setLocked(on);
       });
     }
+    this.tickStart = null;    // when the time began that the update to come stands for (performance.now)
     this.running = false;
     /** @type {Promise<unknown>} */
     this.lock = Promise.resolve();
@@ -1246,7 +1249,7 @@ export class Game {
       seen.push(gp.index);
       const held = gp.buttons.reduce((bits, b, i) => bits | (b.pressed && i < 32 ? 1 << i : 0), 0);
       const axes = new Float32Array([0, 1, 2, 3].map((i) => gp.axes[i] ?? 0).concat([6, 7].map((i) => gp.buttons[i]?.value ?? 0)));
-      if (input.pad(gp.index, gp.id, held, axes)) this.log(`gamepad ${gp.index}: ${gp.id}`);
+      if (input.pad(gp.index, gp.id, held, axes, gp.timestamp || performance.now())) this.log(`gamepad ${gp.index}: ${gp.id}`);
     }
     input.keepPads(new Uint32Array(seen));
     if (input.padPressed()) this.audio.unlock();
@@ -1267,7 +1270,7 @@ export class Game {
   /** The input map for update(): what the player did, and what only the page knows. */
   takeInput(dt) {
     this.pollPads();
-    const input = JSON.parse(this.input?.take(dt, this.tick) ?? '{}');
+    const input = JSON.parse(this.input?.take(dt, this.tick, this.tickStart ?? undefined) ?? '{}');
     if (this.config.resizable && this.screen) input.screen = { ...this.screen };
     // windows, monitors, window-moves, window-closed (as crates/gay-desktop/src/desk.rs).
     const desk = this.desk?.input();
@@ -1280,6 +1283,12 @@ export class Game {
     this.audio.fill(input);
     this.resized = false;
     return input;
+  }
+
+  /** Forget what was pressed and typed until now, and what waits for a later update. */
+  forgetInput() {
+    this.input?.forgetEdges();
+    this.takeInput(0);
   }
 
   /** Answer the last update's pick effects as input.picks: which draw ids
@@ -2254,12 +2263,15 @@ export class Game {
         // paused is checked each step: catching up awaits each update, and a
         // pause (or a restart) can come in between.
         while (acc >= dt && steps < MAX_CATCH_UP && this.running && !this.net && !this.paused) {
+          // What has built up began this long ago: this update's `dt` first.
+          this.tickStart = now - acc * 1000;
           acc -= dt;
           steps++;
           // Only the last of a few is drawn, and that one once the browser is free.
           const shown = (acc < dt || steps === MAX_CATCH_UP) && this.pace.free();
           await this.exclusive(() => this.update(dt, undefined, shown));
         }
+        this.tickStart = null;
         if (steps === MAX_CATCH_UP) acc = 0;   // falling behind: drop time rather than spiral
         if (steps) this.pace.due = true;
       } else if (rate === 0 && !this.paused && (this.pollPads(), this.wakes() || lobbyMoved || (this.cmds.length && !this.cmdSent) || this.pageInbox?.length || this.picks.length || fsWaiting || (this.hosts.used && this.hosts.answered()) || this.againDue(now) || this.timerDue(now))) {
@@ -2308,7 +2320,7 @@ export class Game {
     // send the paste event (see attachInput).
     const paste = k === 'v' && (e.ctrlKey || e.metaKey) && !e.repeat;
     this.audio.unlock();
-    this.input?.keyDown(k, !!e.repeat, this.config['tick-rate'] === 0);
+    this.input?.keyDown(k, !!e.repeat, this.config['tick-rate'] === 0, when(e));
     return !paste && !browser;
   }
   /** Clipboard text from Ctrl+V / Cmd+V, for input.paste. */
@@ -2319,7 +2331,7 @@ export class Game {
   keyUp(e) {
     const k = keyName(e);
     if (!k) return false;
-    this.input?.keyUp(k);
+    this.input?.keyUp(k, when(e));
     return !BROWSER_KEYS.has(e.key);
   }
   /** The mouse moved or a button went down or up, over the main canvas or
@@ -2337,7 +2349,7 @@ export class Game {
       if (this.wantLock && !this.locked) this.requestLock();
       this.audio.unlock();
     }
-    this.input?.mouseButton(e.button, down, performance.now());
+    this.input?.mouseButton(e.button, down, when(e));
   }
   /** A touch pointer went down ('start'), moved ('move') or came up or was
    *  cancelled ('end'): input.touches, and the first finger is the mouse too. */
@@ -2347,7 +2359,7 @@ export class Game {
     if (phase === 'start' && this.desk) this.desk.mouseIn = MAIN_WINDOW;
     // Browsers let sound start when a finger lifts, not when it lands.
     if (phase !== 'move') this.audio.unlock();
-    this.input?.touch(e.pointerId, phase, (e.clientX - r.left) * lw / r.width, (e.clientY - r.top) * lh / r.height, performance.now());
+    this.input?.touch(e.pointerId, phase, (e.clientX - r.left) * lw / r.width, (e.clientY - r.top) * lh / r.height, when(e));
   }
   /** Focus left the canvas: every held key and button is released and every touch ends. */
   releaseAll() {

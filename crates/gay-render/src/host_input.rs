@@ -19,6 +19,13 @@ pub fn gather(old: Value, new: Value) -> Value {
             out[k] = Value::Object(m2);
         }
     }
+    // The older input's update began earlier than this one, by about its `dt`.
+    if let Some(Value::Object(was)) = old.get("press-times") {
+        let dt = out.get("dt").and_then(Value::as_f64).unwrap_or(0.0);
+        let mut times: Map<String, Value> = was.iter().filter_map(|(k, t)| Some((k.clone(), json!(t.as_f64()? - dt)))).collect();
+        times.extend(out.get("press-times").and_then(Value::as_object).cloned().unwrap_or_default());
+        out["press-times"] = Value::Object(times);
+    }
     for k in ["text", "paste"] {
         let a = old.get(k).and_then(Value::as_str).unwrap_or("");
         let b = out.get(k).and_then(Value::as_str).unwrap_or("");
@@ -77,7 +84,7 @@ pub fn gather(old: Value, new: Value) -> Value {
 pub fn routed(input: &Value, place: Option<&Placement>) -> Value {
     let Some(p) = place else { return json!({}) };
     let mut out = Map::new();
-    for k in ["keys", "pressed", "released", "repeated", "text", "paste", "pads"] {
+    for k in ["keys", "pressed", "released", "repeated", "press-times", "text", "paste", "pads"] {
         if let Some(v) = input.get(k) {
             out.insert(k.into(), v.clone());
         }
@@ -105,7 +112,7 @@ pub fn routed(input: &Value, place: Option<&Placement>) -> Value {
         }
     } else {
         // Mouse buttons are keys too ("mouse-left"); outside, they are up.
-        for k in ["keys", "pressed", "released", "repeated"] {
+        for k in ["keys", "pressed", "released", "repeated", "press-times"] {
             if let Some(Value::Object(set)) = out.get_mut(k) {
                 set.retain(|name, _| !name.starts_with("mouse-"));
             }
@@ -143,6 +150,7 @@ pub fn without_edges(input: &Value) -> Value {
     i["text"] = json!("");
     if let Some(m) = i.as_object_mut() {
         m.remove("paste");
+        m.remove("press-times");
     }
     if let Some(Value::Array(ts)) = i.get_mut("touches") {
         ts.retain(|t| t.get("released") != Some(&Value::Bool(true)));
@@ -267,6 +275,21 @@ mod tests {
         assert_eq!(later["mouse"]["down"], true);
         assert!(!has_edge(&later));
         assert!(has_edge(&routed(&input, Some(&place()))));
+    }
+
+    #[test]
+    fn routing_press_times() {
+        let input = json!({"dt": 0.02, "press-times": {"a": 0.003, "mouse-left": 0.004}, "mouse": {"x": 150, "y": 75}});
+        let r = routed(&input, Some(&place()));
+        assert_eq!(r["press-times"], input["press-times"]);
+        assert!(without_edges(&r).get("press-times").is_none());
+        // Outside its canvas the mouse's buttons are not its own.
+        let mut outside = input.clone();
+        outside["mouse"]["x"] = json!(20);
+        assert_eq!(routed(&outside, Some(&place()))["press-times"], json!({"a": 0.003}));
+        // A press from the update before came earlier by that update's time.
+        let g = gather(input, json!({"dt": 0.02, "press-times": {"b": 0.001}}));
+        assert_eq!(g["press-times"], json!({"a": -0.017, "mouse-left": -0.016, "b": 0.001}));
     }
 
     #[test]

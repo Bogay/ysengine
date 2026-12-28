@@ -294,9 +294,9 @@ impl App {
                 } {
                     match event.state {
                         ElementState::Pressed => {
-                            self.input.key_press(k, event.repeat, self.game.config.tick_rate == 0)
+                            self.input.key_press(k, event.repeat, self.game.config.tick_rate == 0, platform::native_now())
                         }
-                        ElementState::Released => self.input.key(k, false),
+                        ElementState::Released => self.input.key(k, false, platform::native_now()),
                     }
                 }
             }
