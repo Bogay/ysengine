@@ -12,7 +12,7 @@ import { loadEngine } from './wasm.js';
 import { pageStore } from './pack-store.js';
 import { NetClock } from './http.js';
 
-/** The most bytes of a DID document read (as crates/gay-packages/src/pkg.rs did_document). */
+/** The most bytes of a DID document read (as crates/gay-packages/src/pkg/owner.rs did_document). */
 const MAX_DID = 1 << 20;
 
 /** One kept game package: its files (path -> bytes) and the answer the
@@ -461,7 +461,7 @@ export async function readAtMost(resp, most) {
   return out;
 }
 
-/** How long a DID document may take (as the desktop's, crates/gay-packages/src/pkg.rs did_document). */
+/** How long a DID document may take (as the desktop's, crates/gay-packages/src/pkg/owner.rs did_document). */
 const DID_TIMEOUT = 60_000;
 
 /** The verdict on a signature (`.gay/signature.json` text) for files with
