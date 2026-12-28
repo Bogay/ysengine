@@ -1,12 +1,14 @@
 // node tests/server/docs-search.e2e.mjs: the website's docs search
 // (website/public/search.ys) on its wasm module (web/search), over the index
 // the website's export writes (out/website/docs/search.json, made by
-// `gay-server export website --out out/website`; cargo xtask check runs both).
+// `gay-server export website --out out/website`; cargo xtask check runs both),
+// and over one with cards of the galleries, which only the Website workflow has.
 // Builds the module with `scripts/build-web.sh search --no-install`; without
 // the wasm32 target or wasm-bindgen it says so and passes.
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import assert from 'node:assert/strict';
 import { skip } from '../../web/test-skip.mjs';
@@ -76,6 +78,37 @@ for (const q of ['mdpg', 'camera', 'shader blend', 'sound', 'a']) {
   times[q] = +((performance.now() - t0) / 5).toFixed(1);
 }
 console.log(`docs search: ${index.length} entries, ms a query: ${JSON.stringify(times)}`);
+
+// --- The galleries' cards ---------------------------------------------------
+
+// The site with three made-up cards, as tools/gallery.ys of the examples writes them.
+const site = mkdtempSync(join(tmpdir(), 'docs-search-'));
+try {
+  cpSync(join(root, 'website'), join(site, 'website'), { recursive: true, filter: (f) => !/website\/(dist|content\/gallery)$/.test(f) });
+  const cards = {
+    examples: [{ name: 'sprout', title: 'Sprout', genre: 'Platformer', blurb: 'A seed that climbs.' }, { name: 'plain', title: 'Plain' }],
+    apps: [{ name: 'gatehouse', title: 'Gatehouse', genre: 'Game library (not a game)', blurb: 'Reads shelves and runs each package.' }],
+  };
+  for (const [kind, games] of Object.entries(cards)) {
+    mkdirSync(join(site, 'website/content/gallery', kind), { recursive: true });
+    writeFileSync(join(site, 'website/content/gallery', kind, 'gallery.json'), JSON.stringify({ kind, games }));
+  }
+  const server = resolve(root, process.env.GAY_SERVER ?? 'target/release/gay-server');
+  execFileSync(server, ['export', join(site, 'website'), '--out', join(site, 'out')], { cwd: root, stdio: 'pipe' });
+  const full = JSON.parse(readFileSync(join(site, 'out/docs/search.json'), 'utf8'));
+  const find = runtime(full);
+  const urls = (q, n) => find(q).slice(0, n).map((r) => full[r.i].u);
+  assert.deepEqual(urls('gatehouse', 2).sort(), ['/apps/gatehouse', '/play/']);
+  assert.equal(urls('gthouse', 2).length, 2, 'a letter left out');
+  assert.equal(urls('sprout', 1)[0], '/examples/sprout');
+  assert.ok(urls('platformer', 20).includes('/examples/sprout'), 'by its genre');
+  assert.ok(urls('seed climbs', 20).includes('/examples/sprout'), 'by its blurb');
+  assert.equal(urls('example apps', 1)[0], '/apps/');
+  assert.equal(full.find((e) => e.u === '/examples/plain').b, '');
+  assert.ok(!full.some((e) => e.u.startsWith('/shaders/')), 'no shaders in this build');
+} finally {
+  rmSync(site, { recursive: true, force: true });
+}
 
 // --- Chinese and full-width text --------------------------------------------
 

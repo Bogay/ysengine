@@ -24,7 +24,7 @@
         - img(src=/icon.svg alt="" width=28 height=28):
         - ' GAY Engine'
       - .search(role=search):
-        - input#search(type=search placeholder="Search the docs" autocomplete=off spellcheck=false aria-label="Search the docs (press /)" aria-controls=search-results aria-expanded=false aria-autocomplete=list):
+        - input#search(type=search placeholder="Search docs and examples" autocomplete=off spellcheck=false aria-label="Search the docs and examples (press /)" aria-controls=search-results aria-expanded=false aria-autocomplete=list):
         - kbd(aria-hidden=true): /
         - ul#search-results(role=listbox aria-label="Search results" hidden):
       - nav.links:

@@ -620,7 +620,8 @@ defn blog-feed(req):
 # --- The search index --------------------------------------------------------
 
 # /docs/search.json: what public/search.js searches (public/search.ys). One
-# entry per page and per `##` or `###` section of it:
+# entry per page and per `##` or `###` section of it, and one per card of the
+# galleries (card-entries):
 # {"p" page title "h" heading "u" address "b" its text}, the text without
 # markup or code, cut to SEARCH-TEXT characters. The page's own entry has
 # the text before its first section, under the page title.
@@ -664,8 +665,23 @@ search-entries =:
         page =: get(pages name)
         =>: page-entries(page content-file(str('content/' page.repo)))
 
-# The API's functions are searched with the docs.
-search-all =: vec(concat(search-entries get(api 'search')))
+# The gallery pages and a card's own page: its title, under the gallery's
+# heading, with its genre and blurb. /play/ is in with Gatehouse, which it
+# opens. None in a build without galleries.
+defn card-entries(kind):
+  k =: get(KINDS kind)
+  path =: str('content/gallery/' kind '/gallery.json')
+  games =: when(content-file?(path) json/load(content-file(path)).games)
+  root =: str('/' kind '/')
+  entry =: fn([p h u b] hash-map('p' p 'h' h 'u' u 'b' clip(clojure::string/join('. ' remove(empty? b)) SEARCH-TEXT)))
+  cards =: map(\(entry(k.heading _.title str(root _.name) vector(get(_ 'genre') get(_ 'blurb')))) games)
+  gatehouse =: first(filter(\(_.name == 'gatehouse') games))
+  play =: when(((kind == 'apps') && gatehouse) vector(entry('Play' str(gatehouse.title ', the launcher') '/play/' vector(get(gatehouse 'blurb')))))
+  =>: when(games concat(vector(entry(k.heading k.heading root vector(k.intro))) cards play))
+
+# The API's functions, the examples, the apps and the shaders are searched
+# with the docs.
+search-all =: vec(concat(search-entries get(api 'search') mapcat(card-entries ['examples' 'apps' 'shaders'])))
 
 defn search-json(req): json(search-all)
 
