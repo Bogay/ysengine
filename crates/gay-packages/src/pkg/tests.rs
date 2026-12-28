@@ -18,7 +18,13 @@ fn adding_a_plugin_names_it_in_requires() {
     assert_eq!(add_to_requires("# requires a lot\ndefn config():: {title: X}\n", "trail"), None);
 }
 
+use super::checks::add_to_requires;
+use super::fetch::TempDir;
+use super::pack::undocumented_warning;
 use super::*;
+use gay_formats::load::load;
+use gay_formats::load_archive::Files as ArchiveFiles;
+use std::process::Command;
 use std::io::Write;
 
 /// The doc-comment check, which lives in the binary (`gay doc`): finds nothing here.

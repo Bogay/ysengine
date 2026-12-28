@@ -631,7 +631,7 @@ pub struct GamePackage {
 
 /// Write the game in `game` as a game package at `out` (see `game_pack`);
 /// `name` is the package's name when the game has no id. The editor's
-/// `{"fs" "pkg" "op" "game"}` packs with it too (src/pkg.rs).
+/// `{"fs" "pkg" "op" "game"}` packs with it too (src/pkg/pack.rs).
 pub fn game_package(game: &Path, out: &Path, name: &str, sign: bool) -> Result<GamePackage> {
     let (config, raw) = gay_core::game::Game::read_flat_config(game).context("reading the game's config")?;
     let mut ignore = Ignore::load(game);
