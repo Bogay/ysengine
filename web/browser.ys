@@ -1,0 +1,153 @@
+!ys-0
+# What the browser tests written in YS share (web/*.e2e.ys, with
+# tests/server/harness.ys): serving the pages, starting Chrome and waiting for a
+# game on a page. The webdriver plugin drives the browser
+# (docs/plugins/webdriver.md); a test runs from the repo's top folder:
+#
+#   gay script web/limits.e2e.ys
+#
+# It needs Chrome and the chromedriver of its version (CHROME and CHROMEDRIVER
+# name them), python3 and web/engine/pkg (scripts/build-web.sh engine).
+
+requires =:: [webdriver, ../tests/server/harness.ys]
+
+# Serve the repo with web/serve.py: the address of its web/ folder.
+defn serve-web():
+  asks:
+    port =: free-port()
+    dir =: scratch()
+    base =: "http://localhost:$port/web/"
+    argv =: vector('python3' 'web/serve.py' port)
+    s =: start('web/serve.py' argv base '' dir {})
+    =>: s.base
+
+# Chrome without a window, on a driver port of its own; opts are wd-start's.
+# A container's root can't have Chrome's sandbox, and the pages are the repo's own. Without a
+# GPU, a newer Chrome (159) draws WebGL only when it is told that software may.
+defn open-browser(opts={}):
+  asks:
+    driver =: get(ENV 'CHROMEDRIVER' 'chromedriver')
+    r =: ask(sh("command -v '$driver'" {'capture' true 'check' false}))
+    when not(r.ok):
+      skip 'chromedriver': "no $driver (it comes with Chrome for Testing)"
+      exit: 0
+    port =: free-port()
+    args =: vec(concat(['--no-sandbox' '--mute-audio' '--enable-unsafe-swiftshader'] get(opts 'args')))
+    b =: wd-start(merge({'port' port} opts {'args' args}))
+    # A page may answer later than a script's 30 s: a game's first load compiles the engine.
+    ask-it: b 'post' '/timeouts' {'script' 120000 'pageLoad' 120000}
+    =>: b
+
+# wd-ask for its effect alone.
+defn ask-it(b method path body):
+  asks:
+    r =: wd-ask(b method path body)
+    =>: r
+
+# Open a page afresh: an address that differs from the last one after its # alone
+# would not load again.
+defn fresh-page(b url):
+  asks:
+    wd-go: b 'about:blank'
+    wd-go: b url
+
+# Wait until the page's game has a state. A game that doesn't start ends the
+# test with what the page says about it.
+defn wait-game(b):
+  asks:
+    # The page gives up first, so that it can be asked.
+    wd-wait: b 'return !!window.game?.hasState || performance.now() > 110000' {'timeout' 120}
+    ok =: wd-js(b 'return !!window.game?.hasState')
+    when not(ok):
+      said =: text-of(b '#status')
+      shown =: text-of(b 'body')
+      logs =: page-logs(b)
+      told =: clojure::string/join("\n" concat([str(said || shown)] logs))
+      exit: 1 "no game after 110 s, and the page says\n$told"
+
+# Open a page with a game on it, and wait for the game.
+defn open-game(b url):
+  asks:
+    fresh-page: b url
+    wait-game: b
+
+# Run JavaScript that may use `await` in the page, args its `arguments`: what it returns.
+defn page-js(b code args=[]): wd-js(b "return (async function () {$code}).apply(null, arguments)" args)
+
+# Run JavaScript until it returns something true, secs at most: what it returned last.
+defn until-js(b code secs):
+  asks:
+    v =: wd-js(b code)
+    if v || (secs <= 0):
+      =>: v
+      until-again: b code secs
+
+defn until-again(b code secs):
+  asks:
+    ask: sleep(50)
+    v =: until-js(b code (secs - 0.05))
+    =>: v
+
+# Run JavaScript in every page opened from now on, before its own scripts.
+defn before-pages(b source): ask-it(b 'post' '/goog/cdp/execute' {'cmd' 'Page.addScriptToEvaluateOnNewDocument' 'params' {'source' source}})
+
+# Does a text (or nil) hold the pattern?
+defn says(text pattern): boolean(re-find(pattern str(text)))
+
+# The text of the first element a selector finds, nil without one.
+defn text-of(b selector): wd-js(b 'return document.querySelector(arguments[0])?.innerText' [selector])
+# How many elements a selector finds.
+defn count-of(b selector): wd-js(b 'return document.querySelectorAll(arguments[0]).length' [selector])
+
+# A click in the middle of the first element a selector finds.
+MIDDLE =:: |
+  const r = document.querySelector(arguments[0]).getBoundingClientRect();
+  return [Math.round(r.x + r.width / 2), Math.round(r.y + r.height / 2)];
+
+defn click-on(b selector):
+  asks:
+    at =: wd-js(b MIDDLE [selector])
+    wd-click: b at.0 at.1
+
+# The page's console since the last look, as texts.
+defn page-logs(b):
+  asks:
+    logs =: wd-logs(b)
+    =>: mapv(\(str(get(_ 'message'))) logs)
+
+defn logged?(logs pattern): boolean(some(\(says(_ pattern)) logs))
+
+# ---- a game that does what the test says
+
+# It returns the effects the page sends it (input.from-host) and keeps the http
+# answers it gets; it may ask HOST.
+SENDER =:: |
+  !ys-0
+  defn config():
+    =>: hash-map("title" "sender" "width" 64 "height" 64 "tick-rate" 60 "http" hash-map("hosts" vector("HOST")))
+  defn init(env):
+    =>: hash-map("got" hash-map())
+  defn update(state in):
+    =>: apply(fx assoc(state "got" merge(state.got get(in "http" hash-map()))) get(in "from-host" vector()))
+  defn view(state):
+    =>: vector()
+
+# Run SENDER from its start on the page's open game.
+defn load-sender(b host):
+  source =: clojure::string/replace(SENDER 'HOST' host)
+  =>: page-js(b 'const keepState = false; await window.game.load(arguments[0], { keepState });' [source])
+
+# Have the game return an effect.
+defn send-fx(b fx): wd-js(b '(window.game.pageInbox ??= []).push(arguments[0]);' [fx])
+
+GOT =:: |
+  const id = arguments[0];
+  for (let i = 0; i < 300; i++) {
+    const a = (await window.game.getState())?.got?.[id];
+    if (a) return a;
+    await new Promise((r) => setTimeout(r, 50));
+  }
+  return null;
+
+# The answer to the http effect `id`, once it reached the game: nil after 15 s.
+defn got-answer(b id): page-js(b GOT [id])

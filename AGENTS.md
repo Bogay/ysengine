@@ -167,3 +167,5 @@ WebGPU page in the container shows nothing: open it with `?offscreen` and read p
 `game.renderer.capture()` and `await game.renderer.takePixels()`, as `web/render.e2e.mjs` does. Serve with `python3 web/serve.py`
 (it sets the COOP/COEP headers the page needs) and drive it with the preinstalled Playwright
 Chromium, for example by waiting for `window.game.hasState` and reading `#status` (play.html, edit.html) and the console.
+A new browser test is a script (`web/<name>.e2e.ys`, run by `browser_e2e_ys` in `crates/xtask/src/check.rs`): it
+requires `web/browser.ys` and drives Chrome with the webdriver plugin, as `web/limits.e2e.ys` does.

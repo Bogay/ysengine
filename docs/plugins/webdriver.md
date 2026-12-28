@@ -47,7 +47,7 @@ session, and `wd-start` stops the script with the driver's message, which names 
 |---|---|
 | `CHROMEDRIVER` | the driver's program, when `chromedriver` is not on the `PATH` |
 | `CHROME` | the browser's program, when the driver doesn't find one |
-| `CHROME_ARGS` | more arguments for the browser, with spaces between: `--no-sandbox` for a container that runs as root, `--enable-unsafe-webgpu` for WebGPU without a window |
+| `CHROME_ARGS` | more arguments for the browser, with spaces between: `--no-sandbox` for a container that runs as root, `--enable-unsafe-webgpu` for WebGPU without a window, `--enable-unsafe-swiftshader` for WebGL without a GPU (Chrome 159 needs it) |
 
 ## Waiting for the page
 
@@ -116,5 +116,6 @@ asks, so it is called on a line of an `asks:` block (`x =: wd-js(b code)`, `wd-g
 
 `gay script --test plugins/webdriver/script/drive.ys` calls every function with the driver's
 answers scripted, and a failing request and a driver of the wrong version
-(`the_webdriver_package_drives_a_browser` in `crates/gay-devtools/src/script.rs` runs it). No test
-starts a browser.
+(`the_webdriver_package_drives_a_browser` in `crates/gay-devtools/src/script.rs` runs it). The
+engine's own browser tests (`web/*.e2e.ys`, in `cargo xtask check --full`) drive Chrome with it;
+`web/browser.ys` holds what they share.

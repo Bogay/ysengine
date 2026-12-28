@@ -1,0 +1,20 @@
+!ys-0
+# GET /k: {"match" true} when the X-Key header is the one in KEY. The answer
+# never says what came. The page is on another origin.
+
+routes =::
+- [GET, /k, look]
+
+CORS =::
+  access-control-allow-origin: '*'
+  access-control-allow-headers: x-key
+  cross-origin-resource-policy: cross-origin
+
+middleware =:: [open-to-pages]
+
+defn open-to-pages(next): cors-with(CORS).call(next)
+
+defn look(req):
+  asks:
+    match =: ask(same-secret(req.secrets.KEY str(header(req 'x-key'))))
+    =>: json(hash-map('match' match))

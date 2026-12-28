@@ -340,7 +340,7 @@ In the browser (Chromium, WebGL2, mean ms per update over the same replays):
 | Tidecairn | 9.1 | 6.6 |
 
 `gay bench` was no slower on the VM for any game: ticks 24% faster at the median, load
-times the same within noise. `web/limits.e2e.mjs` (in `cargo xtask check --full`) checks
+times the same within noise. `web/limits.e2e.ys` (in `cargo xtask check --full`) checks
 that recursion far too deep stops with the catchable "stack overflow" before the page's
 ~1 MB native stack runs out, and that the memory limit stops a call.
 

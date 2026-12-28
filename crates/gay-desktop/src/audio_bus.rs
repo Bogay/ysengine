@@ -1216,7 +1216,7 @@ mod tests {
     #[test]
     fn a_compressor_with_a_soft_knee() {
         // The docs' `compressor: -20` (knee 30, ratio 12): the knee runs
-        // from -20 to +10 dB, so a -6 dB tone is in it; web/audio-bus.e2e.mjs
+        // from -20 to +10 dB, so a -6 dB tone is in it; web/audio-bus.e2e.ys
         // checks Chromium's compressor against the same figure.
         let mut a = with_tone("loud", 220.0, 2.0);
         a.buses(&json!({"bus": {"effects": {"compressor": -20}}}));

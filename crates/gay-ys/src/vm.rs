@@ -980,7 +980,7 @@ impl Drop for Window {
 /// Call closure `c` (`me` is its function), arity `ar`, on the VM. The
 /// caller has spent the call's fuel and taken its stack budget. Never
 /// inlined, so `call_closure`'s frame stays small: in the browser the
-/// native stack, about 1 MB, holds each call's frames (web/limits.e2e.mjs).
+/// native stack, about 1 MB, holds each call's frames (web/limits.e2e.ys).
 #[inline(never)]
 pub fn invoke(c: &Closure, me: &Rc<Function>, ar: &Arity, args: &mut [Value]) -> R<Value> {
     let code = if crate::eval::debugging() {

@@ -11,6 +11,7 @@
   - answer: {ok: true, status: 200, body: {value: {ready: true}}}
   - answer: {ok: true, status: 200, body: {value: {sessionId: abc}}}
   - answer: null
+  - answer: null
   - ask: {fetch: {url: 'http://127.0.0.1:9515/session/abc/url', body: {url: 'http://h:7000/tok/?remote=x&mute'}}}
     answer: {ok: true, status: 200, body: {value: null}}
   - ask: {remote: {op: ask, req: {op: pause}}}
@@ -44,6 +45,8 @@
     answer: null
   - answer: {ok: true, status: 200, body: {value: [{level: SEVERE, source: network, message: 'plugins.lock - 404'}, {level: INFO, source: console-api, message: hello}]}}
   - answer: {ok: true, status: 200, body: {value: null}}
+  - ask: {fetch: {url: 'http://127.0.0.1:9515/shutdown'}}
+    answer: {ok: true, status: 200, body: {value: null}}
   - answer: null
   - ask: {remote: {op: close}}
     answer: null
@@ -63,6 +66,7 @@
   - answer: {id: 1, pid: 9}
   - answer: {ok: true, status: 200, body: {value: {ready: true}}}
   - answer: {ok: true, status: 200, body: {value: {sessionId: abc}}}
+  - answer: null
   - answer: null
   - ask: {fetch: {body: {url: 'http://h:7000/tok/?remote=x&mute&offscreen&renderer=webgpu'}}}
     answer: {ok: true, status: 200, body: {value: null}}
@@ -93,6 +97,8 @@
   - answer: {tick: 1, problem: no picture}
   - answer: {ok: true, status: 200, body: {value: [{level: SEVERE, source: javascript, message: 'Uncaught TypeError: x is undefined'}]}}
   - answer: {ok: true, status: 200, body: {value: null}}
+  - ask: {fetch: {url: 'http://127.0.0.1:9515/shutdown'}}
+    answer: {ok: true, status: 200, body: {value: null}}
   - answer: null
   - answer: null
   - answer: null
@@ -117,6 +123,7 @@
   - answer: {ok: true, status: 200, body: {value: {ready: true}}}
   - answer: {ok: true, status: 200, body: {value: {sessionId: abc}}}
   - answer: null
+  - answer: null
   - answer: {ok: true, status: 200, body: {value: null}}
   - answer: {tick: 3, config: {tick-rate: 50, width: 320}}
   - answer: {ok: true, status: 200, body: {value: 900}}
@@ -124,6 +131,8 @@
   - answer: '{"seed": 9}'
   - answer: {ok: false, status: 1, out: '', err: 'main.ys:3: boom'}
   - ask: {fetch: {url: 'http://127.0.0.1:9515/session/abc', http: delete}}
+    answer: {ok: true, status: 200, body: {value: null}}
+  - ask: {fetch: {url: 'http://127.0.0.1:9515/shutdown'}}
     answer: {ok: true, status: 200, body: {value: null}}
   - ask: {proc: {op: kill, id: 1}}
     answer: null

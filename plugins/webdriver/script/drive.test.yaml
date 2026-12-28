@@ -22,6 +22,8 @@
               goog:chromeOptions: {binary: /bin/chrome, args: [--headless=new, --no-sandbox]}
               goog:loggingPrefs: {browser: ALL}
     answer: {ok: true, status: 200, body: {value: {sessionId: abc, capabilities: {}}}}
+  - ask: {at-exit: {fetch: {url: 'http://127.0.0.1:4444/shutdown'}}}
+    answer: null
   - ask: {at-exit: {fetch: {url: 'http://127.0.0.1:4444/session/abc', http: delete}}}
     answer: null
   - ask: {fetch: {url: 'http://127.0.0.1:4444/session/abc/window/rect', http: post, body: {width: 800, height: 600}}}
@@ -70,6 +72,8 @@
     answer: {ok: true, status: 200, body: {value: [{level: SEVERE, message: boom}, {level: INFO, message: hello}]}}
   - ask: {fetch: {url: 'http://127.0.0.1:4444/session/abc', http: delete}}
     answer: {ok: true, status: 200, body: {value: null}}
+  - ask: {fetch: {url: 'http://127.0.0.1:4444/shutdown'}}
+    answer: {ok: true, status: 200, body: {value: null}}
   - ask: {proc: {op: kill, id: 1}}
     answer: null
   out: |
@@ -84,10 +88,13 @@
   - answer: {ok: true, status: 200, body: {value: {ready: true}}}
   - answer: {ok: true, status: 200, body: {value: {sessionId: abc}}}
   - answer: null
+  - answer: null
   - answer: {ok: true, status: 200, body: {value: null}}
   - answer: {ok: true, status: 200, body: {value: null}}
   - answer: {ok: false, status: 500, body: {value: {error: javascript error, message: 'javascript error: document is gone'}}}
   - ask: {fetch: {url: 'http://127.0.0.1:4444/session/abc', http: delete}}
+    answer: {ok: true, status: 200, body: {value: null}}
+  - ask: {fetch: {url: 'http://127.0.0.1:4444/shutdown'}}
     answer: {ok: true, status: 200, body: {value: null}}
   - ask: {proc: {op: kill, id: 1}}
     answer: null
@@ -101,6 +108,8 @@
   - answer: {id: 1, pid: 9}
   - answer: {ok: true, status: 200, body: {value: {ready: true}}}
   - answer: {ok: false, status: 500, body: {value: {error: session not created, message: 'session not created: This version of ChromeDriver only supports Chrome version 147'}}}
+  - ask: {fetch: {url: 'http://127.0.0.1:4444/shutdown'}}
+    answer: {ok: true, status: 200, body: {value: null}}
   - ask: {proc: {op: kill, id: 1}}
     answer: null
   exit: 1
