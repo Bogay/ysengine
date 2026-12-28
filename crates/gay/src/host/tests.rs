@@ -1,6 +1,8 @@
 //! Tests of src/host.rs.
 
 use super::*;
+use super::child::Child_;
+use super::ops::overrides;
 
 /// A movie of the take renders the updates played, from the files in
 /// memory (not the folder's), and a scrub back or a recall cuts or ends it.

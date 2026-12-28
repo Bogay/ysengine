@@ -8,6 +8,7 @@
 //! and the hosting process counts it down by its game's `dt`.
 
 use super::*;
+use super::child::Child_;
 
 /// The longest a `wake-in` waits, as in a window.
 const MAX_WAKE_IN: f64 = 3600.0;
