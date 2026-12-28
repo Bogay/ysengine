@@ -57,6 +57,12 @@ Pages in `docs/` follow one shape and one voice. Match this when you write or ch
   functions, keys and options in it go in tables: `| Function | What it does |` with the call as
   `` `name(a b opt=nil)` ``, `| Key | Default | Meaning |` for maps and commands. One or two
   sentences a row; say what it returns. What needs more goes in a section after the table.
+- A page about a plugin has no table of functions: the plugin's doc comments say what each one does
+  and returns, and the website's API reference is made from them (docs/doc-comments.md). Its
+  `## Functions` links there (`https://gay-engine-website.bogay.workers.dev/doc/<plugin>/`), and the
+  page names a function where a task needs it. Tables of keys and options stay, and so does one for
+  functions the reference doesn't read (a plugin's `server/`). The website's reference comes from the
+  latest release, so a new plugin keeps its table until it is in one.
 - A list of steps is numbered; a list of facts is bulleted, each bullet a full sentence.
 
 **Wording**

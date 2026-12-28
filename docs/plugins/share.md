@@ -273,15 +273,8 @@ the data is for.
 
 ## Functions
 
-| Function | What it does |
-|---|---|
-| `share-start(s env opts={})` | Returns `s` with the plugin's state in `s.share`. |
-| `share-step(s in context={})` | Reads the keys, runs the window and takes the answers. Returns `[s effects events]`. Call it once per update, last. |
-| `share-view(s)` | Returns the draw commands of the window or the progress line. Put them last. |
-| `share-open?(s)` | Is the report window open? |
-| `share-clip(s opts={})` | Makes a clip as F9 does; `"seconds"` sets its length and `"send" false` only keeps it. |
-| `share-report(s)` | Opens the report window, as F8 does. |
-| `share-attach(s name about what private=false)` | Offers one more part with every report: a `user://` path, a text or data. The same name replaces it, and nil as `what` takes it away. |
+The [API reference](https://gay-engine-website.bogay.workers.dev/doc/share/)
+lists every function, from the comments in the plugin's source.
 
 | Option of `share-start` | Default | Meaning |
 |---|---|---|

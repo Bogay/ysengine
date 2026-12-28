@@ -219,67 +219,8 @@ fx(s model-export("glb" m "user://room.glb"))
 
 ## Functions
 
-| Function | What it does |
-| --- | --- |
-| `model-new(name materials={})` | A model with no solids. `materials` maps a name to `{"texture" image "size" units "color" "#rrggbb"}`, each key optional. |
-| `model-add(model solid)` | The model with one more solid. |
-| `model-box(lo hi material)` | A box from corner `lo` to corner `hi`. |
-| `model-prism(base up material smooth=false)` | The flat outline `base` (points, counter-clockwise seen from where `up` points) pushed along `up`. `smooth` marks the sides. |
-| `model-cylinder(centre radius height material sides=24)` | A cylinder standing on `centre` along y, its sides smooth. |
-| `model-check(model)` | The problems as sentences, or `[]`. |
-| `model-data-problem(model)` | What keeps a value from being a model the other functions can read (a sentence), or nil. |
-| `model-open-edges(solid)` | The edges `[a b]` that keep a solid from being closed. |
-| `model-face-normal(solid face)` | A face's unit normal, or nil when it has no area. |
-| `model-face-triangles(solid face)` | A face cut into triangles `[[a b c] ...]` of its solid's point numbers. The cutting is [`csg-triangles`](../csg.md#functions)'s. |
-| `model-pick-face(model ray)` | The nearest face a [ray](../prelude/3d.md) hits from its front (a `double` face from either side): `{"solid" "face" "t" "point"}`, or nil. |
-| `model-pick-edge(model cam x y w h radius)` | The edge drawn nearest that pixel, within `radius` pixels: `{"solid" "edge" [a b]}`, the numbers of its two points with the lower first, or nil. An edge is two points next to each other on a face's outline or a hole's. |
-| `model-pick-point(model cam x y w h radius)` | The point drawn nearest the pixel `x`, `y` of a `w` by `h` view of camera `cam`, within `radius` pixels: `{"solid" "point"}`, or nil. |
-| `model-face-points(face)` | The point numbers a face uses, its outline's and its holes', each once. |
-| `model-move-points(model solid points delta)` | The model with those points of solid number `solid` moved by `delta`. [Holes](#moving-a-hole) near a face that moved settle; with all points of the solid they go along. |
-| `model-remove-face(model solid face)`, `model-flip-face(model solid face)` | The model without face number `face`; with it turned to face the other way. |
-| `model-set-face(model solid face key value)` | The model with one key of a face set; a false `double` or `smooth` is left out. |
-| `model-split-edge(model solid a b p)` | `[model k]`: the model with point `p` put on the edge between points `a` and `b`, in every face that has the edge, and the point's number. |
-| `model-cut-face(model solid face p q)` | The model with a face cut in two along the line from `p` to `q`, two points `[x y z]` on its outline. The first piece keeps the face's number, the second is the solid's last face. nil when a point is off the outline, the line runs along an edge or leaves the face, or the face has holes. |
-| `model-open-loops(solid)` | The loops of open edges, each the outline of a face that would close the solid. |
-| `model-fill(model solid material=nil)` | The model with a face on every such loop, in `material` or the solid's first face's. |
-| `model-pocket(model solid face outline depth)` | The model with an outline (`[a b]` points on the face's plane) pushed into a face: the face gets it as a hole, with walls behind it and a floor `depth` down, the solid's last face. With `depth` `"through"` the hole comes out of the face that lies behind and there is no floor. nil when the outline does not lie inside the face clear of its edges and holes, nothing lies behind, or another part of the solid is in the way (its far side, another pocket). |
-| `model-shell(model solid thickness)` | The model with a solid hollowed: a second skin `thickness` inside the first, facing in. nil unless the solid is convex with three planes to a corner and no holes, and wider than its walls. |
-| `model-join(model solid other)` | The model with two solids joined into one: wherever a face of one lies on a face of the other (inside it, reaching its edges or covering it), both faces go and the larger keeps what the smaller doesn't cover (and the smaller what lies over a hole of the larger, as a lid over a pocket). The joined solid takes `solid`'s place, `other` is gone and later solids move up one. nil when no face of one lies wholly on a face of the other, or the result isn't closed (two boxes that would meet along a bare edge). |
-| `model-boolean(model solid other op)` | Two solids that go through each other put together: `op` is `"union"`, `"subtract"` or `"intersect"`. Returns `{"model" model "solids" [numbers]}` or `{"error" text}` ([Cutting solids with solids](#cutting-solids-with-solids)). |
-| `model-holes(solid)` | The holes of a solid that can be moved, `[{"cutter" solid "plug" [solids]} ...]`, `[]` when there are none. |
-| `model-move-hole(model solid hole by)` | Hole number `hole` of a solid moved by `by`, `[x y z]`. Returns `{"model" model "hole" n}` or `{"error" text}` ([Moving a hole](#moving-a-hole)). |
-| `model-deepen-hole(model solid hole by n=nil)` | The hole made `by` units deeper, or less deep with a negative number, against `n`, the normal of the face it opens in (`model-hole-normal`'s without it). The same answer. |
-| `model-hole-normal(solid hole)` | The normal of the face that a hole (one of `model-holes(solid)`) opens in, the largest when it opens in several (a door opens at its foot too); nil for one that opens nowhere. |
-| `model-copy-hole(model solid hole by)` | A second hole like it, moved by `by`: the same answer, `"hole"` the new one's number. |
-| `model-remove-hole(model solid hole)` | The hole filled again: `{"model" model}` or `{"error" text}`. Later holes move down one. |
-| `model-pick-hole(model ray)` | The nearest hole a ray goes into with nothing in front of it, also where it goes on through the opening: `{"solid" "hole" "t"}`, or nil. |
-| `model-map-solid(solid f)` | The solid with every point through `f`, its holes too: for a move, a turn or a scale of the whole solid. |
-| `model-keep-holes(model before)` | The model with the holes that `before` had, for a game that moved some points of `before`'s solids itself: holes near a face that moved settle. |
-| `model-tidy(model solid)` | The model with a solid's faces that lie in one plane, share an edge and look the same (material, `double`, `smooth`; none with holes) made one face, and the points left as needless stops on straight edges, the triangles without area beside them and the points nothing uses dropped. Faces and points are renumbered. |
-| `model-mend(model)` | The model with every face that is not flat cut into triangles; the first keeps the face's number, the others are the solid's last faces. A flat model comes back as it is. |
-| `model-ground()` | The ground as a plane to draw on, `{"origin" "u" "v" "n"}`: a point `[a b]` of it is `[a 0 b]` in the world. |
-| `model-face-plane(solid face)` | A face's plane, its normal pointing out of the solid, or nil for a face with no area. `u` and `v` run along the world's axes where the face does. |
-| `model-plane-point(plane ab)`, `model-plane-coords(plane p)` | The point `[x y z]` of a plane at `[a b]`; where a point of the world is on the plane. |
-| `model-plane-hit(plane ray)` | Where a ray meets a plane, from either side, as `[a b]`, or nil. |
-| `model-rect(p q)`, `model-circle(centre radius sides=24)` | The outline of a rectangle between two corners; of a circle as a polygon. Each is a list of `[a b]`. |
-| `model-outline-solid(plane outline height material smooth=false)` | A solid from an outline on a plane pushed `height` along its normal (into the plane when negative), closed whichever way the outline runs: face 0 is the outline's, face 1 the far one. nil for an outline with no area or no height. |
-| `model-materials(model)` | The names of the materials the faces use, sorted. |
-| `model-mesh(model material)` | One material's mesh: `positions`, `normals`, `uvs` and `indices`, as `mesh-make` takes them. |
-| `model-mesh-name(model material)` | The name that mesh is drawn by: `room.brick`. |
-| `model-make(model)` | The `mesh-make` effects, one a material, and the paint mesh's. |
-| `model-obj(model material)` | One material's mesh as the text of an OBJ file. |
-| `model-bake(id model dir="assets")` | The effects that write the OBJ files; answers arrive under `id/material`, the paint mesh's under `id/paint`. |
-| `model-draw(model opts={})` | The draw commands, one a material, and the paint's last. |
-| `model-paint?(model)` | Does the model have a paint layer? |
-| `model-paint-name(model)` | The name of the paint mesh and its image: `"room.paint"`. |
-| `model-paint-layout(model)` | Where every face is on the paint image: `{"size" pixels "density" pixels-a-unit "islands" [{"solid" i "face" j "plane" plane "lo" [a b] "span" [w h] "rect" [x y w h]}]}` (`span` in units, `rect` in pixels). |
-| `model-paint-island(layout solid face)` | A face's island in a layout, or nil. |
-| `model-paint-at(layout island point)` | Where a point `[x y z]` of an island's face is on the image, in pixels from its top left: `[x y]`. |
-| `model-paint-mesh(model)` | The paint mesh, as `model-mesh` gives a material's. |
-| `model-collider(model)` | A physics `mesh` shape of every face. |
-| `model-glb(model images="")` | The model as the bytes of a `.glb` file. |
-| `model-export(id model path images="")` | The effect that writes the `.glb` file. |
-| `model-path(name)`, `model-read(id name)`, `model-save(id model)` | `models/<name>.yaml`, and the effects that read it (`fs-data(in id)` is the model) and write it. |
+The [API reference](https://gay-engine-website.bogay.workers.dev/doc/model/)
+lists every function, from the comments in the plugin's source.
 
 ## Cost
 

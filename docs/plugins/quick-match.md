@@ -132,14 +132,8 @@ they stand up and queue again by themselves.
 
 The game's half:
 
-| Function | What it does |
-|---|---|
-| `quick-match-new(url opts={})` | A search, to keep in the state. `url` is the server's address. `opts`: `"mode"`, `"rating"` (0), `"data"` (up to 1,000 characters as JSON, for the app's rule) and `"room"` (more options for [`lobby-join`](../prelude/lobby.md), such as `"delay"` or `"meta"`). |
-| `quick-match-update(qm in)` | The search after one update. |
-| `quick-match-fx(qm)` | The effects the last update or stop asks for, to return with `fx`. |
-| `quick-match-stop(qm)` | The search, stopped: out of the queue, or out of a room that hasn't started. |
-| `quick-match-status(qm)` | `"joining"`, `"waiting"`, `"matched"` (in the room until it fills), `"stopped"` or `"failed"`. |
-| `quick-match-text(qm)` | One line for the screen: how long it has looked, or what is wrong. |
+The [API reference](https://gay-engine-website.bogay.workers.dev/doc/quick-match/)
+lists the functions of the game's half, from the comments in the plugin's source.
 
 The search is a map, so a game can draw its own screen from `"waited"` (seconds), `"others"`
 (waiting for the same mode), `"players"` and `"error"`.

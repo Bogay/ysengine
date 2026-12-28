@@ -44,9 +44,8 @@ defn view(s):
 
 ## Functions
 
-| Function | What it does |
-|---|---|
-| `ao-posts(opts=nil)` | The post passes, a list of commands for the end of the group with the 3D. `opts` has any of the keys below. |
+`ao-posts(opts=nil)` returns the post passes, a list of commands for the end of the group with the 3D
+([API reference](https://gay-engine-website.bogay.workers.dev/doc/ao/)). `opts` takes these keys:
 
 | Key | Default | Meaning |
 |---|---|---|

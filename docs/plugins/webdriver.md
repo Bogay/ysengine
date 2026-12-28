@@ -74,21 +74,8 @@ driver's message, as a failed file ask does. A script that stops for a reason of
 A browser, `b` below, is the map `wd-start` answers: `{"url" "session" "proc"}`. Every function
 asks, so it is called on a line of an `asks:` block (`x =: wd-js(b code)`, `wd-go: b url`).
 
-| Function | What it does |
-|---|---|
-| `wd-start()`, `wd-start(opts)` | Starts the driver and a browser, and answers the browser. |
-| `wd-close(b)` | Closes the browser and stops the driver. |
-| `wd-go(b url)` | Opens a page, and answers once it has loaded. |
-| `wd-js(b code)`, `wd-js(b code args)` | Runs JavaScript in the page and answers what it returns. `code` is a function's body (`"return document.title"`), `args` its `arguments`. |
-| `wd-wait(b code)`, `wd-wait(b code opts)` | Runs `code` every 50 ms until it returns something true, and answers that. `opts`: `"timeout"`, the seconds it may take (10). |
-| `wd-press(b key)`, `wd-press(b key ms)` | Presses a key and lets it go, held for `ms` milliseconds: a name the engine uses (`"left"`, `"space"`, `"enter"`, `"escape"`, `"f1"`, ..; `WD-KEYS` lists them) or a character. |
-| `wd-type(b text)` | Types text, a key a character. |
-| `wd-click(b x y)` | Clicks at `x` `y`, in CSS pixels from the page's top left corner. |
-| `wd-shot(b)`, `wd-shot(b path)` | The page's picture as a PNG: base64, or written to `path`. |
-| `wd-logs(b)` | What the page wrote to its console since the last call: `[{"level" "message" "timestamp"} ..]`. |
-| `wd-errors(b)` | Those of `wd-logs` whose level is `"SEVERE"`: errors, and files that failed to load. |
-| `wd-ask(b method path)`, `wd-ask(b method path body)` | Any other request in the session: the `"value"` of the driver's answer. `wd-ask(b "get" "/title")` is the page's title; the standard lists the paths after `/session/ID`. |
-| `wd-caps(opts)` | The capabilities `wd-start` asks for, as data. |
+The [API reference](https://gay-engine-website.bogay.workers.dev/doc/webdriver/)
+lists every function, from the comments in the plugin's source.
 
 `wd-start`'s `opts`:
 

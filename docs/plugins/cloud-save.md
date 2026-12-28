@@ -118,19 +118,10 @@ holds it in `"secret"` and doesn't call sign-up.
 
 ## Calls
 
-| Call | What it does |
-|---|---|
-| `cloud-save-start(s env opts)` | s with the plugin's state (in `s["cloud-save"]`); pulls on the first step. opts below |
-| `cloud-save-step(s in [dt])` | answers, settle timers and requests: `[s effects events]`. Once per update, after the code that saves |
-| `cloud-save-game(s data [slot])` | save the slot (`"main"`) here now and there once it settles |
-| `cloud-save-sign-up(s)`, `cloud-save-link(s code)` | sign in: a new account, or the account of a code |
-| `cloud-save-link-code(s)` | ask for a code for another device |
-| `cloud-save-sign-out(s [last])`, `cloud-save-delete-account(s)` | forget this key (`last` true: also the account's last), or the whole account |
-| `cloud-save-resolve(s slot keep)` | settle a conflict: `"local"` or `"cloud"` |
-| `cloud-save-status(s)` | `"starting"` (until the first pull answers), `"signed-out"`, `"update-needed"`, `"conflict"`, `"offline"`, `"syncing"` or `"synced"` |
-| `cloud-save-code(s)` | the last code: `{"code" "expires"}`, or nil |
-| `cloud-save-account(s)` | the account's id, once signed in this run |
-| `cloud-save-conflicts(s)` | `{slot {"version" "at" "data"}}`: the server's side of each waiting conflict |
+`cloud-save-start` gives the state its place for the plugin, `cloud-save-step` runs once per update
+after the code that saves, and `cloud-save-game` saves a slot. The
+[API reference](https://gay-engine-website.bogay.workers.dev/doc/cloud-save/)
+lists every function, from the comments in the plugin's source.
 
 Options of `cloud-save-start`:
 

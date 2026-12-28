@@ -235,7 +235,8 @@ defn film-values(f):
   shot =: f.spot.shot
   =>: tl-sample(hash-map("length" get(shot "for") "tracks" get(shot "tracks" [])) f.spot.u)
 
-# One of them, for a film that draws more itself: film-value(s "bars" 0).
+# The value now of the track `path` of the shot shown, for a film that draws more itself:
+# film-value(s "bars" 0). default when the shot has no such track.
 defn film-value(s path default=nil):
   if (s.film.phase == "play"): get(film-values(s.film) path default) default
 

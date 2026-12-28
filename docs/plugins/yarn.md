@@ -46,24 +46,13 @@ in `s["dlg"]`.
 
 ## Running dialogue yourself
 
-The default box is optional. A game that draws its own reads these:
+The default box is optional. A game that draws its own runs the
+dialogue with the plugin's functions.
 
-| Function | What it does |
-| --- | --- |
-| `dlg-load(s src)` | compile `src` into `s`: an `env` (its `dialogue/` files) or a map of file name to text. Variables and visits stay |
-| `yarn-load(src)` | just the program, for a game that keeps it elsewhere |
-| `dlg-start(s node opts?)` | start at a node (or node group) and run to the first line, options or the end |
-| `dlg-step(s opts?)` | go on past the line shown (or a `<<wait>>`) |
-| `dlg-choose(s i opts?)` | pick option `i` (0-based); a disabled one is ignored |
-| `dlg-status(s)` | `"line"`, `"options"`, `"wait"` or `"done"` |
-| `dlg-running?(s)`, `dlg-done?(s)` | |
-| `dlg-line(s)` | `{"speaker" "Mae" "text" "Hi!" "full" "Mae: Hi!" "rich" ... "id" "line:hi" "tags" [...] "node" "Start"}` or nil |
-| `dlg-options(s)` | `[{"index" 0 "text" "Yes" "enabled" true ...} ...]` or nil |
-| `dlg-vars(s)` | every stored variable, `{"$gold" 10.0 ...}` |
-| `dlg-var(s name)`, `dlg-set(s name v)` | one variable, smart variables too |
-| `dlg-visits(s node)` | Yarn's `visited_count` |
-| `dlg-retranslate(s)` | the shown line again in the language now in use, after `set-locale` |
-| `dlg-update(s in opts?)`, `dlg-view(s opts?)` | the default box |
+`dlg-start(s node)` runs to the first line, options or the end, `dlg-status(s)` says which, and
+`dlg-step(s)` and `dlg-choose(s i)` go on from there. `dlg-line(s)` and `dlg-options(s)` are what to
+draw. The [API reference](https://gay-engine-website.bogay.workers.dev/doc/yarn/)
+lists every function, from the comments in the plugin's source.
 
 Name variables **without their `$`** in YS: `dlg-var(s "gold")`. YS reads
 `"$gold"` inside a string as its own variable `gold`; `'$gold'` works too.

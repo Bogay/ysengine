@@ -25,15 +25,10 @@ defn view(s):
   =>: gesture-view(get(s "g") {"color" "#ffd38a"})   # the stroke being drawn
 ```
 
-| Function | What it does |
-|---|---|
-| `gesture-step(g in)` | the tracker `g` (nil to start) after this update's input: while the first finger on the screen, or else the mouse's button, is down, its position joins the stroke (once it has moved 2 px); the update it comes up, the stroke is in `"done"`, for that update only. Returns `{"drawing" bool "points" [[x y] ...] "done" [[x y] ...]}`. |
-| `gesture-feed(g p down)` | the same for any pointer: `p` is `[x y]` and `down` whether it draws now. Use it for a cursor a stick moves, with a button held to draw. |
-| `gesture-match(points [templates] [opts])` | the template the stroke is most like, `{"name" n "score" s}`, or nil when the stroke is under `"min-size"` (24 px) across, or nothing scores `"min-score"` (0.8). `"turn"` (0.7854 radians, an eighth of a turn) is how far the stroke may be turned to fit, so a slanted square is still a square but a `v` is not a `caret`. |
-| `gesture-scores(points [templates] [opts])` | every template's score, best first: `[{"name" "score"} ...]`, to tune `min-score` or to see what a stroke came close to. |
-| `gesture-templates()` | the built-in templates: `circle`, `triangle`, `square`, `star` (five points, drawn without lifting), `zigzag` (a Z), `v`, `caret` (`^`) and `line` (across). Closed shapes match from any corner and either way round, and open ones from either end. |
-| `gesture-add(templates name points)` | the templates with one more shape for `name`, from a stroke as drawn. Add a few strokes under one name to make it easier to hit. Start from `gesture-templates()` to keep the built-ins, or from `{}` for only your own. |
-| `gesture-view(g opts)` | the stroke being drawn, as a `polyline` command in a list (empty when there is none). `"color"` (`#ffffff`) and `"width"` (3). |
+`gesture-feed` does the same as `gesture-step` for any pointer, such as a cursor a stick moves, and
+`gesture-add` adds a shape of your own to the built-in `gesture-templates()`. The
+[API reference](https://gay-engine-website.bogay.workers.dev/doc/gesture/)
+lists every function, from the comments in the plugin's source.
 
 ## How it matches
 

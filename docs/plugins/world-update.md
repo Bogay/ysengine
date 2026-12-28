@@ -146,23 +146,8 @@ answered in the Orchard, 2.0.0 takes over where the player stands.
 
 ## Functions
 
-| Function | What it does |
-| --- | --- |
-| `wu-new(opts={} kept={})` | The plugin's state: options over the defaults below, and the worlds `wu-kept` gave. Keep it under `s.wu`. |
-| `wu-track(s id w)` | Starts keeping world `id` (or changes what is known of it); returns `s`. |
-| `wu-open(s id)` | The state and the effects that open world `id`, playing (`fx`). |
-| `wu-update(s in)` | Every update: polls, downloads, swaps; returns the state and its effects (`fx`). |
-| `wu-world(s id)` | World `id`'s record (`"version"`, `"hash"`, `"allow"`, `"pinned"`, ...), or nil when it isn't tracked. |
-| `wu-shown(s id)` | The hosted id that shows world `id` now. |
-| `wu-events(s)` | What happened this update, a list of `{"world" "event" ...}`. |
-| `wu-asks(s)` | What waits for the player. |
-| `wu-answer(s id choice)` | The player's answer: `"now"`, `"later"` or `"pin"`. Returns the state (with the download's effect for `"now"`). |
-| `wu-pin(s id)`, `wu-unpin(s id)` | Keeps world `id` at the version that plays, or lets it update again. |
-| `wu-roll-back(s id)` | Goes back to the version before the last update, once, pinned (`fx`). |
-| `wu-may-set?(s id k)` | May world `id` write shared-state key `k`. |
-| `wu-kept(s)` | What to save: the worlds' records without what is in flight. |
-| `wu-handover(s in migrate)` | In a world: answers a handover with `migrate`'s state, or nil when none came. |
-| `wu-older?(a b)` | Is version `a` older than `b`, as the engine compares them. |
+The [API reference](https://gay-engine-website.bogay.workers.dev/doc/world-update/)
+lists every function, from the comments in the plugin's source.
 
 ## Keys
 

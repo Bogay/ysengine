@@ -82,22 +82,12 @@ game as events named `avg.<kind>` with `{"args" "with"}` (run them with `events-
 
 ## Running the story yourself
 
-| Function | |
-| --- | --- |
-| `avg-load(s src name opts?)` | load story `name` from env (or a map of names to text); opts `"debug"` false skips contract, term and rule checks (on by default: a broken one stops the game with avgc's message) |
-| `avg-begin(s)` | run to the first stop |
-| `avg-restart(s)` | the story from the top with fresh variables (a new game) |
-| `avg-status(s)` | `"line"`, `"choice"`, `"dispatch"`, `"anim"`, `"mode"`, `"input"`, `"end"` (or `"start"`) |
-| `avg-suspend(s)` | what the story waits on (below) |
-| `avg-line(s)` | the line shown, or the last one while a menu waits under it |
-| `avg-advance(s)` | past a line or a waiting animation |
-| `avg-choose(s i)` | option i of a choice |
-| `avg-go(s event)` | fire a dispatch's event, or nil to idle |
-| `avg-provide(s v)` | the value for an `#await-input` |
-| `avg-mode(s)`, `avg-finish(s values)` | the game's own modes (below) |
-| `avg-done?(s)`, `avg-ending(s)` | the end and its name |
-| `avg-vars(s)`, `avg-var(s name)` | the story's variables |
-| `avg-meta(s)`, `avg-stage(s)`, `avg-warnings(s)` | the story's metadata, the stage, the last step's warnings |
+The [API reference](https://gay-engine-website.bogay.workers.dev/doc/avg/)
+lists the plugin's functions, from the comments in its source.
+`avg-begin` runs the story to its first stop, and `avg-status(s)` says what kind of stop it is:
+`"line"`, `"choice"`, `"dispatch"`, `"anim"`, `"mode"`, `"input"` or `"end"`. `avg-advance`,
+`avg-choose`, `avg-go`, `avg-provide` and `avg-finish` each answer one of them and run on to the
+next.
 
 `avg-suspend(s)` is one of:
 
@@ -139,11 +129,8 @@ dropped, and a value that no longer fits takes its default, each with a warning 
 
 ## The native functions
 
-| Function | |
-| --- | --- |
-| `avg-story(ir)` | the story's metadata: `{"script-id" "content-hash" "ir-version" "vars" {name {"type" "init" "external" "values"}} "characters" "animations" "scenes" "endings" "events"}`, or an error saying why the IR can't be played |
-| `avg-start(ir)` | the state before the first line: `{"script_id" "content_hash" "at" nil "scene" nil "vars" {...} "stack" []}` |
-| `avg-step(ir state answer? opts?)` | resume `state`, answer (nil: run to where the state is; `"advance"`; `{"choose" i}`; `{"provide" v}`; `{"go" event}`; `"idle"`) and run to the next stop: `{"state" "suspend" "stage" [commands since the last stop] "warnings" [...]}`, plus `"chose"` (the option's text). opts `{"debug" false}` skips the checks. |
+The plugin plays a story through three native functions, `avg-story`, `avg-start` and `avg-step`
+([API reference](https://gay-engine-website.bogay.workers.dev/doc/avg/)).
 
 Each call reads the IR text again: about 0.2 ms for the tutorial (45 KB) and 1.4 ms
 for avgc's 230 KB stress story, only on a player action, never every tick.

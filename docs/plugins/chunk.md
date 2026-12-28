@@ -82,14 +82,8 @@ blocks) wants its neighbours made first: make within `radius` + 1 and draw withi
 
 ## Functions
 
-| Function | What it does |
-|---|---|
-| `chunk-key(x z size)` | The chunk under world `x`, `z` in a grid of chunks `size` wide: `[cx cz]`, so chunk `[0 0]` covers 0 ≤ x < `size` and 0 ≤ z < `size`. |
-| `chunk-centre(key size)` | The world `[x z]` at the middle of a chunk. |
-| `chunk-dist(a b)` | Steps between two chunks, a diagonal counting as one: the larger of the differences along x and z. |
-| `chunk-around(key r opts={})` | The chunks within `r` steps of `key`, nearest first by straight-line distance, ties in a fixed order: a square `r` out on each side, or a circle of radius `r` with `{"round" true}`. `r` need not be whole (4.5 makes a rounder circle). |
-| `chunk-plan(have here opts={})` | What to do this update: `{"make" [...] "drop" [...]}`, as in [Making and dropping](#making-and-dropping). `have` is a map keyed by chunk or a set of keys. |
-| `chunk-step(chunks here opts={} make)` | `chunk-plan` done to a map: `make(key)` gives each new chunk's value and far chunks leave it. Returns `{"chunks" map "made" keys "dropped" keys}`. |
+The [API reference](https://gay-engine-website.bogay.workers.dev/doc/chunk/)
+lists every function, from the comments in the plugin's source.
 
 `chunk-plan` and `chunk-step` take these keys:
 

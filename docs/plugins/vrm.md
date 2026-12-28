@@ -37,12 +37,8 @@ defn view(s):
        []))
 ```
 
-| Function | What it does |
-| --- | --- |
-| `vrm-pick(mesh tag?)` | The pick that answers the file's glTF JSON (`input.picks[tag].gltf`, docs/3d.md), from `init` or any update. |
-| `vrm-loaded(av answer)` | The avatar once an answer has the file, else `av`. |
-| `vrm-asks(av answer mesh)` | The effects that ask again: `[vrm-pick(mesh)]` while there is no avatar and the answer was an error, else `[]`. |
-| `vrm-avatar(gltf)` | The file read into a map: see below. Keep it in the state; reading the JSON is slow, so do it once. |
+The [API reference](https://gay-engine-website.bogay.workers.dev/doc/vrm/)
+lists every function, from the comments in the plugin's source.
 
 In the browser a big model may still be loading when the pick is answered: the answer is then
 `{"error" "... still loading"}`, and `vrm-asks` asks again until the file comes.

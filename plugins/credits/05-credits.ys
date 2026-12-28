@@ -74,7 +74,8 @@ defn credits-label(e):
   l =: get(e "license")
   str: get(e "name") if(v str(" " v) "") if(l str("  ·  " l) "")
 
-# An entry's full text, as the view shows it: each licence file under its name.
+# An entry's full text, as the view shows it: its label, its repository and every
+# licence text, each under its name when there are several.
 defn credits-text(e):
   ts =: get(e "texts")
   body =:
