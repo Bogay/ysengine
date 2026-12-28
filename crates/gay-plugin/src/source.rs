@@ -153,12 +153,7 @@ pub mod echo {
         fn functions(&self) -> &'static [NativeFunction] {
             &[]
         }
-        fn version(&self) -> Option<&'static str> {
-            Some(env!("CARGO_PKG_VERSION"))
-        }
-        fn license(&self) -> Option<&'static str> {
-            Some(env!("CARGO_PKG_LICENSE"))
-        }
+        crate::crate_info!();
         fn source(&self) -> Option<Box<dyn SourceBackend>> {
             Some(Box::new(Backend::default()))
         }

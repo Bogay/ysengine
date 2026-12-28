@@ -67,12 +67,7 @@ impl NativePlugin for Blender {
     fn functions(&self) -> &'static [NativeFunction] {
         &[]
     }
-    fn version(&self) -> Option<&'static str> {
-        Some(env!("CARGO_PKG_VERSION"))
-    }
-    fn license(&self) -> Option<&'static str> {
-        Some(env!("CARGO_PKG_LICENSE"))
-    }
+    gay_plugin::crate_info!();
     fn source(&self) -> Option<Box<dyn SourceBackend>> {
         // No folder: every path is refused.
         Some(Box::new(Backend { root: None }))

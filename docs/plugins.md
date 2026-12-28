@@ -1121,12 +1121,12 @@ own](#a-plugin-of-your-own)). Make `crates/gay-<name>/` and:
 3. Test it in its crate, and against a YS reference if it has one
    (`crates/gay-ys-host/tests/spatial.rs`; `crates/gay-ys-host/tests/nav.rs` loads the
    prelude and a built-in plugin to test against those).
-4. Say what it is: `version` and `license` (an SPDX id) give back its crate's
-   (`Some(env!("CARGO_PKG_VERSION"))`, `Some(env!("CARGO_PKG_LICENSE"))`), and
-   `notice` any text it must ship with that the build's third-party notices
-   don't have, such as the licence of code it vendors
-   (`Some(include_str!("../LICENSE"))`). All three default to None. Games read
-   them with `plugin-info(name)`, and credits screens list them.
+4. Say what it is: `gay_plugin::crate_info!()` in the `impl` writes `version`
+   and `license` (an SPDX id) to give back its crate's; a plugin can also write
+   the two methods itself. `notice` gives any text it must ship with that the
+   build's third-party notices don't have, such as the licence of code it
+   vendors (`Some(include_str!("../LICENSE"))`). All three default to None.
+   Games read them with `plugin-info(name)`, and credits screens list them.
 5. Optionally, give it lint rules for mistakes in calls to its functions:
    `rules` returns `NativeRule`s, each an id (named `<plugin>/<id>` in the lint),
    a group, a pattern in YS saying which forms to look at (empty: every form),

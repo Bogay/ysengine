@@ -153,13 +153,7 @@ impl NativePlugin for Table {
         "Tables: CSV parsing, filters, sorting, statistics, grouping and histograms in Rust (table-csv, table-query, table-stats, ...)."
     }
 
-    fn version(&self) -> Option<&'static str> {
-        Some(env!("CARGO_PKG_VERSION"))
-    }
-
-    fn license(&self) -> Option<&'static str> {
-        Some(env!("CARGO_PKG_LICENSE"))
-    }
+    gay_plugin::crate_info!();
 
     fn functions(&self) -> &'static [NativeFunction] {
         FUNCTIONS

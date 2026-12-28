@@ -66,13 +66,15 @@ pub trait NativePlugin: Sync {
     fn functions(&self) -> &'static [NativeFunction];
 
     /// Its own version, as text: its crate's is
-    /// `Some(env!("CARGO_PKG_VERSION"))`. None: not given.
+    /// `Some(env!("CARGO_PKG_VERSION"))`, which [`crate_info!`] writes along
+    /// with the licence. None: not given.
     fn version(&self) -> Option<&'static str> {
         None
     }
 
     /// Its licence as an SPDX expression (`MIT`, `MIT OR Apache-2.0`): its
-    /// crate's is `Some(env!("CARGO_PKG_LICENSE"))`. None: not given.
+    /// crate's is `Some(env!("CARGO_PKG_LICENSE"))`, which [`crate_info!`]
+    /// writes along with the version. None: not given.
     fn license(&self) -> Option<&'static str> {
         None
     }
@@ -129,6 +131,22 @@ pub trait NativePlugin: Sync {
             define(rt, f);
         }
     }
+}
+
+/// Write [`NativePlugin::version`] and [`NativePlugin::license`] as those of
+/// the crate that uses this, inside its `impl NativePlugin`. `env!` here is
+/// read where the macro is used, so each plugin gives its own crate's.
+#[macro_export]
+macro_rules! crate_info {
+    () => {
+        fn version(&self) -> Option<&'static str> {
+            Some(env!("CARGO_PKG_VERSION"))
+        }
+
+        fn license(&self) -> Option<&'static str> {
+            Some(env!("CARGO_PKG_LICENSE"))
+        }
+    };
 }
 
 /// Define one native function in `rt`'s core names.

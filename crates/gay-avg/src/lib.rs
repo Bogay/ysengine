@@ -71,13 +71,7 @@ impl NativePlugin for Avg {
         "AVG stories built and verified by avgc: story/*.ir.json played by avgc's VM (avg-story, avg-start, avg-step)."
     }
 
-    fn version(&self) -> Option<&'static str> {
-        Some(env!("CARGO_PKG_VERSION"))
-    }
-
-    fn license(&self) -> Option<&'static str> {
-        Some(env!("CARGO_PKG_LICENSE"))
-    }
+    gay_plugin::crate_info!();
 
     /// avgc's VM is vendored from its own repository (crates/avg-vm/UPSTREAM).
     fn notice(&self) -> Option<&'static str> {

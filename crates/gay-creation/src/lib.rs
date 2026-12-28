@@ -52,13 +52,7 @@ impl NativePlugin for CreationPlugin {
         "Players' creations: a blueprint or a level as a .gay file to share, and one opened again (creation-pack, creation-open, creation-from)."
     }
 
-    fn version(&self) -> Option<&'static str> {
-        Some(env!("CARGO_PKG_VERSION"))
-    }
-
-    fn license(&self) -> Option<&'static str> {
-        Some(env!("CARGO_PKG_LICENSE"))
-    }
+    gay_plugin::crate_info!();
 
     fn functions(&self) -> &'static [NativeFunction] {
         FUNCTIONS

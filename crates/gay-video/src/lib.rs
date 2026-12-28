@@ -34,13 +34,7 @@ impl NativePlugin for Video {
         &[]
     }
 
-    fn version(&self) -> Option<&'static str> {
-        Some(env!("CARGO_PKG_VERSION"))
-    }
-
-    fn license(&self) -> Option<&'static str> {
-        Some(env!("CARGO_PKG_LICENSE"))
-    }
+    gay_plugin::crate_info!();
 
     fn notice(&self) -> Option<&'static str> {
         Some(include_str!("../NOTICE"))
