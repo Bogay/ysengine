@@ -22,12 +22,11 @@ defn- cloud-save-fields(row)::
 - {title: {en: Data, zh: 內容}, kind: words, value:: row.data}
 
 defn- cloud-save-remove(id):
-  less =: vector('UPDATE cloud_saves_total SET bytes = bytes - (SELECT size FROM cloud_saves WHERE id = ?) WHERE EXISTS (SELECT 1 FROM cloud_saves WHERE id = ?)' id id)
-  ask sql-batch(vector(less vector('DELETE FROM cloud_saves WHERE id = ?' id))):
+  ask sql('DELETE FROM cloud_saves WHERE id = ?' id):
     fn(r):
       cond:
         not(get(r 'ok')): hash-map('error' get(r 'error'))
-        get-in(r ['results' 1 'changes']) == 0: hash-map('error' 'no such save')
+        get(r 'changes') == 0: hash-map('error' 'no such save')
         else: nil
 
 defn- cloud-save-numbers(req):

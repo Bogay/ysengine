@@ -371,8 +371,11 @@ defn cloud-save-impl-newer?(c row):
   form =: get(row "save-version")
   =>: number?(form) && (form > c.save-version)
 
-# It stays as it is there, and this machine's slot isn't sent.
+# It stays as it is there, and this machine's slot isn't sent. What this slot
+# was synced with is forgotten: an updated game that finds it changed asks
+# which one to keep, and doesn't send it over the newer save.
 defn cloud-save-impl-newer(c slot row):
+  c =: if(get(c.meta slot) assoc-in(c ["meta" slot "version"] 0) c)
   c =: assoc-in(c ["newer" slot] get(row "save-version"))
   c =: update-in(c ["wait"] dissoc slot)
   =>: cloud-save-impl-ev(c hash-map("name" "update-needed" "slot" slot "save-version" get(row "save-version") "at" get(row "at")))
@@ -453,10 +456,12 @@ defn cloud-save-impl-coded(c a):
       cloud-save-impl-sign-out-here(c false)
     else: cloud-save-impl-refused(c a)
 
-# Signed out or deleted: the key goes either way (a 401 means the server
-# already forgot it); the slots here stay, and no longer count as synced.
+# Signed out or deleted: the slots here stay, and no longer count as synced.
+# The key goes only when the server says ok. With a 401 it has no account
+# there, but it may still be the one that works shared by a link are under.
 defn cloud-save-impl-left(c a kind):
-  gone =: (get(a "ok") == true) || (cloud-save-impl-status(a) == 401)
+  ok =: get(a "ok") == true
+  gone =: ok || (cloud-save-impl-status(a) == 401)
   code =: get(when(map?(get(a "body")) get(a "body")) "code")
   cond:
     code == "last-device": cloud-save-impl-ev(c hash-map("name" "last-device"))
@@ -464,6 +469,6 @@ defn cloud-save-impl-left(c a kind):
     (kind == "delete") && (code == "more"): update-in(c ["queue"] conj ["delete"])
     gone:
       c =: assoc(c "meta" {} "wait" {} "tries" {})
-      c =: cloud-save-impl-sign-out-here(c true)
+      c =: cloud-save-impl-sign-out-here(c ok)
       =>: if((kind == "delete") cloud-save-impl-ev(c hash-map("name" "deleted")) c)
     else: cloud-save-impl-refused(c a)

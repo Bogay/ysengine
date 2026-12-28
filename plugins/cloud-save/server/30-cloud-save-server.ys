@@ -100,20 +100,17 @@ defn cloud-save-give(req):
 # the next version of the row, when its version is ?8 (or ?8 is null) and its
 # data isn't in a newer form. Neither when all saves would take too much.
 CLOUD-SAVE-PUT =: |
-  INSERT INTO cloud_saves (account, game, slot, version, save_version, at, size, was, data)
-  SELECT ?1, ?2, ?3, 1, ?4, ?5, ?6, 0, ?7
+  INSERT INTO cloud_saves (account, game, slot, version, save_version, at, size, data)
+  SELECT ?1, ?2, ?3, 1, ?4, ?5, ?6, ?7
   WHERE EXISTS (SELECT 1 FROM cloud_saves WHERE account = ?1 AND game = ?2 AND slot = ?3)
     OR ((SELECT count(*) FROM cloud_saves WHERE account = ?1 AND game = ?2) < ?10
       AND (SELECT bytes FROM cloud_saves_total) + ?6 <= ?11)
   ON CONFLICT (account, game, slot) DO UPDATE SET
     version = cloud_saves.version + 1, save_version = excluded.save_version, at = excluded.at,
-    was = cloud_saves.size, size = excluded.size, data = excluded.data
+    size = excluded.size, data = excluded.data
   WHERE (?8 IS NULL OR cloud_saves.version = ?8) AND cloud_saves.save_version <= ?9
     AND (excluded.size <= cloud_saves.size
       OR (SELECT bytes FROM cloud_saves_total) + excluded.size - cloud_saves.size <= ?11)
-
-# When that changed a row, what it changed of the total.
-CLOUD-SAVE-COUNT =: 'UPDATE cloud_saves_total SET bytes = bytes + (SELECT size - was FROM cloud_saves WHERE account = ? AND game = ? AND slot = ?) WHERE changes() > 0'
 
 # POST /games/:game/saves/:slot {'data' d 'base' v 'save-version' n}: data null
 # deletes the slot; no base overwrites whatever is there.
@@ -131,11 +128,16 @@ defn cloud-save-put(req):
     not(int?(form) && (form >= 1)): cloud-save-fail(400 'body' 'save-version is a whole number from 1')
     else:
       text =: when(some?(get(body 'data')) json/dump(get(body 'data')))
-      size =: count(str(text))
+      size =: cloud-save-bytes(str(text))
       =>:
         if size > (kb * 1024):
           cloud-save-fail(413 'too-big' str('a save is at most ' kb ' KB here'))
           rate-check(req 'cloud-save-writes' first(o.writes) second(o.writes) get(req.account 'id') \(cloud-save-write(req text size base form)) cloud-save-over)
+
+# How many bytes a text is in UTF-8: base64 has four letters for three.
+defn- cloud-save-bytes(text):
+  letters =: count(clojure::string/replace(base64-encode(text) /=/ ''))
+  =>: quot((letters * 3) 4)
 
 defn- cloud-save-over(_ retry):
   add-headers: cloud-save-fail(429 'limit' 'too many writes; wait a little') {'retry-after' str(retry)}
@@ -145,12 +147,13 @@ defn- cloud-save-write(req text size base form):
   # A deleted slot has no data whose form an older game couldn't read.
   put =: into([CLOUD-SAVE-PUT] concat(key vector(if(text form 1) req.now size text base form get(get(req 'cloud-save-game') 'slots') (get(get(req 'cloud-save') 'total-mb') * 1048576))))
   look =: 'SELECT version, save_version, at, data FROM cloud_saves WHERE account = ? AND game = ? AND slot = ?'
-  ask sql-batch(vector(put into([CLOUD-SAVE-COUNT] key) into([look] key))):
+  ask sql-batch(vector(put into([look] key))):
     fn(r):
-      row =: first(get-in(r ['results' 2 'rows']))
+      row =: first(get-in(r ['results' 1 'rows']))
       cond:
         not(r.ok): cloud-save-broken()
-        get-in(r ['results' 0 'changes']) == 1: cloud-save-answer(200 cloud-save-row(row false))
+        # On Workers the trigger's row is counted too.
+        get-in(r ['results' 0 'changes']) > 0: cloud-save-answer(200 cloud-save-row(row false))
         nil?(row): cloud-save-fail(507 'full' 'no room for another save')
         row.save_version > form: cloud-save-refused(row 'update-needed' 'the save there is from a newer version of the game')
         some?(base) && (row.version != base): cloud-save-refused(row 'changed' 'another device saved first')
@@ -161,15 +164,12 @@ defn- cloud-save-refused(row code error):
 
 # Delete the saves that nobody wrote since a time (ms), for a server that keeps
 # them only so long. It asks, and gives nil or {'error' text}.
-defn cloud-save-clean(before):
-  less =: vector('UPDATE cloud_saves_total SET bytes = bytes - (SELECT coalesce(sum(size), 0) FROM cloud_saves WHERE at < ?)' before)
-  ask sql-batch(vector(less vector('DELETE FROM cloud_saves WHERE at < ?' before))):
-    \(when-not(get(_ 'ok') hash-map('error' 'the saves could not be deleted')))
+defn cloud-save-clean(before): cloud-save-drop('DELETE FROM cloud_saves WHERE at < ?' before)
 
-# Delete an account's saves, before the account itself: the rows would go with
-# it, and this also takes them off the total. It asks, and gives nil or
-# {'error' text}.
-defn cloud-save-forget(account):
-  less =: vector('UPDATE cloud_saves_total SET bytes = bytes - (SELECT coalesce(sum(size), 0) FROM cloud_saves WHERE account = ?)' account)
-  ask sql-batch(vector(less vector('DELETE FROM cloud_saves WHERE account = ?' account))):
+# Delete an account's saves. They go with the account's row too; an app that
+# keeps the account asks for this. It asks, and gives nil or {'error' text}.
+defn cloud-save-forget(account): cloud-save-drop('DELETE FROM cloud_saves WHERE account = ?' account)
+
+defn- cloud-save-drop(q value):
+  ask sql(q value):
     \(when-not(get(_ 'ok') hash-map('error' 'the saves could not be deleted')))

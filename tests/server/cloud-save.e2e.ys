@@ -86,6 +86,8 @@ defn limits(base):
   asks:
     r =: save(base ANN hash-map('data' apply(str repeat(5000 'x'))))
     check 'a save over the size': said(r) [413 'too-big']
+    r =: save(base ANN hash-map('data' apply(str repeat(1500 '花'))))
+    check 'counted in bytes, not letters': said(r) [413 'too-big']
     r =: send(base ANN '/games/keepsake/saves/two' {'data' 1})
     check 'a slot too many': said(r) [507 'full']
     r =: send(base ANN '/games/rulewright/saves/main' {'data' 1})
@@ -110,6 +112,14 @@ defn operator(base):
     n =: total(base)
     left =: look(base PHONE LIST)
     check 'an account goes with its saves': vector(r.status n left.status) [200 0 401]
+    # A shelf's author is an account too, and its page knows no saves.
+    add =: request(base 'post' '/admin/authors/do/add' {'token' ADMIN 'body' {'name' 'cy'}})
+    r =: request(base 'post' MAIN {'token' add.body.show 'body' {'data' 1}})
+    before =: total(base)
+    list =: request(base 'get' '/admin/authors' {'token' ADMIN})
+    gone =: request(base 'post' '/admin/authors/do/delete' {'token' ADMIN 'body' {'id' str(get(first(list.body.rows) 'id'))}})
+    n =: total(base)
+    check 'also when something else deletes the account': vector(r.status before gone.status n) [200 1 200 0]
 
 defn main():
   asks:
