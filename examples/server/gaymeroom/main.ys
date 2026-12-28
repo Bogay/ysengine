@@ -1,0 +1,37 @@
+!ys-0
+
+# GAYmeroom ("game room"): one server for several games, put together from
+# plugins. So far it has one part, players' works shared by a link
+# (docs/plugins/creation-links.md). config/games.yaml says which games it
+# serves; README.md has the setup and what the operator does.
+#
+#   gay-server dev examples/server/gaymeroom          # http://127.0.0.1:7882
+#   gay run rulewright --server creation-links=http://127.0.0.1:7882
+
+GAMES =: yaml/load(content-file('config/games.yaml'))
+
+# ---- wiring: each part has its routes and its middleware here
+
+routes =: conj(CREATION-LINK-ROUTES ['GET' '/' 'home'])
+
+# A browser game asks from another origin.
+middleware =:: [cors, links]
+
+defn home(req): text("GAYmeroom keeps the works that players shared by a link. There is no list of them.\n")
+
+# ---- works shared by a link
+
+# The games that say `creations`, by package id, as the plugin takes them.
+defn with-creations(games):
+  into {}:
+    for [g vals(games) :when get(g 'creations')]:
+      vector: get-in(g ['creations' 'id']) hash-map('name' g.name 'play' g.play 'kinds' get-in(g ['creations' 'kinds']))
+
+LINK-GAMES =: with-creations(GAMES)
+
+defn link-options(req)::
+  games:: LINK-GAMES
+  off:: (req.env.UPLOADS == 'off')
+  admin:: req.secrets.ADMIN_KEY
+
+defn links(next): creation-links-with(next link-options)

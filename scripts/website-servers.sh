@@ -7,7 +7,8 @@
 #   scripts/website-servers.sh [--dry-run] [--resources FILE] [--var NAME:KEY=VALUE]...
 #                              [--secret NAME:KEY=ENV]... SERVERS_JSON NAME=APP_DIR...
 #
-# Each app becomes the Worker gay-NAME (`gay-server build --target workers`).
+# Each app becomes the Worker gay-NAME (`gay-server build --target workers`),
+# or the `worker` that --resources names.
 # Its D1 database (and R2 bucket, when the app keeps blobs) is named after the
 # Worker and made by `wrangler deploy` the first time (wrangler 4.45 or later
 # makes a binding's missing resource), so there are no ids to keep, unless
@@ -23,7 +24,9 @@
 # no D1 permission (the Worker reaches its database through the binding). They
 # reach `gay-server build` as GAY_WORKERS_D1 and GAY_WORKERS_R2, over the app's
 # own app.yaml `workers`; an app neither names keeps making its resources by
-# name.
+# name. Two more keys: `worker`, the Worker's name in place of gay-NAME, and
+# `servers`, a list of the names that games know the server by, which
+# servers.json gets in place of NAME (one server can do several jobs).
 #
 # --var sets one more variable in app NAME's [vars] (repeatable), such as a
 # leaderboard's BOARDS; it goes to `gay-server build --var`, which refuses a
@@ -73,7 +76,6 @@ for pair in "$@"; do
   name=${pair%%=*}
   app=${pair#*=}
   dir=$out/$name
-  worker=gay-$name
   rm -rf "$dir"
   # The resources --resources names for it (empty: app.yaml's `workers`, or
   # made by name on the first deploy).
@@ -84,13 +86,16 @@ known = {}
 if os.path.exists(path):
     with open(path, 'rb') as f:
         known = tomllib.load(f).get(name, {})
-print(known.get('d1', ''), known.get('r2', ''), sep='\t')
+print(known.get('d1') or '-', known.get('r2') or '-', known.get('worker') or f'gay-{name}', ' '.join(known.get('servers') or [name]), sep='\t')
 EOF
   ); then
     warn "$name: can't read $resources, so the site has no $name"
     continue
   fi
-  IFS=$'\t' read -r d1 r2 <<< "$known"
+  IFS=$'\t' read -r d1 r2 worker called <<< "$known"
+  # A tab is whitespace to read, so an empty field needs a mark.
+  [ "$d1" != - ] || d1=
+  [ "$r2" != - ] || r2=
   # Its [vars]: KEEP_DAYS=1 when app.yaml `env` lists it (a public demo,
   # cleaned nightly), and its --var settings.
   build_vars=()
@@ -108,8 +113,8 @@ EOF
   for v in ${vars[@]+"${vars[@]}"}; do
     if [ "${v%%:*}" = "$name" ]; then build_vars+=(--var "${v#*:}"); fi
   done
-  # The Worker's name gay-NAME, its database named after it and its bucket
-  # gay-NAME-blobs, or the ids and bucket given (gay-server build checks them).
+  # The Worker's name, its database named after it and its bucket
+  # <name>-blobs, or the ids and bucket given (gay-server build checks them).
   # The build writes the whole wrangler.toml, Workers Logs included.
   # The wasm module is the same for every app: build it once.
   if ! GAY_WORKERS_NAME=$worker GAY_WORKERS_D1=$d1 GAY_WORKERS_R2=$r2 \
@@ -184,11 +189,11 @@ EOF
     rm -f "$sfile"
   fi
 
-  python3 - "$json" "$name" "$url" <<'EOF'
+  python3 - "$json" "$url" $called <<'EOF'
 import json, os, sys
-path, name, url = sys.argv[1:]
+path, url, *names = sys.argv[1:]
 servers = json.load(open(path)) if os.path.exists(path) else {}
-servers[name] = url
+servers.update({n: url for n in names})
 open(path, 'w').write(json.dumps(servers, indent=2, sort_keys=True) + '\n')
 EOF
   # A first look: a new workers.dev address can take a few seconds to answer.

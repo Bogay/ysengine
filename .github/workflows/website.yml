@@ -14,8 +14,8 @@
 # galleries find it for games with `online: relay`, deploys the example server apps
 # (cloud-saves and the examples' gloamwell-hall, quillmoot-server, fernreach-post and eaveline-post,
 # each its own Worker, by scripts/website-servers.sh) and adds their addresses to
-# /servers.json, where the galleries pass them to games as ?server.NAME=URL (creation-links, players' works by a
-# link, only once website/workers.toml names its database and bucket), and runs `wrangler deploy`
+# /servers.json, where the galleries pass them to games as ?server.NAME=URL (gaymeroom, players' works by a link
+# for the games' creation-links, only once website/workers.toml names its database and bucket), and runs `wrangler deploy`
 # with website/wrangler.toml, which puts that folder on Cloudflare as static
 # assets, with no Worker script.
 #
@@ -474,7 +474,7 @@ jobs:
           rustup target add wasm32-unknown-unknown
           apps="cloud-saves=examples/server/cloud-saves live-board=examples/server/live-board htmx-todo=examples/server/htmx-todo leaderboard=examples/server/server-leaderboard github-sign-in=examples/server/github-sign-in"
           # Once website/workers.toml names its database and bucket (its README.md).
-          if grep -q '^\[creation-links\]' website/workers.toml; then apps="$apps creation-links=examples/server/creation-links"; fi
+          if grep -q '^\[gaymeroom\]' website/workers.toml; then apps="$apps gaymeroom=examples/server/gaymeroom"; fi
           for a in gloamwell-hall quillmoot-server fernreach-post eaveline-post; do
             if [ -n "${EX:-}" ] && [ -d "$EX/$a" ]; then apps="$apps $a=$EX/$a"; fi
           done
@@ -487,7 +487,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           GH_OAUTH_CLIENT_ID: ${{ secrets.GH_OAUTH_CLIENT_ID }}
           GH_OAUTH_CLIENT_SECRET: ${{ secrets.GH_OAUTH_CLIENT_SECRET }}
-          CREATIONS_ADMIN_KEY: ${{ secrets.CREATIONS_ADMIN_KEY }}
+          GAYMEROOM_ADMIN_KEY: ${{ secrets.GAYMEROOM_ADMIN_KEY }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets first (see the top of .github/workflows/website.yml)."
@@ -496,13 +496,13 @@ jobs:
           rustup target add wasm32-unknown-unknown
           apps="cloud-saves=examples/server/cloud-saves live-board=examples/server/live-board htmx-todo=examples/server/htmx-todo leaderboard=examples/server/server-leaderboard github-sign-in=examples/server/github-sign-in"
           # Once website/workers.toml names its database and bucket (its README.md).
-          if grep -q '^\[creation-links\]' website/workers.toml; then apps="$apps creation-links=examples/server/creation-links"; fi
+          if grep -q '^\[gaymeroom\]' website/workers.toml; then apps="$apps gaymeroom=examples/server/gaymeroom"; fi
           oauth=()
           if [ -n "$GH_OAUTH_CLIENT_ID" ] && [ -n "$GH_OAUTH_CLIENT_SECRET" ]; then
             oauth=(--secret github-sign-in:GITHUB_CLIENT_ID=GH_OAUTH_CLIENT_ID --secret github-sign-in:GITHUB_CLIENT_SECRET=GH_OAUTH_CLIENT_SECRET)
           fi
           admin=()
-          if [ -n "$CREATIONS_ADMIN_KEY" ]; then admin=(--secret creation-links:ADMIN_KEY=CREATIONS_ADMIN_KEY); fi
+          if [ -n "$GAYMEROOM_ADMIN_KEY" ]; then admin=(--secret gaymeroom:ADMIN_KEY=GAYMEROOM_ADMIN_KEY); fi
           for a in gloamwell-hall quillmoot-server fernreach-post eaveline-post; do
             if [ -n "${EX:-}" ] && [ -d "$EX/$a" ]; then apps="$apps $a=$EX/$a"; fi
           done

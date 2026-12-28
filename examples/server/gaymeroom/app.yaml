@@ -1,7 +1,9 @@
-# Players' creations shared by a link (README.md), with the creation-links plugin.
+# GAYmeroom: one server for several games (README.md). Each part is a plugin
+# named here and wired in main.ys.
 port: 7882
 requires: [rate-limit, html, creation-links]
-db: .data/creations.sqlite
+content: [config]
+db: .data/gaymeroom.sqlite
 blobs: .data/blobs
 # UPLOADS=off takes no new works; the links there are go on.
 env: [UPLOADS]

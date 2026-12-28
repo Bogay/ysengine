@@ -1,0 +1,15 @@
+# The games on this server, and what it does for each. It refuses a game that
+# isn't here, and what a game's entry doesn't name.
+#
+#   name       what players see
+#   play       where it runs in a browser, for the button on a work's page
+#   creations  works shared by a link: the game's package id, and the kinds taken
+rulewright:
+  name: Rulewright
+  play: https://gay-engine-website.bogay.workers.dev/examples/games/rulewright/
+  creations: {id: gay-engine-website.bogay.workers.dev/rulewright, kinds: [works]}
+
+weftwork:
+  name: Weftwork
+  play: https://gay-engine-website.bogay.workers.dev/examples/games/weftwork/
+  creations: {id: gay-engine-website.bogay.workers.dev/weftwork, kinds: [graph]}

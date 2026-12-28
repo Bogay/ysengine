@@ -12,11 +12,15 @@
 CREATION-LINK-CODE =: /[0-9A-HJKMNP-TV-Z]{12}/
 
 # The secret that holds the delete key for a server. A name has at most 64
-# of the letters that an address may have, but for ":", "/" and the like.
+# of the letters that an address may have, but for ":", "/" and the like. A
+# longer address is refused, not cut: two servers whose addresses begin alike
+# would share the key, and each could delete at the other what it was sent.
 defn creation-link-impl-secret(server):
   host =: clojure::string/replace(str(server) /^[a-z]+:\/\// "")
   host =: clojure::string/replace(host /[^A-Za-z0-9.-]/ "_")
-  =>: subs(str("creation-links." host) 0 min(64 (15 + count(host))))
+  when (count(host) > 49):
+    die: str("creation-links takes an address of at most 49 letters after https://, not " host)
+  =>: str("creation-links." host)
 
 defn creation-link-impl-key(server): hash-map("authorization" http-secret(creation-link-impl-secret(server)))
 
@@ -43,7 +47,9 @@ defn creation-link-code(server text):
 
 # Upload the creation in a file under user://, as creation-pack made it.
 defn creation-link-upload(server path):
-  r =:: {do: upload, step: handle, server:: creation-link-impl-base(server)}
+  base =: creation-link-impl-base(server)
+  _ =: creation-link-impl-secret(base)      # refuses a long address before anything is sent
+  r =:: {do: upload, step: handle, server:: base}
   =>: vector(r vector(fs-handle("creation-links/upload" path)))
 
 # Get the work under a code.
