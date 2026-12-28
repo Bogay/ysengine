@@ -1501,14 +1501,15 @@ export class Game {
     return this.secretVault;
   }
 
-  /** The `secret` effect: keep (or forget) one secret in page storage. Off
+  /** The `secret` effect: keep, make or forget one secret in page storage. Off
    *  in online and hosted games, as on the desktop. */
   secretEffect(fx) {
     if (this.net) { this.log('[secret] secrets are off in online games: 1 dropped'); return; }
     if (this.headless) return;
     const r = JSON.parse(rules.secretSet(JSON.stringify(fx)));
     if (r.error) { this.log(`[secret] ${r.error}`); return; }
-    this.secrets().set(r.name, r.value, r.most).then((err) => { if (err) this.log(`[secret] ${err}`); });
+    const kept = r.make ? this.secrets().make(r.name, r.most) : this.secrets().set(r.name, r.value, r.most);
+    kept.then((err) => { if (err) this.log(`[secret] ${err}`); });
   }
 
   /** Send the editor game a command (crates/gay/src/tools/editcmd.rs; docs/editor.md,

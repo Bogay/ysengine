@@ -1,0 +1,63 @@
+!ys-0
+# The game's half: what it asks the engine for, and what it makes of the
+# answers. The server's half is tests/server/creation-links.e2e.ys.
+
+HOME =: "https://Works.example/"
+BASE =: "https://Works.example"
+KEY =: "creation-links.Works.example"
+CODE =: "K7QX2M9ARTB4"
+
+defn http(what a): hash-map("http" hash-map(str("creation-links/" what) a))
+defn http-of(e): dissoc(e "timeout")
+defn code(text): creation-link-code(HOME text)
+
+defn step(r in): creation-link-step(r in)
+defn end-of(r in): last(creation-link-step(r in))
+defn secret-of(started): get-in(first(started.1) ["headers" "authorization" "secret"])
+
+LINK =: str(BASE "/c/" CODE)
+SERVER =:: {ok: false, code: server}
+HANDLE =:: {fs: {creation-links/upload: {file: h1, size: 9, name: share.gay}}}
+MISSING =:: {fs: {creation-links/upload: {error: no such file}}}
+DONE =: http("upload" {"ok" true "status" 201 "body" {"ok" true "code" CODE}})
+
+began =: creation-link-upload(HOME "user://share.gay")
+sent =: step(began.0 HANDLE)
+up =: second(sent.1)
+kept =: step(sent.0 DONE)
+
+fetching =: creation-link-fetch(BASE CODE)
+got =: \(end-of(fetching.0 http("fetch" _)))
+
+deleting =: creation-link-delete(HOME CODE)
+d =: first(deleting.1)
+deleted =: end-of(deleting.0 http("delete" {"ok" true "status" 200 "body" {"ok" true "code" CODE}}))
+
+long =: creation-link-delete(str("http://" apply(str repeat(100 "a")) ":8080") CODE)
+port =: creation-link-delete("http://127.0.0.1:7882" CODE)
+
+=>: check(
+  expect("the file gets a handle" began.1 [{"fs" "handle" "id" "creation-links/upload" "path" "user://share.gay"}])
+  expect("nothing yet" step(began.0 {}) [began.0 [] nil])
+  expect("a key is made before it is named" first(sent.1) {"secret" "make" "name" KEY})
+  expect("then the file goes up" [up.url up.file up.headers sent.2] [str(BASE "/v1/creations") "h1" {"authorization" {"secret" KEY}} nil])
+  expect("the link" rest(kept) [[] {"ok" true "code" CODE "link" LINK}])
+  expect("a server of another kind" end-of(sent.0 http("upload" {"ok" true "status" 200 "body" "hello"})) SERVER)
+  expect("no file" end-of(began.0 MISSING) {"ok" false "code" "file"})
+  expect("a work asked for" http-of(first(fetching.1)) {"http" "get" "id" "creation-links/fetch" "url" str(BASE "/v1/creations/" CODE)})
+  expect("the work" got({"ok" true "status" 200 "body" {"bytes" "aGk="}}) {"ok" true "code" CODE "link" LINK "bytes" "aGk="})
+  expect("deleted" got({"ok" false "status" 404 "body" {"ok" false "code" "gone"}}) {"ok" false "code" "gone"})
+  expect("no answer" got({"ok" false "status" 0 "error" "timed out"}) {"ok" false "code" "offline"})
+  expect("a broken server" got({"ok" false "status" 502 "body" "<html>"}) SERVER)
+  expect("an answer without a work" got({"ok" true "status" 200 "body" {}}) SERVER)
+  expect("deleting takes the key" [d.http d.url d.headers] ["post" str(BASE "/v1/creations/" CODE "/delete") {"authorization" {"secret" KEY}}])
+  expect("and is done" [deleted.ok deleted.code] [true CODE])
+  expect("a pasted link" code("  https://works.example/c/K7QX2M9ARTB4\n") CODE)
+  expect("with more behind it" code("https://works.example/c/K7QX2M9ARTB4?x=1") CODE)
+  expect("a code alone, typed" code("k7qx-2m9a-rtb4") CODE)
+  expect("letters read as others" code("OIL000000000") "011000000000")
+  expect("another server's link" code("https://other.example/c/K7QX2M9ARTB4") nil)
+  expect("an address that only begins alike" code("https://works.example.evil/c/K7QX2M9ARTB4") nil)
+  expect("other text" [code("hello") code("") code(nil) code("K7QX2M9ARTB") code("a graph as YAML")] [nil nil nil nil nil])
+  expect("a secret's name is at most 64 letters" count(secret-of(long)) 64)
+  expect("of the letters a name may have" secret-of(port) "creation-links.127.0.0.1_7882"))

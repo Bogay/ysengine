@@ -20,22 +20,51 @@ pub(crate) fn secret_name(v: Option<&Value>) -> Result<String, String> {
     }
 }
 
-/// A `secret` effect, `{"secret" "set" "name" n "value" v}`: the name, and
-/// the value to keep (None: forget it, for a nil or empty value). The value
-/// goes into a header as it is, so it is one line of printable text.
-pub fn secret_effect(e: &Value) -> Result<(String, Option<String>), String> {
+/// What a `secret` effect does with the secret it names.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Change {
+    Keep(String),
+    Forget,
+    /// Keep a random one, unless the game keeps one by that name already.
+    /// The game never sees it, so it is in no state, save or recording.
+    Make,
+}
+
+/// The random text of a [`Change::Make`]: 32 bytes as hex digits.
+#[cfg(feature = "ureq")]
+pub fn random_secret() -> Result<String, String> {
+    use std::fmt::Write;
+    let mut bytes = [0u8; 32];
+    getrandom::fill(&mut bytes).map_err(|e| format!("no random numbers: {e}"))?;
+    let mut out = String::new();
+    for b in bytes {
+        let _ = write!(out, "{b:02x}");
+    }
+    Ok(out)
+}
+#[cfg(not(feature = "ureq"))]
+pub fn random_secret() -> Result<String, String> {
+    Err("this build makes no secrets".into())
+}
+
+/// A `secret` effect, `{"secret" "set" "name" n "value" v}` (a nil or empty
+/// value forgets it) or `{"secret" "make" "name" n}`: the name and what to
+/// do. The value goes into a header as it is, so it is one line of
+/// printable text.
+pub fn secret_effect(e: &Value) -> Result<(String, Change), String> {
     match e.get("secret").and_then(Value::as_str) {
         Some("set") => {}
-        Some(other) => return Err(format!("unknown secret operation {other:?} (use set)")),
+        Some("make") => return Ok((secret_name(e.get("name"))?, Change::Make)),
+        Some(other) => return Err(format!("unknown secret operation {other:?} (use set or make)")),
         None => return Err("secret wants an operation: {\"secret\" \"set\" \"name\" n \"value\" v}".into()),
     }
     let name = secret_name(e.get("name"))?;
     let value = match e.get("value") {
-        None | Some(Value::Null) => None,
-        Some(Value::String(v)) if v.is_empty() => None,
+        None | Some(Value::Null) => Change::Forget,
+        Some(Value::String(v)) if v.is_empty() => Change::Forget,
         Some(Value::String(v)) if v.len() > MAX_SECRET => return Err(format!("secret {name:?} is longer than {} KB", MAX_SECRET >> 10)),
         Some(Value::String(v)) if v.chars().any(char::is_control) => return Err(format!("secret {name:?} has a line break or a control character")),
-        Some(Value::String(v)) => Some(v.clone()),
+        Some(Value::String(v)) => Change::Keep(v.clone()),
         Some(_) => return Err(format!("secret {name:?} wants a string \"value\" (nil forgets it)")),
     };
     Ok((name, value))
@@ -70,8 +99,8 @@ pub enum Lookup {
 /// opens on a thread of its own the first time a secret is needed.
 pub trait SecretStore: Send {
     fn get(&mut self, name: &str) -> Lookup;
-    /// Keep (or, for None, forget) one secret.
-    fn set(&mut self, name: String, value: Option<String>) -> Result<(), String>;
+    /// Keep, forget or make one secret.
+    fn change(&mut self, name: String, change: Change) -> Result<(), String>;
 }
 
 impl SecretStore for std::collections::BTreeMap<String, String> {
@@ -81,25 +110,28 @@ impl SecretStore for std::collections::BTreeMap<String, String> {
             None => Lookup::Missing,
         }
     }
-    fn set(&mut self, name: String, value: Option<String>) -> Result<(), String> {
-        set_secret(self, name, value)
+    fn change(&mut self, name: String, change: Change) -> Result<(), String> {
+        change_secret(self, name, change)
     }
 }
 
-/// Keep (or, for None, forget) one secret in `secrets`. Err when the game
-/// already keeps [`MAX_SECRETS`].
-pub fn set_secret(secrets: &mut std::collections::BTreeMap<String, String>, name: String, value: Option<String>) -> Result<(), String> {
-    match value {
-        None => {
+/// Keep, forget or make one secret in `secrets`. Err when the game already
+/// keeps [`MAX_SECRETS`].
+pub fn change_secret(secrets: &mut std::collections::BTreeMap<String, String>, name: String, change: Change) -> Result<(), String> {
+    let kept = secrets.contains_key(&name);
+    let value = match change {
+        Change::Forget => {
             secrets.remove(&name);
+            return Ok(());
         }
-        Some(v) => {
-            if !secrets.contains_key(&name) && secrets.len() >= MAX_SECRETS {
-                return Err(format!("more than {MAX_SECRETS} secrets"));
-            }
-            secrets.insert(name, v);
-        }
+        Change::Make if kept => return Ok(()),
+        Change::Make => random_secret()?,
+        Change::Keep(v) => v,
+    };
+    if !kept && secrets.len() >= MAX_SECRETS {
+        return Err(format!("more than {MAX_SECRETS} secrets"));
     }
+    secrets.insert(name, value);
     Ok(())
 }
 

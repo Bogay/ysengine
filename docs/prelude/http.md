@@ -395,6 +395,7 @@ the request's `timeout`. In the browser it answers an error for now.
 | `image-drop(name)` | the effect that forgets that image |
 | `http-secret(name)` | a header value naming a stored secret: `{"secret" name}` |
 | `secret-set(name value)` | the effect that keeps a secret (nil or `""` forgets it) |
+| `secret-make(name)` | the effect that keeps a random secret the engine makes, unless one is kept by that name |
 | `http-answer(in id)` | the whole answer, or nil when this input has none for `id` |
 | `http-ok?(in id)` | true for a 2xx answer, false for another answer, nil without one |
 | `http-body(in id)` | the JSON body of a 2xx answer, else nil |
@@ -437,6 +438,26 @@ defn update(s in):
 - The value passes through the game once, from the text field to `secret-set`:
   drop it from the state in the same update, as above. The keys typed while
   `--record` runs are in that recording.
+
+### A key the game never sees
+
+A server that has no accounts can still tell one player's copy of the game from another's by a random
+key sent with each request. `secret-make(name)` has the engine make that key (64 hex digits) and keep
+it as a secret; a key that is kept already stays, so the game sends the effect before each request
+that names it:
+
+```yaml
+defn update(s in):
+  if in.pressed.enter:
+    fx: s secret-make("my-server")
+        http-post("add" "https://api.example.com/things" {"name" "a thing"}
+                  {"Authorization" http-secret("my-server")})
+    s
+```
+
+The value never enters the game, so a recording a player sends with a bug report doesn't hold it. A
+player who loses it (the site's data cleared, another computer) can't get it back. The
+[creation-links](../plugins/creation-links.md) plugin uses one to delete what the player uploaded.
 
 ### Where secrets are kept
 

@@ -643,6 +643,24 @@ defn view(state):
   const later = await ask(`play.html?renderer=${RENDERER}&offscreen#pong`, KEEPER, 2, laterSent, { text: USER, want: 1 });
   const laterToken = laterSent.find(([url]) => url.endsWith('?later'));
   check('secrets on the core: a secret kept before a reload goes out after it', !later.error && later.got?.later?.ok === true && laterToken?.[1]['x-token'] === 's3cret-e2e', JSON.stringify([later.error, later.got?.later, laterToken?.[1]]).slice(0, 300));
+  // A secret that the engine makes: the same one on both requests, made again
+  // or after a reload, and never a second one.
+  const maker = (ids) => `!ys-0
+defn config():
+  =>: hash-map("title" "maker" "width" 64 "height" 64 "tick-rate" 60 "http" hash-map("hosts" vector("localhost:${port}")))
+defn init(env):
+  =>: fx(hash-map("got" hash-map()) ${ids.map((id) => `secret-make("made") http-get("${id}" "${file}?${id}" hash-map("X-Token" http-secret("made")))`).join(' ')})
+defn update(state in):
+  =>: assoc(state "got" merge(state.got get(in "http" hash-map())))
+defn view(state):
+  =>: vector()
+`;
+  for (const [where, query] of [['the core', ''], ['engine.js', 'core=0&']]) {
+    const sent = [];
+    const after = await ask(`play.html?${query}renderer=${RENDERER}&offscreen#pong`, maker(['one', 'two']), 2, sent, { text: maker(['three']), want: 1 });
+    const keys = ['one', 'two', 'three'].map((id) => sent.find(([url]) => url.endsWith(`?${id}`))?.[1]['x-token']);
+    check(`secrets on ${where}: one that the engine made goes out, and stays the same`, !after.error && /^[0-9a-f]{64}$/.test(keys[0] ?? '') && keys.every((k) => k === keys[0]), JSON.stringify([after.error, keys.map((k) => k?.length)]));
+  }
   const keptEq = JSON.stringify(sorted(keptCore.got)) === JSON.stringify(sorted(keptPage.got));
   check('secrets: the same answers as on engine.js', keptEq, keptEq ? '' : `core ${JSON.stringify(sorted(keptCore.got)).slice(0, 400)} ... engine.js ${JSON.stringify(sorted(keptPage.got)).slice(0, 400)}`);
 

@@ -1,0 +1,32 @@
+# gay-server test examples/server/creation-links --db: a fresh database. Codes are random, so uploads,
+# pages, deleting and the operator's part are in tests/server/creation-links.e2e.ys (both targets).
+- name: the home page
+  request: {path: /}
+  reply: {status: 200}
+
+- name: no such work
+  request: {path: /c/AAAABBBBCCCC}
+  reply: {status: 404, headers: {x-robots-tag: noindex}}
+
+- name: a game in a browser may ask
+  request: {method: OPTIONS, path: /v1/creations, headers: {origin: "https://game.example", access-control-request-method: POST}}
+  reply: {status: 204}
+
+- name: an upload without a key
+  request:
+    method: POST
+    path: /v1/creations
+    upload: {file: test/toy.gay}
+  reply: {status: 401}
+
+- name: a work of a game that is not on the list
+  request:
+    method: POST
+    path: /v1/creations
+    headers: {authorization: 0123456789abcdef0123456789abcdef}
+    upload: {file: test/toy.gay}
+  reply: {status: 422, json: {ok: false, code: game, error: this server takes no works of that game}}
+
+- name: reports are the operator's
+  request: {path: /admin/creations/reports}
+  reply: {status: 401}

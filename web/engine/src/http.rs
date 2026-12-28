@@ -128,12 +128,14 @@ pub fn http_fill(request: &str, secrets: &str) -> Result<String, JsError> {
 }
 
 /// A `secret` effect (JSON text) checked: `{"name" n "value" v}` (v nil to
-/// forget it), or `{"error" ..}`.
+/// forget it), `{"name" n "make" true}`, or `{"error" ..}`.
 #[wasm_bindgen(js_name = secretSet)]
 pub fn secret_set(effect: &str) -> Result<String, JsError> {
     let e = parse("secret effect", effect)?;
     Ok(match http::secret_effect(&e) {
-        Ok((name, value)) => json!({"name": name, "value": value, "most": http::MAX_SECRETS}),
+        Ok((name, http::Change::Keep(value))) => json!({"name": name, "value": value, "most": http::MAX_SECRETS}),
+        Ok((name, http::Change::Forget)) => json!({"name": name, "value": null, "most": http::MAX_SECRETS}),
+        Ok((name, http::Change::Make)) => json!({"name": name, "make": true, "most": http::MAX_SECRETS}),
         Err(err) => json!({"error": err}),
     }
     .to_string())

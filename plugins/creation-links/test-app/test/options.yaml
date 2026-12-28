@@ -1,0 +1,93 @@
+# gay-server test plugins/creation-links/test-app --db: what each option refuses. Codes are random, so
+# whole uploads are in tests/server/creation-links.e2e.ys.
+- name: a work
+  request:
+    method: POST
+    path: /v1/creations
+    headers: {authorization: 0123456789abcdef0123456789abcdef}
+    upload: {file: test/plain.gay}
+  reply: {status: 201}
+
+- name: a key that is too short
+  request:
+    method: POST
+    path: /v1/creations
+    headers: {authorization: abc}
+    upload: {file: test/plain.gay}
+  reply: {status: 401}
+
+- name: a work with a picture
+  request:
+    method: POST
+    path: /v1/creations
+    headers: {authorization: 0123456789abcdef0123456789abcdef}
+    upload: {file: test/picture.gay}
+  reply: {status: 422, json: {ok: false, code: files, error: "this server takes no works with pictures, sounds or models"}}
+
+- name: a server that takes pictures
+  request:
+    method: POST
+    path: /v1/creations?with=assets
+    headers: {authorization: 0123456789abcdef0123456789abcdef}
+    upload: {file: test/picture.gay}
+  reply: {status: 201}
+
+- name: a smaller size
+  request:
+    method: POST
+    path: /v1/creations?with=small
+    headers: {authorization: 0123456789abcdef0123456789abcdef}
+    upload: {file: test/plain.gay}
+  reply: {status: 413, json: {ok: false, code: too-big, error: a work is at most 0 KB here}}
+
+- name: all works together
+  request:
+    method: POST
+    path: /v1/creations?with=full
+    headers: {authorization: 0123456789abcdef0123456789abcdef}
+    upload: {file: test/plain.gay}
+  reply: {status: 507, json: {ok: false, code: full, error: this server is full}}
+
+- name: turned off
+  request:
+    method: POST
+    path: /v1/creations?with=off
+    headers: {authorization: 0123456789abcdef0123456789abcdef}
+    upload: {file: test/plain.gay}
+  reply: {status: 503, json: {ok: false, code: "off", error: no new works for now}}
+
+- name: one upload in ten minutes, the ones above counted
+  request:
+    method: POST
+    path: /v1/creations?with=once
+    headers: {authorization: 0123456789abcdef0123456789abcdef}
+    upload: {file: test/plain.gay}
+  reply: {status: 429, json: {ok: false, code: limit, error: too many for now; try again later}}
+
+- name: works of an address in a day
+  request:
+    method: POST
+    path: /v1/creations?with=a-day
+    headers: {authorization: 0123456789abcdef0123456789abcdef}
+    upload: {file: test/plain.gay}
+  reply: {status: 429}
+
+- name: works of everyone in a day
+  request:
+    method: POST
+    path: /v1/creations?with=all-day
+    headers: {authorization: 0123456789abcdef0123456789abcdef}
+    upload: {file: test/plain.gay}
+  reply: {status: 429}
+
+- name: no key of an operator, no operator
+  request: {path: /admin/creations/reports, headers: {authorization: Bearer x}}
+  reply: {status: 401}
+
+- name: a code that can't be one
+  request: {path: /v1/creations/nope}
+  reply: {status: 404, json: {ok: false, code: gone, error: no work has this code}}
+
+- name: a report of nothing
+  request: {method: POST, path: /c/AAAABBBBCCCC/report, body: {reason: other}}
+  reply: {status: 404}

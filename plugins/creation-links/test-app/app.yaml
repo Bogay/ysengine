@@ -1,0 +1,5 @@
+# The creation-links plugin's options, one test each: the request's query says which.
+requires: [rate-limit, html, creation-links]
+db: .data/test.sqlite
+blobs: .data/blobs
+limits: {upload-mb: 1}

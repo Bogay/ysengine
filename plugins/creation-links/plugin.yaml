@@ -1,0 +1,9 @@
+# An optional plugin (docs/plugins/creation-links.md): players' creations shared
+# by a link, without accounts. The top-level file is the game's (config
+# `requires: [creation, creation-links]`), server/ and migrations/ are the
+# gay-server app's (app.yaml `requires: [rate-limit, html, creation-links]`).
+name: creation-links
+version: "0.1.0"
+engine: "0.7"
+kind: ys
+description: Players' creations shared by a link - a game uploads one and gets a link, whoever has the link opens it, and the player who uploaded it can delete it. No accounts and no public list.

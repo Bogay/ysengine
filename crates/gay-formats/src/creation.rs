@@ -1,6 +1,6 @@
 //! A player's creation: one work a game's player shares (a blueprint, a level, a pattern), as a
 //! `.gay` asset pack with `creation.yaml` and one data file (docs/creation.md, "The file").
-//! [`pack`] writes one and [`check`] reads one, the same on the desktop, in the browser and on a
+//! [`pack`] writes one, [`check`] reads one and [`repack`] writes a stranger's again, the same on the desktop, in the browser and on a
 //! server. A creation comes from a stranger: whatever is not written as the page says is refused.
 
 use crate::load::{Fuzzable, InputKind, LoadError};
@@ -176,6 +176,35 @@ impl Fuzzable for Creation {
 
 /// Read a creation's `.gay` and check all that holds for any game's.
 pub fn check(bytes: &[u8]) -> Result<Creation, Refused> {
+    read(bytes).map(|(c, _)| c)
+}
+
+/// [`check`] a creation, and write its files again as [`pack`] writes them. What the hashes don't
+/// cover (the index's own text, times, bytes after the archive) is left out, so whoever passes a
+/// stranger's file on knows all that is in it. The files keep their bytes, so the hashes stay, and
+/// so does the author's signature.
+pub fn repack(bytes: &[u8]) -> Result<(Vec<u8>, Creation), Refused> {
+    let (creation, mut files) = read(bytes)?;
+    let index = index_of(&files);
+    files.extend(creation.signature.iter().map(|s| (AUTHOR.to_string(), s.clone())));
+    let bytes = archive(&files, &index)?;
+    let again = check(&bytes)?;
+    if again != creation {
+        return refuse(Code::Damaged, "the file is not the same when it is written again");
+    }
+    Ok((bytes, again))
+}
+
+fn index_of(files: &Files) -> String {
+    gay_file::index_yaml(&package::index(NAME, Some(PACK_VERSION), Some(plugin_manifest::ASSETS), files))
+}
+
+fn archive(files: &Files, index: &str) -> Result<Vec<u8>, Refused> {
+    gay_file::gay_archive(&format!("{NAME}-{PACK_VERSION}"), files, index, None).or_else(|e| refuse(Code::Damaged, e.to_string()))
+}
+
+/// The creation in `bytes`, and its files outside `.gay/`.
+fn read(bytes: &[u8]) -> Result<(Creation, Files), Refused> {
     if bytes.len() > MAX_FILE {
         return too_big("the file", MAX_FILE);
     }
@@ -246,7 +275,7 @@ pub fn check(bytes: &[u8]) -> Result<Creation, Refused> {
     let content_hash = package::tree_hash(&content);
     let file = package::tree_hash(&files);
     let assets = content.into_iter().filter(|(p, _)| p.starts_with(ASSETS)).collect();
-    Ok(Creation { about, data_type, data, assets, content: content_hash, file, signature })
+    Ok((Creation { about, data_type, data, assets, content: content_hash, file, signature }, files))
 }
 
 /// Whether a creation may hold a file at `p`: `assets/` and then lowercase names that every disk
@@ -266,8 +295,7 @@ pub fn pack(about: &About, data_type: DataType, data: &str, assets: &Files) -> R
     files.push((plugin_manifest::FILE.into(), MANIFEST.into()));
     files.push((ABOUT.into(), write_about(about).into()));
     files.push((data_type.file().into(), data.into()));
-    let index = gay_file::index_yaml(&package::index(NAME, Some(PACK_VERSION), Some(plugin_manifest::ASSETS), &files));
-    let bytes = gay_file::gay_archive(&format!("{NAME}-{PACK_VERSION}"), &files, &index, None).or_else(|e| refuse(Code::Damaged, e.to_string()))?;
+    let bytes = archive(&files, &index_of(&files))?;
     let read = check(&bytes)?;
     Ok((bytes, read))
 }

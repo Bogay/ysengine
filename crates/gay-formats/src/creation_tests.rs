@@ -191,3 +191,25 @@ fn sources_are_listed_once_and_the_first_work_stays() {
 fn shown_text_keeps_its_direction() {
     assert_eq!(shown("a\u{202E}b\u{2066}c\u{61C}\u{200F}\u{200D}\u{4E00}"), "abc\u{200D}\u{4E00}");
 }
+
+#[test]
+fn a_file_written_again_keeps_its_hashes_and_nothing_else() {
+    let yaml = head("title: plain words\nlater: {a: 1}\n");
+    let files: Vec<(&str, &[u8])> = vec![("plugin.yaml", MANIFEST.as_bytes()), (ABOUT, yaml.as_bytes()), ("data.txt", b"x"), ("assets/a.png", b"abc")];
+    let bytes = gay(&files, &[(AUTHOR, b"{\"later\": 1}")]);
+    let (again, c) = repack(&bytes).unwrap();
+    assert_eq!(c, check(&bytes).unwrap());
+    let read = crate::load::load::<load_archive::Files>(again.as_slice()).unwrap().0;
+    assert_eq!(read.len(), files.len() + 2);
+    assert!(read.iter().any(|(p, b)| p.ends_with(AUTHOR) && b == b"{\"later\": 1}"));
+    assert!(read.iter().any(|(p, b)| p.ends_with(ABOUT) && b == yaml.as_bytes()));
+    assert!(read.iter().all(|(p, _)| p.starts_with("creation-1.0.0/")));
+    assert_eq!(repack(&again).unwrap().0, again, "the same bytes again");
+    // Text hidden in the index is gone.
+    let index = format!("{}note: hidden\n", index_of(&files.iter().map(|(p, b)| (p.to_string(), b.to_vec())).collect()));
+    let all: Files = files.iter().map(|(p, b)| (p.to_string(), b.to_vec())).collect();
+    let noted = gay_file::gay_archive("x", &all, &index, None).unwrap();
+    let (clean, _) = repack(&noted).unwrap();
+    let read = crate::load::load::<load_archive::Files>(clean.as_slice()).unwrap().0;
+    assert!(read.iter().all(|(_, b)| !String::from_utf8_lossy(b).contains("hidden")));
+}

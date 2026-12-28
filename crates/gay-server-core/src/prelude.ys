@@ -326,6 +326,12 @@ defn package-check:
   (handle): hash-map("blob" hash-map("package" handle))
   (handle did-doc): hash-map("blob" hash-map("package" handle "did-document" did-doc))
 
+# What a player's creation (docs/creation.md) uploaded as handle holds, read as games read it:
+# {"ok" true "game" "kind" "version" "title" "about" "author" "license" "from" "type" "data-size"
+# "assets" "content" "file" "size" "bytes"}, bytes the same creation written again (base64, for
+# blob-put-bytes), or {"ok" false "code" c "error" why}.
+defn creation-check(handle): hash-map("blob" hash-map("creation" handle))
+
 # Call a function of the app's own WebAssembly plugin with stored files: from
 # is a blob's key or a list of them, args what comes after their bytes. Bytes
 # it gives are kept under to (opts: "type"), which answers as blob-put does;

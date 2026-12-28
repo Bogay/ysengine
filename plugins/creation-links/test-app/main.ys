@@ -1,0 +1,23 @@
+!ys-0
+
+# An app to test the creation-links plugin's options with: ?with=NAME picks a
+# set of them. examples/server/creation-links is a real one.
+
+routes =: CREATION-LINK-ROUTES
+middleware =:: [links]
+
+GAMES =::
+  a.example/toy: {name: Toy, kinds: [level], play: 'https://a.example/play?x=1'}
+  a.example/bare: {name: Bare, kinds: [level]}
+
+WITH =::
+  assets: {assets: true}
+  small: {max-kb: 0}
+  full: {total-mb: 0}
+  off: {off: true}
+  once: {per-ip: [1, 600]}
+  a-day: {per-ip-day: 0}
+  all-day: {per-day: 0}
+
+defn options(req): merge(hash-map('games' GAMES) get(WITH str(get(req.query 'with'))))
+defn links(next): creation-links-with(next options)

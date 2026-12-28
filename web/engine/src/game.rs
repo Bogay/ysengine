@@ -134,8 +134,10 @@ struct Vault {
     early: BTreeMap<String, Option<String>>,
     /// A lookup is waiting for the page to read its secrets.
     wanted: bool,
-    /// Set since the page last took them, for it to keep.
-    to_keep: Vec<(String, Option<String>)>,
+    /// How many times the page was asked for its secrets and hasn't answered.
+    asked: u32,
+    /// Changed since the page last took them, for it to keep.
+    to_keep: Vec<(String, gay_http::Change)>,
 }
 
 #[derive(Clone, Default)]
@@ -163,21 +165,33 @@ impl gay_http::SecretStore for Secrets {
                 Lookup::Locked(why)
             }
             None => {
-                v.wanted = true;
+                // Asked already: the answer on its way has every secret.
+                v.wanted |= v.asked == 0;
                 Lookup::Opening
             }
         }
     }
 
-    fn set(&mut self, name: String, value: Option<String>) -> Result<(), String> {
+    fn change(&mut self, name: String, change: gay_http::Change) -> Result<(), String> {
+        use gay_http::Change;
         let mut v = self.vault();
-        match &mut v.opened {
-            Some(Ok(all)) => gay_http::set_secret(all, name.clone(), value.clone())?,
-            _ => {
-                v.early.insert(name.clone(), value.clone());
+        if let Change::Make = change {
+            let kept = matches!(v.early.get(&name), Some(Some(_))) || matches!(&v.opened, Some(Ok(all)) if all.contains_key(&name));
+            if kept {
+                return Ok(());
             }
+            // Only the page can say whether it keeps one, and has the random
+            // numbers: it makes the secret, and the core reads them all again.
+            v.early.remove(&name);
+            v.opened = None;
+            v.wanted = true;
+        } else if let Some(Ok(all)) = &mut v.opened {
+            gay_http::change_secret(all, name.clone(), change.clone())?;
+        } else {
+            let value = if let Change::Keep(value) = &change { Some(value.clone()) } else { None };
+            v.early.insert(name.clone(), value);
         }
-        v.to_keep.push((name, value));
+        v.to_keep.push((name, change));
         Ok(())
     }
 }
@@ -801,7 +815,10 @@ impl WebGame {
     /// true once per ask. The page answers with [`WebGame::secrets_opened`].
     #[wasm_bindgen(js_name = secretsWanted)]
     pub fn secrets_wanted(&mut self) -> bool {
-        std::mem::take(&mut self.secrets.vault().wanted)
+        let mut v = self.secrets.vault();
+        let wanted = std::mem::take(&mut v.wanted);
+        v.asked += u32::from(wanted);
+        wanted
     }
 
     /// The game's stored secrets, as JSON text (`{name: value}`), or with
@@ -809,6 +826,14 @@ impl WebGame {
     /// out (or fail with why) at the next [`WebGame::take_http`].
     #[wasm_bindgen(js_name = secretsOpened)]
     pub fn secrets_opened(&mut self, secrets: &str, locked: Option<String>) -> Result<(), JsError> {
+        {
+            // A secret was made after the page read these: the next answer has it.
+            let mut v = self.secrets.vault();
+            v.asked = v.asked.saturating_sub(1);
+            if v.wanted || v.asked > 0 {
+                return Ok(());
+            }
+        }
         let opened = match locked {
             Some(why) => Err(why),
             None => {
@@ -826,13 +851,19 @@ impl WebGame {
         Ok(())
     }
 
-    /// The secrets set since the last call, for the page to keep, as JSON
-    /// text: `[[name, value, most], ...]` in the order set; value null
-    /// forgets the secret, and `most` is how many a game may keep.
+    /// The secrets changed since the last call, for the page to keep, as JSON
+    /// text: `[[name, value, most, make], ...]` in the order changed; value
+    /// null forgets the secret, unless `make` is true: then the page keeps a
+    /// random one if it has none. `most` is how many a game may keep.
     #[wasm_bindgen(js_name = takeSecrets)]
     pub fn take_secrets(&mut self) -> String {
-        let set: Vec<Value> = self.secrets.vault().to_keep.drain(..).map(|(name, value)| serde_json::json!([name, value, gay_http::MAX_SECRETS])).collect();
-        Value::Array(set).to_string()
+        let row = |(name, change)| match change {
+            gay_http::Change::Keep(value) => serde_json::json!([name, value, gay_http::MAX_SECRETS, false]),
+            gay_http::Change::Forget => serde_json::json!([name, null, gay_http::MAX_SECRETS, false]),
+            gay_http::Change::Make => serde_json::json!([name, null, gay_http::MAX_SECRETS, true]),
+        };
+        let changes: Vec<Value> = self.secrets.vault().to_keep.drain(..).map(row).collect();
+        Value::Array(changes).to_string()
     }
 
     /// The `pick` effects the last update (or init) made, as JSON text, for

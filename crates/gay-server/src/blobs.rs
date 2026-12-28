@@ -205,6 +205,13 @@ impl Folder {
                     Err(a) => a,
                 }
             }
+            Ask::Creation(handle) => {
+                let Some(up) = up else { return Ok(failed(format!("no upload {handle:?}: only a request's own asks can check its uploads"))) };
+                match upload(&up.list, &handle) {
+                    Ok(u) => gay_server_core::creations::check(&up.body[u.start..u.end]),
+                    Err(a) => a,
+                }
+            }
         })
     }
 

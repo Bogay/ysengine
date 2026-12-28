@@ -603,6 +603,11 @@ fn blob_job(a: BlobAsk, i: usize, config: &AppConfig, uploads: &[Upload]) -> Res
             let job = json!({"i": i, "blob": {"op": "slice", "start": u.start, "end": u.end}});
             return Ok((job, Some(Finish::Package { did })));
         }
+        BlobAsk::Creation(handle) => {
+            let u = blobs::upload(uploads, &handle)?;
+            let job = json!({"i": i, "blob": {"op": "slice", "start": u.start, "end": u.end}});
+            return Ok((job, Some(Finish::Creation)));
+        }
     };
     Ok((json!({"i": i, "blob": b}), None))
 }
@@ -642,6 +647,8 @@ enum Finish {
     /// `{"bytes" b64}` of a whole upload: a `.gay` to check (`package-check`),
     /// and its signature against this DID document when there is one.
     Package { did: Option<Json> },
+    /// `{"bytes" b64}` of a whole upload: a creation to check (`creation-check`).
+    Creation,
     /// `{"status" n "text" t}` or `{"error" why}`: [`http::answer`].
     Fetch,
     /// `{"answer" b64}`: what a `plugin-file` function gave when it wasn't a
@@ -670,14 +677,14 @@ impl Finish {
                 Some(b) => json!({"ok": true, "bytes": b, "start": start, "end": end, "size": size}),
                 None => failed(format!("blob read-upload: {}", text(a.get("error")))),
             },
-            Finish::Package { did } => {
-                use base64::Engine as _;
-                match a.get("bytes").and_then(Json::as_str).map(|b| base64::engine::general_purpose::STANDARD.decode(b)) {
-                    Some(Ok(bytes)) => gay_server_core::gaypkg::check(&bytes, did.as_ref()),
-                    Some(Err(e)) => failed(format!("package-check: {e}")),
-                    None => failed(format!("package-check: {}", text(a.get("error")))),
-                }
-            }
+            Finish::Package { did } => match sliced(a) {
+                Ok(bytes) => gay_server_core::gaypkg::check(&bytes, did.as_ref()),
+                Err(e) => failed(format!("package-check: {e}")),
+            },
+            Finish::Creation => match sliced(a) {
+                Ok(bytes) => gay_server_core::creations::check(&bytes),
+                Err(e) => failed(format!("creation-check: {e}")),
+            },
             Finish::File { plugin, to } => {
                 use base64::Engine as _;
                 let Some(b) = a.get("answer").and_then(Json::as_str) else { return a.clone() };
@@ -696,6 +703,13 @@ impl Finish {
             },
         }
     }
+}
+
+/// The bytes of a `slice` job's answer.
+fn sliced(a: &Json) -> Result<Vec<u8>, String> {
+    use base64::Engine as _;
+    let b = a.get("bytes").and_then(Json::as_str).ok_or_else(|| text(a.get("error")).to_string())?;
+    base64::engine::general_purpose::STANDARD.decode(b).map_err(|e| e.to_string())
 }
 
 /// A password ask on Workers: PBKDF2-SHA256 in WebCrypto (a `pbkdf2` job:
