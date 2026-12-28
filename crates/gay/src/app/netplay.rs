@@ -204,15 +204,6 @@ pub(crate) fn dial_now(dialled: Option<Duration>, closed: bool) -> bool {
     }
 }
 
-/// The shortest gap between two `update-again` updates in a row (#477): a
-/// game that asks every time runs about 60 a second, not as fast as it can.
-pub(crate) const AGAIN_EVERY: Duration = Duration::from_millis(16);
-/// The longest `wake-in`, in seconds (a day).
-pub(crate) const MAX_WAKE_IN: f64 = 86_400.0;
-/// How often an idle turn-based game's loop looks at pads, reloads, files
-/// and http answers. It draws nothing unless something changed (#471).
-pub(crate) const IDLE_POLL: Duration = Duration::from_millis(16);
-
 impl NetPlay {
     /// `rollback`: the window of a game that plays by rollback, when the
     /// room's `start` agrees (`rollback_mode`); None for lockstep.

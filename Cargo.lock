@@ -1884,6 +1884,7 @@ dependencies = [
  "gay-particles",
  "gay-physics",
  "gay-render",
+ "gay-shell",
  "gay-test-skip",
  "gay-test-tmp",
  "gay-ys-host",
@@ -2192,6 +2193,13 @@ dependencies = [
  "sha2 0.10.9",
  "unicode-normalization",
  "url",
+]
+
+[[package]]
+name = "gay-shell"
+version = "0.8.0"
+dependencies = [
+ "serde_json",
 ]
 
 [[package]]

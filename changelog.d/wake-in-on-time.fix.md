@@ -1,0 +1,1 @@
+In the browser, `wake-in` wakes a turn-based game when the time is over, not at the loop's next look up to 16 ms later. A hosted game's `wake-in` in a window may be up to a day, as elsewhere, not an hour.

@@ -1,14 +1,14 @@
 [
-  {"name": "a game that ticks, timers on time", "tick-rate": 50, "until": 200, "updates": [20, 40, 60, 80, 100, 120, 140, 160, 180]},
-  {"name": "timers that run late lose no time", "tick-rate": 50, "late": 4, "until": 200, "updates": [24, 44, 64, 88, 108, 128, 148, 168, 188]},
+  {"name": "a game that ticks, timers on time", "tick-rate": 50, "until": 190, "updates": [20, 40, 60, 80, 100, 120, 140, 160, 180]},
+  {"name": "timers that run late lose no time", "tick-rate": 50, "refresh": 6.94, "late": 4, "until": 200, "updates": [24, 44, 64, 84, 104, 124, 144, 164, 184]},
   {"name": "a slow update is caught up with", "tick-rate": 50, "slow": {"2": 70}, "until": 260, "updates": [20, 40, 110, 110, 110, 120, 140, 160, 180, 200, 220, 240]},
   {"name": "time lost beyond five updates is dropped", "tick-rate": 50, "slow": {"2": 400}, "until": 700, "updates": [20, 40, 440, 440, 440, 440, 440, 460, 480, 500, 520, 540, 560, 580, 600, 620, 640, 660, 680]},
   {"name": "a page in the background, its timers held to one a second", "tick-rate": 50, "hold": 1000, "until": 3000, "updates": [1000, 1000, 1000, 1000, 1000, 2000, 2000, 2000, 2000, 2000, 3000, 3000, 3000, 3000, 3000]},
   {"name": "60 updates on a screen of 60 Hz: an update due beside a refresh waits for it", "tick-rate": 60, "refresh": 16.6, "phase": 5, "late": 2, "until": 600, "last": 8, "updates": [470, 486, 503, 520, 536, 553, 569, 586]},
-  {"name": "60 updates on a screen of 144 Hz", "tick-rate": 60, "refresh": 6.94, "until": 600, "last": 8, "updates": [486, 500, 517, 534, 550, 569, 583, 600]},
+  {"name": "60 updates on a screen of 144 Hz", "tick-rate": 60, "refresh": 6.94, "until": 610, "last": 8, "updates": [486, 500, 517, 534, 550, 569, 583, 600]},
   {"name": "a turn-based game waits", "tick-rate": 0, "until": 200, "updates": []},
   {"name": "update-again, at most 60 a second", "tick-rate": 0, "effects": {"0": {"update-again": true}, "1": {"update-again": true}, "2": {"update-again": true}}, "until": 200, "updates": [[0, "again"], [16, "again"], [32, "again"]]},
-  {"name": "wake-in", "tick-rate": 0, "effects": {"0": {"wake-in": 0.1}}, "until": 300, "updates": [[112, "timer"]]},
+  {"name": "wake-in", "tick-rate": 0, "effects": {"0": {"wake-in": 0.1}}, "until": 300, "updates": [[100, "timer"]]},
   {"name": "wake-in, called off by the next update", "tick-rate": 0, "effects": {"0": {"wake-in": 0.1, "update-again": true}, "1": {"wake-in": null}}, "until": 300, "updates": [[0, "again"]]},
-  {"name": "wake-in and update-again together", "tick-rate": 0, "effects": {"0": {"wake-in": 0.05, "update-again": true}}, "until": 300, "updates": [[0, "again"], [64, "timer"]]}
+  {"name": "wake-in and update-again together", "tick-rate": 0, "effects": {"0": {"wake-in": 0.05, "update-again": true}}, "until": 300, "updates": [[0, "again"], [50, "timer"]]}
 ]

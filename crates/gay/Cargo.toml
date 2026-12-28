@@ -43,6 +43,8 @@ wgpu = "30"
 gay-ys-host = { path = "../gay-ys-host", features = ["creation", "qr"] }
 # The game core (crates/gay-core): the Game, its tick and view, the platform seam.
 gay-core = { path = "../gay-core" }
+# When the game updates, as on the browser's page.
+gay-shell = { path = "../gay-shell" }
 # What owns an OS handle: audio, gamepads, the clipboard, dialogs, the
 # keychain, notifications, windows' looks, system fonts, process sources.
 gay-desktop = { path = "../gay-desktop", default-features = false }

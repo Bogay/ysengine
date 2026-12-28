@@ -1,4 +1,6 @@
 // @ts-check
+import { loadedEngine } from './wasm.js';
+
 // When the page's loop draws. The loop runs on timers, so ticks keep their
 // rate, but a browser takes only as many frames as it can show: draws beyond
 // that pile up unseen, each later than the last, until almost nothing reaches
@@ -6,34 +8,14 @@
 // (its animation frame came), and ticks go on in the meantime.
 // A tick due just before the screen refreshes waits for the refresh: a timer
 // lands on either side of it by chance, and then one refresh shows two frames
-// and the next none.
+// and the next none (crates/gay-shell/src/refresh.rs decides which).
 
 /** The longest a frame waits, in ms: a hidden page gets no animation frames. */
 const LONGEST = 1000;
 /** Frames in a row the browser shows in time before one may go ahead of it again. */
 const IN_TIME = 10;
-/** A tick due less than this before a refresh waits for it, in ms: browsers
- *  run a timer up to 4 ms late. */
-const NEAR = 5;
-/** And, once ticks wait, until it is due this much before one. */
-const NEAR_STILL = 7;
-/** So does one due this little after it. */
-const AFTER = 1;
 /** How late a refresh's animation frame may come, in ms. */
 const LATE = 2;
-/** Gaps between refreshes the screen's rate is taken from. */
-const GAPS = 15;
-/** A gap this many ms off the usual one is uneven. */
-const UNEVEN = 1;
-
-/** The screen's ms from one refresh to the next, or 0 when its refreshes come
- *  unevenly (a computer that can't keep up, a variable refresh rate): then
- *  nobody knows when the next one is, and waiting for it does harm. */
-export function steady(gaps) {
-  const period = [...gaps].sort((a, b) => a - b)[gaps.length >> 1];
-  const off = gaps.filter((g) => Math.abs(g - period) > UNEVEN).length;
-  return off > gaps.length / 10 ? 0 : period;
-}
 
 export class FramePace {
   /** @param {() => void | Promise<void>} render draws the game as it is */
@@ -46,53 +28,33 @@ export class FramePace {
     // screen's own doesn't miss it. A browser that is behind has to keep up
     // for a while first, or every spare frame would be one more in the pile.
     this.inTime = IN_TIME;
-    this.refreshed = 0;    // when the screen's last refresh came (its animation frame's time)
-    this.period = 0;       // ms from one refresh to the next, 0 until it is known
-    /** @type {number[]} */
-    this.gaps = [];
     this.watching = false;
-    this.beside = false;   // ticks are waiting for the refresh
+  }
+
+  /** Which ticks wait for the screen's refresh (WebRefresh, web/engine/src/shell.rs). Null until
+   *  the engine's module has loaded. */
+  get refresh() {
+    const m = this.screen ? null : loadedEngine();
+    if (m) this.screen = new m.WebRefresh();
+    return this.screen;
   }
 
   /** Watch the screen's refreshes for as long as frames are drawn. */
   watch() {
     if (this.watching) return;
     this.watching = true;
-    this.refreshed = 0;
-    this.gaps.length = 0;
     const seen = (t = performance.now()) => {
-      if (this.refreshed) {
-        this.gaps.push(t - this.refreshed);
-        if (this.gaps.length > GAPS) this.gaps.shift();
-        this.period = this.gaps.length < GAPS ? 0 : steady(this.gaps);
-      }
-      this.refreshed = t;
+      this.refresh?.came(t);
       if (this.last && performance.now() - this.last.at < LONGEST) requestAnimationFrame(seen);
-      else { this.watching = false; this.period = 0; }
+      else { this.watching = false; this.refresh?.stop(); }
     };
     requestAnimationFrame(seen);
   }
 
-  /** When the refresh comes (in performance.now()'s time) that the tick due
-   *  at `due` waits for, 0 when it waits for none. It goes by when the tick was
-   *  due, which is steady, not by when its timer ran. `tick` is the ms from one
-   *  tick to the next: with several ticks to a refresh none waits, since each
-   *  refresh has a new frame anyway. */
-  near(due, tick) {
-    const { period } = this;
-    if (!period || period > 1.2 * tick) {
-      this.beside = false;
-      return 0;
-    }
-    const next = this.refreshed + period * Math.ceil((due - AFTER - this.refreshed) / period);
-    this.beside = next - due < Math.min(this.beside ? NEAR_STILL : NEAR, period / 2);
-    // Its animation frame may have come already.
-    return this.beside && next > this.refreshed + AFTER ? next : 0;
-  }
-
-  /** Wait out the refresh that the tick due at `due` is beside. */
-  async settle(due, tick) {
-    const next = this.near(due, tick);
+  /** Wait out the refresh that the tick due at `due` is beside, in a game
+   *  that ticks every `dt` seconds. */
+  async settle(due, dt) {
+    const next = this.refresh?.near(due, dt);
     if (!next) return;
     await new Promise((r) => {
       const timer = setTimeout(r, Math.max(0, next + LATE - performance.now()));

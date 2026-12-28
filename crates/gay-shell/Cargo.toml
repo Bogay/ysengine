@@ -1,0 +1,10 @@
+[package]
+name = "gay-shell"
+version = "0.8.0"
+edition = "2024"
+description = "What a GAY Engine game's window and browser page decide around the game core: when it updates and what its effects ask. No window, thread or browser in it: the time and the events come from outside."
+license = "MIT"
+publish = false
+
+[dependencies]
+serde_json = "1"

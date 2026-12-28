@@ -63,11 +63,6 @@ export const keyName = (e) => KEY_NAMES[e.key] ?? CODE_NAMES[e.code] ??
 
 /** When the browser got an input event, by performance.now()'s clock. */
 const when = (e) => e.timeStamp || performance.now();
-// Ticks the local loop runs in one go to catch up before it drops time (crates/gay/src/app/ step).
-const MAX_CATCH_UP = 5;
-// update-again updates in a row at most this often (ms), and the longest
-// wake-in (s), as crates/gay/src/app/ AGAIN_EVERY and MAX_WAKE_IN.
-const AGAIN_EVERY_MS = 16, MAX_WAKE_IN = 86400;
 // The `cursor` effect's names (CSS cursors).
 const CURSORS = new Set(['default', 'pointer', 'text', 'move', 'grab', 'grabbing', 'crosshair', 'ew-resize', 'ns-resize', 'not-allowed']);
 
@@ -1004,20 +999,20 @@ export class Game {
    *  desktop (crates/gay/src/app/ schedule). Online games run in turns: not there. */
   schedule(fx) {
     if (this.config['tick-rate'] !== 0 || this.net) return;
-    if ('update-again' in fx && fx['update-again'] !== false) this.again = true;
-    if ('wake-in' in fx) {
-      const v = fx['wake-in'];
-      if (typeof v === 'number' && Number.isFinite(v) && v >= 0) {
-        const secs = Math.min(v, MAX_WAKE_IN);
-        // A hosted game's is counted down by its host's time (web/host.js advance).
-        if (this.headless) this.wakeIn = secs; else this.wakeAt = performance.now() + secs * 1000;
-      } else if (v == null || v === false) this.wakeAt = this.wakeIn = null;
-      else this.log(`wake-in wants seconds (0 or more), or null to cancel, not ${JSON.stringify(v)}`);
-    }
+    const now = performance.now();
+    const problem = this.clock?.schedule(JSON.stringify(fx), now);
+    if (problem) this.log(problem);
+    // A hosted game's is counted down by its host's time (web/host.js advance).
+    else if (this.headless && 'wake-in' in fx) this.wakeIn = this.clock?.wakeLeft(now) ?? null;
   }
 
-  againDue(now) { return !!this.again && (this.againLast == null || now - this.againLast >= AGAIN_EVERY_MS); }
-  timerDue(now) { return this.wakeAt != null && now >= this.wakeAt; }
+  /** When the game updates (WebClock, web/engine/src/shell.rs): by the window's rules, in the
+   *  engine's module. Null until that has loaded, which is before any game starts. */
+  get clock() {
+    const m = this.ticker ? null : loadedEngine();
+    if (m) this.ticker = new m.WebClock();
+    return this.ticker;
+  }
 
   /** The `open` effect: an http, https or mailto address in a new tab. Not
    *  while catching up or online (every machine runs every player's update).
@@ -2234,12 +2229,9 @@ export class Game {
 
   /** The local loop. It returns when a room the lobby joined starts. */
   async runOffline() {
+    const clock = this.clock;
     let last = performance.now();
-    // Real time not yet run as ticks, in seconds: as on the desktop
-    // (crates/gay/src/app/ step), up to 5 ticks run in one go to catch up, and then
-    // one render, so a slow frame doesn't slow the game down (#475).
-    let acc = 0;
-    let prev = last;
+    clock.look(last, false);
     while (this.running && !this.net) {
       const started = this.lobby?.poll();
       if (started) {
@@ -2248,53 +2240,48 @@ export class Game {
         return;
       }
       const rate = this.config['tick-rate'];
-      // Turn-based games look for input every frame, so a wake on mouse
-      // moves keeps up with the pointer.
-      const period = rate > 0 ? 1000 / rate : 16;
+      const dt = rate > 0 ? 1 / rate : 0;
       const now = performance.now();
-      acc += (now - prev) / 1000;
-      prev = now;
+      clock.look(now, rate > 0 && !this.paused);
       const lobbyMoved = this.lobby && JSON.stringify(this.lobby.snapshot()) !== JSON.stringify(this.lastLobby);
       if (this.watches.size) await this.exclusive(() => this.pollWatches());
       const fsWaiting = this.fsRequests.length || this.loadRequests.length || Object.keys(this.fsEvents).length || this.http.waiting() || this.sourceSet?.waiting() || this.notifier?.pending();
-      let steps = 0;
       if (rate > 0 && !this.paused) {
-        const dt = 1 / rate;
-        // paused is checked each step: catching up awaits each update, and a
-        // pause (or a restart) can come in between.
-        while (acc >= dt && steps < MAX_CATCH_UP && this.running && !this.net && !this.paused) {
-          // What has built up began this long ago: this update's `dt` first.
-          this.tickStart = now - acc * 1000;
-          acc -= dt;
-          steps++;
+        // Up to 5 ticks run in one go to catch up, and then one render, so a
+        // slow frame doesn't slow the game down (#475). paused is checked each
+        // time: catching up awaits each update, and a pause (or a restart) can
+        // come in between.
+        while (this.running && !this.net && !this.paused && (this.tickStart = clock.tick(dt) ?? null) !== null) {
           // Only the last of a few is drawn, and that one once the browser is free.
-          const shown = (acc < dt || steps === MAX_CATCH_UP) && this.pace.free();
+          const shown = !clock.more(dt) && this.pace.free();
           await this.exclusive(() => this.update(dt, undefined, shown));
+          this.pace.due = true;
         }
         this.tickStart = null;
-        if (steps === MAX_CATCH_UP) acc = 0;   // falling behind: drop time rather than spiral
-        if (steps) this.pace.due = true;
-      } else if (rate === 0 && !this.paused && (this.pollPads(), this.wakes() || lobbyMoved || (this.cmds.length && !this.cmdSent) || this.pageInbox?.length || this.picks.length || fsWaiting || (this.hosts.used && this.hosts.answered()) || this.againDue(now) || this.timerDue(now))) {
-        // update-again (at most about 60 a second in a row) and wake-in say why in input.woke.
-        const again = this.againDue(now), timer = this.timerDue(now);
-        this.woke = again ? 'again' : timer ? 'timer' : null;
-        if (timer) this.wakeAt = null;
-        this.againLast = again ? now : null;
-        this.again = false;
-        await this.exclusive(() => this.update(0));
-        this.pace.due = true;
-      } else if (rate === 0 && this.hosts.used && this.hosts.dirty) {
-        // A hosted game's answer came after the last update (they don't
-        // wait for each other): show its new view.
-        this.pace.due = true;
+      } else if (rate === 0 && !this.paused) {
+        this.pollPads();
+        const woke = clock.turn(this.wakes() || lobbyMoved || (this.cmds.length > 0 && !this.cmdSent) || !!this.pageInbox?.length || this.picks.length > 0 || !!fsWaiting || (this.hosts.used && this.hosts.answered()));
+        if (woke !== undefined) {
+          this.woke = woke || null;
+          await this.exclusive(() => this.update(0));
+          this.pace.due = true;
+        } else if (this.hosts.used && this.hosts.dirty) {
+          // A hosted game's answer came after the last update (they don't
+          // wait for each other): show its new view.
+          this.pace.due = true;
+        }
       }
-      if (rate === 0 || this.paused) acc = 0;
       if (this.paused) this.videos?.pause();
-      // Until the next tick is due (the time left of a frame, turn-based).
-      const wait = () => Math.max(0, (rate > 0 && !this.paused ? (1 / rate - acc) * 1000 : period) - (performance.now() - now));
+      // Until the next tick is due; else the loop looks for input every
+      // frame, so a wake on mouse moves keeps up with the pointer.
+      const wait = () => {
+        const t = performance.now();
+        if (this.paused) return Math.max(0, now + 16 - t);
+        return rate > 0 ? clock.wait(dt, t) : clock.waitTurn(t);
+      };
       const drew = await this.pace.draw(wait());
       await new Promise((r) => setTimeout(r, wait()));
-      if (rate > 0 && !this.paused) await this.pace.settle(now + (1 / rate - acc) * 1000, period);
+      if (rate > 0 && !this.paused) await this.pace.settle(clock.due(dt), dt);
       if (drew || rate === 0 || this.paused) {
         this.stats.fps = 1000 / (performance.now() - last);
         if (drew && rate > 0) this.stats.frames?.frame(performance.now() - last);

@@ -151,8 +151,8 @@ export class Kept {
     if (this.inputs.length) r.more = true;
     for (const k of ['restarted', 'reloaded']) if (this[k]) r[k] = true;
     if (this.over) r.quit = true;
-    const at = this.game.wakeAt;
-    if (at != null) r['wake-in'] = Math.max(0, (at - performance.now()) / 1000);
+    const left = this.game.clock?.wakeLeft(performance.now());
+    if (left !== undefined) r['wake-in'] = left;
     this.start = this.answer = null;
     this.restarted = this.reloaded = false;
   }
@@ -365,18 +365,18 @@ export class RemoteLink {
         if (req.exact === false) {
           if (g.config?.resizable && g.screen && !input.screen) input.screen = { ...g.screen };
           g.audio?.fill?.(input);
-          if (turns && again === 0 && g.wakeAt != null && !hasEdge(input)) input.woke = 'timer';
-          g.wakeAt = null;
+          if (turns && again === 0 && g.clock?.wakeLeft(0) !== undefined && !hasEdge(input)) input.woke = 'timer';
+          g.clock?.clearWake();
         }
-        g.again = false;
+        g.clock?.clearAgain();
         const now = input;
         await g.exclusive(() => g.update(now.dt, now));
-        if (!turns || !g.again || stop()) break;
+        if (!turns || !g.clock?.again || stop()) break;
         const { x, y, down } = now.mouse;
         input = { dt: 0, keys: now.keys, mouse: { x, y, down }, woke: 'again' };
       }
     }
-    g.again = false;
+    g.clock?.clearAgain();
     if (kept) kept.ended = performance.now();
     return done;
   }
@@ -395,7 +395,8 @@ export class RemoteLink {
     // user:// files stay in memory too.
     if (first && g.folder) g.folder.user = new MemoryFolder();
     if (Number.isFinite(req.seed)) g.seed = req.seed;
-    [g.again, g.wakeAt] = [false, null];
+    g.clock?.clearAgain();
+    g.clock?.clearWake();
     await g.start();
     kept.begin();
   }

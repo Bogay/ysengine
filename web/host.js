@@ -662,8 +662,8 @@ export class Hosts {
         if (g.wakeIn != null) g.wakeIn -= dt;
         const timer = g.wakeIn != null && g.wakeIn <= 1e-9;
         if (timer) g.wakeIn = null;
-        if (g.again || timer || g.tick === 0 || hasEdge(first) || h.sceneEdit || g.picks.length || h.inbox.length) {
-          g.again = false;
+        if (g.clock?.again || timer || g.tick === 0 || hasEdge(first) || h.sceneEdit || g.picks.length || h.inbox.length) {
+          g.clock?.clearAgain();
           inputs.push(first);
         }
       } else {
