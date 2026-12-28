@@ -347,7 +347,7 @@ fn main() {
                 let mw = if r.middleware.is_empty() { String::new() } else { format!("  [{}]", r.middleware.join(" ")) };
                 let options: Vec<String> = [r.upload.any_body.then(|| "upload: true".into()), r.upload.max_mb.map(|n| format!("upload-mb: {n}"))].into_iter().flatten().collect();
                 let up = if options.is_empty() { String::new() } else { format!("  {{{}}}", options.join(", ")) };
-                let behind = r.behind.map(|n| format!("  (never reached: row {n} has this address)")).unwrap_or_default();
+                let behind = r.behind.map(|n| format!("  (never reached: row {n} takes its requests)")).unwrap_or_default();
                 println!("{:<7} {:<30} {}{mw}{up}{behind}", r.method, r.path, r.handler);
             }
         }

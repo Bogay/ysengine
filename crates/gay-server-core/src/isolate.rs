@@ -235,7 +235,7 @@ pub struct RouteRow {
     pub handler: String,
     pub middleware: Vec<String>,
     pub upload: UploadRule,
-    /// An earlier row with the same address takes every request (its number, from 1).
+    /// The earlier row that takes all its requests (its number, from 1).
     pub behind: Option<usize>,
 }
 

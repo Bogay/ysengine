@@ -63,8 +63,10 @@ then optionally an options map: `[PUT, /files/:name, save, [need-account], {uplo
   for uploads on this route, where another route needs a large one.
 - **`routes-at(prefix routes)`** puts a plugin's routes in another place:
   `vec(concat(site-routes routes-at('/games' SHELF-ROUTES)))` has the shelf at `/games/shelf.json`.
-  `gay-server routes` lists the outcome, and says which row is never reached because an earlier one
-  has the same address.
+  It moves only the rows: a plugin whose answers name its own addresses has to know the prefix too
+  (the shelf's option `'at'`), and `ADMIN-ROUTES` and `CREATION-LINK-ROUTES`, with links to `/admin`
+  and `/c/`, stay where they are. `gay-server routes` lists the outcome, and says which row is never
+  reached because an earlier one takes its requests.
 
 The app's `middleware` wraps each route's own: it runs first (outermost first), so a
 route's middleware sees what it added (`session-load`'s `req.account` for

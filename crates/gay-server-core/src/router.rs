@@ -159,19 +159,20 @@ pub fn upload_rule(routes: &[Route], method: &str, path: &str) -> UploadRule {
     }
 }
 
-/// The rows that no request reaches, because an earlier one has the same
-/// address (its `:name`s may differ) and takes the same method: (row, the
-/// earlier one). An app may put a route of its own before a plugin's on
-/// purpose, so this is something to say, not an error.
+/// The rows that no request reaches, because an earlier one takes all of
+/// theirs: (row, the earlier one). An app may put a route of its own before a
+/// plugin's on purpose, so this is something to say, not an error.
 pub fn never_reached(routes: &[Route]) -> Vec<(usize, usize)> {
-    let same = |a: &Part, b: &Part| match (a, b) {
-        (Part::Text(a), Part::Text(b)) => a == b,
-        (Part::Param(_), Part::Param(_)) | (Part::Rest, Part::Rest) => true,
-        _ => false,
-    };
-    let covers = |a: &Route, b: &Route| {
-        (a.method.is_none() || a.method == b.method) && a.parts.len() == b.parts.len() && a.parts.iter().zip(&b.parts).all(|(a, b)| same(a, b))
-    };
+    // Every path that fits b fits a too.
+    fn wider(a: &[Part], b: &[Part]) -> bool {
+        match (a, b) {
+            ([Part::Rest, ..], _) | ([], []) => true,
+            ([Part::Param(_), a @ ..], [Part::Text(_) | Part::Param(_), b @ ..]) => wider(a, b),
+            ([Part::Text(x), a @ ..], [Part::Text(y), b @ ..]) => x == y && wider(a, b),
+            _ => false,
+        }
+    }
+    let covers = |a: &Route, b: &Route| (a.method.is_none() || b.method.as_ref().is_some_and(|m| a.method_ok(m))) && wider(&a.parts, &b.parts);
     routes.iter().enumerate().filter_map(|(i, r)| Some((i, routes[..i].iter().position(|e| covers(e, r))?))).collect()
 }
 
@@ -204,8 +205,20 @@ mod tests {
 
     #[test]
     fn rows_behind_others() {
-        let t = table(&[("GET", "/a/:id"), ("GET", "/a/me"), ("GET", "/a/:name"), ("POST", "/a/:id"), ("ANY", "/b/*"), ("PUT", "/b/*")]);
-        assert_eq!(never_reached(&t), [(2, 0), (5, 4)]);
+        let t = table(&[
+            ("GET", "/a/me"),
+            ("GET", "/a/:id"),
+            ("GET", "/a/you"),
+            ("GET", "/a/:name"),
+            ("POST", "/a/:id"),
+            ("GET", "/a/:id/x"),
+            ("ANY", "/b/*"),
+            ("PUT", "/b/x/:y"),
+            ("GET", "/*"),
+            ("HEAD", "/c"),
+            ("ANY", "/c"),
+        ]);
+        assert_eq!(never_reached(&t), [(2, 1), (3, 1), (7, 6), (9, 8)]);
     }
 
     #[test]
