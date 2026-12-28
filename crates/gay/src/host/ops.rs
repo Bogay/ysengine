@@ -1,6 +1,6 @@
 //! The requests about a game that don't move it: its state, the Console,
 //! the debugger and the profiler. A hosted game's process answers them
-//! (src/host.rs) and so does a game linked to an editor on another device
+//! (src/host/child.rs) and so does a game linked to an editor on another device
 //! (src/remote/), with the same reply fields.
 
 use gay_core::game::Game;

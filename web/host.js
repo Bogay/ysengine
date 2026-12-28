@@ -17,7 +17,7 @@ const MAX_STEPS = 5;
 // not answering (crates/gay/src/host.rs SLOW and SLOW_OPEN).
 const SLOW_MS = 2000;
 const SLOW_OPEN_MS = 30000;
-// Requests after which the last two pictures are not one update apart (crates/gay/src/host.rs).
+// Requests after which the last two pictures are not one update apart (crates/gay/src/host/child.rs).
 const CUTS = new Set(['open', 'reload', 'restart', 'recall', 'set-state', 'eval']);
 const SCENE_KINDS = ['scenes', 'prefabs', 'animations', 'tilesets', 'particles', 'vfx'];
 
@@ -98,7 +98,7 @@ const TIME_LIMIT_MS = 1000;
 const timeLimit = (e) => (typeof e['time-limit'] === 'number' && e['time-limit'] > 0 ? e['time-limit'] : undefined);
 
 /**
- * Where an open effect's dir is (crates/gay/src/host.rs resolve): relative to the
+ * Where an open effect's dir is (crates/gay/src/host/place.rs resolve): relative to the
  * hosting game's folder, as its fs paths are, going up with .. but not out
  * of the page's root and the game's folder; relative to the root with no ..
  * for the editor (web/edit.js). {url, fallback} (fallback: the root's folder
@@ -113,7 +113,7 @@ export function resolveDir(rel, parent) {
   if (parent.edit || !parent.gameUrl) return parts.includes('..') ? null : { url: new URL(dir, root), fallback: null };
   const own = new URL(parent.gameUrl);
   if (!own.href.startsWith(root.href)) return null;
-  // Worked out by name, as crates/gay/src/host.rs lexical does: a URL would stop
+  // Worked out by name, as crates/gay/src/host/place.rs lexical does: a URL would stop
   // quietly at the server's root instead of refusing.
   const at = own.href.slice(root.href.length).split('/').filter(Boolean);
   for (const p of parts) {
@@ -242,7 +242,7 @@ class HostedGame {
       try {
         let r = await fetch(new URL('main.ys', gameUrl));
         if (r.status === 404 && this.fallback) {
-          // Until 0.3: a folder the page's root has (crates/gay/src/host.rs resolve).
+          // Until 0.3: a folder the page's root has (crates/gay/src/host/place.rs resolve).
           const old = await fetch(new URL('main.ys', this.fallback));
           if (old.ok) {
             parent.log(`[host] warning: host-open ${JSON.stringify(this.dir)}: no folder ${gameUrl.pathname} in the game's folder; ` +
@@ -303,7 +303,7 @@ class HostedGame {
   }
 
   /** Hot reload: fetch its main.ys and src/*.ys again and load them,
-   *  keeping the state (crates/gay/src/host.rs polls the files for the same). */
+   *  keeping the state (crates/gay/src/host/child.rs polls the files for the same). */
   reload() {
     return this.send('reload', async () => {
       const g = this.game;
@@ -352,7 +352,7 @@ class HostedGame {
         this.news = true;
       }
     }
-    // A breakpoint may have paused it (crates/gay/src/host.rs replies with this too).
+    // A breakpoint may have paused it (crates/gay/src/host/child.rs replies with this too).
     if (this.debug) this.debug = (await g.ys.debugState()).data ?? null;
     this.changed();
   }
@@ -546,7 +546,7 @@ export class Hosts {
     const h = this.games.get(id);
     if (!h) { this.parent.log(`[host] no hosted game "${id}" (open it first)`); return; }
     this.dirty = true;
-    // New files are a new program: a new runtime, as for a stuck game (crates/gay/src/host.rs too).
+    // New files are a new program: a new runtime, as for a stuck game (crates/gay/src/host/child.rs too).
     const newFiles = e.game === 'restart' && e.files && JSON.stringify(e.files) !== JSON.stringify(h.opened?.files);
     if (e.game === 'restart' && (newFiles || h.stuck || h.game?.ys.dead || (!h.game && !h.busy))) {
       // Stuck, or its runtime crashed: a new runtime, opened the way it was,
@@ -598,7 +598,7 @@ export class Hosts {
           h.opened['time-limit'] = timeLimit(e);
           await g.ys.setCallLimit?.(timeLimit(e));
         }
-        // A load error stays until the code is fixed (crates/gay/src/host.rs too).
+        // A load error stays until the code is fixed (crates/gay/src/host/child.rs too).
         if (g.loadFailed) break;
         g.error = null;
         await g.startNow(g.seed);

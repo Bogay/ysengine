@@ -53,7 +53,7 @@ impl Headless {
     }
 
     /// `game`, already open, on `inputs`, drawn at `vfx_quality` (a hosted
-    /// game's `movie`: src/host.rs).
+    /// game's `movie`: src/host/child.rs).
     pub(crate) fn with_game(mut game: Game, inputs: VecDeque<Value>, vfx_quality: f64) -> Result<Headless> {
         let instance = gay_render::gpu::instance();
         let (mut gpu, _) = pollster::block_on(gay_render::gpu::Gpu::new(&instance, None, None, packs::GameAssets::of(&game.dir)))?;

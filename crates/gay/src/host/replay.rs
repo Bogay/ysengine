@@ -9,6 +9,9 @@
 //! a hosting game can learn a whole run ahead of showing it.
 
 use super::*;
+use super::child::Child_;
+use gay_core::game::Game;
+use gay_core::save::Saves;
 
 /// What a hosted game's process has of its recording.
 pub(super) struct Replay {

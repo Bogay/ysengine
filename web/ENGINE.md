@@ -131,7 +131,7 @@ headless `CoreGame` (`hosted` in `web/core-game.js`) with its own `WebGame`, whi
 on the input it routes there. Its files are the folder's with the open effect's `files`, a
 studio's edits or a game package laid over them, and its host's scenes go in as the core's
 overrides (`open`, `setOverrides`). The requests a host makes of it are the core's own calls, as
-on the desktop (`crates/gay/src/host.rs`): `statePaths`, `setState`, `console`, `keep`, `recall`
+on the desktop (`crates/gay/src/host/child.rs`): `statePaths`, `setState`, `console`, `keep`, `recall`
 and `setTimeLimit`.
 
 The debugger and the profiler are the core's as well (`Game::debug`, `Game::profile`). `WebGame`'s

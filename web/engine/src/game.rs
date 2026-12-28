@@ -294,7 +294,7 @@ pub struct WebGame {
     /// The last update's input, with the answers it got, once the page wants them.
     last: Option<String>,
     /// States a host asked to keep (`game` `keep`): name -> (id in YS, tick,
-    /// physics), as the desktop's hosted game keeps them (crates/gay/src/host.rs).
+    /// physics), as the desktop's hosted game keeps them (crates/gay/src/host/child.rs).
     kept: BTreeMap<String, (u64, u64, gay_physics::Physics)>,
 }
 
