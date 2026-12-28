@@ -449,10 +449,11 @@ that names it:
 ```yaml
 defn update(s in):
   if in.pressed.enter:
-    fx: s secret-make("my-server")
-        http-post("add" "https://api.example.com/things" {"name" "a thing"}
-                  {"Authorization" http-secret("my-server")})
-    s
+    then:
+      fx: s secret-make("my-server")
+          http-post("add" "https://api.example.com/things" {"name" "a thing"}
+                    {"Authorization" http-secret("my-server")})
+    else: s
 ```
 
 The value never enters the game, so a recording a player sends with a bug report doesn't hold it. A
