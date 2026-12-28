@@ -1,0 +1,193 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# The wgpu renderer on WebGPU against WebGL2. It opens each game on
+# ?renderer=webgpu and on ?renderer=webgl, restarts it paused with seed 1, runs
+# two ticks with no input, and checks that:
+#   - the WebGPU page really draws on WebGPU (not a quiet WebGL2 fallback);
+#   - neither page logs an error, and the frame isn't one flat colour;
+#   - the two frames match: the pages draw offscreen (?offscreen) and the
+#     pixels are read back from the GPU (renderer.capture / takePixels),
+#     since the container's Chromium loses the WebGPU device on the first
+#     frame it shows on a canvas, and at most 0.5% of them may differ by more
+#     than 8 levels in a channel (rasterisers differ at edges).
+# Frames that don't match are written to out/render-e2e/<game>-{webgpu,webgl}.png.
+# Then it checks falling back to WebGL2 when WebGPU fails (see fallback).
+#
+#   gay script web/render.e2e.ys [GAME ..]      (only those games, and no fallback)
+
+requires =:: [./browser.ys]
+
+# Games that need something this test doesn't give them: multiplayer peers
+# or a relay (tumble, leaderboard), or that open other games (studio); and what is no game.
+LEFT-OUT =: hash-set('.gitignore' 'tumble' 'leaderboard' 'studio')
+
+# The same place on the desktop on both renderers: Chrome may open each page
+# a little further down and right, and portholes draws what its window covers.
+SAME-PLACE =:: |
+  for (const k of ['screenX', 'screenY']) Object.defineProperty(window, k, { get: () => 0 });
+
+# Draw the game's frame and keep its pixels for the other renderer's page (in the origin's
+# cache): [backend, error, whether it is one flat colour].
+DRAW =:: |
+  const g = window.game, name = arguments[0];
+  if (!g.renderer) return ['none', g.error ?? null, true];
+  g.paused = true;
+  // The same room on both renderers: a resizable game's size follows its
+  // window (play.js fit), and the page's layout around it may differ by a
+  // line between runs (231x294 vs 231x307 once), so pin it here.
+  if (g.config.resizable) {
+    g.layout(1100, 700);
+    g.layout = () => {};
+  }
+  await g.start(1);
+  // Two ticks with no input (some games lay out on their first update).
+  const rate = g.config['tick-rate'];
+  for (let i = 0; i < 2; i++) await g.exclusive(() => g.update(rate > 0 ? 1 / rate : 0));
+  // Assets (fonts, sprites) are fetched as the renderer meets them,
+  // and each arrival draws again: draw once, and give them time to land.
+  g.render();
+  await new Promise((r) => setTimeout(r, 1500));
+  g.renderer.capture();
+  g.render();
+  const px = await g.renderer.takePixels();
+  if (!px) return [g.renderer.backend, g.error ?? 'no pixels read back', true];
+  const d = px.data;
+  const cache = await caches.open('render-e2e');
+  await cache.put(`/${name}`, new Response(new Blob([d]), { headers: { width: px.width, height: px.height } }));
+  let flat = true;
+  for (let i = 4; flat && i < d.length; i += 4) flat = d[i] === d[0] && d[i + 1] === d[1] && d[i + 2] === d[2];
+  return [g.renderer.backend, g.error ?? null, flat];
+
+# Compare the two kept frames: {sizes, differ (pixels off by more than 8 levels), of, where}.
+# Where they differ, so a failure on a machine whose pictures can't be fetched still says it.
+COMPARE =:: |
+  const cache = await caches.open('render-e2e');
+  const kept = async (name) => {
+    const r = await cache.match(`/${name}`);
+    return { w: Number(r.headers.get('width')), h: Number(r.headers.get('height')), d: new Uint8Array(await r.arrayBuffer()) };
+  };
+  const a = await kept('webgpu'), b = await kept('webgl');
+  const out = { same: a.w === b.w && a.h === b.h, sizes: `${a.w}x${a.h} and ${b.w}x${b.h}`, of: a.w * a.h, differ: 0, where: null };
+  if (!out.same) return out;
+  let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1, first;
+  for (let i = 0; i < a.d.length; i += 4) {
+    if ([0, 1, 2].every((c) => Math.abs(a.d[i + c] - b.d[i + c]) <= 8)) continue;
+    out.differ++;
+    const x = (i / 4) % a.w, y = Math.floor(i / 4 / a.w);
+    x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y);
+    first ??= `(${x},${y}) webgpu ${a.d.slice(i, i + 3)} webgl ${b.d.slice(i, i + 3)}`;
+  }
+  if (first) out.where = `in x ${x0}..${x1}, y ${y0}..${y1}, first ${first}`;
+  return out;
+
+# Hand over a kept frame as a PNG, a download.
+SAVE =:: |
+  const [kept, name] = arguments;
+  const r = await (await caches.open('render-e2e')).match(`/${kept}`);
+  const c = document.createElement('canvas');
+  c.width = Number(r.headers.get('width')); c.height = Number(r.headers.get('height'));
+  c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(await r.arrayBuffer()), c.width, c.height), 0, 0);
+  const a = document.createElement('a');
+  a.href = c.toDataURL('image/png');
+  a.download = name;
+  a.click();
+
+# Is the frame the page draws now one flat colour?
+FLAT =:: |
+  window.game.renderer.capture();
+  window.game.render();
+  const d = (await window.game.renderer.takePixels())?.data ?? [];
+  for (let i = 4; i < d.length; i += 4) if (d[i] !== d[0] || d[i + 1] !== d[1] || d[i + 2] !== d[2]) return false;
+  return true;
+
+defn main(*names):
+  asks:
+    base =: serve-web()
+    # Plain --enable-unsafe-webgpu: with the Vulkan flags as well, the
+    # container's Chromium sometimes finds no adapter at all.
+    b =: open-browser({'args' ['--enable-unsafe-webgpu']})
+    page-size: b 1200 900
+    before-pages: b SAME-PLACE
+    ask: make-dir('out/render-e2e')
+    keep-downloads: b 'out/render-e2e'
+    all =: ask(list-dir('examples/games'))
+    games =: if(seq(names) names remove(\(contains?(LEFT-OUT _)) all))
+    for-asks [game games]:
+      both: b base game
+    when empty?(names):
+      fallback: b base
+    wd-close: b
+    finish:
+
+defn both(b base game):
+  asks:
+    gpu =: frame-of(b base game 'webgpu')
+    gl =: frame-of(b base game 'webgl')
+    check "$game draws on WebGPU": gpu.0 'BrowserWebGpu'
+    check "$game has no errors": vector(gpu.1 gpu.3 gl.1 gl.3) [nil [] nil []]
+    check "$game's frame isn't blank": gpu.2 false
+    d =: page-js(b COMPARE)
+    ok =: d.same && ((d.differ * 200) <= d.of)
+    check "$game's WebGPU frame matches WebGL2's": if(ok true d) true
+    say: "#    $(d.differ) of $(d.of) pixels differ"
+    when not(ok):
+      page-js: b SAVE vector('webgpu' str(game '-webgpu.png'))
+      page-js: b SAVE vector('webgl' str(game '-webgl.png'))
+      ask: sleep(1000)
+
+# A game's frame on a renderer, its pixels kept under the renderer's name:
+# [backend, error, flat, the errors in the console].
+defn frame-of(b base game renderer):
+  asks:
+    page-logs: b
+    fresh-page: b str(base "play.html?renderer=$renderer&res=game&offscreen#$game")
+    wd-wait: b 'return !!(window.game?.hasState || window.game?.error)' {'timeout' 120}
+    drawn =: page-js(b DRAW [renderer])
+    errors =: wd-errors(b)
+    errors =: remove(\(says(_ /Failed to load resource/)) mapv(\(get(_ 'message')) errors))
+    =>: conj(drawn vec(errors))
+
+# Falling back from WebGPU. Where showing a WebGPU canvas loses the
+# device (this container's Chromium), the page must start on WebGL2 and
+# say why, and a device lost mid-game must be reported and remembered so
+# a reload uses WebGL2. With a working WebGPU it must just draw.
+defn fallback(b base):
+  asks:
+    pong =: str(base 'play.html#pong')
+    page-logs: b
+    open-game: b pong
+    drawing =: drawing-note(b)
+    backend =: wd-js(b 'return window.game.renderer?.backend')
+    say: "# the page is $drawing"
+    flat =: page-js(b FLAT)
+    check 'fallback, the page draws': flat false
+    if backend == 'BrowserWebGpu':
+      skip 'webgpu-lost-device': "WebGPU works here, so the lost-device checks are left out"
+      lost-device: b base pong drawing
+
+defn lost-device(b base pong drawing):
+  asks:
+    check "the note says why WebGPU isn't used": says(drawing /WebGL2 .*WebGPU:\s/) true
+    # Draw offscreen on WebGPU, then show the canvas: the device goes.
+    open-game: b str(base 'play.html?offscreen#pong')
+    wd-js: b 'window.game.renderer.setOffscreen(false);'
+    ask: sleep(1500)
+    logs =: page-logs(b)
+    check 'a device lost mid-game is reported': logged?(logs /draw:\sthe GPU stopped drawing/) true
+    kept =: wd-js(b "return sessionStorage.getItem('gay-engine-renderer')")
+    check 'and remembered for the tab': kept 'webgl'
+    # Straight there: by way of about:blank the tab would forget its sessionStorage.
+    wd-go: b pong
+    wait-game: b
+    again =: drawing-note(b)
+    say: "# the page is $again"
+    flat =: page-js(b FLAT)
+    check 'a reload draws on WebGL2': vector(says(again /WebGL2 .*lost earlier in this tab/) flat) [true false]
+
+# The page's "drawing with ..." note (play.js logs it to the console). An uncaught error there
+# fails the test.
+defn drawing-note(b):
+  asks:
+    logs =: page-logs(b)
+    check 'no uncaught page errors': filterv(\(says(_ /Uncaught/)) logs) []
+    =>: some(\(re-find(/drawing with .*/ _)) logs) || ''

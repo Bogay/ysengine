@@ -110,7 +110,7 @@ function desktop(name, inputs) {
 }
 
 // `node web/core.e2e.mjs webgpu` runs the same checks on WebGPU (plain
-// --enable-unsafe-webgpu, as web/render.e2e.mjs launches it); the default is WebGL2.
+// --enable-unsafe-webgpu, as web/render.e2e.ys launches it); the default is WebGL2.
 // In the cloud container's Chromium (SwiftShader) a WebGPU run sometimes stops at
 // "takePixels: the GPU never finished the copy", so
 // `cargo xtask check --full` runs the WebGL2 one only.

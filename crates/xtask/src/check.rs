@@ -338,6 +338,8 @@ fn browser_e2e_ys(s: &mut Steps) {
     s.run("web-mcp", script("web/mcp.e2e.ys"));
     // Game packages downloaded in the page and hosted from memory.
     s.run("web-game-pack", script("web/game-pack.e2e.ys"));
+    // The wgpu renderer on WebGPU against WebGL2, every game, pixels read back.
+    s.run("web-render", script("web/render.e2e.ys"));
     // Open seats (#485): a desktop player alone, browsers dropping in and out; spectators.
     if !has("Xvfb") || !has("import") {
         return s.skip("web-open-seats", "no Xvfb or ImageMagick import");
@@ -369,8 +371,6 @@ fn browser_e2e(s: &mut Steps) {
     s.run("web-e2e", node(&["web/input.e2e.mjs"]));
     // play.html against the desktop: the same state after the same events, and what only a page does.
     s.run("web-core", node(&["web/core.e2e.mjs"]));
-    // The wgpu renderer on WebGPU against WebGL2, every game, pixels read back.
-    s.run("web-render", node(&["web/render.e2e.mjs"]));
     // A kept game package updated by Range requests, and the whole download where the server ignores Range.
     s.run("web-game-pack-delta", node(&["web/game-pack-delta.e2e.mjs"]));
     // A game in a launcher's sandboxed frame: no storage of its own, saves over the port, the allow list.
