@@ -202,6 +202,7 @@ keyed.answer(keyedIn);
 check('sent with a secret', keyedIn.http.k.ok, true);
 has('no such secret', keyedIn.http.gone.error, 'no secret named "nope"');
 check('secret set', JSON.parse(m.secretSet('{"secret":"set","name":"api","value":"k2"}')), { most: 64, name: 'api', value: 'k2' });
+check('secret make', JSON.parse(m.secretSet('{"secret":"make","name":"api"}')), { make: true, most: 64, name: 'api' });
 has('secret set checks', JSON.parse(m.secretSet('{"secret":"set","name":"a b","value":"x"}')).error, 'name');
 
 // The store opens asynchronously (web/secrets.js), and may be locked.

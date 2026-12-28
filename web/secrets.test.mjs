@@ -233,6 +233,20 @@ class Authenticator {
   check('frame: no prompt', auth.prompts, 0);
 }
 
+// A secret the engine makes (`{"secret" "make"}`): made once, and kept over page loads.
+{
+  const storage = new Storage(), keys = new Keys();
+  const v = new SecretVault('made', { storage, keys });
+  check('make: kept', await v.make('k', 64), null);
+  const { k } = await v.all();
+  check('make: 64 hex digits', /^[0-9a-f]{64}$/.test(k), true);
+  check('make again: kept', await v.make('k', 64), null);
+  check('make again: the same', await new SecretVault('made', { storage, keys }).all(), { k });
+  await v.make('l', 64);
+  check('make another: not the same', (await v.all()).l === k, false);
+  has('make: at most so many', await v.make('m', 2), 'more than 2');
+}
+
 if (failed) {
   console.log(`${failed} failed`);
   process.exit(1);

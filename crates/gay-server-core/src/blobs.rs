@@ -22,6 +22,9 @@
 //!   true "name" "version" "hash" ..}` (`package-check` in the prelude);
 //!   with `"did-document" doc`, its signature is checked against the
 //!   owner's DID document too
+//! - `{"blob" {"creation" handle}}`: what the creation uploaded as `handle`
+//!   says, and the same work packed again as base64 ([`crate::creations`],
+//!   `creation-check` in the prelude)
 //!
 //! A missing blob answers `{"ok" false "missing" true "error" ..}`.
 
@@ -58,6 +61,8 @@ pub enum Ask {
     /// Check the `.gay` uploaded as this handle ([`crate::gaypkg`]), and
     /// its signature against `did`, its owner's DID document, when given.
     Package { handle: String, did: Option<Value> },
+    /// Check the creation uploaded as this handle, and write it again ([`crate::creations`]).
+    Creation(String),
 }
 
 /// A key: 1 to 512 bytes, parts between `/` not empty, `.` or `..`, no
@@ -101,7 +106,7 @@ fn from_base64(b: &str) -> Result<Vec<u8>, String> {
 
 /// Check a `blob` ask's body.
 pub fn parse(v: &Value) -> Result<Ask, String> {
-    let wants = "blob wants {\"put\" key \"from\" handle}, {\"head\" key}, {\"hash\" key}, {\"list\" prefix}, {\"delete\" key}, {\"text\" key}, {\"read\" key}, {\"read-upload\" handle} or {\"package\" handle}";
+    let wants = "blob wants {\"put\" key \"from\" handle}, {\"head\" key}, {\"hash\" key}, {\"list\" prefix}, {\"delete\" key}, {\"text\" key}, {\"read\" key}, {\"read-upload\" handle}, {\"package\" handle} or {\"creation\" handle}";
     let Value::Object(m) = v else { return Err(wants.into()) };
     let key = |k: &str| -> Result<String, String> {
         let s = text_of(m, k)?.ok_or(format!("blob {k} wants a key"))?;
@@ -157,6 +162,9 @@ pub fn parse(v: &Value) -> Result<Ask, String> {
             return Err("blob package: did-document is a DID document (a map)".into());
         }
         return Ok(Ask::Package { handle, did });
+    }
+    if m.contains_key("creation") {
+        return Ok(Ask::Creation(text_of(m, "creation")?.ok_or("blob creation wants an upload's handle")?.to_string()));
     }
     if m.contains_key("list") {
         let prefix = text_of(m, "list")?.unwrap_or("").to_string();

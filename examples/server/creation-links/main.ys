@@ -1,0 +1,36 @@
+!ys-0
+
+# Players' creations shared by a link (docs/plugins/creation-links.md): a game
+# uploads a work and gets a link, whoever has the link opens it, and the
+# player who uploaded it can delete it. No accounts and no public list.
+# README.md has the setup and what the operator does.
+#
+#   gay-server dev examples/server/creation-links          # http://127.0.0.1:7882
+#   gay run rulewright --server creations=http://127.0.0.1:7882
+
+routes =: conj(CREATION-LINK-ROUTES ['GET' '/' 'home'])
+
+# A browser game asks from another origin.
+middleware =:: [cors, links]
+
+SITE =: 'https://gay-engine-website.bogay.workers.dev'
+
+# The games to take works of, each with its kinds and where it runs in a browser.
+GAMES =::
+  gay-engine-website.bogay.workers.dev/rulewright:
+    name: Rulewright
+    kinds: [works]
+    play:: "$SITE/examples/games/rulewright/"
+  gay-engine-website.bogay.workers.dev/weftwork:
+    name: Weftwork
+    kinds: [graph]
+    play:: "$SITE/examples/games/weftwork/"
+
+defn options(req)::
+  games:: GAMES
+  off:: (req.env.UPLOADS == 'off')
+  admin:: req.secrets.ADMIN_KEY
+
+defn links(next): creation-links-with(next options)
+
+defn home(req): text("Works that players shared by a link. There is no list of them.\n")

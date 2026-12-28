@@ -31,6 +31,7 @@ const YS_E2E: &[&str] = &[
     "crates/gay-server/tests/actors.e2e.ys",
     "tests/server/relay.e2e.ys",
     "tests/server/share-relay.e2e.ys",
+    "tests/server/creation-links.e2e.ys",
 ];
 
 /// The apps' tests on both targets, the website's export (every link between the docs),
@@ -38,7 +39,8 @@ const YS_E2E: &[&str] = &[
 /// also as a Cloudflare Worker. In YS: the leaderboard's 42 HTTP checks, the cloud-saves
 /// flows, signing in with the fake GitHub, a package registry with gay pkg, a cartridge
 /// shelf, the website's code colours, the quick-match queue, channels over real streams,
-/// actors and the game relay over WebSockets, and the share relay with a fake Discord. In
+/// actors and the game relay over WebSockets, the share relay with a fake Discord, and works
+/// shared by a link. In
 /// JavaScript: level-hub and github-sign-in in a browser, the website's docs search on its
 /// wasm module, the merge queue with a fake GitHub, and every kind of ask.
 pub fn apps(log: &mut Log) -> bool {

@@ -49,6 +49,7 @@ pub mod jobs;
 pub mod lag;
 pub mod oidc;
 pub mod packages;
+pub mod creations;
 pub mod gaypkg;
 pub mod password;
 pub mod plugin_file;

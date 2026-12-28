@@ -170,6 +170,12 @@ export class Passkey {
   }
 }
 
+/** The secret that a `secret` `make` effect keeps: 32 random bytes as hex
+ *  digits, as on the desktop (crates/gay-http/src/secrets.rs). */
+export function randomSecret(crypto = globalThis.crypto) {
+  return [...crypto.getRandomValues(new Uint8Array(32))].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
 /** What a refused or cancelled WebAuthn prompt says. */
 const promptError = (e) => (e?.name === 'NotAllowedError' ? 'the passkey prompt was cancelled or timed out' : `${e?.name ?? 'Error'}: ${e?.message ?? e}`);
 
@@ -383,12 +389,28 @@ export class SecretVault {
   /** Keep (value null: forget) one secret; `most` is the game's limit.
    *  Resolves to an error message, or null when kept. */
   set(name, value, most) {
+    return this.change(name, () => value, most);
+  }
+
+  /** Keep a random secret, unless the game keeps one by that name.
+   *  Resolves as set does. */
+  make(name, most) {
+    return this.change(name, (kept) => kept ?? randomSecret(this.crypto), most);
+  }
+
+  /** Keep what `f` gives for the secret's value now (undefined: none kept).
+   *  @param {string} name @param {(kept: string | undefined) => string | null | undefined} f
+   *  @param {number} most @returns {Promise<string | null>} */
+  change(name, f, most) {
     return this.then(async () => {
       let o;
       try { o = await this.open(); } catch (e) { return `${JSON.stringify(name)} not kept: secrets are locked: ${e.message}`; }
+      const kept = Object.hasOwn(o.secrets, name) ? o.secrets[name] : undefined;
+      const value = f(kept);
+      if (value === kept) return null;
       const next = { ...o.secrets };
       if (value == null) delete next[name];
-      else if (!(name in next) && Object.keys(next).length >= most) return `more than ${most} secrets`;
+      else if (kept === undefined && Object.keys(next).length >= most) return `more than ${most} secrets`;
       else next[name] = value;
       const was = o.secrets;
       o.secrets = next;

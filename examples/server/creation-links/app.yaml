@@ -1,0 +1,12 @@
+# Players' creations shared by a link (README.md), with the creation-links plugin.
+port: 7882
+requires: [rate-limit, html, creation-links]
+db: .data/creations.sqlite
+blobs: .data/blobs
+# UPLOADS=off takes no new works; the links there are go on.
+env: [UPLOADS]
+# The operator's key, for hiding a work and reading reports.
+secrets: [ADMIN_KEY]
+limits:
+  upload-mb: 1          # a work is at most 256 KB (the plugin's max-kb)
+  asks: 16

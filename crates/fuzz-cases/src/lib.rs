@@ -1380,6 +1380,9 @@ fn creation(data: &[u8]) -> Result<(), Finding> {
     if again.about != c.about || again.content != c.content {
         return Err(Finding(format!("written again, {:?} became {:?}", c.about, again.about)));
     }
+    if creation::repack(&bytes).map_err(|e| Finding(format!("a creation that was read can't be packed again: {e}")))?.1 != c {
+        return Err(Finding("packed again, it is not the same creation".into()));
+    }
     // Whoever reads the pack as any other asset pack gets the same words.
     let text = std::str::from_utf8(data).map_err(|e| Finding(e.to_string()))?;
     let plain = load::<load::Yaml>(text).map_err(|e| Finding(format!("another YAML reader refuses it: {e}")))?.0;

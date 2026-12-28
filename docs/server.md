@@ -370,6 +370,13 @@ defn show(req): blob-reply(str("pictures/" req.params.name) hash-map("cache-cont
   each), such as a cartridge's `cart.yaml`; such a file that isn't YAML makes the package
   refused. The registry and shelf plugins use it
   (plugins/registry, plugins/shelf).
+- `creation-check(handle)`: what a [creation](creation.md) uploaded as `handle` holds, read by the
+  rules games read one with: `{"ok" true "game" "kind" "version" "title" "about" "author" "license"
+  "from"}` as its `creation.yaml` says them, the `"type"` and `"data-size"` of its data, how many
+  `"assets"`, the hashes `"content"` and `"file"`, and the creation written again in `"bytes"`
+  (base64, of `"size"` bytes) to keep with `blob-put-bytes`: the files and hashes stay, and what the
+  hashes don't cover is gone. A file that isn't a creation is `{"ok" false "code" c "error" ..}`,
+  `c` one of `too-big`, `damaged`, `not-creation` and `newer`. The [creation-links](plugins/creation-links.md) plugin uses it.
 - A missing key answers `{"ok" false "missing" true "error" ..}`.
 - `blob-reply(key)`, `blob-reply(key headers)`: a reply that sends the stored file, with its
   `content-type`, an `ETag` (its sha256), `accept-ranges`, and `cache-control: no-cache`
@@ -919,6 +926,7 @@ does. gay-server has the ones that need no engine:
 | [webdriver](plugins/webdriver.md) | for [`gay script`](scripts.md), not for apps: a real browser driven over WebDriver, to test a page or a game's browser build |
 | [quick-match](plugins/quick-match.md) | a matchmaking queue for games: players by mode and rating, a wider range the longer they wait, your own rule, a relay room for each match; its own table. `examples/server/quick-match` is an app on it |
 | [share](plugins/share.md#a-relay) | a relay for the clips and bug reports of games: checks, files with links that can't be guessed or signed bucket uploads, Discord messages, your own notifiers; its own tables and blobs. `examples/server/share-relay` is an app on it |
+| [creation-links](plugins/creation-links.md#a-server-for-your-game) | players' [creations](creation.md) shared by a link, without accounts: uploads checked by the server, a page for each work, deleting with the key that uploaded it, reports, taking a work down; its own tables and blobs. `examples/server/creation-links` is an app on it |
 | [registry](plugins/registry.md) | a package registry for `gay pkg`: index, search, files, publish (the `.gay` checked by the server), yanks and owners; its own tables and blobs. `examples/server/registry` is an app on it |
 | [shelf](plugins/shelf.md) | a shelf of [cartridges](cartridges.md) for shell games: uploads with an API token (each `.gay` checked by the server), `shelf.json` lists, private shelves by code, the files; its own tables and blobs. `examples/server/cart-shelf` is an app on it |
 | [html](plugins/html.md) | HTML as YAML data, Pug-style (`div.card#id(attr=value)`), escaped by default, rendered on its own or as a template; `requires: [html]` loads template too. `/shelf` in `examples/server/pages` uses it |

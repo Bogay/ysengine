@@ -45,6 +45,7 @@ game an id too, `package: {id: <domain>/<name>}`: a work carries it, so that a g
 `creation-pack` gives the file's bytes as base64. The game writes them to a `user://` file with
 `fs-write-bytes`, then hands that file to the player with `fs-offer`, or sends it with `http-upload`
 ([The player's own files](prelude/fs.md#the-players-own-files)).
+The [creation-links](plugins/creation-links.md) plugin does that and gives the player a link.
 
 - **The data is text.** The game writes its content as JSON, YAML or a text of its own, and gets the same
   text back. `version` is the version of that content: raise it when an older game can no longer read it.

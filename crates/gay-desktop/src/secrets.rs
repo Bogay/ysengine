@@ -21,7 +21,7 @@
 //! one wait for it (crates/gay-http, `Lookup::Opening`), nothing else does.
 //! Errors name the game and the secret, never a value.
 
-use crate::http::{Lookup, SecretStore};
+use crate::http::{Change, Lookup, SecretStore};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -310,7 +310,7 @@ pub struct Store {
     backend: Backend,
     state: State,
     /// `secret` effects that came while the store was opening, in order.
-    sets: Vec<(String, Option<String>)>,
+    sets: Vec<(String, Change)>,
 }
 
 impl Store {
@@ -350,8 +350,8 @@ impl Store {
         match r {
             Ok(mut v) => {
                 if !sets.is_empty() {
-                    for (name, value) in sets {
-                        if let Err(e) = crate::http::set_secret(&mut v.map, name, value) {
+                    for (name, change) in sets {
+                        if let Err(e) = crate::http::change_secret(&mut v.map, name, change) {
                             gay_formats::note!("[secret] {e}");
                         }
                     }
@@ -391,16 +391,16 @@ impl SecretStore for Store {
         }
     }
 
-    fn set(&mut self, name: String, value: Option<String>) -> Result<(), String> {
+    fn change(&mut self, name: String, change: Change) -> Result<(), String> {
         self.poll();
         match &mut self.state {
             State::Open(v) => {
-                crate::http::set_secret(&mut v.map, name, value)?;
+                crate::http::change_secret(&mut v.map, name, change)?;
                 v.save()
             }
             State::Locked(why) => Err(format!("{name:?} not kept: secrets are locked: {why}")),
             State::Closed(_) | State::Opening(_) => {
-                self.sets.push((name, value));
+                self.sets.push((name, change));
                 Ok(())
             }
         }
@@ -550,7 +550,7 @@ mod tests {
     }
 
     fn set(s: &mut Store, name: &str, value: Option<&str>) {
-        s.set(name.into(), value.map(str::to_string)).unwrap();
+        s.change(name.into(), value.map_or(Change::Forget, |v| Change::Keep(v.into()))).unwrap();
     }
 
     #[test]
@@ -599,7 +599,7 @@ mod tests {
         std::fs::write(&a, &env).unwrap();
         let mut s = Store::with_keys(a.clone(), Backend::Auto, keys.open());
         assert!(matches!(get(&mut s, "k"), Lookup::Locked(_)));
-        assert!(s.set("k".into(), Some("new".into())).unwrap_err().contains("secrets are locked"));
+        assert!(s.change("k".into(), Change::Keep("new".into())).unwrap_err().contains("secrets are locked"));
         assert_eq!(std::fs::read_to_string(&a).unwrap(), env);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -662,6 +662,21 @@ mod tests {
     }
 
     #[test]
+    fn a_made_secret_waits_for_the_store_and_stays() {
+        let dir = tmp("made");
+        let file = dir.join("g-77777777.json");
+        let mut s = Store::with_keys(file.clone(), Backend::Auto, none());
+        s.change("key".into(), Change::Make).unwrap();
+        let Lookup::Found(made) = get(&mut s, "key") else { panic!("no secret was made") };
+        assert_eq!(made.len(), 64);
+        drop(s);
+        let mut s = Store::with_keys(file, Backend::Auto, none());
+        s.change("key".into(), Change::Make).unwrap();
+        assert_eq!(get(&mut s, "key"), Lookup::Found(made));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn the_secrets_limit_holds() {
         let dir = tmp("limit");
         let mut s = Store::with_keys(dir.join("g-66666666.json"), Backend::Auto, none());
@@ -669,7 +684,7 @@ mod tests {
         for i in 0..crate::http::MAX_SECRETS {
             set(&mut s, &format!("k{i}"), Some("v"));
         }
-        assert!(s.set("one-more".into(), Some("v".into())).unwrap_err().contains("more than"));
+        assert!(s.change("one-more".into(), Change::Keep("v".into())).unwrap_err().contains("more than"));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

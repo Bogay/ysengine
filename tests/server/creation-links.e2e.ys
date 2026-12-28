@@ -1,0 +1,171 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# The creation-links app (the creation-links plugin) on gay-server and on
+# wrangler dev: uploading a work, its page, its file and the answer for a
+# game, deleting it with the key that uploaded it, reports, hiding a work by
+# its content, and what the server refuses.
+#
+#   gay script tests/server/creation-links.e2e.ys
+#
+# GAY_SERVER names the binary (target/release/gay-server by default),
+# WRANGLER the wrangler to run (or on PATH); without wrangler only
+# gay-server runs.
+
+requires =:: [creation, ./harness.ys]
+
+APP =: 'examples/server/creation-links'
+GAME =: 'gay-engine-website.bogay.workers.dev/rulewright'
+ADMIN =: 'an-operators-key-for-this-test'
+ANN =: apply(str repeat(8 'a11ce5ed'))
+BO =: apply(str repeat(8 'b0b0cafe'))
+TEXT =: 'text/html; charset=utf-8'
+
+# A work as Rulewright packs one, with `over` in place of some of it.
+WORK =::
+  game:: GAME
+  kind: works
+  version: 1
+  type: json
+  data: '{"x": 1}'
+  title: '<b>Smelter</b> {{w.send}}'
+  author: Ann
+  about: "Two lines.\nhttps://example.com"
+  license: CC-BY-4.0
+defn work(over): creation-pack(merge(WORK over))
+
+# Upload a work's bytes with a delete key.
+defn send(base key bytes):
+  asks:
+    dir =: ask(temp-dir())
+    ask: write-bytes("$dir/work.gay" bytes)
+    r =: request(base 'post' '/v1/creations' {'headers' key-of(key) 'file' "$dir/work.gay" 'type' 'application/octet-stream'})
+    ask: remove-tree(dir)
+    =>: r
+defn key-of(key): if(key hash-map('authorization' key) {})
+
+defn give(base code): get-it(base "/v1/creations/$code")
+defn page(base code tongue): request(base 'get' "/c/$code" {'headers' {'accept-language' tongue}})
+defn delete(base code key): request(base 'post' "/v1/creations/$code/delete" {'headers' key-of(key) 'body' {}})
+defn admin(base what key):
+  request: base if((what == 'reports') 'get' 'post') "/admin/creations/$what" if((what == 'reports') {'token' key} {'token' key 'body' {}})
+defn report(base code reason words):
+  request: base 'post' "/c/$code/report" {'form' {'reason' reason 'words' words}}
+defn has?(r part): clojure::string/includes?(str(r.text) part)
+defn said(r): vector(r.status get(r.body 'code'))
+
+defn checks(base):
+  asks:
+    a =: work({})
+    up =: send(base ANN a.bytes)
+    code =: str(up.body.code)
+    check 'a work uploaded': vector(up.status boolean(re-matches(/[0-9A-HJKMNP-TV-Z]{12}/ code)) up.body.link up.body.content up.body.file)
+      vector(201 true "/c/$code" a.content a.file)
+    again =: send(base BO a.bytes)
+    check 'the same work again has a code of its own': vector(again.status (again.body.code == code)) [201 false]
+
+    got =: give(base code)
+    check 'a game gets the file back': vector(got.status got.body.bytes got.body.game got.body.content) vector(200 a.bytes GAME a.content)
+    check 'from any origin': get(got.headers 'access-control-allow-origin') '*'
+    typed =: give(base clojure::string/lower-case(clojure::string/replace(code '0' 'o')))
+    check 'a code typed another way': typed.status 200
+    dir =: ask(temp-dir())
+    file =: request(base 'get' "/c/$code/file" {'as' 'file' 'to' "$dir/work.gay"})
+    kept =: ask(hash-file("$dir/work.gay"))
+    ask: remove-tree(dir)
+    check 'the file is a download': vector(file.status kept.size get(file.headers 'content-disposition') get(file.headers 'content-type'))
+      vector(200 a.size "attachment; filename=\"$code.gay\"" 'application/octet-stream')
+
+    pages: base code
+    refused: base a
+    deleting: base code str(again.body.code) a
+    hiding: base a
+
+# What a visitor sees.
+defn pages(base code):
+  asks:
+    p =: page(base code 'en')
+    check 'its page': vector(p.status get(p.headers 'content-type') get(p.headers 'x-robots-tag')) vector(200 TEXT 'noindex')
+    check "a stranger's words are text": vector(has?(p '&lt;b&gt;Smelter&lt;/b&gt; {{w.send}}') has?(p '<b>Smelter') has?(p 'href="https://example.com')) [true false false]
+    check 'and not in the title': has?(p '<title>A work for Rulewright</title>') true
+    check 'a button to the game': has?(p "/examples/games/rulewright/?param.creation=$code\"") true
+    zh =: page(base code 'zh-TW,zh;q=0.9,en;q=0.8')
+    check 'in Chinese': vector(has?(zh 'lang="zh-Hant"') has?(zh '檢舉這個作品')) [true true]
+    none =: page(base 'AAAABBBBCCCC' 'en')
+    check 'no such work': none.status 404
+
+defn refused(base a):
+  asks:
+    r =: send(base nil a.bytes)
+    check 'no key': said(r) [401 'key']
+    r =: send(base ANN 'aGVsbG8=')
+    check 'no creation': said(r) [422 'damaged']
+    b =: work({'game' 'a.example/other'})
+    r =: send(base ANN b.bytes)
+    check 'another game': said(r) [422 'game']
+    b =: work({'kind' 'map'})
+    r =: send(base ANN b.bytes)
+    check 'another kind': said(r) [422 'kind']
+    noise =: work({'type' 'txt' 'data' apply(str map(\(str(mod((_ * _ * 7919) 1000003) ' ')) range(100000)))})
+    r =: send(base ANN noise.bytes)
+    check 'too large': said(r) [413 'too-big']
+
+defn deleting(base code other a):
+  asks:
+    r =: delete(base code nil)
+    check 'deleting takes the key': said(r) [401 'key']
+    r =: delete(base code BO)
+    check "not another player's": said(r) [404 'gone']
+    r =: delete(base code ANN)
+    check 'the uploader deletes it': vector(r.status r.body.ok) [200 true]
+    r =: give(base code)
+    check 'it is gone': said(r) [404 'gone']
+    r =: request(base 'get' "/c/$code/file" {})
+    check 'so is its file': r.status 404
+    r =: delete(base code ANN)
+    check 'and can not be deleted twice': said(r) [404 'gone']
+    r =: give(base other)
+    check 'the same work under the other code stays': vector(r.status r.body.bytes) vector(200 a.bytes)
+
+defn hiding(base a):
+  asks:
+    up =: send(base ANN a.bytes)
+    code =: str(up.body.code)
+    renamed =: work({'title' 'Another title'})
+    up2 =: send(base BO renamed.bytes)
+    r =: report(base code 'nonsense' '')
+    check 'a report says why': r.status 400
+    r =: report(base code 'copied' 'I made this')
+    check 'a report': vector(r.status has?(r 'Thank you')) [200 true]
+    r =: admin(base 'reports' nil)
+    check 'reports are for the operator': said(r) [401 'admin']
+    r =: admin(base 'reports' 'another-key')
+    check 'with their key': said(r) [401 'admin']
+    r =: admin(base 'reports' ADMIN)
+    check 'the operator reads it': mapv(\(select-keys(_ ['code' 'reason' 'words' 'title' 'gone'])) r.body.reports)
+      vector(hash-map('code' code 'reason' 'copied' 'words' 'I made this' 'title' WORK.title 'gone' false))
+    r =: admin(base "$code/hide" ADMIN)
+    check 'and hides the work': said(r) vector(200 code)
+    r =: give(base code)
+    check 'its link stops': said(r) [404 'gone']
+    r =: give(base str(up2.body.code))
+    check 'the same content under another title too': said(r) [404 'gone']
+    r =: send(base ANN renamed.bytes)
+    check 'and can not come back': said(r) [403 'hidden']
+    r =: admin(base 'reports' ADMIN)
+    check 'its reports are done': r.body.reports []
+    r =: admin(base "$code/show" ADMIN)
+    shown =: give(base code)
+    check 'shown again': vector(r.status shown.status) [200 200]
+    report: base code 'other' ''
+    r =: admin(base "$code/keep" ADMIN)
+    left =: admin(base 'reports' ADMIN)
+    shown =: give(base code)
+    check 'a report put aside': vector(left.body.reports shown.status) [[] 200]
+    r =: admin(base "$code/delete" ADMIN)
+    gone =: give(base code)
+    check 'the operator deletes one': vector(r.status gone.status) [200 404]
+
+defn main():
+  asks:
+    on-both: APP hash-map('env' fn([_] hash-map('ADMIN_KEY' ADMIN))) checks
+    finish:

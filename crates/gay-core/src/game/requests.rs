@@ -158,7 +158,7 @@ impl Game {
     /// Keep the secrets of these `secret` effects (the store writes them out).
     pub(super) fn keep_secrets(&mut self, sets: &[Value]) {
         for e in sets {
-            let kept = crate::http::secret_effect(e).and_then(|(name, value)| self.http.secrets.set(name, value));
+            let kept = crate::http::secret_effect(e).and_then(|(name, change)| self.http.secrets.change(name, change));
             if let Err(err) = kept {
                 crate::note!("[secret] {err}");
             }

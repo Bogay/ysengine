@@ -12,7 +12,7 @@ publish = false
 images = ["gay-formats/media"]
 # Send requests natively, each on a thread, trusting the system's
 # certificates (Threads, send). Native targets only.
-ureq = ["dep:ureq", "dep:rustls-native-certs"]
+ureq = ["dep:ureq", "dep:rustls-native-certs", "dep:getrandom"]
 
 [dependencies]
 gay-formats = { path = "../gay-formats" }
@@ -20,6 +20,8 @@ serde_json = { version = "1", features = ["float_roundtrip"] }
 url = "2"
 ureq = { version = "3", optional = true, default-features = false, features = ["rustls"] }
 rustls-native-certs = { version = "0.8", optional = true }
+# The secret that a `secret` `make` effect keeps; a page makes its own (web/secrets.js).
+getrandom = { version = "0.3", optional = true }
 
 [dev-dependencies]
 gay-test-tmp = { path = "../gay-test-tmp" }

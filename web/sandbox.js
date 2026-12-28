@@ -21,6 +21,7 @@
 import { CoreGame } from './core-game.js';
 import { openUrl } from './engine.js';
 import { MemoryFolder } from './fs.js';
+import { randomSecret } from './secrets.js';
 import { checkNotify } from './notify.js';
 import { loadedEngine } from './wasm.js';
 
@@ -72,6 +73,10 @@ export class PortSecrets {
     else this.secrets[name] = value;
     this.post({ op: 'secret', name, value: value ?? null });
     return null;
+  }
+
+  async make(name, most) {
+    return Object.hasOwn(this.secrets, name) ? null : this.set(name, randomSecret(), most);
   }
 }
 
@@ -149,7 +154,8 @@ export class SandboxedGame extends CoreGame {
   /** The launcher's secrets, or none at all without "secrets" allowed. */
   secrets() {
     if (this.allowed().secrets) return this.box.secrets;
-    return { all: async () => ({}), set: async () => 'not kept: a sandboxed game, without "secrets" allowed' };
+    const refused = async () => 'not kept: a sandboxed game, without "secrets" allowed';
+    return { all: async () => ({}), set: refused, make: refused };
   }
 
   notifyEffect(fx) {

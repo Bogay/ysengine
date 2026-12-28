@@ -38,14 +38,32 @@ fn secrets_go_into_headers_only_as_the_request_leaves() {
 #[test]
 fn secret_effects() {
     let set = |v: Value| secret_effect(&json!({"secret": "set", "name": "github", "value": v}));
-    assert_eq!(set(json!("ghp_x")), Ok(("github".into(), Some("ghp_x".into()))));
-    assert_eq!(set(Value::Null), Ok(("github".into(), None)));
-    assert_eq!(set(json!("")), Ok(("github".into(), None)));
+    assert_eq!(set(json!("ghp_x")), Ok(("github".into(), Change::Keep("ghp_x".into()))));
+    assert_eq!(set(Value::Null), Ok(("github".into(), Change::Forget)));
+    assert_eq!(set(json!("")), Ok(("github".into(), Change::Forget)));
     assert!(set(json!("a\nb")).unwrap_err().contains("line break"));
     assert!(set(json!(7)).unwrap_err().contains("string"));
     assert!(set(json!("x".repeat(MAX_SECRET + 1))).unwrap_err().contains("longer"));
     assert!(secret_effect(&json!({"secret": "get", "name": "github"})).unwrap_err().contains("unknown"));
     assert!(secret_effect(&json!({"secret": "set", "name": ""})).unwrap_err().contains("name"));
+    assert_eq!(secret_effect(&json!({"secret": "make", "name": "key"})), Ok(("key".into(), Change::Make)));
+    assert!(secret_effect(&json!({"secret": "make"})).unwrap_err().contains("name"));
+}
+
+/// A made secret is random, and the one a game keeps stays.
+#[test]
+#[cfg(feature = "ureq")]
+fn a_made_secret_is_made_once() {
+    let mut store = std::collections::BTreeMap::new();
+    store.change("a".into(), Change::Make).unwrap();
+    store.change("b".into(), Change::Make).unwrap();
+    let (a, b) = (store["a"].clone(), store["b"].clone());
+    assert!(a.len() == 64 && a != b && a.bytes().all(|c| c.is_ascii_hexdigit()), "{a} {b}");
+    store.change("a".into(), Change::Make).unwrap();
+    assert_eq!(store["a"], a);
+    store.change("a".into(), Change::Forget).unwrap();
+    store.change("a".into(), Change::Make).unwrap();
+    assert_ne!(store["a"], a);
 }
 
 /// A live game fills the header from its secrets as it sends; a missing

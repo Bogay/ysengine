@@ -69,6 +69,10 @@ defn http-secret(name): hash-map("secret" name)
 # and recordings; a nil or empty value forgets it. Only a live run keeps it.
 defn secret-set(name value): hash-map("secret" "set" "name" name "value" value)
 
+# Keep a random secret under name, made by the engine: the game never sees it.
+# One that is kept already stays, so ask before each request that names it.
+defn secret-make(name): hash-map("secret" "make" "name" name)
+
 # The answer to the request with this id, or nil when this input brings no
 # such answer: {"ok" bool "status" n "body" data}, plus "text" when the
 # response was not JSON and "error" when no response came (status 0).

@@ -85,6 +85,16 @@ pub const PACKAGES: &[Package] = &[
         migrations: &[("001-share.sql", include_str!("../../../plugins/share/migrations/001-share.sql"))],
     },
     Package {
+        name: "creation-links",
+        // It uses rate-limit and html, which app.yaml names too, as with share.
+        requires: &[],
+        files: &[
+            ("30-creation-links.ys", include_str!("../../../plugins/creation-links/server/30-creation-links.ys")),
+            ("40-creation-links-page.ys", include_str!("../../../plugins/creation-links/server/40-creation-links-page.ys")),
+        ],
+        migrations: &[("001-creation-links.sql", include_str!("../../../plugins/creation-links/migrations/001-creation-links.sql"))],
+    },
+    Package {
         name: "registry",
         requires: &["auth"],
         files: &[("30-registry.ys", include_str!("../../../plugins/registry/30-registry.ys"))],
