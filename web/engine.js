@@ -899,6 +899,7 @@ export class Game {
   /** @param {any} _input */
   lockstepTick(_input) { throw new Error(NO_CORE); }
   redraw() { throw new Error(NO_CORE); }
+  followCore() { throw new Error(NO_CORE); }
   /** @returns {Promise<void>} */
   async freshView() { throw new Error(NO_CORE); }
 
