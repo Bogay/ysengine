@@ -1,0 +1,8 @@
+name: conflict
+version: "1.0"
+description: Where two versions of a file conflict, as git merges them.
+kind: wasm
+functions:
+  lines:
+    args: base ours theirs
+    doc: "The places where merging two versions of a text conflicts, as [first last] lines of ours, 1 the first; [n n-1] is before line n, where ours has nothing. An empty list when they merge."

@@ -1,0 +1,25 @@
+# The conflict plugin's source: Rust built to a WebAssembly module, which
+# ../plugins/conflict/conflict.wasm is. Rebuild it with ./build.sh after a change.
+[package]
+name = "conflict"
+version = "1.0.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Its own workspace, apart from the engine's.
+[workspace]
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+gay-guest-abi = { path = "../../../../crates/gay-guest-abi" }
+imara-diff = { version = "0.2", default-features = false }
+
+[profile.release]
+opt-level = "s"
+lto = true
+panic = "abort"
+codegen-units = 1
+strip = true

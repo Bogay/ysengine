@@ -11,8 +11,9 @@ secrets:
   GITHUB_APP_KEY:
   GH_TOKEN: {hosts: [api.github.com, 'env:GITHUB_API']}
 cron: ['* * * * *']
-requires: [html]
+requires: [html, conflict]
 limits:
   asks: 100             # a run that looks at two tries and two of the queue
   body-kb: 1024         # a webhook with a long pull request in it
+  cpu-ms: 2000          # merging a long file that conflicts, to say where
   deadline-ms: 40000    # less than main.ys LOCK-MS, so two runs never overlap

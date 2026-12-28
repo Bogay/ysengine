@@ -67,6 +67,27 @@ the rest, one step at a time, by looking at what is so on GitHub now, so a run t
 picked up by the next. One run holds the queue at a time. An empty queue asks GitHub nothing, and
 neither does a visit to the page: the runs keep what it shows.
 
+## When it conflicts
+
+GitHub's API says that a merge conflicts, not where. GAYtekeeper has no git to ask, so it reads the
+files both sides changed and merges them itself, and its comment says what it found:
+
+```text
+it conflicts with main in `web/engine.js` (lines 120-134 and 300 there, by #1410), and perhaps in
+`docs/old.md` (deleted or renamed there, by #1399).
+```
+
+- The lines are those of `main` when it tried. The numbers after "by" are the pull requests that
+  changed the file on `main` since the two parted, from the titles of their squashes; not each has
+  to be at those lines.
+- "Perhaps" is a file that `main` deleted or renamed, that is no text, or that is too long to read.
+- It looks at the first 100 files of the pull request and reads 4 that both sides changed. The
+  comment says when there are more.
+- When GitHub doesn't answer or the run is cut short, the comment is only "it conflicts with main".
+
+The merge is a function in Rust, in the WebAssembly plugin `plugins/conflict` with its source in
+`plugin-src`. `plugin-src/build.sh` builds it and holds it against `git merge-tree`.
+
 ## Reviews and CODEOWNERS
 
 It needs no `CODEOWNERS` settings of its own. Let a ruleset of the repository ask for a pull
@@ -186,6 +207,8 @@ the server sends the token to GitHub's API alone.
   between.
 - It tests one pull request at a time, so a queue takes as long as its CI runs added up.
 - There is no `rollup` (several pull requests in one test) and no `r=name` or `delegate`.
+- On Cloudflare's Free plan a run may use 10 ms of CPU, which saying where a long file conflicts can
+  take more than. The run is cut short then, and the next one drops the pull request without it.
 - GitHub is asked for `main` right before the merge. A push by hand in the second between the two
   is merged onto untested.
 - The same goes for the branch the pull request is for. Its author can change that on GitHub without
