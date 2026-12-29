@@ -25,6 +25,7 @@ Where things are:
 |---|---|
 | `crates/gay/` | The desktop engine, the `gay` binary (window, input, audio, effects, online play, CLI) |
 | `crates/gay-core/` | The game core, with no IO of its own (the `Platform`'s): one game's open, tick, requests and reload (`src/game/`), YS, input, scenes, the view tree, `fs` rules, saves, packs, capabilities, sandbox, notify and dialog queues; builds for wasm32 too |
+| `crates/gay-shell/` | What decides when a game updates, for the window's loop and the browser page's: ticks, `update-again` and `wake-in` (`src/clock.rs`), and which updates wait for the screen's refresh (`src/refresh.rs`) |
 | `crates/gay/src/app/` | The window and event loop (`gay run`, online play, recording) |
 | `crates/gay/src/render/` | The renderer tests that open a game |
 | `crates/gay/src/network/` | Online play over WebSocket/WebTransport (the client), rollback, `gay token` (the wire format and netcode are in gay-formats) |

@@ -130,18 +130,8 @@ impl App {
             return;
         }
         for e in fx {
-            if e.get("update-again").is_some_and(|v| v.as_bool() != Some(false)) {
-                self.again = true;
-            }
-            match e.get("wake-in") {
-                None => {}
-                Some(v) => match v.as_f64() {
-                    Some(secs) if secs.is_finite() && secs >= 0.0 => {
-                        self.wake_at = Some(Instant::now() + Duration::from_secs_f64(secs.min(MAX_WAKE_IN)));
-                    }
-                    _ if v.is_null() || v.as_bool() == Some(false) => self.wake_at = None,
-                    _ => gay_formats::note!("wake-in wants seconds (0 or more), or null to cancel, not {v}"),
-                },
+            if let Err(m) = self.clock.schedule(e, native_now()) {
+                gay_formats::note!("{m}");
             }
         }
     }
@@ -439,7 +429,7 @@ impl App {
             let _ = f.set_len(0).and_then(|_| f.rewind()).and_then(|_| writeln!(f, "{head}"));
         }
         self.input.forget_edges();
-        self.acc = 0.0;
+        self.clock.behind = 0.0;
         self.dev_snapshot(None);
     }
 
@@ -491,9 +481,9 @@ impl App {
             return;
         }
         let now = Instant::now();
-        let clock = gay_core::platform::native_now();
-        let elapsed = (now - self.last).as_secs_f64().min(0.25);
-        self.last = now;
+        let passed = self.clock.look(native_now());
+        // Online play, sent steps and replays take at most this much in one go.
+        let elapsed = passed.min(0.25);
 
         if self.game.poll_dialogs() | self.game.finish_sounds(&mut self.audio) {
             self.dirty = true;
@@ -557,10 +547,10 @@ impl App {
         if self.replay.is_some() {
             // Replays feed recorded inputs at the game's own pace
             // (turn-based recordings advance about 4 turns per second).
-            self.acc += elapsed;
+            self.clock.behind += elapsed;
             let per = if rate == 0 { 0.25 } else { 1.0 / rate as f64 };
-            while self.acc >= per {
-                self.acc -= per;
+            while self.clock.behind >= per {
+                self.clock.behind -= per;
                 let Some(inp) = self.replay.as_mut().and_then(|q| q.pop_front()) else { break };
                 self.tick_once(inp);
             }
@@ -586,32 +576,17 @@ impl App {
                 self.schedule(&w);
             }
             // update-again (at most about 60 a second in a row) and wake-in.
-            let now = Instant::now();
-            let again = self.again && self.again_last.is_none_or(|t| now - t >= AGAIN_EVERY);
-            let timer = self.wake_at.is_some_and(|t| now >= t);
-            if woke || lobby_moved || self.game.has_scene_edit() || asked || again || timer {
-                if timer {
-                    self.wake_at = None;
-                }
-                self.input.woke = if again { Some("again") } else if timer { Some("timer") } else { None };
-                self.again_last = if again { Some(now) } else { None };
-                self.again = false;
+            if let Some(woke) = self.clock.turn(woke || lobby_moved || self.game.has_scene_edit() || asked) {
+                self.input.woke = woke.name();
                 self.tick_local(0.0);
             }
             return;
         }
         let dt = 1.0 / rate as f64;
-        self.acc += elapsed;
-        let mut steps = 0;
-        while self.acc >= dt && steps < 5 {
-            // What has built up began this long ago: this update's `dt` first.
-            self.input.tick_at = clock.checked_sub(Duration::from_secs_f64(self.acc));
+        self.clock.behind += passed;
+        while let Some(began) = self.clock.tick(dt) {
+            self.input.tick_at = Some(began);
             self.tick_local(dt);
-            self.acc -= dt;
-            steps += 1;
-        }
-        if steps == 5 {
-            self.acc = 0.0; // falling behind: drop time rather than spiral
         }
         self.input.tick_at = None;
     }

@@ -377,7 +377,7 @@ impl App {
         }
         // Keys pressed or released while paused do not leak into the game.
         self.input.reset_after_pause();
-        self.acc = 0.0;
+        self.clock.behind = 0.0;
     }
 }
 

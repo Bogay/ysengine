@@ -9,29 +9,25 @@
 
 use super::*;
 use super::child::Child_;
-
-/// The longest a `wake-in` waits, as in a window.
-const MAX_WAKE_IN: f64 = 3600.0;
+use gay_shell::clock::{Asked, MAX_WAKE_IN, asked};
 
 /// What these effects ask of the next reply's `wake`: Some(Some(secs))
 /// to wake, Some(None) to cancel, None when they say nothing.
 pub(super) fn of_effects(fx: &[Value]) -> Option<Option<f64>> {
     let mut out = None;
     for e in fx {
-        if e.get("update-again").is_some_and(|v| v.as_bool() != Some(false)) {
+        let Asked { again, wake } = asked(e).unwrap_or_else(|m| {
+            gay_formats::note!("{m}");
+            Asked::default()
+        });
+        if again {
             out = Some(Some(0.0));
         }
-        if let Some(v) = e.get("wake-in") {
-            match v.as_f64() {
-                Some(secs) if secs.is_finite() && secs >= 0.0 => {
-                    // An update-again of the same update comes first.
-                    if out != Some(Some(0.0)) {
-                        out = Some(Some(secs.min(MAX_WAKE_IN)));
-                    }
-                }
-                _ if v.is_null() || v.as_bool() == Some(false) => out = out.or(Some(None)),
-                _ => gay_formats::note!("wake-in wants seconds (0 or more), or null to cancel, not {v}"),
-            }
+        match wake {
+            // An update-again of the same update comes first.
+            Some(Some(secs)) if out != Some(Some(0.0)) => out = Some(Some(secs)),
+            Some(None) => out = out.or(Some(None)),
+            _ => {}
         }
     }
     out

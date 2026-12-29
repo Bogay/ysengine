@@ -777,6 +777,7 @@ dependencies = [
  "gay-http",
  "gay-physics",
  "gay-render",
+ "gay-shell",
  "gay-ys",
  "gay-ys-host",
  "image",
@@ -938,6 +939,13 @@ dependencies = [
  "gay-plugin",
  "gay-ys",
  "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "gay-shell"
+version = "0.8.0"
+dependencies = [
  "serde_json",
 ]
 

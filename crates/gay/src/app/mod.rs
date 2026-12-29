@@ -3,6 +3,8 @@
 //! starts one of them.
 
 use super::*;
+use gay_core::platform::native_now;
+use gay_shell::clock::{Clock, IDLE_POLL};
 
 mod args;
 mod editor;
@@ -39,19 +41,12 @@ pub(crate) struct App {
     pub(crate) gamepads: gay_desktop::gamepad::Gamepads,
     /// The cursor the game asked for (`cursor` effects).
     pub(crate) cursors: gay_desktop::windowfx::Cursors,
-    pub(crate) last: Instant,
-    pub(crate) acc: f64,
+    /// When the game updates (crates/gay-shell).
+    pub(crate) clock: Clock,
     /// The picture may have changed since the last frame drawn (an update,
     /// a reload, a window event): `about_to_wait` asks for a frame only
     /// then (#471, #492).
     pub(crate) dirty: bool,
-    /// A turn-based game asked for one more update (`update-again`, #477).
-    pub(crate) again: bool,
-    /// When the last `update-again` update ran, so a game that asks every
-    /// time still runs at most about 60 of them a second.
-    pub(crate) again_last: Option<Instant>,
-    /// When a turn-based game asked to update again (`wake-in`, #492).
-    pub(crate) wake_at: Option<Instant>,
     pub(crate) last_reload_check: Instant,
     pub(crate) record: Option<std::fs::File>,
     /// The inputs a `take: true` game keeps (a `run` only: replays bring the recorded answers).

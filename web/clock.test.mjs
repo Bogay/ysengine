@@ -13,6 +13,9 @@
 // (only the `last` few when the case says so).
 import { readFileSync } from 'node:fs';
 import { Game } from './engine.js';
+import { nodeEngine } from './node-engine.mjs';
+
+await nodeEngine();
 
 const CASES = JSON.parse(readFileSync(new URL('../tests/input/clock.json', import.meta.url), 'utf8'));
 const real = { setImmediate };

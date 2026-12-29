@@ -111,7 +111,7 @@ impl App {
         let rate = self.game.config.tick_rate;
         let turns = rate == 0;
         let dt = 1.0 / if turns { net::TURN_RATE } else { rate } as f64;
-        self.acc += elapsed;
+        self.clock.behind += elapsed;
         let mut steps = 0;
         let began = Instant::now();
         loop {
@@ -121,11 +121,11 @@ impl App {
             // (a bit each frame, so the window stays responsive).
             let catching = np.catching_up();
             if catching {
-                self.acc = 0.0;
+                self.clock.behind = 0.0;
                 if began.elapsed() > Duration::from_millis(50) {
                     return;
                 }
-            } else if self.acc < dt || steps >= 5 {
+            } else if self.clock.behind < dt || steps >= 5 {
                 break;
             }
             let Sync::Lock(lock) = &mut np.sync else { return };
@@ -133,7 +133,7 @@ impl App {
                 if np.gone.is_none() {
                     np.stalled.get_or_insert_with(Instant::now);
                 }
-                self.acc = self.acc.min(dt);
+                self.clock.behind = self.clock.behind.min(dt);
                 return;
             }
             np.stalled = None;
@@ -150,7 +150,7 @@ impl App {
             let changes = lock.changes();
             let players = lock.take();
             if !catching {
-                self.acc -= dt;
+                self.clock.behind -= dt;
                 steps += 1;
             }
             // Turn-based games update only when somebody pressed something.
@@ -179,7 +179,7 @@ impl App {
             }
         }
         if steps == 5 {
-            self.acc = 0.0;
+            self.clock.behind = 0.0;
         }
     }
 
@@ -200,11 +200,11 @@ impl App {
         if rp.tick_stats() && np.sync_log.is_some() {
             println!("{}", rp.overlay());
         }
-        self.acc += elapsed;
+        self.clock.behind += elapsed;
         // Time sync: one that runs ahead of the others lets a tick go by.
         // Measured once per tick due (not per frame: frames may come faster).
-        if !catching && !gone && !watching && self.acc >= dt && rp.should_skip(rate) {
-            self.acc = (self.acc - dt).max(0.0);
+        if !catching && !gone && !watching && self.clock.behind >= dt && rp.should_skip(rate) {
+            self.clock.behind = (self.clock.behind - dt).max(0.0);
         }
         let mut steps = 0;
         let began = Instant::now();
@@ -212,11 +212,11 @@ impl App {
             let Some(np) = self.net.as_mut() else { return };
             let catching = np.catching_up();
             if catching {
-                self.acc = 0.0;
+                self.clock.behind = 0.0;
                 if began.elapsed() > Duration::from_millis(50) {
                     break;
                 }
-            } else if self.acc < dt || steps >= 5 {
+            } else if self.clock.behind < dt || steps >= 5 {
                 break;
             }
             let Sync::Roll(rp) = &mut np.sync else { return };
@@ -227,7 +227,7 @@ impl App {
                 if np.gone.is_none() {
                     np.stalled.get_or_insert_with(Instant::now);
                 }
-                self.acc = self.acc.min(dt);
+                self.clock.behind = self.clock.behind.min(dt);
                 break;
             }
             np.stalled = None;
@@ -243,12 +243,12 @@ impl App {
             self.roll_tick(next, true, catching);
             moved = true;
             if !catching {
-                self.acc -= dt;
+                self.clock.behind -= dt;
                 steps += 1;
             }
         }
         if steps == 5 {
-            self.acc = 0.0;
+            self.clock.behind = 0.0;
         }
         // Ticks that ran on real inputs settle at once.
         self.roll_settle();

@@ -70,7 +70,7 @@ impl App {
                         k.wait_for(steps.until);
                         if steps.pace && self.game.config.tick_rate > 0 {
                             let gap = k.ended.elapsed().as_secs_f64() * f64::from(self.game.config.tick_rate);
-                            self.acc = gap.min(CATCH_UP) / f64::from(self.game.config.tick_rate);
+                            self.clock.behind = gap.min(CATCH_UP) / f64::from(self.game.config.tick_rate);
                             // It replies when they have run (`paced_step`).
                             k.paced = Some(steps);
                             continue;
@@ -86,7 +86,7 @@ impl App {
         if was_held && !held {
             // The device's own input again: not what was pressed while it was held.
             self.input.forget_edges();
-            self.acc = 0.0;
+            self.clock.behind = 0.0;
         }
         held
     }
@@ -94,8 +94,8 @@ impl App {
     fn remote_reply(&mut self, mut extra: serde_json::Map<String, Value>) {
         if let Some(k) = &mut self.kept {
             k.tell(&self.game, &mut extra);
-            if let Some(at) = self.wake_at {
-                extra.insert("wake-in".into(), json!(at.saturating_duration_since(Instant::now()).as_secs_f64()));
+            if let Some(left) = self.clock.wake_left(native_now()) {
+                extra.insert("wake-in".into(), json!(left));
             }
         }
         let paused = self.dev.paused;
@@ -126,7 +126,8 @@ impl App {
             self.game.notify.mode = gay_core::notify::Mode::Quiet;
             crate::host_answers::set_live(&mut self.game, how.live);
         }
-        (self.again, self.wake_at) = (false, None);
+        self.clock.clear_again();
+        self.clock.clear_wake();
         self.kept = None;
         self.game.start();
         self.restarted();
@@ -145,17 +146,17 @@ impl App {
     /// Run what is due of the step that goes at the game's own speed, and reply after its last update.
     fn paced_step(&mut self, elapsed: f64) {
         let Some(mut steps) = self.kept.as_mut().and_then(|k| k.paced.take()) else { return };
-        self.acc += elapsed;
+        self.clock.behind += elapsed;
         let mut going = true;
-        while going && self.acc > 0.0 {
+        while going && self.clock.behind > 0.0 {
             let per = match self.game.config.tick_rate {
                 0 => 0.0,
                 rate => 1.0 / f64::from(rate),
             };
-            if self.acc < per {
+            if self.clock.behind < per {
                 break;
             }
-            self.acc -= per;
+            self.clock.behind -= per;
             going = self.run_sent(&mut steps);
         }
         if going && !steps.inputs.is_empty() {
@@ -164,7 +165,7 @@ impl App {
             }
             return;
         }
-        self.acc = 0.0;
+        self.clock.behind = 0.0;
         if let Some(k) = &mut self.kept {
             k.ended = Instant::now();
         }
@@ -176,7 +177,7 @@ impl App {
     fn sent_ran(&mut self, steps: &Steps) -> serde_json::Map<String, Value> {
         // What was pressed on the device meanwhile is not part of these updates.
         self.input.forget_edges();
-        self.again = false;
+        self.clock.clear_again();
         self.dirty = true;
         let mut extra = serde_json::Map::new();
         extra.insert("done".into(), json!(steps.done));
@@ -200,18 +201,18 @@ impl App {
             let turns = rate == 0 && !steps.exact;
             if !steps.exact {
                 self.complete(&mut input, dt);
-                if turns && again == 0 && self.wake_at.is_some() && !has_edge(&input) {
+                if turns && again == 0 && self.clock.wake_left(native_now()).is_some() && !has_edge(&input) {
                     input["woke"] = json!("timer");
                 }
-                self.wake_at = None;
+                self.clock.clear_wake();
             }
-            self.again = false;
+            self.clock.clear_again();
             let next = again_after(&input);
             self.tick_once(input);
             if self.over() || self.game.error.is_some() || self.game.debug_paused() || self.kept.as_ref().is_some_and(Kept::answered) {
                 return false;
             }
-            if !turns || !self.again {
+            if !turns || !self.clock.again() {
                 break;
             }
             input = next;

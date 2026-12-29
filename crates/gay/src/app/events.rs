@@ -3,7 +3,7 @@
 use gay_desktop::windowfx::WindowLooks;
 use gay_desktop::pointer::{Pointer, only_moves, pointer};
 use super::*;
-use gay_core::{packs, platform};
+use gay_core::packs;
 
 /// Whether a window event by itself asks for a frame. The pointer moving
 /// doesn't: a move that wakes the game draws through its update. Nor does
@@ -64,7 +64,7 @@ impl App {
             }
         }
         surface.configure(&gpu.device, &surface_config);
-        self.last = Instant::now();
+        self.clock.look(native_now());
         // init's meshes exist before the first frame draws the view that names them.
         for e in self.game.take_init_meshes() {
             gpu.mesh_effect(&e);
@@ -294,9 +294,9 @@ impl App {
                 } {
                     match event.state {
                         ElementState::Pressed => {
-                            self.input.key_press(k, event.repeat, self.game.config.tick_rate == 0, platform::native_now())
+                            self.input.key_press(k, event.repeat, self.game.config.tick_rate == 0, native_now())
                         }
-                        ElementState::Released => self.input.key(k, false, platform::native_now()),
+                        ElementState::Released => self.input.key(k, false, native_now()),
                     }
                 }
             }
@@ -342,15 +342,15 @@ impl App {
             Pointer::Left => self.input.mouse_left(),
             Pointer::Button(name, down) => {
                 if !self.dev.paused {
-                    self.input.mouse_button(name, down, platform::native_now());
+                    self.input.mouse_button(name, down, native_now());
                 }
             }
             Pointer::Touch { id, phase, at } => {
                 if let (false, Some((x, y))) = (phase == "start" && self.dev.paused, self.to_canvas(at)) {
-                    self.input.touch(id, phase, x, y, platform::native_now());
+                    self.input.touch(id, phase, x, y, native_now());
                 }
             }
-            Pointer::TouchGone(id) => self.input.touch_gone(id, platform::native_now()),
+            Pointer::TouchGone(id) => self.input.touch_gone(id, native_now()),
         }
     }
 
@@ -377,18 +377,13 @@ impl App {
             0 => 0.0,
             r => 1.0 / r as f64,
         };
-        if per > 0.0 && !self.dev.paused {
-            let left = (per - self.acc).max(0.0);
-            return now + Duration::from_secs_f64(left).min(IDLE_POLL);
+        if self.dev.paused {
+            return now + IDLE_POLL;
         }
-        let mut at = now + IDLE_POLL;
-        if self.again {
-            at = at.min(self.again_last.map_or(now, |t| t + AGAIN_EVERY));
+        if per > 0.0 {
+            return now + self.clock.wait(per, native_now()).min(IDLE_POLL);
         }
-        if let Some(w) = self.wake_at {
-            at = at.min(w);
-        }
-        at.max(now)
+        now + self.clock.wait_turn(native_now())
     }
 }
 

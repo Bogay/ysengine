@@ -11,6 +11,7 @@
 //! - [`host`]: hosted games' viewports and input routing (crates/gay-render/src/draw/,
 //!   crates/gay-render/src/host_input.rs) for web/host.js;
 //! - [`input`]: what the player did (crates/gay-core/src/input.rs), from the events web/engine.js hands on;
+//! - [`shell`]: when the game updates (crates/gay-shell), for web/engine.js's loop;
 //! - [`rules`]: start parameters, file formats, overridden assets;
 //! - [`http`]: the checks and answers of `http` effects (web/http.js sends
 //!   them with fetch);
@@ -65,6 +66,7 @@ mod video;
 mod profiling;
 mod render;
 mod rules;
+mod shell;
 mod sandbox;
 mod runtime;
 mod game;
