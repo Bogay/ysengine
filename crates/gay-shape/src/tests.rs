@@ -240,6 +240,16 @@ fn blended_solids_hold_what_they_should() {
 }
 
 #[test]
+fn a_turned_intersection_that_grows_fits_in_the_grid() {
+    let common = Op::Intersect(0.0, vec![Op::Box([1.0, 4.0, 1.0]), Op::Box([4.0, 1.0, 1.0])]);
+    let turned = Op::Place(Place { rot: place::euler([0.0, 0.0, PI / 4.0]), ..Place::default() }, Box::new(common));
+    let grown = Op::Round(1.0, Box::new(turned));
+    for cell in [0.08, 0.25] {
+        blended(&grown, cell);
+    }
+}
+
+#[test]
 fn a_seam_melts_and_a_ball_is_round() {
     let two = |k| Op::Union(k, vec![Op::Sphere(1.0), moved([1.6, 0.0, 0.0], Op::Sphere(1.0))]);
     let (sharp, melted) = (blended(&two(0.0), 0.08), blended(&two(0.5), 0.08));

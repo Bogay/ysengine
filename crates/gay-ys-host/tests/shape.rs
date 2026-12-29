@@ -71,6 +71,7 @@ fn mistakes_are_errors_that_say_where() {
         ("shape/blend([\"sphere\" 1] {\"cell\" 0.001})", "take a larger cell"),
         ("shape/blend([\"sphere\" 1] {\"cell\" 0})", "cell is not more than 0"),
         ("shape/blend(reduce(\\(vector(\"round\" 0 _1)) [\"sphere\" 1] range(100)))", "operations deep"),
+        ("shape/blend(reduce(\\(vector(\"union\" _1 _1)) [\"sphere\" 1] range(40)))", "more than 10000 solids"),
         ("shape/join([[1 2 3]])", "a part is a mesh or [mesh opts]"),
         ("shape/move({} {\"rot\" [1 2]})", "rot is a yaw"),
     ] {

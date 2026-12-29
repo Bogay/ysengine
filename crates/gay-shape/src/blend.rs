@@ -145,7 +145,11 @@ impl Op {
             }
             // Each solid more swells the seam by up to a quarter of k, and all together by k at most.
             Op::Union(k, ops) => all(ops, f64::min, f64::max).grown(k.max(0.0) * ((ops.len().max(1) - 1) as f64 / 4.0).min(1.0)),
-            Op::Intersect(_, ops) => all(ops, f64::max, f64::min),
+            // Outside the box in common a point can stick out by as much along each axis.
+            Op::Intersect(_, ops) => {
+                let b = all(ops, f64::max, f64::min);
+                Bounds { slack: b.slack * 3f64.sqrt(), ..b }
+            }
             Op::Subtract(_, a, _) | Op::Color(_, a) => a.bounds(),
             Op::Place(place, a) => {
                 let b = a.bounds();

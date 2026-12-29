@@ -188,10 +188,10 @@ change; a mesh in the state costs memory in the history.
 - `shape/join` puts meshes together as they are, also where they go through each other.
   `csg/boolean` cuts and joins solids of flat faces.
 - A sweep whose section is wider than a bend of its path is tight goes through itself there.
-
 - `shape/blend` looks at 4 million points at most, and at 50 million together with the solids and
-  operations it looks at in each point. It rounds sharp edges off by up to a cell: make a crate with
-  `shape/extrude`. What is thinner than a cell can get holes or be missing.
+  operations it looks at in each point. A solid has 10,000 solids and operations in it at
+  most, 64 deep. Sharp edges are rounded off by up to a cell: make a crate with `shape/extrude`.
+  What is thinner than a cell can get holes or be missing.
 
 ## Tests
 

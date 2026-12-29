@@ -26,6 +26,7 @@ use gay_ys::eval::{R, err};
 use gay_ys::map::Map;
 use gay_ys::value::Value;
 use place::Place;
+use std::cell::Cell;
 use std::rc::Rc;
 
 /// The plugin, as `gay_ys_host::plugins` lists it.
@@ -39,6 +40,8 @@ const MOST_SIDES: f64 = 256.0;
 const MOST_BLEND: usize = 50_000_000;
 /// How deep solids go inside operations.
 const MOST_DEEP: usize = 64;
+/// How many solids and operations it reads: one used twice in itself again and again soon has billions.
+const MOST_SOLIDS: usize = 10_000;
 /// Edges up to this many degrees are smooth: an eight-sided tube looks round, a six-sided
 /// lantern doesn't.
 const CREASE: f64 = 50.0;
@@ -278,8 +281,8 @@ fn extrude(a: &[Value]) -> R<Value> {
 
 const SOLIDS: &str = "sphere, box, capsule, union, intersect, subtract, smooth-union, smooth-intersect, smooth-subtract, move, rotate, scale, round, color";
 
-/// A solid of `shape/blend`, `deep` operations down.
-fn solid(v: &Value, deep: usize) -> R<Op> {
+/// A solid of `shape/blend`, `deep` operations down; `seen` counts all that were read.
+fn solid(v: &Value, deep: usize, seen: &Cell<usize>) -> R<Op> {
     const F: &str = "shape/blend";
     let l = list(F, "a solid", v)?;
     let Some((Value::Str(name), args)) = l.split_first() else {
@@ -288,12 +291,16 @@ fn solid(v: &Value, deep: usize) -> R<Op> {
     if deep > MOST_DEEP {
         return err(format!("{F}: solids are more than {MOST_DEEP} operations deep"));
     }
+    seen.set(seen.get() + 1);
+    if seen.get() > MOST_SOLIDS {
+        return err(format!("{F}: more than {MOST_SOLIDS} solids and operations"));
+    }
     let of = |usage: &str| err(format!("{F}: {name} is [\"{name}\" {usage}]"));
     let more = |v: &Value, what: &str| {
         let n = finite(|| format!("{F}: {name}'s {what}"), v)?;
         if n < 0.0 { err(format!("{F}: {name}'s {what} is less than 0")) } else { Ok(n) }
     };
-    let next = |v: &Value| solid(v, deep + 1);
+    let next = |v: &Value| solid(v, deep + 1, seen);
     let all = |vs: &[&Value]| vs.iter().map(|v| next(v)).collect::<R<Vec<_>>>();
     let one = |v: &Value| next(v).map(Box::new);
     let seam = |v: &Value| more(v, "k");
@@ -342,7 +349,7 @@ fn blend(a: &[Value]) -> R<Value> {
     if cell.is_some_and(|c| c <= 0.0) {
         return err(format!("{F}: cell is not more than 0"));
     }
-    let mut m = blend::mesh(&solid(&a[0], 0)?, cell, MOST_BLEND).or_else(|e| err(format!("{F}: {e}")))?;
+    let mut m = blend::mesh(&solid(&a[0], 0, &Cell::new(0))?, cell, MOST_BLEND).or_else(|e| err(format!("{F}: {e}")))?;
     o.look(&mut m)?;
     Ok(mesh_value(&m))
 }
