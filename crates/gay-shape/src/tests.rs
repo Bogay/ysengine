@@ -178,3 +178,30 @@ fn many_cones_tip_on_tip_take_no_time() {
     build::lathe(&profile, 256, true).unwrap().mesh(50.0).check().unwrap();
     assert!(started.elapsed().as_secs() < 20);
 }
+
+#[test]
+fn a_twisted_side_bends_alike_on_both_sides() {
+    // A hull whose bow is one upright edge, port and starboard the same.
+    let rib = |x: f64, low: f64, high: f64, foot: f64, half: f64| vec![[x, high, half], [x, low, foot], [x, low, -foot], [x, high, -half]];
+    let rings = [rib(0.0, 0.0, 0.5, 0.15, 0.45), rib(0.6, 0.25, 0.75, 0.0, 0.0)];
+    let mut out = super::faces::Faces::default();
+    build::skin(&mut out, &rings, Skin { closed: false, looped: false, caps: false }).unwrap();
+    let m = out.mesh(0.0);
+    let faces = |mirror: f64| -> std::collections::BTreeSet<Vec<[i64; 3]>> {
+        let place = |i: usize| m.pos(i).map(|x| (x * 1e6).round() as i64);
+        let turned = |[x, y, z]: [i64; 3]| [x, y, (z as f64 * mirror) as i64];
+        m.indices
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .map(|t| {
+                let mut t: Vec<_> = t.iter().map(|&i| turned(place(i))).collect();
+                t.sort_unstable();
+                t
+            })
+            // The two sides, not the bottom.
+            .filter(|t| t.iter().any(|p| p[1] >= 500_000))
+            .collect()
+    };
+    assert_eq!(faces(1.0), faces(-1.0));
+}

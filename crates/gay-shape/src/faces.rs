@@ -42,7 +42,12 @@ pub struct Faces {
 }
 
 impl Faces {
+    /// Four corners, cut along the shorter diagonal: a twisted side then bends the same way on both
+    /// sides of a hull, and its inside doesn't come through its outside.
     pub fn quad(&mut self, [a, b, c, d]: [Corner; 4]) {
+        let far = |p: Corner, q: Corner| len(sub(self.points[p.0], self.points[q.0]));
+        let turn = far(b, d) < far(a, c) * (1.0 - 1e-6);
+        let [a, b, c, d] = if turn { [b, c, d, a] } else { [a, b, c, d] };
         self.triangles.push([a, b, c]);
         self.triangles.push([a, c, d]);
     }
