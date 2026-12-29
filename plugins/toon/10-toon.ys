@@ -2,12 +2,12 @@
 # ---- toon: cel-shaded meshes ----
 # An optional plugin (docs/plugins/toon.md). Mesh shaders that light an
 # `unlit: true` mesh themselves from the scene's sun (sun-dir, sun-color,
-# ambient, sunlit), and toon-mesh, which draws a model with them:
-#   toon-mesh("hero" {"pos" [0 0 0] "outline" 0.002
+# ambient, sunlit), and toon/mesh, which draws a model with them:
+#   toon/mesh("hero" {"pos" [0 0 0] "outline" 0.002
 #                     "parts" {"Hair" "hair" "Face" "face" "Eyes" "plain"}})
 # gives the mesh command and its outline (the same mesh again, pushed out
 # along its smoothed normals, front faces left out). Every look's params have
-# defaults (toon-defaults); pass any of them in the options to change them.
+# defaults (toon/defaults); pass any of them in the options to change them.
 
 # The light a toon surface takes: 0 in shade, 1 lit, `soft` wide around
 # `edge` on n . sun, times the shadows that fall on it.
@@ -56,7 +56,7 @@ defshader toon-face(uv color):
 # A ramp image instead of two tones: the light across the image picks
 # the colour (dark on the left, lit on the right), times the mesh's own.
 # The image is toon-ramp: an asset assets/toon-ramp.png, a group drawn
-# into toon-ramp, or the canvas toon-ramp-canvas makes, drawn first.
+# into toon-ramp, or the canvas toon/ramp-canvas makes, drawn first.
 defshader toon-ramp(uv color):
   rim =: param(vec4)
   base =: sample(uv) * color
@@ -78,8 +78,8 @@ defshader toon-outline(uv color):
   ink =: param(vec3)
   =>: vec4(ink sample(uv).a)
 
-# Each look's params, as toon-mesh fills them in. Colours are linear.
-toon-defaults =::
+# Each look's params, as toon/mesh fills them in. Colours are linear.
+toon/defaults =::
   edge: 0.02
   soft: 0.04
   shade: [0.55, 0.5, 0.72]
@@ -92,7 +92,7 @@ toon-defaults =::
   ink: [0.04, 0.03, 0.06]
 
 # The params each shader takes.
-toon-impl-takes =::
+toon/impl-takes =::
   toon: [edge, soft, shade, rim]
   toon-hair: [edge, soft, shade, rim, shine, gloss]
   toon-face: [edge, soft, shade, center, round]
@@ -100,7 +100,7 @@ toon-impl-takes =::
   toon-outline: [width, ink]
 
 # A look's name to its shader: skin and cloth are the plain toon.
-toon-impl-shader =::
+toon/impl-shader =::
   toon: toon
   skin: toon
   cloth: toon
@@ -109,14 +109,14 @@ toon-impl-shader =::
   ramp: toon-ramp
 
 # The params `shader` takes, from the defaults and then `opts`.
-defn toon-params(shader opts):
-  vals =: merge(toon-defaults select-keys(opts keys(toon-defaults)))
-  =>: select-keys(vals get(toon-impl-takes shader))
+defn toon/params(shader opts):
+  vals =: merge(toon/defaults select-keys(opts keys(toon/defaults)))
+  =>: select-keys(vals get(toon/impl-takes shader))
 
 # A canvas command for the toon-ramp image: `colors` (sRGB, as a rect's)
 # in equal steps from dark to lit, each a hard band. Draw it before the
 # meshes that use the ramp look.
-defn toon-ramp-canvas(colors):
+defn toon/ramp-canvas(colors):
   n =: count(colors)
   w =: 16
   =>::
@@ -127,40 +127,40 @@ defn toon-ramp-canvas(colors):
 # How a part (or the whole mesh) is drawn: a look name (toon, skin, cloth,
 # hair, face, ramp, plain: the built-in shader, hide), or a map of params
 # for the mesh's own look ({"shade" [...]}), or a map with "look" and params.
-defn toon-impl-look(look opts):
+defn- impl-look(look opts):
   m =:
     cond:
       string?(look): hash-map("look" look)
       keyword?(look): hash-map("look" name(look))
       map?(look): look
-      else: throw(ex-info(str("toon-mesh - a look is a name or a map, not " pr-str(look)) {}))
+      else: throw(ex-info(str("toon/mesh - a look is a name or a map, not " pr-str(look)) {}))
   kind =: get(m "look" get(opts "look" "toon"))
-  shader =: get(toon-impl-shader kind)
+  shader =: get(toon/impl-shader kind)
   cond:
     (kind == "hide"): hash-map("hide" true)
     (kind == "plain"): hash-map("shader" nil)
-    shader: hash-map("shader" shader "params" toon-params(shader merge(opts m)))
-    else: throw(ex-info(str("toon-mesh - no look " pr-str(kind) " (toon, skin, cloth, hair, face, ramp, plain or hide)") {}))
+    shader: hash-map("shader" shader "params" toon/params(shader merge(opts m)))
+    else: throw(ex-info(str("toon/mesh - no look " pr-str(kind) " (toon, skin, cloth, hair, face, ramp, plain or hide)") {}))
 
 # The commands that draw mesh `name` toon-shaded: the mesh (unlit, its
 # light worked out by the shader) and, unless "outline" is 0 or false, its
 # outline. opts: the mesh command's own keys (pos, rot, scale, matrix,
 # color, anim, time, loop, morph, attach, id, ...), "look" (the whole
 # mesh's look, default toon), "parts" {material look}, "outline" (its
-# width, default toon-defaults' width), "ink", and any default's name.
-defn toon-mesh(name opts=nil):
+# width, default toon/defaults' width), "ink", and any default's name.
+defn toon/mesh(name opts=nil):
   opts =: opts || {}
-  own =: apply(dissoc opts "look" "parts" "outline" keys(toon-defaults))
-  whole =: toon-impl-look(get(opts "look" "toon") opts)
-  parts =: reduce-kv(fn([acc k v] assoc(acc k toon-impl-look(v opts))) {} get(opts "parts" {}))
+  own =: apply(dissoc opts "look" "parts" "outline" keys(toon/defaults))
+  whole =: impl-look(get(opts "look" "toon") opts)
+  parts =: reduce-kv(fn([acc k v] assoc(acc k impl-look(v opts))) {} get(opts "parts" {}))
   body =: merge(own {"mesh" name "unlit" true} dissoc(whole "hide")
                 when(seq(parts) {"parts" parts}))
-  width =: get(opts "outline" get(toon-defaults "width"))
+  width =: get(opts "outline" get(toon/defaults "width"))
   # Parts that are hidden or painted on (plain) have no outline.
   hidden =: map(first filter(fn([kv] (get(second(kv) "hide") || nil?(get(second(kv) "shader")))) parts))
   line =: merge(select-keys(own ["pos" "rot" "scale" "matrix" "anim" "time" "loop" "morph" "pose" "retarget"])
                 {"mesh" name "unlit" true "cull" "front" "shader" "toon-outline"
-                 "params" toon-params("toon-outline" merge(opts {"width" width}))}
+                 "params" toon/params("toon-outline" merge(opts {"width" width}))}
                 when(seq(hidden) {"parts" zipmap(hidden repeat({"hide" true}))}))
   =>:
     cond:
@@ -171,7 +171,7 @@ defn toon-mesh(name opts=nil):
 # ---- Inner lines: edges found after drawing ----
 # The outline above only shows where nothing is behind the mesh. Where a
 # sleeve ends over an arm, both are at about the same depth and its line
-# is hidden. toon-edges finds those lines in the drawn frame instead: the
+# is hidden. toon/edges finds those lines in the drawn frame instead: the
 # meshes are drawn once more into the image toon-gbuf (each pixel's normal
 # and the look of the part it shows), and a post pass inks the pixels where
 # the depth jumps, the normal turns sharply, or the part's look changes.
@@ -220,53 +220,53 @@ defshader toon-edges(uv color):
   e =: max(max((te * tags) (ne * step(0.001 normals))) (de * step(0.001 depths))) * on
   =>: vec4(mix(c.rgb ink e) c.a)
 
-# The params of `toon-edges` when none are given.
-toon-edge-defaults =::
+# The params of `toon/edges` when none are given.
+toon/edge-defaults =::
   reach: 2
   tags: 1
   normals: 0.45
   depths: 0.04
 
 # A look as a map ({"look" ...}), and the key its tag comes from.
-defn toon-impl-look-map(look):
+defn- impl-look-map(look):
   =>: if(map?(look) look hash-map("look" if(keyword?(look) name(look) look)))
 
-defn toon-impl-edge-key(look):
-  m =: toon-impl-look-map(look)
+defn- impl-edge-key(look):
+  m =: impl-look-map(look)
   =>: get(m "group" get(m "look" "toon"))
 
 # Every key one [name opts] uses: the whole mesh's and its parts'.
-defn toon-impl-edge-keys(nm-opts):
+defn- impl-edge-keys(nm-opts):
   o =: second(nm-opts) || {}
-  =>: cons(toon-impl-edge-key(get(o "look" "toon")) map(toon-impl-edge-key vals(get(o "parts" {}))))
+  =>: cons(impl-edge-key(get(o "look" "toon")) map(impl-edge-key vals(get(o "parts" {}))))
 
 # How a part is drawn into toon-gbuf: its tag, 0 for plain, hidden if hidden.
-defn toon-impl-gbuf-part(look tags):
-  m =: toon-impl-look-map(look)
-  =>: if((get(m "look") == "hide") hash-map("hide" true) hash-map("params" hash-map("tag" get(tags toon-impl-edge-key(m) 0))))
+defn- impl-gbuf-part(look tags):
+  m =: impl-look-map(look)
+  =>: if((get(m "look") == "hide") hash-map("hide" true) hash-map("params" hash-map("tag" get(tags impl-edge-key(m) 0))))
 
-defn toon-impl-gbuf(nm-opts tags):
+defn- impl-gbuf(nm-opts tags):
   o =: second(nm-opts) || {}
   own =: select-keys(o ["pos" "rot" "scale" "matrix" "anim" "time" "loop" "morph" "pose" "retarget"])
-  ps =: reduce-kv(fn([acc k v] assoc(acc k toon-impl-gbuf-part(v tags))) {} get(o "parts" {}))
-  whole =: toon-impl-gbuf-part(get(o "look" "toon") tags)
+  ps =: reduce-kv(fn([acc k v] assoc(acc k impl-gbuf-part(v tags))) {} get(o "parts" {}))
+  whole =: impl-gbuf-part(get(o "look" "toon") tags)
   =>: merge(own hash-map("mesh" first(nm-opts) "unlit" true "shader" "toon-gbuf")
             dissoc(whole "hide") when(seq(ps) hash-map("parts" ps)))
 
-# The commands that ink inner lines over meshes drawn with toon-mesh:
+# The commands that ink inner lines over meshes drawn with toon/mesh:
 # `camera` is the scene's camera3d command (its sky left out), `meshes` a
-# list of [name opts] as toon-mesh takes them. Each part's tag comes from
+# list of [name opts] as toon/mesh takes them. Each part's tag comes from
 # its look ("group" in a look map picks another), and parts drawn `plain`
 # (eyes and the like) make no lines where they meet others. opts: "ink",
 # "reach" (whole pixels each side: the line is about twice as wide), "tags" (0 or 1), "normals" (how sharp a turn
 # makes a line, 0 for none), "depths" (how big a jump, a share of the
 # depth; 0 for none). Put them after the meshes and before 2D on top.
-defn toon-edges(camera meshes opts=nil):
+defn toon/edges(camera meshes opts=nil):
   opts =: opts || {}
-  ks =: distinct(remove(\(_ == "plain") mapcat(toon-impl-edge-keys meshes)))
+  ks =: distinct(remove(\(_ == "plain") mapcat(impl-edge-keys meshes)))
   tags =: zipmap(ks map(inc range()))
-  bodies =: mapv(\(toon-impl-gbuf(_ tags)) meshes)
-  params =: merge(toon-edge-defaults hash-map("ink" get(toon-defaults "ink"))
+  bodies =: mapv(\(impl-gbuf(_ tags)) meshes)
+  params =: merge(toon/edge-defaults hash-map("ink" get(toon/defaults "ink"))
                   select-keys(opts ["ink" "reach" "tags" "normals" "depths"]))
   =>: vector(
     hash-map("group" vec(cons(dissoc(camera "sky" "fog") bodies)) "into" "toon-gbuf")

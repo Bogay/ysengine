@@ -24,24 +24,24 @@ hero =::
   - {from: idle, to: move, when: {speed: {above: 0.1}}}
   - {from: move, to: idle, when: {speed: {below: 0.1}}, fade: 0.25}
 
-p0 =: ag-new(hero)
-st =: \(mapv(ag-state _))
+p0 =: ag/new(hero)
+st =: \(mapv(ag/state _))
 
 # Walking at 0.1 s into a 0.2 s fade, then punch fires (fade 0.1).
-mv =: ag-trace(hero p0 [[0.1 {"speed" 1}] [0.1 {"speed" 1}]])
+mv =: ag/trace(hero p0 [[0.1 {"speed" 1}] [0.1 {"speed" 1}]])
 mid =: last(mv)
-pun =: first(ag-step(hero ag-fire(mid "punch") {"speed" 1} 0))
-pun2 =: first(ag-step(hero pun {"speed" 1} 0.05))
+pun =: first(ag/step(hero ag/fire(mid "punch") {"speed" 1} 0))
+pun2 =: first(ag/step(hero pun {"speed" 1} 0.05))
 w =: \(into({} map(fn([l] vector(first(l) get(l 2))) _)))
 
 # A one-shot that returns: punch (0.5 s) then idle.
-punch-run =: ag-trace(hero p0 [[0.1 {} "punch"] [0.3 {}] [0.3 {}]])
-ends =: ag-step(hero assoc(first(ag-step(hero ag-fire(p0 "punch") {} 0.1)) "t" 0.45) {} 0.1)
+punch-run =: ag/trace(hero p0 [[0.1 {} "punch"] [0.3 {}] [0.3 {}]])
+ends =: ag/step(hero assoc(first(ag/step(hero ag/fire(p0 "punch") {} 0.1)) "t" 0.45) {} 0.1)
 
 # Triggers last one step unless buffered.
-late =: ag-trace(hero p0 [[0.1 {"grounded" false "hurt" true} "punch"] [0.1 {}]])
+late =: ag/trace(hero p0 [[0.1 {"grounded" false "hurt" true} "punch"] [0.1 {}]])
 land =: assoc(p0 "state" "land" "t" 1.92)
-buffered =: ag-trace(hero land [[0.05 {} "jump"] [0.05 {}] [0.05 {}]])
+buffered =: ag/trace(hero land [[0.05 {} "jump"] [0.05 {}] [0.05 {}]])
 
 follower =::
   follow: mode
@@ -54,7 +54,7 @@ follower =::
   go:
   - {from: run, to: idle, at: end}
 
-fl =: ag-trace(follower ag-new(follower) [[0.1 {"mode" "run"}] [0.3 {"mode" "idle"}] [0.8 {"mode" "idle"}]])
+fl =: ag/trace(follower ag/new(follower) [[0.1 {"mode" "run"}] [0.3 {"mode" "idle"}] [0.8 {"mode" "idle"}]])
 
 bad =::
   start: nowhere
@@ -71,11 +71,11 @@ yard =::
     hero: {start: idle, fade: 0.2, params: {speed: 0}, states: {idle: {clip: Idle}, move: {clip: Walking}}, go: [{from: idle, to: move, when: {speed: {above: 0.1}}}]}
   entities:
     bot: {id: bot, pos: [0, 0, 0], anim: {graph: hero}, props: {speed: 0}, look: {mesh: robot, anim: Idle}}
-sc1 =: ag-animate(yard 0.1)
-sc2 =: ag-animate(assoc-in(sc1.0 ["entities" "bot" "props" "speed"] 2) 0.1)
-sc3 =: ag-animate(sc2.0 0.1)
+sc1 =: ag/animate(yard 0.1)
+sc2 =: ag/animate(assoc-in(sc1.0 ["entities" "bot" "props" "speed"] 2) 0.1)
+sc3 =: ag/animate(sc2.0 0.1)
 # A trigger fired before the first step still counts.
-early =: ag-animate(ag-scene-fire(assoc-in(yard ["animations" "hero" "go"] [{"from" "idle" "to" "move" "on" "kick"}]) "bot" "kick") 0.1)
+early =: ag/animate(ag/scene-fire(assoc-in(yard ["animations" "hero" "go"] [{"from" "idle" "to" "move" "on" "kick"}]) "bot" "kick") 0.1)
 draw =: \(first(filter(fn([c] get(c "id") == "bot") scene-draw(_))))
 
 # Blend and pick states, and state events.
@@ -100,11 +100,11 @@ mover =::
   - {from: '*', to: loose, on: loose}
   - {from: '*', to: dash, on: dash}
 
-mp =: ag-new(mover)
-lay =: \(ag-layers(mover _1 _2))
+mp =: ag/new(mover)
+lay =: \(ag/layers(mover _1 _2))
 mid3 =: lay(assoc(mp "t" 0.375) {"speed" 3})
-steps =: ag-step(mover assoc(mp "t" 0.1) {"speed" 1} 0.2)
-loose-evs =: ag-step(mover assoc(mp "state" "loose" "t" 0.2) {"speed" 4.9} 0.1)
+steps =: ag/step(mover assoc(mp "t" 0.1) {"speed" 1} 0.2)
+loose-evs =: ag/step(mover assoc(mp "state" "loose" "t" 0.2) {"speed" 4.9} 0.1)
 turned =: lay(assoc(mp "state" "turn" "t" 0.3) {"facing" "n"})
 
 moverclips =::
@@ -112,7 +112,7 @@ moverclips =::
   walk-s: {frames: [c, d], fps: 2}
   Walk: {start: idle, states: {idle: {clip: x}}}
 
-checked =: ag-check(mover moverclips)
+checked =: ag/check(mover moverclips)
 bad2 =::
   start: a
   params: {v: 0}
@@ -124,7 +124,7 @@ bad2 =::
 
 # A scene whose graph has a problem, and one whose state plays an effect.
 broken =: assoc-in(yard ["animations" "hero" "states" "move" "then"] "nowhere")
-broken-err =: try(ag-animate(broken 0.1) catch(Exception e ex-message(e)))
+broken-err =: try(ag/animate(broken 0.1) catch(Exception e ex-message(e)))
 dusty-env =::
   seed: 1
   particles:
@@ -144,39 +144,39 @@ dusty-env =::
       entities:
       - {id: bot, pos: [0, 0], anim: {graph: hero}, look: {mesh: robot, anim: Idle}}
 dusty =: engine-split(scene-spawn({"seed" 1} scene-file(dusty-env "yard"))).0
-dust-r =: ag-animate(ag-animate(dusty 0.3).0 0.3)
+dust-r =: ag/animate(ag/animate(dusty 0.3).0 0.3)
 
 =>: check(
-  expect("a new player starts in start" [ag-state(p0) ag-time(p0)] ["idle" 0])
+  expect("a new player starts in start" [ag/state(p0) ag/time(p0)] ["idle" 0])
   expect("conditions on params move it" st(mv) ["move" "move"])
-  near("the fade runs" get(w(ag-layers(hero mid {})) "Walking") 0.5)
-  near("speed names a param" ag-time(mid) 0.1)
-  expect("a trigger fires its transition" ag-state(pun) "punch")
-  near("an interrupted fade never snaps" w(ag-layers(hero pun2 {})) {"Punch" 0.5 "Idle" 0.25 "Walking" 0.25})
-  near("layers come heaviest first, with the state's loop" first(ag-layers(hero pun2 {})) ["Punch" 0.05 0.5 false])
+  near("the fade runs" get(w(ag/layers(hero mid {})) "Walking") 0.5)
+  near("speed names a param" ag/time(mid) 0.1)
+  expect("a trigger fires its transition" ag/state(pun) "punch")
+  near("an interrupted fade never snaps" w(ag/layers(hero pun2 {})) {"Punch" 0.5 "Idle" 0.25 "Walking" 0.25})
+  near("layers come heaviest first, with the state's loop" first(ag/layers(hero pun2 {})) ["Punch" 0.05 0.5 false])
   expect("then returns at the clip's end" st(punch-run) ["punch" "punch" "idle"])
   expect("end, leave and enter events" ends.1 [{"name" "end" "state" "punch"} {"name" "leave" "state" "punch"} {"name" "enter" "state" "idle" "from" "punch"}])
   expect("first match wins, and a trigger doesn't wait" st(late) ["ouch" "ouch"])
   expect("a trigger is gone after one step" get(last(late) "fired") [])
   expect("a buffered trigger waits its buffer" st(buffered) ["land" "idle" "jump"])
-  expect("but no longer" st(ag-trace(hero land [[0.05 {} "jump"] [0.2 {}] [0.05 {}]])) ["land" "idle" "idle"])
-  expect("after waits in the state" st(ag-trace(hero assoc(p0 "state" "jump") [[0.1 {}] [0.15 {}]])) ["jump" "land"])
-  expect("ag-go switches on the next step" ag-state(first(ag-step(hero ag-go(hero p0 "jump") {} 0.1))) "jump")
-  expect("ag-go uses opts" get(first(ag-step(hero ag-go(hero p0 "move" {"fade" 0}) {} 0.1)) "fade") nil)
-  expect("ag-go may restart the state" ag-time(first(ag-step(hero ag-go(hero assoc(p0 "t" 1) "idle") {} 0.1))) 0)
-  expect("ag-in? and ag-fading?" [ag-in?(pun "idle" "punch") ag-in?(pun "move") ag-fading?(pun) ag-fading?(p0)] [true false true false])
-  expect("a fade that holds lets nothing fire" ag-state(first(ag-step(hero assoc(pun "fade" {"t" 0 "len" 1 "hold" true}) {"hurt" true} 0.1))) "punch")
-  expect("same steps give equal players" ag-trace(hero p0 [[0.1 {"speed" 1}] [0.05 {} "punch"]]) ag-trace(hero p0 [[0.1 {"speed" 1}] [0.05 {} "punch"]]))
+  expect("but no longer" st(ag/trace(hero land [[0.05 {} "jump"] [0.2 {}] [0.05 {}]])) ["land" "idle" "idle"])
+  expect("after waits in the state" st(ag/trace(hero assoc(p0 "state" "jump") [[0.1 {}] [0.15 {}]])) ["jump" "land"])
+  expect("ag/go switches on the next step" ag/state(first(ag/step(hero ag/go(hero p0 "jump") {} 0.1))) "jump")
+  expect("ag/go uses opts" get(first(ag/step(hero ag/go(hero p0 "move" {"fade" 0}) {} 0.1)) "fade") nil)
+  expect("ag/go may restart the state" ag/time(first(ag/step(hero ag/go(hero assoc(p0 "t" 1) "idle") {} 0.1))) 0)
+  expect("ag/in? and ag/fading?" [ag/in?(pun "idle" "punch") ag/in?(pun "move") ag/fading?(pun) ag/fading?(p0)] [true false true false])
+  expect("a fade that holds lets nothing fire" ag/state(first(ag/step(hero assoc(pun "fade" {"t" 0 "len" 1 "hold" true}) {"hurt" true} 0.1))) "punch")
+  expect("same steps give equal players" ag/trace(hero p0 [[0.1 {"speed" 1}] [0.05 {} "punch"]]) ag/trace(hero p0 [[0.1 {"speed" 1}] [0.05 {} "punch"]]))
   expect("follow goes where the param says" st(fl) ["run" "run" "idle"])
-  expect("ag-check passes a good graph" [ag-check(hero) ag-check(follower)] [[] []])
-  expect("ag-check says what is wrong" ag-check(bad) ["start \"nowhere\" is not a state" "state \"x\" loop must be true or false" "state \"x\" speed must be a number or a param name" "state \"x\" then \"y\" is not a state" "state \"x\" has an unknown key \"wobble\"" "go 1 to \"q\" is not a state" "go 1 at must be end or a number from 0 to 1" "go 1 has an unknown ease \"wobbly\"" "go 1 sync must be true or false" "go 1 when \"a\" has an unknown test \"near\" (above, below, at-least, at-most, not)" "go 1 when reads \"b\", which is not in params" "state \"x\" can't be reached" "state \"z\" can't be reached"])
-  expect("ag-check needs states" ag-check({}) ["a graph must be a map with states"])
-  expect("compiling is kept" identical?(ag-compile(hero {} {}) ag-compile(hero {} {})) true)
-  expect("ag-animate steps scene entities" ag-scene-state(sc1.0 "bot") "idle")
+  expect("ag/check passes a good graph" [ag/check(hero) ag/check(follower)] [[] []])
+  expect("ag/check says what is wrong" ag/check(bad) ["start \"nowhere\" is not a state" "state \"x\" loop must be true or false" "state \"x\" speed must be a number or a param name" "state \"x\" then \"y\" is not a state" "state \"x\" has an unknown key \"wobble\"" "go 1 to \"q\" is not a state" "go 1 at must be end or a number from 0 to 1" "go 1 has an unknown ease \"wobbly\"" "go 1 sync must be true or false" "go 1 when \"a\" has an unknown test \"near\" (above, below, at-least, at-most, not)" "go 1 when reads \"b\", which is not in params" "state \"x\" can't be reached" "state \"z\" can't be reached"])
+  expect("ag/check needs states" ag/check({}) ["a graph must be a map with states"])
+  expect("compiling is kept" identical?(ag/compile(hero {} {}) ag/compile(hero {} {})) true)
+  expect("ag/animate steps scene entities" ag/scene-state(sc1.0 "bot") "idle")
   near("and draws its clip" get(draw(sc1.0) "anim") [["Idle" 0.1 1.0]])
   expect("props drive it, with events by id" sc2.1 [{"name" "leave" "state" "idle" "id" "bot"} {"name" "enter" "state" "move" "from" "idle" "id" "bot"}])
   near("the mesh blends the fade" get(draw(sc3.0) "anim") [["Walking" 0.1 0.5] ["Idle" 0.3 0.5]])
-  expect("ag-scene-fire and ag-scene-go reach the player" [get-in(scene-entity(ag-scene-fire(yard "bot" "x") "bot") ["anim" "fired"]) get-in(scene-entity(ag-scene-go(yard "bot" "move") "bot") ["anim" "go"])] [[{"name" "x" "age" 0}] {"to" "move" "restart" true}])
+  expect("ag/scene-fire and ag/scene-go reach the player" [get-in(scene-entity(ag/scene-fire(yard "bot" "x") "bot") ["anim" "fired"]) get-in(scene-entity(ag/scene-go(yard "bot" "move") "bot") ["anim" "go"])] [[{"name" "x" "age" 0}] {"to" "move" "restart" true}])
   near("a blend splits the weight between its two clips" mid3 [["Walk" 0.5 0.5] ["Run" 0.25 0.5]])
   near("sync runs them on one phase" map(\(get(_ 1)) lay(assoc(mp "t" 0.375) {"speed" 1})) [0.375])
   near("past the ends one clip plays" lay(mp {"speed" 9}) [["Run" 0 1.0]])
@@ -184,12 +184,12 @@ dust-r =: ag-animate(ag-animate(dusty 0.3).0 0.3)
   expect("a blend without sync takes its heaviest clip's phase" map(\(get(_ "name")) loose-evs.1) ["tick"])
   expect("by picks the clip for the param's value and keeps the time" turned [["walk-n" 0.3 1.0]])
   expect("a boolean picks by its name" map(first lay(assoc(mp "state" "dash") {"sprint" true})) ["Run"])
-  expect("ag-check with clips names graphs and unknown lengths" checked ["state \"dash\" plays \"Walk\", which is a graph, not a clip" "state \"loose\" plays \"Walk\", which is a graph, not a clip" "state \"move\" plays \"Walk\", which is a graph, not a clip"])
-  expect("ag-check checks blends, picks and events" ag-check(bad2) ["state \"a\" needs one of clip, blend or by" "state \"b\" clips values must rise" "state \"b\" event 1 at must be a number from 0 to 1" "state \"b\" event 2 vfx must name a file in vfx/, or be a map with name" "state \"c\" by must name a param in params"])
-  truthy("ag-animate stops on a graph with problems, naming it" \(clojure::string/includes?(_ "graph \"hero\" (animations/hero.yaml) has problems -- state \"move\" then")) broken-err)
+  expect("ag/check with clips names graphs and unknown lengths" checked ["state \"dash\" plays \"Walk\", which is a graph, not a clip" "state \"loose\" plays \"Walk\", which is a graph, not a clip" "state \"move\" plays \"Walk\", which is a graph, not a clip"])
+  expect("ag/check checks blends, picks and events" ag/check(bad2) ["state \"a\" needs one of clip, blend or by" "state \"b\" clips values must rise" "state \"b\" event 1 at must be a number from 0 to 1" "state \"b\" event 2 vfx must name a file in vfx/, or be a map with name" "state \"c\" by must name a param in params"])
+  truthy("ag/animate stops on a graph with problems, naming it" \(clojure::string/includes?(_ "graph \"hero\" (animations/hero.yaml) has problems -- state \"move\" then")) broken-err)
   expect("a state event's vfx plays at the entity" map(\(contains?(_ "vfx-id")) filter(\(get(_ "name") == "puff") dust-r.1)) [true])
-  expect("a one-shot needs its clip's length" ag-check({"start" "a" "states" {"a" {"clip" "Hit" "loop" false} "b" {"clip" "Idle"}} "go" [{"to" "b" "at" "end"}]} {}) ["state \"a\" needs the length of \"Hit\" -- add it to lengths (a glTF clip's seconds)" "state \"b\" needs the length of \"Idle\" -- add it to lengths (a glTF clip's seconds)"])
-  expect("ag-clips names the clips a graph plays" ag-clips(hero) ["Idle" "Jump" "Punch" "Walking"])
-  expect("ag-weights is each state's share of the pose" ag-weights({"state" "move" "fade" {"t" 0.1 "len" 0.2} "from" [{"state" "idle" "w" 0.5} {"state" "punch" "w" 0.5}]}) {"move" 0.5 "idle" 0.25 "punch" 0.25})
-  expect("a player not fading is all its state" ag-weights(p0) {"idle" 1.0})
-  expect("a trigger before the first step is kept" ag-scene-state(early.0 "bot") "move"))
+  expect("a one-shot needs its clip's length" ag/check({"start" "a" "states" {"a" {"clip" "Hit" "loop" false} "b" {"clip" "Idle"}} "go" [{"to" "b" "at" "end"}]} {}) ["state \"a\" needs the length of \"Hit\" -- add it to lengths (a glTF clip's seconds)" "state \"b\" needs the length of \"Idle\" -- add it to lengths (a glTF clip's seconds)"])
+  expect("ag/clips names the clips a graph plays" ag/clips(hero) ["Idle" "Jump" "Punch" "Walking"])
+  expect("ag/weights is each state's share of the pose" ag/weights({"state" "move" "fade" {"t" 0.1 "len" 0.2} "from" [{"state" "idle" "w" 0.5} {"state" "punch" "w" 0.5}]}) {"move" 0.5 "idle" 0.25 "punch" 0.25})
+  expect("a player not fading is all its state" ag/weights(p0) {"idle" 1.0})
+  expect("a trigger before the first step is kept" ag/scene-state(early.0 "bot") "move"))

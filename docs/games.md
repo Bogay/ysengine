@@ -123,7 +123,7 @@
   right click to drop them all. An arm reaches for the gem with inverse kinematics (`scene-ik`),
   X bashes: a clip whose `target:` tracks swing the arm and ram the plow. The tank's idle, drive
   and bash clips are an [animation graph](plugins/anim-graph.md) (`animations/tank.yaml`): the game
-  sets the tank's `speed` and fires `bash`, and `ag-animate` crossfades the timeline clips. A shot
+  sets the tank's `speed` and fires `bash`, and `ag/animate` crossfades the timeline clips. A shot
   that hits the rival flashes its `tint`, children and all. A second tank comes from
   `prefabs/tank.yaml` with its children.
 - **`examples/games/ledge`**: a sprite platformer whose hero is animated by an
@@ -171,8 +171,8 @@
   [models](plugins/model.md) in `models/`, each written by the tool's commands in `tools/`
   (`gay edit examples/games/outpost --cmd "$(cat examples/games/outpost/tools/hut.yaml)"` makes
   the hut again). The signs and the crack are stamps, the lines and the soot are paint. The game
-  reads the models, draws them with `model-draw`, stands the stairs in two places and gives
-  physics their faces with `model-collider`; a ball rolls in at the door and up the stairs for
+  reads the models, draws them with `model/draw`, stands the stairs in two places and gives
+  physics their faces with `model/collider`; a ball rolls in at the door and up the stairs for
   three gems.
 - **`examples/games/mesh-terrain`**: a 3D mesh made at run time. A heightfield becomes a `mesh-make`
   effect (`mesh-heightfield`), drawn by name with a grass texture under an orbiting camera and an

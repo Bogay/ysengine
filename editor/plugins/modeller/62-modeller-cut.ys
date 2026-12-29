@@ -4,7 +4,7 @@
 # Cut mode (60-modeller.ys has the rest of the tool). Two clicks on the
 # outline of one face, each kept to MT-STEP along the edge it is on, cut the
 # face in two along the straight line between them (plugins/model's
-# model-cut-face); the faces across those edges get the new points, so the
+# model/cut-face); the faces across those edges get the new points, so the
 # solid stays closed. Fill puts a face on every opening of the picked solid.
 # State, in s.tools.modeller: "cut" is the first click, {"solid" "face" "p"}
 # with p a point of the world, and "hover" where a click would land.
@@ -25,7 +25,7 @@ defn mt-cut-nearer(h best p):
 # Where a click at the mouse lands: on the outline of the face under it, at
 # the point nearest the mouse. {"solid" "face" "p"}, or nil over no face.
 defn mt-cut-point(st r m):
-  hit =: model-pick-face(get(st "model") mt-ray(st r m))
+  hit =: model/pick-face(get(st "model") mt-ray(st r m))
   when hit:
     solid =: get-in(st ["model" "solids" get(hit "solid")])
     l =: get-in(solid ["faces" get(hit "face") "loop"])
@@ -39,7 +39,7 @@ defn mt-cut-point(st r m):
 defn mt-cut-to(st at):
   from =: get(st "cut")
   same =: (get(from "solid") == get(at "solid"))
-  cut =: when(same model-cut-face(get(st "model") get(from "solid") get(from "face") get(from "p") get(at "p")))
+  cut =: when(same model/cut-face(get(st "model") get(from "solid") get(from "face") get(from "p") get(at "p")))
   =>: if(cut
         merge(mt-edit(dissoc(st "cut") cut nil) hash-map("sel" hash-map("solid" get(from "solid") "face" get(from "face")) "msg" "cut in two"))
         merge(st hash-map("cut" at "msg" "no cut runs between those points - this is the first again")))
@@ -74,7 +74,7 @@ defn mt-fill(st):
   model =: get(st "model")
   si =: get-in(st ["sel" "solid"])
   which =: if(some?(si) vector(si) range(count(get(model "solids"))))
-  filled =: reduce(model-fill model which)
+  filled =: reduce(model/fill model which)
   made =: (count(mapcat(\(get(_ "faces")) get(filled "solids"))) - count(mapcat(\(get(_ "faces")) get(model "solids"))))
   =>: if((made > 0)
         assoc(mt-edit(st filled nil) "msg" str("filled " made if((made == 1) " opening" " openings")))
@@ -83,7 +83,7 @@ defn mt-fill(st):
 # Shell: the picked solid hollowed, its walls MT-STEP thick. One undo step.
 defn mt-shell(st):
   si =: get-in(st ["sel" "solid"])
-  shell =: when(some?(si) model-shell(get(st "model") si MT-STEP))
+  shell =: when(some?(si) model/shell(get(st "model") si MT-STEP))
   cond:
     nil?(si): assoc(st "msg" "pick a face of the solid to hollow")
     shell: assoc(mt-edit(st shell nil) "msg" "hollowed - draw Through on a wall for a door or a window")
@@ -93,9 +93,9 @@ defn mt-shell(st):
 # joined solid's number and where the solids came from (70-modeller-carry.ys):
 # [model number sources], or nil when they don't touch.
 defn mt-joined(model si sj):
-  joined =: model-join(model si sj)
+  joined =: model/join(model si sj)
   at =: if((sj < si) (si - 1) si)
-  =>: when(joined vector(model-tidy(joined at) at mt-carry-from(count(get(model "solids")) si vector(sj) 0 false)))
+  =>: when(joined vector(model/tidy(joined at) at mt-carry-from(count(get(model "solids")) si vector(sj) 0 false)))
 
 # Join: the picked solid joined to the first other solid a face of it lies
 # on, then tidied. One undo step.
@@ -116,7 +116,7 @@ defn mt-tidy(st):
   model =: get(st "model")
   si =: get-in(st ["sel" "solid"])
   which =: if(some?(si) vector(si) range(count(get(model "solids"))))
-  tidy =: reduce(model-tidy model which)
+  tidy =: reduce(model/tidy model which)
   less =: mt-face-count(model) - mt-face-count(tidy)
   =>: if((tidy == model)
         assoc(st "msg" "nothing to tidy")

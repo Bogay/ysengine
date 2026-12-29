@@ -33,7 +33,7 @@ refused =: sk-assets(first-ask.0 {"fs" {"asset-add" {"error" "no room"}}})
 del-failed =: sk-assets(same-pick.0 {"fs" {"asset-del" {"error" "busy"}}})
 
 zap =:: {wave: saw, freq: 880, decay: 0.3, volume: 0.5}
-sounding =: assoc(s1 "sound" hash-map("doc" sfx-new({}) "loading" true))
+sounding =: assoc(s1 "sound" hash-map("doc" sfx/new({}) "loading" true))
 heard =: first(sk-sound(sounding ui-new() {"fs" {"sfx-open" {"data" {"zap" zap}}}}))
 no-file =: first(sk-sound(sounding ui-new() {"fs" {"sfx-open" {"error" "no such file"}}}))
 sound-saved =: sk-sound(heard ui-new() {"fs" {"sfx-save" {}}})

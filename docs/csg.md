@@ -14,7 +14,7 @@ defn config()::
   requires: [csg, model]
 
 # A box from the ground up, over the rectangle from corner p to corner q.
-defn block(p q height): model-outline-solid(model-ground() model-rect(p q) height nil)
+defn block(p q height): model/outline-solid(model/ground() model/rect(p q) height nil)
 
 # A wall 4 wide and 3 high with a door 1 wide and 2 high in it, down to the floor.
 defn init(env): csg-boolean(block([0 0] [4 0.25] 3) block([1.5 -1] [2.5 1] 2) "subtract")
@@ -68,7 +68,7 @@ that has 32 about 4 ms, and a round pillar of 64 sides from another about 4 ms.
 ## Limits
 
 - A face is cut as if it were flat: a bent one gives triangles, but the bend goes where the cuts
-  happen to be. `model-check` finds such faces, and `csg-boolean` refuses them.
+  happen to be. `model/check` finds such faces, and `csg-boolean` refuses them.
 - `csg-boolean` refuses open solids, solids turned inside out, and a result it can't put together.
   Of 33,584 cuts and joins of random boxes on a grid, straight and turned, one after another so that
   faces and edges meet all the time, it refused four. Of 9,591 with boxes and round pillars at any

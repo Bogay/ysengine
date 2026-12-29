@@ -4,7 +4,7 @@
 # The same edits the Model tool's buttons and mouse make (60-modeller.ys),
 # one undo step each, through ed-modeller-cmds (90-cmd.ys). Solids, faces
 # and points count from 0. Each reply carries the "model" as edited, what
-# model-check finds wrong with it ("problems", empty when it is closed and
+# model/check finds wrong with it ("problems", empty when it is closed and
 # flat) and what is picked ("selected"). Each command picks the Model tool,
 # so a shot after shows the model.
 #   {cmd: model-get}
@@ -47,7 +47,7 @@ defn mt-cmd-tool(s):
 defn mt-cmd-reply(s c more={}):
   st =: mt-state(s)
   m =: get(st "model")
-  ed-cmd-ok: s c merge(hash-map("model" m "problems" model-check(m) "selected" get(st "sel")) more)
+  ed-cmd-ok: s c merge(hash-map("model" m "problems" model/check(m) "selected" get(st "sel")) more)
 
 defn mt-cmd-get(s c): mt-cmd-reply(mt-cmd-tool(s) c)
 
@@ -69,7 +69,7 @@ defn mt-cmd-new(s c):
 
 defn mt-cmd-set(s c):
   m =: get(c "model")
-  problem =: model-data-problem(m)
+  problem =: model/data-problem(m)
   cond:
     problem: ed-cmd-fail(s c str("model-set needs a model (docs/plugins/model.md) - " problem))
     else: mt-cmd-put(s c merge(hash-map("name" get(mt-state(s) "name" "model1") "materials" {}) m))
@@ -112,9 +112,9 @@ defn mt-cmd-face(s c):
   cond:
     nil?(get-in(st ["sel" "face"])): ed-cmd-fail(s c "no face is picked (model-select with face first)")
     (op == "delete"): mt-cmd-reply(mt-set(s mt-delete(st)) c)
-    (op == "flip"): mt-cmd-reply(mt-set(s mt-face-op(st model-flip-face)) c)
-    (op == "double"): mt-cmd-reply(mt-set(s mt-face-op(st \(model-set-face(_1 _2 _3 "double" true)))) c)
-    (op == "single"): mt-cmd-reply(mt-set(s mt-face-op(st \(model-set-face(_1 _2 _3 "double" false)))) c)
+    (op == "flip"): mt-cmd-reply(mt-set(s mt-face-op(st model/flip-face)) c)
+    (op == "double"): mt-cmd-reply(mt-set(s mt-face-op(st \(model/set-face(_1 _2 _3 "double" true)))) c)
+    (op == "single"): mt-cmd-reply(mt-set(s mt-face-op(st \(model/set-face(_1 _2 _3 "double" false)))) c)
     else: ed-cmd-fail(s c "model-face needs do, one of delete, flip, double, single")
 
 # A whole solid's edit: f(solid) is the tool's state after it.
@@ -183,8 +183,8 @@ defn mt-cmd-add(s c):
     not(string?(name) && seq(name) && (mt-clean-name(name) == name)): ed-cmd-fail(s c "name is a model's in models/, without .yaml")
     not(nil?(at) || mt-cmd-xyz?(at)): ed-cmd-fail(s c "at is [x y z], where the added model's own [0 0 0] goes")
     else:
-      r =: ed-cmd-wait(vector(mt-set(s mt-add-ask(st name when(at vec(at)))) vector(model-read("mt-add" name))) c "mt-add" hash-map("solid" count(get-in(st ["model" "solids"]))))
-      =>: vector(update-in(r.0 ["cmd-wait"] merge hash-map("has" vector("solids" 0) "hasnt" str(model-path(name) " has no solids"))) r.1)
+      r =: ed-cmd-wait(vector(mt-set(s mt-add-ask(st name when(at vec(at)))) vector(model/read("mt-add" name))) c "mt-add" hash-map("solid" count(get-in(st ["model" "solids"]))))
+      =>: vector(update-in(r.0 ["cmd-wait"] merge hash-map("has" vector("solids" 0) "hasnt" str(model/path(name) " has no solids"))) r.1)
 
 # Replies once models/<name>.yaml is written.
 defn mt-cmd-save(s c):
@@ -200,7 +200,7 @@ defn mt-cmd-save(s c):
 # one that needs the window's renderer.
 defn mt-cmd-save-as(s c st m):
   stamped =: mt-paint-stamp(st m)
-  =>: ed-cmd-wait(vector(mt-set(s merge(mt-paint-saving(st stamped) hash-map("auto" false "msg" "saving..."))) mt-save-fx(st stamped)) c if(seq(mt-paint-write(st stamped)) "mt-paint" "mt-save") hash-map("path" model-path(get(m "name"))))
+  =>: ed-cmd-wait(vector(mt-set(s merge(mt-paint-saving(st stamped) hash-map("auto" false "msg" "saving..."))) mt-save-fx(st stamped)) c if(seq(mt-paint-write(st stamped)) "mt-paint" "mt-save") hash-map("path" model/path(get(m "name"))))
 
 defn mt-cmd-ab?(v): sequential?(v) && (count(v) == 2) && every?(number? v)
 
@@ -212,13 +212,13 @@ defn mt-cmd-outline(c):
   cond:
     (shape == "rect"):
       if (mt-cmd-ab?(get(c "from")) && mt-cmd-ab?(get(c "to"))):
-        then: model-rect(vec(get(c "from")) vec(get(c "to")))
+        then: model/rect(vec(get(c "from")) vec(get(c "to")))
         else: "a rect needs from and to, each [a b]"
     # Before the outline is made: one of a billion sides would end the editor.
     ((shape == "circle") && not(mt-cmd-sides?(get(c "sides" MT-SIDES)))): "sides is a whole number from 3 to 256"
     (shape == "circle"):
       if (mt-cmd-ab?(get(c "centre")) && number?(get(c "radius")) && (get(c "radius") > 0)):
-        then: model-circle(vec(get(c "centre")) get(c "radius") get(c "sides" MT-SIDES))
+        then: model/circle(vec(get(c "centre")) get(c "radius") get(c "sides" MT-SIDES))
         else: "a circle needs centre, [a b], and radius"
     (shape == "poly"):
       if (sequential?(get(c "points")) && (count(get(c "points")) >= 3) && every?(mt-cmd-ab? get(c "points"))):
@@ -235,7 +235,7 @@ defn mt-cmd-shape(s c):
   si =: get(c "solid" 0)
   solid =: when(some?(fi) get-in(model ["solids" si]))
   face =: when((solid && integer?(fi)) get-in(solid ["faces" fi]))
-  plane =: if(some?(fi) when(face model-face-plane(solid face)) model-ground())
+  plane =: if(some?(fi) when(face model/face-plane(solid face)) model/ground())
   on =: when(face hash-map("solid" si "face" fi))
   outline =: mt-cmd-outline(c)
   height =: get(c "height" if(on MT-BOSS MT-HEIGHT))
@@ -263,7 +263,7 @@ defn mt-cmd-cut(s c):
     nil?(face): ed-cmd-fail(s c str("no face " fi " of solid " si " to cut"))
     not(mt-cmd-xyz?(get(c "from")) && mt-cmd-xyz?(get(c "to"))): ed-cmd-fail(s c "model-cut needs from and to, each [x y z] on the face's outline")
     else:
-      cut =: model-cut-face(get(st "model") si fi vec(get(c "from")) vec(get(c "to")))
+      cut =: model/cut-face(get(st "model") si fi vec(get(c "from")) vec(get(c "to")))
       =>: if(cut
             mt-cmd-reply(mt-set(s merge(mt-edit(st cut nil) hash-map("sel" hash-map("solid" si "face" fi) "mode" "face"))) c)
             ed-cmd-fail(s c "no cut - both points must be on the face's outline, with the line between them inside a face without holes and not along an edge"))
@@ -307,7 +307,7 @@ defn mt-cmd-shell(s c):
     nil?(get-in(st ["model" "solids" si])): ed-cmd-fail(s c str("no solid " si))
     not(number?(t) && (t > 0)): ed-cmd-fail(s c "thickness is a number above 0")
     else:
-      shell =: model-shell(get(st "model") si t)
+      shell =: model/shell(get(st "model") si t)
       =>: if(shell mt-cmd-reply(mt-set(s mt-edit(st shell nil)) c) ed-cmd-fail(s c "no shell - the solid must bulge out everywhere, three faces to a corner, without holes, and be wider than its walls"))
 
 # Join two solids where a face of one lies on a face of the other, as Join does.
@@ -340,7 +340,7 @@ defn mt-cmd-boolean(s c):
       else: nil
   st =: mt-state(s)
   si =: get(c "solid" 0)
-  done =: when-not(bad model-boolean(get(st "model") si get(c "with") op))
+  done =: when-not(bad model/boolean(get(st "model") si get(c "with") op))
   problem =: bad || get(done "error")
   =>: if(problem
         ed-cmd-fail(s c problem)
@@ -375,7 +375,7 @@ defn mt-cmd-material(s c):
     not(nil?(tex) || string?(tex)): ed-cmd-fail(s c "texture is the name of an image in assets/, without .png")
     not(nil?(size) || (number?(size) && (size > 0))): ed-cmd-fail(s c "size is a number above 0")
     not(nil?(color) || (string?(color) && (count(color) == 7) && re-matches(color-impl-hex-re color))): ed-cmd-fail(s c "color is six hex digits after a hash sign, or null for none")
-    (get(c "remove") && some(\(_ == name) model-materials(model))): ed-cmd-fail(s c str("faces still have " name))
+    (get(c "remove") && some(\(_ == name) model/materials(model))): ed-cmd-fail(s c str("faces still have " name))
     (get(c "remove") && not(contains?(get(model "materials" {}) name))): ed-cmd-fail(s c str("no material " name))
     get(c "remove"): mt-cmd-reply(mt-set(s mt-edit(st update-in(model ["materials"] dissoc name) nil)) c)
     else: mt-cmd-reply(mt-set(s assoc(mt-edit(st assoc-in(model ["materials" name] spec) nil) "mat" name)) c)
@@ -405,7 +405,7 @@ defn mt-cmd-paint(s c):
   size =: get(c "size" mt-paint-size(st))
   color =: get(c "color" mt-paint-color(st))
   solid =: get-in(st ["model" "solids" si])
-  n =: when((solid && integer?(fi)) when-let([f get-in(solid ["faces" fi])] model-face-normal(solid f)))
+  n =: when((solid && integer?(fi)) when-let([f get-in(solid ["faces" fi])] model/face-normal(solid f)))
   cond:
     nil?(n): ed-cmd-fail(s c str("solid " si " has no face " fi))
     not(sequential?(pts) && seq(pts) && every?(mt-cmd-xyz? pts)): ed-cmd-fail(s c "points is a list of [x y z], points of the face")
@@ -434,7 +434,7 @@ defn mt-cmd-stamp(s c):
   cond:
     nil?(when((solid && integer?(fi)) get-in(solid ["faces" fi]))): ed-cmd-fail(s c str("solid " si " has no face " fi))
     not(mt-cmd-xyz?(at)): ed-cmd-fail(s c "at is [x y z], a point of the face")
-    (abs(v3-dot(v3-sub(at nth(get(solid "points") first(get-in(solid ["faces" fi "loop"])))) model-face-normal(solid get-in(solid ["faces" fi])))) > 0.01): ed-cmd-fail(s c str("at is not on face " fi))
+    (abs(v3-dot(v3-sub(at nth(get(solid "points") first(get-in(solid ["faces" fi "loop"])))) model/face-normal(solid get-in(solid ["faces" fi])))) > 0.01): ed-cmd-fail(s c str("at is not on face " fi))
     not(string?(sheet) && string?(region)): ed-cmd-fail(s c "sheet and region are names - a region of assets/<sheet>.atlas.json")
     not(number?(width) && (width > 0)): ed-cmd-fail(s c "width is the stamp's width in units, above 0")
     not(integer?(turn)): ed-cmd-fail(s c "turn is a number of quarter turns")
@@ -461,28 +461,28 @@ defn mt-cmd-hole(s c):
   si =: get(c "solid" 0)
   hi =: get(c "hole" 0)
   solid =: when(integer?(si) get-in(model ["solids" si]))
-  hole =: when((solid && integer?(hi)) get(model-holes(solid) hi))
-  picked =: when(hole assoc(st "sel" hash-map("solid" si "hole" hi "n" model-hole-normal(solid hole))))
+  hole =: when((solid && integer?(hi)) get(model/holes(solid) hi))
+  picked =: when(hole assoc(st "sel" hash-map("solid" si "hole" hi "n" model/hole-normal(solid hole))))
   list =: \(hash-map("holes" mt-cmd-holes(get(mt-state(_) "model"))))
   cond:
     (op == "list"): mt-cmd-reply(s c list(s))
     not(contains?(set(["move" "copy" "delete"]) op)): ed-cmd-fail(s c "model-hole needs do, one of list, move, copy, delete")
     nil?(solid): ed-cmd-fail(s c str("no solid " si " (the model has " count(get(model "solids")) ")"))
-    nil?(hole): ed-cmd-fail(s c str("solid " si " has no hole " hi " that can be moved (it has " count(model-holes(solid)) ")"))
+    nil?(hole): ed-cmd-fail(s c str("solid " si " has no hole " hi " that can be moved (it has " count(model/holes(solid)) ")"))
     not(mt-cmd-xyz?(by) || (nil?(by) && (op != "move"))): ed-cmd-fail(s c "by is [x y z], how far the hole goes")
     else:
       done =:
         cond:
           (op == "move"): mt-hole-moved(model get(picked "sel") vec(by))
-          (op == "delete"): model-remove-hole(model si hi)
-          by: model-copy-hole(model si hi vec(by))
+          (op == "delete"): model/remove-hole(model si hi)
+          by: model/copy-hole(model si hi vec(by))
           else: mt-hole-beside(picked)
       =>: if(get(done "error")
             ed-cmd-fail(s c get(done "error"))
             (let [s2 (mt-set s (mt-hole-put picked done))] (mt-cmd-reply s2 c (list s2))))
 
 defn mt-cmd-holes(model):
-  hole =: fn([si solid] map-indexed(fn([hi h] (let [box (mt-hole-box (mapcat (fn [p] (get p "points")) (get h "plug")))] (hash-map "solid" si "hole" hi "from" (first box) "to" (second box) "faces" (model-hole-normal solid h)))) model-holes(solid)))
+  hole =: fn([si solid] map-indexed(fn([hi h] (let [box (mt-hole-box (mapcat (fn [p] (get p "points")) (get h "plug")))] (hash-map "solid" si "hole" hi "from" (first box) "to" (second box) "faces" (model/hole-normal solid h)))) model/holes(solid)))
   =>: vec(apply(concat map-indexed(hole get(model "solids"))))
 
 # What `gay mcp --edit` tells agents of them.
@@ -563,7 +563,7 @@ MT-ABOUT =::
     params:: hash-map("solid" MT-SOLID "with" {"type" "int" "min" 0 "doc" "The second solid, the one taken away."} "op" {"type" "string" "doc" "union, subtract or intersect."})
   hole:
     edits: tool
-    about: The holes cut with model-boolean's subtract or model-pocket, which can still be moved. `list` replies them as `holes`, each with its `solid` and `hole` numbers, the box `from` `to` of what it cut out and `faces`, the way it looks out. `move` slides one along its wall by `by`; the part of `by` into the wall makes it deeper. `copy` cuts a second one, beside it without `by`. `delete` closes the wall. An edit near a hole can settle it - it stays, and is no longer listed. Fails, and changes nothing, when the hole would leave the solid or cut it in two.
+    about: The holes cut with model/boolean's subtract or model/pocket, which can still be moved. `list` replies them as `holes`, each with its `solid` and `hole` numbers, the box `from` `to` of what it cut out and `faces`, the way it looks out. `move` slides one along its wall by `by`; the part of `by` into the wall makes it deeper. `copy` cuts a second one, beside it without `by`. `delete` closes the wall. An edit near a hole can settle it - it stays, and is no longer listed. Fails, and changes nothing, when the hole would leave the solid or cut it in two.
     params:: hash-map("do" {"type" "string" "optional" true "default" "list" "doc" "list, move, copy or delete."} "solid" MT-SOLID "hole" {"type" "int" "min" 0 "optional" true "default" 0 "doc" "The solid's hole, counted from 0."} "by" {"type" "list" "items" "number" "min" 3 "max" 3 "optional" true "doc" "[x y z], how far it goes."})
   tidy:
     edits: tool

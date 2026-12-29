@@ -187,7 +187,7 @@ fn sdf_package_gpu_matches_cpu() {
     ];
     let mut src = String::from("!ys-0\ndefn config()::\n  requires: [sdf]\n");
     for (i, (name, shape, other)) in shapes.iter().enumerate() {
-        src += &format!("shape-{i} =: {shape}\nother-{i} =: {other}\nname-{i} =: sdf-define(\"{name}\" shape-{i})\n");
+        src += &format!("shape-{i} =: {shape}\nother-{i} =: {other}\nname-{i} =: sdf/define(\"{name}\" shape-{i})\n");
     }
     src += "defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
@@ -201,10 +201,10 @@ fn sdf_package_gpu_matches_cpu() {
     assert_eq!(gpu.set_shaders(&game.shaders), Vec::<String>::new());
     for (i, (name, _, _)) in shapes.iter().enumerate() {
         for var in ["shape", "other"] {
-            let cmd = game.eval(&format!("!ys-0\n=>: sdf-draw(\"{name}\" {var}-{i} {{\"color\" \"#fff\"}})\n")).unwrap();
+            let cmd = game.eval(&format!("!ys-0\n=>: sdf/draw(\"{name}\" {var}-{i} {{\"color\" \"#fff\"}})\n")).unwrap();
             let dist = game
                 .eval(&format!(
-                    "!ys-0\n=>: mapv(fn([y] mapv(fn([x] sdf-distance({var}-{i} [(x + 0.5) (y + 0.5)])) range(64))) range(64))\n"
+                    "!ys-0\n=>: mapv(fn([y] mapv(fn([x] sdf/distance({var}-{i} [(x + 0.5) (y + 0.5)])) range(64))) range(64))\n"
                 ))
                 .unwrap();
             let img = gpu.render_to_image((64, 64), [0.0, 0.0, 0.0, 1.0], &[cmd], None).unwrap();

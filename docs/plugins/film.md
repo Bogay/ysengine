@@ -30,11 +30,11 @@ defn config()::
   engine: "0.7"
   requires: [film]
 
-defn init(env): film-init(env "trailer")
+defn init(env): film/init(env "trailer")
 
-defn update(s in): film-update(s in)
+defn update(s in): film/update(s in)
 
-defn view(s): film-view(s)
+defn view(s): film/view(s)
 ```
 
 ```yaml
@@ -108,7 +108,7 @@ Shots run one after another. Each is `for` some seconds, so making one longer mo
 | `hud` | true | `false` leaves out the game's 2D overlay. |
 | `text` | | Lines of type: see [Type](#type). |
 | `sounds` | | `[{t sound ...}]`: a sound from the film's own `assets/` at `t` seconds, with the options of [`play-sound`](../prelude/sound.md) (`volume`, `pitch`, `pan`, `bus`). `sounds` beside `shots` counts from the film's start: its music. |
-| `own` | | Anything you like, for what your `view` draws in this shot: `film-now` gives it back. |
+| `own` | | Anything you like, for what your `view` draws in this shot: `film/now` gives it back. |
 
 | Track | Value |
 | --- | --- |
@@ -118,7 +118,7 @@ Shots run one after another. Each is `for` some seconds, so making one longer mo
 | `shake` | How far a hand-held shake moves the camera, in world units (or pixels in 2D). |
 | `x`, `y`, `zoom` | For a 2D game: pixels to pan over its picture, and how much larger. |
 | `clock` | Which moment of the run shows, in seconds, in place of `run`: a run that slows down halfway through a shot. |
-| any other name | Yours: `film-value` reads it. |
+| any other name | Yours: `film/value` reads it. |
 
 ## Type
 
@@ -144,9 +144,9 @@ scene:
 
 ```yaml
 defn view(s):
-  bar =: 40 * film-value(s "bars" 0)
+  bar =: 40 * film/value(s "bars" 0)
   =>: concat(
-    film-view(s [{"mesh" "cube" "pos" [6 12 38]}])
+    film/view(s [{"mesh" "cube" "pos" [6 12 38]}])
     vector(
       hash-map("rect" vector(0 0 640 bar) "color" "#000000")
       hash-map("rect" vector(0 (360 - bar) 640 bar) "color" "#000000")))

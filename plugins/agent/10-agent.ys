@@ -10,23 +10,23 @@
 # and hears {"agent" {"id" 3 "name" "go-to" "stop" true}} when nobody waits
 # for the answer any more. Without an agent none of these come.
 
-defn agent-impl-heard(in): keep(\(when(map?(_) get(_ "agent"))) get(in "from-host" []))
+defn- impl-heard(in): keep(\(when(map?(_) get(_ "agent"))) get(in "from-host" []))
 
 # The call of the tool `name` that came in this update, {"id" "name" "args"},
 # or nil. Without a name, a call of any tool.
-defn agent-call:
-  (in): first(remove(\(get(_ "stop")) agent-impl-heard(in)))
+defn agent/call:
+  (in): first(remove(\(get(_ "stop")) impl-heard(in)))
   (in name):
-    call =: agent-call(in)
+    call =: agent/call(in)
     =>: when((get(call "name") == name) call)
 
 # Was `call` given up in this update? Then stop what it started; an answer
 # in this update still arrives.
-defn agent-stopped?(in call):
-  boolean: some(\(get(_ "stop") && (get(_ "id") == get(call "id"))) agent-impl-heard(in))
+defn agent/stopped?(in call):
+  boolean: some(\(get(_ "stop") && (get(_ "id") == get(call "id"))) impl-heard(in))
 
 # The effect that answers `call` with a value (what the tool gives back).
-defn agent-answer(call value): to-host({"agent" {"id" get(call "id") "value" value}})
+defn agent/answer(call value): to-host({"agent" {"id" get(call "id") "value" value}})
 
 # The effect that refuses `call`, saying why: the agent gets it as an error.
-defn agent-refuse(call why): to-host({"agent" {"id" get(call "id") "error" str(why)}})
+defn agent/refuse(call why): to-host({"agent" {"id" get(call "id") "error" str(why)}})

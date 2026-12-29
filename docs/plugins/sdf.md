@@ -20,12 +20,12 @@ defn config()::
 
 defn blob(s): +["smooth-union" 16 ["move" s.x 120 ["circle" 30]] ["move" 200 120 ["box" 80 40]]]
 
-blob-shader =: sdf-define("blob" blob({"x" 130}))
+blob-shader =: sdf/define("blob" blob({"x" 130}))
 
 defn init(env):: {x: 130}
 defn update(s input): s
 defn view(s):
-  =>: vector(sdf-draw(blob-shader blob(s) {"color" "#ff7a59" "line" 2 "line-color" "#fff"}))
+  =>: vector(sdf/draw(blob-shader blob(s) {"color" "#ff7a59" "line" 2 "line-color" "#fff"}))
 ```
 
 A shape in code starts with `+[`: YS reads a line that starts with `[` as YAML, where
@@ -60,11 +60,11 @@ view and the update use the same ones.
 
 ## Drawing
 
-`sdf-define(name shape)` makes a shader named `name` for the shape's *structure*:
+`sdf/define(name shape)` makes a shader named `name` for the shape's *structure*:
 its ops and how they nest, not its numbers. Call it at the top level of `main.ys`
 (or a file it loads), as you would write `defshader`. It returns the name.
 
-`sdf-draw(name shape opts)` returns a draw command (a `rect` with that shader)
+`sdf/draw(name shape opts)` returns a draw command (a `rect` with that shader)
 for a shape with the same structure and any numbers; the numbers go to the
 shader as params each frame, so moving, turning, growing and melting cost
 nothing extra. A shape with another structure is an error: define a second
@@ -80,14 +80,14 @@ shader for it. opts:
 
 Any other key goes into the command as it is, such as `blend: add` or `unlit: true`.
 Edges are antialiased at any zoom. A shape has at most 44 numbers
-(`sdf-max-numbers`); the shader's params share 56 floats with the drawing's own.
+(`sdf/max-numbers`); the shader's params share 56 floats with the drawing's own.
 
 ## Measuring
 
 These read the same data on the CPU, so a game's rules agree with what it draws:
 
-`sdf-distance(shape [x y])` is the signed distance, below 0 inside, `sdf-inside?(shape [x y])` says
-whether the point is inside, and `sdf-bounds(shape)` is a box the shape stays in. The
+`sdf/distance(shape [x y])` is the signed distance, below 0 inside, `sdf/inside?(shape [x y])` says
+whether the point is inside, and `sdf/bounds(shape)` is a box the shape stays in. The
 [API reference](https://gay-engine-website.bogay.workers.dev/doc/sdf/)
 lists every function, from the comments in the plugin's source.
 
@@ -105,7 +105,7 @@ The plugin's shader helpers work in any `defshader` of a game that requires it:
 `sdf-circle(p r)`, `sdf-box(p half-size)`, `sdf-segment(p a b)`,
 `sdf-triangle(p a b c)`, `sdf-turn(p angle)`, `sdf-smin(a b k)`, `sdf-smax(a b k)`
 and `sdf-shade(d color line line-color glow)`, which colours a distance the way
-`sdf-draw` does. For example a ring of eight dots from an array param:
+`sdf/draw` does. For example a ring of eight dots from an array param:
 
 ```yaml
 defshader dots(uv color):

@@ -32,13 +32,13 @@ defn world():
 
 defn init(env):
   s =: hash-map("models" {} "yaw" 0 "got" vector() "t" 0)
-  =>: apply(fx s concat(world() map(\(model-read(str("model/" _) _)) NAMES)))
+  =>: apply(fx s concat(world() map(\(model/read(str("model/" _) _)) NAMES)))
 
 # A model read: it goes in the state, and a fixed body for each place it stands.
 defn stand(s in name):
   m =: fs-data(in str("model/" name))
   spots =: filter(\(first(_) == name) PLACES)
-  bodies =: map-indexed(fn([i p] phys-add(str(name i) merge(model-collider(m) hash-map("type" "fixed" "pos" second(p) "friction" 0.8)))) spots)
+  bodies =: map-indexed(fn([i p] phys-add(str(name i) merge(model/collider(m) hash-map("type" "fixed" "pos" second(p) "friction" 0.8)))) spots)
   =>: vector(assoc-in(s ["models" name] m) bodies)
 
 defn taken(s in):
@@ -72,7 +72,7 @@ defn update(s in):
 
 defn place-view(s p):
   m =: get(s.models first(p))
-  =>: if(m model-draw(m hash-map("pos" second(p))) vector())
+  =>: if(m model/draw(m hash-map("pos" second(p))) vector())
 
 defn gem-view(s i):
   p =: nth(GEMS i)

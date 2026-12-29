@@ -24,11 +24,11 @@ defn config()::
 defn init(env): hash-map("floor" 0)
 
 defn update(s in):
-  call =: agent-call(in "ride") || s.call
+  call =: agent/call(in "ride") || s.call
   cond:
     nil?(call): s
-    agent-stopped?(in call): dissoc(s "call")
-    call.args.floor == s.floor: fx(dissoc(s "call") agent-answer(call {"floor" s.floor}))
+    agent/stopped?(in call): dissoc(s "call")
+    call.args.floor == s.floor: fx(dissoc(s "call") agent/answer(call {"floor" s.floor}))
     else: merge(s {"call" call "floor" (s.floor + sign((call.args.floor - s.floor)))})
 
 defn view(s):
@@ -43,13 +43,13 @@ The agent calls `ride {"floor": 7}`, the game runs until it answers, and the age
 A call comes in one update only, so a tool that takes longer keeps it in the state, as `ride` does.
 The game goes on updating until it answers, a turn-based one too.
 
-- `agent-answer` ends the call with a value. Return what the agent needs for its next decision (where
+- `agent/answer` ends the call with a value. Return what the agent needs for its next decision (where
   the hero is now, what went wrong), so it does not have to look for it in the state.
-- `agent-refuse` ends it with an error, such as "there is no way to the cell".
+- `agent/refuse` ends it with an error, such as "there is no way to the cell".
 - A tool that has run for `ticks` updates without an answer is told to stop, and so is one whose agent
-  gave up. `agent-stopped?` is true in that update, which is the last one of the call: an answer in it
+  gave up. `agent/stopped?` is true in that update, which is the last one of the call: an answer in it
   still arrives.
-- An error in the game ends the call too. `agent-stopped?` is true in the first update after the fix.
+- An error in the game ends the call too. `agent/stopped?` is true in the first update after the fix.
 
 Answer early when something happens that the agent should know. Delve's `go-to` stops when a monster
 stands beside the hero.

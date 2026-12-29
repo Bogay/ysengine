@@ -2,7 +2,7 @@
 
 A built-in plugin over the [synth](../synth.md) native plugin: a game keeps its
 sound effects as numbers in `data/sfx.yaml` (no sound files), makes them into
-sounds when it starts, and plays them by name. `sfx-editor` is a
+sounds when it starts, and plays them by name. `sfx/editor` is a
 [ui](../prelude/ui.md) widget that makes and tunes them: the
 [sketch](../commands.md)'s **Sound** and the [editor](../editor.md#sound-effects)'s
 **Sound effects** tool are this widget. It grew out of `examples/games/sfxlab`
@@ -18,7 +18,7 @@ defn config()::
 
 defn init(env):
   # data/sfx.yaml: {coin1: {wave: square, freq: 950, ...}, ...}
-  apply fx: hash-map("score" 0) sfx-sounds(env)
+  apply fx: hash-map("score" 0) sfx/sounds(env)
 
 defn update(s in):
   if in.pressed.space:
@@ -33,17 +33,17 @@ defn update(s in):
 writes every parameter, rounded to 3 decimals; a hand-written one may leave
 any out.
 
-`sfx-sounds(env)` returns a `make-sound` effect for each of them
+`sfx/sounds(env)` returns a `make-sound` effect for each of them
 ([API reference](https://gay-engine-website.bogay.workers.dev/doc/sfx/)). Return them
 from `init`, then play one with `play-sound(name)`.
 
 ## The editor
 
 ```yaml
-defn init(env): hash-map("ui" ui-new() "sfx" sfx-new(get-in(env ["data" "sfx"])))
+defn init(env): hash-map("ui" ui-new() "sfx" sfx/new(get-in(env ["data" "sfx"])))
 
 defn update(s in):
-  ui =: sfx-editor(ui-begin(s.ui in) "sfx" [20 20 760 560] s.sfx)
+  ui =: sfx/editor(ui-begin(s.ui in) "sfx" [20 20 760 560] s.sfx)
   ui =: ui-end(ui)
   apply fx: merge(s hash-map("ui" ui "sfx" ui-value(ui "sfx" s.sfx))) ui-effects(ui)
 ```
@@ -58,13 +58,13 @@ off), repeat and volume. A change plays the effect once the mouse is let go,
 as a sound named `sfx-<id>`, so pass the widget's `ui-effects` on. Its value
 is the doc, and a change emits `"change"`.
 
-- `sfx-new(sounds)`: a doc over a map of effects (the file's).
-- `sfx-data(doc)`: what goes in the file. Write it with
-  `fs-write-yaml("save" "data/sfx.yaml" sfx-data(doc))`.
-- `sfx-add(doc kind)`, `sfx-mutate(doc)`, `sfx-remove(doc)`,
-  `sfx-rename(doc name)` (refused when the name is taken), `sfx-params(doc)`
+- `sfx/new(sounds)`: a doc over a map of effects (the file's).
+- `sfx/data(doc)`: what goes in the file. Write it with
+  `fs-write-yaml("save" "data/sfx.yaml" sfx/data(doc))`.
+- `sfx/add(doc kind)`, `sfx/mutate(doc)`, `sfx/remove(doc)`,
+  `sfx/rename(doc name)` (refused when the name is taken), `sfx/params(doc)`
   (the current effect's parameters).
-- `SFX-KINDS`, `SFX-WAVES`, `SFX-SLIDERS` (`[key label min max step]`; pitch
+- `sfx/KINDS`, `sfx/WAVES`, `sfx/SLIDERS` (`[key label min max step]`; pitch
   is on a log2 scale).
 
 The tests are in `plugins/sfx/tests/sfx.ys` (`scripts/test-packages.sh sfx`).

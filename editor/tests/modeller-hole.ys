@@ -9,9 +9,9 @@ st =: \(get-in(_ ["tools" "modeller"]))
 r =: mt-rect(t1)
 
 # A wall 4 wide and 3 high from z 0 to 1, with a window and, further right, a pocket.
-defn block(lo hi mat): model-outline-solid(assoc(model-ground() "origin" vector(0 lo.1 0)) model-rect(vector(lo.0 lo.2) vector(hi.0 hi.2)) (hi.1 - lo.1) mat)
-defn cut(m so): get(model-boolean(model-add(m so) 0 1 "subtract") "model")
-plain =: model-add(model-new("w") block([-2 0 0] [2 3 1] "wall"))
+defn block(lo hi mat): model/outline-solid(assoc(model/ground() "origin" vector(0 lo.1 0)) model/rect(vector(lo.0 lo.2) vector(hi.0 hi.2)) (hi.1 - lo.1) mat)
+defn cut(m so): get(model/boolean(model/add(m so) 0 1 "subtract") "model")
+plain =: model/add(model/new("w") block([-2 0 0] [2 3 1] "wall"))
 window =: cut(plain block([-1.5 1 -1] [-0.5 2 2] "frame"))
 both =: cut(window block([0.5 1 0.5] [1 1.5 2] "niche"))
 defn with(model more): mt-set(t1 merge(st(t1) hash-map("model" model "yaw" 0.3 "pitch" 0.1 "dist" 8 "target" [0 1.5 0.5]) more))
@@ -27,7 +27,7 @@ defn drag(s from to keys): test-step(test-step(press(s from keys) merge(mouse(s 
 
 # What the holes of the wall cut out, as [x y z] from and to, in order.
 defn r2(x): (clojure::math/round((x * 100)) / 100.0)
-defn boxes(s): mapv(\(mapv(partial(mapv r2) mt-hole-box(mapcat(fn([p] get(p "points")) get(_ "plug"))))) model-holes(get-in(st(s) ["model" "solids" 0])))
+defn boxes(s): mapv(\(mapv(partial(mapv r2) mt-hole-box(mapcat(fn([p] get(p "points")) get(_ "plug"))))) model/holes(get-in(st(s) ["model" "solids" 0])))
 defn sel(s): select-keys(get(st(s) "sel") ["solid" "hole"])
 defn steps(s): count(get(st(s) "undo"))
 W =: vector([-1.5 1.0 0.0] [-0.5 2.0 1.0])
@@ -50,15 +50,15 @@ bare-pick =: press(with(plain {"hole" true}) [0 1.5 1] {})
 wall-pick =: press(on [0 2.5 1] {})
 
 # Other edits, and what they do to the holes.
-face-to =: fn([n] first(filter(\((v3-dot(model-face-normal(get-in(both ["solids" 0]) get-in(both ["solids" 0 "faces" _])) n) > 0.9)) range(count(get-in(both ["solids" 0 "faces"]))))))
+face-to =: fn([n] first(filter(\((v3-dot(model/face-normal(get-in(both ["solids" 0]) get-in(both ["solids" 0 "faces" _])) n) > 0.9)) range(count(get-in(both ["solids" 0 "faces"]))))))
 front =: with(both hash-map("sel" hash-map("solid" 0 "face" face-to([0 0 1]))))
 thicker =: mt-hole-edit(st(front) \(mt-move(_ [0 0 0.25] nil)))
 taller =: mt-hole-edit(st(with(both hash-map("sel" hash-map("solid" 0 "face" face-to([0 1 0]))))) \(mt-move(_ [0 0.25 0] nil)))
 whole =: with(both hash-map("whole" true "sel" {"solid" 0 "face" 0}))
-kept =: \(count(model-holes(get-in(_ ["model" "solids" 0]))))
+kept =: \(count(model/holes(get-in(_ ["model" "solids" 0]))))
 all-kept =: mapv(kept vector(mt-solid-turn(st(whole) 0 [0 1 0] 90) mt-scale(st(whole) 2) mt-solid-move(st(whole) 0 [1 0 0] nil)))
-copy-kept =: count(model-holes(get-in(mt-solid-copy(st(whole) 0) ["model" "solids" 1])))
-filled =: mt-bool-with(merge(st(with(model-add(both block([-1.5 1 0] [-1 1.5 1] "f")) {"bool" "union"})) {"sel" {"solid" 0 "face" 0}}) 1)
+copy-kept =: count(model/holes(get-in(mt-solid-copy(st(whole) 0) ["model" "solids" 1])))
+filled =: mt-bool-with(merge(st(with(model/add(both block([-1.5 1 0] [-1 1.5 1] "f")) {"bool" "union"})) {"sel" {"solid" 0 "face" 0}}) 1)
 
 # ---- paint ----
 # A ball on the wall right of the window, one on the window's sill and one on the
@@ -70,7 +70,7 @@ defn shown(s):
   st2 =: mt-paint-fresh(s)
   lay =: mt-paint-layout(st2)
   spot =: fn([d is] (when-let [x (mt-paint-disc lay d is)] (let [rect (get is "rect") a (get x "at") lo (get is "lo") pl (get is "plane")]
-    (mapv r2 (model-plane-point pl [(+ (lo 0) (/ (- (a 0) (rect 0)) 32.0)) (+ (lo 1) (/ (- (a 1) (rect 1)) 32.0))])))))
+    (mapv r2 (model/plane-point pl [(+ (lo 0) (/ (- (a 0) (rect 0)) 32.0)) (+ (lo 1) (/ (- (a 1) (rect 1)) 32.0))])))))
   =>: set(mapcat(fn([d] keep(partial(spot d) get(lay "islands"))) apply(concat get(st2 "strokes"))))
 p-pick =: \(merge(st(painted) hash-map("sel" hash-map("solid" 0 "hole" _ "n" [0 0 1]))))
 p-moved =: mt-hole-move(p-pick(0) [0.25 0.5 0])
@@ -83,7 +83,7 @@ p-undo =: st(ed-modeller-take-back(mt-set(painted p-moved) false))
 # Saved paint: the places in the image, of the sill's patch and of the niche's back.
 s-saved =: mt-paint-written(mt-paint-saving(mt-paint-fresh(st(painted)) mt-saved-model(mt-paint-fresh(st(painted)))))
 defn on-wall(s want): (let [s (mt-paint-fresh s) ks (get-in s ["pl" "keys"]) is (get (mt-paint-layout s) "islands") by (group-by first (get-in s ["pwas" "islands"]))]
-  (vec (mapcat (fn [i k] (let [o (model-plane-point (get i "plane") (get i "lo"))] (when (and (== (mapv r2 o) (want 0)) (== (mapv r2 (get-in i ["plane" "n"])) (want 1))) (map (fn [e] (mapv (fn [x] (clojure::math/round (* x 1.0))) (subvec (vec e) 1 3))) (get by k))))) is ks)))
+  (vec (mapcat (fn [i k] (let [o (model/plane-point (get i "plane") (get i "lo"))] (when (and (== (mapv r2 o) (want 0)) (== (mapv r2 (get-in i ["plane" "n"])) (want 1))) (map (fn [e] (mapv (fn [x] (clojure::math/round (* x 1.0))) (subvec (vec e) 1 3))) (get by k))))) is ks)))
 s-pick =: \(merge(s-saved hash-map("sel" hash-map("solid" 0 "hole" _ "n" [0 0 1]))))
 s-sill =: mt-hole-move(s-pick(0) [0.25 0.5 0])
 
@@ -97,7 +97,7 @@ c-moved =: run(on {"do" "move" "hole" 1 "by" [0.5 0 -0.25]})
 
 =>: check(
   expect("a click in the empty middle picks the hole, its opening's normal with it" vector(sel(middle) mapv(r2 get-in(st(middle) ["sel" "n"]))) [{"solid" 0 "hole" 0} [0.0 0.0 1.0]])
-  expect("a drag slides it along the wall in steps, one undo step" vector(boxes(slid) sel(slid) (steps(slid) - steps(on)) model-check(get(st(slid) "model"))) vector(vector([[-1.25 1.5 0.0] [-0.25 2.5 1.0]] N) {"solid" 0 "hole" 0} 1 []))
+  expect("a drag slides it along the wall in steps, one undo step" vector(boxes(slid) sel(slid) (steps(slid) - steps(on)) model/check(get(st(slid) "model"))) vector(vector([[-1.25 1.5 0.0] [-0.25 2.5 1.0]] N) {"solid" 0 "hole" 0} 1 []))
   expect("undo puts it back, still picked" vector(boxes(undone) sel(undone)) vector(vector(W N) {"solid" 0 "hole" 0}))
   expect("with shift it gets deeper" boxes(deeper) vector(W [[0.5 1.0 0.25] [1.0 1.5 1.0]]))
   expect("dragged off the wall it stays, and the panel says why" vector(get(st(off) "msg") boxes(off) boxes(dropped-off) get(st(dropped-off) "msg") (steps(dropped-off) - steps(on))) vector("the hole would be off the solid" vector(W N) vector(W N) "the hole would be off the solid" 0))
