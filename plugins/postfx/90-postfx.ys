@@ -1,0 +1,95 @@
+!ys-0
+# ---- postfx: effects over a 3D picture ----
+# An optional plugin (docs/plugins/postfx.md): the usual effects over a
+# finished 3D picture, a key each, in the order that suits them.
+#   postfx/scene(world(s) {"ao" true "fxaa" true})
+# gives the 3D with them as one command, for before the HUD.
+
+# Each effect's options and what they are when not given. An effect is on when
+# its key is `true` (these) or a map (these with its own keys over them).
+#
+# - `ao` darkens corners, cracks and the ground under things: `radius`, how far
+#   things shade each other, and `distance`, how far from the camera (both in
+#   world units); `strength` (0 none, 1 as found, 2 darker); `tint`, what shade
+#   turns a colour toward; `size`, how big the image the shade is worked out in
+#   is (a share of the picture's: 1 is finer and costs more than twice as much).
+# - `bloom` makes what is brighter than `threshold` glow by `strength`, `radius`
+#   far.
+# - `tonemap` brings colours brighter than white back softly, after `exposure`.
+#   It is for games with `graphics: {hdr: true}`.
+# - `fxaa` smooths the edges; `soft` (0 to 1) is how much dots and thin lines
+#   are softened.
+postfx/defaults =::
+  ao:
+    radius: 0.8
+    distance: 60
+    strength: 1.5
+    tint: [0, 0, 0]
+    size: 0.5
+  bloom:
+    threshold: 0.8
+    strength: 0.8
+    radius: 1
+  tonemap:
+    exposure: 1
+  fxaa:
+    soft: 0.5
+
+# The effects, first to last: shade before the glow that would brighten it, and
+# edges last, as they are found in the colours that show.
+postfx-order =:: [ao, bloom, tonemap, fxaa]
+
+defn- postfx-fail(& parts): die(apply(str "postfx" ":" " " parts))
+
+defn- postfx-known(what m known):
+  when-not map?(m): postfx-fail(what " is a map, not " pr-str(m))
+  bad =: first(remove(set(known) keys(m)))
+  when bad: postfx-fail(what " has no " pr-str(bad) "; it takes " clojure::string/join(", " known))
+  =>: m
+
+# One effect's passes: none when it is off.
+defn- postfx-passes(name on):
+  if (nil?(on) || (on == false)):
+    then: vector()
+    else:
+      base =: get(postfx/defaults name)
+      p =: if((on == true) base merge(base postfx-known(pr-str(name) on sort(keys(base)))))
+      cond:
+        (name == "ao"): postfx-ao-passes(p)
+        (name == "fxaa"): postfx-fxaa-passes(p)
+        else: vector(hash-map("post" name "params" p))
+
+# The game's own passes that go after `place` (nil: after everything).
+defn- postfx-own(custom place):
+  mapcat(\(get(_ "posts")) filter(\(get(_ "after") == place) custom))
+
+defn- postfx-own-item(item places):
+  c =: postfx-known("an item of \"custom\"" item ["after" "posts"])
+  after =: get(c "after")
+  when-not sequential?(get(c "posts")): postfx-fail("an item of \"custom\" needs \"posts\", a list of post commands")
+  when-not (nil?(after) || some(\(_ == after) places)): postfx-fail("\"after\" is one of " clojure::string/join(", " places) ", not " pr-str(after))
+  =>: c
+
+defn- postfx-custom(custom):
+  places =: vec(cons("scene" postfx-order))
+  when-not (nil?(custom) || sequential?(custom)): postfx-fail("\"custom\" is a list, not " pr-str(custom))
+  =>: mapv(\(postfx-own-item(_ places)) custom)
+
+# The post passes for `fx`, a list of commands for the end of the group that
+# draws the 3D. `postfx/scene` makes that group too; this is for a game that
+# gives the group other keys or puts more in it.
+defn postfx/posts(fx):
+  fx =: postfx-known("fx" fx conj(postfx-order "custom"))
+  custom =: postfx-custom(get(fx "custom"))
+  =>: vec(concat(
+    postfx-own(custom "scene")
+    mapcat(\(concat(postfx-passes(_ get(fx _)) postfx-own(custom _))) postfx-order)
+    postfx-own(custom nil)))
+
+# One command that draws `commands` (a camera, lights and meshes) with the
+# effects of `fx` over them, and over nothing else: draw the HUD after it.
+# `fx` has a key for each effect of `postfx/defaults` that is on, and "custom",
+# the game's own: a list of {"posts" [...] "after" "bloom"}, post commands and
+# the effect they go after ("scene": before them all; without "after", last).
+defn postfx/scene(commands fx):
+  hash-map("group" vec(concat(commands postfx/posts(fx))))

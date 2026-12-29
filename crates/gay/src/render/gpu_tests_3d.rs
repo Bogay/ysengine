@@ -775,16 +775,16 @@ fn mesh_alpha_modes() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The ao plugin (plugins/ao) darkens the floor beside a step, and leaves the
-/// open floor, the picture's edges and what no mesh covers as they are.
+/// The postfx plugin's `ao` (plugins/postfx) darkens the floor beside a step, and leaves the
+/// open floor, the picture's edges, what no mesh covers and thick fog as they are.
 #[test]
-fn ao_plugin_darkens_corners() {
+fn postfx_ao_darkens_corners() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = gay_test_tmp::dir().join(format!("gay-engine-ao-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-postfx-ao-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // The view is only the posts; the test draws the world they go over.
-    let src = "!ys-0\ndefn config(): hash-map(\"requires\" [\"ao\"])\ndefn init(env): hash-map()\ndefn update(s i): s\n\
-               defn view(s): ao-posts({\"radius\" 1 \"strength\" 3})\n";
+    let src = "!ys-0\ndefn config(): hash-map(\"requires\" [\"postfx\"])\ndefn init(env): hash-map()\ndefn update(s i): s\n\
+               defn view(s): postfx/posts({\"ao\" {\"radius\" 1 \"strength\" 3}})\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
     let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);
@@ -796,19 +796,22 @@ fn ao_plugin_darkens_corners() {
     assert_eq!(gpu.set_shaders(&game.shaders), Vec::<String>::new());
     use serde_json::json;
     let posts: Vec<serde_json::Value> = game.view.nodes().map(gay_render::node::Node::to_json).collect();
-    let mut shot = |ao: bool, (w, h): (u32, u32)| {
+    let mut shot = |ao: bool, fog: bool, (w, h): (u32, u32)| {
         let mut world = vec![
             json!({"camera3d": [0, 10, 0], "target": [0, 0, 0], "up": [0, 0, -1], "ortho": h as f64 / 16.0}),
             json!({"mesh": "plane", "scale": [6, 1, 20], "unlit": true, "color": "white"}),
             json!({"mesh": "cube", "pos": [-2, 0.15, 0], "scale": [2, 0.3, 20], "unlit": true, "color": "white"}),
         ];
+        if fog {
+            world[0]["fog"] = json!({"color": "white", "near": 1, "far": 5});
+        }
         if ao {
             world.extend(posts.iter().cloned());
         }
         let view = json!([{"rect": [0, 0, w, h], "color": [1, 0, 0, 1]}, {"group": world}]);
         gpu.render_to_image((w, h), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap()
     };
-    let (plain, ao) = (shot(false, (128, 128)), shot(true, (128, 128)));
+    let (plain, ao) = (shot(false, false, (128, 128)), shot(true, false, (128, 128)));
     let at = |img: &image::RgbaImage, x: u32, y: u32| img.get_pixel(x, y).0;
     // 16 pixels a unit: the box ends at pixel 48, the floor at 112.
     for y in [0, 64, 127] {
@@ -818,10 +821,11 @@ fn ao_plugin_darkens_corners() {
         assert_eq!(at(&ao, 32, y), [255; 4], "the top of the step at y {y}");
         assert_eq!(at(&ao, 120, y), [255, 0, 0, 255], "past the floor at y {y}");
     }
+    assert_eq!(at(&shot(true, true, (128, 128)), 49, 64), [255; 4], "no shade in thick fog");
     // At odd sizes the half-size image's pixels aren't two by two: a normal
     // read from one depth pixel twice would draw lines over the open floor.
     for (w, h) in [(641, 361), (643, 363)] {
-        let (plain, ao) = (shot(false, (w, h)), shot(true, (w, h)));
+        let (plain, ao) = (shot(false, false, (w, h)), shot(true, false, (w, h)));
         // The box ends one unit left of the middle, the floor three right of it.
         let mid = w / 2;
         let row: Vec<u8> = (mid - 20..mid + 10).map(|x| at(&ao, x, h / 2)[0]).collect();
@@ -905,15 +909,15 @@ fn posts_read_the_sun_and_the_fog() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// The fxaa plugin (plugins/fxaa) gives a slanted edge steps in between, also
+/// The postfx plugin's `fxaa` (plugins/postfx) gives a slanted edge steps in between, also
 /// where the picture ends in nothing, and leaves flat surfaces as they are.
 #[test]
-fn fxaa_plugin_smooths_edges() {
+fn postfx_fxaa_smooths_edges() {
     let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    let dir = gay_test_tmp::dir().join(format!("gay-engine-fxaa-{}", std::process::id()));
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-postfx-fxaa-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
-    let src = "!ys-0\ndefn config(): hash-map(\"requires\" [\"fxaa\"])\ndefn init(env): hash-map()\ndefn update(s i): s\n\
-               defn view(s): vector(fxaa-post())\n";
+    let src = "!ys-0\ndefn config(): hash-map(\"requires\" [\"postfx\"])\ndefn init(env): hash-map()\ndefn update(s i): s\n\
+               defn view(s): postfx/posts({\"fxaa\" true})\n";
     std::fs::write(dir.join("main.ys"), src).unwrap();
     let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
     assert_eq!(game.error, None);

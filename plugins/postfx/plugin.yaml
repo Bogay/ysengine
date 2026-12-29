@@ -1,0 +1,7 @@
+# An optional plugin (docs/plugins/postfx.md): a game turns it on with
+# `requires: [postfx]`, or copies this folder into its plugins/.
+name: postfx
+version: "0.1.0"
+engine: "0.8"
+kind: ys
+description: Effects over a 3D picture, a key each - ambient occlusion, bloom, tone mapping, smooth edges and the game's own - in the order that suits them.

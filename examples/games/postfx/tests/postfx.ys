@@ -1,0 +1,24 @@
+!ys-0
+
+# Postfx tests: run with `gay test examples/games/postfx`.
+
+s0 =: test-init(1)
+defn posts(s): vec(remove(nil? map(\(get(_ "post")) get(first(test-view(s)) "group"))))
+defn press(s k): test-step(s hash-map("pressed" [k]))
+smooth =: "postfx-fxaa-smooth"
+bare =: reduce(press s0 ["1" "2" "3" "4"])
+before =: press(s0 "5")
+after =: press(before "5")
+dragged =: test-step(s0 {"mouse" {"x" 240 "y" 100 "down" true}})
+far =: test-run(s0 vec(repeat(600 {"keys" ["w"]})))
+
+=>: check(
+  expect("the plain picture is kept first and joined last" [first(posts(s0)) last(posts(s0))] ["keep" "join"])
+  expect("every effect starts on" subvec(posts(s0) 5 8) ["bloom" "tonemap" smooth])
+  expect("1 to 4 switch them off" posts(bare) ["keep" "join"])
+  expect("the outline goes before the smooth edges" take-last(3 posts(before)) ["outline" smooth "join"])
+  expect("then after them" take-last(3 posts(after)) [smooth "outline" "join"])
+  expect("then off" posts(press(after "5")) posts(s0))
+  expect("the mouse drags the divider" dragged.split 0.25)
+  expect("walking stops before the steps" (far.pos.1 >= -10.5) true)
+  expect("and in the aisle" (abs(far.pos.0) <= 4.8) true))

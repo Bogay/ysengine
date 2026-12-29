@@ -1,32 +1,30 @@
 !ys-0
-# ---- ao: ambient occlusion ----
-# An optional plugin (docs/plugins/ao.md): corners, cracks and the ground
-# under things darken, found in the picture's depth after it is drawn.
-#   ao-posts({"radius" 0.6})
-# gives the post passes, for after the 3D and before the 2D on top. They find
-# the shade and smooth it in an image of half the picture's size, ao-shade (red
-# is how much is hidden, so an image not drawn yet is no shade), and the last
-# one darkens the picture by it.
+# ---- postfx: ambient occlusion ----
+# Corners, cracks and the ground under things darken, found in the picture's
+# depth after it is drawn. The passes find the shade and smooth it in an image
+# of half the picture's size, postfx-ao-shade (red is how much is hidden, so an
+# image not drawn yet is no shade), and the last one darkens the picture by it.
 
 # A number from 0 to 1 for the pixel `p`, spread evenly among its neighbours.
-defshader-fn ao-noise(p):
+defshader-fn postfx-ao-noise(p):
   =>: fract(52.9829189 * fract((p.x * 0.06711056) + (p.y * 0.00583715)))
 
 # The shorter of two steps along a surface, the one that crosses no edge.
-defshader-fn ao-shorter(a b):
+defshader-fn postfx-ao-shorter(a b):
   =>: if((dot(a a) < dot(b b)) a b)
 
 # How much the surface at `q` hides the sky from the point `p` facing `n`:
 # most when near and right above, nothing past the radius (`r2`, squared).
-defshader-fn ao-hides(q p n r2):
+defshader-fn postfx-ao-hides(q p n r2):
   v =: q - p
   vv =: dot(v v)
   f =: max((1 - (vv / r2)) 0)
   =>: (f * f * f) * max(((dot(v n) / sqrt(vv + 0.0001)) - 0.12) 0)
 
 # Finds how much of its sky each pixel's surface loses (0 none, 1 all).
-# Nothing from `distance` on. Params: radius and distance, in world units.
-defshader ao-find(uv color):
+# Nothing from `distance` on, and less in the camera's fog. Params: radius and
+# distance, in world units.
+defshader postfx-ao-find(uv color):
   # A pixel of the depth. A pixel of the smaller image can lie right between
   # two of them: take the middle of one, or two looks could read the same.
   px =: vec2(1 1) / depth-size
@@ -38,8 +36,8 @@ defshader ao-find(uv color):
   p =: world-at(at)
   dx =: vec2(px.x 0)
   dy =: vec2(0 px.y)
-  across =: ao-shorter((world-at(at + dx) - p) (p - world-at(at - dx)))
-  down =: ao-shorter((world-at(at + dy) - p) (p - world-at(at - dy)))
+  across =: postfx-ao-shorter((world-at(at + dx) - p) (p - world-at(at - dx)))
+  down =: postfx-ao-shorter((world-at(at + dy) - p) (p - world-at(at - dy)))
   way =: p - cam-pos
   n0 =: normalize(cross(across down))
   n =: if((dot(n0 way) > 0) (n0 * -1) n0)
@@ -48,24 +46,24 @@ defshader ao-find(uv color):
   side =: normalize(cross(way vec3(0.0123 0.9998 0.0157)))
   flat =: vec2((px.y / px.x) 1)
   wide =: min(length((screen-pos(p + (side * radius)).xy - at) * flat) 0.25)
-  turn =: ao-noise(floor(uv / fwidth(uv))) * 6.2832
+  turn =: postfx-ao-noise(floor(uv / fwidth(uv))) * 6.2832
   hidden =:
     reduce _ 0 range(12):
       fn(acc i):
         a =: turn + (i * 2.4)
         to =: (vec2(cos(a) sin(a)) / flat) * (wide * sqrt((i + 0.5) / 12))
-        =>: acc + ao-hides(world-at(clamp((at + to) vec2(0 0) vec2(1 1))) p n (radius * radius))
-  shade =: clamp((hidden / 2.5) 0 1) * (1 - smoothstep((distance * 0.7) distance d))
+        =>: acc + postfx-ao-hides(world-at(clamp((at + to) vec2(0 0) vec2(1 1))) p n (radius * radius))
+  shade =: clamp((hidden / 2.5) 0 1) * (1 - smoothstep((distance * 0.7) distance d)) * (1 - fog-at(p))
   =>: vec4(shade 0 0 1)
 
 # How alike two depths are, for a look at `there` from a pixel at `d`: 1 the
 # same, near 0 across an edge.
-defshader-fn ao-alike(d there):
+defshader-fn postfx-ao-alike(d there):
   =>: max((1 - (abs(there - d) / (d * 0.02))) 0.0001)
 
 # Smooths the shade along `dir` (in the image's pixels), not across an edge in
 # the depth.
-defshader ao-smooth(uv color):
+defshader postfx-ao-smooth(uv color):
   dir =: param(vec2)
   d =: depth(uv)
   step-to =: fwidth(uv) * dir
@@ -73,13 +71,13 @@ defshader ao-smooth(uv color):
     reduce _ vec2(0 0) range(5):
       fn(acc i):
         at =: uv + (step-to * (i - 2))
-        =>: acc + (vec2(image-pixel("ao-shade" at).r 1) * ao-alike(d depth(at)))
+        =>: acc + (vec2(image-pixel("postfx-ao-shade" at).r 1) * postfx-ao-alike(d depth(at)))
   =>: vec4((sums.x / sums.y) 0 0 1)
 
 # Darkens the picture toward `tint` by the shade, mixed from the four nearest
 # pixels of the smaller image that lie on the same surface. `part` is that
 # image's size, a share of the picture's.
-defshader ao-darken(uv color):
+defshader postfx-ao-darken(uv color):
   tint =: param(vec3)
   c =: sample(uv)
   d =: depth(uv)
@@ -94,34 +92,19 @@ defshader ao-darken(uv color):
         o =: vec2((i % 2) floor(i / 2))
         at =: (corner + o + 0.5) * cell
         near =: mix((1 - f) f o)
-        w =: ((near.x * near.y) + 0.001) * ao-alike(d depth(at))
-        =>: acc + (vec2(image-pixel("ao-shade" at).r 1) * w)
+        w =: ((near.x * near.y) + 0.001) * postfx-ao-alike(d depth(at))
+        =>: acc + (vec2(image-pixel("postfx-ao-shade" at).r 1) * w)
   open =: pow(max((1 - (sums.x / sums.y)) 0.001) strength)
   =>: vec4((c.rgb * mix(tint vec3(1 1 1) open)) c.a)
 
-# The params when none are given: `radius`, how far things shade each other,
-# and `distance`, how far from the camera (both in world units); `strength`,
-# how dark (0 none, 1 as found, 2 darker); `tint`, what shade turns a colour toward;
-# `size`, how big the image the shade is worked out in is (a share of the
-# picture's: 1 is finer and costs more than twice as much).
-ao-defaults =::
-  radius: 0.8
-  distance: 60
-  strength: 1.5
-  tint: [0, 0, 0]
-  size: 0.5
-
-# The post passes that darken corners, cracks and the ground under things:
-# a list of commands for the end of the group that draws the 3D. `opts` has
-# any of `ao-defaults`' keys.
-defn ao-posts(opts=nil):
-  p =: merge(ao-defaults (opts || {}))
+# The passes for `p`, the "ao" options with every key filled in.
+defn- postfx-ao-passes(p):
   # What the engine takes for an image's size, so the shaders reckon with the same.
   part =: max(0.0625 min(p.size 1))
-  into =: hash-map("name" "ao-shade" "size" part)
-  smooth =: \(hash-map("post" "ao-smooth" "params" hash-map("dir" _) "into" into))
+  into =: hash-map("name" "postfx-ao-shade" "size" part)
+  smooth =: \(hash-map("post" "postfx-ao-smooth" "params" hash-map("dir" _) "into" into))
   =>: vector(
-    hash-map("post" "ao-find" "params" hash-map("radius" p.radius "distance" p.distance) "into" into)
+    hash-map("post" "postfx-ao-find" "params" hash-map("radius" p.radius "distance" p.distance) "into" into)
     smooth([1 0])
     smooth([0 1])
-    hash-map("post" "ao-darken" "params" hash-map("tint" p.tint "strength" p.strength "part" part)))
+    hash-map("post" "postfx-ao-darken" "params" hash-map("tint" p.tint "strength" p.strength "part" part)))
