@@ -1,10 +1,10 @@
 # admin: how the pages look (docs/plugins/admin.md, "Changing how it looks").
 # Trees of the html plugin made in code, so everything in them that came from a
 # player is plain text. Only the two pages with passkeys run a script, the
-# plugin's own (ADMIN-SCRIPT).
+# plugin's own (admin/SCRIPT).
 
 # What the page itself says, in each language.
-admin-words =::
+admin/words =::
   en:
     lang: en
     sign-in: Sign in
@@ -123,7 +123,7 @@ admin-words =::
       failed: 沒有成功：
 
 # The mails to the operator: `text`, what it is about, then `more`.
-admin-mails =::
+admin/mails =::
   en:
     link:
       subject: sign-in link
@@ -152,7 +152,7 @@ admin-mails =::
       more: 如果不是你做的，請寄一個新連結登入，檢查 passkey 和操作紀錄。
 
 # The page's style sheet.
-admin-style =: |
+admin/style =: |
   :root { color-scheme: light dark; --ink: #22252a; --soft: #5c636e; --line: #d5d8de; --page: #f6f7f9; --card: #fff; --go: #1f5fbf; --bad: #b3261e; }
   @media (prefers-color-scheme: dark) { :root { --ink: #e6e8ec; --soft: #a2a9b5; --line: #3a3f48; --page: #16181c; --card: #1f2227; --go: #2f6fd0; --bad: #c9473f; } }
   * { box-sizing: border-box; }
@@ -193,7 +193,7 @@ admin-style =: |
   a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
 
 # The headers of every page: no scripts, no framing, no copies kept.
-ADMIN-HEADERS =::
+admin/HEADERS =::
   content-security-policy: "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
   referrer-policy: same-origin
   x-content-type-options: nosniff
@@ -201,21 +201,21 @@ ADMIN-HEADERS =::
   cache-control: no-store
   vary: accept-language
 
-# What a page with ADMIN-SCRIPT may do more: run it, and ask this server.
-admin-script-policy =: "; script-src 'self'; connect-src 'self'"
+# What a page with admin/SCRIPT may do more: run it, and ask this server.
+admin/script-policy =: "; script-src 'self'; connect-src 'self'"
 
 # 'zh' for a browser that asks for Chinese before English, else 'en'.
-defn admin-tongue(req):
+defn admin/tongue(req):
   asked =: clojure::string/lower-case(str(header(req 'accept-language')))
   zh =: clojure::string/index-of(asked 'zh')
   en =: clojure::string/index-of(asked 'en')
   =>: if((zh && (nil?(en) || (zh < en))) 'zh' 'en')
 
 # A title in the reader's language: text, or {'en' .. 'zh' ..}.
-defn admin-say(tongue t): if(map?(t) (get(t tongue) || get(t 'en')) t)
+defn admin/say(tongue t): if(map?(t) (get(t tongue) || get(t 'en')) t)
 
-defn- admin-word(req k): get-in(admin-words [admin-tongue(req) k])
-defn- admin-title(req t): str(admin-say(admin-tongue(req) t))
+defn- admin-word(req k): get-in(admin/words [admin/tongue(req) k])
+defn- admin-title(req t): str(admin/say(admin/tongue(req) t))
 
 # An element: its attributes (nil ones are left out) and its children.
 defn- admin-el(tag attrs & kids): hash-map(tag into([hash-map('&' attrs)] kids))
@@ -224,7 +224,7 @@ defn- admin-el(tag attrs & kids): hash-map(tag into([hash-map('&' attrs)] kids))
 defn- admin-answer(req page data): if(req.admin-api json(data) page())
 
 # A whole page around `body`. `at` is the name of the open screen.
-defn admin-page(req status at title body):
+defn admin/page(req status at title body):
   w =: \(admin-word(req _))
   menu =:
     \(admin-el('a' hash-map('href' _1 'aria-current' when((_2 == at) 'page')) _3))
@@ -241,12 +241,12 @@ defn admin-page(req status at title body):
       meta({'charset' 'utf-8'})
       meta({'name' 'viewport' 'content' 'width=device-width, initial-scale=1'})
       hash-map('title' str(title))
-      hash-map('style' hash-map('raw' admin-style))
+      hash-map('style' hash-map('raw' admin/style))
       when(req.admin-script admin-el('script' {'src' '/admin/passkeys.js' 'defer' true}))
   tree =: vector({'doctype' nil} admin-el('html' hash-map('lang' w('lang')) hash-map('head' head) hash-map('body' [bar hash-map('main' into([hash-map('h1' str(title))] body))])))
   policy =: 'content-security-policy'
-  headers =: if(req.admin-script assoc(ADMIN-HEADERS policy str(get(ADMIN-HEADERS policy) admin-script-policy)) ADMIN-HEADERS)
-  =>: html(status html-string(tree) headers)
+  headers =: if(req.admin-script assoc(admin/HEADERS policy str(get(admin/HEADERS policy) admin/script-policy)) admin/HEADERS)
+  =>: html(status html/string(tree) headers)
 
 # A form that this session sent.
 defn- admin-form-of(req action kids):
@@ -255,27 +255,27 @@ defn- admin-form-of(req action kids):
 defn- admin-hidden(name value): admin-el('input' hash-map('type' 'hidden' 'name' name 'value' value))
 
 # An error: a page, or JSON for a script. `more` is the reason in words.
-defn admin-refuse:
-  (req status what): admin-refuse(req status what nil)
+defn admin/refuse:
+  (req status what): admin/refuse(req status what nil)
   (req status what more):
     if req.admin-api:
-      then: json(status hash-map('ok' false 'code' what 'error' (more || get-in(admin-words ['en' 'errors' what]))))
+      then: json(status hash-map('ok' false 'code' what 'error' (more || get-in(admin/words ['en' 'errors' what]))))
       else:
         said =: get(admin-word(req 'errors') what)
         words =: if(more str(said ' ' more) said)
-        =>: admin-page(req status nil admin-word(req 'back') [{'p.note.wrong' words} {'p' admin-el('a' {'href' '/admin'} admin-word(req 'back'))}])
+        =>: admin/page(req status nil admin-word(req 'back') [{'p.note.wrong' words} {'p' admin-el('a' {'href' '/admin'} admin-word(req 'back'))}])
 
 # The page to sign in on: with a passkey, by mail and with the key, as far as
 # the server has them.
-defn admin-sign-in-page(req): admin-sign-in-form(req 200 nil)
+defn admin/sign-in-page(req): admin-sign-in-form(req 200 nil)
 
 defn- admin-sign-in-form(req status wrong):
   asks:
     r =: ask(sql('SELECT id FROM admin_passkeys WHERE host = ? LIMIT 1' str(admin-host(req))))
     ways =: remove(nil? [when(seq(get(r 'rows')) admin-by-passkey(req)) when(admin-mail(req) admin-by-mail(req)) when(get(req.admin 'key') admin-by-key(req))])
-    when empty?(ways): admin-refuse(req 503 'no-key')
+    when empty?(ways): admin/refuse(req 503 'no-key')
     note =: when(wrong {'p.note.wrong' get(admin-word(req 'errors') wrong)})
-    =>: admin-page(assoc(req 'admin-script' true) status nil admin-word(req 'sign-in') vec(cons(note ways)))
+    =>: admin/page(assoc(req 'admin-script' true) status nil admin-word(req 'sign-in') vec(cons(note ways)))
 
 defn- admin-by-passkey(req): admin-passkey-form(req '/admin/sign-in/passkey' {'data-passkey' 'use' 'data-challenge' '/admin/sign-in/challenge'} admin-word(req 'passkey') [])
 
@@ -288,22 +288,22 @@ defn- admin-by-key(req):
   =>: admin-el('form' {'method' 'post' 'action' '/admin/sign-in' 'class' 'row'} {'label' [admin-word(req 'key') field]} admin-el('button' {'type' 'submit'} admin-word(req 'or-key')))
 
 # The first page: each screen's numbers.
-defn admin-home-page(req parts):
+defn admin/home-page(req parts):
   part =:
     fn(p):
       s =: get(p 'screen')
       link =: admin-el('a' hash-map('href' str('/admin/' get(s 'name'))) admin-title(req get(s 'title')))
-      =>: vector({'h2' link} admin-fields(req get(p 'items')))
-  =>: admin-page(req 200 'overview' admin-word(req 'overview') mapcat(part parts))
+      =>: vector({'h2' link} admin/fields(req get(p 'items')))
+  =>: admin/page(req 200 'overview' admin-word(req 'overview') mapcat(part parts))
 
 # ---- values
 
 # How a value of each kind is drawn, by fn(req value).
-ADMIN-KINDS =::
+admin/KINDS =::
   text:: admin-title
   words:: \(do(_1 {'div.words' str(_2)}))
   number:: \(do(_1 str(_2)))
-  size:: \(do(_1 admin-size(_2)))
+  size:: \(do(_1 admin/size(_2)))
   time:: \(do(_1 admin-time(_2)))
   yes-no:: \(admin-word(_1 if((_2 && (_2 != 0)) 'yes' 'no')))
   link:: \(admin-link(_1 _2))
@@ -312,8 +312,8 @@ ADMIN-KINDS =::
   json:: \(do(_1 {'pre' if(string?(_2) _2 json/dump(_2))}))
 
 # A value of a kind as part of a page; nil is a dash.
-defn admin-value(req kind v):
-  draw =: get(ADMIN-KINDS (kind || 'text'))
+defn admin/value(req kind v):
+  draw =: get(admin/KINDS (kind || 'text'))
   when nil?(draw): die(str('admin has no kind of column ' pr-str(kind)))
   =>: if((nil?(v) || (v == '')) '–' draw(req v))
 
@@ -324,7 +324,7 @@ defn- admin-link(req url):
     str(url)
 
 # A number of bytes, as people read it.
-defn admin-size(n):
+defn admin/size(n):
   cond:
     n < 1024: str(n ' B')
     n < 1048576: str(quot(n 1024) ' KB')
@@ -335,14 +335,14 @@ defn- admin-time(ms):
   =>: admin-el('time' {'datetime' t} str(subs(t 0 10) ' ' subs(t 11 16) ' UTC'))
 
 # [{'title' 'kind' 'value'}] as a list of names and values.
-defn admin-fields(req fields):
-  one =: \([{'dt' admin-title(req get(_ 'title'))} {'dd' [admin-value(req get(_ 'kind') get(_ 'value'))]}])
+defn admin/fields(req fields):
+  one =: \([{'dt' admin-title(req get(_ 'title'))} {'dd' [admin/value(req get(_ 'kind') get(_ 'value'))]}])
   =>: hash-map('dl' vec(mapcat(one fields)))
 
 # ---- a screen's pages
 
 # The page with a screen's rows.
-defn admin-list-page(req s q rows next):
+defn admin/list-page(req s q rows next):
   w =: \(admin-word(req _))
   name =: get(s 'name')
   done =: get-in(s ['actions' str(get(req.query 'done')) 'title'])
@@ -350,11 +350,11 @@ defn admin-list-page(req s q rows next):
   more =: when(next to(next 'next'))
   back =: when((get(q 'offset') > 0) to(0 'first'))
   =>:
-    admin-page req 200 name admin-title(req get(s 'title')):
+    admin/page req 200 name admin-title(req get(s 'title')):
       vector:
         when(done {'p.note' str(w('done') ' ' admin-title(req done))})
         when(get(s 'search') admin-search(req s q))
-        if(seq(rows) admin-table(req s rows) {'p.soft' w('empty')})
+        if(seq(rows) admin/table(req s rows) {'p.soft' w('empty')})
         hash-map('p.row' [back more])
         vec(map(\(admin-new-form(req name key(_) val(_))) filter(\(get(val(_) 'fields')) get(s 'actions'))))
 
@@ -363,12 +363,12 @@ defn- admin-search(req s q):
   =>: admin-el('form' {'class' 'row' 'action' str('/admin/' get(s 'name'))} {'label' [admin-title(req get(s 'search')) field]} admin-el('button' {'type' 'submit'} admin-word(req 'search')))
 
 # The table of a page's rows. The first column leads to the row's own page.
-defn admin-table(req s rows):
+defn admin/table(req s rows):
   cols =: vec(get(s 'columns'))
   side =: \(get({'number' 'number' 'size' 'number'} get(val(_) 'kind')))
   cell =:
     fn(row i c):
-      v =: admin-value(req get(val(c) 'kind') get(row key(c)))
+      v =: admin/value(req get(val(c) 'kind') get(row key(c)))
       lead =: (i == 0) && get(s 'detail')
       =>: admin-el('td' {'class' side(c)} if(lead admin-el('a' {'href' str('/admin/' get(s 'name') '/' url-encode(str(get(row 'id'))))} v) v))
   head =: hash-map('tr' mapv(\(admin-el('th' {'class' side(_) 'scope' 'col'} admin-title(req get(val(_) 'title')))) cols))
@@ -381,7 +381,7 @@ defn- admin-new-form(req screen name a):
   =>: vector({'h2' admin-title(req get(a 'title'))} admin-form-of(req str('/admin/' screen '/do/' name) [{'div.row' conj(mapv(field get(a 'fields')) button)}]))
 
 # The page with one row and its buttons.
-defn admin-one-page(req s one):
+defn admin/one-page(req s one):
   row =: get(one 'row')
   shown =: filter(\(nil?(get(val(_) 'fields')) && (nil?(get(val(_) 'when')) || get(val(_) 'when').call(row))) get(s 'actions'))
   button =:
@@ -390,15 +390,15 @@ defn admin-one-page(req s one):
       =>: admin-form-of(req str('/admin/' get(s 'name') '/do/' key(a)) kids)
   back =: hash-map('p' admin-el('a' {'href' str('/admin/' get(s 'name'))} str('← ' admin-title(req get(s 'title')))))
   title =: admin-title(req get(one 'title')) 
-  =>: admin-page(req 200 get(s 'name') title [back {'div.row' mapv(button shown)} admin-fields(req get(one 'fields'))])
+  =>: admin/page(req 200 get(s 'name') title [back {'div.row' mapv(button shown)} admin/fields(req get(one 'fields'))])
 
 # Asks once more, for an action with 'confirm'.
 defn- admin-sure-page(req s name a id):
   w =: \(admin-word(req _))
   kids =: vector(admin-hidden('id' id) admin-hidden('sure' 'yes') admin-el('button' {'type' 'submit' 'class' 'bad'} admin-title(req get(a 'title'))) admin-el('a' {'class' 'button' 'href' str('/admin/' get(s 'name'))} w('cancel')))
-  =>: admin-page(req 200 get(s 'name') w('sure') [{'p' str(admin-title(req get(a 'title')) ' · ' id)} admin-form-of(req str('/admin/' get(s 'name') '/do/' name) [{'div.row' kids}])])
+  =>: admin/page(req 200 get(s 'name') w('sure') [{'p' str(admin-title(req get(a 'title')) ' · ' id)} admin-form-of(req str('/admin/' get(s 'name') '/do/' name) [{'div.row' kids}])])
 
 # What an action gives to read once.
 defn- admin-show-page(req s a shown):
   back =: admin-el('a' {'href' str('/admin/' get(s 'name'))} str('← ' admin-title(req get(s 'title'))))
-  =>: admin-page(req 200 get(s 'name') admin-title(req get(a 'title')) [{'p.note' admin-word(req 'once')} {'pre' shown} {'p' back}])
+  =>: admin/page(req 200 get(s 'name') admin-title(req get(a 'title')) [{'p.note' admin-word(req 'once')} {'pre' shown} {'p' back}])

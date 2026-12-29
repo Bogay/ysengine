@@ -93,7 +93,7 @@ defn main():
     say: "# 1,500 canvases a frame, $(quot((m.peak * 10) 1048576) / 10.0) MB at most"
     check '1,500 canvases a frame draw on WebGL2': vector(m.error (m.ticks > 3)) vector('' true)
     check "they stay under $PEAK-MB MB": (0 < m.peak < (PEAK-MB * 1048576)) true
-    wd-close: b
+    wd/close: b
     finish:
 
 defn page-eval(b src mb): page-js(b EVAL [src mb])

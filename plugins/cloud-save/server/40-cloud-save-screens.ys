@@ -3,11 +3,11 @@
 # Every look at one is in the log, as the data is the player's.
 
 # The rows of the saves' screen.
-defn cloud-save-rows(req q):
+defn cloud-save/rows(req q):
   ask: sql('SELECT s.id, s.game, s.slot, a.name AS player, s.version, s.save_version, s.size, s.at FROM cloud_saves s JOIN accounts a ON a.id = s.account WHERE s.data IS NOT NULL AND instr(a.name || char(10) || s.game, lower(?)) > 0 ORDER BY s.at DESC, s.id LIMIT ? OFFSET ?' q.search q.limit q.offset) identity
 
 # One save, for its page.
-defn cloud-save-one(req id):
+defn cloud-save/one(req id):
   ask sql('SELECT s.*, a.name AS player FROM cloud_saves s JOIN accounts a ON a.id = s.account WHERE s.id = ?' id):
     fn(r):
       row =: first(get(r 'rows'))
@@ -39,7 +39,7 @@ defn- cloud-save-numbers(req):
           hash-map('title' {'en' 'Together' 'zh' '合計大小'} 'kind' 'size' 'value' get(row 'bytes'))
 
 # The operator's screen, for the admin plugin's option 'screens'.
-CLOUD-SAVE-SCREENS =::
+cloud-save/SCREENS =::
 - name: saves
   title: {en: Saves, zh: 存檔}
   search: {en: Player or game, zh: 玩家或遊戲}
@@ -52,7 +52,7 @@ CLOUD-SAVE-SCREENS =::
     size: {title: {en: Size, zh: 大小}, kind: size}
     at: {title: {en: Saved, zh: 存檔時間}, kind: time}
   overview:: cloud-save-numbers
-  rows:: cloud-save-rows
-  detail:: cloud-save-one
+  rows:: cloud-save/rows
+  detail:: cloud-save/one
   actions:
     delete: {title: {en: Delete (a device that has it sends it again), zh: 刪除（還有這份存檔的裝置會再傳上來）}, confirm: true, do:: \(do(_1 _3 cloud-save-remove(_2)))}

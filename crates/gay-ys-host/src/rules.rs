@@ -403,7 +403,7 @@ pub const RULES: &[Rule] = &[
         kind: "engine",
         level: None,
         summary: "a Discord webhook's address written in the code",
-        explain: "Whoever has a webhook's address can post to its channel, and a game's files, bundles and repository are read by others. Name the server in config (`http: {servers: {share-reports: null}}`), start the game with `--server share-reports=https://discord.com/api/webhooks/...` and read it from `env.servers` (docs/plugins/share.md). An address that was committed or shipped is known: delete that webhook in Discord and make a new one.",
+        explain: "Whoever has a webhook's address can post to its channel, and a game's files, bundles and repository are read by others. Name the server in config (`http: {servers: {share/reports: null}}`), start the game with `--server share/reports=https://discord.com/api/webhooks/...` and read it from `env.servers` (docs/plugins/share.md). An address that was committed or shipped is known: delete that webhook in Discord and make a new one.",
     },
     Rule {
         id: "secret-compare",

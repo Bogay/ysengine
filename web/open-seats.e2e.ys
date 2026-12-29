@@ -43,7 +43,7 @@ defn main(netcode='config' given=nil):
     b0 =: stands(bob 'Bob')
     check 'Bob gets the next seat': b0.me 1
     check "he plays by the netcode of $netcode": b0.rollback (netcode == 'rollback')
-    wd-press: bob 'left' 600
+    wd/press: bob 'left' 600
     came =: heard(ann JOINED 0 'Bob joins')
     tick =: both-match(ann bob 'Bob' came)
     say: "# Bob joined on tick $came (catching up from 0), in sync with Ann at tick $tick"
@@ -51,7 +51,7 @@ defn main(netcode='config' given=nil):
     check "Bob's game heard him sit down": news ['Bob' 'Bob sat down']
 
     # Bob leaves: his page goes away.
-    wd-close: bob
+    wd/close: bob
     left =: heard(ann LEFT 0 'Bob leaves')
     say: "# Bob left on tick $left"
 
@@ -66,7 +66,7 @@ defn main(netcode='config' given=nil):
     news =: page-js(cy NEWS)
     check "Cy's game heard them sit down": news ['Cy' 'Cy sat down']
     shots: cy display 'open-seats'
-    wd-close: cy
+    wd/close: cy
     finish:
 
 defn ask-value(v):

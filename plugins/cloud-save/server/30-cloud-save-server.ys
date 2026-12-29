@@ -2,9 +2,9 @@
 # the save slots of the auth plugin's accounts. What is in a save is the
 # game's business: the server reads none of it.
 #
-#   routes =: vec(concat(AUTH-PLAYER-ROUTES CLOUD-SAVE-ROUTES))
+#   routes =: vec(concat(auth/PLAYER-ROUTES cloud-save/ROUTES))
 #   middleware =:: [cors, accounts, saves]
-#   defn saves(next): cloud-save-with(next save-options)
+#   defn saves(next): cloud-save/with(next save-options)
 #   defn save-options(req):
 #     hash-map('games' {'mash' {}})
 #
@@ -21,36 +21,36 @@
 #   'off'       true: keeps no new saves; the ones there are can be read
 
 # The options an app doesn't give.
-CLOUD-SAVE-DEFAULTS =::
+cloud-save/DEFAULTS =::
   games: {}
   total-mb: 500
   writes: [60, 60]
   off: false
 
 # The limits of a game that doesn't say.
-CLOUD-SAVE-GAME-DEFAULTS =::
+cloud-save/GAME-DEFAULTS =::
   slots: 8
   slot-kb: 60
 
 # The routes, for the app's `routes`.
-CLOUD-SAVE-ROUTES =::
-- [GET,  /games/:game/saves,        cloud-save-list, [cloud-save-player]]
-- [GET,  /games/:game/saves/:slot,  cloud-save-give, [cloud-save-player]]
-- [POST, /games/:game/saves/:slot,  cloud-save-put, [cloud-save-player]]
+cloud-save/ROUTES =::
+- [GET,  /games/:game/saves,        cloud-save/list, [cloud-save/player]]
+- [GET,  /games/:game/saves/:slot,  cloud-save/give, [cloud-save/player]]
+- [POST, /games/:game/saves/:slot,  cloud-save/put, [cloud-save/player]]
 
-# The ids of accounts that have saves, for auth-players-clean.
-CLOUD-SAVE-HOLDERS =: 'SELECT account FROM cloud_saves WHERE data IS NOT NULL'
+# The ids of accounts that have saves, for auth/players-clean.
+cloud-save/HOLDERS =: 'SELECT account FROM cloud_saves WHERE data IS NOT NULL'
 
 # Middleware: gives the handlers the options that `options` (a function of
 # the request) says.
-defn cloud-save-with(next options):
+defn cloud-save/with(next options):
   fn(req):
     opts =: options(req)
-    odd =: first(remove(partial(contains? CLOUD-SAVE-DEFAULTS) keys(opts)))
+    odd =: first(remove(partial(contains? cloud-save/DEFAULTS) keys(opts)))
     when odd:
       die: str('cloud-save has no option ' pr-str(odd))
-    o =: merge(CLOUD-SAVE-DEFAULTS opts)
-    game =: first(remove(\(every?(partial(contains? CLOUD-SAVE-GAME-DEFAULTS) keys(second(_)))) o.games))
+    o =: merge(cloud-save/DEFAULTS opts)
+    game =: first(remove(\(every?(partial(contains? cloud-save/GAME-DEFAULTS) keys(second(_)))) o.games))
     when game:
       die: str('cloud-save takes slots and slot-kb of a game, not ' pr-str(game))
     =>: next(assoc(req 'cloud-save' o))
@@ -61,7 +61,7 @@ defn- cloud-save-broken(): cloud-save-fail(503 'server' 'the saves could not be 
 
 # Middleware of the routes: an account, a game the server knows and a slot
 # with a good name, or the answer that says which isn't there.
-defn cloud-save-player(next):
+defn cloud-save/player(next):
   fn(req):
     p =: req.params
     game =: get-in(req ['cloud-save' 'games' p.game])
@@ -69,7 +69,7 @@ defn cloud-save-player(next):
       nil?(get(req.account 'id')): cloud-save-fail(401 'signed-out' 'this device has no account here')
       nil?(game): cloud-save-fail(404 'game' 'this server keeps no saves of that game')
       contains?(p 'slot') && not(re-matches(/[A-Za-z0-9_-]{1,64}/ str(get(p 'slot')))): cloud-save-fail(404 'slot' 'a slot is 1 to 64 letters, digits, _ and -')
-      else: next(assoc(req 'cloud-save-game' merge(CLOUD-SAVE-GAME-DEFAULTS game)))
+      else: next(assoc(req 'cloud-save-game' merge(cloud-save/GAME-DEFAULTS game)))
 
 # A row as the game sees it, with its data only when asked for.
 defn- cloud-save-row(row with-data):
@@ -78,7 +78,7 @@ defn- cloud-save-row(row with-data):
 
 # GET /games/:game/saves: {slot {'version' 'save-version' 'at'}}, with the 'data' of
 # the slots named in ?slot= (a deleted slot's is null).
-defn cloud-save-list(req):
+defn cloud-save/list(req):
   q =: get(req.query 'slot')
   named =: if(sequential?(q) q vector(q))
   ask sql('SELECT slot, version, save_version, at, data FROM cloud_saves WHERE account = ? AND game = ? ORDER BY slot' get(req.account 'id') req.params.game):
@@ -88,7 +88,7 @@ defn cloud-save-list(req):
         cloud-save-broken()
 
 # GET /games/:game/saves/:slot: one slot with its data, or a 404.
-defn cloud-save-give(req):
+defn cloud-save/give(req):
   ask sql('SELECT version, save_version, at, data FROM cloud_saves WHERE account = ? AND game = ? AND slot = ?' get(req.account 'id') req.params.game req.params.slot):
     fn(r):
       cond:
@@ -99,7 +99,7 @@ defn cloud-save-give(req):
 # The write, in one statement: a new row while the account has a slot left, or
 # the next version of the row, when its version is ?8 (or ?8 is null) and its
 # data isn't in a newer form. Neither when all saves would take too much.
-CLOUD-SAVE-PUT =: |
+cloud-save/PUT =: |
   INSERT INTO cloud_saves (account, game, slot, version, save_version, at, size, data)
   SELECT ?1, ?2, ?3, 1, ?4, ?5, ?6, ?7
   WHERE EXISTS (SELECT 1 FROM cloud_saves WHERE account = ?1 AND game = ?2 AND slot = ?3)
@@ -114,7 +114,7 @@ CLOUD-SAVE-PUT =: |
 
 # POST /games/:game/saves/:slot {'data' d 'base' v 'save-version' n}: data null
 # deletes the slot; no base overwrites whatever is there.
-defn cloud-save-put(req):
+defn cloud-save/put(req):
   body =: req.body
   base =: when(map?(body) get(body 'base'))
   form =: if(map?(body) get(body 'save-version' 1) 1)
@@ -132,7 +132,7 @@ defn cloud-save-put(req):
       =>:
         if size > (kb * 1024):
           cloud-save-fail(413 'too-big' str('a save is at most ' kb ' KB here'))
-          rate-check(req 'cloud-save-writes' first(o.writes) second(o.writes) get(req.account 'id') \(cloud-save-write(req text size base form)) cloud-save-over)
+          rate/check(req 'cloud-save-writes' first(o.writes) second(o.writes) get(req.account 'id') \(cloud-save-write(req text size base form)) cloud-save-over)
 
 # How many bytes a text is in UTF-8: base64 has four letters for three.
 defn- cloud-save-bytes(text):
@@ -145,7 +145,7 @@ defn- cloud-save-over(_ retry):
 defn- cloud-save-write(req text size base form):
   key =: vector(get(req.account 'id') req.params.game req.params.slot)
   # A deleted slot has no data whose form an older game couldn't read.
-  put =: into([CLOUD-SAVE-PUT] concat(key vector(if(text form 1) req.now size text base form get(get(req 'cloud-save-game') 'slots') (get(get(req 'cloud-save') 'total-mb') * 1048576))))
+  put =: into([cloud-save/PUT] concat(key vector(if(text form 1) req.now size text base form get(get(req 'cloud-save-game') 'slots') (get(get(req 'cloud-save') 'total-mb') * 1048576))))
   look =: 'SELECT version, save_version, at, data FROM cloud_saves WHERE account = ? AND game = ? AND slot = ?'
   ask sql-batch(vector(put into([look] key))):
     fn(r):
@@ -164,11 +164,11 @@ defn- cloud-save-refused(row code error):
 
 # Delete the saves that nobody wrote since a time (ms), for a server that keeps
 # them only so long. It asks, and gives nil or {'error' text}.
-defn cloud-save-clean(before): cloud-save-drop('DELETE FROM cloud_saves WHERE at < ?' before)
+defn cloud-save/clean(before): cloud-save-drop('DELETE FROM cloud_saves WHERE at < ?' before)
 
 # Delete an account's saves. They go with the account's row too; an app that
 # keeps the account asks for this. It asks, and gives nil or {'error' text}.
-defn cloud-save-forget(account): cloud-save-drop('DELETE FROM cloud_saves WHERE account = ?' account)
+defn cloud-save/forget(account): cloud-save-drop('DELETE FROM cloud_saves WHERE account = ?' account)
 
 defn- cloud-save-drop(q value):
   ask sql(q value):

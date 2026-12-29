@@ -124,7 +124,7 @@ defn main(*names):
       both: b base game
     when empty?(names):
       fallback: b base
-    wd-close: b
+    wd/close: b
     finish:
 
 defn both(b base game):
@@ -150,9 +150,9 @@ defn frame-of(b base game renderer):
     page-logs: b
     fresh-page: b str(base "play.html?renderer=$renderer&res=game&offscreen#$game")
     # The page gives up first: a game that never opens fails its checks, and the next one goes on.
-    wd-wait: b 'return !!(window.game?.hasState || window.game?.error) || performance.now() > 110000' {'timeout' 120}
+    wd/wait: b 'return !!(window.game?.hasState || window.game?.error) || performance.now() > 110000' {'timeout' 120}
     drawn =: page-js(b DRAW [renderer])
-    errors =: wd-errors(b)
+    errors =: wd/errors(b)
     errors =: remove(\(says(_ /Failed to load resource/)) mapv(\(get(_ 'message')) errors))
     =>: conj(drawn vec(errors))
 
@@ -166,7 +166,7 @@ defn fallback(b base):
     page-logs: b
     open-game: b pong
     drawing =: drawing-note(b)
-    backend =: wd-js(b 'return window.game.renderer?.backend')
+    backend =: wd/js(b 'return window.game.renderer?.backend')
     say: "# the page is $drawing"
     flat =: page-js(b FLAT)
     check 'fallback, the page draws': flat false
@@ -179,14 +179,14 @@ defn lost-device(b base pong drawing):
     check "the note says why WebGPU isn't used": says(drawing /WebGL2 .*WebGPU:\s/) true
     # Draw offscreen on WebGPU, then show the canvas: the device goes.
     open-game: b str(base 'play.html?offscreen#pong')
-    wd-js: b 'window.game.renderer.setOffscreen(false);'
+    wd/js: b 'window.game.renderer.setOffscreen(false);'
     ask: sleep(1500)
     logs =: page-logs(b)
     check 'a device lost mid-game is reported': logged?(logs /draw:\sthe GPU stopped drawing/) true
-    kept =: wd-js(b "return sessionStorage.getItem('gay-engine-renderer')")
+    kept =: wd/js(b "return sessionStorage.getItem('gay-engine-renderer')")
     check 'and remembered for the tab': kept 'webgl'
     # Straight there: by way of about:blank the tab would forget its sessionStorage.
-    wd-go: b pong
+    wd/go: b pong
     wait-game: b
     again =: drawing-note(b)
     say: "# the page is $again"

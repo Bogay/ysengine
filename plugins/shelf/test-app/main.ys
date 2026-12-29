@@ -3,7 +3,7 @@
 # An app to test the shelf plugin's options with: ?with=NAME picks a set of
 # them. examples/server/gaymeroom is a real one.
 
-routes =: routes-at('/games' SHELF-ROUTES)
+routes =: routes-at('/games' shelf/ROUTES)
 middleware =:: [shelf]
 
 WITH =::
@@ -13,4 +13,4 @@ WITH =::
   odd: {athors: true}
 
 defn options(req): merge(hash-map('at' '/games') get(WITH str(get(req.query 'with'))))
-defn shelf(next): shelf-with(next options)
+defn shelf(next): shelf/with(next options)

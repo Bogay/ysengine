@@ -23,7 +23,7 @@ page =::
       - else:
         - li.empty: Nothing yet
 
-html-render(page {"books" books})
+html/render(page {"books" books})
 ```
 
 ## Using it
@@ -43,18 +43,18 @@ plugin doesn't change it.)
 
 ## Two ways to render
 
-- `html-string(tree)` gives the tree as HTML. Every string is text, never a template, so this is the
+- `html/string(tree)` gives the tree as HTML. Every string is text, never a template, so this is the
   one for trees built in code from data you didn't write.
-- `html-render(t data)` renders the tree as a template: strings and attribute values may hold
-  `{{ }}` tags, and keys may be `if`, `each`, `include` and so on. `html-parse(tree)` parses a
+- `html/render(t data)` renders the tree as a template: strings and attribute values may hold
+  `{{ }}` tags, and keys may be `if`, `each`, `include` and so on. `html/parse(tree)` parses a
   tree once, to render it often.
 
 The [API reference](https://gay-engine-website.bogay.workers.dev/doc/html/)
 lists every function, from the comments in the plugin's source.
 
-`html-render` takes the same `opts` as `template-render`, except that `"escape"` is
-`html-escape` unless you give one, and `"partials"` may hold trees as well as template
-text. `html-string` and `html-render` take `"components"`, the functions that `+name` keys call.
+`html/render` takes the same `opts` as `template/render`, except that `"escape"` is
+`html/escape` unless you give one, and `"partials"` may hold trees as well as template
+text. `html/string` and `html/render` take `"components"`, the functions that `+name` keys call.
 
 ## Elements
 
@@ -100,7 +100,7 @@ The first item of an element's list can be an `&` map of attributes (as Pug's
 `&attributes`), which is how code passes values that can't go in the key:
 
 ```yaml
-html-string({"a.btn" [{"&" {"href" url "class" "big" "hidden" false}} "Open"]})
+html/string({"a.btn" [{"&" {"href" url "class" "big" "hidden" false}} "Open"]})
 # <a class="btn big" href="...">Open</a>
 ```
 
@@ -118,7 +118,7 @@ spaces, and classes from the key and from `&` add up. YAML needs the key quoted:
 
 ## Templates
 
-With `html-render`, strings are template text (`'{{b.title}}'`; quote them in YAML,
+With `html/render`, strings are template text (`'{{b.title}}'`; quote them in YAML,
 since `{` starts a YAML map), and these keys are the template plugin's tags:
 
 | Key | Template |
@@ -152,8 +152,8 @@ books =::
           - li: '{{b.title}}'
 
 opts =: hash-map("partials" hash-map("layout" layout))
-html-render(books data opts)                     # the whole page
-html-render-block(books "items" data opts)       # only the <li>s
+html/render(books data opts)                     # the whole page
+html/render-block(books "items" data opts)       # only the <li>s
 ```
 
 ## Components
@@ -173,12 +173,12 @@ page =::
     - p: 'By {{b.author}}'
 
 opts =: hash-map("components" hash-map("card" card))
-html-render(page {"books" books} opts)
+html/render(page {"books" books} opts)
 # <section class="card"><h2>Dune</h2><div class="body"><p>By Herbert</p></div></section>...
 ```
 
-`"components"` in `opts` maps each name to its function, for `html-string`, `html-render` and
-`html-render-block` alike. Partials and blocks can call components, and a component's tree can
+`"components"` in `opts` maps each name to its function, for `html/string`, `html/render` and
+`html/render-block` alike. Partials and blocks can call components, and a component's tree can
 call others.
 
 `props` is a map from names to values, written like an element's attributes:
@@ -190,19 +190,19 @@ call others.
 | `+card(wide)` | `true` |
 | `+card(done?=t.done)` | in a template, `true` or `false` |
 | `+card.wide#main` | `"class"` (text, joined with a `class=` one) and `"id"` |
-| `"&": ..` first in the list | its entries; from `html-string`, values of any kind |
+| `"&": ..` first in the list | its entries; from `html/string`, values of any kind |
 
 `children` is what stands under the key, or `nil` when that is empty. It is already HTML, so a
 component places it in its tree but can't look inside. In a template the children see the data
 around the call.
 
-The tree a component returns is data, as in `html-string`: its strings are text, so a prop that
+The tree a component returns is data, as in `html/string`: its strings are text, so a prop that
 holds `{{ }}` stays as it is, and `if` and `each` keys are an error. Write those as YS `if` and
 `map`. A component sees only its props, so the same call always gives the same HTML.
 
 ### A component in a shadow root
 
-`html-shadow(tag component)` makes a component that puts the output of another in a
+`html/shadow(tag component)` makes a component that puts the output of another in a
 [declarative shadow root](https://developer.mozilla.org/en-US/docs/Web/API/Web_components/Using_shadow_DOM#declaratively_with_html),
 so its styles stay inside it and the page's styles stay out. The browser builds it from the HTML
 alone, without JavaScript:
@@ -213,13 +213,13 @@ defn note(props children)::
 - p:: props.title
 - div:: children
 
-parts =: hash-map("note" html-shadow("side-note" note))
-html-string({"+note(title=Hi data-id=7)" {"b" "there"}} hash-map("components" parts))
+parts =: hash-map("note" html/shadow("side-note" note))
+html/string({"+note(title=Hi data-id=7)" {"b" "there"}} hash-map("components" parts))
 # <side-note data-id="7"><template shadowrootmode="open"><style>p { color: teal }</style>
 # <p>Hi</p><div><slot></slot></div></template><b>there</b></side-note>
 ```
 
-- The component function is the same one `"components"` can hold without `html-shadow`. Here its
+- The component function is the same one `"components"` can hold without `html/shadow`. Here its
   `children` is a `<slot>`, and the real children stay in the page, inside the `tag` element.
 - `tag` is a name with a `-` (`side-note`) or one of the elements that may have a shadow root,
   such as `div`, `section` and `article`. It can hold classes: `side-note.wide`.
@@ -228,15 +228,15 @@ html-string({"+note(title=Hi data-id=7)" {"b" "there"}} hash-map("components" pa
   registers no custom elements.
 - `mode` is `"open"`, or `"closed"` to keep the root from the page's scripts.
 - A component can write named slots itself (`slot(name=footer): Default text`), which children
-  with a `slot=footer` attribute fill. Without `html-shadow`, a `slot` element is not filled.
+  with a `slot=footer` attribute fill. Without `html/shadow`, a `slot` element is not filled.
 - Browsers read the shadow root when they load a page. HTML put in later through `innerHTML`,
   which is how htmx swaps, leaves an unused `<template>`; `setHTMLUnsafe` reads it. Use the
-  component without `html-shadow` in fragments.
+  component without `html/shadow` in fragments.
 
 ## Escaping
 
 - Text and attribute values are escaped (`&`, `<`, `>`, `"`, `'`), and attributes are always
-  written in `"` quotes. In `html-render`, every `{{ value }}` goes through `html-escape`.
+  written in `"` quotes. In `html/render`, every `{{ value }}` goes through `html/escape`.
 - `{{{ value }}}` (or `{{& value }}`) puts a value in unescaped, for HTML you made yourself.
 - `raw:` is markup you wrote, put in as it is. In a template it is still template text, so a
   `{{ value }}` inside it is escaped: `raw: '<i>{{name}}</i>'`.
@@ -245,8 +245,8 @@ html-string({"+note(title=Hi data-id=7)" {"b" "there"}} hash-map("components" pa
 - Escaping doesn't check what a URL does: `a(href="{{url}}")` with a `javascript:` URL that a
   player typed still runs it. Check the scheme (or start it with `/` or `https://`) before
   putting a typed URL in `href`, `src` or `action`.
-- `html-render` treats every string in the tree as a template, so build trees from typed data
-  with `html-string`, or pass the data in `data` rather than in the tree.
+- `html/render` treats every string in the tree as a template, so build trees from typed data
+  with `html/string`, or pass the data in `data` rather than in the tree.
 - A component puts its props in a tree, and there a map or a list is markup. When a value comes from
   JSON someone else wrote, wrap it in `str(..)`, or a `{"raw": ..}` in it goes in unescaped.
 - `style` and `script` content is not text to a browser, so write it with `raw:`.

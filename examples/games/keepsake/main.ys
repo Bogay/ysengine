@@ -44,7 +44,7 @@ DEFAULT =::
 defn init(env):
   garden =: load-save(env DEFAULT)
   s =: hash-map("garden" garden "ui" ui-new() "code" "" "note" "" "last" false)
-  =>: cloud-save-start(s env {"url" env.servers.saves "game" "keepsake" "settle" 2 "save-version" SAVE-VERSION})
+  =>: cloud-save/start(s env {"url" env.servers.saves "game" "keepsake" "settle" 2 "save-version" SAVE-VERSION})
 
 # ---- the garden
 
@@ -66,7 +66,7 @@ defn click-garden(s in):
   if some?(i):
     then:
       g =: tend(s.garden i)
-      =>: cloud-save-game(assoc(s "garden" g) g)
+      =>: cloud-save/game(assoc(s "garden" g) g)
     else: s
 
 # ---- the cloud panel
@@ -77,7 +77,7 @@ LABEL =::
   code: 'Code: '
 
 defn panel(s ui):
-  st =: cloud-save-status(s)
+  st =: cloud-save/status(s)
   ui =: ui-label(ui str(LABEL.cloud clojure::string/replace(st "-" " ")) PX 70 {"size" 1.5})
   ui =: ui-label(ui s.note PX 96 {"color" "muted" "size" 1})
   cond:
@@ -90,22 +90,22 @@ defn panel(s ui):
       ui =: ui-button(ui "keep-local" [PX 124 114 30] "Mine")
       =>: ui-button(ui "keep-cloud" [(PX + 122) 124 114 30] "Cloud's")
     else:
-      code =: cloud-save-code(s)
+      code =: cloud-save/code(s)
       ui =: ui-button(ui "code" [PX 124 236 30] "Get a code")
       ui =: if(code ui-label(ui str(LABEL.code get(code "code")) PX 166 {"size" 1.5}) ui)
       =>: ui-button(ui "sign-out" [PX 210 236 30] if(s.last "Really?" "Sign out"))
 
 defn panel-clicks(s ui):
   cond:
-    ui-clicked?(ui "sign-up"): cloud-save-sign-up(s)
+    ui-clicked?(ui "sign-up"): cloud-save/sign-up(s)
     ui-clicked?(ui "link") || ui-event(ui "code" "submit"):
       if count(s.code) > 0:
-        then: cloud-save-link(assoc(s "code" "") s.code)
+        then: cloud-save/link(assoc(s "code" "") s.code)
         else: s
-    ui-clicked?(ui "code"): cloud-save-link-code(s)
-    ui-clicked?(ui "sign-out"): cloud-save-sign-out(assoc(s "last" false) s.last)
-    ui-clicked?(ui "keep-local"): cloud-save-resolve(s "main" "local")
-    ui-clicked?(ui "keep-cloud"): cloud-save-resolve(s "main" "cloud")
+    ui-clicked?(ui "code"): cloud-save/link-code(s)
+    ui-clicked?(ui "sign-out"): cloud-save/sign-out(assoc(s "last" false) s.last)
+    ui-clicked?(ui "keep-local"): cloud-save/resolve(s "main" "local")
+    ui-clicked?(ui "keep-cloud"): cloud-save/resolve(s "main" "cloud")
     else: s
 
 # What the plugin tells the game.
@@ -129,7 +129,7 @@ defn update(s in):
   s =: assoc(s "ui" ui "code" ui-value(ui "code" s.code))
   s =: panel-clicks(s ui)
   s =: if(over s click-garden(s in))
-  r =: cloud-save-step(s in)
+  r =: cloud-save/step(s in)
   s =: reduce(on-cloud r.0 r.2)
   =>: apply(fx s concat(r.1 ui-effects(ui)))
 

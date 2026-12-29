@@ -9,10 +9,10 @@ CODE =: "K7QX2M9ARTB4"
 
 defn http(what a): hash-map("http" hash-map(str("creation-links/" what) a))
 defn http-of(e): dissoc(e "timeout")
-defn code(text): creation-link-code(HOME text)
+defn code(text): creation-link/code(HOME text)
 
-defn step(r in): creation-link-step(r in)
-defn end-of(r in): last(creation-link-step(r in))
+defn step(r in): creation-link/step(r in)
+defn end-of(r in): last(creation-link/step(r in))
 defn secret-of(started): get-in(first(started.1) ["headers" "authorization" "secret"])
 
 LINK =: str(BASE "/c/" CODE)
@@ -21,24 +21,24 @@ HANDLE =:: {fs: {creation-links/upload: {file: h1, size: 9, name: share.gay}}}
 MISSING =:: {fs: {creation-links/upload: {error: no such file}}}
 DONE =: http("upload" {"ok" true "status" 201 "body" {"ok" true "code" CODE}})
 
-began =: creation-link-upload(HOME "user://share.gay")
+began =: creation-link/upload(HOME "user://share.gay")
 sent =: step(began.0 HANDLE)
 up =: second(sent.1)
 kept =: step(sent.0 DONE)
 
-fetching =: creation-link-fetch(BASE CODE)
+fetching =: creation-link/fetch(BASE CODE)
 got =: \(end-of(fetching.0 http("fetch" _)))
 
-deleting =: creation-link-delete(HOME CODE)
+deleting =: creation-link/delete(HOME CODE)
 d =: first(deleting.1)
 deleted =: end-of(deleting.0 http("delete" {"ok" true "status" 200 "body" {"ok" true "code" CODE}}))
 
-listing =: creation-link-mine(HOME)
+listing =: creation-link/mine(HOME)
 listed =: end-of(listing.0 http("mine" {"ok" true "status" 200 "body" {"ok" true "works" [{"code" CODE "title" "T" "link" "/c/x"}]}}))
 
-longest =: creation-link-delete(str("https://" apply(str repeat(53 "a"))) CODE)
-defn refused(server): try(do(creation-link-upload(server "user://share.gay") nil) catch(Exception e ex-message(e)))
-port =: creation-link-delete("http://127.0.0.1:7882" CODE)
+longest =: creation-link/delete(str("https://" apply(str repeat(53 "a"))) CODE)
+defn refused(server): try(do(creation-link/upload(server "user://share.gay") nil) catch(Exception e ex-message(e)))
+port =: creation-link/delete("http://127.0.0.1:7882" CODE)
 
 =>: check(
   expect("the file gets a handle" began.1 [{"fs" "handle" "id" "creation-links/upload" "path" "user://share.gay"}])

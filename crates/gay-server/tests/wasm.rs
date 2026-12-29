@@ -75,13 +75,16 @@ fn two_plugins_with_the_same_function_stop_the_app() {
     let dir = app("clash", "m-add(1 2)", "", MOD);
     std::fs::write(dir.join("app.yaml"), "requires: [m, session]\n").unwrap();
     assert!(Isolate::load(&read_app(&dir).unwrap()).is_ok());
-    // `csrf` with a `token` is called csrf-token, a name of session's.
-    std::fs::create_dir_all(dir.join("plugins/csrf")).unwrap();
-    std::fs::write(dir.join("plugins/csrf/plugin.yaml"), "name: csrf\nkind: wasm\nfunctions: [token]\n").unwrap();
-    std::fs::write(dir.join("plugins/csrf/csrf.wasm"), wat::parse_str(r#"(module (memory (export "memory") 1) (func (export "token") (result i32) (i32.const 1)))"#).unwrap()).unwrap();
-    std::fs::write(dir.join("app.yaml"), "requires: [m, session, csrf]\n").unwrap();
+    // `m` with an `a-b` and `m-a` with a `b`: both are called m-a-b.
+    let wasm = wat::parse_str(r#"(module (memory (export "memory") 1) (func (export "a-b") (result i32) (i32.const 1)) (func (export "b") (result i32) (i32.const 1)))"#).unwrap();
+    for (name, function) in [("m", "a-b"), ("m-a", "b")] {
+        std::fs::create_dir_all(dir.join("plugins").join(name)).unwrap();
+        std::fs::write(dir.join(format!("plugins/{name}/plugin.yaml")), format!("name: {name}\nkind: wasm\nfunctions: [{function}]\n")).unwrap();
+        std::fs::write(dir.join(format!("plugins/{name}/{name}.wasm")), &wasm).unwrap();
+    }
+    std::fs::write(dir.join("app.yaml"), "requires: [m, m-a]\n").unwrap();
     let e = Isolate::load(&read_app(&dir).unwrap()).err().unwrap_or_default();
-    assert!(e.contains("plugins/csrf/plugin.yaml and plugins/session/10-session.ys both define csrf-token"), "{e}");
+    assert!(e.contains("both define m-a-b"), "{e}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 

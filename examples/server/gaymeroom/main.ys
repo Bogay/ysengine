@@ -19,9 +19,9 @@ REPORT-ROUTES =::
 - [POST, /share,                 report-begin]
 - [PUT,  /share/:id/files/:name, report-upload, {upload: true, upload-mb: 25}]
 - [POST, /share/:id/finish,      report-finish]
-- [GET,  /shared/:key/:name,     share-file]
+- [GET,  /shared/:key/:name,     share/file]
 
-routes =: vec(concat(REPORT-ROUTES AUTH-PLAYER-ROUTES CLOUD-SAVE-ROUTES CREATION-LINK-ROUTES routes-at('/games' SHELF-ROUTES) ADMIN-ROUTES [['GET' '/' 'home']]))
+routes =: vec(concat(REPORT-ROUTES auth/PLAYER-ROUTES cloud-save/ROUTES creation-link/ROUTES routes-at('/games' shelf/ROUTES) admin/ROUTES [['GET' '/' 'home']]))
 
 # A browser game asks from another origin.
 middleware =:: [cors, accounts, saves, links, games, admin]
@@ -32,22 +32,22 @@ defn home(req): text("GAYmeroom keeps the works that players shared by a link. T
 
 defn forget-player(id):
   asks:
-    no =: creation-links-forget(id)
-    =>: no || cloud-save-forget(id)
+    no =: creation-links/forget(id)
+    =>: no || cloud-save/forget(id)
 
 defn account-options(req)::
-  joined:: creation-links-adopt
+  joined:: creation-links/adopt
   forget:: forget-player
   off:: (req.env.UPLOADS == 'off')
 
-defn accounts(next): auth-players-with(next account-options)
+defn accounts(next): auth/players-with(next account-options)
 
 # app.yaml's cron: every hour old reports go, and every night the accounts that
 # no device uses and that hold nothing.
 defn scheduled(event):
   if event.cron == '20 * * * *':
-    share-clean(event 90)
-    auth-players-clean([CREATION-LINKS-HOLDERS CLOUD-SAVE-HOLDERS])
+    share/clean(event 90)
+    auth/players-clean([creation-links/HOLDERS cloud-save/HOLDERS])
 
 # ---- cloud saves
 
@@ -62,7 +62,7 @@ SAVE-GAMES =: with-saves(GAMES)
 defn save-options(req)::
   games:: SAVE-GAMES
 
-defn saves(next): cloud-save-with(next save-options)
+defn saves(next): cloud-save/with(next save-options)
 
 # ---- works shared by a link
 
@@ -76,10 +76,10 @@ LINK-GAMES =: with-creations(GAMES)
 
 defn link-options(req)::
   games:: LINK-GAMES
-  there:: auth-account-there?
+  there:: auth/account-there?
   off:: (req.env.UPLOADS == 'off')
 
-defn links(next): creation-links-with(next link-options)
+defn links(next): creation-links/with(next link-options)
 
 # ---- problem reports and clips, from the games that say `reports`
 
@@ -93,15 +93,15 @@ defn report-options(req):
   m =::
     url:: (req.env.PUBLIC_URL || 'http://127.0.0.1:7882')
     games:: REPORT-GAMES
-    notify:: vec(cons(share-keep when(hook vector(share-discord(hash-map('private' hook))))))
+    notify:: vec(cons(share/keep when(hook vector(share/discord(hash-map('private' hook))))))
     max-mb: 25
     total-mb: 50
     kept-mb: 2000
   =>: m
 
-defn report-begin(req): share-begin(req report-options(req))
-defn report-upload(req): share-upload(req report-options(req))
-defn report-finish(req): share-finish(req report-options(req))
+defn report-begin(req): share/begin(req report-options(req))
+defn report-upload(req): share/upload(req report-options(req))
+defn report-finish(req): share/finish(req report-options(req))
 
 # ---- whole games, for launchers: /games is the shelf's address
 
@@ -111,14 +111,14 @@ defn shelf-options(req)::
   account-mb: 200
   total-mb: 1000
 
-defn games(next): shelf-with(next shelf-options)
+defn games(next): shelf/with(next shelf-options)
 
 # ---- the operator's page, /admin
 
 defn admin-options(req)::
   key:: req.secrets.ADMIN_KEY
-  mail:: hash-map('to' req.env.ADMIN_EMAIL 'send' email-send)
+  mail:: hash-map('to' req.env.ADMIN_EMAIL 'send' email/send)
   title: GAYmeroom
-  screens:: vec(concat(share-screens(report-options) auth-player-screens(forget-player) CLOUD-SAVE-SCREENS CREATION-LINKS-SCREENS SHELF-SCREENS))
+  screens:: vec(concat(share/screens(report-options) auth/player-screens(forget-player) cloud-save/SCREENS creation-links/SCREENS shelf/SCREENS))
 
-defn admin(next): admin-with(next admin-options)
+defn admin(next): admin/with(next admin-options)

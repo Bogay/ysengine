@@ -4,12 +4,12 @@
 # under a new account. Another device joins the same account with a code, by a
 # key of its own; signing out takes one key away.
 #
-#   routes =: vec(concat(AUTH-PLAYER-ROUTES my-routes))
+#   routes =: vec(concat(auth/PLAYER-ROUTES my-routes))
 #   middleware =:: [cors, accounts]
-#   defn accounts(next): auth-players-with(next account-options)
+#   defn accounts(next): auth/players-with(next account-options)
 #   defn account-options(req)::
-#     joined:: \(creation-links-adopt(_1 _2))
-#     forget:: \(creation-links-forget(_))
+#     joined:: \(creation-links/adopt(_1 _2))
+#     forget:: \(creation-links/forget(_))
 #
 # Options, given by a function of the request; the app names what its other
 # plugins do, as this one knows none of them:
@@ -22,30 +22,30 @@
 #   'off'     true: no new accounts
 
 # The options an app doesn't give.
-AUTH-PLAYER-DEFAULTS =::
+auth/PLAYER-DEFAULTS =::
   joined: null
   forget: null
   off: false
 
 # The routes for players' accounts, for the app's `routes`.
-AUTH-PLAYER-ROUTES =::
-- [POST, /accounts,          auth-player-join]
-- [GET,  /account,           auth-player-who, [need-player]]
-- [POST, /account/link-code, auth-player-code, [need-player]]
-- [POST, /account/sign-out,  auth-player-leave, [need-player]]
-- [POST, /account/delete,    auth-player-delete, [need-player]]
+auth/PLAYER-ROUTES =::
+- [POST, /accounts,          auth/player-join]
+- [GET,  /account,           auth/player-who, [auth/need-player]]
+- [POST, /account/link-code, auth/player-code, [auth/need-player]]
+- [POST, /account/sign-out,  auth/player-leave, [auth/need-player]]
+- [POST, /account/delete,    auth/player-delete, [auth/need-player]]
 
 # New accounts of an address in an hour and of everyone in a day, and tries
 # at a code of an address in a minute and of everyone in a minute. A code is 40
 # random bits for ten minutes, and whoever has it has the account.
-AUTH-PLAYER-LIMITS =::
+auth/PLAYER-LIMITS =::
   join: [20, 3600]
   join-all: [5000, 86400]
   code: [10, 60]
   code-all: [100, 60]
 
 # How long a code works.
-AUTH-PLAYER-CODE-SECONDS =: 600
+auth/PLAYER-CODE-SECONDS =: 600
 
 defn- auth-player-fail(status code error):
   json: status hash-map('ok' false 'code' code 'error' error) {'cache-control' 'no-store'}
@@ -58,14 +58,14 @@ defn- auth-player-answer(status data): json(status data {'cache-control' 'no-sto
 
 # The key or token in Authorization, with or without Bearer before it: an
 # engine-made key goes out alone, a token from a server with the word.
-defn auth-key(req): second(re-matches(/(?:[Bb]earer +)?([A-Za-z0-9_-]{16,128})/ str(header(req 'authorization'))))
+defn auth/key(req): second(re-matches(/(?:[Bb]earer +)?([A-Za-z0-9_-]{16,128})/ str(header(req 'authorization'))))
 
 # Middleware: req.account {'id' 'name' 'player' 'disabled'} when the request has a key
 # or a token that is an account's, and req.key-hash. It refuses nobody: a
-# route that takes accounts only has need-player or need-token.
-defn auth-load(next):
+# route that takes accounts only has auth/need-player or auth/need-token.
+defn auth/load(next):
   fn(req):
-    key =: auth-key(req)
+    key =: auth/key(req)
     if key:
       ask(sha256(key) \(auth-load-by(req _ next)))
       next(req)
@@ -87,18 +87,18 @@ defn- auth-used(answer now used hash):
   old =: nil?(used) || (used < (now - 86400000))
   =>: if(old later(answer sql('UPDATE api_tokens SET used = ? WHERE hash = ?' now hash)) answer)
 
-# Middleware: auth-load, and the options for the routes here.
-defn auth-players-with(next options):
+# Middleware: auth/load, and the options for the routes here.
+defn auth/players-with(next options):
   fn(req):
     opts =: options(req)
-    odd =: first(remove(partial(contains? AUTH-PLAYER-DEFAULTS) keys(opts)))
+    odd =: first(remove(partial(contains? auth/PLAYER-DEFAULTS) keys(opts)))
     when odd:
       die: str('auth-players has no option ' pr-str(odd))
-    go =: auth-load(next)
-    =>: go(assoc(req 'auth-players' merge(AUTH-PLAYER-DEFAULTS opts)))
+    go =: auth/load(next)
+    =>: go(assoc(req 'auth-players' merge(auth/PLAYER-DEFAULTS opts)))
 
 # Middleware of a route: a player's account, or a 401.
-defn need-player(next):
+defn auth/need-player(next):
   fn(req):
     if get(req.account 'player'):
       next(req)
@@ -113,12 +113,12 @@ defn- auth-player-option(req k & args):
 # POST /accounts with the game's key: {} makes an account, {"code" c} joins
 # the one that made the code. Doing it again gives the same answer, so a
 # game that lost the first one asks again.
-defn auth-player-join(req):
+defn auth/player-join(req):
   body =: if(map?(req.body) req.body {})
   code =: get(body 'code')
   mine =: req.account
   cond:
-    not(re-matches(/[A-Za-z0-9_-]{32,128}/ str(auth-key(req)))): auth-player-fail(401 'key' 'send a key of 32 letters or more in Authorization')
+    not(re-matches(/[A-Za-z0-9_-]{32,128}/ str(auth/key(req)))): auth-player-fail(401 'key' 'send a key of 32 letters or more in Authorization')
     (mine && not(get(mine 'player'))): auth-player-fail(409 'has-account' 'this is no key of a game')
     (some?(code) && not(string?(code))): auth-player-fail(400 'code' 'code is text')
     code: auth-player-limited(req 'code' \(auth-player-claim(req code)))
@@ -128,10 +128,10 @@ defn auth-player-join(req):
 
 defn- auth-player-limited(req which go):
   over =: fn([_ retry] add-headers(auth-player-fail(429 'limit' 'too many tries; wait a little') {'retry-after' str(retry)}))
-  mine =: get(AUTH-PLAYER-LIMITS which)
-  all =: get(AUTH-PLAYER-LIMITS str(which '-all'))
-  everyone =: \(rate-check(req str('player-' which '-all') first(all) second(all) 'all' go over))
-  =>: rate-check(req str('player-' which) first(mine) second(mine) rate-by-ip(req) everyone over)
+  mine =: get(auth/PLAYER-LIMITS which)
+  all =: get(auth/PLAYER-LIMITS str(which '-all'))
+  everyone =: \(rate/check(req str('player-' which '-all') first(all) second(all) 'all' go over))
+  =>: rate/check(req str('player-' which) first(mine) second(mine) rate/by-ip(req) everyone over)
 
 # A number of 48 bits from hex digits: a player's id. Ids in order would be
 # given again after the newest account is deleted, and then a code or a
@@ -166,27 +166,27 @@ defn- auth-player-code-key(code k):
 
 # A code for an account, once, for ten minutes: {'code' 'expires'}, or
 # {'error' text}. It asks. Whoever has the code has the account.
-defn auth-player-code-for(req id):
+defn auth/player-code-for(req id):
   asks:
     hex =: ask(random-hex(5))
     raw =: clojure::string/upper-case(hex)
     key =: auth-player-code-key(raw identity)
-    r =: ask(kv-put(key id AUTH-PLAYER-CODE-SECONDS))
+    r =: ask(kv-put(key id auth/PLAYER-CODE-SECONDS))
     =>:
       if r.ok:
-        hash-map('code' str(subs(raw 0 5) '-' subs(raw 5)) 'expires' (req.now + (AUTH-PLAYER-CODE-SECONDS * 1000)))
+        hash-map('code' str(subs(raw 0 5) '-' subs(raw 5)) 'expires' (req.now + (auth/PLAYER-CODE-SECONDS * 1000)))
         hash-map('error' 'the account store failed')
 
 # POST /account/link-code: a code for another device.
-defn auth-player-code(req):
+defn auth/player-code(req):
   asks:
-    when get(req.account 'disabled'): auth-player-disabled()
-    c =: auth-player-code-for(req get(req.account 'id'))
+    when get(req.account 'disabled'): auth/player-disabled()
+    c =: auth/player-code-for(req get(req.account 'id'))
     when get(c 'error'): auth-player-broken()
     =>: auth-player-answer(201 assoc(c 'ok' true))
 
 # The answer to a stopped account.
-defn auth-player-disabled(): auth-player-fail(403 'disabled' 'this account was stopped here')
+defn auth/player-disabled(): auth-player-fail(403 'disabled' 'this account was stopped here')
 
 defn- auth-player-claim(req code):
   asks:
@@ -200,7 +200,7 @@ defn- auth-player-claim(req code):
     when-not get(taken 'deleted'): auth-player-fail(404 'no-code' 'no such code (they last ten minutes and work once)')
     d =: when-not(req.account ask(sql-batch(vector(auth-player-device(req id)))))
     when (d && not(get(d 'ok'))): auth-player-broken()
-    when (d && (get-in(d ['results' 0 'changes']) == 0)): auth-player-disabled()
+    when (d && (get-in(d ['results' 0 'changes']) == 0)): auth/player-disabled()
     a =: ask(sql('SELECT id, name FROM accounts WHERE id = ?' id))
     when empty?(get(a 'rows')): auth-player-broken()
     =>: auth-player-in(req first(a.rows) 201)
@@ -208,7 +208,7 @@ defn- auth-player-claim(req code):
 # ---- an account
 
 # GET /account: the account and how many devices it has.
-defn auth-player-who(req):
+defn auth/player-who(req):
   ask sql('SELECT count(*) AS n FROM api_tokens WHERE account = ?' get(req.account 'id')):
     fn(r):
       if r.ok:
@@ -217,7 +217,7 @@ defn auth-player-who(req):
 
 # POST /account/sign-out takes this device's key away. The last device needs
 # {"last" true}: nobody gets at the account after it.
-defn auth-player-leave(req):
+defn auth/player-leave(req):
   id =: get(req.account 'id')
   last =: map?(req.body) && (get(req.body 'last') == true)
   ask sql('DELETE FROM api_tokens WHERE hash = ? AND (? = 1 OR (SELECT count(*) FROM api_tokens WHERE account = ?) > 1)' req.key-hash if(last 1 0) id):
@@ -228,22 +228,22 @@ defn auth-player-leave(req):
         else: auth-player-answer(200 {'ok' true 'signed-out' true})
 
 # POST /account/delete: the account and everything in it.
-defn auth-player-delete(req):
+defn auth/player-delete(req):
   asks:
-    no =: auth-player-forget(get(req.account 'id') get-in(req ['auth-players' 'forget']))
+    no =: auth/player-forget(get(req.account 'id') get-in(req ['auth-players' 'forget']))
     when no: auth-player-fail(503 if(get(no 'more') 'more' 'server') get(no 'error'))
     =>: auth-player-answer(200 {'ok' true 'deleted' true})
 
 # Is an account still there? For what is kept under an account without a
 # foreign key: an upload that crosses the account's delete looks after it is
 # in. It asks, and gives true, false, or nil when the store failed.
-defn auth-account-there?(id):
+defn auth/account-there?(id):
   ask: sql('SELECT 1 AS y FROM accounts WHERE id = ?' id) \(when(get(_ 'ok') some?(seq(get(_ 'rows')))))
 
 # Delete a player's account: what `forget` deletes first and the account last,
 # so when something fails on the way it can be done again. Then `forget` once
 # more, for what came in meanwhile. It asks, and gives nil or {'error' text}.
-defn auth-player-forget(id forget):
+defn auth/player-forget(id forget):
   asks:
     no =: when(forget forget(id))
     r =: when-not(no ask(sql('DELETE FROM accounts WHERE id = ? AND player = 1' id)))
@@ -256,23 +256,23 @@ defn auth-player-forget(id forget):
 
 # Delete the players' accounts that have no device left and nothing in them,
 # for a daily cron job. `holders` are queries for the ids of accounts that
-# have something: CREATION-LINKS-HOLDERS, CLOUD-SAVE-HOLDERS. An account with
+# have something: creation-links/HOLDERS, cloud-save/HOLDERS. An account with
 # something stays: the operator can give its player a code.
-defn auth-players-clean(holders):
+defn auth/players-clean(holders):
   ask: sql(str('DELETE FROM accounts WHERE player = 1 AND NOT EXISTS (SELECT 1 FROM api_tokens t WHERE t.account = accounts.id)' apply(str map(\(str(' AND id NOT IN (' _ ')')) holders)))) identity
 
 # ---- the operator's page (docs/plugins/admin.md)
 
 # The query for players, without the rest of its WHERE.
-AUTH-PLAYER-COLUMNS =: 'SELECT a.id, a.name, a.created, a.disabled, (SELECT count(*) FROM api_tokens t WHERE t.account = a.id) AS devices, (SELECT max(used) FROM api_tokens t WHERE t.account = a.id) AS used FROM accounts a WHERE a.player = 1 '
+auth/PLAYER-COLUMNS =: 'SELECT a.id, a.name, a.created, a.disabled, (SELECT count(*) FROM api_tokens t WHERE t.account = a.id) AS devices, (SELECT max(used) FROM api_tokens t WHERE t.account = a.id) AS used FROM accounts a WHERE a.player = 1 '
 
 # The rows of the players' screen.
-defn auth-player-list(req q):
-  ask: sql(str(AUTH-PLAYER-COLUMNS 'AND instr(a.name, lower(?)) > 0 ORDER BY a.created DESC, a.id LIMIT ? OFFSET ?') q.search q.limit q.offset) identity
+defn auth/player-list(req q):
+  ask: sql(str(auth/PLAYER-COLUMNS 'AND instr(a.name, lower(?)) > 0 ORDER BY a.created DESC, a.id LIMIT ? OFFSET ?') q.search q.limit q.offset) identity
 
 # One player, for its page.
-defn auth-player-one(req id):
-  ask sql(str(AUTH-PLAYER-COLUMNS 'AND a.id = ?') id):
+defn auth/player-one(req id):
+  ask sql(str(auth/PLAYER-COLUMNS 'AND a.id = ?') id):
     fn(r):
       row =: first(get(r 'rows'))
       =>: when(row hash-map('title' row.name 'row' row 'fields' auth-player-fields(row)))
@@ -295,7 +295,7 @@ defn- auth-player-show-code(req id):
   asks:
     a =: ask(sql('SELECT id FROM accounts WHERE id = ? AND player = 1' id))
     row =: first(get(a 'rows'))
-    c =: if(row auth-player-code-for(req row.id) hash-map('error' 'no such player'))
+    c =: if(row auth/player-code-for(req row.id) hash-map('error' 'no such player'))
     =>: if(get(c 'error') c hash-map('show' get(c 'code')))
 
 defn- auth-player-count(req):
@@ -303,7 +303,7 @@ defn- auth-player-count(req):
     \(vector(hash-map('title' {'en' 'Accounts' 'zh' '帳號數'} 'kind' 'number' 'value' get(first(get(_ 'rows')) 'n'))))
 
 # The screens for the operator; `forget` is the option of that name.
-defn auth-player-screens(forget)::
+defn auth/player-screens(forget)::
 - name: players
   title: {en: Players, zh: 玩家}
   search: {en: Name, zh: 名稱}
@@ -314,10 +314,10 @@ defn auth-player-screens(forget)::
     used: {title: {en: Last seen, zh: 上次使用}, kind: time}
     disabled: {title: {en: Stopped, zh: 停用時間}, kind: time}
   overview:: auth-player-count
-  rows:: auth-player-list
-  detail:: auth-player-one
+  rows:: auth/player-list
+  detail:: auth/player-one
   actions:
     stop: {title: {en: Stop the account, zh: 停用帳號}, confirm: true, when:: \(nil?(_.disabled)), do:: \(do(_3 auth-player-set(_2 _1.now)))}
     resume: {title: {en: Allow it again, zh: 恢復帳號}, when:: \(some?(_.disabled)), do:: \(do(_1 _3 auth-player-set(_2 nil)))}
     code: {title: {en: Make a link code, zh: 發連結碼}, confirm: true, do:: \(do(_3 auth-player-show-code(_1 _2)))}
-    delete: {title: {en: Delete with everything in it, zh: 連同內容一起刪除}, confirm: true, do:: \(do(_1 _3 auth-player-forget(_2 forget)))}
+    delete: {title: {en: Delete with everything in it, zh: 連同內容一起刪除}, confirm: true, do:: \(do(_1 _3 auth/player-forget(_2 forget)))}

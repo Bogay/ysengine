@@ -17,7 +17,7 @@ limits:
 
 ```yaml
 # main.ys
-routes =: vec(concat(SHELF-ROUTES my-routes))
+routes =: vec(concat(shelf/ROUTES my-routes))
 middleware =:: [cors]      # games in a browser read the shelf from another origin
 ```
 
@@ -29,8 +29,8 @@ front) needs only `Access-Control-Allow-Headers: range` on the preflight and
 `Access-Control-Expose-Headers: content-range` on the answers; without them a page on another
 origin downloads each update whole. A desktop launcher is not bound by CORS.
 
-The app gives accounts their tokens itself (`auth-sign-up`,
-`auth-token-new`; cart-shelf has `POST /api/accounts` and `/api/tokens`, as
+The app gives accounts their tokens itself (`auth/sign-up`,
+`auth/token-new`; cart-shelf has `POST /api/accounts` and `/api/tokens`, as
 the registry app does).
 
 ## Routes
@@ -58,14 +58,14 @@ one). 50 uploads a day per account.
 
 ## Options
 
-A middleware around `shelf-with` gives the shelf options, by a function of the request. Without one it has the
+A middleware around `shelf/with` gives the shelf options, by a function of the request. Without one it has the
 defaults.
 
 ```yaml
-routes =: vec(concat(routes-at('/games' SHELF-ROUTES) my-routes))
+routes =: vec(concat(routes-at('/games' shelf/ROUTES) my-routes))
 middleware =:: [cors, games]
 
-defn games(next): shelf-with(next shelf-options)
+defn games(next): shelf/with(next shelf-options)
 defn shelf-options(req):: {at: /games, authors: true, account-mb: 200, total-mb: 1000}
 ```
 
@@ -79,7 +79,7 @@ defn shelf-options(req):: {at: /games, authors: true, account-mb: 200, total-mb:
 ## Authors
 
 A server that also has players' accounts wants its games from people the operator knows. With `'authors'` on,
-`SHELF-SCREENS` gives the operator's page ([admin](admin.md)) two screens:
+`shelf/SCREENS` gives the operator's page ([admin](admin.md)) two screens:
 
 - **Games** has every upload with its author, size and signature, and takes one down.
 - **Authors** adds an author by a name. That makes an account of its own with one API token, which the page shows
@@ -100,7 +100,7 @@ because that takes the key of the author's domain.
 
 ## Deleting an account
 
-`shelf-forget(account)` deletes what an account has on the shelf, and its files when no other account has the
+`shelf/forget(account)` deletes what an account has on the shelf, and its files when no other account has the
 same ones. Call it before you delete the account: the rows go with the account by themselves, the files don't.
 It asks, and gives nil, or `{"error" text}` when it is to be called again.
 

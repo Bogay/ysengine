@@ -3,7 +3,7 @@
 # text, no links made of addresses, no pictures, and none of it in the page's
 # title, which chats show as a preview.
 
-creation-links-words =::
+creation-links/words =::
   en:
     lang: en
     about: 'About this work'
@@ -53,7 +53,7 @@ creation-links-words =::
     limit: 檢舉太多次了
     limit-lead: 請明天再試。
 
-creation-links-style =: |
+creation-links/style =: |
   :root { color-scheme: light dark; --ink: #22252a; --soft: #5c636e; --line: #d5d8de; --page: #f6f7f9; --card: #fff; --go: #1f5fbf; }
   @media (prefers-color-scheme: dark) { :root { --ink: #e6e8ec; --soft: #a2a9b5; --line: #3a3f48; --page: #16181c; --card: #1f2227; --go: #2f6fd0; } }
   * { box-sizing: border-box; }
@@ -75,7 +75,7 @@ creation-links-style =: |
   textarea { display: block; width: 100%; font: inherit; padding: .5rem; border: 1px solid var(--line); border-radius: .4rem; background: var(--card); color: var(--ink); }
 
 # The html plugin may load after this one, so the tree is not parsed here.
-CREATION-LINKS-PAGE =::
+creation-links/PAGE =::
   - doctype:
   - html(lang="{{w.lang}}"):
     - head:
@@ -83,7 +83,7 @@ CREATION-LINKS-PAGE =::
       - meta(name=viewport content="width=device-width, initial-scale=1"):
       - meta(name=robots content=noindex):
       - title: '{{title}}'
-      - style:: hash-map('raw' creation-links-style)
+      - style:: hash-map('raw' creation-links/style)
     - body:
       - main:
         - h1: '{{heading}}'
@@ -123,7 +123,7 @@ CREATION-LINKS-PAGE =::
               - p:
                 - button(type=submit): '{{w.send}}'
 
-CREATION-LINKS-HEADERS =::
+creation-links/HEADERS =::
   content-security-policy: "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
   referrer-policy: no-referrer
   x-robots-tag: noindex
@@ -131,25 +131,25 @@ CREATION-LINKS-HEADERS =::
   vary: accept-language
 
 # Chinese for a browser that asks for it before English.
-defn creation-links-tongue(req):
+defn creation-links/tongue(req):
   asked =: clojure::string/lower-case(str(header(req 'accept-language')))
   zh =: clojure::string/index-of(asked 'zh')
   en =: clojure::string/index-of(asked 'en')
-  =>: get(creation-links-words if((zh && (nil?(en) || (zh < en))) 'zh' 'en'))
+  =>: get(creation-links/words if((zh && (nil?(en) || (zh < en))) 'zh' 'en'))
 
-defn creation-links-html(status w data):
-  html: status html-render(CREATION-LINKS-PAGE merge(hash-map('w' w 'work' nil 'title' data.heading) data)) CREATION-LINKS-HEADERS
+defn creation-links/html(status w data):
+  html: status html/render(creation-links/PAGE merge(hash-map('w' w 'work' nil 'title' data.heading) data)) creation-links/HEADERS
 
-defn creation-links-say(status w what):
-  creation-links-html: status w hash-map('heading' get(w what) 'lead' get(w str(what '-lead')))
+defn creation-links/say(status w what):
+  creation-links/html: status w hash-map('heading' get(w what) 'lead' get(w str(what '-lead')))
 
 # GET /c/<code>
-defn creation-links-page(req):
-  w =: creation-links-tongue(req)
-  creation-links-find req.params.code:
-    fn(row): if(row creation-links-work-page(req w row) creation-links-say(404 w 'gone'))
+defn creation-links/page(req):
+  w =: creation-links/tongue(req)
+  creation-links/find req.params.code:
+    fn(row): if(row creation-links/work-page(req w row) creation-links/say(404 w 'gone'))
 
-defn creation-links-work-page(req w row):
+defn creation-links/work-page(req w row):
   game =: get-in(req ['creation-links' 'games' row.game])
   name =: get(game 'name') || row.game
   play =: get(game 'play')
@@ -162,34 +162,34 @@ defn creation-links-work-page(req w row):
     lead:: named(w.lead)
     work:: work
     license:: (work.license || get(w 'no-license'))
-    from:: mapv(creation-links-credit(w) work.from)
+    from:: mapv(creation-links/credit(w) work.from)
     open:: named(w.open)
     play:: when(play str(play if(clojure::string/includes?(play '?') '&' '?') 'param.creation=' row.code))
     reasons:: mapv(\(hash-map('id' _ 'text' get-in(w ['reasons' _]))) ['illegal' 'hurtful' 'copied' 'other'])
-  =>: creation-links-html(200 w page)
+  =>: creation-links/html(200 w page)
 
 # A work it is made from, in one line.
-defn creation-links-credit(w):
+defn creation-links/credit(w):
   fn(f):
     title =: f.title || w.untitled
     =>: if(f.author str(title ' (' f.author ')') title)
 
 # POST /c/<code>/report: the page's form.
-defn creation-links-report(req):
-  w =: creation-links-tongue(req)
+defn creation-links/report(req):
+  w =: creation-links/tongue(req)
   mine all =: get-in(req ['creation-links' 'reports'])
   body =: if(map?(req.body) req.body {})
   reason =: str(get(body 'reason'))
   words =: clojure::string/trim(str(get(body 'words')))
-  over =: \(do(_1 _2 creation-links-say(429 w 'limit')))
+  over =: \(do(_1 _2 creation-links/say(429 w 'limit')))
   keep =:
     fn(row):
       ask sql('INSERT INTO creation_links_reports (code, content, reason, words, created) VALUES (?, ?, ?, ?, ?)' row.code row.content reason subs(words 0 min(500 count(words))) req.now):
-        fn(r): if(r.ok creation-links-say(200 w 'thanks') creation-links-broken())
+        fn(r): if(r.ok creation-links/say(200 w 'thanks') creation-links/broken())
   counted =:
     fn(row):
-      everyone =: \(rate-check(req 'creation-links-reports-all' all CREATION-LINKS-DAY 'all' \(keep(row)) over))
-      =>: rate-check(req 'creation-links-reports' mine CREATION-LINKS-DAY rate-by-ip(req) everyone over)
+      everyone =: \(rate/check(req 'creation-links-reports-all' all creation-links/DAY 'all' \(keep(row)) over))
+      =>: rate/check(req 'creation-links-reports' mine creation-links/DAY rate/by-ip(req) everyone over)
   if get-in(w ['reasons' reason]):
-    creation-links-find(req.params.code \(if(_ counted(_) creation-links-say(404 w 'gone'))))
-    creation-links-fail(400 'reason' 'say what is wrong with the work')
+    creation-links/find(req.params.code \(if(_ counted(_) creation-links/say(404 w 'gone'))))
+    creation-links/fail(400 'reason' 'say what is wrong with the work')

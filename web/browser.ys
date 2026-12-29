@@ -65,7 +65,7 @@ defasks start-relay(more=[]):
   s =: start('relay' vec(argv) "http://127.0.0.1:$port" '/' dir {})
   =>: clojure::string/replace(s.base /^http/ 'ws')
 
-# Chrome without a window, on a driver port of its own; opts are wd-start's.
+# Chrome without a window, on a driver port of its own; opts are wd/start's.
 # A container's root can't have Chrome's sandbox, and the pages are the repo's own. Without a
 # GPU, a newer Chrome (159) draws WebGL only when it is told that software may.
 defasks open-browser(opts={}):
@@ -76,28 +76,28 @@ defasks open-browser(opts={}):
     exit: 0
   port =: free-port()
   args =: vec(concat(['--no-sandbox' '--mute-audio' '--enable-unsafe-swiftshader'] get(opts 'args')))
-  b =: wd-start(merge({'port' port} opts {'args' args}))
+  b =: wd/start(merge({'port' port} opts {'args' args}))
   # A page may answer later than a script's 30 s: a game's first load compiles the engine.
   ask-it: b 'post' '/timeouts' {'script' 120000 'pageLoad' 120000}
   =>: b
 
-# wd-ask for its effect alone.
+# wd/ask for its effect alone.
 defasks ask-it(b method path body):
-  r =: wd-ask(b method path body)
+  r =: wd/ask(b method path body)
   =>: r
 
 # Open a page afresh: an address that differs from the last one after its # alone
 # would not load again.
 defasks fresh-page(b url):
-  wd-go: b 'about:blank'
-  wd-go: b url
+  wd/go: b 'about:blank'
+  wd/go: b url
 
 # Wait until the page's game has a state. A game that doesn't start ends the
 # test with what the page says about it.
 defasks wait-game(b):
   # The page gives up first, so that it can be asked.
-  wd-wait: b 'return !!window.game?.hasState || performance.now() > 110000' {'timeout' 120}
-  ok =: wd-js(b 'return !!window.game?.hasState')
+  wd/wait: b 'return !!window.game?.hasState || performance.now() > 110000' {'timeout' 120}
+  ok =: wd/js(b 'return !!window.game?.hasState')
   when not(ok):
     said =: text-of(b '#status')
     shown =: text-of(b 'body')
@@ -111,11 +111,11 @@ defasks open-game(b url):
   wait-game: b
 
 # Run JavaScript that may use `await` in the page, args its `arguments`: what it returns.
-defn page-js(b code args=[]): wd-js(b "return (async function () {$code}).apply(null, arguments)" args)
+defn page-js(b code args=[]): wd/js(b "return (async function () {$code}).apply(null, arguments)" args)
 
 # Run JavaScript until it returns something true, secs at most: what it returned last.
 defasks until-js(b code secs):
-  v =: wd-js(b code)
+  v =: wd/js(b code)
   if v || (secs <= 0):
     =>: v
     until-again: b code secs
@@ -137,9 +137,9 @@ defn page-size(b w h):
 defn says(text pattern): boolean(re-find(pattern str(text)))
 
 # The text of the first element a selector finds, nil without one.
-defn text-of(b selector): wd-js(b 'return document.querySelector(arguments[0])?.innerText' [selector])
+defn text-of(b selector): wd/js(b 'return document.querySelector(arguments[0])?.innerText' [selector])
 # How many elements a selector finds.
-defn count-of(b selector): wd-js(b 'return document.querySelectorAll(arguments[0]).length' [selector])
+defn count-of(b selector): wd/js(b 'return document.querySelectorAll(arguments[0]).length' [selector])
 
 # The game's state once the condition (JavaScript on `s`) holds, or as it is after `secs`.
 UNTIL =:: |
@@ -157,19 +157,19 @@ defn state-when(b cond secs): page-js(b UNTIL [cond secs])
 
 # ---- windows and tabs: every ask goes to the one chosen last
 
-defn this-window(b): wd-ask(b 'get' '/window')
+defn this-window(b): wd/ask(b 'get' '/window')
 defn go-to(b w): ask-it(b 'post' '/window' {'handle' w})
 
 # Open an empty tab and go to it: its window.
 defasks new-tab(b):
-  w =: wd-ask(b 'post' '/window/new' {'type' 'tab'})
+  w =: wd/ask(b 'post' '/window/new' {'type' 'tab'})
   go-to: b w.handle
   =>: w.handle
 
 # ---- a page's elements, by selector; a selector that finds nothing stops the script
 
 defasks element(b selector):
-  e =: wd-ask(b 'post' '/element' {'using' 'css selector' 'value' selector})
+  e =: wd/ask(b 'post' '/element' {'using' 'css selector' 'value' selector})
   =>: first(vals(e))
 
 # A real click in the middle of it.
@@ -180,9 +180,9 @@ defasks click-on(b selector):
 # Click what opens a page (a link, a form's button), and wait for that page: the click is
 # answered before a form's page starts to load.
 defasks click-through(b selector):
-  wd-js: b 'window.pageBeforeClick = true;'
+  wd/js: b 'window.pageBeforeClick = true;'
   click-on: b selector
-  wd-wait: b "return !window.pageBeforeClick && document.readyState === 'complete'" {'timeout' 60}
+  wd/wait: b "return !window.pageBeforeClick && document.readyState === 'complete'" {'timeout' 60}
 
 # Type a text into a field, in place of what it held.
 defasks fill(b selector text):
@@ -206,7 +206,7 @@ KEEP-CHOOSERS =:: |
 defn keep-choosers(b): before-pages(b KEEP-CHOOSERS)
 
 defasks pick-file(b path):
-  wd-wait: b "return document.querySelector('input[type=file]')" {'timeout' 30}
+  wd/wait: b "return document.querySelector('input[type=file]')" {'timeout' 30}
   choose-file: b 'input[type=file]' path
 
 # Put what the pages download in a folder.
@@ -228,14 +228,14 @@ defasks appears-later(path secs):
   =>: there
 
 # The path of the page's address, and where it is served from.
-defn page-path(b): wd-js(b 'return location.pathname')
-defn page-origin(b): wd-js(b 'return location.origin')
+defn page-path(b): wd/js(b 'return location.pathname')
+defn page-origin(b): wd/js(b 'return location.origin')
 # The HTTP status the page came with.
-defn page-status(b): wd-js(b "return performance.getEntriesByType('navigation')[0].responseStatus")
+defn page-status(b): wd/js(b "return performance.getEntriesByType('navigation')[0].responseStatus")
 
 # The page's console since the last look, as texts.
 defasks page-logs(b):
-  logs =: wd-logs(b)
+  logs =: wd/logs(b)
   =>: mapv(\(str(get(_ 'message'))) logs)
 
 defn logged?(logs pattern): boolean(some(\(says(_ pattern)) logs))
@@ -261,7 +261,7 @@ defn load-sender(b host):
   =>: page-js(b 'const keepState = false; await window.game.load(arguments[0], { keepState });' [source])
 
 # Have the game return an effect.
-defn send-fx(b fx): wd-js(b '(window.game.pageInbox ??= []).push(arguments[0]);' [fx])
+defn send-fx(b fx): wd/js(b '(window.game.pageInbox ??= []).push(arguments[0]);' [fx])
 
 GOT =:: |
   const id = arguments[0];

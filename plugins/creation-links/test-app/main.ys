@@ -3,7 +3,7 @@
 # An app to test the creation-links plugin's options with: ?with=NAME picks a
 # set of them. examples/server/gaymeroom is a real one.
 
-routes =: CREATION-LINK-ROUTES
+routes =: creation-link/ROUTES
 middleware =:: [links]
 
 GAMES =::
@@ -20,4 +20,4 @@ WITH =::
   all-day: {per-day: 0}
 
 defn options(req): merge(hash-map('games' GAMES) get(WITH str(get(req.query 'with'))))
-defn links(next): creation-links-with(next options)
+defn links(next): creation-links/with(next options)

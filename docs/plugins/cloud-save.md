@@ -19,12 +19,12 @@ defn config()::
 
 defn init(env):
   s =: hash-map("best" load-save(env {"best" 0}).best)
-  =>: cloud-save-start(s env {"url" SERVER "game" "mash"})
+  =>: cloud-save/start(s env {"url" SERVER "game" "mash"})
 
 defn update(s in):
   s =: play(s in)
-  s =: if(beat-best?(s) cloud-save-game(assoc(s "best" s.score) {"best" s.score}) s)
-  r =: cloud-save-step(s in)                  # [s effects events], last thing in update
+  s =: if(beat-best?(s) cloud-save/game(assoc(s "best" s.score) {"best" s.score}) s)
+  r =: cloud-save/step(s in)                  # [s effects events], last thing in update
   =>: apply(fx reduce(on-cloud r.0 r.2) r.1)
 
 defn on-cloud(s e):
@@ -38,7 +38,7 @@ defn on-cloud(s e):
 
 ## How it syncs
 
-- `cloud-save-game(s data slot)` saves the slot **here at once** (the `save` effect) and sends it
+- `cloud-save/game(s data slot)` saves the slot **here at once** (the `save` effect) and sends it
   to the server once it has stayed the same for `"settle"` seconds (3), so a game that saves every
   few seconds sends one request, not one per save. `nil` deletes the slot, here and there.
 - At start it **pulls** the synced slots. For each slot, what was last synced (kept in the save slot
@@ -58,13 +58,13 @@ defn on-cloud(s e):
   conflict too. So two machines never overwrite each other without a word. When both sides hold
   the same data it isn't a conflict: the slot counts as synced at the server's version.
 - **Conflicts** follow `"on-conflict"`: `"ask"` (the default) sends a `"conflict"` event with both
-  sides and waits for `cloud-save-resolve(s slot "local")` or `(s slot "cloud")`; `"local"` sends
+  sides and waits for `cloud-save/resolve(s slot "local")` or `(s slot "cloud")`; `"local"` sends
   this machine's slot over the server's (last write wins); `"cloud"` takes the server's.
 - **Offline** (no answer, a 5xx): the slot stays on this machine and the request is tried again
   2, 4, 8 ... up to 60 seconds later. The game keeps running and saving here meanwhile.
 
 Turn-based games (`tick-rate: 0`) are woken for answers, but settle timers count `input.dt`:
-pass `cloud-save-step(s in 1)` to count turns instead.
+pass `cloud-save/step(s in 1)` to count turns instead.
 
 ## A save from a newer version of the game
 
@@ -72,7 +72,7 @@ A player updates the game on one computer and not on the other. The new version 
 can't read, and the old one would send its own over them. `"save-version"` prevents that:
 
 ```yaml
-cloud-save-start(s env {"url" SERVER "game" "mash" "save-version" 2})
+cloud-save/start(s env {"url" SERVER "game" "mash" "save-version" 2})
 ```
 
 It is the form of the saves this version of the game writes, and the newest it reads: a whole number, 1 unless
@@ -93,18 +93,18 @@ turning an old save into a new one stays the game's work, in its `upgrade`
 An account needs no e-mail, name or password. The engine makes a random key for the server
 ([a key the game never sees](../prelude/http.md#a-key-the-game-never-sees)), and that key signs in.
 
-- `cloud-save-sign-up(s)` makes an account for this machine's key. The key is the http secret
+- `cloud-save/sign-up(s)` makes an account for this machine's key. The key is the http secret
   `server-key-name(url)`, so it is never in the state, saves or the F1 pane, and what the player shares with
   [creation-links](creation-links.md) on the same server is in the same account. This machine's slots
   are then sent up.
-- For a **second device**, `cloud-save-link-code(s)` on the first asks for a code like
-  `7F3A2-9C01B` (a `"code"` event, and `cloud-save-code(s)`), which works once, for ten minutes.
-  `cloud-save-link(s code)` on the second signs it in to the same account with a key of its own,
+- For a **second device**, `cloud-save/link-code(s)` on the first asks for a code like
+  `7F3A2-9C01B` (a `"code"` event, and `cloud-save/code(s)`), which works once, for ten minutes.
+  `cloud-save/link(s code)` on the second signs it in to the same account with a key of its own,
   and the account's slots come over (slots both have, with different data, are conflicts, as above).
-- `cloud-save-sign-out(s)` makes the server forget this machine's key. On the account's last device a
+- `cloud-save/sign-out(s)` makes the server forget this machine's key. On the account's last device a
   `"last-device"` event comes instead, as nobody gets at the account after it: the game asks the player, and
-  `cloud-save-sign-out(s true)` does it.
-- `cloud-save-delete-account(s)` deletes the account, everything in it and every device's keys. The slots
+  `cloud-save/sign-out(s true)` does it.
+- `cloud-save/delete-account(s)` deletes the account, everything in it and every device's keys. The slots
   on this machine stay either way.
 - With no key kept (the first run, or a run that doesn't keep secrets: `replay`, `shot`,
   `test`, online games), the pull answers at once and the status is `"signed-out"`.
@@ -118,18 +118,18 @@ holds it in `"secret"` and doesn't call sign-up.
 
 ## Calls
 
-`cloud-save-start` gives the state its place for the plugin, `cloud-save-step` runs once per update
-after the code that saves, and `cloud-save-game` saves a slot. The
+`cloud-save/start` gives the state its place for the plugin, `cloud-save/step` runs once per update
+after the code that saves, and `cloud-save/game` saves a slot. The
 [API reference](https://gay-engine-website.bogay.workers.dev/doc/cloud-save/)
 lists every function, from the comments in the plugin's source.
 
-Options of `cloud-save-start`:
+Options of `cloud-save/start`:
 
 | Option | |
 |---|---|
 | `"url"` | the server (`http://` or `https://`); its host must be in config's `http: hosts` |
 | `"game"` | the game's name on the server: 1 to 64 letters, digits, `_`, `.`, `-` |
-| `"slots"` | the slots it syncs, `["main"]` by default; others `cloud-save-game` only saves here. Not `_` slots |
+| `"slots"` | the slots it syncs, `["main"]` by default; others `cloud-save/game` only saves here. Not `_` slots |
 | `"settle"` | seconds a slot stays unchanged before it is sent (3) |
 | `"on-conflict"` | `"ask"` (default), `"local"` or `"cloud"` |
 | `"save-version"` | the form of the saves this version of the game writes and the newest it reads (1): [a save from a newer version](#a-save-from-a-newer-version-of-the-game) |
@@ -145,9 +145,9 @@ Events (`r.2`), each a map with a `"name"`:
 | `"update-needed"` | `"slot"`, `"save-version"`, `"at"` | the server's slot is from a newer version of the game |
 | `"signed-in"` | `"account"` | after sign-up or link |
 | `"signed-out"` | | no key, a key the server has no account for, or after sign-out |
-| `"last-device"` | | this is the account's last device: `cloud-save-sign-out(s true)` signs out all the same |
-| `"deleted"` | | after `cloud-save-delete-account` |
-| `"code"` | `"code"`, `"expires"` | after `cloud-save-link-code` |
+| `"last-device"` | | this is the account's last device: `cloud-save/sign-out(s true)` signs out all the same |
+| `"deleted"` | | after `cloud-save/delete-account` |
+| `"code"` | `"code"`, `"expires"` | after `cloud-save/link-code` |
 | `"error"` | `"error"`, `"code"`, `"slot"` | a refusal trying again won't fix: a slot too big, no room, a wrong code. `"code"` is the server's word for it, for the game to put in its own language |
 
 ## A server for your game
@@ -156,21 +156,21 @@ An app has `requires: [rate-limit, auth, cloud-save]` in its `app.yaml`, a datab
 [players' accounts](auth.md#players-of-a-game) and the saves.
 
 ```yaml
-routes =: vec(concat(AUTH-PLAYER-ROUTES CLOUD-SAVE-ROUTES))
+routes =: vec(concat(auth/PLAYER-ROUTES cloud-save/ROUTES))
 middleware =:: [cors, accounts, saves]
 
-defn account-options(req): hash-map('forget' cloud-save-forget)
-defn accounts(next): auth-players-with(next account-options)
+defn account-options(req): hash-map('forget' cloud-save/forget)
+defn accounts(next): auth/players-with(next account-options)
 
 GAMES =::
   mash: {slots: 4, slot-kb: 60}
 defn save-options(req): hash-map('games' GAMES)
-defn saves(next): cloud-save-with(next save-options)
+defn saves(next): cloud-save/with(next save-options)
 
-defn scheduled(event): auth-players-clean([CLOUD-SAVE-HOLDERS])
+defn scheduled(event): auth/players-clean([cloud-save/HOLDERS])
 ```
 
-An app whose accounts are ordinary ones of the `auth` plugin puts `auth-load` in the place of `accounts`, and
+An app whose accounts are ordinary ones of the `auth` plugin puts `auth/load` in the place of `accounts`, and
 the game sends an API token.
 
 What `save-options` may give:
@@ -184,10 +184,10 @@ What `save-options` may give:
 
 | Name | What it does |
 |---|---|
-| `cloud-save-forget(account)` | Deletes an account's saves, for the accounts' `'forget'`. |
-| `cloud-save-clean(before)` | Deletes the saves that nobody wrote since a time in ms, for a server that keeps them only so long. |
-| `CLOUD-SAVE-HOLDERS` | The query for the accounts that have saves, which stay when they have no device left. |
-| `CLOUD-SAVE-SCREENS` | The operator's screen for the [admin](admin.md) plugin: every save, with a search by player or game, and its data. Each look at one goes in the log. |
+| `cloud-save/forget(account)` | Deletes an account's saves, for the accounts' `'forget'`. |
+| `cloud-save/clean(before)` | Deletes the saves that nobody wrote since a time in ms, for a server that keeps them only so long. |
+| `cloud-save/HOLDERS` | The query for the accounts that have saves, which stay when they have no device left. |
+| `cloud-save/SCREENS` | The operator's screen for the [admin](admin.md) plugin: every save, with a search by player or game, and its data. Each look at one goes in the log. |
 
 | Request | Answer |
 |---|---|

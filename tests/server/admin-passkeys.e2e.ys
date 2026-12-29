@@ -46,30 +46,30 @@ defn links():
 
 defn mail-me(b base):
   asks:
-    wd-go: b "$base/admin/sign-in"
+    wd/go: b "$base/admin/sign-in"
     click-through: b button('sign-in/mail')
     all =: links()
     =>: last(all)
 
 defn open-link(b url):
   asks:
-    wd-go: b url
+    wd/go: b url
     click-through: b button('sign-in/link')
 
 defn checks(base0):
   base =: by-name(base0)
   asks:
     b =: open-browser()
-    id =: wd-ask(b 'post' '/webauthn/authenticator' AUTHENTICATOR)
-    wd-go: b "$base/admin"
+    id =: wd/ask(b 'post' '/webauthn/authenticator' AUTHENTICATOR)
+    wd/go: b "$base/admin"
     at =: page-path(b)
     ways =: page-js(b 'return [...document.forms].map((f) => f.getAttribute("action"))')
     check 'nobody is signed in, and there is only mail': vector(at ways) vector('/admin/sign-in' vector('/admin/sign-in/mail'))
     url =: mail-me(b base)
     said =: text-of(b 'main')
     check 'a link is mailed': vector(some?(url) says(said /spam folder/)) vector(true true)
-    wd-go: b url
-    wd-go: b url
+    wd/go: b url
+    wd/go: b url
     click-through: b button('sign-in/link')
     at =: page-path(b)
     check 'opening it changes nothing, its button signs in': at '/admin/passkeys'
@@ -86,15 +86,15 @@ defn checks(base0):
     check 'the same device takes no second one': says(said /did not work.*InvalidStateError/) true
     with-passkey: b base base0
     everywhere: b base
-    wd-close: b
+    wd/close: b
 
 # Fill in the name and press the button, until the next page or a word of what went wrong.
 defn add(b name):
   asks:
     fill: b 'input[name=name]' name
-    wd-js: b 'window.pageBeforeClick = true;'
+    wd/js: b 'window.pageBeforeClick = true;'
     click-on: b button('passkeys/add')
-    wd-wait: b ADDED {'timeout' 20}
+    wd/wait: b ADDED {'timeout' 20}
 ADDED =: "return document.readyState === 'complete' && (!window.pageBeforeClick || !!document.querySelector('form[data-passkey] p').innerText)"
 
 defn with-passkey(b base base0):
@@ -103,7 +103,7 @@ defn with-passkey(b base base0):
     click-through: b button('sign-in/passkey')
     at =: page-path(b)
     check 'signing in with it': at '/admin'
-    wd-go: b "$base/admin/passkeys"
+    wd/go: b "$base/admin/passkeys"
     n =: count-of(b button('passkeys/add'))
     check 'a change wants it once more': n 0
     refused =: page-js(b DELETE)
@@ -111,7 +111,7 @@ defn with-passkey(b base base0):
     click-through: b button('passkeys/confirm')
     n =: count-of(b button('passkeys/add'))
     check 'then there is the form': n 1
-    wd-go: b "$base/admin/log"
+    wd/go: b "$base/admin/log"
     who =: page-js(b 'return [...document.querySelectorAll("tbody tr")].map((r) => [r.cells[2].innerText, r.cells[5].innerText])')
     check 'the log says how': who vector(vector('sign-in' 'passkey laptop') vector('passkey-add' 'link') vector('sign-in' 'link'))
 
@@ -121,7 +121,7 @@ defn with-passkey(b base base0):
     r =: form(base0 'same-origin' '/admin/sign-in/passkey' {'challenge' times-text('ab' 32) 'id' 'x'})
     check 'not with a made-up challenge': r.status 401
     # Its script is only on that page.
-    wd-go: b "$base/admin/passkeys"
+    wd/go: b "$base/admin/passkeys"
     sent =: page-js(b SIGN)
     r =: form(base0 'same-origin' '/admin/sign-in/passkey' sent)
     check 'what the passkey signed signs in': r.status 303
@@ -136,7 +136,7 @@ defn with-passkey(b base base0):
     r =: request(base0 'post' '/admin/passkeys/delete' {'headers' {'sec-fetch-site' 'same-origin'} 'form' {'id' 'x'}})
     check 'nothing without a session': r.status 401
 
-    wd-go: b "$base/admin/passkeys"
+    wd/go: b "$base/admin/passkeys"
     click-through: b button('passkeys/delete')
     at =: page-path(b)
     check 'deleting it signs its browsers out': at '/admin/sign-in'
@@ -164,13 +164,13 @@ defn everywhere(b base):
     at =: page-path(other)
     check 'two browsers are signed in': at '/admin/passkeys'
     click-through: b button('passkeys/sign-out-all')
-    wd-go: other "$base/admin"
+    wd/go: other "$base/admin"
     at =: page-path(other)
     check 'signing out everywhere': at '/admin/sign-in'
     click-through: other button('sign-in/mail')
     said =: text-of(other 'main')
     check 'three mails, no more': says(said /Three mails went out/) true
-    wd-close: other
+    wd/close: other
 
 defn main():
   asks:

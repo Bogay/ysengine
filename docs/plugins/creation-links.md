@@ -20,11 +20,11 @@ defn init(env)::
 defn pack(s): creation-pack({"game" "a.example/dots" "kind" "board" "version" 1 "type" "json" "data" json/dump(s.dots)})
 
 defn update(s in):
-  r fxs end =: creation-link-step(s.link in)        # nothing while s.link is nil
+  r fxs end =: creation-link/step(s.link in)        # nothing while s.link is nil
   s =: if(end assoc(s "link" nil "said" (get(end "link") || end.code)) assoc(s "link" r))
   more =:
     cond:
-      fs-ok?(in "pack"): creation-link-upload(s.server "user://share.gay")
+      fs-ok?(in "pack"): creation-link/upload(s.server "user://share.gay")
       in.pressed.l: vector(s.link vector(fs-write-bytes("pack" "user://share.gay" pack(s).bytes)))
       else: vector(s.link [])
   =>: apply(fx assoc(s "link" first(more)) concat(fxs second(more)))
@@ -46,9 +46,9 @@ defn view(s)::
 
 ## Sharing by a link
 
-`creation-link-upload(server path)` begins an upload of the file under `user://` that `creation-pack` made.
+`creation-link/upload(server path)` begins an upload of the file under `user://` that `creation-pack` made.
 It gives `[r effects]`: the game keeps `r`, sends the effects, and gives `r` to
-`creation-link-step(r in)` in each update until an `end` comes back. `end` has the `"link"` to show and the
+`creation-link/step(r in)` in each update until an `end` comes back. `end` has the `"link"` to show and the
 `"code"` to keep in the save, for deleting the work later.
 
 - **Upload the original.** A work that somebody else made and that the player didn't change goes up as the
@@ -59,13 +59,13 @@ It gives `[r effects]`: the game keeps `r`, sends the effects, and gives `r` to
 ## Opening a link
 
 A player pastes the link (`in.paste`) or comes from the button on the work's page, which opens the game
-with `?param.creation=CODE`, so `env.params.creation` has the code in `init`. `creation-link-code(server text)`
+with `?param.creation=CODE`, so `env.params.creation` has the code in `init`. `creation-link/code(server text)`
 takes the code out of either, and gives nil for anything else, a link of another server too: a game
 only talks to the servers its config names.
 
 ```yaml
-code =: creation-link-code(s.server (in.paste || s.param))
-r fxs =: creation-link-fetch(s.server code)
+code =: creation-link/code(s.server (in.paste || s.param))
+r fxs =: creation-link/fetch(s.server code)
 ```
 
 The `end` of a fetch has the file in `"bytes"`. It is a stranger's, so it goes through `creation-open` and the
@@ -75,8 +75,8 @@ same card as a file from the disk ([Opening a work](../creation.md#opening-a-wor
 
 The first upload to a server makes the player's key for it, a
 [secret](../prelude/http.md#a-key-the-game-never-sees) that the game itself never sees.
-`creation-link-delete(server code)` sends it, and the server deletes a work only for the key that uploaded it.
-`creation-link-mine(server)` lists what the player has there, the newest 200.
+`creation-link/delete(server code)` sends it, and the server deletes a work only for the key that uploaded it.
+`creation-link/mine(server)` lists what the player has there, the newest 200.
 
 Without accounts the key is in one place: a player who clears the browser's data or moves to another computer
 can't delete what they uploaded before, and asks the operator. On a server [with accounts](#with-accounts) every
@@ -88,14 +88,14 @@ An app has `requires: [rate-limit, html, creation-links]` in its `app.yaml`, a d
 middleware that gives the plugin its options:
 
 ```yaml
-routes =: CREATION-LINK-ROUTES
+routes =: creation-link/ROUTES
 middleware =:: [cors, links]
 
 GAMES =::
   a.example/dots: {name: Dots, kinds: [board], play: 'https://a.example/dots/'}
 
 defn options(req): hash-map('games' GAMES)
-defn links(next): creation-links-with(next options)
+defn links(next): creation-links/with(next options)
 ```
 
 The server reads every file by the same rules as the game (`creation-check` in [server.md](../server.md)),
@@ -114,24 +114,24 @@ sign-in, so nothing changes in the game. The app hands three things to the accou
 one to this plugin:
 
 ```yaml
-routes =: vec(concat(AUTH-PLAYER-ROUTES CREATION-LINK-ROUTES))
+routes =: vec(concat(auth/PLAYER-ROUTES creation-link/ROUTES))
 middleware =:: [cors, accounts, links]
 
-defn forget-player(id): creation-links-forget(id)
-defn account-options(req): hash-map('joined' creation-links-adopt 'forget' forget-player)
-defn accounts(next): auth-players-with(next account-options)
+defn forget-player(id): creation-links/forget(id)
+defn account-options(req): hash-map('joined' creation-links/adopt 'forget' forget-player)
+defn accounts(next): auth/players-with(next account-options)
 
-defn options(req): hash-map('games' GAMES 'there' auth-account-there?)
-defn links(next): creation-links-with(next options)
+defn options(req): hash-map('games' GAMES 'there' auth/account-there?)
+defn links(next): creation-links/with(next options)
 
-defn scheduled(event): auth-players-clean([CREATION-LINKS-HOLDERS])
+defn scheduled(event): auth/players-clean([creation-links/HOLDERS])
 ```
 
 | Name | What it does |
 |---|---|
-| `creation-links-adopt(account key-hash)` | Gives an account the works that a key uploaded outside any. |
-| `creation-links-forget(account)` | Deletes an account's works and files, 40 at a time: it gives `{'error' .. 'more' true}` while there are more. |
-| `CREATION-LINKS-HOLDERS` | The query for the accounts that have works, which stay when they have no device left. |
+| `creation-links/adopt(account key-hash)` | Gives an account the works that a key uploaded outside any. |
+| `creation-links/forget(account)` | Deletes an account's works and files, 40 at a time: it gives `{'error' .. 'more' true}` while there are more. |
+| `creation-links/HOLDERS` | The query for the accounts that have works, which stay when they have no device left. |
 
 An account that the operator stopped can't upload (403 `"disabled"`), and still lists and deletes its works.
 
@@ -143,11 +143,11 @@ take a work down.
 
 ```yaml
 # app.yaml has requires: [rate-limit, html, creation-links, admin] and secrets: [ADMIN_KEY]
-routes =: vec(concat(CREATION-LINK-ROUTES ADMIN-ROUTES))
+routes =: vec(concat(creation-link/ROUTES admin/ROUTES))
 middleware =:: [cors, links, admin]
 
-defn admin-options(req): hash-map('key' req.secrets.ADMIN_KEY 'screens' CREATION-LINKS-SCREENS)
-defn admin(next): admin-with(next admin-options)
+defn admin-options(req): hash-map('key' req.secrets.ADMIN_KEY 'screens' creation-links/SCREENS)
+defn admin(next): admin/with(next admin-options)
 ```
 
 | Button | What it does |
@@ -171,13 +171,13 @@ A changed work has other content, so hiding one stops the same file, not a deter
 
 | Function | What it does |
 |---|---|
-| `creation-link-upload(server path)` | Begins to upload the creation in a `user://` file. It gives `[r effects]`. |
-| `creation-link-fetch(server code)` | Begins to get the work under a code. It gives `[r effects]`. |
-| `creation-link-delete(server code)` | Begins to delete a work that this player uploaded. It gives `[r effects]`. |
-| `creation-link-mine(server)` | Begins to list this player's works. It gives `[r effects]`. |
-| `creation-link-step(r in)` | Takes the answers for `r` and gives `[r effects end]`. `end` is nil while it goes on; then `{"ok" true "code" c "link" l}`, with `"bytes"` for a fetch, `{"ok" true "works" [{"code" "link" "game" "kind" "title" "size" "created"} ..]}` for a list, or `{"ok" false "code" why}`. |
-| `creation-link-code(server text)` | Gives the code in a link of this server or in a code typed alone (small letters are fine, and spaces or `-` between groups of four), or nil. |
-| `creation-link-url(server code)` | Gives the link of a code. |
+| `creation-link/upload(server path)` | Begins to upload the creation in a `user://` file. It gives `[r effects]`. |
+| `creation-link/fetch(server code)` | Begins to get the work under a code. It gives `[r effects]`. |
+| `creation-link/delete(server code)` | Begins to delete a work that this player uploaded. It gives `[r effects]`. |
+| `creation-link/mine(server)` | Begins to list this player's works. It gives `[r effects]`. |
+| `creation-link/step(r in)` | Takes the answers for `r` and gives `[r effects end]`. `end` is nil while it goes on; then `{"ok" true "code" c "link" l}`, with `"bytes"` for a fetch, `{"ok" true "works" [{"code" "link" "game" "kind" "title" "size" "created"} ..]}` for a list, or `{"ok" false "code" why}`. |
+| `creation-link/code(server text)` | Gives the code in a link of this server or in a code typed alone (small letters are fine, and spaces or `-` between groups of four), or nil. |
+| `creation-link/url(server code)` | Gives the link of a code. |
 
 One upload, one fetch, one list and one delete can run at the same time, each with its own `r`. When one fails,
 `why` is a word for the game to put in its own language:
@@ -207,7 +207,7 @@ What the server's `options` may give:
 | `'per-ip-day'`, `'per-day'` | 50, 2000 | Works kept in a day from one address, and from everyone. |
 | `'total-mb'` | 1000 | The size of all files together. |
 | `'reports'` | `[10 500]` | Reports in a day from one address, and from everyone. |
-| `'there'` | none | `fn(account-id)`, whether a player's account is still there: `auth-account-there?` in an app with accounts. An upload that crosses the account's delete is dropped by it. |
+| `'there'` | none | `fn(account-id)`, whether a player's account is still there: `auth/account-there?` in an app with accounts. An upload that crosses the account's delete is dropped by it. |
 | `'off'` | false | True takes no new works. The links there are go on. |
 
 ## In the browser

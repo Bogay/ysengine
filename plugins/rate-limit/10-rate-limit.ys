@@ -2,7 +2,7 @@
 #
 #   routes =::
 #   - [POST, /sign-in, sign-in, [sign-in-limit]]
-#   sign-in-limit =: rate-limit('sign-in' 10 60 rate-by-ip)   # 10 a minute per address
+#   sign-in-limit =: rate/limit('sign-in' 10 60 rate/by-ip)   # 10 a minute per address
 #
 # A request counts in the window it falls in: key `rl:<name>:<key>:<window>`,
 # one kv-add each, so every isolate (and every server on the same database)
@@ -12,38 +12,38 @@
 
 # Middleware: at most `limit` requests per `seconds` for each key-fn(req).
 # over(req retry-seconds), when given, answers the requests over the limit
-# (an HTML page, other words); rate-limit-over's 429 otherwise.
-defn rate-limit:
-  (name limit seconds key-fn): rate-limit(name limit seconds key-fn rate-limit-over)
+# (an HTML page, other words); rate/limit-over's 429 otherwise.
+defn rate/limit:
+  (name limit seconds key-fn): rate/limit(name limit seconds key-fn rate/limit-over)
   (name limit seconds key-fn over):
     fn(next):
-      fn(req): rate-check(req name limit seconds key-fn(req) \(next(req)) over)
+      fn(req): rate/check(req name limit seconds key-fn(req) \(next(req)) over)
 
 # The same as a step in a handler, for a key known only once the body is
 # read (an account name): k() gives the answer when under the limit.
-defn rate-check:
-  (req name limit seconds key k): rate-check(req name limit seconds key k rate-limit-over)
+defn rate/check:
+  (req name limit seconds key k): rate/check(req name limit seconds key k rate/limit-over)
   (req name limit seconds key k over):
     now-s =: quot(req.now 1000)
     window =: quot(now-s seconds)
     ask kv-add(str('rl:' name ':' key ':' window) 1 seconds):
       fn(r):
         cond:
-          not(r.ok): rate-limit-failed(req r)
+          not(r.ok): rate/limit-failed(req r)
           r.value > limit: over(req (seconds - rem(now-s seconds)))
           else: k()
 
-# The key of rate-limit(.. rate-by-ip): the client's address. Of an IPv6 one
+# The key of rate/limit(.. rate/by-ip): the client's address. Of an IPv6 one
 # only the network, its first 64 bits: a connection gets all the addresses
 # in it, so counting each alone would limit nobody.
-defn rate-by-ip(req):
+defn rate/by-ip(req):
   ip =: str(req.ip)
   if (clojure::string/includes?(ip ':') && not(clojure::string/includes?(ip '.'))):
-    rate-network(ip)
+    rate/network(ip)
     ip
 
 # "2001:db8::7" is "2001:db8:0:0": the groups that :: leaves out are zeros.
-defn rate-network(ip):
+defn rate/network(ip):
   groups =: \(vec(remove(empty? clojure::string/split(_ /:/))))
   at =: clojure::string/index-of(ip '::')
   front =: groups(if(at subs(ip 0 at) ip))
@@ -52,10 +52,10 @@ defn rate-network(ip):
   =>: clojure::string/join(':' take(4 concat(front zeros back)))
 
 # A 429 with Retry-After.
-defn rate-limit-over(req retry):
+defn rate/limit-over(req retry):
   json: 429 hash-map('error' 'too many requests; try again later') hash-map('retry-after' str(retry))
 
 # The answer when the count can't be kept: refused, so a broken store never
 # turns the limit off.
-defn rate-limit-failed(req r):
+defn rate/limit-failed(req r):
   json: 503 hash-map('error' 'the rate limit store failed') hash-map('retry-after' '5')

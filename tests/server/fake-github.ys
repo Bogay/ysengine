@@ -31,8 +31,8 @@ defn github-app(fake args env):
 # sign-in this browser starts but doesn't finish; with a state that isn't its own.
 defn tampered-callback(b base login):
   asks:
-    wd-go: b "$base/auth/github"
-    approve =: wd-js(b 'return document.querySelector(arguments[0]).href' ["#as-$login"])
+    wd/go: b "$base/auth/github"
+    approve =: wd/js(b 'return document.querySelector(arguments[0]).href' ["#as-$login"])
     r =: ask(fetch(approve))
     back =: get(r.headers 'location')
     =>: clojure::string/replace(back /state=[^&]*/ str('state=' times-text('f' 32)))

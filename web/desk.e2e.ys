@@ -67,7 +67,7 @@ defn main():
     b =: open-browser({'size' [1400 1000]})
     desk: b base
     popups: b base
-    wd-close: b
+    wd/close: b
     finish:
 
 # ---- frames on the page
@@ -75,23 +75,23 @@ defn main():
 defn desk(b base):
   asks:
     open-game: b str(base 'play.html?windows=desk#portholes')
-    wd-js: b WATCH-INPUT
+    wd/js: b WATCH-INPUT
     ids =: until-js(b FRAMES 5)
     check 'desk, two frames': ids ['left' 'right']
     n =: until-lit(b '.gay-window canvas')
     check 'desk, frames show their canvases': n 2
 
-    wd-wait: b LAST
-    last =: wd-js(b LAST)
+    wd/wait: b LAST
+    last =: wd/js(b LAST)
     from =: last.windows.left.xy
-    bar =: wd-js(b BOX ['.gay-window[data-window=left] .gay-window-bar'])
+    bar =: wd/js(b BOX ['.gay-window[data-window=left] .gay-window-bar'])
     x =: int(bar.0 + (bar.2 / 2))
     y =: int(bar.1 + 10)
     drag: b x y (x + 30) (y + 20)
     moved =: page-js(b MOVED from)
     check 'desk, a dragged frame moves in the input': moved [30 20]
 
-    view =: wd-js(b BOX ['.gay-window[data-window=right] canvas'])
+    view =: wd/js(b BOX ['.gay-window[data-window=right] canvas'])
     # The frame shows a canvas of 360 by 260.
     hover: b (view.0 + ((40 * view.2) / 360)) (view.1 + ((30 * view.3) / 260))
     m =: until-js(b OVER-RIGHT 5)
@@ -100,7 +100,7 @@ defn desk(b base):
     click-on: b '.gay-window[data-window=right] button'
     closed =: until-js(b CLOSED 5)
     check 'desk, closing a frame': closed ['right']
-    last =: wd-js(b LAST)
+    last =: wd/js(b LAST)
     check 'desk, the closed frame is gone': set(keys(last.windows)) set(['main' 'left'])
 
 defn until-lit(b selector):
@@ -128,7 +128,7 @@ defn popups(b base):
     check 'popup, popups show their canvases': lit [1 1]
     right =: get(zipmap(titles pops) 'Portholes, right')
     go-to: b right
-    wd-ask: b 'delete' '/window'
+    wd/ask: b 'delete' '/window'
     go-to: b page
     left =: until-js(b "return [...window.game.desk.windows.keys()].join() === 'left' && 'left'" 5)
     check 'popup, a closed popup is gone': left 'left'
@@ -136,7 +136,7 @@ defn popups(b base):
 # The windows beside the page's own, once there are two.
 defn other-windows(b page tries):
   asks:
-    all =: wd-ask(b 'get' '/window/handles')
+    all =: wd/ask(b 'get' '/window/handles')
     pops =: filterv(\(_ != page) all)
     =>: if(((count(pops) >= 2) || (tries < 1)) pops wait-windows(b page tries))
 
@@ -149,7 +149,7 @@ defn wait-windows(b page tries):
 defn title-of(b w):
   asks:
     go-to: b w
-    t =: wd-ask(b 'get' '/title')
+    t =: wd/ask(b 'get' '/title')
     =>: t
 
 defn lit-in(b w):

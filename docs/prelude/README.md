@@ -63,8 +63,8 @@ client.
 | measure and wrap text | `text-width`, `text-wrap` | [text](text.md) |
 | coloured and styled text (`[b]`, `[color]`) | `rich-text`, `rich-layout` | [rich](rich.md) |
 | translate the game | `tr`, string tables in `lang/` | [lang](lang.md) |
-| fill text or HTML from `{{ }}` templates | `template-render` (config `requires: [template]`) | [docs/plugins/template.md](../plugins/template.md) |
-| write HTML as YAML data (Pug-style), escaped | `html-string`, `html-render` (config `requires: [html]`) | [docs/plugins/html.md](../plugins/html.md) |
+| fill text or HTML from `{{ }}` templates | `template/render` (config `requires: [template]`) | [docs/plugins/template.md](../plugins/template.md) |
+| write HTML as YAML data (Pug-style), escaped | `html/string`, `html/render` (config `requires: [html]`) | [docs/plugins/html.md](../plugins/html.md) |
 | mix, lighten or convert colours | `color-mix`, `color-lighten`, `color-darken`, `hsl` | [color](color.md) |
 
 ### Movement, collision and space

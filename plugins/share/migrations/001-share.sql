@@ -15,7 +15,7 @@ CREATE INDEX share_reports_created ON share_reports (created);
 CREATE INDEX share_reports_open ON share_reports (open_key);
 CREATE INDEX share_reports_hidden ON share_reports (hidden_key);
 
--- What a report already sent (share-once), so sending it again after an
+-- What a report already sent (share/once), so sending it again after an
 -- error goes on where it stopped.
 CREATE TABLE share_sent (
   report TEXT NOT NULL,

@@ -39,15 +39,15 @@ defn main():
 
     click-on: b 'canvas'
     for-asks [n range(4)]:
-      wd-press: b 'space' 40
+      wd/press: b 'space' 40
       ask: sleep(60)
     named =: state-when(b 's.mode === "name"' 12)
     check 'time is up': named.mode 'name'
     for-asks [c ['a' 'n' 'n']]:
-      wd-press: b c 40
+      wd/press: b c 40
       ask: sleep(60)
     ask: sleep(200)
-    wd-press: b 'enter' 40
+    wd/press: b 'enter' 40
     placed =: state-when(b 's.rank != null && s.top?.length === 2' 15)
     check 'the rank': placed.rank 1
     check 'the board again': mapv(\(get(_ 'name')) placed.top) ['ann' 'bot']
@@ -78,14 +78,14 @@ defn main():
     logs =: page-logs(b)
     check 'the page logged the refused host': logged?(logs /\[http\] top.*example\.com is not in config\(\) http/) true
     check "not above the page's folder": logged?(logs /\[http\] above.*below the page's folder/) true
-    wd-close: b
+    wd/close: b
     stop: s
     finish:
 
 # The requests since the last look, [{"url" "cookie"} ..], from Chrome's network log.
 defn sent-requests(b):
   asks:
-    log =: wd-ask(b 'post' '/se/log' {'type' 'performance'})
+    log =: wd/ask(b 'post' '/se/log' {'type' 'performance'})
     events =: mapv(\(get(json/load(get(_ 'message')) 'message')) log)
     =>: requests-of(events)
 

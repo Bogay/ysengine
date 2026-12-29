@@ -161,7 +161,7 @@ fn rate_by_ip_keys() {
     let dir = gay_test_tmp::dir().join(format!("gay-rate-key-test-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("app.yaml"), "requires: [rate-limit]\ntrust-proxy: true\n").unwrap();
-    std::fs::write(dir.join("main.ys"), "!ys-0\nroutes =::\n- [GET, /, key]\n\ndefn key(req): text(rate-by-ip(req))\n").unwrap();
+    std::fs::write(dir.join("main.ys"), "!ys-0\nroutes =::\n- [GET, /, key]\n\ndefn key(req): text(rate/by-ip(req))\n").unwrap();
     let s = start(&dir, Options { port: Some(0), isolates: Some(1), quiet: true, ..Options::default() }).unwrap();
     for (ip, key) in [
         ("203.0.113.7", "203.0.113.7"),

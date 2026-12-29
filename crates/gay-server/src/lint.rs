@@ -204,7 +204,7 @@ mod tests {
     #[test]
     fn knows_the_server_prelude_and_required_packages() {
         let main = "!ys-0\n\
-defn home(req): html(html-string([\"p\" \"hi\"]))\n\
+defn home(req): html(html/string([\"p\" \"hi\"]))\n\
 defn go(req): redirect(\"/\")\n\
 defn page(req): text(content-file(\"a.md\") clamp(1 0 2))\n\
 defn bad(req): jsn(1)\n\
@@ -213,7 +213,7 @@ defn not-found(req): text(404 \"none\")\n\
 routes =:: [[GET, /, home]]\n";
         let d = app(&[("main.ys", main), ("app.yaml", "requires: [html]\n")]);
         assert_eq!(found(&d), vec![("main.ys".into(), "unknown-name".into(), 5), ("main.ys".into(), "unknown-name".into(), 6)]);
-        // Without requires, html-string is unknown.
+        // Without requires, html/string is unknown.
         let d = app(&[("main.ys", main)]);
         assert_eq!(found(&d).len(), 3);
     }

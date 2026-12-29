@@ -8,7 +8,7 @@ for server-rendered pages: layouts, partials, escaping, and one block rendered o
 own for a partial update.
 
 ```yaml
-template-render("Hi {{name}}!" {"name" "Ann"})     # "Hi Ann!"
+template/render("Hi {{name}}!" {"name" "Ann"})     # "Hi Ann!"
 ```
 
 ## Using it
@@ -32,12 +32,12 @@ the game's own copy wins. Every name starts with `template-`.
 
 ## Rendering
 
-`template-render(t data)` returns the text `t` makes with `data`, and `template-render-block` only one
+`template/render(t data)` returns the text `t` makes with `data`, and `template/render-block` only one
 block of it. The
 [API reference](https://gay-engine-website.bogay.workers.dev/doc/template/)
 lists every function, from the comments in the plugin's source.
 
-`t` is either text or what `template-parse` returns. Text is parsed on every call, so
+`t` is either text or what `template/parse` returns. Text is parsed on every call, so
 parse templates you use often once, for example in a constant or in `init`. A parsed
 template is a plain map, so it can go in a game's state.
 
@@ -45,7 +45,7 @@ template is a plain map, so it can go in a game's state.
 
 | Key | What it does |
 |---|---|
-| `"escape"` | `fn(text)` that every `{{ value }}` goes through. By default nothing is escaped, since a template can make any kind of text. For HTML, pass an HTML escaper, such as the [html](html.md) plugin's `html-escape` (its `html-render` passes it for you) |
+| `"escape"` | `fn(text)` that every `{{ value }}` goes through. By default nothing is escaped, since a template can make any kind of text. For HTML, pass an HTML escaper, such as the [html](html.md) plugin's `html/escape` (its `html/render` passes it for you) |
 | `"partials"` | `{name template}` for `{{> name}}` and `{{#extends name}}` |
 | `"filters"` | `{name fn(value & args)}`, added to the built-in filters |
 | `"functions"` | `{name fn(args body)}` for [`{{#call name}}`](#calling-a-function) |
@@ -99,7 +99,7 @@ Add your own with `"filters"`:
 
 ```yaml
 opts =: hash-map("filters" hash-map("money" \(str("$" fmt-fixed(_ 2)))))
-template-render("{{price | money}}" {"price" 3.5} opts)      # "$3.50"
+template/render("{{price | money}}" {"price" 3.5} opts)      # "$3.50"
 ```
 
 A filter's result is escaped like any value.
@@ -146,14 +146,14 @@ same block. Blocks are rendered with the page's data.
 
 ### One block alone
 
-`template-render-block(t "content" data opts)` renders only that block. It looks in the
+`template/render-block(t "content" data opts)` renders only that block. It looks in the
 page first, then in its layouts. This is how a server answers a request that wants
 only part of a page, such as an htmx request (see `examples/server/pages`):
 
 ```yaml
 if header(req "hx-request"):
-  html: template-render-block(views.books "list" data opts)
-  html: template-render(views.books data opts)
+  html: template/render-block(views.books "list" data opts)
+  html: template/render(views.books data opts)
 ```
 
 ### Calling a function
@@ -164,7 +164,7 @@ of arguments and the text its body makes:
 ```yaml
 defn shout(args body): str(body clojure::string/join(repeat(args.n "!")))
 opts =: hash-map("functions" hash-map("shout" shout))
-template-render("{{#call shout n=3}}Hi {{name}}{{/call}}" {"name" "Ann"} opts)     # "Hi Ann!!!"
+template/render("{{#call shout n=3}}Hi {{name}}{{/call}}" {"name" "Ann"} opts)     # "Hi Ann!!!"
 ```
 
 Arguments are `k=v` values, as for a partial. `{{#arg k}}Hi {{name}}{{/arg}}` directly inside the call
@@ -194,11 +194,11 @@ It parses its templates once when the app loads:
 
 ```yaml
 views =:
-  template-parse-all::
+  template/parse-all::
     layout: |
       <title>{{#block title}}Library{{/block}}</title>
       ...
-defn view(name data): template-render(get(views name) data {"escape" esc "partials" views})
+defn view(name data): template/render(get(views name) data {"escape" esc "partials" views})
 defn home(req): html(view("home" {"who" get(req.query "who" "reader")}))
 ```
 

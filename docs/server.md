@@ -51,7 +51,7 @@ defn get-user(req):
 ### Routes
 
 `routes` is a list of rows: `[method path handler]`, then optionally `[middleware ..]`,
-then optionally an options map: `[PUT, /files/:name, save, [need-account], {upload: true}]`.
+then optionally an options map: `[PUT, /files/:name, save, [session/need-account], {upload: true}]`.
 
 - **method**: `GET`, `POST`, `PUT`, `PATCH`, `DELETE`, ... or `ANY`. A `GET` route answers `HEAD`.
 - **path**: parts between slashes. `:name` matches one part and puts it in `req.params`;
@@ -62,15 +62,15 @@ then optionally an options map: `[PUT, /files/:name, save, [need-account], {uplo
   JSON or text, up to `limits.upload-mb` (see "Uploads"). `{upload-mb: 1}` sets a smaller limit
   for uploads on this route, where another route needs a large one.
 - **`routes-at(prefix routes)`** puts a plugin's routes in another place:
-  `vec(concat(site-routes routes-at('/games' SHELF-ROUTES)))` has the shelf at `/games/shelf.json`.
+  `vec(concat(site-routes routes-at('/games' shelf/ROUTES)))` has the shelf at `/games/shelf.json`.
   It moves only the rows: a plugin whose answers name its own addresses has to know the prefix too
-  (the shelf's option `'at'`), and `ADMIN-ROUTES` and `CREATION-LINK-ROUTES`, with links to `/admin`
+  (the shelf's option `'at'`), and `admin/ROUTES` and `creation-link/ROUTES`, with links to `/admin`
   and `/c/`, stay where they are. `gay-server routes` lists the outcome, and says which row is never
   reached because an earlier one takes its requests.
 
 The app's `middleware` wraps each route's own: it runs first (outermost first), so a
-route's middleware sees what it added (`session-load`'s `req.account` for
-`need-account`), and its headers (CORS) reach the replies a route's middleware gives.
+route's middleware sees what it added (`session/load`'s `req.account` for
+`session/need-account`), and its headers (CORS) reach the replies a route's middleware gives.
 
 Rows are tried in order and the first match wins, so put `/users/me` before `/users/:id`.
 A path that matches only with other methods gets a 405 with an `Allow` header; no match is
@@ -1000,9 +1000,9 @@ does. gay-server has the ones that need no engine:
 | Plugin | What it does |
 |---|---|
 | [template](plugins/template.md) | text and HTML pages from `{{ }}` templates: layouts, partials with locals, one block alone for htmx-style updates. [`examples/server/pages`](../examples/server/pages/) uses it |
-| [session](plugins/session.md) | sessions on kv with an HttpOnly cookie, `need-account`, sign out everywhere, cookie helpers, CSRF middleware (Sec-Fetch-Site/Origin and a per-session token) |
+| [session](plugins/session.md) | sessions on kv with an HttpOnly cookie, `session/need-account`, sign out everywhere, cookie helpers, CSRF middleware (Sec-Fetch-Site/Origin and a per-session token) |
 | [rate-limit](plugins/rate-limit.md) | fixed-window limits by address or any key, as middleware or a step, one `kv-add` per request |
-| [auth](plugins/auth.md) | accounts: names and passwords, sign in with GitHub or any OpenID Connect provider (state, PKCE, nonce; a fake provider app for tests), linking, API tokens, link codes for games, accounts for players who type nothing (`AUTH-PLAYER-ROUTES`); its own tables |
+| [auth](plugins/auth.md) | accounts: names and passwords, sign in with GitHub or any OpenID Connect provider (state, PKCE, nonce; a fake provider app for tests), linking, API tokens, link codes for games, accounts for players who type nothing (`auth/PLAYER-ROUTES`); its own tables |
 | [admin](plugins/admin.md) | the operator's page at `/admin`, behind one key: tables, rows and buttons that the app and its plugins name, and a log of what was done |
 | [email](plugins/email.md) | sending e-mail through Resend, Postmark or Cloudflare Email Service (providers as data), or to the log |
 | [email-link](plugins/email-link.md) | sign-in links by e-mail, on auth and email: one-use links that make an account, sign in to one or add an address to it |
@@ -1165,7 +1165,7 @@ headers htmx sends and reads:
 
 The `result` helpers wrap any answer, asks included, as `after` does. With the
 [html](plugins/html.md) plugin, a page is a tree with `block`s, and the part is one of
-them: `htmx-view(req \(html-render(page data)) \(html-render-block(page "items" data)))`.
+them: `htmx-view(req \(html/render(page data)) \(html/render-block(page "items" data)))`.
 
 [`examples/server/htmx-todo`](../examples/server/htmx-todo/) is a todo list in about 150 lines: adding,
 checking and deleting answer with one `<li>`, an `HX-Trigger` event makes the counter load

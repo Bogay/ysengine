@@ -192,7 +192,7 @@ mod tests {
         let src = "!ys-0\nrequires =:: [session]\ndefn session-key(x): 'mine'\ndefn main(): session-key(1)\n";
         let Ok((s, _)) = start(src, &[]) else { panic!("no start") };
         let has = |n: &str| s.inst.get(n).is_some();
-        assert!(has("session-key") && has("session-secure?") && !has("session-find"));
+        assert!(has("session-key") && has("session/secure?") && !has("session-find"));
     }
 
     #[test]
@@ -253,7 +253,7 @@ mod tests {
     #[test]
     fn requires_loads_built_in_packages_first() {
         // html requires template: both load, before the script's own code.
-        let src = "!ys-0\nrequires =:: [html]\nTOP =: html-escape('a<b')\ndefn main(): exit(0 str(TOP ' ' html-escape('&')))\n";
+        let src = "!ys-0\nrequires =:: [html]\nTOP =: html/escape('a<b')\ndefn main(): exit(0 str(TOP ' ' html/escape('&')))\n";
         let Step::Exit { message, .. } = start(src, &[]).unwrap().1 else { panic!() };
         assert_eq!(message.as_deref(), Some("a&lt;b &amp;"));
         assert_eq!(requires(src), ["html"]);
@@ -272,7 +272,7 @@ mod tests {
             "more.ys" => Ok("!ys-0\nrequires =:: [tools/lib.ys]\ndefn more(x): x + 1\n".to_string()),
             _ => Err("no such file".to_string()),
         };
-        let src = "!ys-0\nrequires =:: [./lib.ys, 'lib.ys']\ndefn main(): exit(twice(4) html-escape('<'))\n";
+        let src = "!ys-0\nrequires =:: [./lib.ys, 'lib.ys']\ndefn main(): exit(twice(4) html/escape('<'))\n";
         assert!(requires(src).is_empty());
         let files = required_files("tools/t.ys", src, &disk).unwrap();
         assert_eq!(files.iter().map(|f| f.0.as_str()).collect::<Vec<_>>(), ["more.ys", "tools/lib.ys"]);

@@ -1,5 +1,5 @@
 # gay-server test plugins/shelf/test-app --db: what each option refuses. Whole uploads are in
-# tests/server/cart-shelf.e2e.ys and shelf-authors.e2e.ys.
+# tests/server/cart-shelf.e2e.ys and shelf/authors.e2e.ys.
 - name: an upload's address has the prefix
   request:
     method: POST

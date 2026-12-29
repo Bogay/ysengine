@@ -2,7 +2,7 @@
 # The template plugin: values, filters, escaping, blocks, partials, layouts,
 # fragments, standalone lines and errors.
 
-r =: template-render
+r =: template/render
 esc =: \(clojure::string/replace(_ /[<>&"]/ \(get({"<" "&lt;" ">" "&gt;" "&" "&amp;" "\"" "&quot;"} _))))
 defn err(f):
   try: f() catch(Exception e ex-message(e))
@@ -25,7 +25,7 @@ layout =: "<title>{{#block title}}Site{{/block}}</title>\n<main>\n{{#block conte
 page =: "{{#extends layout}}\n{{#block title}}Home{{/block}}\n{{#block content}}\nHi {{name}}\n{{/block}}\n{{/extends}}\n"
 mid =: "{{#extends layout}}{{#block title}}Mid{{/block}}{{/extends}}"
 leaf =: "{{#extends mid}}{{#block content}}Leaf{{/block}}{{/extends}}"
-lay-parts =: template-parse-all({"layout" layout "mid" mid "card" "[{{title}}:{{n}}]"})
+lay-parts =: template/parse-all({"layout" layout "mid" mid "card" "[{{title}}:{{n}}]"})
 list =: "<ul>\n{{#each items as it}}\n  <li>{{it.n}}</li>\n{{/each}}\n</ul>\n{{#block total}}{{items | count}} items{{/block}}"
 
 defn wrap(args body): str("[" body "|" json/dump(args) "]")
@@ -76,29 +76,29 @@ calls =: hash-map("functions" hash-map("wrap" wrap))
   expect("layout" r(page data {"partials" {"layout" layout}}) "<title>Home</title>\n<main>\nHi Ann\n</main>\n")
   expect("layout default block" r("{{#extends layout}}{{/extends}}" data {"partials" {"layout" layout}}) "<title>Site</title>\n<main>\n</main>\n")
   expect("layouts nest" r(leaf data {"partials" lay-parts}) "<title>Mid</title>\n<main>\nLeaf</main>\n")
-  expect("a block alone" template-render-block(list "total" data) "2 items")
-  expect("a page's block alone" template-render-block(page "content" data {"partials" {"layout" layout}}) "Hi Ann\n")
-  expect("a layout's block alone" template-render-block(leaf "title" data {"partials" lay-parts}) "Mid")
-  expect("block names" template-blocks(page) ["content" "title"])
-  expect("parse once" r(template-parse("{{name}}") data) "Ann")
-  truthy("parsed is a template" template? template-parse("x"))
+  expect("a block alone" template/render-block(list "total" data) "2 items")
+  expect("a page's block alone" template/render-block(page "content" data {"partials" {"layout" layout}}) "Hi Ann\n")
+  expect("a layout's block alone" template/render-block(leaf "title" data {"partials" lay-parts}) "Mid")
+  expect("block names" template/blocks(page) ["content" "title"])
+  expect("parse once" r(template/parse("{{name}}") data) "Ann")
+  truthy("parsed is a template" template/is? template/parse("x"))
   fails("strict" \(r("{{nope}}" data {"strict" true})) "template line 1" "no value for nope")
   expect("strict sees falsy values" r("{{zero}}{{empty}}" data {"strict" true}) "0[]")
   fails("unclosed if" \(r("a\n{{#if x}}b" data)) "template line 2" "{{#if}} has no {{/if}}")
-  fails("wrong close" \(template-parse("{{#if x}}{{/each}}" "page")) "page line 1" "{{/each}} closes {{#if}} from line 1")
-  fails("stray close" \(template-parse("{{/if}}")) "template line 1" "{{/if}} closes nothing")
-  fails("unclosed tag" \(template-parse("a {{name")) "template line 1" "{{ has no }}")
-  fails("unknown block" \(template-parse("{{#loop x}}{{/loop}}")) "template line 1" "unknown {{#loop}} (use if, unless, each, with, block, extends or call)")
+  fails("wrong close" \(template/parse("{{#if x}}{{/each}}" "page")) "page line 1" "{{/each}} closes {{#if}} from line 1")
+  fails("stray close" \(template/parse("{{/if}}")) "template line 1" "{{/if}} closes nothing")
+  fails("unclosed tag" \(template/parse("a {{name")) "template line 1" "{{ has no }}")
+  fails("unknown block" \(template/parse("{{#loop x}}{{/loop}}")) "template line 1" "unknown {{#loop}} (use if, unless, each, with, block, extends or call)")
   fails("unknown filter" \(r("{{name | shout}}" data)) "template line 1" "unknown filter shout; filters are count, default, eq, first, get, join, json, last, lower, not, trim, upper")
   fails("unknown partial" \(r("{{> nav}}" data)) "template line 1" "no partial \"nav\"; partials are ")
   fails("self-including partial" \(r("{{> self}}" data {"partials" parts})) "self line 1" "partials or layouts nest more than 64 deep (one includes itself?)")
   expect("a call" r("{{#call wrap by=name n=2}}<{{name}}>{{/call}}" data calls) "[<Ann>|{\"by\":\"Ann\",\"n\":2}]")
   expect("call args as text and as values" r("{{#call wrap}}{{#arg a}}<{{name}}>{{/arg}}{{#arg b user.tags | first}}{{/arg}}x{{/call}}" data assoc(calls "escape" \(str("!" _)))) "[x|{\"a\":\"<Ann>\",\"b\":\"a\"}]")
   expect("a block in a call's body can be filled" r("{{#extends lay}}{{#block b}}page{{/block}}{{/extends}}" data assoc(calls "partials" {"lay" "{{#call wrap}}{{#block b}}lay{{/block}}{{/call}}"})) "[page|{}]")
-  expect("a block in a call's body alone" template-render-block("{{#call wrap}}{{#block b}}{{name}}{{/block}}{{/call}}" "b" data) "Ann")
+  expect("a block in a call's body alone" template/render-block("{{#call wrap}}{{#block b}}{{name}}{{/block}}{{/call}}" "b" data) "Ann")
   fails("unknown function" \(r("{{#call nope}}{{/call}}" data calls)) "template line 1" "no function \"nope\"; functions are wrap")
-  fails("a call takes k=v" \(template-parse("{{#call wrap x}}{{/call}}")) "template line 1" "{{#call wrap}} takes only k=v arguments")
+  fails("a call takes k=v" \(template/parse("{{#call wrap x}}{{/call}}")) "template line 1" "{{#call wrap}} takes only k=v arguments")
   fails("a stray arg" \(r("{{#arg x}}{{/arg}}" data)) "template line 1" "{{#arg x}} only goes directly inside {{#call}}")
-  fails("no such block" \(template-render-block("x" "nav" data)) "template" "no {{#block nav}}")
-  fails("else what" \(template-parse("{{#if a}}{{else unless b}}{{/if}}")) "template line 1" "{{else unless b}} is not {{else}} or {{else if x}}")
-  fails("an error in a page's block names the page" \(r(template-parse("{{#extends layout}}\n{{#block content}}\n{{nope}}{{/block}}{{/extends}}" "pg") data {"strict" true "partials" lay-parts})) "pg line 3" "no value for nope"))
+  fails("no such block" \(template/render-block("x" "nav" data)) "template" "no {{#block nav}}")
+  fails("else what" \(template/parse("{{#if a}}{{else unless b}}{{/if}}")) "template line 1" "{{else unless b}} is not {{else}} or {{else if x}}")
+  fails("an error in a page's block names the page" \(r(template/parse("{{#extends layout}}\n{{#block content}}\n{{nope}}{{/block}}{{/extends}}" "pg") data {"strict" true "partials" lay-parts})) "pg line 3" "no value for nope"))

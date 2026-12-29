@@ -2,10 +2,10 @@
 # General-purpose templates for any text: HTML pages, emails, config files,
 # dialogue, save names. The same code runs in games (requires: [template])
 # and in gay-server apps (app.yaml requires: [template]).
-#   template-render("Hi {{name}}!" {"name" "Ann"})        "Hi Ann!"
-#   t =: template-parse(text "page")                      parse once, render often
-#   template-render(t data {"escape" html-escape "partials" parts})
-#   template-render-block(t "items" data opts)            one {{#block}} alone
+#   template/render("Hi {{name}}!" {"name" "Ann"})        "Hi Ann!"
+#   t =: template/parse(text "page")                      parse once, render often
+#   template/render(t data {"escape" html/escape "partials" parts})
+#   template/render-block(t "items" data opts)            one {{#block}} alone
 # Tags:
 #   {{ path }}  {{ path | filter arg }}   a value, through opts "escape"
 #   {{{ path }}}  {{& path }}             a value, not escaped
@@ -19,92 +19,92 @@
 
 # A template's text, parsed (a map, so it can be kept in state or a
 # constant). name is used in errors ("page line 3: ...").
-defn template-parse:
-  (text): template-parse(text "template")
+defn template/parse:
+  (text): template/parse(text "template")
   (text name):
-    toks =: template-impl-standalone(template-impl-lex(str(text) name))
-    r =: template-impl-nodes(toks 0 nil name)
-    when r.2: template-impl-fail(name get(r.2 "line") str("{{" get(r.2 "s") "}} closes nothing"))
+    toks =: impl-standalone(impl-lex(str(text) name))
+    r =: impl-nodes(toks 0 nil name)
+    when r.2: impl-fail(name get(r.2 "line") str("{{" get(r.2 "s") "}} closes nothing"))
     nodes =: r.0
     ext =: first(filter(\(get(_ "t") == "extends") nodes))
-    =>: hash-map("template" 1 "name" name "nodes" nodes "extends" (ext && get(ext "name")) "blocks" template-impl-blocks(nodes))
+    =>: hash-map("template" 1 "name" name "nodes" nodes "extends" (ext && get(ext "name")) "blocks" impl-blocks(nodes))
 
-# True for what template-parse returns.
-defn template?(t): map?(t) && (get(t "template") == 1)
+# True for what template/parse returns.
+defn template/is?(t): map?(t) && (get(t "template") == 1)
 
 # Parse every value of a map of name -> text (partials, layouts) once.
-defn template-parse-all(m):
-  reduce-kv(fn([acc k v] assoc(acc k if(template?(v) v template-parse(v k)))) hash-map() (m || hash-map()))
+defn template/parse-all(m):
+  reduce-kv(fn([acc k v] assoc(acc k if(template/is?(v) v template/parse(v k)))) hash-map() (m || hash-map()))
 
 # The text a template (parsed or text) makes with data. opts:
 #   "escape"   fn(text) for {{ }} values (default: none; the html plugin
-#              passes html-escape)
+#              passes html/escape)
 #   "partials" {name template}: for {{> name}} and {{#extends name}}
 #   "filters"  {name fn(value & args)}: added to the built-in ones
 #   "functions" {name fn(args body)}: for {{#call name}}; the text it
 #              returns goes in as it is
 #   "strict"   true: a missing value is an error, not ""
-defn template-render:
-  (t data): template-render(t data hash-map())
+defn template/render:
+  (t data): template/render(t data hash-map())
   (t data opts):
-    p =: template-impl-get(t)
-    ctx =: template-impl-ctx(p data opts)
-    =>: template-impl-page(p ctx hash-map() 0)
+    p =: impl-get(t)
+    ctx =: impl-ctx(p data opts)
+    =>: impl-page(p ctx hash-map() 0)
 
 # Only the {{#block name}} of a template (or of the layouts it extends),
 # with data: an htmx-style fragment, without rendering the rest.
-defn template-render-block:
-  (t name data): template-render-block(t name data hash-map())
+defn template/render-block:
+  (t name data): template/render-block(t name data hash-map())
   (t name data opts):
-    p =: template-impl-get(t)
-    ctx =: template-impl-ctx(p data opts)
-    blocks =: template-impl-chain-blocks(p ctx hash-map() 0)
+    p =: impl-get(t)
+    ctx =: impl-ctx(p data opts)
+    blocks =: impl-chain-blocks(p ctx hash-map() 0)
     body =: get(blocks name)
     when nil?(body):
-      template-impl-fail(get(p "name") nil str("no {{#block " name "}}"))
-    template-impl-run: body assoc(ctx "blocks" blocks)
+      impl-fail(get(p "name") nil str("no {{#block " name "}}"))
+    impl-run: body assoc(ctx "blocks" blocks)
 
 # The names of a template's own blocks.
-defn template-blocks(t):
-  p =: template-impl-get(t)
+defn template/blocks(t):
+  p =: impl-get(t)
   vec: sort(keys(get(p "blocks")))
 
 # The built-in filters: {{ x | upper }}.
-template-filters =::
-  upper:: \(clojure::string/upper-case(template-impl-text(_)))
-  lower:: \(clojure::string/lower-case(template-impl-text(_)))
-  trim:: \(clojure::string/trim(template-impl-text(_)))
+template/filters =::
+  upper:: \(clojure::string/upper-case(impl-text(_)))
+  lower:: \(clojure::string/lower-case(impl-text(_)))
+  trim:: \(clojure::string/trim(impl-text(_)))
   count:: \(if(coll?(_) count(_) if(string?(_) count(_) 0)))
   json:: \(json/dump(_))
-  default:: fn([v d] if(template-impl-truthy?(v) v d))
+  default:: fn([v d] if(impl-truthy?(v) v d))
   eq:: fn([v x] (v == x))
-  not:: \(not(template-impl-truthy?(_)))
-  join:: fn([v & sep] if(sequential?(v) clojure::string/join((first(sep) || ", ") map(template-impl-text v)) v))
+  not:: \(not(impl-truthy?(_)))
+  join:: fn([v & sep] if(sequential?(v) clojure::string/join((first(sep) || ", ") map(impl-text v)) v))
   first:: \(if(coll?(_) first(_) _))
   last:: \(if(coll?(_) last(_) _))
-  get:: fn([v k] template-impl-at(v str(k)))
+  get:: fn([v k] impl-at(v str(k)))
 
 # ---- inside ----
 
-defn template-impl-fail(name line msg):
+defn- impl-fail(name line msg):
   throw: ex-info(str(name if(line str(" line " line) "") ":" " " msg) hash-map())
 
-defn template-impl-get(t):
+defn- impl-get(t):
   cond:
-    template?(t): t
-    string?(t): template-parse(t)
-    else: throw(ex-info(str("template wants text or template-parse's map, not " pr-str(t)) hash-map()))
+    template/is?(t): t
+    string?(t): template/parse(t)
+    else: throw(ex-info(str("template wants text or template/parse's map, not " pr-str(t)) hash-map()))
 
-defn template-impl-ctx(p data opts):
+defn- impl-ctx(p data opts):
   o =: opts || hash-map()
   scopes =: vector(hash-map("v" data "vars" hash-map()))
-  filters =: merge(template-filters get(o "filters" hash-map()))
+  filters =: merge(template/filters get(o "filters" hash-map()))
   =>: hash-map("scopes" scopes "escape" get(o "escape") "parts" get(o "partials" hash-map()) "functions" get(o "functions" hash-map()) "filters" filters "strict" get(o "strict") "name" get(p "name") "blocks" hash-map() "depth" 0)
 
-defn template-impl-newlines(s): count(re-seq(/\n/ s))
+defn- impl-newlines(s): count(re-seq(/\n/ s))
 
 # Text and tags, alternating: [text tag text tag ... text].
-defn template-impl-lex(text name):
+defn- impl-lex(text name):
   n =: count(text)
   loop [pos 0 line 1 out []]:
     i =: clojure::string/index-of(text "{{" pos)
@@ -112,19 +112,19 @@ defn template-impl-lex(text name):
       then: conj(out hash-map("k" "text" "s" subs(text pos) "line" line))
       else:
         pre =: subs(text pos i)
-        tline =: line + template-impl-newlines(pre)
+        tline =: line + impl-newlines(pre)
         triple =: ((i + 2) < n) && (subs(text (i + 2) (i + 3)) == "{")
         open =: if(triple 3 2)
         j =: clojure::string/index-of(text if(triple "}}}" "}}") (i + open))
         when nil?(j):
-          template-impl-fail(name tline str("{{" if(triple "{" "") " has no " if(triple "}}}" "}}")))
+          impl-fail(name tline str("{{" if(triple "{" "") " has no " if(triple "}}}" "}}")))
         inner =: subs(text (i + open) j)
         tag =: hash-map("k" "tag" "s" clojure::string/trim(inner) "raw" triple "line" tline)
-        recur: (j + if(triple 3 2)) (tline + template-impl-newlines(inner)) conj(out hash-map("k" "text" "s" pre "line" line) tag)
+        recur: (j + if(triple 3 2)) (tline + impl-newlines(inner)) conj(out hash-map("k" "text" "s" pre "line" line) tag)
 
 # Tags that print nothing: a line holding only one of them goes away
 # with its line break, so block tags can sit on their own lines.
-defn template-impl-quiet?(s):
+defn- impl-quiet?(s):
   c =: subs(str(s " ") 0 1)
   or:
     contains?(hash-set("#" "/" "!" ">") c)
@@ -133,14 +133,14 @@ defn template-impl-quiet?(s):
 
 # A tag alone on its line: before it, a line break (or the start, or a
 # line a quiet tag already took) and blanks; after it, blanks and a break.
-defn template-impl-alone?(tag before after fresh last?):
+defn- impl-alone?(tag before after fresh last?):
   and:
     not(get(tag "raw"))
-    template-impl-quiet?(get(tag "s"))
+    impl-quiet?(get(tag "s"))
     (re-find(/\n[ \t]*$/ before) || (fresh && re-matches(/[ \t]*/ before)))
     re-find(if(last? /^[ \t]*(\r?\n|$)/ /^[ \t]*\r?\n/) after)
 
-defn template-impl-standalone(toks):
+defn- impl-standalone(toks):
   n =: count(toks)
   loop [ts toks k 1 fresh true]:
     if (k >= n):
@@ -149,7 +149,7 @@ defn template-impl-standalone(toks):
         tag =: get(ts k)
         before =: get-in(ts [(k - 1) "s"])
         after =: get-in(ts [(k + 1) "s"])
-        if template-impl-alone?(tag before after fresh ((k + 1) == (n - 1))):
+        if impl-alone?(tag before after fresh ((k + 1) == (n - 1))):
           then:
             b2 =: clojure::string/replace(before /[ \t]*$/ "")
             a2 =: clojure::string/replace-first(after /^[ \t]*\r?\n?/ "")
@@ -157,10 +157,10 @@ defn template-impl-standalone(toks):
           else: recur(ts (k + 2) false)
 
 # Words of a tag: quoted strings stay whole, k=v pairs stay together.
-defn template-impl-words(s):
+defn- impl-words(s):
   re-seq: /[A-Za-z_][\w-]*=(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^\s"']+)|"(?:[^"\\]|\\.)*"|'[^']*'|[^\s"']+/ s
 
-defn template-impl-unquote(w):
+defn- impl-unquote(w):
   cond:
     (count(w) >= 2) && clojure::string/starts-with?(w "\"") && clojure::string/ends-with?(w "\""):
       clojure::string/replace(subs(w 1 (count(w) - 1)) /\\(.)/ \(get(_ 1)))
@@ -169,8 +169,8 @@ defn template-impl-unquote(w):
     else: nil
 
 # A value: {"lit" v} or {"path" [names]}.
-defn template-impl-value(w):
-  q =: template-impl-unquote(w)
+defn- impl-value(w):
+  q =: impl-unquote(w)
   cond:
     some?(q): hash-map("lit" q)
     re-matches(/-?\d+/ w): hash-map("lit" parse-long(w))
@@ -182,22 +182,22 @@ defn template-impl-value(w):
     else: hash-map("path" vec(clojure::string/split(w /\./)))
 
 # An expression: a value, then filters: `a.b | default "-" | upper`.
-defn template-impl-expr(s name line):
+defn- impl-expr(s name line):
   parts =: re-seq(/(?:"(?:[^"\\]|\\.)*"|'[^']*'|[^|"'])+/ s)
-  head =: template-impl-words(first(parts) || "")
+  head =: impl-words(first(parts) || "")
   when-not (count(head) == 1):
-    template-impl-fail(name line str("{{" s "}} wants one value before any |"))
-  filters =: mapv(\(template-impl-filter(_ s name line)) rest(parts))
-  =>: hash-map("v" template-impl-value(first(head)) "f" filters)
+    impl-fail(name line str("{{" s "}} wants one value before any |"))
+  filters =: mapv(\(impl-filter(_ s name line)) rest(parts))
+  =>: hash-map("v" impl-value(first(head)) "f" filters)
 
-defn template-impl-filter(p s name line):
-  ws =: template-impl-words(p)
-  when empty?(ws): template-impl-fail(name line str("{{" s "}} has an empty filter"))
-  vector: first(ws) mapv(template-impl-value rest(ws))
+defn- impl-filter(p s name line):
+  ws =: impl-words(p)
+  when empty?(ws): impl-fail(name line str("{{" s "}} has an empty filter"))
+  vector: first(ws) mapv(impl-value rest(ws))
 
 # Nodes until a closing tag. Returns [nodes next-index close-tag]; close-tag
 # is the {{/x}} or {{else}} tag that stopped it, or nil at the end.
-defn template-impl-nodes(toks i stop name):
+defn- impl-nodes(toks i stop name):
   n =: count(toks)
   loop [i i out []]:
     if (i >= n):
@@ -210,147 +210,147 @@ defn template-impl-nodes(toks i stop name):
           get(tok "k") == "text":
             recur: (i + 1) if(empty?(s) out conj(out hash-map("t" "text" "s" s)))
           get(tok "raw"):
-            recur: (i + 1) conj(out hash-map("t" "var" "e" template-impl-expr(s name line) "raw" true "line" line))
+            recur: (i + 1) conj(out hash-map("t" "var" "e" impl-expr(s name line) "raw" true "line" line))
           clojure::string/starts-with?(s "/") || (s == "else") || clojure::string/starts-with?(s "else "):
             vector: out (i + 1) tok
           clojure::string/starts-with?(s "!"):
             recur: (i + 1) out
           clojure::string/starts-with?(s "#"):
-            r =: template-impl-block-tag(toks i name)
+            r =: impl-block-tag(toks i name)
             recur: r.1 conj(out r.0)
           clojure::string/starts-with?(s ">"):
-            recur: (i + 1) conj(out template-impl-partial-tag(subs(s 1) name line))
+            recur: (i + 1) conj(out impl-partial-tag(subs(s 1) name line))
           clojure::string/starts-with?(s "&"):
-            recur: (i + 1) conj(out hash-map("t" "var" "e" template-impl-expr(clojure::string/trim(subs(s 1)) name line) "raw" true "line" line))
+            recur: (i + 1) conj(out hash-map("t" "var" "e" impl-expr(clojure::string/trim(subs(s 1)) name line) "raw" true "line" line))
           empty?(s):
-            template-impl-fail(name line "{{}} is empty")
+            impl-fail(name line "{{}} is empty")
           else:
-            recur: (i + 1) conj(out hash-map("t" "var" "e" template-impl-expr(s name line) "raw" false "line" line))
+            recur: (i + 1) conj(out hash-map("t" "var" "e" impl-expr(s name line) "raw" false "line" line))
 
-defn template-impl-close-name(tok): clojure::string/trim(subs(get(tok "s") 1))
+defn- impl-close-name(tok): clojure::string/trim(subs(get(tok "s") 1))
 
 # The body of a {{#kind}} up to {{/kind}}, with an {{else}} part if allowed.
 # Returns [then else next-index]; else is a list of nodes, or for `else if`
 # one if node.
-defn template-impl-body(toks i kind line name elses?):
-  r =: template-impl-nodes(toks i kind name)
+defn- impl-body(toks i kind line name elses?):
+  r =: impl-nodes(toks i kind name)
   close =: r.2
   cs =: close && get(close "s")
   cond:
     nil?(close):
-      template-impl-fail(name line str("{{#" kind "}} has no {{/" kind "}}"))
+      impl-fail(name line str("{{#" kind "}} has no {{/" kind "}}"))
     clojure::string/starts-with?(cs "/"):
-      when-not (template-impl-close-name(close) == kind):
-        template-impl-fail(name get(close "line") str("{{" cs "}} closes {{#" kind "}} from line " line))
+      when-not (impl-close-name(close) == kind):
+        impl-fail(name get(close "line") str("{{" cs "}} closes {{#" kind "}} from line " line))
       vector: r.0 vector() r.1
     not(elses?):
-      template-impl-fail(name get(close "line") str("{{" cs "}} can't be inside {{#" kind "}}"))
+      impl-fail(name get(close "line") str("{{" cs "}} can't be inside {{#" kind "}}"))
     cs == "else":
-      r2 =: template-impl-nodes(toks r.1 kind name)
+      r2 =: impl-nodes(toks r.1 kind name)
       c2 =: r2.2
-      when-not (c2 && clojure::string/starts-with?(get(c2 "s") "/") && (template-impl-close-name(c2) == kind)):
-        template-impl-fail(name line str("{{#" kind "}} wants {{/" kind "}} after {{else}}"))
+      when-not (c2 && clojure::string/starts-with?(get(c2 "s") "/") && (impl-close-name(c2) == kind)):
+        impl-fail(name line str("{{#" kind "}} wants {{/" kind "}} after {{else}}"))
       vector: r.0 r2.0 r2.1
     not(re-find(/^else\s+if\s/ cs)):
-      template-impl-fail(name get(close "line") str("{{" cs "}} is not {{else}} or {{else if x}}"))
+      impl-fail(name get(close "line") str("{{" cs "}} is not {{else}} or {{else if x}}"))
     (kind == "if") || (kind == "unless"):
       # else if x: an if inside the else part, sharing the {{/if}}
-      e =: template-impl-expr(clojure::string/replace-first(cs /^else\s+if\s+/ "") name get(close "line"))
-      r2 =: template-impl-body(toks r.1 kind get(close "line") name true)
+      e =: impl-expr(clojure::string/replace-first(cs /^else\s+if\s+/ "") name get(close "line"))
+      r2 =: impl-body(toks r.1 kind get(close "line") name true)
       vector: r.0 vector(hash-map("t" "if" "e" e "neg" false "then" r2.0 "else" r2.1)) r2.2
     else:
-      template-impl-fail(name get(close "line") str("{{" cs "}} only goes in {{#if}}, {{#unless}}, {{#each}} and {{#with}}"))
+      impl-fail(name get(close "line") str("{{" cs "}} only goes in {{#if}}, {{#unless}}, {{#each}} and {{#with}}"))
 
-defn template-impl-block-tag(toks i name):
+defn- impl-block-tag(toks i name):
   tok =: get(toks i)
   line =: get(tok "line")
   s =: clojure::string/trim(subs(get(tok "s") 1))
-  ws =: template-impl-words(s)
+  ws =: impl-words(s)
   kind =: first(ws)
   args =: clojure::string/trim(subs(s count(kind || "")))
   cond:
     (kind == "if") || (kind == "unless"):
-      r =: template-impl-body(toks (i + 1) kind line name true)
-      vector: hash-map("t" "if" "e" template-impl-expr(args name line) "neg" (kind == "unless") "then" r.0 "else" r.1) r.2
+      r =: impl-body(toks (i + 1) kind line name true)
+      vector: hash-map("t" "if" "e" impl-expr(args name line) "neg" (kind == "unless") "then" r.0 "else" r.1) r.2
     (kind == "each") || (kind == "with"):
       m =: re-matches(/(.+?)\s+as\s+([A-Za-z_][\w-]*)(?:\s*,\s*([A-Za-z_][\w-]*))?/ args)
-      e =: template-impl-expr(if(m m.1 args) name line)
-      r =: template-impl-body(toks (i + 1) kind line name true)
+      e =: impl-expr(if(m m.1 args) name line)
+      r =: impl-body(toks (i + 1) kind line name true)
       vector: hash-map("t" kind "e" e "as" (m && m.2) "idx" (m && get(m 3)) "body" r.0 "else" r.1) r.2
     kind == "block":
-      bn =: template-impl-name(second(ws) name line "block")
-      r =: template-impl-body(toks (i + 1) "block" line name false)
+      bn =: impl-name(second(ws) name line "block")
+      r =: impl-body(toks (i + 1) "block" line name false)
       vector: hash-map("t" "block" "name" bn "body" r.0 "src" name) r.2
     kind == "extends":
-      ln =: template-impl-name(second(ws) name line "extends")
-      r =: template-impl-body(toks (i + 1) "extends" line name false)
-      vector: hash-map("t" "extends" "name" ln "blocks" template-impl-blocks(r.0)) r.2
-    kind == "call": template-impl-call-tag(toks i name line ws)
+      ln =: impl-name(second(ws) name line "extends")
+      r =: impl-body(toks (i + 1) "extends" line name false)
+      vector: hash-map("t" "extends" "name" ln "blocks" impl-blocks(r.0)) r.2
+    kind == "call": impl-call-tag(toks i name line ws)
     kind == "arg":
-      an =: template-impl-name(second(ws) name line "arg")
+      an =: impl-name(second(ws) name line "arg")
       value =: clojure::string/trim(subs(args count(second(ws))))
-      r =: template-impl-body(toks (i + 1) "arg" line name false)
-      vector: hash-map("t" "arg" "name" an "line" line "e" if(empty?(value) nil template-impl-expr(value name line)) "body" r.0) r.2
+      r =: impl-body(toks (i + 1) "arg" line name false)
+      vector: hash-map("t" "arg" "name" an "line" line "e" if(empty?(value) nil impl-expr(value name line)) "body" r.0) r.2
     else:
-      template-impl-fail(name line str("unknown {{#" kind "}} (use if, unless, each, with, block, extends or call)"))
+      impl-fail(name line str("unknown {{#" kind "}} (use if, unless, each, with, block, extends or call)"))
 
 # {{#call name k=v}}: the k=v pairs and the {{#arg}}s directly inside are
 # its arguments, the rest of the inside its body.
-defn template-impl-call-tag(toks i name line ws):
-  fname =: template-impl-name(second(ws) name line "call")
+defn- impl-call-tag(toks i name line ws):
+  fname =: impl-name(second(ws) name line "call")
   pairs =: drop(2 ws)
   when-not every?(\(re-matches(/[A-Za-z_][\w-]*=.*/ _)) pairs):
-    template-impl-fail(name line str("{{#call " fname "}} takes only k=v arguments"))
-  r =: template-impl-body(toks (i + 1) "call" line name false)
+    impl-fail(name line str("{{#call " fname "}} takes only k=v arguments"))
+  r =: impl-body(toks (i + 1) "call" line name false)
   arg? =: \(get(_ "t") == "arg")
-  vector: hash-map("t" "call" "name" fname "line" line "locals" reduce(template-impl-local hash-map() pairs) "args" filterv(arg? r.0) "body" vec(remove(arg? r.0))) r.2
+  vector: hash-map("t" "call" "name" fname "line" line "locals" reduce(impl-local hash-map() pairs) "args" filterv(arg? r.0) "body" vec(remove(arg? r.0))) r.2
 
-defn template-impl-name(w name line what):
-  when nil?(w): template-impl-fail(name line str("{{#" what "}} wants a name"))
-  or: template-impl-unquote(w) w
+defn- impl-name(w name line what):
+  when nil?(w): impl-fail(name line str("{{#" what "}} wants a name"))
+  or: impl-unquote(w) w
 
 # {{> name}}, {{> name ctx}}, {{> name k=v k2="x"}}
-defn template-impl-partial-tag(s name line):
-  ws =: template-impl-words(clojure::string/trim(s))
-  when empty?(ws): template-impl-fail(name line "{{>}} wants a partial's name")
+defn- impl-partial-tag(s name line):
+  ws =: impl-words(clojure::string/trim(s))
+  when empty?(ws): impl-fail(name line "{{>}} wants a partial's name")
   pairs =: filter(\(re-matches(/[A-Za-z_][\w-]*=.*/ _)) rest(ws))
   plain =: remove(\(re-matches(/[A-Za-z_][\w-]*=.*/ _)) rest(ws))
   when (count(plain) > 1):
-    template-impl-fail(name line str("{{>" s "}} takes one context and k=v locals"))
-  locals =: reduce(template-impl-local hash-map() pairs)
-  ctx =: first(plain) && template-impl-value(first(plain))
-  =>: hash-map("t" "partial" "name" template-impl-name(first(ws) name line ">") "ctx" ctx "line" line "locals" locals)
+    impl-fail(name line str("{{>" s "}} takes one context and k=v locals"))
+  locals =: reduce(impl-local hash-map() pairs)
+  ctx =: first(plain) && impl-value(first(plain))
+  =>: hash-map("t" "partial" "name" impl-name(first(ws) name line ">") "ctx" ctx "line" line "locals" locals)
 
-defn template-impl-local(m w):
+defn- impl-local(m w):
   k =: subs(w 0 clojure::string/index-of(w "="))
-  assoc: m k template-impl-value(subs(w (count(k) + 1)))
+  assoc: m k impl-value(subs(w (count(k) + 1)))
 
 # Every {{#block}} in nodes, nested ones too (not inside {{#extends}}).
 # Each body is kept in an "in" node naming its template, so errors in a
 # page's block name the page, not the layout it's shown in.
-defn template-impl-blocks(nodes):
+defn- impl-blocks(nodes):
   reduce _ hash-map() nodes:
     fn(m nd):
       t =: get(nd "t")
       cond:
         t == "block":
           body =: vector(hash-map("t" "in" "name" get(nd "src") "body" get(nd "body")))
-          merge: assoc(m get(nd "name") body) template-impl-blocks(get(nd "body"))
-        t == "if": merge(m template-impl-blocks(get(nd "then")) template-impl-blocks(get(nd "else")))
-        (t == "each") || (t == "with"): merge(m template-impl-blocks(get(nd "body")) template-impl-blocks(get(nd "else")))
+          merge: assoc(m get(nd "name") body) impl-blocks(get(nd "body"))
+        t == "if": merge(m impl-blocks(get(nd "then")) impl-blocks(get(nd "else")))
+        (t == "each") || (t == "with"): merge(m impl-blocks(get(nd "body")) impl-blocks(get(nd "else")))
         t == "extends": merge(m get(nd "blocks"))
-        t == "call": merge(m template-impl-blocks(get(nd "body")))
+        t == "call": merge(m impl-blocks(get(nd "body")))
         else: m
 
 # ---- rendering ----
 
-defn template-impl-truthy?(v):
+defn- impl-truthy?(v):
   cond:
     nil?(v) || false?(v): false
     string?(v) || coll?(v): boolean(seq(v))
     else: true
 
-defn template-impl-text(v):
+defn- impl-text(v):
   cond:
     nil?(v): ""
     string?(v): v
@@ -358,14 +358,14 @@ defn template-impl-text(v):
     coll?(v): json/dump(v)
     else: str(v)
 
-defn template-impl-at(v k):
+defn- impl-at(v k):
   cond:
     map?(v): get(v k)
     sequential?(v) && re-matches(/\d+/ k): get(vec(v) parse-long(k))
     else: nil
 
 # A path's value, looking from the innermost scope out.
-defn template-impl-lookup(ctx path):
+defn- impl-lookup(ctx path):
   scopes =: get(ctx "scopes")
   if empty?(path):
     then: get(last(scopes) "v")
@@ -373,78 +373,78 @@ defn template-impl-lookup(ctx path):
       k =: first(path)
       sc =: first(filter(\(contains?(get(_ "vars") k) || (map?(get(_ "v")) && contains?(get(_ "v") k))) reverse(scopes)))
       v0 =: sc && if(contains?(get(sc "vars") k) get-in(sc ["vars" k]) get-in(sc ["v" k]))
-      reduce: template-impl-at v0 rest(path)
+      reduce: impl-at v0 rest(path)
 
-defn template-impl-found?(ctx path):
+defn- impl-found?(ctx path):
   scopes =: get(ctx "scopes")
   =>: empty?(path) || some(\(contains?(get(_ "vars") first(path)) || (map?(get(_ "v")) && contains?(get(_ "v") first(path)))) scopes)
 
-defn template-impl-val(ctx v line):
+defn- impl-val(ctx v line):
   if contains?(v "lit"):
     then: get(v "lit")
     else:
       p =: get(v "path")
-      when (get(ctx "strict") && not(template-impl-found?(ctx p))):
-        template-impl-fail(get(ctx "name") line str("no value for " clojure::string/join("." p)))
-      =>: template-impl-lookup(ctx p)
+      when (get(ctx "strict") && not(impl-found?(ctx p))):
+        impl-fail(get(ctx "name") line str("no value for " clojure::string/join("." p)))
+      =>: impl-lookup(ctx p)
 
-defn template-impl-eval(ctx e line):
-  reduce _ template-impl-val(ctx get(e "v") line) get(e "f"):
+defn- impl-eval(ctx e line):
+  reduce _ impl-val(ctx get(e "v") line) get(e "f"):
     fn(acc f):
       fun =: get-in(ctx ["filters" first(f)])
       when nil?(fun):
-        template-impl-fail(get(ctx "name") line str("unknown filter " first(f) "; filters are " clojure::string/join(", " sort(keys(get(ctx "filters"))))))
-      apply: fun acc mapv(\(template-impl-val(ctx _ line)) second(f))
+        impl-fail(get(ctx "name") line str("unknown filter " first(f) "; filters are " clojure::string/join(", " sort(keys(get(ctx "filters"))))))
+      apply: fun acc mapv(\(impl-val(ctx _ line)) second(f))
 
-defn template-impl-push(ctx v vars):
+defn- impl-push(ctx v vars):
   update-in ctx ["scopes"]: \(conj(_ hash-map("v" v "vars" vars)))
 
-defn template-impl-run(nodes ctx):
-  clojure::string/join: map(\(template-impl-node(_ ctx)) nodes)
+defn- impl-run(nodes ctx):
+  clojure::string/join: map(\(impl-node(_ ctx)) nodes)
 
-defn template-impl-node(nd ctx):
+defn- impl-node(nd ctx):
   t =: get(nd "t")
   line =: get(nd "line")
   cond:
     t == "text": get(nd "s")
     t == "var":
-      s =: template-impl-text(template-impl-eval(ctx get(nd "e") line))
+      s =: impl-text(impl-eval(ctx get(nd "e") line))
       esc =: get(ctx "escape")
       =>: if((get(nd "raw") || nil?(esc)) s esc(s))
     t == "if":
-      yes =: template-impl-truthy?(template-impl-eval(ctx get(nd "e") line))
-      template-impl-run: if((yes != get(nd "neg")) get(nd "then") get(nd "else")) ctx
-    t == "each": template-impl-each(nd ctx)
+      yes =: impl-truthy?(impl-eval(ctx get(nd "e") line))
+      impl-run: if((yes != get(nd "neg")) get(nd "then") get(nd "else")) ctx
+    t == "each": impl-each(nd ctx)
     t == "with":
-      v =: template-impl-eval(ctx get(nd "e") line)
+      v =: impl-eval(ctx get(nd "e") line)
       as =: get(nd "as")
       here =: get(last(get(ctx "scopes")) "v")
-      inner =: if(as template-impl-push(ctx here hash-map(as v)) template-impl-push(ctx v hash-map()))
-      =>: if(template-impl-truthy?(v) template-impl-run(get(nd "body") inner) template-impl-run(get(nd "else") ctx))
+      inner =: if(as impl-push(ctx here hash-map(as v)) impl-push(ctx v hash-map()))
+      =>: if(impl-truthy?(v) impl-run(get(nd "body") inner) impl-run(get(nd "else") ctx))
     t == "block":
-      template-impl-run: get(get(ctx "blocks") get(nd "name") get(nd "body")) ctx
-    t == "partial": template-impl-partial(nd ctx)
-    t == "call": template-impl-call(nd ctx)
-    t == "arg": template-impl-fail(get(ctx "name") line str("{{#arg " get(nd "name") "}} only goes directly inside {{#call}}"))
-    t == "in": template-impl-run(get(nd "body") assoc(ctx "name" get(nd "name")))
+      impl-run: get(get(ctx "blocks") get(nd "name") get(nd "body")) ctx
+    t == "partial": impl-partial(nd ctx)
+    t == "call": impl-call(nd ctx)
+    t == "arg": impl-fail(get(ctx "name") line str("{{#arg " get(nd "name") "}} only goes directly inside {{#call}}"))
+    t == "in": impl-run(get(nd "body") assoc(ctx "name" get(nd "name")))
     t == "extends": ""
     else: ""
 
-defn template-impl-items(v):
+defn- impl-items(v):
   cond:
     map?(v): mapv(\(vector(key(_) val(_))) v)
     coll?(v): mapv(\(vector(nil _)) v)
     else: vector()
 
-defn template-impl-each(nd ctx):
-  v =: template-impl-eval(ctx get(nd "e") get(nd "line"))
-  items =: template-impl-items(v)
+defn- impl-each(nd ctx):
+  v =: impl-eval(ctx get(nd "e") get(nd "line"))
+  items =: impl-items(v)
   n =: count(items)
   as =: get(nd "as")
   idx =: get(nd "idx")
   here =: get(last(get(ctx "scopes")) "v")
   if (n == 0):
-    then: template-impl-run(get(nd "else") ctx)
+    then: impl-run(get(nd "else") ctx)
     else:
       clojure::string/join:
         map-indexed _ items:
@@ -454,62 +454,62 @@ defn template-impl-each(nd ctx):
             vars =: hash-map("@index" i "@first" (i == 0) "@last" (i == (n - 1)) "@key" if(nil?(k) i k))
             vars2 =: if(as assoc(vars as x) vars)
             vars3 =: if(idx assoc(vars2 idx if(nil?(k) i k)) vars2)
-            template-impl-run: get(nd "body") template-impl-push(ctx if(as here x) vars3)
+            impl-run: get(nd "body") impl-push(ctx if(as here x) vars3)
 
-defn template-impl-part(ctx name line):
+defn- impl-part(ctx name line):
   t =: get-in(ctx ["parts" name])
   when nil?(t):
-    template-impl-fail(get(ctx "name") line str("no partial " pr-str(name) "; partials are " clojure::string/join(", " sort(keys(get(ctx "parts"))))))
-  template-impl-get: if(string?(t) template-parse(t name) t)
+    impl-fail(get(ctx "name") line str("no partial " pr-str(name) "; partials are " clojure::string/join(", " sort(keys(get(ctx "parts"))))))
+  impl-get: if(string?(t) template/parse(t name) t)
 
-defn template-impl-deeper(ctx line):
+defn- impl-deeper(ctx line):
   d =: get(ctx "depth") + 1
   when (d > 64):
-    template-impl-fail(get(ctx "name") line "partials or layouts nest more than 64 deep (one includes itself?)")
+    impl-fail(get(ctx "name") line "partials or layouts nest more than 64 deep (one includes itself?)")
   assoc ctx "depth": d
 
-defn template-impl-partial(nd ctx):
+defn- impl-partial(nd ctx):
   line =: get(nd "line")
-  p =: template-impl-part(ctx get(nd "name") line)
-  c1 =: template-impl-deeper(ctx line)
-  c2 =: if(get(nd "ctx") template-impl-push(c1 template-impl-eval(c1 hash-map("v" get(nd "ctx") "f" vector()) line) hash-map()) c1)
+  p =: impl-part(ctx get(nd "name") line)
+  c1 =: impl-deeper(ctx line)
+  c2 =: if(get(nd "ctx") impl-push(c1 impl-eval(c1 hash-map("v" get(nd "ctx") "f" vector()) line) hash-map()) c1)
   locals =: get(nd "locals")
-  c3 =: if(empty?(locals) c2 template-impl-push(c2 reduce-kv(fn([m k v] assoc(m k template-impl-val(c1 v line))) hash-map() locals) hash-map()))
+  c3 =: if(empty?(locals) c2 impl-push(c2 reduce-kv(fn([m k v] assoc(m k impl-val(c1 v line))) hash-map() locals) hash-map()))
   c4 =: assoc(c3 "name" get(p "name") "blocks" hash-map())
-  template-impl-page: p c4 hash-map() get(c4 "depth")
+  impl-page: p c4 hash-map() get(c4 "depth")
 
 # {{#call name}}: the function gets its arguments as values (text ones not
 # escaped, since that is up to what it makes) and its body as text.
-defn template-impl-call(nd ctx):
+defn- impl-call(nd ctx):
   line =: get(nd "line")
   f =: get-in(ctx ["functions" get(nd "name")])
   when nil?(f):
-    template-impl-fail(get(ctx "name") line str("no function " pr-str(get(nd "name")) "; functions are " clojure::string/join(", " sort(keys(get(ctx "functions"))))))
-  locals =: reduce-kv(fn([m k v] assoc(m k template-impl-val(ctx v line))) hash-map() get(nd "locals"))
+    impl-fail(get(ctx "name") line str("no function " pr-str(get(nd "name")) "; functions are " clojure::string/join(", " sort(keys(get(ctx "functions"))))))
+  locals =: reduce-kv(fn([m k v] assoc(m k impl-val(ctx v line))) hash-map() get(nd "locals"))
   plain =: assoc(ctx "escape" nil)
   args =:
     reduce _ locals get(nd "args"):
       fn(m a):
-        assoc m get(a "name"): if(get(a "e") template-impl-eval(ctx get(a "e") get(a "line")) template-impl-run(get(a "body") plain))
-  str: f(args template-impl-run(get(nd "body") ctx))
+        assoc m get(a "name"): if(get(a "e") impl-eval(ctx get(a "e") get(a "line")) impl-run(get(a "body") plain))
+  str: f(args impl-run(get(nd "body") ctx))
 
 # A template, through the layouts it extends: the page's blocks override
 # the layout's (the innermost page wins).
-defn template-impl-page(p ctx over depth):
+defn- impl-page(p ctx over depth):
   ln =: get(p "extends")
   if ln:
     then:
-      c1 =: template-impl-deeper(assoc(ctx "depth" depth) nil)
-      layout =: template-impl-part(c1 ln nil)
-      template-impl-page: layout assoc(c1 "name" get(layout "name")) merge(get(p "blocks") over) get(c1 "depth")
+      c1 =: impl-deeper(assoc(ctx "depth" depth) nil)
+      layout =: impl-part(c1 ln nil)
+      impl-page: layout assoc(c1 "name" get(layout "name")) merge(get(p "blocks") over) get(c1 "depth")
     else:
-      template-impl-run: get(p "nodes") assoc(ctx "blocks" merge(get(p "blocks") over))
+      impl-run: get(p "nodes") assoc(ctx "blocks" merge(get(p "blocks") over))
 
 # Every block a template's layouts have, the page's own winning.
-defn template-impl-chain-blocks(p ctx over depth):
+defn- impl-chain-blocks(p ctx over depth):
   all =: merge(get(p "blocks") over)
   if get(p "extends"):
     then:
-      c1 =: template-impl-deeper(assoc(ctx "depth" depth) nil)
-      template-impl-chain-blocks: template-impl-part(c1 get(p "extends") nil) c1 all get(c1 "depth")
+      c1 =: impl-deeper(assoc(ctx "depth" depth) nil)
+      impl-chain-blocks: impl-part(c1 get(p "extends") nil) c1 all get(c1 "depth")
     else: all

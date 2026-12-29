@@ -59,7 +59,7 @@ them in a `requires` of its own, on one line:
 requires =:: [html]
 
 defn main(name):
-  say: html-string(hash-map('p' str('Hello, ' name)))
+  say: html/string(hash-map('p' str('Hello, ' name)))
 ```
 
 - The plugins load before any of the script's code, each after the ones it requires (`html`

@@ -23,7 +23,7 @@ defn invite(req):
     to:: get(req.body 'email')
     subject: You are invited
     text: Come and play at https://example.com
-  email-send req msg:
+  email/send req msg:
     fn(r):
       if get(r 'ok'):
         text('sent')
@@ -68,11 +68,11 @@ A form that mails any address it is given can be used to flood someone's inbox. 
 
 ## Adding a provider
 
-Providers are data (`EMAIL-PROVIDERS`), for any API that takes one JSON object and a key in a
+Providers are data (`email/PROVIDERS`), for any API that takes one JSON object and a key in a
 header:
 
 ```yaml
-EMAIL-PROVIDERS =: assoc(EMAIL-PROVIDERS 'mine' MY-PROVIDER)   # lint: allow(duplicate-def)
+email/PROVIDERS =: assoc(email/PROVIDERS 'mine' MY-PROVIDER)   # lint: allow(duplicate-def)
 
 MY-PROVIDER =::
   base: https://mail.example.com

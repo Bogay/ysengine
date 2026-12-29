@@ -20,7 +20,7 @@ routes =::
 
 # Templates are parsed once, when the app loads.
 views =:
-  template-parse-all::
+  template/parse-all::
     layout: |
       <!doctype html>
       <title>{{#block title}}Library{{/block}}</title>
@@ -75,7 +75,7 @@ defn esc(s):
   clojure::string/replace s /[<>&"']/:
     \(get({"<" "&lt;" ">" "&gt;" "&" "&amp;" "\"" "&quot;" "'" "&#39;"} _))
 
-defn view(name data): template-render(get(views name) data {"escape" esc "partials" views})
+defn view(name data): template/render(get(views name) data {"escape" esc "partials" views})
 
 defn home(req): html(view("home" {"who" get(req.query "who" "reader") "count" count(library)}))
 
@@ -85,7 +85,7 @@ defn books(req):
   found =: filterv(\(clojure::string/includes?(clojure::string/lower-case(get(_ "title")) q)) library)
   data =: hash-map("books" found "q" get(req.query "q" ""))
   if header(req "hx-request"):
-    html: template-render-block(get(views "books") "list" data {"escape" esc "partials" views})
+    html: template/render-block(get(views "books") "list" data {"escape" esc "partials" views})
     html: view("books" data)
 
 defn book(req):
@@ -97,7 +97,7 @@ defn book(req):
 # The shelf as an html tree: keys are elements, `each` and `else` are the
 # template's loop, and values are escaped by default.
 shelf-view =:
-  html-parse::
+  html/parse::
     extends layout:
     - block title: Shelf
     - block content:
@@ -112,7 +112,7 @@ shelf-view =:
           - li: Empty
 
 defn shelf(req):
-  html: html-render(shelf-view {"books" library "count" count(library)} {"partials" views})
+  html: html/render(shelf-view {"books" library "count" count(library)} {"partials" views})
 
 # Markdown with front matter, from content/ (app.yaml content: folders are
 # read when the app loads; content-file gives a file's text). md-page gives

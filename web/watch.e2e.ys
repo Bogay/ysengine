@@ -43,8 +43,8 @@ defn main(netcode='config' given=nil):
     wait-until: 60 'Ann starts' [ann wes] fn([] log-has(ann GO))
     wait-until: 60 'Wes watches' [ann wes] fn([] log-has(wes WATCHING))
     # Bob serves and moves, so there is a game to watch.
-    wd-press: bob 'space'
-    wd-press: bob 'up' 4000
+    wd/press: bob 'space'
+    wd/press: bob 'up' 4000
 
     vi =: page-player(base 'pong' room 'Vi' str('&watch=1' netcode-query(netcode)))
     v0 =: stands(vi 'Vi')
@@ -59,7 +59,7 @@ defn main(netcode='config' given=nil):
     check 'Ann never hears of the spectators': news []
     shots: vi display 'watch'
     for-asks [b [bob vi]]:
-      wd-close: b
+      wd/close: b
     finish:
 
 GO =: /\[net\] go:/

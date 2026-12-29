@@ -24,17 +24,17 @@ defn update(s in):
   qm =:
     cond:
       net-online?(s): nil
-      in.pressed.q: quick-match-new(s.match {"mode" "duel" "rating" 1200})
-      in.pressed.escape && s.qm: quick-match-stop(s.qm)
-      s.qm: quick-match-update(s.qm in)
+      in.pressed.q: quick-match/new(s.match {"mode" "duel" "rating" 1200})
+      in.pressed.escape && s.qm: quick-match/stop(s.qm)
+      s.qm: quick-match/update(s.qm in)
       else: nil
-  =>: apply(fx assoc(s "qm" qm) quick-match-fx(qm))
+  =>: apply(fx assoc(s "qm" qm) quick-match/fx(qm))
 
 defn view(s):
   line =:
     cond:
       net-online?(s): str("Playing as player " (net-me(s) + 1))
-      s.qm: quick-match-text(s.qm)
+      s.qm: quick-match/text(s.qm)
       else: "Press Q for a quick match"
   =>: vector(hash-map("text" line "x" 40 "y" 40 "size" 3))
 ```
@@ -61,7 +61,7 @@ requires: [quick-match]
 routes =::
 - [POST, /quick-match,               enter]
 - [GET,  /quick-match/:ticket,       check]
-- [POST, /quick-match/:ticket/leave, quick-match-leave]
+- [POST, /quick-match/:ticket/leave, quick-match/leave]
 
 middleware =:: [cors]        # a browser game asks from another origin
 
@@ -69,8 +69,8 @@ MODES =::
   duel: {players: 2, range: 100, widen: 10}
   brawl: {players: 4}
 
-defn enter(req): quick-match-join(req MODES req.body)
-defn check(req): quick-match-poll(req MODES)
+defn enter(req): quick-match/join(req MODES req.body)
+defn check(req): quick-match/poll(req MODES)
 ```
 
 | Mode key | Default | Meaning |
@@ -78,7 +78,7 @@ defn check(req): quick-match-poll(req MODES)
 | `players` | 2 | Players in a match. |
 | `range` | any | How far apart two ratings may be when both have only started waiting. |
 | `widen` | 0 | How much further the range reaches with each second of waiting. |
-| `rule` | `quick-match-closest` | The function that picks the players (see [Your own rule](#your-own-rule)). |
+| `rule` | `quick-match/closest` | The function that picks the players (see [Your own rule](#your-own-rule)). |
 
 Two players fit when each is in the other's range, so someone who has waited long is not given to
 a newcomer of a very different rating at once.
@@ -93,7 +93,7 @@ defn enter(req):
   ask sql('SELECT rating FROM players WHERE account = ?' get(req.account 'id')):
     fn(r):
       rating =: get(first(r.rows) 'rating' 1000)
-      =>: quick-match-join(req MODES hash-map('mode' req.body.mode 'rating' rating))
+      =>: quick-match/join(req MODES hash-map('mode' req.body.mode 'rating' rating))
 ```
 
 The plugin only makes matches. It does not hear who won, so changing the ratings is the app's.
@@ -109,7 +109,7 @@ or nil to wait. The room gets as many players as were picked, so a rule can star
 ```yaml
 # Four players, or whoever is there once someone has waited 20 seconds.
 defn brawl-rule(me others now mode):
-  group =: quick-match-closest(me others now mode)
+  group =: quick-match/closest(me others now mode)
   late =: (now - get(me 'created')) > 20000
   =>: if((late && empty?(group)) take(3 others) group)
 
@@ -120,7 +120,7 @@ MODES =::
 ```
 
 A rule that matches only players of one region filters first:
-`quick-match-closest(me filter(same-region? others) now mode)`, with the region in `data`.
+`quick-match/closest(me filter(same-region? others) now mode)`, with the region in `data`.
 
 ## When someone doesn't come
 
@@ -142,11 +142,11 @@ The server's half:
 
 | Function | What it does |
 |---|---|
-| `quick-match-join(req modes want)` | Puts a player in the queue; `want` is `{"mode" "rating" "data"}`. Answers with the ticket, matched at once when the others are there. |
-| `quick-match-poll(req modes)` | Answers `{"ticket" "mode" "poll" "status" "waiting" "others" n}`, or with `"status" "matched"`, `"room"` and `"players"`. The ticket is `req.params.ticket`. |
-| `quick-match-leave(req)` | Takes a waiting ticket out: `{"left" true}`. A matched one stays. |
-| `quick-match-closest(me others now mode)` | The built-in rule: the closest ratings that are all in each other's range. |
-| `quick-match-fit?(a b now mode)` | True when each ticket is in the other's range. |
+| `quick-match/join(req modes want)` | Puts a player in the queue; `want` is `{"mode" "rating" "data"}`. Answers with the ticket, matched at once when the others are there. |
+| `quick-match/poll(req modes)` | Answers `{"ticket" "mode" "poll" "status" "waiting" "others" n}`, or with `"status" "matched"`, `"room"` and `"players"`. The ticket is `req.params.ticket`. |
+| `quick-match/leave(req)` | Takes a waiting ticket out: `{"left" true}`. A matched one stays. |
+| `quick-match/closest(me others now mode)` | The built-in rule: the closest ratings that are all in each other's range. |
+| `quick-match/fit?(a b now mode)` | True when each ticket is in the other's range. |
 
 ## Cost
 

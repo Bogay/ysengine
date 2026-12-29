@@ -103,8 +103,8 @@ defn page-player(base game room name more):
   asks:
     b =: open-browser()
     page-size: b 820 640
-    wd-go: b str(base 'play.html?net=' url-text(room) '&name=' name more '#' game)
-    wd-wait: b 'return !!(window.game?.hasState && window.game.net)' {'timeout' 180}
+    wd/go: b str(base 'play.html?net=' url-text(room) '&name=' name more '#' game)
+    wd/wait: b 'return !!(window.game?.hasState && window.game.net)' {'timeout' 180}
     =>: b
 
 defn url-text(s): clojure::string/replace(clojure::string/replace(s ':' '%3A') '/' '%2F')
@@ -117,7 +117,7 @@ STANDS =:: |
 # How the page's game stands; trouble there stops the script.
 defn stands(b name):
   asks:
-    s =: wd-js(b STANDS)
+    s =: wd/js(b STANDS)
     when s.trouble:
       exit: 1 "FAIL $name, $(json/dump(s.trouble))"
     =>: s
@@ -126,5 +126,5 @@ defn stands(b name):
 defn shots(b display name):
   asks:
     ask: make-dir('out')
-    wd-shot: b str("out/" name "-browser.png")
+    wd/shot: b str("out/" name "-browser.png")
     ask: run(['import' '-window' 'root' str("out/" name "-desktop.png")] {'env' hash-map('DISPLAY' display)})

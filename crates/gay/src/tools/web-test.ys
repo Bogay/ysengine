@@ -48,16 +48,16 @@ defasks wt-settle(seed secs):
     held =: ask(remote-pause())
 
 # Milliseconds since the page began to load.
-defn wt-now(b): wd-js(b "return performance.now()")
+defn wt-now(b): wd/js(b "return performance.now()")
 
 defasks main(game gay recording ticks seed out renderer settle):
   ask: make-dir(out)
   link =: ask(remote-listen(hash-map("dir" game "web" true)))
-  b =: wd-start()
-  wd-go: b str(link.play "&mute" if((renderer == "-") "" "&offscreen&renderer=$renderer"))
+  b =: wd/start()
+  wd/go: b str(link.play "&mute" if((renderer == "-") "" "&offscreen&renderer=$renderer"))
   page =: ask(remote-ask(hash-map("op" "pause") hash-map("timeout" 300)))
   ready =: wt-now(b)
-  drawn =: wd-js(b "return window.game && window.game.renderer && window.game.renderer.backend || null")
+  drawn =: wd/js(b "return window.game && window.game.renderer && window.game.renderer.backend || null")
   rec =: if((recording == "-") "$out/idle.jsonl" recording)
   when recording == "-":
     ask: write-file(rec wt-idle(seed ticks get(page.config "tick-rate" 60)))
@@ -65,7 +65,7 @@ defasks main(game gay recording ticks seed out renderer settle):
   rows =: wt-rows(text)
   desk =: ask(run(vector(gay "shot" game "--input" rec "--out" "$out/desktop.png" "--state" "$out/desktop.json") hash-map("capture" true "check" false)))
   when not(desk.ok):
-    closed =: wd-close(b)
+    closed =: wd/close(b)
     exit: 1 str("the desktop run failed\n" desk.err)
   want-text =: ask(read-file("$out/desktop.json"))
   settled =: wt-settle(get(first(rows) "seed" 1) settle)
@@ -77,8 +77,8 @@ defasks main(game gay recording ticks seed out renderer settle):
   shot =: ask(remote-shot(get(page.config "width" 640)))
   when get(shot "shot"):
     ask: write-bytes("$out/web.png" shot.shot.png)
-  errors =: wd-errors(b)
-  wd-close: b
+  errors =: wd/errors(b)
+  wd/close: b
   ask: remote-close()
   ask: write-file("$out/web.json" json/dump(got.state))
   diff =: wt-diff(json/load(want-text) got.state "" 8)

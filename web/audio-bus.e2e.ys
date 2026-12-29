@@ -194,7 +194,7 @@ defn main():
     dir =: scratch()
     base =: serve-buses(dir)
     b =: open-browser()
-    wd-go: b base
+    wd/go: b base
     r =: page-js(b RENDER)
     say: "# $(json/dump(r))"
     check 'music at full before the line': near(r.full SINE 0.01) true
@@ -226,5 +226,5 @@ defn main():
     quarter =: clojure::math/round(0.25 * 32767)
     check 'and loads the next time, a recording as long as asked': take(5 t) vector(48000 0 quarter quarter quarter)
     check 'a recording ends when it is stopped': ((57600 <= t.5) && (t.5 < 62400) && (t.6 == quarter)) true
-    wd-close: b
+    wd/close: b
     finish:

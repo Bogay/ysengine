@@ -14,7 +14,7 @@ secrets:
   EMAIL_KEY: {hosts: [api.resend.com]}
 
 # main.ys
-middleware =:: [session-load, csrf]
+middleware =:: [session/load, csrf]
 
 routes =::
 - [POST, /email,      ask-link]
@@ -22,29 +22,29 @@ routes =::
 - [POST, /email-link, use-link]
 
 defn ask-link(req):
-  email-link-send req get(req.body 'email') get(req.body 'next'):
+  email-link/send req get(req.body 'email') get(req.body 'next'):
     \(text(if(get(_ 'ok') 'Check your inbox.' get(_ 'error'))))
 
 defn open-link(req):
   token =: get(req.query 'token')
-  email-link-peek req token:
+  email-link/peek req token:
     fn(r):
       if get(r 'ok'):
         html(confirm-page(req token get(r 'email')))
         text(400 get(r 'error'))
 
 defn confirm-page(req token email):
-  field =: str('<input type="hidden" name="token" value="' html-escape(token) '">')
-  button =: str('<button>Sign in as ' html-escape(email) '</button>')
-  =>: str('<form method="post" action="/email-link">' csrf-field(req) field button '</form>')
+  field =: str('<input type="hidden" name="token" value="' html/escape(token) '">')
+  button =: str('<button>Sign in as ' html/escape(email) '</button>')
+  =>: str('<form method="post" action="/email-link">' session/csrf-field(req) field button '</form>')
 
 defn use-link(req):
-  email-link-claim req get(req.body 'token'):
+  email-link/claim req get(req.body 'token'):
     fn(r):
       cond:
         not(get(r 'ok')): text(400 get(r 'error'))
         get(r 'linked'): redirect(303 '/settings')
-        else: session-start(req get(r 'account') redirect(303 get(r 'next')))
+        else: session/start(req get(r 'account') redirect(303 get(r 'next')))
 ```
 
 ## Using it
@@ -61,8 +61,8 @@ token back. Showing the address also tells a visitor who was sent someone else's
 
 ## Accounts and addresses
 
-An address is one more identity of an account, as a GitHub user is: `auth-ways` lists it with
-provider `email`, and `auth-unlink(account 'email' k)` removes every address of the account. A
+An address is one more identity of an account, as a GitHub user is: `auth/ways` lists it with
+provider `email`, and `auth/unlink(account 'email' k)` removes every address of the account. A
 new address makes a new account, named after the part before the `@` (`ann`, or `ann-1f3a` when
 `ann` is taken). Account names are often public, so say so on the page or let people choose one.
 
@@ -76,8 +76,8 @@ are never joined because a GitHub user and a link have the same address.
 The [API reference](https://gay-engine-website.bogay.workers.dev/doc/email-link/)
 lists every function, from the comments in the plugin's source.
 
-A link works once, for `EMAIL-LINK-MINUTES` (15). `EMAIL-LINK-PATH` is its path, and
-`EMAIL-LINK-LIMITS` how many mails may be asked for: 20 an hour from one client address, and 3 in
+A link works once, for `email-link/MINUTES` (15). `email-link/PATH` is its path, and
+`email-link/LIMITS` how many mails may be asked for: 20 an hour from one client address, and 3 in
 15 minutes to one e-mail address. The token is 32 random bytes, and kv keeps only its SHA-256.
 
 ## Limits

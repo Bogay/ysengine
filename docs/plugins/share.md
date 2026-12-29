@@ -15,14 +15,14 @@ defn config()::
 
 defn init(env):
   s =: new-game(env)
-  =>: share-start(s env {"name" "Mash" "clips" "mash-clips" "reports" "mash-reports"})
+  =>: share/start(s env {"name" "Mash" "clips" "mash-clips" "reports" "mash-reports"})
 
 defn update(s in):
-  s =: if(share-open?(s) s play(s in))             # the game waits while the window is open
-  r =: share-step(s in {"level" s.level})          # [s effects events], last thing in update
+  s =: if(share/open?(s) s play(s in))             # the game waits while the window is open
+  r =: share/step(s in {"level" s.level})          # [s effects events], last thing in update
   =>: apply(fx r.0 r.1)
 
-defn view(s): concat(draw(s) share-view(s))
+defn view(s): concat(draw(s) share/view(s))
 ```
 
 ```bash
@@ -62,7 +62,7 @@ defn config()::
   http: {servers: {mash-share: "https://share.example.com/share"}}
 
 defn init(env):
-  =>: share-start(new-game(env) env {"name" "Mash" "version" "1.2" "relay" "mash-share"})
+  =>: share/start(new-game(env) env {"name" "Mash" "version" "1.2" "relay" "mash-share"})
 ```
 
 The relay's address is no secret, so it can be in the game. `/share` is added to an address without a path,
@@ -97,15 +97,15 @@ routes =::
 - [POST, /share,                 begin]
 - [PUT,  /share/:id/files/:name, upload, {upload: true}]
 - [POST, /share/:id/finish,      finish]
-- [GET,  /shared/:key/:name,     share-file]
+- [GET,  /shared/:key/:name,     share/file]
 
 defn options(req):
   hooks =: hash-map('private' req.secrets.DISCORD_PRIVATE)
-  =>: hash-map('url' req.env.SHARE_URL 'games' {'Mash' ['1.2']} 'notify' [share-discord(hooks)])
+  =>: hash-map('url' req.env.SHARE_URL 'games' {'Mash' ['1.2']} 'notify' [share/discord(hooks)])
 
-defn begin(req): share-begin(req options(req))
-defn upload(req): share-upload(req options(req))
-defn finish(req): share-finish(req options(req))
+defn begin(req): share/begin(req options(req))
+defn upload(req): share/upload(req options(req))
+defn finish(req): share/finish(req options(req))
 ```
 
 | Option | Default | Meaning |
@@ -113,7 +113,7 @@ defn finish(req): share-finish(req options(req))
 | `'url'` | | the app's public address, for the links to the files |
 | `'games'` | `{}` | `{name versions}`: the games it takes reports from, each with a list of versions, or nil for any |
 | `'notify'` | `[]` | functions that tell someone, each in turn |
-| `'store'` | `share-app-store` | where files go: to this app, or with `share-bucket-store(bucket)` straight to an R2 bucket ([Uploads straight to the bucket](../server.md#uploads-straight-to-the-bucket)) |
+| `'store'` | `share/app-store` | where files go: to this app, or with `share/bucket-store(bucket)` straight to an R2 bucket ([Uploads straight to the bucket](../server.md#uploads-straight-to-the-bucket)) |
 | `'max-mb'`, `'total-mb'`, `'max-files'` | 10, 40, 10 | the most a file, a report and its list may be |
 | `'per-ip'` | `[5 600]` | reports from one address in that many seconds; it may ask for the end of one four times as often |
 | `'per-ip-day'` | 30 | reports from one address in a day |
@@ -121,19 +121,19 @@ defn finish(req): share-finish(req options(req))
 | `'kept-mb'` | nil | the most the files of all reports take together, with those of a report that is still coming; one over it gets a 507. nil: no limit |
 | `'off'` | false | true: every new report gets a 503 |
 
-`share-discord(hooks)` makes the notifier for Discord: `'private'` (needed), `'clips'` and `'reports'`
+`share/discord(hooks)` makes the notifier for Discord: `'private'` (needed), `'clips'` and `'reports'`
 are webhooks, each one of the app's [secrets](../server.md#sending-a-secret-with-fetch) with
 `{hosts: [discord.com], in: url}`, and `'forum'`, `'tags'` and `'guild'` are as [below](#a-forum-channel). `'attach-mb'`
 (10) is how much of the files goes into a message; 0 links to all of them. One of your own is a
 function of the request and the report, which has `'kind'`, `'title'`, `'about'`, `'nick'`,
 `'context'` and `'files'` (each with `'name'`, `'private'` and `'link'`). It gives `{'ok' true}`, with a
-`'url'` when it has one, or `{'ok' false 'error' why}`. Wrap what it sends in `share-once`, so that a
+`'url'` when it has one, or `{'ok' false 'error' why}`. Wrap what it sends in `share/once`, so that a
 report sent again after an error doesn't do it twice:
 
 ```yaml
 defn to-chat(req report):
   send =: hash-map('method' 'post' 'body' hash-map('text' report.title))
-  =>: share-once(report 'chat' \(ask(fetch(req.secrets.CHAT_HOOK send) identity)))
+  =>: share/once(report 'chat' \(ask(fetch(req.secrets.CHAT_HOOK send) identity)))
 ```
 
 When one of several notifiers fails, the others still get the report, and sending it again tells only
@@ -141,7 +141,7 @@ the one that failed.
 
 ### GitHub issues
 
-`share-github` opens an issue for each report and error, and none for a clip:
+`share/github` opens an issue for each report and error, and none for a clip:
 
 ```yaml
 defn issues(req):
@@ -149,12 +149,12 @@ defn issues(req):
     repo: ann/mash
     token:: req.secrets.GITHUB_TOKEN
     labels: [player-report]
-  =>: share-github(to)
+  =>: share/github(to)
 ```
 
 Give it a [fine-grained token](https://github.com/settings/personal-access-tokens) for that repository
 alone, with the Issues permission. GitHub takes no files with an issue this way, so the issue shows
-the picture and links to the rest on the relay: when `share-clean` deletes the files, those links end.
+the picture and links to the rest on the relay: when `share/clean` deletes the files, those links end.
 An issue in a public repository only counts the private files, but everyone sees the picture and the
 player's words at once, before you have looked at them. With `private: true`, for a
 repository only your team sees, it links to them too, and the player gets no **Open** button. What the
@@ -164,16 +164,16 @@ player wrote is in a code block, so it calls nobody. `examples/server/share-rela
 ### Reports on the operator's page
 
 An app with the [admin plugin](admin.md) shows its reports at `/admin`: add
-`share-screens(options)` to the plugin's `'screens'`, with the function that gives the routes their
-options. An app that uses nothing else to tell its team takes `share-keep` as its notifier, which
+`share/screens(options)` to the plugin's `'screens'`, with the function that gives the routes their
+options. An app that uses nothing else to tell its team takes `share/keep` as its notifier, which
 keeps the report and tells nobody:
 
 ```yaml
 defn options(req):
-  =>: hash-map('url' req.env.PUBLIC_URL 'games' {'Mash' nil} 'notify' [share-keep] 'kept-mb' 2000)
+  =>: hash-map('url' req.env.PUBLIC_URL 'games' {'Mash' nil} 'notify' [share/keep] 'kept-mb' 2000)
 
 defn admin-options(req):
-  =>: hash-map('key' req.secrets.ADMIN_KEY 'screens' share-screens(options))
+  =>: hash-map('key' req.secrets.ADMIN_KEY 'screens' share/screens(options))
 ```
 
 **Problem reports** lists them, those to look at first, with a search in the game, the title and what the
@@ -183,17 +183,17 @@ and has these buttons:
 - **Dealt with** puts it at the end of the list, and **Look at it again** brings it back.
 - **Tell the team again** tells every notifier once more, for a message that got lost or was deleted. When telling
   failed, it tells only the ones that are left. It is
-  there when `share-screens` has the options.
+  there when `share/screens` has the options.
 - **Delete with its files** ends the links to them as well.
 
 In an app with [players' accounts](auth.md#players-of-a-game) the page also says which account sent a report. The
 notifiers aren't given it, and deleting the account leaves the report. Files that went straight to
-another bucket (`share-bucket-store`) are listed, but the page can't show them.
+another bucket (`share/bucket-store`) are listed, but the page can't show them.
 `examples/server/gaymeroom` is an app with this page.
 
 ### Cleaning up
 
-`share-clean(event days)` in the app's [`scheduled`](../server.md#scheduled-runs-cron) deletes reports
+`share/clean(event days)` in the app's [`scheduled`](../server.md#scheduled-runs-cron) deletes reports
 whose files didn't come within an hour, and with `days` those that came that long ago, with their files:
 20 at a time, so run it every hour. A report that reached the relay while Discord or GitHub refused it is
 kept as long as the others.
@@ -208,10 +208,10 @@ sent, or when the game names no webhook for clips.
 A video needs [ffmpeg](https://ffmpeg.org) on the player's machine. Without it the clip is a folder
 of pictures, which isn't sent.
 
-`share-clip` does the same from the game:
+`share/clip` does the same from the game:
 
 ```yaml
-s =: if(boss-down?(s) share-clip(s {"seconds" 15 "send" false}) s)
+s =: if(boss-down?(s) share/clip(s {"seconds" 15 "send" false}) s)
 ```
 
 ## Bug reports
@@ -224,7 +224,7 @@ before **Send**, which waits for a ticked part that is still being made. The fil
 | Part | What is in it |
 |---|---|
 | Screenshot | the picture when the key was pressed |
-| Game and place | `"name"`, `"version"`, the engine's version and the map given to `share-step` |
+| Game and place | `"name"`, `"version"`, the engine's version and the map given to `share/step` |
 | System | [`engine://system.yaml`](../prelude/fs.md#the-engines-own-files-engine): system, graphics card, window size, language |
 | Log | [`engine://log.txt`](../prelude/fs.md#the-engines-own-files-engine): the game's last messages |
 | Input recording | every input since the game started, with the save slots it started from |
@@ -234,10 +234,10 @@ The input recording is worth the most to you: `gay replay mash run.jsonl.gz` pla
 key press. It also holds the most about the player: each key and typed text, their saves, and what
 servers answered. With `"public" true` it is there but not ticked.
 
-`share-attach` adds a part of the game's own, a file or a text:
+`share/attach` adds a part of the game's own, a file or a text:
 
 ```yaml
-s =: share-attach(s "Deck" "The cards you hold." s.deck)
+s =: share/attach(s "Deck" "The cards you hold." s.deck)
 ```
 
 ### A private channel for the files
@@ -264,7 +264,7 @@ with it: the player sends it, throws it away, or closes the window and is asked 
 The window is in English or Traditional Chinese, by `"lang"` or else the game's own
 [`locale()`](../prelude/lang.md). For another language, or other words, put them in the game's
 `lang/` files: the key `share.send` replaces the Send button's, and the rest are in
-`share-impl-words` in `plugins/share/20-share-window.ys`. `"notice"` replaces the line that says what
+`share/impl-words` in `plugins/share/20-share-window.ys`. `"notice"` replaces the line that says what
 the data is for.
 
 `"theme"` is a [ui theme](../prelude/ui.md#theme). The window fits its text to the game's size from
@@ -276,7 +276,7 @@ the data is for.
 The [API reference](https://gay-engine-website.bogay.workers.dev/doc/share/)
 lists every function, from the comments in the plugin's source.
 
-| Option of `share-start` | Default | Meaning |
+| Option of `share/start` | Default | Meaning |
 |---|---|---|
 | `"name"`, `"version"` | | the game's, for the messages |
 | `"clips"`, `"reports"`, `"private"` | nil | names of config's `http: servers`: where each goes |
@@ -313,7 +313,7 @@ has run.
 
 - Anyone with the address can post as much as they like, so this is for people you trust. A public
   build wants [a relay](#a-relay).
-- A message takes at most 10 files, so a game adds up to five of its own with `share-attach`.
+- A message takes at most 10 files, so a game adds up to five of its own with `share/attach`.
 - When Discord asks to wait, the message is sent once more after that time. Without a relay, a request
   that times out may have arrived, and sending it again posts it twice.
 - A relay doesn't look inside a recording: anything that starts as a gzip file passes.

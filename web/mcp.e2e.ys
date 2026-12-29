@@ -147,7 +147,7 @@ defn open-link(b s):
 # Hold a key down, or let it go.
 defn key-moves(b what):
   asks:
-    keys =: hash-map('type' 'key' 'id' 'keys' 'actions' vector(hash-map('type' what 'value' WD-KEYS.right)))
+    keys =: hash-map('type' 'key' 'id' 'keys' 'actions' vector(hash-map('type' what 'value' wd/KEYS.right)))
     ask-it: b 'post' '/actions' hash-map('actions' vector(keys))
 
 SET-SLOT =:: |
@@ -168,7 +168,7 @@ defn main():
     mover: b dir
     turns: b dir
     ledge: b dir
-    wd-close: b
+    wd/close: b
     finish:
 
 defn mover(b dir):
@@ -192,7 +192,7 @@ defn mover(b dir):
 defn steps(b s):
   asks:
     # A slot the player has: the game starts with it, and it stays as it is.
-    wd-js: b SET-SLOT
+    wd/js: b SET-SLOT
     r =: tool(s 'step' {'ticks' 60 'keys' ['right'] 'paths' {'x' 'x' 'score' 'score'}})
     check 'the page starts over with its save slots and steps': vector(r.restarted r.ran r.values) [true 60 {'x' 60 'score' 9}]
     began =: ask(now-ms())
@@ -228,7 +228,7 @@ defn person(b s):
     say: "# x $x after $(r.ran) updates"
     check "a person's keys move it": vector((x > 200) (x < 240)) [true true]
     check 'play says what ran and what was pressed': vector((r.ran > 60) (r.ran < 150) r.pressed) [true true ['right']]
-    wd-press: b 'right' 100
+    wd/press: b 'right' 100
     r2 =: tool(s 'step' {'ticks' 5 'paths' {'x' 'x'}})
     check 'their keys do nothing once it is held': r2.values.x x
     r3 =: tool(s 'recording' {'out' 'person.jsonl'})
@@ -238,7 +238,7 @@ defn slots(b s):
   asks:
     x =: state-x(s)
     tool: s 'step' {'keys' ['k']}
-    kept =: wd-js(b SLOT)
+    kept =: wd/js(b SLOT)
     check 'a save stays in memory': kept vector('{"score":9}' x)
     tool: s 'restart' {'seed' 7}
     r =: tool(s 'state')
@@ -283,7 +283,7 @@ defn reload(b s dir):
     # The first step may still have met the page that went away.
     r =: if(get(r 'refused') tool(s 'step' {'ticks' 3}) kept(r))
     check 'a reloaded page starts over': vector(r.restarted r.tick) [true 3]
-    wd-go: b 'about:blank'
+    wd/go: b 'about:blank'
     ask: sleep(500)
     r2 =: tool(s 'step')
     check 'a closed page is told': says(r2.refused /no game is linked/) true
@@ -309,7 +309,7 @@ defn turns(b dir):
     page-logs: b
     close-session: s
     ask: sleep(4000)
-    last =: wd-js(b "return [document.getElementById('status').textContent, window.game.paused]")
+    last =: wd/js(b "return [document.getElementById('status').textContent, window.game.paused]")
     logs =: page-logs(b)
     check 'when the session ends the page says so, and the game goes on': vector(says(last.0 /has ended/) last.1 logged?(logs /trying again/)) [true false false]
 

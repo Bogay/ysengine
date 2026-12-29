@@ -903,7 +903,7 @@ mod tests {
     fn answers_an_editor_about_a_server_app() {
         let d = tmp("app");
         std::fs::write(d.join("app.yaml"), "main: app.ys\nrequires: [html]\n").unwrap();
-        let text = "!ys-0\ndefn home(req): redirect(\"/\")\ndefn page(req): html(html-string([\"p\" \"hi\"]))\ndefn bad(req): draw-rect(0 0 1 1)\nroutes =:: [[GET, /, home]]\n";
+        let text = "!ys-0\ndefn home(req): redirect(\"/\")\ndefn page(req): html(html/string([\"p\" \"hi\"]))\ndefn bad(req): draw-rect(0 0 1 1)\nroutes =:: [[GET, /, home]]\n";
         std::fs::write(d.join("app.ys"), text).unwrap();
         let sp = d.join("cache/server-prelude.ys");
         std::fs::create_dir_all(sp.parent().unwrap()).unwrap();
@@ -942,7 +942,7 @@ mod tests {
     fn a_script_knows_the_files_it_requires() {
         let d = tmp("script-files");
         std::fs::write(d.join("lib.ys"), "!ys-0\nrequires =:: [html]\n# Doubles x.\ndefn twice(x): x * 2\n").unwrap();
-        let text = "#!/usr/bin/env -S gay script\n!ys-0\nrequires =:: [./lib.ys]\ndefn main():\n  say: twice(2) html-escape('<')\n  say: thrice(2)\n";
+        let text = "#!/usr/bin/env -S gay script\n!ys-0\nrequires =:: [./lib.ys]\ndefn main():\n  say: twice(2) html/escape('<')\n  say: thrice(2)\n";
         std::fs::write(d.join("tool.ys"), text).unwrap();
         let mut s = Server::new(None);
         let out = send(&mut s, &[open(&path_to_uri(&d.join("tool.ys")), text)]);

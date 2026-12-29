@@ -6,7 +6,7 @@ the screens it wants, and a screen is a map: a table, one row in full, and butto
 table of the database by itself. The code is in [`plugins/admin/`](../../plugins/admin/).
 
 ```yaml
-routes =: vec(concat(ADMIN-ROUTES [['GET' '/' 'home']]))
+routes =: vec(concat(admin/ROUTES [['GET' '/' 'home']]))
 middleware =:: [admin]
 
 defn note-rows(req q):
@@ -27,9 +27,9 @@ NOTES =::
     delete: {title: Delete, confirm: true, do:: note-delete}
 
 defn admin-options(req):
-  mail =: hash-map('to' req.env.ADMIN_EMAIL 'send' email-send)
+  mail =: hash-map('to' req.env.ADMIN_EMAIL 'send' email/send)
   =>: hash-map('mail' mail 'title' 'Notes' 'screens' [NOTES])
-defn admin(next): admin-with(next admin-options)
+defn admin(next): admin/with(next admin-options)
 defn home(req): text("notes\n")
 ```
 
@@ -39,14 +39,14 @@ defn home(req): text("notes\n")
 
 1. Add `requires: [rate-limit, html, email, admin]` to `app.yaml`, a database, and
    `env: [PUBLIC_URL, ADMIN_EMAIL, EMAIL_PROVIDER, EMAIL_FROM]`.
-2. Put `ADMIN-ROUTES` among the routes and a middleware around `admin-with`, as above.
+2. Put `admin/ROUTES` among the routes and a middleware around `admin/with`, as above.
 3. Set your address, how the mail is sent ([email](email.md)) and the server's own address. To try it:
    `EMAIL_PROVIDER=log PUBLIC_URL=http://localhost:8787 ADMIN_EMAIL=you@example.com EMAIL_FROM=me@example.com`.
 4. Open `/admin` and press "Mail me a link". The link leads to the page where you add a passkey for next time.
 
-Other plugins bring screens ready to list: `CREATION-LINKS-SCREENS` of
+Other plugins bring screens ready to list: `creation-links/SCREENS` of
 [creation-links](creation-links.md#taking-a-work-down) is one, so `'screens'` can be
-`vec(concat(CREATION-LINKS-SCREENS [NOTES]))`.
+`vec(concat(creation-links/SCREENS [NOTES]))`.
 
 ## Ways to sign in
 
@@ -54,7 +54,7 @@ The options say which ways there are, and the sign-in page shows those:
 
 | Way | What it takes | A browser stays signed in for |
 |---|---|---|
-| A mailed link | `'mail' {'to' address 'send' fn}` and `PUBLIC_URL`. `fn(req msg k)` sends a message, as `email-send` does. | 1 hour |
+| A mailed link | `'mail' {'to' address 'send' fn}` and `PUBLIC_URL`. `fn(req msg k)` sends a message, as `email/send` does. | 1 hour |
 | A passkey | `PUBLIC_URL`, and a first sign-in by one of the others to add it on `/admin/passkeys`. | 12 hours |
 | A key | `'key' req.secrets.ADMIN_KEY`, a long random one: `openssl rand -hex 32`. Scripts need it. | 12 hours |
 
@@ -120,7 +120,7 @@ An action is a button on a row's page, or a form under the table when it has `fi
 
 Each button that is pressed is a line in the log, a screen that every app has: when, which screen, which
 button, on what, by which way of signing in (a passkey's name), and how it ended (`not finished` when it broke off). What is typed into `fields` is in that
-line too, so a secret is no field: make it on the server and `show` it. `admin-log(req screen action target result)` adds a line of your own.
+line too, so a secret is no field: make it on the server and `show` it. `admin/log(req screen action target result)` adds a line of your own.
 
 ## Using it from a script
 
@@ -135,13 +135,13 @@ curl -H "authorization: Bearer $ADMIN_KEY" -d id=12 https://games.example/admin/
 
 | Function | What it does |
 |---|---|
-| `admin-with(next options)` | Middleware: gives the admin routes what `options(req)` says: `'key'` (a handle from `req.secrets`), `'mail'`, `'screens'` and `'title'`. |
-| `admin-log(req screen action target result)` | Writes a line into the log. It asks. |
-| `admin-page(req status at title body)` | Gives a page in the same look, with the menu; `body` is a list of [html](html.md) trees and `at` the name of the open screen. |
-| `admin-value(req kind value)` | Gives a value drawn as its kind, for `admin-page`. |
+| `admin/with(next options)` | Middleware: gives the admin routes what `options(req)` says: `'key'` (a handle from `req.secrets`), `'mail'`, `'screens'` and `'title'`. |
+| `admin/log(req screen action target result)` | Writes a line into the log. It asks. |
+| `admin/page(req status at title body)` | Gives a page in the same look, with the menu; `body` is a list of [html](html.md) trees and `at` the name of the open screen. |
+| `admin/value(req kind value)` | Gives a value drawn as its kind, for `admin/page`. |
 
-`ADMIN-ROUTES` is the list of routes. The guard on them is `admin-check`, and a route of your own can have
-it too: `['GET' '/admin/notes/export' 'export' ['admin-check']]`.
+`admin/ROUTES` is the list of routes. The guard on them is `admin/check`, and a route of your own can have
+it too: `['GET' '/admin/notes/export' 'export' ['admin/check']]`.
 
 ## How it keeps others out
 

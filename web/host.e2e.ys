@@ -255,7 +255,7 @@ PAIRS =:: |
   }
   return out;
 
-defn hosted(b id): wd-js(b HOSTED [id])
+defn hosted(b id): wd/js(b HOSTED [id])
 defn holds(b id cond secs): page-js(b HOLDS [id cond secs])
 defn page(base name): str(base 'play.html#' name)
 
@@ -279,7 +279,7 @@ defn main():
     evals: b base
     keeps: b base
     dirs: b base
-    wd-close: b
+    wd/close: b
     finish:
 
 defn studio(b base):
