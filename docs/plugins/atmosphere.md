@@ -111,6 +111,18 @@ The sky is an image of 512 by 256 pixels, drawn again only when the sun has move
 degree or an option changes. The haze is one post pass over the picture. Neither grows with the
 scene.
 
+On a GTX 1060 at 1920x1080, `examples/games/atmosphere` takes 0.9 ms of GPU time a frame without the
+plugin, and with it:
+
+| Frame | ms of GPU time | Added |
+|---|---|---|
+| The sun stands still | 1.7 | 0.8 |
+| The sky is drawn again | 2.8 | 1.9 |
+
+A sun that sinks half a degree a second has the sky drawn again about five times a second, so most
+frames cost the first row. At the sample's clock, a day in 96 seconds, more than half of them cost
+the second. The plugin's own code adds about 0.1 ms to an update.
+
 ## Limits
 
 - The sky is the Earth's, seen from near sea level. The game's own `y` doesn't change it.
