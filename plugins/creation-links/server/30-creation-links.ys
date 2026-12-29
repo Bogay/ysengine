@@ -37,7 +37,7 @@ creation-links-defaults =::
   off: false
 
 CREATION-LINK-ROUTES =::
-- [POST,   /v1/creations,                creation-links-upload, {upload: true}]
+- [POST,   /v1/creations,                creation-links-upload, {upload: true, upload-mb: 1}]
 - [GET,    /v1/creations/:code,          creation-links-give]
 - [POST,   /v1/creations/:code/delete,   creation-links-delete]
 - [GET,    /c/:code,                     creation-links-page]

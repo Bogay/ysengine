@@ -28,9 +28,18 @@ pub struct Route {
     pub method: Option<String>,
     pub path: String,
     parts: Vec<Part>,
-    /// Marked `upload: true`: any body but multipart reaches the handler
-    /// as `req.upload` (request.rs), up to `limits.upload-mb`.
-    pub upload: bool,
+    pub upload: UploadRule,
+}
+
+/// What a route's options say about uploads.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub struct UploadRule {
+    /// `upload: true`: any body but multipart reaches the handler as
+    /// `req.upload` (request.rs).
+    pub any_body: bool,
+    /// `upload-mb: n`: an upload on this route is at most n MB, also where
+    /// `limits.upload-mb` allows more.
+    pub max_mb: Option<usize>,
 }
 
 /// What a request found.
@@ -74,7 +83,7 @@ impl Route {
             };
             parts.push(part);
         }
-        Ok(Route { method, path: path.to_string(), parts, upload: false })
+        Ok(Route { method, path: path.to_string(), parts, upload: UploadRule::default() })
     }
 
     fn method_ok(&self, method: &str) -> bool {
@@ -141,10 +150,30 @@ pub fn find(routes: &[Route], method: &str, path: &str) -> Found {
     }
 }
 
-/// Is the route `method` and `path` find (as sent) one marked `upload: true`?
+/// What the route that `method` and `path` find (as sent) says about uploads.
 /// The host asks before it reads the body, to know its limit.
-pub fn is_upload(routes: &[Route], method: &str, path: &str) -> bool {
-    matches!(find(routes, method, path), Found::Route(i, _) if routes[i].upload)
+pub fn upload_rule(routes: &[Route], method: &str, path: &str) -> UploadRule {
+    match find(routes, method, path) {
+        Found::Route(i, _) => routes[i].upload,
+        _ => UploadRule::default(),
+    }
+}
+
+/// The rows that no request reaches, because an earlier one takes all of
+/// theirs: (row, the earlier one). An app may put a route of its own before a
+/// plugin's on purpose, so this is something to say, not an error.
+pub fn never_reached(routes: &[Route]) -> Vec<(usize, usize)> {
+    // Every path that fits b fits a too.
+    fn wider(a: &[Part], b: &[Part]) -> bool {
+        match (a, b) {
+            ([Part::Rest, ..], _) | ([], []) => true,
+            ([Part::Param(_), a @ ..], [Part::Text(_) | Part::Param(_), b @ ..]) => wider(a, b),
+            ([Part::Text(x), a @ ..], [Part::Text(y), b @ ..]) => x == y && wider(a, b),
+            _ => false,
+        }
+    }
+    let covers = |a: &Route, b: &Route| (a.method.is_none() || b.method.as_ref().is_some_and(|m| a.method_ok(m))) && wider(&a.parts, &b.parts);
+    routes.iter().enumerate().filter_map(|(i, r)| Some((i, routes[..i].iter().position(|e| covers(e, r))?))).collect()
 }
 
 #[cfg(test)]
@@ -172,6 +201,24 @@ mod tests {
         assert_eq!(find(&t, "PUT", "/users/me"), Found::WrongMethod(vec!["GET".into(), "HEAD".into()]));
         assert_eq!(find(&t, "GET", "/nope"), Found::NotFound);
         assert_eq!(find(&t, "GET", "/users//"), Found::NotFound);
+    }
+
+    #[test]
+    fn rows_behind_others() {
+        let t = table(&[
+            ("GET", "/a/me"),
+            ("GET", "/a/:id"),
+            ("GET", "/a/you"),
+            ("GET", "/a/:name"),
+            ("POST", "/a/:id"),
+            ("GET", "/a/:id/x"),
+            ("ANY", "/b/*"),
+            ("PUT", "/b/x/:y"),
+            ("GET", "/*"),
+            ("HEAD", "/c"),
+            ("ANY", "/c"),
+        ]);
+        assert_eq!(never_reached(&t), [(2, 1), (3, 1), (7, 6), (9, 8)]);
     }
 
     #[test]

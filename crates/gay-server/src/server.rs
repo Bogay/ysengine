@@ -28,7 +28,7 @@ use crate::jobs::Ran;
 use gay_server_core::jobs::{Taken, Verdict};
 use crate::isolate::{scheduled_event, App, Isolate, Reply, Step};
 use crate::request::{body_limit, build, too_big, Incoming};
-use crate::router::{is_upload, Route};
+use crate::router::{upload_rule, Route, UploadRule};
 use crate::sources::Env;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
@@ -1286,7 +1286,7 @@ async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, id: 
     // route) may be up to limits.upload-mb; other bodies, limits.body-kb.
     let content_type = headers.iter().find(|(k, _)| k == "content-type").map(|(_, v)| v.as_str());
     let path = target.split('?').next().unwrap_or("/");
-    let upload = is_upload(&pool.routes, parts.method.as_str(), path);
+    let upload = upload_rule(&pool.routes, parts.method.as_str(), path);
     let limit = body_limit(&pool.app.config, content_type, upload);
     // The deadline covers reading the body too, so a slow sender can't hold
     // a connection open for ever.
@@ -1384,7 +1384,7 @@ impl Local {
         let config = &self.pool.app.config;
         let id = format!("export-{n:x}");
         let (env, handles) = (self.env.values(), self.env.secrets().scoped(&id).handles());
-        let incoming = Incoming { method: "GET", target, headers: &headers, body: &[], ip: "127.0.0.1".into(), id, now, env: &env, secrets: &handles, upload: false, config };
+        let incoming = Incoming { method: "GET", target, headers: &headers, body: &[], ip: "127.0.0.1".into(), id, now, env: &env, secrets: &handles, upload: UploadRule::default(), config };
         let req = match build(&incoming) {
             Ok(b) => b.req,
             Err((status, e)) => return Reply::error(status, json!({"error": e})),

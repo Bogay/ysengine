@@ -12,7 +12,7 @@ use crate::config::{check_config, AppConfig};
 use crate::files::{read_content, Statics};
 use std::collections::BTreeMap;
 use crate::load::{load, Yaml};
-use crate::router::{find, Found, Route};
+use crate::router::{find, never_reached, Found, Route, UploadRule};
 use crate::secrets::Secrets;
 use serde_json::{json, Map, Value as Json};
 use std::path::{Path, PathBuf};
@@ -234,22 +234,27 @@ pub struct RouteRow {
     pub path: String,
     pub handler: String,
     pub middleware: Vec<String>,
-    /// Marked `upload: true`.
-    pub upload: bool,
+    pub upload: UploadRule,
+    /// The earlier row that takes all its requests (its number, from 1).
+    pub behind: Option<usize>,
 }
 
-/// A route row's options map: `{upload: true}`. Gives `upload`.
-fn route_options(v: &Json) -> Result<bool, String> {
+/// A route row's options map: `{upload: true, upload-mb: 1}`.
+fn route_options(v: &Json) -> Result<UploadRule, String> {
     let Json::Object(m) = v else { unreachable!("a map") };
-    let mut upload = false;
+    let mut rule = UploadRule::default();
     for (k, v) in m {
         match (k.as_str(), v) {
-            ("upload", Json::Bool(b)) => upload = *b,
+            ("upload", Json::Bool(b)) => rule.any_body = *b,
             ("upload", other) => return Err(format!("upload is true or false, not {other}")),
-            (k, _) => return Err(format!("no route option {k:?}: the one there is upload")),
+            ("upload-mb", v) => match v.as_u64().filter(|n| (1..=4096).contains(n)) {
+                Some(n) => rule.max_mb = Some(n as usize),
+                None => return Err(format!("upload-mb is a whole number from 1 to 4096, not {v}")),
+            },
+            (k, _) => return Err(format!("no route option {k:?}: there are upload and upload-mb")),
         }
     }
-    Ok(upload)
+    Ok(rule)
 }
 
 /// How many asks (crypto, random) one actor event may make.
@@ -429,9 +434,13 @@ impl Isolate {
                 handler: label,
                 middleware: global_mw.iter().chain(&own_mw).map(|(_, n)| n.clone()).collect(),
                 upload: route.upload,
+                behind: None,
             });
             iso.routes.push(route);
             iso.chains.push(chain);
+        }
+        for (i, first) in never_reached(&iso.routes) {
+            iso.rows[i].behind = Some(first + 1);
         }
         for (name, slot) in [("not-found", 0), ("not-allowed", 1)] {
             let (f, _) = resolve(&iso.inst, &Value::str(name), "the prelude's")?;
@@ -505,7 +514,7 @@ impl Isolate {
     }
 
     /// The route table, for the host to see which routes take uploads
-    /// before it reads a body ([`crate::router::is_upload`]).
+    /// before it reads a body ([`crate::router::upload_rule`]).
     pub fn routes(&self) -> &[Route] {
         &self.routes
     }

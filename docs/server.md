@@ -59,7 +59,14 @@ then optionally an options map: `[PUT, /files/:name, save, [need-account], {uplo
   param can hold `/` (from `%2F`) or be `..`: check it before using it as a file name or key.
 - **handler**, **middleware**: names of functions in main.ys.
 - **options**: `{upload: true}` makes any body on the route an upload (`req.upload`), even
-  JSON or text, up to `limits.upload-mb` (see "Uploads").
+  JSON or text, up to `limits.upload-mb` (see "Uploads"). `{upload-mb: 1}` sets a smaller limit
+  for uploads on this route, where another route needs a large one.
+- **`routes-at(prefix routes)`** puts a plugin's routes in another place:
+  `vec(concat(site-routes routes-at('/games' SHELF-ROUTES)))` has the shelf at `/games/shelf.json`.
+  It moves only the rows: a plugin whose answers name its own addresses has to know the prefix too
+  (the shelf's option `'at'`), and `ADMIN-ROUTES` and `CREATION-LINK-ROUTES`, with links to `/admin`
+  and `/c/`, stay where they are. `gay-server routes` lists the outcome, and says which row is never
+  reached because an earlier one takes its requests.
 
 The app's `middleware` wraps each route's own: it runs first (outermost first), so a
 route's middleware sees what it added (`session-load`'s `req.account` for
@@ -134,8 +141,8 @@ out. A broken multipart body is a 400.
 a magic number) without keeping them. A handle means nothing to another request or to
 `later` work.
 
-Uploads may be up to `limits.upload-mb` (10 MB); the request gets a 413 past that, before
-the app sees it. Other bodies keep `limits.body-kb` (1 MB), and a form's text fields count
+Uploads may be up to `limits.upload-mb` (10 MB), or less on a route with its own `upload-mb`; the
+request gets a 413 past that, before the app sees it. Other bodies keep `limits.body-kb` (1 MB), and a form's text fields count
 against it too.
 
 ### Answers

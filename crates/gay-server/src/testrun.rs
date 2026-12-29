@@ -30,7 +30,7 @@ use crate::storage::{migrations, Slot};
 use crate::isolate::{scheduled_event, App, Isolate, Reply, Step};
 use crate::load::{load, Yaml};
 use crate::request::{build, Incoming};
-use crate::router::is_upload;
+use crate::router::upload_rule;
 use gay_server_core::secrets::{Secrets, TEST_NONCE};
 use serde_json::Value;
 use std::path::Path;
@@ -161,7 +161,7 @@ fn run_one(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), String> 
                 now: case.now,
                 env: &case.env,
                 secrets: &handles,
-                upload: is_upload(iso.routes(), &case.method, path),
+                upload: upload_rule(iso.routes(), &case.method, path),
                 config: &app.config,
             };
             match build(&incoming) {

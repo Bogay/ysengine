@@ -5,6 +5,7 @@
 use gay_server::config::AppConfig;
 use gay_server::load::{load, MultipartInput, ServerMultipart};
 use gay_server::request::{build, Incoming, Upload};
+use gay_server::router::UploadRule;
 use gay_server::server::{start, Options, Running};
 use serde_json::{json, Map, Value};
 use sha2::{Digest, Sha256};
@@ -42,7 +43,7 @@ type Built = (Map<String, Value>, Vec<Upload>);
 fn req(content_type: Option<&str>, body: &[u8], upload: bool, config: &AppConfig) -> Result<Built, (u16, String)> {
     let headers: Vec<(String, String)> = content_type.map(|t| ("content-type".to_string(), t.to_string())).into_iter().collect();
     let env = Map::new();
-    let b = build(&Incoming { method: "POST", target: "/up", headers: &headers, body, ip: "1.2.3.4".into(), id: "t".into(), now: 0, env: &env, secrets: &env, upload, config })?;
+    let b = build(&Incoming { method: "POST", target: "/up", headers: &headers, body, ip: "1.2.3.4".into(), id: "t".into(), now: 0, env: &env, secrets: &env, upload: UploadRule { any_body: upload, max_mb: None }, config })?;
     Ok((b.req, b.uploads))
 }
 
@@ -227,6 +228,32 @@ fn over_http() {
 }
 
 #[test]
+fn a_route_with_a_smaller_limit() {
+    let main = "routes =: vec(concat(routes-at('/small/er' SMALL) [['POST' '/big' 'raw']]))\n\
+SMALL =::\n- [POST, /, raw, {upload: true, upload-mb: 1}]\n- [POST, '/:id', raw, {upload-mb: 9}]\n\
+defn raw(req): text(str(req.upload.size))\n";
+    // SMALL is above routes: a value uses what is above it.
+    let (routes, rest) = main.split_once('\n').unwrap();
+    let main = format!("{rest}{routes}\n");
+    let dir = app("small", &main, "limits: {upload-mb: 2}\n");
+    let s = serve(&dir);
+    let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+    let send = |path: &str, size: usize| {
+        let r = agent.post(format!("http://{}{path}", s.addr)).header("content-type", "application/octet-stream").send(&vec![7u8; size]);
+        let mut r = r.unwrap();
+        (r.status().as_u16(), r.body_mut().read_to_string().unwrap())
+    };
+    let mb = 1 << 20;
+    assert_eq!(send("/small/er", mb), (200, mb.to_string()));
+    let (status, body) = send("/small/er", mb + 1);
+    assert!(status == 413 && body.contains("more than 1 MB (the route's upload-mb)"), "{status} {body}");
+    assert_eq!(send("/big", mb + 1).0, 200);
+    // The app's own limit holds where a route allows more.
+    let (status, body) = send("/small/er/x", 2 * mb + 1);
+    assert!(status == 413 && body.contains("more than 2 MB (app.yaml"), "{status} {body}");
+}
+
+#[test]
 fn route_options_are_checked() {
     let bad = |rows: &str| {
         let dir = app("bad-route", &format!("routes =::\n{rows}\ndefn h(req): text('ok')\n"), "");
@@ -236,6 +263,7 @@ fn route_options_are_checked() {
         }
     };
     assert!(bad("- [POST, /a, h, {uplaod: true}]").contains("no route option"));
+    assert!(bad("- [POST, /a, h, {upload-mb: 0}]").contains("from 1 to 4096"));
     assert!(bad("- [POST, /a, h, {upload: yes please}]").contains("true or false"));
     assert!(bad("- [POST, /a, h, {upload: true}, []]").contains("comes last"));
 }

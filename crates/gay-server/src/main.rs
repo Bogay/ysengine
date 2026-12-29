@@ -345,8 +345,10 @@ fn main() {
             });
             for r in iso.rows() {
                 let mw = if r.middleware.is_empty() { String::new() } else { format!("  [{}]", r.middleware.join(" ")) };
-                let up = if r.upload { "  {upload: true}" } else { "" };
-                println!("{:<7} {:<30} {}{mw}{up}", r.method, r.path, r.handler);
+                let options: Vec<String> = [r.upload.any_body.then(|| "upload: true".into()), r.upload.max_mb.map(|n| format!("upload-mb: {n}"))].into_iter().flatten().collect();
+                let up = if options.is_empty() { String::new() } else { format!("  {{{}}}", options.join(", ")) };
+                let behind = r.behind.map(|n| format!("  (never reached: row {n} takes its requests)")).unwrap_or_default();
+                println!("{:<7} {:<30} {}{mw}{up}{behind}", r.method, r.path, r.handler);
             }
         }
         _ => die(USAGE),

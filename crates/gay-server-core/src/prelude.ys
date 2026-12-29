@@ -538,6 +538,22 @@ defn cors-with(headers):
 # cors-with(CORS-HEADERS): any origin may call.
 defn cors(next): cors-with(CORS-HEADERS).call(next)
 
+# ---- a plugin's routes in another place
+
+# Routes under a prefix: routes-at("/games" SHELF-ROUTES) gives /shelf.json
+# at /games/shelf.json.
+defn routes-at(prefix routes):
+  when not(re-matches(/(\/[^\/:*]+)+/ str(prefix))):
+    die: str("routes-at wants a prefix like /games, not " pr-str(prefix))
+  =>: mapv(\(server-impl-route-at(prefix _)) routes)
+
+defn server-impl-route-at(prefix route):
+  path =: when(coll?(route) second(route))
+  cond:
+    not(string?(path)): route      # the server says what is wrong with it
+    path == "/": assoc(vec(route) 1 prefix)
+    else: assoc(vec(route) 1 str(prefix path))
+
 # ---- answers when no route matches (main.ys may replace them), with
 # app.yaml error-headers as the server's other errors have
 
