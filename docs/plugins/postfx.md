@@ -205,11 +205,13 @@ more with one of them on:
 |---|---|
 | `ao` | 2.0 (about 2 more with `size: 1`) |
 | `shafts` | 2.1 |
+| `dof` | 2.6 |
 | `bloom` | 1.3 |
 | `tonemap` | 0.7 |
 | `fxaa` | 1.6 |
 | `ao`, `shafts` and `fxaa` | 4.9 |
-| all five | 6.1 |
+| all but `dof` | 6.1 |
+| all six | 8.2 |
 
 Together they cost less than their sum, because each number holds the cost of having a post pass at
 all. Give players a switch for slow graphics cards.
@@ -229,6 +231,8 @@ all. Give players a switch for slow graphics cards.
 - `dof` blurs by what is nearest in each pixel, so what is seen through a window pane blurs as far as
   the pane does. What a blurred thing in front hides isn't in the picture, so its soft edge shows a
   blur of what is beside it.
+- In a game with `hdr: true`, a lamp many times brighter than white gets a slightly ragged rim
+  from `dof`. The glow of `bloom` covers it.
 - The game's own passes after `dof` see the depth as sharp as it was: an outline from `depth` stays
   crisp over the blur. Give it `"after" "scene"` to blur it too.
 - `fxaa` can't join what is drawn in pieces. A thing thinner than a pixel, such as a far fence or
