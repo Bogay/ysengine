@@ -30,8 +30,6 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 
-// `old`: on play.html?core=0, where the game runs on engine.js's own game flow.
-const CORE = process.argv.includes('old') ? '?core=0' : '';
 const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const root = fileURLToPath(new URL('..', import.meta.url));
@@ -137,7 +135,7 @@ try {
   {
     const ctx = await browser.newContext();
     const q = await ctx.newPage();
-    await q.goto(`${base}play.html${CORE}#pong`);
+    await q.goto(`${base}play.html#pong`);
     await q.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
     const made = await q.evaluate(async () => {
       const top = await navigator.storage.getDirectory();
@@ -157,7 +155,7 @@ try {
   // circles, so asking throws, as here.
   const asked = [];
   await p.route('**/game-packs/**', (r) => { asked.push(r.request().url()); return r.abort(); });
-  await p.goto(`${base}play.html${CORE}#zzp-hub`);
+  await p.goto(`${base}play.html#zzp-hub`);
   await p.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
   // getState is async, so poll it from here.
   const until = async (what, f, secs = 60) => {
@@ -204,7 +202,7 @@ try {
   const visit = async () => {
     // A real load each time: going to the same URL again only changes the #fragment.
     await later.goto('about:blank');
-    await later.goto(`${base}play.html${CORE}#pong`);
+    await later.goto(`${base}play.html#pong`);
     await later.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
   };
   const ask = (h) => later.evaluate(async (h) => {

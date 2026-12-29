@@ -2,8 +2,7 @@
 // main.ys with the game running beside it (examples/sketch/main.ys). This page only
 // starts it, and keeps the code in the address when it asks (Share):
 // #code=<the code, deflate-raw, base64url>. A link with one opens that code.
-import { openYs } from './ys.js';
-import { Game, attachInput } from './engine.js';
+import { attachInput } from './engine.js';
 import { CoreGame } from './core-game.js';
 import { makeRenderer, showNoRenderer } from './gpu.js';
 import { Project, IdbStore, MemoryStore } from './project.js';
@@ -35,15 +34,6 @@ if (packed) {
   }
 }
 
-let ys;
-try {
-  ys = openYs();
-} catch (e) {
-  say(e.message, true);
-  throw e;
-}
-ys.onStderr = (t) => console.error(t);
-
 let made;
 try {
   made = await makeRenderer($('screen'), params.get('renderer') || 'auto');
@@ -64,9 +54,8 @@ if (project.storeProblem) {
   project = await new Project('sketch-page', sketchUrl, new MemoryStore(), undefined, { siteless: true }).open();
 }
 
-// ?core=0: on engine.js's own game flow, as on play.html.
-const game = new (params.get('core') === '0' ? Game : CoreGame)({
-  ys, canvas, name: 'sketch', renderer,
+const game = new CoreGame({
+  canvas, name: 'sketch', renderer,
   gameUrl: sketchUrl, srcUrl: new URL('src/', root),
   folder: new ProjectFolder(project),
   pageEnv: { sketch: code == null ? {} : { code } },
@@ -120,7 +109,7 @@ try {
     if (!r.ok) throw new Error(`examples/sketch/main.ys: HTTP ${r.status}`);
     return r.text();
   });
-  await Promise.all([game.init(), ys.ready]);
+  await game.init();
   await game.load(await src, { keepState: false });
   fit();
   if (game.error) say(game.error, true);

@@ -1,34 +1,29 @@
-// node web/parity.test.mjs: the browser engine (web/engine.js on its wasm module),
-// the game core in the browser's wasm module (WebGame, web/engine/src/game.rs) and
+// node web/parity.test.mjs: the browser page's game (web/core-game.js), the game core
+// in the browser's wasm module without a page (WebGame, web/engine/src/game.rs) and
 // the desktop engine (gay-core, through `gay shot`) play the same recordings and
 // must end in the same state. In Node with no browser, as web/load.test.mjs.
 //
-// This is the yardstick for moving the browser's game flow into Rust
-// (web/ENGINE.md): the browser path that replaces engine.js has to pass it too,
-// and a difference found here is a place where the two engines disagree today.
-//
 // Each game in GAMES has a recording (its demo.jsonl). The desktop replays it
-// with `gay shot --input ... --state`; the browser engine gets the same inputs,
+// with `gay shot --input ... --state`; the page's game gets the same inputs,
 // one per update, in place of what the page's events would have made. Then the
-// two states are compared, value by value; KNOWN lists the paths that differ
+// two states are compared, value by value; `known` lists the paths that differ
 // today, with why.
 //
-// Skipped when web/engine/pkg or web/physics/pkg is not built
-// (scripts/build-web.sh) or there is no release build of gay (cargo build --release).
+// Skipped when web/engine/pkg is not built (scripts/build-web.sh engine) or there
+// is no release build of gay (cargo build --release).
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { skip } from './test-skip.mjs';
-import { Game } from './engine.js';
-import { openYs } from './ys.js';
+import { CoreGame } from './core-game.js';
+import { differences } from './state-diff.mjs';
 import { loadEngine } from './wasm.js';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
-const built = (pkg, file) => existsSync(new URL(`${pkg}/pkg/${file}`, import.meta.url));
-if (!built('engine', 'gay_engine_web_bg.wasm') || !built('physics', 'gay_physics_web_bg.wasm')) {
-  skip('web-pkg', 'web/engine/pkg or web/physics/pkg is not built (scripts/build-web.sh)');
+if (!existsSync(new URL('engine/pkg/gay_engine_web_bg.wasm', import.meta.url))) {
+  skip('web-pkg', 'web/engine/pkg is not built (scripts/build-web.sh engine)');
   process.exit(0);
 }
 const gay = `${root}target/release/gay`;
@@ -85,30 +80,6 @@ function recording(file) {
   return { head, inputs };
 }
 
-/** Where two values differ, as dotted paths (at most `max`). Numbers are equal
- *  when they are the same number: 1 and 1.0 are one value in JSON. */
-export function differences(a, b, at = '', out = [], max = 20) {
-  if (out.length >= max) return out;
-  const kind = (v) => (v === null ? 'null' : Array.isArray(v) ? 'array' : typeof v);
-  if (kind(a) !== kind(b)) {
-    out.push(`${at || '(state)'}: desktop ${JSON.stringify(a)?.slice(0, 80)}, browser ${JSON.stringify(b)?.slice(0, 80)}`);
-  } else if (kind(a) === 'array') {
-    if (a.length !== b.length) out.push(`${at || '(state)'}: desktop has ${a.length} items, browser ${b.length}`);
-    for (let i = 0; i < Math.min(a.length, b.length); i++) differences(a[i], b[i], `${at}[${i}]`, out, max);
-  } else if (kind(a) === 'object') {
-    for (const k of new Set([...Object.keys(a), ...Object.keys(b)])) {
-      const p = at ? `${at}.${k}` : k;
-      if (!(k in a)) out.push(`${p}: only in the browser`);
-      else if (!(k in b)) out.push(`${p}: only on the desktop`);
-      else differences(a[k], b[k], p, out, max);
-      if (out.length >= max) break;
-    }
-  } else if (a !== b) {
-    out.push(`${at || '(state)'}: desktop ${JSON.stringify(a)}, browser ${JSON.stringify(b)}`);
-  }
-  return out;
-}
-
 const freePort = () => new Promise((ok) => {
   const s = createServer().listen(0, '127.0.0.1', () => {
     const { port } = s.address();
@@ -123,7 +94,6 @@ for (let i = 0; ; i++) {
   if (i > 100) { server.kill(); throw new Error('web/serve.py did not start'); }
   await new Promise((r) => setTimeout(r, 50));
 }
-const wasmUrl = `${base}web/engine/pkg/gay_engine_web_bg.wasm`;
 mkdirSync(`${root}out/parity`, { recursive: true });
 
 let failed = 0;
@@ -147,14 +117,13 @@ function desktopState(name, file) {
 async function browserState(name, { head, inputs }, every = 1) {
   const logs = [];
   const gameUrl = new URL(`examples/games/${name}/`, base);
-  const ys = openYs({ wasmUrl });
-  const game = new Game({
-    ys, canvas: standInCanvas(), gameUrl, srcUrl: new URL('src/', base), name, renderer: standInRenderer(),
+  const game = new CoreGame({
+    canvas: standInCanvas(), gameUrl, srcUrl: new URL('src/', base), name, renderer: standInRenderer(),
     log: (t) => logs.push(String(t)),
   });
   game.seed = head.seed ?? 1;
   const text = await (await netFetch(new URL('main.ys', gameUrl))).text();
-  await Promise.all([game.init(), ys.ready]);
+  await game.init();
   await game.load(text, { keepState: false });
   // The recorded inputs, in place of the ones the page's events make.
   let next = null;

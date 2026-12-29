@@ -12,7 +12,7 @@ const PAGE = 10;
 const AGAIN_MS = 250;
 
 export class PerfOverlay {
-  /** @param {any} game the page's Game (engine.js) or CoreGame (core-game.js) */
+  /** @param {any} game the page's CoreGame (web/core-game.js) */
   constructor(game) {
     this.game = game;
     this.shown = false;
@@ -50,12 +50,7 @@ export class PerfOverlay {
   /** The memory lines. The game's memory is sampled while the overlay shows
    *  (or the profiler is on). */
   memory(on) {
-    const { game } = this;
-    if (game.core) return game.core.memoryLines(on);
-    if (!game.ys?.stateBytes) return [];
-    const mem = game.memoryWatch();
-    mem.set(on || !!game.profiling);
-    return mem.overlay();
+    return this.game.core?.memoryLines(on) ?? [];
   }
 
   /** The text of engine://performance.json (crates/gay-ys-host/src/record.rs),
@@ -64,7 +59,7 @@ export class PerfOverlay {
     const { game } = this;
     const frames = game.config['performance-record'] === true && game.frameHistory();
     if (!frames) return undefined;
-    const [state, heap] = game.core ? game.core.memoryNow() : await game.memorySample().then((s) => [s.stateBytes, s.heapBytes]);
+    const [state, heap] = game.core?.memoryNow() ?? [0, 0];
     return frames.record(game.config.title ?? 'GAY Engine', game.config.version ?? undefined, game.config['tick-rate'] || 0,
       game.renderer?.gpuTiming, state, heap);
   }

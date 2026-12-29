@@ -24,15 +24,10 @@ check`). A file opts in with `// @ts-check` on its first line and a place in the
 `files`. A field set outside the constructor (by `??=`, another file or the page) is declared
 there with its `@type`.
 
-[ENGINE.md](ENGINE.md) maps `engine.js` onto the desktop's code part by part, and
-`web/parity.test.mjs` checks that the two play the example recordings to the same state.
+[ENGINE.md](ENGINE.md) says what the page does and what the game core does, and
+`web/parity.test.mjs` checks that the browser and the desktop play the example recordings to the
+same state.
 
-The pages run on ysc, the engine's own YS runtime (`web/ysc.js`): the prelude loads in
-under half a second, ticks take a fraction of a millisecond, and it runs on the page
-with no worker, in any current browser.
-
-Until 0.3.0 a page could also run on ys.wasm (libys's WASI build, in a Web Worker) with
-`?runtime=libys`; that was removed, and the parameter now only logs a warning.
 `serve.py` sends COOP/COEP headers (`--plain` leaves them out).
 
 ## What you get
@@ -74,33 +69,22 @@ natively.
 page (edit.js / play.js / sketch.js, engine.js)
   update loop, input, audio, net
   wasm.js loads web/engine, one wasm module:
-    ysc.js ── ysc: compile YS, keep the state, run init / update / view
-    gpu.js ── wgpu renderer ◄── the view, as packed bytes
+    core-game.js ── the game core: compile YS, keep the state, run init / update / view
+    gpu.js ──────── wgpu renderer ◄── the view, as packed bytes
 ```
 
 `web/engine` compiles the engine's own Rust (crates/gay-ys-host, crates/gay-render/src/draw/, crates/gay-render/src/gpu/,
 crates/gay-formats/src/yaml_out.rs, ...) unchanged into one module of 7.6 MB (2.3 MB gzipped), which
-every page loads once. Physics (`web/physics`) is a second module that only games
-using it load.
+every page loads once.
 
-- `ysc.js` loads the ysc wasm module once per page; every game on it (the editor and
-  each game it hosts) is its own instance, with its own names. `eval(source)` compiles
-  and evaluates YS, and `call(name, ...args)` calls a function directly, which is what
-  the per-tick calls (`engine-start`, `engine-tick`, from `crates/gay-core/src/driver.ys`) use. The state
-  stays in the runtime between ticks, so only the input goes in and only the view and
-  effects come out. `game.getState()` fetches the state.
-- `play.html` runs a game on the desktop's own `Game` (`crates/gay-core/src/game/`, exported as
-  `WebGame`): `core-game.js` hands it the game's files and each update's input, and `engine.js`
-  does the drawing, the sound, the input and the storage around it. `?core=0` goes back to
-  `engine.js`'s own flow; a sandboxed frame always runs on the core
-  ([ENGINE.md](ENGINE.md)).
-- `engine.js`'s own flow follows `crates/gay-core/src/game/`: it loads `src/prelude.ys` (`serve.py` joins
-  `crates/gay-core/prelude/*.ys` into it) + `main.ys` + `crates/gay-core/src/driver.ys` into the runtime, then drives
-  `init`, `update` and `view`. A tick that runs past 5 s stops with an error instead of
-  freezing the tab. The rules it shares with the desktop come from `src/` in
-  `web/engine` (`rules.rs`): the engine version and file formats, config `requires:`,
-  joining the game's files and naming the file and line of an error, save slots, and
-  plugin manifests with config `plugins:`.
+- `core-game.js` runs a game on the desktop's own `Game` (`crates/gay-core/src/game/`, exported as
+  `WebGame`): it hands over the game's files and each update's input, and `engine.js` does the
+  drawing, the sound, the input and the storage around it. Every game on the page (the editor
+  and each game it hosts) has its own core in the one module. The state stays there between
+  ticks, so only the input goes in and only the view and effects come out; `game.getState()`
+  fetches the state. A tick that runs past 5 s stops with an error instead of freezing the tab.
+- The page shares more rules with the desktop (`rules.rs` in `web/engine`): file formats, config
+  `requires:`, save slots, and package files a config replaces.
 - The view reaches the wgpu renderer as packed bytes (`crates/gay-render/src/packed.rs`) that it reads in
   place; editors that read the view in JS (hosted games' viewports) get JSON instead.
 - `fs` effects (`fs.js`, see `docs/prelude/fs.md`) work in the game's folder through
@@ -171,20 +155,14 @@ so the page draws at the game's size there and lets the browser scale it up.
 
 ## Physics
 
-`web/physics` builds the engine's physics (`crates/gay-physics`, Rapier 2D and 3D) for
-`wasm32-unknown-unknown` with the same wasm-bindgen as the renderer. The game core on
-`play.html` has the same code inside; `engine.js`'s own flow
-loads this module the first time a game returns a `physics` effect, steps it before each
-update and applies the effects after, as `crates/gay-core/src/game/` does. Rapier runs with
-enhanced-determinism, so a game gives the same bodies in the browser as on the
-desktop: `examples/games/tumble` ends 120 ticks bit for bit equal to `gay shot`.
-The build is 3.1 MB (about 1 MB gzipped). Without it, a game that uses physics
-stops with an error.
+The engine's physics (`crates/gay-physics`, Rapier 2D and 3D) is inside the game core in the
+engine's module, and runs with enhanced-determinism, so a game gives the same bodies in the
+browser as on the desktop: `examples/games/tumble` ends 120 ticks bit for bit equal to `gay shot`.
 
 ## Hosted games
 
 `host.js` is the browser's `crates/gay/src/host.rs`. A game's `game` effects open other
-games (see `docs/prelude/host.md`), each in its own ysc instance. Each one runs as a headless `Game` (`headless: true`: no canvas, no saves to
+games (see `docs/prelude/host.md`), each as a headless `CoreGame` with a core of its own (`headless: true`: no canvas, no saves to
 `localStorage`, no title or fullscreen). Hosted games advance inside the
 hosting game's updates, as on the desktop, and never stall them: each game's
 requests run in a promise chain of its own that the host doesn't wait for, so

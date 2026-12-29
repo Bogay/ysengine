@@ -18,10 +18,8 @@
 //     between), however many ran, and none after a recall;
 //   - a hosted game's reload keeps its state and runs the changed file;
 //   - host-debug stops a hosted game at its next tick.
-// `node web/host.e2e.mjs old` runs it all on play.html?core=0, where the
-// hosting game and each hosted game run on engine.js's own game flow.
 // It writes its games under examples/games/zzh-*/ and removes them after.
-// Needs web/engine/pkg and web/physics/pkg (scripts/build-web.sh).
+// Needs web/engine/pkg (scripts/build-web.sh engine).
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
@@ -45,7 +43,6 @@ const hosting = (name, init, update = '') => {
   fs.writeFileSync(`${d}/main.ys`, `defn init(env):\n  fx({} ${init} host-play("b"))\n\ndefn update(s in):\n  ${update || 's'}\n\ndefn view(s):\n  vector:\n    hash-map("rect" [0 0 10 10] "color" "#fff")\n`);
   return d;
 };
-const CORE = !process.argv.includes('old');
 const made = [];
 let failed = 0;
 const check = (what, ok, detail = '') => { if (!ok) failed++; console.log(`${ok ? 'ok  ' : 'FAIL'} ${what}${ok ? '' : `: ${detail}`}`); };
@@ -113,7 +110,7 @@ try {
     const p = await b.newPage();
     const logs = [];
     p.on('console', (m) => logs.push(m.text()));
-    await p.goto(`${base}play.html${CORE ? '' : '?core=0'}#${name}`);
+    await p.goto(`${base}play.html#${name}`);
     await p.waitForFunction(() => window.game?.hasState, null, { timeout: 120000 });
     return [p, logs];
   };
@@ -137,7 +134,7 @@ try {
       const h = hs.games.get('b');
       const wait = async (f) => { for (let t = Date.now(); !f() && Date.now() - t < 20000;) await new Promise((r) => setTimeout(r, 50)); return f(); };
       await h.send('debug', () => hs.request(h, { game: 'debug', id: 'b', on: true, 'break-next': true }));
-      const paused = await wait(() => h.game.ys.debugPaused());
+      const paused = await wait(() => h.game.debugPaused());
       const at = h.tick;
       await new Promise((r) => setTimeout(r, 300));
       const held = h.tick === at;
@@ -146,8 +143,6 @@ try {
       return { paused, held, ran, err: h.problem };
     });
     check('host-debug: the hosted game stops at its next tick and runs on once it is off', dbg.paused && dbg.held && dbg.ran && !dbg.err, JSON.stringify(dbg));
-    const on = await p.evaluate(() => [!!window.game.core, !!window.game.hosts.games.get('b').game?.core]);
-    check(`the hosting game and the hosted game run on ${CORE ? 'the game core' : 'engine.js'}`, on[0] === CORE && on[1] === CORE, JSON.stringify(on));
     await p.close();
   }
   {

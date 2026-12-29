@@ -13,8 +13,7 @@
 // - copy/<id>: one of the studio's copies (web/project.js Copies), kept in
 //   this browser: a game's folder with edits of its own, or a zip's files.
 // - url:<folder URL>: any folder served with files.json or sources.json.
-import { openYs } from './ys.js';
-import { Game, attachInput } from './engine.js';
+import { attachInput } from './engine.js';
 import { CoreGame } from './core-game.js';
 import { makeRenderer, showNoRenderer } from './gpu.js';
 import { ServerFolder, pickFile, saveFile } from './fs.js';
@@ -94,18 +93,12 @@ async function folderFor() {
   return new ProjectFolder(project);
 }
 
-let ys;
-try {
-  ys = openYs();
-} catch (e) {
-  say(e.message, true);
-  throw e;
-}
-ys.onStderr = (t) => console.error(t);
-ys.onProgress = (got, total) => {
-  const mb = (n) => (n / 1e6).toFixed(1);
-  say(total ? `loading the engine: ${mb(got)} of ${mb(total)} MB…` : `loading the engine: ${mb(got)} MB…`);
-};
+const mb = (n) => (n / 1e6).toFixed(1);
+let loading = true;
+const engine = loadEngine(undefined, (got, total) => {
+  if (loading) say(total ? `loading the engine: ${mb(got)} of ${mb(total)} MB…` : `loading the engine: ${mb(got)} MB…`);
+});
+engine.catch(() => {});   // said where the page waits for it
 
 // The engine's wgpu renderer; without WebGPU or WebGL2 the page says so
 // instead of opening the editor.
@@ -113,7 +106,7 @@ let made;
 try {
   made = await makeRenderer($('screen'), params.get('renderer') || 'auto');
 } catch (e) {
-  ys.onProgress = () => {};
+  loading = false;
   say(e.message, true);
   showNoRenderer($('screen'), e);
   throw e;
@@ -135,9 +128,8 @@ function studioInfo() {
   };
 }
 
-// ?core=0: on engine.js's own game flow, as on play.html.
-const game = new (params.get('core') === '0' ? Game : CoreGame)({
-  ys, canvas, name: 'editor', renderer,
+const game = new CoreGame({
+  canvas, name: 'editor', renderer,
   gameUrl: new URL('editor/', root), srcUrl: new URL('src/', root),
   rootUrl: spec.url,
   folder,
@@ -243,7 +235,7 @@ try {
     if (!r.ok) throw new Error(`editor/main.ys: HTTP ${r.status}`);
     return r.text();
   });
-  await Promise.all([game.init(), ys.ready]);
+  await Promise.all([game.init(), engine]);
   say(`opening ${spec.title}…`);
   await game.load(await src, { keepState: false });
   document.title = `${spec.title} - GAY Engine studio`;

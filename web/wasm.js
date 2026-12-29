@@ -1,9 +1,8 @@
 // The engine's wasm module (web/engine, built by scripts/build-web.sh into
-// web/engine/pkg): the YS runtime (ysc.js), the wgpu renderer (gpu.js) and
+// web/engine/pkg): the game core with its YS runtime (core-game.js), the wgpu renderer (gpu.js) and
 // the engine's own helpers (font metrics, packed views, the YAML writer), in
 // one module that compiles src/ code unchanged. Every page needs it to draw.
-// A page loads it once, whatever uses it first; physics (web/physics) stays a
-// module of its own, loaded by the games that use it.
+// A page loads it once, whatever uses it first.
 
 const PKG = new URL('engine/pkg/', import.meta.url);
 
@@ -95,17 +94,12 @@ export function loadedEngine() {
   return loaded;
 }
 
-/** A config() answer of the YS runtime with the keys of its groups in one
- *  flat map (crates/gay-formats/src/config_keys.rs), and as the game wrote
- *  it (`written`, what a hosting game sees). A key at its place from before
- *  the groups is the answer's error. For web/engine.js, once the module is
- *  loaded; the core flattens its own. */
-export function flatConfig(answer) {
-  if (answer.error) return answer;
-  try {
-    const flat = JSON.parse(loadedEngine().flatConfig(JSON.stringify(answer.data ?? null)));
-    return { ...answer, data: flat, written: answer.data ?? {} };
-  } catch (e) {
-    return { ...answer, error: e.message };
-  }
+/** The editor's Code tool: answer a {"fs" "code" ...} request for a game
+ *  whose YS files are `files` ({path: text}) with this prelude
+ *  (crates/gay-ys-host/src/code.rs). Loads the engine's module if nothing did. */
+export async function codeRequest(req, files, prelude) {
+  const m = await loadEngine();
+  const r = JSON.parse(m.code_request(JSON.stringify(req), JSON.stringify(files), prelude));
+  if ('err' in r) throw new Error(r.err);
+  return r.ok;
 }

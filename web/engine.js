@@ -1,9 +1,8 @@
 // @ts-check
-// The browser side of GAY Engine: the same protocol as crates/gay-core/src/game/ (prelude +
-// main.ys + driver loaded into one persistent YS runtime, then direct calls to
-// the driver's engine-start/engine-tick). The state stays in the runtime
-// between ticks, as in crates/gay-core/src/game/. Drawing goes to the engine's own wgpu
-// renderer (gpu.js) on WebGPU or WebGL2, which draws what the desktop draws.
+// The page around a game: its input, sound, windows, files and storage, the loop, online play,
+// and drawing with the engine's own wgpu renderer (gpu.js) on WebGPU or WebGL2, which draws what
+// the desktop draws. The game itself (loading, init, update, view, physics, hot reload) runs on
+// the game core in the engine's wasm module: web/core-game.js's CoreGame, which extends this Game.
 
 import { GameAudio } from './audio.js';
 import { hostMeshEffect } from './host-meshes.js';
@@ -17,8 +16,7 @@ import { GamePacks } from './game-packs.js';
 import { Passkey, SecretVault } from './secrets.js';
 import { Notifier, checkNotify } from './notify.js';
 import { gameVideoEffect, gameVideoTick } from './video.js';
-import { codeRequest } from './ysc.js';
-import { flatConfig, loadEngine, loadedEngine } from './wasm.js';
+import { codeRequest, loadEngine, loadedEngine } from './wasm.js';
 import { fallbackRasterizer, fallbackStyle } from './fallback-font.js';
 import { feedCanvases, rememberWebGpuLost } from './gpu.js';
 import { Desk, MAIN as MAIN_WINDOW } from './desk.js';
@@ -243,23 +241,6 @@ function attachIme(canvas, game, h) {
   canvas.imeSync = (g) => (g.ime ? show(g) : hide());
 }
 
-// Physics (crates/gay-physics compiled to wasm by scripts/build-web.sh physics),
-// loaded the first time a game returns a `physics` effect.
-let physicsModule = null;
-async function loadPhysics() {
-  // @ts-ignore: scripts/build-web.sh physics builds it (and its types), so it may be missing.
-  physicsModule ??= import('./physics/pkg/gay_physics_web.js').then(async (m) => { await m.default(); return m; });
-  try {
-    return await physicsModule;
-  } catch (e) {
-    physicsModule = null;
-    throw new Error('web/physics is not built (scripts/build-web.sh physics)');
-  }
-}
-async function newPhysicsWorld() {
-  return new (await loadPhysics()).World();
-}
-
 /** The share of cosmetic particles drawn (`vfx-quality`, 0..1): `?vfx-quality=`
  *  on the page, else the game's config. */
 export function vfxQuality(config, search = globalThis.location?.search ?? '') {
@@ -388,14 +369,15 @@ function rollbackAdvantage(n, rate) {
 // browser's version of <game>/saves/<slot>.json. Storage can be missing or
 // full (private windows, sandboxed frames), so every access is guarded.
 const SAVE_PREFIX = 'gay-engine:';
+const NO_CORE = 'a Game needs the game core: use CoreGame (web/core-game.js)';
 // A game's secrets (the `secret` effect, crates/gay-http/src/lib.rs) are one localStorage
 // entry, "gay-engine-secrets:<game>", sealed with a key in IndexedDB
 // (web/secrets.js), never in the state or a save.
 
 export class Game {
-  constructor({ ys, canvas, gameUrl, srcUrl, log, name = 'game', renderer = null, res = 'auto', folder = null, headless = false, rootUrl = null, edit = null, pageEnv = null }) {
+  constructor({ canvas, gameUrl, srcUrl, log, name = 'game', renderer = null, res = 'auto', folder = null, headless = false, rootUrl = null, edit = null, pageEnv = null }) {
     // The relay keeps players on other YS runtimes out of the room (web/net.js).
-    if (!headless) net.setRuntime(() => ys.version ?? 'ysc');
+    if (!headless) net.setRuntime(() => loadedEngine()?.version() ?? 'ysc');
     // A game with `netcode: rollback` asks rooms for it (crates/gay/src/network/net.rs, D7).
     if (!headless) net.setNetcode(() => (this.rollbackWanted() ? 'rollback' : null));
     // And one with packages, which ones (plugins.lock; loadPacks).
@@ -404,7 +386,8 @@ export class Game {
     if (!headless) net.setSeats(() => this.openSeats());
     // Closing the tab of an open room's game leaves it (netLeave).
     if (!headless && typeof addEventListener === 'function') addEventListener('pagehide', () => { this.netLeave(); this.desk?.closeAll(); });
-    this.ys = ys;
+    /** @type {any} */ this.core = null;             // the game on the game core (web/core-game.js)
+    /** @type {() => void} */ this.notes = () => {};  // puts what the core said in the log, once it is loaded
     this.canvas = canvas;
     this.gameUrl = gameUrl;
     /** @type {ReturnType<typeof shippedFiles> | null} files.json's files, once asked for */
@@ -416,13 +399,11 @@ export class Game {
     this.headless = headless;
     // Set later, some from outside: declared here so tsc knows them (web/README.md).
     /** @type {any} */ this.prelude = undefined;      // the prelude's sources (load)
-    /** @type {any} */ this.driver = undefined;       // the driver's source (load)
     /** @type {any} */ this.sourceSet = undefined;    // the source plugins' SourceSet, once a source is opened
     /** @type {Notifier | undefined} */ this.notifier = undefined;
     /** @type {SecretVault | undefined} */ this.secretVault = undefined;
     /** @type {any} */ this.videos = undefined;       // PageVideos, once a video plays (web/video.js)
     /** @type {Set<string> | undefined} */ this.renamedWarned = undefined;
-    /** @type {Set<string> | undefined} */ this.overrideWarned = undefined;
     // A hosted game's, from its host (web/host.js): the host's renderer, muted,
     // files kept in memory and its to-host messages.
     /** @type {any} */ this.hostRenderer = undefined;
@@ -435,6 +416,12 @@ export class Game {
     /** @type {((text: string) => void) | undefined} */ this.onLogEffect = undefined;
     /** @type {boolean | undefined} */ this.paused = undefined;
     /** @type {string | undefined} */ this.netcodeOverride = undefined;
+    // Set as the game loads (web/core-game.js).
+    /** @type {string | undefined} */ this.sourceText = undefined;   // main.ys as it was loaded
+    /** @type {any} */ this.shaders = undefined;                     // the game's custom shaders
+    /** @type {number | undefined} */ this.configRate = undefined;   // the config's tick-rate, before any tick-rate effect
+    /** @type {Set<string> | undefined} */ this.reported = undefined;   // problems with what it drew, already in the log
+    /** @type {any[] | undefined} */ this.pageInbox = undefined;     // messages from the page, for the next input.from-host
     this.edit = edit;   // env.edit: {dir}, for the editor game (web/edit.js)
     this.pageEnv = pageEnv;   // more env keys from the page, not online: env.sketch (web/sketch.js), env.params (web/play.js)
     // Where a hosted game's `dir` starts from (web/host.js): the folder holding
@@ -460,10 +447,7 @@ export class Game {
     this.inMemory = false;   // a game package (host.js): it has no folder on the server (fs.js gameFile)
     this.hostFileUrls = null;
     this.particles = {};            // particle-registry: the systems the renderer draws
-    this.particlesFrom = null;      // what it was made from (JSON)
-    this.particleEdits = {};        // particles/, animations/ and vfx/ live edits since the start
     this.particlesVersion = 0;
-    this.memorySaves = {};          // a hosted game's saves (never stored)
     /** @type {import('./remote.js').Kept | null} */ this.far = null;   // set while the game is kept for the other end of a remote link
     this.starts = 0;                // how many times init ran
     // Draw at the screen's resolution (wgpu renderer only), or at the game's
@@ -472,8 +456,6 @@ export class Game {
     this.nativeRes = !!renderer && (res === 'native' || (res !== 'game' && !renderer.software));
     this.data = {};
     this.scenes = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {}, input: {}, lang: {} };   // see loadScenes
-    this.localeChoice = null;   // the last locale effect's code (outlasts a reload, as on the desktop)
-    this.localeFx = [];         // locale effects the last step returned
     this.fetching = new Set();   // asset files on their way to the renderer
     renderer?.clearAssets();
     this.config = { title: 'GAY Engine', width: 800, height: 600, 'tick-rate': 60 };
@@ -481,7 +463,6 @@ export class Game {
     this.view = [];
     this.tick = 0;
     this.error = null;
-    this.fonts = new Map();   // name -> metrics per 1px em (see crates/gay-render/src/fonts.rs)
     this.audio = new GameAudio({ gameUrl, log, assetUrl: (file) => this.assetUrl(file) });
     /** @type {Record<string, boolean>} */ this.held = {};
     /** @type {Record<string, boolean>} */ this.pressed = {};
@@ -496,7 +477,6 @@ export class Game {
     this.lastClick = null;    // {b, t, x, y, n}: the last mouse press, for clicks
     this.later = [];          // [apply, key]: input events held for a later update (see edge)
     this.latched = false;     // the next input has events that were held back
-    this.rateOverride = null; // the rate a tick-rate effect set, until the next init
     this.mouse = { x: 0, y: 0 };
     // The game's other windows (web/desk.js): popups or frames on the page.
     this.desk = !headless && typeof document !== 'undefined' ? new Desk(this) : null;
@@ -526,9 +506,6 @@ export class Game {
       if (this.viewLate) await this.exclusive(() => this.freshView());
       this.render();
     });
-    this.mem = null;          // the memory profiler's samples (memoryWatch())
-    this.physics = null;      // the Rapier world, once the game uses physics
-    this.physicsFx = [];      // physics effects not applied yet
     this.screen = null;       // logical size for resizable games (see layout)
     this.resized = false;
     this.net = null;          // online play: see goOnline()
@@ -582,15 +559,14 @@ export class Game {
 
   async init() {
     await loadRules();
-    [this.prelude, this.driver] = await Promise.all(
-      ['prelude.ys', 'driver.ys'].map((f) => fetch(new URL(f, this.srcUrl)).then((r) => r.text())));
+    this.prelude = await fetch(new URL('prelude.ys', this.srcUrl)).then((r) => r.text());   // for the lint and the Code tool
     await Promise.all([this.loadData(), this.loadScenes(), this.loadSources().then(() => this.loadPacks())]);
     this.joinDataYaml();
   }
 
   /**
    * The game's src/*.ys and plugins/<name>/*.ys files (crates/gay-core/src/game/
-   * `sources`), which load before main.ys (in load order: orderSources). sources.json lists them: serve.py,
+   * `sources`), which load before main.ys. sources.json lists them: serve.py,
    * build-artifact.sh and `bundle --web` write it; no file means none.
    */
   /**
@@ -660,36 +636,6 @@ export class Game {
     } catch { this.packs = null; }
   }
 
-  /** Load the modules of the game's kind: wasm plugins (#489) into its
-   *  runtime, before its code: each from the page's own folder when it has
-   *  one, else the server. Answers the error that stops the game, if any. */
-  async loadWasmPlugins() {
-    const manifests = (this.pluginManifests ?? []).filter((f) => f.name.startsWith('plugins/'))
-      .map(({ name, text }) => ({ name: name.split('/')[1], text }));
-    const wasm = JSON.parse(rules.wasmPlugins(JSON.stringify(manifests)));
-    for (const p of wasm) {
-      const file = `plugins/${p.name}/${p.module}`;
-      let bytes = null;
-      if (this.folder && this.folder.kind !== 'server') {
-        bytes = await this.folder.readBytes(file.split('/')).catch(() => null);
-      }
-      if (!bytes) {
-        try {
-          const r = await gameFile(this, file, { cache: 'no-cache' });
-          if (!r.ok) return `${file}: HTTP ${r.status} ${r.statusText}`;
-          bytes = new Uint8Array(await r.arrayBuffer());
-        } catch (e) {
-          return `${file}: ${e.message}`;
-        }
-      }
-      if (!this.ys.loadWasm) return `${file}: this runtime has no WebAssembly plugins`;
-      const r = await this.ys.loadWasm(p.name, bytes, p.functions);
-      if (r.error) return `${file}: ${r.error.replace(`${p.name}.wasm: `, '')}`;
-    }
-    await this.ys.keepWasm?.(wasm.map((p) => p.name));
-    return null;
-  }
-
   async loadSources() {
     this.sources = [];
     this.pluginManifests = [];
@@ -738,7 +684,6 @@ export class Game {
         this.dataYamlFiles[name] = file;
       }
     } catch (e) {
-      this.sceneError = `[data] ${e.message}`;
       this.log(`data: ${e.message}`);
     }
   }
@@ -774,7 +719,6 @@ export class Game {
   async loadScenes() {
     await loadRules();
     const none = { scenes: {}, prefabs: {}, animations: {}, tilesets: {}, particles: {}, vfx: {}, input: {}, lang: {}, dialogue: {}, story: {} };
-    this.sceneError = null;
     try {
       const r = await gameFile(this, 'scenes.json');
       if (!r.ok && r.status !== 404) this.log(`scenes.json: HTTP ${r.status} ${r.statusText}`);
@@ -806,8 +750,7 @@ export class Game {
           throw new Error(`lang/${name}.yaml: ${e.message}`);
         }
         if (typeof v !== 'object' || Array.isArray(v)) {
-          this.sceneError = `[scene] lang/${name}: a string table must be a map of keys to text`;
-          throw new Error(this.sceneError.slice(8));
+          throw new Error(`lang/${name}: a string table must be a map of keys to text`);
         }
         out.lang[name] = v;
       }
@@ -832,13 +775,8 @@ export class Game {
         } catch (e) {
           throw new Error(`input.yaml: ${e.message}`);
         }
-        try {
-          if (typeof v !== 'object' || Array.isArray(v)) throw new Error('input.yaml: the input actions file must be a map (format, deadzone, actions)');
-          checkFormat('input.yaml', v);
-        } catch (e) {
-          this.sceneError = `[scene] ${e.message}`;
-          throw e;
-        }
+        if (typeof v !== 'object' || Array.isArray(v)) throw new Error('input.yaml: the input actions file must be a map (format, deadzone, actions)');
+        checkFormat('input.yaml', v);
         out.input = v;
       }
       for (const kind of SCENE_KINDS) {
@@ -848,13 +786,7 @@ export class Game {
           } catch (e) {
             throw new Error(`${kind}/${name}.yaml: ${e.message}`);
           }
-          try {
-            checkFormat(`${kind}/${name}.yaml`, out[kind][name]);
-          } catch (e) {
-            // As on the desktop, the game doesn't start without the file.
-            this.sceneError = `[scene] ${e.message}`;
-            throw e;
-          }
+          checkFormat(`${kind}/${name}.yaml`, out[kind][name]);
         }
       }
       if (parsed) {
@@ -906,27 +838,6 @@ export class Game {
     return out;
   }
 
-  /** The "save" effect: write a slot, or delete it when the data is null.
-   *  Slots that start with _ are the engine's and the prelude's, written
-   *  with "_save" (crates/gay-formats/src/save_slot.rs checks the effect). */
-  save(fx) {
-    let key, slot;
-    try {
-      ({ key, slot } = JSON.parse(rules.saveTarget(JSON.stringify(fx))));
-    } catch (e) {
-      this.log(e.message);
-      return;
-    }
-    if (this.far) { this.far.save(slot, fx[key]); return; }
-    const at = `${SAVE_PREFIX}${this.name}:${slot}`;
-    try {
-      if (fx[key] == null) localStorage.removeItem(at);
-      else localStorage.setItem(at, JSON.stringify(fx[key]));
-    } catch (e) {
-      this.log(`${key}: ${e.message}`);
-    }
-  }
-
   /** Run fn with nothing else touching the state. The update loop, reloads,
    *  restarts and the REPL all go through this so they don't race.
    *  @template T @param {() => T | PromiseLike<T>} fn @returns {Promise<T>} */
@@ -939,205 +850,17 @@ export class Game {
   /** (Re)load main.ys. Keeps the state when there is one: hot reload. */
   load(text, opts) { return this.exclusive(() => this.loadNow(text, opts)); }
 
-  // Hot reload of only the changed files on ysc (Game::try_incremental_reload).
-  // Returns { ok, changed, mergeInit } when done in place, { reload: true } when
-  // the whole game must compile again (a file added or removed, a removed
-  // definition still in use; the state is kept), or null when a macro changed
-  // and the game must start over.
-  async tryIncrementalReload(files) {
-    if (!this.loadedFiles || !this.fileDefs || !this.ys?.evalFile) return { reload: true };
-    // A changed plugin manifest changes what the whole game sees.
-    if (JSON.stringify(this.pluginManifests ?? []) !== this.loadedManifests) return { reload: true };
-    if (files.length !== this.loadedFiles.size) return { reload: true };
-    for (const f of files) {
-      if (!this.loadedFiles.has(f.name)) return { reload: true };
-    }
-    const changed = files.filter((f) => this.loadedFiles.get(f.name) !== f.text);
-    if (!changed.length) return { ok: true, changed: false };
-    // A file without its `!ys-0` line is code only as part of the whole game.
-    if (changed.some((f) => !/^\uFEFF?\s*!ys/.test(f.text))) return { reload: true };
-
-    const inspected = [];
-    let mergeInit = false;
-    for (const f of changed) {
-      const r = await this.ys.inspectDefs(f.text);
-      if (r.error) {
-        return { ok: false, error: r.error };
-      }
-      const info = r.data;
-      const prevDefs = this.fileDefs.get(f.name);
-      // A changed init keeps the state; its new keys are merged in (finishLoad).
-      if (info.initShape != null && JSON.stringify(this.initShape) !== JSON.stringify(info.initShape)) {
-        mergeInit = true;
-      }
-      const oldMacros = prevDefs?.macros ?? {};
-      if (JSON.stringify(oldMacros) !== JSON.stringify(info.macros ?? {})) {
-        this.log(`[reload] full restart: macro changed in ${f.name}`);
-        return null;
-      }
-      inspected.push({ file: f, info });
-    }
-
-    for (const { file, info } of inspected) {
-      const oldDefs = this.fileDefs.get(file.name)?.defs ?? [];
-      const newSet = new Set(info.defs ?? []);
-      const removed = oldDefs.filter((d) => {
-        if (newSet.has(d)) return false;
-        for (const [otherName, otherInfo] of this.fileDefs) {
-          if (otherName !== file.name && (otherInfo.defs ?? []).includes(d)) return false;
-        }
-        return true;
-      });
-      if (removed.length) {
-        const refs = await this.ys.findVarReferences(removed);
-        if (!refs.error && refs.data?.length) {
-          const [caller, target] = refs.data[0];
-          this.log(`[reload] full reload: removed ${target} still referenced by ${caller}`);
-          return { reload: true };
-        }
-      }
-      const ev = await this.ys.evalFile(file.name, file.text);
-      if (ev.error) {
-        return { ok: false, error: ev.error };
-      }
-      if (removed.length) {
-        await this.ys.unbindVars(removed);
-      }
-      if (info.initShape != null) this.initShape = info.initShape;
-      this.fileDefs.set(file.name, info);
-      this.loadedFiles.set(file.name, file.text);
-    }
-    return { ok: true, changed: true, mergeInit };
-  }
-
-  async loadNow(text, { keepState = true } = {}) {
-    await loadRules();
-    this.sourceText = text;
-    const files = [...orderSources(this.sources ?? [], this.pluginManifests ?? [], text), { name: 'main.ys', text }];
-    const t0 = performance.now();
-
-    const oldInit = JSON.stringify(this.initShape ?? null);
-    if (keepState && this.hasState && !this.loadFailed && this.loadedFiles) {
-      const inc = await this.tryIncrementalReload(files);
-      if (inc?.reload) {
-        // Compile the whole game again below, keeping the state.
-      } else if (inc) {
-        this.stats.loadMs = performance.now() - t0;
-        if (!inc.ok) {
-          this.error = inc.error;
-          this.loadFailed = true;
-          this.render();
-          return false;
-        }
-        this.error = this.sceneError ?? null;
-        this.loadFailed = false;
-        this.reported = new Set();
-        return await this.finishLoad({ keepState: true, mergeInit: inc.mergeInit });
-      } else {
-        // A macro changed: reset the ysc instance and do a full restart.
-        const FreshYsc = this.ys.constructor;
-        const nextYs = new FreshYsc(this.ys.wasmUrl);
-        nextYs.onLog = this.ys.onLog;
-        nextYs.onStderr = this.ys.onStderr;
-        this.ys.stop('restarting');
-        this.ys = nextYs;
-        this.hasState = false;
-        this.kept = [];
-        this.loadedFiles = null;
-        this.fileDefs = null;
-        this.initShape = null;
-        keepState = false;
-      }
-    }
-
-    // The prelude loads first, as its own program under its own name (an
-    // error inside a prelude function names the prelude's line); then the
-    // plugins line, the game's files and the driver.
-    const prelude = `!ys-0\n${this.prelude.replace(/\n?$/, '\n')}=>: nil\n`;
-    this.langSet = false;   // the prelude's engine-lang starts empty again
-    const p = await this.ys.evalFile('prelude', prelude);
-    let plugins;
-    try {
-      plugins = pluginSetup(files, this.pluginManifests ?? []);
-    } catch (e) {
-      this.error = e.message;
-      this.loadFailed = true;   // as a bad scene file: the game doesn't start
-      this.render();
-      return false;
-    }
-    for (const w of plugins.warnings) this.log(`warning: ${w}`);
-    this.plugins = plugins.names;
-    const wasmError = await this.loadWasmPlugins();
-    if (wasmError) {
-      this.error = wasmError;
-      this.loadFailed = true;
-      this.render();
-      return false;
-    }
-    this.loadedManifests = JSON.stringify(this.pluginManifests ?? []);
-    const pre = plugins.line;
-    const first = 1 + pre.replace(/\n$/, '').split('\n').length;
-    const joined = rules.Sources.join(first, JSON.stringify(files.map(({ name, text }) => ({ name, text }))));
-    const src = `!ys-0\n${pre}${joined.body}${this.driver}\n=>: nil\n`;
-    const r = p.error ? { error: `prelude: ${p.error}` }
-      : await this.ys.eval(src);
-    this.stats.loadMs = performance.now() - t0;
-    if (r.error) {
-      this.error = joined.fixLines(r.error);
-      joined.free();
-      this.loadFailed = true;   // a restart keeps this error (web/host.js)
-      this.render();
-      return false;
-    }
-    this.error = this.sceneError ?? null;
-    this.loadFailed = false;
-    this.sourceMap?.free();
-    this.sourceMap = joined;   // names the file of an error during a tick
-    // The debugger's breakpoints follow the files to their new lines.
-    if (this.ys.debugPaused && (await this.ys.debugState()).data?.on) {
-      await this.ys.debug({ places: JSON.parse(joined.places()) });
-    }
-    this.reported = new Set();   // draw problems: report again after an edit
-    if (this.ys?.inspectDefs) {
-      this.loadedFiles = new Map(files.map((f) => [f.name, f.text]));
-      this.fileDefs = new Map();
-      this.initShape = null;
-      for (const f of files) {
-        const info = await this.ys.inspectDefs(f.text);
-        if (!info.error && info.data) {
-          if (info.data.initShape != null) this.initShape = info.data.initShape;
-          this.fileDefs.set(f.name, info.data);
-        }
-      }
-    }
-    const mergeInit = this.initShape != null && JSON.stringify(this.initShape) !== oldInit;
-    return await this.finishLoad({ keepState, mergeInit });
-  }
-
-  // After a load: start the game, or with a kept state render it with the new
-  // view(); when init changed, first add the keys a fresh init(env) has that
-  // the state lacks (driver.ys engine-merge-init).
-  async keepOrStart(keepState, mergeInit) {
-    if (!(keepState && this.hasState)) return this.startNow();
-    // The -env forms also keep env as engine-env, as the desktop does (crates/gay-core/src/game/).
-    if (mergeInit) return this.step('engine-merge-init-env', [this.initEnv()], 'init');
-    return this.step('engine-redraw', [], 'view');
-  }
-
   /** For config requires: why this page lacks each capability in `need`,
-   *  {name: why} (after probing what has to be loaded to know). A hosted
+   *  {name: why}. A hosted
    *  game draws with its host's renderer (`hostRenderer`, set by web/host.js),
    *  so it checks that one; a headless game with no host (tests) checks none. */
-  async missingCapabilities(need) {
+  missingCapabilities(need) {
     const why = {};
     const wants = (n) => Array.isArray(need) && need.includes(n);
     if (!this.headless || this.hostRenderer !== undefined) {
       const r = this.headless ? this.hostRenderer : this.renderer;
       // The wgpu renderer has shaders and 3D on WebGPU and WebGL2 alike.
       if (r?.backend === 'Gl') why.webgpu = 'drawing with WebGL2';
-    }
-    if (wants('physics')) {
-      try { await loadPhysics(); } catch { why.physics = 'web/physics is not built'; }
     }
     if (typeof navigator !== 'undefined') {
       if (wants('gamepad') && !navigator.getGamepads) why.gamepad = 'no Gamepad API';
@@ -1160,197 +883,27 @@ export class Game {
     return o.warnings;
   }
 
-  async finishLoad({ keepState, mergeInit = false }) {
-    await loadRules();
-    const cfg = flatConfig(await this.ys.eval('=>: (if (resolve (quote config)) (config) {})'));
-    if (cfg.error) this.error = `config(): ${cfg.error}`;
-    else {
-      try {
-        const warning = rules.checkEngine(JSON.stringify(cfg.data?.engine ?? null));
-        if (warning) this.log(`warning: ${warning}`);
-      } catch (e) {
-        this.error = `config(): ${e.message}`;
-      }
-    }
-    if (!cfg.error) for (const w of pluginConfigWarnings(cfg.data, this.plugins ?? [])) this.log(`warning: ${w}`);
-    if (!cfg.error) {
-      for (const w of this.readOverrides(cfg.data)) {
-        if (!this.overrideWarned?.has(w)) this.log(`warning: config: ${w}`);
-        (this.overrideWarned ??= new Set()).add(w);
-      }
-    }
-    if (!this.error) {
-      const need = cfg.data?.requires ?? null;
-      // The capabilities the loaded plugins' manifests require, [[cap, plugin]].
-      const ms = (this.pluginManifests ?? []).map(({ name, text }) => ({ name: name.split('/')[1], text }));
-      const needs = JSON.parse(rules.pluginCapabilities(JSON.stringify(ms), JSON.stringify(this.plugins ?? [])));
-      const why = await this.missingCapabilities([...(Array.isArray(need) ? need : []), ...needs.map(([c]) => c)]);
-      // The built-in plugins loaded and the game's own plugins (one stands
-      // in for the built-in of its name), as on the desktop.
-      const req = rules.checkRequires(JSON.stringify(need), JSON.stringify(why), JSON.stringify(this.plugins ?? []), JSON.stringify(needs));
-      if (req) this.error = `config(): ${req}`;
-    }
-    if (!cfg.error) {
-      this.config = { ...this.config, ...cfg.data };
-      this.writtenConfig = cfg.written;
-      this.audio.buses(cfg.data.buses ?? null); // the audio buses, built or changed (web/audio.js)
-      this.configRate = this.config['tick-rate'];
-      if (this.desk && this.config['window-moves'] === true) this.desk.used = true;
-      // A tick-rate effect outlasts a reload, as on the desktop.
-      if (this.rateOverride != null) this.config['tick-rate'] = this.rateOverride;
-      // config servers with ?server.NAME= in place (crates/gay-http/src/lib.rs servers):
-      // env.servers, and their hosts join the http allow-list.
-      const sv = JSON.parse(rules.httpServers(JSON.stringify(this.config.servers ?? null),
-        JSON.stringify(serverOverrides(globalThis.location?.search))));
-      for (const w of sv.warnings) {
-        if (!this.overrideWarned?.has(w)) this.log(`warning: ${w}`);
-        (this.overrideWarned ??= new Set()).add(w);
-      }
-      this.servers = sv.servers;
-      this.serverHosts = sv.hosts;
-    }
-    const sh = await this.ys.eval('=>: deref(engine-shaders)');
-    this.shaders = sh.data ?? {};
-    this.sentShaders = null;
-    if (!this.error) await this.refreshParticles();
-    if (this.headless) {
-      // A hosted game: its host's renderer draws it (see web/host.js).
-      if (!this.error) await this.loadFonts();
-      if (!this.error) await this.applyLang();
-      if (!this.error) await this.keepOrStart(keepState, mergeInit);
-      return !this.error;
-    }
-    // The page's game sets the memory limit (`memory-limit` MB in its config);
-    // its hosted games share it.
-    if (!cfg.error) {
-      const mb = this.config['memory-limit'];
-      if (mb != null && !(Number.isInteger(mb) && mb > 0)) this.log(`config: memory-limit wants a whole number of MB, more than 0: ${JSON.stringify(mb)}`);
-      await this.ys.setMemoryLimit?.(mb);
-    }
-    // A hosted game's shaders reach the renderer through its host's (hosts.shaders).
-    this.syncShaders();
-    if (!this.error) await this.loadFonts();
-    if (!this.error) await this.applyLang();
-    this.renderer?.setScaling(String(this.config.scale ?? 'fit'));
-    const filter = this.config.filter;
-    if (filter != null && filter !== 'nearest' && filter !== 'linear') this.log(`config: unknown filter ${JSON.stringify(filter)} (use nearest or linear)`);
-    this.renderer?.setFilter?.(String(filter ?? 'nearest'));
-    const hdr = this.renderer?.setHdr?.(this.config.hdr === true);
-    if (hdr) this.log(`config: ${hdr}`);
-    const see = this.renderer?.setTransparent?.(this.config.transparent === true);
-    if (see) this.log(`config: ${see}`);
-    if (this.nativeRes) this.layout();   // the drawing buffer follows the CSS size
-    else {
-      this.canvas.width = this.logical().width;
-      this.canvas.height = this.logical().height;
-    }
-    if (!this.error) await this.keepOrStart(keepState, mergeInit);
-    this.render();
-    return !this.error;
-  }
+  // The game itself runs on the game core, which web/core-game.js holds: CoreGame has these.
+  /** @returns {{data?: any, error?: string}} @param {(core: any) => any} _fn */
+  ask(_fn) { throw new Error(NO_CORE); }
+  /** @returns {Promise<any>} @param {string} _text @param {{keepState?: boolean}} [_opts] */
+  async loadNow(_text, _opts) { throw new Error(NO_CORE); }
+  /** @returns {Promise<void>} @param {number} [_seed] */
+  async startNow(_seed) { throw new Error(NO_CORE); }
+  /** @returns {Promise<void>} @param {number} _dt @param {any} [_sent] @param {boolean} [_shown] */
+  async update(_dt, _sent, _shown) { throw new Error(NO_CORE); }
+  /** @returns {Promise<any>} */
+  async getState() { throw new Error(NO_CORE); }
+  /** @returns {{data?: any[], error?: string}} @param {any} _input */
+  advance(_input) { throw new Error(NO_CORE); }
+  /** @param {any} _input */
+  lockstepTick(_input) { throw new Error(NO_CORE); }
+  redraw() { throw new Error(NO_CORE); }
+  followCore() { throw new Error(NO_CORE); }
+  /** @returns {Promise<void>} */
+  async freshView() { throw new Error(NO_CORE); }
 
   start(seed) { return this.exclusive(() => this.startNow(seed)); }
-
-  // What init(env) sees.
-  initEnv(seed = this.seed ?? 1) {
-    const env = {
-      seed: seed % 2147483648, engine: rules.engineVersion(), platform: 'web', mode: 'run', width: this.config.width, height: this.config.height,
-      // Online, every machine starts with no save slots, so init sees the same env.
-      saves: this.net || this.headless ? {} : this.saves(), data: this.data,
-      scenes: overrideData(this.packOverrides, this.packRenamed, { ...this.scenes.scenes, ...this.sceneOverrides?.scenes }),
-      prefabs: overrideData(this.packOverrides, this.packRenamed, { ...this.scenes.prefabs, ...this.sceneOverrides?.prefabs }),
-      animations: overrideData(this.packOverrides, this.packRenamed, { ...this.scenes.animations, ...this.sceneOverrides?.animations }),
-      tilesets: overrideData(this.packOverrides, this.packRenamed, { ...this.scenes.tilesets, ...this.sceneOverrides?.tilesets }),
-      particles: overrideData(this.packOverrides, this.packRenamed, { ...this.scenes.particles, ...this.sceneOverrides?.particles }),
-      vfx: overrideData(this.packOverrides, this.packRenamed, { ...this.scenes.vfx, ...this.sceneOverrides?.vfx }),
-      input: this.sceneOverrides?.input ?? this.scenes.input ?? {},
-    };
-    // config servers, only when the game lists some (crates/gay-core/src/game/ env).
-    if (Object.keys(this.servers ?? {}).length) env.servers = this.servers;
-    // dialogue/*.yarn as text, only when there are some (crates/gay-core/src/game/ env).
-    if (Object.keys(this.scenes.dialogue ?? {}).length) env.dialogue = this.scenes.dialogue;
-    // story/*.ir.json the same way, for the avg plugin.
-    if (Object.keys(this.scenes.story ?? {}).length) env.story = this.scenes.story;
-    if (this.net) env.net = net.netEnv(this.net.lock.me, this.net.lock.players, this.net.start);
-    if (this.lobbyEnv) env.lobby = this.lobbyEnv;
-    if (this.pageEnv && !this.net) Object.assign(env, this.pageEnv);
-    if (this.edit) env.edit = this.edit;
-    else if (this.sceneOverrides?.edit) env.edit = this.sceneOverrides.edit;   // a hosted game under the scene editor
-    return env;
-  }
-
-  async startNow(seed = this.seed ?? 1) {
-    this.starts++;
-    this.tick = 0;
-    const env = this.initEnv(seed);
-    this.physics?.reset();
-    this.physicsFx = [];
-    this.picks = [];
-    if (this.rateOverride != null) {
-      this.rateOverride = null;
-      this.config['tick-rate'] = this.configRate;
-    }
-    this.fsRequests = [];
-    this.loadRequests = [];
-    this.fsEvents = {};
-    this.watches.clear();
-    this.http.reset();
-    this.sourceSet?.reset();
-    this.notifier?.reset();
-    this.videos?.reset();
-    this.audio.stopVoices(); // a restart stops the game's voices
-    this.particleEdits = {};
-    await this.refreshParticles();
-    await this.step('engine-start-env', [env], 'init');
-    this.render();
-  }
-
-  /** The current state, fetched from the runtime (a JSON round trip). */
-  async getState() {
-    if (!this.hasState) return null;
-    const r = await this.ys.call('engine-get-state');
-    return r.error ? null : r.data;
-  }
-
-  /** Parts of the state, {name: path} -> {name: value} (engine-get-paths). */
-  async getStatePaths(paths) {
-    if (!this.hasState) return null;
-    const r = await this.ys.call('engine-get-paths', paths);
-    return r.error ? null : r.data;
-  }
-
-  /** Call a driver function (see crates/gay-core/src/driver.ys) and take the view and fx. */
-  async step(fn, args, what) {
-    const t0 = performance.now();
-    // On ysc with the wgpu renderer the view comes packed, and the renderer
-    // and hosted games' viewports (web/host.js) read the bytes as they are.
-    const packed = this.ys.callView && this.renderer && fn !== 'engine-advance';
-    const r = packed ? await this.ys.callView(fn, ...args) : await this.ys.call(fn, ...args);
-    this.stats.lastMs = performance.now() - t0;
-    if (what === 'update') await this.traceTick(t0, 'tick');
-    // A window's size comes from its canvas in the view, which may be new this tick.
-    if (fn === 'engine-advance' && r.data?.fx?.some((fx) => 'window' in fx)) {
-      this.viewLate = true;
-      await this.freshView();
-    }
-    this.take(r, what);
-    await this.applyPhysics();
-    await this.applyLocaleFx();
-  }
-
-  /** Apply the physics effects the last step returned, as crates/gay-core/src/game/ does. */
-  async applyPhysics() {
-    if (!this.physicsFx.length) return;
-    const fx = this.physicsFx;
-    this.physicsFx = [];
-    try {
-      this.physics ??= await newPhysicsWorld();
-    } catch (e) {
-      this.error = `physics: ${e.message}`;
-      return;
-    }
-    for (const p of this.physics.apply(JSON.stringify(fx))) this.log(p);
-  }
 
   /** The view's draw commands. On ysc the view arrives packed
    *  (`viewBytes`) and becomes JS values only when something reads it here
@@ -1370,78 +923,6 @@ export class Game {
   set viewBytes(bytes) {
     this.packed = bytes;
     this._view = undefined;
-  }
-
-  /** Take the {view, fx} a driver step returned. */
-  take(r, what) {
-    if (r.error) {
-      // ysc names the line of each function an error passed through, as a
-      // line of the loaded source: name the game file and its own line.
-      this.error = `${what}(): ${this.sourceMap ? this.sourceMap.fixSites(r.error) : r.error}`;
-      return;
-    }
-    const d = r.data || {};
-    this.hasState = true;
-    this.viewLate = !r.viewBytes && !('view' in d);   // engine-advance has none
-    if (r.viewBytes) {
-      this.viewBytes = r.viewBytes;
-    } else if (!this.viewLate) {
-      this.view = Array.isArray(d.view) ? d.view : d.view == null ? [] : [d.view];
-    }
-    for (const fx of d.fx || []) {
-      if (typeof fx.physics === 'string') this.physicsFx.push(fx);
-      else if (isLocaleEffect(fx)) this.localeFx.push(fx);
-      // Picks from init and update are answered in the next input (as on the
-      // desktop).
-      else if ('pick' in fx && !('sound' in fx)) { if (what !== 'view') this.picks.push(fx); }
-      // fs requests, from init too, are answered in the next input.
-      else if (typeof fx.fs === 'string') this.fsRequests.push(fx);
-      // load requests are answered in the next input, from the slots as saved
-      // now (online and hosted games have none: init sees no saves there).
-      else if ('load' in fx) this.loadEffect(fx);
-      // http requests go out now; an input after the answer came brings it.
-      else if (isHttpEffect(fx)) this.httpEffect(fx);
-      else if (isSourceEffect(fx)) this.sourceEffect(fx);
-      else if ('video' in fx) this.videoEffect(fx);
-      else if (typeof fx.notify === 'string') this.notifyEffect(fx);
-      else if ('secret' in fx) this.secretEffect(fx);
-      else if ('game' in fx) { if (!this.headless) this.gameFx.push(fx); }
-      else if ('pack-forget' in fx) { if (!this.headless) this.keptGames.forget(fx['pack-forget']); }
-      // A hosted game's messages to its host (web/host.js), else to a page that listens (the studio's onToHost).
-      else if ('to-host' in fx) { if (what === 'update') { if (this.headless) (this.toHost ??= []).push(fx['to-host']); else this.onToHost?.(fx['to-host']); } }
-      else this.effect(fx);
-    }
-  }
-
-  /** The "load" effect: keep the slot name for the next input's load. */
-  loadEffect(fx) {
-    if (this.net || this.headless) {
-      this.log('load: saves are off in online and hosted games: request dropped');
-    } else if (typeof fx.load === 'string' && /^[A-Za-z0-9_-]+$/.test(fx.load)) {
-      this.loadRequests.push(fx.load);
-    } else {
-      this.log(`load: wants a slot name (letters, digits, - and _), got ${JSON.stringify(fx.load)}`);
-    }
-  }
-
-  /** Answer the last update's load requests as input.load, {slot: data}
-   *  (null for an empty slot), unless the input already has one. */
-  answerLoad(input) {
-    if (!this.loadRequests.length) return;
-    const slots = this.loadRequests;
-    this.loadRequests = [];
-    if (input.load !== undefined) return;
-    const saved = this.saves();
-    input.load = Object.fromEntries(slots.map((n) => [n, saved[n] ?? null]));
-  }
-
-  /** Send an http effect (http.js; the engine's module checks it). Online games and hosted games drop
-   *  them, as on the desktop: every machine would get its own answer. */
-  httpEffect(fx) {
-    if (this.net) { this.log('[http] requests are off in online games: 1 dropped'); return; }
-    if (this.headless || this.far?.silent) return;
-    const allow = this.serverHosts?.length ? [...[].concat(this.config.http ?? []), ...this.serverHosts] : this.config.http;
-    this.http.request(fx, allow, (m) => this.log(m), () => this.secrets().all());
   }
 
   /** Run a `source` effect (#490, crates/gay-core/src/plugin_sources.rs in the engine's
@@ -1501,17 +982,6 @@ export class Game {
     return this.secretVault;
   }
 
-  /** The `secret` effect: keep, make or forget one secret in page storage. Off
-   *  in online and hosted games, as on the desktop. */
-  secretEffect(fx) {
-    if (this.net) { this.log('[secret] secrets are off in online games: 1 dropped'); return; }
-    if (this.headless) return;
-    const r = JSON.parse(rules.secretSet(JSON.stringify(fx)));
-    if (r.error) { this.log(`[secret] ${r.error}`); return; }
-    const kept = r.make ? this.secrets().make(r.name, r.most) : this.secrets().set(r.name, r.value, r.most);
-    kept.then((err) => { if (err) this.log(`[secret] ${err}`); });
-  }
-
   /** Send the editor game a command (crates/gay/src/tools/editcmd.rs; docs/editor.md,
    *  "Commands for agents and scripts"): resolves with its cmd-reply. */
   command(c) {
@@ -1532,18 +1002,12 @@ export class Game {
     // A sound's `at` counts from the nominal time of the tick that made it.
     const rate = this.config['tick-rate'];
     this.audio.effect(fx, this.quiet, !!this.muted, rate ? this.tick / rate : undefined);
-    if ('tick-rate' in fx) {
-      const n = fx['tick-rate'];
-      if (Number.isInteger(n) && n >= 0 && n <= 1000) this.config['tick-rate'] = this.rateOverride = n;
-      else this.log(`tick-rate wants a whole number from 0 to 1000: ${JSON.stringify(fx)}`);
-    }
     // A hosted game can't retitle, save to, quit or fullscreen its host's
     // page, or change its clipboard or cursor. Its host's renderer makes its meshes.
     if (this.headless) { if ('update-again' in fx || 'wake-in' in fx) this.schedule(fx); return hostMeshEffect(this, fx); }
     if ('mesh-make' in fx || 'mesh-free' in fx) this.renderer?.meshEffect(JSON.stringify(fx));
     if (typeof fx['image-drop'] === 'string') this.renderer?.dropImage(fx['image-drop']);
     if ('title' in fx) document.title = fx.title;
-    if ('save' in fx || '_save' in fx) this.save(fx);
     if ('quit' in fx && this.far) this.far.end();
     else if ('quit' in fx) { this.running = false; this.videos?.pause(); this.log('quit'); }
     if ('ask-close' in fx) this.askClose(fx['ask-close'] === true);
@@ -1965,7 +1429,7 @@ export class Game {
     // fs "code" requests (the editor's Code tool) are worked out by ysc,
     // with this page's prelude.
     this.folder.codeIntel ??= (r, files) =>
-      codeRequest(r, files, this.prelude ?? '', this.ys?.wasmUrl);
+      codeRequest(r, files, this.prelude ?? '');
     // fs write and save-as of a canvas (#688), and of the screen: read back from the renderer.
     Object.assign(this.folder, reports(this), this.folder.canvasPng ? null : pictures(this));
     if (this.folder.user === undefined) this.folder.user = await this.userFolder(this.folder);
@@ -2126,59 +1590,6 @@ export class Game {
     if (code && this.hosts.used) this.hosts.sourcesChanged();
   }
 
-  /** One update. `sent` is an input to run it on in place of the page's own
-   *  (a remote link's step, web/remote.js): it gets the answers the page
-   *  owes the game (picks, files, http) as the page's own input would.
-   *  `shown` false: no frame will show it as it is, so its view waits
-   *  (freshView). */
-  async update(dt, sent, shown = true) {
-    if (this.error || !this.hasState || this.ys.debugPaused?.()) return;
-    if (this.viewLate && this.viewWanted()) {
-      await this.freshView();
-      if (this.error) return;
-    }
-    feedCanvases(this);
-    const t0 = performance.now();
-    const input = sent ?? this.takeInput(dt);
-    if (this.sceneEditPending) {
-      // Scene files changed in the overlay (filesEdited), as the desktop's watch sends them.
-      input['scene-edit'] = this.sceneEditPending;
-      this.sceneEditPending = null;
-      await this.noteParticleEdit(input['scene-edit']);
-    }
-    if (this.pageInbox?.length) { input['from-host'] = this.pageInbox; this.pageInbox = []; }
-    if (this.cmds.length && !this.cmdSent) {
-      input.cmd = this.cmds[0].c;
-      this.cmdSent = true;
-    }
-    const places = await this.hostBefore(input);
-    this.answerPicks(input);
-    await this.answerFs(input);
-    this.answerLoad(input);
-    this.http.answer(input);
-    this.answerSources(input);
-    this.answerNotify(input);
-    if (this.lobby) input.lobby = this.lastLobby = this.lobby.snapshot();
-    this.far?.input(input);
-    // Physics steps first, and update sees the result (see crates/gay-physics/src/lib.rs).
-    const report = this.physics?.tick(dt);
-    if (report) input.physics = JSON.parse(report);
-    this.videoTick(input, dt);
-    // A scene edit goes through engine-tick only.
-    await this.step(shown || input['scene-edit'] ? 'engine-tick' : 'engine-advance', [input], 'update');
-    if (!this.error) this.tick++;
-    await this.watchMemory();
-    await this.hostAfter(input, dt, places);
-    this.timedTick(t0);
-  }
-
-  /** The view of the state as it is, when the last update left it for later. */
-  async freshView() {
-    if (!this.viewLate || this.error) return;
-    await this.step('engine-redraw', [], 'view');
-    this.lateMs += this.stats.lastMs;
-  }
-
   /** Whether the next update reads the last one's view, shown or not: to
    *  answer picks and fs requests, to place hosted games and to feed `feedback` canvases.
    *  Other windows draw from it when they like. */
@@ -2225,182 +1636,6 @@ export class Game {
     if (!this.hosts.used) return;
     await this.hosts.advance(input, dt, places, (id, picks) => this.pickHosted(id, picks));
     if (this.renderer) this.syncShaders();
-  }
-
-  /** One update of a hosted game, on the input its host routed to it
-   *  (web/host.js; Game.update takes the page's input instead). */
-  async hostedUpdate(input) {
-    if (this.error || !this.hasState || this.ys.debugPaused?.()) return;
-    const t0 = performance.now();
-    await this.noteParticleEdit(input['scene-edit']);
-    const report = this.physics?.tick(input.dt);
-    if (report) input.physics = JSON.parse(report);
-    this.videoTick(input, input.dt);
-    await this.step('engine-tick', [input], 'update');
-    if (!this.error) this.tick++;
-    await this.watchMemory();
-    this.timedTick(t0);
-  }
-
-  /** ysc's debugger (crates/gay-ys-host/src/debug.rs): turn it on, change it
-   *  or off with cfg ({on, breakpoints, "break-next"}), then step ("into",
-   *  "over", "out", "back", "continue", "pause") and ask for a value
-   *  ({name, path}); answers {state, value}. Game::debug in crates/gay-core/src/game/.
-   *  @param {{step?: string, value?: {name?: string, path?: any}, [cfg: string]: any}} [req] */
-  async debugRequest({ step, value, ...cfg } = {}) {
-    if (!this.ys.debug) return { state: { on: false, paused: false, problem: 'the debugger needs the ysc runtime' } };
-    const places = this.sourceMap ? JSON.parse(this.sourceMap.places()) : [];
-    let st = await this.ys.debugState();
-    if (Object.keys(cfg).length || !st.data?.on) st = await this.ys.debug({ ...cfg, places });
-    if (step) st = await this.ys.debugStep(step);
-    const out = { state: st.data ?? { on: false, paused: false, problem: st.error } };
-    if (value) {
-      const v = await this.ys.debugValue(value.name ?? '', value.path ?? []);
-      out.value = { name: value.name ?? '', path: value.path ?? [], value: v.data ?? null };
-    }
-    return out;
-  }
-
-  /** While the profiler records a timeline, mark the update that started
-   *  at t0 on it as `tick N` (crates/gay-core/src/game/ trace_tick). */
-  async traceTick(t0, what) {
-    if (this.profileTracing && this.ys.profileSpan) await this.ys.profileSpan(`${what} ${this.tick + 1}`, t0);
-  }
-
-  /** While the profiler is on, a memory sample once a game second (every
-   *  tick-rate ticks), as crates/gay-core/src/memprof.rs sample does on the desktop. */
-  async watchMemory() {
-    if (!this.mem?.on || this.error || this.tick % Math.max(1, this.config['tick-rate'] || 0)) return;
-    const s = await this.memorySample();
-    this.mem.push(s.tick, s.stateBytes, s.heapBytes);
-  }
-
-  /** The state's size and the page's wasm memory now. */
-  async memorySample() {
-    const [b, m] = await Promise.all([this.ys.stateBytes(), this.ys.memory()]);
-    return { tick: this.tick, stateBytes: b.data ?? 0, heapBytes: m.used };
-  }
-
-  /** The memory profiler's samples (crates/gay-ys-host/src/memory.rs). */
-  memoryWatch() { return (this.mem ??= new (loadedEngine().MemoryWatch)()); }
-
-  /** The report's `memory` section: a sample taken now, the samples so
-   *  far, the state's largest parts and the growth check. */
-  async memorySection() {
-    const n = await this.memorySample();
-    const state = JSON.stringify((await this.ys.stateMemory()).data ?? null);
-    return JSON.parse(this.memoryWatch().section(n.tick, n.stateBytes, n.heapBytes, state, this.config['tick-rate'] || 0));
-  }
-
-  /** ysc's profiler: {on} turns it on or off, {take} answers the rows
-   *  (places in the game's files), frames, each update's times since it
-   *  was turned on, and memory; with {report: true} also the report (call
-   *  tree too, its keys in the desktop's order), folded stacks and trace events
-   *  (crates/gay-ys-host/src/profile.rs), and with {trace} it records a timeline (or stops).
-   *  @param {{on?: boolean, take?: boolean, report?: boolean, trace?: boolean}} [req] */
-  async profileRequest({ on, take, report, trace } = {}) {
-    const frames = take && this.frameHistory() ? JSON.parse(this.stats.frames.report()) : undefined;
-    if (on === true) { this.frameHistory()?.clear(); this.profileTick = this.tick; }
-    if (!this.ys.profile) return { problem: 'the profiler needs the ysc runtime', frames };
-    const m = loadedEngine();
-    let files, memory;
-    if (take) {
-      if (this.ys.stateMemory) memory = await this.memorySection();
-      const all = this.ys.profileTakeAll
-        ? (await this.ys.profileTakeAll()).data
-        : { functions: (await this.ys.profileTake()).data };
-      files = JSON.parse(m.profileFiles(JSON.stringify(all ?? null), (file, line) => this.profilePlace({ file, line }),
-        Math.max(0, this.tick - (this.profileTick ?? 0)), !!report, this.stats.gpuMs ?? undefined, this.config.title ?? 'GAY Engine'));
-      this.profileTick = this.tick;
-    }
-    if (typeof on === 'boolean') {
-      await this.ys.profile(on);
-      if (this.ys.stateBytes) this.memoryWatch().set((this.profiling = on) || this.perf.shown);
-    }
-    if (typeof trace === 'boolean' && this.ys.profileTrace) {
-      this.profileTracing = !!(await this.ys.profileTrace(trace ? m.traceCalls() : 0)).data;
-    }
-    if (on === false) this.profileTracing = false;
-    if (!files?.report) return { rows: files?.rows, frames, memory };
-    const { functions, stacks, gpu, ...sums } = files.report;
-    return { ...files, frames, memory, report: { ...sums, frames, memory, gpu, functions, stacks } };
-  }
-
-  /** A profile row with its place in the game's files (crates/gay-core/src/game/debug.rs profile_take_all). */
-  profilePlace(r) {
-    if (r.file === 'ys') {
-      const m = JSON.parse(this.sourceMap?.mapLine(r.line) ?? 'null');
-      return m ? { ...r, file: m.name, line: m.line } : { ...r, file: 'engine', line: 0 };
-    }
-    // A hot reload compiles each changed file under its own name: the place is the file's already.
-    if (r.file !== 'prelude') return this.loadedFiles?.has(r.file) || this.sources?.some((f) => f.name === r.file) ? r : { ...r, file: 'engine', line: 0 };
-    if (!this.preludeModules()) return r;   // prelude:LINE
-    const p = loadedEngine().preludePlace(r.line);
-    return p ? { ...r, ...p } : { ...r, file: 'engine', line: 0 };
-  }
-
-  /** The prelude's modules ([[file, lines], ...]) when the engine module's
-   *  list matches the prelude this page loaded, else null: a page served
-   *  from crates/gay-core/prelude/ after a module changed, with the wasm not built
-   *  again, would name the wrong modules. */
-  preludeModules() {
-    if (this.preludeModulesFor !== this.prelude) {
-      this.preludeModulesFor = this.prelude;
-      let modules = null;
-      try { modules = JSON.parse(loadedEngine()?.prelude_modules?.() ?? 'null'); } catch { /* an older module */ }
-      const lines = (this.prelude ?? '').replace(/\n?$/, '\n').split('\n').length - 1;
-      this.preludeModulesList = modules && modules.reduce((a, m) => a + m[1], 0) === lines ? modules : null;
-    }
-    return this.preludeModulesList;
-  }
-
-  /** Hand particles/ (with overrides and live edits, and the frame clips
-   *  in animations/) to the prelude's particle-registry, when they changed
-   *  (crates/gay-core/src/game/ refresh_particles). */
-  async refreshParticles() {
-    const from = {};
-    for (const kind of ['particles', 'animations', 'vfx']) {
-      const files = { ...this.scenes[kind], ...this.sceneOverrides?.[kind] };
-      for (const [k, v] of Object.entries(this.particleEdits[kind] ?? {})) {
-        if (v == null) delete files[k]; else files[k] = v;
-      }
-      from[kind] = overrideData(this.packOverrides, this.packRenamed, files);
-    }
-    const json = JSON.stringify(from);
-    if (json === this.particlesFrom) return;
-    this.particlesFrom = json;
-    let systems = {};
-    if (Object.keys(from.particles).length || Object.keys(from.vfx).length) {
-      const r = await this.ys.eval(`!ys-0\nengine-particles-in =:: ${json}\n=>: engine-particle-files(engine-particles-in)\n`);
-      if (r.error) {
-        for (const k of Object.keys(from.particles)) systems[k] = { error: `particle-registry: ${r.error}` };
-      } else {
-        systems = r.data?.systems ?? {};
-        // Warnings (unknown keys, which the files ignore) go to the console, once per change.
-        const say = (dir, name, w) => console.warn(`warning: ${dir}/${name}.yaml: ${String(w).replace(/^warning: /, '')}`);
-        for (const [name, ws] of Object.entries(r.data?.['vfx-warnings'] ?? {})) for (const w of ws) say('vfx', name, w);
-        for (const [name, sys] of Object.entries(systems)) {
-          for (const w of sys?.warnings ?? []) say('particles', name, w);
-          if (sys) delete sys.warnings;
-        }
-      }
-    }
-    this.particles = systems;
-    this.particlesVersion++;
-  }
-
-  /** Note particles/, animations/ and vfx/ files an input.scene-edit changes. */
-  async noteParticleEdit(edit) {
-    if (!edit) return;
-    let changed = false;
-    for (const kind of ['particles', 'animations', 'vfx']) {
-      const m = edit[kind];
-      if (m && Object.keys(m).length) {
-        this.particleEdits[kind] = { ...this.particleEdits[kind], ...m };
-        changed = true;
-      }
-    }
-    if (changed) await this.refreshParticles();
   }
 
   /** The renderer's particle systems (this game's and its hosted games',
@@ -2704,13 +1939,10 @@ export class Game {
           this.log(`fs: files are off in online games: ${this.fsRequests.length} request(s) dropped`);
           this.fsRequests = [];
         }
-        const report = this.physics?.tick(dt);
-        if (report) input.physics = JSON.parse(report);
         this.videoTick(input, dt);
         // A game catching up after rejoining plays no sounds from the past.
         this.quiet = catching;
-        try { await this.step('engine-tick', [input], 'update'); } finally { this.quiet = false; }
-        if (!this.error) this.tick++;
+        try { this.lockstepTick(input); } finally { this.quiet = false; }
         if (n.leaving) await this.backToLobby();
       });
     }
@@ -2722,7 +1954,7 @@ export class Game {
     const recent = t + net.HASH_EVERY * net.HASHES_KEPT >= n.catchUp;
     const every = 1;
     if (net.DesyncCheck.dueEvery(t, every) && !n.desync && !this.error && recent) {
-      const r = await this.exclusive(() => this.ys.call('engine-hash', t, net.DesyncCheck.forget(t)));
+      const r = await this.exclusive(() => this.ask((core) => core.stateHash(t, net.DesyncCheck.forget(t) ?? undefined)));
       if (typeof r.data === 'number') {
         // Every tick is hashed, sent HASH_BATCH at a time.
         for (const msg of n.hashes.push(t, r.data, every, net.HASH_BATCH)) {
@@ -2840,7 +2072,7 @@ export class Game {
     if (catching ? lock.confirmed() <= lock.next : !lock.canAdvance()) {
       out.stalled = true;
       await this.rollbackSettle(out);
-      if (out.redraw) await this.step('engine-redraw', [], 'view');
+      if (out.redraw) this.redraw();
       return out;
     }
     out.ran = true;
@@ -2870,7 +2102,7 @@ export class Game {
     r.stats.advantage = rollbackAdvantage(n, this.config['tick-rate']);
     // The ticks ran without view: draw the newest state once (not while
     // the log replays, which draws once at the end of each burst).
-    if (!this.error && (!catching || !this.catchingUp())) await this.step('engine-redraw', [], 'view');
+    if (!this.error && (!catching || !this.catchingUp())) this.redraw();
     return out;
   }
 
@@ -2889,28 +2121,23 @@ export class Game {
     // The seat changes come with the step: running a tick that every
     // input is here for settles it, and forgets them.
     const input = { dt, players: step.inputs, tick: this.tick, ...step.changes };
-    const report = this.physics?.tick(dt);
-    if (report) input.physics = JSON.parse(report);
     this.videoTick(input, dt);
     const t0 = performance.now();
-    const res = await this.ys.call('engine-advance', input);
+    const res = this.advance(input);
     this.stats.lastMs = performance.now() - t0;
-    await this.traceTick(t0, 'advance');
     this.frameHistory()?.tick(this.tick + 1, this.stats.lastMs, this.stats.lastMs);
     if (res.error) {
-      this.error = `update(): ${this.sourceMap ? this.sourceMap.fixSites(res.error) : res.error}`;
+      this.error = `update(): ${res.error}`;
       return;
     }
     const first = t >= r.ranTo;
     if (first) r.ranTo = t + 1;
     const commit = [];
-    for (const fx of res.data?.fx ?? []) {
+    for (const fx of res.data ?? []) {
       switch (fxClass(fx)) {
         case 'state':
-          if (typeof fx.physics === 'string') this.physicsFx.push(fx);
-          else if (isLocaleEffect(fx)) this.localeFx.push(fx);
-          else if ('video' in fx) this.videoEffect(fx);
-          else this.effect(fx);
+          // The core has applied the others itself.
+          if ('video' in fx) this.videoEffect(fx);
           break;
         case 'one-shot': if (first && !quiet) this.effect(fx); break;
         case 'voice': this.effect(fx); break;
@@ -2919,11 +2146,7 @@ export class Game {
       }
     }
     r.commits.set(t, commit);
-    await this.applyPhysics();
-    await this.applyLocaleFx();
-    if (this.error) return;
     this.tick++;
-    await this.watchMemory();
     await this.rollbackSnap(t + 1);
   }
 
@@ -2931,34 +2154,22 @@ export class Game {
    *  depends on outside YS (crates/gay-core/src/game/ Game::snap). */
   async rollbackSnap(id) {
     const r = this.net.rollback;
-    const res = await this.ys.call('engine-snap', id);
-    if (res.error) { this.error = `rollback: ${res.error}`; return; }
-    r.frames.get(id)?.physics?.free?.();
+    const res = this.ask((core) => core.snap(id));
+    if (res.error ?? res.data) { this.error = `rollback: ${res.error ?? res.data}`; return; }
     r.frames.get(id)?.videos?.free?.();
-    r.frames.set(id, {
-      tick: this.tick, physics: this.physics?.copy() ?? null, rateOverride: this.rateOverride,
-      tickRate: this.config['tick-rate'], localeChoice: this.localeChoice, videos: this.videos?.snapshot() ?? null,
-    });
+    r.frames.set(id, { tick: this.tick, videos: this.videos?.snapshot() ?? null });
   }
 
   /** Make frame `id` current again, without drawing it (Game::load). */
   async rollbackLoad(id) {
     const f = this.net.rollback.frames.get(id);
     if (!f) { this.error = `rollback: frame ${id} is not kept`; return; }
-    const res = await this.ys.call('engine-load', id);
-    if (res.error) { this.error = `rollback: ${res.error}`; return; }
+    const res = this.ask((core) => core.load(id));
+    if (res.error ?? res.data) { this.error = `rollback: ${res.error ?? res.data}`; return; }
+    this.followCore();   // the tick rate of then: the next tick's `dt`
     this.tick = f.tick;
-    this.physics?.free?.();
-    this.physics = f.physics?.copy() ?? null;
-    this.physicsFx = [];
     if (f.videos) this.videos?.restore(f.videos);
     else this.videos?.reset();
-    this.rateOverride = f.rateOverride;
-    this.config['tick-rate'] = f.tickRate;
-    if (f.localeChoice !== this.localeChoice) {
-      this.localeChoice = f.localeChoice;
-      await this.applyLang();
-    }
   }
 
   /** The ticks below Rollback.settled() ran on every real input and never
@@ -2979,7 +2190,7 @@ export class Game {
     for (; r.hashed < s; r.hashed++) {
       const k = r.hashed + 1;
       if (n.desync || this.error || k < recent || n.leaving) continue;
-      const h = await this.ys.call('engine-hash-frame', k, k, net.DesyncCheck.forget(k));
+      const h = this.ask((core) => core.frameHash(k, k, net.DesyncCheck.forget(k) ?? undefined));
       if (typeof h.data === 'number') {
         for (const msg of n.hashes.push(k, h.data, 1, net.HASH_BATCH)) {
           // `ack`: the newest tick with everyone's input here, which tells
@@ -2997,11 +2208,10 @@ export class Game {
     const drop = [...r.frames.keys()].filter((id) => id < s);
     if (drop.length) {
       for (const id of drop) {
-        r.frames.get(id).physics?.free?.();
         r.frames.get(id).videos?.free?.();
         r.frames.delete(id);
       }
-      const res = await this.ys.call('engine-drop-frames', drop);
+      const res = this.ask((core) => core.dropFrames(Float64Array.from(drop)));
       if (res.error) this.log(`forgetting rollback frames: ${res.error}`);
     }
   }
@@ -3009,10 +2219,10 @@ export class Game {
   /** Forget every frame (the online game is over). */
   async rollbackForget() {
     const r = this.net.rollback;
-    for (const f of r.frames.values()) { f.physics?.free?.(); f.videos?.free?.(); }
+    for (const f of r.frames.values()) f.videos?.free?.();
     const ids = [...r.frames.keys()];
     r.frames.clear();
-    if (ids.length) await this.ys.call('engine-drop-frames', ids);
+    if (ids.length) this.ask((core) => core.dropFrames(Float64Array.from(ids)));
   }
 
   /** Rollback's numbers over the last second, for the status line:
@@ -3043,7 +2253,7 @@ export class Game {
 
   /** The state hashed at `tick` (see engine-hash in crates/gay-core/src/driver.ys). */
   async hashedState(tick) {
-    const r = await this.exclusive(() => this.ys.call('engine-hashed-state', tick));
+    const r = await this.exclusive(() => this.ask((core) => JSON.parse(core.hashedState(tick))));
     return r.error ? null : r.data;
   }
 
@@ -3322,69 +2532,6 @@ export class Game {
     return true;
   }
 
-  /** Load the fonts listed in config().fonts from assets/<name>.ttf (or
-   *  .otf) and hand their metrics to the prelude as engine-fonts, like
-   *  crates/gay-core/src/game/ does for every font in assets/. A page can't list a folder,
-   *  so the browser needs the list. */
-  async loadFonts() {
-    const { names, fallbacks } = fontList(this.config.fonts);
-    for (const name of names) {
-      if (this.fonts.has(name)) continue;
-      try {
-        let bytes = null;
-        for (const ext of ['ttf', 'otf']) {
-          const url = this.assetUrl(`${name}.${ext}`);
-          if (!url) throw new Error(this.packProblem(name));
-          const r = await fetch(url);
-          if (r.ok) { bytes = await r.arrayBuffer(); break; }
-        }
-        if (!bytes) throw new Error(`no ${name.startsWith('pack://') ? name : `assets/${name}`}.ttf`);
-        // crates/gay-render/src/fonts.rs's metrics, through the engine's module: the same
-        // numbers the desktop hands the prelude, and the file for shaping (shaping.rs). The
-        // renderer loads the font itself when text uses it.
-        const engine = await loadEngine();
-        const m = JSON.parse(engine.fontMetrics(new Uint8Array(bytes)));
-        try { m.shaper = engine.registerShaper(new Uint8Array(bytes)); } catch { /* measured by its table */ }
-        this.fonts.set(name, m);
-      } catch (e) {
-        this.log(`font ${name}: ${e.message ?? e}`);
-      }
-    }
-    // Each font's fallback fonts, for the renderer and text-width (crates/gay-render/src/fonts.rs add_fallbacks).
-    this.renderer?.setFontFallbacks?.(JSON.stringify(fallbacks));
-    if (!this.fonts.size) return;
-    const withFallbacks = [...this.fonts].map(([name, m]) => {
-      const { fallback: _, ...own } = m;
-      const list = fallbacks[name]?.filter((f) => this.fonts.has(f));
-      return [name, list ? { ...own, fallback: list } : own];
-    });
-    const metrics = JSON.stringify(Object.fromEntries(withFallbacks));
-    const r = await this.ys.eval(`!ys-0\nengine-fonts =:: ${metrics}\nreset!: rich-impl-cache {}\n=>: nil\n`);
-    if (r.error) this.error = `font metrics: ${r.error}`;
-  }
-
-  /** Hand lang/*.yaml, the wanted languages and config's default-locale to
-   *  the prelude as engine-lang, as crates/gay-core/src/game/ apply_lang does. */
-  async applyLang() {
-    const files = this.scenes.lang ?? {};
-    if (!Object.keys(files).length && !this.langSet) return;
-    this.langSet = true;
-    const want = [...(this.localeChoice ? [this.localeChoice] : []), ...playerLocales()];
-    const arg = JSON.stringify({ files, want, fallback: this.config['default-locale'] ?? null });
-    const r = await this.ys.eval(`!ys-0\nengine-lang-in =:: ${arg}\nengine-lang =: lang-impl-load(engine-lang-in)\n=>: nil\n`);
-    if (r.error) this.error = `lang: ${r.error}`;
-  }
-
-  /** Carry out the locale effects the last step returned: the last wins. */
-  async applyLocaleFx() {
-    if (!this.localeFx.length) return;
-    const code = this.localeFx.at(-1).locale || null;
-    this.localeFx = [];
-    if (code === this.localeChoice) return;
-    this.localeChoice = code;
-    await this.applyLang();
-  }
-
   /** Game time in seconds for shaders, from the tick count as in crates/gay-core/src/game/. */
   time() {
     const rate = this.config['tick-rate'];
@@ -3534,23 +2681,6 @@ export function renamedFrom(map, file) {
   return undefined;
 }
 
-/** One kind's data files with the overridden ones replaced, when the kind
- *  has the replacement, and renamed ones also under their old address
- *  (crates/gay-core/src/pack_override.rs data). */
-export function overrideData(map, renamed, files) {
-  const moved = (renamed ?? []).filter(([old, now]) => !(old in files) && now in files);
-  for (const [old, now] of moved) files[old] = files[now];
-  for (const [from, to] of map ?? []) {
-    if (from in files && to in files) files[from] = files[to];
-  }
-  // As the new address reads after the overrides, unless the game overrides the old one.
-  for (const [old, now] of moved) {
-    const to = (map ?? []).find(([f]) => f === old)?.[1];
-    if (to === undefined || !(to in files)) files[old] = files[now];
-  }
-  return files;
-}
-
 /** Folders of text the page parses (crates/gay-core/src/scenes.rs), by the file name ending they take. */
 const TEXT_KINDS = { dialogue: '.yarn', story: '.ir.json' };
 
@@ -3646,28 +2776,3 @@ export function typesWith(e, optionTypes = OPTION_TYPES) {
   if (e.getModifierState?.('AltGraph')) return true;
   return e.ctrlKey === e.altKey || (e.altKey && optionTypes);
 }
-
-/** The game's code files ({name, text}) in load order: each plugin after
- *  the plugins it requires, then src/ (crates/gay-formats/src/plugin_manifest.rs
- *  in_load_order, through web/engine/src/rules.rs), given the plugins'
- *  manifests and main.ys's text. */
-function orderSources(sources, manifests, main) {
-  if (!rules?.sourceOrder || !sources.length) return sources;
-  const ms = manifests.map(({ name, text }) => ({ name: name.split('/')[1], text }));
-  const order = JSON.parse(rules.sourceOrder(JSON.stringify(sources.map((f) => f.name)), JSON.stringify(ms), main));
-  const byName = new Map(sources.map((f) => [f.name, f]));
-  return order.map((n) => byName.get(n)).filter(Boolean);
-}
-
-/** The game's plugins from its source files and manifests ({name, text}),
- *  checked in Rust (crates/gay-formats/src/plugin_manifest.rs setup, through
- *  web/engine/src/rules.rs): {line, names, warnings}, or throws on a bad
- *  manifest. */
-function pluginSetup(files, manifests = []) {
-  const ms = manifests.map(({ name, text }) => ({ name: name.split('/')[1], text }));
-  return JSON.parse(rules.pluginSetup(JSON.stringify(files.map((f) => f.name)), JSON.stringify(ms)));
-}
-
-/** The warnings for config plugins: (crates/gay-formats/src/plugin_manifest.rs config_warnings). */
-const pluginConfigWarnings = (config, names) =>
-  JSON.parse(rules.pluginConfigWarnings(JSON.stringify(config ?? null), JSON.stringify(names)));

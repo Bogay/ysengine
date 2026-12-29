@@ -7,7 +7,6 @@
 // desktop. The renderer gets their views directly (Renderer.setHosted); the
 // hosting game's YS never sees their draw commands.
 
-import { openYs } from './ys.js';
 import { freeHostMeshes, hostMeshScope, letHostMeshesGo } from './host-meshes.js';
 import { loadEngine } from './wasm.js';
 import { Windows } from './windows.js';
@@ -162,7 +161,7 @@ class HostedGame {
     /** @type {URL | null} */ this.fallback = null;
     /** @type {string | undefined} */ this.fromGame = undefined;
     this.profiling = false;    // the host's profiler is on for it (profile effect)
-    this.game = null;          // a headless engine.js Game on its own ysc instance
+    this.game = null;          // a headless CoreGame (web/core-game.js)
     this.error = null;
     this.playing = false;
     this.acc = 0;
@@ -171,7 +170,6 @@ class HostedGame {
     this.inbox = [];           // host-send messages for its next update's from-host
     this.messages = [];        // its to-host messages, for the host's next input
     this.logs = [];            // its log lines ({tick, text}), for the host's next input
-    this.kept = new Map();     // name -> {id, tick, physics}
     this.version = 0;          // bumps when the view changes
     this.before = null;        // the view of the update before the last (null after a cut), for a viewport's between
     this.shown = null;         // the view the renderer has
@@ -224,7 +222,6 @@ class HostedGame {
 
   async open(effect) {
     const parent = this.hosts.parent;
-    const { Game } = await import('./engine.js');
     // Its files in memory (the effect's "files": path -> text) lie over the
     // folder the page serves; the folder need not exist then.
     const memFiles = effect.files && typeof effect.files === 'object' ? { ...effect.files } : null;
@@ -259,25 +256,10 @@ class HostedGame {
         return;
       }
     }
-    const opts = {
+    this.game = parent.hosted({
       canvas: null, gameUrl, srcUrl: parent.srcUrl, headless: true,
       name: `${parent.name}:${this.id}`, log: (t) => { parent.log(`[${this.id}] ${t}`); this.addLog(t); },
-    };
-    let ys;
-    // A game on the core hosts core games (core-game.js `hosted`): the
-    // core has the YS runtime inside. An engine.js game opens one of its own.
-    if (parent.hosted) this.game = parent.hosted(opts);
-    else {
-      try {
-        ys = openYs({ wasmUrl: parent.ys.wasmUrl });
-      } catch (e) {
-        this.error = `starting the hosted game: ${e.message}`;
-        return;
-      }
-      ys.onStderr = (t) => console.warn(`[ys ${this.id}]`, t);
-      this.game = new Game({ ...opts, ys });
-    }
-    ys = this.game.ys;
+    });
     // `requires:` checks the renderer that draws it: the page's, through any
     // hosts in between.
     this.game.hostRenderer = parent.headless ? parent.hostRenderer ?? null : parent.renderer ?? null;
@@ -293,7 +275,7 @@ class HostedGame {
     this.setOverrides(effect, {});
     try {
       // How long one of its updates may run (crates/gay/src/host.rs TIME_LIMIT_MS).
-      await ys.setCallLimit?.(timeLimit(effect) ?? TIME_LIMIT_MS);
+      this.game.setCallLimit(timeLimit(effect) ?? TIME_LIMIT_MS);
       await this.game.init();
       await this.game.loadNow(text, { keepState: false });
     } catch (e) {
@@ -340,7 +322,7 @@ class HostedGame {
     if (!g) return;
     const dt = g.config['tick-rate'] ? 1 / g.config['tick-rate'] : 0;
     for (const input of inputs) {
-      if (g.error || !g.hasState || g.ys.debugPaused?.()) break;
+      if (g.error || !g.hasState || g.debugPaused()) break;
       const last = g.view;
       letHostMeshesGo(g);
       await g.hostedUpdate(fillInput(input, dt, g.tick));
@@ -353,7 +335,7 @@ class HostedGame {
       }
     }
     // A breakpoint may have paused it (crates/gay/src/host/child.rs replies with this too).
-    if (this.debug) this.debug = (await g.ys.debugState()).data ?? null;
+    if (this.debug) this.debug = g.debugState();
     this.changed();
   }
 
@@ -408,20 +390,17 @@ class HostedGame {
   }
 
   close() {
-    // Ends a stuck runtime too (Ysc.stop); its pending requests are dropped.
+    // Its pending requests are dropped.
     const g = this.game;
     this.game = null;
     this.playing = false;
     this.waiting = [];
     this.closed = true;
     if (!g) return;
-    g.ys.stop('hosted game closed');
+    g.stop();
     g.audio?.close();
-    g.physics?.free?.();
     g.videos?.close(this.hosts.parent.renderer, scopePrefix(this.id));
     freeHostMeshes(g);
-    for (const k of this.kept.values()) { k.physics?.free?.(); k.videos?.free?.(); }
-    this.kept.clear();
   }
 }
 
@@ -465,12 +444,7 @@ export class Hosts {
   /** The hosting game wrote .ys files: every hosted game reloads its code
    *  (unchanged code reloads too, which is harmless). */
   sourcesChanged() {
-    for (const [id, h] of this.games) {
-      // A runtime that died (ys.dead) starts the game again in a new one.
-      h.reload().then(() => {
-        if (this.games.get(id) === h && h.game?.ys.dead) this.effect({ game: 'restart', id });
-      });
-    }
+    for (const h of this.games.values()) h.reload();
   }
 
   /** {id: {size, scale}} for viewports(). */
@@ -548,8 +522,8 @@ export class Hosts {
     this.dirty = true;
     // New files are a new program: a new runtime, as for a stuck game (crates/gay/src/host/child.rs too).
     const newFiles = e.game === 'restart' && e.files && JSON.stringify(e.files) !== JSON.stringify(h.opened?.files);
-    if (e.game === 'restart' && (newFiles || h.stuck || h.game?.ys.dead || (!h.game && !h.busy))) {
-      // Stuck, or its runtime crashed: a new runtime, opened the way it was,
+    if (e.game === 'restart' && (newFiles || h.stuck || (!h.game && !h.busy))) {
+      // Stuck, or new files: a new runtime, opened the way it was,
       // with this restart's scenes (else the ones it had). Its kept states
       // go with the old one.
       const again = { ...h.opened };
@@ -596,7 +570,7 @@ export class Hosts {
         h.acc = 0; h.sceneEdit = null; h.held = null;
         if (timeLimit(e)) {
           h.opened['time-limit'] = timeLimit(e);
-          await g.ys.setCallLimit?.(timeLimit(e));
+          g.setCallLimit(timeLimit(e));
         }
         // A load error stays until the code is fixed (crates/gay/src/host/child.rs too).
         if (g.loadFailed) break;
@@ -616,62 +590,25 @@ export class Hosts {
       }
       case 'keep': {
         if (!g?.hasState) break;
-        const name = keyName(e.as);
-        if (g.keepAs) {
-          // A core game keeps the state, tick and physics itself.
-          const err = g.keepAs(name);
-          if (err) this.parent.log(`[host] keep: ${err}`);
-          break;
-        }
-        const old = h.kept.get(name);
-        const kid = old?.id ?? 2 ** 40 + h.kept.size + 1;
-        const r = await g.ys.call('engine-keep', kid, null, null);
-        if (r.error) this.parent.log(`[host] keep: ${r.error}`);
-        else {
-          old?.physics?.free?.();
-          old?.videos?.free?.();
-          h.kept.set(name, { id: kid, tick: g.tick, physics: g.physics?.copy() ?? null, videos: g.videos?.snapshot() ?? null });
-        }
+        const err = g.keepAs(keyName(e.as));
+        if (err) this.parent.log(`[host] keep: ${err}`);
         break;
       }
-      case 'recall': {
-        if (g?.recallAs) {
-          if (g.recallAs(keyName(e.as))) { h.acc = 0; h.held = null; }
-          else this.parent.log(`[host] recall: nothing kept as "${keyName(e.as)}"`);
-          break;
-        }
-        const k = h.kept.get(keyName(e.as));
-        if (!g || !k) { this.parent.log(`[host] recall: nothing kept as "${keyName(e.as)}"`); break; }
-        h.acc = 0;
-        g.tick = k.tick;
-        g.picks = [];
-        g.physics?.free?.();
-        g.physics = k.physics ? k.physics.copy() : null;
-        if (k.videos) g.videos?.restore(k.videos);
-        else g.videos?.reset();
-        h.held = null;
-        await g.step('engine-recall', [k.id], 'view');
+      case 'recall':
+        if (g?.recallAs(keyName(e.as))) { h.acc = 0; h.held = null; }
+        else this.parent.log(`[host] recall: nothing kept as "${keyName(e.as)}"`);
         break;
-      }
       case 'state':
         h.state = g ? await (e.paths ? g.getStatePaths(e.paths) : g.getState()) : null;
         break;
       case 'set-state':
-        if (g?.setState) g.setState(e.state);
-        else if (g) await g.step('engine-set-state', [e.state ?? null], 'view');
+        g?.setState(e.state);
         break;
       case 'eval': {
         // The Console (crates/gay/src/host.rs, game/state.rs `console`):
         // YS in the game's runtime with S bound to its state.
         const n = e.n ?? null;
-        if (!g) { h.evalAnswer = { n, error: 'the game is not running' }; break; }
-        if (g.console) { h.evalAnswer = { n, ...g.console(e.code, e.set) }; break; }
-        const bind = g.hasState ? 'S =: engine-get-state()\n' : '';
-        const code = e.set ? `=>: engine-set-state(${e.code})` : String(e.code ?? '');
-        const r = await g.ys.eval(`!ys-0\n${bind}${code}\n`);
-        if (r.error) h.evalAnswer = { n, error: r.error };
-        else if (e.set) { g.take(r, 'view'); h.evalAnswer = { n, value: null }; }
-        else h.evalAnswer = { n, value: r.data ?? null };
+        h.evalAnswer = { n, ...(g ? g.console(e.code, e.set) : { error: 'the game is not running' }) };
         break;
       }
       case 'debug': {

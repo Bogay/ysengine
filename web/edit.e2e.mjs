@@ -1,7 +1,7 @@
 // node web/edit.e2e.mjs: the studio (web/edit.html, the scene editor as a whole
 // page) and its Games dialog (editor/src/27-studio.ys, web/edit.js). It starts
 // web/serve.py on a free port and checks, in Playwright's Chromium (run with
-// NODE_PATH=$(npm root -g); `old` runs it on ?core=0), that:
+// NODE_PATH=$(npm root -g)), that:
 //   - edit.html#snake opens the game through serve.py's /fs/, with the Code tool;
 //   - the toolbar's Games button opens the dialog, and Make a copy keeps a
 //     copy in this browser and opens it (#copy/<id>, edits in IndexedDB);
@@ -22,8 +22,6 @@ const require = createRequire(import.meta.url);
 const { chromium } = require('playwright');
 const root = fileURLToPath(new URL('..', import.meta.url));
 
-// `old`: the page on engine.js's own game flow (?core=0).
-const CORE = process.argv.includes('old') ? '?core=0' : '';
 const freePort = () => new Promise((ok) => {
   const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address(); s.close(() => ok(port)); });
 });
@@ -85,14 +83,13 @@ try {
     await until(`${key} to read ${JSON.stringify(text)}`, async () => (await state(key)) === text);
   };
 
-  await p.goto(`${base}edit.html${CORE}#snake`);
+  await p.goto(`${base}edit.html#snake`);
   await ready();
   check('a listed game opens through serve.py', /examples\/games\/snake: Save writes its files/.test(await status()), await status());
   const info = await p.evaluate(() => window.game.edit.studio);
   const code = await p.evaluate(async () => {
-    const g = window.game, code = '=>: boolean(some(\\(_ == "code") ed-tools()))';
-    const r = g.core ? g.console(code) : await g.ys.eval(`!ys-0\n${code}\n`);
-    return r.value ?? r.data ?? r;
+    const r = window.game.console('=>: boolean(some(\\(_ == "code") ed-tools()))');
+    return r.value ?? r;
   });
   check('the Code tool is there', code === true, JSON.stringify(code));
   check('the page lists the games', info.games.some((g) => g.name === 'pong') && info.ref === 'snake' && info.saves === 'disk', JSON.stringify(info).slice(0, 200));
@@ -137,7 +134,7 @@ try {
   check('Remove copy forgets the open copy and opens another game', JSON.stringify(left) === '["my-snake"]' && !(await hash()).startsWith('#copy/my-snake-2'), `${left} ${await hash()}`);
 
   const q = await ctx.newPage();
-  await q.goto(`${base}edit.html${CORE}#copy/nope`);
+  await q.goto(`${base}edit.html#copy/nope`);
   await ready(q);
   check('an unknown game opens another and says so', /no game copy\/nope here/.test(await status(q)), await status(q));
   check('no uncaught page errors', errors.length === 0, errors.join('; '));

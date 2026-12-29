@@ -13,7 +13,6 @@
 //        {op: 'beat', tick, status, error}  {op: 'state', state}
 //        {op: 'to-host', msg}  {op: 'log', text}
 //        and a sandboxed game's own (web/sandbox.js): save, user, secret, open, notify.
-import { openYs } from './ys.js';
 import { attachInput } from './engine.js';
 import { KeptGame } from './game-packs.js';
 import { MemoryFolder } from './fs.js';
@@ -76,8 +75,6 @@ async function start(m) {
     return Promise.resolve(bytes ? new Response(bytes) : new Response('', { status: 404 }));
   };
 
-  const ys = openYs();
-  ys.onStderr = (t) => console.error(t);
   let made;
   try {
     made = await makeRenderer($('screen'), m.renderer || 'auto');
@@ -88,7 +85,7 @@ async function start(m) {
   const { renderer, canvas } = made;
   const box = new Box({ allow: m.allow, saves: m.saves, user: m.user, secrets: m.secrets, post });
   game = new SandboxedGame({
-    ys, canvas, gameUrl: new URL(GAME), name: 'game', renderer, srcUrl: new URL('src/', root),
+    canvas, gameUrl: new URL(GAME), name: 'game', renderer, srcUrl: new URL('src/', root),
     folder: new MemoryFolder(Object.fromEntries([...files].map(([p, b]) => [p, p in pack.overlay ? pack.overlay[p] : b]))),
     log: (t) => { console.log(`[game] ${t}`); post({ op: 'log', text: String(t) }); },
   }, box);
@@ -104,10 +101,10 @@ async function start(m) {
   fit();
   attachInput(canvas, () => game);
 
-  const [engine] = await Promise.all([loadEngine(), game.init(), ys.ready]);
+  const [engine] = await Promise.all([loadEngine(), game.init()]);
   // For good, before any game opens (a list it can't read allows nothing: Box.rules says so).
   engine.WebGame.sandbox(JSON.stringify(m.allow ?? null));
-  await ys.setCallLimit?.(Number.isFinite(m.limit) && m.limit > 0 ? m.limit : TIME_LIMIT_MS);
+  game.setCallLimit(Number.isFinite(m.limit) && m.limit > 0 ? m.limit : TIME_LIMIT_MS);
   await game.load(pack.overlay['main.ys'], { keepState: false });
   fit();
   if (game.error) throw new Error(game.error);

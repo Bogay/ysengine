@@ -20,7 +20,7 @@
 // dark by design, hence the desktop's picture and not a number for all. Differences between the
 // days are findings to look at, never failures: games change every day.
 //
-// Memory is the most the page's wasm had in use at any moment (web/ysc.js memory(): the
+// Memory is the most the page's wasm had in use at any moment (web/core-game.js memory(): the
 // game's code and the renderer's together), against the game's limit, 1024 MB unless its
 // config says more: a game that goes over it stops, which is a failure here too. It is
 // measured on WebGL2, where one frame that draws a lot can take many times what the game holds
@@ -147,7 +147,7 @@ async function takeMemory() {
   const g = window.game;
   g.render();
   await new Promise((r) => setTimeout(r, 200));
-  const { peak, limit } = await g.ys.memory();
+  const { peak, limit } = await (g.memory ? g.memory() : g.ys.memory());   // g.ys: --old-engine up to 0.8.0
   return { error: g.error ?? null, peak, limit };
 }
 

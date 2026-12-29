@@ -29,10 +29,12 @@ const game = {
   render() {},
   async getState() { return { ...this.state }; },
   async getStatePaths(p) { return Object.fromEntries(Object.entries(p).map(([k, path]) => [k, this.state[path[0]]])); },
-  async step(fn, args) { if (fn === 'engine-set-state') this.state = { ...args[0] }; },
+  setState(s) { this.state = { ...s }; },
+  console: (code) => ({ value: code.includes('S.n') ? 42 : null }),
+  debugPaused: () => false,
+  debugState: () => ({ on: false }),
   async debugRequest(req) { return { state: { on: req.on !== false, paused: false }, value: req.value ? { name: req.value.name, value: 1 } : undefined }; },
   async profileRequest() { return { rows: [{ name: 'update' }] }; },
-  ys: { async eval(src) { return { data: src.includes('S.n') ? 42 : null }; }, debugPaused: () => false, debugState: async () => ({ data: { on: false } }) },
 };
 
 // A WebSocket the test drives: what the page sends is kept.
@@ -116,13 +118,12 @@ r = await ws.ask({ op: 'restart', seed: 9 });
 check('no restart in an online game', [/not in an online game/.test(r.problem), seeds.length], [true, 2]);
 game.net = null;
 
-// A game on the core: its state and Console are the core's.
+// What a request hands on to the game.
 const calls = [];
-Object.assign(game, { core: {}, setState(s) { calls.push(['set', s]); }, console(code, set) { calls.push(['eval', code, set]); return { value: 7 }; } });
+Object.assign(game, { setState(s) { calls.push(['set', s]); }, console(code, set) { calls.push(['eval', code, set]); return { value: 7 }; } });
 await ws.ask({ op: 'set-state', state: { n: 5 } });
 r = await ws.ask({ op: 'eval', code: 'S.n', n: 4 });
-check('on the core, set-state and the Console go to it', [calls, r.eval], [[['set', { n: 5 }], ['eval', 'S.n', false]], { n: 4, value: 7 }]);
-delete game.core;
+check('set-state and the Console go to the game', [calls, r.eval], [[['set', { n: 5 }], ['eval', 'S.n', false]], { n: 4, value: 7 }]);
 
 r = await ws.ask({ op: 'shot' });
 check('no renderer: a shot is a problem', /shot/.test(r.problem), true);
