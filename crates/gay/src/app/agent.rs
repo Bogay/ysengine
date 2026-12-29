@@ -54,7 +54,8 @@ impl Agent {
 
     fn listen(&mut self, on: bool) {
         let Some(root) = &self.root else { return };
-        if on == self.listener.is_some() {
+        // Turned off after it could not listen, the error goes, and it can be turned on again.
+        if on == self.listener.is_some() && self.error.is_none() {
             return;
         }
         (self.listener, self.link, self.error, self.doing) = (None, None, None, None);
@@ -191,5 +192,19 @@ impl App {
     /// the last update asked of it.
     pub(crate) fn agent_wants_update(&mut self) -> bool {
         self.agent.wants_update() && !(matches!(self.agent.doing, Some(Doing::Shot { .. } | Doing::Sent)) && self.hosts.any_busy())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn turned_off_after_an_error_it_can_be_turned_on_again() {
+        let mut a = Agent::of(Some("no/such/folder".into()));
+        a.effects(&[json!({"cmd-listen": true})]);
+        assert!(a.state()["error"].is_string(), "{}", a.state());
+        a.effects(&[json!({"cmd-listen": false})]);
+        assert_eq!(a.state(), Value::Null);
     }
 }

@@ -21,8 +21,8 @@ impl Note {
     }
 
     fn leave_in(dir: &Path, root: &Path, port: u16, token: &str) -> Result<Note> {
-        std::fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
         let root = root.canonicalize().with_context(|| format!("finding {}", root.display()))?;
+        std::fs::create_dir_all(dir).with_context(|| format!("making {}", dir.display()))?;
         let path = dir.join(format!("{}.json", std::process::id()));
         // One left by an ended process of the same number, perhaps with other rights.
         let _ = std::fs::remove_file(&path);
