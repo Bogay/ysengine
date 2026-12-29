@@ -14,6 +14,7 @@
 
 use gay_server::isolate::{App, Isolate};
 use gay_server::server::{start, Options};
+use gay_server::storage::data_dir;
 use std::path::{Path, PathBuf};
 use std::process::exit;
 
@@ -41,6 +42,7 @@ const USAGE: &str = "usage:
   gay-server export <app> [--out DIR] [--no-crawl] [--strict-anchors] [--db FILE]   the app as a static site (in <app>/dist/site)
   gay-server build <app> [--out FILE]  one file to deploy: this binary with the app inside (<app>/dist/<name>)
   gay-server build <app> --target workers [--out DIR] [--wasm FILE] [--var KEY=VALUE]...   a Cloudflare Worker (in <app>/dist)
+  (GAY_SERVER_DATA=DIR in the environment: app.yaml's relative db and blobs are in DIR, not in <app>)
   gay-server licenses [--self]         the licences of what this program is made from (--self: its own)
   gay-server --version";
 
@@ -149,7 +151,7 @@ fn bundled(bundle: &gay_server::load::ServerBundle, args: &[String]) {
             eprintln!("{e}");
             exit(1)
         });
-        opts.db = Some(std::env::current_dir().unwrap_or_default().join(db));
+        opts.db = Some(data_dir(&std::env::current_dir().unwrap_or_default()).join(db));
     }
     let name = std::env::current_exe().ok().and_then(|e| e.file_name().map(|n| n.to_string_lossy().into_owned())).unwrap_or_default();
     serve(&dir, &name, opts)
@@ -178,7 +180,7 @@ fn jobs(args: &[String]) {
         }
     };
     let config = config(dir);
-    let db = over.unwrap_or_else(|| dir.join(&config.db));
+    let db = over.unwrap_or_else(|| data_dir(dir).join(&config.db));
     if !db.is_file() {
         eprintln!("{}: no such database (the app makes it when it first runs)", db.display());
         exit(1)
@@ -202,7 +204,7 @@ fn db(args: &[String]) {
         _ => die(USAGE),
     };
     let dir = Path::new(dir);
-    let db = over.unwrap_or_else(|| dir.join(config(dir).db));
+    let db = over.unwrap_or_else(|| data_dir(dir).join(config(dir).db));
     let file = Path::new(file);
     let r = match what.as_str() {
         "backup" => gay_server::storage::backup(&db, file).map(|n| eprintln!("[gay-server] {} -> {} ({n} bytes)", db.display(), file.display())),

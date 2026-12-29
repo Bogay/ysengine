@@ -1423,6 +1423,10 @@ the log with the request's id), and:
   stop the server first. Blobs are files named by their hash, never changed in place:
   copy the `blobs:` folder after the database backup (rsync without `--delete` keeps a
   file deleted in between).
+- **Data outside the app's folder:** `GAY_SERVER_DATA=/var/lib/my-api` in the environment makes app.yaml's
+  relative `db:` and `blobs:` start from that folder and not the app's, for `run` and for the commands that
+  open the database (`db`, `jobs`, `export`). Use it when a deploy replaces the app's folder or
+  it is read-only, with a folder for each app. A full path in `db:` and `--db FILE` stay as they are.
 
 ### Where `env` values come from
 
@@ -1566,13 +1570,14 @@ A `.dockerignore` beside it keeps `.data`, `.dev.vars` and `dist` out of the ima
   x86_64.
 - **Port:** the app listens on app.yaml's `port:`, 8787 without one, and that is the number on the right
   of `-p`: `-p 80:7878` for an app with `port: 7878`. `--port N` after the image's name changes it.
-- **Database:** it is `/data/app.sqlite`, and app.yaml's `db:` isn't used: that path is inside the app's
-  folder, which is lost with the container. `/data` is a volume, and `/app` can be read-only.
-- **Options:** the image runs `gay-server run /app --host 0.0.0.0 --db /data/app.sqlite`. Flags after
+- **Data:** the volume `/data` holds the database and the blobs. app.yaml's `db:` and `blobs:` are paths
+  in it: `db: scores.sqlite` is `/data/scores.sqlite`, and without `db:` it is `/data/.data/app.sqlite`.
+  `/app` can be read-only.
+- **Options:** the image runs `gay-server run /app --host 0.0.0.0`. Flags after
   its name are added, and one given twice counts the last time: `ghcr.io/bogay/gay-server:0.9 --metrics 0.0.0.0:9090 --secrets-dir /run/secrets`.
 - **Other commands:** `docker run --rm -v ./my-api:/app:ro --entrypoint gay-server
-  ghcr.io/bogay/gay-server:0.9 test /app`. A command that opens the database, such as `db backup`,
-  wants `--db /data/app.sqlite`.
+  ghcr.io/bogay/gay-server:0.9 test /app`, or in a container that runs, `docker exec NAME gay-server
+  db backup /app /data/backup.sqlite`.
 - **User:** it runs as user 65532 and not as root, so that user must be able to read a mounted `/app`
   and write a folder mounted at `/data`.
 - **Checking it:** `gh attestation verify oci://ghcr.io/bogay/gay-server:0.9.0 --repo Bogay/ysengine`

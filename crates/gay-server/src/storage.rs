@@ -444,6 +444,16 @@ pub struct Slot {
     pub jobs: Vec<(String, crate::config::JobConfig)>,
 }
 
+/// The folder app.yaml's relative `db:` and `blobs:` start from: `$GAY_SERVER_DATA`, for a
+/// server whose app folder is read-only or replaced on a deploy (the gay-server image), else
+/// `other`, the app's own folder.
+pub fn data_dir(other: &Path) -> PathBuf {
+    match std::env::var_os("GAY_SERVER_DATA") {
+        Some(d) if !d.is_empty() => d.into(),
+        _ => other.to_path_buf(),
+    }
+}
+
 impl Slot {
     pub fn new(path: PathBuf, migrations: Vec<(String, String)>) -> Result<Slot, String> {
         let blobs = crate::blobs::Folder::new(path.with_extension("blobs"));
@@ -456,15 +466,16 @@ impl Slot {
 
     /// For the app in `dir` with its app.yaml `db` (or `over`, from --db).
     pub fn for_app(dir: &Path, config: &crate::config::AppConfig, over: Option<&Path>) -> Result<Slot, String> {
+        let data = data_dir(dir);
         let path = match over {
             Some(p) => p.to_path_buf(),
-            None => dir.join(&config.db),
+            None => data.join(&config.db),
         };
         let mut slot = Slot::new(path, migrations(dir, &config.requires)?)?;
         slot.jobs = config.jobs.clone();
         // With --db, the blobs go beside that file (`x.sqlite`: `x.blobs/`).
         if over.is_none() {
-            slot.blobs = crate::blobs::Folder::new(dir.join(&config.blobs));
+            slot.blobs = crate::blobs::Folder::new(data.join(&config.blobs));
         }
         Ok(slot)
     }

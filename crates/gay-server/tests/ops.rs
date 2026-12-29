@@ -126,6 +126,35 @@ fn backup_and_restore() {
     assert_eq!(count(&r), 6);
 }
 
+/// With GAY_SERVER_DATA, the database is there and not in the app's folder, for every command.
+#[test]
+fn data_outside_the_app() {
+    let dir = app("data-dir");
+    let s = dir.to_str().unwrap();
+    let data = dir.with_extension("data");
+    let _ = std::fs::remove_dir_all(&data);
+    let run = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_gay-server")).args(args).env("GAY_SERVER_DATA", &data).output().unwrap();
+        (out.status.success(), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    // The export asks the app for its page, which opens the database.
+    let out = dir.with_extension("site");
+    let (_, err) = run(&["export", s, "--out", out.to_str().unwrap()]);
+    assert!(data.join(".data/app.sqlite").is_file(), "{err}");
+    assert!(!dir.join(".data").exists());
+    let copy = data.join("copy.sqlite");
+    let (ok, err) = run(&["db", "backup", s, copy.to_str().unwrap()]);
+    assert!(ok, "{err}");
+    let (_, err) = run(&["jobs", s]);
+    assert!(!err.contains("no such database"), "{err}");
+    // Without it, the app's folder has none.
+    let (ok, err) = cli(&["db", "backup", s, copy.to_str().unwrap()]);
+    assert!(!ok && err.contains("no such database"), "{err}");
+    for d in [dir, data, out] {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
 #[test]
 fn restore_checks_the_copy() {
     let dir = app("bad");
