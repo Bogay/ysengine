@@ -18,6 +18,10 @@
 #   fills a shorter way); `forward`, how much brighter it is toward the sun (0
 #   the same all round, 1 only there); `tint`, multiplied with the sun's
 #   colour. It needs a sun with `shadows` and reaches as far as they do.
+# - `dof` blurs what is nearer or farther than `focus`, a distance from the
+#   camera or a point [x y z] in the world: `blur`, how wide a point far away
+#   spreads (a share of the picture's height, at most 0.1); `sharp`, how far
+#   before and behind the focus everything stays sharp.
 # - `bloom` makes what is brighter than `threshold` glow by `strength`, `radius`
 #   far.
 # - `tonemap` brings colours brighter than white back softly, after `exposure`.
@@ -36,6 +40,10 @@ postfx/defaults =::
     density: 0.06
     forward: 0.65
     tint: [1, 1, 1]
+  dof:
+    focus: 10
+    blur: 0.012
+    sharp: 0
   bloom:
     threshold: 0.8
     strength: 0.8
@@ -46,9 +54,9 @@ postfx/defaults =::
     soft: 0.5
 
 # The effects, first to last: shade before the light in the air in front of it,
-# that light before the glow it adds to, and
-# edges last, as they are found in the colours that show.
-postfx-order =:: [ao, shafts, bloom, tonemap, fxaa]
+# that light before the lens blurs it and before the glow it adds to, and edges
+# last, as they are found in the colours that show.
+postfx-order =:: [ao, shafts, dof, bloom, tonemap, fxaa]
 
 defn- postfx-fail(& parts): die(apply(str "postfx" ":" " " parts))
 
@@ -68,6 +76,7 @@ defn- postfx-passes(name on):
       cond:
         (name == "ao"): postfx-ao-passes(p)
         (name == "shafts"): postfx-shafts-passes(p)
+        (name == "dof"): postfx-dof-passes(p)
         (name == "fxaa"): postfx-fxaa-passes(p)
         else: vector(hash-map("post" name "params" p))
 

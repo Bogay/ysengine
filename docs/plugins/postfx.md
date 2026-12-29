@@ -1,8 +1,8 @@
 # postfx: effects over a 3D picture
 
-An optional plugin for 3D scenes: ambient occlusion, light shafts, bloom, tone mapping and smooth
-edges, a key each, over the finished picture. It puts them in the order that suits them and keeps them off the
-HUD. A game wants it when its 3D looks flat, floating or jagged. It is plain YS in
+An optional plugin for 3D scenes: ambient occlusion, light shafts, depth of field, bloom, tone
+mapping and smooth edges, a key each, over the finished picture. It puts them in the order that
+suits them and keeps them off the HUD. A game wants it when its 3D looks flat, floating or jagged. It is plain YS in
 [`plugins/postfx/`](../../plugins/postfx/): [post passes](../drawing.md#post-processing) that work
 on the picture and its depth, so the meshes and their shaders stay as they are.
 
@@ -48,6 +48,7 @@ order, whatever the order of the keys:
 |---|---|
 | `ao` | Darkens corners, cracks and the ground under things, as in a real room (ambient occlusion). Plain meshes look as if they stand on the floor. |
 | `shafts` | Lights the air the sun shines through, between the shadows of what is in its way: beams through a window or between trees. |
+| `dof` | Blurs what is nearer or farther than the focus, as a camera's lens does (depth of field). A town seen from above looks like a model on a table. |
 | `bloom` | Makes what is bright glow. This is the engine's [`post: bloom`](../drawing.md#bloom). |
 | `tonemap` | Brings colours brighter than white back softly. This is the engine's `post: tonemap`, for games with [`graphics: {hdr: true}`](../drawing.md#hdr). |
 | `fxaa` | Takes the stair steps off the edges of meshes (anti-aliasing). |
@@ -98,6 +99,39 @@ defn view(s): vector(postfx/scene(world(s) {"shafts" {"power" 0.4}}))
 - They end where the sun's shadows do, at `distance` of its `shadows`, and fade in the camera's fog.
 - They are brighter when the camera looks toward the sun. A higher `forward` leaves the view the
   other way clear.
+
+## Focusing on something
+
+`dof` keeps what is at the `focus` sharp and blurs the rest, more the farther it is from there. The
+focus is a distance from the camera or a point `[x y z]` in the world, such as the hero's position.
+Here the middle cube stays sharp while the camera moves:
+
+```yaml
+defn config():: {title: Focus, engine: '0.8', requires: [postfx]}
+
+HERO =:: [0, 0.5, 0]
+
+defn world(s)::
+- camera3d:: vector((5 * det-sin(s.t)) 2 (5 * det-cos(s.t)))
+  target:: HERO
+  sky: {top: '#5f8fd0', horizon: '#ffe9c0'}
+- light3d: [-0.5, -1, -0.4]
+- {mesh: plane, scale: 40, color: '#7d9a62'}
+- {mesh: cube, pos: [-1.5, 0.5, -3], color: '#d08050'}
+- {mesh: cube, pos:: HERO}
+- {mesh: cube, pos: [1.5, 0.5, 3], color: '#5080d0'}
+
+defn init(env):: {t: 0.4}
+defn update(s input): assoc(s "t" (s.t + (input.dt * 0.3)))
+
+defn view(s): vector(postfx/scene(world(s) hash-map("dof" hash-map("focus" HERO "blur" 0.03))))
+```
+
+- `blur` is how wide a point far away spreads. About 0.01 looks like a camera in a room. 0.03 to
+  0.05 over a scene from above makes it look tiny.
+- `sharp` keeps everything within that distance of the focus sharp, so a whole figure or house is.
+- Give it to a picture mode, a talk or a title, or keep it faint: a player who looks for something in
+  the blur can't find it.
 
 ## Adding your own effects
 
@@ -152,6 +186,9 @@ defn view(s):
 | `shafts` | `density` | 0.06 | How thick the air is: with more, a shorter way through it glows as much. |
 | `shafts` | `forward` | 0.65 | How much the light keeps to the sun's way, 0 to 1: 0 is as bright from every side, 1 shows only toward the sun. |
 | `shafts` | `tint` | `[1, 1, 1]` | Multiplied with the sun's colour. |
+| `dof` | `focus` | 10 | What is sharp: a distance from the camera in world units, or a point `[x y z]` in the world. |
+| `dof` | `blur` | 0.012 | How wide a point far away spreads: the radius of its disc, a share of the picture's height, at most 0.1. What is at half the focus spreads as wide. |
+| `dof` | `sharp` | 0 | How far before and behind the focus everything stays sharp, in world units. |
 | `bloom` | `threshold` | 0.8 | How bright a colour is before it glows. |
 | `bloom` | `strength` | 0.8 | How strong the glow is. |
 | `bloom` | `radius` | 1 | How far the glow spreads. |
@@ -189,6 +226,11 @@ all. Give players a switch for slow graphics cards.
   (`light3d` with a `pos`) cast no shadows and make no shafts.
 - `shafts` leave the picture as it is where nothing is drawn. Give the camera a [sky](../3d.md#sky)
   for beams in front of a window or an open door.
+- `dof` blurs by what is nearest in each pixel, so what is seen through a window pane blurs as far as
+  the pane does. What a blurred thing in front hides isn't in the picture, so its soft edge shows a
+  blur of what is beside it.
+- The game's own passes after `dof` see the depth as sharp as it was: an outline from `depth` stays
+  crisp over the blur. Give it `"after" "scene"` to blur it too.
 - `fxaa` can't join what is drawn in pieces. A thing thinner than a pixel, such as a far fence or
   wire, needs to be thicker far away or left out ([`lod`](../3d.md#simpler-meshes-far-away)).
 - Text and pixel art among `commands` are smoothed and shaded too, so draw them after the scene.
