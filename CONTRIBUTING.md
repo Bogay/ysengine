@@ -236,6 +236,9 @@ which starts by itself when the release pull request is merged.
    (`scripts/server-image.sh`, in a `dry_run` too); after the release it pushes that image to
    `ghcr.io/bogay/gay-server`. GitHub makes a new image private: after the first push, open the
    package's settings on GitHub and make it public. If only the push fails, re-run the failed job.
+   A release made with `draft` pushes no image. After you publish the draft, push it by hand: get the
+   run's `gay-server-image` artifact, `docker load -i gay-server-image.tar.gz`, log in to ghcr.io, and
+   run `scripts/server-image.sh --push <version> gay-server:<version> ghcr.io/bogay/gay-server`.
 
    **The release is the commit the checks passed on.** Release: prepare makes the
    `Release <version>` commit on top of the `main` it checked and pushes it to both

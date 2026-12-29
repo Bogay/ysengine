@@ -294,6 +294,7 @@ jobs:
           VERSION: ${{ needs.plan.outputs.version }}
           SHA: ${{ needs.plan.outputs.sha }}
         run: |
+          set -o pipefail  # a failed docker save fails the step, not gzip's result
           tar xzf "dist/gay-server-$VERSION-linux-x86_64.tar.gz"
           scripts/server-image.sh "gay-server-$VERSION-linux-x86_64" "gay-server:$VERSION" \
             --label "org.opencontainers.image.version=$VERSION" \
@@ -421,6 +422,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: ${{ needs.plan.outputs.version }}
         run: |
+          set -o pipefail  # a tag that isn't pushed fails the step, not tee's result
           image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/gay-server"
           echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
           docker load -i gay-server-image.tar.gz
