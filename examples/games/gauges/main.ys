@@ -33,7 +33,7 @@ defn ready?(s): (s.loaded >= 1) && ((s.heat + HEAT) <= 1)
 defn update(s in):
   s =: merge(s hash-map("tick" inc(s.tick) "loaded" min(1 (s.loaded + (1.0 / LOAD))) "heat" max(0 (s.heat - COOL))))
   m =: in.mouse
-  s =: if((m && (m.pressed || (m.dx != 0) || (m.dy != 0))) assoc(s "aim" vector(m.x m.y)) s)
+  s =: if((m && (m.pressed || not(zero?(m.dx) && zero?(m.dy)))) assoc(s "aim" vector(m.x m.y)) s)
   =>:
     if (m && m.pressed && ready?(s)):
       merge: s hash-map("loaded" 0.0 "heat" (s.heat + HEAT) "hits" inc(s.hits))

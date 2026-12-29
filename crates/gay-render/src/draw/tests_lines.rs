@@ -257,6 +257,12 @@ fn dashes_follow_the_line() {
 }
 
 #[test]
+fn a_poly_of_two_points_is_a_line_as_wide_as_it_says() {
+    let v = verts(json!({"poly": [0, 10, 20, 10], "line": 6}));
+    assert!(v.iter().all(|(p, ..)| p[1] == 7.0 || p[1] == 13.0) && v.len() == 6, "{v:?}");
+}
+
+#[test]
 fn dash_command() {
     let at = |c: &Value, ps: &[[f32; 2]]| ps.iter().map(|&p| layers_at(&draw(&mut NoTex, c), p)).collect::<Vec<_>>();
     let line = json!({"line": [0, 10, 40, 10], "width": 4, "dash": [6, 4]});

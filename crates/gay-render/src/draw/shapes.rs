@@ -436,6 +436,8 @@ impl<'a> Builder<'a> {
             self.line_shape([x1, y1, x2, y2], pen, color)?;
         } else if let Some(p) = cmd.get("poly").filter(|p| p.is_list()) {
             let pts = poly_points(p)?;
+            // Two points are a line, filled or not.
+            let pen = if pts.len() < 3 { Some(Pen::of(cmd)?) } else { pen };
             self.polygon(&pts, pen, color)?;
         } else if let Some(p) = cmd.get("polyline") {
             let pts = line_points(p, "polyline")?;

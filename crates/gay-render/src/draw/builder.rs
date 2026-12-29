@@ -245,8 +245,7 @@ impl<'a> Builder<'a> {
             return Ok(());
         }
         let bbox = bbox_of(pts.iter().copied());
-        if pen.is_some() || pts.len() < 3 {
-            let pen = pen.unwrap_or(Pen { width: 2.0, cap: Cap::Butt, dash: None });
+        if let Some(pen) = pen {
             return self.stroke(pts, |_| color, pen, Joint::Miter, true, Some(bbox));
         }
         self.bbox = Some(bbox);
