@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Update the GAYtekeeper Worker (examples/server/gaytekeeper) that is already on
+# Update the GAYtekeeper Worker (apps/gaytekeeper) that is already on
 # Cloudflare. The "GAYtekeeper: deploy" workflow runs it
 # (.github/workflows/gaytekeeper.yml); it works the same by hand.
 #
@@ -45,7 +45,7 @@ status=$(curl -sS -m 30 -o "$now" -w '%{http_code}' -K - \
 case $status in
   200) ;;
   401|403) fail "The API token can't read the Worker $worker (HTTP $status): it needs \"Workers Scripts: Edit\" on this account, for this Worker too if it is limited to some." ;;
-  404) fail "There is no Worker $worker on this account. The first deploy is by hand: examples/server/gaytekeeper/README.md, \"Deploy it\"." ;;
+  404) fail "There is no Worker $worker on this account. The first deploy is by hand: apps/gaytekeeper/README.md, \"Deploy it\"." ;;
   *) fail "Cloudflare answered HTTP $status about the Worker $worker." ;;
 esac
 d1=$(python3 - "$now" <<'EOF'
@@ -58,7 +58,7 @@ rm -f "$now"
 [ -n "$d1" ] || fail "The Worker $worker has no D1 database bound as DB, so its queue would be lost. Nothing was deployed."
 
 GAY_WORKERS_NAME=$worker GAY_WORKERS_D1=$d1 \
-  "${GAY_SERVER:-target/release/gay-server}" build examples/server/gaytekeeper --target workers --out "$out"
+  "${GAY_SERVER:-target/release/gay-server}" build apps/gaytekeeper --target workers --out "$out"
 cd "$out"
 
 # --keep-vars: the variables set on the Worker stay (secrets always do).

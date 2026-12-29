@@ -4,7 +4,7 @@ Save slots kept on a server as well as on the player's machine, so progress
 follows them to another computer or to the browser. The plugin has two halves: the
 game's, written on the [save](../prelude/save.md) and [http](../prelude/http.md) effects, and
 the server's, for a [gay-server](../server.md) app you run yourself such as
-[`examples/server/gaymeroom`](../../examples/server/gaymeroom/). There is no new engine effect:
+[`apps/gaymeroom`](../../apps/gaymeroom/). There is no new engine effect:
 replays, `shot` and tests see the server's answers as input, like any `http` answer.
 The code is in [`plugins/cloud-save/`](../../plugins/cloud-save/).
 

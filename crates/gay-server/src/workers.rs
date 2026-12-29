@@ -454,7 +454,7 @@ mod tests {
             assert!(!keeps_files(not), "{not}");
         }
         // The merge queue asks GitHub about git's blobs and keeps no files of its own.
-        assert!(!keeps_files(include_str!("../../../examples/server/gaytekeeper/main.ys")));
+        assert!(!keeps_files(include_str!("../../../apps/gaytekeeper/main.ys")));
         assert!(keeps_files(include_str!("../../../examples/server/level-hub/main.ys")));
     }
 

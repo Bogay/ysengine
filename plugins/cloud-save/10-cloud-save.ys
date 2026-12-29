@@ -3,7 +3,7 @@
 # The cloud-save plugin (docs/plugins/cloud-save.md): a game's save slots
 # kept on a server as well as on the machine, so progress follows the player
 # to another computer or the browser. This is the game's half; server/ is the
-# server's, for gay-server apps such as examples/server/gaymeroom. Loads into a game that asks for it (requires: [cloud-save]).
+# server's, for gay-server apps such as apps/gaymeroom. Loads into a game that asks for it (requires: [cloud-save]).
 #
 #   defn init(env):
 #     s =: hash-map("best" load-save(env {"best" 0}).best)

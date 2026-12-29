@@ -33,7 +33,7 @@ defn view(s)::
 - {text:: str(s.said || "L makes a link"), x: 20, y: 20}
 ```
 
-`examples/server/gaymeroom` is a whole server, and Rulewright and Weftwork in the
+`apps/gaymeroom` is a whole server, and Rulewright and Weftwork in the
 [examples](https://github.com/Bogay/gay-engine-examples) are games on it.
 
 ## Using it
@@ -42,7 +42,7 @@ defn view(s)::
    `http: servers`: at most 53 letters after `https://`, as
    the player's key is named after it. An address of `null` leaves the choice to `--server NAME=URL` and
    `?server.NAME=URL`, and the game hides its button while `env.servers.NAME` is nil.
-2. Run the server: `gay-server run examples/server/gaymeroom`, with your game in its `config/games.yaml`.
+2. Run the server: `gay-server run apps/gaymeroom`, with your game in its `config/games.yaml`.
 
 ## Sharing by a link
 

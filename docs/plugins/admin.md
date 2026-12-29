@@ -33,7 +33,7 @@ defn admin(next): admin/with(next admin-options)
 defn home(req): text("notes\n")
 ```
 
-[`examples/server/gaymeroom`](../../examples/server/gaymeroom/) is a whole server with it.
+[`apps/gaymeroom`](../../apps/gaymeroom/) is a whole server with it.
 
 ## Using it
 

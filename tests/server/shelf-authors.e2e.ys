@@ -13,7 +13,7 @@
 
 requires =:: [./harness.ys]
 
-APP =: 'examples/server/gaymeroom'
+APP =: 'apps/gaymeroom'
 NOTE =: 'examples/server/cart-shelf/test/note.gay'
 HOP =: 'examples/server/cart-shelf/test/hop.gay'
 ADMIN =: 'an-operators-key-for-this-test'

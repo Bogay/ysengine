@@ -1,12 +1,12 @@
 !ys-0
 
 # KEEPSAKE: a small garden whose save follows you, with the cloud-save
-# plugin (docs/plugins/cloud-save.md) and a server that has it, examples/server/gaymeroom.
+# plugin (docs/plugins/cloud-save.md) and a server that has it, apps/gaymeroom.
 # Click a bed to plant, click again to water it, and pick it once it flowers.
 # The garden is saved here at once and sent to the server once it has stayed
 # the same for two seconds.
 #
-#   gay-server dev examples/server/gaymeroom         the server, in another terminal (port 7882)
+#   gay-server dev apps/gaymeroom         the server, in another terminal (port 7882)
 #   gay run examples/games/keepsake
 #
 # "Sign up" makes an account. On another machine (or a copy of the game

@@ -13,7 +13,7 @@
 
 requires =:: [./harness.ys]
 
-APP =: 'examples/server/gaymeroom'
+APP =: 'apps/gaymeroom'
 ADMIN =: 'an-operators-key-for-this-test'
 ANN =: apply(str repeat(8 'a11ce5ed'))
 PNG =: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='

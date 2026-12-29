@@ -28,7 +28,7 @@ defn config()::
   engine: "0.6"
   requires: [anim-graph, share]
   run: {take: true}
-  http: {servers: {reports: null}}   # examples/server/gaymeroom: gay run ... --server reports=http://127.0.0.1:7882
+  http: {servers: {reports: null}}   # apps/gaymeroom: gay run ... --server reports=http://127.0.0.1:7882
 
 defn init(env):
   s0 =: hash-map("scenes" env.scenes "prefabs" env.prefabs "animations" env.animations "vy" 0 "ground" true "dust" [] "steps" 0)

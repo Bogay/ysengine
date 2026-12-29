@@ -8,7 +8,7 @@
 # the operator's page (docs/plugins/admin.md). config/games.yaml says which games it
 # serves; README.md has the setup and what the operator does.
 #
-#   gay-server dev examples/server/gaymeroom          # http://127.0.0.1:7882
+#   gay-server dev apps/gaymeroom          # http://127.0.0.1:7882
 #   gay run rulewright --server creation-links=http://127.0.0.1:7882
 
 GAMES =: yaml/load(content-file('config/games.yaml'))

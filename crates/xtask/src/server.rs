@@ -4,12 +4,13 @@ use crate::steps::{Log, cmd};
 use crate::util::{has, subdirs};
 use std::path::{Path, PathBuf};
 
-/// Every gay-server app with a test/ folder: each examples/server/*/ and the website
+/// Every gay-server app with a test/ folder: each examples/server/*/ and apps/*/, and the website
 /// (storage and crypto asks for real), the built-in plugins' test apps, the fake GitHub
 /// and the asks test app.
 fn app_tests() -> Vec<PathBuf> {
     let mut tests = Vec::new();
     tests.extend(subdirs("examples/server").into_iter().map(|d| d.join("test")));
+    tests.extend(subdirs("apps").into_iter().map(|d| d.join("test")));
     tests.push(PathBuf::from("website/test"));
     tests.extend(subdirs("plugins").into_iter().map(|d| d.join("test-app/test")));
     tests.push(PathBuf::from("plugins/auth/fake-github/test"));

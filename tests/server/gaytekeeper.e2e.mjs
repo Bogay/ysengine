@@ -1,4 +1,4 @@
-// GAYtekeeper (examples/server/gaytekeeper), the merge queue, against a fake
+// GAYtekeeper (apps/gaytekeeper), the merge queue, against a fake
 // GitHub: comments from those who may write (r+, r-, retry, p=, try) queue pull
 // requests, at once or after a release, which are tested one at a time on top of main, and merged, dropped or
 // tested again as GitHub answers. On
@@ -17,7 +17,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { check, findGayServer, findWrangler, finish, freePort, root, sleep, start, wranglerDev, wranglerEnv } from './harness.mjs';
 
-const appDir = join(root, 'examples/server/gaytekeeper');
+const appDir = join(root, 'apps/gaytekeeper');
 const gayServer = findGayServer();
 
 const SECRET = 'webhook-secret';

@@ -189,7 +189,7 @@ and has these buttons:
 In an app with [players' accounts](auth.md#players-of-a-game) the page also says which account sent a report. The
 notifiers aren't given it, and deleting the account leaves the report. Files that went straight to
 another bucket (`share/bucket-store`) are listed, but the page can't show them.
-`examples/server/gaymeroom` is an app with this page.
+`apps/gaymeroom` is an app with this page.
 
 ### Cleaning up
 

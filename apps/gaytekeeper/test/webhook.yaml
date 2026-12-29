@@ -1,4 +1,4 @@
-# gay-server test examples/server/gaytekeeper --db: what the webhook lets in.
+# gay-server test apps/gaytekeeper --db: what the webhook lets in.
 # The queue itself is tested against a fake GitHub (tests/server/gaytekeeper.e2e.mjs).
 - name: health
   request: {path: /health}

@@ -1,7 +1,7 @@
 !ys-0
 
 # An app to test the shelf plugin's options with: ?with=NAME picks a set of
-# them. examples/server/gaymeroom is a real one.
+# them. apps/gaymeroom is a real one.
 
 routes =: routes-at('/games' shelf/ROUTES)
 middleware =:: [shelf]

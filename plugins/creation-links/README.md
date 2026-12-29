@@ -3,7 +3,7 @@
 Players' creations (files of the `creation` plugin) shared by a link, for GAY Engine games: a game
 uploads one and gets a link, whoever has the link opens it, and the player who uploaded it deletes it.
 There are no accounts and no public list. The server's half is in `server/`, for gay-server apps;
-`examples/server/gaymeroom` is one.
+`apps/gaymeroom` is one.
 
 Load it with `requires: [creation, creation-links]` in a game's `config()`, or copy this folder into a
 game's `plugins/` to change it. The full guide is
