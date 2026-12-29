@@ -19,6 +19,13 @@ fn one_file_runs_its_app() {
     let out = tmp.join("my-api");
     let st = Command::new(env!("CARGO_BIN_EXE_gay-server")).arg("build").arg(&app).arg("--out").arg(&out).status().unwrap();
     assert!(st.success());
+    // The built one carries the notices of what it is made from, as gay-server does.
+    let text = |exe: &std::path::Path, arg: &str| String::from_utf8(Command::new(exe).arg(arg).output().unwrap().stdout).unwrap();
+    let notices = text(&out, "--licenses");
+    for line in ["wasmtime 52", "rusqlite ", "(its wasm module, when built)", "Copyright (c) 2006-2010 Kirill Simonov", "Ingy döt Net"] {
+        assert!(notices.contains(line), "no {line:?}");
+    }
+    assert_eq!(notices, text(env!("CARGO_BIN_EXE_gay-server").as_ref(), "licenses"));
     // Built again from the built one: still one app, not two.
     let again = tmp.join("my-api-2");
     let st = Command::new(&out).arg("--version").status().unwrap();

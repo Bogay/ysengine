@@ -41,7 +41,18 @@ const USAGE: &str = "usage:
   gay-server export <app> [--out DIR] [--no-crawl] [--strict-anchors] [--db FILE]   the app as a static site (in <app>/dist/site)
   gay-server build <app> [--out FILE]  one file to deploy: this binary with the app inside (<app>/dist/<name>)
   gay-server build <app> --target workers [--out DIR] [--wasm FILE] [--var KEY=VALUE]...   a Cloudflare Worker (in <app>/dist)
+  gay-server licenses [--self]         the licences of what this program is made from (--self: its own)
   gay-server --version";
+
+/// What the program and gay-server.wasm are made from (build/notices.rs; `just notices`).
+const NOTICES: &str = include_str!("../THIRD_PARTY_NOTICES.txt");
+
+fn licenses(own: bool) {
+    use std::io::Write as _;
+    let text = if own { include_str!("../../../LICENSE") } else { NOTICES };
+    // An error is a reader that stopped reading (`| head`).
+    let _ = std::io::stdout().write_all(text.as_bytes());
+}
 
 fn die(msg: impl std::fmt::Display) -> ! {
     eprintln!("{msg}");
@@ -114,13 +125,17 @@ fn serve(dir: &Path, label: &str, opts: Options) {
 /// A binary `gay-server build` made, with an app inside: run it.
 fn bundled(bundle: &gay_server::load::ServerBundle, args: &[String]) {
     if matches!(args.first().map(String::as_str), Some("-h" | "--help")) {
-        println!("usage: {} [--port N] [--host ADDR] [--isolates N] [--db FILE] [--tls CERT KEY] [--metrics ADDR] [--test-scheduled] [--quiet] [--log json]\n\
+        println!("usage: {} [--port N] [--host ADDR] [--isolates N] [--db FILE] [--tls CERT KEY] [--metrics ADDR] [--test-scheduled] [--quiet] [--log json]\n       {0} --version | --licenses\n\
                   an app built with gay-server {}; its database is app.yaml db, from the working directory",
                  std::env::args().next().unwrap_or_default(), env!("CARGO_PKG_VERSION"));
         return;
     }
     if matches!(args.first().map(String::as_str), Some("-V" | "--version")) {
         println!("gay-server {} ({})", env!("CARGO_PKG_VERSION"), gay_ys_host::version());
+        return;
+    }
+    if args.first().is_some_and(|a| a == "--licenses") {
+        licenses(false);
         return;
     }
     let dir = gay_server::bundle::unpack(bundle).unwrap_or_else(|e| {
@@ -216,6 +231,14 @@ fn main() {
     }
     if matches!(cmd, "" | "-h" | "--help" | "help") {
         println!("{USAGE}");
+        return;
+    }
+    if cmd == "licenses" {
+        match args.get(1).map(String::as_str) {
+            None => licenses(false),
+            Some("--self") => licenses(true),
+            Some(other) => die(format!("unknown option {other}\n{USAGE}")),
+        }
         return;
     }
     if cmd == "lint" {

@@ -248,15 +248,17 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         println!("skipped (--no-build)");
     } else {
         // The third-party notices every build and bundle ships (build/notices.rs): regenerate
-        // them, and put notices.yaml in the release commit when the dependencies changed.
+        // them, and put them in the release commit when the dependencies changed.
         let stamp = output("date", &["+%s%N"]).unwrap_or_default();
         if !timed("notices", || {
             run_cmd(cmd(&["cargo", "check", "--quiet", "--locked"]).env("GAY_NOTICES_REGEN", stamp.trim()))
         }) {
             return start_over("regenerating notices.yaml failed", &changed);
         }
-        if !crate::util::succeeds("git", &["diff", "--quiet", "--", "notices.yaml"]) {
-            changed.push("notices.yaml".into());
+        for file in ["notices.yaml", "crates/gay-server/THIRD_PARTY_NOTICES.txt"] {
+            if !crate::util::succeeds("git", &["diff", "--quiet", "--", file]) {
+                changed.push(file.into());
+            }
         }
         if !timed("build", || run_cmd(&mut cmd(&["cargo", "build", "--release", "--locked"]))) {
             return start_over("cargo build failed", &changed);
