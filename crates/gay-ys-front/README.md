@@ -121,8 +121,7 @@ runs its tests.
 
 The crate is MIT like the engine, but `src/yaml.rs` and `src/yaml/` are a port of go-yaml
 (Apache-2.0 and MIT) and the other stages port YAMLScript (MIT): see `NOTICE`.
-`build/notices.rs` skips path crates, so when the engine starts depending on
-this crate, add `NOTICE` to the third-party notices there.
+`build/notices.rs` has those notices for the lists that builds ship.
 
 ## Parity with upstream
 
