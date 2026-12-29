@@ -199,6 +199,8 @@
   stars follow. Drag or left and right move the clock, A and D look round, up and down change the dust.
 - **`examples/games/lines`**: concave `poly` shapes (a star, an L, an arrow) and `polyline` with each joint
   and cap, a closed line and a rope with a colour per point; hover to see picking follow the shapes.
+- **`examples/games/gauges`**: [`arc` and `dash`](game-api.md#arcs-and-dashes) on a small turret: a ring for
+  its heat, a pie that fills while it loads, a flowing line to the target and dashes walking round it.
 - **`examples/games/hexes`**: the optional [hex plugin](plugins/hex.md) on a small walled map:
   point at a hex to see the way there, click to walk it, Tab switches pointy and flat tops.
 - **`examples/games/swarm`**: the [spatial hash](spatial.md) native plugin (`requires: [spatial]`):

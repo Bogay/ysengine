@@ -1,0 +1,69 @@
+!ys-0
+
+# GAUGES: `arc` and `dash` on a small turret. The mouse aims, a click fires.
+# The ring round the turret is its heat, the pie in the corner fills while it
+# loads, the line to the target flows, and dashes walk round the target.
+
+W =: 640
+H =: 360
+AT =:: [150, 200]
+TAU =: 6.283185307179586
+TOP =: 0 - (TAU / 4)
+
+LOAD =: 45          # ticks from one shot to the next
+HEAT =: 0.3         # what a shot adds; at 1 the turret waits
+COOL =: 0.003       # what a tick takes away
+
+defn config()::
+  title: Gauges
+  about: 'Ring gauges, a cooldown pie and flowing dashed lines: arc and dash. The mouse aims, a click fires.'
+  width:: W
+  height:: H
+  background: '#1b2033'
+
+defn init(env)::
+  tick: 0
+  aim: [470, 130]
+  loaded: 1.0
+  heat: 0.0
+  hits: 0
+
+defn ready?(s): (s.loaded >= 1) && ((s.heat + HEAT) <= 1)
+
+defn update(s in):
+  s =: merge(s hash-map("tick" inc(s.tick) "loaded" min(1 (s.loaded + (1.0 / LOAD))) "heat" max(0 (s.heat - COOL))))
+  m =: in.mouse
+  s =: if((m && (m.pressed || (m.dx != 0) || (m.dy != 0))) assoc(s "aim" vector(m.x m.y)) s)
+  =>:
+    if (m && m.pressed && ready?(s)):
+      merge: s hash-map("loaded" 0.0 "heat" (s.heat + HEAT) "hits" inc(s.hits))
+      else: s
+
+# A ring that shows k, 0 to 1, open at the bottom.
+defn ring-gauge([x y] r k color):
+  from =: TAU * 0.35
+  part =: fn([k color] hash-map("circle" vector(x y r) "arc" vector(from (from + (TAU * 0.8 * k))) "fill" false "line" 14 "cap" "round" "color" color))
+  =>: vector(part(1 "#ffffff20") part(k color))
+
+# A disc that fills clockwise from the top.
+defn pie([x y] r k color):
+  vector:
+    hash-map("circle" vector(x y r) "color" "#ffffff20")
+    hash-map("circle" vector(x y r) "arc" vector(TOP (TOP + (TAU * k))) "color" color)
+
+defn view(s):
+  a =: clojure::math/atan2((s.aim.1 - AT.1) (s.aim.0 - AT.0))
+  out =: \(vector((AT.0 + (_ * clojure::math/cos(a))) (AT.1 + (_ * clojure::math/sin(a)))))
+  hot =: if(((s.heat + HEAT) <= 1) "#ffd23d" "#ff6b5e")
+  =>: concat(
+    vector(
+      hash-map("line" vec(concat(out(84) s.aim)) "width" 3 "dash" [12 8] "dash-offset" (s.tick * 0.8) "cap" "round" "color" "#ffe9a0b0")
+      hash-map("circle" vector(s.aim.0 s.aim.1 34) "fill" false "line" 4 "dash" [12 9] "dash-offset" (s.tick * 0.4) "color" "#ff7aa8")
+      hash-map("circle" vector(s.aim.0 s.aim.1 3) "color" "#ff7aa8")
+      hash-map("line" vec(concat(AT out(40))) "width" 16 "cap" "round" "color" "#8fa3c8")
+      hash-map("circle" vector(AT.0 AT.1 24) "color" "#5d6f96"))
+    ring-gauge(AT 66 s.heat hot)
+    pie([590 310] 24 s.loaded if(ready?(s) "#9ce68a" "#7cc4ff"))
+    vector(
+      hash-map("rect" [16 16 608 328] "fill" false "line" 2 "dash" [0 10] "cap" "round" "color" "#ffffff50")
+      hash-map("text" str("shots " s.hits) "x" 32 "y" 32 "size" 2 "color" "#d1d8e0")))

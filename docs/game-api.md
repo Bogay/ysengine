@@ -722,9 +722,9 @@ it, with the state of that later tick.
 | Command | Fields |
 |---|---|
 | `rect: [x y w h]` | `color`, `fill` (default true), `line` (outline width), `rot` (radians) |
-| `circle: [cx cy r]` | `color`, `fill`, `line` |
-| `rects: [x y w h ...]`, `circles: [cx cy r ...]` | many shapes in one command (a flat list, 4 or 3 numbers each): `color`, or `colors` with one colour per shape, `fill`, `line`, `rot` or `rots` (rects, one per rect, each around its own centre). Much cheaper than a map per shape; see [performance](performance.md#batch-commands-for-many-shapes) |
-| `line: [x1 y1 x2 y2]` | `color`, `width` |
+| `circle: [cx cy r]` | `color`, `fill`, `line`, `arc: [from to]` (only that part of the circle, see [Arcs and dashes](#arcs-and-dashes)) |
+| `rects: [x y w h ...]`, `circles: [cx cy r ...]` | many shapes in one command (a flat list, 4 or 3 numbers each): `color`, or `colors` with one colour per shape, `fill`, `line`, `rot` or `rots` (rects, one per rect, each around its own centre), `arc` or `arcs` (circles, `[from to from to ...]`, a pair per circle). Much cheaper than a map per shape; see [performance](performance.md#batch-commands-for-many-shapes) |
+| `line: [x1 y1 x2 y2]` | `color`, `width` (default 2), `cap` at the two ends (`butt`, the default, `square` or `round`), `dash` and `dash-offset` (see [Arcs and dashes](#arcs-and-dashes)) |
 | `poly: [[x y] ...]` or `[x0 y0 x1 y1 ...]` | any simple polygon, convex or not: `color`, `fill` (default true), `line` (outline width; its corners are `polyline`'s `miter`). The points are pairs or one flat list of numbers (a list whose first item is a number), as for `polyline` and `polylines` too: a flat list is one vector for the whole shape, far less memory for shapes a game keeps in its state |
 | `polyline: [[x y] ...]` or `[x0 y0 x1 y1 ...]` | a thick line through the points, without gaps or overlaps at the corners: `color`, or `colors` with one colour per point (blended along each segment), `width` (default 2), `joint` (`miter`, the default, `round` or `bevel`; a miter longer than 4 half widths becomes a bevel), `cap` at the two ends (`butt`, the default, `square` or `round`), `closed: true` (joins the last point back to the first, no caps). See below |
 | `polylines: [[x0 y0 x1 y1 ...] ...]` | many polylines of one style in one command (rivers, borders, graph edges): `color`, or `colors` with one colour per line, and the shared `width`, `joint`, `cap` and `closed` of `polyline` |
@@ -798,6 +798,50 @@ browser the wgpu renderer draws both as on the desktop.
 A line or outline thinner than one pixel of the window, on its own or in a group scaled
 down, is drawn one pixel wide and as much fainter: 0.25 pixels wide becomes a quarter of its
 `color`'s alpha. So a map's borders fade when it is zoomed out, and don't break into dots.
+
+### Arcs and dashes
+
+`arc: [from to]` on a `circle` or `circles` keeps the part between two angles, in radians, 0
+to the right and growing clockwise, as `rot` does. Filled it is a pie, which fits a cooldown;
+with `fill: false` it is a band `line` wide, which fits a ring gauge, and `cap` (`butt`, `square`
+or `round`) says how its ends look:
+
+```yaml
+# Fills clockwise from the top as k goes from 0 to 1.
+defn cooldown(x y k):
+  top =: -1.5708
+  =>: hash-map("circle" vector(x y 16) "arc" vector(top (top + (6.2832 * k))) "color" "#7cc4ff")
+
+defn health(x y k):
+  =>: hash-map("circle" vector(x y 34) "arc" vector(2.4 (2.4 + (4.6 * k))) "fill" false "line" 12 "cap" "round" "color" "#ffd23d")
+```
+
+A `to` below `from` goes the other way round, equal angles draw nothing, and a whole turn or more
+is the whole circle.
+
+`dash: [on off]` cuts a line into dashes `on` long with gaps of `off`, on `line`, `polyline`,
+`polylines` and the outline (`fill: false`) of the other shapes. The lengths are in the units of
+the line's width and scale with its group. `dash-offset` moves the dashes on along the line, so
+one that grows with time makes them flow:
+
+```yaml
+defn aim(s):
+  =>: hash-map("polyline" s.path "width" 2 "dash" [8 6] "dash-offset" (s.t * 30) "color" "#ffe9a0")
+
+# Dots: dashes of no length with round ends.
+defn dots(a b):
+  =>: hash-map("line" vector(a.0 a.1 b.0 b.1) "width" 4 "dash" [0 9] "cap" "round")
+```
+
+- A dash runs on round a corner, and `cap` adds to each of its ends, so a round one looks as much
+  longer as the line is wide.
+- On a closed line or outline the lengths change a little, so that whole dashes fit round it.
+- `pick` and the shadow of an `occluder` see a dashed line as a whole one, and an arc as the part
+  that is drawn.
+- More than 4096 dashes on one line is an error.
+
+`examples/games/gauges` has all of these on one screen. A dashed line in 3D is a `ribbon` with a
+texture: see [Dashed ribbons](3d.md#dashed-ribbons).
 
 `clip: [x y w h]` on a group draws its commands only inside that rect, given in
 the group's parent coordinates (the same space as its `x`, `y`), so a scroll view

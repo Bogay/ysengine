@@ -180,3 +180,132 @@ fn lines_under_a_pixel_fade_instead_of_breaking() {
     assert!(close(look(1.0, json!({"circle": [20, 20, 10], "fill": false, "line": 0.5})), (21.0, 0.5)));
     assert!(close(look(1.0, json!({"circle": [20, 20, 10], "line": 0.5})), (20.0, 1.0)));
 }
+
+/// What `cmd` draws, at a zoom of 1.
+fn draw<'a>(t: &'a mut NoTex, cmd: &Value) -> Builder<'a> {
+    let mut b = Builder::new(t);
+    b.command(cmd).unwrap();
+    b
+}
+
+fn verts(cmd: Value) -> Vec<([f32; 2], [f32; 4], [f32; 2])> {
+    draw(&mut NoTex, &cmd).batches.iter().flat_map(|x| x.verts.iter().map(|v| (v.pos, v.color, v.uv))).collect()
+}
+
+#[test]
+fn arcs_are_pies_filled_and_bands_outlined() {
+    // From the right a quarter turn clockwise, which is down and to the right.
+    let q = std::f32::consts::FRAC_PI_2;
+    let at = |c: Value, ps: &[[f32; 2]]| ps.iter().map(|&p| layers_at(&draw(&mut NoTex, &c), p)).collect::<Vec<_>>();
+    let ps = [[60.1, 60.3], [77.2, 77.4], [69.1, 69.3], [40.1, 60.3], [60.1, 40.3]];
+    assert_eq!(at(json!({"circle": [50, 50, 30], "arc": [0, q]}), &ps), [1, 0, 1, 0, 0]);
+    let band = json!({"circle": [50, 50, 30], "arc": [0, q], "fill": false, "line": 8});
+    assert_eq!(at(band.clone(), &ps), [0, 0, 1, 0, 0]);
+    // Backwards is the same part; a turn or more, and 6.2832, is a whole circle.
+    let mut back = band.clone();
+    back["arc"] = json!([q, 0]);
+    assert_eq!(at(back, &ps), [0, 0, 1, 0, 0]);
+    let whole = verts(json!({"circle": [50, 50, 30]}));
+    for to in [std::f32::consts::TAU, 6.2832, 9.0, -7.0] {
+        assert_eq!(verts(json!({"circle": [50, 50, 30], "arc": [0, to]})), whole);
+    }
+    // No arc draws nothing, round caps too.
+    assert!(verts(json!({"circle": [50, 50, 30], "arc": [1, 1]})).is_empty());
+    assert!(verts(json!({"circle": [50, 50, 30], "arc": [1, 1], "fill": false, "cap": "round"})).is_empty());
+    // A cap reaches past the end.
+    let past = [80.1, 47.2];
+    assert_eq!(at(band.clone(), &[past]), [0]);
+    let mut round = band;
+    round["cap"] = json!("round");
+    assert_eq!(at(round, &[past]), [1]);
+    // As an arc grows its other points stay where they are.
+    let (a, b) = (arc_turns((0.3, 1.0), 40), arc_turns((0.3, 1.3), 40));
+    assert_eq!(a[..a.len() - 1], b[..a.len() - 1]);
+    // `circles`: one arc for all, or one each.
+    let two = |k: &str, v: Value| verts(json!({"circles": [50, 50, 30, 150, 50, 30], k: v}));
+    assert_eq!(two("arc", json!([0, 1])), two("arcs", json!([0, 1, 0, 1])));
+    let mut t = NoTex;
+    let mut err = |c: Value| Builder::new(&mut t).command(&c).unwrap_err();
+    assert!(err(json!({"circles": [0, 0, 1, 5, 5, 1], "arcs": [0, 1]})).contains("2 items but 1 arcs"));
+    assert!(err(json!({"circle": [0, 0, 1], "arc": 2})).contains("arc is [from to] in radians, not 2"));
+}
+
+#[test]
+fn dashes_follow_the_line() {
+    let pts = |v: Vec<Vec<Along>>| v.into_iter().map(|d| d.into_iter().map(|p| p.0).collect::<Vec<_>>()).collect::<Vec<_>>();
+    let dash = |on: f32, off: f32, offset: f32| Dash { on, off, offset };
+    let line = [[0.0, 0.0], [20.0, 0.0]];
+    assert_eq!(pts(dashes(&line, dash(6.0, 4.0, 0.0), 1.0, false).unwrap()), [[[0.0, 0.0], [6.0, 0.0]], [[10.0, 0.0], [16.0, 0.0]]]);
+    // The offset moves them on; what comes in at the start is cut there.
+    assert_eq!(pts(dashes(&line, dash(6.0, 4.0, 7.0), 1.0, false).unwrap()), [[[0.0, 0.0], [3.0, 0.0]], [[7.0, 0.0], [13.0, 0.0]], [[17.0, 0.0], [20.0, 0.0]]]);
+    assert_eq!(dashes(&line, dash(6.0, 4.0, -3.0), 1.0, false), dashes(&line, dash(6.0, 4.0, 7.0), 1.0, false));
+    // Round a corner in one piece.
+    let bent = [[0.0, 0.0], [4.0, 0.0], [4.0, 9.0]];
+    assert_eq!(pts(dashes(&bent, dash(6.0, 40.0, 0.0), 1.0, false).unwrap()), [[[0.0, 0.0], [4.0, 0.0], [4.0, 2.0]]]);
+    // A closed line takes whole dashes: 40 round, so 4 of 10, not 3 and a bit of 11.
+    let square = [[0.0, 0.0], [10.0, 0.0], [10.0, 10.0], [0.0, 10.0]];
+    let all = dashes(&square, dash(5.5, 5.5, 0.0), 1.0, true).unwrap();
+    assert_eq!(all.len(), 4);
+    assert_eq!(all[1][0].0, [10.0, 0.0]);
+    // One over the seam goes on through the first point.
+    let over = pts(dashes(&square, dash(5.0, 5.0, 7.0), 1.0, true).unwrap()).pop().unwrap();
+    assert_eq!((over[0], over[over.len() - 1]), ([0.0, 3.0], [2.0, 0.0]));
+    assert!(over.contains(&[0.0, 0.0]));
+    // Nothing to cut, and too much of it.
+    assert!(dashes(&[[1.0, 1.0], [1.0, 1.0]], dash(5.0, 5.0, 0.0), 1.0, false).unwrap().is_empty());
+    assert!(dashes(&line, dash(0.001, 0.001, 0.0), 1.0, false).unwrap_err().contains("more than 4096 dashes"));
+}
+
+#[test]
+fn dash_command() {
+    let at = |c: &Value, ps: &[[f32; 2]]| ps.iter().map(|&p| layers_at(&draw(&mut NoTex, c), p)).collect::<Vec<_>>();
+    let line = json!({"line": [0, 10, 40, 10], "width": 4, "dash": [6, 4]});
+    assert_eq!(at(&line, &[[3.1, 10.3], [8.1, 10.3], [13.1, 10.3]]), [1, 0, 1]);
+    // Dots: dashes of no length with a round cap, and nothing without one.
+    let mut dots = json!({"line": [0, 10, 40, 10], "width": 4, "dash": [0, 10], "cap": "round"});
+    assert!(at(&dots, &[[11.3, 10.6], [15.1, 10.3]]) == [1, 0]);
+    dots["cap"] = json!("butt");
+    assert!(verts(dots).is_empty());
+    // Every outline takes them; a filled shape has none.
+    for c in [json!({"rect": [0, 0, 40, 20]}), json!({"rects": [0, 0, 40, 20]}), json!({"circle": [20, 20, 15]}), json!({"circles": [20, 20, 15]}), json!({"poly": [0, 0, 40, 0, 20, 30]}), json!({"circle": [20, 20, 15], "arc": [0, 2]})] {
+        let with = |fill: bool, dash: bool| {
+            let mut c = c.clone();
+            c["fill"] = json!(fill);
+            if dash {
+                c["dash"] = json!([3, 3]);
+            }
+            verts(c)
+        };
+        assert_ne!(with(false, true), with(false, false), "{c}");
+        assert_eq!(with(true, true), with(true, false), "{c}");
+    }
+    // The colours blend along the line as they do without dashes.
+    let v = verts(json!({"polyline": [0, 0, 40, 0], "colors": ["#000", "#fff"], "dash": [10, 10]}));
+    for (p, c, _) in &v {
+        assert!((c[0] - p[0] / 40.0).abs() < 1e-3, "{p:?} {c:?}");
+    }
+    // An arc's shadow is the arc's: a quarter pie, not the whole circle.
+    let edges = |c: Value| {
+        let mut none = NoTex;
+        let mut b = Builder::new(&mut none);
+        b.command(&json!({"group": [c], "ambient": "black"})).unwrap();
+        b.lights[0].edges.len()
+    };
+    let (pie, disc) = (edges(json!({"circle": [50, 50, 30], "arc": [0, 1.5708], "occluder": true})), edges(json!({"circle": [50, 50, 30], "occluder": true})));
+    assert!(pie < disc / 2, "{pie} {disc}");
+    // A click on a gap is a click on the line, and one inside an arc's band isn't.
+    let mut t = NoTex;
+    let view = json!([
+        {"rect": [0, 0, 100, 100], "id": "back"},
+        {"line": [0, 10, 40, 10], "width": 4, "dash": [6, 4], "id": "line"},
+        {"circle": [60, 60, 30], "arc": [0, 3.1416], "fill": false, "line": 6, "id": "arc"},
+    ]);
+    let mut b = Builder::new(&mut t);
+    b.record_ids();
+    view.as_array().unwrap().iter().for_each(|c| b.command(c).unwrap());
+    let shapes = b.take_ids((100, 100));
+    assert_eq!([[8.0, 10.0], [60.0, 90.0], [60.0, 70.0]].map(|p| pick(&shapes, p)[0].clone()), ["line", "arc", "back"]);
+    let mut err = |c: Value| Builder::new(&mut t).command(&c).unwrap_err();
+    assert!(err(json!({"line": [0, 0, 9, 0], "dash": 4})).contains("dash is [on off]"));
+    assert!(err(json!({"line": [0, 0, 9, 0], "dash": [4, 0]})).contains("above 0"));
+}

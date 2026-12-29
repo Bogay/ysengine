@@ -207,9 +207,6 @@ pub enum Cap {
     Round,
 }
 
-/// A line's joint, its cap, and whether it closes.
-pub type LineStyle = (Joint, Cap, bool);
-
 /// The box around `pts`, as [left top right bottom].
 pub(super) fn bbox_of(pts: impl Iterator<Item = [f32; 2]>) -> [f32; 4] {
     pts.fold([f32::MAX, f32::MAX, f32::MIN, f32::MIN], |b, p| [b[0].min(p[0]), b[1].min(p[1]), b[2].max(p[0]), b[3].max(p[1])])
