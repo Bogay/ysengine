@@ -43,6 +43,11 @@ impl Ys {
         self.ysc.eval(source)
     }
 
+    /// `eval` of a game's code (`whole`: all of it), with the lines each plugin owns.
+    pub fn eval_owned(&self, source: &str, owners: &[(u32, String)], whole: bool) -> Result<Value, YsError> {
+        self.ysc.eval_owned(source, owners, whole)
+    }
+
     /// `eval` of a whole program under its own file name, so error places
     /// name it (the prelude: "prelude:86:3", not a line of the game's own
     /// source).

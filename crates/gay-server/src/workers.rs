@@ -180,7 +180,7 @@ bucket_name = \"{bucket}\"
     );
     // The packages it requires count too: the registry package keeps files.
     let package_blobs = gay_server_core::packages::files_for(&app.config.requires)
-        .map(|fs| fs.iter().any(|(_, src)| keeps_files(src)))
+        .map(|fs| fs.iter().any(|(_, _, src)| keeps_files(src)))
         .unwrap_or(false);
     if w.r2.is_some() || keeps_files(&app.main_src) || package_blobs {
         t.push_str(&r2);

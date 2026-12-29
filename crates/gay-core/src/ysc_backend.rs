@@ -64,6 +64,14 @@ impl Ysc {
         said(&mut rt, r).map_err(YsError::from)
     }
 
+    /// `eval` of a game's code (`whole`: all of it), with the lines each plugin owns
+    /// (`gay_ys_host::Instance::eval_owned`).
+    pub fn eval_owned(&self, src: &str, owners: &[(u32, String)], whole: bool) -> Result<Value, YsError> {
+        let mut rt = self.rt.borrow_mut();
+        let r = on_big_stack(|| rt.eval_owned(src, owners, whole));
+        said(&mut rt, r).map_err(YsError::from)
+    }
+
     /// `eval` for a game step (init, a tick, a redraw): it stops after
     /// `gay_ys_host::CALL_LIMIT_MS` instead of the longer limit for loading code.
     pub fn eval_step(&self, src: &str) -> Result<Value, YsError> {
@@ -87,17 +95,16 @@ impl Ysc {
         said(&mut rt, r).map_err(YsError::from)
     }
 
-    /// Compile and run a single named YS file in the existing runtime.
+    /// Compile and run a single named YS file in the existing runtime. A
+    /// file under `plugins/<name>/` is that plugin's: it sees its `defn-` names.
     pub fn eval_file(&self, file: &str, src: &str) -> Result<Value, YsError> {
-        let mut rt = self.rt.borrow_mut();
-        let r = on_big_stack(|| rt.eval_file(file, src));
-        said(&mut rt, r).map_err(YsError::from)
+        self.eval_file_within(file, src, gay_ys_host::EVAL_LIMIT_MS)
     }
 
     /// `eval_file` with a time limit of `ms` instead of a load's 20 s.
     pub fn eval_file_within(&self, file: &str, src: &str, ms: f64) -> Result<Value, YsError> {
         let mut rt = self.rt.borrow_mut();
-        let r = on_big_stack(|| rt.eval_file_within(file, src, ms));
+        let r = on_big_stack(|| rt.eval_plugin_file(gay_ys_host::code::plugin_of(file).unwrap_or(""), file, src, ms));
         said(&mut rt, r).map_err(YsError::from)
     }
 

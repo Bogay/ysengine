@@ -101,7 +101,7 @@ defn anim-play(player name):
   (`` `fx` ``). A game's names link to its own definitions first, then to the
   prelude's, then to the built-in and native plugins'.
 - **Internal names.** Definitions named with `-impl-` (the prelude's
-  convention) and `defn-` functions are left out unless you pass `--private`.
+  convention) and `defn-` functions (which only their own plugin sees) are left out unless you pass `--private`.
 
 Every public name of the prelude and the engine's plugins has a doc comment (a test in
 `crates/gay-devtools/src/doc.rs` checks it). YS has no types, so say in words what each argument is

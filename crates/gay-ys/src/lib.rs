@@ -30,10 +30,12 @@ pub mod macros;
 pub mod map;
 pub mod mem;
 mod nested;
+pub mod private;
 pub mod profile;
 pub mod reader;
 mod unicode_names;
 pub mod value;
+mod var_refs;
 pub mod vector;
 pub mod vm;
 
@@ -219,12 +221,18 @@ impl Runtime {
 
     /// [`Runtime::load`], mapping Clojure byte offsets to YS `(file, line, col)` via `spans`.
     pub fn load_spanned(&mut self, name: &str, clj: &str, spans: &[SpanEntry]) -> Result<Value, Error> {
+        self.load_owned(name, clj, spans, &[])
+    }
+
+    /// [`Runtime::load_spanned`], where `owners` says which YS lines belong
+    /// to which plugin: a plugin's `defn-` names are its own ([`private`]).
+    pub fn load_owned(&mut self, name: &str, clj: &str, spans: &[SpanEntry], owners: &private::Owners) -> Result<Value, Error> {
         let _g = enter(&self.env);
         if spans.is_empty() {
             let file = self.file_id(name);
             let (forms, positions) = reader::read_all_with_positions(clj, file)
                 .map_err(|e| Error::new(ErrorKind::Compile, format!("{name}:{e}")))?;
-            return self.eval_forms(&forms, positions);
+            return self.eval_forms(&forms, positions, owners);
         }
         let (forms, lists) =
             reader::read_all_with_offsets(clj).map_err(|e| Error::new(ErrorKind::Compile, format!("{name}:{e}")))?;
@@ -237,7 +245,7 @@ impl Runtime {
             let fid = self.file_id(&entry.file);
             positions.insert(id, (fid, entry.line, entry.col));
         }
-        self.eval_forms(&forms, positions)
+        self.eval_forms(&forms, positions, owners)
     }
 
     fn load_inner(
@@ -257,14 +265,16 @@ impl Runtime {
                 }
             }
         }
-        self.eval_forms(&forms, positions)
+        self.eval_forms(&forms, positions, &[])
     }
 
-    fn eval_forms(&mut self, forms: &[Value], positions: reader::Positions) -> Result<Value, Error> {
+    fn eval_forms(&mut self, forms: &[Value], positions: reader::Positions, owners: &private::Owners) -> Result<Value, Error> {
         // Note the call lines this load compiles (a load inside it, by a
         // macro, keeps its own), then they replace the files' old ones.
         let outer = self.env.call_lines_load.replace(Some(std::collections::HashMap::new()));
-        let r = self.eval_forms_inner(forms, positions);
+        let owner = self.compiler.owner.take();
+        let r = self.eval_forms_inner(forms, positions, owners);
+        self.compiler.owner = owner;
         let load = self.env.call_lines_load.replace(outer).unwrap_or_default();
         self.env.call_lines.borrow_mut().extend(load);
         r
@@ -278,12 +288,21 @@ impl Runtime {
         self.env.call_lines.borrow().get(&(id as u32)).map_or(Vec::new(), |s| s.iter().copied().collect())
     }
 
-    fn eval_forms_inner(&mut self, forms: &[Value], positions: reader::Positions) -> Result<Value, Error> {
+    fn eval_forms_inner(&mut self, forms: &[Value], positions: reader::Positions, owners: &private::Owners) -> Result<Value, Error> {
+        let declared = private::note(owners, &positions, forms);
+        // Each form's plugin, read before the compiler takes the positions.
+        let owned: Vec<Option<Rc<str>>> = if owners.is_empty() {
+            Vec::new()
+        } else {
+            forms.iter().map(|f| private::owner_of(owners, &positions, f).map(Rc::from)).collect()
+        };
         self.compiler.set_positions(positions);
         let mut last = Value::Nil;
-        for f in forms {
+        for (i, f) in forms.iter().enumerate() {
             self.forms += 1;
-            match self.compiler.eval_top(f) {
+            self.compiler.owner = owned.get(i).cloned().flatten();
+            let Some(f) = private::undeclare(f, &declared) else { continue };
+            match self.compiler.eval_top(&f) {
                 Err(e) => {
                     let at = match self.compiler.err_pos.take() {
                         Some(p) => vec![self.location(&p, "")],
@@ -461,7 +480,20 @@ impl Runtime {
     /// Bound globals in `main` (outside `names`) that reference any var in `names`.
     pub fn find_var_references(&self, names: &[&str]) -> Vec<(String, String)> {
         let _g = enter(&self.env);
-        eval::find_var_references(names)
+        var_refs::find_var_references(names)
+    }
+
+    /// Note that `plugin` defines `names` with `defn-`, before its files load one
+    /// by one: a file may call a private function of a later one.
+    pub fn note_private(&mut self, plugin: &str, names: &[String]) {
+        let mut privates = self.env.privates.borrow_mut();
+        names.iter().for_each(|n| privates.add(plugin, &Rc::from(n.as_str())));
+    }
+
+    /// Forget which names plugins keep private, before the whole program
+    /// loads again ([`Runtime::load_owned`] notes them anew).
+    pub fn retire_private(&mut self) {
+        self.env.privates.borrow_mut().retire();
     }
 
     /// Unbind the named vars in `main`.
@@ -634,6 +666,55 @@ mod tests {
                 core::compile_regex(&p).unwrap_or_else(|e| panic!("{e}"));
             }
         }
+    }
+
+    /// Loads `clj`, one form per line, whose lines belong to the plugins `owners` gives.
+    fn load_as(rt: &mut Runtime, clj: &str, owners: &[(u32, &str)]) -> Result<Value, Error> {
+        let mut spans = Vec::new();
+        for (i, l) in clj.lines().enumerate() {
+            let at = spans.last().map_or(0, |s: &SpanEntry| s.clj_offset + clj.lines().nth(i - 1).unwrap().len() as u32 + 1);
+            assert!(l.starts_with('('));
+            spans.push(SpanEntry { clj_offset: at, file: "ys".into(), line: i as u32 + 1, col: 1 });
+        }
+        let owners: Vec<(u32, String)> = owners.iter().map(|(l, o)| (*l, o.to_string())).collect();
+        rt.load_owned("ys", clj, &spans, &owners)
+    }
+
+    #[test]
+    fn a_plugins_private_functions_are_its_own() {
+        let mut rt = Runtime::new();
+        let text = |v: Value| { let mut s = String::new(); canon(&v, &mut s); s };
+        // Two plugins and the game, each with its own `hid`; `a` calls its own
+        // before it is defined, and one is named like a core function.
+        let src = "(defn a [x] (hid x))\n(defn- hid [x] (str \"a\" x))\n(defn- count [x] \"mine\")\n(defn a2 [xs] (count xs))\n\
+                   (defn- hid [x] (str \"b\" x))\n(defn b [x] (hid x))\n(defn b2 [xs] (map hid xs))\n\
+                   (defn hid [x] (str \"game\" x))\n(defn g [x] (vector (a x) (b x) (hid x) (a2 x) (count x) (b2 x)))";
+        load_as(&mut rt, src, &[(1, "a"), (5, "b"), (8, "")]).unwrap();
+        let v = rt.call("g", &[Value::str("12")]).unwrap();
+        assert_eq!(text(v), r#"["a12","b12","game12","mine",2,["b1","b2",],]"#);
+        // Without an owner `defn-` is `defn`.
+        load_as(&mut rt, "(defn- open [] 1)\n(defn o [] (open))", &[]).unwrap();
+        assert!(rt.get("open").is_some());
+    }
+
+    #[test]
+    fn another_plugins_private_function_is_unknown_and_the_error_says_whose_it_is() {
+        let mut rt = Runtime::new();
+        load_as(&mut rt, "(declare hid)\n(defn a [] (hid))\n(defn- hid [] 1)\n(defn g [] (hid))", &[(1, "a"), (4, "")]).unwrap();
+        assert!(rt.get("hid").is_none());
+        let e = rt.call("g", &[]).unwrap_err();
+        assert_eq!(e.message, "unknown symbol: hid (hid is private to plugin a, which defines it with defn-)");
+        // Made public, and the whole program loaded again: the game sees it.
+        rt.retire_private();
+        load_as(&mut rt, "(declare hid)\n(defn a [] (hid))\n(defn hid [] 1)\n(defn g [] (hid))", &[(1, "a"), (4, "")]).unwrap();
+        assert!(rt.call("g", &[]).is_ok());
+    }
+
+    #[test]
+    fn a_removed_name_a_private_function_uses_is_still_in_use() {
+        let mut rt = Runtime::new();
+        load_as(&mut rt, "(defn target [] 1)\n(defn- hid [] (target))", &[(1, "a")]).unwrap();
+        assert_eq!(rt.find_var_references(&["target"]), [("hid".to_string(), "target".to_string())]);
     }
 
     /// The engine loads small programs again and again (one per call on

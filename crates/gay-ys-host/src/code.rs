@@ -39,9 +39,12 @@ use gay_ys::value::Value;
 
 mod config;
 mod defscript;
+mod private;
 mod scenes;
 mod shader;
 mod shader_flow;
+
+pub use private::{plugin_clash, plugin_of, private_names, public_names};
 
 /// The path the prelude goes by in answers (its text is `prelude`'s answer).
 pub const PRELUDE_FILE: &str = "prelude.ys";
@@ -80,6 +83,8 @@ struct Def {
     arities: Vec<(usize, bool)>,
     sig: String,
     doc: String,
+    /// A `defn-` in a plugin's file: only that plugin sees it (code/private.rs).
+    private: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -543,10 +548,11 @@ impl Walker<'_> {
         let (line, col) = self.find_def(name);
         let at = (line, col);
         let text: String = self.lines.get(line as usize - 1).map(|l| l.iter().collect()).unwrap_or_default();
+        let private = text.starts_with("defn- ") && plugin_of(self.file).is_some();
         let sig = signature(name, &text, kind, &params);
         let doc = doc_above(&self.lines, line as usize - 1);
         let line = self.here(line);
-        self.info.defs.push(Def { name: name.to_string(), file: self.file.to_string(), line, col, kind, arities, sig, doc });
+        self.info.defs.push(Def { name: name.to_string(), file: self.file.to_string(), line, col, kind, arities, sig, doc, private });
         at
     }
 
@@ -1019,6 +1025,8 @@ struct Project {
     /// Name -> its definition: the game's (the last file loaded wins, as it
     /// does at run time), else the prelude's.
     globals: HashMap<String, Def>,
+    /// The plugins' private definitions by name, in load order.
+    privates: HashMap<String, Vec<Def>>,
     macros: HashSet<String>,
     /// The reads in its shaders that browsers refuse, once asked for.
     branch_reads: std::cell::OnceCell<Vec<Problem>>,
@@ -1033,20 +1041,23 @@ impl Project {
             globals.entry(d.name.clone()).or_insert_with(|| d.clone());
         }
         let mut game: HashMap<String, Def> = HashMap::new();
-        for (_, i) in &files {
-            for d in &i.defs {
+        let mut privates: HashMap<String, Vec<Def>> = HashMap::new();
+        for d in files.iter().flat_map(|(_, i)| &i.defs) {
+            if d.private {
+                privates.entry(d.name.clone()).or_default().push(d.clone());
+            } else {
                 game.insert(d.name.clone(), d.clone());
             }
         }
         globals.extend(game);
         let macros = globals.values().filter(|d| d.kind == "macro").map(|d| d.name.clone()).collect();
-        Project { files, prelude, globals, macros, branch_reads: Default::default() }
+        Project { files, prelude, globals, privates, macros, branch_reads: Default::default() }
     }
 
     /// The native plugins whose functions the game calls by their own
     /// names (not ones the game or the prelude defines).
     fn plugins_used(&self) -> HashSet<&'static str> {
-        let called: HashSet<&str> = self.files.iter().flat_map(|(_, i)| i.refs.iter().map(|r| r.name.as_str())).filter(|n| !self.globals.contains_key(*n)).collect();
+        let called: HashSet<&str> = self.files.iter().flat_map(|(f, i)| i.refs.iter().map(|r| r.name.as_str()).filter(|n| self.global(f, n).is_none())).collect();
         crate::plugins::all().iter().filter(|pl| pl.functions().iter().any(|f| called.contains(f.name))).map(|pl| pl.name()).collect()
     }
 
@@ -1077,7 +1088,8 @@ impl Project {
                 continue;
             }
             let end = r.col + r.name.chars().count() as u32 - 1;
-            if !self.known(&r.name) {
+            let global = self.global(path, &r.name);
+            if global.is_none() && !self.known(&r.name) {
                 // `clojure.string/join(...)` calls string/join on `clojure`:
                 // namespace-slash says so better.
                 if info.problems.iter().any(|p| p.rule == "namespace-slash" && p.line == r.line) {
@@ -1090,12 +1102,12 @@ impl Project {
                     end,
                     severity: "error",
                     kind: "unknown",
-                    msg: format!("unknown name {}", r.name),
+                    msg: self.unknown(&r.name),
                     rule: "",
                 });
                 continue;
             }
-            if let (Some(n), Some(d)) = (r.argc, self.globals.get(&r.name))
+            if let (Some(n), Some(d)) = (r.argc, global)
                 && !d.arities.is_empty()
                 && !d.arities.iter().any(|&(k, more)| n == k || (more && n >= k))
             {
@@ -1123,20 +1135,20 @@ impl Project {
                 let end = d.col + d.name.chars().count() as u32 - 1;
                 let p = |kind, rule, msg| Problem { file: path.to_string(), line: d.line, col: d.col, end, severity: "warning", kind, msg, rule };
                 // `# shadow-ok` in the comment above marks an intended override.
-                if d.doc.contains("shadow-ok") {
+                if d.private || d.doc.contains("shadow-ok") {
                 } else if is_core(&d.name) && !MACROS.contains(&d.name.as_str()) && !ENTRY_POINTS.contains(&d.name.as_str()) {
                     out.push(p("shadow", "shadow-core", format!("{} replaces clojure.core's {} for all code, the prelude's too", d.name, d.name)));
                 } else if self.prelude.defs.iter().any(|x| x.name == d.name && !x.doc.contains("define its own")) {
                     out.push(p("shadow", "shadow-prelude", format!("{} replaces the prelude's {}", d.name, d.name)));
                 }
-                if let Some(last) = self.globals.get(&d.name)
+                if let Some(last) = self.global(path, &d.name)
                     && last.file != path
                     && last.file != PRELUDE_FILE
                 {
                     out.push(p("duplicate", "", format!("{} is defined again in {} (line {}), which loads later and wins", d.name, last.file, last.line)));
-                } else if let Some(last) = self.globals.get(&d.name)
+                } else if let Some(last) = self.global(path, &d.name)
                     && last.file == path
-                    && let Some((f, e)) = self.files.iter().take_while(|(f, _)| f != path).find_map(|(f, i)| i.defs.iter().find(|x| x.name == d.name).map(|x| (f, x)))
+                    && let Some((f, e)) = self.files.iter().take_while(|(f, _)| f != path).find_map(|(f, i)| i.defs.iter().find(|x| x.name == d.name && x.seen_from(path)).map(|x| (f, x)))
                 {
                     out.push(p("duplicate", "", format!("{} is also defined in {} (line {}), which loads earlier and loses to this one", d.name, f, e.line)));
                 }
@@ -1162,7 +1174,7 @@ impl Project {
         if let Some(l) = self.local_at_col(path, line, col, name) {
             return Meaning::Local(path.to_string(), l.line, l.col);
         }
-        if let Some(d) = self.globals.get(name) {
+        if let Some(d) = self.global(path, name) {
             return Meaning::Def(d.file.clone(), d.line, d.col);
         }
         if is_core(name) {
@@ -1380,7 +1392,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
             // the host passes in (crates/gay-formats/src/plugin_manifest.rs `prefixes`).
             if let Some(Json::Object(pre)) = req.get("plugin-prefixes") {
                 for (path, text) in sources {
-                    let Some((plugin, _)) = path.strip_prefix("plugins/").and_then(|r| r.split_once('/')) else { continue };
+                    let Some(plugin) = plugin_of(path) else { continue };
                     let Some(ok) = pre.get(plugin).and_then(Json::as_array) else { continue };
                     if only.as_ref().is_some_and(|o| !o.contains(&path.as_str())) {
                         continue;
@@ -1533,7 +1545,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                     push(&l.name, json!({"name": l.name, "kind": "local", "sig": l.name, "doc": "", "file": file, "line": l.line}), &mut items);
                 }
             }
-            let mut game: Vec<&Def> = p.files.iter().flat_map(|(_, i)| i.defs.iter()).collect();
+            let mut game: Vec<&Def> = p.files.iter().flat_map(|(_, i)| i.defs.iter()).filter(|d| d.seen_from(s("file").unwrap_or(""))).collect();
             game.sort_by(|a, b| a.name.cmp(&b.name));
             for d in game {
                 push(&d.name, def_json(d), &mut items);
@@ -1560,7 +1572,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
             {
                 return Ok(json!({"name": name, "kind": "local", "file": file, "line": l.line, "col": l.col, "sig": name, "doc": ""}));
             }
-            if let Some(d) = p.globals.get(name) {
+            if let Some(d) = p.global(s("file").unwrap_or(""), name) {
                 return Ok(def_json(d));
             }
             if is_core(name) {
@@ -1640,31 +1652,6 @@ pub fn unchecked_files(req: &Json) -> Vec<String> {
     let paths: Vec<String> = g.keys().cloned().collect();
     let used = load_order(&paths);
     g.keys().filter(|p| !used.contains(p)).cloned().collect()
-}
-
-/// The public names a file defines at its top level, with their line and
-/// column: `defn name`, `defmacro name` and `name =:`, not `defn- name`
-/// (private) or `=>:`.
-pub fn public_names(text: &str) -> Vec<(u32, u32, String)> {
-    let is_name = |c: char| c.is_ascii_alphanumeric() || "-/?!+*<>_.".contains(c);
-    let mut out = Vec::new();
-    for (i, line) in text.lines().enumerate() {
-        let (rest, col) = match ["defn ", "defmacro "].iter().find_map(|p| line.strip_prefix(p).map(|r| (r, p.len()))) {
-            Some((r, n)) => (r.trim_start(), n + (r.len() - r.trim_start().len()) + 1),
-            None => (line, 1),
-        };
-        let name: String = rest.chars().take_while(|&c| is_name(c)).collect();
-        let first_ok = name.chars().next().is_some_and(|c| c.is_ascii_alphabetic());
-        if !first_ok {
-            continue;
-        }
-        let after = rest[name.len()..].trim_start();
-        let defines = col > 1 || after.starts_with("=:");
-        if defines {
-            out.push((i as u32 + 1, col as u32, name));
-        }
-    }
-    out
 }
 
 /// The game's source files among paths (relative to the game folder):

@@ -947,7 +947,9 @@ id on every heading, the front matter's text and the outline, and shows HTML in 
 text as text unless `{"raw-html" true}`. `yaml/load(text)` reads the front matter (or
 any YAML) as data, with the engine's own loader. `/about` in `examples/server/pages` uses both.
 
-A name gay-server doesn't have is an error when the app loads.
+A name gay-server doesn't have is an error when the app loads. So are two plugins that define the
+same public name, the app's own [WebAssembly ones](#webassembly-plugins) included. A plugin's `defn-`
+functions are its own, so `main.ys` can use their names ([Names](plugins.md#names)).
 
 A plugin may keep tables of its own: its `migrations/*.sql` run before the app's, once
 each, named `<plugin>/<file>` in `_migrations`, on gay-server and on Workers alike.

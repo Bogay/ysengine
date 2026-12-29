@@ -276,6 +276,19 @@ impl Instance {
 
     /// `eval_within` giving the ysc value itself, without JSON.
     pub fn eval_value_within(&mut self, src: &str, ms: f64) -> Result<gay_ys::value::Value, Error> {
+        self.eval_value_owned(src, &[], false, ms)
+    }
+
+    /// `eval` of a game's code, its plugins' files and its own in one
+    /// program: `owners` says from which line on the code is which plugin's
+    /// (`gay_ys::private`), so each plugin's `defn-` names are its own.
+    /// With `whole` this is all of the game: once it compiles, what was
+    /// private before is forgotten.
+    pub fn eval_owned(&mut self, src: &str, owners: &gay_ys::private::Owners, whole: bool) -> Result<Json, Error> {
+        self.eval_value_owned(src, owners, whole, EVAL_LIMIT_MS).map(|v| to_json(&v))
+    }
+
+    fn eval_value_owned(&mut self, src: &str, owners: &gay_ys::private::Owners, whole: bool, ms: f64) -> Result<gay_ys::value::Value, Error> {
         let defs = defn_lines(src);
         let has_fns = defs.values().any(|d| d.function) || self.game_src.is_none();
         let file_key = if has_fns { "ys" } else { "ys-eval" };
@@ -291,7 +304,10 @@ impl Instance {
         } else {
             self.tick_src = Some(src.to_string());
         }
-        let r = gay_ys::eval::with_time_limit(ms, || self.rt.load_spanned(file_key, &clj, &spans));
+        if whole {
+            self.rt.retire_private();
+        }
+        let r = gay_ys::eval::with_time_limit(ms, || self.rt.load_owned(file_key, &clj, &spans, owners));
         self.debug_after_call();
         if has_fns {
             self.debug_reloaded();
@@ -335,9 +351,26 @@ impl Instance {
     /// `eval_file` with a time limit of `ms`, giving the file's last value
     /// as a ysc value (a closure in it stays callable).
     pub fn eval_file_value_within(&mut self, file: &str, src: &str, ms: f64) -> Result<gay_ys::value::Value, Error> {
+        self.eval_file_value_owned(file, src, "", ms)
+    }
+
+    /// Before `plugin`'s `files` load one by one ([`Instance::eval_plugin_file`]): note
+    /// the names they define with `defn-`, so a file sees those of a later one too.
+    pub fn note_private(&mut self, plugin: &str, files: &[&str]) {
+        self.rt.note_private(plugin, &code::private_names(files));
+    }
+
+    /// `eval_file` of a file of `plugin`, which sees that plugin's `defn-`
+    /// names and adds its own to them.
+    pub fn eval_plugin_file(&mut self, plugin: &str, file: &str, src: &str, ms: f64) -> Result<Json, Error> {
+        self.eval_file_value_owned(file, src, plugin, ms).map(|v| to_json(&v))
+    }
+
+    fn eval_file_value_owned(&mut self, file: &str, src: &str, plugin: &str, ms: f64) -> Result<gay_ys::value::Value, Error> {
         let (clj, spans) = compile_spanned(src, file)?;
+        let owners = if plugin.is_empty() { vec![] } else { vec![(0, plugin.to_string())] };
         self.file_srcs.insert(file.to_string(), src.to_string());
-        let r = gay_ys::eval::with_time_limit(ms, || self.rt.load_spanned(file, &clj, &spans));
+        let r = gay_ys::eval::with_time_limit(ms, || self.rt.load_owned(file, &clj, &spans, &owners));
         self.debug_after_call();
         self.debug_reloaded();
         r.map_err(|e| self.ysc_error(e))
@@ -730,6 +763,9 @@ pub enum InitShape {
 #[derive(Debug, Clone, Default)]
 pub struct FileDefs {
     pub defs: HashSet<String>,
+    /// Those of `defs` it defines with `defn-` alone: in a plugin's file,
+    /// names only that plugin sees.
+    pub private: HashSet<String>,
     pub macros: HashMap<String, String>,
     pub init_shape: Option<InitShape>,
     /// The line (in the file's own text) each top-level name is defined on;
@@ -875,6 +911,11 @@ fn inspect_form(form: &gay_ys::value::Value, out: &mut FileDefs) {
         "def" | "defonce" | "defn" | "defn-" | "defmacro" => {
             if let Some(Value::Sym(name)) = items.get(1) {
                 let name_str = name.to_string();
+                if &**head != "defn-" {
+                    out.private.remove(&name_str);
+                } else if !out.defs.contains(&name_str) {
+                    out.private.insert(name_str.clone());
+                }
                 out.defs.insert(name_str.clone());
                 if &**head == "defmacro" {
                     out.macros.insert(name_str, canon_form(form));

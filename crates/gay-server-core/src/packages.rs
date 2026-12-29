@@ -159,7 +159,8 @@ pub const PACKAGES: &[Package] = &[
 /// The packages `names` ask for and the ones they require, each once:
 /// their files in load order, as a game loads them (docs/plugins.md, "Load
 /// order"): each plugin after the ones it requires, its files by file name.
-pub fn files_for(names: &[String]) -> Result<Vec<(&'static str, &'static str)>, String> {
+/// Each is (package, file, text).
+pub fn files_for(names: &[String]) -> Result<Vec<(&'static str, &'static str, &'static str)>, String> {
     let seen = resolve(PACKAGES, names)?;
     let deps: Vec<(String, Vec<String>)> = seen.iter().map(|p| (p.name.to_string(), p.requires.iter().map(|r| r.to_string()).collect())).collect();
     let order = crate::plugin_manifest::plugin_order(&deps.iter().map(|(n, _)| n.clone()).collect::<Vec<_>>(), &deps)?;
@@ -168,7 +169,7 @@ pub fn files_for(names: &[String]) -> Result<Vec<(&'static str, &'static str)>, 
         let Some(p) = seen.iter().find(|p| p.name == name) else { continue };
         let mut f: Vec<(&str, &str)> = p.files.to_vec();
         f.sort_by_key(|f| f.0);
-        files.extend(f);
+        files.extend(f.into_iter().map(|(file, text)| (p.name, file, text)));
     }
     Ok(files)
 }
@@ -207,6 +208,31 @@ pub fn migrations_in(table: &[Package], names: &[String]) -> Result<Vec<(String,
     Ok(seen.iter().flat_map(|p| p.migrations.iter().map(move |(f, sql)| (format!("{}/{f}", p.name), sql.to_string()))).collect())
 }
 
+/// Load `files` ([`files_for`]) into `inst`: each package's `defn-` names
+/// are its own.
+pub(crate) fn load(inst: &mut gay_ys_host::Instance, files: &[(&str, &str, &str)]) -> Result<(), String> {
+    // Every file of a package sees its private names, those of a later file too.
+    for of in files.chunk_by(|a, b| a.0 == b.0) {
+        inst.note_private(of[0].0, &of.iter().map(|f| f.2).collect::<Vec<_>>());
+    }
+    for (package, file, src) in files {
+        inst.eval_plugin_file(package, file, &as_ys(src), gay_ys_host::EVAL_LIMIT_MS).map_err(|e| format!("plugin file {file}: {e}"))?;
+    }
+    Ok(())
+}
+
+/// Stops an app whose plugins, the packages in `files` and its own `kind:
+/// wasm` ones, define the same public name, as a game stops
+/// (docs/plugins.md, "Names").
+pub(crate) fn clash(files: &[(&str, &str, &str)], own: &[crate::plugins::Plugin]) -> Result<(), String> {
+    let public: Vec<(&str, String, String)> = files
+        .iter()
+        .flat_map(|(p, f, src)| gay_ys_host::code::public_names(src).into_iter().map(move |(_, _, n)| (*p, format!("plugins/{p}/{f}"), n)))
+        .chain(own.iter().flat_map(|p| p.spec.functions.iter().map(|f| (p.name.as_str(), format!("plugins/{}/plugin.yaml", p.name), f.name.clone()))))
+        .collect();
+    gay_ys_host::code::plugin_clash(public.iter().map(|(p, f, n)| (*p, f.as_str(), n.as_str()))).map_or(Ok(()), Err)
+}
+
 /// A package file as YS code. Like plugin files, they have no `!ys-0` line;
 /// putting it in place of the first line (a `#` comment in every package)
 /// keeps error line numbers the file's own.
@@ -222,19 +248,42 @@ pub fn as_ys(src: &str) -> String {
 mod tests {
     use super::*;
 
+    /// admin's first file calls private functions of its second one.
+    #[test]
+    fn a_file_calls_a_private_function_of_a_later_one() {
+        let mut inst = gay_ys_host::Instance::new();
+        let files = [
+            ("a", "10-a.ys", "defn a-one(): two() + 1\n"),
+            ("a", "20-a.ys", "defn- two(): 2\n"),
+            ("b", "10-b.ys", "defn b-one(): two()\ndefn- two(): 20\n"),
+        ];
+        load(&mut inst, &files).unwrap();
+        assert_eq!(inst.call("a-one", &[]).unwrap(), serde_json::json!(3));
+        assert_eq!(inst.call("b-one", &[]).unwrap(), serde_json::json!(20));
+    }
+
+    #[test]
+    fn no_two_packages_share_a_public_name() {
+        let all: Vec<_> = PACKAGES.iter().flat_map(|p| p.files.iter().map(move |(f, src)| (p.name, *f, *src))).collect();
+        assert_eq!(clash(&all, &[]), Ok(()));
+        let two = [("a", "10-a.ys", "defn go(): 1\ndefn- step(): 1\n"), ("b", "10-b.ys", "defn- step(): 2\ngo =: 2\n")];
+        let e = clash(&two, &[]).unwrap_err();
+        assert!(e.starts_with("plugins/b/10-b.ys and plugins/a/10-a.ys both define go: plugins a and b"), "{e}");
+    }
+
     #[test]
     fn requires_and_unknown_names() {
         assert!(files_for(&[]).unwrap().is_empty());
         let f = files_for(&["template".into(), "template".into()]).unwrap();
-        assert_eq!(f.iter().map(|f| f.0).collect::<Vec<_>>(), ["05-template.ys"]);
+        assert_eq!(f.iter().map(|f| f.1).collect::<Vec<_>>(), ["05-template.ys"]);
         // html brings template, which loads first.
         let f = files_for(&["html".into()]).unwrap();
-        assert_eq!(f.iter().map(|f| f.0).collect::<Vec<_>>(), ["05-template.ys", "10-html.ys"]);
+        assert_eq!(f.iter().map(|f| f.1).collect::<Vec<_>>(), ["05-template.ys", "10-html.ys"]);
         let e = files_for(&["hex".into()]).unwrap_err();
         assert!(e.contains("\"hex\"") && e.contains("template") && e.contains("markdown"), "{e}");
         // A native plugin is in every isolate already: no files.
         let f = files_for(&["markdown".into(), "html".into()]).unwrap();
-        assert_eq!(f.iter().map(|f| f.0).collect::<Vec<_>>(), ["05-template.ys", "10-html.ys"]);
+        assert_eq!(f.iter().map(|f| f.1).collect::<Vec<_>>(), ["05-template.ys", "10-html.ys"]);
     }
 
     /// The plugins share one namespace, so a name that two of them define

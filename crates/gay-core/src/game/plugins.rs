@@ -1,6 +1,7 @@
 //! Which plugins and packages a game loads, in what order, and its files.
 
 use super::*;
+use gay_ys_host::code::{plugin_clash, plugin_of};
 
 /// The names the prelude defines, read off its lines when a game has plugins:
 /// each starts a line (`defn clamp(...)`, `shaken =: ...`). Compiling the
@@ -23,45 +24,51 @@ fn top_name(line: &str) -> Option<&str> {
 /// The game's own hooks: a plugin that defines one replaces the game's.
 pub(super) const HOOKS: &[&str] = &["init", "update", "view", "config", "scene-edited"];
 
+/// What a source file defines. `defn-` is private in a plugin's file alone.
+pub(super) fn file_defs(name: &str, text: &str) -> Result<gay_ys_host::FileDefs, gay_ys_host::Error> {
+    let mut defs = gay_ys_host::inspect_defs(text)?;
+    if plugin_of(name).is_none() {
+        defs.private.clear();
+    }
+    Ok(defs)
+}
+
+/// Which plugin owns which lines of the joined source (`gay_ys::private`):
+/// from each file's first line on, its plugin, or "" for the game's own
+/// files and for the driver after them.
+pub(super) fn owners(map: &SourceMap) -> Vec<(u32, String)> {
+    let end = map.0.last().map(|(_, start, len, _)| ((start + len) as u32, String::new()));
+    let files = map.0.iter().map(|(name, start, ..)| (*start as u32, plugin_of(name).unwrap_or("").to_string()));
+    files.chain(end).collect()
+}
+
 /// Plugin files (`plugins/<name>/...`, the game's own or built-in, the
 /// keys of `defs`) that define a name the prelude, another plugin or the
 /// game's hooks already use: they share one namespace, so the later
 /// definition would silently win (docs/plugins.md, "Names"). Returns the
 /// warnings (the prelude's names and the hooks) and the error: two plugins
-/// defining one name stop the game. A game's own files may replace prelude
+/// defining one name stop the game. A `defn-` name is its plugin's own and
+/// clashes with nothing. A game's own files may replace prelude
 /// names on purpose, so only plugins are checked.
 pub fn plugin_clashes(prelude: &std::collections::HashSet<String>, defs: &HashMap<String, gay_ys_host::FileDefs>) -> (Vec<String>, Option<String>) {
-    let plugin_of = |file: &str| {
-        file.strip_prefix("plugins/").and_then(|r| r.split_once('/')).map(|(p, _)| p.to_string())
-    };
-    let mut files: Vec<(&String, String)> = defs.keys().filter_map(|f| plugin_of(f).map(|p| (f, p))).collect();
+    let mut files: Vec<(&String, String)> = defs.keys().filter_map(|f| plugin_of(f).map(|p| (f, p.to_string()))).collect();
     files.sort();
-    let mut seen: HashMap<&str, (&str, &str)> = HashMap::new();
+    let mut names = Vec::new();
     let mut out = Vec::new();
-    let mut error = None;
     for (file, plugin) in &files {
-        let mut names: Vec<&String> = defs[*file].defs.iter().collect();
-        names.sort();
-        for name in names {
+        let mut public: Vec<&String> = defs[*file].defs.difference(&defs[*file].private).collect();
+        public.sort();
+        for name in public {
             if HOOKS.contains(&name.as_str()) {
                 out.push(format!("{file} defines {name}, the game's own hook: rename it (prefix it with {plugin}-)"));
             } else if prelude.contains(name) {
                 out.push(format!("{file} defines {name}, which the prelude has too: it replaces the prelude's for the whole game; prefix it with {plugin}-"));
-            } else if let Some((other_file, other)) = seen.get(name.as_str())
-                && other != plugin
-            {
-                error.get_or_insert_with(|| {
-                    format!(
-                        "{file} and {other_file} both define {name}: plugins {other} and {plugin} share one namespace, so one would replace the other; \
-                         each plugin's names take its own prefix ({other}/..., {plugin}/...)"
-                    )
-                });
             } else {
-                seen.entry(name.as_str()).or_insert((file.as_str(), plugin.as_str()));
+                names.push((plugin.as_str(), file.as_str(), name.as_str()));
             }
         }
     }
-    (out, error)
+    (out, plugin_clash(names))
 }
 
 /// Shift "L<n>" positions in errors back to a test file's line numbers.

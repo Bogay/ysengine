@@ -194,6 +194,8 @@ pub enum Expr {
 pub struct Env {
     core: RefCell<HashMap<Rc<str>, Rc<Var>>>,
     pub(crate) globals: RefCell<HashMap<Rc<str>, Rc<Var>>>,
+    /// The plugins' `defn-` names (see `crate::private`).
+    pub(crate) privates: RefCell<crate::private::Privates>,
     /// True while the natives are installed: defs go to `core`.
     pub installing: Cell<bool>,
     gensym: Cell<u64>,
@@ -247,6 +249,7 @@ impl Env {
     pub fn clear(&self) {
         let mut vars: Vec<Rc<Var>> = self.globals.borrow_mut().drain().map(|(_, v)| v).collect();
         vars.extend(self.core.borrow_mut().drain().map(|(_, v)| v));
+        vars.extend(self.privates.take().vars().cloned());
         for v in vars {
             let old = std::mem::replace(&mut *v.value.borrow_mut(), Value::Nil);
             v.bound.set(false);
@@ -535,215 +538,6 @@ pub fn unbound_names() -> Vec<String> {
         .collect();
     v.sort();
     v
-}
-
-/// Find bound globals in `main` (outside `names`) that reference any var in `names`.
-/// Returns sorted unique `(caller_name, target_name)` pairs.
-pub fn find_var_references(names: &[&str]) -> Vec<(String, String)> {
-    use std::collections::HashSet;
-    let e = env();
-    let globals = e.globals.borrow();
-    let targets: Vec<Rc<Var>> = names
-        .iter()
-        .filter_map(|name| {
-            let (_, n) = split_name(name);
-            globals.get(n).cloned()
-        })
-        .collect();
-    if targets.is_empty() {
-        return Vec::new();
-    }
-
-    struct Walker<'a> {
-        targets: &'a [Rc<Var>],
-        seen_protos: HashSet<*const FnProto>,
-        seen_atoms: HashSet<*const RefCell<Value>>,
-        hits: HashSet<Rc<str>>,
-    }
-
-    impl<'a> Walker<'a> {
-        fn check_var(&mut self, v: &Rc<Var>) {
-            if let Some(t) = self.targets.iter().find(|t| Rc::ptr_eq(t, v)) {
-                self.hits.insert(t.name.clone());
-            }
-        }
-
-        fn walk_proto(&mut self, proto: &Rc<FnProto>) {
-            let ptr = Rc::as_ptr(proto);
-            if !self.seen_protos.insert(ptr) {
-                return;
-            }
-            for a in &proto.arities {
-                self.walk_expr(&a.body);
-            }
-        }
-
-        fn walk_expr(&mut self, expr: &Expr) {
-            match expr {
-                Expr::Const(v) => self.walk_value(v),
-                Expr::Local(_) | Expr::MoveLocal(_) | Expr::Up(_) => {}
-                Expr::Global(v, _) => self.check_var(v),
-                Expr::CallGlobal(v, args, _) | Expr::Prim(_, v, args, _) | Expr::MapOf(v, args, _) => {
-                    self.check_var(v);
-                    for a in args {
-                        self.walk_expr(a);
-                    }
-                }
-                Expr::If(c, t, e) => {
-                    self.walk_expr(c);
-                    self.walk_expr(t);
-                    self.walk_expr(e);
-                }
-                Expr::Do(xs) | Expr::VecLit(xs) | Expr::SetLit(xs) => {
-                    for x in xs {
-                        self.walk_expr(x);
-                    }
-                }
-                Expr::Let(bs, body) | Expr::Loop(bs, body) => {
-                    for (_, x) in bs {
-                        self.walk_expr(x);
-                    }
-                    self.walk_expr(body);
-                }
-                Expr::Recur(_, args) => {
-                    for a in args {
-                        self.walk_expr(a);
-                    }
-                }
-                Expr::MakeFn(proto, _) => self.walk_proto(proto),
-                Expr::Call(f, args, _) => {
-                    self.walk_expr(f);
-                    for a in args {
-                        self.walk_expr(a);
-                    }
-                }
-                Expr::Def(_, x) | Expr::DefOnce(_, x) | Expr::Throw(x) => self.walk_expr(x),
-                Expr::Try(body, catch, finally) => {
-                    self.walk_expr(body);
-                    if let Some((_, c)) = catch {
-                        self.walk_expr(c);
-                    }
-                    if let Some(f) = finally {
-                        self.walk_expr(f);
-                    }
-                }
-                Expr::MapLit(kvs) => {
-                    for (k, v) in kvs {
-                        self.walk_expr(k);
-                        self.walk_expr(v);
-                    }
-                }
-            }
-        }
-
-        fn walk_lazy(&mut self, l: &crate::value::Lazy) {
-            use crate::value::Lazy;
-            match l {
-                Lazy::Range(_, _) => {}
-                Lazy::Iterate(f, x) => {
-                    self.walk_value(f);
-                    self.walk_value(x);
-                }
-                Lazy::Repeat(x) => self.walk_value(x),
-                Lazy::Cycle(xs) => {
-                    for x in xs {
-                        self.walk_value(x);
-                    }
-                }
-                Lazy::Map(f, rest)
-                | Lazy::MapIndexed(f, rest)
-                | Lazy::Filter(f, rest, _)
-                | Lazy::Keep(f, rest) => {
-                    self.walk_value(f);
-                    self.walk_lazy(rest);
-                }
-                Lazy::Prefix(xs, rest) => {
-                    for x in xs {
-                        self.walk_value(x);
-                    }
-                    self.walk_lazy(rest);
-                }
-                Lazy::Drop(_, rest) => self.walk_lazy(rest),
-            }
-        }
-
-        fn walk_value(&mut self, val: &Value) {
-            match val {
-                Value::Fn(f) => match &**f {
-                    Function::Native(..) | Function::NativeMut(..) => {}
-                    Function::Closure(c) => {
-                        self.walk_proto(&c.proto);
-                        for cap in &c.captured {
-                            self.walk_value(cap);
-                        }
-                    }
-                    Function::Bound(inner, args, _) => {
-                        self.walk_value(inner);
-                        for a in args {
-                            self.walk_value(a);
-                        }
-                    }
-                },
-                Value::Var(v) => self.check_var(v),
-                Value::List(l) => {
-                    for x in l.as_slice() {
-                        self.walk_value(x);
-                    }
-                }
-                Value::Vec(v) => {
-                    for x in v.iter() {
-                        self.walk_value(x);
-                    }
-                }
-                Value::Map(m) => {
-                    for (k, v) in m.iter() {
-                        self.walk_value(k);
-                        self.walk_value(v);
-                    }
-                }
-                Value::Set(s) => {
-                    for x in s.iter() {
-                        self.walk_value(x);
-                    }
-                }
-                Value::Atom(a) => {
-                    let ptr = Rc::as_ptr(a);
-                    if self.seen_atoms.insert(ptr) {
-                        self.walk_value(&a.borrow());
-                    }
-                }
-                Value::Lazy(l) => self.walk_lazy(l),
-                Value::Nil
-                | Value::Bool(_)
-                | Value::Int(_)
-                | Value::Float(_)
-                | Value::Str(_)
-                | Value::Kw(_)
-                | Value::Sym(_)
-                | Value::Regex(_)
-                | Value::Recur => {}
-            }
-        }
-    }
-
-    let mut out = Vec::new();
-    for (caller_name, var) in globals.iter() {
-        if !var.bound.get() || targets.iter().any(|t| Rc::ptr_eq(t, var)) {
-            continue;
-        }
-        let mut w = Walker {
-            targets: &targets,
-            seen_protos: HashSet::new(),
-            seen_atoms: HashSet::new(),
-            hits: HashSet::new(),
-        };
-        w.walk_value(&var.value.borrow());
-        for target_name in w.hits {
-            out.push((caller_name.to_string(), target_name.to_string()));
-        }
-    }
-    out.sort();
-    out
 }
 
 /// Unbind the named vars in `main` so removed definitions no longer linger.
@@ -1090,7 +884,8 @@ pub(crate) fn debugging() -> bool {
 
 /// The error for a call of an unbound var.
 pub(crate) fn env_unbound(v: &Rc<Var>, pos: u32) -> Flow {
-    Flow::throw(ex_info(&format!("unknown symbol: {}", v.name), Value::Nil)).at(pos, &v.name)
+    let hint = crate::private::hint(&env(), &v.name);
+    Flow::throw(ex_info(&format!("unknown symbol: {}{hint}", v.name), Value::Nil)).at(pos, &v.name)
 }
 
 
@@ -1115,6 +910,8 @@ pub struct Compiler {
     cur: (u32, u32, u32),
     /// The names of the functions being compiled, innermost last.
     fn_names: Vec<Rc<str>>,
+    /// The plugin whose code is being compiled: its private names come first.
+    pub owner: Option<Rc<str>>,
     /// Where the first compile error happened.
     pub err_pos: Option<Pos>,
     /// The locals list `call_pos` noted last, shared by the next call
@@ -1161,6 +958,7 @@ impl Compiler {
             src: Default::default(),
             cur: (0, 0, 0),
             fn_names: Vec::new(),
+            owner: None,
             err_pos: None,
             last_locals: RefCell::new(None),
         }
@@ -1185,6 +983,12 @@ impl Compiler {
             col,
             func,
         }
+    }
+
+    /// The var of the current plugin's own private `name` (see `crate::private`).
+    fn private(&self, name: &str) -> Option<Rc<Var>> {
+        let owner = self.owner.as_deref()?;
+        env().privates.borrow().get(owner, name)
     }
 
     /// The current position as an index into the runtime's positions.
@@ -1291,6 +1095,9 @@ impl Compiler {
                 let d = self.scopes.len() - 1;
                 if let Some(e) = self.lookup(d, name) {
                     return Ok(e);
+                }
+                if let Some(v) = self.private(name) {
+                    return Ok(Expr::Global(v, self.pos_index()));
                 }
                 if let Some(msg) = interop_error(name) {
                     return Err(msg);
@@ -1409,7 +1216,7 @@ impl Compiler {
                 }
                 "def" => {
                     let name = f[1].as_sym().ok_or("def needs a symbol")?;
-                    let v = var(name);
+                    let v = self.private(name).unwrap_or_else(|| var(name));
                     // Bind now so later forms in the same file see a var.
                     let x = match f.len() {
                         2 => Expr::Const(Value::Nil),
@@ -1420,7 +1227,7 @@ impl Compiler {
                 }
                 "defonce" => {
                     let name = f[1].as_sym().ok_or("defonce needs a symbol")?;
-                    let v = var(name);
+                    let v = self.private(name).unwrap_or_else(|| var(name));
                     let x = self.compile(&f[2])?;
                     return Ok(Expr::DefOnce(v, Box::new(x)));
                 }
@@ -1428,7 +1235,7 @@ impl Compiler {
                 "try" => return self.compile_try(f),
                 "var" => {
                     let name = f[1].as_sym().ok_or("var needs a symbol")?;
-                    return Ok(Expr::Const(Value::Var(resolve_var(name))));
+                    return Ok(Expr::Const(Value::Var(self.private(name).unwrap_or_else(|| resolve_var(name)))));
                 }
                 "defmacro" => {
                     let name = f[1].as_sym().ok_or("defmacro needs a symbol")?.to_string();
@@ -1445,8 +1252,13 @@ impl Compiler {
                 }
                 _ => {}
             }
+            let raw_head = head.as_sym().unwrap_or(h);
+            if let Some(var) = self.private(raw_head) {
+                let args = f[1..].iter().map(|x| self.compile(x)).collect::<CR<Vec<_>>>()?;
+                return Ok(Expr::CallGlobal(var, args, self.call_pos()));
+            }
             // A built-in macro, unless the game defined its own `h`.
-            let shadowed = in_main(head.as_sym().unwrap_or(h));
+            let shadowed = in_main(raw_head);
             if let Some(expanded) = if shadowed {
                 None
             } else {
@@ -1455,7 +1267,7 @@ impl Compiler {
                 return self.compile(&expanded);
             }
             // A macro the game (or prelude) defined.
-            if let Some(v) = find_var(head.as_sym().unwrap_or(h))
+            if let Some(v) = find_var(raw_head)
                 && v.is_macro.get()
             {
                 let m = v.value.borrow().clone();
@@ -1463,7 +1275,6 @@ impl Compiler {
                     call(&m, &f[1..]).map_err(|e| format!("macro {h} failed: {}", flow_msg(&e)))?;
                 return self.compile(&out);
             }
-            let raw_head = head.as_sym().unwrap_or(h);
             if let Some(msg) = interop_error(raw_head) {
                 return Err(msg);
             }

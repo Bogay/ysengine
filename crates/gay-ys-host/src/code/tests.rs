@@ -56,6 +56,31 @@ fn references_mean_the_same_name() {
 }
 
 #[test]
+fn a_plugins_private_names_are_its_own() {
+    let a = "defn a/x(n): step(n)\ndefn- step(n): n + 1\ndefn- clamp(n): n\n";
+    let a2 = "defn a/y(n): step(n) + clamp(n)\n";
+    let b = "defn b/x(n): step(n 2)\ndefn- step(n k): n + k\n";
+    let main = "!ys-0\ndefn step(): 1\ndefn go(): step() + clamp(1 2 3) + a/x(1)\n";
+    let files = [("plugins/a/10-a.ys", a), ("plugins/a/20-a.ys", a2), ("plugins/b/10-b.ys", b), ("main.ys", main)];
+    assert_eq!(kinds(&lint(&files, PRE)), vec![]);
+    // Another plugin's private name is unknown, and the message says whose it is.
+    let main = "!ys-0\ndefn go(): step(1)\n";
+    let files = [("plugins/a/10-a.ys", a), ("main.ys", main)];
+    assert_eq!(kinds(&lint(&files, PRE)), vec![("unknown".into(), 2, "unknown name step: it is private to plugin a (defn- in plugins/a/10-a.ys, line 2)".into())]);
+    // Uses, completion and definitions keep to the plugin too.
+    let files = [("plugins/a/10-a.ys", a), ("plugins/b/10-b.ys", b), ("main.ys", "!ys-0\nstep =: 3\nk =: step\n")];
+    let uses = |file: &str, line: u32| refs(&files, json!({"name": "step", "file": file, "line": line})).into_iter().map(|r| (r.0, r.1)).collect::<Vec<_>>();
+    assert_eq!(uses("plugins/a/10-a.ys", 1), [("plugins/a/10-a.ys".to_string(), 1), ("plugins/a/10-a.ys".to_string(), 2)]);
+    assert_eq!(uses("main.ys", 3), [("main.ys".to_string(), 2), ("main.ys".to_string(), 3)]);
+    let src: Vec<(String, String)> = files.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+    let at = |file: &str| request(&json!({"op": "def-of", "name": "step", "file": file, "line": 1}), &src, PRE).unwrap()["file"].clone();
+    assert_eq!((at("plugins/b/10-b.ys"), at("main.ys")), (json!("plugins/b/10-b.ys"), json!("main.ys")));
+    // In the game's own files `defn-` is `defn`.
+    let files = [("src/10-a.ys", "defn- half(n): n / 2\n"), ("main.ys", "!ys-0\ndefn go(): half(3)\n")];
+    assert_eq!(kinds(&lint(&files, PRE)), vec![]);
+}
+
+#[test]
 fn clean_code_has_no_problems() {
     let main = "!ys-0\ndefn init(env):: {n: 0}\ndefn update(s in):\n  n =: clamp(s.n 0 10)\n  =>: assoc(s \"n\" pick([n] 0))\n";
     assert_eq!(kinds(&lint(&[("main.ys", main)], PRE)), vec![]);
