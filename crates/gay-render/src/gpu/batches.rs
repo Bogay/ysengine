@@ -78,7 +78,8 @@ impl Gpu {
         }
         let mut u = [0.0f32; U_FLOATS];
         u[..4].copy_from_slice(&[logical.0 as f32, logical.1 as f32, self.time, 0.0]);
-        u[4..].copy_from_slice(&self.post_cam);
+        u[4..4 + POST_CAM_FLOATS].copy_from_slice(&self.post_cam);
+        u[4 + POST_CAM_FLOATS..].copy_from_slice(&self.post_sun);
         self.queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&u));
         if self.keep_depth.is_some() || scenes3d.iter().any(|s| self.reads_opaque_depth(s)) {
             self.prepare_depth_copy(target_size);
@@ -153,12 +154,16 @@ impl Gpu {
             .filter_map(|s| s.split.map(|k| (k.min(batches.len()), s)))
             .collect();
         scenes.sort_by_key(|&(k, s)| (k, s.order));
+        let sun_of = self.sun_scene.and_then(|k| scenes3d.get(k));
+        let is_sun = |s: &draw::Scene3d| sun_of.is_some_and(|k| std::ptr::eq(k, s));
+        // Another scene's shadows would be drawn over the map the posts read.
+        let own_map = sun_of.is_some_and(|k| k.light.shadows.is_some()) && scenes.iter().any(|(_, s)| !is_sun(s) && s.light.shadows.is_some());
         if !scenes.is_empty() {
             let shadow = scenes.iter().filter_map(|(_, s)| s.light.shadows).fold(None, |most: Option<(u32, usize)>, sh| {
                 let (size, n) = most.unwrap_or_default();
                 Some((size.max(sh.size), n.max(sh.cascades)))
             });
-            self.prepare_3d(target_size, shadow);
+            self.prepare_3d(target_size, shadow, own_map);
         }
         self.want_drawn(batches, scenes3d);
         let [vx, vy, vw, vh] = viewport(target_size, logical, self.scaling);
@@ -256,10 +261,14 @@ impl Gpu {
             draw_range(&mut pass, 0..scenes.first().map_or(batches.len(), |s| s.0));
         }
         let kept = self.keep_depth.and_then(|k| scenes3d.get(k));
+        let mut sun_shadows = None;
         for (n, &(split, scene)) in scenes.iter().enumerate() {
             let keep = kept.is_some_and(|k| std::ptr::eq(k, scene));
             if let Some(rect) = scissor(scene.clip) {
-                self.draw_3d(&mut enc, target, [vx, vy, vw, vh], rect, logical, scene, keep);
+                let drawn = self.draw_3d(&mut enc, target, [vx, vy, vw, vh], rect, logical, scene, keep, own_map && is_sun(scene));
+                if is_sun(scene) {
+                    sun_shadows = drawn;
+                }
                 if keep {
                     self.copy_depth(&mut enc);
                 }
@@ -283,6 +292,9 @@ impl Gpu {
             draw_range(&mut pass, split..end);
         }
         self.queue.submit([enc.finish()]);
+        if let Some(scene) = sun_of {
+            self.keep_post_sun(scene, sun_shadows);
+        }
     }
 
     /// Draw the shadow map's first `rows` rows (one per light) from the

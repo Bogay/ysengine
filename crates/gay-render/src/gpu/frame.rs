@@ -458,7 +458,7 @@ impl Gpu {
         let depth = self.begin_posts(&posts, &scenes3d, logical);
         self.draw_batches(&views[0], px, logical, background, &scene, &lights, &scenes3d);
         self.keep_verts(scene);
-        self.keep_depth = None;
+        (self.keep_depth, self.sun_scene) = (None, None);
         // Which of the two frames holds the picture so far.
         let mut at = 0;
         for i in 0..posts.len() {

@@ -1,6 +1,10 @@
 // cam_*: the camera of the 3D a post pass covers (`Gpu::post_cam`): view-
 // projection, its inverse, its position and forward (w: its far distance).
-struct U { size: vec2<f32>, time: f32, _pad: f32, cam_vp: mat4x4<f32>, cam_inv: mat4x4<f32>, cam_pos: vec4<f32>, cam_fwd: vec4<f32> };
+// sun_dir on: that 3D's sun, fog and shadow maps as U3 has them (`post_sun::floats`),
+// zeros unless a post reads them.
+struct U { size: vec2<f32>, time: f32, _pad: f32, cam_vp: mat4x4<f32>, cam_inv: mat4x4<f32>, cam_pos: vec4<f32>, cam_fwd: vec4<f32>,
+    sun_dir: vec4<f32>, sun_color: vec4<f32>, fog_color: vec4<f32>, fog_range: vec4<f32>,
+    light_vp: array<mat4x4<f32>, 4>, sun_tile: array<vec4<f32>, 4>, shadow: vec4<f32>, shadow2: vec4<f32> };
 @group(0) @binding(0) var<uniform> u: U;
 @group(1) @binding(0) var tex: texture_2d<f32>;
 @group(1) @binding(1) var samp: sampler;

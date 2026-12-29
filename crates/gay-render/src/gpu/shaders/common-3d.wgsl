@@ -17,7 +17,8 @@ struct U3 {
     // one texture. light_vp: world -> a map's clip space; sun_tile: (xy) where
     // its tile starts in uv, (z) the depth bias, (w) how far a point moves along
     // its normal before the lookup, in world units; shadow: (x) how many maps
-    // (0: off), (y) a texel in a tile's uv, (z) the blur in texels; shadow2:
+    // (0: off), (y) a texel in a tile's uv, (z) the blur in texels, (w) how far from
+    // the camera they reach; shadow2:
     // (xy) a tile's size in uv.
     light_vp: array<mat4x4<f32>, 4>, sun_tile: array<vec4<f32>, 4>, shadow: vec4<f32>, shadow2: vec4<f32>,
     // The camera's sky (mesh::Sky): inv_vp: clip space -> world; the

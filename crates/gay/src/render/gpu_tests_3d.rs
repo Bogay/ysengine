@@ -834,6 +834,77 @@ fn ao_plugin_darkens_corners() {
     }
 }
 
+/// A post reads the sun and the fog of the 3D under it: `sunlit-at` and `fog-at` at a
+/// world point, `sun-dir`, `sun-color` and `sun-range`; without shadows all of it is
+/// lit, and another scene's shadows drawn later don't end up in it.
+#[test]
+fn posts_read_the_sun_and_the_fog() {
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-post-sun-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = "!ys-0\n\
+        defshader over(uv color):\n  p =: world-at(uv)\n  =>: vec4(sunlit-at((p + [0 0.1 0])) fog-at(p) (sun-range / 100) 1)\n\
+        defshader point(uv color):\n  p =: param(vec3)\n  =>: vec4(sunlit-at(p) sun-dir.y sun-color.g 1)\n\
+        defshader warn(uv color):\n  =>: vec4(sunlit-at(world-pos) fog-at(world-pos) (sun-range / 100) 1)\n\
+        defn init(env): hash-map()\ndefn update(s i): s\ndefn view(s): vector()\n";
+    std::fs::write(dir.join("main.ys"), src).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
+    assert_eq!(game.error, None);
+    let instance = instance();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    assert_eq!(gpu.set_shaders(&game.shaders), Vec::<String>::new());
+    use serde_json::{Value, json};
+    // From straight above, 4 pixels a unit; the sun slants down toward +x, so the box at
+    // height 2 shades the floor two units to its right (about pixel 24).
+    let world = |shadows: Value, floor: Value| {
+        vec![
+            json!({"camera3d": [0, 10, 0], "target": [0, 0, 0], "up": [0, 0, -1], "ortho": 8, "fog": {"near": 0, "far": 20}}),
+            json!({"light3d": [1, -1, 0], "color": "#00ff00", "ambient": "black", "shadows": shadows}),
+            json!({"mesh": "plane", "scale": 20, "shader": floor["shader"], "unlit": floor["unlit"]}),
+            json!({"mesh": "cube", "pos": [0, 2, 0], "scale": 1.2, "color": "red"}),
+        ]
+    };
+    let mut shot = |mut view: Vec<Value>, post: Value, grouped: bool, more: Vec<Value>| {
+        view.extend(more);
+        view.push(post);
+        let view = if grouped { json!([{"group": view}]) } else { json!(view) };
+        gpu.render_to_image((32, 32), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap()
+    };
+    let at = |img: &image::RgbaImage, x: u32| img.get_pixel(x, 16).0;
+    let near = |a: [u8; 4], b: [u8; 4]| a.iter().zip(b).all(|(a, b)| a.abs_diff(b) <= 3);
+    // 0.51 (the fog), 0.4 and 0.707 in sRGB.
+    let (half, forty, seventy) = (190, 170, 218);
+    let on = json!({"distance": 40});
+    for grouped in [true, false] {
+        let img = shot(world(on.clone(), json!({})), json!({"post": "over"}), grouped, vec![]);
+        assert!(near(at(&img, 24), [0, half, forty, 255]), "in the shadow: {:?}", at(&img, 24));
+        let sun = at(&img, 4);
+        assert!(sun[0] == 255 && sun[2].abs_diff(forty) <= 3, "in the sun: {sun:?}");
+        // No shadows: lit, and a reach of 0.
+        let img = shot(world(json!(false), json!({})), json!({"post": "over"}), grouped, vec![]);
+        assert!(near(at(&img, 24), [255, half, 0, 255]), "without shadows: {:?}", at(&img, 24));
+        // A post that reads no depth sees the sun too.
+        for (x, lit) in [(2.0, 0), (-2.0, 255)] {
+            let img = shot(world(on.clone(), json!({})), json!({"post": "point", "params": {"p": [x, 0.1, 0]}}), grouped, vec![]);
+            assert!(near(at(&img, 1), [lit, seventy, 255, 255]), "at {x}: {:?}", at(&img, 1));
+        }
+        // A second scene, in a clipped group, with its box and so its shadow elsewhere.
+        let mut other = world(on.clone(), json!({}));
+        other[3] = json!({"mesh": "cube", "pos": [-4, 2, 0], "scale": 1.2});
+        let more = vec![json!({"group": other, "clip": [0, 0, 4, 4]})];
+        let img = shot(world(on.clone(), json!({})), json!({"post": "over"}), grouped, more);
+        assert!(near(at(&img, 24), [0, half, forty, 255]), "beside another scene: {:?}", at(&img, 24));
+        assert_eq!(at(&img, 8)[0], 255, "the other scene's shadow isn't in it");
+    }
+    // The same names on a mesh, seen without its post.
+    let img = shot(world(on, json!({"shader": "warn", "unlit": true})), json!({"rect": [0, 0, 1, 1]}), false, vec![]);
+    assert!(at(&img, 24)[0] < 5 && at(&img, 4)[0] > 150, "on a mesh: {:?} {:?}", at(&img, 24), at(&img, 4));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// The fxaa plugin (plugins/fxaa) gives a slanted edge steps in between, also
 /// where the picture ends in nothing, and leaves flat surfaces as they are.
 #[test]

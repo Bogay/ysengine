@@ -113,7 +113,8 @@ impl Gpu {
     /// Before drawing a frame or layer whose `posts` run over it: the camera
     /// they see (`post_cam`), from the first of its `scenes3d` that draws
     /// anything, and whether that scene's depth is kept for them (only when
-    /// one reads it). Returns the texture post passes bind as their depth.
+    /// one reads it), and whether its sun and fog are (`keep_post_sun`).
+    /// Returns the texture post passes bind as their depth.
     pub(super) fn begin_posts(&mut self, posts: &[draw::PostPass], scenes3d: &[draw::Scene3d], logical: (u32, u32)) -> u32 {
         let first = scenes3d.iter().position(|s| !s.draws.is_empty() || s.camera.sky.is_some());
         self.post_cam = match first {
@@ -121,6 +122,7 @@ impl Gpu {
             None => default_post_cam(),
         };
         self.keep_depth = first.filter(|_| posts.iter().any(|p| self.depth_shaders.contains(&p.0)));
+        self.sun_scene = first.filter(|_| posts.iter().any(|p| self.post_sun_shaders.contains(&p.0)));
         if self.keep_depth.is_some() { POST_TEXTURE + DEPTH_TEXTURE } else { draw::WHITE_TEXTURE }
     }
 
@@ -128,6 +130,7 @@ impl Gpu {
     pub(super) fn end_posts(&mut self) {
         self.post_cam = default_post_cam();
         self.keep_depth = None;
+        self.drop_post_sun();
     }
 
     /// Draw `layers` (a builder's, inner ones first) each into a frame of
@@ -190,7 +193,7 @@ impl Gpu {
             let view = self.layer_view(a);
             let depth = self.begin_posts(&posts, scenes3d, logical);
             self.draw_batches(&view, px, logical, clear, batches, lights, scenes3d);
-            self.keep_depth = None;
+            (self.keep_depth, self.sun_scene) = (None, None);
             let mut src = a;
             for i in 0..posts.len() {
                 let (shader, params, images, into) = posts[i];

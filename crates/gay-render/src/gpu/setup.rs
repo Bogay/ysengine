@@ -71,6 +71,23 @@ impl Gpu {
                     },
                     count: None,
                 },
+                // The shadow map of the 3D a post covers (post_sun.rs).
+                wgpu::BindGroupLayoutEntry {
+                    binding: 3,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Texture {
+                        sample_type: wgpu::TextureSampleType::Depth,
+                        view_dimension: wgpu::TextureViewDimension::D2,
+                        multisampled: false,
+                    },
+                    count: None,
+                },
+                wgpu::BindGroupLayoutEntry {
+                    binding: 4,
+                    visibility: wgpu::ShaderStages::FRAGMENT,
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Comparison),
+                    count: None,
+                },
             ],
         });
         // Vertex too: a mesh shader's vertex part reads its parameters.
@@ -178,16 +195,9 @@ impl Gpu {
             usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
         });
-        let shadow_view = shadow_map.create_view(&Default::default());
-        let uniform_bind = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: None,
-            layout: &uniform_layout,
-            entries: &[
-                wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 1, resource: lights.as_entire_binding() },
-                wgpu::BindGroupEntry { binding: 2, resource: wgpu::BindingResource::TextureView(&shadow_view) },
-            ],
-        });
+        let no_sun_map = three::shadow_texture(&device, [1, 1]);
+        let sun_samp = three::shadow_sampler(&device);
+        let uniform_bind = post_sun::uniform_bind(&device, &uniform_layout, &uniform, &lights, &shadow_map, &no_sun_map, &sun_samp);
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             mag_filter: wgpu::FilterMode::Nearest,
             min_filter: wgpu::FilterMode::Nearest,
@@ -261,6 +271,9 @@ impl Gpu {
             shadow_map,
             shadow_gpu: None,
             uniform_bind,
+            no_sun_map,
+            sun_bound: false,
+            sun_samp,
             tex_layout,
             sampler,
             textures: Vec::new(),
@@ -286,10 +299,13 @@ impl Gpu {
             layer_next: 0,
             post_cam: default_post_cam(),
             keep_depth: None,
+            sun_scene: None,
+            post_sun: [0.0; POST_SUN_FLOATS],
             depth_copy: None,
             depth_copy_pipe: None,
             depth_shaders: Default::default(),
             sun_shaders: Default::default(),
+            post_sun_shaders: Default::default(),
             bloom_targets: Vec::new(),
             bloom_sizes: Vec::new(),
             three: None,
