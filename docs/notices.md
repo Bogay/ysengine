@@ -11,6 +11,9 @@ Third-party code keeps its own licence:
   MPL-2.0 is file-level copyleft: it does not affect this crate's licence, but a shipped binary must
   say where their source can be found. Rapier, parry, nalgebra and winit are Apache-2.0,
   which asks for their notices to travel with binaries.
+- `crates/gay-ys-front` is a Rust port of YAMLScript's compiler (MIT) and of go-yaml's scanner and
+  parser (Apache-2.0 and, for what go-yaml ported from libyaml, MIT). Its notices are in
+  `licenses/`, and in the third-party notices under `other`.
 - `vendor/boolmesh/` is boolmesh with changes of ours (`vendor/boolmesh/CHANGES.md`), and stays
   MPL-2.0. Crates in `vendor/` are in the notices although they are path dependencies, with their
   source in this repo.
