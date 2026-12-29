@@ -39,8 +39,9 @@ defn view(s)::
 ## Using it
 
 1. Add `requires: [creation, creation-links]` to the game's `config()`, and the server's address to
-   `http: servers`: at most 49 letters after `https://`, as the delete key is named after it. An address of `null` leaves the choice to `--server NAME=URL` and `?server.NAME=URL`, and
-   the game hides its button while `env.servers.NAME` is nil.
+   `http: servers`: at most 53 letters after `https://`, as
+   the player's key is named after it. An address of `null` leaves the choice to `--server NAME=URL` and
+   `?server.NAME=URL`, and the game hides its button while `env.servers.NAME` is nil.
 2. Run the server: `gay-server run examples/server/gaymeroom`, with your game in its `config/games.yaml`.
 
 ## Sharing by a link
@@ -72,10 +73,14 @@ same card as a file from the disk ([Opening a work](../creation.md#opening-a-wor
 
 ## Deleting
 
-The first upload to a server makes a delete key, a [secret](../prelude/http.md#a-key-the-game-never-sees)
-that the game itself never sees. `creation-link-delete(server code)` sends it, and the server deletes a work
-only for the key that uploaded it. The key is in one place: a player who clears the browser's data or moves
-to another computer can't delete what they uploaded before, and asks the operator.
+The first upload to a server makes the player's key for it, a
+[secret](../prelude/http.md#a-key-the-game-never-sees) that the game itself never sees.
+`creation-link-delete(server code)` sends it, and the server deletes a work only for the key that uploaded it.
+`creation-link-mine(server)` lists what the player has there, the newest 200.
+
+Without accounts the key is in one place: a player who clears the browser's data or moves to another computer
+can't delete what they uploaded before, and asks the operator. On a server [with accounts](#with-accounts) every
+device of the account can.
 
 ## A server for your game
 
@@ -100,6 +105,35 @@ parts that a creation has. It keeps the hash of a delete key, never the key.
 A link opens a page in Chinese or English that says what the work is, with a button to the game, the file
 as a download and a form to report it. Everything a player wrote is plain text there: an address in it is no
 link, the page's title (which chats show) names only the game, and search engines are asked to stay out.
+
+### With accounts
+
+In an app whose [`auth`](auth.md#players-of-a-game) plugin keeps players' accounts, a work belongs to the account of the
+device that uploaded it, and every device of that account lists and deletes it. The same key is the player's
+sign-in, so nothing changes in the game. The app hands three things to the accounts, and
+one to this plugin:
+
+```yaml
+routes =: vec(concat(AUTH-PLAYER-ROUTES CREATION-LINK-ROUTES))
+middleware =:: [cors, accounts, links]
+
+defn forget-player(id): creation-links-forget(id)
+defn account-options(req): hash-map('joined' creation-links-adopt 'forget' forget-player)
+defn accounts(next): auth-players-with(next account-options)
+
+defn options(req): hash-map('games' GAMES 'there' auth-account-there?)
+defn links(next): creation-links-with(next options)
+
+defn scheduled(event): auth-players-clean([CREATION-LINKS-HOLDERS])
+```
+
+| Name | What it does |
+|---|---|
+| `creation-links-adopt(account key-hash)` | Gives an account the works that a key uploaded outside any. |
+| `creation-links-forget(account)` | Deletes an account's works and files, 40 at a time: it gives `{'error' .. 'more' true}` while there are more. |
+| `CREATION-LINKS-HOLDERS` | The query for the accounts that have works, which stay when they have no device left. |
+
+An account that the operator stopped can't upload (403 `"disabled"`), and still lists and deletes its works.
 
 ### Taking a work down
 
@@ -140,11 +174,12 @@ A changed work has other content, so hiding one stops the same file, not a deter
 | `creation-link-upload(server path)` | Begins to upload the creation in a `user://` file. It gives `[r effects]`. |
 | `creation-link-fetch(server code)` | Begins to get the work under a code. It gives `[r effects]`. |
 | `creation-link-delete(server code)` | Begins to delete a work that this player uploaded. It gives `[r effects]`. |
-| `creation-link-step(r in)` | Takes the answers for `r` and gives `[r effects end]`. `end` is nil while it goes on; then `{"ok" true "code" c "link" l}`, with `"bytes"` for a fetch, or `{"ok" false "code" why}`. |
+| `creation-link-mine(server)` | Begins to list this player's works. It gives `[r effects]`. |
+| `creation-link-step(r in)` | Takes the answers for `r` and gives `[r effects end]`. `end` is nil while it goes on; then `{"ok" true "code" c "link" l}`, with `"bytes"` for a fetch, `{"ok" true "works" [{"code" "link" "game" "kind" "title" "size" "created"} ..]}` for a list, or `{"ok" false "code" why}`. |
 | `creation-link-code(server text)` | Gives the code in a link of this server or in a code typed alone (small letters are fine, and spaces or `-` between groups of four), or nil. |
 | `creation-link-url(server code)` | Gives the link of a code. |
 
-One upload, one fetch and one delete can run at the same time, each with its own `r`. When one fails,
+One upload, one fetch, one list and one delete can run at the same time, each with its own `r`. When one fails,
 `why` is a word for the game to put in its own language:
 
 | Code | Meaning |
@@ -153,6 +188,7 @@ One upload, one fetch and one delete can run at the same time, each with its own
 | `"gone"` | No work has this code any more, or it isn't this player's to delete. |
 | `"hidden"` | The operator took this work down, so it can't be uploaded. |
 | `"limit"` | Too many uploads for now. |
+| `"disabled"` | The operator stopped this player's account. |
 | `"off"`, `"full"` | The server takes no new works, or has no room. |
 | `"too-big"`, `"files"` | The work is over the server's size, or brings pictures, sounds or models that it doesn't take. |
 | `"game"`, `"kind"`, `"damaged"`, `"not-creation"`, `"newer"` | The server doesn't take this game or kind, or doesn't read the file. |
@@ -171,6 +207,7 @@ What the server's `options` may give:
 | `'per-ip-day'`, `'per-day'` | 50, 2000 | Works kept in a day from one address, and from everyone. |
 | `'total-mb'` | 1000 | The size of all files together. |
 | `'reports'` | `[10 500]` | Reports in a day from one address, and from everyone. |
+| `'there'` | none | `fn(account-id)`, whether a player's account is still there: `auth-account-there?` in an app with accounts. An upload that crosses the account's delete is dropped by it. |
 | `'off'` | false | True takes no new works. The links there are go on. |
 
 ## In the browser
@@ -188,7 +225,7 @@ takes its file and a few small rows.
 
 - Nothing proves who made a work: `author` is only what the file says.
 - A work can't be replaced under the same link. A changed work gets a new one.
-- The delete key can't be moved to another computer.
+- Without accounts, the player's key can't be moved to another computer.
 - Online games have no secrets and get no answers from servers, so sharing belongs in the menu before a match.
 - The server doesn't look at what a work says or shows. Reports and `hide` are the operator's part.
 
@@ -196,4 +233,5 @@ takes its file and a few small rows.
 
 `plugins/creation-links/tests/creation-links.ys` plays the answers of the engine and a server to the game's
 half. `gay-server test plugins/creation-links/test-app --db` tries each option, and
-`tests/server/creation-links.e2e.ys` runs the example server on gay-server and as a Worker.
+`tests/server/creation-links.e2e.ys` and `tests/server/players.e2e.ys` run the example server on gay-server and as a
+Worker.

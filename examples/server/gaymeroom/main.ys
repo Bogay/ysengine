@@ -1,7 +1,7 @@
 !ys-0
 
 # GAYmeroom ("game room"): one server for several games, put together from
-# plugins: players' works shared by a link (docs/plugins/creation-links.md),
+# plugins: players' accounts (docs/plugins/auth.md), their works shared by a link (docs/plugins/creation-links.md),
 # whole games from the authors the operator adds (docs/plugins/shelf.md), and
 # the operator's page (docs/plugins/admin.md). config/games.yaml says which games it
 # serves; README.md has the setup and what the operator does.
@@ -13,12 +13,27 @@ GAMES =: yaml/load(content-file('config/games.yaml'))
 
 # ---- wiring: each part has its routes and its middleware here
 
-routes =: vec(concat(CREATION-LINK-ROUTES routes-at('/games' SHELF-ROUTES) ADMIN-ROUTES [['GET' '/' 'home']]))
+routes =: vec(concat(AUTH-PLAYER-ROUTES CREATION-LINK-ROUTES routes-at('/games' SHELF-ROUTES) ADMIN-ROUTES [['GET' '/' 'home']]))
 
 # A browser game asks from another origin.
-middleware =:: [cors, links, games, admin]
+middleware =:: [cors, accounts, links, games, admin]
 
 defn home(req): text("GAYmeroom keeps the works that players shared by a link. There is no list of them. Whole games are listed for launchers in /games/shelf.json\n")
+
+# ---- players' accounts: which plugins keep something of theirs
+
+defn forget-player(id): creation-links-forget(id)
+
+defn account-options(req)::
+  joined:: creation-links-adopt
+  forget:: forget-player
+  off:: (req.env.UPLOADS == 'off')
+
+defn accounts(next): auth-players-with(next account-options)
+
+# Every night (app.yaml's cron): the accounts that no device uses and that
+# hold nothing go.
+defn scheduled(event): auth-players-clean([CREATION-LINKS-HOLDERS])
 
 # ---- works shared by a link
 
@@ -32,6 +47,7 @@ LINK-GAMES =: with-creations(GAMES)
 
 defn link-options(req)::
   games:: LINK-GAMES
+  there:: auth-account-there?
   off:: (req.env.UPLOADS == 'off')
 
 defn links(next): creation-links-with(next link-options)
@@ -51,6 +67,6 @@ defn games(next): shelf-with(next shelf-options)
 defn admin-options(req)::
   key:: req.secrets.ADMIN_KEY
   title: GAYmeroom
-  screens:: vec(concat(CREATION-LINKS-SCREENS SHELF-SCREENS))
+  screens:: vec(concat(auth-player-screens(forget-player) CREATION-LINKS-SCREENS SHELF-SCREENS))
 
 defn admin(next): admin-with(next admin-options)

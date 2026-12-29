@@ -1,7 +1,8 @@
 # auth: accounts for gay-server
 
 A gay-server plugin (not for games): accounts with a name and password, sign-in with GitHub or any
-OpenID Connect provider, linking and unlinking, API tokens, and link codes that let a game sign in.
+OpenID Connect provider, linking and unlinking, API tokens, link codes that let a game sign in, and
+[accounts for players](#players-of-a-game) who type nothing at all.
 It is plain YS in [`plugins/auth/`](../../plugins/auth/) on top of [session](session.md) and
 [rate-limit](rate-limit.md) (which `requires: [auth]` loads too), and it ships its own tables
 ([`migrations/001-accounts.sql`](../../plugins/auth/migrations/001-accounts.sql), run before the
@@ -229,9 +230,75 @@ code and types it into the game, which trades it for a token.
 | `auth-link-code(account k)` | `{"ok" true "code" "K7QX2M"}`: 6 letters and digits (no 0, O, 1 or I), for 10 minutes, once |
 | `auth-link-claim(req code label k)` | the game's side: a new API token for the code's account; case, spaces and dashes don't matter. 10 tries a minute per address. |
 
+## Players of a game
+
+A player of a game makes an account without a name or a password. The game's engine makes a random key for the
+server ([`secret-make`](../prelude/http.md#a-key-the-game-never-sees)), and joining puts that key's SHA-256 under
+a new account. Another device joins with a code, by a key of its own. The [creation-links](creation-links.md)
+plugin's client sends the same key, so what a player shared belongs to the account too.
+
+```yaml
+routes =: vec(concat(AUTH-PLAYER-ROUTES CREATION-LINK-ROUTES))
+middleware =:: [cors, accounts, links]
+
+defn forget-player(id): creation-links-forget(id)
+defn account-options(req): hash-map('joined' creation-links-adopt 'forget' forget-player)
+defn accounts(next): auth-players-with(next account-options)
+
+defn scheduled(event): auth-players-clean([CREATION-LINKS-HOLDERS])
+```
+
+The app says there what its other plugins do with an account, because `auth` knows none of them.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `'joined'` | none | `fn(account-id key-hash)`, after a key joined an account: what the key had before is the account's now. It may run twice. |
+| `'forget'` | none | `fn(account-id)`, before an account is deleted: its files, and rows that don't go by a foreign key. It gives nil, or `{'error' text}` when the account is to stay for now, with `'more' true` when doing it again gets further. It runs once more after the account is gone, for what came in meanwhile. |
+| `'off'` | false | True makes no new accounts. The ones there are go on, and so do codes. |
+
+`AUTH-PLAYER-ROUTES` are these. The key goes in `Authorization`, alone or after `Bearer`.
+
+| Route | What it does |
+|---|---|
+| `POST /accounts` | `{}` makes an account: 201 `{"ok" true "account" "guest-1f0c…"}`. A key that has one gets the same answer with 200, so a game that lost the first one asks again. `{"code" c}` joins the account that made the code. |
+| `GET /account` | `{"ok" true "account" name "devices" n "disabled" bool}` |
+| `POST /account/link-code` | 201 `{"code" "7F3A2-9C01B" "expires" ms}`: for ten minutes, once. Whoever has it has the account. |
+| `POST /account/sign-out` | Takes this device's key away. The account's last device gets a 409 `"last-device"` first and sends `{"last" true}`, as nobody gets at the account after it. |
+| `POST /account/delete` | Deletes the account and everything in it. |
+
+A refusal is `{"ok" false "code" word "error" text}`:
+
+| Code | Status | Meaning |
+|---|---|---|
+| `"signed-out"` | 401 | This key has no account. |
+| `"key"` | 401 | The key is missing, or shorter than 32 letters. |
+| `"no-code"` | 404 | The code is wrong, used or older than ten minutes. |
+| `"has-account"` | 409 | This device has another account and signs out first. The code still works. |
+| `"disabled"` | 403 | The operator stopped the account: it uploads nothing and links no device, but reads and deletes what it has. |
+| `"more"` | 503 | Deleting got through a part, as a request does only so much: send it again, until it is done. |
+| `"limit"`, `"off"`, `"server"` | 429, 503 | Try again later. |
+
+| Name | What it does |
+|---|---|
+| `auth-players-with(next options)` | Middleware: `req.account` is `{'id' 'name' 'player' 'disabled'}` for a key or token that is an account's, and `req.key-hash` the key's SHA-256. It refuses nobody. |
+| `need-player` | Middleware of a route: a player's account, or the 401. |
+| `auth-account-there?(id)` | Asks whether an account is still there, for a plugin that keeps files under accounts: an upload that crosses the account's delete looks when it is done. |
+| `auth-players-clean(holders)` | Deletes the players' accounts with no device left and nothing in them, for a nightly run. `holders` are queries for the ids of accounts that hold something. |
+| `auth-player-screens(forget)` | The operator's screen for the [admin](admin.md) plugin: every player, their devices, and buttons to stop an account, to allow it again, to make a code for a player who lost their devices, and to delete it. |
+
+Stopping an account stops its devices, not the person: a key costs nothing, so they can sign out and make another
+account. What holds against a bad work is hiding its content
+([Taking a work down](creation-links.md#taking-a-work-down)).
+
+Someone who asks for a code for an account they say is theirs may be lying, and the code gives them everything in
+it. The operator asks first for something only the player knows, such as the account's name, which the game shows.
+
+An address makes at most 20 accounts an hour and everyone together 5000 a day. Trying codes stops after 10 a
+minute from an address and 100 from everyone.
+
 ## Tables
 
-`accounts (id, name, created)`, `passwords (account, hash, changed)`, `identities
+`accounts (id, name, created, player, disabled)`, `passwords (account, hash, changed)`, `identities
 (provider, subject, account, login, created)` and `api_tokens (hash, account, label,
 created, used)`. An app can join its own tables to `accounts.id`. Times are
 milliseconds since 1970, as `req.now`.

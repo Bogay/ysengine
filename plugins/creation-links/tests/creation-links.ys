@@ -4,7 +4,7 @@
 
 HOME =: "https://Works.example/"
 BASE =: "https://Works.example"
-KEY =: "creation-links.Works.example"
+KEY =: "player-key.works.example"
 CODE =: "K7QX2M9ARTB4"
 
 defn http(what a): hash-map("http" hash-map(str("creation-links/" what) a))
@@ -33,7 +33,10 @@ deleting =: creation-link-delete(HOME CODE)
 d =: first(deleting.1)
 deleted =: end-of(deleting.0 http("delete" {"ok" true "status" 200 "body" {"ok" true "code" CODE}}))
 
-longest =: creation-link-delete(str("https://" apply(str repeat(49 "a"))) CODE)
+listing =: creation-link-mine(HOME)
+listed =: end-of(listing.0 http("mine" {"ok" true "status" 200 "body" {"ok" true "works" [{"code" CODE "title" "T" "link" "/c/x"}]}}))
+
+longest =: creation-link-delete(str("https://" apply(str repeat(53 "a"))) CODE)
 defn refused(server): try(do(creation-link-upload(server "user://share.gay") nil) catch(Exception e ex-message(e)))
 port =: creation-link-delete("http://127.0.0.1:7882" CODE)
 
@@ -61,5 +64,7 @@ port =: creation-link-delete("http://127.0.0.1:7882" CODE)
   expect("an address that only begins alike" code("https://works.example.evil/c/K7QX2M9ARTB4") nil)
   expect("other text" [code("hello") code("") code(nil) code("K7QX2M9ARTB") code("a graph as YAML")] [nil nil nil nil nil])
   expect("a secret's name is at most 64 letters" count(secret-of(longest)) 64)
-  expect("a longer address is refused, not cut to a name that another server could share" some?(re-find(/at most 49 letters/ str(refused(str("https://" apply(str repeat(50 "a"))))))) true)
-  expect("of the letters a name may have" secret-of(port) "creation-links.127.0.0.1_7882"))
+  expect("a longer address is refused, not cut to a name that another server could share" some?(re-find(/at most 53 letters/ str(refused(str("https://" apply(str repeat(54 "a"))))))) true)
+  expect("of the letters a name may have" secret-of(port) "player-key.127.0.0.1_7882")
+  expect("the player's works" listed {"ok" true "works" [{"code" CODE "title" "T" "link" LINK}]})
+  expect("a list that is none" end-of(listing.0 http("mine" {"ok" true "status" 200 "body" {}})) SERVER))
