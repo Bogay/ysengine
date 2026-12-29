@@ -1,0 +1,98 @@
+!ys-0
+
+# The couch plugin: devices sit down when pressed, everyone's actions stay
+# apart, and an unplugged gamepad's seat waits for it.
+
+BINDS =:: {
+  left: [left, a, pad-left, pad-lstick-left], right: [right, d, pad-right, pad-lstick-right],
+  up: [up, pad-lstick-up], down: [down, pad-lstick-down],
+  jump: {keys: [space, pad-a], repeat: 0.5}, deadzone: 0.1,
+  wasd-left: [a], wasd-right: [d], wasd-jump: [w],
+  arrows-left: [left], arrows-right: [right], arrows-jump: [up]}
+
+ONE =: select-keys(BINDS ["left" "right" "up" "down" "jump"])
+
+defn on(ks): zipmap(ks repeat(true))
+
+defn pad(id pressed held lx):
+  =>: hash-map("id" id "name" "test" "buttons" on(held) "pressed" on(pressed) "released" {} "axes" hash-map("lx" lx "ly" 0))
+
+# The input the engine makes of these keys and pads: a pad's buttons are keys too.
+defn in-of(pressed held pads):
+  all =: fn([k] into({} mapcat(\(map(fn([e] vector(str("pad-" first(e)) true)) get(_ k))) pads)))
+  =>: hash-map(
+    "dt" 0.016 "pads" pads "released" {}
+    "keys" merge(on(held) on(pressed) all("buttons"))
+    "pressed" merge(on(pressed) all("pressed")))
+
+defn who(c): mapv(\(vector(_.player _.device (get(_ "keys") || get(_ "pad")))) c.seats)
+
+JOIN =:: {join: 4, keyboards: [wasd, arrows]}
+
+defn step(c in): couch/step(c in BINDS JOIN)
+defn acts(c k): mapv(\(vec(sort(keys(get(_.act k))))) c.seats)
+
+IDLE =: in-of([] [] vector(pad(0 [] [] 0) pad(1 [] [] 0)))
+
+# --- sitting down ------------------------------------------------------------
+
+leaned =: step(nil in-of(["a" "left"] [] vector(pad(0 ["lstick-left"] ["lstick-left"] -0.9))))
+one =: step(nil in-of(["w"] [] []))
+two =: step(one in-of(["up"] [] []))
+four =: step(two in-of([] [] vector(pad(0 ["a"] ["a"] 0) pad(1 ["a"] ["a"] 0))))
+five =: step(four in-of([] [] vector(pad(0 [] [] 0) pad(1 [] [] 0) pad(2 ["a"] ["a"] 0))))
+picky =: \(couch/step(nil in-of([_] [] []) BINDS {"join" 4 "keyboards" ["wasd"] "with" ["left"]}))
+closed =: couch/step(one in-of(["up"] [] []) BINDS)
+again =: step(step(one in-of([] [] [])) in-of(["w"] [] []))
+
+# --- everyone's own actions --------------------------------------------------
+
+play =: step(step(four IDLE) in-of(["w"] ["left"] vector(pad(0 ["a"] ["a"] 0) pad(1 [] ["lstick-right"] 0.55))))
+held =: nth(iterate(\(step(_ in-of([] [] vector(pad(0 [] ["a"] 0))))) step(nil in-of([] [] vector(pad(0 ["a"] ["a"] 0))))) 40)
+stick =: input-stick(couch/input(in-of([] [] vector(pad(0 [] [] 0) pad(1 [] [] 1))) get(four.seats 3)) "left")
+
+# --- one player's whole keyboard ---------------------------------------------
+
+whole =: couch/step(nil in-of(["space"] [] []) ONE {"join" 4})
+whole-on =: couch/step(whole in-of([] ["left"] []) ONE)
+
+# --- keys changed while playing ----------------------------------------------
+
+NEW-KEYS =: rebind(rebind(BINDS "wasd-jump" "q") "wasd-left" ["z"])
+rebound =: couch/step(two in-of(["q"] ["z"] []) NEW-KEYS)
+old-keys =: couch/step(two in-of(["w"] ["a" "left"] []) NEW-KEYS)
+
+# --- leaving, unplugging, the computer ---------------------------------------
+
+left =: couch/leave(four 1)
+filled =: couch/add-cpu(left)
+gone =: step(four in-of(["w"] [] vector(pad(0 [] [] 0))))
+back =: step(gone IDLE)
+swapped =: couch/step(gone in-of([] [] vector(pad(0 [] [] 0) pad(7 ["a"] ["a"] 0))) BINDS)
+
+=>: check(
+  expect("directions alone seat nobody" who(leaned) [])
+  expect("a press seats its set of keys" [who(one) one.joined] [[[0 "keys" "wasd"]] [0]])
+  expect("which isn't in the player's actions yet" acts(one "pressed") [[]])
+  expect("keys, then pads, take the next numbers" who(four) [[0 "keys" "wasd"] [1 "keys" "arrows"] [2 "pad" 0] [3 "pad" 1]])
+  expect("two can join at once" four.joined [2 3])
+  expect("no more than join" count(five.seats) 4)
+  expect("and nobody without it" who(closed) [[0 "keys" "wasd"]])
+  expect("with names the actions that seat one" [who(picky("w")) who(picky("a"))] [[] [[0 "keys" "wasd"]]])
+  expect("a seated device doesn't join twice" [count(again.seats) acts(again "pressed")] [1 [["jump"]]])
+  expect("a press is its own player's" acts(play "pressed") [["jump"] [] ["jump"] []])
+  expect("and so is what is held" acts(play "held") [["jump"] ["left"] ["jump"] ["right"]])
+  near("a stick moves its player as far as it is pushed" couch/move(get(play.seats 3)).0 0.5)
+  expect("keys move all the way" couch/move(get(play.seats 1)) [-1 0])
+  truthy("repeat works per player" \(_ > 0.5) get-in(held ["seats" 0 "act" "time" "jump"]))
+  expect("a seat's input reads one pad" stick [1.0 0.0])
+  expect("without a list the keyboard is one player's" [who(whole) acts(whole-on "held")] [[[0 "keys" nil]] [["left"]]])
+  expect("changed keys work at once" [acts(rebound "pressed") acts(rebound "held")] [[["jump"] []] [["jump" "left"] []]])
+  expect("the old ones don't, and the other player's stay" [acts(old-keys "pressed") acts(old-keys "held")] [[[] []] [[] ["left"]]])
+  expect("a player who leaves keeps the others' numbers" who(left) [[0 "keys" "wasd"] [2 "pad" 0] [3 "pad" 1]])
+  expect("and the free one is taken next" who(filled).1 [1 "cpu" nil])
+  expect("the computer presses nothing" couch/move(get(filled.seats 1)) [0 0])
+  expect("an unplugged pad's seat waits" [mapv(\(_.lost) gone.seats) count(gone.seats)] [[false false false true] 4])
+  expect("and goes on when it is back" mapv(\(_.lost) back.seats) [false false false false])
+  expect("or another pad takes it, also with joining closed" [who(swapped).3 swapped.joined] [[3 "pad" 7] []])
+  expect("labels" mapv(couch/label filled.seats) ["Keys wasd" "Computer" "Pad 1" "Pad 2"]))

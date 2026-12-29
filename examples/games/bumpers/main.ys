@@ -1,0 +1,104 @@
+!ys-0
+
+# BUMPERS: a party game for two to four on one computer. Press dash to sit
+# down, then knock the others off the table. The last one on it wins a point.
+#   WASD and Space   the arrows and Enter   Pads: stick and A
+# The couch plugin (docs/plugins/couch.md) keeps the players' input apart.
+
+W =: 640
+H =: 400
+TABLE =: 170
+R =: 14
+COLORS =:: ['#ff6b6b', '#4dabf7', '#ffd43b', '#69db7c']
+
+# Four players at most, two of them on the keyboard (input.yaml has their keys).
+JOIN =:: {join: 4, keyboards: [wasd, arrows]}
+
+defn config()::
+  title: Bumpers
+  width: 640
+  height: 400
+  tick-rate: 60
+  background: '#1a1b26'
+  engine: "0.8"
+  requires: [couch]
+
+defn init(env)::
+  binds:: input-binds(env)
+  couch: null
+  pucks:: vector()
+  wait: 0
+  score:: hash-map()
+
+defn update(s in):
+  c =: couch/step(s.couch in s.binds JOIN)
+  s =: merge(s hash-map("couch" c "wait" max(0 (s.wait - in.dt))))
+  s =: assoc(s "pucks" vec(concat(s.pucks map(new-puck c.joined))))
+  pucks =: bump-all(mapv(partial(move in.dt c) s.pucks))
+  =>: referee(assoc(s "pucks" pucks))
+
+# --- pucks -------------------------------------------------------------------
+
+defn new-puck(player):
+  a =: player * 1.571
+  =>: hash-map("player" player "x" (110 * clojure::math/cos(a)) "y" (110 * clojure::math/sin(a)) "vx" 0 "vy" 0 "rest" 0)
+
+defn on-table?(p): (v-len(vector(p.x p.y)) < TABLE)
+
+defn move(dt c p):
+  seat =: couch/seat(c p.player)
+  m =: couch/move(seat)
+  dash =: seat.act.pressed.dash && zero?(p.rest) && on-table?(p)
+  push =: if(dash 330 0) + (520 * dt)
+  slow =: 1 - (1.6 * dt)
+  vx =: if(on-table?(p) ((p.vx * slow) + (m.0 * push)) p.vx)
+  vy =: if(on-table?(p) ((p.vy * slow) + (m.1 * push)) p.vy)
+  =>: merge(p hash-map("vx" vx "vy" vy "x" (p.x + (vx * dt)) "y" (p.y + (vy * dt))
+        "rest" if(dash 0.8 max(0 (p.rest - dt)))))
+
+# Two pucks that touch swap the speed they hit each other with.
+defn bump(ps ij):
+  a =: get(ps ij.0)
+  b =: get(ps ij.1)
+  d =: vector((b.x - a.x) (b.y - a.y))
+  len =: max(0.001 v-len(d))
+  n =: vector((d.0 / len) (d.1 / len))
+  hit =: ((a.vx - b.vx) * n.0) + ((a.vy - b.vy) * n.1)
+  if ((len < (2 * R)) && (hit > 0)):
+    then: assoc(assoc(ps ij.0 kick(a n (0 - (1.1 * hit)))) ij.1 kick(b n (1.1 * hit)))
+    else: ps
+
+defn kick(p n v): merge(p hash-map("vx" (p.vx + (n.0 * v)) "vy" (p.vy + (n.1 * v))))
+
+defn bump-all(ps):
+  n =: count(ps)
+  reduce bump ps: for([i range(n) j range((i + 1) n)] vector(i j))
+
+# --- rounds ------------------------------------------------------------------
+
+defn referee(s):
+  up =: filter(on-table? s.pucks)
+  if ((count(s.pucks) > 1) && (count(up) <= 1) && zero?(s.wait)):
+    then: next-round(s get(first(up) "player"))
+    else: s
+
+defn next-round(s winner):
+  won =: if(winner assoc(s.score winner (get(s.score winner 0) + 1)) s.score)
+  =>: merge(s hash-map("score" won "wait" 1 "pucks" mapv(\(new-puck(_.player)) s.pucks)))
+
+# --- drawing -----------------------------------------------------------------
+
+defn view(s):
+  =>: concat(
+    vector({"circle" [320 200 170] "color" "#2f334d"})
+    map(draw-puck s.pucks)
+    mapcat(partial(draw-seat s) s.couch.seats)
+    vector({"text" "JOIN AND DASH WITH SPACE, ENTER OR A ON A PAD" "x" 320 "y" 376 "size" 1 "align" "center" "color" "#7a88cf"}))
+
+defn draw-puck(p):
+  size =: if(on-table?(p) R (R * 0.5))
+  =>: hash-map("circle" vector((320 + p.x) (200 + p.y) size) "color" get(COLORS p.player))
+
+defn draw-seat(s seat):
+  line =: str(couch/label(seat) if(seat.lost " (plug it in)" "") "  " get(s.score seat.player 0))
+  =>: vector(hash-map("text" line "x" 14 "y" (12 + (seat.player * 22)) "size" 2 "color" get(COLORS seat.player)))

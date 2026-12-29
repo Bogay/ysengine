@@ -1,0 +1,149 @@
+!ys-0
+
+# ---- couch: several players on one computer ----
+# An optional plugin (docs/plugins/couch.md). A player sits down by pressing a
+# button on a gamepad or on their set of keys, and has input actions
+# of their own from then on:
+#   c =: couch/step(s.couch in s.binds {"join" 4})
+#   for each seat of c.seats: seat.player, seat.act.pressed.jump, couch/move(seat)
+#
+# A gamepad plays with the game's own actions (their pad-... keys), and so does
+# one player on the whole keyboard. Two on one keyboard each have a set of
+# actions, whose names start as the game says:
+#   couch/step(s.couch in s.binds {"join" 4 "keyboards" ["wasd" "arrows"]})
+# makes wasd-jump jump for one of them, and arrows-jump for the other. They are
+# rebound and saved like any other action.
+
+# These don't sit a player down, so a worn stick or a leaning elbow doesn't.
+COUCH-DIRECTIONS =:: [left, right, up, down]
+
+COUCH-NO-ACT =:: {held: {}, pressed: {}, released: {}, strength: {}}
+
+# The bindings a seat plays with, under their plain names: for one on a set of
+# keys, that set's actions without its name (and the deadzone); else binds.
+defn couch/binds(binds seat):
+  if get(seat "keys"):
+    then:
+      start =: str(seat.keys "-")
+      own =: filter(\(clojure::string/starts-with?(str(first(_)) start)) binds)
+      =>: into(select-keys(binds ["deadzone"]) map(\(vector(subs(first(_) count(start)) second(_))) own))
+    else: binds
+
+defn- pad(in id): first(filter(\(get(_ "id") == id) get(in "pads")))
+
+defn- pad-keys(m): into({} map(\(vector(str("pad-" first(_)) true)) m))
+
+defn- no-pads(m): into({} remove(\(clojure::string/starts-with?(first(_) "pad-")) m))
+
+# The update's input as one seat has it: a gamepad's buttons and axes alone, or
+# the keyboard and mouse without the gamepads. Every input-... function reads
+# it, such as input-stick(couch/input(in seat) "right").
+defn couch/input(in seat):
+  cond:
+    (seat.device == "pad"):
+      =>: pad-input(in pad(in seat.pad))
+    (seat.device == "cpu"): merge(in hash-map("keys" {} "pressed" {} "released" {} "pads" [] "touches" []))
+    else:
+      merge in::
+        keys:: no-pads(get(in "keys"))
+        pressed:: no-pads(get(in "pressed"))
+        released:: no-pads(get(in "released"))
+        pads:: vector()
+
+defn- pad-input(in p):
+  merge in::
+    keys:: pad-keys(get(p "buttons"))
+    pressed:: pad-keys(get(p "pressed"))
+    released:: pad-keys(get(p "released"))
+    pads:: if(p vector(p) vector())
+    touches:: vector()
+
+defn- act(in binds seat):
+  if (seat.device == "cpu"):
+    then: COUCH-NO-ACT
+    else: input-actions(couch/input(in seat) couch/binds(binds seat) get(seat "act"))
+
+defn- same?(a b): every?(\(get(a _) == get(b _)) ["device" "pad" "keys"])
+
+# The devices nobody has that were pressed in this update. Without a list of
+# keyboards the whole keyboard is one.
+defn- knocking(opts c in binds):
+  keyboards =: map(\(hash-map("device" "keys" "keys" _)) get(opts "keyboards" [nil]))
+  pads =: map(\(hash-map("device" "pad" "pad" get(_ "id"))) get(in "pads"))
+  free =: remove(fn([d] some(\(same?(_ d)) c.seats)) concat(keyboards pads))
+  =>: filterv(partial(knock? get(opts "with") in binds) free)
+
+defn- knock?(with in binds d):
+  act =: input-actions(couch/input(in d) couch/binds(binds d))
+  =>: boolean(seq(if(with select-keys(act.pressed with) apply(dissoc act.pressed COUCH-DIRECTIONS))))
+
+# The lowest player number nobody has.
+defn- free(seats):
+  taken =: set(map(\(get(_ "player")) seats))
+  =>: first(remove(\(contains?(taken _)) range()))
+
+defn- sit(c seat):
+  p =: free(c.seats)
+  seats =: conj(vec(c.seats) merge(hash-map("act" COUCH-NO-ACT "lost" false) seat hash-map("player" p)))
+  =>: assoc(c "seats" vec(sort-by(\(get(_ "player")) seats)))
+
+# A device that knocked: it takes the seat of a gamepad that was unplugged,
+# else a new one while there is room.
+defn- let-in(room c d):
+  lost =: first(keep-indexed(\(when((get(_2 "lost") && (d.device == "pad")) _1)) c.seats))
+  cond:
+    lost: update-in(c ["seats" lost] merge d hash-map("lost" false "act" COUCH-NO-ACT))
+    (count(c.seats) < room):
+      c2 =: sit(c d)
+      =>: assoc(c2 "joined" conj(c2.joined free(c.seats)))
+    else: c
+
+defn- seat-step(in binds seat):
+  gone =: (seat.device == "pad") && nil?(pad(in seat.pad))
+  =>: merge(seat hash-map("lost" gone "act" if(gone COUCH-NO-ACT act(in binds seat))))
+
+# One update of everyone's input. c is the last result (nil at first): keep it
+# in the state. binds is the game's binding map (input-binds). While opts has
+# "join" n, a press on a free gamepad or set of keys seats a new
+# player, up to n; without it nobody new sits down. "keyboards" names the sets
+# of keys that are a player each (see the top of this file). "with" lists the
+# actions that seat one (any but left right up down without a list). Returns
+# {"seats" [{"player" "device" "pad" "keys" "act" "lost"} ...] "joined" [player ...]}:
+# the seats by player number (from 0), and who sat down in this update. The
+# press that seats a player is not in their act.
+defn couch/step:
+  (c in binds): couch/step(c in binds {})
+  (c in binds opts):
+    seats =: mapv(partial(seat-step in binds) get(c "seats"))
+    c2 =: hash-map("seats" seats "joined" [])
+    room =: get(opts "join" 0)
+    if ((count(seats) < room) || some(\(get(_ "lost")) seats)):
+      then: reduce(partial(let-in room) c2 knocking(opts c2 in binds))
+      else: c2
+
+# The seat of a player number, or nil.
+defn couch/seat(c player): first(filter(\(get(_ "player") == player) get(c "seats")))
+
+# A seat for the computer ("device" "cpu"): its act is always empty, the game
+# decides what it does.
+defn couch/add-cpu(c): sit(merge({"seats" [] "joined" []} c) hash-map("device" "cpu"))
+
+# Take a player out. The others keep their numbers.
+defn couch/leave(c player):
+  assoc: c "seats" vec(remove(\(get(_ "player") == player) get(c "seats")))
+
+# [x y] a seat's player walks in, no longer than 1: the left right up down
+# actions, as far as the stick is pushed.
+defn couch/move(seat):
+  v =: input-vec(get(seat.act "strength") "left" "right" "up" "down")
+  len =: clojure::math/sqrt((v.0 * v.0) + (v.1 * v.1))
+  =>: if((len > 1) vector((v.0 / len) (v.1 / len)) v)
+
+# How a seat's device reads on a join screen: "Pad 1", "Computer", "Keyboard",
+# or "Keys wasd" for a set of keys.
+defn couch/label(seat):
+  cond:
+    (seat.device == "pad"): str("Pad " (seat.pad + 1))
+    (seat.device == "cpu"): "Computer"
+    get(seat "keys"): str("Keys " seat.keys)
+    else: "Keyboard"

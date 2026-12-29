@@ -156,6 +156,9 @@
   shape with the mouse or a finger (circle, triangle, square, star, zigzag, v, caret or line)
   and it is cast, with its name and score; L learns the last stroke as a rune of your own.
   The cast sounds are made from samples at `init`.
+- **`examples/games/bumpers`**: a party game for two to four on one computer, with the
+  [couch](plugins/couch.md) plugin. Space, Enter or A on a gamepad joins and dashes; knock the
+  others off the table, and the last one on it scores.
 - **`examples/games/dominoes`**: 3D physics. A spiral of dominoes drawn as meshes straight from the
   bodies' positions and quaternions; space tips the first one, a click throws a ball, T
   stops time (every body freezes, then thaws as it was) and B rewinds the last 2 seconds.

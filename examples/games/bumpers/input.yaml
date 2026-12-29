@@ -1,0 +1,15 @@
+# Two players on the keyboard and one on each gamepad. An action called wasd-dash
+# is dash for the player whose keys main.ys calls wasd (docs/plugins/couch.md).
+format: 1
+actions:
+  dash: [pad-a]
+  wasd-left: [a]
+  wasd-right: [d]
+  wasd-up: [w]
+  wasd-down: [s]
+  wasd-dash: [space]
+  arrows-left: [left]
+  arrows-right: [right]
+  arrows-up: [up]
+  arrows-down: [down]
+  arrows-dash: [enter]
