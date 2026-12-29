@@ -1,0 +1,93 @@
+!ys-0
+# ---- postfx: depth of field ----
+# What is nearer or farther than the focus blurs, as through a lens: each point
+# there spreads to a disc, the wider the farther it is from the focus. The
+# discs are gathered in an image of half the picture's size (postfx-dof-discs)
+# after Dennis Gustafsson's single-pass bokeh, and laid over the picture where
+# it isn't sharp.
+
+# How wide the disc of a surface at depth `d` is: its radius, a share of the
+# picture's height. As through a lens it is `blur` far away, and as wide again
+# at half the focus.
+defshader-fn postfx-dof-width(d focus blur sharp):
+  =>: min((blur * (max((abs(d - focus) - sharp) 0) / max(d 0.001))) (blur * 1.5))
+
+# The depth in focus: `focus`, or that of `point` when it is below 0.
+defshader-fn postfx-dof-focus(focus point): max(if((focus < 0) screen-pos(point).z focus) 0.001)
+
+# How much of each pixel nearer discs lie over (red), and how wide the widest of
+# them is (green): what is out of focus in front spreads over what is sharp
+# behind it. It is smooth, so a small image will do.
+# Params, in all three: focus and point, blur, sharp.
+defshader postfx-dof-front(uv color):
+  point =: param(vec3)
+  f =: postfx-dof-focus(focus point)
+  wide =: vec2((depth-size.y / depth-size.x) 1) * (blur * 1.5)
+  d =: depth(uv)
+  over =:
+    reduce _ vec2(0 0) range(24):
+      fn(acc i):
+        k =: sqrt((i + 0.5) / 24)
+        a =: i * 2.39996
+        there =: depth(uv + (vec2(cos(a) sin(a)) * wide * k))
+        w =: postfx-dof-width(there f blur sharp)
+        on =: if(((there < f) && (there < d)) step((k * blur * 1.5) w) 0)
+        =>: vec2((acc.x + on) max(acc.y (on * w)))
+  =>: vec4(clamp((over.x / 10) 0 1) over.y 0 1)
+
+# The picture at half size, so that a look at it takes in more of it.
+defshader postfx-dof-half(uv color):
+  =>: sample(uv)
+
+# Gathers the discs that lie over each pixel, on a spiral as wide as the widest there.
+defshader postfx-dof-gather(uv color):
+  point =: param(vec3)
+  f =: postfx-dof-focus(focus point)
+  flat =: vec2((depth-size.y / depth-size.x) 1)
+  soft =: 1.5 / depth-size.y
+  d =: depth(uv)
+  own =: postfx-dof-width(d f blur sharp)
+  all =: max(max(own image("postfx-dof-front" uv).g) soft)
+  sums =:
+    reduce _ image("postfx-dof-half" uv) range(48):
+      fn(acc i):
+        r =: sqrt((i + 1) / 48) * all
+        a =: i * 2.39996
+        at =: uv + (vec2(cos(a) sin(a)) * flat * r)
+        there =: depth(at)
+        w =: postfx-dof-width(there f blur sharp)
+        # What lies behind spreads no farther over a pixel than its own disc.
+        reach =: if((there > d) min(w (own * 2)) w)
+        # A disc that doesn't reach the pixel adds what is there on average.
+        =>: acc + mix((acc / (i + 1)) image("postfx-dof-half" at) smoothstep((r - soft) (r + soft) reach))
+  =>: sums / 49
+
+# Lays the discs over the picture: where the surface itself is out of focus and
+# where a nearer one spreads over it.
+defshader postfx-dof-lay(uv color):
+  point =: param(vec3)
+  f =: postfx-dof-focus(focus point)
+  px =: fwidth(uv)
+  front =: image("postfx-dof-front" uv)
+  own =: postfx-dof-width(depth(uv) f blur sharp)
+  k =: max(smoothstep(0.5 2.5 (own / px.y)) front.r)
+  # The looks of the spiral lie about a sixth of its width apart: mixing the
+  # pixels between them fills the discs.
+  gap =: px * max(((max(own front.g) * 0.12) / px.y) 1)
+  soft =:
+    reduce _ vec4(0 0 0 0) range(8):
+      fn(acc i):
+        a =: (i * 2.39996) + 0.6
+        =>: acc + image("postfx-dof-discs" (uv + (vec2(cos(a) sin(a)) * gap * sqrt((i + 0.5) / 4))))
+  =>: mix(sample(uv) (soft / 8) k)
+
+# The passes for `p`, the "dof" options with every key filled in.
+defn- postfx-dof-passes(p):
+  place =: sequential?(p.focus)
+  params =: hash-map("focus" if(place -1 max(0 p.focus)) "point" if(place p.focus [0 0 0]) "blur" max(0 min(p.blur 0.1)) "sharp" max(0 p.sharp))
+  pass =: \(hash-map("post" _1 "params" _4 "into" hash-map("name" _2 "size" _3)))
+  =>: vector(
+    pass("postfx-dof-front" "postfx-dof-front" 0.25 params)
+    pass("postfx-dof-half" "postfx-dof-half" 0.5 {})
+    pass("postfx-dof-gather" "postfx-dof-discs" 0.5 params)
+    hash-map("post" "postfx-dof-lay" "params" params))

@@ -999,3 +999,49 @@ fn postfx_shafts_light_the_sunny_air() {
     assert_eq!(shot(true, json!(false)), plain, "without shadows");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The postfx plugin's `dof` keeps an edge at the focus hard and blurs one behind it and one in
+/// front of it, whether the focus is a distance or a point.
+#[test]
+fn postfx_dof_blurs_what_is_out_of_focus() {
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-postfx-dof-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = "!ys-0\ndefn config(): hash-map(\"requires\" [\"postfx\"])\ndefn init(env): hash-map()\ndefn update(s i): s\n\
+               defn view(s): vec(concat(postfx/posts({\"dof\" {\"focus\" 10 \"blur\" 0.05}}) postfx/posts({\"dof\" {\"focus\" [3 2 0] \"blur\" 0.05}})))\n";
+    std::fs::write(dir.join("main.ys"), src).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
+    assert_eq!(game.error, None);
+    let instance = instance();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    assert_eq!(gpu.set_shaders(&game.shaders), Vec::<String>::new());
+    use serde_json::json;
+    let posts: Vec<serde_json::Value> = game.view.nodes().map(gay_render::node::Node::to_json).collect();
+    let (by_distance, by_point) = posts.split_at(posts.len() / 2);
+    // A black card over the left half of a white wall. The camera is 10 from the origin; `z` moves
+    // the card, and it and the wall are flat on, so each has one depth.
+    let mut shot = |z: f64, wall: f64, posts: &[serde_json::Value]| {
+        let mut world = vec![
+            json!({"camera3d": [0, 0, 10], "target": [0, 0, 0], "ortho": 8}),
+            json!({"mesh": "cube", "pos": [0, 0, wall - 0.05], "scale": [20, 20, 0.1], "unlit": true, "color": "white"}),
+            json!({"mesh": "cube", "pos": [-5, 0, z - 0.05], "scale": [10, 20, 0.1], "unlit": true, "color": "black"}),
+        ];
+        world.extend(posts.iter().cloned());
+        gpu.render_to_image((128, 128), [0.0, 0.0, 0.0, 1.0], &[json!({"group": world})], None).unwrap()
+    };
+    let greys = |img: &image::RgbaImage| (0..128).filter(|&x| !matches!(img.get_pixel(x, 64).0[0], 0..=2 | 253..=255)).count();
+    assert_eq!(greys(&shot(0.0, -0.2, &[])), 0, "a hard edge without it");
+    for posts in [by_distance, by_point] {
+        assert!(greys(&shot(0.0, -0.2, posts)) <= 1, "at the focus: {}", greys(&shot(0.0, -0.2, posts)));
+        assert!(greys(&shot(-29.9, -30.0, posts)) >= 5, "far behind it: {}", greys(&shot(-29.9, -30.0, posts)));
+        let near = shot(6.0, 0.0, posts);
+        // The card in front spreads over the sharp wall.
+        assert!(near.get_pixel(66, 64).0[0] < 225, "beside the near card: {:?}", near.get_pixel(66, 64));
+        assert_eq!(near.get_pixel(100, 64).0, [255; 4], "the open wall");
+        assert_eq!(near.get_pixel(20, 64).0, [0, 0, 0, 255], "the middle of the card");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

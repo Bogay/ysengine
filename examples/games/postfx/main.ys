@@ -6,8 +6,8 @@
 #   W S / up down      walk
 #   A D / left right   turn
 #   mouse, held        drag the divider
-#   1 2 3 4 5          switch each effect
-#   6                  an outline of the game's own: before the smooth edges,
+#   1 2 3 4 5 6        switch each effect; depth of field starts off
+#   7                  an outline of the game's own: before the smooth edges,
 #                      after them, off
 # The divider is made of two of the game's own passes: one keeps the picture
 # before every effect, one joins the two halves at the end.
@@ -17,7 +17,7 @@ H =: 540
 
 defn config()::
   title: Postfx
-  about: 'Ambient occlusion, light shafts, bloom, tone mapping and smooth edges over a sunlit hall, next to the plain picture. W/S walk, A/D turn, hold the mouse to drag the divider, 1 to 6 switch the effects.'
+  about: 'Ambient occlusion, light shafts, depth of field, bloom, tone mapping and smooth edges over a sunlit hall, next to the plain picture. W/S walk, A/D turn, hold the mouse to drag the divider, 1 to 7 switch the effects.'
   engine: '0.8'
   requires: [postfx]
   width:: W
@@ -27,10 +27,11 @@ defn config()::
   graphics: {hdr: true}
 
 # The plugin's effects in its order, and the key that switches each.
-EFFECTS =:: [ao, shafts, bloom, tonemap, fxaa]
+EFFECTS =:: [ao, shafts, dof, bloom, tonemap, fxaa]
 OPTIONS =::
   ao: {radius: 0.9, strength: 2}
   shafts: {power: 0.7}
+  dof: {focus: 6, blur: 0.015}
   bloom: {threshold: 1, strength: 0.35}
   tonemap: {exposure: 1.1}
   fxaa: true
@@ -122,7 +123,7 @@ SUN =::
 
 # ---- the game
 
-defn init(env):: {pos: [2.6, 9.5], yaw: 0.32, split: 0.3, "on": {ao: true, shafts: true, bloom: true, tonemap: true, fxaa: true}, outline: null}
+defn init(env):: {pos: [2.6, 9.5], yaw: 0.32, split: 0.3, "on": {ao: true, shafts: true, dof: false, bloom: true, tonemap: true, fxaa: true}, outline: null}
 
 defn held(in a b): if((get(in.keys a) || get(in.keys b)) 1 0)
 
