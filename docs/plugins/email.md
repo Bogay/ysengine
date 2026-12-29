@@ -1,9 +1,10 @@
 # email: sending e-mail from gay-server
 
-A gay-server plugin (not for games): sends an e-mail through a provider's HTTP API, or writes it
-to the log while you develop. An app wants it for sign-in links ([email-link](email-link.md) builds
-on it), receipts or notices. It is plain YS in [`plugins/email/`](../../plugins/email/) over the
-server's `fetch` ask, so it works the same on gay-server and on Cloudflare Workers.
+A gay-server plugin (not for games): sends an e-mail through a provider's HTTP API or a Cloudflare
+Worker's own binding, or writes it to the log while you develop. An app wants it for sign-in links
+([email-link](email-link.md) builds on it), receipts or notices. It is plain YS in
+[`plugins/email/`](../../plugins/email/) over the server's `fetch` ask, so a provider works the same
+on gay-server and on Cloudflare Workers.
 
 ```yaml
 # app.yaml
@@ -39,7 +40,7 @@ a header of its own, so its rule is `{hosts: [api.postmarkapp.com], in: 'header:
 
 | Variable | Meaning |
 |---|---|
-| `EMAIL_PROVIDER` | `resend`, `postmark`, `cloudflare` or `log` |
+| `EMAIL_PROVIDER` | `resend`, `postmark`, `cloudflare`, `worker` or `log` |
 | `EMAIL_FROM` | the sender: an address, or `Name <address>` with Resend and Postmark. Its domain must be set up at the provider. |
 | `EMAIL_KEY` | the provider's API key, in `secrets:` (`wrangler secret put EMAIL_KEY` on Workers) |
 | `EMAIL_ACCOUNT` | the Cloudflare account id, for `cloudflare` only |
@@ -50,6 +51,12 @@ a header of its own, so its rule is `{hosts: [api.postmarkapp.com], in: 'header:
 | [Resend](https://resend.com/docs/api-reference/emails/send-email) | `api.resend.com` |
 | [Postmark](https://postmarkapp.com/developer/api/email-api) | `api.postmarkapp.com` |
 | [Cloudflare Email Service](https://developers.cloudflare.com/email-service/api/send-emails/rest-api/) | `api.cloudflare.com` |
+
+With `EMAIL_PROVIDER=worker`, a Cloudflare Worker sends the message itself: there is no key and no
+host for `fetch:`, and app.yaml's `workers.mail` says whom it may write to
+([server.md](../server.md#sending-mail-from-a-worker)). Without a domain of its own it reaches only
+addresses confirmed in the Cloudflare account, so it is for mail to the site's owner. On gay-server it
+answers `"ok" false`.
 
 With `EMAIL_PROVIDER=log`, nothing is sent: the whole message goes to the server's log. Use it only
 while developing, since a sign-in link in a log signs in anyone who reads it.
@@ -85,7 +92,7 @@ lists every function, from the comments in the plugin's source.
 ## Limits
 
 - One recipient a message, and no attachments, copies or templates.
-- No SMTP: a provider needs an HTTP API.
+- No SMTP: a provider needs an HTTP API, except `worker`.
 - `"ok" true` means the provider took the message, not that it arrived; bounces show in the
   provider's own dashboard.
 

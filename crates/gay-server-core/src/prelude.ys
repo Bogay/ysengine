@@ -409,6 +409,13 @@ defn passkey-made(made opts): hash-map("passkey-made" merge(opts hash-map("made"
 # {"ok" false "error" ..}.
 defn passkey-check(given key opts): hash-map("passkey-check" merge(opts hash-map("given" given "key" key)))
 
+# Send one e-mail from a Cloudflare Worker, through its own binding and with no
+# API key (app.yaml workers.mail): msg is {"to" address "from" address-or-Name<address>
+# "subject" line "text" text ("html" text) ("reply-to" address)}. {"ok" true} once
+# Cloudflare has taken it, or {"ok" false "error" text "code" c}. gay-server itself
+# can't, and answers {"ok" false}: the email plugin sends from both.
+defn mail-send(msg): hash-map("mail" msg)
+
 # Sign claims with an hs256 or ed25519-secret key, or with an RSA private key
 # as PEM text (RS256, as a GitHub App does): {"ok" true "token" t}.
 defn sign-jwt(key claims): hash-map("sign-jwt" hash-map("key" key "claims" claims))

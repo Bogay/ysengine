@@ -56,7 +56,7 @@ fn errors_name_the_key_and_what_it_wants() {
     let e = err(json!({"prot": 1})); assert!(e.starts_with("app.yaml: unknown key \"prot\" (known: port, host, isolates,"), "{e}");
     assert_eq!(err(json!({"limits": {"cpu": 1}})), "app.yaml: limits: unknown key \"cpu\" (known: cpu-ms, body-kb, upload-mb, deadline-ms, asks, memory-mb, drain-ms, hashes, connections, jobs-at-once, job-asks)");
     assert_eq!(err(json!({"tls": {"cert": "c", "kye": "k"}})), "app.yaml: tls: unknown key \"kye\" (known: cert, key)");
-    assert_eq!(err(json!({"workers": {"zone": "a"}})), "app.yaml: workers: unknown key \"zone\" (known: name, d1, r2, vars, logs)");
+    assert_eq!(err(json!({"workers": {"zone": "a"}})), "app.yaml: workers: unknown key \"zone\" (known: name, d1, r2, mail, vars, logs)");
     assert_eq!(err(json!({"webtransport": {"prot": 1}})), "app.yaml: webtransport: unknown key \"prot\" (known: port)");
     assert!(err(json!({"actors": {"a": {"paht": "/:n"}}})).starts_with("app.yaml: actors.a: unknown key \"paht\" (known: path, index,"));
     assert!(err(json!({"actors": {"a": {"limits": {"socket": 1}}}})).starts_with("app.yaml: actors.a.limits: unknown key \"socket\" (known: message-bytes,"));
@@ -66,7 +66,7 @@ fn errors_name_the_key_and_what_it_wants() {
     assert_eq!(err(json!({"trust-proxy": "yes"})), "app.yaml: trust-proxy: invalid type: text \"yes\", expected a boolean");
     assert_eq!(err(json!({"limits": 5})), "app.yaml: limits: invalid type: integer `5`, expected a map like {cpu-ms: 50}");
     assert_eq!(err(json!({"tls": "c.pem"})), "app.yaml: tls: invalid type: text \"c.pem\", expected a map like {cert: cert.pem, key: key.pem}");
-    assert_eq!(err(json!({"workers": "my-api"})), "app.yaml: workers: invalid type: text \"my-api\", expected a map like {name: my-app, d1: <database id>, r2: my-bucket}");
+    assert_eq!(err(json!({"workers": "my-api"})), "app.yaml: workers: invalid type: text \"my-api\", expected a map like {name: my-app, d1: <database id>, r2: my-bucket, mail: me@example.com}");
     assert_eq!(err(json!("x")), "app.yaml: wants a map of settings, not \"x\"");
     assert_eq!(err(json!([8080, "0.0.0.0"])), "app.yaml: wants a map of settings, not [8080,\"0.0.0.0\"]");
     assert_eq!(err(json!({"actors": {"a": {"webtransport": 1}}})), "app.yaml: actors.a.webtransport: invalid type: integer `1`, expected a boolean");
@@ -111,7 +111,7 @@ fn errors_name_the_key_and_what_it_wants() {
     assert!(err(json!({"actors": {"a": {"path": "/room"}}})).contains("actors.a.path wants a path with the key last"));
     assert!(err(json!({"workers": {"d1": 5}})).starts_with("app.yaml: workers.d1: invalid type: integer `5`, expected text"));
     assert_eq!(check_config(&json!({"webtransport": {"port": 7878}})).unwrap().webtransport_port, Some(7878));
-    assert_eq!(workers_config(&json!({"zone": 1})).unwrap_err(), "app.yaml: workers: unknown key \"zone\" (known: name, d1, r2, vars, logs)");
+    assert_eq!(workers_config(&json!({"zone": 1})).unwrap_err(), "app.yaml: workers: unknown key \"zone\" (known: name, d1, r2, mail, vars, logs)");
 }
 
 #[test]

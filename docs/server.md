@@ -500,6 +500,7 @@ Done by the server, so secrets are compared and checked the safe way:
 | `id-token(token {"issuer" i "audience" client-id "nonce" n "jwks" keys})` | An OpenID Connect ID token's claims, `{"ok" true "claims" {..} "signed" bool}`, after checking `iss`, `aud` (and `azp`), `exp`, `iat`, `nonce` and that `sub` is there. With `"jwks"` (the provider's JWK Set, as its `jwks_uri` answers) it checks the signature too: RS256 (2048 to 4096-bit keys), ES256 or EdDSA; a failure there also says `"keys" false`. Without keys the signature isn't checked, which OpenID Connect allows only for a token the server got straight from the provider's token endpoint over TLS: never give such a call one a browser or a game sent. The auth plugin uses it ([docs/plugins/auth.md](plugins/auth.md#sign-in-with-openid-connect)). |
 | `passkey-made(made {"challenge" c "url" u})` | A [passkey](#passkeys) just made in a browser, checked: `{"ok" true "id" i "key" k "alg" a "can-sync" bool "synced" bool}` with the id and the key to keep, or `{"ok" false "error" ..}`. |
 | `passkey-check(given key {"challenge" c "url" u})` | Someone who signs in with a [passkey](#passkeys), checked against the kept key: `{"ok" true "can-sync" bool "synced" bool}` or `{"ok" false "error" ..}`. |
+| `mail-send(msg)` | One e-mail, on a Cloudflare Worker alone ([Sending mail from a Worker](#sending-mail-from-a-worker)): `{"ok" true}` once Cloudflare has taken it, or `{"ok" false "error" text "code" c}`. |
 
 ### Passwords
 
@@ -1705,6 +1706,7 @@ workers:
   name: my-api                                 # the Worker's name, and its database's
   d1: 06691309-b533-42ac-b7a9-13f45bbf9c1e     # the D1 database id (wrangler d1 list)
   r2: my-api-files                             # the R2 bucket bound as BLOBS
+  mail: env:ADMIN_EMAIL                        # whom mail-send may write to: an address, env:NAME or any
   vars: {KEEP_DAYS: 1}                         # [vars]: plain settings; each must be in env
   logs: false                                  # no Workers Logs (on by default)
 ```
@@ -1742,6 +1744,7 @@ The app runs unchanged, with these differences:
 | actors | in the server process | a Durable Object per actor (`ACTORS`, class `Actor` in worker.js), named by kind and key; it holds the sockets (hibernation API, so an idle actor costs no duration), and keeps the state, the log and the next socket id in its storage, so they last through hibernation and restarts. The same rules run in the module: `limits` and `messages:` per frame (each socket's rate kept in its attachment), the reply's checks, close codes. Not there: `actors` (Cloudflare runs as many as come), `per-ip` across actors (each actor counts its own; use a WAF rate limiting rule), the 30 s pings and the slow-client cap (Cloudflare's own). A `wrangler.toml` written before actors needs their binding and migration (`build` notes it) |
 | `static:` | served by gay-server, with `static-cache` | Cloudflare's static assets (`[assets] directory = "./public"`, which a new `wrangler.toml` has), served before the Worker runs, with their own ETags; `static-cache` and `static-headers` go into `public/_headers` for every file (before the folder's own `_headers`, if it has one; Cloudflare joins a header that both set with a comma, so set each in one place), and `/docs` redirects with a 307 |
 | passwords | argon2id | PBKDF2-SHA256, 100,000 iterations, in WebCrypto (about 20 ms under `wrangler dev`; it counts toward the Worker's CPU time, so the Free plan's 10 ms may need the Paid plan for sign-ups and sign-ins). Checking an argon2id hash runs in wasm |
+| `mail-send` | refused: `{"ok" false}` | the `EMAIL` binding, which app.yaml `workers.mail` adds to a new `wrangler.toml` (`build` notes a missing one) |
 | uploads | `limits.upload-mb`, checked before the body is read | the same limit, checked once the body is read (Cloudflare itself takes bodies up to 100 MB on the Free and Pro plans); the module hashes the bytes, which counts toward the Worker's CPU time |
 | `cron` | a timer in the server | Cron Triggers: `build` copies app.yaml `cron` into a new `wrangler.toml`'s `[triggers] crons`; with your own file, keep the two the same (`build` warns when one is missing) |
 | `jobs` | in the server process ([server-jobs.md](server-jobs.md)) | in the Worker, up to 14 minutes each: kept in D1, started by a Cloudflare queue ([what differs](server-jobs.md#on-cloudflare-workers)) |
@@ -1757,6 +1760,32 @@ kind of ask on gay-server and, with wrangler, on the Worker
 (`crates/gay-server/tests/actors.e2e.ys` does the same for actors), and
 `examples/server/server-leaderboard` passes the leaderboard's 42 checks as a Worker too
 (`docs/leaderboard.md`).
+
+### Sending mail from a Worker
+
+A Worker can send mail through Cloudflare with no API key and no domain of its own, to addresses
+whose owners have confirmed them (Email Routing > Destination Addresses in the dashboard). That fits
+mail to the site's owner: a sign-in link, a report. Mail to players needs a domain set up for
+Cloudflare's Email Service, or another provider through the [email plugin](plugins/email.md), which also sends this way.
+
+```yaml
+# app.yaml: env: [ADMIN_EMAIL], workers: {mail: env:ADMIN_EMAIL}
+defn tell(req):
+  msg =::
+    to:: req.env.ADMIN_EMAIL
+    from: My game <game@me.workers.dev>
+    subject: A new report
+    text: Someone reported a level.
+  ask mail-send(msg): \(if(_.ok text('sent') text(502 'not sent')))
+```
+
+- `workers.mail` is the one address the Worker may write to: an address, `env:NAME` for the setting
+  that has it when the Worker is built (`workers.vars` or `--var`), or `any` for every address that Cloudflare allows.
+- With `env:NAME` and no address there, `build` says so and binds nothing.
+- `me` in the sender is the account's workers.dev subdomain. Such mail may land in the spam
+  folder, so the page that sends it should say to look there.
+- A message has one recipient, a subject of one line and at most 1 MB of text and HTML, and no attachments.
+- `wrangler dev` writes the message to a file and sends nothing.
 
 ## Limits
 

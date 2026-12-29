@@ -482,6 +482,7 @@ async function job(j, env, deadline, req) {
     if (j.pbkdf2) return [i, await pbkdf2(j.pbkdf2)];
     if (j.blob) return [i, await blob(j.blob, env, req)];
     if (j['plugin-file']) return [i, await pluginFile(j['plugin-file'], env)];
+    if (j.mail) return [i, await mail(j.mail, env)];
     if ('sleep' in j) {
       await new Promise((ok) => setTimeout(ok, Math.min(j.sleep, Math.max(0, deadline - Date.now()))));
       return [i, null];
@@ -499,6 +500,17 @@ async function job(j, env, deadline, req) {
     return [i, failed(`not an ask the Worker does: ${JSON.stringify(j)}`)];
   } catch (e) {
     return [i, failed(e)];
+  }
+}
+
+/** One e-mail, checked by the module, through the binding of wrangler.toml's [[send_email]]. */
+async function mail(m, env) {
+  if (!env.EMAIL) return failed('mail: bind [[send_email]] as EMAIL in wrangler.toml (app.yaml workers.mail)');
+  try {
+    await env.EMAIL.send(m);
+    return { ok: true };
+  } catch (e) {
+    return { ...failed(`mail: ${e?.message ?? e}`), code: e?.code ?? null };
   }
 }
 

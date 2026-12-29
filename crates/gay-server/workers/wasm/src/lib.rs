@@ -541,6 +541,7 @@ fn job_of(e: &Json, i: usize, st: &State, secrets: &Secrets, now: u64, uploads: 
         Sorted::Sleep(ms) => json!({"i": i, "sleep": ms}),
         Sorted::Blob(a) => return blob_job(a, i, config, uploads),
         Sorted::File(a) => return file_job(a, i, &st.plugins).map(|(j, f)| (j, Some(f))),
+        Sorted::Mail(m) => json!({"i": i, "mail": m}),
         // worker.js keeps channels in Durable Objects.
         Sorted::Channel(a) => json!({"i": i, "channel": a.to_json()}),
         Sorted::Store(e) => {

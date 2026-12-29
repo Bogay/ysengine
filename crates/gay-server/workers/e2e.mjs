@@ -74,6 +74,10 @@ async function checks(base, where) {
   check(`${where}: sign and verify a token`, await getJson(base, '/jwt'), [200, { ok: true, account: { id: 'u1', name: 'ann' } }]);
   const slept = await fetch(base + '/sleep');
   check(`${where}: sleep`, [slept.status, await slept.text()], [200, 'slept']);
+  // Only a Worker has the binding, which takes app.yaml's one address (wrangler dev sends nothing).
+  const mailed = [(await getJson(base, '/mail/ann@example.com'))[1], (await getJson(base, '/mail/bo@example.com'))[1]];
+  const worker = where !== 'gay-server';
+  check(`${where}: mail`, [mailed[0].ok, mailed[1].ok, worker || mailed[0].error.includes('only a Cloudflare Worker')], [worker, false, true]);
   check(`${where}: a fetch app.yaml doesn't allow`, await getJson(base, '/fetch'), [200, { ok: false, error: 'fetch: evil.example is not in app.yaml fetch' }]);
   const [bs, boom] = await getJson(base, '/boom');
   check(`${where}: an error is a 500 with an id`, [bs, boom.error, typeof boom.id], [500, 'internal error', 'string']);
