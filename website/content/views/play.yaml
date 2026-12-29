@@ -1,5 +1,5 @@
 # A game's (or app's, or shader's) page: its frame, controls and links, then
-# its shader code, provenance and friction log (main.ys, play-html).
+# its shader code, provenance, the gaps it found and its friction log (main.ys, play-html).
 extends layout:
 - block title: '{{game.title}} · {{kind.heading}} · GAY Engine'
 - block description: '{{game.blurb}}'
@@ -56,6 +56,38 @@ extends layout:
         - if game.source:
           - p.edit:
             - a(href="{{game.source}}/PROVENANCE.md"): PROVENANCE.md on GitHub
+    - if gaps:
+      - section.gaps:
+        - h2: Gaps it found in the engine
+        - if gaps.open:
+          - p.count: 'Still open: {{gaps.open_count}}'
+          - ul:
+            - each g in gaps.open:
+              - li:
+                - raw: '{{{g.title_html}}}'
+                - each r in g.links:
+                  - ' '
+                  - a(href="{{r.url}}"): '#{{r.n}}'
+                - if g.note_html:
+                  - span.note:
+                    - raw: '{{{g.note_html}}}'
+        - else:
+          - p.count: Nothing it found is still open.
+        - if gaps.closed:
+          - details:
+            - summary: 'Solved or closed: {{gaps.closed_count}}'
+            - ul:
+              - each g in gaps.closed:
+                - li:
+                  - raw: '{{{g.title_html}}}'
+                  - each r in g.links:
+                    - ' '
+                    - a(href="{{r.url}}"): '#{{r.n}}'
+                  - span.note:
+                    - '{{g.how}}'
+                    - if g.note_html:
+                      - ': '
+                      - raw: '{{{g.note_html}}}'
     - if friction:
       - section.md.friction:
         - raw: '{{{friction}}}'
