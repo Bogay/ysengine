@@ -169,6 +169,8 @@ pub(crate) fn apply_effects(
             Effect::Quit => keep = false,
             // Done by App::finish_tick.
             Effect::Lobby | Effect::PackForget | Effect::AskClose | Effect::Ime | Effect::ContentScale | Effect::Take | Effect::UpdateAgain | Effect::WakeIn => {}
+            // By App::finish_tick too, in the window of `gay edit` (app/agent.rs).
+            Effect::CmdListen => {}
             // By the game's other windows (crates/gay-desktop/src/desk.rs).
             Effect::Window | Effect::WindowClose => {}
             // By host_after; a game that no game hosts sends its to-host nowhere.
@@ -386,7 +388,7 @@ mod tests {
     /// The lint and the docs know the effects by gay-ys-host's list.
     #[test]
     fn the_lint_knows_the_same_effects() {
-        let mut names: Vec<&str> = Effect::ALL.iter().filter(|e| !matches!(e, Effect::KeptSave | Effect::CmdReply)).map(|e| e.name()).collect();
+        let mut names: Vec<&str> = Effect::ALL.iter().filter(|e| !matches!(e, Effect::KeptSave | Effect::CmdReply | Effect::CmdListen)).map(|e| e.name()).collect();
         let mut lint = gay_ys_host::effects::EFFECTS.to_vec();
         names.sort();
         lint.sort();

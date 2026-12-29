@@ -82,6 +82,8 @@ effects! {
     WindowClose "window-close",
     // The scene editor's answer to a command (docs/editor.md).
     CmdReply "cmd-reply",
+    // It lets an agent send it commands (`gay mcp --edit --window`, docs/mcp.md), or no longer.
+    CmdListen "cmd-listen",
     Quit "quit",
 }
 
@@ -178,6 +180,7 @@ impl Effect {
             | Effect::Window
             | Effect::WindowClose
             | Effect::CmdReply
+            | Effect::CmdListen
             | Effect::Quit => FxClass::Commit,
         }
     }

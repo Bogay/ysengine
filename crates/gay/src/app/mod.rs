@@ -6,6 +6,7 @@ use super::*;
 use gay_core::platform::native_now;
 use gay_shell::clock::{Clock, IDLE_POLL};
 
+mod agent;
 mod args;
 mod editor;
 pub(crate) mod effects;
@@ -98,6 +99,8 @@ pub(crate) struct App {
     pub(crate) own_slots: Option<serde_json::Map<String, Value>>,
     /// Its files the editor sent, laid over the game's folder (src/remote/sync.rs).
     pub(crate) remote_files: Option<gay_core::platform::Overlay<gay_desktop::os::Desktop>>,
+    /// An agent connected to the editor's window (app/agent.rs).
+    pub(crate) agent: agent::Agent,
     /// Draw problems already printed: each is printed once, not every frame.
     pub(crate) reported_draw: std::collections::HashSet<String>,
     /// A bundled game (started with no arguments): a YS error gets a

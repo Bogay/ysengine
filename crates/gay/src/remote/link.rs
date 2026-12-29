@@ -205,3 +205,39 @@ fn dial(url: &str, shown: &str) -> Result<tungstenite::WebSocket<TcpStream>> {
     ws.get_ref().set_read_timeout(Some(wire::TICK))?;
     Ok(ws)
 }
+
+/// What came of dialling an editor window on this machine.
+pub(crate) enum Join {
+    /// Requests go out on the sender, replies (None when the link ends) come in on the receiver.
+    Linked(Sender<String>, Receiver<Option<String>>),
+    /// Nothing listens on that port.
+    Gone,
+    Refused(String),
+}
+
+/// Dial the editor window that listens on `port` of this machine (src/app/agent.rs), once.
+pub(crate) fn join(port: u16, token: &str) -> Join {
+    let addr = std::net::SocketAddr::from((std::net::Ipv4Addr::LOCALHOST, port));
+    let linked = TcpStream::connect_timeout(&addr, AGAIN).and_then(|tcp| tcp.set_read_timeout(Some(AGAIN)).map(|()| tcp));
+    let tcp = match linked {
+        Ok(tcp) => tcp,
+        Err(e) if e.kind() == std::io::ErrorKind::ConnectionRefused => return Join::Gone,
+        Err(e) => return Join::Refused(format!("the editor's window can't be reached: {e}")),
+    };
+    let ws = match tungstenite::client(format!("ws://{addr}/?token={token}"), tcp) {
+        Ok((ws, _)) => ws,
+        Err(tungstenite::HandshakeError::Failure(tungstenite::Error::Http(r))) if r.status() == 409 => {
+            return Join::Refused("another agent is connected to the editor's window, which takes one at a time".into());
+        }
+        // Another program may have the port now.
+        Err(e) => return Join::Refused(format!("the editor's window turned the link away: {e}")),
+    };
+    if let Err(e) = ws.get_ref().set_read_timeout(Some(wire::TICK)) {
+        return Join::Refused(e.to_string());
+    }
+    let (requests, outgoing) = mpsc::channel::<String>();
+    let (incoming, replies) = mpsc::channel();
+    let run = move || wire::pump(ws, &outgoing, Some, |m| incoming.send(m).is_ok());
+    std::thread::spawn(run);
+    Join::Linked(requests, replies)
+}

@@ -201,6 +201,7 @@ impl App {
         // A replay leaves the clipboard alone, and opens no addresses.
         let live = self.replay.is_none();
         let clip = if live { Some(&mut self.clipboard) } else { None };
+        self.agent.effects(&fx);
         if let Some(a) = last(&fx, Effect::AskClose) {
             self.ask_close = a.as_bool().unwrap_or(false);
         }
@@ -263,6 +264,7 @@ impl App {
             && self.lobby.is_none()
             && !self.game.has_scene_edit()
             && !self.close_asked
+            && !self.agent.wants_update()
             && self.game.assets_written.is_empty()
     }
 
@@ -359,6 +361,7 @@ impl App {
         if let Some(l) = self.link.as_mut().filter(|l| !l.inbox.is_empty()) {
             inp["from-host"] = Value::Array(std::mem::take(&mut l.inbox));
         }
+        self.agent.fill(&mut inp);
         inp
     }
 
@@ -493,6 +496,7 @@ impl App {
         }
         // The launcher's requests, answered even while the game is stopped by an error.
         let held = self.link_step() | self.remote_step(elapsed);
+        self.agent_step();
         if now - self.last_reload_check > Duration::from_millis(300) {
             self.look_for_changes();
         }
@@ -571,7 +575,8 @@ impl App {
                 || self.game.notify_waiting()
                 || self.link.as_ref().is_some_and(|l| !l.inbox.is_empty())
                 || self.take.as_ref().is_some_and(TakeKeeper::answered)
-                || (self.hosts.used && self.hosts.answered());
+                || (self.hosts.used && self.hosts.answered())
+                || self.agent_wants_update();
             let woke = self.input.wakes(self.game.config.wake_mouse) || self.close_asked;
             // init's update-again and wake-in.
             if !self.game.init_wake.is_empty() {
@@ -593,6 +598,21 @@ impl App {
         }
         self.input.tick_at = None;
     }
+}
+
+/// Bring the renderer up to the game as it is now: its shaders, its particles and what the games
+/// it hosts drew.
+pub(crate) fn ready(gpu: &mut gay_render::gpu::Gpu, hosts: &mut host::Hosts, game: &Game, vfx_quality: Option<f64>) {
+    if hosts.used {
+        hosts.sync(gpu);
+    }
+    for p in gpu.set_shaders(&hosts.shaders(&game.shaders)) {
+        gay_formats::note!("{p}");
+    }
+    gpu.set_particles(&hosts.particles(&game.particles));
+    gpu.vfx_quality = vfx_quality.or(game.config.vfx_quality).unwrap_or(1.0);
+    gpu.time = game.time();
+    gpu.tick = game.tick;
 }
 
 impl App {
@@ -625,16 +645,7 @@ impl App {
         };
         let view = frame.texture.create_view(&Default::default());
         let size = (w.surface_config.width, w.surface_config.height);
-        if self.hosts.used {
-            self.hosts.sync(&mut w.gpu);
-        }
-        for p in w.gpu.set_shaders(&self.hosts.shaders(&self.game.shaders)) {
-            gay_formats::note!("{p}");
-        }
-        w.gpu.set_particles(&self.hosts.particles(&self.game.particles));
-        w.gpu.vfx_quality = self.vfx_quality.or(self.game.config.vfx_quality).unwrap_or(1.0);
-        w.gpu.time = self.game.time();
-        w.gpu.tick = self.game.tick;
+        ready(&mut w.gpu, &mut self.hosts, &self.game, self.vfx_quality);
         self.dev.meter.frames.set_rate(self.game.config.tick_rate);
         self.dev.frame();
         self.dev.gpu_frame(w.gpu.gpu_timing(), w.gpu.gpu_ms());

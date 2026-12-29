@@ -166,7 +166,7 @@ fn page(effect: Effect, hosted: bool) -> Option<&'static str> {
         Effect::ContentScale => ("contentScale", false),
         Effect::Quit => ("quit", false),
         // Only a live run in a window has them.
-        Effect::Take | Effect::ScreenKeyboard => return None,
+        Effect::Take | Effect::ScreenKeyboard | Effect::CmdListen => return None,
         // The core has carried these out.
         Effect::Pick | Effect::Fs | Effect::Load | Effect::Http | Effect::Secret | Effect::Save | Effect::KeptSave | Effect::TickRate | Effect::Locale | Effect::Physics => return None,
     };

@@ -49,6 +49,9 @@
 //! `"hash" true`, and its reply has `done`, the number of inputs that ran.
 //! A page does the same (web/remote.js, `Kept`).
 //!
+//! An agent's link to an open editor window (src/app/agent.rs) uses the same listener, on this
+//! machine only; there the window listens and the agent's side dials ([`join`]).
+//!
 //! All of this is behind the `remote` cargo feature (on by default); without
 //! it, `--remote` and the listen effect say so (src/remote/off.rs). A bundled
 //! game takes no command line, so it never links.
@@ -62,6 +65,7 @@ pub(crate) use serve::{answer, reply, Ask, Restart, Steps};
 mod link;
 #[cfg(feature = "remote")]
 mod listen;
+mod notes;
 #[cfg(feature = "remote")]
 mod qr;
 #[cfg(feature = "remote")]
@@ -71,12 +75,13 @@ mod web;
 #[cfg(feature = "remote")]
 mod wire;
 #[cfg(feature = "remote")]
-pub(crate) use self::{link::Remote, listen::Listener};
+pub(crate) use self::{link::{Join, Remote, join}, listen::Listener};
+pub(crate) use self::notes::{Note, open_on};
 
 #[cfg(not(feature = "remote"))]
 mod off;
 #[cfg(not(feature = "remote"))]
-pub(crate) use self::off::{Listener, Remote};
+pub(crate) use self::off::{Join, Listener, Remote, join};
 
 /// The port the editor listens on unless the listen effect gives one.
 pub(crate) const DEFAULT_PORT: u16 = 7781;

@@ -828,12 +828,13 @@ defn ed-status(ui s r in):
       else: game
   game =: ed-fit(game (r.2 * 0.45) to)
   mode =: str("mode " s.mode)
+  agent =: mapv(\(ed-fit(_ (r.2 * 0.3) to)) ed-agent-note(s))
   n =: count(ed-sels(s))
   scene =: str("scene " (s.scene || "-") if((n > 1) str("   " n " selected") ""))
-  used =: text-width(game to) + text-width(mode to) + text-width(scene to) + 118
+  used =: text-width(game to) + text-width(mode to) + text-width(scene to) + reduce(+ 0 map(\(text-width(_ to) + 24) agent)) + 118
   msg =: ed-fit((s.msg || "") max(40 (r.2 - used)) to)
   # The dock button takes the bar's right end (38-dock.ys).
-  ui =: ui-status-bar(ui "status" vector(r.0 r.1 (r.2 - 30) r.3) if(blank?(msg) vector(scene) vector(msg scene)) {"right" vector(game mode)})
+  ui =: ui-status-bar(ui "status" vector(r.0 r.1 (r.2 - 30) r.3) if(blank?(msg) vector(scene) vector(msg scene)) {"right" vec(concat(agent [game mode]))})
   =>: ed-dock-button(ui s r)
 
 # text on one line, cut with "..." to fit w px.

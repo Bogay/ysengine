@@ -2,11 +2,13 @@
 """scripts/mcp-remote-test.py: `gay mcp --window` and `gay mcp --listen` (docs/mcp.md) play a small
 game in a real window, under Xvfb: the agent's steps go at the game's speed, a person's keys
 (xdotool) end up in the recording, which plays back the same without a window, and an edited file,
-an error, a quit and a closed window leave the session usable.
+an error, a quit and a closed window leave the session usable. `gay mcp --edit --window` looks into the
+window of a `gay edit` that a person opened.
 
 Needs xvfb-run and xdotool; skips with a SKIP line without them (fails under CI, GAY_CI).
 `cargo xtask check --full` runs it. GAY_ENGINE names another build than target/release/gay."""
 
+import base64
 import json
 import os
 import pathlib
@@ -298,6 +300,80 @@ def listen(tmp):
     device.wait()
 
 
+SCENE = """entities:
+- {id: box, pos: [40, 60], look: {rect: [20, 20], color: '#ff0000'}}
+- {id: ball, pos: [120, 60], look: {circle: 12, color: '#00ff00'}}
+"""
+
+
+def editor(tmp):
+    game = tmp / "level"
+    write(game, GAME)
+    (game / "scenes").mkdir()
+    (game / "scenes/main.yaml").write_text(SCENE)
+    notes = tmp / "data" / "GAY Engine editor" / "windows"
+    os.environ["XDG_DATA_HOME"] = str(tmp / "data")
+    s = Session("--edit", "--window", str(game))
+    check("without a window the agent is told what to ask for", "Agent may look" in s.about and "gay edit" in s.refused("run", commands=[{"cmd": "view"}]), s.about)
+
+    log = open(tmp / "editor.log", "w")
+    person = subprocess.Popen([GAY, "edit", str(game), "--mute"], stdout=log, stderr=log)
+    at = x_window("GAY Engine")
+    time.sleep(3)
+    check("an open window lets no agent in by itself", not notes.exists() and "No editor window" in s.refused("run", commands=[{"cmd": "view"}]))
+    size = dict(line.split("=") for line in subprocess.run(["xdotool", "getwindowgeometry", "--shell", at], capture_output=True, text=True).stdout.split())
+    subprocess.run(["xdotool", "windowfocus", "--sync", at])
+
+    def menu():
+        """The person opens the Aa menu and picks its last item."""
+        subprocess.run(["xdotool", "mousemove", "--window", at, str(int(size["WIDTH"]) - 30), "20", "sleep", "0.2", "click", "1", "sleep", "0.5", "key", "Up", "sleep", "0.2", "key", "Return", "sleep", "1"])
+
+    menu()
+    check("the menu lets one in", len(list(notes.glob("*.json"))) == 1, (tmp / "editor.log").read_text())
+
+    def run(*commands):
+        r = s.call("run", commands=list(commands))
+        return r["replies"][-1] if "error" not in r else r["error"]
+
+    began = time.time()
+    r = run({"cmd": "view"})
+    check("the agent sees the open scene", r["scene"] == "main" and r["selection"] == [] and r["mode"] == "edit", r)
+    # In the list of entities: box, and ball with ctrl.
+    subprocess.run(["xdotool", "mousemove", "--window", at, "40", "320", "sleep", "0.2", "click", "1", "sleep", "0.2", "mousemove", "--window", at, "40", "347", "sleep", "0.2",
+                    "keydown", "ctrl", "sleep", "0.1", "click", "1", "sleep", "0.1", "keyup", "ctrl", "sleep", "0.3"])
+    r = run({"cmd": "view"})
+    check("and what the person selects", sorted(r["selection"]) == ["ball", "box"], r)
+    began = time.time()
+    s.call("run", commands=[{"cmd": "get", "id": "box"}] * 50)
+    check("50 commands take no time to speak of", time.time() - began < 5, time.time() - began)
+    began = time.time()
+    r = s.raw("picture")
+    png = next(c["data"] for c in r["content"] if c["type"] == "image")
+    (tmp / "seen.png").write_bytes(base64.b64decode(png))
+    if os.environ.get("GAY_KEEP"):
+        shutil.copy(tmp / "seen.png", os.environ["GAY_KEEP"])
+    check("a picture of the window comes", len(png) > 5000 and time.time() - began < 6, [len(png), time.time() - began])
+    check("a change is refused", "may only look" in run({"cmd": "set", "id": "box", "path": "pos", "value": [0, 0]}))
+    lint = run({"cmd": "lint"})
+    check("an answer that takes the engine a moment comes", lint.get("problems") == [], lint)
+    names = s.call("commands")["commands"]
+    check("only what it may do is listed", "view" in names and "set" not in names, sorted(names))
+    other = Session("--edit", "--window", str(game))
+    check("a second agent is told that there is one", "another agent" in other.refused("commands"), other.refused("commands"))
+    other.close()
+
+    menu()
+    check("turned off, it ends", "turned the agent off" in s.refused("commands") and not list(notes.glob("*.json")))
+    menu()
+    check("and on again, the next call finds it", run({"cmd": "view"})["ok"] is True)
+    person.kill()
+    person.wait()
+    refused = s.refused("commands") + s.refused("commands")
+    check("a window that died is told, and its note goes", "has closed" in refused and "No editor window" in refused and not list(notes.glob("*.json")), refused)
+    s.close()
+    check("the scene file is as it was", (game / "scenes/main.yaml").read_text() == SCENE)
+
+
 def main():
     for t in ("xvfb-run", "xdotool"):
         if not shutil.which(t):
@@ -308,10 +384,11 @@ def main():
         # On a display of its own, so that the keys go nowhere else.
         env = {**os.environ, "GAY_MCP_REMOTE_TEST": "1"}
         env.pop("WAYLAND_DISPLAY", None)
-        sys.exit(subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1280x720x24", sys.executable, __file__], env=env).returncode)
+        sys.exit(subprocess.run(["xvfb-run", "-a", "-s", "-screen 0 1280x720x24", sys.executable, __file__, *sys.argv[1:]], env=env).returncode)
     with tempfile.TemporaryDirectory() as tmp:
-        window(pathlib.Path(tmp))
-        listen(pathlib.Path(tmp))
+        for part in (window, listen, editor):
+            if part.__name__ in (sys.argv[1:] or part.__name__):
+                part(pathlib.Path(tmp))
     if fails:
         sys.exit(f"mcp-remote: {fails} checks failed")
     print("mcp-remote: all checks passed")

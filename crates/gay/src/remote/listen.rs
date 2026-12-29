@@ -103,6 +103,11 @@ impl Listener {
         Ok(Listener { port, token, address, links, shared, thread: Some(thread), watch, addresses: Mutex::new((None, Value::Null)) })
     }
 
+    /// What it takes to link from this machine: its port and token.
+    pub(crate) fn key(&self) -> (u16, &str) {
+        (self.port, &self.token)
+    }
+
     /// The link a game made since the last look, if one did. The folder's
     /// changes from then on go to it.
     pub(crate) fn take(&mut self) -> Option<Link> {

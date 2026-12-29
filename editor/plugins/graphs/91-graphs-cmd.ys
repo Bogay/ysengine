@@ -15,6 +15,7 @@
 # What `gay mcp --edit` tells agents of them.
 GRAPHS-ABOUT =::
   get:
+    looks: true
     about: The animation state graphs in animations/ with their states and problems, or one graph in full.
     params:
       graph: {type: string, optional: true, doc: The graph to show in full.}

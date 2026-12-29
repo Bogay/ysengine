@@ -1433,7 +1433,8 @@ any edit.
 ## Commands for agents and scripts
 
 An agent that speaks MCP gets these commands and pictures of the scene from
-[`gay mcp --edit`](mcp.md#editing-scenes).
+[`gay mcp --edit`](mcp.md#editing-scenes), and can look into the
+[editor window you have open](mcp.md#in-the-editor-window-you-have-open).
 
 ```bash
 gay edit examples/games/maze --cmd '[{cmd: add, entity: {prefab: gem, pos: [100, 50]}}, {cmd: save}]'
@@ -1463,6 +1464,7 @@ stderr). A `tag` in a command comes back in its reply.
 |---|---|
 | `{cmd: scenes}` | the scenes, the prefabs, `no-game` (no `main.ys` yet), the selection, and the files with unsaved changes (`unsaved`) |
 | `{cmd: get}` / `{cmd: get, id: x}` / `{cmd: get, prefab: p}` | the open scene's YAML; one entity, as written, `merged` with its prefab, and its `world` pose (under its parents); a prefab |
+| `{cmd: view}` | what the person at an [open window](mcp.md#in-the-editor-window-you-have-open) has selected and looks at: `selected`, the whole `selection`, `mode`, `tool`, the view's `camera` and the part of a 2D world it `shows` (`[x, y, w, h]`), or `camera-3d` (`at`, `target`) in a 3D scene; while playing also `playing`, `tick` and `live`, the game's values of the selected entity |
 | `{cmd: open, scene: s}` | open a scene (refused with unsaved changes unless `discard: true`) |
 | `{cmd: new-scene, scene: s}` | make an empty scene file and open it (same rule) |
 | `{cmd: rename-scene, to: t}` | rename the open scene and its file. Code that loads it by name needs the new one. Replies `renamed`, the old name |
