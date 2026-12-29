@@ -14,7 +14,7 @@ POST =:: [[0, 0.3], [0.1, 0.3], [0.2, 0.1], [1, 0.1], [1.2, 0]]
 defn init(env):
   post =: shape/lathe(POST {"sides" 12})
   rail =: shape/sweep([[0 0.8 0] [2 0.8 0]] 0.05)
-  fence =: shape/join([post [post {"at" [2 0 0]}] rail])
+  fence =: shape/join([post [post {"pos" [2 0 0]}] rail])
   =>: fx({} assoc(fence "mesh-make" "fence"))
 
 defn update(s input): s
@@ -101,7 +101,7 @@ And `shape/move` has the keys of a [`mesh` command](3d.md):
 
 | Key | Default | Meaning |
 | --- | --- | --- |
-| `"at"` | `[0 0 0]` | Where the mesh's origin goes. |
+| `"pos"` | `[0 0 0]` | Where the mesh's origin goes. |
 | `"rot"` | 0 | A yaw, `[x y z]` or a quaternion `[x y z w]`. |
 | `"scale"` | 1 | A number or `[x y z]`. A negative one mirrors the mesh, and its outside stays out. |
 

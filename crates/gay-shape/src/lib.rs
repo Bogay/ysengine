@@ -4,7 +4,7 @@
 //! ```yaml
 //! post =: shape/lathe([[0 0.3] [0.1 0.3] [0.2 0.1] [1 0.1]])
 //! rail =: shape/sweep([[0 1 0] [2 1 0] [2 1 2]] 0.05)
-//! fence =: shape/join([post [post {"at" [2 0 0]}] rail])
+//! fence =: shape/join([post [post {"pos" [2 0 0]}] rail])
 //! ```
 //!
 //! A mesh is the map that the `mesh-make` effect takes, without its name, as in the `slice`
@@ -69,7 +69,7 @@ static FUNCTIONS: &[NativeFunction] = &[
         name: "shape/move",
         args: "mesh opts",
         min_args: 2,
-        doc: "The mesh scaled, turned and moved, in this order: \"scale\" (a number or [x y z]; a negative one mirrors), \"rot\" (a yaw, [x y z] or a quaternion, as on a mesh command), \"at\" [x y z]. \"color\", \"uv-at\" and \"uv-scale\" change its colour and uvs.",
+        doc: "The mesh scaled, turned and moved, in this order: \"scale\" (a number or [x y z]; a negative one mirrors), \"rot\" (a yaw, [x y z] or a quaternion, as on a mesh command), \"pos\" [x y z]. \"color\", \"uv-at\" and \"uv-scale\" change its colour and uvs.",
         f: move_mesh,
     },
     NativeFunction {
@@ -267,11 +267,11 @@ fn extrude(a: &[Value]) -> R<Value> {
     o.finish(build::extrude(&outlines, height, bevel, steps))
 }
 
-const PLACE: &[&str] = &["at", "rot", "scale"];
+const PLACE: &[&str] = &["pos", "rot", "scale"];
 
 /// A mesh with the options of `shape/move` done to it.
 fn placed(o: &Opts, mut m: Mesh) -> R<Mesh> {
-    let mut place = Place { at: o.list("at")?.unwrap_or([0.0; 3]), ..Place::default() };
+    let mut place = Place { at: o.list("pos")?.unwrap_or([0.0; 3]), ..Place::default() };
     if let Some(v) = o.get("rot") {
         place.rot = match v {
             Value::Int(_) | Value::Float(_) => place::euler([0.0, finite(|| format!("{}: rot", o.f), v)?, 0.0]),

@@ -32,11 +32,11 @@ fn parts_are_placed_and_joined() {
         m["positions"].as_array().unwrap().iter().skip(1).step_by(3).map(|y| y.as_f64().unwrap()).fold(f64::MIN, f64::max)
     };
     let box_ = "shape/extrude([[[0 0] [1 0] [1 1] [0 1]]] 2 {\"bevel\" 0.1})";
-    assert_eq!(highest(&format!("shape/join([{box_} nil [{box_} {{\"at\" [0 3 0]}}]])")), 5.0);
+    assert_eq!(highest(&format!("shape/join([{box_} nil [{box_} {{\"pos\" [0 3 0]}}]])")), 5.0);
     assert_eq!(highest(&format!("shape/move({box_} {{\"scale\" [1 -1 1]}})")), 0.0);
     assert_eq!(count(&run("shape/join([])"), "indices"), 0);
     // A cut plugin's mesh and back.
-    assert_eq!(highest(&format!("shape/move(slice/mesh({box_} [0 1 0] [0 1 0]).back {{\"at\" [0 1 0]}})")), 2.0);
+    assert_eq!(highest(&format!("shape/move(slice/mesh({box_} [0 1 0] [0 1 0]).back {{\"pos\" [0 1 0]}})")), 2.0);
 }
 
 #[test]

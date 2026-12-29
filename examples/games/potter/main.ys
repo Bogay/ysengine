@@ -73,7 +73,7 @@ defn studio-fx():
   =>:
     vector:
       assoc(wheel "mesh-make" "wheel")
-      assoc(shape/join(vector(stand vector(tool {"at" [0.05 0.1 0] "rot" [0 0.4 -0.12]}))) "mesh-make" "tools")
+      assoc(shape/join(vector(stand vector(tool {"pos" [0.05 0.1 0] "rot" [0 0.4 -0.12]}))) "mesh-make" "tools")
 
 # ---- the game
 
