@@ -146,6 +146,20 @@ Those files, all of gay-formats and gay-ys's reader can't panic: clippy denies `
 slicing and `panic!` there outside tests. Return an error, or use `get`, `strip_prefix`, `split_at` on a place
 just found; `#[expect(clippy::..., reason = "...")]` is for a place that can't fail for a reason you can write down.
 
+## Running in a sandbox (nono)
+
+On Linux with [nono](https://github.com/nolabs-ai/nono) installed, two profiles limit what a program can
+reach. docs/nono.md has the full commands and what they don't stop; read it before you use one.
+
+- `nono/gay-dev.jsonc` is for working in this repo: only the checkout is writable, and the network is
+  crates.io and GitHub. Use a clone, not a linked worktree. `cargo xtask check` passes under it with the
+  command given there; with `--allow-gpu` the server tests fail.
+- `nono/gay-play.jsonc` is for running a game from someone else: its folder is read-only except `saves/`,
+  with no network. Use it, with the command there as written, for any game that isn't from this
+  project, above all one that brings its own programs (process sources).
+
+Code written in the sandbox still runs with full rights when it is built, tested or used with git outside it.
+
 ## Running games without a GPU or display (cloud containers)
 
 The container has no GPU and no display:
