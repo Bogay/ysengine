@@ -1,6 +1,7 @@
 # admin: how the pages look (docs/plugins/admin.md, "Changing how it looks").
 # Trees of the html plugin made in code, so everything in them that came from a
-# player is plain text. The pages run no script at all.
+# player is plain text. Only the two pages with passkeys run a script, the
+# plugin's own (ADMIN-SCRIPT).
 
 # What the page itself says, in each language.
 admin-words =::
@@ -22,8 +23,38 @@ admin-words =::
     open: Open
     yes: 'Yes'
     no: 'No'
+    passkey: Sign in with a passkey
+    or-key: Sign in with the key
+    or-mail: Mail me a link
+    mail-why: The link goes to the operator's own address, and works for 15 minutes.
+    mailed: A link is on its way to the operator's address. Look in the spam folder too.
+    passkeys: Passkeys
+    passkeys-why: A passkey signs you in here by your fingerprint, your face or a PIN. Keep more than one, or another way in.
+    add: Add a passkey
+    name: Name
+    name-of: My phone
+    where: Works on
+    syncs: Devices it is synced to
+    stays: One device alone
+    elsewhere: 'Not here, but on'
+    made: Added
+    used: Last used
+    delete: Delete
+    confirm: It is me
+    confirm-why: To add or delete a passkey, first use one again.
+    sign-out-all: Sign out everywhere
+    passkey-no: That did not work.
+    passkey-old: This browser can't do passkeys.
+    no-url: This server has no PUBLIC_URL, so it can't have passkeys.
     errors:
-      no-key: This server has no ADMIN_KEY, so nobody can sign in.
+      no-key: This server has no key and no mail set, so nobody can sign in this way.
+      link: This link has expired or was used. Ask for a new one.
+      mails: Three mails went out in the last quarter of an hour. Each link in them works; look in the spam folder too.
+      mail: The mail could not be sent. The server's log says why.
+      passkey: That passkey did not work here. Try again, or sign in another way.
+      sure: Use your passkey again first, on the page with the passkeys.
+      name: A passkey needs a name of up to 60 characters.
+      last: This is the last passkey, and there is no other way in. Set a key or mail first.
       wrong: That is not the key.
       tries: Too many tries. Wait ten minutes.
       signed-out: You are signed out.
@@ -50,8 +81,38 @@ admin-words =::
     open: 打開
     yes: 是
     no: 否
+    passkey: 用 passkey 登入
+    or-key: 用鑰匙登入
+    or-mail: 寄登入連結給我
+    mail-why: 連結會寄到管理者自己的信箱，15 分鐘內有效。
+    mailed: 登入連結已經寄到管理者的信箱，垃圾信匣也找一下。
+    passkeys: Passkey
+    passkeys-why: 有了 passkey，用指紋、臉或 PIN 就能登入。請準備兩把以上，或留著另一種登入方式。
+    add: 加一把 passkey
+    name: 名稱
+    name-of: 我的手機
+    where: 能用的裝置
+    syncs: 同步的所有裝置
+    stays: 只有一台裝置
+    elsewhere: 這裡不能用，屬於
+    made: 加入時間
+    used: 上次使用
+    delete: 刪除
+    confirm: 確認是我
+    confirm-why: 要加或刪 passkey，請先再用一次你的 passkey。
+    sign-out-all: 全部登出
+    passkey-no: 沒有成功。
+    passkey-old: 這個瀏覽器不支援 passkey。
+    no-url: 這個伺服器沒有設定 PUBLIC_URL，所以不能用 passkey。
     errors:
-      no-key: 這個伺服器沒有設定 ADMIN_KEY，所以沒有人能登入。
+      no-key: 這個伺服器沒有設定鑰匙，也沒有設定寄信，所以不能這樣登入。
+      link: 這個連結過期或用過了，請重新寄一次。
+      mails: 十五分鐘內已經寄了三封信，每一封的連結都能用，垃圾信匣也找一下。
+      mail: 信寄不出去，原因在伺服器的紀錄裡。
+      passkey: 這把 passkey 在這裡沒有成功，請再試一次，或用別的方式登入。
+      sure: 請先在 passkey 頁再用一次你的 passkey。
+      name: passkey 要有名稱，最多 60 個字。
+      last: 這是最後一把 passkey，而且沒有別的登入方式。請先設定鑰匙或寄信。
       wrong: 鑰匙不對。
       tries: 試太多次了，請等十分鐘。
       signed-out: 你已經登出了。
@@ -60,6 +121,35 @@ admin-words =::
       nothing: 這個網址沒有東西。
       no-row: 沒有指定是哪一筆。
       failed: 沒有成功：
+
+# The mails to the operator: `text`, what it is about, then `more`.
+admin-mails =::
+  en:
+    link:
+      subject: sign-in link
+      text: Open this link to sign in as the operator. It works once, for 15 minutes.
+      more: If you did not ask for it, someone else pressed the button. They can't use the link, so you can ignore this mail.
+    added:
+      subject: a passkey was added
+      text: A passkey was added to the operator's page. Its name is
+      more: If that was not you, sign in with a new link, delete it, and sign out everywhere.
+    deleted:
+      subject: a passkey was deleted
+      text: A passkey was deleted from the operator's page. Its name was
+      more: If that was not you, sign in with a new link and look at the passkeys and the log.
+  zh:
+    link:
+      subject: 登入連結
+      text: 打開這個連結，就能以管理者身分登入。只能用一次，15 分鐘內有效。
+      more: 如果不是你要的，那是別人按了按鈕。對方拿不到這個連結，不用理會這封信。
+    added:
+      subject: 加了一把 passkey
+      text: 管理頁加了一把 passkey，名稱是
+      more: 如果不是你做的，請寄一個新連結登入，刪掉它，再按「全部登出」。
+    deleted:
+      subject: 刪了一把 passkey
+      text: 管理頁刪了一把 passkey，名稱是
+      more: 如果不是你做的，請寄一個新連結登入，檢查 passkey 和操作紀錄。
 
 # The page's style sheet.
 admin-style =: |
@@ -111,6 +201,9 @@ ADMIN-HEADERS =::
   cache-control: no-store
   vary: accept-language
 
+# What a page with ADMIN-SCRIPT may do more: run it, and ask this server.
+admin-script-policy =: "; script-src 'self'; connect-src 'self'"
+
 # 'zh' for a browser that asks for Chinese before English, else 'en'.
 defn admin-tongue(req):
   asked =: clojure::string/lower-case(str(header(req 'accept-language')))
@@ -140,7 +233,7 @@ defn admin-page(req status at title body):
     when req.admin-session:
       admin-el 'header' {}:
         =>: hash-map('strong' str(get(req.admin 'title' 'Admin')))
-        =>: hash-map('nav' into([menu('/admin' 'overview' w('overview'))] screens))
+        =>: hash-map('nav' conj(into([menu('/admin' 'overview' w('overview'))] screens) menu('/admin/passkeys' 'passkeys' w('passkeys'))))
         =>: admin-form-of(req '/admin/sign-out' [admin-el('button' {'type' 'submit'} w('sign-out'))])
   meta =: \(admin-el('meta' _))
   head =:
@@ -149,8 +242,11 @@ defn admin-page(req status at title body):
       meta({'name' 'viewport' 'content' 'width=device-width, initial-scale=1'})
       hash-map('title' str(title))
       hash-map('style' hash-map('raw' admin-style))
+      when(req.admin-script admin-el('script' {'src' '/admin/passkeys.js' 'defer' true}))
   tree =: vector({'doctype' nil} admin-el('html' hash-map('lang' w('lang')) hash-map('head' head) hash-map('body' [bar hash-map('main' into([hash-map('h1' str(title))] body))])))
-  =>: html(status html-string(tree) ADMIN-HEADERS)
+  policy =: 'content-security-policy'
+  headers =: if(req.admin-script assoc(ADMIN-HEADERS policy str(get(ADMIN-HEADERS policy) admin-script-policy)) ADMIN-HEADERS)
+  =>: html(status html-string(tree) headers)
 
 # A form that this session sent.
 defn- admin-form-of(req action kids):
@@ -169,15 +265,27 @@ defn admin-refuse:
         words =: if(more str(said ' ' more) said)
         =>: admin-page(req status nil admin-word(req 'back') [{'p.note.wrong' words} {'p' admin-el('a' {'href' '/admin'} admin-word(req 'back'))}])
 
-# The page that asks for the key.
+# The page to sign in on: with a passkey, by mail and with the key, as far as
+# the server has them.
 defn admin-sign-in-page(req): admin-sign-in-form(req 200 nil)
 
 defn- admin-sign-in-form(req status wrong):
-  w =: \(admin-word(req _))
-  note =: when(wrong {'p.note.wrong' get(w('errors') wrong)})
-  field =: admin-el('input' {'type' 'password' 'name' 'key' 'required' true 'autofocus' true 'autocomplete' 'current-password'})
-  form =: admin-el('form' {'method' 'post' 'action' '/admin/sign-in' 'class' 'row'} {'label' [w('key') field]} admin-el('button' {'type' 'submit' 'class' 'go'} w('sign-in')))
-  =>: admin-page(req status nil w('sign-in') [note form])
+  asks:
+    r =: ask(sql('SELECT id FROM admin_passkeys WHERE host = ? LIMIT 1' str(admin-host(req))))
+    ways =: remove(nil? [when(seq(get(r 'rows')) admin-by-passkey(req)) when(admin-mail(req) admin-by-mail(req)) when(get(req.admin 'key') admin-by-key(req))])
+    when empty?(ways): admin-refuse(req 503 'no-key')
+    note =: when(wrong {'p.note.wrong' get(admin-word(req 'errors') wrong)})
+    =>: admin-page(assoc(req 'admin-script' true) status nil admin-word(req 'sign-in') vec(cons(note ways)))
+
+defn- admin-by-passkey(req): admin-passkey-form(req '/admin/sign-in/passkey' {'data-passkey' 'use' 'data-challenge' '/admin/sign-in/challenge'} admin-word(req 'passkey') [])
+
+defn- admin-by-mail(req):
+  form =: admin-el('form' {'method' 'post' 'action' '/admin/sign-in/mail'} admin-el('button' {'type' 'submit'} admin-word(req 'or-mail')))
+  =>: hash-map('div' [form {'p.soft' admin-word(req 'mail-why')}])
+
+defn- admin-by-key(req):
+  field =: admin-el('input' {'type' 'password' 'name' 'key' 'required' true 'autocomplete' 'current-password'})
+  =>: admin-el('form' {'method' 'post' 'action' '/admin/sign-in' 'class' 'row'} {'label' [admin-word(req 'key') field]} admin-el('button' {'type' 'submit'} admin-word(req 'or-key')))
 
 # The first page: each screen's numbers.
 defn admin-home-page(req parts):

@@ -487,6 +487,7 @@ jobs:
           GH_OAUTH_CLIENT_ID: ${{ secrets.GH_OAUTH_CLIENT_ID }}
           GH_OAUTH_CLIENT_SECRET: ${{ secrets.GH_OAUTH_CLIENT_SECRET }}
           GAYMEROOM_ADMIN_KEY: ${{ secrets.GAYMEROOM_ADMIN_KEY }}
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
           EAVELINE_POST_ADMIN_KEY: ${{ secrets.EAVELINE_POST_ADMIN_KEY }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
@@ -504,10 +505,13 @@ jobs:
           admin=()
           if [ -n "$GAYMEROOM_ADMIN_KEY" ]; then admin=(--secret gaymeroom:ADMIN_KEY=GAYMEROOM_ADMIN_KEY); fi
           if [ -n "$EAVELINE_POST_ADMIN_KEY" ]; then admin+=(--secret eaveline-post:ADMIN_KEY=EAVELINE_POST_ADMIN_KEY); fi
+          # gaymeroom mails its operator sign-in links, from the account's own workers.dev name.
+          mail=()
+          if [ -n "$ADMIN_EMAIL" ]; then mail=(--var "gaymeroom:ADMIN_EMAIL=$ADMIN_EMAIL" --var gaymeroom:EMAIL_PROVIDER=worker --var gaymeroom:EMAIL_FROM=gaymeroom@bogay.workers.dev); fi
           for a in gloamwell-hall quillmoot-server fernreach-post eaveline-post; do
             if [ -n "${EX:-}" ] && [ -d "$EX/$a" ]; then apps="$apps $a=$EX/$a"; fi
           done
-          scripts/website-servers.sh --var "leaderboard:BOARDS=$BOARDS" "${oauth[@]}" "${admin[@]}" website/dist/site/servers.json $apps
+          scripts/website-servers.sh --var "leaderboard:BOARDS=$BOARDS" "${oauth[@]}" "${admin[@]}" "${mail[@]}" website/dist/site/servers.json $apps
           echo "/servers.json: $(tr -d '\n' < website/dist/site/servers.json)" | tee -a "$GITHUB_STEP_SUMMARY"
 
       # /servers.json names the shelf last, as the relay's step writes the file anew.

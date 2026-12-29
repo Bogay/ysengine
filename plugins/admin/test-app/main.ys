@@ -53,5 +53,7 @@ NOTES =::
     odd: {title: Only for even ones, when:: \(even?(_.id)), do:: \(do(_1 _2 _3 nil))}
     new: {title: New note, fields: {words: {title: Words}}, do:: note-new}
 
-defn admin-options(req): hash-map('key' req.secrets.ADMIN_KEY 'title' 'Notes' 'screens' [NOTES])
+defn admin-options(req):
+  mail =: hash-map('to' req.env.ADMIN_EMAIL 'send' email-send)
+  =>: hash-map('key' req.secrets.ADMIN_KEY 'mail' mail 'title' 'Notes' 'screens' [NOTES])
 defn admin(next): admin-with(next admin-options)

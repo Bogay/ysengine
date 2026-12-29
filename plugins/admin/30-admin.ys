@@ -7,7 +7,11 @@
 #   middleware =:: [admin]
 #   defn admin(next): admin-with(next admin-options)
 #   defn admin-options(req):
-#     hash-map('key' req.secrets.ADMIN_KEY 'title' 'My games' 'screens' SCREENS)
+#     mail =: hash-map('to' req.env.ADMIN_EMAIL 'send' email-send)
+#     =>: hash-map('key' req.secrets.ADMIN_KEY 'mail' mail 'title' 'My games' 'screens' SCREENS)
+#
+# The key, the mail or both: 'key' signs in by typing it, 'mail' by a link
+# mailed to the operator, and either way they can then add passkeys.
 #
 # A screen is a map (every title is text, or {'en' text 'zh' text}):
 #   'name'     in its address, /admin/<name>
@@ -31,6 +35,18 @@ ADMIN-ROUTES =::
 - [GET,  /admin,                         admin-home,   [admin-check]]
 - [GET,  /admin/sign-in,                 admin-sign-in-page]
 - [POST, /admin/sign-in,                 admin-sign-in]
+- [POST, /admin/sign-in/mail,            admin-mail-link]
+- [GET,  /admin/sign-in/link,            admin-link-page]
+- [POST, /admin/sign-in/link,            admin-link-use]
+- [POST, /admin/sign-in/challenge,       admin-sign-in-challenge]
+- [POST, /admin/sign-in/passkey,         admin-passkey-in]
+- [GET,  /admin/passkeys.js,             admin-script]
+- [GET,  /admin/passkeys,                admin-passkeys-page,     [admin-check]]
+- [POST, /admin/passkeys/challenge,      admin-passkeys-challenge, [admin-check]]
+- [POST, /admin/passkeys/confirm,        admin-passkey-confirm,   [admin-check]]
+- [POST, /admin/passkeys/add,            admin-passkey-add,       [admin-check]]
+- [POST, /admin/passkeys/delete,         admin-passkey-delete,    [admin-check]]
+- [POST, /admin/passkeys/sign-out-all,   admin-sign-out-all,      [admin-check]]
 - [POST, /admin/sign-out,                admin-sign-out, [admin-check]]
 - [GET,  /admin/:screen,                 admin-list,   [admin-check]]
 - [POST, /admin/:screen/do/:action,      admin-do,     [admin-check]]
@@ -54,10 +70,11 @@ ADMIN-LOG-SCREEN =::
     action: {title: {en: Action, zh: 動作}, kind: text}
     target: {title: {en: On, zh: 對象}, kind: text}
     result: {title: {en: Result, zh: 結果}, kind: text}
+    who: {title: {en: Signed in by, zh: 登入方式}, kind: text}
   rows:: \(admin-log-rows(_1 _2))
 
 # Middleware: gives the admin routes the options that `options` (a function of
-# the request) says: 'key', 'screens' and 'title'.
+# the request) says: 'key', 'mail', 'screens' and 'title'.
 defn admin-with(next options):
   fn(req):
     if re-find(/^\/admin(\/|$)/ req.path):
@@ -71,7 +88,7 @@ defn admin-with(next options):
 #
 # The cookie holds a random id. kv keeps the session under the HMAC of that
 # id by the operator's key, so a copy of the database opens nothing, and a new
-# key ends every session. The cookie's name has __Host- on https: another
+# key ends every session; without a key, under its SHA-256. The cookie's name has __Host- on https: another
 # site under the same domain can't set it.
 
 defn- admin-secure?(req): clojure::string/starts-with?(str(get-in(req ['env' 'PUBLIC_URL'])) 'https://')
@@ -82,7 +99,9 @@ defn- admin-cookie(req sid seconds):
   =>: str(admin-cookie-name(req) '=' sid '; Path=/; Max-Age=' seconds '; HttpOnly; SameSite=Strict' secure)
 
 defn- admin-session-key(req sid k):
-  ask: hmac-sha256(get-in(req ['admin' 'key']) str('admin-session:' sid)) \(k(str('admin-session:' _)))
+  key =: get-in(req ['admin' 'key'])
+  what =: str('admin-session:' sid)
+  =>: ask(if(key hmac-sha256(key what) sha256(what)) \(k(str('admin-session:' _))))
 
 # Middleware: only the operator, by the cookie of a signed-in browser or by
 # `Authorization: Bearer <key>` (a script: answers are JSON then).
@@ -91,7 +110,6 @@ defn admin-check(next):
     sid =: get-in(req ['cookies' admin-cookie-name(req)])
     cond:
       nil?(req.admin): die('the admin routes need admin-with in the middleware')
-      not(get(req.admin 'key')): admin-refuse(req 503 'no-key')
       some?(header(req 'authorization')): admin-bearer(next assoc(req 'admin-api' true))
       not(re-matches(/[0-9a-f]{64}/ str(sid))): admin-to-sign-in(req)
       else:
@@ -100,17 +118,16 @@ defn admin-check(next):
             ask kv-get(key):
               fn(r):
                 s =: get(r 'value')
-                cond:
-                  not(map?(s)): admin-to-sign-in(req)
-                  contains?({'GET' 1 'HEAD' 1} req.method): next(assoc(req 'admin-session' s 'admin-key' key))
-                  else: admin-form(next assoc(req 'admin-session' s 'admin-key' key))
+                in =: assoc(req 'admin-session' s 'admin-key' key)
+                go =: \(if(contains?({'GET' 1 'HEAD' 1} req.method) next(in) admin-form(next in)))
+                =>: if(map?(s) admin-session-good(s \(if(_ go() admin-to-sign-in(req)))) admin-to-sign-in(req))
 
 defn- admin-bearer(next req):
   over =: fn([_ _] admin-refuse(req 429 'tries'))
   same =:
     fn():
       ask: same-secret(get(req.admin 'key') str(bearer(req))) \(if((_ == true) next(req) admin-refuse(req 401 'wrong')))
-  =>: rate-check(req 'admin-api' 120 60 rate-by-ip(req) same over)
+  =>: if(get(req.admin 'key') rate-check(req 'admin-api' 120 60 rate-by-ip(req) same over) admin-refuse(req 503 'no-key'))
 
 # A form counts only from this very site (other sites under one domain are
 # "same-site" to a browser), with the session's token in it.
@@ -133,23 +150,16 @@ defn- admin-to-sign-in(req):
 
 # POST /admin/sign-in: the operator's key, as a form.
 defn admin-sign-in(req):
-  over =: fn([_ _] admin-refuse(req 429 'tries'))
   key =: when(map?(req.body) get(req.body 'key'))
   cond:
     not(get(req.admin 'key')): admin-refuse(req 503 'no-key')
-    not(admin-own-page?(req)): admin-refuse(req 403 'page')
-    else: rate-check(req 'admin-sign-in' ADMIN-TRIES 600 rate-by-ip(req) \(admin-sign-in-with(req clojure::string/trim(str(key)))) over)
+    else: admin-knock(req \(admin-sign-in-with(req clojure::string/trim(str(key)))))
 
 defn- admin-sign-in-with(req key):
   asks:
     same =: ask(same-secret(get(req.admin 'key') key))
     when-not (same == true): admin-sign-in-form(req 401 'wrong')
-    r =: ask-all([random-hex(32) random-hex(16)])
-    at =: admin-session-key(req first(r) identity)
-    put =: ask(kv-put(at hash-map('csrf' second(r) 'at' req.now) (ADMIN-HOURS * 3600)))
-    when-not get(put 'ok'): admin-refuse(req 503 'store')
-    _ =: admin-log(req 'admin' 'sign-in' '' 'ok')
-    =>: reply(303 hash-map('location' '/admin' 'set-cookie' admin-cookie(req first(r) (ADMIN-HOURS * 3600))))
+    =>: admin-start(req {'how' 'key'} ADMIN-HOURS '/admin')
 
 # POST /admin/sign-out.
 defn admin-sign-out(req):
@@ -160,11 +170,11 @@ defn admin-sign-out(req):
 
 # Write one line into the log. Asks; gives the insert's answer.
 defn admin-log(req screen action target result):
-  ask: sql('INSERT INTO admin_log (at, screen, action, target, result) VALUES (?, ?, ?, ?, ?)' req.now screen action str(target) str(result))
+  ask: sql('INSERT INTO admin_log (at, screen, action, target, result, who) VALUES (?, ?, ?, ?, ?, ?)' req.now screen action str(target) str(result) admin-who(req))
 
 # The rows of the log's screen.
 defn admin-log-rows(req q):
-  ask: sql('SELECT id, at, screen, action, target, result FROM admin_log WHERE instr(lower(target), lower(?)) > 0 ORDER BY id DESC LIMIT ? OFFSET ?' q.search q.limit q.offset)
+  ask: sql('SELECT id, at, screen, action, target, result, who FROM admin_log WHERE instr(lower(target), lower(?)) > 0 ORDER BY id DESC LIMIT ? OFFSET ?' q.search q.limit q.offset)
 
 # ---- the screens
 

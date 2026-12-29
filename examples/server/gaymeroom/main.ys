@@ -117,6 +117,7 @@ defn games(next): shelf-with(next shelf-options)
 
 defn admin-options(req)::
   key:: req.secrets.ADMIN_KEY
+  mail:: hash-map('to' req.env.ADMIN_EMAIL 'send' email-send)
   title: GAYmeroom
   screens:: vec(concat(share-screens(report-options) auth-player-screens(forget-player) CLOUD-SAVE-SCREENS CREATION-LINKS-SCREENS SHELF-SCREENS))
 

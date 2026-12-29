@@ -42,9 +42,13 @@ pub const PACKAGES: &[Package] = &[
         requires: &["rate-limit", "html"],
         files: &[
             ("30-admin.ys", include_str!("../../../plugins/admin/30-admin.ys")),
+            ("35-admin-ways.ys", include_str!("../../../plugins/admin/35-admin-ways.ys")),
             ("40-admin-page.ys", include_str!("../../../plugins/admin/40-admin-page.ys")),
         ],
-        migrations: &[("001-admin.sql", include_str!("../../../plugins/admin/migrations/001-admin.sql"))],
+        migrations: &[
+            ("001-admin.sql", include_str!("../../../plugins/admin/migrations/001-admin.sql")),
+            ("002-passkeys.sql", include_str!("../../../plugins/admin/migrations/002-passkeys.sql")),
+        ],
     },
     Package {
         name: "session",

@@ -280,7 +280,8 @@ As the block runs, each line's value is looked at:
   its own `asks:` block) is done, and its answer is the value;
 - a reply (`json`, `text`, `reply`, ..) ends the block with that reply, so
   `when bad: json(400 ..)` on a line of its own returns early;
-- anything else is a plain value.
+- anything else is a plain value, and the block goes on: `when bad: nil` ends nothing, so a block that
+  gives a value picks it on its last line (`=>: when(good row)`).
 
 `when`, `when-not`, `if` and `do` inside a block are blocks too. An ask must be a line's
 whole value: `str('cs_' ask(..))` can't wait for the answer, and is an error when the
