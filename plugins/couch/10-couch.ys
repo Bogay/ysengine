@@ -17,6 +17,7 @@
 # These don't sit a player down, so a worn stick or a leaning elbow doesn't.
 COUCH-DIRECTIONS =:: [left, right, up, down]
 
+# The actions of a seat that presses nothing.
 COUCH-NO-ACT =:: {held: {}, pressed: {}, released: {}, strength: {}}
 
 # The bindings a seat plays with, under their plain names: for one on a set of
