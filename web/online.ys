@@ -38,6 +38,11 @@ defn new-room(relay game):
     now =: ask(now-ms())
     =>: "$relay/$game-$(rem(now 100000))"
 
+# What a player gets of a test's netcode argument: nothing for "config", so that each machine
+# takes it from the game's config by itself.
+defn netcode-args(netcode): if((netcode == 'config') [] vector('--netcode' netcode))
+defn netcode-query(netcode): if((netcode == 'config') '' str('&netcode=' netcode))
+
 # A player on the desktop: {"name" "log"}.
 defn desktop-player(display game room name args):
   asks:

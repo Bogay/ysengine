@@ -12,9 +12,10 @@
 #      tick past Bob's leaving, so Ann's game went on without him.
 # Pictures of Ann's window and Cy's page go to out/.
 #
-#   gay script web/open-seats.e2e.ys [lockstep|rollback] [ws://HOST:PORT]
+#   gay script web/open-seats.e2e.ys [config|lockstep|rollback] [ws://HOST:PORT]
 #
-# "rollback" plays campfire with rollback netcode on both machines (its config
+# "config", the default, tells neither machine a netcode: each takes it from the game's
+# config, and they must agree. "rollback" plays campfire with rollback netcode on both machines (its config
 # says lockstep), so a newcomer catches up and guesses as a rollback game does.
 # An address plays through a relay already running (the Worker under
 # `wrangler dev`, say) instead of starting examples/server/relay on gay-server.
@@ -27,21 +28,21 @@ NEWS =:: |
   const s = await window.game.getState();
   return [s?.net?.meta?.[1]?.name, s?.news];
 
-defn main(netcode='lockstep' given=nil):
+defn main(netcode='config' given=nil):
   asks:
     relay =: if(given ask-value(given) start-relay())
     base =: serve-web()
     room =: new-room(relay 'campfire')
     display =: start-display('800x500')
-    ann =: desktop-player(display 'campfire' room 'Ann' ['--netcode' netcode])
-    open =: fn([name] page-player(base 'campfire' room name "&netcode=$netcode"))
+    ann =: desktop-player(display 'campfire' room 'Ann' netcode-args(netcode))
+    open =: fn([name] page-player(base 'campfire' room name netcode-query(netcode)))
     wait-until: 60 'Ann starts the room alone' [ann] fn([] started(ann))
     ask: sleep(2500)
 
     bob =: open('Bob')
     b0 =: stands(bob 'Bob')
     check 'Bob gets the next seat': b0.me 1
-    check "he plays by $netcode": b0.rollback (netcode == 'rollback')
+    check "he plays by the netcode of $netcode": b0.rollback (netcode == 'rollback')
     wd-press: bob 'left' 600
     came =: heard(ann JOINED 0 'Bob joins')
     tick =: both-match(ann bob 'Bob' came)

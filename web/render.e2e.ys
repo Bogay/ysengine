@@ -30,33 +30,38 @@ SAME-PLACE =:: |
 # cache): [backend, error, whether it is one flat colour].
 DRAW =:: |
   const g = window.game, name = arguments[0];
-  if (!g.renderer) return ['none', g.error ?? null, true];
-  g.paused = true;
-  // The same room on both renderers: a resizable game's size follows its
-  // window (play.js fit), and the page's layout around it may differ by a
-  // line between runs (231x294 vs 231x307 once), so pin it here.
-  if (g.config.resizable) {
-    g.layout(1100, 700);
-    g.layout = () => {};
-  }
-  await g.start(1);
-  // Two ticks with no input (some games lay out on their first update).
-  const rate = g.config['tick-rate'];
-  for (let i = 0; i < 2; i++) await g.exclusive(() => g.update(rate > 0 ? 1 / rate : 0));
-  // Assets (fonts, sprites) are fetched as the renderer meets them,
-  // and each arrival draws again: draw once, and give them time to land.
-  g.render();
-  await new Promise((r) => setTimeout(r, 1500));
-  g.renderer.capture();
-  g.render();
-  const px = await g.renderer.takePixels();
-  if (!px) return [g.renderer.backend, g.error ?? 'no pixels read back', true];
-  const d = px.data;
   const cache = await caches.open('render-e2e');
-  await cache.put(`/${name}`, new Response(new Blob([d]), { headers: { width: px.width, height: px.height } }));
-  let flat = true;
-  for (let i = 4; flat && i < d.length; i += 4) flat = d[i] === d[0] && d[i + 1] === d[1] && d[i + 2] === d[2];
-  return [g.renderer.backend, g.error ?? null, flat];
+  await cache.delete(`/${name}`);  // the game before this one's
+  if (!g?.renderer || !g.hasState) return ['none', g?.error ?? 'the game never opened', true];
+  try {
+    g.paused = true;
+    // The same room on both renderers: a resizable game's size follows its
+    // window (play.js fit), and the page's layout around it may differ by a
+    // line between runs (231x294 vs 231x307 once), so pin it here.
+    if (g.config.resizable) {
+      g.layout(1100, 700);
+      g.layout = () => {};
+    }
+    await g.start(1);
+    // Two ticks with no input (some games lay out on their first update).
+    const rate = g.config['tick-rate'];
+    for (let i = 0; i < 2; i++) await g.exclusive(() => g.update(rate > 0 ? 1 / rate : 0));
+    // Assets (fonts, sprites) are fetched as the renderer meets them,
+    // and each arrival draws again: draw once, and give them time to land.
+    g.render();
+    await new Promise((r) => setTimeout(r, 1500));
+    g.renderer.capture();
+    g.render();
+    const px = await g.renderer.takePixels();
+    if (!px) return [g.renderer.backend, g.error ?? 'no pixels read back', true];
+    const d = px.data;
+    await cache.put(`/${name}`, new Response(new Blob([d]), { headers: { width: px.width, height: px.height } }));
+    let flat = true;
+    for (let i = 4; flat && i < d.length; i += 4) flat = d[i] === d[0] && d[i + 1] === d[1] && d[i + 2] === d[2];
+    return [g.renderer.backend, g.error ?? null, flat];
+  } catch (e) {
+    return [g.renderer.backend, String(e), true];
+  }
 
 # Compare the two kept frames: {sizes, differ (pixels off by more than 8 levels), of, where}.
 # Where they differ, so a failure on a machine whose pictures can't be fetched still says it.
@@ -64,9 +69,11 @@ COMPARE =:: |
   const cache = await caches.open('render-e2e');
   const kept = async (name) => {
     const r = await cache.match(`/${name}`);
+    if (!r) return null;
     return { w: Number(r.headers.get('width')), h: Number(r.headers.get('height')), d: new Uint8Array(await r.arrayBuffer()) };
   };
   const a = await kept('webgpu'), b = await kept('webgl');
+  if (!a || !b) return { same: false, sizes: 'a renderer gave no frame', of: 0, differ: 0, where: null };
   const out = { same: a.w === b.w && a.h === b.h, sizes: `${a.w}x${a.h} and ${b.w}x${b.h}`, of: a.w * a.h, differ: 0, where: null };
   if (!out.same) return out;
   let x0 = Infinity, y0 = Infinity, x1 = -1, y1 = -1, first;
@@ -84,6 +91,7 @@ COMPARE =:: |
 SAVE =:: |
   const [kept, name] = arguments;
   const r = await (await caches.open('render-e2e')).match(`/${kept}`);
+  if (!r) return;
   const c = document.createElement('canvas');
   c.width = Number(r.headers.get('width')); c.height = Number(r.headers.get('height'));
   c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(await r.arrayBuffer()), c.width, c.height), 0, 0);
@@ -141,7 +149,8 @@ defn frame-of(b base game renderer):
   asks:
     page-logs: b
     fresh-page: b str(base "play.html?renderer=$renderer&res=game&offscreen#$game")
-    wd-wait: b 'return !!(window.game?.hasState || window.game?.error)' {'timeout' 120}
+    # The page gives up first: a game that never opens fails its checks, and the next one goes on.
+    wd-wait: b 'return !!(window.game?.hasState || window.game?.error) || performance.now() > 110000' {'timeout' 120}
     drawn =: page-js(b DRAW [renderer])
     errors =: wd-errors(b)
     errors =: remove(\(says(_ /Failed to load resource/)) mapv(\(get(_ 'message')) errors))
