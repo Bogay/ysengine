@@ -44,7 +44,7 @@ mod scenes;
 mod shader;
 mod shader_flow;
 
-pub use private::{plugin_clash, plugin_of, public_names};
+pub use private::{plugin_clash, plugin_of, private_names, public_names};
 
 /// The path the prelude goes by in answers (its text is `prelude`'s answer).
 pub const PRELUDE_FILE: &str = "prelude.ys";

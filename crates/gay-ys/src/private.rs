@@ -55,7 +55,7 @@ impl Privates {
         self.0.values_mut().flat_map(HashMap::values_mut).for_each(|p| p.live = false);
     }
 
-    fn add(&mut self, plugin: &str, name: &Rc<str>) {
+    pub(crate) fn add(&mut self, plugin: &str, name: &Rc<str>) {
         let p = self.0.entry(Rc::from(plugin)).or_default().entry(name.clone()).or_insert_with(|| Private {
             var: Rc::new(Var { name: name.clone(), value: RefCell::new(Value::Nil), bound: Cell::new(false), is_macro: Cell::new(false) }),
             live: true,

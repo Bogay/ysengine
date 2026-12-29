@@ -211,6 +211,10 @@ pub fn migrations_in(table: &[Package], names: &[String]) -> Result<Vec<(String,
 /// Load `files` ([`files_for`]) into `inst`: each package's `defn-` names
 /// are its own.
 pub(crate) fn load(inst: &mut gay_ys_host::Instance, files: &[(&str, &str, &str)]) -> Result<(), String> {
+    // Every file of a package sees its private names, those of a later file too.
+    for of in files.chunk_by(|a, b| a.0 == b.0) {
+        inst.note_private(of[0].0, &of.iter().map(|f| f.2).collect::<Vec<_>>());
+    }
     for (package, file, src) in files {
         inst.eval_plugin_file(package, file, &as_ys(src), gay_ys_host::EVAL_LIMIT_MS).map_err(|e| format!("plugin file {file}: {e}"))?;
     }
@@ -243,6 +247,20 @@ pub fn as_ys(src: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// admin's first file calls private functions of its second one.
+    #[test]
+    fn a_file_calls_a_private_function_of_a_later_one() {
+        let mut inst = gay_ys_host::Instance::new();
+        let files = [
+            ("a", "10-a.ys", "defn a-one(): two() + 1\n"),
+            ("a", "20-a.ys", "defn- two(): 2\n"),
+            ("b", "10-b.ys", "defn b-one(): two()\ndefn- two(): 20\n"),
+        ];
+        load(&mut inst, &files).unwrap();
+        assert_eq!(inst.call("a-one", &[]).unwrap(), serde_json::json!(3));
+        assert_eq!(inst.call("b-one", &[]).unwrap(), serde_json::json!(20));
+    }
 
     #[test]
     fn no_two_packages_share_a_public_name() {

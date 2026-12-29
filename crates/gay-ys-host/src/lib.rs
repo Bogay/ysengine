@@ -354,6 +354,12 @@ impl Instance {
         self.eval_file_value_owned(file, src, "", ms)
     }
 
+    /// Before `plugin`'s `files` load one by one ([`Instance::eval_plugin_file`]): note
+    /// the names they define with `defn-`, so a file sees those of a later one too.
+    pub fn note_private(&mut self, plugin: &str, files: &[&str]) {
+        self.rt.note_private(plugin, &code::private_names(files));
+    }
+
     /// `eval_file` of a file of `plugin`, which sees that plugin's `defn-`
     /// names and adds its own to them.
     pub fn eval_plugin_file(&mut self, plugin: &str, file: &str, src: &str, ms: f64) -> Result<Json, Error> {

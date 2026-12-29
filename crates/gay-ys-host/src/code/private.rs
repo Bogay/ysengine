@@ -57,6 +57,14 @@ pub fn public_names(text: &str) -> Vec<(u32, u32, String)> {
     out
 }
 
+/// The names a plugin's `files` define with `defn-` alone: one that a file of
+/// it also defines publicly is public.
+pub fn private_names(files: &[&str]) -> Vec<String> {
+    let public: Vec<String> = files.iter().flat_map(|f| public_names(f)).map(|(_, _, n)| n).collect();
+    let name = |line: &str| line.strip_prefix("defn- ")?.trim_start().split(['(', ':', ' ']).next().map(str::to_string);
+    files.iter().flat_map(|f| f.lines()).filter_map(name).filter(|n| !n.is_empty() && !public.contains(n)).collect()
+}
+
 /// The first public name two plugins both define, as the error that stops
 /// the program: they share one namespace, so one would silently replace the
 /// other. `names` is (plugin, file, name) in load order.

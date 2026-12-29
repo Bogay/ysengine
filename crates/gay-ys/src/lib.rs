@@ -483,6 +483,13 @@ impl Runtime {
         var_refs::find_var_references(names)
     }
 
+    /// Note that `plugin` defines `names` with `defn-`, before its files load one
+    /// by one: a file may call a private function of a later one.
+    pub fn note_private(&mut self, plugin: &str, names: &[String]) {
+        let mut privates = self.env.privates.borrow_mut();
+        names.iter().for_each(|n| privates.add(plugin, &Rc::from(n.as_str())));
+    }
+
     /// Forget which names plugins keep private, before the whole program
     /// loads again ([`Runtime::load_owned`] notes them anew).
     pub fn retire_private(&mut self) {
