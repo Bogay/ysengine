@@ -20,8 +20,10 @@ USER 65532:65532
 WORKDIR /data
 VOLUME /data
 EXPOSE 8787
-# The app is /app, mounted or copied in, and the database goes in /data: /app can be read-only.
+# The app is /app, mounted or copied in. app.yaml's relative db: and blobs: are in /data, for
+# every gay-server command, so /app can be read-only.
+ENV GAY_SERVER_DATA=/data
 # The port is app.yaml's (8787 without one), and --host 0.0.0.0 lets docker publish it. Flags
 # after the image's name in docker run are added to these, and a flag given twice counts the
 # last time.
-ENTRYPOINT ["gay-server", "run", "/app", "--host", "0.0.0.0", "--db", "/data/app.sqlite"]
+ENTRYPOINT ["gay-server", "run", "/app", "--host", "0.0.0.0"]
