@@ -1,0 +1,1 @@
+{"type":"webauthn.get","challenge":"C6gQLE94g1j9qae2GWdXhdFIsLFJOR6FKuc8JiXQZTQ","origin":"http://localhost:9911","crossOrigin":false,"other_keys_can_be_added_here":"do not compare clientDataJSON against a template. See https://goo.gl/yabPex"}

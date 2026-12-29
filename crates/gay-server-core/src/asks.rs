@@ -21,7 +21,7 @@ use crate::{blobs, channels, crypto, http, plugin_file};
 use serde_json::{json, Value};
 
 /// Every kind of ask, for the error on an unknown one.
-pub const KINDS: &[&str] = &["fetch", "sleep", "sql", "sql-batch", "kv", "hash", "hmac", "same", "random", "jwt", "sign-jwt", "id-token", "channel", "password-hash", "password-check", "blob", "did-signed", "upload-url", "job", "plugin-file"];
+pub const KINDS: &[&str] = &["fetch", "sleep", "sql", "sql-batch", "kv", "hash", "hmac", "same", "random", "jwt", "sign-jwt", "id-token", "passkey-made", "passkey-check", "channel", "password-hash", "password-check", "blob", "did-signed", "upload-url", "job", "plugin-file"];
 
 pub fn failed(msg: impl std::fmt::Display) -> Value {
     json!({"ok": false, "status": 0, "error": msg.to_string()})

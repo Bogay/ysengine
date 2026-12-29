@@ -24,10 +24,12 @@ use std::fmt;
 use std::io::BufRead;
 
 mod keys;
+mod passkey;
 mod server;
 
 use keys::pem_base64;
 pub use keys::{b64url_decode, phc_b64, Jwk, JwkKey, Jwks, PasswordAlg, PasswordHash, Pem, MAX_ARGON2_M, MAX_ARGON2_T, MAX_JWKS, MAX_PBKDF2_I, RSA_MAX_BYTES, RSA_MIN_BYTES};
+pub use passkey::{PasskeyAuth, PasskeyClient, PasskeyKey, MAX_PASSKEY_ID, MAX_PASSKEY_PART};
 pub use server::{
     body_is_text, cookie_name_ok, cookie_value_ok, media_type, multipart_boundary, percent_decode, BodyKind, FilePart, MultipartInput,
     RangeInput, RequestInput, ServerBundle, ServerCookies, ServerMultipart, ServerRange, ServerRequest, BUNDLE_MAGIC, BUNDLE_TRAILER,
@@ -202,6 +204,9 @@ input_kinds! {
     /// An OpenID Connect provider's signing keys (a JWK Set, from its
     /// `jwks_uri`), that `id-token` checks ID tokens against.
     Jwks = "jwks",
+    /// What a browser hands over from a passkey: its client data, its
+    /// authenticator data and a public key, for `passkey-made` and `passkey-check`.
+    Passkey = "passkey",
     /// A schema written as data (`schema-check`, gay-server's actor
     /// `messages:`; crates/gay-schema), read, then a value checked and
     /// filled against it. YAML: `{schema: .., value: ..}`, or a schema

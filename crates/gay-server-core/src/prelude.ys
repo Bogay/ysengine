@@ -394,6 +394,21 @@ defn verify-jwt:
 # it only a token the server got straight from the provider's token endpoint.
 defn id-token(token opts): hash-map("id-token" merge(opts hash-map("token" token)))
 
+# A passkey just made in a browser, checked. made is what the page sent, in
+# base64url: "client" (clientDataJSON), "auth" (getAuthenticatorData()) and
+# "key" (getPublicKey()). opts: "challenge" (what random-hex gave the page for
+# this once) and "url" (the site's own address, PUBLIC_URL). {"ok" true "id" i
+# "key" k "alg" a "can-sync" bool "synced" bool}: keep the id and the key; or
+# {"ok" false "error" ..}. Whoever sends it isn't known by it, so take one only from
+# someone signed in.
+defn passkey-made(made opts): hash-map("passkey-made" merge(opts hash-map("made" made)))
+
+# Someone who signs in with a passkey: does what the page sent ("client",
+# "auth" and "signature", in base64url) come from the passkey whose key is
+# kept? opts as for passkey-made. {"ok" true "can-sync" bool "synced" bool} or
+# {"ok" false "error" ..}.
+defn passkey-check(given key opts): hash-map("passkey-check" merge(opts hash-map("given" given "key" key)))
+
 # Sign claims with an hs256 or ed25519-secret key, or with an RSA private key
 # as PEM text (RS256, as a GitHub App does): {"ok" true "token" t}.
 defn sign-jwt(key claims): hash-map("sign-jwt" hash-map("key" key "claims" claims))
