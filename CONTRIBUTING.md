@@ -232,6 +232,10 @@ which starts by itself when the release pull request is merged.
    (web/engine/pkg) and its `.sha256`: `gay bundle --web` downloads it
    for engines without a checkout, so check the release lists both files (without them that
    engine's web export fails).
+   Before the tag it also builds gay-server's image from the gay-server download and tries it
+   (`scripts/server-image.sh`, in a `dry_run` too); after the release it pushes that image to
+   `ghcr.io/bogay/gay-server`. GitHub makes a new image private: after the first push, open the
+   package's settings on GitHub and make it public. If only the push fails, re-run the failed job.
 
    **The release is the commit the checks passed on.** Release: prepare makes the
    `Release <version>` commit on top of the `main` it checked and pushes it to both
