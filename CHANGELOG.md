@@ -29,7 +29,7 @@ section.
   `gay pkg add --editor ldtk-import` (or `aseprite-import`) once on that machine. In a window the editor offers
   it when a project has such files. Scenes, atlases and clips imported before work as they are
   ([docs/ldtk.md](docs/ldtk.md), [docs/aseprite.md](docs/aseprite.md)).
-- **Darker corners in 3D scenes.** The new [`ao`](docs/plugins/ao.md) plugin darkens corners, cracks and
+- **Darker corners in 3D scenes.** The new `ao` plugin darkens corners, cracks and
   the ground under things (ambient occlusion): `ao-posts` at the end of the group that draws the 3D.
 - **Compare two engines' speed.** `gay bench --against ENGINE` measures another `gay` in the same run and
   reports what got slower ([docs/performance.md](docs/performance.md#regression-check)). The committed

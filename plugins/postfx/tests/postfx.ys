@@ -1,0 +1,38 @@
+!ys-0
+# Tests for the postfx plugin: run with scripts/test-packages.sh postfx.
+
+pf-error =: \(get-in(deref(engine-shaders) [_ "error"]))
+pf-names =: \(mapv(fn([c] get(c "post")) _))
+pf-all =: postfx/posts({"fxaa" true "tonemap" true "bloom" true "ao" true})
+pf-ao =: \(postfx/posts({"ao" _}))
+pf-params =: \(mapv(fn([c] get(c "params")) _))
+defn pf-says(fx):
+  try:
+    =>: str(postfx/posts(fx))
+    catch e: clojure::string/replace(ex-message(e) str("postfx" ":" " ") "")
+
+pf-one =: \(hash-map("post" _))
+pf-mine =: vector(
+  hash-map("posts" [pf-one("z")])
+  hash-map("after" "scene" "posts" [pf-one("a")])
+  hash-map("after" "ao" "posts" [pf-one("b") pf-one("c")])
+  hash-map("after" "bloom" "posts" [pf-one("d")]))
+pf-own =: postfx/posts(hash-map("bloom" true "custom" pf-mine))
+
+=>: check(
+  expect("every shader compiles" mapv(pf-error ["postfx-ao-find" "postfx-ao-smooth" "postfx-ao-darken" "postfx-fxaa-smooth"]) [nil nil nil nil])
+  expect("the order is the plugin's" pf-names(pf-all) ["postfx-ao-find" "postfx-ao-smooth" "postfx-ao-smooth" "postfx-ao-darken" "bloom" "tonemap" "postfx-fxaa-smooth"])
+  expect("what is off gives no pass" postfx/posts({"ao" false "bloom" nil}) [])
+  expect("ao, all but the last draw into the half-size image" mapv(\(get-in(_ ["into" "size"])) pf-ao(true)) [0.5 0.5 0.5 nil])
+  expect("ao, smoothed each way once" mapv(\(get(_ "dir")) subvec(pf-params(pf-ao(true)) 1 3)) [[1 0] [0 1]])
+  expect("ao, size is kept where the engine takes it" mapv(\(get-in(pf-ao({"size" _}) [0 "into" "size"])) [0 0.3 7]) [0.0625 0.3 1])
+  expect("ao, options go to the passes that take them" vector(first(pf-params(pf-ao({"radius" 2}))) last(pf-params(pf-ao({"tint" [0.1 0 0.2] "strength" 1 "size" 1})))) [{"radius" 2 "distance" 60} {"tint" [0.1 0 0.2] "strength" 1 "part" 1}])
+  expect("bloom, its own keys over the defaults" postfx/posts({"bloom" {"strength" 0.4}}) [{"post" "bloom" "params" {"threshold" 0.8 "strength" 0.4 "radius" 1}}])
+  expect("fxaa, soft stays from 0 to 1" mapv(\(get-in(postfx/posts({"fxaa" {"soft" _}}) [0 "params" "soft"])) [-1 0 0.75 3]) [0 0 0.75 1])
+  expect("the game's own go where they say, also after an effect that is off" pf-names(pf-own) ["a" "b" "c" "bloom" "d" "z"])
+  expect("the scene is one group" postfx/scene([{"camera3d" [0 1 5]}] {"tonemap" true}) {"group" [{"camera3d" [0 1 5]} {"post" "tonemap" "params" {"exposure" 1}}]})
+  expect("a wrong effect" pf-says({"blom" true}) "fx has no \"blom\"; it takes ao, bloom, tonemap, fxaa, custom")
+  expect("a wrong option" pf-says({"ao" {"raduis" 1}}) "\"ao\" has no \"raduis\"; it takes distance, radius, size, strength, tint")
+  expect("a wrong value" pf-says({"fxaa" 0.5}) "\"fxaa\" is a map, not 0.5")
+  expect("a wrong place" pf-says({"custom" [{"after" "hud" "posts" []}]}) "\"after\" is one of scene, ao, bloom, tonemap, fxaa, not \"hud\"")
+  expect("own passes without a list" pf-says({"custom" [{"post" "x"}]}) "an item of \"custom\" has no \"post\"; it takes after, posts"))

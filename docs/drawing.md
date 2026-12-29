@@ -1146,7 +1146,7 @@ still see the whole frame and its [depth](#depth-and-the-camera-in-post-shaders)
 - The image holds what the shader returns, clear until the shader is ready in the first frames.
   Let 0 mean "nothing" in it.
 - Only a `defshader`'s post takes `into`; `bloom` and `tonemap` don't.
-- The [ao](plugins/ao.md) plugin works this way.
+- `ao` of the [postfx](plugins/postfx.md) plugin works this way.
 
 #### Render recipes
 

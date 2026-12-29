@@ -1,29 +1,26 @@
 !ys-0
-# ---- fxaa: smooth edges ----
-# An optional plugin (docs/plugins/fxaa.md): the stair steps along edges in a
-# 3D picture are found in the finished picture and blended away, after
-# Timothy Lottes' FXAA 3.11.
-#   fxaa-post()
-# gives the post pass, for the end of the group that draws the 3D.
+# ---- postfx: smooth edges ----
+# The stair steps along edges in a 3D picture are found in the finished picture
+# and blended away, after Timothy Lottes' FXAA 3.11.
 
 # How light a colour looks: the picture is linear light, the eye is not. What
 # is clear counts as darker than black, so a black thing over it has an edge.
-defshader-fn fxaa-luma(c): sqrt(max(dot(c.rgb vec3(0.299 0.587 0.114)) 0)) + (c.a - 1)
+defshader-fn postfx-fxaa-luma(c): sqrt(max(dot(c.rgb vec3(0.299 0.587 0.114)) 0)) + (c.a - 1)
 
 # Params: soft, how much dots and thin lines are softened (0 to 1).
-defshader fxaa-smooth(uv color):
+defshader postfx-fxaa-smooth(uv color):
   px =: fwidth(uv)
   # How light the pixel (m) and its eight neighbours are.
   m =: sample(uv)
-  lm =: fxaa-luma(m)
-  ln =: fxaa-luma(sample(uv + (px * vec2(0 -1))))
-  ls =: fxaa-luma(sample(uv + (px * vec2(0 1))))
-  lw =: fxaa-luma(sample(uv + (px * vec2(-1 0))))
-  le =: fxaa-luma(sample(uv + (px * vec2(1 0))))
-  nw =: fxaa-luma(sample(uv + (px * vec2(-1 -1))))
-  ne =: fxaa-luma(sample(uv + (px * vec2(1 -1))))
-  sw =: fxaa-luma(sample(uv + (px * vec2(-1 1))))
-  se =: fxaa-luma(sample(uv + (px * vec2(1 1))))
+  lm =: postfx-fxaa-luma(m)
+  ln =: postfx-fxaa-luma(sample(uv + (px * vec2(0 -1))))
+  ls =: postfx-fxaa-luma(sample(uv + (px * vec2(0 1))))
+  lw =: postfx-fxaa-luma(sample(uv + (px * vec2(-1 0))))
+  le =: postfx-fxaa-luma(sample(uv + (px * vec2(1 0))))
+  nw =: postfx-fxaa-luma(sample(uv + (px * vec2(-1 -1))))
+  ne =: postfx-fxaa-luma(sample(uv + (px * vec2(1 -1))))
+  sw =: postfx-fxaa-luma(sample(uv + (px * vec2(-1 1))))
+  se =: postfx-fxaa-luma(sample(uv + (px * vec2(1 1))))
   hi =: max(lm max(max(ln ls) max(lw le)))
   lo =: min(lm min(min(ln ls) min(lw le)))
   range =: hi - lo
@@ -47,8 +44,8 @@ defshader fxaa-smooth(uv color):
         k =: floor(1 + i + (i * i * 0.2))
         a =: uv - (px * along * k)
         b =: uv + (px * along * k)
-        da =: ((fxaa-luma(sample(a)) + fxaa-luma(sample(a + (px * side)))) * 0.5) - mid
-        db =: ((fxaa-luma(sample(b)) + fxaa-luma(sample(b + (px * side)))) * 0.5) - mid
+        da =: ((postfx-fxaa-luma(sample(a)) + postfx-fxaa-luma(sample(a + (px * side)))) * 0.5) - mid
+        db =: ((postfx-fxaa-luma(sample(b)) + postfx-fxaa-luma(sample(b + (px * side)))) * 0.5) - mid
         =>: vec4(if((acc.x == 0) if((abs(da) >= steep) k 0) acc.x) if((acc.y == 0) if((abs(db) >= steep) k 0) acc.y) if((acc.x == 0) da acc.z) if((acc.y == 0) db acc.w))
   # The nearer the end, the more the pixel takes of the other side, up to half.
   ea =: if((ends.x == 0) 20 ends.x)
@@ -63,7 +60,5 @@ defshader fxaa-smooth(uv color):
   other =: sample(uv + (px * side))
   =>: if((range < max(0.04 (hi * 0.125))) m mix(m other shift))
 
-# The post pass, a command for the end of the group that draws the 3D.
-# `soft` (0 to 1) is how much dots and thin lines are softened: 0 keeps
-# textures sharp and smooths only edges.
-defn fxaa-post(soft=0.5): hash-map("post" "fxaa-smooth" "params" hash-map("soft" max(0 min(soft 1))))
+defn- postfx-fxaa-passes(p):
+  vector: hash-map("post" "postfx-fxaa-smooth" "params" hash-map("soft" max(0 min(p.soft 1))))

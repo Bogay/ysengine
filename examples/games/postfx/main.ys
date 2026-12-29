@@ -1,0 +1,186 @@
+!ys-0
+
+# POSTFX: the postfx plugin (docs/plugins/postfx.md) over a sunlit hall. The
+# picture as it is drawn is on the left of the divider, and the same picture
+# with the effects on its right.
+#   W S / up down      walk
+#   A D / left right   turn
+#   mouse, held        drag the divider
+#   1 2 3 4            switch each effect
+#   5                  an outline of the game's own: before the smooth edges,
+#                      after them, off
+# The divider is made of two of the game's own passes: one keeps the picture
+# before every effect, one joins the two halves at the end.
+
+W =: 960
+H =: 540
+
+defn config()::
+  title: Postfx
+  about: 'Ambient occlusion, bloom, tone mapping and smooth edges over a sunlit hall, next to the plain picture. W/S walk, A/D turn, hold the mouse to drag the divider, 1 to 5 switch the effects.'
+  engine: '0.8'
+  requires: [postfx]
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#05060a'
+  graphics: {hdr: true}
+
+# The plugin's effects in its order, and the key that switches each.
+EFFECTS =:: [ao, bloom, tonemap, fxaa]
+OPTIONS =::
+  ao: {radius: 0.9, strength: 2}
+  bloom: {threshold: 1, strength: 0.35}
+  tonemap: {exposure: 1.1}
+  fxaa: true
+OUTLINE-KEY =: str(count(EFFECTS) + 1)
+
+# ---- the game's own passes
+
+defshader keep(uv color):
+  =>: sample(uv)
+
+defshader join(uv color):
+  at =: param(float)
+  side =: if((uv.x < at) image-pixel("before" uv) sample(uv))
+  =>: if((abs(uv.x - at) < (fwidth(uv).x * 1.1)) vec4(1 1 1 1) side)
+
+# Lines where the depth bends. One over the depth is straight across any flat
+# surface, so only corners and edges stand out.
+defshader outline(uv color):
+  px =: fwidth(uv)
+  c =: 1 / depth(uv)
+  l =: 1 / depth(uv - vec2(px.x 0))
+  r =: 1 / depth(uv + vec2(px.x 0))
+  u =: 1 / depth(uv - vec2(0 px.y))
+  d =: 1 / depth(uv + vec2(0 px.y))
+  bend =: max(abs((l + r) - (2 * c)) abs((u + d) - (2 * c))) / c
+  =>: if((bend > 0.02) vec4(0 0 0 1) sample(uv))
+
+# ---- the hall
+
+defn box(pos size color): hash-map("mesh" "cube" "pos" pos "scale" size "color" color)
+
+STONE =: "#8d8474"
+DARK =: "#6b6357"
+
+# One bay of the hall, 4 long: a pier between two tall windows on the sunny
+# side, a pillar and a recess on the other, and a beam across.
+defn bay(i):
+  z =: (i * 4) - 14
+  =>: vector(
+    box([-7.5 4.5 z] [1 9 1.5] STONE)
+    box([-6.9 0.2 z] [0.5 0.4 1.9] DARK)
+    box([7.5 4.5 z] [1 9 1.6] STONE)
+    box([7 0.3 z] [0.9 0.6 2] DARK)
+    box([7 7.6 z] [0.8 0.5 1.9] DARK)
+    box([0 8.6 z] [15 0.7 0.7] "#5b4a38")
+    hash-map("mesh" "cylinder" "pos" [4.4 3.8 z] "scale" [0.8 7.6 0.8] "color" "#9a917f")
+    box([4.4 0.25 z] [1.3 0.5 1.3] DARK)
+    box([4.4 7.9 z] [1.3 0.7 1.3] DARK))
+
+defn bench(z): vector(
+  box([-2.6 0.5 z] [3 0.12 0.6] "#7a5434")
+  box([-3.8 0.22 z] [0.14 0.44 0.5] "#5f4128")
+  box([-1.4 0.22 z] [0.14 0.44 0.5] "#5f4128")
+  box([-2.6 0.95 (z + 0.3)] [3 0.5 0.08] "#7a5434"))
+
+# A lamp brighter than white, for the glow.
+defn lamp(z): vector(
+  box([1.6 7.1 z] [0.05 3 0.05] "#2a2622")
+  hash-map("mesh" "sphere" "pos" [1.6 5.4 z] "scale" 0.45 "color" [6 3.4 1.4] "unlit" true)
+  hash-map("light3d" true "pos" [1.6 5.2 z] "color" "#ffc080" "range" 7 "energy" 1.2))
+
+HALL =:
+  vec: concat(
+    vector(
+      box([0 -0.5 0] [40 1 40] "#94897a")
+      box([0.9 0.03 0] [2 0.06 26] "#7d2f2c")
+      box([8.3 4.5 0] [0.6 9 34] "#9a8f7e")
+      box([-7.5 0.6 0] [0.6 1.2 34] STONE)
+      box([-7.5 8.6 0] [1 1 34] STONE)
+      box([0 4.5 -16.3] [18 9 0.6] "#9a8f7e")
+      box([0 4.5 16.3] [18 9 0.6] "#9a8f7e")
+      box([0 9.3 0] [18 0.6 34] "#6b5a45")
+      box([0.9 0.15 -13.6] [6 0.3 4] STONE)
+      box([0.9 0.45 -14] [4.6 0.3 3] STONE)
+      box([0.9 1.2 -14.2] [1.2 1.2 1.2] "#a39a88")
+      hash-map("mesh" "sphere" "pos" [0.9 2.3 -14.2] "scale" 0.9 "color" [0.8 3.2 4.6] "unlit" true)
+      hash-map("light3d" true "pos" [0.9 2.6 -13] "color" "#70d8ff" "range" 6 "energy" 1.4))
+    mapcat(bay range(8))
+    mapcat(bench [-7 -4.5 -2 0.5 3])
+    mapcat(lamp [-8 0 8]))
+
+SUN =::
+  light3d: [0.8, -0.72, -0.3]
+  color: [2.6, 2.1, 1.4]
+  ambient: [0.42, 0.45, 0.56]
+  shadows: {distance: 34, size: 2048, soft: 1.5}
+
+# ---- the game
+
+defn init(env):: {pos: [0.2, 9.5], yaw: -0.04, split: 0.5, "on": {ao: true, bloom: true, tonemap: true, fxaa: true}, outline: null}
+
+defn held(in a b): if((get(in.keys a) || get(in.keys b)) 1 0)
+
+defn walk(s in):
+  yaw =: s.yaw + ((held(in "a" "left") - held(in "d" "right")) * 1.4 * in.dt)
+  go =: (held(in "w" "up") - held(in "s" "down")) * 4 * in.dt
+  x =: clamp((s.pos.0 - (det-sin(yaw) * go)) -4.8 3.2)
+  z =: clamp((s.pos.1 - (det-cos(yaw) * go)) -10.5 14)
+  =>: assoc(s "yaw" yaw "pos" [x z])
+
+# Off, before the smooth edges (its lines are smoothed), after them (they are
+# not), off.
+defn next-outline(after):
+  cond:
+    nil?(after): "tonemap"
+    (after == "tonemap"): "fxaa"
+    else: nil
+
+defn switch(s in):
+  s =: reduce(fn([s i] if(get(in.pressed str(i + 1)) update-in(s ["on" EFFECTS.$i] not) s)) s range(count(EFFECTS)))
+  =>: if(get(in.pressed OUTLINE-KEY) assoc(s "outline" next-outline(s.outline)) s)
+
+defn update(s in):
+  s =: walk(switch(s in) in)
+  m =: get(in "mouse")
+  =>: if((m && m.down) assoc(s "split" clamp((m.x / W) 0 1)) s)
+
+defn effects(s):
+  on =: select-keys(OPTIONS filter(\(get(s.on _)) EFFECTS))
+  own =:
+    vec: remove(nil? vector(
+      hash-map("after" "scene" "posts" [{"post" "keep" "into" {"name" "before" "size" 1}}])
+      when(s.outline hash-map("after" s.outline "posts" [{"post" "outline"}]))
+      hash-map("posts" vector(hash-map("post" "join" "params" hash-map("at" s.split))))))
+  =>: assoc(on "custom" own)
+
+defn camera(s):
+  x z =: s.pos
+  =>: hash-map("camera3d" [x 1.8 z] "target" vector((x - det-sin(s.yaw)) 1.95 (z - det-cos(s.yaw))) "fov" 65 "near" 0.1 "far" 60)
+
+# One line of the list: its key, its name and whether it runs.
+defn row(i key label on?):
+  hash-map("text" str(key "  " label) "x" 22 "y" (18 + (i * 18)) "size" 1.5 "color" if(on? "#ffffff" "#ffffff60"))
+
+defn hud(s):
+  n =: count(EFFECTS)
+  label =:
+    cond:
+      nil?(s.outline): "outline"
+      (s.outline == "fxaa"): "outline, after fxaa"
+      else: "outline, before fxaa"
+  at =: s.split * W
+  =>: vec(concat(
+    [{"rect" [0 (H - 32) W 32] "color" "#000000a0"} {"rect" [12 10 236 (18 + (18 * (n + 1)))] "color" "#000000a0"}]
+    map-indexed(\(row(_1 str(_1 + 1) _2 get(s.on _2))) EFFECTS)
+    vector(
+      row(n OUTLINE-KEY label some?(s.outline))
+      hash-map("text" "plain" "x" (at - 10) "y" (H - 56) "size" 1.5 "align" "right" "color" "#ffffff")
+      hash-map("text" "postfx" "x" (at + 10) "y" (H - 56) "size" 1.5 "color" "#ffffff")
+      {"text" "W/S walk   A/D turn   hold the mouse to drag the divider" "x" 12 "y" (H - 24) "size" 1.5 "color" "#ffffffc0"})))
+
+defn view(s):
+  world =: vec(concat(vector(camera(s) SUN) HALL))
+  =>: vec(cons(postfx/scene(world effects(s)) hud(s)))
