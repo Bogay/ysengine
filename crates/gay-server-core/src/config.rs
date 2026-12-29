@@ -648,7 +648,7 @@ fn secret_places(at: &str, r: SecretRuleFile, fetch: &[String], env: &[String]) 
             }
             continue;
         }
-        if h == "*" || h == "did:web" || h.contains('/') {
+        if !gay_http::secret_host_ok(h) {
             return Err(format!("app.yaml: {at}.hosts wants host names like api.example.com, not {h:?}"));
         }
         if !fetch.iter().any(|f| f == "*" || hosts_meet(f, h)) {

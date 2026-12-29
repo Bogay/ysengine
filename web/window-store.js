@@ -72,7 +72,7 @@ export class Kept {
   constructor() {
     /** @type {Record<string, any>} */ this.saves = {};
     /** @type {Map<string, string | Uint8Array>} */ this.user = new Map();
-    /** @type {Record<string, string>} */ this.secrets = {};
+    /** @type {Record<string, import('./secrets.js').Secret>} */ this.secrets = {};
   }
   savesChanged() {}
   /** @param {string} _path @param {string[]} [_gone] the paths that are no more */

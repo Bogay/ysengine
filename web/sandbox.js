@@ -14,14 +14,14 @@
 //   {op: 'user', do: 'remove', path}
 //   {op: 'user', do: 'rename', path, to}
 //   {op: 'user', do: 'mkdir', path}
-//   {op: 'secret', name, value}         a secret kept (value null: forgotten)
+//   {op: 'secret', name, value}         a secret kept, as web/secrets.js has it (value null: forgotten)
 //   {op: 'open', url}                   the `open` effect, when allowed
 //   {op: 'notify', effect}              a checked `notify` effect, when allowed
 
 import { CoreGame } from './core-game.js';
 import { openUrl } from './engine.js';
 import { MemoryFolder } from './fs.js';
-import { randomSecret } from './secrets.js';
+import { madeSecret } from './secrets.js';
 import { checkNotify } from './notify.js';
 import { loadedEngine } from './wasm.js';
 
@@ -75,8 +75,10 @@ export class PortSecrets {
     return null;
   }
 
-  async make(name, most) {
-    return Object.hasOwn(this.secrets, name) ? null : this.set(name, randomSecret(), most);
+  async make(name, most, hosts = []) {
+    const now = Object.hasOwn(this.secrets, name) ? this.secrets[name] : undefined;
+    const made = madeSecret(now, hosts);
+    return made === now ? null : this.set(name, made, most);
   }
 }
 

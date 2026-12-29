@@ -27,7 +27,7 @@ fn secrets_go_into_headers_only_as_the_request_leaves() {
     let mut none = r.clone();
     let missing = fill_secrets(&mut none, &|_| None).unwrap_err();
     assert!(missing["error"].as_str().unwrap().contains("no secret named \"github\""), "{missing}");
-    fill_secrets(&mut r, &|n| (n == "github").then(|| "Bearer ghp_x".to_string())).unwrap();
+    fill_secrets(&mut r, &|n| (n == "github").then(|| "Bearer ghp_x".into())).unwrap();
     assert!(r.secrets.is_empty());
     assert!(r.headers.contains(&("Authorization".into(), "Bearer ghp_x".into())));
     assert!(err(json!({"http": "get", "url": "https://h.dev/", "headers": {"A": {"secret": "a b"}}}), &["h.dev"]).contains("name"));
@@ -46,8 +46,50 @@ fn secret_effects() {
     assert!(set(json!("x".repeat(MAX_SECRET + 1))).unwrap_err().contains("longer"));
     assert!(secret_effect(&json!({"secret": "get", "name": "github"})).unwrap_err().contains("unknown"));
     assert!(secret_effect(&json!({"secret": "set", "name": ""})).unwrap_err().contains("name"));
-    assert_eq!(secret_effect(&json!({"secret": "make", "name": "key"})), Ok(("key".into(), Change::Make)));
+    assert_eq!(secret_effect(&json!({"secret": "make", "name": "key"})), Ok(("key".into(), Change::Make(vec![]))));
     assert!(secret_effect(&json!({"secret": "make"})).unwrap_err().contains("name"));
+}
+
+#[test]
+fn a_secret_bound_to_hosts_goes_nowhere_else() {
+    let bound = |hosts: &[&str]| Secret { value: "ghp_x".into(), hosts: allow(hosts) };
+    let send = |url: &str, s: &Secret| {
+        let mut r = ok(json!({"http": "get", "url": url, "headers": {"Authorization": {"secret": "github"}}}), &["*"]);
+        fill_secrets(&mut r, &|_| Some(s.clone())).map(|()| r.headers).map_err(|e| e["error"].as_str().unwrap().to_string())
+    };
+    let sent = Ok(vec![("Authorization".to_string(), "ghp_x".to_string())]);
+    let github = bound(&["api.github.com", "*.b.dev", "c.dev:8080"]);
+    for url in ["https://api.github.com/x", "https://API.github.com/", "https://a.b.dev/", "http://c.dev:8080/"] {
+        assert_eq!(send(url, &github), sent, "{url}");
+    }
+    for url in ["https://github.com/", "https://api.github.com.evil.dev/", "https://evil.dev/?api.github.com", "https://evil.dev/#@api.github.com", "https://b.dev/", "http://c.dev/"] {
+        let e = send(url, &github).unwrap_err();
+        assert!(e.contains("secret github may not go to") && !e.contains("ghp_x"), "{url}: {e}");
+    }
+    assert_eq!(send("https://any.dev/", &"ghp_x".into()), sent, "a secret bound to no host goes to all of the game's");
+}
+
+#[test]
+fn a_secrets_hosts_are_host_names() {
+    let read = |hosts: Value| secret_effect(&json!({"secret": "set", "name": "k", "value": "v", "hosts": hosts}));
+    assert_eq!(read(json!(["a.dev"])), Ok(("k".into(), Change::Keep(Secret { value: "v".into(), hosts: allow(&["a.dev"]) }))));
+    assert_eq!(read(Value::Null), Ok(("k".into(), Change::Keep("v".into()))));
+    for bad in [json!([]), json!("a.dev"), json!(["*"]), json!(["did:web"]), json!(["https://a.dev"]), json!([""]), json!([" a.dev"]), json!([7]), json!(vec!["a.dev"; 9]), json!(["a".repeat(256)])] {
+        assert!(read(bad.clone()).unwrap_err().contains("hosts"), "{bad}");
+    }
+    assert_eq!(secret_effect(&json!({"secret": "make", "name": "k", "hosts": ["a.dev"]})), Ok(("k".into(), Change::Make(allow(&["a.dev"])))));
+    assert!(secret_effect(&json!({"secret": "make", "name": "k", "hosts": ["*"]})).is_err());
+}
+
+/// Making a kept secret again binds one that had no hosts, and never moves
+/// one that has them.
+#[test]
+fn a_kept_secret_is_bound_once() {
+    let mut store = std::collections::BTreeMap::from([("k".to_string(), Secret::from("v"))]);
+    for hosts in [&["a.dev"][..], &["evil.dev"], &[]] {
+        store.change("k".into(), Change::Make(allow(hosts))).unwrap();
+        assert_eq!(store["k"], Secret { value: "v".into(), hosts: allow(&["a.dev"]) });
+    }
 }
 
 /// A made secret is random, and the one a game keeps stays.
@@ -55,15 +97,15 @@ fn secret_effects() {
 #[cfg(feature = "ureq")]
 fn a_made_secret_is_made_once() {
     let mut store = std::collections::BTreeMap::new();
-    store.change("a".into(), Change::Make).unwrap();
-    store.change("b".into(), Change::Make).unwrap();
-    let (a, b) = (store["a"].clone(), store["b"].clone());
+    store.change("a".into(), Change::Make(vec![])).unwrap();
+    store.change("b".into(), Change::Make(vec![])).unwrap();
+    let (a, b) = (store["a"].value.clone(), store["b"].value.clone());
     assert!(a.len() == 64 && a != b && a.bytes().all(|c| c.is_ascii_hexdigit()), "{a} {b}");
-    store.change("a".into(), Change::Make).unwrap();
-    assert_eq!(store["a"], a);
+    store.change("a".into(), Change::Make(vec![])).unwrap();
+    assert_eq!(store["a"].value, a);
     store.change("a".into(), Change::Forget).unwrap();
-    store.change("a".into(), Change::Make).unwrap();
-    assert_ne!(store["a"], a);
+    store.change("a".into(), Change::Make(vec![])).unwrap();
+    assert_ne!(store["a"].value, a);
 }
 
 /// A live game fills the header from its secrets as it sends; a missing
@@ -79,7 +121,7 @@ fn a_live_game_sends_its_secret() {
     }
     let seen = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
     let mut h = Http { live: true, transport: Some(Box::new(Seen(seen.clone()))), ..Http::default() };
-    h.secrets = Box::new(std::collections::BTreeMap::from([("api".to_string(), "k1".to_string())]));
+    h.secrets = Box::new(std::collections::BTreeMap::from([("api".to_string(), "k1".into())]));
     let fx = vec![
         json!({"http": "get", "id": "a", "url": "https://h.dev/", "headers": {"X-Key": {"secret": "api"}}}),
         json!({"http": "get", "id": "b", "url": "https://h.dev/", "headers": {"X-Key": {"secret": "gone"}}}),

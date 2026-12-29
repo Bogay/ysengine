@@ -67,11 +67,17 @@ defn http-secret(name): hash-map("secret" name)
 
 # Keep a secret (the player's token) under name, out of the state, saves
 # and recordings; a nil or empty value forgets it. Only a live run keeps it.
-defn secret-set(name value): hash-map("secret" "set" "name" name "value" value)
+# With hosts (["api.github.com"]) no request takes it to another host.
+defn secret-set(name value hosts=nil):
+  e =: hash-map("secret" "set" "name" name "value" value)
+  =>: if(some?(hosts) assoc(e "hosts" hosts) e)
 
 # Keep a random secret under name, made by the engine: the game never sees it.
 # One that is kept already stays, so ask before each request that names it.
-defn secret-make(name): hash-map("secret" "make" "name" name)
+# With hosts no request takes it to another host.
+defn secret-make(name hosts=nil):
+  e =: hash-map("secret" "make" "name" name)
+  =>: if(some?(hosts) assoc(e "hosts" hosts) e)
 
 # The name of the secret that holds this player's key for a server: one key per
 # server, which every plugin that talks to it sends, so that it knows the same
@@ -84,6 +90,12 @@ defn server-key-name(server):
   when (count(host) > 53):
     die: str("a server with a key for each player has an address of at most 53 letters after https://, not " host)
   =>: str("player-key." host)
+
+# The hosts of a server's address, for secret-set and secret-make: a list of
+# its one host, with the port when the address names one.
+defn server-hosts(server):
+  rest =: clojure::string/replace(str(server) /^[A-Za-z]+:\/\// "")
+  =>: vector(clojure::string/lower-case(clojure::string/replace(rest /[\/?#].*$/ "")))
 
 # The answer to the request with this id, or nil when this input brings no
 # such answer: {"ok" bool "status" n "body" data}, plus "text" when the

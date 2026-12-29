@@ -91,6 +91,27 @@ const locked = async (p) => { try { await p; return null; } catch (e) { return e
   has('said so', up[0], 'sealed');
 }
 
+// Bound to hosts: kept with them, sealed or plain, and never moved by a make.
+for (const broken of [false, true]) {
+  const storage = new Storage(), keys = new Keys();
+  keys.broken = broken;
+  const v = new SecretVault('h', { storage, keys });
+  const bound = { value: 'v', hosts: ['a.dev'] };
+  check('bound: set', await v.set('k', bound, 64), null);
+  check('bound: made again', await v.make('k', 64, ['evil.dev']), null);
+  await v.set('old', 'w', 64);
+  check('bound: an older one gets hosts', await v.make('old', 64, ['b.dev']), null);
+  await v.make('new', 64, ['c.dev']);
+  const all = await new SecretVault('h', { storage, keys }).all();
+  check('bound: read back', [all.k, all.old, all.new.hosts, all.new.value.length], [bound, { value: 'w', hosts: ['b.dev'] }, ['c.dev'], 64]);
+}
+{
+  const storage = new Storage(), keys = new Keys();
+  keys.broken = true;
+  storage.setItem(SECRET_PREFIX + 'b', JSON.stringify({ a: 'x', b: { value: 'x' }, c: { value: 'x', hosts: [] }, d: { value: 'x', hosts: [7] } }));
+  check('broken hosts make no secret', await new SecretVault('b', { storage, keys }).all(), { a: 'x' });
+}
+
 // The key is gone (site data cleared in part): those secrets start over.
 {
   const storage = new Storage(), logs = [];

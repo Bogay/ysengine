@@ -255,8 +255,9 @@ class FrameWindow {
 
   secret(m, log) {
     if (!this.rules.secrets) { log('a secret dropped: not allowed'); return; }
-    // The engine's own check of a `secret` effect (its name, its value, how many).
-    const r = JSON.parse(this.table.engine.secretSet(JSON.stringify({ secret: 'set', name: m.name, value: m.value ?? null })));
+    // The engine's own check of a `secret` effect (its name, its value, its hosts, how many).
+    const { value = null, hosts = null } = typeof m.value === 'object' ? m.value ?? {} : m;
+    const r = JSON.parse(this.table.engine.secretSet(JSON.stringify({ secret: 'set', name: m.name, value, hosts })));
     if (r.error) { log(`a secret dropped: ${r.error}`); return; }
     const secrets = this.kept.secrets;
     if (r.value == null) delete secrets[r.name];

@@ -35,6 +35,9 @@ defn creation-link/code(server text):
   code =: clojure::string/replace(clojure::string/replace(code "O" "0") /[IL]/ "1")
   =>: re-matches(creation-link/CODE code)
 
+# The effect that makes the key, for that server only.
+defn- impl-make(server): secret-make(server-key-name(server) server-hosts(server))
+
 # Upload the creation in a file under user://, as creation/pack made it.
 defn creation-link/upload(server path):
   base =: impl-base(server)
@@ -58,7 +61,7 @@ defn creation-link/delete(server code):
 defn creation-link/mine(server):
   base =: impl-base(server)
   get-it =: assoc(http-get("creation-links/mine" str(base "/v1/creations") impl-key(base)) "timeout" 60)
-  =>: vector({"do" "mine" "step" "send" "server" base} vector(secret-make(server-key-name(base)) get-it))
+  =>: vector({"do" "mine" "step" "send" "server" base} vector(impl-make(base) get-it))
 
 # Take this input's answers for r: [r effects end]. end is nil while it goes
 # on; then {"ok" true "code" c "link" l}, with "bytes" for a fetch, {"ok" true
@@ -80,7 +83,7 @@ defn creation-link/step(r in):
     else: vector(r [] {"ok" false "code" impl-why(a)})
 
 defn- impl-send(r id file):
-  make =: secret-make(server-key-name(r.server))
+  make =: impl-make(r.server)
   up =: http-upload(id str(r.server "/v1/creations") file.file "application/octet-stream" impl-key(r.server))
   =>: vector(assoc(r "step" "send") vector(make assoc(up "timeout" 60)) nil)
 

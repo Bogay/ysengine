@@ -133,7 +133,7 @@ Options of `cloud-save/start`:
 | `"settle"` | seconds a slot stays unchanged before it is sent (3) |
 | `"on-conflict"` | `"ask"` (default), `"local"` or `"cloud"` |
 | `"save-version"` | the form of the saves this version of the game writes and the newest it reads (1): [a save from a newer version](#a-save-from-a-newer-version-of-the-game) |
-| `"secret"` | the secret that signs in (`server-key-name(url)`) |
+| `"secret"` | the secret that signs in (`server-key-name(url)`, which only goes to that server). A secret you name yourself goes to the hosts you [bind it to](../prelude/http.md#keeping-a-secret-to-its-own-host). |
 | `"sign-up-key"` | sent when making an account, for `examples/server/cloud-saves` with `SIGNUP_KEY` |
 
 Events (`r.2`), each a map with a `"name"`:
