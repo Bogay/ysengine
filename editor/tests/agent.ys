@@ -1,6 +1,6 @@
 !ys-0
 # An agent connected to the window (37-agent.ys): the menu lets it in, and it
-# may only look.
+# may only look; agent-edit.ys has what it may change.
 
 ag-doc =:: {entities: [{id: a, pos: [10, 20]}, {id: b, pos: [50, 50]}]}
 ag-listed =:: {fs: {root: {entries: [{name: main.ys, dir: false}]}, scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
@@ -12,9 +12,10 @@ defn ag-listens(fx): mapv(\(get(_ "cmd-listen")) filter(\(contains?(_ "cmd-liste
 defn ag-texts(s): clojure::string/join(" | " keep(\(get(_ "text")) ui-view(s.ui)))
 
 ag-on =: first(ed-prefs-apply(ag-s 12))
+ag-edits =: first(ed-prefs-apply(ag-on 12))
 ag-asked =: test-update(ag-on {})
 ag-there =: test-update(ag-on {"agent" {"listening" true "linked" true}})
-ag-off =: test-update(first(ed-prefs-apply(ag-there.0 12)) {"agent" {"listening" true "linked" true}})
+ag-off =: test-update(first(ed-prefs-apply(first(ed-prefs-apply(ag-there.0 12)) 12)) {"agent" {"listening" true "linked" true}})
 
 ag-view =: ag-reply(second(ag-ask(ag-on {"cmd" "view"})))
 ag-set =: ag-ask(ag-on {"cmd" "set" "id" "a" "path" "pos" "value" [0 0]})
@@ -26,9 +27,10 @@ ag-all =: set(map(\(get(_ "name")) get(ag-reply(second(test-update(ag-on {"cmd" 
 =>: check(
   expect("off, nothing listens" ag-listens(test-effects(ag-s {})) [])
   expect("the menu turns it on and keeps it" [get-in(ag-on ["prefs" "agent"]) first(second(ed-prefs-apply(ag-s 12)))] ["look" {"save" {"agent" "look"} "slot" "editor"}])
+  expect("a second click lets it edit, a third turns it off" [get-in(ag-edits ["prefs" "agent"]) get-in(first(ed-prefs-apply(ag-edits 12)) ["prefs" "agent"])] ["edit" nil])
   expect("then the engine is asked to listen" ag-listens(ag-asked.1) [true])
   expect("once it does, no more" ag-listens(ag-there.1) [])
-  expect("the status bar says it is there" clojure::string/includes?(ag-texts(ag-there.0) "agent connected") true)
+  expect("the status bar says it is there" clojure::string/includes?(ag-texts(ag-there.0) "agent connected, may look") true)
   expect("off again" ag-listens(ag-off.1) [false])
   expect("not where nothing can listen" ag-listens(test-effects(dissoc(ag-on "desktop") {})) [])
   expect("view has the whole selection" select-keys(ag-view ["ok" "scene" "selected" "selection" "tool" "mode"]) {"ok" true "scene" "level" "selected" "b" "selection" ["a" "b"] "tool" "select" "mode" "edit"})

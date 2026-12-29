@@ -42,6 +42,13 @@
 #                                      it (the Path tool removes a node), so
 #                                      it doesn't delete the selected
 #                                      entities; nil lets it
+#   ed-t-agent-step(s0 s call) -> s    s, from s0 by a command of an agent at
+#                                      this window (37-agent.ys): joins what
+#                                      one call did into one step of the
+#                                      tool's own, for take-back
+#   ed-t-agent-back(s redo) -> s or nil
+#                                      take-back for that agent: only a step
+#                                      that it made, when it is the last
 #
 # A tool keeps its own state in s.tools.t (ed-tool-state, ed-tool-set), and
 # changes the scene with ed-edit(s doc label merge-key), one undo step each

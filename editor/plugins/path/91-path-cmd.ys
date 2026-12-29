@@ -121,15 +121,19 @@ PTH-LOCAL =:: {type: list, items: number, min: 2, max: 2, optional: true, doc: "
 PTH-CMD-HANDLE =:: {type: list, items: number, min: 2, max: 2, optional: true, doc: "A curve handle, [dx dy] from the node in the entity's space."}
 PTH-ABOUT =::
   add:
+    edits: scene
     about: Add a node to an entity's path, at its end or before `index`. An entity without a path gets one.
     params:: hash-map("id" PTH-ID "at" PTH-AT "local" PTH-LOCAL "in" PTH-CMD-HANDLE "out" PTH-CMD-HANDLE "index" {"type" "int" "min" 0 "optional" true})
   move:
+    edits: scene
     about: Move a node of an entity's path, or change its handles.
     params:: hash-map("id" PTH-ID "node" PTH-NODE "at" PTH-AT "local" PTH-LOCAL "in" PTH-CMD-HANDLE "out" PTH-CMD-HANDLE)
   remove:
+    edits: scene
     about: Remove a node of an entity's path.
     params:: hash-map("id" PTH-ID "node" PTH-NODE)
   close:
+    edits: scene
     about: Close an entity's path into a loop (3 nodes or more), or open it again.
     params:: hash-map("id" PTH-ID "closed" {"type" "bool" "optional" true "default" true})
 

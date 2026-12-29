@@ -127,7 +127,7 @@ defn ed-prefs-apply(s c):
       (c == 5): assoc(p "contrast" not(get(p "contrast")))
       (c == 7): assoc(p "cjk" ed-cjk-next(ed-cjk(p)))
       # The last item, on the desktop (37-agent.ys).
-      (c == 12): if(get(p "agent") dissoc(p "agent") assoc(p "agent" "look"))
+      (c == 12): ed-agent-next(p)
       else: p
   if (np == p):
     then: vector(s [])

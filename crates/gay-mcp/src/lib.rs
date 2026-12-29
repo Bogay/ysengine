@@ -64,6 +64,8 @@ pub trait Player: Send {
 pub trait Link: Send {
     /// One request and its reply. An error means that the game is gone.
     fn ask(&mut self, req: &Value) -> Result<Value, String>;
+    /// The requests from now on are of another tool call.
+    fn begin(&mut self) {}
     /// After an error: did the game crash? False when a person closed its window.
     fn crashed(&self) -> bool {
         true

@@ -1048,7 +1048,8 @@ ED-CMDS =::
 # A plugin p adds commands by defining ed-p-cmds(), which returns a map
 # like ED-CMDS: {name [f need]}, or [f need info] with what agents are told:
 # {"about" text "params" {name schema}}, "sends" true when it sends
-# something to a server, and "looks" true when it only tells something
+# something to a server, "looks" true when it only tells something, and
+# "edits" "scene" or "tool" when an agent may run it in a window
 # (37-agent.ys). With an about, `gay mcp --edit` offers it as a tool
 # of its own (docs/mcp.md). A command that waits for several answers
 # keeps {"plugin" p ...} in s.cmd-wait; ed-p-cmd-step(s in) -> [s fx] then
@@ -1062,7 +1063,7 @@ defn ed-cmd-commands(s c by):
   row =: fn([[name h]] merge(get(h 2) {"name" name}))
   # The editor's own go last, as ed-cmd-run looks them up first.
   all =: merge(ed-plugin-cmds() ED-CMDS {"shot" []})
-  all =: if((by == "agent") into({} filter(\(ed-agent-may?(s first(_) second(_))) all)) all)
+  all =: if((by == "agent") into({} filter(\(ed-agent-may?(s first(_))) all)) all)
   =>: ed-cmd-ok(s c {"commands" mapv(row sort-by(first all))})
 
 defn ed-cmd-plugin-step(s in):
@@ -1094,6 +1095,9 @@ defn ed-cmd-run-1(s c by):
 # This update's command (input.cmd) and the reply to a waiting one.
 # Returns [s effects].
 defn ed-cmd(s in):
+  if ((get(in "cmd-by") == "agent") || get(s "agent-cmd")): ed-agent-cmd(s in) ed-cmd-step(s in)
+
+defn ed-cmd-step(s in):
   sl0 =: ed-cmd-slice-step(s in)
   tr =: ed-cmd-trace-step(sl0.0 in)
   sl =: vector(tr.0 vec(concat(sl0.1 tr.1)))

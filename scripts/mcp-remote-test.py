@@ -314,7 +314,7 @@ def editor(tmp):
     notes = tmp / "data" / "GAY Engine editor" / "windows"
     os.environ["XDG_DATA_HOME"] = str(tmp / "data")
     s = Session("--edit", "--window", str(game))
-    check("without a window the agent is told what to ask for", "Agent may look" in s.about and "gay edit" in s.refused("run", commands=[{"cmd": "view"}]), s.about)
+    check("without a window the agent is told what to ask for", "Agent" in s.about and "Aa menu" in s.about and "gay edit" in s.refused("run", commands=[{"cmd": "view"}]), s.about)
 
     log = open(tmp / "editor.log", "w")
     person = subprocess.Popen([GAY, "edit", str(game), "--mute"], stdout=log, stderr=log)
@@ -335,6 +335,10 @@ def editor(tmp):
         r = s.call("run", commands=list(commands))
         return r["replies"][-1] if "error" not in r else r["error"]
 
+    def shown(s):
+        return base64.b64decode(next(c["data"] for c in s.raw("picture")["content"] if c["type"] == "image"))
+
+    was = [run({"cmd": "get", "id": i})["entity"]["pos"] for i in ("box", "ball")]
     began = time.time()
     r = run({"cmd": "view"})
     check("the agent sees the open scene", r["scene"] == "main" and r["selection"] == [] and r["mode"] == "edit", r)
@@ -361,6 +365,30 @@ def editor(tmp):
     other = Session("--edit", "--window", str(game))
     check("a second agent is told that there is one", "another agent" in other.refused("commands"), other.refused("commands"))
     other.close()
+
+    # A second pick lets it edit.
+    menu()
+    names = s.call("commands")["commands"]
+    check("then it may edit, not save", "set" in names and "save" not in names and "the person's to do" in run({"cmd": "save"}), sorted(names))
+    s.call("picture")
+    before = shown(s)
+    run({"cmd": "set", "id": "box", "path": "pos", "value": [40, 40]}, {"cmd": "set", "id": "ball", "path": "pos", "value": [80, 40]})
+    where = lambda: [run({"cmd": "get", "id": i})["entity"]["pos"] for i in ("box", "ball")]
+    check("it moves two things in one call", where() == [[40, 40], [80, 40]], where())
+    after = shown(s)
+    check("the picture right after shows it", before != after)
+    if os.environ.get("GAY_KEEP"):
+        pathlib.Path(os.environ["GAY_KEEP"]).write_bytes(after)
+    check("the selection stays", sorted(run({"cmd": "view"})["selection"]) == ["ball", "box"])
+    subprocess.run(["xdotool", "key", "ctrl+z", "sleep", "0.5"])
+    check("one ctrl+z takes both back", where() == was, [where(), was])
+
+    # The person drags while a command comes.
+    subprocess.run(["xdotool", "mousemove", "--window", at, "640", "600", "mousedown", "1", "sleep", "0.3"])
+    subprocess.Popen(["sh", "-c", "sleep 2; xdotool mouseup 1"])
+    began = time.time()
+    r = run({"cmd": "set", "id": "box", "path": "pos", "value": [40, 40]})
+    check("a change waits for the mouse button", r["ok"] is True and 1 < time.time() - began < 6, [r, time.time() - began])
 
     menu()
     check("turned off, it ends", "turned the agent off" in s.refused("commands") and not list(notes.glob("*.json")))

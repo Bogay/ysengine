@@ -7,8 +7,9 @@
 //!
 //! One JSON object a message, each answered by one, in order:
 //!
-//!   {"cmd" c}      c goes to the editor's next update as `input.cmd`, with `input.cmd-by`
-//!                  "agent"; the reply is its `cmd-reply`. The editor says what an agent may do.
+//!   {"cmd" c "call" n}  c goes to the editor's next update as `input.cmd`, with `input.cmd-by`
+//!                  "agent" and `input.cmd-call`, one text for the commands of one call; the reply
+//!                  is its `cmd-reply`. The editor says what an agent may do, and when.
 //!   {"shot" true}  the window's picture, once the hosted game shows the scene as it is:
 //!                  {"shot" {"png" base64 "size" [w h]}} or {"problem" text}
 //!
@@ -32,6 +33,8 @@ pub(crate) struct Agent {
     listener: Option<(Listener, Note)>,
     link: Option<(Sender<String>, Receiver<Option<String>>)>,
     error: Option<String>,
+    /// The links there have been: each counts its calls from 1.
+    links: u64,
     /// What came and has not begun.
     asked: VecDeque<Value>,
     doing: Option<Doing>,
@@ -41,7 +44,7 @@ pub(crate) struct Agent {
 
 enum Doing {
     /// A command for the next update.
-    Send(Value),
+    Send { cmd: Value, call: String },
     /// The editor has it.
     Sent,
     Shot { updates: u8, until: Instant },
@@ -85,6 +88,7 @@ impl Agent {
         let Some((listener, _)) = &mut self.listener else { return };
         if let Some(link) = listener.take() {
             self.link = Some(link);
+            self.links += 1;
             self.asked.clear();
             // An answer still to come is to the link before this one.
             self.doing = None;
@@ -122,8 +126,9 @@ impl Agent {
             input["agent"] = self.told.clone();
         }
         match &mut self.doing {
-            Some(Doing::Send(c)) => {
-                input["cmd"] = c.take();
+            Some(Doing::Send { cmd, call }) => {
+                input["cmd"] = cmd.take();
+                input["cmd-call"] = json!(call);
                 input["cmd-by"] = json!("agent");
                 self.doing = Some(Doing::Sent);
             }
@@ -167,7 +172,7 @@ impl App {
         if self.agent.doing.is_none() {
             let Some(req) = self.agent.asked.pop_front() else { return };
             if let Some(c) = req.get("cmd") {
-                self.agent.doing = Some(Doing::Send(c.clone()));
+                self.agent.doing = Some(Doing::Send { cmd: c.clone(), call: format!("{}:{}", self.agent.links, req.get("call").unwrap_or(&Value::Null)) });
             } else if req.get("shot").is_some() {
                 self.agent.doing = Some(Doing::Shot { updates: SHOT_UPDATES, until: Instant::now() + SHOT_WAIT });
             } else {

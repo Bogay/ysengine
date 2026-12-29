@@ -302,6 +302,9 @@ impl Player for Editor {
         if self.link.is_none() && self.windowed() {
             self.start();
         }
+        if let Some(link) = &mut self.link {
+            link.begin();
+        }
         if let Some(d) = self.own.iter().find(|d| d.tool.name == name) {
             let mut cmd = d.args(args)?;
             cmd["cmd"] = json!(name);
@@ -347,7 +350,7 @@ impl Player for Editor {
     }
 
     fn instructions(&self) -> String {
-        let mut s = String::from(if self.windowed() { "The scene editor of one GAY Engine game, in the window a person has open. {\"cmd\": \"view\"} in `run` tells what they have selected and look at: that is what they mean by \"this\". `commands` lists what you may do there, and `picture` shows their window." } else { "The scene editor of one GAY Engine game, without its window. `run` takes the editor's commands, `commands` describes them and `picture` shows the scene. Nothing is written to a scene file before {\"cmd\": \"save\"}; look at a picture first." });
+        let mut s = String::from(if self.windowed() { "The scene editor of one GAY Engine game, in the window a person has open. {\"cmd\": \"view\"} in `run` tells what they have selected and look at: that is what they mean by \"this\". `commands` lists what you may do there, and `picture` shows their window. They choose whether you may only look or also edit. What one call changes is one undo step for them, so put changes that belong together in one `run`. You can't save: tell them to. Change what they have open, selected or in view only when they ask." } else { "The scene editor of one GAY Engine game, without its window. `run` takes the editor's commands, `commands` describes them and `picture` shows the scene. Nothing is written to a scene file before {\"cmd\": \"save\"}; look at a picture first." });
         match self.scenes["error"].as_str() {
             Some(e) if self.windowed() => s += &format!("\n{e}"),
             Some(e) => s += &format!("\nIt does not start: {e}"),
