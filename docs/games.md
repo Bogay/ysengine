@@ -185,8 +185,8 @@
   lamps on posts and a drone that carries a searchlight in a 3D group; fog fades the far walls. F toggles the fog,
   L the lamps.
 - **`examples/games/postfx`**: the [postfx](plugins/postfx.md) plugin over a sunlit hall. The plain picture
-  is on the left of a divider and the one with ambient occlusion, bloom, tone mapping and smooth edges on
-  its right; hold the mouse to drag it, 1 to 4 switch the effects. The divider and the outline (5, drawn
+  is on the left of a divider and the one with ambient occlusion, light shafts, bloom, tone mapping and smooth
+  edges on its right; hold the mouse to drag it, 1 to 5 switch the effects. The divider and the outline (6, drawn
   before or after the smooth edges) are the game's own passes among the plugin's.
 - **`examples/games/lines`**: concave `poly` shapes (a star, an L, an arrow) and `polyline` with each joint
   and cap, a closed line and a rope with a colour per point; hover to see picking follow the shapes.

@@ -953,3 +953,49 @@ fn postfx_fxaa_smooths_edges() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The postfx plugin's `shafts` light the air the sun reaches, not the air in a shadow, and
+/// change nothing without shadows or where the picture is empty.
+#[test]
+fn postfx_shafts_light_the_sunny_air() {
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-postfx-shafts-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let src = "!ys-0\ndefn config(): hash-map(\"requires\" [\"postfx\"])\ndefn init(env): hash-map()\ndefn update(s i): s\n\
+               defn view(s): postfx/posts({\"shafts\" {\"power\" 3}})\n";
+    std::fs::write(dir.join("main.ys"), src).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
+    assert_eq!(game.error, None);
+    let instance = instance();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    assert_eq!(gpu.set_shaders(&game.shaders), Vec::<String>::new());
+    use serde_json::{Value, json};
+    let posts: Vec<Value> = game.view.nodes().map(gay_render::node::Node::to_json).collect();
+    // Toward a grey wall, whose top is at the picture's middle. The sun shines straight down,
+    // and a roof over the right half keeps it out.
+    let mut shot = |shafts: bool, shadows: Value| {
+        let mut world = vec![
+            json!({"camera3d": [0, 0, 8], "target": [0, 0, -8], "fov": 60}),
+            json!({"light3d": [0, -1, 0], "shadows": shadows}),
+            json!({"mesh": "cube", "pos": [0, -20, -8], "scale": [60, 40, 1], "unlit": true, "color": "#404040"}),
+            json!({"mesh": "cube", "pos": [19.5, 12, 0], "scale": [40, 0.5, 40]}),
+        ];
+        if shafts {
+            world.extend(posts.iter().cloned());
+        }
+        let view = json!([{"rect": [0, 0, 128, 128], "color": [1, 0, 0, 1]}, {"group": world}]);
+        gpu.render_to_image((128, 128), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap()
+    };
+    let on = json!({"distance": 40});
+    let (plain, lit) = (shot(false, on.clone()), shot(true, on));
+    let red = |img: &image::RgbaImage, x: u32, y: u32| img.get_pixel(x, y).0[0];
+    assert_eq!((red(&plain, 20, 90), red(&plain, 108, 90)), (64, 64), "the wall");
+    assert!(red(&lit, 20, 90) > 100, "the sunny side: {}", red(&lit, 20, 90));
+    assert!(red(&lit, 108, 90) < 67, "under the roof: {}", red(&lit, 108, 90));
+    assert_eq!(lit.get_pixel(20, 40).0, [255, 0, 0, 255], "over the wall is nothing");
+    assert_eq!(shot(true, json!(false)), plain, "without shadows");
+    let _ = std::fs::remove_dir_all(&dir);
+}

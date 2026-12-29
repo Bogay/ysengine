@@ -1,7 +1,7 @@
 # postfx
 
-Effects over a finished 3D picture for GAY Engine: ambient occlusion, bloom, tone mapping and
-smooth edges, a key each, and the game's own between them. `postfx/scene` draws the 3D with them
+Effects over a finished 3D picture for GAY Engine: ambient occlusion, light shafts, bloom, tone
+mapping and smooth edges, a key each, and the game's own between them. `postfx/scene` draws the 3D with them
 in the order that suits them, so the HUD drawn after it stays clean.
 
 Load it with `requires: [postfx]` in a game's `config()`, or copy this folder into a game's

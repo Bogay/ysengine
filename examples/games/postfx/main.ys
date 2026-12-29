@@ -6,8 +6,8 @@
 #   W S / up down      walk
 #   A D / left right   turn
 #   mouse, held        drag the divider
-#   1 2 3 4            switch each effect
-#   5                  an outline of the game's own: before the smooth edges,
+#   1 2 3 4 5          switch each effect
+#   6                  an outline of the game's own: before the smooth edges,
 #                      after them, off
 # The divider is made of two of the game's own passes: one keeps the picture
 # before every effect, one joins the two halves at the end.
@@ -17,7 +17,7 @@ H =: 540
 
 defn config()::
   title: Postfx
-  about: 'Ambient occlusion, bloom, tone mapping and smooth edges over a sunlit hall, next to the plain picture. W/S walk, A/D turn, hold the mouse to drag the divider, 1 to 5 switch the effects.'
+  about: 'Ambient occlusion, light shafts, bloom, tone mapping and smooth edges over a sunlit hall, next to the plain picture. W/S walk, A/D turn, hold the mouse to drag the divider, 1 to 6 switch the effects.'
   engine: '0.8'
   requires: [postfx]
   width:: W
@@ -27,9 +27,10 @@ defn config()::
   graphics: {hdr: true}
 
 # The plugin's effects in its order, and the key that switches each.
-EFFECTS =:: [ao, bloom, tonemap, fxaa]
+EFFECTS =:: [ao, shafts, bloom, tonemap, fxaa]
 OPTIONS =::
   ao: {radius: 0.9, strength: 2}
+  shafts: {power: 0.7}
   bloom: {threshold: 1, strength: 0.35}
   tonemap: {exposure: 1.1}
   fxaa: true
@@ -69,8 +70,8 @@ DARK =: "#6b6357"
 defn bay(i):
   z =: (i * 4) - 14
   =>: vector(
-    box([-7.5 4.5 z] [1 9 1.5] STONE)
-    box([-6.9 0.2 z] [0.5 0.4 1.9] DARK)
+    box([-7.5 4.5 z] [1 9 2.6] STONE)
+    box([-6.9 0.2 z] [0.5 0.4 3] DARK)
     box([7.5 4.5 z] [1 9 1.6] STONE)
     box([7 0.3 z] [0.9 0.6 2] DARK)
     box([7 7.6 z] [0.8 0.5 1.9] DARK)
@@ -111,6 +112,8 @@ HALL =:
     mapcat(bench [-7 -4.5 -2 0.5 3])
     mapcat(lamp [-8 0 8]))
 
+SKY =:: {top: '#5f8fd0', horizon: '#ffe9c0', bottom: '#8a8f80'}
+
 SUN =::
   light3d: [0.8, -0.72, -0.3]
   color: [2.6, 2.1, 1.4]
@@ -119,7 +122,7 @@ SUN =::
 
 # ---- the game
 
-defn init(env):: {pos: [0.2, 9.5], yaw: -0.04, split: 0.5, "on": {ao: true, bloom: true, tonemap: true, fxaa: true}, outline: null}
+defn init(env):: {pos: [2.6, 9.5], yaw: 0.32, split: 0.3, "on": {ao: true, shafts: true, bloom: true, tonemap: true, fxaa: true}, outline: null}
 
 defn held(in a b): if((get(in.keys a) || get(in.keys b)) 1 0)
 
@@ -158,7 +161,7 @@ defn effects(s):
 
 defn camera(s):
   x z =: s.pos
-  =>: hash-map("camera3d" [x 1.8 z] "target" vector((x - det-sin(s.yaw)) 1.95 (z - det-cos(s.yaw))) "fov" 65 "near" 0.1 "far" 60)
+  =>: hash-map("camera3d" [x 1.8 z] "target" vector((x - det-sin(s.yaw)) 1.95 (z - det-cos(s.yaw))) "fov" 65 "near" 0.1 "far" 60 "sky" SKY)
 
 # One line of the list: its key, its name and whether it runs.
 defn row(i key label on?):
