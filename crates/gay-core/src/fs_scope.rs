@@ -1,10 +1,17 @@
 //! What an `fs` request's `"scope"` lets it touch: `{"plugin" name "read"
-//! [glob ...] "write" [glob ...]}`. The scene editor puts one on every
+//! [glob ...] "write" [glob ...]}`, with `"set" true` when the lists are the user's and not
+//! the plugin's own. The scene editor puts one on every
 //! request that comes back from a plugin whose plugin.yaml has `wants:`
 //! (editor/src/25-tools.ys, docs/plugins.md "Files an editor plugin may
 //! touch"), and [`crate::fs_check::check`] refuses a path outside it, on the
-//! desktop and in the browser alike. A request without one is limited to the
-//! folder only.
+//! desktop and in the browser alike. `"all" true` in place of the lists is a
+//! plugin without `wants:`: any file of the folder. A request without a scope
+//! is the editor's own, limited to the folder only.
+//!
+//! What any other plugin can never do, whatever its lists: change the lists, or
+//! install a plugin for the editor. Both write the user's own folder, which
+//! no list is about. The Plugins tool (the packages plugin) alone asks for them,
+//! when the user presses its buttons.
 //!
 //! It keeps a plugin to what it says it does; it is no wall against one that
 //! means harm, as all of an editor's YS code shares one program.
@@ -15,6 +22,10 @@ use serde_json::Value;
 
 struct Scope {
     plugin: String,
+    /// The user set the lists.
+    set: bool,
+    /// No lists: any file of the folder.
+    all: bool,
     read: Vec<String>,
     write: Vec<String>,
 }
@@ -27,7 +38,7 @@ fn scope_of(v: &Value) -> Result<Scope, String> {
         Some(Value::Array(a)) => a.iter().map(|x| x.as_str().map(str::to_string).ok_or_else(bad)).collect(),
         Some(_) => Err(bad()),
     };
-    Ok(Scope { plugin: m.get("plugin").and_then(Value::as_str).ok_or_else(bad)?.to_string(), read: list("read")?, write: list("write")? })
+    Ok(Scope { plugin: m.get("plugin").and_then(Value::as_str).ok_or_else(bad)?.to_string(), set: m.get("set") == Some(&Value::Bool(true)), all: m.get("all") == Some(&Value::Bool(true)), read: list("read")?, write: list("write")? })
 }
 
 /// May something the glob `pat` matches be inside the folder `path`?
@@ -46,6 +57,9 @@ fn reaches(pat: &str, path: &str) -> bool {
 impl Scope {
     fn refuse(&self, verb: &str, path: &str, key: &str, globs: &[String]) -> String {
         let has = if globs.is_empty() { "lists none".to_string() } else { format!("lists {}", globs.join(", ")) };
+        if self.set {
+            return format!("the plugin {} may not {verb} {path:?}: your list for it {has} under {key} (gay pkg allow --editor {})", self.plugin, self.plugin);
+        }
         format!("the plugin {} may not {verb} {path:?}: its plugin.yaml {has} (wants: files: {key})", self.plugin)
     }
 
@@ -85,12 +99,22 @@ impl Scope {
         }
     }
 
+    /// The requests that change the user's own folder instead of the project.
+    fn own(&self, op: &str) -> Result<(), String> {
+        match op {
+            _ if self.plugin == "packages" => Ok(()),
+            "allow" => Err(format!("the plugin {} may not change which files the editor's plugins may touch (gay pkg allow --editor, or the Plugins tool)", self.plugin)),
+            _ => Err(format!("the plugin {} may not install plugins for the editor", self.plugin)),
+        }
+    }
+
     /// Something that reads any file there is.
     fn whole(&self, what: &str) -> Result<(), String> {
         if self.read.iter().chain(&self.write).any(|g| g == "**") {
             Ok(())
         } else {
-            Err(format!("the plugin {} may not {what} the whole folder: its plugin.yaml doesn't list ** (wants: files: read)", self.plugin))
+            let whose = if self.set { "your list for it" } else { "its plugin.yaml" };
+            Err(format!("the plugin {} may not {what} the whole folder: {whose} doesn't have ** under read", self.plugin))
         }
     }
 }
@@ -104,6 +128,12 @@ fn shown(t: &Target) -> String {
 pub fn check(r: &Value, req: &Request) -> Result<(), String> {
     let Some(v) = r.get("scope").filter(|v| !v.is_null()) else { return Ok(()) };
     let scope = scope_of(v)?;
+    if let (Op::Pkg, Some(op @ ("allow" | "offer"))) = (&req.op, r.get("op").and_then(Value::as_str)) {
+        return scope.own(op);
+    }
+    if scope.all {
+        return Ok(());
+    }
     let path = shown(&req.at);
     match &req.op {
         Op::List => scope.look(&path),
@@ -185,6 +215,33 @@ mod tests {
         assert!(pkg(up.clone(), &[], &["carts/**"]) && !pkg(up, &["scenes/**"], &[]));
         assert!(pkg(json!({"fs": "pkg", "op": "add"}), &[], &["plugins/**"]) && !pkg(json!({"fs": "pkg", "op": "add"}), &["**"], &["assets/**"]));
         assert!(!pkg(json!({"fs": "pkg"}), &[], &[]));
+    }
+
+    #[test]
+    fn only_the_packages_plugin_changes_the_users_lists() {
+        let send = |op: &str, scope: Value| check(&json!({"fs": "pkg", "op": op, "name": "art", "scope": scope}), &Rules::default()).map(|_| ());
+        for scope in [json!({"plugin": "x", "write": ["**"]}), json!({"plugin": "x", "write": ["plugins/**"]}), json!({"plugin": "x", "all": true})] {
+            assert!(send("allow", scope.clone()).unwrap_err().contains("the plugin x may not change which files"), "{scope}");
+            assert!(send("offer", scope.clone()).unwrap_err().contains("may not install"), "{scope}");
+            assert!(send("add", scope).is_ok());
+        }
+        for op in ["allow", "offer"] {
+            assert!(send(op, json!({"plugin": "packages", "write": ["plugins/**"]})).is_ok(), "the Plugins tool asks for the user: {op}");
+        }
+        assert!(send("allow", Value::Null).is_ok() && send("offer", Value::Null).is_ok(), "the editor's own");
+    }
+
+    #[test]
+    fn a_plugin_without_lists_has_the_whole_folder() {
+        let r = |path: &str| check(&json!({"fs": "write", "path": path, "text": "", "scope": {"plugin": "x", "all": true}}), &Rules::default());
+        assert!(r("scenes/a.yaml").is_ok() && r("../a").is_err());
+    }
+
+    #[test]
+    fn a_list_the_user_set_says_so() {
+        let r = json!({"fs": "read", "path": "a", "scope": {"plugin": "art", "set": true}});
+        let e = check(&r, &Rules::default()).unwrap_err();
+        assert_eq!(e, "the plugin art may not read \"a\": your list for it lists none under read (gay pkg allow --editor art)");
     }
 
     #[test]

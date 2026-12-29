@@ -36,6 +36,13 @@ impl EditorFs for Editor {
         gay_server_core::code::answer(r, &config, main, &gay_server_core::plugins::manifests(dir, &config.requires))
     }
 
+    fn allow(&self) -> Result<Value, String> {
+        match gay_packages::pkg::editor_root() {
+            Some(root) => gay_packages::editor_allow::read(&root).map(|m| if m.is_empty() { Value::Null } else { Value::Object(m) }).map_err(|e| format!("{e:#}")),
+            None => Ok(Value::Null),
+        }
+    }
+
     fn offers(&self, editor: &Path, root: &Path) -> Value {
         let mut v = gay_packages::pkg::offers(editor, root);
         if !v.is_null() {

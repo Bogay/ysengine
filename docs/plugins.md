@@ -949,7 +949,32 @@ the plugin tile-import may not write "scenes/one.yaml": its plugin.yaml lists as
   at all keeps the whole folder, as before.
 - A package request (`{"fs" "pkg"}`) counts as the files it reads and writes: an `upload` reads the
   file it sends, a game package reads `**`, and `add` or `remove` writes `plugins`.
+- Whatever its list says, a plugin can't change these lists or install a plugin for the editor. Only
+  the Plugins tool does either, when you ask for it.
 - A file the user picks in a dialog, and the engine's own (`engine://`), need no entry.
+
+You can change what a plugin may touch, whatever its own list says. In the editor's Plugins tool,
+**Files editor plugins may touch** shows each plugin's list, with **No files** to take it away and
+**Reset** to go back to what the plugin asks for. A list of your own goes in by command:
+
+```bash
+gay pkg allow --editor                        # what you have set so far
+gay pkg allow --editor tile-import --read '**/*.tmx' --write 'assets/tiles/**'
+gay pkg allow --editor tile-import --reset    # what its plugin.yaml wants
+```
+
+They are kept in `plugins.yaml` in the editor's own folder, beside its `plugins/`, so a project you
+downloaded can't change them and an update of the plugin leaves them as they are:
+
+```yaml
+# ~/.local/share/GAY Engine editor/plugins.yaml
+allow:
+  tile-import: {files: {read: ["**/*.tmx"], write: [assets/tiles/**]}}
+```
+
+The editor doesn't open while that file has a mistake in it, rather than give a plugin back what you
+took away. A change by command counts the next time the editor opens, one in the Plugins tool at once.
+In the browser's editor a plugin's own list holds, and there is none of yours to set.
 
 It covers the requests a plugin's hooks return. A change to the open scene (`ed-edit`) is the editor's to
 save, but one of the editor's own functions that a hook calls for its effects counts as the plugin.
