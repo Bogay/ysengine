@@ -18,6 +18,17 @@ Third-party code keeps its own licence:
   MPL-2.0. Crates in `vendor/` are in the notices although they are path dependencies, with their
   source in this repo.
 
+## Licences we accept
+
+`deny.toml` lists the licences a crate may have. `cargo xtask licences`, a step of `cargo xtask check`,
+runs [cargo-deny](https://github.com/EmbarkStudios/cargo-deny) over every `Cargo.lock` in the repo and fails on
+a crate with another one, or with none. It looks at more than the notices list: at crates that only
+tests and build scripts use, and at those of every system and feature.
+
+A crate that offers a choice (`MIT OR LGPL-2.1-or-later`) passes when one of them is allowed. Code that
+isn't a crate of its own, such as a port or C sources inside a crate, isn't seen: its licence is
+checked by hand and listed as above.
+
 ## Third-party notices
 
 The engine carries its own notices, in `notices.yaml` at the repo root: one entry per crate or

@@ -2,6 +2,7 @@
 name = "gay-engine-fuzz"
 version = "0.0.0"
 edition = "2024"
+license = "MIT"
 publish = false
 description = "Fuzz targets, one per kind of outside input (crates/gay-formats/src/load.rs InputKind). See fuzz/README.md."
 

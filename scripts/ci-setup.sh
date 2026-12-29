@@ -7,7 +7,7 @@
 #
 #   always   the build's and tests' packages (ALSA, udev, nasm, lavapipe, Xvfb, xdotool,
 #            ImageMagick, the keychain's gnome-keyring, ffmpeg for `gay record`'s mp4,
-#            a CJK font), stable Rust with clippy and wasm32, wasm-bindgen-cli and the
+#            a CJK font), stable Rust with clippy and wasm32, cargo-deny, wasm-bindgen-cli and the
 #            browser package (scripts/build-web.sh engine), Playwright with
 #            Chromium, wrangler (the gay-server apps as Workers)
 #   --full        nightly with Miri and cargo-fuzz, and Kani
@@ -43,6 +43,17 @@ rustup default stable
 rustup target add wasm32-unknown-unknown
 end
 [ $build_only = 1 ] && exit 0
+
+# The licences step (deny.toml): the release's own binary, since building it takes minutes.
+step "cargo-deny"
+v=0.22.3 sum=f035cdae94653ba549241b4ef9e442b35649e9f7f5c1ee462381571763a9ff8c
+n=cargo-deny-$v-x86_64-unknown-linux-musl d=$(mktemp -d)
+curl -fsSL --retry 3 -o "$d/deny.tar.gz" "https://github.com/EmbarkStudios/cargo-deny/releases/download/$v/$n.tar.gz"
+echo "$sum  $d/deny.tar.gz" | sha256sum -c -
+tar xzf "$d/deny.tar.gz" -C "$d"
+mkdir -p ~/.cargo/bin && install -m 755 "$d/$n/cargo-deny" ~/.cargo/bin/
+rm -r "$d"
+end
 
 step "Browser package (scripts/build-web.sh: wasm-bindgen-cli, web/engine/pkg)"
 scripts/build-web.sh engine

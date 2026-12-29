@@ -3,6 +3,7 @@ name = "gay-ys"
 version = "0.8.0"
 edition = "2024"
 description = "GAY Engine's runtime for YS: compiler and evaluator for the Clojure YS compiles to (desktop and wasm)"
+license = "MIT"
 publish = false
 
 [lib]

@@ -18,6 +18,7 @@ mod check;
 mod file_sizes;
 mod wasm_sizes;
 mod fuzz;
+mod licences;
 mod mutants;
 mod parse_guard;
 mod parts;
@@ -68,6 +69,10 @@ cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release, just fuz
       Every file or folder that a comment or a doc names is there, written from the
       repo's root or from a folder the text's own file is in. Examples are listed in
       scripts/made-up-paths.txt (`PATH  # why`).
+
+  licences
+      Every crate in every Cargo.lock has a licence that deny.toml allows (needs
+      cargo-deny).
 
   wasm-sizes
       The browser's wasm packages (scripts/build-web.sh) no bigger, gzipped, than
@@ -136,6 +141,7 @@ fn main() -> ExitCode {
         "check" => check::run(rest),
         "file-sizes" => file_sizes::run(rest),
         "paths" => paths::run(),
+        "licences" => licences::run(),
         "wasm-sizes" => wasm_sizes::run(rest),
         "release" => release::run(rest),
         "release-rebase" => release_rebase::run(rest),

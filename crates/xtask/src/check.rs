@@ -6,7 +6,7 @@
 use crate::parts::{self, Part};
 use crate::steps::{Log, Steps, cmd};
 use crate::util::{cores, files_ending, has, is_executable, npm_root, output, subdirs, succeeds, which};
-use crate::{parse_guard, server, temp_files};
+use crate::{licences, parse_guard, server, temp_files};
 use std::fs;
 use std::path::Path;
 use std::process::Command;
@@ -51,6 +51,13 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     s.run("paths", xtask(&["paths"]));
     // changelog.d/'s entries are named and written so the release can put them in CHANGELOG.md.
     s.step("changelog", |log| crate::changelog_d::check(&mut |t| log.line(t)));
+
+    // Every crate of every Cargo.lock has a licence we accept (deny.toml): seconds, too.
+    if licences::available() {
+        s.step("licences", licences::check);
+    } else {
+        s.skip("licences", "needs cargo-deny (cargo install cargo-deny --locked)");
+    }
 
     // --- Build
     s.run("build", cmd(&["cargo", "build", "--release"]));
