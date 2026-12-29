@@ -195,12 +195,11 @@ defn games():
     'zzh-out' opens('../../../../etc')
     'zzh-rootp' opens('root://games/tumble'))
 
-defn write-game(name source):
-  asks:
-    dir =: "$GAMES/$name"
-    ask: at-exit(remove-tree(dir))
-    ask: make-dir(dir)
-    ask: write-file("$dir/main.ys" source)
+defasks write-game(name source):
+  dir =: "$GAMES/$name"
+  ask: at-exit(remove-tree(dir))
+  ask: make-dir(dir)
+  ask: write-file("$dir/main.ys" source)
 
 # ---- the hosted game on the page
 
@@ -261,108 +260,98 @@ defn page(base name): str(base 'play.html#' name)
 
 # ---- the checks
 
-defn main():
-  asks:
-    for-asks [g games()]:
-      write-game: g.0 g.1
-    src =: "$GAMES/zzh-nest/inner/src"
-    ask: make-dir(src)
-    ask: write-file("$src/10-bump.ys" BUMP)
-    base =: serve-web()
-    b =: open-browser()
-    studio: b base
-    in-memory: b base
-    time-limit: b base
-    nested: b base src
-    messages: b base
-    steps: b base
-    evals: b base
-    keeps: b base
-    dirs: b base
-    wd/close: b
-    finish:
+defasks main():
+  for-asks [g games()]:
+    write-game: g.0 g.1
+  src =: "$GAMES/zzh-nest/inner/src"
+  ask: make-dir(src)
+  ask: write-file("$src/10-bump.ys" BUMP)
+  base =: serve-web()
+  b =: open-browser()
+  studio: b base
+  in-memory: b base
+  time-limit: b base
+  nested: b base src
+  messages: b base
+  steps: b base
+  evals: b base
+  keeps: b base
+  dirs: b base
+  wd/close: b
+  finish:
 
-defn studio(b base):
-  asks:
-    open-game: b page(base 'studio')
-    for-asks [id ['tumble' 'sprites' 'picking']]:
-      ready =: holds(b id '!h.busy && (h.game?.hasState || h.problem)' 60)
-      h =: hosted(b id)
-      check "the studio opens $id from ../$id": vector(ready h.err says(h.url re-pattern("/games/$id/$$"))) [true nil true]
+defasks studio(b base):
+  open-game: b page(base 'studio')
+  for-asks [id ['tumble' 'sprites' 'picking']]:
+    ready =: holds(b id '!h.busy && (h.game?.hasState || h.problem)' 60)
+    h =: hosted(b id)
+    check "the studio opens $id from ../$id": vector(ready h.err says(h.url re-pattern("/games/$id/$$"))) [true nil true]
 
-defn in-memory(b base):
-  asks:
-    open-game: b page(base 'zzh-mem')
-    ran =: holds(b 'b' 'h.tick >= 10' 60)
-    check 'files in memory run with no folder': ran true
-    dbg =: page-js(b DEBUG)
-    check 'host-debug stops the hosted game at its next tick, and it runs on once it is off': dbg [true true true nil]
+defasks in-memory(b base):
+  open-game: b page(base 'zzh-mem')
+  ran =: holds(b 'b' 'h.tick >= 10' 60)
+  check 'files in memory run with no folder': ran true
+  dbg =: page-js(b DEBUG)
+  check 'host-debug stops the hosted game at its next tick, and it runs on once it is off': dbg [true true true nil]
 
-defn time-limit(b base):
-  asks:
-    open-game: b page(base 'zzh-run')
-    stopped =: holds(b 'b' '/kept running|time|endless/i.test(h.problem ?? "")' 30)
+defasks time-limit(b base):
+  open-game: b page(base 'zzh-run')
+  stopped =: holds(b 'b' '/kept running|time|endless/i.test(h.problem ?? "")' 30)
+  h =: hosted(b 'b')
+  say: "# $(first(clojure::string/split-lines(str(h.err))))"
+  check 'time-limit 100 stops it with an error': stopped true
+  again =: holds(b 'b' '!h.problem && h.tick >= 5' 60)
+  check 'a restart with new files runs again': again true
+
+defasks nested(b base src):
+  open-game: b page(base 'zzh-nest')
+  ran =: holds(b 'b' 'h.tick >= 10' 60)
+  check 'a nested folder with src/ (serve.py sources.json)': ran true
+  # Hot reload of a hosted game: the changed file runs on its state.
+  ask: write-file("$src/10-bump.ys" BUMP-1000)
+  r =: page-js(b RELOAD)
+  say: "# $(json/dump(r))"
+  kept =: (r.before.n <= r.kept.n) && (r.kept.n < 1000) && (r.kept.tick >= r.before.tick)
+  check 'the reload of a hosted game keeps its state': vector(kept r.err) [true nil]
+  check 'and runs the new code': (r.after >= 1000) true
+
+defasks messages(b base):
+  open-game: b page(base 'zzh-msg')
+  s =: state-when(b 's.got?.length >= 2' 60)
+  check 'host-send in, to-host out': s.got [{'echo' 'ping'} {'echo' {'n' 2}}]
+
+defasks steps(b base):
+  open-game: b page(base 'zzh-step')
+  holds: b 'b' 'h.problem || (h.tick >= 3 && !h.busy)' 60
+  s =: page-js(b INNER-STATE)
+  check 'host-step with input, held in every update and pressed in the first': s.got [[true true] [true nil] [true nil]]
+  open-game: b page(base 'zzh-pair')
+  holds: b 'b' 'h.problem || (h.game?.hasState && !h.busy)' 60
+  pairs =: page-js(b PAIRS)
+  check 'the view of the update before goes with the view': pairs [[0 1] [0 1] [3 4] [4 5] [nil 1]]
+
+defasks evals(b base):
+  open-game: b page(base 'zzh-eval')
+  s =: state-when(b 's.evals?.length >= 3' 60)
+  check 'host-eval, S is the state': get(s.evals 0) {'n' 1 'value' 42}
+  check 'host-eval, "set" replaces it': get(s.evals 2) {'n' 3 'value' 47}
+  check 'its log lines come back': (s.logs > 0) true
+
+defasks keeps(b base):
+  open-game: b page(base 'zzh-keep')
+  s =: state-when(b 's.seen?.length >= 3' 60)
+  check 'keep and recall, the tick and state go back to the kept ones': s.seen [[7 7] [3 3] [4 4]]
+  logs =: page-logs(b)
+  check 'recall of a name nothing was kept as says so': logged?(logs /recall:\snothing kept as .*nowhere/) true
+
+defasks dirs(b base):
+  open-game: b page(base 'zzh-old')
+  holds: b 'b' '!h.busy && (h.game?.hasState || h.problem)' 60
+  h =: hosted(b 'b')
+  logs =: page-logs(b)
+  check "a folder of the page's root works, with a warning": vector(h.err logged?(logs /goes away in 0\.3/)) [nil true]
+  for-asks [name ['zzh-out' 'zzh-rootp']]:
+    open-game: b page(base name)
+    holds: b 'b' '!!h.problem' 10
     h =: hosted(b 'b')
-    say: "# $(first(clojure::string/split-lines(str(h.err))))"
-    check 'time-limit 100 stops it with an error': stopped true
-    again =: holds(b 'b' '!h.problem && h.tick >= 5' 60)
-    check 'a restart with new files runs again': again true
-
-defn nested(b base src):
-  asks:
-    open-game: b page(base 'zzh-nest')
-    ran =: holds(b 'b' 'h.tick >= 10' 60)
-    check 'a nested folder with src/ (serve.py sources.json)': ran true
-    # Hot reload of a hosted game: the changed file runs on its state.
-    ask: write-file("$src/10-bump.ys" BUMP-1000)
-    r =: page-js(b RELOAD)
-    say: "# $(json/dump(r))"
-    kept =: (r.before.n <= r.kept.n) && (r.kept.n < 1000) && (r.kept.tick >= r.before.tick)
-    check 'the reload of a hosted game keeps its state': vector(kept r.err) [true nil]
-    check 'and runs the new code': (r.after >= 1000) true
-
-defn messages(b base):
-  asks:
-    open-game: b page(base 'zzh-msg')
-    s =: state-when(b 's.got?.length >= 2' 60)
-    check 'host-send in, to-host out': s.got [{'echo' 'ping'} {'echo' {'n' 2}}]
-
-defn steps(b base):
-  asks:
-    open-game: b page(base 'zzh-step')
-    holds: b 'b' 'h.problem || (h.tick >= 3 && !h.busy)' 60
-    s =: page-js(b INNER-STATE)
-    check 'host-step with input, held in every update and pressed in the first': s.got [[true true] [true nil] [true nil]]
-    open-game: b page(base 'zzh-pair')
-    holds: b 'b' 'h.problem || (h.game?.hasState && !h.busy)' 60
-    pairs =: page-js(b PAIRS)
-    check 'the view of the update before goes with the view': pairs [[0 1] [0 1] [3 4] [4 5] [nil 1]]
-
-defn evals(b base):
-  asks:
-    open-game: b page(base 'zzh-eval')
-    s =: state-when(b 's.evals?.length >= 3' 60)
-    check 'host-eval, S is the state': get(s.evals 0) {'n' 1 'value' 42}
-    check 'host-eval, "set" replaces it': get(s.evals 2) {'n' 3 'value' 47}
-    check 'its log lines come back': (s.logs > 0) true
-
-defn keeps(b base):
-  asks:
-    open-game: b page(base 'zzh-keep')
-    s =: state-when(b 's.seen?.length >= 3' 60)
-    check 'keep and recall, the tick and state go back to the kept ones': s.seen [[7 7] [3 3] [4 4]]
-    logs =: page-logs(b)
-    check 'recall of a name nothing was kept as says so': logged?(logs /recall:\snothing kept as .*nowhere/) true
-
-defn dirs(b base):
-  asks:
-    open-game: b page(base 'zzh-old')
-    holds: b 'b' '!h.busy && (h.game?.hasState || h.problem)' 60
-    h =: hosted(b 'b')
-    logs =: page-logs(b)
-    check "a folder of the page's root works, with a warning": vector(h.err logged?(logs /goes away in 0\.3/)) [nil true]
-    for-asks [name ['zzh-out' 'zzh-rootp']]:
-      open-game: b page(base name)
-      holds: b 'b' '!!h.problem' 10
-      h =: hosted(b 'b')
-      check "$name, a dir that isn't in the root is refused": says(h.err /relative path inside the root/) true
+    check "$name, a dir that isn't in the root is refused": says(h.err /relative path inside the root/) true

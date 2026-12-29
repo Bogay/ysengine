@@ -41,25 +41,22 @@ defn status(b): text-of(b '#status')
 defn click(b at): wd/click(b at.0 at.1)
 
 # Wait until the studio on the page is there, and a second more: it draws its first frames.
-defn ready(b):
-  asks:
-    wd/wait: b READY {'timeout' 120}
-    ask: sleep(1000)
+defasks ready(b):
+  wd/wait: b READY {'timeout' 120}
+  ask: sleep(1000)
 
 # Click what opens another game, which loads the page again.
-defn reloads(b at):
-  asks:
-    wd/js: b 'window.pageBeforeClick = true;'
-    click: b at
-    ready: b
+defasks reloads(b at):
+  wd/js: b 'window.pageBeforeClick = true;'
+  click: b at
+  ready: b
 
 # Wait for the editor's state: a slow runner draws the dialog (and takes typed keys) a few
 # frames late.
-defn wait-state(b cond):
-  asks:
-    held =: page-js(b HOLDS [cond])
-    when not(held):
-      exit: 1 "FAIL the editor's state never had $cond"
+defasks wait-state(b cond):
+  held =: page-js(b HOLDS [cond])
+  when not(held):
+    exit: 1 "FAIL the editor's state never had $cond"
 
 # The condition (JavaScript on the state `s`) within 30 s: the state itself is long.
 HOLDS =:: |
@@ -72,101 +69,94 @@ HOLDS =:: |
 
 NOTE =: "return (await window.game.getState())['studio-note']"
 
-defn open-games(b):
-  asks:
-    click: b GAMES
-    wait-state: b "s['studio-open'] === true"
-    ask: sleep(200)
+defasks open-games(b):
+  click: b GAMES
+  wait-state: b "s['studio-open'] === true"
+  ask: sleep(200)
 
-defn type-into(b at key text):
-  asks:
-    click: b at
-    ask: sleep(100)
-    wd/type: b text
-    wait-state: b "s['$key'] === '$text'"
+defasks type-into(b at key text):
+  click: b at
+  ask: sleep(100)
+  wd/type: b text
+  wait-state: b "s['$key'] === '$text'"
 
-defn main():
-  asks:
-    base =: serve-web()
-    downloads =: scratch()
-    b =: open-browser()
-    page-size: b 1200 760
-    keep-choosers: b
-    keep-downloads: b downloads
-    listed: b base
-    copy: b
-    zips: b downloads
-    unknown: b base
-    logs =: page-logs(b)
-    check 'no uncaught page errors': filterv(\(says(_ /Uncaught/)) logs) []
-    wd/close: b
-    finish:
+defasks main():
+  base =: serve-web()
+  downloads =: scratch()
+  b =: open-browser()
+  page-size: b 1200 760
+  keep-choosers: b
+  keep-downloads: b downloads
+  listed: b base
+  copy: b
+  zips: b downloads
+  unknown: b base
+  logs =: page-logs(b)
+  check 'no uncaught page errors': filterv(\(says(_ /Uncaught/)) logs) []
+  wd/close: b
+  finish:
 
-defn listed(b base):
-  asks:
-    wd/go: b str(base 'edit.html#snake')
-    ready: b
-    said =: status(b)
-    check 'a listed game opens through serve.py': says(said LISTED) true
-    code =: wd/js(b CODE-TOOL)
-    check 'the Code tool is there': code true
-    info =: wd/js(b STUDIO)
-    check 'the page lists the games': info [true 'snake' 'disk']
+defasks listed(b base):
+  wd/go: b str(base 'edit.html#snake')
+  ready: b
+  said =: status(b)
+  check 'a listed game opens through serve.py': says(said LISTED) true
+  code =: wd/js(b CODE-TOOL)
+  check 'the Code tool is there': code true
+  info =: wd/js(b STUDIO)
+  check 'the page lists the games': info [true 'snake' 'disk']
 
 # In a block: ": " ends a key in plain code.
 LISTED =:: |-
   examples/games/snake: Save writes its files
 
-defn copy(b):
-  asks:
-    open-games: b
-    type-into: b COPY-NAME 'studio-copy-name' 'My snake'
-    reloads: b COPY
-    hash =: wd/js(b HASH)
-    check 'Make a copy opens the copy': hash '#copy/my-snake'
-    said =: status(b)
-    check 'which keeps its saves in this browser': says(said /saves stay in this browser/) true
-    copies =: wd/js(b COPIES)
-    check 'the copy is listed': mapv(\(vector(get(_ 'from') get(_ 'title'))) copies) [['snake' 'My snake']]
+defasks copy(b):
+  open-games: b
+  type-into: b COPY-NAME 'studio-copy-name' 'My snake'
+  reloads: b COPY
+  hash =: wd/js(b HASH)
+  check 'Make a copy opens the copy': hash '#copy/my-snake'
+  said =: status(b)
+  check 'which keeps its saves in this browser': says(said /saves stay in this browser/) true
+  copies =: wd/js(b COPIES)
+  check 'the copy is listed': mapv(\(vector(get(_ 'from') get(_ 'title'))) copies) [['snake' 'My snake']]
 
-defn zips(b downloads):
-  asks:
-    open-games: b
-    click: b ZIP
-    zip =: "$downloads/my-snake.zip"
-    there =: file-appears(zip 30)
-    check 'Download zip names it for the copy': there true
-    names =: ask(run(['python3' '-m' 'zipfile' '-l' zip] {'capture' true}))
-    check "and has the game's files": vector(says(names.out /main\.ys/) says(names.out /assets\/eat\.wav/)) [true true]
-    wait-state: b "s['studio-note']"
-    note =: page-js(b NOTE)
-    check "the editor shows the page's answer": says(note /^my-snake\.zip:\s\d+ files/) true
+defasks zips(b downloads):
+  open-games: b
+  click: b ZIP
+  zip =: "$downloads/my-snake.zip"
+  there =: file-appears(zip 30)
+  check 'Download zip names it for the copy': there true
+  names =: ask(run(['python3' '-m' 'zipfile' '-l' zip] {'capture' true}))
+  check "and has the game's files": vector(says(names.out /main\.ys/) says(names.out /assets\/eat\.wav/)) [true true]
+  wait-state: b "s['studio-note']"
+  note =: page-js(b NOTE)
+  check "the editor shows the page's answer": says(note /^my-snake\.zip:\s\d+ files/) true
 
-    # Open it again, as another game.
-    click: b OPEN-ZIP
-    wd/js: b 'window.pageBeforeClick = true;'
-    pick-file: b zip
-    ready: b
-    hash =: wd/js(b HASH)
-    check 'Open zip opens it as a copy of its own': hash '#copy/my-snake-2'
-    copies =: wd/js(b COPIES)
-    check 'which says where it came from': vec(keep(\(get(_ 'zip')) copies)) ['my-snake.zip']
+  # Open it again, as another game.
+  click: b OPEN-ZIP
+  wd/js: b 'window.pageBeforeClick = true;'
+  pick-file: b zip
+  ready: b
+  hash =: wd/js(b HASH)
+  check 'Open zip opens it as a copy of its own': hash '#copy/my-snake-2'
+  copies =: wd/js(b COPIES)
+  check 'which says where it came from': vec(keep(\(get(_ 'zip')) copies)) ['my-snake.zip']
 
-    open-games: b
-    type-into: b FILTER 'studio-filter' 'from my-snake.zip'
-    ask: sleep(300)
-    click: b ROW-1
-    wait-state: b "String(s['studio-pick']).startsWith('copy/')"
-    reloads: b REMOVE
-    left =: wd/js(b COPIES)
-    hash =: wd/js(b HASH)
-    check 'Remove copy forgets the open copy and opens another game': vector(mapv(\(get(_ 'id')) left) says(hash /my-snake-2/)) [['my-snake'] false]
+  open-games: b
+  type-into: b FILTER 'studio-filter' 'from my-snake.zip'
+  ask: sleep(300)
+  click: b ROW-1
+  wait-state: b "String(s['studio-pick']).startsWith('copy/')"
+  reloads: b REMOVE
+  left =: wd/js(b COPIES)
+  hash =: wd/js(b HASH)
+  check 'Remove copy forgets the open copy and opens another game': vector(mapv(\(get(_ 'id')) left) says(hash /my-snake-2/)) [['my-snake'] false]
 
-defn unknown(b base):
-  asks:
-    new-tab: b
-    page-size: b 1200 760
-    wd/go: b str(base 'edit.html#copy/nope')
-    ready: b
-    said =: status(b)
-    check 'an unknown game opens another and says so': says(said /no game copy\/nope here/) true
+defasks unknown(b base):
+  new-tab: b
+  page-size: b 1200 760
+  wd/go: b str(base 'edit.html#copy/nope')
+  ready: b
+  said =: status(b)
+  check 'an unknown game opens another and says so': says(said /no game copy\/nope here/) true

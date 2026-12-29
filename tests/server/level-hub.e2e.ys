@@ -29,265 +29,248 @@ WAYS =: "A password\ngithub: octocat Unlink"
 # Another site's page: a form that posts to ADDRESS (no token, with the cookie).
 EVIL =: '<form method=post action="ADDRESS"><input name=label value=stolen><button id=go>Go</button></form>'
 
-defn main():
-  asks:
-    fake =: start-fake-github()
-    files =: test-files()
-    evil =: evil-site(files)
-    opts =: github-app(fake [] {})
-    on-both: APP opts fn([base] checks(base fake evil files))
-    finish:
+defasks main():
+  fake =: start-fake-github()
+  files =: test-files()
+  evil =: evil-site(files)
+  opts =: github-app(fake [] {})
+  on-both: APP opts fn([base] checks(base fake evil files))
+  finish:
 
 # The folder of the files the test sends: a picture (under two names), one that
 # only says it is, and one over the limit of 2 MB.
-defn test-files():
-  asks:
-    dir =: scratch()
-    ask: write-bytes("$dir/shot.bin" PNG)
-    ask: write-bytes("$dir/tiny.png" PNG)
-    ask: write-file("$dir/shot.png" '<svg onload=alert(1)>')
-    ask: write-file("$dir/big.png" times-text('0123456789abcdef' 131073))
-    =>: dir
+defasks test-files():
+  dir =: scratch()
+  ask: write-bytes("$dir/shot.bin" PNG)
+  ask: write-bytes("$dir/tiny.png" PNG)
+  ask: write-file("$dir/shot.png" '<svg onload=alert(1)>')
+  ask: write-file("$dir/big.png" times-text('0123456789abcdef' 131073))
+  =>: dir
 
-defn evil-site(dir):
-  asks:
-    port =: free-port()
-    base =: "http://127.0.0.1:$port"
-    argv =: vector('python3' '-m' 'http.server' port '--bind' '127.0.0.1' '--directory' dir)
-    s =: start('another site' argv base '/' dir {})
-    =>: s.base
+defasks evil-site(dir):
+  port =: free-port()
+  base =: "http://127.0.0.1:$port"
+  argv =: vector('python3' '-m' 'http.server' port '--bind' '127.0.0.1' '--directory' dir)
+  s =: start('another site' argv base '/' dir {})
+  =>: s.base
 
 # A browser of its own: no cookies.
-defn fresh():
-  asks:
-    b =: open-browser()
-    when get(ENV 'HTMX_JS'):
-      js =: ask(read-file(ENV.HTMX_JS))
-      before-pages: b js
-    =>: b
+defasks fresh():
+  b =: open-browser()
+  when get(ENV 'HTMX_JS'):
+    js =: ask(read-file(ENV.HTMX_JS))
+    before-pages: b js
+  =>: b
 
-defn sign-form(b url user password):
-  asks:
-    wd/go: b url
-    fill: b 'input[name=name]' user
-    fill: b 'input[name=password]' password
-    click-through: b '#submit'
+defasks sign-form(b url user password):
+  wd/go: b url
+  fill: b 'input[name=name]' user
+  fill: b 'input[name=password]' password
+  click-through: b '#submit'
 
 # "Sign in with GitHub" on the sign-in page, up to the fake's page.
-defn to-github(b base):
-  asks:
-    wd/go: b "$base/sign-in"
-    click-through: b '#github'
+defasks to-github(b base):
+  wd/go: b "$base/sign-in"
+  click-through: b '#github'
 
-defn checks(base fake evil files):
-  asks:
-    ann =: fresh()
-    password: ann base
-    name-limit: base
-    with-github: ann base fake
-    denied: base
-    another-site: ann base evil files
-    upload: ann base
-    screenshot: ann base files
-    from-a-game: ann base files
-    wd/go: ann "$base/"
-    levels =: text-of(ann '#levels')
-    check 'the home page lists the level': levels 'First steps by ann (3×2)'
-    wd/close: ann
+defasks checks(base fake evil files):
+  ann =: fresh()
+  password: ann base
+  name-limit: base
+  with-github: ann base fake
+  denied: base
+  another-site: ann base evil files
+  upload: ann base
+  screenshot: ann base files
+  from-a-game: ann base files
+  wd/go: ann "$base/"
+  levels =: text-of(ann '#levels')
+  check 'the home page lists the level': levels 'First steps by ann (3×2)'
+  wd/close: ann
 
 # A password account: sign up (from a page that needs one), out, in.
-defn password(ann base):
-  asks:
-    wd/go: ann "$base/new"
-    path =: page-path(ann)
-    check 'a page that needs an account goes to sign-in': path '/sign-in'
-    sign-form: ann "$base/sign-up?next=/new" 'ann' PASSWORD
-    path =: page-path(ann)
-    me =: text-of(ann '#me')
-    check 'sign up, and back to where it was going': vector(path me) ['/new' 'ann']
-    click-through: ann '#sign-out'
-    n =: count-of(ann '#me')
-    check 'sign out': n 0
-    sign-form: ann "$base/sign-in" 'ann' 'wrong horse'
-    why =: text-of(ann '#error')
-    check 'a wrong password': why 'wrong name or password'
-    fill: ann 'input[name=password]' PASSWORD
-    click-through: ann '#submit'
-    me =: text-of(ann '#me')
-    check 'sign in': me 'ann'
+defasks password(ann base):
+  wd/go: ann "$base/new"
+  path =: page-path(ann)
+  check 'a page that needs an account goes to sign-in': path '/sign-in'
+  sign-form: ann "$base/sign-up?next=/new" 'ann' PASSWORD
+  path =: page-path(ann)
+  me =: text-of(ann '#me')
+  check 'sign up, and back to where it was going': vector(path me) ['/new' 'ann']
+  click-through: ann '#sign-out'
+  n =: count-of(ann '#me')
+  check 'sign out': n 0
+  sign-form: ann "$base/sign-in" 'ann' 'wrong horse'
+  why =: text-of(ann '#error')
+  check 'a wrong password': why 'wrong name or password'
+  fill: ann 'input[name=password]' PASSWORD
+  click-through: ann '#submit'
+  me =: text-of(ann '#me')
+  check 'sign in': me 'ann'
 
 # Five tries a minute for one name, from anywhere.
-defn name-limit(base):
-  asks:
-    b =: fresh()
-    sign-form: b "$base/sign-up" 'bo' PASSWORD
-    click-through: b '#sign-out'
-    # The limit counts in clock minutes: with little of this one left, the tries would fall
-    # in two of them and none be refused. Start them in the next.
-    now =: ask(now-ms())
-    left =: 60000 - rem(now 60000)
-    when left < 30000:
-      ask: sleep(left + 100)
-    for-asks [n range(6)]:
-      sign-form: b "$base/sign-in" 'bo' 'wrong horse'
-    why =: text-of(b '#error')
-    check 'the 6th wrong try for a name in a minute is refused': says(why /^too many tries; wait \d+ seconds$/) true
-    wd/close: b
+defasks name-limit(base):
+  b =: fresh()
+  sign-form: b "$base/sign-up" 'bo' PASSWORD
+  click-through: b '#sign-out'
+  # The limit counts in clock minutes: with little of this one left, the tries would fall
+  # in two of them and none be refused. Start them in the next.
+  now =: ask(now-ms())
+  left =: 60000 - rem(now 60000)
+  when left < 30000:
+    ask: sleep(left + 100)
+  for-asks [n range(6)]:
+    sign-form: b "$base/sign-in" 'bo' 'wrong horse'
+  why =: text-of(b '#error')
+  check 'the 6th wrong try for a name in a minute is refused': says(why /^too many tries; wait \d+ seconds$/) true
+  wd/close: b
 
-defn with-github(ann base fake):
-  asks:
-    # Link GitHub to ann's account in settings.
-    wd/go: ann "$base/settings"
-    click-through: ann '#link-github'
-    origin =: page-origin(ann)
-    check "the fake GitHub's page": origin fake
-    click-through: ann '#as-octocat'
-    path =: page-path(ann)
-    ways =: text-of(ann '#ways')
-    check 'linked, back in settings': vector(path ways) vector('/settings' WAYS)
+defasks with-github(ann base fake):
+  # Link GitHub to ann's account in settings.
+  wd/go: ann "$base/settings"
+  click-through: ann '#link-github'
+  origin =: page-origin(ann)
+  check "the fake GitHub's page": origin fake
+  click-through: ann '#as-octocat'
+  path =: page-path(ann)
+  ways =: text-of(ann '#ways')
+  check 'linked, back in settings': vector(path ways) vector('/settings' WAYS)
 
-    # Sign in with GitHub, in a new browser: the linked account.
-    b =: fresh()
-    to-github: b base
-    click-through: b '#as-octocat'
-    me =: text-of(b '#me')
-    check 'GitHub signs in to the linked account': me 'ann'
-    wd/close: b
+  # Sign in with GitHub, in a new browser: the linked account.
+  b =: fresh()
+  to-github: b base
+  click-through: b '#as-octocat'
+  me =: text-of(b '#me')
+  check 'GitHub signs in to the linked account': me 'ann'
+  wd/close: b
 
-    # A GitHub user nobody has linked gets a new account.
-    b =: fresh()
-    to-github: b base
-    click-through: b '#as-mona'
-    me =: text-of(b '#me')
-    check 'GitHub makes an account': me 'mona'
-    wd/close: b
+  # A GitHub user nobody has linked gets a new account.
+  b =: fresh()
+  to-github: b base
+  click-through: b '#as-mona'
+  me =: text-of(b '#me')
+  check 'GitHub makes an account': me 'mona'
+  wd/close: b
 
 # Deny consent, and a state that isn't this browser's.
-defn denied(base):
-  asks:
-    b =: fresh()
-    to-github: b base
-    click-through: b '#deny'
-    path =: page-path(b)
-    why =: text-of(b '#error')
-    check 'cancelled at GitHub': vector(path why) ['/auth/github/callback' 'sign-in was cancelled']
-    url =: tampered-callback(b base 'mona')
-    wd/go: b url
-    why =: text-of(b '#error')
-    check 'a tampered state': why 'the sign-in expired; try again'
-    wd/close: b
+defasks denied(base):
+  b =: fresh()
+  to-github: b base
+  click-through: b '#deny'
+  path =: page-path(b)
+  why =: text-of(b '#error')
+  check 'cancelled at GitHub': vector(path why) ['/auth/github/callback' 'sign-in was cancelled']
+  url =: tampered-callback(b base 'mona')
+  wd/go: b url
+  why =: text-of(b '#error')
+  check 'a tampered state': why 'the sign-in expired; try again'
+  wd/close: b
 
 # A form on another site (another port is the same site, so the cookie goes too).
-defn another-site(ann base evil files):
-  asks:
-    ask: write-file("$files/index.html" clojure::string/replace(EVIL 'ADDRESS' "$base/settings/tokens"))
-    wd/go: ann "$evil/"
-    click-through: ann '#go'
-    status =: page-status(ann)
-    said =: text-of(ann 'body')
-    check 'a form posted from another page is refused': vector(status said) [403 '{"error":"refused (a request from another site)"}']
+defasks another-site(ann base evil files):
+  ask: write-file("$files/index.html" clojure::string/replace(EVIL 'ADDRESS' "$base/settings/tokens"))
+  wd/go: ann "$evil/"
+  click-through: ann '#go'
+  status =: page-status(ann)
+  said =: text-of(ann 'body')
+  check 'a form posted from another page is refused': vector(status said) [403 '{"error":"refused (a request from another site)"}']
 
 HAS-ERROR =: "return document.querySelector('#error')?.textContent.length > 0"
 ON-A-LEVEL =: 'return /\/levels\/\d+$/.test(location.pathname)'
 
 # Upload a level: a bad one first (htmx shows the error in place), then a good one.
-defn upload(ann base):
-  asks:
-    wd/go: ann "$base/new"
-    htmx =: wd/js(ann "return typeof window.htmx === 'object'")
-    fill: ann 'textarea[name=level]' json/dump(assoc(LEVEL 'width' 4))
-    click-on: ann '#upload button'
-    wd/wait: ann HAS-ERROR
-    path =: page-path(ann)
-    why =: text-of(ann '#error')
-    how =: if(htmx 'htmx, in place' 'no htmx, the page again')
-    check "a bad level is refused ($how)": vector(path why) ['/new' 'each row has width numbers 0 to 9']
-    fill: ann 'textarea[name=level]' json/dump(LEVEL)
-    click-on: ann '#upload button'
-    wd/wait: ann ON-A-LEVEL
-    wd/wait: ann "return document.querySelector('.grid') != null"
-    title =: text-of(ann 'h1')
-    grid =: text-of(ann '.grid')
-    check 'a level uploaded': vector(title grid) vector('First steps' "101\n020")
-    when not(htmx):
-      skip 'htmx': "htmx didn't load, so its error in place went untested (set HTMX_JS where unpkg can't be reached)"
+defasks upload(ann base):
+  wd/go: ann "$base/new"
+  htmx =: wd/js(ann "return typeof window.htmx === 'object'")
+  fill: ann 'textarea[name=level]' json/dump(assoc(LEVEL 'width' 4))
+  click-on: ann '#upload button'
+  wd/wait: ann HAS-ERROR
+  path =: page-path(ann)
+  why =: text-of(ann '#error')
+  how =: if(htmx 'htmx, in place' 'no htmx, the page again')
+  check "a bad level is refused ($how)": vector(path why) ['/new' 'each row has width numbers 0 to 9']
+  fill: ann 'textarea[name=level]' json/dump(LEVEL)
+  click-on: ann '#upload button'
+  wd/wait: ann ON-A-LEVEL
+  wd/wait: ann "return document.querySelector('.grid') != null"
+  title =: text-of(ann 'h1')
+  grid =: text-of(ann '.grid')
+  check 'a level uploaded': vector(title grid) vector('First steps' "101\n020")
+  when not(htmx):
+    skip 'htmx': "htmx didn't load, so its error in place went untested (set HTMX_JS where unpkg can't be reached)"
 
 SIZE =:: |
   const i = document.querySelector('#picture');
   return i?.naturalWidth > 0 && [i.naturalWidth, i.naturalHeight];
 
 # A file at an address: its status, type and hash.
-defn file-at(url):
-  asks:
-    dir =: scratch()
-    r =: ask(fetch(url {'as' 'file' 'to' "$dir/file"}))
-    h =: ask(hash-file("$dir/file"))
-    =>: vector(r.status get(r.headers 'content-type') h.sha256)
+defasks file-at(url):
+  dir =: scratch()
+  r =: ask(fetch(url {'as' 'file' 'to' "$dir/file"}))
+  h =: ask(hash-file("$dir/file"))
+  =>: vector(r.status get(r.headers 'content-type') h.sha256)
 
 # A screenshot on the level's page: not a picture first, then one.
-defn screenshot(ann base files):
-  asks:
-    at =: page-path(ann)
-    choose-file: ann 'input[name=picture]' "$files/shot.png"
-    click-through: ann '#send-picture'
-    why =: text-of(ann '#error')
-    n =: count-of(ann '#picture')
-    check 'a file that only says it is a PNG is refused': vector(why n) ['a screenshot is a PNG, JPEG or WebP file' 0]
-    choose-file: ann 'input[name=picture]' "$files/shot.bin"
-    click-through: ann '#send-picture'
-    path =: page-path(ann)
-    size =: until-js(ann SIZE 5)
-    check 'a screenshot shows on the page': vector(path size) vector(at [1 1])
-    shown =: file-at("$base$at/picture")
-    h =: ask(hash-file("$files/shot.bin"))
-    check 'with the type its bytes have': shown vector(200 'image/png' h.sha256)
+defasks screenshot(ann base files):
+  at =: page-path(ann)
+  choose-file: ann 'input[name=picture]' "$files/shot.png"
+  click-through: ann '#send-picture'
+  why =: text-of(ann '#error')
+  n =: count-of(ann '#picture')
+  check 'a file that only says it is a PNG is refused': vector(why n) ['a screenshot is a PNG, JPEG or WebP file' 0]
+  choose-file: ann 'input[name=picture]' "$files/shot.bin"
+  click-through: ann '#send-picture'
+  path =: page-path(ann)
+  size =: until-js(ann SIZE 5)
+  check 'a screenshot shows on the page': vector(path size) vector(at [1 1])
+  shown =: file-at("$base$at/picture")
+  h =: ask(hash-file("$files/shot.bin"))
+  check 'with the type its bytes have': shown vector(200 'image/png' h.sha256)
 
 # A game: a link code from settings, traded for a token, which uploads.
-defn from-a-game(ann base files):
-  asks:
-    wd/go: ann "$base/settings"
-    click-through: ann '#link-code'
-    code =: text-of(ann '#secret')
-    r =: post-it(base '/api/link' {'code' code 'label' 'my game'})
-    check 'a game trades the code for a token': vector(r.body.ok r.body.account) [true {'id' 1 'name' 'ann'}]
-    token =: r.body.token
-    r =: request(base 'post' '/api/levels' {'token' token 'body' assoc(LEVEL 'name' 'From the game')})
-    check 'the game uploads with its token': r.status 201
-    id =: r.body.id
-    r =: get-it(base "/api/levels/$id")
-    check 'and anyone reads it': vector(r.body.name r.body.owner r.body.tiles) vector('From the game' 'ann' LEVEL.tiles)
+defasks from-a-game(ann base files):
+  wd/go: ann "$base/settings"
+  click-through: ann '#link-code'
+  code =: text-of(ann '#secret')
+  r =: post-it(base '/api/link' {'code' code 'label' 'my game'})
+  check 'a game trades the code for a token': vector(r.body.ok r.body.account) [true {'id' 1 'name' 'ann'}]
+  token =: r.body.token
+  r =: request(base 'post' '/api/levels' {'token' token 'body' assoc(LEVEL 'name' 'From the game')})
+  check 'the game uploads with its token': r.status 201
+  id =: r.body.id
+  r =: get-it(base "/api/levels/$id")
+  check 'and anyone reads it': vector(r.body.name r.body.owner r.body.tiles) vector('From the game' 'ann' LEVEL.tiles)
 
-    tiny =: "$files/tiny.png"
-    r =: request(base 'put' "/api/levels/$id/picture" {'file' tiny})
-    check 'a screenshot needs a token': r.status 401
-    r =: request(base 'put' "/api/levels/$id/picture" {'file' tiny 'token' token})
-    level =: get-it(base "/api/levels/$id")
-    check 'the game sends a screenshot': vector(r.status level.body.picture) vector(200 "/levels/$id/picture")
-    r =: request(base 'put' "/api/levels/$id/picture" {'file' "$files/big.png" 'token' token})
-    check 'over 2 MB it is refused': r.status 413
-    r =: request(base 'delete' "/api/levels/$id" {'token' 'gh_nope'})
-    check "another's token can't delete it": r.status 401
-    r =: request(base 'delete' "/api/levels/$id" {'token' token})
-    check "its owner's can": r.status 204
-    r =: get-it(base "/levels/$id/picture")
-    check 'and its screenshot is gone': r.status 404
-    freed-ids: base token tiny
+  tiny =: "$files/tiny.png"
+  r =: request(base 'put' "/api/levels/$id/picture" {'file' tiny})
+  check 'a screenshot needs a token': r.status 401
+  r =: request(base 'put' "/api/levels/$id/picture" {'file' tiny 'token' token})
+  level =: get-it(base "/api/levels/$id")
+  check 'the game sends a screenshot': vector(r.status level.body.picture) vector(200 "/levels/$id/picture")
+  r =: request(base 'put' "/api/levels/$id/picture" {'file' "$files/big.png" 'token' token})
+  check 'over 2 MB it is refused': r.status 413
+  r =: request(base 'delete' "/api/levels/$id" {'token' 'gh_nope'})
+  check "another's token can't delete it": r.status 401
+  r =: request(base 'delete' "/api/levels/$id" {'token' token})
+  check "its owner's can": r.status 204
+  r =: get-it(base "/levels/$id/picture")
+  check 'and its screenshot is gone': r.status 404
+  freed-ids: base token tiny
 
 # SQLite finds level 2 for "02" too, and the next level gets the freed id.
-defn freed-ids(base token tiny):
-  asks:
-    r =: request(base 'post' '/api/levels' {'token' token 'body' LEVEL})
-    id =: r.body.id
-    r =: request(base 'put' "/api/levels/0$id/picture" {'token' token 'file' tiny})
-    seen =: get-it(base "/levels/$id/picture")
-    check "a screenshot sent to 0$id shows on level $id": vector(r.body.picture seen.status) vector("/levels/$id/picture" 200)
-    r =: request(base 'delete' "/api/levels/0$id" {'token' token})
-    seen =: get-it(base "/levels/$id/picture")
-    check "level 0$id deletes level $id": vector(r.status seen.status) [204 404]
-    r =: request(base 'post' '/api/levels' {'token' token 'body' LEVEL})
-    next =: r.body.id
-    a =: get-it(base "/levels/$next/picture")
-    b =: get-it(base "/levels/0$next/picture")
-    check 'the next level gets its id and not its screenshot': vector(next a.status b.status) vector(id 404 404)
-    r =: request(base 'delete' "/api/levels/$next" {'token' token})
-    check 'and is deleted in turn': r.status 204
+defasks freed-ids(base token tiny):
+  r =: request(base 'post' '/api/levels' {'token' token 'body' LEVEL})
+  id =: r.body.id
+  r =: request(base 'put' "/api/levels/0$id/picture" {'token' token 'file' tiny})
+  seen =: get-it(base "/levels/$id/picture")
+  check "a screenshot sent to 0$id shows on level $id": vector(r.body.picture seen.status) vector("/levels/$id/picture" 200)
+  r =: request(base 'delete' "/api/levels/0$id" {'token' token})
+  seen =: get-it(base "/levels/$id/picture")
+  check "level 0$id deletes level $id": vector(r.status seen.status) [204 404]
+  r =: request(base 'post' '/api/levels' {'token' token 'body' LEVEL})
+  next =: r.body.id
+  a =: get-it(base "/levels/$next/picture")
+  b =: get-it(base "/levels/0$next/picture")
+  check 'the next level gets its id and not its screenshot': vector(next a.status b.status) vector(id 404 404)
+  r =: request(base 'delete' "/api/levels/$next" {'token' token})
+  check 'and is deleted in turn': r.status 204

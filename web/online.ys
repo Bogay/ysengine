@@ -6,37 +6,33 @@
 requires =:: [./browser.ys]
 
 # A virtual display of this size ("1300x700"): its name (":7"). Xvfb picks the number.
-defn start-display(size):
-  asks:
-    for-asks [need ['Xvfb' 'import']]:
-      r =: ask(sh("command -v $need" {'capture' true 'check' false}))
-      when not(r.ok):
-        skip 'xvfb-tools': "no $need"
-        exit: 0
-    out =: scratch()
-    ask: spawn(['Xvfb' '-displayfd' '1' '-screen' '0' str(size "x24") '-nolisten' 'tcp'] {'out' "$out/display" 'err' "$out/log"})
-    n =: display-number("$out/display" 100)
-    =>: ":$n"
+defasks start-display(size):
+  for-asks [need ['Xvfb' 'import']]:
+    r =: ask(sh("command -v $need" {'capture' true 'check' false}))
+    when not(r.ok):
+      skip 'xvfb-tools': "no $need"
+      exit: 0
+  out =: scratch()
+  ask: spawn(['Xvfb' '-displayfd' '1' '-screen' '0' str(size "x24") '-nolisten' 'tcp'] {'out' "$out/display" 'err' "$out/log"})
+  n =: display-number("$out/display" 100)
+  =>: ":$n"
 
-defn display-number(file tries):
-  asks:
-    ask: sleep(100)
-    text =: ask(read-file(file))
-    n =: second(re-find(/^(\d+)\n/ text))
-    when not(n) && (tries < 1):
-      exit: 1 'FAIL Xvfb gave no display'
-    =>: if(n n display-later(file tries))
+defasks display-number(file tries):
+  ask: sleep(100)
+  text =: ask(read-file(file))
+  n =: second(re-find(/^(\d+)\n/ text))
+  when not(n) && (tries < 1):
+    exit: 1 'FAIL Xvfb gave no display'
+  =>: if(n n display-later(file tries))
 
-defn display-later(file tries):
-  asks:
-    n =: display-number(file (tries - 1))
-    =>: n
+defasks display-later(file tries):
+  n =: display-number(file (tries - 1))
+  =>: n
 
 # The room of a game on a relay, its own for each run.
-defn new-room(relay game):
-  asks:
-    now =: ask(now-ms())
-    =>: "$relay/$game-$(rem(now 100000))"
+defasks new-room(relay game):
+  now =: ask(now-ms())
+  =>: "$relay/$game-$(rem(now 100000))"
 
 # What a player gets of a test's netcode argument: nothing for "config", so that each machine
 # takes it from the game's config by itself.
@@ -44,68 +40,61 @@ defn netcode-args(netcode): if((netcode == 'config') [] vector('--netcode' netco
 defn netcode-query(netcode): if((netcode == 'config') '' str('&netcode=' netcode))
 
 # A player on the desktop: {"name" "log"}.
-defn desktop-player(display game room name args):
-  asks:
-    gay =: binary('GAY_ENGINE' 'gay')
-    dir =: scratch()
-    log =: "$dir/log"
-    argv =: concat([gay 'run' "examples/games/$game" '--net' room '--name' name '--mute'] args)
-    env =: hash-map('DISPLAY' display 'GAY_NET_SYNC_LOG' '1')
-    # Both of its outputs in one file.
-    line =: vec(concat(['sh' '-c' 'exec "$@" 2>&1' 'sh'] argv))
-    ask: spawn(line {'out' log 'env' env})
-    =>: hash-map('name' name 'log' log)
+defasks desktop-player(display game room name args):
+  gay =: binary('GAY_ENGINE' 'gay')
+  dir =: scratch()
+  log =: "$dir/log"
+  argv =: concat([gay 'run' "examples/games/$game" '--net' room '--name' name '--mute'] args)
+  env =: hash-map('DISPLAY' display 'GAY_NET_SYNC_LOG' '1')
+  # Both of its outputs in one file.
+  line =: vec(concat(['sh' '-c' 'exec "$@" 2>&1' 'sh'] argv))
+  ask: spawn(line {'out' log 'env' env})
+  =>: hash-map('name' name 'log' log)
 
 # The numbers its log gives after a pattern with one group, such as SYNCED.
-defn logged-numbers(p pattern):
-  asks:
-    text =: ask(read-file(p.log))
-    =>: mapv(\(to-num(_.1)) re-seq(pattern text))
+defasks logged-numbers(p pattern):
+  text =: ask(read-file(p.log))
+  =>: mapv(\(to-num(_.1)) re-seq(pattern text))
 
 SYNCED =: /\[net\] in sync at tick (\d+)/
 JOINED =: /\[net\] player \d+ joins \(tick (\d+)\)/
 LEFT =: /\[net\] player \d+ left \(tick (\d+)\)/
 
-defn synced(p):
-  asks:
-    n =: logged-numbers(p SYNCED)
-    =>: last(n) || 0
+defasks synced(p):
+  n =: logged-numbers(p SYNCED)
+  =>: last(n) || 0
 
 # The lines of its log that hold a pattern.
-defn log-lines(p pattern):
-  asks:
-    text =: ask(read-file(p.log))
-    =>: filterv(\(says(_ pattern)) clojure::string/split-lines(text))
+defasks log-lines(p pattern):
+  text =: ask(read-file(p.log))
+  =>: filterv(\(says(_ pattern)) clojure::string/split-lines(text))
 
 TROUBLE =: /(?i)out of sync|panicked|^error|\[net\] relay:/
 
 # Wait until f() answers something true (an ask, run again and again): what it answered.
 # Past secs, or once one of the players' logs tells of trouble, the script stops.
-defn wait-until(secs what players f):
-  asks:
-    v =: f()
-    for-asks [p players]:
-      bad =: log-lines(p TROUBLE)
-      when seq(bad):
-        exit: 1 "FAIL $(p.name), $(first(bad))"
-    when not(v) && (secs <= 0):
-      exit: 1 "FAIL waited too long until $what"
-    =>: if(v v wait-again(secs what players f))
+defasks wait-until(secs what players f):
+  v =: f()
+  for-asks [p players]:
+    bad =: log-lines(p TROUBLE)
+    when seq(bad):
+      exit: 1 "FAIL $(p.name), $(first(bad))"
+  when not(v) && (secs <= 0):
+    exit: 1 "FAIL waited too long until $what"
+  =>: if(v v wait-again(secs what players f))
 
-defn wait-again(secs what players f):
-  asks:
-    ask: sleep(200)
-    v =: wait-until((secs - 0.2) what players f)
-    =>: v
+defasks wait-again(secs what players f):
+  ask: sleep(200)
+  v =: wait-until((secs - 0.2) what players f)
+  =>: v
 
 # A player (or, with "watch=1" in more, a spectator) on a page, in a browser of their own.
-defn page-player(base game room name more):
-  asks:
-    b =: open-browser()
-    page-size: b 820 640
-    wd/go: b str(base 'play.html?net=' url-text(room) '&name=' name more '#' game)
-    wd/wait: b 'return !!(window.game?.hasState && window.game.net)' {'timeout' 180}
-    =>: b
+defasks page-player(base game room name more):
+  b =: open-browser()
+  page-size: b 820 640
+  wd/go: b str(base 'play.html?net=' url-text(room) '&name=' name more '#' game)
+  wd/wait: b 'return !!(window.game?.hasState && window.game.net)' {'timeout' 180}
+  =>: b
 
 defn url-text(s): clojure::string/replace(clojure::string/replace(s ':' '%3A') '/' '%2F')
 
@@ -115,16 +104,14 @@ STANDS =:: |
     trouble: n?.desync ?? n?.gone ?? window.game.error ?? null };
 
 # How the page's game stands; trouble there stops the script.
-defn stands(b name):
-  asks:
-    s =: wd/js(b STANDS)
-    when s.trouble:
-      exit: 1 "FAIL $name, $(json/dump(s.trouble))"
-    =>: s
+defasks stands(b name):
+  s =: wd/js(b STANDS)
+  when s.trouble:
+    exit: 1 "FAIL $name, $(json/dump(s.trouble))"
+  =>: s
 
 # Pictures of a page and of the display, in out/.
-defn shots(b display name):
-  asks:
-    ask: make-dir('out')
-    wd/shot: b str("out/" name "-browser.png")
-    ask: run(['import' '-window' 'root' str("out/" name "-desktop.png")] {'env' hash-map('DISPLAY' display)})
+defasks shots(b display name):
+  ask: make-dir('out')
+  wd/shot: b str("out/" name "-browser.png")
+  ask: run(['import' '-window' 'root' str("out/" name "-desktop.png")] {'env' hash-map('DISPLAY' display)})

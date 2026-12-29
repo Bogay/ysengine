@@ -133,11 +133,10 @@ another look, read the JSON in a script of yours:
 
 ```yaml
 !ys-0
-defn main(json-file):
-  asks:
-    site =: ask(read-file(json-file))
-    doc =: json/load(site)
-    say: str(count(doc.packages) ' packages')
+defasks main(json-file):
+  site =: ask(read-file(json-file))
+  doc =: json/load(site)
+  say: str(count(doc.packages) ' packages')
 ```
 
 ```bash

@@ -22,63 +22,59 @@
 
 requires =:: [./online.ys]
 
-defn main(netcode='config' given=nil):
-  asks:
-    relay =: if(given ask-value(given) start-relay())
-    base =: serve-web()
-    room =: new-room(relay 'pong')
-    display =: start-display('1300x700')
-    args =: netcode-args(netcode)
-    ann =: desktop-player(display 'pong' room 'Ann' args)
-    ask: sleep(1500)
-    wes =: desktop-player(display 'pong' room 'Wes' concat(args ['--watch']))
-    ask: sleep(1500)
-    ann-went =: log-lines(ann GO)
-    wes-went =: log-lines(wes WATCHING)
-    check 'the room waits for Bob': concat(ann-went wes-went) []
+defasks main(netcode='config' given=nil):
+  relay =: if(given ask-value(given) start-relay())
+  base =: serve-web()
+  room =: new-room(relay 'pong')
+  display =: start-display('1300x700')
+  args =: netcode-args(netcode)
+  ann =: desktop-player(display 'pong' room 'Ann' args)
+  ask: sleep(1500)
+  wes =: desktop-player(display 'pong' room 'Wes' concat(args ['--watch']))
+  ask: sleep(1500)
+  ann-went =: log-lines(ann GO)
+  wes-went =: log-lines(wes WATCHING)
+  check 'the room waits for Bob': concat(ann-went wes-went) []
 
-    bob =: page-player(base 'pong' room 'Bob' netcode-query(netcode))
-    b0 =: stands(bob 'Bob')
-    check 'Bob plays the second seat': vector(b0.me b0.watching) [1 false]
-    wait-until: 60 'Ann starts' [ann wes] fn([] log-has(ann GO))
-    wait-until: 60 'Wes watches' [ann wes] fn([] log-has(wes WATCHING))
-    # Bob serves and moves, so there is a game to watch.
-    wd/press: bob 'space'
-    wd/press: bob 'up' 4000
+  bob =: page-player(base 'pong' room 'Bob' netcode-query(netcode))
+  b0 =: stands(bob 'Bob')
+  check 'Bob plays the second seat': vector(b0.me b0.watching) [1 false]
+  wait-until: 60 'Ann starts' [ann wes] fn([] log-has(ann GO))
+  wait-until: 60 'Wes watches' [ann wes] fn([] log-has(wes WATCHING))
+  # Bob serves and moves, so there is a game to watch.
+  wd/press: bob 'space'
+  wd/press: bob 'up' 4000
 
-    vi =: page-player(base 'pong' room 'Vi' str('&watch=1' netcode-query(netcode)))
-    v0 =: stands(vi 'Vi')
-    check 'Vi watches, by the same netcode': vector(v0.watching v0.rollback) vector(true (netcode != 'lockstep'))
-    from =: synced(ann)
-    past =: from + 240
-    say: "# Vi came in at about tick $from"
-    ok =: wait-until(120 "everyone matches past Vi's arrival" [ann wes] fn([] all-past(ann wes bob vi past)))
-    say: "# Ann, Wes, Bob and Vi in sync at ticks $(json/dump(ok))"
-    check "both spectators match the players past Vi's arrival": every?(\(_ >= past) ok) true
-    news =: log-lines(ann /(?i)joins|left|spectat|watch/)
-    check 'Ann never hears of the spectators': news []
-    shots: vi display 'watch'
-    for-asks [b [bob vi]]:
-      wd/close: b
-    finish:
+  vi =: page-player(base 'pong' room 'Vi' str('&watch=1' netcode-query(netcode)))
+  v0 =: stands(vi 'Vi')
+  check 'Vi watches, by the same netcode': vector(v0.watching v0.rollback) vector(true (netcode != 'lockstep'))
+  from =: synced(ann)
+  past =: from + 240
+  say: "# Vi came in at about tick $from"
+  ok =: wait-until(120 "everyone matches past Vi's arrival" [ann wes] fn([] all-past(ann wes bob vi past)))
+  say: "# Ann, Wes, Bob and Vi in sync at ticks $(json/dump(ok))"
+  check "both spectators match the players past Vi's arrival": every?(\(_ >= past) ok) true
+  news =: log-lines(ann /(?i)joins|left|spectat|watch/)
+  check 'Ann never hears of the spectators': news []
+  shots: vi display 'watch'
+  for-asks [b [bob vi]]:
+    wd/close: b
+  finish:
 
 GO =: /\[net\] go:/
 WATCHING =: /\[net\] watching \d+ players/
 
-defn ask-value(v):
-  asks:
-    =>: v
+defasks ask-value(v):
+  =>: v
 
-defn log-has(p pattern):
-  asks:
-    lines =: log-lines(p pattern)
-    =>: boolean(seq(lines))
+defasks log-has(p pattern):
+  lines =: log-lines(p pattern)
+  =>: boolean(seq(lines))
 
-defn all-past(ann wes bob vi past):
-  asks:
-    a =: synced(ann)
-    w =: synced(wes)
-    b =: stands(bob 'Bob')
-    v =: stands(vi 'Vi')
-    all =: vector(a w b.matched v.matched)
-    =>: if(every?(\(_ >= past) all) all nil)
+defasks all-past(ann wes bob vi past):
+  a =: synced(ann)
+  w =: synced(wes)
+  b =: stands(bob 'Bob')
+  v =: stands(vi 'Vi')
+  all =: vector(a w b.matched v.matched)
+  =>: if(every?(\(_ >= past) all) all nil)

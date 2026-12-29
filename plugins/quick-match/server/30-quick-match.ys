@@ -97,12 +97,11 @@ defn quick-match/poll(req modes):
     =>: quick-match/try(req modes t)
 
 # POST /quick-match/:ticket/leave: out of the queue. Too late once matched.
-defn quick-match/leave(req):
-  asks:
-    r =: ask(sql('DELETE FROM quick_match_tickets WHERE id = ? AND room IS NULL' req.params.ticket))
-    if r.ok:
-      json(hash-map('left' (r.changes > 0)))
-      quick-match/fail(503 'the queue failed')
+defasks quick-match/leave(req):
+  r =: ask(sql('DELETE FROM quick_match_tickets WHERE id = ? AND room IS NULL' req.params.ticket))
+  if r.ok:
+    json(hash-map('left' (r.changes > 0)))
+    quick-match/fail(503 'the queue failed')
 
 # ---- making a match
 

@@ -138,26 +138,24 @@ defn- auth-player-limited(req which go):
 # work of the old account would be the new one's.
 defn- auth-player-id(hex): reduce(\((16 * _1) + clojure::string/index-of('0123456789abcdef' str(_2))) 0 hex)
 
-defn- auth-player-new(req):
-  asks:
-    hex =: ask(random-hex(6))
-    name =: str('guest-' hex)
-    id =: auth-player-id(hex)
-    one =: vector('INSERT INTO accounts (id, name, created, player) VALUES (?, ?, ?, 1)' id name req.now)
-    r =: ask(sql-batch(vector(one auth-player-device(req id))))
-    when-not r.ok: auth-player-broken()
-    =>: auth-player-in(req hash-map('id' id 'name' name) 201)
+defasks- auth-player-new(req):
+  hex =: ask(random-hex(6))
+  name =: str('guest-' hex)
+  id =: auth-player-id(hex)
+  one =: vector('INSERT INTO accounts (id, name, created, player) VALUES (?, ?, ?, 1)' id name req.now)
+  r =: ask(sql-batch(vector(one auth-player-device(req id))))
+  when-not r.ok: auth-player-broken()
+  =>: auth-player-in(req hash-map('id' id 'name' name) 201)
 
 # The statement that puts the request's key under an account.
 defn- auth-player-device(req id):
   vector('INSERT INTO api_tokens (hash, account, label, created, used) SELECT ?, id, ?, ?, ? FROM accounts WHERE id = ? AND player = 1 AND disabled IS NULL' req.key-hash 'device' req.now req.now id)
 
 # The key is in: what it had before joins the account, then the answer.
-defn- auth-player-in(req account status):
-  asks:
-    no =: auth-player-option(req 'joined' get(account 'id') req.key-hash)
-    when get(no 'error'): auth-player-broken()
-    =>: auth-player-answer(status hash-map('ok' true 'account' get(account 'name')))
+defasks- auth-player-in(req account status):
+  no =: auth-player-option(req 'joined' get(account 'id') req.key-hash)
+  when get(no 'error'): auth-player-broken()
+  =>: auth-player-answer(status hash-map('ok' true 'account' get(account 'name')))
 
 # ---- codes for another device
 
@@ -166,44 +164,41 @@ defn- auth-player-code-key(code k):
 
 # A code for an account, once, for ten minutes: {'code' 'expires'}, or
 # {'error' text}. It asks. Whoever has the code has the account.
-defn auth/player-code-for(req id):
-  asks:
-    hex =: ask(random-hex(5))
-    raw =: clojure::string/upper-case(hex)
-    key =: auth-player-code-key(raw identity)
-    r =: ask(kv-put(key id auth/PLAYER-CODE-SECONDS))
-    =>:
-      if r.ok:
-        hash-map('code' str(subs(raw 0 5) '-' subs(raw 5)) 'expires' (req.now + (auth/PLAYER-CODE-SECONDS * 1000)))
-        hash-map('error' 'the account store failed')
+defasks auth/player-code-for(req id):
+  hex =: ask(random-hex(5))
+  raw =: clojure::string/upper-case(hex)
+  key =: auth-player-code-key(raw identity)
+  r =: ask(kv-put(key id auth/PLAYER-CODE-SECONDS))
+  =>:
+    if r.ok:
+      hash-map('code' str(subs(raw 0 5) '-' subs(raw 5)) 'expires' (req.now + (auth/PLAYER-CODE-SECONDS * 1000)))
+      hash-map('error' 'the account store failed')
 
 # POST /account/link-code: a code for another device.
-defn auth/player-code(req):
-  asks:
-    when get(req.account 'disabled'): auth/player-disabled()
-    c =: auth/player-code-for(req get(req.account 'id'))
-    when get(c 'error'): auth-player-broken()
-    =>: auth-player-answer(201 assoc(c 'ok' true))
+defasks auth/player-code(req):
+  when get(req.account 'disabled'): auth/player-disabled()
+  c =: auth/player-code-for(req get(req.account 'id'))
+  when get(c 'error'): auth-player-broken()
+  =>: auth-player-answer(201 assoc(c 'ok' true))
 
 # The answer to a stopped account.
 defn auth/player-disabled(): auth-player-fail(403 'disabled' 'this account was stopped here')
 
-defn- auth-player-claim(req code):
-  asks:
-    key =: auth-player-code-key(code identity)
-    # A device that has an account keeps the code usable for another one.
-    r =: ask(kv-get(key))
-    id =: get(r 'value')
-    when-not int?(id): auth-player-fail(404 'no-code' 'no such code (they last ten minutes and work once)')
-    when (req.account && (get(req.account 'id') != id)): auth-player-fail(409 'has-account' 'this device has another account; sign out first')
-    taken =: ask(kv-delete(key))
-    when-not get(taken 'deleted'): auth-player-fail(404 'no-code' 'no such code (they last ten minutes and work once)')
-    d =: when-not(req.account ask(sql-batch(vector(auth-player-device(req id)))))
-    when (d && not(get(d 'ok'))): auth-player-broken()
-    when (d && (get-in(d ['results' 0 'changes']) == 0)): auth/player-disabled()
-    a =: ask(sql('SELECT id, name FROM accounts WHERE id = ?' id))
-    when empty?(get(a 'rows')): auth-player-broken()
-    =>: auth-player-in(req first(a.rows) 201)
+defasks- auth-player-claim(req code):
+  key =: auth-player-code-key(code identity)
+  # A device that has an account keeps the code usable for another one.
+  r =: ask(kv-get(key))
+  id =: get(r 'value')
+  when-not int?(id): auth-player-fail(404 'no-code' 'no such code (they last ten minutes and work once)')
+  when (req.account && (get(req.account 'id') != id)): auth-player-fail(409 'has-account' 'this device has another account; sign out first')
+  taken =: ask(kv-delete(key))
+  when-not get(taken 'deleted'): auth-player-fail(404 'no-code' 'no such code (they last ten minutes and work once)')
+  d =: when-not(req.account ask(sql-batch(vector(auth-player-device(req id)))))
+  when (d && not(get(d 'ok'))): auth-player-broken()
+  when (d && (get-in(d ['results' 0 'changes']) == 0)): auth/player-disabled()
+  a =: ask(sql('SELECT id, name FROM accounts WHERE id = ?' id))
+  when empty?(get(a 'rows')): auth-player-broken()
+  =>: auth-player-in(req first(a.rows) 201)
 
 # ---- an account
 
@@ -228,11 +223,10 @@ defn auth/player-leave(req):
         else: auth-player-answer(200 {'ok' true 'signed-out' true})
 
 # POST /account/delete: the account and everything in it.
-defn auth/player-delete(req):
-  asks:
-    no =: auth/player-forget(get(req.account 'id') get-in(req ['auth-players' 'forget']))
-    when no: auth-player-fail(503 if(get(no 'more') 'more' 'server') get(no 'error'))
-    =>: auth-player-answer(200 {'ok' true 'deleted' true})
+defasks auth/player-delete(req):
+  no =: auth/player-forget(get(req.account 'id') get-in(req ['auth-players' 'forget']))
+  when no: auth-player-fail(503 if(get(no 'more') 'more' 'server') get(no 'error'))
+  =>: auth-player-answer(200 {'ok' true 'deleted' true})
 
 # Is an account still there? For what is kept under an account without a
 # foreign key: an upload that crosses the account's delete looks after it is
@@ -243,16 +237,15 @@ defn auth/account-there?(id):
 # Delete a player's account: what `forget` deletes first and the account last,
 # so when something fails on the way it can be done again. Then `forget` once
 # more, for what came in meanwhile. It asks, and gives nil or {'error' text}.
-defn auth/player-forget(id forget):
-  asks:
-    no =: when(forget forget(id))
-    r =: when-not(no ask(sql('DELETE FROM accounts WHERE id = ? AND player = 1' id)))
-    _ =: when((get(r 'ok') && forget) forget(id))
-    =>:
-      cond:
-        no: no
-        not(get(r 'ok')): hash-map('error' 'the account store failed')
-        else: nil
+defasks auth/player-forget(id forget):
+  no =: when(forget forget(id))
+  r =: when-not(no ask(sql('DELETE FROM accounts WHERE id = ? AND player = 1' id)))
+  _ =: when((get(r 'ok') && forget) forget(id))
+  =>:
+    cond:
+      no: no
+      not(get(r 'ok')): hash-map('error' 'the account store failed')
+      else: nil
 
 # Delete the players' accounts that have no device left and nothing in them,
 # for a daily cron job. `holders` are queries for the ids of accounts that
@@ -291,12 +284,11 @@ defn- auth-player-set(id disabled):
         get(r 'changes') == 0: hash-map('error' 'no such player')
         else: nil
 
-defn- auth-player-show-code(req id):
-  asks:
-    a =: ask(sql('SELECT id FROM accounts WHERE id = ? AND player = 1' id))
-    row =: first(get(a 'rows'))
-    c =: if(row auth/player-code-for(req row.id) hash-map('error' 'no such player'))
-    =>: if(get(c 'error') c hash-map('show' get(c 'code')))
+defasks- auth-player-show-code(req id):
+  a =: ask(sql('SELECT id FROM accounts WHERE id = ? AND player = 1' id))
+  row =: first(get(a 'rows'))
+  c =: if(row auth/player-code-for(req row.id) hash-map('error' 'no such player'))
+  =>: if(get(c 'error') c hash-map('show' get(c 'code')))
 
 defn- auth-player-count(req):
   ask sql('SELECT count(*) AS n FROM accounts WHERE player = 1'):

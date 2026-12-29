@@ -139,44 +139,42 @@ defn creation-links/refused(o c):
     c.size > (o.max-kb * 1024): vector('too-big' "a work is at most $(o.max-kb) KB here")
     else: nil
 
-defn creation-links/look(req o):
-  asks:
-    c =: ask(creation-check(req.upload.handle))
-    when-not c.ok: creation-links/fail(422 c.code c.error)
-    no =: creation-links/refused(o c)
-    when no: creation-links/fail(422 first(no) second(no))
-    h =: ask(sql('SELECT 1 AS y FROM creation_links_hidden WHERE content = ?' c.content))
-    when-not h.ok: creation-links/broken()
-    when seq(h.rows): creation-links/fail(403 'hidden' 'this work was taken down here')
-    keep =: \(creation-links/put(req o c))
-    everyone =: \(creation-links/limit(req 'all' o.per-day creation-links/DAY 'all' keep))
-    =>: creation-links/limit(req 'day' o.per-ip-day creation-links/DAY rate/by-ip(req) everyone)
+defasks creation-links/look(req o):
+  c =: ask(creation-check(req.upload.handle))
+  when-not c.ok: creation-links/fail(422 c.code c.error)
+  no =: creation-links/refused(o c)
+  when no: creation-links/fail(422 first(no) second(no))
+  h =: ask(sql('SELECT 1 AS y FROM creation_links_hidden WHERE content = ?' c.content))
+  when-not h.ok: creation-links/broken()
+  when seq(h.rows): creation-links/fail(403 'hidden' 'this work was taken down here')
+  keep =: \(creation-links/put(req o c))
+  everyone =: \(creation-links/limit(req 'all' o.per-day creation-links/DAY 'all' keep))
+  =>: creation-links/limit(req 'day' o.per-ip-day creation-links/DAY rate/by-ip(req) everyone)
 
 # The file first, then its row, which says no when all works together would
 # take too much.
-defn creation-links/put(req o c):
-  asks:
-    hex =: ask(random-hex(8))
-    code =: creation-links/code-of(hex)
-    owner =: ask(sha256(creation-links/key(req)))
-    put =: ask(blob-put-bytes(creation-links/blob(code) c.bytes 'application/octet-stream'))
-    when-not put.ok: creation-links/broken()
-    data =: json/dump(select-keys(c ['kind' 'version' 'title' 'about' 'author' 'license' 'from' 'type' 'assets']))
-    row =: vector('INSERT INTO creation_links (code, key_hash, content, game, size, created, data, account) SELECT ?, ?, ?, ?, ?, ?, ?, ? FROM creation_links_total WHERE bytes + ? <= ?' code owner c.content c.game c.size req.now data creation-links/account(req) c.size (o.total-mb * 1048576))
-    more =: vector('UPDATE creation_links_total SET bytes = bytes + ? WHERE EXISTS (SELECT 1 FROM creation_links WHERE code = ?)' c.size code)
-    done =: ask(sql-batch([row more]))
-    kept =: done.ok && (get-in(done ['results' 0 'changes']) == 1)
-    when-not kept:
-      _ =: ask(blob-delete(creation-links/blob(code)))
-      =>: if(done.ok creation-links/fail(507 'full' 'this server is full') creation-links/broken())
-    # An account deleted while the file came in must not leave a work behind.
-    look =: o.there
-    account =: creation-links/account(req)
-    there =: if((look && account) look(account) true)
-    when (there == false):
-      _ =: creation-links/drop(code 'key_hash = ?' [owner])
-      =>: creation-links/fail(401 'signed-out' 'the account of this device was deleted')
-    =>: json(201 hash-map('ok' true 'code' code 'link' str('/c/' code) 'content' c.content 'file' c.file))
+defasks creation-links/put(req o c):
+  hex =: ask(random-hex(8))
+  code =: creation-links/code-of(hex)
+  owner =: ask(sha256(creation-links/key(req)))
+  put =: ask(blob-put-bytes(creation-links/blob(code) c.bytes 'application/octet-stream'))
+  when-not put.ok: creation-links/broken()
+  data =: json/dump(select-keys(c ['kind' 'version' 'title' 'about' 'author' 'license' 'from' 'type' 'assets']))
+  row =: vector('INSERT INTO creation_links (code, key_hash, content, game, size, created, data, account) SELECT ?, ?, ?, ?, ?, ?, ?, ? FROM creation_links_total WHERE bytes + ? <= ?' code owner c.content c.game c.size req.now data creation-links/account(req) c.size (o.total-mb * 1048576))
+  more =: vector('UPDATE creation_links_total SET bytes = bytes + ? WHERE EXISTS (SELECT 1 FROM creation_links WHERE code = ?)' c.size code)
+  done =: ask(sql-batch([row more]))
+  kept =: done.ok && (get-in(done ['results' 0 'changes']) == 1)
+  when-not kept:
+    _ =: ask(blob-delete(creation-links/blob(code)))
+    =>: if(done.ok creation-links/fail(507 'full' 'this server is full') creation-links/broken())
+  # An account deleted while the file came in must not leave a work behind.
+  look =: o.there
+  account =: creation-links/account(req)
+  there =: if((look && account) look(account) true)
+  when (there == false):
+    _ =: creation-links/drop(code 'key_hash = ?' [owner])
+    =>: creation-links/fail(401 'signed-out' 'the account of this device was deleted')
+  =>: json(201 hash-map('ok' true 'code' code 'link' str('/c/' code) 'content' c.content 'file' c.file))
 
 # ---- a work by its code
 

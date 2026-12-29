@@ -600,17 +600,16 @@ defn web-index(site by-name pages):
   tops =: for([i concat(modules plugins)] hash-map('p' 'API reference' 'h' i.name 'u' i.url 'b' i.text))
   =>: hash-map('pages' mapv(\(web-url(first(_))) pages) 'prelude' vec(modules) 'plugins' vec(plugins) 'search' vec(concat(tops items)))
 
-defn write-website(out json-file):
-  asks:
-    text =: ask(read-file(json-file))
-    site =: web-site(json/load(text))
-    by-name =: names-by-package(site)
-    pages =: vec(doc-pages(site by-name))
-    files =:
-      for [[path p] pages]:
-        body =: hash-map('title' p.title 'inside' p.inside 'body' web-links(path p.body))
-        =>: vector(str(subs(path 0 (count(path) - 5)) '.json') json/dump(body))
-    =>: write-all(out conj(vec(files) vector('index.json' json/dump(web-index(site by-name pages)))))
+defasks write-website(out json-file):
+  text =: ask(read-file(json-file))
+  site =: web-site(json/load(text))
+  by-name =: names-by-package(site)
+  pages =: vec(doc-pages(site by-name))
+  files =:
+    for [[path p] pages]:
+      body =: hash-map('title' p.title 'inside' p.inside 'body' web-links(path p.body))
+      =>: vector(str(subs(path 0 (count(path) - 5)) '.json') json/dump(body))
+  =>: write-all(out conj(vec(files) vector('index.json' json/dump(web-index(site by-name pages)))))
 
 defn main(*argv):
   if first(argv) == '--website':

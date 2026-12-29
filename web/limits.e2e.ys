@@ -67,33 +67,32 @@ PEAK =:: |
 
 defn deep(n): clojure::string/replace(DEEP 'N' str(n))
 
-defn main():
-  asks:
-    base =: serve-web()
-    b =: open-browser()
-    open-game: b str(base 'play.html#pong')
-    r =: page-eval(b deep(1000) 0)
-    check '1,000 deep runs': r.value 1000
-    r =: page-eval(b deep(5000) 0)
-    check '5,000 deep is a stack overflow': says(r.error /^ys:\S+ stack overflow:\scalls nested too deeply/) true
-    r =: page-eval(b CAUGHT 0)
-    check 'try catches it': says(r.value /^caught stack overflow/) true
-    r =: page-eval(b GROW 64)
-    check 'past the memory limit it stops': says(r.error /memory went over its limit of 64 MB/) true
-    r =: page-eval(b deep(100) 0)
-    check 'the page runs on': r.value 100
+defasks main():
+  base =: serve-web()
+  b =: open-browser()
+  open-game: b str(base 'play.html#pong')
+  r =: page-eval(b deep(1000) 0)
+  check '1,000 deep runs': r.value 1000
+  r =: page-eval(b deep(5000) 0)
+  check '5,000 deep is a stack overflow': says(r.error /^ys:\S+ stack overflow:\scalls nested too deeply/) true
+  r =: page-eval(b CAUGHT 0)
+  check 'try catches it': says(r.value /^caught stack overflow/) true
+  r =: page-eval(b GROW 64)
+  check 'past the memory limit it stops': says(r.error /memory went over its limit of 64 MB/) true
+  r =: page-eval(b deep(100) 0)
+  check 'the page runs on': r.value 100
 
-    # Without WebGPU flags the page draws on WebGL2.
-    ask: at-exit(remove-tree(CANVASES))
-    ask: make-dir(CANVASES)
-    ask: write-file("$CANVASES/main.ys" CANVASES-GAME)
-    fresh-page: b str(base 'play.html#zzl-canvases')
-    wait-game: b
-    m =: page-js(b PEAK)
-    say: "# 1,500 canvases a frame, $(quot((m.peak * 10) 1048576) / 10.0) MB at most"
-    check '1,500 canvases a frame draw on WebGL2': vector(m.error (m.ticks > 3)) vector('' true)
-    check "they stay under $PEAK-MB MB": (0 < m.peak < (PEAK-MB * 1048576)) true
-    wd/close: b
-    finish:
+  # Without WebGPU flags the page draws on WebGL2.
+  ask: at-exit(remove-tree(CANVASES))
+  ask: make-dir(CANVASES)
+  ask: write-file("$CANVASES/main.ys" CANVASES-GAME)
+  fresh-page: b str(base 'play.html#zzl-canvases')
+  wait-game: b
+  m =: page-js(b PEAK)
+  say: "# 1,500 canvases a frame, $(quot((m.peak * 10) 1048576) / 10.0) MB at most"
+  check '1,500 canvases a frame draw on WebGL2': vector(m.error (m.ticks > 3)) vector('' true)
+  check "they stay under $PEAK-MB MB": (0 < m.peak < (PEAK-MB * 1048576)) true
+  wd/close: b
+  finish:
 
 defn page-eval(b src mb): page-js(b EVAL [src mb])

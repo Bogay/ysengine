@@ -30,10 +30,9 @@ defn note-new(req id body):
       ask sql('INSERT INTO notes (words, at) VALUES (?, ?)' words req.now):
         fn(_): hash-map('show' str('token of ' words))
 
-defn note-delete(req id body):
-  asks:
-    _ =: ask(sql('DELETE FROM notes WHERE id = ?' id))
-    =>: nil
+defasks note-delete(req id body):
+  _ =: ask(sql('DELETE FROM notes WHERE id = ?' id))
+  =>: nil
 
 NOTES =::
   name: notes

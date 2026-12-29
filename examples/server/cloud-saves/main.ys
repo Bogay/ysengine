@@ -105,15 +105,14 @@ defn find-token(req k h):
         else: k(merge(req hash-map('account' get(first(r.rows) 'account') 'token-hash' h)))
 
 # A new token for account: its hash goes in the table, the token to the client.
-defn issue-token(req account):
-  asks:
-    hex =: ask(random-hex(24))
-    token =: str('cs_' hex)
-    h =: ask(sha256(token))
-    r =: ask(sql('INSERT INTO tokens (hash, account, at) VALUES (?, ?, ?)' h account req.now))
-    if r.ok:
-      answer(201 hash-map('account' account 'token' token))
-      oops()
+defasks issue-token(req account):
+  hex =: ask(random-hex(24))
+  token =: str('cs_' hex)
+  h =: ask(sha256(token))
+  r =: ask(sql('INSERT INTO tokens (hash, account, at) VALUES (?, ?, ?)' h account req.now))
+  if r.ok:
+    answer(201 hash-map('account' account 'token' token))
+    oops()
 
 # ---- accounts
 
@@ -150,20 +149,19 @@ defn new-account(req):
 # A code as people type it: case, spaces and dashes don't matter.
 defn code-key(code): clojure::string/upper-case(replace(code /[\s-]/ ''))
 
-defn claim-code(req code):
-  asks:
-    h =: ask(sha256(code-key(code)))
-    steps =:
-      vector:
-        vector('DELETE FROM codes WHERE expires <= ?' req.now)
-        vector('SELECT account FROM codes WHERE hash = ?' h)
-        vector('DELETE FROM codes WHERE hash = ?' h)
-    r =: ask(sql-batch(steps))
-    row =: when(r.ok first(get(nth(r.results 1) 'rows')))
-    cond:
-      not(r.ok): oops()
-      nil?(row): answer(404 hash-map('error' 'no such code (they last ten minutes and work once)'))
-      else: issue-token(req get(row 'account'))
+defasks claim-code(req code):
+  h =: ask(sha256(code-key(code)))
+  steps =:
+    vector:
+      vector('DELETE FROM codes WHERE expires <= ?' req.now)
+      vector('SELECT account FROM codes WHERE hash = ?' h)
+      vector('DELETE FROM codes WHERE hash = ?' h)
+  r =: ask(sql-batch(steps))
+  row =: when(r.ok first(get(nth(r.results 1) 'rows')))
+  cond:
+    not(r.ok): oops()
+    nil?(row): answer(404 hash-map('error' 'no such code (they last ten minutes and work once)'))
+    else: issue-token(req get(row 'account'))
 
 defn who(req): authed(req who-as)
 defn who-as(req): answer(200 hash-map('account' req.account))
@@ -171,17 +169,16 @@ defn who-as(req): answer(200 hash-map('account' req.account))
 # A code another device signs in with, once, in the next ten minutes.
 defn link-code(req): authed(req link-code-as)
 
-defn link-code-as(req):
-  asks:
-    hex =: ask(random-hex(5))
-    raw =: clojure::string/upper-case(hex)
-    code =: str(subs(raw 0 5) '-' subs(raw 5))
-    expires =: req.now + CODE-MS
-    h =: ask(sha256(raw))
-    r =: ask(sql('INSERT INTO codes (hash, account, expires) VALUES (?, ?, ?)' h req.account expires))
-    if r.ok:
-      answer(201 hash-map('code' code 'expires' expires))
-      oops()
+defasks link-code-as(req):
+  hex =: ask(random-hex(5))
+  raw =: clojure::string/upper-case(hex)
+  code =: str(subs(raw 0 5) '-' subs(raw 5))
+  expires =: req.now + CODE-MS
+  h =: ask(sha256(raw))
+  r =: ask(sql('INSERT INTO codes (hash, account, expires) VALUES (?, ?, ?)' h req.account expires))
+  if r.ok:
+    answer(201 hash-map('code' code 'expires' expires))
+    oops()
 
 defn sign-out(req): authed(req sign-out-as)
 

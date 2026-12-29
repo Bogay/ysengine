@@ -251,33 +251,32 @@ defn share/finish(req opts):
     share/fail(503 'reports are turned off for now')
     rate/check(req 'share-finish' tries second(o.per-ip) rate/by-ip(req) \(share/finish-counted(req o)))
 
-defn share/finish-counted(req o):
-  asks:
-    r =: ask(share/row('id = ?' req.params.id))
-    row =: first(get(r 'rows'))
-    when-not r.ok: share/fail(503 'the relay cannot read the report')
-    when nil?(row): share/fail(404 'no such report')
-    when (row.state == 'done'): share/sent(row.url)
-    # The game begins again on 'missing', and only asks again otherwise.
-    when share-late?(req row): json(409 hash-map('error' 'the report took too long' 'missing' true))
-    # One that is 'sending' is all here and stays so, also when this breaks off.
-    took =: ask(sql("UPDATE share_reports SET busy = ?, state = CASE state WHEN 'sending' THEN state ELSE 'checking' END WHERE id = ? AND state <> 'done' AND busy < ?" req.now row.id (req.now - share/BUSY-MS)))
-    when (get(took 'changes' 0) == 0): json(409 hash-map('error' 'the report is being sent') hash-map('retry-after' '5'))
-    report =: assoc(json/load(row.data) 'id' row.id)
-    wrong =: map-asks(report.files share/check)
-    bad =: first(remove(nil? wrong))
-    when bad:
-      _ =: ask(sql("UPDATE share_reports SET state = CASE state WHEN 'sending' THEN state ELSE 'open' END, busy = 0 WHERE id = ?" row.id))
-      =>: json(409 hash-map('error' bad 'missing' true))
-    _ =: ask(sql("UPDATE share_reports SET state = 'sending' WHERE id = ?" row.id))
-    told =: share/tell(req report o.notify)
-    if told.ok:
-      then:
-        _ =: ask(sql("UPDATE share_reports SET state = 'done', url = ?, busy = 0 WHERE id = ?" told.url row.id))
-        =>: share/sent(told.url)
-      else:
-        _ =: ask(sql('UPDATE share_reports SET busy = 0 WHERE id = ?' row.id))
-        =>: share/fail(502 told.error)
+defasks share/finish-counted(req o):
+  r =: ask(share/row('id = ?' req.params.id))
+  row =: first(get(r 'rows'))
+  when-not r.ok: share/fail(503 'the relay cannot read the report')
+  when nil?(row): share/fail(404 'no such report')
+  when (row.state == 'done'): share/sent(row.url)
+  # The game begins again on 'missing', and only asks again otherwise.
+  when share-late?(req row): json(409 hash-map('error' 'the report took too long' 'missing' true))
+  # One that is 'sending' is all here and stays so, also when this breaks off.
+  took =: ask(sql("UPDATE share_reports SET busy = ?, state = CASE state WHEN 'sending' THEN state ELSE 'checking' END WHERE id = ? AND state <> 'done' AND busy < ?" req.now row.id (req.now - share/BUSY-MS)))
+  when (get(took 'changes' 0) == 0): json(409 hash-map('error' 'the report is being sent') hash-map('retry-after' '5'))
+  report =: assoc(json/load(row.data) 'id' row.id)
+  wrong =: map-asks(report.files share/check)
+  bad =: first(remove(nil? wrong))
+  when bad:
+    _ =: ask(sql("UPDATE share_reports SET state = CASE state WHEN 'sending' THEN state ELSE 'open' END, busy = 0 WHERE id = ?" row.id))
+    =>: json(409 hash-map('error' bad 'missing' true))
+  _ =: ask(sql("UPDATE share_reports SET state = 'sending' WHERE id = ?" row.id))
+  told =: share/tell(req report o.notify)
+  if told.ok:
+    then:
+      _ =: ask(sql("UPDATE share_reports SET state = 'done', url = ?, busy = 0 WHERE id = ?" told.url row.id))
+      =>: share/sent(told.url)
+    else:
+      _ =: ask(sql('UPDATE share_reports SET busy = 0 WHERE id = ?' row.id))
+      =>: share/fail(502 told.error)
 
 defn share/sent(url): json(hash-map('ok' true 'url' url))
 
@@ -288,26 +287,23 @@ defn share/tell(req report notify):
     then: hash-map('ok' false 'error' 'this relay tells nobody yet')
     else: share/tell-all(req report notify)
 
-defn share/tell-all(req report notify):
-  asks:
-    said =: map-asks(notify \(_(req report)))
-    bad =: first(remove(\(get(_ 'ok')) said))
-    =>: if(bad hash-map('ok' false 'error' (get(bad 'error') || 'the report was not passed on')) hash-map('ok' true 'url' some(\(get(_ 'url')) said)))
+defasks share/tell-all(req report notify):
+  said =: map-asks(notify \(_(req report)))
+  bad =: first(remove(\(get(_ 'ok')) said))
+  =>: if(bad hash-map('ok' false 'error' (get(bad 'error') || 'the report was not passed on')) hash-map('ok' true 'url' some(\(get(_ 'url')) said)))
 
 # Do one step of telling, once per report: f() asks and gives {"ok" ..}. When
 # it was done before, its answer from then.
-defn share/once(report step f):
-  asks:
-    r =: ask(sql('SELECT result FROM share_sent WHERE report = ? AND step = ?' report.id step))
-    was =: first(get(r 'rows'))
-    =>: if(was json/load(was.result) share/do(report step f))
+defasks share/once(report step f):
+  r =: ask(sql('SELECT result FROM share_sent WHERE report = ? AND step = ?' report.id step))
+  was =: first(get(r 'rows'))
+  =>: if(was json/load(was.result) share/do(report step f))
 
-defn share/do(report step f):
-  asks:
-    a =: f()
-    when get(a 'ok'):
-      _ =: ask(sql('INSERT INTO share_sent (report, step, result) VALUES (?, ?, ?)' report.id step json/dump(a)))
-    =>: a
+defasks share/do(report step f):
+  a =: f()
+  when get(a 'ok'):
+    _ =: ask(sql('INSERT INTO share_sent (report, step, result) VALUES (?, ?, ?)' report.id step json/dump(a)))
+  =>: a
 
 # ---- Discord
 
@@ -475,9 +471,8 @@ defn share/clean(event keep-days=nil):
 # Delete a report with its files. When a file can't be deleted the report
 # stays, as it alone says where the file is. It asks, and gives nil or
 # {'error' text}.
-defn share/forget(row):
-  asks:
-    gone =: map-asks(json/load(row.data).files fn([f] ask(blob-delete(f.key) identity)))
-    all =: every?(\(get(_ 'ok')) gone)
-    r =: ask(if(all sql-batch(vector(vector('DELETE FROM share_sent WHERE report = ?' row.id) vector('DELETE FROM share_reports WHERE id = ?' row.id))) sleep(0)))
-    =>: when-not((all && get(r 'ok')) hash-map('error' 'the report could not be deleted; try again'))
+defasks share/forget(row):
+  gone =: map-asks(json/load(row.data).files fn([f] ask(blob-delete(f.key) identity)))
+  all =: every?(\(get(_ 'ok')) gone)
+  r =: ask(if(all sql-batch(vector(vector('DELETE FROM share_sent WHERE report = ?' row.id) vector('DELETE FROM share_reports WHERE id = ?' row.id))) sleep(0)))
+  =>: when-not((all && get(r 'ok')) hash-map('error' 'the report could not be deleted; try again'))

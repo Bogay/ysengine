@@ -106,11 +106,10 @@ A service that calls your app signs the bytes it sends, so check the signature a
 with HMAC-SHA256 and a secret you share with it, which app.yaml lists (`secrets: [WEBHOOK_SECRET]`):
 
 ```yaml
-defn webhook(req):
-  asks:
-    mac =: ask(hmac-sha256(req.secrets.WEBHOOK_SECRET req.text))
-    good =: ask(same-secret(str('sha256=' mac) str(get(req.headers 'x-hub-signature-256'))))
-    =>: if(good text("got $(req.body.action)") text(401 'bad signature'))
+defasks webhook(req):
+  mac =: ask(hmac-sha256(req.secrets.WEBHOOK_SECRET req.text))
+  good =: ask(same-secret(str('sha256=' mac) str(get(req.headers 'x-hub-signature-256'))))
+  =>: if(good text("got $(req.body.action)") text(401 'bad signature'))
 ```
 
 Refuse the request when the secret isn't set, as an empty secret is one anybody can sign with.
@@ -523,16 +522,15 @@ Each step takes a new challenge, 32 random bytes that work once, for a few minut
 
 ```yaml
 # POST /passkeys: what the page below made, for someone signed in.
-defn add(req):
-  asks:
-    kept =: ask(kv-get(str('new-passkey:' req.account.id)))
-    gone =: ask(kv-delete(str('new-passkey:' req.account.id)))
-    when-not (kept.value && gone.deleted): text(400 'try again')
-    opts =: hash-map('challenge' kept.value 'url' req.env.PUBLIC_URL)
-    r =: ask(passkey-made(req.body opts))
-    when-not r.ok: text(400 r.error)
-    _ =: ask(sql('INSERT INTO passkeys (id, account, key) VALUES (?, ?, ?)' r.id req.account.id r.key))
-    =>: text('added')
+defasks add(req):
+  kept =: ask(kv-get(str('new-passkey:' req.account.id)))
+  gone =: ask(kv-delete(str('new-passkey:' req.account.id)))
+  when-not (kept.value && gone.deleted): text(400 'try again')
+  opts =: hash-map('challenge' kept.value 'url' req.env.PUBLIC_URL)
+  r =: ask(passkey-made(req.body opts))
+  when-not r.ok: text(400 r.error)
+  _ =: ask(sql('INSERT INTO passkeys (id, account, key) VALUES (?, ?, ?)' r.id req.account.id r.key))
+  =>: text('added')
 ```
 
 ```js
@@ -586,13 +584,12 @@ secrets: [WEBHOOK_SECRET]
 ```
 
 ```yaml
-defn hook(req):
-  asks:
-    when-not req.secrets.WEBHOOK_SECRET: text(503 'WEBHOOK_SECRET is not set')
-    mac =: ask(hmac-sha256(req.secrets.WEBHOOK_SECRET req.text))
-    good =: ask(same-secret(str('sha256=' mac) str(get(req.headers 'x-hub-signature-256'))))
-    when-not good: text(401 'bad signature')
-    =>: text('ok')
+defasks hook(req):
+  when-not req.secrets.WEBHOOK_SECRET: text(503 'WEBHOOK_SECRET is not set')
+  mac =: ask(hmac-sha256(req.secrets.WEBHOOK_SECRET req.text))
+  good =: ask(same-secret(str('sha256=' mac) str(get(req.headers 'x-hub-signature-256'))))
+  when-not good: text(401 'bad signature')
+  =>: text('ok')
 ```
 
 A handle is text like `gaysecret_WEBHOOK_SECRET_5f0c..._`. It stands for the secret only in the

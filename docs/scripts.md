@@ -10,15 +10,14 @@ in the same YS as its games, without Python.
 !ys-0
 
 # levels.ys GAME: write each level's scene file from its ASCII map.
-defn main(game):
-  asks:
-    maps =: ask(list-dir("$game/maps"))
-    for-asks [m maps]:
-      text =: ask(read-file("$game/maps/$m"))
-      ask: write-file("$game/scenes/$m.yaml" yaml/dump(scene-of(text)))
-      say: "wrote $m"
-    when empty?(maps):
-      exit: 1 "no maps in $game/maps"
+defasks main(game):
+  maps =: ask(list-dir("$game/maps"))
+  for-asks [m maps]:
+    text =: ask(read-file("$game/maps/$m"))
+    ask: write-file("$game/scenes/$m.yaml" yaml/dump(scene-of(text)))
+    say: "wrote $m"
+  when empty?(maps):
+    exit: 1 "no maps in $game/maps"
 ```
 
 With the first line and `chmod +x levels.ys`, `./levels.ys sprout` runs it too.
@@ -33,7 +32,8 @@ loads, so `defn main(game)` gets the first argument. A file without `main` just 
 YS has no I/O of its own: a script asks for it, as a server's handler does. An ask is
 data (`read-file(path)` is `{"file" {"op" "read" "path" path}}`), and the host does it and
 hands the answer to the function that comes next. `asks:` blocks write those steps as
-lines (docs/server.md, "Asks blocks"):
+lines, and a function defined with `defasks` is one such block
+([server.md](server.md#asks-blocks-steps-in-order)):
 
 - `x =: ask(read-file(p))`: the answer is the line's value.
 - `ask: write-file(p text)`: a step whose answer isn't needed.
@@ -44,8 +44,7 @@ lines (docs/server.md, "Asks blocks"):
 
 An ask must be a line's whole value: `str('x' ask(..))` is an error when the block
 compiles. A function that asks (with its own `asks:` block) is called like any other:
-`data =: load-level(p)` waits for its asks. `defasks load-level(p):` is `defn` with its whole body in
-an `asks:` block ([server.md](server.md#asks-blocks-steps-in-order)).
+`data =: load-level(p)` waits for its asks.
 
 ## Using built-in plugins
 
@@ -137,14 +136,13 @@ came also has its `"headers"`. The server's own rules stay: redirects are not fo
 engine sets `host`, `content-type` and `content-length`.
 
 ```yaml
-defn main(base):
-  asks:
-    r =: ask(fetch("$base/sign-in" {"method" "post" "form" {"name" "ann" "password" ENV.PASSWORD}}))
-    when r.status != 303:
-      exit: 1 "not signed in ($(r.error || r.status))"
-    sid =: first(clojure::string/split(get(r.headers "set-cookie") /;/))
-    page =: ask(fetch("$base$(r.headers.location)" {"headers" {"cookie" sid} "as" "file" "to" "page.html"}))
-    say: "$(page.size) bytes, $(get(page.headers "content-type"))"
+defasks main(base):
+  r =: ask(fetch("$base/sign-in" {"method" "post" "form" {"name" "ann" "password" ENV.PASSWORD}}))
+  when r.status != 303:
+    exit: 1 "not signed in ($(r.error || r.status))"
+  sid =: first(clojure::string/split(get(r.headers "set-cookie") /;/))
+  page =: ask(fetch("$base$(r.headers.location)" {"headers" {"cookie" sid} "as" "file" "to" "page.html"}))
+  say: "$(page.size) bytes, $(get(page.headers "content-type"))"
 ```
 
 | Key | Meaning |
@@ -163,15 +161,14 @@ defn main(base):
 message or piece at a time. A script that plays a server's client is written this way.
 
 ```yaml
-defn main(base):
-  asks:
-    room =: ask(open-socket("$base/room/tea"))
-    when not(room.ok):
-      exit: 1 "no room ($(room.status) $(room.error))"
-    ask: conn-send(room json/dump({"type" "say" "text" "hello"}))
-    m =: ask(conn-next(room 2000))
-    say: if(m str(m.text || m.reason) "nobody answered")
-    ask: conn-close(room)
+defasks main(base):
+  room =: ask(open-socket("$base/room/tea"))
+  when not(room.ok):
+    exit: 1 "no room ($(room.status) $(room.error))"
+  ask: conn-send(room json/dump({"type" "say" "text" "hello"}))
+  m =: ask(conn-next(room 2000))
+  say: if(m str(m.text || m.reason) "nobody answered")
+  ask: conn-close(room)
 ```
 
 | Ask | Answer |
@@ -194,15 +191,14 @@ size, and read them in pieces. `upload-file` sends a `PUT` whose body is the fil
 upload route or to a signed bucket URL.
 
 ```yaml
-defn main(folder url):
-  asks:
-    files =: ask(list-files(folder))
-    for-asks [f files]:
-      h =: ask(hash-file("$folder/$(f.path)"))
-      r =: ask(upload-file("$folder/$(f.path)" "$url/$(h.sha256)" {"headers" {"authorization" "Bearer $(ENV.TOKEN)"}}))
-      when not(r.ok):
-        exit: 1 "$(f.path) failed ($(r.error || r.status))"
-      say: "sent $(f.path), $(f.size) bytes"
+defasks main(folder url):
+  files =: ask(list-files(folder))
+  for-asks [f files]:
+    h =: ask(hash-file("$folder/$(f.path)"))
+    r =: ask(upload-file("$folder/$(f.path)" "$url/$(h.sha256)" {"headers" {"authorization" "Bearer $(ENV.TOKEN)"}}))
+    when not(r.ok):
+      exit: 1 "$(f.path) failed ($(r.error || r.status))"
+    say: "sent $(f.path), $(f.size) bytes"
 ```
 
 - `"headers"` is a map. Its `"content-type"` is the file's, or the type its name says without
@@ -274,17 +270,16 @@ is written this way.
 !ys-0
 
 # serve.ys GAME: press space in the game and check that the ball moved.
-defn main(game):
-  asks:
-    link =: ask(remote-listen())
-    g =: ask(spawn(['gay' 'run' game '--remote' last(link.urls)]))
-    ask: remote-pause()
-    before =: ask(remote-state())
-    ask: remote-step(30 {'keys' {'space' true} 'pressed' {'space' true}})
-    after =: ask(remote-state())
-    ask: kill(g)
-    when before.state.ball == after.state.ball:
-      exit: 1 'the ball did not move'
+defasks main(game):
+  link =: ask(remote-listen())
+  g =: ask(spawn(['gay' 'run' game '--remote' last(link.urls)]))
+  ask: remote-pause()
+  before =: ask(remote-state())
+  ask: remote-step(30 {'keys' {'space' true} 'pressed' {'space' true}})
+  after =: ask(remote-state())
+  ask: kill(g)
+  when before.state.ball == after.state.ball:
+    exit: 1 'the ball did not move'
 ```
 
 | Ask | Answer |
