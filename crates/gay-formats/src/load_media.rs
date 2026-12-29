@@ -131,9 +131,10 @@ impl Fuzzable for FontFace {
                 find(&|f| f == name).or_else(|| find(&|f| f.starts_with(name))).unwrap_or(0) as u32
             }
         };
-        ab_glyph::FontVec::try_from_vec_and_index(bytes, index)
-            .map(|f| FontFace(ab_glyph::FontArc::new(f)))
-            .map_err(|e| LoadError(e.to_string()))
+        let mut font = ab_glyph::FontVec::try_from_vec_and_index(bytes, index).map_err(|e| LoadError(e.to_string()))?;
+        // A variable font starts at its default weight, which is thin in Noto Sans CJK. Others have no such axis.
+        ab_glyph::VariableFont::set_variation(&mut font, b"wght", 400.0);
+        Ok(FontFace(ab_glyph::FontArc::new(font)))
     }
 }
 

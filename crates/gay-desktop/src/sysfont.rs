@@ -141,9 +141,9 @@ pub fn find(style: Style) -> Option<(FontArc, PathBuf)> {
     // for Chinese text.
     let order = [style, Style::Hans, Style::Ja, Style::Hant, Style::Ko];
     for s in order {
-        let fc = fontconfig(s).map(|(path, i)| (path, Face::Index(i)));
+        let fc = fontconfig(s).into_iter().map(|(path, i)| (path, Face::Index(i)));
         let known = s.known().iter().map(|&(dir, file, family)| (dir.path(file), if family.is_empty() { Face::Index(0) } else { Face::Family(family) }));
-        for (path, face) in fc.into_iter().chain(known) {
+        for (path, face) in fc.chain(known) {
             if let Some(f) = load(&path, face)
                 && fonts::has(&f, s.probe())
             {
@@ -159,17 +159,34 @@ fn load(path: &Path, face: Face) -> Option<FontArc> {
     crate::load::load::<crate::load_media::FontFace>((bytes, face)).ok().map(|f| f.0)
 }
 
-/// fontconfig's best sans-serif font for the style (Linux and the BSDs),
-/// when `fc-match` is installed.
-fn fontconfig(style: Style) -> Option<(PathBuf, u32)> {
+/// fontconfig's sans-serif fonts that have the style's characters, best first
+/// (Linux and the BSDs); none without `fc-match`. The best font for the
+/// language alone may lack them: where the system names a Latin font for
+/// sans-serif, that comes first for every language.
+fn fontconfig(style: Style) -> Vec<(PathBuf, u32)> {
     if cfg!(any(windows, target_os = "macos")) {
-        return None;
+        return Vec::new();
     }
     let pattern = format!("sans-serif:lang={}", style.fc_lang());
-    let out = std::process::Command::new("fc-match").args(["-f", "%{file}|%{index}", &pattern]).output().ok()?;
-    let text = String::from_utf8(out.stdout).ok()?;
-    let (file, index) = text.trim().rsplit_once('|')?;
-    Some((PathBuf::from(file), index.parse().unwrap_or(0)))
+    let out = std::process::Command::new("fc-match").args(["-s", "-f", "%{file}|%{index}|%{charset}\\n", &pattern]).output();
+    out.map(|o| with_char(&String::from_utf8_lossy(&o.stdout), style.probe())).unwrap_or_default()
+}
+
+/// The fonts of `fc-match`'s lines `file|index|charset` that have `c`. A
+/// charset is characters and ranges of them in hexadecimal: `20-7e a0 4e00-9fa5`. The index is the
+/// face's in the low 16 bits; above them, a variable font's has the number of a named instance.
+fn with_char(list: &str, c: char) -> Vec<(PathBuf, u32)> {
+    let hex = |s: &str| u32::from_str_radix(s, 16).ok();
+    let has = |part: &str| {
+        let (from, to) = part.split_once('-').unwrap_or((part, part));
+        hex(from).zip(hex(to)).is_some_and(|(from, to)| (from..=to).contains(&(c as u32)))
+    };
+    let font = |line: &str| {
+        let (rest, chars) = line.rsplit_once('|')?;
+        let (file, index) = rest.rsplit_once('|')?;
+        chars.split_whitespace().any(has).then(|| (PathBuf::from(file), index.parse().map_or(0, |i: u32| i & 0xffff)))
+    };
+    list.lines().filter_map(font).collect()
 }
 
 /// Apply a `font-fallback` effect's value to `gpu`. The same value again
@@ -228,6 +245,16 @@ mod tests {
         assert_eq!(parse(&json!(false), &en), Ok(None));
         assert!(parse(&json!("fr"), &en).is_err());
         assert!(parse(&json!(3), &en).is_err());
+    }
+
+    #[test]
+    fn passes_over_fonts_without_the_characters() {
+        // As on a system whose sans-serif is a Latin font.
+        let list = "/f/LiberationSans-Regular.ttf|0|20-7e a0-17f\n/f/NotoSansCJK-VF.otf.ttc|262146|20-7e 4e00-9fff ac00-d7a3\n/f/One.otf|0|4e2d\nnonsense\n";
+        let noto = (PathBuf::from("/f/NotoSansCJK-VF.otf.ttc"), 2);
+        assert_eq!(with_char(list, '中'), [noto.clone(), (PathBuf::from("/f/One.otf"), 0)]);
+        assert_eq!(with_char(list, '한'), [noto]);
+        assert!(with_char(list, 'あ').is_empty());
     }
 
     /// A collection's face by family: WenQuanYi Zen Hei's second face is
