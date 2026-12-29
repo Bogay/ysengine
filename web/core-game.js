@@ -1,6 +1,6 @@
 // The page's game on the game core: gay-core's `Game`, the one the desktop
 // runs, inside the engine's wasm module (WebGame, web/engine/src/game.rs), in
-// the page (web/ENGINE.md).
+// the page (web/README.md).
 //
 // The core loads the game's files, runs init and update, steps physics and
 // keeps the save slots. This class keeps what only a page can do, all of it

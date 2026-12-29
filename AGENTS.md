@@ -100,6 +100,21 @@ A change a game author could notice gets a file in `changelog.d/` (`<name>.<kind
   oversized files, inconsistent patterns. Fix what it finds in small pull requests before the
   release is prepared (CONTRIBUTING.md, "Making a release").
 
+## Games run in the browser too
+
+The browser page runs the same engine crates as the desktop, so a change to the engine is a change
+to both, also when nothing under `web/` is touched.
+
+- Work out how a new feature behaves in the browser while designing it. It may be missing there or
+  smaller than on the desktop; its page in `docs/` then says so under `## In the browser`.
+- Put a rule in a Rust crate that both compile (`crates/gay-core`, `crates/gay-shell`,
+  `crates/gay-formats`). The JavaScript in `web/` only does the browser's IO.
+- After a change to behaviour that both share, run `node web/parity.test.mjs`: it plays recordings in
+  the browser's module and on the desktop and compares the states. It needs `cargo build --release`
+  and `scripts/build-web.sh engine`, and skips itself without them.
+
+`web/AGENTS.md` says how to build, drive and test the pages; `web/README.md` how they work.
+
 ## Setup
 
 - Games run on ysc, the engine's own YS runtime (crates/gay-ys), and nothing else (0.3.0 removed libys;
@@ -159,18 +174,3 @@ xvfb-run -a -s "-screen 0 1280x720x24" bash -c '
 ```
 
 `out/` is gitignored, so it is safe to put screenshots there.
-
-## Browser pages (web/)
-
-`scripts/build-web.sh` (`just web`) builds the browser's wasm packages, installing the wasm32 target and
-`wasm-bindgen-cli` when missing (about 6 minutes in a fresh container, a second after that). Name packages
-to build only those: `engine` (the default; `web/engine/pkg`: one wasm module with the game core, the YS runtime,
-the physics and the wgpu renderer, loaded by `web/wasm.js`) and `search` (the website's docs search). Headless Chromium has WebGL2; for WebGPU launch it with
-`--enable-unsafe-webgpu` (its adapter is SwiftShader; adding the Vulkan flags sometimes leaves it
-with no adapter at all). It loses the WebGPU device on the first frame shown on a canvas, so a
-WebGPU page in the container shows nothing: open it with `?offscreen` and read pixels back with
-`game.renderer.capture()` and `await game.renderer.takePixels()`, as `web/render.e2e.ys` does. Serve with `python3 web/serve.py`
-(it sets the COOP/COEP headers the page needs) and drive it with the preinstalled Playwright
-Chromium, for example by waiting for `window.game.hasState` and reading `#status` (play.html, edit.html) and the console.
-A new browser test is a script (`web/<name>.e2e.ys`, run by `browser_e2e_ys` in `crates/xtask/src/check.rs`): it
-requires `web/browser.ys` and drives Chrome with the webdriver plugin, as `web/limits.e2e.ys` does.
