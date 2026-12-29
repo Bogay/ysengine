@@ -1,0 +1,22 @@
+!ys-0
+
+# Two on the keyboard join, one dashes the other off the table and scores.
+
+defn keys(pressed held):
+  =>: hash-map("pressed" pressed "keys" vec(concat(pressed held)))
+
+defn run(s in n): nth(iterate(\(test-step(_ in)) s) n)
+
+joined =: test-step(test-step(test-init(1) keys(["space"] [])) keys(["enter"] []))
+pucks =: mapv(\(_.player) joined.pucks)
+
+# Player 0 starts on the right, player 1 below: put them side by side.
+near-edge =: assoc(joined "pucks" vector(
+  merge(joined.pucks.0 hash-map("x" 60 "y" 0))
+  merge(joined.pucks.1 hash-map("x" 130 "y" 0))))
+dashed =: run(test-step(near-edge keys(["space"] ["d"])) keys([] ["d"]) 60)
+
+=>: check(
+  expect("everyone who joins gets a puck" pucks [0 1])
+  expect("the one left on the table scores" dashed.score hash-map(0 1))
+  expect("and the next round starts with both" count(dashed.pucks) 2))

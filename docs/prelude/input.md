@@ -188,7 +188,8 @@ defn update(s in):
 
 `input.pads` lists the connected gamepads (see "Gamepads" in [the game
 API](../game-api.md#updatestate-input)). Their buttons already work through bindings; these read the
-analog values from whichever pad is in use.
+analog values from whichever pad is in use. For a player on each pad, use the
+[couch](../plugins/couch.md) plugin.
 
 | Function | What it does |
 | --- | --- |

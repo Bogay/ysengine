@@ -1,0 +1,6 @@
+# A built-in plugin (docs/plugins/couch.md): several players on one computer.
+name: couch
+version: "0.1.0"
+engine: "0.8"
+kind: ys
+description: Several players on one computer - each gamepad and each set of keys is a player's own, players join by pressing a button, and everyone's input actions are kept apart.
