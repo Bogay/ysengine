@@ -318,6 +318,22 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// plugin-seed is about a plugin's code: the game rolls on its own seed.
+    #[test]
+    fn plugins_that_roll_on_the_games_seed_are_found() {
+        let dir = gay_test_tmp::dir().join(format!("gay-lint-seed-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("plugins/trail")).unwrap();
+        let trail = "!ys-0\ndefn trail/add(s): first(roll-int(s 1 6))\ndefn trail/own(s): first(roll-on(s \"trail\" roll-int 1 6))\n# lint: allow(plugin-seed)\ndefn trail/level(s):\n  first: roll(s)\n";
+        std::fs::write(dir.join("plugins/trail/05-trail.ys"), trail).unwrap();
+        let main = "!ys-0\ndefn config():: {requires: [trail]}\ndefn init(env): hash-map(\"seed\" env.seed)\ndefn update(s i):\n  n s =: roll-int(s 1 6)\n  =>: assoc(s \"n\" vector(n trail/add(s) trail/own(s) trail/level(s)))\ndefn view(s): vector()\n";
+        std::fs::write(dir.join("main.ys"), main).unwrap();
+        let ps = check(&dir, false, None, &serde_json::Map::new()).unwrap();
+        let got: Vec<String> = ps.iter().map(|p| format!("{}:{}:{}:{}", p["file"].as_str().unwrap(), p["line"], p["rule"].as_str().unwrap(), p["severity"].as_str().unwrap())).collect();
+        assert_eq!(got, ["plugins/trail/05-trail.ys:2:plugin-seed:warning"], "{ps:?}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn fix_rewrites_and_keeps_the_meaning() {
         let dir = gay_test_tmp::dir().join(format!("gay-lint-fix-{}", std::process::id()));

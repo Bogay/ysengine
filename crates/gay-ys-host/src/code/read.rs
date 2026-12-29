@@ -672,6 +672,13 @@ fn analyze_file(path: &str, text: &str) -> FileInfo {
         let severity = r.map_or("warning", |r| crate::rules::default_level(r).name());
         info.problems.push(Problem { file: path.to_string(), line, col, end: col, severity, kind: "duplicate", msg: t.msg, rule: t.rule });
     }
+    // Only a plugin's: the game's own code rolls on the game's seed.
+    let seeds = if super::plugin_of(path).is_some() { crate::plugin_seed::find(&clj) } else { Vec::new() };
+    for t in seeds {
+        let (line, col) = at_line(t.off);
+        let severity = crate::rules::rule(t.rule).map_or("warning", |r| crate::rules::default_level(r).name());
+        info.problems.push(Problem { file: path.to_string(), line, col, end: col, severity, kind: "engine", msg: t.msg, rule: t.rule });
+    }
     for t in crate::style::find(&clj) {
         let (line, col) = at_line(t.off);
         // Block forms (`cond:` branches, `then:`) make a `do` of their own:

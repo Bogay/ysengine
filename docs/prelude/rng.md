@@ -46,6 +46,9 @@ named stream instead: `state.seed` stays as it is, and the stream's seed lives u
 `"seeds"`. Give effects and other cosmetic randomness their own stream, and tuning them
 never changes the gameplay rolls (the level, the loot, an online match).
 
+A plugin rolls on a stream of its own name, so that using it doesn't change the game's rolls;
+`gay lint` warns about one that doesn't ([`plugin-seed`](../lint.md#rules-and-groups)).
+
 ```yaml
 n s =: roll-on(s "loot" roll-int 1 6)
 p s =: roll-on(s "sparks" roll-in-circle [x y] 8)

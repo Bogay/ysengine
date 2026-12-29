@@ -398,6 +398,14 @@ pub const RULES: &[Rule] = &[
         explain: "Every plugin shares one namespace with the game, the prelude and the other plugins, so a plugin's public names start with its prefix: `trail/push` or `trail-push` in plugins/trail (docs/plugins.md, \"Names\"). The prefix is the plugin's name, or what `prefix:` in its plugin.yaml says (a name or a list). `defn-` names are private and exempt. `gay pkg publish` refuses a plugin with such names. Only for the game's own plugins/ folders.",
     },
     Rule {
+        id: "plugin-seed",
+        group: "engine",
+        kind: "engine",
+        level: None,
+        summary: "a plugin that rolls with the game's own seed (`roll-int(s ..)`), which changes every later roll of the game",
+        explain: "`roll` and the `roll-*` helpers move `state.seed` on, so a plugin that rolls on the state the game passes it changes the game's later rolls: one spark more, and the loot is another. The same seed then plays differently after an update of the plugin, and old recordings no longer match. `roll-on(s \"trail\" roll-int 1 6)` rolls on a stream of the plugin's own and leaves `state.seed` alone (docs/prelude/rng.md, \"Streams\"). A map of the plugin's own with its own `\"seed\"` is fine too, and so is a function given to `roll-on` in the same file. A plugin that is meant to use the game's seed (a level maker such as `procgen`) turns the rule off: `# lint: allow(plugin-seed)`, or `paths:` in the game's lint.yaml.",
+    },
+    Rule {
         id: "webhook-address",
         group: "engine",
         kind: "engine",
