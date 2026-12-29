@@ -84,163 +84,151 @@ REDDISH =:: |
 defn click(b at): wd/click(b at.0 at.1)
 defn ticks(b n): page-js(b TICKS [n])
 
-defn ready(b):
-  asks:
-    wait-game: b
-    ask: sleep(1500)
+defasks ready(b):
+  wait-game: b
+  ask: sleep(1500)
 
 # The sketch's state once its note holds the pattern (JavaScript's), or after 20 s.
 defn noted(b pattern): state-when(b "/$pattern/.test(s.note)" 20)
 
-defn main():
-  asks:
-    base =: serve-web()
-    b =: open-browser()
-    page-size: b 1200 760
-    keep-choosers: b
-    starter: b base
-    code =: live(b)
-    share: b code
-    assets: b
-    drawing: b base
-    sound: b
-    logs =: page-logs(b)
-    check 'no uncaught page errors': filterv(\(says(_ /Uncaught/)) logs) []
-    wd/close: b
-    finish:
+defasks main():
+  base =: serve-web()
+  b =: open-browser()
+  page-size: b 1200 760
+  keep-choosers: b
+  starter: b base
+  code =: live(b)
+  share: b code
+  assets: b
+  drawing: b base
+  sound: b
+  logs =: page-logs(b)
+  check 'no uncaught page errors': filterv(\(says(_ /Uncaught/)) logs) []
+  wd/close: b
+  finish:
 
-defn starter(b base):
-  asks:
-    wd/go: b str(base 'sketch.html')
-    # For the page's origin, so the page has to be there.
-    for-asks [name ['clipboard-read' 'clipboard-write']]:
-      ask-it: b 'post' '/permissions' {'descriptor' {'name' name} 'state' 'granted'}
-    ready: b
-    s =: state-when(b 's.code' 10)
-    check 'the starter game opens': says(s.code /defn view/) true
-    play =: wd/js(b PLAY)
-    check 'and plays beside it': play.status 'playing'
+defasks starter(b base):
+  wd/go: b str(base 'sketch.html')
+  # For the page's origin, so the page has to be there.
+  for-asks [name ['clipboard-read' 'clipboard-write']]:
+    ask-it: b 'post' '/permissions' {'descriptor' {'name' name} 'state' 'granted'}
+  ready: b
+  s =: state-when(b 's.code' 10)
+  check 'the starter game opens': says(s.code /defn view/) true
+  play =: wd/js(b PLAY)
+  check 'and plays beside it': play.status 'playing'
 
-defn live(b):
-  asks:
-    click: b LINE-8
-    wd/press: b 'end'
-    wd/type: b '0'
-    s =: noted(b '^loaded as you typed$')
-    check 'typing changes the code': says(s.code /SPEED =:\s1200/) true
-    check 'and Live loads it into the game': vector(s.note get(s 'error')) ['loaded as you typed' nil]
-    # Far enough on that a fresh start is behind it.
-    wd/wait: b 'return window.game.hosts.status().play.tick > 120' {'timeout' 30}
-    before =: wd/js(b PLAY)
-    wd/press: b 'f5'
-    s2 =: noted(b '^started afresh$')
-    after =: wd/js(b PLAY)
-    check 'F5 starts it afresh': vector(s2.note (after.tick < before.tick)) ['started afresh' true]
-    =>: s.code
+defasks live(b):
+  click: b LINE-8
+  wd/press: b 'end'
+  wd/type: b '0'
+  s =: noted(b '^loaded as you typed$')
+  check 'typing changes the code': says(s.code /SPEED =:\s1200/) true
+  check 'and Live loads it into the game': vector(s.note get(s 'error')) ['loaded as you typed' nil]
+  # Far enough on that a fresh start is behind it.
+  wd/wait: b 'return window.game.hosts.status().play.tick > 120' {'timeout' 30}
+  before =: wd/js(b PLAY)
+  wd/press: b 'f5'
+  s2 =: noted(b '^started afresh$')
+  after =: wd/js(b PLAY)
+  check 'F5 starts it afresh': vector(s2.note (after.tick < before.tick)) ['started afresh' true]
+  =>: s.code
 
-defn share(b code):
-  asks:
-    click: b SHARE
-    s =: noted(b '^link copied')
-    url =: wd/js(b 'return location.href')
-    check 'Share puts the code in the address': says(url /#code=[\w-]+$/) true
-    check 'and says the link was copied': says(s.note /^link copied/) true
-    fresh-page: b url
-    ready: b
-    s2 =: state-when(b 's.code' 10)
-    check 'the link opens the same code': (s2.code == code) true
+defasks share(b code):
+  click: b SHARE
+  s =: noted(b '^link copied')
+  url =: wd/js(b 'return location.href')
+  check 'Share puts the code in the address': says(url /#code=[\w-]+$/) true
+  check 'and says the link was copied': says(s.note /^link copied/) true
+  fresh-page: b url
+  ready: b
+  s2 =: state-when(b 's.code' 10)
+  check 'the link opens the same code': (s2.code == code) true
 
-defn assets(b):
-  asks:
-    dir =: scratch()
-    ask: write-bytes("$dir/hero.png" PNG)
-    click: b ASSETS
-    pick-file: b "$dir/hero.png"
-    s =: noted(b '^added to assets')
-    check 'Assets adds the picked file': vector(says(s.note /^added to assets/) says(s.assets /hero\.png/)) [true true]
-    has-hero: b 'and the game finds it by name'
-    ask-it: b 'post' '/refresh' {}
-    ready: b
-    s2 =: state-when(b "s.assets?.includes('hero.png')" 10)
-    check 'it is kept in the browser': says(s2.assets /hero\.png/) true
-    has-hero: b 'and the game still finds it'
+defasks assets(b):
+  dir =: scratch()
+  ask: write-bytes("$dir/hero.png" PNG)
+  click: b ASSETS
+  pick-file: b "$dir/hero.png"
+  s =: noted(b '^added to assets')
+  check 'Assets adds the picked file': vector(says(s.note /^added to assets/) says(s.assets /hero\.png/)) [true true]
+  has-hero: b 'and the game finds it by name'
+  ask-it: b 'post' '/refresh' {}
+  ready: b
+  s2 =: state-when(b "s.assets?.includes('hero.png')" 10)
+  check 'it is kept in the browser': says(s2.assets /hero\.png/) true
+  has-hero: b 'and the game still finds it'
 
-defn has-hero(b what):
-  asks:
-    files =: wd/js(b HOSTED-FILES)
-    check what: boolean(some(\(_ == 'assets/hero.png') files)) true
+defasks has-hero(b what):
+  files =: wd/js(b HOSTED-FILES)
+  check what: boolean(some(\(_ == 'assets/hero.png') files)) true
 
 # Draw: a game that draws sprite1, then a picture of that name saved.
-defn drawing(b base):
-  asks:
-    link =: page-js(b CODE-LINK [DRAW-CODE])
-    fresh-page: b str(base 'sketch.html#code=' link)
-    ready: b
-    before =: page-js(b REDDISH)
-    click: b DRAW
-    s =: state-when(b 's.draw' 10)
-    # A few frames for the editor to be drawn.
-    ask: sleep(600)
-    ticks: b 3
-    check 'Draw shows the pixel editor': some?(get(s 'draw')) true
-    click: b RED-INK
-    ticks: b 2
-    s2 =: state-when(b 's.draw' 1)
-    check 'a click picks the ink': (get-in(s ['draw' 'doc' 'ink']) == get-in(s2 ['draw' 'doc' 'ink'])) false
-    stroke: b
-    click: b DRAW-SAVE
-    s3 =: noted(b '^saved sprite1')
-    check 'Save says where it went': says(s3.note /^saved sprite1\.png/) true
-    kept =: wd/js(b KEPT)
-    check 'the PNG and the picture are kept': kept [true true]
-    after =: red-shows(b 50)
-    check 'and the game draws it at once': vector(before (after > 100)) [0 true]
+defasks drawing(b base):
+  link =: page-js(b CODE-LINK [DRAW-CODE])
+  fresh-page: b str(base 'sketch.html#code=' link)
+  ready: b
+  before =: page-js(b REDDISH)
+  click: b DRAW
+  s =: state-when(b 's.draw' 10)
+  # A few frames for the editor to be drawn.
+  ask: sleep(600)
+  ticks: b 3
+  check 'Draw shows the pixel editor': some?(get(s 'draw')) true
+  click: b RED-INK
+  ticks: b 2
+  s2 =: state-when(b 's.draw' 1)
+  check 'a click picks the ink': (get-in(s ['draw' 'doc' 'ink']) == get-in(s2 ['draw' 'doc' 'ink'])) false
+  stroke: b
+  click: b DRAW-SAVE
+  s3 =: noted(b '^saved sprite1')
+  check 'Save says where it went': says(s3.note /^saved sprite1\.png/) true
+  kept =: wd/js(b KEPT)
+  check 'the PNG and the picture are kept': kept [true true]
+  after =: red-shows(b 50)
+  check 'and the game draws it at once': vector(before (after > 100)) [0 true]
 
 # The game sees the mouse once a tick, and a whole drag made between two ticks is one press:
 # each step waits for the game to see it.
-defn stroke(b):
-  asks:
-    pointer: b [{'type' 'pointerMove' 'x' 100 'y' 300 'duration' 0} {'type' 'pointerDown' 'button' 0}]
-    ticks: b 2
-    for-asks [i range(21)]:
-      pointer: b vector(hash-map('type' 'pointerMove' 'x' (100 + (i * 15)) 'y' (300 + (i * 10)) 'duration' 0))
-      ticks: b 1
-    pointer: b [{'type' 'pointerUp' 'button' 0}]
-    ticks: b 2
+defasks stroke(b):
+  pointer: b [{'type' 'pointerMove' 'x' 100 'y' 300 'duration' 0} {'type' 'pointerDown' 'button' 0}]
+  ticks: b 2
+  for-asks [i range(21)]:
+    pointer: b vector(hash-map('type' 'pointerMove' 'x' (100 + (i * 15)) 'y' (300 + (i * 10)) 'duration' 0))
+    ticks: b 1
+  pointer: b [{'type' 'pointerUp' 'button' 0}]
+  ticks: b 2
 
 defn pointer(b actions):
   mouse =: hash-map('type' 'pointer' 'id' 'mouse' 'parameters' {'pointerType' 'mouse'} 'actions' actions)
   =>: ask-it(b 'post' '/actions' hash-map('actions' vector(mouse)))
 
-defn red-shows(b tries):
-  asks:
-    n =: page-js(b REDDISH)
-    if (n > 100) || (tries < 1):
-      =>: n
-      red-later: b tries
-
-defn red-later(b tries):
-  asks:
-    ask: sleep(200)
-    n =: red-shows(b (tries - 1))
+defasks red-shows(b tries):
+  n =: page-js(b REDDISH)
+  if (n > 100) || (tries < 1):
     =>: n
+    red-later: b tries
+
+defasks red-later(b tries):
+  ask: sleep(200)
+  n =: red-shows(b (tries - 1))
+  =>: n
 
 # Sound: an effect made from a preset and saved to data/sfx.yaml, which the game (opened
 # again) finds in env.data.
-defn sound(b):
-  asks:
-    click: b SOUND
-    s =: state-when(b 's.sound' 10)
-    ask: sleep(800)
-    ticks: b 3
-    check 'Sound shows the sound effect editor': vector(some?(get(s 'sound')) get(s 'draw')) [true nil]
-    click: b NEW-COIN
-    ticks: b 2
-    click: b SOUND-SAVE
-    s2 =: noted(b '^saved data\/sfx\.yaml')
-    check 'Save says where it went': says(s2.note /^saved data\/sfx\.yaml/) true
-    yaml =: wd/js(b SFX-YAML)
-    check 'the effects are kept as numbers': says(yaml /(?m)^coin1:\n\s+arp:\s/) true
-    heard =: until-js(b "const h = window.game.hosts.games.get('play'); return !h.busy && h.game?.hasState" 20)
-    sfx =: page-js(b HOSTED-SFX)
-    check 'and the game finds them in env.data': vector(heard sfx) [true ['coin1']]
+defasks sound(b):
+  click: b SOUND
+  s =: state-when(b 's.sound' 10)
+  ask: sleep(800)
+  ticks: b 3
+  check 'Sound shows the sound effect editor': vector(some?(get(s 'sound')) get(s 'draw')) [true nil]
+  click: b NEW-COIN
+  ticks: b 2
+  click: b SOUND-SAVE
+  s2 =: noted(b '^saved data\/sfx\.yaml')
+  check 'Save says where it went': says(s2.note /^saved data\/sfx\.yaml/) true
+  yaml =: wd/js(b SFX-YAML)
+  check 'the effects are kept as numbers': says(yaml /(?m)^coin1:\n\s+arp:\s/) true
+  heard =: until-js(b "const h = window.game.hosts.games.get('play'); return !h.busy && h.game?.hasState" 20)
+  sfx =: page-js(b HOSTED-SFX)
+  check 'and the game finds them in env.data': vector(heard sfx) [true ['coin1']]
