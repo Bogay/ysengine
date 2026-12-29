@@ -310,7 +310,7 @@ section.
   flow. Loading, updates, physics, save slots and `http` requests are the core's, and `fs` requests
   reach the page's folders through it. Picks, stored secrets, hosting other games (each on the core
   as well), hot reload, the debugger, the profiler, packs over `http` and online play (the lobby, lockstep and
-  rollback) work. The default page stays as it was ([web/ENGINE.md](web/ENGINE.md)).
+  rollback) work. The default page stays as it was ([web/README.md](web/README.md)).
 - **Data files reload too.** Saving a file in `data/` while a game runs runs `init` again with the new
   `env.data`: the state is kept, and a bad file stops the game with its error until it is fixed
   ([docs/commands.md](docs/commands.md#commands)).

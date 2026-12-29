@@ -1,5 +1,5 @@
 //! The game core in the browser: `gay_core`'s `Game`, the one the desktop
-//! runs, on a platform whose files the page has fetched (web/ENGINE.md).
+//! runs, on a platform whose files the page has fetched (web/README.md).
 //!
 //! The page hands over the game's folder as bytes ([`WebFiles`]), opens the
 //! game on it and then calls [`WebGame::update`] once per update with the
