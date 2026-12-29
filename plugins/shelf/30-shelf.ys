@@ -17,6 +17,22 @@
 # An app adds SHELF-ROUTES to its own:
 #
 #   routes =: vec(concat(SHELF-ROUTES site-routes))
+#
+# A middleware around shelf-with gives it options, by a function of the
+# request (without one it has these defaults):
+#   'at'          where the app put the routes: '/games' for
+#                 routes-at('/games' SHELF-ROUTES)
+#   'authors'     true: only the accounts that the operator made authors
+#                 upload (40-shelf-screens.ys)
+#   'account-mb'  of all files of an account together (no limit)
+#   'total-mb'    of all files on the shelf together (no limit)
+
+# The options an app doesn't give.
+SHELF-DEFAULTS =::
+  at: ''
+  authors: false
+  account-mb: null
+  total-mb: null
 
 # The shelf's routes, for the app to add to its own.
 SHELF-ROUTES =::
@@ -41,6 +57,32 @@ SHELF-CODE =: /^[0-9a-f]{16}$/
 
 # The categories a game can be uploaded in.
 SHELF-CATEGORIES =: hash-set('game' 'app' 'tool')
+
+# Middleware: gives the shelf's handlers the options that `options` (a
+# function of the request) says.
+defn shelf-with(next options):
+  fn(req):
+    opts =: options(req)
+    odd =: first(remove(partial(contains? SHELF-DEFAULTS) keys(opts)))
+    when odd:
+      die: str('shelf has no option ' pr-str(odd))
+    =>: next(assoc(req 'shelf' merge(SHELF-DEFAULTS opts)))
+
+defn- shelf-option(req k): get-in(req ['shelf' k] get(SHELF-DEFAULTS k))
+
+# k() when the request's account may put things on this shelf.
+defn- shelf-for-author(req k):
+  if shelf-option(req 'authors'):
+    then:
+      ask sql('SELECT stopped FROM shelf_authors WHERE account = ?' get(req.account 'id')):
+        fn(r):
+          row =: first(get(r 'rows' []))
+          cond:
+            not(get(r 'ok')): shelf-fail(500 'the shelf store failed')
+            nil?(row): shelf-fail(403 'only authors put games on this shelf; ask whoever runs it to add you')
+            row.stopped: shelf-fail(403 'this author can not upload for now')
+            else: k()
+    else: k()
 
 defn- shelf-fail(status error): json(status hash-map('ok' false 'error' error))
 
@@ -123,7 +165,8 @@ defn- shelf-file-of(id code):
 # ?shelf=<code> on one of yours; without it, on the public shelf. A game
 # takes ?category=game|app|tool (game when left out) and ?author=<name>.
 # Answers 201 {"ok" true "id" "name" "kind" "title" "hash" "url" "code"}:
-# url from the server's top (/carts/<n>.gay or /s/<code>/carts/<n>.gay).
+# url from the server's top (/carts/<n>.gay or /s/<code>/carts/<n>.gay, after
+# the option 'at').
 defn shelf-upload(req):
   up =: req.upload
   want =: get(req.query 'shelf')
@@ -132,7 +175,7 @@ defn shelf-upload(req):
     not(up): shelf-fail(400 'send the game package or cartridge (.gay) as the body')
     (some?(want) && not((want == 'new') || shelf-code-ok?(want))): shelf-fail(400 'shelf is new or a private shelf code of yours')
     (some?(category) && not(contains?(SHELF-CATEGORIES category))): shelf-fail(400 'category is game, app or tool')
-    else: shelf-counted(req up want)
+    else: shelf-for-author(req \(shelf-counted(req up want)))
 
 defn- shelf-counted(req up want):
   rate-check req 'shelf-uploads' SHELF-UPLOADS-A-DAY 86400 get(req.account 'id'):
@@ -178,16 +221,11 @@ defn shelf-mine?(req code k):
         shelf-fail(404 'no private shelf of yours with that code (shelf=new makes one)')
         k()
 
-# The file goes in first, by its sha256, then the row.
+# The row goes in first and then the file, by its sha256: an upload that is
+# refused leaves the files alone, as another one may be putting the same
+# bytes there.
 defn shelf-keep(req up p code):
   key =: str('carts/' get(up 'sha256') '.gay')
-  ask blob-put(key get(up 'handle') 'application/octet-stream'):
-    fn(b):
-      if get(b 'ok'):
-        shelf-insert(req p key code)
-        shelf-fail(500 'the file store failed')
-
-defn- shelf-insert(req p key code):
   game? =: get(p 'kind') == 'game'
   # A game's text is its index's preview; a cartridge's, its cart.yaml.
   c =: if(game? get(p 'game') get-in(p ['yaml' 'cart.yaml']))
@@ -197,16 +235,35 @@ defn- shelf-insert(req p key code):
   about =: if(game? shelf-text(c 'about' 300) shelf-text(c 'description' 300))
   category =: when(game? get(req.query 'category' 'game'))
   requires =: when(game? json/dump(get(p 'requires' [])))
-  q =: 'INSERT INTO shelf_carts (account, name, title, author, description, scene, size, hash, blob, code, created, kind, category, game_id, version, engine, requires, signer) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
-  ask sql(q get(req.account 'id') get(p 'name') title author about scene get(req.upload 'size') get(p 'hash') key code req.now get(p 'kind') category get(p 'id') get(p 'version') get(p 'engine') requires get-in(p ['signed' 'did'])):
-    fn(r):
-      id =: get(r 'last-id')
-      if get(r 'ok'):
-        json(201 hash-map('ok' true 'id' id 'name' get(p 'name') 'kind' get(p 'kind') 'title' title 'hash' get(p 'hash') 'code' code 'url' shelf-url(id code)))
-        shelf-fail(500 'the shelf store failed')
+  account =: get(req.account 'id')
+  size =: get(req.upload 'size')
+  # The limits are in the statement, so uploads at the same time can't pass
+  # them together. A file that is there already takes no room in the total.
+  room =: \(when(shelf-option(req _) (shelf-option(req _) * 1048576)))
+  q =: 'INSERT INTO shelf_carts (account, name, title, author, description, scene, size, hash, blob, code, created, kind, category, game_id, version, engine, requires, signer) SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18 WHERE (?19 IS NULL OR (SELECT COALESCE(SUM(size), 0) FROM shelf_carts WHERE account = ?1) + ?7 <= ?19) AND (?20 IS NULL OR (SELECT COALESCE(SUM(size), 0) FROM (SELECT DISTINCT blob, size FROM shelf_carts WHERE blob != ?9)) + ?7 <= ?20)'
+  asks:
+    r =: ask(sql(q account get(p 'name') title author about scene size get(p 'hash') key code req.now get(p 'kind') category get(p 'id') get(p 'version') get(p 'engine') requires get-in(p ['signed' 'did']) room('account-mb') room('total-mb')))
+    kept =: get(r 'ok') && (get(r 'changes') == 1)
+    id =: get(r 'last-id')
+    b =: when(kept ask(blob-put(key get(up 'handle') 'application/octet-stream')))
+    stored =: get(b 'ok')
+    _ =: when((kept && not(stored)) ask(sql('DELETE FROM shelf_carts WHERE id = ?' id)))
+    =>:
+      cond:
+        stored: json(201 hash-map('ok' true 'id' id 'name' get(p 'name') 'kind' get(p 'kind') 'title' title 'hash' get(p 'hash') 'code' code 'url' shelf-url(req id code)))
+        kept: shelf-fail(500 'the file store failed')
+        get(r 'ok'): shelf-fail(507 'no room for it, as this shelf or your part of it is full; delete an older version')
+        else: shelf-fail(500 'the shelf store failed')
 
-defn- shelf-url(id code):
-  if code: str('/s/' code '/carts/' id '.gay') str('/carts/' id '.gay')
+# Delete a file that no row names.
+defn- shelf-drop-file(blob):
+  ask sql('SELECT 1 AS y FROM shelf_carts WHERE blob = ? LIMIT 1' blob):
+    fn(r):
+      when (get(r 'ok') && empty?(get(r 'rows'))):
+        ask: blob-delete(blob) identity
+
+defn- shelf-url(req id code):
+  str: shelf-option(req 'at') if(code str('/s/' code) '') '/carts/' id '.gay'
 
 # ---- your cartridges, deleting
 
@@ -215,27 +272,53 @@ defn shelf-mine(req):
   ask sql(str('SELECT ' SHELF-COLUMNS ', code FROM shelf_carts WHERE account = ? ORDER BY id DESC') get(req.account 'id')):
     fn(r):
       if get(r 'ok'):
-        json(hash-map('games' mapv(\(assoc(shelf-entry(_) 'n' get(_ 'id') 'code' get(_ 'code') 'url' shelf-url(get(_ 'id') get(_ 'code')))) get(r 'rows' []))))
+        json(hash-map('games' mapv(\(assoc(shelf-entry(_) 'n' get(_ 'id') 'code' get(_ 'code') 'url' shelf-url(req get(_ 'id') get(_ 'code')))) get(r 'rows' []))))
         shelf-fail(500 'the shelf store failed')
 
 # DELETE /api/carts/<id>: one of yours. Its file stays while another
 # cartridge has the same bytes.
 defn shelf-delete(req):
-  ask sql('SELECT blob FROM shelf_carts WHERE id = ? AND account = ?' req.params.id get(req.account 'id')):
-    fn(r):
-      row =: first(get(r 'rows' []))
-      if row:
-        shelf-delete-row(req get(row 'blob'))
-        shelf-fail(404 'no such cartridge of yours')
+  asks:
+    r =: ask(sql('SELECT blob FROM shelf_carts WHERE id = ? AND account = ?' req.params.id get(req.account 'id')))
+    row =: first(get(r 'rows' []))
+    when-not row: shelf-fail(404 'no such cartridge of yours')
+    _ =: shelf-take-down(req.params.id get(row 'blob'))
+    =>: reply(204)
 
-defn- shelf-delete-row(req blob):
-  ask sql('DELETE FROM shelf_carts WHERE id = ? AND account = ?' req.params.id get(req.account 'id')):
-    fn(_):
-      ask sql('SELECT 1 AS y FROM shelf_carts WHERE blob = ? LIMIT 1' blob):
-        fn(r):
-          if empty?(get(r 'rows' [])):
-            ask(blob-delete(blob) \(reply(204)))
-            reply(204)
+# Delete an upload, and its file when no other upload has it.
+defn- shelf-take-down(id blob):
+  asks:
+    _ =: ask(sql('DELETE FROM shelf_carts WHERE id = ?' id))
+    =>: shelf-drop-file(blob)
+
+# Files that shelf-forget deletes in one go: each is an ask.
+SHELF-FORGET-MOST =: 40
+
+# Delete everything an account put on the shelf, before the account itself is
+# deleted: its rows go with it, but its files don't. Files that another
+# account has too stay. It asks, and gives nil, or {'error' text} when it
+# isn't done and is to be called again.
+defn shelf-forget(account):
+  asks:
+    r =: ask(sql(str('SELECT DISTINCT blob FROM shelf_carts WHERE account = ? AND blob NOT IN (SELECT blob FROM shelf_carts WHERE account != ?) LIMIT ' SHELF-FORGET-MOST) account account))
+    blobs =: mapv(\(get(_ 'blob')) get(r 'rows' []))
+    done =: when(seq(blobs) ask-all(mapv(blob-delete blobs)))
+    # The rows of the files that are gone, or all of them when these were the last.
+    gone =: vec(keep(identity map(\(when(get(_2 'ok') _1)) blobs done)))
+    failed =: count(gone) < count(blobs)
+    all =: not(failed) && (count(blobs) < SHELF-FORGET-MOST)
+    d =: when((all || seq(gone)) ask(shelf-forget-rows(account gone all)))
+    =>:
+      cond:
+        failed: hash-map('error' 'some files could not be deleted; do it again')
+        not(get(r 'ok') && get(d 'ok')): hash-map('error' 'the shelf store failed')
+        all: nil
+        else: hash-map('error' 'there are more files; do it again')
+
+defn- shelf-forget-rows(account blobs all):
+  if all:
+    sql-batch(vector(vector('DELETE FROM shelf_carts WHERE account = ?' account) vector('DELETE FROM shelf_releases WHERE account = ?' account)))
+    sql-batch(mapv(\(vector('DELETE FROM shelf_carts WHERE account = ? AND blob = ?' account _)) blobs))
 
 # ---- release statements
 
@@ -255,7 +338,7 @@ defn shelf-release-put(req):
     not(map?(doc) && (get(doc 'format') == 'gay-release/1')): shelf-fail(400 'send a release statement (gay-release/1, gay bundle --sign writes one) as the body')
     not(map?(s) && string?(get(s 'id')) && integer?(get(s 'seq'))): shelf-fail(400 'the release statement has no id or seq')
     not(string?(get(doc 'key')) && string?(get(doc 'sig'))): shelf-fail(400 'the release statement is not signed')
-    else: shelf-release-owned(req doc s)
+    else: shelf-for-author(req \(shelf-release-owned(req doc s)))
 
 # JSON text as data, nil when it isn't JSON.
 defn shelf-json(text):
@@ -275,7 +358,7 @@ defn- shelf-release-owned(req doc s):
 defn- shelf-release-keep(req doc s row):
   q =: 'INSERT INTO shelf_releases (account, game_id, doc, seq, created) VALUES (?, ?, ?, ?, ?) ON CONFLICT (account, game_id) DO UPDATE SET doc = excluded.doc, seq = excluded.seq, created = excluded.created WHERE excluded.seq > shelf_releases.seq'
   code =: get(row 'code')
-  url =: str(if(code str('/s/' code) '') '/carts/' get(row 'id') '.release.json')
+  url =: str(shelf-option(req 'at') if(code str('/s/' code) '') '/carts/' get(row 'id') '.release.json')
   ask sql(q get(req.account 'id') get(s 'id') json/dump(doc) get(s 'seq') req.now):
     fn(r):
       cond:

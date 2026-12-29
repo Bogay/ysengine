@@ -1,0 +1,1 @@
+**An upload's number on a shelf is given once.** The [`shelf`](docs/plugins/shelf.md) plugin gave the number of the newest upload again after it was deleted, while `/carts/<n>.gay` is cached for good, so a launcher could get the old file under the new game.

@@ -1,0 +1,4 @@
+# The shelf plugin's options, one test each: the request's query says which.
+requires: [shelf]
+db: .data/test.sqlite
+blobs: .data/blobs

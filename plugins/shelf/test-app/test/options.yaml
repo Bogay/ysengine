@@ -1,0 +1,49 @@
+# gay-server test plugins/shelf/test-app --db: what each option refuses. Whole uploads are in
+# tests/server/cart-shelf.e2e.ys and shelf-authors.e2e.ys.
+- name: an upload's address has the prefix
+  request:
+    method: POST
+    path: /games/api/carts
+    headers: {authorization: Bearer gh_bo}
+    upload: {file: test/hop.gay}
+  reply: {status: 201, json: {ok: true, id: 1, name: hop, kind: game, title: Hop, hash: "sha256-grJf30YL55YEP5n38Eh1EzCHhOq9cOskAQ5s6oQ9bfk=", code: null, url: /games/carts/1.gay}}
+
+- name: an author uploads
+  request:
+    method: POST
+    path: /games/api/carts?with=authors
+    headers: {authorization: Bearer gh_ann}
+    upload: {file: test/hop.gay}
+  reply: {status: 201}
+
+- name: another account doesn't
+  request:
+    method: POST
+    path: /games/api/carts?with=authors
+    headers: {authorization: Bearer gh_bo}
+    upload: {file: test/hop.gay}
+  reply: {status: 403}
+
+- name: an account's part is full
+  request:
+    method: POST
+    path: /games/api/carts?with=no-room
+    headers: {authorization: Bearer gh_ann}
+    upload: {file: test/hop.gay}
+  reply: {status: 507}
+
+- name: the whole shelf is full
+  request:
+    method: POST
+    path: /games/api/carts?with=full
+    headers: {authorization: Bearer gh_ann}
+    upload: {file: test/hop.gay}
+  reply: {status: 507}
+
+- name: the refused uploads left the file
+  request: {path: /games/carts/1.gay}
+  reply: {status: 200}
+
+- name: the shelf has the two that were kept
+  request: {path: /games/api/carts, headers: {authorization: Bearer gh_ann}}
+  reply: {status: 200}
