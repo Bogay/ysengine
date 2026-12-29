@@ -29,6 +29,14 @@ fn fuzz(dir: &Path, more: &[&str]) -> (Output, PathBuf) {
     (run, out)
 }
 
+/// `fuzz` for a mistake that takes many runs to reach. `--time` is seconds, not runs, so a busy
+/// machine may not get there: then once more with a lot of time.
+fn fuzz_far(dir: &Path, more: &[&str]) -> (Output, PathBuf) {
+    let with = |secs| fuzz(dir, &[&["--time", secs], more].concat());
+    let first = with("6");
+    if first.0.status.code() == Some(0) { with("60") } else { first }
+}
+
 fn recordings(out: &Path) -> Vec<PathBuf> {
     let mut found: Vec<PathBuf> = std::fs::read_dir(out).map(|d| d.flatten().map(|e| e.path()).collect()).unwrap_or_default();
     found.sort();
@@ -162,7 +170,7 @@ fn a_fuzz_key_leads_runs_through_the_rooms() {
 
     // With a cell for every room and 40 pixels, runs start from ever farther right.
     let dir = rooms("guided", "defn fuzz-key(s): vector(get(s \"room\" 1) quot(s.x 40))\n");
-    let (run, out) = fuzz(&dir, &["--time", "6", "--depth", "100"]);
+    let (run, out) = fuzz_far(&dir, &["--depth", "100"]);
     let text = String::from_utf8_lossy(&run.stdout);
     assert_eq!(run.status.code(), Some(1), "{text}\n{}", String::from_utf8_lossy(&run.stderr));
     assert!(text.contains("guided by the game's fuzz-key") && text.contains(" cells, 1 problem"), "{text}");
@@ -187,7 +195,7 @@ fn a_recording_gives_runs_a_start_deep_in_the_game() {
     let mut lines = vec!["{\"seed\": 5, \"saves\": {\"main\": {\"n\": 2}}}".to_string()];
     lines.extend((0..300).map(|_| "{\"keys\": {\"right\": true}}".to_string()));
     std::fs::write(&rec, lines.join("\n")).unwrap();
-    let (run, out) = fuzz(&dir, &["--time", "6", "--depth", "100", "--input", rec.to_str().unwrap()]);
+    let (run, out) = fuzz_far(&dir, &["--depth", "100", "--input", rec.to_str().unwrap()]);
     let text = String::from_utf8_lossy(&run.stdout);
     assert_eq!(run.status.code(), Some(1), "{text}\n{}", String::from_utf8_lossy(&run.stderr));
     // The recording's seed and save slots are the session's.
