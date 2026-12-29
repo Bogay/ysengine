@@ -357,23 +357,44 @@ impl<'a> Builder<'a> {
     pub(super) fn rect_shape(&mut self, r: [f32; 4], rot: f32, fill: bool, lw: f32, color: [f32; 4]) {
         let pts = rotated(r, rot);
         if fill {
-            self.solid_quad(pts, color);
-        } else {
-            self.polygon(&pts, false, lw, color);
+            return self.solid_quad(pts, color);
         }
+        // Drawn between two rects, half the outline's width to each side.
+        let (hw, [x, y, w, h]) = (lw.abs() / 2.0, r);
+        let (x, y, w, h) = (x.min(x + w), y.min(y + h), w.abs(), h.abs());
+        let (ix, iy) = (hw.min(w / 2.0), hw.min(h / 2.0));
+        let outer = rotated([x - hw, y - hw, w + lw.abs(), h + lw.abs()], rot);
+        let inner = rotated([x + ix, y + iy, w - 2.0 * ix, h - 2.0 * iy], rot);
+        self.bbox = Some(bbox_of(pts.into_iter()));
+        for i in 0..4 {
+            let j = (i + 1) % 4;
+            self.solid_quad([outer[i], outer[j], inner[j], inner[i]], color);
+        }
+        self.bbox = None;
     }
 
     pub(super) fn circle_shape(&mut self, [x, y, r]: [f32; 3], fill: bool, lw: f32, color: [f32; 4]) {
-        // More segments when a group scales the circle up.
+        // More segments when a group scales the circle up. An outline is
+        // drawn between two circles, half its width to each side of `r`.
         let k = (self.xf[0] * self.xf[3] - self.xf[1] * self.xf[2]).abs().sqrt();
-        let n = ((r * k * 0.8) as usize).clamp(12, 64);
-        let pts: Vec<[f32; 2]> = (0..n)
-            .map(|i| {
-                let a = i as f32 / n as f32 * std::f32::consts::TAU;
-                [x + r * a.cos(), y + r * a.sin()]
-            })
-            .collect();
-        self.polygon(&pts, fill, lw, color);
+        let (r, hw) = (r.abs(), lw.abs() / 2.0);
+        let edge = if fill { r } else { r + hw };
+        let n = ((edge * k * 0.8) as usize).clamp(12, 64);
+        let turn = |i: usize| (i as f32 / n as f32 * std::f32::consts::TAU).sin_cos();
+        let on = |r: f32, (s, c): (f32, f32)| [x + r * c, y + r * s];
+        if fill {
+            let pts: Vec<[f32; 2]> = (0..n).map(|i| on(r, turn(i))).collect();
+            return self.polygon(&pts, true, lw, color);
+        }
+        self.bbox = Some([x - r, y - r, x + r, y + r]);
+        let inner = (r - hw).max(0.0);
+        let mut last = turn(0);
+        for i in 1..=n {
+            let next = turn(i % n);
+            self.solid_quad([on(edge, last), on(edge, next), on(inner, next), on(inner, last)], color);
+            last = next;
+        }
+        self.bbox = None;
     }
 
     pub(super) fn shape<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<(), String> {
@@ -443,8 +464,8 @@ impl<'a> Builder<'a> {
                     cs.map(|c| parse_color(c).ok_or_else(|| format!("polyline: bad color {}", c.to_json()))).collect::<Result<_, _>>()?
                 }
             };
-            let (joint, cap, closed) = line_style(cmd, "polyline")?;
-            self.polyline(&pts, &colors, num(cmd, "width", 2.0), joint, cap, closed);
+            let style = line_style(cmd, "polyline")?;
+            self.polyline(&pts, &colors, num(cmd, "width", 2.0), style);
         } else if let Some(ls) = cmd.get("polylines") {
             // Many lines of one style in one command, each its own list of
             // points (flat or pairs), each in its own `colors` entry if given.
@@ -460,11 +481,11 @@ impl<'a> Builder<'a> {
                     Some(cs.map(|c| parse_color(c).ok_or_else(|| format!("polylines: bad color {}", c.to_json()))).collect::<Result<Vec<_>, _>>()?)
                 }
             };
-            let (joint, cap, closed) = line_style(cmd, "polylines")?;
+            let style = line_style(cmd, "polylines")?;
             let width = num(cmd, "width", 2.0);
             for (i, pts) in lines.iter().enumerate() {
                 let c = colors.as_ref().map_or(color, |cs| cs[i]);
-                self.polyline(pts, &vec![c; pts.len()], width, joint, cap, closed);
+                self.polyline(pts, &vec![c; pts.len()], width, style);
             }
         } else if let Some(t) = cmd.get("text") {
             let s = match t.as_str() {

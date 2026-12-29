@@ -228,39 +228,37 @@ impl<'a> Builder<'a> {
         if pts.len() < 2 {
             return;
         }
-        let mut bbox = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-        for p in pts {
-            bbox = [bbox[0].min(p[0]), bbox[1].min(p[1]), bbox[2].max(p[0]), bbox[3].max(p[1])];
-        }
-        self.bbox = Some(bbox);
+        let bbox = bbox_of(pts.iter().copied());
         if fill && pts.len() >= 3 {
+            self.bbox = Some(bbox);
             for [a, b, c] in triangulate(pts) {
                 self.tri([pts[a], pts[b], pts[c]], color);
             }
+            self.bbox = None;
         } else {
-            for i in 0..pts.len() {
-                self.line(pts[i], pts[(i + 1) % pts.len()], width, color);
-            }
+            self.stroke(pts, |_| color, width, (Joint::Miter, Cap::Butt, true), Some(bbox));
         }
-        self.bbox = None;
     }
 
     /// A thick line through `pts` (see `polyline_pieces`), each corner in
     /// its point's color.
-    pub(super) fn polyline(&mut self, pts: &[[f32; 2]], colors: &[[f32; 4]], width: f32, joint: Joint, cap: Cap, closed: bool) {
+    pub(super) fn polyline(&mut self, pts: &[[f32; 2]], colors: &[[f32; 4]], width: f32, style: LineStyle) {
+        self.stroke(pts, |i| colors[i], width, style, None);
+    }
+
+    /// The pieces of a thick line, `color` by the point a corner belongs to.
+    /// A custom shader's uv runs over `bbox`, or over what is drawn.
+    fn stroke(&mut self, pts: &[[f32; 2]], color: impl Fn(usize) -> [f32; 4], width: f32, (joint, cap, closed): LineStyle, bbox: Option<[f32; 4]>) {
         let k = (self.xf[0] * self.xf[3] - self.xf[1] * self.xf[2]).abs().sqrt();
         let pieces = polyline_pieces(pts, width, joint, cap, closed, k);
-        let mut bbox = [f32::MAX, f32::MAX, f32::MIN, f32::MIN];
-        for (p, _) in pieces.iter().flatten() {
-            bbox = [bbox[0].min(p[0]), bbox[1].min(p[1]), bbox[2].max(p[0]), bbox[3].max(p[1])];
-        }
+        let bbox = bbox.unwrap_or_else(|| bbox_of(pieces.iter().flatten().map(|(p, _)| *p)));
         let (custom, xf) = (self.shader != 0, self.xf);
         let v = self.out(if custom { WHITE_TEXTURE } else { 0 });
         for piece in &pieces {
             for i in 1..piece.len().saturating_sub(1) {
                 for (pos, c) in [piece[0], piece[i], piece[i + 1]] {
                     let uv = if custom { bbox_uv(pos, bbox) } else { WHITE_UV };
-                    v.push(Vertex { pos: apply(xf, pos), uv, color: colors[c] });
+                    v.push(Vertex { pos: apply(xf, pos), uv, color: color(c) });
                 }
             }
         }
