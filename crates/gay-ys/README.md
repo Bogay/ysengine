@@ -20,8 +20,8 @@ Clojure text ─▶ reader ─▶ built-in macros (Rust) + user defmacros ─▶
   file, line and column.
 - `src/macros.rs`: the clojure.core macros YS output uses (`defn`, `let`
   destructuring, `cond`, `case`, `for` ...), written in Rust.
-- `src/eval.rs`: the compiler (forms to `Expr` trees), calls, limits and the
-  runtime's namespaces.
+- `src/eval.rs`: calls, limits and the runtime's namespaces.
+  `src/eval/compiler.rs` is the compiler (forms to `Expr` trees).
 - `src/vm.rs`: the register VM that runs the code: function bodies compile to
   register ops on their first call, top-level forms as they load
   (docs/performance.md).
