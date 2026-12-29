@@ -1,7 +1,7 @@
 # postfx: effects over a 3D picture
 
-An optional plugin for 3D scenes: ambient occlusion, bloom, tone mapping and smooth edges, a key
-each, over the finished picture. It puts them in the order that suits them and keeps them off the
+An optional plugin for 3D scenes: ambient occlusion, light shafts, bloom, tone mapping and smooth
+edges, a key each, over the finished picture. It puts them in the order that suits them and keeps them off the
 HUD. A game wants it when its 3D looks flat, floating or jagged. It is plain YS in
 [`plugins/postfx/`](../../plugins/postfx/): [post passes](../drawing.md#post-processing) that work
 on the picture and its depth, so the meshes and their shaders stay as they are.
@@ -47,6 +47,7 @@ order, whatever the order of the keys:
 | Key | What it does |
 |---|---|
 | `ao` | Darkens corners, cracks and the ground under things, as in a real room (ambient occlusion). Plain meshes look as if they stand on the floor. |
+| `shafts` | Lights the air the sun shines through, between the shadows of what is in its way: beams through a window or between trees. |
 | `bloom` | Makes what is bright glow. This is the engine's [`post: bloom`](../drawing.md#bloom). |
 | `tonemap` | Brings colours brighter than white back softly. This is the engine's `post: tonemap`, for games with [`graphics: {hdr: true}`](../drawing.md#hdr). |
 | `fxaa` | Takes the stair steps off the edges of meshes (anti-aliasing). |
@@ -63,6 +64,40 @@ effect's own map, so a typing mistake doesn't pass for an effect that is off.
 - In [fog](../3d.md#point-lights-and-fog) the shade fades as the fog gets thicker. That goes for
   meshes with `fog: false` too.
 - `tint` gives the shade a colour: a dark blue or purple looks softer than black in a bright scene.
+
+## Letting the sun in
+
+`shafts` needs a sun with [shadows](../3d.md#sun-shadows): it shows where the shadows leave the air
+lit. Here it stands behind a row of walls:
+
+```yaml
+defn config():: {title: Beams, engine: '0.8', requires: [postfx]}
+
+defn world(s)::
+- camera3d: [2, 1.6, 8]
+  target: [0, 2.2, 0]
+  sky: {top: '#20304c', horizon: '#6a6470'}
+- light3d: [0.35, -0.6, 1]
+  color: [1.5, 1.2, 0.8]
+  ambient: [0.1, 0.12, 0.18]
+  shadows: {distance: 40}
+- {mesh: cube, pos: [0, -0.5, 0], scale: [60, 1, 60]}
+- {mesh: cube, pos: [-6, 4, -3], scale: [2.4, 8, 1]}
+- {mesh: cube, pos: [-2, 4, -3], scale: [2.4, 8, 1]}
+- {mesh: cube, pos: [2, 4, -3], scale: [2.4, 8, 1]}
+- {mesh: cube, pos: [6, 4, -3], scale: [2.4, 8, 1]}
+
+defn init(env): hash-map()
+defn update(s input): s
+
+defn view(s): vector(postfx/scene(world(s) {"shafts" {"power" 0.4}}))
+```
+
+- Beams show against dark air. In an open field all the air is lit and `shafts` is an even haze, so
+  give it a low `power` there.
+- They end where the sun's shadows do, at `distance` of its `shadows`, and fade in the camera's fog.
+- They are brighter when the camera looks toward the sun. A higher `forward` leaves the view the
+  other way clear.
 
 ## Adding your own effects
 
@@ -113,6 +148,10 @@ defn view(s):
 | `ao` | `strength` | 1.5 | How dark the shade is. 0 is none, 0.5 is faint and 3 is heavy. |
 | `ao` | `tint` | `[0, 0, 0]` | The colour (linear, 0 to 1) that full shade multiplies the picture by. |
 | `ao` | `size` | 0.5 | How big the image is that the shade is worked out in, a share of the picture's. 1 is a little finer on thin things and costs more than twice as much ([Cost](#cost)). |
+| `shafts` | `power` | 1 | How bright the lit air is. |
+| `shafts` | `density` | 0.06 | How thick the air is: with more, a shorter way through it glows as much. |
+| `shafts` | `forward` | 0.65 | How much the light keeps to the sun's way, 0 to 1: 0 is as bright from every side, 1 shows only toward the sun. |
+| `shafts` | `tint` | `[1, 1, 1]` | Multiplied with the sun's colour. |
 | `bloom` | `threshold` | 0.8 | How bright a colour is before it glows. |
 | `bloom` | `strength` | 0.8 | How strong the glow is. |
 | `bloom` | `radius` | 1 | How far the glow spreads. |
@@ -122,8 +161,21 @@ defn view(s):
 ## Cost
 
 The effects cost nothing per mesh: they grow with the window's size and not with the scene. On a GTX
-1060 at 1920x1080, `ao` takes about 1.6 ms a frame (3.5 ms with `size: 1`) and `fxaa` about 1.25 ms.
-Give players a switch for slow graphics cards.
+1060 at 1920x1080, `examples/games/postfx` takes 2 ms of GPU time a frame without them, and this much
+more with one of them on:
+
+| Effect | ms a frame |
+|---|---|
+| `ao` | 2.0 (about 2 more with `size: 1`) |
+| `shafts` | 2.1 |
+| `bloom` | 1.3 |
+| `tonemap` | 0.7 |
+| `fxaa` | 1.6 |
+| `ao`, `shafts` and `fxaa` | 4.9 |
+| all five | 6.1 |
+
+Together they cost less than their sum, because each number holds the cost of having a post pass at
+all. Give players a switch for slow graphics cards.
 
 ## Limits
 
@@ -133,6 +185,10 @@ Give players a switch for slow graphics cards.
   ambient light.
 - See-through meshes count as solid for `ao`: a window pane shades and is shaded, and what is behind
   it gets no shade. Meshes with `blend: add` count as not there.
+- `shafts` are for a camera with a `fov`. With `ortho` the beams lean the wrong way. Lamps
+  (`light3d` with a `pos`) cast no shadows and make no shafts.
+- `shafts` leave the picture as it is where nothing is drawn. Give the camera a [sky](../3d.md#sky)
+  for beams in front of a window or an open door.
 - `fxaa` can't join what is drawn in pieces. A thing thinner than a pixel, such as a far fence or
   wire, needs to be thicker far away or left out ([`lod`](../3d.md#simpler-meshes-far-away)).
 - Text and pixel art among `commands` are smoothed and shaded too, so draw them after the scene.

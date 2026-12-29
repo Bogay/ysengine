@@ -13,6 +13,11 @@
 #   world units); `strength` (0 none, 1 as found, 2 darker); `tint`, what shade
 #   turns a colour toward; `size`, how big the image the shade is worked out in
 #   is (a share of the picture's: 1 is finer and costs more than twice as much).
+# - `shafts` lights the air the sun shines through, between the shadows of what
+#   is in its way: `power`, how bright; `density`, how thick the air is (more
+#   fills a shorter way); `forward`, how much brighter it is toward the sun (0
+#   the same all round, 1 only there); `tint`, multiplied with the sun's
+#   colour. It needs a sun with `shadows` and reaches as far as they do.
 # - `bloom` makes what is brighter than `threshold` glow by `strength`, `radius`
 #   far.
 # - `tonemap` brings colours brighter than white back softly, after `exposure`.
@@ -26,6 +31,11 @@ postfx/defaults =::
     strength: 1.5
     tint: [0, 0, 0]
     size: 0.5
+  shafts:
+    power: 1
+    density: 0.06
+    forward: 0.65
+    tint: [1, 1, 1]
   bloom:
     threshold: 0.8
     strength: 0.8
@@ -35,9 +45,10 @@ postfx/defaults =::
   fxaa:
     soft: 0.5
 
-# The effects, first to last: shade before the glow that would brighten it, and
+# The effects, first to last: shade before the light in the air in front of it,
+# that light before the glow it adds to, and
 # edges last, as they are found in the colours that show.
-postfx-order =:: [ao, bloom, tonemap, fxaa]
+postfx-order =:: [ao, shafts, bloom, tonemap, fxaa]
 
 defn- postfx-fail(& parts): die(apply(str "postfx" ":" " " parts))
 
@@ -56,6 +67,7 @@ defn- postfx-passes(name on):
       p =: if((on == true) base merge(base postfx-known(pr-str(name) on sort(keys(base)))))
       cond:
         (name == "ao"): postfx-ao-passes(p)
+        (name == "shafts"): postfx-shafts-passes(p)
         (name == "fxaa"): postfx-fxaa-passes(p)
         else: vector(hash-map("post" name "params" p))
 

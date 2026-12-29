@@ -1,0 +1,76 @@
+!ys-0
+# ---- postfx: light shafts ----
+# Sunlit air: the way from the camera to each pixel's surface is walked in
+# steps, and the more of them the sun reaches past its shadows, the brighter
+# the pixel gets. Worked out and smoothed in an image of half the picture's
+# size, postfx-shafts-light (red), then added to the picture.
+
+# Where to look for the depth of the smaller image's pixel at `uv`: the middle
+# of one pixel of the depth. The pixel itself lies right between four of them,
+# and two looks could take different ones.
+defshader-fn postfx-shafts-spot(uv):
+  =>: (floor((uv * depth-size) - 0.25) + 0.5) / depth-size
+
+# How much sunlit air each pixel looks through. It stops where the sun's
+# shadows end (sun-range): past them everything would count as lit. So with no
+# shadows there are no shafts. Params: density, how thick
+# the air is, and forward, how much the light keeps to the sun's way.
+defshader postfx-shafts-find(uv color):
+  way =: world-at(postfx-shafts-spot(uv)) - cam-pos
+  far =: min(length(way) sun-range)
+  dir =: normalize(way)
+  # Each pixel starts a little further on than its neighbour: the smoothing
+  # makes one even beam of it, where equal steps would show as bands.
+  off =: postfx-ao-noise(floor(uv / fwidth(uv)))
+  lit =:
+    reduce _ 0 range(24):
+      fn(acc i):
+        at =: cam-pos + (dir * (far * ((i + off) / 24)))
+        =>: acc + (sunlit-at(at) * (1 - fog-at(at)))
+  # Air sends light mostly on, so shafts are brighter toward the sun.
+  toward =: mix(1 pow(((dot(dir sun-dir) * 0.5) + 0.5) 4) forward)
+  =>: vec4(((lit / 24) * (1 - exp((0 - far) * density)) * toward) 0 0 1)
+
+# Smooths the light along `dir` (in the image's pixels), not across an edge in
+# the depth.
+defshader postfx-shafts-smooth(uv color):
+  dir =: param(vec2)
+  d =: depth(postfx-shafts-spot(uv))
+  step-to =: fwidth(uv) * dir
+  sums =:
+    reduce _ vec2(0 0) range(7):
+      fn(acc i):
+        at =: uv + (step-to * (i - 3))
+        =>: acc + (vec2(image-pixel("postfx-shafts-light" at).r 1) * postfx-ao-alike(d depth(postfx-shafts-spot(at))))
+  =>: vec4((sums.x / sums.y) 0 0 1)
+
+# Adds the light, mixed from the four nearest pixels of the smaller image that
+# lie on the same surface, in the sun's colour. Nothing where the picture is
+# empty: what is behind the 3D isn't in its air.
+defshader postfx-shafts-add(uv color):
+  tint =: param(vec3)
+  c =: sample(uv)
+  d =: depth(uv)
+  cell =: vec2(1 1) / max(floor((depth-size * 0.5) + 0.5) 1)
+  p =: (uv / cell) - 0.5
+  corner =: floor(p)
+  f =: p - corner
+  sums =:
+    reduce _ vec2(0 0) range(4):
+      fn(acc i):
+        o =: vec2((i % 2) floor(i / 2))
+        at =: (corner + o + 0.5) * cell
+        near =: mix((1 - f) f o)
+        w =: ((near.x * near.y) + 0.001) * postfx-ao-alike(d depth(postfx-shafts-spot(at)))
+        =>: acc + (vec2(image-pixel("postfx-shafts-light" at).r 1) * w)
+  =>: vec4((c.rgb + (sun-color * tint * ((sums.x / sums.y) * power * c.a))) c.a)
+
+# The passes for `p`, the "shafts" options with every key filled in.
+defn- postfx-shafts-passes(p):
+  into =: hash-map("name" "postfx-shafts-light" "size" 0.5)
+  smooth =: \(hash-map("post" "postfx-shafts-smooth" "params" hash-map("dir" _) "into" into))
+  =>: vector(
+    hash-map("post" "postfx-shafts-find" "params" hash-map("density" p.density "forward" max(0 min(p.forward 1))) "into" into)
+    smooth([1 0])
+    smooth([0 1])
+    hash-map("post" "postfx-shafts-add" "params" hash-map("tint" p.tint "power" p.power)))
