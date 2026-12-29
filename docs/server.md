@@ -1564,11 +1564,12 @@ A `.dockerignore` beside it keeps `.data`, `.dev.vars` and `dist` out of the ima
 
 - **Tags:** the version (`0.9.0`), its latest fix (`0.9`) and `latest`, the newest release. Each is for
   x86_64.
-- **Port and database:** the image runs `gay-server run /app --host 0.0.0.0 --port 8787 --db
-  /data/app.sqlite`, whatever `port:` and `db:` say in app.yaml. `/data` is a volume, and `/app` can be
-  read-only.
-- **Options:** flags after the image's name are added to that command, and one given twice counts
-  the last time: `ghcr.io/bogay/gay-server:0.9 --metrics 0.0.0.0:9090 --secrets-dir /run/secrets`.
+- **Port:** the app listens on app.yaml's `port:`, 8787 without one, and that is the number on the right
+  of `-p`: `-p 80:7878` for an app with `port: 7878`. `--port N` after the image's name changes it.
+- **Database:** it is `/data/app.sqlite`, and app.yaml's `db:` isn't used: that path is inside the app's
+  folder, which is lost with the container. `/data` is a volume, and `/app` can be read-only.
+- **Options:** the image runs `gay-server run /app --host 0.0.0.0 --db /data/app.sqlite`. Flags after
+  its name are added, and one given twice counts the last time: `ghcr.io/bogay/gay-server:0.9 --metrics 0.0.0.0:9090 --secrets-dir /run/secrets`.
 - **Other commands:** `docker run --rm -v ./my-api:/app:ro --entrypoint gay-server
   ghcr.io/bogay/gay-server:0.9 test /app`. A command that opens the database, such as `db backup`,
   wants `--db /data/app.sqlite`.

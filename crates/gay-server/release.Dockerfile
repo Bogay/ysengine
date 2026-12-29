@@ -21,6 +21,7 @@ WORKDIR /data
 VOLUME /data
 EXPOSE 8787
 # The app is /app, mounted or copied in, and the database goes in /data: /app can be read-only.
-# The port is 8787 whatever app.yaml says, and --host 0.0.0.0 lets docker publish it. Flags after the image's name in
-# docker run are added to these, and a flag given twice counts the last time.
-ENTRYPOINT ["gay-server", "run", "/app", "--host", "0.0.0.0", "--port", "8787", "--db", "/data/app.sqlite"]
+# The port is app.yaml's (8787 without one), and --host 0.0.0.0 lets docker publish it. Flags
+# after the image's name in docker run are added to these, and a flag given twice counts the
+# last time.
+ENTRYPOINT ["gay-server", "run", "/app", "--host", "0.0.0.0", "--db", "/data/app.sqlite"]
