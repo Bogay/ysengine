@@ -24,6 +24,7 @@ gay-spatial = { path = "../gay-spatial", optional = true }
 gay-explore = { path = "../gay-explore", optional = true }
 gay-slice = { path = "../gay-slice", optional = true }
 gay-csg = { path = "../gay-csg", optional = true }
+gay-shape = { path = "../gay-shape", optional = true }
 gay-tui = { path = "../gay-tui", optional = true }
 gay-nav = { path = "../gay-nav", optional = true }
 gay-yarn = { path = "../gay-yarn", optional = true }
@@ -42,13 +43,15 @@ gay-guest = { path = "../gay-guest", optional = true }
 gay-wasm = { path = "../gay-wasm", optional = true }
 
 [features]
-default = ["spatial", "slice", "csg", "tui", "nav", "yarn", "table", "markdown", "avg", "synth", "blender", "wasm", "schema", "explore"]
+default = ["spatial", "slice", "csg", "shape", "tui", "nav", "yarn", "table", "markdown", "avg", "synth", "blender", "wasm", "schema", "explore"]
 # The spatial hash: spatial/grid, spatial/near, spatial/pairs (#319).
 spatial = ["dep:gay-spatial"]
 # Exhaustive search of a game's small logic: explore.
 explore = ["dep:gay-explore"]
 slice = ["dep:gay-slice"]
 csg = ["dep:gay-csg"]
+# Modelling tools: shape/lathe, shape/sweep, shape/loft, shape/extrude.
+shape = ["dep:gay-shape"]
 # Terminal-style UIs with ratatui: tui/buffer, tui/text.
 tui = ["dep:gay-tui"]
 # Pathfinding: nav/grid, nav/path, nav/flow, nav/step, nav/reach.

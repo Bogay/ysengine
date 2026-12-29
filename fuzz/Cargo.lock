@@ -892,6 +892,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gay-shape"
+version = "0.8.0"
+dependencies = [
+ "gay-csg",
+ "gay-plugin",
+ "gay-ys",
+ "libm",
+]
+
+[[package]]
 name = "gay-slice"
 version = "0.8.0"
 dependencies = [
@@ -996,6 +1006,7 @@ dependencies = [
  "gay-plugin",
  "gay-qr",
  "gay-schema",
+ "gay-shape",
  "gay-slice",
  "gay-spatial",
  "gay-synth",

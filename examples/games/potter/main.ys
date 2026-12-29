@@ -1,0 +1,126 @@
+!ys-0
+
+# POTTER: a potter's wheel made with the shape plugin. Drag beside the pot to
+# push its wall in or out: the line down its side is turned round the axis into
+# a new mesh in that very update. S: more or fewer sides. H: handles, a tube
+# along a curve that starts and ends on the wall. R: a new lump of clay.
+# The wheel and the tools beside it are the plugin's other shapes.
+
+W =: 640
+H =: 400
+RINGS =: 13          # points down the pot's side
+STEP =: 0.17         # metres between them
+TOP =: STEP * (RINGS - 1)
+SIDES =:: [32, 12, 6]
+CLAY =:: [0.76, 0.47, 0.33]
+WOOD =:: [0.55, 0.38, 0.24]
+HELP =:: 'drag: shape the wall   S: sides   H: handles   R: new clay'
+
+defn config()::
+  title: Potter
+  about: 'A potter''s wheel with the shape plugin: drag beside the pot and its side is turned into a new mesh at once.'
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#2b2a33'
+  engine: '0.8'
+  requires: [shape]
+
+CAM =: assoc(cam3([0 2.3 5.2] [0 0.85 0]) "fov" 38)
+
+# ---- the shapes
+
+# Outside from the bottom up, over the lip, and down the inside to the floor of the pot.
+defn profile(radii):
+  outside =: map-indexed(\(vector((_1 * STEP) _2)) radii)
+  inside =: map(\(vector(max(0.1 _.0) max(0.02 (_.1 - 0.07)))) reverse(outside))
+  =>: vec(concat(outside inside [[0.1 0]]))
+
+# How wide the pot is at height y.
+defn radius-at(radii y):
+  k =: clamp((y / STEP) 0 (RINGS - 1.001))
+  i =: int(k)
+  =>: nth(radii i) + ((k - i) * (nth(radii (i + 1)) - nth(radii i)))
+
+defn handle(radii side):
+  at =: fn([y out] vector((side * (radius-at(radii y) + out)) y 0))
+  low high =: vector((TOP * 0.35) (TOP * 0.8))
+  points =: vector(at(low -0.04) at((low + 0.1) 0.22) at((high - 0.1) 0.3) at((high + 0.05) 0.16) at(high -0.04))
+  =>: shape/sweep(curve3(points) 0.055 {"sides" 8 "color" CLAY})
+
+# A smooth way through points in space (Catmull-Rom), 6 steps between two of them.
+defn curve3(points):
+  n =: count(points)
+  p =: \(nth(points clamp(_ 0 (n - 1))))
+  mid =:
+    fn(a b c d t):
+      =>: 0.5 * ((2 * b) + ((c - a) * t) + ((((2 * a) - (5 * b)) + ((4 * c) - d)) * t * t) + ((((3 * b) - a) + (d - (3 * c))) * t * t * t))
+  =>: conj(vec(for([i range((n - 1)) k range(6)] mapv(\(mid(_1 _2 _3 _4 (k / 6.0))) p((i - 1)) p(i) p((i + 1)) p((i + 2))))) last(points))
+
+defn pot-fx(s):
+  pot =: shape/lathe(profile(s.radii) {"sides" nth(SIDES s.sides) "color" CLAY})
+  parts =: if(s.handles vector(pot handle(s.radii 1) handle(s.radii -1)) vector(pot))
+  =>: assoc(shape/join(parts) "mesh-make" "pot")
+
+# The wheel, and beside it a stand with a round hole and a loop of wire on a stick.
+defn studio-fx():
+  wheel =: shape/lathe([[-0.24 0.5] [-0.2 1.15] [-0.05 1.2] [0 1.15]] {"sides" 40 "color" [0.42 0.44 0.5]})
+  ring =: \(let([a (_ * 0.5236)] vector((0.24 * det-cos(a)) (0.24 * det-sin(a)))))
+  stand =: shape/extrude([[[-0.45 -0.45] [0.45 -0.45] [0.45 0.45] [-0.45 0.45]] mapv(ring range(12))] 0.5 {"bevel" 0.06 "steps" 3 "color" WOOD})
+  stick =: shape/lathe([[0 0.07] [0.5 0.08] [0.9 0.05] [1 0.06]] {"sides" 10 "color" WOOD})
+  loop =: shape/sweep(mapv(\(let([p ring(_)] vector((p.0 * 0.7) (1.2 + p.1) 0))) range(12)) 0.02 {"loop" true "sides" 6 "color" [0.8 0.8 0.85]})
+  tool =: shape/join([stick loop])
+  =>:
+    vector:
+      assoc(wheel "mesh-make" "wheel")
+      assoc(shape/join(vector(stand vector(tool {"pos" [0.05 0.1 0] "rot" [0 0.4 -0.12]}))) "mesh-make" "tools")
+
+# ---- the game
+
+defn fresh()::
+  radii:: vec(repeat(RINGS 0.62))
+  sides: 0
+  handles: false
+  turn: 0
+
+defn init(env): apply(fx fresh() pot-fx(fresh()) studio-fx())
+
+# Where the mouse is on the upright plane through the pot's axis: [x y].
+defn hand(m):
+  ray =: cam3-ray(CAM m.x m.y W H)
+  k =: (0 - ray.origin.2) / ray.dir.2
+  =>: vector((ray.origin.0 + (ray.dir.0 * k)) (ray.origin.1 + (ray.dir.1 * k)))
+
+# The wall goes a little towards the hand, most where the hand is.
+defn pressed(radii [x y]):
+  goal =: clamp(abs(x) 0.14 1.1)
+  one =:
+    fn(i r):
+      far =: ((i * STEP) - y) / 0.28
+      =>: r + ((goal - r) * 0.16 * det-exp((0 - (far * far))))
+  =>: vec(map-indexed(one radii))
+
+defn update(s in):
+  m =: in.mouse
+  s =: assoc(s "turn" (s.turn + 0.05))
+  at =: when((m && m.down) hand(m))
+  now =:
+    cond:
+      in.pressed.r: merge(fresh() {"turn" s.turn})
+      in.pressed.s: assoc(s "sides" rem((s.sides + 1) count(SIDES)))
+      in.pressed.h: assoc(s "handles" not(s.handles))
+      (at && (-0.3 < at.1) && (at.1 < (TOP + 0.3))): assoc(s "radii" pressed(s.radii at))
+      else: s
+  =>: if((dissoc(now "turn") == dissoc(s "turn")) now fx(now pot-fx(now)))
+
+defn view(s):
+  =>:
+    vector:
+      merge(CAM {"sky" {"top" "#5b6478" "horizon" "#c9b8a6" "bottom" "#8a7a70"}})
+      {"light3d" [-0.5 -0.9 -0.6] "ambient" "#6b6470" "shadows" true}
+      {"mesh" "plane" "pos" [0 -0.24 0] "scale" [40 1 40] "color" "#8a7a70"}
+      hash-map("mesh" "wheel" "rot" vector(0 s.turn 0))
+      hash-map("mesh" "pot" "rot" vector(0 if(s.handles 0 s.turn) 0))
+      {"mesh" "tools" "pos" [1.95 -0.24 0.2] "rot" [0 0.5 0]}
+      {"text" HELP "x" 14 "y" 376 "size" 1 "color" "#f0e6dc"}
+      hash-map("text" str(nth(SIDES s.sides) " sides") "x" 14 "y" 14 "size" 2 "color" "#f0e6dc")

@@ -135,6 +135,9 @@
 - **`examples/games/cleave`**: mesh cutting with the [slice](slice.md) plugin. Space cuts the biggest
   piece of a stone block along a new slanted plane; each half gets a capped cut face and falls
   as a physics body made of convex hulls.
+- **`examples/games/potter`**: a potter's wheel made with the [shape](shape.md) plugin. Drag beside the
+  pot to push its wall in or out: the line down its side is turned into a new mesh in the same
+  update. S changes the number of sides, H adds handles and R takes new clay.
 - **`examples/games/landslip`**: terrain cutting with the slice plugin's YS half. Space cuts a hill
   (a solid heightfield) along a leaning line that steps across it; the cut-off slab slides away.
 - **`examples/games/brickfall`**: joints that break. A wall of 80 bricks, each welded to its

@@ -2,82 +2,15 @@
 //! triangle indices, as the `mesh-make` effect takes it. No YS here, so it is
 //! tested on its own.
 
+use gay_plugin::mesh::WIDTHS;
+pub use gay_plugin::mesh::{Mesh, V3, cross, dot, sub};
 use std::collections::{BTreeMap, HashMap};
 
-/// A triangle mesh: `positions` x y z per vertex, `indices` three per
-/// triangle. The other attributes are per vertex too, or empty.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Mesh {
-    pub positions: Vec<f64>,
-    pub normals: Vec<f64>,
-    pub colors: Vec<f64>,
-    pub uvs: Vec<f64>,
-    pub indices: Vec<usize>,
-}
-
-/// Floats per vertex of each attribute, in the order `Mesh` lists them.
-const WIDTHS: [usize; 4] = [3, 3, 4, 2];
-
-pub type V3 = [f64; 3];
-
-pub fn sub(a: V3, b: V3) -> V3 {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-pub fn dot(a: V3, b: V3) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-pub fn cross(a: V3, b: V3) -> V3 {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-}
 fn scale(a: V3, k: f64) -> V3 {
     [a[0] * k, a[1] * k, a[2] * k]
 }
 fn len(a: V3) -> f64 {
     dot(a, a).sqrt()
-}
-
-impl Mesh {
-    pub fn vertex_count(&self) -> usize {
-        self.positions.len() / 3
-    }
-
-    pub fn pos(&self, i: usize) -> V3 {
-        [self.positions[3 * i], self.positions[3 * i + 1], self.positions[3 * i + 2]]
-    }
-
-    fn attrs(&self) -> [&Vec<f64>; 4] {
-        [&self.positions, &self.normals, &self.colors, &self.uvs]
-    }
-
-    fn attrs_mut(&mut self) -> [&mut Vec<f64>; 4] {
-        [&mut self.positions, &mut self.normals, &mut self.colors, &mut self.uvs]
-    }
-
-    /// Which attributes this mesh has (positions always).
-    fn has(&self) -> [bool; 4] {
-        let a = self.attrs();
-        [true, !a[1].is_empty(), !a[2].is_empty(), !a[3].is_empty()]
-    }
-
-    /// Check the lists fit together. Returns a message for the first problem.
-    pub fn check(&self) -> Result<(), String> {
-        if !self.positions.len().is_multiple_of(3) {
-            return Err("positions is not a multiple of 3 long".into());
-        }
-        let n = self.vertex_count();
-        for (k, (a, w)) in self.attrs().iter().zip(WIDTHS).enumerate().skip(1) {
-            if !a.is_empty() && a.len() != n * w {
-                return Err(format!("{} has {} numbers, want {} ({} per vertex)", ["", "normals", "colors", "uvs"][k], a.len(), n * w, w));
-            }
-        }
-        if !self.indices.len().is_multiple_of(3) {
-            return Err("indices is not a multiple of 3 long".into());
-        }
-        if let Some(i) = self.indices.iter().find(|i| **i >= n) {
-            return Err(format!("index {i} is past the {n} vertices"));
-        }
-        Ok(())
-    }
 }
 
 /// Builds a mesh vertex by vertex, keeping only the attributes `has` names.
