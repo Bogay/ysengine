@@ -30,10 +30,9 @@ defn home(req): text("GAYmeroom keeps the works that players shared by a link. T
 
 # ---- players' accounts: which plugins keep something of theirs
 
-defn forget-player(id):
-  asks:
-    no =: creation-links/forget(id)
-    =>: no || cloud-save/forget(id)
+defasks forget-player(id):
+  no =: creation-links/forget(id)
+  =>: no || cloud-save/forget(id)
 
 defn account-options(req)::
   joined:: creation-links/adopt
