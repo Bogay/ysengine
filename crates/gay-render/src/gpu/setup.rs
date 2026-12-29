@@ -36,6 +36,20 @@ impl Gpu {
             (None, None) => wgpu::TextureFormat::Rgba8UnormSrgb,
         };
 
+        Gpu::from_device(adapter, device, queue, format, assets)
+    }
+
+    /// The renderer on a device made elsewhere (`new` makes its own): for a host that shares its GPU
+    /// device with the engine, such as another engine's Vulkan device wrapped with wgpu-hal, so the
+    /// game draws straight into the host's textures instead of being read back and copied. `format` is
+    /// the format of the views it draws into ([`Gpu::render`]'s `target`).
+    pub fn from_device(
+        adapter: wgpu::Adapter,
+        device: wgpu::Device,
+        queue: wgpu::Queue,
+        format: wgpu::TextureFormat,
+        assets: impl Assets + 'static,
+    ) -> Result<(Gpu, wgpu::Adapter)> {
         let uniform_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: None,
             entries: &[
