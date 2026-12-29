@@ -28,10 +28,9 @@ defn creation-links/list(req q):
 
 # A row for each content with reports, the newest report first. Its uploader
 # may have deleted the work since: what was reported stays to be looked at.
-defn creation-links/reported(req q):
-  asks:
-    r =: ask(sql('SELECT r.code AS id, MAX(r.created) AS at, COUNT(*) AS reports, l.game, l.data, l.code IS NULL AS gone FROM creation_links_reports r LEFT JOIN creation_links l ON l.code = r.code GROUP BY r.content ORDER BY at DESC LIMIT ? OFFSET ?' q.limit q.offset))
-    =>: creation-links-rows(req r)
+defasks creation-links/reported(req q):
+  r =: ask(sql('SELECT r.code AS id, MAX(r.created) AS at, COUNT(*) AS reports, l.game, l.data, l.code IS NULL AS gone FROM creation_links_reports r LEFT JOIN creation_links l ON l.code = r.code GROUP BY r.content ORDER BY at DESC LIMIT ? OFFSET ?' q.limit q.offset))
+  =>: creation-links-rows(req r)
 
 creation-links/REASONS =::
   illegal: {en: Against the law, zh: 內容違法}

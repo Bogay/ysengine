@@ -269,13 +269,12 @@ defn admin/refuse:
 # the server has them.
 defn admin/sign-in-page(req): admin-sign-in-form(req 200 nil)
 
-defn- admin-sign-in-form(req status wrong):
-  asks:
-    r =: ask(sql('SELECT id FROM admin_passkeys WHERE host = ? LIMIT 1' str(admin-host(req))))
-    ways =: remove(nil? [when(seq(get(r 'rows')) admin-by-passkey(req)) when(admin-mail(req) admin-by-mail(req)) when(get(req.admin 'key') admin-by-key(req))])
-    when empty?(ways): admin/refuse(req 503 'no-key')
-    note =: when(wrong {'p.note.wrong' get(admin-word(req 'errors') wrong)})
-    =>: admin/page(assoc(req 'admin-script' true) status nil admin-word(req 'sign-in') vec(cons(note ways)))
+defasks- admin-sign-in-form(req status wrong):
+  r =: ask(sql('SELECT id FROM admin_passkeys WHERE host = ? LIMIT 1' str(admin-host(req))))
+  ways =: remove(nil? [when(seq(get(r 'rows')) admin-by-passkey(req)) when(admin-mail(req) admin-by-mail(req)) when(get(req.admin 'key') admin-by-key(req))])
+  when empty?(ways): admin/refuse(req 503 'no-key')
+  note =: when(wrong {'p.note.wrong' get(admin-word(req 'errors') wrong)})
+  =>: admin/page(assoc(req 'admin-script' true) status nil admin-word(req 'sign-in') vec(cons(note ways)))
 
 defn- admin-by-passkey(req): admin-passkey-form(req '/admin/sign-in/passkey' {'data-passkey' 'use' 'data-challenge' '/admin/sign-in/challenge'} admin-word(req 'passkey') [])
 

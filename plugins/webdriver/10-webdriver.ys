@@ -99,10 +99,9 @@ defn wd/start:
       =>: b
 
 # Close the browser and stop the driver: nil.
-defn wd/close(b):
-  asks:
-    r =: ask(fetch(str(b.url "/session/" b.session) hash-map("method" "delete" "timeout" 10)))
-    impl-stop: b
+defasks wd/close(b):
+  r =: ask(fetch(str(b.url "/session/" b.session) hash-map("method" "delete" "timeout" 10)))
+  impl-stop: b
 
 # One request in the browser's session: the "value" of the driver's answer.
 # path is the part after /session/ID ("/url", "/title", ..: the WebDriver
@@ -175,17 +174,15 @@ defn wd/logs(b): wd/ask(b "post" "/se/log" hash-map("type" "browser"))
 
 # The entries of wd/logs whose level is "SEVERE": errors, and files that
 # failed to load.
-defn wd/errors(b):
-  asks:
-    logs =: wd/logs(b)
-    =>: vec(filter(fn([l] (get(l "level") == "SEVERE")) logs))
+defasks wd/errors(b):
+  logs =: wd/logs(b)
+  =>: vec(filter(fn([l] (get(l "level") == "SEVERE")) logs))
 
 # Stop the driver. It is asked first: npm's chromedriver is a small program that starts the
 # driver, and killing that one leaves the driver running.
-defn- impl-stop(b):
-  asks:
-    r =: ask(fetch(str(b.url "/shutdown") hash-map("timeout" 10)))
-    ask: kill(b.proc)
+defasks- impl-stop(b):
+  r =: ask(fetch(str(b.url "/shutdown") hash-map("timeout" 10)))
+  ask: kill(b.proc)
 
 defn- impl-act(b source): wd/ask(b "post" "/actions" hash-map("actions" vector(source)))
 
@@ -195,24 +192,22 @@ defn- impl-why(r):
   =>: get(v "message") || get(r "error") || get(r "text") || str("status " get(r "status"))
 
 # Does the driver answer /status, looking n times at most?
-defn- impl-up(b n):
-  asks:
-    r =: ask(fetch(str(b.url "/status") hash-map("timeout" 2)))
-    if r.ok:
-      =>: true
-      if n <= 0:
-        =>: false
-        do:
-          ask: sleep(wd/POLL)
-          impl-up: b dec(n)
+defasks- impl-up(b n):
+  r =: ask(fetch(str(b.url "/status") hash-map("timeout" 2)))
+  if r.ok:
+    =>: true
+    if n <= 0:
+      =>: false
+      do:
+        ask: sleep(wd/POLL)
+        impl-up: b dec(n)
 
-defn- impl-wait(b code n):
-  asks:
-    v =: wd/js(b code)
-    if v:
-      =>: v
-      if n <= 0:
-        =>: nil
-        do:
-          ask: sleep(wd/POLL)
-          impl-wait: b code dec(n)
+defasks- impl-wait(b code n):
+  v =: wd/js(b code)
+  if v:
+    =>: v
+    if n <= 0:
+      =>: nil
+      do:
+        ask: sleep(wd/POLL)
+        impl-wait: b code dec(n)

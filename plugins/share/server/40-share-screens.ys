@@ -19,10 +19,9 @@ share/LIST =: |
   ORDER BY handled IS NOT NULL, created DESC, id LIMIT ? OFFSET ?
 
 # The rows of the reports' screen: the ones to look at first, then those put aside.
-defn share/reports(req q):
-  asks:
-    r =: ask(sql(share/LIST q.search q.limit q.offset))
-    =>: if(get(r 'ok') hash-map('rows' mapv(share-report-line r.rows)) r)
+defasks share/reports(req q):
+  r =: ask(sql(share/LIST q.search q.limit q.offset))
+  =>: if(get(r 'ok') hash-map('rows' mapv(share-report-line r.rows)) r)
 
 defn- share-report-line(row):
   title =: if(empty?(str(row.title)) row.kind row.title)
@@ -31,11 +30,10 @@ defn- share-report-line(row):
 defn- share-report-row(id): sql(str('SELECT * FROM share_reports WHERE id = ? AND ' share/HERE) id)
 
 # One report, for its page.
-defn share/report-one(req id):
-  asks:
-    r =: ask(share-report-row(id))
-    row =: first(get(r 'rows'))
-    =>: when(row share-report-page(row json/load(row.data)))
+defasks share/report-one(req id):
+  r =: ask(share-report-row(id))
+  row =: first(get(r 'rows'))
+  =>: when(row share-report-page(row json/load(row.data)))
 
 defn- share-report-page(row report):
   title =: if(empty?(str(report.title)) report.kind report.title)
@@ -59,12 +57,11 @@ defn- share-report-file(id f):
   =>: hash-map('title' f.name 'kind' kind 'value' str('/admin/reports/' id '/file/' f.name))
 
 # A file of a report, also one that only the team sees.
-defn share/report-give(req id name):
-  asks:
-    r =: ask(share-report-row(id))
-    row =: first(get(r 'rows'))
-    file =: when(row first(filter(\(_.name == name) json/load(row.data).files)))
-    =>: if(file blob-reply(file.key hash-map('content-type' file.type 'cache-control' 'private, no-store')) share/fail(404 'no such file'))
+defasks share/report-give(req id name):
+  r =: ask(share-report-row(id))
+  row =: first(get(r 'rows'))
+  file =: when(row first(filter(\(_.name == name) json/load(row.data).files)))
+  =>: if(file blob-reply(file.key hash-map('content-type' file.type 'cache-control' 'private, no-store')) share/fail(404 'no such file'))
 
 defn- share-report-set(id at):
   ask sql('UPDATE share_reports SET handled = ? WHERE id = ?' at id):
@@ -74,27 +71,25 @@ defn- share-report-set(id at):
         get(r 'changes') == 0: hash-map('error' 'no such report')
         else: nil
 
-defn- share-report-drop(id):
-  asks:
-    r =: ask(share-report-row(id))
-    row =: first(get(r 'rows'))
-    no =: when(row share/forget(row))
-    =>: if(row no hash-map('error' 'no such report'))
+defasks- share-report-drop(id):
+  r =: ask(share-report-row(id))
+  row =: first(get(r 'rows'))
+  no =: when(row share/forget(row))
+  =>: if(row no hash-map('error' 'no such report'))
 
 # Tell the notifiers again: each of them when all had been told, and those
 # that are left when it had failed. `busy` keeps it apart from a player's
 # finish and from a second press.
-defn- share-report-again(req id options):
-  asks:
-    took =: ask(sql(str('UPDATE share_reports SET busy = ? WHERE id = ? AND busy < ? AND ' share/HERE) req.now id (req.now - share/BUSY-MS)))
-    r =: when((get(took 'changes') == 1) ask(share-report-row(id)))
-    row =: first(get(r 'rows'))
-    no =: when(row share-report-retell(req row share/options(options(req)).notify))
-    =>:
-      cond:
-        row: no
-        get(took 'ok'): hash-map('error' 'no such report, or it is being sent; try again in a minute')
-        else: hash-map('error' get(took 'error'))
+defasks- share-report-again(req id options):
+  took =: ask(sql(str('UPDATE share_reports SET busy = ? WHERE id = ? AND busy < ? AND ' share/HERE) req.now id (req.now - share/BUSY-MS)))
+  r =: when((get(took 'changes') == 1) ask(share-report-row(id)))
+  row =: first(get(r 'rows'))
+  no =: when(row share-report-retell(req row share/options(options(req)).notify))
+  =>:
+    cond:
+      row: no
+      get(took 'ok'): hash-map('error' 'no such report, or it is being sent; try again in a minute')
+      else: hash-map('error' get(took 'error'))
 
 defn- share-report-retell(req row notify):
   id =: row.id

@@ -60,55 +60,49 @@ TURNS =:: |
 # which ends it.
 FEED =: 'in=$1; shift; tail -n +1 -f "$in" | sed -u "/^$/Q" | "$@"'
 
-defn session(game):
-  asks:
-    gay =: binary('GAY_ENGINE' 'gay')
-    dir =: scratch()
-    ask: write-file("$dir/in" '')
-    proc =: ask(spawn(['sh' '-c' FEED 'sh' "$dir/in" gay 'mcp' '--listen' '0' game] {'out' "$dir/out" 'err' "$dir/err"}))
-    s =: hash-map('proc' proc 'in' "$dir/in" 'out' "$dir/out")
-    ask: at-exit(append-file(s.in "\n\n"))
-    hello =: ask-mcp(s 'initialize' {'protocolVersion' '2025-06-18' 'capabilities' {} 'clientInfo' {'name' 'test' 'version' '1'}})
-    say: "# $(hello.serverInfo.name)"
-    tell: s {'jsonrpc' '2.0' 'method' 'notifications/initialized'}
-    =>: s
+defasks session(game):
+  gay =: binary('GAY_ENGINE' 'gay')
+  dir =: scratch()
+  ask: write-file("$dir/in" '')
+  proc =: ask(spawn(['sh' '-c' FEED 'sh' "$dir/in" gay 'mcp' '--listen' '0' game] {'out' "$dir/out" 'err' "$dir/err"}))
+  s =: hash-map('proc' proc 'in' "$dir/in" 'out' "$dir/out")
+  ask: at-exit(append-file(s.in "\n\n"))
+  hello =: ask-mcp(s 'initialize' {'protocolVersion' '2025-06-18' 'capabilities' {} 'clientInfo' {'name' 'test' 'version' '1'}})
+  say: "# $(hello.serverInfo.name)"
+  tell: s {'jsonrpc' '2.0' 'method' 'notifications/initialized'}
+  =>: s
 
 defn tell(s message): ask-file(append-file(s.in str(json/dump(message) "\n")))
 
-defn ask-file(a):
-  asks:
-    ask: a
+defasks ask-file(a):
+  ask: a
 
 # Send a request: its id, which answer-to waits for.
-defn send-ask-mcp(s method params):
-  asks:
-    sent =: ask(read-file(s.in))
-    id =: count(clojure::string/split-lines(sent)) + 1
-    tell: s hash-map('jsonrpc' '2.0' 'id' id 'method' method 'params' params)
-    =>: id
+defasks send-ask-mcp(s method params):
+  sent =: ask(read-file(s.in))
+  id =: count(clojure::string/split-lines(sent)) + 1
+  tell: s hash-map('jsonrpc' '2.0' 'id' id 'method' method 'params' params)
+  =>: id
 
-defn ask-mcp(s method params):
-  asks:
-    id =: send-ask-mcp(s method params)
-    r =: answer-to(s id)
-    =>: r
+defasks ask-mcp(s method params):
+  id =: send-ask-mcp(s method params)
+  r =: answer-to(s id)
+  =>: r
 
-defn answer-to(s id):
-  asks:
-    text =: ask(read-file(s.out))
-    # A line not yet written to its end isn't one.
-    lines =: re-seq(/.*\n/ text)
-    prefix =: "\"id\":$id,"
-    line =: first(filter(\(clojure::string/includes?(_ prefix)) lines))
-    if line:
-      =>: get(json/load(line) 'result')
-      answer-later: s id
+defasks answer-to(s id):
+  text =: ask(read-file(s.out))
+  # A line not yet written to its end isn't one.
+  lines =: re-seq(/.*\n/ text)
+  prefix =: "\"id\":$id,"
+  line =: first(filter(\(clojure::string/includes?(_ prefix)) lines))
+  if line:
+    =>: get(json/load(line) 'result')
+    answer-later: s id
 
-defn answer-later(s id):
-  asks:
-    ask: sleep(20)
-    r =: answer-to(s id)
-    =>: r
+defasks answer-later(s id):
+  ask: sleep(20)
+  r =: answer-to(s id)
+  =>: r
 
 # A tool's answer: {"refused" why} for one it refuses.
 defn tool-result(r):
@@ -123,206 +117,188 @@ defn tool:
       r =: ask-mcp(s 'tools/call' hash-map('name' name 'arguments' args))
       =>: tool-result(r)
 
-defn close-session(s):
-  asks:
-    ask: append-file(s.in "\n")
-    ask: append-file(s.in "\n")   # tail finds nobody reads on
-    ask: wait-for(s.proc)
+defasks close-session(s):
+  ask: append-file(s.in "\n")
+  ask: append-file(s.in "\n")   # tail finds nobody reads on
+  ask: wait-for(s.proc)
 
 # ---- the page
 
-defn linked(s tries):
-  asks:
-    r =: tool(s 'link')
-    when not(r.linked) && (tries > 0):
-      ask: sleep(100)
-      linked: s (tries - 1)
+defasks linked(s tries):
+  r =: tool(s 'link')
+  when not(r.linked) && (tries > 0):
+    ask: sleep(100)
+    linked: s (tries - 1)
 
-defn open-link(b s):
-  asks:
-    r =: tool(s 'link')
-    fresh-page: b r.page
-    linked: s 600
+defasks open-link(b s):
+  r =: tool(s 'link')
+  fresh-page: b r.page
+  linked: s 600
 
 # Hold a key down, or let it go.
-defn key-moves(b what):
-  asks:
-    keys =: hash-map('type' 'key' 'id' 'keys' 'actions' vector(hash-map('type' what 'value' wd/KEYS.right)))
-    ask-it: b 'post' '/actions' hash-map('actions' vector(keys))
+defasks key-moves(b what):
+  keys =: hash-map('type' 'key' 'id' 'keys' 'actions' vector(hash-map('type' what 'value' wd/KEYS.right)))
+  ask-it: b 'post' '/actions' hash-map('actions' vector(keys))
 
 SET-SLOT =:: |
   localStorage.setItem(`gay-engine:${window.game.name}:main`, '{"score":9}');
 SLOT =:: |
   return [localStorage.getItem(`gay-engine:${window.game.name}:main`), window.game.saves().main.score];
 
-defn write-main(dir name text):
-  asks:
-    ask: make-dir("$dir/$name")
-    ask: write-file("$dir/$name/main.ys" text)
-    =>: "$dir/$name"
+defasks write-main(dir name text):
+  ask: make-dir("$dir/$name")
+  ask: write-file("$dir/$name/main.ys" text)
+  =>: "$dir/$name"
 
-defn main():
-  asks:
-    dir =: scratch()
-    b =: open-browser()
-    mover: b dir
-    turns: b dir
-    ledge: b dir
-    wd/close: b
-    finish:
+defasks main():
+  dir =: scratch()
+  b =: open-browser()
+  mover: b dir
+  turns: b dir
+  ledge: b dir
+  wd/close: b
+  finish:
 
-defn mover(b dir):
-  asks:
-    game =: write-main(dir 'mover' MOVER)
-    s =: session(game)
-    r =: tool(s 'link' {'qr' true})
-    long =: count(clojure::string/split-lines(r.qr)) > 15
-    check 'link has the page, and its QR code': vector(says(r.page /^http:.*\/\?remote=ws/) long r.linked) [true true false]
-    r2 =: tool(s 'step')
-    check 'a step says how to link': says(r2.refused /no game is linked/) true
-    open-link: b s
-    steps: b s
-    person: b s
-    slots: b s
-    edits: s dir
-    quits: s
-    reload: b s dir
-    close-session: s
+defasks mover(b dir):
+  game =: write-main(dir 'mover' MOVER)
+  s =: session(game)
+  r =: tool(s 'link' {'qr' true})
+  long =: count(clojure::string/split-lines(r.qr)) > 15
+  check 'link has the page, and its QR code': vector(says(r.page /^http:.*\/\?remote=ws/) long r.linked) [true true false]
+  r2 =: tool(s 'step')
+  check 'a step says how to link': says(r2.refused /no game is linked/) true
+  open-link: b s
+  steps: b s
+  person: b s
+  slots: b s
+  edits: s dir
+  quits: s
+  reload: b s dir
+  close-session: s
 
-defn steps(b s):
-  asks:
-    # A slot the player has: the game starts with it, and it stays as it is.
-    wd/js: b SET-SLOT
-    r =: tool(s 'step' {'ticks' 60 'keys' ['right'] 'paths' {'x' 'x' 'score' 'score'}})
-    check 'the page starts over with its save slots and steps': vector(r.restarted r.ran r.values) [true 60 {'x' 60 'score' 9}]
-    began =: ask(now-ms())
-    r2 =: tool(s 'step' {'ticks' 120 'keys' ['right'] 'paths' {'x' 'x'}})
-    ended =: ask(now-ms())
-    took =: ended - began
-    say: "# 120 updates in $took ms"
-    check '120 updates take about two seconds': vector((took > 1800) (took < 4000) r2.values.x) [true true 180]
-    r3 =: tool(s 'step' {'keys' ['l'] 'picture' true})
-    picture =: some(\(get(_ 'type') == 'image') r3.content)
-    check 'logs come, and a picture': vector(first(r3.logs) picture) ['hello' true]
-    r4 =: tool(s 'eval' {'code' 'S.x + 1'})
-    check 'eval reads the state': r4.value 181
-    ask: sleep(10500)
-    r5 =: tool(s 'state')
-    check 'the link stays up while the agent thinks, and the game stands still': vector(get(r5 'restarted' false) r5.tick) [false 181]
+defasks steps(b s):
+  # A slot the player has: the game starts with it, and it stays as it is.
+  wd/js: b SET-SLOT
+  r =: tool(s 'step' {'ticks' 60 'keys' ['right'] 'paths' {'x' 'x' 'score' 'score'}})
+  check 'the page starts over with its save slots and steps': vector(r.restarted r.ran r.values) [true 60 {'x' 60 'score' 9}]
+  began =: ask(now-ms())
+  r2 =: tool(s 'step' {'ticks' 120 'keys' ['right'] 'paths' {'x' 'x'}})
+  ended =: ask(now-ms())
+  took =: ended - began
+  say: "# 120 updates in $took ms"
+  check '120 updates take about two seconds': vector((took > 1800) (took < 4000) r2.values.x) [true true 180]
+  r3 =: tool(s 'step' {'keys' ['l'] 'picture' true})
+  picture =: some(\(get(_ 'type') == 'image') r3.content)
+  check 'logs come, and a picture': vector(first(r3.logs) picture) ['hello' true]
+  r4 =: tool(s 'eval' {'code' 'S.x + 1'})
+  check 'eval reads the state': r4.value 181
+  ask: sleep(10500)
+  r5 =: tool(s 'state')
+  check 'the link stays up while the agent thinks, and the game stands still': vector(get(r5 'restarted' false) r5.tick) [false 181]
 
-defn state-x(s):
-  asks:
-    r =: tool(s 'state' {'paths' {'x' 'x'}})
-    =>: r.state.x
+defasks state-x(s):
+  r =: tool(s 'state' {'paths' {'x' 'x'}})
+  =>: r.state.x
 
-defn person(b s):
-  asks:
-    id =: send-ask-mcp(s 'tools/call' {'name' 'play' 'arguments' {'seconds' 2}})
-    ask: sleep(700)
-    key-moves: b 'keyDown'
-    ask: sleep(600)
-    key-moves: b 'keyUp'
-    a =: answer-to(s id)
-    r =: tool-result(a)
-    x =: state-x(s)
-    say: "# x $x after $(r.ran) updates"
-    check "a person's keys move it": vector((x > 200) (x < 240)) [true true]
-    check 'play says what ran and what was pressed': vector((r.ran > 60) (r.ran < 150) r.pressed) [true true ['right']]
-    wd/press: b 'right' 100
-    r2 =: tool(s 'step' {'ticks' 5 'paths' {'x' 'x'}})
-    check 'their keys do nothing once it is held': r2.values.x x
-    r3 =: tool(s 'recording' {'out' 'person.jsonl'})
-    check 'the recording with the person plays back the same here': r3.same true
+defasks person(b s):
+  id =: send-ask-mcp(s 'tools/call' {'name' 'play' 'arguments' {'seconds' 2}})
+  ask: sleep(700)
+  key-moves: b 'keyDown'
+  ask: sleep(600)
+  key-moves: b 'keyUp'
+  a =: answer-to(s id)
+  r =: tool-result(a)
+  x =: state-x(s)
+  say: "# x $x after $(r.ran) updates"
+  check "a person's keys move it": vector((x > 200) (x < 240)) [true true]
+  check 'play says what ran and what was pressed': vector((r.ran > 60) (r.ran < 150) r.pressed) [true true ['right']]
+  wd/press: b 'right' 100
+  r2 =: tool(s 'step' {'ticks' 5 'paths' {'x' 'x'}})
+  check 'their keys do nothing once it is held': r2.values.x x
+  r3 =: tool(s 'recording' {'out' 'person.jsonl'})
+  check 'the recording with the person plays back the same here': r3.same true
 
-defn slots(b s):
-  asks:
-    x =: state-x(s)
-    tool: s 'step' {'keys' ['k']}
-    kept =: wd/js(b SLOT)
-    check 'a save stays in memory': kept vector('{"score":9}' x)
-    tool: s 'restart' {'seed' 7}
-    r =: tool(s 'state')
-    check 'a restart takes a seed and the slots of before': r.state {'x' 0 'seed' 7 'score' 9}
+defasks slots(b s):
+  x =: state-x(s)
+  tool: s 'step' {'keys' ['k']}
+  kept =: wd/js(b SLOT)
+  check 'a save stays in memory': kept vector('{"score":9}' x)
+  tool: s 'restart' {'seed' 7}
+  r =: tool(s 'state')
+  check 'a restart takes a seed and the slots of before': r.state {'x' 0 'seed' 7 'score' 9}
 
 # The page looks at the files' times, a second apart.
-defn edit(dir change):
-  asks:
-    ask: sleep(1100)
-    write-main: dir 'mover' clojure::string/replace(MOVER 's.x + 1)' change)
-    ask: sleep(600)
+defasks edit(dir change):
+  ask: sleep(1100)
+  write-main: dir 'mover' clojure::string/replace(MOVER 's.x + 1)' change)
+  ask: sleep(600)
 
-defn edits(s dir):
-  asks:
-    tool: s 'step' {'ticks' 5 'keys' ['right']}
-    edit: dir 's.x + 5)'
-    r =: tool(s 'step' {'ticks' 2 'keys' ['right'] 'paths' {'x' 'x'}})
-    check 'an edited file reaches the page': vector(r.reloaded r.values.x) [true 15]
-    edit: dir 's.x + S.y)'
-    r2 =: tool(s 'step' {'ticks' 2 'keys' ['right']})
-    check 'a mistake is told': some?(get(r2 'error')) true
-    edit: dir 's.x + 1)'
-    r3 =: tool(s 'step' {'ticks' 2 'keys' ['right'] 'paths' {'x' 'x'}})
-    check 'and gone once fixed': vector(get(r3 'error') get-in(r3 ['values' 'x'])) [nil 17]
+defasks edits(s dir):
+  tool: s 'step' {'ticks' 5 'keys' ['right']}
+  edit: dir 's.x + 5)'
+  r =: tool(s 'step' {'ticks' 2 'keys' ['right'] 'paths' {'x' 'x'}})
+  check 'an edited file reaches the page': vector(r.reloaded r.values.x) [true 15]
+  edit: dir 's.x + S.y)'
+  r2 =: tool(s 'step' {'ticks' 2 'keys' ['right']})
+  check 'a mistake is told': some?(get(r2 'error')) true
+  edit: dir 's.x + 1)'
+  r3 =: tool(s 'step' {'ticks' 2 'keys' ['right'] 'paths' {'x' 'x'}})
+  check 'and gone once fixed': vector(get(r3 'error') get-in(r3 ['values' 'x'])) [nil 17]
 
-defn quits(s):
-  asks:
-    r =: tool(s 'step' {'ticks' 5 'keys' ['q']})
-    check 'a quit is told and stops the step': vector(r.quit r.ran) [true 1]
-    r2 =: tool(s 'step')
-    check 'after which nothing runs': says(r2.refused /has quit/) true
-    tool: s 'restart'
-    r3 =: tool(s 'step' {'ticks' 3})
-    check 'until a restart': r3.tick 3
+defasks quits(s):
+  r =: tool(s 'step' {'ticks' 5 'keys' ['q']})
+  check 'a quit is told and stops the step': vector(r.quit r.ran) [true 1]
+  r2 =: tool(s 'step')
+  check 'after which nothing runs': says(r2.refused /has quit/) true
+  tool: s 'restart'
+  r3 =: tool(s 'step' {'ticks' 3})
+  check 'until a restart': r3.tick 3
 
-defn reload(b s dir):
-  asks:
-    ask-it: b 'post' '/refresh' {}
-    ask: sleep(500)
-    linked: s 300
-    r =: tool(s 'step' {'ticks' 3})
-    # The first step may still have met the page that went away.
-    r =: if(get(r 'refused') tool(s 'step' {'ticks' 3}) kept(r))
-    check 'a reloaded page starts over': vector(r.restarted r.tick) [true 3]
-    wd/go: b 'about:blank'
-    ask: sleep(500)
-    r2 =: tool(s 'step')
-    check 'a closed page is told': says(r2.refused /no game is linked/) true
-    r3 =: tool(s 'recording' {'out' 'gone.jsonl'})
-    check 'what it did can still be saved': r3.updates 3
-    out =: ask(read-file(s.out))
-    stray =: remove(\(clojure::string/starts-with?(_ '{')) clojure::string/split-lines(out))
-    check 'nothing but the protocol on stdout': vec(stray) []
+defasks reload(b s dir):
+  ask-it: b 'post' '/refresh' {}
+  ask: sleep(500)
+  linked: s 300
+  r =: tool(s 'step' {'ticks' 3})
+  # The first step may still have met the page that went away.
+  r =: if(get(r 'refused') tool(s 'step' {'ticks' 3}) kept(r))
+  check 'a reloaded page starts over': vector(r.restarted r.tick) [true 3]
+  wd/go: b 'about:blank'
+  ask: sleep(500)
+  r2 =: tool(s 'step')
+  check 'a closed page is told': says(r2.refused /no game is linked/) true
+  r3 =: tool(s 'recording' {'out' 'gone.jsonl'})
+  check 'what it did can still be saved': r3.updates 3
+  out =: ask(read-file(s.out))
+  stray =: remove(\(clojure::string/starts-with?(_ '{')) clojure::string/split-lines(out))
+  check 'nothing but the protocol on stdout': vec(stray) []
 
-defn kept(r):
-  asks:
-    =>: r
+defasks kept(r):
+  =>: r
 
-defn turns(b dir):
-  asks:
-    game =: write-main(dir 'turns' TURNS)
-    s =: session(game)
-    open-link: b s
-    r =: tool(s 'step' {'keys' ['right'] 'paths' {'slides' 'slides' 'moves' 'moves'}})
-    check 'a turn runs with the updates it asks for': vector(r.values r.ran) [{'slides' 3 'moves' 1} 1]
-    r2 =: tool(s 'recording' {'out' 'turns.jsonl'})
-    check 'and plays back': vector(r2.same r2.updates) [true 5]
-    page-logs: b
-    close-session: s
-    ask: sleep(4000)
-    last =: wd/js(b "return [document.getElementById('status').textContent, window.game.paused]")
-    logs =: page-logs(b)
-    check 'when the session ends the page says so, and the game goes on': vector(says(last.0 /has ended/) last.1 logged?(logs /trying again/)) [true false false]
+defasks turns(b dir):
+  game =: write-main(dir 'turns' TURNS)
+  s =: session(game)
+  open-link: b s
+  r =: tool(s 'step' {'keys' ['right'] 'paths' {'slides' 'slides' 'moves' 'moves'}})
+  check 'a turn runs with the updates it asks for': vector(r.values r.ran) [{'slides' 3 'moves' 1} 1]
+  r2 =: tool(s 'recording' {'out' 'turns.jsonl'})
+  check 'and plays back': vector(r2.same r2.updates) [true 5]
+  page-logs: b
+  close-session: s
+  ask: sleep(4000)
+  last =: wd/js(b "return [document.getElementById('status').textContent, window.game.paused]")
+  logs =: page-logs(b)
+  check 'when the session ends the page says so, and the game goes on': vector(says(last.0 /has ended/) last.1 logged?(logs /trying again/)) [true false false]
 
 # A real game with physics, sounds and a tile map.
-defn ledge(b dir):
-  asks:
-    ask: run(['cp' '-r' 'examples/games/ledge' "$dir/ledge"])
-    s =: session("$dir/ledge")
-    open-link: b s
-    for-asks [keys [['right'] ['right' 'space'] ['left'] ['right' 'space']]]:
-      tool: s 'step' hash-map('ticks' 60 'keys' keys)
-    r =: tool(s 'step' {'ticks' 1})
-    check 'ledge runs without an error': vector(get(r 'error') r.tick) [nil 241]
-    r2 =: tool(s 'recording' {'out' 'ledge.jsonl'})
-    check 'and its recording plays back the same here': r2.same true
-    close-session: s
+defasks ledge(b dir):
+  ask: run(['cp' '-r' 'examples/games/ledge' "$dir/ledge"])
+  s =: session("$dir/ledge")
+  open-link: b s
+  for-asks [keys [['right'] ['right' 'space'] ['left'] ['right' 'space']]]:
+    tool: s 'step' hash-map('ticks' 60 'keys' keys)
+  r =: tool(s 'step' {'ticks' 1})
+  check 'ledge runs without an error': vector(get(r 'error') r.tick) [nil 241]
+  r2 =: tool(s 'recording' {'out' 'ledge.jsonl'})
+  check 'and its recording plays back the same here': r2.same true
+  close-session: s

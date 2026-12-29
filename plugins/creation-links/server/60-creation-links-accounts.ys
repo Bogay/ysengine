@@ -19,17 +19,16 @@ creation-links/FORGET-MOST =: 40
 
 # Delete every work of an account, before the account itself. It asks, and
 # gives nil, or {'error' text} when it isn't done and is to be called again.
-defn creation-links/forget(account):
-  asks:
-    r =: ask(sql(str('SELECT code FROM creation_links WHERE account = ? ORDER BY code LIMIT ' creation-links/FORGET-MOST) account))
-    codes =: mapv(\(get(_ 'code')) get(r 'rows' []))
-    d =: when(seq(codes) ask(creation-links-forget-rows(codes)))
-    _ =: when(get(d 'ok') ask-all(mapv(\(blob-delete(creation-links/blob(_))) codes)))
-    =>:
-      cond:
-        not(get(r 'ok')) || (some?(d) && not(get(d 'ok'))): hash-map('error' 'the works could not be deleted')
-        count(codes) == creation-links/FORGET-MOST: hash-map('error' 'there are more works; do it again' 'more' true)
-        else: nil
+defasks creation-links/forget(account):
+  r =: ask(sql(str('SELECT code FROM creation_links WHERE account = ? ORDER BY code LIMIT ' creation-links/FORGET-MOST) account))
+  codes =: mapv(\(get(_ 'code')) get(r 'rows' []))
+  d =: when(seq(codes) ask(creation-links-forget-rows(codes)))
+  _ =: when(get(d 'ok') ask-all(mapv(\(blob-delete(creation-links/blob(_))) codes)))
+  =>:
+    cond:
+      not(get(r 'ok')) || (some?(d) && not(get(d 'ok'))): hash-map('error' 'the works could not be deleted')
+      count(codes) == creation-links/FORGET-MOST: hash-map('error' 'there are more works; do it again' 'more' true)
+      else: nil
 
 # The rows of these codes, and what they took of the total.
 defn- creation-links-forget-rows(codes):

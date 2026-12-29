@@ -179,52 +179,50 @@ defn near(got want by): abs(got - want) < by
 defn db(x): 20 * clojure::math/log10(x)
 
 # The buses alone, in a folder of their own: the recorder's file isn't there yet.
-defn serve-buses(dir):
-  asks:
-    ask: copy-file('web/audio-bus.js' "$dir/audio-bus.js")
-    ask: write-file("$dir/index.html" '<!doctype html>')
-    port =: free-port()
-    base =: "http://localhost:$port/"
-    argv =: vector('python3' '-m' 'http.server' port '--bind' '127.0.0.1' '--directory' dir)
-    s =: start('http.server' argv base '' dir {})
-    =>: s.base
+defasks serve-buses(dir):
+  ask: copy-file('web/audio-bus.js' "$dir/audio-bus.js")
+  ask: write-file("$dir/index.html" '<!doctype html>')
+  port =: free-port()
+  base =: "http://localhost:$port/"
+  argv =: vector('python3' '-m' 'http.server' port '--bind' '127.0.0.1' '--directory' dir)
+  s =: start('http.server' argv base '' dir {})
+  =>: s.base
 
-defn main():
-  asks:
-    dir =: scratch()
-    base =: serve-buses(dir)
-    b =: open-browser()
-    wd/go: b base
-    r =: page-js(b RENDER)
-    say: "# $(json/dump(r))"
-    check 'music at full before the line': near(r.full SINE 0.01) true
-    check 'music ducked to a quarter while the line plays': near(r.ducked (SINE * 0.25) 0.01) true
-    check 'music back after the release': near(r.back SINE 0.01) true
-    check 'a 6 kHz tone through a 600 Hz lowpass is all but gone': (r.muffled < (0.02 * HALF-POWER)) true
-    check 'the click dry, at the bus level': near(r.dry 0.25 0.001) true
-    check 'its echo a quarter second later': near(r.echo 0.25 0.001) true
-    check 'fed back once': near(r.again 0.125 0.001) true
-    # The desktop's test (crates/gay-desktop/src/audio_bus.rs) has this tone at -5.7 dB,
-    # and its soft-knee test at +0.76 dB.
-    want =: SINE * clojure::math/pow(10.0 (-5.7 / 20))
-    check 'the compressor turns the loud tone down as the desktop does': near((r.squashed / want) 1 0.15) true
-    check "a soft-knee compressor as the desktop's": near(db(r.soft / SINE) 0.76 1) true
-    check 'a reverb at mix 0.5 has the dry half': near(r.roomDry 0.5 0.001) true
-    check 'and its impulse, not normalised': near(r.roomWet 0.25 0.001) true
-    check 'a send leaves the bus itself as it was': near(r.sentDry 0.5 0.001) true
-    check 'and reaches the bus it goes to, after the volume': near(r.sent 0.2 0.001) true
-    loud =: r.meter.1
-    check 'a meter reads the bus after its volume': (near(loud.peak 0.5 0.005) && near(loud.rms (0.5 * HALF-POWER) 0.005)) true
-    quiet =: r.meter.3
-    check 'and is silent once it is': (zero?(quiet.peak) && zero?(quiet.rms)) true
+defasks main():
+  dir =: scratch()
+  base =: serve-buses(dir)
+  b =: open-browser()
+  wd/go: b base
+  r =: page-js(b RENDER)
+  say: "# $(json/dump(r))"
+  check 'music at full before the line': near(r.full SINE 0.01) true
+  check 'music ducked to a quarter while the line plays': near(r.ducked (SINE * 0.25) 0.01) true
+  check 'music back after the release': near(r.back SINE 0.01) true
+  check 'a 6 kHz tone through a 600 Hz lowpass is all but gone': (r.muffled < (0.02 * HALF-POWER)) true
+  check 'the click dry, at the bus level': near(r.dry 0.25 0.001) true
+  check 'its echo a quarter second later': near(r.echo 0.25 0.001) true
+  check 'fed back once': near(r.again 0.125 0.001) true
+  # The desktop's test (crates/gay-desktop/src/audio_bus.rs) has this tone at -5.7 dB,
+  # and its soft-knee test at +0.76 dB.
+  want =: SINE * clojure::math/pow(10.0 (-5.7 / 20))
+  check 'the compressor turns the loud tone down as the desktop does': near((r.squashed / want) 1 0.15) true
+  check "a soft-knee compressor as the desktop's": near(db(r.soft / SINE) 0.76 1) true
+  check 'a reverb at mix 0.5 has the dry half': near(r.roomDry 0.5 0.001) true
+  check 'and its impulse, not normalised': near(r.roomWet 0.25 0.001) true
+  check 'a send leaves the bus itself as it was': near(r.sentDry 0.5 0.001) true
+  check 'and reaches the bus it goes to, after the volume': near(r.sent 0.2 0.001) true
+  loud =: r.meter.1
+  check 'a meter reads the bus after its volume': (near(loud.peak 0.5 0.005) && near(loud.rms (0.5 * HALF-POWER) 0.005)) true
+  quiet =: r.meter.3
+  check 'and is silent once it is': (zero?(quiet.peak) && zero?(quiet.rms)) true
 
-    # The recorder's first load fails, as on a bad connection.
-    why =: page-js(b RECORDER)
-    ask: copy-file('web/audio-tap.js' "$dir/audio-tap.js")
-    check 'a recorder that fails to load says so': says(why /audio-tap/) true
-    t =: page-js(b RECORD)
-    quarter =: clojure::math/round(0.25 * 32767)
-    check 'and loads the next time, a recording as long as asked': take(5 t) vector(48000 0 quarter quarter quarter)
-    check 'a recording ends when it is stopped': ((57600 <= t.5) && (t.5 < 62400) && (t.6 == quarter)) true
-    wd/close: b
-    finish:
+  # The recorder's first load fails, as on a bad connection.
+  why =: page-js(b RECORDER)
+  ask: copy-file('web/audio-tap.js' "$dir/audio-tap.js")
+  check 'a recorder that fails to load says so': says(why /audio-tap/) true
+  t =: page-js(b RECORD)
+  quarter =: clojure::math/round(0.25 * 32767)
+  check 'and loads the next time, a recording as long as asked': take(5 t) vector(48000 0 quarter quarter quarter)
+  check 'a recording ends when it is stopped': ((57600 <= t.5) && (t.5 < 62400) && (t.6 == quarter)) true
+  wd/close: b
+  finish:

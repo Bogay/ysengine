@@ -8,17 +8,15 @@ defn- shelf-screen-rows(r row): if(get(r 'ok') hash-map('rows' mapv(row get(r 'r
 defn- shelf-signed(row): assoc(row 'signed' some?(get(row 'signer')) 'private' some?(get(row 'code')))
 
 # The rows of the games' screen.
-defn shelf/games(req q):
-  asks:
-    r =: ask(sql('SELECT c.id, c.title, c.version, c.size, c.created, c.signer, c.code, a.name AS account FROM shelf_carts c JOIN accounts a ON a.id = c.account WHERE instr(lower(c.title || char(10) || c.name || char(10) || a.name), lower(?)) > 0 ORDER BY c.id DESC LIMIT ? OFFSET ?' q.search q.limit q.offset))
-    =>: shelf-screen-rows(r shelf-signed)
+defasks shelf/games(req q):
+  r =: ask(sql('SELECT c.id, c.title, c.version, c.size, c.created, c.signer, c.code, a.name AS account FROM shelf_carts c JOIN accounts a ON a.id = c.account WHERE instr(lower(c.title || char(10) || c.name || char(10) || a.name), lower(?)) > 0 ORDER BY c.id DESC LIMIT ? OFFSET ?' q.search q.limit q.offset))
+  =>: shelf-screen-rows(r shelf-signed)
 
 # One upload, for its page.
-defn shelf/game(req id):
-  asks:
-    r =: ask(sql('SELECT c.*, a.name AS uploader FROM shelf_carts c JOIN accounts a ON a.id = c.account WHERE c.id = ?' id))
-    row =: first(get(r 'rows'))
-    =>: when(row hash-map('title' row.title 'row' row 'fields' shelf-game-fields(req row)))
+defasks shelf/game(req id):
+  r =: ask(sql('SELECT c.*, a.name AS uploader FROM shelf_carts c JOIN accounts a ON a.id = c.account WHERE c.id = ?' id))
+  row =: first(get(r 'rows'))
+  =>: when(row hash-map('title' row.title 'row' row 'fields' shelf-game-fields(req row)))
 
 defn- shelf-game-fields(req row)::
 - {title: {en: File, zh: 檔案}, kind: link, value:: shelf-url(req row.id row.code)}
@@ -36,12 +34,11 @@ defn- shelf-game-fields(req row)::
 - {title: {en: On a private shelf, zh: 在私人清單}, kind: yes-no, value:: some?(row.code)}
 
 # The button that takes an upload down.
-defn shelf/game-remove(req id body):
-  asks:
-    r =: ask(sql('SELECT blob FROM shelf_carts WHERE id = ?' id))
-    row =: first(get(r 'rows'))
-    _ =: when(row shelf-take-down(id row.blob))
-    =>: when-not(row hash-map('error' 'no such upload'))
+defasks shelf/game-remove(req id body):
+  r =: ask(sql('SELECT blob FROM shelf_carts WHERE id = ?' id))
+  row =: first(get(r 'rows'))
+  _ =: when(row shelf-take-down(id row.blob))
+  =>: when-not(row hash-map('error' 'no such upload'))
 
 # What the first page says of the shelf.
 defn shelf/counts(req):
@@ -58,17 +55,15 @@ defn- shelf-count-fields(row)::
 shelf/AUTHOR-COLUMNS =: 'SELECT s.account AS id, a.name, s.created, s.stopped, (SELECT COUNT(*) FROM shelf_carts c WHERE c.account = s.account) AS uploads, (SELECT COALESCE(SUM(size), 0) FROM shelf_carts c WHERE c.account = s.account) AS bytes, (SELECT MAX(used) FROM api_tokens t WHERE t.account = s.account) AS used FROM shelf_authors s JOIN accounts a ON a.id = s.account '
 
 # The rows of the authors' screen.
-defn shelf/authors(req q):
-  asks:
-    r =: ask(sql(str(shelf/AUTHOR-COLUMNS 'WHERE instr(lower(a.name), lower(?)) > 0 ORDER BY a.name LIMIT ? OFFSET ?') q.search q.limit q.offset))
-    =>: shelf-screen-rows(r identity)
+defasks shelf/authors(req q):
+  r =: ask(sql(str(shelf/AUTHOR-COLUMNS 'WHERE instr(lower(a.name), lower(?)) > 0 ORDER BY a.name LIMIT ? OFFSET ?') q.search q.limit q.offset))
+  =>: shelf-screen-rows(r identity)
 
 # One author, for its page.
-defn shelf/author(req id):
-  asks:
-    r =: ask(sql(str(shelf/AUTHOR-COLUMNS 'WHERE s.account = ?') id))
-    row =: first(get(r 'rows'))
-    =>: when(row hash-map('title' row.name 'row' row 'fields' shelf-author-fields(row)))
+defasks shelf/author(req id):
+  r =: ask(sql(str(shelf/AUTHOR-COLUMNS 'WHERE s.account = ?') id))
+  row =: first(get(r 'rows'))
+  =>: when(row hash-map('title' row.name 'row' row 'fields' shelf-author-fields(row)))
 
 defn- shelf-author-fields(row)::
 - {title: {en: Added, zh: 新增時間}, kind: time, value:: row.created}
@@ -91,20 +86,18 @@ defn shelf/author-new(req id body):
 
 # A new token for an author who is one: an account of someone else's keeps its
 # tokens.
-defn shelf/author-renew(req id body):
-  asks:
-    a =: ask(sql('SELECT 1 AS y FROM shelf_authors WHERE account = ?' id))
-    =>: if(seq(get(a 'rows')) shelf-author-token(req id) shelf/NO-AUTHOR)
+defasks shelf/author-renew(req id body):
+  a =: ask(sql('SELECT 1 AS y FROM shelf_authors WHERE account = ?' id))
+  =>: if(seq(get(a 'rows')) shelf-author-token(req id) shelf/NO-AUTHOR)
 
 # The answer of a button for an id that is no author.
 shelf/NO-AUTHOR =:: {error: no such author}
 
 # A new token for an author, in place of every one it had.
-defn- shelf-author-token(req id):
-  asks:
-    _ =: ask(sql('DELETE FROM api_tokens WHERE account = ?' id))
-    r =: auth/token-new(req hash-map('id' id) 'shelf' identity)
-    =>: if(get(r 'ok') hash-map('show' get(r 'token')) hash-map('error' str(get(r 'error'))))
+defasks- shelf-author-token(req id):
+  _ =: ask(sql('DELETE FROM api_tokens WHERE account = ?' id))
+  r =: auth/token-new(req hash-map('id' id) 'shelf' identity)
+  =>: if(get(r 'ok') hash-map('show' get(r 'token')) hash-map('error' str(get(r 'error'))))
 
 defn- shelf-author-set(id stopped):
   ask sql('UPDATE shelf_authors SET stopped = ? WHERE account = ?' stopped id):
@@ -115,12 +108,11 @@ defn- shelf-author-set(id stopped):
         else: nil
 
 # No more uploads, then the files, then the account with all its rows.
-defn shelf/author-delete(req id body):
-  asks:
-    no =: shelf-author-set(id req.now)
-    no =: no || shelf/forget(id)
-    d =: when-not(no ask(sql('DELETE FROM accounts WHERE id = ?' id)))
-    =>: no || when-not(get(d 'ok') hash-map('error' get(d 'error')))
+defasks shelf/author-delete(req id body):
+  no =: shelf-author-set(id req.now)
+  no =: no || shelf/forget(id)
+  d =: when-not(no ask(sql('DELETE FROM accounts WHERE id = ?' id)))
+  =>: no || when-not(get(d 'ok') hash-map('error' get(d 'error')))
 
 # The operator's screens, for the admin plugin's option 'screens'.
 shelf/SCREENS =::

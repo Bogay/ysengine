@@ -47,15 +47,14 @@ defn- admin-who(req):
 # ---- sessions
 
 # Sign this browser in for some hours, and go to `to`: `s` says how.
-defn- admin-start(req s hours to):
-  asks:
-    r =: ask-all([random-hex(32) random-hex(16)])
-    at =: admin-session-key(req first(r) identity)
-    session =: merge(s hash-map('csrf' second(r) 'at' req.now 'hours' hours))
-    put =: ask(kv-put(at session (hours * 3600)))
-    when-not get(put 'ok'): admin/refuse(req 503 'store')
-    _ =: admin/log(assoc(req 'admin-session' session) 'admin' 'sign-in' '' 'ok')
-    =>: reply(303 hash-map('location' to 'set-cookie' admin-cookie(req first(r) (hours * 3600))))
+defasks- admin-start(req s hours to):
+  r =: ask-all([random-hex(32) random-hex(16)])
+  at =: admin-session-key(req first(r) identity)
+  session =: merge(s hash-map('csrf' second(r) 'at' req.now 'hours' hours))
+  put =: ask(kv-put(at session (hours * 3600)))
+  when-not get(put 'ok'): admin/refuse(req 503 'store')
+  _ =: admin/log(assoc(req 'admin-session' session) 'admin' 'sign-in' '' 'ok')
+  =>: reply(303 hash-map('location' to 'set-cookie' admin-cookie(req first(r) (hours * 3600))))
 
 # Is a session still good? Not once its passkey is deleted, nor after "sign
 # out everywhere". k gets true or false.
@@ -66,20 +65,18 @@ defn- admin-session-good(s k):
       =>: k(boolean((get(r 'ok') && (get(s 'at') > (get(row 'since') || 0)) && (nil?(get(s 'passkey')) || get(row 'there')))))
 
 # POST /admin/passkeys/sign-out-all: every browser, this one too.
-defn admin/sign-out-all(req):
-  asks:
-    r =: ask(sql('INSERT INTO admin_since (id, at) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET at = excluded.at' req.now))
-    when-not get(r 'ok'): admin/refuse(req 503 'store')
-    _ =: admin/log(req 'admin' 'sign-out-all' '' 'ok')
-    when req.admin-api: json({'ok' true})
-    =>: reply(303 hash-map('location' '/admin/sign-in' 'set-cookie' admin-cookie(req '' 0)))
+defasks admin/sign-out-all(req):
+  r =: ask(sql('INSERT INTO admin_since (id, at) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET at = excluded.at' req.now))
+  when-not get(r 'ok'): admin/refuse(req 503 'store')
+  _ =: admin/log(req 'admin' 'sign-out-all' '' 'ok')
+  when req.admin-api: json({'ok' true})
+  =>: reply(303 hash-map('location' '/admin/sign-in' 'set-cookie' admin-cookie(req '' 0)))
 
 # Take what kv keeps under a key, once: of two that ask, one gets it. k gets nil otherwise.
-defn- admin-take(key k):
-  asks:
-    r =: ask(kv-get(key))
-    gone =: if(get(r 'value') ask(kv-delete(key)) nil)
-    =>: k(when(get(gone 'deleted') get(r 'value')))
+defasks- admin-take(key k):
+  r =: ask(kv-get(key))
+  gone =: if(get(r 'value') ask(kv-delete(key)) nil)
+  =>: k(when(get(gone 'deleted') get(r 'value')))
 
 # A POST from the sign-in page, by nobody yet: from this very site, and
 # not too often from one address.
@@ -103,15 +100,14 @@ defn admin/mail-link(req):
     not(admin-own-page?(req)): admin/refuse(req 403 'page')
     else: rate/check(req 'admin-mail' admin/MAILS 900 'all' \(admin-mail-new(req)) over)
 
-defn- admin-mail-new(req):
-  asks:
-    token =: ask(random-hex(32))
-    key =: admin-link-key(token identity)
-    put =: ask(kv-put(key hash-map('at' req.now) (admin/LINK-MINUTES * 60)))
-    when-not get(put 'ok'): admin/refuse(req 503 'store')
-    r =: admin-tell(req 'link' str(admin-url(req) '/admin/sign-in/link?token=' token))
-    when-not get(r 'ok'): admin/refuse(req 502 'mail')
-    =>: admin/page(req 200 nil admin-word(req 'sign-in') [{'p.note' admin-word(req 'mailed')}])
+defasks- admin-mail-new(req):
+  token =: ask(random-hex(32))
+  key =: admin-link-key(token identity)
+  put =: ask(kv-put(key hash-map('at' req.now) (admin/LINK-MINUTES * 60)))
+  when-not get(put 'ok'): admin/refuse(req 503 'store')
+  r =: admin-tell(req 'link' str(admin-url(req) '/admin/sign-in/link?token=' token))
+  when-not get(r 'ok'): admin/refuse(req 502 'mail')
+  =>: admin/page(req 200 nil admin-word(req 'sign-in') [{'p.note' admin-word(req 'mailed')}])
 
 # Mail the operator: which mail of admin/mails, and what it is about.
 # Asks; {"ok" true} once the mail is taken.
@@ -149,12 +145,11 @@ defn admin/link-use(req):
 # ---- challenges
 
 # A new challenge for one use: 'sign-in', or the session it is made in.
-defn- admin-challenge(req for):
-  asks:
-    c =: ask(random-hex(32))
-    put =: ask(kv-put(str('admin-challenge:' c) hash-map('for' for) admin/CHALLENGE-SECONDS))
-    when-not get(put 'ok'): admin/refuse(req 503 'store')
-    =>: json(hash-map('ok' true 'challenge' c))
+defasks- admin-challenge(req for):
+  c =: ask(random-hex(32))
+  put =: ask(kv-put(str('admin-challenge:' c) hash-map('for' for) admin/CHALLENGE-SECONDS))
+  when-not get(put 'ok'): admin/refuse(req 503 'store')
+  =>: json(hash-map('ok' true 'challenge' c))
 
 # The challenge that a form brings back, taken: k gets it, or nil when it is
 # none, an old one, or one made for something else.
@@ -181,17 +176,16 @@ defn admin/passkeys-challenge(req):
 # The kept passkey that signed what a form brings, or nil: k gets its row.
 # What was wrong goes to the server's log, not to the page. (Only a reply ends
 # an `asks` block early, so nothing here may count on a `when` that gives nil.)
-defn- admin-passkey-of(req for k):
-  asks:
-    c =: admin-challenge-take(req for identity)
-    r =: ask(sql('SELECT id, key, name FROM admin_passkeys WHERE id = ? AND host = ?' str(get(req.body 'id')) admin-host(req)))
-    row =: first(get(r 'rows'))
-    said =: select-keys(req.body ['client' 'auth' 'signature'])
-    checked =: if((c && row) ask(passkey-check(said get(row 'key') hash-map('challenge' c 'url' admin-url(req)))) {'error' 'an unknown passkey, or an old challenge'})
-    good =: get(checked 'ok') == true
-    _ =: when-not(good admin-note(get(checked 'error')))
-    _ =: if(good ask(sql('UPDATE admin_passkeys SET used_at = ?, can_sync = ?, synced = ? WHERE id = ?' req.now if(get(checked 'can-sync') 1 0) if(get(checked 'synced') 1 0) get(row 'id'))) nil)
-    =>: k(when(good row))
+defasks- admin-passkey-of(req for k):
+  c =: admin-challenge-take(req for identity)
+  r =: ask(sql('SELECT id, key, name FROM admin_passkeys WHERE id = ? AND host = ?' str(get(req.body 'id')) admin-host(req)))
+  row =: first(get(r 'rows'))
+  said =: select-keys(req.body ['client' 'auth' 'signature'])
+  checked =: if((c && row) ask(passkey-check(said get(row 'key') hash-map('challenge' c 'url' admin-url(req)))) {'error' 'an unknown passkey, or an old challenge'})
+  good =: get(checked 'ok') == true
+  _ =: when-not(good admin-note(get(checked 'error')))
+  _ =: if(good ask(sql('UPDATE admin_passkeys SET used_at = ?, can_sync = ?, synced = ? WHERE id = ?' req.now if(get(checked 'can-sync') 1 0) if(get(checked 'synced') 1 0) get(row 'id'))) nil)
+  =>: k(when(good row))
 
 defn- admin-note(text):
   say: str('[admin] passkey refused, ' text)
@@ -264,11 +258,10 @@ defn- admin-notice(req what name):
   when admin-mail(req): admin-tell(req what name)
 
 # GET /admin/passkeys
-defn admin/passkeys-page(req):
-  asks:
-    r =: ask(sql('SELECT id, host, name, can_sync, synced, made_at, used_at FROM admin_passkeys ORDER BY made_at'))
-    when-not get(r 'ok'): admin/refuse(req 503 'store')
-    =>: admin-answer(req \(admin-passkeys-show(req get(r 'rows'))) hash-map('ok' true 'rows' get(r 'rows')))
+defasks admin/passkeys-page(req):
+  r =: ask(sql('SELECT id, host, name, can_sync, synced, made_at, used_at FROM admin_passkeys ORDER BY made_at'))
+  when-not get(r 'ok'): admin/refuse(req 503 'store')
+  =>: admin-answer(req \(admin-passkeys-show(req get(r 'rows'))) hash-map('ok' true 'rows' get(r 'rows')))
 
 defn- admin-passkeys-show(req rows):
   w =: \(admin-word(req _))

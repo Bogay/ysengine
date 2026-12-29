@@ -20,99 +20,93 @@ ME =:: |
   return (await fetch('/api/me')).json();
 OCTOCAT =:: {account: {id: 1, name: octocat}}
 
-defn main():
-  asks:
-    fake =: start-fake-github()
-    # KEEP_DAYS=0: the nightly run forgets every account made before it.
-    opts =: github-app(fake ['--test-scheduled'] {'KEEP_DAYS' '0'})
-    on-gay-server: APP opts fn([base] natively(base fake))
-    on-worker: APP opts fn([base] checks(base fake))
-    finish:
+defasks main():
+  fake =: start-fake-github()
+  # KEEP_DAYS=0: the nightly run forgets every account made before it.
+  opts =: github-app(fake ['--test-scheduled'] {'KEEP_DAYS' '0'})
+  on-gay-server: APP opts fn([base] natively(base fake))
+  on-worker: APP opts fn([base] checks(base fake))
+  finish:
 
-defn natively(base fake):
-  asks:
-    checks: base fake
-    nightly: base fake
+defasks natively(base fake):
+  checks: base fake
+  nightly: base fake
 
-defn sign-in(b base fake login):
-  asks:
-    wd/go: b "$base/"
-    click-through: b '#github'
-    origin =: page-origin(b)
-    check "$login on the fake GitHub's page": origin fake
-    click-through: b "#as-$login"
+defasks sign-in(b base fake login):
+  wd/go: b "$base/"
+  click-through: b '#github'
+  origin =: page-origin(b)
+  check "$login on the fake GitHub's page": origin fake
+  click-through: b "#as-$login"
 
 # How many of the signed-in and the signed-out part the page shows.
-defn parts(b):
-  asks:
-    who =: count-of(b '#who')
-    out =: count-of(b '#github')
-    =>: vector(who out)
+defasks parts(b):
+  who =: count-of(b '#who')
+  out =: count-of(b '#github')
+  =>: vector(who out)
 
-defn checks(base fake):
-  asks:
-    b =: open-browser()
-    sign-in: b base fake 'octocat'
-    path =: page-path(b)
-    who =: text-of(b '#who')
-    login =: text-of(b '#login')
-    check 'signed in, an account named after the login': vector(path who login) ['/' 'Signed in as octocat.' 'octocat']
-    subject =: text-of(b '#subject')
-    check "GitHub's user id is kept": says(subject /^\d+$/) true
-    wd/ask: b 'post' '/refresh' {}
-    who =: text-of(b '#who')
-    check 'still signed in after a reload': who 'Signed in as octocat.'
-    me =: page-js(b ME)
-    check '/api/me': me OCTOCAT
-    click-through: b '#sign-out'
-    shown =: parts(b)
-    check 'sign out': shown [0 1]
-    sign-in: b base fake 'octocat'
-    me =: page-js(b ME)
-    check 'signing in again finds the same account': me OCTOCAT
+defasks checks(base fake):
+  b =: open-browser()
+  sign-in: b base fake 'octocat'
+  path =: page-path(b)
+  who =: text-of(b '#who')
+  login =: text-of(b '#login')
+  check 'signed in, an account named after the login': vector(path who login) ['/' 'Signed in as octocat.' 'octocat']
+  subject =: text-of(b '#subject')
+  check "GitHub's user id is kept": says(subject /^\d+$/) true
+  wd/ask: b 'post' '/refresh' {}
+  who =: text-of(b '#who')
+  check 'still signed in after a reload': who 'Signed in as octocat.'
+  me =: page-js(b ME)
+  check '/api/me': me OCTOCAT
+  click-through: b '#sign-out'
+  shown =: parts(b)
+  check 'sign out': shown [0 1]
+  sign-in: b base fake 'octocat'
+  me =: page-js(b ME)
+  check 'signing in again finds the same account': me OCTOCAT
 
-    # Forget me: the account goes, with its sessions in other browsers.
-    other =: open-browser()
-    sign-in: other base fake 'octocat'
-    who =: text-of(other '#who')
-    check 'signed in in another browser too': who 'Signed in as octocat.'
-    click-through: b '#forget'
-    shown =: parts(b)
-    check 'forgotten, signed out': shown [0 1]
-    wd/ask: other 'post' '/refresh' {}
-    shown =: parts(other)
-    check 'and signed out in the other browser': shown [0 1]
-    wd/close: other
-    sign-in: b base fake 'octocat'
-    who =: text-of(b '#who')
-    check 'signing in after "Forget me" makes the account again': who 'Signed in as octocat.'
-    wd/close: b
+  # Forget me: the account goes, with its sessions in other browsers.
+  other =: open-browser()
+  sign-in: other base fake 'octocat'
+  who =: text-of(other '#who')
+  check 'signed in in another browser too': who 'Signed in as octocat.'
+  click-through: b '#forget'
+  shown =: parts(b)
+  check 'forgotten, signed out': shown [0 1]
+  wd/ask: other 'post' '/refresh' {}
+  shown =: parts(other)
+  check 'and signed out in the other browser': shown [0 1]
+  wd/close: other
+  sign-in: b base fake 'octocat'
+  who =: text-of(b '#who')
+  check 'signing in after "Forget me" makes the account again': who 'Signed in as octocat.'
+  wd/close: b
 
-    # Cancel at GitHub, and a state that isn't this browser's.
-    deny =: open-browser()
-    wd/go: deny "$base/"
-    click-through: deny '#github'
-    click-through: deny '#deny'
-    path =: page-path(deny)
-    why =: text-of(deny '#error')
-    check 'cancelled at GitHub': vector(path why) ['/auth/github/callback' 'Signing in failed (sign-in was cancelled).']
-    url =: tampered-callback(deny base 'mona')
-    wd/go: deny url
-    why =: text-of(deny '#error')
-    check 'a tampered state': why 'Signing in failed (the sign-in expired; try again).'
-    wd/close: deny
+  # Cancel at GitHub, and a state that isn't this browser's.
+  deny =: open-browser()
+  wd/go: deny "$base/"
+  click-through: deny '#github'
+  click-through: deny '#deny'
+  path =: page-path(deny)
+  why =: text-of(deny '#error')
+  check 'cancelled at GitHub': vector(path why) ['/auth/github/callback' 'Signing in failed (sign-in was cancelled).']
+  url =: tampered-callback(deny base 'mona')
+  wd/go: deny url
+  why =: text-of(deny '#error')
+  check 'a tampered state': why 'Signing in failed (the sign-in expired; try again).'
+  wd/close: deny
 
 # The nightly run, then a signed-in page whose account it forgot.
-defn nightly(base fake):
-  asks:
-    b =: open-browser()
-    sign-in: b base fake 'mona'
-    who =: text-of(b '#who')
-    check 'mona signed in': who 'Signed in as mona.'
-    ask: sleep(5)
-    ran =: get-it(base '/__scheduled?cron=0%204%20*%20*%20*')
-    check 'the nightly run': ran.status 200
-    wd/ask: b 'post' '/refresh' {}
-    shown =: parts(b)
-    check 'a forgotten account is signed out': shown [0 1]
-    wd/close: b
+defasks nightly(base fake):
+  b =: open-browser()
+  sign-in: b base fake 'mona'
+  who =: text-of(b '#who')
+  check 'mona signed in': who 'Signed in as mona.'
+  ask: sleep(5)
+  ran =: get-it(base '/__scheduled?cron=0%204%20*%20*%20*')
+  check 'the nightly run': ran.status 200
+  wd/ask: b 'post' '/refresh' {}
+  shown =: parts(b)
+  check 'a forgotten account is signed out': shown [0 1]
+  wd/close: b

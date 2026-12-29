@@ -14,23 +14,22 @@ speaks [WebDriver](https://www.w3.org/TR/webdriver2/), the browsers' own protoco
 requires =:: [webdriver]
 
 # web.ys GAME: open GAME in Chrome, hold space with a real key, check that the ball moved.
-defn main(game):
-  asks:
-    link =: ask(remote-listen({'dir' game 'web' true}))
-    b =: wd/start()
-    wd/go: b link.play
-    ask: remote-ask({'op' 'pause'} {'timeout' 120})
-    before =: ask(remote-state())
-    ask: remote-play()
-    wd/press: b 'space' 200
-    after =: ask(remote-state())
-    wd/shot: b 'pong.png'
-    errors =: wd/errors(b)
-    wd/close: b
-    when before.state.ball == after.state.ball:
-      exit: 1 'the ball did not move'
-    when seq(errors):
-      exit: 1 "the page logged $(count(errors)) errors"
+defasks main(game):
+  link =: ask(remote-listen({'dir' game 'web' true}))
+  b =: wd/start()
+  wd/go: b link.play
+  ask: remote-ask({'op' 'pause'} {'timeout' 120})
+  before =: ask(remote-state())
+  ask: remote-play()
+  wd/press: b 'space' 200
+  after =: ask(remote-state())
+  wd/shot: b 'pong.png'
+  errors =: wd/errors(b)
+  wd/close: b
+  when before.state.ball == after.state.ball:
+    exit: 1 'the ball did not move'
+  when seq(errors):
+    exit: 1 "the page logged $(count(errors)) errors"
 ```
 
 `./web.ys examples/games/pong` serves Pong's browser build, opens it and plays it. The game's

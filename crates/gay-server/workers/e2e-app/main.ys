@@ -268,11 +268,10 @@ defn send(req):
     fn(res): json(hash-map('status' res.status 'body' res.body 'error' res.error))
 
 # app.yaml secrets: the app holds a handle, the server signs and compares with the value.
-defn secret(req):
-  asks:
-    mac =: ask(hmac-sha256(req.secrets.E2E_KEY 'text'))
-    same =: ask(same-secret(req.secrets.E2E_KEY str(req.query.k)))
-    =>: json(hash-map('handle' req.secrets.E2E_KEY 'mac' mac 'same' same))
+defasks secret(req):
+  mac =: ask(hmac-sha256(req.secrets.E2E_KEY 'text'))
+  same =: ask(same-secret(req.secrets.E2E_KEY str(req.query.k)))
+  =>: json(hash-map('handle' req.secrets.E2E_KEY 'mac' mac 'same' same))
 
 # A secret sent in a header and in the URL; the echo's answer comes back without it.
 defn secret-send(req):
@@ -284,11 +283,10 @@ defn secret-later(req):
   later: text('sent') fetch(str('http://127.0.0.1:1/' req.secrets.E2E_TOKEN))
 
 # A webhook: is x-signature the HMAC of the body as sent?
-defn signed(req):
-  asks:
-    mac =: ask(hmac-sha256('hook-secret' req.text))
-    good =: ask(same-secret(str('sha256=' mac) str(get(req.headers 'x-signature'))))
-    =>: json(hash-map('good' good 'body' req.body))
+defasks signed(req):
+  mac =: ask(hmac-sha256('hook-secret' req.text))
+  good =: ask(same-secret(str('sha256=' mac) str(get(req.headers 'x-signature'))))
+  =>: json(hash-map('good' good 'body' req.body))
 
 # A counter with a window: three adds, then what is kept.
 defn kv-adds(req):
@@ -348,11 +346,10 @@ defn job-look(req): ask(job-get(req.params.id) \(json(_)))
 defn job-off(req): ask(job-cancel(req.params.id) \(json(_)))
 defn seen(req): ask(sql('SELECT what FROM seen ORDER BY rowid') \(json(mapv(\(_.what) _.rows))))
 
-defn work(event):
-  asks:
-    ask: job-progress(0.5 'half')
-    p =: ask(job-get(event.id))
-    =>: job-done(vector(event.args event.try p.state p.progress p.note) vector(vector('INSERT INTO seen (what) VALUES (?)' event.args) job('follow' event.args)))
+defasks work(event):
+  ask: job-progress(0.5 'half')
+  p =: ask(job-get(event.id))
+  =>: job-done(vector(event.args event.try p.state p.progress p.note) vector(vector('INSERT INTO seen (what) VALUES (?)' event.args) job('follow' event.args)))
 defn work-over(event): job-done(conj(event.result event.outcome))
 defn follow(event): job-done(nil vector(vector('INSERT INTO seen (what) VALUES (?)' str('after ' event.args))))
 

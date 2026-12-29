@@ -28,76 +28,69 @@ NEWS =:: |
   const s = await window.game.getState();
   return [s?.net?.meta?.[1]?.name, s?.news];
 
-defn main(netcode='config' given=nil):
-  asks:
-    relay =: if(given ask-value(given) start-relay())
-    base =: serve-web()
-    room =: new-room(relay 'campfire')
-    display =: start-display('800x500')
-    ann =: desktop-player(display 'campfire' room 'Ann' netcode-args(netcode))
-    open =: fn([name] page-player(base 'campfire' room name netcode-query(netcode)))
-    wait-until: 60 'Ann starts the room alone' [ann] fn([] started(ann))
-    ask: sleep(2500)
+defasks main(netcode='config' given=nil):
+  relay =: if(given ask-value(given) start-relay())
+  base =: serve-web()
+  room =: new-room(relay 'campfire')
+  display =: start-display('800x500')
+  ann =: desktop-player(display 'campfire' room 'Ann' netcode-args(netcode))
+  open =: fn([name] page-player(base 'campfire' room name netcode-query(netcode)))
+  wait-until: 60 'Ann starts the room alone' [ann] fn([] started(ann))
+  ask: sleep(2500)
 
-    bob =: open('Bob')
-    b0 =: stands(bob 'Bob')
-    check 'Bob gets the next seat': b0.me 1
-    check "he plays by the netcode of $netcode": b0.rollback (netcode == 'rollback')
-    wd/press: bob 'left' 600
-    came =: heard(ann JOINED 0 'Bob joins')
-    tick =: both-match(ann bob 'Bob' came)
-    say: "# Bob joined on tick $came (catching up from 0), in sync with Ann at tick $tick"
-    news =: page-js(bob NEWS)
-    check "Bob's game heard him sit down": news ['Bob' 'Bob sat down']
+  bob =: open('Bob')
+  b0 =: stands(bob 'Bob')
+  check 'Bob gets the next seat': b0.me 1
+  check "he plays by the netcode of $netcode": b0.rollback (netcode == 'rollback')
+  wd/press: bob 'left' 600
+  came =: heard(ann JOINED 0 'Bob joins')
+  tick =: both-match(ann bob 'Bob' came)
+  say: "# Bob joined on tick $came (catching up from 0), in sync with Ann at tick $tick"
+  news =: page-js(bob NEWS)
+  check "Bob's game heard him sit down": news ['Bob' 'Bob sat down']
 
-    # Bob leaves: his page goes away.
-    wd/close: bob
-    left =: heard(ann LEFT 0 'Bob leaves')
-    say: "# Bob left on tick $left"
+  # Bob leaves: his page goes away.
+  wd/close: bob
+  left =: heard(ann LEFT 0 'Bob leaves')
+  say: "# Bob left on tick $left"
 
-    cy =: open('Cy')
-    c0 =: stands(cy 'Cy')
-    check "Cy gets Bob's seat": c0.me 1
-    came =: heard(ann JOINED 1 'Cy joins')
-    # Matching Ann past Bob's leaving shows that she went on.
-    tick =: both-match(ann cy 'Cy' came)
-    say: "# Cy joined on tick $came, in sync with Ann at tick $tick"
-    check 'after Bob left': (came > left) true
-    news =: page-js(cy NEWS)
-    check "Cy's game heard them sit down": news ['Cy' 'Cy sat down']
-    shots: cy display 'open-seats'
-    wd/close: cy
-    finish:
+  cy =: open('Cy')
+  c0 =: stands(cy 'Cy')
+  check "Cy gets Bob's seat": c0.me 1
+  came =: heard(ann JOINED 1 'Cy joins')
+  # Matching Ann past Bob's leaving shows that she went on.
+  tick =: both-match(ann cy 'Cy' came)
+  say: "# Cy joined on tick $came, in sync with Ann at tick $tick"
+  check 'after Bob left': (came > left) true
+  news =: page-js(cy NEWS)
+  check "Cy's game heard them sit down": news ['Cy' 'Cy sat down']
+  shots: cy display 'open-seats'
+  wd/close: cy
+  finish:
 
-defn ask-value(v):
-  asks:
-    =>: v
+defasks ask-value(v):
+  =>: v
 
-defn started(p):
-  asks:
-    go =: log-lines(p /\[net\] go:/)
-    =>: boolean(seq(go))
+defasks started(p):
+  go =: log-lines(p /\[net\] go:/)
+  =>: boolean(seq(go))
 
 # The tick of the n-th line that says it, once Ann's log has it.
-defn heard(ann pattern n what):
-  asks:
-    v =: wait-until(120 "Ann hears that $what" [ann] fn([] nth-number(ann pattern n)))
-    =>: v
+defasks heard(ann pattern n what):
+  v =: wait-until(120 "Ann hears that $what" [ann] fn([] nth-number(ann pattern n)))
+  =>: v
 
-defn nth-number(ann pattern n):
-  asks:
-    all =: logged-numbers(ann pattern)
-    =>: get(all n)
+defasks nth-number(ann pattern n):
+  all =: logged-numbers(ann pattern)
+  =>: get(all n)
 
 # Wait until Ann and the newcomer have matched two seconds past a tick: how far they did.
-defn both-match(ann b name tick):
-  asks:
-    v =: wait-until(120 "Ann and $name match past the join" [ann] fn([] matched-past(ann b name (tick + 120))))
-    check "$name and Ann are in sync past the join": boolean(v) true
-    =>: v
+defasks both-match(ann b name tick):
+  v =: wait-until(120 "Ann and $name match past the join" [ann] fn([] matched-past(ann b name (tick + 120))))
+  check "$name and Ann are in sync past the join": boolean(v) true
+  =>: v
 
-defn matched-past(ann b name target):
-  asks:
-    s =: stands(b name)
-    a =: synced(ann)
-    =>: if(((s.matched >= target) && (a >= target)) s.matched nil)
+defasks matched-past(ann b name target):
+  s =: stands(b name)
+  a =: synced(ann)
+  =>: if(((s.matched >= target) && (a >= target)) s.matched nil)

@@ -61,52 +61,49 @@ OVER-RIGHT =:: |
 CLOSED =:: |
   return window.inputs.find((i) => i['window-closed'])?.['window-closed'];
 
-defn main():
-  asks:
-    base =: serve-web()
-    b =: open-browser({'size' [1400 1000]})
-    desk: b base
-    popups: b base
-    wd/close: b
-    finish:
+defasks main():
+  base =: serve-web()
+  b =: open-browser({'size' [1400 1000]})
+  desk: b base
+  popups: b base
+  wd/close: b
+  finish:
 
 # ---- frames on the page
 
-defn desk(b base):
-  asks:
-    open-game: b str(base 'play.html?windows=desk#portholes')
-    wd/js: b WATCH-INPUT
-    ids =: until-js(b FRAMES 5)
-    check 'desk, two frames': ids ['left' 'right']
-    n =: until-lit(b '.gay-window canvas')
-    check 'desk, frames show their canvases': n 2
+defasks desk(b base):
+  open-game: b str(base 'play.html?windows=desk#portholes')
+  wd/js: b WATCH-INPUT
+  ids =: until-js(b FRAMES 5)
+  check 'desk, two frames': ids ['left' 'right']
+  n =: until-lit(b '.gay-window canvas')
+  check 'desk, frames show their canvases': n 2
 
-    wd/wait: b LAST
-    last =: wd/js(b LAST)
-    from =: last.windows.left.xy
-    bar =: wd/js(b BOX ['.gay-window[data-window=left] .gay-window-bar'])
-    x =: int(bar.0 + (bar.2 / 2))
-    y =: int(bar.1 + 10)
-    drag: b x y (x + 30) (y + 20)
-    moved =: page-js(b MOVED from)
-    check 'desk, a dragged frame moves in the input': moved [30 20]
+  wd/wait: b LAST
+  last =: wd/js(b LAST)
+  from =: last.windows.left.xy
+  bar =: wd/js(b BOX ['.gay-window[data-window=left] .gay-window-bar'])
+  x =: int(bar.0 + (bar.2 / 2))
+  y =: int(bar.1 + 10)
+  drag: b x y (x + 30) (y + 20)
+  moved =: page-js(b MOVED from)
+  check 'desk, a dragged frame moves in the input': moved [30 20]
 
-    view =: wd/js(b BOX ['.gay-window[data-window=right] canvas'])
-    # The frame shows a canvas of 360 by 260.
-    hover: b (view.0 + ((40 * view.2) / 360)) (view.1 + ((30 * view.3) / 260))
-    m =: until-js(b OVER-RIGHT 5)
-    check 'desk, the mouse over a frame': m ['right' 40 30]
+  view =: wd/js(b BOX ['.gay-window[data-window=right] canvas'])
+  # The frame shows a canvas of 360 by 260.
+  hover: b (view.0 + ((40 * view.2) / 360)) (view.1 + ((30 * view.3) / 260))
+  m =: until-js(b OVER-RIGHT 5)
+  check 'desk, the mouse over a frame': m ['right' 40 30]
 
-    click-on: b '.gay-window[data-window=right] button'
-    closed =: until-js(b CLOSED 5)
-    check 'desk, closing a frame': closed ['right']
-    last =: wd/js(b LAST)
-    check 'desk, the closed frame is gone': set(keys(last.windows)) set(['main' 'left'])
+  click-on: b '.gay-window[data-window=right] button'
+  closed =: until-js(b CLOSED 5)
+  check 'desk, closing a frame': closed ['right']
+  last =: wd/js(b LAST)
+  check 'desk, the closed frame is gone': set(keys(last.windows)) set(['main' 'left'])
 
-defn until-lit(b selector):
-  asks:
-    v =: page-js(b "const lit = () => {$LIT}; for (let i = 0; i < 100; i++) { const n = lit.apply(null, arguments); if (n) return n; await new Promise((r) => setTimeout(r, 50)); } return 0;" [selector])
-    =>: v
+defasks until-lit(b selector):
+  v =: page-js(b "const lit = () => {$LIT}; for (let i = 0; i < 100; i++) { const n = lit.apply(null, arguments); if (n) return n; await new Promise((r) => setTimeout(r, 50)); } return 0;" [selector])
+  =>: v
 
 defn mouse(b actions): ask-it(b 'post' '/actions' {'actions' [{'type' 'pointer' 'id' 'mouse' 'actions' actions}]})
 defn move-to(x y ms): hash-map('type' 'pointerMove' 'x' int(x) 'y' int(y) 'duration' ms)
@@ -117,43 +114,38 @@ defn drag(b x y x2 y2):
 
 # ---- popups
 
-defn popups(b base):
-  asks:
-    open-game: b str(base 'play.html?windows=popup#portholes')
-    page =: this-window(b)
-    pops =: other-windows(b page 100)
-    titles =: map-asks(pops \(title-of(b _)))
-    check 'popup, two popups': sort(titles) ['Portholes, left' 'Portholes, right']
-    lit =: map-asks(pops \(lit-in(b _)))
-    check 'popup, popups show their canvases': lit [1 1]
-    right =: get(zipmap(titles pops) 'Portholes, right')
-    go-to: b right
-    wd/ask: b 'delete' '/window'
-    go-to: b page
-    left =: until-js(b "return [...window.game.desk.windows.keys()].join() === 'left' && 'left'" 5)
-    check 'popup, a closed popup is gone': left 'left'
+defasks popups(b base):
+  open-game: b str(base 'play.html?windows=popup#portholes')
+  page =: this-window(b)
+  pops =: other-windows(b page 100)
+  titles =: map-asks(pops \(title-of(b _)))
+  check 'popup, two popups': sort(titles) ['Portholes, left' 'Portholes, right']
+  lit =: map-asks(pops \(lit-in(b _)))
+  check 'popup, popups show their canvases': lit [1 1]
+  right =: get(zipmap(titles pops) 'Portholes, right')
+  go-to: b right
+  wd/ask: b 'delete' '/window'
+  go-to: b page
+  left =: until-js(b "return [...window.game.desk.windows.keys()].join() === 'left' && 'left'" 5)
+  check 'popup, a closed popup is gone': left 'left'
 
 # The windows beside the page's own, once there are two.
-defn other-windows(b page tries):
-  asks:
-    all =: wd/ask(b 'get' '/window/handles')
-    pops =: filterv(\(_ != page) all)
-    =>: if(((count(pops) >= 2) || (tries < 1)) pops wait-windows(b page tries))
+defasks other-windows(b page tries):
+  all =: wd/ask(b 'get' '/window/handles')
+  pops =: filterv(\(_ != page) all)
+  =>: if(((count(pops) >= 2) || (tries < 1)) pops wait-windows(b page tries))
 
-defn wait-windows(b page tries):
-  asks:
-    ask: sleep(50)
-    v =: other-windows(b page (tries - 1))
-    =>: v
+defasks wait-windows(b page tries):
+  ask: sleep(50)
+  v =: other-windows(b page (tries - 1))
+  =>: v
 
-defn title-of(b w):
-  asks:
-    go-to: b w
-    t =: wd/ask(b 'get' '/title')
-    =>: t
+defasks title-of(b w):
+  go-to: b w
+  t =: wd/ask(b 'get' '/title')
+  =>: t
 
-defn lit-in(b w):
-  asks:
-    go-to: b w
-    n =: until-lit(b 'canvas')
-    =>: n
+defasks lit-in(b w):
+  go-to: b w
+  n =: until-lit(b 'canvas')
+  =>: n

@@ -155,11 +155,10 @@ defn admin/sign-in(req):
     not(get(req.admin 'key')): admin/refuse(req 503 'no-key')
     else: admin-knock(req \(admin-sign-in-with(req clojure::string/trim(str(key)))))
 
-defn- admin-sign-in-with(req key):
-  asks:
-    same =: ask(same-secret(get(req.admin 'key') key))
-    when-not (same == true): admin-sign-in-form(req 401 'wrong')
-    =>: admin-start(req {'how' 'key'} admin/HOURS '/admin')
+defasks- admin-sign-in-with(req key):
+  same =: ask(same-secret(get(req.admin 'key') key))
+  when-not (same == true): admin-sign-in-form(req 401 'wrong')
+  =>: admin-start(req {'how' 'key'} admin/HOURS '/admin')
 
 # POST /admin/sign-out.
 defn admin/sign-out(req):
@@ -185,15 +184,14 @@ defn- admin-screen(req):
 defn- admin-call(f & args): when(f apply(f args))
 
 # GET /admin: a few numbers of each screen.
-defn admin/home(req):
-  asks:
-    parts =:
-      map-asks filter(\(get(_ 'overview')) get(req.admin 'screens')):
-        fn(s):
-          asks:
-            items =: admin-call(get(s 'overview') req)
-            =>: hash-map('screen' s 'items' vec(items))
-    =>: admin-answer(req \(admin/home-page(req parts)) hash-map('ok' true 'overview' into({} map(\(vector(get-in(_ ['screen' 'name']) mapv(admin-plain get(_ 'items')))) parts))))
+defasks admin/home(req):
+  parts =:
+    map-asks filter(\(get(_ 'overview')) get(req.admin 'screens')):
+      fn(s):
+        asks:
+          items =: admin-call(get(s 'overview') req)
+          =>: hash-map('screen' s 'items' vec(items))
+  =>: admin-answer(req \(admin/home-page(req parts)) hash-map('ok' true 'overview' into({} map(\(vector(get-in(_ ['screen' 'name']) mapv(admin-plain get(_ 'items')))) parts))))
 
 defn- admin-plain(item): hash-map('title' admin/say('en' get(item 'title')) 'value' get(item 'value'))
 
