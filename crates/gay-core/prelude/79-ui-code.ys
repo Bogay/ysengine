@@ -41,8 +41,8 @@ ui-syntax-light =::
   link: '#0b6e99'
 
 # The words YS colours as keywords.
-ui-impl-code-ys-words =: set(["defn" "defn-" "defmacro" "def" "fn" "if" "cond" "when" "when-not" "if-not" "let" "loop" "recur" "do" "else" "then" "and" "or" "not" "nil" "true" "false" "case" "for" "doseq" "dotimes" "try" "catch" "finally" "throw" "defscript"])
-ui-impl-code-defs =: set(["defn" "defn-" "defmacro" "def" "defscript"])
+ui-impl-code-ys-words =: set(["defn" "defn-" "defasks" "defasks-" "defmacro" "def" "fn" "if" "cond" "when" "when-not" "if-not" "let" "loop" "recur" "do" "else" "then" "and" "or" "not" "nil" "true" "false" "case" "for" "doseq" "dotimes" "try" "catch" "finally" "throw" "defscript"])
+ui-impl-code-defs =: set(["defn" "defn-" "defasks" "defasks-" "defmacro" "def" "defscript"])
 ui-impl-code-yaml-words =: set(["true" "false" "null" "~" "yes" "no"])
 
 # One line in tokens that cover it all: strings (an unclosed one runs to the

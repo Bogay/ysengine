@@ -573,7 +573,7 @@ fn short_value(v: &str) -> Option<&str> {
 /// multi-arity `defn name:` whose signatures are on the following lines.
 fn parse_head(line: &str, lineno: usize) -> Option<(Item, bool)> {
     let item = |name: &str, kind, sigs: Vec<String>, private| Item { name: name.to_string(), kind, sigs, line: lineno, private };
-    for (kw, kind) in [("defn- ", "fn"), ("defn ", "fn"), ("defmacro ", "macro"), ("defshader ", "shader"), ("defshader-fn ", "shader"), ("defshader-vertex ", "shader"), ("defshader-glsl ", "shader"), ("def ", "value")] {
+    for (kw, kind) in [("defn- ", "fn"), ("defn ", "fn"), ("defasks- ", "fn"), ("defasks ", "fn"), ("defmacro ", "macro"), ("defshader ", "shader"), ("defshader-fn ", "shader"), ("defshader-vertex ", "shader"), ("defshader-glsl ", "shader"), ("def ", "value")] {
         let Some(rest) = line.strip_prefix(kw) else { continue };
         let rest = rest.trim_start();
         let end = rest.find(|c: char| !is_symbol_char(c) || c == ':').unwrap_or(rest.len());
@@ -582,7 +582,7 @@ fn parse_head(line: &str, lineno: usize) -> Option<(Item, bool)> {
             return None;
         }
         let after = rest[end..].trim_start();
-        let private = kw == "defn- " || name.contains("-impl-");
+        let private = kw.ends_with("- ") || name.contains("-impl-");
         let shown_kw = kw.trim_end();
         if let Some(args) = balanced(after) {
             let sep = if args.starts_with('[') { " " } else { "" };
@@ -1081,7 +1081,7 @@ def demo-d: vector(1 2)
             "name: trail\nversion: \"1.2.0\"\nrequires: [hex]\nlicense: MIT\nrepository: https://example.com/trail\ndescription: Trails behind moving things.\n",
         );
         t.write("trail/README.md", "# trail\n\nSee `trail-add(t p)` and the [hex guide](../../docs/plugins/hex.md).\n");
-        t.write("trail/10-trail.ys", "!ys-0\n\n# ---- trail: points behind a thing ----\n\n# Add point p.\ndefn trail-add(t p): conj(t p)\n\ndefn trail-len(t): count(t)\n\ndefn- trail-impl(t): t\n");
+        t.write("trail/10-trail.ys", "!ys-0\n\n# ---- trail: points behind a thing ----\n\n# Add point p.\ndefn trail-add(t p): conj(t p)\n\ndefn trail-len(t): count(t)\n\ndefn- trail-impl(t): t\n\ndefasks trail-load(p):\n  t =: ask(read-file(p))\n  =>: t\n\ndefasks- trail-fetch(p): ask(read-file(p))\n");
         t.write("trail/tests/trail.ys", "!ys-0\ndefn not-loaded(): 1\n");
         let p = folder_package(&d).unwrap();
         assert_eq!((p.name.as_str(), p.kind), ("trail", Kind::Plugin));
@@ -1101,7 +1101,7 @@ def demo-d: vector(1 2)
         let (_, undoc) = site.counts();
         assert!(undoc.iter().any(|u| u.0 == "trail" && u.3 == "trail-len"));
         let names: Vec<String> = undocumented_in_plugin(&d).unwrap().into_iter().map(|u| u.2).collect();
-        assert_eq!(names, ["trail-len"], "defn- is internal");
+        assert_eq!(names, ["trail-len", "trail-load"], "defn- and defasks- are internal");
     }
 
     #[test]

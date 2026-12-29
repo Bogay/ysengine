@@ -34,6 +34,10 @@ which GAY Engine plugins use for their names (docs/plugins.md, "Names").
 Upstream refuses it as an invalid defn key, so no upstream test case
 changes.
 
+Another: `defasks f(x): BODY` (and `defasks-`) is `defn f(x):` with BODY in an
+`asks:` block (`build::in_asks`; docs/server.md, "Asks blocks"). Upstream reads
+it as a call of `defasks`.
+
 - `gay_ys_front::read(src)` runs the stages up to the YS AST and returns one
   `Document` per YAML document, or the first error.
 - `gay_ys_front::compile(src)` returns the Clojure text, exactly as

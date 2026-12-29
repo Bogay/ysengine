@@ -48,7 +48,7 @@
   . (call function: (symbol) @function))
   (#match? @keyword.function "^def"))
 
-["defn" "defn-" "defmacro" "fn"] @keyword.function
+["defn" "defn-" "defasks" "defasks-" "defmacro" "fn"] @keyword.function
 (function_definition name: (_) @function)
 (function name: (symbol) @function)
 (parameters (symbol) @variable.parameter)

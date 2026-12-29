@@ -199,7 +199,7 @@ TOKENS =::
   # colon has no letter or digit after it (`{at: 10:30}`).
   url: ['([a-z][a-z0-9+]*://[^\s"''<>)\]]*)', plain]
   quoted-key: ['("(?:[^"\\\n]|\\.)*")(:)\B', key, plain]
-  def: ['\b(defn-?|def|defmacro|defscript|defshader(?:-[a-z]+)*)([ ]+)([\w?!-]+)', kw, plain, fn]
+  def: ['\b(defn-?|defasks-?|def|defmacro|defscript|defshader(?:-[a-z]+)*)([ ]+)([\w?!-]+)', kw, plain, fn]
   lead: ['(^[ \t]*(?:-[ ]+)?|=:[ ]|=&gt;:[ ]|\()((?:if|when)(?:-not|-let|-some)?|and|or|not|case|cond|doseq|dotimes|each|for|loop|let|fn|catch)([ ])', plain, word, plain]
   branch: ['(^[ \t]*(?:-[ ]+)?)(then|else|do|try|cond|finally)(:)\B', plain, word, plain]
   qualified: ['([A-Za-z_][\w-]*::[A-Za-z][\w-]*(?:/[\w?!-]+)?)', plain]

@@ -143,6 +143,22 @@ fn build_defn_defaults(name: &V, doc: &V, args: &V, body: &V, kind: V) -> R<Opti
     Ok(Some(V::L(vec![V::L(vec![kind, name.clone(), doc.clone()]), V::L(bodies)])))
 }
 
+/// `defasks f(x): BODY` is `defn f(x):` with BODY in an `asks:` block (each body of a function
+/// with several arities), so what reads the compiled code meets only `defn` and `asks`.
+fn in_asks(body: V, arities: bool, key: &Node) -> V {
+    let asks = |b: V| {
+        let at = b.span();
+        K::XMap(vec![sym("asks").with_span(key.span), b]).v().with_span(at)
+    };
+    match body.xmap() {
+        Some(items) if arities => {
+            let items = items.iter().enumerate().map(|(i, v)| if i % 2 == 1 { asks(v.clone()) } else { v.clone() });
+            K::XMap(items.collect()).v().with_span(body.span())
+        }
+        _ => asks(body),
+    }
+}
+
 fn build_defn(key: &Node, val: &Node) -> R<(V, V)> {
     let (text, kind_re) = match &key.kind {
         Kind::Defn(s) => (s.as_str(), &*re::DFNK),
@@ -152,7 +168,11 @@ fn build_defn(key: &Node, val: &Node) -> R<(V, V)> {
     let caps = kind_re
         .captures(text)
         .ok_or_else(|| BuildError { message: format!("Invalid defn key: {text}"), mark: key.span.map(|s| s.start) })?;
-    let kind = caps[1].to_string();
+    let (kind, waits) = match &caps[1] {
+        "defasks" => ("defn", true),
+        "defasks-" => ("defn-", true),
+        k => (k, false),
+    };
     let name = caps.get(2).map(|m| sym(m.as_str())).unwrap_or_default();
     let args = match caps.get(3) {
         None => V::Nil,
@@ -188,6 +208,7 @@ fn build_defn(key: &Node, val: &Node) -> R<(V, V)> {
         }
         _ => (V::Nil, body),
     };
+    let body = if waits { in_asks(body, args.is_nil(), key) } else { body };
     // The header line is where the function is written.
     let kind = sym(kind).with_span(key.span);
     if let Some(r) = build_defn_defaults(&name, &doc, &args, &body, kind.clone())? {

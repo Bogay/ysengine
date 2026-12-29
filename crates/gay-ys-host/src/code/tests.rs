@@ -81,6 +81,23 @@ fn a_plugins_private_names_are_its_own() {
 }
 
 #[test]
+fn defasks_defines_a_function() {
+    let a = "defasks a/x(n):\n  m =: step(n)\n  =>: m\ndefasks- step(n): n\n";
+    assert_eq!(public_names(a), [(1, 9, "a/x".to_string())]);
+    assert_eq!(private_names(&[a]), ["step"]);
+    // The stand-in for the server prelude's `asks` takes one line.
+    let main = "!ys-0\ndefn asks(x): x\ndefn go(): step(1) + a/x(1 2)\n";
+    let files = [("plugins/a/10-a.ys", a.replace("  m =: step(n)\n  =>: m\n", "  step: n\n")), ("main.ys", main.to_string())];
+    let files: Vec<(&str, &str)> = files.iter().map(|(f, t)| (*f, t.as_str())).collect();
+    let got: Vec<String> = kinds(&lint(&files, PRE)).into_iter().map(|p| p.2).collect();
+    assert!(got.iter().any(|m| m.starts_with("unknown name step: it is private to plugin a")), "{got:?}");
+    assert!(got.iter().any(|m| m.contains("a/x") && m.contains('2')), "a wrong number of arguments: {got:?}");
+    let src: Vec<(String, String)> = files.iter().map(|(a, b)| (a.to_string(), b.to_string())).collect();
+    let r = request(&json!({"op": "def-of", "name": "a/x", "file": "main.ys", "line": 3}), &src, PRE).unwrap();
+    assert_eq!((&r["file"], &r["line"]), (&json!("plugins/a/10-a.ys"), &json!(1)));
+}
+
+#[test]
 fn clean_code_has_no_problems() {
     let main = "!ys-0\ndefn init(env):: {n: 0}\ndefn update(s in):\n  n =: clamp(s.n 0 10)\n  =>: assoc(s \"n\" pick([n] 0))\n";
     assert_eq!(kinds(&lint(&[("main.ys", main)], PRE)), vec![]);

@@ -15,7 +15,7 @@ pub(super) fn prelude_defs() -> &'static std::collections::HashSet<String> {
 fn top_name(line: &str) -> Option<&str> {
     let (first, rest) = line.split_once(' ')?;
     match first {
-        "defn" | "defn-" | "def" | "defmacro" | "defscript" | "defshader" => rest.trim_start().split(['(', ':', ' ']).next(),
+        "defn" | "defn-" | "defasks" | "defasks-" | "def" | "defmacro" | "defscript" | "defshader" => rest.trim_start().split(['(', ':', ' ']).next(),
         name => (!name.is_empty() && rest.trim_start().starts_with("=:")).then_some(name),
     }
     .filter(|n| !n.is_empty())

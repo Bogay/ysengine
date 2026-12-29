@@ -487,6 +487,14 @@
             },
             {
               "type": "STRING",
+              "value": "defasks"
+            },
+            {
+              "type": "STRING",
+              "value": "defasks-"
+            },
+            {
+              "type": "STRING",
               "value": "defmacro"
             }
           ]

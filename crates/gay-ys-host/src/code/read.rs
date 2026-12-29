@@ -355,7 +355,7 @@ impl Walker<'_> {
         let from = self.def_cursor as usize;
         for (i, l) in self.lines.iter().enumerate().skip(from) {
             let t: String = l.iter().collect();
-            for p in ["defn ", "defn- ", "defmacro ", "defonce ", ""] {
+            for p in ["defn ", "defn- ", "defasks ", "defasks- ", "defmacro ", "defonce ", ""] {
                 if let Some(r) = t.strip_prefix(p)
                     && let Some(after) = r.strip_prefix(name)
                     && after.chars().next().is_none_or(|c| !name_char(c))
@@ -375,7 +375,7 @@ impl Walker<'_> {
         let (line, col) = self.find_def(name);
         let at = (line, col);
         let text: String = self.lines.get(line as usize - 1).map(|l| l.iter().collect()).unwrap_or_default();
-        let private = text.starts_with("defn- ") && plugin_of(self.file).is_some();
+        let private = super::private::private_def(&text).is_some() && plugin_of(self.file).is_some();
         let sig = signature(name, &text, kind, &params);
         let doc = doc_above(&self.lines, line as usize - 1);
         let line = self.here(line);

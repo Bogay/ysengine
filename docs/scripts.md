@@ -44,7 +44,8 @@ lines (docs/server.md, "Asks blocks"):
 
 An ask must be a line's whole value: `str('x' ask(..))` is an error when the block
 compiles. A function that asks (with its own `asks:` block) is called like any other:
-`data =: load-level(p)` waits for its asks.
+`data =: load-level(p)` waits for its asks. `defasks load-level(p):` is `defn` with its whole body in
+an `asks:` block ([server.md](server.md#asks-blocks-steps-in-order)).
 
 ## Using built-in plugins
 
