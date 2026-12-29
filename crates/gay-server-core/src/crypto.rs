@@ -17,6 +17,8 @@
 //!   `{"ok" true "token" t}`.
 //! - `{"id-token" {..}}`: an OpenID Connect ID token's claims, checked
 //!   ([`crate::oidc`]).
+//! - `{"passkey-made" {..}}`, `{"passkey-check" {..}}`: a passkey made and
+//!   used in a browser ([`crate::passkey`]).
 //! - `{"upload-url" {..}}`: a signed URL to put a file in a bucket ([`crate::presign`]).
 //! - `{"did-signed" {"did-document" doc "did" did "key" key-id "message" t
 //!   "sig" b64url}}`: does the Ed25519 signature `sig` sign `t` with the key
@@ -155,7 +157,7 @@ pub fn perform(effect: &Value, now_ms: u64) -> Option<Value> {
                 Err(e) => failed(format!("the signature: {e}")),
             }
         }
-        _ => return None,
+        k => return crate::passkey::perform(k, body),
     })
 }
 

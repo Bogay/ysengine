@@ -93,7 +93,7 @@ pub fn verify(alg: &str, kid: Option<&str>, signed: &[u8], sig: &[u8], keys: &Jw
     if ok { Ok(()) } else { Err("the ID token's signature is not the provider's".into()) }
 }
 
-mod signature_check {
+pub(crate) mod signature_check {
     pub fn rs256(n: &[u8], e: &[u8], signed: &[u8], sig: &[u8]) -> bool {
         use rsa::signature::Verifier;
         let Ok(key) = rsa::RsaPublicKey::new(rsa::BigUint::from_bytes_be(n), rsa::BigUint::from_bytes_be(e)) else { return false };
@@ -101,13 +101,20 @@ mod signature_check {
         rsa::pkcs1v15::VerifyingKey::<sha2::Sha256>::new(key).verify(signed, &sig).is_ok()
     }
 
+    /// With r || s, 64 bytes, as JOSE sends a signature.
     pub fn es256(x: &[u8; 32], y: &[u8; 32], signed: &[u8], sig: &[u8]) -> bool {
+        p256::ecdsa::Signature::from_slice(sig).is_ok_and(|s| p256_signed(x, y, signed, &s))
+    }
+
+    /// With the signature in DER, as a passkey sends it.
+    pub fn es256_der(x: &[u8; 32], y: &[u8; 32], signed: &[u8], sig: &[u8]) -> bool {
+        p256::ecdsa::Signature::from_der(sig).is_ok_and(|s| p256_signed(x, y, signed, &s))
+    }
+
+    fn p256_signed(x: &[u8; 32], y: &[u8; 32], signed: &[u8], sig: &p256::ecdsa::Signature) -> bool {
         use p256::ecdsa::signature::Verifier;
         let point = p256::EncodedPoint::from_affine_coordinates(x.into(), y.into(), false);
-        let Ok(key) = p256::ecdsa::VerifyingKey::from_encoded_point(&point) else { return false };
-        // JOSE sends r || s, 64 bytes.
-        let Ok(sig) = p256::ecdsa::Signature::from_slice(sig) else { return false };
-        key.verify(signed, &sig).is_ok()
+        p256::ecdsa::VerifyingKey::from_encoded_point(&point).is_ok_and(|key| key.verify(signed, sig).is_ok())
     }
 
     pub fn eddsa(x: &[u8; 32], signed: &[u8], sig: &[u8]) -> bool {

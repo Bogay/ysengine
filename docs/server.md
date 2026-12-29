@@ -485,6 +485,8 @@ Done by the server, so secrets are compared and checked the safe way:
 | `sign-jwt(key claims)` | `{"ok" true "token" t}` with an `hs256:` or `ed25519-secret:` key, or RS256 with an RSA private key as PEM text of 2048 bits or more (`BEGIN RSA PRIVATE KEY` or `BEGIN PRIVATE KEY`), as a GitHub App signs in to the API. A PEM key in one line may write its line breaks as `\n`. |
 | `did-signed(doc did key-id message sig)` | Does `sig` (Ed25519, base64url) sign `message` with the key `key-id` that `did`'s DID document `doc` (as `fetch` gave it) lists for signing? `{"ok" true "multibase" key}` or `{"ok" false "error" ..}`. The registry package checks signed yanks with it. |
 | `id-token(token {"issuer" i "audience" client-id "nonce" n "jwks" keys})` | An OpenID Connect ID token's claims, `{"ok" true "claims" {..} "signed" bool}`, after checking `iss`, `aud` (and `azp`), `exp`, `iat`, `nonce` and that `sub` is there. With `"jwks"` (the provider's JWK Set, as its `jwks_uri` answers) it checks the signature too: RS256 (2048 to 4096-bit keys), ES256 or EdDSA; a failure there also says `"keys" false`. Without keys the signature isn't checked, which OpenID Connect allows only for a token the server got straight from the provider's token endpoint over TLS: never give such a call one a browser or a game sent. The auth plugin uses it ([docs/plugins/auth.md](plugins/auth.md#sign-in-with-openid-connect)). |
+| `passkey-made(made {"challenge" c "url" u})` | A [passkey](#passkeys) just made in a browser, checked: `{"ok" true "id" i "key" k "alg" a "can-sync" bool "synced" bool}` with the id and the key to keep, or `{"ok" false "error" ..}`. |
+| `passkey-check(given key {"challenge" c "url" u})` | Someone who signs in with a [passkey](#passkeys), checked against the kept key: `{"ok" true "can-sync" bool "synced" bool}` or `{"ok" false "error" ..}`. |
 
 ### Passwords
 
@@ -497,6 +499,64 @@ Passwords are compared in Unicode NFC, so the same text typed two ways matches. 
 runs off the isolate's thread, at most `limits.hashes` at once (each holds 19 MiB; default
 one per core); requests past that wait for a turn. In `gay-server test --db` the hashes are
 made with a tiny cost, for speed. Neither the password nor the hash is ever logged.
+
+### Passkeys
+
+A passkey signs someone in by a fingerprint, a face or a PIN, and a page that only looks like the
+site can't get it. The browser keeps the private key, or a password manager or a phone does; the app keeps the public one.
+Each step takes a new challenge, 32 random bytes that work once, for a few minutes:
+
+```yaml
+# POST /passkeys: what the page below made, for someone signed in.
+defn add(req):
+  asks:
+    kept =: ask(kv-get(str('new-passkey:' req.account.id)))
+    gone =: ask(kv-delete(str('new-passkey:' req.account.id)))
+    when-not (kept.value && gone.deleted): text(400 'try again')
+    opts =: hash-map('challenge' kept.value 'url' req.env.PUBLIC_URL)
+    r =: ask(passkey-made(req.body opts))
+    when-not r.ok: text(400 r.error)
+    _ =: ask(sql('INSERT INTO passkeys (id, account, key) VALUES (?, ?, ?)' r.id req.account.id r.key))
+    =>: text('added')
+```
+
+```js
+const b64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+const bytes = (hex) => Uint8Array.from(hex.match(/../g), (x) => parseInt(x, 16));
+
+// In a click. `challenge` is the hex that random-hex gave; `user` a random id kept with the account.
+async function make(challenge, user, name) {
+  const c = await navigator.credentials.create({ publicKey: {
+    rp: { name: 'My games' },
+    user: { id: bytes(user), name, displayName: name },
+    challenge: bytes(challenge),
+    pubKeyCredParams: [-7, -257, -8].map((alg) => ({ type: 'public-key', alg })),
+    authenticatorSelection: { residentKey: 'required', userVerification: 'required' },
+  } });
+  const r = c.response;
+  return { client: b64(r.clientDataJSON), auth: b64(r.getAuthenticatorData()), key: b64(r.getPublicKey()) };
+}
+
+async function use(challenge) {
+  const c = await navigator.credentials.get({ publicKey: { challenge: bytes(challenge), userVerification: 'required' } });
+  const r = c.response;
+  return { id: b64(c.rawId), client: b64(r.clientDataJSON), auth: b64(r.authenticatorData), signature: b64(r.signature) };
+}
+```
+
+To sign in, the app finds the key by the `id` that `use` gives, and asks `passkey-check` with it.
+
+- Both asks check that the page was of `url`'s origin and in no other site's frame, that the
+  challenge is this one, that the passkey is for `url`'s host name, and that its owner showed who
+  they are. `url` is `https`, or `http` on `localhost`.
+- Take `url` from the app's settings (`PUBLIC_URL`), never from the request: a client makes its `Host` up.
+- `passkey-made` can't tell who sends it. Let only someone signed in add a passkey.
+- `can-sync` says that the passkey may be copied to its owner's other devices, and `synced` that it is.
+  One that can't be copied is lost with its device, so ask for a second.
+- A passkey is for one host name. After the site moves to another, nobody's old one works, so keep
+  another way in.
+- ES256, RS256 and EdDSA keys work. Which make of device holds the key isn't asked for
+  or checked, and nor is the signature counter, which copied passkeys leave at 0.
 
 ### Secrets: keys the app never reads
 

@@ -217,6 +217,7 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
         InputKind::ServerRange => server_range(data)?,
         InputKind::PasswordHash => password_hash(data)?,
         InputKind::Jwks => jwks(data)?,
+        InputKind::Passkey => passkey(data)?,
         InputKind::Schema => schema(data)?,
         InputKind::TlsPem => {
             // Each block read back from its own text gives the same block.
@@ -559,7 +560,7 @@ pub fn seeds(kind: InputKind) -> Vec<PathBuf> {
         InputKind::ServerConfig => glob(&["examples/server/*/", "website"], &["yaml"]).into_iter().filter(|p| p.file_stem().is_some_and(|s| s == "app")).collect(),
         InputKind::ServerTest => glob(&["examples/server/*/test", "website/test"], &["yaml"]),
         InputKind::ServerRequest | InputKind::ServerCookies | InputKind::ServerMultipart | InputKind::ServerRange | InputKind::PasswordHash => vec![],
-        InputKind::Jwks => vec![],
+        InputKind::Jwks | InputKind::Passkey => vec![],
         InputKind::Schema => vec![],
         InputKind::TlsPem => glob(&["crates/gay-server/tests/tls"], &["pem"]),
         InputKind::ServerBundle => vec![],
@@ -833,6 +834,22 @@ fn jwks(data: &[u8]) -> Result<(), Finding> {
             && (!(RSA_MIN_BYTES..=RSA_MAX_BYTES).contains(&n.len()) || n[0] == 0 || e.is_empty() || e.len() > 8) {
             return Err(Finding(format!("an RSA key past the limits: {} byte modulus, {} byte exponent", n.len(), e.len())));
         }
+    }
+    Ok(())
+}
+
+/// The three parts of a passkey answer, each read from the same bytes: ids and
+/// RSA keys within their sizes.
+fn passkey(data: &[u8]) -> Result<(), Finding> {
+    use load::{JwkKey, PasskeyAuth, PasskeyClient, PasskeyKey, MAX_PASSKEY_ID, RSA_MAX_BYTES, RSA_MIN_BYTES};
+    let _ = load::<PasskeyClient>(data);
+    if let Ok(PasskeyAuth { id: Some(id), .. }) = load::<PasskeyAuth>(data)
+        && (id.is_empty() || id.len() > MAX_PASSKEY_ID) {
+        return Err(Finding(format!("a passkey id of {} bytes", id.len())));
+    }
+    if let Ok(PasskeyKey(JwkKey::Rsa { n, e })) = load::<PasskeyKey>(data)
+        && (!(RSA_MIN_BYTES..=RSA_MAX_BYTES).contains(&n.len()) || n[0] == 0 || e.is_empty() || e.len() > 8) {
+        return Err(Finding(format!("an RSA key past the limits: {} byte modulus, {} byte exponent", n.len(), e.len())));
     }
     Ok(())
 }
