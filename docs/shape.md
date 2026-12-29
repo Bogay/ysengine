@@ -2,7 +2,8 @@
 
 `requires: [shape]` gives native functions that make meshes from a few numbers: a line turned
 round an axis (a vase, a pillar), an outline moved along a path (a rail, a cable, a road), a skin
-over rings (a boat's hull) and an outline pulled up with bevelled edges (a crate, a window frame).
+over rings (a boat's hull), an outline pulled up with bevelled edges (a crate, a window frame) and
+solids that melt together (a boulder, a tree's trunk and roots).
 A game wants it to build its props in code, or to make them anew while it runs. The code is in
 [`crates/gay-shape/`](../crates/gay-shape/).
 
@@ -65,6 +66,50 @@ the rest are its holes, whichever way they go round. `"bevel"` cuts the edges at
 bottom, and more `"steps"` make them rounder. To stand the result upright, turn it with
 `shape/move(mesh {"rot" [1.5708 0 0]})`: its top then looks towards +z.
 
+## Melting solids together
+
+`shape/blend` takes a solid and returns the mesh of its surface. A solid is a list that starts with
+its name, and operations take other solids, as shapes do in the [sdf plugin](plugins/sdf.md). With
+`"smooth-union"` the seams between solids fill up over about k metres:
+
+```yaml
+defn config():: {title: Stump, engine: "0.8", requires: [shape]}
+
+defn root([x z]): +["capsule" [0 0.4 0] 0.2 [x 0 z] 0.08]
+
+defn init(env):
+  trunk =: +["capsule" [0 0 0] 0.35 [0.1 1.5 0] 0.25]
+  stump =: concat(["smooth-union" 0.3 trunk] map(root [[1 0.2] [-0.2 1] [-1 -0.1] [0.3 -1]]))
+  =>: fx({} assoc(shape/blend(stump {"cell" 0.06}) "mesh-make" "stump"))
+
+defn update(s input): s
+defn view(s)::
+- {camera3d: [1, 2, 4], target: [0, 0.6, 0]}
+- {light3d: [-1, -2, -1]}
+- {mesh: stump, color: '#8a6a4a'}
+```
+
+| Solid | What it is |
+| --- | --- |
+| `["sphere" r]` | A ball round the origin. |
+| `["box" w h d]` | A box round the origin, w along x, h along y and d along z. |
+| `["capsule" [x y z] r [x y z] r]` | A rod with round ends, from a point with a radius to another. Without the last radius it is as thick everywhere. |
+| `["union" solid ...]` | All of them. |
+| `["intersect" solid ...]` | Where they all overlap. |
+| `["subtract" a b]` | a with b cut out. |
+| `["smooth-union" k solid ...]` | A union melted together over about k metres. |
+| `["smooth-intersect" k solid ...]` | An intersection with rounded seams. |
+| `["smooth-subtract" k a b]` | A cut with a rounded edge. |
+| `["move" [x y z] solid]` | The solid moved. |
+| `["rotate" rot solid]` | The solid turned about the origin, with a `rot` as on a `mesh` command. |
+| `["scale" s solid]` | The solid scaled about the origin by a number or `[x y z]`. A ball becomes an egg. |
+| `["round" r solid]` | The solid grown by r, with rounded edges. |
+| `["color" [r g b] solid]` | The solid in this colour. Colours melt where solids do. |
+
+`"cell"` says how fine the mesh is: a triangle is about that long. Half the cell makes four times
+the triangles. The uvs are metres on the wall of a box round the solid, whichever wall a triangle
+looks to most.
+
 ## Functions
 
 | Function | What it does |
@@ -73,6 +118,7 @@ bottom, and more `"steps"` make them rounder. To stand the result upright, turn 
 | `shape/sweep(path section opts=nil)` | Returns the mesh of a section moved along a path. |
 | `shape/loft(rings opts=nil)` | Returns the mesh of a skin over rings. |
 | `shape/extrude(outlines height opts=nil)` | Returns the mesh of an outline with holes, from `y` 0 up to `height`. |
+| `shape/blend(solid opts=nil)` | Returns the mesh of solids that melt together. |
 | `shape/move(mesh opts)` | Returns the mesh scaled, turned and moved, in this order. |
 | `shape/join(parts)` | Returns one mesh of a list of meshes. A part is a mesh, `[mesh opts]` with the options of `shape/move`, or nil, which is left out. `[mesh opts]` costs less than `shape/move` first. |
 
@@ -83,7 +129,13 @@ An option that a function doesn't know is an error. All of them take these:
 | `"color"` | none | `[r g b]` or `[r g b a]`, 0 to 1: the colour of every vertex, so that joined parts keep theirs. |
 | `"uv-at"`, `"uv-scale"` | `[0 0]`, `[1 1]` | The uvs are multiplied by the scale and then moved. |
 
-The four that make a shape take `"crease"`, and more of their own:
+`shape/blend` takes one more:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `"cell"` | a 32nd of the longest side | Metres from one point of the mesh to the next. |
+
+The other four that make a shape take `"crease"`, and more of their own:
 
 | Key | Default | Meaning |
 | --- | --- | --- |
@@ -120,9 +172,13 @@ It is part of the browser engine and makes the same meshes there.
 
 On a cloud machine, a lathe of 8 points and 10 sides takes about 0.2 ms, a tube of 12 points about
 0.2 ms and a bevelled box 0.05 ms. Joining takes about 0.1 ms for each such part. That is
-fast enough to make a few parts anew in every update. For more, keep the numbers that describe a
-shape in the state and make its mesh when they change; a mesh in the state costs memory in the
-history.
+fast enough to make a few parts anew in every update.
+
+`shape/blend` takes longer: the trunk of a tree 3 metres high, eight capsules, takes 3 ms in cells
+of 20 cm and 10 ms in cells of 10 cm (3,000 triangles). Half the cell takes four times as long.
+
+For more than that, keep the numbers that describe a shape in the state and make its mesh when they
+change; a mesh in the state costs memory in the history.
 
 ## Limits
 
@@ -132,6 +188,10 @@ history.
 - `shape/join` puts meshes together as they are, also where they go through each other.
   `csg/boolean` cuts and joins solids of flat faces.
 - A sweep whose section is wider than a bend of its path is tight goes through itself there.
+
+- `shape/blend` looks at 4 million points at most, and at 50 million together with the solids and
+  operations it looks at in each point. It rounds sharp edges off by up to a cell: make a crate with
+  `shape/extrude`. What is thinner than a cell can get holes or be missing.
 
 ## Tests
 

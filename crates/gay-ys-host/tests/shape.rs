@@ -40,6 +40,15 @@ fn parts_are_placed_and_joined() {
 }
 
 #[test]
+fn solids_melt() {
+    let m = run("shape/blend([\"smooth-union\" 0.3 [\"color\" [1 0 0] [\"sphere\" 1]] [\"move\" [1.5 0 0] [\"rotate\" 0.5 [\"box\" 1 1 1]]] [\"capsule\" [0 0 0] 0.4 [0 2 0]]] {\"cell\" 0.2 \"uv-at\" [0 16]})");
+    let n = count(&m, "positions") / 3;
+    assert!(n > 200);
+    assert_eq!((count(&m, "normals"), count(&m, "colors"), count(&m, "uvs")), (3 * n, 4 * n, 2 * n));
+    assert!(m["uvs"].as_array().unwrap().iter().skip(1).step_by(2).all(|v| v.as_f64().unwrap() >= 16.0));
+}
+
+#[test]
 fn mistakes_are_errors_that_say_where() {
     for (src, want) in [
         ("shape/lathe([[0 1]])", "profile has 1 points, needs 2"),
@@ -54,6 +63,14 @@ fn mistakes_are_errors_that_say_where() {
         ("shape/extrude([[[0 0] [1 0] [1 1] [0 1]]] 4 {\"bevel\" 0.6})", "bevel is too wide"),
         ("shape/extrude([[[0 0] [1 1] [1 0] [0 1]]] 1)", "no area"),
         ("shape/extrude([[[0 0] [3 0] [3 2] [1 -1] [0 2]]] 1)", "an end can't be filled"),
+        ("shape/blend([])", "a solid starts with its name: sphere, box"),
+        ("shape/blend([\"ball\" 1])", "no solid \"ball\", only sphere, box"),
+        ("shape/blend([\"sphere\"])", "sphere is [\"sphere\" r]"),
+        ("shape/blend([\"sphere\" -1])", "sphere's radius is less than 0"),
+        ("shape/blend([\"scale\" [1 0 1] [\"sphere\" 1]])", "scale is not more than 0"),
+        ("shape/blend([\"sphere\" 1] {\"cell\" 0.001})", "take a larger cell"),
+        ("shape/blend([\"sphere\" 1] {\"cell\" 0})", "cell is not more than 0"),
+        ("shape/blend(reduce(\\(vector(\"round\" 0 _1)) [\"sphere\" 1] range(100)))", "operations deep"),
         ("shape/join([[1 2 3]])", "a part is a mesh or [mesh opts]"),
         ("shape/move({} {\"rot\" [1 2]})", "rot is a yaw"),
     ] {
