@@ -85,7 +85,7 @@ impl App {
         let held = self.remote.as_ref().is_some_and(crate::remote::Remote::held);
         if was_held && !held {
             // The device's own input again: not what was pressed while it was held.
-            self.input.clear_edges();
+            self.input.forget_edges();
             self.acc = 0.0;
         }
         held
@@ -175,7 +175,7 @@ impl App {
     /// After the updates of a sent step: what its reply says of them.
     fn sent_ran(&mut self, steps: &Steps) -> serde_json::Map<String, Value> {
         // What was pressed on the device meanwhile is not part of these updates.
-        self.input.clear_edges();
+        self.input.forget_edges();
         self.again = false;
         self.dirty = true;
         let mut extra = serde_json::Map::new();

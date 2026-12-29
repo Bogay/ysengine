@@ -2,6 +2,9 @@
 // web/engine.js) gives a press quicker than an update its own update with
 // the button down, and quick repeated presses one update each.
 import { Game, typesWith } from './engine.js';
+import { nodeEngine } from './node-engine.mjs';
+
+await nodeEngine();
 
 let failed = 0, cases = 0;
 const check = (what, got, want) => {
@@ -108,7 +111,9 @@ const names = (m) => Object.keys(m).sort().join(' ');
   // at once, as presses always were.
   const g = newGame();
   for (let i = 0; i < 200; i++) tap(g, 'x');
-  check('backlog is capped', g.later.length <= 64, true);
+  let updates = 0;
+  while (g.hasEdge() && updates < 100) { g.takeInput(0); updates++; }
+  check('backlog is capped', updates <= 66, true);
 }
 {
   // The mouse position is not held back.
@@ -146,7 +151,7 @@ const names = (m) => Object.keys(m).sort().join(' ');
   const c = g.takeInput(0);
   const row = (i) => [names(i.keys), names(i.pressed), names(i.repeated), names(i.released)];
   check('held key', [row(a), row(b), row(c)], [['a', 'a', '', ''], ['a', '', 'a', ''], ['', '', 'a', 'a']]);
-  check('held key, nothing held back', [g.later.length, g.hasEdge()], [0, false]);
+  check('held key, nothing held back', g.hasEdge(), false);
 }
 {
   // A drag: down across several updates while the mouse moves, released
@@ -226,16 +231,16 @@ const names = (m) => Object.keys(m).sort().join(' ');
 {
   // IME: composition is input.preedit (a level), a commit is typed text, the ime effect is stored.
   const g = newGame();
-  g.imePreedit('ni', [2, 2]);
+  g.input.imePreedit('ni');
   check('preedit wakes a turn-based game', g.hasEdge(), true);
-  check('preedit in the input', g.takeInput(0).preedit, { text: 'ni', cursor: [2, 2] });
-  check('preedit is a level', [g.hasEdge(), g.takeInput(0).preedit], [false, { text: 'ni', cursor: [2, 2] }]);
-  g.imePreedit('ni', [2, 2]);
+  check('preedit in the input', g.takeInput(0).preedit, { cursor: [2, 2], text: 'ni' });
+  check('preedit is a level', [g.hasEdge(), g.takeInput(0).preedit], [false, { cursor: [2, 2], text: 'ni' }]);
+  g.input.imePreedit('ni');
   check('same preedit is no change', g.hasEdge(), false);
   g.imeCommit('\u4f60\u597d\n');
   const i = g.takeInput(0);
   check('commit is typed text and ends the preedit', [i.text, 'preedit' in i], ['\u4f60\u597d', false]);
-  g.imePreedit('', null);
+  g.input.imePreedit('');
   check('ending no preedit changes nothing', g.hasEdge(), false);
   check('ime effect stores the caret rect', (g.setIme({ x: 1, y: 2, w: 2, h: 16 }), g.ime), { x: 1, y: 2, w: 2, h: 16 });
   check('ime false clears it', (g.setIme(false), g.ime), null);

@@ -9,8 +9,14 @@
 //!
 //! Touches are `input.touches` (see `Touch`); the first finger down also
 //! moves the mouse and holds `mouse-left`, so mouse UIs work on a touch screen.
+//!
+//! The window (crates/gay/src/app/events.rs) and the browser's page (web/engine/src/input.rs)
+//! hand their events to the same [`Input`], so the rules are the same on both.
+
+mod later;
 
 use gay_formats::audio_buses::Level;
+use later::{Event, Later};
 use serde_json::{json, Map, Value};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::time::Duration;
@@ -373,6 +379,8 @@ pub struct Input {
     /// input.mouse.window: the window the mouse is over, in a game with
     /// windows.
     pub mouse_window: Option<String>,
+    /// Key and button events that wait for the next update.
+    later: Later,
 }
 
 /// The music as a game sees it: `input.music` is `{"name" "pos" "playing"}`,
@@ -615,7 +623,8 @@ impl Input {
 
     /// Something happened that a turn-based game (tick-rate 0) updates on.
     pub fn has_edge(&self) -> bool {
-        !self.pressed.is_empty()
+        self.later.due
+            || !self.pressed.is_empty()
             || !self.repeated.is_empty()
             || !self.text.is_empty()
             || !self.paste.is_empty()
@@ -676,7 +685,7 @@ impl Input {
     /// a press of the same button within CLICK_TIME and CLICK_SLOP of the
     /// last is the next click of a double or triple click.
     pub fn mouse_button(&mut self, name: &str, down: bool, now: Duration) {
-        if down && !self.held.contains(name) {
+        if down && !self.really_held(name) {
             let n = match &self.last_click {
                 Some((b, t, (x, y), n))
                     if b == name
@@ -689,9 +698,10 @@ impl Input {
                 _ => 1,
             };
             self.last_click = Some((name.to_string(), now, self.mouse, n));
-            self.clicks = n;
+            self.event(Event::Click(name.to_string(), n));
+        } else {
+            self.key(name.to_string(), down);
         }
-        self.key(name.to_string(), down);
     }
 
     /// A touch went down (`phase` "start"), moved ("move"), or came up
@@ -706,8 +716,10 @@ impl Input {
                 let id = (0..).find(|i| !self.touches.contains_key(i)).unwrap_or(0);
                 self.touch_ids.insert(os_id, id);
                 self.touches.insert(id, Touch { x, y, pressed: true, released: false });
-                if self.mouse_touch.is_none() && !self.held.contains("mouse-left") {
+                if self.mouse_touch.is_none() && !self.really_held("mouse-left") {
                     self.mouse_touch = Some(id);
+                    // The finger comes down where it does: that jump is not motion.
+                    self.mouse_left();
                     self.move_mouse(x, y);
                     self.mouse_button("mouse-left", true, now);
                 }
@@ -736,6 +748,7 @@ impl Input {
             if mouse {
                 self.mouse_touch = None;
                 self.mouse_button("mouse-left", false, now);
+                self.mouse_left();
             }
         }
     }
@@ -752,8 +765,7 @@ impl Input {
     /// and every touch ends, instead of staying held until pressed again.
     /// Gamepads are left alone: they keep reporting without focus.
     pub fn release_all(&mut self) {
-        let held = std::mem::take(&mut self.held);
-        self.released.extend(held);
+        self.event(Event::AllUp);
         for t in self.touches.values_mut() {
             t.released = true;
         }
@@ -761,6 +773,7 @@ impl Input {
         self.mouse_touch = None;
     }
 
+    /// The update took this input: start on the next one's.
     pub fn clear_edges(&mut self) {
         self.pressed.clear();
         self.released.clear();
@@ -783,6 +796,7 @@ impl Input {
             p.released.clear();
         }
         self.clear_touch_edges();
+        self.next_events();
     }
 
     /// Ended touches go; the rest are no longer just pressed.
@@ -793,14 +807,9 @@ impl Input {
         }
     }
 
+    /// A key or button went down or up.
     pub fn key(&mut self, name: String, down: bool) {
-        if down {
-            if self.held.insert(name.clone()) {
-                self.pressed.insert(name);
-            }
-        } else if self.held.remove(&name) {
-            self.released.insert(name);
-        }
+        self.event(if down { Event::Down(name) } else { Event::Up(name) });
     }
 
     /// A key press, which the OS may repeat while the key is held. Turn-based
@@ -808,10 +817,7 @@ impl Input {
     /// an arrow keeps stepping.
     pub fn key_press(&mut self, name: String, repeat: bool, repeat_presses: bool) {
         if repeat {
-            if repeat_presses {
-                self.pressed.insert(name.clone());
-            }
-            self.repeated.insert(name);
+            self.event(Event::Repeat(name, repeat_presses));
         } else {
             self.key(name, true);
         }
@@ -822,15 +828,19 @@ impl Input {
     /// (#522). Other control characters (backspace, tab, escape) are left
     /// out; games see those as keys.
     pub fn type_text(&mut self, s: &str) {
+        let mut text = String::new();
         let mut cr = false;
         for c in s.chars() {
             match c {
                 '\n' if cr => {}
-                '\r' | '\n' => self.text.push('\n'),
+                '\r' | '\n' => text.push('\n'),
                 c if c.is_control() => {}
-                c => self.text.push(c),
+                c => text.push(c),
             }
             cr = c == '\r';
+        }
+        if !text.is_empty() {
+            self.event(Event::Text(text));
         }
     }
 
@@ -953,16 +963,21 @@ mod tests {
         i.clear_edges();
         i.key_press("left".into(), false, false);
         i.release_all();
+        // Touches end now; the keys after the update that sees "left" down.
         let j = i.to_json(0.0, 0);
+        assert_eq!(j["pressed"]["left"], true);
+        assert_eq!(j["keys"]["left"], true);
+        assert_eq!(j["touches"][0]["released"], true);
+        i.clear_edges();
+        assert!(i.has_edge());
+        let j = i.to_json(0.0, 1);
         assert!(j["keys"].as_object().unwrap().is_empty());
         for k in ["alt", "right", "left", "mouse-left"] {
             assert_eq!(j["released"][k], true, "{k}");
         }
-        assert_eq!(j["pressed"]["left"], true);
         assert_eq!(j["mouse"]["down"], false);
-        assert_eq!(j["touches"][0]["released"], true);
         i.clear_edges();
-        let j = i.to_json(0.0, 1);
+        let j = i.to_json(0.0, 2);
         assert!(j["released"].as_object().unwrap().is_empty());
         assert!(j["touches"].as_array().unwrap().is_empty());
         // The finger's late "end" (or a new finger) after focus came back.

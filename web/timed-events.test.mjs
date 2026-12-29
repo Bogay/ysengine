@@ -6,6 +6,9 @@
 // a recording keeps the input these rules made.
 import { readFileSync } from 'node:fs';
 import { attachInput, Game } from './engine.js';
+import { nodeEngine } from './node-engine.mjs';
+
+await nodeEngine();
 
 const CASES = JSON.parse(readFileSync(new URL('../tests/input/events.json', import.meta.url), 'utf8'));
 const KEYS = { backspace: 'Backspace', right: 'ArrowRight' };
@@ -103,7 +106,7 @@ function run({ events, 'tick-rate': rate }) {
 
 let failed = 0;
 for (const c of CASES) {
-  const got = JSON.stringify(run(c)), want = JSON.stringify(c.browser ?? c.updates);
+  const got = JSON.stringify(run(c)), want = JSON.stringify(c.updates);
   if (got === want) continue;
   failed++;
   console.log(`FAIL ${c.name}\n  got  ${got}\n  want ${want}`);
