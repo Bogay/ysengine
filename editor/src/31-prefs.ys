@@ -126,8 +126,9 @@ defn ed-prefs-apply(s c):
       (c == 4): assoc(p "theme" if((get(p "theme") == "light") "dark" "light"))
       (c == 5): assoc(p "contrast" not(get(p "contrast")))
       (c == 7): assoc(p "cjk" ed-cjk-next(ed-cjk(p)))
-      # The last item, on the desktop (37-agent.ys).
-      (c == 12): if(get(p "agent") dissoc(p "agent") assoc(p "agent" "look"))
+      # The last items, on the desktop (37-agent.ys).
+      (c == 12): ed-agent-pick(p "look")
+      (c == 13): ed-agent-pick(p "edit")
       else: p
   if (np == p):
     then: vector(s [])

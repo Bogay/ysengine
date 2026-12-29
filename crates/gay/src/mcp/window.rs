@@ -21,13 +21,13 @@ impl Host for Windows {
         let mut why = None;
         for w in open_on(&self.dir) {
             match join(w.port, &w.token) {
-                Join::Linked(to, from) => return Ok(Box::new(Window { to, from })),
+                Join::Linked(to, from) => return Ok(Box::new(Window { to, from, calls: 0 })),
                 Join::Gone => w.forget(),
                 Join::Refused(e) => why = Some(e),
             }
         }
         let dir = self.dir.display();
-        Err(why.unwrap_or_else(|| format!("No editor window lets an agent in for this game. Ask the person to open one with `gay edit {dir}` and to turn on \"Agent may look\" in its Aa menu (at the right end of the toolbar), then call again.")))
+        Err(why.unwrap_or_else(|| format!("No editor window lets an agent in for this game. Ask the person to open one with `gay edit {dir}` and to turn on \"Agent may only look\" or \"Agent may edit\" in its Aa menu (at the right end of the toolbar), then call again.")))
     }
 
     fn dir(&self) -> &Path {
@@ -42,13 +42,19 @@ impl Host for Windows {
 struct Window {
     to: Sender<String>,
     from: Receiver<Option<String>>,
+    /// The tool calls so far: what one changes is one undo step.
+    calls: u64,
 }
 
 impl Link for Window {
+    fn begin(&mut self) {
+        self.calls += 1;
+    }
+
     fn ask(&mut self, cmd: &Value) -> Result<Value, String> {
         // The window writes no files for an agent: its picture comes here.
         let out = (cmd["cmd"] == "shot").then(|| cmd["out"].as_str().unwrap_or("").to_string());
-        let req = if out.is_some() { json!({"shot": true}) } else { json!({"cmd": cmd}) };
+        let req = if out.is_some() { json!({"shot": true}) } else { json!({"cmd": cmd, "call": self.calls}) };
         let ended = || "The editor's window has closed, or its person turned the agent off.".to_string();
         self.to.send(req.to_string()).map_err(|_| ended())?;
         let r = match self.from.recv_timeout(PATIENCE) {

@@ -554,15 +554,20 @@ defn ed-ph3-bounds-centre(lo hi sc i): (((nth(hi i) + nth(lo i)) / 2.0) * nth(sc
 # Ask the engine about a mesh (bounds, and triangles for hull/trimesh);
 # the answer lands in input.picks and ed-ph3-take-picks applies it.
 defn ed-ph3-auto(s id kind):
+  r =: ed-ph3-auto-ask(s id kind "mesh-info")
+  if r:
+    then: vector(ed-tool-set(s assoc(ed-tool-state(s) "auto" r.0)) vector(r.1))
+    else: vector(assoc(s "msg" str(id " has no mesh look to make a collider from")) [])
+
+# [what to make, the question to the engine], whose answer comes in
+# input.picks as <tag>/<mesh>; nil for an entity without a mesh.
+defn ed-ph3-auto-ask(s id kind tag):
   e =: ed-entity(s.scene ed-doc(s) id)
   look =: get(ed-merged(get(s "prefabs" {}) e) "look")
   mesh =: map?(look) && get(look "mesh")
-  if mesh:
-    then:
-      st =: assoc(ed-tool-state(s) "auto" hash-map("id" id "kind" kind "mesh" mesh))
-      ask =: hash-map("pick" "mesh" "mesh" host-asset(GAME mesh) "tag" str("mesh-info/" mesh) "geometry" boolean(some(\(_ == kind) ["hull" "mesh"])))
-      =>: vector(ed-tool-set(s st) vector(ask))
-    else: vector(assoc(s "msg" str(id " has no mesh look to make a collider from")) [])
+  when mesh:
+    ask =: hash-map("pick" "mesh" "mesh" host-asset(GAME mesh) "tag" str(tag "/" mesh) "geometry" boolean(some(\(_ == kind) ["hull" "mesh"])))
+    =>: vector(hash-map("id" id "kind" kind "mesh" mesh) ask)
 
 defn ed-ph3-take-picks(s in):
   picks =: filter(\(clojure::string/starts-with?(str(key(_)) "mesh-info/")) get(in "picks" {}))

@@ -472,8 +472,8 @@ defn ed-modeller-edits(s ui in lay):
   st =: if(fs-answer(in "mt-img") assoc(st "images" mt-images((fs-entries(in "mt-img") || []))) st)
   st =: if(ui-changed?(ui "mt-scroll") assoc(st "scroll" ui-value(ui "mt-scroll" [0 0])) st)
   atl =: mt-stamp-atlases(st in)
-  st =: atl.0
-  st =: if((get(st "adding") && fs-answer(in "mt-add")) mt-added(st in) st)
+  st =: mt-agent-came(s "model-stamp" st atl.0)
+  st =: if((get(st "adding") && fs-answer(in "mt-add")) mt-agent-came(s "model-add" st mt-added(st in)) st)
   mat =: mt-mat-edits(st ui) || mt-solid-edits(st ui) || mt-gizmo-edits(st ui) || mt-bool-edits(st ui)
   st =: if((fs-ok?(in "mt-paint") && get(st "psaving")) mt-paint-written(st) st)
   st =: if(fs-error(in "mt-paint") merge(dissoc(st "psaving") hash-map("msg" str("paint not saved - " fs-error(in "mt-paint")))) st)

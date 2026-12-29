@@ -1,0 +1,119 @@
+!ys-0
+# An agent that may edit in the person's window (37-agent.ys): one call is one
+# undo step, it waits for a drag, it can't save, and the person's view stays.
+
+ae-doc =:: {entities: [{id: a, pos: [10, 20]}, {id: b, pos: [50, 50]}, {id: c, pos: [90, 50]}]}
+ae-listed =:: {fs: {root: {entries: [{name: main.ys, dir: false}]}, scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+ae-open =: test-step(test-step(test-init(1) ae-listed) {"fs" {"open" {"data" ae-doc}}})
+ae-s =: ed-select(merge(ae-open {"desktop" true "prefs" {"agent" "edit"}}) ["a" "b"] "b")
+AE-IN =:: {agent: {listening: true, linked: true}, dt: 0.1}
+defn ae-reply(r): get(first(filter(\(get(_ "cmd-reply")) r.1)) "cmd-reply")
+defn ae-ask(s call c more={}): test-update(s merge(AE-IN {"cmd" c "cmd-by" "agent" "cmd-call" call} more))
+# The commands of one call, one after the other: [state [replies]].
+defn ae-run(s call cs):
+  reduce: fn([[s rs] c] (let [r (ae-ask s call c)] (vector (first r) (conj rs (ae-reply r))))) vector(s []) cs
+defn ae-pos(s id): get(ed-entity(s.scene ed-doc(s) id) "pos")
+defn ae-undo(s): assoc(s "hist" undo-undo(s.hist))
+defn ae-steps(s): mapv(\(get(_ "label")) get(s.hist "past"))
+defn ae-set(id at): hash-map("cmd" "set" "id" id "path" "pos" "value" at)
+
+# Three changes in one call, then one in the next.
+ae-one =: ae-run(ae-s "1:1" [ae-set("a" [1 1]) {"cmd" "add" "entity" {"id" "d" "pos" [5 5]}} ae-set("b" [2 2])])
+ae-two =: ae-run(ae-one.0 "1:2" [ae-set("c" [3 3])])
+ae-mine =: ed-edit(ae-one.0 assoc(ed-doc(ae-one.0) "note" 1) "Mine" nil)
+ae-between =: ae-run(ae-mine "1:1" [ae-set("c" [3 3])])
+ae-nothing =: ae-run(ae-s "1:1" [ae-set("a" [1 1]) ae-set("a" [10 20])])
+ae-back =: ae-ask(ae-two.0 "1:3" {"cmd" "undo"})
+ae-back-mine =: ae-ask(ae-mine "1:3" {"cmd" "undo"})
+ae-again =: ae-ask(ae-back.0 "1:4" {"cmd" "redo"})
+
+ae-ctrl-z =: test-update(ae-two.0 {"keys" {"ctrl" true "z" true} "pressed" {"ctrl" true "z" true}})
+
+# The person holds the mouse button.
+ae-held =: ae-ask(ae-s "1:1" ae-set("a" [1 1]) {"keys" {"mouse-left" true}})
+ae-held2 =: test-update(ae-held.0 merge(AE-IN {"keys" {"mouse-left" true}}))
+ae-let =: test-update(ae-held2.0 AE-IN)
+ae-look =: ae-ask(ae-s "1:1" {"cmd" "view"} {"keys" {"mouse-left" true}})
+ae-long =: test-update(assoc-in(ae-held.0 ["agent-cmd" "held"] 61) merge(AE-IN {"keys" {"mouse-left" true}}))
+ae-left =: test-update(ae-held.0 {"dt" 0.1})
+
+# They type in a field: it waits while keys come, and 5 seconds more.
+ae-typing =: assoc(ae-s "ui" ui-focus(ae-s.ui "ent-filter"))
+ae-typed =: ae-ask(ae-typing "1:1" ae-set("a" [1 1]))
+ae-idle =: reduce(fn([s _] (first (test-update s (merge AE-IN {"dt" 1})))) ae-typed.0 range(6))
+
+ae-gone =: ae-run(ae-s "1:1" [{"cmd" "delete" "id" "b"}])
+ae-named =: ae-run(ae-s "1:1" [{"cmd" "rename" "id" "b" "to" "bee"}])
+ae-dup =: ae-run(ae-s "1:1" [{"cmd" "duplicate" "id" "c"}])
+ae-picks =: ae-run(ae-s "1:1" [{"cmd" "select" "id" "c"}])
+
+defn ae-no(s c): get(ae-reply(ae-ask(s "1:1" c)) "error")
+
+# Clips and input.yaml have histories of their own.
+ae-clip =: ae-run(ae-s "1:1" [{"cmd" "anim-new" "clip" "walk"} {"cmd" "anim-key" "clip" "walk" "path" "pos" "t" 0 "v" [1 1]} {"cmd" "anim-key" "clip" "walk" "path" "pos" "t" 1 "v" [2 2]}])
+ae-clip-back =: ae-run(ae-clip.0 "1:2" [{"cmd" "undo"}])
+ae-input =: ed-pick-tool-name(test-step(ae-s {"fs" {"input-file" {"data" {}}}}) "input")
+ae-bind =: ae-run(ae-input "1:1" [{"cmd" "bind" "action" "jump" "key" "z"} {"cmd" "bind" "action" "jump" "key" "x"}])
+
+# The Model tool.
+ae-model =: first(ae-run(ae-s "1:1" [{"cmd" "tool" "tool" "modeller"}]))
+ae-m =: \(get-in(_ ["tools" "modeller"]))
+ae-shaped =: ae-run(ae-model "1:2" [{"cmd" "model-copy" "solid" 0} {"cmd" "model-copy" "solid" 0} {"cmd" "model-move" "solid" 1 "by" [0 1 0]}])
+ae-more =: ae-run(ae-shaped.0 "1:3" [{"cmd" "model-copy" "solid" 0}])
+ae-m-back =: ae-run(ae-more.0 "1:4" [{"cmd" "undo"}])
+ae-m-back2 =: ae-ask(ae-m-back.0 "1:4" {"cmd" "undo"})
+
+# These change something only once the engine answered: still one step of the
+# call, and the agent's own.
+ae-crate =: merge(test-step(test-step(test-init(1) ae-listed) {"fs" {"open" {"data" {"entities" [{"id" "m" "look" {"mesh" "crate.glb"} "pos" [0 0 0]}]}}}}) {"desktop" true "prefs" {"agent" "edit"}})
+ae-auto =: ae-ask(ae-run(ae-crate "1:1" [ae-set("m" [1 0 0])]).0 "1:1" {"cmd" "auto-collider" "id" "m" "kind" "box"})
+AE-BOX =:: {bounds: [[-1, -1, -1], [1, 1, 1]]}
+ae-made =: test-update(ae-auto.0 merge(AE-IN {"picks" {"mesh-auto/crate.glb" AE-BOX}}))
+ae-auto-bad =: test-update(ae-auto.0 merge(AE-IN {"picks" {"mesh-auto/crate.glb" {"error" "no such mesh"}}}))
+defn ae-load(s file data): test-update(s merge(AE-IN {"fs" {file {"data" data}}}))
+ae-add =: ae-load(ae-ask(ae-model "1:2" {"cmd" "model-add" "name" "box"}).0 "mt-add" mt-new("box"))
+ae-add2 =: ae-ask(ae-add.0 "1:2" {"cmd" "model-copy" "solid" 0})
+ae-painted =: assoc-in(ae-model ["tools" "modeller" "mode"] "paint")
+ae-stamp =: hash-map("cmd" "model-stamp" "solid" 0 "face" 0 "at" [0 1 1] "sheet" "signs" "region" "a")
+ae-stamped =: ae-load(ae-ask(ae-painted "1:2" ae-stamp).0 "mt-atlas/signs" {"regions" {"a" [0 0 8 8]}})
+ae-stamped2 =: ae-ask(ae-stamped.0 "1:2" ae-stamp)
+defn ae-can-undo(r): get(ae-reply(ae-ask(r.0 "1:9" {"cmd" "undo"})) "ok")
+
+=>: check(
+  expect("a collider made from a mesh waits for the engine" [ae-reply(ae-auto) get(ae-reply(ae-made) "ok") some?(get(ae-reply(ae-made) "body"))] [nil true true])
+  expect("and is part of the call's step" [ae-steps(ae-made.0) get(ae-made.0 "tool")] [["Agent - 2 changes"] get(ae-crate "tool")])
+  expect("a mesh that can't be read is an error" [get(ae-reply(ae-auto-bad) "ok") ae-steps(ae-auto-bad.0)] [false ["Agent - Set m"]])
+  expect("a model added from a file too" [get(ae-reply(ae-add) "ok") count(get(ae-m(ae-add2.0) "undo")) ae-can-undo(ae-add) ae-can-undo(ae-add2)] [true 1 true true])
+  expect("and a stamp from a sheet not read yet" [get(ae-reply(ae-stamped) "ok") count(get(ae-m(ae-stamped.0) "strokes")) count(get(ae-m(ae-stamped2.0) "strokes")) ae-can-undo(ae-stamped)] [true 1 1 true])
+  expect("one call is one step, and says whose" ae-steps(ae-one.0) ["Agent - 3 changes"])
+  expect("undo takes all of it back" ed-doc(ae-undo(ae-one.0)) ed-doc(ae-s))
+  expect("the next call is another step" ae-steps(ae-two.0) ["Agent - 3 changes" "Agent - Set c"])
+  expect("a change of the person's between is a step of its own" [count(ae-steps(ae-between.0)) ae-steps(ae-between.0).1] [3 "Mine"])
+  expect("a call that ends where it began leaves none" [ae-steps(ae-nothing.0) ed-doc(ae-nothing.0)] [[] ed-doc(ae-s)])
+  expect("the status bar tells what it did" get(ae-one.0 "msg") "Agent - 3 changes")
+  expect("undo says that it was the agent's" [ae-pos(ae-ctrl-z.0 "c") get(ae-ctrl-z.0 "msg") ed-undo-hint(ae-ctrl-z.0 false "Undo" "ctrl+z")] [[90 50] "undid \"Agent - Set c\"" "Undo \"Agent - 3 changes\" (ctrl+z)"])
+  expect("the agent takes its own step back" [get(ae-reply(ae-back) "undone") ae-pos(ae-back.0 "c") ae-pos(ae-back.0 "a")] ["Agent - Set c" [90 50] [1 1]])
+  expect("and makes it again" ae-pos(ae-again.0 "c") [3 3])
+  truthy("but not one of the person's" \(clojure::string/includes?(_ "not yours")) get(ae-reply(ae-back-mine) "error"))
+  expect("in a drag it waits" [ae-reply(ae-held) ae-pos(ae-held.0 "a") ae-reply(ae-held2) ae-pos(ae-held2.0 "a")] [nil [10 20] nil [10 20]])
+  expect("and goes on when the button is up" [get(ae-reply(ae-let) "ok") ae-pos(ae-let.0 "a") get(ae-let.0 "agent-cmd")] [true [1 1] nil])
+  expect("looking doesn't wait" get(ae-reply(ae-look) "ok") true)
+  expect("nor does it wait for ever" [get(ae-reply(ae-long) "ok") ae-pos(ae-long.0 "a") get(ae-long.0 "agent-cmd")] [false [10 20] nil])
+  expect("typing holds it up, a field left alone doesn't" [ui-typing?(ae-typed.0.ui) ae-pos(ae-typed.0 "a") ui-typing?(ae-idle.ui) ae-pos(ae-idle "a")] [true [10 20] true [1 1]])
+  expect("one whose agent left is dropped" [ae-pos(ae-left.0 "a") get(ae-left.0 "agent-cmd")] [[10 20] nil])
+  expect("the selection stays the person's" [ed-sels(ae-one.0) ed-sels(ae-dup.0)] [["a" "b"] ["a" "b"]])
+  expect("without what was deleted" [ed-sels(ae-gone.0) ae-gone.0.sel] [["a"] "a"])
+  expect("with the new name" [ed-sels(ae-named.0) ae-named.0.sel] [["a" "bee"] "bee"])
+  expect("a command that is for it moves it" ed-sels(ae-picks.0) ["c"])
+  expect("it can't save" mapv(\(clojure::string/includes?(str(ae-no(ae-s _)) "is the person's to do")) [{"cmd" "save"} {"cmd" "delete-scene" "scene" "level"} {"cmd" "new-scene" "scene" "x"} {"cmd" "tileset-save"} {"cmd" "model-save"} {"cmd" "lang-add" "lang" "fr"} {"cmd" "prefab-delete" "prefab" "p"}]) vec(repeat(7 true)))
+  truthy("nor discard" \(clojure::string/includes?(_ "to discard")) ae-no(ae-s {"cmd" "open" "scene" "level" "discard" true}))
+  expect("a clip's keys are one step" mapv(\(get(_ "label")) get-in(ae-clip.0 ["tl" "hists" "walk" "past"])) ["Agent - 2 changes"])
+  expect("which the agent takes back" [get(first(ae-clip-back.1) "ok") get-in(ae-clip-back.0 ["tl" "hists" "walk" "past"])] [true []])
+  truthy("another clip isn't put in place of the one that is open" \(clojure::string/includes?(_ "open in the Timeline")) ae-no(ae-clip.0 {"cmd" "anim-new" "clip" "run"}))
+  truthy("input.yaml is edited where the person sees it" \(clojure::string/includes?(_ "needs the Input tool")) ae-no(ae-s {"cmd" "bind" "action" "jump" "key" "z"}))
+  expect("as one step" mapv(\(get(_ "label")) get-in(ae-bind.0 ["tools" "input" "hist" "past"])) ["Agent - 2 changes"])
+  truthy("and so is a model" \(clojure::string/includes?(_ "needs its tool")) ae-no(ae-s {"cmd" "model-copy" "solid" 0}))
+  expect("a model's changes are one step" [mapv(\(get(_ "ok")) ae-shaped.1) count(get(ae-m(ae-shaped.0) "undo")) count(get-in(ae-m(ae-shaped.0) ["model" "solids"]))] [[true true true] 1 3])
+  expect("the next call's another" count(get(ae-m(ae-more.0) "undo")) 2)
+  expect("taken back once, the rest isn't the agent's last" [count(get-in(ae-m(ae-m-back.0) ["model" "solids"])) get(ae-reply(ae-m-back2) "ok")] [3 false])
+  expect("the person's undo takes the model back" count(get-in(ae-m(ed-modeller-take-back(ae-shaped.0 false)) ["model" "solids"])) 1))

@@ -141,9 +141,9 @@ defn ed-toolbar-items(ui s r):
     else:
       ui =: ed-icon-btn(ui "save" vector((+ x 40) y 32 32) "save"
         if(dirty "Save (unsaved changes)" "Save") dirty false)
-      ui =: ed-icon-btn(ui "undo" vector((+ x 76) y 32 32) "undo" "Undo (ctrl+z)" false
+      ui =: ed-icon-btn(ui "undo" vector((+ x 76) y 32 32) "undo" ed-undo-hint(s false "Undo" "ctrl+z") false
         not((s.hist && undo-can-undo?(s.hist)) || ed-tl-can-undo?(s) || ed-input-can-undo?(s) || ed-tool-can-take-back?(s false)))
-      ui =: ed-icon-btn(ui "redo" vector((+ x 112) y 32 32) "redo" "Redo (ctrl+shift+z)" false
+      ui =: ed-icon-btn(ui "redo" vector((+ x 112) y 32 32) "redo" ed-undo-hint(s true "Redo" "ctrl+shift+z") false
         not((s.hist && undo-can-redo?(s.hist)) || ed-tl-can-redo?(s) || ed-input-can-redo?(s) || ed-tool-can-take-back?(s true)))
       ui =: ed-divider(ui (+ x 152) y)
       ui =: ed-tool-btns(ui s (+ x 160) y)

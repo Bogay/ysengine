@@ -1,35 +1,251 @@
 !ys-0
 
 # An agent connected to this window (`gay mcp --edit --window`, docs/mcp.md).
-# The Aa menu's "Agent may look" lets one in: the engine then listens for it
-# on this machine (the cmd-listen effect, crates/gay/src/app/agent.rs) and
-# sends its commands as input.cmd with input.cmd-by "agent". It may only
-# look: ED-AGENT-LOOKS names the commands that tell something, and what one of
-# those does to the editor (anim-get opens the Timeline panel) is dropped, so
-# the person's window stays as they left it.
+# The Aa menu lets one in, to look or to edit: the engine then
+# listens for it on this machine (the cmd-listen effect,
+# crates/gay/src/app/agent.rs) and sends its commands as input.cmd with
+# input.cmd-by "agent" and input.cmd-call, which is the same for the commands
+# of one call.
 #
-# State: prefs "agent" is "look" or missing; s.agent is input.agent, how the
-# engine's side stands ({"listening" "linked"} or {"error"}); s.desktop says
-# that this is the window of `gay edit`, which can listen.
+# To look: ED-AGENT-LOOKS names the commands that tell something, and what one
+# of those does to the editor (anim-get opens the Timeline panel) is dropped,
+# so the person's window stays as they left it.
+#
+# To edit: ED-AGENT-EDITS names the commands whose change Undo takes back and
+# that write no file, and what each changes; the person saves. The changes of
+# one call are one undo step, labelled "Agent - ..." (ed-agent-join). A command
+# waits while the person drags or types (ed-agent-cmd), and leaves their tool,
+# selection and camera (ed-agent-view-back). ED-AGENT-SHOWS names those that
+# are there to change what the window shows.
+#
+# State: prefs "agent" is "look", "edit" or missing; s.agent is input.agent,
+# how the engine's side stands ({"listening" "linked"} or {"error"}); s.desktop
+# says that this is the window of `gay edit`, which can listen; s.agent-cmd is
+# the command that waits or is at work.
 
 ED-AGENT-LOOKS =:: [scenes, view, get, layer-get, tileset-get, anim-get, lang-get, input-get, keys, path, lint, def-of, refs, complete, scripts, check-scripts, commands, shot]
 
-# May an agent run the command name? h is its row, [f need info].
-defn ed-agent-may?(s name h):
-  boolean: get(set(ED-AGENT-LOOKS) name) || get(get(h 2) "looks")
+ED-AGENT-SHOWS =:: [select, tool, open, dock, timeline, anim-scrub, vfx-show, play, preview-camera, view-3d]
+
+# "scene": the open scene. "clip": a timeline clip. "input": input.yaml.
+# "undo": the agent's own last step.
+ED-AGENT-EDITS =::
+  add: scene
+  set: scene
+  delete: scene
+  rename: scene
+  duplicate: scene
+  attach: scene
+  detach: scene
+  scene-set: scene
+  prefab-unpack: scene
+  live-keep: scene
+  paint: scene
+  layer-add: scene
+  layer-set: scene
+  layer-delete: scene
+  layer-move: scene
+  auto-collider: scene
+  trace-collider: scene
+  anim-new: clip
+  anim-set: clip
+  anim-key: clip
+  anim-unkey: clip
+  anim-event: clip
+  bind: input
+  unbind: input
+  input-action: input
+  input-set: input
+  undo: undo
+  redo: undo
+
+# Seconds a command waits for a mouse button to be let go, and for a text
+# field that has the focus but gets no keys.
+ED-AGENT-HELD =: 60
+ED-AGENT-STILL =: 5
+
+# "look" or "edit", or nil when no agent may connect.
+defn ed-agent-may(s): get(ed-prefs(s) "agent")
+
+defn ed-agent-row(name): get(ED-CMDS name) || get(ed-plugin-cmds() name)
+
+defn ed-agent-info(name): get(ed-agent-row(name) 2)
+
+# What command name changes: a word of ED-AGENT-EDITS, or "tool" for a plugin's
+# own undo steps; nil for one that an agent may not run for its change.
+defn ed-agent-edits(name): get(ED-AGENT-EDITS name) || get(ed-agent-info(name) "edits")
+
+defn ed-agent-looks?(name): boolean(get(set(ED-AGENT-LOOKS) name) || get(ed-agent-info(name) "looks"))
+
+# May an agent run the command name?
+defn ed-agent-may?(s name):
+  edit =: ed-agent-may(s) == "edit"
+  boolean: ed-agent-looks?(name) || (edit && (get(set(ED-AGENT-SHOWS) name) || ed-agent-edits(name)))
+
+# Why an agent's command c can't run, or nil.
+defn ed-agent-refusal(s c):
+  name =: get(c "cmd")
+  known =: ed-agent-row(name)
+  kind =: ed-agent-edits(name)
+  tl =: ed-tl(s)
+  clip =: when((kind == "clip") ed-cmd-clip-name(s c))
+  owner =: when((kind == "tool") first(filter(fn([t] (let [f (ed-tool-fn t "cmds")] (and f (contains? (f) name)))) ed-tools())))
+  cond:
+    (nil?(known) || ed-agent-looks?(name)): nil
+    (ed-agent-may(s) != "edit"): str(name " changes the editor, and an agent may only look in this window (`commands` lists what it may do)")
+    not(ed-agent-may?(s name)): str(name " writes files or makes a change that Undo doesn't take back, so it is the person's to do in this window")
+    ((name == "open") && get(c "discard")): "the changes in this window are the person's to discard"
+    ((kind == "input") && (get(s "tool") != "input")): str(name " needs the Input tool, where the person sees the change and can undo it - the command `tool` picks it, if they asked for this")
+    (owner && (get(s "tool") != owner)): str(name " needs its tool, where the person sees the change and can undo it - the command `tool` picks it (" owner "), if they asked for this")
+    (clip && get(tl "open") && get(tl "clip") && (get(tl "clip") != clip)): str("the person has the clip " get(tl "clip") " open in the Timeline - show this one with anim-scrub if they asked for it")
+    else: nil
 
 # An agent's command c. Returns [s effects].
 defn ed-agent-run(s c):
   name =: when(map?(c) get(c "cmd"))
-  h =: get(ED-CMDS name) || get(ed-plugin-cmds() name)
-  if (h && not(ed-agent-may?(s name h))):
-    then: ed-cmd-fail(s c str(name " changes the editor, and an agent may only look in this window (`commands` lists what it may do)"))
+  no =: when(name ed-agent-refusal(s c))
+  cond:
+    no: ed-cmd-fail(s c no)
+    (ed-agent-edits(name) == "undo"): ed-agent-undo(s c (name == "redo"))
+    not(ed-agent-looks?(name)): ed-cmd-run-1(s c "agent")
     else:
       r =: ed-cmd-run-1(s c "agent")
       w =: get(r.0 "cmd-wait")
       =>: vector(if(w assoc(s "cmd-wait" w) s) r.1)
 
-defn ed-agent-on?(s): boolean(get(ed-prefs(s) "agent"))
+# ---- one undo step a call
+
+# The history h1, from h0 by a command of this call, with what the command did
+# as one step; it joins the step that the call made before, when that is the
+# last one.
+defn ed-agent-join(h0 h1 call):
+  if (nil?(h1) || (get(h1 "serial" 0) == get(h0 "serial" 0))):
+    then: h1
+    else:
+      before =: get(h0 "serial" 0)
+      fresh =: count(take-while(\(get(_ "n" 0) > before) reverse(get(h1 "past"))))
+      old =: peek(vec(drop-last(fresh get(h1 "past"))))
+      joins =: old && (get(old "call") == call)
+      made =: if(joins (get(old "made" 1) + 1) 1)
+      label =: str("Agent - " if((made == 1) undo-label(h1) str(made " changes")))
+      back =: nth(iterate(undo-undo h1) (fresh + if(joins 1 0)))
+      h =: undo-do(back undo-doc(h1) label)
+      cond:
+        (fresh == 0): h1
+        # The call took its own changes back: no step is left of it.
+        (get(h "serial") == get(back "serial")): h
+        else: update-in(h ["past"] \(conj(pop(vec(_)) merge(peek(vec(_)) hash-map("call" call "made" made)))))
+
+# s1, from s0 by a command of this call, with its changes as one step in each
+# history that has them. A tool with steps of its own joins them itself
+# (ed-<tool>-agent-step).
+defn ed-agent-joined(s0 s1 call):
+  join =: fn([s path] if(identical?(get-in(s0 path) get-in(s path)) s assoc-in(s path ed-agent-join(get-in(s0 path) get-in(s path) call))))
+  paths =: concat(vector(["hist"] ["tools" "input" "hist"]) map(\(vector("tl" "hists" _)) keys(get(ed-tl(s1) "hists"))))
+  s =: if((s0.scene == s1.scene) reduce(join s1 paths) s1)
+  =>: ed-tool-call(s "agent-step" [s0 s call] s)
+
+# What the person had picked and in view, after a change to the scene or a
+# clip. A deleted or renamed entity is no longer selected under its old id.
+defn ed-agent-view-back(s0 s1 c):
+  kind =: ed-agent-edits(get(c "cmd"))
+  own =: fn([ks] merge(s1 into({} map(\(vector(_ get(s0 _))) ks))))
+  s =:
+    cond:
+      (kind == "scene"): own(["sel" "sels" "tool" "tools" "cam" "id-draft" "tags-draft" "prop-drafts"])
+      (kind == "clip"): own(["sel" "sels" "tool" "cam"])
+      else: s1
+  to =: when(((get(c "cmd") == "rename") && (s.hist != s0.hist)) hash-map(str(get(c "id")) clojure::string/trim(str(get(c "to")))))
+  s =: if(to merge(s hash-map("sel" get(to s.sel s.sel) "sels" mapv(\(get(to _ _)) (get(s "sels") || [])) "id-draft" nil)) s)
+  gone =: s.sel && ed-doc(s) && not(some(\(_ == s.sel) ed-ids(s)))
+  =>: if((kind && gone) merge(s hash-map("sel" last(ed-sels(assoc(s "sel" first(filter(set(ed-ids(s)) (get(s "sels") || [])))))) "id-draft" nil "tags-draft" nil)) s)
+
+# Undo and redo, for the agent: only a step that it made, where that is the
+# last one. The person's own are theirs.
+defn ed-agent-undo(s c redo):
+  end =: if(redo "future" "past")
+  own =: \(boolean(get(peek(vec(get(_ end))) "call")))
+  go =: if(redo undo-redo undo-undo)
+  label =: if(redo undo-redo-label undo-label)
+  said =: if(redo "redone" "undone")
+  tool =: when((s.mode != "play") ed-tool-call(s "agent-back" [s redo] nil))
+  tl =: ed-tl-hist(s)
+  inp =: when((s.tool == "input") ed-input-hist(s))
+  cond:
+    tool: ed-cmd-ok(tool c hash-map(said str(s.tool " edit")))
+    (inp && own(inp)): ed-cmd-ok(assoc-in(s ["tools" "input" "hist"] go(inp)) c hash-map(said label(inp)))
+    (tl && own(tl) && (redo || get(ed-tl(s) "last"))): ed-cmd-ok(if(redo ed-tl-redo(s) ed-tl-undo(s)) c hash-map(said label(tl) "clip" get(ed-tl(s) "clip")))
+    (s.hist && own(s.hist)): ed-cmd-ok(ed-sels-fix(assoc(s "hist" go(s.hist))) c hash-map(said label(s.hist)))
+    else: ed-cmd-fail(s c str("the last step is not yours to " get(c "cmd")))
+
+# The step that Undo (or Redo) takes next, by its label, or nil: in the order
+# of ed-commands (main.ys), without a tool's own steps, which have none.
+defn ed-undo-next(s redo):
+  f =: if(redo undo-redo-label undo-label)
+  l =:
+    cond:
+      ed-tool-can-take-back?(s redo): nil
+      ed-input-undo-here?(s): f(ed-input-hist(s))
+      if(redo ed-tl-can-redo?(s) ed-tl-can-undo?(s)): f(ed-tl-hist(s))
+      s.hist: f(s.hist)
+      else: nil
+  =>: when(not(blank?(l)) l)
+
+defn ed-undo-hint(s redo word keys):
+  l =: ed-undo-next(s redo)
+  =>: str(word " " if(l str("\"" l "\" ") "") "(" keys ")")
+
+# ---- waiting for the person
+
+defn ed-agent-dragging?(s in):
+  held =: get(in "keys" {})
+  boolean: get(s "closing") || get(s "drag") || get(s "light-drag") || get-in(in ["mouse" "down"]) || get(held "mouse-left") || get(held "mouse-right") || get(held "mouse-middle")
+
+# An update with an agent's command: the one that came, or the one of
+# s.agent-cmd, which waited or whose answer takes a few updates.
+defn ed-agent-cmd(s in):
+  came =: when((get(in "cmd-by") == "agent") get(in "cmd"))
+  a =: if(came hash-map("cmd" came "call" get(in "cmd-call") "held" 0 "still" 0) get(s "agent-cmd"))
+  c =: get(a "cmd")
+  rest =: dissoc(in "cmd")
+  dt =: get(in "dt" 0)
+  drags =: ed-agent-dragging?(s in)
+  keyed =: seq(get(in "text")) || seq(get(in "pressed"))
+  a =: merge(a hash-map("held" if(drags (get(a "held") + dt) 0) "still" if(keyed 0 (get(a "still") + dt))))
+  types =: s.ui && ui-typing?(s.ui) && (get(a "still") < ED-AGENT-STILL)
+  waits =: not(get(a "given")) && map?(c) && not(ed-agent-looks?(get(c "cmd"))) && nil?(ed-agent-refusal(s c))
+  cond:
+    not(get(a "given") || get-in(in ["agent" "linked"])): ed-cmd-step(dissoc(s "agent-cmd") rest)
+    (waits && drags && (get(a "held") > ED-AGENT-HELD)): vector(dissoc(s "agent-cmd") second(ed-cmd-fail(s c "the person is busy in the window (a drag, or its closing) - try again in a while")))
+    (waits && (drags || types)): ed-cmd-step(assoc(s "agent-cmd" a) rest)
+    else:
+      r =: ed-cmd-step(s if(get(a "given") rest merge(rest hash-map("cmd" c "cmd-by" "agent"))))
+      s2 =: if(map?(c) ed-agent-done(s r.0 a) r.0)
+      over =: some(\(contains?(_ "cmd-reply")) r.1)
+      =>: vector(if(over dissoc(s2 "agent-cmd") assoc(s2 "agent-cmd" assoc(a "given" true))) r.1)
+
+# s1, from s0 by command a: its step, and the person's view as it was.
+defn ed-agent-done(s0 s1 a):
+  c =: get(a "cmd")
+  kind =: ed-agent-edits(get(c "cmd"))
+  if (nil?(kind) || (kind == "undo")):
+    then: s1
+    else:
+      s =: ed-agent-view-back(s0 ed-agent-joined(s0 s1 get(a "call")) c)
+      what =: ed-agent-made(s0 s)
+      =>: if(what assoc(s "msg" what) s)
+
+# The label of the step just made, for the status bar.
+defn ed-agent-made(s0 s):
+  hs =: \(merge(get(ed-tl(_) "hists") hash-map("/scene" get(_ "hist") "/input" get-in(_ ["tools" "input" "hist"]))))
+  was =: hs(s0)
+  made =: fn([[k h]] (get(peek(vec(get(h "past"))) "call") && (get(h "serial") != get(get(was k) "serial"))))
+  h =: first(filter(made hs(s)))
+  =>: when(h undo-label(second(h)))
+
+# ---- the window's side
+
+defn ed-agent-on?(s): boolean(ed-agent-may(s))
 
 # What the engine says of it, and the effect that makes it so when the menu
 # says otherwise. Returns [s effects].
@@ -39,17 +255,24 @@ defn ed-agent-update(s in):
   on =: ed-agent-on?(s)
   =>: vector(s if((get(s "desktop") && (on != some?(a))) vector(hash-map("cmd-listen" on)) []))
 
-# The Aa menu's item, after a separator.
+# The Aa menu's items, after a separator: at most one of them is on.
 defn ed-agent-items(prefs):
-  =>: vector("-" hash-map("label" "Agent may look" "hint" if(get(prefs "agent") "on" "off")))
+  item =: \(hash-map("label" _1 "hint" if((get(prefs "agent") == _2) "on" "off")))
+  =>: vector("-" item("Agent may only look" "look") item("Agent may edit" "edit"))
+
+# The prefs once the item for `may` was picked: on, or off when it was on.
+defn ed-agent-pick(prefs may):
+  if (get(prefs "agent") == may): dissoc(prefs "agent") assoc(prefs "agent" may)
 
 # The status bar's word about it, as a list.
 defn ed-agent-note(s):
   a =: get(s "agent")
+  may =: str("may " ed-agent-may(s))
   cond:
     get(a "error"): vector(str("agent - " get(a "error")))
-    get(a "linked"): vector("agent connected")
-    a: vector("agent may look")
+    get(s "agent-cmd"): vector("agent waits for you")
+    get(a "linked"): vector(str("agent connected, " may))
+    a: vector(str("agent " may))
     else: vector()
 
 # {cmd: view}: what the person has selected and looks at. "camera" is the
@@ -60,7 +283,7 @@ defn ed-cmd-look(s c):
   r =: get(ed-lay(s) "view")
   a =: ed-to-game(s r [r.0 r.1])
   b =: ed-to-game(s r [(r.0 + r.2) (r.1 + r.3)])
-  m =: hash-map("mode" s.mode "tool" get(s "tool") "selected" s.sel "selection" ed-sels(s) "camera" s.cam "message" s.msg)
+  m =: hash-map("mode" s.mode "tool" get(s "tool") "selected" s.sel "selection" ed-sels(s) "camera" s.cam "message" s.msg "may" (ed-agent-may(s) || "edit"))
   m =:
     if (s.hist && ed-3d-scene?(s)):
       then:

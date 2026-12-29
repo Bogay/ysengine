@@ -494,72 +494,95 @@ MT-ABOUT =::
     about: The Model tool's model as edited, what is wrong with it (`problems`) and what is picked (`selected`). Every model command replies these and picks the Model tool.
     params:: hash-map()
   new:
+    edits: tool
     about: Start a new model, a box 2 units a side, as New box does.
     params:: hash-map("name" {"type" "string" "optional" true "doc" "Its name, the file's too. A free one without it."})
   set:
+    edits: tool
     about: Replace the model with one given as data (docs/plugins/model.md, "Describing a model"). One undo step.
     params:: hash-map("model" {"type" "map" "doc" "name, materials and solids."})
   select:
+    edits: tool
     about: Pick a face, a point or an edge (two point numbers) of the model; with none, pick nothing.
     params:: hash-map("solid" MT-SOLID "face" {"type" "int" "min" 0 "optional" true} "point" {"type" "int" "min" 0 "optional" true} "edge" {"type" "list" "optional" true})
   move:
+    edits: tool
     about: Move the picked face, point or edge, or with solid a whole solid and its paint.
     params:: hash-map("by" {"type" "list" "items" "number" "min" 3 "max" 3 "doc" "[x y z] in the world."} "solid" {"type" "int" "min" 0 "optional" true "doc" "Move this whole solid instead of the pick."})
   turn:
+    edits: tool
     about: Turn a whole solid round a line through its middle - a quarter round the upright line without degrees and axis. Paint not saved yet turns with it; saved paint on it is lost.
     params:: hash-map("solid" MT-SOLID "degrees" {"type" "number" "optional" true "doc" "Counter-clockwise seen from the axis's far end (90 without it)."} "axis" {"type" "string" "optional" true "doc" "x, y or z (y without it)."} "about" {"type" "list" "items" "number" "min" 3 "max" 3 "optional" true "doc" "A point of the line, [x y z] (the middle of the solid's box without it)."})
   scale:
+    edits: tool
     about: Scale the picked face about its middle, which tapers the solid it closes, or with solid a whole solid about the middle of its foot. A face left bent by it is cut into triangles.
     params:: hash-map("factor" {"doc" "A number above 0, or [x y z] of them for the world's axes."} "solid" {"type" "int" "min" 0 "optional" true "doc" "Scale this whole solid instead of the picked face."} "about" {"type" "list" "items" "number" "min" 3 "max" 3 "optional" true "doc" "The point that stays where it is, [x y z]."})
   copy:
+    edits: tool
     about: Add a copy of a solid to the model, moved by a step - beside it along x without by. The copy is picked and is the model's last solid. Paint is not copied.
     params:: hash-map("solid" MT-SOLID "by" {"type" "list" "items" "number" "min" 3 "max" 3 "optional" true "doc" "[x y z] from the solid to its copy."})
   remove:
+    edits: tool
     about: Take a solid out of the model. The solids after it count one down.
     params:: hash-map("solid" {"type" "int" "min" 0})
   add:
+    edits: tool
     about: Add the solids of a saved model to this one, as Add beside it in the list does - beside what is there along x without at. They are picked as one with Whole on, and the reply's `solid` is the number of the first. Its materials come along, its paint does not.
     params:: hash-map("name" {"type" "string" "doc" "The model's name in models/, without .yaml."} "at" {"type" "list" "items" "number" "min" 3 "max" 3 "optional" true "doc" "[x y z] where the added model's own origin goes."})
   face:
+    edits: tool
     about: Delete or flip the picked face, or make it show from both sides or one.
     params:: hash-map("do" {"type" "string" "doc" "delete, flip, double or single."})
   shape:
+    edits: tool
     about: Add a solid from an outline pushed out of the ground or of a face (into it with a negative height), as Draw does. Its far face is picked after.
     params:: hash-map("shape" {"type" "string" "doc" "rect (from, to), circle (centre, radius) or poly (points)."} "from" MT-AB "to" MT-AB "centre" MT-AB "radius" {"type" "number" "optional" true} "sides" {"type" "int" "min" 3 "max" 256 "optional" true "default" 24} "points" {"type" "list" "optional" true "doc" "A poly's corners, each [a b]."} "solid" MT-SOLID "face" {"type" "int" "min" 0 "optional" true "doc" "The face to draw on; the ground without it."} "height" {"type" "number" "optional" true "doc" "1 on the ground and 0.25 on a face without it."} "material" {"type" "string" "optional" true} "smooth" {"type" "bool" "optional" true "doc" "Round sides; true for a circle without it."})
   cut:
+    edits: tool
     about: Cut a face in two along the straight line between two points of its outline, as Cut does. Faces across the edges the points are on get the new points, so the solid stays closed. The first piece keeps the face's number; the second is the solid's last face.
     params:: hash-map("solid" MT-SOLID "face" {"type" "int" "min" 0} "from" {"type" "list" "items" "number" "min" 3 "max" 3 "doc" "[x y z] on an edge or a corner of the face."} "to" {"type" "list" "items" "number" "min" 3 "max" 3})
   fill:
+    edits: tool
     about: Put a face on every opening of a solid (of every solid without `solid`), as Fill does.
     params:: hash-map("solid" {"type" "int" "min" 0 "optional" true})
   pocket:
+    edits: tool
     about: Push an outline into a face, as Draw's In and Through do. It gives a pocket `depth` deep whose floor is picked, or with `through` a hole out through the face behind (a window, a door into a shell). The outline is given as model-shape's, on the face's plane; it may go over the face's edge, but its middle must lie on the face.
     params:: hash-map("solid" MT-SOLID "face" {"type" "int" "min" 0} "shape" {"type" "string" "doc" "rect (from, to), circle (centre, radius) or poly (points)."} "from" MT-AB "to" MT-AB "centre" MT-AB "radius" {"type" "number" "optional" true} "sides" {"type" "int" "min" 3 "max" 256 "optional" true "default" 24} "points" {"type" "list" "optional" true "doc" "A poly's corners, each [a b]."} "depth" {"type" "number" "optional" true "default" 0.25} "through" {"type" "bool" "optional" true})
   shell:
+    edits: tool
     about: Hollow a solid into a shell with walls `thickness` thick, as Shell does. It works for a convex solid with three faces to a corner and no holes.
     params:: hash-map("solid" MT-SOLID "thickness" {"type" "number" "optional" true "default" 0.25})
   join:
+    edits: tool
     about: Join two solids into one where a face of one lies wholly on a face of the other, as Join does, and tidy the result. The joined solid takes the lower number's place and later solids move up one. Without `with`, the first solid it touches.
     params:: hash-map("solid" MT-SOLID "with" {"type" "int" "min" 0 "optional" true})
   boolean:
+    edits: tool
     about: Put two closed solids together where they go through each other. `union` makes them one, `subtract` takes `with` away from `solid`, `intersect` keeps what both have. Both go and the result takes the place of `solid`; more parts are added at the end, and the reply's `solids` are the numbers of all. The inside of a cut has the materials of `with`. Fails, and changes nothing, when they don't touch or nothing would be left.
     params:: hash-map("solid" MT-SOLID "with" {"type" "int" "min" 0 "doc" "The second solid, the one taken away."} "op" {"type" "string" "doc" "union, subtract or intersect."})
   hole:
+    edits: tool
     about: The holes cut with model-boolean's subtract or model-pocket, which can still be moved. `list` replies them as `holes`, each with its `solid` and `hole` numbers, the box `from` `to` of what it cut out and `faces`, the way it looks out. `move` slides one along its wall by `by`; the part of `by` into the wall makes it deeper. `copy` cuts a second one, beside it without `by`. `delete` closes the wall. An edit near a hole can settle it - it stays, and is no longer listed. Fails, and changes nothing, when the hole would leave the solid or cut it in two.
     params:: hash-map("do" {"type" "string" "optional" true "default" "list" "doc" "list, move, copy or delete."} "solid" MT-SOLID "hole" {"type" "int" "min" 0 "optional" true "default" 0 "doc" "The solid's hole, counted from 0."} "by" {"type" "list" "items" "number" "min" 3 "max" 3 "optional" true "doc" "[x y z], how far it goes."})
   tidy:
+    edits: tool
     about: Make faces that lie in one plane, share an edge and look the same one face, and drop needless points, as Tidy does, in a solid or in every solid. Faces and points are renumbered.
     params:: hash-map("solid" {"type" "int" "min" 0 "optional" true})
   material:
+    edits: tool
     about: Add a material to the model or change its image, size and colour. A material's meshes are named after it. With remove, take away one no face has.
     params:: hash-map("name" {"type" "string" "doc" "Letters, digits, - and _."} "texture" {"type" "string" "optional" true "doc" "An image in assets/, without .png."} "size" {"type" "number" "optional" true "doc" "World units one repeat of the image covers (1 without it)."} "color" {"type" "string" "optional" true "doc" "The material's own colour as six hex digits after a hash sign, times its image's when it has one; null takes it away."} "remove" {"type" "bool" "optional" true})
   assign:
+    edits: tool
     about: Give a face, or without face every face of a solid, a material, as To face and To solid do. A material the model doesn't have yet is added.
     params:: hash-map("material" {"type" "string"} "solid" MT-SOLID "face" {"type" "int" "min" 0 "optional" true})
   paint:
+    edits: tool
     about: Paint a stroke on the model's paint layer through points of a face, as dragging the brush in Paint mode does - a ball at each point, so paint near an edge runs onto the next face. The first stroke gives the model its paint layer. Undo takes a stroke back while the tool is in Paint mode.
     params:: hash-map("solid" MT-SOLID "face" {"type" "int" "min" 0} "points" {"type" "list" "doc" "Points [x y z] on the face."} "color" {"type" "string" "optional" true "doc" "As '#c62828'; with two more digits, see-through."} "size" {"type" "number" "optional" true "doc" "The brush's radius in units (0.2 without it)."} "erase" {"type" "bool" "optional" true})
   stamp:
+    edits: tool
     about: Stamp a region of one of the game's sheets on the model as paint, as clicking with Stamp in Paint mode does - upright on a wall, and folded onto the next face where it reaches over an edge. The regions are the named ones of assets/<sheet>.atlas.json.
     params:: hash-map("solid" MT-SOLID "face" {"type" "int" "min" 0} "at" {"type" "list" "items" "number" "min" 3 "max" 3 "doc" "The stamp's centre [x y z], a point of the face."} "sheet" {"type" "string"} "region" {"type" "string"} "width" {"type" "number" "optional" true "doc" "In units (1 without it); the height follows the region's shape."} "turn" {"type" "int" "optional" true "doc" "Quarter turns."})
   save:
@@ -568,3 +591,60 @@ MT-ABOUT =::
 
 defn ed-modeller-cmds():
   =>: hash-map("model-get" vector(mt-cmd-get nil MT-ABOUT.get) "model-new" vector(mt-cmd-new nil MT-ABOUT.new) "model-set" vector(mt-cmd-set nil MT-ABOUT.set) "model-select" vector(mt-cmd-select nil MT-ABOUT.select) "model-move" vector(mt-cmd-move nil MT-ABOUT.move) "model-turn" vector(mt-cmd-turn nil MT-ABOUT.turn) "model-copy" vector(mt-cmd-copy nil MT-ABOUT.copy) "model-scale" vector(mt-cmd-scale nil MT-ABOUT.scale) "model-remove" vector(mt-cmd-remove nil MT-ABOUT.remove) "model-add" vector(mt-cmd-add nil MT-ABOUT.add) "model-face" vector(mt-cmd-face nil MT-ABOUT.face) "model-shape" vector(mt-cmd-shape nil MT-ABOUT.shape) "model-cut" vector(mt-cmd-cut nil MT-ABOUT.cut) "model-fill" vector(mt-cmd-fill nil MT-ABOUT.fill) "model-pocket" vector(mt-cmd-pocket nil MT-ABOUT.pocket) "model-shell" vector(mt-cmd-shell nil MT-ABOUT.shell) "model-join" vector(mt-cmd-join nil MT-ABOUT.join) "model-boolean" vector(mt-cmd-boolean nil MT-ABOUT.boolean) "model-hole" vector(mt-cmd-hole nil MT-ABOUT.hole) "model-tidy" vector(mt-cmd-tidy nil MT-ABOUT.tidy) "model-material" vector(mt-cmd-material nil MT-ABOUT.material) "model-assign" vector(mt-cmd-assign nil MT-ABOUT.assign) "model-paint" vector(mt-cmd-paint nil MT-ABOUT.paint) "model-stamp" vector(mt-cmd-stamp nil MT-ABOUT.stamp) "model-save" vector(mt-cmd-save nil MT-ABOUT.save))
+
+# ---- an agent at the window (editor/src/37-agent.ys)
+#
+# "agent" in the tool's state is what its last call did: {"call" "undo"
+# "strokes"} with the steps and strokes as they were after it, "step" when it
+# made a step and "stroke" when it painted. It counts while the person has
+# done nothing since.
+
+defn mt-agent-last(st):
+  mine =: get(st "agent")
+  when (mine && (get(mine "undo") == get(st "undo")) && (get(mine "strokes") == get(st "strokes"))): mine
+
+# What a command of this call did joins the call's step, or its stroke.
+defn ed-modeller-agent-step(s0 s call):
+  a =: mt-state(s0)
+  b =: mt-state(s)
+  st =: mt-agent-joined(a b call)
+  =>: if((st == b) s assoc(mt-set(s st) "msg" "Agent - Model"))
+
+# The same for command `name` of an agent, whose file came just now: its
+# change is made before the editor's commands run (mt-added, mt-stamp-atlases).
+defn mt-agent-came(s name a b):
+  =>: if((get-in(s ["agent-cmd" "cmd" "cmd"]) == name) mt-agent-joined(a b get-in(s ["agent-cmd" "call"])) b)
+
+# The tool's state b, from a by a command of this call.
+defn mt-agent-joined(a b call):
+  edited =: get(a "undo") != get(b "undo")
+  # The first stroke also gives the model its paint layer, which is a step.
+  drew =: count(get(b "strokes")) > count(get(a "strokes"))
+  changed =: edited || (get(a "strokes") != get(b "strokes"))
+  mine =: mt-agent-last(a)
+  mine =: if((get(mine "call") == call) mine {})
+  kept =: when(edited get(peek(vec(get(b "undo"))) "paint-kept"))
+  # The paint before a step has the call's strokes in it: a step of its own.
+  joins =: edited && get(mine "step") && not(kept && get(mine "stroke"))
+  undo =: vec(get(a "undo"))
+  first-kept =: get(peek(undo) "paint-kept")
+  strokes =: vec(get(b "strokes"))
+  st =:
+    cond:
+      (joins && kept && not(first-kept)): assoc(b "undo" conj(pop(undo) assoc(peek(undo) "paint-kept" kept)))
+      joins: assoc(b "undo" undo)
+      else: b
+  st =: if((drew && get(mine "stroke") && not(get(b "psaving"))) assoc(st "strokes" conj(pop(pop(strokes)) into(peek(pop(strokes)) peek(strokes)))) st)
+  now =: hash-map("call" call "undo" get(st "undo") "strokes" get(st "strokes") "step" boolean(edited || get(mine "step")) "stroke" boolean(drew || get(mine "stroke")))
+  =>: if(changed merge(st hash-map("agent" now "edit-key" nil)) b)
+
+# Take the agent's last stroke (in Paint mode) or step back.
+defn ed-modeller-agent-back(s redo):
+  st =: mt-state(s)
+  mine =: when(not(redo) mt-agent-last(st))
+  left =: fn([s2 k] (let [st2 (mt-state s2)] (mt-set s2 (assoc st2 "agent" (merge mine (hash-map k false "undo" (get st2 "undo") "strokes" (get st2 "strokes")))))))
+  cond:
+    get(st "psaving"): nil
+    (get(mine "stroke") && (get(st "mode") == "paint")): left(mt-set(s mt-paint-take-back(st false)) "stroke")
+    get(mine "step"): left(mt-model-take-back(s st false) "step")
+    else: nil

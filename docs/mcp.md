@@ -231,9 +231,9 @@ and the agent sees which one you mean:
 ```
 
 1. Open the game with `gay edit examples/games/ledge`.
-2. Turn on **Agent may look** in the Aa menu, at the right end of the toolbar. It is off until you do,
-   and stays on for the editor windows you open later.
-3. Ask the agent. The status bar says "agent connected" while one is.
+2. Turn on **Agent may only look** or **Agent may edit** in the Aa menu, at the right end of the
+   toolbar. Both are off until you do, and your choice stays for the editor windows you open later.
+3. Ask the agent. The status bar says "agent connected" while one is, and what it may do.
 
 ```text
 run      {"commands": [{"cmd": "view"}, {"cmd": "get", "id": "crate3"}]}
@@ -241,9 +241,30 @@ picture  {}
 ```
 
 `view` replies the entities you have selected (`selection`), the picked tool, the camera and, while you
-play, the game's values of the selected entity (`live`). `picture` is your window as you see it. The
-agent may only look: commands that change something are refused, `commands` lists the others, and what
-you have open, selected and in view stays as it is.
+play, the game's values of the selected entity (`live`). `picture` is your window as you see it. An
+agent that may look changes nothing: other commands are refused, `commands` lists the ones it has, and
+what you have open, selected and in view stays as it is.
+
+An agent that may edit works on the same scene as you, and you see each change at once:
+
+```text
+run      {"commands": [{"cmd": "set", "id": "crate3", "path": "scale", "value": [1, 1.5]},
+                       {"cmd": "set", "id": "crate4", "path": "scale", "value": [1, 1.5]}]}
+```
+
+- What one call changes is one undo step, called "Agent - 2 changes" in the status bar and over the
+  Undo button. Ctrl+Z takes back the last step, whether it is yours or the agent's; the agent can only
+  take back its own, while it is the last. A clip, `input.yaml` and a model have steps of their own, so
+  a call that changes the scene and a clip makes one in each.
+- A change waits while you hold a mouse button or type in a field, and fails after a minute of
+  dragging. A field you have left alone for 5 seconds doesn't hold it up.
+- You save. Commands that write files are refused, such as `save`, `new-scene`, `delete-scene` and
+  `prefab-from`, and so are those whose change Undo doesn't take back: tilesets, effects and frame clips.
+  Your Save writes the agent's changes along with yours.
+- Your tool, selection and camera stay as they are, unless the agent uses a command that is there to
+  change them (`select`, `tool`, `open`, `play`, `view-3d`), which it is told to do only when you ask.
+  A key binding and a model change only while their tool is picked, and a clip not while the Timeline
+  is open on another, so that you see what happens.
 
 The window listens on this machine only (127.0.0.1) and wants a key that is new each time. The agent's
 side finds both in your data folder, in a file that only you can read. One agent connects at a time, and
@@ -307,6 +328,8 @@ Their replies have the open `scene` and `dirty`, which is true while it has chan
 - The editor's server does not see edits to the open scene's file from outside until it saves, which
   merges the two; `restart` reads everything again.
 - It doesn't play a game's window or page that was open before it.
+- With `--edit --window` the agent changes no files of the game through the editor, but one that can
+  edit files itself still can. The editor merges such a change into the open scene.
 - With `--edit --window` the agent and the editor run on the same system: one in WSL doesn't find a
   window of Windows. The editor in the browser takes no agent.
 - A browser slows down a page in a hidden tab, and a phone stops it when the screen is off: keep the

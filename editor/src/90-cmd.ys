@@ -894,9 +894,28 @@ defn ed-cmd-auto-collider(s c):
   kind =: get(c "kind" "box")
   if some(\(_ == kind) ["box" "ball" "capsule" "hull" "mesh"]):
     then:
-      r =: ed-ph3-auto(s str(get(c "id")) kind)
-      =>: vector(r.0 vec(concat(r.1 vector(ed-cmd-reply(r.0 c hash-map("id" str(get(c "id")) "kind" kind))))))
+      r =: ed-ph3-auto-ask(s str(get(c "id")) kind "mesh-auto")
+      if r:
+        then: vector(assoc(s "cmd-wait" hash-map("auto" r.0 "cmd" c)) vector(r.1))
+        else: ed-cmd-fail(s c str(get(c "id") " has no mesh look to make a collider from"))
     else: ed-cmd-fail(s c "kind needs box, ball, capsule, hull or mesh")
+
+# The engine told the mesh's size and triangles: the collider is made, and
+# the reply has it. Returns [s effects].
+defn ed-cmd-auto-step(s in):
+  w =: get(s "cmd-wait")
+  auto =: get(w "auto")
+  c =: get(w "cmd")
+  ans =: when(auto get-in(in ["picks" str("mesh-auto/" get(auto "mesh"))]))
+  if nil?(ans):
+    then: vector(s [])
+    else:
+      s1 =: ed-ph3-apply-auto(merge(dissoc(s "cmd-wait") {"msg" ""}) auto ans)
+      e =: ed-entity(s.scene ed-doc(s1) get(auto "id"))
+      cond:
+        nil?(e): ed-cmd-fail(dissoc(s "cmd-wait") c str("no entity " get(auto "id")))
+        not(blank?(get(s1 "msg"))): ed-cmd-fail(s1 c s1.msg)
+        else: ed-cmd-ok(assoc(s1 "msg" s.msg) c hash-map("id" get(auto "id") "kind" get(auto "kind") "body" get(e "body")))
 
 # trace-collider id ("tolerance" in pixels, default 1; "cut", the alpha a
 # pixel needs, 0..1, default 0.5): trace the entity's sprite look into poly
@@ -1048,7 +1067,8 @@ ED-CMDS =::
 # A plugin p adds commands by defining ed-p-cmds(), which returns a map
 # like ED-CMDS: {name [f need]}, or [f need info] with what agents are told:
 # {"about" text "params" {name schema}}, "sends" true when it sends
-# something to a server, and "looks" true when it only tells something
+# something to a server, "looks" true when it only tells something, and
+# "edits" "scene" or "tool" when an agent may run it in a window
 # (37-agent.ys). With an about, `gay mcp --edit` offers it as a tool
 # of its own (docs/mcp.md). A command that waits for several answers
 # keeps {"plugin" p ...} in s.cmd-wait; ed-p-cmd-step(s in) -> [s fx] then
@@ -1062,7 +1082,7 @@ defn ed-cmd-commands(s c by):
   row =: fn([[name h]] merge(get(h 2) {"name" name}))
   # The editor's own go last, as ed-cmd-run looks them up first.
   all =: merge(ed-plugin-cmds() ED-CMDS {"shot" []})
-  all =: if((by == "agent") into({} filter(\(ed-agent-may?(s first(_) second(_))) all)) all)
+  all =: if((by == "agent") into({} filter(\(ed-agent-may?(s first(_))) all)) all)
   =>: ed-cmd-ok(s c {"commands" mapv(row sort-by(first all))})
 
 defn ed-cmd-plugin-step(s in):
@@ -1094,9 +1114,13 @@ defn ed-cmd-run-1(s c by):
 # This update's command (input.cmd) and the reply to a waiting one.
 # Returns [s effects].
 defn ed-cmd(s in):
+  if ((get(in "cmd-by") == "agent") || get(s "agent-cmd")): ed-agent-cmd(s in) ed-cmd-step(s in)
+
+defn ed-cmd-step(s in):
   sl0 =: ed-cmd-slice-step(s in)
-  tr =: ed-cmd-trace-step(sl0.0 in)
-  sl =: vector(tr.0 vec(concat(sl0.1 tr.1)))
+  au =: ed-cmd-auto-step(sl0.0 in)
+  tr =: ed-cmd-trace-step(au.0 in)
+  sl =: vector(tr.0 vec(concat(sl0.1 au.1 tr.1)))
   pl =: ed-cmd-plugin-step(sl.0 in)
   hw =: ed-cmd-host-step(pl.0 in)
   w0 =: ed-cmd-waited(hw.0 in)

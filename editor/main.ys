@@ -358,6 +358,7 @@ defn ed-commands(s ui in lay):
   redo? =: ui-clicked?(ui "redo") || get(keys "redo")
   # With the Input tool on, they take back input.yaml edits (56-input.ys);
   # a tool with a take-back hook takes back its own first (25-tools.ys).
+  next =: when((undo? || redo?) ed-undo-next(s not(undo?)))
   tool-undo =: when(((undo? || redo?) && (s.mode != "play")) ed-tool-call(s "take-back" [s boolean(redo?)] nil))
   s =:
     cond:
@@ -369,6 +370,8 @@ defn ed-commands(s ui in lay):
       (redo? && ed-tl-can-redo?(s)): ed-tl-redo(s)
       (redo? && s.hist): assoc(s "hist" undo-redo(s.hist))
       else: s
+  # An agent's step gone (37-agent.ys) is told: it may not be the one the person had in mind.
+  s =: if((next && clojure::string/starts-with?(next "Agent - ")) assoc(s "msg" str(if(undo? "undid \"" "redid \"") next "\"")) s)
   s =: if(ui-clicked?(ui "snap") merge(s {"snap" not(boolean(s.snap)) "prefs" assoc(ed-prefs(s) "snap" not(boolean(s.snap)))}) s)
   s =: if(ui-clicked?(ui "cam-overlay") assoc(s "cam-overlay" not(get(s "cam-overlay" true))) s)
   # The icon toolbar's tool and gizmo buttons, and the panels' header

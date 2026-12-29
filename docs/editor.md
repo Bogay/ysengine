@@ -1464,7 +1464,7 @@ stderr). A `tag` in a command comes back in its reply.
 |---|---|
 | `{cmd: scenes}` | the scenes, the prefabs, `no-game` (no `main.ys` yet), the selection, and the files with unsaved changes (`unsaved`) |
 | `{cmd: get}` / `{cmd: get, id: x}` / `{cmd: get, prefab: p}` | the open scene's YAML; one entity, as written, `merged` with its prefab, and its `world` pose (under its parents); a prefab |
-| `{cmd: view}` | what the person at an [open window](mcp.md#in-the-editor-window-you-have-open) has selected and looks at: `selected`, the whole `selection`, `mode`, `tool`, the view's `camera` and the part of a 2D world it `shows` (`[x, y, w, h]`), or `camera-3d` (`at`, `target`) in a 3D scene; while playing also `playing`, `tick` and `live`, the game's values of the selected entity |
+| `{cmd: view}` | what the person at an [open window](mcp.md#in-the-editor-window-you-have-open) has selected and looks at: `selected`, the whole `selection`, `mode`, `tool`, the view's `camera` and the part of a 2D world it `shows` (`[x, y, w, h]`), or `camera-3d` (`at`, `target`) in a 3D scene; `may` is `look` or `edit`, what an agent may do; while playing also `playing`, `tick` and `live`, the game's values of the selected entity |
 | `{cmd: open, scene: s}` | open a scene (refused with unsaved changes unless `discard: true`) |
 | `{cmd: new-scene, scene: s}` | make an empty scene file and open it (same rule) |
 | `{cmd: rename-scene, to: t}` | rename the open scene and its file. Code that loads it by name needs the new one. Replies `renamed`, the old name |
@@ -1473,8 +1473,8 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: add, entity: {...}}` | add an entity; its id is made free, and one with a `prefab` gets the size Add gives. Replies `id` |
 | `{cmd: set, id: x, path: look.color, value: '#f00'}` | set a value (`path`: a dotted string or a list; numbers index lists). `set: {pos: [1, 2], props.hp: 3}` sets several in one undo step. A null value drops the entity's own value, so its prefab's shows; `value: {$delete: true}` removes the prefab's value instead (see [prefab overrides](prelude/scene.md#prefab-overrides)) |
 | `{cmd: rename, id: x, to: y}` | rename an entity and the joints and children that name it |
-| `{cmd: duplicate, id: x}` / `{cmd: delete, id: x}` | as the buttons do (both take its children; delete drops their joints too) |
-| `{cmd: attach, id: x, parent: p}` / `{cmd: detach, id: x}` | make x a child of p, or a root, keeping where it is in the world (as a drop on the entity list). Replies the `entity` and its `world` pose; a parent inside x's subtree is refused |
+| `{cmd: duplicate, id: x}` / `{cmd: delete, id: x}` | copy the entity with its children, as the button does; delete it with its children and their joints |
+| `{cmd: attach, id: x, parent: p}` / `{cmd: detach, id: x}` | make x a child of p (not of one inside its own subtree), keeping where it is in the world; make x a root, keeping where it is too. Both work as a drop on the entity list and reply the `entity` and its `world` pose |
 | `{cmd: select, id: x}` | select it (a shot shows its box and the inspector); no id deselects |
 | `{cmd: prefab-from, id: x, name: p}` | as Assets' New from selected: writes `prefabs/p.yaml` from the entity and its children (the name defaults to the entity's), and the entity keeps its id, place and the prefab. `replace: true` writes over a prefab that is there. Replies `prefab` and the names of its `children` |
 | `{cmd: prefab-unpack, id: x}` | as Unpack: x becomes a plain entity, and its prefab's children entities `x/<child>` under it. Replies their ids as `children` |
@@ -1522,10 +1522,10 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: input-action, action: fire, to: shoot, repeat: 0.2}` | rename an action (`to`) or set its repeat (0 or null turns it off); alone it makes an empty action; `delete: true` removes it from the file (a default name goes back to the default) |
 | `{cmd: input-set, deadzone: 0.25}` | the file's dead zone for sticks and triggers (null: the default, 0.2) |
 | `{cmd: input-save}` / `{cmd: input-revert}` | write `input.yaml` (replies once it is written); go back to the file |
-| `{cmd: undo}` / `{cmd: redo}` | one step (a tool's own edit when the picked tool keeps its own steps, the last clip edit when that was the last edit, as ctrl+z); replies what it undid or redid |
+| `{cmd: undo}` / `{cmd: redo}` | take back one step (a tool's own edit when the picked tool keeps its own steps, the last clip edit when that was the last edit, as ctrl+z); make one step again. Both reply what they undid or redid |
 | `{cmd: scene-set, path: camera.zoom, value: 2}` | set a scene-level value (the twin of `set`): `camera.*`, `size` or any key but `entities`, `layers` (see `layer-set`) and `joints`. `set: {camera.follow: hero, size: [320, 180]}` sets several in one undo step; a null value drops one (and a map left empty). Replies `values` (each path as it is now) and `camera`, the camera as the game starts it (with `limits: tilemap` as numbers, and `target`) |
 | `{cmd: view-3d, cut: true, cut-y: 2.5, bright: true}` | the 3D tool's view: Cut above y (`cut`, at `cut-y`), Full bright (`bright`), gizmo `mode` (move/rotate/scale), `space` (world/local), `ortho`, and the snap steps `snap-move`/`snap-angle`/`snap-scale` (remembered between sessions), each optional; a `shot` with the `3d` tool on shows them. Replies the whole view |
-| `{cmd: auto-collider, id: crate1, kind: hull}` | generate a collider from the entity's mesh (box, ball, capsule, hull, mesh) |
+| `{cmd: auto-collider, id: crate1, kind: hull}` | generate a collider from the entity's mesh (box, ball, capsule, hull, mesh); replies the `body` once the engine has read the mesh |
 | `{cmd: trace-collider, id: ship, tolerance: 1, cut: 0.5}` | trace the entity's sprite look into convex `poly` parts, as the physics tool's Trace sprite does (`tolerance` in pixels, default 1; `cut`, the alpha a pixel needs, between 0 and 1, default 0.5); one undo step. Replies `parts`, `points` and the `body` once the image is read |
 | `{cmd: physics-preview, action: step}` | the physics preview (2D and 3D): on, off, play, pause, step, reset; replies the preview state without its poses |
 | `{cmd: preview-camera}` | the view shows what the scene camera shows at the start, as Preview camera does (so a `shot` after shows it); `home: true` goes back. Replies `view` |
@@ -1684,6 +1684,8 @@ the Select tool has it:
 | `ed-t-viewport(s r)` | map | Options merged into the view's `host-viewport` (`camera3d`, `camera`). |
 | `ed-t-layout(s lay)` | layout | Changes the window's layout (`view`, `left`, `right`, ...), as the Code tool does to make room. |
 | `ed-t-take-back(s redo)` | s or nil | Undo (redo when `redo` is true) the tool's own edits, for ctrl+z and the toolbar's Undo and Redo; nil when it has nothing to take back, and the scene's undo runs. |
+| `ed-t-agent-step(s0 s call)` | s | An agent at the [open window](mcp.md#in-the-editor-window-you-have-open) ran a command that took `s0` to `s`: joins it with what the same `call` did before, so that `take-back` takes one step for all of it. |
+| `ed-t-agent-back(s redo)` | s or nil | Undo for that agent: takes back a step only when the agent made it and nothing came after. |
 | `ed-t-ticking?(s)` | bool | true keeps the editor updating 60 times a second while not playing (a preview that animates). |
 
 A tool keeps its own state in `s.tools.t` (`ed-tool-state(s)`,

@@ -909,7 +909,10 @@ A plugin can add to the rest of the editor too (these don't make it a tool eithe
   also a tool of its own for agents in [`gay mcp --edit`](mcp.md#editing-scenes); the schemas are those
   of [`schema-check`](schema.md). `"sends" true` marks one that sends something to a server: it runs
   only with `--live`. `"looks" true` marks one that only tells something: an agent connected to an
-  [open editor window](mcp.md#in-the-editor-window-you-have-open) may run it.
+  [open editor window](mcp.md#in-the-editor-window-you-have-open) may run it. `"edits" "scene"` marks
+  one that changes the open scene with `ed-edit` and writes no file, which an agent that may edit can
+  run too; `"edits" "tool"` one that makes undo steps of the plugin's own tool, and runs only while
+  that tool is picked. An agent gets no command without either.
 - A tool's `ed-<name>-delete-key(s)` takes the Delete key: returning a state
   keeps it from deleting the selected entities (the Path tool removes a node).
 
