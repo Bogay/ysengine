@@ -387,6 +387,7 @@ sb-parts =: scene-impl-scale-shape({"shapes" [{"shape" "hull" "positions" [1 1 1
   near("draw polyline turned and scaled" get(scene-impl-cmd({"polyline" [[0 0] [10 0]] "width" 4} [5 5] 1.5707963 2 "p") "polyline") [[5 5] [5 25]])
   near("draw flat polyline stays flat" get(scene-impl-cmd({"polyline" [0 0 10 0] "width" 4} [5 5] 1.5707963 2 "p") "polyline") [5 5 5 25])
   near("draw flat poly" get(scene-impl-cmd({"poly" [0 0 10 0 0 10]} [1 2] 0 1 "p") "poly") [1 2 11 2 1 12])
+  near("an arc turns with its entity" get(scene-impl-cmd({"circle" 5 "arc" [0 1]} [1 2] 0.5 2 "p") "arc") [0.5 1.5])
   expect("polyline fields pass" get(scene-impl-cmd({"polyline" [[0 0] [10 0]] "width" 4} [5 5] 0 1 "p") "width") 4)
   near("draw scaled circle" get(sf-draw.4 "circle") [10 20 10])
   expect("layer z order" map(\(get(_ "id")) sz-draw) ["back" "low" "shadow" "mid" "coin" "front" "hero"])

@@ -1,0 +1,21 @@
+!ys-0
+
+# A shot empties the pie and heats the ring; a hot turret waits.
+
+click =:: {mouse: {x: 400, y: 100, pressed: true}}
+
+defn run(s in n): nth(iterate(\(test-step(_ in)) s) n)
+
+shot =: test-step(test-init(1) click)
+again =: test-step(shot click)
+later =: test-step(run(shot {} 50) click)
+hot =: reduce(fn([s _] test-step(run(s {} 46) click)) shot range(6))
+
+defn arcs(s): keep(\(get(_ "arc")) view(s))
+
+=>: check(
+  expect("a click fires at the mouse" vector(shot.hits shot.aim) [1 [400 100]])
+  expect("not again before it has loaded" again.hits 1)
+  expect("then it does" later.hits 2)
+  expect("a hot turret waits for the ring to fall" (hot.hits < 7) true)
+  expect("the heat ring, its track and the pie are arcs" count(arcs(shot)) 3))

@@ -151,13 +151,11 @@ impl<'a> Builder<'a> {
         let at = |ps: &[[f32; 2]]| ps.iter().map(|&p| apply(m, p)).collect::<Vec<_>>();
         let rot = num(cmd, "rot", 0.0);
         // The same polygon circle_shape draws, so the outline hugs the body.
-        let k = (m[0] * m[3] - m[1] * m[2]).abs().sqrt();
-        let ring = |[x, y, r]: [f32; 3]| {
-            let n = ((r * k * 0.8) as usize).clamp(12, 64);
-            (0..n).map(|i| {
-                let a = i as f32 / n as f32 * std::f32::consts::TAU;
-                [x + r * a.cos(), y + r * a.sin()]
-            }).collect::<Vec<_>>()
+        let k = self.zoom();
+        let fill = cmd.get("fill").and_then(N::as_bool).unwrap_or(true);
+        let ring = |c: [f32; 3], arc: Sweep, edges: &mut Vec<_>| {
+            let (pts, closed) = circle_outline(c, arc, fill, circle_sides(c[2] * k));
+            if closed { closed_edges(&at(&pts), edges) } else { open_edges(&at(&pts), edges) }
         };
         let mut edges = Vec::new();
         if let Some(r) = cmd.get("rect").filter(|r| r.is_list()) {
@@ -166,7 +164,7 @@ impl<'a> Builder<'a> {
             }
         } else if let Some(c) = cmd.get("circle").filter(|c| c.is_list()) {
             if let Some(c) = fixed(Some(c)) {
-                closed_edges(&at(&ring(c)), &mut edges);
+                ring(c, arc_key(cmd)?, &mut edges);
             }
         } else if let Some(r) = cmd.get("rects") {
             let a = batch_nums(r, 4, "rects")?;
@@ -177,8 +175,10 @@ impl<'a> Builder<'a> {
             }
             edges.extend(without_shared(boxes));
         } else if let Some(c) = cmd.get("circles") {
-            for q in batch_nums(c, 3, "circles")?.chunks_exact(3) {
-                closed_edges(&at(&ring([q[0], q[1], q[2]])), &mut edges);
+            let all = batch_nums(c, 3, "circles")?;
+            let arcs = circle_arcs(cmd, all.len() / 3)?;
+            for (i, q) in all.chunks_exact(3).enumerate() {
+                ring([q[0], q[1], q[2]], arcs.of(i), &mut edges);
             }
         } else if let Some(l) = cmd.get("line").filter(|l| l.is_list()) {
             if let Some([x1, y1, x2, y2]) = fixed(Some(l)) {
@@ -354,12 +354,16 @@ impl<'a> Builder<'a> {
         }
     }
 
-    pub(super) fn rect_shape(&mut self, r: [f32; 4], rot: f32, fill: bool, lw: f32, color: [f32; 4]) {
+    pub(super) fn rect_shape(&mut self, r: [f32; 4], rot: f32, pen: Option<Pen>, color: [f32; 4]) -> Result<(), String> {
         let pts = rotated(r, rot);
-        if fill {
-            return self.solid_quad(pts, color);
+        let Some(pen) = pen else {
+            self.solid_quad(pts, color);
+            return Ok(());
+        };
+        if pen.dash.is_some() && self.ids.is_none() {
+            return self.polygon(&pts, Some(pen), color);
         }
-        let (lw, color) = self.line_look(lw, color);
+        let (lw, color) = self.line_look(pen.width, color);
         // Drawn between two rects, half the outline's width to each side.
         let (hw, [x, y, w, h]) = (lw.abs() / 2.0, r);
         let (x, y, w, h) = (x.min(x + w), y.min(y + h), w.abs(), h.abs());
@@ -372,44 +376,20 @@ impl<'a> Builder<'a> {
             self.solid_quad([outer[i], outer[j], inner[j], inner[i]], color);
         }
         self.bbox = None;
-    }
-
-    pub(super) fn circle_shape(&mut self, [x, y, r]: [f32; 3], fill: bool, lw: f32, color: [f32; 4]) {
-        // More segments when a group scales the circle up. An outline is
-        // drawn between two circles, half its width to each side of `r`.
-        let k = self.zoom();
-        let (lw, color) = if fill { (lw, color) } else { self.line_look(lw, color) };
-        let (r, hw) = (r.abs(), lw.abs() / 2.0);
-        let edge = if fill { r } else { r + hw };
-        let n = ((edge * k * 0.8) as usize).clamp(12, 64);
-        let turn = |i: usize| (i as f32 / n as f32 * std::f32::consts::TAU).sin_cos();
-        let on = |r: f32, (s, c): (f32, f32)| [x + r * c, y + r * s];
-        if fill {
-            let pts: Vec<[f32; 2]> = (0..n).map(|i| on(r, turn(i))).collect();
-            return self.polygon(&pts, true, lw, color);
-        }
-        self.bbox = Some([x - r, y - r, x + r, y + r]);
-        let inner = (r - hw).max(0.0);
-        let mut last = turn(0);
-        for i in 1..=n {
-            let next = turn(i % n);
-            self.solid_quad([on(edge, last), on(edge, next), on(inner, next), on(inner, last)], color);
-            last = next;
-        }
-        self.bbox = None;
+        Ok(())
     }
 
     pub(super) fn shape<'v, N: Node<'v>>(&mut self, cmd: N) -> Result<(), String> {
         let color = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
         let fill = cmd.get("fill").and_then(N::as_bool).unwrap_or(true);
-        let lw = num(cmd, "line", 2.0);
+        let pen = if fill { None } else { Some(Pen::of(cmd)?) };
         let rot = num(cmd, "rot", 0.0);
         if let Some(r) = cmd.get("rect") {
             let Some([x, y, w, h]) = fixed(Some(r)) else { return Err("rect needs [x y w h]".into()) };
-            self.rect_shape([x, y, w, h], rot, fill, lw, color);
+            self.rect_shape([x, y, w, h], rot, pen, color)?;
         } else if let Some(c) = cmd.get("circle") {
             let Some([x, y, r]) = fixed(Some(c)) else { return Err("circle needs [x y r]".into()) };
-            self.circle_shape([x, y, r], fill, lw, color);
+            self.circle_shape([x, y, r], arc_key(cmd)?, pen, color)?;
         } else if let Some(r) = cmd.get("rects") {
             // Many rects in one command: [x y w h x y w h ...], each in its
             // own `colors` entry if given. Far cheaper for a game to build
@@ -434,14 +414,16 @@ impl<'a> Builder<'a> {
             }
             for (i, q) in a.chunks_exact(4).enumerate() {
                 let c = of(i);
-                self.rect_shape([q[0], q[1], q[2], q[3]], rots.as_ref().map_or(rot, |r| r[i]), fill, lw, c);
+                self.rect_shape([q[0], q[1], q[2], q[3]], rots.as_ref().map_or(rot, |r| r[i]), pen, c)?;
             }
             self.kept = kept;
         } else if let Some(r) = cmd.get("circles") {
             let colors = batch_colors(cmd, "circles")?;
-            for (i, q) in batch_nums(r, 3, "circles")?.chunks_exact(3).enumerate() {
+            let all = batch_nums(r, 3, "circles")?;
+            let arcs = circle_arcs(cmd, all.len() / 3)?;
+            for (i, q) in all.chunks_exact(3).enumerate() {
                 let c = colors.as_ref().map_or(color, |cs| cs[i]);
-                self.circle_shape([q[0], q[1], q[2]], fill, lw, c);
+                self.circle_shape([q[0], q[1], q[2]], arcs.of(i), pen, c)?;
             }
         } else if let Some(list) = cmd.get("sprites") {
             self.sprites(cmd, list, color, rot)?;
@@ -450,10 +432,13 @@ impl<'a> Builder<'a> {
         } else if let Some(l) = cmd.get("line").filter(|l| l.is_list()) {
             // (A number is the outline width of a `poly`, below.)
             let Some([x1, y1, x2, y2]) = fixed(Some(l)) else { return Err("line needs [x1 y1 x2 y2]".into()) };
-            self.line([x1, y1], [x2, y2], num(cmd, "width", 2.0), color);
+            let pen = Pen { width: num(cmd, "width", 2.0), cap: cap_of(cmd, "line")?, dash: dash_of(cmd)? };
+            self.line_shape([x1, y1, x2, y2], pen, color)?;
         } else if let Some(p) = cmd.get("poly").filter(|p| p.is_list()) {
             let pts = poly_points(p)?;
-            self.polygon(&pts, fill, lw, color);
+            // Two points are a line, filled or not.
+            let pen = if pts.len() < 3 { Some(Pen::of(cmd)?) } else { pen };
+            self.polygon(&pts, pen, color)?;
         } else if let Some(p) = cmd.get("polyline") {
             let pts = line_points(p, "polyline")?;
             let colors = match cmd.get("colors").filter(|c| !c.is_null()) {
@@ -466,8 +451,9 @@ impl<'a> Builder<'a> {
                     cs.map(|c| parse_color(c).ok_or_else(|| format!("polyline: bad color {}", c.to_json()))).collect::<Result<_, _>>()?
                 }
             };
-            let style = line_style(cmd, "polyline")?;
-            self.polyline(&pts, &colors, num(cmd, "width", 2.0), style);
+            let (joint, cap, closed) = line_style(cmd, "polyline")?;
+            let pen = Pen { width: num(cmd, "width", 2.0), cap, dash: dash_of(cmd)? };
+            self.stroke(&pts, |i| colors[i], pen, joint, closed, None)?;
         } else if let Some(ls) = cmd.get("polylines") {
             // Many lines of one style in one command, each its own list of
             // points (flat or pairs), each in its own `colors` entry if given.
@@ -483,11 +469,11 @@ impl<'a> Builder<'a> {
                     Some(cs.map(|c| parse_color(c).ok_or_else(|| format!("polylines: bad color {}", c.to_json()))).collect::<Result<Vec<_>, _>>()?)
                 }
             };
-            let style = line_style(cmd, "polylines")?;
-            let width = num(cmd, "width", 2.0);
+            let (joint, cap, closed) = line_style(cmd, "polylines")?;
+            let pen = Pen { width: num(cmd, "width", 2.0), cap, dash: dash_of(cmd)? };
             for (i, pts) in lines.iter().enumerate() {
                 let c = colors.as_ref().map_or(color, |cs| cs[i]);
-                self.polyline(pts, &vec![c; pts.len()], width, style);
+                self.stroke(pts, |_| c, pen, joint, closed, None)?;
             }
         } else if let Some(t) = cmd.get("text") {
             let s = match t.as_str() {

@@ -91,10 +91,12 @@ mod pick;
 mod shapes;
 mod shown;
 mod sprites;
+mod strokes;
 mod textures;
 mod three;
 
 pub use kept::KeptLists;
+use strokes::*;
 pub use self::{alpha::*, commands::has_feedback, geom::*, pick::*, shown::mix_views, sprites::*, textures::*};
 
 /// How the logical canvas fills the window (`scale` in config).
@@ -604,20 +606,23 @@ fn line_points<'a, N: Node<'a>>(v: N, what: &str) -> Result<Vec<[f32; 2]>, Strin
 }
 
 /// A polyline's `joint`, `cap` and `closed`.
-fn line_style<'a, N: Node<'a>>(cmd: N, what: &str) -> Result<LineStyle, String> {
+fn line_style<'a, N: Node<'a>>(cmd: N, what: &str) -> Result<(Joint, Cap, bool), String> {
     let joint = match cmd.get("joint").filter(|j| !j.is_null()).map(|j| j.as_str()) {
         None | Some(Some("miter")) => Joint::Miter,
         Some(Some("round")) => Joint::Round,
         Some(Some("bevel")) => Joint::Bevel,
         Some(_) => return Err(format!("{what} joint is miter, round or bevel, not {}", cmd.get("joint").unwrap().to_json())),
     };
-    let cap = match cmd.get("cap").filter(|j| !j.is_null()).map(|j| j.as_str()) {
+    Ok((joint, cap_of(cmd, what)?, cmd.get("closed").and_then(N::as_bool).unwrap_or(false)))
+}
+
+fn cap_of<'a, N: Node<'a>>(cmd: N, what: &str) -> Result<Cap, String> {
+    Ok(match cmd.get("cap").filter(|j| !j.is_null()).map(|j| j.as_str()) {
         None | Some(Some("butt")) => Cap::Butt,
         Some(Some("square")) => Cap::Square,
         Some(Some("round")) => Cap::Round,
         Some(_) => return Err(format!("{what} cap is butt, square or round, not {}", cmd.get("cap").unwrap().to_json())),
-    };
-    Ok((joint, cap, cmd.get("closed").and_then(N::as_bool).unwrap_or(false)))
+    })
 }
 
 /// A batch command's `colors`: one color per item, or None to use `color`.
