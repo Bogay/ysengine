@@ -2,6 +2,7 @@
 name = "gay-fuzz-cases"
 version = "0.0.0"
 edition = "2024"
+license = "MIT"
 publish = false
 description = "One fuzz case per kind of outside input (crates/gay-formats/src/load.rs InputKind), shared by the cargo-fuzz targets in fuzz/ and stable tests."
 

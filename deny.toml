@@ -1,0 +1,36 @@
+# The licences a crate may have, for every Cargo.lock in the repo: `cargo xtask licences`, a step
+# of `cargo xtask check` (docs/notices.md, "Licences we accept"). Only licences are checked, not
+# advisories or duplicate versions.
+
+[graph]
+# Everything a lockfile can bring in: every feature, every platform, and what only tests and
+# build scripts use.
+all-features = true
+
+[licenses]
+# Crates that only tests use, too.
+include-dev = true
+# A crate passes when these cover its licence expression: with `A OR B` one of the two is enough,
+# with `A AND B` both must be here. A licence that isn't here waits for a decision: ask
+# before adding one.
+allow = [
+    "0BSD",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    # Certificates of the web's authorities (webpki-roots): data, not code.
+    "CDLA-Permissive-2.0",
+    "CC0-1.0",
+    "ISC",
+    "MIT",
+    # Copyleft for the crate's own files only: a shipped binary says where their source is.
+    "MPL-2.0",
+    # libFuzzer, in fuzz/ alone.
+    "NCSA",
+    "Unicode-3.0",
+    "Zlib",
+]
+# The list serves every lockfile, and each uses only some of it.
+unused-allowed-license = "allow"
