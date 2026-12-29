@@ -44,12 +44,18 @@ impl Drop for Xvfb {
 
 fn xvfb() -> Option<Xvfb> {
     // A display of its own per test: the tests run in parallel, and one
-    // server's end would take the other test's windows with it.
-    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-    let n = 150 + (std::process::id() % 50) * 4 + NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed) % 4;
-    let child = Command::new("Xvfb").arg(format!(":{n}")).args(["-screen", "0", "320x240x24"]).stderr(Stdio::null()).spawn().ok()?;
-    std::thread::sleep(Duration::from_millis(800));
-    Some(Xvfb(child, format!(":{n}")))
+    // server's end would take the other test's windows with it. Xvfb picks a
+    // free one and writes its number once a window can open there.
+    let mut child = Command::new("Xvfb")
+        .args(["-displayfd", "1", "-screen", "0", "320x240x24"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .ok()?;
+    let mut n = String::new();
+    BufReader::new(child.stdout.take().unwrap()).read_line(&mut n).unwrap();
+    assert!(!n.trim().is_empty(), "Xvfb ended without opening a display");
+    Some(Xvfb(child, format!(":{}", n.trim())))
 }
 
 struct Launched {
