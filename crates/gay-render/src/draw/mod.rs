@@ -604,7 +604,7 @@ fn line_points<'a, N: Node<'a>>(v: N, what: &str) -> Result<Vec<[f32; 2]>, Strin
 }
 
 /// A polyline's `joint`, `cap` and `closed`.
-fn line_style<'a, N: Node<'a>>(cmd: N, what: &str) -> Result<(Joint, Cap, bool), String> {
+fn line_style<'a, N: Node<'a>>(cmd: N, what: &str) -> Result<LineStyle, String> {
     let joint = match cmd.get("joint").filter(|j| !j.is_null()).map(|j| j.as_str()) {
         None | Some(Some("miter")) => Joint::Miter,
         Some(Some("round")) => Joint::Round,
@@ -1361,3 +1361,5 @@ pub const WHITE_TEXTURE: u32 = 1;
 mod tests;
 #[cfg(test)]
 mod tests_3d;
+#[cfg(test)]
+mod tests_lines;
