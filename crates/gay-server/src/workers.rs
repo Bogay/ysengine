@@ -23,6 +23,7 @@ use crate::isolate::{App, Isolate};
 use crate::storage::migrations;
 use crate::wasm::read_app;
 use base64::Engine;
+use gay_server_core::config::MailTo;
 use gay_server_core::sql::split_sql;
 use serde_json::json;
 use std::path::{Path, PathBuf};
@@ -96,6 +97,24 @@ fn keeps_files(src: &str) -> bool {
         })
     };
     calls("blob-") || calls("plugin-file") || (src.contains("multipart") && (src.contains("\"blob\"") || src.contains("'blob'")))
+}
+
+/// The `EMAIL` binding for app.yaml `workers.mail`, if it has one. Without the address that
+/// `env:NAME` names there is no binding: one with no address could send to more people.
+fn mail_binding(w: &gay_server_core::config::WorkersConfig) -> Option<String> {
+    let one = |to: &str| format!("destination_address = {}\n", serde_json::Value::String(to.into()));
+    let (note, to) = match w.mail.as_ref()? {
+        MailTo::Any => ("to any address that Cloudflare lets this account send to", String::new()),
+        MailTo::One(a) => ("to this address alone", one(a)),
+        MailTo::Env(n) => match w.vars.iter().rev().find(|(k, _)| k == n).map(|(_, v)| v.trim()) {
+            Some(a) if gay_server_core::config::address_ok(a) => ("to this address alone", one(a)),
+            _ => {
+                eprintln!("[gay-server] note: app.yaml workers.mail is env:{n}, and {n} has no e-mail address (workers.vars or --var {n}=ADDRESS), so the Worker can't send mail");
+                return Some(format!("\n# app.yaml workers.mail: set {n} to an e-mail address when building, or add it here:\n# [[send_email]]\n# name = \"EMAIL\"\n# destination_address = \"\"\n"));
+            }
+        },
+    };
+    Some(format!("\n# Mail (mail-send), {note} (app.yaml workers.mail).\n# `wrangler dev` writes what it would send to files.\n[[send_email]]\nname = \"EMAIL\"\n{to}"))
 }
 
 fn wrangler_toml(name: &str, app: &App, w: &gay_server_core::config::WorkersConfig, has_migrations: bool) -> String {
@@ -190,6 +209,7 @@ bucket_name = \"{bucket}\"
             t.push_str(&format!("# {line}\n"));
         }
     }
+    t.push_str(&mail_binding(w).unwrap_or_default());
     if app.config.static_dir.is_some() {
         t.push_str(
             "\n# app.yaml static: the folder's files, copied to public/ by gay-server build.\n# Cloudflare serves them before the Worker runs; static-cache and static-headers\n# go into public/_headers.\n[assets]\ndirectory = \"./public\"\n",
@@ -392,6 +412,9 @@ pub fn build(dir: &Path, out: &Path, wasm: Wasm, vars: &[(String, String)]) -> R
         if !t.contains("CHANNELS") {
             eprintln!("[gay-server] note: {} binds no CHANNELS Durable Object, so channel asks fail (see docs/server.md)", out.join("wrangler.toml").display());
         }
+        if app.config.workers.mail.is_some() && !t.contains("[[send_email]]") {
+            eprintln!("[gay-server] note: {} has no [[send_email]] named EMAIL, so app.yaml workers.mail can't send (see docs/server.md)", out.join("wrangler.toml").display());
+        }
         if !app.config.actors.is_empty() && !t.contains("ACTORS") {
             eprintln!("[gay-server] note: {} binds no ACTORS Durable Object, so app.yaml actors can't run (see docs/server.md)", out.join("wrangler.toml").display());
         }
@@ -433,6 +456,22 @@ mod tests {
         // The merge queue asks GitHub about git's blobs and keeps no files of its own.
         assert!(!keeps_files(include_str!("../../../examples/server/gaytekeeper/main.ys")));
         assert!(keeps_files(include_str!("../../../examples/server/level-hub/main.ys")));
+    }
+
+    #[test]
+    fn mail_goes_where_app_yaml_says() {
+        let toml = |mail: &str, vars: serde_json::Value| mail_binding(&gay_server_core::config::workers_config(&json!({"mail": mail, "vars": vars})).unwrap()).unwrap();
+        assert!(toml("ann@example.com", json!({})).ends_with("\n[[send_email]]\nname = \"EMAIL\"\ndestination_address = \"ann@example.com\"\n"));
+        assert!(toml("env:ADMIN", json!({"ADMIN": "ann@example.com"})).ends_with("\ndestination_address = \"ann@example.com\"\n"));
+        assert!(toml("any", json!({})).ends_with("\n[[send_email]]\nname = \"EMAIL\"\n"));
+        // No address: no binding, not one that sends to anyone.
+        for vars in [json!({}), json!({"ADMIN": ""}), json!({"ADMIN": "ann"})] {
+            assert!(toml("env:ADMIN", vars).lines().all(|l| l.is_empty() || l.starts_with('#')));
+        }
+        assert_eq!(mail_binding(&Default::default()), None);
+        for bad in ["ann", "env:", "env:A B", "a@b.c, d@e.f", ""] {
+            assert!(gay_server_core::config::workers_config(&json!({"mail": bad})).unwrap_err().contains("workers.mail wants"), "{bad}");
+        }
     }
 
     #[test]

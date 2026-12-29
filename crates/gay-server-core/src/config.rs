@@ -342,12 +342,25 @@ pub struct WorkersConfig {
     pub d1: Option<String>,
     /// The R2 bucket bound as BLOBS (default: `<name>-blobs`).
     pub r2: Option<String>,
+    /// Whom the Worker may send mail to (the `mail` ask): a binding named EMAIL.
+    pub mail: Option<MailTo>,
     /// Values of app.yaml `env` names, written into wrangler.toml's `[vars]`
     /// (secrets stay out: `wrangler secret put`).
     pub vars: Vec<(String, String)>,
     /// Workers Logs (`[observability]`), each request with its CPU time; on
     /// unless `logs: false`.
     pub logs: Option<bool>,
+}
+
+/// app.yaml `workers.mail`: whom the `EMAIL` binding sends to.
+#[derive(Debug, Clone, PartialEq)]
+pub enum MailTo {
+    /// `any`: every address that Cloudflare lets this account send to.
+    Any,
+    /// One address, and no other.
+    One(String),
+    /// `env:NAME`: the one address in that setting (`vars` or `--var`).
+    Env(String),
 }
 
 /// Where a `fetch` may send one secret (app.yaml `secrets: {NAME: {hosts, in}}`).
@@ -373,6 +386,13 @@ pub fn secret_name_ok(n: &str) -> bool {
     !n.is_empty() && n.len() <= SECRET_NAME_MAX && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
 }
 
+/// One plain address: no name, no list, nothing that could start another header.
+pub fn address_ok(s: &str) -> bool {
+    let plain = |c: char| !c.is_whitespace() && !c.is_control() && !"<>(),;:\\\"[]".contains(c);
+    let Some((name, host)) = s.split_once('@') else { return false };
+    s.len() <= 254 && !name.is_empty() && name.len() <= 64 && host.contains('.') && host.split('.').all(|l| !l.is_empty()) && !host.contains('@') && s.chars().all(plain)
+}
+
 /// A Worker name: 1 to 63 lower-case letters, digits or -, not at either end.
 fn worker_name_ok(s: &str) -> bool {
     !s.is_empty() && s.len() <= 63 && !s.starts_with('-') && !s.ends_with('-') && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
@@ -391,11 +411,12 @@ fn bucket_ok(s: &str) -> bool {
 
 /// `workers` as written.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields, expecting = "a map like {name: my-app, d1: <database id>, r2: my-bucket}")]
+#[serde(deny_unknown_fields, expecting = "a map like {name: my-app, d1: <database id>, r2: my-bucket, mail: me@example.com}")]
 struct WorkersFile {
     name: Option<String>,
     d1: Option<String>,
     r2: Option<String>,
+    mail: Option<String>,
     vars: Option<Map<String, Value>>,
     logs: Option<bool>,
 }
@@ -433,6 +454,14 @@ fn workers(f: WorkersFile) -> Result<WorkersConfig, String> {
             return Err(format!("app.yaml: workers.r2 wants an R2 bucket name (3 to 63 lower-case letters, digits and -), not {s:?}"));
         }
         w.r2 = Some(s);
+    }
+    if let Some(s) = f.mail.map(|s| s.trim().to_string()) {
+        w.mail = Some(match s.strip_prefix("env:") {
+            Some(name) if secret_name_ok(name) => MailTo::Env(name.into()),
+            None if s == "any" => MailTo::Any,
+            None if address_ok(&s) => MailTo::One(s),
+            _ => return Err(format!("app.yaml: workers.mail wants an e-mail address, env:NAME for the setting that has it, or any, not {s:?}")),
+        });
     }
     w.vars = f.vars.map(workers_vars).transpose()?.unwrap_or_default();
     Ok(w)

@@ -19,6 +19,7 @@ routes =::
 - [GET,  /crypto, crypto]
 - [GET,  /jwt,    jwt]
 - [GET,  /sleep,  nap]
+- [GET,  /mail/:to, post-mail]
 - [GET,  /fetch,  refused]
 - [GET,  /boom,   boom]
 - [GET,  /logged, logged]
@@ -364,6 +365,10 @@ defn bad(event): job-done(nil vector(vector('INSERT INTO seen (what) VALUES (?)'
 
 # A foreign key that is checked at the end of the transaction.
 defn owes(event): job-done(nil vector(vector('INSERT INTO debts (id, to_id) VALUES (1, 99)')))
+
+defn post-mail(req):
+  msg =: hash-map('to' req.params.to 'from' 'Game <game@app.workers.dev>' 'subject' 'Hi' 'text' 'Hello')
+  ask mail-send(msg): \(json(_))
 
 defn slow(event): ask(sleep(60000) \(job-done(_)))
 

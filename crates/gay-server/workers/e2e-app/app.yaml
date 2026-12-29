@@ -15,6 +15,7 @@ static: public
 error-headers: {content-security-policy: "default-src 'none'"}
 requires: [markdown, nums, nums-game]
 same-as-game: [nums-game]
+workers: {mail: ann@example.com}
 jobs:
   work: {done: work-over}
   follow: {tries: 1}

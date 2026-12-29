@@ -165,6 +165,7 @@ async fn perform_with(effect: Value, secrets: &Secrets, ctx: Arc<Ctx>, deadline:
                 Err(_) => failed("plugin-file: no answer before the request's deadline"),
             }
         }
+        Sorted::Mail(_) => failed(gay_server_core::mail::NOT_HERE),
         Sorted::Sleep(ms) => {
             tokio::time::sleep(Duration::from_secs_f64(ms / 1000.0)).await;
             Value::Null

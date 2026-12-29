@@ -41,6 +41,21 @@
     answer: {ok: true, status: 200, body: {success: true}}
   reply: {status: 200, json: {ok: true}}
 
+- name: a Worker's own binding, with no key
+  request: {method: POST, path: /send, body: {to: ann@example.com, subject: Hi, text: Hello, reply-to: help@app.example}}
+  env: {EMAIL_PROVIDER: worker, EMAIL_FROM: App <app@me.workers.dev>}
+  answers:
+  - ask: {mail: {from: App <app@me.workers.dev>, to: ann@example.com, subject: Hi, text: Hello, reply-to: help@app.example}}
+    answer: {ok: true}
+  reply: {status: 200, json: {ok: true}}
+
+- name: the binding's refusal stays in the log
+  request: {method: POST, path: /send, body: {to: ann@example.com, subject: Hi, text: Hello}}
+  env: {EMAIL_PROVIDER: worker, EMAIL_FROM: app@me.workers.dev}
+  answers:
+  - answer: {ok: false, status: 0, error: 'mail: no', code: E_X}
+  reply: {status: 400, json: {ok: false, error: the e-mail could not be sent; try again later}}
+
 - name: a provider's refusal stays in the log
   request: {method: POST, path: /send, body: {to: ann@example.com, subject: Hi, text: Hello}}
   env: {EMAIL_PROVIDER: resend, EMAIL_FROM: no-reply@app.example}

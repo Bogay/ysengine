@@ -106,7 +106,7 @@ fn a_plugin_adds_an_ask_and_a_signer_that_take_a_secret() {
     assert!(sent.contains(&format!("authorization: Stamp me get http://{at}/echo?q=a+b [secret GAY_EXTEND_KEY]")) && !sent.contains("a-key-for-the-plugin"), "{sent}");
     // An unknown ask's message lists the plugin's kind with the server's.
     let nope = get(&s, "/nope");
-    assert!(nope.contains("unknown ask") && nope.contains("upload-url, job, plugin-file, stamp"), "{nope}");
+    assert!(nope.contains("unknown ask") && nope.contains("upload-url, job, plugin-file, mail, stamp"), "{nope}");
 
     // A test file with --db does the plugin's ask for real, with the test's made-up secret (and its time, 0).
     std::fs::write(
