@@ -950,7 +950,7 @@ the plugin tile-import may not write "scenes/one.yaml": its plugin.yaml lists as
 - A package request (`{"fs" "pkg"}`) counts as the files it reads and writes: an `upload` reads the
   file it sends, a game package reads `**`, and `add` or `remove` writes `plugins`.
 - Whatever its list says, a plugin can't change these lists or install a plugin for the editor. Only
-  the Plugins tool changes them, when you ask for it.
+  the Plugins tool does either, when you ask for it.
 - A file the user picks in a dialog, and the engine's own (`engine://`), need no entry.
 
 You can change what a plugin may touch, whatever its own list says. In the editor's Plugins tool,

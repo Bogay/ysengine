@@ -8,9 +8,10 @@
 //! plugin without `wants:`: any file of the folder. A request without a scope
 //! is the editor's own, limited to the folder only.
 //!
-//! What a plugin can never do, whatever its lists: change the lists, or
+//! What any other plugin can never do, whatever its lists: change the lists, or
 //! install a plugin for the editor. Both write the user's own folder, which
-//! no list is about; the packages plugin asks for the user's lists.
+//! no list is about. The Plugins tool (the packages plugin) alone asks for them,
+//! when the user presses its buttons.
 //!
 //! It keeps a plugin to what it says it does; it is no wall against one that
 //! means harm, as all of an editor's YS code shares one program.
@@ -101,8 +102,8 @@ impl Scope {
     /// The requests that change the user's own folder instead of the project.
     fn own(&self, op: &str) -> Result<(), String> {
         match op {
-            "allow" if self.plugin == "packages" => Ok(()),
-            "allow" => Err(format!("the plugin {} may not change which files the editor's plugins may touch (gay pkg allow --editor, or the Packages tool)", self.plugin)),
+            _ if self.plugin == "packages" => Ok(()),
+            "allow" => Err(format!("the plugin {} may not change which files the editor's plugins may touch (gay pkg allow --editor, or the Plugins tool)", self.plugin)),
             _ => Err(format!("the plugin {} may not install plugins for the editor", self.plugin)),
         }
     }
@@ -224,7 +225,9 @@ mod tests {
             assert!(send("offer", scope.clone()).unwrap_err().contains("may not install"), "{scope}");
             assert!(send("add", scope).is_ok());
         }
-        assert!(send("allow", json!({"plugin": "packages", "write": ["plugins/**"]})).is_ok());
+        for op in ["allow", "offer"] {
+            assert!(send(op, json!({"plugin": "packages", "write": ["plugins/**"]})).is_ok(), "the Plugins tool asks for the user: {op}");
+        }
         assert!(send("allow", Value::Null).is_ok() && send("offer", Value::Null).is_ok(), "the editor's own");
     }
 

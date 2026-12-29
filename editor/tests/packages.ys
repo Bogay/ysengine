@@ -22,6 +22,12 @@ off =: pkg-ask(files "allow" {"name" "sound-fx" "files" {"read" [] "write" []}} 
 set-list =:: {sound-fx: {files: {read: [], write: []}}}
 offed =: test-step(off.0 {"fs" {"packages-ask" {"allow" set-list}}})
 
+# Install and No files pressed in the tool: the requests as they leave the
+# editor. The engine takes both from the packages plugin alone (fs_scope.rs).
+press =: fn([s id] ed-tool-call-fx(s "edits" vector(s {"events" vector({"id" id "type" "click"})} {} {})))
+offered =: assoc(shown "offers" {"plugins" [{"name" "ldtk-import" "files" []}] "open" []})
+sent =: fn([s id] first(press(s id).1))
+
 =>: check(
   expect("packages is a tool" some(\(_ == "packages") ed-tools()) true)
   expect("opening it asks for the list" map(\(get(_ "op")) pkg-fx(asked.1)) ["list"])
@@ -35,6 +41,8 @@ offed =: test-step(off.0 {"fs" {"packages-ask" {"allow" set-list}}})
   expect("the game's own plugins aren't in it" some(set(["pixel" "sfx" "credits"]) pkg-editor-plugins()) nil)
   expect("an answer sets the lists at once" [get(offed "allow") clojure::string/includes?(ftexts(offed) "sound-fx  (set by you)")] [set-list true])
   expect("and keeps the game's plugins" get(pkg-st(offed) "list") pkg-list)
+  expect("Install goes out as this plugin's" vector(get(sent(offered "pkg-offer-ldtk-import") "op") get-in(sent(offered "pkg-offer-ldtk-import") ["scope" "plugin"])) ["offer" "packages"])
+  expect("and so does a new list" vector(get(sent(files "pkg-none-sound-fx") "op") get-in(sent(files "pkg-none-sound-fx") ["scope" "plugin"])) ["allow" "packages"])
   expect("an error keeps the old list" get-in(failed ["tools" "packages" "list"]) pkg-list)
   expect("and shows" get-in(failed ["tools" "packages" "error"]) "pkg failed")
   )
