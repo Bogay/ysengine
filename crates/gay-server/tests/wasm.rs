@@ -72,19 +72,16 @@ fn the_e2e_apps_module_is_its_text() {
 /// Two plugins with one public name: the app doesn't start, as a game doesn't.
 #[test]
 fn two_plugins_with_the_same_function_stop_the_app() {
-    let dir = app("clash", "m-add(1 2)", "", MOD);
+    let dir = app("clash", "m/add(1 2)", "", MOD);
     std::fs::write(dir.join("app.yaml"), "requires: [m, session]\n").unwrap();
     assert!(Isolate::load(&read_app(&dir).unwrap()).is_ok());
-    // `m` with an `a-b` and `m-a` with a `b`: both are called m-a-b.
-    let wasm = wat::parse_str(r#"(module (memory (export "memory") 1) (func (export "a-b") (result i32) (i32.const 1)) (func (export "b") (result i32) (i32.const 1)))"#).unwrap();
-    for (name, function) in [("m", "a-b"), ("m-a", "b")] {
-        std::fs::create_dir_all(dir.join("plugins").join(name)).unwrap();
-        std::fs::write(dir.join(format!("plugins/{name}/plugin.yaml")), format!("name: {name}\nkind: wasm\nfunctions: [{function}]\n")).unwrap();
-        std::fs::write(dir.join(format!("plugins/{name}/{name}.wasm")), &wasm).unwrap();
-    }
-    std::fs::write(dir.join("app.yaml"), "requires: [m, m-a]\n").unwrap();
+    // `rate` with a `limit` is called rate/limit, a name of rate-limit's.
+    std::fs::create_dir_all(dir.join("plugins/rate")).unwrap();
+    std::fs::write(dir.join("plugins/rate/plugin.yaml"), "name: rate\nkind: wasm\nfunctions: [limit]\n").unwrap();
+    std::fs::write(dir.join("plugins/rate/rate.wasm"), wat::parse_str(r#"(module (memory (export "memory") 1) (func (export "limit") (result i32) (i32.const 1)))"#).unwrap()).unwrap();
+    std::fs::write(dir.join("app.yaml"), "requires: [m, rate-limit, rate]\n").unwrap();
     let e = Isolate::load(&read_app(&dir).unwrap()).err().unwrap_or_default();
-    assert!(e.contains("both define m-a-b"), "{e}");
+    assert!(e.contains("plugins/rate/plugin.yaml and plugins/rate-limit/10-rate-limit.ys both define rate/limit"), "{e}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -93,7 +90,7 @@ fn two_plugins_with_the_same_function_stop_the_app() {
 #[test]
 fn a_call_after_a_trap_gets_a_fresh_module() {
     for (name, yaml) in [("fresh", ""), ("fresh-wasmi", "same-as-game: [m]\n")] {
-        let dir = app(name, "do(try(m-trap() catch(Throwable e nil)) try(m-trap() catch(Throwable e nil)) m-count())", yaml, MOD);
+        let dir = app(name, "do(try(m/trap() catch(Throwable e nil)) try(m/trap() catch(Throwable e nil)) m/count())", yaml, MOD);
         assert_eq!(answer(&read_app(&dir).unwrap()).unwrap(), json!(1));
     }
 }
@@ -111,7 +108,7 @@ fn a_function_given_files() {
         (i64.or (i64.const 0x40500000000) (i64.extend_i32_u (i32.add (i32.load (i32.const 1031)) (i32.const 6))))))"#;
     let dir = app("files", "nil", "limits: {deadline-ms: 700}\n", wat);
     std::fs::write(dir.join("plugins/m/plugin.yaml"), "name: m\nkind: wasm\nfunctions: [busy, first]\n").unwrap();
-    let main = "!ys-0\ndefn ok(req): text('ok')\ndefn put(req): ask(blob-put-text('a' 'abc') json)\ndefn first(req): ask(plugin-file('m-first' 'a' 'b') json)\ndefn busy(req): ask(plugin-file('m-busy' 'a' 'b') json)\ndefn b(req): blob-reply('b')\nroutes =:: [[GET, /ok, ok], [GET, /put, put], [GET, /first, first], [GET, /busy, busy], [GET, /b, b]]\n";
+    let main = "!ys-0\ndefn ok(req): text('ok')\ndefn put(req): ask(blob-put-text('a' 'abc') json)\ndefn first(req): ask(plugin-file('m/first' 'a' 'b') json)\ndefn busy(req): ask(plugin-file('m/busy' 'a' 'b') json)\ndefn b(req): blob-reply('b')\nroutes =:: [[GET, /ok, ok], [GET, /put, put], [GET, /first, first], [GET, /busy, busy], [GET, /b, b]]\n";
     std::fs::write(dir.join("main.ys"), main).unwrap();
     let s = serve(&dir, false);
     get(&s, "/put");
@@ -142,7 +139,7 @@ fn a_function_given_files() {
 /// A real module (numbers and data) on both runtimes, and what a wrong call says.
 #[test]
 fn answers_are_the_ones_a_game_gets() {
-    let dir = app("same", "vector(terra-fbm(1.25 7.5 5) terra-hull([{'x' 0 'y' 0} {'x' 4 'y' 0} {'x' 1 'y' 1} {'x' 0 'y' 4}]) str(m-nan(0.0)) m-half(3) m-add(2 3))", "", MOD);
+    let dir = app("same", "vector(terra/fbm(1.25 7.5 5) terra/hull([{'x' 0 'y' 0} {'x' 4 'y' 0} {'x' 1 'y' 1} {'x' 0 'y' 4}]) str(m/nan(0.0)) m/half(3) m/add(2 3))", "", MOD);
     let terra = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/games/terrace/plugins/terra");
     std::fs::create_dir_all(dir.join("plugins/terra")).unwrap();
     for f in ["plugin.yaml", "terra.wasm"] {
@@ -164,23 +161,23 @@ fn what_goes_wrong_in_a_module_is_an_error_in_the_app() {
     let err = |name: &str, body: &str, yaml: &str| answer(&read_app(&app(name, body, yaml, MOD)).unwrap()).unwrap_err();
     for yaml in ["", "same-as-game: [m]\n"] {
         let n = |s: &str| format!("{s}{}", yaml.len());
-        assert!(err(&n("args"), "m-add(1)", yaml).contains("plugin m: wants 2 arguments, got 1"));
-        assert!(err(&n("int"), "m-add(1 2.5)", yaml).contains("plugin m: wants an int, got a "));
-        assert!(err(&n("zero"), "m-div(1 0)", yaml).contains("plugin m: "));
-        assert!(err(&n("deep"), "m-deep(1)", yaml).contains("plugin m: "));
+        assert!(err(&n("args"), "m/add(1)", yaml).contains("plugin m: wants 2 arguments, got 1"));
+        assert!(err(&n("int"), "m/add(1 2.5)", yaml).contains("plugin m: wants an int, got a "));
+        assert!(err(&n("zero"), "m/div(1 0)", yaml).contains("plugin m: "));
+        assert!(err(&n("deep"), "m/deep(1)", yaml).contains("plugin m: "));
         // It stops by cpu-ms, as a loop in YS does.
         let t = Instant::now();
-        let e = err(&n("spin"), "m-spin(1)", yaml);
+        let e = err(&n("spin"), "m/spin(1)", yaml);
         assert!(e.contains("stopped after 100 ms") && t.elapsed() < Duration::from_secs(5), "{e}");
         // 64 MB at most: more isn't given.
-        let a = answer(&read_app(&app(&n("grow"), "vector(m-grow(1000) m-grow(100))", yaml, MOD)).unwrap()).unwrap();
+        let a = answer(&read_app(&app(&n("grow"), "vector(m/grow(1000) m/grow(100))", yaml, MOD)).unwrap()).unwrap();
         assert_eq!(a, json!([1, -1]));
     }
 }
 
 #[test]
 fn a_server_goes_on_after_a_module_that_hangs() {
-    let dir = app("serve", "m-spin(1)", "", MOD);
+    let dir = app("serve", "m/spin(1)", "", MOD);
     let s = serve(&dir, true);
     for _ in 0..3 {
         assert!(get(&s, "/").contains("stopped after 100 ms"));
@@ -239,12 +236,12 @@ fn a_worker_gets_the_modules_as_files() {
 
 #[test]
 fn lint_and_tests_know_the_plugin() {
-    let dir = app("lint", "vector(m-add(1 2) m-add(1) m-nope(1))", "", MOD);
+    let dir = app("lint", "vector(m/add(1 2) m/add(1) m/nope(1))", "", MOD);
     let p = gay_server::lint::check(&dir, &gay_server::lint::parse(&[dir.display().to_string()]).unwrap().1).unwrap();
     let msgs: Vec<&str> = p.iter().filter_map(|p| p["msg"].as_str()).collect();
-    assert!(msgs.len() == 2 && msgs.iter().any(|m| m.contains("m-nope")), "{msgs:?}");
+    assert!(msgs.len() == 2 && msgs.iter().any(|m| m.contains("m/nope")), "{msgs:?}");
     // A function that counts its calls would answer by which isolate it is in.
-    let dir = app("twice", "m-count()", "", MOD);
+    let dir = app("twice", "m/count()", "", MOD);
     std::fs::create_dir_all(dir.join("test")).unwrap();
     std::fs::write(dir.join("test/a.yaml"), "- {name: a, request: {path: /}, reply: {status: 200}}\n").unwrap();
     let o = gay_server::testrun::run(&dir, None, false).unwrap();
@@ -257,7 +254,7 @@ fn lint_and_tests_know_the_plugin() {
 fn a_module_called_from_deep_in_ys_has_a_stack() {
     let dir = app("stack", "mapv(why range(0 4000 100))", "limits: {cpu-ms: 60000}\n", MOD);
     let main = std::fs::read_to_string(dir.join("main.ys")).unwrap();
-    let why = "!ys-0\ndefn down(n): if((n == 0) m-deep(1) (1 + down((n - 1))))\ndefn why(n): try(down(n) catch(Throwable e str(e)))\n";
+    let why = "!ys-0\ndefn down(n): if((n == 0) m/deep(1) (1 + down((n - 1))))\ndefn why(n): try(down(n) catch(Throwable e str(e)))\n";
     std::fs::write(dir.join("main.ys"), main.replacen("!ys-0\n", why, 1)).unwrap();
     let s = serve(&dir, true);
     let said = get(&s, "/");

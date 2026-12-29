@@ -173,7 +173,7 @@ defn with-door():
   `the solids have no space in common`, or, for a union, `the solids don't touch`. An edge or a point
   in common doesn't count as touching.
 
-The cutting is [`csg-boolean`](../csg.md)'s; [its limits](../csg.md#limits) hold here too.
+The cutting is [`csg/boolean`](../csg.md)'s; [its limits](../csg.md#limits) hold here too.
 
 ## Moving a hole
 
@@ -191,7 +191,7 @@ defn two-doors():
   `plug`, what it cut out. They go into the model's file with it. Drawing, colliding and exporting
   don't look at them.
 - `error` says why a hole stayed where it was: `the hole would be off the solid`, `the hole would cut
-  the solid in two`, `the hole would be closed in the solid`, or that `csg-boolean` could not put it
+  the solid in two`, `the hole would be closed in the solid`, or that `csg/boolean` could not put it
   together.
 - `model/deepen-hole` moves only the floor of a hole and leaves its opening, so a pocket gets deeper
   or goes through the wall.
@@ -225,7 +225,7 @@ lists every function, from the comments in the plugin's source.
 ## Cost
 
 Building meshes runs in YS when the game asks, not every frame; cutting the faces is native
-([`csg-triangles`](../csg.md#cost)). A box's mesh takes well under 0.1 ms, a 24-sided cylinder's
+([`csg/triangles`](../csg.md#cost)). A box's mesh takes well under 0.1 ms, a 24-sided cylinder's
 about 1 ms and that of a wall with 32 windows about 3 ms. Bake or make a model once and keep the
 result. `model/boolean` takes about 0.5 ms for two boxes. Moving a hole of a wall with 32 windows
 takes about 13 ms, and a wall with 8 windows is a file of about 10 KB, 3 KB of it the wall.

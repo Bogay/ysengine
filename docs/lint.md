@@ -249,8 +249,8 @@ them and `--explain` explains them. Today's:
 | Rule | Group | Finds |
 |---|---|---|
 | `tui/duplicate-id` | correctness | two nodes of one ui written with the same `id` (drawing it stops with an error) |
-| `table/unknown-option` | correctness | an options map written in a `table-query`, `table-csv`, `table-group`, `table-hist` or `table-xy` call with a key the function doesn't take |
-| `yarn/bad-script` | correctness | a Yarn script in a string passed to `yarn-compile` that doesn't compile, with the Yarn error |
+| `table/unknown-option` | correctness | an options map written in a `table/query`, `table/csv`, `table/group`, `table/hist` or `table/xy` call with a key the function doesn't take |
+| `yarn/bad-script` | correctness | a Yarn script in a string passed to `yarn/compile` that doesn't compile, with the Yarn error |
 
 A plugin's rule implements `gay_plugin::NativeRule`: a pattern in YS (as `custom:` writes one, or
 empty for every form) picks the forms, and a Rust function looks at each one, as the Clojure it

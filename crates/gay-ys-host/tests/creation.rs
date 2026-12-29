@@ -8,8 +8,8 @@ const START: &str = r#"!ys-0
 G =: "a.example/works"
 WORK =:: {game: "a.example/works", kind: works, version: 2, type: txt, data: "0 1\n"}
 TAKES =:: {games: ["a.example/works"], kinds: {works: 2}}
-defn packed(more): creation-pack(merge(WORK more))
-defn opened(more): creation-open(get(packed(more) "bytes") TAKES)
+defn packed(more): creation/pack(merge(WORK more))
+defn opened(more): creation/open(get(packed(more) "bytes") TAKES)
 "#;
 
 fn run(src: &str) -> Value {
@@ -36,20 +36,20 @@ fn a_game_packs_a_work_and_opens_it() {
 fn an_opened_work_can_be_packed_again_and_named_as_the_source() {
     let got = run(
         r#"a =: opened({"title" "first"})
-b =: opened({"data" "2" "from" creation-from([a])})
-c =: opened({"data" "3" "from" creation-from([b])})
-=>: vector((creation-pack(a).file == a.file) map(fn([w] get(w "title")) c.from) (c.from.1.hash == a.content))"#,
+b =: opened({"data" "2" "from" creation/from([a])})
+c =: opened({"data" "3" "from" creation/from([b])})
+=>: vector((creation/pack(a).file == a.file) map(fn([w] get(w "title")) c.from) (c.from.1.hash == a.content))"#,
     );
     assert_eq!(got, json!([true, [null, "first"], true]));
 }
 
 #[test]
 fn what_the_game_does_not_take_is_told_by_a_code() {
-    let code = |takes: &str, more: &str| run(&format!(r#"=>: get(creation-open(get(packed({more}) "bytes") {takes}) "code")"#));
+    let code = |takes: &str, more: &str| run(&format!(r#"=>: get(creation/open(get(packed({more}) "bytes") {takes}) "code")"#));
     assert_eq!(code(r#"{"games" ["b.example/x"] "kinds" {}}"#, "{}"), "game");
     assert_eq!(code(r#"{"games" [G] "kinds" {"other" 1}}"#, "{}"), "kind");
     assert_eq!(code(r#"{"games" [G] "kinds" {"works" 1}}"#, "{}"), "newer");
-    assert_eq!(run(r#"=>: get(creation-open("aGVsbG8=" TAKES) "code")"#), "damaged");
+    assert_eq!(run(r#"=>: get(creation/open("aGVsbG8=" TAKES) "code")"#), "damaged");
     assert_eq!(run(r#"=>: get(packed({"title" apply(str repeat(201 "a"))}) "code")"#), "text");
 }
 

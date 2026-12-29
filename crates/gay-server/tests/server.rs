@@ -539,7 +539,7 @@ fn id_token_signatures() {
 fn apps_check_bodies_with_a_schema() {
     let main = "BODY =:: {type: map, extra: false, keys: {name: {type: string, max: 4}}}\n\
                 routes =::\n- [POST, /hi, hi]\n\
-                defn hi(req): json(schema-check(BODY req.body))\n";
+                defn hi(req): json(schema/check(BODY req.body))\n";
     let dir = app("schema", main, "");
     let s = serve(&dir, 1);
     let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();

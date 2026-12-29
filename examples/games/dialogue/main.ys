@@ -62,7 +62,7 @@ defn view(s):
   dx =: if((s.shake > 0) (4 * det-sin((s.t * 60))) 0)
   title =: rich-text(str("[wave amp=3 freq=0.5][b]" tr("title") "[/b][/wave]") assoc(TITLE "t" s.t))
   hint =: rich-text(tr("hint") HINT)
-  coins =: hash-map("text" str(yarn-str(dlg/var(s "coins")) " x") "x" 520 "y" 140 "font" "outfit" "size" 18 "color" "#c8c3d8")
+  coins =: hash-map("text" str(yarn/str(dlg/var(s "coins")) " x") "x" 520 "y" 140 "font" "outfit" "size" 18 "color" "#c8c3d8")
   icon =: hash-map("sprite" "coin" "x" 560 "y" 136)
   box =: assoc(BOX "box" vector((32 + dx) 200 576 168))
   =>: vec(concat(vector(title hint coins icon) dlg/view(s assoc(box "t" s.t))))

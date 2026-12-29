@@ -2,8 +2,8 @@
 //! tool keep, `{"points" [[x y z] ...] "faces" [{"loop" [...] "holes" [[...] ...]} ...]}`.
 //!
 //! ```yaml
-//! csg-triangles(solid)              # for each face [[a b c] ...], point numbers
-//! csg-boolean(a b "subtract")       # {"solids" [...]} or {"error" "why not"}
+//! csg/triangles(solid)              # for each face [[a b c] ...], point numbers
+//! csg/boolean(a b "subtract")       # {"solids" [...]} or {"error" "why not"}
 //! ```
 //!
 //! A game asks for it with `requires: [csg]`. Like every native plugin it keeps nothing between
@@ -24,14 +24,14 @@ pub struct Csg;
 
 static FUNCTIONS: &[NativeFunction] = &[
     NativeFunction {
-        name: "csg-triangles",
+        name: "csg/triangles",
         args: "solid",
         min_args: 1,
         doc: "The triangles of each face of a solid {\"points\" \"faces\"}: [[a b c] ...] for each face, as numbers of the solid's points, turning the way the face's loop does. Holes are left out, every point of the outline and the holes is kept, and loops may touch in a point or along an edge. nil for a face that can't be cut: one with no area, or whose loops cross.",
         f: csg_triangles,
     },
     NativeFunction {
-        name: "csg-boolean",
+        name: "csg/boolean",
         args: "a b op",
         min_args: 3,
         doc: "Two closed solids {\"points\" \"faces\"} put together: op \"union\", \"subtract\" (b taken away from a) or \"intersect\" (what both have). {\"solids\" [...]}, a solid for each part of the result that hangs together and [] when nothing is left; a face keeps its other keys, such as \"material\", also where b cut into a. {\"error\" text} when a solid is open, inside out or not flat, or no closed solid came out.",
@@ -45,7 +45,7 @@ impl NativePlugin for Csg {
     }
 
     fn description(&self) -> &'static str {
-        "Solids of flat faces: cut faces with holes into triangles (csg-triangles), and join, subtract and intersect solids (csg-boolean)."
+        "Solids of flat faces: cut faces with holes into triangles (csg/triangles), and join, subtract and intersect solids (csg/boolean)."
     }
 
     gay_plugin::crate_info!();
@@ -114,7 +114,7 @@ fn solid(f: &str, v: &Value) -> R<Solid> {
 }
 
 fn csg_triangles(a: &[Value]) -> R<Value> {
-    let s = solid("csg-triangles", &a[0])?;
+    let s = solid("csg/triangles", &a[0])?;
     let ints = |t: [usize; 3]| Value::Vec(t.into_iter().map(|i| Value::Int(i as i64)).collect());
     Ok(Value::Vec(
         s.faces
@@ -142,7 +142,7 @@ fn with_looks(f: &str, v: &Value, looks: &mut Vec<Rc<Map>>) -> R<boolean::Solid>
 }
 
 fn csg_boolean(a: &[Value]) -> R<Value> {
-    let f = "csg-boolean";
+    let f = "csg/boolean";
     let op = match &a[2] {
         Value::Str(s) if &**s == "union" => boolean::Op::Union,
         Value::Str(s) if &**s == "subtract" => boolean::Op::Subtract,

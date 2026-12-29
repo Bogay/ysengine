@@ -1,4 +1,4 @@
-//! The grid as a YS value, flat like `spatial-grid`'s (a ysc vector costs a
+//! The grid as a YS value, flat like `spatial/grid`'s (a ysc vector costs a
 //! few KB, so not one per cell):
 //!
 //! ```yaml
@@ -73,7 +73,7 @@ pub fn value(cells: &[Cell], cursor: Option<Position>, o: &Opts) -> Value {
 
 /// A grid value's lines, checked.
 pub fn read_lines(fname: &str, g: &Value) -> R<Vec<String>> {
-    let bad = || err::<Vec<String>>(format!("{fname}: want a grid from tui-buffer, got {}", show(g)));
+    let bad = || err::<Vec<String>>(format!("{fname}: want a grid from tui/buffer, got {}", show(g)));
     let Value::Map(m) = g else { return bad() };
     let Some(l) = m.get(&Value::str("lines")) else { return bad() };
     read::seq(&format!("{fname}: lines"), l)?

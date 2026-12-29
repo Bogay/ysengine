@@ -346,10 +346,10 @@ fn lint_as_rule_functions_and_package_rules() {
 fn native_plugin_rules() {
     let main = "!ys-0\n\
                 defn ui(s)::\n  rows: [1, 1]\n  children:\n  - paragraph: hi\n    id: top\n  - paragraph: there\n    id: top\n\
-                defn rows(t):\n  table-query t::\n    wher: []\n\
-                defn talk():\n  yarn-compile: |\n    title: a\n    ---\n    <<if>>\n    ===\n\
-                defn fine(t):\n  table-query t::\n    where: []\n\
-                defn show(s):\n  tui-buffer: ui(s) {}\n";
+                defn rows(t):\n  table/query t::\n    wher: []\n\
+                defn talk():\n  yarn/compile: |\n    title: a\n    ---\n    <<if>>\n    ===\n\
+                defn fine(t):\n  table/query t::\n    where: []\n\
+                defn show(s):\n  tui/buffer: ui(s) {}\n";
     let src = vec![("main.ys".to_string(), main.to_string())];
     let ask = |r: Json| request(&r, &src, PRE).unwrap()["problems"].as_array().unwrap().clone();
     let got = |ps: &[Json]| ps.iter().map(|p| format!("{}:{}:{} {} {}", p["line"], p["col"], p["end"], p["rule"].as_str().unwrap(), p["severity"].as_str().unwrap())).collect::<Vec<_>>();
@@ -375,19 +375,19 @@ fn native_plugin_rules() {
 #[test]
 fn plugin_rules_only_for_games_that_use_the_plugin() {
     // No tui call: a tree of ids and children isn't a tui ui; a game's
-    // own table-query and yarn-compile aren't the plugins'.
+    // own table/query and yarn/compile aren't the plugins'.
     let main = "!ys-0\n\
                 defn tree():\n  =>::\n    id: root\n    rows: [1]\n    children:\n    - id: a\n    - id: a\n\
-                defn table-query(t o): o\n\
-                defn yarn-compile(x): x\n\
-                defn draw(s):\n  =>: vector(table-query(1 {\"wher\" 1}) yarn-compile(\"<<if>>\") tree())\n";
+                defn table/query(t o): o\n\
+                defn yarn/compile(x): x\n\
+                defn draw(s):\n  =>: vector(table/query(1 {\"wher\" 1}) yarn/compile(\"<<if>>\") tree())\n";
     let src = vec![("main.ys".to_string(), main.to_string())];
     let ps = request(&json!({"op": "lint"}), &src, PRE).unwrap()["problems"].as_array().unwrap().clone();
     assert!(!ps.iter().any(|p| p["kind"] == "plugin"), "{ps:?}");
     // A tui game: an editor-style tree (no rows or cols) is still not a ui node.
     let main = "!ys-0\n\
                 defn tree():\n  =>::\n    id: root\n    children:\n    - id: a\n    - id: a\n\
-                defn draw(s):\n  =>: tui-buffer({\"paragraph\" \"hi\"} {})\n";
+                defn draw(s):\n  =>: tui/buffer({\"paragraph\" \"hi\"} {})\n";
     let src = vec![("main.ys".to_string(), main.to_string())];
     let ps = request(&json!({"op": "lint"}), &src, PRE).unwrap()["problems"].as_array().unwrap().clone();
     assert!(!ps.iter().any(|p| p["kind"] == "plugin"), "{ps:?}");
@@ -449,12 +449,12 @@ fn completes_package_addresses_the_caller_lists() {
 #[cfg(feature = "spatial")]
 #[test]
 fn knows_native_plugin_functions() {
-    let main = "!ys-0\ndefn update(s in):\n  =>: grid-pairs(spatial-grid(s.ents 16))\n";
+    let main = "!ys-0\ndefn update(s in):\n  =>: spatial/pairs(spatial/grid(s.ents 16))\n";
     let src = vec![("main.ys".to_string(), main.to_string())];
-    let r = request(&json!({"op": "complete", "prefix": "grid-p"}), &src, PRE).unwrap();
-    assert_eq!((r["items"][0]["name"].as_str(), r["items"][0]["kind"].as_str()), (Some("grid-pairs"), Some("core")), "{r}");
-    assert_eq!(r["items"][0]["sig"], "grid-pairs(g r?)", "{r}");
-    let r = request(&json!({"op": "def-of", "name": "grid-near"}), &src, PRE).unwrap();
+    let r = request(&json!({"op": "complete", "prefix": "spatial/p"}), &src, PRE).unwrap();
+    assert_eq!((r["items"][0]["name"].as_str(), r["items"][0]["kind"].as_str()), (Some("spatial/pairs"), Some("core")), "{r}");
+    assert_eq!(r["items"][0]["sig"], "spatial/pairs(g r?)", "{r}");
+    let r = request(&json!({"op": "def-of", "name": "spatial/near"}), &src, PRE).unwrap();
     assert!(r["doc"].as_str().unwrap().contains("within r of [x y]"), "{r}");
     let r = request(&json!({"op": "lint"}), &src, PRE).unwrap();
     assert_eq!(r["problems"], json!([]), "{r}");

@@ -12,7 +12,7 @@ fn call(name: &str, args: &[Value]) -> Result<Value, String> {
 }
 
 fn rows(text: &str, level: &str) -> Vec<String> {
-    let Value::Map(ref m) = call("qr-encode", &[Value::str(text), Value::str(level)]).unwrap() else { panic!("no code") };
+    let Value::Map(ref m) = call("qr/encode", &[Value::str(text), Value::str(level)]).unwrap() else { panic!("no code") };
     let Some(Value::Vec(v)) = m.get(&Value::str("rows")) else { panic!("no rows") };
     v.iter().map(|r| if let Value::Str(s) = r { s.to_string() } else { panic!("a row is text") }).collect()
 }
@@ -41,7 +41,7 @@ fn base64(b: &[u8]) -> Value {
 }
 
 fn read(picture: Value) -> Vec<String> {
-    let Value::Vec(ref v) = call("qr-read", &[picture]).unwrap() else { panic!("not read") };
+    let Value::Vec(ref v) = call("qr/read", &[picture]).unwrap() else { panic!("not read") };
     v.iter().map(|r| if let Value::Str(s) = r { s.to_string() } else { panic!("a code's text is text") }).collect()
 }
 
@@ -87,8 +87,8 @@ fn text_of_any_language_comes_back() {
 #[test]
 fn a_picture_without_a_code_has_none_and_other_files_are_no_picture() {
     assert!(read(jpeg(&picture(&[], 1), 80)).is_empty());
-    assert_eq!(call("qr-read", &[base64(b"GIF89a, or so it says")]), Ok(Value::Nil));
-    assert_eq!(call("qr-read", &[Value::vec(vec![Value::Int(137), Value::Int(80)])]), Ok(Value::Nil));
+    assert_eq!(call("qr/read", &[base64(b"GIF89a, or so it says")]), Ok(Value::Nil));
+    assert_eq!(call("qr/read", &[Value::vec(vec![Value::Int(137), Value::Int(80)])]), Ok(Value::Nil));
 }
 
 #[test]
@@ -96,14 +96,14 @@ fn a_huge_picture_is_refused_by_its_size() {
     // A PNG's header alone, which says 60000 by 60000.
     let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR".to_vec();
     b.extend([0, 0, 0xEA, 0x60, 0, 0, 0xEA, 0x60, 8, 2, 0, 0, 0, 0, 0, 0, 0]);
-    assert_eq!(call("qr-read", &[base64(&b)]), Ok(Value::Nil));
+    assert_eq!(call("qr/read", &[base64(&b)]), Ok(Value::Nil));
 }
 
 #[test]
 fn too_much_text_is_nil_and_a_wrong_argument_says_so() {
-    assert_eq!(call("qr-encode", &[Value::str(&"x".repeat(3000))]), Ok(Value::Nil));
-    assert!(call("qr-encode", &[Value::str("x"), Value::str("most")]).unwrap_err().contains("\"quartile\""));
-    assert!(call("qr-encode", &[Value::Int(3)]).unwrap_err().contains("must be text"));
-    assert!(call("qr-read", &[Value::str("not base64!")]).unwrap_err().contains("base64"));
-    assert!(call("qr-read", &[Value::vec(vec![Value::Int(256)])]).unwrap_err().contains("0 to 255"));
+    assert_eq!(call("qr/encode", &[Value::str(&"x".repeat(3000))]), Ok(Value::Nil));
+    assert!(call("qr/encode", &[Value::str("x"), Value::str("most")]).unwrap_err().contains("\"quartile\""));
+    assert!(call("qr/encode", &[Value::Int(3)]).unwrap_err().contains("must be text"));
+    assert!(call("qr/read", &[Value::str("not base64!")]).unwrap_err().contains("base64"));
+    assert!(call("qr/read", &[Value::vec(vec![Value::Int(256)])]).unwrap_err().contains("0 to 255"));
 }

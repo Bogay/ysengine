@@ -113,7 +113,7 @@ always in it.
 
 `hex/path` is A*: the shortest way, both ends included, or `nil` when there
 is none (on a map stored as rows, the [pathfinding native plugin](../pathfinding.md)'s
-`nav-path` finds the same hexes in Rust, much faster). Options:
+`nav/path` finds the same hexes in Rust, much faster). Options:
 
 | Option | Default | What it does |
 |---|---|---|

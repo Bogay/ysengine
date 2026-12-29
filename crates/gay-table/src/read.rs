@@ -95,9 +95,9 @@ pub fn table_of_fields(rows: Vec<csv::StringRecord>, header: bool) -> Value {
 }
 
 pub(crate) fn table_csv(a: &[Value]) -> R<Value> {
-    const F: &str = "table-csv";
+    const F: &str = "table/csv";
     let text = text_arg(F, "the CSV", &a[0])?;
-    let o = opts(F, a.get(1), options_of("table-csv"))?;
+    let o = opts(F, a.get(1), options_of("table/csv"))?;
     let sep = match opt_str(F, o, "sep")? {
         None => sniff(text),
         Some("\\t" | "tab") => b'\t',
@@ -120,7 +120,7 @@ pub(crate) fn table_csv(a: &[Value]) -> R<Value> {
 }
 
 pub(crate) fn table_of(a: &[Value]) -> R<Value> {
-    const F: &str = "table-of";
+    const F: &str = "table/of";
     let items: Vec<&Value> = match &a[0] {
         Value::Nil => vec![],
         Value::Vec(v) => v.iter().collect(),
@@ -284,7 +284,7 @@ fn table_of_columns(f: &str, m: &Map) -> R<Value> {
 }
 
 pub(crate) fn table_csv_out(a: &[Value]) -> R<Value> {
-    const F: &str = "table-csv-out";
+    const F: &str = "table/csv-out";
     let t = table(F, &a[0])?;
     let rows = t.rows_of(F, a.get(1))?;
     let cols = col_list(F, &t, a.get(2))?;

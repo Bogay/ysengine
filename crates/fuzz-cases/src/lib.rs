@@ -965,7 +965,7 @@ fn yarn(data: &[u8]) {
     use gay_ys_host::gay_ys::value::{Value as V, to_json};
     let Some(text) = std::str::from_utf8(data).ok() else { return };
     let native = |name: &str| gay_ys_host::plugins::function(name).unwrap_or_else(|| panic!("no {name}: build gay-ys-host with the yarn feature")).f;
-    let Ok(prog) = native("yarn-compile")(&[V::str(text)]) else { return };
+    let Ok(prog) = native("yarn/compile")(&[V::str(text)]) else { return };
     let prog = to_json(&prog);
     let ops = prog["nodes"].as_object().into_iter().flat_map(|n| n.values()).flat_map(|n| n["code"].as_array().cloned().unwrap_or_default());
     for op in ops {
@@ -973,7 +973,7 @@ fn yarn(data: &[u8]) {
         for it in items {
             let Some(t) = it["text"].as_str() else { continue };
             let vals = V::vec(vec![V::Float(1.0), V::str("[b]x[/b]"), V::Bool(true)]);
-            let f = if op["op"] == "command" { "yarn-command" } else { "yarn-line" };
+            let f = if op["op"] == "command" { "yarn/command" } else { "yarn/line" };
             let _ = native(f)(&[V::str(t), vals, V::str("ru")]);
         }
     }
@@ -989,14 +989,14 @@ fn story(data: &[u8]) {
     let Some(text) = std::str::from_utf8(data).ok() else { return };
     let native = |name: &str| gay_ys_host::plugins::function(name).unwrap_or_else(|| panic!("no {name}: build gay-ys-host with the avg feature")).f;
     let ir = V::str(text);
-    if native("avg-story")(std::slice::from_ref(&ir)).is_err() {
+    if native("avg/story")(std::slice::from_ref(&ir)).is_err() {
         return;
     }
-    let Ok(mut st) = native("avg-start")(std::slice::from_ref(&ir)) else { return };
+    let Ok(mut st) = native("avg/start")(std::slice::from_ref(&ir)) else { return };
     let mut ans = V::Nil;
     for i in 0..200usize {
         let opts = from_json(&json!({"debug": i % 2 == 0}));
-        let Ok(r) = native("avg-step")(&[ir.clone(), st.clone(), ans.clone(), opts]) else { return };
+        let Ok(r) = native("avg/step")(&[ir.clone(), st.clone(), ans.clone(), opts]) else { return };
         let r = to_json(&r);
         let s = &r["suspend"];
         st = from_json(&r["state"]);
@@ -1033,11 +1033,11 @@ fn csv(data: &[u8]) {
             pairs.into_iter().map(|(k, v)| (V::str(k), v)).collect(),
         ))
     };
-    let Ok(t) = native("table-csv")(&[V::str(text), opts(vec![("limit", V::Int(2000))])]) else {
+    let Ok(t) = native("table/csv")(&[V::str(text), opts(vec![("limit", V::Int(2000))])]) else {
         return;
     };
     let V::Map(m) = &t else {
-        panic!("table-csv gave {}", pr_str(&t))
+        panic!("table/csv gave {}", pr_str(&t))
     };
     let Some(V::Vec(cols)) = m.get(&V::str("columns")) else {
         panic!("no columns")
@@ -1052,24 +1052,24 @@ fn csv(data: &[u8]) {
             ("sort", V::vec(vec![c.clone(), V::str("desc")])),
             ("search", V::str("1")),
         ]);
-        let Ok(idx) = native("table-query")(&[t.clone(), q]) else {
+        let Ok(idx) = native("table/query")(&[t.clone(), q]) else {
             continue;
         };
-        let _ = native("table-page")(&[t.clone(), idx.clone(), V::Int(0), V::Int(50)]);
-        let _ = native("table-stats")(&[t.clone(), c.clone(), idx.clone()]);
-        let _ = native("table-group")(&[
+        let _ = native("table/page")(&[t.clone(), idx.clone(), V::Int(0), V::Int(50)]);
+        let _ = native("table/stats")(&[t.clone(), c.clone(), idx.clone()]);
+        let _ = native("table/group")(&[
             t.clone(),
             idx.clone(),
             c.clone(),
             opts(vec![("limit", V::Int(3)), ("prefix", V::Int(2))]),
         ]);
-        let _ = native("table-hist")(&[
+        let _ = native("table/hist")(&[
             t.clone(),
             c.clone(),
             V::Nil,
             opts(vec![("bins", V::Int(7))]),
         ]);
-        let _ = native("table-xy")(&[
+        let _ = native("table/xy")(&[
             t.clone(),
             V::Nil,
             c.clone(),
@@ -1077,10 +1077,10 @@ fn csv(data: &[u8]) {
             opts(vec![("max", V::Int(9)), ("sort", V::Bool(true))]),
         ]);
     }
-    // What table-csv-out writes, table-csv reads back as the same table,
+    // What table/csv-out writes, table/csv reads back as the same table,
     // whenever every column has a name and a type that text keeps.
-    let Ok(V::Str(ref out)) = native("table-csv-out")(&[t.clone(), V::Nil]) else {
-        panic!("table-csv-out failed")
+    let Ok(V::Str(ref out)) = native("table/csv-out")(&[t.clone(), V::Nil]) else {
+        panic!("table/csv-out failed")
     };
     let simple = |t: &V| {
         let V::Map(m) = t else { return false };
@@ -1089,8 +1089,8 @@ fn csv(data: &[u8]) {
         names_ok && types_ok
     };
     if simple(&t) {
-        let back = native("table-csv")(&[V::str(out)]).unwrap_or_else(|_| {
-            panic!("table-csv-out wrote CSV that table-csv can't read: {out:?}")
+        let back = native("table/csv")(&[V::str(out)]).unwrap_or_else(|_| {
+            panic!("table/csv-out wrote CSV that table/csv can't read: {out:?}")
         });
         let data = |t: &V| {
             if let V::Map(m) = t {
@@ -1102,7 +1102,7 @@ fn csv(data: &[u8]) {
         assert_eq!(
             data(&back),
             data(&t),
-            "a table written with table-csv-out reads back differently"
+            "a table written with table/csv-out reads back differently"
         );
     }
 }
@@ -1114,8 +1114,8 @@ const PLUGIN_CALL_MS: f64 = 250.0;
 /// Native plugin functions called with any arguments: up to 8 calls, each
 /// a function's name, a 0 byte and its arguments as one gay-guest-abi
 /// vector, where the keyword `:$` stands for the previous call's answer and
-/// `:$0` to `:$7` for that call's (so `nav-path` gets a real grid from
-/// `nav-grid`, `table-page` a table and its query). Errors are fine; a panic
+/// `:$0` to `:$7` for that call's (so `nav/path` gets a real grid from
+/// `nav/grid`, `table/page` a table and its query). Errors are fine; a panic
 /// or a hang is not. The engine doesn't catch a plugin's panic: a game's bad
 /// arguments would end the game.
 fn plugin_call(data: &[u8]) {
@@ -1234,28 +1234,28 @@ fn wasm_answer(data: &[u8]) -> Result<(), Finding> {
 
 /// Markdown through the markdown plugin's natives, as a notes app calls
 /// them: parsed, searched for a word of its own, counted and written as
-/// HTML, and as a web site calls md-page. Errors are fine; a panic or a hang is the finding.
+/// HTML, and as a web site calls md/page. Errors are fine; a panic or a hang is the finding.
 fn markdown(data: &[u8]) {
     use gay_ys_host::gay_ys::map::Map;
     use gay_ys_host::gay_ys::value::Value as V;
     let Some(text) = std::str::from_utf8(data).ok() else { return };
     let native = |name: &str| gay_ys_host::plugins::function(name).unwrap_or_else(|| panic!("no {name}: build gay-ys-host with the markdown feature")).f;
     let t = V::str(text);
-    let _ = native("md-parse")(std::slice::from_ref(&t));
-    let _ = native("md-words")(std::slice::from_ref(&t));
-    let _ = native("md-html")(std::slice::from_ref(&t));
+    let _ = native("md/parse")(std::slice::from_ref(&t));
+    let _ = native("md/words")(std::slice::from_ref(&t));
+    let _ = native("md/html")(std::slice::from_ref(&t));
     // A web page: with raw HTML off (the default) no tag of the text's own
     // gets through, whatever the text.
-    if let Ok(V::Map(p)) = &native("md-page")(std::slice::from_ref(&t))
+    if let Ok(V::Map(p)) = &native("md/page")(std::slice::from_ref(&t))
         && let Some(V::Str(h)) = p.get(&V::str("html"))
     {
-        assert!(!h.to_ascii_lowercase().contains("<script"), "md-page let a script tag through: {h:?}");
+        assert!(!h.to_ascii_lowercase().contains("<script"), "md/page let a script tag through: {h:?}");
     }
     let opts = V::map(Map::from_distinct(vec![(V::str("raw-html"), V::Bool(true)), (V::str("md-links"), V::str(".html"))]));
-    let _ = native("md-page")(&[t.clone(), opts]);
+    let _ = native("md/page")(&[t.clone(), opts]);
     let query: String = text.chars().take(8).collect();
     let notes = V::map(Map::from_distinct(vec![(V::str("a"), t.clone()), (V::str(&format!("{query}.md")), V::str("x"))]));
-    let _ = native("md-search")(&[notes, V::str(&query)]);
+    let _ = native("md/search")(&[notes, V::str(&query)]);
 }
 
 fn plugin(data: &[u8]) -> Result<(), Finding> {

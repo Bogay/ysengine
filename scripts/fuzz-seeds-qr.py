@@ -14,7 +14,7 @@ def rows(text, level):
     with tempfile.TemporaryDirectory() as d:
         path = os.path.join(d, "code.ys")
         with open(path, "w") as f:
-            f.write(f"!ys-0\ndefn config():: {{requires: [qr]}}\ndefn main(): say(join(\"\\n\" get(qr-encode({json.dumps(text, ensure_ascii=False)} \"{level}\") \"rows\")))\n")
+            f.write(f"!ys-0\ndefn config():: {{requires: [qr]}}\ndefn main(): say(join(\"\\n\" get(qr/encode({json.dumps(text, ensure_ascii=False)} \"{level}\") \"rows\")))\n")
         out = subprocess.run(["target/release/gay", "script", path], check=True, capture_output=True, text=True).stdout
     return [r for r in out.split() if set(r) <= {"#", "."}]
 

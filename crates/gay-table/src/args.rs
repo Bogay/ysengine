@@ -17,7 +17,7 @@ pub(crate) struct T<'a> {
 
 fn bad_table<X>(f: &str, t: &Value) -> R<X> {
     err(format!(
-        "{f}: want a table from table-csv or table-of, got {}",
+        "{f}: want a table from table/csv or table/of, got {}",
         t.type_name()
     ))
 }

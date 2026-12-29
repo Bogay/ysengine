@@ -501,13 +501,13 @@ mod wasm_tests {
         std::fs::write(tmp.join("plugins/tally/tally.wasm"), wasm).unwrap();
         std::fs::write(tmp.join("plugins/tally/plugin.yaml"), "kind: wasm\nfunctions: [double, next]\n").unwrap();
         std::fs::write(tmp.join("main.ys"), "!ys-0\ndefn config():: {requires: [tally]}\ndefn init(env): -{}\ndefn update(s in): s\ndefn view(s): -[]\n").unwrap();
-        std::fs::write(tmp.join("tests/pure.ys"), "=>: check(expect(\"double\" tally-double(21) 42))\n").unwrap();
-        std::fs::write(tmp.join("tests/state.ys"), "=>: check(expect(\"next\" tally-next() 1))\n").unwrap();
+        std::fs::write(tmp.join("tests/pure.ys"), "=>: check(expect(\"double\" tally/double(21) 42))\n").unwrap();
+        std::fs::write(tmp.join("tests/state.ys"), "=>: check(expect(\"next\" tally/next() 1))\n").unwrap();
         let pure = run_file(&tmp, &tmp.join("tests/pure.ys")).unwrap();
         assert!(pure.failures.is_empty(), "{:?}", pure.failures);
         let state = run_file(&tmp, &tmp.join("tests/state.ys")).unwrap();
         assert_eq!(state.failures.len(), 1);
-        assert!(state.failures[0].contains("tally-next gave 1 and then 2"), "{:?}", state.failures);
+        assert!(state.failures[0].contains("tally/next gave 1 and then 2"), "{:?}", state.failures);
         // Only while a test runs.
         assert!(!gay_ys_host::wasm_check_twice(false));
         let _ = std::fs::remove_dir_all(&tmp);

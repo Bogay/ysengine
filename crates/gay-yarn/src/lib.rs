@@ -3,10 +3,10 @@
 //! type-checked into plain data that the `yarn` plugin's YS runner plays.
 //!
 //! ```yaml
-//! prog =: yarn-compile(env.dialogue)        # {name text} -> the program, or an error
-//! line =: yarn-line("Mae: Hi {0}!" ["Ana"] "en")
+//! prog =: yarn/compile(env.dialogue)        # {name text} -> the program, or an error
+//! line =: yarn/line("Mae: Hi {0}!" ["Ana"] "en")
 //! #   {"full" "Mae: Hi Ana!" "text" "Hi Ana!" "speaker" "Mae" "rich" "Hi Ana!"}
-//! cmd =: yarn-command("shake {0}" [0.5])    # {"name" "shake" "args" [0.5] "text" "shake 0.5"}
+//! cmd =: yarn/command("shake {0}" [0.5])    # {"name" "shake" "args" [0.5] "text" "shake 0.5"}
 //! ```
 //!
 //! A game asks for it with `requires: [yarn]`, which also loads the YS half
@@ -103,28 +103,28 @@ pub struct Yarn;
 
 static FUNCTIONS: &[NativeFunction] = &[
     NativeFunction {
-        name: "yarn-compile",
+        name: "yarn/compile",
         args: "files",
         min_args: 1,
         doc: "Yarn scripts ({name text}, or one text) parsed and type-checked into the program the yarn plugin's dlg- functions play; an error names the file and line.",
         f: yarn_compile,
     },
     NativeFunction {
-        name: "yarn-line",
+        name: "yarn/line",
         args: "template values locale?",
         min_args: 2,
         doc: "A line's text with its {0} values filled in and [select]/[plural]/[ordinal] replaced: {\"full\" \"text\" \"speaker\" \"rich\"}.",
         f: yarn_line,
     },
     NativeFunction {
-        name: "yarn-command",
+        name: "yarn/command",
         args: "template values",
         min_args: 2,
         doc: "A command's text with its {0} values filled in: {\"name\" \"args\" \"text\"}, numbers and true/false among the args as values.",
         f: yarn_command,
     },
     NativeFunction {
-        name: "yarn-str",
+        name: "yarn/str",
         args: "v",
         min_args: 1,
         doc: "A value as Yarn shows it: 3 for 3.0, True and False for booleans.",
@@ -138,7 +138,7 @@ impl NativePlugin for Yarn {
     }
 
     fn description(&self) -> &'static str {
-        "Yarn-compatible dialogue: .yarn scripts compiled into data for the yarn plugin's runner (yarn-compile, yarn-line, yarn-command)."
+        "Yarn-compatible dialogue: .yarn scripts compiled into data for the yarn plugin's runner (yarn/compile, yarn/line, yarn/command)."
     }
 
     gay_plugin::crate_info!();
@@ -160,7 +160,7 @@ fn text_of(f: &str, v: &Value) -> R<String> {
 }
 
 fn yarn_compile(a: &[Value]) -> R<Value> {
-    const F: &str = "yarn-compile";
+    const F: &str = "yarn/compile";
     let mut files = Vec::new();
     match &a[0] {
         Value::Str(s) => files.push(("main".to_string(), s.to_string())),
@@ -206,7 +206,7 @@ fn values(f: &str, v: &Value) -> R<Vec<String>> {
 }
 
 fn yarn_line(a: &[Value]) -> R<Value> {
-    const F: &str = "yarn-line";
+    const F: &str = "yarn/line";
     let t = text_of(F, &a[0])?;
     let vals = values(F, &a[1])?;
     let locale = match a.get(2) {
@@ -234,7 +234,7 @@ fn arg(w: &str) -> Value {
 }
 
 fn yarn_command(a: &[Value]) -> R<Value> {
-    const F: &str = "yarn-command";
+    const F: &str = "yarn/command";
     let t = text_of(F, &a[0])?;
     let filled = text::fill(&t, &values(F, &a[1])?);
     let words = text::words(&filled);

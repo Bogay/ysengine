@@ -44,13 +44,13 @@ defn ref-flow-cells(flow cells blocked):
   mapv: \(vector(flow-dist(flow _) flow-step(flow _) flow-step(flow _ blocked))) cells
 
 defn nav-flow-cells(flow cells blocked):
-  mapv: \(vector(nav-dist(flow _) nav-step(flow _) nav-step(flow _ blocked))) cells
+  mapv: \(vector(nav/dist(flow _) nav/step(flow _) nav/step(flow _ blocked))) cells
 
-# What nav-cuts? answers natively: close the cells, make the flow, read each start.
+# What nav/cuts? answers natively: close the cells, make the flow, read each start.
 defn ref-cuts(nav cells goals starts opts):
-  flow =: nav-flow(nav-set(nav cells nil) goals opts)
+  flow =: nav/flow(nav/set(nav cells nil) goals opts)
   ss =: if(number?(first(starts)) [starts] starts)
-  =>: not(empty?(filter(\(nil?(nav-dist(flow _))) ss)))
+  =>: not(empty?(filter(\(nil?(nav/dist(flow _))) ss)))
 "#;
 
 fn call(i: &mut Instance, f: &str, args: &[Value]) -> Value {
@@ -112,7 +112,7 @@ fn square_paths_and_flows_match_the_prelude() {
         let g = grid(&mut r, w, h, walls);
         let pass = if case % 3 == 0 { json!([".", "~"]) } else { json!([".", "~", "^"]) };
         let cost = costs[case % costs.len()].clone();
-        let nav = call(&mut i, "nav-grid", &[v(g.clone()), v(pass.clone()), v(json!({"cost": cost}))]);
+        let nav = call(&mut i, "nav/grid", &[v(g.clone()), v(pass.clone()), v(json!({"cost": cost}))]);
         let cell = |r: &mut dyn FnMut(u64) -> u64| json!([r(w + 2) as i64 - 1, r(h + 2) as i64 - 1]);
         let blocked: Vec<Json> = (0..r(6)).map(|_| cell(&mut r)).collect();
         for diagonal in [false, true] {
@@ -122,7 +122,7 @@ fn square_paths_and_flows_match_the_prelude() {
                 let opts = json!({"diagonal": diagonal, "blocked": blocked, "max": max});
                 let mut ref_opts = opts.clone();
                 ref_opts["cost"] = cost.clone();
-                let a = call(&mut i, "nav-path", &[nav.clone(), v(from.clone()), v(to.clone()), v(opts)]);
+                let a = call(&mut i, "nav/path", &[nav.clone(), v(from.clone()), v(to.clone()), v(opts)]);
                 let b = call(&mut i, "tilemap-path", &[v(g.clone()), v(from.clone()), v(to.clone()), v(pass.clone()), v(ref_opts)]);
                 same(&format!("case {case} path {from} -> {to} diagonal {diagonal} cost {cost} blocked {blocked:?} "), &a, &b);
                 paths += usize::from(!a.is_nil());
@@ -133,7 +133,7 @@ fn square_paths_and_flows_match_the_prelude() {
             let opts = json!({"diagonal": diagonal, "blocked": blocked, "max": maxd});
             let mut ref_opts = opts.clone();
             ref_opts["cost"] = cost.clone();
-            let flow = call(&mut i, "nav-flow", &[nav.clone(), v(goals.clone()), v(opts)]);
+            let flow = call(&mut i, "nav/flow", &[nav.clone(), v(goals.clone()), v(opts)]);
             let ref_flow = call(&mut i, "tilemap-flow", &[v(g.clone()), v(goals.clone()), v(pass.clone()), v(ref_opts)]);
             // Every cell (and a ring outside), and others in the way.
             let cells: Vec<Json> = (-1..=h as i64).flat_map(|y| (-1..=w as i64).map(move |x| json!([x, y]))).collect();
@@ -155,7 +155,7 @@ fn nav_cuts_matches_closing_the_cells_and_reading_the_flow() {
         let (w, h) = (1 + r(20), 1 + r(14));
         let walls = r(35);
         let g = grid(&mut r, w, h, walls);
-        let nav = call(&mut i, "nav-grid", &[v(g), v(json!([".", "~"])), v(json!({}))]);
+        let nav = call(&mut i, "nav/grid", &[v(g), v(json!([".", "~"])), v(json!({}))]);
         let cell = |r: &mut dyn FnMut(u64) -> u64| json!([r(w + 2) as i64 - 1, r(h + 2) as i64 - 1]);
         let list = |r: &mut dyn FnMut(u64) -> u64, n: u64| Json::Array((0..n).map(|_| cell(r)).collect());
         for diagonal in [false, true] {
@@ -165,7 +165,7 @@ fn nav_cuts_matches_closing_the_cells_and_reading_the_flow() {
             let starts = if r(2) == 0 { list(&mut r, ns) } else { cell(&mut r) };
             let opts = json!({"diagonal": diagonal, "blocked": list(&mut r, nb)});
             let args = [nav.clone(), v(cells.clone()), v(goals.clone()), v(starts.clone()), v(opts)];
-            let a = call(&mut i, "nav-cuts?", &args);
+            let a = call(&mut i, "nav/cuts?", &args);
             let b = call(&mut i, "ref-cuts", &args);
             same(&format!("case {case} close {cells} goals {goals} starts {starts} diagonal {diagonal}"), &a, &b);
             if a.truthy() { cut += 1 } else { kept += 1 }
@@ -184,7 +184,7 @@ fn nav_cuts_matches_closing_the_cells_on_hexes() {
         let (w, h) = (1 + r(16), 1 + r(12));
         let walls = r(35);
         let g = grid(&mut r, w, h, walls);
-        let nav = call(&mut i, "nav-grid", &[v(g), v(json!([".", "~"])), v(json!({"hex": kind}))]);
+        let nav = call(&mut i, "nav/grid", &[v(g), v(json!([".", "~"])), v(json!({"hex": kind}))]);
         // A hex on the map most of the time, now and then one just off it.
         let hex = |r: &mut dyn FnMut(u64) -> u64| {
             let (q, rr) = from_offset(r(w + 2) as i64 - 1, r(h + 2) as i64 - 1, kind);
@@ -197,7 +197,7 @@ fn nav_cuts_matches_closing_the_cells_on_hexes() {
         let starts = if r(2) == 0 { list(&mut r, ns) } else { hex(&mut r) };
         let opts = json!({"blocked": list(&mut r, nb)});
         let args = [nav.clone(), v(cells.clone()), v(goals.clone()), v(starts.clone()), v(opts)];
-        let a = call(&mut i, "nav-cuts?", &args);
+        let a = call(&mut i, "nav/cuts?", &args);
         let b = call(&mut i, "ref-cuts", &args);
         same(&format!("case {case} {kind} close {cells} goals {goals} starts {starts}"), &a, &b);
         if a.truthy() { cut += 1 } else { kept += 1 }
@@ -218,7 +218,7 @@ fn hex_paths_match_the_hex_package() {
         let g = grid(&mut r, w, h, walls);
         let pass = json!([".", "~", "^"]);
         let cost = if case % 2 == 0 { json!({}) } else { json!({"~": 3, "^": 1.5}) };
-        let nav = call(&mut i, "nav-grid", &[v(g.clone()), v(pass.clone()), v(json!({"cost": cost, "hex": kind}))]);
+        let nav = call(&mut i, "nav/grid", &[v(g.clone()), v(pass.clone()), v(json!({"cost": cost, "hex": kind}))]);
         // Hexes on the map, from its offset cells.
         let hex = |r: &mut dyn FnMut(u64) -> u64| -> Json {
             let (col, row) = (r(w) as i64, r(h) as i64);
@@ -228,16 +228,16 @@ fn hex_paths_match_the_hex_package() {
         for _ in 0..8 {
             let (from, to) = (hex(&mut r), hex(&mut r));
             let max = if r(6) == 0 { r(15) } else { 10000 };
-            let a = call(&mut i, "nav-path", &[nav.clone(), v(from.clone()), v(to.clone()), v(json!({"max": max}))]);
+            let a = call(&mut i, "nav/path", &[nav.clone(), v(from.clone()), v(to.clone()), v(json!({"max": max}))]);
             let b = call(&mut i, "ref-hex-path", &[v(g.clone()), Value::str(kind), v(pass.clone()), v(cost.clone()), v(from.clone()), v(to.clone()), v(json!(max))]);
             same(&format!("case {case} {kind} hex path {from} -> {to} cost {cost}"), &a, &b);
             paths += usize::from(!a.is_nil());
         }
         // Reachable hexes with every step costing 1 are hex/reachable's,
-        // as a set (it lists them ring by ring, nav-reach cheapest first).
+        // as a set (it lists them ring by ring, nav/reach cheapest first).
         if case % 2 == 0 {
             let (from, n) = (hex(&mut r), r(6) as i64);
-            let a = call(&mut i, "nav-reach", &[nav.clone(), v(from.clone()), Value::Int(n)]);
+            let a = call(&mut i, "nav/reach", &[nav.clone(), v(from.clone()), Value::Int(n)]);
             let b = call(&mut i, "ref-hex-reach", &[v(g.clone()), Value::str(kind), v(pass.clone()), v(from.clone()), Value::Int(n)]);
             let set = |x: &Value| {
                 let mut s: Vec<String> = gay_ys_host::gay_ys::core::seq_vec(x).ok().unwrap().iter().map(pr_str).collect();
@@ -255,15 +255,15 @@ fn games_call_it_from_ys() {
     let mut i = Instance::new();
     let got = i
         .eval(
-            "!ys-0\nnav =: nav-grid([\"....\" \".##.\" \"....\"] \".\")\n\
-             flow =: nav-flow(nav [3 2])\n\
-             =>: vector(nav-path(nav [0 0] [3 2]) nav-dist(flow [0 0]) nav-step(flow [0 0]) nav-reach(nav [0 0] 1) \
-             nav-cost(nav [1 1]) nav-path(nav-set(nav [[1 0] [1 2]] nil) [0 0] [3 2]) nav-path(nav [0 0] [1 1]))\n",
+            "!ys-0\nnav =: nav/grid([\"....\" \".##.\" \"....\"] \".\")\n\
+             flow =: nav/flow(nav [3 2])\n\
+             =>: vector(nav/path(nav [0 0] [3 2]) nav/dist(flow [0 0]) nav/step(flow [0 0]) nav/reach(nav [0 0] 1) \
+             nav/cost(nav [1 1]) nav/path(nav/set(nav [[1 0] [1 2]] nil) [0 0] [3 2]) nav/path(nav [0 0] [1 1]))\n",
         )
         .unwrap();
     assert_eq!(got, json!([[[0, 0], [0, 1], [0, 2], [1, 2], [2, 2], [3, 2]], 5, [0, 1], [[0, 0], [0, 1], [1, 0]], null, null, null]));
     // The grid and the flow field are plain values: they print and compare.
-    let g = i.eval("!ys-0\n=>: nav-grid([[1 nil]] nil hash-map(\"cost\" identity))\n").unwrap();
+    let g = i.eval("!ys-0\n=>: nav/grid([[1 nil]] nil hash-map(\"cost\" identity))\n").unwrap();
     assert_eq!(g, json!({"w": 2, "h": 1, "shape": "square", "cost": [1, null]}));
 }
 
@@ -273,10 +273,10 @@ fn nav_move_follows_the_field() {
     // 10 px cells; the goal is the top right cell, around the wall in the middle row.
     let got = i
         .eval(
-            "!ys-0\nnav =: nav-grid([\"....\" \"##..\" \"....\"] nil hash-map(\"cost\" hash-map(\".\" 1 \"#\" nil)))\n\
-             flow =: nav-flow(nav [3 0])\nO =: hash-map(\"cell\" 10)\n\
-             =>: vector(nav-move(nav flow 5 25 4 O) nav-move(nav flow 5 25 100 O) nav-move(nav flow 31 5 2 assoc(O \"goal\" [35 5])) \
-             nav-move(nav-set(nav [[1 2]] 2) flow 15 25 4 assoc(O \"slow\" true)) nav-move(nav flow 15 15 4 O) nav-move(nav flow 5 25 4 assoc(O \"near\" 0)))\n",
+            "!ys-0\nnav =: nav/grid([\"....\" \"##..\" \"....\"] nil hash-map(\"cost\" hash-map(\".\" 1 \"#\" nil)))\n\
+             flow =: nav/flow(nav [3 0])\nO =: hash-map(\"cell\" 10)\n\
+             =>: vector(nav/move(nav flow 5 25 4 O) nav/move(nav flow 5 25 100 O) nav/move(nav flow 31 5 2 assoc(O \"goal\" [35 5])) \
+             nav/move(nav/set(nav [[1 2]] 2) flow 15 25 4 assoc(O \"slow\" true)) nav/move(nav flow 15 15 4 O) nav/move(nav flow 5 25 4 assoc(O \"near\" 0)))\n",
         )
         .unwrap();
     assert_eq!(
@@ -292,20 +292,20 @@ fn nav_move_follows_the_field() {
     );
     // Sliding: a step toward a goal point past a closed cell keeps the part along x.
     let got = i
-        .eval("!ys-0\nnav =: nav-grid([\"..\" \"#.\"] \".\")\n=>: nav-move(nav nav-flow(nav [1 1]) 3 9 2 hash-map(\"cell\" 10 \"goal\" [7 15] \"near\" 100))\n")
+        .eval("!ys-0\nnav =: nav/grid([\"..\" \"#.\"] \".\")\n=>: nav/move(nav nav/flow(nav [1 1]) 3 9 2 hash-map(\"cell\" 10 \"goal\" [7 15] \"near\" 100))\n")
         .unwrap();
     assert!(
         got[1] == json!(9.0) && got[0].as_f64().unwrap() > 3.0,
         "{got}"
     );
-    let e = i.eval("!ys-0\n=>: nav-move(nav-grid([\"..\"]) nav-flow(nav-grid([\"..\"]) [0 0]) 0 0 1 hash-map(\"size\" 4))\n").unwrap_err().to_string();
+    let e = i.eval("!ys-0\n=>: nav/move(nav/grid([\"..\"]) nav/flow(nav/grid([\"..\"]) [0 0]) 0 0 1 hash-map(\"size\" 4))\n").unwrap_err().to_string();
     assert!(
         e.contains("unknown option \"size\" (it takes cell, goal, near, slow)"),
         "{e}"
     );
     let e = i
         .eval(
-            "!ys-0\n=>: nav-move(nav-grid([\"..\"]) nav-flow(nav-grid([\"..\"]) [0 0]) 0 0 1 {})\n",
+            "!ys-0\n=>: nav/move(nav/grid([\"..\"]) nav/flow(nav/grid([\"..\"]) [0 0]) 0 0 1 {})\n",
         )
         .unwrap_err()
         .to_string();
@@ -315,7 +315,7 @@ fn nav_move_follows_the_field() {
 #[test]
 fn whole_numbers_stay_whole() {
     let mut i = Instance::new();
-    let got = i.eval("!ys-0\nnav =: nav-grid([\"...\" \"...\"] nil hash-map(\"cost\" hash-map(\".\" 2)))\n=>: vector(nav-dist(nav-flow(nav [0 0]) [2 1]) nav-dist(nav-flow(nav [0 0] hash-map(\"diagonal\" true)) [2 1]))\n").unwrap();
+    let got = i.eval("!ys-0\nnav =: nav/grid([\"...\" \"...\"] nil hash-map(\"cost\" hash-map(\".\" 2)))\n=>: vector(nav/dist(nav/flow(nav [0 0]) [2 1]) nav/dist(nav/flow(nav [0 0] hash-map(\"diagonal\" true)) [2 1]))\n").unwrap();
     assert_eq!(got[0], json!(6));
     assert!(got[1].is_f64(), "{got}");
 }
@@ -324,17 +324,17 @@ fn whole_numbers_stay_whole() {
 fn bad_arguments_are_errors_that_say_what() {
     let mut i = Instance::new();
     for (src, says) in [
-        ("nav-grid(5)", "want rows of tiles as a list"),
-        ("nav-grid([\"..\"] nil hash-map(\"hex\" \"odd\"))", "hex is odd-r, even-r, odd-q or even-q"),
-        ("nav-grid([\"..\"] nil hash-map(\"costs\" {}))", "unknown option \"costs\""),
-        ("nav-grid([\"..\"] nil hash-map(\"cost\" hash-map(\".\" \"x\")))", "the cost of tile \".\": want a number"),
-        ("nav-path({} [0 0] [1 0])", "want a grid from nav-grid"),
-        ("nav-path(nav-grid([\"..\"]) [0 0] [1.5 0])", "want a cell of two whole numbers"),
-        ("nav-path(nav-grid([\"..\"]) [0 0] [1 0] hash-map(\"diagnal\" true))", "unknown option \"diagnal\" (it takes diagonal, blocked, max)"),
-        ("nav-path(nav-grid([\"..\"] nil hash-map(\"hex\" \"odd-r\")) [0 0] [1 0] hash-map(\"diagonal\" true))", "diagonal is for square cells"),
-        ("nav-step(nav-grid([\"..\"]) [0 0])", "want a flow field from nav-flow"),
-        ("nav-reach(nav-grid([\"..\"]) [0 0] 1 hash-map(\"max\" 3))", "unknown option \"max\" (it takes diagonal, blocked)"),
-        ("nav-path(nav-grid([\"..\"]) [0 0])", "wrong number of args"),
+        ("nav/grid(5)", "want rows of tiles as a list"),
+        ("nav/grid([\"..\"] nil hash-map(\"hex\" \"odd\"))", "hex is odd-r, even-r, odd-q or even-q"),
+        ("nav/grid([\"..\"] nil hash-map(\"costs\" {}))", "unknown option \"costs\""),
+        ("nav/grid([\"..\"] nil hash-map(\"cost\" hash-map(\".\" \"x\")))", "the cost of tile \".\": want a number"),
+        ("nav/path({} [0 0] [1 0])", "want a grid from nav/grid"),
+        ("nav/path(nav/grid([\"..\"]) [0 0] [1.5 0])", "want a cell of two whole numbers"),
+        ("nav/path(nav/grid([\"..\"]) [0 0] [1 0] hash-map(\"diagnal\" true))", "unknown option \"diagnal\" (it takes diagonal, blocked, max)"),
+        ("nav/path(nav/grid([\"..\"] nil hash-map(\"hex\" \"odd-r\")) [0 0] [1 0] hash-map(\"diagonal\" true))", "diagonal is for square cells"),
+        ("nav/step(nav/grid([\"..\"]) [0 0])", "want a flow field from nav/flow"),
+        ("nav/reach(nav/grid([\"..\"]) [0 0] 1 hash-map(\"max\" 3))", "unknown option \"max\" (it takes diagonal, blocked)"),
+        ("nav/path(nav/grid([\"..\"]) [0 0])", "wrong number of args"),
     ] {
         let e = i.eval(&format!("!ys-0\n=>: {src}\n")).unwrap_err().to_string();
         assert!(e.contains(says), "{src}: {e}");
@@ -344,9 +344,9 @@ fn bad_arguments_are_errors_that_say_what() {
 #[test]
 fn a_game_s_own_definition_wins() {
     let mut i = Instance::new();
-    i.unbind_vars(&["nav-path"]);
-    assert!(i.eval("!ys-0\n=>: nav-path(nav-grid([\"..\"]) [0 0] [1 0])\n").is_ok());
-    let v = i.eval("!ys-0\ndefn nav-path(n a b): :mine\n=>: nav-path(nil 0 0)\n").unwrap();
+    i.unbind_vars(&["nav/path"]);
+    assert!(i.eval("!ys-0\n=>: nav/path(nav/grid([\"..\"]) [0 0] [1 0])\n").is_ok());
+    let v = i.eval("!ys-0\ndefn nav/path(n a b): :mine\n=>: nav/path(nil 0 0)\n").unwrap();
     assert_eq!(v, json!("mine"));
 }
 

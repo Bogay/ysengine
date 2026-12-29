@@ -21,7 +21,7 @@
 # map of file names to text. Errors name the file and line.
 defn yarn/load(src):
   files =: if(contains?(src "seed") get(src "dialogue" {}) src)
-  assoc: yarn-compile(files || hash-map()) "sources" files
+  assoc: yarn/compile(files || hash-map()) "sources" files
 
 # s with the program from src (as yarn/load) in s["yarn"]. The dialogue's
 # variables and visits stay.
@@ -327,7 +327,7 @@ defn- impl-text(s op opts):
 defn- impl-render(src):
   key =: get(src "key")
   template =: if((key && tr?(key)) tr(key) get(src "text"))
-  =>: yarn-line(template get(src "values" []) (locale() || "en"))
+  =>: yarn/line(template get(src "values" []) (locale() || "en"))
 
 defn- impl-show-line(s op opts):
   line s1 =: impl-text(s op opts)
@@ -439,7 +439,7 @@ defn- impl-choose(s cands opts):
 
 defn- impl-command(s op opts):
   vals s1 =: impl-eval-all(s get(op "exprs" []) opts)
-  c =: yarn-command(get(op "text") vals)
+  c =: yarn/command(get(op "text") vals)
   name =: get(c "name")
   f =: get(get(opts "commands" {}) name)
   s2 =: impl-next(s1)
@@ -499,7 +499,7 @@ defn- impl-eq(a b):
 
 defn- impl-binop(op a b):
   cond:
-    (op == "+"): if((number?(a) && number?(b)) (a + b) str(yarn-str(a) yarn-str(b)))
+    (op == "+"): if((number?(a) && number?(b)) (a + b) str(yarn/str(a) yarn/str(b)))
     (op == "-"): a - b
     (op == "*"): a * b
     (op == "/"): double(a) / b
@@ -551,8 +551,8 @@ defn- impl-call(s name args opts):
     (name == "int"): v(double(int(a)))
     (name == "min"): v(min(a b))
     (name == "max"): v(max(a b))
-    (name == "string"): v(yarn-str(a))
-    (name == "format_invariant"): v(yarn-str(a))
+    (name == "string"): v(yarn/str(a))
+    (name == "format_invariant"): v(yarn/str(a))
     (name == "number"): v(impl-number(a))
     (name == "bool"): v(impl-bool(a))
     else:

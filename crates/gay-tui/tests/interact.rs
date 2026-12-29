@@ -1,5 +1,5 @@
-//! What a game needs to answer keys and the mouse: areas, states, tui-hit,
-//! tui-row and the paragraph's cursor.
+//! What a game needs to answer keys and the mouse: areas, states, tui/hit,
+//! tui/row and the paragraph's cursor.
 
 use gay_plugin::NativePlugin;
 use gay_tui::Tui;
@@ -28,20 +28,20 @@ fn msg(r: R<Value>) -> String {
 }
 
 fn tui(ui: Json, opts: Json) -> Value {
-    ok(call("tui", &[from_json(&ui), from_json(&opts)]))
+    ok(call("tui/draw", &[from_json(&ui), from_json(&opts)]))
 }
 
 fn j(v: &Value) -> Json {
     to_json(v)
 }
 
-/// tui-hit at the middle of a cell (cells of 8 x 10 px, the grid at 100, 50).
+/// tui/hit at the middle of a cell (cells of 8 x 10 px, the grid at 100, 50).
 fn hit(r: &Value, col: i32, row: i32) -> Json {
-    j(&ok(call("tui-hit", &[r.clone(), Value::Float(100.0 + col as f64 * 8.0 + 4.0), Value::Float(50.0 + row as f64 * 10.0 + 5.0)])))
+    j(&ok(call("tui/hit", &[r.clone(), Value::Float(100.0 + col as f64 * 8.0 + 4.0), Value::Float(50.0 + row as f64 * 10.0 + 5.0)])))
 }
 
 fn row_at(r: &Value, id: &str, col: i32, row: i32) -> Json {
-    j(&ok(call("tui-row", &[r.clone(), Value::str(id), Value::Float(100.0 + col as f64 * 8.0 + 4.0), Value::Float(50.0 + row as f64 * 10.0 + 5.0)])))
+    j(&ok(call("tui/row", &[r.clone(), Value::str(id), Value::Float(100.0 + col as f64 * 8.0 + 4.0), Value::Float(50.0 + row as f64 * 10.0 + 5.0)])))
 }
 
 const OPTS: fn(u16, u16) -> Json = |cols, rows| json!({"cols": cols, "rows": rows, "cell": [8, 10], "size": 1, "x": 100, "y": 50});
@@ -105,7 +105,7 @@ fn rows_under_the_mouse() {
     assert_eq!(row_at(&r, "items", 2, 9), Json::Null, "the bottom border");
     assert_eq!(row_at(&r, "jobs", 11, 4), Json::Null, "the header");
     assert_eq!(row_at(&r, "jobs", 11, 7), json!(1));
-    assert!(msg(call("tui-row", &[r.clone(), Value::str("nope"), Value::Int(0), Value::Int(0)])).contains("no list or table with id string \"nope\""));
+    assert!(msg(call("tui/row", &[r.clone(), Value::str("nope"), Value::Int(0), Value::Int(0)])).contains("no list or table with id string \"nope\""));
     // A list drawn bottom to top fills from the bottom.
     let r = tui(json!({"id": "l", "list": ["a", "b"], "direction": "bottom-to-top"}), OPTS(4, 4));
     assert_eq!(j(&r)["states"]["l"]["rows"], json!([[0, 0, 3, 4, 1], [1, 0, 2, 4, 1]]));
@@ -113,7 +113,7 @@ fn rows_under_the_mouse() {
 
 #[test]
 fn ids_are_unique() {
-    let e = msg(call("tui", &[from_json(&json!({"rows": [1, 1], "children": [{"id": "a", "paragraph": ""}, {"id": "a", "paragraph": ""}]})), from_json(&OPTS(4, 2))]));
+    let e = msg(call("tui/draw", &[from_json(&json!({"rows": [1, 1], "children": [{"id": "a", "paragraph": ""}, {"id": "a", "paragraph": ""}]})), from_json(&OPTS(4, 2))]));
     assert!(e.contains("children[1].id: string \"a\" is the id of another node too"), "{e}");
 }
 
@@ -137,7 +137,7 @@ fn paragraph_cursor() {
     let field = |area: Json| json!({"rows": [1, "fill"], "children": [{"paragraph": "ab", "cursor": 1}, {"paragraph": "!", "area": area}]});
     assert_eq!(cursor(field(json!([0, 0, 4, 2]))), Json::Null);
     assert_eq!(cursor(field(json!([4, 1, 4, 2]))), json!([1, 0]));
-    let e = msg(call("tui", &[from_json(&json!({"paragraph": "a", "cursor": 0, "wrap": true})), from_json(&OPTS(4, 2))]));
+    let e = msg(call("tui/draw", &[from_json(&json!({"paragraph": "a", "cursor": 0, "wrap": true})), from_json(&OPTS(4, 2))]));
     assert!(e.contains("cursor can't go with wrap"), "{e}");
     // scroll: cursor keeps the cursor in the box, counting cells: a CJK
     // note scrolls twice as fast as an ASCII one.
@@ -146,6 +146,6 @@ fn paragraph_cursor() {
     assert_eq!(cursor(json!({"paragraph": "漢字漢字漢字", "cursor": 6, "scroll": "cursor"})), json!([8, 0]), "not half a character");
     assert_eq!(cursor(json!({"paragraph": "漢字漢字漢字", "cursor": 6, "scroll": "cursor", "block": true})), json!([7, 1]));
     assert_eq!(cursor(json!({"paragraph": "1\n2\n3\n4\n5\n6", "cursor": 10, "scroll": "cursor"})), json!([0, 3]), "rows too");
-    let e = msg(call("tui", &[from_json(&json!({"paragraph": "a", "scroll": "cursor"})), from_json(&OPTS(4, 2))]));
+    let e = msg(call("tui/draw", &[from_json(&json!({"paragraph": "a", "scroll": "cursor"})), from_json(&OPTS(4, 2))]));
     assert!(e.contains("scroll: cursor needs a cursor"), "{e}");
 }

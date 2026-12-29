@@ -63,7 +63,7 @@ defn main(name):
 ```
 
 - The plugins load before any of the script's code, each after the ones it requires (`html`
-  brings `template`). The native plugins (`md-page`, `md-parse`, `table`, ...) are always
+  brings `template`). The native plugins (`md/page`, `md/parse`, `table`, ...) are always
   there and need no line.
 - The line starts with `requires =::` at the left edge, with the whole list in brackets after
   it. A name gay-server doesn't have stops the script with an error that lists the names it has.

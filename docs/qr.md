@@ -14,7 +14,7 @@ defn config()::
   height: 200
   background: '#f3e8d0'
 
-CODE =: qr-encode("https://example.org")
+CODE =: qr/encode("https://example.org")
 
 defn init(env):: {}
 defn update(s in): s
@@ -29,7 +29,7 @@ Add `requires: [qr]` to the game's `config()`. It works on the desktop and in th
 
 ## Drawing a code
 
-`qr-encode` gives rows of `#` (dark) and `.` (light), and the game draws them as it likes.
+`qr/encode` gives rows of `#` (dark) and `.` (light), and the game draws them as it likes.
 A camera still reads a code when:
 
 - the dark squares are clearly darker than the light ones (a deep red on cream is fine, pale
@@ -57,12 +57,12 @@ A phone reads up to about version 10 with ease; larger ones need a steady hand a
 
 ## Reading a picture
 
-`qr-read` takes a picture's bytes as an [`fs` read](prelude/fs.md#binary-files) gives them:
+`qr/read` takes a picture's bytes as an [`fs` read](prelude/fs.md#binary-files) gives them:
 
 ```yaml
 defn update(s in):
   got =: fs-answer(in "picture")
-  s =: if(got assoc(s "texts" qr-read(got.bytes)) s)
+  s =: if(got assoc(s "texts" qr/read(got.bytes)) s)
   =>: if((in.tick == 0) fx(s fs-read-bytes("picture" "user://card.png")) s)
 ```
 
@@ -75,8 +75,8 @@ nearly straight.
 
 | Function | What it does |
 | --- | --- |
-| `qr-encode(text level?)` | Gives the code of a text, `{"size" 25 "version" 2 "rows" ["#######..." ...]}`, or nil when the text is too long for one. `level` is how much of the code may be damaged: `"low"` (7%), `"medium"` (15%, the default), `"quartile"` (25%) or `"high"` (30%). A code with room to spare gets a better level by itself. |
-| `qr-read(bytes)` | Gives the texts of the codes in a PNG or JPEG, a vector with each text once. `bytes` is base64 text or a vector of bytes. It gives `[]` when there is no code it can read, and nil when the bytes are no such picture or it has more than 33 million pixels. |
+| `qr/encode(text level?)` | Gives the code of a text, `{"size" 25 "version" 2 "rows" ["#######..." ...]}`, or nil when the text is too long for one. `level` is how much of the code may be damaged: `"low"` (7%), `"medium"` (15%, the default), `"quartile"` (25%) or `"high"` (30%). A code with room to spare gets a better level by itself. |
+| `qr/read(bytes)` | Gives the texts of the codes in a PNG or JPEG, a vector with each text once. `bytes` is base64 text or a vector of bytes. It gives `[]` when there is no code it can read, and nil when the bytes are no such picture or it has more than 33 million pixels. |
 
 ## Cost
 
@@ -85,7 +85,7 @@ core of a cloud container), a 12-megapixel photo about 200 ms. Where no code is 
 picture is looked at again: a small one at three times its size, 400 ms in all, and at four times if
 something in it looks like a code, up to 1.3 seconds; a photo at half its size, 300 ms in all. That
 is long for one update, so read a picture when the player opens it, not while the game runs. The
-browser is slower. `qr-encode` takes a millisecond or two for the largest codes.
+browser is slower. `qr/encode` takes a millisecond or two for the largest codes.
 
 ## Limits
 

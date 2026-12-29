@@ -42,7 +42,7 @@ fn counts<'a>(vals: impl Iterator<Item = &'a Value>) -> Vec<(&'a Value, usize)> 
 }
 
 pub(crate) fn table_stats(a: &[Value]) -> R<Value> {
-    const F: &str = "table-stats";
+    const F: &str = "table/stats";
     let t = table(F, &a[0])?;
     let c = t.col(F, &a[1])?;
     let rows = t.rows_of(F, a.get(2))?;
@@ -142,11 +142,11 @@ fn aggregate(agg: Agg, n: usize, xs: &mut [f64]) -> Value {
 }
 
 pub(crate) fn table_group(a: &[Value]) -> R<Value> {
-    const F: &str = "table-group";
+    const F: &str = "table/group";
     let t = table(F, &a[0])?;
     let rows = t.rows_of(F, a.get(1))?;
     let by = t.col(F, &a[2])?;
-    let o = opts(F, a.get(3), options_of("table-group"))?;
+    let o = opts(F, a.get(3), options_of("table/group"))?;
     let agg = agg_of(F, opt_str(F, o, "agg")?)?;
     let value = match opt(o, "value") {
         Some(v) => Some(t.col(F, v)?),
@@ -265,12 +265,12 @@ fn number_column(f: &str, t: &T, c: usize) -> R<()> {
 }
 
 pub(crate) fn table_hist(a: &[Value]) -> R<Value> {
-    const F: &str = "table-hist";
+    const F: &str = "table/hist";
     let t = table(F, &a[0])?;
     let c = t.col(F, &a[1])?;
     number_column(F, &t, c)?;
     let rows = t.rows_of(F, a.get(2))?;
-    let o = opts(F, a.get(3), options_of("table-hist"))?;
+    let o = opts(F, a.get(3), options_of("table/hist"))?;
     let bins = opt_int(F, o, "bins", 20, 1)?.min(10_000) as usize;
     let vals = t.values(c);
     let xs: Vec<f64> = rows.iter().filter_map(|&r| number(vals[r])).collect();
@@ -329,13 +329,13 @@ pub(crate) fn table_hist(a: &[Value]) -> R<Value> {
 }
 
 pub(crate) fn table_xy(a: &[Value]) -> R<Value> {
-    const F: &str = "table-xy";
+    const F: &str = "table/xy";
     let t = table(F, &a[0])?;
     let rows = t.rows_of(F, a.get(1))?;
     let (x, y) = (t.col(F, &a[2])?, t.col(F, &a[3])?);
     number_column(F, &t, x)?;
     number_column(F, &t, y)?;
-    let o = opts(F, a.get(4), options_of("table-xy"))?;
+    let o = opts(F, a.get(4), options_of("table/xy"))?;
     let most = opt_int(F, o, "max", 5000, 1)? as usize;
     let (xv, yv) = (t.values(x), t.values(y));
     let mut pts: Vec<(f64, f64, usize)> = rows

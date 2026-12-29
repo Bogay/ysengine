@@ -182,7 +182,7 @@ string table CSVs (use `lang/` tables).
 
 ## Limits
 
-- Numbers are floats, as in Yarn (`dlg/var` gives `3.0`). `yarn-str(v)` prints a
+- Numbers are floats, as in Yarn (`dlg/var` gives `3.0`). `yarn/str(v)` prints a
   value the way a line would (`3`, `True`).
 - The program is plain data in `s["yarn"]`; a save holds it too. A game that
   saves often can `dissoc` it and `dlg/load` again on load.

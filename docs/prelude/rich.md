@@ -148,7 +148,7 @@ too, so keep them pure.
 ## Links and hit tests
 
 A span may carry keys rich text doesn't know, such as `"link"` (the spans
-[`md-parse`](../markdown.md) makes have it). They stay on each piece of the
+[`md/parse`](../markdown.md) makes have it). They stay on each piece of the
 layout, and neighbouring spans with different keys stay separate pieces even
 in the same colour. So a game can find what is under the mouse:
 

@@ -19,17 +19,17 @@ defn config()::
 
 # The player with its defaults put in, or nil when the data doesn't fit.
 defn load-player(data):
-  when empty?(schema-check(PLAYER data)):
-    schema-fill(PLAYER data)          # color is red when it was left out
+  when empty?(schema/check(PLAYER data)):
+    schema/fill(PLAYER data)          # color is red when it was left out
 ```
 
 | Function | Gives |
 | --- | --- |
-| `schema-check(schema value)` | The ways `value` doesn't fit, `[{"path" ["tags" 2] "message" "wants a string, not 3"} ...]`; `[]` when it fits. At most 50. |
-| `schema-fill(schema value)` | `value` with the `default` of each missing (or nil) map key put in, all the way down. |
+| `schema/check(schema value)` | The ways `value` doesn't fit, `[{"path" ["tags" 2] "message" "wants a string, not 3"} ...]`; `[]` when it fits. At most 50. |
+| `schema/fill(schema value)` | `value` with the `default` of each missing (or nil) map key put in, all the way down. |
 
 A schema that is itself wrong (an unknown key, `max` that isn't a number) throws, and the error
-says where: `schema-check: the schema: keys.name: max wants a number, not "x"`.
+says where: `schema/check: the schema: keys.name: max wants a number, not "x"`.
 
 ## The format
 
@@ -45,7 +45,7 @@ A schema is a type's name, or a map with `type` and what else the value must be:
 | `keys` | map | The named keys and their schemas. Each one is required unless its schema says `optional: true` (then missing or nil is fine). |
 | `values` | map | The schema of every key not named in `keys`. |
 | `extra` | map | `false`: no keys besides those in `keys` (by default other keys are fine). |
-| `optional`, `default` | a map's key | Missing is fine; `schema-fill` puts `default` there. A default must fit its own schema. |
+| `optional`, `default` | a map's key | Missing is fine; `schema/fill` puts `default` there. A default must fit its own schema. |
 | `doc` | all | A note for people; not checked. |
 
 A path in a problem is the map keys and list indexes from the top of the value, as a list. Schemas

@@ -1,6 +1,6 @@
 //! Ready-made effects, sfxr's buttons: each kind picks its parameters at
 //! random within a range that sounds like that kind, from a seed, so
-//! `synth-preset("coin" 3)` is the same coin everywhere.
+//! `synth/preset("coin" 3)` is the same coin everywhere.
 
 use crate::dsp::{Rng, Sfx, Wave};
 

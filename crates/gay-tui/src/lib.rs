@@ -13,8 +13,8 @@
 //!     block: true
 //!   - list:: s.items
 //!
-//! g =: tui-buffer(ui(s) {"cols" 40 "rows" 12})
-//! tui-text(g)      # the grid as text, for tests and the REPL
+//! g =: tui/buffer(ui(s) {"cols" 40 "rows" 12})
+//! tui/text(g)      # the grid as text, for tests and the REPL
 //! ```
 //!
 //! A game describes its ui as plain data, a tree of maps (`ui.rs`); the
@@ -49,45 +49,45 @@ pub struct Tui;
 
 static FUNCTIONS: &[NativeFunction] = &[
     NativeFunction {
-        name: "tui-buffer",
+        name: "tui/buffer",
         args: "ui opts",
         min_args: 2,
         doc: "The ui (a tree of layout and widget maps) drawn into a grid of opts' cols x rows cells: {cols rows cell lines fg bg mods cursor}.",
         f: tui_buffer,
     },
     NativeFunction {
-        name: "tui",
+        name: "tui/draw",
         args: "ui opts",
         min_args: 2,
         doc: "The ui drawn: {view areas states cursor cols rows cell x y}, view being the draw commands (one group at opts' x y), areas each id's [col row w h], states each list's and table's state after drawing.",
         f: tui,
     },
     NativeFunction {
-        name: "tui-hit",
+        name: "tui/hit",
         args: "r x y",
         min_args: 3,
         doc: "For a result of tui and a point on the canvas (such as the mouse): {cell ids}, the cell [col row] there and the ids of the nodes over it, innermost first; nil off the grid.",
         f: tui_hit,
     },
     NativeFunction {
-        name: "tui-row",
+        name: "tui/row",
         args: "r id x y",
         min_args: 4,
         doc: "For a result of tui, a list's or table's id and a point on the canvas: the index of the item or row there, or nil.",
         f: tui_row,
     },
     NativeFunction {
-        name: "tui-view",
+        name: "tui/view",
         args: "g opts?",
         min_args: 1,
-        doc: "The draw commands for a grid from tui-buffer, drawn with opts' font, colours and place.",
+        doc: "The draw commands for a grid from tui/buffer, drawn with opts' font, colours and place.",
         f: tui_view,
     },
     NativeFunction {
-        name: "tui-text",
+        name: "tui/text",
         args: "g",
         min_args: 1,
-        doc: "A grid from tui-buffer as text: its lines, without trailing spaces, joined by newlines.",
+        doc: "A grid from tui/buffer as text: its lines, without trailing spaces, joined by newlines.",
         f: tui_text,
     },
 ];
@@ -98,7 +98,7 @@ impl NativePlugin for Tui {
     }
 
     fn description(&self) -> &'static str {
-        "Terminal-style UIs with ratatui's widgets and layouts, drawn into a grid of cells and onto the screen (tui, tui-hit, tui-row, tui-buffer, tui-view, tui-text)."
+        "Terminal-style UIs with ratatui's widgets and layouts, drawn into a grid of cells and onto the screen (tui, tui/hit, tui/row, tui/buffer, tui/view, tui/text)."
     }
 
     gay_plugin::crate_info!();
@@ -150,14 +150,14 @@ pub fn draw(fname: &str, ui: &Value, o: &Opts) -> R<Drawn> {
 }
 
 fn tui_buffer(a: &[Value]) -> R<Value> {
-    const F: &str = "tui-buffer";
+    const F: &str = "tui/buffer";
     let o = Opts::read(F, &a[1])?;
     let d = draw(F, &a[0], &o)?;
     Ok(grid::value(&d.cells, d.cursor, &o))
 }
 
 fn tui(a: &[Value]) -> R<Value> {
-    const F: &str = "tui";
+    const F: &str = "tui/draw";
     let o = Opts::read(F, &a[1])?;
     let d = draw(F, &a[0], &o)?;
     let cells = view::from_cells(&d.cells, &o);
@@ -167,7 +167,7 @@ fn tui(a: &[Value]) -> R<Value> {
     let map = |pairs: Vec<(Value, Value)>| Value::map(gay_ys::map::Map::from_distinct(pairs));
     let areas = map(d.out.areas.iter().map(|(id, r, _)| (id.clone(), rect(r))).collect());
     let states = map(d.out.states.iter().map(|(id, s)| (id.clone(), map(s.iter().map(|(k, v)| (Value::str(k), v.clone())).collect()))).collect());
-    // For tui-hit: [layer id] per area, in the order drawn, and the layers.
+    // For tui/hit: [layer id] per area, in the order drawn, and the layers.
     let hits = Value::vec(d.out.areas.iter().map(|(id, _, l)| Value::vec(vec![Value::Int(*l as i64), id.clone()])).collect());
     let layers = Value::vec(d.out.layers.iter().map(rect).collect());
     Ok(map(vec![
@@ -221,7 +221,7 @@ fn cell_at(fname: &str, r: &Value, x: &Value, y: &Value) -> R<Option<Position>> 
 }
 
 fn tui_hit(a: &[Value]) -> R<Value> {
-    const F: &str = "tui-hit";
+    const F: &str = "tui/hit";
     let r = &a[0];
     let Some(p) = cell_at(F, r, &a[1], &a[2])? else { return Ok(Value::Nil) };
     // The top layer there covers the rest.
@@ -241,7 +241,7 @@ fn tui_hit(a: &[Value]) -> R<Value> {
 }
 
 fn tui_row(a: &[Value]) -> R<Value> {
-    const F: &str = "tui-row";
+    const F: &str = "tui/row";
     let r = &a[0];
     let Value::Map(states) = field(F, r, "states")? else { return err(format!("{F}: want a result of tui")) };
     let Some(Value::Map(state)) = states.get(&a[1]) else {
@@ -260,7 +260,7 @@ fn tui_row(a: &[Value]) -> R<Value> {
 }
 
 fn tui_view(a: &[Value]) -> R<Value> {
-    const F: &str = "tui-view";
+    const F: &str = "tui/view";
     let g = view::from_grid(F, &a[0])?;
     let empty = Value::map(gay_ys::map::Map::from_distinct(vec![]));
     let o = Opts::read_with(F, a.get(1).filter(|v| !matches!(v, Value::Nil)).unwrap_or(&empty), Some((g.cols, g.rows, g.cell)))?;
@@ -268,7 +268,7 @@ fn tui_view(a: &[Value]) -> R<Value> {
 }
 
 fn tui_text(a: &[Value]) -> R<Value> {
-    let lines = grid::read_lines("tui-text", &a[0])?;
+    let lines = grid::read_lines("tui/text", &a[0])?;
     let text: Vec<&str> = lines.iter().map(|l| l.trim_end()).collect();
     Ok(Value::str(&text.join("\n")))
 }

@@ -1,4 +1,4 @@
-//! tui-buffer and tui-text on whole uis: what lands in the grid, the errors
+//! tui/buffer and tui/text on whole uis: what lands in the grid, the errors
 //! a bad ui gets, and that no ui at all can make it panic.
 
 use gay_plugin::NativePlugin;
@@ -21,15 +21,15 @@ fn message(e: Flow) -> String {
 }
 
 fn buffer(ui: Json, opts: Json) -> R<Value> {
-    call("tui-buffer", &[from_json(&ui), from_json(&opts)])
+    call("tui/buffer", &[from_json(&ui), from_json(&opts)])
 }
 
-/// The grid's text, as tui-text gives it.
+/// The grid's text, as tui/text gives it.
 fn text(ui: Json, cols: u16, rows: u16) -> String {
     let g = buffer(ui, json!({"cols": cols, "rows": rows})).unwrap_or_else(|e| panic!("{}", message(e)));
-    match &call("tui-text", &[g]).unwrap_or_else(|e| panic!("{}", message(e))) {
+    match &call("tui/text", &[g]).unwrap_or_else(|e| panic!("{}", message(e))) {
         Value::Str(s) => s.to_string(),
-        other => panic!("tui-text gave {}", pr_str(other)),
+        other => panic!("tui/text gave {}", pr_str(other)),
     }
 }
 
@@ -140,7 +140,7 @@ fn nil_nodes_and_fields_are_left_out() {
 #[test]
 fn errors_say_where() {
     let e = error(json!({"rows": [1], "children": [{"list": ["a"], "highlight": {"fg": "redd"}}]}));
-    assert!(e.starts_with("tui-buffer: ui.children[0].highlight.fg must be a colour"), "{e}");
+    assert!(e.starts_with("tui/buffer: ui.children[0].highlight.fg must be a colour"), "{e}");
     let e = error(json!({"paragraph": "a", "colour": "red"}));
     assert!(e.contains("ui: a node has no key `colour`"), "{e}");
     let e = error(json!({"paragraph": "a", "list": []}));
@@ -157,11 +157,11 @@ fn errors_say_where() {
     assert!(e.contains("ui.selected must be 0 or more"), "{e}");
     let e = error(json!("hello"));
     assert!(e.contains("ui: a node must be a map"), "{e}");
-    let e = match call("tui-text", &[from_json(&json!({"cols": 1}))]) {
+    let e = match call("tui/text", &[from_json(&json!({"cols": 1}))]) {
         Err(e) => message(e),
         Ok(_) => panic!(),
     };
-    assert!(e.contains("tui-text: want a grid from tui-buffer"), "{e}");
+    assert!(e.contains("tui/text: want a grid from tui/buffer"), "{e}");
 }
 
 #[test]
@@ -313,12 +313,12 @@ proptest! {
     #[test]
     fn no_ui_panics(ui in node(), cols in 1u16..90, rows in 1u16..40, x in -10.0..800.0f64, y in -10.0..400.0f64) {
         let _ = buffer(ui.clone(), json!({"cols": cols, "rows": rows}));
-        // And what tui gives back works with tui-hit and tui-row.
-        if let Ok(r) = call("tui", &[from_json(&ui), from_json(&json!({"cols": cols, "rows": rows}))]) {
+        // And what tui gives back works with tui/hit and tui/row.
+        if let Ok(r) = call("tui/draw", &[from_json(&ui), from_json(&json!({"cols": cols, "rows": rows}))]) {
             let (x, y) = (Value::Float(x), Value::Float(y));
-            prop_assert!(call("tui-hit", &[r.clone(), x.clone(), y.clone()]).is_ok());
+            prop_assert!(call("tui/hit", &[r.clone(), x.clone(), y.clone()]).is_ok());
             for id in ["list", "table"] {
-                let _ = call("tui-row", &[r.clone(), Value::str(id), x.clone(), y.clone()]);
+                let _ = call("tui/row", &[r.clone(), Value::str(id), x.clone(), y.clone()]);
             }
         }
     }

@@ -251,11 +251,11 @@ impl Guest for WasmGuest {
     }
 }
 
-/// Load `wasm` as plugin `plugin` and define `<plugin>-<f>` in `rt` for
+/// Load `wasm` as plugin `plugin` and define `<plugin>/<f>` in `rt` for
 /// each of `fns`; `replace` is the slot of the module it reloads. Gives the
 /// slot (see `gay_guest::install`).
 pub fn install(rt: &mut gay_ys::Runtime, engine: &Engine, plugin: &str, wasm: &[u8], fns: &[&str], replace: Option<usize>) -> Result<usize, String> {
     let g = load(engine, plugin, wasm, fns)?;
-    let ex: Vec<Export> = fns.iter().map(|f| Export { name: format!("{plugin}-{f}"), ..Export::default() }).collect();
+    let ex: Vec<Export> = fns.iter().map(|f| Export { name: format!("{plugin}/{f}"), ..Export::default() }).collect();
     Ok(gay_guest::install(rt, &ex, Rc::new(g), replace))
 }

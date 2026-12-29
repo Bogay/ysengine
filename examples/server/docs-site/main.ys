@@ -26,7 +26,7 @@ views =:
 pages =:
   sort-by \(get(_ "order" 100)):
     for [path content-paths("content/pages/")]:
-      page =: md-page(content-file(path) {"md-links" ""})
+      page =: md/page(content-file(path) {"md-links" ""})
       meta =: yaml/load(page.meta) || {}
       name =: clojure::string/replace(subs(path 14) '.md' '')
       =>: merge(page meta hash-map("name" name "title" get(meta "title" page.title)))

@@ -1,4 +1,4 @@
-//! md-page: the HTML of a web page and what a site needs around it.
+//! md/page: the HTML of a web page and what a site needs around it.
 use gay_markdown::page::{Opts, page};
 use serde_json::json;
 

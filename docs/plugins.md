@@ -240,7 +240,7 @@ and `native-plugins()` lists them:
 ```yaml
 native-plugins()        # ["avg" "creation" "csg" "explore" "markdown" "nav" "qr" "schema" "slice" "spatial" "synth" "table" "tui" "yarn"]
 plugin-info("spatial")  # {"name" "spatial" "kind" "native" "version" "0.2.0" "license" "MIT"
-                        #  "description" "A spatial hash: ..." "functions" ["spatial-grid" ...]}
+                        #  "description" "A spatial hash: ..." "functions" ["spatial/grid" ...]}
 ```
 
 `"notice"` is there too when the plugin ships notice text (avg's is the licence
@@ -910,7 +910,7 @@ A plugin can add to the rest of the editor too (these don't make it a tool eithe
 - `ed-<name>-cmds()` adds `--cmd` commands: `{name [handler needs]}`, as in
   `editor/src/90-cmd.ys`. With a third item, `{"about" text "params" {name schema}}`, the command is
   also a tool of its own for agents in [`gay mcp --edit`](mcp.md#editing-scenes); the schemas are those
-  of [`schema-check`](schema.md). `"sends" true` marks one that sends something to a server: it runs
+  of [`schema/check`](schema.md). `"sends" true` marks one that sends something to a server: it runs
   only with `--live`. `"looks" true` marks one that only tells something: an agent connected to an
   [open editor window](mcp.md#in-the-editor-window-you-have-open) may run it. `"edits" "scene"` marks
   one that changes the open scene with `ed-edit` and writes no file, which an agent that may edit can
@@ -951,9 +951,9 @@ functions:
     doc: The convex hull of a list of {x y} points, going round counter-clockwise.
 ```
 
-YS calls them by the plugin's name, a `-` and the function's, with `_` as `-`:
-`terra-fbm(x y 5)`, `terra-hull(points)`; a module function `grid_near` in
-plugin `noise` is `noise-grid-near`. `functions:` can also be a plain list
+YS calls them by the plugin's name, a `/` and the function's, with `_` as `-`:
+`terra/fbm(x y 5)`, `terra/hull(points)`; a module function `grid_near` in
+plugin `noise` is `noise/grid-near`. `functions:` can also be a plain list
 (`functions: [fbm, hull]`); `args` and `doc` are what the editor and
 `gay lsp` show, and `args` also gives lint the number of arguments (a
 word each; any other `args`, or none, takes any number). The module is
@@ -984,7 +984,7 @@ Rust source in `examples/games/terrace/plugin-src`. A gay-server app loads the s
   state between calls in the module's memory (a counter, a random generator)
   would answer differently the second time and desync. `gay test` calls
   every plugin function twice and fails the test file when the second answer
-  differs (`plugin function tally-next gave 1 and then 2 for the same arguments`).
+  differs (`plugin function tally/next gave 1 and then 2 for the same arguments`).
   A cache that gives the same answers is fine.
 - **Limits.** A call runs in slices, and the game's time limit is looked at
   between them, so an endless loop in a plugin stops the way one in YS does. A
@@ -1075,29 +1075,29 @@ packages:
 ```yaml
 defn config():
   title: Swarm
-  requires: [spatial]      # spatial-grid, grid-near, grid-pairs
+  requires: [spatial]      # spatial/grid, spatial/near, spatial/pairs
 ```
 
 This engine has these:
 
 | Name | Functions | Docs |
 | --- | --- | --- |
-| `spatial` | `spatial-grid(ents cell)`, `grid-near(g x y r)`, `grid-pairs(g r)` | [spatial.md](spatial.md) |
-| `explore` | `explore(start next opts)` | [explore.md](explore.md) |
-| `slice` | `mesh-slice(mesh point normal opts)`, `mesh-islands(mesh)`, `mesh-center(mesh)`, `mesh-hulls(mesh opts)` | [slice.md](slice.md) |
-| `csg` | `csg-triangles(solid)`, `csg-boolean(a b op)` | [csg.md](csg.md) |
-| `nav` | `nav-grid(rows passable opts)`, `nav-path(nav from to opts)`, `nav-flow(nav goals opts)`, `nav-step(flow cell blocked)`, `nav-dist(flow cell)`, `nav-cuts?(nav cells goals starts opts)`, `nav-reach(nav from budget opts)`, `nav-set(nav cells cost)`, `nav-cost(nav cell)` | [pathfinding.md](pathfinding.md) |
-| `tui` | `tui(ui opts)`, `tui-hit(r x y)`, `tui-row(r id x y)`, `tui-buffer(ui opts)`, `tui-view(g opts)`, `tui-text(g)` | [tui.md](tui.md) |
-| `yarn` | `yarn-compile(files)`, `yarn-line(template values locale)`, `yarn-command(template values)`, `yarn-str(v)` | [plugins/yarn.md](plugins/yarn.md) |
-| `table` | `table-csv(text opts)`, `table-of(data)`, `table-query(t q)`, `table-page(t idx from n cols)`, `table-row(t i)`, `table-column(t col idx)`, `table-stats(t col idx)`, `table-group(t idx by opts)`, `table-hist(t col idx opts)`, `table-xy(t idx x y opts)`, `table-csv-out(t idx cols)`, `table-text(v)` | [table.md](table.md) |
-| `synth` | `synth-sfx(params)`, `synth-preset(kind seed)`, `synth-mutate(params amount seed)`, `synth-tone(opts)`, `synth-mix(parts opts)`, `synth-echo(samples opts)`, `synth-freq(note)` | [synth.md](synth.md) |
-| `avg` | `avg-story(ir)`, `avg-start(ir)`, `avg-step(ir state answer opts)` | [plugins/avg.md](plugins/avg.md) |
+| `spatial` | `spatial/grid(ents cell)`, `spatial/near(g x y r)`, `spatial/pairs(g r)` | [spatial.md](spatial.md) |
+| `explore` | `explore/states(start next opts)` | [explore.md](explore.md) |
+| `slice` | `slice/mesh(mesh point normal opts)`, `slice/islands(mesh)`, `slice/center(mesh)`, `slice/hulls(mesh opts)` | [slice.md](slice.md) |
+| `csg` | `csg/triangles(solid)`, `csg/boolean(a b op)` | [csg.md](csg.md) |
+| `nav` | `nav/grid(rows passable opts)`, `nav/path(nav from to opts)`, `nav/flow(nav goals opts)`, `nav/step(flow cell blocked)`, `nav/dist(flow cell)`, `nav/cuts?(nav cells goals starts opts)`, `nav/reach(nav from budget opts)`, `nav/set(nav cells cost)`, `nav/cost(nav cell)` | [pathfinding.md](pathfinding.md) |
+| `tui` | `tui/draw(ui opts)`, `tui/hit(r x y)`, `tui/row(r id x y)`, `tui/buffer(ui opts)`, `tui/view(g opts)`, `tui/text(g)` | [tui.md](tui.md) |
+| `yarn` | `yarn/compile(files)`, `yarn/line(template values locale)`, `yarn/command(template values)`, `yarn/str(v)` | [plugins/yarn.md](plugins/yarn.md) |
+| `table` | `table/csv(text opts)`, `table/of(data)`, `table/query(t q)`, `table/page(t idx from n cols)`, `table/row(t i)`, `table/column(t col idx)`, `table/stats(t col idx)`, `table/group(t idx by opts)`, `table/hist(t col idx opts)`, `table/xy(t idx x y opts)`, `table/csv-out(t idx cols)`, `table/text(v)` | [table.md](table.md) |
+| `synth` | `synth/sfx(params)`, `synth/preset(kind seed)`, `synth/mutate(params amount seed)`, `synth/tone(opts)`, `synth/mix(parts opts)`, `synth/echo(samples opts)`, `synth/freq(note)` | [synth.md](synth.md) |
+| `avg` | `avg/story(ir)`, `avg/start(ir)`, `avg/step(ir state answer opts)` | [plugins/avg.md](plugins/avg.md) |
 | `blender` | none: a source (`find`, `inspect`, `export`) that runs Blender to export `.blend` files to glTF, for the editor's Blender import | [blender.md](blender.md) |
-| `schema` | `schema-check(schema value)`, `schema-fill(schema value)` | [schema.md](schema.md) |
-| `qr` | `qr-encode(text level?)`, `qr-read(bytes)` | [qr.md](qr.md) |
-| `creation` | `creation-pack(work)`, `creation-open(bytes accepts)`, `creation-from(opened)` | [creation.md](creation.md) |
+| `schema` | `schema/check(schema value)`, `schema/fill(schema value)` | [schema.md](schema.md) |
+| `qr` | `qr/encode(text level?)`, `qr/read(bytes)` | [qr.md](qr.md) |
+| `creation` | `creation/pack(work)`, `creation/open(bytes accepts)`, `creation/from(opened)` | [creation.md](creation.md) |
 | `video` | none: draws the frames of the `video` effect's AV1 videos (off by default: build with `--features video`) | [video.md](video.md) |
-| `markdown` | `md-parse(text)`, `md-search(notes query opts)`, `md-outline(text)`, `md-plain(text)`, `md-html(text)`, `md-page(text opts?)`, `md-words(text)` | [markdown.md](markdown.md) |
+| `markdown` | `md/parse(text)`, `md/search(notes query opts)`, `md/outline(text)`, `md/plain(text)`, `md/html(text)`, `md/page(text opts?)`, `md/words(text)` | [markdown.md](markdown.md) |
 
 A native plugin can come with a built-in plugin of the same name, its YS half:
 `requires: [yarn]` loads both, the Rust parser and `plugins/yarn/`'s `dlg-*`

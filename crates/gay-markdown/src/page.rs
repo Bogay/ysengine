@@ -1,4 +1,4 @@
-//! A Markdown page for a web site: `md-page`. The HTML pulldown-cmark
+//! A Markdown page for a web site: `md/page`. The HTML pulldown-cmark
 //! writes, with what a site needs around it: an id on every heading (the
 //! same ids as the outline, so a table of contents links to them), the front
 //! matter's text, the title and a summary, links to other `.md` files
@@ -10,7 +10,7 @@ use pulldown_cmark::{CowStr, Event, HeadingLevel, LinkType, Parser, Tag, TagEnd}
 use serde_json::{Value as J, json};
 use std::collections::{HashMap, HashSet};
 
-/// What `md-page` does besides writing HTML.
+/// What `md/page` does besides writing HTML.
 #[derive(Clone, Debug, Default)]
 pub struct Opts {
     /// Keep HTML written in the Markdown, and every link address, as it is.

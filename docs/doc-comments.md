@@ -127,7 +127,7 @@ target/release/gay-server dev website  # /doc/ shows it
 (`crates/gay-devtools/src/doc.rs`) reads the `.ys` files, the manifests, the
 READMEs and guides into one map; `gay doc --json` prints that map. The pages
 come from `crates/gay-devtools/src/doc/site.ys`, a [script](scripts.md) built
-into the binary that renders the Markdown with `md-page`, links the names
+into the binary that renders the Markdown with `md/page`, links the names
 and writes each page. To make pages of your own, such as a site with
 another look, read the JSON in a script of yours:
 

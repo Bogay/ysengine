@@ -99,7 +99,7 @@ defn model/keep-holes(model before):
 # settles. Where b lies in front of one, as a step does before a door, the
 # cutter is made as short as the hole is deep.
 defn- impl-holes-beside(a b):
-  free? =: \((get(csg-boolean(_ b "intersect") "solids") == []))
+  free? =: \((get(csg/boolean(_ b "intersect") "solids") == []))
   hole =: fn([h] (let [plug (get h "plug")]
     (cond
       (free? (get h "cutter")) h
@@ -115,7 +115,7 @@ defn- impl-holes-joined(solid a b):
 defn- impl-holes-after(parts a b op):
   bare =: \(dissoc(_ "cuts" "cuts-mark"))
   # What each piece has in common with b, or nil when that can't be worked out.
-  both =: fn([pieces] (let [each (mapv (fn [p] (get (csg-boolean p b "intersect") "solids")) pieces)] (when (every? some? each) (vec (apply concat each)))))
+  both =: fn([pieces] (let [each (mapv (fn [p] (get (csg/boolean p b "intersect") "solids")) pieces)] (when (every? some? each) (vec (apply concat each)))))
   kept =: when((op == "intersect") mapv(\(assoc(_ "plug" both(get(_ "plug")))) model/holes(a)))
   plug =: when((op == "subtract") both(vector(a)))
   cond:
@@ -133,7 +133,7 @@ defn- impl-holes-pocket(solid before ring n deep through material):
   block =: fn([out more] model/prism(mapv(\(mapv(impl-round v3-sub(_ v3-scale(n (deep + more))))) ring) v3-scale(n (deep + more + out)) material))
   long =: block(model/HOLE-EDGE if(through model/HOLE-EDGE 0))
   plug =: block(0 0)
-  cutter =: if((get(csg-boolean(solid long "intersect") "solids") == []) long plug)
+  cutter =: if((get(csg/boolean(solid long "intersect") "solids") == []) long plug)
   =>: impl-with-holes(solid conj(model/holes(before) impl-hole(cutter vector(plug))))
 
 # ---- moving a hole ----
@@ -165,7 +165,7 @@ defn- impl-hole-no(text): hash-map("error" text)
 
 # One solid from an operation: {"solid" s} or {"error" text}.
 defn- impl-one(a b op split):
-  made =: csg-boolean(a b op)
+  made =: csg/boolean(a b op)
   parts =: get(made "solids")
   cond:
     get(made "error"): made
@@ -181,8 +181,8 @@ defn- impl-filled(solid plug):
 # Hole o cut again where the filling of another one went into it: `acc` is
 # {"solid" "holes"}, and o goes to its holes with what was cut out now.
 defn- impl-cut-again(cutter acc o):
-  near =: when-not(get(acc "error") csg-boolean(get(o "cutter") cutter "intersect"))
-  into-it =: when((near && (get(near "solids") != [])) csg-boolean(get(acc "solid") get(o "cutter") "intersect"))
+  near =: when-not(get(acc "error") csg/boolean(get(o "cutter") cutter "intersect"))
+  into-it =: when((near && (get(near "solids") != [])) csg/boolean(get(acc "solid") get(o "cutter") "intersect"))
   more =: get(into-it "solids")
   cond:
     get(acc "error"): acc
@@ -225,7 +225,7 @@ defn model/hole-normal(solid hole):
 # text}. `was` is the hole as it was, in the solid it was in: one that opened
 # somewhere may not end up closed in, where nobody finds it.
 defn- impl-hole-in(solid cutter was-in was):
-  plug =: csg-boolean(solid cutter "intersect")
+  plug =: csg/boolean(solid cutter "intersect")
   cut =: when(seq(get(plug "solids")) impl-one(solid cutter "subtract" "the hole would cut the solid in two"))
   cond:
     get(plug "error"): plug

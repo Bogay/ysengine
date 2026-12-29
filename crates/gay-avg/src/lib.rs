@@ -5,11 +5,11 @@
 //! and scenarios check.
 //!
 //! ```yaml
-//! meta =: avg-story(env.story.tutorial)    # characters, variables, endings ...
-//! st =: avg-start(env.story.tutorial)      # the state before the first line
-//! r =: avg-step(env.story.tutorial st)     # run to the first line, choice, wait ...
+//! meta =: avg/story(env.story.tutorial)    # characters, variables, endings ...
+//! st =: avg/start(env.story.tutorial)      # the state before the first line
+//! r =: avg/step(env.story.tutorial st)     # run to the first line, choice, wait ...
 //! #   {"state" {...} "suspend" {"kind" "line" "speaker" "ada" "text" "Hi!" ...} "stage" [...]}
-//! r =: avg-step(env.story.tutorial r.state "advance")
+//! r =: avg/step(env.story.tutorial r.state "advance")
 //! ```
 //!
 //! A game asks for it with `requires: [avg]`, which also loads the YS half
@@ -40,21 +40,21 @@ pub struct Avg;
 
 static FUNCTIONS: &[NativeFunction] = &[
     NativeFunction {
-        name: "avg-story",
+        name: "avg/story",
         args: "ir",
         min_args: 1,
         doc: "A story IR's (story/<name>.ir.json text) metadata: {\"script-id\" \"characters\" \"animations\" \"vars\" \"scenes\" \"endings\" \"events\"}, or an error saying why it can't be played.",
         f: avg_story,
     },
     NativeFunction {
-        name: "avg-start",
+        name: "avg/start",
         args: "ir",
         min_args: 1,
-        doc: "The state before the story's first line: {\"at\" nil \"vars\" {name value} \"stack\" [] ...}. avg-step runs it.",
+        doc: "The state before the story's first line: {\"at\" nil \"vars\" {name value} \"stack\" [] ...}. avg/step runs it.",
         f: avg_start,
     },
     NativeFunction {
-        name: "avg-step",
+        name: "avg/step",
         args: "ir state answer? opts?",
         min_args: 2,
         doc: "Answer the story (nil: run to where the state is; \"advance\"; {\"choose\" i}; {\"provide\" v}; {\"go\" event}; \"idle\") and run to the next suspension: {\"state\" \"suspend\" \"stage\" \"warnings\"}. opts {\"debug\" false} skips contract checks.",
@@ -68,7 +68,7 @@ impl NativePlugin for Avg {
     }
 
     fn description(&self) -> &'static str {
-        "AVG stories built and verified by avgc: story/*.ir.json played by avgc's VM (avg-story, avg-start, avg-step)."
+        "AVG stories built and verified by avgc: story/*.ir.json played by avgc's VM (avg/story, avg/start, avg/step)."
     }
 
     gay_plugin::crate_info!();
@@ -197,7 +197,7 @@ pub fn metadata(ir: &Ir) -> Json {
 }
 
 fn avg_story(a: &[Value]) -> R<Value> {
-    let ir = story("avg-story", &a[0])?;
+    let ir = story("avg/story", &a[0])?;
     Ok(from_json(&metadata(&ir)))
 }
 
@@ -209,11 +209,11 @@ fn state_value(st: &State) -> Value {
 #[allow(clippy::disallowed_methods)] // a state the game kept; checked by Vm::resume
 fn state_of(f: &str, v: &Value) -> R<State> {
     let j = to_json(v);
-    serde_json::from_value(j).or_else(|e| err(format!("{f}: not a story state (from avg-start or avg-step): {e}")))
+    serde_json::from_value(j).or_else(|e| err(format!("{f}: not a story state (from avg/start or avg/step): {e}")))
 }
 
 fn avg_start(a: &[Value]) -> R<Value> {
-    const F: &str = "avg-start";
+    const F: &str = "avg/start";
     let ir = story(F, &a[0])?;
     let vm = Vm::new(&ir, false).or_else(|e| err(format!("{F}: {e}")))?;
     let st = vm.snapshot().or_else(|e| err(format!("{F}: {e}")))?;
@@ -386,7 +386,7 @@ fn suspend(vm: &Vm, s: &Suspend) -> Json {
 }
 
 /// Resume `state` on `ir`, answer, and run to the next suspension: the
-/// whole of `avg-step`, as JSON.
+/// whole of `avg/step`, as JSON.
 pub fn step(ir: &Ir, state: &State, ans: Answer, debug: bool) -> Result<Json, String> {
     let (mut vm, warnings) = Vm::resume(ir, state, debug)?;
     let mut chose = None;
@@ -417,7 +417,7 @@ pub fn step(ir: &Ir, state: &State, ans: Answer, debug: bool) -> Result<Json, St
 }
 
 fn avg_step(a: &[Value]) -> R<Value> {
-    const F: &str = "avg-step";
+    const F: &str = "avg/step";
     let ir = story(F, &a[0])?;
     let st = state_of(F, &a[1])?;
     let ans = answer(F, a.get(2))?;

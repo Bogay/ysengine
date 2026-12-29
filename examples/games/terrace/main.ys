@@ -4,14 +4,14 @@
 # worked out by a WebAssembly plugin written in Rust (plugins/terra, built
 # from plugin-src; docs/plugins.md "WebAssembly plugins").
 #
-# terra-fbm(x y octaves) is numbers in, a number out: the engine calls the
-# module straight, 2304 times a frame here. terra-hull(points) takes YS data
+# terra/fbm(x y octaves) is numbers in, a number out: the engine calls the
+# module straight, 2304 times a frame here. terra/hull(points) takes YS data
 # (a list of {x y} maps) and gives some back. Click to plant a flag, R
 # clears them, Space stops the drift.
 #
 # Things to try in the browser REPL:
-#   terra-fbm(1.5 2.5 4)                 a height, 0..1
-#   terra-hull([{x: 0 y: 0} {x: 4 y: 0} {x: 2 y: 1} {x: 2 y: 3}])
+#   terra/fbm(1.5 2.5 4)                 a height, 0..1
+#   terra/hull([{x: 0 y: 0} {x: 4 y: 0} {x: 2 y: 1} {x: 2 y: 3}])
 
 W =: 640
 H =: 360
@@ -50,7 +50,7 @@ defn update(s in):
     t:: if(s.drift (s.t + (in.dt * 0.6)) s.t)
     drift:: if(get(in.pressed "space") not(s.drift) s.drift)
     flags:: flags
-    hull:: if((flags == s.flags) s.hull terra-hull(flags))
+    hull:: if((flags == s.flags) s.hull terra/hull(flags))
 
 # The land's bands: up to this height, this color.
 defn band(h):
@@ -68,7 +68,7 @@ defn band(h):
 defn land(t):
   cells =:
     for [r range(ROWS) c range(COLS)]:
-      vector(c r terra-fbm(((c / SCALE) + t) (r / SCALE) OCTAVES))
+      vector(c r terra/fbm(((c / SCALE) + t) (r / SCALE) OCTAVES))
   rects =: vec(mapcat(\(vector((first(_) * CELL) (second(_) * CELL) CELL CELL)) cells))
   =>: hash-map("rects" rects "colors" mapv(\(band(last(_))) cells))
 

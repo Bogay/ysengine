@@ -38,7 +38,7 @@ use gay_ys::value::Value;
 /// One function a native plugin gives YS.
 pub struct NativeFunction {
     /// The name YS calls it by, prefixed with the plugin's name or its
-    /// subject (`grid-near`), as for a YS plugin's names.
+    /// subject (`spatial/near`), as for a YS plugin's names.
     pub name: &'static str,
     /// Its arguments as the docs and the editor show them: `g x y r`,
     /// with a `?` after an optional one (`g r?`).
@@ -168,7 +168,7 @@ pub struct NativeRule {
     /// it runs), `suspicious`, `style`, `complexity`, `perf`, `engine` or
     /// `pedantic`. Its default level is the group's.
     pub group: &'static str,
-    /// Which forms to check, in YS, as a lint.yaml pattern: `yarn-compile($$$)`,
+    /// Which forms to check, in YS, as a lint.yaml pattern: `yarn/compile($$$)`,
     /// with `$X`, `$_` and `$$$`. Empty: every form (lists, vectors, maps,
     /// strings and so on), for a check that finds its own.
     pub pattern: &'static str,
@@ -243,7 +243,7 @@ pub fn lint_get<'a>(pairs: &'a [(Value, Value)], key: &str) -> Option<&'a Value>
 }
 
 /// A finite number argument as f64, or an error naming it: `what()` says
-/// which (`"nav-path: from"`), and is only called when the value is wrong.
+/// which (`"nav/path: from"`), and is only called when the value is wrong.
 pub fn finite(what: impl Fn() -> String, v: &Value) -> gay_ys::eval::R<f64> {
     let f = match v {
         Value::Int(i) => *i as f64,

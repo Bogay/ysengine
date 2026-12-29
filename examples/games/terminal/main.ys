@@ -6,13 +6,13 @@
 # There is no terminal. Up and down, the wheel or a click pick a job; enter
 # or a double click opens its details, where you can type a note.
 #
-# update calls tui too, for what is under the mouse: tui-hit gives the ids
-# there, tui-row the list's or table's row, and their scroll offsets are
+# update calls tui too, for what is under the mouse: tui/hit gives the ids
+# there, tui/row the list's or table's row, and their scroll offsets are
 # kept from its state (so a list doesn't jump back to the top when the pick
 # moves up).
 #
 # Things to try in the browser REPL:
-#   tui-text(tui-buffer(ui(S) OPTS))     the screen as text
+#   tui/text(tui/buffer(ui(S) OPTS))     the screen as text
 #   S.sel                                the job picked
 #   S.over                               the ids under the mouse
 
@@ -58,7 +58,7 @@ defn update-closed(s in r ids):
   p =: in.pressed
   m =: in.mouse
   n =: count(JOBS)
-  row =: if(over?(ids "jobs") tui-row(r "jobs" m.x m.y) if(over?(ids "progress") tui-row(r "progress" m.x m.y) nil))
+  row =: if(over?(ids "jobs") tui/row(r "jobs" m.x m.y) if(over?(ids "progress") tui/row(r "progress" m.x m.y) nil))
   step =: if(p.down 1 if(p.up -1 0))
   wheel =: get(m "wheel" 0)
   sel =: if((get(m "pressed") && row) row mod((s.sel + step + n) n))
@@ -68,8 +68,8 @@ defn update-closed(s in r ids):
 defn update(s in):
   # The screen as the player sees it now: what is under the mouse, and the
   # list's offset after ratatui kept the pick in view.
-  r =: tui(ui(s) OPTS)
-  hit =: tui-hit(r get(in.mouse "x" -1) get(in.mouse "y" -1))
+  r =: tui/draw(ui(s) OPTS)
+  hit =: tui/hit(r get(in.mouse "x" -1) get(in.mouse "y" -1))
   ids =: if(hit get(hit "ids") [])
   s2 =: if(s.open update-open(s in ids) update-closed(s in r ids))
   =>: merge(s2 {"tick" inc(s.tick) "over" ids "off" get-in(r ["states" "jobs" "offset"]) "table-off" get-in(r ["states" "progress" "offset"])})
@@ -172,7 +172,7 @@ defn log(s)::
   paragraph:: mapv(fn([i] log-line(s i)) range(5))
   block: {borders: [top], title: ' Log ', border-type: thick, border-style: {fg: dark-gray}}
 
-# The keys, and the ids under the mouse (innermost first, from tui-hit).
+# The keys, and the ids under the mouse (innermost first, from tui/hit).
 defn status(s):
   key =: fn([k] vector(str(" " k " ") {"fg" "black" "bg" "gray"}))
   under =: vector(str("  under the mouse " clojure::string/join(" < " s.over)) {"fg" "dark-gray"})
@@ -194,4 +194,4 @@ defn ui(s)::
 
 # t makes the cursor blink.
 defn view(s):
-  get(tui(ui(s) assoc(OPTS "t" (s.tick / 30))) "view")
+  get(tui/draw(ui(s) assoc(OPTS "t" (s.tick / 30))) "view")

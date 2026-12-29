@@ -17,7 +17,7 @@ defn init(env)::
   dots: [[1, 2], [3, 4]]
   server:: env.servers.works
 
-defn pack(s): creation-pack({"game" "a.example/dots" "kind" "board" "version" 1 "type" "json" "data" json/dump(s.dots)})
+defn pack(s): creation/pack({"game" "a.example/dots" "kind" "board" "version" 1 "type" "json" "data" json/dump(s.dots)})
 
 defn update(s in):
   r fxs end =: creation-link/step(s.link in)        # nothing while s.link is nil
@@ -46,7 +46,7 @@ defn view(s)::
 
 ## Sharing by a link
 
-`creation-link/upload(server path)` begins an upload of the file under `user://` that `creation-pack` made.
+`creation-link/upload(server path)` begins an upload of the file under `user://` that `creation/pack` made.
 It gives `[r effects]`: the game keeps `r`, sends the effects, and gives `r` to
 `creation-link/step(r in)` in each update until an `end` comes back. `end` has the `"link"` to show and the
 `"code"` to keep in the save, for deleting the work later.
@@ -68,7 +68,7 @@ code =: creation-link/code(s.server (in.paste || s.param))
 r fxs =: creation-link/fetch(s.server code)
 ```
 
-The `end` of a fetch has the file in `"bytes"`. It is a stranger's, so it goes through `creation-open` and the
+The `end` of a fetch has the file in `"bytes"`. It is a stranger's, so it goes through `creation/open` and the
 same card as a file from the disk ([Opening a work](../creation.md#opening-a-work)).
 
 ## Deleting

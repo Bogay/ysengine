@@ -90,7 +90,7 @@ impl Opts {
     }
 
     /// The options, with the grid's size and cell size from `grid` when it
-    /// is given (`tui-view` draws a grid that is already made).
+    /// is given (`tui/view` draws a grid that is already made).
     pub fn read_with(fname: &str, v: &Value, grid: Option<(u16, u16, (f64, f64))>) -> R<Opts> {
         let path = format!("{fname}: opts");
         let f = Fields::new(v, &path, "opts", &KEYS)?;
@@ -190,7 +190,7 @@ mod tests {
     use gay_ys::value::from_json;
 
     fn opts(j: serde_json::Value) -> R<Opts> {
-        Opts::read("tui-buffer", &from_json(&j))
+        Opts::read("tui/buffer", &from_json(&j))
     }
 
     #[test]

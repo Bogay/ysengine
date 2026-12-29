@@ -1,7 +1,7 @@
 //! Parity with avgc: every scenario in avgc's `scenarios/` (copied into
 //! tests/avgc by scripts/sync-avgc.sh, with the IRs they play) plays through
 //! the plugin's native functions as the avg package calls them: one
-//! `avg-step` per answer, the state going out to YS data and back each
+//! `avg/step` per answer, the state going out to YS data and back each
 //! time. Each must give the scenario's expected ending, variables, lines
 //! or error, and the same transcript, ending and variables as avgc's VM
 //! running uninterrupted (as `avgc run` plays it).
@@ -74,10 +74,10 @@ fn through_plugin(ir: &str, sc: &Json) -> Run {
     let debug = sc.get("debug").and_then(Json::as_bool).unwrap_or(true);
     let opts = from_json(&json!({"debug": debug}));
     let ir = Value::str(ir);
-    let step = native("avg-step");
+    let step = native("avg/step");
     let mut inputs = sc["inputs"].as_array().cloned().unwrap_or_default().into_iter();
     let mut transcript = Vec::new();
-    let mut state = ok(native("avg-start")(&[ir.clone()]));
+    let mut state = ok(native("avg/start")(&[ir.clone()]));
     let mut answer = Value::Nil;
     let mut vars = BTreeMap::new();
     let mut steps = 0;
@@ -218,7 +218,7 @@ fn avgc_scenarios_play_the_same_through_the_plugin() {
                 }
             }
             // The same run as avgc's VM uninterrupted (errors as text may
-            // differ in their prefix: the plugin names avg-step).
+            // differ in their prefix: the plugin names avg/step).
             if got.transcript != want.transcript || got.ending != want.ending || got.error.is_some() != want.error.is_some() {
                 problems.push(format!("differs from avgc's VM:\n  plugin {got:?}\n  avgc   {want:?}"));
             }
@@ -238,9 +238,9 @@ fn avgc_scenarios_play_the_same_through_the_plugin() {
 #[test]
 fn a_state_resumes_after_the_story_is_rebuilt() {
     let text = std::fs::read_to_string(dir().join("tutorial.ir.json")).unwrap();
-    let step = native("avg-step");
+    let step = native("avg/step");
     let ir = Value::str(&text);
-    let st = ok(native("avg-start")(&[ir.clone()]));
+    let st = ok(native("avg/start")(&[ir.clone()]));
     let r = to_json(&ok(step(&[ir.clone(), st, Value::Nil])));
     assert_eq!(r["suspend"]["kind"], "line", "{r}");
     let first = r["suspend"]["text"].clone();
@@ -261,9 +261,9 @@ fn a_state_resumes_after_the_story_is_rebuilt() {
 #[test]
 fn rich_text_comes_out_as_spans() {
     let text = std::fs::read_to_string(dir().join("tutorial.ir.json")).unwrap();
-    let step = native("avg-step");
+    let step = native("avg/step");
     let ir = Value::str(&text);
-    let mut st = ok(native("avg-start")(&[ir.clone()]));
+    let mut st = ok(native("avg/start")(&[ir.clone()]));
     let mut ans = Value::Nil;
     // Walk to the line with bold and shaky text (tutorial, "Writing dialogue").
     for _ in 0..200 {
@@ -290,15 +290,15 @@ fn rich_text_comes_out_as_spans() {
 fn bad_answers_and_states_are_errors() {
     let text = std::fs::read_to_string(dir().join("tutorial.ir.json")).unwrap();
     let ir = Value::str(&text);
-    let step = native("avg-step");
-    let st = ok(native("avg-start")(&[ir.clone()]));
+    let step = native("avg/step");
+    let st = ok(native("avg/start")(&[ir.clone()]));
         assert!(fails(step(&[ir.clone(), st.clone(), Value::str("advance")])).contains("hasn't started"));
     assert!(fails(step(&[ir.clone(), Value::Int(3)])).contains("not a story state"));
     assert!(fails(step(&[ir.clone(), st.clone(), Value::str("jump")])).contains("want an answer"));
     let r = to_json(&ok(step(&[ir.clone(), st, Value::Nil])));
     assert!(fails(step(&[ir.clone(), from_json(&r["state"]), from_json(&json!({"choose": 0}))])).contains("not at a choice"));
-    assert!(fails(native("avg-story")(&[Value::str("{}")])).contains("not a story IR"));
-    let meta = to_json(&ok(native("avg-story")(&[ir])));
+    assert!(fails(native("avg/story")(&[Value::str("{}")])).contains("not a story IR"));
+    let meta = to_json(&ok(native("avg/story")(&[ir])));
     assert_eq!(meta["script-id"], "tutorial");
     assert_eq!(meta["vars"]["dice"]["external"], true);
     assert_eq!(meta["vars"]["dice"]["values"], json!(["none", "low", "high"]));
@@ -335,7 +335,7 @@ fn broken_irs_are_errors_not_panics() {
     let ir: Json = serde_json::from_str(&text).unwrap();
     let mut all = Vec::new();
     leaves(&ir, &mut Vec::new(), &mut all);
-    let step = native("avg-step");
+    let step = native("avg/step");
     let cases: usize = std::env::var("AVG_MUTATIONS").ok().and_then(|n| n.parse().ok()).unwrap_or(150);
     let mut seed: u64 = 7;
     let mut next = || {
@@ -349,7 +349,7 @@ fn broken_irs_are_errors_not_panics() {
         *at(&mut bad, p) = swaps[next() % swaps.len()].clone();
         let bad = Value::str(&bad.to_string());
         let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let Ok(mut st) = native("avg-start")(&[bad.clone()]) else { return };
+            let Ok(mut st) = native("avg/start")(&[bad.clone()]) else { return };
             let mut ans = Value::Nil;
             for i in 0..80usize {
                 let Ok(r) = step(&[bad.clone(), st.clone(), ans.clone()]) else { return };

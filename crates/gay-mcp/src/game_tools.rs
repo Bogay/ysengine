@@ -1,5 +1,5 @@
 //! The tools a game adds for agents: `plugins: agent:` in its config (docs/plugins/agent.md). Their
-//! parameters are the engine's own schemas (`schema-check`), which agents get as JSON Schema.
+//! parameters are the engine's own schemas (`schema/check`), which agents get as JSON Schema.
 
 use crate::tools::{self, Tool, reply};
 use gay_schema::check::{Shape, path_text};

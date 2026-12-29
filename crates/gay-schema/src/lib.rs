@@ -7,8 +7,8 @@
 //!     name: {type: string, max: 32}
 //!     color: {type: string, enum: [red, green, blue], optional: true, default: red}
 //!
-//! problems =: schema-check(schema value)  # [] when it fits, else [{"path" ["name"] "message" "is missing"} ...]
-//! value =: schema-fill(schema value)      # with the defaults of missing keys put in
+//! problems =: schema/check(schema value)  # [] when it fits, else [{"path" ["name"] "message" "is missing"} ...]
+//! value =: schema/fill(schema value)      # with the defaults of missing keys put in
 //! ```
 //!
 //! For anything a game or app reads but didn't write: data files a player
@@ -31,14 +31,14 @@ pub struct Schema;
 
 static FUNCTIONS: &[NativeFunction] = &[
     NativeFunction {
-        name: "schema-check",
+        name: "schema/check",
         args: "schema value",
         min_args: 2,
         doc: "The ways value doesn't fit schema, as [{\"path\" [..] \"message\" ..} ...]; [] when it fits. A wrong schema throws.",
         f: schema_check,
     },
     NativeFunction {
-        name: "schema-fill",
+        name: "schema/fill",
         args: "schema value",
         min_args: 2,
         doc: "value with the defaults of its maps' missing (or nil) keys put in, as schema gives them.",
@@ -52,7 +52,7 @@ impl NativePlugin for Schema {
     }
 
     fn description(&self) -> &'static str {
-        "Checks data against a schema written as data and gives the problems back as data (schema-check, schema-fill)."
+        "Checks data against a schema written as data and gives the problems back as data (schema/check, schema/fill)."
     }
 
     gay_plugin::crate_info!();
@@ -70,11 +70,11 @@ fn shape(v: &Value, f: &str) -> R<Shape> {
 }
 
 fn schema_check(a: &[Value]) -> R<Value> {
-    let s = shape(&a[0], "schema-check")?;
+    let s = shape(&a[0], "schema/check")?;
     Ok(from_json(&serde_json::json!(s.check(&to_json(&a[1])))))
 }
 
 fn schema_fill(a: &[Value]) -> R<Value> {
-    let s = shape(&a[0], "schema-fill")?;
+    let s = shape(&a[0], "schema/fill")?;
     Ok(from_json(&s.fill(&to_json(&a[1]))))
 }

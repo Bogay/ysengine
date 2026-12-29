@@ -596,7 +596,7 @@ fn wasm_plugins_load_with_the_game() {
     std::fs::write(dir.join("plugins/calc/calc.wasm"), module(0)).unwrap();
     std::fs::write(
         dir.join("main.ys"),
-        "!ys-0\ndefn config():: {requires: [calc]}\ndefn init(env):: {n: 0}\ndefn update(s in): assoc(s \"n\" calc-add-k(s.n 2) \"kind\" get(plugin-info(\"calc\") \"kind\"))\ndefn view(s): vector()\n",
+        "!ys-0\ndefn config():: {requires: [calc]}\ndefn init(env):: {n: 0}\ndefn update(s in): assoc(s \"n\" calc/add-k(s.n 2) \"kind\" get(plugin-info(\"calc\") \"kind\"))\ndefn view(s): vector()\n",
     )
     .unwrap();
     let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
@@ -1133,7 +1133,7 @@ fn native_plugin_requires_and_runs() {
     std::fs::write(
         dir.join("main.ys"),
         "!ys-0\ndefn config():: {requires: [spatial]}\ndefn init(env):: {ents: [[0, 0], [5, 5], [90, 90]]}\n\
-         defn update(s in): assoc(s :pairs grid-pairs(spatial-grid(s.ents 16) 10))\ndefn view(s): vector()\n",
+         defn update(s in): assoc(s :pairs spatial/pairs(spatial/grid(s.ents 16) 10))\ndefn view(s): vector()\n",
     )
     .unwrap();
     let mut game = Game::open(&dir, 1, Saves::default()).unwrap();

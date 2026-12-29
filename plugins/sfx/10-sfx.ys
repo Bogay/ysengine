@@ -2,7 +2,7 @@
 
 # ---- sfx: sound effects as numbers, and an editor for them ----
 # docs/plugins/sfx.md. A game keeps its effects in data/sfx.yaml, one
-# synth-sfx parameter map per name (docs/synth.md), and makes them into
+# synth/sfx parameter map per name (docs/synth.md), and makes them into
 # sounds when it starts:
 #   defn init(env): fx(hash-map() sfx/sounds(env))   then {"sound" "coin1"}
 # sfx/editor is the widget that edits such a map of effects (a "doc"):
@@ -10,7 +10,7 @@
 #   sfx =: ui-value(ui "sfx" s.sfx)
 # and sfx/data(doc) is what goes in the file.
 
-# The kinds of sound the editor's buttons make (`synth-preset`).
+# The kinds of sound the editor's buttons make (`synth/preset`).
 sfx/KINDS =:: [coin, laser, explosion, powerup, hit, jump, blip, kick, snare, hat, random]
 
 # The wave shapes the editor offers.
@@ -24,7 +24,7 @@ sfx/WAVE-COLOR =: "#7cc4ff"
 # effects, one per name: return them from init (or any update).
 defn sfx/sounds(env):
   sounds =: get-in(env ["data" "sfx"]) || {}
-  =>: mapv(\(make-sound(str(key(_)) synth-sfx(val(_)))) filter(\(map?(val(_))) sounds))
+  =>: mapv(\(make-sound(str(key(_)) synth/sfx(val(_)))) filter(\(map?(val(_))) sounds))
 
 # An editor doc over effects {name params} (a data/sfx.yaml's map).
 defn sfx/new(sounds):
@@ -43,19 +43,19 @@ defn- impl-put(doc name p):
   merge doc:
     hash-map("sounds" assoc(get(doc "sounds") name p) "name" name "v" (get(doc "v" 0) + 1) "play" true)
 
-# A new effect of a kind (a synth-preset), named <kind><n> with n free.
+# A new effect of a kind (a synth/preset), named <kind><n> with n free.
 defn sfx/add(doc kind):
   n =: get(doc "n" 0) + 1
   taken =: get(doc "sounds")
   name =: first(filter(\(not(contains?(taken _))) map(\(str(kind _)) range(n (n + 1000)))))
-  =>: assoc(impl-put(doc name synth-preset(kind n)) "n" n)
+  =>: assoc(impl-put(doc name synth/preset(kind n)) "n" n)
 
 # Change the effect being edited a little, at random.
 defn sfx/mutate(doc):
   p =: sfx/params(doc)
   n =: get(doc "n" 0) + 1
   if p:
-    then: assoc(impl-put(doc get(doc "name") synth-mutate(p 0.15 n)) "n" n)
+    then: assoc(impl-put(doc get(doc "name") synth/mutate(p 0.15 n)) "n" n)
     else: doc
 
 # Remove the effect being edited; the first of the rest is picked.
@@ -181,7 +181,7 @@ defn sfx/impl-cache(doc box):
     (get-in(doc ["shape" "key"]) == key): doc
     not(p): assoc(doc "shape" hash-map("key" key))
     else:
-      samples =: synth-sfx(p)
+      samples =: synth/sfx(p)
       =>: assoc(doc "shape" hash-map("key" key "samples" samples "poly" impl-shape(samples box) "secs" (count(samples) / 44100.0)))
 
 defn- impl-index(xs x): first(keep-indexed(\(when((_2 == x) _1)) xs)) || 0

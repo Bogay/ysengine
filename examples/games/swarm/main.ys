@@ -2,13 +2,13 @@
 
 # SWARM: a thousand dots, and which of them touch, found with the spatial
 # hash native plugin (`requires: [spatial]`, docs/spatial.md). Each tick
-# builds one grid of the dots; grid-pairs gives every touching pair and
-# grid-near the dots around the mouse. Checking every dot against every
+# builds one grid of the dots; spatial/pairs gives every touching pair and
+# spatial/near the dots around the mouse. Checking every dot against every
 # other would be half a million distance checks a tick.
 #
 # Things to try in the browser REPL:
 #   count(S.ents)                       the dots
-#   take(5 grid-pairs(spatial-grid(S.ents R)))     the first touching pairs
+#   take(5 spatial/pairs(spatial/grid(S.ents R)))     the first touching pairs
 
 W =: 640
 H =: 360
@@ -53,12 +53,12 @@ defn step(e dt):
 
 defn update(s in):
   ents =: mapv(\(step(_ in.dt)) s.ents)
-  g =: spatial-grid(ents R)
-  pairs =: grid-pairs(g)
+  g =: spatial/grid(ents R)
+  pairs =: spatial/pairs(g)
   merge s::
     ents:: ents
     touching:: vec(sort(distinct(mapcat(identity pairs))))
-    near:: if(in.mouse grid-near(g in.mouse.x in.mouse.y REACH) [])
+    near:: if(in.mouse spatial/near(g in.mouse.x in.mouse.y REACH) [])
     pairs:: count(pairs)
 
 # The dots with these indexes, as one batch of circles of radius r.

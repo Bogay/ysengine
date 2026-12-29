@@ -9,7 +9,7 @@ pub static RULES: &[NativeRule] = &[NativeRule {
     group: "correctness",
     pattern: "",
     summary: "two nodes of one ui have the same id",
-    explain: "A ui's ids name the nodes `tui-hit` and `tui-row` answer with, so each must be different: drawing a ui in which two nodes share an id stops with an error. The lint finds two nodes with the same id written in one literal ui (a rows or cols node's children, as written, not those a function call makes). Give one of them another id.",
+    explain: "A ui's ids name the nodes `tui/hit` and `tui/row` answer with, so each must be different: drawing a ui in which two nodes share an id stops with an error. The lint finds two nodes with the same id written in one literal ui (a rows or cols node's children, as written, not those a function call makes). Give one of them another id.",
     check: duplicate_id,
 }];
 

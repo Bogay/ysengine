@@ -207,9 +207,9 @@ fn sorts(f: &str, t: &T, s: &Value) -> R<Vec<(usize, bool)>> {
 }
 
 pub(crate) fn table_query(a: &[Value]) -> R<Value> {
-    const F: &str = "table-query";
+    const F: &str = "table/query";
     let t = table(F, &a[0])?;
-    let o = opts(F, a.get(1), options_of("table-query"))?;
+    let o = opts(F, a.get(1), options_of("table/query"))?;
     let mut rows = t.rows_of(F, opt(o, "rows"))?;
     let filters: Vec<Filter> = match opt(o, "where") {
         None => vec![],
@@ -271,7 +271,7 @@ pub(crate) fn table_query(a: &[Value]) -> R<Value> {
 }
 
 pub(crate) fn table_page(a: &[Value]) -> R<Value> {
-    const F: &str = "table-page";
+    const F: &str = "table/page";
     let t = table(F, &a[0])?;
     let from = match &a[2] {
         Value::Int(i) => (*i).max(0) as usize,
@@ -325,7 +325,7 @@ pub(crate) fn table_page(a: &[Value]) -> R<Value> {
 }
 
 pub(crate) fn table_row(a: &[Value]) -> R<Value> {
-    const F: &str = "table-row";
+    const F: &str = "table/row";
     let t = table(F, &a[0])?;
     let r = t.row_index(F, &a[1])?;
     Ok(Value::map(Map::from_distinct(
@@ -338,7 +338,7 @@ pub(crate) fn table_row(a: &[Value]) -> R<Value> {
 }
 
 pub(crate) fn table_column(a: &[Value]) -> R<Value> {
-    const F: &str = "table-column";
+    const F: &str = "table/column";
     let t = table(F, &a[0])?;
     let c = t.col(F, &a[1])?;
     let rows = t.rows_of(F, a.get(2))?;

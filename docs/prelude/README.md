@@ -96,11 +96,11 @@ client.
 | autotiling (edges and corners from terrain names) | `terrain-*` | [terrain](terrain.md) |
 | a path, a flow field, a waypoint graph | `tilemap-path`, `path-*`, `graph-path` | [tilemap](tilemap.md) (and path) |
 | fast paths and flow fields for many units | `nav-*` (config `requires: [nav]`) | [docs/pathfinding.md](../pathfinding.md) |
-| check data you didn't write (a save, a data file, a message) has the shape you expect | `schema-check`, `schema-fill` (config `requires: [schema]`) | [docs/schema.md](../schema.md) |
-| a link or a save in a picture that a phone or the game reads | `qr-encode`, `qr-read` (config `requires: [qr]`) | [docs/qr.md](../qr.md) |
-| players share what they made as files | `creation-pack`, `creation-open` (config `requires: [creation]`) | [docs/creation.md](../creation.md) |
-| who is near whom, for many entities | `spatial-grid`, `grid-near` (config `requires: [spatial]`) | [docs/spatial.md](../spatial.md) |
-| keep a crowd apart and move units along flow fields | `grid-separate` (spatial), `nav-move` (nav) | [docs/spatial.md](../spatial.md#keeping-a-crowd-apart), [docs/pathfinding.md](../pathfinding.md) |
+| check data you didn't write (a save, a data file, a message) has the shape you expect | `schema/check`, `schema/fill` (config `requires: [schema]`) | [docs/schema.md](../schema.md) |
+| a link or a save in a picture that a phone or the game reads | `qr/encode`, `qr/read` (config `requires: [qr]`) | [docs/qr.md](../qr.md) |
+| players share what they made as files | `creation/pack`, `creation/open` (config `requires: [creation]`) | [docs/creation.md](../creation.md) |
+| who is near whom, for many entities | `spatial/grid`, `spatial/near` (config `requires: [spatial]`) | [docs/spatial.md](../spatial.md) |
+| keep a crowd apart and move units along flow fields | `spatial/separate` (spatial), `nav/move` (nav) | [docs/spatial.md](../spatial.md#keeping-a-crowd-apart), [docs/pathfinding.md](../pathfinding.md) |
 | hex grids | `hex-*` (config `requires: [hex]`) | [docs/plugins/hex.md](../plugins/hex.md) |
 | pixel art editor | `pixel-*` (config `requires: [pixel]`) | [docs/plugins/pixel.md](../plugins/pixel.md) |
 | sound effects as data, and their editor | `sfx-*` (config `requires: [sfx, synth]`) | [docs/plugins/sfx.md](../plugins/sfx.md) |
