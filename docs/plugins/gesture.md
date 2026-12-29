@@ -16,17 +16,17 @@ defn config()::
 defn init(env): hash-map("g" nil "cast" nil)
 
 defn update(s in):
-  g =: gesture-step(get(s "g") in)          # follow the mouse or the first finger
+  g =: gesture/step(get(s "g") in)          # follow the mouse or the first finger
   done =: get(g "done")                     # the stroke, the update it is let go
-  m =: when(done gesture-match(done))       # {"name" "circle" "score" 0.97}, or nil
+  m =: when(done gesture/match(done))       # {"name" "circle" "score" 0.97}, or nil
   =>: assoc(s "g" g "cast" (m || get(s "cast")))
 
 defn view(s):
-  =>: gesture-view(get(s "g") {"color" "#ffd38a"})   # the stroke being drawn
+  =>: gesture/view(get(s "g") {"color" "#ffd38a"})   # the stroke being drawn
 ```
 
-`gesture-feed` does the same as `gesture-step` for any pointer, such as a cursor a stick moves, and
-`gesture-add` adds a shape of your own to the built-in `gesture-templates()`. The
+`gesture/feed` does the same as `gesture/step` for any pointer, such as a cursor a stick moves, and
+`gesture/add` adds a shape of your own to the built-in `gesture/templates()`. The
 [API reference](https://gay-engine-website.bogay.workers.dev/doc/gesture/)
 lists every function, from the comments in the plugin's source.
 
@@ -42,7 +42,7 @@ under a millisecond, and only happens once, when the stroke ends.
 
 Shapes that differ mainly in their corners score close together. A circle scores
 about 0.92 as a square, for example, so keep `min-score` high when a mistake costs
-something, or compare the first two of `gesture-scores`. A stroke is one line: a
+something, or compare the first two of `gesture/scores`. A stroke is one line: a
 sigil drawn in two strokes needs two matches, or a game's own rule for joining
 them. Only shapes are compared, not where a stroke is drawn on the screen, so a
 game that cares (a sigil drawn over an enemy, say) checks the stroke's points

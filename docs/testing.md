@@ -432,7 +432,7 @@ the game plays differently, and no test notices:
 
 no test notices, and the played input shows no difference:
   main.ys:174:7: == becomes != in carve-level
-      (k == 1): procgen-caves(st COLS ROWS {"fill" 0.4 "steps" 3 "keep" "connect"})
+      (k == 1): procgen/caves(st COLS ROWS {"fill" 0.4 "steps" 3 "keep" "connect"})
   ...
 
 no test reaches:

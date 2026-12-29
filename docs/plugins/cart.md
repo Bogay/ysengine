@@ -16,12 +16,12 @@ defn config()::
   http: {hosts: [carts.example.org]}
 
 defn init(env):
-  fx: hash-map("mode" "loading") cart-load("cart" "https://carts.example.org/letter.gay" "letter")
+  fx: hash-map("mode" "loading") cart/load("cart" "https://carts.example.org/letter.gay" "letter")
 
 defn update(s in):
   cond:
     http-ok?(in "cart"):
-      r =: fx-split(cart-spawn(s http-answer(in "cart")))
+      r =: fx-split(cart/spawn(s http-answer(in "cart")))
       =>: assoc(r.0 "mode" "play")
     http-error(in "cart"): assoc(s "mode" "failed")
     else: s

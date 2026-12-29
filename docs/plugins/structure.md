@@ -17,15 +17,15 @@ defn config()::
 defn init(env):
   world =: phys-world({"dim" 3 "gravity" [0 -9.81 0]})
   ground =: phys-add("ground" {"type" "fixed" "shape" "box" "size" [80 1 80] "pos" [0 -0.5 0]})
-  =>: apply(fx {} concat([world ground] structure-wall("wall" {"cols" 12 "rows" 8})
-        structure-tower("keep" {"at" [8 0 0] "rows" 20})))
+  =>: apply(fx {} concat([world ground] structure/wall("wall" {"cols" 12 "rows" 8})
+        structure/tower("keep" {"at" [8 0 0] "rows" 20})))
 
 defn update(s in): phys-sync(s in)
 
 defn view(s):
   =>: concat([cam3([0 6 24] [0 3 0]) {"light3d" [-0.5 -1 -0.4]}]
-        keep(identity [structure-view(s "wall" {"scale" [1 0.4 0.5] "color" "#b5643c"})
-                       structure-view(s "keep" {"scale" structure-tower-brick({"rows" 20}) "color" "#a99a86"})]))
+        keep(identity [structure/view(s "wall" {"scale" [1 0.4 0.5] "color" "#b5643c"})
+                       structure/view(s "keep" {"scale" structure/tower-brick({"rows" 20}) "color" "#a99a86"})]))
 ```
 
 Each function returns the effects that add the bricks and their welds. A brick's
@@ -33,10 +33,10 @@ id is `name/i/j` (column or place round the ring, then row), and a weld's is
 `a>b` from its two bricks' ids, so `phys-broke?(s "wall/3/2>wall/4/2")` asks
 after one weld. All of a structure's bricks are in the [pack](../prelude/physics.md#many-bodies-packs)
 named after it, so `phys-body` doesn't know them; `phys-pack(s name)` has their
-poses, and `structure-view` draws them as one batch.
+poses, and `structure/view` draws them as one batch.
 
-`structure-wall(name opts)` builds a straight wall, `structure-tower(name opts)` a round tower and
-`structure-fx(name bricks pairs opts)` any other structure. The
+`structure/wall(name opts)` builds a straight wall, `structure/tower(name opts)` a round tower and
+`structure/fx(name bricks pairs opts)` any other structure. The
 [API reference](https://gay-engine-website.bogay.workers.dev/doc/structure/)
 lists every function, from the comments in the plugin's source.
 

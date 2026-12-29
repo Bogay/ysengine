@@ -1,6 +1,6 @@
 //! The pathfinding plugin (crates/gay-nav) against the YS it does in Rust:
 //! the prelude's tilemap-path, tilemap-flow and flow-step on square cells,
-//! and the hex plugin's hex-path and hex-reachable on hexes. Random grids,
+//! and the hex plugin's hex/path and hex/reachable on hexes. Random grids,
 //! the same answers.
 #![cfg(feature = "nav")]
 
@@ -28,16 +28,16 @@ fn runtime() -> Instance {
 }
 
 const HELPERS: &str = r#"!ys-0
-# hex-path over a map stored as rows: hexes on it whose tile is passable,
+# hex/path over a map stored as rows: hexes on it whose tile is passable,
 # entering one costing what the cost map says (1 when it says nothing).
 defn ref-hex-path(g kind pass cost start goal max):
-  ok =: fn([h] (and (hex-grid-in? g h kind) (contains? (set pass) (hex-grid-get g h kind))))
-  costf =: fn([h] (get cost (hex-grid-get g h kind) 1))
-  hex-path: start goal ok hash-map("cost" costf "max" max)
+  ok =: fn([h] (and (hex/grid-in? g h kind) (contains? (set pass) (hex/grid-get g h kind))))
+  costf =: fn([h] (get cost (hex/grid-get g h kind) 1))
+  hex/path: start goal ok hash-map("cost" costf "max" max)
 
 defn ref-hex-reach(g kind pass start n):
-  ok =: fn([h] (and (hex-grid-in? g h kind) (contains? (set pass) (hex-grid-get g h kind))))
-  hex-reachable: start n ok
+  ok =: fn([h] (and (hex/grid-in? g h kind) (contains? (set pass) (hex/grid-get g h kind))))
+  hex/reachable: start n ok
 
 # Every cell's flow-dist, flow-step and flow-step around blocked.
 defn ref-flow-cells(flow cells blocked):
@@ -82,7 +82,7 @@ fn grid(r: &mut impl FnMut(u64) -> u64, w: u64, h: u64, walls: u64) -> Json {
     Json::Array(rows)
 }
 
-/// `hex-from-offset`, to pick hexes on a map.
+/// `hex/from-offset`, to pick hexes on a map.
 fn from_offset(col: i64, row: i64, kind: &str) -> (i64, i64) {
     match kind {
         "odd-r" => (col - (row - (row & 1)) / 2, row),
@@ -233,7 +233,7 @@ fn hex_paths_match_the_hex_package() {
             same(&format!("case {case} {kind} hex path {from} -> {to} cost {cost}"), &a, &b);
             paths += usize::from(!a.is_nil());
         }
-        // Reachable hexes with every step costing 1 are hex-reachable's,
+        // Reachable hexes with every step costing 1 are hex/reachable's,
         // as a set (it lists them ring by ring, nav-reach cheapest first).
         if case % 2 == 0 {
             let (from, n) = (hex(&mut r), r(6) as i64);

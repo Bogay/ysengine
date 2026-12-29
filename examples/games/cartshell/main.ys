@@ -77,9 +77,9 @@ defn cart-answer(s a):
 # Spawn the cartridge's scene. The shell draws it; bodies stay where the
 # file puts them (there is no physics world here).
 defn start-cart(s a):
-  info =: cart-info(a)
-  s1 =: first(fx-split(cart-spawn(s a)))
-  s2 =: scene-camera-init(s1 cart-scene-name(a) W H)
+  info =: cart/info(a)
+  s1 =: first(fx-split(cart/spawn(s a)))
+  s2 =: scene-camera-init(s1 cart/scene-name(a) W H)
   =>: assoc(s2 "mode" "play" "cart" info "status" nil)
 
 defn shelf-update(s in):
@@ -93,13 +93,13 @@ defn shelf-update(s in):
     p.up: assoc(s "pick" mod((s.pick + (n - 1)) n))
     p.enter:
       c =: picked-cart(s)
-      fx: assoc(s "mode" "loading" "status" str("loading " get(c "title" get(c "name")) "...")) cart-load("cart" cart-url(s.base c) get(c "name") get(c "hash"))
+      fx: assoc(s "mode" "loading" "status" str("loading " get(c "title" get(c "name")) "...")) cart/load("cart" cart-url(s.base c) get(c "name") get(c "hash"))
     else: s
 
 defn play-update(s in):
   cond:
     in.pressed.escape:
-      r =: fx-split(scene-despawn(s cart-scene-name({"pack" get-in(s ["cart" "pack"])} get-in(s ["cart" "scene"]))))
+      r =: fx-split(scene-despawn(s cart/scene-name({"pack" get-in(s ["cart" "pack"])} get-in(s ["cart" "scene"]))))
       =>: merge(dissoc(first(r) "camera" "cart") hash-map("mode" "shelf"))
     else:
       s1 =: first(scene-animate(s in.dt))

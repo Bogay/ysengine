@@ -39,20 +39,20 @@ defn init(env)::
 # Where a window sits on the desktop: [x y w h], or the main canvas when
 # windows can't be placed.
 defn pane(in id):
-  =>: window-box(in id) || if((id == "main") [0 0 W H] nil)
+  =>: window/box(in id) || if((id == "main") [0 0 W H] nil)
 
 # The box the comet bounces in: every window's box together.
 defn bounds(in):
-  b =: window-bounds(remove(nil? map(\(pane(in _)) ["main" "left" "right"])))
+  b =: window/bounds(remove(nil? map(\(pane(in _)) ["main" "left" "right"])))
   =>: vector(b.0 b.1 (b.0 + b.2) (b.1 + b.3))
 
 # The effect that opens one of the other windows, beside the main one.
 defn pane-fx(main p):
   xy =: vector((main.0 + p.1) (main.1 + p.2))
-  =>: window-open(p.0 p.0 hash-map("size" vector(W H) "title" str("Portholes, " p.0) "xy" xy))
+  =>: window/open(p.0 p.0 hash-map("size" vector(W H) "title" str("Portholes, " p.0) "xy" xy))
 
 defn ready(s in):
-  =>: window-moves?(in) && pane(in "main") && not(s.opened)
+  =>: window/moves?(in) && pane(in "main") && not(s.opened)
 
 defn bounce(v lo hi pos):
   cond:
@@ -76,7 +76,7 @@ defn step(s in):
   b =: bounds(in)
   main =: pane(in "main")
   # The mouse, on the desktop (or on the main canvas, where windows can't be placed).
-  m =: window-mouse(in) || vector(in.mouse.x in.mouse.y)
+  m =: window/mouse(in) || vector(in.mouse.x in.mouse.y)
   s =: if(get(in.pressed "space") aim(s m.0 m.1) s)
   vx =: bounce(s.vx b.0 (b.2 - 0) s.x)
   vy =: bounce(s.vy b.1 (b.3 - 0) s.y)

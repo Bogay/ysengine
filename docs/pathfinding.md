@@ -42,14 +42,14 @@ defn update(s in):
 
 Cells are `[x y]` on square grids (x the column, y the row, `[0 0]` at the top left) and axial
 hexes `[q r]` on hex grids, as the [hex plugin](plugins/hex.md) has them: `rows` are its
-offset cells (`hex-to-offset`), and the six neighbours are `hex-dirs`. Entering a cell costs
+offset cells (`hex/to-offset`), and the six neighbours are `hex/dirs`. Entering a cell costs
 its cost, times sqrt 2 for a diagonal step. Keep costs at 1 or more, or the way found may not
 be the cheapest; a cost below 0 is an error.
 
 **The answers are the prelude's.** On square cells `nav-path` gives the same cells as
 `tilemap-path`, `nav-flow` the same distances and next cells as `tilemap-flow` (read with
 `nav-dist` and `nav-step` as with `flow-dist` and `flow-step`), and on hexes `nav-path` gives
-the same hexes as `hex-path`. Ties break the same way, and the sums are the same numbers
+the same hexes as `hex/path`. Ties break the same way, and the sums are the same numbers
 (whole numbers stay whole until a diagonal step joins in, as in YS), so every machine and the
 browser find the same paths tick for tick, and lockstep and rollback peers agree.
 `crates/gay-ys-host/tests/nav.rs` checks this on random grids.
@@ -107,7 +107,7 @@ and roll back like the rest of the state, and YS can read them. A cell's slot is
 ## In YS
 
 The prelude's `tilemap-path`, `tilemap-flow`, `flow-step`, `grid-path` and the hex
-plugin's `hex-path` do the same searches in YS, more slowly, without this one.
+plugin's `hex/path` do the same searches in YS, more slowly, without this one.
 
 ## Cost
 

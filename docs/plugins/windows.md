@@ -26,35 +26,35 @@ a game sizes each canvas from `input.windows`.
 
 ## Reading windows
 
-`window-box(in id)` is a window's box, `window-boxes(in)` every window's, and `window-moves?(in)` says
+`window/box(in id)` is a window's box, `window/boxes(in)` every window's, and `window/moves?(in)` says
 whether windows can be placed and read here (not on Wayland or in `shot`). The
 [API reference](https://gay-engine-website.bogay.workers.dev/doc/windows/)
 lists every function, from the comments in the plugin's source.
 
 ## Points and boxes
 
-Functions such as `window-overlap(a b)`, `window-push(b side d)` and `window-clamp(b area)` work on
-boxes, and `window-to(in id p)` and `window-from(in id p)` turn a point of the desktop into one of a
+Functions such as `window/overlap(a b)`, `window/push(b side d)` and `window/clamp(b area)` work on
+boxes, and `window/to(in id p)` and `window/from(in id p)` turn a point of the desktop into one of a
 window's canvas and back.
 
 ## Effects
 
-`window-open(id canvas opts)` opens a window, `window-set(id opts)` changes it, `window-place(id b)`
-puts it at a box and `window-shut(id)` closes it.
+`window/open(id canvas opts)` opens a window, `window/set(id opts)` changes it, `window/place(id b)`
+puts it at a box and `window/shut(id)` closes it.
 
 A shrinking arena, where the main window closes in a little each second unless
 the player pushes a side back out:
 
 ```yaml
 defn update(s in):
-  b =: window-box(in "main")
+  b =: window/box(in "main")
   cond:
     not(b): s
-    get(in.pressed "right"): fx(s window-place("main" window-push(b "right" 40)))
-    else: fx(s window-place("main" window-shrink(b (10 * in.dt) [200 150])))
+    get(in.pressed "right"): fx(s window/place("main" window/push(b "right" 40)))
+    else: fx(s window/place("main" window/shrink(b (10 * in.dt) [200 150])))
 ```
 
 Positions come back as input a frame later, so read the box from `in` each
-update rather than keeping your own copy. Where `window-moves?(in)` is false
+update rather than keeping your own copy. Where `window/moves?(in)` is false
 the boxes are nil and `window` effects can't place windows, so give the game a
 way to play in one window too.

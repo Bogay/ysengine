@@ -19,7 +19,7 @@ defn config()::
   requires: [gesture]
 
 defn init(env):
-  s =: hash-map("g" nil "templates" gesture-templates() "cast" nil "last" nil "t" 0 "learned" 0)
+  s =: hash-map("g" nil "templates" gesture/templates() "cast" nil "last" nil "t" 0 "learned" 0)
   =>: fx(s make-sound("cast" mapv(chime range(5500)) 22050) make-sound("fizzle" mapv(buzz range(3000)) 22050))
 
 # A bell-ish ping and a dull buzz, made from samples (no sound files).
@@ -33,7 +33,7 @@ defn buzz(i):
 
 # A finished stroke: cast what it matches (or fizzle), keep it for L.
 defn on-stroke(s pts):
-  m =: gesture-match(pts get(s "templates"))
+  m =: gesture/match(pts get(s "templates"))
   cast =: hash-map("name" get(m "name" "fizzle") "score" get(m "score" 0) "at" centre(pts) "t0" s.t)
   =>: assoc(s "cast" cast "last" pts)
 
@@ -43,12 +43,12 @@ defn centre(pts):
 
 defn learn(s):
   pts =: get(s "last")
-  templates =: if(pts gesture-add(get(s "templates") "rune" pts) get(s "templates"))
+  templates =: if(pts gesture/add(get(s "templates") "rune" pts) get(s "templates"))
   =>: assoc(s "templates" templates "learned" (get(s "learned") + if(pts 1 0)))
 
 defn update(s in):
   t =: s.t + in.dt
-  g =: gesture-step(get(s "g") in)
+  g =: gesture/step(get(s "g") in)
   s2 =: assoc(s "g" g "t" t)
   done =: get(g "done")
   s3 =: if((done && (count(done) > 1)) on-stroke(s2 done) s2)
@@ -119,4 +119,4 @@ defn hud(s)::
   color: '#8a84a8'
 
 defn view(s):
-  vec: concat(cast-view(s) gesture-view(get(s "g") {"color" "#e8e4ffcc" "width" 3}) hud(s))
+  vec: concat(cast-view(s) gesture/view(get(s "g") {"color" "#e8e4ffcc" "width" 3}) hud(s))

@@ -23,11 +23,11 @@ defn make-tile(key): hash-map("color" nth(COLORS mod((key.0 + key.1) 3)))
 
 defn update(s input):
   x =: s.x + (input.dt * 8)
-  st =: chunk-step(s.chunks chunk-key(x 0 16) {"radius" 3} make-tile)
+  st =: chunk/step(s.chunks chunk/key(x 0 16) {"radius" 3} make-tile)
   =>: assoc(s "x" x "chunks" st.chunks)
 
 defn tile-view(s key):
-  x z =: chunk-centre(key 16)
+  x z =: chunk/centre(key 16)
   =>: hash-map("mesh" "cube" "pos" vector(x -0.5 z) "scale" [15.5 1 15.5] "color" get-in(s.chunks [key "color"]))
 
 defn view(s):
@@ -47,13 +47,13 @@ two whole numbers, so the state replays and stays in step online like any other 
 A map keyed by `[cx cz]` doesn't survive a save slot: slots are JSON, and JSON turns the key
 `[0 1]` into the string `"[0 1]"`, so after a load no chunk counts as made. Save what the
 chunks are made from instead, such as the player's place and their edits as a list of
-`[cx cz edits]`, and leave the chunks out of the saved data. After loading, `chunk-step`
+`[cx cz edits]`, and leave the chunks out of the saved data. After loading, `chunk/step`
 makes them again around the player, the edits applied as each one is made
 (`tidecairn` in the examples repository does this).
 
 ## Making and dropping
 
-Each update, `chunk-plan(have here opts)` looks at the chunks made so far (a map keyed by
+Each update, `chunk/plan(have here opts)` looks at the chunks made so far (a map keyed by
 chunk, or a set of keys) and the chunk the player is in:
 
 1. It lists the chunks within `radius` that are not made yet, nearest first, and keeps the
@@ -61,12 +61,12 @@ chunk, or a set of keys) and the chunk the player is in:
 2. It lists the made chunks farther than `radius` + `keep` as `"drop"`.
 
 The gap of `keep` chunks between the two means a player walking back and forth over a chunk's
-edge doesn't make and drop the same chunks again and again. `chunk-step` does both to a map,
+edge doesn't make and drop the same chunks again and again. `chunk/step` does both to a map,
 and the game sends effects for what changed (`ground-mesh` and `ground-name` are its own):
 
 ```yaml
 defn update(s input):
-  st =: chunk-step(s.chunks chunk-key(s.x s.z 16) {"radius" 4 "keep" 2 "per-tick" 1} make-chunk)
+  st =: chunk/step(s.chunks chunk/key(s.x s.z 16) {"radius" 4 "keep" 2 "per-tick" 1} make-chunk)
   made =: map(\(ground-mesh(_ get(st.chunks _))) st.made)
   freed =: map(\(hash-map("mesh-free" ground-name(_))) st.dropped)
   =>: apply(fx assoc(s "chunks" st.chunks) concat(made freed))
@@ -75,7 +75,7 @@ defn update(s input):
 A chunk drawn as a mesh made at run time ([`mesh-make`](../3d.md#meshes-made-at-run-time)) is
 made for each key in `made` and freed with `mesh-free` for each key in `dropped`, as above. To draw far chunks
 more simply, give their draws a [`lod`](../3d.md#simpler-meshes-far-away) list, or pick a
-mesh by `chunk-dist(here key)`.
+mesh by `chunk/dist(here key)`.
 
 A chunk whose faces depend on its neighbours (voxels meshed against the next chunk's
 blocks) wants its neighbours made first: make within `radius` + 1 and draw within `radius`.
@@ -85,7 +85,7 @@ blocks) wants its neighbours made first: make within `radius` + 1 and draw withi
 The [API reference](https://gay-engine-website.bogay.workers.dev/doc/chunk/)
 lists every function, from the comments in the plugin's source.
 
-`chunk-plan` and `chunk-step` take these keys:
+`chunk/plan` and `chunk/step` take these keys:
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -96,8 +96,8 @@ lists every function, from the comments in the plugin's source.
 
 ## Cost
 
-`chunk-around` works out the offsets for each `r` (and `round`) once and keeps them, so a
-ring is a map over a list. `chunk-plan` with a radius of 6 and 169 chunks made takes about
+`chunk/around` works out the offsets for each `r` (and `round`) once and keeps them, so a
+ring is a map over a list. `chunk/plan` with a radius of 6 and 169 chunks made takes about
 0.3 ms (a 4-core container): most of it is checking each nearby chunk against `have`. The
 making itself is the game's, and is usually what costs: `per-tick` keeps it to a few chunks
 an update.

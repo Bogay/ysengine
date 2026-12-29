@@ -132,6 +132,15 @@ fn unknown_names_wrong_arity_and_unused_locals() {
     assert_eq!((unknown["col"].as_u64(), unknown["end"].as_u64()), (Some(24), Some(27)));
 }
 
+/// A plugin's names have a slash (`hex/distance`), so a misspelt one is found like any other.
+#[test]
+fn a_slash_name_nothing_defines_is_unknown() {
+    let main = "!ys-0\ndefn hex/add(a b): a + b\ndefn a():\n  x =: hex/add(1 2)\n  y =: hex/ad(1 2)\n  z =: hexx/add(1 2)\n  j =: json/dump(clojure::string/trim(' a'))\n  =>: vector(x y z j)\n";
+    let k = kinds(&lint(&[("main.ys", main)], PRE));
+    let unknown: Vec<(u64, &str)> = k.iter().filter(|k| k.0 == "unknown").map(|k| (k.1, k.2.as_str())).collect();
+    assert_eq!(unknown, [(5, "unknown name hex/ad"), (6, "unknown name hexx/add")], "{k:?}");
+}
+
 #[test]
 fn default_arguments_make_two_arities() {
     let main = "!ys-0\ndefn a(): pick([1]) + pick([1] 0) + pick([1] 0 1)\n";

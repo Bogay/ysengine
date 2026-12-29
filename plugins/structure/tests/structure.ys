@@ -3,15 +3,15 @@
 # The structure plugin: walls and towers as bricks and welds. Runs in any
 # game that loads structure (requires: [physics, structure]).
 
-wall =: structure-wall("w" {"cols" 4 "rows" 3 "at" [10 0 5]})
+wall =: structure/wall("w" {"cols" 4 "rows" 3 "at" [10 0 5]})
 adds =: filter(\(get(_ "physics") == "add") wall)
 welds =: filter(\(get(_ "physics") == "joint") wall)
 defn body(id): first(filter(\(get(_ "id") == id) adds))
 w00 =: body("w/0/0")
 w01 =: body("w/0/1")
 
-turned =: structure-wall("t" {"cols" 2 "rows" 1 "yaw" 1.5707963267948966})
-tower =: structure-tower("k" {"sides" 8 "rows" 2 "radius" 2})
+turned =: structure/wall("t" {"cols" 2 "rows" 1 "yaw" 1.5707963267948966})
+tower =: structure/tower("k" {"sides" 8 "rows" 2 "radius" 2})
 tadds =: filter(\(get(_ "physics") == "add") tower)
 twelds =: filter(\(get(_ "physics") == "joint") tower)
 
@@ -19,7 +19,7 @@ defn near?(a b): every?(\(abs(_) < 0.0001) map(- a b))
 
 # Where a weld's anchor on body b lies in the world (yaw-only bricks).
 defn anchor-at(b a):
-  t =: structure-impl-turn(a.0 a.2 get(b "rot"))
+  t =: structure/impl-turn(a.0 a.2 get(b "rot"))
   =>: vector((get(b "pos").0 + t.0) (get(b "pos").1 + a.1) (get(b "pos").2 + t.1))
 
 defn ends-meet?(adds w):
@@ -40,4 +40,4 @@ defn ends-meet?(adds w):
   expect("round the ring and two over" count(twelds) 32)
   truthy("tower welds meet too" \(every?(partial(ends-meet? tadds) _)) twelds)
   truthy("tower bricks lie along the ring" \(near?(_ [2 0.2 0])) get(first(tadds) "pos"))
-  truthy("a tower brick's width" \(abs(_.0 - ((2 * 1.75 * det-sin(3.141592653589793 / 8)) - 0.02)) < 0.0001) structure-tower-brick({"sides" 8 "radius" 2})))
+  truthy("a tower brick's width" \(abs(_.0 - ((2 * 1.75 * det-sin(3.141592653589793 / 8)) - 0.02)) < 0.0001) structure/tower-brick({"sides" 8 "radius" 2})))

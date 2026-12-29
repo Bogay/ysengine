@@ -582,7 +582,7 @@ fn parse_head(line: &str, lineno: usize) -> Option<(Item, bool)> {
             return None;
         }
         let after = rest[end..].trim_start();
-        let private = kw.ends_with("- ") || name.contains("-impl-");
+        let private = kw.ends_with("- ") || internal(name);
         let shown_kw = kw.trim_end();
         if let Some(args) = balanced(after) {
             let sep = if args.starts_with('[') { " " } else { "" };
@@ -609,7 +609,12 @@ fn parse_head(line: &str, lineno: usize) -> Option<(Item, bool)> {
         Some(v) => format!("{name} =: {v}"),
         None => name.to_string(),
     };
-    Some((item(name, "value", vec![sig], name.contains("-impl-")), false))
+    Some((item(name, "value", vec![sig], internal(name)), false))
+}
+
+/// Is `name` internal: `hex-impl-pop` or `hex/impl-pop`?
+fn internal(name: &str) -> bool {
+    name.contains("-impl-") || name.contains("/impl-")
 }
 
 pub fn parse_module(key: &str, file: &str, src: &str) -> Module {
@@ -1050,7 +1055,7 @@ def demo-d: vector(1 2)
         // The README's link to docs/plugins/hex.md goes to the guide page here.
         assert!(index.contains("<a href=\"../hex/guide.html\">"), "{index}");
         assert!(page(&files, "hex/guide.html").contains("<h1"));
-        assert!(page(&files, "hex/hex.html").contains("id=\"hex-distance\""));
+        assert!(page(&files, "hex/hex.html").contains("id=\"hex_2Fdistance\""));
         page(&files, "hex/src/hex.html");
         // A guide's picture isn't copied: its text stays.
         assert!(page(&files, "procgen/guide.html").contains("<p>Caves, rooms"));

@@ -123,10 +123,10 @@ defn config()::
   http: {hosts: [carts.example.org]}
 
 defn init(env):
-  fx: hash-map() cart-load("cart" "https://carts.example.org/letter.gay" "letter")
+  fx: hash-map() cart/load("cart" "https://carts.example.org/letter.gay" "letter")
 
 defn update(s in):
-  if http-ok?(in "cart"): cart-spawn(s http-answer(in "cart")) s
+  if http-ok?(in "cart"): cart/spawn(s http-answer(in "cart")) s
 
 defn view(s): scene-draw(s)
 ```

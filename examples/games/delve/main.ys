@@ -162,20 +162,20 @@ defn make-level(st n):
   start st =: roll-pick(st floor)
   stairs =: last(grid-flood(g start \(_ != "#")))
   open =: filterv(\((_ != stairs) && (dist2(_ start) >= 16)) floor)
-  foes st =: procgen-scatter(st open n 3)
+  foes st =: procgen/scatter(st open n 3)
   left =: remove(\(contains?(set(foes) _)) open)
-  loot st =: procgen-scatter(st left 3 2)
+  loot st =: procgen/scatter(st left 3 2)
   marks =: concat([[start "@"] [stairs ">"]] map-indexed(\(vector(_2 if((_1 == 0) "O" "g"))) foes) map-indexed(\(vector(_2 if((_1 == 0) "!" "$"))) loot))
   =>: vector(reduce(\(grid-set(_1 _2.0 _2.1)) g marks) st)
 
 defn carve-level(st k):
   cond:
     (k == 0): rooms-level(st)
-    (k == 1): procgen-caves(st COLS ROWS {"fill" 0.4 "steps" 3 "keep" "connect"})
-    else: procgen-walk(st COLS ROWS {"ratio" 0.5})
+    (k == 1): procgen/caves(st COLS ROWS {"fill" 0.4 "steps" 3 "keep" "connect"})
+    else: procgen/walk(st COLS ROWS {"ratio" 0.5})
 
 defn rooms-level(st):
-  d st =: procgen-rooms(st COLS ROWS {"min-room" 3 "depth" 3})
+  d st =: procgen/rooms(st COLS ROWS {"min-room" 3 "depth" 3})
   =>: vector(d.grid st)
 
 defn dist2(a b):

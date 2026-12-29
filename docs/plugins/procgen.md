@@ -34,7 +34,7 @@ level, on every machine and in online games, and the result is plain data
 you keep in the state, save, or send:
 
 ```yaml
-g s =: procgen-caves(s 48 32)
+g s =: procgen/caves(s 48 32)
 ```
 
 Making a level uses many rolls. To keep them apart from the game's other
@@ -42,7 +42,7 @@ rolls (fights, loot), run the maker on its own stream with `roll-on`; then
 `state.seed` doesn't move and a level change doesn't change any other roll:
 
 ```yaml
-g s =: roll-on(s "level" procgen-caves 48 32)
+g s =: roll-on(s "level" procgen/caves 48 32)
 ```
 
 Grids are the same as the tilemap and grid modules: a vector of rows, each a
@@ -53,7 +53,7 @@ always wall. All `opts` are optional (`nil` is fine).
 ## Caves
 
 ```yaml
-g s =: procgen-caves(s cols rows opts)
+g s =: procgen/caves(s cols rows opts)
 ```
 
 Cellular automata: the grid starts with random walls (`"fill"`, 0.45 of the
@@ -73,7 +73,7 @@ Smaller caves cut off from the rest are handled by `"keep"`:
 ## Rooms and halls
 
 ```yaml
-d s =: procgen-rooms(s cols rows opts)
+d s =: procgen/rooms(s cols rows opts)
 d.grid     # the level
 d.rooms    # [{"x" "y" "w" "h"} ...]
 d.halls    # [[cell ...] ...], one per cut
@@ -84,13 +84,13 @@ each half again, `"depth"` (4) times or until a part is too small to hold
 two rooms. Each part gets one room between `"min-room"` (3) and
 `"max-room"` cells a side, with wall around it, and the two halves of every
 cut are joined by a hall between their nearest rooms, bent once. Every room
-can reach every other. `procgen-rect-center(room)` and
-`procgen-rect-cells(room)` help with placing things in rooms.
+can reach every other. `procgen/rect-center(room)` and
+`procgen/rect-cells(room)` help with placing things in rooms.
 
 ## Random walks
 
 ```yaml
-g s =: procgen-walk(s cols rows opts)
+g s =: procgen/walk(s cols rows opts)
 ```
 
 A digger starts at `"start"` (the middle) and steps up, down, left or right
@@ -101,7 +101,7 @@ winds more than a cave.
 ## Points
 
 ```yaml
-pts s =: procgen-poisson(s [x y w h] r opts)
+pts s =: procgen/poisson(s [x y w h] r opts)
 ```
 
 Poisson-disc sampling (Bridson's algorithm): points spread evenly over a
@@ -111,27 +111,27 @@ shouldn't clump. `"tries"` (30) is how many points it tries around each one
 before giving up on it; `"max"` stops after that many points. The points are
 floats; the angles use `det-cos`/`det-sin`, so every machine gets the same.
 
-For grids, `procgen-scatter` picks up to `n` cells from a list, no two closer
+For grids, `procgen/scatter` picks up to `n` cells from a list, no two closer
 than `gap` cells (straight-line), in random order (`n` nil takes as many as
 fit):
 
 ```yaml
 floor =: grid-where(g \(_ == "."))
-spots s =: procgen-scatter(s floor 6 4)
+spots s =: procgen/scatter(s floor 6 4)
 ```
 
 ## Noise bands and carving
 
-`procgen-bands` turns a grid of numbers, such as a
+`procgen/bands` turns a grid of numbers, such as a
 [noise-grid](../prelude/noise.md), into tiles: each value takes the tile of
 the first `[limit tile]` band whose limit is above it, and a `nil` limit
 takes the rest.
 
 ```yaml
-g =: procgen-bands(noise-grid(seed 48 32 0.1 4) [[-0.25 "~"] [0.3 "."] [nil "#"]])
+g =: procgen/bands(noise-grid(seed 48 32 0.1 4) [[-0.25 "~"] [0.3 "."] [nil "#"]])
 ```
 
-`procgen-carve(g cells tile)` sets every cell of a list (rooms, halls,
+`procgen/carve(g cells tile)` sets every cell of a list (rooms, halls,
 `grid-line`) to a tile.
 
 ## Placing the start and the stairs
