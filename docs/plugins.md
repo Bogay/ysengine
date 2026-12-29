@@ -1086,7 +1086,7 @@ This engine has these:
 | `explore` | `explore/states(start next opts)` | [explore.md](explore.md) |
 | `slice` | `slice/mesh(mesh point normal opts)`, `slice/islands(mesh)`, `slice/center(mesh)`, `slice/hulls(mesh opts)` | [slice.md](slice.md) |
 | `csg` | `csg/triangles(solid)`, `csg/boolean(a b op)` | [csg.md](csg.md) |
-| `shape` | `shape/lathe(profile opts)`, `shape/sweep(path section opts)`, `shape/loft(rings opts)`, `shape/extrude(outlines height opts)`, `shape/move(mesh opts)`, `shape/join(parts)` | [shape.md](shape.md) |
+| `shape` | `shape/lathe(profile opts)`, `shape/sweep(path section opts)`, `shape/loft(rings opts)`, `shape/extrude(outlines height opts)`, `shape/blend(solid opts)`, `shape/move(mesh opts)`, `shape/join(parts)` | [shape.md](shape.md) |
 | `nav` | `nav/grid(rows passable opts)`, `nav/path(nav from to opts)`, `nav/flow(nav goals opts)`, `nav/step(flow cell blocked)`, `nav/dist(flow cell)`, `nav/cuts?(nav cells goals starts opts)`, `nav/reach(nav from budget opts)`, `nav/set(nav cells cost)`, `nav/cost(nav cell)` | [pathfinding.md](pathfinding.md) |
 | `tui` | `tui/draw(ui opts)`, `tui/hit(r x y)`, `tui/row(r id x y)`, `tui/buffer(ui opts)`, `tui/view(g opts)`, `tui/text(g)` | [tui.md](tui.md) |
 | `yarn` | `yarn/compile(files)`, `yarn/line(template values locale)`, `yarn/command(template values)`, `yarn/str(v)` | [plugins/yarn.md](plugins/yarn.md) |

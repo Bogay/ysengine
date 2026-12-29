@@ -1,5 +1,6 @@
 //! Modelling tools, a native plugin: a line turned round an axis, an outline swept along a path,
-//! a skin over rings, an outline pulled up with bevelled edges, and meshes moved and joined.
+//! a skin over rings, an outline pulled up with bevelled edges, solids that melt
+//! together, and meshes moved and joined.
 //!
 //! ```yaml
 //! post =: shape/lathe([[0 0.3] [0.1 0.3] [0.2 0.1] [1 0.1]])
@@ -12,10 +13,12 @@
 //! `requires: [shape]`. It keeps nothing between calls, and gives the same answer on every
 //! machine (sines come from libm).
 
+mod blend;
 mod build;
 mod faces;
 mod place;
 
+use blend::Op;
 use build::{Skin, Stop};
 use gay_plugin::mesh::{Mesh, V3, get, items, mesh, mesh_value, numbers, opts, v3};
 use gay_plugin::{NativeFunction, NativePlugin, finite};
@@ -23,6 +26,7 @@ use gay_ys::eval::{R, err};
 use gay_ys::map::Map;
 use gay_ys::value::Value;
 use place::Place;
+use std::cell::Cell;
 use std::rc::Rc;
 
 /// The plugin, as `gay_ys_host::plugins` lists it.
@@ -32,6 +36,12 @@ pub struct Shape;
 /// takes, and a number with a zero too many is an error and not a game that hangs.
 const MOST_POINTS: usize = 200_000;
 const MOST_SIDES: f64 = 256.0;
+/// The most points of a grid, times the solids and operations looked at in each: about a second.
+const MOST_BLEND: usize = 50_000_000;
+/// How deep solids go inside operations.
+const MOST_DEEP: usize = 64;
+/// How many solids and operations it reads: one used twice in itself again and again soon has billions.
+const MOST_SOLIDS: usize = 10_000;
 /// Edges up to this many degrees are smooth: an eight-sided tube looks round, a six-sided
 /// lantern doesn't.
 const CREASE: f64 = 50.0;
@@ -66,6 +76,13 @@ static FUNCTIONS: &[NativeFunction] = &[
         f: extrude,
     },
     NativeFunction {
+        name: "shape/blend",
+        args: "solid opts?",
+        min_args: 1,
+        doc: "A mesh of solids that melt together. A solid is [\"sphere\" r], [\"box\" w h d], [\"capsule\" [x y z] r [x y z] r], or an operation on solids: [\"smooth-union\" k solid ...], \"smooth-intersect\", [\"smooth-subtract\" k a b], \"union\", \"intersect\" and \"subtract\" without the k, [\"move\" [x y z] solid], [\"rotate\" rot solid], [\"scale\" s solid], [\"round\" r solid], [\"color\" [r g b] solid]. Options: \"cell\" (metres, how fine the mesh is; default a 32nd of the longest side), \"color\", \"uv-at\", \"uv-scale\".",
+        f: blend,
+    },
+    NativeFunction {
         name: "shape/move",
         args: "mesh opts",
         min_args: 2,
@@ -87,7 +104,7 @@ impl NativePlugin for Shape {
     }
 
     fn description(&self) -> &'static str {
-        "Modelling tools: meshes from a line turned round an axis, an outline swept along a path, a skin over rings or an outline pulled up with bevelled edges, moved and joined (shape/lathe, shape/sweep, shape/loft, shape/extrude, shape/move, shape/join)."
+        "Modelling tools: meshes from a line turned round an axis, an outline swept along a path, a skin over rings or an outline pulled up with bevelled edges, or from solids that melt together, moved and joined (shape/lathe, shape/sweep, shape/loft, shape/extrude, shape/blend, shape/move, shape/join)."
     }
 
     gay_plugin::crate_info!();
@@ -142,12 +159,7 @@ impl Opts {
     /// The mesh with this call's colour and uvs.
     fn look(&self, m: &mut Mesh) -> R<()> {
         if let Some(v) = self.get("color") {
-            let color = match numbers(self.f, "color", v)?.as_slice() {
-                [r, g, b] => [*r, *g, *b, 1.0],
-                [r, g, b, a] => [*r, *g, *b, *a],
-                _ => return err(format!("{}: color is [r g b] or [r g b a], each 0 to 1", self.f)),
-            };
-            m.colors = color.repeat(m.vertex_count());
+            m.colors = color(self.f, v)?.repeat(m.vertex_count());
         }
         let (at, scale) = (self.list("uv-at")?.unwrap_or([0.0; 2]), self.list("uv-scale")?.unwrap_or([1.0; 2]));
         for uv in m.uvs.as_chunks_mut::<2>().0 {
@@ -267,26 +279,120 @@ fn extrude(a: &[Value]) -> R<Value> {
     o.finish(build::extrude(&outlines, height, bevel, steps))
 }
 
+const SOLIDS: &str = "sphere, box, capsule, union, intersect, subtract, smooth-union, smooth-intersect, smooth-subtract, move, rotate, scale, round, color";
+
+/// A solid of `shape/blend`, `deep` operations down; `seen` counts all that were read.
+fn solid(v: &Value, deep: usize, seen: &Cell<usize>) -> R<Op> {
+    const F: &str = "shape/blend";
+    let l = list(F, "a solid", v)?;
+    let Some((Value::Str(name), args)) = l.split_first() else {
+        return err(format!("{F}: a solid starts with its name: {SOLIDS}"));
+    };
+    if deep > MOST_DEEP {
+        return err(format!("{F}: solids are more than {MOST_DEEP} operations deep"));
+    }
+    seen.set(seen.get() + 1);
+    if seen.get() > MOST_SOLIDS {
+        return err(format!("{F}: more than {MOST_SOLIDS} solids and operations"));
+    }
+    let of = |usage: &str| err(format!("{F}: {name} is [\"{name}\" {usage}]"));
+    let more = |v: &Value, what: &str| {
+        let n = finite(|| format!("{F}: {name}'s {what}"), v)?;
+        if n < 0.0 { err(format!("{F}: {name}'s {what} is less than 0")) } else { Ok(n) }
+    };
+    let next = |v: &Value| solid(v, deep + 1, seen);
+    let all = |vs: &[&Value]| vs.iter().map(|v| next(v)).collect::<R<Vec<_>>>();
+    let one = |v: &Value| next(v).map(Box::new);
+    let seam = |v: &Value| more(v, "k");
+    Ok(match (&**name, args) {
+        ("sphere", [r]) => Op::Sphere(more(r, "radius")?),
+        ("box", [w, h, d]) => Op::Box([more(w, "width")? / 2.0, more(h, "height")? / 2.0, more(d, "depth")? / 2.0]),
+        ("capsule", [a, r, b]) => Op::Capsule(v3(F, "a capsule's end", a)?, more(r, "radius")?, v3(F, "a capsule's end", b)?, more(r, "radius")?),
+        ("capsule", [a, r, b, s]) => Op::Capsule(v3(F, "a capsule's end", a)?, more(r, "radius")?, v3(F, "a capsule's end", b)?, more(s, "radius")?),
+        ("union", [_, ..]) => Op::Union(0.0, all(args)?),
+        ("intersect", [_, ..]) => Op::Intersect(0.0, all(args)?),
+        ("subtract", [a, b]) => Op::Subtract(0.0, one(a)?, one(b)?),
+        ("smooth-union", [k, rest @ ..]) if !rest.is_empty() => Op::Union(seam(k)?, all(rest)?),
+        ("smooth-intersect", [k, rest @ ..]) if !rest.is_empty() => Op::Intersect(seam(k)?, all(rest)?),
+        ("smooth-subtract", [k, a, b]) => Op::Subtract(seam(k)?, one(a)?, one(b)?),
+        ("move", [at, a]) => Op::Place(Place { at: v3(F, "move", at)?, ..Place::default() }, one(a)?),
+        ("rotate", [rot, a]) => Op::Place(Place { rot: rotation(F, rot)?, ..Place::default() }, one(a)?),
+        ("scale", [by, a]) => {
+            let by = size(F, by)?;
+            if by.iter().any(|k| *k <= 0.0) {
+                return err(format!("{F}: scale is not more than 0"));
+            }
+            Op::Scale(by, one(a)?)
+        }
+        ("round", [r, a]) => Op::Round(more(r, "radius")?, one(a)?),
+        ("color", [c, a]) => Op::Color(color(F, c)?, one(a)?),
+        ("sphere", _) => return of("r"),
+        ("box", _) => return of("w h d"),
+        ("capsule", _) => return of("[x y z] r [x y z] r"),
+        ("union" | "intersect", _) => return of("solid ..."),
+        ("smooth-union" | "smooth-intersect", _) => return of("k solid ..."),
+        ("subtract", _) => return of("a b"),
+        ("smooth-subtract", _) => return of("k a b"),
+        ("move", _) => return of("[x y z] solid"),
+        ("rotate", _) => return of("rot solid"),
+        ("scale", _) => return of("s solid"),
+        ("round", _) => return of("r solid"),
+        ("color", _) => return of("[r g b] solid"),
+        _ => return err(format!("{F}: no solid \"{name}\", only {SOLIDS}")),
+    })
+}
+
+fn blend(a: &[Value]) -> R<Value> {
+    const F: &str = "shape/blend";
+    let o = Opts::new(F, a.get(1), &["cell"])?;
+    let cell = o.get("cell").map(|v| finite(|| format!("{F}: cell"), v)).transpose()?;
+    if cell.is_some_and(|c| c <= 0.0) {
+        return err(format!("{F}: cell is not more than 0"));
+    }
+    let mut m = blend::mesh(&solid(&a[0], 0, &Cell::new(0))?, cell, MOST_BLEND).or_else(|e| err(format!("{F}: {e}")))?;
+    o.look(&mut m)?;
+    Ok(mesh_value(&m))
+}
+
 const PLACE: &[&str] = &["pos", "rot", "scale"];
+
+/// A turn as a `mesh` command's `rot` has it.
+fn rotation(f: &str, v: &Value) -> R<[V3; 3]> {
+    Ok(match v {
+        Value::Int(_) | Value::Float(_) => place::euler([0.0, finite(|| format!("{f}: rot"), v)?, 0.0]),
+        v => match numbers(f, "rot", v)?.as_slice() {
+            [x, y, z] => place::euler([*x, *y, *z]),
+            [x, y, z, w] => place::quaternion([*x, *y, *z, *w]),
+            _ => return err(format!("{f}: rot is a yaw, [x y z] or a quaternion [x y z w]")),
+        },
+    })
+}
+
+/// A scale: a number, or one for each axis.
+fn size(f: &str, v: &Value) -> R<V3> {
+    match v {
+        Value::Int(_) | Value::Float(_) => finite(|| format!("{f}: scale"), v).map(|k| [k; 3]),
+        v => v3(f, "scale", v),
+    }
+}
+
+/// `[r g b]` or `[r g b a]`.
+fn color(f: &str, v: &Value) -> R<[f64; 4]> {
+    match numbers(f, "color", v)?.as_slice() {
+        [r, g, b] => Ok([*r, *g, *b, 1.0]),
+        [r, g, b, a] => Ok([*r, *g, *b, *a]),
+        _ => err(format!("{f}: color is [r g b] or [r g b a], each 0 to 1")),
+    }
+}
 
 /// A mesh with the options of `shape/move` done to it.
 fn placed(o: &Opts, mut m: Mesh) -> R<Mesh> {
     let mut place = Place { at: o.list("pos")?.unwrap_or([0.0; 3]), ..Place::default() };
     if let Some(v) = o.get("rot") {
-        place.rot = match v {
-            Value::Int(_) | Value::Float(_) => place::euler([0.0, finite(|| format!("{}: rot", o.f), v)?, 0.0]),
-            v => match numbers(o.f, "rot", v)?.as_slice() {
-                [x, y, z] => place::euler([*x, *y, *z]),
-                [x, y, z, w] => place::quaternion([*x, *y, *z, *w]),
-                _ => return err(format!("{}: rot is a yaw, [x y z] or a quaternion [x y z w]", o.f)),
-            },
-        };
+        place.rot = rotation(o.f, v)?;
     }
     if let Some(v) = o.get("scale") {
-        place.scale = match v {
-            Value::Int(_) | Value::Float(_) => [finite(|| format!("{}: scale", o.f), v)?; 3],
-            v => v3(o.f, "scale", v)?,
-        };
+        place.scale = size(o.f, v)?;
     }
     place.apply(&mut m);
     o.look(&mut m)?;

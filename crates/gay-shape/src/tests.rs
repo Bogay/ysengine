@@ -1,3 +1,4 @@
+use super::blend::{self, Op};
 use super::build::{self, Skin, Stop};
 use super::place::{self, Place};
 use gay_plugin::mesh::{Mesh, V3, cross, dot, sub};
@@ -204,4 +205,76 @@ fn a_twisted_side_bends_alike_on_both_sides() {
             .collect()
     };
     assert_eq!(faces(1.0), faces(-1.0));
+}
+
+fn blended(op: &Op, cell: f64) -> Mesh {
+    let m = blend::mesh(op, Some(cell), usize::MAX).unwrap();
+    m.check().unwrap();
+    assert!(closed(&m));
+    m
+}
+
+fn moved(at: V3, op: Op) -> Op {
+    Op::Place(Place { at, ..Place::default() }, Box::new(op))
+}
+
+fn about(a: f64, b: f64, part: f64) {
+    assert!((a - b).abs() < b * part, "{a} is not about {b}");
+}
+
+#[test]
+fn blended_solids_hold_what_they_should() {
+    about(volume(&blended(&Op::Sphere(1.0), 0.1)), PI * 4.0 / 3.0, 0.02);
+    about(volume(&blended(&Op::Box([0.5, 1.0, 0.25]), 0.05)), 1.0, 0.03);
+    about(volume(&blended(&Op::Capsule([0.0; 3], 0.5, [0.0, 2.0, 0.0], 0.5), 0.1)), PI * (0.5 + 1.0 / 6.0), 0.02);
+    about(volume(&blended(&Op::Scale([2.0, 1.0, 0.5], Box::new(Op::Sphere(1.0))), 0.08)), PI * 4.0 / 3.0, 0.03);
+    // Turned about z, a box lies down.
+    let lying = Op::Place(Place { rot: place::euler([0.0, 0.0, PI / 2.0]), ..Place::default() }, Box::new(Op::Box([0.5, 1.0, 0.25])));
+    let m = blended(&lying, 0.05);
+    about(volume(&m), 1.0, 0.03);
+    about(m.positions.iter().step_by(3).copied().fold(0.0, f64::max), 1.0, 0.03);
+    let half = Op::Subtract(0.0, Box::new(Op::Sphere(1.0)), Box::new(moved([0.0, 2.0, 0.0], Op::Box([2.0; 3]))));
+    about(volume(&blended(&half, 0.05)), PI * 2.0 / 3.0, 0.02);
+    let lens = Op::Intersect(0.0, vec![Op::Sphere(1.0), moved([1.0, 0.0, 0.0], Op::Sphere(1.0))]);
+    about(volume(&blended(&lens, 0.04)), PI * 5.0 / 12.0, 0.03);
+}
+
+#[test]
+fn a_turned_intersection_that_grows_fits_in_the_grid() {
+    let common = Op::Intersect(0.0, vec![Op::Box([1.0, 4.0, 1.0]), Op::Box([4.0, 1.0, 1.0])]);
+    let turned = Op::Place(Place { rot: place::euler([0.0, 0.0, PI / 4.0]), ..Place::default() }, Box::new(common));
+    let grown = Op::Round(1.0, Box::new(turned));
+    for cell in [0.08, 0.25] {
+        blended(&grown, cell);
+    }
+}
+
+#[test]
+fn a_seam_melts_and_a_ball_is_round() {
+    let two = |k| Op::Union(k, vec![Op::Sphere(1.0), moved([1.6, 0.0, 0.0], Op::Sphere(1.0))]);
+    let (sharp, melted) = (blended(&two(0.0), 0.08), blended(&two(0.5), 0.08));
+    assert!(volume(&melted) > volume(&sharp) * 1.02);
+    // Many in one place swell more than two do, and still fit in the grid.
+    blended(&Op::Union(0.8, (0..12).map(|_| Op::Sphere(0.5)).collect()), 0.07);
+    let ball = blended(&Op::Sphere(1.0), 0.2);
+    for (p, n) in ball.positions.as_chunks::<3>().0.iter().zip(ball.normals.as_chunks::<3>().0) {
+        assert!((dot(*p, *p).sqrt() - 1.0).abs() < 1e-3 && dot(*p, *n) > 0.999);
+    }
+}
+
+#[test]
+fn colours_melt_too_and_a_fine_cell_is_an_error() {
+    let ball = |x: f64, c| moved([x, 0.0, 0.0], Op::Color(c, Box::new(Op::Sphere(1.0))));
+    let m = blended(&Op::Union(0.6, vec![ball(0.0, [1.0, 0.0, 0.0, 1.0]), ball(1.4, [0.0, 0.0, 1.0, 1.0])]), 0.1);
+    let reds: Vec<f64> = m.colors.iter().step_by(4).copied().collect();
+    assert!(reds.contains(&1.0) && reds.contains(&0.0) && reds.iter().any(|r| (0.3..0.7).contains(r)));
+    assert!(blend::mesh(&Op::Sphere(1.0), Some(1e-3), 1_000_000).is_err());
+    assert!(blend::mesh(&Op::Sphere(1e200), Some(1e-200), 1_000_000).is_err());
+    assert!(blend::mesh(&Op::Sphere(0.0), None, 1_000_000).is_err());
+    // Two that don't touch have nothing in common.
+    assert!(blended_nothing(&Op::Intersect(0.0, vec![Op::Sphere(1.0), moved([9.0, 0.0, 0.0], Op::Sphere(1.0))])));
+}
+
+fn blended_nothing(op: &Op) -> bool {
+    blend::mesh(op, Some(0.1), usize::MAX).unwrap().indices.is_empty()
 }

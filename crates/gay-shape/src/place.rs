@@ -48,6 +48,17 @@ impl Place {
         self.rot.map(|r| r[0] * v[0] + r[1] * v[1] + r[2] * v[2])
     }
 
+    /// The point there.
+    pub fn there(&self, p: V3) -> V3 {
+        add(self.turned(std::array::from_fn(|i| p[i] * self.scale[i])), self.at)
+    }
+
+    /// The point that goes to p, for a place that doesn't scale.
+    pub fn back(&self, p: V3) -> V3 {
+        let v = sub(p, self.at);
+        std::array::from_fn(|i| self.rot[0][i] * v[0] + self.rot[1][i] * v[1] + self.rot[2][i] * v[2])
+    }
+
     /// The mesh there. A scale that mirrors turns the triangles round, so outside stays out.
     pub fn apply(&self, m: &mut Mesh) {
         let [a, b, c] = self.scale;
