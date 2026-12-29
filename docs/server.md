@@ -1544,6 +1544,43 @@ channel and each actor is a Durable Object of its own. What doesn't spread there
 channel or actor (one object, on one thread) and writes to the app's one D1 database, so those
 are the first limits to meet.
 
+### The gay-server image
+
+Each release from 0.9.0 on publishes `ghcr.io/bogay/gay-server`, an image with gay-server and no app
+in it, so an app runs in a container with no Rust build. Mount the app's folder at `/app`:
+
+```bash
+docker run --rm -p 8787:8787 -v ./my-api:/app:ro -v my-api-data:/data ghcr.io/bogay/gay-server:0.9
+```
+
+or make an image of the app, with a `Dockerfile` in its folder:
+
+```text
+FROM ghcr.io/bogay/gay-server:0.9
+COPY . /app
+```
+
+A `.dockerignore` beside it keeps `.data`, `.dev.vars` and `dist` out of the image.
+
+- **Tags:** the version (`0.9.0`), its latest fix (`0.9`) and `latest`, the newest release. Each is for
+  x86_64.
+- **Port:** the app listens on app.yaml's `port:`, 8787 without one, and that is the number on the right
+  of `-p`: `-p 80:7878` for an app with `port: 7878`. `--port N` after the image's name changes it.
+- **Database:** it is `/data/app.sqlite`, and app.yaml's `db:` isn't used: that path is inside the app's
+  folder, which is lost with the container. `/data` is a volume, and `/app` can be read-only.
+- **Options:** the image runs `gay-server run /app --host 0.0.0.0 --db /data/app.sqlite`. Flags after
+  its name are added, and one given twice counts the last time: `ghcr.io/bogay/gay-server:0.9 --metrics 0.0.0.0:9090 --secrets-dir /run/secrets`.
+- **Other commands:** `docker run --rm -v ./my-api:/app:ro --entrypoint gay-server
+  ghcr.io/bogay/gay-server:0.9 test /app`. A command that opens the database, such as `db backup`,
+  wants `--db /data/app.sqlite`.
+- **User:** it runs as user 65532 and not as root, so that user must be able to read a mounted `/app`
+  and write a folder mounted at `/data`.
+- **Checking it:** `gh attestation verify oci://ghcr.io/bogay/gay-server:0.9.0 --repo Bogay/ysengine`
+  checks that this repository's release made it.
+
+`scripts/server-image.sh DIR IMAGE` builds the same image from a gay-server download unpacked in
+`DIR`, or from a build of your own put there, and tries it.
+
 ### One file, and Docker
 
 ```bash
@@ -1558,7 +1595,8 @@ with `run`'s options. Its database (app.yaml `db:`) is relative to the directory
 started in, not the app's. `./my-api --licenses` prints the [third-party notices](notices.md) of the
 program, for whoever is given a copy.
 
-`crates/gay-server/Dockerfile` builds any app into an image from the repository's root:
+`crates/gay-server/Dockerfile` builds any app into an image from the repository's root, gay-server
+from source included:
 
 ```bash
 docker build -f crates/gay-server/Dockerfile --build-arg APP=examples/server/hello -t hello .

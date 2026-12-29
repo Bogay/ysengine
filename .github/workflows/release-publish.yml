@@ -1,6 +1,6 @@
 # Publish a release: build the engine for Linux, macOS and Windows and the browser bundles,
-# tag the release commit vX.Y.Z (annotated) and make a GitHub Release with the builds and
-# the CHANGELOG section as notes. The version is the one in that commit's crates/gay/Cargo.toml.
+# tag the release commit vX.Y.Z (annotated), make a GitHub Release with the builds and
+# the CHANGELOG section as notes, and push gay-server's image to ghcr.io. The version is the one in that commit's crates/gay/Cargo.toml.
 #
 # The release commit is the "Release X.Y.Z" commit Release: prepare made on top of the main
 # it checked, which it keeps on the branch checked/vX.Y.Z, not the commit the merge made on
@@ -35,11 +35,11 @@ on:
         type: string
         default: main
       dry_run:
-        description: "build everything, but no tag or release"
+        description: "build everything, but no tag, release or image"
         type: boolean
         default: false
       draft:
-        description: "make the GitHub Release a draft (the tag is still pushed)"
+        description: "make the GitHub Release a draft (the tag is still pushed, the gay-server image is not)"
         type: boolean
         default: false
 
@@ -274,8 +274,43 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
+  # The image ghcr.io/<owner>/gay-server, built from the gay-server download and tried before
+  # anything is released, in a dry run too. `push-image` sends this very image.
+  image:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: build-linux-x86_64
+          path: dist
+      - name: Build and try the image
+        env:
+          VERSION: ${{ needs.plan.outputs.version }}
+          SHA: ${{ needs.plan.outputs.sha }}
+        run: |
+          set -o pipefail  # a failed docker save fails the step, not gzip's result
+          tar xzf "dist/gay-server-$VERSION-linux-x86_64.tar.gz"
+          scripts/server-image.sh "gay-server-$VERSION-linux-x86_64" "gay-server:$VERSION" \
+            --label "org.opencontainers.image.version=$VERSION" \
+            --label "org.opencontainers.image.revision=$SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY"
+          docker save "gay-server:$VERSION" | gzip > gay-server-image.tar.gz
+          ls -l gay-server-image.tar.gz
+      # Not build-*: the GitHub Release gets every artifact with such a name.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gay-server-image
+          path: gay-server-image.tar.gz
+          if-no-files-found: error
+
   release:
-    needs: [plan, build, web]
+    needs: [plan, build, web, image]
     if: ${{ !inputs.dry_run }}
     runs-on: ubuntu-latest
     permissions:
@@ -314,6 +349,8 @@ jobs:
           (\`-web-pkg-\`, which \`gay bundle --web\` downloads and checks by itself). \`gay-server-\` is the server
           for server apps, for Linux (x86_64), with the module it deploys to Cloudflare Workers; that is also
           \`gay-server-$VERSION.wasm\`, for \`gay-server build --target workers --wasm FILE\`. Its \`-THIRD_PARTY_NOTICES.txt\` has the licences of both. Checksums are in SHA256SUMS.
+          The server is also the image \`ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/gay-server:$VERSION\`
+          ([The gay-server image]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/v$VERSION/docs/server.md#the-gay-server-image)).
           Every file has a build attestation: \`gh attestation verify FILE --repo $GITHUB_REPOSITORY\` checks that it was
           built by this repository's workflows ([Checking a download]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/v$VERSION/docs/getting-started.md#checking-a-download)).
           \`gay-engine-$VERSION.cdx.json\` and \`-web.cdx.json\` are CycloneDX SBOMs of what the engine and the browser
@@ -357,3 +394,45 @@ jobs:
           gh release create "v$VERSION" dist/* --repo "$GITHUB_REPOSITORY" --verify-tag \
             --title "GAY Engine $VERSION" --notes-file notes.md "${args[@]}"
           echo "Released $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/v$VERSION" >>"$GITHUB_STEP_SUMMARY"
+
+  # After the release, so no image names a version that isn't out. When only this fails, "Re-run
+  # failed jobs" pushes it again. A draft pushes nothing: its version isn't out either.
+  push-image:
+    needs: [plan, release]
+    if: ${{ !inputs.dry_run && !inputs.draft }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write  # push to ghcr.io
+      id-token: write  # as the release job: a signed attestation of the image
+      attestations: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          fetch-depth: 0  # the tags say which version is the newest
+          persist-credentials: false
+      - uses: actions/download-artifact@v8
+        with:
+          name: gay-server-image
+      - name: Push the image
+        id: push
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.plan.outputs.version }}
+        run: |
+          set -o pipefail  # a tag that isn't pushed fails the step, not tee's result
+          image="ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/gay-server"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker load -i gay-server-image.tar.gz
+          scripts/server-image.sh --push "$VERSION" "gay-server:$VERSION" "$image" | tee tags.txt
+          digest=$(docker buildx imagetools inspect "$image:$VERSION" --format '{{.Manifest.Digest}}')
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no digest for $image:$VERSION (got '$digest')"; exit 1; }
+          { echo "image=$image"; echo "digest=$digest"; } >>"$GITHUB_OUTPUT"
+          { echo "Pushed, as \`$digest\`:"; sed 's/^pushed /- /' tags.txt; } >>"$GITHUB_STEP_SUMMARY"
+      - name: Attest the image
+        uses: actions/attest@v4
+        with:
+          subject-name: ${{ steps.push.outputs.image }}
+          subject-digest: ${{ steps.push.outputs.digest }}
