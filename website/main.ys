@@ -469,6 +469,25 @@ defn games-page(req): gallery-view(req 'examples')
 defn apps-page(req): gallery-view(req 'apps')
 defn shaders-page(req): gallery-view(req 'shaders')
 
+# What became of the gaps a game's friction log names (the card's `gaps`, from
+# the examples' friction.yaml): those still open, then the rest, with a link for
+# each issue or pull request. nil without any, so the page shows the log alone.
+ISSUES =: 'https://github.com/Bogay/ysengine/issues/'
+CLOSED =:: {solved: solved, wont-do: not planned}
+
+defn gap-text(text): clojure::string/replace(xml-escape(str(text)) /`([^`]+)`/ '<code>$1</code>')
+
+defn gap-row(g):
+  hash-map('title_html' gap-text(g.gap) 'note_html' when(g.note gap-text(g.note))
+           'how' get(CLOSED g.state)
+           'links' mapv(\(hash-map('n' _ 'url' str(ISSUES _))) or(g.refs [])))
+
+defn gaps-of(card):
+  open =: mapv(gap-row filter(\(_.state == 'open') or(card.gaps [])))
+  closed =: mapv(gap-row filter(\(contains?(CLOSED _.state)) or(card.gaps [])))
+  when seq(open) || seq(closed):
+    hash-map('open' seq(open) 'closed' seq(closed) 'open_count' count(open) 'closed_count' count(closed))
+
 # A game's page: its frame, controls and links, and its friction log.
 defn play-html(kind games i):
   k =: get(KINDS kind)
@@ -479,6 +498,7 @@ defn play-html(kind games i):
     when card.friction && content-file?(path):
       friction-links card: get(page-of(content-file(path)) 'html')
   html: view('play' hash-map('here' k.nav 'kind' k 'root' str('/' kind '/') 'game' card 'friction' friction
+                             'gaps' gaps-of(card)
                              'prev' nth(games mod((i - 1) n)) 'next' nth(games mod((i + 1) n))))
 
 defn play-view(req kind):

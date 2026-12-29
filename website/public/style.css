@@ -202,6 +202,16 @@ footer p { margin: 0; }
 .friction, .shader-code, .provenance { max-width: 52em; margin-top: 32px; }
 .friction, .shader-code, .provenance { border-top: 1px solid var(--line); padding-top: 8px; }
 .provenance h1 { font-size: 22px; }
+.gaps { max-width: 52em; margin-top: 32px; border-top: 1px solid var(--line); padding-top: 8px; }
+.gaps h2 { margin-bottom: 4px; }
+.gaps .count { margin: 0 0 8px; font-weight: 600; }
+.gaps ul { margin: 0; padding-left: 1.2em; }
+.gaps li { margin: 6px 0; }
+.gaps .note { display: block; color: var(--soft); font-size: 14px; }
+.gaps details { margin-top: 12px; color: var(--soft); font-size: 14px; }
+.gaps details summary { cursor: pointer; }
+.gaps details li { margin: 3px 0; }
+.gaps details .note { display: inline; margin-left: 6px; font-size: 13px; }
 .friction h1 { font-size: 28px; letter-spacing: -0.01em; }
 
 /* The blog: /blog/ and its posts (content/views/blog.yaml, post.yaml). */
