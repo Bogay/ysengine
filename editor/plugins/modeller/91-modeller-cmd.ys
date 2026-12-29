@@ -607,8 +607,20 @@ defn mt-agent-last(st):
 defn ed-modeller-agent-step(s0 s call):
   a =: mt-state(s0)
   b =: mt-state(s)
+  st =: mt-agent-joined(a b call)
+  =>: if((st == b) s assoc(mt-set(s st) "msg" "Agent - Model"))
+
+# The same for command `name` of an agent, whose file came just now: its
+# change is made before the editor's commands run (mt-added, mt-stamp-atlases).
+defn mt-agent-came(s name a b):
+  =>: if((get-in(s ["agent-cmd" "cmd" "cmd"]) == name) mt-agent-joined(a b get-in(s ["agent-cmd" "call"])) b)
+
+# The tool's state b, from a by a command of this call.
+defn mt-agent-joined(a b call):
   edited =: get(a "undo") != get(b "undo")
-  drew =: not(edited) && (get(a "strokes") != get(b "strokes"))
+  # The first stroke also gives the model its paint layer, which is a step.
+  drew =: count(get(b "strokes")) > count(get(a "strokes"))
+  changed =: edited || (get(a "strokes") != get(b "strokes"))
   mine =: mt-agent-last(a)
   mine =: if((get(mine "call") == call) mine {})
   kept =: when(edited get(peek(vec(get(b "undo"))) "paint-kept"))
@@ -621,10 +633,10 @@ defn ed-modeller-agent-step(s0 s call):
     cond:
       (joins && kept && not(first-kept)): assoc(b "undo" conj(pop(undo) assoc(peek(undo) "paint-kept" kept)))
       joins: assoc(b "undo" undo)
-      (drew && get(mine "stroke") && not(get(b "psaving"))): assoc(b "strokes" conj(pop(pop(strokes)) into(peek(pop(strokes)) peek(strokes))))
       else: b
+  st =: if((drew && get(mine "stroke") && not(get(b "psaving"))) assoc(st "strokes" conj(pop(pop(strokes)) into(peek(pop(strokes)) peek(strokes)))) st)
   now =: hash-map("call" call "undo" get(st "undo") "strokes" get(st "strokes") "step" boolean(edited || get(mine "step")) "stroke" boolean(drew || get(mine "stroke")))
-  =>: if((edited || drew) assoc(mt-set(s merge(st hash-map("agent" now "edit-key" nil))) "msg" "Agent - Model") s)
+  =>: if(changed merge(st hash-map("agent" now "edit-key" nil)) b)
 
 # Take the agent's last stroke (in Paint mode) or step back.
 defn ed-modeller-agent-back(s redo):

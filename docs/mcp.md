@@ -231,8 +231,8 @@ and the agent sees which one you mean:
 ```
 
 1. Open the game with `gay edit examples/games/ledge`.
-2. Pick **Agent** in the Aa menu, at the right end of the toolbar. It goes from off to "may look", to
-   "may edit" and back to off, and stays so for the editor windows you open later.
+2. Turn on **Agent may only look** or **Agent may edit** in the Aa menu, at the right end of the
+   toolbar. Both are off until you do, and your choice stays for the editor windows you open later.
 3. Ask the agent. The status bar says "agent connected" while one is, and what it may do.
 
 ```text

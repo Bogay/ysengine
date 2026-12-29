@@ -1,7 +1,7 @@
 !ys-0
 
 # An agent connected to this window (`gay mcp --edit --window`, docs/mcp.md).
-# The Aa menu's "Agent" lets one in, to look or to edit: the engine then
+# The Aa menu lets one in, to look or to edit: the engine then
 # listens for it on this machine (the cmd-listen effect,
 # crates/gay/src/app/agent.rs) and sends its commands as input.cmd with
 # input.cmd-by "agent" and input.cmd-call, which is the same for the commands
@@ -255,13 +255,14 @@ defn ed-agent-update(s in):
   on =: ed-agent-on?(s)
   =>: vector(s if((get(s "desktop") && (on != some?(a))) vector(hash-map("cmd-listen" on)) []))
 
-# The Aa menu's item, after a separator: off, then look, then edit.
+# The Aa menu's items, after a separator: at most one of them is on.
 defn ed-agent-items(prefs):
-  =>: vector("-" hash-map("label" "Agent" "hint" get({"look" "may look" "edit" "may edit"} get(prefs "agent") "off")))
+  item =: \(hash-map("label" _1 "hint" if((get(prefs "agent") == _2) "on" "off")))
+  =>: vector("-" item("Agent may only look" "look") item("Agent may edit" "edit"))
 
-defn ed-agent-next(prefs):
-  next =: get({"look" "edit" "edit" nil} get(prefs "agent") "look")
-  =>: if(next assoc(prefs "agent" next) dissoc(prefs "agent"))
+# The prefs once the item for `may` was picked: on, or off when it was on.
+defn ed-agent-pick(prefs may):
+  if (get(prefs "agent") == may): dissoc(prefs "agent") assoc(prefs "agent" may)
 
 # The status bar's word about it, as a list.
 defn ed-agent-note(s):

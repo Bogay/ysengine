@@ -27,7 +27,7 @@ impl Host for Windows {
             }
         }
         let dir = self.dir.display();
-        Err(why.unwrap_or_else(|| format!("No editor window lets an agent in for this game. Ask the person to open one with `gay edit {dir}` and to turn on \"Agent\" in its Aa menu (at the right end of the toolbar), then call again.")))
+        Err(why.unwrap_or_else(|| format!("No editor window lets an agent in for this game. Ask the person to open one with `gay edit {dir}` and to turn on \"Agent may only look\" or \"Agent may edit\" in its Aa menu (at the right end of the toolbar), then call again.")))
     }
 
     fn dir(&self) -> &Path {

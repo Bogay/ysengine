@@ -63,7 +63,28 @@ ae-more =: ae-run(ae-shaped.0 "1:3" [{"cmd" "model-copy" "solid" 0}])
 ae-m-back =: ae-run(ae-more.0 "1:4" [{"cmd" "undo"}])
 ae-m-back2 =: ae-ask(ae-m-back.0 "1:4" {"cmd" "undo"})
 
+# These change something only once the engine answered: still one step of the
+# call, and the agent's own.
+ae-crate =: merge(test-step(test-step(test-init(1) ae-listed) {"fs" {"open" {"data" {"entities" [{"id" "m" "look" {"mesh" "crate.glb"} "pos" [0 0 0]}]}}}}) {"desktop" true "prefs" {"agent" "edit"}})
+ae-auto =: ae-ask(ae-run(ae-crate "1:1" [ae-set("m" [1 0 0])]).0 "1:1" {"cmd" "auto-collider" "id" "m" "kind" "box"})
+AE-BOX =:: {bounds: [[-1, -1, -1], [1, 1, 1]]}
+ae-made =: test-update(ae-auto.0 merge(AE-IN {"picks" {"mesh-auto/crate.glb" AE-BOX}}))
+ae-auto-bad =: test-update(ae-auto.0 merge(AE-IN {"picks" {"mesh-auto/crate.glb" {"error" "no such mesh"}}}))
+defn ae-load(s file data): test-update(s merge(AE-IN {"fs" {file {"data" data}}}))
+ae-add =: ae-load(ae-ask(ae-model "1:2" {"cmd" "model-add" "name" "box"}).0 "mt-add" mt-new("box"))
+ae-add2 =: ae-ask(ae-add.0 "1:2" {"cmd" "model-copy" "solid" 0})
+ae-painted =: assoc-in(ae-model ["tools" "modeller" "mode"] "paint")
+ae-stamp =: hash-map("cmd" "model-stamp" "solid" 0 "face" 0 "at" [0 1 1] "sheet" "signs" "region" "a")
+ae-stamped =: ae-load(ae-ask(ae-painted "1:2" ae-stamp).0 "mt-atlas/signs" {"regions" {"a" [0 0 8 8]}})
+ae-stamped2 =: ae-ask(ae-stamped.0 "1:2" ae-stamp)
+defn ae-can-undo(r): get(ae-reply(ae-ask(r.0 "1:9" {"cmd" "undo"})) "ok")
+
 =>: check(
+  expect("a collider made from a mesh waits for the engine" [ae-reply(ae-auto) get(ae-reply(ae-made) "ok") some?(get(ae-reply(ae-made) "body"))] [nil true true])
+  expect("and is part of the call's step" [ae-steps(ae-made.0) get(ae-made.0 "tool")] [["Agent - 2 changes"] get(ae-crate "tool")])
+  expect("a mesh that can't be read is an error" [get(ae-reply(ae-auto-bad) "ok") ae-steps(ae-auto-bad.0)] [false ["Agent - Set m"]])
+  expect("a model added from a file too" [get(ae-reply(ae-add) "ok") count(get(ae-m(ae-add2.0) "undo")) ae-can-undo(ae-add) ae-can-undo(ae-add2)] [true 1 true true])
+  expect("and a stamp from a sheet not read yet" [get(ae-reply(ae-stamped) "ok") count(get(ae-m(ae-stamped.0) "strokes")) count(get(ae-m(ae-stamped2.0) "strokes")) ae-can-undo(ae-stamped)] [true 1 1 true])
   expect("one call is one step, and says whose" ae-steps(ae-one.0) ["Agent - 3 changes"])
   expect("undo takes all of it back" ed-doc(ae-undo(ae-one.0)) ed-doc(ae-s))
   expect("the next call is another step" ae-steps(ae-two.0) ["Agent - 3 changes" "Agent - Set c"])

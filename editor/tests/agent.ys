@@ -12,10 +12,10 @@ defn ag-listens(fx): mapv(\(get(_ "cmd-listen")) filter(\(contains?(_ "cmd-liste
 defn ag-texts(s): clojure::string/join(" | " keep(\(get(_ "text")) ui-view(s.ui)))
 
 ag-on =: first(ed-prefs-apply(ag-s 12))
-ag-edits =: first(ed-prefs-apply(ag-on 12))
+ag-edits =: first(ed-prefs-apply(ag-on 13))
 ag-asked =: test-update(ag-on {})
 ag-there =: test-update(ag-on {"agent" {"listening" true "linked" true}})
-ag-off =: test-update(first(ed-prefs-apply(first(ed-prefs-apply(ag-there.0 12)) 12)) {"agent" {"listening" true "linked" true}})
+ag-off =: test-update(first(ed-prefs-apply(ag-there.0 12)) {"agent" {"listening" true "linked" true}})
 
 ag-view =: ag-reply(second(ag-ask(ag-on {"cmd" "view"})))
 ag-set =: ag-ask(ag-on {"cmd" "set" "id" "a" "path" "pos" "value" [0 0]})
@@ -27,7 +27,9 @@ ag-all =: set(map(\(get(_ "name")) get(ag-reply(second(test-update(ag-on {"cmd" 
 =>: check(
   expect("off, nothing listens" ag-listens(test-effects(ag-s {})) [])
   expect("the menu turns it on and keeps it" [get-in(ag-on ["prefs" "agent"]) first(second(ed-prefs-apply(ag-s 12)))] ["look" {"save" {"agent" "look"} "slot" "editor"}])
-  expect("a second click lets it edit, a third turns it off" [get-in(ag-edits ["prefs" "agent"]) get-in(first(ed-prefs-apply(ag-edits 12)) ["prefs" "agent"])] ["edit" nil])
+  expect("picked again, each turns it off" mapv(\(get-in(first(ed-prefs-apply(_.0 _.1)) ["prefs" "agent"])) [[ag-on 12] [ag-edits 13]]) [nil nil])
+  expect("it is one or the other" [get-in(ag-edits ["prefs" "agent"]) get-in(first(ed-prefs-apply(ag-edits 12)) ["prefs" "agent"])] ["edit" "look"])
+  expect("and the menu shows which" mapv(\(get(_ "hint")) rest(ed-agent-items(ag-edits.prefs))) ["off" "on"])
   expect("then the engine is asked to listen" ag-listens(ag-asked.1) [true])
   expect("once it does, no more" ag-listens(ag-there.1) [])
   expect("the status bar says it is there" clojure::string/includes?(ag-texts(ag-there.0) "agent connected, may look") true)

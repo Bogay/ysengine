@@ -324,9 +324,9 @@ def editor(tmp):
     size = dict(line.split("=") for line in subprocess.run(["xdotool", "getwindowgeometry", "--shell", at], capture_output=True, text=True).stdout.split())
     subprocess.run(["xdotool", "windowfocus", "--sync", at])
 
-    def menu():
-        """The person opens the Aa menu and picks its last item."""
-        subprocess.run(["xdotool", "mousemove", "--window", at, str(int(size["WIDTH"]) - 30), "20", "sleep", "0.2", "click", "1", "sleep", "0.5", "key", "Up", "sleep", "0.2", "key", "Return", "sleep", "1"])
+    def menu(up=2):
+        """The person opens the Aa menu and picks "Agent may only look", or with 1 "may edit"."""
+        subprocess.run(["xdotool", "mousemove", "--window", at, str(int(size["WIDTH"]) - 30), "20", "sleep", "0.2", "click", "1", "sleep", "0.5"] + ["key", "Up", "sleep", "0.2"] * up + [ "key", "Return", "sleep", "1"])
 
     menu()
     check("the menu lets one in", len(list(notes.glob("*.json"))) == 1, (tmp / "editor.log").read_text())
@@ -366,8 +366,7 @@ def editor(tmp):
     check("a second agent is told that there is one", "another agent" in other.refused("commands"), other.refused("commands"))
     other.close()
 
-    # A second pick lets it edit.
-    menu()
+    menu(1)
     names = s.call("commands")["commands"]
     check("then it may edit, not save", "set" in names and "save" not in names and "the person's to do" in run({"cmd": "save"}), sorted(names))
     s.call("picture")
@@ -380,7 +379,8 @@ def editor(tmp):
     if os.environ.get("GAY_KEEP"):
         pathlib.Path(os.environ["GAY_KEEP"]).write_bytes(after)
     check("the selection stays", sorted(run({"cmd": "view"})["selection"]) == ["ball", "box"])
-    subprocess.run(["xdotool", "key", "ctrl+z", "sleep", "0.5"])
+    # As a hand does it: all within one update, ctrl is up again when the z is read.
+    subprocess.run(["xdotool", "keydown", "ctrl", "sleep", "0.2", "key", "z", "sleep", "0.2", "keyup", "ctrl", "sleep", "0.5"])
     check("one ctrl+z takes both back", where() == was, [where(), was])
 
     # The person drags while a command comes.
@@ -390,7 +390,7 @@ def editor(tmp):
     r = run({"cmd": "set", "id": "box", "path": "pos", "value": [40, 40]})
     check("a change waits for the mouse button", r["ok"] is True and 1 < time.time() - began < 6, [r, time.time() - began])
 
-    menu()
+    menu(1)
     check("turned off, it ends", "turned the agent off" in s.refused("commands") and not list(notes.glob("*.json")))
     menu()
     check("and on again, the next call finds it", run({"cmd": "view"})["ok"] is True)
