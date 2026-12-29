@@ -173,7 +173,8 @@ fn fontconfig(style: Style) -> Vec<(PathBuf, u32)> {
 }
 
 /// The fonts of `fc-match`'s lines `file|index|charset` that have `c`. A
-/// charset is characters and ranges of them in hexadecimal: `20-7e a0 4e00-9fa5`.
+/// charset is characters and ranges of them in hexadecimal: `20-7e a0 4e00-9fa5`. The index is the
+/// face's in the low 16 bits; above them, a variable font's has the number of a named instance.
 fn with_char(list: &str, c: char) -> Vec<(PathBuf, u32)> {
     let hex = |s: &str| u32::from_str_radix(s, 16).ok();
     let has = |part: &str| {
@@ -183,7 +184,7 @@ fn with_char(list: &str, c: char) -> Vec<(PathBuf, u32)> {
     let font = |line: &str| {
         let (rest, chars) = line.rsplit_once('|')?;
         let (file, index) = rest.rsplit_once('|')?;
-        chars.split_whitespace().any(has).then(|| (PathBuf::from(file), index.parse().unwrap_or(0)))
+        chars.split_whitespace().any(has).then(|| (PathBuf::from(file), index.parse().map_or(0, |i: u32| i & 0xffff)))
     };
     list.lines().filter_map(font).collect()
 }
@@ -249,8 +250,8 @@ mod tests {
     #[test]
     fn passes_over_fonts_without_the_characters() {
         // As on a system whose sans-serif is a Latin font.
-        let list = "/f/LiberationSans-Regular.ttf|0|20-7e a0-17f\n/f/NotoSansCJK-Regular.ttc|2|20-7e 4e00-9fff ac00-d7a3\n/f/One.otf|0|4e2d\nnonsense\n";
-        let noto = (PathBuf::from("/f/NotoSansCJK-Regular.ttc"), 2);
+        let list = "/f/LiberationSans-Regular.ttf|0|20-7e a0-17f\n/f/NotoSansCJK-VF.otf.ttc|262146|20-7e 4e00-9fff ac00-d7a3\n/f/One.otf|0|4e2d\nnonsense\n";
+        let noto = (PathBuf::from("/f/NotoSansCJK-VF.otf.ttc"), 2);
         assert_eq!(with_char(list, '中'), [noto.clone(), (PathBuf::from("/f/One.otf"), 0)]);
         assert_eq!(with_char(list, '한'), [noto]);
         assert!(with_char(list, 'あ').is_empty());
