@@ -81,6 +81,7 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `scene-prop` | suspicious | a scene entity's prop that doesn't fit its script's `props::` type or options, or an entity prop naming an id not in the scene |
 | `scene-listens` | suspicious | a scene entity's `listens` with a sender not in the scene, no `on-` hook for it, or an event the sender's `emits::` doesn't list |
 | `plugin-prefix` | engine | a public name in one of the game's plugins that doesn't start with the plugin's prefix (`trail/push`, `trail-push`; `prefix:` in plugin.yaml) |
+| `plugin-seed` | engine | a plugin that rolls with the game's own seed, `roll-int(s 1 6)` on the state the game passes it: every later roll of the game changes with it; write `roll-on(s "trail" roll-int 1 6)` ([streams](prelude/rng.md#streams)) |
 | `app-id-domain` | engine | config's `package: app-id` doesn't start with the `id`'s domain backwards (`id: alice.dev/farm` with `app-id: dev.bogay.farm`): a fork that kept the old `app-id` |
 | `unknown-config-key` | engine | a key in a literal `config()` map the engine doesn't read, with the nearest one it does (`widht` → `width`); a key that moved into a group (`zoom`, now `window: {zoom: ..}`) is an error, because the game doesn't start with it |
 | `webhook-address` | engine | a Discord webhook's address written in the code, where anyone with the game's files can post with it; give it with `--server` ([share](plugins/share.md)) |

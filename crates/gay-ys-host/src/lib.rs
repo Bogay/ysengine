@@ -15,6 +15,7 @@ pub mod memory;
 pub mod overlay;
 pub mod pack;
 pub mod perf;
+pub mod plugin_seed;
 pub mod plugins;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod probe;
