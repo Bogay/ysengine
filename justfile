@@ -50,11 +50,11 @@ edit game *args: build
 
 # --- browser --------------------------------------------------------------------
 
-# Build the browser's wasm packages: just web [engine|physics] [--no-install]
+# Build the browser's wasm packages: just web [engine|search] [--no-install]
 web *args:
     scripts/build-web.sh {{args}}
 
-# Build the wasm packages and serve the pages on http://localhost:8000/web/ (edit.html#pong is the studio)
+# Build the engine's wasm module and serve the pages on http://localhost:8000/web/ (edit.html#pong is the studio)
 serve: web
     python3 web/serve.py
 

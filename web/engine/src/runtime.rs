@@ -1,11 +1,11 @@
-//! The browser's YS runtime: one [`YsInstance`] per game (the editor and
-//! every game it hosts get their own). It answers `{"ok": value}` or
-//! `{"err": message}` (plus the error's `kind`), as JSON text, which
-//! a page turns into `{data}` or `{error}`.
+//! What every YS runtime in the page runs under (the game core's, game.rs): the
+//! allocator, the memory and time limits; and the Code tool's requests
+//! ([`code_request`]) and the lint's findings at load ([`load_findings`]).
 //!
 //! The counting allocator below is the whole module's, as on the desktop:
 //! the memory limit counts what the renderer holds too.
 
+use gay_core::game::{PACKAGES, PACKAGES_LINT};
 use serde_json::{Value, json};
 use wasm_bindgen::prelude::*;
 
@@ -91,18 +91,6 @@ pub fn memory_used() -> f64 {
     gay_ys::mem::live() as f64
 }
 
-/// The prelude modules (crates/gay-core/prelude/*.ys) this module was built with, in
-/// load order, as JSON text: `[["00-core.ys", lines], ...]`. The page loads
-/// them joined into one program; a profile place `prelude:LINE` names its
-/// module with this (crate::profiling's preludePlace) when the lines add up.
-#[wasm_bindgen]
-pub fn prelude_modules() -> String {
-    serde_json::to_string(PRELUDE_MODULES).unwrap()
-}
-
-/// The prelude modules and their lines, in load order.
-pub(crate) const PRELUDE_MODULES: &[(&str, usize)] = include!(concat!(env!("OUT_DIR"), "/prelude_modules.rs"));
-
 /// The most the page's runtimes held since the last
 /// [`memory_reset_peak`] (the profile report's `heap-peak-bytes`).
 #[wasm_bindgen]
@@ -120,13 +108,6 @@ pub fn memory_reset_peak() {
 #[wasm_bindgen]
 pub fn memory_limit() -> f64 {
     gay_ys::mem::limit().map_or(0.0, |b| b as f64)
-}
-
-#[wasm_bindgen]
-pub struct YsInstance {
-    inner: gay_ys_host::Instance,
-    /// The view of the last `call_view`, packed (crates/gay-render/src/packed.rs).
-    view: Vec<u8>,
 }
 
 /// `{"ok": value}`, or `{"err": message, "kind": kind}` with the error's
@@ -159,253 +140,12 @@ enum Error {
     Ys(#[from] gay_ys_host::Error),
 }
 
-/// The prelude as build/precompile.rs compiled it: web/engine.js's prelude
-/// load and the Code tool's lint skip compiling it (a prelude.ys that isn't
-/// the one this module was built with compiles as before).
-fn register_precompiled_prelude() {
-    static LOAD: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/prelude_load.pre"));
-    static LINT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/prelude_lint.pre"));
-    gay_ys_host::gay_ys_front::precompiled::register(LOAD);
-    gay_ys_host::gay_ys_front::precompiled::register(LINT);
-}
-
-#[wasm_bindgen]
-impl YsInstance {
-    #[wasm_bindgen(constructor)]
-    pub fn new() -> YsInstance {
-        register_precompiled_prelude();
-        page_limits();
-        let mut inner = gay_ys_host::Instance::new();
-        crate::yaml_fns::install(&mut inner);
-        crate::text_fns::install(&mut inner);
-        YsInstance {
-            inner,
-            view: Vec::new(),
-        }
-    }
-
-    /// How long one call (a tick, an init) may run, in ms, before it stops
-    /// with a "timeout" error; at most gay_ys_host::CALL_LIMIT_MS (a hosted
-    /// game's `time-limit`, web/host.js).
-    pub fn set_call_limit(&mut self, ms: f64) {
-        self.inner.set_call_limit(ms);
-    }
-
-    /// Load plugin `plugin`'s WebAssembly module (`kind: wasm`, #489) with
-    /// its functions (`[{"export", "name", "args", "doc"}]`, rules.rs
-    /// `wasmPlugins`); again for a hot reload.
-    pub fn load_wasm(&mut self, plugin: &str, wasm: &[u8], functions_json: &str) -> String {
-        let fns: Vec<gay_ys_host::WasmFunction> = serde_json::from_str::<Vec<Value>>(functions_json)
-            .unwrap_or_default()
-            .iter()
-            .map(|f| {
-                let s = |k: &str| f.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
-                gay_ys_host::WasmFunction { export: s("export"), name: s("name"), args: s("args"), doc: s("doc") }
-            })
-            .collect();
-        answer(self.inner.load_wasm(plugin, wasm, &fns).map(|()| Value::Null).map_err(Error::Host))
-    }
-
-    /// Drop the `kind: wasm` plugins not named in `names_json` (a list).
-    pub fn keep_wasm(&mut self, names_json: &str) -> String {
-        let names: Vec<String> = serde_json::from_str(names_json).unwrap_or_default();
-        self.inner.keep_wasm(&names);
-        answer(Ok(Value::Null))
-    }
-
-    /// Compile and run YS source.
-    pub fn eval(&mut self, src: &str) -> String {
-        answer(self.inner.eval(src).map_err(Error::from))
-    }
-
-    /// Compile and run a single named YS file.
-    pub fn eval_file(&mut self, file: &str, src: &str) -> String {
-        answer(self.inner.eval_file(file, src).map_err(Error::from))
-    }
-
-    /// Inspect top-level definitions, macros, and `init` shape in a YS file.
-    pub fn inspect_defs(&self, src: &str) -> String {
-        answer(gay_ys_host::inspect_defs(src).map_err(Error::from).map(|info| {
-            let defs: Vec<String> = info.defs.into_iter().collect();
-            let init_shape = info.init_shape.map(|s| match s {
-                gay_ys_host::InitShape::MapKeys(keys) => {
-                    json!({ "keys": keys.into_iter().collect::<Vec<_>>() })
-                }
-                gay_ys_host::InitShape::Body(b) => json!({ "body": b }),
-            });
-            json!({
-                "defs": defs,
-                "macros": info.macros,
-                "initShape": init_shape,
-            })
-        }))
-    }
-
-    /// Find bound globals referencing any var in `names_json`.
-    pub fn find_var_references(&self, names_json: &str) -> String {
-        answer(match serde_json::from_str::<Vec<String>>(names_json) {
-            Ok(names) => {
-                let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-                let found: Vec<[String; 2]> = self
-                    .inner
-                    .find_var_references(&refs)
-                    .into_iter()
-                    .map(|(caller, target)| [caller, target])
-                    .collect();
-                Ok(json!(found))
-            }
-            Err(e) => Err(Error::Host(format!("bad names: {e}"))),
-        })
-    }
-
-    /// Unbind the named vars in `main`.
-    pub fn unbind_vars(&mut self, names_json: &str) -> String {
-        answer(match serde_json::from_str::<Vec<String>>(names_json) {
-            Ok(names) => {
-                let refs: Vec<&str> = names.iter().map(String::as_str).collect();
-                self.inner.unbind_vars(&refs);
-                Ok(Value::Null)
-            }
-            Err(e) => Err(Error::Host(format!("bad names: {e}"))),
-        })
-    }
-
-    /// Call a global function; `args` is a JSON array.
-    pub fn call(&mut self, name: &str, args: &str) -> String {
-        answer(match serde_json::from_str::<Vec<Value>>(args) {
-            Ok(a) => self.inner.call(name, &a).map_err(Error::from),
-            Err(e) => Err(Error::Host(format!("bad arguments: {e}"))),
-        })
-    }
-
-    /// `call` for a driver step that answers `{view, fx, ...}`: the answer
-    /// leaves out `view`, which `take_view` hands over packed
-    /// (crates/gay-render/src/packed.rs), so the renderer reads it without JSON in between.
-    pub fn call_view(&mut self, name: &str, args: &str) -> String {
-        self.view.clear();
-        let r = match serde_json::from_str::<Vec<Value>>(args) {
-            Ok(a) => {
-                let a: Vec<_> = a.iter().map(gay_ys::value::from_json).collect();
-                self.inner.call_values(name, &a).map_err(Error::from)
-            }
-            Err(e) => Err(Error::Host(format!("bad arguments: {e}"))),
-        };
-        answer(r.map(|v| {
-            let gay_ys::value::Value::Map(m) = &v else {
-                gay_ys_host::pack::pack(&gay_ys::value::Value::Nil, &mut self.view);
-                return gay_ys::value::to_json(&v);
-            };
-            let is_view = |k: &gay_ys::value::Value| matches!(k, gay_ys::value::Value::Str(s) if &**s == "view");
-            let view = m.iter().find(|(k, _)| is_view(k)).map(|(_, v)| v);
-            gay_ys_host::pack::pack(view.unwrap_or(&gay_ys::value::Value::Nil), &mut self.view);
-            let rest: gay_ys::map::Map = m.iter().filter(|(k, _)| !is_view(k)).map(|(k, v)| (k.clone(), v.clone())).collect();
-            gay_ys::value::to_json(&gay_ys::value::Value::map(rest))
-        }))
-    }
-
-    /// The view of the last `call_view`, packed.
-    pub fn take_view(&mut self) -> Vec<u8> {
-        std::mem::take(&mut self.view)
-    }
-
-    /// What say/out/println wrote since the last call, one line each.
-    pub fn take_log(&mut self) -> Vec<String> {
-        self.inner.take_log()
-    }
-
-    /// Turn the profiler on (from zero) or off.
-    pub fn profile(&mut self, on: bool) {
-        self.inner.profile(on);
-    }
-
-    /// The profile rows counted since it was turned on or last taken, as
-    /// JSON text (see gay_ys_host::Instance::profile_take).
-    pub fn profile_take(&mut self) -> String {
-        self.inner.profile_take().to_string()
-    }
-
-    /// The rows, the call tree and the timeline as JSON text (see
-    /// gay_ys_host::Instance::profile_take_all).
-    pub fn profile_take_all(&mut self) -> String {
-        self.inner.profile_take_all().to_string()
-    }
-
-    /// While the profiler is on, record each call on a timeline too (the
-    /// last `cap` calls; 0 stops). False when the profiler is off.
-    pub fn profile_trace(&mut self, cap: u32) -> bool {
-        self.inner.profile_trace(cap as usize)
-    }
-
-    /// Mark a span (a tick) on the profiler's timeline, from `start` (the
-    /// page's performance.now(), the profiler's clock) to now. Nothing
-    /// unless it records a timeline.
-    pub fn profile_span(&mut self, name: &str, start: f64) {
-        self.inner.profile_span(name, start);
-    }
-
-    /// Approximate bytes the game's state retains (one walk, no JSON), for
-    /// the memory profiler's samples (crates/gay-core/src/memprof.rs on the desktop).
-    pub fn state_bytes(&self) -> f64 {
-        self.inner.global_retained_bytes("engine-current") as f64
-    }
-
-    /// The state's size, counts and `top` largest parts as JSON text
-    /// (gay_ys_host::Instance::state_memory).
-    /// `top` and `depth` default to the profile report's (20 parts, 8 deep).
-    pub fn state_memory(&self, top: Option<u32>, depth: Option<u32>) -> String {
-        let top = top.map_or(gay_ys_host::memory::LARGEST, |t| t as usize);
-        let depth = depth.map_or(gay_ys_host::memory::DEPTH, |d| d as usize);
-        self.inner.state_memory(top, depth).to_string()
-    }
-
-    /// Turn the debugger on, change it or turn it off; answers its state as
-    /// JSON text (gay_ys_host::Instance::debug).
-    pub fn debug(&mut self, cfg: &str) -> String {
-        match serde_json::from_str::<Value>(cfg) {
-            Ok(c) => self.inner.debug(&c).to_string(),
-            Err(e) => json!({"on": false, "paused": false, "problem": format!("bad debug settings: {e}")}).to_string(),
-        }
-    }
-
-    /// Is the game paused in the debugger?
-    pub fn debug_paused(&self) -> bool {
-        self.inner.debug_paused()
-    }
-
-    pub fn debug_state(&self) -> String {
-        self.inner.debug_state().to_string()
-    }
-
-    pub fn debug_step(&mut self, how: &str) -> String {
-        self.inner.debug_step(how).to_string()
-    }
-
-    /// A local at the current stop down `path` (JSON), as JSON text ("null"
-    /// when there is none).
-    pub fn debug_value(&self, name: &str, path: &str) -> String {
-        let path = serde_json::from_str(path).unwrap_or(Value::Null);
-        self.inner.debug_value(name, &path).unwrap_or(Value::Null).to_string()
-    }
-}
-
-impl Default for YsInstance {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// The built-in plugins' `.ys` files and `plugin.yaml` (build/prelude.rs),
-/// as crates/gay-core/src/game/ has them.
-const PACKAGES: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/packages.rs"));
-/// Their lint.yaml and lint/*.ys files.
-const PACKAGES_LINT: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/packages_lint.rs"));
-
 /// The editor's Code tool: answer an `{"fs" "code" ...}` request (JSON)
 /// for a game whose files are `files` (JSON {path: text}), with the
 /// engine's prelude (crates/gay-ys-host/src/code.rs).
 #[wasm_bindgen]
 pub fn code_request(req: &str, files: &str, prelude: &str) -> String {
-    register_precompiled_prelude();
+    gay_core::game::register_precompiled_prelude();
     // A rule function's time limit (crates/gay-ys-host/src/rulefns.rs) needs the clock.
     gay_ys::eval::set_clock(clock);
     answer((|| {

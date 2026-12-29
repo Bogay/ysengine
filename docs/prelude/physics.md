@@ -395,12 +395,5 @@ A malformed effect prints a message (`physics: no body 9 in {...}`) and the rest
 
 ## In the browser
 
-The browser engine runs the same Rust code, compiled to wasm in `web/physics`:
-
-```bash
-scripts/build-web.sh physics     # writes web/physics/pkg (needs wasm32 and wasm-bindgen-cli)
-```
-
-`gay bundle --web` and `web/build-artifact.sh` include it when it is
-built. Without it, a game that returns a `physics` effect stops with an error
-in the browser.
+The browser engine runs the same Rust code, compiled into its wasm module, so a game needs
+nothing more there and gives the same bodies as on the desktop.

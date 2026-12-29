@@ -2,19 +2,18 @@
 # Build what the browser needs (`just web`):
 #   web/engine/pkg/    engine:  the engine as one wasm module: its own YS runtime
 #                               (crates/gay-ys-front + crates/gay-ys), the wgpu renderer
-#                               (crates/gay-render/src/gpu/ + crates/gay-render/src/draw/, with crates/gay-particles),
-#                               which every page needs to draw. `ysc`, `render` and `particles`,
+#                               (crates/gay-render/src/gpu/ + crates/gay-render/src/draw/, with crates/gay-particles)
+#                               and the physics (crates/gay-physics),
+#                               which every page needs. `ysc`, `render` and `particles`,
 #                               the separate modules it replaced, build it too.
-#   web/physics/pkg/   physics: Rapier (crates/gay-physics), loaded by games that use it;
-#                               without it physics games stop
 #   web/search/pkg/    search:  only the YS runtime (crates/gay-ys-host, no plugins), for
 #                               the website's docs search (website/public/search.js);
 #                               the Website workflow copies it to /search/
 # After it, `gay bundle <game> --web`, web/build-artifact.sh and
-# `python3 web/serve.py` have all of it.
+# `python3 web/serve.py` have what they need.
 #
-#   scripts/build-web.sh               # build engine and physics, install tools if needed
-#   scripts/build-web.sh engine        # build only these packages
+#   scripts/build-web.sh               # build the engine, install tools if needed
+#   scripts/build-web.sh search        # build only the packages named
 #   scripts/build-web.sh --no-install  # don't install the wasm32 target or wasm-bindgen-cli
 #
 # cargo builds only what changed (under a second when nothing did), so the
@@ -36,25 +35,23 @@ for a in "$@"; do
   case "$a" in
     --no-install) install=0 ;;
     --libys) echo "--libys: ys.wasm was removed in gay-engine 0.3.0; pages run on ysc" >&2; exit 2 ;;
-    engine|physics|search) pkgs+=("$a") ;;
+    engine|search) pkgs+=("$a") ;;
     ysc|render|particles) pkgs+=(engine) ;;
-    -h|--help) sed -n '2,29p' "$0"; exit 0 ;;
-    *) echo "unknown argument: $a (packages: engine physics search)" >&2; exit 2 ;;
+    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+    *) echo "unknown argument: $a (packages: engine search)" >&2; exit 2 ;;
   esac
 done
-[ ${#pkgs[@]} -gt 0 ] || pkgs=(engine physics)
+[ ${#pkgs[@]} -gt 0 ] || pkgs=(engine)
 # One build each, in the order given.
 read -r -a pkgs <<< "$(printf '%s\n' "${pkgs[@]}" | awk '!seen[$0]++' | tr '\n' ' ')"
 
 # --- tools ------------------------------------------------------------------
 bindgen_version() { grep -A1 '^name = "wasm-bindgen"$' "web/$1/Cargo.lock" | sed -n 's/^version = "\(.*\)"/\1/p'; }
 want=$(bindgen_version engine)
-for other in physics search; do
-  if [ "$(bindgen_version $other)" != "$want" ]; then
-    echo "web/engine uses wasm-bindgen $want but web/$other uses $(bindgen_version $other); they need the same CLI" >&2
-    exit 1
-  fi
-done
+if [ "$(bindgen_version search)" != "$want" ]; then
+  echo "web/engine uses wasm-bindgen $want but web/search uses $(bindgen_version search); they need the same CLI" >&2
+  exit 1
+fi
 if ! rustup target list --installed 2>/dev/null | grep -qx wasm32-unknown-unknown; then
   if [ $install = 1 ]; then
     rustup target add wasm32-unknown-unknown
@@ -96,7 +93,6 @@ for p in "${pkgs[@]}"; do
     # ysc's eval::STACK_BUDGET allows needs a few MB of it. Without it, deep
     # recursion overflows into memory below the stack and crashes the tab.
     engine) RUSTFLAGS="${RUSTFLAGS:-} -C target-feature=+simd128 -C link-arg=-zstack-size=16777216" build engine gay_engine_web "${plugins[@]}" ;;
-    physics) build physics gay_physics_web ;;
     search) build search gay_search_web ;;
   esac
 done

@@ -1737,9 +1737,7 @@ has (`games.json`) and your copies of them:
 The editor asks the page for these with `to-host` messages (`{"studio" "open" "ref" ..}`, `"copy"`,
 `"remove-copy"`, `"download-zip"`, `"open-zip"`), and the page answers in `input.from-host`
 (`{"studio" "note" "text" ..}`, `{"studio" "copies" ..}`): see `editor/src/27-studio.ys` and
-`web/edit.js`. `env.edit.studio` has the list. Games that use physics need `scripts/build-web.sh
-physics`, and 3D games and shaders need the wgpu renderer (built with the rest of the engine by
-`scripts/build-web.sh`), as they do on the other pages.
+`web/edit.js`. `env.edit.studio` has the list.
 
 A page sends the editor
 [commands](#commands-for-agents-and-scripts) with `game.command({cmd: ...})`, which resolves

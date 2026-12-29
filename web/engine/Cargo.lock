@@ -778,7 +778,6 @@ dependencies = [
  "gay-physics",
  "gay-render",
  "gay-ys",
- "gay-ys-front",
  "gay-ys-host",
  "image",
  "js-sys",

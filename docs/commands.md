@@ -132,11 +132,9 @@ copies of them, a folder by URL or a zip, and downloads the open one as a zip), 
 other windows open as popups or as frames on the page; `?windows=desk` or `?windows=popup` picks one
 (see [Windows](game-api.md#windows)).
 
-`scripts/build-web.sh` (`just web`) builds the engine's wasm module (ysc and the wgpu renderer
-in one, which every page needs) and the physics (name one, as in `scripts/build-web.sh
-engine`, to build only that), installing
-the wasm32 target and the matching `wasm-bindgen-cli` when they are missing. The
-first run takes a few minutes; later runs only rebuild what changed. The modules it writes
+`scripts/build-web.sh` (`just web`) builds the engine's wasm module (the game core, ysc,
+the physics and the wgpu renderer in one, which every page needs), installing the wasm32 target
+and the matching `wasm-bindgen-cli` when they are missing. The first run takes a few minutes; later runs only rebuild what changed. The modules it writes
 carry no function names, which saves 6% of the engine's download; `GAY_WASM_NAMES=1
 scripts/build-web.sh` keeps them, so a browser profile or a crash's stack names the Rust
 functions.

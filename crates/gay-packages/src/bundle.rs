@@ -2,7 +2,7 @@
 //!
 //! ```text
 //!   gay bundle <game-dir> --out DIR|FILE.zip [--engine FILE]
-//!   gay bundle <game-dir> --web --out DIR|FILE.zip [--allow-missing]
+//!   gay bundle <game-dir> --web --out DIR|FILE.zip
 //!   gay bundle <game-dir> --out FILE.gay [--sign]
 //! ```
 //!
@@ -20,13 +20,10 @@
 //! The web export is a static site: `index.html` (web/play.html), the browser
 //! engine, its wasm module (web/engine: ysc and the wgpu renderer), the
 //! prelude and driver this binary was built with, and the game. The page and
-//! scripts are compiled in; the engine's module and the physics
-//! (scripts/build-web.sh builds both) are read from disk (the current folder or
-//! the folders above the binary); without them, the packages of this engine's
-//! release are downloaded and cached (src/web_pkgs.rs). Every export needs
-//! the engine's module, which draws it; a game that uses physics is refused
-//! when the physics is not built, unless `--allow-missing` says to bundle it
-//! anyway.
+//! scripts are compiled in; the engine's module (scripts/build-web.sh engine)
+//! is read from disk (the current folder or the folders above the binary);
+//! without it, the module of this engine's release is downloaded and cached
+//! (src/web_pkgs.rs).
 //!
 //! A game package (`--out FILE.gay`, see `game_pack`) is the game alone, no
 //! engine: one `.gay` with `kind: game` in its index, for a launcher to
@@ -126,7 +123,6 @@ struct Opts {
     game: PathBuf,
     out: PathBuf,
     web: bool,
-    allow_missing: bool,
     /// `--engine`: the binary a desktop bundle ships instead of this one.
     engine: Option<PathBuf>,
     /// `--sign` (game packages): signed with the key of the game's `id`'s domain.
@@ -138,11 +134,11 @@ struct Opts {
     yank: Vec<String>,
 }
 
-const USAGE: &str = "usage:\n  gay bundle <game-dir> --out DIR|FILE.zip [--engine FILE]\n  gay bundle <game-dir> --web --out DIR|FILE.zip [--allow-missing]\n  gay bundle <game-dir> --out FILE.gay [--sign [--migrates-from V] [--yank V]...]";
+const USAGE: &str = "usage:\n  gay bundle <game-dir> --out DIR|FILE.zip [--engine FILE]\n  gay bundle <game-dir> --web --out DIR|FILE.zip\n  gay bundle <game-dir> --out FILE.gay [--sign [--migrates-from V] [--yank V]...]";
 
 fn parse(mut args: impl Iterator<Item = String>) -> Result<Opts> {
     let game = PathBuf::from(args.next().context(USAGE)?);
-    let (mut out, mut web, mut allow_missing, mut engine, mut sign) = (None, false, false, None, false);
+    let (mut out, mut web, mut engine, mut sign) = (None, false, None, false);
     let (mut migrates_from, mut yank) = (None, Vec::new());
     while let Some(flag) = args.next() {
         let mut val = || args.next().map(PathBuf::from).with_context(|| format!("{flag} needs a value"));
@@ -150,7 +146,6 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Opts> {
             "--out" => out = Some(val()?),
             "--web" => web = true,
             "--libys" | "--wasm" => bail!("bundle {flag}: libys and ys.wasm were removed in gay-engine 0.3.0; bundles run on ysc, which is in the binary"),
-            "--allow-missing" => allow_missing = true,
             "--engine" => engine = Some(val()?),
             "--sign" => sign = true,
             "--migrates-from" => migrates_from = Some(val()?.to_string_lossy().into_owned()),
@@ -163,8 +158,8 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Opts> {
         bail!("--engine is for desktop bundles; a web export runs in the browser's engine");
     }
     let gay = is_game_pack(&out);
-    if gay && (web || engine.is_some() || allow_missing) {
-        bail!("--out FILE.gay makes a game package, the game alone: --web, --engine and --allow-missing don't apply");
+    if gay && (web || engine.is_some()) {
+        bail!("--out FILE.gay makes a game package, the game alone: --web and --engine don't apply");
     }
     if sign && !gay {
         bail!("--sign is for game packages (--out FILE.gay)");
@@ -172,7 +167,7 @@ fn parse(mut args: impl Iterator<Item = String>) -> Result<Opts> {
     if !sign && (migrates_from.is_some() || !yank.is_empty()) {
         bail!("--migrates-from and --yank go in the release statement, which --sign writes");
     }
-    Ok(Opts { game, out, web, allow_missing, engine, sign, migrates_from, yank })
+    Ok(Opts { game, out, web, engine, sign, migrates_from, yank })
 }
 
 /// `gay bundle`, with `notices` for the bundle's LICENSE.txt and THIRD_PARTY_NOTICES files.
@@ -210,7 +205,7 @@ pub fn make(args: impl Iterator<Item = String>, notices: &dyn crate::Notices) ->
         // The web export reads the game's sources, scenes and data itself, so
         // it reads them from a copy with bundle.ignore applied: it leaves out
         // the same files as the desktop bundle, .ys files and data included.
-        Staged::new(&o.game, &o.out, &mut ignore).and_then(|staged| web(&o, &staged.0, &name, &mut sink, notices))
+        Staged::new(&o.game, &o.out, &mut ignore).and_then(|staged| web(&staged.0, &name, &mut sink, notices))
     } else {
         desktop(&o, &name, engine.as_ref().expect("desktop bundles read their engine"), &mut sink, &mut ignore, &mut notes, notices)
     };
@@ -716,55 +711,35 @@ impl Drop for Staged {
     }
 }
 
-/// The web export of `game` (the staged copy; `o.game` is the original).
-fn web(o: &Opts, game: &Path, name: &str, sink: &mut Sink, notices: &dyn crate::Notices) -> Result<()> {
-    // Check the wasm packages before anything else, so a game that needs one
-    // that is not built fails at once instead of exporting a page that can't
-    // draw or stops at its first physics call. The engine's module draws
-    // every game (its wgpu renderer; the page has no other), and on ysc runs
-    // it too.
-    let (engine_pkg, physics_pkg) = match find_engine_pkg() {
-        Some(e) => (e, find_physics_pkg()),
-        // Not in a checkout: the packages of this engine's release (cached).
+/// The web export of `game` (the staged copy).
+fn web(game: &Path, name: &str, sink: &mut Sink, notices: &dyn crate::Notices) -> Result<()> {
+    // Find the engine's module before anything else: it runs and draws every
+    // game, so without it the export fails at once.
+    let engine_pkg = match find_engine_pkg() {
+        Some(e) => e,
+        // Not in a checkout: the module of this engine's release (cached).
         None => match crate::web_pkgs::fetch(gay_formats::version::VERSION) {
-            Ok(p) => (p.engine, Some(p.physics)),
+            Ok(p) => p,
             Err(e) => bail!("web/engine/pkg is not built: run scripts/build-web.sh (every web export needs it to draw)\n{e:#}"),
         },
     };
     let scenes = gay_core::scenes::Scenes::read(&gay_core::platform::Native, game)?;
-    let mut uses = Uses::of(game, &scenes)?;
     let mut hosted = Vec::new();
     for dir in games_inside(game)? {
         let at = game.join(&dir);
-        let read = gay_core::scenes::Scenes::read(&gay_core::platform::Native, &at).and_then(|s| {
-            uses.physics |= Uses::of(&at, &s)?.physics;
-            Lists::read(&at, s)
-        });
+        let read = gay_core::scenes::Scenes::read(&gay_core::platform::Native, &at).and_then(|s| Lists::read(&at, s));
         match read {
             Ok(r) => hosted.push((dir, r)),
             // Perhaps not a game it opens: the export has its files, without the lists.
             Err(e) => eprintln!("note: {dir}/ has a main.ys but doesn't read as a game, so the page can't open it: {e:#}"),
         }
     }
-    check_packages(name, &uses, physics_pkg.is_some(), o.allow_missing)?;
 
     // The engine's module: ysc and the wgpu renderer.
     for f in ["gay_engine_web.js", "gay_engine_web_bg.wasm"] {
         let p = engine_pkg.join(f);
         sink.file(&format!("engine/pkg/{f}"), &fs::read(&p).with_context(|| format!("reading {}", p.display()))?, false)?;
     }
-    // The physics (scripts/build-web.sh physics), when it is built; games
-    // that use physics need it.
-    match physics_pkg {
-        Some(pkg) => {
-            for f in ["gay_physics_web.js", "gay_physics_web_bg.wasm"] {
-                let p = pkg.join(f);
-                sink.file(&format!("physics/pkg/{f}"), &fs::read(&p).with_context(|| format!("reading {}", p.display()))?, false)?;
-            }
-        }
-        None => eprintln!("note: web/physics/pkg is not built (scripts/build-web.sh), so the export has no physics"),
-    }
-
     // Same names as web/build-artifact.sh, but the metas point at this layout.
     let metas = format!(
         "<meta name=\"ysweb-root\" content=\"./\">\n\
@@ -918,81 +893,6 @@ fn web_game(game: &Path, to: &str, read: &Lists, sink: &mut Sink) -> Result<()> 
     Ok(())
 }
 
-/// Which optional browser packages a game's code and scene files ask for.
-/// It reads the source text, so it can be fooled (a physics effect made with
-/// `eval`, say), but it catches every way the prelude and the docs show.
-#[derive(Debug, Default, PartialEq)]
-struct Uses {
-    /// A `phys-` call or a `"physics"` effect in its .ys files, or an entity
-    /// with a `body` in its scenes or prefabs (scene-load adds those).
-    physics: bool,
-}
-
-impl Uses {
-    fn of(game: &Path, scenes: &gay_core::scenes::Scenes) -> Result<Uses> {
-        let mut u = Uses::default();
-        for p in gay_core::game::sources(&gay_core::platform::Native, game) {
-            let text = fs::read_to_string(&p).with_context(|| format!("reading {}", p.display()))?;
-            for line in text.lines() {
-                let code = strip_comment(line);
-                u.physics |= has_word(code, "phys-") || code.contains("\"physics\"");
-            }
-        }
-        u.physics |= has_body(&scenes.0);
-        Ok(u)
-    }
-}
-
-/// Fails (or with `allow_missing`, warns) when the game uses a package that
-/// is not built.
-fn check_packages(name: &str, uses: &Uses, have_physics: bool, allow_missing: bool) -> Result<()> {
-    let mut missing = Vec::new();
-    if uses.physics && !have_physics {
-        missing.push("it uses physics, and web/physics/pkg is not built, so the export would stop at the first physics call");
-    }
-    if missing.is_empty() {
-        return Ok(());
-    }
-    let why = missing.iter().map(|m| format!("  - {m}")).collect::<Vec<_>>().join("\n");
-    if allow_missing {
-        eprintln!("warning: bundling {name} anyway (--allow-missing):\n{why}");
-        return Ok(());
-    }
-    bail!(
-        "not bundling {name} for the web:\n{why}\n\
-         Run scripts/build-web.sh to build what the browser needs, \
-         or pass --allow-missing to bundle it anyway."
-    )
-}
-
-/// A YS line without its `#` comment (a `#` at the start or after a space).
-fn strip_comment(line: &str) -> &str {
-    let t = line.trim_start();
-    if t.starts_with('#') {
-        return "";
-    }
-    line.find(" #").map_or(line, |i| &line[..i])
-}
-
-/// `word` in `code` where it is not the tail of a longer name.
-fn has_word(code: &str, word: &str) -> bool {
-    code.match_indices(word).any(|(i, _)| {
-        !code[..i].chars().next_back().is_some_and(|c| c.is_alphanumeric() || matches!(c, '-' | '_' | '?' | '!' | '*' | '/'))
-    })
-}
-
-/// Any object in a scene or prefab with a `body` map (but `body: {$delete: true}`,
-/// which removes a prefab's body: docs/prelude/scene.md, "Prefab overrides").
-fn has_body(v: &serde_json::Value) -> bool {
-    match v {
-        serde_json::Value::Object(m) => m.iter().any(|(k, v)| {
-            (k == "body" && v.is_object() && v.get("$delete") != Some(&serde_json::Value::Bool(true))) || has_body(v)
-        }),
-        serde_json::Value::Array(a) => a.iter().any(has_body),
-        _ => false,
-    }
-}
-
 fn html_escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
 }
@@ -1013,11 +913,6 @@ fn search_dirs() -> Vec<PathBuf> {
 /// web/engine/pkg (the engine's built wasm module) in one of the [`search_dirs`].
 fn find_engine_pkg() -> Option<PathBuf> {
     search_dirs().into_iter().map(|d| d.join("web/engine/pkg")).find(|p| p.join("gay_engine_web_bg.wasm").is_file())
-}
-
-/// web/physics/pkg (the built physics) in one of the [`search_dirs`].
-fn find_physics_pkg() -> Option<PathBuf> {
-    search_dirs().into_iter().map(|d| d.join("web/physics/pkg")).find(|p| p.join("gay_physics_web_bg.wasm").is_file())
 }
 
 //--------------------------------------------------------------------- files

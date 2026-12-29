@@ -42,7 +42,7 @@ Where things are:
 | `crates/gay-formats` | Rules and formats with no I/O: the outside-input parsers (`load*.rs`, each fuzzed), versions, config keys, plugin and package manifests, the wire format, netcode, sign-in tokens, save slots, YAML out |
 | `crates/gay-http` | The `http` effect: request checks, allow-lists, secrets, uploads, limits, answers and the request queue; sending with ureq is its `ureq` feature (the engine, web/engine and gay-server's `fetch` use it) |
 | `crates/gay-render` | The renderer: draw commands (`draw/`) to wgpu (`gpu/`, WGSL in `gpu/shaders/`), meshes and rigs, fonts, atlases, GPU particles, hosted games' input |
-| `crates/gay-physics` | Rigid-body physics (Rapier 2D and 3D), the same code on the desktop and in the browser (web/physics) |
+| `crates/gay-physics` | Rigid-body physics (Rapier 2D and 3D), the same code on the desktop and in the browser |
 | `editor/` | The scene editor, itself a GAY Engine game |
 | `examples/sketch/` | The sketch: one main.ys beside its running game (web/sketch.html), also a GAY Engine game |
 | `web/` | The browser engine, studio, sketch and player pages ([web/README.md](web/README.md)) |
@@ -224,7 +224,7 @@ which starts by itself when the release pull request is merged.
    CHANGELOG section as its notes. Before the tag it makes a build attestation for every one
    of those files (`actions/attest`, no key to keep; [how to check
    one](docs/getting-started.md#checking-a-download)); a `dry_run` leaves that out. It also attaches `gay-engine-web-pkg-<version>.tar.gz`
-   (web/engine/pkg and web/physics/pkg) and its `.sha256`: `gay bundle --web` downloads it
+   (web/engine/pkg) and its `.sha256`: `gay bundle --web` downloads it
    for engines without a checkout, so check the release lists both files (without them that
    engine's web export fails).
 

@@ -1,12 +1,11 @@
-//! The browser wasm packages (`web/engine/pkg`, `web/physics/pkg`) for
-//! `gay bundle --web` when no checkout has them built.
+//! The engine's browser wasm package (`web/engine/pkg`) for
+//! `gay bundle --web` when no checkout has it built.
 //!
-//! The Release: publish workflow attaches `gay-engine-web-pkg-<version>.tar.gz` (both
-//! packages, as `web/engine/pkg/...` and `web/physics/pkg/...`) and a
-//! `.sha256` file to each GitHub release. [`fetch`] downloads the one for this
+//! The Release: publish workflow attaches `gay-engine-web-pkg-<version>.tar.gz` (the
+//! package, as `web/engine/pkg/...`) and a `.sha256` file to each GitHub release. [`fetch`] downloads the one for this
 //! engine's version, checks its SHA-256, unpacks it into the user cache
 //! (`<cache>/web/<version>/`, see [`crate::cache::dir`]) and returns the
-//! two folders; the next export finds them there without the network. The
+//! package's folder; the next export finds it there without the network. The
 //! archive is read by crates/gay-formats/src/load_archive.rs like any package archive.
 
 use gay_formats::load::load;
@@ -18,14 +17,6 @@ use std::path::{Path, PathBuf};
 
 const REPO: &str = "https://github.com/Bogay/ysengine";
 const ENGINE_WASM: &str = "gay_engine_web_bg.wasm";
-const PHYSICS_WASM: &str = "gay_physics_web_bg.wasm";
-
-/// The engine and physics package folders.
-#[derive(Debug)]
-pub struct Pkgs {
-    pub engine: PathBuf,
-    pub physics: PathBuf,
-}
 
 /// The archive's name for a release.
 pub fn archive_name(version: &str) -> String {
@@ -42,7 +33,7 @@ pub fn is_release(version: &str) -> bool {
             .all(|p| !p.is_empty() && p.bytes().all(|b| b.is_ascii_digit()))
 }
 
-/// Where the packages of `version` are kept under `cache`.
+/// Where the package of `version` is kept under `cache`.
 fn version_dir(cache: &Path, version: &str) -> PathBuf {
     cache.join("web").join(version)
 }
@@ -56,14 +47,10 @@ fn cache_root() -> PathBuf {
     }
 }
 
-/// The packages of `version` already unpacked under `cache`, if both are whole.
-pub fn cached(cache: &Path, version: &str) -> Option<Pkgs> {
-    let dir = version_dir(cache, version);
-    let p = Pkgs {
-        engine: dir.join("web/engine/pkg"),
-        physics: dir.join("web/physics/pkg"),
-    };
-    (p.engine.join(ENGINE_WASM).is_file() && p.physics.join(PHYSICS_WASM).is_file()).then_some(p)
+/// The package of `version` already unpacked under `cache`, if it is whole.
+pub fn cached(cache: &Path, version: &str) -> Option<PathBuf> {
+    let pkg = version_dir(cache, version).join("web/engine/pkg");
+    pkg.join(ENGINE_WASM).is_file().then_some(pkg)
 }
 
 /// The first hex SHA-256 in a `.sha256` file (`<hash>  <name>` or just the hash).
@@ -73,10 +60,10 @@ pub fn parse_sha256(text: &str) -> Option<String> {
 }
 
 /// Check `archive` against `expected` (hex SHA-256), unpack it into
-/// `<cache>/web/<version>/` and return the folders. Nothing is written when
-/// the hash is wrong or the archive lacks a package; the folder appears whole
+/// `<cache>/web/<version>/` and return its folder. Nothing is written when
+/// the hash is wrong or the archive lacks the package; the folder appears whole
 /// (unpacked beside it, then renamed).
-pub fn install(cache: &Path, version: &str, archive: &[u8], expected: &str) -> Result<Pkgs> {
+pub fn install(cache: &Path, version: &str, archive: &[u8], expected: &str) -> Result<PathBuf> {
     let got = sha256_hex(archive);
     if !got.eq_ignore_ascii_case(expected) {
         bail!(
@@ -84,19 +71,17 @@ pub fn install(cache: &Path, version: &str, archive: &[u8], expected: &str) -> R
         );
     }
     let files = load::<Files>(archive).map_err(|e| anyhow!("{e}"))?;
-    let has = |p: &str| files.0.iter().any(|(f, _)| f == p);
-    if !has(&format!("web/engine/pkg/{ENGINE_WASM}"))
-        || !has(&format!("web/physics/pkg/{PHYSICS_WASM}"))
-    {
-        bail!("the web archive has no web/engine/pkg and web/physics/pkg");
+    let wasm = format!("web/engine/pkg/{ENGINE_WASM}");
+    if !files.0.iter().any(|(f, _)| *f == wasm) {
+        bail!("the web archive has no web/engine/pkg");
     }
     let dest = version_dir(cache, version);
     let tmp = dest.with_extension(format!("tmp{}", std::process::id()));
     let _ = fs::remove_dir_all(&tmp);
     let unpack = || -> Result<()> {
         for (path, bytes) in &files.0 {
-            // Only the two packages; load_archive has already refused unsafe paths.
-            if !path.starts_with("web/engine/pkg/") && !path.starts_with("web/physics/pkg/") {
+            // Only the package; load_archive has already refused unsafe paths.
+            if !path.starts_with("web/engine/pkg/") {
                 continue;
             }
             let to = tmp.join(path);
@@ -113,26 +98,26 @@ pub fn install(cache: &Path, version: &str, archive: &[u8], expected: &str) -> R
         let _ = fs::remove_dir_all(&tmp);
         return Err(e);
     }
-    cached(cache, version).ok_or_else(|| anyhow!("the unpacked web packages are incomplete"))
+    cached(cache, version).ok_or_else(|| anyhow!("the unpacked web package is incomplete"))
 }
 
 /// What to do by hand, for an error.
 fn workaround(version: &str) -> String {
     format!(
-        "Instead: build them in a checkout of GAY Engine {version} (scripts/build-web.sh engine physics) and run \
+        "Instead: build it in a checkout of GAY Engine {version} (scripts/build-web.sh engine) and run \
          `gay bundle --web` from inside it, or unpack {} from the release \
-         into the folder you run it from (it holds web/engine/pkg and web/physics/pkg).",
+         into the folder you run it from (it holds web/engine/pkg).",
         archive_name(version)
     )
 }
 
-/// The packages for this engine's version: from the cache, else downloaded
+/// The package for this engine's version: from the cache, else downloaded
 /// from its GitHub release and cached.
-pub fn fetch(version: &str) -> Result<Pkgs> {
+pub fn fetch(version: &str) -> Result<PathBuf> {
     if !is_release(version) {
         bail!(
-            "this is a development build ({version}), which has no release to download the web packages from. \
-             Build them with scripts/build-web.sh engine physics in the engine's checkout, or use a released engine."
+            "this is a development build ({version}), which has no release to download the web package from. \
+             Build it with scripts/build-web.sh engine in the engine's checkout, or use a released engine."
         );
     }
     let cache = cache_root();
@@ -144,8 +129,8 @@ pub fn fetch(version: &str) -> Result<Pkgs> {
         .filter(|v| !v.is_empty())
         .unwrap_or_else(|| format!("{REPO}/releases/download/v{version}"));
     let name = archive_name(version);
-    eprintln!("downloading the web packages for GAY Engine {version} from {base}/{name}");
-    let go = || -> Result<Pkgs> {
+    eprintln!("downloading the web package for GAY Engine {version} from {base}/{name}");
+    let go = || -> Result<PathBuf> {
         let sum = download(&format!("{base}/{name}.sha256"), 4096)?;
         let want = parse_sha256(&String::from_utf8_lossy(&sum))
             .ok_or_else(|| anyhow!("{name}.sha256 holds no SHA-256"))?;
@@ -154,7 +139,7 @@ pub fn fetch(version: &str) -> Result<Pkgs> {
     };
     go().map_err(|e| {
         anyhow!(
-            "could not get the web packages for GAY Engine {version}: {e:#}\n\
+            "could not get the web package for GAY Engine {version}: {e:#}\n\
              (Offline, or the v{version} release has no {name}: releases before 0.3.0 do not ship it.) {}",
             workaround(version)
         )
@@ -213,8 +198,7 @@ mod tests {
         tgz(&[
             ("web/engine/pkg/gay_engine_web.js", b"js"),
             ("web/engine/pkg/gay_engine_web_bg.wasm", b"\0asm-e"),
-            ("web/physics/pkg/gay_physics_web.js", b"js"),
-            ("web/physics/pkg/gay_physics_web_bg.wasm", b"\0asm-p"),
+            ("web/other/pkg/other_bg.wasm", b"\0asm-o"),
         ])
     }
 
@@ -231,15 +215,12 @@ mod tests {
         assert!(cached(&cache, "1.2.3").is_none());
         let p = install(&cache, "1.2.3", &a, &sha256_hex(&a)).unwrap();
         assert_eq!(
-            fs::read(p.engine.join("gay_engine_web_bg.wasm")).unwrap(),
+            fs::read(p.join("gay_engine_web_bg.wasm")).unwrap(),
             b"\0asm-e"
         );
-        assert_eq!(
-            fs::read(p.physics.join("gay_physics_web.js")).unwrap(),
-            b"js"
-        );
+        assert!(!version_dir(&cache, "1.2.3").join("web/other").exists(), "only the engine's package is unpacked");
         let c = cached(&cache, "1.2.3").expect("cached");
-        assert_eq!(c.engine, p.engine);
+        assert_eq!(c, p);
         assert!(
             cached(&cache, "1.2.4").is_none(),
             "another version has its own folder"
@@ -258,13 +239,13 @@ mod tests {
     }
 
     #[test]
-    fn an_archive_without_both_packages_is_refused() {
+    fn an_archive_without_the_package_is_refused() {
         let cache = tmp("part");
-        let a = tgz(&[("web/engine/pkg/gay_engine_web_bg.wasm", b"x")]);
+        let a = tgz(&[("web/engine/pkg/gay_engine_web.js", b"x")]);
         let e = install(&cache, "1.2.3", &a, &sha256_hex(&a))
             .unwrap_err()
             .to_string();
-        assert!(e.contains("no web/engine/pkg and web/physics/pkg"), "{e}");
+        assert!(e.contains("no web/engine/pkg"), "{e}");
         assert!(cached(&cache, "1.2.3").is_none());
         let _ = fs::remove_dir_all(&cache);
     }

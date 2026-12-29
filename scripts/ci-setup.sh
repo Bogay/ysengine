@@ -8,7 +8,7 @@
 #   always   the build's and tests' packages (ALSA, udev, nasm, lavapipe, Xvfb, xdotool,
 #            ImageMagick, the keychain's gnome-keyring, ffmpeg for `gay record`'s mp4,
 #            a CJK font), stable Rust with clippy and wasm32, wasm-bindgen-cli and the
-#            browser packages (scripts/build-web.sh engine physics), Playwright with
+#            browser package (scripts/build-web.sh engine), Playwright with
 #            Chromium, wrangler (the gay-server apps as Workers)
 #   --full        nightly with Miri and cargo-fuzz, and Kani
 #   --build-only  only the packages and Rust (the job that makes the release commit)
@@ -44,8 +44,8 @@ rustup target add wasm32-unknown-unknown
 end
 [ $build_only = 1 ] && exit 0
 
-step "Browser packages (scripts/build-web.sh: wasm-bindgen-cli, web/engine/pkg, web/physics/pkg)"
-scripts/build-web.sh engine physics
+step "Browser package (scripts/build-web.sh: wasm-bindgen-cli, web/engine/pkg)"
+scripts/build-web.sh engine
 end
 
 step "Playwright with Chromium, wrangler, TypeScript (web-types: tsc -p web/jsconfig.json)"

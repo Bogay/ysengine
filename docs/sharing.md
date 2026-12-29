@@ -42,11 +42,8 @@ assets/generated/**
 - **Web**: `index.html` (a player page, `web/play.html`), the browser engine, its wasm module
   (`web/engine/pkg`: ysc and the wgpu renderer), the prelude and driver this binary was built with,
   and the game, with `data/*.json` (and `.yaml`) joined into one `data.json`. Any static host works,
-  in current browsers. Run `scripts/build-web.sh` first: it builds the engine's module
-  (`web/engine/pkg`) and the physics (`web/physics/pkg`). Every web export needs the engine's
-  module, which draws it. A game that uses physics (`phys-` calls, or scene entities with a `body`)
-  is not bundled when the physics is missing, rather than exported without it; `--allow-missing`
-  bundles it anyway. A folder inside the game with a `main.ys` of its own, a game it opens with
+  in current browsers. Run `scripts/build-web.sh` first: it builds the engine's module,
+  which every web export needs. A folder inside the game with a `main.ys` of its own, a game it opens with
   [`host-open`](prelude/host.md), gets the same lists and built-in plugins, so the page opens it too.
   Games outside the game's folder (`"../tumble"`) are not in the export.
 

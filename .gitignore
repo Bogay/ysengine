@@ -4,8 +4,6 @@
 /web/ys.wasm*
 /web/engine/target
 /web/engine/pkg
-/web/physics/target
-/web/physics/pkg
 /web/search/target
 /web/search/pkg
 /crates/*/target

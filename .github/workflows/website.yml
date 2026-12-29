@@ -103,7 +103,6 @@ env:
     ~/.cargo/bin/wasm2es6js
     target
     web/engine/target
-    web/physics/target
     web/search/target
     crates/gay-server/workers/wasm/target
   # The site's leaderboard takes one board, the one examples/games/leaderboard posts to:
@@ -201,9 +200,9 @@ jobs:
         run: scripts/build-web.sh search
 
       # Where the REPL and the galleries get the engine (ENGINE, a checkout of this
-      # repo with target/release/gay and web/{engine,physics}/pkg in it). For a
+      # repo with target/release/gay and web/engine/pkg in it). For a
       # release: a worktree at its tag, with the release's Linux binary and wasm
-      # packages put where a build would leave them. For source: this checkout,
+      # package put where a build would leave them. For source: this checkout,
       # built from ref below.
       - name: Get the engine of a release
         if: (inputs.repl || inputs.galleries) && inputs.engine != 'source'
@@ -221,8 +220,8 @@ jobs:
           mkdir -p "$eng/target/release"
           tar xzf "$dl/gay-engine-$v-linux-x86_64.tar.gz" -C "$dl"
           cp "$dl/gay-engine-$v-linux-x86_64/gay" "$eng/target/release/gay"
-          tar xzf "$dl/gay-engine-web-pkg-$v.tar.gz" -C "$eng"   # web/engine/pkg, web/physics/pkg
-          # web/build-artifact.sh starts with scripts/build-web.sh; the packages are
+          tar xzf "$dl/gay-engine-web-pkg-$v.tar.gz" -C "$eng"   # web/engine/pkg
+          # web/build-artifact.sh starts with scripts/build-web.sh; the package is
           # in place, so in this throwaway worktree that build is skipped.
           printf '#!/bin/sh\nexit 0\n' > "$eng/scripts/build-web.sh"
           ver=$("$eng/target/release/gay" --version)   # fails the step if it doesn't run here
@@ -237,7 +236,7 @@ jobs:
 
       # Bundles the REPL with every examples/games/ game of the engine's rev. From
       # source this also installs the wasm32 target and wasm-bindgen-cli and builds
-      # the engine's wasm module and the physics.
+      # the engine's wasm module.
       - name: Build the browser REPL
         if: inputs.repl
         run: |
@@ -558,7 +557,7 @@ jobs:
       - name: Trim the Rust cache
         if: ${{ !cancelled() && steps.rust-cache.outputs.cache-hit != 'true' }}
         run: |
-          for ws in . web/engine web/physics web/search crates/gay-server/workers/wasm; do
+          for ws in . web/engine web/search crates/gay-server/workers/wasm; do
             [ -d "$ws/target" ] || continue
             # This workspace's crates and the root's (path dependencies of the wasm ones).
             names=$(for m in Cargo.toml "$ws/Cargo.toml"; do

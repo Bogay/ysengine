@@ -3,7 +3,7 @@
 // on WebGL2, and what changed in both.
 //
 //   --examples DIR      the games: folders with a main.ys and a gallery.yaml
-//   --engine DIR        the engine: target/release/gay, web/engine/pkg and web/physics/pkg in
+//   --engine DIR        the engine: target/release/gay and web/engine/pkg in
 //                       it (default: this checkout)
 //   --old-examples DIR, --old-engine DIR   another day's, to compare with
 //   --only A,B          these games only

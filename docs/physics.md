@@ -37,4 +37,4 @@ defn view(s):
   in Rust: see [Force fields](prelude/physics.md#force-fields).
 - The [physics](prelude/physics.md) prelude module has the helpers and every option.
   `examples/games/tumble` (2D) and `examples/games/dominoes` (3D) use them.
-- In the browser the same Rust code runs as wasm: build it with `scripts/build-web.sh physics`.
+- In the browser the same Rust code runs as wasm, inside the engine's module.

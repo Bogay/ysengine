@@ -353,8 +353,8 @@ syntax, for source art or demos); `bundle` then prints how many files each line 
 ### A game in its own repository
 
 `bundle --web` works from any folder, with no engine checkout and no wasm toolchain. It looks
-for `web/engine/pkg` and `web/physics/pkg` in the current folder and above the binary (an
-engine checkout that ran `scripts/build-web.sh`); when they are not there, it downloads
+for `web/engine/pkg` in the current folder and above the binary (an engine
+checkout that ran `scripts/build-web.sh`); when it is not there, it downloads
 `gay-engine-web-pkg-<version>.tar.gz` from the engine's own GitHub release, checks it against
 the release's `.sha256` file, and keeps it in the cache folder (`~/.cache/gay-engine/web/<version>/`,
 or under `GAY_ENGINE_CACHE`) for the next export.
@@ -373,9 +373,9 @@ Browsers without WebAssembly JSPI need the page cross-origin isolated (the
 
 Offline, with a development build (a version with a suffix), or with a release that has no such file
 (releases before 0.3.0), `bundle --web` says so and names the version. An engine built from a commit
-between releases carries the last release's version number, so it downloads that release's packages,
-which may not match it; build the packages in that checkout instead. Then build the packages in a
-checkout of that version (`scripts/build-web.sh engine physics`) and run `bundle --web` from inside
+between releases carries the last release's version number, so it downloads that release's package,
+which may not match it; build the package in that checkout instead. Then build the package in a
+checkout of that version (`scripts/build-web.sh engine`) and run `bundle --web` from inside
 it, or unpack the release's archive into the folder you run it from. `GAY_ENGINE_WEB_URL` points the
 download at a mirror folder holding the same two files.
 

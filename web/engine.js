@@ -27,9 +27,8 @@ import { FramePace } from './pace.js';
  *  close: ID}` (crates/gay-core/src/plugin_sources.rs is_effect). */
 export const isSourceEffect = (fx) => typeof fx?.source === 'string' || (fx?.source === null && 'close' in fx);
 
-// The engine's rules for versions, file formats, config requires:, joined
-// sources and their errors, and save slots are src/ code in the engine's wasm
-// module (web/engine/src/rules.rs). A game's loading awaits the module once;
+// The engine's rules for start parameters, file formats and overridden assets
+// are the engine's Rust code, in its wasm module (web/engine/src/rules.rs). A game's loading awaits the module once;
 // everything after that calls it directly.
 let rules = null;
 const loadRules = async () => (rules ??= await loadEngine());

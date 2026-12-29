@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Bundle the browser studio (edit.html) into out/artifact/ as one folder: the page, its
 # scripts, the engine's wasm module (web/engine/pkg: ysc, the YS runtime; the
-# wgpu renderer), the physics (web/physics/pkg),
+# wgpu renderer; the physics),
 # src/{prelude,driver}.ys, examples/games/*/main.ys and the scene editor (editor/, edit.html).
 # The page is written as a fragment (no <html>/<head>/<body>) for hosts that
 # wrap it in their own document skeleton.
@@ -19,7 +19,6 @@ for a in "$@"; do
     *) echo "usage: web/build-artifact.sh [--site]" >&2; exit 2 ;;
   esac
 done
-# The engine's module and the physics; the REPL's games need both.
 scripts/build-web.sh
 out=out/artifact
 [ "$site" = 0 ] || out=out/site-repl
@@ -30,7 +29,6 @@ rm "$out/remote.js"
 # The vendored modules and their licences.
 mkdir -p "$out/vendor" && cp web/vendor/*.mjs web/vendor/*.LICENSE "$out/vendor/"
 mkdir -p "$out/engine/pkg" && cp web/engine/pkg/* "$out/engine/pkg/"
-mkdir -p "$out/physics/pkg" && cp web/physics/pkg/* "$out/physics/pkg/"
 # Same as build.rs: the prelude modules joined in file-name order.
 for f in crates/gay-core/prelude/*.ys; do cat "$f"; [ -z "$(tail -c1 "$f")" ] || echo; done > "$out/src/prelude.ys"
 cp crates/gay-core/src/driver.ys "$out/src/"
