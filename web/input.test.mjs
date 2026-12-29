@@ -116,6 +116,14 @@ const names = (m) => Object.keys(m).sort().join(' ');
   check('backlog is capped', updates <= 66, true);
 }
 {
+  // Forgotten input (a held game plays on, web/remote.js): none of several quick taps comes later.
+  const g = newGame();
+  tap(g, 'a'); tap(g, 'a'); g.keyDown(key('b'));
+  g.forgetInput();
+  const i = g.takeInput(0);
+  check('forgotten: only what is held', [g.hasEdge(), names(i.pressed), i.text, names(i.keys)], [false, '', '', 'b']);
+}
+{
   // The mouse position is not held back.
   const g = newGame();
   down(g, 10, 20); up(g, 10, 20);

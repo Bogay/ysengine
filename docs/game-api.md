@@ -387,6 +387,7 @@ them for changes yet.
  "pressed":  {"space": true},       // pressed since the last update
  "released": {},
  "repeated": {},                    // keys the OS auto-repeated (held down)
+ "press-times": {"space": 0.0071},  // only with presses: when each came, in seconds, see below
  "mouse": {"x": 120, "y": 80, "down": false, "pressed": false, "released": false,
            "wheel": 0, "wheel-x": 0, "clicks": 0, "dx": 0, "dy": 0, "locked": false},
  "text": "",                        // characters typed since the last update
@@ -419,6 +420,17 @@ and F12 also keep their browser meaning (reload, fullscreen, developer tools). P
   presses of a key take as many updates. What is pressed and typed after that waits too, so its
   order stays; the mouse's position, the wheel and `touches` don't wait.
 
+- **When a press came.** `press-times` has the time of each press of a key, a mouse button or a
+  gamepad button in `pressed`, in seconds since the time this update's `dt` covers began. A
+  rhythm game judges with it finer than a tick: the press came at `(in.tick * in.dt) + time` in
+  game time, where `in.pressed` alone only says which update it was.
+  Most values are between 0 and `dt`. One is more when the game catches up with several updates
+  at once, and less than 0 when the press waited for this update (see quick taps). It is recorded
+  with the rest of the input, so a replay judges the same. It is absent in turn-based games,
+  online, and in recordings made before it, so read it with a default:
+  `get-in(in ["press-times" "space"] in.dt)`. The wheel, touches and typed text have no time
+  (the first finger's is `mouse-left`'s). On the desktop it is the time the window told the
+  engine, which is late when the press came while a frame was being drawn.
 - **Mouse.** Coordinates are in logical canvas pixels. `down`/`pressed`/`released`
   are the left button. Every button is also a key name, `mouse-left`, `mouse-right`,
   `mouse-middle`, `mouse-back` and `mouse-forward`, in `keys`, `pressed` and `released`.

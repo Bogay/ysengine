@@ -98,5 +98,11 @@
   {"name": "the focus goes right after a press", "tick-rate": 60,
    "events": [[0, "down", "a"], [2, "blur"], [16, "update"], [33, "update"]],
    "updates": [{"keys": "a", "pressed": "a", "text": "a"},
-               {"released": "a"}]}
+               {"released": "a"}]},
+  {"name": "presses say when they came", "tick-rate": 60,
+   "events": [[7, "down", "d"], [9, "press", "left"], [16, "update", 0], [33, "update", 16], [40, "down", "f"], [42, "up", "f"], [44, "down", "f"], [50, "update", 33], [66, "update", 50]],
+   "updates": [{"keys": "d mouse-left", "pressed": "d mouse-left", "press-times": {"d": 0.007, "mouse-left": 0.009}, "text": "d", "clicks": 1},
+               {"keys": "d mouse-left"},
+               {"keys": "d f mouse-left", "pressed": "f", "press-times": {"f": 0.007}, "text": "f"},
+               {"keys": "d f mouse-left", "pressed": "f", "released": "f", "press-times": {"f": -0.006}, "text": "f"}]}
 ]

@@ -467,12 +467,14 @@ fn rollback_forgets_settled_inputs() {
 }
 
 #[test]
-fn player_input_leaves_out_the_music() {
+fn player_input_leaves_out_what_is_this_machines() {
     let p = player_input(json!({
         "dt": 0.1, "tick": 3, "keys": ["a"],
         "music": {"name": "waltz", "pos": 1.5, "playing": true},
+        "press-times": {"a": 0.004},
         "preedit": {"text": "ni", "cursor": null}
     }));
+    assert!(p.get("press-times").is_none());
     assert!(p.get("preedit").is_none() && p.get("music").is_none() && p.get("dt").is_none() && p.get("tick").is_none());
     assert_eq!(p["keys"], json!(["a"]));
 }

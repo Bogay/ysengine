@@ -491,6 +491,7 @@ impl App {
             return;
         }
         let now = Instant::now();
+        let clock = gay_core::platform::native_now();
         let elapsed = (now - self.last).as_secs_f64().min(0.25);
         self.last = now;
 
@@ -603,6 +604,8 @@ impl App {
         self.acc += elapsed;
         let mut steps = 0;
         while self.acc >= dt && steps < 5 {
+            // What has built up began this long ago: this update's `dt` first.
+            self.input.tick_at = clock.checked_sub(Duration::from_secs_f64(self.acc));
             self.tick_local(dt);
             self.acc -= dt;
             steps += 1;
@@ -610,6 +613,7 @@ impl App {
         if steps == 5 {
             self.acc = 0.0; // falling behind: drop time rather than spiral
         }
+        self.input.tick_at = None;
     }
 }
 

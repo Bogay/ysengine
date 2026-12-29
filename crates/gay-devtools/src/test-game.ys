@@ -137,7 +137,7 @@ defn test-net-guess(opts):
   mouse =: merge(get(o "mouse" {}) {"pressed" false "released" false "wheel" 0 "wheel-x" 0 "clicks" 0 "dx" 0 "dy" 0})
   pads =: mapv(fn([p] merge(p {"pressed" {} "released" {}})) get(o "pads" []))
   touches =: mapv(fn([t] assoc(t "pressed" false)) remove(fn([t] get(t "released")) get(o "touches" [])))
-  dissoc: merge(o {"keys" keys "pressed" {} "released" {} "repeated" {} "text" "" "mouse" mouse "pads" pads "touches" touches}) "paste"
+  dissoc: merge(o {"keys" keys "pressed" {} "released" {} "repeated" {} "text" "" "mouse" mouse "pads" pads "touches" touches}) "paste" "press-times"
 
 # The state init returns in an online game, as player me of players.
 defn test-init-net(seed me players):

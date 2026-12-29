@@ -255,10 +255,12 @@ impl Gamepads {
                 println!("[gamepad] {id}: {name}");
                 Pad { name, ..Pad::default() }
             });
+            // The driver's time where it gives one, on the clock of the window's events.
+            let at = gay_core::platform::native_now().saturating_sub(ev.time.elapsed().unwrap_or_default());
             match ev.event {
                 ButtonPressed(b, _) => {
                     if let Some(n) = button_name(b) {
-                        pad.press(n);
+                        pad.press(n, at);
                     }
                 }
                 ButtonReleased(b, _) => {
@@ -266,8 +268,8 @@ impl Gamepads {
                         pad.release(n);
                     }
                 }
-                ButtonChanged(gilrs::Button::LeftTrigger2, v, _) => pad.set_axis(4, v),
-                ButtonChanged(gilrs::Button::RightTrigger2, v, _) => pad.set_axis(5, v),
+                ButtonChanged(gilrs::Button::LeftTrigger2, v, _) => pad.set_axis(4, v, at),
+                ButtonChanged(gilrs::Button::RightTrigger2, v, _) => pad.set_axis(5, v, at),
                 AxisChanged(a, v, _) => {
                     // gilrs has +y up; games get +y down, like the screen.
                     let (i, v) = match a {
@@ -277,7 +279,7 @@ impl Gamepads {
                         gilrs::Axis::RightStickY => (3, -v),
                         _ => continue,
                     };
-                    pad.set_axis(i, v);
+                    pad.set_axis(i, v, at);
                 }
                 _ => {}
             }

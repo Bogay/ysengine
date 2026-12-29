@@ -18,6 +18,7 @@ fn row(i: &Value) -> Value {
     let m = &i["mouse"];
     let all = json!({
         "keys": names("keys"), "pressed": names("pressed"), "released": names("released"), "repeated": names("repeated"),
+        "press-times": i.get("press-times").unwrap_or(&json!("")),
         "text": i["text"], "mouse": [m["x"], m["y"]], "motion": [m["dx"], m["dy"]], "clicks": m["clicks"], "wheel": m["wheel"],
         "touches": i["touches"].as_array().unwrap().iter().map(touch).collect::<Vec<_>>(),
     });
@@ -49,9 +50,9 @@ fn run(case: &Value) -> Value {
                 if s().len() == 1 {
                     input.type_text(&s());
                 }
-                input.key_press(s(), what == "repeat", turns);
+                input.key_press(s(), what == "repeat", turns, now);
             }
-            "up" => input.key(s(), false),
+            "up" => input.key(s(), false, now),
             "mouse" => input.move_mouse(n(2), n(3)),
             what @ ("press" | "release") => input.mouse_button(&format!("mouse-{}", s()), what == "press", now),
             "wheel" => input.scroll(n(2), n(3)),
@@ -60,6 +61,7 @@ fn run(case: &Value) -> Value {
             "lift" => input.touch(finger(), "end", n(3), n(4), now),
             "blur" => input.release_all(),
             "update" => {
+                input.tick_at = e.get(2).map(|ms| Duration::from_millis(ms.as_u64().unwrap()));
                 updates.push(row(&input.to_json(0.0, 0)));
                 input.clear_edges();
             }

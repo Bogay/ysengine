@@ -18,11 +18,11 @@ fn game_update_input_matches_update_json() {
     let mut inp = Input::default();
     for tick in 0..5u64 {
         if tick == 1 {
-            inp.key("w".into(), true);
+            inp.key("w".into(), true, std::time::Duration::ZERO);
             inp.move_mouse(100.0, 200.0);
         } else if tick == 2 {
             inp.clear_edges();
-            inp.key("w".into(), false);
+            inp.key("w".into(), false, std::time::Duration::ZERO);
         }
         let fx_ysc = g_ysc.update_input(&inp, dt);
         let json_inp = inp.to_json(dt, tick);

@@ -256,7 +256,7 @@ export class RemoteLink {
       case 'pause': this.held = true; g.paused = true; break;
       case 'play':
         // Not what was pressed while it was held.
-        if (this.held) g.takeInput?.(0);
+        if (this.held) g.forgetInput?.();
         this.held = false;
         g.paused = !!this.kept?.over;
         break;
@@ -275,7 +275,7 @@ export class RemoteLink {
           out.done = await this.steps(sent, req);
           if (req.hash) out.hash = await this.hash();
           // What was pressed on the page meanwhile is not part of these updates.
-          g.takeInput?.(0);
+          g.forgetInput?.();
         } else for (let i = 0; i < n && !g.error; i++) await g.exclusive(() => g.update(dt));
         g.render?.();
         break;
