@@ -21,7 +21,7 @@
 //! one wait for it (crates/gay-http, `Lookup::Opening`), nothing else does.
 //! Errors name the game and the secret, never a value.
 
-use crate::http::{Change, Lookup, SecretStore};
+use crate::http::{Change, Lookup, Secret, SecretStore};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, TryRecvError};
@@ -183,15 +183,15 @@ struct Vault {
     file: PathBuf,
     id: String,
     key: Option<[u8; 32]>,
-    map: BTreeMap<String, String>,
+    map: BTreeMap<String, Secret>,
 }
 
 impl Vault {
     fn save(&self) -> Result<(), String> {
-        let text = serde_json::to_string(&self.map).unwrap_or_default();
+        let all = gay_formats::secret::all_json(&self.map);
         let bytes = match &self.key {
-            Some(k) => seal(k, &self.id, text.as_bytes()).into_bytes(),
-            None => serde_json::to_string_pretty(&self.map).unwrap_or_default().into_bytes(),
+            Some(k) => seal(k, &self.id, all.to_string().as_bytes()).into_bytes(),
+            None => serde_json::to_string_pretty(&all).unwrap_or_default().into_bytes(),
         };
         write_private(&self.file, &bytes).map_err(|e| format!("could not keep the secrets in {}: {e}", self.file.display()))
     }
@@ -212,7 +212,7 @@ fn seal(key: &[u8; 32], id: &str, plain: &[u8]) -> String {
 
 /// The secrets in a sealed file, or None when the key, the id or the bytes
 /// don't match.
-fn unseal(key: &[u8; 32], id: &str, nonce: [u8; 12], mut data: Vec<u8>) -> Option<BTreeMap<String, String>> {
+fn unseal(key: &[u8; 32], id: &str, nonce: [u8; 12], mut data: Vec<u8>) -> Option<BTreeMap<String, Secret>> {
     use ring::aead::{Aad, LessSafeKey, Nonce, UnboundKey, AES_256_GCM};
     let k = LessSafeKey::new(UnboundKey::new(&AES_256_GCM, key).ok()?);
     let plain = k.open_in_place(Nonce::assume_unique_for_key(nonce), Aad::from(id.as_bytes()), &mut data).ok()?;
@@ -666,13 +666,30 @@ mod tests {
         let dir = tmp("made");
         let file = dir.join("g-77777777.json");
         let mut s = Store::with_keys(file.clone(), Backend::Auto, none());
-        s.change("key".into(), Change::Make).unwrap();
+        s.change("key".into(), Change::Make(Vec::new())).unwrap();
         let Lookup::Found(made) = get(&mut s, "key") else { panic!("no secret was made") };
-        assert_eq!(made.len(), 64);
+        assert_eq!(made.value.len(), 64);
         drop(s);
         let mut s = Store::with_keys(file, Backend::Auto, none());
-        s.change("key".into(), Change::Make).unwrap();
+        s.change("key".into(), Change::Make(Vec::new())).unwrap();
         assert_eq!(get(&mut s, "key"), Lookup::Found(made));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn hosts_are_kept_with_the_secret() {
+        let dir = tmp("hosts");
+        for (name, backend) in [("s-88888888.json", Backend::Auto), ("p-99999999.json", Backend::File)] {
+            let keys = MemKeys::default();
+            let bound = Secret { value: "v".into(), hosts: vec!["a.dev".into()] };
+            let mut s = Store::with_keys(dir.join(name), backend, keys.open());
+            s.change("k".into(), Change::Keep(bound.clone())).unwrap();
+            s.change("old".into(), Change::Keep("w".into())).unwrap();
+            assert_eq!(get(&mut s, "k"), Lookup::Found(bound.clone()));
+            let mut s = Store::with_keys(dir.join(name), backend, keys.open());
+            assert_eq!(get(&mut s, "k"), Lookup::Found(bound));
+            assert_eq!(get(&mut s, "old"), Lookup::Found("w".into()));
+        }
         let _ = std::fs::remove_dir_all(&dir);
     }
 

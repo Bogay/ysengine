@@ -188,13 +188,31 @@ export async function seal(key, game, secrets, crypto = globalThis.crypto) {
 
 export async function unseal(key, game, env, crypto = globalThis.crypto) {
   const plain = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(env.nonce), additionalData: new TextEncoder().encode(game) }, key, unb64(env.data));
-  return strings(JSON.parse(new TextDecoder().decode(plain)));
+  return kept(JSON.parse(new TextDecoder().decode(plain)));
 }
 
-/** A map's string values (anything else is dropped, as on the desktop). */
-function strings(v) {
+/** A secret as it is kept: its value alone, or with the hosts it may go to
+ *  (crates/gay-formats/src/secret.rs, whose checks run on it again).
+ *  @typedef {string | {value: string, hosts: string[]}} Secret */
+
+/** Is `s` a secret? Broken hosts make it none, never one that goes anywhere. */
+const isSecret = (s) => typeof s === 'string'
+  || (typeof s?.value === 'string' && Array.isArray(s.hosts) && s.hosts.length > 0 && s.hosts.every((h) => typeof h === 'string' && h));
+
+/** A map's secrets (anything else is dropped, as on the desktop). */
+function kept(v) {
   if (!v || typeof v !== 'object' || Array.isArray(v)) return {};
-  return Object.fromEntries(Object.entries(v).filter(([, s]) => typeof s === 'string'));
+  return Object.fromEntries(Object.entries(v).filter(([, s]) => isSecret(s)));
+}
+
+/** What a `secret` `make` effect leaves, with the secret kept now
+ *  (undefined: none): a random one, or the kept one, bound to `hosts` when it
+ *  was bound to none. One that is bound stays as it is.
+ *  @param {Secret | undefined} now @param {string[]} hosts @returns {Secret} */
+export function madeSecret(now, hosts = [], crypto = globalThis.crypto) {
+  if (now !== undefined && typeof now !== 'string') return now;
+  const value = now ?? randomSecret(crypto);
+  return hosts.length ? { value, hosts } : value;
 }
 
 /** What localStorage holds: {sealed: envelope} or {plain: map}. */
@@ -206,7 +224,7 @@ function parse(text) {
     if (v.v !== 1 || typeof v.nonce !== 'string' || typeof v.data !== 'string') return { bad: `a sealed secrets entry of version ${v.v}, which this engine doesn't know` };
     return { sealed: v };
   }
-  return { plain: strings(v) };
+  return { plain: kept(v) };
 }
 
 export class SecretVault {
@@ -381,25 +399,25 @@ export class SecretVault {
     this.write(key ? await seal(key, this.game, secrets, this.crypto) : JSON.stringify(secrets));
   }
 
-  /** The game's secrets, {name: value}. Throws why when they are locked. */
+  /** The game's secrets, {name: Secret}. Throws why when they are locked. */
   all() {
     return this.then(async () => ({ ...(await this.open()).secrets }));
   }
 
-  /** Keep (value null: forget) one secret; `most` is the game's limit.
+  /** Keep (value null: forget) one secret, a Secret; `most` is the game's limit.
    *  Resolves to an error message, or null when kept. */
   set(name, value, most) {
     return this.change(name, () => value, most);
   }
 
-  /** Keep a random secret, unless the game keeps one by that name.
-   *  Resolves as set does. */
-  make(name, most) {
-    return this.change(name, (kept) => kept ?? randomSecret(this.crypto), most);
+  /** Keep a random secret for `hosts`, unless the game keeps one by that
+   *  name (madeSecret). Resolves as set does. */
+  make(name, most, hosts = []) {
+    return this.change(name, (now) => madeSecret(now, hosts, this.crypto), most);
   }
 
-  /** Keep what `f` gives for the secret's value now (undefined: none kept).
-   *  @param {string} name @param {(kept: string | undefined) => string | null | undefined} f
+  /** Keep what `f` gives for the secret kept now (undefined: none).
+   *  @param {string} name @param {(now: Secret | undefined) => Secret | null | undefined} f
    *  @param {number} most @returns {Promise<string | null>} */
   change(name, f, most) {
     return this.then(async () => {

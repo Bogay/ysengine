@@ -6,6 +6,7 @@
 URL =: "http://localhost:8788"
 SAVES =: "http://localhost:8788/games/mash/saves"
 KEY =: "player-key.localhost_8788"
+HOSTS =: vector("localhost:8788")
 AUTH =: hash-map("Authorization" hash-map("secret" KEY))
 opts =:: {"url": "http://localhost:8788/", "game": "mash"}
 
@@ -94,9 +95,9 @@ left =: step(step(cloud-save/sign-out(synced.0) {}).0 ans("cloud-save/sign-out" 
   expect("start pulls the synced slots" r0.1 [{"http" "get" "id" "cloud-save/pull" "url" str(SAVES "?slot=main") "headers" AUTH}])
   expect("starting" cloud-save/status(r0.0) "starting")
   expect("no token, signed out" [cloud-save/status(out.0) names(out)] ["signed-out" ["signed-out"]])
-  expect("sign up" up.1 [{"secret" "make" "name" KEY} {"http" "post" "id" "cloud-save/sign-up" "url" str(URL "/accounts") "body" {} "headers" AUTH}])
+  expect("sign up" up.1 [{"secret" "make" "name" KEY "hosts" HOSTS} {"http" "post" "id" "cloud-save/sign-up" "url" str(URL "/accounts") "body" {} "headers" AUTH}])
   expect("the key signs in" [first(keyed.1) names(keyed) cloud-save/account(keyed.0)] [{"http" "get" "id" "cloud-save/pull" "url" str(SAVES "?slot=main") "headers" AUTH} ["signed-in"] "guest-1"])
-  expect("a token is kept as a secret" signed.1 [{"secret" "set" "name" KEY "value" "Bearer cs_t"} {"http" "get" "id" "cloud-save/pull" "url" str(SAVES "?slot=main") "headers" AUTH} {"_save" {"url" URL "game" "mash" "slots" {"main" {"version" 0 "dirty" true}}} "slot" "_cloud-save"}])
+  expect("a token is kept as a secret" signed.1 [{"secret" "set" "name" KEY "value" "Bearer cs_t" "hosts" HOSTS} {"http" "get" "id" "cloud-save/pull" "url" str(SAVES "?slot=main") "headers" AUTH} {"_save" {"url" URL "game" "mash" "slots" {"main" {"version" 0 "dirty" true}}} "slot" "_cloud-save"}])
   expect("signed in" [names(signed) cloud-save/account(signed.0)] [["signed-in"] "a_1"])
   expect("the token never enters the state" clojure::string/includes?(pr-str(signed.0) "cs_t") false)
   expect("a new slot goes up with base 0" pushed.1 [{"http" "post" "id" "cloud-save/put/main" "url" str(SAVES "/main") "body" {"data" {"best" 3} "base" 0} "headers" AUTH}])

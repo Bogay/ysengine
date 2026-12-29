@@ -131,9 +131,9 @@ impl gay_http::Transport for Fetch {
 #[derive(Default)]
 struct Vault {
     /// What the page read: the secrets, or why they can't be read.
-    opened: Option<Result<BTreeMap<String, String>, String>>,
+    opened: Option<Result<BTreeMap<String, gay_http::Secret>, String>>,
     /// Set (or forgotten) before the page's were read; these win over them.
-    early: BTreeMap<String, Option<String>>,
+    early: BTreeMap<String, Option<gay_http::Secret>>,
     /// A lookup is waiting for the page to read its secrets.
     wanted: bool,
     /// How many times the page was asked for its secrets and hasn't answered.
@@ -177,9 +177,19 @@ impl gay_http::SecretStore for Secrets {
     fn change(&mut self, name: String, change: gay_http::Change) -> Result<(), String> {
         use gay_http::Change;
         let mut v = self.vault();
-        if let Change::Make = change {
-            let kept = matches!(v.early.get(&name), Some(Some(_))) || matches!(&v.opened, Some(Ok(all)) if all.contains_key(&name));
-            if kept {
+        if let Change::Make(hosts) = &change {
+            let v = &mut *v;
+            let kept = match (v.early.get_mut(&name), &mut v.opened) {
+                (Some(early), _) => early.as_mut(),
+                (None, Some(Ok(all))) => all.get_mut(&name),
+                _ => None,
+            };
+            if let Some(s) = kept {
+                // Kept without hosts: bound to these now, and in the page too.
+                if s.hosts.is_empty() && !hosts.is_empty() {
+                    gay_http::bind_secret(s, hosts.clone());
+                    v.to_keep.push((name, change));
+                }
                 return Ok(());
             }
             // Only the page can say whether it keeps one, and has the random
@@ -849,7 +859,8 @@ impl WebGame {
         wanted
     }
 
-    /// The game's stored secrets, as JSON text (`{name: value}`), or with
+    /// The game's stored secrets, as JSON text (`{name: value}`, a
+    /// value as [`WebGame::take_secrets`] gives it), or with
     /// `locked` why they can't be read: the requests that waited for them go
     /// out (or fail with why) at the next [`WebGame::take_http`].
     #[wasm_bindgen(js_name = secretsOpened)]
@@ -865,7 +876,7 @@ impl WebGame {
         let opened = match locked {
             Some(why) => Err(why),
             None => {
-                let mut all: BTreeMap<String, String> = serde_json::from_value(parse("secrets", secrets)?).map_err(|e| JsError::new(&format!("secrets: {e}")))?;
+                let mut all = parse("secrets", secrets)?.as_object().map(gay_formats::secret::read_all).ok_or_else(|| JsError::new("secrets: not a map"))?;
                 for (name, value) in std::mem::take(&mut self.secrets.vault().early) {
                     match value {
                         Some(v) => all.insert(name, v),
@@ -880,15 +891,16 @@ impl WebGame {
     }
 
     /// The secrets changed since the last call, for the page to keep, as JSON
-    /// text: `[[name, value, most, make], ...]` in the order changed; value
+    /// text: `[[name, value, most, make, hosts], ...]` in the order changed; value
+    /// is text, or `{"value" .. "hosts" ..}` for a secret bound to hosts, and
     /// null forgets the secret, unless `make` is true: then the page keeps a
-    /// random one if it has none. `most` is how many a game may keep.
+    /// random one for `hosts` if it has none. `most` is how many a game may keep.
     #[wasm_bindgen(js_name = takeSecrets)]
     pub fn take_secrets(&mut self) -> String {
         let row = |(name, change)| match change {
-            gay_http::Change::Keep(value) => serde_json::json!([name, value, gay_http::MAX_SECRETS, false]),
+            gay_http::Change::Keep(s) => serde_json::json!([name, s.json(), gay_http::MAX_SECRETS, false]),
             gay_http::Change::Forget => serde_json::json!([name, null, gay_http::MAX_SECRETS, false]),
-            gay_http::Change::Make => serde_json::json!([name, null, gay_http::MAX_SECRETS, true]),
+            gay_http::Change::Make(hosts) => serde_json::json!([name, null, gay_http::MAX_SECRETS, true, hosts]),
         };
         let changes: Vec<Value> = self.secrets.vault().to_keep.drain(..).map(row).collect();
         Value::Array(changes).to_string()

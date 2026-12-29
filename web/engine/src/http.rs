@@ -83,12 +83,12 @@ pub fn http_check(effect: &str, allow: &str, public_only: Option<bool>, page: Op
 #[wasm_bindgen(js_name = httpFill)]
 pub fn http_fill(request: &str, secrets: &str) -> Result<String, JsError> {
     let r = parse("http request", request)?;
-    let secrets: std::collections::BTreeMap<String, String> = serde_json::from_value(parse("secrets", secrets)?).unwrap_or_default();
+    let secrets = parse("secrets", secrets)?.as_object().map(gay_formats::secret::read_all).unwrap_or_default();
     let pairs = |k: &str| -> Vec<(String, String)> { serde_json::from_value(r[k].clone()).unwrap_or_default() };
     let mut req = http::Request {
         id: r["id"].as_str().unwrap_or("http").to_string(),
         method: http::Method::Get, // not read: `out` below keeps the request's own
-        url: String::new(),
+        url: r["url"].as_str().unwrap_or_default().to_string(), // a secret bound to hosts goes by it
         body: None,
         form: r["form"].as_bool().unwrap_or(false),
         headers: pairs("headers"),
@@ -114,14 +114,15 @@ pub fn http_fill(request: &str, secrets: &str) -> Result<String, JsError> {
 }
 
 /// A `secret` effect (JSON text) checked: `{"name" n "value" v}` (v nil to
-/// forget it), `{"name" n "make" true}`, or `{"error" ..}`.
+/// forget it, `{"value" .. "hosts" ..}` for one bound to hosts), `{"name" n
+/// "make" true "hosts" [..]}`, or `{"error" ..}`.
 #[wasm_bindgen(js_name = secretSet)]
 pub fn secret_set(effect: &str) -> Result<String, JsError> {
     let e = parse("secret effect", effect)?;
     Ok(match http::secret_effect(&e) {
-        Ok((name, http::Change::Keep(value))) => json!({"name": name, "value": value, "most": http::MAX_SECRETS}),
+        Ok((name, http::Change::Keep(s))) => json!({"name": name, "value": s.json(), "most": http::MAX_SECRETS}),
         Ok((name, http::Change::Forget)) => json!({"name": name, "value": null, "most": http::MAX_SECRETS}),
-        Ok((name, http::Change::Make)) => json!({"name": name, "make": true, "most": http::MAX_SECRETS}),
+        Ok((name, http::Change::Make(hosts))) => json!({"name": name, "make": true, "hosts": hosts, "most": http::MAX_SECRETS}),
         Err(err) => json!({"error": err}),
     }
     .to_string())

@@ -433,11 +433,37 @@ defn update(s in):
   out. A secret that isn't kept answers the request at once:
   `{"ok" false "status" 0 "error" "http: no secret named \"github\" ..."}`, which
   is how a game finds out it should ask the player for one.
+- A secret can be bound to hosts: see
+  [Keeping a secret to its own host](#keeping-a-secret-to-its-own-host).
 - Only an interactive run keeps and sends them. Replays, `shot` and `test` run the
   effect without touching the store, and online and hosted games have none.
 - The value passes through the game once, from the text field to `secret-set`:
   drop it from the state in the same update, as above. The keys typed while
   `--record` runs are in that recording.
+
+### Keeping a secret to its own host
+
+`http: hosts` lists every host the game talks to, and a header on any of those requests can name any
+secret. Give `secret-set` the hosts that the token is for, and the engine sends it nowhere else:
+
+```yaml
+defn config(): {"http" {"hosts" ["api.github.com" "scores.example.com"]}}
+
+defn keep-token(token): secret-set("github" token ["api.github.com"])
+```
+
+A request that would take it to another host isn't sent. Its answer says which secret and host:
+`{"ok" false "status" 0 "error" "http: secret github may not go to scores.example.com: it was kept for
+api.github.com only"}`. The desktop and the browser check this the same way, as the request goes out.
+
+- Hosts are written as in `http: hosts` (`"api.example.com"`, `"*.example.com"`, `"localhost:8788"`), 1 to 8
+  of them. `"*"` is refused. The list doesn't let a request through that `http: hosts` stops.
+- Without a list the secret goes to every host of the game, as before.
+- `secret-make(name hosts)` binds a made key the same way. A key kept earlier without hosts is bound to
+  these; one that is bound keeps the hosts it has.
+- `secret-set` replaces the value and the hosts together.
+- `server-hosts(server)` gives the list for a server's address:
+  `server-hosts("https://api.example.com/v1")` is `["api.example.com"]`.
 
 ### A key the game never sees
 

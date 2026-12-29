@@ -793,7 +793,7 @@ fn json_object(text: &str, max: usize, what: &str) -> Result<Map<String, Value>,
 /// envelope: its values are all strings, and `v` is a number.
 #[derive(Debug, Clone, PartialEq)]
 pub enum SecretsFile {
-    Plain(std::collections::BTreeMap<String, String>),
+    Plain(std::collections::BTreeMap<String, crate::secret::Secret>),
     Sealed { nonce: [u8; 12], data: Vec<u8> },
 }
 
@@ -822,7 +822,7 @@ impl Fuzzable for SecretsFile {
                 }
                 Ok(SecretsFile::Sealed { nonce, data })
             }
-            _ => Ok(SecretsFile::Plain(m.iter().filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_string()))).collect())),
+            _ => Ok(SecretsFile::Plain(crate::secret::read_all(m))),
         }
     }
 }

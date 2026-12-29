@@ -50,6 +50,7 @@ pub mod plugin_manifest;
 #[cfg(feature = "archive")]
 pub mod release;
 pub mod save_slot;
+pub mod secret;
 pub mod serde_read;
 pub mod sources;
 pub mod version;

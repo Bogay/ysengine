@@ -43,7 +43,7 @@ port =: creation-link/delete("http://127.0.0.1:7882" CODE)
 =>: check(
   expect("the file gets a handle" began.1 [{"fs" "handle" "id" "creation-links/upload" "path" "user://share.gay"}])
   expect("nothing yet" step(began.0 {}) [began.0 [] nil])
-  expect("a key is made before it is named" first(sent.1) {"secret" "make" "name" KEY})
+  expect("a key is made before it is named" first(sent.1) {"secret" "make" "name" KEY "hosts" ["works.example"]})
   expect("then the file goes up" [up.url up.file up.headers sent.2] [str(BASE "/v1/creations") "h1" {"authorization" {"secret" KEY}} nil])
   expect("the link" rest(kept) [[] {"ok" true "code" CODE "link" LINK}])
   expect("a server of another kind" end-of(sent.0 http("upload" {"ok" true "status" 200 "body" "hello"})) SERVER)

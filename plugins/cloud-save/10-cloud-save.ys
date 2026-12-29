@@ -220,6 +220,10 @@ defn- impl-ev(c e): update-in(c ["ev"] conj e)
 
 defn- impl-auth(c): hash-map("Authorization" http-secret(c.secret))
 
+# The hosts the key is kept for: the server's. A secret that the game names
+# itself is the game's to bind, as it may sign in to other hosts too.
+defn- impl-hosts(c): when((c.secret == server-key-name(c.url)) server-hosts(c.url))
+
 defn- impl-id(& parts): apply(str "cloud-save/" interpose("/" parts))
 
 defn- impl-saves-url(c): str(c.url "/games/" c.game "/saves")
@@ -245,7 +249,7 @@ defn- impl-send(c req):
       key =: when((kind == "sign-up") c.sign-up-key)
       headers =: if(key hash-map("Authorization" str("Bearer " key)) impl-auth(c))
       # The key is made before the request that names it; one that is kept stays.
-      c =: if(key c impl-fx(c secret-make(c.secret)))
+      c =: if(key c impl-fx(c secret-make(c.secret impl-hosts(c))))
       impl-request c "sign-up":
         http-post(impl-id("sign-up") str(c.url "/accounts") body headers)
     kind == "code":
@@ -440,7 +444,7 @@ defn- impl-signed-up(c a):
     then:
       c =: assoc(c "signed-in" true "offline" false "account" get(body "account") "code" nil "conflicts" {} "newer" {} "tries" {})
       c =: assoc(c "meta" into({} map(\(vector(_ hash-map("version" 0 "dirty" true))) keys(c.local))))
-      c =: if(string?(token) impl-fx(c secret-set(c.secret str("Bearer " token))) c)
+      c =: if(string?(token) impl-fx(c secret-set(c.secret str("Bearer " token) impl-hosts(c))) c)
       c =: update-in(c ["queue"] conj ["pull"])
       =>: impl-ev(c hash-map("name" "signed-in" "account" get(body "account")))
     else: impl-refused(c a)

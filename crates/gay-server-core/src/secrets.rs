@@ -375,12 +375,9 @@ impl Secrets {
         }
         for name in &sent {
             let hosts = rules.get(name).map(|r| self.hosts_of(r)).unwrap_or_default();
-            if !url.as_ref().is_some_and(|u| crate::http::host_allowed(&hosts, u)) {
-                let host = url.as_ref().and_then(|u| u.host_str()).unwrap_or("this URL");
-                // The host only when the URL holds no secret (one that does may be bent to show it).
-                let host = if rules.iter().any(|(n, r)| r.url && sent.contains(n)) { "this URL's host" } else { host };
-                return Err(format!("secret {name} may not go to {host} (app.yaml secrets: {name}: its hosts)"));
-            }
+            // The host only when the URL holds no secret (one that does may be bent to show it).
+            let show = !rules.iter().any(|(n, r)| r.url && sent.contains(n));
+            crate::http::secret_goes(name, &hosts, url.as_ref(), show).map_err(|why| format!("{why} (app.yaml secrets: {name}: its hosts)"))?;
         }
         Ok(())
     }

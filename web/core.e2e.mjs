@@ -18,7 +18,8 @@
 //   - http requests are answered: a GET of JSON, a missing page, and a host the game's
 //     config doesn't list, which shows in the page's log;
 //   - a secret the game set goes out in the header that names it, and is kept
-//     in the page's storage; a header naming a missing secret fails the request;
+//     in the page's storage; a header naming a missing secret, or one bound to
+//     another host, fails the request;
 //   - fs requests are answered: a write to user://, reading it back, a list, a missing
 //     file and a path that leaves the folder;
 //   - `notify`, sources, videos, `requires:` and an update no frame shows work;
@@ -582,18 +583,19 @@ defn view(state):
 defn config():
   =>: hash-map("title" "keeper" "width" 64 "height" 64 "tick-rate" 60 "http" hash-map("hosts" vector("localhost:${port}")))
 defn init(env):
-  =>: fx(hash-map("got" hash-map()) secret-set("token" "s3cret-e2e") http-get("with" "${file}?with" hash-map("X-Token" http-secret("token"))) http-get("without" "${file}?without" hash-map("X-Token" http-secret("nope"))))
+  =>: fx(hash-map("got" hash-map()) secret-set("token" "s3cret-e2e" vector("localhost:${port}")) secret-set("away" "s3cret-away" vector("api.other.dev")) http-get("away" "${file}?away" hash-map("X-Token" http-secret("away"))) http-get("with" "${file}?with" hash-map("X-Token" http-secret("token"))) http-get("without" "${file}?without" hash-map("X-Token" http-secret("nope"))))
 defn update(state in):
   =>: assoc(state "got" merge(state.got get(in "http" hash-map())))
 defn view(state):
   =>: vector()
 `;
   const coreSent = [];
-  const keptCore = await ask(`play.html?renderer=${RENDERER}&offscreen#pong`, KEEPER, 2, coreSent);
+  const keptCore = await ask(`play.html?renderer=${RENDERER}&offscreen#pong`, KEEPER, 3, coreSent);
   const k = keptCore.got ?? {};
   const withToken = coreSent.find(([url]) => url.endsWith('?with'));
   check('secrets: the request goes out with the secret in its header', !keptCore.error && k.with?.ok === true && withToken?.[1]['x-token'] === 's3cret-e2e', JSON.stringify([keptCore.error, k.with?.ok, withToken?.[1]]).slice(0, 300));
   check('secrets: a header naming no stored secret fails the request, unsent', /no secret named/.test(k.without?.error ?? '') && !coreSent.some(([url]) => url.endsWith('?without')), JSON.stringify(k.without));
+  check('secrets: one bound to another host fails the request, unsent', /secret away may not go to localhost/.test(k.away?.error ?? '') && !coreSent.some(([url]) => url.endsWith('?away')), JSON.stringify(k.away));
   check('secrets: the page keeps them, sealed', keptCore.stored?.length === 1 && !JSON.stringify(keptCore).includes('s3cret-e2e'), JSON.stringify(keptCore.stored));
   // A secret only the page's vault holds (set before a reload) reaches the
   // core: the game after the reload never sets it.
@@ -608,7 +610,7 @@ defn view(state):
   =>: vector()
 `;
   const laterSent = [];
-  const later = await ask(`play.html?renderer=${RENDERER}&offscreen#pong`, KEEPER, 2, laterSent, { text: USER, want: 1 });
+  const later = await ask(`play.html?renderer=${RENDERER}&offscreen#pong`, KEEPER, 3, laterSent, { text: USER, want: 1 });
   const laterToken = laterSent.find(([url]) => url.endsWith('?later'));
   check('secrets: a secret kept before a reload goes out after it', !later.error && later.got?.later?.ok === true && laterToken?.[1]['x-token'] === 's3cret-e2e', JSON.stringify([later.error, later.got?.later, laterToken?.[1]]).slice(0, 300));
   // A secret that the engine makes: the same one on both requests, made again

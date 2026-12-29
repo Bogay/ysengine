@@ -439,8 +439,8 @@ export class CoreGame extends Game {
    *  requests that waited go out (or fail with why) once the vault answered. */
   syncSecrets() {
     const core = this.core;
-    for (const [name, value, most, make] of JSON.parse(core.takeSecrets())) {
-      const kept = make ? this.secrets().make(name, most) : this.secrets().set(name, value, most);
+    for (const [name, value, most, make, hosts] of JSON.parse(core.takeSecrets())) {
+      const kept = make ? this.secrets().make(name, most, hosts) : this.secrets().set(name, value, most);
       kept.then((err) => { if (err) this.log(`[secret] ${err}`); });
     }
     if (!core.secretsWanted()) return;
