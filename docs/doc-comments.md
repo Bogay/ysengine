@@ -112,7 +112,8 @@ when its name doesn't, what the function returns, and when that is nil.
 The project's website shows the same reference under
 [API](https://gay-engine-website.bogay.workers.dev/doc/), in its own look and with its own search,
 which finds functions and docs together. The guides stay under Docs, and the two link to each
-other. A plugin of one module is one page there. `scripts/website-api.sh` makes the pages:
+other: a plugin's page in `docs/plugins/` has no table of functions, but a link to its reference. A
+plugin of one module is one page there. `scripts/website-api.sh` makes the pages:
 
 ```bash
 cargo build --release

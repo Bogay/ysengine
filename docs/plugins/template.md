@@ -32,14 +32,10 @@ the game's own copy wins. Every name starts with `template-`.
 
 ## Rendering
 
-| Call | Gives |
-|---|---|
-| `template-render(t data [opts])` | the text `t` makes with `data` |
-| `template-render-block(t name data [opts])` | only the `{{#block name}}` of `t` or of a layout it extends |
-| `template-parse(text [name])` | `text` parsed once, to render many times. `name` goes in error messages |
-| `template-parse-all(map)` | every value of a name → text map parsed (for `partials`) |
-| `template?(x)` | true for what `template-parse` gives |
-| `template-blocks(t)` | the names of `t`'s own blocks, sorted |
+`template-render(t data)` returns the text `t` makes with `data`, and `template-render-block` only one
+block of it. The
+[API reference](https://gay-engine-website.bogay.workers.dev/doc/template/)
+lists every function, from the comments in the plugin's source.
 
 `t` is either text or what `template-parse` returns. Text is parsed on every call, so
 parse templates you use often once, for example in a constant or in `init`. A parsed

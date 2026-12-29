@@ -73,12 +73,8 @@ are never joined because a GitHub user and a link have the same address.
 
 ## Functions
 
-| Function | What it does |
-|---|---|
-| `email-link-send(req address next k)` | Mails a link. `k` gets `{"ok" true "email" address}`, the same for an address with an account and one without, or `{"ok" false "error" text}`. `next` is where to go after (a path on this site). |
-| `email-link-peek(req token k)` | For the link's page: `{"ok" true "email" address "linking" bool}`, and the link stays good. |
-| `email-link-claim(req token k)` | Uses the link up: `{"ok" true "account" a "created" bool "linked" bool "next" path}`, as `auth-oauth-callback` gives. |
-| `email-link-message(req url)` | The mail's `{"subject" "text"}`, and `"html"` if you add it. Define your own to change the words. |
+The [API reference](https://gay-engine-website.bogay.workers.dev/doc/email-link/)
+lists every function, from the comments in the plugin's source.
 
 A link works once, for `EMAIL-LINK-MINUTES` (15). `EMAIL-LINK-PATH` is its path, and
 `EMAIL-LINK-LIMITS` how many mails may be asked for: 20 an hour from one client address, and 3 in

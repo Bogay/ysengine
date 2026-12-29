@@ -81,12 +81,8 @@ A tool with a mistake is left out, and the agent is told why.
 
 ## Functions
 
-| Function | What it does |
-|---|---|
-| `agent-call(in name)` | Returns the call of the tool `name` that came in this update, `{"id" "name" "args"}`, or nil. Without `name`, the call of any tool. |
-| `agent-stopped?(in call)` | Is `call` given up in this update? Then stop what it started. |
-| `agent-answer(call value)` | The effect that ends `call` and gives the agent `value`. |
-| `agent-refuse(call why)` | The effect that ends `call` with an error, the text `why`. |
+The [API reference](https://gay-engine-website.bogay.workers.dev/doc/agent/)
+lists every function, from the comments in the plugin's source.
 
 ## In the browser
 

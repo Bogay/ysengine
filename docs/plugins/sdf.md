@@ -86,14 +86,10 @@ Edges are antialiased at any zoom. A shape has at most 44 numbers
 
 These read the same data on the CPU, so a game's rules agree with what it draws:
 
-| Function | Returns |
-|---|---|
-| `sdf-distance(shape [x y])` | the signed distance: below 0 inside |
-| `sdf-inside?(shape [x y])`, `sdf-inside?(shape [x y] pad)` | whether the point is inside (or within pad pixels) |
-| `sdf-bounds(shape)` | a box `[x0 y0 x1 y1]` the shape stays in (not always the tightest) |
-| `sdf-numbers(shape)` | the numbers in order, as the shader gets them |
-| `sdf-structure(shape)` | the shape without its numbers |
-| `sdf-check(shape)` | the shape, or an error naming the part that is wrong |
+`sdf-distance(shape [x y])` is the signed distance, below 0 inside, `sdf-inside?(shape [x y])` says
+whether the point is inside, and `sdf-bounds(shape)` is a box the shape stays in. The
+[API reference](https://gay-engine-website.bogay.workers.dev/doc/sdf/)
+lists every function, from the comments in the plugin's source.
 
 They are plain arithmetic on numbers in the state, so they replay and stay in step
 online like the rest of a game. The pixels are drawn in floats on the GPU and can

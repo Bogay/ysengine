@@ -155,21 +155,8 @@ defn view(s)::
 
 ## Functions
 
-| Function | What it does |
-|---|---|
-| `ag-new(graph)` | A player in the `start` state (with `follow` and no start, the follow param's default). |
-| `ag-step(graph player params dt)` | `[player events]`. `params` is any map (an entity's `props`), over the graph's `params` defaults. Events: the state's own `events` the clock passed (each with `"state"`), `{"name" "end" "state" s}` when a state that doesn't loop reaches its clip's end, and on a switch `{"name" "leave" "state" s}` then `{"name" "enter" "state" s "from" p}`. |
-| `ag-fire(player name)` | Sets a trigger for the next step. |
-| `ag-go(graph player state)`, `(... opts)` | Switches to `state` on the next step, whatever the transitions say (even during a fade that holds), with the target's or the file's fade, or `opts` (`fade`, `ease`, `sync`, `hold`). The way out for anything conditions can't say. |
-| `ag-layers(graph player params)` | `[[clip time weight loop] ...]`, heaviest first. `loop` is there only when the state sets one. |
-| `ag-state(player)`, `ag-time(player)`, `ag-in?(player state ...)`, `ag-fading?(player)` | Reads for game logic. |
-| `ag-compile(graph)`, `(graph clips)`, `(graph clips lengths)` | The graph ready to step, with the lengths and loops of its clips from `clips` (the game's animations) and `lengths`. Kept by identity, so calling it every tick with the same maps costs a lookup. The other functions take a raw graph too. |
-| `ag-check(graph)`, `(graph clips)` | What is wrong with a graph, as messages: unknown states, a `to` with no state, params the graph doesn't declare, blends whose values don't rise, events outside 0..1, states nothing reaches, and keys with the wrong kind of value. With `clips` (the game's animations) also clips that are graphs, and states that need a clip's length (a one-shot, `then`, `at`, `events`, `sync`) when the clip is neither in `clips` nor in `lengths`. `ag-animate` stops the game on a graph with problems, naming the file (but not for states nothing reaches: `ag-go` may reach them). |
-| `ag-weights(player)` | Each state's share of the pose, `{state weight}`: the current state's eased fade progress, the rest split among the states fading out. |
-| `ag-clips(graph)` | The clip names the graph's states can play, sorted. |
-| `ag-trace(graph player steps)` | The players after each of `steps`, `[[dt params trigger] ...]` (trigger optional), for tests. |
-| `ag-animate(s dt)` | For scene games, in place of `scene-animate`: `[s events]`, the graphs' events (each with `"id"`) then `scene-animate`'s. |
-| `ag-scene-fire(s id name)`, `ag-scene-go(s id state)`, `ag-scene-state(s id)` | The same by entity id. |
+The [API reference](https://gay-engine-website.bogay.workers.dev/doc/anim-graph/)
+lists every function, from the comments in the plugin's source.
 
 ## Clip lengths
 

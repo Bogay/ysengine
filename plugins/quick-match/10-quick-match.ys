@@ -20,8 +20,8 @@
 QUICK-MATCH-FILL =: 20
 
 # Start looking. url: the server's address. opts: "mode", "rating" (0),
-# "data" (for the server's own rule) and "room" (options for lobby-join,
-# such as "delay" or "meta").
+# "data" (for the server's own rule, up to 1,000 characters as JSON) and
+# "room" (options for lobby-join, such as "delay" or "meta").
 defn quick-match-new(url opts={}):
   when-not (string?(url) && re-find(/^https?:\/\// url)):
     die: str("quick-match-new needs the server's http:// or https:// address, got " pr-str(url))

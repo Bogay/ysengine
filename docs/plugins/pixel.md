@@ -30,15 +30,10 @@ A picture (a "doc") is a map kept in the state: `"size"` `[w h]`, a
 palette indexes, row by row), the `"frame"` shown, the `"ink"`, the `"tool"`
 and its undo steps. The default palette is `PIXEL-PALETTE`.
 
-| Function | What it does |
-| --- | --- |
-| `pixel-new(w h [opts])` | A clear picture, each side 1 to 64; `opts` may give a `"palette"` and `"fps"` (the preview's speed, 8). |
-| `pixel-data(doc)` | The picture as a file keeps it: `{"size" "fps" "palette" "frames"}`, each frame a list of rows with one hex digit per pixel. |
-| `pixel-from-data(data)` | A picture read back from that (odd digits are clear). |
-| `pixel-undo(doc)`, `pixel-redo(doc)`, `pixel-can-undo?(doc)`, `pixel-can-redo?(doc)` | Undo and redo, and whether there is a step to undo or redo. |
-| `pixel-fill(doc k)` | The picture with the cells joined to cell `k` filled. |
-| `pixel-add-frame(doc)`, `pixel-remove-frame(doc)`, `pixel-go-frame(doc k)` | Add a frame, remove one, and go to frame `k`. |
-| `pixel-cells(doc)`, `pixel-w(doc)`, `pixel-h(doc)` | The current frame's cells, and the picture's width and height. |
+`pixel-new(w h)` makes a clear picture, and `pixel-data` and `pixel-from-data` turn one into what a
+file keeps and back. The
+[API reference](https://gay-engine-website.bogay.workers.dev/doc/pixel/)
+lists every function, from the comments in the plugin's source.
 
 ## The widget
 
@@ -59,13 +54,8 @@ While the widget is drawn, its frames are canvas images
 alone and `pixel-sheet(id)` the frames side by side, so a sprite can show them
 before anything is saved.
 
-| Function | What it does |
-| --- | --- |
-| `pixel-save(fx-id path id)` | The fs effect that writes the sheet as a PNG (`fs-write-canvas`). |
-| `pixel-files(fx-id dir name id doc)` | Every file of a picture as fs effects with ids `<fx-id>-png`, `-yaml` and `-atlas`: `<dir>/<name>.png`, `<dir>/<name>.pixel.yaml` (`pixel-data`, to open again) and, with more than one frame, `<dir>/<name>.atlas.json` naming the frames `<name>-1`, `<name>-2` ... for a sprite's `region` ([sprite sheets](../drawing.md#sprite-sheets)). |
-| `pixel-atlas(doc name)` | That atlas, `{"regions" {"<name>-1" [x y w h] ...}}`: the frames in the PNG. |
-| `pixel-pictures(names)` | The pictures among file names, by name. |
-| `pixel-clean-name(name)` | The name with only letters, digits, `-` and `_`. |
+`pixel-files` returns the fs effects that write a picture's files, and `pixel-save` the one for the
+sheet alone ([API reference](https://gay-engine-website.bogay.workers.dev/doc/pixel/)).
 
 A game's own `assets/` files are drawn again as soon as it writes them, and
 so are a hosted game's when its host writes them (the sketch's `play/assets/`).

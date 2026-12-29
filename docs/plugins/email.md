@@ -79,10 +79,8 @@ MY-PROVIDER =::
 
 ## Functions
 
-| Function | What it does |
-|---|---|
-| `email-send(req msg k)` | Sends `msg`: `{"to" "subject" "text"}`, with `"html"`, `"from"` (instead of `EMAIL_FROM`) and `"reply-to"` if wanted. `k` gets `{"ok" true}` once the provider has taken it, or `{"ok" false "error" text}`. What the provider said goes to the log, not to `k`. |
-| `email-address?(address)` | True for one plain address (`ann@example.com`): no name, no list, 254 characters at most. |
+The [API reference](https://gay-engine-website.bogay.workers.dev/doc/email/)
+lists every function, from the comments in the plugin's source.
 
 ## Limits
 

@@ -26,39 +26,21 @@ a game sizes each canvas from `input.windows`.
 
 ## Reading windows
 
-| Function | Gives |
-| --- | --- |
-| `window-moves?(in)` | whether windows can be placed and read here (not on Wayland or in `shot`) |
-| `window-box(in id)` | window `id`'s box, or nil while its place is unknown |
-| `window-boxes(in)` | every placed window's box, by id |
-| `window-closed(in)`, `window-closed?(in id)` | the windows the player closed since the last update |
-| `window-under-mouse(in)` | the window the mouse is over, or `"main"` |
-| `window-mouse(in)` | the mouse on the desktop, `[x y]`, or nil |
-| `window-monitor(in)` | the primary monitor's box |
+`window-box(in id)` is a window's box, `window-boxes(in)` every window's, and `window-moves?(in)` says
+whether windows can be placed and read here (not on Wayland or in `shot`). The
+[API reference](https://gay-engine-website.bogay.workers.dev/doc/windows/)
+lists every function, from the comments in the plugin's source.
 
 ## Points and boxes
 
-| Function | Gives |
-| --- | --- |
-| `window-to(in id p)` | desktop point `p` in window `id`'s canvas |
-| `window-from(in id p)` | point `p` of window `id`'s canvas on the desktop |
-| `window-contains?(b p)` | whether box `b` holds point `p` (its far edges are outside) |
-| `window-overlap(a b)` | the box `a` and `b` share, or nil when they don't overlap |
-| `window-bounds(boxes)` | the smallest box around them all |
-| `window-center(b)`, `window-centered(b c)` | a box's centre; the box moved to centre `c` |
-| `window-shrink(b d least)` | `d` smaller on every side around its centre, never under `least` `[w h]` (a negative `d` grows it) |
-| `window-push(b side d)` | one side (`"left"`, `"right"`, `"top"`, `"bottom"`) pushed out by `d` |
-| `window-follow(b c step)` | moved at most `step` towards having its centre at `c` |
-| `window-clamp(b area)` | moved inside `area`, say `window-monitor(in)` |
+Functions such as `window-overlap(a b)`, `window-push(b side d)` and `window-clamp(b area)` work on
+boxes, and `window-to(in id p)` and `window-from(in id p)` turn a point of the desktop into one of a
+window's canvas and back.
 
 ## Effects
 
-| Function | Effect |
-| --- | --- |
-| `window-open(id canvas opts)` | opens window `id` showing `canvas`; `opts` holds the other fields (`xy`, `size`, `title`, `transparent`, `decorations`, `always-on-top`, `click-through`, `focus`) |
-| `window-set(id opts)` | changes window `id` |
-| `window-place(id b)` | puts window `id` at box `b` |
-| `window-shut(id)` | closes window `id` |
+`window-open(id canvas opts)` opens a window, `window-set(id opts)` changes it, `window-place(id b)`
+puts it at a box and `window-shut(id)` closes it.
 
 A shrinking arena, where the main window closes in a little each second unless
 the player pushes a side back out:

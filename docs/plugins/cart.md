@@ -54,15 +54,8 @@ do, so one named like the game's own loses to the game's.
 
 ## Functions
 
-| Function | What it does |
-|---|---|
-| `cart-load(id url name [hash])` | The http effect that loads the cartridge at `url` as `pack://<name>/`: `{"http" "get" "id" id "url" url "as" "pack" "name" name}`. With `hash` (`"sha256-..."`, what `gay pkg show` prints) any other file is refused. The answer comes as `http-answer(in id)`. The host must be in config's `http:` (or `servers:`). |
-| `cart-info(answer)` | The cartridge's `cart.yaml`, checked: `"pack"`, `"hash"`, `"scene"`, `"title"` (the scene's name without one), `"author"`, `"description"`, and `"thumb"` as an address to draw as a sprite (nil without one). A pack without `cart.yaml`, or a newer format than the plugin reads, is an error that says so. |
-| `cart-file(answer [scene])` | The cartridge's scene (`cart.yaml`'s, or another scene in it) as `scene-file` makes it, every asset name the pack's address. Errors are `scene-file`'s: a missing prefab or a wrong clip names the file. |
-| `cart-spawn(s answer)` | `scene-spawn(s cart-file(answer))`: the scene's entities in `s`, and `fx(s ...)` with the physics effects for its bodies. |
-| `cart-scene-name(answer [scene])` | The name the scene goes by: `pack://<pack>/<scene>`. Give it to `scene-despawn`, `scene-file(s name)` and `scene-camera-init`. |
-| `cart-data(answer)` | The cartridge's data as `scene-file` reads it from a state: `"scenes"` (by address), `"prefabs"`, `"animations"`, `"tilesets"`, `"vfx"` and `"particles"`, names rewritten. |
-| `cart-address(answer name)` | `pack://<pack>/<name>`. |
+The [API reference](https://gay-engine-website.bogay.workers.dev/doc/cart/)
+lists every function, from the comments in the plugin's source.
 
 `answer` is the http answer as it came (`{"ok" true "pack" ... "files" [...]
 "data" {...}}`); anything else is an error.

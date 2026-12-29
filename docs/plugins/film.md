@@ -154,15 +154,8 @@ defn view(s):
 
 ## Functions
 
-| Function | What it does |
-| --- | --- |
-| `film-init(env name)` | The state of a film of `data/<name>.yaml`, with the effects that open its game. It keeps everything in `s.film`. |
-| `film-update(s in)` | One update of the film: its keys, the game's steps and the sounds. |
-| `film-view(s with=nil)` | The film's picture, as a list of commands. `with` is a list of your own commands for the game's 3D scene. |
-| `film-value(s path default=nil)` | The value of a track of the shot that shows. |
-| `film-now(s)` | `{"name" of the shot "t" seconds into it "at" seconds into the film "length" of the film "own" the shot's own key "place" where what it follows is}`, or nil while the run is played once. |
-| `film-check(sheet)` | What is wrong with a sheet, as a list of lines. |
-| `film-tags` | The tags above, for your own `rich-text`: `{"tags" film-tags}`. |
+The [API reference](https://gay-engine-website.bogay.workers.dev/doc/film/)
+lists every function, from the comments in the plugin's source.
 
 ## In the browser
 

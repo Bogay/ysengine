@@ -43,16 +43,14 @@ plugin doesn't change it.)
 
 ## Two ways to render
 
-| Call | Gives |
-|---|---|
-| `html-string(tree [opts])` | the tree as HTML. Every string is text, never a template, so this is the one for trees built in code from data you didn't write |
-| `html-render(t data [opts])` | the tree as a template, rendered with data: strings and attribute values may hold `{{ }}` tags, and keys may be `if`, `each`, `include` and so on |
-| `html-render-block(t name data [opts])` | only the `block name` of a tree or of a layout it extends (an htmx fragment) |
-| `html-parse(tree [name])` | the tree parsed once, as a template, to render often |
-| `html-parse-all(map)` | every tree in a name → tree map parsed (text values are template text) |
-| `html-template(tree)` | the tree as template text, to see what it becomes |
-| `html-shadow(tag component [mode])` | a component whose output goes in a [shadow root](#a-component-in-a-shadow-root) on a `tag` element |
-| `html-escape(text)` | `&`, `<`, `>`, `"` and `'` as entities |
+- `html-string(tree)` gives the tree as HTML. Every string is text, never a template, so this is the
+  one for trees built in code from data you didn't write.
+- `html-render(t data)` renders the tree as a template: strings and attribute values may hold
+  `{{ }}` tags, and keys may be `if`, `each`, `include` and so on. `html-parse(tree)` parses a
+  tree once, to render it often.
+
+The [API reference](https://gay-engine-website.bogay.workers.dev/doc/html/)
+lists every function, from the comments in the plugin's source.
 
 `html-render` takes the same `opts` as `template-render`, except that `"escape"` is
 `html-escape` unless you give one, and `"partials"` may hold trees as well as template

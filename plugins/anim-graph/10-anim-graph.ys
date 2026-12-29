@@ -356,8 +356,9 @@ defn ag-impl-age(graph fired used dt):
 # props, over the graph's "params" defaults). The state's clock runs at its
 # speed, fades move on, and then at most one transition fires: the first
 # that holds, in file order (a fade with "hold" lets none fire). Events:
+# the state's own "events" that the clock passed, each with its "state";
 # {"name" "end" "state" s} when a state that doesn't loop reaches its
-# clip's end, then on a switch {"name" "leave" "state" s} and {"name"
+# clip's end; then on a switch {"name" "leave" "state" s} and {"name"
 # "enter" "state" s "from" p}.
 defn ag-step(graph player params dt):
   g =: ag-compile(graph)

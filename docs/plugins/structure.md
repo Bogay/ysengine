@@ -35,14 +35,10 @@ after one weld. All of a structure's bricks are in the [pack](../prelude/physics
 named after it, so `phys-body` doesn't know them; `phys-pack(s name)` has their
 poses, and `structure-view` draws them as one batch.
 
-| Function | What it does |
-|---|---|
-| `structure-wall(name opts)` | a straight wall in running bond (each row shifted half a brick), its bottom middle at `at`, turned `yaw` radians about y. Each brick is welded to the next in its row and the two over it. |
-| `structure-tower(name opts)` | a round tower: rings of `sides` bricks round `at` at `radius`, each ring turned half a brick from the one under it. Bricks are as wide as the ring's side at their inner face (less `gap`), so neighbours meet without overlapping. |
-| `structure-fx(name bricks pairs opts)` | any structure: `bricks` is `[{"id" "pos" [x y z] "yaw" a "size" [w h d]} ...]` and `pairs` the ids to weld `[[a b] ...]`. Each weld sits halfway between its two bricks' middles. |
-| `structure-view(s name cmd)` | the structure as one `meshes` batch: `cmd` gives the mesh (default `cube`), `scale` (the brick size; default `[1 0.4 0.5]`), `color` and the like. |
-| `structure-tower-brick(opts)` | the size a tower's bricks are, to pass as `scale` to `structure-view`. |
-| `structure-id(name i j)` | a brick's id. |
+`structure-wall(name opts)` builds a straight wall, `structure-tower(name opts)` a round tower and
+`structure-fx(name bricks pairs opts)` any other structure. The
+[API reference](https://gay-engine-website.bogay.workers.dev/doc/structure/)
+lists every function, from the comments in the plugin's source.
 
 Options, with their defaults:
 
