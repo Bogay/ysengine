@@ -34,6 +34,7 @@ use serde_json::{Value as Json, json};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
+mod asks;
 mod config;
 mod defscript;
 mod private;
@@ -321,6 +322,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
                 }
                 let mut ps = p.problems(path, info, false);
                 let text = sources.iter().find(|(f, _)| f == path).map_or("", |(_, t)| t.as_str());
+                asks::add(&mut ps, path, text, &config);
                 if req.get("layout").and_then(Json::as_bool) == Some(true) {
                     let max = req.get("max-line").or_else(|| config.option("long-line", "max")).and_then(Json::as_u64).map(|n| n as usize);
                     ps.extend(layout_problems(path, text, max));

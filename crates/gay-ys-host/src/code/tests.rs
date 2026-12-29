@@ -66,7 +66,7 @@ fn a_plugins_private_names_are_its_own() {
     // Another plugin's private name is unknown, and the message says whose it is.
     let main = "!ys-0\ndefn go(): step(1)\n";
     let files = [("plugins/a/10-a.ys", a), ("main.ys", main)];
-    assert_eq!(kinds(&lint(&files, PRE)), vec![("unknown".into(), 2, "unknown name step: it is private to plugin a (defn- in plugins/a/10-a.ys, line 2)".into())]);
+    assert_eq!(kinds(&lint(&files, PRE)), vec![("unknown".into(), 2, "unknown name step: it is private to plugin a (plugins/a/10-a.ys, line 2)".into())]);
     // Uses, completion and definitions keep to the plugin too.
     let files = [("plugins/a/10-a.ys", a), ("plugins/b/10-b.ys", b), ("main.ys", "!ys-0\nstep =: 3\nk =: step\n")];
     let uses = |file: &str, line: u32| refs(&files, json!({"name": "step", "file": file, "line": line})).into_iter().map(|r| (r.0, r.1)).collect::<Vec<_>>();
@@ -78,6 +78,22 @@ fn a_plugins_private_names_are_its_own() {
     // In the game's own files `defn-` is `defn`.
     let files = [("src/10-a.ys", "defn- half(n): n / 2\n"), ("main.ys", "!ys-0\ndefn go(): half(3)\n")];
     assert_eq!(kinds(&lint(&files, PRE)), vec![]);
+}
+
+#[test]
+fn a_defn_of_one_asks_block_could_be_defasks() {
+    let src = "!ys-0\ndefn one(a):\n  asks:\n    x =: a\n\n    =>: x\n\ndefn- two(): one(1)\ndefn- three(a=1):\n  asks: one(a)\ndefasks four(a):\n  one: a\n\
+               defn five(a):\n  asks:\n    one: a\n  two:\ndefn six(a):\n  b =: a\n  asks:\n    one: b\n# lint: allow(defn-of-asks)\ndefn seven():\n  asks:\n    one: 1\n";
+    let at: Vec<(u32, &str, &str)> = super::asks::defns_of_asks(src);
+    assert_eq!(at, [(2, "defn", "one"), (9, "defn-", "three"), (22, "defn", "seven")]);
+    let found = |config: Json| {
+        let sources = [("main.ys".to_string(), src.to_string())];
+        let r = request(&json!({"op": "lint", "config": config}), &sources, PRE).unwrap();
+        let ps = r["problems"].as_array().unwrap().clone();
+        ps.into_iter().filter(|p| p["rule"] == "defn-of-asks").map(|p| p["line"].as_u64().unwrap()).collect::<Vec<_>>()
+    };
+    assert_eq!(found(json!({"lint-as": {"asks": "do"}})), [2, 9]);
+    assert!(found(json!({})).is_empty(), "a game has no asks");
 }
 
 #[test]

@@ -93,6 +93,7 @@ Every rule has an id and belongs to a group. A group sets its rules' default lev
 | `get-in` | style | `get(get(m a) b)` → `get-in(m [a b])` (fix) |
 | `seq-for-not-empty` | style | `not(empty?(x))` → `seq(x)` as a test |
 | `empty-for-count-zero` | style | `count(x) == 0` → `empty?(x)`, which doesn't walk a lazy sequence to its end |
+| `defn-of-asks` | style | a `defn` whose whole body is one `asks:` block → `defasks` ([server](server.md#asks-blocks-steps-in-order)); servers and scripts only |
 | `single-do` | complexity | a `do` around one form (fix) |
 | `redundant-str` | complexity | `str("text")` → `"text"` (fix) |
 | `reduce-conj` | complexity | `reduce(conj acc xs)` → `into(acc xs)` (fix) |

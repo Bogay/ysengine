@@ -26,7 +26,7 @@ impl Project {
     /// What `lint` says of a name `path` doesn't know.
     pub(super) fn unknown(&self, name: &str) -> String {
         match self.privates.get(name).and_then(|ds| ds.last()) {
-            Some(d) => format!("unknown name {name}: it is private to plugin {} (defn- in {}, line {})", plugin_of(&d.file).unwrap_or(""), d.file, d.line),
+            Some(d) => format!("unknown name {name}: it is private to plugin {} ({}, line {})", plugin_of(&d.file).unwrap_or(""), d.file, d.line),
             None => format!("unknown name {name}"),
         }
     }

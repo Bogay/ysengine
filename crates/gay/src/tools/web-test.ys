@@ -31,75 +31,72 @@ defn wt-rows(text):
   mapv(json/load remove(empty? clojure::string/split(text /\n/)))
 
 # Play the inputs over the link, 300 an ask.
-defn wt-play(inputs):
-  asks:
-    for-asks [part partition-all(300 inputs)]:
-      r =: ask(remote-ask(hash-map("op" "step" "inputs" vec(part)) hash-map("timeout" 600)))
-      when r.problem:
-        exit: 1 "the page could not step ($(r.problem))"
+defasks wt-play(inputs):
+  for-asks [part partition-all(300 inputs)]:
+    r =: ask(remote-ask(hash-map("op" "step" "inputs" vec(part)) hash-map("timeout" 600)))
+    when r.problem:
+      exit: 1 "the page could not step ($(r.problem))"
 
 # The game plays on the page for `secs` seconds, so that the pictures and
 # meshes it asks for are loaded before the recording starts: a page loads
 # them over several updates where the desktop has them at once.
-defn wt-settle(seed secs):
-  asks:
-    when pos?(secs):
-      started =: ask(remote-restart(seed))
-      going =: ask(remote-play())
-      ask: sleep(secs * 1000)
-      held =: ask(remote-pause())
+defasks wt-settle(seed secs):
+  when pos?(secs):
+    started =: ask(remote-restart(seed))
+    going =: ask(remote-play())
+    ask: sleep(secs * 1000)
+    held =: ask(remote-pause())
 
 # Milliseconds since the page began to load.
 defn wt-now(b): wd-js(b "return performance.now()")
 
-defn main(game gay recording ticks seed out renderer settle):
-  asks:
-    ask: make-dir(out)
-    link =: ask(remote-listen(hash-map("dir" game "web" true)))
-    b =: wd-start()
-    wd-go: b str(link.play "&mute" if((renderer == "-") "" "&offscreen&renderer=$renderer"))
-    page =: ask(remote-ask(hash-map("op" "pause") hash-map("timeout" 300)))
-    ready =: wt-now(b)
-    drawn =: wd-js(b "return window.game && window.game.renderer && window.game.renderer.backend || null")
-    rec =: if((recording == "-") "$out/idle.jsonl" recording)
-    when recording == "-":
-      ask: write-file(rec wt-idle(seed ticks get(page.config "tick-rate" 60)))
-    text =: ask(read-file(rec))
-    rows =: wt-rows(text)
-    desk =: ask(run(vector(gay "shot" game "--input" rec "--out" "$out/desktop.png" "--state" "$out/desktop.json") hash-map("capture" true "check" false)))
-    when not(desk.ok):
-      closed =: wd-close(b)
-      exit: 1 str("the desktop run failed\n" desk.err)
-    want-text =: ask(read-file("$out/desktop.json"))
-    settled =: wt-settle(get(first(rows) "seed" 1) settle)
-    again =: ask(remote-restart(get(first(rows) "seed" 1)))
-    t0 =: wt-now(b)
-    played =: wt-play(rest(rows))
-    t1 =: wt-now(b)
-    got =: ask(remote-state())
-    shot =: ask(remote-shot(get(page.config "width" 640)))
-    when get(shot "shot"):
-      ask: write-bytes("$out/web.png" shot.shot.png)
-    errors =: wd-errors(b)
-    wd-close: b
-    ask: remote-close()
-    ask: write-file("$out/web.json" json/dump(got.state))
-    diff =: wt-diff(json/load(want-text) got.state "" 8)
-    n =: max(1 count(rest(rows)))
-    each =: quot(((t1 - t0) * 100) n) / 100.0
-    say: "$drawn, ready in $(quot(ready 10) / 100.0) s, $(count(rest(rows))) updates at $each ms each, to tick $(got.tick)"
-    say: "pictures $out/web.png and $out/desktop.png, states $out/web.json and $out/desktop.json"
-    # A file the page looked for and did not find is no error of the game's.
-    asked =: filterv(fn([e] (get(e "source") == "network")) errors)
-    errors =: filterv(fn([e] (get(e "source") != "network")) errors)
-    for-asks [e asked]:
-      say: "  note $(get(e \"message\"))"
-    for-asks [e errors]:
-      say: "  console error $(get(e \"message\"))"
-    for-asks [p diff]:
-      say: "  the state differs at $p"
-    when got.error:
-      say: "  the game stopped ($(got.error))"
-    if (empty?(diff) && empty?(errors) && not(got.error)):
-      say: "ok    the browser ends in the desktop's state"
-      exit: 1 "FAIL  the browser and the desktop disagree"
+defasks main(game gay recording ticks seed out renderer settle):
+  ask: make-dir(out)
+  link =: ask(remote-listen(hash-map("dir" game "web" true)))
+  b =: wd-start()
+  wd-go: b str(link.play "&mute" if((renderer == "-") "" "&offscreen&renderer=$renderer"))
+  page =: ask(remote-ask(hash-map("op" "pause") hash-map("timeout" 300)))
+  ready =: wt-now(b)
+  drawn =: wd-js(b "return window.game && window.game.renderer && window.game.renderer.backend || null")
+  rec =: if((recording == "-") "$out/idle.jsonl" recording)
+  when recording == "-":
+    ask: write-file(rec wt-idle(seed ticks get(page.config "tick-rate" 60)))
+  text =: ask(read-file(rec))
+  rows =: wt-rows(text)
+  desk =: ask(run(vector(gay "shot" game "--input" rec "--out" "$out/desktop.png" "--state" "$out/desktop.json") hash-map("capture" true "check" false)))
+  when not(desk.ok):
+    closed =: wd-close(b)
+    exit: 1 str("the desktop run failed\n" desk.err)
+  want-text =: ask(read-file("$out/desktop.json"))
+  settled =: wt-settle(get(first(rows) "seed" 1) settle)
+  again =: ask(remote-restart(get(first(rows) "seed" 1)))
+  t0 =: wt-now(b)
+  played =: wt-play(rest(rows))
+  t1 =: wt-now(b)
+  got =: ask(remote-state())
+  shot =: ask(remote-shot(get(page.config "width" 640)))
+  when get(shot "shot"):
+    ask: write-bytes("$out/web.png" shot.shot.png)
+  errors =: wd-errors(b)
+  wd-close: b
+  ask: remote-close()
+  ask: write-file("$out/web.json" json/dump(got.state))
+  diff =: wt-diff(json/load(want-text) got.state "" 8)
+  n =: max(1 count(rest(rows)))
+  each =: quot(((t1 - t0) * 100) n) / 100.0
+  say: "$drawn, ready in $(quot(ready 10) / 100.0) s, $(count(rest(rows))) updates at $each ms each, to tick $(got.tick)"
+  say: "pictures $out/web.png and $out/desktop.png, states $out/web.json and $out/desktop.json"
+  # A file the page looked for and did not find is no error of the game's.
+  asked =: filterv(fn([e] (get(e "source") == "network")) errors)
+  errors =: filterv(fn([e] (get(e "source") != "network")) errors)
+  for-asks [e asked]:
+    say: "  note $(get(e \"message\"))"
+  for-asks [e errors]:
+    say: "  console error $(get(e \"message\"))"
+  for-asks [p diff]:
+    say: "  the state differs at $p"
+  when got.error:
+    say: "  the game stopped ($(got.error))"
+  if (empty?(diff) && empty?(errors) && not(got.error)):
+    say: "ok    the browser ends in the desktop's state"
+    exit: 1 "FAIL  the browser and the desktop disagree"

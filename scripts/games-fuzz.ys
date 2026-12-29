@@ -77,17 +77,15 @@ defn known?(known game message):
   boolean: some(\((_.game == game) && clojure::string/includes?(message _.part)) known)
 
 # The games of a folder: {"name" .. "dir" ..}, only those that can run alone.
-defn games-in(folder):
-  asks:
-    names =: ask(list-dir(folder))
-    found =: map-asks(names \(game-at(_ str(folder '/' _))))
-    =>: remove(nil? found)
+defasks games-in(folder):
+  names =: ask(list-dir(folder))
+  found =: map-asks(names \(game-at(_ str(folder '/' _))))
+  =>: remove(nil? found)
 
-defn game-at(name dir):
-  asks:
-    there =: ask-all(vector(file-exists?("$dir/main.ys") file-exists?("$dir/app.yaml") file-exists?("$dir/native/build-engine.sh")))
-    main =: if((there == [true false false]) ask(read-file("$dir/main.ys")) '')
-    =>: when(re-find(/(?m)^(defn )?init\b/ main) hash-map('name' name 'dir' dir))
+defasks game-at(name dir):
+  there =: ask-all(vector(file-exists?("$dir/main.ys") file-exists?("$dir/app.yaml") file-exists?("$dir/native/build-engine.sh")))
+  main =: if((there == [true false false]) ask(read-file("$dir/main.ys")) '')
+  =>: when(re-find(/(?m)^(defn )?init\b/ main) hash-map('name' name 'dir' dir))
 
 # The asks for one game's run, so that --jobs of them go out together.
 defn fuzz(o game):
@@ -122,24 +120,22 @@ defn event-of(line):
 
 defn pad(s n): str(s apply(str repeat((n - count(str(s))) ' ')))
 
-defn show(o game r res):
-  asks:
-    ask: make-dir(str(o.out '/' game.name))
-    ask: write-file(str(o.out '/' game.name '/fuzz.log') str(r.out r.err))
-    say: str(pad(res.state 5) ' ' pad(res.name 20) ' ' pad((res.updates || '') 9) ' ' clojure::string/join('; ' res.said))
-    =>: res
+defasks show(o game r res):
+  ask: make-dir(str(o.out '/' game.name))
+  ask: write-file(str(o.out '/' game.name '/fuzz.log') str(r.out r.err))
+  say: str(pad(res.state 5) ' ' pad(res.name 20) ' ' pad((res.updates || '') 9) ' ' clojure::string/join('; ' res.said))
+  =>: res
 
 # --jobs games at a time; the next ones start when all of them are done, which
 # is about the same moment.
-defn fuzz-all(o known games):
-  asks:
-    results =:
-      map-asks partition-all(parse-long(o.jobs) games):
-        fn(some-games):
-          asks:
-            rs =: ask-all(mapv(\(fuzz(o _)) some-games))
-            =>: map-asks(mapv(vector some-games rs) \(show(o _.0 _.1 result-of(o known _.0 _.1))))
-    =>: vec(apply(concat results))
+defasks fuzz-all(o known games):
+  results =:
+    map-asks partition-all(parse-long(o.jobs) games):
+      fn(some-games):
+        asks:
+          rs =: ask-all(mapv(\(fuzz(o _)) some-games))
+          =>: map-asks(mapv(vector some-games rs) \(show(o _.0 _.1 result-of(o known _.0 _.1))))
+  =>: vec(apply(concat results))
 
 defn cell(text): clojure::string/replace(clojure::string/replace(str(text) '|' '\|') "\n" ' ')
 
