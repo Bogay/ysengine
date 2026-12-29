@@ -1,0 +1,42 @@
+!ys-0
+# Tests for the atmosphere plugin: run with scripts/test-packages.sh atmosphere.
+
+at-error =: \(get-in(deref(engine-shaders) [_ "error"]))
+at-light =: \(atmosphere/light(hash-map("height" _)))
+at-red =: \(let([c at-light(_).light.color] (c.0 / c.2)))
+at-sum =: \(apply(+ at-light(_).light.color))
+at-share =: fn([x] ((x > 0) && (x <= 1)))
+at-close =: fn([a b] (abs(a - b) < 0.001))
+at-near =: \(every?(true? map(at-close _1 _2)))
+defn at-says(f):
+  try:
+    =>: str(f())
+    catch e: clojure::string/replace(ex-message(e) str("atmosphere" ":" " ") "")
+
+EYE =:: {camera3d: [0, 1, 5], far: 300, fog: {near: 1, far: 9}}
+BOX =:: {mesh: cube}
+LAMP =:: {light3d: true, pos: [0, 2, 0]}
+OWN =:: {light3d: [0, -1, 0], color: red, shadows: {distance: 40}}
+scene =: atmosphere/scene([EYE OWN nil BOX LAMP] {"height" 20 "haze" 0.01})
+post =: last(scene)
+sun-of =: \(nth(_ (count(_) - 2)))
+
+=>: check(
+  expect("both shaders compile" mapv(at-error ["atmosphere-sky" "atmosphere-haze"]) [nil nil])
+  expect("0 is toward -z, 90 toward +x" [at-near(atmosphere/light({"height" 0 "heading" 0}).sun [0 0 -1]) at-near(atmosphere/light({"height" 0 "heading" 90}).sun [1 0 0])] [true true])
+  expect("90 is overhead, and the light shines the other way" [at-near(at-light(90).sun [0 1 0]) at-near(at-light(90).light.light3d [0 -1 0])] [true true])
+  expect("the lower the sun, the redder" (at-red(3) > at-red(15) > at-red(60) > 1) true)
+  expect("and the fainter, down to moonlight" (at-sum(50) > at-sum(5) > at-sum(-30) > 0) true)
+  expect("the moon is blue and shines from above" [(at-red(-30) < 1) (at-light(-30).light.light3d.1 < 0)] [true true])
+  expect("night comes after the sun has set" mapv(\(at-light(_).night) [10 -4 -8 -12 -60]) [0 0 0.5 1 1])
+  expect("a tint is a colour" every?(at-share mapcat(\(at-light(_).tint) [-60 -5 0 5 90])) true)
+  expect("the sky first, the haze last" [first(scene).canvas post.post count(scene)] ["atmosphere-sky" "atmosphere-haze" 6])
+  expect("the camera gets the sky" nth(scene 1) assoc(EYE "sky" "atmosphere-sky"))
+  expect("lamps stay" nth(scene 3) LAMP)
+  expect("the game's sun keeps its shadows, not its colour" [sun-of(scene).shadows sun-of(scene).color] vector({"distance" 40} at-light(20).light.color))
+  expect("the haze reaches to the camera's far" [post.params.haze post.params.far] [0.01 300])
+  expect("which is the engine's when the game gives none" last(atmosphere/scene([{"camera3d" [0 0 1]}])).params.far 1000)
+  expect("the sky is drawn again only for a tenth of a degree" [(first(atmosphere/scene([EYE] {"height" 20.01})) == first(atmosphere/scene([EYE] {"height" 20.04}))) (first(atmosphere/scene([EYE] {"height" 20.0})) == first(atmosphere/scene([EYE] {"height" 20.2})))] [true false])
+  expect("a wrong option" at-says(\(atmosphere/light({"hieght" 3}))) "there is no option \"hieght\"; it takes ambient, dust, haze, heading, height, moon, night, power, size, stars")
+  expect("options that are no map" at-says(\(atmosphere/light(45))) "the options are a map, not 45")
+  expect("no camera" at-says(\(atmosphere/scene([BOX]))) "the scene has no camera3d"))

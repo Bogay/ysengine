@@ -1,0 +1,90 @@
+!ys-0
+# ---- atmosphere: the air ----
+# Sunlight on its way through the air is scattered by the air itself (blue
+# most, so the sky is blue and a low sun red) and by dust (all colours alike,
+# mostly onward: the glow round the sun), and the ozone high up takes some
+# out. The planet and its air are the Earth's, in kilometres; the numbers are
+# those of Sébastien Hillaire's "A Scalable and Production Ready Sky and
+# Atmosphere Rendering Technique".
+
+# How thick the air is at height `h`: the air itself, dust and ozone.
+defshader-fn atmosphere-thick(h):
+  =>: vec3(exp((0 - h) / 8) exp((0 - h) / 1.2) max((1 - (abs(h - 25) / 15)) 0))
+
+# How high `p` is over the sea, in kilometres.
+defshader-fn atmosphere-up(p): max((length(p) - 6360) 0)
+
+# How far it is from `p` along `d` to the end of the air, a ball of 6460 km.
+defshader-fn atmosphere-end(p d):
+  b =: dot(p d)
+  =>: sqrt(max(((b * b) - (dot(p p) - 41731600)) 0)) - b
+
+# What is left of the light that met `sum` of the air on its way.
+defshader-fn atmosphere-left(sum dust):
+  =>: exp(((vec3(0.005802 0.013558 0.0331) * sum.x) + (vec3(0.0084 0.0084 0.0084) * (sum.y * dust)) + (vec3(0.00065 0.001881 0.000085) * sum.z)) * -1)
+
+# How much air there is from `p` along `d`, looked at closer near `p`.
+defshader-fn atmosphere-sum(p d far):
+  =>:
+    reduce _ vec3(0 0 0) range(10):
+      fn(acc i):
+        a =: (i + 0.5) / 10
+        =>: acc + (atmosphere-thick(atmosphere-up(p + (d * (far * a * a)))) * ((far * 2 * a) / 10))
+
+# Draws the whole sky as a panorama: its middle is -z, its right half +x. Below
+# the horizon it is as at the horizon, for the fog and the light from below.
+# Params: sun (the way to it), dust, power (how bright) and night (a colour).
+defshader atmosphere-sky(uv color):
+  sun =: param(vec3)
+  night =: param(vec3)
+  lon =: (uv.x - 0.5) * 6.28319
+  lat =: max(((0.5 - uv.y) * 3.14159) 0.004)
+  dir =: vec3((sin(lon) * cos(lat)) sin(lat) (0 - (cos(lon) * cos(lat))))
+  p =: vec3(0 6360.3 0)
+  far =: atmosphere-end(p dir)
+  mu =: dot(dir sun)
+  ray =: 0.0597 * (1 + (mu * mu))
+  mie =: (0.043 * (1 + (mu * mu))) / (2.64 * pow(max((1.64 - (1.6 * mu)) 0.001) 1.5))
+  light =:
+    reduce _ vec3(0 0 0) range(24):
+      fn(acc i):
+        a =: (i + 0.5) / 24
+        way =: far * a * a
+        q =: p + (dir * way)
+        there =: atmosphere-thick(atmosphere-up(q))
+        back =: atmosphere-sum(p dir way)
+        down =: atmosphere-sum(q sun atmosphere-end(q sun))
+        once =: (vec3(0.005802 0.013558 0.0331) * (there.x * (ray + 0.03))) + (vec3(0.004 0.004 0.004) * (there.y * dust * (mie + 0.02)))
+        # Light that was scattered many times comes from all round and gets
+        # farther: the blue of the sky after the sun has set.
+        many =: atmosphere-left(((back * 0.6) + (down * 0.25)) dust) * vec3(0.005802 0.013558 0.0331) * (there.x * 0.03)
+        =>: acc + (((atmosphere-left((back + down) dust) * once) + many) * ((far * 2 * a) / 24))
+  c =: (1 - exp(light * power * -1)) + (night * (1 - (0.6 * saturate(dir.y))))
+  # A little grain, less where it is dark, keeps the sky from showing steps.
+  grain =: ((hash2(floor(uv * size)) - 0.5) / 255) * (0.1 + c)
+  =>: vec4((c + grain) 1)
+
+# Over the finished 3D: what is far takes on the colour of the sky behind it,
+# blue first. The sun and the stars stand where nothing was drawn.
+# Params: sun, disc (the sun's colour), wide (its radius), haze (how thick, for
+# each unit), stars (how bright) and far, the camera's: the depth of what is
+# empty.
+defshader atmosphere-haze(uv color):
+  sun =: param(vec3)
+  disc =: param(vec3)
+  c =: sample(uv)
+  way =: world-at(uv) - cam-pos
+  d =: length(way)
+  dir =: way / d
+  px =: length(fwidth(dir))
+  flat =: normalize(vec3(dir.x max(dir.y 0.03) dir.z))
+  behind =: image("atmosphere-sky" vec2(((atan2(flat.x (0 - flat.z)) / 6.28319) + 0.5) (0.5 - (asin(flat.y) / 3.14159)))).rgb
+  left =: exp(vec3(0.55 0.8 1.25) * (d * haze * -1))
+  empty =: depth(uv) >= (far * 0.9999)
+  edge =: distance(dir sun) - wide
+  round =: smoothstep(px (0 - px) edge) * step(0 dir.y)
+  cell =: floor(dir * 70)
+  spot =: normalize(cell + 0.5 + ((vec3(hash3(cell) hash3(cell + 31) hash3(cell + 67)) - 0.5) * 0.6))
+  near =: 1 - smoothstep((px * 0.4) (px * 1.1) distance(dir spot))
+  star =: near * step(0.985 hash3(cell + 11)) * (0.3 + (0.7 * hash3(cell + 5))) * stars * smoothstep(0 0.25 dir.y)
+  =>: if(empty vec4((c.rgb + (disc * round) + star) c.a) vec4(mix(behind c.rgb left) c.a))

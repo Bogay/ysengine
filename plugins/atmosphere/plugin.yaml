@@ -1,0 +1,7 @@
+# An optional plugin (docs/plugins/atmosphere.md): a game turns it on with
+# `requires: [atmosphere]`, or copies this folder into its plugins/.
+name: atmosphere
+version: "0.1.0"
+engine: "0.8"
+kind: ys
+description: A sky, sunlight and distance haze worked out from where the sun stands, from noon through sunset to a night with stars.

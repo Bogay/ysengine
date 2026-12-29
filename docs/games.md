@@ -191,6 +191,9 @@
   is on the left of a divider and the one with ambient occlusion, light shafts, bloom, tone mapping and smooth
   edges on its right; hold the mouse to drag it, 1 to 6 switch the effects, of which depth of field (3) starts off.
   The divider and the outline (7, drawn before or after the smooth edges) are the game's own passes among the plugin's.
+- **`examples/games/atmosphere`**: the [atmosphere](plugins/atmosphere.md) plugin over a mountain valley.
+  The time of day says where the sun stands, and the sky, the light, the haze between the ridges and the
+  stars follow. Drag or left and right move the clock, A and D look round, up and down change the dust.
 - **`examples/games/lines`**: concave `poly` shapes (a star, an L, an arrow) and `polyline` with each joint
   and cap, a closed line and a rope with a colour per point; hover to see picking follow the shapes.
 - **`examples/games/hexes`**: the optional [hex plugin](plugins/hex.md) on a small walled map:

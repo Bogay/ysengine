@@ -1045,3 +1045,44 @@ fn postfx_dof_blurs_what_is_out_of_focus() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// The atmosphere plugin's sky is blue by day and redder where a low sun stands, the sun shows in
+/// it, and what is far fades into it while what is near doesn't.
+#[test]
+fn atmosphere_follows_the_sun() {
+    let _guard = gay_core::ys::TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-atmosphere-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    // A group for each height of the sun, which stands ahead, over a black wall near on the left and
+    // one far on the right.
+    let src = "!ys-0\ndefn config(): hash-map(\"requires\" [\"atmosphere\"])\ndefn init(env): hash-map()\ndefn update(s i): s\n\
+               WORLD =: vector({\"camera3d\" [0 0 0] \"target\" [0 0 -1] \"fov\" 60 \"far\" 500}\n\
+               \x20 {\"mesh\" \"cube\" \"pos\" [-3 -5 -5] \"scale\" [6 10 0.1] \"unlit\" true \"color\" \"black\"}\n\
+               \x20 {\"mesh\" \"cube\" \"pos\" [200 -200 -300] \"scale\" [400 400 1] \"unlit\" true \"color\" \"black\"})\n\
+               defn view(s): mapv(\\(hash-map(\"group\" atmosphere/scene(WORLD hash-map(\"height\" _ \"haze\" 0.005)))) [60 10 -40])\n";
+    std::fs::write(dir.join("main.ys"), src).unwrap();
+    let game = gay_core::game::Game::open(&dir, 1, Default::default()).unwrap();
+    assert_eq!(game.error, None);
+    let instance = instance();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.join("assets"))) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    assert_eq!(gpu.set_shaders(&game.shaders), Vec::<String>::new());
+    let groups: Vec<serde_json::Value> = game.view.nodes().map(gay_render::node::Node::to_json).collect();
+    let mut shot = |i: usize| gpu.render_to_image((256, 256), [0.0, 0.0, 0.0, 1.0], &groups[i..=i], None).unwrap();
+    let (day, low, night) = (shot(0), shot(1), shot(2));
+    let at = |img: &image::RgbaImage, x: u32, y: u32| img.get_pixel(x, y).0.map(i32::from);
+    let blue = |[r, _, b, _]: [i32; 4]| b - r;
+    assert!(blue(at(&day, 20, 10)) > 60, "a blue sky by day: {:?}", at(&day, 20, 10));
+    // 10 degrees up with a view of 60: 39 pixels over the middle.
+    assert_eq!(at(&low, 128, 89), [255; 4], "the sun");
+    assert!(blue(at(&low, 128, 120)) < blue(at(&low, 20, 10)), "warmer under it: {:?}", at(&low, 128, 120));
+    assert!(at(&night, 20, 100)[2] < 90, "dark at night: {:?}", at(&night, 20, 100));
+    for (name, img) in [("day", &day), ("low", &low)] {
+        let (near, far) = (at(img, 60, 200), at(img, 200, 150));
+        assert!(near[2] < 60, "{name}: the near wall stays dark: {near:?}");
+        assert!(far[2] > 100 && blue(far) > 0, "{name}: the far one fades, blue first: {far:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
