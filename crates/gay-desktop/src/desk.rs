@@ -117,13 +117,9 @@ impl Desk {
     }
 
     /// Keep a frame's `window` and `window-close` effects for [`flush`](Self::flush).
-    pub fn queue(&mut self, fx: &[Value]) {
-        for e in fx {
-            if e.get("window").is_some() || e.get("window-close").is_some() {
-                self.used = true;
-                self.queued.push(e.clone());
-            }
-        }
+    pub fn queue(&mut self, e: &Value) {
+        self.used = true;
+        self.queued.push(e.clone());
     }
 
     pub fn has_queued(&self) -> bool {
@@ -437,7 +433,9 @@ mod tests {
     #[test]
     fn only_window_effects_are_queued() {
         let mut d = Desk::default();
-        d.queue(&[json!({"sound": "hit"}), json!({"window": {"id": "a", "canvas": "a"}}), json!({"window-close": "b"})]);
+        for e in [json!({"window": {"id": "a", "canvas": "a"}}), json!({"window-close": "b"})] {
+            d.queue(&e);
+        }
         assert_eq!(d.queued.len(), 2);
         assert!(d.used && d.has_queued());
     }

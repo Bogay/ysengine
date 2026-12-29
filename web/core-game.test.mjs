@@ -37,7 +37,7 @@ const open = (text, saves = '') => {
   files.add('main.ys', new TextEncoder().encode(text));
   return m.WebGame.open(files, 1, saves);
 };
-const update = (g, input = {}) => JSON.parse(g.update(JSON.stringify({ dt: 1 / 60, ...input })));
+const update = (g, input = {}) => JSON.parse(g.update(JSON.stringify({ dt: 1 / 60, ...input }))).map(([, fx]) => fx);
 
 {
   const g = open(`!ys-0
@@ -117,7 +117,7 @@ defn view(state):
   g.restart(1);
   const st = () => JSON.parse(g.state());
   check('online, init sees env.net, env.lobby and no save slots', !g.error() && st().me === 1 && st().relay === 'r' && st().slots === 0, `${g.error()} ${g.state()}`);
-  const advance = (n) => JSON.parse(g.advance(JSON.stringify({ dt: 1 / 60, players: [{ n }, {}] })));
+  const advance = (n) => JSON.parse(g.advance(JSON.stringify({ dt: 1 / 60, players: [{ n }, {}] }), true)).later;
   check('a frame is kept', g.snap(0) == null);
   const fx = advance(5);
   check('advance runs a tick without view', st().n === 5 && g.tick() === 1 && JSON.parse(g.view())[0]?.text === '0', `${g.state()} tick ${g.tick()} view ${g.view()}`);
@@ -131,14 +131,35 @@ defn view(state):
   advance(1);
   g.render();
   check('render draws the state the ticks left', st().n === 6 && JSON.parse(g.view())[0]?.text === '6', g.view());
-  const rest = JSON.parse(g.commitSaves(JSON.stringify([...fx, { log: 'x' }])));
+  const rest = JSON.parse(g.commit(JSON.stringify([...fx, { title: 'x' }])));
   const saved = JSON.parse(g.takeSaved());
-  check('a settled tick\'s save is carried out, and the others answered', rest.length === 1 && rest[0].log === 'x' && saved.length === 1 && saved[0][1]?.n === 5, `${JSON.stringify(rest)} ${JSON.stringify(saved)}`);
+  check('a settled tick\'s save is carried out, and the others answered', rest.length === 1 && rest[0][0] === 'title' && saved.length === 1 && saved[0][1]?.n === 5, `${JSON.stringify(rest)} ${JSON.stringify(saved)}`);
   g.dropFrames(Float64Array.from([0, 1]));
   check('a dropped frame is gone', /not kept/.test(g.load(1) ?? ''), String(g.load(1)));
   g.setOnline(undefined, undefined, JSON.stringify({ main: { n: 9 } }));
   g.restart(1);
   check('offline again, init sees its slots and no env.net', st().me == null && st().slots === 1, g.state());
+  g.free();
+}
+{
+  // A rollback tick's request goes out once, when the tick is settled.
+  const g = open(`!ys-0
+defn config():
+  =>: hash-map("title" "t" "http" hash-map("hosts" vector("example.com")))
+defn init(env):
+  =>: hash-map()
+defn update(state in):
+  =>: fx(state hash-map("http" "get" "id" "top" "url" "https://example.com/top"))
+defn view(state): vector()
+`);
+  g.setLive(true);
+  g.setOnline(JSON.stringify({ me: 0, players: 2 }), undefined, '{}');
+  g.restart(1);
+  const { now, later } = JSON.parse(g.advance(JSON.stringify({ dt: 1 / 60, players: [{}, {}] }), true));
+  check('a request waits for the settled tick', now.length === 0 && later.length === 1 && g.takeHttp() === '[]', JSON.stringify([now, later]));
+  const rest = g.commit(JSON.stringify(later));
+  const out = JSON.parse(g.takeHttp());
+  check('and then goes out', rest === '[]' && out.length === 1, `${rest} ${JSON.stringify(out)}`);
   g.free();
 }
 {

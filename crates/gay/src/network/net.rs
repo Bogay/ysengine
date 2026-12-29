@@ -182,64 +182,6 @@ pub fn now_secs() -> u64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
 }
 
-//------------------------------------------------------------------ rollback
-
-/// What rollback does with an effect from a tick it may run more than once
-/// (a predicted tick, then again with the real inputs): see
-/// docs/multiplayer.md, "Rollback".
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FxClass {
-    /// Part of the simulation (`physics`, `tick-rate`, `locale`, `video`): applied on
-    /// every run and rolled back with the frame (`Game::advance` does it).
-    State,
-    /// A one-shot sound, a rumble, a log line: carried out the first time
-    /// the tick runs, never again when it is re-simulated, never taken back.
-    OneShot,
-    /// A voice (a sound with an id or a loop, `sound-stop`), music, volume,
-    /// `sound-make` (making the same sound again changes nothing):
-    /// carried out on every run, so the last run of the tick wins, as when
-    /// a rejoining player catches up.
-    Voice,
-    /// Anything that must not happen on a guess (`save`, `http`, `lobby`, `copy`,
-    /// the window and cursor, `quit`, `mesh-make` and `mesh-free`, and effects
-    /// rollback doesn't know). A mesh made on a guess would stay drawn when the
-    /// real run of the tick makes none, since a game makes a mesh only when it
-    /// changes; waiting costs a few ticks of lag instead:
-    /// carried out once every machine has confirmed the tick, from its last run.
-    Commit,
-    /// Off in online games anyway (`fs`, `load`, hosted `game`s, picks, `open`:
-    /// every machine runs every player's update, so one player's click would
-    /// open the page on everyone's).
-    Offline,
-}
-
-/// Sort an effect for rollback.
-pub fn fx_class(e: &Value) -> FxClass {
-    if gay_physics::Physics::is_effect(e) || gay_core::game::tick_rate_effect(e).is_some() || gay_core::game::is_locale_effect(e) || gay_core::videos::is_effect(e) {
-        FxClass::State
-    } else if gay_core::files::is_effect(e) || crate::host::Hosts::is_effect(e) || gay_render::draw::is_pick(e) || e.get("load").is_some() || e.get("open").is_some()
-        || e.get("update-again").is_some()
-        || e.get("wake-in").is_some()
-        || gay_http::is_secret_effect(e)
-        || gay_core::notify::is_effect(e)
-    {
-        FxClass::Offline
-    } else if gay_desktop::audio::is_one_shot(e) || e.get("rumble").is_some() || e.get("log").is_some() {
-        FxClass::OneShot
-    } else if e.get("sound").is_some_and(Value::is_string)
-        || e.get("sound-stop").is_some()
-        || e.get("sound-make").is_some()
-        || e.get("music").is_some()
-        || gay_desktop::audio::is_volume_effect(e)
-        || gay_desktop::audio::is_bus_effect(e)
-        || gay_desktop::audio::is_listener_effect(e)
-    {
-        FxClass::Voice
-    } else {
-        FxClass::Commit
-    }
-}
-
 //-------------------------------------------------------------------- client
 
 /// Something the relay told us.

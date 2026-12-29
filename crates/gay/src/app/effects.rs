@@ -3,6 +3,7 @@
 use super::*;
 use gay_core::files::Picture;
 use gay_core::sandbox;
+use gay_shell::effects::{self, Effect};
 
 /// The logical size an input was made for: its `screen`, when it has one.
 pub(crate) fn input_screen(input: &Value) -> Option<(u32, u32)> {
@@ -12,15 +13,6 @@ pub(crate) fn input_screen(input: &Value) -> Option<(u32, u32)> {
 }
 
 //----------------------------------------------------------------- effects
-
-/// The `content-scale` effect's zoom: a number from 0.5 to 4 (1 is the
-/// display's own size).
-pub fn content_scale(v: &Value) -> Result<f64, String> {
-    match v.as_f64() {
-        Some(k) if (0.5..=4.0).contains(&k) => Ok(k),
-        _ => Err(format!("content-scale wants a number from 0.5 to 4, not {v}")),
-    }
-}
 
 /// The pictures that came back for `"as" "image"` http requests go to the
 /// renderer as the input that answers them is handed to the game, and an
@@ -80,66 +72,69 @@ pub(crate) fn apply_effects(
     let (mut clip, mut pads, mut cursors, mut gpu) = (clip, pads, cursors, gpu);
     let mut keep = true;
     for e in fx {
-        if e.get("sound").is_some_and(Value::is_string) {
-            audio.sound(e);
-        } else if e.get("sound-make").is_some() {
-            audio.make(e);
-        } else if e.get("sound-stop").is_some() {
-            audio.stop(e);
-        } else if e.get("music").is_some() {
-            audio.music(e);
-        } else if gay_desktop::audio::is_bus_effect(e) {
-            audio.bus(e);
-        } else if gay_desktop::audio::is_volume_effect(e) {
-            audio.volume(e);
-        } else if gay_desktop::audio::is_listener_effect(e) {
-            audio.listener(e);
-        } else if e.get("log").is_some() && gay_core::notes::hushed() {
+        let (effect, wrong) = effects::read(e);
+        if let Some(m) = wrong {
+            // Its values may be the player's: the log has its keys only.
+            gay_formats::note!("{m}");
+        }
+        let Some(effect) = effect else { continue };
+        let v = &e[effect.name()];
+        match effect {
+            Effect::Sound => audio.sound(e),
+            Effect::SoundMake => audio.make(e),
+            Effect::SoundStop => audio.stop(e),
+            Effect::Music => audio.music(e),
+            Effect::Bus => audio.bus(e),
+            Effect::Volume => audio.volume(e),
+            Effect::Listener => audio.listener(e),
             // Said when the run was played (a take's movie plays it again).
-        } else if let Some(m) = e.get("log") {
-            let line = format!("[log] {}", m.as_str().map(str::to_string).unwrap_or_else(|| m.to_string()));
-            gay_core::notes::record(&line);
-            println!("{line}");
-        } else if e.get("mesh-make").is_some() || e.get("mesh-free").is_some() {
-            if let Some(g) = gpu.as_deref_mut() {
-                g.mesh_effect(e);
+            Effect::Log if gay_core::notes::hushed() => {}
+            Effect::Log => {
+                let line = format!("[log] {}", effects::text(v));
+                gay_core::notes::record(&line);
+                println!("{line}");
             }
-        } else if let Some(n) = e.get("image-drop") {
-            match (n.as_str(), gpu.as_deref_mut()) {
-                (Some(name), Some(g)) => g.drop_image(name),
-                (None, _) => gay_formats::note!("image-drop wants a name, not {n}"),
-                _ => {}
+            Effect::MeshMake | Effect::MeshFree => {
+                if let Some(g) = gpu.as_deref_mut() {
+                    g.mesh_effect(e);
+                }
             }
-        } else if let Some(v) = e.get("font-fallback") {
-            if let Some(g) = gpu.as_deref_mut() {
-                gay_desktop::sysfont::apply(g, v);
+            Effect::ImageDrop => {
+                if let (Some(name), Some(g)) = (v.as_str(), gpu.as_deref_mut()) {
+                    g.drop_image(name);
+                }
             }
-        } else if let Some(t) = e.get("title").and_then(Value::as_str) {
-            if let Some(w) = window {
-                w.set_title(t);
+            Effect::FontFallback => {
+                if let Some(g) = gpu.as_deref_mut() {
+                    gay_desktop::sysfont::apply(g, v);
+                }
             }
-        } else if e.get("window-drag").is_some() {
+            Effect::Title => {
+                if let (Some(w), Some(t)) = (window, v.as_str()) {
+                    w.set_title(t);
+                }
+            }
             // Only while a mouse button is held: the window then follows
             // the mouse until it is let go (a window with no title bar).
-            if let (Some(w), true) = (window, live)
-                && let Err(err) = w.drag_window()
-            {
-                gay_formats::note!("window-drag: {err}");
+            Effect::WindowDrag => {
+                if let (Some(w), true) = (window, live)
+                    && let Err(err) = w.drag_window()
+                {
+                    gay_formats::note!("window-drag: {err}");
+                }
             }
-        } else if let Some(f) = e.get("fullscreen") {
-            if let Some(w) = window {
-                let on = match f {
-                    Value::Bool(b) => *b,
-                    _ => w.fullscreen().is_none(), // "toggle" (or anything else)
-                };
-                set_fullscreen(w, on);
+            Effect::Fullscreen => {
+                if let Some(w) = window {
+                    // "toggle" (or anything else)
+                    set_fullscreen(w, v.as_bool().unwrap_or_else(|| w.fullscreen().is_none()));
+                }
             }
-        } else if let Some(t) = e.get("copy") {
-            if let Some(c) = clip.as_deref_mut() {
-                c.copy(t.as_str().map(str::to_string).unwrap_or_else(|| t.to_string()).as_str());
+            Effect::Copy => {
+                if let Some(c) = clip.as_deref_mut() {
+                    c.copy(&effects::text(v));
+                }
             }
-        } else if let Some(u) = e.get("open") {
-            match gay_desktop::opener::url(u) {
+            Effect::Open => match gay_desktop::opener::url(v) {
                 Ok(u) if sandbox::denies("open") => println!("[open] {u} (not opened: a sandboxed game, without --allow open)"),
                 Ok(u) if live => gay_desktop::opener::open(u),
                 Ok(u) => println!("[open] {u} (not opened: not a live window)"),
@@ -148,56 +143,52 @@ pub(crate) fn apply_effects(
                     gay_core::notes::record("[open] refused an address: open takes http, https and mailto only");
                     eprintln!("{m}");
                 }
+            },
+            Effect::ScreenKeyboard => {
+                if live {
+                    gay_desktop::screen_keyboard::apply(v);
+                }
             }
-        } else if let Some(v) = e.get("screen-keyboard") {
-            if live {
-                gay_desktop::screen_keyboard::apply(v);
-            }
-        } else if let Some(c) = e.get("cursor") {
-            match gay_desktop::windowfx::parse_cursor(c) {
+            Effect::Cursor => match gay_desktop::windowfx::parse_cursor(v) {
                 Ok(c) => {
                     if let (Some(w), Some(cur)) = (window, cursors.as_deref_mut()) {
                         cur.set(w, c);
                     }
                 }
                 Err(m) => gay_formats::note!("{m}"),
-            }
-        } else if let Some(r) = gay_desktop::gamepad::Rumble::parse(e) {
-            match r {
-                Ok(r) => {
+            },
+            Effect::Rumble => match gay_desktop::gamepad::Rumble::parse(e) {
+                Some(Ok(r)) => {
                     if !pads.as_deref_mut().is_some_and(|p| p.rumble(&r)) {
                         println!("{}", r.log_line());
                     }
                 }
-                Err(m) => gay_formats::note!("{m}"),
-            }
-        } else if e.get("save").is_some()
-            || e.get("_save").is_some()
-            || e.get("lobby").is_some()
-            || e.get("pack-forget").is_some()
-            || e.get("ask-close").is_some()
-            || e.get("ime").is_some()
-            || e.get("content-scale").is_some()
-            || e.get("take").is_some()
-            || e.get("update-again").is_some()
-            || e.get("wake-in").is_some()
-            || e.get("window").is_some()
-            || e.get("window-close").is_some()
-            || e.get("to-host").is_some()
-            || host::Hosts::is_effect(e)
-        {
-            // Game::update handles saves, App::finish_tick the lobby, takes (a live run's),
-            // pack-forget, ask-close, content-scale, update-again and wake-in (schedule)
-            // and windows (crates/gay-desktop/src/desk.rs), and host_after the hosted games.
-            // to-host goes to the hosting game (src/host.rs); a game that
-            // runs on its own has none, and its messages go nowhere.
-        } else if e.get("quit").is_some() {
-            keep = false;
-        } else {
-            // Its values may be the player's: the log has its keys only.
-            let keys = e.as_object().map(|m| m.keys().map(String::as_str).collect::<Vec<_>>().join(" "));
-            gay_core::notes::record(&format!("unknown effect: {}", keys.unwrap_or_default()));
-            eprintln!("unknown effect: {e}");
+                Some(Err(m)) => gay_formats::note!("{m}"),
+                None => {}
+            },
+            Effect::Quit => keep = false,
+            // Done by App::finish_tick.
+            Effect::Lobby | Effect::PackForget | Effect::AskClose | Effect::Ime | Effect::ContentScale | Effect::Take | Effect::UpdateAgain | Effect::WakeIn => {}
+            // By the game's other windows (crates/gay-desktop/src/desk.rs).
+            Effect::Window | Effect::WindowClose => {}
+            // By host_after; a game that no game hosts sends its to-host nowhere.
+            Effect::Game | Effect::ToHost => {}
+            // The answer to `gay edit --cmd` (src/tools/editcmd.rs), which has read it.
+            Effect::CmdReply => {}
+            // By the core (Game::update), which leaves none for here.
+            Effect::Pick
+            | Effect::Fs
+            | Effect::Load
+            | Effect::Http
+            | Effect::Secret
+            | Effect::Save
+            | Effect::KeptSave
+            | Effect::TickRate
+            | Effect::Locale
+            | Effect::Physics
+            | Effect::Source
+            | Effect::Video
+            | Effect::Notify => {}
         }
     }
     keep
@@ -390,5 +381,15 @@ mod tests {
             assert!(log.contains(line), "{line:?} in {log}");
         }
         assert!(!log.contains("a-secret"), "{log}");
+    }
+
+    /// The lint and the docs know the effects by gay-ys-host's list.
+    #[test]
+    fn the_lint_knows_the_same_effects() {
+        let mut names: Vec<&str> = Effect::ALL.iter().filter(|e| !matches!(e, Effect::KeptSave | Effect::CmdReply)).map(|e| e.name()).collect();
+        let mut lint = gay_ys_host::effects::EFFECTS.to_vec();
+        names.sort();
+        lint.sort();
+        assert_eq!(names, lint);
     }
 }

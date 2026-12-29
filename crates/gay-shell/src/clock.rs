@@ -3,6 +3,7 @@
 //! [`Clock::turn`] once for a turn-based one, and then waits for
 //! [`Clock::wait`].
 
+use crate::effects::Effect;
 use serde_json::Value;
 use std::time::Duration;
 
@@ -28,6 +29,9 @@ pub struct Asked {
 
 /// What `effect` asks of the clock (#477, #492), or what is wrong with it.
 pub fn asked(effect: &Value) -> Result<Asked, String> {
+    if !matches!(Effect::of(effect), Some(Effect::UpdateAgain | Effect::WakeIn)) {
+        return Ok(Asked::default());
+    }
     let again = effect.get("update-again").is_some_and(|v| v.as_bool() != Some(false));
     let wake = match effect.get("wake-in") {
         None => None,

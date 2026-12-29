@@ -3,7 +3,8 @@
 //! web/engine/src/shell.rs), so a rule is written once:
 //!
 //! - [`clock`]: when the game updates;
-//! - [`refresh`]: which updates wait for the screen's refresh.
+//! - [`refresh`]: which updates wait for the screen's refresh;
+//! - [`effects`]: what an effect asks for, and when rollback carries it out.
 //!
 //! Nothing here waits, draws or reads a clock. Each is told the time and what
 //! happened, and says what to do; the loop that waits stays with the window
@@ -12,4 +13,5 @@
 //! [`Duration`]: std::time::Duration
 
 pub mod clock;
+pub mod effects;
 pub mod refresh;

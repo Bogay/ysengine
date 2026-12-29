@@ -3,57 +3,6 @@ use gay_formats::auth::Account;
 use gay_formats::auth;
 use gay_formats::wire::VERSION;
 
-/// Every effect the engine knows has a place in rollback (plan D4/D5).
-/// A new effect lands in Commit until it is put somewhere else here.
-#[test]
-fn every_effect_has_a_rollback_class() {
-    use FxClass::*;
-    let cases = [
-        (json!({"physics": "add", "id": 1}), State),
-        (json!({"tick-rate": 30}), State),
-        (json!({"locale": "fr"}), State),
-            (json!({"locale": null}), State),
-        (json!({"video": "intro", "seek": 2}), State),
-        (json!({"sound": "hit"}), OneShot),
-        (json!({"sound": "hit", "volume": 0.5}), OneShot),
-        (json!({"rumble": 0, "strong": 1, "ms": 100}), OneShot),
-        (json!({"log": "hi"}), OneShot),
-        (json!({"sound": "engine", "id": "car"}), Voice),
-            (json!({"sound": "wind", "loop": true}), Voice),
-        (json!({"sound-stop": "car"}), Voice),
-            (json!({"sound-make": "blip", "samples": [0]}), Voice),
-        (json!({"music": "theme"}), Voice),
-        (json!({"volume": {"music": 0.5}}), Voice),
-        (json!({"save": "slot1", "data": {}}), Commit),
-        (json!({"_save": "_x", "data": {}}), Commit),
-        (json!({"lobby": "leave"}), Commit),
-        (json!({"http": "post", "url": "https://x", "from": 0}), Commit),
-        (json!({"mesh-make": "m", "positions": [0, 0, 0]}), Commit),
-        (json!({"mesh-free": "m"}), Commit),
-        (json!({"copy": "text"}), Commit),
-        (json!({"ask-close": true}), Commit),
-        (json!({"content-scale": 2}), Commit),
-        (json!({"font-fallback": "ja"}), Commit),
-        (json!({"title": "t"}), Commit),
-        (json!({"fullscreen": true}), Commit),
-        (json!({"cursor": "none"}), Commit),
-        (json!({"ime": false}), Commit),
-        (json!({"screen-keyboard": true}), Commit),
-        (json!({"quit": true}), Commit),
-        (json!({"something-new": 1}), Commit),
-        (json!({"fs": "read", "path": "a"}), Offline),
-        (json!({"game": "start", "id": "g"}), Offline),
-        (json!({"pick": [1, 2], "id": "p"}), Offline),
-        (json!({"load": "world"}), Offline),
-        (json!({"open": "https://example.com"}), Offline),
-        (json!({"update-again": true}), Offline),
-        (json!({"wake-in": 1}), Offline),
-    ];
-    for (e, want) in cases {
-        assert_eq!(fx_class(&e), want, "{e}");
-    }
-}
-
 /// Wait for a message of type `ty`, skipping others.
 fn expect(c: &Client, ty: &str) -> Value {
     loop {

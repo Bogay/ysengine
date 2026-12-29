@@ -3,6 +3,7 @@
 use gay_desktop::windowfx::WindowLooks;
 use super::*;
 use gay_core::sandbox;
+use gay_shell::effects::{Effect, content_scale, last};
 
 impl App {
     /// The logical canvas size: the configured one, or for a resizable game
@@ -151,26 +152,28 @@ impl App {
             k.effects(&fx);
         }
         self.schedule(&fx);
-        if let Some(c) = fx.iter().rev().find_map(|e| e.get("content-scale")) {
-            match content_scale(c) {
-                Ok(k) if k != self.content_scale => {
-                    self.content_scale = k;
-                    self.update_screen();
-                }
-                Ok(_) => {}
-                Err(m) => gay_formats::note!("{m}"),
-            }
+        // apply_effects says what is wrong with one that asks for no such zoom.
+        if let Some(k) = last(&fx, Effect::ContentScale).and_then(|v| content_scale(v).ok())
+            && k != self.content_scale
+        {
+            self.content_scale = k;
+            self.update_screen();
         }
-        if let Some(v) = fx.iter().rev().find_map(|e| e.get("ime")) {
+        if let Some(v) = last(&fx, Effect::Ime) {
             self.apply_ime(v);
         }
-        self.desk.queue(&fx);
+        for e in fx.iter().filter(|e| matches!(Effect::of(e), Some(Effect::Window | Effect::WindowClose))) {
+            self.desk.queue(e);
+        }
         // A window-drag of another window: the one it names, or the one
         // under the mouse (`true`).
         let fx: Vec<Value> = fx
             .into_iter()
             .filter(|e| {
-                let Some(d) = e.get("window-drag") else { return true };
+                if Effect::of(e) != Some(Effect::WindowDrag) {
+                    return true;
+                }
+                let d = &e["window-drag"];
                 let id = d.as_str().map(str::to_string).or_else(|| self.desk.mouse_in.clone());
                 match id.as_deref().and_then(|i| self.desk.extras.get(i)) {
                     Some(x) => {
@@ -190,7 +193,7 @@ impl App {
         // A game catching up after rejoining plays no one-shot sounds (or
         // rumbles) from the past; voices (an id, or a loop) still start, stop and change.
         let fx: Vec<Value> =
-            if self.quiet { fx.into_iter().filter(|e| !gay_desktop::audio::is_one_shot(e) && e.get("rumble").is_none()).collect() } else { fx };
+            if self.quiet { fx.into_iter().filter(|e| !gay_desktop::audio::is_one_shot(e) && Effect::of(e) != Some(Effect::Rumble)).collect() } else { fx };
         self.audio.game_started(self.game.starts, &self.game.config.buses);
         // Sounds with `at` are timed from the nominal time of the tick that made them.
         let rate = self.game.config.tick_rate;
@@ -198,12 +201,12 @@ impl App {
         // A replay leaves the clipboard alone, and opens no addresses.
         let live = self.replay.is_none();
         let clip = if live { Some(&mut self.clipboard) } else { None };
-        if let Some(a) = fx.iter().rev().find_map(|e| e.get("ask-close")) {
+        if let Some(a) = last(&fx, Effect::AskClose) {
             self.ask_close = a.as_bool().unwrap_or(false);
         }
         // Before a `quit` among the effects closes the game.
         if let Some(t) = &mut self.take {
-            for e in fx.iter().filter(|e| e.get("take").is_some()) {
+            for e in fx.iter().filter(|e| Effect::of(e) == Some(Effect::Take)) {
                 t.effect(e, &mut self.game);
             }
         }
@@ -226,10 +229,10 @@ impl App {
         self.input.set_locked(self.cursors.locked());
         // Replays only show what the lobby did.
         if self.replay.is_none() {
-            for e in fx.iter().filter(|e| e.get("lobby").is_some()) {
+            for e in fx.iter().filter(|e| Effect::of(e) == Some(Effect::Lobby)) {
                 self.lobby_effect(e);
             }
-            for e in fx.iter().filter(|e| e.get("pack-forget").is_some()) {
+            for e in fx.iter().filter(|e| Effect::of(e) == Some(Effect::PackForget)) {
                 // Kept packs are the launcher's: a sandboxed game can't remove them.
                 if sandbox::current().is_some_and(|a| !a.all) {
                     gay_formats::note_out!("[pack-forget] not done: a sandboxed game can't remove kept packs");

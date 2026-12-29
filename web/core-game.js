@@ -34,8 +34,8 @@
 //
 // Online play: the connection and the bookkeeping are engine.js's and
 // net.js's, and the ticks run on the core (`lockstepTick`, `advance`, `ask`).
-import { Game, fontList, isSourceEffect, playerLocales, serverOverrides } from './engine.js';
-import { hostMeshEffect } from './host-meshes.js';
+import { PAGE_EFFECTS } from './effects.js';
+import { Game, fontList, playerLocales, serverOverrides } from './engine.js';
 import { pageFolder, send } from './http.js';
 import { gameFile } from './fs.js';
 import { netEnv } from './net.js';
@@ -52,10 +52,6 @@ export function coreReads(path) {
   if (!path.startsWith('assets/') && !/^plugins\/[^/]+\/assets\//.test(path)) return true;
   return /\.(ttf|otf)$/i.test(path);
 }
-
-/** The effects the core has carried out itself, or that this mode leaves out:
- *  the page's `effect` must not see them. */
-const NOT_THE_PAGES = ['physics', 'locale', 'pick', 'fs', 'load', 'http', 'secret'];
 
 export class CoreGame extends Game {
   /** Ask the core: `{data}` with `fn(core)`'s answer, or `{error}`. */
@@ -208,6 +204,7 @@ export class CoreGame extends Game {
         return false;
       }
       this.core.setLive(!this.headless);
+      this.core.setHosted(this.headless);
       if (!this.headless) this.core.setPage(pageFolder());
       if (this.timeLimit) this.core.setTimeLimit(this.timeLimit);
     }
@@ -271,12 +268,10 @@ export class CoreGame extends Game {
     this.gameFx = this.headless ? [] : JSON.parse(this.core.initGames());
     // Init's meshes are there for the first frame; a hosted game's go to
     // its host's renderer, so a game opened paused shows them too.
-    for (const fx of JSON.parse(this.core.takeInitMeshes())) {
-      if (this.headless) hostMeshEffect(this, fx); else this.renderer?.meshEffect(JSON.stringify(fx));
-    }
+    for (const fx of JSON.parse(this.core.takeInitMeshes())) PAGE_EFFECTS.mesh(this, fx);
     this.followCore();
     this.audio.stopVoices();
-    for (const fx of [...JSON.parse(this.core.initWake()), ...JSON.parse(this.core.initPage())]) this.carry(fx);
+    this.carry(JSON.parse(this.core.pageEffects(JSON.stringify([...JSON.parse(this.core.initWake()), ...JSON.parse(this.core.initPage())]))));
   }
 
   /** What the page's loop reads and the core decides: the tick rate (a
@@ -538,15 +533,15 @@ export class CoreGame extends Game {
     this.lateMs += this.stats.lastMs;
   }
 
-  /** Rollback: one tick without view (engine.js rollbackRun, which sorts
-   *  the effects it answers by kind). The core has applied the ones that
-   *  are part of a frame (physics, tick-rate, locale), except `video`, which
-   *  is the page's. */
-  advance(input) {
+  /** Rollback: one tick without view (engine.js rollbackRun): what the page
+   *  does `now`, and the effects for `later`, when the tick is settled. The
+   *  core has applied the ones that are part of a frame (physics, tick-rate,
+   *  locale). `oneShots`: play the sounds and rumbles that no later run changes. */
+  advance(input, oneShots) {
     const r = this.ask((core) => {
       core.setNow(performance.now());
       core.setCatchingUp(this.catchingUp());
-      return JSON.parse(core.advance(JSON.stringify(input)));
+      return JSON.parse(core.advance(JSON.stringify(input), oneShots));
     });
     const error = r.error ?? this.core?.error();
     if (error) return { error: error.replace(/^update\(\): /, '') };
@@ -555,14 +550,14 @@ export class CoreGame extends Game {
     return r;
   }
 
-  /** A rollback tick's `save` waits until the tick is
-   *  settled (engine.js rollbackSettle), and then it is the core's to carry
-   *  out, as the ones an update makes are. */
-  effect(fx) {
-    if (!this.net?.rollback || !this.core || !('save' in fx || '_save' in fx)) return super.effect(fx);
-    for (const f of JSON.parse(this.core.commitSaves(JSON.stringify([fx])))) super.effect(f);
+  /** A rollback tick is settled (engine.js rollbackSettle): carry out the
+   *  effects that waited for it. */
+  commit(later) {
+    if (!later.length || !this.core) return;
+    const fx = JSON.parse(this.core.commit(JSON.stringify(later)));
     this.keepSaved();
     this.sendHttp();
+    this.carry(fx);
   }
 
   /** The core's update on `input`, and what it left for the page. False
@@ -582,7 +577,7 @@ export class CoreGame extends Game {
     if (this.far) this.far.input(JSON.parse(this.core.lastInput()));
     this.error = this.core.error() ?? null;
     // A window's size comes from its canvas in the view, which may be new this tick.
-    if (!shown && !this.error && fx.some((f) => 'window' in f)) {
+    if (!shown && !this.error && fx.some(([, f]) => 'window' in f)) {
       this.core.render();
       this.error = this.core.error() ?? null;
       shown = true;
@@ -600,20 +595,12 @@ export class CoreGame extends Game {
     this.syncSecrets();
     this.fsRequests.push(...JSON.parse(this.core.takeFs()));
     this.picks.push(...JSON.parse(this.core.takePicks()));
-    for (const f of fx) this.carry(f);
+    this.carry(fx);
     return true;
   }
 
-  /** Carry out an effect the core left for the page: a
-   *  hosted game (headless) hosts none itself, and its to-host messages wait
-   *  for its host (host.js reads `toHost`). */
-  carry(f) {
-    if (isSourceEffect(f)) this.sourceEffect(f);
-    else if ('video' in f) this.videoEffect(f);
-    else if (typeof f.notify === 'string') this.notifyEffect(f);
-    else if ('game' in f) { if (!this.headless) this.gameFx.push(f); }
-    else if ('to-host' in f) { if (this.headless) (this.toHost ??= []).push(f['to-host']); else this.onToHost?.(f['to-host']); }
-    else if ('pack-forget' in f) { if (!this.headless) this.keptGames.forget(f['pack-forget']); }
-    else if (!NOT_THE_PAGES.some((k) => k in f)) this.effect(f);
+  /** Carry out what the core left for the page: `[function, effect]` each. */
+  carry(fx) {
+    for (const [name, f] of fx) PAGE_EFFECTS[name](this, f);
   }
 }

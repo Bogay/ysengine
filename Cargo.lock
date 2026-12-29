@@ -2199,6 +2199,7 @@ dependencies = [
 name = "gay-shell"
 version = "0.8.0"
 dependencies = [
+ "gay-formats",
  "serde_json",
 ]
 

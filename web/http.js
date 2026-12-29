@@ -12,8 +12,6 @@
 import { loadEngine } from './wasm.js';
 import { pickedFile } from './picked.js';
 
-export const isHttpEffect = (e) => typeof e?.http === 'string';
-
 /** Read a response's body into `d` (the engine's HttpDownload) a chunk
  *  at a time, until it ends or `d` says to stop; `progress(d)` after each. */
 async function readBody(resp, d, progress) {
