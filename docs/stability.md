@@ -161,6 +161,9 @@ defn init(env):
   saved =: upgrade(saved-data(env))
 ```
 
+With [cloud-save](plugins/cloud-save.md#a-save-from-a-newer-version-of-the-game) an older version of the game on
+another device could overwrite the new saves: raise its `"save-version"` together with the `version` here.
+
 ## Making a format change (for engine developers)
 
 1. Raise the number in `crates/gay-formats/src/version.rs` (the browser runs the same file) and

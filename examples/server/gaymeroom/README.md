@@ -1,10 +1,12 @@
 # GAYmeroom: one server for several games
 
 GAYmeroom ("game room") is a server put together from [server plugins](../../../docs/server.md#built-in-plugins):
-each is wired by a few lines in `main.ys`, and `config/games.yaml` says which games it serves. It has four parts:
+each is wired by a few lines in `main.ys`, and `config/games.yaml` says which games it serves. It has five parts:
 
 - **Players' accounts**, from the [auth plugin](../../../docs/plugins/auth.md#players-of-a-game): a game makes one
   without asking for a name or a password, and a code signs the player in on another device.
+- **Cloud saves**, from the [cloud-save plugin](../../../docs/plugins/cloud-save.md): a player's save slots follow them
+  to another device. Keepsake is a game with them: `gay run examples/games/keepsake`.
 - **Works shared by a link**, from the [creation-links plugin](../../../docs/plugins/creation-links.md): a game
   uploads what a player made and gets a link, whoever has the link opens it, and the player who uploaded it can
   delete it.
@@ -22,6 +24,7 @@ target/release/gay-server test examples/server/gaymeroom --db   # what it refuse
 target/release/gay script tests/server/creation-links.e2e.ys    # whole uploads, on both targets
 target/release/gay script tests/server/shelf-authors.e2e.ys     # authors and their games
 target/release/gay script tests/server/players.e2e.ys           # accounts and codes
+target/release/gay script tests/server/cloud-save.e2e.ys        # save slots
 ```
 
 ## Adding a game
@@ -33,6 +36,7 @@ that isn't there, and a part that the game's entry doesn't name.
 |---|---|
 | `name` | what players see |
 | `play` | where the game runs in a browser, for the button on a work's page |
+| `saves` | cloud saves: `slots`, how many an account has (8), and `slot-kb`, the size of one (60). `{}` for those |
 | `creations` | works shared by a link: `id`, the game's package id, and `kinds`, the kinds it takes |
 
 ## Settings
@@ -55,7 +59,8 @@ shows once ([Authors](../../../docs/plugins/shelf.md#authors)). An author has 20
 
 **Players** has every account. A player who lost their devices gets a new code there, and nobody checks who asks:
 ask first for the account's name, which the game shows them. An account can be stopped, or deleted with everything in it.
-Every night the accounts with no device left and nothing in them go.
+**Saves** shows
+what is in a save, for a player who asks about one, and each look goes in the log. Every night the accounts with no device left and nothing in them go.
 
 The same works from a script:
 

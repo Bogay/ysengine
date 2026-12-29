@@ -62,7 +62,7 @@ with an editor widget for them (the sketch's Sound and the editor's Sound effect
 and its licence, and [windows](plugins/windows.md) has helpers for games with several windows (boxes
 on the desktop, overlaps, shrinking windows), and [world-update](plugins/world-update.md) keeps the
 signed worlds a hub hosts up to date while the player is in them, and [cloud-save](plugins/cloud-save.md) keeps save
-slots on a server too (the gay-server app `examples/server/cloud-saves`), so progress follows the
+slots on a server too (the gay-server app `examples/server/gaymeroom`), so progress follows the
 player to another device, and [cart](plugins/cart.md) plays a [cartridge](cartridges.md) loaded from
 a URL, [chunk](plugins/chunk.md) says which chunks of a big world to make and drop around the
 player, [toon](plugins/toon.md) draws 3D models cel-shaded, with outlines, [vrm](plugins/vrm.md)

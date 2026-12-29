@@ -1,11 +1,12 @@
 !ys-0
 # The cloud-save plugin: the requests it makes and what it does with the
-# server's answers (examples/server/cloud-saves answers these the same way; its
-# e2e.mjs checks the server side).
+# server's answers. The server's side is tests/server/cloud-save.e2e.ys, and
+# examples/server/cloud-saves, whose accounts are tokens, answers the same way.
 
 URL =: "http://localhost:8788"
 SAVES =: "http://localhost:8788/games/mash/saves"
-AUTH =:: {"Authorization": {"secret": "cloud-save"}}
+KEY =: "player-key.localhost_8788"
+AUTH =: hash-map("Authorization" hash-map("secret" KEY))
 opts =:: {"url": "http://localhost:8788/", "game": "mash"}
 
 defn step(s in): cloud-save-step(s merge(hash-map("dt" 0.016) in))
@@ -18,11 +19,13 @@ s0 =: cloud-save-start({"best" 3} {"saves" {"main" {"best" 3} "other" 1}} opts)
 r0 =: step(s0 {})
 
 # No token kept yet: signed out, until the player signs up.
-NO-SECRET =: 'http: no secret named "cloud-save"'
+NO-SECRET =: 'http: no secret named "player-key.localhost_8788"'
 out =: step(r0.0 ans("cloud-save/pull" {"ok" false "status" 0 "error" NO-SECRET}))
 up =: step(cloud-save-sign-up(out.0) {})
 signed =: step(up.0 ans("cloud-save/sign-up" {"ok" true "status" 201 "body" {"account" "a_1" "token" "cs_t"}}))
 pull2 =: step(signed.0 {})
+# A server that knows the key itself sends no token.
+keyed =: step(up.0 ans("cloud-save/sign-up" {"ok" true "status" 201 "body" {"ok" true "account" "guest-1"}}))
 
 # The server has nothing: this machine's slot goes up as a new one (base 0).
 pushed =: step(pull2.0 ans("cloud-save/pull" ok({})))
@@ -54,6 +57,24 @@ same =: step(step(s1 {}).0 ans("cloud-save/pull" ok({"main" {"version" 1 "at" 5 
 dirty-meta =: assoc-in(kept-meta ["slots" "main" "dirty"] true)
 s2 =: cloud-save-start({} {"saves" {"main" {"best" 4} "_cloud-save" dirty-meta}} merge(opts {"on-conflict" "local"}))
 mine =: step(step(s2 {}).0 ans("cloud-save/pull" ok({"main" {"version" 2 "at" 5 "data" {"best" 8}}})))
+
+# With "save-version" 2: sent with each write, and a slot in form 3 is left alone.
+v2 =: merge(opts {"save-version" 2})
+s4 =: cloud-save-start({} {"saves" {"main" {"best" 4} "_cloud-save" dirty-meta}} v2)
+r4 =: step(s4 {})
+wrote2 =: step(r4.0 ans("cloud-save/pull" ok({"main" {"version" 1 "save-version" 1 "data" {"best" 3}}})))
+newer3 =: step(r4.0 ans("cloud-save/pull" ok({"main" {"version" 2 "save-version" 3 "at" 5 "data" {"best" 8}}})))
+kept3 =: step(step(cloud-save-game(newer3.0 {"best" 5}) {}).0 {"dt" 9})
+# The updated game, started after an older copy that had synced version 1 met
+# version 2 in a newer form, and saved here: it asks.
+back-meta =: hash-map("url" kept-meta.url "game" "mash" "slots" get-in(kept3.0 ["cloud-save" "meta"]))
+s5 =: cloud-save-start({} {"saves" {"main" {"best" 5} "_cloud-save" back-meta}} merge(opts {"save-version" 3}))
+back =: step(step(s5 {}).0 ans("cloud-save/pull" ok({"main" {"version" 2 "save-version" 3 "at" 5 "data" {"best" 8}}})))
+away =: step(step(cloud-save-sign-out(synced.0) {}).0 ans("cloud-save/sign-out" {"ok" false "status" 401 "body" {"code" "signed-out" "error" "x"}}))
+out =: step(step(cloud-save-sign-out(synced.0) {}).0 ans("cloud-save/sign-out" {"ok" true "status" 200 "body" {"ok" true}}))
+raced =: step(due.0 ans("cloud-save/put/main" {"ok" false "status" 409 "body" {"code" "update-needed" "version" 2 "save-version" 2 "at" 5 "data" {"best" 8}}}))
+updated =: step(r4.0 ans("cloud-save/pull" ok({"main" {"version" 2 "save-version" 2 "at" 5 "data" {"best" 8}}})))
+bad-form =: try(do(cloud-save-start({} {} merge(opts {"save-version" "2"})) nil) catch(Exception e ex-message(e)))
 # Another server or game: what was synced doesn't count.
 s3 =: cloud-save-start({} {"saves" {"main" {"best" 4} "_cloud-save" kept-meta}} merge(opts {"game" "other"}))
 
@@ -63,14 +84,19 @@ coded =: step(code.0 ans("cloud-save/code" {"ok" true "status" 201 "body" {"code
 link =: step(cloud-save-link(r0.0 "7f3a2 9c01b") {})
 # A token the server no longer knows: signed out, and forgotten.
 gone =: step(due.0 ans("cloud-save/put/main" {"ok" false "status" 401 "body" {"error" "unknown token"}}))
+last-one =: step(step(cloud-save-sign-out(synced.0) {}).0 ans("cloud-save/sign-out" {"ok" false "status" 409 "body" {"ok" false "code" "last-device" "error" "x"}}))
+sure =: step(cloud-save-sign-out(last-one.0 true) {})
+more =: step(step(cloud-save-delete-account(synced.0) {}).0 ans("cloud-save/delete" {"ok" false "status" 503 "body" {"code" "more" "error" "x"}}))
+stopped =: step(due.0 ans("cloud-save/put/main" {"ok" false "status" 403 "body" {"code" "disabled" "error" "stopped"}}))
 left =: step(step(cloud-save-sign-out(synced.0) {}).0 ans("cloud-save/sign-out" ok({"signed-out" true})))
 
 =>: check(
   expect("start pulls the synced slots" r0.1 [{"http" "get" "id" "cloud-save/pull" "url" str(SAVES "?slot=main") "headers" AUTH}])
   expect("starting" cloud-save-status(r0.0) "starting")
   expect("no token, signed out" [cloud-save-status(out.0) names(out)] ["signed-out" ["signed-out"]])
-  expect("sign up" up.1 [{"http" "post" "id" "cloud-save/sign-up" "url" str(URL "/accounts") "body" {}}])
-  expect("the token is kept as a secret" signed.1 [{"secret" "set" "name" "cloud-save" "value" "Bearer cs_t"} {"http" "get" "id" "cloud-save/pull" "url" str(SAVES "?slot=main") "headers" AUTH} {"_save" {"url" URL "game" "mash" "slots" {"main" {"version" 0 "dirty" true}}} "slot" "_cloud-save"}])
+  expect("sign up" up.1 [{"secret" "make" "name" KEY} {"http" "post" "id" "cloud-save/sign-up" "url" str(URL "/accounts") "body" {} "headers" AUTH}])
+  expect("the key signs in" [first(keyed.1) names(keyed) cloud-save-account(keyed.0)] [{"http" "get" "id" "cloud-save/pull" "url" str(SAVES "?slot=main") "headers" AUTH} ["signed-in"] "guest-1"])
+  expect("a token is kept as a secret" signed.1 [{"secret" "set" "name" KEY "value" "Bearer cs_t"} {"http" "get" "id" "cloud-save/pull" "url" str(SAVES "?slot=main") "headers" AUTH} {"_save" {"url" URL "game" "mash" "slots" {"main" {"version" 0 "dirty" true}}} "slot" "_cloud-save"}])
   expect("signed in" [names(signed) cloud-save-account(signed.0)] [["signed-in"] "a_1"])
   expect("the token never enters the state" clojure::string/includes?(pr-str(signed.0) "cs_t") false)
   expect("a new slot goes up with base 0" pushed.1 [{"http" "post" "id" "cloud-save/put/main" "url" str(SAVES "/main") "body" {"data" {"best" 3} "base" 0} "headers" AUTH}])
@@ -92,6 +118,19 @@ left =: step(step(cloud-save-sign-out(synced.0) {}).0 ans("cloud-save/sign-out" 
   expect("on-conflict local sends this one over version 2" get(first(mine.1) "body") {"data" {"best" 4} "base" 2})
   expect("another game starts over" get-in(s3 ["cloud-save" "meta"]) {})
   expect("a link code" [cloud-save-code(coded.0) names(coded)] [{"code" "7F3A2-9C01B" "expires" 99} ["code"]])
-  expect("signing in with a code" get(first(link.1) "body") {"code" "7f3a2 9c01b"})
-  expect("a 401 signs out and forgets the token" [first(gone.1) cloud-save-status(gone.0)] [{"secret" "set" "name" "cloud-save" "value" nil} "signed-out"])
+  expect("signing in with a code" get(second(link.1) "body") {"code" "7f3a2 9c01b"})
+  expect("a 401 signs out and keeps the key" [filterv(\(get(_ "secret")) gone.1) cloud-save-status(gone.0)] [[] "signed-out"])
+  expect("a save goes up with its form" get(first(wrote2.1) "body") {"data" {"best" 4} "base" 1 "save-version" 2})
+  expect("a newer form is left alone" [filterv(\(get(_ "http")) newer3.1) newer3.2 cloud-save-status(newer3.0)] [[] [{"name" "update-needed" "slot" "main" "save-version" 3 "at" 5}] "update-needed"])
+  expect("the game still saves here, and sends nothing" [filterv(\(get(_ "http")) kept3.1) cloud-save-status(kept3.0)] [[] "update-needed"])
+  expect("the updated game asks, and sends nothing over it" [filterv(\(get(_ "http")) back.1) names(back)] [[] ["conflict"]])
+  expect("a sign-out the server refuses keeps the key" [filterv(\(get(_ "secret")) away.1) cloud-save-status(away.0)] [[] "signed-out"])
+  expect("one it takes forgets it" count(filterv(\(get(_ "secret")) out.1)) 1)
+  expect("a newer form that came first" [names(raced) cloud-save-status(raced.0)] [["update-needed"] "update-needed"])
+  expect("its own form is a conflict as ever" names(updated) ["conflict"])
+  expect("a form that is no number" some?(re-find(/whole number from 1/ str(bad-form))) true)
+  expect("the last device is asked" names(last-one) ["last-device"])
+  expect("and says so" get(first(sure.1) "body") {"last" true})
+  expect("deleting goes on until it is done" [names(more) get(first(more.1) "url")] [[] str(URL "/account/delete")])
+  expect("a stopped account" [first(stopped.2) contains?(get-in(stopped.0 ["cloud-save" "wait"]) "main")] [{"name" "error" "error" "stopped" "code" "disabled" "slot" "main"} false])
   expect("sign out" [names(left) cloud-save-status(left.0)] [["signed-out"] "signed-out"]))

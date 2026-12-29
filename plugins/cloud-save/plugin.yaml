@@ -1,8 +1,9 @@
 # An optional plugin (docs/plugins/cloud-save.md): a game's save slots kept
-# on a server too (examples/server/cloud-saves, a gay-server app), so progress follows
-# the player to another device. A game turns it on with `requires: [cloud-save]`.
+# on a server too, so progress follows the player to another device. The top-level file
+# is the game's (config `requires: [cloud-save]`), server/ and migrations/ are the
+# gay-server app's (app.yaml `requires: [rate-limit, auth, cloud-save]`).
 name: cloud-save
 version: "0.1.0"
 engine: "0.8"
 kind: ys
-description: Cloud saves - save slots synced to a gay-server backend (examples/server/cloud-saves) over http, with token accounts, link codes for a second device and conflicts by version.
+description: Cloud saves - save slots synced to a gay-server app over http, with accounts that need no password, link codes for a second device, conflicts by version, and a guard for saves from a newer version of the game.

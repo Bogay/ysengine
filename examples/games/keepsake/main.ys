@@ -1,19 +1,20 @@
 !ys-0
 
 # KEEPSAKE: a small garden whose save follows you, with the cloud-save
-# plugin (docs/plugins/cloud-save.md) and its server, examples/server/cloud-saves.
+# plugin (docs/plugins/cloud-save.md) and a server that has it, examples/server/gaymeroom.
 # Click a bed to plant, click again to water it, and pick it once it flowers.
 # The garden is saved here at once and sent to the server once it has stayed
 # the same for two seconds.
 #
-#   gay-server dev examples/server/cloud-saves       the server, in another terminal (port 8788)
+#   gay-server dev examples/server/gaymeroom         the server, in another terminal (port 7882)
 #   gay run examples/games/keepsake
 #
 # "Sign up" makes an account. On another machine (or a copy of the game
 # folder, or the browser), "Get a code" on the first and type it into "Link"
 # on the second: the garden comes over. If both changed it while apart, the
 # game asks which one to keep. Without the server it says it's offline and
-# keeps trying; the garden still saves here.
+# keeps trying; the garden still saves here. A garden from a newer version of the
+# game stays on the server untouched, and the game says to update it.
 
 W =: 640
 H =: 360
@@ -22,7 +23,9 @@ ROWS =: 4
 CELL =: 54
 GX =: 24
 GY =: 70
-SERVER =: 'http://localhost:8788'
+# What a saved garden looks like: this goes up when an older Keepsake could no
+# longer read it.
+SAVE-VERSION =: 1
 
 defn config()::
   title: Keepsake
@@ -30,7 +33,7 @@ defn config()::
   width:: W
   height:: H
   background: '#1d2420'
-  http: {hosts: [localhost:8788]}
+  http: {servers: {saves: 'http://localhost:7882'}}
   engine: "0.2"
   requires: [cloud-save]
 
@@ -40,8 +43,8 @@ DEFAULT =::
 
 defn init(env):
   garden =: load-save(env DEFAULT)
-  s =: hash-map("garden" garden "ui" ui-new() "code" "" "note" "")
-  =>: cloud-save-start(s env {"url" SERVER "game" "keepsake" "settle" 2})
+  s =: hash-map("garden" garden "ui" ui-new() "code" "" "note" "" "last" false)
+  =>: cloud-save-start(s env {"url" env.servers.saves "game" "keepsake" "settle" 2 "save-version" SAVE-VERSION})
 
 # ---- the garden
 
@@ -75,7 +78,7 @@ LABEL =::
 
 defn panel(s ui):
   st =: cloud-save-status(s)
-  ui =: ui-label(ui str(LABEL.cloud clojure::string/replace(st "-" " ")) PX 70)
+  ui =: ui-label(ui str(LABEL.cloud clojure::string/replace(st "-" " ")) PX 70 {"size" 1.5})
   ui =: ui-label(ui s.note PX 96 {"color" "muted" "size" 1})
   cond:
     st == "starting": ui
@@ -90,7 +93,7 @@ defn panel(s ui):
       code =: cloud-save-code(s)
       ui =: ui-button(ui "code" [PX 124 236 30] "Get a code")
       ui =: if(code ui-label(ui str(LABEL.code get(code "code")) PX 166 {"size" 1.5}) ui)
-      =>: ui-button(ui "sign-out" [PX 210 236 30] "Sign out")
+      =>: ui-button(ui "sign-out" [PX 210 236 30] if(s.last "Really?" "Sign out"))
 
 defn panel-clicks(s ui):
   cond:
@@ -100,7 +103,7 @@ defn panel-clicks(s ui):
         then: cloud-save-link(assoc(s "code" "") s.code)
         else: s
     ui-clicked?(ui "code"): cloud-save-link-code(s)
-    ui-clicked?(ui "sign-out"): cloud-save-sign-out(s)
+    ui-clicked?(ui "sign-out"): cloud-save-sign-out(assoc(s "last" false) s.last)
     ui-clicked?(ui "keep-local"): cloud-save-resolve(s "main" "local")
     ui-clicked?(ui "keep-cloud"): cloud-save-resolve(s "main" "cloud")
     else: s
@@ -112,6 +115,8 @@ defn on-cloud(s e):
     e.name == "signed-in": assoc(s "note" "signed in")
     e.name == "signed-out": assoc(s "note" "")
     e.name == "conflict": assoc(s "note" "both changed apart; keep which?")
+    e.name == "update-needed": assoc(s "note" "update Keepsake to get your garden")
+    e.name == "last-device": assoc(s "note" "no other device has this garden" "last" true)
     e.name == "code": assoc(s "note" "type it into Link elsewhere")
     e.name == "error": assoc(s "note" str(get(e "error")))
     else: s

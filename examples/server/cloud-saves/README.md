@@ -12,6 +12,7 @@ target/release/gay-server test examples/server/cloud-saves --db # test/saves.yam
 target/release/gay script tests/server/cloud-saves.e2e.ys   # every flow over HTTP
 ```
 
-`examples/games/keepsake` talks to it on port 8788. The API and the settings
+The [cloud-save](../../../docs/plugins/cloud-save.md) plugin talks to it, on port 8788. New servers use the plugin's own
+server half ([gaymeroom](../gaymeroom/)). The API and the settings
 (`ALLOW_ORIGIN`, `SIGNUP_KEY`, `PER_MINUTE`, `SLOTS`, `SLOT_KB`, `KEEP_DAYS`) are in
-[docs/plugins/cloud-save.md](../../../docs/plugins/cloud-save.md#the-server).
+[docs/plugins/cloud-save.md](../../../docs/plugins/cloud-save.md#the-older-server).

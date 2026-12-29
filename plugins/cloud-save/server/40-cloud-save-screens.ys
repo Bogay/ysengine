@@ -1,0 +1,58 @@
+# cloud-save: what the operator sees of players' saves, as a screen of the
+# admin plugin (docs/plugins/admin.md): to look at a save a player asks about.
+# Every look at one is in the log, as the data is the player's.
+
+# The rows of the saves' screen.
+defn cloud-save-rows(req q):
+  ask: sql('SELECT s.id, s.game, s.slot, a.name AS player, s.version, s.save_version, s.size, s.at FROM cloud_saves s JOIN accounts a ON a.id = s.account WHERE s.data IS NOT NULL AND instr(a.name || char(10) || s.game, lower(?)) > 0 ORDER BY s.at DESC, s.id LIMIT ? OFFSET ?' q.search q.limit q.offset) identity
+
+# One save, for its page.
+defn cloud-save-one(req id):
+  ask sql('SELECT s.*, a.name AS player FROM cloud_saves s JOIN accounts a ON a.id = s.account WHERE s.id = ?' id):
+    fn(r):
+      row =: first(get(r 'rows'))
+      =>: when(row hash-map('title' str(row.game ' / ' row.slot) 'row' row 'fields' cloud-save-fields(row)))
+
+defn- cloud-save-fields(row)::
+- {title: {en: Player, zh: 玩家}, value:: row.player}
+- {title: {en: Saved, zh: 存檔時間}, kind: time, value:: row.at}
+- {title: {en: Written, zh: 寫入次數}, kind: number, value:: row.version}
+- {title: {en: Save version, zh: 存檔格式版本}, kind: number, value:: row.save_version}
+- {title: {en: Size, zh: 大小}, kind: size, value:: row.size}
+- {title: {en: Data, zh: 內容}, kind: words, value:: row.data}
+
+defn- cloud-save-remove(id):
+  ask sql('DELETE FROM cloud_saves WHERE id = ?' id):
+    fn(r):
+      cond:
+        not(get(r 'ok')): hash-map('error' get(r 'error'))
+        get(r 'changes') == 0: hash-map('error' 'no such save')
+        else: nil
+
+defn- cloud-save-numbers(req):
+  ask sql('SELECT (SELECT count(*) FROM cloud_saves WHERE data IS NOT NULL) AS n, (SELECT bytes FROM cloud_saves_total) AS bytes'):
+    fn(r):
+      row =: first(get(r 'rows'))
+      =>:
+        vector:
+          hash-map('title' {'en' 'Saves' 'zh' '存檔數'} 'kind' 'number' 'value' get(row 'n'))
+          hash-map('title' {'en' 'Together' 'zh' '合計大小'} 'kind' 'size' 'value' get(row 'bytes'))
+
+# The operator's screen, for the admin plugin's option 'screens'.
+CLOUD-SAVE-SCREENS =::
+- name: saves
+  title: {en: Saves, zh: 存檔}
+  search: {en: Player or game, zh: 玩家或遊戲}
+  log-views: true
+  columns:
+    game: {title: {en: Game, zh: 遊戲}}
+    slot: {title: {en: Slot, zh: 欄位}}
+    player: {title: {en: Player, zh: 玩家}}
+    save_version: {title: {en: Save version, zh: 存檔格式版本}, kind: number}
+    size: {title: {en: Size, zh: 大小}, kind: size}
+    at: {title: {en: Saved, zh: 存檔時間}, kind: time}
+  overview:: cloud-save-numbers
+  rows:: cloud-save-rows
+  detail:: cloud-save-one
+  actions:
+    delete: {title: {en: Delete (a device that has it sends it again), zh: 刪除（還有這份存檔的裝置會再傳上來）}, confirm: true, do:: \(do(_1 _3 cloud-save-remove(_2)))}
