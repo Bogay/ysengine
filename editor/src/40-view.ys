@@ -384,7 +384,7 @@ defn ed-view-input(s ui r in):
     (cam && s.pan): vector(assoc(s "pan" nil) [])
     (cam && inside && (get(p "mouse-right") || get(p "mouse-middle"))): vector(assoc(s "pan" hash-map("at" m "cam" s.cam)) [])
     (cam && inside && not(zero?(wheel))): vector(ed-zoom(s r m wheel) [])
-    ed-tool-has?(s "view-input"): ed-tool-call(s "view-input" [s ui r in] vector(s []))
+    ed-tool-has?(s "view-input"): ed-tool-call-fx(s "view-input" [s ui r in])
     else: ed-select-view-input(s ui r in)
 
 # ---- drawn over the view

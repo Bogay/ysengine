@@ -61,6 +61,24 @@ defn ed-tool-fn(tool part):
   v =: resolve(symbol(str("ed-" tool "-" part)))
   when v: deref(v)
 
+# What plugin p may read and write (its plugin.yaml's wants: files:), as the
+# "scope" of an fs request, or nil: the whole folder when it has no wants:,
+# and for the built-in tools.
+defn ed-plugin-scope(p):
+  wants =: get(plugin-info(p) "wants")
+  when map?(wants):
+    files =: get(wants "files")
+    =>: hash-map("plugin" p "read" get(files "read" []) "write" get(files "write" []))
+
+# r, the [s fx] a hook of plugin p returned, with p's scope on its fs
+# requests: the engine refuses a path outside it (crates/gay-core/src/fs_scope.rs).
+# Every place that takes effects from a plugin goes through here.
+defn ed-plugin-scoped(p r):
+  scope =: when(seq(r.1) ed-plugin-scope(p))
+  if scope:
+    then: vector(r.0 mapv(\(if(get(_ "fs") assoc(_ "scope" scope) _)) r.1))
+    else: r
+
 # A plugin of the editor (editor/plugins/<t>/, see docs/plugins.md) that
 # defines any of the ed-<t>-* hooks above is a tool too, after the built-in
 # ones. Its files load with the editor's by file name, so number them after
@@ -71,12 +89,13 @@ ED-HOOKS =:: [panel, edits, view-input, camera?, overlay, markers?, viewport, la
 # every update whichever tool is on, after the agent's command: for work that
 # goes on in the background (the blender-import plugin's Watch). It is not a
 # tool hook, so it alone doesn't make the plugin a tool.
-defn ed-plugin-update-1(in r f):
-  x =: f(r.0 in)
+defn ed-plugin-update-1(in r p):
+  f =: ed-tool-fn(p "update")
+  x =: ed-plugin-scoped(p f(r.0 in))
   =>: vector(x.0 vec(concat(r.1 x.1)))
 
 defn ed-plugin-updates(s in):
-  reduce: partial(ed-plugin-update-1 in) vector(s []) keep(\(ed-tool-fn(_ "update")) plugins())
+  reduce: partial(ed-plugin-update-1 in) vector(s []) filter(\(ed-tool-fn(_ "update")) plugins())
 
 # Any tool or plugin may also define ed-<p>-sel-overlay(s r ids) ->
 # [draw...]: what it shows of the selected entities (ids) over the view
@@ -116,6 +135,10 @@ defn ed-tools():
 defn ed-tool-call(s part args default):
   f =: ed-tool-fn(get(s "tool" "select") part)
   if f: apply(f args) default
+
+# The same for a hook that returns [s fx].
+defn ed-tool-call-fx(s part args):
+  ed-plugin-scoped: get(s "tool" "select") ed-tool-call(s part args vector(s []))
 
 defn ed-tool-has?(s part): boolean(ed-tool-fn(get(s "tool" "select") part))
 

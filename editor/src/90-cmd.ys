@@ -1074,8 +1074,12 @@ ED-CMDS =::
 # keeps {"plugin" p ...} in s.cmd-wait; ed-p-cmd-step(s in) -> [s fx] then
 # runs on each update until it replies and takes cmd-wait off.
 defn ed-plugin-cmds():
-  fns =: keep(\(ed-tool-fn(_ "cmds")) plugins())
-  =>: reduce(fn([m f] merge(m f())) hash-map() fns)
+  reduce: ed-plugin-cmds-1 hash-map() filter(\(ed-tool-fn(_ "cmds")) plugins())
+
+# m with plugin p's commands, whose effects stay in p's scope (25-tools.ys).
+defn ed-plugin-cmds-1(m p):
+  row =: fn([[name h]] [name assoc(vec(h) 0 \(ed-plugin-scoped(p apply(first(h) [_1 _2]))))])
+  =>: into(m map(row apply(ed-tool-fn(p "cmds") [])))
 
 # {cmd: commands}: every command's name and what its plugin says of it.
 defn ed-cmd-commands(s c by):
@@ -1088,7 +1092,7 @@ defn ed-cmd-commands(s c by):
 defn ed-cmd-plugin-step(s in):
   p =: get-in(s ["cmd-wait" "plugin"])
   f =: p && ed-tool-fn(p "cmd-step")
-  if f: f(s in) vector(s [])
+  if f: ed-plugin-scoped(p f(s in)) vector(s [])
 
 # by: "agent" for one connected to the window (37-agent.ys), else nil.
 defn ed-cmd-run:

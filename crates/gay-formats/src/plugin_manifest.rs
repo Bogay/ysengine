@@ -23,7 +23,7 @@
 //! sees: `plugins()` and `plugin-info(name)` (crates/gay-core/prelude/00-core.ys).
 //! [`setup`] puts them together.
 //!
-//! This file depends on load.rs, pack_exports.rs and version.rs only
+//! This file depends on load.rs, pack_exports.rs, plugin_wants.rs and version.rs only
 //! (crates/fuzz-cases fuzzes it).
 
 use crate::load::{load, Yaml};
@@ -253,6 +253,7 @@ pub fn check(name: &str, v: &Value) -> Result<(Value, Vec<String>), String> {
     renamed_of(&file, m.get("renamed"))?;
     prefix_of(&file, name, m.get("prefix"))?;
     opens_of(&file, m.get("opens"))?;
+    crate::plugin_wants::files_of(&file, m.get("wants"))?;
     license_file_of(&file, m.get("license_file"))?;
     crate::pack_exports::exports_of(&file, m.get("exports"))?;
     Ok((Value::Object(m), warnings))

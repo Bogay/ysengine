@@ -47,6 +47,7 @@ pub mod pack_exports;
 #[cfg(feature = "archive")]
 pub mod package;
 pub mod plugin_manifest;
+pub mod plugin_wants;
 #[cfg(feature = "archive")]
 pub mod release;
 pub mod save_slot;

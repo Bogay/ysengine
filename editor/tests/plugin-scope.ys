@@ -1,0 +1,33 @@
+!ys-0
+# A plugin's fs requests carry what its plugin.yaml's wants: lists
+# (25-tools.ys ed-plugin-scoped); the engine refuses the rest
+# (crates/gay-core/src/fs_scope.rs).
+
+doc =::
+  entities:
+  - {id: a, pos: [10, 20]}
+
+listed =:: {fs: {scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+
+s2 =: test-step(test-step(test-init(1) listed) {"fs" {"open" {"data" doc}}})
+on =: \(ed-pick-tool-name(s2 _))
+# What the tool t asks for when it is picked: [id scope] of each fs request.
+first-asks =: fn([t] mapv(\([get(_ "id") get-in(_ ["scope" "write"])]) filter(\(get(_ "fs")) second(test-update(on(t) {})))))
+own =: ed-plugin-scoped("ruler" vector(s2 vector({"fs" "read" "id" "r" "path" "main.ys"} {"sound" "x"})))
+# A plugin with no wants: (a hand-made one) keeps the whole folder.
+free =: ed-plugin-scoped("no-such-plugin" vector(s2 vector({"fs" "read" "id" "r" "path" "main.ys"})))
+# A command's effects, and a waiting command's, are the plugin's too.
+cmd =: ed-cmd-run(s2 {"cmd" "blender-import" "file" "models/a.blend" "dry-run" true})
+# A plugin can't give itself another's scope.
+forged =: ed-plugin-scoped("ruler" vector(s2 vector({"fs" "write" "scope" {"plugin" "ruler" "write" ["**"]}})))
+
+=>: check(
+  expect("every plugin of the editor says what it wants" filterv(\(nil?(get(plugin-info(_) "wants"))) ["blender-import" "cartridge" "graphs" "modeller" "packages" "path" "pixel-art" "ruler" "sound-fx" "vfx-graph"]) [])
+  expect("a tool's requests carry its scope" first-asks("sound-fx") [["sx-read" ["data/sfx.yaml"]]])
+  expect("each tool its own" set(map(second first-asks("modeller"))) hash-set(["models/**" "assets/**"]))
+  expect("a plugin that wants nothing gets nothing" get(first(own.1) "scope") {"plugin" "ruler" "read" [] "write" []})
+  expect("effects that aren't fs stay as they are" second(own.1) {"sound" "x"})
+  expect("without wants there is no scope" get(first(free.1) "scope") nil)
+  expect("a command's requests carry it" mapv(\(get-in(_ ["scope" "plugin"])) filter(\(get(_ "fs")) cmd.1)) ["blender-import"])
+  expect("the editor's own scope stands" get-in(first(forged.1) ["scope" "write"]) [])
+  )

@@ -10,6 +10,7 @@ pub mod capabilities;
 pub mod dialogs;
 pub mod files;
 pub mod fs_check;
+pub mod fs_scope;
 pub mod game;
 pub mod input;
 pub mod memprof;

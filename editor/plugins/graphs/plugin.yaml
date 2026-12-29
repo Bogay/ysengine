@@ -7,3 +7,6 @@ kind: ys
 prefix: [graphs, ed-graphs]   # its own names, and its editor hooks (ed-<tool>-...)
 description: An editor tool that shows the game's animation state graphs (the anim-graph plugin) as boxes and arrows, their problems, and while playing the selected entity's state and clip weights.
 editor: {icon: graph, tip: "Graphs - animation state graphs"}   # its toolbar button (editor/src/26-ui.ys)
+wants:   # what it may read and write in the edited folder (what it may write it may read)
+  files:
+    write: [animations/*.yaml]

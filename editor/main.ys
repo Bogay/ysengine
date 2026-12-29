@@ -446,7 +446,7 @@ defn ed-commands(s ui in lay):
         =>: vector(merge(play.0 {"play-playing" false "play-tick" t}) vector(host-scrub(GAME t)))
       ui-clicked?(ui "play-movie"): ed-movie(play.0)
       else: vector(play.0 [])
-  tool =: ed-tool-call(scrub.0 "edits" [scrub.0 ui in lay] vector(scrub.0 []))
+  tool =: ed-tool-call-fx(scrub.0 "edits" [scrub.0 ui in lay])
   =>: vector(tool.0 vec(concat(sc.1 picks.1 scene.1 save.1 tsave.1 play.1 scrub.1 tool.1)))
 
 # What the panels show. The ui above was built before the buttons, shortcuts

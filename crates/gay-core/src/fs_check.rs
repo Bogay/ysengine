@@ -470,8 +470,16 @@ pub struct Request {
 /// Check a request before any IO: its path, where it goes, whether it may
 /// write there, and what a write puts down. What's left to the caller is
 /// what only the files can tell (missing files, a clash on rename, a folder
-/// in the way) and the symlink check of a real disk.
+/// in the way) and the symlink check of a real disk. A request with a
+/// `"scope"` must stay in it too (fs_scope.rs).
 pub fn check(r: &Value, rules: &Rules) -> Result<Request, String> {
+    let req = check_in_folder(r, rules)?;
+    crate::fs_scope::check(r, &req)?;
+    Ok(req)
+}
+
+/// [`check`], but for the scope.
+fn check_in_folder(r: &Value, rules: &Rules) -> Result<Request, String> {
     let op = r.get("fs").and_then(Value::as_str).unwrap_or("");
     let path = match r.get("path") {
         None | Some(Value::Null) => "",
