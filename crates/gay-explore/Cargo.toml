@@ -1,6 +1,6 @@
 [package]
 name = "gay-explore"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 description = "GAY Engine's exhaustive search, a native plugin: explore visits every state a game's small logic can reach and says whether a rule holds in all of them, with the shortest way to where it doesn't."
 license = "MIT"

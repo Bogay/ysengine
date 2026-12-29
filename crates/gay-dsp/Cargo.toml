@@ -1,6 +1,6 @@
 [package]
 name = "gay-dsp"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 description = "GAY Engine's sound maths shared by the synth and the mixer: the state-variable filter, a one-pole high-pass, a delay line and parameter ramps. Plain f64, libm's maths, the same bits on every target."
 license = "MIT"

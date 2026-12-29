@@ -1,6 +1,6 @@
 [package]
 name = "gay-test-tmp"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 description = "A temporary folder for tests, one per test program, removed when the program ends, also when a test fails. A dev-dependency only."
 license = "MIT"

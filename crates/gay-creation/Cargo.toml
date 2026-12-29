@@ -1,6 +1,6 @@
 [package]
 name = "gay-creation"
-version = "0.7.0"
+version = "0.8.0"
 edition = "2024"
 description = "GAY Engine's creation plugin, a native plugin: what a player made (a blueprint, a level) packed into a .gay file to share, and opened from one."
 license = "MIT"

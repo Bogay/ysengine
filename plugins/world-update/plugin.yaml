@@ -2,7 +2,7 @@
 # signed worlds it hosts up to date.
 name: world-update
 version: "1.0"
-engine: "0.7"
+engine: "0.8"
 kind: ys
 prefix: wu
 description: Updating other people's worlds while they play - release statements, a policy (ask once, wait, ask again when a version wants more, pins), trying the new version beside the old, handing the state over, confirming, going back once.
