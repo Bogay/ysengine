@@ -44,6 +44,6 @@ d1 = "479ba4f2-b74d-49a3-9c9d-5a503d756a82"
 #
 #   [gaymeroom]
 #   worker = "gaymeroom"
-#   servers = ["creation-links", "saves"]
+#   servers = ["creation-links", "saves", "reports"]
 #   d1 = "the database id"
 #   r2 = "gaymeroom-blobs"

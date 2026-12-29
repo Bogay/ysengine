@@ -50,7 +50,8 @@ share-impl-defaults =::
 #   "private"          another one, for the files that aren't for everyone:
 #                      the system info, the log and the recording
 #   "relay"            in place of those three: a server of yours that takes
-#                      both and tells Discord (plugins/share/server)
+#                      both and tells Discord (plugins/share/server). /share is
+#                      added to an address with no path
 #   "keys"             {"clip" "f9" "report" "f8"}; nil turns one off
 #   "seconds" "fps" "scale"  the clip (30 seconds, 30, 1)
 #   "max-mb"           the biggest file to send (10)
@@ -77,7 +78,7 @@ defn share-start(s env opts={}):
   url =: \(when(get(cfg _) str(get(at get(cfg _)))))
   c =::
     cfg:: cfg
-    urls:: hash-map("clips" url("clips") "reports" url("reports") "private" url("private") "relay" url("relay"))
+    urls:: hash-map("clips" url("clips") "reports" url("reports") "private" url("private") "relay" share-impl-relay-url(url("relay")))
     screen:: vector(get(env "width" 640) get(env "height" 360))
     engine:: get(env "engine")
     web:: (get(env "platform") == "web")
@@ -386,6 +387,12 @@ defn share-impl-relay-send(c):
   files =: filterv(\((get(_ "size" 0) > 0)) mapv(file share-impl-wanted(c)))
   relay fx =: share-impl-relay("share/relay" c.urls.relay meta files get(c.post "relay"))
   =>: apply(share-impl-fx update-in(c ["post"] merge {"on" true "relay" relay}) fx)
+
+# A server's address alone means its /share, so that one address can serve
+# several plugins' parts of a server.
+defn share-impl-relay-url(url):
+  bare =: re-matches(/(https?:\/\/[^\/]+)\/?/ str(url))
+  =>: if(bare str(second(bare) "/share") url)
 
 # What the relay hears of the game. context: nil when the player keeps it back.
 defn share-impl-relay-meta(c kind context):

@@ -1,0 +1,108 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# Problem reports in the gaymeroom app, on gay-server and on wrangler dev: a
+# report with a picture and a private log arrives, the operator's page shows
+# it with its files, and puts it aside, tells the team again and deletes it. The
+# relay itself is tests/server/share-relay.e2e.ys.
+#
+#   gay script tests/server/reports.e2e.ys
+#
+# GAY_SERVER names the binary (target/release/gay-server by default),
+# WRANGLER the wrangler to run (or on PATH); without wrangler only
+# gay-server runs.
+
+requires =:: [./harness.ys]
+
+APP =: 'examples/server/gaymeroom'
+ADMIN =: 'an-operators-key-for-this-test'
+ANN =: apply(str repeat(8 'a11ce5ed'))
+PNG =: 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=='
+
+# How the page shows what the game sent along.
+MORE =: str('level:' ' 3')
+
+defn as-ann(body): merge(body {'headers' {'authorization' ANN}})
+defn operator(base path): request(base 'get' "/admin/$path" {'token' ADMIN})
+defn press(base button id): request(base 'post' "/admin/reports/do/$button" {'token' ADMIN 'body' {'id' id}})
+defn field(r name): get(first(filter(\(get(_ 'title') == name) r.body.fields)) 'value')
+
+defn send(base dir title):
+  asks:
+    ask: write-bytes("$dir/screen.png" PNG)
+    ask: write-file("$dir/log.txt" 'it fell')
+    p =: ask(hash-file("$dir/screen.png"))
+    l =: ask(hash-file("$dir/log.txt"))
+    files =: vector(hash-map('name' 'screen.png' 'size' p.size) hash-map('name' 'log.txt' 'size' l.size 'private' true))
+    said =: hash-map('kind' 'report' 'game' 'Ledge' 'version' '1.2' 'title' title 'about' "I fell.\n<b>Twice</b>" 'nick' 'Ann' 'context' {'level' 3} 'files' files)
+    r =: request(base 'post' '/share' as-ann({'body' said}))
+    id =: r.body.id
+    for-asks [n ['screen.png' 'log.txt']]:
+      request: base 'put' "/share/$id/files/$n" {'file' "$dir/$n" 'type' 'application/octet-stream'}
+    before =: operator(base "reports/$id")
+    check 'one that has not all arrived is not there': before.status 404
+    done =: request(base 'post' "/share/$id/finish" {'body' {}})
+    check 'a report is kept': vector(r.status done.status done.body.ok) [201 200 true]
+    =>: id
+
+defn checks(base):
+  asks:
+    a =: request(base 'post' '/accounts' as-ann({'body' {}}))
+    dir =: ask(temp-dir())
+    id =: send(base dir 'Fell through')
+    second =: send(base dir 'Another')
+    list =: operator(base 'reports')
+    check 'the operator sees both, newest first': mapv(\(vector(_.title _.game _.version _.done _.untold)) list.body.rows) [['Another' 'Ledge' '1.2' false false] ['Fell through' 'Ledge' '1.2' false false]]
+    found =: operator(base 'reports?search=THROUGH')
+    check 'a search': mapv(\(_.title) found.body.rows) ['Fell through']
+    one =: operator(base "reports/$id")
+    check 'what was written, and whose it is': vector(field(one 'Written by the player') field(one 'Account') field(one 'More')) vector("I fell.\n<b>Twice</b>" a.body.account MORE)
+    at =: field(one 'screen.png')
+    pic =: request(base 'get' at {'token' ADMIN 'as' 'file' 'to' "$dir/back.png"})
+    back =: ask(hash-file("$dir/back.png"))
+    was =: ask(hash-file("$dir/screen.png"))
+    check 'the picture shows': vector(pic.status get(pic.headers 'content-type') (back.sha256 == was.sha256)) [200 'image/png' true]
+    log =: request(base 'get' field(one 'log.txt') {'token' ADMIN})
+    nobody =: get-it(base field(one 'log.txt'))
+    check "the private file too, for the operator": vector(log.text nobody.status get(nobody.headers 'location')) ['it fell' 303 '/admin/sign-in']
+    odd =: request(base 'get' "/admin/reports/$id/file/other.txt" {'token' ADMIN})
+    check 'no such file': odd.status 404
+    page =: request(base 'get' "/admin/reports/$id" {'token' nil})
+    check 'nobody else gets in': page.status 303
+    r =: press(base 'done' second)
+    list =: operator(base 'reports')
+    check 'dealt with, it goes to the end': vector(r.status mapv(\(vector(_.title _.done)) list.body.rows)) [200 [['Fell through' false] ['Another' true]]]
+    r =: press(base 'again' id)
+    check 'the team is told again': r.status 200
+    r =: press(base 'delete' id)
+    gone =: request(base 'get' at {'token' ADMIN})
+    list =: operator(base 'reports')
+    check 'deleted, with its files': vector(r.status gone.status mapv(\(_.title) list.body.rows)) [200 404 ['Another']]
+    r =: press(base 'delete' id)
+    check 'only once': r.status 422
+    ask: remove-tree(dir)
+
+# A Discord channel that can't be told: its webhook is none that app.yaml allows, so nothing goes out.
+defn untold(base):
+  asks:
+    dir =: ask(temp-dir())
+    ask: write-bytes("$dir/screen.png" PNG)
+    p =: ask(hash-file("$dir/screen.png"))
+    r =: post-it(base '/share' {'kind' 'report' 'game' 'Ledge' 'title' 'Untold' 'files' [{'name' 'screen.png' 'size' p.size}]})
+    id =: r.body.id
+    request: base 'put' "/share/$id/files/screen.png" {'file' "$dir/screen.png" 'type' 'application/octet-stream'}
+    done =: post-it(base "/share/$id/finish" {})
+    list =: operator(base 'reports')
+    check 'telling fails, and the report is here': vector(done.status mapv(\(vector(_.title _.untold)) list.body.rows)) [502 [['Untold' true]]]
+    a =: press(base 'again' id)
+    b =: press(base 'again' id)
+    check 'again fails too, and gives the report back': vector(a.status b.status (get(a.body 'error') == get(b.body 'error'))) [422 422 true]
+    get-it: base '/__scheduled?cron=20+*+*+*+*'
+    list =: operator(base 'reports')
+    check 'the hourly run leaves it': count(list.body.rows) 1
+    ask: remove-tree(dir)
+
+defn main():
+  asks:
+    on-both: APP hash-map('env' fn([_] hash-map('ADMIN_KEY' ADMIN))) checks
+    on-gay-server: APP hash-map('args' ['--test-scheduled'] 'env' fn([_] hash-map('ADMIN_KEY' ADMIN 'DISCORD_PRIVATE' 'http://127.0.0.1:1/hook'))) untold
+    finish:

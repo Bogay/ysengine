@@ -3,7 +3,8 @@
 # GAYmeroom ("game room"): one server for several games, put together from
 # plugins: players' accounts (docs/plugins/auth.md), their saves
 # (docs/plugins/cloud-save.md) and the works they share by a link
-# (docs/plugins/creation-links.md), whole games from the authors the operator adds (docs/plugins/shelf.md), and
+# (docs/plugins/creation-links.md), whole games from the authors the operator adds (docs/plugins/shelf.md),
+# problem reports (docs/plugins/share.md), and
 # the operator's page (docs/plugins/admin.md). config/games.yaml says which games it
 # serves; README.md has the setup and what the operator does.
 #
@@ -14,7 +15,13 @@ GAMES =: yaml/load(content-file('config/games.yaml'))
 
 # ---- wiring: each part has its routes and its middleware here
 
-routes =: vec(concat(AUTH-PLAYER-ROUTES CLOUD-SAVE-ROUTES CREATION-LINK-ROUTES routes-at('/games' SHELF-ROUTES) ADMIN-ROUTES [['GET' '/' 'home']]))
+REPORT-ROUTES =::
+- [POST, /share,                 report-begin]
+- [PUT,  /share/:id/files/:name, report-upload, {upload: true, upload-mb: 25}]
+- [POST, /share/:id/finish,      report-finish]
+- [GET,  /shared/:key/:name,     share-file]
+
+routes =: vec(concat(REPORT-ROUTES AUTH-PLAYER-ROUTES CLOUD-SAVE-ROUTES CREATION-LINK-ROUTES routes-at('/games' SHELF-ROUTES) ADMIN-ROUTES [['GET' '/' 'home']]))
 
 # A browser game asks from another origin.
 middleware =:: [cors, accounts, saves, links, games, admin]
@@ -35,9 +42,12 @@ defn account-options(req)::
 
 defn accounts(next): auth-players-with(next account-options)
 
-# Every night (app.yaml's cron): the accounts that no device uses and that
-# hold nothing go.
-defn scheduled(event): auth-players-clean([CREATION-LINKS-HOLDERS CLOUD-SAVE-HOLDERS])
+# app.yaml's cron: every hour old reports go, and every night the accounts that
+# no device uses and that hold nothing.
+defn scheduled(event):
+  if event.cron == '20 * * * *':
+    share-clean(event 90)
+    auth-players-clean([CREATION-LINKS-HOLDERS CLOUD-SAVE-HOLDERS])
 
 # ---- cloud saves
 
@@ -71,6 +81,28 @@ defn link-options(req)::
 
 defn links(next): creation-links-with(next link-options)
 
+# ---- problem reports and clips, from the games that say `reports`
+
+# By the name a game reports under; its versions are nil for any.
+REPORT-GAMES =: into({} map(\(vector(_.name get-in(_ ['reports' 'versions']))) filter(\(get(_ 'reports')) vals(GAMES))))
+
+# They are kept for the operator's page, and go to a Discord channel too
+# when DISCORD_PRIVATE is set.
+defn report-options(req):
+  hook =: req.secrets.DISCORD_PRIVATE
+  m =::
+    url:: (req.env.PUBLIC_URL || 'http://127.0.0.1:7882')
+    games:: REPORT-GAMES
+    notify:: vec(cons(share-keep when(hook vector(share-discord(hash-map('private' hook))))))
+    max-mb: 25
+    total-mb: 50
+    kept-mb: 2000
+  =>: m
+
+defn report-begin(req): share-begin(req report-options(req))
+defn report-upload(req): share-upload(req report-options(req))
+defn report-finish(req): share-finish(req report-options(req))
+
 # ---- whole games, for launchers: /games is the shelf's address
 
 defn shelf-options(req)::
@@ -86,6 +118,6 @@ defn games(next): shelf-with(next shelf-options)
 defn admin-options(req)::
   key:: req.secrets.ADMIN_KEY
   title: GAYmeroom
-  screens:: vec(concat(auth-player-screens(forget-player) CLOUD-SAVE-SCREENS CREATION-LINKS-SCREENS SHELF-SCREENS))
+  screens:: vec(concat(share-screens(report-options) auth-player-screens(forget-player) CLOUD-SAVE-SCREENS CREATION-LINKS-SCREENS SHELF-SCREENS))
 
 defn admin(next): admin-with(next admin-options)

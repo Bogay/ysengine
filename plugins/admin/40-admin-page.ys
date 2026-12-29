@@ -212,7 +212,7 @@ defn admin-value(req kind v):
 # A link only to a page of this server or of the web.
 defn- admin-link(req url):
   if re-find(/^(\/[^\/\\]|https?:\/\/)/ str(url)):
-    admin-el('a' {'href' url 'target' '_blank' 'rel' 'noopener noreferrer'} if((count(str(url)) > 60) admin-word(req 'open') url))
+    admin-el('a' {'href' url 'target' '_blank' 'rel' 'noopener noreferrer'} if((clojure::string/starts-with?(str(url) '/') || (count(str(url)) > 60)) admin-word(req 'open') url))
     str(url)
 
 # A number of bytes, as people read it.

@@ -5,6 +5,8 @@
 #   play       where it runs in a browser, for the button on a work's page
 #   creations  works shared by a link: the game's package id, and the kinds taken
 #   saves      cloud saves: slots an account has (8) and the KB of one (60); {} for those
+#   reports    problem reports and clips from the share plugin: {}, or the versions still
+#              looked at, {versions: ['1.2']}. `name` is the one the game reports under
 rulewright:
   name: Rulewright
   play: https://gay-engine-website.bogay.workers.dev/examples/games/rulewright/
@@ -19,3 +21,8 @@ keepsake:
   name: Keepsake
   play: https://gay-engine-website.bogay.workers.dev/examples/games/keepsake/
   saves: {slots: 1, slot-kb: 4}
+
+ledge:
+  name: Ledge
+  play: https://gay-engine-website.bogay.workers.dev/examples/games/ledge/
+  reports: {}

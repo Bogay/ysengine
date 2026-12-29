@@ -96,8 +96,14 @@ pub const PACKAGES: &[Package] = &[
         // `requires` would load that into games.
         requires: &[],
         // As quick-match: the top-level files are the game's half.
-        files: &[("30-share.ys", include_str!("../../../plugins/share/server/30-share.ys"))],
-        migrations: &[("001-share.sql", include_str!("../../../plugins/share/migrations/001-share.sql"))],
+        files: &[
+            ("30-share.ys", include_str!("../../../plugins/share/server/30-share.ys")),
+            ("40-share-screens.ys", include_str!("../../../plugins/share/server/40-share-screens.ys")),
+        ],
+        migrations: &[
+            ("001-share.sql", include_str!("../../../plugins/share/migrations/001-share.sql")),
+            ("002-share-screens.sql", include_str!("../../../plugins/share/migrations/002-share-screens.sql")),
+        ],
     },
     Package {
         name: "cloud-save",

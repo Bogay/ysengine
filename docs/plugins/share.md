@@ -65,7 +65,8 @@ defn init(env):
   =>: share-start(new-game(env) env {"name" "Mash" "version" "1.2" "relay" "mash-share"})
 ```
 
-The relay's address is no secret, so it can be in the game. `examples/server/share-relay` is a whole
+The relay's address is no secret, so it can be in the game. `/share` is added to an address without a path,
+such as `https://share.example.com`. `examples/server/share-relay` is a whole
 app: set the private channel's webhook, name your game in it, and run it here or on Cloudflare
 Workers ([its README](../../examples/server/share-relay/README.md)).
 
@@ -117,6 +118,7 @@ defn finish(req): share-finish(req options(req))
 | `'per-ip'` | `[5 600]` | reports from one address in that many seconds; it may ask for the end of one four times as often |
 | `'per-ip-day'` | 30 | reports from one address in a day |
 | `'per-day'` | 200 | reports from everyone in a day |
+| `'kept-mb'` | nil | the most the files of all reports take together, with those of a report that is still coming; one over it gets a 507. nil: no limit |
 | `'off'` | false | true: every new report gets a 503 |
 
 `share-discord(hooks)` makes the notifier for Discord: `'private'` (needed), `'clips'` and `'reports'`
@@ -159,11 +161,42 @@ repository only your team sees, it links to them too, and the player gets no **O
 player wrote is in a code block, so it calls nobody. `examples/server/share-relay` does this when
 `GITHUB_REPO` is set.
 
+### Reports on the operator's page
+
+An app with the [admin plugin](admin.md) shows its reports at `/admin`: add
+`share-screens(options)` to the plugin's `'screens'`, with the function that gives the routes their
+options. An app that uses nothing else to tell its team takes `share-keep` as its notifier, which
+keeps the report and tells nobody:
+
+```yaml
+defn options(req):
+  =>: hash-map('url' req.env.PUBLIC_URL 'games' {'Mash' nil} 'notify' [share-keep] 'kept-mb' 2000)
+
+defn admin-options(req):
+  =>: hash-map('key' req.secrets.ADMIN_KEY 'screens' share-screens(options))
+```
+
+**Problem reports** lists them, those to look at first, with a search in the game, the title and what the
+player wrote. A report's page shows its pictures and films, links to its other files, private ones too,
+and has these buttons:
+
+- **Dealt with** puts it at the end of the list, and **Look at it again** brings it back.
+- **Tell the team again** tells every notifier once more, for a message that got lost or was deleted. When telling
+  failed, it tells only the ones that are left. It is
+  there when `share-screens` has the options.
+- **Delete with its files** ends the links to them as well.
+
+In an app with [players' accounts](auth.md#players-of-a-game) the page also says which account sent a report. The
+notifiers aren't given it, and deleting the account leaves the report. Files that went straight to
+another bucket (`share-bucket-store`) are listed, but the page can't show them.
+`examples/server/gaymeroom` is an app with this page.
+
 ### Cleaning up
 
 `share-clean(event days)` in the app's [`scheduled`](../server.md#scheduled-runs-cron) deletes reports
-whose files never came, and with `days` those sent that long ago, with their files: 20 at a time, so run
-it every hour.
+whose files didn't come within an hour, and with `days` those that came that long ago, with their files:
+20 at a time, so run it every hour. A report that reached the relay while Discord or GitHub refused it is
+kept as long as the others.
 
 ## Clips
 
@@ -301,4 +334,4 @@ has run.
 
 `plugins/share/tests/share.ys` plays the engine's, Discord's and a relay's answers to the plugin, and
 `tests/server/share-relay.e2e.ys` runs the relay on gay-server and as a Worker against a fake
-Discord and GitHub. None has been tried against Discord or GitHub itself, or a real bucket, yet.
+Discord and GitHub. `tests/server/reports.e2e.ys` runs the operator's page on both. None has been tried against Discord or GitHub itself, or a real bucket, yet.

@@ -488,6 +488,7 @@ jobs:
           GH_OAUTH_CLIENT_ID: ${{ secrets.GH_OAUTH_CLIENT_ID }}
           GH_OAUTH_CLIENT_SECRET: ${{ secrets.GH_OAUTH_CLIENT_SECRET }}
           GAYMEROOM_ADMIN_KEY: ${{ secrets.GAYMEROOM_ADMIN_KEY }}
+          EAVELINE_POST_ADMIN_KEY: ${{ secrets.EAVELINE_POST_ADMIN_KEY }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::error::Add the CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets first (see the top of .github/workflows/website.yml)."
@@ -503,6 +504,7 @@ jobs:
           fi
           admin=()
           if [ -n "$GAYMEROOM_ADMIN_KEY" ]; then admin=(--secret gaymeroom:ADMIN_KEY=GAYMEROOM_ADMIN_KEY); fi
+          if [ -n "$EAVELINE_POST_ADMIN_KEY" ]; then admin+=(--secret eaveline-post:ADMIN_KEY=EAVELINE_POST_ADMIN_KEY); fi
           for a in gloamwell-hall quillmoot-server fernreach-post eaveline-post; do
             if [ -n "${EX:-}" ] && [ -d "$EX/$a" ]; then apps="$apps $a=$EX/$a"; fi
           done

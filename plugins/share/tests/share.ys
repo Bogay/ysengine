@@ -96,6 +96,7 @@ r-made =: step(press(r0 "f9").0 {"take" {"share/clip" {"status" "done" "out" "us
 r-asked =: step(r-made.0 fs("share/clip" {"name" "clip.mp4" "file" "h" "size" 1000}))
 SIGNED =: "https://bucket.test/k?sig=1"
 begun =: \(hash-map("ok" true "status" 201 "body" hash-map("id" "r1" "files" _)))
+bare0 =: share-start({} merge(env hash-map("servers" {"relay" "https://relay.test/"})) r-opts)
 r-up =: step(r-asked.0 http("share/relay-clip" begun([{"name" "clip.mp4" "url" SIGNED "headers" {"content-type" "video/mp4" "if-none-match" "*"}}])))
 r-there =: step(r-up.0 http("share/relay-clip/clip.mp4" {"ok" false "status" 412}))
 r-clip =: step(r-there.0 http("share/relay-clip" {"ok" true "status" 200 "body" {"url" "https://discord.test/9"}}))
@@ -173,4 +174,5 @@ later =: press(crash.0 "escape")
   expect("and offered" [share-open?(crash.0) get-in(crash.0 ["share" "form" "title"]) mapv(\(get(_ "id")) get-in(crash.0 ["share" "items"]))] [true CRASH ["error" "run"]])
   expect("thrown away" mapv(\(get(_ "path")) filter(\(get(_ "fs") == "delete") thrown.1)) ["user://reports/pending/error.txt" "user://reports/pending/run.jsonl.gz"])
   expect("later keeps it" [share-open?(later.0) filterv(\(get(_ "fs")) later.1)] [false []])
+  expect("an address alone means its /share" get-in(bare0 ["share" "urls" "relay"]) RELAY)
   expect("Chinese" share-impl-t({"lang" share-impl-lang("zh-Hant-TW")} "too-big" "mb" 10) "有檔案超過 10 MB。"))

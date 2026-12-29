@@ -1,0 +1,143 @@
+# share: the reports that came in, as a screen of the admin plugin
+# (docs/plugins/admin.md): what the player wrote, their picture and film, and
+# buttons to put a report aside, send it on again or delete it.
+
+# A notifier that tells nobody: the report is kept, and is on the operator's
+# page. Put it first when another one after it may fail.
+defn share-keep(req report): hash-map('ok' true)
+
+# A report is here from the moment its files are, also when telling Discord
+# or GitHub failed.
+SHARE-HERE =: "state IN ('sending', 'done')"
+
+SHARE-LIST =: |
+  SELECT id, created, handled, state = 'sending' AS untold,
+    json_extract(data, '$.kind') AS kind, json_extract(data, '$.game') AS game,
+    json_extract(data, '$.version') AS version, json_extract(data, '$.title') AS title
+  FROM share_reports WHERE state IN ('sending', 'done') AND instr(lower(json_extract(data, '$.game') || char(10) ||
+    json_extract(data, '$.title') || char(10) || json_extract(data, '$.about') || char(10) || json_extract(data, '$.nick')), lower(?)) > 0
+  ORDER BY handled IS NOT NULL, created DESC, id LIMIT ? OFFSET ?
+
+# The rows of the reports' screen: the ones to look at first, then those put aside.
+defn share-reports(req q):
+  asks:
+    r =: ask(sql(SHARE-LIST q.search q.limit q.offset))
+    =>: if(get(r 'ok') hash-map('rows' mapv(share-report-line r.rows)) r)
+
+defn- share-report-line(row):
+  title =: if(empty?(str(row.title)) row.kind row.title)
+  =>: merge(row hash-map('title' title 'done' some?(row.handled) 'untold' (row.untold == 1)))
+
+defn- share-report-row(id): sql(str('SELECT * FROM share_reports WHERE id = ? AND ' SHARE-HERE) id)
+
+# One report, for its page.
+defn share-report-one(req id):
+  asks:
+    r =: ask(share-report-row(id))
+    row =: first(get(r 'rows'))
+    =>: when(row share-report-page(row json/load(row.data)))
+
+defn- share-report-page(row report):
+  title =: if(empty?(str(report.title)) report.kind report.title)
+  field =: fn([en zh kind value] hash-map('title' hash-map('en' en 'zh' zh) 'kind' kind 'value' value))
+  facts =:
+    vector:
+      field('Game' '遊戲' 'text' clojure::string/trim(str(report.game ' ' report.version)))
+      field('Kind' '種類' 'text' report.kind)
+      field('Sent' '送出時間' 'time' row.created)
+      field('Written by the player' '玩家寫的內容' 'words' report.about)
+      field('Name they gave' '玩家填的名字' 'text' report.nick)
+      field('Account' '帳號' 'text' get(report 'account'))
+      field('Engine' '引擎版本' 'text' report.engine)
+      field('More' '其他資訊' 'words' clojure::string/join("\n" map(\(str(first(_) ':' ' ' second(_))) report.context)))
+      field('Put aside' '處理完的時間' 'time' row.handled)
+  =>: hash-map('title' title 'row' row 'fields' vec(concat(facts mapv(partial(share-report-file row.id) report.files))))
+
+# A picture or a film shows on the page; anything else is a link to it.
+defn- share-report-file(id f):
+  kind =: cond(clojure::string/starts-with?(f.type 'image/') 'image' clojure::string/starts-with?(f.type 'video/') 'video' true 'link')
+  =>: hash-map('title' f.name 'kind' kind 'value' str('/admin/reports/' id '/file/' f.name))
+
+# A file of a report, also one that only the team sees.
+defn share-report-give(req id name):
+  asks:
+    r =: ask(share-report-row(id))
+    row =: first(get(r 'rows'))
+    file =: when(row first(filter(\(_.name == name) json/load(row.data).files)))
+    =>: if(file blob-reply(file.key hash-map('content-type' file.type 'cache-control' 'private, no-store')) share-fail(404 'no such file'))
+
+defn- share-report-set(id at):
+  ask sql('UPDATE share_reports SET handled = ? WHERE id = ?' at id):
+    fn(r):
+      cond:
+        not(get(r 'ok')): hash-map('error' get(r 'error'))
+        get(r 'changes') == 0: hash-map('error' 'no such report')
+        else: nil
+
+defn- share-report-drop(id):
+  asks:
+    r =: ask(share-report-row(id))
+    row =: first(get(r 'rows'))
+    no =: when(row share-forget(row))
+    =>: if(row no hash-map('error' 'no such report'))
+
+# Tell the notifiers again: each of them when all had been told, and those
+# that are left when it had failed. `busy` keeps it apart from a player's
+# finish and from a second press.
+defn- share-report-again(req id options):
+  asks:
+    took =: ask(sql(str('UPDATE share_reports SET busy = ? WHERE id = ? AND busy < ? AND ' SHARE-HERE) req.now id (req.now - SHARE-BUSY-MS)))
+    r =: when((get(took 'changes') == 1) ask(share-report-row(id)))
+    row =: first(get(r 'rows'))
+    no =: when(row share-report-retell(req row share-options(options(req)).notify))
+    =>:
+      cond:
+        row: no
+        get(took 'ok'): hash-map('error' 'no such report, or it is being sent; try again in a minute')
+        else: hash-map('error' get(took 'error'))
+
+defn- share-report-retell(req row notify):
+  id =: row.id
+  anew =: vector(vector('DELETE FROM share_sent WHERE report = ?' id) vector("UPDATE share_reports SET state = 'sending' WHERE id = ?" id))
+  asks:
+    _ =: when((row.state == 'done') ask(sql-batch(anew)))
+    told =: share-tell(req assoc(json/load(row.data) 'id' id) notify)
+    done =: if(get(told 'ok') sql("UPDATE share_reports SET state = 'done', busy = 0, url = coalesce(?, url) WHERE id = ?" get(told 'url') id) sql('UPDATE share_reports SET busy = 0 WHERE id = ?' id))
+    _ =: ask(done)
+    =>: when-not(get(told 'ok') hash-map('error' get(told 'error')))
+
+defn- share-report-count(req):
+  ask sql(str('SELECT count(*) AS n, coalesce(sum(handled IS NULL), 0) AS new, coalesce(sum(size), 0) AS size FROM share_reports WHERE ' SHARE-HERE)):
+    fn(r):
+      row =: first(get(r 'rows'))
+      field =: fn([en zh kind value] hash-map('title' hash-map('en' en 'zh' zh) 'kind' kind 'value' value))
+      =>: vector(field('To look at' '待處理' 'number' row.new) field('All' '全部' 'number' row.n) field('Files together' '檔案合計' 'size' row.size))
+
+# The operator's screen, for the admin plugin's option 'screens'. With
+# `options`, the function the routes take theirs from, a button tells
+# the notifiers again.
+defn share-screens(options=nil):
+  again =:: {title: {en: Tell the team again, zh: 再通知一次}, do:: \(do(_3 share-report-again(_1 _2 options)))}
+  screen =: SHARE-SCREEN
+  =>: vector(if(options assoc-in(screen ['actions' 'again'] again) screen))
+
+SHARE-SCREEN =::
+  name: reports
+  title: {en: Problem reports, zh: 問題回報}
+  search: {en: Game or words, zh: 遊戲或內容}
+  columns:
+    title: {title: {en: Title, zh: 標題}}
+    game: {title: {en: Game, zh: 遊戲}}
+    version: {title: {en: Version, zh: 版本}}
+    kind: {title: {en: Kind, zh: 種類}}
+    created: {title: {en: Sent, zh: 送出時間}, kind: time}
+    done: {title: {en: Put aside, zh: 已處理}, kind: yes-no}
+    untold: {title: {en: Telling failed, zh: 通知失敗}, kind: yes-no}
+  overview:: share-report-count
+  rows:: share-reports
+  detail:: share-report-one
+  file:: share-report-give
+  actions:
+    done: {title: {en: Dealt with, zh: 處理完了}, when:: \(nil?(_.handled)), do:: \(do(_3 share-report-set(_2 _1.now)))}
+    open: {title: {en: Look at it again, zh: 重新打開}, when:: \(some?(_.handled)), do:: \(do(_1 _3 share-report-set(_2 nil)))}
+    delete: {title: {en: Delete with its files, zh: 連同檔案一起刪除}, confirm: true, do:: \(do(_1 _3 share-report-drop(_2)))}
