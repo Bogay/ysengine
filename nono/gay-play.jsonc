@@ -28,7 +28,8 @@
     "allow_vars": [
       "PATH", "HOME", "USER", "SHELL", "TERM", "COLORTERM", "NO_COLOR", "TZ", "LANG", "LANGUAGE", "LC_*",
       "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "XCURSOR_*",
-      "GAY_*", "RUST_*", "WGPU_*", "VK_*", "MESA_*", "__GL*", "__NV*", "__EGL*"
+      // Not GAY_*: the signing key and the registry's token are in there.
+      "RUST_*", "WGPU_*", "VK_*", "MESA_*", "__GL*", "__NV*", "__EGL*"
     ],
     "set_vars": {
       "TMPDIR": "/tmp",

@@ -19,7 +19,7 @@ also runs on macOS and in WSL2, where these profiles are untried; it has no vers
 ## Playing a game
 
 ```bash
-cd path/to/the-game && mkdir -p saves
+cd path/to/the-game && [ ! -L saves ] && mkdir -p saves &&
 nono run --profile path/to/ysengine/nono/gay-play.jsonc --allow-gpu \
   --allow-unix-socket "$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY" -- gay run .
 ```
@@ -27,6 +27,8 @@ nono run --profile path/to/ysengine/nono/gay-play.jsonc --allow-gpu \
 - Make `saves/` first: the rest of the game's folder is read-only, so the game can't make it.
   The player's data and the shader caches go in it too, so no other game's saves are in reach.
   There is no OS keychain, so a game's `secret`s are kept in a file there.
+- `[ ! -L saves ]` stops when the game came with a `saves` that is a link: nono opens the folder a
+  link leads to, so the game could write there, in your home folder for one.
 - `--allow-gpu` is needed beside the profile's own `allow_gpu`: nono wants both.
 - `gay` is found in `~/.cargo/bin`, `~/.local/bin` and `/usr`. For one elsewhere, such as
   `target/release/gay`, add `--read-file` with its full path.
