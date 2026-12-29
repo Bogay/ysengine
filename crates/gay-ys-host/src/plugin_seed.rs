@@ -61,8 +61,8 @@ fn streamed(v: &Value, out: &mut HashSet<String>) {
 }
 
 /// Whether v is a map of the plugin's own, `own` being the locals that are:
-/// one it made, or a part of another map. `get(r 1)`, by number, is an item
-/// of a `[value state]` pair, so it may be the game's state.
+/// one it made, or a part of another map. `get(r 1)`, by number, may be the
+/// game's state out of a `[value state]` pair, unless r is the plugin's own.
 fn is_own(v: &Value, own: &HashSet<String>) -> bool {
     match v {
         Value::Map(_) => true,
@@ -71,7 +71,14 @@ fn is_own(v: &Value, own: &HashSet<String>) -> bool {
             let xs = l.as_slice();
             match head(v).unwrap_or("") {
                 "hash-map" | "%" => true,
-                "get" | "get+" | "get-in" => !matches!(xs.get(2), None | Some(Value::Int(_))),
+                "get" | "get+" | "get-in" => match xs.get(2) {
+                    None => false,
+                    Some(Value::Int(_)) => is_own(&xs[1], own),
+                    Some(_) => true,
+                },
+                "if" => xs.len() == 4 && is_own(&xs[2], own) && is_own(&xs[3], own),
+                // With a seed the plugin gives it.
+                "assoc" if xs.iter().skip(2).step_by(2).any(|k| matches!(k, Value::Str(s) | Value::Kw(s) if &**s == "seed")) => true,
                 "assoc" | "assoc-in" | "dissoc" | "merge" | "update-in" | "or" | "or?" | "||" => xs.get(1).is_some_and(|x| is_own(x, own)),
                 _ => false,
             }
@@ -214,6 +221,8 @@ mod tests {
         assert_eq!(lines("defn sp/each(s xs):\n  reduce _ s xs:\n    fn(s x):\n      _ s2 =: roll(s)\n      =>: s2"), ["roll"]);
         assert_eq!(lines("defn sp/many:\n  (s): sp/many(s 1)\n  (s n): roll-dice(s n 6)"), ["roll-dice"]);
         assert_eq!(lines("defn sp/bag(s): bag-draw(s \"b\" [1 2])"), ["bag-draw"]);
+        assert_eq!(lines("defn sp/either(s):\n  t =: if(s.sp s.sp s)\n  =>: roll(t)"), ["roll"]);
+        assert_eq!(lines("defn sp/more(s): roll(assoc(s \"n\" 4))"), ["roll"]);
         // The state again, out of a [value state] pair.
         assert_eq!(lines("defn sp/pair(s):\n  r =: sp/burst(s)\n  s2 =: get(r 1)\n  =>: roll(s2)"), ["roll"]);
     }
@@ -228,6 +237,9 @@ mod tests {
             "defn sp/burst(s):\n  t =: get(s \"sp\") || {\"seed\" 1}\n  =>: roll(t)",
             "defn sp/burst(seed):\n  first(roll(hash-map(\"seed\" seed)))",
             "defn sp/burst(seed):\n  t =:: {seed: 7}\n  =>: first(roll(t))",
+            "defn sp/part(s):\n  p =: s.parts.0\n  =>: roll(p)",
+            "defn sp/own-seed(s): first(roll(assoc(s \"seed\" 4)))",
+            "defn sp/either(s):\n  t =: if(s.sp s.sp hash-map(\"seed\" 1))\n  =>: roll(t)",
             "defn sp/crit(s): roll-at?(s.seed 0.1 \"sp\" s.tick)",
         ] {
             assert_eq!(lines(ok), Vec::<String>::new(), "{ok}");
