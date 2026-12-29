@@ -161,9 +161,21 @@ defn view(s):
 ## Cost
 
 The effects cost nothing per mesh: they grow with the window's size and not with the scene. On a GTX
-1060 at 1920x1080, `ao` takes about 1.6 ms a frame (3.5 ms with `size: 1`) and `fxaa` about 1.25 ms.
-`shafts` walks 24 steps through the air per pixel at half size and costs about as much as `ao`.
-Give players a switch for slow graphics cards.
+1060 at 1920x1080, `examples/games/postfx` takes 2 ms of GPU time a frame without them, and this much
+more with one of them on:
+
+| Effect | ms a frame |
+|---|---|
+| `ao` | 2.0 (about 2 more with `size: 1`) |
+| `shafts` | 2.1 |
+| `bloom` | 1.3 |
+| `tonemap` | 0.7 |
+| `fxaa` | 1.6 |
+| `ao`, `shafts` and `fxaa` | 4.9 |
+| all five | 6.1 |
+
+Together they cost less than their sum, because each number holds the cost of having a post pass at
+all. Give players a switch for slow graphics cards.
 
 ## Limits
 
