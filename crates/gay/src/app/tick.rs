@@ -29,14 +29,14 @@ impl App {
     pub(crate) fn apply_ime(&mut self, v: &Value) {
         let Some(w) = &self.win else { return };
         match gay_desktop::windowfx::parse_ime(v) {
-            Ok(None) => w.window.set_ime_allowed(false),
+            Ok(None) => gay_desktop::windowfx::ime_off(&*w.window),
             Ok(Some([x, y, cw, ch])) => {
                 let logical = self.logical();
                 let size = (w.surface_config.width, w.surface_config.height);
                 let [vx, vy, vw, vh] = gay_render::gpu::viewport(size, logical, self.game.config.scale);
                 let (kx, ky) = (f64::from(vw) / logical.0 as f64, f64::from(vh) / logical.1 as f64);
-                w.window.set_ime_allowed(true);
-                w.window.set_ime_cursor_area(
+                gay_desktop::windowfx::ime_at(
+                    &*w.window,
                     winit::dpi::PhysicalPosition::new(f64::from(vx) + x * kx, f64::from(vy) + y * ky),
                     winit::dpi::PhysicalSize::new((cw * kx).max(1.0), (ch * ky).max(1.0)),
                 );
@@ -474,7 +474,7 @@ impl App {
                 w.window.set_title(&self.game.config.title);
                 w.window.set_window_icon(self.game.config.icon.as_ref().and_then(|n| gay_desktop::windowfx::window_icon(&self.game.dir.join("assets"), n)));
                 if self.game.config.fullscreen != self.cfg_fullscreen {
-                    set_fullscreen(&w.window, self.game.config.fullscreen);
+                    set_fullscreen(&*w.window, self.game.config.fullscreen);
                 }
             }
             self.cfg_fullscreen = self.game.config.fullscreen;
@@ -530,7 +530,7 @@ impl App {
             self.input.desk_changed |= self.desk.changed;
             // Windows closed since an update last ran are kept for it.
             let unread = self.input.desk.as_mut().and_then(|d| d.remove("window-closed"));
-            self.input.desk = self.desk.input(&w.window);
+            self.input.desk = self.desk.input(&*w.window);
             if let (Some(Value::Array(mut was)), Some(d)) = (unread, self.input.desk.as_mut()) {
                 if let Some(Value::Array(now)) = d.remove("window-closed") {
                     was.extend(now);
@@ -626,7 +626,7 @@ impl App {
             gay_formats::note!("{p}");
         }
         if self.game.config.looks != w.looks {
-            self.game.config.looks.apply(&w.looks, &w.window);
+            self.game.config.looks.apply(&w.looks, &*w.window);
             w.looks = gay_desktop::windowfx::Looks { transparent: w.looks.transparent, ..self.game.config.looks };
         }
         w.gpu.set_font_fallbacks(&self.game.config.font_fallbacks);

@@ -62,7 +62,8 @@ gay-render = { path = "../gay-render" }
 # The allocator: ysc allocates and frees many small values per tick, and
 # glibc's malloc was about a fifth of a tick (just perf, swarm).
 mimalloc = { version = "0.1", default-features = false }
-winit = "0.30"
+# A beta, so the exact one: a later beta may change names again.
+winit = "=0.31.0-beta.5"
 
 [build-dependencies]
 # build/notices.rs renders notices.yaml, and regenerates it from cargo metadata output.

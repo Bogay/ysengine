@@ -209,7 +209,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         None
     };
     let take = (args.cmd == "run").then(|| TakeKeeper::new(&game, &json!(start_saves), why_no_take));
-    let event_loop = event_loop(game.config.window_moves)?;
+    let mut event_loop = event_loop(game.config.window_moves)?;
     let cursors = gay_desktop::windowfx::Cursors::new(game.dir.join("assets"));
     let mut hosts = host::Hosts::new(seed);
     hosts.mute = args.cmd == "replay" || args.mute;
@@ -278,7 +278,8 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     app.game.history = args.history.or(app.game.config.history).unwrap_or(devtools::HISTORY).min(devtools::HISTORY);
     app.game.history_bytes = devtools::HISTORY_BYTES;
     app.dev_snapshot(None);
-    event_loop.run_app(&mut app)?;
+    // Not run_app, which keeps the app: what the run left is looked at below.
+    event_loop.run_on_demand_ext().context(NO_DISPLAY)?.run_app_on_demand(&mut app)?;
     if args.profile {
         let gpu = app.win.as_mut().map(|w| w.gpu.gpu_time_take(true));
         finish_profile(&mut app.game, &args.prof, gpu, &app.dev.meter.frames)?;

@@ -17,6 +17,7 @@ pub mod desk;
 pub mod file_dialogs;
 pub mod gamepad;
 pub mod keys;
+pub mod pointer;
 pub mod notify_os;
 pub mod opener;
 pub mod os;
