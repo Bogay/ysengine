@@ -1,21 +1,99 @@
-# A trial, only on this branch: what the repository's Cloudflare token may read. Read-only.
+# A trial, only on this branch, never for main: can a Worker on workers.dev send one mail to a
+# verified address through Cloudflare's send_email binding? It deploys to one Worker,
+# asks it once behind a random key. The Worker is `gaymeroom`, which Bogay made empty for this:
+# the end puts a blank page back, without the binding and the secrets, and never deletes it.
 name: Mail trial
 on:
   push:
     branches: [claude/mail-trial]
 permissions:
   contents: read
+concurrency:
+  group: mail-trial
 jobs:
-  look:
+  send:
     runs-on: ubuntu-latest
-    timeout-minutes: 3
+    timeout-minutes: 8
     env:
-      T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      A: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: 'false'
     steps:
-      - run: |
-          api=https://api.cloudflare.com/client/v4
-          for p in user/tokens/verify accounts/$A/tokens/verify accounts/$A/workers/scripts accounts/$A/workers/subdomain accounts/$A/workers/scripts/gay-relay/deployments accounts/$A/workers/scripts/gay-mail-trial/deployments; do
-            code=$(curl -s -m 20 -o o -w '%{http_code}' -H "Authorization: Bearer $T" "$api/$p")
-            echo "${p#accounts/$A/}: $code $(jq -c '{success, errors: [.errors[]? | {code, message}], status: (.result | if type=="object" then .status else null end)}' o 2>/dev/null)"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: The Worker is there, and empty
+        run: |
+          code=$(curl -s -m 20 -o /tmp/o -w '%{http_code}' -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/gaymeroom/settings")
+          echo "gaymeroom: $code $(jq -c '{errors: [.errors[]?.message], bindings: [.result.bindings[]?.type]}' /tmp/o)"
+          [ "$code" = 200 ] && [ "$(jq '.result.bindings | length' /tmp/o)" = 0 ]
+      - name: Write the Worker
+        env:
+          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
+        run: |
+          [ -n "$ADMIN_EMAIL" ] || { echo "::error::no ADMIN_EMAIL secret"; exit 1; }
+          echo "::add-mask::${ADMIN_EMAIL%%@*}"
+          mkdir w && cd w
+          key=$(openssl rand -hex 24); echo "::add-mask::$key"; echo "KEY=$key" >> "$GITHUB_ENV"
+          cat > worker.js <<'EOF'
+          export default {
+            async fetch(req, env) {
+              if (req.method !== 'POST' || req.headers.get('x-key') !== env.KEY) return new Response('no', { status: 404 });
+              const { from } = await req.json();
+              try {
+                await env.EMAIL.send({
+                  to: env.TO, from,
+                  subject: 'gaymeroom 試寄',
+                  text: '這是從 Cloudflare Worker 寄出的測試信，確認 /admin 的登入連結寄得到你。不用回覆。',
+                });
+                return new Response('sent');
+              } catch (e) {
+                return new Response(`refused: ${e.code || ''} ${String(e.message || e).replaceAll(env.TO, '(address)')}`);
+              }
+            },
+          };
+          EOF
+          python3 - <<'EOF'
+          import json, os
+          to = os.environ['ADMIN_EMAIL'].strip()
+          json.dump({
+              'name': 'gaymeroom', 'main': 'worker.js', 'compatibility_date': '2026-12-01', 'workers_dev': True,
+              'send_email': [{'name': 'EMAIL', 'destination_address': to}],
+          }, open('wrangler.json', 'w'))
+          json.dump({'TO': to, 'KEY': os.popen("sed -n 's/^KEY=//p' \"$GITHUB_ENV\"").read().strip()}, open('secrets.json', 'w'))
+          EOF
+      - name: Deploy it
+        id: deploy
+        working-directory: w
+        run: |
+          # wrangler lists the binding with its address: print only the lines without one.
+          code=0; npx --yes wrangler@4 deploy --secrets-file secrets.json > log 2>&1 || code=$?
+          grep -v -e '@' -e EMAIL log || true
+          [ "$code" = 0 ] || exit "$code"
+          echo "url=$(grep -oE 'https://[^ ]+\.workers\.dev' log | head -1)" >> "$GITHUB_OUTPUT"
+      - name: Send one mail
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          sub=${URL#https://gaymeroom.}
+          sleep 15
+          for from in "gaymeroom@$sub" "gaymeroom@gaymeroom.$sub"; do
+            r=$(curl -sS -m 30 -X POST -H "x-key: $KEY" -H 'content-type: application/json' -d "{\"from\":\"$from\"}" "$URL")
+            echo "$from: ${r:0:400}" | tee -a "$GITHUB_STEP_SUMMARY"
+            [ "$r" = sent ] && exit 0
           done
+          exit 1
+      - name: Put a blank page back
+        if: always() && steps.deploy.outcome != 'skipped'
+        working-directory: w
+        run: |
+          echo "export default { fetch: () => new Response('', { status: 404 }) };" > worker.js
+          python3 - <<'EOF'
+          import json
+          c = json.load(open('wrangler.json')); c.pop('send_email'); json.dump(c, open('wrangler.json', 'w'))
+          EOF
+          bad=0
+          npx --yes wrangler@4 deploy 2>&1 | grep -v '@' ; [ "${PIPESTATUS[0]}" = 0 ] || bad=1
+          for s in TO KEY; do echo y | npx --yes wrangler@4 secret delete "$s" --name gaymeroom || bad=1; done
+          npx --yes wrangler@4 secret list --name gaymeroom
+          exit $bad
