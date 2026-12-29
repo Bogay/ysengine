@@ -27,6 +27,17 @@
     upload: {file: test/toy.gay}
   reply: {status: 422, json: {ok: false, code: game, error: this server takes no works of that game}}
 
-- name: reports are the operator's
-  request: {path: /admin/creations/reports}
+- name: the works are the operator's to list
+  request: {path: /admin/creations}
+  secrets: {ADMIN_KEY: an-operators-key}
+  reply: {status: 303, headers: {location: /admin/sign-in}}
+
+- name: a script says the operator's key
+  request: {path: /admin/creation-reports, headers: {authorization: Bearer another}}
+  secrets: {ADMIN_KEY: an-operators-key}
   reply: {status: 401}
+
+- name: the works, none yet
+  request: {path: /admin/creations, headers: {authorization: Bearer an-operators-key}}
+  secrets: {ADMIN_KEY: an-operators-key}
+  reply: {status: 200, json: {ok: true, rows: [], next: null}}

@@ -32,6 +32,7 @@ const YS_E2E: &[&str] = &[
     "tests/server/relay.e2e.ys",
     "tests/server/share-relay.e2e.ys",
     "tests/server/creation-links.e2e.ys",
+    "tests/server/admin.e2e.ys",
     "tests/server/github-sign-in.e2e.ys",
     "tests/server/level-hub.e2e.ys",
 ];
@@ -42,7 +43,7 @@ const YS_E2E: &[&str] = &[
 /// flows, signing in with the fake GitHub, a package registry with gay pkg, a cartridge
 /// shelf, the website's code colours, the quick-match queue, channels over real streams,
 /// actors and the game relay over WebSockets, the share relay with a fake Discord, works
-/// shared by a link, and level-hub and github-sign-in in a browser (chromedriver). In
+/// shared by a link, the operator's page, and level-hub and github-sign-in in a browser (chromedriver). In
 /// JavaScript: the website's docs search on its wasm module, the merge queue with a fake
 /// GitHub, and every kind of ask.
 pub fn apps(log: &mut Log) -> bool {

@@ -1,0 +1,296 @@
+# admin: how the pages look (docs/plugins/admin.md, "Changing how it looks").
+# Trees of the html plugin made in code, so everything in them that came from a
+# player is plain text. The pages run no script at all.
+
+# What the page itself says, in each language.
+admin-words =::
+  en:
+    lang: en
+    sign-in: Sign in
+    key: Admin key
+    sign-out: Sign out
+    overview: Overview
+    search: Search
+    next: Next page
+    first: First page
+    empty: Nothing here.
+    back: Back
+    sure: 'Are you sure?'
+    cancel: Cancel
+    done: 'Done:'
+    once: This is shown once. Copy it now.
+    open: Open
+    yes: 'Yes'
+    no: 'No'
+    errors:
+      no-key: This server has no ADMIN_KEY, so nobody can sign in.
+      wrong: That is not the key.
+      tries: Too many tries. Wait ten minutes.
+      signed-out: You are signed out.
+      page: This form is not from this page. Open the page again and retry.
+      store: The database did not answer. Nothing was done.
+      nothing: There is nothing at this address.
+      no-row: No row was named.
+      failed: 'It did not work:'
+  zh:
+    lang: zh-Hant
+    sign-in: 登入
+    key: 管理鑰匙
+    sign-out: 登出
+    overview: 總覽
+    search: 搜尋
+    next: 下一頁
+    first: 第一頁
+    empty: 這裡沒有東西。
+    back: 返回
+    sure: 確定嗎？
+    cancel: 取消
+    done: 完成：
+    once: 只會顯示這一次，請現在複製。
+    open: 打開
+    yes: 是
+    no: 否
+    errors:
+      no-key: 這個伺服器沒有設定 ADMIN_KEY，所以沒有人能登入。
+      wrong: 鑰匙不對。
+      tries: 試太多次了，請等十分鐘。
+      signed-out: 你已經登出了。
+      page: 這張表單不是從這個頁面送出的，請重新打開頁面再試。
+      store: 資料庫沒有回應，什麼都沒有做。
+      nothing: 這個網址沒有東西。
+      no-row: 沒有指定是哪一筆。
+      failed: 沒有成功：
+
+# The page's style sheet.
+admin-style =: |
+  :root { color-scheme: light dark; --ink: #22252a; --soft: #5c636e; --line: #d5d8de; --page: #f6f7f9; --card: #fff; --go: #1f5fbf; --bad: #b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --ink: #e6e8ec; --soft: #a2a9b5; --line: #3a3f48; --page: #16181c; --card: #1f2227; --go: #2f6fd0; --bad: #c9473f; } }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--page); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+  header { display: flex; flex-wrap: wrap; align-items: center; gap: .25rem 1rem; padding: .75rem 1.25rem; background: var(--card); border-bottom: 1px solid var(--line); }
+  header form { margin-left: auto; }
+  nav { display: flex; flex-wrap: wrap; gap: .25rem; }
+  nav a { padding: .35rem .7rem; border-radius: .4rem; color: inherit; text-decoration: none; }
+  nav a[aria-current] { background: var(--go); color: #fff; }
+  main { max-width: 72rem; margin: 0 auto; padding: 1.5rem 1.25rem 4rem; }
+  h1 { font-size: 1.5rem; margin: 0 0 1rem; overflow-wrap: anywhere; }
+  h2 { font-size: 1.1rem; margin: 2rem 0 .5rem; }
+  a { color: inherit; }
+  .soft { color: var(--soft); }
+  .wide { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: .5rem; }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { padding: .5rem .75rem; text-align: left; vertical-align: top; border-bottom: 1px solid var(--line); }
+  tr:last-child td { border-bottom: 0; }
+  th { color: var(--soft); font-weight: 600; white-space: nowrap; }
+  td { min-width: 6rem; max-width: 24rem; overflow-wrap: anywhere; }
+  td:first-child, td.number, time { white-space: nowrap; }
+  td:first-child, .number { min-width: 0; }
+  .number { text-align: right; font-variant-numeric: tabular-nums; }
+  dl { display: grid; grid-template-columns: minmax(6rem, auto) 1fr; gap: .4rem 1.25rem; }
+  dt { color: var(--soft); }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  pre, .words { white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+  pre, code { font: 14px/1.5 ui-monospace, monospace; }
+  img, video { max-width: 100%; border-radius: .4rem; }
+  .row { display: flex; flex-wrap: wrap; gap: .75rem; align-items: end; margin: 1rem 0; }
+  label { display: block; color: var(--soft); }
+  input { display: block; font: inherit; padding: .45rem .6rem; border: 1px solid var(--line); border-radius: .4rem; background: var(--card); color: var(--ink); }
+  button, .button { font: inherit; padding: .45rem 1rem; border: 1px solid var(--line); border-radius: .4rem; background: var(--card); color: var(--ink); cursor: pointer; text-decoration: none; }
+  .go { background: var(--go); border-color: var(--go); color: #fff; }
+  .bad { background: var(--bad); border-color: var(--bad); color: #fff; }
+  .note { padding: .6rem 1rem; border: 1px solid var(--line); border-left: 4px solid var(--go); border-radius: .4rem; background: var(--card); }
+  .note.wrong { border-left-color: var(--bad); }
+  a:focus-visible, button:focus-visible, input:focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
+
+# The headers of every page: no scripts, no framing, no copies kept.
+ADMIN-HEADERS =::
+  content-security-policy: "default-src 'none'; style-src 'unsafe-inline'; img-src 'self'; media-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+  referrer-policy: same-origin
+  x-content-type-options: nosniff
+  x-robots-tag: noindex
+  cache-control: no-store
+  vary: accept-language
+
+# 'zh' for a browser that asks for Chinese before English, else 'en'.
+defn admin-tongue(req):
+  asked =: clojure::string/lower-case(str(header(req 'accept-language')))
+  zh =: clojure::string/index-of(asked 'zh')
+  en =: clojure::string/index-of(asked 'en')
+  =>: if((zh && (nil?(en) || (zh < en))) 'zh' 'en')
+
+# A title in the reader's language: text, or {'en' .. 'zh' ..}.
+defn admin-say(tongue t): if(map?(t) (get(t tongue) || get(t 'en')) t)
+
+defn- admin-word(req k): get-in(admin-words [admin-tongue(req) k])
+defn- admin-title(req t): str(admin-say(admin-tongue(req) t))
+
+# An element: its attributes (nil ones are left out) and its children.
+defn- admin-el(tag attrs & kids): hash-map(tag into([hash-map('&' attrs)] kids))
+
+# page() for a browser, `data` as JSON for a script.
+defn- admin-answer(req page data): if(req.admin-api json(data) page())
+
+# A whole page around `body`. `at` is the name of the open screen.
+defn admin-page(req status at title body):
+  w =: \(admin-word(req _))
+  menu =:
+    \(admin-el('a' hash-map('href' _1 'aria-current' when((_2 == at) 'page')) _3))
+  screens =: map(\(menu(str('/admin/' get(_ 'name')) get(_ 'name') admin-title(req get(_ 'title')))) get(req.admin 'screens'))
+  bar =:
+    when req.admin-session:
+      admin-el 'header' {}:
+        =>: hash-map('strong' str(get(req.admin 'title' 'Admin')))
+        =>: hash-map('nav' into([menu('/admin' 'overview' w('overview'))] screens))
+        =>: admin-form-of(req '/admin/sign-out' [admin-el('button' {'type' 'submit'} w('sign-out'))])
+  meta =: \(admin-el('meta' _))
+  head =:
+    vector:
+      meta({'charset' 'utf-8'})
+      meta({'name' 'viewport' 'content' 'width=device-width, initial-scale=1'})
+      hash-map('title' str(title))
+      hash-map('style' hash-map('raw' admin-style))
+  tree =: vector({'doctype' nil} admin-el('html' hash-map('lang' w('lang')) hash-map('head' head) hash-map('body' [bar hash-map('main' into([hash-map('h1' str(title))] body))])))
+  =>: html(status html-string(tree) ADMIN-HEADERS)
+
+# A form that this session sent.
+defn- admin-form-of(req action kids):
+  apply: admin-el 'form' hash-map('method' 'post' 'action' action) admin-hidden('csrf' get(req.admin-session 'csrf')) kids
+
+defn- admin-hidden(name value): admin-el('input' hash-map('type' 'hidden' 'name' name 'value' value))
+
+# An error: a page, or JSON for a script. `more` is the reason in words.
+defn admin-refuse:
+  (req status what): admin-refuse(req status what nil)
+  (req status what more):
+    if req.admin-api:
+      then: json(status hash-map('ok' false 'code' what 'error' (more || get-in(admin-words ['en' 'errors' what]))))
+      else:
+        said =: get(admin-word(req 'errors') what)
+        words =: if(more str(said ' ' more) said)
+        =>: admin-page(req status nil admin-word(req 'back') [{'p.note.wrong' words} {'p' admin-el('a' {'href' '/admin'} admin-word(req 'back'))}])
+
+# The page that asks for the key.
+defn admin-sign-in-page(req): admin-sign-in-form(req 200 nil)
+
+defn- admin-sign-in-form(req status wrong):
+  w =: \(admin-word(req _))
+  note =: when(wrong {'p.note.wrong' get(w('errors') wrong)})
+  field =: admin-el('input' {'type' 'password' 'name' 'key' 'required' true 'autofocus' true 'autocomplete' 'current-password'})
+  form =: admin-el('form' {'method' 'post' 'action' '/admin/sign-in' 'class' 'row'} {'label' [w('key') field]} admin-el('button' {'type' 'submit' 'class' 'go'} w('sign-in')))
+  =>: admin-page(req status nil w('sign-in') [note form])
+
+# The first page: each screen's numbers.
+defn admin-home-page(req parts):
+  part =:
+    fn(p):
+      s =: get(p 'screen')
+      link =: admin-el('a' hash-map('href' str('/admin/' get(s 'name'))) admin-title(req get(s 'title')))
+      =>: vector({'h2' link} admin-fields(req get(p 'items')))
+  =>: admin-page(req 200 'overview' admin-word(req 'overview') mapcat(part parts))
+
+# ---- values
+
+# How a value of each kind is drawn, by fn(req value).
+ADMIN-KINDS =::
+  text:: admin-title
+  words:: \(do(_1 {'div.words' str(_2)}))
+  number:: \(do(_1 str(_2)))
+  size:: \(do(_1 admin-size(_2)))
+  time:: \(do(_1 admin-time(_2)))
+  yes-no:: \(admin-word(_1 if((_2 && (_2 != 0)) 'yes' 'no')))
+  link:: \(admin-link(_1 _2))
+  image:: \(do(_1 admin-el('img' {'src' _2 'alt' '' 'loading' 'lazy'})))
+  video:: \(do(_1 admin-el('video' {'src' _2 'controls' true 'preload' 'metadata'})))
+  json:: \(do(_1 {'pre' if(string?(_2) _2 json/dump(_2))}))
+
+# A value of a kind as part of a page; nil is a dash.
+defn admin-value(req kind v):
+  draw =: get(ADMIN-KINDS (kind || 'text'))
+  when nil?(draw): die(str('admin has no kind of column ' pr-str(kind)))
+  =>: if((nil?(v) || (v == '')) '–' draw(req v))
+
+# A link only to a page of this server or of the web.
+defn- admin-link(req url):
+  if re-find(/^(\/[^\/\\]|https?:\/\/)/ str(url)):
+    admin-el('a' {'href' url 'target' '_blank' 'rel' 'noopener noreferrer'} if((count(str(url)) > 60) admin-word(req 'open') url))
+    str(url)
+
+# A number of bytes, as people read it.
+defn admin-size(n):
+  cond:
+    n < 1024: str(n ' B')
+    n < 1048576: str(quot(n 1024) ' KB')
+    else: str(quot(n 1048576) '.' quot((rem(n 1048576) * 10) 1048576) ' MB')
+
+defn- admin-time(ms):
+  t =: time-text(ms)
+  =>: admin-el('time' {'datetime' t} str(subs(t 0 10) ' ' subs(t 11 16) ' UTC'))
+
+# [{'title' 'kind' 'value'}] as a list of names and values.
+defn admin-fields(req fields):
+  one =: \([{'dt' admin-title(req get(_ 'title'))} {'dd' [admin-value(req get(_ 'kind') get(_ 'value'))]}])
+  =>: hash-map('dl' vec(mapcat(one fields)))
+
+# ---- a screen's pages
+
+# The page with a screen's rows.
+defn admin-list-page(req s q rows next):
+  w =: \(admin-word(req _))
+  name =: get(s 'name')
+  done =: get-in(s ['actions' str(get(req.query 'done')) 'title'])
+  to =: \(admin-el('a' {'class' 'button' 'href' str('/admin/' name '?search=' url-encode(str(get(q 'search'))) '&from=' _1)} w(_2)))
+  more =: when(next to(next 'next'))
+  back =: when((get(q 'offset') > 0) to(0 'first'))
+  =>:
+    admin-page req 200 name admin-title(req get(s 'title')):
+      vector:
+        when(done {'p.note' str(w('done') ' ' admin-title(req done))})
+        when(get(s 'search') admin-search(req s q))
+        if(seq(rows) admin-table(req s rows) {'p.soft' w('empty')})
+        hash-map('p.row' [back more])
+        vec(map(\(admin-new-form(req name key(_) val(_))) filter(\(get(val(_) 'fields')) get(s 'actions'))))
+
+defn- admin-search(req s q):
+  field =: admin-el('input' {'type' 'search' 'name' 'search' 'value' str(get(q 'search'))})
+  =>: admin-el('form' {'class' 'row' 'action' str('/admin/' get(s 'name'))} {'label' [admin-title(req get(s 'search')) field]} admin-el('button' {'type' 'submit'} admin-word(req 'search')))
+
+# The table of a page's rows. The first column leads to the row's own page.
+defn admin-table(req s rows):
+  cols =: vec(get(s 'columns'))
+  side =: \(get({'number' 'number' 'size' 'number'} get(val(_) 'kind')))
+  cell =:
+    fn(row i c):
+      v =: admin-value(req get(val(c) 'kind') get(row key(c)))
+      lead =: (i == 0) && get(s 'detail')
+      =>: admin-el('td' {'class' side(c)} if(lead admin-el('a' {'href' str('/admin/' get(s 'name') '/' url-encode(str(get(row 'id'))))} v) v))
+  head =: hash-map('tr' mapv(\(admin-el('th' {'class' side(_) 'scope' 'col'} admin-title(req get(val(_) 'title')))) cols))
+  line =: fn([row] hash-map('tr' vec(map-indexed(\(cell(row _1 _2)) cols))))
+  =>: hash-map('div.wide' {'table' [{'thead' head} {'tbody' mapv(line rows)}]})
+
+defn- admin-new-form(req screen name a):
+  field =: \({'label' [admin-title(req get(val(_) 'title')) admin-el('input' {'name' key(_) 'required' true 'maxlength' 200})]})
+  button =: admin-el('button' {'type' 'submit' 'class' 'go'} admin-title(req get(a 'title')))
+  =>: vector({'h2' admin-title(req get(a 'title'))} admin-form-of(req str('/admin/' screen '/do/' name) [{'div.row' conj(mapv(field get(a 'fields')) button)}]))
+
+# The page with one row and its buttons.
+defn admin-one-page(req s one):
+  row =: get(one 'row')
+  shown =: filter(\(nil?(get(val(_) 'fields')) && (nil?(get(val(_) 'when')) || get(val(_) 'when').call(row))) get(s 'actions'))
+  button =:
+    fn(a):
+      kids =: vector(admin-hidden('id' get(row 'id')) admin-el('button' {'type' 'submit' 'class' when(get(val(a) 'confirm') 'bad')} admin-title(req get(val(a) 'title'))))
+      =>: admin-form-of(req str('/admin/' get(s 'name') '/do/' key(a)) kids)
+  back =: hash-map('p' admin-el('a' {'href' str('/admin/' get(s 'name'))} str('← ' admin-title(req get(s 'title')))))
+  title =: admin-title(req get(one 'title')) 
+  =>: admin-page(req 200 get(s 'name') title [back {'div.row' mapv(button shown)} admin-fields(req get(one 'fields'))])
+
+# Asks once more, for an action with 'confirm'.
+defn- admin-sure-page(req s name a id):
+  w =: \(admin-word(req _))
+  kids =: vector(admin-hidden('id' id) admin-hidden('sure' 'yes') admin-el('button' {'type' 'submit' 'class' 'bad'} admin-title(req get(a 'title'))) admin-el('a' {'class' 'button' 'href' str('/admin/' get(s 'name'))} w('cancel')))
+  =>: admin-page(req 200 get(s 'name') w('sure') [{'p' str(admin-title(req get(a 'title')) ' · ' id)} admin-form-of(req str('/admin/' get(s 'name') '/do/' name) [{'div.row' kids}])])
+
+# What an action gives to read once.
+defn- admin-show-page(req s a shown):
+  back =: admin-el('a' {'href' str('/admin/' get(s 'name'))} str('← ' admin-title(req get(s 'title'))))
+  =>: admin-page(req 200 get(s 'name') admin-title(req get(a 'title')) [{'p.note' admin-word(req 'once')} {'pre' shown} {'p' back}])

@@ -1,8 +1,8 @@
 !ys-0
 
 # GAYmeroom ("game room"): one server for several games, put together from
-# plugins. So far it has one part, players' works shared by a link
-# (docs/plugins/creation-links.md). config/games.yaml says which games it
+# plugins: players' works shared by a link (docs/plugins/creation-links.md) and
+# the operator's page (docs/plugins/admin.md). config/games.yaml says which games it
 # serves; README.md has the setup and what the operator does.
 #
 #   gay-server dev examples/server/gaymeroom          # http://127.0.0.1:7882
@@ -12,10 +12,10 @@ GAMES =: yaml/load(content-file('config/games.yaml'))
 
 # ---- wiring: each part has its routes and its middleware here
 
-routes =: conj(CREATION-LINK-ROUTES ['GET' '/' 'home'])
+routes =: vec(concat(CREATION-LINK-ROUTES ADMIN-ROUTES [['GET' '/' 'home']]))
 
 # A browser game asks from another origin.
-middleware =:: [cors, links]
+middleware =:: [cors, links, admin]
 
 defn home(req): text("GAYmeroom keeps the works that players shared by a link. There is no list of them.\n")
 
@@ -32,6 +32,14 @@ LINK-GAMES =: with-creations(GAMES)
 defn link-options(req)::
   games:: LINK-GAMES
   off:: (req.env.UPLOADS == 'off')
-  admin:: req.secrets.ADMIN_KEY
 
 defn links(next): creation-links-with(next link-options)
+
+# ---- the operator's page, /admin
+
+defn admin-options(req)::
+  key:: req.secrets.ADMIN_KEY
+  title: GAYmeroom
+  screens:: CREATION-LINKS-SCREENS
+
+defn admin(next): admin-with(next admin-options)

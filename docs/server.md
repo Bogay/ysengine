@@ -905,7 +905,7 @@ headers and exposes `content-range`, `content-length`, `accept-ranges` and `etag
 read part of a `blob-reply`); `cors-with(headers)` sets your own. Helpers: `header(req name)`,
 `bearer(req)`, `accepts-encoding?(req coding)`, `add-headers(reply headers)`, `append-header(reply name value)`, `url-encode(text)`
 (for a query or form value: `a b&c` is `a+b%26c`), `base64-encode(text)` (standard base64, for
-`Authorization: Basic`).
+`Authorization: Basic`), `time-text(ms)` (a time such as `req.now` as `2026-12-28T14:00:00Z`).
 
 The prelude also has the engine's helpers that need no engine: `coll`, `math`, `det`, `rng`,
 `events` and `fsm` (docs/prelude/).
@@ -921,6 +921,7 @@ does. gay-server has the ones that need no engine:
 | [session](plugins/session.md) | sessions on kv with an HttpOnly cookie, `need-account`, sign out everywhere, cookie helpers, CSRF middleware (Sec-Fetch-Site/Origin and a per-session token) |
 | [rate-limit](plugins/rate-limit.md) | fixed-window limits by address or any key, as middleware or a step, one `kv-add` per request |
 | [auth](plugins/auth.md) | accounts: names and passwords, sign in with GitHub or any OpenID Connect provider (state, PKCE, nonce; a fake provider app for tests), linking, API tokens, link codes for games; its own tables |
+| [admin](plugins/admin.md) | the operator's page at `/admin`, behind one key: tables, rows and buttons that the app and its plugins name, and a log of what was done |
 | [email](plugins/email.md) | sending e-mail through Resend, Postmark or Cloudflare Email Service (providers as data), or to the log |
 | [email-link](plugins/email-link.md) | sign-in links by e-mail, on auth and email: one-use links that make an account, sign in to one or add an address to it |
 | [webdriver](plugins/webdriver.md) | for [`gay script`](scripts.md), not for apps: a real browser driven over WebDriver, to test a page or a game's browser build |

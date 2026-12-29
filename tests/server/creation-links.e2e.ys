@@ -46,8 +46,8 @@ defn key-of(key): if(key hash-map('authorization' key) {})
 defn give(base code): get-it(base "/v1/creations/$code")
 defn page(base code tongue): request(base 'get' "/c/$code" {'headers' {'accept-language' tongue}})
 defn delete(base code key): request(base 'post' "/v1/creations/$code/delete" {'headers' key-of(key) 'body' {}})
-defn admin(base what key):
-  request: base if((what == 'reports') 'get' 'post') "/admin/creations/$what" if((what == 'reports') {'token' key} {'token' key 'body' {}})
+defn reports(base key): request(base 'get' '/admin/creation-reports' {'token' key})
+defn press(base button code): request(base 'post' "/admin/creations/do/$button" {'token' ADMIN 'body' {'id' code}})
 defn report(base code reason words):
   request: base 'post' "/c/$code/report" {'form' {'reason' reason 'words' words}}
 defn has?(r part): clojure::string/includes?(str(r.text) part)
@@ -136,34 +136,39 @@ defn hiding(base a):
     check 'a report says why': r.status 400
     r =: report(base code 'copied' 'I made this')
     check 'a report': vector(r.status has?(r 'Thank you')) [200 true]
-    r =: admin(base 'reports' nil)
-    check 'reports are for the operator': said(r) [401 'admin']
-    r =: admin(base 'reports' 'another-key')
-    check 'with their key': said(r) [401 'admin']
-    r =: admin(base 'reports' ADMIN)
-    check 'the operator reads it': mapv(\(select-keys(_ ['code' 'reason' 'words' 'title' 'gone'])) r.body.reports)
-      vector(hash-map('code' code 'reason' 'copied' 'words' 'I made this' 'title' WORK.title 'gone' false))
-    r =: admin(base "$code/hide" ADMIN)
-    check 'and hides the work': said(r) vector(200 code)
+    r =: reports(base 'another-key')
+    check "reports take the operator's key": said(r) [401 'wrong']
+    r =: reports(base ADMIN)
+    check 'the operator sees it': mapv(\(select-keys(_ ['id' 'reports' 'title' 'gone'])) r.body.rows)
+      vector(hash-map('id' code 'reports' 1 'title' WORK.title 'gone' 0))
+    r =: request(base 'get' "/admin/creations/$code" {'token' ADMIN})
+    check 'and what was said': mapv(\(get(_ 'value')) take-last(2 r.body.fields)) vector({'en' "Somebody else's work" 'zh' '這是別人的作品'} 'I made this')
+    r =: press(base 'hide' code)
+    check 'and hides the work': r.status 200
     r =: give(base code)
     check 'its link stops': said(r) [404 'gone']
     r =: give(base str(up2.body.code))
     check 'the same content under another title too': said(r) [404 'gone']
     r =: send(base ANN renamed.bytes)
     check 'and can not come back': said(r) [403 'hidden']
-    r =: admin(base 'reports' ADMIN)
-    check 'its reports are done': r.body.reports []
-    r =: admin(base "$code/show" ADMIN)
+    r =: reports(base ADMIN)
+    check 'its reports are done': r.body.rows []
+    r =: press(base 'show' code)
     shown =: give(base code)
     check 'shown again': vector(r.status shown.status) [200 200]
     report: base code 'other' ''
-    r =: admin(base "$code/keep" ADMIN)
-    left =: admin(base 'reports' ADMIN)
+    r =: press(base 'keep' code)
+    left =: reports(base ADMIN)
     shown =: give(base code)
-    check 'a report put aside': vector(left.body.reports shown.status) [[] 200]
-    r =: admin(base "$code/delete" ADMIN)
+    check 'a report put aside': vector(left.body.rows shown.status) [[] 200]
+    r =: press(base 'delete' code)
     gone =: give(base code)
     check 'the operator deletes one': vector(r.status gone.status) [200 404]
+    r =: press(base 'delete' code)
+    check 'only once': r.status 422
+    r =: request(base 'get' '/admin/log' {'token' ADMIN})
+    check 'the log has it all': mapv(\(vector(_.action (_.result == 'ok'))) r.body.rows)
+      vector(['delete' false] ['delete' true] ['keep' true] ['show' true] ['hide' true])
 
 defn main():
   asks:

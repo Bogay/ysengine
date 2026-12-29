@@ -1,0 +1,248 @@
+# admin: the operator's page of a gay-server app (docs/plugins/admin.md). An
+# app's plugins, and the app itself, give it screens: a table of rows, what
+# one row holds, and buttons. It signs the operator in, draws the screens and
+# logs what was done. It reads no table by itself and guesses no column.
+#
+#   routes =: vec(concat(ADMIN-ROUTES site-routes))
+#   middleware =:: [admin]
+#   defn admin(next): admin-with(next admin-options)
+#   defn admin-options(req):
+#     hash-map('key' req.secrets.ADMIN_KEY 'title' 'My games' 'screens' SCREENS)
+#
+# A screen is a map (every title is text, or {'en' text 'zh' text}):
+#   'name'     in its address, /admin/<name>
+#   'title'    in the menu
+#   'columns'  {key {'title' t 'kind' k}}, in order; kinds are in ADMIN-KINDS
+#   'rows'     fn(req q): {'rows' [{'id' .. key value ..}]}, or {'error' text}:
+#              what `sql` answers fits. q is {'search' text 'limit' n 'offset' n}
+#   'detail'   fn(req id): {'title' t 'fields' [{'title' 'kind' 'value'}] 'row' row},
+#              or nil when there is no such row
+#   'file'     fn(req id name): the reply with a file of a row (its pictures)
+#   'actions'  {name {'title' t 'do' fn(req id body) ..}}, see admin-do
+#   'overview' fn(req): [{'title' 'kind' 'value'}] for the first page
+#   'search'   what its search box says; without it there is no box
+#   'log-views' true: opening a row is logged too
+# These functions may ask (sql, blobs), and give back data, never a reply
+# (only 'file' gives one). They need no function of this plugin, so a plugin
+# has its screens ready also in an app without it.
+
+# The routes of the operator's page, for the app's `routes`.
+ADMIN-ROUTES =::
+- [GET,  /admin,                         admin-home,   [admin-check]]
+- [GET,  /admin/sign-in,                 admin-sign-in-page]
+- [POST, /admin/sign-in,                 admin-sign-in]
+- [POST, /admin/sign-out,                admin-sign-out, [admin-check]]
+- [GET,  /admin/:screen,                 admin-list,   [admin-check]]
+- [POST, /admin/:screen/do/:action,      admin-do,     [admin-check]]
+- [GET,  /admin/:screen/:id,             admin-one,    [admin-check]]
+- [GET,  /admin/:screen/:id/file/:file,  admin-file,   [admin-check]]
+
+# How long signing in lasts, and the tries an address has in ten minutes.
+ADMIN-HOURS =: 12
+ADMIN-TRIES =: 10
+
+# Rows on a page. A screen is asked for one more, to know if there is a next.
+ADMIN-PAGE =: 50
+
+# The screen of what was done here, last in every admin page.
+ADMIN-LOG-SCREEN =::
+  name: log
+  title: {en: Log, zh: 操作紀錄}
+  columns:
+    at: {title: {en: When, zh: 時間}, kind: time}
+    screen: {title: {en: Screen, zh: 畫面}, kind: text}
+    action: {title: {en: Action, zh: 動作}, kind: text}
+    target: {title: {en: On, zh: 對象}, kind: text}
+    result: {title: {en: Result, zh: 結果}, kind: text}
+  rows:: \(admin-log-rows(_1 _2))
+
+# Middleware: gives the admin routes the options that `options` (a function of
+# the request) says: 'key', 'screens' and 'title'.
+defn admin-with(next options):
+  fn(req):
+    if re-find(/^\/admin(\/|$)/ req.path):
+      then:
+        o =: options(req)
+        screens =: conj(vec(get(o 'screens')) ADMIN-LOG-SCREEN)
+        =>: next(assoc(req 'admin' assoc(o 'screens' screens)))
+      else: next(req)
+
+# ---- signing in
+#
+# The cookie holds a random id. kv keeps the session under the HMAC of that
+# id by the operator's key, so a copy of the database opens nothing, and a new
+# key ends every session. The cookie's name has __Host- on https: another
+# site under the same domain can't set it.
+
+defn- admin-secure?(req): clojure::string/starts-with?(str(get-in(req ['env' 'PUBLIC_URL'])) 'https://')
+defn- admin-cookie-name(req): if(admin-secure?(req) '__Host-admin' 'admin')
+
+defn- admin-cookie(req sid seconds):
+  secure =: if(admin-secure?(req) '; Secure' '')
+  =>: str(admin-cookie-name(req) '=' sid '; Path=/; Max-Age=' seconds '; HttpOnly; SameSite=Strict' secure)
+
+defn- admin-session-key(req sid k):
+  ask: hmac-sha256(get-in(req ['admin' 'key']) str('admin-session:' sid)) \(k(str('admin-session:' _)))
+
+# Middleware: only the operator, by the cookie of a signed-in browser or by
+# `Authorization: Bearer <key>` (a script: answers are JSON then).
+defn admin-check(next):
+  fn(req):
+    sid =: get-in(req ['cookies' admin-cookie-name(req)])
+    cond:
+      nil?(req.admin): die('the admin routes need admin-with in the middleware')
+      not(get(req.admin 'key')): admin-refuse(req 503 'no-key')
+      some?(header(req 'authorization')): admin-bearer(next assoc(req 'admin-api' true))
+      not(re-matches(/[0-9a-f]{64}/ str(sid))): admin-to-sign-in(req)
+      else:
+        admin-session-key req sid:
+          fn(key):
+            ask kv-get(key):
+              fn(r):
+                s =: get(r 'value')
+                cond:
+                  not(map?(s)): admin-to-sign-in(req)
+                  contains?({'GET' 1 'HEAD' 1} req.method): next(assoc(req 'admin-session' s 'admin-key' key))
+                  else: admin-form(next assoc(req 'admin-session' s 'admin-key' key))
+
+defn- admin-bearer(next req):
+  over =: fn([_ _] admin-refuse(req 429 'tries'))
+  same =:
+    fn():
+      ask: same-secret(get(req.admin 'key') str(bearer(req))) \(if((_ == true) next(req) admin-refuse(req 401 'wrong')))
+  =>: rate-check(req 'admin-api' 120 60 rate-by-ip(req) same over)
+
+# A form counts only from this very site (other sites under one domain are
+# "same-site" to a browser), with the session's token in it.
+defn- admin-form(next req):
+  sent =: when(map?(req.body) get(req.body 'csrf'))
+  if (admin-own-page?(req) && string?(sent)):
+    ask(same-secret(sent get(req.admin-session 'csrf')) \(if((_ == true) next(req) admin-refuse(req 403 'page'))))
+    admin-refuse(req 403 'page')
+
+defn- admin-own-page?(req):
+  site =: header(req 'sec-fetch-site')
+  origin =: header(req 'origin')
+  cond:
+    some?(site): site == 'same-origin'
+    some?(origin): clojure::string/ends-with?(origin str('://' header(req 'host')))
+    else: false
+
+defn- admin-to-sign-in(req):
+  if(contains?({'GET' 1 'HEAD' 1} req.method) redirect(303 '/admin/sign-in') admin-refuse(req 401 'signed-out'))
+
+# POST /admin/sign-in: the operator's key, as a form.
+defn admin-sign-in(req):
+  over =: fn([_ _] admin-refuse(req 429 'tries'))
+  key =: when(map?(req.body) get(req.body 'key'))
+  cond:
+    not(get(req.admin 'key')): admin-refuse(req 503 'no-key')
+    not(admin-own-page?(req)): admin-refuse(req 403 'page')
+    else: rate-check(req 'admin-sign-in' ADMIN-TRIES 600 rate-by-ip(req) \(admin-sign-in-with(req clojure::string/trim(str(key)))) over)
+
+defn- admin-sign-in-with(req key):
+  asks:
+    same =: ask(same-secret(get(req.admin 'key') key))
+    when-not (same == true): admin-sign-in-form(req 401 'wrong')
+    r =: ask-all([random-hex(32) random-hex(16)])
+    at =: admin-session-key(req first(r) identity)
+    put =: ask(kv-put(at hash-map('csrf' second(r) 'at' req.now) (ADMIN-HOURS * 3600)))
+    when-not get(put 'ok'): admin-refuse(req 503 'store')
+    _ =: admin-log(req 'admin' 'sign-in' '' 'ok')
+    =>: reply(303 hash-map('location' '/admin' 'set-cookie' admin-cookie(req first(r) (ADMIN-HOURS * 3600))))
+
+# POST /admin/sign-out.
+defn admin-sign-out(req):
+  gone =: reply(303 hash-map('location' '/admin/sign-in' 'set-cookie' admin-cookie(req '' 0)))
+  =>: if(req.admin-key ask(kv-delete(req.admin-key) \(do(_ gone))) gone)
+
+# ---- the log
+
+# Write one line into the log. Asks; gives the insert's answer.
+defn admin-log(req screen action target result):
+  ask: sql('INSERT INTO admin_log (at, screen, action, target, result) VALUES (?, ?, ?, ?, ?)' req.now screen action str(target) str(result))
+
+# The rows of the log's screen.
+defn admin-log-rows(req q):
+  ask: sql('SELECT id, at, screen, action, target, result FROM admin_log WHERE instr(lower(target), lower(?)) > 0 ORDER BY id DESC LIMIT ? OFFSET ?' q.search q.limit q.offset)
+
+# ---- the screens
+
+defn- admin-screen(req):
+  first: filter(\(get(_ 'name') == req.params.screen) get(req.admin 'screens'))
+
+# A value of a screen's function: its answer when it asks, nil without one.
+defn- admin-call(f & args): when(f apply(f args))
+
+# GET /admin: a few numbers of each screen.
+defn admin-home(req):
+  asks:
+    parts =:
+      map-asks filter(\(get(_ 'overview')) get(req.admin 'screens')):
+        fn(s):
+          asks:
+            items =: admin-call(get(s 'overview') req)
+            =>: hash-map('screen' s 'items' vec(items))
+    =>: admin-answer(req \(admin-home-page(req parts)) hash-map('ok' true 'overview' into({} map(\(vector(get-in(_ ['screen' 'name']) mapv(admin-plain get(_ 'items')))) parts))))
+
+defn- admin-plain(item): hash-map('title' admin-say('en' get(item 'title')) 'value' get(item 'value'))
+
+# GET /admin/<screen>?search=..&from=<rows before the page>
+defn admin-list(req):
+  s =: admin-screen(req)
+  search =: clojure::string/trim(str(get(req.query 'search')))
+  from =: parse-long(str(re-matches(/[0-9]{1,9}/ str(get(req.query 'from'))))) || 0
+  q =: hash-map('search' search 'limit' (ADMIN-PAGE + 1) 'offset' from)
+  asks:
+    when-not s: admin-refuse(req 404 'nothing')
+    r =: admin-call(get(s 'rows') req q)
+    when (get(r 'error') || (get(r 'ok') == false)): admin-refuse(req 500 'failed' str(get(r 'error')))
+    rows =: vec(take(ADMIN-PAGE get(r 'rows')))
+    next =: when((count(get(r 'rows')) > ADMIN-PAGE) (from + ADMIN-PAGE))
+    =>: admin-answer(req \(admin-list-page(req s q rows next)) hash-map('ok' true 'rows' rows 'next' next))
+
+# GET /admin/<screen>/<id>
+defn admin-one(req):
+  s =: admin-screen(req)
+  asks:
+    when-not get(s 'detail'): admin-refuse(req 404 'nothing')
+    one =: admin-call(get(s 'detail') req req.params.id)
+    when-not one: admin-refuse(req 404 'nothing')
+    when get(one 'error'): admin-refuse(req 500 'failed' get(one 'error'))
+    _ =: when(get(s 'log-views') admin-log(req get(s 'name') 'view' req.params.id 'ok'))
+    =>: admin-answer(req \(admin-one-page(req s one)) hash-map('ok' true 'row' get(one 'row') 'fields' mapv(admin-plain get(one 'fields'))))
+
+# GET /admin/<screen>/<id>/file/<name>
+defn admin-file(req):
+  f =: get(admin-screen(req) 'file')
+  =>: if(f f(req req.params.id req.params.file) admin-refuse(req 404 'nothing'))
+
+# POST /admin/<screen>/do/<action>, the row's id in the form. An action is
+#   'title'    on its button
+#   'do'       fn(req id body): nil or {} when it is done, {'error' text}, or
+#              {'show' text} for something to read once (a new token)
+#   'confirm'  true: asks once more, on a page of its own
+#   'fields'   {name {'title' t}}: it is a form under the table, for something
+#              new, with no row and so with no id
+#   'when'     fn(row): whether the button is there for a row
+defn admin-do(req):
+  s =: admin-screen(req)
+  name =: req.params.action
+  a =: get-in(s ['actions' name])
+  body =: if(map?(req.body) req.body {})
+  id =: get(body 'id')
+  sure =: req.admin-api || (get(body 'sure') == 'yes')
+  asks:
+    when-not a: admin-refuse(req 404 'nothing')
+    when (nil?(get(a 'fields')) && nil?(id)): admin-refuse(req 400 'no-row')
+    when (get(a 'confirm') && not(sure)): admin-sure-page(req s name a id)
+    on =: id || clojure::string/join(' ' map(\(str(get(body _))) keys(get(a 'fields'))))
+    line =: admin-log(req get(s 'name') name on 'not finished')
+    when-not get(line 'ok'): admin-refuse(req 503 'store')
+    r =: admin-call(get(a 'do') req id body)
+    error =: get(r 'error')
+    _ =: ask(sql('UPDATE admin_log SET result = ? WHERE id = ?' str(error || 'ok') get(line 'last-id')))
+    when error: admin-refuse(req 422 'failed' error)
+    when req.admin-api: json(merge({'ok' true} r))
+    when get(r 'show'): admin-show-page(req s a get(r 'show'))
+    =>: redirect(303 str('/admin/' get(s 'name') '?done=' url-encode(name)))
