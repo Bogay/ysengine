@@ -1,0 +1,44 @@
+// Play a game someone else made: docs/nono.md. The window's socket is a flag, as its name differs.
+{
+  "extends": "default",
+  "meta": {
+    "name": "gay-play",
+    "version": "0.1.0",
+    "description": "GAY Engine: play a game from its folder, which stays read-only except saves/; GPU, sound and gamepads, no network"
+  },
+  "groups": { "exclude": ["system_read_linux_core", "system_write_linux"] },
+  "allow_gpu": true,
+  "filesystem": {
+    "allow": ["$WORKDIR/saves", "/tmp", "/dev/input"],
+    "read": [
+      "$WORKDIR", "$HOME/.cargo/bin",
+      "/usr", "/bin", "/sbin", "/lib", "/lib64", "/sys", "/dev/dri", "/etc/nvidia",
+      "/etc/ld.so.cache", "/etc/passwd", "/etc/group", "/etc/nsswitch.conf", "/etc/localtime", "/etc/fonts",
+      "/etc/alternatives", "/etc/alsa", "/etc/asound.conf", "/etc/pipewire", "/etc/pulse",
+      "/etc/vulkan", "/etc/glvnd", "/etc/egl", "/etc/drirc",
+      "$HOME/.local/share/fonts",
+      "/dev/null", "/dev/zero", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts",
+      "/proc/self", "/proc/cpuinfo", "/proc/meminfo", "/proc/stat"
+    ],
+    "write": ["/dev/null", "/dev/tty", "/dev/pts"],
+    "allow_file": ["/dev/nvidia-modeset"],
+    "unix_socket": ["$XDG_RUNTIME_DIR/pipewire-0", "$XDG_RUNTIME_DIR/pulse/native"]
+  },
+  "environment": {
+    "allow_vars": [
+      "PATH", "HOME", "USER", "SHELL", "TERM", "COLORTERM", "NO_COLOR", "TZ", "LANG", "LANGUAGE", "LC_*",
+      "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP", "XCURSOR_*",
+      "GAY_*", "RUST_*", "WGPU_*", "VK_*", "MESA_*", "__GL*", "__NV*", "__EGL*"
+    ],
+    "set_vars": {
+      "TMPDIR": "/tmp",
+      // Gamepads are found in /dev/input: udev's netlink socket is shut with the network.
+      "GILRS_DISABLE_UDEV": "1",
+      "XDG_DATA_HOME": "$WORKDIR/saves/data",
+      "XDG_CACHE_HOME": "$WORKDIR/saves/cache"
+    }
+  },
+  "network": { "block": true },
+  // The masks hide every other socket in /run and /tmp (D-Bus, X11, the keyring).
+  "linux": { "isolate": { "mounts": true, "ipc": true, "extra_masks": ["/run", "/dev/shm"] } }
+}
