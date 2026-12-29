@@ -473,7 +473,7 @@ jobs:
           rustup target add wasm32-unknown-unknown
           apps="cloud-saves=examples/server/cloud-saves live-board=examples/server/live-board htmx-todo=examples/server/htmx-todo leaderboard=examples/server/server-leaderboard github-sign-in=examples/server/github-sign-in"
           # Once website/workers.toml names its database and bucket (its README.md).
-          if grep -q '^\[gaymeroom\]' website/workers.toml; then apps="$apps gaymeroom=examples/server/gaymeroom"; fi
+          if grep -q '^\[gaymeroom\]' website/workers.toml; then apps="$apps gaymeroom=apps/gaymeroom"; fi
           for a in gloamwell-hall quillmoot-server fernreach-post eaveline-post; do
             if [ -n "${EX:-}" ] && [ -d "$EX/$a" ]; then apps="$apps $a=$EX/$a"; fi
           done
@@ -497,7 +497,7 @@ jobs:
           rustup target add wasm32-unknown-unknown
           apps="cloud-saves=examples/server/cloud-saves live-board=examples/server/live-board htmx-todo=examples/server/htmx-todo leaderboard=examples/server/server-leaderboard github-sign-in=examples/server/github-sign-in"
           # Once website/workers.toml names its database and bucket (its README.md).
-          if grep -q '^\[gaymeroom\]' website/workers.toml; then apps="$apps gaymeroom=examples/server/gaymeroom"; fi
+          if grep -q '^\[gaymeroom\]' website/workers.toml; then apps="$apps gaymeroom=apps/gaymeroom"; fi
           oauth=()
           if [ -n "$GH_OAUTH_CLIENT_ID" ] && [ -n "$GH_OAUTH_CLIENT_SECRET" ]; then
             oauth=(--secret github-sign-in:GITHUB_CLIENT_ID=GH_OAUTH_CLIENT_ID --secret github-sign-in:GITHUB_CLIENT_SECRET=GH_OAUTH_CLIENT_SECRET)

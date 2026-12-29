@@ -17,7 +17,7 @@ on:
     types: [opened, synchronize, reopened, labeled]
   push:
     # mq/pr-N is a queued pull request on top of main: GAYtekeeper, the merge queue
-    # (examples/server/gaytekeeper), merges it when `check` is green there.
+    # (apps/gaytekeeper), merges it when `check` is green there.
     branches: [main, "mq/**"]
   workflow_dispatch:
     inputs:

@@ -114,7 +114,7 @@ defn webhook(req):
 ```
 
 Refuse the request when the secret isn't set, as an empty secret is one anybody can sign with.
-[`examples/server/gaytekeeper`](../examples/server/gaytekeeper/), a merge queue, takes GitHub's
+[`apps/gaytekeeper`](../apps/gaytekeeper/), a merge queue, takes GitHub's
 webhooks this way.
 
 ### Uploads
@@ -1010,7 +1010,7 @@ does. gay-server has the ones that need no engine:
 | [quick-match](plugins/quick-match.md) | a matchmaking queue for games: players by mode and rating, a wider range the longer they wait, your own rule, a relay room for each match; its own table. `examples/server/quick-match` is an app on it |
 | [share](plugins/share.md#a-relay) | a relay for the clips and bug reports of games: checks, files with links that can't be guessed or signed bucket uploads, Discord messages, your own notifiers, a page for the operator; its own tables and blobs. `examples/server/share-relay` is an app on it |
 | [cloud-save](plugins/cloud-save.md#a-server-for-your-game) | the save slots of the `auth` plugin's accounts: versions, a guard for saves from a newer version of the game, limits for each game, the operator's screen. Its other half is in the game |
-| [creation-links](plugins/creation-links.md#a-server-for-your-game) | players' [creations](creation.md) shared by a link, without accounts: uploads checked by the server, a page for each work, deleting with the key that uploaded it, reports, taking a work down; its own tables and blobs. `examples/server/gaymeroom` is an app on it |
+| [creation-links](plugins/creation-links.md#a-server-for-your-game) | players' [creations](creation.md) shared by a link, without accounts: uploads checked by the server, a page for each work, deleting with the key that uploaded it, reports, taking a work down; its own tables and blobs. `apps/gaymeroom` is an app on it |
 | [registry](plugins/registry.md) | a package registry for `gay pkg`: index, search, files, publish (the `.gay` checked by the server), yanks and owners; its own tables and blobs. `examples/server/registry` is an app on it |
 | [shelf](plugins/shelf.md) | a shelf of [cartridges](cartridges.md) for shell games: uploads with an API token (each `.gay` checked by the server), `shelf.json` lists, private shelves by code, the files; its own tables and blobs. `examples/server/cart-shelf` is an app on it |
 | [html](plugins/html.md) | HTML as YAML data, Pug-style (`div.card#id(attr=value)`), escaped by default, rendered on its own or as a template; `requires: [html]` loads template too. `/shelf` in `examples/server/pages` uses it |

@@ -39,7 +39,7 @@ r2 = "gay-fernreach-post-blobs"
 [eaveline-post]
 d1 = "479ba4f2-b74d-49a3-9c9d-5a503d756a82"
 
-# GAYmeroom (examples/server/gaymeroom) is deployed once this table is here
+# GAYmeroom (apps/gaymeroom) is deployed once this table is here
 # with its database and bucket:
 #
 #   [gaymeroom]

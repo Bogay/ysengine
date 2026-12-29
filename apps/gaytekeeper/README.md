@@ -56,7 +56,7 @@ Each run asks GitHub about up to three of the releases waited for.
 
 ```bash
 cargo build --release -p gay-server
-target/release/gay-server test examples/server/gaytekeeper --db   # the webhook
+target/release/gay-server test apps/gaytekeeper --db   # the webhook
 node tests/server/gaytekeeper.e2e.mjs                             # the whole queue, with a fake GitHub
 ```
 
@@ -143,7 +143,7 @@ With `gay-server` and `gay-server.wasm` from a release's `gay-server-<version>-l
 
 ```bash
 rustup target add wasm32-unknown-unknown
-target/release/gay-server build examples/server/gaytekeeper --target workers \
+target/release/gay-server build apps/gaytekeeper --target workers \
   --out out/gaytekeeper --var GITHUB_REPO=Bogay/ysengine
 cd out/gaytekeeper
 npx wrangler deploy                       # makes the Worker and its D1 database

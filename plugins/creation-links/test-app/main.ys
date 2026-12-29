@@ -1,7 +1,7 @@
 !ys-0
 
 # An app to test the creation-links plugin's options with: ?with=NAME picks a
-# set of them. examples/server/gaymeroom is a real one.
+# set of them. apps/gaymeroom is a real one.
 
 routes =: creation-link/ROUTES
 middleware =:: [links]

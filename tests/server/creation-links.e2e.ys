@@ -13,7 +13,7 @@
 
 requires =:: [creation, ./harness.ys]
 
-APP =: 'examples/server/gaymeroom'
+APP =: 'apps/gaymeroom'
 GAME =: 'gay-engine-website.bogay.workers.dev/rulewright'
 ADMIN =: 'an-operators-key-for-this-test'
 ANN =: apply(str repeat(8 'a11ce5ed'))

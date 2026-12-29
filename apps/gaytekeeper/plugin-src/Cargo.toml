@@ -15,7 +15,7 @@ publish = false
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
-gay-guest-abi = { path = "../../../../crates/gay-guest-abi" }
+gay-guest-abi = { path = "../../../crates/gay-guest-abi" }
 imara-diff = { version = "0.2", default-features = false }
 
 [profile.release]

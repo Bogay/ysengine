@@ -1,5 +1,5 @@
-// The sketch (web/sketch.html): examples/sketch/ in the repo, a YS app that edits one
-// main.ys with the game running beside it (examples/sketch/main.ys). This page only
+// The sketch (web/sketch.html): apps/sketch/ in the repo, a YS app that edits one
+// main.ys with the game running beside it (apps/sketch/main.ys). This page only
 // starts it, and keeps the code in the address when it asks (Share):
 // #code=<the code, deflate-raw, base64url>. A link with one opens that code.
 import { attachInput } from './engine.js';
@@ -11,7 +11,7 @@ import { ProjectFolder } from './project-folder.js';
 const $ = (id) => document.getElementById(id);
 const params = new URLSearchParams(location.search);
 const say = (text, err = false) => { $('status').textContent = text; $('status').classList.toggle('err', err); };
-// Where src/ (prelude and driver) and examples/sketch/ live, relative to this file.
+// Where src/ (prelude and driver) and apps/sketch/ live, relative to this file.
 const root = new URL(document.querySelector('meta[name="ysweb-root"]')?.content ?? '../', import.meta.url);
 
 // In pieces: spreading a long code's bytes into one call overflows the stack.
@@ -46,7 +46,7 @@ const { renderer, canvas } = made;
 
 // The sketch's files (the assets added to its game, play/assets/) stay in
 // this browser (IndexedDB), as the studio keeps a game's edits.
-const sketchUrl = new URL('examples/sketch/', root);
+const sketchUrl = new URL('apps/sketch/', root);
 const playUrl = new URL('play/', sketchUrl);
 let project = await new Project('sketch-page', sketchUrl, new IdbStore(), undefined, { siteless: true }).open();
 if (project.storeProblem) {
@@ -105,8 +105,8 @@ fit();
 attachInput(canvas, () => game);
 
 try {
-  const src = fetch(new URL('examples/sketch/main.ys', root)).then((r) => {
-    if (!r.ok) throw new Error(`examples/sketch/main.ys: HTTP ${r.status}`);
+  const src = fetch(new URL('apps/sketch/main.ys', root)).then((r) => {
+    if (!r.ok) throw new Error(`apps/sketch/main.ys: HTTP ${r.status}`);
     return r.text();
   });
   await game.init();

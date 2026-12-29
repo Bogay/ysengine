@@ -1,4 +1,4 @@
-# Update GAYtekeeper, the merge queue (examples/server/gaytekeeper), on Cloudflare from the
+# Update GAYtekeeper, the merge queue (apps/gaytekeeper), on Cloudflare from the
 # Actions tab (Actions > GAYtekeeper: deploy > Run workflow). It runs only when started by hand.
 #
 # It builds gay-server and the app from the branch the run is started on, and puts the code

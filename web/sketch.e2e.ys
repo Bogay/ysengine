@@ -1,6 +1,6 @@
 #!/usr/bin/env -S gay script
 !ys-0
-# The sketch (web/sketch.html, examples/sketch/main.ys). It serves the repo with
+# The sketch (web/sketch.html, apps/sketch/main.ys). It serves the repo with
 # web/serve.py and checks, in Chrome, that:
 #   - the page opens the starter game beside its code, playing;
 #   - typing with Live on loads the change into the running game (host-eval),

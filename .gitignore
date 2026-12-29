@@ -21,9 +21,9 @@ crash.log
 /website/dist
 .wrangler/
 
-# The sketch's save slot and added assets when run from the repo (gay run examples/sketch).
-examples/sketch/saves/
-examples/sketch/play/
+# The sketch's save slot and added assets when run from the repo (gay run apps/sketch).
+apps/sketch/saves/
+apps/sketch/play/
 
 # Settings and secrets of a server app under development (docs/server.md)
 .dev.vars
