@@ -1,6 +1,7 @@
 # YAMLScript in GAY Engine
 
-How the engine runs a game's YS, and the YAMLScript traps worth knowing before you write one.
+How the engine runs a game's YS, where that YS differs from upstream
+[YAMLScript](https://yamlscript.org), and the traps worth knowing before you write a game.
 
 ## How the engine runs YS
 
@@ -18,11 +19,50 @@ back only when it needs it (`shot --state`, the F1 overlay). Every game gets its
 instance, so a game an editor hosts can't see the editor's names. A pong tick takes about
 0.07 ms and the prelude loads in about 50 ms; [performance.md](performance.md)
 has the measurements. Runtime errors name the function they happened in and the line of
-its `defn`. Where ysc differs from stock YAMLScript (maps keep insertion order at every
-size, about 1,000 calls of recursion, no Java or Go interop, a tick stops after 5 s) is in
-[crates/gay-ys/README.md](../crates/gay-ys/README.md). One addition to the language: a
-definition's name may take a `prefix/`, `defn trail/push(t p): ...`, which plugins use for
-their names ([plugins.md](plugins.md#names)); stock YAMLScript takes only plain names there.
+its `defn`.
+
+## Differences from upstream YAMLScript
+
+The engine follows YAMLScript 0.3.7. Its compiler gives the same Clojure as upstream's for
+upstream's own test inputs, so YS learnt elsewhere reads the same here. The differences are what
+the engine adds to the language and what its runtime leaves out or does its own way.
+
+**Added to the language.** Upstream's `ys` doesn't run a file that uses these.
+
+| Syntax | What it means | Upstream |
+|---|---|---|
+| `defn trail/push(t p): ...` | a definition's name may take a `prefix/`, which plugins use for their names ([plugins.md](plugins.md#names)) | refuses the name |
+| `defasks load(path): ...`, `defasks- ...` | in servers and scripts, `defn` (`defn-`) with the whole body in an `asks:` block ([server.md](server.md#asks-blocks-steps-in-order)) | reads a call of `defasks`, which it doesn't have |
+
+`asks:`, `defscript` and `defshader` are no new syntax: they are macros the engine defines in
+YS, so upstream compiles them and fails only because the names are missing.
+
+**Left out.** Using one stops the game with an error, most of them when it loads.
+
+- There is no host interop: `Math/sin(x)`, `System/...`, `.method`, `new` and `import`. Use
+  `clojure::math/sin(x)` and YS's own functions.
+- There are no protocols, records, types, multimethods, futures, agents, refs or dynamic
+  `binding`.
+- There are no ratios or big numbers. A whole number has 64 bits, and going past them is an
+  `integer overflow` error.
+- There is no direct file, network or process access. A game returns effects
+  ([game-api.md](game-api.md)); a script and a server ask ([scripts.md](scripts.md)).
+
+**Done differently.** The same code runs, with another result or another limit.
+
+- Maps keep the order their keys were added in, at every size. Upstream reorders a big map.
+- `defn-` in a plugin makes a function that only that plugin's files see
+  ([plugins.md](plugins.md#names)).
+- `subs` and `index-of` count characters, where upstream counts bytes. They agree on ASCII.
+- Calls nest about 1,000 deep, then stop with a `stack overflow` error. Use `loop` and `recur`
+  for long repetition.
+- Only `range`, `iterate`, `repeat`, `cycle` and what `map`, `filter` and their like make from
+  them are lazy, and only when they are endless. Everything else is computed at once.
+- A tick stops with an error after 5 s, and a program that uses too much memory stops too.
+
+[crates/gay-ys/README.md](../crates/gay-ys/README.md) has the runtime's details and
+[crates/gay-ys-front/README.md](../crates/gay-ys-front/README.md) the compiler's, down to broken
+input that fails with another message.
 
 ### libys (removed in 0.3.0)
 
@@ -61,7 +101,6 @@ operators, `%` in `\(...)`, core `update`, `clojure.string/...` and others ([lin
   nothing, and `2 == 2.0` is false (so is `0.0 == 0`; use `zero?`). Make an index whole first:
   `int(floor((y - top) / 44))`.
 - Use `clojure::math/sin`, `clojure::math/sqrt`, `clojure::math/PI` and so on (or YS's own
-  `floor`, `sqrt`, `pow`, `abs`). The JVM-style `Math/sin` gives the same answers, but in the
-  browser each `Math/...` costs about 170 µs, against 2 µs for `clojure::math/...` (see
-  [performance.md](performance.md)). Inside `defshader`, `Math/sin` is fine.
-  Keys that come from JSON or data mode are strings, and `s.x` works on them.
+  `floor`, `sqrt`, `pow`, `abs`). The JVM-style `Math/sin` stops the game with an error, except
+  inside `defshader`.
+- Keys that come from JSON or data mode are strings, and `s.x` works on them.
