@@ -183,12 +183,11 @@ defn summary(line scenes warned):
 
 defn trimmed(r): clojure::string/trim(str(r.out))
 
-defn wasm-sizes():
-  asks:
-    there =: ask(file-exists?(WASM))
-    sizes =: when(there ask(sh(str('wc -c <' WASM '; gzip -9 -c ' WASM ' | wc -c') {"capture" true})))
-    raw gzip =: when(there mapv(parse-long clojure::string/split(trimmed(sizes) /\s+/)))
-    =>: when(there hash-map('raw' raw 'gzip' gzip))
+defasks wasm-sizes():
+  there =: ask(file-exists?(WASM))
+  sizes =: when(there ask(sh(str('wc -c <' WASM '; gzip -9 -c ' WASM ' | wc -c') {"capture" true})))
+  raw gzip =: when(there mapv(parse-long clojure::string/split(trimmed(sizes) /\s+/)))
+  =>: when(there hash-map('raw' raw 'gzip' gzip))
 
 defn main(*argv):
   o =: parse-args(argv)

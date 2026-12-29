@@ -22,72 +22,67 @@ defn page(base cookie path): request(base 'get' path {'headers' {'cookie' cookie
 defn form(base cookie site path fields):
   request: base 'post' path {'headers' {'cookie' cookie 'sec-fetch-site' site} 'form' fields}
 
-defn checks(base):
-  asks:
-    r =: request(base 'post' '/admin/sign-in' {'headers' {'sec-fetch-site' 'same-origin'} 'form' {'key' 'nope'}})
-    check 'a wrong key': vector(r.status has?(r 'That is not the key.') get(r.headers 'set-cookie')) [401 true nil]
-    r =: request(base 'post' '/admin/sign-in' {'headers' {'sec-fetch-site' 'same-origin'} 'form' {'key' ADMIN}})
-    set =: str(get(r.headers 'set-cookie'))
-    check 'signing in': vector(r.status get(r.headers 'location') boolean(re-find(/HttpOnly; SameSite=Strict/ set))) [303 '/admin' true]
-    cookie =: first(clojure::string/split(set /;/))
-    home =: page(base cookie '/admin')
-    check 'the first page': vector(home.status has?(home '<h2><a href="/admin/notes">Notes</a></h2>') has?(home 'Sign out')) [200 true true]
-    check 'no script can run': has?({'text' str(get(home.headers 'content-security-policy'))} "default-src 'none'") true
-    csrf =: second(re-find(/name="csrf" value="([0-9a-f]{32})"/ str(home.text)))
-    pages: base cookie
-    buttons: base cookie csrf
-    leaving: base cookie csrf
+defasks checks(base):
+  r =: request(base 'post' '/admin/sign-in' {'headers' {'sec-fetch-site' 'same-origin'} 'form' {'key' 'nope'}})
+  check 'a wrong key': vector(r.status has?(r 'That is not the key.') get(r.headers 'set-cookie')) [401 true nil]
+  r =: request(base 'post' '/admin/sign-in' {'headers' {'sec-fetch-site' 'same-origin'} 'form' {'key' ADMIN}})
+  set =: str(get(r.headers 'set-cookie'))
+  check 'signing in': vector(r.status get(r.headers 'location') boolean(re-find(/HttpOnly; SameSite=Strict/ set))) [303 '/admin' true]
+  cookie =: first(clojure::string/split(set /;/))
+  home =: page(base cookie '/admin')
+  check 'the first page': vector(home.status has?(home '<h2><a href="/admin/notes">Notes</a></h2>') has?(home 'Sign out')) [200 true true]
+  check 'no script can run': has?({'text' str(get(home.headers 'content-security-policy'))} "default-src 'none'") true
+  csrf =: second(re-find(/name="csrf" value="([0-9a-f]{32})"/ str(home.text)))
+  pages: base cookie
+  buttons: base cookie csrf
+  leaving: base cookie csrf
 
-defn pages(base cookie):
-  asks:
-    r =: page(base cookie '/admin/notes')
-    check 'a table': vector(r.status count(re-seq(/<tr>/ r.text)) has?(r 'href="/admin/notes?search=&amp;from=50"')) [200 51 true]
-    check 'what the rows say is text': vector(has?(r '&lt;b&gt;one&lt;/b&gt;') has?(r '<b>one')) [true false]
-    check 'a time': has?(r '1970-01-02 00:00 UTC') true
-    r =: page(base cookie '/admin/notes?search=note+5&from=0')
-    check 'a search': count(re-seq(/<tr>/ r.text)) 12
-    r =: page(base cookie str('/admin/notes?search=' apply(str repeat(100 'x'))))
-    check 'a long search': vector(r.status has?(r 'Nothing here.')) [200 true]
-    r =: request(base 'head' '/admin/notes' {'headers' {'cookie' cookie}})
-    check 'only the headers': r.status 200
-    r =: page(base cookie '/admin/notes/2')
-    check 'a row, with the buttons it has': vector(r.status has?(r 'Delete') has?(r 'Only for even ones')) [200 true true]
-    check 'no link to a script': has?(r 'href="javascript') false
-    r =: page(base cookie '/admin/notes/1')
-    check 'another has fewer': has?(r 'Only for even ones') false
-    r =: page(base cookie '/admin/notes/999')
-    check 'no such row': r.status 404
+defasks pages(base cookie):
+  r =: page(base cookie '/admin/notes')
+  check 'a table': vector(r.status count(re-seq(/<tr>/ r.text)) has?(r 'href="/admin/notes?search=&amp;from=50"')) [200 51 true]
+  check 'what the rows say is text': vector(has?(r '&lt;b&gt;one&lt;/b&gt;') has?(r '<b>one')) [true false]
+  check 'a time': has?(r '1970-01-02 00:00 UTC') true
+  r =: page(base cookie '/admin/notes?search=note+5&from=0')
+  check 'a search': count(re-seq(/<tr>/ r.text)) 12
+  r =: page(base cookie str('/admin/notes?search=' apply(str repeat(100 'x'))))
+  check 'a long search': vector(r.status has?(r 'Nothing here.')) [200 true]
+  r =: request(base 'head' '/admin/notes' {'headers' {'cookie' cookie}})
+  check 'only the headers': r.status 200
+  r =: page(base cookie '/admin/notes/2')
+  check 'a row, with the buttons it has': vector(r.status has?(r 'Delete') has?(r 'Only for even ones')) [200 true true]
+  check 'no link to a script': has?(r 'href="javascript') false
+  r =: page(base cookie '/admin/notes/1')
+  check 'another has fewer': has?(r 'Only for even ones') false
+  r =: page(base cookie '/admin/notes/999')
+  check 'no such row': r.status 404
 
-defn buttons(base cookie csrf):
-  asks:
-    r =: form(base cookie 'same-site' '/admin/notes/do/delete' {'csrf' csrf 'id' '1' 'sure' 'yes'})
-    check 'not from another site of the domain': r.status 403
-    r =: form(base cookie 'same-origin' '/admin/notes/do/delete' {'csrf' 'x' 'id' '1' 'sure' 'yes'})
-    check "not without the session's token": r.status 403
-    r =: form(base cookie 'same-origin' '/admin/notes/do/delete' {'csrf' csrf 'id' '1'})
-    check 'it asks once more': vector(r.status has?(r 'name="sure" value="yes"')) [200 true]
-    r =: page(base cookie '/admin/notes/1')
-    check 'and has done nothing yet': r.status 200
-    r =: form(base cookie 'same-origin' '/admin/notes/do/delete' {'csrf' csrf 'id' '1' 'sure' 'yes'})
-    check 'then it does it': vector(r.status get(r.headers 'location')) [303 '/admin/notes?done=delete']
-    r =: page(base cookie '/admin/notes?done=delete')
-    check 'and says so': boolean(re-find(/Done\W+Delete/ r.text)) true
-    r =: page(base cookie '/admin/notes/1')
-    check 'the row is gone': r.status 404
-    r =: form(base cookie 'same-origin' '/admin/notes/do/new' {'csrf' csrf 'words' 'hello'})
-    check 'something new shows what is shown once': vector(r.status has?(r '<pre>token of hello</pre>')) [200 true]
-    r =: request(base 'get' '/admin/log' {'token' ADMIN})
-    check 'the log': mapv(\(vector(_.screen _.action _.target)) reverse(r.body.rows))
-      vector(['admin' 'sign-in' ''] ['notes' 'view' '2'] ['notes' 'view' '1'] ['notes' 'view' '1'] ['notes' 'delete' '1'] ['notes' 'new' 'hello'])
+defasks buttons(base cookie csrf):
+  r =: form(base cookie 'same-site' '/admin/notes/do/delete' {'csrf' csrf 'id' '1' 'sure' 'yes'})
+  check 'not from another site of the domain': r.status 403
+  r =: form(base cookie 'same-origin' '/admin/notes/do/delete' {'csrf' 'x' 'id' '1' 'sure' 'yes'})
+  check "not without the session's token": r.status 403
+  r =: form(base cookie 'same-origin' '/admin/notes/do/delete' {'csrf' csrf 'id' '1'})
+  check 'it asks once more': vector(r.status has?(r 'name="sure" value="yes"')) [200 true]
+  r =: page(base cookie '/admin/notes/1')
+  check 'and has done nothing yet': r.status 200
+  r =: form(base cookie 'same-origin' '/admin/notes/do/delete' {'csrf' csrf 'id' '1' 'sure' 'yes'})
+  check 'then it does it': vector(r.status get(r.headers 'location')) [303 '/admin/notes?done=delete']
+  r =: page(base cookie '/admin/notes?done=delete')
+  check 'and says so': boolean(re-find(/Done\W+Delete/ r.text)) true
+  r =: page(base cookie '/admin/notes/1')
+  check 'the row is gone': r.status 404
+  r =: form(base cookie 'same-origin' '/admin/notes/do/new' {'csrf' csrf 'words' 'hello'})
+  check 'something new shows what is shown once': vector(r.status has?(r '<pre>token of hello</pre>')) [200 true]
+  r =: request(base 'get' '/admin/log' {'token' ADMIN})
+  check 'the log': mapv(\(vector(_.screen _.action _.target)) reverse(r.body.rows))
+    vector(['admin' 'sign-in' ''] ['notes' 'view' '2'] ['notes' 'view' '1'] ['notes' 'view' '1'] ['notes' 'delete' '1'] ['notes' 'new' 'hello'])
 
-defn leaving(base cookie csrf):
-  asks:
-    r =: form(base cookie 'same-origin' '/admin/sign-out' {'csrf' csrf})
-    check 'signing out': r.status 303
-    r =: page(base cookie '/admin')
-    check 'ends the session': vector(r.status get(r.headers 'location')) [303 '/admin/sign-in']
+defasks leaving(base cookie csrf):
+  r =: form(base cookie 'same-origin' '/admin/sign-out' {'csrf' csrf})
+  check 'signing out': r.status 303
+  r =: page(base cookie '/admin')
+  check 'ends the session': vector(r.status get(r.headers 'location')) [303 '/admin/sign-in']
 
-defn main():
-  asks:
-    on-both: APP hash-map('env' fn([_] hash-map('ADMIN_KEY' ADMIN))) checks
-    finish:
+defasks main():
+  on-both: APP hash-map('env' fn([_] hash-map('ADMIN_KEY' ADMIN))) checks
+  finish:

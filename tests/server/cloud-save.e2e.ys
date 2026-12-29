@@ -24,104 +24,97 @@ defn send(base key path body): request(base 'post' path {'headers' {'authorizati
 defn look(base key path): request(base 'get' path {'headers' {'authorization' key}})
 defn save(base key body): send(base key MAIN body)
 defn said(r): vector(r.status get(r.body 'code'))
-defn total(base):
-  asks:
-    r =: request(base 'get' '/admin' {'token' ADMIN})
-    =>: get(second(r.body.overview.saves) 'value')
+defasks total(base):
+  r =: request(base 'get' '/admin' {'token' ADMIN})
+  =>: get(second(r.body.overview.saves) 'value')
 
-defn checks(base):
-  asks:
-    r =: save(base ANN {'data' {}})
-    check 'saves take an account': said(r) [401 'signed-out']
-    _ =: send(base ANN '/accounts' {})
-    c =: send(base ANN '/account/link-code' {})
-    _ =: send(base PHONE '/accounts' hash-map('code' c.body.code))
-    _ =: send(base BO '/accounts' {})
-    r =: look(base ANN LIST)
-    check 'nothing yet': vector(r.status r.body) [200 {}]
-    versions: base
-    forms: base
-    limits: base
-    operator: base
+defasks checks(base):
+  r =: save(base ANN {'data' {}})
+  check 'saves take an account': said(r) [401 'signed-out']
+  _ =: send(base ANN '/accounts' {})
+  c =: send(base ANN '/account/link-code' {})
+  _ =: send(base PHONE '/accounts' hash-map('code' c.body.code))
+  _ =: send(base BO '/accounts' {})
+  r =: look(base ANN LIST)
+  check 'nothing yet': vector(r.status r.body) [200 {}]
+  versions: base
+  forms: base
+  limits: base
+  operator: base
 
-defn versions(base):
-  asks:
-    r =: save(base ANN {'data' {'picked' 1} 'base' 0})
-    check 'a first save': vector(r.status r.body.version r.body.save-version) [200 1 1]
-    r =: look(base PHONE LIST)
-    check 'the other device has it': vector(r.status get-in(r.body ['main' 'data'])) [200 {'picked' 1}]
-    r =: look(base PHONE '/games/keepsake/saves')
-    check 'a list without the data': contains?(get(r.body 'main') 'data') false
-    r =: look(base BO LIST)
-    check 'nobody else does': r.body {}
-    r =: save(base PHONE {'data' {'picked' 2} 'base' 1})
-    late =: save(base ANN {'data' {'picked' 9} 'base' 1})
-    check 'the second of two on one version gets the slot': vector(r.body.version said(late) late.body.version late.body.data) [2 [409 'changed'] 2 {'picked' 2}]
-    new =: save(base ANN {'data' {'picked' 9} 'base' 0})
-    check 'and so does one that knows of none': said(new) [409 'changed']
-    any =: save(base ANN {'data' {'picked' 3}})
-    check 'without a base it overwrites': vector(any.status any.body.version) [200 3]
-    n =: total(base)
-    check 'the total counts it once': n 12
+defasks versions(base):
+  r =: save(base ANN {'data' {'picked' 1} 'base' 0})
+  check 'a first save': vector(r.status r.body.version r.body.save-version) [200 1 1]
+  r =: look(base PHONE LIST)
+  check 'the other device has it': vector(r.status get-in(r.body ['main' 'data'])) [200 {'picked' 1}]
+  r =: look(base PHONE '/games/keepsake/saves')
+  check 'a list without the data': contains?(get(r.body 'main') 'data') false
+  r =: look(base BO LIST)
+  check 'nobody else does': r.body {}
+  r =: save(base PHONE {'data' {'picked' 2} 'base' 1})
+  late =: save(base ANN {'data' {'picked' 9} 'base' 1})
+  check 'the second of two on one version gets the slot': vector(r.body.version said(late) late.body.version late.body.data) [2 [409 'changed'] 2 {'picked' 2}]
+  new =: save(base ANN {'data' {'picked' 9} 'base' 0})
+  check 'and so does one that knows of none': said(new) [409 'changed']
+  any =: save(base ANN {'data' {'picked' 3}})
+  check 'without a base it overwrites': vector(any.status any.body.version) [200 3]
+  n =: total(base)
+  check 'the total counts it once': n 12
 
-defn forms(base):
-  asks:
-    r =: save(base ANN {'data' {'picked' 4 'coins' 1} 'base' 3 'save-version' 2})
-    check 'a save in a newer form': vector(r.status r.body.save-version) [200 2]
-    old =: save(base PHONE {'data' {'picked' 5} 'base' 4})
-    any =: save(base PHONE {'data' {'picked' 5}})
-    gone =: save(base PHONE {'data' nil})
-    check "an older game doesn't write over it": mapv(said vector(old any gone)) [[409 'update-needed'] [409 'update-needed'] [409 'update-needed']]
-    r =: look(base PHONE LIST)
-    check 'nor is it changed': vector(get-in(r.body ['main' 'version']) get-in(r.body ['main' 'save-version']) get-in(r.body ['main' 'data'])) [4 2 {'picked' 4 'coins' 1}]
-    r =: save(base ANN {'data' nil 'base' 4 'save-version' 2})
-    r =: look(base PHONE LIST)
-    check 'deleted, the row stays': vector(get-in(r.body ['main' 'version']) contains?(get(r.body 'main') 'data') get-in(r.body ['main' 'data'])) [5 true nil]
-    r =: save(base PHONE {'data' {'picked' 1} 'base' 5})
-    check 'and an older game starts again': vector(r.status r.body.save-version) [200 1]
-    bad =: save(base ANN {'data' 1 'save-version' 'x'})
-    check 'a form is a number': said(bad) [400 'body']
+defasks forms(base):
+  r =: save(base ANN {'data' {'picked' 4 'coins' 1} 'base' 3 'save-version' 2})
+  check 'a save in a newer form': vector(r.status r.body.save-version) [200 2]
+  old =: save(base PHONE {'data' {'picked' 5} 'base' 4})
+  any =: save(base PHONE {'data' {'picked' 5}})
+  gone =: save(base PHONE {'data' nil})
+  check "an older game doesn't write over it": mapv(said vector(old any gone)) [[409 'update-needed'] [409 'update-needed'] [409 'update-needed']]
+  r =: look(base PHONE LIST)
+  check 'nor is it changed': vector(get-in(r.body ['main' 'version']) get-in(r.body ['main' 'save-version']) get-in(r.body ['main' 'data'])) [4 2 {'picked' 4 'coins' 1}]
+  r =: save(base ANN {'data' nil 'base' 4 'save-version' 2})
+  r =: look(base PHONE LIST)
+  check 'deleted, the row stays': vector(get-in(r.body ['main' 'version']) contains?(get(r.body 'main') 'data') get-in(r.body ['main' 'data'])) [5 true nil]
+  r =: save(base PHONE {'data' {'picked' 1} 'base' 5})
+  check 'and an older game starts again': vector(r.status r.body.save-version) [200 1]
+  bad =: save(base ANN {'data' 1 'save-version' 'x'})
+  check 'a form is a number': said(bad) [400 'body']
 
-defn limits(base):
-  asks:
-    r =: save(base ANN hash-map('data' apply(str repeat(5000 'x'))))
-    check 'a save over the size': said(r) [413 'too-big']
-    r =: save(base ANN hash-map('data' apply(str repeat(1500 '花'))))
-    check 'counted in bytes, not letters': said(r) [413 'too-big']
-    r =: send(base ANN '/games/keepsake/saves/two' {'data' 1})
-    check 'a slot too many': said(r) [507 'full']
-    r =: send(base ANN '/games/rulewright/saves/main' {'data' 1})
-    check 'a game without saves': said(r) [404 'game']
-    r =: send(base ANN '/games/keepsake/saves/a.b' {'data' 1})
-    check 'an odd slot': said(r) [404 'slot']
-    r =: send(base ANN MAIN {'base' 1})
-    check 'no data': said(r) [400 'body']
+defasks limits(base):
+  r =: save(base ANN hash-map('data' apply(str repeat(5000 'x'))))
+  check 'a save over the size': said(r) [413 'too-big']
+  r =: save(base ANN hash-map('data' apply(str repeat(1500 '花'))))
+  check 'counted in bytes, not letters': said(r) [413 'too-big']
+  r =: send(base ANN '/games/keepsake/saves/two' {'data' 1})
+  check 'a slot too many': said(r) [507 'full']
+  r =: send(base ANN '/games/rulewright/saves/main' {'data' 1})
+  check 'a game without saves': said(r) [404 'game']
+  r =: send(base ANN '/games/keepsake/saves/a.b' {'data' 1})
+  check 'an odd slot': said(r) [404 'slot']
+  r =: send(base ANN MAIN {'base' 1})
+  check 'no data': said(r) [400 'body']
 
-defn operator(base):
-  asks:
-    _ =: save(base BO {'data' {'garden' 'roses'}})
-    list =: request(base 'get' '/admin/saves?search=keepsake' {'token' ADMIN})
-    check 'the operator sees them, newest first': mapv(\(vector(_.game _.slot _.version)) list.body.rows) [['keepsake' 'main' 1] ['keepsake' 'main' 6]]
-    one =: request(base 'get' "/admin/saves/$(first(list.body.rows).id)" {'token' ADMIN})
-    check 'and what is in one': clojure::string/includes?(pr-str(one.body) 'roses') true
-    r =: request(base 'post' '/admin/saves/do/delete' {'token' ADMIN 'body' {'id' str(first(list.body.rows).id)}})
-    n =: total(base)
-    check 'deleted, the room is free': vector(r.status n) [200 12]
-    list =: request(base 'get' '/admin/players' {'token' ADMIN})
-    r =: send(base ANN '/account/delete' {})
-    n =: total(base)
-    left =: look(base PHONE LIST)
-    check 'an account goes with its saves': vector(r.status n left.status) [200 0 401]
-    # A shelf's author is an account too, and its page knows no saves.
-    add =: request(base 'post' '/admin/authors/do/add' {'token' ADMIN 'body' {'name' 'cy'}})
-    r =: request(base 'post' MAIN {'token' add.body.show 'body' {'data' 1}})
-    before =: total(base)
-    list =: request(base 'get' '/admin/authors' {'token' ADMIN})
-    gone =: request(base 'post' '/admin/authors/do/delete' {'token' ADMIN 'body' {'id' str(get(first(list.body.rows) 'id'))}})
-    n =: total(base)
-    check 'also when something else deletes the account': vector(r.status before gone.status n) [200 1 200 0]
+defasks operator(base):
+  _ =: save(base BO {'data' {'garden' 'roses'}})
+  list =: request(base 'get' '/admin/saves?search=keepsake' {'token' ADMIN})
+  check 'the operator sees them, newest first': mapv(\(vector(_.game _.slot _.version)) list.body.rows) [['keepsake' 'main' 1] ['keepsake' 'main' 6]]
+  one =: request(base 'get' "/admin/saves/$(first(list.body.rows).id)" {'token' ADMIN})
+  check 'and what is in one': clojure::string/includes?(pr-str(one.body) 'roses') true
+  r =: request(base 'post' '/admin/saves/do/delete' {'token' ADMIN 'body' {'id' str(first(list.body.rows).id)}})
+  n =: total(base)
+  check 'deleted, the room is free': vector(r.status n) [200 12]
+  list =: request(base 'get' '/admin/players' {'token' ADMIN})
+  r =: send(base ANN '/account/delete' {})
+  n =: total(base)
+  left =: look(base PHONE LIST)
+  check 'an account goes with its saves': vector(r.status n left.status) [200 0 401]
+  # A shelf's author is an account too, and its page knows no saves.
+  add =: request(base 'post' '/admin/authors/do/add' {'token' ADMIN 'body' {'name' 'cy'}})
+  r =: request(base 'post' MAIN {'token' add.body.show 'body' {'data' 1}})
+  before =: total(base)
+  list =: request(base 'get' '/admin/authors' {'token' ADMIN})
+  gone =: request(base 'post' '/admin/authors/do/delete' {'token' ADMIN 'body' {'id' str(get(first(list.body.rows) 'id'))}})
+  n =: total(base)
+  check 'also when something else deletes the account': vector(r.status before gone.status n) [200 1 200 0]
 
-defn main():
-  asks:
-    on-both: APP hash-map('env' fn([_] hash-map('ADMIN_KEY' ADMIN))) checks
-    finish:
+defasks main():
+  on-both: APP hash-map('env' fn([_] hash-map('ADMIN_KEY' ADMIN))) checks
+  finish:

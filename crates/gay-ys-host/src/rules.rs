@@ -478,6 +478,14 @@ pub const RULES: &[Rule] = &[
         explain: "`empty?` stops at the first item, where `count` walks a lazy sequence to its end.",
     },
     Rule {
+        id: "defn-of-asks",
+        group: "style",
+        kind: "style",
+        level: None,
+        summary: "a `defn` whose whole body is one `asks:` block, for `defasks`",
+        explain: "`defasks load(path):` is `defn load(path):` with its whole body in an `asks:` block (docs/server.md, \"Asks blocks\"): its first line says that it waits, and the body moves two spaces to the left. `defasks-` does the same for `defn-`. Only in servers and scripts, which have `asks:`.",
+    },
+    Rule {
         id: "single-do",
         group: "complexity",
         kind: "complexity",

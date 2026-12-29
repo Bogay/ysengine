@@ -934,8 +934,8 @@ mod tests {
         let out = send(&mut s, &[open(&uri, text)]);
         let diags = out.iter().find(|m| m["method"] == "textDocument/publishDiagnostics").unwrap();
         let ds = diags["params"]["diagnostics"].as_array().unwrap();
-        // Only the game prelude's draw-rect is unknown (inside the asks block too).
-        assert_eq!(ds.iter().map(|d| (d["code"].as_str().unwrap(), d["range"]["start"]["line"].as_u64().unwrap())).collect::<Vec<_>>(), vec![("unknown-name", 6)], "{ds:?}");
+        // Only the game prelude's draw-rect is unknown (inside the asks block too), and main could be `defasks`.
+        assert_eq!(ds.iter().map(|d| (d["code"].as_str().unwrap(), d["range"]["start"]["line"].as_u64().unwrap())).collect::<Vec<_>>(), vec![("defn-of-asks", 2), ("unknown-name", 6)], "{ds:?}");
     }
 
     #[test]

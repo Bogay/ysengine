@@ -24,76 +24,72 @@ defn operator(base path): request(base 'get' "/admin/$path" {'token' ADMIN})
 defn press(base what body): request(base 'post' "/admin/$what" {'token' ADMIN 'body' body})
 defn titles(r): mapv(\(get(_ 'title')) r.body.games)
 
-defn checks(base):
-  asks:
-    none =: put-game(base nil HOP)
-    check 'an upload takes a token': none.status 401
-    bad =: press(base 'authors/do/add' {'name' 'no spaces here'})
-    check 'a name that is not one': bad.status 422
-    ann =: press(base 'authors/do/add' {'name' 'ann'})
-    check 'a new author': vector(ann.status boolean(re-matches(/gh_[0-9a-f]{48}/ str(ann.body.show)))) [200 true]
-    twice =: press(base 'authors/do/add' {'name' 'Ann'})
-    check 'each name once': twice.status 422
-    bo =: press(base 'authors/do/add' {'name' 'bo'})
+defasks checks(base):
+  none =: put-game(base nil HOP)
+  check 'an upload takes a token': none.status 401
+  bad =: press(base 'authors/do/add' {'name' 'no spaces here'})
+  check 'a name that is not one': bad.status 422
+  ann =: press(base 'authors/do/add' {'name' 'ann'})
+  check 'a new author': vector(ann.status boolean(re-matches(/gh_[0-9a-f]{48}/ str(ann.body.show)))) [200 true]
+  twice =: press(base 'authors/do/add' {'name' 'Ann'})
+  check 'each name once': twice.status 422
+  bo =: press(base 'authors/do/add' {'name' 'bo'})
 
-    up =: put-game(base ann.body.show HOP)
-    check 'she uploads a game': vector(up.status up.body.url) vector(201 "/games/carts/$(up.body.id).gay")
-    file =: request(base 'get' up.body.url {'as' 'file' 'to' '/dev/null'})
-    check 'its address works': file.status 200
-    s =: get-it(base '/games/shelf.json')
-    check 'it is on the shelf': vector(titles(s) get-in(s.body ['games' 0 'url'])) vector(['Hop'] "carts/$(up.body.id).gay")
-    r =: operator(base 'games')
-    check 'the operator sees whose it is': mapv(\(vector(_.title _.account _.version _.signed)) r.body.rows) [['Hop' 'ann' '1.0.0' true]]
-    stopping: base ann.body.show up.body.id
-    files: base bo.body.show
+  up =: put-game(base ann.body.show HOP)
+  check 'she uploads a game': vector(up.status up.body.url) vector(201 "/games/carts/$(up.body.id).gay")
+  file =: request(base 'get' up.body.url {'as' 'file' 'to' '/dev/null'})
+  check 'its address works': file.status 200
+  s =: get-it(base '/games/shelf.json')
+  check 'it is on the shelf': vector(titles(s) get-in(s.body ['games' 0 'url'])) vector(['Hop'] "carts/$(up.body.id).gay")
+  r =: operator(base 'games')
+  check 'the operator sees whose it is': mapv(\(vector(_.title _.account _.version _.signed)) r.body.rows) [['Hop' 'ann' '1.0.0' true]]
+  stopping: base ann.body.show up.body.id
+  files: base bo.body.show
 
 # Stopping an author, and a new token.
-defn stopping(base token id):
-  asks:
-    list =: operator(base 'authors?search=an')
-    ann =: get(first(list.body.rows) 'id')
-    check 'the search finds her': mapv(\(vector(_.name _.uploads)) list.body.rows) [['ann' 1]]
-    press: base 'authors/do/stop' {'id' str(ann)}
-    r =: put-game(base token NOTE)
-    check 'stopped, she uploads nothing': r.status 403
-    s =: get-it(base '/games/shelf.json')
-    check 'her game stays': titles(s) ['Hop']
-    press: base 'authors/do/resume' {'id' str(ann)}
-    r =: put-game(base token NOTE)
-    check 'and goes on': r.status 201
-    gone =: request(base 'delete' "/games/api/carts/$(r.body.id)" {'token' token})
-    check 'she takes one down herself': gone.status 204
-    odd =: press(base 'authors/do/token' {'id' '999'})
-    odd2 =: press(base 'authors/do/stop' {'id' '999'})
-    check 'an account that is no author gets no token and no stop': vector(odd.status odd2.status) [422 422]
-    fresh =: press(base 'authors/do/token' {'id' str(ann)})
-    old =: put-game(base token NOTE)
-    new =: put-game(base fresh.body.show NOTE)
-    check 'a new token replaces the old one': vector(old.status new.status) [401 201]
-    check 'a number is given once, also after its upload went': (new.body.id > r.body.id) true
+defasks stopping(base token id):
+  list =: operator(base 'authors?search=an')
+  ann =: get(first(list.body.rows) 'id')
+  check 'the search finds her': mapv(\(vector(_.name _.uploads)) list.body.rows) [['ann' 1]]
+  press: base 'authors/do/stop' {'id' str(ann)}
+  r =: put-game(base token NOTE)
+  check 'stopped, she uploads nothing': r.status 403
+  s =: get-it(base '/games/shelf.json')
+  check 'her game stays': titles(s) ['Hop']
+  press: base 'authors/do/resume' {'id' str(ann)}
+  r =: put-game(base token NOTE)
+  check 'and goes on': r.status 201
+  gone =: request(base 'delete' "/games/api/carts/$(r.body.id)" {'token' token})
+  check 'she takes one down herself': gone.status 204
+  odd =: press(base 'authors/do/token' {'id' '999'})
+  odd2 =: press(base 'authors/do/stop' {'id' '999'})
+  check 'an account that is no author gets no token and no stop': vector(odd.status odd2.status) [422 422]
+  fresh =: press(base 'authors/do/token' {'id' str(ann)})
+  old =: put-game(base token NOTE)
+  new =: put-game(base fresh.body.show NOTE)
+  check 'a new token replaces the old one': vector(old.status new.status) [401 201]
+  check 'a number is given once, also after its upload went': (new.body.id > r.body.id) true
 
 # Deleting an author: her files go, but for the one that bo has too.
-defn files(base bo):
-  asks:
-    both =: put-game(base bo HOP)
-    s =: get-it(base '/games/shelf.json')
-    check 'the same game by two authors': titles(s) ['Hop' 'A note for Ann' 'Hop']
-    note =: str('/games/' get-in(s.body ['games' 1 'url']))
-    list =: operator(base 'authors?search=ann')
-    r =: press(base 'authors/do/delete' {'id' str(get(first(list.body.rows) 'id'))})
-    check 'an author deleted': r.status 200
-    s =: get-it(base '/games/shelf.json')
-    check 'with her games': titles(s) ['Hop']
-    kept =: request(base 'get' both.body.url {'as' 'file' 'to' '/dev/null'})
-    lost =: get-it(base note)
-    check 'the file that bo has too stays': vector(kept.status lost.status) [200 404]
-    first-page =: operator(base '')
-    check 'the space is free again': mapv(\(get(_ 'value')) first-page.body.overview.games) vector(1 get(first(s.body.games) 'size') 1)
-    r =: press(base 'games/do/delete' {'id' str(both.body.id)})
-    s =: get-it(base '/games/shelf.json')
-    check 'the operator takes one down': vector(r.status titles(s)) [200 []]
+defasks files(base bo):
+  both =: put-game(base bo HOP)
+  s =: get-it(base '/games/shelf.json')
+  check 'the same game by two authors': titles(s) ['Hop' 'A note for Ann' 'Hop']
+  note =: str('/games/' get-in(s.body ['games' 1 'url']))
+  list =: operator(base 'authors?search=ann')
+  r =: press(base 'authors/do/delete' {'id' str(get(first(list.body.rows) 'id'))})
+  check 'an author deleted': r.status 200
+  s =: get-it(base '/games/shelf.json')
+  check 'with her games': titles(s) ['Hop']
+  kept =: request(base 'get' both.body.url {'as' 'file' 'to' '/dev/null'})
+  lost =: get-it(base note)
+  check 'the file that bo has too stays': vector(kept.status lost.status) [200 404]
+  first-page =: operator(base '')
+  check 'the space is free again': mapv(\(get(_ 'value')) first-page.body.overview.games) vector(1 get(first(s.body.games) 'size') 1)
+  r =: press(base 'games/do/delete' {'id' str(both.body.id)})
+  s =: get-it(base '/games/shelf.json')
+  check 'the operator takes one down': vector(r.status titles(s)) [200 []]
 
-defn main():
-  asks:
-    on-both: APP hash-map('env' fn([_] hash-map('ADMIN_KEY' ADMIN))) checks
-    finish:
+defasks main():
+  on-both: APP hash-map('env' fn([_] hash-map('ADMIN_KEY' ADMIN))) checks
+  finish:

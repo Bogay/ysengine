@@ -14,7 +14,6 @@ middleware =:: [open-to-pages]
 
 defn open-to-pages(next): cors-with(CORS).call(next)
 
-defn look(req):
-  asks:
-    match =: ask(same-secret(req.secrets.KEY str(header(req 'x-key'))))
-    =>: json(hash-map('match' match))
+defasks look(req):
+  match =: ask(same-secret(req.secrets.KEY str(header(req 'x-key'))))
+  =>: json(hash-map('match' match))
