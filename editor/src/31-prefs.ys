@@ -149,7 +149,7 @@ defn ed-notices-dialog(ui s):
   r =: vector(quot((sc.0 - w) 2) quot((sc.1 - h) 2) w h)
   ui =: ui-modal(ui "notices" r hash-map("title" "Third-party notices" "buttons" ["Close"]))
   body =: vector((r.0 + 12) (r.1 + 44) (r.2 - 24) (r.3 - 100))
-  ui-on-top: ui \(credits-view(_ "notices/credits" body get(s "notices")))
+  ui-on-top: ui \(credits/view(_ "notices/credits" body get(s "notices")))
 
 # The dialog's Close (or escape) closes it; the view's selection and scroll
 # go into the state while it is open.

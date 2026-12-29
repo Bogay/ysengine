@@ -238,7 +238,7 @@ game-credits =:: [{"name": "Outfit font", "license": "OFL-1.1", "text": "The Out
 defn credits-page-ui(s ui):
   ui =: ui-label(ui "Credits" 40 16 {"size" 32})
   top =: 16 + ui-em(ui 44)
-  ui =: credits-view(ui "credits" vector(20 top (W - 40) ((H - top) - ui-em(ui 48))) s.credits {"own" game-credits "split" 0.45})
+  ui =: credits/view(ui "credits" vector(20 top (W - 40) ((H - top) - ui-em(ui 48))) s.credits {"own" game-credits "split" 0.45})
   =>: ui-button(ui "back" vector(20 ((H - ui-em(ui 38)) - 4) 140 ui-em(ui 34)) "Back")
 
 defn credits-page-update(s ui):

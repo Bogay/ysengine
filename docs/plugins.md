@@ -134,8 +134,11 @@ defn- step(t): t                    # defn- is private: no prefix needed
   functions only.
 - `defn trail/push(...)` and `trail/max =: 64` define slash names (GAY
   Engine's YAMLScript takes a `prefix/` in a definition's name; upstream YS
-  doesn't), and the game calls `trail/push(t p)`. `trail-push` names work
-  as before. A constant may shout it: `TRAIL-MAX`.
+  doesn't), and the game calls `trail/push(t p)`. The built-in plugins are moving to slash
+  names (`hex/distance`), so a new plugin takes one too; `trail-push` names work as before.
+  A constant may shout it: `trail/MAX` or `TRAIL-MAX`.
+- In a string, a slash name goes in brackets: `"$(trail/max)"`. `"$trail/max"` reads `trail`
+  and leaves `/max` as text, so that a web address like `"$base/page"` works.
 - `prefix:` in `plugin.yaml` sets another prefix, or a list of them:
   `prefix: [ase, ed-aseprite-import]` lets the aseprite-import editor tool
   use `ase-...` for its own names and `ed-aseprite-import-...` for its

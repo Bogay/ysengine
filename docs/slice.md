@@ -68,16 +68,16 @@ cutting the ground itself:
 
 | Function | Gives |
 | --- | --- |
-| `slice-heightfield-solid(heights w cell depth uv-scale?)` | the closed solid under a heightfield: the same top surface and uvs as [`mesh-heightfield`](prelude/3d.md), walls round its edge and a flat bottom `depth` under its lowest point. Only a closed mesh gets caps when cut, so cut this rather than the open surface. |
-| `slice-terrain(mesh a b opts?)` | a cut along the line on the ground from `a` `[x z]` to `b`, leaning `tilt` radians from upright (default 0.6) so the part right of the line (seen from above, walking from `a` to `b`) sits on a slope: `{"stay" mesh "fall" [mesh ...]}`. Options: `tilt`, `y` (the height where the cut meets the line; default halfway up the mesh), `cap-color`, `cap-uv`. |
-| `slice-piece-fx(id mesh opts?)` | the effects that make a piece a falling body: the mesh moved to its centre and uploaded as `id`, and a dynamic body of its convex hulls there. `opts` go to the body (`density`, `vel`, ...), `hulls` to `mesh-hulls`. Draw it with `{"mesh" id "pos" b.pos "rot" b.rot}`. |
-| `slice-ground-fx(id mesh opts?)` | the effects that make a mesh fixed ground: uploaded as `id` and a fixed `mesh` body at the origin. Draw it with `{"mesh" id}`. |
+| `slice/heightfield-solid(heights w cell depth uv-scale?)` | the closed solid under a heightfield: the same top surface and uvs as [`mesh-heightfield`](prelude/3d.md), walls round its edge and a flat bottom `depth` under its lowest point. Only a closed mesh gets caps when cut, so cut this rather than the open surface. |
+| `slice/terrain(mesh a b opts?)` | a cut along the line on the ground from `a` `[x z]` to `b`, leaning `tilt` radians from upright (default 0.6) so the part right of the line (seen from above, walking from `a` to `b`) sits on a slope: `{"stay" mesh "fall" [mesh ...]}`. Options: `tilt`, `y` (the height where the cut meets the line; default halfway up the mesh), `cap-color`, `cap-uv`. |
+| `slice/piece-fx(id mesh opts?)` | the effects that make a piece a falling body: the mesh moved to its centre and uploaded as `id`, and a dynamic body of its convex hulls there. `opts` go to the body (`density`, `vel`, ...), `hulls` to `mesh-hulls`. Draw it with `{"mesh" id "pos" b.pos "rot" b.rot}`. |
+| `slice/ground-fx(id mesh opts?)` | the effects that make a mesh fixed ground: uploaded as `id` and a fixed `mesh` body at the origin. Draw it with `{"mesh" id}`. |
 
 ```yaml
-c =: slice-terrain(s.ground [x 8] [x 0] {"tilt" 1 "y" (height-at(x) - 0.25)})
+c =: slice/terrain(s.ground [x 8] [x 0] {"tilt" 1 "y" (height-at(x) - 0.25)})
 ids =: map(\(str("slab" s.cuts "-" _)) range(count(c.fall)))
-slabs =: mapcat(\(slice-piece-fx(_1 _2 {"density" 1.5 "friction" 0.1})) ids c.fall)
-=>: apply(fx assoc(s "ground" c.stay) concat(slice-ground-fx("ground" c.stay) slabs))
+slabs =: mapcat(\(slice/piece-fx(_1 _2 {"density" 1.5 "friction" 0.1})) ids c.fall)
+=>: apply(fx assoc(s "ground" c.stay) concat(slice/ground-fx("ground" c.stay) slabs))
 ```
 
 A slab slides only when its cut comes out through the side of the solid, above its bottom (else

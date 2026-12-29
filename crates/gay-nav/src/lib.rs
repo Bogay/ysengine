@@ -18,7 +18,7 @@
 //! gives the same cells as `tilemap-path` and `nav-flow` the same
 //! distances and next cells as `tilemap-flow` (with `nav-step` as
 //! `flow-step`), and on hexes `nav-path` gives the same hexes as the hex
-//! package's `hex-path`. Ties break the same way, with the same number
+//! package's `hex/path`. Ties break the same way, with the same number
 //! maths (whole numbers stay whole, as in YS), so every machine and the
 //! browser find the same paths, tick for tick. `examples/games/horde/tests` checks
 //! the two against each other.
@@ -26,7 +26,7 @@
 //! Cells are `[x y]` on a square grid (x the column, y the row) and axial
 //! hexes `[q r]` on a hex grid (as the hex plugin's), whose rows are stored
 //! in offset coordinates (`odd-r`, `even-r`, `odd-q` or `even-q`, as
-//! `hex-to-offset`).
+//! `hex/to-offset`).
 
 use gay_plugin::{NativeFunction, NativePlugin};
 use std::cmp::{Ordering, Reverse};
@@ -231,14 +231,14 @@ impl Shape {
 }
 
 /// The six steps to a hex's neighbours, in the hex plugin's order
-/// (`hex-dirs`).
+/// (`hex/dirs`).
 const HEX_DIRS: [(i64, i64); 6] = [(1, 0), (1, -1), (0, -1), (-1, 0), (-1, 1), (0, 1)];
 
 /// Coordinates further out than this are off every grid (and can't
 /// overflow the offset sums).
 const FAR: u64 = 1 << 40;
 
-/// Axial hex `(q, r)` to offset cell `(col, row)`, as `hex-to-offset`.
+/// Axial hex `(q, r)` to offset cell `(col, row)`, as `hex/to-offset`.
 fn to_offset((q, r): (i64, i64), k: Offset) -> (i64, i64) {
     match k {
         Offset::OddR => (q + (r - (r & 1)) / 2, r),
@@ -248,7 +248,7 @@ fn to_offset((q, r): (i64, i64), k: Offset) -> (i64, i64) {
     }
 }
 
-/// Offset cell `(col, row)` to axial hex `(q, r)`, as `hex-from-offset`.
+/// Offset cell `(col, row)` to axial hex `(q, r)`, as `hex/from-offset`.
 fn from_offset((col, row): (i64, i64), k: Offset) -> (i64, i64) {
     match k {
         Offset::OddR => (col - (row - (row & 1)) / 2, row),
@@ -258,7 +258,7 @@ fn from_offset((col, row): (i64, i64), k: Offset) -> (i64, i64) {
     }
 }
 
-/// `hex-distance`.
+/// `hex/distance`.
 fn hex_distance(a: (i64, i64), b: (i64, i64)) -> i64 {
     let (dq, dr) = (a.0 - b.0, a.1 - b.1);
     dq.abs().max(dr.abs()).max((dq + dr).abs())
@@ -307,7 +307,7 @@ impl Field {
     /// The open neighbours of index `u` and the length of each step, in
     /// the prelude's order: up, right, down, left, then (with `diagonal`)
     /// the corners whose two sides are open too, clockwise from up-right;
-    /// on hexes the six directions of `hex-dirs`.
+    /// on hexes the six directions of `hex/dirs`.
     fn neighbours(&self, u: usize, diagonal: bool, open: &impl Fn(usize) -> bool, out: &mut Vec<(usize, Num)>) {
         out.clear();
         let (a, b) = self.cell(u);
@@ -379,7 +379,7 @@ fn trace(came: &[Option<usize>], goal: usize) -> Vec<usize> {
 
 /// A* from `si` to `gi` (open, not the same cell), going around the
 /// `blocked` cells (never the goal), giving up after `limit` cells. Square
-/// cells search as `tilemap-impl-search`, hexes as `hex-impl-astar`.
+/// cells search as `tilemap-impl-search`, hexes as `impl-astar`.
 fn astar(f: &Field, si: usize, gi: usize, blocked: &[bool], diagonal: bool, limit: Num) -> Option<Vec<usize>> {
     let open = |v: usize| f.cost[v].is_some() && (v == gi || !blocked[v]);
     let goal = f.cell(gi);

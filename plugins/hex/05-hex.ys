@@ -1,17 +1,17 @@
 # ---- hex: hexagonal grids (coordinates, distance, lines, rings, pixels) ----
 # An optional plugin (docs/plugins/hex.md). A hex is plain data: its axial
 # coordinates [q r], two whole numbers. The third cube coordinate is
-# s = -q - r, so it is never stored; hex-cube gives it when wanted.
-#   hex-distance([0 0] [2 -1])                 2
-#   hex-range([0 0] 2)                         the 19 hexes within 2 steps
-#   hex-line(a b)                              every hex on the way, a first
-#   hex-reach(h 5 {"cost" terrain-cost})       where 5 move points get, and how
-#   lay =: hex-layout("pointy" 24 [400 300])   24 px hexes around [400 300]
-#   hex-from-pixel(lay [mx my])                the hex under the mouse
-#   poly:: hex-corners(lay h)                  draw it
+# s = -q - r, so it is never stored; hex/cube gives it when wanted.
+#   hex/distance([0 0] [2 -1])                 2
+#   hex/range([0 0] 2)                         the 19 hexes within 2 steps
+#   hex/line(a b)                              every hex on the way, a first
+#   hex/reach(h 5 {"cost" terrain-cost})       where 5 move points get, and how
+#   lay =: hex/layout("pointy" 24 [400 300])   24 px hexes around [400 300]
+#   hex/from-pixel(lay [mx my])                the hex under the mouse
+#   poly:: hex/corners(lay h)                  draw it
 # Maps whose cells are rows of values (the tilemap and grid modules' shape)
-# use offset coordinates: hex-to-offset / hex-from-offset convert, and
-# hex-grid-get / hex-grid-set / hex-grid-neighbors read them by hex.
+# use offset coordinates: hex/to-offset / hex/from-offset convert, and
+# hex/grid-get / hex/grid-set / hex/grid-neighbors read them by hex.
 # Everything is plain arithmetic (+ - * / and floor), so results are the
 # same on every machine.
 
@@ -21,74 +21,74 @@
 # each next one turns a sixth counter-clockwise on the screen (with either
 # layout). For pointy tops: east, north-east, north-west, west, south-west,
 # south-east.
-hex-dirs =:: [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]]
+hex/dirs =:: [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]]
 
 # The six diagonal steps (two hexes away, between two directions): diagonal
 # i lies between direction i and direction i + 1.
-hex-diagonal-dirs =:: [[2, -1], [1, -2], [-1, -1], [-2, 1], [-1, 2], [1, 1]]
+hex/diagonal-dirs =:: [[2, -1], [1, -2], [-1, -1], [-2, 1], [-1, 2], [1, 1]]
 
 # The hex [q r].
-defn hex(q r): vector(q r)
+defn hex/at(q r): vector(q r)
 
 # The hexes a and b added: a moved by b.
-defn hex-add(a b): vector((a.0 + b.0) (a.1 + b.1))
+defn hex/add(a b): vector((a.0 + b.0) (a.1 + b.1))
 
 # The step from hex b to hex a.
-defn hex-sub(a b): vector((a.0 - b.0) (a.1 - b.1))
+defn hex/sub(a b): vector((a.0 - b.0) (a.1 - b.1))
 
 # The hex a times k: k steps of a.
-defn hex-scale(a k): vector((a.0 * k) (a.1 * k))
+defn hex/scale(a k): vector((a.0 * k) (a.1 * k))
 
 # Cube coordinates [q r s] of a hex (q + r + s is always 0).
-defn hex-cube(h): vector(h.0 h.1 ((0 - h.0) - h.1))
+defn hex/cube(h): vector(h.0 h.1 ((0 - h.0) - h.1))
 
 # The hex of cube coordinates [q r s].
-defn hex-from-cube(c): vector(c.0 c.1)
+defn hex/from-cube(c): vector(c.0 c.1)
 
 # Steps from [0 0] to h.
-defn hex-length(h): max(abs(h.0) abs(h.1) abs(h.0 + h.1))
+defn hex/length(h): max(abs(h.0) abs(h.1) abs(h.0 + h.1))
 
 # Steps between a and b: the fewest moves to a neighbour that get from one
 # to the other.
-defn hex-distance(a b): hex-length(hex-sub(a b))
+defn hex/distance(a b): hex/length(hex/sub(a b))
 
 # Direction i's step (any whole i: it wraps around, so -1 is 5).
-defn hex-dir(i): nth(hex-dirs mod(i 6))
+defn hex/dir(i): nth(hex/dirs mod(i 6))
 
 # The neighbour of h in direction i.
-defn hex-neighbor(h i): hex-add(h hex-dir(i))
+defn hex/neighbor(h i): hex/add(h hex/dir(i))
 
 # The six neighbours of h, in direction order.
-defn hex-neighbors(h): mapv(\(hex-add(h _)) hex-dirs)
+defn hex/neighbors(h): mapv(\(hex/add(h _)) hex/dirs)
 
 # The six diagonal neighbours of h (two steps away), in order.
-defn hex-diagonals(h): mapv(\(hex-add(h _)) hex-diagonal-dirs)
+defn hex/diagonals(h): mapv(\(hex/add(h _)) hex/diagonal-dirs)
 
 # h turned n sixths of a turn counter-clockwise (on the screen) around
 # center ([0 0] when not given); a negative n turns clockwise.
-defn hex-rotate:
-  (h n): hex-rotate(h n [0 0])
+defn hex/rotate:
+  (h n): hex/rotate(h n [0 0])
   (h n center):
     turns =: mod(n 6)
-    d =: hex-sub(h center)
-    turned =: nth(iterate(hex-impl-turn d) turns)
-    =>: hex-add(center turned)
+    d =: hex/sub(h center)
+    turned =: nth(iterate(impl-turn d) turns)
+    =>: hex/add(center turned)
 
 # A sixth of a turn counter-clockwise around [0 0]: cube (q r s) -> (-s -q -r).
-defn hex-impl-turn(h): vector((h.0 + h.1) (0 - h.0))
+defn- impl-turn(h): vector((h.0 + h.1) (0 - h.0))
 
 # h mirrored across the line through center (default [0 0]) along
 # direction 0 (the q axis): cube (q r s) -> (-s -r -q).
-defn hex-reflect:
-  (h): hex-reflect(h [0 0])
+defn hex/reflect:
+  (h): hex/reflect(h [0 0])
   (h center):
-    d =: hex-sub(h center)
-    =>: hex-add(center vector((d.0 + d.1) (0 - d.1)))
+    d =: hex/sub(h center)
+    =>: hex/add(center vector((d.0 + d.1) (0 - d.1)))
 
 # The hex nearest a point given in fractional axial coordinates [q r] (a
 # point between hex centres, such as from a line or a pixel). Halfway
 # points go to the larger coordinate.
-defn hex-round(f):
+defn hex/round(f):
   q =: f.0
   r =: f.1
   s =: (0 - q) - r
@@ -104,43 +104,43 @@ defn hex-round(f):
     else: vector(long(rq) long(rr))
 
 # The point a fraction t of the way from hex a to hex b, in fractional
-# axial coordinates (see hex-round).
-defn hex-lerp(a b t): vector((a.0 + ((b.0 - a.0) * t)) (a.1 + ((b.1 - a.1) * t)))
+# axial coordinates (see hex/round).
+defn hex/lerp(a b t): vector((a.0 + ((b.0 - a.0) * t)) (a.1 + ((b.1 - a.1) * t)))
 
 # ---- lines, rings and areas
 
 # The hexes on the straight line from a to b, both included: one per step,
-# so hex-distance(a b) + 1 of them, each a neighbour of the one before. A
+# so hex/distance(a b) + 1 of them, each a neighbour of the one before. A
 # line along a hex edge always goes to the same side.
-defn hex-line(a b):
-  n =: hex-distance(a b)
+defn hex/line(a b):
+  n =: hex/distance(a b)
   if zero?(n):
     then: vector(a)
     else:
       a2 =: vector((a.0 + 0.000001) (a.1 + 0.000002))
       b2 =: vector((b.0 + 0.000001) (b.1 + 0.000002))
-      =>: mapv(\(hex-round(hex-lerp(a2 b2 (_ / n)))) range(n + 1))
+      =>: mapv(\(hex/round(hex/lerp(a2 b2 (_ / n)))) range(n + 1))
 
 # The hexes exactly radius steps from center: a ring of 6 * radius hexes
 # (center alone for radius 0), going round counter-clockwise from the one
 # in direction 4 (south-west for pointy tops).
-defn hex-ring(center radius):
+defn hex/ring(center radius):
   if (radius <= 0):
     then: vector(center)
     else:
-      start =: hex-add(center hex-scale(hex-dir(4) radius))
+      start =: hex/add(center hex/scale(hex/dir(4) radius))
       steps =: mapcat(\(repeat(radius _)) range(6))
-      =>: vec(reductions(hex-neighbor start butlast(steps)))
+      =>: vec(reductions(hex/neighbor start butlast(steps)))
 
 # The hexes within n steps of center, nearest first: center, then each
 # ring outward (a spiral). 1 + 3n(n+1) hexes; a big hexagon-shaped map.
-defn hex-range(center n): vec(mapcat(\(hex-ring(center _)) range(n + 1)))
+defn hex/range(center n): vec(mapcat(\(hex/ring(center _)) range(n + 1)))
 
 # The hexes within n steps of center whose hex passable? is true for,
 # reached through such hexes only (moves on a map with walls), nearest
 # first. center is always in it. passable? nil means every hex.
-defn hex-reachable(center n passable?):
-  ok? =: if(nil?(passable?) hex-impl-any passable?)
+defn hex/reachable(center n passable?):
+  ok? =: if(nil?(passable?) impl-any passable?)
   =>: (loop [out [center] seen (hash-set center) fringe [center] k 0]
     (if (or (>= k n) (empty? fringe))
       out
@@ -148,11 +148,11 @@ defn hex-reachable(center n passable?):
                    (fn [acc h]
                      (reduce (fn [acc2 v]
                                (if (or (contains? (acc2 1) v) (not (ok? v))) acc2 [(conj (acc2 0) v) (conj (acc2 1) v)]))
-                             acc (hex-neighbors h)))
+                             acc (hex/neighbors h)))
                    [[] seen] fringe)]
         (recur (into out (next 0)) (next 1) (next 0) (inc k)))))
 
-defn hex-impl-any(h): true
+defn- impl-any(h): true
 
 # The shortest way from start to goal through hexes passable? is true for
 # (nil: every hex), both included, or nil when there is none. Options:
@@ -161,26 +161,26 @@ defn hex-impl-any(h): true
 # not be the shortest) and "max" (give up after looking at that many
 # hexes; default 10000, which also stops a search on an open, endless map).
 # A*, with ties broken the same way every time.
-defn hex-path:
-  (start goal passable?): hex-path(start goal passable? hash-map())
+defn hex/path:
+  (start goal passable?): hex/path(start goal passable? hash-map())
   (start goal passable?  opts):
-    ok? =: if(nil?(passable?) hex-impl-any passable?)
-    cost =: get(opts "cost" hex-impl-one)
+    ok? =: if(nil?(passable?) impl-any passable?)
+    cost =: get(opts "cost" impl-one)
     limit =: get(opts "max" 10000)
     cond:
       start == goal: vector(start)
       not(ok?(goal)): nil
-      else: hex-impl-astar(vec(start) vec(goal) ok? cost limit)
+      else: impl-astar(vec(start) vec(goal) ok? cost limit)
 
-defn hex-impl-one(h): 1
+defn- impl-one(h): 1
 
-defn hex-impl-astar(start goal ok? cost limit):
-  =>: (loop [open [[(hex-distance start goal) 0 start]] g (hash-map start 0) came (hash-map) cnt 0]
+defn- impl-astar(start goal ok? cost limit):
+  =>: (loop [open [[(hex/distance start goal) 0 start]] g (hash-map start 0) came (hash-map) cnt 0]
     (if (or (empty? open) (> cnt limit))
       nil
-      (let [top (nth open 0) open (hex-impl-pop open) gu (top 1) u (top 2)]
+      (let [top (nth open 0) open (hex/impl-pop open) gu (top 1) u (top 2)]
         (cond
-          (== u goal) (hex-impl-trace came goal)
+          (== u goal) (impl-trace came goal)
           (> gu (get g u)) (recur open g came cnt)
           :else
           (let [r (reduce
@@ -191,21 +191,21 @@ defn hex-impl-astar(start goal ok? cost limit):
                           (let [gv (+ gu c) old (get (acc 1) v)]
                             (if (and old (>= gv old))
                               acc
-                              [(hex-impl-push (acc 0) [(+ gv (hex-distance v goal)) gv v]) (assoc (acc 1) v gv) (assoc (acc 2) v u)])))))
+                              [(hex/impl-push (acc 0) [(+ gv (hex/distance v goal)) gv v]) (assoc (acc 1) v gv) (assoc (acc 2) v u)])))))
                     [open g came]
-                    (hex-neighbors u))]
+                    (hex/neighbors u))]
             (recur (r 0) (r 1) (r 2) (inc cnt)))))))
 
 # A binary heap of [f g hex] entries in a vector, smallest first (the search
 # keeps its own, as tilemap's does).
-defn hex-impl-push(hp x):
+defn hex/impl-push(hp x):
   =>: (loop [hp (conj hp x) i (dec (count hp))]
     (if (zero? i)
       hp
       (let [p (quot (dec i) 2) pv (nth hp p)]
         (if (neg? (compare x pv)) (recur (assoc hp i pv p x) p) hp))))
 
-defn hex-impl-pop(hp):
+defn hex/impl-pop(hp):
   n =: count(hp) - 1
   =>: (if (<= n 0)
     []
@@ -216,7 +216,7 @@ defn hex-impl-pop(hp):
               m (if (and (< r n) (neg? (compare (nth hp r) (nth hp m)))) r m)]
           (if (== m i) hp (recur (assoc hp i (nth hp m) m x) m))))))
 
-defn hex-impl-trace(came goal):
+defn- impl-trace(came goal):
   =>: (loop [h goal out (list goal)]
     (let [p (get came h)]
       (if (nil? p) (vec out) (recur p (conj out p)))))
@@ -224,27 +224,27 @@ defn hex-impl-trace(came goal):
 # Where a walk from center can get on budget move points, and how: a map
 # {hex [cost from]} with every hex it can reach, center included as
 # [0 nil]. cost is the cheapest total to get there and from is the hex the
-# walk came from (hex-reach-path follows them back). Options: "cost" (a
+# walk came from (hex/reach-path follows them back). Options: "cost" (a
 # function of the hex being entered: its cost, above 0 (fractions are
 # fine), or nil to block it; default 1 for every hex) and "stop" (a
 # function of the hex: true where a walk may end but not go on, such as
 # next to an enemy; center never stops). Dijkstra, with ties broken the
 # same way every time.
-#   hex-reach(u.hex 5 {"cost" \(terrain-cost(g _)) "stop" \(next-to-enemy?(g _))})
-defn hex-reach:
-  (center budget): hex-reach(center budget hash-map())
+#   hex/reach(u.hex 5 {"cost" \(terrain-cost(g _)) "stop" \(next-to-enemy?(g _))})
+defn hex/reach:
+  (center budget): hex/reach(center budget hash-map())
   (center budget opts):
-    cost =: get(opts "cost" hex-impl-one)
-    stop? =: get(opts "stop" hex-impl-never)
-    =>: hex-impl-reach(vec(center) budget cost stop?)
+    cost =: get(opts "cost" impl-one)
+    stop? =: get(opts "stop" impl-never)
+    =>: impl-reach(vec(center) budget cost stop?)
 
-defn hex-impl-never(h): false
+defn- impl-never(h): false
 
-defn hex-impl-reach(start budget cost stop?):
+defn- impl-reach(start budget cost stop?):
   =>: (loop [open [[0 start]] seen (hash-map start [0 nil])]
     (if (empty? open)
       seen
-      (let [top (nth open 0) open (hex-impl-pop open) cu (top 0) u (top 1)]
+      (let [top (nth open 0) open (hex/impl-pop open) cu (top 0) u (top 1)]
         (if (or (> cu ((get seen u) 0)) (and (not (== u start)) (stop? u)))
           (recur open seen)
           (let [r (reduce
@@ -252,19 +252,19 @@ defn hex-impl-reach(start budget cost stop?):
                       (let [c (cost v)]
                         (cond
                           (nil? c) acc
-                          (not (and (number? c) (pos? c))) (throw (ex-info (str "hex-reach's \"cost\" gave " (pr-str c) " for " (pr-str v) "; a cost is above 0, or nil to block the hex") (hash-map)))
+                          (not (and (number? c) (pos? c))) (throw (ex-info (str "hex/reach's \"cost\" gave " (pr-str c) " for " (pr-str v) "; a cost is above 0, or nil to block the hex") (hash-map)))
                           :else
                           (let [cv (+ cu c) old (get (acc 1) v)]
                             (if (or (> cv budget) (and old (>= cv (old 0))))
                               acc
-                              [(hex-impl-push (acc 0) [cv v]) (assoc (acc 1) v [cv u])])))))
+                              [(hex/impl-push (acc 0) [cv v]) (assoc (acc 1) v [cv u])])))))
                     [open seen]
-                    (hex-neighbors u))]
+                    (hex/neighbors u))]
             (recur (r 0) (r 1)))))))
 
-# The hexes from hex-reach's start to hex to, both included, or nil when
-# reach (hex-reach's answer) doesn't have it.
-defn hex-reach-path(reach to):
+# The hexes from hex/reach's start to hex to, both included, or nil when
+# reach (hex/reach's answer) doesn't have it.
+defn hex/reach-path(reach to):
   =>: (when (contains? reach (vec to))
     (loop [h (vec to) out (list (vec to))]
       (let [p ((get reach h) 1)]
@@ -279,7 +279,7 @@ defn hex-reach-path(reach to):
 #   "even-r"  pointy tops, even rows pushed right
 #   "odd-q"   flat tops, odd columns pushed down half a hex
 #   "even-q"  flat tops, even columns pushed down
-defn hex-to-offset(h kind):
+defn hex/to-offset(h kind):
   q r =: h
   cond:
     kind == "odd-r": vector((q + quot((r - bit-and(r 1)) 2)) r)
@@ -288,8 +288,8 @@ defn hex-to-offset(h kind):
     kind == "even-q": vector(q (r + quot((q + bit-and(q 1)) 2)))
     else: throw(ex-info(str("hex offset kind is odd-r, even-r, odd-q or even-q, not " pr-str(kind)) hash-map()))
 
-# The hex at offset cell [col row]: the reverse of hex-to-offset.
-defn hex-from-offset(cell kind):
+# The hex at offset cell [col row]: the reverse of hex/to-offset.
+defn hex/from-offset(cell kind):
   col row =: cell
   cond:
     kind == "odd-r": vector((col - quot((row - bit-and(row 1)) 2)) row)
@@ -300,31 +300,31 @@ defn hex-from-offset(cell kind):
 
 # The hexes of a cols x rows map stored as rows, in reading order (left to
 # right, top to bottom of the offset cells).
-defn hex-grid-hexes(cols rows kind):
-  vec: for([row range(rows) col range(cols)] hex-from-offset(vector(col row) kind))
+defn hex/grid-hexes(cols rows kind):
+  vec: for([row range(rows) col range(cols)] hex/from-offset(vector(col row) kind))
 
 # The value at hex h of a map stored as rows (g is a vector of rows), or
 # nil off the map.
-defn hex-grid-get(g h kind):
-  c =: hex-to-offset(h kind)
+defn hex/grid-get(g h kind):
+  c =: hex/to-offset(h kind)
   =>: get-in(g [c.1 c.0])
 
 # Is hex h on a map stored as rows?
-defn hex-grid-in?(g h kind):
-  c =: hex-to-offset(h kind)
+defn hex/grid-in?(g h kind):
+  c =: hex/to-offset(h kind)
   =>: (c.1 >= 0) && (c.1 < count(g)) && (c.0 >= 0) && (c.0 < count(get(g c.1)))
 
 # The map with hex h set to v (unchanged when h is off the map).
-defn hex-grid-set(g h kind v):
-  c =: hex-to-offset(h kind)
-  =>: if(hex-grid-in?(g h kind) assoc-in(g vector(c.1 c.0) v) g)
+defn hex/grid-set(g h kind v):
+  c =: hex/to-offset(h kind)
+  =>: if(hex/grid-in?(g h kind) assoc-in(g vector(c.1 c.0) v) g)
 
 # The neighbours of h that are on the map, in direction order.
-defn hex-grid-neighbors(g h kind): filterv(\(hex-grid-in?(g _ kind)) hex-neighbors(h))
+defn hex/grid-neighbors(g h kind): filterv(\(hex/grid-in?(g _ kind)) hex/neighbors(h))
 
 # ---- pixels
 
-hex-impl-orients =:
+hex/impl-orients =:
   s3 =: 1.7320508075688772
   =>: hash-map(
     "pointy" hash-map(
@@ -341,22 +341,22 @@ hex-impl-orients =:
 # corner, in pixels; a number, or [sx sy] to squash them) and origin (where
 # hex [0 0]'s centre is; default [0 0]). Plain data:
 #   {"orient" "pointy" "size" [24 24] "origin" [400 300]}
-defn hex-layout:
-  (orient size): hex-layout(orient size [0 0])
+defn hex/layout:
+  (orient size): hex/layout(orient size [0 0])
   (orient size origin):
-    when-not contains?(hex-impl-orients orient):
+    when-not contains?(hex/impl-orients orient):
       throw: ex-info(str("hex layout orient is pointy or flat, not " pr-str(orient)) hash-map())
     =>: hash-map("orient" orient "size" if(number?(size) vector(size size) vec(size)) "origin" vec(origin))
 
 # A hex's width and height in pixels: [sqrt(3) * size, 2 * size] for
 # pointy tops, [2 * size, sqrt(3) * size] for flat.
-defn hex-pixel-size(layout):
+defn hex/pixel-size(layout):
   sx sy =: get(layout "size")
   =>: if((get(layout "orient") == "pointy") vector((sx * 1.7320508075688772) (2 * sy)) vector((2 * sx) (sy * 1.7320508075688772)))
 
 # The centre of hex h on the screen, [x y].
-defn hex-to-pixel(layout h):
-  f =: get-in(hex-impl-orients vector(get(layout "orient") "f"))
+defn hex/to-pixel(layout h):
+  f =: get-in(hex/impl-orients vector(get(layout "orient") "f"))
   sx sy =: get(layout "size")
   ox oy =: get(layout "origin")
   x =: (f.0 * h.0) + (f.1 * h.1)
@@ -364,9 +364,9 @@ defn hex-to-pixel(layout h):
   =>: vector((ox + (x * sx)) (oy + (y * sy)))
 
 # Point p ([x y] on the screen) in fractional axial coordinates (see
-# hex-round): for snapping, or for things that move between hexes.
-defn hex-pixel-frac(layout p):
-  b =: get-in(hex-impl-orients vector(get(layout "orient") "b"))
+# hex/round): for snapping, or for things that move between hexes.
+defn hex/pixel-frac(layout p):
+  b =: get-in(hex/impl-orients vector(get(layout "orient") "b"))
   sx sy =: get(layout "size")
   ox oy =: get(layout "origin")
   px =: (p.0 - ox) / sx
@@ -374,15 +374,15 @@ defn hex-pixel-frac(layout p):
   =>: vector(((b.0 * px) + (b.1 * py)) ((b.2 * px) + (b.3 * py)))
 
 # The hex that point p ([x y] on the screen, such as the mouse) is in.
-defn hex-from-pixel(layout p): hex-round(hex-pixel-frac(layout p))
+defn hex/from-pixel(layout p): hex/round(hex/pixel-frac(layout p))
 
 # The six corners of hex h on the screen, going round clockwise: a poly or
 # a closed polyline. scale (default 1) shrinks them towards the centre, to
 # leave gaps between hexes (0.9) or draw a marker inside one.
-defn hex-corners:
-  (layout h): hex-corners(layout h 1)
+defn hex/corners:
+  (layout h): hex/corners(layout h 1)
   (layout h scale):
-    cx cy =: hex-to-pixel(layout h)
+    cx cy =: hex/to-pixel(layout h)
     sx sy =: get(layout "size")
-    corners =: get-in(hex-impl-orients vector(get(layout "orient") "corners"))
+    corners =: get-in(hex/impl-orients vector(get(layout "orient") "corners"))
     =>: mapv(\(vector((cx + ((_.0 * sx) * scale)) (cy + ((_.1 * sy) * scale)))) corners)

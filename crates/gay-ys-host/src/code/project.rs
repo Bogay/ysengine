@@ -331,5 +331,5 @@ pub(super) fn layout_problems(path: &str, text: &str, max_line: Option<usize>) -
 
 /// Prelude names a game is not meant to call: the modules' internals.
 pub(super) fn internal(name: &str) -> bool {
-    name.contains("-impl-")
+    name.contains("-impl-") || name.contains("/impl-")
 }

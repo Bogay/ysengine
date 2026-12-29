@@ -12,12 +12,12 @@ defn volume(m):
   ps =: mapv(vec partition(3 get(m "positions")))
   =>: apply(+ map(partial(tri-vol ps) partition(3 get(m "indices"))))
 
-flat =: slice-heightfield-solid([1 1 1 1 1 1 1 1 1] 3 1 1)
-hill =: slice-heightfield-solid([0 1 0 1 3 1 0 1 0] 3 2 0.5 [2 2])
-cut =: slice-terrain(flat [1 0] [1 2] {"tilt" 0})
-slant =: slice-terrain(flat [1 0] [1 2] {"tilt" 0.6 "y" 0.5})
-piece =: slice-piece-fx("p" first(cut.fall) {"density" 2})
-ground =: slice-ground-fx("g" cut.stay)
+flat =: slice/heightfield-solid([1 1 1 1 1 1 1 1 1] 3 1 1)
+hill =: slice/heightfield-solid([0 1 0 1 3 1 0 1 0] 3 2 0.5 [2 2])
+cut =: slice/terrain(flat [1 0] [1 2] {"tilt" 0})
+slant =: slice/terrain(flat [1 0] [1 2] {"tilt" 0.6 "y" 0.5})
+piece =: slice/piece-fx("p" first(cut.fall) {"density" 2})
+ground =: slice/ground-fx("g" cut.stay)
 
 =>: check(
   near("a flat field is a box, faces out" volume(flat) 4)

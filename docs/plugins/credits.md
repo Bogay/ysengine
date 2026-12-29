@@ -15,7 +15,7 @@ defn config():
 
 defn update(s in):
   ui =: ui-begin(s.ui in)
-  ui =: credits-view(ui "credits" [20 60 600 300] s.credits)
+  ui =: credits/view(ui "credits" [20 60 600 300] s.credits)
   ui =: ui-end(ui)
   s =: assoc(s "ui" ui "credits" ui-value(ui "credits" s.credits))
   apply: fx s ui-effects(ui)
@@ -44,7 +44,7 @@ the desktop part on the desktop and the web export's part in the browser
 
 ## The view
 
-`credits-view(ui id r value opts?)` draws the list on the left of `r` and the
+`credits/view(ui id r value opts?)` draws the list on the left of `r` and the
 selected entry's text on the right, wrapped to the pane, in a scroll view.
 It's a widget like the [ui lists](../prelude/ui-lists.md): `value` is what it
 gave last time (nil at first), and `ui-value(ui id value)` is the new one, which
@@ -54,7 +54,7 @@ with the wheel, and with page up / page down while the list has the keys.
 
 - The first time it's drawn, it asks for the notices with an `fs` read, so
   return `ui-effects(ui)` from `update`. It shows "Loading..." until the answer
-  comes, a frame later. `credits-load()` is that effect, if you'd rather read the
+  comes, a frame later. `credits/load()` is that effect, if you'd rather read the
   notices from `init`.
 - The notices file is over a megabyte, so the view keeps it outside the game's
   state (saves, replays and rollback don't carry it). Set the value back to nil
@@ -67,5 +67,5 @@ with the wheel, and with page up / page down while the list has the keys.
 
 The view is built from pure functions you can use for a screen of your own.
 
-`credits-entries` gives the entries, and `credits-label`, `credits-text` and `credits-reflow` turn
+`credits/entries` gives the entries, and `credits/label`, `credits/text` and `credits/reflow` turn
 them into text. The [API reference](https://gay-engine-website.bogay.workers.dev/doc/credits/) says what each returns.
