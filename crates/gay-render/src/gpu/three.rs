@@ -136,13 +136,7 @@ impl Gpu {
             let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("shadow"), entries: &[uniform] });
             let shadow_pipe = shadow_pipeline(device, &shadow_layout);
             let no_shadow = shadow_texture(device, [1, 1]);
-            let shadow_samp = device.create_sampler(&wgpu::SamplerDescriptor {
-                label: Some("shadow"),
-                mag_filter: wgpu::FilterMode::Linear,
-                min_filter: wgpu::FilterMode::Linear,
-                compare: Some(wgpu::CompareFunction::LessEqual),
-                ..Default::default()
-            });
+            let shadow_samp = shadow_sampler(device);
             let pl = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
                 label: Some("3d"),
                 bind_group_layouts: &[Some(&layout), Some(&self.tex_layout)],
@@ -167,6 +161,7 @@ impl Gpu {
                 image_shader_layout,
                 default_layout,
                 shadow: None,
+                post_shadow: None,
                 no_shadow,
                 shadow_samp,
                 shadow_pipe,
@@ -183,8 +178,9 @@ impl Gpu {
 
     /// What 3D draws need besides their pipelines (`want_drawn`), and a depth
     /// buffer the size of the target. `shadow` is the size of the biggest
-    /// shadow map the frame's scenes ask for, and the most cascades.
-    pub(super) fn prepare_3d(&mut self, target_size: (u32, u32), shadow: Option<(u32, usize)>) {
+    /// shadow map the frame's scenes ask for, and the most cascades; with
+    /// `own_map` the scene whose sun the posts read gets maps of its own.
+    pub(super) fn prepare_3d(&mut self, target_size: (u32, u32), shadow: Option<(u32, usize)>, own_map: bool) {
         let device = self.device.clone();
         let three = self.three();
         if three.depth.as_ref().map(|d| d.1) != Some(target_size) {
@@ -206,15 +202,19 @@ impl Gpu {
         if let Some((size, n)) = shadow {
             let grid = cascade_grid(n);
             let size = size.min(device.limits().max_texture_dimension_2d / grid[0]);
-            if three.shadow.as_ref().is_none_or(|s| s.size < size || s.grid[0] < grid[0] || s.grid[1] < grid[1]) {
-                let view = shadow_texture(&device, [size * grid[0], size * grid[1]]);
-                three.shadow = Some(SunMaps { view, size, grid });
+            let slots = [Some(&mut three.shadow), own_map.then_some(&mut three.post_shadow)];
+            for slot in slots.into_iter().flatten() {
+                if slot.as_ref().is_none_or(|s| s.size < size || s.grid[0] < grid[0] || s.grid[1] < grid[1]) {
+                    let view = shadow_texture(&device, [size * grid[0], size * grid[1]]);
+                    *slot = Some(SunMaps { view, size, grid });
+                }
             }
         }
     }
 
     /// Draw a scene's meshes over `target` with a fresh depth buffer (after
-    /// `prepare_3d`), inside the `scissor` box (physical pixels).
+    /// `prepare_3d`), inside the `scissor` box (physical pixels). Its shadow maps are
+    /// `Three::post_shadow` with `own_map`; returns them when it drew any.
     pub(super) fn draw_3d(
         &self,
         enc: &mut wgpu::CommandEncoder,
@@ -224,7 +224,8 @@ impl Gpu {
         logical: (u32, u32),
         scene: &draw::Scene3d,
         keep_depth: bool,
-    ) {
+        own_map: bool,
+    ) -> Option<DrawnShadows> {
         let vp = scene.view_proj(logical);
         let l = &scene.light;
         // U3 in COMMON_3D: every member a vec4 (or a mat4), so std140 packs
@@ -295,7 +296,7 @@ impl Gpu {
         let warps = |d: &draw::Draw3d| d.shader.as_ref().is_some_and(|s| self.warping.contains(&s.0));
         let plan = scene.plan(logical, |d| draw::DrawInfo { bounds: self.cull_bounds(d), see_through: self.see_through(d) });
         if plan.is_empty() && sky.is_none() {
-            return;
+            return None;
         }
         // Shaders that read the opaque meshes' depth: the frame is drawn in
         // two passes, the plan's opaque meshes (and the sky) first, then
@@ -375,22 +376,17 @@ impl Gpu {
         });
         let three = self.three.as_ref().unwrap();
         let mut sun_map = &three.no_shadow;
-        if let (Some(sh), Some(maps), false) = (l.shadows, &three.shadow, scene.face_shade) {
+        let mut drawn = None;
+        let maps = if own_map { &three.post_shadow } else { &three.shadow };
+        if let (Some(sh), Some(maps), false) = (l.shadows, maps, scene.face_shade) {
             let sh = crate::mesh::Shadows { size: maps.size, ..sh };
             let views = crate::mesh::sun_shadow_views(&scene.camera, scene.aspect(logical), l.dir, &sh);
             let at = U3_FLOATS - U3_DEPTH - U3_SKY - U3_SHADOW;
-            let (tiles, tail) = (at + 16 * crate::mesh::MAX_CASCADES, at + 20 * crate::mesh::MAX_CASCADES);
-            let [cols, rows] = maps.grid.map(|n| n as f32);
-            for (i, v) in views.iter().enumerate() {
-                u[at + 16 * i..at + 16 * i + 16].copy_from_slice(&v.vp);
-                // Depth bias and normal offset of a texel and a half: no acne on lit faces,
-                // and shadows that still meet what casts them.
-                let [x, y] = [i as u32 % maps.grid[0], i as u32 / maps.grid[0]];
-                u[tiles + 4 * i..tiles + 4 * i + 4].copy_from_slice(&[x as f32 / cols, y as f32 / rows, 1.5 * v.texel / v.range, 1.5 * v.texel]);
-            }
-            u[tail..tail + 6].copy_from_slice(&[views.len() as f32, 1.0 / maps.size as f32, sh.soft, 0.0, 1.0 / cols, 1.0 / rows]);
+            let floats = post_sun::shadow_floats(&views, maps, sh.soft, sh.reach(&scene.camera));
+            u[at..at + U3_SHADOW].copy_from_slice(&floats);
             self.draw_shadow(enc, three, maps, &views, scene, &warps);
             sun_map = &maps.view;
+            drawn = Some(DrawnShadows { view: maps.view.clone(), floats });
         }
         let uniform = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("3d"),
@@ -544,6 +540,7 @@ impl Gpu {
                 self.copy_depth(enc);
             }
         }
+        drawn
     }
 
     /// Does a mesh shader drawn in `scene` read the opaque meshes' depth
@@ -884,6 +881,17 @@ pub(super) fn shadow_texture(device: &wgpu::Device, [width, height]: [u32; 2]) -
             view_formats: &[],
         })
         .create_view(&Default::default())
+}
+
+/// The sampler that compares a depth with the shadow map's.
+pub(super) fn shadow_sampler(device: &wgpu::Device) -> wgpu::Sampler {
+    device.create_sampler(&wgpu::SamplerDescriptor {
+        label: Some("shadow"),
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
+        compare: Some(wgpu::CompareFunction::LessEqual),
+        ..Default::default()
+    })
 }
 
 /// The shadow pass's pipeline: mesh vertices and instances (as `pipelines_3d`

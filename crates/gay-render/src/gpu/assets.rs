@@ -65,6 +65,7 @@ impl Gpu {
         }
         self.depth_shaders.clear();
         self.sun_shaders.clear();
+        self.post_sun_shaders.clear();
         self.shader_images.clear();
         self.each_shaders.clear();
         self.shaders3d.clear();
@@ -100,6 +101,9 @@ impl Gpu {
             }
             if sh.reads_sun {
                 self.sun_shaders.insert(id);
+            }
+            if sh.reads_post_sun {
+                self.post_sun_shaders.insert(id);
             }
             if images {
                 self.shader_images.insert(id, sh.images);

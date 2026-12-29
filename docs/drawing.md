@@ -1262,6 +1262,36 @@ small extra pass); `screen-pos` and `cam-pos` cost nothing. `depth`, `world-at` 
 `screen-pos` read 3D in post passes and in mesh shaders (below); on a 2D shape they read nothing
 useful. `cam-pos` also works in a mesh's shader, where it is the scene's camera.
 
+#### The sun and the fog in post shaders
+
+A post shader can also ask about the light in the 3D under it, the same scene `depth` sees:
+
+- `sunlit-at(p)`: how much sun reaches the world point `p` past [sun shadows](3d.md#sun-shadows),
+  1 lit to 0 in shadow. The point can be anywhere, also in the air. It is 1 where the shadow maps
+  don't reach, and everywhere when the sun casts no shadows.
+- `sun-range`: how far from the camera the shadow maps reach, in world units (`distance` of the
+  sun's `shadows`); 0 when it casts none.
+- `fog-at(p)`: how much of the camera's `fog` covers `p`, 0 to 1; 0 without fog.
+- `sun-dir` and `sun-color`: the way to the sun and its colour, as
+  [on meshes](#shaders-on-meshes).
+
+Sunlit mist, thicker where more of the way to a surface is in the sun:
+
+```yaml
+defshader mist(uv color):
+  end =: world-at(uv)
+  way =: (end - cam-pos)
+  far =: min(length(way) sun-range)
+  step =: (normalize(way) * (far / 16))
+  lit =: reduce(fn([acc i] (acc + sunlit-at((cam-pos + (step * (i + 0.5)))))) 0 range(16))
+  c =: sample(uv)
+  =>: vec4((c.rgb + (sun-color * (lit * far * 0.0005))) c.a)
+```
+
+`sunlit-at` is one look in the shadow map, so a loop of 16 to 32 is fine; it draws into a
+smaller image with `into` when that costs too much. `sunlit-at`, `sun-range` and `fog-at` work
+in mesh shaders as well (not in their vertex part), for a point other than the surface's own.
+
 #### Depth in mesh shaders
 
 `depth(uv)`, `world-at(uv)`, `screen-pos(p)` and `depth-size` work in a `defshader` that draws meshes,

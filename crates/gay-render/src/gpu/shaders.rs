@@ -55,7 +55,7 @@ pub(super) fn shader_module_source(body: &str, fields: &str, each: &EachParams) 
          fn ys_shader(in: VOut) -> vec4<f32> {{\n{shared}{body}}}\n\
          @fragment fn fs(in: VOut) -> @location(0) vec4<f32> {{\n    return ys_light(ys_shader(in), in.xy, in.uv);\n}}\n",
         common(),
-        format!("{}{}", if body.contains("ys_img") { IMAGES } else { "" }, noise_for(&[body]))
+        format!("{}{}{}", if body.contains("ys_img") { IMAGES } else { "" }, noise_for(&[body]), if post_sun::calls_sun_at(body) { post_sun::sun_at_2d() } else { String::new() })
     )
 }
 
@@ -275,6 +275,9 @@ pub struct ShaderSource {
     /// It reads the scene's sun (`sun-dir`, `sun-color`, `ambient`,
     /// `sunlit` or `scene-light`), so it lights its meshes itself (`Gpu::sun_shaders`).
     pub reads_sun: bool,
+    /// As a post, it reads the sun or the fog of the 3D under it
+    /// (`Gpu::post_sun_shaders`).
+    pub reads_post_sun: bool,
     /// The images it reads by name, by slot (`image("glow" uv)`).
     pub images: Vec<String>,
     /// It has a vertex part (`defshader-vertex`), which moves the vertices
@@ -317,6 +320,7 @@ pub(super) fn compile_shader(name: &str, info: &serde_json::Value) -> Result<Sha
             params: g.params.into(),
             reads_depth: false,
             reads_sun: false,
+            reads_post_sun: false,
             images: g.images,
             warps: false,
             reads_smooth: false,
@@ -355,7 +359,7 @@ pub(super) fn compile_shader(name: &str, info: &serde_json::Value) -> Result<Sha
             let reads_depth = ["ys_depth(", "ys_world_at(", "ys_depth_size("].iter().any(|k| body.contains(k));
             // The vertex part's list starts with the fragment's: they share the slots.
             let images = vertex.unwrap_or(info).get("images").and_then(|v| v.as_array()).into_iter().flatten().filter_map(|v| v.as_str().map(str::to_string)).collect();
-            Ok(ShaderSource { name: name.to_string(), wgsl, wgsl3d, params: params.into(), reads_depth, reads_sun: reads_sun(body), images, warps: vbody.is_some(), reads_smooth: vbody.is_some_and(|v| v.contains("ys_vsmooth")) })
+            Ok(ShaderSource { name: name.to_string(), wgsl, wgsl3d, params: params.into(), reads_depth, reads_sun: reads_sun(body), reads_post_sun: post_sun::reads_post_sun(body), images, warps: vbody.is_some(), reads_smooth: vbody.is_some_and(|v| v.contains("ys_vsmooth")) })
         }
     }
 }
@@ -398,8 +402,9 @@ pub(super) fn shader_module_source_3d(body: &str, vertex: Option<&str>, fields: 
     let images = if [&body, vertex.unwrap_or("")].iter().any(|b| b.contains("ys_img")) { IMAGES } else { "" };
     let noise = noise_for(&[&body, vertex.unwrap_or("")]);
     let depth = if ["ys_depth(", "ys_world_at(", "ys_screen_pos(", "ys_depth_size("].iter().any(|k| body.contains(k)) { DEPTH_3D } else { "" };
+    let sun_at = if post_sun::calls_sun_at(&body) { SUN_AT } else { "" };
     format!(
-        "{common}{images}{noise}{depth}struct YsParams {{ {fields}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
+        "{common}{images}{noise}{depth}{sun_at}struct YsParams {{ {fields}ys_ambient: vec4<f32>, ys_lit: vec4<f32>, }};\n\
          @group(2) @binding(0) var<uniform> ys_params: YsParams;\n{decl}\
          {vs}{FINISH_3D}\
          fn ys_shader(in: VOut) -> vec4<f32> {{\n{body}}}\n\

@@ -83,6 +83,7 @@ mod layer_reads;
 mod live;
 mod passes;
 mod pipes;
+mod post_sun;
 mod pipeline;
 mod preload;
 mod setup;
@@ -328,6 +329,17 @@ pub struct Gpu {
     /// While a frame or layer whose posts read depth is drawn: which of its
     /// 3D scenes (by index) `copy_depth` keeps.
     keep_depth: Option<usize>,
+    /// While a frame or layer whose posts read the sun or the fog is drawn:
+    /// which of its 3D scenes they see (`keep_post_sun`).
+    sun_scene: Option<usize>,
+    /// `U`'s sun part (`post_sun::floats`); zeros but while posts that read it run.
+    post_sun: [f32; POST_SUN_FLOATS],
+    /// What group 0 binds when no post reads the sun's shadow map: an empty
+    /// one, and the sampler that compares with it.
+    no_sun_map: wgpu::TextureView,
+    /// Group 0 binds a scene's shadow map now (`keep_post_sun`).
+    sun_bound: bool,
+    sun_samp: wgpu::Sampler,
     /// The kept depth, packed into an RGBA8 frame (DEPTH_TEXTURE), and the
     /// pass that packs it (made the first time a post reads depth).
     depth_copy: Option<Tex>,
@@ -338,6 +350,9 @@ pub struct Gpu {
     /// `unlit` mesh drawn with one still casts the sun's shadow, since its
     /// shader lights it.
     sun_shaders: std::collections::HashSet<u32>,
+    /// Shaders that as a post read the sun, its shadow map or the fog of the
+    /// 3D under them (`sun-dir`, `sunlit-at`, `fog-at`, ...).
+    post_sun_shaders: std::collections::HashSet<u32>,
     /// The 3D pipeline, made the first time a view draws a mesh.
     three: Option<Three>,
     /// Uploaded meshes, and the id (or why not) for each name asked for.
@@ -677,6 +692,9 @@ struct Three {
     /// one-texel map bound when it doesn't, the sampler that compares
     /// against them, and the depth-only pipeline and its layout.
     shadow: Option<SunMaps>,
+    /// Maps of its own for the scene whose sun the posts read, made when
+    /// another scene drawn after it would draw over `shadow`.
+    post_shadow: Option<SunMaps>,
     no_shadow: wgpu::TextureView,
     shadow_samp: wgpu::Sampler,
     shadow_pipe: wgpu::RenderPipeline,
@@ -692,6 +710,12 @@ struct SunMaps {
     view: wgpu::TextureView,
     size: u32,
     grid: [u32; 2],
+}
+
+/// The shadow maps `draw_3d` drew for a scene: their texture, and `U3`'s members.
+struct DrawnShadows {
+    view: wgpu::TextureView,
+    floats: [f32; U3_SHADOW],
 }
 
 /// The columns and rows of tiles that hold `n` cascades.
@@ -785,6 +809,10 @@ const VS_3D_WARP: &str = include_str!("shaders/vs-3d-warp.wgsl");
 /// Lighting, cut-out and fog, shared by the 3D fragment shaders.
 const FINISH_3D: &str = include_str!("shaders/finish-3d.wgsl");
 
+/// `sunlit-at` and `fog-at`, for the 3D shaders that call them; `sun_at_2d`
+/// is the same for posts.
+const SUN_AT: &str = include_str!("shaders/sun-at.wgsl");
+
 const DEFAULT_FS_3D: &str = include_str!("shaders/default-fs-3d.wgsl");
 
 /// The camera's sky, drawn first in the 3D pass (after `COMMON_3D`).
@@ -802,9 +830,12 @@ const DEPTH_TEXTURE: u32 = 0x0F00;
 const _: () = assert!(draw::LAYER_TEXTURE > POST_TEXTURE + LAYER_POOL && draw::LAYER_TEXTURE < BLOOM_SHADER);
 
 /// Floats in COMMON's `U`: size, time, pad, then the post camera
-/// (`post_cam`: two mat4s and two vec4s).
-const U_FLOATS: usize = 4 + POST_CAM_FLOATS;
+/// (`post_cam`: two mat4s and two vec4s), then the sun and fog a post reads.
+const U_FLOATS: usize = 4 + POST_CAM_FLOATS + POST_SUN_FLOATS;
 const POST_CAM_FLOATS: usize = 16 + 16 + 4 + 4;
+/// The sun's way and colour, the fog's colour and range, and the shadow maps
+/// as `U3` has them.
+const POST_SUN_FLOATS: usize = 4 * 4 + U3_SHADOW;
 
 /// `U`'s camera part for a post pass over 3D drawn by `camera` through
 /// `vp` (its view-projection on the canvas, `Scene3d::view_proj`).

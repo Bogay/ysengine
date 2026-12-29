@@ -23,6 +23,13 @@ impl Default for Shadows {
     }
 }
 
+impl Shadows {
+    /// How far from `cam` the maps reach, in world units.
+    pub fn reach(&self, cam: &Camera) -> f32 {
+        cam.far.min(self.distance.max(cam.near * 2.0))
+    }
+}
+
 /// One of the sun's shadow maps: its view from the sun.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SunView {
@@ -39,7 +46,7 @@ pub struct SunView {
 /// covers about as much of the screen in every slice, eased toward equal steps so the
 /// first isn't too thin.
 fn cascade_slices(cam: &Camera, s: &Shadows) -> Vec<(f32, f32)> {
-    let far = cam.far.min(s.distance.max(cam.near * 2.0));
+    let far = s.reach(cam);
     let n = s.cascades.clamp(1, MAX_CASCADES);
     // Cameras stand close to nothing: ratios count from a hundredth of the way.
     let from = cam.near.max(far * 0.01);

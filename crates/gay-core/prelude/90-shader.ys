@@ -5,10 +5,11 @@
 # The arguments name the texture coordinate and the vertex color. Also in
 # scope: xy (canvas pixel), time, size; in post passes and on meshes depth(uv),
 # world-at(uv), screen-pos(p) (on meshes: the opaque meshes' depth, uv is xy / size),
-# depth-size (the depth's pixels) and cam-pos. image("glow" uv) reads the
+# depth-size (the depth's pixels), cam-pos, sun-dir, sun-color, sun-range, sunlit-at(p)
+# and fog-at(p) (the sun and the fog at a world point). image("glow" uv) reads the
 # image of that name (a group drawn into it, a canvas or an asset; up to 4
 # names a shader; image-repeat("rock" uv) tiles it, image-pixel("mask" uv) reads one pixel) on 2D shapes, meshes and in post passes. On meshes also
-# world-pos, world-normal, view-dir, sun-dir, sun-color, ambient, sunlit
+# world-pos, world-normal, view-dir, ambient, sunlit
 # and scene-light, and sky(dir) or sky(dir blur), the camera's sky that way (blur 0 to 1).
 # Any other free name (here
 # `intensity`) is a parameter, set per draw command with params: {...}.
@@ -39,11 +40,13 @@ sh-builtins =::
   world-pos: in.world
   world-normal: normalize(in.normal)
   view-dir: normalize(u.eye.xyz - in.world)
-  # The scene's light, on meshes only: the way to the sun (unit length),
+  # The scene's light, on meshes (sun-dir, sun-color and sun-range also in post passes): the way to the sun (unit length),
   # its colour, the ambient light the surface takes, and how much sun
   # reaches the pixel past shadows (1 lit, 0 in shadow; 1 without them).
   sun-dir: (-u.sun_dir.xyz)
   sun-color: u.sun_color.rgb
+  # How far from the camera its shadow maps reach (0 without shadows).
+  sun-range: u.shadow.w
   ambient: ys_ambient_at(normalize(in.normal))
   sunlit: ys_sunlit(in.world, normalize(in.normal))
   # All of that light at once, with the point and spot lights: what a lit
@@ -119,6 +122,7 @@ sh-value-types =::
   'normalize(u.eye.xyz - in.world)': vec3
   '(-u.sun_dir.xyz)': vec3
   'u.sun_color.rgb': vec3
+  'u.shadow.w': float
   'ys_ambient_at(normalize(in.normal))': vec3
   'ys_sunlit(in.world, normalize(in.normal))': float
   'ys_light_at(in.world, normalize(in.normal))': vec3
@@ -188,7 +192,7 @@ defn- sh-call-type(op args env):
       ((op == "get") || (op == "get+") || (op == "nth")): sh-get-type(args env)
       ((op == "sample") || (op == "image") || (op == "image-repeat") || (op == "image-pixel")): "vec4"
       ((op == "cross") || (op == "sky")): "vec3"
-      ((op == "dot") || (op == "length") || (op == "distance") || (op == "count") || (op == "depth")): "float"
+      ((op == "dot") || (op == "length") || (op == "distance") || (op == "count") || (op == "depth") || (op == "sunlit-at") || (op == "fog-at")): "float"
       re-find(/^(hash|noise)[23]?$/ op): "float"
       (op == "reduce"): get(ts 1)
       ((op == "inc") || (op == "dec")): first(ts)
@@ -389,7 +393,7 @@ sh-impl-calls =::
 sh-known-names =: |
   let do if cond get get+ nth count image image-repeat image-pixel reduce reduced param fn range range-max
   hash hash2 hash3 noise noise2 noise3
-  vec vec2 vec3 vec4 sample depth world-at screen-pos sky
+  vec vec2 vec3 vec4 sample depth world-at screen-pos sunlit-at fog-at sky
   + - * / add+ sub+ mul+ div+ = not= < > <= >= lt gt le ge
   and or not rem mod inc dec
   f32 i32 u32 bool all any select
@@ -616,6 +620,9 @@ defn- sh-op(op a):
     (op == "sample"): str("textureSample(tex, samp, " first(sh-arity(op a 1)) ")")
     # In post passes: the 3D under a point and the camera's view of a point.
     (op == "depth"): str("ys_depth(" first(sh-arity(op a 1)) ")")
+    # In post passes and on meshes: the sun and the fog at a world point.
+    (op == "sunlit-at"): str("ys_sunlit_at(" first(sh-arity(op a 1)) ")")
+    (op == "fog-at"): str("ys_fog_at(" first(sh-arity(op a 1)) ")")
     (op == "world-at"): str("ys_world_at(" first(sh-arity(op a 1)) ")")
     (op == "screen-pos"): str("ys_screen_pos(" first(sh-arity(op a 1)) ")")
     # On meshes: the camera's sky in a direction, sharp or blurred.
@@ -700,8 +707,8 @@ defn- sh-vertex-build(f typed fs):
   ret =: sh-do(drop(3 f) env)
   st =: deref(sh-impl-state)
   body =: str(apply(str map(fn([l] str(l "\n")) get(st "stmts"))) "  return " ret ";\n")
-  when re-find(/\bin\.|ys_depth_size/ body):
-    sh-fail: "a vertex part can't read xy, world-pos, view-dir, ambient, sunlit or scene-light (they are the fragment's), nor depth-size; it has its position, world-normal, smooth-normal, color, uv, sun-dir, sun-color, time, size, cam-pos and parameters"
+  when re-find(/\bin\.|ys_depth_size|ys_sunlit_at|ys_fog_at/ body):
+    sh-fail: "a vertex part can't read xy, world-pos, view-dir, ambient, sunlit or scene-light (they are the fragment's), nor depth-size, sunlit-at or fog-at; it has its position, world-normal, smooth-normal, color, uv, sun-dir, sun-color, time, size, cam-pos and parameters"
   =>::
     wgsl:: body
     params:: sh-param-list(st)
