@@ -5,13 +5,13 @@
 # the game; whoever uploaded it deletes it with the key their game made. There
 # is no list of works, and none is found by its content.
 #
-#   routes =: CREATION-LINK-ROUTES
+#   routes =: creation-link/ROUTES
 #   middleware =:: [cors, links]
-#   defn links(next): creation-links-with(next options)
+#   defn links(next): creation-links/with(next options)
 #   defn options(req):
 #     hash-map('games' GAMES)
 #
-# The admin plugin shows CREATION-LINKS-SCREENS to the operator, who hides and
+# The admin plugin shows creation-links/SCREENS to the operator, who hides and
 # deletes works there (50-creation-links-screens.ys).
 #
 # Options, given by a function of the request:
@@ -25,10 +25,10 @@
 #   'total-mb'   of all files together (1000)
 #   'reports'    [n m] reports a day from an address and from everyone ([10 500])
 #   'there'      fn(account-id) whether a player's account is still there, in an
-#                app with accounts (auth-account-there?)
+#                app with accounts (auth/account-there?)
 #   'off'        true: takes no new works; the ones it has stay
 
-creation-links-defaults =::
+creation-links/defaults =::
   games: {}
   max-kb: 256
   assets: false
@@ -40,97 +40,97 @@ creation-links-defaults =::
   there: null
   off: false
 
-CREATION-LINK-ROUTES =::
-- [POST,   /v1/creations,                creation-links-upload, {upload: true, upload-mb: 1}]
-- [GET,    /v1/creations,                creation-links-mine]
-- [GET,    /v1/creations/:code,          creation-links-give]
-- [POST,   /v1/creations/:code/delete,   creation-links-delete]
-- [GET,    /c/:code,                     creation-links-page]
-- [GET,    /c/:code/file,                creation-links-file]
-- [POST,   /c/:code/report,              creation-links-report]
+creation-link/ROUTES =::
+- [POST,   /v1/creations,                creation-links/upload, {upload: true, upload-mb: 1}]
+- [GET,    /v1/creations,                creation-links/mine]
+- [GET,    /v1/creations/:code,          creation-links/give]
+- [POST,   /v1/creations/:code/delete,   creation-links/delete]
+- [GET,    /c/:code,                     creation-links/page]
+- [GET,    /c/:code/file,                creation-links/file]
+- [POST,   /c/:code/report,              creation-links/report]
 
-CREATION-LINKS-DAY =: 86400
+creation-links/DAY =: 86400
 # The longest file whose base64 fits the 1 MB that a game takes as an answer.
-CREATION-LINKS-MOST-KB =: 700
+creation-links/MOST-KB =: 700
 
 # Middleware: gives the handlers the options that `options` (a function of
 # the request) says.
-defn creation-links-with(next options):
+defn creation-links/with(next options):
   fn(req):
     opts =: options(req)
-    odd =: first(remove(partial(contains? creation-links-defaults) keys(opts)))
+    odd =: first(remove(partial(contains? creation-links/defaults) keys(opts)))
     when odd:
       die: str('creation-links has no option ' pr-str(odd))
-    o =: merge(creation-links-defaults opts)
-    when (o.max-kb > CREATION-LINKS-MOST-KB):
-      die: str('creation-links takes a max-kb of at most ' CREATION-LINKS-MOST-KB)
+    o =: merge(creation-links/defaults opts)
+    when (o.max-kb > creation-links/MOST-KB):
+      die: str('creation-links takes a max-kb of at most ' creation-links/MOST-KB)
     =>: next(assoc(req 'creation-links' o))
 
-defn creation-links-fail(status code error): json(status hash-map('ok' false 'code' code 'error' error))
-defn creation-links-lost(): creation-links-fail(404 'gone' 'no work has this code')
-defn creation-links-broken(): creation-links-fail(503 'server' 'the works could not be read or kept')
+defn creation-links/fail(status code error): json(status hash-map('ok' false 'code' code 'error' error))
+defn creation-links/lost(): creation-links/fail(404 'gone' 'no work has this code')
+defn creation-links/broken(): creation-links/fail(503 'server' 'the works could not be read or kept')
 
-# rate-check, with the answer that a game reads.
-defn creation-links-limit(req name limit seconds key k):
+# rate/check, with the answer that a game reads.
+defn creation-links/limit(req name limit seconds key k):
   over =:
     fn(_ retry):
       json: 429 hash-map('ok' false 'code' 'limit' 'error' 'too many for now; try again later') hash-map('retry-after' str(retry))
-  =>: rate-check(req str('creation-links-' name) limit seconds key k over)
+  =>: rate/check(req str('creation-links-' name) limit seconds key k over)
 
 # ---- codes and keys
 
-CREATION-LINKS-LETTERS =: '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
-CREATION-LINKS-HEX =: into({} map-indexed(\(vector(_2 _1)) '0123456789abcdef'))
+creation-links/LETTERS =: '0123456789ABCDEFGHJKMNPQRSTVWXYZ'
+creation-links/HEX =: into({} map-indexed(\(vector(_2 _1)) '0123456789abcdef'))
 
 # Twelve letters from hex digits, four from each five.
-defn creation-links-code-of(hex):
+defn creation-links/code-of(hex):
   four =:
     fn(digits):
-      n =: reduce(\((16 * _1) + get(CREATION-LINKS-HEX _2)) 0 digits)
-      =>: map(\(nth(CREATION-LINKS-LETTERS bit-and(bit-shift-right(n _) 31))) [15 10 5 0])
+      n =: reduce(\((16 * _1) + get(creation-links/HEX _2)) 0 digits)
+      =>: map(\(nth(creation-links/LETTERS bit-and(bit-shift-right(n _) 31))) [15 10 5 0])
   =>: apply(str mapcat(four take(3 partition(5 hex))))
 
 # A code as somebody may have typed it, or nil.
-defn creation-links-code(text):
+defn creation-links/code(text):
   code =: clojure::string/replace(clojure::string/upper-case(str(text)) 'O' '0')
   =>: re-matches(/[0-9A-HJKMNP-TV-Z]{12}/ clojure::string/replace(code /[IL]/ '1'))
 
 # The delete key that a game sent, alone or after Bearer, or nil.
-defn creation-links-key(req): second(re-matches(/(?:[Bb]earer +)?([A-Za-z0-9_-]{32,128})/ str(header(req 'authorization'))))
+defn creation-links/key(req): second(re-matches(/(?:[Bb]earer +)?([A-Za-z0-9_-]{32,128})/ str(header(req 'authorization'))))
 
 # The id of the player's account that the request has, or nil. Another account, such
 # as a shelf author's, has no works.
-defn creation-links-account(req): when(get(get(req 'account') 'player') get(get(req 'account') 'id'))
+defn creation-links/account(req): when(get(get(req 'account') 'player') get(get(req 'account') 'id'))
 
 # Whose works a request may delete and list, as [SQL value ..]: its
 # account's, and the ones its key (this is its sha256) uploaded outside any.
-defn creation-links-owner(req key-hash):
-  id =: creation-links-account(req)
+defn creation-links/owner(req key-hash):
+  id =: creation-links/account(req)
   =>:
     if id:
       vector('(account = ? OR (account IS NULL AND key_hash = ?))' id key-hash)
       vector('(account IS NULL AND key_hash = ?)' key-hash)
 
-defn creation-links-blob(code): str('creations/' code '.gay')
+defn creation-links/blob(code): str('creations/' code '.gay')
 
 # ---- uploading
 
 # POST: the .gay as the body, the delete key in Authorization. Every upload
 # has a code of its own, also of a work that is here already: only the one
 # who uploaded it knows the code, so it tells nobody that others have it.
-defn creation-links-upload(req):
+defn creation-links/upload(req):
   o =: get(req 'creation-links')
   up =: req.upload
   cond:
-    get(get(req 'account') 'disabled'): creation-links-fail(403 'disabled' 'this account was stopped here')
-    o.off: creation-links-fail(503 'off' 'no new works for now')
-    nil?(up): creation-links-fail(400 'not-creation' 'send the .gay file as the body')
-    nil?(creation-links-key(req)): creation-links-fail(401 'key' 'send a key of 32 letters or more in Authorization; it deletes the work again')
-    up.size > (o.max-kb * 1024): creation-links-fail(413 'too-big' "a work is at most $(o.max-kb) KB here")
-    else: creation-links-limit(req 'try' first(o.per-ip) second(o.per-ip) rate-by-ip(req) \(creation-links-look(req o)))
+    get(get(req 'account') 'disabled'): creation-links/fail(403 'disabled' 'this account was stopped here')
+    o.off: creation-links/fail(503 'off' 'no new works for now')
+    nil?(up): creation-links/fail(400 'not-creation' 'send the .gay file as the body')
+    nil?(creation-links/key(req)): creation-links/fail(401 'key' 'send a key of 32 letters or more in Authorization; it deletes the work again')
+    up.size > (o.max-kb * 1024): creation-links/fail(413 'too-big' "a work is at most $(o.max-kb) KB here")
+    else: creation-links/limit(req 'try' first(o.per-ip) second(o.per-ip) rate/by-ip(req) \(creation-links/look(req o)))
 
 # Why this server doesn't take a creation that is in order, as [code words].
-defn creation-links-refused(o c):
+defn creation-links/refused(o c):
   game =: get(o.games c.game)
   cond:
     nil?(game): vector('game' 'this server takes no works of that game')
@@ -139,106 +139,106 @@ defn creation-links-refused(o c):
     c.size > (o.max-kb * 1024): vector('too-big' "a work is at most $(o.max-kb) KB here")
     else: nil
 
-defn creation-links-look(req o):
+defn creation-links/look(req o):
   asks:
     c =: ask(creation-check(req.upload.handle))
-    when-not c.ok: creation-links-fail(422 c.code c.error)
-    no =: creation-links-refused(o c)
-    when no: creation-links-fail(422 first(no) second(no))
+    when-not c.ok: creation-links/fail(422 c.code c.error)
+    no =: creation-links/refused(o c)
+    when no: creation-links/fail(422 first(no) second(no))
     h =: ask(sql('SELECT 1 AS y FROM creation_links_hidden WHERE content = ?' c.content))
-    when-not h.ok: creation-links-broken()
-    when seq(h.rows): creation-links-fail(403 'hidden' 'this work was taken down here')
-    keep =: \(creation-links-put(req o c))
-    everyone =: \(creation-links-limit(req 'all' o.per-day CREATION-LINKS-DAY 'all' keep))
-    =>: creation-links-limit(req 'day' o.per-ip-day CREATION-LINKS-DAY rate-by-ip(req) everyone)
+    when-not h.ok: creation-links/broken()
+    when seq(h.rows): creation-links/fail(403 'hidden' 'this work was taken down here')
+    keep =: \(creation-links/put(req o c))
+    everyone =: \(creation-links/limit(req 'all' o.per-day creation-links/DAY 'all' keep))
+    =>: creation-links/limit(req 'day' o.per-ip-day creation-links/DAY rate/by-ip(req) everyone)
 
 # The file first, then its row, which says no when all works together would
 # take too much.
-defn creation-links-put(req o c):
+defn creation-links/put(req o c):
   asks:
     hex =: ask(random-hex(8))
-    code =: creation-links-code-of(hex)
-    owner =: ask(sha256(creation-links-key(req)))
-    put =: ask(blob-put-bytes(creation-links-blob(code) c.bytes 'application/octet-stream'))
-    when-not put.ok: creation-links-broken()
+    code =: creation-links/code-of(hex)
+    owner =: ask(sha256(creation-links/key(req)))
+    put =: ask(blob-put-bytes(creation-links/blob(code) c.bytes 'application/octet-stream'))
+    when-not put.ok: creation-links/broken()
     data =: json/dump(select-keys(c ['kind' 'version' 'title' 'about' 'author' 'license' 'from' 'type' 'assets']))
-    row =: vector('INSERT INTO creation_links (code, key_hash, content, game, size, created, data, account) SELECT ?, ?, ?, ?, ?, ?, ?, ? FROM creation_links_total WHERE bytes + ? <= ?' code owner c.content c.game c.size req.now data creation-links-account(req) c.size (o.total-mb * 1048576))
+    row =: vector('INSERT INTO creation_links (code, key_hash, content, game, size, created, data, account) SELECT ?, ?, ?, ?, ?, ?, ?, ? FROM creation_links_total WHERE bytes + ? <= ?' code owner c.content c.game c.size req.now data creation-links/account(req) c.size (o.total-mb * 1048576))
     more =: vector('UPDATE creation_links_total SET bytes = bytes + ? WHERE EXISTS (SELECT 1 FROM creation_links WHERE code = ?)' c.size code)
     done =: ask(sql-batch([row more]))
     kept =: done.ok && (get-in(done ['results' 0 'changes']) == 1)
     when-not kept:
-      _ =: ask(blob-delete(creation-links-blob(code)))
-      =>: if(done.ok creation-links-fail(507 'full' 'this server is full') creation-links-broken())
+      _ =: ask(blob-delete(creation-links/blob(code)))
+      =>: if(done.ok creation-links/fail(507 'full' 'this server is full') creation-links/broken())
     # An account deleted while the file came in must not leave a work behind.
     look =: o.there
-    account =: creation-links-account(req)
+    account =: creation-links/account(req)
     there =: if((look && account) look(account) true)
     when (there == false):
-      _ =: creation-links-drop(code 'key_hash = ?' [owner])
-      =>: creation-links-fail(401 'signed-out' 'the account of this device was deleted')
+      _ =: creation-links/drop(code 'key_hash = ?' [owner])
+      =>: creation-links/fail(401 'signed-out' 'the account of this device was deleted')
     =>: json(201 hash-map('ok' true 'code' code 'link' str('/c/' code) 'content' c.content 'file' c.file))
 
 # ---- a work by its code
 
 # The row under a code to `k`, or nil when there is none or it was hidden.
-defn creation-links-find(text k):
-  code =: creation-links-code(text)
+defn creation-links/find(text k):
+  code =: creation-links/code(text)
   if code:
     then:
       ask sql('SELECT code, content, game, size, data FROM creation_links WHERE code = ? AND content NOT IN (SELECT content FROM creation_links_hidden)' code):
-        fn(r): if(r.ok k(first(r.rows)) creation-links-broken())
+        fn(r): if(r.ok k(first(r.rows)) creation-links/broken())
     else: k(nil)
 
 # GET /v1/creations/<code>: the work for a game, its file as base64.
-defn creation-links-give(req):
-  creation-links-find req.params.code:
+defn creation-links/give(req):
+  creation-links/find req.params.code:
     fn(row):
       if row:
         then:
-          ask blob-read(creation-links-blob(row.code)):
+          ask blob-read(creation-links/blob(row.code)):
             fn(b):
               if (b.ok && (b.end == b.size)):
                 json(200 hash-map('ok' true 'code' row.code 'game' row.game 'content' row.content 'size' row.size 'bytes' b.bytes) hash-map('cache-control' 'no-store'))
-                creation-links-broken()
-        else: creation-links-lost()
+                creation-links/broken()
+        else: creation-links/lost()
 
 # GET /c/<code>/file: the file as a download.
-defn creation-links-file(req):
-  creation-links-find req.params.code:
+defn creation-links/file(req):
+  creation-links/find req.params.code:
     fn(row):
       if row:
-        blob-reply(creation-links-blob(row.code) hash-map('content-disposition' str('attachment; filename="' row.code '.gay"') 'cache-control' 'no-store' 'x-robots-tag' 'noindex' 'referrer-policy' 'no-referrer'))
-        creation-links-lost()
+        blob-reply(creation-links/blob(row.code) hash-map('content-disposition' str('attachment; filename="' row.code '.gay"') 'cache-control' 'no-store' 'x-robots-tag' 'noindex' 'referrer-policy' 'no-referrer'))
+        creation-links/lost()
 
 # POST /v1/creations/<code>/delete, with the key that uploaded it, or any key of
 # its account. A hidden work can be deleted too.
-defn creation-links-delete(req):
-  key =: creation-links-key(req)
-  code =: creation-links-code(req.params.code)
+defn creation-links/delete(req):
+  key =: creation-links/key(req)
+  code =: creation-links/code(req.params.code)
   cond:
-    nil?(key): creation-links-fail(401 'key' 'send the key that uploaded the work in Authorization')
-    nil?(code): creation-links-lost()
+    nil?(key): creation-links/fail(401 'key' 'send the key that uploaded the work in Authorization')
+    nil?(code): creation-links/lost()
     else:
       asks:
         owner =: ask(sha256(key))
-        who =: creation-links-owner(req owner)
-        no =: creation-links-drop(code first(who) rest(who))
+        who =: creation-links/owner(req owner)
+        no =: creation-links/drop(code first(who) rest(who))
         =>:
           cond:
             nil?(no): json(hash-map('ok' true 'code' code))
-            (no == 'gone'): creation-links-fail(404 'gone' 'no work of yours has this code')
-            else: creation-links-broken()
+            (no == 'gone'): creation-links/fail(404 'gone' 'no work of yours has this code')
+            else: creation-links/broken()
 
 # Delete the row of a code that also meets `who`, then its file. Gives nil, or
 # why not: 'gone' or 'server'.
-defn creation-links-drop(code who args):
+defn creation-links/drop(code who args):
   one =: str('FROM creation_links WHERE code = ? AND ' who)
   less =: into([str('UPDATE creation_links_total SET bytes = bytes - (SELECT size ' one ') WHERE EXISTS (SELECT 1 ' one ')')] concat([code] args [code] args))
   gone =: into([str('DELETE ' one)] concat([code] args))
   asks:
     r =: ask(sql-batch([less gone]))
     dropped =: get-in(r ['results' 1 'changes']) == 1
-    _ =: when(dropped ask(blob-delete(creation-links-blob(code))))
+    _ =: when(dropped ask(blob-delete(creation-links/blob(code))))
     =>:
       cond:
         dropped: nil

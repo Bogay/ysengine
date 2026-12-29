@@ -17,16 +17,16 @@ requires =:: [webdriver]
 defn main(game):
   asks:
     link =: ask(remote-listen({'dir' game 'web' true}))
-    b =: wd-start()
-    wd-go: b link.play
+    b =: wd/start()
+    wd/go: b link.play
     ask: remote-ask({'op' 'pause'} {'timeout' 120})
     before =: ask(remote-state())
     ask: remote-play()
-    wd-press: b 'space' 200
+    wd/press: b 'space' 200
     after =: ask(remote-state())
-    wd-shot: b 'pong.png'
-    errors =: wd-errors(b)
-    wd-close: b
+    wd/shot: b 'pong.png'
+    errors =: wd/errors(b)
+    wd/close: b
     when before.state.ball == after.state.ball:
       exit: 1 'the ball did not move'
     when seq(errors):
@@ -41,7 +41,7 @@ the key and the picture go through the browser.
 
 Name it in the script's `requires =:: [webdriver]` line. The machine needs Chrome (or Chromium)
 and the `chromedriver` of the same version: a driver for another version refuses to start a
-session, and `wd-start` stops the script with the driver's message, which names both versions.
+session, and `wd/start` stops the script with the driver's message, which names both versions.
 
 | Variable | Meaning |
 |---|---|
@@ -51,33 +51,33 @@ session, and `wd-start` stops the script with the driver's message, which names 
 
 ## Waiting for the page
 
-`wd-go` answers when the page has loaded, which is before a game on it has started. `wd-wait`
+`wd/go` answers when the page has loaded, which is before a game on it has started. `wd/wait`
 runs a piece of JavaScript until it returns something true, and answers that value:
 
 ```yaml
-    wd-go: b 'http://localhost:8000/web/play.html?game=pong'
-    title =: wd-wait(b 'return window.game && window.game.hasState && document.title')
+    wd/go: b 'http://localhost:8000/web/play.html?game=pong'
+    title =: wd/wait(b 'return window.game && window.game.hasState && document.title')
 ```
 
 A game that links to the script needs no such wait: the first `remote-ask` waits for the link.
 
 ## When something fails
 
-A request the driver refuses (a page that doesn't load, JavaScript that throws, a `wd-wait` that
+A request the driver refuses (a page that doesn't load, JavaScript that throws, a `wd/wait` that
 ran out of time) closes the browser, stops the driver and stops the script with status 1 and the
 driver's message, as a failed file ask does. A script that stops for a reason of its own (`exit`,
-`die`, a bug) leaves no browser behind either: `wd-start` leaves the session's end as an
+`die`, a bug) leaves no browser behind either: `wd/start` leaves the session's end as an
 [`at-exit`](../scripts.md#asks) ask.
 
 ## Functions
 
-A browser, `b` below, is the map `wd-start` answers: `{"url" "session" "proc"}`. Every function
-asks, so it is called on a line of an `asks:` block (`x =: wd-js(b code)`, `wd-go: b url`).
+A browser, `b` below, is the map `wd/start` answers: `{"url" "session" "proc"}`. Every function
+asks, so it is called on a line of an `asks:` block (`x =: wd/js(b code)`, `wd/go: b url`).
 
 The [API reference](https://gay-engine-website.bogay.workers.dev/doc/webdriver/)
 lists every function, from the comments in the plugin's source.
 
-`wd-start`'s `opts`:
+`wd/start`'s `opts`:
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -95,7 +95,7 @@ lists every function, from the comments in the plugin's source.
 - Chrome and browsers built on Chromium only. Firefox and Safari speak WebDriver too, but their
   drivers take other capabilities and nothing here was tried on them.
 - It does not fetch a driver: install the one that matches the browser.
-- `wd-logs` is Chrome's own addition to the protocol.
+- `wd/logs` is Chrome's own addition to the protocol.
 - A script stopped from outside (a signal) can leave its browser running.
 - Keys and clicks go to the page as a whole, not to an element.
 

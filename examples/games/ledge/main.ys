@@ -33,7 +33,7 @@ defn config()::
 defn init(env):
   s0 =: hash-map("scenes" env.scenes "prefabs" env.prefabs "animations" env.animations "vy" 0 "ground" true "dust" [] "steps" 0)
   s =: engine-split(scene-spawn(s0 scene-file(s0 "main"))).0
-  =>: share-start(s env {"name" "Ledge" "relay" "reports"})
+  =>: share/start(s env {"name" "Ledge" "relay" "reports"})
 
 # The ledges as [left top width height].
 defn rects(s):
@@ -72,8 +72,8 @@ defn puff(s ev):
 defn age(dt d): assoc(d "t" (d.t + dt))
 
 defn update(s in):
-  s =: if(share-open?(s) s play(s in))
-  r =: share-step(s in {"steps" s.steps})
+  s =: if(share/open?(s) s play(s in))
+  r =: share/step(s in {"steps" s.steps})
   =>: apply(fx r.0 r.1)
 
 defn play(s in):
@@ -89,4 +89,4 @@ defn view(s):
   hint =: hash-map("text" "arrows run, space jumps" "x" (W / 2) "y" 16 "size" 1 "align" "center" "color" "#8a93b0")
   e =: scene-entity(s "hero")
   state =: hash-map("text" str("mode " get(e.props "mode") "  graph " get(e.anim "state") "  steps " s.steps) "x" 8 "y" 254 "size" 1 "color" "#8a93b0")
-  =>: vec(concat(scene-draw(s) mapv(dust-view s.dust) vector(hint state) share-view(s)))
+  =>: vec(concat(scene-draw(s) mapv(dust-view s.dust) vector(hint state) share/view(s)))

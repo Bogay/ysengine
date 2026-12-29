@@ -211,7 +211,7 @@ defn main():
     open-game: b str(base 'play.html#zzp-hub')
     hashes =: hub(b)
     next-visits: b base hashes
-    wd-close: b
+    wd/close: b
     finish:
 
 defn hub(b):
@@ -224,15 +224,15 @@ defn hub(b):
     check 'the signed world, verified': vector(sig.verified get(sig 'did') get(sig 'id') get(sig 'version')) [true 'did:web:example.org' 'example.org/sworld' '1.0.0']
     s2 =: state-when(b 's.got?.length >= 1' 60)
     check 'the hosted world talks to the hub': first(s2.got) {'hello' 'from the pack'}
-    urls =: wd-js(b PICTURES)
+    urls =: wd/js(b PICTURES)
     check 'its picture from memory': urls [nil 'blob:' 'blob:']
     s3 =: state-when(b 's.answers.again' 60)
     again =: s3.answers.again
     check 'asked again by its hash it was kept, no download': vector(again.kept (again.hash == w.hash) contains?(again 'size')) [true true false]
     logs =: page-logs(b)
-    has =: wd-js(b 'return window.game.keptGames.has(arguments[0])' [w.hash])
+    has =: wd/js(b 'return window.game.keptGames.has(arguments[0])' [w.hash])
     check 'pack-forget keeps it while it runs': vector(logged?(logs /pack-forget\] not done/) has) [true true]
-    asked =: wd-js(b ASKED)
+    asked =: wd/js(b ASKED)
     check 'the server is asked for none of its files': asked []
     check 'no draw problems': filterv(\(says(_ /draw:|missing/)) logs) []
     # The answer came once the package was in memory; storing it follows in the background.

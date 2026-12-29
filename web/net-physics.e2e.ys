@@ -135,7 +135,7 @@ defn browser-peer(m name):
     b =: open-browser()
     page-size: b 900 600
     more =: if(o.netcode str('&netcode=' o.netcode) '')
-    wd-go: b str(m.base 'play.html?net=' url-text(m.room) '&players=2' more '#' o.game)
+    wd/go: b str(m.base 'play.html?net=' url-text(m.room) '&players=2' more '#' o.game)
     wait-game: b
     =>: hash-map('name' "$name browser" 'browser' b)
 
@@ -183,7 +183,7 @@ PAGE-MATCH =:: |
 # {"name" "matched" (the last tick in sync) "rollback" "misses"}; trouble stops the script.
 defn peer-stands(p):
   asks:
-    s =: if(p.browser wd-js(p.browser PAGE-MATCH) log-match(p))
+    s =: if(p.browser wd/js(p.browser PAGE-MATCH) log-match(p))
     when s.trouble:
       exit: 1 "FAIL $(p.name), $(json/dump(s.trouble))"
     =>: assoc(s 'name' p.name)
@@ -211,12 +211,12 @@ BOX =:: |
 defn act-on-page(b a):
   asks:
     if get(a 'key'):
-      wd-press: b a.key a.ms
+      wd/press: b a.key a.ms
       click-canvas: b a
 
 defn click-canvas(b a):
   asks:
-    box =: wd-js(b BOX)
+    box =: wd/js(b BOX)
     x =: int((box.0 + (a.x * box.2)))
     y =: int((box.1 + (a.y * box.3)))
     move =: hash-map('type' 'pointerMove' 'x' x 'y' y 'duration' 0)

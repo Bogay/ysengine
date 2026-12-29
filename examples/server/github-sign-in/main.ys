@@ -20,12 +20,12 @@ routes =::
 - [POST, /forget,               forget]
 - [GET,  /api/me,               api-me]
 
-middleware =:: [session-load, csrf]
+middleware =:: [session/load, session/csrf]
 
 DAY-MS =: 86400000
 
 views =:
-  html-parse-all::
+  html/parse-all::
     layout:
     - doctype:
     - html(lang=en):
@@ -90,9 +90,9 @@ views =:
 # ---- pages
 
 defn page(req status data):
-  base =: hash-map('me' req.account 'csrf' str(csrf-token(req))
+  base =: hash-map('me' req.account 'csrf' str(session/csrf-token(req))
     'ready' boolean(not(blank?(get(req.env 'GITHUB_CLIENT_ID')))))
-  =>: html(status html-render(get(views 'home') merge(base data) hash-map('partials' views)))
+  =>: html(status html/render(get(views 'home') merge(base data) hash-map('partials' views)))
 
 defn ago(ms):
   m =: quot(ms 60000)
@@ -118,20 +118,20 @@ defn signed-in(req):
     fn(who):
       if who:
         page(req 200 hash-map('who' who 'ago' ago(req.now - get(who 'created'))))
-        session-end(req redirect(303 '/'))
+        session/end(req redirect(303 '/'))
 
 # ---- GitHub
 
-defn oauth-start(req): auth-oauth-start(req 'github' '/')
+defn oauth-start(req): auth/oauth-start(req 'github' '/')
 
 defn oauth-callback(req):
-  auth-oauth-callback req 'github':
+  auth/oauth-callback req 'github':
     fn(r):
       if get(r 'ok'):
-        session-start(req get(r 'account') redirect(303 '/'))
+        session/start(req get(r 'account') redirect(303 '/'))
         page(req 400 hash-map('error' str('Signing in failed (' get(r 'error') ').')))
 
-defn sign-out(req): session-end(req redirect(303 '/'))
+defn sign-out(req): session/end(req redirect(303 '/'))
 
 # The account, its identities and its sessions go now.
 defn forget(req):
@@ -141,7 +141,7 @@ defn forget(req):
 
 defn forget-now(req):
   ask sql-batch(forget-statements('id = ?' get(req.account 'id'))):
-    \(session-end-all(req req.account redirect(303 '/')))
+    \(session/end-all(req req.account redirect(303 '/')))
 
 # Deletes for the accounts that `where` (a condition on accounts, with one
 # argument) picks, each table by hand rather than relying on foreign keys

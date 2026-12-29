@@ -4,7 +4,7 @@
 # the slots it started from, and saves what the hub's messages say
 # ({"slot" s "data" d}, nil data deletes). The script writes VERSION. A
 # newer version takes an older one's state over (world-update's
-# wu-handover) and says which version it came from.
+# wu/handover) and says which version it came from.
 
 VERSION =: 'VERSION'
 
@@ -25,7 +25,7 @@ defn save-of(m): hash-map("save" get(m "data") "slot" get(m "slot"))
 
 defn migrate(st from): assoc(st "migrated" from "told" false)
 
-defn update(s in): wu-handover(s in migrate) || own-update(s in)
+defn update(s in): wu/handover(s in migrate) || own-update(s in)
 
 defn own-update(s in):
   saves =: map(save-of from-host(in))

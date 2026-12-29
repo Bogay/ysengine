@@ -17,4 +17,4 @@ secrets:
 cron: ['20 * * * *']
 limits:
   upload-mb: 25         # a Worker holds an upload in its 128 MB of memory
-  deadline-ms: 45000    # less than the plugin's SHARE-BUSY-MS, so nothing is sent twice
+  deadline-ms: 45000    # less than the plugin's share/BUSY-MS, so nothing is sent twice

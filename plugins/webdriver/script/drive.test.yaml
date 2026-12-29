@@ -114,11 +114,11 @@
     answer: null
   exit: 1
   err: |
-    wd-start failed (session not created: This version of ChromeDriver only supports Chrome version 147)
+    wd/start failed (session not created: This version of ChromeDriver only supports Chrome version 147)
 - name: a driver left on the port
   args: [some]
   answers:
   - answer: {ok: true, status: 200, body: {value: {ready: true}}}
   exit: 1
   err: |
-    wd-start found a driver on port 4444 already (stop it, or give another "port")
+    wd/start found a driver on port 4444 already (stop it, or give another "port")

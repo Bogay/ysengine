@@ -76,7 +76,7 @@ defn init(env)::
   map-told: null
   note: ''
   orchard: null
-  wu:: wu-new(WU-OPTS)
+  wu:: wu/new(WU-OPTS)
 
 defn wp-world(id): first(filter(fn([w] (w.id == id)) WORLDS))
 
@@ -84,11 +84,11 @@ defn wp-add(xs x): if(some(fn([y] (y == x)) xs) xs conj(vec(xs) x))
 
 # The hosted id that shows world id: the Orchard's changes when a new
 # version takes over.
-defn wp-hosted(s id): if((id == "orchard") wu-shown(s "orchard") id)
+defn wp-hosted(s id): if((id == "orchard") wu/shown(s "orchard") id)
 
 # What world id may change: everything for our own worlds, what the
 # world-update plugin allows for the Orchard.
-defn wp-may?(s id k): ((id != "orchard") || wu-may-set?(s id k))
+defn wp-may?(s id k): ((id != "orchard") || wu/may-set?(s id k))
 
 # One message from world id, the one that plays.
 defn wp-apply(s id m):
@@ -116,9 +116,9 @@ defn wp-go(s to):
 # world-update plugin says (its newest version when one waits).
 defn wp-orchard(s leave):
   cond:
-    wu-world(s "orchard"):
+    wu/world(s "orchard"):
       s2 =: update-in(assoc(s "world" "orchard") ["globals" "visited"] wp-add "orchard")
-      r =: fx-split(wu-open(s2 "orchard"))
+      r =: fx-split(wu/open(s2 "orchard"))
       vector: r.0 concat(leave r.1 vector(host-send(wp-hosted(r.0 "orchard") hash-map("globals" s2.globals))))
     s.orchard: vector(s vector())
     else:
@@ -135,7 +135,7 @@ defn wp-got-orchard(s in):
     not(get(sig "verified")): assoc(s "orchard" nil "note" "the Orchard isn't signed")
     else:
       w =: hash-map("game" get-in(a ["game" "id"]) "did" get(sig "did") "hash" get(a "hash") "version" get-in(a ["game" "version"]) "allow" [] "sources" [ORCHARD-RELEASE])
-      =>: assoc(wu-track(s "orchard" w) "orchard" "kept" "go" "orchard" "note" "")
+      =>: assoc(wu/track(s "orchard" w) "orchard" "kept" "go" "orchard" "note" "")
 
 # Enter world w: open it the first time (a world left before is only
 # paused), hand it the globals and play it.
@@ -171,15 +171,15 @@ defn wp-said(e):
 # in a world (answered in the Orchard, the new version takes over at once).
 defn wp-answer(s in):
   p =: get(in "pressed" {})
-  ask =: first(wu-asks(s))
+  ask =: first(wu/asks(s))
   choice =: cond(get(p "y") "now" get(p "l") "later" get(p "p") "pin" :else nil)
-  =>: if((ask && choice) fx-split(wu-answer(s get(ask "world") choice)) vector(s vector()))
+  =>: if((ask && choice) fx-split(wu/answer(s get(ask "world") choice)) vector(s vector()))
 
 defn update(s in):
-  r =: fx-split(wu-update(wp-got-orchard(s in) in))
+  r =: fx-split(wu/update(wp-got-orchard(s in) in))
   s0 =: r.0
-  said =: keep(wp-said wu-events(s0))
-  switched =: some(\(get(_ "event") == "switched") wu-events(s0))
+  said =: keep(wp-said wu/events(s0))
+  switched =: some(\(get(_ "event") == "switched") wu/events(s0))
   s1 =: if(seq(said) assoc(s0 "note" last(said)) s0)
   here =: when(s1.world wp-hosted(s1 s1.world))
   msgs =: concat(map(\(vector(s1.world _)) if(here host-messages-of(in here) [])) map(\(vector("map" _)) host-messages-of(in "map")))
@@ -225,7 +225,7 @@ defn wp-items(g):
 # What the hub asks about, if anything, from y down: the new version with
 # what it wants, and the keys.
 defn wp-ask-lines(s y):
-  a =: first(wu-asks(s))
+  a =: first(wu/asks(s))
   more =: get(a "more" [])
   wants =: if(seq(more) str(", it wants " apply(str interpose(", " more))) "")
   =>: if(a
@@ -249,7 +249,7 @@ defn wp-row(g i w):
 
 # The Orchard's row: where it comes from and which version plays.
 defn wp-orchard-row(s):
-  w =: wu-world(s "orchard")
+  w =: wu/world(s "orchard")
   from =: if(w str("  " get(w "version") ", " replace(get(w "did") "did:web:" "")) "  (downloaded)")
   =>: wp-label(str("3  Orchard" from) 40 184 2 "#e8e8f0")
 

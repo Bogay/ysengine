@@ -6,25 +6,25 @@
 # seconds, and sits in the relay room the server names. When the room fills,
 # the engine restarts the game online, as from the lobby.
 #
-#   start:   s =: assoc(s "qm" quick-match-new("https://match.example.com" {"mode" "duel" "rating" 1200}))
-#   update:  qm =: quick-match-update(s.qm in)
-#            =>: apply(fx assoc(s "qm" qm) quick-match-fx(qm))
-#   cancel:  qm =: quick-match-stop(s.qm)            # and its quick-match-fx, too
-#   view:    quick-match-text(s.qm)
+#   start:   s =: assoc(s "qm" quick-match/new("https://match.example.com" {"mode" "duel" "rating" 1200}))
+#   update:  qm =: quick-match/update(s.qm in)
+#            =>: apply(fx assoc(s "qm" qm) quick-match/fx(qm))
+#   cancel:  qm =: quick-match/stop(s.qm)            # and its quick-match/fx, too
+#   view:    quick-match/text(s.qm)
 #
 # All of it is plain data in the game's state. The game needs a relay
 # (`relay:` in config, or --relay), since that is where the match is played.
 
 # How long a room may take to fill before the player queues again (one of
 # the others closed their game).
-QUICK-MATCH-FILL =: 20
+quick-match/FILL =: 20
 
 # Start looking. url: the server's address. opts: "mode", "rating" (0),
 # "data" (for the server's own rule, up to 1,000 characters as JSON) and
 # "room" (options for lobby-join, such as "delay" or "meta").
-defn quick-match-new(url opts={}):
+defn quick-match/new(url opts={}):
   when-not (string?(url) && re-find(/^https?:\/\// url)):
-    die: str("quick-match-new needs the server's http:// or https:// address, got " pr-str(url))
+    die: str("quick-match/new needs the server's http:// or https:// address, got " pr-str(url))
   base =: clojure::string/replace(url /\/+$/ '')
   want =: select-keys(opts ['mode' 'rating' 'data'])
   =>::
@@ -43,15 +43,15 @@ defn quick-match-new(url opts={}):
     waited: 0
     fx: []
 
-# What the last quick-match-update or quick-match-stop asks the engine for.
-defn quick-match-fx(qm): get(qm 'fx') || []
+# What the last quick-match/update or quick-match/stop asks the engine for.
+defn quick-match/fx(qm): get(qm 'fx') || []
 
 # "joining", "waiting" (in the queue), "matched" (sitting in the room until
 # it fills), "stopped" or "failed" (see "error").
-defn quick-match-status(qm): get(qm 'status')
+defn quick-match/status(qm): get(qm 'status')
 
 # One line for the screen.
-defn quick-match-text(qm):
+defn quick-match/text(qm):
   status =: get(qm 'status')
   cond:
     status == 'matched': 'Match found, waiting for the others...'
@@ -60,76 +60,76 @@ defn quick-match-text(qm):
     else: str('Looking for players... ' int(get(qm 'waited')) ' s')
 
 # One update of the search.
-defn quick-match-update(qm in):
+defn quick-match/update(qm in):
   dt =: get(in 'dt' 0)
   qm =: merge(qm hash-map('fx' [] 'wait' (get(qm 'wait') - dt)))
   status =: get(qm 'status')
   cond:
     (status == 'stopped') || (status == 'failed'): qm
-    status == 'matched': quick-match-impl-room(qm in)
-    else: quick-match-impl-ask(quick-match-impl-hear(update-in(qm ['waited'] \(_ + dt)) in))
+    status == 'matched': impl-room(qm in)
+    else: impl-ask(impl-hear(update-in(qm ['waited'] \(_ + dt)) in))
 
 # Stop looking, and stand up from a room that hasn't started.
-defn quick-match-stop(qm):
+defn quick-match/stop(qm):
   out =:
     cond:
       get(qm 'status') == 'matched': vector(lobby-leave())
       get(qm 'ticket'): vector(http-post('quick-match-leave' str(get(qm 'url') '/' get(qm 'ticket') '/leave') hash-map()))
       else: vector()
-  =>: merge(qm hash-map('status' 'stopped' 'open' false 'fx' into(vec(quick-match-fx(qm)) out)))
+  =>: merge(qm hash-map('status' 'stopped' 'open' false 'fx' into(vec(quick-match/fx(qm)) out)))
 
 # ---- asking the server
 
 # Each request has an id of its own, so a late answer to an old one is not
 # taken for the new one's.
-defn quick-match-impl-id(qm): str('quick-match/' get(qm 'asked'))
+defn- impl-id(qm): str('quick-match/' get(qm 'asked'))
 
-defn quick-match-impl-ask(qm):
+defn- impl-ask(qm):
   if (get(qm 'open') || (get(qm 'status') == 'matched') || (get(qm 'status') == 'failed') || (get(qm 'wait') > 0)):
     then: qm
     else:
       qm =: merge(qm hash-map('asked' (get(qm 'asked') + 1) 'open' true))
-      id =: quick-match-impl-id(qm)
+      id =: impl-id(qm)
       url =: get(qm 'url')
       req =: if(get(qm 'ticket') http-get(id str(url '/' get(qm 'ticket'))) http-post(id url get(qm 'want')))
       =>: update-in(qm ['fx'] \(conj(vec(_) req)))
 
-defn quick-match-impl-hear(qm in):
-  a =: when(get(qm 'open') http-answer(in quick-match-impl-id(qm)))
+defn- impl-hear(qm in):
+  a =: when(get(qm 'open') http-answer(in impl-id(qm)))
   body =: get(a 'body')
   status =: get(a 'status')
   qm =: if(a assoc(qm 'open' false) qm)
   cond:
     nil?(a): qm
-    (get(a 'ok') && map?(body)): quick-match-impl-take(qm body)
+    (get(a 'ok') && map?(body)): impl-take(qm body)
     # The queue forgot the ticket (the server was away): a new one.
-    ((status == 404) && some?(get(qm 'ticket'))): quick-match-impl-again(qm nil)
+    ((status == 404) && some?(get(qm 'ticket'))): impl-again(qm nil)
     status == 400: merge(qm hash-map('status' 'failed' 'error' get(body 'error' 'the server refused')))
     else: merge(qm hash-map('error' 'The match server does not answer; trying again.' 'wait' 5))
 
-defn quick-match-impl-take(qm body):
+defn- impl-take(qm body):
   qm =: merge(qm hash-map('ticket' get(body 'ticket') 'error' nil))
   if (get(body 'status') == 'matched'):
     then:
       room =: get(body 'room')
       n =: get(body 'players')
       sit =: lobby-join(room merge(get(qm 'room-opts') hash-map('players' n 'private' true)))
-      =>: merge(qm hash-map('status' 'matched' 'room' room 'players' n 'wait' QUICK-MATCH-FILL 'fx' vector(sit)))
+      =>: merge(qm hash-map('status' 'matched' 'room' room 'players' n 'wait' quick-match/FILL 'fx' vector(sit)))
     else: merge(qm hash-map('status' 'waiting' 'others' get(body 'others' 0) 'wait' get(body 'poll' 2)))
 
 # Back to the queue's end.
-defn quick-match-impl-again(qm why):
+defn- impl-again(qm why):
   =>: merge(qm hash-map('status' 'joining' 'ticket' nil 'room' nil 'players' nil 'error' why 'open' false 'wait' 0))
 
 # ---- in the room
 
 # Sitting in the room until the engine restarts the game online. Someone who
 # doesn't come must not hold the others.
-defn quick-match-impl-room(qm in):
+defn- impl-room(qm in):
   sat =: lobby-status(in)
-  since =: QUICK-MATCH-FILL - get(qm 'wait')
+  since =: quick-match/FILL - get(qm 'wait')
   cond:
     nil?(sat): merge(qm hash-map('status' 'failed' 'error' 'A match needs a relay; start the game with --relay URL.'))
-    get(qm 'wait') <= 0: assoc(quick-match-impl-again(qm nil) 'fx' vector(lobby-leave()))
-    (sat == 'idle') && (since > 1): quick-match-impl-again(qm nil)
+    get(qm 'wait') <= 0: assoc(impl-again(qm nil) 'fx' vector(lobby-leave()))
+    (sat == 'idle') && (since > 1): impl-again(qm nil)
     else: qm

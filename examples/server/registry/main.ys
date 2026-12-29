@@ -13,7 +13,7 @@ SITE-ROUTES =::
 - [POST, /api/accounts, api-sign-up]
 - [POST, /api/tokens,   api-token]
 
-routes =: vec(concat(REGISTRY-ROUTES SITE-ROUTES))
+routes =: vec(concat(registry/ROUTES SITE-ROUTES))
 
 defn home(req):
   text: |
@@ -29,17 +29,17 @@ defn home(req):
 
 # An account and its first token: {"ok" true "token" t}.
 defn api-sign-up(req):
-  auth-sign-up req get(req.body 'name') get(req.body 'password'):
+  auth/sign-up req get(req.body 'name') get(req.body 'password'):
     \(api-token-for(req _ 201))
 
 # Another token for an account, by its name and password.
 defn api-token(req):
-  auth-sign-in req get(req.body 'name') get(req.body 'password'):
+  auth/sign-in req get(req.body 'name') get(req.body 'password'):
     \(api-token-for(req _ 200))
 
 defn api-token-for(req r status):
   if get(r 'ok'):
-    auth-token-new(req get(r 'account') get(req.body 'label' 'gay-engine') \(api-token-answer(status _)))
+    auth/token-new(req get(r 'account') get(req.body 'label' 'gay-engine') \(api-token-answer(status _)))
     json(400 hash-map('ok' false 'error' get(r 'error')))
 
 defn api-token-answer(status r):

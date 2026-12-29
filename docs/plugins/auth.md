@@ -17,7 +17,7 @@ secrets:
   GITHUB_CLIENT_SECRET: {hosts: [github.com], in: [body, header]}
 
 # main.ys
-middleware =:: [session-load, csrf]
+middleware =:: [session/load, session/csrf]
 
 routes =::
 - [POST, /sign-in,                 sign-in]
@@ -25,21 +25,21 @@ routes =::
 - [GET,  /auth/:provider/callback, oauth-callback]
 
 defn sign-in(req):
-  auth-sign-in req get(req.body 'name') get(req.body 'password'):
+  auth/sign-in req get(req.body 'name') get(req.body 'password'):
     fn(r):
       if get(r 'ok'):
-        session-start(req get(r 'account') redirect(303 safe-next(get(req.query 'next'))))
+        session/start(req get(r 'account') redirect(303 session/safe-next(get(req.query 'next'))))
         sign-in-page(req get(r 'error'))
 
-defn oauth-start(req): auth-oauth-start(req req.params.provider get(req.query 'next'))
+defn oauth-start(req): auth/oauth-start(req req.params.provider get(req.query 'next'))
 
 defn oauth-callback(req):
-  auth-oauth-callback req req.params.provider:
+  auth/oauth-callback req req.params.provider:
     fn(r):
       cond:
         not(get(r 'ok')): sign-in-page(req get(r 'error'))
         get(r 'linked'): redirect(303 '/settings')
-        else: session-start(req get(r 'account') redirect(303 get(r 'next')))
+        else: session/start(req get(r 'account') redirect(303 get(r 'next')))
 ```
 
 [examples/server/level-hub](../../examples/server/level-hub/README.md) is a whole site built on it
@@ -54,17 +54,17 @@ below, answering JSON.
 Each step takes the request and a function `k`, and `k` gets the result, a map:
 `{"ok" true "account" {"id" n "name" text} ..}` or `{"ok" false "error" text}`. `k`
 gives the answer, so the handler decides what a failure looks like (a page, JSON). An
-account is that `{"id" "name"}` map; it is what `session-start` keeps and what
-`req.account` is after `session-load`.
+account is that `{"id" "name"}` map; it is what `session/start` keeps and what
+`req.account` is after `session/load`.
 
 ## Names and passwords
 
 | Name | |
 |---|---|
-| `auth-sign-up(req name password k)` | a new account; `k` gets it, or `that name is taken`. 5 an hour per address. |
-| `auth-sign-in(req name password k)` | `wrong name or password` for both an unknown name and a wrong password |
-| `auth-set-password(req account password k)` | set or change the password |
-| `auth-name-ok?(name)` | 2 to 32 letters, digits, `_` or `-`, starting with a letter or digit |
+| `auth/sign-up(req name password k)` | a new account; `k` gets it, or `that name is taken`. 5 an hour per address. |
+| `auth/sign-in(req name password k)` | `wrong name or password` for both an unknown name and a wrong password |
+| `auth/set-password(req account password k)` | set or change the password |
+| `auth/name-ok?(name)` | 2 to 32 letters, digits, `_` or `-`, starting with a letter or digit |
 
 Names are unique whatever their case (`Ann` and `ann` are one name), and sign-in takes
 any case. Passwords are 8 characters at least, hashed by `password-hash` (argon2id on
@@ -74,12 +74,12 @@ names exist. A sign-in whose stored hash is older or made by the other target st
 new one, with `later`, so the reply doesn't wait.
 
 Wrong passwords are limited twice over: 10 tries a minute from one address, and 5 a
-minute for one name, whoever tries (`AUTH-LIMITS`). Over either, `k` gets `too many
+minute for one name, whoever tries (`auth/LIMITS`). Over either, `k` gets `too many
 tries; wait N seconds`.
 
 ## Sign in with GitHub
 
-`auth-oauth-start(req provider next)` answers `GET /auth/github`: a 303 to GitHub's
+`auth/oauth-start(req provider next)` answers `GET /auth/github`: a 303 to GitHub's
 authorize page, with
 
 - a one-use `state` (16 random bytes) kept on kv for 10 minutes under its SHA-256 and
@@ -87,10 +87,10 @@ authorize page, with
   to the browser that started it;
 - PKCE: a random verifier kept with the state, and its SHA-256 (base64url) sent as the
   `code_challenge` (S256);
-- `next` (passed through `safe-next`) and, when the request is signed in, the account
+- `next` (passed through `session/safe-next`) and, when the request is signed in, the account
   to link to.
 
-`auth-oauth-callback(req provider k)` answers the callback. It checks the state against
+`auth/oauth-callback(req provider k)` answers the callback. It checks the state against
 the cookie (`same-secret`) and takes it off kv (once: a second callback with the same
 state fails), trades the code for a token with the client secret and the verifier
 (`fetch` with a `form` body), reads `/user`, and drops the token: nothing calls
@@ -107,11 +107,11 @@ GitHub's API again. Then:
 GitHub user is known by its numeric id, never its login, which can be renamed or
 reused. There is no linking by e-mail address.
 
-`auth-ways(account k)` gives `{"password" bool "identities" [{"provider" "login"}]}`
-for a settings page, and `auth-unlink(account provider k)` unlinks one, unless it is
+`auth/ways(account k)` gives `{"password" bool "identities" [{"provider" "login"}]}`
+for a settings page, and `auth/unlink(account provider k)` unlinks one, unless it is
 the account's only way in (no password and no other provider).
 
-Providers are data (`AUTH-PROVIDERS`; OpenID Connect ones are below): the authorize, token and user
+Providers are data (`auth/PROVIDERS`; OpenID Connect ones are below): the authorize, token and user
 paths, the scope, the env variables with the client id and secret, and the base URLs, which come
 from `GITHUB_BASE` (default `https://github.com`) and `GITHUB_API` (default
 `https://api.github.com`), so tests can point them at a fake.
@@ -166,12 +166,12 @@ The secret's `hosts` name the token endpoint's host, which isn't always the issu
 `hosts: ['env:OIDC_ISSUER']` follows the setting.
 
 `/auth/oidc` and `/auth/oidc/callback` then work like GitHub's (same routes, same `k`).
-For more than one, add providers in main.ys with `auth-oidc(issuer prefix)`, which reads
+For more than one, add providers in main.ys with `auth/oidc(issuer prefix)`, which reads
 `<PREFIX>_CLIENT_ID` and `<PREFIX>_CLIENT_SECRET` (and `<PREFIX>_ISSUER` when issuer is
 nil):
 
 ```yaml
-AUTH-PROVIDERS =: assoc(AUTH-PROVIDERS 'google' auth-oidc('https://accounts.google.com' 'GOOGLE'))   # lint: allow(duplicate-def)
+auth/PROVIDERS =: assoc(auth/PROVIDERS 'google' auth/oidc('https://accounts.google.com' 'GOOGLE'))   # lint: allow(duplicate-def)
 ```
 
 What it does on top of the GitHub flow:
@@ -215,10 +215,10 @@ digits, shown once; the table keeps only its SHA-256.
 
 | Name | |
 |---|---|
-| `auth-token-new(req account label k)` | `{"ok" true "token" t "account" a}` |
-| `need-token` | middleware: `req.account` from the token (and its use time, `later`), or a 401 |
-| `auth-tokens(account k)` | `{"tokens" [{"id" "label" "created" "used"}]}`; `id` is a hash prefix |
-| `auth-token-revoke(account id k)` | `{"ok" bool}` |
+| `auth/token-new(req account label k)` | `{"ok" true "token" t "account" a}` |
+| `auth/need-token` | middleware: `req.account` from the token (and its use time, `later`), or a 401 |
+| `auth/tokens(account k)` | `{"tokens" [{"id" "label" "created" "used"}]}`; `id` is a hash prefix |
+| `auth/token-revoke(account id k)` | `{"ok" bool}` |
 
 ## Link codes
 
@@ -227,8 +227,8 @@ code and types it into the game, which trades it for a token.
 
 | Name | |
 |---|---|
-| `auth-link-code(account k)` | `{"ok" true "code" "K7QX2M"}`: 6 letters and digits (no 0, O, 1 or I), for 10 minutes, once |
-| `auth-link-claim(req code label k)` | the game's side: a new API token for the code's account; case, spaces and dashes don't matter. 10 tries a minute per address. |
+| `auth/link-code(account k)` | `{"ok" true "code" "K7QX2M"}`: 6 letters and digits (no 0, O, 1 or I), for 10 minutes, once |
+| `auth/link-claim(req code label k)` | the game's side: a new API token for the code's account; case, spaces and dashes don't matter. 10 tries a minute per address. |
 
 ## Players of a game
 
@@ -238,14 +238,14 @@ a new account. Another device joins with a code, by a key of its own. The [creat
 plugin's client sends the same key, so what a player shared belongs to the account too.
 
 ```yaml
-routes =: vec(concat(AUTH-PLAYER-ROUTES CREATION-LINK-ROUTES))
+routes =: vec(concat(auth/PLAYER-ROUTES creation-link/ROUTES))
 middleware =:: [cors, accounts, links]
 
-defn forget-player(id): creation-links-forget(id)
-defn account-options(req): hash-map('joined' creation-links-adopt 'forget' forget-player)
-defn accounts(next): auth-players-with(next account-options)
+defn forget-player(id): creation-links/forget(id)
+defn account-options(req): hash-map('joined' creation-links/adopt 'forget' forget-player)
+defn accounts(next): auth/players-with(next account-options)
 
-defn scheduled(event): auth-players-clean([CREATION-LINKS-HOLDERS])
+defn scheduled(event): auth/players-clean([creation-links/HOLDERS])
 ```
 
 The app says there what its other plugins do with an account, because `auth` knows none of them.
@@ -256,7 +256,7 @@ The app says there what its other plugins do with an account, because `auth` kno
 | `'forget'` | none | `fn(account-id)`, before an account is deleted: its files, and rows that don't go by a foreign key. It gives nil, or `{'error' text}` when the account is to stay for now, with `'more' true` when doing it again gets further. It runs once more after the account is gone, for what came in meanwhile. |
 | `'off'` | false | True makes no new accounts. The ones there are go on, and so do codes. |
 
-`AUTH-PLAYER-ROUTES` are these. The key goes in `Authorization`, alone or after `Bearer`.
+`auth/PLAYER-ROUTES` are these. The key goes in `Authorization`, alone or after `Bearer`.
 
 | Route | What it does |
 |---|---|
@@ -280,11 +280,11 @@ A refusal is `{"ok" false "code" word "error" text}`:
 
 | Name | What it does |
 |---|---|
-| `auth-players-with(next options)` | Middleware: `req.account` is `{'id' 'name' 'player' 'disabled'}` for a key or token that is an account's, and `req.key-hash` the key's SHA-256. It refuses nobody. |
-| `need-player` | Middleware of a route: a player's account, or the 401. |
-| `auth-account-there?(id)` | Asks whether an account is still there, for a plugin that keeps files under accounts: an upload that crosses the account's delete looks when it is done. |
-| `auth-players-clean(holders)` | Deletes the players' accounts with no device left and nothing in them, for a nightly run. `holders` are queries for the ids of accounts that hold something. |
-| `auth-player-screens(forget)` | The operator's screen for the [admin](admin.md) plugin: every player, their devices, and buttons to stop an account, to allow it again, to make a code for a player who lost their devices, and to delete it. |
+| `auth/players-with(next options)` | Middleware: `req.account` is `{'id' 'name' 'player' 'disabled'}` for a key or token that is an account's, and `req.key-hash` the key's SHA-256. It refuses nobody. |
+| `auth/need-player` | Middleware of a route: a player's account, or the 401. |
+| `auth/account-there?(id)` | Asks whether an account is still there, for a plugin that keeps files under accounts: an upload that crosses the account's delete looks when it is done. |
+| `auth/players-clean(holders)` | Deletes the players' accounts with no device left and nothing in them, for a nightly run. `holders` are queries for the ids of accounts that hold something. |
+| `auth/player-screens(forget)` | The operator's screen for the [admin](admin.md) plugin: every player, their devices, and buttons to stop an account, to allow it again, to make a code for a player who lost their devices, and to delete it. |
 
 Stopping an account stops its devices, not the person: a key costs nothing, so they can sign out and make another
 account. What holds against a bad work is hiding its content

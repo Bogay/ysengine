@@ -31,7 +31,7 @@ HTMX =: 'https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js'
 HTMX-SRI =: 'sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+'
 
 views =:
-  html-parse-all::
+  html/parse-all::
     layout:
     - doctype:
     - html(lang=en):
@@ -81,7 +81,7 @@ views =:
     count: '{{left}} left of {{total}}'
 
 defn view(name data):
-  html-render: get(views name) merge(hash-map("htmx" HTMX "sri" HTMX-SRI) data) hash-map("partials" views)
+  html/render: get(views name) merge(hash-map("htmx" HTMX "sri" HTMX-SRI) data) hash-map("partials" views)
 
 # The todos (title matching q, if given), then f of them.
 defn with-todos(q f):
@@ -107,7 +107,7 @@ defn list(req):
       data =: merge(hash-map("todos" todos "q" q) counts(todos))
       htmx-view req:
         \(view("page" data))
-        \(html-render-block(get(views "page") "items" data hash-map("partials" views)))
+        \(html/render-block(get(views "page") "items" data hash-map("partials" views)))
 
 TITLE-MAX =: 200
 

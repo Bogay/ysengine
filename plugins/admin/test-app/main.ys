@@ -3,7 +3,7 @@
 # An app to test the admin plugin with: one screen, of notes.
 # examples/server/gaymeroom is a real one.
 
-routes =: vec(concat(ADMIN-ROUTES [['GET' '/' 'home']]))
+routes =: vec(concat(admin/ROUTES [['GET' '/' 'home']]))
 middleware =:: [admin]
 
 defn home(req): text("notes\n")
@@ -54,6 +54,6 @@ NOTES =::
     new: {title: New note, fields: {words: {title: Words}}, do:: note-new}
 
 defn admin-options(req):
-  mail =: hash-map('to' req.env.ADMIN_EMAIL 'send' email-send)
+  mail =: hash-map('to' req.env.ADMIN_EMAIL 'send' email/send)
   =>: hash-map('key' req.secrets.ADMIN_KEY 'mail' mail 'title' 'Notes' 'screens' [NOTES])
-defn admin(next): admin-with(next admin-options)
+defn admin(next): admin/with(next admin-options)

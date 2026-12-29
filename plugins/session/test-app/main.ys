@@ -4,7 +4,7 @@
 
 routes =::
 - [GET,  /,             whoami]
-- [GET,  /private,      private, [need-account]]
+- [GET,  /private,      private, [session/need-account]]
 - [GET,  /form,         form]
 - [POST, /sign-in,      sign-in, [sign-in-limit]]
 - [POST, /sign-out,     sign-out]
@@ -15,35 +15,35 @@ routes =::
 - [GET,  /next,         next-of]
 - [GET,  /slow,         slow]
 
-middleware =:: [session-load, csrf]
+middleware =:: [session/load, session/csrf]
 
-sign-in-limit =: rate-limit('sign-in' 5 60 rate-by-ip)
+sign-in-limit =: rate/limit('sign-in' 5 60 rate/by-ip)
 
 defn whoami(req): json(hash-map('account' req.account))
 
 defn private(req): text('secret')
 
-defn form(req): html(str('<form method=post action=/note>' csrf-field(req) '</form>'))
+defn form(req): html(str('<form method=post action=/note>' session/csrf-field(req) '</form>'))
 
 # Any name signs in (the auth plugin checks passwords).
 defn sign-in(req):
   name =: get(req.body 'name')
-  session-start req hash-map('id' name 'name' name): redirect(303 '/')
+  session/start req hash-map('id' name 'name' name): redirect(303 '/')
 
-defn sign-out(req): session-end(req redirect(303 '/'))
+defn sign-out(req): session/end(req redirect(303 '/'))
 
 defn everywhere(req):
   if req.account:
-    session-end-all(req req.account redirect(303 '/'))
+    session/end-all(req req.account redirect(303 '/'))
     json(401 hash-map('error' 'not signed in'))
 
 defn note(req): json(hash-map('saved' true 'by' req.account))
 
 # A limit on a key known only from the body: 2 a minute per name.
 defn named(req):
-  rate-check req 'named' 2 60 get(req.body 'name'): \(text('ok'))
+  rate/check req 'named' 2 60 get(req.body 'name'): \(text('ok'))
 
-defn next-of(req): text(safe-next(get(req.query 'next')))
+defn next-of(req): text(session/safe-next(get(req.query 'next')))
 
 # A handler still busy while another request signs out.
 defn slow(req):

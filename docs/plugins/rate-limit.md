@@ -13,19 +13,19 @@ requires: [rate-limit]
 routes =::
 - [POST, /sign-in, sign-in, [sign-in-limit]]
 
-sign-in-limit =: rate-limit('sign-in' 10 60 rate-by-ip)     # 10 a minute per address
+sign-in-limit =: rate/limit('sign-in' 10 60 rate/by-ip)     # 10 a minute per address
 
 # Inside a handler, for a key known once the body is read: 5 a minute per name.
 defn sign-in(req):
-  rate-check req 'sign-in-name' 5 60 get(req.body 'name'): \(check-password(req))
+  rate/check req 'sign-in-name' 5 60 get(req.body 'name'): \(check-password(req))
 ```
 
 | Name | |
 |---|---|
-| `rate-limit(name limit seconds key-fn)` | middleware: at most `limit` requests per `seconds` for each `key-fn(req)` |
-| `rate-limit(name limit seconds key-fn over)` | the same; `over(req retry-seconds)` answers the ones over (an HTML page) |
-| `rate-check(req name limit seconds key k)` | a step: `k()` gives the answer when under the limit (and a 7th argument `over`, as above) |
-| `rate-by-ip(req)` | the client's address, for `key-fn`; of an IPv6 address the first 64 bits, as one connection has all the addresses in them |
+| `rate/limit(name limit seconds key-fn)` | middleware: at most `limit` requests per `seconds` for each `key-fn(req)` |
+| `rate/limit(name limit seconds key-fn over)` | the same; `over(req retry-seconds)` answers the ones over (an HTML page) |
+| `rate/check(req name limit seconds key k)` | a step: `k()` gives the answer when under the limit (and a 7th argument `over`, as above) |
+| `rate/by-ip(req)` | the client's address, for `key-fn`; of an IPv6 address the first 64 bits, as one connection has all the addresses in them |
 
 Over the limit the answer is a 429 with `Retry-After` (seconds to the window's end). If
 the count can't be kept (the database fails) the answer is a 503: a broken store never

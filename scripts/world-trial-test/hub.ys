@@ -139,17 +139,17 @@ defn run4(s in):
         then:
           h =: get(http-answer(in "v1") "hash")
           w =: hash-map("game" "example.org/world" "did" "did:web:example.org" "hash" h "version" "1.0.0" "allow" [] "sources" [str(BASE "world.release.json")])
-          =>: wu-open(wu-track(assoc(go-step(s 2) "wu" wu-new(WU-OPTS)) "w" w) "w")
+          =>: wu/open(wu/track(assoc(go-step(s 2) "wu" wu/new(WU-OPTS)) "w" w) "w")
         else: s
     ((st == 3) && (s.wait > 90)): fx(s hash-map("quit" true))
     else: watch4(s in)
 
 # Follow the package, and say what happened and what the shown world said.
 defn watch4(s in):
-  r =: fx-split(wu-update(s in))
+  r =: fx-split(wu/update(s in))
   s2 =: r.0
-  evs =: wu-events(s2)
-  heard =: filter(\(contains?(_ "hello")) host-messages-of(in wu-shown(s2 "w")))
+  evs =: wu/events(s2)
+  heard =: filter(\(contains?(_ "hello")) host-messages-of(in wu/shown(s2 "w")))
   done =: some(\(get(_ "event") == "updated") evs)
   s3 =: assoc(if(done assoc(s2 "step" 3) s2) "wait" (s2.wait + 1))
   =>: apply(fx s3 concat(r.1 map(\(note(str("event " _))) evs) map(\(note(str("hello " _))) heard)))

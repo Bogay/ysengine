@@ -8,28 +8,28 @@ routes =::
 - [POST, /email,       ask-link]
 - [GET,  /email-link,  open-link]
 - [POST, /email-link,  use-link]
-- [GET,  /ways,        ways, [need-account]]
-- [GET,  /csrf,        csrf-of, [need-account]]
+- [GET,  /ways,        ways, [session/need-account]]
+- [GET,  /csrf,        csrf-of, [session/need-account]]
 
-middleware =:: [session-load, csrf]
+middleware =:: [session/load, session/csrf]
 
 defn answer(r): json(if(get(r 'ok') 200 400) r)
 
 defn whoami(req): json(hash-map('account' req.account))
 
-defn csrf-of(req): json(csrf-token(req))
+defn csrf-of(req): json(session/csrf-token(req))
 
-defn send-mail(req): email-send(req req.body answer)
+defn send-mail(req): email/send(req req.body answer)
 
-defn ask-link(req): email-link-send(req get(req.body 'email') get(req.body 'next') answer)
+defn ask-link(req): email-link/send(req get(req.body 'email') get(req.body 'next') answer)
 
-defn open-link(req): email-link-peek(req get(req.query 'token') answer)
+defn open-link(req): email-link/peek(req get(req.query 'token') answer)
 
 defn use-link(req):
-  email-link-claim req get(req.body 'token'):
+  email-link/claim req get(req.body 'token'):
     fn(r):
       if (get(r 'ok') && not(get(r 'linked'))):
-        session-start(req get(r 'account') answer(r))
+        session/start(req get(r 'account') answer(r))
         answer(r)
 
-defn ways(req): auth-ways(req.account json)
+defn ways(req): auth/ways(req.account json)

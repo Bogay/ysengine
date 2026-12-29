@@ -1,7 +1,7 @@
 # registry: a package registry for gay pkg (docs/plugins/registry.md,
 # docs/plugins.md "Registries"). It keeps its own tables
 # (plugins/registry/migrations), each .gay as a blob, and builds on auth:
-# publishing and yanking take an API token (need-token), and the owner's
+# publishing and yanking take an API token (auth/need-token), and the owner's
 # signature.
 #
 # Packages go by their full id, <owner's domain>/<name> (bogay.dev/trail).
@@ -12,36 +12,36 @@
 # (DID_WEB in its env: another server to ask, as <it>/<domain>/did.json,
 # for tests).
 #
-# An app adds REGISTRY-ROUTES to its own:
+# An app adds registry/ROUTES to its own:
 #
-#   routes =: vec(concat(REGISTRY-ROUTES site-routes))
+#   routes =: vec(concat(registry/ROUTES site-routes))
 
 # The registry's routes, for the app to add to its own.
-REGISTRY-ROUTES =::
-- [GET,  /index/:owner/:file,                   registry-index]
-- [GET,  /search,                               registry-search]
-- [GET,  /files/:owner/:name/:file,             registry-file]
-- [PUT,  /packages/:owner/:name,                registry-publish, [need-token], {upload: true}]
-- [POST, /packages/:owner/:name/:version/yank,  registry-yank, [need-token]]
-- [GET,  /owners/:owner,                        registry-owners]
+registry/ROUTES =::
+- [GET,  /index/:owner/:file,                   registry/index]
+- [GET,  /search,                               registry/search]
+- [GET,  /files/:owner/:name/:file,             registry/file]
+- [PUT,  /packages/:owner/:name,                registry/publish, [auth/need-token], {upload: true}]
+- [POST, /packages/:owner/:name/:version/yank,  registry/yank, [auth/need-token]]
+- [GET,  /owners/:owner,                        registry/owners]
 
 # A package's name and its owner's domain, as gay pkg takes them.
-REGISTRY-NAME =: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
-REGISTRY-OWNER =: /^[a-z0-9][a-z0-9.-]{0,252}$/
+registry/NAME =: /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/
+registry/OWNER =: /^[a-z0-9][a-z0-9.-]{0,252}$/
 
-defn- registry-name-ok?(name): string?(name) && boolean(re-matches(REGISTRY-NAME name))
+defn- registry-name-ok?(name): string?(name) && boolean(re-matches(registry/NAME name))
 
-defn- registry-owner-ok?(owner): string?(owner) && boolean(re-matches(REGISTRY-OWNER owner)) && clojure::string/includes?(owner '.')
+defn- registry-owner-ok?(owner): string?(owner) && boolean(re-matches(registry/OWNER owner)) && clojure::string/includes?(owner '.')
 
 defn- registry-fail(status error): json(status hash-map('ok' false 'error' error))
 
 # The id without case, -, _ and .: two ids that fold the same look alike.
-defn registry-fold(id): clojure::string/replace(clojure::string/lower-case(id) /[-_.]/ '')
+defn registry/fold(id): clojure::string/replace(clojure::string/lower-case(id) /[-_.]/ '')
 
 # ---- reading: the index, search, files
 
 # GET /index/<owner>/<name>.json: every version, oldest first.
-defn registry-index(req):
+defn registry/index(req):
   file =: str(req.params.file)
   name =: clojure::string/replace(file /\.json$/ '')
   owner =: req.params.owner
@@ -71,7 +71,7 @@ defn- registry-version-data(row):
 
 # GET /search?q=words: packages whose id or description has the words,
 # with their newest version (yanked ones left out), 50 at most.
-defn registry-search(req):
+defn registry/search(req):
   q =: clojure::string/lower-case(clojure::string/trim(str(get(req.query 'q' ''))))
   sel =: 'SELECT id AS name, description, (SELECT version FROM registry_versions v WHERE v.id = p.id AND v.yanked = 0 ORDER BY v.published DESC LIMIT 1) AS version FROM registry_packages p WHERE instr(lower(p.id), ?) > 0 OR instr(lower(coalesce(p.description, ?)), ?) > 0'
   ask sql(str('SELECT * FROM (' sel ') WHERE version IS NOT NULL ORDER BY name LIMIT 50') q '' q):
@@ -81,7 +81,7 @@ defn registry-search(req):
         registry-fail(500 'the registry store failed')
 
 # GET /files/<owner>/<name>/<version>.gay: the file, which never changes.
-defn registry-file(req):
+defn registry/file(req):
   version =: clojure::string/replace(str(req.params.file) /\.gay$/ '')
   ask sql('SELECT blob FROM registry_versions WHERE id = ? AND version = ?' str(req.params.owner '/' req.params.name) version):
     fn(r):
@@ -98,7 +98,7 @@ defn registry-file(req):
 # by did:web:<owner>, and the signature fits the key in the owner's DID
 # document. Then the id may not look like another's, and the version must
 # be new.
-defn registry-publish(req):
+defn registry/publish(req):
   up =: req.upload
   if up:
     registry-check(req up)
@@ -125,14 +125,14 @@ defn- registry-checked(req up p):
     else: registry-verify(req up)
 
 # Where the owner's DID document is.
-defn registry-did-url(req owner):
+defn registry/did-url(req owner):
   base =: get(req.env 'DID_WEB')
   if (string?(base) && not(empty?(base))):
     str(clojure::string/replace(base /\/+$/ '') '/' owner '/did.json')
     str('https://' owner '/.well-known/did.json')
 
 defn- registry-verify(req up):
-  url =: registry-did-url(req req.params.owner)
+  url =: registry/did-url(req req.params.owner)
   ask fetch(url):
     \(registry-fetched(req up url _))
 
@@ -149,9 +149,9 @@ defn- registry-verify-with(req up doc):
         registry-fail(400 str('the signature does not check out (' get(v 'error') ')'))
 
 # Is the id like another's, and is the version taken: {"have" id|nil "taken" 0|1}.
-defn registry-standing(id version k):
+defn registry/standing(id version k):
   q =: 'SELECT (SELECT id FROM registry_packages WHERE fold = ?) AS have, EXISTS (SELECT 1 FROM registry_versions WHERE id = ? AND version = ?) AS taken'
-  ask sql(q registry-fold(id) id version):
+  ask sql(q registry/fold(id) id version):
     \(k(first(get(_ 'rows' [{}]))))
 
 defn- registry-refusal(id version s):
@@ -164,14 +164,14 @@ defn- registry-refusal(id version s):
 defn- registry-may(req up p):
   id =: get(p 'id')
   version =: get(p 'version')
-  registry-standing id version:
+  registry/standing id version:
     fn(s):
       no =: registry-refusal(id version s)
-      =>: no || registry-keep(req up p)
+      =>: no || registry/keep(req up p)
 
 # The file goes in first, by its sha256 (a refused publish never replaces
 # another's), then the rows in one batch, checked again for a race.
-defn registry-keep(req up p):
+defn registry/keep(req up p):
   key =: str('packages/' get(up 'sha256') '.gay')
   ask blob-put(key get(up 'handle') 'application/octet-stream'):
     fn(b):
@@ -185,7 +185,7 @@ defn- registry-insert(req p key):
   version =: get(p 'version')
   me =: get(req.account 'id')
   rows =: vector(
-    vector('INSERT OR IGNORE INTO registry_packages (id, owner, name, fold, description, created) VALUES (?, ?, ?, ?, ?, ?)' id owner get(p 'name') registry-fold(id) get(p 'description') req.now)
+    vector('INSERT OR IGNORE INTO registry_packages (id, owner, name, fold, description, created) VALUES (?, ?, ?, ?, ?, ?)' id owner get(p 'name') registry/fold(id) get(p 'description') req.now)
     vector('INSERT OR IGNORE INTO registry_owners (owner, account) VALUES (?, ?)' owner me)
     vector(registry-insert-version-sql() version get(p 'hash') get(p 'size') json/dump(get(p 'requires')) get(p 'engine') me req.now key get-in(p ['signed' 'multibase']) id version)
     vector('UPDATE registry_packages SET description = coalesce(?, description) WHERE id = ? COLLATE BINARY' get(p 'description') id))
@@ -207,13 +207,13 @@ defn- registry-inserted(id version p r):
 # POST /packages/<owner>/<name>/<version>/yank: the owner takes a version
 # back (it stays installable from a lock); {"yanked": false} puts it back.
 # The owner signs it (gay pkg yank): the body has "yanked", "time"
-# (Unix ms, within REGISTRY-YANK-MS of now), "did", "key" and "sig" over
+# (Unix ms, within registry/YANK-MS of now), "did", "key" and "sig" over
 # package::yank_message, checked against the owner's DID document. The
 # account only says who sent it.
-REGISTRY-YANK-MS =: 600000
+registry/YANK-MS =: 600000
 
 # The handler of POST /packages/:owner/:name/:version/yank.
-defn registry-yank(req):
+defn registry/yank(req):
   b =: if(map?(req.body) req.body {})
   y =: boolean(get(b 'yanked' true))
   time =: get(b 'time')
@@ -222,7 +222,7 @@ defn registry-yank(req):
     not(get(b 'sig')): registry-fail(400 str('a yank is signed by ' did ' (gay pkg yank)'))
     (get(b 'did') != did): registry-fail(400 str('a yank of ' registry-id(req) ' is signed by ' did ', not ' get(b 'did')))
     not(number?(time)): registry-fail(400 'a yank has its time (Unix ms)')
-    (registry-gap(req.now time) > REGISTRY-YANK-MS): registry-fail(400 'the yank was signed too long ago, or ahead; sign it again')
+    (registry-gap(req.now time) > registry/YANK-MS): registry-fail(400 'the yank was signed too long ago, or ahead; sign it again')
     else: registry-yank-signed(req b y)
 
 defn- registry-gap(a b): if((a > b) (a - b) (b - a))
@@ -231,7 +231,7 @@ defn- registry-yank-message(req y time):
   str("gay-package-yank 1\n" registry-id(req) "\n" req.params.version "\n" if(y 'true' 'false') "\n" time "\n")
 
 defn- registry-yank-signed(req b y):
-  url =: registry-did-url(req req.params.owner)
+  url =: registry/did-url(req req.params.owner)
   ask fetch(url):
     fn(r):
       if ((get(r 'status') == 200) && map?(get(r 'body'))):
@@ -242,11 +242,11 @@ defn- registry-yank-check(req b y doc):
   ask did-signed(doc get(b 'did') get(b 'key') registry-yank-message(req y get(b 'time')) get(b 'sig')):
     fn(v):
       if get(v 'ok'):
-        registry-yank-once(req b y)
+        registry/yank-once(req b y)
         registry-fail(400 get(v 'error'))
 
 # Each signed yank once: a signature seen in the last 11 minutes is a replay.
-defn registry-yank-once(req b y):
+defn registry/yank-once(req b y):
   ask kv-add(str('registry-yank:' get(b 'sig')) 1 660):
     fn(r):
       if (get(r 'value') == 1):
@@ -262,7 +262,7 @@ defn- registry-yank-do(req y):
 
 # GET /owners/<owner>: {"owner" did "accounts" [names]}, the accounts that
 # published packages the owner signed.
-defn registry-owners(req):
+defn registry/owners(req):
   owner =: req.params.owner
   ask sql('SELECT a.name FROM registry_owners o JOIN accounts a ON a.id = o.account WHERE o.owner = ? ORDER BY a.name' owner):
     fn(r):

@@ -15,7 +15,7 @@ routes =::
 
 # The templates, parsed once: content/views/layout.html is "layout".
 views =:
-  template-parse-all:
+  template/parse-all:
     into {}:
       for [path content-paths("content/views/")]:
         name =: clojure::string/replace(subs(path 14) '.html' '')
@@ -32,7 +32,7 @@ pages =:
       =>: merge(page meta hash-map("name" name "title" get(meta "title" page.title)))
 
 defn view(name data):
-  html-render: get(views name) data {"partials" views}
+  html/render: get(views name) data {"partials" views}
 
 # The nav, with the page being shown marked.
 defn nav(here): mapv(partial(nav-item here) pages)

@@ -11,19 +11,19 @@ The code is in [`plugins/world-update/`](../../plugins/world-update/).
 FOREST =: 'https://shelf.example.org/carts/7.gay'
 
 defn init(env):
-  fx(hash-map("wu" wu-new()) hash-map("http" "get" "id" "forest" "url" FOREST "as" "pack" "name" "forest" "game" true))
+  fx(hash-map("wu" wu/new()) hash-map("http" "get" "id" "forest" "url" FOREST "as" "pack" "name" "forest" "game" true))
 
 defn update(s in):
   s =: if(http-ok?(in "forest") opened(s get(http-answer(in "forest") "hash")) s)
-  =>: wu-update(s in)
+  =>: wu/update(s in)
 
 defn opened(s hash):
   w =: hash-map("game" "bogay.dev/forest" "did" "did:web:bogay.dev" "hash" hash "version" "1.0.0"
                 "allow" [] "sources" ["https://shelf.example.org/carts/7.release.json"])
-  =>: wu-open(wu-track(s "forest" w) "forest")
+  =>: wu/open(wu/track(s "forest" w) "forest")
 
 defn view(s):
-  vector: host-viewport(wu-shown(s "forest") [0 0 640 360] {"input" true})
+  vector: host-viewport(wu/shown(s "forest") [0 0 640 360] {"input" true})
 ```
 
 The engine keeps the rules no hub can break: the same signer, versions that only go up, the sandbox
@@ -44,35 +44,35 @@ defn config()::
 
 ## Keeping a world up to date
 
-1. `wu-track(s id w)` starts keeping world `id`: its `"game"` id, its signer `"did"`, the `"hash"`
+1. `wu/track(s id w)` starts keeping world `id`: its `"game"` id, its signer `"did"`, the `"hash"`
    and `"version"` that play, what its sandbox was given (`"allow"`), and the `"sources"` of its
    release statement, tried in turn (a shelf entry's `release` first, the author's
    `https://<domain>/.well-known/gay/<name>.json` last).
-2. `wu-open(s id)` gives the effects that open it, playing. Open it this way each time the player
+2. `wu/open(s id)` gives the effects that open it, playing. Open it this way each time the player
    enters it, so that a version that waits for the next entry opens then. When the player leaves,
-   close `wu-shown(s id)`: a swap that was under way then waits for the next entry too.
-3. `wu-update(s in)` every update looks at the statement when it is time (every `"every"` seconds
+   close `wu/shown(s id)`: a swap that was under way then waits for the next entry too.
+3. `wu/update(s in)` every update looks at the statement when it is time (every `"every"` seconds
    of play, and at once at first), follows downloads and swaps, and gives the state with its
-   effects. Draw and talk to `wu-shown(s id)`: after a swap the world plays under another hosted
+   effects. Draw and talk to `wu/shown(s id)`: after a swap the world plays under another hosted
    id.
    A statement names a version's package by the owner's file name (`forest-1.1.0.gay`), which a
    gay-server [shelf](shelf.md) keeps under another (`carts/8.gay`). So for a source on such a
    shelf (`<shelf>/carts/<n>.release.json`), the plugin first reads `<shelf>/shelf.json` and
    downloads the entry with the version's `hash`.
-4. `wu-events(s)` says what happened this update: `updated`, `switched` (the shown id changed),
+4. `wu/events(s)` says what happened this update: `updated`, `switched` (the shown id changed),
    `opened`, `ready` (applies at the next entry), `failed` (with `why`), `yanked`, `unknown` (no
    source gave a statement that checks out), `rolled-back`.
 
-Keep `wu-kept(s)` in the hub's saves and pass it to `wu-new(opts kept)`: the versions that play,
+Keep `wu/kept(s)` in the hub's saves and pass it to `wu/new(opts kept)`: the versions that play,
 what each world was given, pins, and when each version was first seen. Track only the worlds it
-doesn't have (`wu-world(s id)` is nil): tracking one again with the version it first had would open
+doesn't have (`wu/world(s id)` is nil): tracking one again with the version it first had would open
 that version, which the engine refuses once a newer one was kept.
 
 ## Asking the player
 
-A new version applies by itself only when the policy allows; otherwise it waits in `wu-asks(s)`:
+A new version applies by itself only when the policy allows; otherwise it waits in `wu/asks(s)`:
 `[{"world" id "version" v "hash" h "more" [..] "why" "first"|"more"}]`. Show it, and pass the
-player's answer to `wu-answer(s id choice)`:
+player's answer to `wu/answer(s id choice)`:
 
 - `"now"` downloads it and grants what it asks for.
 - `"later"` lets it apply by itself once it waited. A version that wants more than the world has
@@ -81,7 +81,7 @@ player's answer to `wu-answer(s id choice)`:
 
 The policy, in order:
 
-1. A pinned world stays (`wu-pin(s id)`, `wu-unpin(s id)`).
+1. A pinned world stays (`wu/pin(s id)`, `wu/unpin(s id)`).
 2. A version that wants more than the world was given always asks: an `http` host not in
    `allow`, `net` (or a relay) without `"net"`, or a shared-state key the world may not write.
    `"more"` lists them (`"http api.example.com"`, `"net"`, `"shared items"`).
@@ -109,15 +109,15 @@ the running version or older; `gay bundle --sign --migrates-from V`), the swap h
 When the player leaves in the middle, or the old version breaks, the new one waits for the next
 entry (`ready`). A load error, a timeout (`"timeout"` seconds) or `{"updated" false}` closes the new version and
 plays the old one on (`failed`). Without `migrates-from` the download waits (`ready`) and the next
-`wu-open` tries the new version first, keeping it once it ran an update.
+`wu/open` tries the new version first, keeping it once it ran an update.
 
-In the world, `wu-handover(s in migrate)` answers the handover. `migrate(st from)` gives this
+In the world, `wu/handover(s in migrate)` answers the handover. `migrate(st from)` gives this
 version's state from an older one's (`from` is its version), or nil when it can't:
 
 ```yaml
 defn migrate(st from): when((from == "1.0.0") assoc(st "pears" 0))
 
-defn update(s in): wu-handover(s in migrate) || play(s in)
+defn update(s in): wu/handover(s in migrate) || play(s in)
 ```
 
 Physics bodies and music start afresh in the new version's process: restore what matters in
@@ -126,7 +126,7 @@ Physics bodies and music start afresh in the new version's process: restore what
 ## Shared state
 
 A world asks its hub to change shared state with `to-host` ([Messages and shared
-state](../prelude/host.md#messages-and-shared-state)). `wu-may-set?(s id k)` says whether world
+state](../prelude/host.md#messages-and-shared-state)). `wu/may-set?(s id k)` says whether world
 `id` may write key `k`: a key every world may write (`"shared"` in the options) or one it was
 granted. A world names the keys it wants in its `config()` (`package: {shared: [items]}`), and `gay bundle
 --sign` signs them into its statement's `wants`, so a new version that wants a key it wasn't
@@ -134,7 +134,7 @@ granted asks first.
 
 ## Going back
 
-`wu-roll-back(s id)` goes back to the version before the last update, once: the saves from before
+`wu/roll-back(s id)` goes back to the version before the last update, once: the saves from before
 the update come back (what was saved since is lost, so say so) and the world stays pinned there.
 
 ## A hub that does it

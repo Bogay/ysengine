@@ -81,7 +81,7 @@ REDDISH =:: |
   }
   return n;
 
-defn click(b at): wd-click(b at.0 at.1)
+defn click(b at): wd/click(b at.0 at.1)
 defn ticks(b n): page-js(b TICKS [n])
 
 defn ready(b):
@@ -106,35 +106,35 @@ defn main():
     sound: b
     logs =: page-logs(b)
     check 'no uncaught page errors': filterv(\(says(_ /Uncaught/)) logs) []
-    wd-close: b
+    wd/close: b
     finish:
 
 defn starter(b base):
   asks:
-    wd-go: b str(base 'sketch.html')
+    wd/go: b str(base 'sketch.html')
     # For the page's origin, so the page has to be there.
     for-asks [name ['clipboard-read' 'clipboard-write']]:
       ask-it: b 'post' '/permissions' {'descriptor' {'name' name} 'state' 'granted'}
     ready: b
     s =: state-when(b 's.code' 10)
     check 'the starter game opens': says(s.code /defn view/) true
-    play =: wd-js(b PLAY)
+    play =: wd/js(b PLAY)
     check 'and plays beside it': play.status 'playing'
 
 defn live(b):
   asks:
     click: b LINE-8
-    wd-press: b 'end'
-    wd-type: b '0'
+    wd/press: b 'end'
+    wd/type: b '0'
     s =: noted(b '^loaded as you typed$')
     check 'typing changes the code': says(s.code /SPEED =:\s1200/) true
     check 'and Live loads it into the game': vector(s.note get(s 'error')) ['loaded as you typed' nil]
     # Far enough on that a fresh start is behind it.
-    wd-wait: b 'return window.game.hosts.status().play.tick > 120' {'timeout' 30}
-    before =: wd-js(b PLAY)
-    wd-press: b 'f5'
+    wd/wait: b 'return window.game.hosts.status().play.tick > 120' {'timeout' 30}
+    before =: wd/js(b PLAY)
+    wd/press: b 'f5'
     s2 =: noted(b '^started afresh$')
-    after =: wd-js(b PLAY)
+    after =: wd/js(b PLAY)
     check 'F5 starts it afresh': vector(s2.note (after.tick < before.tick)) ['started afresh' true]
     =>: s.code
 
@@ -142,7 +142,7 @@ defn share(b code):
   asks:
     click: b SHARE
     s =: noted(b '^link copied')
-    url =: wd-js(b 'return location.href')
+    url =: wd/js(b 'return location.href')
     check 'Share puts the code in the address': says(url /#code=[\w-]+$/) true
     check 'and says the link was copied': says(s.note /^link copied/) true
     fresh-page: b url
@@ -167,7 +167,7 @@ defn assets(b):
 
 defn has-hero(b what):
   asks:
-    files =: wd-js(b HOSTED-FILES)
+    files =: wd/js(b HOSTED-FILES)
     check what: boolean(some(\(_ == 'assets/hero.png') files)) true
 
 # Draw: a game that draws sprite1, then a picture of that name saved.
@@ -191,7 +191,7 @@ defn drawing(b base):
     click: b DRAW-SAVE
     s3 =: noted(b '^saved sprite1')
     check 'Save says where it went': says(s3.note /^saved sprite1\.png/) true
-    kept =: wd-js(b KEPT)
+    kept =: wd/js(b KEPT)
     check 'the PNG and the picture are kept': kept [true true]
     after =: red-shows(b 50)
     check 'and the game draws it at once': vector(before (after > 100)) [0 true]
@@ -239,7 +239,7 @@ defn sound(b):
     click: b SOUND-SAVE
     s2 =: noted(b '^saved data\/sfx\.yaml')
     check 'Save says where it went': says(s2.note /^saved data\/sfx\.yaml/) true
-    yaml =: wd-js(b SFX-YAML)
+    yaml =: wd/js(b SFX-YAML)
     check 'the effects are kept as numbers': says(yaml /(?m)^coin1:\n\s+arp:\s/) true
     heard =: until-js(b "const h = window.game.hosts.games.get('play'); return !h.busy && h.game?.hasState" 20)
     sfx =: page-js(b HOSTED-SFX)

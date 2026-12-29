@@ -4,67 +4,67 @@
 # half (docs/plugins/creation-links.md). The server's half is in server/.
 #
 # Uploading, opening, listing and deleting are each a map r that the game keeps until
-# it is done. creation-link-upload, -fetch, -mine and
+# it is done. creation-link/upload, -fetch, -mine and
 # -delete begin one and return
-# [r effects]; creation-link-step takes the answers and returns [r effects
+# [r effects]; creation-link/step takes the answers and returns [r effects
 # end]. `server` is the server's address, get-in(env ["servers" "NAME"]).
 
 # The letters of a code: no I, L, O or U, which are read as others.
-CREATION-LINK-CODE =: /[0-9A-HJKMNP-TV-Z]{12}/
+creation-link/CODE =: /[0-9A-HJKMNP-TV-Z]{12}/
 
-defn creation-link-impl-key(server): hash-map("authorization" http-secret(server-key-name(server)))
+defn- impl-key(server): hash-map("authorization" http-secret(server-key-name(server)))
 
-defn creation-link-impl-base(server):
+defn- impl-base(server):
   when-not string?(server) && not(empty?(server)):
     die: "creation-links: no server address; name one in config's http servers"
   =>: clojure::string/replace(server /\/+$/ "")
 
 # The link of a code.
-defn creation-link-url(server code): str(creation-link-impl-base(server) "/c/" code)
+defn creation-link/url(server code): str(impl-base(server) "/c/" code)
 
 # The code in what a player pasted: a link of this server, or a code alone.
 # nil for anything else, a link of another server too.
-defn creation-link-code(server text):
+defn creation-link/code(server text):
   text =: clojure::string/trim(str(text))
-  front =: creation-link-url(server "")
+  front =: creation-link/url(server "")
   n =: count(front)
   link =: (count(text) > n) && (clojure::string/lower-case(subs(text 0 min(n count(text)))) == clojure::string/lower-case(front))
   code =: if(link clojure::string/replace(subs(text n) /[\/?#].*$/ "") text)
   # Three groups of four at most: twelve letters of some sentence are no code.
   code =: if(re-matches(/(?:[^\s-]{4}[\s-]?){3}/ code) clojure::string/replace(clojure::string/upper-case(code) /[\s-]/ "") "")
   code =: clojure::string/replace(clojure::string/replace(code "O" "0") /[IL]/ "1")
-  =>: re-matches(CREATION-LINK-CODE code)
+  =>: re-matches(creation-link/CODE code)
 
 # Upload the creation in a file under user://, as creation-pack made it.
-defn creation-link-upload(server path):
-  base =: creation-link-impl-base(server)
+defn creation-link/upload(server path):
+  base =: impl-base(server)
   _ =: server-key-name(base)      # refuses a long address before anything is sent
   r =:: {do: upload, step: handle, server:: base}
   =>: vector(r vector(fs-handle("creation-links/upload" path)))
 
 # Get the work under a code.
-defn creation-link-fetch(server code):
-  base =: creation-link-impl-base(server)
+defn creation-link/fetch(server code):
+  base =: impl-base(server)
   get-it =: assoc(http-get("creation-links/fetch" str(base "/v1/creations/" code)) "timeout" 60)
   =>: vector({"do" "fetch" "step" "send" "server" base "code" code} vector(get-it))
 
 # Delete the work under a code that this player uploaded.
-defn creation-link-delete(server code):
-  base =: creation-link-impl-base(server)
-  send =: assoc(http-post("creation-links/delete" str(base "/v1/creations/" code "/delete") {} creation-link-impl-key(base)) "timeout" 60)
+defn creation-link/delete(server code):
+  base =: impl-base(server)
+  send =: assoc(http-post("creation-links/delete" str(base "/v1/creations/" code "/delete") {} impl-key(base)) "timeout" 60)
   =>: vector({"do" "delete" "step" "send" "server" base "code" code} vector(send))
 
 # List the works that this player has on the server, newest first.
-defn creation-link-mine(server):
-  base =: creation-link-impl-base(server)
-  get-it =: assoc(http-get("creation-links/mine" str(base "/v1/creations") creation-link-impl-key(base)) "timeout" 60)
+defn creation-link/mine(server):
+  base =: impl-base(server)
+  get-it =: assoc(http-get("creation-links/mine" str(base "/v1/creations") impl-key(base)) "timeout" 60)
   =>: vector({"do" "mine" "step" "send" "server" base} vector(secret-make(server-key-name(base)) get-it))
 
 # Take this input's answers for r: [r effects end]. end is nil while it goes
 # on; then {"ok" true "code" c "link" l}, with "bytes" for a fetch, {"ok" true
 # "works" [{"code" "link" "game" "kind" "title" "size" "created"} ..]} for a list, or
 # {"ok" false "code" why}.
-defn creation-link-step(r in):
+defn creation-link/step(r in):
   id =: str("creation-links/" get(r "do"))
   file =: fs-answer(in id)
   a =: http-answer(in id)
@@ -73,24 +73,24 @@ defn creation-link-step(r in):
     r.step == "handle":
       cond:
         nil?(file): vector(r [] nil)
-        get(file "file"): creation-link-impl-send(r id file)
+        get(file "file"): impl-send(r id file)
         else: vector(r [] {"ok" false "code" "file"})
     nil?(a): vector(r [] nil)
-    get(a "ok"): vector(r [] creation-link-impl-done(r get(a "body")))
-    else: vector(r [] {"ok" false "code" creation-link-impl-why(a)})
+    get(a "ok"): vector(r [] impl-done(r get(a "body")))
+    else: vector(r [] {"ok" false "code" impl-why(a)})
 
-defn creation-link-impl-send(r id file):
+defn- impl-send(r id file):
   make =: secret-make(server-key-name(r.server))
-  up =: http-upload(id str(r.server "/v1/creations") file.file "application/octet-stream" creation-link-impl-key(r.server))
+  up =: http-upload(id str(r.server "/v1/creations") file.file "application/octet-stream" impl-key(r.server))
   =>: vector(assoc(r "step" "send") vector(make assoc(up "timeout" 60)) nil)
 
 # The end of an answer that went well. A server that says something else is
 # no server of this kind.
-defn creation-link-impl-done(r body):
-  code =: if((r.do == "upload") re-matches(CREATION-LINK-CODE str(get(body "code"))) r.code)
-  end =: hash-map("ok" true "code" code "link" creation-link-url(r.server str(code)))
+defn- impl-done(r body):
+  code =: if((r.do == "upload") re-matches(creation-link/CODE str(get(body "code"))) r.code)
+  end =: hash-map("ok" true "code" code "link" creation-link/url(r.server str(code)))
   cond:
-    (r.do == "mine") && vector?(get(body "works")): hash-map("ok" true "works" mapv(\(assoc(_ "link" creation-link-url(r.server str(get(_ "code"))))) filterv(map? get(body "works"))))
+    (r.do == "mine") && vector?(get(body "works")): hash-map("ok" true "works" mapv(\(assoc(_ "link" creation-link/url(r.server str(get(_ "code"))))) filterv(map? get(body "works"))))
     not(map?(body)) || nil?(code): hash-map("ok" false "code" "server")
     r.do != "fetch": end
     string?(get(body "bytes")): assoc(end "bytes" get(body "bytes"))
@@ -98,7 +98,7 @@ defn creation-link-impl-done(r body):
 
 # Why it didn't go well: the server's own word for it, "offline" when there
 # was no answer, else "server".
-defn creation-link-impl-why(a):
+defn- impl-why(a):
   said =: get(when(map?(get(a "body")) get(a "body")) "code")
   cond:
     get(a "status" 0) == 0: "offline"

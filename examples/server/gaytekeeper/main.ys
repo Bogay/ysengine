@@ -737,12 +737,12 @@ defn trade(url token):
 
 # Anyone may read it, so it only shows, and only what the runs kept: a visit
 # asks GitHub nothing. What people wrote (titles, names) goes in as text and
-# attributes, which html-string escapes.
+# attributes, which html/string escapes.
 defn page(req):
   asks:
     q =: ask(sql("SELECT * FROM queue ORDER BY kind, state = 'waiting', wait_for IS NOT NULL, priority DESC, id"))
     d =: ask(sql('SELECT * FROM done ORDER BY id DESC LIMIT 20'))
-    =>: html(str('<!doctype html>' html-string(page-tree(req.env req.now get(q 'rows') get(d 'rows')))))
+    =>: html(str('<!doctype html>' html/string(page-tree(req.env req.now get(q 'rows') get(d 'rows')))))
 
 # Seconds between the page's own reloads. The queue moves once a minute.
 REFRESH =: 30

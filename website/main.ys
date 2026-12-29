@@ -45,7 +45,7 @@ views =:
       file =: subs(path 14)
       name =: clojure::string/replace(file /\.(html|yaml)$/ '')
       text =: content-file(path)
-      =>: vector(name if(clojure::string/ends-with?(file '.yaml') html-parse(yaml/load(text) name) template-parse(text name)))
+      =>: vector(name if(clojure::string/ends-with?(file '.yaml') html/parse(yaml/load(text) name) template/parse(text name)))
 
 # The top bar's links: [ids href text]. A view's `here` marks the link whose
 # ids hold it: every example page marks Examples. The game API is one of
@@ -74,7 +74,7 @@ defn view(name data):
     when some(\(get(_ 0) == here) EXAMPLE-TABS):
       for [[id href text] EXAMPLE-TABS]:
         hash-map('href' href 'text' text 'current' (id == here))
-  html-render: get(views name) assoc(data 'tabs' tabs 'subtabs' subtabs) {"partials" views}
+  html/render: get(views name) assoc(data 'tabs' tabs 'subtabs' subtabs) {"partials" views}
 
 # --- Which repo file is which page ---------------------------------------
 

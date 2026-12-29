@@ -16,8 +16,8 @@ newer =: test-step(started {"http" {PULL {"ok" true "status" 200 "body" {"main" 
 
 =>: check(
   expect("it asks the server for the garden" get(first(first-fx) "url") "http://localhost:7882/games/keepsake/saves?slot=main")
-  expect("no account yet" cloud-save-status(out) "signed-out")
+  expect("no account yet" cloud-save/status(out) "signed-out")
   expect("a click plants, saved here at once" [nth(planted.0.garden.beds 0) first(planted.1)] [1 {"save" {"beds" assoc(vec(repeat(24 0)) 0 1) "picked" 0} "slot" "main"}])
   expect("water twice, then pick" [nth(grown.garden.beds 0) grown.garden.picked] [0 1])
   expect("a garden from the cloud" [online.garden.picked online.note] [5 "the garden came from the cloud"])
-  expect("a garden from a newer Keepsake stays there" [newer.garden.picked newer.note cloud-save-status(newer)] [0 "update Keepsake to get your garden" "update-needed"]))
+  expect("a garden from a newer Keepsake stays there" [newer.garden.picked newer.note cloud-save/status(newer)] [0 "update Keepsake to get your garden" "update-needed"]))

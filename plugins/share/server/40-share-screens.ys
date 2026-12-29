@@ -4,13 +4,13 @@
 
 # A notifier that tells nobody: the report is kept, and is on the operator's
 # page. Put it first when another one after it may fail.
-defn share-keep(req report): hash-map('ok' true)
+defn share/keep(req report): hash-map('ok' true)
 
 # A report is here from the moment its files are, also when telling Discord
 # or GitHub failed.
-SHARE-HERE =: "state IN ('sending', 'done')"
+share/HERE =: "state IN ('sending', 'done')"
 
-SHARE-LIST =: |
+share/LIST =: |
   SELECT id, created, handled, state = 'sending' AS untold,
     json_extract(data, '$.kind') AS kind, json_extract(data, '$.game') AS game,
     json_extract(data, '$.version') AS version, json_extract(data, '$.title') AS title
@@ -19,19 +19,19 @@ SHARE-LIST =: |
   ORDER BY handled IS NOT NULL, created DESC, id LIMIT ? OFFSET ?
 
 # The rows of the reports' screen: the ones to look at first, then those put aside.
-defn share-reports(req q):
+defn share/reports(req q):
   asks:
-    r =: ask(sql(SHARE-LIST q.search q.limit q.offset))
+    r =: ask(sql(share/LIST q.search q.limit q.offset))
     =>: if(get(r 'ok') hash-map('rows' mapv(share-report-line r.rows)) r)
 
 defn- share-report-line(row):
   title =: if(empty?(str(row.title)) row.kind row.title)
   =>: merge(row hash-map('title' title 'done' some?(row.handled) 'untold' (row.untold == 1)))
 
-defn- share-report-row(id): sql(str('SELECT * FROM share_reports WHERE id = ? AND ' SHARE-HERE) id)
+defn- share-report-row(id): sql(str('SELECT * FROM share_reports WHERE id = ? AND ' share/HERE) id)
 
 # One report, for its page.
-defn share-report-one(req id):
+defn share/report-one(req id):
   asks:
     r =: ask(share-report-row(id))
     row =: first(get(r 'rows'))
@@ -59,12 +59,12 @@ defn- share-report-file(id f):
   =>: hash-map('title' f.name 'kind' kind 'value' str('/admin/reports/' id '/file/' f.name))
 
 # A file of a report, also one that only the team sees.
-defn share-report-give(req id name):
+defn share/report-give(req id name):
   asks:
     r =: ask(share-report-row(id))
     row =: first(get(r 'rows'))
     file =: when(row first(filter(\(_.name == name) json/load(row.data).files)))
-    =>: if(file blob-reply(file.key hash-map('content-type' file.type 'cache-control' 'private, no-store')) share-fail(404 'no such file'))
+    =>: if(file blob-reply(file.key hash-map('content-type' file.type 'cache-control' 'private, no-store')) share/fail(404 'no such file'))
 
 defn- share-report-set(id at):
   ask sql('UPDATE share_reports SET handled = ? WHERE id = ?' at id):
@@ -78,7 +78,7 @@ defn- share-report-drop(id):
   asks:
     r =: ask(share-report-row(id))
     row =: first(get(r 'rows'))
-    no =: when(row share-forget(row))
+    no =: when(row share/forget(row))
     =>: if(row no hash-map('error' 'no such report'))
 
 # Tell the notifiers again: each of them when all had been told, and those
@@ -86,10 +86,10 @@ defn- share-report-drop(id):
 # finish and from a second press.
 defn- share-report-again(req id options):
   asks:
-    took =: ask(sql(str('UPDATE share_reports SET busy = ? WHERE id = ? AND busy < ? AND ' SHARE-HERE) req.now id (req.now - SHARE-BUSY-MS)))
+    took =: ask(sql(str('UPDATE share_reports SET busy = ? WHERE id = ? AND busy < ? AND ' share/HERE) req.now id (req.now - share/BUSY-MS)))
     r =: when((get(took 'changes') == 1) ask(share-report-row(id)))
     row =: first(get(r 'rows'))
-    no =: when(row share-report-retell(req row share-options(options(req)).notify))
+    no =: when(row share-report-retell(req row share/options(options(req)).notify))
     =>:
       cond:
         row: no
@@ -101,13 +101,13 @@ defn- share-report-retell(req row notify):
   anew =: vector(vector('DELETE FROM share_sent WHERE report = ?' id) vector("UPDATE share_reports SET state = 'sending' WHERE id = ?" id))
   asks:
     _ =: when((row.state == 'done') ask(sql-batch(anew)))
-    told =: share-tell(req assoc(json/load(row.data) 'id' id) notify)
+    told =: share/tell(req assoc(json/load(row.data) 'id' id) notify)
     done =: if(get(told 'ok') sql("UPDATE share_reports SET state = 'done', busy = 0, url = coalesce(?, url) WHERE id = ?" get(told 'url') id) sql('UPDATE share_reports SET busy = 0 WHERE id = ?' id))
     _ =: ask(done)
     =>: when-not(get(told 'ok') hash-map('error' get(told 'error')))
 
 defn- share-report-count(req):
-  ask sql(str('SELECT count(*) AS n, coalesce(sum(handled IS NULL), 0) AS new, coalesce(sum(size), 0) AS size FROM share_reports WHERE ' SHARE-HERE)):
+  ask sql(str('SELECT count(*) AS n, coalesce(sum(handled IS NULL), 0) AS new, coalesce(sum(size), 0) AS size FROM share_reports WHERE ' share/HERE)):
     fn(r):
       row =: first(get(r 'rows'))
       field =: fn([en zh kind value] hash-map('title' hash-map('en' en 'zh' zh) 'kind' kind 'value' value))
@@ -116,12 +116,12 @@ defn- share-report-count(req):
 # The operator's screen, for the admin plugin's option 'screens'. With
 # `options`, the function the routes take theirs from, a button tells
 # the notifiers again.
-defn share-screens(options=nil):
+defn share/screens(options=nil):
   again =:: {title: {en: Tell the team again, zh: 再通知一次}, do:: \(do(_3 share-report-again(_1 _2 options)))}
-  screen =: SHARE-SCREEN
+  screen =: share/SCREEN
   =>: vector(if(options assoc-in(screen ['actions' 'again'] again) screen))
 
-SHARE-SCREEN =::
+share/SCREEN =::
   name: reports
   title: {en: Problem reports, zh: 問題回報}
   search: {en: Game or words, zh: 遊戲或內容}
@@ -134,9 +134,9 @@ SHARE-SCREEN =::
     done: {title: {en: Put aside, zh: 已處理}, kind: yes-no}
     untold: {title: {en: Telling failed, zh: 通知失敗}, kind: yes-no}
   overview:: share-report-count
-  rows:: share-reports
-  detail:: share-report-one
-  file:: share-report-give
+  rows:: share/reports
+  detail:: share/report-one
+  file:: share/report-give
   actions:
     done: {title: {en: Dealt with, zh: 處理完了}, when:: \(nil?(_.handled)), do:: \(do(_3 share-report-set(_2 _1.now)))}
     open: {title: {en: Look at it again, zh: 重新打開}, when:: \(some?(_.handled)), do:: \(do(_1 _3 share-report-set(_2 nil)))}

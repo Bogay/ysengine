@@ -120,7 +120,7 @@ defn issue-token(req account):
 # New accounts and code tries share one limit per address and minute
 # (PER_MINUTE), kept by the rate-limit plugin.
 defn count-try(req k):
-  rate-check(req 'tries' setting(req.env 'PER_MINUTE' 10) 60 req.ip k too-many)
+  rate/check(req 'tries' setting(req.env 'PER_MINUTE' 10) 60 req.ip k too-many)
 
 defn too-many(req retry):
   json: 429 hash-map('error' 'too many tries; wait a minute') merge(JSON-HEADERS hash-map('Retry-After' str(retry)))

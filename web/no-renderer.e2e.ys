@@ -38,26 +38,26 @@ defn main():
     off =: open-browser({'args' ['--disable-3d-apis']})
     for-asks [page PAGES]:
       no-renderer: off base page
-    wd-close: off
+    wd/close: off
 
     old =: open-browser()
     # An old browser finds a module with SIMD in it not valid.
     before-pages: old 'WebAssembly.validate = () => false;'
     for-asks [page PAGES]:
       too-old: old base page
-    wd-close: old
+    wd/close: old
 
     b =: open-browser()
     open-game: b str(base 'play.html#pong')
-    asked =: wd-js(b ASKED)
+    asked =: wd/js(b ASKED)
     check 'pong downloads the engine': asked 1
-    backend =: wd-js(b 'return window.game.renderer?.backend')
+    backend =: wd/js(b 'return window.game.renderer?.backend')
     check 'pong draws on wgpu': contains?({'Gl' 1 'BrowserWebGpu' 1} backend) true
     n =: count-of(b '.no-renderer')
     check 'no message': n 0
-    picked =: wd-js(b PICK)
+    picked =: wd/js(b PICK)
     check 'picks come from the renderer': picked true
-    wd-close: b
+    wd/close: b
     finish:
 
 defn no-renderer(b base page):
@@ -68,7 +68,7 @@ defn no-renderer(b base page):
     check "$page says what is missing": says(text /WebGPU nor WebGL2/) true
     n =: count-of(b '.no-renderer-detail')
     check "$page gives the browser's reason": n 1
-    none =: wd-js(b NO-GAME)
+    none =: wd/js(b NO-GAME)
     check "$page has no canvas and no game": none true
 
 defn too-old(b base page):
@@ -76,5 +76,5 @@ defn too-old(b base page):
     fresh-page: b "$base$page"
     text =: until-js(b SHOWN 60)
     check "$page says the browser is too old": vector(says(text /too old/) says(text /iOS 16\.4/)) vector(true true)
-    asked =: wd-js(b ASKED)
+    asked =: wd/js(b ASKED)
     check "$page doesn't download the engine for it": asked 0

@@ -562,7 +562,7 @@ defn cors(next): cors-with(CORS-HEADERS).call(next)
 
 # ---- a plugin's routes in another place
 
-# Routes under a prefix: routes-at("/games" SHELF-ROUTES) gives /shelf.json
+# Routes under a prefix: routes-at("/games" shelf/ROUTES) gives /shelf.json
 # at /games/shelf.json.
 defn routes-at(prefix routes):
   when not(re-matches(/(\/[^\/:*]+)+/ str(prefix))):

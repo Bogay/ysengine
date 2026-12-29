@@ -57,11 +57,11 @@ defn main(given=nil):
     second =: in-lobby(page)
     fan =: in-lobby(page)
     for-asks [b [first second fan]]:
-      wd-js: b 'window.game.paused = false;'
-    wd-js: second HOLD
+      wd/js: b 'window.game.paused = false;'
+    wd/js: second HOLD
     # The lobby effect pong's screen sends for a named room.
     lobby-fx: first {'lobby' 'join' 'room' 'lobby-e2e'}
-    wd-wait: first "return window.game.lobby.snapshot().status === 'waiting'" {'timeout' 30}
+    wd/wait: first "return window.game.lobby.snapshot().status === 'waiting'" {'timeout' 30}
     lobby-fx: second {'lobby' 'join' 'room' 'lobby-e2e'}
 
     now =: past(first second GOAL 120)
@@ -75,19 +75,19 @@ defn main(given=nil):
     listed =: page-js(fan LISTED)
     check 'a room that plays is listed to watch': listed [true true]
     lobby-fx: fan {'lobby' 'watch' 'room' 'lobby-e2e'}
-    wd-wait: fan 'return !!window.game.net?.watching' {'timeout' 30}
-    at =: wd-js(first NET)
+    wd/wait: fan 'return !!window.game.net?.watching' {'timeout' 30}
+    at =: wd/js(first NET)
     target =: at.tick + 120
     w =: matched(fan target 120)
     say: "# $(json/dump(w)), to match up to $target"
     check 'the spectator matches the players': vector(w.watching (w.matched >= target) w.desync w.error) [true true nil nil]
-    wd-press: fan 'escape' 40
+    wd/press: fan 'escape' 40
     back =: until-js(fan "return !window.game.net && window.game.lobby?.notice === 'you stopped watching'" 20)
     check 'Escape takes the spectator back to the lobby': back true
     now =: past(first second (target + 1) 20)
     check 'the players play on': mapv(\(vector((_.tick > target) _.error)) now) [[true nil] [true nil]]
     for-asks [b [first second fan]]:
-      wd-close: b
+      wd/close: b
     finish:
 
 defn relay-of(given):
@@ -98,18 +98,18 @@ defn relay-of(given):
 defn in-lobby(page):
   asks:
     b =: open-browser()
-    wd-go: b page
-    wd-wait: b IN-LOBBY {'timeout' 180}
-    wd-js: b 'window.game.paused = true;'
+    wd/go: b page
+    wd/wait: b IN-LOBBY {'timeout' 180}
+    wd/js: b 'window.game.paused = true;'
     =>: b
 
-defn lobby-fx(b fx): wd-js(b 'window.game.lobbyEffect(arguments[0]);' [fx])
+defn lobby-fx(b fx): wd/js(b 'window.game.lobbyEffect(arguments[0]);' [fx])
 
 # Both players' games once they are past a tick, or as they are after `tries` half seconds.
 defn past(first second tick tries):
   asks:
-    a =: wd-js(first NET)
-    b =: wd-js(second NET)
+    a =: wd/js(first NET)
+    b =: wd/js(second NET)
     now =: vector(a b)
     done =: every?(\(_.tick >= tick) now) || some(\(_.error) now) || (tries < 1)
     =>: if(done now past-again(first second tick tries))
@@ -123,7 +123,7 @@ defn past-again(first second tick tries):
 # What the spectator checked, once it is as far as a tick.
 defn matched(fan target tries):
   asks:
-    w =: wd-js(fan WATCHED)
+    w =: wd/js(fan WATCHED)
     done =: (w.matched >= target) || w.desync || w.error || (tries < 1)
     =>: if(done w matched-again(fan target tries))
 

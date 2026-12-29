@@ -16,33 +16,33 @@ routes =::
 - [GET,  /,                          home]
 - [GET,  /levels/:id,                level-page]
 - [GET,  /players/:name,             player]
-- [GET,  /new,                       new-form, [need-account]]
-- [POST, /new,                       new-level, [need-account]]
-- [POST, /levels/:id/delete,         delete-level, [need-account]]
-- [POST, /levels/:id/picture,        new-picture, [need-account]]
+- [GET,  /new,                       new-form, [session/need-account]]
+- [POST, /new,                       new-level, [session/need-account]]
+- [POST, /levels/:id/delete,         delete-level, [session/need-account]]
+- [POST, /levels/:id/picture,        new-picture, [session/need-account]]
 - [GET,  /levels/:id/picture,        picture]
 - [GET,  /sign-up,                   sign-up-form]
 - [POST, /sign-up,                   sign-up]
 - [GET,  /sign-in,                   sign-in-form]
 - [POST, /sign-in,                   sign-in]
 - [POST, /sign-out,                  sign-out]
-- [GET,  /settings,                  settings, [need-account]]
-- [POST, /settings/password,         set-password, [need-account]]
-- [POST, /settings/unlink/:provider, unlink, [need-account]]
-- [POST, /settings/tokens,           token-new, [need-account]]
-- [POST, /settings/tokens/revoke,    token-revoke, [need-account]]
-- [POST, /settings/link-code,        link-code, [need-account]]
+- [GET,  /settings,                  settings, [session/need-account]]
+- [POST, /settings/password,         set-password, [session/need-account]]
+- [POST, /settings/unlink/:provider, unlink, [session/need-account]]
+- [POST, /settings/tokens,           token-new, [session/need-account]]
+- [POST, /settings/tokens/revoke,    token-revoke, [session/need-account]]
+- [POST, /settings/link-code,        link-code, [session/need-account]]
 - [GET,  /auth/:provider,            oauth-start]
 - [GET,  /auth/:provider/callback,   oauth-callback]
 - [GET,  /api/levels,                api-levels]
 - [GET,  /api/levels/:id,            api-level]
-- [POST, /api/levels,                api-upload, [need-token]]
-- [DELETE, /api/levels/:id,          api-delete, [need-token]]
-- [PUT,  /api/levels/:id/picture,    api-picture, [need-token], {upload: true}]
+- [POST, /api/levels,                api-upload, [auth/need-token]]
+- [DELETE, /api/levels/:id,          api-delete, [auth/need-token]]
+- [PUT,  /api/levels/:id/picture,    api-picture, [auth/need-token], {upload: true}]
 - [POST, /api/link,                  api-link]
-- [GET,  /api/me,                    api-me, [need-token]]
+- [GET,  /api/me,                    api-me, [auth/need-token]]
 
-middleware =:: [session-load, csrf]
+middleware =:: [session/load, session/csrf]
 
 HTMX =: 'https://unpkg.com/htmx.org@2.0.4/dist/htmx.min.js'
 HTMX-SRI =: 'sha384-HGfztofotfshcF7+8n44JQL2oJmowVChPTg48S+jvZoztPfvwD79OC/LTtG6dMp+'
@@ -53,7 +53,7 @@ UPLOADS-A-DAY =: 30
 MAX-LEVEL-BYTES =: 65536
 
 views =:
-  html-parse-all::
+  html/parse-all::
     layout:
     - doctype:
     - html(lang=en):
@@ -224,9 +224,9 @@ views =:
 
 defn page(req status name data):
   me =: req.account
-  base =: hash-map('htmx' HTMX 'sri' HTMX-SRI 'me' me 'csrf' str(csrf-token(req))
-    'csrf-headers' if(me csrf-headers(req) '{}'))
-  =>: html(status html-render(get(views name) merge(base data) hash-map('partials' views)))
+  base =: hash-map('htmx' HTMX 'sri' HTMX-SRI 'me' me 'csrf' str(session/csrf-token(req))
+    'csrf-headers' if(me session/csrf-headers(req) '{}'))
+  =>: html(status html/render(get(views name) merge(base data) hash-map('partials' views)))
 
 defn not-found(req): page(req 404 'home' hash-map('title' 'Not found' 'levels' []))
 
@@ -304,7 +304,7 @@ defn store-level(req account text k bad):
     store-counted(req account level k bad)
 
 defn store-counted(req account level k bad):
-  rate-check req 'uploads' UPLOADS-A-DAY 86400 get(account 'id'):
+  rate/check req 'uploads' UPLOADS-A-DAY 86400 get(account 'id'):
     \(insert-level(req account level k))
     upload-over(bad)
 
@@ -328,7 +328,7 @@ defn new-level(req):
 # htmx swaps only a 2xx answer into #error; a plain form gets the page again.
 defn new-bad(req text err):
   if htmx?(req):
-    html(200 html-escape(err))
+    html(200 html/escape(err))
     page(req 422 'new' hash-map('title' 'Upload' 'error' err 'text' text))
 
 # Delete a level of req.account's, and its screenshot; k(bool): was there one?
@@ -412,7 +412,7 @@ defn picture(req):
 
 defn sign-form(req status data):
   base =: hash-map('title' 'Sign in' 'heading' 'Sign in' 'action' '/sign-in' 'autocomplete' 'current-password'
-    'next' safe-next(get(req.query 'next')))
+    'next' session/safe-next(get(req.query 'next')))
   =>: page(req status 'sign-in' merge(base data))
 
 defn up-form(req status data):
@@ -426,34 +426,34 @@ defn sign-up-form(req): up-form(req 200 {})
 defn signed-in(req again):
   fn(r):
     if get(r 'ok'):
-      session-start(req get(r 'account') redirect(303 safe-next(get(req.body 'next'))))
-      again(req 400 hash-map('error' get(r 'error') 'name' get(req.body 'name') 'next' safe-next(get(req.body 'next'))))
+      session/start(req get(r 'account') redirect(303 session/safe-next(get(req.body 'next'))))
+      again(req 400 hash-map('error' get(r 'error') 'name' get(req.body 'name') 'next' session/safe-next(get(req.body 'next'))))
 
-defn sign-in(req): auth-sign-in(req get(req.body 'name') get(req.body 'password') signed-in(req sign-form))
+defn sign-in(req): auth/sign-in(req get(req.body 'name') get(req.body 'password') signed-in(req sign-form))
 
-defn sign-up(req): auth-sign-up(req get(req.body 'name') get(req.body 'password') signed-in(req up-form))
+defn sign-up(req): auth/sign-up(req get(req.body 'name') get(req.body 'password') signed-in(req up-form))
 
-defn sign-out(req): session-end(req redirect(303 '/'))
+defn sign-out(req): session/end(req redirect(303 '/'))
 
-defn oauth-start(req): auth-oauth-start(req req.params.provider get(req.query 'next'))
+defn oauth-start(req): auth/oauth-start(req req.params.provider get(req.query 'next'))
 
 # Back from GitHub: signed in (or linked, keeping the session), or the
 # sign-in page with what went wrong.
 defn oauth-callback(req):
-  auth-oauth-callback req req.params.provider:
+  auth/oauth-callback req req.params.provider:
     fn(r):
       cond:
         not(get(r 'ok')): sign-form(req 400 hash-map('error' get(r 'error')))
         get(r 'linked'): redirect(303 '/settings')
-        else: session-start(req get(r 'account') redirect(303 get(r 'next')))
+        else: session/start(req get(r 'account') redirect(303 get(r 'next')))
 
 # ---- settings
 
 # The settings page, with extra data (an error, a new token or code).
 defn settings-page(req status extra):
-  auth-ways req.account:
+  auth/ways req.account:
     fn(ways):
-      auth-tokens req.account:
+      auth/tokens req.account:
         fn(t):
           github =: not(some?(some(\(get(_ 'provider') == 'github') get(ways 'identities'))))
           page req status 'settings':
@@ -468,20 +468,20 @@ defn settings-after(req ok-text):
       settings-page(req 200 merge(hash-map('notice' ok-text) select-keys(r ['secret' 'secret-label'])))
       settings-page(req 400 hash-map('error' get(r 'error')))
 
-defn set-password(req): auth-set-password(req req.account get(req.body 'password') settings-after(req 'Password set.'))
+defn set-password(req): auth/set-password(req req.account get(req.body 'password') settings-after(req 'Password set.'))
 
-defn unlink(req): auth-unlink(req.account req.params.provider settings-after(req 'Unlinked.'))
+defn unlink(req): auth/unlink(req.account req.params.provider settings-after(req 'Unlinked.'))
 
 defn token-new(req):
-  auth-token-new req req.account get(req.body 'label' 'script'):
+  auth/token-new req req.account get(req.body 'label' 'script'):
     fn(r):
       f =: settings-after(req 'A new API token; copy it now, it is shown once.')
       =>: f(assoc(r 'secret' get(r 'token') 'secret-label' 'Token:'))
 
-defn token-revoke(req): auth-token-revoke(req.account get(req.body 'id') settings-after(req 'Token revoked.'))
+defn token-revoke(req): auth/token-revoke(req.account get(req.body 'id') settings-after(req 'Token revoked.'))
 
 defn link-code(req):
-  auth-link-code req.account:
+  auth/link-code req.account:
     fn(r):
       f =: settings-after(req 'Type this code into the game within 10 minutes.')
       =>: f(assoc(r 'secret' get(r 'code') 'secret-label' 'Code:'))
@@ -518,7 +518,7 @@ defn api-picture(req):
     \(json(_1 hash-map('error' _2)))
 
 defn api-link(req):
-  auth-link-claim req get(req.body 'code') get(req.body 'label' 'game'):
+  auth/link-claim req get(req.body 'code') get(req.body 'label' 'game'):
     \(json(if(get(_ 'ok') 200 400) _))
 
 defn api-me(req): json(hash-map('account' req.account))

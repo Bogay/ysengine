@@ -42,7 +42,7 @@ defn or-pick(trees):
   i =: first(filter(\(nth(trees _) > 0) range(count(trees))))
   =>: when(i update-in(vec(trees) [i] dec))
 
-defn update(s in): wu-handover(s in migrate) || play(s in)
+defn update(s in): wu/handover(s in migrate) || play(s in)
 
 defn play(s in):
   s2 =: reduce(or-heard s from-host(in))

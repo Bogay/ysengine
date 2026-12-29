@@ -304,17 +304,17 @@ mod tests {
         assert_eq!(f.iter().map(|f| f.1).collect::<Vec<_>>(), ["05-template.ys", "10-html.ys"]);
     }
 
-    /// The plugins share one namespace, so a name that two of them define
-    /// would be the one that loads last in both.
+    /// The plugins' public names share one namespace: an app that asks for two
+    /// plugins with the same one doesn't start.
     #[test]
     fn no_name_is_in_two_packages() {
         let mut seen = std::collections::HashMap::new();
         for p in PACKAGES {
             for (_, text) in p.files {
                 for line in text.lines() {
-                    let name = match ["defn- ", "defn ", "defasks- ", "defasks "].iter().find_map(|p| line.strip_prefix(p)) {
+                    let name = match ["defn ", "defasks "].iter().find_map(|p| line.strip_prefix(p)) {
                         Some(rest) => rest.split(['(', ':']).next(),
-                        None if line.starts_with(|c: char| c.is_ascii_alphabetic()) => line.split_once(" =:").map(|(n, _)| n),
+                        None if !line.starts_with("def") && line.starts_with(|c: char| c.is_ascii_alphabetic()) => line.split_once(" =:").map(|(n, _)| n),
                         None => None,
                     };
                     let Some(name) = name else { continue };
