@@ -25,6 +25,15 @@ pub fn unit(a: V3) -> V3 {
 /// A corner: the number of its point, and its uv in metres.
 pub type Corner = (usize, [f64; 2]);
 
+/// Where triangles that look more ways than this meet in one place, each is shaded flat, as every
+/// pair of them would have to be looked at. The tip of a cone of 256 sides, on another, has 512.
+const MOST_AROUND: usize = 600;
+
+/// The angle between two vectors.
+fn angle(a: V3, b: V3) -> f64 {
+    libm::acos(dot(unit(a), unit(b)).clamp(-1.0, 1.0))
+}
+
 /// Triangles, counter-clockwise seen from outside.
 #[derive(Default)]
 pub struct Faces {
@@ -52,9 +61,12 @@ impl Faces {
                 *places.entry(p.map(|x| libm::round(x / size * 1e7) as i64)).or_insert(next)
             })
             .collect();
-        // Each triangle with its normal, as long as twice its area, and of length 1.
-        let mut kept: Vec<(&[Corner; 3], V3, V3)> = vec![];
-        let mut around: Vec<Vec<usize>> = vec![vec![]; places.len()];
+        // Each triangle with its normal, and round each place the normals with the triangles' angles
+        // there: a quad's two triangles then count as much as the quad, whichever way it is cut.
+        let mut kept: Vec<(&[Corner; 3], V3)> = vec![];
+        let mut around: Vec<Vec<(V3, f64)>> = vec![vec![]; places.len()];
+        // Where in `around` a place has this normal: triangles that look the same way share it.
+        let mut ways: HashMap<(usize, [i64; 3]), usize> = HashMap::new();
         for t in &self.triangles {
             let [a, b, c] = t.map(|(i, _)| self.points[i]);
             let n = cross(sub(b, a), sub(c, a));
@@ -62,19 +74,30 @@ impl Faces {
             if i == j || j == k || k == i || len(n) < size * size * 1e-14 {
                 continue;
             }
-            for p in [i, j, k] {
-                around[p].push(kept.len());
+            let n = unit(n);
+            for (at, p, q, r) in [(i, a, b, c), (j, b, c, a), (k, c, a, b)] {
+                let next = around[at].len();
+                let way = *ways.entry((at, n.map(|x| libm::round(x * 1e7) as i64))).or_insert(next);
+                if way == next {
+                    around[at].push((n, 0.0));
+                }
+                around[at][way].1 += angle(sub(q, p), sub(r, p));
             }
-            kept.push((t, n, unit(n)));
+            kept.push((t, n));
         }
         // A hair more than asked, so that a bend of just `crease` degrees is smooth.
         let bend = libm::cos(crease.clamp(0.0, 180.0).to_radians()) - 1e-9;
         let mut out = Mesh::default();
         let mut made: HashMap<(usize, [i64; 3], [u64; 2]), usize> = HashMap::new();
-        for (t, _, face) in &kept {
+        for (t, face) in &kept {
             for &(point, uv) in t.iter() {
-                let near = around[place[point]].iter().map(|&i| &kept[i]).filter(|f| dot(f.2, *face) >= bend);
-                let n = unit(near.fold([0.0; 3], |s, f| add(s, f.1)));
+                let around = &around[place[point]];
+                let n = if around.len() > MOST_AROUND {
+                    *face
+                } else {
+                    let near = around.iter().filter(|(n, _)| dot(*n, *face) >= bend);
+                    unit(near.fold([0.0; 3], |s, (n, angle)| add(s, scale(*n, *angle))))
+                };
                 let key = (place[point], n.map(|x| libm::round(x * 1e4) as i64), uv.map(f64::to_bits));
                 let vertex = *made.entry(key).or_insert_with(|| {
                     out.positions.extend(self.points[point]);

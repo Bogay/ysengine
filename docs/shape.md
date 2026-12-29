@@ -119,7 +119,7 @@ It is part of the browser engine and makes the same meshes there.
 ## Cost
 
 On a cloud machine, a lathe of 8 points and 10 sides takes about 0.2 ms, a tube of 12 points about
-0.15 ms and a bevelled box 0.03 ms. Joining takes about 0.1 ms for each such part. That is
+0.2 ms and a bevelled box 0.05 ms. Joining takes about 0.1 ms for each such part. That is
 fast enough to make a few parts anew in every update. For more, keep the numbers that describe a
 shape in the state and make its mesh when they change; a mesh in the state costs memory in the
 history.

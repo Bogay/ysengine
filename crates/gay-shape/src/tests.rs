@@ -154,3 +154,27 @@ fn joined_meshes_get_what_the_others_have() {
     assert!(m.colors.is_empty());
     assert_eq!(place::join(vec![]), Mesh::default());
 }
+
+#[test]
+fn normals_of_a_tube_point_straight_away_from_its_axis() {
+    let tube = build::sweep(&stops(&[[0.0; 3], [0.0, 1.0, 0.0]]), &build::circle(1.0, 8), None, TUBE).unwrap().mesh(50.0);
+    let mut sides = 0;
+    for (p, n) in tube.positions.as_chunks::<3>().0.iter().zip(tube.normals.as_chunks::<3>().0) {
+        // Those of the lids look up and down.
+        if n[1].abs() < 0.5 {
+            sides += 1;
+            for (p, n) in p.iter().zip(n).step_by(2) {
+                near(*p, *n);
+            }
+        }
+    }
+    assert!(sides >= 16);
+}
+
+#[test]
+fn many_cones_tip_on_tip_take_no_time() {
+    let profile: Vec<[f64; 2]> = (0..700).map(|i| [f64::from(i % 4), if i % 4 == 0 { 0.0 } else { 1.0 }]).collect();
+    let started = std::time::Instant::now();
+    build::lathe(&profile, 256, true).unwrap().mesh(50.0).check().unwrap();
+    assert!(started.elapsed().as_secs() < 20);
+}
