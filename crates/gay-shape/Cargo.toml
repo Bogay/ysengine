@@ -1,0 +1,15 @@
+[package]
+name = "gay-shape"
+version = "0.8.0"
+edition = "2024"
+description = "GAY Engine's modelling tools, a native plugin: turn a line round an axis, sweep an outline along a path, stretch a skin over rings, pull up an outline with holes and bevelled edges, and place and join the meshes."
+license = "MIT"
+publish = false
+
+[dependencies]
+gay-plugin = { path = "../gay-plugin" }
+gay-ys = { path = "../gay-ys", default-features = false }
+# Cutting a flat face with holes into triangles.
+gay-csg = { path = "../gay-csg" }
+# The same sines on every machine.
+libm = "0.2"

@@ -26,6 +26,7 @@
 //! another implementation of this trait that installs functions calling
 //! into its component, without the engine's side changing.
 
+pub mod mesh;
 pub mod picture;
 pub mod source;
 

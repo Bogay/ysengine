@@ -22,6 +22,7 @@ use gay_plugin::{NativeFunction, NativePlugin, finite as num};
 use gay_ys::eval::{R, err};
 use gay_ys::map::Map;
 use gay_ys::value::Value;
+use gay_plugin::mesh::{floats, get, mesh, mesh_value, numbers, opts, v3};
 pub use geom::{CapLook, Mesh, Plane};
 
 /// The plugin, as `gay_ys_host::plugins` lists it.
@@ -72,78 +73,6 @@ impl NativePlugin for Slice {
     fn functions(&self) -> &'static [NativeFunction] {
         FUNCTIONS
     }
-}
-
-// ---------------------------------------------------------------- YS values
-
-fn items(v: &Value) -> Option<Vec<&Value>> {
-    match v {
-        Value::Vec(x) => Some(x.iter().collect()),
-        Value::List(l) => Some(l.as_slice().iter().collect()),
-        Value::Nil => Some(vec![]),
-        _ => None,
-    }
-}
-
-fn numbers(f: &str, what: &str, v: &Value) -> R<Vec<f64>> {
-    let Some(xs) = items(v) else { return err(format!("{f}: {what} is a list of numbers, not a {}", v.type_name())) };
-    xs.iter().enumerate().map(|(i, x)| num(|| format!("{f}: {what} {i}"), x)).collect()
-}
-
-fn v3(f: &str, what: &str, v: &Value) -> R<[f64; 3]> {
-    match numbers(f, what, v)?.as_slice() {
-        [x, y, z] => Ok([*x, *y, *z]),
-        _ => err(format!("{f}: {what} is [x y z]")),
-    }
-}
-
-fn get<'a>(m: &'a Map, k: &str) -> Option<&'a Value> {
-    m.get(&Value::str(k)).filter(|v| !v.is_nil())
-}
-
-fn opts(f: &str, v: Option<&Value>) -> R<Option<std::rc::Rc<Map>>> {
-    match v {
-        None | Some(Value::Nil) => Ok(None),
-        Some(Value::Map(m)) => Ok(Some(m.clone())),
-        Some(other) => err(format!("{f}: opts is a map, not a {}", other.type_name())),
-    }
-}
-
-/// A mesh map as a Mesh, checked.
-fn mesh(f: &str, v: &Value) -> R<Mesh> {
-    let Value::Map(m) = v else { return err(format!("{f}: mesh is a map with positions and indices, not a {}", v.type_name())) };
-    let list = |k: &str| -> R<Vec<f64>> { get(m, k).map_or(Ok(vec![]), |v| numbers(f, k, v)) };
-    let mut out = Mesh { positions: list("positions")?, normals: list("normals")?, colors: list("colors")?, uvs: list("uvs")?, indices: vec![] };
-    match get(m, "indices") {
-        Some(v) => {
-            for (i, x) in numbers(f, "indices", v)?.into_iter().enumerate() {
-                if x < 0.0 || x.fract() != 0.0 {
-                    return err(format!("{f}: index {i} is {x}, not a vertex number"));
-                }
-                out.indices.push(x as usize);
-            }
-        }
-        None => out.indices = (0..out.positions.len() / 3 / 3 * 3).collect(),
-    }
-    out.check().or_else(|e| err(format!("{f}: {e}")))?;
-    Ok(out)
-}
-
-fn floats(v: &[f64]) -> Value {
-    Value::Vec(v.iter().map(|f| Value::Float(*f)).collect())
-}
-
-fn mesh_value(m: &Mesh) -> Value {
-    let mut pairs = vec![
-        (Value::str("positions"), floats(&m.positions)),
-        (Value::str("indices"), Value::Vec(m.indices.iter().map(|i| Value::Int(*i as i64)).collect())),
-    ];
-    for (k, a) in [("normals", &m.normals), ("colors", &m.colors), ("uvs", &m.uvs)] {
-        if !a.is_empty() {
-            pairs.push((Value::str(k), floats(a)));
-        }
-    }
-    Value::map(Map::from_distinct(pairs))
 }
 
 fn mesh_slice(a: &[Value]) -> R<Value> {

@@ -1,0 +1,25 @@
+!ys-0
+
+# Potter tests: run with `gay test examples/games/potter`.
+
+s0 =: test-init(1)
+squeeze =: hash-map("mouse" hash-map("x" 330 "y" 190 "down" true "pressed" true))
+held =: test-run(s0 repeat(40 squeeze))
+bell =: held.radii
+missed =: test-step(s0 hash-map("mouse" {"x" 330 "y" 390 "down" true}))
+key =: fn([s k] test-step(s hash-map("keys" [k] "pressed" [k])))
+handles =: key(s0 "h")
+square =: key(key(s0 "s") "s")
+mesh =: \(assoc(pot-fx(_) "uvs" nil))
+points =: \(count(get(mesh(_) "positions")))
+highest =: \(apply(max map(second partition(3 get(mesh(_) "positions")))))
+
+=>: check(
+  truthy("a hand near the middle narrows the wall there" \(_ < 0.3) apply(min bell))
+  truthy("and leaves the foot as it was" \(_ > 0.6) first(bell))
+  expect("a hand under the pot does nothing" missed.radii s0.radii)
+  expect("the squeezed pot is a new mesh" (mesh(held) == mesh(s0)) false)
+  near("as high as before" highest(held) TOP)
+  truthy("handles add points" \(_ > points(s0)) points(handles))
+  truthy("fewer sides, fewer points" \(_ < points(s0)) points(square))
+  expect("a new lump keeps the wheel turning" vector(key(held "r").radii (key(held "r").turn > 0)) vector(s0.radii true)))
