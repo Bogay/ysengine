@@ -71,7 +71,7 @@ none =: test-update(test-update(pl.0 {"fs" {"bl-list:" {"entries" [{"name" "main
   expect("warns of what doesn't export as a mesh" get(info-r "warnings") ["curves, text and metaballs are not exported as meshes; convert them to meshes in Blender (Object > Convert > Mesh)"])
   expect("a dry run says what it would write" select-keys(dry-r ["ok" "dry-run" "out" "new" "changed"]) {"ok" true "dry-run" true "out" "assets/models/crate.glb" "new" ["assets/models/crate.glb"] "changed" []})
   expect("import asks Blender to export, with options and a path" calls(go.1) [{"source" "blender" "call" "export" "id" "bl:export" "args" {"file" "blender/robot.blend" "out" "assets/robot.glb" "stage" true "options" {"export_apply" false} "blender" "/opt/b"}}])
-  expect("then moves it into place with fs effects, in one batch (so the engine reloads the mesh)" go1.1 [{"fs" "delete" "id" "bl:clear" "path" "assets/robot.glb"} {"fs" "rename" "id" "bl:move" "path" "assets/.robot.glb.export.glb" "to" "assets/robot.glb"}])
+  expect("then moves it into place with fs effects, in one batch (so the engine reloads the mesh)" mapv(\(dissoc(_ "scope")) go1.1) [{"fs" "delete" "id" "bl:clear" "path" "assets/robot.glb"} {"fs" "rename" "id" "bl:move" "path" "assets/.robot.glb.export.glb" "to" "assets/robot.glb"}])
   expect("a file that can't go stops it" get(first(replies(held.1)) "error") "not exported - assets/robot.glb is read-only")
   expect("then replies" select-keys(go-r ["ok" "out" "mesh" "bytes" "written" "animations"]) {"ok" true "out" "assets/robot.glb" "mesh" "robot" "bytes" 20480 "written" ["assets/robot.glb"] "animations" ["Idle" "Walk"]})
   expect("a failed export" get(first(replies(bad.1)) "error") "not exported - Blender stopped with an error")

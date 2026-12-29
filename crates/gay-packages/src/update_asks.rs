@@ -11,7 +11,7 @@
 //! registry's index.
 
 use anyhow::{bail, Result};
-use gay_formats::plugin_manifest;
+use gay_formats::{plugin_manifest, plugin_wants};
 use serde_json::Value;
 use std::path::Path;
 
@@ -45,6 +45,27 @@ fn overrides(m: Option<&Value>) -> bool {
     m.and_then(|m| m.get("override")).and_then(Value::as_bool).unwrap_or(false)
 }
 
+/// The files an editor plugin may read and write; None is the whole folder.
+fn files(m: Option<&Value>) -> Option<plugin_wants::Files> {
+    plugin_wants::files_of(plugin_manifest::FILE, m.and_then(|m| m.get("wants"))).unwrap_or_default()
+}
+
+/// The files `new` wants that `old` (the installed manifest) didn't. A
+/// plugin without `wants:` had the whole folder, so it can't ask for more.
+fn more_files(old: Option<&Value>, new: Option<&Value>) -> Vec<String> {
+    let Some(had) = files(old) else { return Vec::new() };
+    let Some(wants) = files(new) else {
+        return vec!["as an editor plugin it now reads and writes any file you edit (it has no wants: any more)".to_string()];
+    };
+    [("read", &wants.read, &had.read), ("write", &wants.write, &had.write)]
+        .into_iter()
+        .filter_map(|(verb, now, before)| {
+            let more: Vec<&str> = now.iter().filter(|g| !before.contains(g)).map(String::as_str).collect();
+            (!more.is_empty()).then(|| format!("as an editor plugin it may now {verb} {}", more.join(", ")))
+        })
+        .collect()
+}
+
 /// What `new` asks for beyond `old`, one line each; empty when nothing.
 pub fn asks(name: &str, old: Option<&Value>, new: Option<&Value>) -> Vec<String> {
     let mut out = Vec::new();
@@ -63,6 +84,7 @@ pub fn asks(name: &str, old: Option<&Value>, new: Option<&Value>) -> Vec<String>
     if overrides(new) && !overrides(old) {
         out.push(format!("it now stands in for the built-in plugin {name} (override: true)"));
     }
+    out.extend(more_files(old, new));
     out
 }
 
@@ -128,6 +150,18 @@ mod tests {
         assert!(confirm("trail", "2.0", &[], Accept::No).is_ok());
         assert!(confirm("trail", "2.0", &a, Accept::Yes).is_ok());
         assert!(confirm("trail", "2.0", &a, Accept::No).unwrap_err().to_string().contains("not updated"));
+    }
+
+    #[test]
+    fn more_files_ask() {
+        let m = |w: Value| json!({"name": "art", "wants": {"files": w}});
+        let (none, some) = (json!({"name": "art"}), m(json!({"read": ["data/**"], "write": ["assets/**"]})));
+        let ask = |a: &Value, b: &Value| asks("art", Some(a), Some(b));
+        assert!(ask(&some, &some).is_empty() && ask(&none, &some).is_empty() && ask(&none, &none).is_empty());
+        assert!(ask(&some, &m(json!({"write": ["assets/**"]}))).is_empty(), "less is fine");
+        assert!(ask(&some, &none)[0].contains("any file"));
+        let a = ask(&some, &m(json!({"read": ["data/**", "main.ys"], "write": ["assets/**", "scenes/**"]})));
+        assert_eq!(a, ["as an editor plugin it may now read main.ys", "as an editor plugin it may now write scenes/**"]);
     }
 
     /// `pkg update` stops before it writes a version that asks for more,

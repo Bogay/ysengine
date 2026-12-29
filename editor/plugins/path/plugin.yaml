@@ -7,3 +7,4 @@ kind: ys
 prefix: [pth, ed-path]   # its own names, and its editor hooks (ed-<tool>-...)
 description: An editor tool that draws an entity's path (Bezier nodes) in the 2D view, for patrol routes, moving platforms and camera rails.
 editor: {icon: spline, tip: "Path - draw an entity's path"}   # its toolbar button (editor/src/26-ui.ys)
+wants: {}   # it reads and writes no files itself

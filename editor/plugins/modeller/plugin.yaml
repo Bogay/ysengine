@@ -7,3 +7,6 @@ kind: ys
 prefix: [mt, ed-modeller]   # its own names, and its editor hooks (ed-<tool>-...)
 description: An editor tool that builds 3D models of flat faces for the game's models/ and bakes their meshes into assets/ (the model plugin's editor).
 editor: {icon: pyramid, tip: "Model - build 3D models of flat faces"}   # its toolbar button (editor/src/26-ui.ys)
+wants:   # what it may read and write in the edited folder (what it may write it may read)
+  files:
+    write: [models/**, assets/**]

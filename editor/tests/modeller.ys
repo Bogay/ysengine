@@ -512,7 +512,7 @@ c-dent =: reply(s2 {"cmd" "model-pocket" "face" 4 "shape" "rect" "from" [-0.5 -0
   expect("the turn handle turns the whole solid in steps of 15 degrees, clockwise with the mouse" vector(mapv(\((clojure::math/round((_ * 100)) / 100.0)) get-in(st(u-done) ["model" "solids" 0 "points" 6])) (count(get(st(u-done) "undo")) - count(get(st(released) "undo")))) [[0.0 2.0 1.41] 1])
   expect("a press on a handle button is not a press on the model" get(st(u-gizmo-press) "sel") nil)
   expect("the buttons pick what the handles do" get(mt-gizmo-edits(st(t2) hash-map("events" vector(hash-map("id" "mt-gizmo-size" "type" "click")))) "gizmo") "size")
-  expect("a picked image is copied into assets under its own name" filterv(\(get(_ "file")) i-fx) [{"fs" "copy" "id" "mt-import-copy" "file" "h1" "to" "assets/brick.png"}])
+  expect("a picked image is copied into assets under its own name" filterv(\(get(_ "file")) i-fx) [{"fs" "copy" "id" "mt-import-copy" "file" "h1" "to" "assets/brick.png" "scope" ed-plugin-scope("modeller")}])
   expect("Add asks for a PNG with the file dialog" filterv(\((get(_ "fs") == "open-file")) mt-fx-of(ed-modeller-edits(t2 hash-map("events" vector(hash-map("id" "mt-img-add" "type" "click"))) {} nil))) [{"fs" "open-file" "id" "mt-import" "accept" [".png"] "as" "file"}])
   expect("an added image has the folders read again, and a refused one is told" vector(get(st(i-done) "listed") get(st(i-bad) "msg") get(st(i-none) "msg")) [false "image not added - exists" "image not added - no dialog"])
   expect("the picker gives the brush any colour" vector(mt-paint-color(any-paint) get(any-paint "perase")) ["#3a7f9c" false])

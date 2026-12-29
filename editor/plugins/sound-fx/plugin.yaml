@@ -7,3 +7,6 @@ kind: ys
 prefix: [sx, ed-sound-fx]   # its own names, and its editor hooks (ed-<tool>-...)
 description: An editor tool that makes sound effects for the game's data/sfx.yaml (the sfx plugin's editor, as in the sketch).
 editor: {icon: volume, tip: "Sound effects - make sounds for data/sfx.yaml"}   # its toolbar button (editor/src/26-ui.ys)
+wants:   # what it may read and write in the edited folder (what it may write it may read)
+  files:
+    write: [data/sfx.yaml]

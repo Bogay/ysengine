@@ -196,6 +196,7 @@ exports: [buttons/**, click]    # optional: its public files (below); without it
 override: true       # optional: a fetched plugin that stands in for the built-in of its name
 prefix: trail        # optional: what its public names start with (Names, above); a list for more
 opens: [.ldtk]       # optional, for an importer: how the names of the files it reads end, in lower case
+wants: {files: {read: [data/**], write: [assets/**]}}   # optional, for an editor plugin: the files it may touch (below)
 ```
 
 An entry in `requires` can also ask for the oldest version it works with:
@@ -462,6 +463,8 @@ anything, and stops for a yes when the new one asks for more:
 - names in `requires` the old one didn't have: capabilities it may now use (`http`, `net`) or
   packages that come with it,
 - `override: true`, so that it stands in for the built-in plugin of its name,
+- files in `wants:` the old one didn't list, or no `wants:` any more ([Files an editor plugin may
+  touch](#files-an-editor-plugin-may-touch)),
 - anything at all from a `kind: source` package, a program that runs on your machine: every update
   of one asks.
 
@@ -853,8 +856,8 @@ beside it), where `<data>` is `~/.local/share` on Linux (`$XDG_DATA_HOME`),
 like a plugin the editor ships with is left out, with a warning. They load
 into the stock editor only: `--editor DIR` runs DIR's plugins as they are.
 
-An editor plugin can read and write every folder you edit, so install only
-ones you trust. Each `gay edit` says on the terminal which of them
+An editor plugin without `wants:` can read and write everything in the folder you edit ([Files an
+editor plugin may touch](#files-an-editor-plugin-may-touch)), so install only ones you trust. Each `gay edit` says on the terminal which of them
 `pkg` didn't install, or were changed since it did (`gay pkg verify
 --editor` checks them against the lock).
 
@@ -918,6 +921,42 @@ A plugin can add to the rest of the editor too (these don't make it a tool eithe
   that tool is picked. An agent gets no command without either.
 - A tool's `ed-<name>-delete-key(s)` takes the Delete key: returning a state
   keeps it from deleting the selected entities (the Path tool removes a node).
+
+### Files an editor plugin may touch
+
+`wants: files:` in an editor plugin's `plugin.yaml` lists the files it reads and writes, as globs
+under the edited folder. The engine refuses its `fs` requests for any other:
+
+```yaml
+# plugins/tile-import/plugin.yaml
+name: tile-import
+wants:
+  files:
+    read: ["**/*.tmx", data/tiles.yaml]
+    write: [assets/**]
+```
+
+```text
+the plugin tile-import may not write "scenes/one.yaml": its plugin.yaml lists assets/** (wants: files: write)
+```
+
+- `*` is any part of one name and `**` any number of folders, so `assets/**` is everything in
+  `assets/`. Quote a pattern that starts with `*`.
+- What a plugin may write it may read too.
+- A folder can be listed or watched when a file the plugin may read can be in it. The list has every
+  name in that folder.
+- A list left out is empty: `wants: {}` is a plugin that touches no files. A plugin with no `wants:`
+  at all keeps the whole folder, as before.
+- A package request (`{"fs" "pkg"}`) counts as the files it reads and writes: an `upload` reads the
+  file it sends, a game package reads `**`, and `add` or `remove` writes `plugins`.
+- A file the user picks in a dialog, and the engine's own (`engine://`), need no entry.
+
+It covers the requests a plugin's hooks return. A change to the open scene (`ed-edit`) is the editor's to
+save, but one of the editor's own functions that a hook calls for its effects counts as the plugin.
+A program that a source runs (Blender) opens files by itself. The list keeps a plugin to what it
+says it does, but it is no sandbox: the editor and its plugins run as one program, so code that means
+harm can get round it. In a game the engine can't tell which plugin made a request, and `wants:` has
+no effect.
 
 Test editor plugins like the rest of the editor: `editor/tests/ruler.ys`,
 run with `gay test editor ruler`.
