@@ -14,6 +14,8 @@
 E2E-FAILED =: atom(0)
 # The server the checks run on now, in front of each one's line.
 E2E-WHERE =: atom('')
+# The server they run on, for `log`.
+E2E-SERVER =: atom(nil)
 
 # ---- checks
 
@@ -142,6 +144,7 @@ defasks on-gay-server(app opts body):
   env =: when(get(opts 'env') call(get(opts 'env') base))
   s =: start('gay-server' argv base get(opts 'ready') dir {'env' (env || {})})
   reset!: E2E-WHERE 'gay-server, '
+  reset!: E2E-SERVER s
   call: body base
   stop: s
 
@@ -164,6 +167,7 @@ defasks on-wrangler(wrangler app opts body):
   # No questions, no metrics.
   s =: start('Worker (wrangler dev)' argv base get(opts 'ready') dir {'cwd' dist 'env' {'CI' '1' 'WRANGLER_SEND_METRICS' 'false'}})
   reset!: E2E-WHERE 'Worker, '
+  reset!: E2E-SERVER s
   call: body base
   stop: s
 

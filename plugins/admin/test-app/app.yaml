@@ -1,5 +1,5 @@
 # The admin plugin's sign-in, screens and buttons, with a table of notes.
-requires: [rate-limit, html, admin]
+requires: [rate-limit, html, email, admin]
 db: .data/test.sqlite
 secrets: [ADMIN_KEY]
-env: [PUBLIC_URL]
+env: [PUBLIC_URL, ADMIN_EMAIL, EMAIL_PROVIDER, EMAIL_FROM]

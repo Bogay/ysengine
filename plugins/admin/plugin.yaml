@@ -7,4 +7,4 @@ engine: "0.8"
 kind: ys
 requires: [rate-limit, html]
 prefix: admin
-description: The operator's page for a gay-server app - signing in with one key, tables of what the app's plugins keep, buttons that act on a row, and a log of what was done.
+description: The operator's page for a gay-server app - signing in with a passkey, a mailed link or a key, tables of what the app's plugins keep, buttons that act on a row, and a log of what was done.

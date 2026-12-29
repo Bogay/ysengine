@@ -1,15 +1,19 @@
 # GAYmeroom: one server for several games (README.md). Each part is a plugin
 # named here and wired in main.ys.
 port: 7882
-requires: [rate-limit, html, auth, cloud-save, creation-links, shelf, share, admin]
+requires: [rate-limit, html, auth, cloud-save, creation-links, shelf, share, email, admin]
 content: [config]
 db: .data/gaymeroom.sqlite
 blobs: .data/blobs
 # UPLOADS=off takes no new works or accounts; what is there goes on.
 # PUBLIC_URL is the https address it is served at: /admin's cookie is https-only then.
 # SHELF_TITLE is what a launcher shows above the games.
-env: [UPLOADS, PUBLIC_URL, SHELF_TITLE]
-# ADMIN_KEY is the operator's key, for signing in at /admin. DISCORD_PRIVATE, when set, is the
+# ADMIN_EMAIL is the operator's address, for sign-in links to /admin, sent as EMAIL_PROVIDER and
+# EMAIL_FROM say (docs/plugins/email.md).
+env: [UPLOADS, PUBLIC_URL, SHELF_TITLE, ADMIN_EMAIL, EMAIL_PROVIDER, EMAIL_FROM]
+# On Cloudflare the Worker sends them itself (EMAIL_PROVIDER=worker), to that address alone.
+workers: {mail: env:ADMIN_EMAIL}
+# ADMIN_KEY is the operator's key, another way to sign in at /admin, and for scripts. DISCORD_PRIVATE, when set, is the
 # webhook of a Discord channel that gets each problem report too.
 secrets:
   ADMIN_KEY:

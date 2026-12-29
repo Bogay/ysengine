@@ -1,0 +1,370 @@
+# admin: the ways to sign in besides the key (docs/plugins/admin.md, "Ways to
+# sign in"): a link mailed to the operator, and passkeys.
+#
+# A link holds a random token, good once and for ADMIN-LINK-MINUTES; kv keeps
+# only its SHA-256. Opening it (a GET) changes nothing, since mail scanners
+# open links too: the page there has a button.
+#
+# A passkey signs a random challenge, good once and for five minutes. The page's
+# script (ADMIN-SCRIPT) asks the browser and sends what it says as a plain
+# form, so what guards every other form guards these too.
+
+# Minutes a mailed link works for, and the hours a session from one lasts.
+ADMIN-LINK-MINUTES =: 15
+ADMIN-LINK-HOURS =: 1
+
+# Mails in a quarter of an hour, for the whole site: whoever asks, they go to
+# the operator alone, and each link works.
+ADMIN-MAILS =: 3
+
+# Seconds a challenge works for, and seconds after "is it you?" in which
+# someone signed in with a passkey may add or delete one.
+ADMIN-CHALLENGE-SECONDS =: 300
+ADMIN-SURE-SECONDS =: 300
+
+# ---- what there is
+
+# PUBLIC_URL without a slash at its end; nil when it is no address. The Host
+# header is never asked: a client writes it.
+defn- admin-url(req):
+  =>: re-find(/^https?:\/\/[^\/?#]+/ str(get-in(req ['env' 'PUBLIC_URL'])))
+
+defn- admin-host(req): second(re-find(/^https?:\/\/([^\/?#:]+)/ str(get-in(req ['env' 'PUBLIC_URL']))))
+
+# The 'mail' option when it can be used: {'to' address 'send' fn(req msg k)}.
+defn- admin-mail(req):
+  m =: get(req.admin 'mail')
+  =>: when((admin-url(req) && (str(get(m 'to')) != '') && get(m 'send')) m)
+
+# How this request signed in, for the log: key, link, script or the passkey's name.
+defn- admin-who(req):
+  s =: req.admin-session
+  cond:
+    req.admin-api: 'script'
+    get(s 'passkey'): str('passkey ' get(s 'name'))
+    else: str(get(s 'how'))
+
+# ---- sessions
+
+# Sign this browser in for some hours, and go to `to`: `s` says how.
+defn- admin-start(req s hours to):
+  asks:
+    r =: ask-all([random-hex(32) random-hex(16)])
+    at =: admin-session-key(req first(r) identity)
+    session =: merge(s hash-map('csrf' second(r) 'at' req.now 'hours' hours))
+    put =: ask(kv-put(at session (hours * 3600)))
+    when-not get(put 'ok'): admin-refuse(req 503 'store')
+    _ =: admin-log(assoc(req 'admin-session' session) 'admin' 'sign-in' '' 'ok')
+    =>: reply(303 hash-map('location' to 'set-cookie' admin-cookie(req first(r) (hours * 3600))))
+
+# Is a session still good? Not once its passkey is deleted, nor after "sign
+# out everywhere". k gets true or false.
+defn- admin-session-good(s k):
+  ask sql('SELECT (SELECT at FROM admin_since WHERE id = 1) AS since, (SELECT 1 FROM admin_passkeys WHERE id = ?) AS there' get(s 'passkey')):
+    fn(r):
+      row =: first(get(r 'rows'))
+      =>: k(boolean((get(r 'ok') && (get(s 'at') > (get(row 'since') || 0)) && (nil?(get(s 'passkey')) || get(row 'there')))))
+
+# POST /admin/passkeys/sign-out-all: every browser, this one too.
+defn admin-sign-out-all(req):
+  asks:
+    r =: ask(sql('INSERT INTO admin_since (id, at) VALUES (1, ?) ON CONFLICT (id) DO UPDATE SET at = excluded.at' req.now))
+    when-not get(r 'ok'): admin-refuse(req 503 'store')
+    _ =: admin-log(req 'admin' 'sign-out-all' '' 'ok')
+    when req.admin-api: json({'ok' true})
+    =>: reply(303 hash-map('location' '/admin/sign-in' 'set-cookie' admin-cookie(req '' 0)))
+
+# Take what kv keeps under a key, once: of two that ask, one gets it. k gets nil otherwise.
+defn- admin-take(key k):
+  asks:
+    r =: ask(kv-get(key))
+    gone =: if(get(r 'value') ask(kv-delete(key)) nil)
+    =>: k(when(get(gone 'deleted') get(r 'value')))
+
+# A POST from the sign-in page, by nobody yet: from this very site, and
+# not too often from one address.
+defn- admin-knock(req go):
+  over =: fn([_ _] admin-refuse(req 429 'tries'))
+  if admin-own-page?(req):
+    rate-check(req 'admin-sign-in' ADMIN-TRIES 600 rate-by-ip(req) go over)
+    admin-refuse(req 403 'page')
+
+# ---- a link by mail
+
+defn- admin-link-key(token k): ask(sha256(token) \(k(str('admin-link:' _))))
+
+defn- admin-token?(t): string?(t) && boolean(re-matches(/[0-9a-f]{64}/ t))
+
+# POST /admin/sign-in/mail: mail the operator a link.
+defn admin-mail-link(req):
+  over =: fn([_ _] admin-refuse(req 429 'mails'))
+  cond:
+    not(admin-mail(req)): admin-refuse(req 503 'no-key')
+    not(admin-own-page?(req)): admin-refuse(req 403 'page')
+    else: rate-check(req 'admin-mail' ADMIN-MAILS 900 'all' \(admin-mail-new(req)) over)
+
+defn- admin-mail-new(req):
+  asks:
+    token =: ask(random-hex(32))
+    key =: admin-link-key(token identity)
+    put =: ask(kv-put(key hash-map('at' req.now) (ADMIN-LINK-MINUTES * 60)))
+    when-not get(put 'ok'): admin-refuse(req 503 'store')
+    r =: admin-tell(req 'link' str(admin-url(req) '/admin/sign-in/link?token=' token))
+    when-not get(r 'ok'): admin-refuse(req 502 'mail')
+    =>: admin-page(req 200 nil admin-word(req 'sign-in') [{'p.note' admin-word(req 'mailed')}])
+
+# Mail the operator: which mail of admin-mails, and what it is about.
+# Asks; {"ok" true} once the mail is taken.
+defn- admin-tell(req what about):
+  m =: admin-mail(req)
+  words =: get-in(admin-mails [admin-tongue(req) what])
+  title =: str(get(req.admin 'title' 'Admin'))
+  text =: str(get(words 'text') "\n\n" about "\n\n" get(words 'more') "\n\n" time-text(req.now) ' · ' str(req.ip) "\n")
+  msg =: hash-map('to' get(m 'to') 'subject' str(title ' · ' get(words 'subject')) 'text' text)
+  =>: get(m 'send').call(req msg identity)
+
+# GET /admin/sign-in/link?token=..: the link in the mail. It stays good.
+defn admin-link-page(req):
+  token =: get(req.query 'token')
+  asks:
+    when-not admin-token?(token): admin-refuse(req 400 'link')
+    key =: admin-link-key(token identity)
+    r =: ask(kv-get(key))
+    when-not get(r 'value'): admin-refuse(req 400 'link')
+    form =: admin-el('form' {'method' 'post' 'action' '/admin/sign-in/link'} admin-hidden('token' token) admin-el('button' {'type' 'submit' 'class' 'go'} admin-word(req 'sign-in')))
+    =>: admin-page(req 200 nil admin-word(req 'sign-in') [form])
+
+# POST /admin/sign-in/link: use the link up.
+defn admin-link-use(req):
+  token =: when(map?(req.body) get(req.body 'token'))
+  admin-knock req:
+    fn():
+      asks:
+        when-not admin-token?(token): admin-refuse(req 400 'link')
+        key =: admin-link-key(token identity)
+        there =: admin-take(key identity)
+        when-not there: admin-refuse(req 400 'link')
+        =>: admin-start(req {'how' 'link'} ADMIN-LINK-HOURS '/admin/passkeys')
+
+# ---- challenges
+
+# A new challenge for one use: 'sign-in', or the session it is made in.
+defn- admin-challenge(req for):
+  asks:
+    c =: ask(random-hex(32))
+    put =: ask(kv-put(str('admin-challenge:' c) hash-map('for' for) ADMIN-CHALLENGE-SECONDS))
+    when-not get(put 'ok'): admin-refuse(req 503 'store')
+    =>: json(hash-map('ok' true 'challenge' c))
+
+# The challenge that a form brings back, taken: k gets it, or nil when it is
+# none, an old one, or one made for something else.
+defn- admin-challenge-take(req for k):
+  c =: get(req.body 'challenge')
+  if admin-token?(c):
+    admin-take(str('admin-challenge:' c) \(k(when((get(_ 'for') == for) c))))
+    k(nil)
+
+# POST /admin/sign-in/challenge
+defn admin-sign-in-challenge(req):
+  over =: fn([_ _] admin-refuse(req 429 'tries'))
+  cond:
+    not(admin-url(req)): admin-refuse(req 404 'nothing')
+    not(admin-own-page?(req)): admin-refuse(req 403 'page')
+    else: rate-check(req 'admin-challenge' 30 600 rate-by-ip(req) \(admin-challenge(req 'sign-in')) over)
+
+# POST /admin/passkeys/challenge, for someone signed in.
+defn admin-passkeys-challenge(req):
+  if((admin-url(req) && req.admin-key) admin-challenge(req req.admin-key) admin-refuse(req 404 'nothing'))
+
+# ---- passkeys
+
+# The kept passkey that signed what a form brings, or nil: k gets its row.
+# What was wrong goes to the server's log, not to the page. (Only a reply ends
+# an `asks` block early, so nothing here may count on a `when` that gives nil.)
+defn- admin-passkey-of(req for k):
+  asks:
+    c =: admin-challenge-take(req for identity)
+    r =: ask(sql('SELECT id, key, name FROM admin_passkeys WHERE id = ? AND host = ?' str(get(req.body 'id')) admin-host(req)))
+    row =: first(get(r 'rows'))
+    said =: select-keys(req.body ['client' 'auth' 'signature'])
+    checked =: if((c && row) ask(passkey-check(said get(row 'key') hash-map('challenge' c 'url' admin-url(req)))) {'error' 'an unknown passkey, or an old challenge'})
+    good =: get(checked 'ok') == true
+    _ =: when-not(good admin-note(get(checked 'error')))
+    _ =: if(good ask(sql('UPDATE admin_passkeys SET used_at = ?, can_sync = ?, synced = ? WHERE id = ?' req.now if(get(checked 'can-sync') 1 0) if(get(checked 'synced') 1 0) get(row 'id'))) nil)
+    =>: k(when(good row))
+
+defn- admin-note(text):
+  say: str('[admin] passkey refused, ' text)
+
+# POST /admin/sign-in/passkey
+defn admin-passkey-in(req):
+  admin-knock req:
+    fn():
+      asks:
+        when-not (map?(req.body) && admin-url(req)): admin-refuse(req 401 'passkey')
+        row =: admin-passkey-of(req 'sign-in' identity)
+        when-not row: admin-refuse(req 401 'passkey')
+        =>: admin-start(req hash-map('how' 'passkey' 'passkey' get(row 'id') 'name' get(row 'name')) ADMIN-HOURS '/admin')
+
+# May this session add and delete passkeys now? One from a passkey only
+# just after it was asked again, so that a browser left open can't.
+defn- admin-sure?(req):
+  s =: req.admin-session
+  =>: req.admin-api || nil?(get(s 'passkey')) || ((get(s 'sure') || 0) > req.now)
+
+# POST /admin/passkeys/confirm: "is it you?"
+defn admin-passkey-confirm(req):
+  s =: req.admin-session
+  asks:
+    when-not s: admin-refuse(req 404 'nothing')
+    row =: admin-passkey-of(req req.admin-key identity)
+    when-not row: admin-refuse(req 401 'passkey')
+    left =: quot(((get(s 'at') + (get(s 'hours') * 3600000)) - req.now) 1000)
+    put =: ask(kv-put(req.admin-key assoc(s 'sure' (req.now + (ADMIN-SURE-SECONDS * 1000))) max(1 left)))
+    when-not get(put 'ok'): admin-refuse(req 503 'store')
+    =>: redirect(303 '/admin/passkeys')
+
+# POST /admin/passkeys/add: keep the passkey that the page made.
+defn admin-passkey-add(req):
+  name =: clojure::string/trim(str(get(req.body 'name')))
+  asks:
+    when-not (req.admin-key && admin-url(req)): admin-refuse(req 404 'nothing')
+    when-not admin-sure?(req): admin-refuse(req 403 'sure')
+    when ((name == '') || (count(name) > 60) || re-find(/[\x00-\x1f\x7f]/ name)): admin-refuse(req 400 'name')
+    c =: admin-challenge-take(req req.admin-key identity)
+    when-not c: admin-refuse(req 400 'passkey')
+    made =: ask(passkey-made(select-keys(req.body ['client' 'auth' 'key']) hash-map('challenge' c 'url' admin-url(req))))
+    _ =: when-not(get(made 'ok') admin-note(get(made 'error')))
+    when-not get(made 'ok'): admin-refuse(req 400 'passkey')
+    r =: ask(sql('INSERT INTO admin_passkeys (id, key, host, name, can_sync, synced, made_at) VALUES (?, ?, ?, ?, ?, ?, ?)' get(made 'id') get(made 'key') admin-host(req) name if(get(made 'can-sync') 1 0) if(get(made 'synced') 1 0) req.now))
+    when-not get(r 'ok'): admin-refuse(req 503 'store')
+    _ =: admin-log(req 'admin' 'passkey-add' name 'ok')
+    _ =: admin-notice(req 'added' name)
+    =>: redirect(303 '/admin/passkeys')
+
+# POST /admin/passkeys/delete: its browsers are signed out with it.
+defn admin-passkey-delete(req):
+  id =: str(when(map?(req.body) get(req.body 'id')))
+  asks:
+    when-not admin-sure?(req): admin-refuse(req 403 'sure')
+    r =: ask(sql('SELECT (SELECT name FROM admin_passkeys WHERE id = ?) AS name, (SELECT count(*) FROM admin_passkeys WHERE host = ? AND id <> ?) AS others' id admin-host(req) id))
+    name =: get(first(get(r 'rows')) 'name')
+    when-not name: admin-refuse(req 404 'nothing')
+    when-not (get(req.admin 'key') || admin-mail(req) || (get(first(get(r 'rows')) 'others') > 0)): admin-refuse(req 409 'last')
+    gone =: ask(sql('DELETE FROM admin_passkeys WHERE id = ?' id))
+    when-not get(gone 'ok'): admin-refuse(req 503 'store')
+    _ =: admin-log(req 'admin' 'passkey-delete' name 'ok')
+    _ =: admin-notice(req 'deleted' name)
+    when req.admin-api: json({'ok' true})
+    =>: redirect(303 '/admin/passkeys')
+
+# Tell the operator by mail that a passkey came or went, when there is mail.
+# A mail that fails changes nothing: the log has it.
+defn- admin-notice(req what name):
+  when admin-mail(req): admin-tell(req what name)
+
+# GET /admin/passkeys
+defn admin-passkeys-page(req):
+  asks:
+    r =: ask(sql('SELECT id, host, name, can_sync, synced, made_at, used_at FROM admin_passkeys ORDER BY made_at'))
+    when-not get(r 'ok'): admin-refuse(req 503 'store')
+    =>: admin-answer(req \(admin-passkeys-show(req get(r 'rows'))) hash-map('ok' true 'rows' get(r 'rows')))
+
+defn- admin-passkeys-show(req rows):
+  w =: \(admin-word(req _))
+  sure =: admin-sure?(req)
+  here =: admin-host(req)
+  cell =: \(hash-map('td' [_]))
+  gone =:
+    fn(p): admin-form-of(req '/admin/passkeys/delete' [admin-hidden('id' get(p 'id')) admin-el('button' {'type' 'submit' 'class' 'bad'} w('delete'))])
+  line =:
+    fn(p):
+      where =: if((get(p 'host') == here) w(if((get(p 'can_sync') == 1) 'syncs' 'stays')) str(w('elsewhere') ' ' get(p 'host')))
+      cells =: vector(cell(get(p 'name')) cell(where) cell(admin-value(req 'time' get(p 'made_at'))) cell(admin-value(req 'time' get(p 'used_at'))))
+      =>: hash-map('tr' if(sure conj(cells cell(gone(p))) cells))
+  heads =: mapv(\(admin-el('th' {'scope' 'col'} w(_))) if(sure ['name' 'where' 'made' 'used' 'delete'] ['name' 'where' 'made' 'used']))
+  table =: when(seq(rows) {'div.wide' {'table' [{'thead' {'tr' heads}} {'tbody' mapv(line rows)}]}})
+  field =: hash-map('label' [w('name') admin-el('input' {'name' 'name' 'required' true 'maxlength' 60 'placeholder' w('name-of')})])
+  have =: clojure::string/join(' ' map(\(get(_ 'id')) filter(\(get(_ 'host') == here) rows)))
+  title =: str(get(req.admin 'title' 'Admin') ' admin')
+  attrs =: hash-map('data-passkey' 'make' 'data-challenge' '/admin/passkeys/challenge' 'data-title' title 'data-have' have)
+  add =: admin-passkey-form(req '/admin/passkeys/add' attrs w('add') [admin-hidden('csrf' get(req.admin-session 'csrf')) field])
+  ask-again =: admin-passkey-form(req '/admin/passkeys/confirm' {'data-passkey' 'use' 'data-challenge' '/admin/passkeys/challenge'} w('confirm') [admin-hidden('csrf' get(req.admin-session 'csrf'))])
+  change =:
+    cond:
+      nil?(here): hash-map('p.note.wrong' w('no-url'))
+      sure: hash-map('div' [{'h2' w('add')} add])
+      else: hash-map('div' [{'p' w('confirm-why')} ask-again])
+  all =: admin-form-of(req '/admin/passkeys/sign-out-all' [admin-el('button' {'type' 'submit'} w('sign-out-all'))])
+  =>: admin-page(assoc(req 'admin-script' true) 200 'passkeys' w('passkeys') [{'p.soft' w('passkeys-why')} (table || {'p.soft' w('empty')}) change {'h2' w('sign-out')} all])
+
+# A form that the page's script fills by asking the browser for a passkey.
+defn- admin-passkey-form(req action attrs title kids):
+  w =: \(admin-word(req _))
+  all =: merge(attrs hash-map('method' 'post' 'action' action 'class' 'row' 'data-no' w('passkey-no') 'data-old' w('passkey-old')))
+  =>: apply(admin-el 'form' all concat(kids [admin-el('button' {'type' 'submit' 'class' 'go'} title) {'p.soft' ''}]))
+
+# GET /admin/passkeys.js: the one script there is.
+defn admin-script(req): text(200 ADMIN-SCRIPT {'content-type' 'text/javascript; charset=utf-8' 'cache-control' 'no-store' 'x-content-type-options' 'nosniff'})
+
+# Asks the browser for a passkey when such a form is sent, puts what it says
+# into the form's hidden fields, and sends it.
+ADMIN-SCRIPT =:: |
+  'use strict';
+  const b64 = (b) => btoa(String.fromCharCode(...new Uint8Array(b))).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  const plain = (s) => Uint8Array.from(atob(s.replaceAll('-', '+').replaceAll('_', '/')), (c) => c.charCodeAt(0));
+  const bytes = (hex) => Uint8Array.from(hex.match(/../g), (x) => parseInt(x, 16));
+
+  async function make(form, challenge) {
+    const { title, have } = form.dataset;
+    const c = await navigator.credentials.create({ publicKey: {
+      rp: { name: title },
+      // One operator, so one user: the id says nothing about anyone.
+      user: { id: new TextEncoder().encode('gay-server admin'), name: title, displayName: title },
+      challenge,
+      pubKeyCredParams: [-7, -257, -8].map((alg) => ({ type: 'public-key', alg })),
+      authenticatorSelection: { residentKey: 'required', requireResidentKey: true, userVerification: 'required' },
+      excludeCredentials: have.split(' ').filter(Boolean).map((id) => ({ type: 'public-key', id: plain(id) })),
+    } });
+    const r = c.response;
+    return { client: b64(r.clientDataJSON), auth: b64(r.getAuthenticatorData()), key: b64(r.getPublicKey()) };
+  }
+
+  async function use(form, challenge) {
+    const c = await navigator.credentials.get({ publicKey: { challenge, userVerification: 'required' } });
+    const r = c.response;
+    return { id: b64(c.rawId), client: b64(r.clientDataJSON), auth: b64(r.authenticatorData), signature: b64(r.signature) };
+  }
+
+  function put(form, name, value) {
+    let field = form.querySelector(`input[type=hidden][name=${name}]`);
+    if (!field) {
+      field = Object.assign(document.createElement('input'), { type: 'hidden', name });
+      form.append(field);
+    }
+    field.value = value;
+  }
+
+  for (const form of document.querySelectorAll('form[data-passkey]')) {
+    const said = form.querySelector('p');
+    if (!window.PublicKeyCredential?.prototype || !AuthenticatorAttestationResponse.prototype.getPublicKey) {
+      said.textContent = form.dataset.old;
+      form.querySelector('button').disabled = true;
+      continue;
+    }
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      said.textContent = '';
+      try {
+        const csrf = form.querySelector('input[name=csrf]')?.value ?? '';
+        const r = await fetch(form.dataset.challenge, { method: 'POST', body: new URLSearchParams({ csrf }) });
+        if (!r.ok) throw new Error(`${r.status}`);
+        const { challenge } = await r.json();
+        const got = await (form.dataset.passkey === 'make' ? make : use)(form, bytes(challenge));
+        for (const [name, value] of Object.entries({ ...got, challenge })) put(form, name, value);
+        form.submit();
+      } catch (err) {
+        said.textContent = `${form.dataset.no} (${err.name}: ${err.message})`;
+      }
+    });
+  }
