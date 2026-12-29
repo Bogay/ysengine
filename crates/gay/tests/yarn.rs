@@ -1,6 +1,6 @@
 //! Yarn Spinner's own test plans (crates/gay-yarn/tests/yarn-spinner, MIT),
 //! played through the yarn plugin's runner: each script is compiled by the
-//! yarn native plugin and run by `dlg-start`, `dlg-step` and `dlg-choose`
+//! yarn native plugin and run by `dlg/start`, `dlg/step` and `dlg/choose`
 //! the way Yarn Spinner's test harness runs it, and what the dialogue shows
 //! (lines, options, commands) must be what the plan says.
 
@@ -122,27 +122,27 @@ defn t-drain(s out):
 
 defn t-run(s run):
   opts =: hash-map("functions" FNS "saliency" get(run "saliency" "best"))
-  s1 =: reduce-kv(fn([acc k v] dlg-set(acc k v)) s get(run "sets" {}))
-  s2 =: dlg-start(s1 get(run "start" "Start") opts)
+  s1 =: reduce-kv(fn([acc k v] dlg/set(acc k v)) s get(run "sets" {}))
+  s2 =: dlg/start(s1 get(run "start" "Start") opts)
   loop [st s2 out [] sel get(run "selects" []) n 0]:
     r =: t-drain(st out)
     st2 =: r.0
     out2 =: r.1
-    status =: dlg-status(st2)
+    status =: dlg/status(st2)
     cond:
       (n > 5000): vector(st2 conj(out2 "too many steps"))
-      (status == "line"): recur(dlg-step(st2 opts) conj(out2 t-say("line" get(dlg-line(st2) "full"))) sel (n + 1))
-      (status == "wait"): recur(dlg-step(st2 opts) out2 sel (n + 1))
+      (status == "line"): recur(dlg/step(st2 opts) conj(out2 t-say("line" get(dlg/line(st2) "full"))) sel (n + 1))
+      (status == "wait"): recur(dlg/step(st2 opts) out2 sel (n + 1))
       (status == "options"):
-        shown =: map(t-option dlg-options(st2))
+        shown =: map(t-option dlg/options(st2))
         k =: first(sel)
         if k:
-          then: recur(dlg-choose(st2 (k - 1) opts) vec(concat(out2 shown vector(str("select" ":" " " k)))) rest(sel) (n + 1))
+          then: recur(dlg/choose(st2 (k - 1) opts) vec(concat(out2 shown vector(str("select" ":" " " k)))) rest(sel) (n + 1))
           else: vector(st2 vec(concat(out2 shown vector("no select left"))))
       else: vector(st2 conj(out2 "stop"))
 
 defn t-case-run(c):
-  s0 =: dlg-load(hash-map("seed" 1) get(c "files"))
+  s0 =: dlg/load(hash-map("seed" 1) get(c "files"))
   r =: reduce(fn([acc run] t-run-into(acc run)) vector(s0 vector()) get(c "runs"))
   =>: r.1
 

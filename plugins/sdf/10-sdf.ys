@@ -7,16 +7,16 @@
 #   ["round" r shape]  ["ring" width shape]
 #   ["union" shape...]  ["intersect" shape...]  ["subtract" a b]
 #   ["smooth-union" k shape...]  ["smooth-intersect" k shape...]  ["smooth-subtract" k a b]
-# sdf-define makes a shader for a shape's structure once, at load; then
-# sdf-draw draws any shape of that structure, its numbers sent as params,
-# and sdf-distance measures the same shape on the CPU:
-#   blob =: sdf-define("blob" ["smooth-union" 12 ["circle" 30] ["move" 40 0 ["box" 50 30]]])
-#   sdf-draw("blob" ["smooth-union" k ["circle" r] ["move" x 0 ["box" 50 30]]] {"color" "#f84"})
-#   sdf-inside?(shape [mx my])
+# sdf/define makes a shader for a shape's structure once, at load; then
+# sdf/draw draws any shape of that structure, its numbers sent as params,
+# and sdf/distance measures the same shape on the CPU:
+#   blob =: sdf/define("blob" ["smooth-union" 12 ["circle" 30] ["move" 40 0 ["box" 50 30]]])
+#   sdf/draw("blob" ["smooth-union" k ["circle" r] ["move" x 0 ["box" 50 30]]] {"color" "#f84"})
+#   sdf/inside?(shape [mx my])
 
 # Each op: how many numbers come first, then which shapes: 0 none, 1 one,
 # 2 two, "n" one or more.
-sdf-impl-spec =::
+sdf/impl-spec =::
   circle: [1, 0]
   box: [2, 0]
   segment: [4, 0]
@@ -33,17 +33,17 @@ sdf-impl-spec =::
   smooth-intersect: [1, n]
   smooth-subtract: [1, 2]
 
-# Shape structures by shader name (sdf-define), to check sdf-draw's shapes.
-sdf-impl-defined =: atom({})
+# Shape structures by shader name (sdf/define), to check sdf/draw's shapes.
+sdf/impl-defined =: atom({})
 
-defn sdf-impl-op(shape):
+defn- impl-op(shape):
   op =: when((vector?(shape) && seq(shape)) first(shape))
   =>: when((string?(op) || keyword?(op) || symbol?(op)) name(op))
 
 # The shape if it is well formed; otherwise throws, naming the bad part.
-defn sdf-check(shape):
-  op =: sdf-impl-op(shape)
-  spec =: get(sdf-impl-spec op)
+defn sdf/check(shape):
+  op =: impl-op(shape)
+  spec =: get(sdf/impl-spec op)
   when-not spec:
     throw: ex-info(str("not an sdf shape - " pr-str(shape)) {})
   n =: spec.0
@@ -57,19 +57,19 @@ defn sdf-check(shape):
       else: (count(kids) == want)
   when-not ok:
     throw: ex-info(str("sdf " op " needs " if((want == "n") "one or more" want) " shape(s) - " pr-str(shape)) {})
-  doseq [k kids]: sdf-check(k)
+  doseq [k kids]: sdf/check(k)
   =>: shape
 
-# The shape's numbers, in order (what sdf-draw sends to the shader).
-defn sdf-numbers(shape):
-  n =: get(sdf-impl-spec sdf-impl-op(shape)).0
-  =>: vec(concat(take(n rest(shape)) mapcat(sdf-numbers drop(inc(n) shape))))
+# The shape's numbers, in order (what sdf/draw sends to the shader).
+defn sdf/numbers(shape):
+  n =: get(sdf/impl-spec impl-op(shape)).0
+  =>: vec(concat(take(n rest(shape)) mapcat(sdf/numbers drop(inc(n) shape))))
 
 # The shape without its numbers: shapes with the same one share a shader.
-defn sdf-structure(shape):
-  op =: sdf-impl-op(shape)
-  n =: get(sdf-impl-spec op).0
-  =>: vec(cons(op mapv(sdf-structure drop(inc(n) shape))))
+defn sdf/structure(shape):
+  op =: impl-op(shape)
+  n =: get(sdf/impl-spec op).0
+  =>: vec(cons(op mapv(sdf/structure drop(inc(n) shape))))
 
 #--------------------------------------------------------------- the GPU side
 
@@ -123,7 +123,7 @@ defshader-fn sdf-smax(a b k): 0 - sdf-smin((- a) (- b) k)
 
 # Colour a distance: fill with color, an outline line wide in line-color,
 # and a glow fading over about glow pixels; edges antialiased. The glow's
-# tail is lowered and rescaled so it reaches 0 at 4 x glow, where sdf-draw's
+# tail is lowered and rescaled so it reaches 0 at 4 x glow, where sdf/draw's
 # rect ends (0.6 * e^-4 left there shows as a lit box in linear light).
 defshader-fn sdf-shade(d color line line-color glow):
   aa =: max(fwidth(d) 0.0001)
@@ -135,130 +135,130 @@ defshader-fn sdf-shade(d color line line-color glow):
   fa =: max(fill halo) * color.a
   =>: vec4(mix(color.rgb line-color.rgb ea) (ea + (fa * (1 - ea))))
 
-defn sdf-impl-sym(s): symbol(s)
+defn- impl-sym(s): symbol(s)
 
-defn sdf-impl-call(f args): apply(list sdf-impl-sym(f) args)
+defn- impl-call(f args): apply(list impl-sym(f) args)
 
-defn sdf-impl-v(i): list(sdf-impl-sym("get") sdf-impl-sym("vals") i)
+defn- impl-v(i): list(impl-sym("get") impl-sym("vals") i)
 
-defn sdf-impl-pt(i): sdf-impl-call("vec2" [sdf-impl-v(i) sdf-impl-v(inc(i))])
+defn- impl-pt(i): impl-call("vec2" [impl-v(i) impl-v(inc(i))])
 
-defn sdf-impl-in(e body): list(sdf-impl-sym("let") vector(sdf-impl-sym("p") e) body)
+defn- impl-in(e body): list(impl-sym("let") vector(impl-sym("p") e) body)
 
-defn sdf-impl-fold(f forms k):
-  reduce(fn([a b] sdf-impl-call(f [a b k])) forms)
+defn- impl-fold(f forms k):
+  reduce(fn([a b] impl-call(f [a b k])) forms)
 
 # [form next-index]: the shader expression for a shape whose numbers start
 # at vals index i, measured at p.
-defn sdf-impl-gpu(shape i):
-  op =: sdf-impl-op(shape)
-  n =: get(sdf-impl-spec op).0
+defn- impl-gpu(shape i):
+  op =: impl-op(shape)
+  n =: get(sdf/impl-spec op).0
   step =:
     fn(acc kid):
-      r =: sdf-impl-gpu(kid acc.1)
+      r =: impl-gpu(kid acc.1)
       =>: vector(conj(acc.0 r.0) r.1)
   kids =: reduce(step [[] (i + n)] drop(inc(n) shape))
   fs =: kids.0
-  p =: sdf-impl-sym("p")
-  v =: sdf-impl-v
+  p =: impl-sym("p")
+  v =: impl-v
   form =:
     cond:
-      (op == "circle"): sdf-impl-call("sdf-circle" [p v(i)])
-      (op == "box"): sdf-impl-call("sdf-box" [p sdf-impl-call("*" [0.5 sdf-impl-pt(i)])])
-      (op == "segment"): sdf-impl-call("sdf-segment" [p sdf-impl-pt(i) sdf-impl-pt(i + 2)])
-      (op == "triangle"): sdf-impl-call("sdf-triangle" [p sdf-impl-pt(i) sdf-impl-pt(i + 2) sdf-impl-pt(i + 4)])
-      (op == "move"): sdf-impl-in(sdf-impl-call("-" [p sdf-impl-pt(i)]) fs.0)
-      (op == "rotate"): sdf-impl-in(sdf-impl-call("sdf-turn" [p v(i)]) fs.0)
-      (op == "scale"): sdf-impl-call("*" [sdf-impl-in(sdf-impl-call("/" [p v(i)]) fs.0) v(i)])
-      (op == "round"): sdf-impl-call("-" [fs.0 v(i)])
-      (op == "ring"): sdf-impl-call("-" [sdf-impl-call("abs" [fs.0]) sdf-impl-call("*" [0.5 v(i)])])
-      (op == "union"): if((count(fs) == 1) fs.0 sdf-impl-call("min" fs))
-      (op == "intersect"): if((count(fs) == 1) fs.0 sdf-impl-call("max" fs))
-      (op == "subtract"): sdf-impl-call("max" [fs.0 sdf-impl-call("-" [fs.1])])
-      (op == "smooth-union"): sdf-impl-fold("sdf-smin" fs v(i))
-      (op == "smooth-intersect"): sdf-impl-fold("sdf-smax" fs v(i))
-      else: sdf-impl-call("sdf-smax" [fs.0 sdf-impl-call("-" [fs.1]) v(i)])
+      (op == "circle"): impl-call("sdf-circle" [p v(i)])
+      (op == "box"): impl-call("sdf-box" [p impl-call("*" [0.5 impl-pt(i)])])
+      (op == "segment"): impl-call("sdf-segment" [p impl-pt(i) impl-pt(i + 2)])
+      (op == "triangle"): impl-call("sdf-triangle" [p impl-pt(i) impl-pt(i + 2) impl-pt(i + 4)])
+      (op == "move"): impl-in(impl-call("-" [p impl-pt(i)]) fs.0)
+      (op == "rotate"): impl-in(impl-call("sdf-turn" [p v(i)]) fs.0)
+      (op == "scale"): impl-call("*" [impl-in(impl-call("/" [p v(i)]) fs.0) v(i)])
+      (op == "round"): impl-call("-" [fs.0 v(i)])
+      (op == "ring"): impl-call("-" [impl-call("abs" [fs.0]) impl-call("*" [0.5 v(i)])])
+      (op == "union"): if((count(fs) == 1) fs.0 impl-call("min" fs))
+      (op == "intersect"): if((count(fs) == 1) fs.0 impl-call("max" fs))
+      (op == "subtract"): impl-call("max" [fs.0 impl-call("-" [fs.1])])
+      (op == "smooth-union"): impl-fold("sdf-smin" fs v(i))
+      (op == "smooth-intersect"): impl-fold("sdf-smax" fs v(i))
+      else: impl-call("sdf-smax" [fs.0 impl-call("-" [fs.1]) v(i)])
   =>: vector(form kids.1)
 
 # Most numbers a shape can have: the params share 56 floats with the
 # drawing's own (origin, extent, line, glow and line-color take 12).
-sdf-max-numbers =: 44
+sdf/max-numbers =: 44
 
 # Make shader `name` for shapes with the structure of `shape` (any numbers).
 # Call it at the top level, as defshader is, before the view draws.
-defn sdf-define(name shape):
-  sdf-check: shape
-  n =: count(sdf-numbers(shape))
-  when (n > sdf-max-numbers):
-    throw: ex-info(str("sdf-define " name " - the shape has " n " numbers, more than " sdf-max-numbers) {})
-  sym =: sdf-impl-sym
-  binds =: vector(sym("vals") list(sym("param") sym("float") max(n 1)) sym("origin") list(sym("param") sym("vec2")) sym("extent") list(sym("param") sym("vec2")) sym("line-color") list(sym("param") sym("vec4")) sym("p") sdf-impl-call("+" [sym("origin") sdf-impl-call("*" [sym("uv") sym("extent")])]))
-  shade =: sdf-impl-call("sdf-shade" [sdf-impl-gpu(shape 0).0 sym("color") sym("line") sym("line-color") sym("glow")])
+defn sdf/define(name shape):
+  sdf/check: shape
+  n =: count(sdf/numbers(shape))
+  when (n > sdf/max-numbers):
+    throw: ex-info(str("sdf/define " name " - the shape has " n " numbers, more than " sdf/max-numbers) {})
+  sym =: impl-sym
+  binds =: vector(sym("vals") list(sym("param") sym("float") max(n 1)) sym("origin") list(sym("param") sym("vec2")) sym("extent") list(sym("param") sym("vec2")) sym("line-color") list(sym("param") sym("vec4")) sym("p") impl-call("+" [sym("origin") impl-call("*" [sym("uv") sym("extent")])]))
+  shade =: impl-call("sdf-shade" [impl-gpu(shape 0).0 sym("color") sym("line") sym("line-color") sym("glow")])
   body =: list(sym("let") binds shade)
   form =: list(sym("defn") sym("fs") vector(sym("uv") sym("color")) body)
-  swap!: sdf-impl-defined assoc name sdf-structure(shape)
+  swap!: sdf/impl-defined assoc name sdf/structure(shape)
   swap!: engine-shaders assoc name shader-info(form)
   =>: name
 
 #--------------------------------------------------------------- the CPU side
 
-defn sdf-impl-len(x y): clojure::math/sqrt((x * x) + (y * y))
+defn- impl-len(x y): clojure::math/sqrt((x * x) + (y * y))
 
-defn sdf-impl-clamp(x lo hi): max(lo min(x hi))
+defn- impl-clamp(x lo hi): max(lo min(x hi))
 
-defn sdf-impl-smin(a b k):
+defn- impl-smin(a b k):
   kk =: max(k 0.0001)
-  h =: sdf-impl-clamp((0.5 + (0.5 * ((b - a) / kk))) 0 1)
+  h =: impl-clamp((0.5 + (0.5 * ((b - a) / kk))) 0 1)
   =>: ((b * (1 - h)) + (a * h)) - (kk * h * (1 - h))
 
-defn sdf-impl-smax(a b k): 0 - sdf-impl-smin((- a) (- b) k)
+defn- impl-smax(a b k): 0 - impl-smin((- a) (- b) k)
 
-defn sdf-impl-sign(x):
+defn- impl-sign(x):
   cond:
     (x > 0): 1
     (x < 0): -1
     else: 0
 
-defn sdf-impl-seg(px py ax ay bx by):
+defn- impl-seg(px py ax ay bx by):
   pax =: px - ax
   pay =: py - ay
   bax =: bx - ax
   bay =: by - ay
   bb =: (bax * bax) + (bay * bay)
-  h =: if((bb > 0) sdf-impl-clamp((((pax * bax) + (pay * bay)) / bb) 0 1) 0)
-  =>: sdf-impl-len((pax - (bax * h)) (pay - (bay * h)))
+  h =: if((bb > 0) impl-clamp((((pax * bax) + (pay * bay)) / bb) 0 1) 0)
+  =>: impl-len((pax - (bax * h)) (pay - (bay * h)))
 
-defn sdf-impl-tri(px py n):
+defn- impl-tri(px py n):
   pts =: vector([n.0 n.1] [n.2 n.3] [n.4 n.5])
-  edge =: \(sdf-impl-seg(px py get(pts _).0 get(pts _).1 get(pts mod(inc(_) 3)).0 get(pts mod(inc(_) 3)).1))
+  edge =: \(impl-seg(px py get(pts _).0 get(pts _).1 get(pts mod(inc(_) 3)).0 get(pts mod(inc(_) 3)).1))
   d =: min(edge(0) edge(1) edge(2))
   # Inside when p is on the same side of all three edges.
   side =:
     fn(i):
       a =: get(pts i)
       b =: get(pts mod(inc(i) 3))
-      =>: sdf-impl-sign((((b.0 - a.0) * (py - a.1)) - ((b.1 - a.1) * (px - a.0))))
+      =>: impl-sign((((b.0 - a.0) * (py - a.1)) - ((b.1 - a.1) * (px - a.0))))
   s =: mapv(side [0 1 2])
   inside =: ((s.0 >= 0) && (s.1 >= 0) && (s.2 >= 0)) || ((s.0 <= 0) && (s.1 <= 0) && (s.2 <= 0))
   =>: if(inside (- d) d)
 
 # The signed distance from point p ([x y]) to the shape: below 0 inside.
-defn sdf-distance(shape p):
-  op =: sdf-impl-op(shape)
-  n =: get(sdf-impl-spec op).0
+defn sdf/distance(shape p):
+  op =: impl-op(shape)
+  n =: get(sdf/impl-spec op).0
   a =: vec(take(n rest(shape)))
   kids =: vec(drop(inc(n) shape))
   x =: p.0
   y =: p.1
-  d =: \(sdf-distance(_1 _2))
+  d =: \(sdf/distance(_1 _2))
   cond:
-    (op == "circle"): sdf-impl-len(x y) - a.0
+    (op == "circle"): impl-len(x y) - a.0
     (op == "box"):
       qx =: abs(x) - (a.0 / 2)
       qy =: abs(y) - (a.1 / 2)
-      =>: sdf-impl-len(max(qx 0) max(qy 0)) + min(max(qx qy) 0)
-    (op == "segment"): sdf-impl-seg(x y a.0 a.1 a.2 a.3)
-    (op == "triangle"): sdf-impl-tri(x y a)
+      =>: impl-len(max(qx 0) max(qy 0)) + min(max(qx qy) 0)
+    (op == "segment"): impl-seg(x y a.0 a.1 a.2 a.3)
+    (op == "triangle"): impl-tri(x y a)
     (op == "move"): d(kids.0 [(x - a.0) (y - a.1)])
     (op == "rotate"):
       c =: clojure::math/cos(a.0)
@@ -270,82 +270,82 @@ defn sdf-distance(shape p):
     (op == "union"): apply(min map(\(d(_ p)) kids))
     (op == "intersect"): apply(max map(\(d(_ p)) kids))
     (op == "subtract"): max(d(kids.0 p) (- d(kids.1 p)))
-    (op == "smooth-union"): reduce(\(sdf-impl-smin(_1 _2 a.0)) map(\(d(_ p)) kids))
-    (op == "smooth-intersect"): reduce(\(sdf-impl-smax(_1 _2 a.0)) map(\(d(_ p)) kids))
-    (op == "smooth-subtract"): sdf-impl-smax(d(kids.0 p) (- d(kids.1 p)) a.0)
+    (op == "smooth-union"): reduce(\(impl-smin(_1 _2 a.0)) map(\(d(_ p)) kids))
+    (op == "smooth-intersect"): reduce(\(impl-smax(_1 _2 a.0)) map(\(d(_ p)) kids))
+    (op == "smooth-subtract"): impl-smax(d(kids.0 p) (- d(kids.1 p)) a.0)
     else: throw(ex-info(str("not an sdf shape - " pr-str(shape)) {}))
 
 # Whether point p is inside the shape (or within pad pixels of it).
-defn sdf-inside?:
-  (shape p): sdf-inside?(shape p 0)
-  (shape p pad): sdf-distance(shape p) <= pad
+defn sdf/inside?:
+  (shape p): sdf/inside?(shape p 0)
+  (shape p pad): sdf/distance(shape p) <= pad
 
-defn sdf-impl-box-of(pts):
+defn- impl-box-of(pts):
   xs =: map(first pts)
   ys =: map(second pts)
   =>: vector(apply(min xs) apply(min ys) apply(max xs) apply(max ys))
 
-defn sdf-impl-grow(b g): vector((b.0 - g) (b.1 - g) (b.2 + g) (b.3 + g))
+defn- impl-grow(b g): vector((b.0 - g) (b.1 - g) (b.2 + g) (b.3 + g))
 
 # A box [x0 y0 x1 y1] the shape stays inside (not always the tightest).
-defn sdf-bounds(shape):
-  op =: sdf-impl-op(shape)
-  n =: get(sdf-impl-spec op).0
+defn sdf/bounds(shape):
+  op =: impl-op(shape)
+  n =: get(sdf/impl-spec op).0
   a =: vec(take(n rest(shape)))
-  bs =: mapv(sdf-bounds drop(inc(n) shape))
-  all =: \(sdf-impl-box-of(mapcat(\(vector([_.0 _.1] [_.2 _.3])) _)))
+  bs =: mapv(sdf/bounds drop(inc(n) shape))
+  all =: \(impl-box-of(mapcat(\(vector([_.0 _.1] [_.2 _.3])) _)))
   cond:
     (op == "circle"): vector((- a.0) (- a.0) a.0 a.0)
     (op == "box"): vector((a.0 / -2) (a.1 / -2) (a.0 / 2) (a.1 / 2))
-    (op == "segment"): sdf-impl-box-of([[a.0 a.1] [a.2 a.3]])
-    (op == "triangle"): sdf-impl-box-of([[a.0 a.1] [a.2 a.3] [a.4 a.5]])
+    (op == "segment"): impl-box-of([[a.0 a.1] [a.2 a.3]])
+    (op == "triangle"): impl-box-of([[a.0 a.1] [a.2 a.3] [a.4 a.5]])
     (op == "move"): vector((bs.0.0 + a.0) (bs.0.1 + a.1) (bs.0.2 + a.0) (bs.0.3 + a.1))
     (op == "rotate"):
       b =: bs.0
       c =: clojure::math/cos(a.0)
       s =: clojure::math/sin(a.0)
       turn =: \(vector(((c * _.0) - (s * _.1)) ((s * _.0) + (c * _.1))))
-      =>: sdf-impl-box-of(map(turn [[b.0 b.1] [b.2 b.1] [b.0 b.3] [b.2 b.3]]))
+      =>: impl-box-of(map(turn [[b.0 b.1] [b.2 b.1] [b.0 b.3] [b.2 b.3]]))
     (op == "scale"): mapv(\(_ * a.0) bs.0)
-    (op == "round"): sdf-impl-grow(bs.0 a.0)
-    (op == "ring"): sdf-impl-grow(bs.0 (a.0 / 2))
+    (op == "round"): impl-grow(bs.0 a.0)
+    (op == "ring"): impl-grow(bs.0 (a.0 / 2))
     (op == "union"): all(bs)
-    (op == "smooth-union"): sdf-impl-grow(all(bs) a.0)
+    (op == "smooth-union"): impl-grow(all(bs) a.0)
     (op == "intersect"): bs.0
     (op == "smooth-intersect"): bs.0
     else: bs.0
 
-defn sdf-impl-lin(c):
+defn- impl-lin(c):
   if((c <= 0.04045) (c / 12.92) clojure::math/pow(((c + 0.055) / 1.055) 2.4))
 
-# A draw command for shape with the shader sdf-define made as name; the
+# A draw command for shape with the shader sdf/define made as name; the
 # shape must have the same structure. opts: "color" (fill, default white;
 # "#0000" for none), "line" (outline width, 0), "line-color", "glow"
 # (pixels, 0) and "pad" (more room around the shape); any other key
 # (such as "blend" or "unlit") goes into the command as it is.
-defn sdf-draw:
-  (name shape): sdf-draw(name shape {})
+defn sdf/draw:
+  (name shape): sdf/draw(name shape {})
   (name shape opts):
-    want =: get(deref(sdf-impl-defined) name)
+    want =: get(deref(sdf/impl-defined) name)
     when-not want:
-      throw: ex-info(str("sdf-draw - no shape " pr-str(name) "; make it with sdf-define first") {})
-    sdf-check: shape
-    when-not (sdf-structure(shape) == want):
-      throw: ex-info(str("sdf-draw " name " - the shape's structure " pr-str(sdf-structure(shape)) " is not the one sdf-define made, " pr-str(want)) {})
+      throw: ex-info(str("sdf/draw - no shape " pr-str(name) "; make it with sdf/define first") {})
+    sdf/check: shape
+    when-not (sdf/structure(shape) == want):
+      throw: ex-info(str("sdf/draw " name " - the shape's structure " pr-str(sdf/structure(shape)) " is not the one sdf/define made, " pr-str(want)) {})
     line =: get(opts "line" 0)
     glow =: get(opts "glow" 0)
     # The glow reaches 0 at 4 x glow (see sdf-shade).
     pad =: get(opts "pad" 0) + max(2 line (glow * 4))
-    b =: sdf-impl-grow(sdf-bounds(shape) pad)
+    b =: impl-grow(sdf/bounds(shape) pad)
     w =: b.2 - b.0
     h =: b.3 - b.1
     lc =: color-rgba(get(opts "line-color" "#000"))
     params =::
-      vals:: sdf-numbers(shape)
+      vals:: sdf/numbers(shape)
       origin:: vector(b.0 b.1)
       extent:: vector(w h)
       line:: line
       glow:: glow
-      line-color:: vector(sdf-impl-lin(lc.0 / 255) sdf-impl-lin(lc.1 / 255) sdf-impl-lin(lc.2 / 255) lc.3)
+      line-color:: vector(impl-lin(lc.0 / 255) impl-lin(lc.1 / 255) impl-lin(lc.2 / 255) lc.3)
     cmd =: dissoc(opts "color" "line" "line-color" "glow" "pad")
     =>: merge(cmd {"rect" [b.0 b.1 w h] "shader" name "color" get(opts "color" "#fff") "params" params})

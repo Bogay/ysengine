@@ -334,14 +334,14 @@ defn config()::
 defn init(env): hash-map(\"floor\" 0 \"stops\" 0)
 
 defn update(s in):
-  call =: agent-call(in \"ride\") || s.call
+  call =: agent/call(in \"ride\") || s.call
   cond:
     nil?(call): s
-    agent-stopped?(in call): merge(s {\"call\" nil \"stops\" (s.stops + 1)})
+    agent/stopped?(in call): merge(s {\"call\" nil \"stops\" (s.stops + 1)})
     call.args.floor == 9: assoc(s \"call\" call)
-    call.args.floor == 0: fx(s agent-refuse(call \"it is closed\"))
+    call.args.floor == 0: fx(s agent/refuse(call \"it is closed\"))
     s.floor < call.args.floor: merge(s {\"call\" call \"floor\" (s.floor + 1)})
-    else: fx(assoc(s \"call\" nil) agent-answer(call s.floor))
+    else: fx(assoc(s \"call\" nil) agent/answer(call s.floor))
 
 defn view(s): vector()
 ";
@@ -381,7 +381,7 @@ fn a_game_brings_its_own_tools_and_skills() {
     assert!(c.heard.iter().any(|n| n["method"] == "notifications/tools/list_changed"), "{:?}", c.heard);
 
     // An empty list is a value too, and one given while the game quits arrives.
-    put(&dir, &TOOLS.replace("agent-answer(call s.floor)", "agent-answer(call vector()) {\"quit\" true}").replace("returns: int, ", ""));
+    put(&dir, &TOOLS.replace("agent/answer(call s.floor)", "agent/answer(call vector()) {\"quit\" true}").replace("returns: int, ", ""));
     let r = c.call("ride", json!({"floor": 1}));
     assert_eq!((&r["value"], &r["quit"], &r["reloaded"]), (&json!([]), &json!(true), &json!(true)), "{r}");
 

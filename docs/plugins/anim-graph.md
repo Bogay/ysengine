@@ -47,7 +47,7 @@ States:
 | `clip` | The clip the state plays: a frame or timeline clip in `animations/`, or a clip of the entity's glTF file. A state has one of `clip`, `blend` and `by`. |
 | `blend: param`, `clips` | A 1D blend space: `clips` is `[[value clip] ...]`, values rising. The two clips either side of the param's value share the weight; at or past an end, that end's clip plays alone. `sync: true` runs them on one phase (a pass is their lengths mixed by weight), for walk and run cycles of different lengths. |
 | `by: param`, `clips` | Picks one clip by the param's value: `clips: {n: walk-n, e: walk-e, s: walk-s, w: walk-w}` (a value is looked up as it is, then as a string, so `{true: jump, false: fall}` works for a boolean; an unknown value plays the first clip by key). Changing the value keeps the state's time, so a sprite turns mid-stride without restarting. The 2D answer to directional blend trees. |
-| `events` | Notifies the state owns: `[{at, name, ...}]`, `at` a fraction (0 to 1) of a pass. They give glTF clips footsteps and hit frames, which the files can't carry. They come only from the current state, and in a blend without `sync` they follow its heaviest clip, so a blend never steps twice. A `vfx` key plays an effect at the entity under `ag-animate`, as a [timeline](../prelude/timeline.md) event's does. |
+| `events` | Notifies the state owns: `[{at, name, ...}]`, `at` a fraction (0 to 1) of a pass. They give glTF clips footsteps and hit frames, which the files can't carry. They come only from the current state, and in a blend without `sync` they follow its heaviest clip, so a blend never steps twice. A `vfx` key plays an effect at the entity under `ag/animate`, as a [timeline](../prelude/timeline.md) event's does. |
 | `loop` | Overrides the clip's loop. |
 | `speed` | How fast the state's clock runs: a number, or the name of a param. |
 | `then: state` | Short for a transition to that state at the clip's end. |
@@ -58,7 +58,7 @@ Transitions (`go`), tried in file order; at most one fires per step:
 | Key | Meaning |
 |---|---|
 | `from`, `to` | `from` is a state, a list of states, or `'*'` (any). A transition to the state it is already in is skipped unless `restart: true`. |
-| `on: name` | A trigger the game fired (`ag-fire`). A trigger lasts one step and is then gone, so it can't fire late; `buffer: 0.15` keeps it that many seconds (input buffering). |
+| `on: name` | A trigger the game fired (`ag/fire`). A trigger lasts one step and is then gone, so it can't fire late; `buffer: 0.15` keeps it that many seconds (input buffering). |
 | `when` | Conditions on params that must all hold: `{grounded: true}` equals, `{mode: [run, dash]}` one of, `{speed: {above: 0.1}}` with `above`, `below`, `at-least`, `at-most`, `not`. A list of such maps means any one of them. |
 | `after: secs` | Only once the state has run this long. |
 | `at: end` or `at: 0.8` | Only when the clip reaches its end, or that fraction of a pass (exit time). A looping state passes it once per pass; one that doesn't loop stays past it. Needs the clip's length. |
@@ -93,7 +93,7 @@ from idle to walking gives punch 0.5, idle 0.25 and walking 0.25 half way into t
 The list holds at most three states, and shares under 1% are dropped. Old states keep
 running while they fade out.
 
-`ag-layers` turns a player into `[[clip time weight loop] ...]`, heaviest first, weights
+`ag/layers` turns a player into `[[clip time weight loop] ...]`, heaviest first, weights
 summing to 1, at most 8. What that means depends on the clip:
 
 - **glTF clips**: a real pose blend; the list is the mesh command's `anim` as it is.
@@ -103,7 +103,7 @@ summing to 1, at most 8. What that means depends on the clip:
 
 ## In a scene game
 
-Give the entity `anim: {graph: hero}` and its params in `props`, and call `ag-animate`
+Give the entity `anim: {graph: hero}` and its params in `props`, and call `ag/animate`
 in place of `scene-animate`:
 
 ```yaml
@@ -122,13 +122,13 @@ defn config():: {title: Gearyard, requires: [anim-graph]}
 defn update(s in):
   s =: scene-take-picks(s in.picks)
   s =: move-hero(s in)                     # the game's own code writes props.speed, props.grounded
-  s =: if(in.pressed.j ag-scene-fire(s "hero" "punch") s)
-  r =: ag-animate(s in.dt)                 # [s events]
+  s =: if(in.pressed.j ag/scene-fire(s "hero" "punch") s)
+  r =: ag/animate(s in.dt)                 # [s events]
   hits =: filter(\((get(_ "name") == "enter") && (get(_ "state") == "punch")) r.1)
   =>: reduce(start-hitbox r.0 hits)
 ```
 
-`ag-animate` steps every entity whose `anim` has a `graph`, writes the layers into its
+`ag/animate` steps every entity whose `anim` has a `graph`, writes the layers into its
 player (a player with [`layers`](../prelude/scene.md)), then calls `scene-animate`. The
 player's `speed` and `paused` work as for clips.
 
@@ -137,16 +137,16 @@ player's `speed` and `paused` work as for clips.
 ```yaml
 defn init(env)::
   clips:: env.animations
-  fox:: {x: 40, y: 200, mode: idle, anim:: ag-new(env.animations.fox)}
+  fox:: {x: 40, y: 200, mode: idle, anim:: ag/new(env.animations.fox)}
 
 defn update(s in):
   fox =: fox-move(s.fox in)                # sets mode
-  g =: ag-compile(s.clips.fox s.clips)     # kept, so cheap every tick
-  r =: ag-step(g fox.anim fox in.dt)       # the fox map itself is the params
+  g =: ag/compile(s.clips.fox s.clips)     # kept, so cheap every tick
+  r =: ag/step(g fox.anim fox in.dt)       # the fox map itself is the params
   =>: assoc(s "fox" assoc(fox "anim" r.0))
 
 defn view(s)::
-  top =: first(ag-layers(s.clips.fox s.fox.anim s.fox))   # [clip time weight loop]
+  top =: first(ag/layers(s.clips.fox s.fox.anim s.fox))   # [clip time weight loop]
   - sprite: fox
     region:: anim-frame(anim-clip(s.clips top.0) top.1)
     x:: s.fox.x
@@ -163,7 +163,7 @@ lists every function, from the comments in the plugin's source.
 `then`, `at` and `end` events need a clip's length. Frame and timeline clips have theirs.
 glTF clips don't reach YS until a mesh pick answers, a tick or two after load, and online
 peers might not get the answer on the same tick, so write them into the graph's
-`lengths:`. In scene games `ag-animate` falls back to the lengths `scene-take-picks` keeps
+`lengths:`. In scene games `ag/animate` falls back to the lengths `scene-take-picks` keeps
 (return `scene-mesh-picks(s)` among an update's effects). Without a length, `at` and
 `then` never fire.
 
@@ -178,7 +178,7 @@ and scripts run the same as `gay edit . --cmd '{cmd: graph-bake, graph: hero}'` 
 ```yaml
 # tests/hero.ys
 =>: check(
-  expect("a punch returns to idle" map(ag-state ag-trace(HERO ag-new(HERO) [[0.1 {} "punch"] [0.3 {}] [0.3 {}]])) ["punch" "punch" "idle"]))
+  expect("a punch returns to idle" map(ag/state ag/trace(HERO ag/new(HERO) [[0.1 {} "punch"] [0.3 {}] [0.3 {}]])) ["punch" "punch" "idle"]))
 ```
 
 ## Cost

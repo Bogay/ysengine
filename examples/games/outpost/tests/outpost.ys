@@ -3,7 +3,7 @@
 # game reads as it starts.
 
 s0 =: test-init(1)
-step =: model-add(model-new("stairs" {"slab" {}}) model-box([0 0 0] [1 0.25 1] "slab"))
+step =: model/add(model/new("stairs" {"slab" {}}) model/box([0 0 0] [1 0.25 1] "slab"))
 answer =: hash-map("fs" {"model/stairs" {"data" step}})
 read-fx =: test-effects(s0 answer)
 s1 =: test-step(s0 answer)

@@ -33,7 +33,7 @@ defn mt-bool-group?(st): boolean((mt-whole?(st) && (count(mt-group(st)) > 1)))
 
 # The mouse in the view while the second click is waited for.
 defn mt-bool-input(st r m in over):
-  hit =: when((over && get-in(in ["mouse" "pressed"])) model-pick-face(get(st "model") mt-ray(st r m)))
+  hit =: when((over && get-in(in ["mouse" "pressed"])) model/pick-face(get(st "model") mt-ray(st r m)))
   cond:
     get-in(in ["pressed" "escape"]): merge(dissoc(st "bool") hash-map("msg" nil))
     nil?(hit): st
@@ -74,11 +74,11 @@ defn mt-bool-said(model main others op done):
 # Solid a with solid b: {"parts" [solids]}, "apart" true with it when they
 # don't meet and a stays as it is, or {"error" text}.
 defn mt-bool-two(a b op):
-  done =: model-boolean(hash-map("solids" vector(a b)) 0 1 op)
+  done =: model/boolean(hash-map("solids" vector(a b)) 0 1 op)
   error =: get(done "error")
   cond:
-    contains?(MODEL-APART error): hash-map("parts" if((op == "intersect") [] vector(a)) "apart" true)
-    (error == MODEL-NOTHING-LEFT): hash-map("parts" [])
+    contains?(model/APART error): hash-map("parts" if((op == "intersect") [] vector(a)) "apart" true)
+    (error == model/NOTHING-LEFT): hash-map("parts" [])
     error: done
     else: hash-map("parts" get-in(done ["model" "solids"]))
 
@@ -161,11 +161,11 @@ defn mt-notch-behind(model si plane middle):
   n =: get(plane "n")
   ray =: fn([up dir] hash-map("origin" v3-add(middle v3-scale(n up)) "dir" v3-scale(n dir)))
   only =: hash-map("solids" vector(solid))
-  front =: model-pick-face(only ray(MT-NOTCH-EPS -1))
-  turned =: assoc(solid "faces" mapv(\(get-in(model-flip-face(only 0 _) ["solids" 0 "faces" _])) range(count(get(solid "faces")))))
-  back =: model-pick-face(hash-map("solids" vector(turned)) ray((0 - MT-NOTCH-EPS) -1))
+  front =: model/pick-face(only ray(MT-NOTCH-EPS -1))
+  turned =: assoc(solid "faces" mapv(\(get-in(model/flip-face(only 0 _) ["solids" 0 "faces" _])) range(count(get(solid "faces")))))
+  back =: model/pick-face(hash-map("solids" vector(turned)) ray((0 - MT-NOTCH-EPS) -1))
   =>: when((front && back && (get(front "t") < (2 * MT-NOTCH-EPS)))
-        vector((get(back "t") + MT-NOTCH-EPS) model-face-normal(solid get-in(solid ["faces" get(back "face")]))))
+        vector((get(back "t") + MT-NOTCH-EPS) model/face-normal(solid get-in(solid ["faces" get(back "face")]))))
 
 MT-NOTCH-EPS =: 0.001
 
@@ -177,8 +177,8 @@ MT-NOTCH-EPS =: 0.001
 defn mt-notch(model si fi outline depth):
   solid =: get-in(model ["solids" si])
   face =: get-in(solid ["faces" fi])
-  plane =: when(face model-face-plane(solid face))
-  at =: when(plane mapv(\(model-plane-point(plane _)) outline))
+  plane =: when(face model/face-plane(solid face))
+  at =: when(plane mapv(\(model/plane-point(plane _)) outline))
   middle =: when(seq(at) v3-scale(reduce(v3-add at) (1.0 / count(at))))
   behind =: when(middle mt-notch-behind(model si plane middle))
   if behind:
@@ -190,7 +190,7 @@ defn mt-notch(model si fi outline depth):
       # How deep each corner is over the plane of the face behind.
       deep =: when((slant < -0.01) mapv(\((v3-dot(v3-sub(end _) second(behind)) / (0 - slant))) at))
       deep =: if((depth == "through") when(deep apply(max deep)) when((depth < (far - MT-NOTCH-EPS)) depth))
-      block =: when(deep model-outline-solid(plane outline (0 - deep) get(face "material")))
+      block =: when(deep model/outline-solid(plane outline (0 - deep) get(face "material")))
       last =: count(get(model "solids"))
       done =: when(block mt-bool-solids(assoc(model "solids" conj(vec(get(model "solids")) block)) si vector(last) "subtract"))
       =>: when((done && not(get(done "error")))
@@ -202,5 +202,5 @@ defn mt-add-notch(st on outline depth):
   done =: mt-notch(get(st "model") get(on "solid") get(on "face") outline depth)
   when done:
     n =: get(done "n")
-    floor =: when((depth != "through") model-pick-face(get(done "model") hash-map("origin" v3-add(get(done "floor") v3-scale(n MT-NOTCH-EPS)) "dir" v3-scale(n -1))))
+    floor =: when((depth != "through") model/pick-face(get(done "model") hash-map("origin" v3-add(get(done "floor") v3-scale(n MT-NOTCH-EPS)) "dir" v3-scale(n -1))))
     =>: merge(mt-carry(dissoc(st "draw") get(done "model") get(done "sources")) hash-map("sel" when(floor hash-map("solid" get(floor "solid") "face" get(floor "face"))) "mode" "face" "msg" if((depth == "through") "cut through" "drag the picked floor to deepen it")))

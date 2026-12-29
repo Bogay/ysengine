@@ -8,7 +8,7 @@
 # (timeline `target:` tracks), and a shot that hits the rival flashes it
 # red (its `tint`, which its children take too). The tank's clips (idle,
 # drive, bash) are an animation graph, animations/tank.yaml: the game sets
-# its speed and fires bash, and ag-animate crossfades them.
+# its speed and fires bash, and ag/animate crossfades them.
 # Arrows: drive, up: hop, mouse: aim, space: fire, X: bash, click: grab the
 # gem nearest the mouse onto the turret, right click: drop every gem, R: reset.
 # Online, player 1 drives and bashes, and everyone grabs and fires.
@@ -75,7 +75,7 @@ defn reach(s in):
 
 # X: the tank's graph goes to its bash state (from idle or drive).
 defn bash(s in):
-  if press?(in "x"): ag-scene-fire(s "tank" "bash") s
+  if press?(in "x"): ag/scene-fire(s "tank" "bash") s
 
 # The graph's params: how fast the tank goes, and the drive clip's rate
 # (left as they are while the tank has no body yet).
@@ -168,7 +168,7 @@ defn play(s in):
   s =: bullets(s in.dt)
   s =: spin(s in.dt)
   r =: tweens-step(s in.dt)
-  s =: first(ag-animate(tank-props(r.0) in.dt))
+  s =: first(ag/animate(tank-props(r.0) in.dt))
   # After the clip steps, so the arm reaches from where it is drawn.
   s =: reach(s p0)
   mv =: drive(s p0)

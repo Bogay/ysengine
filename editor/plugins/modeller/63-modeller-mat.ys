@@ -9,7 +9,7 @@
 
 # Every material of a model: those it describes and those its faces name.
 defn mt-mat-names(model):
-  =>: vec(sort(distinct(concat(keys(get(model "materials" {})) model-materials(model)))))
+  =>: vec(sort(distinct(concat(keys(get(model "materials" {})) model/materials(model)))))
 
 # The current material: the one picked in the list, else the first.
 defn mt-mat(st):
@@ -75,7 +75,7 @@ defn mt-mat-remove(st):
   cur =: mt-mat(st)
   cond:
     nil?(cur): st
-    some(\(_ == cur) model-materials(model)): assoc(st "msg" str("faces still have " cur " - give them another material first"))
+    some(\(_ == cur) model/materials(model)): assoc(st "msg" str("faces still have " cur " - give them another material first"))
     else: merge(mt-edit(st update-in(model ["materials"] dissoc cur) nil) hash-map("mat" nil "msg" nil))
 
 defn mt-mat-on-solid(model si name):
@@ -85,7 +85,7 @@ defn mt-mat-on-solid(model si name):
 
 defn mt-mat-on-face(model si fi name):
   mats =: get(model "materials" {})
-  =>: model-set-face(assoc(model "materials" if(contains?(mats name) mats assoc(mats name hash-map()))) si fi "material" name)
+  =>: model/set-face(assoc(model "materials" if(contains?(mats name) mats assoc(mats name hash-map()))) si fi "material" name)
 
 # The current material given to the picked face, or with `whole` to every
 # face of the picked solid.

@@ -32,15 +32,15 @@ rich-tags =: hash-map("hero" "[color=gold][b]Ana[/b][/color]" "npc" "[color=#8cf
 
 font =:: {"font": "outfit", "size": 22}
 
-# The dialogue box: dlg-view draws it, dlg-update reads clicks on its options.
+# The dialogue box: dlg/view draws it, dlg/update reads clicks on its options.
 BOX =: merge(font {"box" [32 200 576 168] "pad" 16 "color" "#e8e6f0" "binds" binds "bg" "#24212e" "border" "#3d3752" "name-color" "#ffd166"})
 
 TITLE =: merge(font {"x" (W / 2) "y" 28 "size" 40 "align" "center" "color" "#ffd166" "outline" vector(3 "#1b1030") "shadow" vector(2 3 "#00000080")})
 HINT =: merge(font {"x" (W / 2) "y" 120 "size" 18 "align" "center" "color" "#7a8197" "binds" binds})
 
 defn init(env):
-  s =: dlg-load(hash-map("t" 0 "shake" 0 "seed" env.seed) env)
-  =>: dlg-start(s "Start")
+  s =: dlg/load(hash-map("t" 0 "shake" 0 "seed" env.seed) env)
+  =>: dlg/start(s "Start")
 
 # <<shake 0.4>> in the script: the box shakes for that many seconds.
 defn on-shake(s ev): assoc(s "shake" first(ev.args))
@@ -52,17 +52,17 @@ defn update(s in):
   r =: events-run(s handlers)
   s =: r.0
   # The language changed last update: show the line in the new one.
-  s =: if(s.relocale dlg-retranslate(dissoc(s "relocale")) s)
+  s =: if(s.relocale dlg/retranslate(dissoc(s "relocale")) s)
   cond:
     get(in.pressed "l"): fx(assoc(s "relocale" true) set-locale(if((locale() == "es") "en" "es")))
-    (dlg-done?(s) && (get(in.pressed "space") || get(in.pressed "enter") || get(in.mouse "pressed"))): dlg-start(s "Start")
-    else: dlg-update(s in BOX)
+    (dlg/done?(s) && (get(in.pressed "space") || get(in.pressed "enter") || get(in.mouse "pressed"))): dlg/start(s "Start")
+    else: dlg/update(s in BOX)
 
 defn view(s):
   dx =: if((s.shake > 0) (4 * det-sin((s.t * 60))) 0)
   title =: rich-text(str("[wave amp=3 freq=0.5][b]" tr("title") "[/b][/wave]") assoc(TITLE "t" s.t))
   hint =: rich-text(tr("hint") HINT)
-  coins =: hash-map("text" str(yarn-str(dlg-var(s "coins")) " x") "x" 520 "y" 140 "font" "outfit" "size" 18 "color" "#c8c3d8")
+  coins =: hash-map("text" str(yarn-str(dlg/var(s "coins")) " x") "x" 520 "y" 140 "font" "outfit" "size" 18 "color" "#c8c3d8")
   icon =: hash-map("sprite" "coin" "x" 560 "y" 136)
   box =: assoc(BOX "box" vector((32 + dx) 200 576 168))
-  =>: vec(concat(vector(title hint coins icon) dlg-view(s assoc(box "t" s.t))))
+  =>: vec(concat(vector(title hint coins icon) dlg/view(s assoc(box "t" s.t))))

@@ -223,7 +223,7 @@ defn tl-targets?(clip):
 
 # ---- mixing: several clips at once, by weight (crossfades)
 # layers is [[clip time weight loop] ...], the list an animation graph's
-# ag-layers gives and a mesh's blend list takes: clip names a clip in clips
+# ag/layers gives and a mesh's blend list takes: clip names a clip in clips
 # (the game's animations; names that aren't timeline clips are left out,
 # such as a mesh's own glTF clips), time is that clip's time, weight its
 # share (shares are of their sum) and loop, optional, overrides the

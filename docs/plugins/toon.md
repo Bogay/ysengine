@@ -19,11 +19,11 @@ defn view(s):
   =>: concat(
     [{"camera3d" [0.5 1.35 1.6] "fov" 30 "target" [0 1.3 0]}
      {"light3d" [0.6 -0.5 -0.6] "ambient" [0.1 0.1 0.12] "shadows" true}]
-    toon-mesh("hero" {"rot" [0 3.14159 0] "anim" "Idle" "time" s.t
+    toon/mesh("hero" {"rot" [0 3.14159 0] "anim" "Idle" "time" s.t
                       "parts" {"Hair" "hair" "Face" "face" "Eyes" "plain"}}))
 ```
 
-`toon-mesh(name opts)` returns a list of commands: the mesh, drawn `unlit` with a toon shader, and
+`toon/mesh(name opts)` returns a list of commands: the mesh, drawn `unlit` with a toon shader, and
 its outline (the same mesh again, pushed out along its smoothed normals (`smooth-normal`, so a
 cube's faces stay joined), with its front faces left out). Put them in the view where the mesh goes.
 
@@ -39,7 +39,7 @@ cube's faces stay joined), with its front faces left out). Put them in the view 
   camera, so the line keeps its width on screen), 0 or `false` for none. Hidden
   parts and `plain` ones (painted on the face) have no outline.
 - Any param name below changes it for every look that takes it (`"shade"`,
-  `"ink"`, ...). `toon-defaults` holds the defaults.
+  `"ink"`, ...). `toon/defaults` holds the defaults.
 
 ## Looks
 
@@ -66,25 +66,25 @@ Colours are linear, as `params` always are. Distances are world units.
 | `gloss` | 0.94 | hair | How narrow the highlight is (closer to 1, narrower). |
 | `center` | [0 1.45 0] | face | The middle of the head, in the world: set it to where the head is. |
 | `round` | 0.6 | face | How far the face's normals bend toward the ball (0 not at all). |
-| `width` | 0.0025 | outline | The outline's width (toon-mesh's `"outline"`). |
+| `width` | 0.0025 | outline | The outline's width (toon/mesh's `"outline"`). |
 | `ink` | [0.04 0.03 0.06] | outline | The outline's colour. |
 
 ## A ramp image
 
 The `ramp` look reads an image named `toon-ramp`: an asset `assets/toon-ramp.png`,
-a group drawn `into` that name, or `toon-ramp-canvas(colors)`, which returns a
+a group drawn `into` that name, or `toon/ramp-canvas(colors)`, which returns a
 canvas command with hard bands of the colours (sRGB, as a rect's), dark to lit.
 Draw it before the meshes:
 
 ```yaml
-toon-ramp-canvas(["#6a5a8a" "#c8b8d8" "#ffffff"])
+toon/ramp-canvas(["#6a5a8a" "#c8b8d8" "#ffffff"])
 ```
 
 ## Inner lines
 
 The outline only shows where nothing of the mesh is behind it, so it leaves out the
 lines inside the shape: where a sleeve ends over an arm, both sit at about the same
-depth and the outline's rim is hidden behind the arm. `toon-edges` finds those lines
+depth and the outline's rim is hidden behind the arm. `toon/edges` finds those lines
 in the drawn picture instead, the way many toon games do it: a post pass inks the
 pixels where the depth jumps, the surface turns sharply, or one part meets another.
 
@@ -95,18 +95,18 @@ defn view(s):
                                                 "Body" "skin" "Shirt" "cloth"})
   =>: concat(
     [cam {"light3d" [0.6 -0.5 -0.6] "shadows" true}]
-    toon-mesh("hero" hero)
-    toon-edges(cam [["hero" hero]] {"reach" 2})
+    toon/mesh("hero" hero)
+    toon/edges(cam [["hero" hero]] {"reach" 2})
     hud-view(s))
 ```
 
-`toon-edges(camera meshes opts)` returns two commands: a group that draws the meshes
+`toon/edges(camera meshes opts)` returns two commands: a group that draws the meshes
 once more into the image `toon-gbuf` (each pixel's normal and which part it shows),
-and the post pass `toon-edges` that reads it with the frame's depth. Put them after
+and the post pass `toon/edges` that reads it with the frame's depth. Put them after
 the meshes and before 2D drawn on top.
 
 - `camera` is the scene's `camera3d` command (its sky and fog are left out), `meshes`
-  a list of `[name opts]` with the same options as `toon-mesh` (the pose keys and
+  a list of `[name opts]` with the same options as `toon/mesh` (the pose keys and
   `parts` matter).
 - Parts meet with a line where their looks differ. Give each look a part of its own
   to get its line (in the example `Body` and `Shirt` are both lit as `toon`, but
@@ -126,7 +126,7 @@ the meshes and before 2D drawn on top.
 
 The shaders are ordinary `defshader`s, so a mesh command can name them directly
 (`shader: toon`, `params: {edge: 0.02, soft: 0.04, shade: [...], rim: [...]}`), and
-a game can copy one and change it. `toon-params(shader opts)` fills a shader's
+a game can copy one and change it. `toon/params(shader opts)` fills a shader's
 params from the defaults and `opts`.
 
 ## Limits

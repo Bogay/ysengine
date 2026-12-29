@@ -27,19 +27,19 @@ defn mt-snap2(ab): vector(mt-snap(ab.0) mt-snap(ab.1))
 
 # The plane a press at the mouse draws on, and the face it is on: [plane on].
 defn mt-draw-plane(st r m):
-  hit =: model-pick-face(get(st "model") mt-ray(st r m))
+  hit =: model/pick-face(get(st "model") mt-ray(st r m))
   solid =: when(hit get-in(st ["model" "solids" get(hit "solid")]))
-  plane =: when(hit model-face-plane(solid get-in(solid ["faces" get(hit "face")])))
-  =>: if(plane vector(plane hash-map("solid" get(hit "solid") "face" get(hit "face"))) vector(model-ground() nil))
+  plane =: when(hit model/face-plane(solid get-in(solid ["faces" get(hit "face")])))
+  =>: if(plane vector(plane hash-map("solid" get(hit "solid") "face" get(hit "face"))) vector(model/ground() nil))
 
 # Where the mouse is on a plane: on a point of the model that lies on the
 # plane and shows within MT-NEAR pixels, else in whole steps; nil when its
 # ray misses.
 defn mt-draw-at(st r m plane):
-  ab =: model-plane-hit(plane mt-ray(st r m))
+  ab =: model/plane-hit(plane mt-ray(st r m))
   near =: mt-near-point(st get(st "model") r m)
   on-it =: near && (abs(v3-dot(get(plane "n") v3-sub(near get(plane "origin")))) < 0.0001)
-  =>: if(on-it model-plane-coords(plane near) when(ab mt-snap2(ab)))
+  =>: if(on-it model/plane-coords(plane near) when(ab mt-snap2(ab)))
 
 # The outline a drawing makes so far.
 defn mt-draw-outline(shape d):
@@ -47,8 +47,8 @@ defn mt-draw-outline(shape d):
   to =: get(d "to")
   from =: first(pts)
   cond:
-    (shape == "rect"): model-rect(from to)
-    (shape == "circle"): model-circle(from clojure::math/hypot((to.0 - from.0) (to.1 - from.1)) MT-SIDES)
+    (shape == "rect"): model/rect(from to)
+    (shape == "circle"): model/circle(from clojure::math/hypot((to.0 - from.0) (to.1 - from.1)) MT-SIDES)
     else: pts
 
 # The material a new solid gets: the face's it was drawn on, else the model's
@@ -61,12 +61,12 @@ defn mt-draw-material(model on):
 # picked in Face mode; nil when the outline makes no solid.
 defn mt-add-shape(st plane outline height material smooth):
   model =: get(st "model")
-  solid =: model-outline-solid(plane outline height material smooth)
+  solid =: model/outline-solid(plane outline height material smooth)
   when solid:
     mats =: get(model "materials" {})
     named =: assoc(model "materials" if(contains?(mats material) mats assoc(mats material hash-map())))
     sel =: hash-map("solid" count(get(model "solids")) "face" 1)
-    =>: merge(mt-edit(dissoc(st "draw") model-add(named solid) nil) hash-map("sel" sel "mode" "face" "msg" "drag the picked face to pull it"))
+    =>: merge(mt-edit(dissoc(st "draw") model/add(named solid) nil) hash-map("sel" sel "mode" "face" "msg" "drag the picked face to pull it"))
 
 # The state with an outline pushed into the face it was drawn on, one undo
 # step: a pocket MT-BOSS deep with its floor picked, or a hole through to
@@ -75,7 +75,7 @@ defn mt-add-shape(st plane outline height material smooth):
 defn mt-add-pocket(st on outline depth):
   model =: get(st "model")
   si =: get(on "solid")
-  cut =: model-pocket(model si get(on "face") outline depth)
+  cut =: model/pocket(model si get(on "face") outline depth)
   if cut:
    then:
     floor =: hash-map("solid" si "face" (count(get-in(cut ["solids" si "faces"])) - 1))
@@ -131,7 +131,7 @@ defn mt-draw-input(st r m in over):
     over:
       on =: mt-draw-plane(st r m)
       start =: mt-draw-at(st r m on.0)
-      =>: assoc(st "hover" when(start model-plane-point(on.0 start)))
+      =>: assoc(st "hover" when(start model/plane-point(on.0 start)))
     else: dissoc(st "hover")
 
 # The drawing as lines over the 3D view: the outline so far, its corners,
@@ -147,8 +147,8 @@ defn mt-draw-lines(st r):
     d:
       outline =: mt-draw-outline(shape d)
       shown =: if((shape == "poly") conj(vec(outline) get(d "to")) conj(vec(outline) first(outline)))
-      qs =: mapv(\(on-screen(model-plane-point(get(d "plane") _))) shown)
-      corners =: keep(\(on-screen(model-plane-point(get(d "plane") _))) get(d "pts"))
+      qs =: mapv(\(on-screen(model/plane-point(get(d "plane") _))) shown)
+      corners =: keep(\(on-screen(model/plane-point(get(d "plane") _))) get(d "pts"))
       line =: when((every?(some? qs) && (count(qs) >= 2)) hash-map("polyline" vec(mapcat(identity qs)) "color" "#ffd54f" "width" 2))
       =>: vec(concat(if(line vector(line) vector()) map(dot corners)))
     get(st "hover"):

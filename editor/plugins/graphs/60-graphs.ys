@@ -6,7 +6,7 @@
 # (45-timeline.ys asks for each as "tl:<name>"); this plugin keeps the ones
 # that are graphs, from the same answers. The Graphs tool draws the graph
 # shown as boxes (states) and arrows (transitions) under the view, lists its
-# problems (ag-check) in the panel, and while playing lights the selected
+# problems (ag/check) in the panel, and while playing lights the selected
 # entity's state: each state's share of the pose, and the clips it draws
 # with their weights and times. Graphs are edited as text (the Code tool);
 # graph-bake (91-graphs-cmd.ys, and the panel's Bake button) writes a
@@ -80,10 +80,10 @@ defn graphs-live(s name):
   p =: get-in(live ["entity" "anim"])
   when ((s.mode == "play") && map?(p) && (get(p "graph") == name) && (get(live "id") == s.sel)): p
 
-# The game's clips as ag-check wants them: timeline, frame and graph files.
+# The game's clips as ag/check wants them: timeline, frame and graph files.
 defn graphs-clips(s): merge(get-in(s ["tl" "clips"] {}) ed-fc-clips(s) graphs-files(s))
 
-defn graphs-problems(s name): ag-check(get(graphs-files(s) name) graphs-clips(s))
+defn graphs-problems(s name): ag/check(get(graphs-files(s) name) graphs-clips(s))
 
 # ---- the diagram
 
@@ -207,7 +207,7 @@ defn graphs-diagram(ui s name g):
       area =: vector((g.0 + 10) (g.1 + 28) (g.2 - 20) (g.3 - 40))
       nodes =: graphs-nodes(graph)
       geo =: graphs-places(nodes area)
-      ws =: if(p ag-weights(p) {})
+      ws =: if(p ag/weights(p) {})
       edges =: graphs-edges(graph)
       anys =: group-by(second filter(\(first(_) == "*") edges))
       ui =: reduce(fn([u e] graphs-arrow(u geo e)) ui remove(\(first(_) == "*") edges))

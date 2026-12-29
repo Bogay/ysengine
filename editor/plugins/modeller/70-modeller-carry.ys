@@ -26,7 +26,7 @@ defn mt-carry-from(n main others more flip):
 defn mt-carry(st new sources):
   from =: get(st "model")
   edited =: mt-edit(st new nil)
-  =>: if(model-paint?(from)
+  =>: if(model/paint?(from)
         mt-solid-step(st mt-carry-paint(edited from new sources))
         edited)
 
@@ -61,7 +61,7 @@ defn mt-carry-ball(from b n flip):
 
 # The planes [point normal] of the faces that a ball paints.
 defn mt-carry-planes(solid b):
-  plane =: fn([face] (let [n (model-face-normal solid face) o (nth (get solid "points") (first (get face "loop")))]
+  plane =: fn([face] (let [n (model/face-normal solid face) o (nth (get solid "points") (first (get face "loop")))]
     (when (and n (< (abs (v3-dot (v3-sub (get b "p") o) n)) (get b "r")) (> (v3-dot n (get b "n")) -0.5)) (vector o n))))
   =>: vec(keep(plane get(solid "faces")))
 
@@ -93,7 +93,7 @@ defn mt-carry-saved(st from new sources):
 defn mt-carry-faces(st model which):
   which =: set(which)
   now =: (get-in(st ["pl" "of"]) == vector(get(model "solids") get-in(model ["paint" "density"])))
-  layout =: if(now mt-paint-layout(st) model-paint-layout(model))
+  layout =: if(now mt-paint-layout(st) model/paint-layout(model))
   =>: mapv(\(vector(_ mt-paint-key(model _))) filter(\(contains?(which get(_ "solid"))) get(layout "islands")))
 
 defn mt-carry-places(was olds news sources density):

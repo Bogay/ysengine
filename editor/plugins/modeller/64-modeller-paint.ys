@@ -38,10 +38,10 @@ defn mt-paint-fresh(st):
   c =: get(st "pl")
   key =: vector(get(model "solids") get-in(model ["paint" "density"]))
   cond:
-    not(model-paint?(model)): dissoc(st "pl")
+    not(model/paint?(model)): dissoc(st "pl")
     (c && (get(c "of") == key)): if(get(st "pstale") mt-paint-restart(st) st)
     else:
-      layout =: model-paint-layout(model)
+      layout =: model/paint-layout(model)
       =>: mt-paint-restart(assoc(st "pl" hash-map("of" key "layout" layout "keys" mapv(\(mt-paint-key(model _)) get(layout "islands")))))
 
 defn mt-paint-layout(st): get-in(st ["pl" "layout"])
@@ -61,7 +61,7 @@ defn mt-paint-disc(layout d is):
   off =: v3-dot(v3-sub(get(d "p") get(plane "origin")) n)
   rr =: (get(d "r") * get(d "r")) - (off * off)
   when ((get(is "solid") == get(d "solid")) && (rr > 0) && (v3-dot(n get(d "n")) > -0.5) && mt-carry-on?(d plane)):
-    a =: model-paint-at(layout is v3-sub(get(d "p") v3-scale(n off)))
+    a =: model/paint-at(layout is v3-sub(get(d "p") v3-scale(n off)))
     pr =: clojure::math/sqrt(rr) * get(layout "density")
     r =: get(is "rect")
     when (((a.0 + pr) > r.0) && ((a.0 - pr) < (r.0 + r.2)) && ((a.1 + pr) > r.1) && ((a.1 - pr) < (r.1 + r.3))):
@@ -104,7 +104,7 @@ defn mt-paint-key(model is):
   solid =: get-in(model ["solids" get(is "solid")])
   ps =: mapv(\(get-in(solid ["points" _])) get-in(solid ["faces" get(is "face") "loop"]))
   k =: \(clojure::math/round((_ * 1000.0)))
-  =>: vector(mapv(k v3-scale(reduce(v3-add ps) (1.0 / count(ps)))) mapv(k model-plane-point(plane get(is "lo"))) mapv(k get(plane "n")) mapv(k get(is "span")))
+  =>: vector(mapv(k v3-scale(reduce(v3-add ps) (1.0 / count(ps)))) mapv(k model/plane-point(plane get(is "lo"))) mapv(k get(plane "n")) mapv(k get(is "span")))
 
 defn mt-paint-saved(st): mapv(\(vector(_1 get-in(_2 ["rect" 0]) get-in(_2 ["rect" 1]))) get-in(st ["pl" "keys"]) get(mt-paint-layout(st) "islands"))
 
@@ -141,10 +141,10 @@ defn mt-paint-canvases(st):
 
 # A ball where the mouse's ray meets the model, or nil.
 defn mt-paint-ball(st r m):
-  hit =: model-pick-face(get(st "model") mt-ray(st r m))
+  hit =: model/pick-face(get(st "model") mt-ray(st r m))
   when hit:
     solid =: get-in(st ["model" "solids" get(hit "solid")])
-    n =: model-face-normal(solid get-in(solid ["faces" get(hit "face")]))
+    n =: model/face-normal(solid get-in(solid ["faces" get(hit "face")]))
     base =: hash-map("p" get(hit "point") "n" n "solid" get(hit "solid") "r" mt-paint-size(st))
     =>: if(get(st "perase") assoc(base "erase" true) assoc(base "color" mt-paint-color(st)))
 
@@ -161,7 +161,7 @@ defn mt-paint-between(a b):
 # The model with a paint layer, when it has none yet.
 defn mt-paint-on(st):
   model =: get(st "model")
-  =>: if(model-paint?(model) st mt-edit(st assoc(model "paint" hash-map("density" 32)) nil))
+  =>: if(model/paint?(model) st mt-edit(st assoc(model "paint" hash-map("density" 32)) nil))
 
 # Balls added to the stroke being made (or a new stroke), and their discs
 # to the canvases'. A stroke that an image being written holds is over: what
@@ -204,13 +204,13 @@ defn mt-paint-take-back(st redo):
 # pixels a unit and where each face's patch is in it, so the paint finds its faces again.
 defn mt-paint-stamp(st model):
   layout =: mt-paint-layout(st)
-  =>: if((model-paint?(model) && layout)
+  =>: if((model/paint?(model) && layout)
         update-in(model ["paint"] merge hash-map("size" get(layout "size") "scale" get(layout "density") "islands" mt-paint-saved(st)))
         model)
 
 # The effects that write the canvas beside the model's meshes.
 defn mt-paint-write(st model):
-  =>: if((model-paint?(model) && mt-paint-layout(st)) vector(fs-write-canvas("mt-paint" str("assets/" model-paint-name(model) ".png") MT-PAINT)) vector())
+  =>: if((model/paint?(model) && mt-paint-layout(st)) vector(fs-write-canvas("mt-paint" str("assets/" model/paint-name(model) ".png") MT-PAINT)) vector())
 
 # Save was pressed: the model is the stamped one, and what the image will
 # hold once it is written waits under "psaving". Steps that kept this model's
@@ -218,7 +218,7 @@ defn mt-paint-write(st model):
 defn mt-paint-saving(st model):
   name =: get(model "name")
   let-go =: \(if((get-in(_ ["paint-kept" "pname"]) == name) dissoc(_ "paint-kept") _))
-  =>: if((model-paint?(model) && mt-paint-layout(st))
+  =>: if((model/paint?(model) && mt-paint-layout(st))
         merge(st hash-map("undo" mapv(let-go get(st "undo" [])) "redo" mapv(let-go get(st "redo" [])) "model" model "made" if((get(st "made") == get(st "model")) model get(st "made"))
                           "psaving" hash-map("name" name "was" select-keys(get(model "paint") MT-PAINT-WAS) "strokes" count(get(st "strokes" [])))))
         st)

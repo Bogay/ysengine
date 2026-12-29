@@ -37,7 +37,7 @@ defn graphs-summary(s name):
 # The selected entity's player in a few keys, when it plays graph name.
 defn graphs-live-reply(s name):
   p =: graphs-live(s name)
-  when p: hash-map("id" s.sel "state" get(p "state") "t" get(p "t" 0) "weights" ag-weights(p) "layers" get(p "layers" []))
+  when p: hash-map("id" s.sel "state" get(p "state") "t" get(p "t" 0) "weights" ag/weights(p) "layers" get(p "layers" []))
 
 defn graphs-edge-maps(graph):
   mapv: \(hash-map("from" get(_ 0) "to" get(_ 1) "label" get(_ 2))) graphs-edges(graph)
@@ -131,7 +131,7 @@ defn graphs-bake-write(s c pick text):
   mesh =: get(c "mesh")
   anims =: get(pick "anims")
   graph =: get(graphs-files(s) name)
-  used =: ag-clips(graph)
+  used =: ag/clips(graph)
   got =: if(map?(anims) graphs-round(select-keys(anims used)) {})
   lens =: merge(if(map?(get(graph "lengths")) get(graph "lengths") {}) got)
   known =: graphs-clips(s)

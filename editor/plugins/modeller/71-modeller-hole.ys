@@ -2,7 +2,7 @@
 
 # ---- modeller: holes that can be moved ----
 # With Hole on, a click in Face mode picks a hole that Subtract, In or
-# Through cut (model-holes in the model plugin): the inside of it, or the
+# Through cut (model/holes in the model plugin): the inside of it, or the
 # empty middle. A drag slides it along the face it opens in, with shift it
 # goes deeper or less deep, the move buttons nudge it, Delete closes the
 # wall and Copy cuts a second one beside it. Each is one undo step.
@@ -13,7 +13,7 @@
 # number "by" travel so far "done" what the plugin made of it}.
 
 defn mt-hole?(st): some?(get-in(st ["sel" "hole"]))
-defn mt-hole-of(model sel): get(model-holes(get-in(model ["solids" get(sel "solid")])) get(sel "hole"))
+defn mt-hole-of(model sel): get(model/holes(get-in(model ["solids" get(sel "solid")])) get(sel "hole"))
 
 # The Hole button: on, a click picks holes and no longer whole solids.
 defn mt-hole-turn(st):
@@ -43,14 +43,14 @@ defn mt-hole-moved(model sel delta):
   along =: v3-sub(delta v3-scale(n out))
   si =: get(sel "solid")
   hi =: get(sel "hole")
-  slid =: if((v3-len(along) > 0.0001) model-move-hole(model si hi along) hash-map("model" model "hole" hi))
-  =>: if((get(slid "error") || (abs(out) < 0.0001)) slid model-deepen-hole(get(slid "model") si hi (0 - out) n))
+  slid =: if((v3-len(along) > 0.0001) model/move-hole(model si hi along) hash-map("model" model "hole" hi))
+  =>: if((get(slid "error") || (abs(out) < 0.0001)) slid model/deepen-hole(get(slid "model") si hi (0 - out) n))
 
 defn mt-hole-move(st delta): mt-hole-put(st mt-hole-moved(get(st "model") get(st "sel") delta))
 
 defn mt-hole-delete(st):
   sel =: get(st "sel")
-  =>: mt-hole-put(st model-remove-hole(get(st "model") get(sel "solid") get(sel "hole")))
+  =>: mt-hole-put(st model/remove-hole(get(st "model") get(sel "solid") get(sel "hole")))
 
 # A second hole beside the picked one, a step of wall between them: to its
 # right, or to its left where there is no room.
@@ -63,7 +63,7 @@ defn mt-hole-beside(st):
   size =: mt-hole-size(mt-hole-of(model sel))
   xs =: map(\(v3-dot(_ right)) mapcat(\(get(_ "points")) get(mt-hole-of(model sel) "plug")))
   wide =: mt-round6(((apply(max xs) - apply(min xs)) + MT-STEP))
-  try =: \(model-copy-hole(model get(sel "solid") get(sel "hole") v3-scale(right _)))
+  try =: \(model/copy-hole(model get(sel "solid") get(sel "hole") v3-scale(right _)))
   whole? =: \((get(_ "model") && (mt-hole-size(mt-hole-of(get(_ "model") assoc(sel "hole" get(_ "hole")))) == size)))
   done =: first(filter(whole? map(try vector(wide (0 - wide)))))
   =>: done || hash-map("error" "no room beside the hole for a second one")
@@ -80,23 +80,23 @@ defn mt-hole-size(hole):
 defn mt-hole-press(st r m deep):
   ray =: mt-ray(st r m)
   model =: get(st "model")
-  hit =: model-pick-hole(model ray)
+  hit =: model/pick-hole(model ray)
   if hit:
     then:
       plugs =: hash-map("solids" get(mt-hole-of(model hit) "plug"))
-      n =: model-face-normal(get-in(plugs ["solids" get(model-pick-face(plugs ray) "solid")]) mt-hole-front(plugs ray))
+      n =: model/face-normal(get-in(plugs ["solids" get(model/pick-face(plugs ray) "solid")]) mt-hole-front(plugs ray))
       drag =: hash-map("kind" "hole" "from" model "at" ray3-at(ray get(hit "t")) "n" n "deep" boolean(deep) "by" [0 0 0])
       =>: merge(st hash-map("sel" hash-map("solid" get(hit "solid") "hole" get(hit "hole") "n" n) "msg" nil "drag" assoc(drag "start" when(deep mt-along(st r m get(drag "at") n)))))
     else: merge(st hash-map("sel" nil "msg" mt-hole-none(model ray)))
 
 defn mt-hole-front(plugs ray):
-  hit =: model-pick-face(plugs ray)
+  hit =: model/pick-face(plugs ray)
   =>: get-in(plugs ["solids" get(hit "solid") "faces" get(hit "face")])
 
 # Why a click in Hole picked nothing.
 defn mt-hole-none(model ray):
-  hit =: model-pick-face(model ray)
-  =>: if((hit && empty?(model-holes(get-in(model ["solids" get(hit "solid")])))) "this solid has no hole that can be moved" "click the inside of a hole, or its empty middle")
+  hit =: model/pick-face(model ray)
+  =>: if((hit && empty?(model/holes(get-in(model ["solids" get(hit "solid")])))) "this solid has no hole that can be moved" "click the inside of a hole, or its empty middle")
 
 # How far the mouse took the hole, in whole steps: along the wall, level and
 # upright, or with shift in and out.
@@ -142,7 +142,7 @@ defn mt-hole-outline(st r):
 
 # ---- holes that settled ----
 
-defn mt-hole-count(solids): reduce(+ 0 map(\(count(model-holes(_))) solids))
+defn mt-hole-count(solids): reduce(+ 0 map(\(count(model/holes(_))) solids))
 
 defn mt-hole-settled(n):
   =>: when((n > 0) if((n == 1) "a hole beside it can't be moved any more" str(n " holes beside it can't be moved any more")))
@@ -173,14 +173,14 @@ defn mt-hole-edit(st f):
 defn mt-hole-carry(st new si hi to):
   from =: get(st "model")
   edited =: mt-edit(st new nil)
-  before =: model-holes(get-in(from ["solids" si]))
-  after =: model-holes(get-in(new ["solids" si]))
+  before =: model/holes(get-in(from ["solids" si]))
+  after =: model/holes(get-in(new ["solids" si]))
   cond:
-    not(model-paint?(from)): edited
+    not(model/paint?(from)): edited
     # A copy: the hole itself is where it was.
     (count(after) > count(before)): mt-carry(st new mt-carry-same(new))
     else:
-      bare =: get(model-remove-hole(from si hi) "model")
+      bare =: get(model/remove-hole(from si hi) "model")
       cutter =: get(nth(before hi) "cutter")
       pieces =: if(to mt-hole-pieces(cutter get(nth(after to) "cutter")) [])
       n =: count(get(from "solids"))
@@ -206,7 +206,7 @@ defn mt-hole-pieces(was now):
   went =: mapv(\(mapv(mt-round6 v3-sub(nth(b _) nth(a _)))) range(count(a)))
   by =: vec(sort-by(v3-len distinct(went)))
   far =: peek(by)
-  floor? =: \((count(by) > 1) && every?(fn([i] (v3-len(v3-sub(nth(went i) far)) < 0.0001)) model-face-points(_)))
+  floor? =: \((count(by) > 1) && every?(fn([i] (v3-len(v3-sub(nth(went i) far)) < 0.0001)) model/face-points(_)))
   piece =: fn([pick travel] (let [fs (filterv pick (get was "faces"))] (when (seq fs) (vector (assoc (dissoc was "cuts" "cuts-mark") "faces" fs) travel))))
   =>: vec(keep(identity vector(piece(\(not(floor?(_))) first(by)) piece(floor? far))))
 
@@ -223,7 +223,7 @@ defn mt-hole-near?(box p far): every?(\(((nth(p _) > (nth(first(box) _) - far)) 
 
 # Is a plane [point normal] one of a solid's faces, seen from behind?
 defn mt-hole-behind?(solid plane):
-  =>: boolean(some(\(when-let([n model-face-normal(solid _)] ((v3-dot(n second(plane)) < -0.9999) && (abs(v3-dot(v3-sub(first(plane) nth(get(solid "points") first(get(_ "loop")))) n)) < 0.002)))) get(solid "faces")))
+  =>: boolean(some(\(when-let([n model/face-normal(solid _)] ((v3-dot(n second(plane)) < -0.9999) && (abs(v3-dot(v3-sub(first(plane) nth(get(solid "points") first(get(_ "loop")))) n)) < 0.002)))) get(solid "faces")))
 
 # What a ball or stamp paints as a list of parts [plane [point normal]], in
 # "planes" or "places", and the plane of one of them.

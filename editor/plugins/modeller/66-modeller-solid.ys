@@ -85,7 +85,7 @@ defn mt-solid-strokes(st si fp fd):
 # The keys of solid si's faces in the saved image (mt-paint-key), by face.
 defn mt-solid-face-keys(st model si):
   now =: (get-in(st ["pl" "of"]) == vector(get(model "solids") get-in(model ["paint" "density"])))
-  layout =: if(now mt-paint-layout(st) model-paint-layout(model))
+  layout =: if(now mt-paint-layout(st) model/paint-layout(model))
   =>: reduce(\(assoc(_1 get(_2 "face") mt-paint-key(model _2))) {} filter(\(get(_ "solid") == si) get(layout "islands")))
 
 # The saved image's patches of solid si, which is as `from` has it, found
@@ -106,7 +106,7 @@ defn mt-solid-saved(st from to si):
 # beside the step, so that undo brings the paint back too.
 defn mt-solid-step(before after):
   undo =: get(after "undo")
-  =>: if(model-paint?(get(before "model"))
+  =>: if(model/paint?(get(before "model"))
         assoc(after "undo" conj(pop(undo) assoc(peek(undo) "paint-kept" mt-paint-kept(before))))
         after)
 
@@ -129,7 +129,7 @@ defn mt-solid-gone(st from si):
 defn mt-solid-move(st si delta key):
   model =: get(st "model")
   ids =: range(count(get-in(model ["solids" si "points"])))
-  =>: mt-solid-step(st mt-solid-carried(mt-edit(st model-move-points(model si ids delta) key) model si delta))
+  =>: mt-solid-step(st mt-solid-carried(mt-edit(st model/move-points(model si ids delta) key) model si delta))
 
 # Solid si turned by degrees round the line along axis through its middle
 # (or through `about`).
@@ -140,7 +140,7 @@ defn mt-solid-turn(st si axis degrees about=nil):
   angle =: (degrees * clojure::math/PI) / 180.0
   fp =: \(mt-turned-about(_ mid axis angle))
   fd =: \(mt-turned(_ axis angle))
-  turned =: assoc-in(model ["solids" si] model-map-solid(solid fp))
+  turned =: assoc-in(model ["solids" si] model/map-solid(solid fp))
   =>: mt-solid-step(st mt-solid-strokes(mt-solid-saved(mt-edit(st turned nil) model nil si) si fp fd))
 
 # A copy of solid si, moved by `by` (beside it along x without it), picked.
@@ -148,7 +148,7 @@ defn mt-solid-copy(st si by=nil):
   model =: get(st "model")
   solid =: get-in(model ["solids" si])
   by =: by || vector(((mt-solid-hi(solid 0) - mt-solid-lo(solid 0)) + MT-STEP) 0 0)
-  copy =: model-map-solid(solid \(v3-add(_ by)))
+  copy =: model/map-solid(solid \(v3-add(_ by)))
   n =: count(get(model "solids"))
   =>: assoc(mt-edit(st update-in(model ["solids"] conj copy) nil) "sel" hash-map("solid" n "face" get-in(st ["sel" "face"] 0)))
 
@@ -199,12 +199,12 @@ defn mt-scale(st factor about=nil):
   cond:
     (nil?(pp) || some?(get-in(st ["sel" "point"]))): assoc(st "msg" "pick a face to scale it, or a solid with Whole on")
     mt-whole?(st): mt-solids-each(st mt-group(st) \(mt-solid-scale(_1 _2 f)))
-    else: mt-edit(st model-mend(model-keep-holes(reduce(\(update-in(_1 ["solids" pp.0 "points" _2] f)) model pp.1) model)) nil)
+    else: mt-edit(st model/mend(model/keep-holes(reduce(\(update-in(_1 ["solids" pp.0 "points" _2] f)) model pp.1) model)) nil)
 
 # Solid si with every point through f, and its unsaved paint.
 defn mt-solid-scale(st si f):
   model =: get(st "model")
-  done =: mt-edit(st model-mend(update-in(model ["solids" si] \(model-map-solid(_ f)))) nil)
+  done =: mt-edit(st model/mend(update-in(model ["solids" si] \(model/map-solid(_ f)))) nil)
   =>: mt-solid-step(st mt-solid-strokes(mt-solid-saved(done model nil si) si f identity))
 
 # ---- the panel ----

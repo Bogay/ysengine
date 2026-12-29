@@ -74,7 +74,7 @@ defn mt-stamp-over(solid fi n p x3 reach a b):
   out =: v3-cross(e n)
   dist =: 0 - v3-dot(v3-sub(p pa) out)
   gi =: when((dist < reach) first(filter(\((_ != fi) && mt-stamp-walks?(nth(get(solid "faces") _) b a)) range(count(get(solid "faces"))))))
-  gn =: when(some?(gi) model-face-normal(solid nth(get(solid "faces") gi)))
+  gn =: when(some?(gi) model/face-normal(solid nth(get(solid "faces") gi)))
   # A face in the same plane needs no fold: the stamp's own place covers it.
   when (gn && (v3-dot(gn n) < 0.999)):
     into =: v3-cross(e gn)
@@ -95,7 +95,7 @@ defn mt-stamp-at(model hit picked width turn):
   fi =: get(hit "face")
   solid =: get-in(model ["solids" si])
   face =: get-in(solid ["faces" fi])
-  n =: model-face-normal(solid face)
+  n =: model/face-normal(solid face)
   p =: get(hit "point")
   right =: mt-stamp-right(n)
   down =: v3-cross(right n)
@@ -122,7 +122,7 @@ defn mt-stamp-disc(layout d place is):
   plane =: when((get(is "solid") == get(d "solid")) get(is "plane"))
   off =: when(plane v3-dot(v3-sub(get(place "p") get(plane "origin")) get(plane "n")))
   when (off && (abs(off) < 0.01) && ((v3-dot(get(plane "n") v3-cross(get(place "right") get(place "down"))) * if(get(d "flip") -1 1)) < -0.9)):
-    a =: model-paint-at(layout is get(place "p"))
+    a =: model/paint-at(layout is get(place "p"))
     rx =: vector(v3-dot(get(place "right") get(plane "u")) v3-dot(get(place "right") get(plane "v")))
     dn =: vector(v3-dot(get(place "down") get(plane "u")) v3-dot(get(place "down") get(plane "v")))
     rect =: get-in(d ["stamp" "rect"])
@@ -142,7 +142,7 @@ defn mt-stamp-discs(layout d):
 # Stamp was picked and the model clicked.
 defn mt-stamp-press(st r m):
   picked =: mt-stamp-picked(st)
-  hit =: model-pick-face(get(st "model") mt-ray(st r m))
+  hit =: model/pick-face(get(st "model") mt-ray(st r m))
   cond:
     nil?(picked): assoc(st "msg" "no regions to stamp - slice a sheet into regions in the Assets tool")
     nil?(hit): st

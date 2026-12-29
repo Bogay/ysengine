@@ -17,7 +17,7 @@ It comes in two halves with the same name, both loaded by `requires: [avg]`:
   state goes back into the game's state.
 - the **avg plugin** (`plugins/avg/`, YS): keeps that state in `s["avg"]` and draws
   it: a stage of backgrounds and characters, a typewriter text box with avgc's rich
-  text, choice and dispatch menus and an ending screen (`avg-update`, `avg-view`).
+  text, choice and dispatch menus and an ending screen (`avg/update`, `avg/view`).
 
 `examples/games/avg-tutorial` plays avgc's own tutorial, "The Workshop", with a dice roll as
 the game's own mode.
@@ -36,11 +36,11 @@ defn config()::
   requires: [avg]
 
 defn init(env):
-  s =: avg-load(hash-map("seed" env.seed) env "tutorial")   # story/tutorial.ir.json
-  =>: avg-begin(s)                                         # run to the first line
+  s =: avg/load(hash-map("seed" env.seed) env "tutorial")   # story/tutorial.ir.json
+  =>: avg/begin(s)                                         # run to the first line
 
-defn update(s in): avg-update(s in)    # Space, Enter, Z, click, Up/Down, digits
-defn view(s): avg-view(s)              # background, characters, text box, menus
+defn update(s in): avg/update(s in)    # Space, Enter, Z, click, Up/Down, digits
+defn view(s): avg/view(s)              # background, characters, text box, menus
 ```
 
 Stories go in the game's `story/` folder as `<name>.ir.json`, written by
@@ -52,7 +52,7 @@ the rest of a game's files, and reload while the game runs (below).
 
 ## The default views
 
-`avg-update(s in opts)` and `avg-view(s opts)` take the same opts:
+`avg/update(s in opts)` and `avg/view(s opts)` take the same opts:
 
 | opts | |
 | --- | --- |
@@ -67,7 +67,7 @@ the rest of a game's files, and reload while the game runs (below).
 | `"endings"` | `{ending title}` for the ending screen |
 | `"next"` | the keys that go on (Space, Enter, Z, the gamepad's A) |
 
-`avg-view-stage(s opts)` and `avg-view-ui(s opts)` are its two layers, for a game that
+`avg/view-stage(s opts)` and `avg/view-ui(s opts)` are its two layers, for a game that
 draws between them (`examples/games/avg-tutorial` draws Ada there). Rich text comes from the
 story as spans and is drawn with [rich text](../prelude/rich.md): bold, italic, code (a
 tint), `#shake` as `[shake]`, `#whisper` dimmed, any other `#fx` kind as the rich tag
@@ -76,7 +76,7 @@ of that name (define it in `rich-tags`).
 The stage follows avgc's staging commands: `#bg`, `#enter` (`show`) at one of the five
 positions with a fade or slide, `#leave` (`hide`), `#move`, `#pose` and
 `#say(..., mood:)`; the speaker is drawn at full brightness and the others dimmed.
-`#anim` adds the animation to `avg-stage(s)` for the game to draw; with `wait: true` the
+`#anim` adds the animation to `avg/stage(s)` for the game to draw; with `wait: true` the
 story waits its frames / fps. Other stage commands (`#stage("music", ...)`) reach the
 game as events named `avg.<kind>` with `{"args" "with"}` (run them with `events-run`).
 
@@ -84,12 +84,12 @@ game as events named `avg.<kind>` with `{"args" "with"}` (run them with `events-
 
 The [API reference](https://gay-engine-website.bogay.workers.dev/doc/avg/)
 lists the plugin's functions, from the comments in its source.
-`avg-begin` runs the story to its first stop, and `avg-status(s)` says what kind of stop it is:
-`"line"`, `"choice"`, `"dispatch"`, `"anim"`, `"mode"`, `"input"` or `"end"`. `avg-advance`,
-`avg-choose`, `avg-go`, `avg-provide` and `avg-finish` each answer one of them and run on to the
+`avg/begin` runs the story to its first stop, and `avg/status(s)` says what kind of stop it is:
+`"line"`, `"choice"`, `"dispatch"`, `"anim"`, `"mode"`, `"input"` or `"end"`. `avg/advance`,
+`avg/choose`, `avg/go`, `avg/provide` and `avg/finish` each answer one of them and run on to the
 next.
 
-`avg-suspend(s)` is one of:
+`avg/suspend(s)` is one of:
 
 ```yaml
 {"kind" "line" "speaker" "ada" "name" "Ada" "color" nil "mood" "happy" "line-id" "L..." "text" "Hi!" "spans" [{"text" "Hi" "bold" true} {"text" "!" "pause" 400}]}
@@ -110,9 +110,9 @@ from an external variable, as avgc's player runs its dice and battle modes:
 #await-input("dice")         // the result is written here
 ```
 
-The plugin stops there with `avg-status` `"mode"`; `avg-mode(s)` is
+The plugin stops there with `avg/status` `"mode"`; `avg/mode(s)` is
 `{"mode" "dice" "args" {...} "with" {...}}`. The game runs its own screen (the views
-draw nothing for a mode) and ends it with `avg-finish(s values)`: the story goes on,
+draw nothing for a mode) and ends it with `avg/finish(s values)`: the story goes on,
 and the values go in order to its next `#await-input`s. The result must be a value of
 the external's type; avgc's verifier has checked that the story handles every one. A
 value from the game's seed (`roll-on`) keeps replays and rollback exact.
@@ -120,12 +120,12 @@ value from the game's seed (`roll-on`) keeps replays and rollback exact.
 ### Hot reload
 
 While the game runs, a changed `story/<name>.ir.json` (avgc writes it again after an
-edit) reaches `avg-edited`, which `scene-edited` calls. The state is avgc's plain-data
+edit) reaches `avg/edited`, which `scene-edited` calls. The state is avgc's plain-data
 state: the position is an **op id** and the variables go **by name**, so the game stays
 on the same line when it still exists (with its new words). When it doesn't, the story
 goes back to the start of its scene, a variable the story no longer declares is
 dropped, and a value that no longer fits takes its default, each with a warning in
-`avg-warnings(s)`. A file that doesn't read keeps the old story and shows the error.
+`avg/warnings(s)`. A file that doesn't read keeps the old story and shows the error.
 
 ## The native functions
 

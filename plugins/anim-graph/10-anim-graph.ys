@@ -4,11 +4,11 @@
 # plain map in the game state. Everything here is a pure function of the
 # graph, the player, the params (an entity's props) and dt, so players
 # save, rewind, roll back and travel online with the rest of the state.
-#   p =: ag-new(graph)
-#   p =: ag-fire(p "jump")                        a trigger for the next step
-#   r =: ag-step(graph p params dt)               [player events]
-#   l =: ag-layers(graph r.0 params)              [[clip time weight loop] ...]
-# ag-animate does all of it for scene entities with anim: {graph: name}.
+#   p =: ag/new(graph)
+#   p =: ag/fire(p "jump")                        a trigger for the next step
+#   r =: ag/step(graph p params dt)               [player events]
+#   l =: ag/layers(graph r.0 params)              [[clip time weight loop] ...]
+# ag/animate does all of it for scene entities with anim: {graph: name}.
 #
 # The player: {"state" name "t" secs "from" [{"state" "t" "w"} ...]
 # "fade" {"t" "len" "ease" "hold"} "fired" [{"name" "age"} ...] "go" {...}}.
@@ -17,47 +17,47 @@
 
 # ---- compiling: a graph with what each step needs worked out once
 
-# The graph ready for ag-step: the rules that can leave each state (in file
+# The graph ready for ag/step: the rules that can leave each state (in file
 # order, then its "then"), and the seconds and loop of every clip it can
 # find: timeline and frame clips in clips (the game's animations), then
 # lengths ({clip secs}, such as a mesh's glTF clips from a pick answer),
 # then the graph's own "lengths", which win. Compiled graphs are kept by
 # identity, so calling this every tick with the same maps is cheap.
-# ag-step and friends take a raw graph too (compiled without clips).
-defn ag-compile:
-  (graph): ag-compile(graph {} {})
-  (graph clips): ag-compile(graph clips {})
+# ag/step and friends take a raw graph too (compiled without clips).
+defn ag/compile:
+  (graph): ag/compile(graph {} {})
+  (graph clips): ag/compile(graph clips {})
   (graph clips lengths):
     if get(graph "ag-compiled"):
       then: graph
       else:
-        hit =: some(partial(ag-impl-cached graph clips lengths) deref(ag-impl-cache))
+        hit =: some(partial(impl-cached graph clips lengths) deref(ag/impl-cache))
         if hit:
           then: hit
           else:
-            g =: ag-impl-compile(graph clips lengths)
-            used =: mapv(\(vector(_ get(clips _))) ag-impl-clip-names(graph))
-            swap!: ag-impl-cache fn([c] vec(take(ag-impl-cache-max cons(vector(graph used lengths g) c))))
+            g =: impl-compile(graph clips lengths)
+            used =: mapv(\(vector(_ get(clips _))) impl-clip-names(graph))
+            swap!: ag/impl-cache fn([c] vec(take(ag/impl-cache-max cons(vector(graph used lengths g) c))))
             =>: g
 
 # The compiled graph of cache entry [graph used lengths compiled] when it
 # was made from these: the same graph map, the same clip maps for the clips
 # it plays, and equal lengths.
-defn ag-impl-cached(graph clips lengths entry):
+defn- impl-cached(graph clips lengths entry):
   src used lens g =: entry
   when (identical?(src graph) && (lens == lengths) && every?(\(identical?(second(_) get(clips first(_)))) used)):
     =>: g
 
 # The clip names a graph's states play.
-defn ag-impl-clip-names(graph):
-  vec: sort(distinct(mapcat(ag-impl-state-clips vals(get(graph "states" {})))))
+defn- impl-clip-names(graph):
+  vec: sort(distinct(mapcat(impl-state-clips vals(get(graph "states" {})))))
 
 # The clip names a graph's states can play, sorted (the clips that need
 # lengths: the editor's graph-bake writes a mesh's into "lengths").
-defn ag-clips(graph): ag-impl-clip-names(graph)
+defn ag/clips(graph): impl-clip-names(graph)
 
 # The clip names one state can play.
-defn ag-impl-state-clips(st):
+defn- impl-state-clips(st):
   cs =: when(map?(st) get(st "clips"))
   cond:
     not(map?(st)): vector()
@@ -68,36 +68,36 @@ defn ag-impl-state-clips(st):
 # [graph [[clip clip-map] ...] lengths compiled] for the graphs compiled
 # last, newest first. A pure function's results, so replays and rollback
 # are unaffected.
-ag-impl-cache =: atom([])
-ag-impl-cache-max =:: 32
+ag/impl-cache =: atom([])
+ag/impl-cache-max =:: 32
 
-defn ag-impl-compile(graph clips lengths):
+defn- impl-compile(graph clips lengths):
   states =: get(graph "states" {})
   names =: sort(keys(states))
-  own =: reduce(fn([m name] ag-impl-clip-info(m name get(clips name))) {} ag-impl-clip-names(graph))
+  own =: reduce(fn([m name] impl-clip-info(m name get(clips name))) {} impl-clip-names(graph))
   lens =: merge(get(own "lengths" {}) lengths get(graph "lengths" {}))
   loops =: get(own "loops" {})
-  rules =: into({} map(\(vector(_ ag-impl-rules-of(graph _))) names))
+  rules =: into({} map(\(vector(_ impl-rules-of(graph _))) names))
   ons =: keep(\(get(_ "on")) get(graph "go" []))
   buffers =: reduce(fn([m r] assoc(m get(r "on") max(get(m get(r "on") 0) get(r "buffer" 0)))) {} filter(\(get(_ "on")) get(graph "go" [])))
-  timed =: into({} map(\(vector(_ ag-impl-timed?(graph loops get(rules _) _))) names))
-  looping =: into({} map(\(vector(_ ag-impl-looping?(hash-map("ag-loops" loops) get(states _)))) names))
+  timed =: into({} map(\(vector(_ impl-timed?(graph loops get(rules _) _))) names))
+  looping =: into({} map(\(vector(_ impl-looping?(hash-map("ag-loops" loops) get(states _)))) names))
   =>: assoc(graph "ag-compiled" true "ag-timed" timed "ag-looping" looping "ag-rules" rules "ag-lengths" lens "ag-loops" loops "ag-buffers" merge(into({} map(\(vector(_ 0)) ons)) buffers))
 
 # Does state name need its pass: it doesn't loop, has events, or a rule
 # leaving it waits for a point of the clip ("at", "then").
-defn ag-impl-timed?(graph loops rules name):
+defn- impl-timed?(graph loops rules name):
   st =: get-in(graph ["states" name])
-  lp =: if(contains?(st "loop") get(st "loop") get(loops first(ag-impl-state-clips(st)) true))
+  lp =: if(contains?(st "loop") get(st "loop") get(loops first(impl-state-clips(st)) true))
   =>: not(lp) || boolean(seq(get(st "events"))) || boolean(some(\(some?(get(_ "at"))) rules)) || some?(get(graph "follow"))
 
 # The rules that can leave a state, in file order, then its "then".
-defn ag-impl-rules-of(graph name):
+defn- impl-rules-of(graph name):
   st =: get-in(graph ["states" name])
-  go =: filterv(\(ag-impl-from?(_ name)) get(graph "go" []))
+  go =: filterv(\(impl-from?(_ name)) get(graph "go" []))
   if contains?(st "then"): conj(go {"from" name "to" get(st "then") "at" "end"}) go
 
-defn ag-impl-clip-info(m name clip):
+defn- impl-clip-info(m name clip):
   cond:
     tl-clip?(clip): assoc-in(assoc-in(m ["lengths" name] tl-length(clip)) ["loops" name] get(clip "loop" false))
     (map?(clip) && contains?(clip "frames")): assoc-in(assoc-in(m ["lengths" name] anim-length(clip)) ["loops" name] get(clip "loop" true))
@@ -107,34 +107,34 @@ defn ag-impl-clip-info(m name clip):
 
 # A player in the graph's start state ("start", or with "follow" and no
 # start, the follow param's default).
-defn ag-new(graph):
+defn ag/new(graph):
   start =: get(graph "start") || str(get(get(graph "params" {}) get(graph "follow")))
   =>: hash-map("state" start "t" 0 "from" [] "fired" [])
 
 # The player with trigger name set for its next step. A trigger lasts one
 # step, or as long as the longest "buffer" of the transitions it can fire.
-defn ag-fire(player name):
+defn ag/fire(player name):
   assoc: player "fired" conj(vec(get(player "fired" [])) hash-map("name" name "age" 0))
 
 # The player told to switch to state on its next step, whatever the
 # transitions say and even during a fade that holds. opts: "fade" (default
 # the target state's, then the file's), "ease", "sync", "hold".
-defn ag-go:
-  (graph player state): ag-go(graph player state {})
+defn ag/go:
+  (graph player state): ag/go(graph player state {})
   (graph player state opts): assoc(player "go" merge(opts hash-map("to" state "restart" true)))
 
 # The state the player is in, the seconds its clock has run, and whether a
 # crossfade is still running.
-defn ag-state(player): get(player "state")
-defn ag-time(player): get(player "t" 0)
-defn ag-fading?(player): some?(get(player "fade"))
+defn ag/state(player): get(player "state")
+defn ag/time(player): get(player "t" 0)
+defn ag/fading?(player): some?(get(player "fade"))
 
 # Is the player in one of the states?
-defn ag-in?(player & states): boolean(some(\(_ == get(player "state")) states))
+defn ag/in?(player & states): boolean(some(\(_ == get(player "state")) states))
 
 # ---- conditions ("when")
 
-defn ag-impl-op(v kv):
+defn- impl-op(v kv):
   op x =: kv
   num =: number?(v) && number?(x)
   cond:
@@ -145,38 +145,38 @@ defn ag-impl-op(v kv):
     (op == "not"): v != x
     else: false
 
-defn ag-impl-test(params kv):
+defn- impl-test(params kv):
   v =: get(params key(kv))
   c =: val(kv)
   cond:
-    map?(c): every?(partial(ag-impl-op v) c)
+    map?(c): every?(partial(impl-op v) c)
     sequential?(c): boolean(some(\(_ == v) c))
     else: v == c
 
 # Does params meet w: a map whose tests all hold, or a list of such maps of
 # which one must hold?
-defn ag-impl-when?(params w):
+defn- impl-when?(params w):
   cond:
     nil?(w): true
-    sequential?(w): boolean(some(partial(ag-impl-when? params) w))
-    else: every?(partial(ag-impl-test params) w)
+    sequential?(w): boolean(some(partial(impl-when? params) w))
+    else: every?(partial(impl-test params) w)
 
 # ---- states and their clips
 
-defn ag-impl-st(graph name): get-in(graph ["states" name])
+defn- impl-st(graph name): get-in(graph ["states" name])
 
 # [[clip weight] ...] a state plays for these params: its clip; with
 # "blend", the two clips around the param's value sharing the weight; with
 # "by", the clip for the param's value.
-defn ag-impl-motion(st params):
+defn- impl-motion(st params):
   cond:
-    contains?(st "blend"): ag-impl-blend(get(st "clips") get(params get(st "blend")))
-    contains?(st "by"): vector(vector(ag-impl-by-clip(st params) 1.0))
+    contains?(st "blend"): impl-blend(get(st "clips") get(params get(st "blend")))
+    contains?(st "by"): vector(vector(impl-by-clip(st params) 1.0))
     else: vector(vector(get(st "clip") 1.0))
 
 # pts is [[value clip] ...], values rising: v at or past an end plays that
 # end's clip; between two, they share the weight by how near v is.
-defn ag-impl-blend(pts v0):
+defn- impl-blend(pts v0):
   v =: if(number?(v0) v0 0)
   lo =: first(pts)
   hi =: last(pts)
@@ -192,24 +192,24 @@ defn ag-impl-blend(pts v0):
 
 # The clip of a "by" state for the param's value (the key as written, or as
 # a string, so {true: jump} works for a boolean); else the first clip by key.
-defn ag-impl-by-clip(st params):
+defn- impl-by-clip(st params):
   cs =: get(st "clips")
   v =: get(params get(st "by"))
   =>: get(cs v) || get(cs str(v)) || val(first(sort-by(\(str(key(_))) cs)))
 
 # Does the state loop: its "loop", else its first clip's (glTF clips loop).
-defn ag-impl-looping?(graph st):
-  if contains?(st "loop"): get(st "loop") get(get(graph "ag-loops") first(ag-impl-state-clips(st)) true)
+defn- impl-looping?(graph st):
+  if contains?(st "loop"): get(st "loop") get(get(graph "ag-loops") first(impl-state-clips(st)) true)
 
-# ag-impl-looping? as the compiled graph has it for state name.
-defn ag-impl-loops?(g name): get-in(g ["ag-looping" name] true)
+# impl-looping? as the compiled graph has it for state name.
+defn- impl-loops?(g name): get-in(g ["ag-looping" name] true)
 
 # Seconds of one pass of a state (a blend's clips' lengths by weight), or nil
 # when a clip's length isn't known.
-defn ag-impl-pass(graph st params):
-  ag-impl-pass-of: get(graph "ag-lengths" {}) ag-impl-motion(st params)
+defn- impl-pass(graph st params):
+  impl-pass-of: get(graph "ag-lengths" {}) impl-motion(st params)
 
-defn ag-impl-pass-of(lens parts):
+defn- impl-pass-of(lens parts):
   loop [ps parts sum 0.0]:
     if empty?(ps):
       then: sum
@@ -219,19 +219,19 @@ defn ag-impl-pass-of(lens parts):
         when number?(n): recur(rest(ps) (sum + (n * second(p))))
 
 # The rate a state's clock runs at: its "speed", a number or a param name.
-defn ag-impl-rate(st params):
+defn- impl-rate(st params):
   sp =: get(st "speed" 1)
   r =: if(string?(sp) get(params sp 1) sp)
   if number?(r): r 1
 
 # The layers of state name at time t, each weight times w. With "sync", a
 # blend's clips run on one phase (the state's pass), so feet line up.
-defn ag-impl-state-layers(graph params name t w):
-  st =: ag-impl-st(graph name)
+defn- impl-state-layers(graph params name t w):
+  st =: impl-st(graph name)
   lp =: get(st "loop")
   lens =: get(graph "ag-lengths" {})
-  parts =: ag-impl-motion(st params)
-  pass =: get(st "sync") && ag-impl-pass-of(lens parts)
+  parts =: impl-motion(st params)
+  pass =: get(st "sync") && impl-pass-of(lens parts)
   phase =: when((number?(pass) && (pass > 0)) ((t / pass) - floor(t / pass)))
   mapv _ parts:
     fn(p):
@@ -240,7 +240,7 @@ defn ag-impl-state-layers(graph params name t w):
       if boolean?(lp): conj(l lp) l
 
 # The current state's weight: the fade's eased progress, or 1.
-defn ag-impl-k(player):
+defn- impl-k(player):
   f =: get(player "fade")
   if f:
     then:
@@ -252,21 +252,21 @@ defn ag-impl-k(player):
 # The share of each state in the player's pose, {state weight}: the current
 # state's eased fade progress, and the rest split among the states fading
 # out (summing to 1). The editor's Graphs panel lights states by it.
-defn ag-weights(player):
-  k =: ag-impl-k(player)
+defn ag/weights(player):
+  k =: impl-k(player)
   add =: fn([m f] assoc(m get(f "state") (get(m get(f "state") 0.0) + ((1.0 - k) * get(f "w" 0)))))
   =>: reduce(add hash-map(get(player "state") k) get(player "from" []))
 
 # The clips to draw: [[clip time weight loop] ...], heaviest first (ties in
 # state order: current, then newest from), weights summing to 1, at most 8.
 # loop is there only when the state sets one. Pass it to tl-mix, or put it
-# in a scene player's "layers" (ag-animate does).
-defn ag-layers(graph player params):
-  g =: ag-compile(graph)
+# in a scene player's "layers" (ag/animate does).
+defn ag/layers(graph player params):
+  g =: ag/compile(graph)
   ps =: merge(get(g "params" {}) params)
-  k =: ag-impl-k(player)
-  cur =: ag-impl-state-layers(g ps get(player "state") get(player "t" 0) k)
-  old =: mapcat(\(ag-impl-state-layers(g ps get(_ "state") get(_ "t" 0) ((1.0 - k) * get(_ "w")))) get(player "from" []))
+  k =: impl-k(player)
+  cur =: impl-state-layers(g ps get(player "state") get(player "t" 0) k)
+  old =: mapcat(\(impl-state-layers(g ps get(_ "state") get(_ "t" 0) ((1.0 - k) * get(_ "w")))) get(player "from" []))
   all =: filter(\(get(_ 2) > 0.001) concat(cur old))
   top =: take(8 sort-by(\(- get(_ 2)) all))
   sum =: reduce(+ 0.0 map(\(get(_ 2)) top))
@@ -274,13 +274,13 @@ defn ag-layers(graph player params):
 
 # ---- stepping
 
-defn ag-impl-from?(rule name):
+defn- impl-from?(rule name):
   f =: get(rule "from" "*")
   =>: (f == "*") || (f == name) || (sequential?(f) && boolean(some(\(_ == name) f)))
 
 # Did the clock pass fraction a of a pass between t0 and t1? A state that
 # doesn't loop stays past it once there.
-defn ag-impl-reached?(looping pass t0 t1 a):
+defn- impl-reached?(looping pass t0 t1 a):
   if (number?(pass) && (pass > 0)):
     then:
       f0 =: (t0 / pass) - a
@@ -289,49 +289,49 @@ defn ag-impl-reached?(looping pass t0 t1 a):
     else: false
 
 # The trigger a rule's "on" takes this step, or nil.
-defn ag-impl-trigger(player rule):
+defn- impl-trigger(player rule):
   on =: get(rule "on")
   buf =: get(rule "buffer" 0)
   first: filter(\((get(_ "name") == on) && (get(_ "age" 0) <= buf)) get(player "fired" []))
 
 # Can rule fire now? p is the player with its clock moved on from t0.
-defn ag-impl-rule?(p st looping pass t0 params rule):
+defn- impl-rule?(p st looping pass t0 params rule):
   name =: get(p "state")
   t1 =: get(p "t")
   at =: get(rule "at")
   same =: (get(rule "to") == name)
   =>: (not(same) || get(rule "restart" false)) &&
-      (not(contains?(rule "on")) || some?(ag-impl-trigger(p rule))) &&
-      ag-impl-when?(params get(rule "when")) &&
+      (not(contains?(rule "on")) || some?(impl-trigger(p rule))) &&
+      impl-when?(params get(rule "when")) &&
       (t1 >= get(rule "after" 0)) &&
-      (nil?(at) || ag-impl-reached?(looping pass t0 t1 if((at == "end") 1 at)))
+      (nil?(at) || impl-reached?(looping pass t0 t1 if((at == "end") 1 at)))
 
 # The rules to try in this state, in order. A graph with "follow" goes to
 # the state named by that param; its "go" rules only say how pairs fade.
-defn ag-impl-rules(graph params name):
+defn- impl-rules(graph params name):
   follow =: get(graph "follow")
   if follow:
     then:
       want =: str(get(params follow))
       ok =: contains?(get(graph "states") want) && (want != name)
-      mine =: filterv(\((get(_ "to") == want) && ag-impl-from?(_ name)) get(graph "go" []))
+      mine =: filterv(\((get(_ "to") == want) && impl-from?(_ name)) get(graph "go" []))
       cond:
         not(ok): vector()
         seq(mine): mine
         else: vector(hash-map("from" "*" "to" want))
     else: get(get(graph "ag-rules") name [])
 
-# The player after a switch by rule (a transition, or an ag-go).
-defn ag-impl-switch(graph params p rule):
-  k =: ag-impl-k(p)
+# The player after a switch by rule (a transition, or an ag/go).
+defn- impl-switch(graph params p rule):
+  k =: impl-k(p)
   name =: get(p "state")
   to =: get(rule "to")
-  fade =: get(rule "fade") || get(ag-impl-st(graph to) "fade") || get(graph "fade" 0)
+  fade =: get(rule "fade") || get(impl-st(graph to) "fade") || get(graph "fade" 0)
   olds =: cons(hash-map("state" name "t" get(p "t") "w" k) map(\(assoc(_ "w" (get(_ "w") * (1.0 - k)))) get(p "from" [])))
   kept =: take(3 filter(\(get(_ "w") >= 0.01) olds))
   sum =: reduce(+ 0.0 map(\(get(_ "w")) kept))
   from =: mapv(\(assoc(_ "w" (get(_ "w") / sum))) kept)
-  t =: if(get(rule "sync") ag-impl-sync-t(graph params name get(p "t") to) 0)
+  t =: if(get(rule "sync") impl-sync-t(graph params name get(p "t") to) 0)
   # Other keys (a scene player's "graph", "speed") stay.
   base =: assoc(dissoc(p "fade" "go") "state" to "t" t "from" [] "fired" get(p "fired" []))
   if (number?(fade) && (fade > 0)):
@@ -339,14 +339,14 @@ defn ag-impl-switch(graph params p rule):
     base
 
 # Where state to starts so it is at the phase state name is at, t into it.
-defn ag-impl-sync-t(graph params name t to):
-  a =: ag-impl-pass(graph ag-impl-st(graph name) params)
-  b =: ag-impl-pass(graph ag-impl-st(graph to) params)
+defn- impl-sync-t(graph params name t to):
+  a =: impl-pass(graph impl-st(graph name) params)
+  b =: impl-pass(graph impl-st(graph to) params)
   =>: if((number?(a) && number?(b) && (a > 0)) (((t / a) - floor(t / a)) * b) 0)
 
 # The triggers after a step that used the one in used (or nil): the rest
 # grow older by dt, and those past every buffer for their name go.
-defn ag-impl-age(graph fired used dt):
+defn- impl-age(graph fired used dt):
   bufs =: get(graph "ag-buffers" {})
   left =: if(used remove(\(identical?(_ used)) fired) fired)
   aged =: map(\(assoc(_ "age" (get(_ "age" 0) + dt))) left)
@@ -360,64 +360,64 @@ defn ag-impl-age(graph fired used dt):
 # {"name" "end" "state" s} when a state that doesn't loop reaches its
 # clip's end; then on a switch {"name" "leave" "state" s} and {"name"
 # "enter" "state" s "from" p}.
-defn ag-step(graph player params dt):
-  g =: ag-compile(graph)
+defn ag/step(graph player params dt):
+  g =: ag/compile(graph)
   ps =: merge(get(g "params" {}) params)
   if get(player "go"):
-    then: ag-impl-go(g player ps)
-    else: ag-impl-step(g player ps dt)
+    then: impl-go(g player ps)
+    else: impl-step(g player ps dt)
 
-defn ag-impl-go(g player ps):
+defn- impl-go(g player ps):
   rule =: get(player "go")
   name =: get(player "state")
-  p =: ag-impl-switch(g ps dissoc(player "go") rule)
+  p =: impl-switch(g ps dissoc(player "go") rule)
   =>: vector(p vector(hash-map("name" "leave" "state" name) hash-map("name" "enter" "state" get(rule "to") "from" name)))
 
-defn ag-impl-step(g player ps dt):
+defn- impl-step(g player ps dt):
   name =: get(player "state")
-  st =: ag-impl-st(g name)
+  st =: impl-st(g name)
   t0 =: get(player "t" 0)
-  t1 =: t0 + (dt * ag-impl-rate(st ps))
+  t1 =: t0 + (dt * impl-rate(st ps))
   f =: get(player "fade")
   f1 =: f && assoc(f "t" (get(f "t" 0) + dt))
   done =: f1 && (get(f1 "t") >= get(f1 "len"))
   olds =: if(done [] mapv(\(assoc(_ "t" (get(_ "t" 0) + dt))) get(player "from" [])))
   p0 =: assoc(player "t" t1 "from" olds)
   p =: if((f1 && not(done)) assoc(p0 "fade" f1) dissoc(p0 "fade"))
-  looping =: ag-impl-loops?(g name)
-  parts =: ag-impl-motion(st ps)
+  looping =: impl-loops?(g name)
+  parts =: impl-motion(st ps)
   # A pass matters only to a state that ends, has events or at rules.
-  pass =: get-in(g ["ag-timed" name]) && ag-impl-pass-of(get(g "ag-lengths" {}) parts)
+  pass =: get-in(g ["ag-timed" name]) && impl-pass-of(get(g "ag-lengths" {}) parts)
   ended =: not(looping) && number?(pass) && (t0 < pass) && (t1 >= pass)
-  notes =: ag-impl-notifies(g st parts name looping t0 t1)
+  notes =: impl-notifies(g st parts name looping t0 t1)
   evs =: if(ended conj(notes hash-map("name" "end" "state" name)) notes)
   held =: get(get(p "fade") "hold" false)
-  rule =: when(not(held) first(filter(partial(ag-impl-rule? p st looping pass t0 ps) ag-impl-rules(g ps name))))
-  used =: rule && ag-impl-trigger(p rule)
-  fired =: ag-impl-age(g get(p "fired" []) used dt)
+  rule =: when(not(held) first(filter(partial(impl-rule? p st looping pass t0 ps) impl-rules(g ps name))))
+  used =: rule && impl-trigger(p rule)
+  fired =: impl-age(g get(p "fired" []) used dt)
   if rule:
     then:
-      p2 =: ag-impl-switch(g ps assoc(p "fired" fired) rule)
+      p2 =: impl-switch(g ps assoc(p "fired" fired) rule)
       =>: vector(p2 conj(evs hash-map("name" "leave" "state" name) hash-map("name" "enter" "state" get(rule "to") "from" name)))
     else: vector(assoc(p "fired" fired) evs)
 
 # The state's own events the clock passed from t0 to t1, in order, each
 # with "state". "at" is a fraction of a pass: of the state's pass, or in a
 # blend without sync, of its heaviest clip's, so a blend never steps twice.
-defn ag-impl-notifies(g st parts name looping t0 t1):
+defn- impl-notifies(g st parts name looping t0 t1):
   evs =: get(st "events")
   if seq(evs):
     then:
       lens =: get(g "ag-lengths" {})
       top =: first(sort-by(\(- second(_)) parts))
-      pass =: if(get(st "sync") ag-impl-pass-of(lens parts) get(lens first(top)))
-      hit =: filter(\(ag-impl-crossed?(looping pass t0 t1 get(_ "at" 0))) evs)
+      pass =: if(get(st "sync") impl-pass-of(lens parts) get(lens first(top)))
+      hit =: filter(\(impl-crossed?(looping pass t0 t1 get(_ "at" 0))) evs)
       =>: mapv(\(assoc(_ "state" name)) sort-by(\(get(_ "at" 0)) hit))
     else: vector()
 
 # Did the clock cross fraction a of a pass between t0 and t1 (on any pass
 # of a looping state)? A state starting at 0 crosses a = 0 on its first step.
-defn ag-impl-crossed?(looping pass t0 t1 a):
+defn- impl-crossed?(looping pass t0 t1 a):
   if (number?(pass) && (pass > 0) && (t1 > t0)):
     then:
       f0 =: (t0 / pass) - a
@@ -428,14 +428,14 @@ defn ag-impl-crossed?(looping pass t0 t1 a):
 
 # The players after each of steps [[dt params trigger] ...] (trigger
 # optional, fired before that step), for tests.
-defn ag-trace(graph player steps):
-  g =: ag-compile(graph)
-  =>: vec(rest(reductions(\(first(ag-step(g if(get(_2 2) ag-fire(_1 get(_2 2)) _1) get(_2 1 {}) first(_2)))) player steps)))
+defn ag/trace(graph player steps):
+  g =: ag/compile(graph)
+  =>: vec(rest(reductions(\(first(ag/step(g if(get(_2 2) ag/fire(_1 get(_2 2)) _1) get(_2 1 {}) first(_2)))) player steps)))
 
 # ---- checking
 
-ag-impl-state-keys =: set(["clip" "blend" "by" "clips" "sync" "events" "loop" "speed" "then" "fade"])
-ag-impl-ops =: set(["above" "below" "at-least" "at-most" "not"])
+ag/impl-state-keys =: set(["clip" "blend" "by" "clips" "sync" "events" "loop" "speed" "then" "fade"])
+ag/impl-ops =: set(["above" "below" "at-least" "at-most" "not"])
 
 # What is wrong with a graph, as a vector of messages ([]: nothing): unknown
 # states, a "to" with no state, params the graph doesn't declare,
@@ -444,56 +444,56 @@ ag-impl-ops =: set(["above" "below" "at-least" "at-most" "not"])
 # game's animations) it also names clips that are graphs, and states that
 # need a clip's length (a one-shot, then, at, events, sync) when the clip
 # is neither a frame or timeline clip there nor in the graph's lengths.
-defn ag-check:
-  (graph): ag-check(graph nil)
+defn ag/check:
+  (graph): ag/check(graph nil)
   (graph clips):
-    errs =: ag-impl-problems(graph)
+    errs =: impl-problems(graph)
     if (map?(graph) && map?(get(graph "states")) && seq(get(graph "states"))):
       then:
         known =: set(keys(get(graph "states")))
-        uses =: if(map?(clips) ag-impl-check-clips(graph clips) [])
-        =>: vec(concat(errs ag-impl-check-reach(graph known) uses))
+        uses =: if(map?(clips) impl-check-clips(graph clips) [])
+        =>: vec(concat(errs impl-check-reach(graph known) uses))
       else: errs
 
-# The problems that stop a graph from running (ag-check without
-# reachability and clips): ag-animate throws on these.
-defn ag-impl-problems(graph):
+# The problems that stop a graph from running (ag/check without
+# reachability and clips): ag/animate throws on these.
+defn- impl-problems(graph):
   if (map?(graph) && map?(get(graph "states")) && seq(get(graph "states"))):
     then:
       states =: get(graph "states")
       known =: set(keys(states))
-      top =: keep(identity vector(ag-impl-check-start(graph known) ag-impl-check-fade("the file's fade" get(graph "fade")) ag-impl-check-params(graph) ag-impl-check-lengths(graph)))
-      per =: mapcat(\(ag-impl-check-state(graph known _ get(states _))) sort(keys(states)))
+      top =: keep(identity vector(impl-check-start(graph known) impl-check-fade("the file's fade" get(graph "fade")) impl-check-params(graph) impl-check-lengths(graph)))
+      per =: mapcat(\(impl-check-state(graph known _ get(states _))) sort(keys(states)))
       go =: get(graph "go" [])
-      rules =: if(sequential?(go) mapcat(\(ag-impl-check-rule(graph known _1 _2)) range(count(go)) go) vector("go must be a list of transitions"))
+      rules =: if(sequential?(go) mapcat(\(impl-check-rule(graph known _1 _2)) range(count(go)) go) vector("go must be a list of transitions"))
       vec: concat(top per rules)
     else: vector("a graph must be a map with states")
 
-defn ag-impl-check-lengths(graph):
+defn- impl-check-lengths(graph):
   ls =: get(graph "lengths")
   when (some?(ls) && not(map?(ls) && every?(\(number?(_) && (_ > 0)) vals(ls)))):
     =>: "lengths must map clip names to seconds (numbers above 0)"
 
 # Clips that are graphs, and states that need a length nobody knows.
-defn ag-impl-check-clips(graph clips):
+defn- impl-check-clips(graph clips):
   states =: get(graph "states")
   lens =: get(graph "lengths" {})
   timed =: set(concat(keep(\(when((map?(_) && some?(get(_ "at"))) get(_ "from" "*"))) if(sequential?(get(graph "go")) get(graph "go") []))))
   mapcat _ sort(keys(states)):
     fn(name):
       st =: get(states name)
-      cs =: ag-impl-state-clips(st)
+      cs =: impl-state-clips(st)
       needs =: map?(st) && ((get(st "loop") == false) || some?(get(st "then")) || seq(get(st "events")) || get(st "sync") || contains?(timed name) || contains?(timed "*"))
       graphs =: filter(\(contains?(get(clips _) "states")) cs)
-      unknown =: remove(\(contains?(lens _) || ag-impl-clip?(get(clips _))) cs)
+      unknown =: remove(\(contains?(lens _) || impl-clip?(get(clips _))) cs)
       g-msgs =: map(\(str("state " pr-str(name) " plays " pr-str(_) ", which is a graph, not a clip")) graphs)
       l-msgs =: if(needs map(\(str("state " pr-str(name) " needs the length of " pr-str(_) " -- add it to lengths (a glTF clip's seconds)")) unknown) [])
       =>: concat(g-msgs l-msgs)
 
-defn ag-impl-clip?(c):
+defn- impl-clip?(c):
   tl-clip?(c) || (map?(c) && contains?(c "frames"))
 
-defn ag-impl-check-start(graph known):
+defn- impl-check-start(graph known):
   s =: get(graph "start")
   cond:
     (nil?(s) && get(graph "follow")): when-not(contains?(known str(get(get(graph "params" {}) get(graph "follow")))) str("follow " pr-str(get(graph "follow")) " needs a start, or a default in params that names a state"))
@@ -501,35 +501,35 @@ defn ag-impl-check-start(graph known):
     not(contains?(known s)): str("start " pr-str(s) " is not a state")
     else: nil
 
-defn ag-impl-check-fade(where f):
+defn- impl-check-fade(where f):
   when (some?(f) && not(number?(f) && (f >= 0))):
     str: where " must be seconds (a number, 0 or more)"
 
-defn ag-impl-check-params(graph):
+defn- impl-check-params(graph):
   ps =: get(graph "params")
   cond:
     (some?(ps) && not(map?(ps))): "params must be a map of names and defaults"
     (some?(get(graph "follow")) && not(string?(get(graph "follow")))): "follow must be a param name"
     else: nil
 
-defn ag-impl-check-state(graph known name st):
+defn- impl-check-state(graph known name st):
   where =: str("state " pr-str(name))
   if map?(st):
     then:
       sp =: get(st "speed")
       th =: get(st "then")
-      extra =: first(remove(\(contains?(ag-impl-state-keys _)) sort(keys(st))))
-      fd =: ag-impl-check-fade(str(where " fade") get(st "fade"))
-      motion =: ag-impl-check-motion(graph where st)
+      extra =: first(remove(\(contains?(ag/impl-state-keys _)) sort(keys(st))))
+      fd =: impl-check-fade(str(where " fade") get(st "fade"))
+      motion =: impl-check-motion(graph where st)
       evs =: get(st "events")
-      ev-msgs =: if(sequential?(evs) keep(identity map-indexed(\(ag-impl-check-event(where _1 _2)) evs)) vector(str(where " events must be a list")))
+      ev-msgs =: if(sequential?(evs) keep(identity map-indexed(\(impl-check-event(where _1 _2)) evs)) vector(str(where " events must be a list")))
       own =:
         keep identity:
           vector:
             when motion: motion
             when (contains?(st "loop") && not(boolean?(get(st "loop")))): str(where " loop must be true or false")
             when (contains?(st "sync") && not(boolean?(get(st "sync")))): str(where " sync must be true or false")
-            when (some?(sp) && not(number?(sp) || ag-impl-param?(graph sp))): str(where " speed must be a number or a param name")
+            when (some?(sp) && not(number?(sp) || impl-param?(graph sp))): str(where " speed must be a number or a param name")
             when (some?(th) && not(contains?(known th))): str(where " then " pr-str(th) " is not a state")
             when fd: fd
             when extra: str(where " has an unknown key " pr-str(extra))
@@ -537,19 +537,19 @@ defn ag-impl-check-state(graph known name st):
     else: vector(str(where " must be a map with a clip"))
 
 # What is wrong with a state's motion: one clip, a blend or a pick, or nil.
-defn ag-impl-check-motion(graph where st):
+defn- impl-check-motion(graph where st):
   cs =: get(st "clips")
   pk =: if(contains?(st "blend") "blend" "by")
   n =: count(filter(\(contains?(st _)) ["clip" "blend" "by"]))
   cond:
     (n != 1): str(where " needs one of clip, blend or by")
     contains?(st "clip"): when-not(string?(get(st "clip")) str(where " clip must be a clip name"))
-    not(ag-impl-param?(graph get(st pk))): str(where " " pk " must name a param in params")
-    contains?(st "blend"): ag-impl-check-blend(where cs)
+    not(impl-param?(graph get(st pk))): str(where " " pk " must name a param in params")
+    contains?(st "blend"): impl-check-blend(where cs)
     not(map?(cs) && seq(cs) && every?(string? vals(cs))): str(where " clips must map values to clip names")
     else: nil
 
-defn ag-impl-check-blend(where cs):
+defn- impl-check-blend(where cs):
   ok =: sequential?(cs) && (count(cs) >= 2) && every?(\(sequential?(_) && (count(_) == 2) && number?(first(_)) && string?(second(_))) cs)
   cond:
     not(ok): str(where " clips must be a list of [value, clip], two or more")
@@ -557,7 +557,7 @@ defn ag-impl-check-blend(where cs):
     else: nil
 
 # An event: {at: 0..1, name}, with vfx a file name or a map with name.
-defn ag-impl-check-event(where i ev):
+defn- impl-check-event(where i ev):
   w =: str(where " event " (i + 1))
   at =: when(map?(ev) get(ev "at" 0))
   fx =: when(map?(ev) get(ev "vfx"))
@@ -567,10 +567,10 @@ defn ag-impl-check-event(where i ev):
     not(nil?(fx) || string?(fx) || (map?(fx) && string?(get(fx "name")))): str(w " vfx must name a file in vfx/, or be a map with name")
     else: nil
 
-defn ag-impl-param?(graph p):
+defn- impl-param?(graph p):
   contains?(get(graph "params" {}) p)
 
-defn ag-impl-check-rule(graph known i r):
+defn- impl-check-rule(graph known i r):
   where =: str("go " (i + 1))
   if map?(r):
     then:
@@ -579,7 +579,7 @@ defn ag-impl-check-rule(graph known i r):
       bad-from =: first(remove(\((_ == "*") || contains?(known _)) froms))
       at =: get(r "at")
       e =: get(r "ease")
-      fd =: ag-impl-check-fade(str(where " fade") get(r "fade"))
+      fd =: impl-check-fade(str(where " fade") get(r "fade"))
       flag =: first(filter(\(contains?(r _) && not(boolean?(get(r _)))) ["sync" "hold" "restart"]))
       buf =: get(r "buffer")
       own =:
@@ -594,10 +594,10 @@ defn ag-impl-check-rule(graph known i r):
             when fd: fd
             when (some?(e) && not(contains?(ease-curves e))): str(where " has an unknown ease " pr-str(e))
             when flag: str(where " " flag " must be true or false")
-      =>: vec(concat(own ag-impl-check-when(graph where get(r "when"))))
+      =>: vec(concat(own impl-check-when(graph where get(r "when"))))
     else: vector(str(where " must be a map with to"))
 
-defn ag-impl-check-when(graph where w):
+defn- impl-check-when(graph where w):
   ws =: if(nil?(w) [] if(sequential?(w) w vector(w)))
   mapcat _ ws:
     fn(m):
@@ -606,16 +606,16 @@ defn ag-impl-check-when(graph where w):
           keep _ sort(keys(m)):
             fn(k):
               c =: get(m k)
-              bad-op =: map?(c) && first(remove(\(contains?(ag-impl-ops _)) sort(keys(c))))
+              bad-op =: map?(c) && first(remove(\(contains?(ag/impl-ops _)) sort(keys(c))))
               cond:
-                not(ag-impl-param?(graph k)): str(where " when reads " pr-str(k) ", which is not in params")
+                not(impl-param?(graph k)): str(where " when reads " pr-str(k) ", which is not in params")
                 bad-op: str(where " when " pr-str(k) " has an unknown test " pr-str(bad-op) " (above, below, at-least, at-most, not)")
                 else: nil
         else: vector(str(where " when must be a map of params, or a list of them"))
 
 # States that no transition, then or start leads to (a graph with follow
 # reaches every state).
-defn ag-impl-check-reach(graph known):
+defn- impl-check-reach(graph known):
   when-not get(graph "follow"):
     go =: filter(map? if(sequential?(get(graph "go")) get(graph "go") []))
     tos =: set(concat(vector(get(graph "start")) map(\(get(_ "to")) go) keep(\(when(map?(_) get(_ "then"))) vals(get(graph "states")))))
@@ -623,7 +623,7 @@ defn ag-impl-check-reach(graph known):
 
 # ---- scenes
 
-# ag-step for every live entity whose "anim" names a graph ({graph: hero},
+# ag/step for every live entity whose "anim" names a graph ({graph: hero},
 # a file in animations/), reading its props, then scene-animate. The
 # layers go into the entity's player, so scene-draw and scene-posed blend
 # its clips (mesh, timeline and frame clips alike). The player's "speed"
@@ -631,56 +631,56 @@ defn ag-impl-check-reach(graph known):
 # "lengths", else from scene-take-picks. A state event with "vfx" plays
 # that effect at the entity, as a timeline event's does (scene-animate).
 # Returns [s events]: the graphs' events, each with "id", then
-# scene-animate's. A graph with problems (ag-check's, but for states
+# scene-animate's. A graph with problems (ag/check's, but for states
 # nothing reaches) stops the game, naming it.
-defn ag-animate(s dt):
+defn ag/animate(s dt):
   ents =: get(s "entities" {})
   clips =: scene-clips(s)
   ids =: filter(\(some?(get-in(ents [_ "anim" "graph"]))) sort(keys(ents)))
-  r =: reduce(partial(ag-impl-animate-one clips get(s "mesh-clips" {}) dt) vector(s []) ids)
+  r =: reduce(partial(impl-animate-one clips get(s "mesh-clips" {}) dt) vector(s []) ids)
   r2 =: if(some(\(some?(get(_ "vfx"))) r.1) reduce(scene-impl-event-vfx vector(r.0 []) r.1) r)
   out =: scene-animate(r2.0 dt)
   =>: vector(out.0 vec(concat(r2.1 out.1)))
 
 # The graph sources already checked, newest first (by identity).
-ag-impl-checked =: atom([])
+ag/impl-checked =: atom([])
 
-defn ag-impl-scene-graph(clips mesh e):
+defn- impl-scene-graph(clips mesh e):
   name =: get-in(e ["anim" "graph"])
   src =: get(clips name)
   when-not (map?(src) && contains?(src "states")):
     throw: ex-info(str("entity " pr-str(get(e "id")) " plays graph " pr-str(name) ", which is not a graph in animations/ (a file with states)") {})
-  when-not some(\(identical?(_ src)) deref(ag-impl-checked)):
-    errs =: ag-impl-problems(src)
+  when-not some(\(identical?(_ src)) deref(ag/impl-checked)):
+    errs =: impl-problems(src)
     when seq(errs):
       throw: ex-info(str("graph " pr-str(name) " (animations/" name ".yaml) has problems -- " clojure::string/join("; " errs)) {})
-    swap!: ag-impl-checked fn([c] vec(take(ag-impl-cache-max cons(src c))))
+    swap!: ag/impl-checked fn([c] vec(take(ag/impl-cache-max cons(src c))))
   look =: some(\(when((map?(_) && some?(get(_ "mesh"))) _)) scene-impl-looks(e))
-  =>: ag-compile(src clips (get(mesh get(look "mesh")) || {}))
+  =>: ag/compile(src clips (get(mesh get(look "mesh")) || {}))
 
-defn ag-impl-animate-one(clips mesh dt acc id):
+defn- impl-animate-one(clips mesh dt acc id):
   s evs =: acc
   e =: scene-entity(s id)
   player =: get(e "anim")
   if get(player "paused" false):
     then: acc
     else:
-      g =: ag-impl-scene-graph(clips mesh e)
-      p0 =: if(get(player "state") player merge(ag-new(g) player))
+      g =: impl-scene-graph(clips mesh e)
+      p0 =: if(get(player "state") player merge(ag/new(g) player))
       params =: merge(get(g "params" {}) get(e "props" {}))
-      r =: ag-step(g p0 params (dt * get(player "speed" 1)))
-      p1 =: assoc(r.0 "layers" ag-layers(g r.0 params))
+      r =: ag/step(g p0 params (dt * get(player "speed" 1)))
+      p1 =: assoc(r.0 "layers" ag/layers(g r.0 params))
       =>: vector(assoc-in(s ["entities" id "anim"] p1) into(evs map(\(assoc(_ "id" id)) r.1)))
 
-# Set trigger name on entity id's graph player, for its next ag-animate.
-defn ag-scene-fire(s id name):
-  if scene-entity(s id): update-in(s ["entities" id "anim"] \(ag-fire(_ name))) s
+# Set trigger name on entity id's graph player, for its next ag/animate.
+defn ag/scene-fire(s id name):
+  if scene-entity(s id): update-in(s ["entities" id "anim"] \(ag/fire(_ name))) s
 
-# Switch entity id's graph player to state on its next ag-animate (ag-go).
-defn ag-scene-go:
-  (s id state): ag-scene-go(s id state {})
+# Switch entity id's graph player to state on its next ag/animate (ag/go).
+defn ag/scene-go:
+  (s id state): ag/scene-go(s id state {})
   (s id state opts):
     if scene-entity(s id): update-in(s ["entities" id "anim"] \(assoc(_ "go" merge(opts hash-map("to" state "restart" true))))) s
 
 # The state entity id's graph player is in, or nil.
-defn ag-scene-state(s id): get-in(scene-entity(s id) ["anim" "state"])
+defn ag/scene-state(s id): get-in(scene-entity(s id) ["anim" "state"])

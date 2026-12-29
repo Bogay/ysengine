@@ -800,7 +800,7 @@ above, the graph below, its states as boxes (the start state first, **any state*
 transitions from `'*'`) and its transitions as arrows labelled with what fires them
 (`on jump`, `when`, `at end`, `after 0.2s`, `then`). The panel lists the graphs (the
 selected entity's is shown unless you click another) and the graph's problems, as
-`ag-check` names them with the game's clips: unknown states, params it doesn't declare,
+`ag/check` names them with the game's clips: unknown states, params it doesn't declare,
 states nothing reaches, clips whose length nobody knows.
 
 While playing, select an entity that plays the graph: its state lights up (states
@@ -838,7 +838,7 @@ uses. The view splits: the game above, the effects below, with **New**
 buttons for each kind (coin, laser, explosion ...), Play, Mutate, the wave,
 the name, the waveform and the sliders; a change plays the effect. **Save**
 writes them all, as numbers, to `data/sfx.yaml`; a game with
-`requires: [sfx, synth]` makes them into sounds with `sfx-sounds(env)` in
+`requires: [sfx, synth]` makes them into sounds with `sfx/sounds(env)` in
 `init`. Undo and redo (ctrl+z, ctrl+shift+z, the toolbar's) take back its
 changes.
 
@@ -883,7 +883,7 @@ it.
   the same solid, and never onto a face that looks the other way.
   **Erase** rubs paint out, saved paint too. Undo and redo take one stroke back at a time
   while **Paint** is picked. **Save** writes the paint to `assets/<name>.paint.png` beside the
-  meshes; the game draws it with `model-draw(model)`. The first stroke gives the model its paint
+  meshes; the game draws it with `model/draw(model)`. The first stroke gives the model its paint
   layer, at 32 pixels a unit. Paint stays with its face when other faces change. **Union**,
   **Subtract**, **Intersect**, **Join**, **Tidy** and a cut at a face's edge take paint along, and the
   inside of a cut shows the paint of the solid taken away. Any other edit that changes a face's
@@ -979,7 +979,7 @@ it.
   way, and **Double** makes it show from both sides, or from one again. **Fill** puts a face on
   every opening of the picked solid (of every solid when nothing is picked), such as the one a
   deleted face left.
-- The line under the buttons is what [`model-check(model)`](plugins/model.md#checking-a-model)
+- The line under the buttons is what [`model/check(model)`](plugins/model.md#checking-a-model)
   finds: `closed, every face flat`, or the first problem, such as a solid left open by a deleted
   face.
 - **Materials** lists the model's materials: each is a name with an image from the game's
@@ -998,7 +998,7 @@ it.
   hues and a field for six hex digits).
 - The wheel scrolls the panel when the window is too low for all of it.
 - **Save** writes `models/<name>.yaml` and bakes `assets/<name>.<material>.obj`, one mesh a
-  material, which a game draws with `model-draw(model)` or as `mesh: <name>.<material>`. **New
+  material, which a game draws with `model/draw(model)` or as `mesh: <name>.<material>`. **New
   box** starts another model, and the list under it opens the models already in `models/`. A name
   the tool chose itself is never one a file there has.
 - **Add**, beside a saved model in the list, puts its solids in the model being worked on, a step
@@ -1544,7 +1544,7 @@ stderr). A `tag` in a command comes back in its reply.
 | `{cmd: blender-info, file: blender/robot.blend}` / `{cmd: blender-import, file: ..., dry-run: true}` | Blender `.blend` files exported to glTF (`assets/<name>.glb`) by running Blender, from the `blender-import` plugin: see [Blender](blender.md#commands) |
 | `{cmd: debug, break: [main.ys:92], run: 30}` | the debugger, as the Code tool's Debug tab: `break` puts breakpoints (`file:line`, or `{file, line}`), `unbreak` takes them off, `clear: true` takes all off, `run: n` plays n ticks (it stops at a breakpoint), `step: over` (`into`, `out`, `back`, `continue`, `pause`) moves through the paused tick, `value: s` (with `path: [player, pos]`) gives a local's whole value, `off: true` turns it off. They apply in that order. Replies `breakpoints`, `tick`, `value` and `debug`: `on`, `paused`, its `breakpoints` with `at` (the line each stops on: the next line with code for one on a comment or blank line, null when none follows) and the `stop` (`file`, `line`, `func`, `locals`, `stack`, `index` and `count` in the recording) |
 | `{cmd: profile, ticks: 120}` | play that many ticks with the profiler on and reply `profile`, the rows by self time (`name`, `file`, `line`, `calls`, `total-ms`, `self-ms`; up to `limit`, 30), and `frames`, each of those ticks' times with a summary and the spikes ([performance.md, For agents](performance.md#for-agents)), and `memory`, the game's memory (state, heap and history bytes, the state's largest parts, a growth warning; [the keys](performance.md#for-agents-the-memory-section)). The Profile tab shows the rows. `view: flame` (`table`, `frames`, `memory`) shows that view of the Profile tab, for a `shot`. `report: true` also replies `report`, every function, the call tree, `frames` and `memory`, as `run --profile-out` writes it ([performance](performance.md#the-report-for-tools-and-agents)) |
-| `{cmd: model-get}` | the Model tool's model as edited (`model`), what `model-check` finds wrong with it (`problems`, empty when every solid is closed and flat) and the pick (`selected`). Every `model-*` command replies these and picks the Model tool, so a `shot` after shows the model |
+| `{cmd: model-get}` | the Model tool's model as edited (`model`), what `model/check` finds wrong with it (`problems`, empty when every solid is closed and flat) and the pick (`selected`). Every `model-*` command replies these and picks the Model tool, so a `shot` after shows the model |
 | `{cmd: model-new, name: crate}` / `{cmd: model-set, model: {name: crate, materials: {...}, solids: [...]}}` | start a box, as **New box** does (a free name without `name`); replace the model with one given as data ([the format](plugins/model.md#describing-a-model)). One undo step each |
 | `{cmd: model-select, solid: 0, face: 4}` | pick a face, a point with `point: 6`, or an edge with `edge: [6, 7]`, two points next to each other on a face's outline (`solid` defaults to 0; all count from 0); with none, pick nothing |
 | `{cmd: model-move, by: [0, 0.5, 0]}` | move the picked face, point or edge by `[x, y, z]` |

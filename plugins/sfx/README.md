@@ -1,7 +1,7 @@
 # sfx
 
 Sound effects for GAY Engine games as numbers in `data/sfx.yaml`, made into
-sounds by the synth plugin when the game starts, and `sfx-editor`, a ui widget
+sounds by the synth plugin when the game starts, and `sfx/editor`, a ui widget
 that makes and tunes them: presets, sliders, mutate and a waveform. The
 sketch's Sound and the editor's Sound effects tool (`editor/plugins/sound-fx/`)
 use it.

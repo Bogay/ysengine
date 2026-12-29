@@ -22,7 +22,7 @@
 # them <name>-1, <name>-2 ...) and keeps it as <name>.pixel.yaml, which
 # Open reads back. Sound puts a sound effect editor (the sfx plugin) there:
 # Save writes the effects as numbers to data/sfx.yaml, which the game makes
-# into sounds with sfx-sounds(env) in its init.
+# into sounds with sfx/sounds(env) in its init.
 # Fonts: Outfit (SIL Open Font License, see assets/outfit-OFL.txt) and
 # JetBrains Mono (OFL-1.1, see assets/mono-LICENSE.txt).
 
@@ -52,7 +52,7 @@ SK-ADDED =: "added to assets/ - the game draws or plays it by name (sprite or so
 ASSET-TYPES =:: ['.png', '.wav', '.ogg', '.mp3']
 ASSET-DIR =: "play/assets"
 SFX-FILE =: "play/data/sfx.yaml"
-SFX-HEADER =: "Sound effects (the sfx plugin): make them into sounds with sfx-sounds(env)\nin init, then play one by name: {\"sound\" \"coin1\"}"
+SFX-HEADER =: "Sound effects (the sfx plugin): make them into sounds with sfx/sounds(env)\nin init, then play one by name: {\"sound\" \"coin1\"}"
 ASSET-TIP =: "Add an image (.png) or a sound (.wav .ogg .mp3) to the game's assets/, then use it by name"
 
 STARTER =:: |
@@ -263,19 +263,19 @@ defn sk-reopen(s note):
 # ---- Draw: pixel art for the game's assets/ (the pixel plugin)
 
 # The pictures kept in assets/ (<name>.pixel.yaml), by name.
-defn sk-pictures(s): pixel-pictures(get(s "assets" []))
+defn sk-pictures(s): pixel/pictures(get(s "assets" []))
 
 defn sk-free-name(s):
   taken =: set(concat(sk-pictures(s) map(\(first(clojure::string/split(_ /\./))) get(s "assets" []))))
   =>: first(filter(\(not(contains?(taken _))) map(\(str("sprite" _)) range(1 1000))))
 
-defn sk-new-picture(s n): hash-map("name" sk-free-name(s) "doc" pixel-new(n n))
+defn sk-new-picture(s n): hash-map("name" sk-free-name(s) "doc" pixel/new(n n))
 
-# Save: the PNG, the picture as YAML and, with frames, their atlas (pixel-files).
+# Save: the PNG, the picture as YAML and, with frames, their atlas (pixel/files).
 defn sk-save-picture(s):
   d =: get(s "draw")
-  name =: pixel-clean-name(get(d "name"))
-  =>: vector(merge(s hash-map("draw" assoc(d "name" name) "note" "saving...")) pixel-files("pixel" ASSET-DIR name "art" get(d "doc")))
+  name =: pixel/clean-name(get(d "name"))
+  =>: vector(merge(s hash-map("draw" assoc(d "name" name) "note" "saving...")) pixel/files("pixel" ASSET-DIR name "art" get(d "doc")))
 
 defn sk-draw(s ui in):
   d =: get(s "draw")
@@ -293,9 +293,9 @@ defn sk-draw(s ui in):
     size: vector(assoc(s "draw" sk-new-picture(s size)) [])
     (pick && (pick > 0)):
       name =: nth(sk-pictures(s) (pick - 1))
-      =>: vector(assoc-in(s ["draw" "opening"] name) vector(fs-read("pixel-open" str(ASSET-DIR "/" name PIXEL-EXT) "yaml")))
+      =>: vector(assoc-in(s ["draw" "opening"] name) vector(fs-read("pixel-open" str(ASSET-DIR "/" name pixel/EXT) "yaml")))
     (opened && get(d "opening")):
-      =>: vector(assoc(s "draw" hash-map("name" get(d "opening") "doc" pixel-from-data(opened))) [])
+      =>: vector(assoc(s "draw" hash-map("name" get(d "opening") "doc" pixel/from-data(opened))) [])
     ui-clicked?(ui "draw-save"): sk-save-picture(s)
     else: vector(s [])
 
@@ -314,7 +314,7 @@ defn sk-draw-pane(ui s r):
   ui =: ui-button(ui "draw-save" vector((x + 392) y 70 30) "Save")
   ui =: ui-tooltip(ui "draw-save-tip" vector((x + 392) y 70 30) "Save it to the game's assets/ as a PNG")
   ui =: ui-button(ui "draw-close" vector((x + 468) y 70 30) "Close")
-  =>: pixel-editor(ui "art" vector(x (y + 40) (r.2 - 16) (r.3 - 56)) get(d "doc"))
+  =>: pixel/editor(ui "art" vector(x (y + 40) (r.2 - 16) (r.3 - 56)) get(d "doc"))
 
 # ---- Sound: sound effects for the game's data/sfx.yaml (the sfx plugin)
 
@@ -327,15 +327,15 @@ defn sk-sound(s ui in):
     ui-clicked?(ui "sound"):
       if o:
         then: vector(dissoc(s "sound") [])
-        else: vector(assoc(dissoc(s "draw") "sound" hash-map("doc" sfx-new({}) "loading" true)) vector(fs-read("sfx-open" SFX-FILE "yaml")))
+        else: vector(assoc(dissoc(s "draw") "sound" hash-map("doc" sfx/new({}) "loading" true)) vector(fs-read("sfx-open" SFX-FILE "yaml")))
     (read && o):
-      doc =: if(fs-ok?(in "sfx-open") sfx-new(get(read "data")) get(o "doc"))
+      doc =: if(fs-ok?(in "sfx-open") sfx/new(get(read "data")) get(o "doc"))
       =>: vector(assoc(s "sound" dissoc(assoc(o "doc" doc) "loading")) [])
     ui-clicked?(ui "sound-close"): vector(dissoc(s "sound") [])
     ui-clicked?(ui "sound-save"):
-      vector(assoc(s "note" "saving...") vector(fs-write-yaml("sfx-save" SFX-FILE sfx-data(get(o "doc")) SFX-HEADER)))
+      vector(assoc(s "note" "saving...") vector(fs-write-yaml("sfx-save" SFX-FILE sfx/data(get(o "doc")) SFX-HEADER)))
     fs-error(in "sfx-save"): vector(assoc(s "note" str("not saved - " fs-error(in "sfx-save"))) [])
-    fs-ok?(in "sfx-save"): sk-reopen(s "saved data/sfx.yaml - sfx-sounds(env) in init makes them sounds, then {\"sound\" name} plays one")
+    fs-ok?(in "sfx-save"): sk-reopen(s "saved data/sfx.yaml - sfx/sounds(env) in init makes them sounds, then {\"sound\" name} plays one")
     else: vector(s [])
 
 # The Sound pane, where the code was: Save, Close and the editor.
@@ -348,7 +348,7 @@ defn sk-sound-pane(ui s r):
   ui =: ui-button(ui "sound-save" vector((x + 130) y 70 30) "Save" if(get(o "loading") {"disabled" true} {}))
   ui =: ui-tooltip(ui "sound-save-tip" vector((x + 130) y 70 30) "Save the effects to the game's data/sfx.yaml (numbers, no sound files)")
   ui =: ui-button(ui "sound-close" vector((x + 206) y 70 30) "Close")
-  =>: sfx-editor(ui "sfx" vector(x (y + 40) (r.2 - 16) (r.3 - 56)) get(o "doc"))
+  =>: sfx/editor(ui "sfx" vector(x (y + 40) (r.2 - 16) (r.3 - 56)) get(o "doc"))
 
 # ---- drawing
 

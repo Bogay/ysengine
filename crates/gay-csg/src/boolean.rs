@@ -12,7 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 /// How near two things must be to be the same place, against the solids' size.
 const NEAR: f64 = 1e-9;
-/// How far a face's points may be from its plane: the model plugin's MODEL-EPS.
+/// How far a face's points may be from its plane: the model plugin's model/EPS.
 const FLAT: f64 = 1e-4;
 
 /// How near two places along an axis, or a point and another face's plane, must be to count as

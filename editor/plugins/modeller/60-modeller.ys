@@ -32,7 +32,7 @@ defn mt-state(s): get-in(s ["tools" "modeller"] {})
 defn mt-set(s st): assoc-in(s ["tools" "modeller"] st)
 
 defn mt-new(name):
-  =>: model-add(model-new(name hash-map("plain" hash-map())) model-box([-1 0 -1] [1 2 1] "plain"))
+  =>: model/add(model/new(name hash-map("plain" hash-map())) model/box([-1 0 -1] [1 2 1] "plain"))
 
 defn mt-free-name(st):
   taken =: set(get(st "names" []))
@@ -77,7 +77,7 @@ defn mt-picked-points(st):
     mt-whole?(st): vector(get(sel "solid") vec(range(count(get-in(m ["solids" get(sel "solid") "points"])))))
     some?(get(sel "point")): vector(get(sel "solid") vector(get(sel "point")))
     some?(get(sel "edge")): vector(get(sel "solid") vec(get(sel "edge")))
-    else: vector(get(sel "solid") model-face-points(get-in(m ["solids" get(sel "solid") "faces" get(sel "face")])))
+    else: vector(get(sel "solid") model/face-points(get-in(m ["solids" get(sel "solid") "faces" get(sel "face")])))
 
 defn mt-move(st delta key):
   pp =: mt-picked-points(st)
@@ -85,7 +85,7 @@ defn mt-move(st delta key):
     mt-hole?(st): mt-hole-move(st delta)
     nil?(pp): st
     mt-whole?(st): mt-solids-each(st mt-group-along(st get(st "model") delta) \(mt-solid-move(_1 _2 delta key)))
-    else: mt-edit(st model-mend(model-move-points(get(st "model") pp.0 pp.1 delta)) key)
+    else: mt-edit(st model/mend(model/move-points(get(st "model") pp.0 pp.1 delta)) key)
 
 defn mt-face-op(st f):
   sel =: get(st "sel")
@@ -95,12 +95,12 @@ defn mt-delete(st):
   cond:
     mt-hole?(st): mt-hole-delete(st)
     mt-whole?(st): mt-solids-each(st reverse(sort(mt-group(st))) mt-solid-remove)
-    else: dissoc(mt-face-op(st model-remove-face) "sel")
+    else: dissoc(mt-face-op(st model/remove-face) "sel")
 
 defn mt-double(st):
   sel =: get(st "sel")
   on =: sel && get-in(st ["model" "solids" get(sel "solid") "faces" get(sel "face") "double"])
-  =>: mt-face-op(st \(model-set-face(_1 _2 _3 "double" not(on))))
+  =>: mt-face-op(st \(model/set-face(_1 _2 _3 "double" not(on))))
 
 # ---- the view ----
 
@@ -157,7 +157,7 @@ defn mt-edge-loop(r qs loop):
 defn mt-edge-solid(cam eye r solid):
   pts =: get(solid "points")
   qs =: mapv(\(cam3-project(cam _ r.2 r.3)) pts)
-  seen =: fn([face] (let [n (model-face-normal solid face)] (and n (or (get face "double") (> (v3-dot n (v3-sub eye (nth pts (first (get face "loop"))))) 0)))))
+  seen =: fn([face] (let [n (model/face-normal solid face)] (and n (or (get face "double") (> (v3-dot n (v3-sub eye (nth pts (first (get face "loop"))))) 0)))))
   =>: mapcat(\(keep(partial(mt-edge-loop r qs) cons(get(_ "loop") get(_ "holes" [])))) filter(seen get(solid "faces")))
 
 defn mt-edge-lines(st r):
@@ -180,12 +180,12 @@ defn mt-shown(model):
   mats =: get(model "materials" {})
   named =: reduce(mt-game-image mats keys(mats))
   shown =: assoc(model "name" MT-MESH "materials" named)
-  =>: if(model-paint?(model) assoc-in(shown ["paint" "image"] MT-PAINT) shown)
+  =>: if(model/paint?(model) assoc-in(shown ["paint" "image"] MT-PAINT) shown)
 
 defn mt-scene(st r):
   m =: mt-shown(get(st "model"))
   ground =: hash-map("mesh" "cube" "pos" [0 -0.011 0] "scale" [20 0.02 20] "color" "#2a3040" "unlit" true)
-  =>: hash-map("group" vec(concat(vector(mt-cam(st) hash-map("light3d" [-0.5 -1 -0.4]) ground) if(get(st "made") model-draw(m) vector()))) "clip" r)
+  =>: hash-map("group" vec(concat(vector(mt-cam(st) hash-map("light3d" [-0.5 -1 -0.4]) ground) if(get(st "made") model/draw(m) vector()))) "clip" r)
 
 # How high the panel's fields are: the buttons, Draw's two rows, the
 # materials and the models, as mt-panel-fields lays them out.
@@ -254,7 +254,7 @@ defn mt-panel-fields(ui st b):
   y =: y + 34
   ui =: mt-scale-row(ui st x y quarter)
   y =: y + 38
-  problems =: if(get(st "model") model-check(get(st "model")) [])
+  problems =: if(get(st "model") model/check(get(st "model")) [])
   ui =: ui-label(ui if(empty?(problems) "closed, every face flat" first(problems)) x y {"color" "dim"})
   y =: y + 24
   ui =: if(get(st "msg") ui-label(ui get(st "msg") x y {"color" "dim"}) ui)
@@ -277,10 +277,10 @@ defn mt-ray(st r m): cam3-ray(mt-cam(st) (m.0 - r.0) (m.1 - r.1) r.2 r.3)
 defn mt-pick(st r m):
   model =: get(st "model")
   cond:
-    (get(st "mode") == "point"): model-pick-point(model mt-cam(st) (m.0 - r.0) (m.1 - r.1) r.2 r.3 8)
-    (get(st "mode") == "edge"): model-pick-edge(model mt-cam(st) (m.0 - r.0) (m.1 - r.1) r.2 r.3 8)
+    (get(st "mode") == "point"): model/pick-point(model mt-cam(st) (m.0 - r.0) (m.1 - r.1) r.2 r.3 8)
+    (get(st "mode") == "edge"): model/pick-edge(model mt-cam(st) (m.0 - r.0) (m.1 - r.1) r.2 r.3 8)
     else:
-      hit =: model-pick-face(model mt-ray(st r m))
+      hit =: model/pick-face(model mt-ray(st r m))
       =>: when(hit hash-map("solid" get(hit "solid") "face" get(hit "face")))
 
 defn mt-snap(x): (clojure::math/round((x / MT-STEP)) * MT-STEP)
@@ -344,7 +344,7 @@ defn mt-drag-axis(st shift):
   cond:
     (mt-whole?(st) && shift): vector(0 1 0)
     mt-whole?(st): nil
-    face: model-face-normal(get-in(st ["model" "solids" get(sel "solid")]) face)
+    face: model/face-normal(get-in(st ["model" "solids" get(sel "solid")]) face)
     shift: vector(0 1 0)
     else: nil
 
@@ -363,7 +363,7 @@ defn mt-drag(st r m):
     then:
       delta =: if(get(d "axis") v3-scale(get(d "axis") mt-snap((now - start))) mapv(mt-snap v3-sub(now start)))
       by =: mt-drag-onto(st r m d) || delta
-      =>: assoc(st "model" reduce(\(model-move-points(_1 first(_2) second(_2) by)) get(d "from") mt-picks(assoc(st "model" get(d "from")))))
+      =>: assoc(st "model" reduce(\(model/move-points(_1 first(_2) second(_2) by)) get(d "from") mt-picks(assoc(st "model" get(d "from")))))
     else: st
 
 # A dragged point snaps onto another point of the model that shows within
@@ -378,7 +378,7 @@ defn mt-drag-onto(st r m d):
 
 # The point of a model that shows nearest the mouse, within MT-NEAR pixels: [x y z], or nil.
 defn mt-near-point(st model r m):
-  k =: model-pick-point(model mt-cam(st) (m.0 - r.0) (m.1 - r.1) r.2 r.3 MT-NEAR)
+  k =: model/pick-point(model mt-cam(st) (m.0 - r.0) (m.1 - r.1) r.2 r.3 MT-NEAR)
   =>: when(k get-in(model ["solids" get(k "solid") "points" get(k "point")]))
 
 defn ed-modeller-camera?(s): false
@@ -409,7 +409,7 @@ defn ed-modeller-view-input(s ui r in):
           p0 =: get-in(moved ["solids" si "points" 0])
           q0 =: get-in(from ["solids" si "points" 0])
           went =: when((mt-whole?(st) && p0 && q0) v3-sub(p0 q0))
-          edited =: mt-edit(assoc(done "model" from) model-mend(moved) nil)
+          edited =: mt-edit(assoc(done "model" from) model/mend(moved) nil)
           =>: vector(mt-set(s if((moved == from) done if(went mt-solid-step(assoc(done "model" from) reduce(\(mt-solid-carried(_1 from _2 went)) edited mt-group-along(st from went))) mt-hole-told(edited from)))) [])
     (over && turning):
       vector(mt-set(s merge(st hash-map("yaw" (get(st "yaw" 0.7) - (get(mouse "dx" 0) * 0.01)) "pitch" max(-1.5 min(1.5 (get(st "pitch" 0.45) + (get(mouse "dy" 0) * 0.01))))))) [])
@@ -446,7 +446,7 @@ defn mt-names(entries):
 defn mt-remake(st):
   model =: get(st "model")
   =>: if((model && (model != get(st "made")))
-        vector(merge(st hash-map("made" model "fresh" true)) model-make(mt-shown(model)))
+        vector(merge(st hash-map("made" model "fresh" true)) model/make(mt-shown(model)))
         vector(dissoc(st "fresh") []))
 
 # The editor keeps updating while the meshes are behind the model (the mouse
@@ -458,7 +458,7 @@ defn ed-modeller-ticking?(s):
 
 # model is the model as written: named, with its paint's places (mt-paint-stamp).
 defn mt-save-fx(st model):
-  =>: vec(concat(vector(model-save("mt-save" model)) model-bake("mt-bake" model) mt-paint-write(st model)))
+  =>: vec(concat(vector(model/save("mt-save" model)) model/bake("mt-bake" model) mt-paint-write(st model)))
 
 defn mt-saved-model(st): mt-paint-stamp(st assoc(get(st "model") "name" mt-clean-name(get(st "name"))))
 
@@ -503,12 +503,12 @@ defn ed-modeller-edits(s ui in lay):
     brush vector(brush [])
     ui-clicked?(ui "mt-new")
       vector(merge(mt-paint-forget(mt-edit(st mt-new(mt-free-name(st)) nil) nil nil) hash-map("name" mt-free-name(st) "auto" true "sel" nil "msg" nil)) [])
-    open vector(assoc(st "opening" open) vector(model-read("mt-open" open)))
+    open vector(assoc(st "opening" open) vector(model/read("mt-open" open)))
     (place && nil?(ed-doc(s))) vector(assoc(st "msg" "open a scene first") [])
-    place vector(assoc(st "placing" place) vector(model-read("mt-place" place)))
-    add vector(mt-add-ask(st add nil) vector(model-read("mt-add" add)))
-    (read && get(st "opening") && model-data-problem(opened))
-      vector(merge(dissoc(st "opening") hash-map("msg" str("not opened - " model-data-problem(opened)))) [])
+    place vector(assoc(st "placing" place) vector(model/read("mt-place" place)))
+    add vector(mt-add-ask(st add nil) vector(model/read("mt-add" add)))
+    (read && get(st "opening") && model/data-problem(opened))
+      vector(merge(dissoc(st "opening") hash-map("msg" str("not opened - " model/data-problem(opened)))) [])
     (read && get(st "opening"))
       vector(merge(mt-paint-forget(mt-edit(dissoc(st "opening") assoc(opened "name" get(st "opening")) nil) get(st "opening") opened) hash-map("name" get(st "opening") "auto" false "sel" nil "msg" nil)) [])
     fs-error(in "mt-open") vector(merge(dissoc(st "opening") hash-map("msg" str("not opened - " fs-error(in "mt-open")))) [])
@@ -526,26 +526,26 @@ defn ed-modeller-edits(s ui in lay):
     shape vector(merge(dissoc(st "draw") hash-map("shape" first(shape))) [])
     axis vector(mt-hole-edit(st \(mt-move(_ v3-scale(second(axis) MT-STEP) nil))) [])
     ui-clicked?(ui "mt-delete") vector(mt-hole-edit(st mt-delete) [])
-    ui-clicked?(ui "mt-flip") vector(mt-face-op(st model-flip-face) [])
+    ui-clicked?(ui "mt-flip") vector(mt-face-op(st model/flip-face) [])
     ui-clicked?(ui "mt-double") vector(mt-double(st) [])
     true vector(st []))
   made =: mt-remake(r.0)
   =>: vector(mt-placed(mt-set(s mt-paint-fresh(made.0)) in) vec(concat(atl.1 r.1 made.1)))
 
 # To scene: a saved model stands in the open scene as one entity, with a
-# look for each of its baked meshes (model-draw's commands are looks as they
+# look for each of its baked meshes (model/draw's commands are looks as they
 # are: mesh, image, colour), and the 3D tool takes over with it picked, to
 # move it. The model's file was asked for when the button was clicked.
 defn mt-placed(s in):
   st =: mt-state(s)
   name =: get(st "placing")
   data =: fs-data(in "mt-place")
-  bad =: fs-error(in "mt-place") || model-data-problem(data)
+  bad =: fs-error(in "mt-place") || model/data-problem(data)
   cond:
     (nil?(name) || not(fs-answer(in "mt-place"))): s
     bad: mt-set(s merge(dissoc(st "placing") hash-map("msg" str("not added - " bad))))
     else:
-      e =: hash-map("id" name "pos" vector(0 0 0) "look" vec(model-draw(assoc(data "name" name))))
+      e =: hash-map("id" name "pos" vector(0 0 0) "look" vec(model/draw(assoc(data "name" name))))
       res =: ed-add(s.scene ed-doc(s) e)
       s =: mt-set(s merge(dissoc(st "placing") hash-map("msg" str("added " res.1 " to the scene"))))
       =>: ed-pick-tool-name(assoc(ed-edit(s res.0 str("Add " res.1) nil) "sel" res.1) "3d")

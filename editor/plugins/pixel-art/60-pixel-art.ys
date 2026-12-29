@@ -10,7 +10,7 @@
 # as assets/<name>.pixel.yaml; the game in the view shows the new PNG at
 # once. Undo and redo (ctrl+z, the toolbar's) take back its strokes.
 #
-# State (s.tools.pixel-art): "doc" (the picture, pixel-new's), "name",
+# State (s.tools.pixel-art): "doc" (the picture, pixel/new's), "name",
 # "pics" (the names in assets/), "listed", "opening" and "msg".
 
 PA-DIR =: "assets"
@@ -18,7 +18,7 @@ PA-ID =: "pa-art"
 
 defn pa-state(s): get-in(s ["tools" "pixel-art"] {})
 defn pa-set(s st): assoc-in(s ["tools" "pixel-art"] st)
-defn pa-doc(s): get(pa-state(s) "doc") || pixel-new(16 16)
+defn pa-doc(s): get(pa-state(s) "doc") || pixel/new(16 16)
 
 defn pa-free-name(st):
   taken =: set(get(st "pics" []))
@@ -34,7 +34,7 @@ defn ed-pixel-art-panel(ui s r):
   st =: pa-state(s)
   p =: get(ed-lay(s) "pixel")
   ui =: ui-draw(ui hash-map("rect" p "color" "#14161f"))
-  ui =: pixel-editor(ui PA-ID ui-inset(p 8) pa-doc(s) {"keys" false})
+  ui =: pixel/editor(ui PA-ID ui-inset(p 8) pa-doc(s) {"keys" false})
   ui =: ui-panel(ui "pa-panel" r "Pixel art")
   b =: ui-inset(ui-body(ui "pa-panel") 10)
   x =: b.0
@@ -62,20 +62,20 @@ defn ed-pixel-art-edits(s ui in lay):
   doc =: if(ui-changed?(ui PA-ID) ui-value(ui PA-ID) pa-doc(s))
   st =: merge(st hash-map("doc" doc "name" ui-value(ui "pa-name" get(st "name" "sprite1"))))
   listed =: fs-answer(in "pa-ls")
-  st =: if(listed merge(st hash-map("pics" pixel-pictures(mapv(\(get(_ "name")) (fs-entries(in "pa-ls") || []))))) st)
+  st =: if(listed merge(st hash-map("pics" pixel/pictures(mapv(\(get(_ "name")) (fs-entries(in "pa-ls") || []))))) st)
   size =: first(filter(\(ui-clicked?(ui str("pa-new-" _))) [8 16 32]))
   open =: first(filter(\(ui-clicked?(ui str("pa-open:" _))) get(st "pics" [])))
   opened =: get(fs-answer(in "pa-open") "data")
   cond:
     not(get(st "listed")): vector(pa-set(s assoc(st "listed" true)) vector(fs-list("pa-ls" PA-DIR)))
-    size: vector(pa-set(s merge(st hash-map("doc" pixel-new(size size) "name" pa-free-name(st) "msg" nil))) [])
-    open: vector(pa-set(s assoc(st "opening" open)) vector(fs-read("pa-open" str(PA-DIR "/" open PIXEL-EXT) "yaml")))
+    size: vector(pa-set(s merge(st hash-map("doc" pixel/new(size size) "name" pa-free-name(st) "msg" nil))) [])
+    open: vector(pa-set(s assoc(st "opening" open)) vector(fs-read("pa-open" str(PA-DIR "/" open pixel/EXT) "yaml")))
     (opened && get(st "opening")):
-      vector(pa-set(s merge(dissoc(st "opening") hash-map("doc" pixel-from-data(opened) "name" get(st "opening") "msg" nil))) [])
+      vector(pa-set(s merge(dissoc(st "opening") hash-map("doc" pixel/from-data(opened) "name" get(st "opening") "msg" nil))) [])
     fs-error(in "pa-open"): vector(pa-set(s merge(dissoc(st "opening") hash-map("msg" str("not opened - " fs-error(in "pa-open"))))) [])
     ui-clicked?(ui "pa-save"):
-      name =: pixel-clean-name(get(st "name"))
-      =>: vector(pa-set(s merge(st hash-map("name" name "msg" "saving..."))) pixel-files("pa" PA-DIR name PA-ID doc))
+      name =: pixel/clean-name(get(st "name"))
+      =>: vector(pa-set(s merge(st hash-map("name" name "msg" "saving..."))) pixel/files("pa" PA-DIR name PA-ID doc))
     fs-ok?(in "pa-png"): vector(pa-set(s assoc(st "msg" str("saved " get(st "name") ".png"))) vector(fs-list("pa-ls" PA-DIR)))
     fs-error(in "pa-png"): vector(pa-set(s assoc(st "msg" str("not saved - " fs-error(in "pa-png")))) [])
     else: vector(pa-set(s st) [])
@@ -83,9 +83,9 @@ defn ed-pixel-art-edits(s ui in lay):
 # Undo and redo: the picture's own steps.
 defn ed-pixel-art-take-back(s redo):
   doc =: pa-doc(s)
-  ok =: if(redo pixel-can-redo?(doc) pixel-can-undo?(doc))
+  ok =: if(redo pixel/can-redo?(doc) pixel/can-undo?(doc))
   when ok:
-    =>: pa-set(s assoc(pa-state(s) "doc" if(redo pixel-redo(doc) pixel-undo(doc))))
+    =>: pa-set(s assoc(pa-state(s) "doc" if(redo pixel/redo(doc) pixel/undo(doc))))
 
 # The preview animates.
 defn ed-pixel-art-ticking?(s): (s.mode != "play")

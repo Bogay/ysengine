@@ -6,33 +6,33 @@
 # materials are toon shaded (MToon) and which bones swing (spring bones).
 # The engine draws it as any glTF mesh; this plugin reads the extension
 # from a mesh pick with "gltf" true and turns it into draw command keys:
-#   init:    effects: vrm-pick("shibu")
+#   init:    effects: vrm/pick("shibu")
 #   update:  answer =: get-in(input ["picks" "shibu"])
-#            av =: vrm-loaded(s.av answer)
-#            apply(fx s vrm-asks(av answer "shibu")) asks again while loading
-#   view:    vrm-toon("shibu" avatar {"pos" [0 0 0] "anim" "Walk_Loop" "time" s.t
-#                                     "retarget" vrm-retarget(avatar "moves")
-#                                     "morph" vrm-face(avatar {"happy" 1})})
+#            av =: vrm/loaded(s.av answer)
+#            apply(fx s vrm/asks(av answer "shibu")) asks again while loading
+#   view:    vrm/toon("shibu" avatar {"pos" [0 0 0] "anim" "Walk_Loop" "time" s.t
+#                                     "retarget" vrm/retarget(avatar "moves")
+#                                     "morph" vrm/face(avatar {"happy" 1})})
 # Both VRM 0.x (extensions.VRM) and 1.0 (extensions.VRMC_vrm) files work;
 # names follow 1.0 (expression "happy", humanoid bone "leftUpperArm").
 
 # The pick that answers the file's glTF JSON (as input.picks[tag].gltf).
-defn vrm-pick(mesh tag=nil): hash-map("pick" "mesh" "mesh" mesh "tag" (tag || mesh) "gltf" true)
+defn vrm/pick(mesh tag=nil): hash-map("pick" "mesh" "mesh" mesh "tag" (tag || mesh) "gltf" true)
 
 # The avatar from a pick's answer (input.picks[tag]) when it has the file,
 # else av (nil until then).
-defn vrm-loaded(av answer):
+defn vrm/loaded(av answer):
   g =: get((answer || {}) "gltf")
-  =>: if(g vrm-avatar(g) av)
+  =>: if(g vrm/avatar(g) av)
 
-# The effects that ask again: [vrm-pick] while there is no avatar and the
+# The effects that ask again: [vrm/pick] while there is no avatar and the
 # answer was an error. In the browser the model may still be on its way
 # when the first pick is answered ("... still loading").
-defn vrm-asks(av answer mesh tag=nil):
-  =>: if((nil?(av) && get((answer || {}) "error")) vector(vrm-pick(mesh tag)) vector())
+defn vrm/asks(av answer mesh tag=nil):
+  =>: if((nil?(av) && get((answer || {}) "error")) vector(vrm/pick(mesh tag)) vector())
 
 # VRM 0.x expression presets by their 1.0 names.
-vrm-impl-presets =::
+vrm/impl-presets =::
   joy: happy
   sorrow: sad
   fun: relaxed
@@ -84,7 +84,7 @@ defn- vrm-impl-shade(base shade):
   =>: mapv(fn([b s] if((b > 0.001) min(1.5 (s / b)) 1)) base shade)
 
 # Which toon look a material gets, from its name (VRoid's FACE, EYE, HAIR).
-defn vrm-material-look(name):
+defn vrm/material-look(name):
   n =: clojure::string/upper-case(name || "")
   =>:
     cond:
@@ -103,7 +103,7 @@ defn- vrm-impl-v0-expressions(gltf v):
   group =:
     fn(g):
       preset =: get(g "presetName" "unknown")
-      nm =: if((preset == "unknown") get(g "name") get(vrm-impl-presets preset preset))
+      nm =: if((preset == "unknown") get(g "name") get(vrm/impl-presets preset preset))
       binds =: reduce(fn([acc b] assoc(acc vrm-impl-morph(gltf get(b "mesh") get(b "index"))
                                        (get(b "weight" 100) / 100)))
                       {} get(g "binds" []))
@@ -159,7 +159,7 @@ defn- vrm-impl-v0-looks(v):
       vp =: get(m "vectorProperties") || {}
       shift =: get(f "_ShadeShift" 0)
       base =: vrm-impl-linear(get(vp "_Color" [1 1 1 1]))
-      look =: merge(hash-map("look" vrm-material-look(get(m "name"))
+      look =: merge(hash-map("look" vrm/material-look(get(m "name"))
                              "shade" vrm-impl-shade(base vrm-impl-linear(get(vp "_ShadeColor" [1 1 1 1]))))
                     vrm-impl-edge(shift (1 + ((shift - 1) * get(f "_ShadeToony" 0.9)))))
       rim =: get(vp "_RimColor")
@@ -228,7 +228,7 @@ defn- vrm-impl-v1-looks(gltf):
       base =: vec(take(3 get-in(m ["pbrMetallicRoughness" "baseColorFactor"] [1 1 1 1])))
       shift =: get(t "shadingShiftFactor" 0)
       toony =: get(t "shadingToonyFactor" 0.9)
-      look =: merge(hash-map("look" vrm-material-look(get(m "name"))
+      look =: merge(hash-map("look" vrm/material-look(get(m "name"))
                              "shade" vrm-impl-shade(base vec(get(t "shadeColorFactor" [1 1 1]))))
                     vrm-impl-edge(((toony - 1) - shift) ((1 - toony) - shift)))
       rim =: get(t "parametricRimColorFactor")
@@ -272,13 +272,13 @@ defn- vrm-impl-rest(gltf parents i):
 #   "expressions"  expression -> {morph target weight}, 1.0 names
 #   "looks"        material -> toon look, from its MToon settings
 #   "outlines"     material -> {"width" "ink"}, the materials with an outline
-#   "springs"      [{"name" "joints" "colliders"}], see vrm-spring-step
+#   "springs"      [{"name" "joints" "colliders"}], see vrm/spring-step
 #   "colliders"    [{"node" "offset" "radius" "tail"}]: balls (capsules
 #                  with a tail) on nodes; springs name them by index
-#   "look-at"      how the eyes turn (bones, or expressions), see vrm-look
+#   "look-at"      how the eyes turn (bones, or expressions), see vrm/look
 #   "head"         the head bone's rest position in the mesh's space
 #   "meta"         the file's meta (title, author, licence)
-defn vrm-avatar(gltf):
+defn vrm/avatar(gltf):
   v0 =: get-in(gltf ["extensions" "VRM"])
   v1 =: get-in(gltf ["extensions" "VRMC_vrm"])
   names =: vrm-impl-names(gltf)
@@ -289,7 +289,7 @@ defn vrm-avatar(gltf):
   springs =: if(v1 vrm-impl-v1-springs(gltf names parents) vrm-impl-v0-springs(gltf (v0 || {}) names parents))
   =>:
     cond:
-      not(v0 || v1): throw(ex-info("vrm-avatar - not a VRM file (no VRM or VRMC_vrm extension)" {}))
+      not(v0 || v1): throw(ex-info("vrm/avatar - not a VRM file (no VRM or VRMC_vrm extension)" {}))
       else:
         hash-map("version" if(v1 1 0)
                  "facing" if(v1 1 -1)
@@ -308,22 +308,22 @@ defn vrm-avatar(gltf):
 # Morph weights for a draw's `morph`, from expression weights
 # {"happy" 1 "blink" 0.5}: each expression's targets at its weight, added
 # up and kept in 0..1. 0.x names (joy, a, blink_l) work too.
-defn vrm-face(avatar weights):
+defn vrm/face(avatar weights):
   exprs =: get(avatar "expressions")
   add =:
     fn(acc k w):
-      e =: get(exprs k) || get(exprs get(vrm-impl-presets k))
+      e =: get(exprs k) || get(exprs get(vrm/impl-presets k))
       =>:
         cond:
-          nil?(e): throw(ex-info(str("vrm-face - no expression " pr-str(k) " (" join(", " sort(keys(exprs))) ")") {}))
+          nil?(e): throw(ex-info(str("vrm/face - no expression " pr-str(k) " (" join(", " sort(keys(exprs))) ")") {}))
           else: reduce-kv(fn([a m x] assoc(a m (get(a m 0) + (x * w)))) acc e)
   =>: into({} map(\(vector(first(_) clamp(second(_) 0 1))) reduce-kv(add {} weights)))
 
 # ---- borrowing clips
 
 # A humanoid bone -> node name map for Quaternius' Universal Animation
-# Library (CC0), the default source for vrm-retarget.
-vrm-ual-bones =::
+# Library (CC0), the default source for vrm/retarget.
+vrm/ual-bones =::
   hips: DEF-hips
   spine: DEF-spine.001
   chest: DEF-spine.002
@@ -349,12 +349,12 @@ vrm-ual-bones =::
 
 # A draw's `retarget` that plays mesh `moves`' clips on the avatar, bone
 # by humanoid bone. opts: "bones" (humanoid bone -> moves' node name,
-# default vrm-ual-bones), "rest" (moves' clip that stands in a T-pose,
+# default vrm/ual-bones), "rest" (moves' clip that stands in a T-pose,
 # default "A_TPose" with the default bones), "facing" (-1 when moves faces
 # -z, default 1).
-defn vrm-retarget(avatar moves opts=nil):
+defn vrm/retarget(avatar moves opts=nil):
   opts =: opts || {}
-  src =: get(opts "bones" vrm-ual-bones)
+  src =: get(opts "bones" vrm/ual-bones)
   own =: get(avatar "bones")
   bones =: reduce-kv(fn([acc b n] if(get(own b) assoc(acc n get(own b)) acc)) {} src)
   rest =: get(opts "rest" if(contains?(opts "bones") nil "A_TPose"))
@@ -363,12 +363,12 @@ defn vrm-retarget(avatar moves opts=nil):
 
 # ---- toon looks
 
-# toon-mesh (the toon plugin) for an avatar: each material's look from
+# toon/mesh (the toon plugin) for an avatar: each material's look from
 # its MToon settings, its outline where the file gives one, and the face
-# rounded about the head. opts as toon-mesh's: the draw's own keys, and
+# rounded about the head. opts as toon/mesh's: the draw's own keys, and
 # "parts" {material look} to change a look (merged over the file's);
 # "outline" sets one width for every material.
-defn vrm-toon(name avatar opts=nil):
+defn vrm/toon(name avatar opts=nil):
   opts =: opts || {}
   lines =: get(avatar "outlines")
   wide =: last(sort-by(\(get(_ "width")) vals(lines)))
@@ -376,7 +376,7 @@ defn vrm-toon(name avatar opts=nil):
                      v3-add(get(avatar "head") get-in(avatar ["look-at" "offset"])))
   parts =: merge(get(avatar "looks") get(opts "parts" {}))
   width =: get(opts "outline" get(wide "width" 0))
-  out =: toon-mesh(name merge(hash-map("center" center "ink" get(wide "ink" get(toon-defaults "ink")))
+  out =: toon/mesh(name merge(hash-map("center" center "ink" get(wide "ink" get(toon/defaults "ink")))
                               opts hash-map("parts" parts "outline" width)))
   # Materials without an outline of their own leave the outline's hull.
   bare =: remove(\(contains?(lines _)) keys(get(avatar "looks")))

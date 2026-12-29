@@ -7,7 +7,7 @@
 # it is rising into the hero's props. The graph follows that mode
 # (`follow: mode`), picks the jump or fall frame by `rising` (`by`), lets a
 # stop finish the stride, and sends a `step` event on each footfall, which
-# puffs dust. ag-animate steps it with the scene, and the hero's look shows
+# puffs dust. ag/animate steps it with the scene, and the hero's look shows
 # the frame. Open the editor's Graphs tool to watch it while playing.
 # Left/right run, space jumps. F9 makes a clip of the last seconds and F8
 # opens a bug report (the share plugin, docs/plugins/share.md).
@@ -77,7 +77,7 @@ defn update(s in):
   =>: apply(fx r.0 r.1)
 
 defn play(s in):
-  r =: ag-animate(move(s in) in.dt)
+  r =: ag/animate(move(s in) in.dt)
   s2 =: reduce(puff r.0 filter(\(get(_ "name") == "step") r.1))
   =>: assoc(s2 "dust" filterv(\(_.t < 0.3) mapv(partial(age in.dt) s2.dust)))
 

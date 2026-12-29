@@ -162,7 +162,7 @@ frames side by side, with an `.atlas.json` naming them `<name>-1` ...) and `<nam
 open again, and the game draws the new picture at once. **Sound** puts a sound effect editor there
 (the [sfx plugin](plugins/sfx.md), as the editor's Sound effects tool): Save writes the effects as
 numbers to the game's `data/sfx.yaml`, and a game with `requires: [sfx, synth]` makes them into
-sounds with `sfx-sounds(env)` in `init` and plays one by name. It is a GAY Engine game itself (it
+sounds with `sfx/sounds(env)` in `init` and plays one by name. It is a GAY Engine game itself (it
 hosts the game with its code in memory: [host](prelude/host.md)), so `gay run examples/sketch` runs
 it on the desktop too, keeping the code in its save slot.
 

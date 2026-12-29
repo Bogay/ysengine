@@ -11,9 +11,9 @@ It comes in two halves with the same name, both loaded by `requires: [yarn]`:
 - the **yarn native plugin** (`crates/gay-yarn`, Rust): parses and type-checks
   `.yarn` files into plain data when the game starts and when a file changes,
   and fills in and marks up lines. It keeps nothing between calls.
-- the **yarn plugin** (`plugins/yarn/`, YS): runs that data. `dlg-start`,
-  `dlg-step`, `dlg-choose`, `dlg-line`, `dlg-options`, the variables, and a
-  default dialogue box (`dlg-update`, `dlg-view`).
+- the **yarn plugin** (`plugins/yarn/`, YS): runs that data. `dlg/start`,
+  `dlg/step`, `dlg/choose`, `dlg/line`, `dlg/options`, the variables, and a
+  default dialogue box (`dlg/update`, `dlg/view`).
 
 This is a clean-room implementation of the language, not Yarn Spinner's own
 code. It runs Yarn Spinner's own test scripts (MIT, in
@@ -28,11 +28,11 @@ defn config()::
   requires: [yarn]
 
 defn init(env):
-  s =: dlg-load(hash-map("seed" env.seed) env)   # compiles dialogue/*.yarn
-  =>: dlg-start(s "Start")
+  s =: dlg/load(hash-map("seed" env.seed) env)   # compiles dialogue/*.yarn
+  =>: dlg/start(s "Start")
 
-defn update(s in): dlg-update(s in)               # Space, Enter, Z, click, Up/Down, digits
-defn view(s): dlg-view(s)                         # a box at the bottom of the screen
+defn update(s in): dlg/update(s in)               # Space, Enter, Z, click, Up/Down, digits
+defn view(s): dlg/view(s)                         # a box at the bottom of the screen
 ```
 
 Scripts go in the game's `dialogue/` folder, one or more `.yarn` files. Nodes
@@ -49,12 +49,12 @@ in `s["dlg"]`.
 The default box is optional. A game that draws its own runs the
 dialogue with the plugin's functions.
 
-`dlg-start(s node)` runs to the first line, options or the end, `dlg-status(s)` says which, and
-`dlg-step(s)` and `dlg-choose(s i)` go on from there. `dlg-line(s)` and `dlg-options(s)` are what to
+`dlg/start(s node)` runs to the first line, options or the end, `dlg/status(s)` says which, and
+`dlg/step(s)` and `dlg/choose(s i)` go on from there. `dlg/line(s)` and `dlg/options(s)` are what to
 draw. The [API reference](https://gay-engine-website.bogay.workers.dev/doc/yarn/)
 lists every function, from the comments in the plugin's source.
 
-Name variables **without their `$`** in YS: `dlg-var(s "gold")`. YS reads
+Name variables **without their `$`** in YS: `dlg/var(s "gold")`. YS reads
 `"$gold"` inside a string as its own variable `gold`; `'$gold'` works too.
 
 `"rich"` is the line with its markup, ready for
@@ -65,8 +65,8 @@ and `[nomarkup]` and `\[` escapes are kept as text. Write `#` inside a line as
 
 ### Commands and functions
 
-`opts` is an optional last argument of `dlg-start`, `dlg-step`, `dlg-choose`
-and `dlg-update`:
+`opts` is an optional last argument of `dlg/start`, `dlg/step`, `dlg/choose`
+and `dlg/update`:
 
 - `"commands"`: `{name fn(s cmd)}` runs `<<name ...>>` in the same tick. `cmd`
   is `{"command" "shake" "args" [0.4] "text" "shake 0.4"}`.
@@ -75,15 +75,15 @@ and `dlg-update`:
   `examples/games/dialogue` shakes its box that way.
 - `"functions"`: `{name fn(s args)}` for `{my_function(1)}` in the script. Its
   argument and return types are inferred from how the script uses it.
-- `<<wait 2>>` is built in: the status is `"wait"`, `dlg-update` counts it down.
+- `<<wait 2>>` is built in: the status is `"wait"`, `dlg/update` counts it down.
 - `"saliency"`: how a node group or line group picks one candidate: `"best"`
   (the default: least seen, then most complex, then first), `"first"`,
   `"random"` or `"random-best"`.
-- `dlg-update` and `dlg-view` also take the box's look: `"box" [x y w h]`,
+- `dlg/update` and `dlg/view` also take the box's look: `"box" [x y w h]`,
   `"font"`, `"size"`, `"color"`, `"name-color"`, `"dim-color"`, `"bg"`,
   `"border"`, `"pad"`, `"w"`, `"cps"` (typing speed, 40 a second; 0 shows lines
   at once), and rich-text's `"tags"`, `"icons"` and `"binds"`.
-- `dlg-update` goes on to the next line on a click, Space, Enter or Z.
+- `dlg/update` goes on to the next line on a click, Space, Enter or Z.
   `"click"` says which clicks: `"box"` (the default) only inside the box,
   `"screen"` anywhere, `false` none (keys only; options still pick with a click).
   `"next"` is the list of keys (default `["space" "enter" "z" "pad-a"]`) that go on and
@@ -135,7 +135,7 @@ looks a shadow line up under its own file's name, so one whose source is in anot
 gets `dialogue.<its file>.<id>` too, with the source's text.
 
 A translated line replaces the whole line, speaker included, so repeat the
-`Name: ` in it or the line has no speaker (`dlg-line` gives `"speaker" nil` and
+`Name: ` in it or the line has no speaker (`dlg/line` gives `"speaker" nil` and
 the box shows no name). The name may end in `:` or the fullwidth `：` (in a
 `.yarn` script too, where Yarn Spinner itself only splits on `:`), so
 `雀兒：早安！` has the speaker `雀兒`. In YAML a `: ` after the name needs quotes:
@@ -149,7 +149,7 @@ dialogue.intro.welcome: 'Mae: ¡Hola, {0}!'
 Saving a `.yarn` file while the game runs compiles it again and keeps the
 dialogue where it was (a node that is gone ends it; a node that got shorter
 goes on from its end). A file with an error keeps the old program, and
-`dlg-view` shows the error with its file and line until it's fixed. The
+`dlg/view` shows the error with its file and line until it's fixed. The
 editor's Code tool opens `dialogue/*.yarn` files.
 
 ## The language
@@ -182,7 +182,7 @@ string table CSVs (use `lang/` tables).
 
 ## Limits
 
-- Numbers are floats, as in Yarn (`dlg-var` gives `3.0`). `yarn-str(v)` prints a
+- Numbers are floats, as in Yarn (`dlg/var` gives `3.0`). `yarn-str(v)` prints a
   value the way a line would (`3`, `True`).
 - The program is plain data in `s["yarn"]`; a save holds it too. A game that
-  saves often can `dissoc` it and `dlg-load` again on load.
+  saves often can `dissoc` it and `dlg/load` again on load.

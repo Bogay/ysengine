@@ -35,27 +35,27 @@ LOOK =: merge(font {"box" [60 360 840 150] "pad" 22 "cps" 45})
 ENDINGS =:: {"honors": "Honours", "graduate": "Graduate", "dropout": "Left the workshop"}
 
 defn init(env):
-  s =: avg-load(hash-map("t" 0 "seed" env.seed) env "tutorial")
-  =>: avg-begin(s)
+  s =: avg/load(hash-map("t" 0 "seed" env.seed) env "tutorial")
+  =>: avg/begin(s)
 
 defn update(s in):
   s =: assoc(s "t" (s.t + in.dt))
   cond:
-    avg-mode(s): dice-update(s in)
-    (avg-done?(s) && get(in.pressed "r")): avg-restart(dissoc(s "dice"))
-    else: avg-update(s in LOOK)
+    avg/mode(s): dice-update(s in)
+    (avg/done?(s) && get(in.pressed "r")): avg/restart(dissoc(s "dice"))
+    else: avg/update(s in LOOK)
 
 defn view(s):
   look =: assoc(LOOK "endings" ENDINGS "names" {"ada" "Ada"})
-  =>: vec(concat(avg-view-stage(s look) ada(s) avg-view-ui(s look) dice-view(s) hud(s)))
+  =>: vec(concat(avg/view-stage(s look) ada(s) avg/view-ui(s look) dice-view(s) hud(s)))
 
 # ---- Ada, drawn in shapes: she faces you while she talks, and her mood
 # (#say("ada", mood: ...)) shows on her face.
 
 defn ada(s):
-  sus =: avg-line(s)
-  talking =: ((get(sus "speaker") == "ada") && (avg-status(s) == "line"))
-  when contains?(set(["line" "choice"]) avg-status(s)):
+  sus =: avg/line(s)
+  talking =: ((get(sus "speaker") == "ada") && (avg/status(s) == "line"))
+  when contains?(set(["line" "choice"]) avg/status(s)):
     mood =: get(sus "mood") || "normal"
     bob =: 3 * det-sin((s.t * 2))
     x =: 830
@@ -68,7 +68,7 @@ defn ada(s):
     =>: conj(body lips)
 
 defn hud(s):
-  =>: vector(merge(font hash-map("text" str("Lessons " (avg-var(s "lessons") || 0) " / 5") "x" 20 "y" 16 "size" 18 "color" "#c8c3d8")))
+  =>: vector(merge(font hash-map("text" str("Lessons " (avg/var(s "lessons") || 0) " / 5") "x" 20 "y" 16 "size" 18 "color" "#c8c3d8")))
 
 # ---- the dice mode: #stage("dice", wait: true) then #await-input("dice").
 # Space or a click rolls a d6 from the game's seed (1-3 is "low", 4-6
@@ -88,10 +88,10 @@ defn dice-update(s in):
     ((phase == "shown") && ((t > 1.2) || go)): dice-done(s if((get(d "face") >= 4) "high" "low"))
     else: assoc(s "dice" assoc(d "t" t))
 
-defn dice-done(s value): avg-finish(dissoc(s "dice") [value])
+defn dice-done(s value): avg/finish(dissoc(s "dice") [value])
 
 defn dice-view(s):
-  when avg-mode(s):
+  when avg/mode(s):
     d =: get(s "dice") || hash-map("phase" "ready" "t" 0)
     phase =: get(d "phase")
     face =: if((phase == "rolling") inc(mod(int((get(d "t") * 20)) 6)) get(d "face"))
