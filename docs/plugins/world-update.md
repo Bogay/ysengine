@@ -55,6 +55,10 @@ defn config()::
    of play, and at once at first), follows downloads and swaps, and gives the state with its
    effects. Draw and talk to `wu-shown(s id)`: after a swap the world plays under another hosted
    id.
+   A statement names a version's package by the owner's file name (`forest-1.1.0.gay`), which a
+   gay-server [shelf](shelf.md) keeps under another (`carts/8.gay`). So for a source on such a
+   shelf (`<shelf>/carts/<n>.release.json`), the plugin first reads `<shelf>/shelf.json` and
+   downloads the entry with the version's `hash`.
 4. `wu-events(s)` says what happened this update: `updated`, `switched` (the shown id changed),
    `opened`, `ready` (applies at the next entry), `failed` (with `why`), `yanked`, `unknown` (no
    source gave a statement that checks out), `rolled-back`.
