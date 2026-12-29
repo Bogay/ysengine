@@ -53,7 +53,7 @@ Where things are:
 | `crates/tree-sitter-ys` | A tree-sitter grammar for YS, for ast-grep (`sgconfig.yml`, `scripts/ast-grep.sh`) and editor highlighting; not part of the engine |
 | `crates/xtask` | The repo's checks and release as a Rust program: `cargo xtask check`, `file-sizes`, `paths`, `wasm-sizes`, `release` |
 | `crates/gay/tests/` | The engine's Rust integration tests (their files are in `tests/`) |
-| `tests/` | Test files: fonts and net fixtures; `tests/server/` has the e2e tests of the example apps |
+| `tests/` | Test files: fonts and net fixtures; `tests/input/` has events and what each update makes of them, for both the desktop and the browser; `tests/server/` has the e2e tests of the example apps |
 | `build/` | Build-script code shared by the engine, crates/gay-core and web/engine (prelude, notices, precompile) |
 | `docs/` | Guides; `docs/prelude/` has one page per prelude module |
 
