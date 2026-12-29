@@ -1,0 +1,118 @@
+!ys-0
+# ---- atmosphere: the light and the scene (docs/plugins/atmosphere.md) ----
+
+# Every option with its default:
+# - `height`: how high the sun stands, in degrees: 90 overhead, 0 on the
+#   horizon, below 0 it has set. The stars are all out at -12.
+# - `heading`: where it stands, in degrees: 0 is -z and 90 is +x.
+# - `haze`: how fast far things fade into the sky, for each world unit.
+# - `dust`: how much dust and moisture is in the air: 0 is a clear sky, more is
+#   whiter, with a wider glow round the sun.
+# - `power`: how bright the sky and the light are.
+# - `ambient`: how much light comes from the sky.
+# - `size`: the sun's, 1 as in the real sky.
+# - `stars`: how bright they are, 0 for none.
+# - `night`: the colour of the sky at night (linear, 0 to 1).
+# - `moon`: the colour of the light at night, from where the sun isn't.
+atmosphere/defaults =::
+  height: 45
+  heading: 0
+  haze: 0.004
+  dust: 1
+  power: 1
+  ambient: 1
+  size: 3
+  stars: 1
+  night: [0.012, 0.02, 0.045]
+  moon: [0.16, 0.22, 0.36]
+
+defn- atmosphere-fail(& parts): die(apply(str "atmosphere" ":" " " parts))
+
+defn- atmosphere-options(options):
+  o =: options || hash-map()
+  when-not map?(o): atmosphere-fail("the options are a map, not " pr-str(o))
+  odd =: first(remove(\(contains?(atmosphere/defaults _)) keys(o)))
+  when odd:
+    atmosphere-fail("there is no option " pr-str(odd) "; it takes " clojure::string/join(", " sort(keys(atmosphere/defaults))))
+  =>: merge(atmosphere/defaults o)
+
+defn- atmosphere-way(height heading):
+  up =: height * 0.017453292519943295
+  round =: heading * 0.017453292519943295
+  =>: vector((det-cos(up) * det-sin(round)) det-sin(up) (0 - (det-cos(up) * det-cos(round))))
+
+# What is left of the sun's light on the ground when it stands at the sine
+# `up`: the sums of 10-air.ys, in 16 steps.
+defn- atmosphere-direct(up dust):
+  b =: 6360.3 * up
+  far =: clojure::math/sqrt((b * b) + 1278184) - b
+  side =: 1 - (up * up)
+  step =: (far * 2) / 256
+  air dusty ozone =:
+    reduce _ [0.0 0.0 0.0] range(16):
+      fn([x y z] i):
+        a =: i + 0.5
+        way =: (far * a * a) / 256
+        rise =: 6360.3 + (way * up)
+        h =: max(0 (clojure::math/sqrt((rise * rise) + (way * way * side)) - 6360))
+        k =: step * a
+        =>: vector((x + (k * clojure::math/exp((h / -8)))) (y + (k * clojure::math/exp((h / -1.2)))) (z + (k * max(0 (1 - (abs(h - 25) / 15))))))
+  left =: \(clojure::math/exp((0 - ((air * _1) + (dusty * dust * 0.0084) + (ozone * _2)))))
+  =>: vector(left(0.005802 0.00065) left(0.013558 0.001881) left(0.0331 0.000085))
+
+defn- atmosphere-tenth(x): clojure::math/round((x * 10)) / 10.0
+
+# 0 below `from`, 1 above `to`.
+defn- atmosphere-ramp(x from to): clamp(((x - from) / (to - from)) 0 1)
+
+# The light for `options`:
+#   sun    the way to the sun
+#   light  the light3d command, of the sun by day and of the moon by night
+#   tint   a colour for what has none of the scene's light, such as clouds
+#   night  0 by day to 1 when all the stars are out
+defn atmosphere/light(options=nil):
+  o =: atmosphere-options(options)
+  h =: o.height
+  sun =: atmosphere-way(h o.heading)
+  direct =: atmosphere-direct(sun.1 o.dust)
+  # The eye opens as it gets darker.
+  open =: 1 + (0.7 * (1 - atmosphere-ramp(h 0 17))) + (4 * (1 - atmosphere-ramp(h -7 2)))
+  night =: 1 - atmosphere-ramp(h -12 -4)
+  day =: atmosphere-ramp(h -1 2)
+  shine =: v3-scale(direct (1.5 * day * o.power * clojure::math/sqrt(open)))
+  moon =: v3-scale(o.moon night)
+  # By the horizon its light comes a little from above, or no ground would be lit.
+  from =: if((h < -2.5) atmosphere-way(max(20 (0 - h)) (o.heading + 180)) atmosphere-way(max(2 h) o.heading))
+  soft =: v3-scale([0.3 0.36 0.45] (0.12 + (0.9 * atmosphere-ramp(h -8 4))))
+  =>: hash-map(
+    "sun" sun
+    "light" hash-map("light3d" v3-scale(from -1) "color" v3-add(shine moon) "ambient" hash-map("sky" (o.ambient * (0.5 + (0.4 * open)))))
+    "tint" mapv(\(min(1 _)) v3-add(v3-scale(shine 0.7) soft))
+    "night" night
+    "open" open
+    "disc" v3-scale(direct (3 * clojure::math/sqrt(open))))
+
+# `commands`, the 3D of a scene with its camera3d, under the sky of `options`:
+# the same list with the sky behind it, the sunlight in it and the haze over
+# it. The sun of the game's own, a light3d with a direction, keeps its other
+# keys, such as shadows.
+defn atmosphere/scene(commands options=nil):
+  o =: atmosphere-options(options)
+  l =: atmosphere/light(options)
+  cs =: vec(remove(nil? commands))
+  eye =: first(filter(\(get(_ "camera3d")) cs))
+  when-not eye: atmosphere-fail("the scene has no camera3d")
+  sun? =: \(sequential?(get(_ "light3d")) && not(get(_ "pos")))
+  own =: first(filter(sun? cs))
+  # The sky is drawn again only when the sun has gone a tenth of a degree.
+  still =: atmosphere-way(atmosphere-tenth(o.height) atmosphere-tenth(o.heading))
+  sky =: hash-map("rect" [0 0 512 256] "shader" "atmosphere-sky" "params" hash-map(
+    "sun" still "dust" o.dust "power" (atmosphere-tenth(l.open) * 11 * o.power) "night" o.night))
+  =>: vec(concat(
+    vector(hash-map("canvas" "atmosphere-sky" "size" [512 256] "draw" vector(sky)))
+    map(\(if(get(_ "camera3d") assoc(_ "sky" "atmosphere-sky") _)) remove(sun? cs))
+    vector(
+      merge(own l.light)
+      hash-map("post" "atmosphere-haze" "params" hash-map(
+        "sun" l.sun "disc" l.disc "wide" (0.00465 * o.size) "haze" o.haze "far" (eye.far || 1000)
+        "stars" (o.stars * l.night))))))

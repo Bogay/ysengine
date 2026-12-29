@@ -1,0 +1,95 @@
+!ys-0
+
+# ATMOSPHERE: the atmosphere plugin (docs/plugins/atmosphere.md) over a mountain
+# valley. One number, the time of day, says where the sun stands; the sky, the
+# light, the haze and the stars come from that.
+#   left right, or drag    the time of day
+#   A D                    look round
+#   up down                how much dust is in the air
+#   space                  stop the clock, or let it go on
+
+W =: 960
+H =: 540
+N =: 72
+CELL =: 8
+
+defn config()::
+  title: Atmosphere
+  about: 'A sky, sunlight and distance haze worked out from the time of day over a mountain valley. Drag or left/right moves the sun, A/D looks round, up/down changes the dust, space stops the clock.'
+  engine: '0.8'
+  requires: [atmosphere]
+  width:: W
+  height:: H
+  tick-rate: 60
+  background: '#05060a'
+
+# ---- the valley
+
+# A flat floor along x, with ridges to both sides and at the ends.
+defn height(i j):
+  x =: (i / (N - 1)) - 0.5
+  z =: (j / (N - 1)) - 0.5
+  side =: clamp((((abs(z) - 0.07) - (abs(x) * 0.08)) * 3.2) 0 1)
+  far =: clamp(((abs(x) - 0.4) * 5) 0 1)
+  rough =: (0.55 * abs(det-sin((i * 0.31) + (2 * det-sin(j * 0.17))))) + (0.3 * abs(det-sin((j * 0.53) + (i * 0.23)))) + (0.12 * det-sin((i * 1.3) + (j * 0.9)))
+  =>: max(side (far * 0.6)) * (20 + (85 * rough))
+
+defshader rock(uv color):
+  steep =: 1 - world-normal.y
+  grass =: mix(vec3(0.09 0.17 0.05) vec3(0.16 0.22 0.07) noise2(world-pos.xz * 0.15))
+  stone =: mix(vec3(0.13 0.12 0.11) vec3(0.2 0.18 0.16) noise3(world-pos * 0.3))
+  snow =: smoothstep(48 60 (world-pos.y + (8 * noise2(world-pos.xz * 0.12)))) * smoothstep(0.55 0.35 steep)
+  =>: vec4(mix(mix(grass stone smoothstep(0.12 0.3 steep)) vec3(0.75 0.77 0.8) snow) 1)
+
+HALF =: ((N - 1) * CELL) / 2
+
+defn house(x z turn): vector(
+  hash-map("mesh" "cube" "pos" vector(x 1.5 z) "scale" [6 3 4] "rot" vector(0 turn 0) "color" "#b8a58c")
+  hash-map("mesh" "cube" "pos" vector(x 3.6 z) "scale" [6.6 1.4 2.8] "rot" vector(0 turn 0) "color" "#8a4a38"))
+
+VALLEY =:
+  vec: concat(
+    vector(hash-map("mesh" "valley" "pos" vector((0 - HALF) 0 (0 - HALF)) "shader" "rock"))
+    house(-40 4 0.2) house(-52 -6 -0.3) house(-66 7 0.5) house(-31 -9 1.2) house(-84 -4 0))
+
+# ---- the game
+
+defn init(env):
+  heights =: vec(for([j range(N) i range(N)] height(i j)))
+  =>: fx({"hour" 16.6 "yaw" 0 "dust" 1 "going" true} mesh-heightfield("valley" heights N CELL))
+
+defn held(in a): if(get(in.keys a) 1 0)
+
+defn update(s in):
+  m =: get(in "mouse")
+  drag =: if((m && m.down) (m.dx * 0.012) 0)
+  going =: if(in.pressed.space not(s.going) s.going)
+  hand =: held(in "right") - held(in "left")
+  run =: if((going && (hand == 0) && not(m && m.down)) 0.25 0)
+  =>: merge(s hash-map(
+    "going" going
+    "hour" mod((s.hour + drag + (((hand * 2) + run) * in.dt)) 24)
+    "yaw" (s.yaw + ((held(in "a") - held(in "d")) * in.dt))
+    "dust" clamp((s.dust + ((held(in "up") - held(in "down")) * 2 * in.dt)) 0 6)))
+
+# Up in the east (+x) at six, in the south (+z) at noon, down in the west at six.
+defn sky(s): hash-map(
+  "height" (52 * det-sin(((s.hour - 6) * clojure::math/PI) / 12)) "heading" (s.hour * 15)
+  "dust" s.dust "haze" 0.0016)
+
+# A camera low over the valley, looking west to where the sun goes down.
+defn camera(s): hash-map(
+  "camera3d" [30 14 2] "target" vector((30 - det-cos(s.yaw)) 14.08 (2 + det-sin(s.yaw))) "fov" 60 "near" 0.5 "far" 900)
+
+defn clock(hour):
+  m =: int(hour * 60)
+  two =: \(if((_ < 10) str("0" _) str(_)))
+  =>: str(two(quot(m 60)) ":" two(rem(m 60)))
+
+defn view(s):
+  world =: conj(VALLEY camera(s) {"light3d" [0 -1 0] "shadows" {"distance" 260 "size" 2048 "soft" 1.5}})
+  =>: vector(
+    hash-map("group" atmosphere/scene(world sky(s)))
+    hash-map("text" clock(s.hour) "x" 20 "y" 18 "size" 3 "color" "#ffffff" "shadow" [1 1 "#00000080"])
+    hash-map("text" str("dust " fmt-fixed(s.dust 1)) "x" 20 "y" 48 "size" 1.5 "color" "#ffffffc0")
+    {"text" "left/right or drag  time   A/D  look   up/down  dust   space  stop" "x" 20 "y" (H - 28) "size" 1.5 "color" "#ffffffc0"})

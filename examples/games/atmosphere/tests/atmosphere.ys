@@ -1,0 +1,17 @@
+!ys-0
+
+# Atmosphere tests: run with `gay test examples/games/atmosphere`.
+
+s0 =: test-init(1)
+defn sun-light(s): first(filter(\(get(_ "light3d")) get(first(test-view(s)) "group")))
+defn glow(s): apply(+ sun-light(s).color)
+defn at(hour): assoc(s0 "hour" hour)
+stopped =: test-step(s0 {"pressed" ["space"]})
+
+=>: check(
+  expect("the clock runs" (test-run(s0 vec(repeat(60 {}))).hour > s0.hour) true)
+  expect("space stops it" test-run(stopped vec(repeat(60 {}))).hour stopped.hour)
+  expect("right moves the time on" (test-step(stopped {"keys" ["right"]}).hour > stopped.hour) true)
+  expect("and it goes round" (test-run(at(23.9) vec(repeat(60 {"keys" ["right"]}))).hour < 3) true)
+  expect("the light is brightest at noon and faint at night" (glow(at(12)) > glow(at(17)) > glow(at(0))) true)
+  expect("the clock" mapv(clock [0 9.5 18.25]) ["00:00" "09:30" "18:15"]))

@@ -116,6 +116,7 @@ client.
 | boxes, overlaps and the mouse across a game's windows on the desktop | `window-*` (config `requires: [windows]`) | [docs/plugins/windows.md](../plugins/windows.md) |
 | cel-shaded (anime) 3D models with outlines | `toon/mesh`, `toon-*` shaders (config `requires: [toon]`) | [docs/plugins/toon.md](../plugins/toon.md) |
 | effects over a 3D picture: darker corners (ambient occlusion), light shafts, bloom, tone mapping, smooth edges (anti-aliasing), the game's own between them | `postfx/*` (config `requires: [postfx]`) | [docs/plugins/postfx.md](../plugins/postfx.md) |
+| a sky, sunlight and distance haze worked out from where the sun stands, with sunsets and stars | `atmosphere/*` (config `requires: [atmosphere]`) | [docs/plugins/atmosphere.md](../plugins/atmosphere.md) |
 | trailers and films of a game from a recorded run: shots, slow motion, moving type | `film-*` (config `requires: [film]`) | [docs/plugins/film.md](../plugins/film.md) |
 | VRM avatars: expressions, borrowed clips, look-at, spring bones | `vrm/avatar`, `vrm/face`, `vrm/retarget`, `vrm/toon`, `vrm/look`, `vrm/spring-step` (config `requires: [vrm]`) | [docs/plugins/vrm.md](../plugins/vrm.md) |
 
