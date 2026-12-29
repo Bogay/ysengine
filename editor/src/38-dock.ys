@@ -73,7 +73,7 @@ defn ed-dock-input(s ui in):
   cond:
     (not(ed-dock-open?(s)) || ed-dock-dup?(s tab)): vector(s [])
     ((tab == "console") || (tab == "log")): ed-dock-con-edits(s ui in)
-    ed-tool-fn(tab "dock-edits"): ed-plugin-scoped(tab apply(ed-tool-fn(tab "dock-edits") [s ui in]))
+    ed-tool-fn(tab "dock-edits"): ed-plugin-scoped(tab s apply(ed-tool-fn(tab "dock-edits") [s ui in]))
     else: vector(s [])
 
 # The Console and Log in the dock run on the Code tool's state; while the

@@ -79,12 +79,21 @@ defn ed-plugin-asks?(p): boolean(some(\(ed-tool-fn(p _1)) ED-FX-HOOKS))
 
 # r, the [s fx] a hook of plugin p returned, with p's scope on its fs
 # requests: the engine refuses a path outside it (crates/gay-core/src/fs_scope.rs).
+# A plugin with no list may touch the whole folder ("all"), but not the
+# user's lists. s is the state the hook was given: the scope is read from it,
+# as the hook could have changed the lists in the one it returned.
 # Every place that takes effects from a plugin goes through here.
-defn ed-plugin-scoped(p r):
-  scope =: when(seq(r.1) ed-plugin-scope(r.0 p))
+defn ed-plugin-scoped(p s r):
+  scope =: when(seq(r.1) (ed-plugin-scope(s p) || {"plugin" p "all" true}))
+  s2 =: ed-plugin-kept(p s r.0)
   if scope:
-    then: vector(r.0 mapv(\(if(get(_ "fs") assoc(_ "scope" scope) _)) r.1))
-    else: r
+    then: vector(s2 mapv(\(if(get(_ "fs") assoc(_ "scope" scope) _)) r.1))
+    else: vector(s2 r.1)
+
+# s2, the state a hook of plugin p returned, with the user's lists as they
+# were in s: only the packages plugin sets them, from the engine's answer.
+defn ed-plugin-kept(p s s2):
+  if (p == "packages") || (get(s2 "allow") == get(s "allow")): s2 assoc(s2 "allow" get(s "allow"))
 
 # A plugin of the editor (editor/plugins/<t>/, see docs/plugins.md) that
 # defines any of the ed-<t>-* hooks above is a tool too, after the built-in
@@ -98,7 +107,7 @@ ED-HOOKS =:: [panel, edits, view-input, camera?, overlay, markers?, viewport, la
 # tool hook, so it alone doesn't make the plugin a tool.
 defn ed-plugin-update-1(in r p):
   f =: ed-tool-fn(p "update")
-  x =: ed-plugin-scoped(p f(r.0 in))
+  x =: ed-plugin-scoped(p r.0 f(r.0 in))
   =>: vector(x.0 vec(concat(r.1 x.1)))
 
 defn ed-plugin-updates(s in):
@@ -140,12 +149,17 @@ defn ed-tools():
 
 # Call the current tool's hook with args, or return default without one.
 defn ed-tool-call(s part args default):
-  f =: ed-tool-fn(get(s "tool" "select") part)
-  if f: apply(f args) default
+  p =: get(s "tool" "select")
+  f =: ed-tool-fn(p part)
+  x =: if(f apply(f args) default)
+  =>: if((contains?(ED-STATE-HOOKS part) && map?(x)) ed-plugin-kept(p s x) x)
+
+# The hooks that return the editor's state alone (or nil).
+ED-STATE-HOOKS =: hash-set("take-back" "delete-key" "agent-step" "agent-back")
 
 # The same for a hook that returns [s fx].
 defn ed-tool-call-fx(s part args):
-  ed-plugin-scoped: get(s "tool" "select") ed-tool-call(s part args vector(s []))
+  ed-plugin-scoped: get(s "tool" "select") s ed-tool-call(s part args vector(s []))
 
 defn ed-tool-has?(s part): boolean(ed-tool-fn(get(s "tool" "select") part))
 

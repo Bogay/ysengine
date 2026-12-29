@@ -4,8 +4,13 @@
 //! request that comes back from a plugin whose plugin.yaml has `wants:`
 //! (editor/src/25-tools.ys, docs/plugins.md "Files an editor plugin may
 //! touch"), and [`crate::fs_check::check`] refuses a path outside it, on the
-//! desktop and in the browser alike. A request without one is limited to the
-//! folder only.
+//! desktop and in the browser alike. `"all" true` in place of the lists is a
+//! plugin without `wants:`: any file of the folder. A request without a scope
+//! is the editor's own, limited to the folder only.
+//!
+//! What a plugin can never do, whatever its lists: change the lists, or
+//! install a plugin for the editor. Both write the user's own folder, which
+//! no list is about; the packages plugin asks for the user's lists.
 //!
 //! It keeps a plugin to what it says it does; it is no wall against one that
 //! means harm, as all of an editor's YS code shares one program.
@@ -18,6 +23,8 @@ struct Scope {
     plugin: String,
     /// The user set the lists.
     set: bool,
+    /// No lists: any file of the folder.
+    all: bool,
     read: Vec<String>,
     write: Vec<String>,
 }
@@ -30,7 +37,7 @@ fn scope_of(v: &Value) -> Result<Scope, String> {
         Some(Value::Array(a)) => a.iter().map(|x| x.as_str().map(str::to_string).ok_or_else(bad)).collect(),
         Some(_) => Err(bad()),
     };
-    Ok(Scope { plugin: m.get("plugin").and_then(Value::as_str).ok_or_else(bad)?.to_string(), set: m.get("set") == Some(&Value::Bool(true)), read: list("read")?, write: list("write")? })
+    Ok(Scope { plugin: m.get("plugin").and_then(Value::as_str).ok_or_else(bad)?.to_string(), set: m.get("set") == Some(&Value::Bool(true)), all: m.get("all") == Some(&Value::Bool(true)), read: list("read")?, write: list("write")? })
 }
 
 /// May something the glob `pat` matches be inside the folder `path`?
@@ -91,6 +98,15 @@ impl Scope {
         }
     }
 
+    /// The requests that change the user's own folder instead of the project.
+    fn own(&self, op: &str) -> Result<(), String> {
+        match op {
+            "allow" if self.plugin == "packages" => Ok(()),
+            "allow" => Err(format!("the plugin {} may not change which files the editor's plugins may touch (gay pkg allow --editor, or the Packages tool)", self.plugin)),
+            _ => Err(format!("the plugin {} may not install plugins for the editor", self.plugin)),
+        }
+    }
+
     /// Something that reads any file there is.
     fn whole(&self, what: &str) -> Result<(), String> {
         if self.read.iter().chain(&self.write).any(|g| g == "**") {
@@ -111,6 +127,12 @@ fn shown(t: &Target) -> String {
 pub fn check(r: &Value, req: &Request) -> Result<(), String> {
     let Some(v) = r.get("scope").filter(|v| !v.is_null()) else { return Ok(()) };
     let scope = scope_of(v)?;
+    if let (Op::Pkg, Some(op @ ("allow" | "offer"))) = (&req.op, r.get("op").and_then(Value::as_str)) {
+        return scope.own(op);
+    }
+    if scope.all {
+        return Ok(());
+    }
     let path = shown(&req.at);
     match &req.op {
         Op::List => scope.look(&path),
@@ -192,6 +214,24 @@ mod tests {
         assert!(pkg(up.clone(), &[], &["carts/**"]) && !pkg(up, &["scenes/**"], &[]));
         assert!(pkg(json!({"fs": "pkg", "op": "add"}), &[], &["plugins/**"]) && !pkg(json!({"fs": "pkg", "op": "add"}), &["**"], &["assets/**"]));
         assert!(!pkg(json!({"fs": "pkg"}), &[], &[]));
+    }
+
+    #[test]
+    fn only_the_packages_plugin_changes_the_users_lists() {
+        let send = |op: &str, scope: Value| check(&json!({"fs": "pkg", "op": op, "name": "art", "scope": scope}), &Rules::default()).map(|_| ());
+        for scope in [json!({"plugin": "x", "write": ["**"]}), json!({"plugin": "x", "write": ["plugins/**"]}), json!({"plugin": "x", "all": true})] {
+            assert!(send("allow", scope.clone()).unwrap_err().contains("the plugin x may not change which files"), "{scope}");
+            assert!(send("offer", scope.clone()).unwrap_err().contains("may not install"), "{scope}");
+            assert!(send("add", scope).is_ok());
+        }
+        assert!(send("allow", json!({"plugin": "packages", "write": ["plugins/**"]})).is_ok());
+        assert!(send("allow", Value::Null).is_ok() && send("offer", Value::Null).is_ok(), "the editor's own");
+    }
+
+    #[test]
+    fn a_plugin_without_lists_has_the_whole_folder() {
+        let r = |path: &str| check(&json!({"fs": "write", "path": path, "text": "", "scope": {"plugin": "x", "all": true}}), &Rules::default());
+        assert!(r("scenes/a.yaml").is_ok() && r("../a").is_err());
     }
 
     #[test]

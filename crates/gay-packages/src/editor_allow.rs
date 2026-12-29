@@ -16,6 +16,9 @@ use gay_formats::{yaml_out, yaml_patch};
 use serde_json::{json, Map, Value};
 use std::path::{Path, PathBuf};
 
+/// The plugins that come with the editor (editor/plugins/).
+const SHIPPED: &[&str] = &["blender-import", "cartridge", "graphs", "modeller", "packages", "path", "pixel-art", "ruler", "sound-fx", "vfx-graph"];
+
 fn file(root: &Path) -> PathBuf {
     root.join("plugins.yaml")
 }
@@ -112,6 +115,9 @@ pub fn cmd(root: &Path, names: &[String], new: Option<Files>, reset: bool) -> Re
             files_of("pkg allow", Some(&json!({"files": {"read": f.read, "write": f.write}}))).map_err(|e| anyhow!("{e}"))?;
         }
         set(root, name, new.as_ref())?;
+        if new.is_some() && !SHIPPED.contains(&name.as_str()) && !root.join("plugins").join(name).is_dir() {
+            println!("no editor plugin {name} is installed here: the list counts once one is, or for one in a project's own plugins/");
+        }
     }
     let allow = read(root)?;
     if allow.is_empty() && names.is_empty() {
@@ -152,6 +158,14 @@ mod tests {
         assert!(set(&d, "art", None).unwrap().is_empty());
         assert!(!std::fs::read_to_string(file(&d)).unwrap().contains("allow"));
         assert!(set(&d, "../x", None).is_err());
+    }
+
+    #[test]
+    fn the_shipped_plugins_are_the_editors() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../editor/plugins");
+        let mut names: Vec<_> = std::fs::read_dir(dir).unwrap().flatten().filter(|e| e.path().join("plugin.yaml").is_file()).map(|e| e.file_name().into_string().unwrap()).collect();
+        names.sort();
+        assert_eq!(names, SHIPPED);
     }
 
     #[test]
