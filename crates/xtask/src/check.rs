@@ -324,6 +324,41 @@ fn browser_e2e_ys(s: &mut Steps) {
     s.run("web-http", script("web/http.e2e.ys"));
     // The secret effect: sealed in page storage, the key in IndexedDB.
     s.run("web-secrets", script("web/secrets.e2e.ys"));
+    // A cartridge loaded with http "as" "pack" in cartshell, from a shelf on another origin.
+    s.run("web-cart", script("web/cart.e2e.ys"));
+    // Hosted games: files in memory, the time limit and game-relative folders.
+    s.run("web-host", script("web/host.e2e.ys"));
+    // Two browsers meet in a relay's lobby and play (the hand-over from the lobby).
+    s.run("web-lobby", script("web/lobby.e2e.ys"));
+    // The studio (web/edit.html): the Games dialog, copies and zips.
+    s.run("web-edit", script("web/edit.e2e.ys"));
+    // The sketch (web/sketch.html): Live, Run and a shared link.
+    s.run("web-sketch", script("web/sketch.e2e.ys"));
+    // An agent plays games on a page (`gay mcp --listen`, docs/mcp.md).
+    s.run("web-mcp", script("web/mcp.e2e.ys"));
+    // Game packages downloaded in the page and hosted from memory.
+    s.run("web-game-pack", script("web/game-pack.e2e.ys"));
+    // The wgpu renderer on WebGPU against WebGL2, every game, pixels read back.
+    s.run("web-render", script("web/render.e2e.ys"));
+    // Open seats (#485): a desktop player alone, browsers dropping in and out; spectators.
+    if !has("Xvfb") || !has("import") {
+        return s.skip("web-open-seats", "no Xvfb or ImageMagick import");
+    }
+    s.run("web-open-seats", script("web/open-seats.e2e.ys"));
+    s.run("web-open-seats-rollback", with(script("web/open-seats.e2e.ys"), &["rollback"]));
+    s.run("web-watch", script("web/watch.e2e.ys"));
+    s.run("web-watch-lockstep", with(script("web/watch.e2e.ys"), &["lockstep"]));
+    // A short mixed desktop/browser physics match (scripts/net-physics.sh runs the long
+    // ones, every combination).
+    if !has("xdotool") {
+        return s.skip("net-physics", "no xdotool");
+    }
+    let match_ = || with(script("web/net-physics.e2e.ys"), &["--game", "tumble", "--peers", "db", "--ticks", "1200", "--netcode"]);
+    // Lockstep, desktop and browser in one room.
+    s.run("net-physics", with(match_(), &["lockstep"]));
+    // Rollback (tumble's own) under relay lag: in sync on every settled tick, and they
+    // did roll back.
+    s.run("net-rollback", with(match_(), &["rollback", "--lag", "80", "--jitter", "30"]));
 }
 
 /// The browser e2e tests in JavaScript (web/*.e2e.mjs) in Playwright's Chromium.
@@ -347,49 +382,12 @@ fn browser_e2e(s: &mut Steps) {
     s.run("web-e2e", node(&["web/input.e2e.mjs"]));
     // play.html against the desktop: the same state after the same events, and what only a page does.
     s.run("web-core", node(&["web/core.e2e.mjs"]));
-    // An agent plays games on a page (`gay mcp --listen`, docs/mcp.md).
-    s.run("web-mcp", node(&["web/mcp.e2e.mjs"]));
-    // A cartridge loaded with http "as" "pack" in cartshell (a shelf on port 8765).
-    s.run("web-cart", node(&["web/cart.e2e.mjs"]));
-    // The wgpu renderer on WebGPU against WebGL2, every game, pixels read back.
-    s.run("web-render", node(&["web/render.e2e.mjs"]));
-    // The studio (web/edit.html): the Games dialog, copies and zips.
-    s.run("web-edit", node(&["web/edit.e2e.mjs"]));
-    // The sketch (web/sketch.html): Live, Run and a shared link.
-    s.run("web-sketch", node(&["web/sketch.e2e.mjs"]));
-    // Hosted games: files in memory, the time limit and game-relative folders.
-    s.run("web-host", node(&["web/host.e2e.mjs"]));
-    // Game packages downloaded in the page and hosted from memory (a server on port 8766).
-    s.run("web-game-pack", node(&["web/game-pack.e2e.mjs"]));
     // A kept game package updated by Range requests, and the whole download where the server ignores Range.
     s.run("web-game-pack-delta", node(&["web/game-pack-delta.e2e.mjs"]));
     // A game in a launcher's sandboxed frame: no storage of its own, saves over the port, the allow list.
     s.run("web-frame", node(&["web/frame.e2e.mjs"]));
     // Games in windows (launch): the frame under the page's strip, input.games, hostile port messages (a server on port 8767).
     s.run("web-launch", node(&["web/launch.e2e.mjs"]));
-    // Two pages meet in a relay's lobby and play (the hand-over from the lobby).
-    s.run("web-lobby", node(&["web/lobby.e2e.mjs"]));
-    // Open seats (#485): a desktop player alone, browsers dropping in and out; spectators.
-    if !has("Xvfb") || !has("xdotool") || !has("import") {
-        s.skip("web-open-seats", "no Xvfb, xdotool or ImageMagick import");
-    } else {
-        s.run("web-open-seats", node(&["web/open-seats.e2e.mjs"]));
-        s.run("web-open-seats-rollback", node(&["web/open-seats.e2e.mjs", "--netcode", "rollback"]));
-        s.run("web-watch", node(&["web/watch.e2e.mjs"]));
-        s.run("web-watch-lockstep", node(&["web/watch.e2e.mjs", "--netcode", "lockstep"]));
-    }
-    // A short mixed desktop/browser physics match (scripts/net-physics.sh runs the long
-    // ones, every combination).
-    if !has("Xvfb") || !has("xdotool") {
-        s.skip("net-physics", "no Xvfb or xdotool");
-    } else {
-        let match_ = ["web/net-physics.e2e.mjs", "--game", "tumble", "--peers", "db", "--ticks", "1200", "--netcode"];
-        // Lockstep, desktop and browser in one room.
-        s.run("net-physics", with(node(&match_), &["lockstep"]));
-        // Rollback (tumble's own) under relay lag: in sync on every settled tick, and they
-        // did roll back.
-        s.run("net-rollback", with(node(&match_), &["rollback", "--lag", "80", "--jitter", "30"]));
-    }
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 // node web/game-packs.test.mjs: kept game packages in the page's storage
 // (web/pack-store.js, web/game-packs.js) over a fake OPFS in memory, since node
 // has none. What only a browser shows (the real OPFS, a reload, a hosted game
-// from a stored copy) is in web/game-pack.e2e.mjs.
+// from a stored copy) is in web/game-pack.e2e.ys.
 import { createHash } from 'node:crypto';
 import { HandleFolder } from './fs.js';
 import { GamePacks, KeptGame } from './game-packs.js';

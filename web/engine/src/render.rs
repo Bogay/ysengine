@@ -543,7 +543,7 @@ impl Renderer {
     /// Draw into an offscreen texture instead of the canvas, so nothing is
     /// shown. For tests: the Chromium in cloud containers loses the WebGPU
     /// device on the first frame it shows, but draws offscreen fine
-    /// (`?offscreen` in the page URL; web/render.e2e.mjs).
+    /// (`?offscreen` in the page URL; web/render.e2e.ys).
     #[wasm_bindgen(js_name = setOffscreen)]
     pub fn set_offscreen(&mut self, on: bool) {
         self.offscreen = on.then(|| self.offscreen_texture((self.config.width, self.config.height)));

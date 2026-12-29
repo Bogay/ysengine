@@ -1,0 +1,268 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# Game packages in the browser (http "as" "pack" "game" true) opened as hosted
+# games (host-open-pack), as crates/gay/tests/host.rs and
+# crates/gay-packages/src/runtime_packs.rs check them on the desktop. It packs two
+# games with `gay bundle --out FILE.gay`, serves them from another origin than the
+# page (so CORS is real), writes a hub game under examples/games/zzp-hub/ (removed
+# after) and checks that:
+#   - the package is checked and kept in the page's memory, its answer as the
+#     desktop's (an unsigned one says so);
+#   - host-open-pack runs it as a hosted game from memory, with no request
+#     for its files: its code (main.ys and src/), and its
+#     pictures as blob: URLs (pack://world/... for the hub too);
+#   - its to-host messages reach the hub;
+#   - a signed package is verified against its signer's DID document
+#     (https://example.org/.well-known/did.json, answered on the page);
+#   - asked for again by its hash, it comes from memory with "kept" true;
+#   - pack-forget keeps a package a hosted game runs from;
+#   - a game that loads no package doesn't open the page's storage;
+#   - the package is also kept in the page's storage (OPFS gay-engine/packs/),
+#     and another page load (a fresh GamePacks over the same OPFS) answers a
+#     request for its hash from there, checks it again (a changed stored file
+#     fails the check), and pack-forget removes the stored copy.
+#
+#   gay script web/game-pack.e2e.ys
+
+requires =:: [./browser.ys]
+
+HUB =: 'examples/games/zzp-hub'
+# 32 bytes of 7: the test key that crates/gay-packages/src/pkg.rs tests use too.
+KEY =: 'BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc'
+
+# An unsigned world with a picture, and a signed one.
+WORLD =:: |
+  !ys-0
+
+  defn config()::
+    title: Packed world
+    width: 160
+    height: 90
+    tick-rate: 60
+
+  defn init(env):
+    hash-map("n" 0)
+
+  defn update(s in):
+    n =: get(s "n") + 1
+    s2 =: assoc(s "n" n)
+    =>: if((n == 10) fx(s2 to-host(hash-map("hello" FROM))) s2)
+
+  defn view(s):
+    vector:
+      hash-map("sprite" "dot" "x" 0 "y" 0 "w" 16 "h" 16)
+WORDS =:: |
+  !ys-0
+
+  FROM =: "from the pack"
+SIGNED =:: |
+  !ys-0
+
+  defn config()::
+    title: Signed world
+    package:
+      id: example.org/sworld
+      version: 1.0.0
+    width: 160
+    height: 90
+    tick-rate: 60
+
+  defn init(env):
+    hash-map("n" 0)
+
+  defn update(s in):
+    assoc(s "n" (get(s "n") + 1))
+
+  defn view(s):
+    vector:
+      hash-map("rect" [0 0 4 4] "color" "#fff")
+
+# The hub: downloads both, hosts "world", and at tick 120 asks for it again
+# by its hash and tries to forget it while it runs.
+HUB-GAME =:: |
+  !ys-0
+
+  defn config()::
+    title: Pack hub
+    width: 320
+    height: 180
+    tick-rate: 60
+    http:
+      hosts:
+      - HOST
+
+  defn fetch(id name hash):
+    hash-map("http" "get" "id" id "url" str("http://HOST/" name ".gay") "as" "pack" "name" name "game" true "hash" hash)
+
+  defn init(env):
+    fx:
+      hash-map("t" 0 "got" [] "answers" hash-map())
+      fetch("world" "world" nil)
+      fetch("sworld" "sworld" nil)
+
+  defn heard(s in id):
+    a =: get(get(in "http" hash-map()) id)
+    =>: if(a assoc-in(s ["answers" id] a) s)
+
+  defn update(s in):
+    aw =: get(get(in "http" hash-map()) "world")
+    s1 =: assoc(s "t" (get(s "t") + 1) "got" concat(get(s "got") host-messages-of(in "w")))
+    s2 =: reduce(fn([s id] heard(s in id)) s1 ["world" "sworld" "again"])
+    h =: get-in(s2 ["answers" "world" "hash"])
+    cond:
+      (aw && get(aw "ok")): fx(s2 host-open-pack("w" get(aw "hash")) host-play("w"))
+      ((get(s2 "t") == 120) && h): fx(s2 hash-map("pack-forget" h) fetch("again" "world" h))
+      else: s2
+
+  defn view(s):
+    vector:
+      hash-map("rect" [0 0 10 10] "color" "#fff")
+
+# The signer's DID document, as its domain would serve it. And a package has no
+# folder on the server: Cloudflare sends who asks for one of its files round in
+# circles, so asking throws, as here.
+ANSWERS =:: |
+  const real = window.fetch;
+  window.fetch = async (what, opts) => {
+    const url = new URL(what?.url ?? what, location.href).href;
+    if (url === 'https://example.org/.well-known/did.json') return new Response(DID, { headers: { 'content-type': 'application/json' } });
+    if (url.includes('/game-packs/')) { (window.askedPacks ??= []).push(url); throw new TypeError('Failed to fetch'); }
+    return real(what, opts);
+  };
+
+# Requests for a package's files, by fetch or by a picture's address.
+ASKED =:: |
+  const loaded = performance.getEntriesByType('resource').map((e) => e.name).filter((u) => u.includes('/game-packs/'));
+  return [...(window.askedPacks ?? []), ...loaded];
+
+PICTURES =:: |
+  const h = window.game.hosts.games.get('w');
+  return [h.problem ?? null, h.game.assetUrl('dot.png').protocol, window.game.assetUrl('pack://world/dot.png').protocol];
+
+STORAGE-MADE =:: |
+  const top = await navigator.storage.getDirectory();
+  for await (const [n] of top.entries()) if (n === 'gay-engine') return true;
+  return false;
+
+# The folder of a package in the page's storage; it throws when there is none.
+FOLDER =:: |
+  const hash = new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(arguments[0])));
+  const hex = [...hash].map((x) => x.toString(16).padStart(2, '0')).join('');
+  const folder = async () => {
+    let d = await navigator.storage.getDirectory();
+    for (const n of ['gay-engine', 'packs', hex]) d = await d.getDirectoryHandle(n);
+    return d;
+  };
+STORED =:: |
+  try {
+    const d = await folder();
+    await d.getFileHandle('main.ys');
+    await (await d.getDirectoryHandle('.gay')).getFileHandle('done');
+    return true;
+  } catch { return false; }
+CHANGE =:: |
+  const f = await (await (await folder()).getFileHandle('main.ys')).createWritable();
+  await f.write('!ys-0\ndefn config(): {}\n');
+  await f.close();
+
+ASK =:: |
+  const g = window.game, h = arguments[0];
+  const a = await g.keptGames.keptAnswer({ name: 'again', hash: h });
+  return a && [a.kept, a.hash === h, 'size' in a, a.files, a.signature?.verified, g.keptGames.has(h)];
+
+defn stored(b hash): page-js(b str(FOLDER STORED) [hash])
+defn answer(b hash): page-js(b ASK [hash])
+
+# Pack the two worlds into a folder: the signer's DID document.
+defn pack-worlds(out):
+  asks:
+    gay =: binary('GAY_ENGINE' 'gay')
+    dir =: scratch()
+    ask: make-dir("$dir/world/assets")
+    ask: make-dir("$dir/world/src")
+    ask: make-dir("$dir/sworld")
+    ask: write-file("$dir/world/main.ys" WORLD)
+    ask: write-file("$dir/world/src/words.ys" WORDS)
+    ask: copy-file('examples/games/delve/assets/tiles.png' "$dir/world/assets/dot.png")
+    ask: write-file("$dir/sworld/main.ys" SIGNED)
+    env =: hash-map('GAY_SIGNING_KEY' KEY)
+    ask: run([gay 'bundle' "$dir/world" '--out' "$out/world.gay"] {'env' env 'capture' true})
+    ask: run([gay 'bundle' "$dir/sworld" '--out' "$out/sworld.gay" '--sign'] {'env' env 'capture' true})
+    did =: ask(run([gay 'pkg' 'key' 'show' 'example.org'] {'env' env 'capture' true}))
+    =>: did.out
+
+defn write-hub(host):
+  asks:
+    ask: at-exit(remove-tree(HUB))
+    ask: make-dir(HUB)
+    ask: write-file("$HUB/main.ys" clojure::string/replace(HUB-GAME 'HOST' host))
+
+defn main():
+  asks:
+    packs =: serve-files()
+    did =: pack-worlds(packs.dir)
+    write-hub: clojure::string/replace(packs.base 'http://' '')
+    base =: serve-web()
+    b =: open-browser()
+    before-pages: b clojure::string/replace(ANSWERS 'DID' json/dump(did))
+    open-game: b str(base 'play.html#pong')
+    made =: page-js(b STORAGE-MADE)
+    check 'a game without packages leaves the storage alone': made false
+    open-game: b str(base 'play.html#zzp-hub')
+    hashes =: hub(b)
+    next-visits: b base hashes
+    wd-close: b
+    finish:
+
+defn hub(b):
+  asks:
+    s =: state-when(b 's?.answers?.world && s.answers.sworld' 60)
+    w =: s.answers.world
+    check 'the world, kept': vector(w.ok w.pack w.files says(w.hash /^sha256-/) w.signature) [true 'world' 3 true {'verified' false 'why' 'unsigned'}]
+    sw =: s.answers.sworld
+    sig =: sw.signature
+    check 'the signed world, verified': vector(sig.verified get(sig 'did') get(sig 'id') get(sig 'version')) [true 'did:web:example.org' 'example.org/sworld' '1.0.0']
+    s2 =: state-when(b 's.got?.length >= 1' 60)
+    check 'the hosted world talks to the hub': first(s2.got) {'hello' 'from the pack'}
+    urls =: wd-js(b PICTURES)
+    check 'its picture from memory': urls [nil 'blob:' 'blob:']
+    s3 =: state-when(b 's.answers.again' 60)
+    again =: s3.answers.again
+    check 'asked again by its hash it was kept, no download': vector(again.kept (again.hash == w.hash) contains?(again 'size')) [true true false]
+    logs =: page-logs(b)
+    has =: wd-js(b 'return window.game.keptGames.has(arguments[0])' [w.hash])
+    check 'pack-forget keeps it while it runs': vector(logged?(logs /pack-forget\] not done/) has) [true true]
+    asked =: wd-js(b ASKED)
+    check 'the server is asked for none of its files': asked []
+    check 'no draw problems': filterv(\(says(_ /draw:|missing/)) logs) []
+    # The answer came once the package was in memory; storing it follows in the background.
+    page-js: b 'await window.game.keptGames.idle();'
+    in-1 =: stored(b w.hash)
+    in-2 =: stored(b sw.hash)
+    check 'both packages are in storage': vector(in-1 in-2) [true true]
+    =>: vector(w.hash sw.hash)
+
+# The kept copies in the page's storage, as a later visit finds them, with a game that
+# loads nothing.
+defn next-visits(b base hashes):
+  asks:
+    pong =: str(base 'play.html#pong')
+    w =: hashes.0
+    sw =: hashes.1
+    open-game: b pong
+    a =: answer(b w)
+    check 'a later visit is answered from storage': a [true true false 3 false true]
+    a2 =: answer(b sw)
+    check 'its signature verdict is kept': get(a2 4) true
+    # A stored file changed: fails the hash check, so the request goes out.
+    page-js: b str(FOLDER CHANGE) [w]
+    open-game: b pong
+    a3 =: answer(b w)
+    check 'a changed stored file is not used': a3 nil
+    # pack-forget, from a page that has not loaded it, removes the stored copy.
+    page-js: b 'await window.game.keptGames.forget(arguments[0]);' [sw]
+    left =: stored(b sw)
+    check 'pack-forget removes the stored copy': left false
+    open-game: b pong
+    a4 =: answer(b sw)
+    check 'and it is not answered after a reload': a4 nil

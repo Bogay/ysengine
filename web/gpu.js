@@ -10,7 +10,7 @@
 // draws at the screen's resolution or the game's.
 // ?offscreen draws into a texture instead of the canvas, so nothing shows: for
 // tests in containers whose Chromium loses the WebGPU device on the first
-// frame it shows (web/render.e2e.mjs reads the pixels back from the GPU).
+// frame it shows (web/render.e2e.ys reads the pixels back from the GPU).
 //
 // WebGPU is used when the browser has it and its device survives the first
 // two frames; otherwise WebGL2, and the note says why WebGPU wasn't used. A

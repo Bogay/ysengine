@@ -169,7 +169,7 @@ the physics and the wgpu renderer, loaded by `web/wasm.js`) and `search` (the we
 `--enable-unsafe-webgpu` (its adapter is SwiftShader; adding the Vulkan flags sometimes leaves it
 with no adapter at all). It loses the WebGPU device on the first frame shown on a canvas, so a
 WebGPU page in the container shows nothing: open it with `?offscreen` and read pixels back with
-`game.renderer.capture()` and `await game.renderer.takePixels()`, as `web/render.e2e.mjs` does. Serve with `python3 web/serve.py`
+`game.renderer.capture()` and `await game.renderer.takePixels()`, as `web/render.e2e.ys` does. Serve with `python3 web/serve.py`
 (it sets the COOP/COEP headers the page needs) and drive it with the preinstalled Playwright
 Chromium, for example by waiting for `window.game.hasState` and reading `#status` (play.html, edit.html) and the console.
 A new browser test is a script (`web/<name>.e2e.ys`, run by `browser_e2e_ys` in `crates/xtask/src/check.rs`): it

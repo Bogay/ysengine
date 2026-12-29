@@ -1,0 +1,134 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# Two browsers meet in a relay's lobby (play.html?relay=..., pong's lobby
+# screen) and play, and a third finds their game in the lobby and watches it
+# (#485).
+#
+# It checks the hand-over from the lobby to the online game when the room's
+# `start` and the other player's first inputs reach a page together. That
+# happens when the page looks late, for example in a background tab, whose
+# timers the browser slows to once a second. The lobby used to drain the
+# whole inbox and drop what came after `start`, so the game waited forever
+# for the other player's input at tick 4 (the input delay). Here the second
+# page holds back its lobby until an input is waiting, so the case comes up
+# every run, and WebTransport is off (?wt=0): its datagrams repeat recent
+# inputs and would hide a lost one.
+#
+#   gay script web/lobby.e2e.ys [ws://HOST:PORT]     (a relay already running)
+
+requires =:: [./browser.ys]
+
+GOAL =: 120
+
+IN-LOBBY =: 'return !!(window.game?.hasState && window.game.lobby)'
+
+# The lobby looks only once the other page's input is in.
+HOLD =:: |
+  const lobby = window.game.lobby, poll = lobby.poll.bind(lobby);
+  lobby.poll = () => (lobby.joining && !lobby.joining.client.inbox.some((m) => m.type === 'input') ? null : poll());
+
+NET =:: |
+  const g = window.game, n = g.net;
+  return { tick: n?.lock.next ?? 0, waiting: n?.lock.waitingFor() ?? null, ran: g.core.tick(), error: g.error ?? null };
+
+# A room that plays, once the lobby lists it to watch.
+LISTED =:: |
+  for (let i = 0; i < 100; i++) {
+    window.game.lobbyEffect({ lobby: 'list', watch: true });
+    await new Promise((r) => setTimeout(r, 200));
+    const room = (window.game.lobby.snapshot().rooms ?? []).find((r) => r.room === 'lobby-e2e');
+    if (room) return [room.full, room.started];
+  }
+  return null;
+
+WATCHED =:: |
+  const n = window.game.net;
+  return { watching: !!n?.watching, matched: n?.check.matched ?? 0, desync: n?.desync ?? null, error: window.game.error ?? null };
+
+defn main(given=nil):
+  asks:
+    relay =: relay-of(given)
+    base =: serve-web()
+    page =: str(base "play.html?wt=0&relay=$relay#pong")
+    # A game that waits draws nothing, so the next browser has the software GPU to itself:
+    # on a slow machine one that starts beside running games may wait for minutes. So the
+    # third (the spectator) loads now too, while nothing plays.
+    first =: in-lobby(page)
+    second =: in-lobby(page)
+    fan =: in-lobby(page)
+    for-asks [b [first second fan]]:
+      wd-js: b 'window.game.paused = false;'
+    wd-js: second HOLD
+    # The lobby effect pong's screen sends for a named room.
+    lobby-fx: first {'lobby' 'join' 'room' 'lobby-e2e'}
+    wd-wait: first "return window.game.lobby.snapshot().status === 'waiting'" {'timeout' 30}
+    lobby-fx: second {'lobby' 'join' 'room' 'lobby-e2e'}
+
+    now =: past(first second GOAL 120)
+    say: "# $(json/dump(now))"
+    check 'both pages started the room online': every?(\(_.tick > 0) now) true
+    check "the games ran the room's ticks": every?(\(_.ran >= (GOAL - 10)) now) true
+    check 'both pages play past the input delay, with no stall': every?(\(_.tick >= GOAL) now) true
+
+    # The third finds the room that plays (asking for rooms to watch),
+    # watches it, and goes back to the lobby with Escape.
+    listed =: page-js(fan LISTED)
+    check 'a room that plays is listed to watch': listed [true true]
+    lobby-fx: fan {'lobby' 'watch' 'room' 'lobby-e2e'}
+    wd-wait: fan 'return !!window.game.net?.watching' {'timeout' 30}
+    at =: wd-js(first NET)
+    target =: at.tick + 120
+    w =: matched(fan target 120)
+    say: "# $(json/dump(w)), to match up to $target"
+    check 'the spectator matches the players': vector(w.watching (w.matched >= target) w.desync w.error) [true true nil nil]
+    wd-press: fan 'escape' 40
+    back =: until-js(fan "return !window.game.net && window.game.lobby?.notice === 'you stopped watching'" 20)
+    check 'Escape takes the spectator back to the lobby': back true
+    now =: past(first second (target + 1) 20)
+    check 'the players play on': mapv(\(vector((_.tick > target) _.error)) now) [[true nil] [true nil]]
+    for-asks [b [first second fan]]:
+      wd-close: b
+    finish:
+
+defn relay-of(given):
+  asks:
+    =>: if(given given start-relay())
+
+# A browser with pong's lobby open, its game standing still.
+defn in-lobby(page):
+  asks:
+    b =: open-browser()
+    wd-go: b page
+    wd-wait: b IN-LOBBY {'timeout' 180}
+    wd-js: b 'window.game.paused = true;'
+    =>: b
+
+defn lobby-fx(b fx): wd-js(b 'window.game.lobbyEffect(arguments[0]);' [fx])
+
+# Both players' games once they are past a tick, or as they are after `tries` half seconds.
+defn past(first second tick tries):
+  asks:
+    a =: wd-js(first NET)
+    b =: wd-js(second NET)
+    now =: vector(a b)
+    done =: every?(\(_.tick >= tick) now) || some(\(_.error) now) || (tries < 1)
+    =>: if(done now past-again(first second tick tries))
+
+defn past-again(first second tick tries):
+  asks:
+    ask: sleep(500)
+    v =: past(first second tick (tries - 1))
+    =>: v
+
+# What the spectator checked, once it is as far as a tick.
+defn matched(fan target tries):
+  asks:
+    w =: wd-js(fan WATCHED)
+    done =: (w.matched >= target) || w.desync || w.error || (tries < 1)
+    =>: if(done w matched-again(fan target tries))
+
+defn matched-again(fan target tries):
+  asks:
+    ask: sleep(500)
+    v =: matched(fan target (tries - 1))
+    =>: v

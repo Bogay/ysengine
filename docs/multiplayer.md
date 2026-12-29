@@ -333,7 +333,7 @@ player's recording. In game tests, `test-init-net`, `test-net-step` and
 ### Tested combinations
 
 The physics games are checked online with `scripts/net-physics.sh`
-(web/net-physics.e2e.mjs): two machines in one room on a local relay, random
+(web/net-physics.e2e.ys): two machines in one room on a local relay, random
 clicks, keys and resets on both, until the desync check has matched the
 state hashes past tick 5,000.
 
@@ -377,7 +377,7 @@ trip between two players grows by about twice it. It is off by default and is a 
 gay-server run examples/server/relay --lag 100 --jitter 30
 gay run examples/games/pong --net ws://127.0.0.1:7878/pong   # twice
 # or the same, scripted, with the desync check on both machines:
-node web/net-physics.e2e.mjs --game pong --peers dd --lag 100 --jitter 30 --ticks 1200
+gay script web/net-physics.e2e.ys --game pong --peers dd --lag 100 --jitter 30 --ticks 1200
 ```
 
 Lockstep stays in sync under lag; it just plays slower, since every tick waits
@@ -466,10 +466,10 @@ run it:
 - **Rollback** works as usual: a machine that ran a tick on a guess runs it again
   with the new seats, and nothing settles before the relay has every input.
 
-`web/open-seats.e2e.mjs` checks it with a desktop and browsers: Ann plays alone,
+`web/open-seats.e2e.ys` checks it with a desktop and browsers: Ann plays alone,
 Bob drops in from a page and matches her state hash, leaves, and Cy takes his seat
 on a later tick and matches again. It runs against the relay on gay-server
-(web/relay.mjs starts it).
+(`start-relay` in web/browser.ys starts it).
 
 ## Spectators
 
@@ -768,8 +768,8 @@ you don't, add a token.
   given `GAY_JWT_KEY`, `external_relay_accounts` too); the relay-conformance step of
   `cargo xtask check` runs them against `gay-server run examples/server/relay`.
   `tests/server/relay.e2e.ys` checks it on gay-server and as a Worker, and the browser
-  e2e tests (`web/open-seats.e2e.mjs`, `web/watch.e2e.mjs`, `web/lobby.e2e.mjs`,
-  `web/net-physics.e2e.mjs`) and `scripts/soak.py` start it (web/relay.mjs).
+  e2e tests (`web/open-seats.e2e.ys`, `web/watch.e2e.ys`, `web/lobby.e2e.ys`,
+  `web/net-physics.e2e.ys`) and `scripts/soak.py` start it.
 
 ## WebTransport
 

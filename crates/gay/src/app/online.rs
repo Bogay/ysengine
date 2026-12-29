@@ -196,7 +196,7 @@ impl App {
         let (catching, gone, watching) = (np.catching_up(), np.gone.is_some(), np.watching);
         let Sync::Roll(rp) = &mut np.sync else { return };
         // GAY_NET_SYNC_LOG=1 prints the overlay's line once a second too
-        // (web/net-physics.e2e.mjs reads it).
+        // (web/net-physics.e2e.ys reads it).
         if rp.tick_stats() && np.sync_log.is_some() {
             println!("{}", rp.overlay());
         }
