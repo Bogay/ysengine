@@ -59,7 +59,7 @@ const ENGINE_NAMES: &[&str] = &["engine-plugins", "engine-fonts", "text-impl-adv
 /// clojure.core names a game defines on purpose: the engine calls them.
 const ENTRY_POINTS: &[&str] = &["update"];
 
-/// The special forms ysc's compiler knows (eval.rs `compile_list`).
+/// The special forms ysc's compiler knows (eval/compiler.rs `compile_list`).
 const SPECIALS: &[&str] = &[
     "quote", "if", "do", "let*", "loop*", "fn*", "recur", "def", "defonce", "throw", "try", "catch",
     "finally", "var", "defmacro", "set!", "&",
