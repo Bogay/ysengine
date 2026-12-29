@@ -49,6 +49,10 @@ pull in are listed with the rest; so does the browser module (`scripts/build-web
 - `gay licenses` prints the notices for this binary, `--web` the ones for a web export,
   and `--self` GAY Engine's own licence. `--yaml` prints `notices.yaml` (with `--web`, only the
   web export's part).
+- `gay-server` has a list of its own, `crates/gay-server/THIRD_PARTY_NOTICES.txt`: the crates of
+  the program for Linux and of `gay-server.wasm`. `just notices` makes it with `notices.yaml`.
+  `gay-server licenses` prints it, an app built with `gay-server build` prints it with
+  `--licenses`, and the release has it next to the program and as a download.
 - `gay bundle` puts `LICENSE.txt`, `THIRD_PARTY_NOTICES.txt` and `THIRD_PARTY_NOTICES.yaml`
   in every bundle, desktop or web (with `--engine FILE`, the list for the system that file is
   for: Linux, macOS or Windows, not this binary's; the crates of an app's own plugins

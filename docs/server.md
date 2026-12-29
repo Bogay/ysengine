@@ -1556,7 +1556,8 @@ target/release/gay-server build my-api                 # my-api/dist/my-api: gay
 `test/`, `dist/`, hidden files or databases), so deploying is copying one file; `--out FILE`
 names it. The binary unpacks the app once into a folder in the temp directory and runs it
 with `run`'s options. Its database (app.yaml `db:`) is relative to the directory it is
-started in, not the app's.
+started in, not the app's. `./my-api --licenses` prints the [third-party notices](notices.md) of the
+program, for whoever is given a copy.
 
 `crates/gay-server/Dockerfile` builds any app into an image from the repository's root:
 

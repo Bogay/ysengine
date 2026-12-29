@@ -196,7 +196,7 @@ jobs:
           exe=gay; [ "$RUNNER_OS" = Windows ] && exe=gay.exe
           cp "target/release/$exe" README.md CHANGELOG.md LICENSE "dist/$NAME/"
           # `gay server` runs it from next to gay (docs/server.md); built on Linux only.
-          if [ "$RUNNER_OS" = Linux ]; then cp target/release/gay-server{,.wasm} "dist/$NAME/"; fi
+          if [ "$RUNNER_OS" = Linux ]; then cp target/release/gay-server{,.wasm} "dist/$NAME/"; cp crates/gay-server/THIRD_PARTY_NOTICES.txt "dist/$NAME/gay-server-THIRD_PARTY_NOTICES.txt"; fi
           cp -r licenses "dist/$NAME/"
           mkdir -p "dist/$NAME/examples" && cp -r examples/games "dist/$NAME/examples/"
           cd dist
@@ -206,7 +206,8 @@ jobs:
       # gay-server on its own, for hosting server apps (docs/commands.md) and for the
       # Website workflow, which takes it from here instead of building it. Linux only.
       # gay-server.wasm is in it, next to the program that looks for it there, and also a
-      # download of its own, for a gay-server built elsewhere (`--wasm FILE`).
+      # download of its own, for a gay-server built elsewhere (`--wasm FILE`), and so are the
+      # notices of both.
       - name: Package gay-server
         if: runner.os == 'Linux'
         env:
@@ -215,7 +216,8 @@ jobs:
         run: |
           mkdir -p "dist/$NAME"
           cp target/release/gay-server.wasm "dist/gay-server-$VERSION.wasm"
-          cp target/release/gay-server{,.wasm} README.md CHANGELOG.md LICENSE "dist/$NAME/"
+          cp target/release/gay-server{,.wasm} README.md CHANGELOG.md LICENSE crates/gay-server/THIRD_PARTY_NOTICES.txt "dist/$NAME/"
+          cp crates/gay-server/THIRD_PARTY_NOTICES.txt "dist/gay-server-$VERSION-THIRD_PARTY_NOTICES.txt"
           cp -r licenses "dist/$NAME/"
           tar czf "dist/$NAME.tar.gz" -C dist "$NAME"
           rm -rf "dist/$NAME"
@@ -311,7 +313,7 @@ jobs:
           must send the COOP/COEP headers that web/serve.py sends), and the browser wasm packages
           (\`-web-pkg-\`, which \`gay bundle --web\` downloads and checks by itself). \`gay-server-\` is the server
           for server apps, for Linux (x86_64), with the module it deploys to Cloudflare Workers; that is also
-          \`gay-server-$VERSION.wasm\`, for \`gay-server build --target workers --wasm FILE\`. Checksums are in SHA256SUMS.
+          \`gay-server-$VERSION.wasm\`, for \`gay-server build --target workers --wasm FILE\`. Its \`-THIRD_PARTY_NOTICES.txt\` has the licences of both. Checksums are in SHA256SUMS.
           Every file has a build attestation: \`gh attestation verify FILE --repo $GITHUB_REPOSITORY\` checks that it was
           built by this repository's workflows ([Checking a download]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/v$VERSION/docs/getting-started.md#checking-a-download)).
           \`gay-engine-$VERSION.cdx.json\` and \`-web.cdx.json\` are CycloneDX SBOMs of what the engine and the browser

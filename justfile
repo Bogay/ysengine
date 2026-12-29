@@ -66,13 +66,13 @@ artifact *args:
 
 # Run it where every crate is downloaded (after `just build` and `just web`). GAY_NOTICES_REGEN
 # changes each time, so cargo reruns the build script (build/notices.rs) that writes the file.
-# Regenerate notices.yaml, the third-party license list builds and bundles ship
+# Regenerate notices.yaml, the third-party license list builds and bundles ship, and gay-server's
 notices:
     GAY_NOTICES_REGEN="$(date +%s%N)" cargo check --quiet --locked
 
-# Fail when notices.yaml is stale: regenerate it, then compare with the committed file
+# Fail when the notices are stale: regenerate them, then compare with the committed files
 notices-check: notices
-    @git diff --quiet -- notices.yaml || { echo "notices.yaml was stale: just notices rewrote it; commit that" >&2; exit 1; }
+    @git diff --quiet -- notices.yaml crates/gay-server/THIRD_PARTY_NOTICES.txt || { echo "the notices were stale: just notices rewrote them; commit that" >&2; exit 1; }
 
 # Prepare a release commit (checks, CHANGELOG, versions, studio bundle; never tags): just release minor --dry-run
 release *args:

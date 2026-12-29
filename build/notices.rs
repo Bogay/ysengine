@@ -50,6 +50,9 @@ use std::{
 /// Names (upper-cased) of files in a crate's root that hold license text.
 const TEXT_PREFIXES: &[&str] = &["LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "NOTICE", "UNLICENSE"];
 
+/// gay-server's notices, which crates/gay-server/src/main.rs embeds: text alone, made with notices.yaml.
+const SERVER_NOTICES: &str = "crates/gay-server/THIRD_PARTY_NOTICES.txt";
+
 /// The targets the release builds, and so the ones notices.yaml lists: Linux
 /// (the fallback), macOS and Windows.
 pub const RELEASE_TARGETS: &[&str] = &["x86_64-unknown-linux-gnu", "aarch64-apple-darwin", "x86_64-pc-windows-msvc"];
@@ -66,11 +69,12 @@ pub fn write() {
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let shipped = root.join("notices.yaml");
 
-    // `just notices` sets this: rewrite notices.yaml from cargo metadata and cargo tree.
+    // `just notices` sets this: rewrite notices.yaml and gay-server's notices from cargo metadata and cargo tree.
     println!("cargo:rerun-if-env-changed=GAY_NOTICES_REGEN");
     if env::var_os("GAY_NOTICES_REGEN").is_some() {
         let yaml = serde_yaml_ng::to_string(&generate(&root)).unwrap();
         fs::write(&shipped, format!("{YAML_HEADER}{yaml}")).unwrap();
+        fs::write(root.join(SERVER_NOTICES), generate_server(&root)).unwrap();
     }
 
     let data = write_yaml(&root, Section::Native);
@@ -241,6 +245,18 @@ fn generate(root: &Path) -> Value {
         "native": {"targets": targets, "texts": native_texts, "other": native_other},
         "web": {"target": wasm, "features": ["default"], "crates": web, "texts": text_list(texts), "other": other(root, &[JS_YAML, GO_YAML, YAMLSCRIPT])},
     })
+}
+
+/// The notices of gay-server's download as text: the program for Linux, the only system it is
+/// released for, and gay-server.wasm, which `gay-server build --target workers` puts in a Worker.
+fn generate_server(root: &Path) -> String {
+    let target = RELEASE_TARGETS[0];
+    let mut texts: Vec<(String, String)> = Vec::new();
+    let mut cs = entries(&mut texts, "", crates(&root.join("crates/gay-server/Cargo.toml"), target, None));
+    let worker = root.join("crates/gay-server/workers/wasm/Cargo.toml");
+    cs.extend(entries(&mut texts, "gay-server.wasm", crates(&worker, "wasm32-unknown-unknown", None)));
+    let section = json!({"target": target, "features": ["default"], "crates": cs, "texts": text_list(texts), "other": other(root, &[GO_YAML, YAMLSCRIPT])});
+    render_section(&section, "gay-server", "`gay-server licenses --self`", SERVER_NOTICES)
 }
 
 /// `native` (as notices.yaml has it) for one `target`, in the shape the
@@ -495,15 +511,21 @@ fn s<'a>(v: &'a Value, k: &str) -> &'a str {
 
 /// notices.txt from one section of notices.yaml.
 fn render_all(section: &Value) -> String {
+    let what = if s(section, "target").starts_with("wasm32") { "A GAY Engine web export" } else { "gay-engine" };
+    render_section(section, what, "`gay licenses --self`", "notices.yaml")
+}
+
+/// The text of one section: `what` it is the notices of, the command that prints our own
+/// licence, and the generated file.
+fn render_section(section: &Value, what: &str, own: &str, file: &str) -> String {
     let features: Vec<&str> = section["features"].as_array().unwrap().iter().map(|f| f.as_str().unwrap()).collect();
     let feats = if features.is_empty() { "none".to_string() } else { features.join(", ") };
     let target = s(section, "target");
-    let what = if target.starts_with("wasm32") { "A GAY Engine web export" } else { "gay-engine" };
     let mut out = format!(
         "THIRD-PARTY NOTICES\n\n\
-         GAY Engine is under the MIT License (LICENSE; `gay licenses --self`).\n\
+         GAY Engine is under the MIT License (LICENSE; {own}).\n\
          {what} also contains the third-party software below, each under its own\n\
-         license. Generated at release time from Cargo.lock (notices.yaml,\n\
+         license. Generated at release time from Cargo.lock ({file},\n\
          `just notices`; target {target}, features: {feats}).\n"
     );
     let crates = section["crates"].as_array().unwrap();
