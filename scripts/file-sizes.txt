@@ -3,5 +3,4 @@
 # file, a small fix may raise the number by a few lines (said in the pull request), and
 # cargo xtask file-sizes --update lowers it after a split. `LINES PATH  # why` is an exception,
 # one thing that reads better whole: its number may go up in a pull request that says why.
-2464 crates/gay-ys-front/src/yaml.rs  # the YAML scanner and parser: one state machine
 2531 web/engine.js

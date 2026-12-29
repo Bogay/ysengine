@@ -1,7 +1,7 @@
 gay-ys-front is part of GAY Engine (MIT License, see LICENSE at the repository
 root). Parts of it are ports of other projects and stay under their licenses:
 
-- src/yaml.rs is a Rust port of go-yaml's scanner and parser, as vendored by
+- src/yaml.rs and src/yaml/ are a Rust port of go-yaml's scanner and parser, as vendored by
   YAMLScript 0.3.7 in internal/goyamlparser (https://github.com/yaml/go-yaml).
   go-yaml is itself a port of libyaml. That code is covered by the Apache
   License 2.0 (licenses/Apache-2.0.txt at the repository root) and, for the
