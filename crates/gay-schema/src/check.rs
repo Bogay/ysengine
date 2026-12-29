@@ -81,7 +81,7 @@ enum Of {
 
 /// One way a value doesn't fit: where (map keys and list indexes from
 /// the top) and what is wrong. `{"path" [..] "message" ".."}`, as
-/// `schema-check` gives it.
+/// `schema/check` gives it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize)]
 pub struct Problem {
     pub path: Vec<Json>,

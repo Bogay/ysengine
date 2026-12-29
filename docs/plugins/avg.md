@@ -46,7 +46,7 @@ defn view(s): avg/view(s)              # background, characters, text box, menus
 Stories go in the game's `story/` folder as `<name>.ir.json`, written by
 `avgc build ops.json -o story/<name>.ir.json --script-id <name>` (avgc's README has the
 Typst step before it). The engine never reads Typst: the IR is the contract, and its
-`ir_version` must be the one this engine's VM plays (`avg-story` says when it isn't).
+`ir_version` must be the one this engine's VM plays (`avg/story` says when it isn't).
 They reach `init` as `env.story` (`{name text}`), ship in bundles and the browser like
 the rest of a game's files, and reload while the game runs (below).
 
@@ -129,7 +129,7 @@ dropped, and a value that no longer fits takes its default, each with a warning 
 
 ## The native functions
 
-The plugin plays a story through three native functions, `avg-story`, `avg-start` and `avg-step`
+The plugin plays a story through three native functions, `avg/story`, `avg/start` and `avg/step`
 ([API reference](https://gay-engine-website.bogay.workers.dev/doc/avg/)).
 
 Each call reads the IR text again: about 0.2 ms for the tutorial (45 KB) and 1.4 ms

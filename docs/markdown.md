@@ -15,18 +15,18 @@ defn config():
 
 | Function | Gives |
 |---|---|
-| `md-parse(text)` | `{"blocks" [...] "outline" [...] "links" [...]}` (below) |
-| `md-outline(text)` | the headings: `[{"level" 2 "text" "Tea" "line" 5 "id" "tea"}]` |
-| `md-plain(text)` | the text without markup, a line per block (for a snippet or a screen reader) |
-| `md-html(text)` | the text as HTML, from pulldown-cmark's writer (for an export) |
-| `md-page(text opts?)` | a web page: `{"html" "meta" "title" "summary" "outline"}`, safe by default ([below](#web-pages)) |
-| `md-search(notes query opts?)` | the notes holding every word of `query`, best first (below) |
-| `md-words(text)` | `{"words" "chars" "cjk" "lines"}`: each Chinese, Japanese or Korean character counts as a word, and `chars` leaves out whitespace |
+| `md/parse(text)` | `{"blocks" [...] "outline" [...] "links" [...]}` (below) |
+| `md/outline(text)` | the headings: `[{"level" 2 "text" "Tea" "line" 5 "id" "tea"}]` |
+| `md/plain(text)` | the text without markup, a line per block (for a snippet or a screen reader) |
+| `md/html(text)` | the text as HTML, from pulldown-cmark's writer (for an export) |
+| `md/page(text opts?)` | a web page: `{"html" "meta" "title" "summary" "outline"}`, safe by default ([below](#web-pages)) |
+| `md/search(notes query opts?)` | the notes holding every word of `query`, best first (below) |
+| `md/words(text)` | `{"words" "chars" "cjk" "lines"}`: each Chinese, Japanese or Korean character counts as a word, and `chars` leaves out whitespace |
 
 All of them are pure functions of their arguments, as every native plugin's
 are: keep what they give in the state (a note's blocks, say) and make it again
-when the text changes. On the desktop, `md-parse` takes about 6 ms on a
-1,000-line note and `md-search` under 1 ms. Quirewell, in
+when the text changes. On the desktop, `md/parse` takes about 6 ms on a
+1,000-line note and `md/search` under 1 ms. Quirewell, in
 [gay-engine-examples](https://github.com/Bogay/gay-engine-examples), is a notes
 app built on it.
 
@@ -63,7 +63,7 @@ A span is `{"text" s}` with its style: `"b"`, `"i"`, `"s"` (struck through),
 break is a space and a hard one `"\n"`.
 
 ```yaml
-md-parse("# Tea\n\n- [ ] buy **綠茶**\n").blocks
+md/parse("# Tea\n\n- [ ] buy **綠茶**\n").blocks
 # [{"kind" "heading" "level" 1 "line" 1 "end" 1 "text" "Tea" "id" "tea" "spans" [{"text" "Tea"}]}
 #  {"kind" "para" "line" 3 "end" 3 "indent" 1 "bullet" "-" "task" false
 #   "spans" [{"text" "buy "} {"text" "綠茶" "b" true}]}]
@@ -77,21 +77,21 @@ mouse and `rich-rects` its boxes, for an underline (see
 [links and hit tests](prelude/rich.md#links-and-hit-tests)).
 
 `"links"` lists every link and image: `{"href" "text" "line"}`, with `"wiki"`
-or `"image"` true for those; `"outline"` is `md-outline`'s list.
+or `"image"` true for those; `"outline"` is `md/outline`'s list.
 
 Heading ids are unique in a document, as GitHub makes them: the second
 `## Setup` is `setup-1`. An id written as `{#id}` is kept as written.
 
 ## Search
 
-`md-search(notes query opts?)` takes the notes as a map, `{name text}`, and a
+`md/search(notes query opts?)` takes the notes as a map, `{name text}`, and a
 query of words (a `"quoted phrase"` is one word). A note matches when every
 word is in its name or its text; matching ignores case and full-width forms
 (`ＴＥＡ` finds `tea`) and needs no spaces between words, so it works the same
 for Chinese and Japanese.
 
 ```yaml
-md-search(s.notes "綠茶 garden")
+md/search(s.notes "綠茶 garden")
 # [{"name" "茶庭" "score" 103 "title" true "count" 3
 #   "hits" [{"line" 4 "col" 6 "len" 2 "snippet" "春天的茶庭裡，綠茶的新芽…" "at" 7}]}]
 ```
@@ -105,11 +105,11 @@ at `"at"` in it. `opts`: `"max-hits"` per note (5), `"limit"` notes (50),
 
 ## Web pages
 
-`md-page(text opts?)` is Markdown for a web site, in [gay-server](server.md)
+`md/page(text opts?)` is Markdown for a web site, in [gay-server](server.md)
 (`requires: [markdown]` in app.yaml) or a game's export:
 
 ```yaml
-page =: md-page(text {"md-links" ".html"})
+page =: md/page(text {"md-links" ".html"})
 # {"html" "<h1 id=\"setup\">Setup</h1>\n<p>First…"
 #  "meta" "title: Setup\ntags: [a, b]\n"     the front matter's text, or nil
 #  "title" "Setup"                          the first level-1 heading, or nil
@@ -129,5 +129,5 @@ contents links to `#id`. The front matter is left out of the HTML; read it with
 | `"raw-html"` | `false` (the default): HTML written in the text shows as text (`<b>` is `&lt;b&gt;`), a heading's `{...}` keeps only its `#id` and `.classes` (`{onclick=x}` is dropped), and a link or image whose address has a scheme other than `http`, `https` or `mailto` (`javascript:`, `data:`) gets an empty one, so text from anyone is safe to put in a page. `true`: kept as written, for text the site's own authors wrote |
 | `"md-links"` | text to put in place of `.md` at the end of a relative link's path: with `".html"`, `[setup](guide.md#install)` links to `guide.html#install`; with `""` to `guide#install`. Links with a scheme or `//host`, and wiki links, stay as they are |
 
-`md-html` is unchanged: pulldown-cmark's HTML of the whole text, raw HTML
+`md/html` is unchanged: pulldown-cmark's HTML of the whole text, raw HTML
 included, with ids only on `{#id}` headings.

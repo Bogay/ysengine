@@ -142,7 +142,7 @@ pub fn function(name: &str) -> Option<&'static NativeFunction> {
     all().iter().flat_map(|p| p.functions()).find(|f| f.name == name)
 }
 
-/// A plugin function's signature as the editor shows one: `grid-near(g x y r)`.
+/// A plugin function's signature as the editor shows one: `spatial/near(g x y r)`.
 pub fn signature(f: &NativeFunction) -> String {
     format!("{}({})", f.name, f.args)
 }

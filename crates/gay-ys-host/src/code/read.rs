@@ -22,9 +22,10 @@ thread_local! {
         s.extend(SPECIALS.iter().chain(MACROS).map(|x| x.to_string()));
         s
     });
-    /// clojure.core's names for completion, sorted.
+    /// clojure.core's names and the native plugins' (`nav/path`) for completion, sorted.
     pub(super) static CORE_SORTED: Vec<String> = {
         let mut v: Vec<String> = CORE.with(|c| c.iter().filter(|n| !n.contains('/') && !n.contains("__") && *n != "&").cloned().collect());
+        v.extend(crate::plugins::all().iter().flat_map(|p| p.functions()).map(|f| f.name).filter(|n| n.contains('/')).map(str::to_string));
         v.sort();
         v
     };

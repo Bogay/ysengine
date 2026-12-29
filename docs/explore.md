@@ -15,7 +15,7 @@ defn steps(s):
     when(((s.at > 0) && (s.at != 4)) vector(walk(-1)))
     when(((s.at == 1) && not(s.key)) vector(vector("take" assoc(s "key" true)))))
 
-r =: explore(hash-map("at" 0 "key" false) steps hash-map("goal" fn([s] ((s.at == 5) && s.key))))
+r =: explore/states(hash-map("at" 0 "key" false) steps hash-map("goal" fn([s] ((s.at == 5) && s.key))))
 
 =>: check(
   expect("every state was seen" r.complete true)
@@ -32,7 +32,7 @@ defn config()::
   requires: [explore]
 ```
 
-Then call `explore(start next opts)` from a [test file](testing.md). `start` is the first
+Then call `explore/states(start next opts)` from a [test file](testing.md). `start` is the first
 state, any YS value. `next(state)` gives the moves from a state as a list of `[label state]`
 pairs: the label is what the answer's paths are made of, so make it a name a person can follow.
 
@@ -46,7 +46,7 @@ The moves are YS, so they can be the game's own functions. Halcyard keeps its st
 defn story-next(flags):
   map(\(vector(_.id merge(flags _.set))) filter(\(holds?(flags _.when)) isle("moves")))
 
-r =: explore(start-flags() story-next hash-map("goal" story-over? "max-states" 500000))
+r =: explore/states(start-flags() story-next hash-map("goal" story-over? "max-states" 500000))
 ```
 
 A game without such a model can walk its real `update` instead, one move for each key, with
@@ -55,7 +55,7 @@ A game without such a model can walk its real `update` instead, one move for eac
 ```yaml
 defn presses(s): map(\(vector(_ test-step(s hash-map("pressed" vector(_))))) ["left" "right" "up" "down"])
 
-r =: explore(test-init(1) presses hash-map("goal" \(_.won) "key" \(dissoc(_ "moves"))))
+r =: explore/states(test-init(1) presses hash-map("goal" \(_.won) "key" \(dissoc(_ "moves"))))
 ```
 
 This works where the state is small and whole numbers: a turn-based puzzle, a menu, a deck. A
@@ -86,7 +86,7 @@ the same answer and the same paths on every run.
 
 | Function | What it does |
 | --- | --- |
-| `explore(start next opts=nil)` | Visits every state the moves of `next` lead to from `start`, breadth first, and returns the map above. |
+| `explore/states(start next opts=nil)` | Visits every state the moves of `next` lead to from `start`, breadth first, and returns the map above. |
 
 | Key | Default | Meaning |
 | --- | --- | --- |

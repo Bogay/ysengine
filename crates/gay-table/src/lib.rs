@@ -3,11 +3,11 @@
 //! explorer, a level-balance sheet or a leaderboard browser.
 //!
 //! ```yaml
-//! t   =: table-csv(fs-text(in "f"))               # or table-of(env.data.items)
-//! idx =: table-query(t {"where" [["pop" ">" 1000]] "sort" ["pop" "desc"]})
-//! rows =: table-page(t idx 0 30)                    # 30 rows of display text
-//! st  =: table-stats(t "pop" idx)                   # count, mean, median, top values...
-//! bars =: table-group(t idx "region" {"value" "pop" "agg" "sum"})
+//! t   =: table/csv(fs-text(in "f"))               # or table/of(env.data.items)
+//! idx =: table/query(t {"where" [["pop" ">" 1000]] "sort" ["pop" "desc"]})
+//! rows =: table/page(t idx 0 30)                    # 30 rows of display text
+//! st  =: table/stats(t "pop" idx)                   # count, mean, median, top values...
+//! bars =: table/group(t idx "region" {"value" "pop" "agg" "sum"})
 //! ```
 //!
 //! A game asks for it with `requires: [table]`. A table is a plain YS map, so
@@ -59,87 +59,87 @@ pub struct Table;
 
 static FUNCTIONS: &[NativeFunction] = &[
     NativeFunction {
-        name: "table-csv",
+        name: "table/csv",
         args: "text opts?",
         min_args: 1,
         doc: "CSV (or TSV) text as a table: columns typed number, bool, date or text. opts: sep, header, limit.",
         f: table_csv,
     },
     NativeFunction {
-        name: "table-of",
+        name: "table/of",
         args: "data",
         min_args: 1,
         doc: "A table from records (a vector of maps), rows (a vector of vectors, the first one the names) or columns (a map of name to vector).",
         f: table_of,
     },
     NativeFunction {
-        name: "table-query",
+        name: "table/query",
         args: "t q",
         min_args: 2,
         doc: "The index vector of the rows that pass q's where filters and search, in q's sort order.",
         f: table_query,
     },
     NativeFunction {
-        name: "table-page",
+        name: "table/page",
         args: "t idx from n cols?",
         min_args: 4,
         doc: "n rows of idx from position from, each a vector of display strings (of cols, or every column).",
         f: table_page,
     },
     NativeFunction {
-        name: "table-row",
+        name: "table/row",
         args: "t i",
         min_args: 2,
         doc: "Row i as a map of column name to value.",
         f: table_row,
     },
     NativeFunction {
-        name: "table-column",
+        name: "table/column",
         args: "t col idx?",
         min_args: 2,
         doc: "The values of one column (a name or a position), for the rows in idx.",
         f: table_column,
     },
     NativeFunction {
-        name: "table-stats",
+        name: "table/stats",
         args: "t col idx?",
         min_args: 2,
         doc: "A column's summary over idx: count, missing, unique, min, max, top values; for numbers also sum, mean, std, median, q1, q3.",
         f: table_stats,
     },
     NativeFunction {
-        name: "table-group",
+        name: "table/group",
         args: "t idx by opts?",
         min_args: 3,
         doc: "The rows grouped by a column: keys, counts and an aggregate (count, sum, mean, min, max, median) of opts value per group.",
         f: table_group,
     },
     NativeFunction {
-        name: "table-hist",
+        name: "table/hist",
         args: "t col idx opts?",
         min_args: 3,
         doc: "A histogram of a number column: bins equal-width bins from min to max, as edges and counts.",
         f: table_hist,
     },
     NativeFunction {
-        name: "table-xy",
+        name: "table/xy",
         args: "t idx x y opts?",
         min_args: 4,
         doc: "The points of two number columns, for a scatter or line chart: xs, ys, rows and their bounds; at most opts max points.",
         f: table_xy,
     },
     NativeFunction {
-        name: "table-csv-out",
+        name: "table/csv-out",
         args: "t idx cols?",
         min_args: 2,
         doc: "The rows in idx (and cols, or every column) as CSV text with a header line.",
         f: table_csv_out,
     },
     NativeFunction {
-        name: "table-text",
+        name: "table/text",
         args: "v",
         min_args: 1,
-        doc: "A value as table-page shows it: numbers to at most 4 decimals, nil as an empty string.",
+        doc: "A value as table/page shows it: numbers to at most 4 decimals, nil as an empty string.",
         f: table_text,
     },
 ];
@@ -150,7 +150,7 @@ impl NativePlugin for Table {
     }
 
     fn description(&self) -> &'static str {
-        "Tables: CSV parsing, filters, sorting, statistics, grouping and histograms in Rust (table-csv, table-query, table-stats, ...)."
+        "Tables: CSV parsing, filters, sorting, statistics, grouping and histograms in Rust (table/csv, table/query, table/stats, ...)."
     }
 
     gay_plugin::crate_info!();
@@ -167,19 +167,19 @@ impl NativePlugin for Table {
 /// The functions that take an options map: which argument (from 0) and
 /// the keys it may have. Also read by the lint rule `table/unknown-option`.
 pub const OPTIONS: &[(&str, usize, &[&str])] = &[
-    ("table-csv", 1, &["sep", "header", "limit"]),
+    ("table/csv", 1, &["sep", "header", "limit"]),
     (
-        "table-query",
+        "table/query",
         1,
         &["where", "search", "sort", "rows", "limit"],
     ),
     (
-        "table-group",
+        "table/group",
         3,
         &["value", "agg", "sort", "limit", "prefix"],
     ),
-    ("table-hist", 3, &["bins", "min", "max"]),
-    ("table-xy", 4, &["max", "sort"]),
+    ("table/hist", 3, &["bins", "min", "max"]),
+    ("table/xy", 4, &["max", "sort"]),
 ];
 
 fn options_of(f: &str) -> &'static [&'static str] {

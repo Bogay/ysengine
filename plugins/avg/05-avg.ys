@@ -27,9 +27,9 @@ defn avg/load:
     when-not string?(text):
       have =: pr-str(vec(sort(keys(stories || hash-map()))))
       throw: ex-info(str("no story/" name ".ir.json - build it with avgc build and put it in the game's story/ folder; it has " have) {})
-    meta =: avg-story(text)
+    meta =: avg/story(text)
     scr =: when(contains?(src "seed") hash-map("width" get(src "width" 640) "height" get(src "height" 480)))
-    a =: hash-map("screen" scr "name" name "ir" text "meta" meta "debug" get(opts "debug" true) "state" avg-start(text) "status" "start" "suspend" nil "stage" avg/impl-stage0 "queue" [] "t" 0 "since" 0 "shown" 0 "sel" 0 "warnings" [] "error" nil "ending" nil)
+    a =: hash-map("screen" scr "name" name "ir" text "meta" meta "debug" get(opts "debug" true) "state" avg/start(text) "status" "start" "suspend" nil "stage" avg/impl-stage0 "queue" [] "t" 0 "since" 0 "shown" 0 "sel" 0 "warnings" [] "error" nil "ending" nil)
     =>: assoc(s "avg" a)
 
 # Run the story to its first line, choice or other stop.
@@ -39,7 +39,7 @@ defn avg/begin(s): impl-answer(s nil)
 # values and an empty stage: a new game.
 defn avg/restart(s):
   a =: avg-impl(s)
-  avg/begin: assoc(s "avg" merge(a hash-map("state" avg-start(get(a "ir")) "status" "start" "suspend" nil "stage" avg/impl-stage0 "queue" [] "warnings" [])))
+  avg/begin: assoc(s "avg" merge(a hash-map("state" avg/start(get(a "ir")) "status" "start" "suspend" nil "stage" avg/impl-stage0 "queue" [] "warnings" [])))
 
 # What the story waits on (nil before avg/begin): {"kind" "line" "speaker"
 # "name" "color" "mood" "line-id" "text" "spans"}, {"kind" "choice"
@@ -66,7 +66,7 @@ defn avg/line(s): get(avg-impl(s) "last-line")
 defn avg/vars(s): get(get(avg-impl(s) "state") "vars" {})
 defn avg/var(s name): get(avg/vars(s) str(name))
 
-# The story's metadata (avg-story): characters, variables, endings, events.
+# The story's metadata (avg/story): characters, variables, endings, events.
 defn avg/meta(s): get(avg-impl(s) "meta")
 
 # The stage: {"bg" name "chars" [{"who" "name" "pose" "at" "x0" "since"
@@ -114,7 +114,7 @@ defn avg/edited(s edit):
   text =: get(get(edit "story" {}) get(a "name"))
   if (string?(text) && map?(get(s "avg"))):
     then:
-      r =: try(vector(avg-story(text) nil) catch(Exception e vector(nil ex-message(e))))
+      r =: try(vector(avg/story(text) nil) catch(Exception e vector(nil ex-message(e))))
       if r.0:
         then:
           s1 =: assoc(s "avg" merge(a hash-map("ir" text "meta" r.0 "error" nil)))
@@ -191,7 +191,7 @@ defn- avg-impl(s):
 # Answer the story and take what it says next.
 defn- impl-answer(s ans):
   a =: avg-impl(s)
-  r =: avg-step(get(a "ir") get(a "state") ans hash-map("debug" get(a "debug")))
+  r =: avg/step(get(a "ir") get(a "state") ans hash-map("debug" get(a "debug")))
   =>: impl-arrive(s r)
 
 defn- impl-arrive(s r):

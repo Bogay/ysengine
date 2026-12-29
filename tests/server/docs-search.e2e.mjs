@@ -48,10 +48,10 @@ for (const e of index) {
 const search = runtime(index);
 const heads = (q, n = 3) => search(q).slice(0, n).map((r) => index[r.i].h);
 
-// Fuzzy: md-page's letters, in order.
+// Fuzzy: md/page's letters, in order.
 const mdpg = search('mdpg').map((r) => index[r.i]);
 assert.ok(mdpg.length > 0, 'mdpg found nothing');
-assert.match(mdpg[0].b + mdpg[0].h, /md-page/, `mdpg: ${mdpg[0].h}`);
+assert.match(mdpg[0].b + mdpg[0].h, /md\/page/, `mdpg: ${mdpg[0].h}`);
 
 // The camera sections come first, with the word marked in the heading.
 const camera = search('camera');

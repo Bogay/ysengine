@@ -20,9 +20,9 @@ defn config()::
 
 defn init(env):
   fx: hash-map()
-    make-sound("coin" synth-sfx(synth-preset("coin" 3)))
-    make-sound("zap" synth-sfx(ZAP))
-    make-sound("bass" synth-tone(BASS))
+    make-sound("coin" synth/sfx(synth/preset("coin" 3)))
+    make-sound("zap" synth/sfx(ZAP))
+    make-sound("bass" synth/tone(BASS))
 
 defn update(s in):
   if in.pressed.space:
@@ -39,13 +39,13 @@ there, and the sound under its name.
 
 | Function | Gives |
 | --- | --- |
-| `synth-sfx(params)` | the samples of an effect, from the parameters below |
-| `synth-preset(kind seed)` | parameters for `synth-sfx` that sound like `kind`: `coin`, `laser`, `explosion`, `powerup`, `hit`, `jump`, `blip`, `kick`, `snare`, `hat` or `random` (also `pickup`, `shoot`, `hurt`, `select`). Each is picked at random within that kind's range from `seed` (0 by default): the same seed gives the same sound, a new one a new sound of that kind. It is a map with every parameter, to keep, show or change |
-| `synth-mutate(params amount seed)` | the parameters with each number moved by up to `amount` (0.1 by default, a tenth) of itself, picked from `seed`: a cousin of the sound |
-| `synth-tone(opts)` | the samples of a note, held for `"secs"` and then released: see [Playing notes](#playing-notes) |
-| `synth-mix(parts opts)` | the samples of parts added up, clipped to -1..1. A part is samples, or a map `{"samples" s "at" seconds "gain" g}`; `"rate"` in `opts` (44100) is what `"at"` counts in |
-| `synth-echo(samples opts)` | the samples with echoes: `"delay"` seconds between them (0.25), `"feedback"` how loud each is from the one before (0.4, at most 0.95), `"wet"` how loud they are (0.5), `"tail"` the most seconds added after the sound so the echoes can die away (2), `"rate"` (44100) |
-| `synth-freq(note)` | the frequency of a note in Hz: a name such as `"A4"`, `"C#3"` or `"Eb5"`, or a MIDI number (69 is A4, 440 Hz) |
+| `synth/sfx(params)` | the samples of an effect, from the parameters below |
+| `synth/preset(kind seed)` | parameters for `synth/sfx` that sound like `kind`: `coin`, `laser`, `explosion`, `powerup`, `hit`, `jump`, `blip`, `kick`, `snare`, `hat` or `random` (also `pickup`, `shoot`, `hurt`, `select`). Each is picked at random within that kind's range from `seed` (0 by default): the same seed gives the same sound, a new one a new sound of that kind. It is a map with every parameter, to keep, show or change |
+| `synth/mutate(params amount seed)` | the parameters with each number moved by up to `amount` (0.1 by default, a tenth) of itself, picked from `seed`: a cousin of the sound |
+| `synth/tone(opts)` | the samples of a note, held for `"secs"` and then released: see [Playing notes](#playing-notes) |
+| `synth/mix(parts opts)` | the samples of parts added up, clipped to -1..1. A part is samples, or a map `{"samples" s "at" seconds "gain" g}`; `"rate"` in `opts` (44100) is what `"at"` counts in |
+| `synth/echo(samples opts)` | the samples with echoes: `"delay"` seconds between them (0.25), `"feedback"` how loud each is from the one before (0.4, at most 0.95), `"wet"` how loud they are (0.5), `"tail"` the most seconds added after the sound so the echoes can die away (2), `"rate"` (44100) |
+| `synth/freq(note)` | the frequency of a note in Hz: a name such as `"A4"`, `"C#3"` or `"Eb5"`, or a MIDI number (69 is A4, 440 Hz) |
 
 Every function checks its options: an unknown key or a number out of range is an error that
 names it. A nil value counts as left out. `"rate"` is the sample rate of what they give, a whole
@@ -53,7 +53,7 @@ number from 1000 to 192000, 44100 by default; pass the same to `make-sound`.
 
 ## Effects
 
-`synth-sfx` follows [sfxr](https://www.drpetter.se/project_sfxr.html)'s design, with its
+`synth/sfx` follows [sfxr](https://www.drpetter.se/project_sfxr.html)'s design, with its
 parameters in seconds, Hz and octaves instead of 0-to-1 sliders. An effect lasts
 `attack + sustain + decay` seconds (at most 10), or less when a falling slide takes the pitch
 under `freq-min`.
@@ -86,12 +86,12 @@ under `freq-min`.
 | `volume` | 0.5 | 0 to 1 |
 | `seed` | 0 | for the noise |
 
-A game can offer its own sound designer from these: show the parameters `synth-preset` gives,
+A game can offer its own sound designer from these: show the parameters `synth/preset` gives,
 let the player change them, and call `make-sound` again with the new samples.
 
 ## Playing notes
 
-`synth-tone` makes a note for an instrument. The note is held for `secs` and then released, so
+`synth/tone` makes a note for an instrument. The note is held for `secs` and then released, so
 it lasts `secs + release` seconds (at most 30).
 
 | Option | Default | |
@@ -124,20 +124,20 @@ CHOIR =:: {wave: saw, note: A3, secs: 1.5, attack: 0.3, release: 0.8, voices: 5,
 
 defn init(env):
   # A chord of three choir notes, mixed down to one sound.
-  notes =: map(\(synth-tone(assoc(CHOIR "note" _))) ["A3" "C#4" "E4"])
+  notes =: map(\(synth/tone(assoc(CHOIR "note" _))) ["A3" "C#4" "E4"])
   fx: hash-map()
-    make-sound("choir" synth-mix(notes))
+    make-sound("choir" synth/mix(notes))
 ```
 
 A sequencer can make one note per instrument and play it at other pitches with `play-sound`'s
 `"pitch"` (`2^(semitones/12)`), or make each note it needs: a few hundred milliseconds of
 samples take well under a millisecond to render. For a whole loop, render the notes and drums
-and add them up with `synth-mix`, then play the result with `"loop" true`, as `examples/games/sfxlab` does:
+and add them up with `synth/mix`, then play the result with `"loop" true`, as `examples/games/sfxlab` does:
 
 ```yaml
 defn tune():
   notes =: for([i range(8)]
     hash-map("at" (i * 0.25)
-             "samples" synth-tone(hash-map("wave" "square" "note" get(MELODY i) "secs" 0.2))))
-  =>: synth-echo(synth-mix(notes) hash-map("delay" 0.375 "feedback" 0.3))
+             "samples" synth/tone(hash-map("wave" "square" "note" get(MELODY i) "secs" 0.2))))
+  =>: synth/echo(synth/mix(notes) hash-map("delay" 0.375 "feedback" 0.3))
 ```

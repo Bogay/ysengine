@@ -9,7 +9,7 @@ pub static RULES: &[NativeRule] = &[NativeRule {
     group: "correctness",
     pattern: "",
     summary: "an options map written in the code has a key the table function doesn't take",
-    explain: "`table-query`, `table-csv`, `table-group`, `table-hist` and `table-xy` stop with an error at an option they don't know, such as `wher` for `where`. The lint checks options maps written in the call and names the keys the function takes.",
+    explain: "`table/query`, `table/csv`, `table/group`, `table/hist` and `table/xy` stop with an error at an option they don't know, such as `wher` for `where`. The lint checks options maps written in the call and names the keys the function takes.",
     check: unknown_option,
 }];
 

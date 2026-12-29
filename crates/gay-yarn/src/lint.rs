@@ -7,9 +7,9 @@ use gay_ys::value::Value;
 pub static RULES: &[NativeRule] = &[NativeRule {
     id: "bad-script",
     group: "correctness",
-    pattern: "yarn-compile($X)",
+    pattern: "yarn/compile($X)",
     summary: "a Yarn script written in the code doesn't compile",
-    explain: "`yarn-compile` with a script in a string (or a map of file names to strings) in the code compiles it when the game runs, and stops there when it doesn't compile. The lint compiles it now and shows the Yarn error, with its line in the script.",
+    explain: "`yarn/compile` with a script in a string (or a map of file names to strings) in the code compiles it when the game runs, and stops there when it doesn't compile. The lint compiles it now and shows the Yarn error, with its line in the script.",
     check: bad_script,
 }];
 

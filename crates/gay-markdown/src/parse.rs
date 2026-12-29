@@ -550,7 +550,7 @@ pub fn blocks(text: &str) -> Vec<J> {
         b.event(ev, range.start, range.end);
     }
     b.close();
-    // Unique ids, as md-page gives the headings in its HTML.
+    // Unique ids, as md/page gives the headings in its HTML.
     let mut ids = crate::page::Ids::default();
     for blk in b.blocks.iter_mut().filter(|blk| blk["kind"] == "heading") {
         let explicit = blk.get("explicit-id").is_some();

@@ -25,7 +25,7 @@ use gay_ys::value::Value;
 /// One function a guest plugin gives YS.
 #[derive(Clone, Debug, Default)]
 pub struct Export {
-    /// The name YS calls it by (`noise-fbm`).
+    /// The name YS calls it by (`noise/fbm`).
     pub name: String,
     /// Arguments as the editor shows them (`x y octaves`).
     pub args: String,

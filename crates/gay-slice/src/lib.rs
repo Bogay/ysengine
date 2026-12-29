@@ -3,9 +3,9 @@
 //! middle, and break a concave piece into convex hulls a physics body can use.
 //!
 //! ```yaml
-//! cut =: mesh-slice(rock [0 1 0] [1 0 0.2])          # {"front" mesh "back" mesh}
-//! piece =: mesh-center(cut.front)                    # {"mesh" m "center" [x y z]}
-//! hulls =: mesh-hulls(piece.mesh)                    # [[[x y z] ...] ...]
+//! cut =: slice/mesh(rock [0 1 0] [1 0 0.2])          # {"front" mesh "back" mesh}
+//! piece =: slice/center(cut.front)                    # {"mesh" m "center" [x y z]}
+//! hulls =: slice/hulls(piece.mesh)                    # [[[x y z] ...] ...]
 //! ```
 //!
 //! A mesh is the map the `mesh-make` effect takes, without its name:
@@ -29,28 +29,28 @@ pub struct Slice;
 
 static FUNCTIONS: &[NativeFunction] = &[
     NativeFunction {
-        name: "mesh-slice",
+        name: "slice/mesh",
         args: "mesh point normal opts?",
         min_args: 3,
         doc: "Cut a mesh by the plane through point with this normal: {\"front\" mesh \"back\" mesh}, front on the side the normal points to. Closed meshes get a flat cap over each cut. Options: \"cap\" false (no caps), \"cap-color\" [r g b a] (the caps' vertex colour, when the mesh has colors), \"cap-uv\" (cap uvs are plane coordinates times this, default 1).",
         f: mesh_slice,
     },
     NativeFunction {
-        name: "mesh-islands",
+        name: "slice/islands",
         args: "mesh",
         min_args: 1,
         doc: "The mesh's separate parts (those that share no vertex position), as a vector of meshes.",
         f: mesh_islands,
     },
     NativeFunction {
-        name: "mesh-center",
+        name: "slice/center",
         args: "mesh",
         min_args: 1,
         doc: "{\"mesh\" m \"center\" [x y z]}: the centre of the mesh's volume (of its surface if it is open) and the mesh moved so that centre is at its origin, ready to be a body at center.",
         f: mesh_center,
     },
     NativeFunction {
-        name: "mesh-hulls",
+        name: "slice/hulls",
         args: "mesh opts?",
         min_args: 1,
         doc: "Convex pieces that together fill a closed mesh (V-HACD), as a vector of point lists [[x y z] ...], each a physics hull shape. Options: \"max\" (most pieces, default 16), \"resolution\" (voxels along the longest side, default 64; more is finer and slower).",
@@ -64,7 +64,7 @@ impl NativePlugin for Slice {
     }
 
     fn description(&self) -> &'static str {
-        "Mesh cutting: slice a mesh by a plane with caps, split it into parts, recentre a piece and break it into convex hulls for physics (mesh-slice, mesh-islands, mesh-center, mesh-hulls)."
+        "Mesh cutting: slice a mesh by a plane with caps, split it into parts, recentre a piece and break it into convex hulls for physics (slice/mesh, slice/islands, slice/center, slice/hulls)."
     }
 
     gay_plugin::crate_info!();
@@ -147,7 +147,7 @@ fn mesh_value(m: &Mesh) -> Value {
 }
 
 fn mesh_slice(a: &[Value]) -> R<Value> {
-    const F: &str = "mesh-slice";
+    const F: &str = "slice/mesh";
     let m = mesh(F, &a[0])?;
     let point = v3(F, "point", &a[1])?;
     let normal = v3(F, "normal", &a[2])?;
@@ -175,17 +175,17 @@ fn mesh_slice(a: &[Value]) -> R<Value> {
 }
 
 fn mesh_islands(a: &[Value]) -> R<Value> {
-    let m = mesh("mesh-islands", &a[0])?;
+    let m = mesh("slice/islands", &a[0])?;
     Ok(Value::Vec(geom::islands(&m).iter().map(mesh_value).collect()))
 }
 
 fn mesh_center(a: &[Value]) -> R<Value> {
-    let m = mesh("mesh-center", &a[0])?;
+    let m = mesh("slice/center", &a[0])?;
     let c = geom::center(&m);
     Ok(Value::map(Map::from_distinct(vec![(Value::str("mesh"), mesh_value(&geom::moved(&m, c))), (Value::str("center"), floats(&c))])))
 }
 
-/// The hulls' points, in f32 (physics' precision), for `mesh-hulls`.
+/// The hulls' points, in f32 (physics' precision), for `slice/hulls`.
 ///
 /// parry's VHACD builds hulls of its voxels with `convex_hull`, which panics when its algorithm
 /// gives up ("exiting an unfinished work"), so a mesh from a game could stop the engine. One hull
@@ -243,7 +243,7 @@ fn one_hull(points: &[parry3d::math::Vector]) -> Vec<Vec<[f32; 3]>> {
 }
 
 fn mesh_hulls(a: &[Value]) -> R<Value> {
-    const F: &str = "mesh-hulls";
+    const F: &str = "slice/hulls";
     let m = mesh(F, &a[0])?;
     let o = opts(F, a.get(1))?;
     let int = |k: &str, d: u32| -> R<u32> {

@@ -272,7 +272,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("plugins/fuzz")).unwrap();
         std::fs::write(dir.join("plugins/fuzz/plugin.yaml"), "kind: wasm\nfunctions:\n  fbm: {args: x y octaves, doc: Noise}\n  hull: {}\n").unwrap();
-        std::fs::write(dir.join("main.ys"), "!ys-0\ndefn config():: {requires: [fuzz]}\ndefn init(env): fuzz-fbm(1 2 3)\ndefn view(s): fuzz-hull(s s s s)\ndefn update(s i): fuzz-fbm(1 2)\n").unwrap();
+        std::fs::write(dir.join("main.ys"), "!ys-0\ndefn config():: {requires: [fuzz]}\ndefn init(env): fuzz/fbm(1 2 3)\ndefn view(s): fuzz/hull(s s s s)\ndefn update(s i): fuzz/fbm(1 2)\n").unwrap();
         let none = serde_json::Map::new();
         let ps = check(&dir, false, None, &none).unwrap();
         let got: Vec<String> = ps.iter().map(|p| line(std::path::Path::new("g"), p)).collect();

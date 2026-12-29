@@ -10,8 +10,8 @@
 //! BASS =:: {wave: saw, note: A2, secs: 0.4, cutoff: 600, filter-env: 2000}
 //!
 //! defn init(env):
-//!   fx: hash-map() make-sound("coin" synth-sfx(synth-preset("coin" 3)))
-//!     make-sound("bass" synth-tone(BASS))
+//!   fx: hash-map() make-sound("coin" synth/sfx(synth/preset("coin" 3)))
+//!     make-sound("bass" synth/tone(BASS))
 //! ```
 //!
 //! A game asks for it with `requires: [synth]`. Rendering happens when the
@@ -36,49 +36,49 @@ pub struct Synth;
 
 static FUNCTIONS: &[NativeFunction] = &[
     NativeFunction {
-        name: "synth-sfx",
+        name: "synth/sfx",
         args: "params",
         min_args: 1,
-        doc: "Samples of an sfxr-style effect for make-sound: params \"wave\" (square saw sine triangle noise), \"freq\" Hz, \"slide\" octaves a second, \"attack\" \"sustain\" \"decay\" seconds, \"punch\", \"lowpass\"/\"highpass\" Hz and more (docs/synth.md); synth-preset makes them.",
+        doc: "Samples of an sfxr-style effect for make-sound: params \"wave\" (square saw sine triangle noise), \"freq\" Hz, \"slide\" octaves a second, \"attack\" \"sustain\" \"decay\" seconds, \"punch\", \"lowpass\"/\"highpass\" Hz and more (docs/synth.md); synth/preset makes them.",
         f: synth_sfx,
     },
     NativeFunction {
-        name: "synth-preset",
+        name: "synth/preset",
         args: "kind seed?",
         min_args: 1,
-        doc: "Parameters for synth-sfx that sound like kind (coin laser explosion powerup hit jump blip kick snare hat random), picked from seed (0): the same seed gives the same sound.",
+        doc: "Parameters for synth/sfx that sound like kind (coin laser explosion powerup hit jump blip kick snare hat random), picked from seed (0): the same seed gives the same sound.",
         f: synth_preset,
     },
     NativeFunction {
-        name: "synth-mutate",
+        name: "synth/mutate",
         args: "params amount? seed?",
         min_args: 1,
-        doc: "synth-sfx parameters with each number nudged by up to amount (0.1, a tenth) of itself, picked from seed (0): a sound like it but not the same.",
+        doc: "synth/sfx parameters with each number nudged by up to amount (0.1, a tenth) of itself, picked from seed (0): a sound like it but not the same.",
         f: synth_mutate,
     },
     NativeFunction {
-        name: "synth-tone",
+        name: "synth/tone",
         args: "opts",
         min_args: 1,
         doc: "Samples of a note for make-sound: opts \"wave\", \"note\" (\"A4\", or a MIDI number) or \"freq\" Hz, \"secs\" held, \"attack\" \"decay\" \"sustain\" \"release\", \"voices\" + \"detune\" cents, \"fm-ratio\" + \"fm-depth\", \"cutoff\" + \"resonance\" + \"filter-env\", \"formant\" vowels, \"glide-from\" + \"glide\", \"vibrato\" (docs/synth.md).",
         f: synth_tone,
     },
     NativeFunction {
-        name: "synth-mix",
+        name: "synth/mix",
         args: "parts opts?",
         min_args: 1,
         doc: "Samples adding up parts, each samples or a map {\"samples\" s \"at\" seconds \"gain\" g}; opts \"rate\" (44100) is what \"at\" counts in.",
         f: synth_mix,
     },
     NativeFunction {
-        name: "synth-echo",
+        name: "synth/echo",
         args: "samples opts?",
         min_args: 1,
         doc: "The samples with echoes: opts \"delay\" seconds (0.25), \"feedback\" (0.4) how loud each echo is from the one before, \"wet\" (0.5) how loud they are, \"tail\" most seconds added (2), \"rate\" (44100).",
         f: synth_echo,
     },
     NativeFunction {
-        name: "synth-freq",
+        name: "synth/freq",
         args: "note",
         min_args: 1,
         doc: "The frequency in Hz of a note: a name such as \"A4\", \"C#3\" or \"Eb5\", or a MIDI number (69 is A4, 440 Hz).",
@@ -92,7 +92,7 @@ impl NativePlugin for Synth {
     }
 
     fn description(&self) -> &'static str {
-        "Sound from numbers, for make-sound: sfxr-style effects (synth-sfx, synth-preset, synth-mutate), notes (synth-tone), synth-mix and synth-echo."
+        "Sound from numbers, for make-sound: sfxr-style effects (synth/sfx, synth/preset, synth/mutate), notes (synth/tone), synth/mix and synth/echo."
     }
 
     gay_plugin::crate_info!();
@@ -263,7 +263,7 @@ fn midi_of(s: &str) -> Option<f64> {
 }
 
 fn synth_freq(a: &[Value]) -> R<Value> {
-    Ok(Value::Float(note_freq("synth-freq", &a[0])?))
+    Ok(Value::Float(note_freq("synth/freq", &a[0])?))
 }
 
 // ---------------------------------------------------------------- effects
@@ -382,12 +382,12 @@ fn sfx_value(p: &Sfx) -> Value {
 }
 
 fn synth_sfx(a: &[Value]) -> R<Value> {
-    let p = sfx_of("synth-sfx", &a[0])?;
+    let p = sfx_of("synth/sfx", &a[0])?;
     Ok(samples_value(dsp::render_sfx(&p)))
 }
 
 fn synth_preset(a: &[Value]) -> R<Value> {
-    const F: &str = "synth-preset";
+    const F: &str = "synth/preset";
     let seed = match a.get(1) {
         None | Some(Value::Nil) => 0,
         Some(v) => seed_of(F, v)?,
@@ -399,7 +399,7 @@ fn synth_preset(a: &[Value]) -> R<Value> {
 }
 
 fn synth_mutate(a: &[Value]) -> R<Value> {
-    const F: &str = "synth-mutate";
+    const F: &str = "synth/mutate";
     let mut p = sfx_of(F, &a[0])?;
     let amount = match a.get(1) {
         None | Some(Value::Nil) => 0.1,
@@ -496,7 +496,7 @@ fn vowels_of(fname: &str, v: &Value) -> R<Vec<Vowel>> {
 }
 
 fn synth_tone(a: &[Value]) -> R<Value> {
-    const F: &str = "synth-tone";
+    const F: &str = "synth/tone";
     let mut p = Tone::default();
     let (mut has_note, mut has_freq) = (false, false);
     if !matches!(&a[0], Value::Map(_) | Value::Nil) {
@@ -565,7 +565,7 @@ fn synth_tone(a: &[Value]) -> R<Value> {
 // ---------------------------------------------------------------- mixing
 
 fn synth_mix(a: &[Value]) -> R<Value> {
-    const F: &str = "synth-mix";
+    const F: &str = "synth/mix";
     let mut rate = 44100.0;
     each_opt(F, a.get(1), &["rate"], |_, v| {
         rate = rate_of(F, v)?;
@@ -610,7 +610,7 @@ fn synth_mix(a: &[Value]) -> R<Value> {
 }
 
 fn synth_echo(a: &[Value]) -> R<Value> {
-    const F: &str = "synth-echo";
+    const F: &str = "synth/echo";
     let x = samples_of(F, "samples", &a[0])?;
     let (mut delay, mut feedback, mut wet, mut tail, mut rate) = (0.25, 0.4, 0.5, 2.0, 44100.0);
     each_opt(F, a.get(1), &["delay", "feedback", "wet", "tail", "rate"], |k, v| {

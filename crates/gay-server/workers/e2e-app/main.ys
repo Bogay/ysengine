@@ -147,17 +147,17 @@ defn uploaded(req): json(hash-map('body' req.body 'upload' req.upload 'files' re
 # A plugin's functions on stored files.
 defn plugin-file-steps(req):
   asks =: vector(
-    plugin-file('nums-first' 'plug/a.bin' 'plug/b.bin' [] {'type' 'image/png'})
-    plugin-file('nums-size' 'plug/a.bin' nil)
-    plugin-file('nums-size' vector('plug/a.bin' 'plug/a.bin') nil [7 'x'])
-    plugin-file('nums-first' 'plug/a.bin' nil)
-    plugin-file('nums-size' 'plug/none' nil)
-    plugin-file('nums-fail' 'plug/a.bin' 'plug/c.bin')
-    plugin-file('nums-lost' 'plug/a.bin' 'plug/c.bin')
-    plugin-file('nums-echo' 'plug/a.bin' 'plug/c.bin')
-    plugin-file('nums-add' 'plug/a.bin' 'plug/c.bin')
-    plugin-file('nums-game-size' 'plug/a.bin' nil)
-    plugin-file('nums-nope' 'plug/a.bin' nil))
+    plugin-file('nums/first' 'plug/a.bin' 'plug/b.bin' [] {'type' 'image/png'})
+    plugin-file('nums/size' 'plug/a.bin' nil)
+    plugin-file('nums/size' vector('plug/a.bin' 'plug/a.bin') nil [7 'x'])
+    plugin-file('nums/first' 'plug/a.bin' nil)
+    plugin-file('nums/size' 'plug/none' nil)
+    plugin-file('nums/fail' 'plug/a.bin' 'plug/c.bin')
+    plugin-file('nums/lost' 'plug/a.bin' 'plug/c.bin')
+    plugin-file('nums/echo' 'plug/a.bin' 'plug/c.bin')
+    plugin-file('nums/add' 'plug/a.bin' 'plug/c.bin')
+    plugin-file('nums-game/size' 'plug/a.bin' nil)
+    plugin-file('nums/nope' 'plug/a.bin' nil))
   ask blob-put-text('plug/a.bin' 'héllo'):
     fn(_):
       ask-all asks:
@@ -236,9 +236,9 @@ defn channel-again(req):
         fn(_):
           ask channel-members('e2e-again'): \(json(_))
 
-# app.yaml content: (read at load) through md-page and yaml/load.
+# app.yaml content: (read at load) through md/page and yaml/load.
 defn content-page(req):
-  page =: md-page(content-file("content/notes/tea.md"))
+  page =: md/page(content-file("content/notes/tea.md"))
   json: hash-map('paths' content-paths('content/notes/') 'meta' yaml/load(page.meta) 'html' page.html 'none' content-file('nope'))
 
 # req.cookies, from the Cookie header.
@@ -336,10 +336,10 @@ defn plugin-steps(add add-long third third-short div deep grow count trap echo f
   json: hash-map('numbers' numbers 'data' data 'args' args 'type' wrong-type 'div' zero 'deep' deeper 'fail' failed 'lost' lost-it 'grow' grown 'fresh' fresh)
 
 defn nums-steps(req):
-  plugin-steps: nums-add nums-add-long nums-third nums-third-short nums-div nums-deep nums-grow nums-count nums-trap nums-echo nums-fail nums-lost
+  plugin-steps: nums/add nums/add-long nums/third nums/third-short nums/div nums/deep nums/grow nums/count nums/trap nums/echo nums/fail nums/lost
 
 defn nums-game-steps(req):
-  plugin-steps: nums-game-add nums-game-add-long nums-game-third nums-game-third-short nums-game-div nums-game-deep nums-game-grow nums-game-count nums-game-trap nums-game-echo nums-game-fail nums-game-lost
+  plugin-steps: nums-game/add nums-game/add-long nums-game/third nums-game/third-short nums-game/div nums-game/deep nums-game/grow nums-game/count nums-game/trap nums-game/echo nums-game/fail nums-game/lost
 
 # Background jobs (docs/server-jobs.md). work says how far it is, stores a row
 # and adds another job with its end; work-over checks the result.

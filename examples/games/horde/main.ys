@@ -8,9 +8,9 @@
 # could walk for 12 moves.
 #
 # Things to try in the browser REPL:
-#   nav-path(S.nav S.player [60 30])          the cells from you to [60 30]
-#   nav-dist(S.flow [1 1])                    how far [1 1] is from you
-#   count(nav-reach(S.nav S.player 20))       the cells 20 moves away or nearer
+#   nav/path(S.nav S.player [60 30])          the cells from you to [60 30]
+#   nav/dist(S.flow [1 1])                    how far [1 1] is from you
+#   count(nav/reach(S.nav S.player 20))       the cells 20 moves away or nearer
 
 T =: 10
 GW =: 64
@@ -56,13 +56,13 @@ defn muds(rows):
 
 defn init(env):
   rows =: level()
-  nav =: nav-grid(rows ["." "~"] {"cost" {"~" MUD}})
+  nav =: nav/grid(rows ["." "~"] {"cost" {"~" MUD}})
   player =: vector(4 18)
   # The open cells far from the player, a chaser on every so many.
-  far =: filterv(\(nav-cost(nav _) && ((abs(_.0 - player.0) + abs(_.1 - player.1)) > 30)) for([y range(GH) x range(GW)] vector(x y)))
+  far =: filterv(\(nav/cost(nav _) && ((abs(_.0 - player.0) + abs(_.1 - player.1)) > 30)) for([y range(GH) x range(GW)] vector(x y)))
   chasers =: vec(distinct(map(\(nth(far mod((_ * 7919) count(far)))) range(N))))
   =>: hash-map("rows" rows "nav" nav "walls" walls(rows) "muds" muds(rows) "player" player
-    "chasers" chasers "flow" nav-flow(nav [player] NAV-OPTS) "t" 0 "pt" 0 "path" [] "reach" [] "caught" 0)
+    "chasers" chasers "flow" nav/flow(nav [player] NAV-OPTS) "t" 0 "pt" 0 "path" [] "reach" [] "caught" 0)
 
 #---------------------------------------------------------------------- update
 
@@ -70,8 +70,8 @@ defn update(s in):
   s2 =: chasers-step(click(move(s in) in) in.dt)
   m =: mouse-cell(in)
   merge s2::
-    path:: if(m (nav-path(s2.nav s2.player m NAV-OPTS) || []) [])
-    reach:: nav-reach(s2.nav s2.player REACH NAV-OPTS)
+    path:: if(m (nav/path(s2.nav s2.player m NAV-OPTS) || []) [])
+    reach:: nav/reach(s2.nav s2.player REACH NAV-OPTS)
     caught:: count(filter(\(next-to?(_ s2.player)) s2.chasers))
 
 defn next-to?(a b): (abs(a.0 - b.0) <= 1) && (abs(a.1 - b.1) <= 1)
@@ -91,7 +91,7 @@ defn move(s in):
   cond:
     ((dx == 0) && (dy == 0)): assoc(s "pt" PSTEP)
     t < PSTEP: assoc(s "pt" t)
-    nav-cost(s.nav to): merge(s hash-map("player" to "pt" 0))
+    nav/cost(s.nav to): merge(s hash-map("player" to "pt" 0))
     else: assoc(s "pt" 0)
 
 # A click builds a wall on an open cell or knocks one down (not where you
@@ -101,9 +101,9 @@ defn click(s in):
   edge? =: m && ((m.0 == 0) || (m.1 == 0) || (m.0 == (GW - 1)) || (m.1 == (GH - 1)))
   if in.mouse.pressed && m && not(edge?) && (m != s.player) && not(some(\(_ == m) s.chasers)):
     then:
-      open =: nav-cost(s.nav m)
+      open =: nav/cost(s.nav m)
       rows =: assoc-in(s.rows [m.1 m.0] if(open "#" "."))
-      =>: merge(s hash-map("rows" rows "nav" nav-set(s.nav m if(open nil 1)) "walls" walls(rows) "muds" muds(rows)))
+      =>: merge(s hash-map("rows" rows "nav" nav/set(s.nav m if(open nil 1)) "walls" walls(rows) "muds" muds(rows)))
     else: s
 
 # Every STEP seconds: one flow field toward the player, and each chaser
@@ -113,13 +113,13 @@ defn chasers-step(s dt):
   if t < STEP:
     then: assoc(s "t" t)
     else:
-      flow =: nav-flow(s.nav [s.player] NAV-OPTS)
+      flow =: nav/flow(s.nav [s.player] NAV-OPTS)
       moved =: reduce(partial(chaser-move flow) vector([] set(s.chasers)) s.chasers)
       =>: merge(s hash-map("t" (t - STEP) "flow" flow "chasers" moved.0))
 
 defn chaser-move(flow acc c):
   moved taken =: acc
-  n =: nav-step(flow c taken) || c
+  n =: nav/step(flow c taken) || c
   =>: vector(conj(moved n) conj(disj(taken c) n))
 
 #---------------------------------------------------------------------- view

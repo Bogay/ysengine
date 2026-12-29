@@ -5,7 +5,7 @@
 defn hl-block(lo hi mat): model/outline-solid(assoc(model/ground() "origin" vector(0 lo.1 0)) model/rect(vector(lo.0 lo.2) vector(hi.0 hi.2)) (hi.1 - lo.1) mat)
 defn hl-volume(so):
   p =: get(so "points")
-  =>: (reduce(+ 0 map(\(v3-dot(nth(p _.0) v3-cross(nth(p _.1) nth(p _.2)))) apply(concat csg-triangles(so)))) / 6.0)
+  =>: (reduce(+ 0 map(\(v3-dot(nth(p _.0) v3-cross(nth(p _.1) nth(p _.2)))) apply(concat csg/triangles(so)))) / 6.0)
 defn hl-model(solids): reduce(model/add model/new("m") solids)
 defn hl-with(m so op): model/boolean(model/add(m so) 0 count(get(m "solids")) op)
 defn hl-cut(m c): get(hl-with(m c "subtract") "model")
@@ -45,7 +45,7 @@ hl-moved =: model/move-hole(hl-both 0 1 [-1 0 0])
 # After each edit it must be what cutting all its holes anew makes.
 defn hl-next(x): rem(((x * 1103515245) + 12345) 2147483648)
 defn hl-rolls(seed): map(\(quot(_ 1024)) iterate(hl-next seed))
-defn hl-anew(cutters): reduce(fn([parts c] (vec (mapcat (fn [p] (get (csg-boolean p c "subtract") "solids" [])) parts))) vector(hl-block([0 0 0] [6 3 0.25] "a")) cutters)
+defn hl-anew(cutters): reduce(fn([parts c] (vec (mapcat (fn [p] (get (csg/boolean p c "subtract") "solids" [])) parts))) vector(hl-block([0 0 0] [6 3 0.25] "a")) cutters)
 defn hl-by(so d): assoc(so "points" mapv(\(v3-add(_ d)) get(so "points")))
 defn hl-edit(st rolls):
   =>: (let [m (get st "m") cs (get st "cs")

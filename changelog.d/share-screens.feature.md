@@ -1,1 +1,1 @@
-The `share` plugin's relay shows its reports on the operator's page: `share-screens` for the `admin` plugin, the notifier `share-keep` that only keeps them, and the option `kept-mb`. `examples/server/gaymeroom` takes reports now.
+The `share` plugin's relay shows its reports on the operator's page: `share/screens` for the `admin` plugin, the notifier `share/keep` that only keeps them, and the option `kept-mb`. `examples/server/gaymeroom` takes reports now.

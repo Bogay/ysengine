@@ -7,7 +7,7 @@
 # script with the output folder and that text: it writes one page per package, module, guide and
 # source file, the "all items" list and the search index. The style sheet
 # and the search script are written beside them by doc.rs. Markdown
-# (guides, READMEs) goes through md-page (crates/gay-markdown); code in it
+# (guides, READMEs) goes through md/page (crates/gay-markdown); code in it
 # links to the definitions it names.
 #
 # `gay script site.ys --website OUT doc.json` writes the same pages as parts
@@ -160,7 +160,7 @@ defn guide-target(site path frag):
 LINK =: /<a href="([^"]*)">((?s:.*?))<\/a>/
 CODE =: /<code( class="[^"]*")?>((?s:.*?))<\/code>/
 
-# Markdown to HTML with md-page, then: links to other guides go to their
+# Markdown to HTML with md/page, then: links to other guides go to their
 # pages here (others keep their text, web links stay), code links to the
 # definitions it names, and tables and code blocks get the site's classes.
 # Links the names in a page's prose: text outside tags and outside
@@ -185,7 +185,7 @@ defn link-prose(names root html):
   =>: apply(str second(done))
 
 defn markdown(site names root base md):
-  html =: get(md-page(str(md)) 'html')
+  html =: get(md/page(str(md)) 'html')
   html =:
     clojure::string/replace html LINK:
       fn(m):

@@ -339,7 +339,7 @@ again replaces it for later plays; voices already playing it keep the old sample
 once, when it changes, rather than every update: each `sound-make` copies all its samples. A bad one
 (no samples, a sample that is not a number, an odd number of samples for stereo) is reported once
 and changes nothing. The [synth plugin](../synth.md) (`requires: [synth]`) renders effects and notes
-for it from a few numbers: `make-sound("coin" synth-sfx(synth-preset("coin" 3)))`. Muted runs,
+for it from a few numbers: `make-sound("coin" synth/sfx(synth/preset("coin" 3)))`. Muted runs,
 `shot` and `replay` print `[sound-make] beep (4410 samples at 44100 Hz)` the first time a name is
 made.
 

@@ -278,7 +278,7 @@ numbers (`cargo test --release path_timing -- --ignored --nocapture`).
 
 For big maps or many searches a tick, the [pathfinding native plugin](../pathfinding.md)
 (`requires: [nav]`) does the same searches in Rust, about a hundred times faster, with the
-same answers: `nav-path` for `tilemap-path`, and `nav-flow`, `nav-step` and `nav-dist` for
+same answers: `nav/path` for `tilemap-path`, and `nav/flow`, `nav/step` and `nav/dist` for
 `tilemap-flow`, `flow-step` and `flow-dist`.
 
 ## Drawing

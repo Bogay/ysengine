@@ -64,8 +64,8 @@ fn native_and_reference_give_the_same_lists() {
     for (n, seed, w, cell) in [(0, 1, 100.0, json!(16.0)), (1, 2, 100.0, json!(16)), (60, 3, 200.0, json!(16)), (300, 4, 400.0, json!(16.0)), (300, 5, 400.0, json!(32)), (200, 6, 300.0, json!(7.5)), (120, 7, 50.0, json!(3))] {
         let ents = from_json(&entities(n, seed, w));
         let args = [ents, from_json(&cell)];
-        let g = call(&mut native, "spatial-grid", &args);
-        same(&format!("spatial-grid n {n} cell {cell}"), &g, &call(&mut reference, "spatial-grid", &args));
+        let g = call(&mut native, "spatial/grid", &args);
+        same(&format!("spatial/grid n {n} cell {cell}"), &g, &call(&mut reference, "spatial/grid", &args));
         // Radii under, at and over the cell size, zero, negative, and one
         // wide enough to look at every entity.
         for q in 0..12 {
@@ -78,21 +78,21 @@ fn native_and_reference_give_the_same_lists() {
             };
             let at = [json!(r(-w / 4.0, w)), json!(r(-w / 4.0, w).round() as i64)];
             let args = [g.clone(), from_json(&at[0]), from_json(&at[1]), from_json(&rad)];
-            let a = call(&mut native, "grid-near", &args);
-            same(&format!("grid-near n {n} r {rad}"), &a, &call(&mut reference, "grid-near", &args));
+            let a = call(&mut native, "spatial/near", &args);
+            same(&format!("spatial/near n {n} r {rad}"), &a, &call(&mut reference, "spatial/near", &args));
         }
-        let a = call(&mut native, "grid-pairs", std::slice::from_ref(&g));
-        same(&format!("grid-pairs n {n}"), &a, &call(&mut reference, "grid-pairs", std::slice::from_ref(&g)));
+        let a = call(&mut native, "spatial/pairs", std::slice::from_ref(&g));
+        same(&format!("spatial/pairs n {n}"), &a, &call(&mut reference, "spatial/pairs", std::slice::from_ref(&g)));
         for rad in [json!(5), json!(24.5), json!(0)] {
             let args = [g.clone(), from_json(&rad)];
-            let a = call(&mut native, "grid-pairs", &args);
-            same(&format!("grid-pairs n {n} r {rad}"), &a, &call(&mut reference, "grid-pairs", &args));
+            let a = call(&mut native, "spatial/pairs", &args);
+            same(&format!("spatial/pairs n {n} r {rad}"), &a, &call(&mut reference, "spatial/pairs", &args));
         }
         for opts in [json!(null), json!({"share": 0.25, "nudge": 1, "every": [2, 1]}), json!({"every": [3, -1]})] {
             for rad in [json!(9), json!(16.0), json!(-1)] {
                 let args = [g.clone(), from_json(&rad), from_json(&opts)];
-                let a = call(&mut native, "grid-separate", &args);
-                same(&format!("grid-separate n {n} r {rad} {opts}"), &a, &call(&mut reference, "grid-separate", &args));
+                let a = call(&mut native, "spatial/separate", &args);
+                same(&format!("spatial/separate n {n} r {rad} {opts}"), &a, &call(&mut reference, "spatial/separate", &args));
             }
         }
     }
@@ -104,15 +104,15 @@ fn games_call_it_from_ys() {
     let v = i
         .eval(
             "!ys-0\nents =:: [{x: 0, y: 0}, {x: 10, y: 0}, {x: 100, y: 100}, [12, 3]]\n\
-             g =: spatial-grid(ents 16)\n=>: vector(grid-near(g 0 0 11) grid-pairs(g) grid-pairs(g 4))\n",
+             g =: spatial/grid(ents 16)\n=>: vector(spatial/near(g 0 0 11) spatial/pairs(g) spatial/pairs(g 4))\n",
         )
         .unwrap();
     assert_eq!(v, json!([[0, 1], [[0, 1], [0, 3], [1, 3]], [[1, 3]]]));
     // A hot reload forgets the game's names, not the plugin's.
-    i.unbind_vars(&["spatial-grid"]);
-    assert!(i.eval("!ys-0\n=>: grid-near(spatial-grid([[1 1]] 4) 0 0 2)\n").is_ok());
+    i.unbind_vars(&["spatial/grid"]);
+    assert!(i.eval("!ys-0\n=>: spatial/near(spatial/grid([[1 1]] 4) 0 0 2)\n").is_ok());
     // A game's own function of the same name wins, for that game.
-    let v = i.eval("!ys-0\ndefn grid-near(g x y r): :mine\n=>: grid-near(nil 0 0 0)\n").unwrap();
+    let v = i.eval("!ys-0\ndefn spatial/near(g x y r): :mine\n=>: spatial/near(nil 0 0 0)\n").unwrap();
     assert_eq!(v, json!("mine"));
 }
 
@@ -120,11 +120,11 @@ fn games_call_it_from_ys() {
 fn bad_arguments_are_errors_that_say_what() {
     let mut i = Instance::new();
     for (src, says) in [
-        ("spatial-grid([hash-map(\"x\" 1)] 16)", "entity 0 has no x and y"),
-        ("spatial-grid([[1 2]] 0)", "cell must be more than 0"),
-        ("spatial-grid([[\"a\" 2]] 4)", "entity 0's x: want a number"),
-        ("grid-near({} 0 0 4)", "want a grid from spatial-grid"),
-        ("grid-near(spatial-grid([] 4) 0 0)", "wrong number of args"),
+        ("spatial/grid([hash-map(\"x\" 1)] 16)", "entity 0 has no x and y"),
+        ("spatial/grid([[1 2]] 0)", "cell must be more than 0"),
+        ("spatial/grid([[\"a\" 2]] 4)", "entity 0's x: want a number"),
+        ("spatial/near({} 0 0 4)", "want a grid from spatial/grid"),
+        ("spatial/near(spatial/grid([] 4) 0 0)", "wrong number of args"),
     ] {
         let e = i.eval(&format!("!ys-0\n=>: {src}\n")).unwrap_err().to_string();
         assert!(e.contains(says), "{src}: {e}");
@@ -136,7 +136,7 @@ fn bad_arguments_are_errors_that_say_what() {
 #[test]
 fn lists_are_positions_too() {
     let (mut native, mut reference) = both();
-    let src = "!ys-0\n=>: spatial-grid(list(list(1 2) hash-map(\"pos\" list(30 4)) [5 6]) 4)\n";
+    let src = "!ys-0\n=>: spatial/grid(list(list(1 2) hash-map(\"pos\" list(30 4)) [5 6]) 4)\n";
     let (a, b) = (native.eval(src).unwrap(), reference.eval(src).unwrap());
     assert_eq!(a, b);
     assert_eq!(a["xs"], json!([1.0, 30.0, 5.0]));

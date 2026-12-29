@@ -2,7 +2,7 @@
 //!
 //! ratatui draws through a `Terminal`, which hands the cells that changed to
 //! its `Backend`. Here the backend keeps them in a grid, which the plugin then
-//! gives YS as a value (`tui-buffer`) or turns into draw commands. There is no
+//! gives YS as a value (`tui/buffer`) or turns into draw commands. There is no
 //! real terminal behind it, so it works the same on the desktop and in the
 //! browser.
 //!

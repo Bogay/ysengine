@@ -42,7 +42,7 @@ defn ed-ci-prelude?(st): (get(st "file") == ED-CI-PRELUDE)
 # files that aren't YS.
 defn ed-ci-off?(st): ed-ci-prelude?(st) || not(ed-code-ys-file?(st))
 
-defn ed-ci-name-char?(c): boolean(re-matches(/[A-Za-z0-9_?!*+<>'$%&-]/ str(c)))
+defn ed-ci-name-char?(c): boolean(re-matches(/[A-Za-z0-9_?!*+<>'$%&\/-]/ str(c)))
 
 # Where the name that ends at index cur starts.
 defn ed-ci-word-start(t cur):

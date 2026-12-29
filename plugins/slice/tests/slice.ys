@@ -1,5 +1,5 @@
 !ys-0
-# Tests for 10-slice.ys, with the slice native plugin's mesh-slice.
+# Tests for 10-slice.ys, with the slice native plugin's slice/mesh.
 
 # A mesh's signed volume: positive when its triangles face out.
 defn tri-vol(ps t):

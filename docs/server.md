@@ -1017,7 +1017,7 @@ does. gay-server has the ones that need no engine:
 
 A native plugin's name works there too. Every isolate has the native plugins
 (docs/plugins.md), so `requires: [markdown]` loads nothing more; it says the app
-uses [Markdown](markdown.md): `md-page(text opts?)` gives a web page's HTML, with an
+uses [Markdown](markdown.md): `md/page(text opts?)` gives a web page's HTML, with an
 id on every heading, the front matter's text and the outline, and shows HTML in the
 text as text unless `{"raw-html" true}`. `yaml/load(text)` reads the front matter (or
 any YAML) as data, with the engine's own loader. `/about` in `examples/server/pages` uses both.
@@ -1044,7 +1044,7 @@ my-api/plugins/terra/terra.wasm
 
 ```yaml
 defn height(req):
-  json: terra-fbm(parse-double(req.query.x) parse-double(req.query.y) 5)
+  json: terra/fbm(parse-double(req.query.x) parse-double(req.query.y) 5)
 ```
 
 - **It is compiled.** gay-server turns the module into machine code when the app loads
@@ -1344,7 +1344,7 @@ target/release/gay-server export examples/server/docs-site --out out/site
   `--db FILE` uses that database for the asks, as `run --db` does.
 
 Links that work in both places are root-relative (`/docs/care`) or relative to a page's
-own folder (`care` from `/docs/lighting`), as md-page's `"md-links" ""` makes them.
+own folder (`care` from `/docs/lighting`), as md/page's `"md-links" ""` makes them.
 
 [`examples/server/docs-site`](../examples/server/docs-site/) is a small documentation site: Markdown pages
 with front matter in `content/pages/`, templates in `content/views/`, a nav of every page,
@@ -1364,7 +1364,7 @@ exports it, so a doc that links to a missing page fails the check. Its `wrangler
 exported folder on Cloudflare as static assets only, with no Worker script:
 `gay-server export website`, then `npx wrangler deploy` in `website`.
 Its search box (`/` focuses it) searches every `##` and `###` section of the docs, fzf-style
-(`mdpg` finds md-page), in YS: `public/search.ys` runs in the browser on a wasm module
+(`mdpg` finds md/page), in YS: `public/search.ys` runs in the browser on a wasm module
 with only the YS runtime (`scripts/build-web.sh search`, about 0.7 MB gzipped, loaded when
 the page is idle), over `/docs/search.json`, which `main.ys` makes from the docs. The module
 is not in the export: the workflow puts it at `/search/` (locally, copy `web/search/pkg/` to

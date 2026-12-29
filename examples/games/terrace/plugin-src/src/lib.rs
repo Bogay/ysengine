@@ -2,10 +2,10 @@
 //! (`kind: wasm`, docs/plugins.md "WebAssembly plugins").
 //!
 //! - `fbm(x, y, octaves)`: fractal value noise in 0..1. Numbers in, a number
-//!   out, so the engine calls it straight: YS `terra-fbm`.
+//!   out, so the engine calls it straight: YS `terra/fbm`.
 //! - `hull(points)`: the convex hull of a list of `{x y}` maps, as a list
 //!   of them going round. It takes YS data, so it goes through
-//!   `gay_guest_abi::plugin!`: YS `terra-hull`.
+//!   `gay_guest_abi::plugin!`: YS `terra/hull`.
 //!
 //! Both are pure: the same arguments always give the same answer, which
 //! rollback and time travel need (`gay test` checks it).

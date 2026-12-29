@@ -17,7 +17,7 @@ defn config()::
 defn block(p q height): model/outline-solid(model/ground() model/rect(p q) height nil)
 
 # A wall 4 wide and 3 high with a door 1 wide and 2 high in it, down to the floor.
-defn init(env): csg-boolean(block([0 0] [4 0.25] 3) block([1.5 -1] [2.5 1] 2) "subtract")
+defn init(env): csg/boolean(block([0 0] [4 0.25] 3) block([1.5 -1] [2.5 1] 2) "subtract")
 ```
 
 ## A solid
@@ -29,7 +29,7 @@ say how it looks.
 
 ## Joining and cutting
 
-`csg-boolean` needs two closed solids: every edge of a face is the edge of one other face, walked the
+`csg/boolean` needs two closed solids: every edge of a face is the edge of one other face, walked the
 other way. Faces of the result know where they come from:
 
 - A face keeps its keys. The inside of a cut looks like the solid that was taken away, so a door
@@ -46,10 +46,10 @@ other way. Faces of the result know where they come from:
 
 | Function | What it does |
 | --- | --- |
-| `csg-triangles(solid)` | Returns a list with one entry for each face: its triangles `[[a b c] ...]` as numbers of the solid's points, turning the way the face's loop does. A face that can't be cut gives `nil`: one with no area, or whose loops cross or go the wrong way round. |
-| `csg-boolean(a b op)` | Puts two solids together: `op` is `"union"`, `"subtract"` (`b` taken away from `a`) or `"intersect"` (what both have). Returns `{"solids" [...]}`, one solid for each part of the result and `[]` when nothing is left, or `{"error" text}`, which says what is wrong: `the first solid is not closed`, `the second solid has a face, 3, that is not flat`, `the result is not a closed solid`. |
+| `csg/triangles(solid)` | Returns a list with one entry for each face: its triangles `[[a b c] ...]` as numbers of the solid's points, turning the way the face's loop does. A face that can't be cut gives `nil`: one with no area, or whose loops cross or go the wrong way round. |
+| `csg/boolean(a b op)` | Puts two solids together: `op` is `"union"`, `"subtract"` (`b` taken away from `a`) or `"intersect"` (what both have). Returns `{"solids" [...]}`, one solid for each part of the result and `[]` when nothing is left, or `{"error" text}`, which says what is wrong: `the first solid is not closed`, `the second solid has a face, 3, that is not flat`, `the result is not a closed solid`. |
 
-The triangles of `csg-triangles`:
+The triangles of `csg/triangles`:
 
 - Every point of the outline and the holes is a corner of some triangle, also one in the middle of a
   straight edge, so two faces that share an edge meet along it without gaps.
@@ -68,8 +68,8 @@ that has 32 about 4 ms, and a round pillar of 64 sides from another about 4 ms.
 ## Limits
 
 - A face is cut as if it were flat: a bent one gives triangles, but the bend goes where the cuts
-  happen to be. `model/check` finds such faces, and `csg-boolean` refuses them.
-- `csg-boolean` refuses open solids, solids turned inside out, and a result it can't put together.
+  happen to be. `model/check` finds such faces, and `csg/boolean` refuses them.
+- `csg/boolean` refuses open solids, solids turned inside out, and a result it can't put together.
   Of 33,584 cuts and joins of random boxes on a grid, straight and turned, one after another so that
   faces and edges meet all the time, it refused four. Of 9,591 with boxes and round pillars at any
   angle it refused six.

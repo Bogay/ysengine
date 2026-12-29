@@ -29,7 +29,7 @@ defn spatial-impl-first-slot(cells keys slot):
   if contains?(cells k): cells assoc(cells k slot)
 
 # The entities (maps with x and y or pos, or [x y]) in square cells of side cell.
-defn spatial-grid(ents cell):
+defn spatial/grid(ents cell):
   cell =: double(cell)
   ps =: mapv(spatial-impl-pos vec(ents))
   xs =: mapv(first ps)
@@ -55,7 +55,7 @@ defn spatial-impl-near?(xs ys i x y r):
 
 # The indexes of the grid's entities within r of [x y], lowest first (none
 # for a negative r).
-defn grid-near(g x y r):
+defn spatial/near(g x y r):
   cell =: get(g "cell")
   x =: double(x)
   y =: double(y)
@@ -77,20 +77,20 @@ defn grid-near(g x y r):
 
 # Every pair [i j] with i < j of the grid's entities within r of each other
 # (r defaults to the cell size), sorted.
-defn grid-pairs:
-  (g): grid-pairs(g get(g "cell"))
+defn spatial/pairs:
+  (g): spatial/pairs(g get(g "cell"))
   (g r):
     xs =: get(g "xs")
     ys =: get(g "ys")
-    =>: vec(for([i range(count(xs)) j grid-near(g get(xs i) get(ys i) r) :when (j > i)] vector(i j)))
+    =>: vec(for([i range(count(xs)) j spatial/near(g get(xs i) get(ys i) r) :when (j > i)] vector(i j)))
 
 # How far to push each of the grid's entities, [dx dy], away from the others
 # within r of it: share (default 0.5) of the overlap r - d for each, along
 # the line from the other one. Two at one spot (closer than 0.01) move
 # nudge (default r / 16) apart along x, the lower index left. With every
 # [n k], only entities whose index is k mod n move; the rest get [0 0].
-defn grid-separate:
-  (g r): grid-separate(g r nil)
+defn spatial/separate:
+  (g r): spatial/separate(g r nil)
   (g r opts):
     r =: double(r)
     share =: double(get(opts "share" 0.5))
@@ -107,7 +107,7 @@ defn spatial-impl-push(g xs ys r share nudge n k i):
     then:
       x =: get(xs i)
       y =: get(ys i)
-      =>: reduce(partial(spatial-impl-push-from xs ys r share nudge i x y) vector(0.0 0.0) grid-near(g x y r))
+      =>: reduce(partial(spatial-impl-push-from xs ys r share nudge i x y) vector(0.0 0.0) spatial/near(g x y r))
     else: vector(0.0 0.0)
 
 defn spatial-impl-push-from(xs ys r share nudge i x y acc j):

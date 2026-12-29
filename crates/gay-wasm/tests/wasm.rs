@@ -70,25 +70,25 @@ fn run(rt: &mut gay_ys::Runtime, code: &str) -> Result<Value, String> {
 #[test]
 fn numbers_go_straight() {
     let mut rt = rt();
-    assert_eq!(run(&mut rt, "(t-add 1 2.5)"), Ok(Value::Float(3.5)));
-    assert_eq!(run(&mut rt, "(t-addi -2 9007199254740993)"), Ok(Value::Int(9007199254740991)), "i64 exact");
-    assert_eq!(run(&mut rt, "(t-half 3)"), Ok(Value::Float(1.5)));
-    assert!(run(&mut rt, "(t-addi 1.5 1)").unwrap_err().contains("wants an int"));
-    assert!(run(&mut rt, "(t-addi 4294967296 1)").unwrap_err().contains("doesn't fit"));
-    assert!(run(&mut rt, "(t-add 1)").unwrap_err().contains("wants 2 arguments"));
-    assert!(run(&mut rt, "(t-add \"1\" 2)").unwrap_err().contains("wants a number"));
+    assert_eq!(run(&mut rt, "(t/add 1 2.5)"), Ok(Value::Float(3.5)));
+    assert_eq!(run(&mut rt, "(t/addi -2 9007199254740993)"), Ok(Value::Int(9007199254740991)), "i64 exact");
+    assert_eq!(run(&mut rt, "(t/half 3)"), Ok(Value::Float(1.5)));
+    assert!(run(&mut rt, "(t/addi 1.5 1)").unwrap_err().contains("wants an int"));
+    assert!(run(&mut rt, "(t/addi 4294967296 1)").unwrap_err().contains("doesn't fit"));
+    assert!(run(&mut rt, "(t/add 1)").unwrap_err().contains("wants 2 arguments"));
+    assert!(run(&mut rt, "(t/add \"1\" 2)").unwrap_err().contains("wants a number"));
 }
 
 #[test]
 fn data_goes_as_bytes() {
     let mut rt = rt();
     let want = run(&mut rt, r#"[{:a [1 2.5] "b" nil} :k "s" true]"#).unwrap();
-    assert_eq!(run(&mut rt, r#"(t-echo {:a [1 2.5] "b" nil} :k "s" true)"#), Ok(want));
-    let e = run(&mut rt, "(t-fail 1)").unwrap_err();
+    assert_eq!(run(&mut rt, r#"(t/echo {:a [1 2.5] "b" nil} :k "s" true)"#), Ok(want));
+    let e = run(&mut rt, "(t/fail 1)").unwrap_err();
     assert!(e.contains("plugin t: boom"), "{e}");
-    let e = run(&mut rt, "(t-junk)").unwrap_err();
+    let e = run(&mut rt, "(t/junk)").unwrap_err();
     assert!(e.contains("aren't an answer"), "{e}");
-    let e = run(&mut rt, "(t-echo inc)").unwrap_err();
+    let e = run(&mut rt, "(t/echo inc)").unwrap_err();
     assert!(e.contains("can't take a function"), "{e}");
 }
 
@@ -97,22 +97,22 @@ fn long_calls_run_in_slices_and_stop_at_the_time_limit() {
     let mut rt = rt();
     // About 7 instructions a round: dozens of slices.
     let n: i64 = 10_000_000;
-    let got = gay_ys::eval::with_time_limit(60_000.0, || run(&mut rt, &format!("(t-sum {n})")));
+    let got = gay_ys::eval::with_time_limit(60_000.0, || run(&mut rt, &format!("(t/sum {n})")));
     assert_eq!(got, Ok(Value::Int(n * (n - 1) / 2)));
     let t = std::time::Instant::now();
-    let e = gay_ys::eval::with_time_limit(200.0, || run(&mut rt, "(t-spin)")).unwrap_err();
+    let e = gay_ys::eval::with_time_limit(200.0, || run(&mut rt, "(t/spin)")).unwrap_err();
     assert!(e.contains("stopped after 200 ms"), "{e}");
     assert!(t.elapsed().as_millis() < 2000, "stopped late: {:?}", t.elapsed());
     // The module still answers afterwards.
-    assert_eq!(run(&mut rt, "(t-add 1 1)"), Ok(Value::Float(2.0)));
+    assert_eq!(run(&mut rt, "(t/add 1 1)"), Ok(Value::Float(2.0)));
 }
 
 #[test]
 fn memory_is_capped_and_traps_are_errors() {
     let mut rt = rt();
     let pages = (gay_wasm::MAX_MEMORY / 65536) as i64;
-    assert_eq!(run(&mut rt, "(t-grow)"), Ok(Value::Int(pages)));
-    let e = run(&mut rt, "(t-trap)").unwrap_err();
+    assert_eq!(run(&mut rt, "(t/grow)"), Ok(Value::Int(pages)));
+    let e = run(&mut rt, "(t/trap)").unwrap_err();
     assert!(e.contains("plugin t:"), "{e}");
 }
 
@@ -120,10 +120,10 @@ fn memory_is_capped_and_traps_are_errors() {
 fn state_between_calls_shows_in_the_purity_check() {
     let mut rt = rt();
     let was = gay_guest::check_twice(true);
-    assert_eq!(run(&mut rt, "(t-add 1 2)"), Ok(Value::Float(3.0)));
-    assert_eq!(run(&mut rt, "(t-echo 1)"), Ok(Value::vec(vec![Value::Int(1)])));
-    let e = run(&mut rt, "(t-count)").unwrap_err();
-    assert!(e.contains("t-count gave 1 and then 2"), "{e}");
+    assert_eq!(run(&mut rt, "(t/add 1 2)"), Ok(Value::Float(3.0)));
+    assert_eq!(run(&mut rt, "(t/echo 1)"), Ok(Value::vec(vec![Value::Int(1)])));
+    let e = run(&mut rt, "(t/count)").unwrap_err();
+    assert!(e.contains("t/count gave 1 and then 2"), "{e}");
     gay_guest::check_twice(was);
 }
 
@@ -151,7 +151,7 @@ fn hot_reload_keeps_the_names_a_game_holds() {
     let v1 = wat::parse_str(r#"(module (memory (export "memory") 1) (func (export "v") (result i32) (i32.const 1)))"#).unwrap();
     let v2 = wat::parse_str(r#"(module (memory (export "memory") 1) (func (export "v") (result i32) (i32.const 2)))"#).unwrap();
     let slot = gay_wasm::install(&mut rt, &engine, "r", &v1, &["v"], None).unwrap();
-    run(&mut rt, "(def held r-v)").unwrap();
+    run(&mut rt, "(def held r/v)").unwrap();
     assert_eq!(run(&mut rt, "(held)"), Ok(Value::Int(1)));
     gay_wasm::install(&mut rt, &engine, "r", &v2, &["v"], Some(slot)).unwrap();
     assert_eq!(run(&mut rt, "(held)"), Ok(Value::Int(2)));

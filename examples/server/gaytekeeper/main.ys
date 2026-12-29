@@ -545,7 +545,7 @@ defn look-in-file(ctx at file):
 # fails.
 defn places-in(texts):
   try:
-    conflict-lines: texts.0 texts.1 texts.2
+    conflict/lines: texts.0 texts.1 texts.2
     catch e: nil
 
 # "lines 3-5, 9 and 2 more places there", of the base branch's file.

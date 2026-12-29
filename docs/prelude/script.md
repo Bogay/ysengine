@@ -133,7 +133,7 @@ defscript door:
 
 **Shared data.** A hook that needs to look at many other entities (who is near me?)
 shouldn't search the whole state each time. Build what they need once a tick and pass it
-as `ctx`: `scripts-step(s in scripts hash-map("grid" spatial-grid(chasers 16)))`, or the
+as `ctx`: `scripts-step(s in scripts hash-map("grid" spatial/grid(chasers 16)))`, or the
 `gather` fn of `tick-scripts`.
 
 **Same-tick chains.** Since a hook sees last tick's neighbours, a follower lags one tick

@@ -86,6 +86,7 @@ want4 =: "!ys-0\nx =: \"日本\" vec(map(inc xs))\ny =: boolean(a) \"z\"\n"
 want5 =: "!ys-0\nx =: \"日本\" vec(map(inc xs))\ny =: if(aqe false) str(\"z\")\n"
 
 =>: check(
+  expect("a slash name is one word" ed-ci-word-at("(hex/distance(a b))" 8) [1 13])
   expect("problems with a fix, while they fit the text" ed-ci-fixable(fst) [fix1 fix2 fix3])
   expect("none once the text changed" ed-ci-fixable(stale) [])
   expect("Fix all makes only the safe ones" ed-ci-safe-fixes(fst) [fix1 fix2])

@@ -28,7 +28,7 @@ defn update(s in):
 
 ## The file
 
-`data/sfx.yaml` maps a name to a `synth-sfx` parameter map
+`data/sfx.yaml` maps a name to a `synth/sfx` parameter map
 ([docs/synth.md](../synth.md)), so `env.data.sfx` has them all. The editor
 writes every parameter, rounded to 3 decimals; a hand-written one may leave
 any out.
@@ -50,8 +50,8 @@ defn update(s in):
 
 The widget shows the effects by name on the left (click one to hear it, Delete
 takes it away), **New** buttons that make an effect of a kind (`coin`,
-`laser`, `explosion` ... `random`, a `synth-preset` named `<kind><n>`),
-**Play**, **Mutate** (a cousin of it, `synth-mutate`), the wave, the name
+`laser`, `explosion` ... `random`, a `synth/preset` named `<kind><n>`),
+**Play**, **Mutate** (a cousin of it, `synth/mutate`), the wave, the name
 (enter renames it), its waveform and length, and sliders for pitch, slide,
 vibrato, arp, duty, attack, sustain, decay, punch, lowpass and highpass (0 is
 off), repeat and volume. A change plays the effect once the mouse is let go,

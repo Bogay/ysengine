@@ -340,8 +340,8 @@ pub struct WasmSpec {
 pub struct WasmFn {
     /// Its name in the module (`grid_near`).
     pub export: String,
-    /// The name YS calls it by: the plugin's name, `-` and the export's,
-    /// with `_` as `-` (`noise-grid-near`).
+    /// The name YS calls it by: the plugin's name, `/` and the export's,
+    /// with `_` as `-` (`noise/grid-near`).
     pub name: String,
     /// Its arguments as the editor shows them (`x y octaves`).
     pub args: String,
@@ -363,7 +363,7 @@ pub fn wasm_of(name: &str, file: &str, m: &Map<String, Value>) -> Result<WasmSpe
             return Err(format!("{file}: functions: {f:?} should be a function's name in the module (letters, digits, _ and -; not gay_...)"));
         }
         let (args, doc) = spec.map(|s| (s.args, s.doc)).unwrap_or_default();
-        Ok(WasmFn { export: f.to_string(), name: format!("{name}-{}", f.replace('_', "-")), args, doc })
+        Ok(WasmFn { export: f.to_string(), name: format!("{name}/{}", f.replace('_', "-")), args, doc })
     };
     let functions = match key::<Functions>(file, "functions", m.get("functions"))? {
         None => return Err(format!("{file}: a kind: wasm plugin needs functions:, the module's functions YS calls, like functions: [fbm]")),
@@ -1184,14 +1184,14 @@ mod tests {
         assert_eq!(got.len(), 2);
         assert_eq!(got[0].1.module, "noise.wasm");
         let names: Vec<_> = got[0].1.functions.iter().map(|f| (f.export.as_str(), f.name.as_str())).collect();
-        assert_eq!(names, [("fbm", "noise-fbm"), ("grid_near", "noise-grid-near")]);
+        assert_eq!(names, [("fbm", "noise/fbm"), ("grid_near", "noise/grid-near")]);
         assert_eq!(got[1].1.module, "bin/geo.wasm");
         assert_eq!((got[1].1.functions[0].args.as_str(), got[1].1.functions[0].doc.as_str()), ("points", "Convex hull"));
         for (bad, says) in [
             ("kind: wasm\n", "needs functions:"),
             ("kind: wasm\nfunctions: [gay_call]\n", "not gay_"),
             ("kind: wasm\nfunctions: [\"a b\"]\n", "function's name"),
-            ("kind: wasm\nfunctions: [a_b, a-b]\n", "both called noise-a-b"),
+            ("kind: wasm\nfunctions: [a_b, a-b]\n", "both called noise/a-b"),
             ("kind: wasm\nfunctions: [f]\nmodule: ../x.wasm\n", "module:"),
             ("kind: wasm\nfunctions: {f: 3}\n", "wants a map"),
         ] {
@@ -1208,7 +1208,7 @@ mod tests {
         let got = wasm_stubs(&[("noise".into(), m.into()), ("trail".into(), "kind: ys\n".into())]);
         assert_eq!(got.len(), 1);
         assert_eq!(got[0].0, "plugins/noise/noise.wasm.ys");
-        assert_eq!(got[0].1, "!ys-0\n# Fractal noise\ndefn noise-fbm(x y octaves): nil\ndefn noise-hull(& args): nil\n");
+        assert_eq!(got[0].1, "!ys-0\n# Fractal noise\ndefn noise/fbm(x y octaves): nil\ndefn noise/hull(& args): nil\n");
     }
 
     #[test]
@@ -1455,9 +1455,9 @@ mod tests {
         assert_eq!(run(&format!("run: {{{here}: tail}}")), Some(vec!["tail".into()]));
         // functions: names, or a map where an entry may be empty.
         let w = |s: &str| wasm_of("n", "f", yaml(s).as_object().unwrap()).unwrap().functions;
-        assert_eq!(w("functions: [a_b, c]").iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["n-a-b", "n-c"]);
+        assert_eq!(w("functions: [a_b, c]").iter().map(|f| f.name.as_str()).collect::<Vec<_>>(), ["n/a-b", "n/c"]);
         let f = w("functions: {a: {args: x y, doc: d}, b: , c: {}}");
-        assert_eq!((f[0].args.as_str(), f[0].doc.as_str(), f[1].args.as_str(), f[2].name.as_str()), ("x y", "d", "", "n-c"));
+        assert_eq!((f[0].args.as_str(), f[0].doc.as_str(), f[1].args.as_str(), f[2].name.as_str()), ("x y", "d", "", "n/c"));
         // ops: an entry may be empty, and args/doc that aren't text read as "".
         let o = source_of("f", yaml("run: x\nops: {a: , b: {kind: stream, args: 3, doc: hi}}").as_object().unwrap()).unwrap().ops;
         assert_eq!(o, [("a".into(), "call".into(), "".into(), "".into()), ("b".into(), "stream".into(), "".into(), "hi".into())]);

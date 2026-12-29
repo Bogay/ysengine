@@ -1,4 +1,4 @@
-//! tui and tui-view: the grid as draw commands.
+//! tui and tui/view: the grid as draw commands.
 
 use gay_plugin::NativePlugin;
 use gay_tui::Tui;
@@ -21,7 +21,7 @@ fn ok(r: R<Value>) -> Json {
 
 /// The commands inside tui's one group.
 fn commands(ui: Json, opts: Json) -> Vec<Json> {
-    let r = ok(call("tui", &[from_json(&ui), from_json(&opts)]));
+    let r = ok(call("tui/draw", &[from_json(&ui), from_json(&opts)]));
     let view = r["view"].as_array().unwrap();
     assert_eq!(view.len(), 1, "one group");
     view[0]["group"].as_array().unwrap().clone()
@@ -47,7 +47,7 @@ fn text_runs_one_command_per_look() {
     assert_eq!(t[2]["text"], "g");
     assert_eq!(t[2]["x"], 72.0);
     assert_eq!(t[2]["color"], "#cccccc");
-    let r = ok(call("tui", &[from_json(&json!({"paragraph": "x"})), from_json(&json!({"cols": 2, "rows": 1, "x": 5, "y": 7}))]));
+    let r = ok(call("tui/draw", &[from_json(&json!({"paragraph": "x"})), from_json(&json!({"cols": 2, "rows": 1, "x": 5, "y": 7}))]));
     assert_eq!((r["view"][0]["x"].as_f64(), r["view"][0]["y"].as_f64()), (Some(5.0), Some(7.0)));
     assert_eq!(r["cols"], 2);
     assert_eq!(r["cursor"], Json::Null);
@@ -118,28 +118,28 @@ fn tui_view_draws_what_tui_does() {
         {"list": ["a", "b"], "selected": 1, "highlight": {"reversed": true}, "symbol": "> ", "block": {"borders": "all", "title": "▒ list ▒"}}
     ]});
     let opts = json!({"cols": 16, "rows": 7, "cell": [8, 12], "size": 1, "fg": "#eeeeee", "palette": ["#000000", "#110000", "#001100", "#111100", "#000011", "#110011", "#001111", "#aaaaaa", "#555555", "#ff0000", "#00ff00", "#ffff00", "#0000ff", "#ff00ff", "#00ffff", "#ffffff"]});
-    let direct = ok(call("tui", &[from_json(&ui), from_json(&opts)]));
-    let g = call("tui-buffer", &[from_json(&ui), from_json(&opts)]).ok().unwrap();
-    let via = ok(call("tui-view", &[g, from_json(&opts)]));
+    let direct = ok(call("tui/draw", &[from_json(&ui), from_json(&opts)]));
+    let g = call("tui/buffer", &[from_json(&ui), from_json(&opts)]).ok().unwrap();
+    let via = ok(call("tui/view", &[g, from_json(&opts)]));
     assert_eq!(direct["view"], via);
-    // tui-view takes no opts too: the grid's size and cell, default colours.
-    let g = call("tui-buffer", &[from_json(&ui), from_json(&json!({"cols": 16, "rows": 7}))]).ok().unwrap();
-    let plain = ok(call("tui-view", &[g]));
+    // tui/view takes no opts too: the grid's size and cell, default colours.
+    let g = call("tui/buffer", &[from_json(&ui), from_json(&json!({"cols": 16, "rows": 7}))]).ok().unwrap();
+    let plain = ok(call("tui/view", &[g]));
     assert_eq!(plain[0]["group"][0]["rect"], json!([0.0, 0.0, 256.0, 112.0]));
 }
 
 #[test]
 fn bad_grids() {
-    let e = |g: Json| match call("tui-view", &[from_json(&g)]) {
+    let e = |g: Json| match call("tui/view", &[from_json(&g)]) {
         Err(Flow::Throw(t)) => gay_ys::core::ex_message(&t.value),
         _ => panic!("expected an error"),
     };
-    assert!(e(json!({"cols": 2})).contains("tui-view: want a grid from tui-buffer"));
+    assert!(e(json!({"cols": 2})).contains("tui/view: want a grid from tui/buffer"));
     let g = json!({"cols": 2, "rows": 1, "cell": [8, 8], "lines": ["ab"], "fg": [0], "bg": [0, 0], "mods": [0, 0]});
     assert!(e(g).contains("the grid's fg has 1 cells, not 2"));
     // Lines shorter or longer than the grid are padded or cut.
     let g = json!({"cols": 2, "rows": 2, "cell": [8, 8], "lines": ["abcdef"], "fg": [0, 0, 0, 0], "bg": [0, 0, 0, 0], "mods": [0, 0, 0, 0]});
-    let v = ok(call("tui-view", &[from_json(&g)]));
+    let v = ok(call("tui/view", &[from_json(&g)]));
     let cmds = v[0]["group"].as_array().unwrap();
     // (cells of 8 with the bitmap font at its default size 2: one command a cell)
     let t: Vec<&Json> = texts(cmds).into_iter().map(|t| &t["text"]).collect();

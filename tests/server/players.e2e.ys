@@ -38,7 +38,7 @@ defn press(base button id): request(base 'post' "/admin/players/do/$button" {'to
 defn upload(base key title):
   asks:
     dir =: ask(temp-dir())
-    work =: creation-pack(assoc(WORK 'title' title))
+    work =: creation/pack(assoc(WORK 'title' title))
     ask: write-bytes("$dir/work.gay" work.bytes)
     r =: request(base 'post' '/v1/creations' {'headers' key-of(key) 'file' "$dir/work.gay" 'type' 'application/octet-stream'})
     ask: remove-tree(dir)
@@ -109,7 +109,7 @@ defn crossing(base):
   asks:
     a =: post(base PHONE '/accounts' {})
     dir =: ask(temp-dir())
-    work =: creation-pack(assoc(WORK 'title' 'Late'))
+    work =: creation/pack(assoc(WORK 'title' 'Late'))
     ask: write-bytes("$dir/work.gay" work.bytes)
     send =: "curl -s -X POST -H 'authorization: $PHONE' -H 'content-type: application/octet-stream' --data-binary @$dir/work.gay $base/v1/creations"
     gone =: "curl -s -X POST -H 'authorization: $PHONE' -H 'content-type: application/json' -d '{}' $base/account/delete"

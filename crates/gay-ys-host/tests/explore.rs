@@ -37,7 +37,7 @@ fn fails(src: &str) -> String {
 
 #[test]
 fn it_sees_every_state_and_says_how_far_they_go() {
-    let r = run("explore(0 count-to(9))");
+    let r = run("explore/states(0 count-to(9))");
     assert_eq!(r["ended"], "all");
     assert_eq!(r["complete"], true);
     assert_eq!(r["states"], 10);
@@ -52,7 +52,7 @@ fn it_sees_every_state_and_says_how_far_they_go() {
 #[test]
 fn a_broken_rule_comes_with_the_shortest_way_to_it() {
     // The key can be carried to room 3 in four moves, and no fewer.
-    let r = run(r#"explore(start() steps {"always" fn([s] not((s.at == 3) && s.key))})"#);
+    let r = run(r#"explore/states(start() steps {"always" fn([s] not((s.at == 3) && s.key))})"#);
     assert_eq!(r["ended"], "broken");
     assert_eq!(r["complete"], false);
     assert_eq!(r["broken"], json!({"path": ["right", "take", "right", "right"], "state": {"at": 3, "key": true}}));
@@ -62,7 +62,7 @@ fn a_broken_rule_comes_with_the_shortest_way_to_it() {
 
 #[test]
 fn states_no_goal_can_be_reached_from_are_counted_with_the_nearest() {
-    let r = run(r#"explore(start() steps {"goal" won?})"#);
+    let r = run(r#"explore/states(start() steps {"goal" won?})"#);
     assert_eq!(r["complete"], true);
     // Rooms 0 to 5, with the key and without.
     assert_eq!(r["states"], 12);
@@ -77,7 +77,7 @@ fn states_no_goal_can_be_reached_from_are_counted_with_the_nearest() {
 fn a_model_without_dead_ends_has_no_stuck_state() {
     // Without the lock every room leads back to the key.
     let open = r#"fn([s] concat(steps(s) when((s.at == 4) vector(vector("back" assoc(s "at" 3))))))"#;
-    let r = run(&format!(r#"explore(start() {open} {{"goal" won?}})"#));
+    let r = run(&format!(r#"explore/states(start() {open} {{"goal" won?}})"#));
     assert_eq!(r["complete"], true);
     assert_eq!(r["stuck"], 0);
     assert_eq!(r["stuck-at"], Json::Null);
@@ -85,14 +85,14 @@ fn a_model_without_dead_ends_has_no_stuck_state() {
 
 #[test]
 fn out_of_room_is_not_an_answer_about_stuck_states() {
-    let r = run(r#"explore(start() steps {"goal" won? "max-states" 6})"#);
+    let r = run(r#"explore/states(start() steps {"goal" won? "max-states" 6})"#);
     assert_eq!(r["ended"], "limit");
     assert_eq!(r["complete"], false);
     assert_eq!(r["states"], 6);
     assert_eq!(r["stuck"], Json::Null);
     assert_eq!(r["stuck-at"], Json::Null);
     // Every state within this many moves was seen, so a rule that held holds that far.
-    let n = run(r#"explore(0 count-to(100) {"max-states" 10 "always" fn([i] (i < 50))})"#);
+    let n = run(r#"explore/states(0 count-to(100) {"max-states" 10 "always" fn([i] (i < 50))})"#);
     assert_eq!(n["ended"], "limit");
     assert_eq!(n["depth"], 9);
     assert_eq!(n["broken"], Json::Null);
@@ -100,12 +100,12 @@ fn out_of_room_is_not_an_answer_about_stuck_states() {
 
 #[test]
 fn stop_at_the_goal_gives_the_fewest_moves() {
-    let r = run(r#"explore(start() steps {"goal" won? "stop" "goal"})"#);
+    let r = run(r#"explore/states(start() steps {"goal" won? "stop" "goal"})"#);
     assert_eq!(r["ended"], "goal");
     assert_eq!(r["goal"]["path"].as_array().unwrap().len(), 6);
     assert_eq!(r["stuck"], Json::Null);
     // No way at all: it ends having seen everything, with no goal.
-    let none = run(r#"explore(start() steps {"goal" won? "stop" "goal" "allow" fn([s] not(s.key))})"#);
+    let none = run(r#"explore/states(start() steps {"goal" won? "stop" "goal" "allow" fn([s] not(s.key))})"#);
     assert_eq!(none["ended"], "all");
     assert_eq!(none["goal"], Json::Null);
     assert_eq!(none["states"], 6);
@@ -115,9 +115,9 @@ fn stop_at_the_goal_gives_the_fewest_moves() {
 fn what_was_found_counts_before_the_limit() {
     // The start leads to 1, 2 and 3, and there is room for 1 and 2 only.
     let three = r#"fn([i] when((i == 0) map(fn([n] vector(n n)) vector(1 2 3))))"#;
-    let r = run(&format!(r#"explore(0 {three} {{"max-states" 3 "always" fn([i] (i != 2))}})"#));
+    let r = run(&format!(r#"explore/states(0 {three} {{"max-states" 3 "always" fn([i] (i != 2))}})"#));
     assert_eq!((&r["ended"], &r["broken"]["path"]), (&json!("broken"), &json!([2])));
-    let g = run(&format!(r#"explore(0 {three} {{"max-states" 3 "goal" fn([i] (i == 2)) "stop" "goal"}})"#));
+    let g = run(&format!(r#"explore/states(0 {three} {{"max-states" 3 "goal" fn([i] (i == 2)) "stop" "goal"}})"#));
     assert_eq!((&g["ended"], &g["goal"]["path"]), (&json!("goal"), &json!([2])));
 }
 
@@ -125,25 +125,25 @@ fn what_was_found_counts_before_the_limit() {
 fn key_says_which_states_are_the_same() {
     // Counting the moves makes every state new; the key leaves the count out.
     let counted = r#"fn([s] map(fn([m] vector(m.0 assoc(m.1 "n" (s.n + 1)))) steps(s)))"#;
-    let r = run(&format!(r#"explore(assoc(start() "n" 0) {counted} {{"key" fn([s] dissoc(s "n")) "goal" won?}})"#));
+    let r = run(&format!(r#"explore/states(assoc(start() "n" 0) {counted} {{"key" fn([s] dissoc(s "n")) "goal" won?}})"#));
     assert_eq!(r["complete"], true);
     assert_eq!(r["states"], 12);
-    let all = run(&format!(r#"explore(assoc(start() "n" 0) {counted} {{"max-states" 500}})"#));
+    let all = run(&format!(r#"explore/states(assoc(start() "n" 0) {counted} {{"max-states" 500}})"#));
     assert_eq!(all["ended"], "limit");
 }
 
 #[test]
 fn the_same_model_gives_the_same_answer() {
-    let src = r#"explore(start() steps {"goal" won?})"#;
+    let src = r#"explore/states(start() steps {"goal" won?})"#;
     assert_eq!(run(src), run(src));
 }
 
 #[test]
 fn mistakes_are_named() {
-    assert!(fails("explore(0 fn([i] vector(1)))").contains("[label state] pairs"), "{}", fails("explore(0 fn([i] vector(1)))"));
-    assert!(fails(r#"explore(0 count-to(3) {"gaol" true?})"#).contains("opts takes"));
-    assert!(fails(r#"explore(0 count-to(3) {"max-states" 0})"#).contains("max-states"));
-    assert!(fails(r#"explore(0 count-to(3) {"stop" "goal"})"#).contains("needs a goal"));
+    assert!(fails("explore/states(0 fn([i] vector(1)))").contains("[label state] pairs"), "{}", fails("explore/states(0 fn([i] vector(1)))"));
+    assert!(fails(r#"explore/states(0 count-to(3) {"gaol" true?})"#).contains("opts takes"));
+    assert!(fails(r#"explore/states(0 count-to(3) {"max-states" 0})"#).contains("max-states"));
+    assert!(fails(r#"explore/states(0 count-to(3) {"stop" "goal"})"#).contains("needs a goal"));
     // Not a proof over no states at all.
-    assert!(fails(r#"explore(0 count-to(3) {"allow" fn([i] (i > 0))})"#).contains("allow is false for the start"));
+    assert!(fails(r#"explore/states(0 count-to(3) {"allow" fn([i] (i > 0))})"#).contains("allow is false for the start"));
 }

@@ -35,7 +35,7 @@ defn creation-link/code(server text):
   code =: clojure::string/replace(clojure::string/replace(code "O" "0") /[IL]/ "1")
   =>: re-matches(creation-link/CODE code)
 
-# Upload the creation in a file under user://, as creation-pack made it.
+# Upload the creation in a file under user://, as creation/pack made it.
 defn creation-link/upload(server path):
   base =: impl-base(server)
   _ =: server-key-name(base)      # refuses a long address before anything is sent

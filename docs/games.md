@@ -196,8 +196,8 @@
 - **`examples/games/hexes`**: the optional [hex plugin](plugins/hex.md) on a small walled map:
   point at a hex to see the way there, click to walk it, Tab switches pointy and flat tops.
 - **`examples/games/swarm`**: the [spatial hash](spatial.md) native plugin (`requires: [spatial]`):
-  a thousand dots, every touching pair from `grid-pairs` each tick, and the dots by the mouse
-  from `grid-near`.
+  a thousand dots, every touching pair from `spatial/pairs` each tick, and the dots by the mouse
+  from `spatial/near`.
 - **`examples/games/terrace`**: a [WebAssembly plugin](plugins.md#webassembly-plugins) written in
   Rust (`examples/games/terrace/plugins/terra`, source in `plugin-src`): land drawn from its fractal noise, 2304 calls a
   frame, and the convex hull of the flags you plant, worked out from YS data.

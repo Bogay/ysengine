@@ -2,8 +2,8 @@
 //! codes in a picture back into their texts.
 //!
 //! ```yaml
-//! code =: qr-encode("https://example.org")     # {"size" 25 "version" 2 "rows" ["#######..." ...]}
-//! texts =: qr-read(answer.bytes)               # ["https://example.org"], from an fs read "as" "bytes"
+//! code =: qr/encode("https://example.org")     # {"size" 25 "version" 2 "rows" ["#######..." ...]}
+//! texts =: qr/read(answer.bytes)               # ["https://example.org"], from an fs read "as" "bytes"
 //! ```
 //!
 //! A game draws the code itself, so it can look like anything a camera
@@ -21,14 +21,14 @@ pub struct Qr;
 
 static FUNCTIONS: &[NativeFunction] = &[
     NativeFunction {
-        name: "qr-encode",
+        name: "qr/encode",
         args: "text level?",
         min_args: 1,
         doc: "The QR code of a text: {\"size\" n \"version\" v \"rows\" [n strings, # dark and . light]}, or nil when the text is too long for one. level is how much of it may be damaged: \"low\" (7%), \"medium\" (15%, the default), \"quartile\" (25%) or \"high\" (30%).",
         f: qr_encode,
     },
     NativeFunction {
-        name: "qr-read",
+        name: "qr/read",
         args: "bytes",
         min_args: 1,
         doc: "The texts of the QR codes in a PNG or JPEG, given as base64 (as an fs read's \"bytes\") or a list of bytes: [] when there is none, nil when it is no such picture or a too large one.",
@@ -42,7 +42,7 @@ impl NativePlugin for Qr {
     }
 
     fn description(&self) -> &'static str {
-        "QR codes: a text as a code's squares, and the texts of the codes in a picture (qr-encode, qr-read)."
+        "QR codes: a text as a code's squares, and the texts of the codes in a picture (qr/encode, qr/read)."
     }
 
     gay_plugin::crate_info!();
@@ -60,7 +60,7 @@ fn text_arg<'a>(f: &str, what: &str, v: &'a Value) -> R<&'a str> {
 }
 
 fn qr_encode(a: &[Value]) -> R<Value> {
-    const F: &str = "qr-encode";
+    const F: &str = "qr/encode";
     let text = text_arg(F, "the text", &a[0])?;
     let level = match a.get(1) {
         None | Some(Value::Nil) => QrCodeEcc::Medium,
@@ -85,7 +85,7 @@ fn qr_encode(a: &[Value]) -> R<Value> {
 
 fn qr_read(a: &[Value]) -> R<Value> {
     use base64::Engine;
-    const F: &str = "qr-read";
+    const F: &str = "qr/read";
     let bytes = match &a[0] {
         Value::Str(s) => match base64::engine::general_purpose::STANDARD.decode(s.as_bytes()) {
             Ok(b) => b,

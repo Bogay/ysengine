@@ -1,15 +1,15 @@
 !ys-0
 
 # ---- solids that go through each other ----
-# csg-boolean (the native csg plugin, docs/csg.md) on two solids of a model.
+# csg/boolean (the native csg plugin, docs/csg.md) on two solids of a model.
 
 # What model/boolean says when the two solids don't meet, and when the second
 # covers all of the first.
 model/APART =: set(["the solids have no space in common" "the solids don't touch"])
 model/NOTHING-LEFT =: "nothing would be left"
 
-# What csg-boolean makes of two solids, [] when it can't.
-defn- impl-boolean(a b op): get(csg-boolean(a b op) "solids" [])
+# What csg/boolean makes of two solids, [] when it can't.
+defn- impl-boolean(a b op): get(csg/boolean(a b op) "solids" [])
 
 defn- impl-marked(solid by): update-in(solid ["faces"] \(mapv(fn([f] assoc(f "of" by)) _)))
 
@@ -39,7 +39,7 @@ defn model/boolean(model si sj op):
   solids =: vec(get(model "solids"))
   a =: get(solids si)
   b =: get(solids sj)
-  made =: when((a && b && (si != sj)) csg-boolean(a b op))
+  made =: when((a && b && (si != sj)) csg/boolean(a b op))
   parts =: get(made "solids")
   idle =: when(parts impl-boolean-idle(a b op parts))
   cond:

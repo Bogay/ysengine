@@ -256,9 +256,9 @@ defn colour-code(lang code):
 
 CODE-BLOCK =: /(?s)<pre><code class="language-([\w-]+)">(.*?)<\/code><\/pre>/
 
-# md-page's page of text, with colours in its code blocks.
+# md/page's page of text, with colours in its code blocks.
 defn page-of(text):
-  update md-page(text) 'html':
+  update md/page(text) 'html':
     fn(html):
       clojure::string/replace html CODE-BLOCK:
         \(str('<pre><code class="language-' _.1 '">' colour-code(_.1 _.2) '</code></pre>'))
@@ -666,7 +666,7 @@ defn clip(s n):
 
 defn page-entries(page text):
   sections =:
-    reduce _ vector(hash-map('h' page.title 'id' nil 'b' [])) md-parse(text).blocks:
+    reduce _ vector(hash-map('h' page.title 'id' nil 'b' [])) md/parse(text).blocks:
       fn(acc b):
         if (b.kind == 'heading') && (b.level > 1) && (b.level <= 3):
           then: conj(acc hash-map('h' b.text 'id' b.id 'b' []))

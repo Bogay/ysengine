@@ -3,9 +3,9 @@
 //! entity against every other.
 //!
 //! ```yaml
-//! g =: spatial-grid(s.ents 16)        # once a tick: the entities in 16 px cells
-//! near =: grid-near(g mx my 16)       # indexes into s.ents within 16 px of the mouse
-//! hits =: grid-pairs(g 16)            # every pair [i j] (i < j) within 16 px
+//! g =: spatial/grid(s.ents 16)        # once a tick: the entities in 16 px cells
+//! near =: spatial/near(g mx my 16)       # indexes into s.ents within 16 px of the mouse
+//! hits =: spatial/pairs(g 16)            # every pair [i j] (i < j) within 16 px
 //! ```
 //!
 //! A game asks for it with `requires: [spatial]`. The functions are the
@@ -48,28 +48,28 @@ pub struct Spatial;
 
 static FUNCTIONS: &[NativeFunction] = &[
     NativeFunction {
-        name: "spatial-grid",
+        name: "spatial/grid",
         args: "ents cell",
         min_args: 2,
-        doc: "The entities (maps with x and y or pos, or [x y]) bucketed into square cells of side cell, for grid-near and grid-pairs.",
+        doc: "The entities (maps with x and y or pos, or [x y]) bucketed into square cells of side cell, for spatial/near and spatial/pairs.",
         f: spatial_grid,
     },
     NativeFunction {
-        name: "grid-near",
+        name: "spatial/near",
         args: "g x y r",
         min_args: 4,
         doc: "The indexes of the grid's entities within r of [x y], lowest first.",
         f: grid_near,
     },
     NativeFunction {
-        name: "grid-pairs",
+        name: "spatial/pairs",
         args: "g r?",
         min_args: 1,
         doc: "Every pair [i j] with i < j of the grid's entities within r of each other (r defaults to the cell size), sorted.",
         f: grid_pairs,
     },
     NativeFunction {
-        name: "grid-separate",
+        name: "spatial/separate",
         args: "g r opts?",
         min_args: 2,
         doc: "How far to push each of the grid's entities, [dx dy], away from the others within r: share (default 0.5) of the overlap r - d from each. Options: \"share\", \"nudge\" (two at one spot move this far apart along x, default r / 16), \"every\" [n k] (only entities whose index is k mod n move; the rest get [0 0]).",
@@ -83,7 +83,7 @@ impl NativePlugin for Spatial {
     }
 
     fn description(&self) -> &'static str {
-        "A spatial hash: entities near a point and near each other, and pushing a crowd apart, in Rust (spatial-grid, grid-near, grid-pairs, grid-separate)."
+        "A spatial hash: entities near a point and near each other, and pushing a crowd apart, in Rust (spatial/grid, spatial/near, spatial/pairs, spatial/separate)."
     }
 
     gay_plugin::crate_info!();
@@ -268,7 +268,7 @@ fn floats(v: &[f64]) -> Value {
 }
 
 fn spatial_grid(a: &[Value]) -> R<Value> {
-    const F: &str = "spatial-grid";
+    const F: &str = "spatial/grid";
     let ents: Vec<&Value> = match &a[0] {
         Value::Nil => vec![],
         Value::Vec(x) => x.iter().collect(),
@@ -311,7 +311,7 @@ struct GridValue<'a> {
 }
 
 fn grid_value<'a>(fname: &str, g: &'a Value) -> R<GridValue<'a>> {
-    let bad = || err(format!("{fname}: want a grid from spatial-grid, got {}", g.type_name()));
+    let bad = || err(format!("{fname}: want a grid from spatial/grid, got {}", g.type_name()));
     let Value::Map(m) = g else { return bad() };
     let get = |k: &str| m.get(&Value::str(k));
     let (Some(cell), Some(Value::Vec(xs)), Some(Value::Vec(ys)), Some(Value::Vec(order)), Some(Value::Vec(keys)), Some(Value::Map(cells))) =
@@ -328,7 +328,7 @@ fn grid_value<'a>(fname: &str, g: &'a Value) -> R<GridValue<'a>> {
 fn int(fname: &str, v: Option<&Value>) -> R<i64> {
     match v {
         Some(Value::Int(i)) => Ok(*i),
-        _ => err(format!("{fname}: the grid is not one spatial-grid made")),
+        _ => err(format!("{fname}: the grid is not one spatial/grid made")),
     }
 }
 
@@ -349,7 +349,7 @@ impl GridValue<'_> {
 }
 
 fn grid_near(a: &[Value]) -> R<Value> {
-    const F: &str = "grid-near";
+    const F: &str = "spatial/near";
     let g = grid_value(F, &a[0])?;
     let (x, y, r) = (num(|| format!("{F}: x"), &a[1])?, num(|| format!("{F}: y"), &a[2])?, num(|| format!("{F}: r"), &a[3])?);
     let mut out = Vec::new();
@@ -383,7 +383,7 @@ fn grid_near(a: &[Value]) -> R<Value> {
 }
 
 fn grid_pairs(a: &[Value]) -> R<Value> {
-    const F: &str = "grid-pairs";
+    const F: &str = "spatial/pairs";
     let gv = grid_value(F, &a[0])?;
     let r = match a.get(1) {
         None | Some(Value::Nil) => gv.cell,
@@ -430,7 +430,7 @@ fn separate(g: &Grid, r: f64, share: f64, nudge: f64, pick: impl Fn(usize) -> bo
 }
 
 fn grid_separate(a: &[Value]) -> R<Value> {
-    const F: &str = "grid-separate";
+    const F: &str = "spatial/separate";
     let gv = grid_value(F, &a[0])?;
     let r = num(|| format!("{F}: r"), &a[1])?;
     let o = match a.get(2) {

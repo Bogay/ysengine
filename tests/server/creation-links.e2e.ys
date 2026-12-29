@@ -31,7 +31,7 @@ WORK =::
   author: Ann
   about: "Two lines.\nhttps://example.com"
   license: CC-BY-4.0
-defn work(over): creation-pack(merge(WORK over))
+defn work(over): creation/pack(merge(WORK over))
 
 # Upload a work's bytes with a delete key.
 defn send(base key bytes):

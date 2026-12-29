@@ -43,34 +43,34 @@ gay-wasm = { path = "../gay-wasm", optional = true }
 
 [features]
 default = ["spatial", "slice", "csg", "tui", "nav", "yarn", "table", "markdown", "avg", "synth", "blender", "wasm", "schema", "explore"]
-# The spatial hash: spatial-grid, grid-near, grid-pairs (#319).
+# The spatial hash: spatial/grid, spatial/near, spatial/pairs (#319).
 spatial = ["dep:gay-spatial"]
 # Exhaustive search of a game's small logic: explore.
 explore = ["dep:gay-explore"]
 slice = ["dep:gay-slice"]
 csg = ["dep:gay-csg"]
-# Terminal-style UIs with ratatui: tui-buffer, tui-text.
+# Terminal-style UIs with ratatui: tui/buffer, tui/text.
 tui = ["dep:gay-tui"]
-# Pathfinding: nav-grid, nav-path, nav-flow, nav-step, nav-reach.
+# Pathfinding: nav/grid, nav/path, nav/flow, nav/step, nav/reach.
 nav = ["dep:gay-nav"]
-# Yarn-compatible dialogue: yarn-compile, yarn-line, yarn-command (#317).
+# Yarn-compatible dialogue: yarn/compile, yarn/line, yarn/command (#317).
 yarn = ["dep:gay-yarn"]
-# Tables: table-csv, table-query, table-stats, table-group, table-hist.
+# Tables: table/csv, table/query, table/stats, table/group, table/hist.
 table = ["dep:gay-table"]
-# Markdown with pulldown-cmark: md-parse, md-search, md-outline, md-html, md-page.
+# Markdown with pulldown-cmark: md/parse, md/search, md/outline, md/html, md/page.
 markdown = ["dep:gay-markdown"]
-# AVG stories built by avgc: avg-story, avg-start, avg-step.
+# AVG stories built by avgc: avg/story, avg/start, avg/step.
 avg = ["dep:gay-avg"]
 # Blender import: a source that runs Blender to export .blend files to glTF.
 blender = ["dep:gay-blender"]
-# Sound from numbers: synth-sfx, synth-preset, synth-tone, synth-mix, synth-echo (#476).
+# Sound from numbers: synth/sfx, synth/preset, synth/tone, synth/mix, synth/echo (#476).
 synth = ["dep:gay-synth"]
-# Checking data against a schema written as data: schema-check, schema-fill (#537).
+# Checking data against a schema written as data: schema/check, schema/fill (#537).
 schema = ["dep:gay-schema"]
-# QR codes: qr-encode, qr-read. Off by default, as it brings the image
+# QR codes: qr/encode, qr/read. Off by default, as it brings the image
 # decoders, which gay-server has no use for; the engine turns it on.
 qr = ["dep:gay-qr"]
-# Players' creations as .gay files: creation-pack, creation-open. Off by
+# Players' creations as .gay files: creation/pack, creation/open. Off by
 # default as qr is, since a server only checks one (gay-formats).
 creation = ["dep:gay-creation"]
 # `kind: wasm` plugins: WebAssembly modules in a game's plugins/ (#489).

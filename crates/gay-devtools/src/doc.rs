@@ -1064,8 +1064,8 @@ def demo-d: vector(1 2)
 
         // A native plugin lists its functions; yarn joins its native half.
         let spatial = page(&files, "spatial/spatial.html");
-        assert!(spatial.contains("id=\"grid-near\""), "{spatial}");
-        assert!(spatial.contains("grid-near</span>(g x y r)"));
+        assert!(spatial.contains("id=\"spatial_2Fnear\""), "{spatial}");
+        assert!(spatial.contains("spatial/near</span>(g x y r)"));
         assert!(!spatial.contains("No doc comment."), "every native function has its line of docs");
         assert!(!files.iter().any(|(p, _)| p.starts_with("spatial/src/")), "no source page for Rust functions");
         assert!(page(&files, "spatial/index.html").contains("Native plugin <span class=\"mod\">spatial</span>"));
@@ -1073,7 +1073,7 @@ def demo-d: vector(1 2)
         assert_eq!(yarn.kind, Kind::BuiltIn);
         let keys: Vec<&str> = yarn.modules.iter().map(|m| m.key.as_str()).collect();
         assert_eq!(keys, ["yarn", "native"]);
-        assert!(page(&files, "yarn/native.html").contains("id=\"yarn-compile\""));
+        assert!(page(&files, "yarn/native.html").contains("id=\"yarn_2Fcompile\""));
         assert!(page(&files, "yarn/index.html").contains("<th>native</th>"));
     }
 
@@ -1120,9 +1120,9 @@ def demo-d: vector(1 2)
         let w = &p.modules[0];
         assert_eq!((w.key.as_str(), w.file.ends_with("noise/noise.wasm")), ("wasm", true));
         let g = &w.sections[0].groups;
-        assert_eq!(g[0].items[0].name, "noise-fbm");
+        assert_eq!(g[0].items[0].name, "noise/fbm");
         assert_eq!(g[0].doc, ["Fractal noise at x, y."]);
-        assert_eq!(g[1].items[0].name, "noise-raw");
+        assert_eq!(g[1].items[0].name, "noise/raw");
         assert!(g[1].doc.is_empty());
         assert!(w.source.is_empty());
         t.write(

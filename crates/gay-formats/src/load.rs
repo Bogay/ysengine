@@ -95,15 +95,15 @@ input_kinds! {
     /// `lang/<locale>.yaml`: string tables, loaded and looked up by `tr`.
     Lang = "lang",
     /// `dialogue/<name>.yarn`: Yarn scripts, parsed and type-checked by the
-    /// yarn native plugin (crates/gay-yarn, `yarn-compile`), and their lines
-    /// filled in by `yarn-line` and `yarn-command`.
+    /// yarn native plugin (crates/gay-yarn, `yarn/compile`), and their lines
+    /// filled in by `yarn/line` and `yarn/command`.
     Yarn = "yarn",
     /// `story/<name>.ir.json`: AVG stories built and verified by avgc,
-    /// read by the avg native plugin (crates/gay-avg, `avg-story`) and
-    /// played by avgc's VM (`avg-start`, `avg-step`).
+    /// read by the avg native plugin (crates/gay-avg, `avg/story`) and
+    /// played by avgc's VM (`avg/start`, `avg/step`).
     Story = "story",
     /// CSV (and TSV) text a game reads with `fs` and hands to the table
-    /// native plugin (crates/gay-table, `table-csv`), then queries.
+    /// native plugin (crates/gay-table, `table/csv`), then queries.
     Csv = "csv",
     /// `data/<name>.json`, `.yaml` and `.yml`.
     GameData = "game-data",
@@ -116,7 +116,7 @@ input_kinds! {
     /// PNG images: sprites, textures, the window icon and cursors.
     Image = "image",
     /// A picture that a game hands the qr native plugin (crates/gay-qr,
-    /// `qr-read`), and the QR codes in it.
+    /// `qr/read`), and the QR codes in it.
     Qr = "qr",
     /// TTF and OTF fonts.
     Font = "font",
@@ -157,10 +157,10 @@ input_kinds! {
     /// player names and chat put into markup reach it.
     RichText = "rich-text",
     /// Markdown text, such as a player's notes, through the markdown native
-    /// plugin (crates/gay-markdown: `md-parse`, `md-search`, `md-html`, `md-page`).
+    /// plugin (crates/gay-markdown: `md/parse`, `md/search`, `md/html`, `md/page`).
     Markdown = "markdown",
     /// The arguments a game hands a native plugin's functions (crates/gay-*:
-    /// `nav-path`, `table-query`, `synth-tone`...), in a chain where one
+    /// `nav/path`, `table/query`, `synth/tone`...), in a chain where one
     /// call's answer goes into the next.
     PluginCall = "plugin-call",
     /// A `kind: wasm` plugin's module (crates/gay-wasm on wasmi), loaded and
@@ -207,7 +207,7 @@ input_kinds! {
     /// What a browser hands over from a passkey: its client data, its
     /// authenticator data and a public key, for `passkey-made` and `passkey-check`.
     Passkey = "passkey",
-    /// A schema written as data (`schema-check`, gay-server's actor
+    /// A schema written as data (`schema/check`, gay-server's actor
     /// `messages:`; crates/gay-schema), read, then a value checked and
     /// filled against it. YAML: `{schema: .., value: ..}`, or a schema
     /// alone, which is then checked against itself.

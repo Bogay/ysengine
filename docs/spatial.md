@@ -11,18 +11,18 @@ defn config():
   requires: [spatial]
 
 defn update(s in):
-  g =: spatial-grid(s.ents 16)          # once a tick: the entities in cells of 16 px
-  near =: grid-near(g in.mouse.x in.mouse.y 16)   # indexes of the ones within 16 px of the mouse
-  hits =: grid-pairs(g 16)              # every pair [i j], i < j, within 16 px of each other
+  g =: spatial/grid(s.ents 16)          # once a tick: the entities in cells of 16 px
+  near =: spatial/near(g in.mouse.x in.mouse.y 16)   # indexes of the ones within 16 px of the mouse
+  hits =: spatial/pairs(g 16)              # every pair [i j], i < j, within 16 px of each other
   ...
 ```
 
 | Function | Gives |
 | --- | --- |
-| `spatial-grid(ents cell)` | the grid of `ents` in square cells of side `cell`. An entity is a map with `x` and `y`, a map with `pos` `[x y]`, or a vector `[x y]`, as for the prelude's `nearest` and `within`. |
-| `grid-near(g x y r)` | the indexes (into `ents`) of the entities within `r` of `[x y]`, lowest first. None for a negative `r`. |
-| `grid-pairs(g r)` | every pair `[i j]` with `i < j` of entities within `r` of each other, sorted. `r` defaults to the cell size. |
-| `grid-separate(g r opts)` | for each entity, the push `[dx dy]` that moves it away from the others within `r`: half the overlap `r - d` from each, along the line between them. Options: `share` (instead of half), `nudge` (two at one spot move this far apart along x, the lower index left; default `r / 16`), `every` `[n k]` (only entities whose index is `k` mod `n` move, so `[2 rem(tick 2)]` moves half the crowd each tick; the rest get `[0 0]`). |
+| `spatial/grid(ents cell)` | the grid of `ents` in square cells of side `cell`. An entity is a map with `x` and `y`, a map with `pos` `[x y]`, or a vector `[x y]`, as for the prelude's `nearest` and `within`. |
+| `spatial/near(g x y r)` | the indexes (into `ents`) of the entities within `r` of `[x y]`, lowest first. None for a negative `r`. |
+| `spatial/pairs(g r)` | every pair `[i j]` with `i < j` of entities within `r` of each other, sorted. `r` defaults to the cell size. |
+| `spatial/separate(g r opts)` | for each entity, the push `[dx dy]` that moves it away from the others within `r`: half the overlap `r - d` from each, along the line between them. Options: `share` (instead of half), `nudge` (two at one spot move this far apart along x, the lower index left; default `r / 16`), `every` `[n k]` (only entities whose index is `k` mod `n` move, so `[2 rem(tick 2)]` moves half the crowd each tick; the rest get `[0 0]`). |
 
 "Within" is `dx*dx + dy*dy <= r*r`, in floats, so an entity exactly `r` away counts.
 
@@ -41,17 +41,17 @@ tick. Indexes, not entities, keep the lists small: `get(ents i)` gets one back.
 
 ## Keeping a crowd apart
 
-`grid-separate` does the "push away from the ones I stand on" step that RTS units, swarms
+`spatial/separate` does the "push away from the ones I stand on" step that RTS units, swarms
 and crowds need every tick, in one call. The game adds each push, checking walls itself:
 
 ```yaml
 defn separate(s us):
-  pushes =: grid-separate(spatial-grid(us 7) 7 {"every" [2 rem(s.tick 2)]})
+  pushes =: spatial/separate(spatial/grid(us 7) 7 {"every" [2 rem(s.tick 2)]})
   =>: mapv(\(push-unit s _1 _2) us pushes)    # moves the unit by the push unless a wall is there
 ```
 
 Saltmarch's 400-unit battle spent 3.3 ms a tick on this in YS, 1.9 ms with
-`grid-separate` (most of the rest is its own wall checks); at 800 units, 7.4 ms
+`spatial/separate` (most of the rest is its own wall checks); at 800 units, 7.4 ms
 went to 3.6 ms.
 
 ## The grid
@@ -81,8 +81,8 @@ give the same lists (`crates/gay-ys-host/tests/spatial.rs`).
 ## Cost
 
 Desktop, release build, one 4-core cloud container, entities spread over 640 x 360, cells
-and radius 16, milliseconds for `spatial-grid` then `grid-pairs` (and for `spatial-grid`
-then one `grid-near` per entity):
+and radius 16, milliseconds for `spatial/grid` then `spatial/pairs` (and for `spatial/grid`
+then one `spatial/near` per entity):
 
 | Entities | Pairs | Native: pairs | Native: near each | YS reference: pairs | YS reference: near each |
 | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -92,5 +92,5 @@ then one `grid-near` per entity):
 | 2,000 | 6,718 | 12.7 | 8.2 | 278 | 268 |
 
 Most of the native time is making the result: each YS vector, even a pair `[i j]`, costs about 300
-bytes on ysc (4 KB when this was measured). Fewer, bigger queries (one `grid-pairs` instead of a
-`grid-near` per entity) are the cheaper way to ask.
+bytes on ysc (4 KB when this was measured). Fewer, bigger queries (one `spatial/pairs` instead of a
+`spatial/near` per entity) are the cheaper way to ask.

@@ -88,7 +88,7 @@ pub fn wasmi_guest(plugin: &str, wasm: &[u8], functions: &[&str]) -> Result<std:
 pub struct WasmFunction {
     /// Its name in the module (`grid_near`).
     pub export: String,
-    /// The name YS calls it by (`noise-grid-near`).
+    /// The name YS calls it by (`noise/grid-near`).
     pub name: String,
     /// Its arguments as the editor shows them, and what it does.
     pub args: String,

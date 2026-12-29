@@ -163,7 +163,7 @@ defn rich-escape(s):
 # The piece of a layout under the point (x, y), or nil: for clickable
 # links and hover. A piece is a run of letters in one span (or an icon or a
 # key), with every key of its span, the ones rich text doesn't know too:
-# spans from md-parse keep "link", so
+# spans from md/parse keep "link", so
 #   p =: rich-hit(s.layout mouse.x mouse.y OPTS)
 #   when (p && get(p "link")): ...
 # finds the link under the mouse. The piece has "text" (or "icon", or "key"

@@ -18,15 +18,15 @@ fn message(e: Flow) -> String {
 }
 
 fn text(ui: Json, cols: u16, rows: u16) -> String {
-    let g = call("tui-buffer", &[from_json(&ui), from_json(&json!({"cols": cols, "rows": rows}))]).unwrap_or_else(|e| panic!("{}", message(e)));
-    match &call("tui-text", &[g]).unwrap_or_else(|e| panic!("{}", message(e))) {
+    let g = call("tui/buffer", &[from_json(&ui), from_json(&json!({"cols": cols, "rows": rows}))]).unwrap_or_else(|e| panic!("{}", message(e)));
+    match &call("tui/text", &[g]).unwrap_or_else(|e| panic!("{}", message(e))) {
         Value::Str(s) => s.to_string(),
         _ => panic!(),
     }
 }
 
 fn error(ui: Json) -> String {
-    match call("tui-buffer", &[from_json(&ui), from_json(&json!({"cols": 20, "rows": 5}))]) {
+    match call("tui/buffer", &[from_json(&ui), from_json(&json!({"cols": 20, "rows": 5}))]) {
         Ok(_) => panic!("expected an error"),
         Err(e) => message(e),
     }
@@ -89,7 +89,7 @@ fn scrollbars() {
 
 fn grid(ui: Json, cols: u16, rows: u16) -> Json {
     let g = call(
-        "tui-buffer",
+        "tui/buffer",
         &[
             from_json(&ui),
             from_json(&json!({"cols": cols, "rows": rows})),

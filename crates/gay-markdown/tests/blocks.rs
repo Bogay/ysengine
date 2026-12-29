@@ -1,4 +1,4 @@
-//! md-parse's blocks and md-search's hits on small documents.
+//! md/parse's blocks and md/search's hits on small documents.
 use gay_markdown::{parse, search};
 use serde_json::{Value as J, json};
 
@@ -137,7 +137,7 @@ fn word_counts() {
     assert_eq!(search::words(""), json!({"words": 0, "chars": 0, "cjk": 0, "lines": 0}));
 }
 
-/// How long md-parse and md-search take on a long note (printed, not
+/// How long md/parse and md/search take on a long note (printed, not
 /// checked: `cargo test -p gay-markdown --release -- --nocapture timing`).
 #[test]
 fn timing() {
@@ -154,7 +154,7 @@ fn timing() {
     let find = start.elapsed();
     assert_eq!(b.len(), 1001);
     assert_eq!(r[0]["count"], 2000);
-    println!("1,000 lines: md-parse {parse:?}, md-search {find:?}");
+    println!("1,000 lines: md/parse {parse:?}, md/search {find:?}");
 }
 
 #[test]

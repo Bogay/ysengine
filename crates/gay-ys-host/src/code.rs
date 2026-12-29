@@ -265,7 +265,7 @@ pub fn request(req: &Json, sources: &[(String, String)], prelude: &str) -> Resul
             let p = Project::new(sources, prelude);
             // A plugin's rules only for a game that calls the plugin's
             // functions (and doesn't define those names itself): another
-            // game's tree of `id`s and `children`, or its own `table-query`,
+            // game's tree of `id`s and `children`, or its own `table/query`,
             // is not the plugin's to check.
             let used = p.plugins_used();
             config.custom.retain(|c| c.native.is_none() || c.owner.as_deref().is_some_and(|o| used.contains(o)));

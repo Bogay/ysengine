@@ -15,10 +15,10 @@ schema =::
     color: {type: string, enum: [red, green, blue], optional: true, default: red}
     tags: {type: list, items: string, optional: true}
 
-=>: vector(schema-check(schema {"name" "Bo"})
-           schema-check(schema {"name" "Bartholomew" "color" "pink" "tags" ["a" 2]})
-           schema-fill(schema {"name" "Bo"})
-           empty?(schema-check("int" 3)))
+=>: vector(schema/check(schema {"name" "Bo"})
+           schema/check(schema {"name" "Bartholomew" "color" "pink" "tags" ["a" 2]})
+           schema/fill(schema {"name" "Bo"})
+           empty?(schema/check("int" 3)))
 "#;
     let out = i.eval(src).unwrap_or_else(|e| panic!("{e}"));
     let v = out.as_array().unwrap();
@@ -37,6 +37,6 @@ schema =::
 #[test]
 fn a_wrong_schema_throws_and_says_where() {
     let mut i = Instance::new();
-    let e = i.eval("!ys-0\n=>: schema-check({\"type\" \"map\" \"keys\" {\"a\" \"text\"}} {})\n").unwrap_err().to_string();
-    assert!(e.contains("schema-check: the schema: keys.a: type is one of"), "{e}");
+    let e = i.eval("!ys-0\n=>: schema/check({\"type\" \"map\" \"keys\" {\"a\" \"text\"}} {})\n").unwrap_err().to_string();
+    assert!(e.contains("schema/check: the schema: keys.a: type is one of"), "{e}");
 }

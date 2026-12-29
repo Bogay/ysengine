@@ -7,10 +7,10 @@
 #
 # Matching is fzf-style: each word of the query must be in an entry's
 # heading, page title or text, as one piece or as its letters in order
-# (`mdpg` finds "md-page"). Letters next to each other, at the start of a
+# (`mdpg` finds "md/page"). Letters next to each other, at the start of a
 # word and early in the field score more; gaps score less. A heading
 # counts three times, a page title twice, the text once. Case and
-# full-width forms are folded as md-search folds them (crates/gay-markdown/
+# full-width forms are folded as md/search folds them (crates/gay-markdown/
 # src/search.rs): `ＣＡＭＥＲＡ` finds "camera", and Chinese or Japanese
 # needs no spaces.
 #

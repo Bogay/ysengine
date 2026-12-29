@@ -3,12 +3,12 @@
 //! plain data a game draws, and the chores a notes app needs around it.
 //!
 //! ```yaml
-//! doc =: md-parse(text)        # {"blocks" [...] "outline" [...] "links" [...]}
-//! hits =: md-search(notes "garden 庭")
-//! md-outline(text)             # the headings, with their lines
-//! md-words(text)               # {"words" 12 "chars" 60 "cjk" 8 "lines" 3}
-//! md-html(text)                # the note as HTML, for an export
-//! md-page(text {"md-links" ".html"})  # a web page: html, meta, title, outline
+//! doc =: md/parse(text)        # {"blocks" [...] "outline" [...] "links" [...]}
+//! hits =: md/search(notes "garden 庭")
+//! md/outline(text)             # the headings, with their lines
+//! md/words(text)               # {"words" 12 "chars" 60 "cjk" 8 "lines" 3}
+//! md/html(text)                # the note as HTML, for an export
+//! md/page(text {"md-links" ".html"})  # a web page: html, meta, title, outline
 //! ```
 //!
 //! A game asks for it with `requires: [markdown]`. Every function is a pure
@@ -29,49 +29,49 @@ pub struct Markdown;
 
 static FUNCTIONS: &[NativeFunction] = &[
     NativeFunction {
-        name: "md-parse",
+        name: "md/parse",
         args: "text",
         min_args: 1,
         doc: "Markdown text as {\"blocks\" \"outline\" \"links\"}: blocks of styled spans (headings, paragraphs, list items, tasks, quotes, code, tables, rules), each with its source line.",
         f: md_parse,
     },
     NativeFunction {
-        name: "md-outline",
+        name: "md/outline",
         args: "text",
         min_args: 1,
         doc: "The headings of Markdown text: [{\"level\" \"text\" \"line\" \"id\"}].",
         f: md_outline,
     },
     NativeFunction {
-        name: "md-plain",
+        name: "md/plain",
         args: "text",
         min_args: 1,
         doc: "Markdown text without its markup, a line per block.",
         f: md_plain,
     },
     NativeFunction {
-        name: "md-html",
+        name: "md/html",
         args: "text",
         min_args: 1,
         doc: "Markdown text as HTML (pulldown-cmark's writer), for an export.",
         f: md_html,
     },
     NativeFunction {
-        name: "md-page",
+        name: "md/page",
         args: "text opts?",
         min_args: 1,
         doc: "Markdown text as a web page: {\"html\" \"meta\" \"title\" \"summary\" \"outline\"}, an id on every heading, the front matter's text as meta. opts: \"raw-html\" true keeps HTML and every link as written (off: HTML shows as text, headings keep only {#id .class}, and javascript: links are emptied); \"md-links\" \".html\" points relative links to .md files at the pages made from them.",
         f: md_page,
     },
     NativeFunction {
-        name: "md-search",
+        name: "md/search",
         args: "notes query opts?",
         min_args: 2,
         doc: "The notes ({name text}) holding every word of query, best first: [{\"name\" \"score\" \"title\" \"count\" \"hits\"}]; a hit is {\"line\" \"col\" \"len\" \"snippet\" \"at\"}. Case and full-width letters fold; no spaces needed between CJK words.",
         f: md_search,
     },
     NativeFunction {
-        name: "md-words",
+        name: "md/words",
         args: "text",
         min_args: 1,
         doc: "{\"words\" \"chars\" \"cjk\" \"lines\"} of a text: each CJK character counts as a word.",
@@ -85,7 +85,7 @@ impl NativePlugin for Markdown {
     }
 
     fn description(&self) -> &'static str {
-        "Markdown with pulldown-cmark: md-parse into blocks of styled spans, md-search across notes, md-outline, md-words, md-html, md-page for web sites."
+        "Markdown with pulldown-cmark: md/parse into blocks of styled spans, md/search across notes, md/outline, md/words, md/html, md/page for web sites."
     }
 
     gay_plugin::crate_info!();
@@ -104,29 +104,29 @@ fn text_of(f: &str, v: &Value) -> R<String> {
 }
 
 fn md_parse(a: &[Value]) -> R<Value> {
-    let t = text_of("md-parse", &a[0])?;
+    let t = text_of("md/parse", &a[0])?;
     let blocks = parse::blocks(&t);
     let j = json!({"outline": parse::outline(&blocks), "links": parse::links(&blocks), "blocks": blocks});
     Ok(from_json(&j))
 }
 
 fn md_outline(a: &[Value]) -> R<Value> {
-    let t = text_of("md-outline", &a[0])?;
+    let t = text_of("md/outline", &a[0])?;
     Ok(from_json(&serde_json::Value::Array(parse::outline(&parse::blocks(&t)))))
 }
 
 fn md_plain(a: &[Value]) -> R<Value> {
-    let t = text_of("md-plain", &a[0])?;
+    let t = text_of("md/plain", &a[0])?;
     Ok(Value::str(&parse::plain(&parse::blocks(&t))))
 }
 
 fn md_html(a: &[Value]) -> R<Value> {
-    let t = text_of("md-html", &a[0])?;
+    let t = text_of("md/html", &a[0])?;
     Ok(Value::str(&parse::html(&t)))
 }
 
 fn md_page(a: &[Value]) -> R<Value> {
-    const F: &str = "md-page";
+    const F: &str = "md/page";
     let t = text_of(F, &a[0])?;
     let mut o = page::Opts::default();
     match a.get(1) {
@@ -154,7 +154,7 @@ fn md_page(a: &[Value]) -> R<Value> {
 }
 
 fn md_words(a: &[Value]) -> R<Value> {
-    let t = text_of("md-words", &a[0])?;
+    let t = text_of("md/words", &a[0])?;
     Ok(from_json(&search::words(&t)))
 }
 
@@ -164,12 +164,12 @@ fn opt_int(opts: Option<&Value>, key: &str, default: usize) -> R<usize> {
         None | Some(Value::Nil) => Ok(default),
         Some(Value::Int(i)) if *i >= 0 => Ok(*i as usize),
         Some(Value::Float(f)) if *f >= 0.0 && f.is_finite() => Ok(*f as usize),
-        Some(other) => err(format!("md-search: opts \"{key}\" wants a number 0 or more, got {}", gay_ys::value::pr_str(other))),
+        Some(other) => err(format!("md/search: opts \"{key}\" wants a number 0 or more, got {}", gay_ys::value::pr_str(other))),
     }
 }
 
 fn md_search(a: &[Value]) -> R<Value> {
-    const F: &str = "md-search";
+    const F: &str = "md/search";
     let mut docs = vec![];
     match &a[0] {
         Value::Map(m) => {

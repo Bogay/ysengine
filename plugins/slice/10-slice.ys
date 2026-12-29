@@ -52,7 +52,7 @@ defn- impl-walls(w d n):
 # radians from upright (default 0.6), so the part right of the line (seen
 # from above, walking from a to b) sits on a slope and slides off. Options:
 # "tilt", "y" (the height where the cut meets the line; default halfway up
-# the mesh), "cap-color", "cap-uv" (as mesh-slice). Returns
+# the mesh), "cap-color", "cap-uv" (as slice/mesh). Returns
 # {"stay" mesh "fall" [mesh ...]}: what stays, and the loose pieces.
 defn slice/terrain(mesh a b opts={}):
   ys =: map(second partition(3 get(mesh "positions")))
@@ -64,16 +64,16 @@ defn slice/terrain(mesh a b opts={}):
   c =: det-cos(tilt)
   # Right of a -> b from above (y up, so right is [-dz dx] turned): [-dz 0 dx] / l.
   normal =: vector((((0 - dz) / l) * c) det-sin(tilt) ((dx / l) * c))
-  halves =: mesh-slice(mesh [a.0 y a.1] normal select-keys(opts ["cap-color" "cap-uv"]))
-  =>: hash-map("stay" get(halves "back") "fall" mesh-islands(get(halves "front")))
+  halves =: slice/mesh(mesh [a.0 y a.1] normal select-keys(opts ["cap-color" "cap-uv"]))
+  =>: hash-map("stay" get(halves "back") "fall" slice/islands(get(halves "front")))
 
 # The effects that make a cut piece a falling body: the mesh, moved to
 # its centre and uploaded as `id`, and a dynamic body of its convex hulls
 # at that centre. Draw it with {"mesh" id "pos" b.pos "rot" b.rot}.
-# opts go to the body (density, vel, friction, ...); "hulls" to mesh-hulls.
+# opts go to the body (density, vel, friction, ...); "hulls" to slice/hulls.
 defn slice/piece-fx(id mesh opts={}):
-  c =: mesh-center(mesh)
-  shapes =: map(\(hash-map("shape" "hull" "points" _)) mesh-hulls(get(c "mesh") get(opts "hulls" {"max" 8})))
+  c =: slice/center(mesh)
+  shapes =: map(\(hash-map("shape" "hull" "points" _)) slice/hulls(get(c "mesh") get(opts "hulls" {"max" 8})))
   body =: merge(dissoc(opts "hulls") {"pos" get(c "center") "shapes" shapes})
   =>: vector(merge(get(c "mesh") {"mesh-make" id}) phys-add(id body))
 

@@ -59,8 +59,8 @@ async function checks(base, where) {
   check(`${where}: plugin-file: what goes wrong`, answers.slice(3).map((a) => [a.ok, a.error]), [
     'plugin nums: gave a file, and plugin-file has no key to keep it under', 'no blob "plug/none"', 'plugin nums: no such thing',
     "plugin nums: gave back bytes that aren't an answer", "plugin nums: a plugin function gave a file's bytes: gay-server's plugin-file keeps those",
-    'plugin-file: nums-add takes only numbers, not a file', "plugin-file: nums-game-size is a same-as-game plugin's, and those take no files",
-    'plugin-file: no WebAssembly plugin of this app has a function nums-nope',
+    'plugin-file: nums/add takes only numbers, not a file', "plugin-file: nums-game/size is a same-as-game plugin's, and those take no files",
+    'plugin-file: no WebAssembly plugin of this app has a function nums/nope',
   ].map((e) => [false, e]));
   check(`${where}: sql batches, one rolled back`, await getJson(base, '/sql'), [200, { added: [1, 1], bad: false, bodies: ['one', 'two'] }]);
   check(`${where}: changes and last-id; one statement per sql`, await getJson(base, '/sql-meta'), [200, {
@@ -123,7 +123,7 @@ async function checks(base, where) {
   check(`${where}: a channel is gone once its last subscriber's request ends`, chans, [200, []]);
   const head = await fetch(base + '/crypto', { method: 'HEAD' });
   check(`${where}: HEAD`, [head.status, (await head.arrayBuffer()).byteLength], [200, 0]);
-  check(`${where}: content files and md-page`, await getJson(base, '/content'), [200, {
+  check(`${where}: content files and md/page`, await getJson(base, '/content'), [200, {
     paths: ['content/notes/tea.md', 'content/notes/two.yaml'], meta: { title: 'Tea' }, html: '<h1 id="tea">Tea</h1>\n<p>Green <strong>tea</strong>.</p>\n', none: null,
   }]);
   const css = await fetch(base + '/site.css');

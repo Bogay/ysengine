@@ -1,7 +1,7 @@
 //! Every state of a small piece of logic, a native plugin.
 //!
 //! ```yaml
-//! r =: explore(start next {"goal" won? "always" sane?})
+//! r =: explore/states(start next {"goal" won? "always" sane?})
 //! ```
 //!
 //! `next(state)` gives the moves from a state as `[label state]` pairs.
@@ -30,7 +30,7 @@ use std::hash::{Hash, Hasher};
 pub struct Explore;
 
 static FUNCTIONS: &[NativeFunction] = &[NativeFunction {
-    name: "explore",
+    name: "explore/states",
     args: "start next opts?",
     min_args: 2,
     doc: "Every state the moves of next(state), [label state] pairs, lead to from start: {\"ended\" \"complete\" \"states\" \"edges\" \"depth\" \"broken\" \"goal\" \"goals\" \"stuck\" \"stuck-at\"}. Options: \"goal\", \"always\", \"allow\", \"key\" (functions of a state), \"max-states\" (100000), \"stop\" (\"goal\").",

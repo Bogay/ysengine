@@ -3,21 +3,21 @@
 //! and every cell a unit can reach for so much movement.
 //!
 //! ```yaml
-//! nav =: nav-grid(s.rows "." {})           # rows of tiles; "." is open floor
-//! way =: nav-path(nav [1 1] [20 9])         # [[1 1] [2 1] ... [20 9]], or nil
-//! flow =: nav-flow(nav [player-cell])        # once a tick, for every chaser:
-//! step =: nav-step(flow chaser-cell)         # the next cell toward the player
+//! nav =: nav/grid(s.rows "." {})           # rows of tiles; "." is open floor
+//! way =: nav/path(nav [1 1] [20 9])         # [[1 1] [2 1] ... [20 9]], or nil
+//! flow =: nav/flow(nav [player-cell])        # once a tick, for every chaser:
+//! step =: nav/step(flow chaser-cell)         # the next cell toward the player
 //! ```
 //!
 //! A game asks for it with `requires: [nav]`. Nothing is kept between
-//! calls: the grid (`nav-grid`) and a flow field (`nav-flow`) are plain YS
+//! calls: the grid (`nav/grid`) and a flow field (`nav/flow`) are plain YS
 //! maps of a few flat vectors, so they go in the state, print, save,
 //! replay and roll back like any other value.
 //!
-//! The searches are the prelude's, done in Rust: on square cells `nav-path`
-//! gives the same cells as `tilemap-path` and `nav-flow` the same
-//! distances and next cells as `tilemap-flow` (with `nav-step` as
-//! `flow-step`), and on hexes `nav-path` gives the same hexes as the hex
+//! The searches are the prelude's, done in Rust: on square cells `nav/path`
+//! gives the same cells as `tilemap-path` and `nav/flow` the same
+//! distances and next cells as `tilemap-flow` (with `nav/step` as
+//! `flow-step`), and on hexes `nav/path` gives the same hexes as the hex
 //! package's `hex/path`. Ties break the same way, with the same number
 //! maths (whole numbers stay whole, as in YS), so every machine and the
 //! browser find the same paths, tick for tick. `examples/games/horde/tests` checks
@@ -40,70 +40,70 @@ pub struct Nav;
 
 static FUNCTIONS: &[NativeFunction] = &[
     NativeFunction {
-        name: "nav-grid",
+        name: "nav/grid",
         args: "rows passable? opts?",
         min_args: 1,
         doc: "A grid to find paths on, from rows of tiles (lists, or strings of one-letter tiles): passable? (a tile value, list, set, map or function; nil: every tile) says which tiles are open, opts \"cost\" (a map or function of the tile) what entering one costs, \"hex\" (odd-r even-r odd-q even-q) makes the cells hexes.",
         f: nav_grid,
     },
     NativeFunction {
-        name: "nav-set",
+        name: "nav/set",
         args: "nav cells cost",
         min_args: 3,
         doc: "The grid with the cell (or every cell in a list of cells) costing cost to enter; nil or false closes it.",
         f: nav_set,
     },
     NativeFunction {
-        name: "nav-cost",
+        name: "nav/cost",
         args: "nav cell",
         min_args: 2,
         doc: "What entering the cell costs, or nil when it is closed or off the grid.",
         f: nav_cost,
     },
     NativeFunction {
-        name: "nav-path",
+        name: "nav/path",
         args: "nav from to opts?",
         min_args: 3,
         doc: "The cheapest way from cell from to cell to (A*), both included, or nil. Options: \"diagonal\" (square cells), \"blocked\" (cells to go around, never to), \"max\" (cells to look at, default 10000).",
         f: nav_path,
     },
     NativeFunction {
-        name: "nav-flow",
+        name: "nav/flow",
         args: "nav goals opts?",
         min_args: 2,
-        doc: "A flow field toward a goal cell or a list of them, for nav-step and nav-dist. Options: \"diagonal\" (square cells), \"blocked\" (cells left out), \"max\" (leave out cells costing more than that).",
+        doc: "A flow field toward a goal cell or a list of them, for nav/step and nav/dist. Options: \"diagonal\" (square cells), \"blocked\" (cells left out), \"max\" (leave out cells costing more than that).",
         f: nav_flow,
     },
     NativeFunction {
-        name: "nav-cuts?",
+        name: "nav/cuts?",
         args: "nav cells goals starts opts?",
         min_args: 4,
-        doc: "Would closing cells (a cell or a list of them) cut any of starts (a cell or a list) off from every goal? Stops as soon as every start is reached. A start that is closed and not a goal counts as cut off, as nav-dist's nil does. Options: \"diagonal\" (square cells; a closed corner is never cut), \"blocked\" (cells left out).",
+        doc: "Would closing cells (a cell or a list of them) cut any of starts (a cell or a list) off from every goal? Stops as soon as every start is reached. A start that is closed and not a goal counts as cut off, as nav/dist's nil does. Options: \"diagonal\" (square cells; a closed corner is never cut), \"blocked\" (cells left out).",
         f: nav_cuts,
     },
     NativeFunction {
-        name: "nav-step",
+        name: "nav/step",
         args: "flow cell blocked?",
         min_args: 2,
         doc: "The next cell from cell toward the flow field's goal (the cell itself at a goal), or nil when it can't get there. A blocked next cell is swapped for the best free neighbour still closer, or the cell itself (wait).",
         f: nav_step,
     },
     NativeFunction {
-        name: "nav-move",
+        name: "nav/move",
         args: "nav flow x y step opts",
         min_args: 6,
-        doc: "One step of a unit at world point [x y] along a flow field, on square cells of opts \"cell\" pixels: toward the middle of nav-step's next cell, or straight to opts \"goal\" [x y] once within \"near\" pixels of it (default 1.5 cells), sliding along closed cells. \"slow\" true divides step by the cost of the cell it is on. Gives [x y], or nil when the field has no way from there.",
+        doc: "One step of a unit at world point [x y] along a flow field, on square cells of opts \"cell\" pixels: toward the middle of nav/step's next cell, or straight to opts \"goal\" [x y] once within \"near\" pixels of it (default 1.5 cells), sliding along closed cells. \"slow\" true divides step by the cost of the cell it is on. Gives [x y], or nil when the field has no way from there.",
         f: nav_move,
     },
     NativeFunction {
-        name: "nav-dist",
+        name: "nav/dist",
         args: "flow cell",
         min_args: 2,
         doc: "What getting from cell to the flow field's goal costs, or nil when it can't.",
         f: nav_dist,
     },
     NativeFunction {
-        name: "nav-reach",
+        name: "nav/reach",
         args: "nav from budget opts?",
         min_args: 3,
         doc: "Every cell reachable from cell from for at most budget, from included, cheapest first. Options: \"diagonal\" (square cells), \"blocked\" (cells left out).",
@@ -117,7 +117,7 @@ impl NativePlugin for Nav {
     }
 
     fn description(&self) -> &'static str {
-        "Pathfinding on square and hex grids, in Rust: A* paths, flow fields, moving along them and reachable cells (nav-grid, nav-path, nav-flow, nav-step, nav-move, nav-reach, nav-cuts?)."
+        "Pathfinding on square and hex grids, in Rust: A* paths, flow fields, moving along them and reachable cells (nav/grid, nav/path, nav/flow, nav/step, nav/move, nav/reach, nav/cuts?)."
     }
 
     gay_plugin::crate_info!();
@@ -584,7 +584,7 @@ fn cost_of(what: impl Fn() -> String, v: &Value) -> R<Option<Num>> {
     }
 }
 
-/// A cost to enter a cell, as `nav-grid` and `nav-set` take it: nil (or
+/// A cost to enter a cell, as `nav/grid` and `nav/set` take it: nil (or
 /// false) for closed, or a number not below 0 (two cells costing less than
 /// 0 would make a loop that gets cheaper each time round, and the search
 /// would never end).
@@ -596,7 +596,7 @@ fn step_cost(what: impl Fn() -> String, v: &Value) -> R<Option<Num>> {
 }
 
 fn nav_grid(a: &[Value]) -> R<Value> {
-    const F: &str = "nav-grid";
+    const F: &str = "nav/grid";
     // A row is a list of tiles, or a string of one-letter tiles.
     let row = |r: &Value| match r {
         Value::Str(s) => Ok(s.chars().map(|c| Value::str(c.encode_utf8(&mut [0; 4]))).collect()),
@@ -671,7 +671,7 @@ fn grid_value(w: i64, h: i64, shape: Shape, cost: Value) -> Value {
     ]))
 }
 
-/// A map's `w`, `h` and `shape`, as `nav-grid` and `nav-flow` make them.
+/// A map's `w`, `h` and `shape`, as `nav/grid` and `nav/flow` make them.
 fn dims(fname: &str, m: &Map, what: &str) -> R<(i64, i64, Shape)> {
     let bad = || err(format!("{fname}: want {what}"));
     let (Some(Value::Int(w)), Some(Value::Int(h)), Some(Value::Str(s))) = (m.get(&key("w")), m.get(&key("h")), m.get(&key("shape"))) else {
@@ -690,7 +690,7 @@ fn the_map<'a>(fname: &str, v: &'a Value, what: &str) -> R<&'a Map> {
     }
 }
 
-const A_GRID: &str = "a grid from nav-grid";
+const A_GRID: &str = "a grid from nav/grid";
 
 /// A grid value, checked, with its costs read.
 fn field(fname: &str, v: &Value) -> R<Field> {
@@ -705,7 +705,7 @@ fn field(fname: &str, v: &Value) -> R<Field> {
 }
 
 fn nav_set(a: &[Value]) -> R<Value> {
-    const F: &str = "nav-set";
+    const F: &str = "nav/set";
     let f = field(F, &a[0])?;
     let cost = step_cost(|| format!("{F}: cost"), &a[2])?.map_or(Value::Nil, Num::value);
     let m = the_map(F, &a[0], A_GRID)?;
@@ -722,7 +722,7 @@ fn nav_set(a: &[Value]) -> R<Value> {
 }
 
 fn nav_cost(a: &[Value]) -> R<Value> {
-    const F: &str = "nav-cost";
+    const F: &str = "nav/cost";
     let m = the_map(F, &a[0], A_GRID)?;
     let (w, h, shape) = dims(F, m, A_GRID)?;
     let at = Field { w, h, shape, cost: vec![] }.index(cell_of(F, &a[1])?);
@@ -737,7 +737,7 @@ fn cells_value(f: &Field, path: impl IntoIterator<Item = usize>) -> Value {
 }
 
 fn nav_path(a: &[Value]) -> R<Value> {
-    const F: &str = "nav-path";
+    const F: &str = "nav/path";
     let f = field(F, &a[0])?;
     let (from, to) = (cell_of(F, &a[1])?, cell_of(F, &a[2])?);
     let o = opts(F, a.get(3), &["diagonal", "blocked", "max"])?;
@@ -757,7 +757,7 @@ fn nav_path(a: &[Value]) -> R<Value> {
 }
 
 fn nav_flow(a: &[Value]) -> R<Value> {
-    const F: &str = "nav-flow";
+    const F: &str = "nav/flow";
     let f = field(F, &a[0])?;
     let o = opts(F, a.get(2), &["diagonal", "blocked", "max"])?;
     no_diagonal_on_hexes(F, &f, &o)?;
@@ -775,10 +775,10 @@ fn nav_flow(a: &[Value]) -> R<Value> {
 
 /// Would closing `a[1]` leave a start in `a[3]` with no way to any goal in
 /// `a[2]`? One search from the goals over the grid with those cells closed
-/// (the same steps as `nav-flow`, costs aside), stopping once every start
+/// (the same steps as `nav/flow`, costs aside), stopping once every start
 /// is reached.
 fn nav_cuts(a: &[Value]) -> R<Value> {
-    const F: &str = "nav-cuts?";
+    const F: &str = "nav/cuts?";
     let f = field(F, &a[0])?;
     let o = opts(F, a.get(4), &["diagonal", "blocked"])?;
     no_diagonal_on_hexes(F, &f, &o)?;
@@ -819,7 +819,7 @@ fn nav_cuts(a: &[Value]) -> R<Value> {
     Ok(Value::Bool(wanted > 0))
 }
 
-const A_FLOW: &str = "a flow field from nav-flow";
+const A_FLOW: &str = "a flow field from nav/flow";
 
 /// A flow field value, read in place (a step looks at a few cells only).
 struct Flow<'a> {
@@ -866,13 +866,13 @@ impl Taken<'_> {
 }
 
 fn nav_dist(a: &[Value]) -> R<Value> {
-    const F: &str = "nav-dist";
+    const F: &str = "nav/dist";
     let fl = flow(F, &a[0])?;
     Ok(fl.dist(F, cell_of(F, &a[1])?)?.map_or(Value::Nil, Num::value))
 }
 
 fn nav_step(a: &[Value]) -> R<Value> {
-    const F: &str = "nav-step";
+    const F: &str = "nav/step";
     let fl = flow(F, &a[0])?;
     let c = cell_of(F, &a[1])?;
     let Some(i) = fl.at.index(c) else { return Ok(Value::Nil) };
@@ -935,7 +935,7 @@ fn cost_at(fname: &str, at: &Field, cv: &gay_ys::Vector, cell: f64, x: f64, y: f
 }
 
 fn nav_move(a: &[Value]) -> R<Value> {
-    const F: &str = "nav-move";
+    const F: &str = "nav/move";
     let m = the_map(F, &a[0], A_GRID)?;
     let (w, h, shape) = dims(F, m, A_GRID)?;
     if shape != Shape::Square {
@@ -1015,7 +1015,7 @@ fn nav_move(a: &[Value]) -> R<Value> {
 }
 
 fn nav_reach(a: &[Value]) -> R<Value> {
-    const F: &str = "nav-reach";
+    const F: &str = "nav/reach";
     let f = field(F, &a[0])?;
     let from = cell_of(F, &a[1])?;
     let budget = num(|| format!("{F}: budget"), &a[2])?;
@@ -1115,7 +1115,7 @@ mod tests {
 
     fn cuts(g: &Value, cells: Vec<Value>, goals: Value, starts: Value, diagonal: bool) -> bool {
         let o = Value::map(Map::from_distinct(vec![(key("diagonal"), Value::Bool(diagonal))]));
-        let r = nav_cuts(&[g.clone(), Value::vec(cells), goals, starts, o]).ok().expect("nav-cuts?");
+        let r = nav_cuts(&[g.clone(), Value::vec(cells), goals, starts, o]).ok().expect("nav/cuts?");
         r.truthy()
     }
 

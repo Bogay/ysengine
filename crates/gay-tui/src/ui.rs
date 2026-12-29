@@ -38,7 +38,7 @@ pub struct Out {
 }
 
 impl Out {
-    /// Each visible item's index and area, for `tui-row`: a state's `rows`.
+    /// Each visible item's index and area, for `tui/row`: a state's `rows`.
     pub fn rows(items: &[(usize, Rect)]) -> Value {
         Value::vec(items.iter().map(|(i, r)| Value::vec([*i as i64, r.x as i64, r.y as i64, r.width as i64, r.height as i64].map(Value::Int).to_vec())).collect())
     }

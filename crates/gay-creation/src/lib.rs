@@ -2,8 +2,8 @@
 //! file to share, and such a file opened again.
 //!
 //! ```yaml
-//! made =: creation-pack({"game" GAME "kind" "works" "version" 1 "type" "json" "data" text})
-//! got =: creation-open(answer.bytes {"games" [GAME] "kinds" {"works" 1}})   # an fs read "as" "bytes"
+//! made =: creation/pack({"game" GAME "kind" "works" "version" 1 "type" "json" "data" text})
+//! got =: creation/open(answer.bytes {"games" [GAME] "kinds" {"works" 1}})   # an fs read "as" "bytes"
 //! ```
 //!
 //! The file may come from anyone: it is read in crates/gay-formats/src/creation.rs, with a fuzz case.
@@ -21,24 +21,24 @@ pub struct CreationPlugin;
 
 static FUNCTIONS: &[NativeFunction] = &[
     NativeFunction {
-        name: "creation-pack",
+        name: "creation/pack",
         args: "work",
         min_args: 1,
-        doc: "What a player made as a .gay file: {\"ok\" true \"bytes\" base64 \"size\" n \"content\" hash \"file\" hash}, or {\"ok\" false \"code\" c \"why\" text} when a text is too long (\"text\") or the data is (\"too-big\"). work has \"game\" (its package id), \"kind\", \"version\", \"type\" (\"json\", \"yaml\" or \"txt\") and \"data\" (text), and may have \"title\", \"about\", \"author\", \"license\" (an SPDX id) and \"from\" (creation-from).",
+        doc: "What a player made as a .gay file: {\"ok\" true \"bytes\" base64 \"size\" n \"content\" hash \"file\" hash}, or {\"ok\" false \"code\" c \"why\" text} when a text is too long (\"text\") or the data is (\"too-big\"). work has \"game\" (its package id), \"kind\", \"version\", \"type\" (\"json\", \"yaml\" or \"txt\") and \"data\" (text), and may have \"title\", \"about\", \"author\", \"license\" (an SPDX id) and \"from\" (creation/from).",
         f: pack,
     },
     NativeFunction {
-        name: "creation-open",
+        name: "creation/open",
         args: "bytes accepts",
         min_args: 2,
-        doc: "Reads a creation's .gay, given as base64 (as an fs read's \"bytes\"): {\"ok\" true} with creation-pack's keys, \"content\", \"file\" and \"size\", or {\"ok\" false \"code\" c \"why\" text}. accepts says what the game takes: {\"games\" [ids] \"kinds\" {kind newest-version}}.",
+        doc: "Reads a creation's .gay, given as base64 (as an fs read's \"bytes\"): {\"ok\" true} with creation/pack's keys, \"content\", \"file\" and \"size\", or {\"ok\" false \"code\" c \"why\" text}. accepts says what the game takes: {\"games\" [ids] \"kinds\" {kind newest-version}}.",
         f: open,
     },
     NativeFunction {
-        name: "creation-from",
+        name: "creation/from",
         args: "opened",
         min_args: 1,
-        doc: "The \"from\" for creation-pack of a work made out of others: a list of what creation-open gave, the main one first.",
+        doc: "The \"from\" for creation/pack of a work made out of others: a list of what creation/open gave, the main one first.",
         f: from,
     },
 ];
@@ -49,7 +49,7 @@ impl NativePlugin for CreationPlugin {
     }
 
     fn description(&self) -> &'static str {
-        "Players' creations: a blueprint or a level as a .gay file to share, and one opened again (creation-pack, creation-open, creation-from)."
+        "Players' creations: a blueprint or a level as a .gay file to share, and one opened again (creation/pack, creation/open, creation/from)."
     }
 
     gay_plugin::crate_info!();
@@ -113,11 +113,11 @@ fn source(f: &str, m: &Map, hash: &str) -> R<Source> {
     Ok(Source { hash: h, credit: credit(f, m)? })
 }
 
-/// What creation-pack reads, and what creation-open adds to it: an opened work can be packed again.
+/// What creation/pack reads, and what creation/open adds to it: an opened work can be packed again.
 const KEYS: [&str; 14] = ["game", "kind", "version", "type", "data", "title", "about", "author", "license", "from", "ok", "size", "content", "file"];
 
 fn pack(a: &[Value]) -> R<Value> {
-    const F: &str = "creation-pack";
+    const F: &str = "creation/pack";
     let m = map_arg(F, "the work", &a[0])?;
     for (k, _) in m.iter() {
         if !matches!(k, Value::Str(s) if KEYS.contains(&s.as_ref())) {
@@ -148,7 +148,7 @@ fn pack(a: &[Value]) -> R<Value> {
 }
 
 fn open(a: &[Value]) -> R<Value> {
-    const F: &str = "creation-open";
+    const F: &str = "creation/open";
     let accepts = map_arg(F, "what the game accepts", &a[1])?;
     let nil = Value::Nil;
     let mut games = Vec::new();
@@ -222,7 +222,7 @@ fn from_value(from: &[Source]) -> Value {
 }
 
 fn from(a: &[Value]) -> R<Value> {
-    const F: &str = "creation-from";
+    const F: &str = "creation/from";
     let mut works = Vec::new();
     for v in list_arg(F, "the works", &a[0])? {
         let m = map_arg(F, "each work", v)?;

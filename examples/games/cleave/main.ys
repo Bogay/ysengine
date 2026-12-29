@@ -42,7 +42,7 @@ defn box-mesh(size)::
 defn hull-shape(h): hash-map("shape" "hull" "points" h "friction" 0.7)
 
 defn piece-fx(id mesh at rot vel):
-  shapes =: map(hull-shape mesh-hulls(mesh {"max" 6 "resolution" 32}))
+  shapes =: map(hull-shape slice/hulls(mesh {"max" 6 "resolution" 32}))
   body =: phys-add(id {"pos" at "rot" rot "vel" vel "shapes" shapes "density" 2})
   =>: vector(merge(mesh {"mesh-make" id}) body)
 
@@ -78,7 +78,7 @@ defn cut-normal(n):
 # One half of a cut piece as a new piece: where its centre is in the
 # world, pushed off the cut along the normal (away from the other half).
 defn half-fx(b half id push):
-  c =: mesh-center(half)
+  c =: slice/center(half)
   at =: v3-add(b.pos quat-rotate(b.rot c.center))
   =>: piece-fx(id c.mesh at b.rot v3-add(b.vel push))
 
@@ -88,12 +88,12 @@ defn cut(s):
   if b:
     then:
       n =: cut-normal(s.cuts)
-      halves =: mesh-slice(get(s.pieces id) [0 0 0] quat-rotate(quat-conj(b.rot) n) {"cap-color" INSIDE})
+      halves =: slice/mesh(get(s.pieces id) [0 0 0] quat-rotate(quat-conj(b.rot) n) {"cap-color" INSIDE})
       fid =: str("p" ((2 * s.cuts) + 1))
       bid =: str("p" ((2 * s.cuts) + 2))
       front =: half-fx(b halves.front fid v3-scale(n 1.2))
       back =: half-fx(b halves.back bid v3-scale(n -1.2))
-      ps =: assoc(dissoc(s.pieces id) fid mesh-center(halves.front).mesh bid mesh-center(halves.back).mesh)
+      ps =: assoc(dissoc(s.pieces id) fid slice/center(halves.front).mesh bid slice/center(halves.back).mesh)
       st =: merge(s {"cuts" (s.cuts + 1) "pieces" ps})
       =>: apply(fx st concat([phys-remove(id) mesh-free(id)] front back))
     else: s

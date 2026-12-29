@@ -59,7 +59,7 @@ pub fn from_cells(cells: &[Cell], o: &Opts) -> Vec<VCell> {
     out
 }
 
-/// The cells of a grid value from `tui-buffer`, with its size, cell size
+/// The cells of a grid value from `tui/buffer`, with its size, cell size
 /// and cursor.
 pub struct GridIn {
     pub cols: u16,
@@ -70,7 +70,7 @@ pub struct GridIn {
 }
 
 pub fn from_grid(fname: &str, g: &Value) -> R<GridIn> {
-    let bad = |what: &str| err::<GridIn>(format!("{fname}: want a grid from tui-buffer ({what}), got {}", show(g)));
+    let bad = |what: &str| err::<GridIn>(format!("{fname}: want a grid from tui/buffer ({what}), got {}", show(g)));
     let Value::Map(m) = g else { return bad("a map") };
     let get = |k: &str| m.get(&Value::str(k));
     let int = |v: Option<&Value>| match v {
@@ -97,7 +97,7 @@ pub fn from_grid(fname: &str, g: &Value) -> R<GridIn> {
         return bad("cell");
     }
     let ints = |k: &str| -> R<Vec<i64>> {
-        let Some(Value::Vec(v)) = get(k) else { return err(format!("{fname}: want a grid from tui-buffer (its {k}), got {}", show(g))) };
+        let Some(Value::Vec(v)) = get(k) else { return err(format!("{fname}: want a grid from tui/buffer (its {k}), got {}", show(g))) };
         if v.len() != n {
             return err(format!("{fname}: the grid's {k} has {} cells, not {n}", v.len()));
         }

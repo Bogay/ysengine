@@ -22,10 +22,10 @@ defn ui(s)::
     block: {borders: all, border-type: rounded, title: Bag}
 
 defn view(s):
-  get(tui(ui(s) {"cols" 14 "rows" 6 "x" 8 "y" 8}) "view")
+  get(tui/draw(ui(s) {"cols" 14 "rows" 6 "x" 8 "y" 8}) "view")
 
 # In the REPL, or a test, the same as text:
-tui-text(tui-buffer(ui(S) {"cols" 14 "rows" 6}))
+tui/text(tui/buffer(ui(S) {"cols" 14 "rows" 6}))
 ```
 
 ```text
@@ -39,12 +39,12 @@ Items: 3
 
 | Function | Gives |
 | --- | --- |
-| `tui(ui opts)` | the ui drawn: `{"view" [cmd] "areas" {id [col row w h]} "states" {id {...}} "cursor" [col row] "cols" n "rows" n "cell" [w h] "x" n "y" n}`. `view` is the draw commands, one `group` at `opts`' `x`, `y`; `areas` and `states` are below. (It also has `hits` and `layers`, for `tui-hit`) |
-| `tui-hit(r x y)` | for a result of `tui` and a point on the canvas (`in.mouse.x`, `in.mouse.y`): `{"cell" [col row] "ids" [id ...]}`, the ids of the nodes over that cell, innermost first, or nil off the grid. A node placed with `area:` covers what is under it: over a popup, only the popup's ids come back |
-| `tui-row(r id x y)` | for a result of `tui`, the id of a list or table and a point on the canvas: the index of the item or row there, or nil (a border, the header, past the last item) |
-| `tui-buffer(ui opts)` | the ui drawn into a grid of cells (below), without drawing it on screen |
-| `tui-view(g opts)` | the draw commands for a grid from `tui-buffer`; its size and cell size come from the grid, the rest from `opts` (optional). `tui` is `tui-buffer` then `tui-view` |
-| `tui-text(g)` | a grid as text: its lines, without trailing spaces, joined by newlines |
+| `tui/draw(ui opts)` | the ui drawn: `{"view" [cmd] "areas" {id [col row w h]} "states" {id {...}} "cursor" [col row] "cols" n "rows" n "cell" [w h] "x" n "y" n}`. `view` is the draw commands, one `group` at `opts`' `x`, `y`; `areas` and `states` are below. (It also has `hits` and `layers`, for `tui/hit`) |
+| `tui/hit(r x y)` | for a result of `tui` and a point on the canvas (`in.mouse.x`, `in.mouse.y`): `{"cell" [col row] "ids" [id ...]}`, the ids of the nodes over that cell, innermost first, or nil off the grid. A node placed with `area:` covers what is under it: over a popup, only the popup's ids come back |
+| `tui/row(r id x y)` | for a result of `tui`, the id of a list or table and a point on the canvas: the index of the item or row there, or nil (a border, the header, past the last item) |
+| `tui/buffer(ui opts)` | the ui drawn into a grid of cells (below), without drawing it on screen |
+| `tui/view(g opts)` | the draw commands for a grid from `tui/buffer`; its size and cell size come from the grid, the rest from `opts` (optional). `tui` is `tui/buffer` then `tui/view` |
+| `tui/text(g)` | a grid as text: its lines, without trailing spaces, joined by newlines |
 
 ## Describing a ui
 
@@ -101,7 +101,7 @@ cell), `dot`, `block`, `bar`, `half-block` (2 a cell), `quadrant` (2 x 2), `sext
   cells it blanks first): a popup. It takes no size in its parent's layout, so it can be one
   more child than there are sizes, and a nil child past the sizes is nothing, so
   `if(s.open popup(s) nil)` fits anywhere. An area past the grid is cut to it.
-- `id`: names it, for `areas`, `states`, `tui-hit` and `tui-row`. Two nodes can't have the
+- `id`: names it, for `areas`, `states`, `tui/hit` and `tui/row`. Two nodes can't have the
   same id.
 
 **Text** is a string (a newline starts a new line), a styled span `[string style]`, or a
@@ -163,7 +163,7 @@ A grid has at least 1 and at most 1000 cells each way, and at most 250,000 in al
 
 ## How it is drawn
 
-`tui` and `tui-view` draw the grid with a handful of commands in one `group`:
+`tui` and `tui/view` draw the grid with a handful of commands in one `group`:
 
 - **Backgrounds**: one `rect` for the whole grid in `bg`, then one `rects` with a rect for each
   run of cells on a row with another background.
@@ -195,7 +195,7 @@ desktop release build: call `tui` once a frame, in `view`.
 
 ## The grid
 
-`tui-buffer` gives a flat map, so it is cheap to keep and to read in YS:
+`tui/buffer` gives a flat map, so it is cheap to keep and to read in YS:
 
 | Key | Holds |
 | --- | --- |
@@ -212,9 +212,9 @@ too, on the state it was given, to see the screen as the player does:
 
 ```yaml
 defn update(s in):
-  r =: tui(ui(s) OPTS)
-  hit =: tui-hit(r in.mouse.x in.mouse.y)     # {"cell" [col row] "ids" ["items" ...]}
-  row =: tui-row(r "items" in.mouse.x in.mouse.y)
+  r =: tui/draw(ui(s) OPTS)
+  hit =: tui/hit(r in.mouse.x in.mouse.y)     # {"cell" [col row] "ids" ["items" ...]}
+  row =: tui/row(r "items" in.mouse.x in.mouse.y)
   merge s::
     sel:: if((in.mouse.pressed && row) row s.sel)
     off:: get-in(r ["states" "items" "offset"])
@@ -223,7 +223,7 @@ defn update(s in):
 - **`areas`**: each id's area, `[col row w h]` in cells.
 - **`states`**: for each list and table with an id, its state after drawing: `selected`,
   `offset` (ratatui scrolls to keep the selection in view), a table's `selected-column`, and
-  `rows`, the items on screen as `[index col row w h]` (what `tui-row` reads). Write `offset`
+  `rows`, the items on screen as `[index col row w h]` (what `tui/row` reads). Write `offset`
   back into the state and give it to the ui as `offset`, or the list starts from the top
   each time and jumps when the selection moves up.
 - **Keys** are the game's own, as always: `in.pressed.down` moves `s.sel`, and so on.
@@ -242,7 +242,7 @@ cells.
 
 - The plugin keeps nothing between calls. A list's or table's `selected` and `offset` live
   in the game's state and go into the ui each time. Its results are plain data, the same
-  on every machine, so lockstep and rollback games can use `tui-hit` and `states` in
+  on every machine, so lockstep and rollback games can use `tui/hit` and `states` in
   `update`.
 - Numbers ratatui can't take are cut to what fits (a gauge past 1, a bar wider than its
   area, a row taller than the grid), and a proptest of random uis checks no ui can crash it.
