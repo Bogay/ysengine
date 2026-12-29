@@ -262,6 +262,20 @@ mod tests {
         assert_eq!(inst.call("b-one", &[]).unwrap(), serde_json::json!(20));
     }
 
+    /// `defasks-` is private as `defn-` is (with a stand-in for the server prelude's `asks`).
+    #[test]
+    fn a_defasks_function_can_be_private() {
+        let mut inst = gay_ys_host::Instance::new();
+        let files = [
+            ("a", "10-a.ys", "defn asks(x): x\ndefn a-one(): two() + 1\n"),
+            ("a", "20-a.ys", "defasks- two(): 2\n"),
+            ("b", "10-b.ys", "defn b-one(): two()\ndefasks- two(): 20\n"),
+        ];
+        load(&mut inst, &files).unwrap();
+        assert_eq!(inst.call("a-one", &[]).unwrap(), serde_json::json!(3));
+        assert_eq!(inst.call("b-one", &[]).unwrap(), serde_json::json!(20));
+    }
+
     #[test]
     fn no_two_packages_share_a_public_name() {
         let all: Vec<_> = PACKAGES.iter().flat_map(|p| p.files.iter().map(move |(f, src)| (p.name, *f, *src))).collect();
@@ -294,7 +308,7 @@ mod tests {
         for p in PACKAGES {
             for (_, text) in p.files {
                 for line in text.lines() {
-                    let name = match line.strip_prefix("defn- ").or(line.strip_prefix("defn ")) {
+                    let name = match ["defn- ", "defn ", "defasks- ", "defasks "].iter().find_map(|p| line.strip_prefix(p)) {
                         Some(rest) => rest.split(['(', ':']).next(),
                         None if line.starts_with(|c: char| c.is_ascii_alphabetic()) => line.split_once(" =:").map(|(n, _)| n),
                         None => None,

@@ -261,6 +261,19 @@ defn issue-token(req account):
       json(500 hash-map('error' 'no token'))
 ```
 
+A function that is one `asks:` block from its first line to its last is written with `defasks`
+(`defasks-` for a private one). Its first line then says that it waits:
+
+```yaml
+defasks issue-token(req account):
+  hex =: ask(random-hex(24))
+  token =: str('cs_' hex)
+  =>: token
+```
+
+It compiles to `defn` with an `asks:` block inside and does the same. A game has no
+`asks:`, so there the lint says `unknown name asks`.
+
 As the block runs, each line's value is looked at:
 
 - an ask (`ask(..)`, `ask-all([..])`, or a call of a function that asks, such as one with

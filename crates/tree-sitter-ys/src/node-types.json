@@ -3744,6 +3744,14 @@
     "extra": true
   },
   {
+    "type": "defasks",
+    "named": false
+  },
+  {
+    "type": "defasks-",
+    "named": false
+  },
+  {
     "type": "defmacro",
     "named": false
   },

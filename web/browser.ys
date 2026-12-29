@@ -12,14 +12,13 @@
 requires =:: [webdriver, ../tests/server/harness.ys]
 
 # Serve the repo with web/serve.py: the address of its web/ folder.
-defn serve-web():
-  asks:
-    port =: free-port()
-    dir =: scratch()
-    base =: "http://localhost:$port/web/"
-    argv =: vector('python3' 'web/serve.py' port)
-    s =: start('web/serve.py' argv base '' dir {})
-    =>: s.base
+defasks serve-web():
+  port =: free-port()
+  dir =: scratch()
+  base =: "http://localhost:$port/web/"
+  argv =: vector('python3' 'web/serve.py' port)
+  s =: start('web/serve.py' argv base '' dir {})
+  =>: s.base
 
 # A site of files for pages of another origin: {"base" (its address) "dir" (the
 # folder to put them in)}.
@@ -30,112 +29,101 @@ NO-ROUTES =:: |
   !ys-0
   routes =:: []
 
-defn serve-files():
-  asks:
-    server =: find-gay-server()
-    port =: free-port()
-    app =: scratch()
-    files =: "$app/files"
-    ask: make-dir(files)
-    ask: write-file("$app/app.yaml" FILES-APP)
-    ask: write-file("$app/main.ys" NO-ROUTES)
-    argv =: vector(server 'dev' app '--port' port '--quiet')
-    s =: start('files for other origins' argv "http://127.0.0.1:$port" '/' app {})
-    =>: hash-map('base' s.base 'dir' files)
+defasks serve-files():
+  server =: find-gay-server()
+  port =: free-port()
+  app =: scratch()
+  files =: "$app/files"
+  ask: make-dir(files)
+  ask: write-file("$app/app.yaml" FILES-APP)
+  ask: write-file("$app/main.ys" NO-ROUTES)
+  argv =: vector(server 'dev' app '--port' port '--quiet')
+  s =: start('files for other origins' argv "http://127.0.0.1:$port" '/' app {})
+  =>: hash-map('base' s.base 'dir' files)
 
 # Write one of the site's files, and wait until the site answers with it.
-defn put-file(site name text):
-  asks:
-    ask: write-file("$(site.dir)/$name" text)
-    served: site name text 100
+defasks put-file(site name text):
+  ask: write-file("$(site.dir)/$name" text)
+  served: site name text 100
 
-defn served(site name text tries):
-  asks:
-    ask: fetch("$(site.base)/$name" {'as' 'file' 'to' "$(site.dir)/../served"})
-    now =: ask(read-file("$(site.dir)/../served"))
-    when now != text:
-      when tries < 1:
-        exit: 1 "FAIL the site still has the old $name"
-      ask: sleep(50)
-      served: site name text (tries - 1)
+defasks served(site name text tries):
+  ask: fetch("$(site.base)/$name" {'as' 'file' 'to' "$(site.dir)/../served"})
+  now =: ask(read-file("$(site.dir)/../served"))
+  when now != text:
+    when tries < 1:
+      exit: 1 "FAIL the site still has the old $name"
+    ask: sleep(50)
+    served: site name text (tries - 1)
 
 # examples/server/relay with a database of its own: its ws:// address. more are options
 # of gay-server's, such as ['--lag' '100'].
-defn start-relay(more=[]):
-  asks:
-    server =: find-gay-server()
-    port =: free-port()
-    dir =: scratch()
-    argv =: concat(vector(server 'run' 'examples/server/relay' '--port' port '--host' '127.0.0.1' '--db' "$dir/relay.sqlite" '--quiet') more)
-    s =: start('relay' vec(argv) "http://127.0.0.1:$port" '/' dir {})
-    =>: clojure::string/replace(s.base /^http/ 'ws')
+defasks start-relay(more=[]):
+  server =: find-gay-server()
+  port =: free-port()
+  dir =: scratch()
+  argv =: concat(vector(server 'run' 'examples/server/relay' '--port' port '--host' '127.0.0.1' '--db' "$dir/relay.sqlite" '--quiet') more)
+  s =: start('relay' vec(argv) "http://127.0.0.1:$port" '/' dir {})
+  =>: clojure::string/replace(s.base /^http/ 'ws')
 
 # Chrome without a window, on a driver port of its own; opts are wd-start's.
 # A container's root can't have Chrome's sandbox, and the pages are the repo's own. Without a
 # GPU, a newer Chrome (159) draws WebGL only when it is told that software may.
-defn open-browser(opts={}):
-  asks:
-    driver =: get(ENV 'CHROMEDRIVER' 'chromedriver')
-    r =: ask(sh("command -v '$driver'" {'capture' true 'check' false}))
-    when not(r.ok):
-      skip 'chromedriver': "no $driver (it comes with Chrome for Testing)"
-      exit: 0
-    port =: free-port()
-    args =: vec(concat(['--no-sandbox' '--mute-audio' '--enable-unsafe-swiftshader'] get(opts 'args')))
-    b =: wd-start(merge({'port' port} opts {'args' args}))
-    # A page may answer later than a script's 30 s: a game's first load compiles the engine.
-    ask-it: b 'post' '/timeouts' {'script' 120000 'pageLoad' 120000}
-    =>: b
+defasks open-browser(opts={}):
+  driver =: get(ENV 'CHROMEDRIVER' 'chromedriver')
+  r =: ask(sh("command -v '$driver'" {'capture' true 'check' false}))
+  when not(r.ok):
+    skip 'chromedriver': "no $driver (it comes with Chrome for Testing)"
+    exit: 0
+  port =: free-port()
+  args =: vec(concat(['--no-sandbox' '--mute-audio' '--enable-unsafe-swiftshader'] get(opts 'args')))
+  b =: wd-start(merge({'port' port} opts {'args' args}))
+  # A page may answer later than a script's 30 s: a game's first load compiles the engine.
+  ask-it: b 'post' '/timeouts' {'script' 120000 'pageLoad' 120000}
+  =>: b
 
 # wd-ask for its effect alone.
-defn ask-it(b method path body):
-  asks:
-    r =: wd-ask(b method path body)
-    =>: r
+defasks ask-it(b method path body):
+  r =: wd-ask(b method path body)
+  =>: r
 
 # Open a page afresh: an address that differs from the last one after its # alone
 # would not load again.
-defn fresh-page(b url):
-  asks:
-    wd-go: b 'about:blank'
-    wd-go: b url
+defasks fresh-page(b url):
+  wd-go: b 'about:blank'
+  wd-go: b url
 
 # Wait until the page's game has a state. A game that doesn't start ends the
 # test with what the page says about it.
-defn wait-game(b):
-  asks:
-    # The page gives up first, so that it can be asked.
-    wd-wait: b 'return !!window.game?.hasState || performance.now() > 110000' {'timeout' 120}
-    ok =: wd-js(b 'return !!window.game?.hasState')
-    when not(ok):
-      said =: text-of(b '#status')
-      shown =: text-of(b 'body')
-      logs =: page-logs(b)
-      told =: clojure::string/join("\n" concat([str(said || shown)] logs))
-      exit: 1 "no game after 110 s, and the page says\n$told"
+defasks wait-game(b):
+  # The page gives up first, so that it can be asked.
+  wd-wait: b 'return !!window.game?.hasState || performance.now() > 110000' {'timeout' 120}
+  ok =: wd-js(b 'return !!window.game?.hasState')
+  when not(ok):
+    said =: text-of(b '#status')
+    shown =: text-of(b 'body')
+    logs =: page-logs(b)
+    told =: clojure::string/join("\n" concat([str(said || shown)] logs))
+    exit: 1 "no game after 110 s, and the page says\n$told"
 
 # Open a page with a game on it, and wait for the game.
-defn open-game(b url):
-  asks:
-    fresh-page: b url
-    wait-game: b
+defasks open-game(b url):
+  fresh-page: b url
+  wait-game: b
 
 # Run JavaScript that may use `await` in the page, args its `arguments`: what it returns.
 defn page-js(b code args=[]): wd-js(b "return (async function () {$code}).apply(null, arguments)" args)
 
 # Run JavaScript until it returns something true, secs at most: what it returned last.
-defn until-js(b code secs):
-  asks:
-    v =: wd-js(b code)
-    if v || (secs <= 0):
-      =>: v
-      until-again: b code secs
-
-defn until-again(b code secs):
-  asks:
-    ask: sleep(50)
-    v =: until-js(b code (secs - 0.05))
+defasks until-js(b code secs):
+  v =: wd-js(b code)
+  if v || (secs <= 0):
     =>: v
+    until-again: b code secs
+
+defasks until-again(b code secs):
+  ask: sleep(50)
+  v =: until-js(b code (secs - 0.05))
+  =>: v
 
 # Run JavaScript in every page opened from now on, before its own scripts.
 defn before-pages(b source): ask-it(b 'post' '/goog/cdp/execute' {'cmd' 'Page.addScriptToEvaluateOnNewDocument' 'params' {'source' source}})
@@ -173,46 +161,40 @@ defn this-window(b): wd-ask(b 'get' '/window')
 defn go-to(b w): ask-it(b 'post' '/window' {'handle' w})
 
 # Open an empty tab and go to it: its window.
-defn new-tab(b):
-  asks:
-    w =: wd-ask(b 'post' '/window/new' {'type' 'tab'})
-    go-to: b w.handle
-    =>: w.handle
+defasks new-tab(b):
+  w =: wd-ask(b 'post' '/window/new' {'type' 'tab'})
+  go-to: b w.handle
+  =>: w.handle
 
 # ---- a page's elements, by selector; a selector that finds nothing stops the script
 
-defn element(b selector):
-  asks:
-    e =: wd-ask(b 'post' '/element' {'using' 'css selector' 'value' selector})
-    =>: first(vals(e))
+defasks element(b selector):
+  e =: wd-ask(b 'post' '/element' {'using' 'css selector' 'value' selector})
+  =>: first(vals(e))
 
 # A real click in the middle of it.
-defn click-on(b selector):
-  asks:
-    e =: element(b selector)
-    ask-it: b 'post' "/element/$e/click" {}
+defasks click-on(b selector):
+  e =: element(b selector)
+  ask-it: b 'post' "/element/$e/click" {}
 
 # Click what opens a page (a link, a form's button), and wait for that page: the click is
 # answered before a form's page starts to load.
-defn click-through(b selector):
-  asks:
-    wd-js: b 'window.pageBeforeClick = true;'
-    click-on: b selector
-    wd-wait: b "return !window.pageBeforeClick && document.readyState === 'complete'" {'timeout' 60}
+defasks click-through(b selector):
+  wd-js: b 'window.pageBeforeClick = true;'
+  click-on: b selector
+  wd-wait: b "return !window.pageBeforeClick && document.readyState === 'complete'" {'timeout' 60}
 
 # Type a text into a field, in place of what it held.
-defn fill(b selector text):
-  asks:
-    e =: element(b selector)
-    ask-it: b 'post' "/element/$e/clear" {}
-    ask-it: b 'post' "/element/$e/value" {'text' text}
+defasks fill(b selector text):
+  e =: element(b selector)
+  ask-it: b 'post' "/element/$e/clear" {}
+  ask-it: b 'post' "/element/$e/value" {'text' text}
 
 # Choose a file for a file field.
-defn choose-file(b selector path):
-  asks:
-    e =: element(b selector)
-    r =: ask(run(['realpath' path] {'capture' true}))
-    ask-it: b 'post' "/element/$e/value" {'text' clojure::string/trim(r.out)}
+defasks choose-file(b selector path):
+  e =: element(b selector)
+  r =: ask(run(['realpath' path] {'capture' true}))
+  ask-it: b 'post' "/element/$e/value" {'text' clojure::string/trim(r.out)}
 
 # In pages opened from now on, a game that asks the player for a file (web/fs.js pickFile)
 # leaves its field waiting, with no window of the system's: pick-file answers it. A download
@@ -223,31 +205,27 @@ KEEP-CHOOSERS =:: |
   delete window.showSaveFilePicker;
 defn keep-choosers(b): before-pages(b KEEP-CHOOSERS)
 
-defn pick-file(b path):
-  asks:
-    wd-wait: b "return document.querySelector('input[type=file]')" {'timeout' 30}
-    choose-file: b 'input[type=file]' path
+defasks pick-file(b path):
+  wd-wait: b "return document.querySelector('input[type=file]')" {'timeout' 30}
+  choose-file: b 'input[type=file]' path
 
 # Put what the pages download in a folder.
-defn keep-downloads(b dir):
-  asks:
-    r =: ask(run(['realpath' dir] {'capture' true}))
-    p =: hash-map('behavior' 'allow' 'downloadPath' clojure::string/trim(r.out))
-    ask-it: b 'post' '/goog/cdp/execute' {'cmd' 'Browser.setDownloadBehavior' 'params' p}
+defasks keep-downloads(b dir):
+  r =: ask(run(['realpath' dir] {'capture' true}))
+  p =: hash-map('behavior' 'allow' 'downloadPath' clojure::string/trim(r.out))
+  ask-it: b 'post' '/goog/cdp/execute' {'cmd' 'Browser.setDownloadBehavior' 'params' p}
 
 # Does the file appear within secs?
-defn file-appears(path secs):
-  asks:
-    there =: ask(file-exists?(path))
-    if there || (secs <= 0):
-      =>: there
-      appears-later: path secs
-
-defn appears-later(path secs):
-  asks:
-    ask: sleep(100)
-    there =: file-appears(path (secs - 0.1))
+defasks file-appears(path secs):
+  there =: ask(file-exists?(path))
+  if there || (secs <= 0):
     =>: there
+    appears-later: path secs
+
+defasks appears-later(path secs):
+  ask: sleep(100)
+  there =: file-appears(path (secs - 0.1))
+  =>: there
 
 # The path of the page's address, and where it is served from.
 defn page-path(b): wd-js(b 'return location.pathname')
@@ -256,10 +234,9 @@ defn page-origin(b): wd-js(b 'return location.origin')
 defn page-status(b): wd-js(b "return performance.getEntriesByType('navigation')[0].responseStatus")
 
 # The page's console since the last look, as texts.
-defn page-logs(b):
-  asks:
-    logs =: wd-logs(b)
-    =>: mapv(\(str(get(_ 'message'))) logs)
+defasks page-logs(b):
+  logs =: wd-logs(b)
+  =>: mapv(\(str(get(_ 'message'))) logs)
 
 defn logged?(logs pattern): boolean(some(\(says(_ pattern)) logs))
 

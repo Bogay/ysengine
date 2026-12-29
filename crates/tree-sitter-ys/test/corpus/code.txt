@@ -163,3 +163,29 @@ W =: 1
       (symbol)
       (operator)
       (number))))
+
+================================================================================
+A function that is one asks block
+================================================================================
+
+!ys-0
+defasks load(p):
+  x =: ask(p)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (header)
+  (mapping
+    (function_definition
+      (symbol)
+      (parameters
+        (symbol))
+      (mapping
+        (assignment
+          (symbol)
+          (operator)
+          (call
+            (symbol)
+            (arguments
+              (symbol))))))))

@@ -120,12 +120,13 @@ fn answer_with(req: &Value, own: &str, main: Option<&str>, beside: &[(String, St
     disk.extend(stubs.iter().cloned());
     // A script's files are read as a plugin's, before its own code. Each has
     // a `requires` line of its own, which is no definition the others lose,
-    // and its `defn-` names are the whole script's, as `defn`'s are.
+    // and its `defn-` and `defasks-` names are the whole script's, as `defn`'s are.
     for (path, text) in beside {
-        let line = |l: &str| match l.strip_prefix("defn- ") {
-            Some(rest) => format!("defn {rest}"),
-            None if l.starts_with("requires") => String::new(),
-            None => l.to_string(),
+        let line = |l: &str| match (l.strip_prefix("defn- "), l.strip_prefix("defasks- ")) {
+            (Some(rest), _) => format!("defn {rest}"),
+            (_, Some(rest)) => format!("defasks {rest}"),
+            _ if l.starts_with("requires") => String::new(),
+            _ => l.to_string(),
         };
         let text: Vec<String> = text.lines().map(line).collect();
         disk.push((format!("plugins/beside/{}", path.replace('/', ":")), text.join("\n")));

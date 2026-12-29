@@ -131,6 +131,27 @@ fn rejects_what_glojure_rejects() {
     }
 }
 
+/// `defasks f(x): BODY` compiles to what `defn f(x):` with an `asks:` block does.
+#[test]
+fn defasks_is_defn_with_an_asks_block() {
+    for (short, long) in [
+        ("defasks f(a):\n  x =: g(a)\n  =>: x + 1\n", "defn f(a):\n  asks:\n    x =: g(a)\n    =>: x + 1\n"),
+        ("defasks f(a): g(a)\n", "defn f(a):\n  asks: g(a)\n"),
+        ("defasks- f():\n  say: 1\n  say: 2\n", "defn- f():\n  asks:\n    say: 1\n    say: 2\n"),
+        ("defasks p/f(a b=2 & c):\n  g: a b c\n", "defn p/f(a b=2 & c):\n  asks:\n    g: a b c\n"),
+        ("defasks f(a):\n  if a:\n    g: a\n    h: a\n", "defn f(a):\n  asks:\n    if a:\n      g: a\n      h: a\n"),
+        ("defasks f:\n  (a): g(a)\n  (a b):\n    x =: g(a)\n    =>: x + b\n", "defn f:\n  (a):\n    asks: g(a)\n  (a b):\n    asks:\n      x =: g(a)\n      =>: x + b\n"),
+        ("defasks f(a):\n  :: Says f.\n  g: a\n", "defn f(a):\n  :: Says f.\n  asks:\n    g: a\n"),
+        // Called before its line: declared, as a defn is.
+        ("defn main(): f(1)\ndefasks f(a): g(a)\n", "defn main(): f(1)\ndefn f(a):\n  asks: g(a)\n"),
+        ("defasks main():\n  g: 1\n", "defn main():\n  asks:\n    g: 1\n"),
+    ] {
+        let got = compiled(&format!("!ys-0\n{short}"));
+        assert!(!got.starts_with("ERROR"), "{short}: {got}");
+        assert_eq!(got, compiled(&format!("!ys-0\n{long}")), "{short}");
+    }
+}
+
 #[test]
 fn compile_blocks_mapped_preserves_code_and_records_spans() {
     let src = "!ys-0\ndefn step(x):\n  x + 1\n=>: step(2)\n";
