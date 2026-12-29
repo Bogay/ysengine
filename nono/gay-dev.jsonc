@@ -1,0 +1,48 @@
+// Work on the engine or a game, yourself or with an agent: docs/nono.md.
+{
+  "extends": "default",
+  "meta": {
+    "name": "gay-dev",
+    "version": "0.1.0",
+    "description": "GAY Engine: work on the engine or a game, for you or an agent; writes only the project folder, network only to crates.io and GitHub"
+  },
+  "groups": { "include": ["git_config", "rust_runtime"], "exclude": ["system_read_linux_core", "system_write_linux"] },
+  "allow_gpu": true,
+  "filesystem": {
+    "allow": ["$WORKDIR", "/tmp", "/dev/shm"],
+    "read": [
+      "/usr", "/bin", "/sbin", "/lib", "/lib64", "/opt", "/sys", "/dev/dri", "/etc/nvidia",
+      "/etc/ld.so.cache", "/etc/passwd", "/etc/group", "/etc/hosts", "/etc/nsswitch.conf", "/etc/localtime", "/etc/os-release", "/etc/fonts",
+      "/etc/alternatives", "/etc/alsa", "/etc/asound.conf", "/etc/pipewire", "/etc/pulse",
+      "/etc/vulkan", "/etc/glvnd", "/etc/egl", "/etc/drirc",
+      "/etc/ssl", "/etc/pki", "/etc/ca-certificates",
+      "$HOME/.local/share/fonts",
+      "/dev/null", "/dev/zero", "/dev/full", "/dev/random", "/dev/urandom", "/dev/tty", "/dev/pts",
+      "/proc/self", "/proc/cpuinfo", "/proc/meminfo", "/proc/stat", "/proc/loadavg", "/proc/filesystems"
+    ],
+    "write": ["/dev/null", "/dev/tty", "/dev/pts"],
+    "allow_file": ["/dev/nvidia-modeset"]
+  },
+  "environment": {
+    "set_vars": {
+      "TMPDIR": "/tmp",
+      // Not ~/.cargo: a crate changed in there would be built into other projects.
+      "CARGO_HOME": "$WORKDIR/target/cargo-home",
+      // Without --allow-gpu Mesa warns of each card it can't open; a test reads what comes first.
+      "EGL_LOG_LEVEL": "fatal",
+      "XDG_DATA_HOME": "$WORKDIR/target/data",
+      "XDG_CACHE_HOME": "$WORKDIR/target/cache"
+    }
+  },
+  "network": {
+    "allow_domain": [
+      "index.crates.io", "static.crates.io", "crates.io",
+      "github.com", "api.github.com", "codeload.github.com", "raw.githubusercontent.com",
+      "objects.githubusercontent.com", "release-assets.githubusercontent.com"
+    ]
+  },
+  // "external" turns off nono's own socket filter, which has no way to allow UDP on localhost (the
+  // relay's WebTransport tests need it). The network namespace is what holds the network then: it has
+  // only its own loopback, and nono's proxy is the one way out. So the two go together: never take "network" out alone.
+  "linux": { "sandbox_policy": "external", "isolate": { "network": true, "loopback": true, "mounts": true, "ipc": true, "extra_masks": ["/run", "/dev/shm"] } }
+}

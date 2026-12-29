@@ -1324,8 +1324,9 @@ engine -> {"close":"f"}
   plugin (nothing is installed or built), and a bundle carries it.
 - In the browser, a process source answers `{"ok" false "error" "source tail
   runs a program, which only the desktop engine does (not the browser)"}`.
-- Sandboxing is future work: a process source can do what its program can.
-  Use ones you trust, as with any program.
+- The engine doesn't sandbox it: a process source can do what its program can.
+  Use ones you trust, as with any program, or run the game [in a nono sandbox](nono.md),
+  which holds its programs too.
 
 `examples/games/logtail` is the example: a Python source that reads and follows
 `log.txt`, a stream the game shows as lines arrive.

@@ -21,7 +21,8 @@ if ! cargo "+$RUST" --version >/dev/null 2>&1 || ! rustup target list --installe
   rustup toolchain install "$RUST" --profile minimal --target "$WASM" --no-self-update
 fi
 export CARGO_TARGET_DIR="$PWD/target/wasm-plugins"
-paths="--remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src=/registry --remap-path-prefix=$PWD=/engine"
+# The last match wins, so cargo's folder comes second: it may be inside the checkout.
+paths="--remap-path-prefix=$PWD=/engine --remap-path-prefix=${CARGO_HOME:-$HOME/.cargo}/registry/src=/registry"
 # With the rust-src component installed, rustc names the standard library's files by where they
 # are here, and without it as /rustc/COMMIT.
 std=$(rustc "+$RUST" --print sysroot)/lib/rustlib/src/rust
