@@ -17,7 +17,8 @@
 # request's, or nil), done (what the last one did), source (the Add box's
 # text), force (replace changed files too), accept (take what an update
 # asks for beyond the installed version: docs/plugins.md, "Updates that ask
-# for more").
+# for more"), files (show the files the editor's own plugins may touch in
+# place of the game's plugins), files-scroll.
 
 PKG-TEXT =: "#e8ebf5"
 PKG-DIM =: "#7a8197"
@@ -48,7 +49,9 @@ defn ed-packages-update(s in):
     then:
       err =: get(a "error")
       st =: merge(st {"asking" nil "error" err "done" if(err nil get(st "asking"))})
-      st =: if(err st assoc(st "list" get(a "packages" [])))
+      st =: if(get(a "packages") assoc(st "list" get(a "packages")) st)
+      # An "allow" answers with every list the user set (s.allow, 25-tools.ys).
+      s =: if(get(a "allow") assoc(s "allow" get(a "allow")) s)
       =>: vector(pkg-set(s st) [])
     else: vector(s [])
 
@@ -70,6 +73,7 @@ defn ed-packages-edits(s ui in lay):
   st =: pkg-st(s)
   busy =: boolean(get(st "asking"))
   row =: pkg-row-click(ui st)
+  file =: when(get(st "files") first(keep(partial(pkg-files-op ui) pkg-editor-plugins())))
   src =: clojure::string/trim(str(get(st "source" "")))
   cond:
     busy: vector(s [])
@@ -77,6 +81,9 @@ defn ed-packages-edits(s ui in lay):
     ui-changed?(ui "pkg-source"): vector(pkg-set(s assoc(st "source" ui-value(ui "pkg-source" ""))) [])
     ui-changed?(ui "pkg-force"): vector(pkg-set(s assoc(st "force" boolean(ui-value(ui "pkg-force" false)))) [])
     ui-changed?(ui "pkg-accept"): vector(pkg-set(s assoc(st "accept" boolean(ui-value(ui "pkg-accept" false)))) [])
+    ui-changed?(ui "pkg-files"): vector(pkg-set(s merge(st {"files" boolean(ui-value(ui "pkg-files" false)) "error" nil "done" nil})) [])
+    ui-changed?(ui "pkg-files-scroll"): vector(pkg-set(s assoc(st "files-scroll" ui-value(ui "pkg-files-scroll" [0 0]))) [])
+    file: pkg-ask(s "allow" {"name" first(file) "files" second(file)} str(first(file) if(second(file) " touches no files now" " touches what it asks for again")))
     get(ed-offers(s) "busy"): vector(s [])
     pkg-offer-click(ui s): ed-offer-install(s pkg-offer-click(ui s))
     ui-clicked?(ui "pkg-refresh"): pkg-ask(s "list" {} "Looked")
@@ -141,6 +148,8 @@ defn ed-packages-panel(ui s r):
   ui =: ui-toggle(ui "pkg-force" vector(x y 190 24) "Replace changed files" boolean(get(st "force")))
   y =: y + 28
   ui =: ui-toggle(ui "pkg-accept" vector(x y 190 24) "Accept what updates ask" boolean(get(st "accept")))
+  y =: y + 28
+  ui =: ui-toggle(ui "pkg-files" vector(x y 230 24) "Files editor plugins may touch" boolean(get(st "files")))
   y =: y + 30
   status =:
     cond:
@@ -152,9 +161,67 @@ defn ed-packages-panel(ui s r):
   ui =: reduce(fn([u il] pkg-label(u second(il) x (y + (first(il) * 17)) second(status))) ui map-indexed(vector lines))
   y =: y + (count(lines) * 17) + if(seq(lines) 8 0)
   list =: get(st "list")
-  ui =: pkg-rows(ui st list busy x y b)
-  y =: y + if(seq(list) (count(list) * PKG-ROW) 30)
-  =>: pkg-offers(ui ed-offers(s) x y b)
+  if get(st "files"):
+    then: pkg-files(ui s st busy vector(x y b.2 ((b.1 + b.3) - y)))
+    else:
+      ui =: pkg-rows(ui st list busy x y b)
+      y =: y + if(seq(list) (count(list) * PKG-ROW) 30)
+      =>: pkg-offers(ui ed-offers(s) x y b)
+
+# ---- the files the editor's plugins may touch (docs/plugins.md, "Files an
+# editor plugin may touch")
+
+# The editor's plugins that can ask for files.
+defn pkg-editor-plugins(): filterv(ed-plugin-asks? plugins())
+
+# The clicked button of plugin n: [n files], files nil for what it wants.
+defn pkg-files-op(ui n):
+  cond:
+    ui-clicked?(ui str("pkg-none-" n)): vector(n {"read" [] "write" []})
+    ui-clicked?(ui str("pkg-reset-" n)): vector(n nil)
+    else: nil
+
+defn pkg-globs(scope key): if(seq(get(scope key)) clojure::string/join(", " get(scope key)) "nothing")
+
+defn pkg-no-files?(scope): scope && empty?(get(scope "read")) && empty?(get(scope "write"))
+
+defn pkg-files-text(scope):
+  cond:
+    nil?(scope): "Reads and writes the whole folder"
+    pkg-no-files?(scope): "Touches no files"
+    # What it may write it may read, so only the rest is worth a line.
+    empty?(get(scope "read")): str("Reads and writes " pkg-globs(scope "write"))
+    empty?(get(scope "write")): str("Reads " pkg-globs(scope "read"))
+    else: str("Reads " pkg-globs(scope "read") "\nReads and writes " pkg-globs(scope "write"))
+
+# Plugin n as [name scope text height], in a list w wide.
+defn pkg-files-row(s w n):
+  scope =: ed-plugin-scope(s n)
+  text =: text-wrap(pkg-files-text(scope) w PKG-FONT)
+  =>: vector(n scope text (34 + (count(clojure::string/split-lines(text)) * 17)))
+
+# One row drawn at u.1. Returns [ui y], for the next.
+defn pkg-files-draw(w busy u row):
+  n =: row.0
+  scope =: row.1
+  y =: u.1
+  set =: get(scope "set")
+  ui =: pkg-label(u.0 str(n if(set "  (set by you)" "")) 0 (y + 4) if(set PKG-WARN PKG-TEXT))
+  ui =: pkg-label(ui row.2 0 (y + 24) PKG-DIM)
+  b =: vector((w - 66) y 66 22)
+  ui =:
+    cond:
+      set: ui-button(ui str("pkg-reset-" n) b "Reset" {"disabled" busy})
+      # Not for this tool itself: with no files it couldn't give them back.
+      (pkg-no-files?(scope) || (n == "packages")): ui
+      else: ui-button(ui str("pkg-none-" n) b "No files" {"disabled" busy})
+  =>: vector(ui (y + row.3))
+
+defn pkg-files(ui s st busy r):
+  w =: r.2 - 14
+  rows =: mapv(partial(pkg-files-row s w) pkg-editor-plugins())
+  ui =: ui-scroll-begin(ui "pkg-files-scroll" r get(st "files-scroll" [0 0]) {"content" reduce(+ 0 map(last rows))})
+  =>: ui-scroll-end(first(reduce(partial(pkg-files-draw w busy) vector(ui 0) rows)))
 
 defn pkg-rows(ui st list busy x y b):
   cond:

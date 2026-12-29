@@ -75,6 +75,10 @@ impl Game {
                 game.edit["offers"] = offers;
             }
         }
+        let allow = editor.allow().map_err(|e| anyhow::anyhow!("{e}"))?;
+        if !allow.is_null() {
+            game.edit["allow"] = allow;
+        }
         game.load_source().context("loading the editor")?;
         if game.error.is_none() {
             game.start();

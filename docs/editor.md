@@ -1324,6 +1324,10 @@ runs, so a fetch holds the window for a moment; the game reloads with the new
 files. It works in the desktop editor only: a page can't fetch from git hosts,
 and a game under `gay run` can't send these requests.
 
+**Files editor plugins may touch** shows the editor's own plugins instead, with the files of your
+project each may read and write; **No files** takes them away ([Files an editor plugin may
+touch](plugins.md#files-an-editor-plugin-may-touch)).
+
 Your own editor plugins (not the game's) are installed with `gay pkg
 add --editor`: see [Editor tools](plugins.md#editor-tools).
 

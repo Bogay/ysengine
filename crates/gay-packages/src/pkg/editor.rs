@@ -169,7 +169,9 @@ fn project_files(project: &Path) -> Vec<String> {
 /// fetch holds its frame. Nothing is replaced that was edited since it was
 /// installed unless `force` is true. "offer" (`name`) installs an official
 /// plugin ([`offers`]) for the editor itself, not the game, and answers
-/// `{"installed": name}`. "pack" packs files of the game as an
+/// `{"installed": name}`. "allow" (`name`, `files`: `{"read" [...] "write"
+/// [...]}`, or none for what its plugin.yaml wants) sets the files an editor
+/// plugin may touch (editor_allow.rs) and answers `{"allow": {...}}`. "pack" packs files of the game as an
 /// asset pack (`pack_assets`) and "game" the whole game as a game package
 /// (`pack_game`); both answer with it, not the list.
 pub fn answer(game: &Path, r: &Value) -> Result<Value, String> {
@@ -195,10 +197,17 @@ pub fn answer(game: &Path, r: &Value) -> Result<Value, String> {
             one.install(&root, r.get("force").and_then(Value::as_bool).unwrap_or(false)).map_err(|e| format!("{e:#}"))?;
             return Ok(json!({"installed": name}));
         }
+        "allow" => {
+            let name = s("name").ok_or("pkg allow: which editor plugin?")?;
+            let root = editor_root().ok_or("pkg allow: no user data folder (HOME is not set)")?;
+            let files = gay_formats::plugin_wants::files_of("pkg allow", Some(r).filter(|r| r.get("files").is_some_and(|f| !f.is_null())))?;
+            let allow = crate::editor_allow::set(&root, &name, files.as_ref()).map_err(|e| format!("{e:#}"))?;
+            return Ok(json!({"allow": allow}));
+        }
         "pack" => return pack_assets(game, r).map_err(|e| format!("{e:#}")),
         "game" => return pack_game(game, r).map_err(|e| format!("{e:#}")),
         "upload" => return upload_file(game, r).map_err(|e| format!("{e:#}")),
-        other => return Err(format!("pkg: unknown op {other:?} (list, add, update, install, remove, offer, pack, game or upload)")),
+        other => return Err(format!("pkg: unknown op {other:?} (list, add, update, install, remove, offer, allow, pack, game or upload)")),
     };
     done.map_err(|e| format!("{e:#}"))?;
     Ok(serde_json::json!({"packages": packages_json(game).map_err(|e| format!("{e:#}"))?}))

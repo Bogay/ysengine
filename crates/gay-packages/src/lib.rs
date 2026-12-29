@@ -7,6 +7,7 @@
 
 mod did;
 pub mod pkg;
+pub mod editor_allow;
 mod update_asks;
 pub mod pack_delta;
 pub mod runtime_packs;

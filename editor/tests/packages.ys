@@ -15,6 +15,13 @@ texts =: set(keep(\(get(_ "text")) flatten(test-view(shown))))
 ask-remove =: pkg-ask(shown "remove" {"name" "trail"} "Removed trail")
 failed =: test-step(ask-remove.0 {"fs" {"packages-ask" {"error" "pkg failed"}}})
 
+# The files the editor's own plugins may touch.
+files =: test-step(pkg-set(shown assoc(pkg-st(shown) "files" true)) {})
+ftexts =: \(pr-str(test-view(_)))   # the list is a scroll view, a group
+off =: pkg-ask(files "allow" {"name" "sound-fx" "files" {"read" [] "write" []}} "sound-fx touches no files now")
+set-list =:: {sound-fx: {files: {read: [], write: []}}}
+offed =: test-step(off.0 {"fs" {"packages-ask" {"allow" set-list}}})
+
 =>: check(
   expect("packages is a tool" some(\(_ == "packages") ed-tools()) true)
   expect("opening it asks for the list" map(\(get(_ "op")) pkg-fx(asked.1)) ["list"])
@@ -24,6 +31,10 @@ failed =: test-step(ask-remove.0 {"fs" {"packages-ask" {"error" "pkg failed"}}})
   expect("its state shows" contains?(texts "changed since it was installed") true)
   expect("a local plugin says so" contains?(texts "a plugin folder (not from pkg)") true)
   expect("a request names the op and the package" select-keys(first(ask-remove.1) ["fs" "op" "name" "force" "accept"]) {"fs" "pkg" "op" "remove" "name" "trail" "force" false "accept" false})
+  expect("the files view lists each plugin that can ask" filterv(\(not(clojure::string/includes?(ftexts(files) _))) ["blender-import" "sound-fx" "Reads and writes data/sfx.yaml" "Touches no files"]) [])
+  expect("the game's own plugins aren't in it" some(set(["pixel" "sfx" "credits"]) pkg-editor-plugins()) nil)
+  expect("an answer sets the lists at once" [get(offed "allow") clojure::string/includes?(ftexts(offed) "sound-fx  (set by you)")] [set-list true])
+  expect("and keeps the game's plugins" get(pkg-st(offed) "list") pkg-list)
   expect("an error keeps the old list" get-in(failed ["tools" "packages" "list"]) pkg-list)
   expect("and shows" get-in(failed ["tools" "packages" "error"]) "pkg failed")
   )

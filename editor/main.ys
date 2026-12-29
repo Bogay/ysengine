@@ -87,6 +87,8 @@ defn init(env):
     studio:: get-in(env ["edit" "studio"])
     # Editor plugins to install (28-offers.ys).
     offers:: ed-offers-new(get-in(env ["edit" "offers"]) prefs)
+    # The files the user lets a plugin touch (ed-plugin-scope, 25-tools.ys).
+    allow:: get-in(env ["edit" "allow"]) || hash-map()
     cam-overlay: true
     # The window of `gay edit`, where an agent may connect (37-agent.ys).
     desktop:: boolean((get(env "platform") == "desktop") && get(env "edit"))

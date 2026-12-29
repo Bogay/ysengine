@@ -59,6 +59,8 @@ const USAGE: &str = "usage:
   gay pkg verify <game-dir>
   gay pkg list <game-dir>
   gay pkg remove <game-dir> <NAME>
+  gay pkg allow --editor [NAME] [--read GLOB]... [--write GLOB]... [--none] [--reset]
+                                                   (the files an editor plugin may touch; --reset: what its plugin.yaml wants)
   gay pkg pack <plugin-dir> [--out FILE.gay] [--sign] (--sign: .gay/signature.json, signed by the id:'s owner)
   gay pkg key new|show <domain> [--force]          (the did:web signing key, in the OS keychain or GAY_SIGNING_KEY;
                                                            show: the did.json to put at https://<domain>/.well-known/did.json)
@@ -89,6 +91,8 @@ pub fn run(mut args: impl Iterator<Item = String>, undocumented: crate::Undocume
     let mut registry = None;
     let mut sign = false;
     let mut undo = false;
+    let mut files: Option<gay_formats::plugin_wants::Files> = None;
+    let mut reset = false;
     while let Some(a) = args.next() {
         match a.as_str() {
             "--registry" => registry = Some(args.next().ok_or_else(|| anyhow!("--registry needs a URL or folder"))?),
@@ -101,6 +105,12 @@ pub fn run(mut args: impl Iterator<Item = String>, undocumented: crate::Undocume
             "--accept" => accept = crate::update_asks::Accept::Yes,
             "--sign" => sign = true,
             "--undo" => undo = true,
+            "--read" => files.get_or_insert_default().read.push(args.next().ok_or_else(|| anyhow!("--read needs a pattern, like data/**"))?),
+            "--write" => files.get_or_insert_default().write.push(args.next().ok_or_else(|| anyhow!("--write needs a pattern, like assets/**"))?),
+            "--none" => {
+                files.get_or_insert_default();
+            }
+            "--reset" => reset = true,
             "--fix-addresses" => fix = true,
             "-h" | "--help" => {
                 println!("{USAGE}");
@@ -109,6 +119,16 @@ pub fn run(mut args: impl Iterator<Item = String>, undocumented: crate::Undocume
             s if s.starts_with("--") => bail!("pkg: unknown option {s}\n{USAGE}"),
             _ => pos.push(a),
         }
+    }
+    if cmd != "allow" && (files.is_some() || reset) {
+        bail!("pkg {cmd}: --read, --write, --none and --reset are for pkg allow");
+    }
+    if cmd == "allow" {
+        if !editor {
+            bail!("pkg allow: only the editor's plugins have a list of files: give --editor\n{USAGE}");
+        }
+        let root = editor_root().ok_or_else(|| anyhow!("pkg --editor: no user data folder (HOME is not set)"))?;
+        return crate::editor_allow::cmd(&root, &pos, files, reset);
     }
     if cmd == "pack" {
         let [dir] = &pos[..] else { bail!("pkg pack: give the plugin's folder\n{USAGE}") };

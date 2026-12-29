@@ -126,6 +126,12 @@ pub trait EditorFs: Sync + std::fmt::Debug {
     fn offers(&self, _editor: &Path, _root: &Path) -> Value {
         Value::Null
     }
+    /// `env.edit.allow`: the files the user lets an editor plugin touch, in
+    /// place of what its plugin.yaml wants. Null for none; one that doesn't
+    /// read stops the editor, as going on would give those files back.
+    fn allow(&self) -> Result<Value, String> {
+        Ok(Value::Null)
+    }
 }
 
 impl Files {
