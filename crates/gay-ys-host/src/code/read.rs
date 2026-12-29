@@ -22,8 +22,6 @@ thread_local! {
         s.extend(SPECIALS.iter().chain(MACROS).map(|x| x.to_string()));
         s
     });
-    /// The namespaces of the core names (clojure.string, ...).
-    pub(super) static CORE_NS: HashSet<String> = CORE.with(|c| c.iter().filter_map(|n| n.split_once('/').map(|(ns, _)| ns.to_string())).collect());
     /// clojure.core's names for completion, sorted.
     pub(super) static CORE_SORTED: Vec<String> = {
         let mut v: Vec<String> = CORE.with(|c| c.iter().filter(|n| !n.contains('/') && !n.contains("__") && *n != "&").cloned().collect());

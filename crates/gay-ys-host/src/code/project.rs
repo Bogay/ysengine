@@ -1,7 +1,7 @@
 //! The whole game: its files and the prelude analysed together, what each
 //! name means, and the problems that take more than one file (or the text's layout).
 
-use super::read::{code_end, file_info, is_core, name_char, CORE_NS};
+use super::read::{code_end, file_info, is_core, name_char};
 use super::{Def, ENGINE_NAMES, ENTRY_POINTS, FileInfo, Local, MACROS, PRELUDE_FILE, Problem};
 use serde_json::{Value as Json, json};
 use std::collections::{HashMap, HashSet};
@@ -113,19 +113,10 @@ impl Project {
         if self.globals.contains_key(name) || is_core(name) || ENGINE_NAMES.contains(&name) {
             return true;
         }
-        if let Some((ns, n)) = name.split_once('/')
-            && !ns.is_empty()
-            && !n.is_empty()
-        {
-            // clojure.core/x, main/x ...; other namespaces (an alias the
-            // prelude made, a host class) are not checked.
-            let c = gay_ys::eval::canonical_name(name);
-            if c != name {
-                return self.known(c);
-            }
-            return !CORE_NS.with(|s| s.contains(ns)) || is_core(name);
-        }
-        false
+        // clojure.core/x, main/x ... A name with a plugin's prefix, `hex/dist`, is
+        // as unknown as `hex-dist` when nothing defines it.
+        let c = gay_ys::eval::canonical_name(name);
+        c != name && self.known(c)
     }
 
     /// The problems of file i (the prelude when None).
@@ -139,8 +130,8 @@ impl Project {
             let global = self.global(path, &r.name);
             if global.is_none() && !self.known(&r.name) {
                 // `clojure.string/join(...)` calls string/join on `clojure`:
-                // namespace-slash says so better.
-                if info.problems.iter().any(|p| p.rule == "namespace-slash" && p.line == r.line) {
+                // namespace-slash says so better, and math-interop of `Math/sin`.
+                if info.problems.iter().any(|p| matches!(p.rule, "namespace-slash" | "math-interop") && p.line == r.line) {
                     continue;
                 }
                 out.push(Problem {

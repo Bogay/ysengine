@@ -56,8 +56,9 @@ pub const PRELUDE_FILE: &str = "prelude.ys";
 pub const LINT_FILE: &str = "lint.yaml";
 
 /// Names the engine defines for a game outside the prelude: the plugins
-/// line (`engine-plugins`), the fonts it measured, the shaping natives (text_fns.rs), the driver.
-const ENGINE_NAMES: &[&str] = &["engine-plugins", "engine-fonts", "text-impl-advs", "text-impl-width", "text-impl-xs"];
+/// line (`engine-plugins`), the fonts it measured, the shaping natives (text_fns.rs), JSON and YAML.
+const ENGINE_NAMES: &[&str] =
+    &["engine-plugins", "engine-fonts", "text-impl-advs", "text-impl-width", "text-impl-xs", "json/load", "json/dump", "yaml/load", "yaml/dump"];
 
 /// clojure.core names a game defines on purpose: the engine calls them.
 const ENTRY_POINTS: &[&str] = &["update"];
