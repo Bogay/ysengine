@@ -207,6 +207,18 @@ mod tests {
         assert!(d["web"]["crates"].as_sequence().unwrap().len() > 10);
     }
 
+    /// Code of ours that is a port of others' code: no crate list has it (path crates are left out).
+    #[test]
+    fn the_notices_have_what_the_ys_front_end_is_ported_from() {
+        let mut lists = vec![("web", web_notices())];
+        lists.extend(TARGET_FILES.iter().map(|f| (f.0, notices_for(f.0))));
+        for (list, text) in lists {
+            for line in ["Copyright (c) 2006-2010 Kirill Simonov", "Copyright 2011-2019 Canonical Ltd", "Ingy döt Net", "Version 2.0, January 2004"] {
+                assert!(text.contains(line), "{list}: no {line:?}");
+            }
+        }
+    }
+
     #[test]
     fn the_notices_list_the_native_plugins() {
         let d: Value = serde_yaml_ng::from_str(&notices_yaml()).unwrap();

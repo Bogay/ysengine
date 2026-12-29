@@ -232,14 +232,14 @@ fn generate(root: &Path) -> Value {
     }
     let native_texts = text_list(std::mem::take(&mut texts));
     let mut native_other = fonts(root);
-    native_other.extend(other(root, &[LUCIDE, GPUI]));
+    native_other.extend(other(root, &[LUCIDE, GPUI, GO_YAML, YAMLSCRIPT]));
 
     // A web export: the wasm crates, then js-yaml.
     let wasm = "wasm32-unknown-unknown";
     let web = entries(&mut texts, "web/engine", crates(&root.join("web/engine/Cargo.toml"), wasm, None));
     json!({
         "native": {"targets": targets, "texts": native_texts, "other": native_other},
-        "web": {"target": wasm, "features": ["default"], "crates": web, "texts": text_list(texts), "other": other(root, &[JS_YAML])},
+        "web": {"target": wasm, "features": ["default"], "crates": web, "texts": text_list(texts), "other": other(root, &[JS_YAML, GO_YAML, YAMLSCRIPT])},
     })
 }
 
@@ -582,34 +582,50 @@ const STANDARD_TEXTS: &[(&str, &str)] =
 struct Extra {
     name: &'static str,
     about: &'static str,
-    /// A license file in the repo, relative to its root.
-    file: Option<&'static str>,
+    /// License files in the repo, relative to its root: their texts, one after another.
+    files: &'static [&'static str],
 }
 
 const JS_YAML: Extra = Extra {
     name: "js-yaml (vendor/js-yaml.mjs)",
     about: "MIT License; https://github.com/nodeca/js-yaml",
-    file: Some("web/vendor/js-yaml.LICENSE"),
+    files: &["web/vendor/js-yaml.LICENSE"],
 };
 
 /// The editor's toolbar and panel icons (editor/src/24-icons.ys) are sampled from Lucide's SVGs.
 const LUCIDE: Extra = Extra {
     name: "Lucide icons (editor/src/24-icons.ys, sampled)",
     about: "ISC License; Copyright (c) Lucide Contributors 2022, portions Cole Bemis 2013-2022 (Feather, MIT); https://lucide.dev",
-    file: Some("editor/assets/lucide-LICENSE.txt"),
+    files: &["editor/assets/lucide-LICENSE.txt"],
 };
 
 /// crates/gay-desktop/src/notify_os/win.rs and crates/gay-desktop/src/notify_os/mac.rs adapt gpui's notification code.
 const GPUI: Extra = Extra {
     name: "gpui (crates/gay-desktop/src/notify_os/win.rs and crates/gay-desktop/src/notify_os/mac.rs, adapted)",
     about: "Apache License 2.0; Copyright 2022 - 2025 Zed Industries, Inc.; https://github.com/zed-industries/gpui",
-    file: Some("licenses/Apache-2.0.txt"),
+    files: &["licenses/Apache-2.0.txt"],
+};
+
+/// crates/gay-ys-front/src/yaml.rs is a port of go-yaml's scanner and parser. The crate is ours,
+/// so the crate lists leave it out, but what it is ported from asks for its notices all the same.
+const GO_YAML: Extra = Extra {
+    name: "go-yaml and libyaml (crates/gay-ys-front, ported to Rust)",
+    about: "Apache License 2.0 and MIT License; Copyright 2006-2010 Kirill Simonov, 2011-2019 Canonical Ltd, 2025 The go-yaml Project Contributors; https://github.com/yaml/go-yaml",
+    files: &["licenses/go-yaml-NOTICE.txt", "licenses/Apache-2.0.txt"],
+};
+
+/// The rest of crates/gay-ys-front is a port of YAMLScript's compiler.
+const YAMLSCRIPT: Extra = Extra {
+    name: "YAMLScript (crates/gay-ys-front, ported to Rust)",
+    about: "MIT License; https://github.com/yaml/yamlscript",
+    files: &["licenses/yamlscript-LICENSE.txt"],
 };
 
 fn other(root: &Path, list: &[Extra]) -> Vec<Value> {
     list.iter()
         .map(|e| {
-            let text = e.file.map(|f| fs::read_to_string(root.join(f)).unwrap().trim_end().to_string()).unwrap_or_default();
+            let texts: Vec<String> = e.files.iter().map(|f| fs::read_to_string(root.join(f)).unwrap().trim_end().to_string()).collect();
+            let text = texts.join("\n\n");
             json!({"name": e.name, "about": e.about, "text": text})
         })
         .collect()
