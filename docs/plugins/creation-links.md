@@ -33,15 +33,15 @@ defn view(s)::
 - {text:: str(s.said || "L makes a link"), x: 20, y: 20}
 ```
 
-`examples/server/creation-links` is a whole server, and Rulewright and Weftwork in the
+`examples/server/gaymeroom` is a whole server, and Rulewright and Weftwork in the
 [examples](https://github.com/Bogay/gay-engine-examples) are games on it.
 
 ## Using it
 
 1. Add `requires: [creation, creation-links]` to the game's `config()`, and the server's address to
-   `http: servers`. An address of `null` leaves the choice to `--server NAME=URL` and `?server.NAME=URL`, and
+   `http: servers`: at most 49 letters after `https://`, as the delete key is named after it. An address of `null` leaves the choice to `--server NAME=URL` and `?server.NAME=URL`, and
    the game hides its button while `env.servers.NAME` is nil.
-2. Run the server: `gay-server run examples/server/creation-links`, with your game in its list.
+2. Run the server: `gay-server run examples/server/gaymeroom`, with your game in its `config/games.yaml`.
 
 ## Sharing by a link
 

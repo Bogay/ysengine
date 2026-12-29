@@ -1,4 +1,4 @@
-# gay-server test examples/server/creation-links --db: a fresh database. Codes are random, so uploads,
+# gay-server test examples/server/gaymeroom --db: a fresh database. Codes are random, so uploads,
 # pages, deleting and the operator's part are in tests/server/creation-links.e2e.ys (both targets).
 - name: the home page
   request: {path: /}

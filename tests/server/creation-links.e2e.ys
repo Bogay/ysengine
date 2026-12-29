@@ -1,6 +1,6 @@
 #!/usr/bin/env -S gay script
 !ys-0
-# The creation-links app (the creation-links plugin) on gay-server and on
+# The creation-links plugin in the gaymeroom app on gay-server and on
 # wrangler dev: uploading a work, its page, its file and the answer for a
 # game, deleting it with the key that uploaded it, reports, hiding a work by
 # its content, and what the server refuses.
@@ -13,7 +13,7 @@
 
 requires =:: [creation, ./harness.ys]
 
-APP =: 'examples/server/creation-links'
+APP =: 'examples/server/gaymeroom'
 GAME =: 'gay-engine-website.bogay.workers.dev/rulewright'
 ADMIN =: 'an-operators-key-for-this-test'
 ANN =: apply(str repeat(8 'a11ce5ed'))

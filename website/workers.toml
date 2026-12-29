@@ -9,6 +9,8 @@
 #   [app-name]
 #   d1 = "the database id"
 #   r2 = "the bucket name"   # only apps that keep blobs
+#   worker = "a name"        # the Worker's name, when it isn't gay-<app>
+#   servers = ["a", "b"]     # what games call it in `http: servers`, when it isn't <app>
 #
 # These are ids, not secrets: they do nothing without the account's API token.
 
@@ -36,3 +38,12 @@ r2 = "gay-fernreach-post-blobs"
 
 [eaveline-post]
 d1 = "479ba4f2-b74d-49a3-9c9d-5a503d756a82"
+
+# GAYmeroom (examples/server/gaymeroom) is deployed once this table is here
+# with its database and bucket:
+#
+#   [gaymeroom]
+#   worker = "gaymeroom"
+#   servers = ["creation-links"]
+#   d1 = "the database id"
+#   r2 = "gaymeroom-blobs"
