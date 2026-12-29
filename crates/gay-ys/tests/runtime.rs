@@ -680,7 +680,7 @@ fn sorted_sets_stay_sorted() {
 
 /// A thread-local Runtime holding a nested value drops cleanly when its
 /// thread ends, even after the drop's own thread-locals are gone, as
-/// gay-ys-host's analysis runtime (crates/gay-ys-host/src/code.rs `RT`) does.
+/// gay-ys-host's analysis runtime (crates/gay-ys-host/src/code/read.rs `RT`) does.
 #[test]
 fn a_thread_local_runtime_drops_at_thread_exit() {
     thread_local! {

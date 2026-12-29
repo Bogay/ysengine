@@ -1,7 +1,7 @@
 //! `gay fmt`: lay out a YS file's text without changing what it means.
 //!
 //! This first version only touches whitespace that YS ignores, the layout
-//! problems of `gay lint` (code.rs `layout_problems`) except long lines:
+//! problems of `gay lint` (code/project.rs `layout_problems`) except long lines:
 //!
 //! - trailing spaces and tabs at the end of a line (not inside a block
 //!   scalar, `|` or `>`, where they are part of the text),
@@ -44,7 +44,7 @@ pub fn format(text: &str) -> Result<String, FormatError> {
     }
 }
 
-/// The Clojure a file compiles to (as code.rs reads it: a file without a
+/// The Clojure a file compiles to (as code/read.rs reads it: a file without a
 /// `!ys` tag is code).
 fn compiled(text: &str) -> Result<String, String> {
     let headed = text.trim_start_matches('\u{feff}').starts_with("!ys");

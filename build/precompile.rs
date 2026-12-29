@@ -1,7 +1,7 @@
 //! The prelude compiled ahead of time (gay-ys-front's `precompiled`): the
 //! two sources the engine compiles it as, `!ys-0\n{prelude}=>: nil\n` (the
 //! load, crates/gay-core/src/game/) and `!ys-0\n{prelude}` (the lint's
-//! `prelude.ys`, crates/gay-ys-host/src/code.rs), as `prelude_load.pre` and
+//! `prelude.ys`, crates/gay-ys-host/src/code/read.rs), as `prelude_load.pre` and
 //! `prelude_lint.pre` in OUT_DIR. Each load, hot reload and lint then skips
 //! the ~0.3 s (desktop) / ~0.4 s (browser) compile.
 //!

@@ -4,7 +4,9 @@
 //! unknown-shader-fn), since WGSL has no other functions. The bodies are
 //! kept as `Form`s too, for the reads browsers refuse (code/shader_flow.rs).
 
+use super::read::Walker;
 use super::*;
+use gay_ys::value::Value;
 
 /// A form of a shader's body, with where its calls are written.
 #[derive(Debug)]
