@@ -214,7 +214,21 @@ impl<'a> Builder<'a> {
         self.quad(WHITE_TEXTURE, p, uv, color);
     }
 
+    /// How much the groups around it scale a shape up.
+    pub(super) fn zoom(&self) -> f32 {
+        (self.xf[0] * self.xf[3] - self.xf[1] * self.xf[2]).abs().sqrt()
+    }
+
+    /// The width and colour to draw a line with. One thinner than a pixel of
+    /// the window would miss most pixel centres and break into dots, so it
+    /// is drawn a pixel wide and as much fainter.
+    pub(super) fn line_look(&self, width: f32, color: [f32; 4]) -> (f32, [f32; 4]) {
+        let px = width.abs() * self.zoom() * self.scale;
+        if px > 0.0 && px < 1.0 { (width / px, [color[0], color[1], color[2], color[3] * px]) } else { (width, color) }
+    }
+
     pub fn line(&mut self, a: [f32; 2], b: [f32; 2], width: f32, color: [f32; 4]) {
+        let (width, color) = self.line_look(width, color);
         let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
         let len = (dx * dx + dy * dy).sqrt().max(1e-6);
         let (nx, ny) = (-dy / len * width / 2.0, dx / len * width / 2.0);
@@ -249,7 +263,12 @@ impl<'a> Builder<'a> {
     /// The pieces of a thick line, `color` by the point a corner belongs to.
     /// A custom shader's uv runs over `bbox`, or over what is drawn.
     fn stroke(&mut self, pts: &[[f32; 2]], color: impl Fn(usize) -> [f32; 4], width: f32, (joint, cap, closed): LineStyle, bbox: Option<[f32; 4]>) {
-        let k = (self.xf[0] * self.xf[3] - self.xf[1] * self.xf[2]).abs().sqrt();
+        let (width, [.., faint]) = self.line_look(width, [1.0; 4]);
+        let color = |i| {
+            let [r, g, b, a] = color(i);
+            [r, g, b, a * faint]
+        };
+        let k = self.zoom();
         let pieces = polyline_pieces(pts, width, joint, cap, closed, k);
         let bbox = bbox.unwrap_or_else(|| bbox_of(pieces.iter().flatten().map(|(p, _)| *p)));
         let (custom, xf) = (self.shader != 0, self.xf);

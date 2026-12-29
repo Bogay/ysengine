@@ -152,3 +152,31 @@ fn flat_point_lists() {
     assert!(err(json!({"polylines": [[0, 0, 1, 1]], "cap": "x"})).contains("polylines cap is"));
     assert!(err(json!({"polylines": 4})).contains("polylines needs a list"));
 }
+
+#[test]
+fn lines_under_a_pixel_fade_instead_of_breaking() {
+    let mut t = NoTex;
+    let mut look = |scale: f32, cmd: Value| {
+        let mut b = Builder::new(&mut t);
+        b.scale = scale;
+        b.command(&cmd).unwrap();
+        let v: Vec<_> = b.batches.iter().flat_map(|x| x.verts.iter().map(|v| (v.pos[1], v.color[3]))).collect();
+        let (lo, hi) = v.iter().fold((f32::MAX, f32::MIN), |(l, h), p| (l.min(p.0), h.max(p.0)));
+        (hi - lo, v[0].1)
+    };
+    let close = |(w, a): (f32, f32), (w2, a2): (f32, f32)| (w - w2).abs() < 1e-4 && (a - a2).abs() < 1e-4;
+    let line = |w: f32| json!({"line": [0, 5, 20, 5], "width": w, "color": "#ffffff"});
+    // A quarter of a pixel wide: a pixel, a quarter as strong.
+    assert!(close(look(1.0, line(0.25)), (1.0, 0.25)));
+    // In a window twice as big it is half a pixel, and a pixel is 0.5 units.
+    assert!(close(look(2.0, line(0.25)), (0.5, 0.5)));
+    // A pixel or more keeps its width and colour.
+    assert!(close(look(1.0, line(1.0)), (1.0, 1.0)));
+    assert!(close(look(4.0, line(0.25)), (0.25, 1.0)));
+    // A group's scale counts, and so do the other lines and outlines.
+    assert!(close(look(1.0, json!({"group": [line(1.0)], "scale": 0.5})), (1.0, 0.5)));
+    assert!(close(look(1.0, json!({"polyline": [0, 5, 20, 5], "width": 0.5})), (1.0, 0.5)));
+    assert!(close(look(1.0, json!({"rect": [0, 0, 20, 10], "fill": false, "line": 0.5})), (11.0, 0.5)));
+    assert!(close(look(1.0, json!({"circle": [20, 20, 10], "fill": false, "line": 0.5})), (21.0, 0.5)));
+    assert!(close(look(1.0, json!({"circle": [20, 20, 10], "line": 0.5})), (20.0, 1.0)));
+}

@@ -359,6 +359,7 @@ impl<'a> Builder<'a> {
         if fill {
             return self.solid_quad(pts, color);
         }
+        let (lw, color) = self.line_look(lw, color);
         // Drawn between two rects, half the outline's width to each side.
         let (hw, [x, y, w, h]) = (lw.abs() / 2.0, r);
         let (x, y, w, h) = (x.min(x + w), y.min(y + h), w.abs(), h.abs());
@@ -376,7 +377,8 @@ impl<'a> Builder<'a> {
     pub(super) fn circle_shape(&mut self, [x, y, r]: [f32; 3], fill: bool, lw: f32, color: [f32; 4]) {
         // More segments when a group scales the circle up. An outline is
         // drawn between two circles, half its width to each side of `r`.
-        let k = (self.xf[0] * self.xf[3] - self.xf[1] * self.xf[2]).abs().sqrt();
+        let k = self.zoom();
+        let (lw, color) = if fill { (lw, color) } else { self.line_look(lw, color) };
         let (r, hw) = (r.abs(), lw.abs() / 2.0);
         let edge = if fill { r } else { r + hw };
         let n = ((edge * k * 0.8) as usize).clamp(12, 64);

@@ -795,6 +795,10 @@ that crosses itself still fills, though not by the even-odd or nonzero rule.
 can still darken where a sharp corner's segments overlap on its inside. In the
 browser the wgpu renderer draws both as on the desktop.
 
+A line or outline thinner than one pixel of the window, on its own or in a group scaled
+down, is drawn one pixel wide and as much fainter: 0.25 pixels wide becomes a quarter of its
+`color`'s alpha. So a map's borders fade when it is zoomed out, and don't break into dots.
+
 `clip: [x y w h]` on a group draws its commands only inside that rect, given in
 the group's parent coordinates (the same space as its `x`, `y`), so a scroll view
 moves its children with `y` and keeps `clip` still. Under a rotated or scaled
