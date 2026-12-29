@@ -1,0 +1,41 @@
+!ys-0
+# An agent connected to the window (37-agent.ys): the menu lets it in, and it
+# may only look.
+
+ag-doc =:: {entities: [{id: a, pos: [10, 20]}, {id: b, pos: [50, 50]}]}
+ag-listed =:: {fs: {root: {entries: [{name: main.ys, dir: false}]}, scenes: {entries: [{name: level.yaml, dir: false, size: 10}]}, prefabs: {entries: []}}}
+ag-open =: test-step(test-step(test-init(1) ag-listed) {"fs" {"open" {"data" ag-doc}}})
+ag-s =: ed-select(assoc(ag-open "desktop" true) ["a" "b"] "b")
+defn ag-reply(fx): get(first(filter(\(get(_ "cmd-reply")) fx)) "cmd-reply")
+defn ag-ask(s c): test-update(s {"cmd" c "cmd-by" "agent" "agent" {"listening" true "linked" true}})
+defn ag-listens(fx): mapv(\(get(_ "cmd-listen")) filter(\(contains?(_ "cmd-listen")) fx))
+defn ag-texts(s): clojure::string/join(" | " keep(\(get(_ "text")) ui-view(s.ui)))
+
+ag-on =: first(ed-prefs-apply(ag-s 12))
+ag-asked =: test-update(ag-on {})
+ag-there =: test-update(ag-on {"agent" {"listening" true "linked" true}})
+ag-off =: test-update(first(ed-prefs-apply(ag-there.0 12)) {"agent" {"listening" true "linked" true}})
+
+ag-view =: ag-reply(second(ag-ask(ag-on {"cmd" "view"})))
+ag-set =: ag-ask(ag-on {"cmd" "set" "id" "a" "path" "pos" "value" [0 0]})
+ag-sel =: ag-ask(ag-on {"cmd" "select" "id" "a"})
+ag-keys =: ag-ask(ag-on {"cmd" "keys" "open" true})
+ag-names =: set(map(\(get(_ "name")) get(ag-reply(second(ag-ask(ag-on {"cmd" "commands"}))) "commands")))
+ag-all =: set(map(\(get(_ "name")) get(ag-reply(second(test-update(ag-on {"cmd" {"cmd" "commands"}}))) "commands")))
+
+=>: check(
+  expect("off, nothing listens" ag-listens(test-effects(ag-s {})) [])
+  expect("the menu turns it on and keeps it" [get-in(ag-on ["prefs" "agent"]) first(second(ed-prefs-apply(ag-s 12)))] ["look" {"save" {"agent" "look"} "slot" "editor"}])
+  expect("then the engine is asked to listen" ag-listens(ag-asked.1) [true])
+  expect("once it does, no more" ag-listens(ag-there.1) [])
+  expect("the status bar says it is there" clojure::string/includes?(ag-texts(ag-there.0) "agent connected") true)
+  expect("off again" ag-listens(ag-off.1) [false])
+  expect("not where nothing can listen" ag-listens(test-effects(dissoc(ag-on "desktop") {})) [])
+  expect("view has the whole selection" select-keys(ag-view ["ok" "scene" "selected" "selection" "tool" "mode"]) {"ok" true "scene" "level" "selected" "b" "selection" ["a" "b"] "tool" "select" "mode" "edit"})
+  expect("and the part of the world on show" [count(get(ag-view "shows")) pos?(nth(get(ag-view "shows") 2))] [4 true])
+  truthy("a change is refused" \(clojure::string/includes?(_ "may only look")) get(ag-reply(ag-set.1) "error"))
+  expect("and not made" ed-doc(ag-set.0) ed-doc(ag-on))
+  expect("nor is the selection" [get(ag-reply(ag-sel.1) "ok") ed-sels(ag-sel.0)] [false ["a" "b"]])
+  expect("what looking does to the window is dropped" [get(ag-reply(ag-keys.1) "ok") get(ag-keys.0 "keys-open")] [true nil])
+  expect("it is told of what it may do" [contains?(ag-names "view") contains?(ag-names "graph-get") contains?(ag-names "set") contains?(ag-names "save")] [true true false false])
+  expect("without the window there are all" [contains?(ag-all "set") contains?(ag-all "view")] [true true]))

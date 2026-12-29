@@ -262,6 +262,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         kept: None,
         own_slots: None,
         remote_files,
+        agent: agent::Agent::of(edit_root),
         reported_draw: Default::default(),
         bundled,
         player_error: None,

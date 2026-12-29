@@ -1,10 +1,13 @@
 //! `gay mcp --edit`: the scene editor's commands (`gay edit --cmd`, docs/editor.md) as tools. Most
 //! go through one tool, `run`, which takes a list of them; `commands` says what each does, from the
 //! table in the docs. A command that an editor plugin describes with parameters is a tool itself.
+//!
+//! With `--window` the editor is one a person has open ([`Place::Window`]). It says which commands an
+//! agent may use there, the window keeps its size, and a new link is made when the last one is gone.
 
 use crate::game_tools::Declared;
 use crate::tools::{Tool, check, takes};
-use crate::{Answer, Caller, Host, Link, Player};
+use crate::{Answer, Caller, Host, Link, Place, Player};
 use base64::Engine;
 use serde_json::{Map, Value, json};
 use std::path::{Path, PathBuf};
@@ -41,8 +44,8 @@ fn reply(more: Value) -> Value {
     json!({"type": "object", "properties": props})
 }
 
-fn list() -> Vec<Tool> {
-    vec![
+fn list(place: Place) -> Vec<Tool> {
+    let mut tools = vec![
         Tool {
             name: "run".into(),
             about: "Run editor commands in order, stopping at the first that fails. Each is a map with its name in `cmd`: {\"cmd\": \"add\", \"entity\": {\"prefab\": \"gem\", \"pos\": [100, 50]}}. `commands` says which there are and what they take. Scene files are written only by {\"cmd\": \"save\"}, and {\"cmd\": \"undo\"} takes a change back. Send many commands in one call.".into(),
@@ -80,12 +83,28 @@ fn list() -> Vec<Tool> {
             takes: takes(json!({}), &[]),
             gives: reply(json!({})),
         },
-    ]
+    ];
+    if place == Place::Window {
+        // The person's window is not the agent's to start again.
+        tools.retain(|t| t.name != "restart");
+        for t in &mut tools {
+            match t.name.as_str() {
+                "run" => t.about = "Run commands in the open editor in order, stopping at the first that fails. Each is a map with its name in `cmd`: {\"cmd\": \"view\"} tells what the person has selected and looks at, {\"cmd\": \"get\", \"id\": \"gem\"} gives an entity. `commands` says which there are and what they take. Send many commands in one call.".into(),
+                "picture" => {
+                    t.about = "The person's editor window as a PNG, as they see it now: their scene, camera, selection and panels.".into();
+                    t.takes = takes(json!({}), &[]);
+                }
+                _ => {}
+            }
+        }
+    }
+    tools
 }
 
 impl Editor {
     pub fn new(host: Box<dyn Host>, live: bool) -> Editor {
-        let mut e = Editor { host, link: None, gone: String::new(), live, tools: list(), own: Vec::new(), problems: Vec::new(), commands: Vec::new(), changed: false, scenes: Value::Null };
+        let tools = list(host.place());
+        let mut e = Editor { host, link: None, gone: String::new(), live, tools, own: Vec::new(), problems: Vec::new(), commands: Vec::new(), changed: false, scenes: Value::Null };
         e.start();
         e
     }
@@ -97,7 +116,14 @@ impl Editor {
             Err(e) => self.gone = e,
         }
         self.scenes = self.ask(&json!({"cmd": "scenes"})).unwrap_or_else(|e| json!({"error": e}));
-        let listed = self.ask(&json!({"cmd": "commands"})).unwrap_or_default();
+        // None there: an error the next call gets.
+        let _ = self.learn();
+    }
+
+    /// Ask the editor for its commands.
+    fn learn(&mut self) -> Result<(), String> {
+        let listed = self.ask(&json!({"cmd": "commands"}));
+        let (listed, gone) = listed.map_or_else(|e| (Value::Null, Err(e)), |l| (l, Ok(())));
         self.commands = listed["commands"].as_array().cloned().unwrap_or_default();
         let (mut own, mut problems) = (Vec::new(), Vec::new());
         for c in self.commands.iter().filter(|c| c.get("about").is_some() && c["sends"] != true) {
@@ -109,11 +135,17 @@ impl Editor {
         }
         self.changed |= own != self.own;
         (self.own, self.problems) = (own, problems);
+        gone
+    }
+
+    fn windowed(&self) -> bool {
+        self.host.place() == Place::Window
     }
 
     fn ask(&mut self, cmd: &Value) -> Result<Value, String> {
         let Some(link) = &mut self.link else {
-            return Err(format!("{}\n`restart` starts the editor again; changes that were not saved are lost.", self.gone));
+            let more = if self.windowed() { "" } else { "\n`restart` starts the editor again; changes that were not saved are lost." };
+            return Err(format!("{}{more}", self.gone));
         };
         link.ask(cmd).or_else(|e| {
             (self.link, self.gone) = (None, e);
@@ -266,6 +298,10 @@ impl Player for Editor {
     }
 
     fn call(&mut self, name: &str, args: &Map<String, Value>, caller: &dyn Caller) -> Result<Answer, String> {
+        // The window may have opened, or opened again, since the last call.
+        if self.link.is_none() && self.windowed() {
+            self.start();
+        }
         if let Some(d) = self.own.iter().find(|d| d.tool.name == name) {
             let mut cmd = d.args(args)?;
             cmd["cmd"] = json!(name);
@@ -282,7 +318,13 @@ impl Player for Editor {
         let list = |k: &str| args.get(k).and_then(Value::as_array);
         match name {
             "run" => self.run(list("commands").map_or(&[][..], Vec::as_slice), caller),
-            "commands" => self.describe(list("names")),
+            "commands" => {
+                // What an agent may do in a window is its person's choice, which changes.
+                if self.windowed() {
+                    self.learn()?;
+                }
+                self.describe(list("names"))
+            }
             "picture" => self.picture(args.get("size")),
             _ => {
                 self.start();
@@ -305,8 +347,9 @@ impl Player for Editor {
     }
 
     fn instructions(&self) -> String {
-        let mut s = String::from("The scene editor of one GAY Engine game, without its window. `run` takes the editor's commands, `commands` describes them and `picture` shows the scene. Nothing is written to a scene file before {\"cmd\": \"save\"}; look at a picture first.");
+        let mut s = String::from(if self.windowed() { "The scene editor of one GAY Engine game, in the window a person has open. {\"cmd\": \"view\"} in `run` tells what they have selected and look at: that is what they mean by \"this\". `commands` lists what you may do there, and `picture` shows their window." } else { "The scene editor of one GAY Engine game, without its window. `run` takes the editor's commands, `commands` describes them and `picture` shows the scene. Nothing is written to a scene file before {\"cmd\": \"save\"}; look at a picture first." });
         match self.scenes["error"].as_str() {
+            Some(e) if self.windowed() => s += &format!("\n{e}"),
             Some(e) => s += &format!("\nIt does not start: {e}"),
             None => {
                 let names = |k: &str| self.scenes[k].as_array().into_iter().flatten().filter_map(Value::as_str).collect::<Vec<_>>().join(", ");
@@ -358,6 +401,35 @@ mod tests {
         assert!(e.run(&list, &crate::Nobody).unwrap_err().contains("process ended"), "nothing ran");
     }
 
+    /// A window that is open every second time it is looked for, and answers three commands.
+    struct Reopens(u32);
+
+    impl Host for Reopens {
+        fn open(&mut self, _: u64, _: bool) -> Result<Box<dyn Link>, String> {
+            self.0 += 1;
+            if self.0.is_multiple_of(2) { Ok(Box::new(Dies(4))) } else { Err("no window lets an agent in".into()) }
+        }
+        fn dir(&self) -> &Path {
+            Path::new(".")
+        }
+        fn place(&self) -> Place {
+            Place::Window
+        }
+    }
+
+    #[test]
+    fn a_window_is_looked_for_again_and_no_command_is_sent_twice() {
+        let mut e = Editor::new(Box::new(Reopens(0)), false);
+        assert!(e.instructions().contains("no window lets an agent in"));
+        assert!(!e.tools().iter().any(|t| t.name == "restart"));
+        let one = json!({"commands": [{"cmd": "view"}]});
+        let mut call = || e.call("run", one.as_object().unwrap(), &crate::Nobody);
+        assert_eq!(call().unwrap().data["replies"].as_array().unwrap().len(), 1, "it opened");
+        assert!(call().unwrap_err().contains("ended"), "the command that found it closed is not sent again");
+        assert!(call().unwrap_err().contains("no window"));
+        assert!(call().is_ok());
+    }
+
     #[test]
     fn the_docs_say_what_a_command_does() {
         assert!(in_full("add").unwrap().starts_with("`{cmd: add, entity: {...}}`: add an entity"));
@@ -368,6 +440,6 @@ mod tests {
         assert_eq!(short("write `animations/<clip>.yaml` (replies once)"), "write `animations/<clip>.yaml`");
         let (forms, text) = row("anim-rename").unwrap();
         assert!(clause("anim-rename", forms, text).starts_with("rename the clip"));
-        assert!(list().iter().all(|t| include_str!("../../../docs/mcp.md").contains(&format!("| `{}` |", t.name))));
+        assert!(list(Place::Here).iter().all(|t| include_str!("../../../docs/mcp.md").contains(&format!("| `{}` |", t.name))));
     }
 }

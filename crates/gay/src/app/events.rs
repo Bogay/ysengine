@@ -483,6 +483,9 @@ impl ApplicationHandler for App {
                 wake = wake.min(Instant::now() + HOSTED_POLL);
             }
         }
+        if self.agent_wants_update() {
+            wake = wake.min(Instant::now() + HOSTED_POLL);
+        }
         if let Some(w) = &self.win
             && self.wants_frame() {
             w.window.request_redraw();

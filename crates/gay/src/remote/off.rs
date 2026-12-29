@@ -51,6 +51,9 @@ impl Listener {
     pub(crate) fn start_here() -> Result<Listener> {
         bail!("listening for a game: {OFF}")
     }
+    pub(crate) fn key(&self) -> (u16, &str) {
+        match *self {}
+    }
     pub(crate) fn take(&mut self) -> Option<(Sender<String>, Receiver<Option<String>>)> {
         match *self {}
     }
@@ -60,4 +63,16 @@ impl Listener {
     pub(crate) fn changed_files(&mut self) -> Option<Value> {
         match *self {}
     }
+}
+
+pub(crate) enum Join {
+    #[allow(dead_code)]
+    Linked(Sender<String>, Receiver<Option<String>>),
+    #[allow(dead_code)]
+    Gone,
+    Refused(String),
+}
+
+pub(crate) fn join(_port: u16, _token: &str) -> Join {
+    Join::Refused(OFF.into())
 }

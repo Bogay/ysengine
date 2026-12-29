@@ -962,6 +962,7 @@ defn ed-cmd-preview-reply(r s c):
 # "entity" (and "id" names one of its entities).
 ED-CMDS =::
   scenes:: vector(ed-cmd-scenes nil)
+  view:: vector(ed-cmd-look nil)
   get:: vector(ed-cmd-get "scene")
   open:: vector(ed-cmd-open nil)
   new-scene:: vector(ed-cmd-new-scene nil)
@@ -1046,8 +1047,9 @@ ED-CMDS =::
 
 # A plugin p adds commands by defining ed-p-cmds(), which returns a map
 # like ED-CMDS: {name [f need]}, or [f need info] with what agents are told:
-# {"about" text "params" {name schema}}, and "sends" true when it sends
-# something to a server. With an about, `gay mcp --edit` offers it as a tool
+# {"about" text "params" {name schema}}, "sends" true when it sends
+# something to a server, and "looks" true when it only tells something
+# (37-agent.ys). With an about, `gay mcp --edit` offers it as a tool
 # of its own (docs/mcp.md). A command that waits for several answers
 # keeps {"plugin" p ...} in s.cmd-wait; ed-p-cmd-step(s in) -> [s fx] then
 # runs on each update until it replies and takes cmd-wait off.
@@ -1056,10 +1058,11 @@ defn ed-plugin-cmds():
   =>: reduce(fn([m f] merge(m f())) hash-map() fns)
 
 # {cmd: commands}: every command's name and what its plugin says of it.
-defn ed-cmd-commands(s c):
+defn ed-cmd-commands(s c by):
   row =: fn([[name h]] merge(get(h 2) {"name" name}))
   # The editor's own go last, as ed-cmd-run looks them up first.
   all =: merge(ed-plugin-cmds() ED-CMDS {"shot" []})
+  all =: if((by == "agent") into({} filter(\(ed-agent-may?(s first(_) second(_))) all)) all)
   =>: ed-cmd-ok(s c {"commands" mapv(row sort-by(first all))})
 
 defn ed-cmd-plugin-step(s in):
@@ -1067,10 +1070,15 @@ defn ed-cmd-plugin-step(s in):
   f =: p && ed-tool-fn(p "cmd-step")
   if f: f(s in) vector(s [])
 
-defn ed-cmd-run(s c):
+# by: "agent" for one connected to the window (37-agent.ys), else nil.
+defn ed-cmd-run:
+  (s c): ed-cmd-run(s c nil)
+  (s c by): if((by == "agent") ed-agent-run(s c) ed-cmd-run-1(s c by))
+
+defn ed-cmd-run-1(s c by):
   name =: get(c "cmd")
   more =: ed-plugin-cmds()
-  h =: get(ED-CMDS name) || get(more name) || if((name == "commands") [ed-cmd-commands nil])
+  h =: get(ED-CMDS name) || get(more name) || if((name == "commands") [\(ed-cmd-commands(_1 _2 by)) nil])
   id =: get(c "id")
   has =: \(boolean(ed-doc(s) && ed-entity(s.scene ed-doc(s) str(_))))
   cond:
@@ -1096,7 +1104,7 @@ defn ed-cmd(s in):
   c =: get(in "cmd")
   if c:
     then:
-      r =: ed-cmd-run(w.0 c)
+      r =: ed-cmd-run(w.0 c get(in "cmd-by"))
       h0 =: get(w.0 "hist")
       h1 =: get(r.0 "hist")
       stepped =: boolean(h0 && h1 && (get(h1 "serial" 0) > get(h0 "serial" 0)))

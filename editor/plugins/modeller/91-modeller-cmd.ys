@@ -490,6 +490,7 @@ MT-SOLID =:: {type: int, min: 0, optional: true, default: 0, doc: 'The solid, co
 MT-AB =:: {type: list, items: number, min: 2, max: 2, optional: true, doc: 'A point [a b] on the plane drawn on: [x z] on the ground.'}
 MT-ABOUT =::
   get:
+    looks: true
     about: The Model tool's model as edited, what is wrong with it (`problems`) and what is picked (`selected`). Every model command replies these and picks the Model tool.
     params:: hash-map()
   new:

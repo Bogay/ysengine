@@ -96,7 +96,9 @@ defn ed-prefs-button(ui s r):
   ui =: ui-block(ui "prefs" b)
   ui =: ed-icon-btn(ui "prefs" b "theme" "Zoom, light theme, high contrast and CJK font" false false)
   ui =: if(ui-clicked?(ui "prefs") ui-open-menu(ui "prefs-menu" ((b.0 + b.2) - 200) (b.1 + b.3 + 4)) ui)
-  =>: ui-context-menu(ui "prefs-menu" nil ed-prefs-items(ed-prefs(s)) {"width" 200})
+  items =: ed-prefs-items(ed-prefs(s))
+  items =: if(get(s "desktop") vec(concat(items ed-agent-items(ed-prefs(s)))) items)
+  =>: ui-context-menu(ui "prefs-menu" nil items {"width" 200})
 
 # The next zoom step from z, in dir (1 in, -1 out).
 defn ed-ui-zoom-step(z dir):
@@ -124,6 +126,8 @@ defn ed-prefs-apply(s c):
       (c == 4): assoc(p "theme" if((get(p "theme") == "light") "dark" "light"))
       (c == 5): assoc(p "contrast" not(get(p "contrast")))
       (c == 7): assoc(p "cjk" ed-cjk-next(ed-cjk(p)))
+      # The last item, on the desktop (37-agent.ys).
+      (c == 12): if(get(p "agent") dissoc(p "agent") assoc(p "agent" "look"))
       else: p
   if (np == p):
     then: vector(s [])

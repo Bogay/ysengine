@@ -1,0 +1,72 @@
+!ys-0
+
+# An agent connected to this window (`gay mcp --edit --window`, docs/mcp.md).
+# The Aa menu's "Agent may look" lets one in: the engine then listens for it
+# on this machine (the cmd-listen effect, crates/gay/src/app/agent.rs) and
+# sends its commands as input.cmd with input.cmd-by "agent". It may only
+# look: ED-AGENT-LOOKS names the commands that tell something, and what one of
+# those does to the editor (anim-get opens the Timeline panel) is dropped, so
+# the person's window stays as they left it.
+#
+# State: prefs "agent" is "look" or missing; s.agent is input.agent, how the
+# engine's side stands ({"listening" "linked"} or {"error"}); s.desktop says
+# that this is the window of `gay edit`, which can listen.
+
+ED-AGENT-LOOKS =:: [scenes, view, get, layer-get, tileset-get, anim-get, lang-get, input-get, keys, path, lint, def-of, refs, complete, scripts, check-scripts, commands, shot]
+
+# May an agent run the command name? h is its row, [f need info].
+defn ed-agent-may?(s name h):
+  boolean: get(set(ED-AGENT-LOOKS) name) || get(get(h 2) "looks")
+
+# An agent's command c. Returns [s effects].
+defn ed-agent-run(s c):
+  name =: when(map?(c) get(c "cmd"))
+  h =: get(ED-CMDS name) || get(ed-plugin-cmds() name)
+  if (h && not(ed-agent-may?(s name h))):
+    then: ed-cmd-fail(s c str(name " changes the editor, and an agent may only look in this window (`commands` lists what it may do)"))
+    else:
+      r =: ed-cmd-run-1(s c "agent")
+      w =: get(r.0 "cmd-wait")
+      =>: vector(if(w assoc(s "cmd-wait" w) s) r.1)
+
+defn ed-agent-on?(s): boolean(get(ed-prefs(s) "agent"))
+
+# What the engine says of it, and the effect that makes it so when the menu
+# says otherwise. Returns [s effects].
+defn ed-agent-update(s in):
+  a =: get(in "agent")
+  s =: if((a == get(s "agent")) s assoc(s "agent" a))
+  on =: ed-agent-on?(s)
+  =>: vector(s if((get(s "desktop") && (on != some?(a))) vector(hash-map("cmd-listen" on)) []))
+
+# The Aa menu's item, after a separator.
+defn ed-agent-items(prefs):
+  =>: vector("-" hash-map("label" "Agent may look" "hint" if(get(prefs "agent") "on" "off")))
+
+# The status bar's word about it, as a list.
+defn ed-agent-note(s):
+  a =: get(s "agent")
+  cond:
+    get(a "error"): vector(str("agent - " get(a "error")))
+    get(a "linked"): vector("agent connected")
+    a: vector("agent may look")
+    else: vector()
+
+# {cmd: view}: what the person has selected and looks at. "camera" is the
+# view's own; "shows" the part of a 2D world in it, [x y w h]; "camera-3d"
+# the 3D tool's eye and target. While playing, "live" has the game's values
+# of the selected entity, as the inspector shows them.
+defn ed-cmd-look(s c):
+  r =: get(ed-lay(s) "view")
+  a =: ed-to-game(s r [r.0 r.1])
+  b =: ed-to-game(s r [(r.0 + r.2) (r.1 + r.3)])
+  m =: hash-map("mode" s.mode "tool" get(s "tool") "selected" s.sel "selection" ed-sels(s) "camera" s.cam "message" s.msg)
+  m =:
+    if (s.hist && ed-3d-scene?(s)):
+      then:
+        cam =: ed-3d-cam(s)
+        =>: assoc(m "camera-3d" hash-map("at" get(cam "camera3d") "target" get(cam "target")))
+      else: assoc(m "shows" [a.0 a.1 (b.0 - a.0) (b.1 - a.1)])
+  m =: if((s.mode == "play") merge(m {"playing" boolean(get(s "play-playing")) "tick" get(s "play-tick")}) m)
+  live =: get(s "live")
+  =>: ed-cmd-ok(s c if((live && (get(live "id") == s.sel)) assoc(m "live" live) m))

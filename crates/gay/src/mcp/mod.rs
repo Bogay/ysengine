@@ -6,6 +6,7 @@
 
 mod play;
 mod remote;
+mod window;
 
 use anyhow::{Context, Result, bail};
 use gay_mcp::child::Processes;
@@ -13,7 +14,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 const USAGE: &str = "usage: gay mcp [<game-dir>] [--seed N] [--read-only] [--live] [--window | --listen [PORT] [--address HOST]]
-       gay mcp --edit [<game-dir>] [--live] [--editor DIR]
+       gay mcp --edit [<game-dir>] [--live] [--window | --editor DIR]
 An MCP server on stdin and stdout, which an agent starts by itself. In its settings (.mcp.json):
   ";
 
@@ -53,11 +54,14 @@ pub(crate) fn run(args: impl Iterator<Item = String>) -> Result<()> {
         return play::serve(dir, seed.unwrap_or(1), live);
     }
     anyhow::ensure!(dir.is_dir(), "there is no folder {}", dir.display());
-    anyhow::ensure!(!edit || (seed.is_none() && !read_only && place == gay_mcp::Place::Here), "--seed, --read-only, --window and --listen are for playing the game, not for --edit");
+    anyhow::ensure!(!edit || (seed.is_none() && !read_only && place != gay_mcp::Place::Away), "--seed, --read-only and --listen are for playing the game, not for --edit");
+    anyhow::ensure!(!edit || place == gay_mcp::Place::Here || editor.is_none(), "--editor goes with the editor that --edit starts: a window has its own (`gay edit --editor`)");
     anyhow::ensure!(address.is_none() || place == gay_mcp::Place::Away, "--address goes with --listen");
     let folder = dir.display().to_string();
     let program = std::env::current_exe().context("finding this program")?;
-    let player: Box<dyn gay_mcp::Player> = if edit {
+    let player: Box<dyn gay_mcp::Player> = if edit && place == gay_mcp::Place::Window {
+        Box::new(gay_mcp::editor::Editor::new(Box::new(window::Windows { dir }), live))
+    } else if edit {
         // A Blender import can take minutes (tools/editcmd.rs waits for one as long).
         let mut args = vec!["edit".to_string(), folder, "--cmd".into(), "-".into()];
         args.extend(editor.into_iter().flat_map(|e| ["--editor".into(), e]));

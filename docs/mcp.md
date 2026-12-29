@@ -105,6 +105,9 @@ again. Use it to show the agent a bug or to get past a part that is hard for it.
 of the recording, so the bug you ran into plays back like one the agent found. Between calls the
 window stands still and takes no keys.
 
+The game picks up its files as they change and keeps its state, so an agent that edits the code sees
+the result with its next `step`, and so do you.
+
 What the game saves stays in memory: it starts with copies of the [save slots](game-api.md) it has on
 disk and changes none of them. When the game quits, the window stays until `restart`, and when you
 close the window, `restart` opens another.
@@ -217,6 +220,35 @@ built-in ones do for paths, graphs, cartridges and imports from Blender, the LDt
 installed, and [yours can](plugins.md#editor-tools). After a change to a plugin, `restart` loads it again. Commands
 that publish a game to a server are refused without `--live`.
 
+## In the editor window you have open
+
+`gay mcp --edit --window <dir>` connects the agent to the editor window you are working in instead of
+starting an editor of its own. You select a crate and ask "why does this one fall through the floor?",
+and the agent sees which one you mean:
+
+```json
+{"mcpServers": {"ledge-window": {"command": "gay", "args": ["mcp", "--edit", "--window", "examples/games/ledge"]}}}
+```
+
+1. Open the game with `gay edit examples/games/ledge`.
+2. Turn on **Agent may look** in the Aa menu, at the right end of the toolbar. It is off until you do,
+   and stays on for the editor windows you open later.
+3. Ask the agent. The status bar says "agent connected" while one is.
+
+```text
+run      {"commands": [{"cmd": "view"}, {"cmd": "get", "id": "crate3"}]}
+picture  {}
+```
+
+`view` replies the entities you have selected (`selection`), the picked tool, the camera and, while you
+play, the game's values of the selected entity (`live`). `picture` is your window as you see it. The
+agent may only look: commands that change something are refused, `commands` lists the others, and what
+you have open, selected and in view stays as it is.
+
+The window listens on this machine only (127.0.0.1) and wants a key that is new each time. The agent's
+side finds both in your data folder, in a file that only you can read. One agent connects at a time, and
+one that finds no window looks again with its next call.
+
 ## Agents that call tools from code
 
 Some agents write a program that calls the tools ("code mode"), which suits a game: a loop loads a
@@ -233,10 +265,10 @@ pictures to look at.
 | Option | Meaning |
 |---|---|
 | `gay mcp [<game-dir>]` | Serve the game in this folder (the current one without it) on stdin and stdout. |
-| `gay mcp --edit [<game-dir>]` | Serve the scene editor on that folder instead. It takes `--live`, and `--editor DIR` as `gay edit` does, to work on the editor's plugins; none of the others. |
+| `gay mcp --edit [<game-dir>]` | Serve the scene editor on that folder instead. It takes `--live`, and `--editor DIR` as `gay edit` does, to work on the editor's plugins, or `--window`; none of the others. |
 | `--seed N` | The seed of the game's random numbers, 1 without it. `restart` can change it. |
 | `--read-only` | Leave out `eval`, so the agent changes the game only by playing it. |
-| `--window` | Play in a window on this machine ([In a window, with you](#in-a-window-with-you)). |
+| `--window` | Play in a window on this machine ([In a window, with you](#in-a-window-with-you)). With `--edit`: connect to the editor window that is open on the folder ([In the editor window you have open](#in-the-editor-window-you-have-open)). |
 | `--listen [PORT]` | Play the game on another device or in a browser, which links to this port, 7781 without one ([On another device](#on-another-device)). |
 | `--address HOST` | With `--listen`: this machine's IPv4 address or name to give other devices, instead of the one on the local network. One of Tailscale's also lets its machines link. |
 | `--live` | Send the game's `http` requests, `source` calls and notifications. Without it they wait unanswered, as in `gay shot`. The answers are kept in the recording, and playing it sends nothing. With `--edit`, let the commands run that publish to a server. |
@@ -264,8 +296,8 @@ The tools of `gay mcp --edit`:
 |---|---|
 | `run` | Runs editor `commands` in order, up to 200, and returns what each replied as `replies`. It stops at the first that fails, with its `error`. When the editor itself ends halfway, the replies say what was done before. |
 | `commands` | Says what the commands do: all of them in short, or the ones in `names` in full. |
-| `picture` | The editor's window as a PNG, with the scene as it is now. `size` sets its width and height. |
-| `restart` | Starts the editor again, without the changes that were not saved. |
+| `picture` | The editor's window as a PNG, with the scene as it is now. `size` sets its width and height; an open window (`--window`) keeps its own. |
+| `restart` | Starts the editor again, without the changes that were not saved. With `--window` there is none. |
 
 Their replies have the open `scene` and `dirty`, which is true while it has changes to save.
 
@@ -274,7 +306,9 @@ Their replies have the open `scene` and `dirty`, which is true while it has chan
 - The agent is one that starts its own servers (stdio); there is no HTTP address to connect to.
 - The editor's server does not see edits to the open scene's file from outside until it saves, which
   merges the two; `restart` reads everything again.
-- It doesn't play a window or a page that was open before it.
+- It doesn't play a game's window or page that was open before it.
+- With `--edit --window` the agent and the editor run on the same system: one in WSL doesn't find a
+  window of Windows. The editor in the browser takes no agent.
 - A browser slows down a page in a hidden tab, and a phone stops it when the screen is off: keep the
   game in view while the agent plays.
 - With `--window` and `--listen` there are no checkpoints, and pictures are never bigger than the
@@ -294,5 +328,6 @@ Their replies have the open `scene` and `dirty`, which is true while it has chan
 and the older ones with a handshake. The tools are in `crates/gay-mcp/`, with the engine's skill in
 `crates/gay-mcp/skills/`, and the game's side is in `crates/gay/src/mcp/`.
 `scripts/mcp-remote-test.py` (in `cargo xtask check --full`) plays in a real window under Xvfb, with
-`xdotool` as the person, and on a second game linked with `--listen`. `web/mcp.e2e.ys` does the same
+`xdotool` as the person, and on a second game linked with `--listen`, and
+looks into an open editor window (`editor/tests/agent.ys` has what an agent may do there). `web/mcp.e2e.ys` does the same
 on a page in Chromium, and compares its recordings with the desktop engine.

@@ -246,7 +246,7 @@ impl App {
     /// The game's picture now, for the editor: `{"shot" {"png" base64 "size"
     /// [w h] "tick" t}}`, at most `width` pixels wide and never bigger than
     /// the game draws (`size` is the game's own).
-    fn remote_shot(&mut self, width: u32) -> serde_json::Map<String, Value> {
+    pub(crate) fn remote_shot(&mut self, width: u32) -> serde_json::Map<String, Value> {
         use base64::Engine as _;
         let mut extra = serde_json::Map::new();
         let logical = self.logical();

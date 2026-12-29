@@ -908,7 +908,8 @@ A plugin can add to the rest of the editor too (these don't make it a tool eithe
   `editor/src/90-cmd.ys`. With a third item, `{"about" text "params" {name schema}}`, the command is
   also a tool of its own for agents in [`gay mcp --edit`](mcp.md#editing-scenes); the schemas are those
   of [`schema-check`](schema.md). `"sends" true` marks one that sends something to a server: it runs
-  only with `--live`.
+  only with `--live`. `"looks" true` marks one that only tells something: an agent connected to an
+  [open editor window](mcp.md#in-the-editor-window-you-have-open) may run it.
 - A tool's `ed-<name>-delete-key(s)` takes the Delete key: returning a state
   keeps it from deleting the selected entities (the Path tool removes a node).
 
