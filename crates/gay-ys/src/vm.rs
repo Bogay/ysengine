@@ -61,6 +61,15 @@ pub enum Op {
     Prim { op: Prim, dst: u32, a: Src, b: Src, var: u32, pos: u32 },
     /// `a.k` (`get+` with the symbol `consts[key]`), through `caches[cache]`.
     GetSym { dst: u32, a: Src, key: u32, cache: u32, var: u32, pos: u32 },
+    /// `nth(a b)`. Bits of `free`: 1 when `a`'s register isn't read again, 2
+    /// for `b`'s; here also 4 for `nth(a b nil)`, which `[x y] =: a` makes.
+    Nth { free: u8, dst: u32, a: Src, b: Src, var: u32, pos: u32 },
+    /// `get(a b)`.
+    Get { free: u8, dst: u32, a: Src, b: Src, var: u32, pos: u32 },
+    /// `a == b`.
+    Eq { free: u8, dst: u32, a: Src, b: Src, var: u32, pos: u32 },
+    /// `if (a == b)`: jump to `to` when false.
+    EqJump { free: u8, a: Src, b: Src, to: u32, var: u32, pos: u32 },
     /// A call of a global with the `n` arguments in registers `start..`.
     CallG { dst: u32, var: u32, start: u32, n: u32, pos: u32 },
     /// A call of the function in register `f`.
@@ -118,7 +127,8 @@ impl Code {
             Op::MakeFn { .. } | Op::DebugHere(_) => true,
             Op::Take { r: x, .. } => *x == s,
             Op::Load { src, .. } | Op::JumpIfNot { c: src, .. } | Op::Ret(src) | Op::GetSym { a: src, .. } => r(src),
-            Op::Prim { a, b, .. } | Op::CmpJump { a, b, .. } => r(a) || r(b),
+            Op::Prim { a, b, .. } | Op::CmpJump { a, b, .. } | Op::Nth { a, b, .. } | Op::Get { a, b, .. }
+            | Op::Eq { a, b, .. } | Op::EqJump { a, b, .. } => r(a) || r(b),
             Op::Call { f, .. } => *f == s,
             _ => false,
         }) || self.subs.iter().any(|c| c.reads(s))
@@ -331,13 +341,46 @@ impl C {
         let else_pc = self.pc();
         self.expr(f, dst);
         let end = self.pc();
-        if let Op::JumpIfNot { to, .. } | Op::CmpJump { to, .. } = &mut self.code.ops[j as usize] {
+        if let Op::JumpIfNot { to, .. } | Op::CmpJump { to, .. } | Op::EqJump { to, .. } = &mut self.code.ops[j as usize] {
             *to = else_pc;
         }
         self.code.ops[jend as usize] = Op::Jump(end);
     }
 
+    /// The operands of an op that answers a core native's call, read in
+    /// place, and its `free`: a value nobody reads again is dropped with the
+    /// call, as the native would, so that what it holds can change in place.
+    fn src2_free(&mut self, a: &Expr, b: &Expr) -> (Src, Src, u8) {
+        let (sa, sb) = self.src2(a, b);
+        let bit = |e: &Expr, s: Src, bit: u8| match (e, s) {
+            (Expr::Local(i), Src::R(r)) if *i == r => 0,
+            (_, Src::R(_)) => bit,
+            _ => 0,
+        };
+        (sa, sb, bit(a, sa, 1) | bit(b, sb, 2))
+    }
+
     fn call_global(&mut self, v: &Rc<Var>, args: &[Expr], pos: u32, dst: u32) {
+        let direct = match (&*v.name, args) {
+            ("nth", [a, b]) => Some((a, b, 0)),
+            ("nth", [a, b, Expr::Const(Value::Nil)]) => Some((a, b, NIL)),
+            ("get" | "=", [a, b]) => Some((a, b, 0)),
+            _ => None,
+        };
+        if !self.debug
+            && let Some((a, b, more)) = direct
+            && crate::eval::is_core(v)
+        {
+            let (a, b, free) = self.src2_free(a, b);
+            let var = self.var(v);
+            let free = free | more;
+            self.emit(match &*v.name {
+                "nth" => Op::Nth { free, dst, a, b, var, pos },
+                "get" => Op::Get { free, dst, a, b, var, pos },
+                _ => Op::Eq { free, dst, a, b, var, pos },
+            });
+            return;
+        }
         if self.debug {
             self.emit(Op::DebugHere(pos));
         }
@@ -380,6 +423,17 @@ impl C {
                     let var = self.var(v);
                     let j = self.pc();
                     self.emit(Op::CmpJump { op: *op, a, b, to: 0, var, pos: *pos });
+                    j
+                } else if !self.debug
+                    && let Expr::CallGlobal(v, args, pos) = &**c
+                    && let [a, b] = &args[..]
+                    && &*v.name == "="
+                    && crate::eval::is_core(v)
+                {
+                    let (a, b, free) = self.src2_free(a, b);
+                    let var = self.var(v);
+                    let j = self.pc();
+                    self.emit(Op::EqJump { free, a, b, to: 0, var, pos: *pos });
                     j
                 } else {
                     let cs = self.src(c);
@@ -624,6 +678,81 @@ fn put(slot: &mut Value, v: Value) {
     }
 }
 
+// What `Op::Nth`, `Op::Get` and `Op::Eq` answer, apart from `run`: with their
+// code in it, its loop is slower in a browser for every op.
+
+/// `nth(x i)`, or `nth(x i nil)` when `free` has `NIL`.
+#[inline(never)]
+fn nth_of(v: &Rc<Var>, x: &Value, i: &Value, free: u8, pos: u32) -> R<Value> {
+    if !v.bound.get() {
+        return Err(env_unbound(v, pos));
+    }
+    let hit = match (x, i) {
+        (Value::Vec(x), Value::Int(i)) if *i >= 0 => x.get(*i as usize),
+        (Value::List(x), Value::Int(i)) if *i >= 0 => x.as_slice().get(*i as usize),
+        _ => None,
+    };
+    match hit {
+        Some(r) => Ok(r.clone()),
+        None => crate::core::nth(x, i, (free & NIL != 0).then_some(Value::Nil)).map_err(|e| e.at(pos, &v.name)),
+    }
+}
+
+/// `get(m k)`.
+#[inline(never)]
+fn get_of(v: &Rc<Var>, m: &Value, k: &Value, pos: u32) -> R<Value> {
+    if !v.bound.get() {
+        return Err(env_unbound(v, pos));
+    }
+    Ok(crate::core::get3(m, k, Value::Nil))
+}
+
+/// `a == b`.
+#[inline(never)]
+fn same(v: &Rc<Var>, a: &Value, b: &Value, pos: u32) -> R<bool> {
+    if !v.bound.get() {
+        return Err(env_unbound(v, pos));
+    }
+    Ok(match (a, b) {
+        (Value::Int(a), Value::Int(b)) => a == b,
+        (Value::Nil, Value::Nil) => true,
+        (Value::Str(a), Value::Str(b)) if Rc::ptr_eq(a, b) => true,
+        _ => a == b,
+    })
+}
+
+/// A native's Rust function, copied out of its var's value.
+enum Native {
+    Reads(crate::eval::NativeFn),
+    Takes(crate::eval::NativeFnMut),
+}
+
+/// The Rust function to call for `f` with `n` arguments, when `f` is a native
+/// that takes that many.
+#[inline(always)]
+fn native_of(f: &Value, n: usize) -> Option<Native> {
+    let Value::Fn(f) = f else { return None };
+    match &**f {
+        Function::Native(_, f, min) if n >= *min as usize => Some(Native::Reads(*f)),
+        Function::NativeMut(_, f, min) if n >= *min as usize => Some(Native::Takes(*f)),
+        _ => None,
+    }
+}
+
+/// The bit of `Op::Nth`'s `free` for a third argument that is nil.
+const NIL: u8 = 4;
+
+/// Drop the operands that an op's `free` names.
+#[inline(always)]
+fn release(free: u8, a: Src, b: Src, regs: &mut [Value]) {
+    if free & 1 != 0 && let Src::R(i) = a {
+        put(&mut regs[i as usize], Value::Nil);
+    }
+    if free & 2 != 0 && let Src::R(i) = b {
+        put(&mut regs[i as usize], Value::Nil);
+    }
+}
+
 /// Call a prim's native (the slow road: not numbers, an overflow, a NaN ...).
 #[cold]
 fn prim_native(v: &Rc<Var>, a: &Value, b: &Value, pos: u32) -> R<Value> {
@@ -717,15 +846,47 @@ pub fn run(code: &Code, regs: &mut [Value], up: &[Value]) -> R<Value> {
                 };
                 put(&mut regs[*dst as usize], r);
             }
+            Op::Nth { free, dst, a, b, var, pos } => {
+                let r = nth_of(&code.vars[*var as usize], get(*a, regs, consts, up), get(*b, regs, consts, up), *free, *pos)?;
+                release(*free, *a, *b, regs);
+                put(&mut regs[*dst as usize], r);
+            }
+            Op::Get { free, dst, a, b, var, pos } => {
+                let r = get_of(&code.vars[*var as usize], get(*a, regs, consts, up), get(*b, regs, consts, up), *pos)?;
+                release(*free, *a, *b, regs);
+                put(&mut regs[*dst as usize], r);
+            }
+            Op::Eq { free, dst, a, b, var, pos } => {
+                let t = same(&code.vars[*var as usize], get(*a, regs, consts, up), get(*b, regs, consts, up), *pos)?;
+                release(*free, *a, *b, regs);
+                put(&mut regs[*dst as usize], Value::Bool(t));
+            }
+            Op::EqJump { free, a, b, to, var, pos } => {
+                let t = same(&code.vars[*var as usize], get(*a, regs, consts, up), get(*b, regs, consts, up), *pos)?;
+                release(*free, *a, *b, regs);
+                if !t {
+                    pc = *to as usize;
+                    continue;
+                }
+            }
             Op::CallG { dst, var, start, n, pos } => {
                 let v = &code.vars[*var as usize];
                 if !v.bound.get() {
                     return Err(env_unbound(v, *pos));
                 }
-                // A clone: the call may redefine the var.
-                let f = v.value.borrow().clone();
                 let (s, e) = (*start as usize, (*start + *n) as usize);
-                let r = vcall(&f, &mut regs[s..e]).map_err(|e| e.at(*pos, &v.name));
+                let args = &mut regs[s..e];
+                // Not under the borrow: the call may redefine the var.
+                let native = native_of(&v.value.borrow(), args.len());
+                let r = match native {
+                    Some(Native::Reads(f)) => f(args),
+                    Some(Native::Takes(f)) => f(args),
+                    None => {
+                        let f = v.value.borrow().clone();
+                        vcall(&f, args)
+                    }
+                }
+                .map_err(|e| e.at(*pos, &v.name));
                 for x in &mut regs[s..e] {
                     put(x, Value::Nil);
                 }

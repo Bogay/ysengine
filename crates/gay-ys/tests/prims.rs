@@ -1,14 +1,14 @@
 //! The core operators compiled in place (`Expr::Prim`: `a + b`, `a < b`,
-//! `f.x` ...) must answer exactly as their natives do, errors included.
+//! `f.x` ...) and the natives with a VM op of their own (`nth`, `get`, `==`) must answer exactly as their natives do, errors included.
 //! Each case runs `(op a b)` (the in-place path) and `(apply op [a b])`
 //! (a call of the native) and compares the printed answers.
 
-const OPS: [&str; 22] = [
+const OPS: [&str; 25] = [
     "+", "add", "add+", "-", "sub", "sub+", "*", "mul", "mul+", "div", "div+", "<", "lt", ">", "gt", "<=", "le",
-    ">=", "ge", "get+", "/", "max",
+    ">=", "ge", "get+", "/", "max", "nth", "get", "=",
 ];
 
-const VALUES: [&str; 22] = [
+const VALUES: [&str; 23] = [
     "0",
     "1",
     "-7",
@@ -27,6 +27,7 @@ const VALUES: [&str; 22] = [
     "\"ab\"",
     "true",
     "[1 2]",
+    "(list 7 8)",
     "{\"x\" 1, :y 2}",
     "{'x 5, \"x\" 6, :x 7}",
     "'x",
@@ -80,13 +81,62 @@ fn operators_in_place_answer_as_their_natives() {
     assert!(bad.is_empty(), "{} of {n} differ:\n{}", bad.len(), bad.join("\n"));
 }
 
+/// `nth` with a nil third argument (what `[x y] =: v` makes) and `==` as an
+/// `if`'s condition have forms of their own.
+#[test]
+fn nth_or_nil_and_a_branch_on_equal_answer_as_their_natives() {
+    let mut rt = gay_ys::Runtime::new();
+    for a in VALUES {
+        for b in VALUES {
+            for (fast, native) in [
+                ("(nth a b nil)", format!("(apply nth [{a} {b} nil])")),
+                ("(nth a b 5)", format!("(apply nth [{a} {b} 5])")),
+                ("(if (= a b) :same :not)", format!("(get {{true :same false :not}} (apply = [{a} {b}]))")),
+            ] {
+                let fast = answer(&mut rt, &format!("(let [a {a} b {b}] {fast})"));
+                assert_eq!(fast, answer(&mut rt, &native), "{native}");
+            }
+        }
+    }
+}
+
+/// What the last read of a value takes out of it isn't held any more by the
+/// value it came from, so a change to it is made in place, not on a copy.
+#[test]
+fn a_value_read_for_the_last_time_lets_go() {
+    fn holders(a: &[gay_ys::value::Value]) -> gay_ys::eval::R<gay_ys::value::Value> {
+        let gay_ys::value::Value::Map(m) = &a[0] else { panic!("a map") };
+        Ok(gay_ys::value::Value::Int(std::rc::Rc::strong_count(m) as i64))
+    }
+    let mut rt = gay_ys::Runtime::new();
+    let f = gay_ys::eval::Function::Native("holders", holders, 1);
+    rt.define("holders", gay_ys::value::Value::Fn(std::rc::Rc::new(f)));
+    rt.load("(defn pair [x] [(hash-map \"x\" x) 1])").unwrap();
+    rt.load("(defn table [x] {\"m\" (hash-map \"x\" x)})").unwrap();
+    for code in [
+        "(let [[m n] (pair 1)] (holders m))",
+        "(let [p (pair 1) m (nth p 0)] (holders m))",
+        "(holders (nth (pair 1) 0))",
+        "(let [t (table 1) m (get t \"m\")] (holders m))",
+        "(let [m (nth (pair 1) 0) same (= m (nth (pair 1) 0))] (holders m))",
+        "(let [m (nth (pair 1) 0) n m] (if (= n 1) 0 (holders m)))",
+    ] {
+        rt.load(&format!("(defn go [] {code})")).unwrap();
+        assert_eq!(answer(&mut rt, "(go)"), "int 1", "{code}");
+    }
+}
+
 /// A game's own `+` (or `get+`) is called, not core's.
 #[test]
 fn a_game_redefining_an_operator_is_called() {
     let mut rt = gay_ys::Runtime::new();
     rt.load("(defn + [a b] (str a \"+\" b))").unwrap();
     rt.load("(defn get+ [m k] :mine)").unwrap();
+    rt.load("(defn nth [v i] [:mine i])").unwrap();
+    rt.load("(defn = [a b] nil)").unwrap();
     assert_eq!(answer(&mut rt, "(+ 1 2)"), "other \"1+2\"");
+    assert_eq!(answer(&mut rt, "(nth [7] 0)"), "other [:mine 0]");
+    assert_eq!(answer(&mut rt, "(if (= 1 1) :core :mine)"), "other :mine");
     assert_eq!(answer(&mut rt, "(get+ {\"x\" 1} 'x)"), "other :mine");
 }
 

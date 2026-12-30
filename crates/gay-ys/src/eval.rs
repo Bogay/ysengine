@@ -944,15 +944,18 @@ pub enum Prim {
     GetSym,
 }
 
+/// Whether `var` is core's own, not one of the same name that a game defined.
+pub(crate) fn is_core(var: &Rc<Var>) -> bool {
+    env().core.borrow().get(&*var.name).is_some_and(|c| Rc::ptr_eq(c, var))
+}
+
 /// The prim for a call of `var`, when it is one of core's own operators
 /// (a game's own `add+` or `<` is called as any other function).
 fn prim_of(var: &Rc<Var>) -> Option<Prim> {
-    let name: &str = &var.name;
-    let e = env();
-    if !e.core.borrow().get(name).is_some_and(|c| Rc::ptr_eq(c, var)) {
+    if !is_core(var) {
         return None;
     }
-    Some(match name {
+    Some(match &*var.name {
         "+" | "add" => Prim::Plus,
         "add+" => Prim::Add,
         "-" | "sub" | "sub+" => Prim::Sub,
@@ -978,8 +981,7 @@ fn map_of(var: &Rc<Var>, args: &[Expr]) -> bool {
     {
         return false;
     }
-    let e = env();
-    if !e.core.borrow().get(name).is_some_and(|c| Rc::ptr_eq(c, var)) {
+    if !is_core(var) {
         return false;
     }
     let mut keys: Vec<&Value> = Vec::with_capacity(args.len() / 2);

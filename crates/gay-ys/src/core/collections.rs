@@ -291,7 +291,7 @@ pub(super) fn install() {
             Value::Vec(v)
         }
     }));
-    native!("vector", |a| Ok(Value::vec(a.to_vec())));
+    native_mut!("vector", |a| Ok(Value::vec(a.iter_mut().map(|v| std::mem::replace(v, Value::Nil)).collect())));
     native!("list", |a| Ok(Value::list(a.to_vec())));
     native!("list*", |a| {
         let mut v = a[..a.len() - 1].to_vec();
