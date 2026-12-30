@@ -437,8 +437,7 @@ pub struct ReportBase<'a> {
 /// - `version` (1), `runtime`, `ticks`, `ys-ms` (self time of every YS
 ///   function: the time in YS)
 /// - `functions`: `[{name, file, line, calls, total-ms, self-ms}]`, all of
-///   them, most self time first (a `defkernel` has `kernel-plain` too, the part of its calls
-///   that ran as the plain function)
+///   them, most self time first (a kernel has `kernel-plain` too)
 /// - `stacks`: the call tree, `[{id, parent, name, file, line, calls,
 ///   total-ms, self-ms}]`, parents first (`parent` is an `id`, null at the
 ///   top)
