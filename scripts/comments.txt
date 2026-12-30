@@ -50,7 +50,6 @@ allow 1 crates/gay/src/remote/listen.rs
 allow 2 crates/gay/src/remote/off.rs
 allow 1 crates/gay/tests/window_link.rs
 allow 2 web/engine/src/net.rs
-allow 1 web/engine/src/profiling.rs
 allow 5 web/engine/src/render.rs
 comment 9 build/notices.rs fn narrow
 comment 9 crates/gay-core/src/game/state.rs fn advance
