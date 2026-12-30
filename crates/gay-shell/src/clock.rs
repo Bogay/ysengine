@@ -103,8 +103,12 @@ impl Clock {
     /// date, or has caught up as much as it may in one go; then the time left
     /// is dropped, or a slow game would fall behind more and more.
     pub fn tick(&mut self, dt: f64) -> Option<Duration> {
-        if self.steps >= self.most() {
-            self.behind = 0.0;
+        if self.steps >= self.most(dt) {
+            // Less than an update's time is only a late timer: the next look adds to it.
+            if self.behind >= dt {
+                self.behind = 0.0;
+            }
+            return None;
         }
         if self.behind < dt {
             return None;
@@ -118,7 +122,7 @@ impl Clock {
 
     /// Whether [`tick`](Self::tick) has another update now.
     pub fn more(&self, dt: f64) -> bool {
-        self.steps < self.most() && self.behind >= dt
+        self.steps < self.most(dt) && self.behind >= dt
     }
 
     /// An update of a game that ticks took this long.
@@ -129,11 +133,11 @@ impl Clock {
         self.took_next = (self.took_next + 1) % RECENT;
     }
 
-    /// The updates that may run in one go: as many as fit in [`LONGEST`] when even the
-    /// fastest of the last few was slow, and at least one.
-    fn most(&self) -> u32 {
+    /// The updates that may run in one go: as many as fit in [`LONGEST`], or in the time two
+    /// updates stand for, when even the fastest of the last few was slow, and at least one.
+    fn most(&self, dt: f64) -> u32 {
         let fastest = self.took.iter().copied().fold(f64::INFINITY, f64::min);
-        let fit = LONGEST.as_secs_f64() / fastest;
+        let fit = LONGEST.as_secs_f64().max(2.0 * dt) / fastest;
         if fit >= f64::from(CATCH_UP) { CATCH_UP } else { (fit as u32).max(1) }
     }
 
