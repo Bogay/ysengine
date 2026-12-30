@@ -371,6 +371,7 @@ impl Isolate {
             crate::plugins::load(&mut inst, p)?;
         }
         inst.eval_file(&app.main_name, &app.main_src).map_err(|e| e.to_string())?;
+        inst.check_kernels().map_err(|e| e.to_string())?;
         let m = &app.main_name;
 
         let routes_v = inst.get("routes").filter(|v| !matches!(v, Value::Nil));

@@ -356,7 +356,7 @@ impl Compiler {
                     let v = var(&name);
                     let val = crate::vm::eval_top(&e, self.scopes[0].nslots as usize)
                         .map_err(|_| "defmacro failed".to_string())?;
-                    *v.value.borrow_mut() = val;
+                    super::set(&v, val);
                     v.bound.set(true);
                     v.is_macro.set(true);
                     return Ok(Expr::Const(Value::Nil));

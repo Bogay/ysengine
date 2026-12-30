@@ -53,12 +53,19 @@ pub fn expand(h: &str, f: &[Value]) -> CR<Option<Value>> {
         "defn" | "defn-" => {
             let name = a[0].clone();
             let mut rest = &a[1..];
-            while matches!(rest.first(), Some(Value::Str(_)) | Some(Value::Map(_))) {
+            // `defkernel` is a defn with `{:kernel true}` after its name.
+            let mut kernel = false;
+            while let Some(x @ (Value::Str(_) | Value::Map(_))) = rest.first() {
+                kernel |= matches!(x, Value::Map(m) if m.get(&Value::kw("kernel")).is_some_and(Value::truthy));
                 rest = &rest[1..];
             }
             let mut fnf = vec![s("fn"), name.clone()];
             fnf.extend_from_slice(rest);
-            l(vec![s("def"), name, l(fnf)])
+            let mut f = l(fnf);
+            if kernel {
+                f = l(vec![s("gay.kernel/of"), f]);
+            }
+            l(vec![s("def"), name, f])
         }
         "fn" => expand_fn(a)?,
         "let" => {

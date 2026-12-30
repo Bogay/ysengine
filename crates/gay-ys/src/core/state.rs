@@ -35,7 +35,7 @@ pub(super) fn install() {
         };
         let cur = v.value.borrow().clone();
         let nv = call(&a[1], &[cur])?;
-        *v.value.borrow_mut() = nv.clone();
+        crate::eval::set(v, nv.clone());
         Ok(nv)
     });
     native!("ex-info", |a| Ok(ex_info(&to_str(&a[0]), arg(a, 1))));
@@ -79,7 +79,7 @@ pub(super) fn install() {
         };
         let v = crate::eval::var(&full);
         if a.len() > 2 {
-            *v.value.borrow_mut() = a[2].clone();
+            crate::eval::set(&v, a[2].clone());
             v.bound.set(true);
         }
         Ok(Value::Var(v))

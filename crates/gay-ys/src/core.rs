@@ -50,6 +50,11 @@ fn flt(v: &Value) -> R<f64> {
     }
 }
 
+/// `c.k` (see `collections::get_plus`).
+pub(crate) fn get_dot(c: &Value, k: &Value) -> R<Value> {
+    collections::get_plus(c, k)
+}
+
 /// Every item of a seqable, materialized.
 pub fn seq_vec(v: &Value) -> R<Vec<Value>> {
     Ok(match v {
@@ -898,7 +903,7 @@ pub fn min_args(name: &str) -> u8 {
         "resolve" | "rest" | "reverse" | "round" | "second" | "seq" | "seq?" | "seqable?" |
         "sequential?" | "set" | "set?" | "some?" | "sort" | "sqrt" | "string?" | "sub" | "sub+" |
         "sum" | "symbol" | "symbol?" | "to-num" | "to-str" | "to-vec" | "trim" | "true?" | "type" |
-        "gay.v3/len" | "gay.v3/neg" | "gay.v3/norm" | "val" | "vals" | "var?" | "vec" | "vector?" | "words" | "ys.v0.json/dump" |
+        "gay.kernel/of" | "gay.v3/len" | "gay.v3/neg" | "gay.v3/norm" | "val" | "vals" | "var?" | "vec" | "vector?" | "words" | "ys.v0.json/dump" |
         "ys.v0.json/load" | "zero?" => 1,
         "+map" | "+nth" | "alias" | "apply" | "bit-shift-left" | "bit-shift-right" |
         "clojure.math/atan2" | "clojure.math/floor-div" | "clojure.math/floor-mod" |

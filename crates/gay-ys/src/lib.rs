@@ -25,6 +25,7 @@ pub mod census;
 mod chars;
 pub mod debug;
 pub mod eval;
+pub mod kernel;
 pub mod limits;
 pub mod macros;
 pub mod map;
@@ -448,6 +449,18 @@ impl Runtime {
         let v = find_var(name).ok_or_else(|| Error::new(ErrorKind::Runtime, format!("no function {name}")))?;
         let f = v.value.borrow().clone();
         call(&f, args).map_err(|e| self.error(e))
+    }
+
+    /// Compile every `defkernel` of the program: the error of the first that can't be one.
+    pub fn check_kernels(&mut self) -> Result<(), Error> {
+        let _g = enter(&self.env);
+        kernel::check_all().map_err(|e| self.error(e))
+    }
+
+    /// What each `defkernel` of the program did so far.
+    pub fn kernel_reports(&self) -> Vec<kernel::Report> {
+        let _g = enter(&self.env);
+        kernel::reports()
     }
 
     /// A global's value, if it is defined.

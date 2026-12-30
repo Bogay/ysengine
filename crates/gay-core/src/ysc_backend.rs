@@ -72,6 +72,14 @@ impl Ysc {
         said(&mut rt, r).map_err(YsError::from)
     }
 
+    /// Compile every `defkernel` (`gay_ys_host::Instance::check_kernels`), after files were
+    /// loaded one by one.
+    pub fn check_kernels(&self) -> Result<(), YsError> {
+        let mut rt = self.rt.borrow_mut();
+        let r = on_big_stack(|| rt.check_kernels());
+        said(&mut rt, r).map_err(YsError::from)
+    }
+
     /// `eval` for a game step (init, a tick, a redraw): it stops after
     /// `gay_ys_host::CALL_LIMIT_MS` instead of the longer limit for loading code.
     pub fn eval_step(&self, src: &str) -> Result<Value, YsError> {

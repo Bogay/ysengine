@@ -3752,6 +3752,14 @@
     "named": false
   },
   {
+    "type": "defkernel",
+    "named": false
+  },
+  {
+    "type": "defkernel-",
+    "named": false
+  },
+  {
     "type": "defmacro",
     "named": false
   },

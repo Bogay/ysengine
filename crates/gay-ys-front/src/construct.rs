@@ -114,7 +114,25 @@ fn construct_call(key: V, val: V) -> V {
     }
     let mut flat = flatten(key);
     flat.extend(flatten(val));
+    mark_kernel(&mut flat);
     lst(expand_splats(flat)).with_span(span)
+}
+
+/// `(defkernel f [x] ...)` is `(defn f {:kernel true} [x] ...)`, so that everything that reads
+/// a program's functions reads it as one.
+fn mark_kernel(form: &mut Vec<V>) {
+    let to = match form.first().and_then(V::sym_plain) {
+        Some("defkernel") => "defn",
+        Some("defkernel-") => "defn-",
+        _ => return,
+    };
+    if form.len() < 3 {
+        return;
+    }
+    let span = form[0].span();
+    form[0] = sym(to).with_span(span);
+    let at = if form[2].str_val().is_some() { 3 } else { 2 };
+    form.insert(at, K::Clj("{:kernel true}".into()).v());
 }
 
 fn construct_tag_call(node: V, tag: &str) -> V {

@@ -118,7 +118,7 @@ module.exports = grammar({
     ),
 
     function_definition: $ => seq(
-      choice('defn', 'defn-', 'defasks', 'defasks-', 'defmacro'),
+      choice('defn', 'defn-', 'defasks', 'defasks-', 'defkernel', 'defkernel-', 'defmacro'),
       field('name', choice($.symbol, $.qualified_symbol)),
       optional(field('parameters', choice($.parameters, $.vector))),
       $._code_body,

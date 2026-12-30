@@ -323,7 +323,7 @@ impl Walker<'_> {
             self.info.shader_known = t.split_whitespace().map(str::to_string).collect();
         }
         if self.depth == 0 {
-            let x = f.get(2).map(expand_head).unwrap_or(Value::Nil);
+            let x = f.get(2).map(|x| expand_head(kernel_fn(x))).unwrap_or(Value::Nil);
             let (kind, ar, params) = match fn_clauses(&x) {
                 Some(cl) => {
                     let ar = cl.iter().map(|(p, _)| arity(p)).collect();
@@ -354,7 +354,7 @@ impl Walker<'_> {
         let from = self.def_cursor as usize;
         for (i, l) in self.lines.iter().enumerate().skip(from) {
             let t: String = l.iter().collect();
-            for p in ["defn ", "defn- ", "defasks ", "defasks- ", "defmacro ", "defonce ", ""] {
+            for p in ["defn ", "defn- ", "defasks ", "defasks- ", "defkernel ", "defkernel- ", "defmacro ", "defonce ", ""] {
                 if let Some(r) = t.strip_prefix(p)
                     && let Some(after) = r.strip_prefix(name)
                     && after.chars().next().is_none_or(|c| !name_char(c))
@@ -489,6 +489,17 @@ fn expand_head(x: &Value) -> Value {
 }
 
 /// The clauses of a `(fn* name? ...)`: parameter names and body.
+/// The function in a `defkernel`'s `(gay.kernel/of (fn ...))`.
+fn kernel_fn(x: &Value) -> &Value {
+    match x {
+        Value::List(l) => match l.as_slice() {
+            [of, f] if of.as_sym() == Some("gay.kernel/of") => f,
+            _ => x,
+        },
+        _ => x,
+    }
+}
+
 fn fn_clauses(x: &Value) -> Option<Vec<(Vec<String>, Vec<Value>)>> {
     let Value::List(l) = x else { return None };
     let s = l.as_slice();

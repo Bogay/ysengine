@@ -146,6 +146,7 @@ pub fn find_var_references(names: &[&str]) -> Vec<(String, String)> {
                             self.walk_value(cap);
                         }
                     }
+                    Function::Kernel(k) => self.walk_value(&k.plain()),
                     Function::Bound(inner, args, _) => {
                         self.walk_value(inner);
                         for a in args {

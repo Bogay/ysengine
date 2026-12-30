@@ -1216,7 +1216,8 @@ arguments it was called with. Pick a local to see its whole value.
   the next one. **Pause**, while the game runs, stops at the start of the next
   tick.
 - **Clear all** takes off every breakpoint; **Debugger off** also lets the game
-  run at full speed again (with the debugger on, calls run a few times slower).
+  run at full speed again (with the debugger on, calls run a few times slower, and a
+  [kernel](kernels.md) runs as its plain function, so breakpoints work in it).
 
 The game can't stop in the middle of a tick, so the debugger records the
 tick from the breakpoint to its end and steps through that recording. The

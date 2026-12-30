@@ -57,18 +57,14 @@ pub struct Instance {
     wasm: HashMap<String, usize>,
 }
 
-/// Run every `kind: wasm` plugin call twice on this thread, and make a
-/// different second answer an error (`gay test` does, so a plugin
-/// function that keeps state between calls fails the game's tests instead
-/// of desyncing rollback later). Gives what it was.
-pub fn wasm_check_twice(on: bool) -> bool {
+/// Check calls on this thread, as `gay test` does: every `kind: wasm` plugin call runs twice,
+/// and a different second answer is an error (a plugin function that keeps state between calls
+/// fails the game's tests instead of desyncing rollback later); every `defkernel` call runs as
+/// its plain function too, and must give the same. Gives what it was.
+pub fn check_calls(on: bool) -> bool {
     #[cfg(feature = "wasm")]
-    return gay_guest::check_twice(on);
-    #[cfg(not(feature = "wasm"))]
-    {
-        let _ = on;
-        false
-    }
+    gay_guest::check_twice(on);
+    gay_ys::kernel::check_calls(on)
 }
 
 /// What runs a `kind: wasm` plugin's functions, for [`Instance::load_guest`].
@@ -308,12 +304,24 @@ impl Instance {
         if whole {
             self.rt.retire_private();
         }
-        let r = gay_ys::eval::with_time_limit(ms, || self.rt.load_owned(file_key, &clj, &spans, owners));
+        let r = gay_ys::eval::with_time_limit(ms, || {
+            let v = self.rt.load_owned(file_key, &clj, &spans, owners)?;
+            if whole {
+                self.rt.check_kernels()?;
+            }
+            Ok(v)
+        });
         self.debug_after_call();
         if has_fns {
             self.debug_reloaded();
         }
         r.map_err(|e| self.ysc_error(e))
+    }
+
+    /// Compile every `defkernel` of the program, so that one that can't be a kernel is a mistake
+    /// of the load, not of its first call. [`Instance::eval_owned`] does it for a whole game.
+    pub fn check_kernels(&mut self) -> Result<(), Error> {
+        gay_ys::eval::with_time_limit(EVAL_LIMIT_MS, || self.rt.check_kernels()).map_err(|e| self.ysc_error(e))
     }
 
     /// Call a global function with ysc values directly, without JSON conversion.
@@ -432,14 +440,20 @@ impl Instance {
                 _ => line,
             }
         };
+        let kernels: HashMap<String, f64> =
+            self.rt.kernel_reports().into_iter().map(|k| (k.name, k.fell_back as f64 / k.calls.max(1) as f64)).collect();
         let functions: Vec<Json> = p
             .rows
             .iter()
             .map(|r| {
-                json!({
+                let mut row = json!({
                     "name": r.name, "file": r.file, "line": line_of(&r.name, &r.file, r.line), "calls": r.calls,
                     "total-ms": r.total_ms, "self-ms": r.self_ms,
-                })
+                });
+                if let Some(plain) = kernels.get(&*r.name) {
+                    row["kernel-plain"] = json!(plain);
+                }
+                row
             })
             .collect();
         let stacks: Vec<Json> = p
@@ -738,7 +752,7 @@ struct Def {
 fn defn_lines(src: &str) -> HashMap<String, Def> {
     let mut out = HashMap::new();
     for (i, line) in src.lines().enumerate() {
-        let def = ["defn ", "defn- ", "defasks ", "defasks- ", "defmacro "]
+        let def = ["defn ", "defn- ", "defasks ", "defasks- ", "defkernel ", "defkernel- ", "defmacro "]
             .iter()
             .find_map(|p| line.strip_prefix(p))
             .map(|r| (r, true))
@@ -780,7 +794,7 @@ fn def_lines(src: &str) -> HashMap<String, u32> {
     let is_name = |c: char| c.is_ascii_alphanumeric() || "-/?!+*<>_.".contains(c);
     let mut out = HashMap::new();
     for (i, line) in src.lines().enumerate() {
-        let head = ["defn- ", "defn ", "defasks- ", "defasks ", "defmacro ", "defonce ", "def "].iter().find_map(|p| line.strip_prefix(p));
+        let head = ["defn- ", "defn ", "defasks- ", "defasks ", "defkernel- ", "defkernel ", "defmacro ", "defonce ", "def "].iter().find_map(|p| line.strip_prefix(p));
         let rest = head.map_or(line, str::trim_start);
         let name: String = rest.chars().take_while(|&c| is_name(c)).collect();
         if name.is_empty() || (head.is_none() && !rest[name.len()..].trim_start().starts_with("=:")) {

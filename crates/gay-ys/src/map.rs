@@ -16,6 +16,7 @@ use crate::value::{entry_hash, BuildFx, Value};
 use imbl::shared_ptr::RcK;
 use imbl::{GenericHashMap, GenericOrdMap};
 use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 
 /// Slots per imbl HAMT node.
 const HAMT_SLOTS: usize = 32;
@@ -112,6 +113,47 @@ fn key_id(x: &Value) -> Option<(*const u8, u8)> {
     }
 }
 
+/// A small map's entry for `get+` with the symbol k (see `Map::get_sym_cached`).
+#[inline]
+fn small_sym<'a>(v: &'a [(Value, Value)], k: &str, cache: &FieldCache) -> Option<&'a Value> {
+    let i = cache.slot.get() as usize;
+    if let Some((x, val)) = v.get(i)
+        && let Some((p, kind)) = key_id(x)
+        && p == cache.key.get()
+        && kind == cache.kind.get()
+        && match kind {
+            SYM => true,
+            STR => v.iter().all(|(x, _)| !matches!(x, Value::Sym(_))),
+            _ => v.iter().all(|(x, _)| !matches!(x, Value::Sym(_) | Value::Str(_))),
+        }
+    {
+        return Some(val);
+    }
+    // The search `get_sym` does, keeping the slot.
+    let (mut s_hit, mut kw_hit) = (None, None);
+    let mut hit = None;
+    for (n, (x, _)) in v.iter().enumerate() {
+        match x {
+            Value::Sym(s) if &**s == k => {
+                hit = Some(n);
+                break;
+            }
+            Value::Str(s) if s_hit.is_none() && &**s == k => s_hit = Some(n),
+            Value::Kw(s) if kw_hit.is_none() && &**s == k => kw_hit = Some(n),
+            _ => {}
+        }
+    }
+    let (x, val) = &v[hit.or(s_hit).or(kw_hit)?];
+    let (p, kind) = key_id(x).expect("a string, symbol or keyword key");
+    cache.slot.set(hit.or(s_hit).or(kw_hit)? as u32);
+    cache.key.set(p);
+    cache.kind.set(kind);
+    // Hold the key, so its string can't be freed and another take its
+    // address while the cache names it.
+    *cache.keep.borrow_mut() = x.clone();
+    Some(val)
+}
+
 impl Map {
     pub fn new() -> Map {
         Map::default()
@@ -203,43 +245,18 @@ impl Map {
     /// and remembers what it found. None for a big map, as `get_sym`.
     pub fn get_sym_cached(&self, k: &str, cache: &FieldCache) -> Option<Value> {
         let Repr::Small(v) = &self.repr else { return None };
-        let i = cache.slot.get() as usize;
-        if let Some((x, val)) = v.get(i)
-            && let Some((p, kind)) = key_id(x)
-            && p == cache.key.get()
-            && kind == cache.kind.get()
-            && match kind {
-                SYM => true,
-                STR => v.iter().all(|(x, _)| !matches!(x, Value::Sym(_))),
-                _ => v.iter().all(|(x, _)| !matches!(x, Value::Sym(_) | Value::Str(_))),
-            }
-        {
-            return Some(val.clone());
+        Some(small_sym(v, k, cache).cloned().unwrap_or(Value::Nil))
+    }
+
+    /// What `get+` finds for the symbol k in a map of any size, by reference.
+    pub fn sym_ref(&self, k: &Rc<str>, cache: &FieldCache) -> Option<&Value> {
+        match &self.repr {
+            Repr::Small(v) => small_sym(v, k, cache),
+            Repr::Big(_) => self
+                .get(&Value::Sym(k.clone()))
+                .or_else(|| self.get(&Value::Str(k.clone())))
+                .or_else(|| self.get(&Value::Kw(k.clone()))),
         }
-        // The search `get_sym` does, keeping the slot.
-        let (mut s_hit, mut kw_hit) = (None, None);
-        let mut hit = None;
-        for (n, (x, _)) in v.iter().enumerate() {
-            match x {
-                Value::Sym(s) if &**s == k => {
-                    hit = Some(n);
-                    break;
-                }
-                Value::Str(s) if s_hit.is_none() && &**s == k => s_hit = Some(n),
-                Value::Kw(s) if kw_hit.is_none() && &**s == k => kw_hit = Some(n),
-                _ => {}
-            }
-        }
-        let Some(n) = hit.or(s_hit).or(kw_hit) else { return Some(Value::Nil) };
-        let (x, val) = &v[n];
-        let (p, kind) = key_id(x).expect("a string, symbol or keyword key");
-        cache.slot.set(n as u32);
-        cache.key.set(p);
-        cache.kind.set(kind);
-        // Hold the key, so its string can't be freed and another take its
-        // address while the cache names it.
-        *cache.keep.borrow_mut() = x.clone();
-        Some(val.clone())
     }
 
     pub fn get_mut(&mut self, k: &Value) -> Option<&mut Value> {

@@ -32,6 +32,7 @@ the engine adds to the language and what its runtime leaves out or does its own 
 | Syntax | What it means | Upstream |
 |---|---|---|
 | `defn trail/push(t p): ...` | a definition's name may take a `prefix/`, which plugins use for their names ([plugins.md](plugins.md#names)) | refuses the name |
+| `defkernel step(me others): ...`, `defkernel- ...` | `defn` (`defn-`) compiled to steps on plain numbers ([kernels.md](kernels.md)) | reads a call of `defkernel`, which it doesn't have |
 | `defasks load(path): ...`, `defasks- ...` | in servers and scripts, `defn` (`defn-`) with the whole body in an `asks:` block ([server.md](server.md#asks-blocks-steps-in-order)) | reads a call of `defasks`, which it doesn't have |
 
 `asks:`, `defscript` and `defshader` are no new syntax: they are macros the engine defines in

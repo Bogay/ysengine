@@ -113,9 +113,9 @@ pub fn run(dir: &Path, filter: Option<&str>, db: bool) -> Result<Outcome, String
 /// One test in a fresh isolate, so tests never see each other's globals.
 pub fn run_case(app: &App, case: &TestCase, db: Option<&Slot>) -> Result<(), String> {
     // A plugin that keeps state between calls answers by which isolate it is asked in.
-    let was = gay_ys_host::wasm_check_twice(true);
+    let was = gay_ys_host::check_calls(true);
     let r = run_one(app, case, db);
-    gay_ys_host::wasm_check_twice(was);
+    gay_ys_host::check_calls(was);
     r
 }
 

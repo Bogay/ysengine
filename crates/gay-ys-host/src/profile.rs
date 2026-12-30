@@ -25,6 +25,9 @@ pub struct Row {
     pub calls: u64,
     pub total_ms: f64,
     pub self_ms: f64,
+    /// For a `defkernel`: the part of its calls (0 to 1) that the plain function answered.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kernel_plain: Option<f64>,
 }
 
 /// Rows from gay-ys-host's JSON rows, each runtime place (`file`, `line`)
@@ -41,6 +44,7 @@ pub fn rows(json: &Value, place: impl Fn(&str, u32) -> Option<(String, u32)>) ->
             calls: r["calls"].as_u64().unwrap_or(0),
             total_ms: r["total-ms"].as_f64().unwrap_or(0.0),
             self_ms: r["self-ms"].as_f64().unwrap_or(0.0),
+            kernel_plain: r["kernel-plain"].as_f64(),
         }
     }))
 }
@@ -433,7 +437,8 @@ pub struct ReportBase<'a> {
 /// - `version` (1), `runtime`, `ticks`, `ys-ms` (self time of every YS
 ///   function: the time in YS)
 /// - `functions`: `[{name, file, line, calls, total-ms, self-ms}]`, all of
-///   them, most self time first
+///   them, most self time first (a `defkernel` has `kernel-plain` too, the part of its calls
+///   that ran as the plain function)
 /// - `stacks`: the call tree, `[{id, parent, name, file, line, calls,
 ///   total-ms, self-ms}]`, parents first (`parent` is an `id`, null at the
 ///   top)

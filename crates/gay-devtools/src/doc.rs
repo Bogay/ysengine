@@ -573,7 +573,7 @@ fn short_value(v: &str) -> Option<&str> {
 /// multi-arity `defn name:` whose signatures are on the following lines.
 fn parse_head(line: &str, lineno: usize) -> Option<(Item, bool)> {
     let item = |name: &str, kind, sigs: Vec<String>, private| Item { name: name.to_string(), kind, sigs, line: lineno, private };
-    for (kw, kind) in [("defn- ", "fn"), ("defn ", "fn"), ("defasks- ", "fn"), ("defasks ", "fn"), ("defmacro ", "macro"), ("defshader ", "shader"), ("defshader-fn ", "shader"), ("defshader-vertex ", "shader"), ("defshader-glsl ", "shader"), ("def ", "value")] {
+    for (kw, kind) in [("defn- ", "fn"), ("defn ", "fn"), ("defasks- ", "fn"), ("defasks ", "fn"), ("defkernel- ", "fn"), ("defkernel ", "fn"), ("defmacro ", "macro"), ("defshader ", "shader"), ("defshader-fn ", "shader"), ("defshader-vertex ", "shader"), ("defshader-glsl ", "shader"), ("def ", "value")] {
         let Some(rest) = line.strip_prefix(kw) else { continue };
         let rest = rest.trim_start();
         let end = rest.find(|c: char| !is_symbol_char(c) || c == ':').unwrap_or(rest.len());

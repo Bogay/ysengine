@@ -159,13 +159,18 @@ pub fn table(rows: &[Row], ticks: u64, limit: usize) -> String {
         let place = if r.line > 0 { format!("{}:{}", r.file, r.line) } else { r.file.clone() };
         let pct = if all_self > 0.0 { 100.0 * r.self_ms / all_self } else { 0.0 };
         let calls = fmt_calls(r.calls as f64 / per);
+        let name = match r.kernel_plain {
+            None => r.name.clone(),
+            Some(p) if p < 0.005 => format!("{} (kernel)", r.name),
+            Some(p) => format!("{} (kernel, {:.0}% plain)", r.name, p * 100.0),
+        };
         out.push_str(&format!(
             "{:>9.4} {:>9.4} {:>5.1}% {:>9}  {:<28} {}\n",
             r.self_ms / per,
             r.total_ms / per,
             pct,
             calls,
-            r.name,
+            name,
             place
         ));
     }

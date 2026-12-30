@@ -235,6 +235,11 @@ impl Game {
             }
             self.file_defs.insert(name, info);
         }
+        if let Err(e) = self.ys.ysc().check_kernels() {
+            self.error = Some(e.0);
+            self.stamp = new_stamp.to_vec();
+            return Incremental::Done(true);
+        }
 
         self.error = None;
         self.refresh_config_and_shaders();

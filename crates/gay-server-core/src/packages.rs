@@ -312,7 +312,7 @@ mod tests {
         for p in PACKAGES {
             for (_, text) in p.files {
                 for line in text.lines() {
-                    let name = match ["defn ", "defasks "].iter().find_map(|p| line.strip_prefix(p)) {
+                    let name = match ["defn ", "defasks ", "defkernel "].iter().find_map(|p| line.strip_prefix(p)) {
                         Some(rest) => rest.split(['(', ':']).next(),
                         None if !line.starts_with("def") && line.starts_with(|c: char| c.is_ascii_alphabetic()) => line.split_once(" =:").map(|(n, _)| n),
                         None => None,
