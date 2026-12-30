@@ -351,7 +351,7 @@ impl Compiler {
         };
         let w = self.whole(n);
         if let Some(x) = self.known(n.at)
-            && x.abs() <= INT_MAX
+            && x.abs() < INT_MAX
         {
             return Ok(Num { at: n.at, kind: self.tight(x, kind) });
         }
@@ -1205,6 +1205,8 @@ impl Compiler {
 
     /// Write out a function's body for these arguments.
     pub fn body(&mut self, p: &Rc<FnProto>, up: &[Sym], mut args: Vec<Sym>) -> R<Sym> {
+        // Calls with known arguments make no steps, but take time all the same.
+        crate::limits::spend()?;
         let n = args.len();
         let ar = p
             .arities

@@ -101,10 +101,13 @@ pub fn check_all() -> R<()> {
     let mut wrong = None;
     each_kernel(|_, k| {
         for a in &k.proto.arities {
-            if wrong.is_none()
-                && let Err(e) = k.shape(a.nfixed)
-            {
-                wrong = Some(e);
+            // One that takes any number is compiled with and without more.
+            for n in a.nfixed..=a.nfixed + usize::from(a.rest) {
+                if wrong.is_none()
+                    && let Err(e) = k.shape(n)
+                {
+                    wrong = Some(e);
+                }
             }
         }
     });
@@ -210,7 +213,11 @@ impl Kernel {
         }
         crate::limits::spend()?;
         self.calls.set(self.calls.get() + 1);
-        let shape = self.shape(args.len())?;
+        let shape = match self.shape(args.len()) {
+            // The function's own error for a wrong number of arguments.
+            Err(_) if !self.takes(args.len()) => return call(&self.plain, args),
+            shape => shape?,
+        };
         let hook = hook_enter(&self.proto, args);
         let r = match shape.code.run(args) {
             Ok(v) => v,
@@ -238,7 +245,19 @@ impl Kernel {
                         ints.insert(path.clone());
                     }
                 }
-                let next = self.compile(args.len(), ints, shape.learnt + 1)?;
+                let next = match self.compile(args.len(), ints.clone(), shape.learnt + 1) {
+                    Ok(next) => next,
+                    // Room for whole numbers can make the code too long. The game runs by now,
+                    // so the plain function answers from here on.
+                    Err(e) if crate::limits::stop_reason().is_some() => return Err(e),
+                    Err(_) => Rc::new(Shape {
+                        code: Code::stop(),
+                        ints,
+                        learnt: shape.learnt + 1,
+                        deps: shape.deps.clone(),
+                        seen: shape.seen.clone(),
+                    }),
+                };
                 self.keep(args.len(), next);
             }
         }
@@ -249,19 +268,27 @@ impl Kernel {
     #[cold]
     #[inline(never)]
     fn compare(&self, r: &Value, args: &[Value]) -> R<()> {
-        let plain = call(&self.plain, args);
-        let was = match &plain {
-            Ok(p) if same_value(p, r) => return Ok(()),
-            Ok(p) => pr_str(p),
-            Err(e) => format!("an error ({})", crate::eval::flow_msg(e)),
+        let (why, was) = match call(&self.plain, args) {
+            Ok(p) if same_value(&p, r) => return Ok(()),
+            Ok(p) => ("another answer than its function, which is a bug in the engine", pr_str(&p)),
+            Err(e) if crate::limits::stop_reason().is_some() => return Err(e),
+            Err(e) => (
+                "an answer where its function stops with an error, in a value the kernel has no use for",
+                format!("an error ({})", crate::eval::flow_msg(&e)),
+            ),
         };
         let args: Vec<String> = args.iter().map(pr_str).collect();
         err(format!(
-            "the kernel {} gave another answer than its function, which is a bug in the engine\n  kernel:   {}\n  function: {was}\n  called with ({})",
+            "the kernel {} gave {why}\n  kernel:   {}\n  function: {was}\n  called with ({})",
             self.name(),
             pr_str(r),
             args.join(" ")
         ))
+    }
+
+    /// Can the function be called with n arguments?
+    fn takes(&self, n: usize) -> bool {
+        self.proto.arities.iter().any(|a| if a.rest { n >= a.nfixed } else { n == a.nfixed })
     }
 
     fn keep(&self, n: usize, shape: Rc<Shape>) {

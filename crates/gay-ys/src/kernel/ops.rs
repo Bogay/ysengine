@@ -190,7 +190,7 @@ pub enum Op {
     SameNum(Reg, Reg, Reg, Reg),
     /// Stops unless a is true.
     Need(Reg),
-    /// Stops when a is past 2^53 and b (is it whole?) isn't 0.
+    /// Stops when a is 2^53 or past it (2^53 + 1 rounds to 2^53) and b (is it whole?) isn't 0.
     Fits(Reg, Reg),
     Stop,
     /// Empty the buffer.
@@ -259,6 +259,22 @@ pub enum Miss {
 }
 
 impl Code {
+    /// Code that leaves every call to the plain function.
+    pub fn stop() -> Code {
+        Code {
+            ops: vec![Op::Stop],
+            out: Out::Vec(vec![]),
+            rows: vec![],
+            nums: vec![],
+            vals: vec![],
+            fields: vec![],
+            nregs: 0,
+            nrefs: 0,
+            nbufs: 0,
+            sites: vec![],
+        }
+    }
+
     pub fn run(&self, args: &[Value]) -> Result<Value, Miss> {
         let mut nums: Nums = smallvec::SmallVec::with_capacity(self.nregs);
         nums.extend_from_slice(&self.nums);
@@ -395,7 +411,7 @@ impl Code {
                     }
                 }
                 Op::Fits(a, whole) => {
-                    if n!(whole) != 0.0 && (n!(a).is_nan() || n!(a).abs() > INT_MAX) {
+                    if n!(whole) != 0.0 && (n!(a).is_nan() || n!(a).abs() >= INT_MAX) {
                         return Err(Miss::Stopped);
                     }
                 }

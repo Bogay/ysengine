@@ -447,6 +447,7 @@ impl Compiler {
 
     /// How to build a value, once what it needs from outside is loaded.
     pub fn settle(&mut self, s: &Sym) -> R<Out> {
+        crate::limits::spend()?;
         Ok(match s {
             Sym::Num(n) => match n.kind {
                 Kind::Float => Out::Float(n.at),

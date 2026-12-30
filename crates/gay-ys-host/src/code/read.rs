@@ -488,7 +488,6 @@ fn expand_head(x: &Value) -> Value {
     x.clone()
 }
 
-/// The clauses of a `(fn* name? ...)`: parameter names and body.
 /// The function in a `defkernel`'s `(gay.kernel/of (fn ...))`.
 fn kernel_fn(x: &Value) -> &Value {
     match x {
@@ -500,6 +499,7 @@ fn kernel_fn(x: &Value) -> &Value {
     }
 }
 
+/// The clauses of a `(fn* name? ...)`: parameter names and body.
 fn fn_clauses(x: &Value) -> Option<Vec<(Vec<String>, Vec<Value>)>> {
     let Value::List(l) = x else { return None };
     let s = l.as_slice();

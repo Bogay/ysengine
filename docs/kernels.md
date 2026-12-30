@@ -76,11 +76,12 @@ answer or its own error. So the answers are the function's to the last bit, `1` 
 `1.0`, and replays and online games agree.
 
 One thing differs: the kernel leaves out a value that nothing uses. When working that value out
-would be an error, such as a `map` over text whose list nobody reads, the function stops with the
-error and the kernel goes on.
+would be an error, the function stops with the error and the kernel goes on. A `map` over text whose
+list nobody reads is one, and so are the items of a `map` after the one where `some` or `every?`
+stops.
 
 `gay test` runs every call of a kernel in both ways and fails when they differ, so a mistake in the
-engine shows in the game's tests.
+engine shows in the game's tests. The message says when the difference is such an unused error.
 
 ## Seeing what a kernel does
 

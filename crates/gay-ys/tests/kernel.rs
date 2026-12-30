@@ -11,6 +11,11 @@ const FUNCTIONS: &[(&str, usize)] = &[
     ("(defkernel f [a b] [(let [x (if (< a b) a nil)] (and x (+ x 1))) (let [x (if (< a b) (> a 1) nil)] (or x b))])", 2),
     ("(defkernel f [v] (reduce (fn [m x] (or (and m (< m x) m) x)) nil v))", 1),
     ("(defkernel f [a b] (+ (* a 2) (- b 1)))", 2),
+    ("(defkernel f [a b] [(+ (* a a 2) b) (- (* a a -2) b)])", 2),
+    ("(defkernel f [a b] [(+ 9007199254740991 a) (- -9007199254740992 1)])", 2),
+    ("(defkernel f [a b] (* (reduce (fn [s x] (+ s s 1)) a (range 60)) b))", 2),
+    ("(defkernel f [v] (mapv (fn [x] (some (fn [y] (if (> y x) y nil)) v)) v))", 1),
+    ("(defkernel f [v] (reduce (fn [s x] (+ s (reduce (fn [t y] (+ t s y)) x v))) 0.0 v))", 1),
     ("(defkernel f [a b] (add+ a (mul+ b b)))", 2),
     ("(defkernel f [a b] [(/ a b) (quot a b) (rem a b) (mod a b)])", 2),
     ("(defkernel f [a b] [(max a b) (min a b) (max a b 1) (- a) (abs b)])", 2),
@@ -97,7 +102,7 @@ const FUNCTIONS: &[(&str, usize)] = &[
 /// Arguments: numbers of both kinds, the odd ones, and everything else there is.
 const VALUES: &[&str] = &[
     "0", "1", "2", "3", "-1", "-7", "100", "0.0", "-0.0", "1.0", "0.5", "-2.25", "3.75", "1e300",
-    "67108865", "9007199254740993", "9223372036854775807", "(clojure.math/sqrt -1)", "(* 1e308 10)",
+    "67108864", "67108865", "9007199254740993", "9223372036854775807", "(clojure.math/sqrt -1)", "(* 1e308 10)",
     "nil", "true", "false", "\"ab\"", "\"\"", "\"x\"", ":x", "'x", "[]", "[1 2 3]", "[1.5 -2.0 0.25]",
     "[0 0 0]", "[0.0 0 1]", "[0.1 0.2 0.3 0.9]", "[nil 1]", "[1 \"a\"]", "[-1 0 5 2 1]", "[true false]",
     "'(1 2 3)", "'()", "'(0.5 0.5)", "[[1 2] [0 5]]", "[{\"x\" 1} {\"x\" 2.5}]", "(range 40)",
@@ -130,10 +135,10 @@ fn is_huge(v: &Value) -> bool {
     }
 }
 
-/// Call it with checks on; the bug's text when the answers differ.
+/// Call it with checks on; the text of the error when the answers differ.
 fn call(rt: &mut Runtime, args: &[Value]) -> Option<String> {
     match rt.call("f", args) {
-        Err(e) if e.message.contains("a bug in the engine") => Some(e.message),
+        Err(e) if e.message.starts_with("the kernel f gave") => Some(e.message),
         _ => None,
     }
 }
@@ -405,6 +410,7 @@ fn what_a_kernel_cannot_do_is_an_error_at_load() {
         ("(defkernel k [f] (f 1))", "it can't call a function it gets as an argument"),
         ("(defkernel k [a] (loop [i 0] (if (< i 3) (recur (inc i)) i)))", "it can't have loop/recur"),
         ("(defkernel k [a] (try a (catch Exception e 1)))", "it can't have try/catch"),
+        ("(defkernel k [a & more] (if more (str more) a))", "it can't use str"),
         ("(defkernel k [a] (fn [x] x))", "it can't give back a function"),
         ("(defn up [n] (if (< n 1) 0 (up (- n 1)))) (defkernel k [a] (up a))", "calls go too deep in up: it can't call itself"),
     ] {
@@ -439,4 +445,37 @@ fn calls_the_plain_function_answers_are_counted() {
     }
     let r = &rt.kernel_reports()[0];
     assert_eq!((r.name.as_str(), r.calls, r.fell_back), ("k", 3, 1));
+}
+
+/// A call with a wrong number of arguments gives the function's error.
+#[test]
+fn a_wrong_number_of_arguments_is_the_functions_error() {
+    let mut rt = Runtime::new();
+    rt.load(&source("(defkernel k [a] (+ a 1))")).ok().unwrap();
+    assert_eq!(rt.load("(k 1 2)").unwrap_err().message, "wrong number of args (2) passed to k");
+}
+
+/// A whole number can need more steps than there may be: the game goes on without the kernel.
+#[test]
+fn a_kernel_too_long_for_whole_numbers_leaves_them_to_its_function() {
+    let mut rt = Runtime::new();
+    let code = "(defkernel k [a b] (reduce (fn [s i] (- (* s b) i)) a (vec (for [i (range 60) j (range 60) k (range 6)] 1))))";
+    rt.load(&source(code)).ok().unwrap();
+    rt.check_kernels().unwrap_or_else(|e| panic!("{}", e.message));
+    let float = rt.call("k", &[Value::Float(2.0), Value::Float(1.0)]).ok();
+    assert_eq!(float, Some(Value::Float(2.0 - 21600.0)));
+    for _ in 0..2 {
+        let whole = rt.call("k", &[Value::Int(2), Value::Int(1)]).unwrap_or_else(|e| panic!("{}", e.message));
+        assert_eq!(whole, Value::Int(2 - 21600));
+    }
+    assert_eq!(rt.kernel_reports()[0].fell_back, 2);
+}
+
+/// Working out calls with known arguments counts against the time limit.
+#[test]
+fn a_kernel_that_takes_forever_to_compile_is_stopped() {
+    let mut rt = Runtime::new();
+    let code = "(defn up [n] (if (< n 1) 1 (+ (up (- n 1)) (up (- n 1))))) (defkernel k [a] (+ a (up 60)))";
+    rt.load(&source(code)).ok().unwrap();
+    assert!(gay_ys::eval::with_time_limit(200.0, || rt.check_kernels()).is_err());
 }
