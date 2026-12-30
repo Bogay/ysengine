@@ -1420,7 +1420,7 @@ fn creation(data: &[u8]) -> Result<(), Finding> {
     }
     // Whoever reads the pack as any other asset pack gets the same words.
     let text = std::str::from_utf8(data).map_err(|e| Finding(e.to_string()))?;
-    let plain = load::<load::Yaml>(text).map_err(|e| Finding(format!("another YAML reader refuses it: {e}")))?.0;
+    let plain = load::<load::Yaml>(text.strip_prefix('\u{FEFF}').unwrap_or(text)).map_err(|e| Finding(format!("another YAML reader refuses it: {e}")))?.0;
     if plain["game"] != json!(c.about.game) || plain["version"] != json!(c.about.version) || plain.get("title").and_then(Value::as_str).unwrap_or_default() != c.about.credit.title.as_deref().unwrap_or_default() {
         return Err(Finding(format!("another YAML reader sees {plain}, not {:?}", c.about)));
     }

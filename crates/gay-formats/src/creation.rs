@@ -460,6 +460,8 @@ fn read_about(bytes: &[u8]) -> Result<About, Refused> {
         Some(Whole::Huge) => return refuse(Code::Newer, format!("{ABOUT}: its format is newer than this engine reads ({FORMAT})")),
         _ => return wrong(format!("{ABOUT}: format should be {FORMAT}")),
     }
+    // The parser above takes some texts that others refuse. With no aliases left in it, this is quick.
+    crate::load::load::<crate::load::Yaml>(text.strip_prefix('\u{FEFF}').unwrap_or(text)).or_else(|e| wrong(format!("{ABOUT}: {e}")))?;
     let need = |k: &str, max: usize| text_field(&m, k, max, false)?.map_or_else(|| wrong(format!("{ABOUT}: no {k}")), Ok);
     let game = need("game", 318)?;
     if let Err(e) = check_game(&game) {
