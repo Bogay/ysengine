@@ -83,6 +83,10 @@ pub mod load_media {
 
     pub struct NetImage(());
 
+    pub fn image_size(_: &[u8]) -> Option<(u32, u32)> {
+        None
+    }
+
     impl NetImage {
         pub fn size(&self) -> (u32, u32) {
             (0, 0)
@@ -906,13 +910,15 @@ pub fn image_response(status: u16, name: &str, bytes: &[u8]) -> Answer {
     if !(200..300).contains(&status) {
         return answer(status, &String::from_utf8_lossy(bytes)).into();
     }
+    // From its header: a small file can hold a picture that fills the memory.
+    if let Some((w, h)) = crate::load_media::image_size(bytes).filter(|(w, h)| w.max(h) > &MAX_IMAGE_SIDE) {
+        return json!({"ok": false, "status": status, "error": format!("http: the image is {w} x {h}, more than {MAX_IMAGE_SIDE} a side")}).into();
+    }
     match crate::load::load::<crate::load_media::NetImage>(bytes) {
-        Ok(img) => match img.size() {
-            (w, h) if w > MAX_IMAGE_SIDE || h > MAX_IMAGE_SIDE => {
-                json!({"ok": false, "status": status, "error": format!("http: the image is {w} x {h}, more than {MAX_IMAGE_SIDE} a side")}).into()
-            }
-            (w, h) => Answer { value: image_answer(status, name, w, h), image: Some((name.to_string(), img)), pack: None },
-        },
+        Ok(img) => {
+            let (w, h) = img.size();
+            Answer { value: image_answer(status, name, w, h), image: Some((name.to_string(), img)), pack: None }
+        }
         Err(e) => json!({"ok": false, "status": status, "error": format!("http: the image: {e}")}).into(),
     }
 }

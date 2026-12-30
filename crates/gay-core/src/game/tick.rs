@@ -146,11 +146,11 @@ impl Game {
         }
     }
 
-    /// Take init's `mesh-make` and `mesh-free` effects out of the ones waiting for the first
-    /// update: a window applies them as soon as it has a renderer, so the first frame has the meshes.
+    /// Take init's `mesh-make`, `mesh-free` and `image-make` effects out of the ones waiting for the first
+    /// update: a window applies them as soon as it has a renderer, so the first frame has them.
     pub fn take_init_meshes(&mut self) -> Vec<Value> {
-        let (meshes, rest) =
-            std::mem::take(&mut self.init_late).into_iter().partition(|e| e.get("mesh-make").is_some() || e.get("mesh-free").is_some());
+        let made = |e: &Value| ["mesh-make", "mesh-free", "image-make"].iter().any(|k| e.get(k).is_some());
+        let (meshes, rest) = std::mem::take(&mut self.init_late).into_iter().partition(made);
         self.init_late = rest;
         meshes
     }

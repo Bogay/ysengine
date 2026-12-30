@@ -57,7 +57,13 @@ defn http-file(file name=nil type=nil):
   f2 =: if(name assoc(f "name" name) f)
   =>: if(type assoc(f2 "type" type) f2)
 
-# Forget an image fetched with http-image, so a cache of them stays bounded.
+# Draw a picture from its bytes: a PNG or JPEG as base64 (an fs read's "picture"
+# or "bytes"). sprite: name, a mesh texture and the rest then show it, as they
+# do http-image's. Once is enough: the picture stays, but isn't in the state.
+#   fx(s image-make("sticker" get(fs-answer(in "pick") "bytes")))
+defn image-make(name bytes): hash-map("image-make" name "bytes" bytes)
+
+# Forget an image of http-image or image-make, so a cache of them stays bounded.
 defn image-drop(name): hash-map("image-drop" name)
 
 # A header value that names a stored secret (an API token): the engine puts

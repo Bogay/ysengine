@@ -288,6 +288,15 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
         InputKind::Image => {
             let _ = load::<load_media::Png>(data);
             let _ = load::<load_media::NetImage>(data);
+            use base64::Engine;
+            let _ = load::<load_media::ImageMake>(&json!({"image-make": "a", "bytes": base64::engine::general_purpose::STANDARD.encode(data)}));
+            if let Ok(p) = load::<load_media::CleanPicture>((data, 32)) {
+                // A clean picture is clean: cleaned again it is the same file.
+                let again = load::<load_media::CleanPicture>((&p.png, 32)).map_err(|e| Finding(format!("a clean picture doesn't read: {e}")))?;
+                if again.png != p.png || p.size.0.max(p.size.1) > 32 {
+                    return Err(Finding(format!("a clean picture of {:?} isn't clean", p.size)));
+                }
+            }
         }
         InputKind::Qr => {
             let _ = load::<load_media::QrCodes>(data);
@@ -375,8 +384,8 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
             // The first byte picks how the game asked for the file, and
             // whether its maps keep their order.
             let Some((&k, rest)) = data.split_first() else { return Ok(()) };
-            let as_ = [None, Some("text"), Some("yaml"), Some("json"), Some("image"), Some("alpha"), Some("bytes"), Some("bogus")][k as usize % 8];
-            let answer = match load::<FsRead>(FsInput { bytes: rest.to_vec(), as_, shown: "f", ordered: k & 0x80 != 0 }) {
+            let as_ = [None, Some("text"), Some("yaml"), Some("json"), Some("image"), Some("alpha"), Some("bytes"), Some("picture")][k as usize % 8];
+            let answer = match load::<FsRead>(FsInput { bytes: rest.to_vec(), as_, shown: "f", ordered: k & 0x80 != 0, side: Some(16) }) {
                 Ok(FsRead(v)) => v,
                 Err(e) => json!({"error": e.0}),
             };

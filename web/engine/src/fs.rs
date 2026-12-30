@@ -35,7 +35,7 @@ pub fn fs_check(request: &str, has_user: bool, no_capture: Option<bool>) -> Resu
     let mut out = json!({ "id": id, "user": req.at.user, "parts": req.at.parts, "shown": req.shown, "emptyIfMissing": req.empty_if_missing() });
     let (op, extra) = match &req.op {
         Op::List => ("list", json!({})),
-        Op::Read { as_, ordered } => ("read", json!({ "as": as_, "ordered": ordered })),
+        Op::Read { as_, ordered, side } => ("read", json!({ "as": as_, "ordered": ordered, "side": side })),
         Op::Engine { as_ } => ("engine", json!({ "as": as_ })),
         Op::Write { text } => ("write", json!({ "text": text })),
         Op::WriteBytes { bytes } => ("write-bytes", json!({ "bytes": fs_check::base64(bytes) })),
@@ -55,7 +55,7 @@ pub fn fs_check(request: &str, has_user: bool, no_capture: Option<bool>) -> Resu
         Op::SaveAs { name, text } => ("save-as", json!({ "name": name, "text": text })),
         Op::SaveCanvas { name, canvas } => ("save-as", json!({ "name": name, "canvas": canvas })),
         Op::Offer { name } => ("offer", json!({ "name": name })),
-        Op::OpenFile { accept, as_ } => ("open-file", json!({ "accept": accept, "as": as_ })),
+        Op::OpenFile { accept, as_, side } => ("open-file", json!({ "accept": accept, "as": as_, "side": side })),
     };
     out["op"] = op.into();
     if let (Value::Object(o), Value::Object(e)) = (&mut out, extra) {
@@ -79,18 +79,18 @@ pub fn fs_written(request: &str) -> Result<String, JsError> {
 /// A read's answer from the file's bytes: `{"text"}`, `{"data"}` or
 /// `{"error"}`.
 #[wasm_bindgen(js_name = fsRead)]
-pub fn fs_read(as_: Option<String>, shown: &str, bytes: Vec<u8>, ordered: bool) -> String {
-    match fs_check::read_answer(bytes, as_.as_deref(), shown, ordered) {
+pub fn fs_read(as_: Option<String>, shown: &str, bytes: Vec<u8>, ordered: bool, side: Option<u32>) -> String {
+    match fs_check::read_answer(bytes, as_.as_deref(), shown, ordered, side) {
         Ok(v) => v.to_string(),
         Err(e) => json!({ "error": e }).to_string(),
     }
 }
 
 /// An `open-file`'s answer from the picked file's name and bytes: `{"name"}`
-/// with `{"text"}` or `{"data"}`, or `{"error"}`.
+/// with what a read answers, or `{"error"}`.
 #[wasm_bindgen(js_name = fsOpened)]
-pub fn fs_opened(as_: Option<String>, name: &str, bytes: Vec<u8>) -> String {
-    match fs_check::opened_answer(name, bytes, as_.as_deref()) {
+pub fn fs_opened(as_: Option<String>, name: &str, bytes: Vec<u8>, side: Option<u32>) -> String {
+    match fs_check::opened_answer(name, bytes, as_.as_deref(), side) {
         Ok(v) => v.to_string(),
         Err(e) => json!({ "error": e }).to_string(),
     }

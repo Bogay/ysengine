@@ -124,6 +124,7 @@ for files: many of them, YAML, text or [bytes](#binary-files), listed, read when
 | `{"fs" "read" "id" i "path" p "as" "bytes"}` | `{"bytes" b64 "size" n}`: any file as it is, base64 (see [Binary files](#binary-files)) |
 | `{"fs" "read" "id" i "path" p "as" "image"}` (a PNG) | `{"data" {"size" [w h]}}` |
 | `{"fs" "read" "id" i "path" p "as" "alpha"}` (a PNG, at most 1048576 pixels) | `{"data" {"size" [w h] "alpha" ["00f8..." ...]}}`: one string per row, one hex digit per pixel (its alpha over 16, `f` opaque); the editor traces colliders from it |
+| `{"fs" "read" "id" i "path" p "as" "picture" "side" 512}` (a PNG or JPEG) | `{"bytes" b64 "size" [w h]}`: a clean PNG (see [A picture from the player](#a-picture-from-the-player)) |
 | `{"fs" "write" "id" i "path" p "text" s}` | `{"ok" true}` |
 | `{"fs" "write" "id" i "path" p "yaml" d}` (or `"json" d`) | `{"ok" true}` |
 | `{"fs" "write" "id" i "path" p "yaml" d "header" h}` | `{"ok" true}`; the file starts with each line of `h` as a `# ` comment |
@@ -145,6 +146,7 @@ for files: many of them, YAML, text or [bytes](#binary-files), listed, read when
 | `{"fs" "offer" "id" i "path" "user://exports/a.svg" ["name" n]}` | the same, for a file the game wrote |
 | `{"fs" "open-file" "id" i "accept" [".yaml"] "as" "yaml"}` | once the player chose: what a read answers, with `"name"`, or `{"cancelled" true}` |
 | `{"fs" "open-file" "id" i "accept" [".bin"] "as" "bytes"}` | once the player chose: `{"bytes" b64 "size" n "name" n}`, any file as it is (see [Binary files](#binary-files)) |
+| `{"fs" "open-file" "id" i "accept" [".png" ".jpg"] "as" "picture" "side" 512}` | once the player chose: `{"bytes" b64 "size" [w h] "name" n}`, a clean PNG of the picture (see [A picture from the player](#a-picture-from-the-player)) |
 | `{"fs" "open-file" "id" i "accept" [".png"] "as" "file"}` | once the player chose: `{"name" n "file" handle "size" bytes}`, a handle an http upload sends (see [http](http.md#uploading-files)) |
 
 A map read from YAML or JSON comes with its keys sorted, as `env.data` does.
@@ -320,8 +322,8 @@ asking them:
 - `fs-offer(id path [name])` hands the player a file the game wrote (`user://exports/board.svg`), to save
   where they choose: an export button.
 - `fs-open-file(id [accept] [as])` asks for a file to open, offering those with the `accept`
-  extensions (`[".yaml" ".yml"]`; any when empty), and reads it `as` text, yaml, json, bytes or
-  image, as `fs-read` does (up to 64 MiB). `as` `"file"` reads nothing: the answer is `{"name" n
+  extensions (`[".yaml" ".yml"]`; any when empty), and reads it `as` text, yaml, json, bytes, image or
+  picture, as `fs-read` does (up to 64 MiB). `as` `"file"` reads nothing: the answer is `{"name" n
   "file" handle "size" bytes}`, and the handle (`fs-file(in id)`) is what `http-upload` and
   `http-multipart` send, so a picture or a sound the player picks can go to a backend without its
   bytes passing through the game ([Uploading files](http.md#uploading-files)).
@@ -345,6 +347,34 @@ bad request (no name, a name with a folder in it, a missing file to offer) is an
 - Scripts and agents can answer for the player: with `GAY_ENGINE_DIALOG=/path/to/file` every desktop dialog
   chooses that file at once (a save writes it, an open reads it), and with `GAY_ENGINE_DIALOG=cancel` every
   dialog is cancelled.
+
+## A picture from the player
+
+`fs-open-picture(id side=512)` asks the player for a PNG or JPEG and answers with a clean copy of it, for a
+sticker, an avatar or a flag in a game. `image-make` then draws it by a name
+([Pictures from bytes](../drawing.md#pictures-from-bytes)).
+
+```yaml
+defn update(s in):
+  got =: fs-answer(in "pick")
+  cond:
+    in.pressed.o: fx(s fs-open-picture("pick" 256))
+    get(got "bytes"): fx(assoc(s "sticker" got.bytes) image-make("sticker" got.bytes))
+    fs-error(in "pick"): fx(s {"log" fs-error(in "pick")})
+    else: s
+```
+
+- The engine decodes the file and writes a new PNG of its pixels alone. The place and time that a phone
+  notes in a photo are gone before the game, a recording or a bug report sees it. What the picture shows can
+  still tell where it was taken.
+- A photo is turned the right way up, and made smaller until its longest side is at most `side` (up to
+  2048). A picture that is small enough keeps its pixels, so pixel art stays sharp.
+- What is under fully clear pixels is cleared too.
+- `"size"` is the picture's width and height. The answer's `"bytes"` can go to a file with `fs-write-bytes`, or
+  into a [creation](../creation.md).
+- A file over 16 MiB or 33,554,432 pixels, and one that is no PNG or JPEG, answers `{"error" ...}`.
+- `fs-read-picture(id path side=512)` reads a file of the game's own the same way, such as a canvas that
+  the player drew on and `fs-write-canvas` saved. It works during the update, so keep those small.
 
 ## YAML out
 
@@ -389,6 +419,7 @@ The effects:
 | `fs-list(id [path])` | Lists a folder. |
 | `fs-read(id path [as])`, `fs-read-ordered(id path [as])` | Reads a file: `.yaml`/`.yml` as yaml, `.json` as json, `.png` as image (its size) and anything else as text unless `as` says otherwise. |
 | `fs-read-bytes(id path)` | Reads any file as bytes. |
+| `fs-read-picture(id path side=512)` | Reads a PNG or JPEG as a clean PNG: see [A picture from the player](#a-picture-from-the-player). |
 | `fs-write(id path data)` | Writes a string as it is, and other data as JSON for a `.json` path, else as YAML. |
 | `fs-write-yaml(id path data [header])`, `fs-write-json(id path data)`, `fs-write-text(id path text)` | Writes as YAML (with `header` lines as comments), JSON or text whatever the path. |
 | `fs-write-bytes(id path bytes)`, `fs-write-canvas(id path canvas)` | Writes bytes as they are, and a canvas as a PNG. |
@@ -399,7 +430,7 @@ The effects:
 | `fs-rename(id path to)`, `fs-copy(id path to)`, `fs-delete(id path)`, `fs-mkdir(id path)` | Renames, copies, deletes and makes files and folders. |
 | `fs-copy-picked(id file to)` | Copies a file the player picked into the game's folder (or `user://`): see below. |
 | `fs-watch(id paths)` | Watches files for changes. |
-| `fs-save-as(id name data)`, `fs-save-canvas(id name canvas)`, `fs-offer(id path [name])`, `fs-open-file(id [accept] [as])` | Ask the player: see [The player's own files](#the-players-own-files). |
+| `fs-save-as(id name data)`, `fs-save-canvas(id name canvas)`, `fs-offer(id path [name])`, `fs-open-file(id [accept] [as])`, `fs-open-picture(id side=512)` | Ask the player: see [The player's own files](#the-players-own-files). |
 
 Reading the answers:
 

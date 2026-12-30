@@ -29,6 +29,7 @@ pub const EFFECTS: &[&str] = &[
     "game",
     "http",
     "image-drop",
+    "image-make",
     "ime",
     "load",
     "lobby",

@@ -280,11 +280,11 @@ impl Renderer {
         self.files.0.borrow_mut().have.insert(file.to_string(), None);
     }
 
-    /// A `mesh-make` or `mesh-free` effect (crates/gay-render/src/gpu/ `mesh_effect`), as JSON.
+    /// A `mesh-make`, `mesh-free` or `image-make` effect (crates/gay-render/src/gpu/ `made_effect`), as JSON.
     #[wasm_bindgen(js_name = meshEffect)]
     pub fn mesh_effect(&mut self, effect_json: &str) {
         match crate::load::load::<crate::load::Json>(effect_json.as_bytes()) {
-            Ok(crate::load::Json(e)) => self.gpu.mesh_effect(&e),
+            Ok(crate::load::Json(e)) => self.gpu.made_effect(&e),
             Err(e) => web_sys::console::error_1(&format!("mesh effect: {e}").into()),
         }
     }

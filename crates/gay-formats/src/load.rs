@@ -633,7 +633,7 @@ mod mesh_verts_tests {
 
     #[test]
     fn ordered_reads_keep_the_file_order() {
-        let read = |text: &str, as_: &str| load::<FsRead>(FsInput { bytes: text.as_bytes().to_vec(), as_: Some(as_), shown: "f", ordered: true }).map(|r| r.0["data"].clone());
+        let read = |text: &str, as_: &str| load::<FsRead>(FsInput { bytes: text.as_bytes().to_vec(), as_: Some(as_), shown: "f", ordered: true, side: None }).map(|r| r.0["data"].clone());
         let o = |pairs: Value| json!({ ORDERED: pairs });
         assert_eq!(read(r#"{"z": 1, "a": [{"y": 2, "b": null}], "a2": 1.5}"#, "json").unwrap(), o(json!(["z", 1, "a", [o(json!(["y", 2, "b", null]))], "a2", 1.5])));
         assert_eq!(read("z: 1\na:\n  y: true\n  b: x\n", "yaml").unwrap(), o(json!(["z", 1, "a", o(json!(["y", true, "b", "x"]))])));
@@ -641,7 +641,7 @@ mod mesh_verts_tests {
         assert!(read("{\"a\": ", "json").unwrap_err().0.starts_with("read f: "));
         assert!(read("a: [", "yaml").is_err());
         // Without it, the maps come sorted as before.
-        let plain = load::<FsRead>(FsInput { bytes: br#"{"z": 1, "a": 2}"#.to_vec(), as_: Some("json"), shown: "f", ordered: false }).unwrap();
+        let plain = load::<FsRead>(FsInput { bytes: br#"{"z": 1, "a": 2}"#.to_vec(), as_: Some("json"), shown: "f", ordered: false, side: None }).unwrap();
         assert_eq!(plain.0["data"], json!({"a": 2, "z": 1}));
         assert_eq!(ORDERED, gay_ys_host::gay_ys::value::ORDERED);
     }
@@ -829,7 +829,8 @@ impl Fuzzable for SecretsFile {
 
 /// What an `fs` read hands the game: `{"text": ...}`, `{"data": ...}` for
 /// `as: yaml` or `as: json`, `{"data": {"size": [w h]}}` for `as: image` (a PNG's
-/// size from its header), `{"bytes": base64, "size": n}` for `as: bytes`, or its alpha for `as: alpha` (load_media). `shown` names the file in errors.
+/// size from its header), `{"bytes": base64, "size": n}` for `as: bytes`, or its alpha for `as: alpha` and
+/// a clean copy for `as: picture` (load_media). `shown` names the file in errors.
 #[derive(Debug, Clone, PartialEq)]
 pub struct FsRead(pub Value);
 
@@ -841,12 +842,14 @@ pub struct FsInput<'a> {
     /// `"ordered" true`: yaml and json maps keep the file's key order, as
     /// `ordered_map`s.
     pub ordered: bool,
+    /// `"side"`: the longest side of `as: picture` (None: load_media `PICTURE_SIDE`).
+    pub side: Option<u32>,
 }
 
 impl Fuzzable for FsRead {
     const KINDS: &'static [InputKind] = &[InputKind::Fs];
     type Input<'a> = FsInput<'a>;
-    fn parse(FsInput { bytes, as_, shown, ordered }: FsInput<'_>) -> Result<FsRead, LoadError> {
+    fn parse(FsInput { bytes, as_, shown, ordered, side }: FsInput<'_>) -> Result<FsRead, LoadError> {
         if as_ == Some("image") {
             let (w, h) = png_size(&bytes).ok_or_else(|| LoadError(format!("read {shown}: not a PNG image")))?;
             return Ok(FsRead(json!({ "data": { "size": [w, h] } })));
@@ -860,6 +863,12 @@ impl Fuzzable for FsRead {
         if as_ == Some("alpha") {
             return crate::load_media::alpha_rows(&bytes, shown).map(FsRead);
         }
+        #[cfg(feature = "media")]
+        if as_ == Some("picture") {
+            return crate::load_media::picture_read(&bytes, side.unwrap_or(crate::load_media::PICTURE_SIDE), shown).map(FsRead);
+        }
+        #[cfg(not(feature = "media"))]
+        let _ = side;
         let text = String::from_utf8(bytes).map_err(|_| LoadError(format!("read {shown}: not UTF-8 text")))?;
         match as_.unwrap_or("text") {
             "text" => Ok(FsRead(json!({ "text": text }))),
@@ -879,7 +888,7 @@ impl Fuzzable for FsRead {
                 Ok(Json(d)) => Ok(FsRead(json!({ "data": d }))),
                 Err(e) => Err(LoadError(format!("read {shown}: {e}"))),
             },
-            other => Err(LoadError(format!("read: unknown \"as\" {other:?} (use text, yaml, json, bytes, image or alpha)"))),
+            other => Err(LoadError(format!("read: unknown \"as\" {other:?} (use text, yaml, json, bytes, image, alpha or picture)"))),
         }
     }
 }

@@ -57,8 +57,8 @@ pub(crate) fn video_pictures(game: &mut Game, gpu: Option<&mut gay_render::gpu::
 /// quit. Only a `live` window (not a replay) opens an `open` effect's
 /// address; without a clipboard (shot, replays) `copy` does nothing; without a
 /// window the cursor stays as it is; without gamepads (shot, a hosted game,
-/// no gamepad support) a rumble is printed. `mesh-make`, `mesh-free` and
-/// `image-drop` go to the renderer, when there is one.
+/// no gamepad support) a rumble is printed. `mesh-make`, `mesh-free`,
+/// `image-make` and `image-drop` go to the renderer, when there is one.
 pub(crate) fn apply_effects(
     gpu: Option<&mut gay_render::gpu::Gpu>,
     fx: &[Value],
@@ -94,9 +94,9 @@ pub(crate) fn apply_effects(
                 gay_core::notes::record(&line);
                 println!("{line}");
             }
-            Effect::MeshMake | Effect::MeshFree => {
+            Effect::MeshMake | Effect::MeshFree | Effect::ImageMake => {
                 if let Some(g) = gpu.as_deref_mut() {
-                    g.mesh_effect(e);
+                    g.made_effect(e);
                 }
             }
             Effect::ImageDrop => {

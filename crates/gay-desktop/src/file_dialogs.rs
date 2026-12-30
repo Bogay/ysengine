@@ -120,7 +120,7 @@ fn finish(job: Job, chosen: Chosen) -> Value {
     let result = match job {
         Job::Save { bytes, .. } => save(&path, &bytes).map(|()| crate::fs_check::saved_answer(&name)),
         Job::Open { as_, .. } if as_.as_deref() == Some("file") => size(&path).map(|n| crate::fs_check::picked_answer(&name, &pick(&path), n)),
-        Job::Open { as_, .. } => open(&path).and_then(|bytes| crate::fs_check::opened_answer(&name, bytes, as_.as_deref())),
+        Job::Open { as_, side, .. } => open(&path).and_then(|bytes| crate::fs_check::opened_answer(&name, bytes, as_.as_deref(), side)),
     };
     result.unwrap_or_else(|e| json!({ "error": e }))
 }
@@ -158,18 +158,18 @@ mod tests {
         let at = dir.join("out/board.yaml");
         let saved = finish(Job::Save { name: "x.yaml".into(), bytes: b"n: 1\n".to_vec() }, Chosen::File(at.clone()));
         assert_eq!(saved, json!({"ok": true, "name": "board.yaml"}));
-        let opened = finish(Job::Open { accept: vec![], as_: Some("yaml".into()) }, Chosen::File(at.clone()));
+        let opened = finish(Job::Open { accept: vec![], as_: Some("yaml".into()), side: None }, Chosen::File(at.clone()));
         assert_eq!(opened, json!({"name": "board.yaml", "data": {"n": 1}}));
-        let text = finish(Job::Open { accept: vec![], as_: None }, Chosen::File(at));
+        let text = finish(Job::Open { accept: vec![], as_: None, side: None }, Chosen::File(at));
         assert_eq!(text, json!({"name": "board.yaml", "text": "n: 1\n"}));
-        assert_eq!(finish(Job::Open { accept: vec![], as_: None }, Chosen::Cancelled), json!({"cancelled": true}));
-        let picked = finish(Job::Open { accept: vec![], as_: Some("file".into()) }, Chosen::File(dir.join("out/board.yaml")));
+        assert_eq!(finish(Job::Open { accept: vec![], as_: None, side: None }, Chosen::Cancelled), json!({"cancelled": true}));
+        let picked = finish(Job::Open { accept: vec![], as_: Some("file".into()), side: None }, Chosen::File(dir.join("out/board.yaml")));
         assert_eq!((picked["name"].clone(), picked["size"].clone()), (json!("board.yaml"), json!(5)), "{picked}");
         let handle = picked["file"].as_str().unwrap();
         assert!(handle.starts_with("file-"), "{handle}");
         assert_eq!(super::picked(handle), Some(dir.join("out/board.yaml")));
         assert_eq!(super::picked("file-0-00000000"), None);
-        let gone = finish(Job::Open { accept: vec![], as_: None }, Chosen::File(dir.join("gone.txt")));
+        let gone = finish(Job::Open { accept: vec![], as_: None, side: None }, Chosen::File(dir.join("gone.txt")));
         assert!(gone["error"].as_str().is_some_and(|e| e.starts_with("open-file")), "{gone}");
         let _ = std::fs::remove_dir_all(&dir);
     }

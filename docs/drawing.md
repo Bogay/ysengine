@@ -160,6 +160,36 @@ defn view(s)::
 - It costs two images of its `size` on the GPU and is drawn every tick, so keep it as small as the
   effect allows.
 
+## Pictures from bytes
+
+The `image-make` effect gives the engine a picture that isn't in `assets/`: one that the
+[player chose](prelude/fs.md#a-picture-from-the-player), or one that came in somebody's
+[creation](creation.md). Everything that draws an image by name then draws it: `sprite`, a `canvas`, a
+tilemap's `sheet`, a mesh's `texture` and a `billboard`.
+
+```yaml
+defn init(env): fx({"sticker" nil} fs-read-bytes("mine" "user://sticker.png"))
+
+defn update(s in):
+  got =: get(fs-answer(in "mine") "bytes")
+  =>: if(got fx(assoc(s "sticker" true) image-make("sticker" got)) s)
+
+defn view(s): when(s.sticker vector({"sprite" "sticker" "x" 20 "y" 20 "w" 64 "h" 64 "fit" true}))
+```
+
+- `"bytes"` is a PNG or JPEG as base64, at most 8 MiB and 4096 pixels a side. A bad one is a line in the
+  log and changes nothing.
+- One effect is enough: the picture stays until `image-drop(name)`, also over a restart and a code
+  reload. The same name again replaces it.
+- It takes the place of `assets/<name>.png`. Give pictures from players names that no asset has, such as
+  `sticker-1`, never a name that came with the file.
+- It isn't in the state, so rewinding doesn't bring an older one back, and a game that loads a save
+  makes its pictures again. Keep their files under `user://` rather than in the save.
+- Each takes 4 bytes a pixel in memory and as much on the GPU, a third more when it is drawn smooth.
+- Replays, `shot` and `movie` draw it, as they run the same updates. A rollback game makes it once the tick
+  is confirmed.
+- A game hosted by another ([host](prelude/host.md)) can't make pictures, as it can't fetch any.
+
 ## Moving many sprites along paths
 
 Items on a conveyor belt, enemies on a road and cars in a street all slide along a line at one
