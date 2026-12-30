@@ -36,6 +36,10 @@ comments *args:
 stale-comments *args:
     cargo xtask stale-comments {{args}}
 
+# How many lines of code this branch gives to read (CONTRIBUTING.md, "The size of a pull request")
+pr-size *args:
+    cargo xtask pr-size {{args}}
+
 # Every file that a comment or a doc names is there (examples: scripts/made-up-paths.txt)
 paths:
     cargo xtask paths

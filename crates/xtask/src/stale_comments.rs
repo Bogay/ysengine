@@ -3,7 +3,7 @@
 //! whoever reviews it to read: most such comments are still right.
 
 use crate::items::{Item, is_comment, items};
-use crate::util::output;
+use crate::util::{diff_base, output};
 use std::fs;
 
 /// One hunk of `git diff --unified=0`, by the new file's lines (from 0).
@@ -18,15 +18,10 @@ struct Hunk {
 }
 
 pub fn run(args: &[String]) -> Result<bool, String> {
-    let base = match args {
-        [] => output("git", &["merge-base", "origin/main", "HEAD"]).ok_or("stale-comments: no origin/main here: name the commit to compare with")?,
-        [b] if !b.starts_with('-') => b.clone(),
-        [a, ..] => return Err(format!("stale-comments: unknown argument: {a}")),
-    };
-    let base = base.trim();
+    let base = diff_base("stale-comments", args)?;
     let diff = output(
         "git",
-        &["-c", "core.quotepath=off", "diff", "--unified=0", "--no-color", "--no-ext-diff", "-M", "--src-prefix=a/", "--dst-prefix=b/", base, "--", "*.rs", "*.wgsl", "*.js", "*.mjs", "*.py", "*.ys"],
+        &["-c", "core.quotepath=off", "diff", "--unified=0", "--no-color", "--no-ext-diff", "-M", "--src-prefix=a/", "--dst-prefix=b/", &base, "--", "*.rs", "*.wgsl", "*.js", "*.mjs", "*.py", "*.ys"],
     )
     .ok_or_else(|| format!("stale-comments: git can't compare with {base}"))?;
 

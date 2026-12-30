@@ -8,6 +8,7 @@
 //!   cargo xtask paths                         the files that comments and docs name are there
 //!   cargo xtask comments [--update]           comments are short and don't excuse the code
 //!   cargo xtask stale-comments [BASE]         the comments a change may have left behind
+//!   cargo xtask pr-size [BASE]                how many lines of code a branch gives to read
 //!   cargo xtask wasm-sizes                    the browser's wasm packages within their gzipped sizes
 //!   cargo xtask release VERSION [options]     prepare a release commit (never tags or pushes)
 //!   cargo xtask release-rebase                remake release/vX.Y.Z on main (CHANGELOG sorted out)
@@ -27,6 +28,7 @@ mod mutants;
 mod parse_guard;
 mod parts;
 mod paths;
+mod pr_size;
 mod release;
 mod release_edits;
 mod release_rebase;
@@ -91,6 +93,14 @@ cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release, just fuz
       changed since BASE (default: where this branch left origin/main; uncommitted
       changes count) while the comment in front of them didn't, to read again. It
       only lists: it never fails on what it finds.
+
+  pr-size [BASE]
+      How many lines of code there are to read since BASE (default: where this branch
+      left origin/main; uncommitted changes to tracked files count): added and changed
+      lines, comments included. Not counted, but printed: tests, docs, data and vendored
+      code, generated files (.gitattributes), moved and removed lines. Blank lines are
+      left out. Over 800 it asks for a split, over 1500 for the reason there is none
+      (CONTRIBUTING.md, \"The size of a pull request\"); it never fails on the size.
 
   licences
       Every crate in every Cargo.lock has a licence that deny.toml allows (needs
@@ -165,6 +175,7 @@ fn main() -> ExitCode {
         "paths" => paths::run(),
         "comments" => comments::run(rest),
         "stale-comments" => stale_comments::run(rest),
+        "pr-size" => pr_size::run(rest),
         "licences" => licences::run(),
         "wasm-sizes" => wasm_sizes::run(rest),
         "release" => release::run(rest),

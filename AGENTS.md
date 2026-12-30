@@ -98,6 +98,9 @@ A change a game author could notice gets a file in `changelog.d/` (`<name>.<kind
 - Keep interfaces narrow and modules deep: a few arguments in front, the work hidden behind them.
   More than seven arguments (clippy's `too_many_arguments`) often means that the caller knows too
   much. Merge or hide some; a struct made only to carry them gets past the lint and narrows nothing.
+- Keep pull requests small enough to review: plan work over 800 lines of code as several, and over
+  1,500 say why it isn't split and in which order to read it. `cargo xtask pr-size` counts
+  (CONTRIBUTING.md, "The size of a pull request").
 - Before each minor release, and after a big refactor merges (a crate split, a replaced subsystem),
   review code quality: duplicate helpers (`just duplicate-code` lists candidates), stale comments,
   oversized files, inconsistent patterns. Fix what it finds in small pull requests before the
