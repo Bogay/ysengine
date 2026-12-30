@@ -64,6 +64,7 @@ export class IdbKeys {
     return new Promise((resolve, reject) => {
       const t = db.transaction(KEYS, mode);
       const r = f(t.objectStore(KEYS));
+      if (mode === 'readwrite') t.commit?.();   // kept without one more answer from the page
       t.oncomplete = () => resolve(r.result);
       t.onerror = () => reject(t.error ?? new Error('IndexedDB failed'));
       t.onabort = () => reject(t.error ?? new Error('IndexedDB aborted'));

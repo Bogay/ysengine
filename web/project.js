@@ -59,6 +59,9 @@ export class IdbStore {
     return new Promise((ok, fail) => {
       const t = db.transaction('edits', mode);
       const req = fn(t.objectStore('edits'));
+      // Without commit the browser asks the page once more before it keeps the edit: a slow
+      // game answers a frame later, and a tab closed before that loses the edit.
+      if (mode === 'readwrite') t.commit?.();
       t.oncomplete = () => ok(req?.result);
       t.onerror = () => fail(t.error);
       t.onabort = () => fail(t.error);
