@@ -60,7 +60,7 @@ impl App {
                             0 => 0.0,
                             rate => 1.0 / rate as f64,
                         };
-                        self.tick_local(dt);
+                        self.tick_local(dt, true);
                     }
                     self.dirty = true;
                     Default::default()

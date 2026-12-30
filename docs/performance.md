@@ -432,6 +432,15 @@ about 10 KB of tree nodes (counted with a counting allocator, keyword keys and i
 per-entity maps at 32 keys or fewer, and hot fields in a small map of their own when an entity
 has more.
 
+## When updates are too slow
+
+An update at `tick-rate: 60` stands for 16.7 ms. After a slow moment the engine runs up to five
+updates before the next picture, so the game keeps its speed. When all of the last eight updates
+were slow, only as many run as fit in 40 ms (`LONGEST` in `crates/gay-shell/src/clock.rs`): a game
+at 17 ms an update shows about 25 pictures a second and runs a little slower than it should. Only
+the last update before a picture runs `view`. The way back to 60 is to make `update` cheaper; the
+next section finds what takes the time.
+
 ## Which functions take the time: `--profile`
 
 On ysc, `run --profile` and `shot --profile` count every call of a YS function (each `defn`

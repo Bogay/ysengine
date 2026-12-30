@@ -44,6 +44,8 @@ pub(crate) struct App {
     pub(crate) cursors: gay_desktop::windowfx::Cursors,
     /// When the game updates (crates/gay-shell).
     pub(crate) clock: Clock,
+    /// The last update left out its view ([`App::tick_local`]).
+    pub(crate) view_late: bool,
     /// The picture may have changed since the last frame drawn (an update,
     /// a reload, a window event): `about_to_wait` asks for a frame only
     /// then (#471, #492).

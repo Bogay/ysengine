@@ -41,7 +41,10 @@ impl Loop<'_> {
     fn update(&mut self, woke: Option<&str>) {
         let t = json!((self.now - START).round() as i64);
         self.updates.push(woke.map_or(t.clone(), |w| json!([t, w])));
-        self.now += self.case["slow"][self.updates.len().to_string()].as_f64().unwrap_or(0.0);
+        let slow = &self.case["slow"];
+        let took = slow[self.updates.len().to_string()].as_f64().or(slow["all"].as_f64()).unwrap_or(0.0);
+        self.now += took;
+        self.clock.took(at(took));
         self.effects();
     }
 

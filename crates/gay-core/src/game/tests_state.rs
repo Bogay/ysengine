@@ -202,6 +202,36 @@ defn view(s): vector()
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// Updates that catch up make no view, with time travel on too; the state is kept, and its view is
+/// made when somebody goes back to it.
+#[test]
+fn a_tick_nobody_sees_is_kept_without_its_view() {
+    let dir = gay_test_tmp::dir().join(format!("gay_unseen_tick_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(
+        dir.join("main.ys"),
+        "!ys-0\ndefn init(env):: {n: 0}\ndefn update(s in): assoc(s \"n\" inc(s.n))\ndefn view(s): vector(hash-map(\"text\" str(s.n)))\n",
+    )
+    .unwrap();
+    let mut game = Game::open(&dir, 1, Saves::memory(Map::new())).unwrap();
+    game.history = 10;
+    game.keep().unwrap();
+    let input = json!({"dt": 0.016, "tick": 0, "keys": {}, "pressed": {}, "released": {}});
+    let text = |g: &Game| g.view.to_json()[0]["text"].clone();
+    game.update_shown(&input, true);
+    game.update_shown(&input, false);
+    assert_eq!((game.state()["n"].clone(), text(&game)), (json!(2), json!("1")));
+    let unseen = *game.kept.back().unwrap();
+    game.render();
+    assert_eq!(text(&game), json!("2"));
+    game.update_shown(&input, true);
+    game.recall(unseen, 2, Physics::default());
+    assert!(game.error.is_none(), "{:?}", game.error);
+    assert_eq!((game.state()["n"].clone(), text(&game)), (json!(2), json!("2")));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn memory_profiler_finds_the_growing_part() {
     let dir = gay_test_tmp::dir().join(format!("gay_memprof_{}", std::process::id()));

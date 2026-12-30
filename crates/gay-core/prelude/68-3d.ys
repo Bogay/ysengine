@@ -137,9 +137,8 @@ defn m4-apply-dir(m d):
 
 # m times the 4-vector v.
 defn m4-apply4(m v):
-  vec:
-    for r range(4):
-      (get(m r) * v.0) + (get(m (4 + r)) * v.1) + (get(m (8 + r)) * v.2) + (get(m (12 + r)) * v.3)
+  # Written out: a loop over the rows takes about three times as long.
+  vector: ((get(m 0) * v.0) + (get(m 4) * v.1) + (get(m 8) * v.2) + (get(m 12) * v.3)) ((get(m 1) * v.0) + (get(m 5) * v.1) + (get(m 9) * v.2) + (get(m 13) * v.3)) ((get(m 2) * v.0) + (get(m 6) * v.1) + (get(m 10) * v.2) + (get(m 14) * v.3)) ((get(m 3) * v.0) + (get(m 7) * v.1) + (get(m 11) * v.2) + (get(m 15) * v.3))
 
 # m with its rows and columns swapped.
 defn m4-transpose(m):
@@ -525,10 +524,16 @@ defn heightfield-height(heights w cell x z):
   j =: min(int(fz) (d - 2))
   u =: fx - i
   v =: fz - j
-  h =: fn([a b] get(heights (((j + b) * w) + i + a)))
+  at =: (j * w) + i
+  h10 =: get(heights (at + 1))
+  h01 =: get(heights (at + w))
   if ((u + v) <= 1):
-    (h(0 0) + (u * (h(1 0) - h(0 0))) + (v * (h(0 1) - h(0 0))))
-    (h(1 1) + ((1 - u) * (h(0 1) - h(1 1))) + ((1 - v) * (h(1 0) - h(1 1))))
+    then:
+      h00 =: get(heights at)
+      =>: h00 + (u * (h10 - h00)) + (v * (h01 - h00))
+    else:
+      h11 =: get(heights (at + w + 1))
+      =>: h11 + ((1 - u) * (h01 - h11)) + ((1 - v) * (h10 - h11))
 
 # The highest of the ground at x, z and r away along x and z: a decal's
 # point sits there so a ridge between its points doesn't poke through.
