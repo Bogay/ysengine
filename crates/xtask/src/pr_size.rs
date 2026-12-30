@@ -5,6 +5,7 @@
 use crate::util::{diff_base, output};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
+use std::ops::Range;
 
 /// Past the first, think about a split; past the second, say why there is none.
 const SPLIT: usize = 800;
@@ -54,7 +55,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
 
     let paths: BTreeSet<&str> = changed.iter().map(|c| c.path.as_str()).collect();
     let generated = generated(&paths);
-    let test_from: BTreeMap<&str, usize> = paths.iter().filter_map(|p| Some((*p, tests_from(p, &fs::read_to_string(p).ok()?)?))).collect();
+    let own_tests: BTreeMap<&str, Vec<Range<usize>>> = paths.iter().filter_map(|p| Some((*p, own_tests(p, &fs::read_to_string(p).ok()?)))).collect();
 
     let mut added: BTreeMap<Kind, usize> = BTreeMap::new();
     let (mut moved, mut removed) = (0, 0);
@@ -66,7 +67,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
         } else {
             let k = match kind(&c.path) {
                 _ if generated.contains(&c.path) => Kind::Generated,
-                Kind::Code if test_from.get(c.path.as_str()).is_some_and(|&from| c.line >= from) => Kind::Tests,
+                Kind::Code if own_tests.get(c.path.as_str()).is_some_and(|t| t.iter().any(|t| t.contains(&c.line))) => Kind::Tests,
                 k => k,
             };
             *added.entry(k).or_default() += 1;
@@ -126,11 +127,12 @@ fn plain(text: &str) -> String {
 fn kind(path: &str) -> Kind {
     let (folders, name) = path.rsplit_once('/').unwrap_or(("", path));
     let ext = name.rsplit_once('.').map_or("", |(_, e)| e);
-    if path.starts_with("vendor/") || path.contains("/vendor/") {
+    // crates/avg-vm is a copy of avgc's (scripts/sync-avgc.sh).
+    if path.starts_with("vendor/") || path.contains("/vendor/") || path.starts_with("crates/avg-vm/src/") {
         Kind::Other
     } else if folders.split('/').any(|f| ["test", "tests", "testdata", "regressions", "proptest-regressions"].contains(&f))
-        || ["tests.rs", "test-skip.mjs"].contains(&name)
-        || name.starts_with("tests_")
+        || name == "test-skip.mjs"
+        || (ext == "rs" && name.trim_end_matches(".rs").split('_').any(|w| w == "tests"))
         || [".test.", ".e2e."].iter().any(|t| name.contains(t))
     {
         Kind::Tests
@@ -143,16 +145,18 @@ fn kind(path: &str) -> Kind {
     }
 }
 
-/// The line where a Rust file's own tests start: they come last here (`#[cfg(test)] mod tests {`).
-fn tests_from(path: &str, text: &str) -> Option<usize> {
-    let mut lines = text.lines().enumerate().filter(|_| path.ends_with(".rs"));
-    let mut last = None;
-    while let Some((i, l)) = lines.next() {
-        if l == "#[cfg(test)]" && lines.next().is_some_and(|(_, l)| l.starts_with("mod ") && l.ends_with('{')) {
-            last = Some(i + 1);
+/// The lines (from 1) of a Rust file's own tests, each `#[cfg(test)] mod tests {` to its `}`. A `}`
+/// with more right under it is in a test's text, not the end.
+fn own_tests(path: &str, text: &str) -> Vec<Range<usize>> {
+    let lines: Vec<&str> = if path.ends_with(".rs") { text.lines().collect() } else { Vec::new() };
+    let mut out: Vec<Range<usize>> = Vec::new();
+    for (i, two) in lines.windows(2).enumerate() {
+        if two[0] == "#[cfg(test)]" && two[1].starts_with("mod ") && two[1].ends_with('{') && out.last().is_none_or(|t| t.end <= i + 1) {
+            let end = (i + 2..lines.len()).find(|&j| lines[j] == "}" && lines.get(j + 1).is_none_or(|l| l.is_empty()));
+            out.push(i + 1..end.unwrap_or(lines.len()) + 2);
         }
     }
-    last
+    out
 }
 
 /// Those that .gitattributes marks as `linguist-generated`.
@@ -184,16 +188,18 @@ mod tests {
     fn sorts_the_files() {
         let k = |paths: &[&str], kind_: Kind| paths.iter().for_each(|p| assert_eq!(kind(p), kind_, "{p}"));
         k(&["crates/a/src/b.rs", "plugins/a/10-a.ys", "justfile", "web/a.js"], Kind::Code);
-        k(&["crates/a/tests/b.rs", "crates/a/src/tests_3d.rs", "crates/a/src/b/tests.rs", "web/a.test.mjs", "scripts/a.test.yaml"], Kind::Tests);
+        k(&["crates/a/tests/b.rs", "crates/a/src/tests_3d.rs", "crates/a/src/b/tests.rs", "crates/a/src/gpu_tests_3d.rs", "web/a.test.mjs", "scripts/a.test.yaml"], Kind::Tests);
         k(&["docs/a.md", "README.md"], Kind::Docs);
-        k(&["Cargo.lock", "vendor/a/src/lib.rs", "web/vendor/a.mjs", "a.json", "a.png"], Kind::Other);
+        k(&["Cargo.lock", "vendor/a/src/lib.rs", "crates/avg-vm/src/vm.rs", "web/vendor/a.mjs", "a.json", "a.png"], Kind::Other);
     }
 
     #[test]
     fn a_files_own_tests_are_tests() {
-        assert_eq!(tests_from("a.rs", "fn a() {}\n\n#[cfg(test)]\nmod tests {\n}\n"), Some(3));
-        assert_eq!(tests_from("a.rs", "#[cfg(test)]\nmod tests;\nfn a() {}\n"), None);
-        assert_eq!(tests_from("a.md", "#[cfg(test)]\nmod tests {\n"), None);
+        assert_eq!(own_tests("a.rs", "fn a() {}\n\n#[cfg(test)]\nmod tests {\n}\n").first(), Some(&(3..6)));
+        assert_eq!(own_tests("a.rs", "#[cfg(test)]\nmod tests {\n}\n\nfn a() {}\n").first(), Some(&(1..4)));
+        assert_eq!(own_tests("a.rs", "#[cfg(test)]\nmod tests {\n    r\"fn b() {\n}\n\";\n}\n").first(), Some(&(1..7)));
+        assert_eq!(own_tests("a.rs", "#[cfg(test)]\nmod tests;\nfn a() {}\n"), Vec::new());
+        assert_eq!(own_tests("a.md", "#[cfg(test)]\nmod tests {\n}\n"), Vec::new());
     }
 
     #[test]
