@@ -1,6 +1,24 @@
 //! Natives: text and regexes (clojure.core, clojure.string and ys.std).
 
 use super::*;
+use std::borrow::Cow;
+
+/// `(join sep xs)` or `(join xs)`.
+fn join(a: &[Value]) -> R<Value> {
+    let (sep, xs) = if a.len() == 2 { (to_str(&a[0]), &a[1]) } else { (String::new(), &a[0]) };
+    let xs = seq_vec(xs)?;
+    let parts: Vec<Cow<str>> = xs
+        .iter()
+        .map(|x| match x {
+            Value::Str(s) => Cow::Borrowed(&**s),
+            x => Cow::Owned(to_str(x)),
+        })
+        .collect();
+    // One long text many times over is too much memory before the next look at the limit.
+    let long = parts.iter().map(|p| p.len() + sep.len()).sum();
+    crate::eval::reserve(long, 1)?;
+    Ok(Value::str(&parts.join(&sep)))
+}
 
 pub(super) fn install() {
     native!("str", |a| {
@@ -34,24 +52,8 @@ pub(super) fn install() {
         Value::Sym(_) => a[0].clone(),
         x => Value::sym(&to_str(x)),
     }));
-    native!("clojure.string/join", |a| {
-        let (sep, c) = if a.len() == 2 {
-            (to_str(&a[0]), &a[1])
-        } else {
-            (String::new(), &a[0])
-        };
-        let parts: Vec<String> = seq_vec(c)?.iter().map(to_str).collect();
-        Ok(Value::str(&parts.join(&sep)))
-    });
-    native!("join", |a| {
-        let (sep, c) = if a.len() == 2 {
-            (to_str(&a[0]), &a[1])
-        } else {
-            (String::new(), &a[0])
-        };
-        let parts: Vec<String> = seq_vec(c)?.iter().map(to_str).collect();
-        Ok(Value::str(&parts.join(&sep)))
-    });
+    native!("clojure.string/join", |a| join(a));
+    native!("join", |a| join(a));
     native!("clojure.string/split", |a| {
         let Value::Str(s) = &a[0] else {
             return err("split takes a string");

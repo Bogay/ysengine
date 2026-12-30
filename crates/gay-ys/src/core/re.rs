@@ -302,6 +302,10 @@ pub(super) fn string_replace(a: &[Value], limit: usize) -> R<Value> {
                 Some(f) => to_str(&call(&f, &[Value::str(&pat)])?),
                 None => to_str(&a[2]),
             };
+            if rep.len() > pat.len() {
+                let more = s.matches(pat.as_str()).take(limit).count().saturating_mul(rep.len());
+                crate::eval::reserve(more.saturating_add(s.len()), 1)?;
+            }
             Ok(Value::str(&s.replacen(pat.as_str(), &rep, limit)))
         }
     }

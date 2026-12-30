@@ -347,6 +347,9 @@ pub(super) fn install() {
     native_mut!("disj", |a| {
         let (head, rest) = a.split_first_mut().unwrap();
         let mut out = std::mem::replace(head, Value::Nil);
+        if matches!(out, Value::Nil) {
+            return Ok(out);
+        }
         let Value::Set(s) = &mut out else {
             return err("disj takes a set");
         };

@@ -348,6 +348,10 @@ send a pull request that only renames error types.
   [`gay fuzz`](docs/testing.md#random-input-gay-fuzz) finds a problem; its `games-fuzz` artifact has
   the recordings, which play back with `gay replay`. A problem that has to wait goes in
   `scripts/games-fuzz-known.txt`, so it doesn't fail every night.
+- The nightly run also compares the VM with Babashka on random programs for ten minutes
+  (`scripts/babashka-compare.sh`, `just babashka`). When an answer differs, its log has the shortest
+  programs, and [`crates/gay-ys/examples/babashka/README.md`](crates/gay-ys/examples/babashka/README.md)
+  says what to do.
 - The **Pictures** workflow (`.github/workflows/pictures.yml`, `just pictures`) draws every
   example in Chrome with WebGPU each night. It fails when a game stops with an error or draws
   one flat colour where the desktop draws a picture, and its `pictures` artifact shows what

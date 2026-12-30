@@ -66,7 +66,13 @@ pub fn seq_vec(v: &Value) -> R<Vec<Value>> {
             .map(|(k, v)| Value::vec(vec![k.clone(), v.clone()]))
             .collect(),
         Value::Set(s) => s.iter().cloned().collect(),
-        Value::Str(s) => s.chars().map(|c| Value::str(&c.to_string())).collect(),
+        Value::Str(s) => {
+            // A value and a counted text for each character: 48 bytes and up.
+            if s.len() > 1 << 20 {
+                crate::eval::reserve(s.chars().count(), 2 * std::mem::size_of::<Value>())?;
+            }
+            s.chars().map(|c| Value::str(&c.to_string())).collect()
+        }
         Value::Lazy(_) => return err("this infinite seq needs take or take-while first"),
         other => {
             return err(format!(
@@ -432,7 +438,8 @@ fn divide(a: &Value, b: &Value) -> R<Value> {
             if *y == 0 {
                 return err("divide by zero");
             }
-            if x % y == 0 {
+            // None for the smallest number by -1, whose answer only a double holds.
+            if x.checked_rem(*y) == Some(0) {
                 Ok(Value::Int(x / y))
             } else {
                 // Clojure makes a ratio; YS's div turns it into a double.
@@ -552,7 +559,7 @@ fn modulo(a: &Value, b: &Value) -> R<Value> {
             if *y == 0 {
                 return err("divide by zero");
             }
-            let m = x % y;
+            let m = x.wrapping_rem(*y);
             Ok(Value::Int(if m != 0 && ((m < 0) != (*y < 0)) {
                 m + y
             } else {
