@@ -919,8 +919,8 @@ a timer as text, steering) before you write your own:
   entities by `to` or the receiver's `listens` (`scripts-deliver`, `listen`), a pass in a given
   order (`scene-scan`) and `update` as named stages (`tick-run`)
 - [ik](prelude/ik.md): inverse kinematics: arms and legs that reach for a point (`ik-two-bone`, with
-  the elbow or knee on the side you pick), longer chains like tails (`ik-chain`, FABRIK), and parent
-  and child entities posed by either (`scene-ik`)
+  the elbow or knee on the side you pick; `ik-two-bone-3d` in 3D), longer chains like tails
+  (`ik-chain`, FABRIK), and parent and child entities posed by either (`scene-ik`)
 - [particle](prelude/particle.md): emitters kept in the state (`particle-emitter`, `particle-step`,
   `particle-burst`, `particle-view`)
 - [particle file](prelude/particle-file.md): particle systems as files, `particles/<name>.yaml`, in

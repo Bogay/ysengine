@@ -24,7 +24,21 @@ defn nat-err(f):
 nat-pairs =: vector([m4-identity m4-identity] [m4-translate([1 2 3]) m4-euler([0.3 1.1 -0.4])] [m4-from-quat(q) m4-scale([2 0.5 3])] [m4-perspective(60 1.5 0.1 100) m4-look-at([1 2 3] [0 0 0])] [m4-scale(2) m4-translate([1.5 -2 0])])
 nat-poses =: vector([[1 2 3] nil 1] [[1 2 3] a90 2] [[0.5 -1 2] [0.3 1.1 -0.4] [1 2 3]] [[0 0 0] [0 0 0 1] 1] [[1 0 0] [1 2 3 4] 0.5] [[0 0 0] [0 0 0 0] 1] [[0 0 0] 0 [2 2 2]] [[1 2 3] -0.7 1.5])
 
+along-a =: v3(1 2 3)
+along-b =: v3(4 1 -2)
+along-m =: m4-along(along-a along-b [0.2 1 0.5])
+defn along-axis(k): subvec(along-m (k * 4) ((k * 4) + 3))
+
 =>: check(
+  near("v3-toward is square to the axis" v3-toward([0 2 0] [3 7 4]) [0.6 0 0.8])
+  near("v3-toward of a way along the axis, any square one" vector(v3-dot(v3-toward([1 2 3] [2 4 6]) [1 2 3]) v3-len(v3-toward([1 2 3] [2 4 6]))) [0 1])
+  near("v3-toward of no way, any square one" vector(v3-dot(v3-toward([1 0 0] [0 0 0]) [1 0 0]) v3-len(v3-toward([1 0 0] [0 0 0]))) [0 1])
+  near("m4-along starts at a" m4-apply(along-m [0 0 0]) along-a)
+  near("m4-along lays +Y to b" m4-apply(along-m v3(0 v3-dist(along-a along-b) 0)) along-b)
+  near("m4-along turns +Z to the front" along-axis(2) v3-toward(v3-sub(along-b along-a) [0.2 1 0.5]))
+  near("m4-along doesn't mirror or stretch" v3-cross(along-axis(0) along-axis(1)) along-axis(2))
+  near("m4-along straight up changes only the place" m4-along([1 2 3] [1 9 3]) m4-translate([1 2 3]))
+  near("m4-along with no length stands up" m4-along([1 2 3] [1 2 3]) m4-translate([1 2 3]))
   expect("v3-add" v3-add([1 2 3] [4 5 6]) [5 7 9])
   expect("v3-sub" v3-sub([1 2 3] [4 5 6]) [-3 -3 -3])
   expect("v3-cross" v3-cross([1 0 0] [0 1 0]) [0 0 1])
