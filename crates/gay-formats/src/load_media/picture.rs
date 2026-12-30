@@ -1,7 +1,7 @@
 //! Pictures that a player brings or that come with somebody's work: a photo cleaned for the game
 //! (an `fs` read `as: picture`), and a made picture to draw (the `image-make` effect).
 
-use super::NetImage;
+use super::{NetImage, check_palette};
 use crate::load::{Fuzzable, InputKind, LoadError};
 use image::codecs::png::{CompressionType, FilterType as Rows, PngEncoder};
 use image::imageops::{FilterType, resize};
@@ -48,6 +48,7 @@ impl Fuzzable for CleanPicture {
         if u64::from(w) * u64::from(h) > MAX_PICTURE_PIXELS {
             return Err(LoadError(format!("the picture is {w} x {h}, over {MAX_PICTURE_PIXELS} pixels")));
         }
+        check_palette(bytes)?;
         let bad = |e: image::ImageError| LoadError(e.to_string());
         let mut decoder = ImageReader::new(Cursor::new(bytes)).with_guessed_format().map_err(|e| LoadError(e.to_string()))?.into_decoder().map_err(bad)?;
         // A photo's EXIF says which way is up. A damaged one says nothing.
@@ -238,6 +239,26 @@ mod tests {
         crc.update(&png[12..29]);
         png[29..33].copy_from_slice(&crc.sum().to_be_bytes());
         png
+    }
+
+    #[test]
+    fn a_palette_that_ends_within_a_colour_is_refused() {
+        let of = |colours: &[u8]| {
+            let mut png = b"\x89PNG\r\n\x1a\n".to_vec();
+            for (name, data) in [(b"IHDR", &[0, 0, 0, 1, 0, 0, 0, 1, 8, 3, 0, 0, 0][..]), (b"PLTE", colours), (b"IDAT", &[120, 156, 99, 96, 0, 0, 0, 2, 0, 1]), (b"IEND", b"")] {
+                let mut crc = flate2::Crc::new();
+                crc.update(name);
+                crc.update(data);
+                png.extend((data.len() as u32).to_be_bytes().iter().chain(name).chain(data).chain(&crc.sum().to_be_bytes()));
+            }
+            png
+        };
+        assert_eq!(clean(&of(&[1, 2, 3, 4, 5, 6]), 9).1.into_rgb8().get_pixel(0, 0).0, [1, 2, 3]);
+        for n in [4, 5, 7, 767] {
+            let png = of(&vec![7; n]);
+            assert!(crate::load::load::<CleanPicture>((&png, 9)).err().unwrap().0.contains("palette"), "{n}");
+            assert!(crate::load::load::<NetImage>(&png).is_err() && crate::load::load::<super::super::Png>(&png).is_err(), "{n}");
+        }
     }
 
     #[test]

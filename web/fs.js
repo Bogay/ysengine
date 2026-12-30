@@ -195,7 +195,7 @@ export class Folder {
         const file = pickedFile(req.file);
         if (!file) throw new Error(`copy: no picked file ${JSON.stringify(req.file)} (handles last until the page closes; pick it again with open-file "as" "file")`);
         if (file.size > MAX_OPEN) throw new Error(`copy: the picked file ${file.name} is ${file.size} bytes, more than the ${MAX_OPEN} a copy takes`);
-        await io('copy', async () => f.write(parts, new Uint8Array(await file.arrayBuffer()), req.side ?? undefined));
+        await io('copy', async () => f.write(parts, new Uint8Array(await file.arrayBuffer())));
         return { ok: true };
       }
       case 'delete':

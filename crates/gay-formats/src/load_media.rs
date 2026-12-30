@@ -14,10 +14,25 @@ impl Fuzzable for Png {
     const KINDS: &'static [InputKind] = &[InputKind::Image];
     type Input<'a> = &'a [u8];
     fn parse(bytes: &[u8]) -> Result<Png, LoadError> {
+        check_palette(bytes)?;
         image::load_from_memory_with_format(bytes, image::ImageFormat::Png)
             .map(|i| Png(i.to_rgba8()))
             .map_err(|e| LoadError(e.to_string()))
     }
+}
+
+/// Refuse a PNG whose palette ends within a colour: the png crate (0.18) panics on one. A JPEG passes.
+fn check_palette(bytes: &[u8]) -> Result<(), LoadError> {
+    let mut rest = bytes.strip_prefix(b"\x89PNG\r\n\x1a\n").unwrap_or_default();
+    while let Some((len, after)) = rest.split_first_chunk::<4>() {
+        let len = u32::from_be_bytes(*len) as usize;
+        if after.starts_with(b"PLTE") && !len.is_multiple_of(3) {
+            return Err(LoadError("the PNG's palette is damaged".into()));
+        }
+        // Past the name, the data and the checksum.
+        rest = after.get(len.saturating_add(8)..).unwrap_or_default();
+    }
+    Ok(())
 }
 
 /// The most pixels (width times height) an `fs` read `as: alpha` decodes.
@@ -50,6 +65,7 @@ impl Fuzzable for NetImage {
             Ok(f) => return Err(LoadError(format!("{} images aren't drawn (PNG or JPEG)", f.extensions_str().first().unwrap_or(&"these")))),
             Err(_) => return Err(LoadError("not a PNG or JPEG image".into())),
         };
+        check_palette(bytes)?;
         image::load_from_memory_with_format(bytes, format)
             .map(|i| NetImage(i.to_rgba8()))
             .map_err(|e| LoadError(e.to_string()))
