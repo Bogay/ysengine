@@ -42,7 +42,7 @@ cargo xtask check --full    # also debug-checked Rust tests, each crate built al
   top of `crates/gay/src/` or `web/`; and keep new features out of the engine core when a
   plugin (`plugins/`, `crates/gay-*`) can carry them.
 - Run it in the background (it takes 6 to 12 minutes, most of it `cargo test`) and keep
-  working on steps 3 and 4 while it runs.
+  working on steps 3 to 5 while it runs.
 - Without `--full`, a change under `crates/`, `build/` or `editor/` still runs every game's tests,
   because the prelude and the driver are shared. A change to one game runs only that game's.
 - Logs are in `out/check/<step>.log`. On a failure, read the log, fix the cause and run
@@ -75,7 +75,15 @@ the code again, and leave it when it still holds, as most do. A listed comment t
 another function was cut off from its own by code put in between: move it back. When you review a
 pull request, run it on that branch and do the same.
 
-## 4. See the change working
+## 4. Look at the interfaces the change widened
+
+Only for what this change touches: a function that got more arguments, a `too_many_arguments`
+switched off, a type or module with more public functions. Ask what the caller could stop knowing:
+an argument that follows from another, a flag that makes two functions of one, a value the callee
+can fetch or keep itself. Merge or hide those. Don't pack the arguments into a struct only to get
+under the limit. When each one is really needed, keep them and say why in the lint's `reason`.
+
+## 5. See the change working
 
 Tests passing isn't the same as the feature working. Pick what fits the change:
 
@@ -91,10 +99,10 @@ Tests passing isn't the same as the feature working. Pick what fits the change:
 Look at every screenshot you take before you describe it. Screenshots for the person go
 in `/mnt/project-files/<topic>/`, at device scale 2; scratch ones in `out/`.
 
-## 5. Report
+## 6. Report
 
 Give a short table of what ran, with `ok`, `FAIL` or `skip`, the time it took, and the
 reason for each skip. Then how many comments step 3 listed and which you changed, and a line on
-what you saw in step 4, with the screenshots attached.
+what you saw in step 5, with the screenshots attached.
 Say a change is verified only when every step that applies passed. A skipped step that
 applies to the change, such as no `web/engine/pkg` for a `web/` change, means it's not verified yet.
