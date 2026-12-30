@@ -108,6 +108,14 @@ A change a game author could notice gets a file in `changelog.d/` (`<name>.<kind
   oversized files, inconsistent patterns. Fix what it finds in small pull requests before the
   release is prepared (CONTRIBUTING.md, "Making a release").
 
+## Merging
+
+GAYtekeeper, the merge queue, merges this repo's pull requests (apps/gaytekeeper/README.md).
+
+- After its review, an independent pull request is merged by the comment `gaytekeeper r+`, never by hand.
+- Stacked pull requests are merged by hand, and only while nothing is in the queue: when main moves,
+  the queue starts its test again.
+
 ## Comments
 
 A comment says what the code can't: the reason, the limit, the trap, what the caller must keep
