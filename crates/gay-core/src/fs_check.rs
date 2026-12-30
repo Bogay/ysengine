@@ -729,7 +729,7 @@ pub const LOG_FILE: &str = "engine://log.txt";
 /// The built-in plugins and their asset files (build/prelude.rs
 /// `packs_index`): `(name, plugin.yaml, [(path under assets/, size, atlas
 /// text)])`.
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, reason = "the shape of the table build/prelude.rs writes, read in one place")]
 pub const BUILTIN_PACKS: &[(&str, &str, &[(&str, u64, Option<&str>)])] = include!(concat!(env!("OUT_DIR"), "/builtin_packs.rs"));
 
 /// `engine://packages.yaml`: the built-in plugins a game can `requires:`,

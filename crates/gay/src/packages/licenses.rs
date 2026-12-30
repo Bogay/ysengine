@@ -149,7 +149,7 @@ pub fn run(args: impl Iterator<Item = String>) -> Result<()> {
 
 // The build script's code, to test it: it is not a crate of its own.
 #[cfg(test)]
-#[allow(dead_code)]
+#[allow(dead_code, reason = "the test uses only a part of the build script")]
 #[path = "../../../../build/notices.rs"]
 mod build_notices;
 

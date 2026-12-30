@@ -428,7 +428,7 @@ impl Renderer {
     /// shown (`packed_view`, or the JSON list `view`) at `tick`. `ui` is the size
     /// of a font pixel in device pixels, `extra` more lines under the stats,
     /// and the sizes are `render`'s.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "web/ calls it with plain values")]
     #[wasm_bindgen(js_name = showOverlay)]
     pub fn show_overlay(
         &mut self,
@@ -647,7 +647,7 @@ impl Renderer {
     /// as sharp as on the desktop), with `background` (a JSON colour), shader
     /// time `time`, and an error message drawn on top when `overlay` is set.
     /// Returns messages for commands that could not be drawn.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "web/ calls it with plain values")]
     pub fn render(
         &mut self,
         view: &str,
@@ -694,7 +694,7 @@ impl Renderer {
 
     /// `render` for a packed view (crates/gay-render/src/packed.rs), as the runtime (runtime.rs) hands it over:
     /// the commands are read in place, with no JSON on the way.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "web/ calls it with plain values")]
     #[wasm_bindgen(js_name = renderPacked)]
     pub fn render_packed(
         &mut self,
@@ -745,7 +745,7 @@ fn parse_background(json: &str) -> [f32; 4] {
 impl Renderer {
     /// Draw the view into an offscreen texture the size of the canvas and
     /// start copying it out, for `takePixels()` and `screenPng()`.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "render's arguments, passed on")]
     fn copy_frame<'v, N: node::Node<'v>>(
         &mut self,
         view: impl IntoIterator<Item = N>,
@@ -794,7 +794,7 @@ impl Renderer {
         (gpu::CanvasCopy { buf, size, row, bgra, half: false }, device.clone())
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "render's arguments, passed on")]
     fn draw<'v, N: node::Node<'v>>(
         &mut self,
         view: impl IntoIterator<Item = N>,

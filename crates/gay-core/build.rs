@@ -4,7 +4,7 @@
 //! embeds (build/notices.rs: notices.yaml, its section made again for an
 //! app's own native plugins: the browser's when built for wasm32).
 
-#[allow(dead_code)]
+#[allow(dead_code, reason = "shared with gay's build script; this one only writes the YAML")]
 #[path = "../../build/notices.rs"]
 mod notices;
 #[path = "../../build/precompile.rs"]

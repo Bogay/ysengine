@@ -57,7 +57,6 @@ impl FrameHistory {
     /// The performance record as JSON text (gay_ys_host::record), for
     /// `engine://performance.json`; `timing`: whether the GPU can time frames
     /// (undefined: the game has no renderer of its own).
-    #[allow(clippy::too_many_arguments)]
     pub fn record(&self, title: &str, version: Option<String>, tick_rate: u32, timing: Option<bool>, state_bytes: f64, heap_bytes: f64) -> String {
         let about = About {
             engine: gay_formats::version::VERSION,

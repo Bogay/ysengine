@@ -86,7 +86,7 @@ impl Launched {
         std::thread::spawn(move || {
             for line in BufReader::new(out).lines().map_while(Result::ok) {
                 if let Some(r) = line.strip_prefix(MARK) {
-                    #[allow(clippy::disallowed_methods)] // the engine's own replies, in a test
+                    #[allow(clippy::disallowed_methods, reason = "the engine's own replies, in a test")]
                     let _ = tx.send(serde_json::from_str(r).unwrap());
                 }
             }

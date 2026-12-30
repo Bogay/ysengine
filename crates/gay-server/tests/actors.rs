@@ -37,7 +37,7 @@ fn next(ws: &mut Ws) -> String {
     }
 }
 
-#[allow(clippy::disallowed_methods)] // the server's own replies, in a test
+#[allow(clippy::disallowed_methods, reason = "the server's own replies, in a test")]
 fn json(text: &str) -> serde_json::Value {
     serde_json::from_str(text).unwrap_or_else(|e| panic!("{text}: {e}"))
 }

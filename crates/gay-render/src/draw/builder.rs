@@ -263,7 +263,7 @@ impl<'a> Builder<'a> {
     /// Bitmap-font text, faux bold (each glyph again one font pixel to the
     /// right) and/or faux italic (slanted by ITALIC_SLANT about the cell's
     /// bottom).
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "the keys of one text command")]
     pub(super) fn styled_text(&mut self, s: &str, x: f32, y: f32, size: f32, color: [f32; 4], bold: bool, italic: bool) {
         let g = 8.0 * size;
         let k = if italic { ITALIC_SLANT * g } else { 0.0 };
@@ -298,7 +298,7 @@ impl<'a> Builder<'a> {
     /// Like the bitmap font, the block is aligned by its widest line.
     /// With `fx`, the whole text's shadow is drawn first, then its outline,
     /// then the text, so no glyph's outline covers its neighbour.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "the keys of one text command")]
     pub(super) fn font_text(&mut self, s: &str, font: &str, x: f32, y: f32, size: f32, align: Option<&str>, color: [f32; 4], fx: TextFx, features: &[harfrust::Feature]) -> Result<(), String> {
         let scoped = self.sc(font);
         let Some((ascent, line_h)) = self.textures.font(&scoped) else {

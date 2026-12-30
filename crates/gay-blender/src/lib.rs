@@ -81,7 +81,7 @@ impl NativePlugin for Blender {
 }
 
 /// The source for one game: its folder.
-#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
+#[cfg_attr(target_arch = "wasm32", allow(dead_code, reason = "no Blender source in the browser"))]
 pub struct Backend {
     root: Option<PathBuf>,
 }

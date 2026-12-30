@@ -322,7 +322,7 @@ pub fn find_with(clj: &str, file: &str, rules: &[Custom], decide: &mut Decide) -
     let at: HashMap<usize, usize> = lists.into_iter().collect();
     let mut out = Vec::new();
     let mut stack: Vec<Value> = Vec::new();
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "a recursive walk: half is where it is, half what it gathers")]
     fn walk(v: &Value, off: usize, at: &HashMap<usize, usize>, file: &str, rules: &[Custom], stack: &mut Vec<Value>, out: &mut Vec<Found>, decide: &mut Decide) {
         let off = match v {
             Value::List(l) => at.get(&(Rc::as_ptr(&l.items) as usize)).copied().unwrap_or(off),

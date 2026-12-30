@@ -55,7 +55,7 @@ pub fn start(job: Job, done: Done) {
 enum Chosen {
     File(PathBuf),
     Cancelled,
-    #[cfg_attr(feature = "dialogs", allow(dead_code))] // only without dialogs
+    #[cfg_attr(feature = "dialogs", allow(dead_code, reason = "only made without dialogs"))]
     Error(String),
 }
 

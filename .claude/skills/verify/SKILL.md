@@ -35,11 +35,14 @@ cargo xtask check --full    # also debug-checked Rust tests, each crate built al
   list has a reason (`LINES PATH  # why`), and its number may go up when the pull request
   says why. A line without a reason is a file waiting to be split: a small fix may raise
   its number by a few lines (say so in the PR), but a feature goes in a new file.
+- The `comments` step fails on a `TODO` or `workaround` without its issue, a lint switched off without
+  a reason, or a comment over 8 lines in front of a Rust function or type (AGENTS.md, "Comments").
+  Fix the cause rather than word the comment around the check.
 - When the change adds a new file, put it where its neighbours by topic are, not at the
   top of `crates/gay/src/` or `web/`; and keep new features out of the engine core when a
   plugin (`plugins/`, `crates/gay-*`) can carry them.
 - Run it in the background (it takes 6 to 12 minutes, most of it `cargo test`) and keep
-  working on step 3 while it runs.
+  working on steps 3 and 4 while it runs.
 - Without `--full`, a change under `crates/`, `build/` or `editor/` still runs every game's tests,
   because the prelude and the driver are shared. A change to one game runs only that game's.
 - Logs are in `out/check/<step>.log`. On a failure, read the log, fix the cause and run
@@ -60,7 +63,19 @@ cargo xtask check --full    # also debug-checked Rust tests, each crate built al
   `crates/gay-core/prelude/`, `web/engine.js`), also run
   `just perf --against OTHER/gay`, with a `gay` built from main, and report any slowdown.
 
-## 3. See the change working
+## 3. Read the comments the change left behind
+
+```bash
+cargo xtask stale-comments          # since the branch left origin/main, uncommitted changes too
+```
+
+It lists each function or type whose code changed while the comment in front of it didn't. Read
+every one against the code as it is now: correct it when it is wrong, delete it when it only says
+the code again, and leave it when it still holds, as most do. A listed comment that describes
+another function was cut off from its own by code put in between: move it back. When you review a
+pull request, run it on that branch and do the same.
+
+## 4. See the change working
 
 Tests passing isn't the same as the feature working. Pick what fits the change:
 
@@ -76,9 +91,10 @@ Tests passing isn't the same as the feature working. Pick what fits the change:
 Look at every screenshot you take before you describe it. Screenshots for the person go
 in `/mnt/project-files/<topic>/`, at device scale 2; scratch ones in `out/`.
 
-## 4. Report
+## 5. Report
 
 Give a short table of what ran, with `ok`, `FAIL` or `skip`, the time it took, and the
-reason for each skip. Then a line on what you saw in step 3, with the screenshots attached.
+reason for each skip. Then how many comments step 3 listed and which you changed, and a line on
+what you saw in step 4, with the screenshots attached.
 Say a change is verified only when every step that applies passed. A skipped step that
 applies to the change, such as no `web/engine/pkg` for a `web/` change, means it's not verified yet.

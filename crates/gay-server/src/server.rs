@@ -156,7 +156,7 @@ impl Out {
 
     /// The request failed: a 500, or a streamed body broken off. `log` is
     /// what it logged (JSON log), with the error.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "what the worker knows of a request when it fails")]
     fn fail(self, dev: bool, id: &str, e: &str, rt: &tokio::runtime::Handle, log: Vec<String>, asks: usize, app: &str) {
         match self {
             Out::Reply(r) => {
@@ -205,7 +205,7 @@ impl Drop for Pool {
 
 impl Pool {
     /// Start `n` workers and wait until each has loaded the app.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "one call at the server's start, with all it shares with the workers")]
     pub fn start(app: App, n: usize, rt: tokio::runtime::Handle, dev: bool, db: Option<&Path>, env: Arc<Env>, metrics: Arc<Metrics>, hub: Arc<Hub>) -> Result<Pool, String> {
         let ctx = Arc::new(Ctx::new(app.config.clone(), app.plugins.clone(), Slot::for_app(&app.dir, &app.config, db)?, env, metrics, hub));
         let app = Arc::new(app);
@@ -290,7 +290,7 @@ struct Pending {
     job: Option<Arc<Taken>>,
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "what a worker's thread takes over when it starts")]
 fn worker(
     app: Arc<App>,
     ctx: Arc<Ctx>,

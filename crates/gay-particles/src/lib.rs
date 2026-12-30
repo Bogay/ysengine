@@ -22,8 +22,7 @@
 //! [`Library::expand`] turns the command into ordinary draw commands
 //! (`circles`, `rects` with `rots`, `sprites`), one per output block.
 
-// NaN-safe tests (`!(x > 0.0)` is true for NaN) are meant.
-#![allow(clippy::neg_cmp_op_on_partial_ord)]
+#![allow(clippy::neg_cmp_op_on_partial_ord, reason = "`!(x > 0.0)` is true for NaN, as meant")]
 
 pub mod eval;
 pub mod gpu;

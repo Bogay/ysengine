@@ -100,6 +100,26 @@ A change a game author could notice gets a file in `changelog.d/` (`<name>.<kind
   oversized files, inconsistent patterns. Fix what it finds in small pull requests before the
   release is prepared (CONTRIBUTING.md, "Making a release").
 
+## Comments
+
+A comment says what the code can't: the reason, the limit, the trap, what the caller must keep
+true. It doesn't say the code again, and it doesn't excuse it. When a comment would explain why a
+detour is all right, fix what makes the detour needed instead. `cargo xtask comments`, a step of the
+check, holds three rules:
+
+- A comment with `TODO`, `FIXME`, `hack`, `workaround` or the like names its issue right after the
+  word: TODO(#42), or workaround(gfx-rs/wgpu#42) for another project's. Fix the cause or open the issue.
+- A lint switched off has a reason: `#[expect(clippy::..., reason = "...")]`. How many `allow`s a file
+  has is in `scripts/comments.txt`, and that number only goes down.
+- The comment in front of a Rust function or type is at most 8 lines. What needs more goes at the
+  file's head or in `docs/`. The longer ones from before are in `scripts/comments.txt`. YS doc comments
+  have no limit: the API reference is made from them.
+
+A comment that is no longer true does the most harm, and no check finds it. `cargo xtask
+stale-comments` lists the functions whose code changed while the comment in front didn't: read each
+one before a push, and again when you review a pull request. Correct what is wrong, and delete what
+isn't needed.
+
 ## Games run in the browser too
 
 The browser page runs the same engine crates as the desktop, so a change to the engine is a change

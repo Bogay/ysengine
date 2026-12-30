@@ -2,8 +2,9 @@
 
 use super::*;
 
-/// Looks up (texture id, width, height) for a sprite name.
+/// What drawing needs of the loaded images, fonts, meshes and canvases.
 pub trait Textures {
+    /// Looks up (texture id, width, height) for a sprite name.
     fn sprite(&mut self, name: &str) -> Option<(u32, f32, f32)>;
     /// Looks up a named region of a sheet's atlas.
     fn region(&mut self, sheet: &str, _region: &str) -> Result<Region, String> {
@@ -164,7 +165,7 @@ pub trait Textures {
     /// it, and remember `key` (`canvas_fresh`). While a `feedback` one is
     /// drawn, its own name is the picture it had a tick before. Returns what
     /// could not be drawn.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "the keys of one canvas command")]
     fn canvas_draw(&mut self, _name: &str, _size: (u32, u32), _background: [f32; 4], _cmds: &Value, _scope: &str, _linear: bool, _key: u64, _feedback: bool) -> Vec<String> {
         Vec::new()
     }

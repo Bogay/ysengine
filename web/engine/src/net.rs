@@ -112,7 +112,7 @@ pub fn clean_room(name: &str) -> String {
 /// files, when it has some (netcode::with_packs). `seats`: the most
 /// players of a game with open seats (netcode::with_seats), none for fixed.
 #[wasm_bindgen(js_name = netHello)]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "web/engine.js calls it with plain values")]
 pub fn hello(room: &str, game: &str, players: u32, delay: f64, url: &str, runtime: &str, login: Option<String>, rollback: bool, packs: Option<String>, seats: Option<u32>) -> String {
     let h = netcode::hello_message(room, game, players as usize, tick(delay), url, runtime, login.as_deref());
     let h = netcode::with_packs(netcode::with_netcode(h, rollback), packs.as_deref());
@@ -135,7 +135,7 @@ pub fn packs_text(lock: &str, loaded_json: Option<String>) -> String {
 
 /// The `hello` that takes our seat back (JSON).
 #[wasm_bindgen(js_name = netRejoinHello)]
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "web/engine.js calls it with plain values")]
 pub fn rejoin_hello(url: &str, game: &str, secret: &str, from: f64, runtime: &str, login: Option<String>, rollback: bool, packs: Option<String>, seats: Option<u32>) -> String {
     let h = netcode::rejoin_message(url, game, secret, tick(from), runtime, login.as_deref());
     let h = netcode::with_packs(netcode::with_netcode(h, rollback), packs.as_deref());

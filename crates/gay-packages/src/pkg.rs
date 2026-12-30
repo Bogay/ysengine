@@ -427,7 +427,7 @@ fn fetch_published(game: &Path, reg: &crate::registry::Reg, id: &str, p: &packag
 /// `reg`, into `plugins/<name>/`, then what it requires that the game
 /// doesn't have, from the same registry. `by` names the package that
 /// required it; `seen` stops a loop.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "it calls itself with what only the first call leaves out")]
 fn add_reg(game: &Path, id: &str, range: &str, reg: &crate::registry::Reg, force: bool, hash: Option<&str>, by: Option<&str>, seen: &mut std::collections::BTreeSet<String>) -> Result<()> {
     let name = package::short_name(id);
     if !seen.insert(id.to_string()) {

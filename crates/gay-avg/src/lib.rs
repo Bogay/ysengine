@@ -93,7 +93,7 @@ fn text_of<'a>(f: &str, v: &'a Value) -> R<&'a str> {
 
 /// Read a story IR: the outside-input parser for `story/*.ir.json`
 /// (crates/gay-formats/src/load.rs `InputKind::Story`, fuzzed by crates/fuzz-cases).
-#[allow(clippy::disallowed_methods)]
+#[allow(clippy::disallowed_methods, reason = "a loader itself, with a fuzz case (InputKind::Story)")]
 pub fn parse(text: &str) -> Result<Ir, String> {
     let ir: Result<Ir, _> = serde_json::from_str(text);
     match ir {
@@ -206,7 +206,7 @@ fn state_value(st: &State) -> Value {
     from_json(&ser(st))
 }
 
-#[allow(clippy::disallowed_methods)] // a state the game kept; checked by Vm::resume
+#[allow(clippy::disallowed_methods, reason = "a state the game kept, checked by Vm::resume")]
 fn state_of(f: &str, v: &Value) -> R<State> {
     let j = to_json(v);
     serde_json::from_value(j).or_else(|e| err(format!("{f}: not a story state (from avg/start or avg/step): {e}")))

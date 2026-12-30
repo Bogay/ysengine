@@ -66,9 +66,9 @@ impl Listener {
 }
 
 pub(crate) enum Join {
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "never made without the remote feature")]
     Linked(Sender<String>, Receiver<Option<String>>),
-    #[allow(dead_code)]
+    #[allow(dead_code, reason = "never made without the remote feature")]
     Gone,
     Refused(String),
 }

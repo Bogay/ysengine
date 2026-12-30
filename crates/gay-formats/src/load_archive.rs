@@ -10,7 +10,7 @@
 //! paths), and anything that could write outside the package is refused:
 //! absolute paths, `..`, links, devices. Sizes are capped, so a small
 //! archive that unpacks to gigabytes stops with an error.
-#![allow(clippy::disallowed_methods)]
+#![allow(clippy::disallowed_methods, reason = "the loader, where outside input is parsed")]
 
 use crate::load::{Fuzzable, InputKind, LoadError, Recording};
 use std::io::Read;

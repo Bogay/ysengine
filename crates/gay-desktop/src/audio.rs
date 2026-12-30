@@ -691,7 +691,7 @@ mod backend {
         /// A one-shot sound: nothing steers it once it plays. `when`: start
         /// then, on the audio clock (`now`), rather than at once.
         /// `from`: seconds into the sound to start from.
-        #[allow(clippy::too_many_arguments)]
+        #[allow(clippy::too_many_arguments, reason = "the settings of one sound effect, each read by the caller")]
         pub fn play(&mut self, what: What, bus: &str, gain: f32, pitch: f32, pan: f32, when: Option<f64>, from: f32) -> Result<()> {
             let src = self.source(what, false, from)?.speed(pitch).amplify(gain);
             if pan == 0.0 {
@@ -704,7 +704,7 @@ mod backend {
 
         /// A voice at `gain` (the sound's volume times the levels), fading in
         /// over `fade`, starting at `when` and `from` as for `play`.
-        #[allow(clippy::too_many_arguments)]
+        #[allow(clippy::too_many_arguments, reason = "the settings of one sound effect, each read by the caller")]
         pub fn start(
             &mut self,
             what: What,
@@ -764,7 +764,7 @@ mod backend {
             Ok(h)
         }
 
-        #[allow(clippy::too_many_arguments)]
+        #[allow(clippy::too_many_arguments, reason = "play and start's settings, passed on")]
         fn add(
             &mut self,
             src: Box<dyn Source + Send>,

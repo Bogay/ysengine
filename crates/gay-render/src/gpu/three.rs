@@ -773,7 +773,6 @@ fn index_range(range: Option<[u32; 2]>, count: u32) -> std::ops::Range<u32> {
 /// A 3D pipeline: `add` tests depth but doesn't write it, so glows never
 /// hide each other; `cull` leaves faces out; `each`: its module takes each
 /// item's own params, from a third vertex buffer.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn pipeline_3d(device: &wgpu::Device, pl: &wgpu::PipelineLayout, module: &wgpu::ShaderModule, format: wgpu::TextureFormat, blend: draw::Blend, cull: draw::Cull, each: bool) -> wgpu::RenderPipeline {
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("3d"),

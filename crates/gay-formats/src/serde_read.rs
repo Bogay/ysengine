@@ -85,14 +85,14 @@ mod tests {
     #[derive(Debug, Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Inner {
-        #[allow(dead_code)]
+        #[allow(dead_code, reason = "only read by serde")]
         n: Option<u64>,
     }
 
     #[derive(Debug, Deserialize)]
     #[serde(deny_unknown_fields)]
     struct Outer {
-        #[allow(dead_code)]
+        #[allow(dead_code, reason = "only read by serde")]
         inner: Option<Inner>,
     }
 

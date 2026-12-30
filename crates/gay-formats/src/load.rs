@@ -17,7 +17,7 @@
 //!
 //! This file depends only on serde_json and serde_yaml_ng, so gay-server
 //! uses it without the media and archive features.
-#![allow(clippy::disallowed_methods)]
+#![allow(clippy::disallowed_methods, reason = "the loader, where outside input is parsed")]
 
 use serde_json::{json, Map, Value};
 use std::fmt;

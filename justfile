@@ -28,6 +28,14 @@ check *args:
 file-sizes *args:
     cargo xtask file-sizes {{args}}
 
+# A `TODO` names its issue, a lint switched off has a reason, and comments are short (scripts/comments.txt; --update shrinks it)
+comments *args:
+    cargo xtask comments {{args}}
+
+# The functions whose code changed since BASE (default: origin/main) while the comment in front didn't
+stale-comments *args:
+    cargo xtask stale-comments {{args}}
+
 # Every file that a comment or a doc names is there (examples: scripts/made-up-paths.txt)
 paths:
     cargo xtask paths

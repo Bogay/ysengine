@@ -50,7 +50,7 @@ fn serve(dir: &Path) -> Running {
     start(dir, Options { port: Some(0), isolates: Some(2), quiet: true, ..Options::default() }).unwrap()
 }
 
-#[allow(clippy::disallowed_methods)]
+#[allow(clippy::disallowed_methods, reason = "the server's own replies, in a test")]
 fn parse(s: &str) -> Value {
     serde_json::from_str(s).unwrap_or_else(|e| panic!("{e}: {s}"))
 }

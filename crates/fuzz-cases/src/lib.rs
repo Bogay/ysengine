@@ -29,13 +29,13 @@ pub use gay_formats::load_archive;
 use gay_formats::package;
 
 #[path = "../../gay-server-core/src/config.rs"]
-#[allow(dead_code)]
+#[allow(dead_code, reason = "gay-server-core's file; the fuzz cases use only its parser")]
 mod server_config;
 #[path = "../../gay-server-core/src/script_test.rs"]
-#[allow(dead_code)]
+#[allow(dead_code, reason = "gay-server-core's file; the fuzz cases use only its parser")]
 mod script_test;
 #[path = "../../gay-server-core/src/router.rs"]
-#[allow(dead_code)]
+#[allow(dead_code, reason = "gay-server-core's file; the fuzz cases use only its parser")]
 mod router;
 
 pub use load::InputKind;
