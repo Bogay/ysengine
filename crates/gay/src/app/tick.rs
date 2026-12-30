@@ -273,20 +273,36 @@ impl App {
         self.closing || self.kept.as_ref().is_some_and(|k| k.quit)
     }
 
-    pub(crate) fn tick_local(&mut self, dt: f64) {
+    /// Whether something reads the view of every tick: other windows, or `feedback` canvases.
+    fn view_wanted(&self) -> bool {
+        self.desk.used || self.win.as_ref().is_some_and(|w| w.gpu.feeding())
+    }
+
+    /// Make the view of the last tick, when it was left out.
+    fn view_now(&mut self) {
+        if std::mem::take(&mut self.view_late) {
+            self.game.render();
+        }
+    }
+
+    /// One update of a game played here. `shown` false: another follows before the next picture, so
+    /// a plain one leaves out its view (`view_late`).
+    pub(crate) fn tick_local(&mut self, dt: f64, shown: bool) {
         if self.over() {
             return;
         }
         self.input.music = self.audio.music_state(dt);
         self.input.levels = self.audio.levels_state();
         if self.can_fast_tick() {
+            let shown = shown || self.view_wanted();
             self.feed_canvases();
             if let Some((w, h)) = self.input.screen && w > 0 && h > 0 {
                 self.screen = Some((w, h));
             }
             let started = Instant::now();
             let tick = self.game.tick;
-            let fx = self.game.update_input(&self.input, dt);
+            let fx = self.game.update_input_shown(&self.input, dt, shown);
+            self.view_late = !shown;
             if fx.iter().any(|e| e.get("game").is_some()) {
                 let inp = self.local_input(dt);
                 self.input.clear_edges();
@@ -301,6 +317,8 @@ impl App {
             }
             self.finish_tick(fx);
         } else {
+            // A pick and a hosted game read the last view.
+            self.view_now();
             let inp = self.local_input(dt);
             self.input.clear_edges();
             self.tick_once(inp);
@@ -586,7 +604,7 @@ impl App {
             // update-again (at most about 60 a second in a row) and wake-in.
             if let Some(woke) = self.clock.turn(woke || lobby_moved || self.game.has_scene_edit() || asked) {
                 self.input.woke = woke.name();
-                self.tick_local(0.0);
+                self.tick_local(0.0, true);
             }
             return;
         }
@@ -594,8 +612,12 @@ impl App {
         self.clock.behind += passed;
         while let Some(began) = self.clock.tick(dt) {
             self.input.tick_at = Some(began);
-            self.tick_local(dt);
+            let started = Instant::now();
+            let shown = !self.clock.more(dt);
+            self.tick_local(dt, shown);
+            self.clock.took(started.elapsed());
         }
+        self.view_now();
         self.input.tick_at = None;
     }
 }

@@ -9,6 +9,11 @@ use std::time::Duration;
 
 /// Updates that run in one go to catch up before time is dropped.
 pub const CATCH_UP: u32 = 5;
+/// The longest that updates run in one go to catch up, when all of them are slow: a game whose
+/// every update takes longer than it stands for would else run five before each picture.
+pub const LONGEST: Duration = Duration::from_millis(40);
+/// How many of the last updates tell whether all are slow. One slow update alone doesn't.
+const RECENT: usize = 8;
 /// The shortest gap between two `update-again` updates in a row (#477): a
 /// game that asks every time runs about 60 a second, not as fast as it can.
 pub const AGAIN_EVERY: Duration = Duration::from_millis(16);
@@ -74,6 +79,9 @@ pub struct Clock {
     pub behind: f64,
     /// Updates since the loop looked.
     steps: u32,
+    /// How long the last updates took, in seconds, in a ring; 0 where none ran yet.
+    took: [f64; RECENT],
+    took_next: usize,
     /// `update-again` was asked for.
     again: bool,
     /// When the last `update-again` update ran, if the last update was one.
@@ -95,8 +103,12 @@ impl Clock {
     /// date, or has caught up as much as it may in one go; then the time left
     /// is dropped, or a slow game would fall behind more and more.
     pub fn tick(&mut self, dt: f64) -> Option<Duration> {
-        if self.steps >= CATCH_UP {
-            self.behind = 0.0;
+        if self.steps >= self.most(dt) {
+            // Less than an update's time is only a late timer: the next look adds to it.
+            if self.behind >= dt {
+                self.behind = 0.0;
+            }
+            return None;
         }
         if self.behind < dt {
             return None;
@@ -110,7 +122,23 @@ impl Clock {
 
     /// Whether [`tick`](Self::tick) has another update now.
     pub fn more(&self, dt: f64) -> bool {
-        self.steps < CATCH_UP && self.behind >= dt
+        self.steps < self.most(dt) && self.behind >= dt
+    }
+
+    /// An update of a game that ticks took this long.
+    pub fn took(&mut self, time: Duration) {
+        if let Some(at) = self.took.get_mut(self.took_next % RECENT) {
+            *at = time.as_secs_f64();
+        }
+        self.took_next = (self.took_next + 1) % RECENT;
+    }
+
+    /// The updates that may run in one go: as many as fit in [`LONGEST`], or in the time two
+    /// updates stand for, when even the fastest of the last few was slow, and at least one.
+    fn most(&self, dt: f64) -> u32 {
+        let fastest = self.took.iter().copied().fold(f64::INFINITY, f64::min);
+        let fit = LONGEST.as_secs_f64().max(2.0 * dt) / fastest;
+        if fit >= f64::from(CATCH_UP) { CATCH_UP } else { (fit as u32).max(1) }
     }
 
     /// Whether a turn-based game updates now, and why: something happened

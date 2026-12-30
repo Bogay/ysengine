@@ -217,11 +217,16 @@ impl Game {
 
     /// Run one update from a live [`Input`] without constructing `serde_json::Value`.
     pub fn update_input(&mut self, input: &Input, dt: f64) -> Vec<Value> {
+        self.update_input_shown(input, dt, true)
+    }
+
+    /// [`Game::update_input`], with `shown` as in [`Game::update_shown`].
+    pub fn update_input_shown(&mut self, input: &Input, dt: f64, shown: bool) -> Vec<Value> {
         if self.error.is_some() || self.debug_paused() {
             return Vec::new();
         }
         let map = input.to_ysc(dt, self.tick, &mut self.ysc_keys);
-        self.update_ysc(YscValue::map(map), dt)
+        self.update_step(YscValue::map(map), dt, shown)
     }
 
     /// Run one update. Returns the effects the game asked for.
@@ -231,7 +236,6 @@ impl Game {
 
     /// [`Game::update`]; with `shown` false no frame will show this tick, so
     /// view doesn't run and `view` stays the last one made (`render` makes it).
-    /// A tick kept for time travel has its view anyway.
     pub fn update_shown(&mut self, input: &Value, shown: bool) -> Vec<Value> {
         if self.error.is_some() || self.debug_paused() {
             return Vec::new();
@@ -242,10 +246,7 @@ impl Game {
             Value::Object(o) => YscValue::map(from_json_object_interned(o, &mut self.ysc_keys)),
             other => from_json_interned(other, &mut self.ysc_keys),
         };
-        if shown || self.history > 0 {
-            return self.update_ysc(ysc_input, dt);
-        }
-        self.update_step(ysc_input, dt, "engine-advance")
+        self.update_step(ysc_input, dt, shown)
     }
 
     /// Make a step's call on this game's runtime.
@@ -256,12 +257,8 @@ impl Game {
         }
     }
 
-    pub(super) fn update_ysc(&mut self, input: YscValue, dt: f64) -> Vec<Value> {
-        self.update_step(input, dt, "engine-tick")
-    }
-
-    /// One update by the driver's `step`: `engine-tick`, or `engine-advance`, which makes no view.
-    fn update_step(&mut self, mut input: YscValue, dt: f64, step: &str) -> Vec<Value> {
+    /// One update by the driver: `engine-tick`, or `engine-advance`, which makes no view.
+    fn update_step(&mut self, mut input: YscValue, dt: f64, shown: bool) -> Vec<Value> {
         let keep = (self.history > 0).then_some(self.next_keep);
         if let Some(report) = self.physics.tick(dt)
             && let YscValue::Map(m) = &mut input
@@ -283,14 +280,14 @@ impl Game {
         });
         let (name, args) = match keep {
             Some(id) => (
-                "engine-tick-keep",
+                if shown { "engine-tick-keep" } else { "engine-advance-keep" },
                 vec![
                     input,
                     i64::try_from(id).map(YscValue::Int).unwrap_or(YscValue::Float(id as f64)),
                     forget,
                 ],
             ),
-            None => (step, vec![input]),
+            None => (if shown { "engine-tick" } else { "engine-advance" }, vec![input]),
         };
         self.picks.clear();
         self.fs_requests.clear();
@@ -302,7 +299,7 @@ impl Game {
         let r = self.ys.ysc().call_values(name, &args);
         self.ys_time = self.platform.now().saturating_sub(started);
         self.trace_tick(traced, "tick");
-        let last = (step == "engine-advance").then(|| self.view.clone());
+        let last = (!shown).then(|| self.view.clone());
         let res = self.take_step_ysc(r, "update");
         if let Some(view) = last {
             self.view = view;

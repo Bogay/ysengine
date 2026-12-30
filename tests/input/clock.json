@@ -3,6 +3,8 @@
   {"name": "timers that run late lose no time", "tick-rate": 50, "refresh": 6.94, "late": 4, "until": 200, "updates": [24, 44, 64, 84, 104, 124, 144, 164, 184]},
   {"name": "a slow update is caught up with", "tick-rate": 50, "slow": {"2": 70}, "until": 260, "updates": [20, 40, 110, 110, 110, 120, 140, 160, 180, 200, 220, 240]},
   {"name": "time lost beyond five updates is dropped", "tick-rate": 50, "slow": {"2": 400}, "until": 700, "updates": [20, 40, 440, 440, 440, 440, 440, 460, 480, 500, 520, 540, 560, 580, 600, 620, 640, 660, 680]},
+  {"name": "when every update is slow, fewer run before each picture", "tick-rate": 50, "slow": {"all": 19}, "late": 15, "until": 900, "last": 8, "updates": [725, 744, 778, 797, 831, 850, 885, 904]},
+  {"name": "30 slow updates a second that keep up, with late timers, lose no time", "tick-rate": 30, "slow": {"all": 21}, "refresh": 6.94, "late": 4, "until": 10000, "last": 3, "updates": [9904, 9937, 9971]},
   {"name": "a page in the background, its timers held to one a second", "tick-rate": 50, "hold": 1000, "until": 3000, "updates": [1000, 1000, 1000, 1000, 1000, 2000, 2000, 2000, 2000, 2000, 3000, 3000, 3000, 3000, 3000]},
   {"name": "60 updates on a screen of 60 Hz: an update due beside a refresh waits for it", "tick-rate": 60, "refresh": 16.6, "phase": 5, "late": 2, "until": 600, "last": 8, "updates": [470, 486, 503, 520, 536, 553, 569, 586]},
   {"name": "60 updates on a screen of 144 Hz", "tick-rate": 60, "refresh": 6.94, "until": 610, "last": 8, "updates": [486, 500, 517, 534, 550, 569, 583, 600]},

@@ -6,7 +6,7 @@
 //   hold      timers run only at whole multiples of this, as on a hidden page
 //   refresh   ms from one refresh of the screen to the next (none without it)
 //   phase     when the first refresh comes (one `refresh` in, without it)
-//   slow      {update: ms}: updates that take long
+//   slow      {update: ms}: updates that take long; "all" is every other one
 //   effects   {update: effect}: what an update returns; "0" is init's
 //   until     when it ends, in ms
 // and `updates` lists the ms each update ran at, with `input.woke` when it has one
@@ -48,7 +48,7 @@ async function run(c) {
     const n = updates.length + 1, woke = game.woke;
     updates.push(woke ? [Math.round(now - start), woke] : Math.round(now - start));
     game.woke = null;
-    now += c.slow?.[n] ?? 0;
+    now += c.slow?.[n] ?? c.slow?.all ?? 0;
     game.schedule(c.effects?.[n] ?? {});
   };
   game.schedule(c.effects?.[0] ?? {});

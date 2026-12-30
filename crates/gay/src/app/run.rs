@@ -234,6 +234,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         gamepads: gay_desktop::gamepad::Gamepads::open(),
         cursors,
         clock: Clock::default(),
+        view_late: false,
         dirty: true,
         last_reload_check: Instant::now(),
         record,

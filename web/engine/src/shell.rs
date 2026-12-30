@@ -50,6 +50,11 @@ impl WebClock {
         self.clock.more(dt)
     }
 
+    /// An update of a game that ticks took `time` ms.
+    pub fn took(&mut self, time: f64) {
+        self.clock.took(at(time));
+    }
+
     /// When a game that ticks every `dt` seconds is due again.
     pub fn due(&self, dt: f64) -> f64 {
         ms(self.clock.due(dt))

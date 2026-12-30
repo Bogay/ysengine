@@ -2173,14 +2173,15 @@ export class Game {
       if (this.watches.size) await this.exclusive(() => this.pollWatches());
       const fsWaiting = this.fsRequests.length || this.loadRequests.length || Object.keys(this.fsEvents).length || this.http.waiting() || this.sourceSet?.waiting() || this.notifier?.pending();
       if (rate > 0 && !this.paused) {
-        // Up to 5 ticks run in one go to catch up, and then one render, so a
-        // slow frame doesn't slow the game down (#475). paused is checked each
-        // time: catching up awaits each update, and a pause (or a restart) can
-        // come in between.
+        // Up to 5 ticks (fewer slow ones: Clock::most) run in one go to catch up, and then one
+        // render, so a slow frame doesn't slow the game down (#475). paused is checked each time:
+        // catching up awaits each update, and a pause (or a restart) can come in between.
         while (this.running && !this.net && !this.paused && (this.tickStart = clock.tick(dt) ?? null) !== null) {
           // Only the last of a few is drawn, and that one once the browser is free.
           const shown = !clock.more(dt) && this.pace.free();
+          const began = performance.now();
           await this.exclusive(() => this.update(dt, undefined, shown));
+          clock.took(performance.now() - began);
           this.pace.due = true;
         }
         this.tickStart = null;
