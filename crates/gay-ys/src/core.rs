@@ -10,7 +10,7 @@ use crate::value::{Lazy, List, Map, Set, Value, Vector, fmt_float, pr_str, print
 use std::cell::RefCell;
 use std::rc::Rc;
 
-mod collections;
+pub(crate) mod collections;
 mod m4;
 mod numbers;
 mod predicates;

@@ -3,7 +3,7 @@
 use super::*;
 
 /// `c.k`: a map's value by symbol, string or keyword, or an item by its place; nil when it isn't there.
-pub(super) fn get_plus(c: &Value, k: &Value) -> R<Value> {
+pub(crate) fn get_plus(c: &Value, k: &Value) -> R<Value> {
     Ok(match c {
         Value::Map(m) => {
             if let Value::Sym(s) = k {

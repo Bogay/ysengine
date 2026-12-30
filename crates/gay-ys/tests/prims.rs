@@ -118,6 +118,8 @@ fn a_value_read_for_the_last_time_lets_go() {
         "(let [p (pair 1) m (nth p 0)] (holders m))",
         "(holders (nth (pair 1) 0))",
         "(let [t (table 1) m (get t \"m\")] (holders m))",
+        "(holders (get+ (pair 1) 0))",
+        "(let [p (pair 1) m (get+ p 0) i (get+ p 1)] (nth p i nil) (holders m))",
         "(let [m (nth (pair 1) 0) same (= m (nth (pair 1) 0))] (holders m))",
         "(let [m (nth (pair 1) 0) n m] (if (= n 1) 0 (holders m)))",
     ] {

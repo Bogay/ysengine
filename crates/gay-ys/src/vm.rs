@@ -61,6 +61,8 @@ pub enum Op {
     Prim { op: Prim, dst: u32, a: Src, b: Src, var: u32, pos: u32 },
     /// `a.k` (`get+` with the symbol `consts[key]`), through `caches[cache]`.
     GetSym { dst: u32, a: Src, key: u32, cache: u32, var: u32, pos: u32 },
+    /// `a.b` with a key that isn't a symbol: `v.0`, `v.$i`. `free` as in `Nth`.
+    Index { free: u8, dst: u32, a: Src, b: Src, var: u32, pos: u32 },
     /// `nth(a b)`. Bits of `free`: 1 when `a`'s register isn't read again, 2
     /// for `b`'s; here also 4 for `nth(a b nil)`, which `[x y] =: a` makes.
     Nth { free: u8, dst: u32, a: Src, b: Src, var: u32, pos: u32 },
@@ -127,8 +129,8 @@ impl Code {
             Op::MakeFn { .. } | Op::DebugHere(_) => true,
             Op::Take { r: x, .. } => *x == s,
             Op::Load { src, .. } | Op::JumpIfNot { c: src, .. } | Op::Ret(src) | Op::GetSym { a: src, .. } => r(src),
-            Op::Prim { a, b, .. } | Op::CmpJump { a, b, .. } | Op::Nth { a, b, .. } | Op::Get { a, b, .. }
-            | Op::Eq { a, b, .. } | Op::EqJump { a, b, .. } => r(a) || r(b),
+            Op::Prim { a, b, .. } | Op::CmpJump { a, b, .. } | Op::Index { a, b, .. } | Op::Nth { a, b, .. }
+            | Op::Get { a, b, .. }            | Op::Eq { a, b, .. } | Op::EqJump { a, b, .. } => r(a) || r(b),
             Op::Call { f, .. } => *f == s,
             _ => false,
         }) || self.subs.iter().any(|c| c.reads(s))
@@ -510,6 +512,14 @@ impl C {
                 let cache = (self.code.caches.len() - 1) as u32;
                 self.emit(Op::GetSym { dst, a, key, cache, var, pos: *pos });
             }
+            Expr::Prim(Prim::GetSym, v, args, pos) => {
+                let (a, b) = self.src2(&args[0], &args[1]);
+                // Only a temporary: a local read by a prim may be moved later (`last_ref`).
+                let temp = |e: &Expr, bit| if matches!(e, Expr::Local(_) | Expr::MoveLocal(_)) { 0 } else { bit };
+                let free = temp(&args[0], 1) | temp(&args[1], 2);
+                let var = self.var(v);
+                self.emit(Op::Index { free, dst, a, b, var, pos: *pos });
+            }
             Expr::Prim(op, v, args, pos) => {
                 let (a, b) = self.src2(&args[0], &args[1]);
                 let var = self.var(v);
@@ -678,8 +688,23 @@ fn put(slot: &mut Value, v: Value) {
     }
 }
 
-// What `Op::Nth`, `Op::Get` and `Op::Eq` answer, apart from `run`: with their
+// What `Op::Index`, `Op::Nth`, `Op::Get` and `Op::Eq` answer, apart from `run`: with their
 // code in it, its loop is slower in a browser for every op.
+
+/// `x.k`, as the native `get+` answers it.
+#[inline(never)]
+fn index_of(v: &Rc<Var>, x: &Value, k: &Value, pos: u32) -> R<Value> {
+    if !v.bound.get() {
+        return Err(env_unbound(v, pos));
+    }
+    if let (Value::Vec(x), Value::Int(i)) = (x, k)
+        && *i >= 0
+        && let Some(r) = x.get(*i as usize)
+    {
+        return Ok(r.clone());
+    }
+    crate::core::collections::get_plus(x, k).map_err(|e| e.at(pos, &v.name))
+}
 
 /// `nth(x i)`, or `nth(x i nil)` when `free` has `NIL`.
 #[inline(never)]
@@ -817,8 +842,7 @@ pub fn run(code: &Code, regs: &mut [Value], up: &[Value]) -> R<Value> {
                 }
                 let x = get(*a, regs, consts, up);
                 let y = get(*b, regs, consts, up);
-                let n = if *op == Prim::GetSym { None } else { num(*op, x, y) };
-                let r = match n {
+                let r = match num(*op, x, y) {
                     Some(N::I(i)) => Value::Int(i),
                     Some(N::F(f)) => Value::Float(f),
                     Some(N::B(b)) => Value::Bool(b),
@@ -842,8 +866,13 @@ pub fn run(code: &Code, regs: &mut [Value], up: &[Value]) -> R<Value> {
                 };
                 let r = match hit {
                     Some(r) => r,
-                    None => prim_native(v, x, k, *pos)?,
+                    None => index_of(v, x, k, *pos)?,
                 };
+                put(&mut regs[*dst as usize], r);
+            }
+            Op::Index { free, dst, a, b, var, pos } => {
+                let r = index_of(&code.vars[*var as usize], get(*a, regs, consts, up), get(*b, regs, consts, up), *pos)?;
+                release(*free, *a, *b, regs);
                 put(&mut regs[*dst as usize], r);
             }
             Op::Nth { free, dst, a, b, var, pos } => {
