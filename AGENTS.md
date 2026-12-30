@@ -115,6 +115,8 @@ GAYtekeeper, the merge queue, merges this repo's pull requests (apps/gaytekeeper
 - After its review, an independent pull request is merged by the comment `gaytekeeper r+`, never by hand.
 - Stacked pull requests are merged by hand, and only while nothing is in the queue: when main moves,
   the queue starts its test again.
+- A release's pull request is merged by hand too, by a person: merging it publishes the release
+  (CONTRIBUTING.md, "Making a release").
 
 ## Comments
 
