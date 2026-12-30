@@ -18,6 +18,36 @@ fn gay(files: &[(&str, &[u8])], meta: &[(&str, &[u8])]) -> Vec<u8> {
     gay_file::gay_archive("any-name", &all, &index, None).unwrap()
 }
 
+/// A PNG with these chunks after its signature, checksums made for them.
+fn png_of(chunks: &[(&[u8; 4], &[u8])]) -> Vec<u8> {
+    let mut out = b"\x89PNG\r\n\x1a\n".to_vec();
+    for (name, data) in chunks {
+        out.extend((data.len() as u32).to_be_bytes());
+        let at = out.len();
+        out.extend(*name);
+        out.extend(*data);
+        let mut crc = flate2::Crc::new();
+        crc.update(&out[at..]);
+        out.extend(crc.sum().to_be_bytes());
+    }
+    out
+}
+
+fn head_of(w: u32, h: u32, rest: [u8; 5]) -> Vec<u8> {
+    [&w.to_be_bytes()[..], &h.to_be_bytes(), &rest].concat()
+}
+
+fn packed(rows: &[u8]) -> Vec<u8> {
+    let mut z = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
+    std::io::Write::write_all(&mut z, rows).unwrap();
+    z.finish().unwrap()
+}
+
+/// A picture of one colour, of the kind that a creation takes.
+fn png(w: u32, h: u32) -> Vec<u8> {
+    png_of(&[(b"IHDR", &head_of(w, h, [8, 2, 0, 0, 0])), (b"IDAT", &packed(&vec![0; (h * (1 + w * 3)) as usize])), (b"IEND", b"")])
+}
+
 fn with_yaml(yaml: &str) -> Result<Creation, Refused> {
     check(&gay(&[("plugin.yaml", MANIFEST.as_bytes()), (ABOUT, yaml.as_bytes()), ("data.txt", b"x")], &[]))
 }
@@ -36,8 +66,9 @@ fn a_packed_creation_reads_back() {
         ..about()
     };
     for t in DataType::ALL {
-        let (bytes, c) = pack(&a, t, "{\"a\": 1}\n", &vec![("assets/a.png".into(), b"abc".to_vec())]).unwrap();
+        let (bytes, c) = pack(&a, t, "{\"a\": 1}\n", &vec![("assets/a.png".into(), png(3, 2))]).unwrap();
         assert_eq!(c.about, a);
+        assert_eq!(c.pictures, [Picture { name: "a".into(), size: (3, 2) }]);
         assert_eq!((c.data_type, c.data.as_str(), c.assets.len(), c.signature.clone()), (t, "{\"a\": 1}\n", 1, None));
         assert_eq!(pack(&a, t, "{\"a\": 1}\n", &c.assets).unwrap().0, bytes, "the same bytes again");
         // The other checks of a pack take it too.
@@ -57,8 +88,10 @@ fn the_written_file_stays_as_it_is() {
     assert_eq!(MANIFEST.len(), 45);
     let a = About { credit: Credit { title: Some("\u{4E00}".into()), ..Default::default() }, ..about() };
     assert_eq!(write_about(&a), format!("format: 1\ngame: \"{GAME}\"\nkind: \"works\"\nversion: 1\ntitle: \"\u{4E00}\"\n"));
-    let (_, c) = pack(&a, DataType::Txt, "0 1\n1 0\n", &vec![("assets/a.png".into(), b"abc".to_vec())]).unwrap();
-    assert_eq!(c.content, "sha256-kP5TFLow4fzfFLJZc8yfL9epLt5VzZBqqP+wG7EVRso=");
+    let (_, c) = pack(&a, DataType::Txt, "0 1\n1 0\n", &vec![("assets/a.ogg".into(), b"abc".to_vec())]).unwrap();
+    let content = |file: &str| package::tree_hash(&[("data.txt".into(), b"0 1\n1 0\n".to_vec()), (file.into(), b"abc".to_vec())]);
+    assert_eq!(c.content, content("assets/a.ogg"));
+    assert_eq!(content("assets/a.png"), "sha256-kP5TFLow4fzfFLJZc8yfL9epLt5VzZBqqP+wG7EVRso=");
 }
 
 #[test]
@@ -178,7 +211,7 @@ fn damaged_and_large_files_are_told_apart() {
     assert_eq!(check(&bytes[..bytes.len() - 40]).unwrap_err().code, Code::Damaged);
     assert_eq!(check(&vec![0; MAX_FILE + 1]).unwrap_err().code, Code::TooBig);
     assert_eq!(pack(&about(), DataType::Txt, &" ".repeat(MAX_DATA + 1), &vec![]).unwrap_err().code, Code::TooBig);
-    let many: Files = (0..MAX_FILES).map(|i| (format!("assets/{i}.png"), vec![])).collect();
+    let many: Files = (0..MAX_FILES).map(|i| (format!("assets/{i}.ogg"), vec![])).collect();
     assert_eq!(pack(&about(), DataType::Txt, "x", &many).unwrap_err().code, Code::TooBig);
     // 40 MB of zeros in a small file (stored files don't shrink, so under another name).
     let bomb = gay(&[("zeros.txt", &vec![0; 40_000_000])], &[]);
@@ -207,7 +240,8 @@ fn shown_text_keeps_its_direction() {
 #[test]
 fn a_file_written_again_keeps_its_hashes_and_nothing_else() {
     let yaml = head("title: plain words\nlater: {a: 1}\n");
-    let files: Vec<(&str, &[u8])> = vec![("plugin.yaml", MANIFEST.as_bytes()), (ABOUT, yaml.as_bytes()), ("data.txt", b"x"), ("assets/a.png", b"abc")];
+    let picture = png(2, 2);
+    let files: Vec<(&str, &[u8])> = vec![("plugin.yaml", MANIFEST.as_bytes()), (ABOUT, yaml.as_bytes()), ("data.txt", b"x"), ("assets/a.png", &picture)];
     let bytes = gay(&files, &[(AUTHOR, b"{\"later\": 1}")]);
     let (again, c) = repack(&bytes).unwrap();
     assert_eq!(c, check(&bytes).unwrap());
@@ -224,4 +258,74 @@ fn a_file_written_again_keeps_its_hashes_and_nothing_else() {
     let (clean, _) = repack(&noted).unwrap();
     let read = crate::load::load::<load_archive::Files>(clean.as_slice()).unwrap().0;
     assert!(read.iter().all(|(_, b)| !String::from_utf8_lossy(b).contains("hidden")));
+}
+
+#[test]
+fn a_picture_is_pixels_and_nothing_else() {
+    let rgb = [8, 2, 0, 0, 0];
+    let two = head_of(2, 2, rgb);
+    let rows = packed(&[0, 1, 2, 3, 4, 5, 6, 4, 1, 2, 3, 4, 5, 6]);
+    let of = |parts: &[(&[u8; 4], &[u8])]| check_picture(&png_of(parts));
+    assert_eq!(of(&[(b"IHDR", &two), (b"IDAT", &rows), (b"IEND", b"")]), Ok((2, 2)));
+    let (a, b) = rows.split_at(5);
+    assert_eq!(of(&[(b"IHDR", &two), (b"IDAT", a), (b"IDAT", b""), (b"IDAT", b), (b"IEND", b"")]), Ok((2, 2)));
+    assert_eq!(check_picture(&png(2048, 2048)), Ok((2048, 2048)));
+    let rgba = head_of(1, 1, [8, 6, 0, 0, 0]);
+    assert_eq!(of(&[(b"IHDR", &rgba), (b"IDAT", &packed(&[0; 5])), (b"IEND", b"")]), Ok((1, 1)));
+
+    let idat = |b: &[u8]| of(&[(b"IHDR", &two), (b"IDAT", b), (b"IEND", b"")]).unwrap_err();
+    assert!(idat(&packed(&[0; 13])).contains("fewer pixels"));
+    assert!(idat(&packed(&[0; 15])).contains("more pixels"));
+    assert!(idat(&packed(&vec![0; 40_000_000])).contains("more pixels"));
+    assert!(idat(&[&rows[..], b"hidden"].concat()).contains("after its pixels"));
+    assert!(idat(&packed(&[[0; 7], [5; 7]].concat())).contains("damaged"));
+    assert!(idat(b"no zlib").contains("damaged"));
+    assert!(idat(&rows[..rows.len() - 6]).contains("fewer pixels"));
+    assert!(idat(b"").contains("fewer pixels"));
+    let hidden = [(b"IHDR", &two[..]), (b"IDAT", &rows), (b"IDAT", b"hidden"), (b"IEND", b"")];
+    assert!(of(&hidden).unwrap_err().contains("after its pixels"));
+    for name in [b"tEXt", b"eXIf", b"iCCP", b"tRNS", b"acTL", b"PLTE"] {
+        assert!(of(&[(b"IHDR", &two), (name, b"x"), (b"IDAT", &rows), (b"IEND", b"")]).unwrap_err().contains("more than pixels"));
+        assert!(of(&[(b"IHDR", &two), (b"IDAT", &rows), (name, b"x"), (b"IEND", b"")]).unwrap_err().contains("more than pixels"));
+    }
+    for rest in [[16, 2, 0, 0, 0], [8, 0, 0, 0, 0], [8, 3, 0, 0, 0], [8, 2, 1, 0, 0], [8, 2, 0, 1, 0], [8, 2, 0, 0, 1]] {
+        assert!(of(&[(b"IHDR", &head_of(2, 2, rest)), (b"IDAT", &rows), (b"IEND", b"")]).is_err(), "{rest:?}");
+    }
+    assert!(of(&[(b"IHDR", &head_of(0, 2, rgb)), (b"IDAT", &rows), (b"IEND", b"")]).is_err());
+    assert!(of(&[(b"IDAT", &rows), (b"IEND", b"")]).is_err());
+    let whole = png(2, 2);
+    for n in 0..whole.len() {
+        assert!(check_picture(&whole[..n]).is_err(), "cut at {n}");
+    }
+    assert!(check_picture(&[&whole[..], b"x"].concat()).unwrap_err().contains("after its end"));
+    let mut wrong = whole;
+    wrong[20] ^= 1;
+    assert!(check_picture(&wrong).unwrap_err().contains("checksum"));
+}
+
+#[test]
+fn pictures_have_limits_that_are_checked_before_they_are_unpacked() {
+    let try_pack = |files: Files| pack(&about(), DataType::Txt, "x", &files).map(|(_, c)| c.pictures.len()).map_err(|e| e.code);
+    let many = |n: usize, w: u32, h: u32| (0..n).map(|i| (format!("assets/p{i:02}.png"), png(w, h))).collect::<Files>();
+    assert_eq!(try_pack(many(16, 4, 4)), Ok(16));
+    assert_eq!(try_pack(many(17, 4, 4)), Err(Code::TooBig));
+    assert_eq!(try_pack(many(1, 2049, 1)), Err(Code::TooBig));
+    assert_eq!(try_pack(many(2, 2048, 2048)), Ok(2));
+    assert_eq!(try_pack([many(2, 2048, 2048), vec![("assets/q.png".into(), png(1, 1))]].concat()), Err(Code::TooBig));
+    let name = |p: &str| try_pack(vec![(p.into(), png(1, 1))]);
+    assert_eq!(name(&format!("assets/{}.png", "a".repeat(32))), Ok(1));
+    assert_eq!(name(&format!("assets/{}.png", "a".repeat(33))), Err(Code::NotCreation));
+    assert_eq!(name("assets/in/a.png"), Err(Code::NotCreation));
+
+    // Damaged rows: a reader that takes no pictures never gets to them.
+    let bad = png_of(&[(b"IHDR", &head_of(9, 9, [8, 2, 0, 0, 0])), (b"IDAT", b"no zlib"), (b"IEND", b"")]);
+    let yaml = head("");
+    let file = gay(&[("plugin.yaml", MANIFEST.as_bytes()), (ABOUT, yaml.as_bytes()), ("data.txt", b"x"), ("assets/a.png", &bad)], &[]);
+    assert_eq!(check(&file).unwrap_err().code, Code::NotCreation);
+    assert_eq!(repack(&file).unwrap_err().code, Code::NotCreation);
+    let none = |c: &Creation| {
+        assert_eq!(c.pictures[0].size, (9, 9));
+        refuse(Code::TooBig, "none")
+    };
+    assert_eq!(check_if(&file, none).unwrap_err().why, "none");
 }

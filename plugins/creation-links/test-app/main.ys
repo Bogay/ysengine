@@ -11,7 +11,7 @@ GAMES =::
   a.example/bare: {name: Bare, kinds: [level]}
 
 WITH =::
-  assets: {assets: true}
+  pictures: {pictures: true}
   small: {max-kb: 0}
   full: {total-mb: 0}
   off: {off: true}

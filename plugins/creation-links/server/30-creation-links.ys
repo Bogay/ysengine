@@ -18,7 +18,7 @@
 #   'games'      {id {'name' n 'kinds' [k ..] 'play' url}}: what it takes. 'play'
 #                is where the game runs in a browser, for the page's button
 #   'max-kb'     of a file (256, at most 700: a game takes no longer answer)
-#   'assets'     true: works may bring pictures, sounds and models (false)
+#   'pictures'   true: works may bring pictures, which nobody has looked at (false)
 #   'per-ip'     [n seconds] uploads from an address ([10 600])
 #   'per-ip-day' works kept from an address in a day (50)
 #   'per-day'    works kept from everyone in a day (2000)
@@ -31,7 +31,7 @@
 creation-links/defaults =::
   games: {}
   max-kb: 256
-  assets: false
+  pictures: false
   per-ip: [10, 600]
   per-ip-day: 50
   per-day: 2000
@@ -135,7 +135,8 @@ defn creation-links/refused(o c):
   cond:
     nil?(game): vector('game' 'this server takes no works of that game')
     not(some(\(_ == c.kind) get(game 'kinds'))): vector('kind' 'this server takes no works of that kind')
-    (c.assets > 0) && not(o.assets): vector('files' 'this server takes no works with pictures, sounds or models')
+    c.assets > c.pictures: vector('files' 'this server takes no works with sounds or models')
+    (c.pictures > 0) && not(o.pictures): vector('files' 'this server takes no works with pictures')
     c.size > (o.max-kb * 1024): vector('too-big' "a work is at most $(o.max-kb) KB here")
     else: nil
 

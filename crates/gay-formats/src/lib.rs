@@ -32,6 +32,8 @@ pub mod auth;
 pub mod config_keys;
 #[cfg(feature = "creation")]
 pub mod creation;
+#[cfg(feature = "creation")]
+mod creation_png;
 pub mod dev_vars;
 #[cfg(feature = "archive")]
 pub mod gay_file;

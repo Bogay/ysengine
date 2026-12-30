@@ -64,13 +64,13 @@ is English and for the log, and the game writes its own message for each code:
 
 | Code | Meaning |
 | --- | --- |
-| `"too-big"` | The file, or a part of it, is over one of the sizes [below](#the-file). |
+| `"too-big"` | The file, a part of it or its pictures are over one of the sizes [below](#the-file). |
 | `"damaged"` | It is no `.gay` file, or it was changed or cut short. |
 | `"not-creation"` | It is a `.gay` file that breaks the rules of a creation. |
 | `"newer"` | A newer version of the game or the engine made it: the player updates the game. |
 | `"game"` | It is another game's work. `"game"` in the answer is that game's id. |
 | `"kind"` | It is a kind that the game doesn't list. `"kind"` in the answer says which. |
-| `"files"` | It brings pictures, sounds or models, which no game takes yet. |
+| `"files"` | It brings more or larger [pictures](#pictures) than the game takes of that kind, or sounds or models, which no game takes yet. |
 
 A file that opens is still a stranger's:
 
@@ -83,9 +83,42 @@ A file that opens is still a stranger's:
   the shape. When the version is an older one, the game brings it up to date first.
 - **A blueprint gives no resources.** What it places costs the player what it always costs.
 
+## Pictures
+
+A work can carry pictures that the player chose: a sticker, a crest, a painted sign. A game takes none
+unless it says so for a kind, with how many and how large:
+
+```yaml
+TAKES =:: {games: ["a.example/dots"], kinds: {board: 1, flag: {version: 1, pictures: 1, side: 256}}}
+
+defn update(s in):
+  got =: fs-answer(in "pick")
+  work =: when(get(fs-answer(in "open") "bytes") creation/open(get(fs-answer(in "open") "bytes") TAKES))
+  crest =: get-in(work ["pictures" "crest"])
+  cond:
+    in.pressed.p: fx(s fs-open-picture("pick" 256))
+    get(got "bytes"): share(s {"crest" got})              # "pictures" in creation/pack's work
+    crest: fx(assoc(s "asked" work) image-make("asked-crest" crest.bytes))   # for the card
+    else: s
+```
+
+- [`fs-open-picture`](prelude/fs.md#a-picture-from-the-player) asks the player for a PNG or JPEG and gives a clean
+  copy, and `fs-read-picture` gives one of a file of the game's own. `creation/pack` takes only such a copy:
+  pixels alone, so nobody shares the place that a photo notes. Another file is the game's mistake and stops it.
+- An opened work has `"pictures"`, each with its `"bytes"` and `"size"`, ready for
+  [`image-make`](drawing.md#pictures-from-bytes). `creation/pack` takes them back as they are.
+- **Draw them under names of the game's own**, as above, not the ones in the file.
+- **Show them on the card before anything changes.** They are a stranger's, and nobody has looked at them.
+- **Tell the player that the picture goes with the work** to everybody who gets the file, and that what it
+  shows can say where it was taken.
+- **Keep the file, not the pictures.** They are large for a save slot: keep the `.gay` under `user://` and open it
+  again when the game starts.
+- Pictures hardly get smaller in the file, so all of them share its 8,000,000 bytes. A photo of 512 by 512
+  pixels takes about 400,000.
+
 ## Knowing a work again
 
-An opened or packed work has two hashes. `content` covers the data alone: the same work with another title,
+An opened or packed work has two hashes. `content` covers the data and the pictures: the same work with another title,
 author or licence has the same one, so a game uses it to say "you have this one already". `file` covers the
 title and the rest too, and is the hash that `gay pkg show` prints. Two works are the same when `game`, `kind`
 and `content` are.
@@ -105,8 +138,8 @@ word of whoever shares the file; nothing proves it.
 
 | Function | What it does |
 | --- | --- |
-| `creation/pack(work)` | Gives a work as a file: `{"ok" true "bytes" base64 "size" 1305 "content" hash "file" hash}`. It gives `{"ok" false "code" "text" "why" text}` when a text is over its length or has control characters, and `"code" "too-big"` when the data is. The same work gives the same bytes. |
-| `creation/open(bytes accepts)` | Reads a file's bytes (base64) and gives `{"ok" true}` with the keys of a work, `content`, `file` and `size`, or `{"ok" false "code" c "why" text}`. `accepts` is `{"games" [ids] "kinds" {kind newest-version}}`. What it gives can be packed again. |
+| `creation/pack(work)` | Gives a work as a file: `{"ok" true "bytes" base64 "size" 1305 "content" hash "file" hash}`. It gives `{"ok" false "code" "text" "why" text}` when a text is over its length or has control characters, and `"code" "too-big"` when the data or the pictures are. The same work gives the same bytes. |
+| `creation/open(bytes accepts)` | Reads a file's bytes (base64) and gives `{"ok" true}` with the keys of a work, `content`, `file` and `size`, or `{"ok" false "code" c "why" text}`. `accepts` is `{"games" [ids] "kinds" {kind newest-version}}`; a kind that takes pictures has `{"version" v "pictures" most "side" longest}` in place of the version (`side` is 512 when it isn't there). What it gives can be packed again. |
 | `creation/from(opened)` | Gives the `from` of a work made out of others, from a vector of what `creation/open` gave. It lists a work once, and of more than 16 the first 15 and the last. |
 
 A work has these keys. A wrong or missing one is the game's mistake and stops it with an error.
@@ -122,6 +155,7 @@ A work has these keys. A wrong or missing one is the game's mistake and stops it
 | `about` | none | At most 3,000 bytes. It may have line breaks. |
 | `author` | none | How the player wants to be named, at most 100 bytes. |
 | `license` | none | One SPDX id. Treat one that the game doesn't know as none. |
+| `pictures` | none | At most 16, `{name {"bytes" base64}}`. A name is at most 32 of `a`-`z`, `0`-`9`, `-` and `_`, a letter or digit first. |
 | `from` | none | At most 16 works, each `{"hash" h}` with a `title`, `author` and `license` if it has them. |
 
 ## The file
@@ -137,7 +171,7 @@ creation-1.0.0/
   assets/             pictures (png), sounds (ogg) and models (glb), if any
 ```
 
-`creation.yaml` has the keys of the table above except `type` and `data`, after `format: 1`:
+`creation.yaml` has the keys of the table above except `type`, `data` and `pictures`, after `format: 1`:
 
 ```yaml
 format: 1
@@ -152,6 +186,11 @@ from:
 
 - The file is at most 8,000,000 bytes, unpacks to at most 32,000,000, and holds at most 200 files. The data is
   at most 4,000,000 bytes and `creation.yaml` 32,000.
+- A picture is `assets/<name>.png`: 8 bits a channel, RGB or RGBA, not interlaced, with the chunks `IHDR`,
+  `IDAT` and `IEND` alone and rows that fill it exactly. So there is no text, place or colour profile in one,
+  also in a file that another tool wrote. It is at most 2048 pixels a side, there are at most 16, and
+  together they have at most 8,388,608 pixels (32 MiB once decoded). The sizes are read before anything is
+  unpacked.
 - A file that isn't in the tree above is refused. `.gay/author.json` (at most 4,000 bytes) is kept for an
   author's signature: nothing reads it yet, and `creation/pack` never writes it.
 - `creation.yaml` is read strictly: a key written twice, an anchor, an alias, a tag, a null, a number not in plain
@@ -160,7 +199,8 @@ from:
 
 ## Limits
 
-- It packs data alone, and a game can't open a creation that brings files.
+- It packs no sounds or models, and a game can't open a creation that brings them.
+- It doesn't look at what a picture shows, and pixels can still hide a message.
 - It keeps nothing: the game keeps the `.gay` files that a player imports.
 - It doesn't prove who made a work.
 

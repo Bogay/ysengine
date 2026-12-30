@@ -328,7 +328,8 @@ defn package-check:
 
 # What a player's creation (docs/creation.md) uploaded as handle holds, read as games read it:
 # {"ok" true "game" "kind" "version" "title" "about" "author" "license" "from" "type" "data-size"
-# "assets" "content" "file" "size" "bytes"}, bytes the same creation written again (base64, for
+# "assets" "pictures" "content" "file" "size" "bytes"} (assets counts the files, pictures the ones
+# that are PNGs), bytes the same creation written again (base64, for
 # blob-put-bytes), or {"ok" false "code" c "error" why}.
 defn creation-check(handle): hash-map("blob" hash-map("creation" handle))
 
