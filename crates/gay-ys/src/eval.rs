@@ -92,6 +92,8 @@ pub enum Function {
     Closure(Closure),
     /// partial, comp, complement and friends.
     Bound(Value, Vec<Value>, BoundKind),
+    /// A `defkernel`.
+    Kernel(Box<crate::kernel::Kernel>),
 }
 #[derive(Clone, Copy)]
 pub enum BoundKind {
@@ -113,6 +115,7 @@ impl Function {
             Function::Native(n, ..) | Function::NativeMut(n, ..) => n.to_string(),
             Function::Closure(c) => c.proto.name.to_string(),
             Function::Bound(..) => "fn".into(),
+            Function::Kernel(k) => k.name().to_string(),
         }
     }
 }
@@ -203,6 +206,10 @@ pub struct Env {
     /// True while the natives are installed: defs go to `core`.
     pub installing: Cell<bool>,
     gensym: Cell<u64>,
+    /// Goes up with each definition, so a kernel knows when to look at the names it was made from.
+    defs: Cell<u64>,
+    /// The natives' work as kernels write it out (`crate::kernel`).
+    pub(crate) recipes: RefCell<HashMap<Box<str>, Value>>,
     pub log: RefCell<Vec<String>>,
     pub namespaces: RefCell<Vec<String>>,
     /// Namespace aliases (`alias`): `System/exit` resolves as
@@ -254,6 +261,7 @@ impl Env {
         let mut vars: Vec<Rc<Var>> = self.globals.borrow_mut().drain().map(|(_, v)| v).collect();
         vars.extend(self.core.borrow_mut().drain().map(|(_, v)| v));
         vars.extend(self.privates.take().vars().cloned());
+        self.recipes.take();
         for v in vars {
             let old = std::mem::replace(&mut *v.value.borrow_mut(), Value::Nil);
             v.bound.set(false);
@@ -500,7 +508,9 @@ pub fn resolve_var(name: &str) -> Rc<Var> {
         Scope::Core => get_or_create(&e.core, n),
         Scope::Main => get_or_create(&e.globals, n),
         Scope::Any => {
-            if let Some(v) = e.globals.borrow().get(n) {
+            if !e.installing.get()
+                && let Some(v) = e.globals.borrow().get(n)
+            {
                 return v.clone();
             }
             if let Some(v) = e.core.borrow().get(n) {
@@ -551,7 +561,7 @@ pub fn unbind_vars(names: &[&str]) {
     for name in names {
         let (_, n) = split_name(name);
         if let Some(v) = globals.get(n) {
-            *v.value.borrow_mut() = Value::Nil;
+            set(v, Value::Nil);
             v.bound.set(false);
             v.is_macro.set(false);
         }
@@ -583,8 +593,27 @@ pub fn find_var(name: &str) -> Option<Rc<Var>> {
 
 pub fn def(name: &str, v: Value) {
     let var = var(name);
-    *var.value.borrow_mut() = v;
+    set(&var, v);
     var.bound.set(true);
+}
+
+/// Give a var a new value.
+pub(crate) fn set(var: &Var, v: Value) {
+    let e = env();
+    e.defs.set(e.defs.get() + 1);
+    let old = std::mem::replace(&mut *var.value.borrow_mut(), v);
+    drop(old);
+}
+
+/// How many definitions were made so far.
+pub(crate) fn defs() -> u64 {
+    env().defs.get()
+}
+
+/// One of core's own functions, whatever the program calls by that name.
+pub(crate) fn core_fn(name: &str) -> R<Value> {
+    let v = env().core.borrow().get(name).cloned();
+    v.map_or_else(|| err(format!("no {name}")), |v| Ok(v.value.borrow().clone()))
 }
 
 pub fn def_native(name: &'static str, f: NativeFn) {
@@ -630,6 +659,7 @@ pub fn call(f: &Value, args: &[Value]) -> R<Value> {
                 let mut owned: smallvec::SmallVec<[Value; 8]> = args.iter().cloned().collect();
                 call_mut(f, &mut owned)
             }
+            Function::Kernel(k) => k.call(args),
         },
         Value::Kw(_) | Value::Sym(_) => {
             let m = args.first().cloned().unwrap_or(Value::Nil);
@@ -675,6 +705,7 @@ pub fn call_mut(f: &Value, args: &mut [Value]) -> R<Value> {
             }
             Function::Closure(c) => call_closure_mut(c, func, args),
             Function::Bound(inner, bound, kind) => call_bound_mut(inner, bound, *kind, args),
+            Function::Kernel(k) => k.call(args),
         },
         Value::Var(v) => {
             let f = v.value.borrow().clone();

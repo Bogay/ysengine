@@ -447,7 +447,7 @@ fn transform_def(lhs: V, rhs: V) -> R<(V, V)> {
 
 fn transform_defn(lhs: &V, rhs: &V) -> Option<(V, V)> {
     let items: Vec<V> = lhs.items()?.iter().filter(|x| !x.is_nil()).cloned().collect();
-    if items.len() != 2 || !matches!(items[0].sym_plain(), Some("defn" | "fn")) {
+    if items.len() != 2 || !matches!(items[0].sym_plain(), Some("defn" | "defkernel" | "defkernel-" | "fn")) {
         return None;
     }
     let xmap = rhs.xmap()?;
@@ -544,7 +544,7 @@ fn apply_transformer(key: V, val: V) -> R<(V, V)> {
         "cond" => with_else(&key, &val, form::key("else")),
         "condf" | "condp" | "case" => with_else(&key, &val, sym("=>")),
         "def" => Some(transform_def(key.clone(), val.clone())?),
-        "defn" => transform_defn(&key, &val),
+        "defn" | "defkernel" | "defkernel-" => transform_defn(&key, &val),
         "catch" => {
             let lhs = if key == sym("catch") {
                 V::L(vec![key.clone(), sym("Exception"), sym("_e")])

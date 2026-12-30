@@ -38,6 +38,9 @@ Another: `defasks f(x): BODY` (and `defasks-`) is `defn f(x):` with BODY in an
 `asks:` block (`build::in_asks`; docs/server.md, "Asks blocks"). Upstream reads
 it as a call of `defasks`.
 
+And `defkernel f(x): BODY` (and `defkernel-`) is `defn f(x): BODY` with `{:kernel true}` as the
+function's attributes, which gay-ys compiles to a kernel (`construct::mark_kernel`; docs/kernels.md).
+
 - `gay_ys_front::read(src)` runs the stages up to the YS AST and returns one
   `Document` per YAML document, or the first error.
 - `gay_ys_front::compile(src)` returns the Clojure text, exactly as

@@ -75,6 +75,7 @@ pub fn test_files(dir: &Path, filter: Option<&str>) -> Result<Vec<PathBuf>> {
 /// Run one test file against a freshly loaded game. Every call into a
 /// `kind: wasm` plugin runs twice, and a different second answer fails the
 /// file: plugin functions must not keep state between calls (#489).
+/// Every `defkernel` call is checked against its plain function.
 pub fn run_file(dir: &Path, file: &Path) -> Result<FileResult> {
     run_file_counting(dir, file, FILE_LIMIT_MS, None)
 }
@@ -85,10 +86,10 @@ pub fn run_file_counting(dir: &Path, file: &Path, limit: f64, called: Option<&mu
     struct Restore(bool);
     impl Drop for Restore {
         fn drop(&mut self) {
-            gay_ys_host::wasm_check_twice(self.0);
+            gay_ys_host::check_calls(self.0);
         }
     }
-    let _restore = Restore(gay_ys_host::wasm_check_twice(true));
+    let _restore = Restore(gay_ys_host::check_calls(true));
     let name = file.strip_prefix(dir).unwrap_or(file).display().to_string();
     let body = std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
     let fail = |msg: String| Ok(FileResult { name: name.clone(), failures: vec![msg] });
@@ -509,7 +510,7 @@ mod wasm_tests {
         assert_eq!(state.failures.len(), 1);
         assert!(state.failures[0].contains("tally/next gave 1 and then 2"), "{:?}", state.failures);
         // Only while a test runs.
-        assert!(!gay_ys_host::wasm_check_twice(false));
+        assert!(!gay_ys_host::check_calls(false));
         let _ = std::fs::remove_dir_all(&tmp);
     }
 

@@ -152,6 +152,21 @@ fn defasks_is_defn_with_an_asks_block() {
     }
 }
 
+/// `defkernel f(x): BODY` is the `defn` with `{:kernel true}` for its attributes.
+#[test]
+fn defkernel_is_a_marked_defn() {
+    for (kernel, plain, name) in [
+        ("defkernel f(a): a + 1\n", "defn f(a): a + 1\n", "defn f"),
+        ("defkernel- f(a b=2):\n  x =: a * b\n  =>: x + 1\n", "defn- f(a b=2):\n  x =: a * b\n  =>: x + 1\n", "defn- f"),
+        ("defkernel p/f:\n  (a): p/f(a 1)\n  (a b): a + b\n", "defn p/f:\n  (a): p/f(a 1)\n  (a b): a + b\n", "defn p/f"),
+    ] {
+        let words = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ");
+        let got = words(&compiled(&format!("!ys-0\n{kernel}")));
+        assert!(got.contains(&format!("{name} {{:kernel true}}")), "{kernel}: {got}");
+        assert_eq!(got.replace(" {:kernel true}", ""), words(&compiled(&format!("!ys-0\n{plain}"))), "{kernel}");
+    }
+}
+
 #[test]
 fn compile_blocks_mapped_preserves_code_and_records_spans() {
     let src = "!ys-0\ndefn step(x):\n  x + 1\n=>: step(2)\n";

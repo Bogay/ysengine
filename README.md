@@ -111,6 +111,7 @@ them on the [website](https://gay-engine-website.bogay.workers.dev/examples/).
 | [docs/leaderboard.md](docs/leaderboard.md) | A leaderboard Worker to deploy yourself, for the `http` effect |
 | [docs/server.md](docs/server.md) | `gay-server`: HTTP APIs written in YS (routes as data, middleware, asks, tests) |
 | [docs/server-jobs.md](docs/server-jobs.md) | Background jobs in gay-server: retries, deadlines, a function for the end |
+| [docs/kernels.md](docs/kernels.md) | `defkernel`: functions on numbers that run several times as fast |
 | [docs/performance.md](docs/performance.md) | Measurements, profiling, flame graphs, traces, the regression check, soak tests |
 | [docs/plugins.md](docs/plugins.md), [docs/ldtk.md](docs/ldtk.md), [docs/aseprite.md](docs/aseprite.md), [docs/blender.md](docs/blender.md) | Plugins, the LDtk, Aseprite and Blender importers |
 | [docs/plugins/](docs/plugins.md#built-in-plugins) | Built-in plugins a game loads with `requires: [name]`: hex grids, procgen, Yarn dialogue, avg stories, templates, HTML, SDF shapes, breakable structures, credits, cloud saves, accounts, cartridges |

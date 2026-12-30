@@ -809,7 +809,7 @@ pub fn run(code: &Code, regs: &mut [Value], up: &[Value]) -> R<Value> {
             Op::Def { dst, var, src } => {
                 let v = &code.vars[*var as usize];
                 let val = take(&mut regs[*src as usize]);
-                *v.value.borrow_mut() = val;
+                crate::eval::set(v, val);
                 v.bound.set(true);
                 regs[*dst as usize] = Value::Var(v.clone());
             }
@@ -883,6 +883,7 @@ fn vcall(f: &Value, args: &mut [Value]) -> R<Value> {
                     return hook.ret(invoke(c, func, ar, args));
                 }
             }
+            Function::Kernel(k) => return k.call(args),
             _ => {}
         }
     }

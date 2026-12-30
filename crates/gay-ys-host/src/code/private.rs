@@ -33,13 +33,13 @@ impl Project {
 }
 
 /// The public names a file defines at its top level, with their line and
-/// column: `defn name`, `defasks name`, `defmacro name` and `name =:`, not `defn- name`
+/// column: `defn name`, `defasks name`, `defkernel name`, `defmacro name` and `name =:`, not `defn- name`
 /// (private) or `=>:`.
 pub fn public_names(text: &str) -> Vec<(u32, u32, String)> {
     let is_name = |c: char| c.is_ascii_alphanumeric() || "-/?!+*<>_.".contains(c);
     let mut out = Vec::new();
     for (i, line) in text.lines().enumerate() {
-        let (rest, col) = match ["defn ", "defasks ", "defmacro "].iter().find_map(|p| line.strip_prefix(p).map(|r| (r, p.len()))) {
+        let (rest, col) = match ["defn ", "defasks ", "defkernel ", "defmacro "].iter().find_map(|p| line.strip_prefix(p).map(|r| (r, p.len()))) {
             Some((r, n)) => (r.trim_start(), n + (r.len() - r.trim_start().len()) + 1),
             None => (line, 1),
         };
@@ -59,7 +59,7 @@ pub fn public_names(text: &str) -> Vec<(u32, u32, String)> {
 
 /// What follows `defn- ` or `defasks- ` at a line's start: a private function.
 pub(super) fn private_def(line: &str) -> Option<&str> {
-    line.strip_prefix("defn- ").or_else(|| line.strip_prefix("defasks- "))
+    line.strip_prefix("defn- ").or_else(|| line.strip_prefix("defasks- ")).or_else(|| line.strip_prefix("defkernel- "))
 }
 
 /// The names a plugin's `files` define with `defn-` (or `defasks-`) alone: one that a file of

@@ -464,6 +464,9 @@ profile: 120 ticks, 0.06 ms in YS functions per tick
   functions it calls; a recursive function counts its outermost calls only.
 - An anonymous `fn` is named after the function it is written in (`center-line/fn`).
   `engine` is the engine's own YS (the driver).
+- A [kernel](kernels.md) is marked `(kernel)`. `(kernel, 30% plain)` says that 30% of its calls
+  ran as the plain function, which is slower: [Seeing what a kernel does](kernels.md#seeing-what-a-kernel-does)
+  says what to look for.
 - Off (the default), the profiler costs one flag check per call. On, it reads the clock
   twice per call, which makes small functions look a little slower than they are.
 
@@ -507,7 +510,7 @@ kebab-case with the unit in the name, and times are totals over the run (divide 
 | `version` | 1; a key may be added, none removed or changed without a new version |
 | `runtime`, `ticks` | `ysc 0.2.0`; the ticks the profile covers |
 | `ys-ms` | the time in YS functions (all self time) |
-| `functions` | every function, not only the table's 30: `[{name, file, line, calls, total-ms, self-ms}]`, most self time first |
+| `functions` | every function, not only the table's 30: `[{name, file, line, calls, total-ms, self-ms}]`, most self time first; a [kernel](kernels.md) has `kernel-plain` too, the part of its calls (0 to 1) that ran as the plain function |
 | `stacks` | the call tree: `[{id, parent, name, file, line, calls, total-ms, self-ms}]`, parents first; `parent` is another node's `id`, null at the top. A recursive call is its own node inside its caller |
 | `gpu` | `{timed, frames, ms-per-frame}`; `timed: false` when the GPU has no timestamp queries; null when nothing was drawn |
 | `frames` | each tick's times, a summary and the spikes ([`frames`](#frames)) |

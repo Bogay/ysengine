@@ -189,3 +189,29 @@ defasks load(p):
             (symbol)
             (arguments
               (symbol))))))))
+
+================================================================================
+A kernel
+================================================================================
+
+!ys-0
+defkernel- load(p):
+  x =: ask(p)
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (header)
+  (mapping
+    (function_definition
+      (symbol)
+      (parameters
+        (symbol))
+      (mapping
+        (assignment
+          (symbol)
+          (operator)
+          (call
+            (symbol)
+            (arguments
+              (symbol))))))))

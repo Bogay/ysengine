@@ -702,6 +702,8 @@ mod tests_state;
 #[cfg(test)]
 mod tests_private;
 #[cfg(test)]
+mod tests_kernel;
+#[cfg(test)]
 mod bench;
 #[cfg(test)]
 mod view_draw;

@@ -49,8 +49,8 @@ regexes! {
     DEFK = whole(&format!(
         r"((?:\[.*\]|\{{.*\}}|{SYMW}|_).*?) +((?:\|\|\|?|[-+*/.]|\*\*)?)="
     ));
-    /// `defn foo(args)`, `defasks foo(args)`
-    DFNK = whole(&format!(r"((?:defn|defasks)-?) +({}|{})(?:\((.*)\))?", fsym(), ysym()));
+    /// `defn foo(args)`, `defasks foo(args)`, `defkernel foo(args)`
+    DFNK = whole(&format!(r"((?:defn|defasks|defkernel)-?) +({}|{})(?:\((.*)\))?", fsym(), ysym()));
     /// `fn(args)`, `fn name(args)`
     AFNK = whole(&format!(r"(fn)( +{})?(?:\((.*)\))?", ysym()));
     /// A leading `+` or `:` that only escapes a YAML indicator.

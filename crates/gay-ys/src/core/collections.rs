@@ -877,6 +877,7 @@ pub(super) fn install() {
         })?;
         Ok(Value::Nil)
     });
+    native!("gay.kernel/of", |a| crate::kernel::of(&a[0]));
     native!("apply", |a| {
         let mut args = a[1..a.len() - 1].to_vec();
         args.extend(seq_vec(&a[a.len() - 1])?);

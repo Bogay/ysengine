@@ -25,6 +25,10 @@ Clojure text ─▶ reader ─▶ built-in macros (Rust) + user defmacros ─▶
 - `src/vm.rs`: the register VM that runs the code: function bodies compile to
   register ops on their first call, top-level forms as they load
   (docs/performance.md).
+- `src/kernel.rs`: `defkernel` functions (docs/kernels.md). `src/kernel/compile.rs`
+  runs a function's `Expr` tree with symbols for the arguments (`calls.rs` has the
+  calls and natives, `seqs.rs` the lists), `lower.rs` tidies the steps that gives
+  and `ops.rs` runs them.
 - `src/core.rs`: about 330 natives from clojure.core, clojure.string,
   clojure.math and ys.std. The natives are in `src/core/`, a file for each
   kind; the helpers they share are in `src/core.rs`.
