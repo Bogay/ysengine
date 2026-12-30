@@ -9,8 +9,6 @@
 //!
 //! Only depends on std and serde_json: the Workers target compiles it too.
 
-#![allow(clippy::enum_variant_names)]
-
 use crate::load::percent_decode;
 use serde_json::{Map, Value};
 

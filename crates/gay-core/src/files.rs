@@ -393,8 +393,7 @@ impl Files {
                 write_atomic(&at, bytes).map_err(|e| io("write", e))?;
                 Ok(json!({ "ok": true }))
             }
-            // The page copies picked files itself: here the rest never runs.
-            #[cfg_attr(target_arch = "wasm32", allow(unreachable_code, unused_variables))]
+            #[cfg_attr(target_arch = "wasm32", allow(unreachable_code, unused_variables, reason = "the page copies picked files itself, so the wasm build returns above"))]
             Op::Import { file, clash } => {
                 if at.exists() {
                     return Err(clash.clone());

@@ -41,7 +41,7 @@ impl Gpu {
     /// drawn (at most `MAX_FEEDBACK_STEPS`), its own name reading the
     /// picture before. A new one reads its background, and so does one
     /// whose size changed or whose game went back in time.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "canvas_draw's arguments, passed on")]
     pub(super) fn feed_canvas(&mut self, name: &str, size: (u32, u32), background: [f32; 4], cmds: &serde_json::Value, scope: &str, linear: bool, key: u64) -> Vec<String> {
         let (tick, time) = (self.tick, self.time);
         let last = self.canvases.get(name).filter(|c| c.size == size).and_then(|c| c.feedback).filter(|f| f.tick <= tick);
@@ -94,7 +94,7 @@ impl Gpu {
 
     /// Draw `cmds` into canvas `name`'s image, made (again) when it has none
     /// of that size (`Textures::canvas_draw`).
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "canvas_draw's arguments, passed on")]
     pub(super) fn paint_canvas(&mut self, name: &str, size: (u32, u32), background: [f32; 4], cmds: &serde_json::Value, scope: &str, linear: bool, key: u64) -> Vec<String> {
         let old = self.canvases.get(name).map(|c| (c.id, c.size));
         let id = match old {

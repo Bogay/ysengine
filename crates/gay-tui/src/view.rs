@@ -706,7 +706,7 @@ pub fn view(cells: &[VCell], cursor: Option<(u16, u16)>, o: &Opts) -> Value {
     Value::vec(vec![group])
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "the keys of one text command")]
 fn text_cmd(s: &str, x: f64, y: f64, font: Option<&str>, fg: u32, alpha: u8, bold: bool, italic: bool, o: &Opts, centred: bool) -> Value {
     let mut c = vec![("text", Value::str(s)), ("x", f(x)), ("y", f(y)), ("size", f(o.size)), ("color", hex(fg, alpha))];
     if let Some(font) = font.or(o.font.as_deref()) {

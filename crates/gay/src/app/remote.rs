@@ -1,6 +1,5 @@
 //! `gay run --remote URL`: the editor's requests over the link (src/remote/).
 
-#[allow(unused_imports)]
 use super::*;
 use crate::remote::{Kept, Restart, Steps};
 use gay_render::host_input::{MOST_AGAIN, again_after, fill_input, has_edge};

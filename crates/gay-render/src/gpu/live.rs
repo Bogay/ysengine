@@ -4,7 +4,6 @@
 //! like an http image (`add_image`): a sprite, a tilemap sheet, a mesh
 //! texture, a canvas; `drop_image` forgets one.
 
-#[allow(unused_imports)]
 use super::*;
 
 /// One live image's texture, in the renderer's slot `id`.

@@ -1,0 +1,92 @@
+# What `cargo xtask comments` (crates/xtask/src/comments.rs) still lets through. The numbers only go down:
+# `cargo xtask comments --update` lowers them.
+# `allow N PATH`: how many `#[allow(...)]` a Rust file has. A new one is `#[expect(LINT, reason = "why")]`;
+# raise a number by hand only for an `allow` that moved from another file, or whose lint fires on some
+# targets only, and say so in the pull request.
+# `comment LINES PATH ITEM`: a function or type with more than 8 lines of comment in front of it.
+allow 4 build/notices.rs
+allow 3 crates/fuzz-cases/src/lib.rs
+allow 2 crates/gay-avg/src/lib.rs
+allow 1 crates/gay-blender/src/lib.rs
+allow 1 crates/gay-core/build.rs
+allow 1 crates/gay-core/src/files.rs
+allow 1 crates/gay-core/src/fs_check.rs
+allow 1 crates/gay-core/tests/timed_events.rs
+allow 3 crates/gay-desktop/src/audio.rs
+allow 2 crates/gay-desktop/src/audio_off.rs
+allow 1 crates/gay-desktop/src/desk.rs
+allow 1 crates/gay-desktop/src/file_dialogs.rs
+allow 2 crates/gay-desktop/src/notify_os/mod.rs
+allow 1 crates/gay-formats/src/load.rs
+allow 1 crates/gay-formats/src/load_archive.rs
+allow 2 crates/gay-formats/src/load_media.rs
+allow 2 crates/gay-formats/src/serde_read.rs
+allow 1 crates/gay-packages/src/pkg.rs
+allow 1 crates/gay-particles/src/lib.rs
+allow 1 crates/gay-particles/src/tests.rs
+allow 1 crates/gay-physics/src/dim2.rs
+allow 1 crates/gay-physics/src/dim3.rs
+allow 2 crates/gay-render/src/draw/builder.rs
+allow 1 crates/gay-render/src/draw/pick.rs
+allow 1 crates/gay-render/src/draw/textures.rs
+allow 2 crates/gay-render/src/gpu/canvases.rs
+allow 1 crates/gay-render/src/gpu/passes.rs
+allow 3 crates/gay-server/src/server.rs
+allow 1 crates/gay-server/tests/actors.rs
+allow 1 crates/gay-server/tests/blobs.rs
+allow 1 crates/gay-server/tests/ops.rs
+allow 1 crates/gay-server/tests/uploads.rs
+allow 1 crates/gay-server/tests/webtransport.rs
+allow 1 crates/gay-shell/tests/clock.rs
+allow 1 crates/gay-tui/src/view.rs
+allow 1 crates/gay-ys-front/src/refs.rs
+allow 1 crates/gay-ys-host/src/custom.rs
+allow 1 crates/gay-ys-host/src/lib.rs
+allow 1 crates/gay-ys/src/core/state.rs
+allow 1 crates/gay-ys/src/main.rs
+allow 1 crates/gay/src/app/take.rs
+allow 1 crates/gay/src/packages/licenses.rs
+allow 1 crates/gay/src/remote/listen.rs
+allow 2 crates/gay/src/remote/off.rs
+allow 1 crates/gay/tests/window_link.rs
+allow 2 web/engine/src/net.rs
+allow 1 web/engine/src/profiling.rs
+allow 5 web/engine/src/render.rs
+comment 9 build/notices.rs fn narrow
+comment 9 crates/gay-core/src/game/state.rs fn advance
+comment 10 crates/gay-core/src/game/state.rs fn measure_growth
+comment 11 crates/gay-formats/src/audio_rules.rs struct Timeline
+comment 10 crates/gay-formats/src/load/server.rs struct ServerBundle
+comment 11 crates/gay-formats/src/load/server.rs struct ServerRequest
+comment 11 crates/gay-formats/src/netcode.rs struct HashBatch
+comment 12 crates/gay-formats/src/netcode.rs struct Rollback
+comment 11 crates/gay-formats/src/netcode.rs struct Roster
+comment 13 crates/gay-formats/src/package.rs fn purl
+comment 13 crates/gay-packages/src/pkg/editor.rs fn answer
+comment 10 crates/gay-packages/src/pkg/pack.rs fn pack_assets
+comment 9 crates/gay-packages/src/runtime_packs.rs fn keep_game
+comment 10 crates/gay-packages/src/sandbox_storage.rs fn confirm_trial
+comment 15 crates/gay-packages/src/sandbox_storage.rs struct Storage
+comment 9 crates/gay-particles/src/lib.rs fn system_for
+comment 20 crates/gay-physics/src/lib.rs fn tick
+comment 12 crates/gay-render/src/draw/builder.rs fn tilemap
+comment 9 crates/gay-render/src/draw/commands.rs fn canvas
+comment 9 crates/gay-render/src/draw/commands.rs fn group_clip
+comment 21 crates/gay-render/src/draw/mod.rs fn plan
+comment 9 crates/gay-server-core/src/config.rs struct Cron
+comment 9 crates/gay-server-core/src/files.rs fn serve
+comment 9 crates/gay-server/workers/wasm/src/jobs.rs fn gs_jobs
+comment 9 crates/gay-yarn/src/ids.rs fn tag
+comment 27 crates/gay-ys-host/src/code.rs fn request
+comment 14 crates/gay-ys-host/src/profile.rs fn report
+comment 10 crates/gay-ys/src/core/re.rs fn compile_regex
+comment 12 crates/gay-ys/src/eval.rs struct Env
+comment 13 crates/gay/src/app/args.rs fn dump
+comment 14 crates/gay/src/app/recording.rs struct Recording
+comment 10 crates/gay/src/host/place.rs fn resolve
+comment 13 crates/gay/src/network/net.rs struct Lobby
+comment 12 crates/gay/src/network/net/tests.rs fn rollback_under_loss
+comment 12 crates/gay/src/network/net/tests.rs fn stalls_under_loss
+comment 10 crates/xtask/src/server.rs fn apps
+comment 9 web/engine/src/audio.rs fn effect
+comment 10 web/engine/src/http.rs fn http_check

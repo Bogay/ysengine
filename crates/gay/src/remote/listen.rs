@@ -279,7 +279,7 @@ fn link(mut stream: TcpStream, peer: SocketAddr, token: &str, sh: &Shared, to_ho
 /// Take a game's link: with the token, while no other game is linked
 /// (`linked` is set when it is taken). The WebSocket comes back with its
 /// read timeout set for `wire::pump`.
-#[allow(clippy::result_large_err)] // the error is tungstenite's callback type
+#[allow(clippy::result_large_err, reason = "the error is tungstenite's callback type")]
 fn accept(stream: Replay, token: &str, sh: &Shared) -> Result<tungstenite::WebSocket<Replay>, String> {
     let why = std::cell::Cell::new(None);
     let took = std::cell::Cell::new(false);

@@ -168,7 +168,7 @@ impl Gpu {
     /// passes over it in turn, each one's result written as it comes out
     /// (`Blend::Copy`), the last into `out`. Returns the images its posts drew
     /// `into`: their slots and texture ids.
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "the parts of a frame, which layers and canvases keep in different structs")]
     pub(super) fn draw_offscreen(
         &mut self,
         out: &wgpu::TextureView,

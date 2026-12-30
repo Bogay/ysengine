@@ -72,7 +72,7 @@ fn run(case: &Value) -> Value {
 }
 
 #[test]
-#[allow(clippy::disallowed_methods)] // this repo's own case file
+#[allow(clippy::disallowed_methods, reason = "this repo's own case file")]
 fn each_update_gets_the_input_the_cases_say() {
     let cases: Value = serde_json::from_str(include_str!("../../../tests/input/events.json")).unwrap();
     let wrong: Vec<String> = cases

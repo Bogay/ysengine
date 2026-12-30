@@ -2,7 +2,7 @@
 //! half of load.rs (see there), behind the `media` feature so gay-server
 //! (and its Workers build) doesn't need image, font or sound decoders. Sounds need
 //! the `audio` feature too; web/engine leaves it off.
-#![allow(clippy::disallowed_methods)]
+#![allow(clippy::disallowed_methods, reason = "the loader, where outside input is parsed")]
 
 use crate::load::{Fuzzable, InputKind, LoadError};
 
@@ -169,7 +169,7 @@ impl<R: std::io::Read + std::io::Seek + Send + Sync + 'static> Fuzzable for Loop
 /// A WebM file's Opus sound track (#908), as both a video and its sound
 /// read it: the first sound track, Opus, mono or stereo (mapping family 0).
 #[cfg(any(feature = "video", feature = "video-sound"))]
-#[cfg_attr(not(feature = "video-sound"), allow(dead_code))]
+#[cfg_attr(not(feature = "video-sound"), allow(dead_code, reason = "video alone reads only some of the fields"))]
 struct OpusTrack {
     number: u64,
     channels: u16,

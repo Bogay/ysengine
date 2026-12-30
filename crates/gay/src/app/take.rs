@@ -296,7 +296,7 @@ fn inputs_of(piece: &[u8]) -> Result<VecDeque<Value>> {
 
 /// Play a take (its packed header and its pieces) of the game in `dir` and write its `last`
 /// seconds to `out`. Returns the hash of the state it ends in.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "runs once on a thread of its own, with all it takes along")]
 fn render(dir: &Path, (head, pieces): (Vec<u8>, Vec<Vec<u8>>), out: &Path, last: f64, mut opts: crate::movie::Opts, mute: bool, quality: f64, progress: &mut dyn FnMut(u64, u64)) -> Result<Option<i64>> {
     gay_core::notes::hush();
     let r = parse_recording(&head, Path::new("the take"))?;

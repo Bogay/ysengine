@@ -82,7 +82,7 @@ pub fn write() {
     // The other release targets' parts, for `gay bundle --engine`. This
     // binary's own is left empty: licenses.rs uses notices.txt for it.
     let own = data["native"]["target"].as_str().unwrap().to_string();
-    #[allow(clippy::disallowed_methods)]
+    #[allow(clippy::disallowed_methods, reason = "our own notices.yaml, not outside input")]
     let all: Value = serde_yaml_ng::from_str(&fs::read_to_string(&shipped).unwrap()).unwrap();
     for t in RELEASE_TARGETS {
         let (txt, yaml) = if *t == own {
@@ -102,7 +102,7 @@ pub fn write() {
 
 /// Which section a build makes again for an app's plugins: the engine's own
 /// (`native`), or the browser module's (`web`, web/engine).
-#[allow(dead_code)]
+#[allow(dead_code, reason = "gay's build script makes only Native")]
 pub enum Section {
     Native,
     Web,
@@ -121,9 +121,8 @@ pub fn write_yaml(root: &Path, section: Section) -> Value {
     println!("cargo:rerun-if-env-changed=GAY_PLUGINS_DIR");
     println!("cargo:rerun-if-changed={}", shipped.display());
     println!("cargo:rerun-if-changed={}", root.join("build/notices.rs").display());
-    // Our own file, shipped in the crate: not outside input.
     let text = fs::read_to_string(&shipped).expect("notices.yaml is missing (run just notices)");
-    #[allow(clippy::disallowed_methods)]
+    #[allow(clippy::disallowed_methods, reason = "our own notices.yaml, not outside input")]
     let mut data: Value = serde_yaml_ng::from_str(&text).expect("notices.yaml does not parse (run just notices)");
     // This build's target's part of `native`.
     let (narrowed, warning) = narrow(&data["native"], &env::var("TARGET").unwrap());
@@ -387,8 +386,7 @@ fn metadata(manifest: &Path, target: &str, features: Option<&[String]>, patch: O
         let err = String::from_utf8_lossy(&out.stderr);
         return Err(err.lines().find(|l| l.starts_with("error")).unwrap_or("cargo metadata failed").to_string());
     }
-    // cargo's own output, not outside input.
-    #[allow(clippy::disallowed_methods)]
+    #[allow(clippy::disallowed_methods, reason = "cargo's own output, not outside input")]
     serde_json::from_slice(&out.stdout).map_err(|e| e.to_string())
 }
 

@@ -28,7 +28,7 @@ fn serve(dir: &std::path::Path) -> Running {
 }
 
 /// A reply's JSON (the test's own server wrote it).
-#[allow(clippy::disallowed_methods)]
+#[allow(clippy::disallowed_methods, reason = "the server's own replies, in a test")]
 fn parse(s: &str) -> Value {
     serde_json::from_str(s).unwrap()
 }

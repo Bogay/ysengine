@@ -662,7 +662,7 @@ fn qts_or_str(name: &str) -> V {
     if NAME.is_match(name) { form::qts(name) } else { form::string(name) }
 }
 
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "a recursive walk: half is where it is, half what it gathers")]
 fn collect(
     node: V,
     path: Vec<P>,

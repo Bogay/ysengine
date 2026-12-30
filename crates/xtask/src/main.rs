@@ -6,6 +6,8 @@
 //!   cargo xtask check [--full [--crate-tests] [--part PARTS]]   build, tests, lints; logs in out/check/
 //!   cargo xtask file-sizes [--update]         no code file over its line limit
 //!   cargo xtask paths                         the files that comments and docs name are there
+//!   cargo xtask comments [--update]           comments are short and don't excuse the code
+//!   cargo xtask stale-comments [BASE]         the comments a change may have left behind
 //!   cargo xtask wasm-sizes                    the browser's wasm packages within their gzipped sizes
 //!   cargo xtask release VERSION [options]     prepare a release commit (never tags or pushes)
 //!   cargo xtask release-rebase                remake release/vX.Y.Z on main (CHANGELOG sorted out)
@@ -15,9 +17,11 @@
 
 mod changelog_d;
 mod check;
+mod comments;
 mod file_sizes;
 mod wasm_sizes;
 mod fuzz;
+mod items;
 mod licences;
 mod mutants;
 mod parse_guard;
@@ -28,6 +32,7 @@ mod release_edits;
 mod release_rebase;
 mod server;
 mod skips;
+mod stale_comments;
 mod steps;
 mod temp_files;
 mod util;
@@ -69,6 +74,23 @@ cargo xtask TASK [ARGS]  (or just check, just file-sizes, just release, just fuz
       Every file or folder that a comment or a doc names is there, written from the
       repo's root or from a folder the text's own file is in. Examples are listed in
       scripts/made-up-paths.txt (`PATH  # why`).
+
+  comments [--update]
+      Comments explain the code and don't excuse it (vendored code aside):
+      - A comment with TODO, FIXME, XXX, HACK, `hack`, `workaround`, `kludge` or `stopgap`
+        names its issue right after the word: TODO(#42), or workaround(owner/repo#42)
+        for another project's. In backticks a word is only talked about.
+      - Every `#[allow(...)]` and `#[expect(...)]` in Rust has a `reason = \"...\"`, and a
+        file has no more `allow`s than its line in scripts/comments.txt says.
+      - The comment in front of one Rust function or type is at most 8 lines, or the
+        number on its line there.
+      --update lowers the numbers to what there is now and drops the lines not needed.
+
+  stale-comments [BASE]
+      List the functions and types (Rust, WGSL, JavaScript, Python, YS) whose code
+      changed since BASE (default: where this branch left origin/main; uncommitted
+      changes count) while the comment in front of them didn't, to read again. It
+      only lists: it never fails on what it finds.
 
   licences
       Every crate in every Cargo.lock has a licence that deny.toml allows (needs
@@ -141,6 +163,8 @@ fn main() -> ExitCode {
         "check" => check::run(rest),
         "file-sizes" => file_sizes::run(rest),
         "paths" => paths::run(),
+        "comments" => comments::run(rest),
+        "stale-comments" => stale_comments::run(rest),
         "licences" => licences::run(),
         "wasm-sizes" => wasm_sizes::run(rest),
         "release" => release::run(rest),

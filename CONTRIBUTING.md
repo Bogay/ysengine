@@ -52,7 +52,7 @@ Where things are:
 | `examples/server/` | Example gay-server apps, each with its own `test/`; some are deployed as public demos; `relay` is the multiplayer relay |
 | `website/` | The project website, a gay-server app exported as static files |
 | `crates/tree-sitter-ys` | A tree-sitter grammar for YS, for ast-grep (`sgconfig.yml`, `scripts/ast-grep.sh`) and editor highlighting; not part of the engine |
-| `crates/xtask` | The repo's checks and release as a Rust program: `cargo xtask check`, `file-sizes`, `paths`, `licences`, `wasm-sizes`, `release` |
+| `crates/xtask` | The repo's checks and release as a Rust program: `cargo xtask check`, `file-sizes`, `paths`, `comments`, `stale-comments`, `licences`, `wasm-sizes`, `release` |
 | `crates/gay/tests/` | The engine's Rust integration tests (their files are in `tests/`) |
 | `tests/` | Test files: fonts and net fixtures; `tests/input/` has events and what each update makes of them, for both the desktop and the browser; `tests/server/` has the e2e tests of the example apps |
 | `build/` | Build-script code shared by the engine, crates/gay-core and web/engine (prelude, notices, precompile) |
@@ -110,6 +110,13 @@ The next, `cargo xtask paths`, fails on a comment or a doc that names a file or 
 there. Write a path from the repo's root (`crates/gay-render/src/mesh.rs`), or from the crate or
 plugin that the text is in. A path that is only an example goes in `scripts/made-up-paths.txt`.
 In a doc comment, link a Rust item (``[`Mesh`]``), which rustdoc checks, and not its file.
+
+Its `comments` step (`cargo xtask comments`) fails on a `TODO` or `workaround` in a comment that
+doesn't name its issue, on a lint switched off without a reason, and on more than 8 lines of comment
+in front of a Rust function or type (AGENTS.md, "Comments"). `scripts/comments.txt` lists what was
+there before; after you shorten a comment or drop an `allow`, run `cargo xtask comments --update`.
+`cargo xtask stale-comments` is no step of the check: it lists the comments to read again because the
+code under them changed.
 
 Its `licences` step (`cargo xtask licences`, needs cargo-deny) fails on a crate whose licence isn't in
 `deny.toml`, in any `Cargo.lock` of the repo. Pick another crate, or ask before allowing a new licence
@@ -169,7 +176,8 @@ display, a window under `xvfb-run` on a machine without one, or the browser thro
 Before a minor release (and after a big refactor merges), review code quality: duplicate
 helpers, stale comments, oversized files, inconsistent patterns. `just duplicate-code` lists the
 code that looks written twice, what saves most first; it only lists, so read each place and decide
-whether one helper is better. Fix what the review finds in small pull requests, then prepare the
+whether one helper is better. `just stale-comments vX.Y.0`, with the last minor release's tag, lists
+the comments that didn't change with their code. Fix what the review finds in small pull requests, then prepare the
 release.
 
 `cargo xtask release` (`just release`) prepares a release commit on the current branch. It

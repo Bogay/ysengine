@@ -49,11 +49,11 @@ impl Out {
     pub fn has_made(&self, _: &str) -> bool {
         match *self {}
     }
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "the same arguments as audio.rs's")]
     pub fn play(&mut self, _: What, _: &str, _: f32, _: f32, _: f32, _: Option<f64>, _: f32) -> Result<()> {
         match *self {}
     }
-    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::too_many_arguments, reason = "the same arguments as audio.rs's")]
     pub fn start(&mut self, _: What, _: &str, _: bool, _: f32, _: f32, _: f32, _: f32, _: Option<f64>, _: f32) -> Result<Handle> {
         match *self {}
     }

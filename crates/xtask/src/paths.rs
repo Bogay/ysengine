@@ -80,7 +80,7 @@ fn from_folders<'a>(file: &'a str, path: &'a str) -> impl Iterator<Item = String
 }
 
 /// The lines of a file that are for people, by number: a page's outside its code, else comments.
-fn prose<'a>(file: &str, text: &'a str) -> Vec<(usize, &'a str)> {
+pub fn prose<'a>(file: &str, text: &'a str) -> Vec<(usize, &'a str)> {
     let lines = text.lines().enumerate().map(|(i, l)| (i + 1, l));
     if file.ends_with(".md") {
         let mut code = false;
@@ -96,7 +96,11 @@ fn prose<'a>(file: &str, text: &'a str) -> Vec<(usize, &'a str)> {
     let (mark, after) = if slashes { ("//", " // ") } else { ("#", " # ") };
     lines
         .filter_map(|(i, l)| {
-            let whole = l.trim_start().strip_prefix(mark);
+            let l = l.trim_end();
+            let start = l.trim_start();
+            // A block comment's lines too, as JavaScript's `/** ... */` has them.
+            let block = || ["/*", "* "].iter().find_map(|b| start.strip_prefix(b)).filter(|_| slashes);
+            let whole = start.strip_prefix(mark).or_else(block);
             Some((i, whole.or_else(|| Some(&l[l.find(after)? + after.len()..]))?))
         })
         .collect()
@@ -126,7 +130,7 @@ fn paths<'a>(line: &'a str, tops: &BTreeSet<&str>) -> Vec<&'a str> {
 }
 
 /// The repo's files of these kinds, with those not added yet: the check runs before a commit.
-fn files(kinds: &[&str]) -> Result<BTreeSet<String>, String> {
+pub fn files(kinds: &[&str]) -> Result<BTreeSet<String>, String> {
     let out = Command::new("git").args(["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--"]).args(kinds).output().map_err(|e| format!("running git ls-files: {e}"))?;
     if !out.status.success() {
         return Err("git ls-files failed".into());
@@ -179,6 +183,7 @@ mod tests {
     #[test]
     fn only_comments_and_pages_are_read() {
         assert_eq!(prose("a.rs", "// one\nlet x = 1; // two\nlet y = \"http://a\";\n"), [(1, " one"), (2, "two")]);
+        assert_eq!(prose("a.js", "/** one\n * two\n */\nlet x = 1;\n"), [(1, "* one"), (2, "two")]);
         assert_eq!(prose("a.ys", "# one\nx =: 1 # two\ny =: \"#fff\"\n"), [(1, " one"), (2, "two")]);
         assert_eq!(prose("a.md", "one\n```bash\ntwo\n```\nthree\n"), [(1, "one"), (5, "three")]);
     }

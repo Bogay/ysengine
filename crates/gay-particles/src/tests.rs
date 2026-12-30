@@ -1,5 +1,4 @@
-// The flat shorthand spells pi out, as the YS prelude writes it.
-#![allow(clippy::approx_constant)]
+#![allow(clippy::approx_constant, reason = "the flat shorthand spells pi out, as the YS prelude writes it")]
 
 use super::*;
 use serde_json::json;

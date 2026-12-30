@@ -249,8 +249,7 @@ mod dim {
     }
 }
 
-// Each dimension builds its own copy of world.rs against its rapier crate.
-#[allow(clippy::duplicate_mod)]
+#[allow(clippy::duplicate_mod, reason = "each dimension builds its own copy against its rapier crate")]
 #[path = "world.rs"]
 mod world;
 pub use world::World;

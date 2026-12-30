@@ -362,7 +362,7 @@ fn place(w: &dyn Window, ask: &Ask, scale: f64, moves: bool, guess: (i32, i32)) 
 }
 
 /// Open a new extra window showing `canvas`.
-#[allow(clippy::too_many_arguments)]
+#[allow(clippy::too_many_arguments, reason = "the event loop's and wgpu's handles, which the caller borrows apart")]
 fn open(
     el: &dyn ActiveEventLoop,
     main: &dyn Window,

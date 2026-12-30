@@ -54,7 +54,7 @@ fn backend() -> Option<Box<dyn Backend>> {
     return Some(Box::new(win::Toasts::default()));
     #[cfg(all(feature = "notify", target_os = "macos"))]
     return Some(Box::new(mac::Notes::default()));
-    #[allow(unreachable_code)]
+    #[allow(unreachable_code, reason = "the platforms with notifications return above")]
     None
 }
 
@@ -64,7 +64,7 @@ fn backend() -> Option<Box<dyn Backend>> {
 pub fn daemon(args: impl Iterator<Item = String>) -> anyhow::Result<()> {
     #[cfg(all(feature = "notify", any(target_os = "linux", target_os = "freebsd", target_os = "openbsd", target_os = "netbsd")))]
     return later::daemon(args);
-    #[allow(unreachable_code)]
+    #[allow(unreachable_code, reason = "Linux and the BSDs return above")]
     {
         let _ = args;
         anyhow::bail!("notify-daemon is for Linux and the BSDs, built with the notify feature")
