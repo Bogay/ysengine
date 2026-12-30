@@ -158,3 +158,27 @@ fn fuzz_fixes_match_libys() {
         assert_eq!(got, want, "{src}");
     }
 }
+
+/// What the comparison with Babashka found (examples/babashka), with Clojure's answers. The first ones
+/// stopped the whole program.
+#[test]
+fn the_smallest_whole_number_divides() {
+    let mut rt = Runtime::new();
+    rt.load("(def least (- -9223372036854775807 1))").unwrap();
+    for (src, want) in [
+        ("(quot least -1)", "least"),
+        ("(rem least -1)", "0"),
+        ("(mod least -1)", "0"),
+        ("(abs least)", "least"),
+        ("(/ least -1)", "9223372036854775808.0"),
+        ("(div+ least -1)", "9223372036854775808.0"),
+        ("(disj nil 1)", "nil"),
+        // These counted past the largest number and round again, until the memory was gone.
+        ("(range 5 least least)", "[5 (+ least 5)]"),
+        ("(range 9223372036854775806 9223372036854775807 5)", "[9223372036854775806]"),
+    ] {
+        let got = rt.load(src).unwrap();
+        let want = rt.load(want).unwrap();
+        assert_eq!(got, want, "{src}");
+    }
+}

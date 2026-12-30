@@ -139,6 +139,10 @@ fuzz *args:
 duplicate-code *args: (build)
     target/release/gay script scripts/duplicate-code.ys {{args}}
 
+# Random programs in the VM and in Babashka, answers compared (crates/gay-ys/examples/babashka/README.md): just babashka [--seconds 60] [--seed 1]
+babashka *args:
+    scripts/babashka-compare.sh {{args}}
+
 # Mutation testing report (cargo-mutants) of gay-ys and gay-physics: just mutants [--since WHEN] [--weekly] [--engine N]
 mutants *args:
     cargo xtask mutants {{args}}

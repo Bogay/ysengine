@@ -293,6 +293,11 @@ pub(super) fn string_replace(a: &[Value], limit: usize) -> R<Value> {
                 Ok(Value::str(&out))
             } else {
                 let rep = to_str(&a[2]);
+                // Counting the matches is a second search, so only when the answer may be long.
+                if s.len().saturating_mul(rep.len()) > 1 << 20 {
+                    let more = re.find_iter(&s).take(limit).count().saturating_mul(rep.len());
+                    crate::eval::reserve(more, 1)?;
+                }
                 Ok(Value::str(&re.replacen(&s, limit, rep.as_str())))
             }
         }
@@ -302,6 +307,10 @@ pub(super) fn string_replace(a: &[Value], limit: usize) -> R<Value> {
                 Some(f) => to_str(&call(&f, &[Value::str(&pat)])?),
                 None => to_str(&a[2]),
             };
+            if rep.len() > pat.len() {
+                let more = s.matches(pat.as_str()).take(limit).count().saturating_mul(rep.len());
+                crate::eval::reserve(more.saturating_add(s.len()), 1)?;
+            }
             Ok(Value::str(&s.replacen(pat.as_str(), &rep, limit)))
         }
     }

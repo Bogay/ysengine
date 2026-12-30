@@ -126,6 +126,12 @@ What runs is "all of YS minus a named list" (design doc, section 5).
   `Class.` are compile errors), protocols, records, types, multimethods,
   futures, agents, refs, dynamic `binding`, ratios and big numbers, and I/O.
 
+## Compared with Babashka
+
+`just babashka` runs random programs here and in Babashka and compares the answers, every night too.
+[`examples/babashka/README.md`](examples/babashka/README.md) says how, and lists where our answers differ
+from Clojure's on purpose.
+
 ## Parity with libys
 
 Until shortly after 0.3.0, `scripts/parity.sh` ran every game, the editor and every

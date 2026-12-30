@@ -143,7 +143,8 @@ pub(super) fn install() {
             if *y == 0 {
                 err("divide by zero")
             } else {
-                Ok(Value::Int(x / y))
+                // As in Java, the smallest number divided by -1 is itself.
+                Ok(Value::Int(x.wrapping_div(*y)))
             }
         }
         _ => Ok(Value::Float((flt(&a[0])? / flt(&a[1])?).trunc())),
@@ -153,14 +154,14 @@ pub(super) fn install() {
             if *y == 0 {
                 err("divide by zero")
             } else {
-                Ok(Value::Int(x % y))
+                Ok(Value::Int(x.wrapping_rem(*y)))
             }
         }
         _ => Ok(Value::Float(flt(&a[0])? % flt(&a[1])?)),
     });
     native!("mod", |a| modulo(&a[0], &a[1]));
     native!("abs", |a| match &a[0] {
-        Value::Int(i) => Ok(Value::Int(i.abs())),
+        Value::Int(i) => Ok(Value::Int(i.wrapping_abs())),
         x => Ok(Value::Float(flt(x)?.abs())),
     });
     native!("max", |a| {

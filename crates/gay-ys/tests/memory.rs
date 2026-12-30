@@ -30,6 +30,12 @@ fn runaway() {
          (defn zero-step [] [(count (range 0 10 0)) (count (range 0.0 1.0 0.0))])
          (defn big-repeat [] (count (repeat 400000000 :x)))
          (defn big-string [] (count (mul+ \"abcdefgh\" 400000000)))
+         (defn big-join [] (count (clojure.string/join (mul+ \"ab\" 10000000) (range 100))))
+         (defn big-join-items [] (count (clojure.string/join (repeat 100 (mul+ \"ab\" 10000000)))))
+         (defn big-replace [] (count (clojure.string/replace (mul+ \"a\" 100) \"a\" (mul+ \"ab\" 10000000))))
+         (defn big-replace-regex [] (count (clojure.string/replace (mul+ \"a\" 100) #\"a\" (mul+ \"ab\" 10000000))))
+         (defn big-str [] (count (apply str (repeat 100 (mul+ \"ab\" 10000000)))))
+         (defn big-characters [] (count (mapv str (mul+ \"abcdefgh\" 6000000))))
          (defn small [] (count (range 1000)))",
     )
     .unwrap();
@@ -43,12 +49,20 @@ fn runaway() {
         "big-range",
         "big-repeat",
         "big-string",
+        "big-join",
+        "big-join-items",
+        "big-replace",
+        "big-replace-regex",
+        "big-str",
+        "big-characters",
     ] {
+        gay_ys::mem::reset_peak();
         let t = std::time::Instant::now();
         let e = gay_ys::eval::with_time_limit(60_000.0, || rt.call(name, &[])).unwrap_err();
         assert_eq!(e.kind, ErrorKind::OutOfMemory, "{name}: {e}");
         assert!(e.message.contains("memory went over its limit"), "{name}: {e}");
         assert!(t.elapsed().as_secs() < 20, "{name} took {:?}", t.elapsed());
+        assert!(gay_ys::mem::peak() < base + 256 * MB, "{name}: {} MB at its most", gay_ys::mem::peak() / MB);
         // What it built is freed on the way out.
         assert!(
             gay_ys::mem::live() < base + 16 * MB,
