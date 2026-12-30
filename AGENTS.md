@@ -101,10 +101,22 @@ A change a game author could notice gets a file in `changelog.d/` (`<name>.<kind
 - Keep pull requests small enough to review: plan work over 800 lines of code as several, and over
   1,500 say why it isn't split and in which order to read it. `cargo xtask pr-size` counts
   (CONTRIBUTING.md, "The size of a pull request").
+- When YS or the engine surprises you, or you are about to write a workaround, read the `/quirk` skill
+  (`.claude/skills/quirk/SKILL.md`) first.
 - Before each minor release, and after a big refactor merges (a crate split, a replaced subsystem),
   review code quality: duplicate helpers (`just duplicate-code` lists candidates), stale comments,
   oversized files, inconsistent patterns. Fix what it finds in small pull requests before the
   release is prepared (CONTRIBUTING.md, "Making a release").
+
+## Merging
+
+GAYtekeeper, the merge queue, merges this repo's pull requests (apps/gaytekeeper/README.md).
+
+- After its review, an independent pull request is merged by the comment `gaytekeeper r+`, never by hand.
+- Stacked pull requests are merged by hand, and only while nothing is in the queue: when main moves,
+  the queue starts its test again.
+- A release's pull request is merged by hand too, by a person: merging it publishes the release
+  (CONTRIBUTING.md, "Making a release").
 
 ## Comments
 
