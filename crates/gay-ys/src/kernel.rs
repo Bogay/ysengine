@@ -1,8 +1,8 @@
 //! `defkernel`: a function that runs as a flat list of steps on plain numbers.
 //!
 //! A kernel is an ordinary function. The first call runs its body with symbols for the
-//! arguments ([`compile`]): the calls in it are written out in place, what is known is worked
-//! out, and what is left is a list of additions, products, reads and comparisons ([`ops`])
+//! arguments (`compile`): the calls in it are written out in place, what is known is worked
+//! out, and what is left is a list of additions, products, reads and comparisons (`ops`)
 //! that a small loop runs, with no maps or vectors made on the way.
 //!
 //! It gives exactly what the function gives. A step that meets something its numbers can't
