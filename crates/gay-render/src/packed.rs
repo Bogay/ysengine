@@ -134,11 +134,13 @@ impl<'a> Node<'a> for Packed<'a> {
     type Entries = Entries<'a>;
 
     fn get(self, k: &str) -> Option<Self> {
+        // Compared as bytes: a command is asked for dozens of keys, and most of them
+        // differ in length already.
         let mut it = self.entries()?;
         while it.left > 0 && it.at < it.end {
-            let (key, v) = str_at(it.buf, it.at)?;
+            let v = it.at + 4 + u32_at(it.buf, it.at)?;
             let p = Packed { buf: self.buf, at: v };
-            if key == k {
+            if it.buf.get(it.at + 4..v)? == k.as_bytes() {
                 return Some(p);
             }
             it.at = p.end();
@@ -184,6 +186,28 @@ impl<'a> Node<'a> for Packed<'a> {
             return None;
         }
         self.body().map(|(n, _, _)| n)
+    }
+    /// Every number takes nine bytes, so a list of `n` items in `9 n` bytes has them at
+    /// known places; any other tag there is a list of something else.
+    fn numbers(self) -> Option<Vec<f32>> {
+        if self.tag() != LIST {
+            return None;
+        }
+        let (n, at, end) = self.body()?;
+        let (items, rest) = self.buf.get(at..end)?.as_chunks::<9>();
+        if items.len() != n || !rest.is_empty() {
+            return None;
+        }
+        let mut out = Vec::with_capacity(n);
+        for &[tag, a, b, c, d, e, f, g, h] in items {
+            let bytes = [a, b, c, d, e, f, g, h];
+            out.push(match tag {
+                FLOAT => f64::from_le_bytes(bytes) as f32,
+                INT => i64::from_le_bytes(bytes) as f64 as f32,
+                _ => return None,
+            });
+        }
+        Some(out)
     }
     fn entries(self) -> Option<Entries<'a>> {
         if self.tag() != MAP {

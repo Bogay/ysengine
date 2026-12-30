@@ -569,6 +569,9 @@ fn batch_nums<'a, N: Node<'a>>(v: N, per: usize, what: &str) -> Result<Vec<f32>,
     if n % per != 0 {
         return Err(format!("{what} needs {per} numbers per item, got {n} numbers"));
     }
+    if let Some(all) = v.numbers() {
+        return Ok(all);
+    }
     let mut nums = Vec::with_capacity(n);
     for x in a {
         nums.push(x.as_f64().ok_or_else(|| format!("{what}: {} is not a number", x.to_json()))? as f32);
