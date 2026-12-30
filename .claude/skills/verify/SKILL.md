@@ -105,5 +105,6 @@ Give a short table of what ran, with `ok`, `FAIL` or `skip`, the time it took, a
 reason for each skip. Then how many comments step 3 listed and which you changed, and a line on
 what you saw in step 5, with the screenshots attached.
 Add what `cargo xtask pr-size` prints, and act on its advice before you open the pull request.
+Say whether you hit a quirk of YS or the engine, and which step of `/quirk` it reached.
 Say a change is verified only when every step that applies passed. A skipped step that
 applies to the change, such as no `web/engine/pkg` for a `web/` change, means it's not verified yet.
