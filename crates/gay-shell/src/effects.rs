@@ -61,6 +61,7 @@ effects! {
     Log "log",
     MeshMake "mesh-make",
     MeshFree "mesh-free",
+    ImageMake "image-make",
     ImageDrop "image-drop",
     FontFallback "font-fallback",
     Title "title",
@@ -164,6 +165,7 @@ impl Effect {
             | Effect::PackForget
             | Effect::MeshMake
             | Effect::MeshFree
+            | Effect::ImageMake
             | Effect::ImageDrop
             | Effect::FontFallback
             | Effect::Title

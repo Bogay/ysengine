@@ -63,9 +63,9 @@ impl Runner {
         let fx = self.game.update(&input);
         host_after(&mut self.hosts, &self.game, self.gpu.as_mut(), &input, &fx, &places);
         for e in &fx {
-            if e.get("mesh-make").is_some() || e.get("mesh-free").is_some() {
+            if ["mesh-make", "mesh-free", "image-make"].iter().any(|k| e.get(k).is_some()) {
                 match self.gpu.as_mut() {
-                    Some(g) => g.mesh_effect(e),
+                    Some(g) => g.made_effect(e),
                     None => self.meshes.push(e.clone()),
                 }
             } else if let Some(m) = e.get("log") {
@@ -159,7 +159,7 @@ impl Runner {
             let (g, _) = pollster::block_on(gpu::Gpu::new(&self.instance, None, None, gay_core::packs::GameAssets(self.assets.clone())))?;
             let g = self.gpu.insert(g);
             for e in std::mem::take(&mut self.meshes) {
-                g.mesh_effect(&e);
+                g.made_effect(&e);
             }
         }
         // The hosted game shows the scene as it is now: let it finish what

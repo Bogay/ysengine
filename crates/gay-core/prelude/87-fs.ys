@@ -26,7 +26,8 @@ defn fs-list(id path=""):
 # Read a file as "text", "yaml" or "json" (by default from its extension):
 # the answer is {"text" s} or {"data" d}. "image" (a .png's default) reads a
 # PNG's size: {"data" {"size" [w h]}}. "bytes" reads any file as it is:
-# {"bytes" base64 "size" n} (fs-read-bytes, fs-bytes).
+# {"bytes" base64 "size" n} (fs-read-bytes, fs-bytes). "picture" reads a PNG
+# or JPEG as a clean PNG: {"bytes" base64 "size" [w h]} (fs-read-picture).
 defn fs-read(id path as=nil):
   =>: hash-map("fs" "read" "id" id "path" path "as" (as || fs-impl-kind(path)))
 
@@ -138,6 +139,17 @@ defn fs-offer(id path name=nil):
 # {"name" n "file" handle "size" bytes}, the handle for http-upload.
 defn fs-open-file(id accept=[] as="text"):
   hash-map("fs" "open-file" "id" id "accept" vec(accept) "as" as)
+
+# Ask the player for a picture (PNG or JPEG), written anew as a PNG of its pixels
+# alone: upright, without the place a photo notes, its longest side at most side
+# (512; up to 2048). Answers {"bytes" base64 "size" [w h] "name" n}, or
+# {"cancelled" true}. image-make draws the bytes.
+#   fx(s fs-open-picture("pick" 256))
+defn fs-open-picture(id side=512):
+  assoc(fs-open-file(id [".png" ".jpg" ".jpeg"] "picture") "side" side)
+
+# fs-open-picture for a file of the game's own, such as a canvas it saved.
+defn fs-read-picture(id path side=512): assoc(fs-read(id path "picture") "side" side)
 
 # Ask for a handle to a file the game wrote under user://, to send it with
 # http-upload, http-put-file or http-file. Answers as fs-open-file "file"

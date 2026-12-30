@@ -201,6 +201,17 @@ impl Gpu {
         self.reload_assets();
     }
 
+    /// What a game makes from data of its own: a `mesh-make`, `mesh-free` or `image-make` effect.
+    pub fn made_effect(&mut self, e: &serde_json::Value) {
+        if e.get("image-make").is_none() {
+            return self.mesh_effect(e);
+        }
+        match crate::load::load::<crate::load_media::ImageMake>(e) {
+            Ok(m) => self.add_image(&m.name, m.image),
+            Err(err) => gay_formats::note!("{err}"),
+        }
+    }
+
     /// A `mesh-make` or `mesh-free` effect (crates/gay-formats/src/load.rs `MeshVerts`): upload
     /// the mesh under its name, replacing any mesh of that name, or drop it.
     /// Draw commands find it by name like an asset mesh. Bad data is

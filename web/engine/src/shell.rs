@@ -147,8 +147,8 @@ fn page(effect: Effect, hosted: bool) -> Option<&'static str> {
         Effect::Log => ("log", true),
         Effect::CmdReply => ("cmdReply", true),
         Effect::UpdateAgain | Effect::WakeIn => ("schedule", true),
-        // Its host's renderer makes its meshes.
-        Effect::MeshMake | Effect::MeshFree => ("mesh", true),
+        // Its host's renderer makes a hosted game's meshes, and no pictures (web/host-meshes.js).
+        Effect::MeshMake | Effect::MeshFree | Effect::ImageMake => ("mesh", true),
         Effect::Source => ("source", true),
         Effect::Video => ("video", true),
         Effect::Notify => ("notify", true),

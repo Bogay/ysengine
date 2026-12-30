@@ -35,9 +35,10 @@ fn init_meshes_come_out_for_the_window() {
     let mut game = Game::open(&dir, 1, Saves::default()).unwrap();
     assert!(game.error.is_none(), "{:?}", game.error);
     game.init_late.push(json!({"volume": 0.5}));
+    game.init_late.push(json!({"image-make": "a", "bytes": ""}));
     let made = game.take_init_meshes();
-    assert_eq!(made.len(), 1, "{made:?}");
-    assert_eq!(made[0]["mesh-make"], "terrain");
+    assert_eq!(made.len(), 2, "{made:?}");
+    assert_eq!((&made[0]["mesh-make"], &made[1]["image-make"]), (&json!("terrain"), &json!("a")));
     assert_eq!(game.init_late, [json!({"volume": 0.5})]);
     assert!(game.take_init_meshes().is_empty());
 }

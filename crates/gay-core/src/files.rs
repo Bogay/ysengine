@@ -294,7 +294,7 @@ impl Files {
                 let bytes = std::fs::read(&at).map_err(|e| req.io_error("offer", e.kind() == std::io::ErrorKind::NotFound, &e.to_string()))?;
                 crate::dialogs::Job::Save { name, bytes }
             }
-            Op::OpenFile { accept, as_ } => crate::dialogs::Job::Open { accept, as_ },
+            Op::OpenFile { accept, as_, side } => crate::dialogs::Job::Open { accept, as_, side },
             _ => return Err(format!("{}: not a dialog", req_op(r))),
         })
     }
@@ -378,9 +378,9 @@ impl Files {
                 }
                 Ok(fs_check::list_answer(entries))
             }
-            Op::Read { as_, ordered } => {
+            Op::Read { as_, ordered, side } => {
                 let bytes = std::fs::read(&at).map_err(|e| io("read", e))?;
-                fs_check::read_answer(bytes, as_.as_deref(), &req.shown, *ordered)
+                fs_check::read_answer(bytes, as_.as_deref(), &req.shown, *ordered, *side)
             }
             Op::Write { text } => {
                 // Over a YAML file that is there, keep its key order.
@@ -899,6 +899,27 @@ mod tests {
         ]));
         assert_eq!(a["ok"], json!({"data": {"size": [3, 2], "alpha": ["0f0", "007"]}}));
         assert_eq!(a["huge"], json!({"error": "read huge.png: 2048x1024 is too big to read as alpha (at most 1048576 pixels)"}));
+    }
+
+    #[test]
+    fn a_picture_is_read_as_a_clean_png() {
+        let root = tmp("picture");
+        let mut f = Files::new(&root, Access::Read);
+        image::RgbImage::from_pixel(40, 20, image::Rgb([9, 8, 7])).save(root.join("cat.png")).unwrap();
+        std::fs::write(root.join("no.png"), b"GIF89a").unwrap();
+        let a = ask(&mut f, json!([
+            {"fs": "read", "id": "ok", "path": "cat.png", "as": "picture", "side": 10},
+            {"fs": "read", "id": "whole", "path": "cat.png", "as": "picture"},
+            {"fs": "read", "id": "no", "path": "no.png", "as": "picture"},
+            {"fs": "read", "id": "side", "path": "cat.png", "as": "bytes", "side": 10},
+            {"fs": "read", "id": "large", "path": "cat.png", "as": "picture", "side": 4000},
+        ]));
+        assert_eq!((&a["ok"]["size"], &a["whole"]["size"]), (&json!([10, 5]), &json!([40, 20])));
+        let png = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, a["ok"]["bytes"].as_str().unwrap()).unwrap();
+        assert_eq!(image::load_from_memory(&png).unwrap().into_rgb8().get_pixel(9, 4).0, [9, 8, 7]);
+        assert_eq!(a["no"]["error"], "read no.png: not a PNG or JPEG image");
+        assert!(a["side"]["error"].as_str().unwrap().contains("goes with"), "{a}");
+        assert!(a["large"]["error"].as_str().unwrap().contains("1 to 2048"), "{a}");
     }
 
     #[test]

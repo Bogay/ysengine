@@ -22,7 +22,7 @@ pub enum Job {
     Save { name: String, bytes: Vec<u8> },
     /// Read a file the player picks, as a `read` with `as_` would, offering
     /// files with the `accept` extensions (".yaml"; empty: any).
-    Open { accept: Vec<String>, as_: Option<String> },
+    Open { accept: Vec<String>, as_: Option<String>, side: Option<u32> },
 }
 
 /// Where a platform sends a dialog's answer, once the player chose.
@@ -91,7 +91,7 @@ mod tests {
             }
         }
         let mut d = Dialogs::default();
-        d.start("pick".into(), Job::Open { accept: vec![], as_: None }, &Cancels);
+        d.start("pick".into(), Job::Open { accept: vec![], as_: None, side: None }, &Cancels);
         assert_eq!(Value::Object(d.poll()), json!({"pick": {"cancelled": true}}));
         assert!(d.poll().is_empty());
 

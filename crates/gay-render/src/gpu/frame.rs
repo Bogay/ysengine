@@ -204,7 +204,7 @@ impl Gpu {
         self.spare_slots.push(id);
     }
 
-    /// An image fetched over http (`"as" "image"`, crates/gay-http/src/lib.rs), drawn by
+    /// An image fetched over http (`"as" "image"`, crates/gay-http/src/lib.rs) or made by the game (`image-make`), drawn by
     /// `name` from now on in place of `assets/<name>.png`; one of the same
     /// name is replaced.
     pub fn add_image(&mut self, name: &str, img: image::RgbaImage) {
@@ -266,7 +266,7 @@ impl Gpu {
         copy.png()
     }
 
-    /// An `image-drop` effect: forget an image fetched over http.
+    /// An `image-drop` effect: forget an image fetched over http or made by the game.
     pub fn drop_image(&mut self, name: &str) {
         self.drop_live(name);
         if self.net_images.remove(name).is_some()

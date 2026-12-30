@@ -138,7 +138,7 @@ export class Folder {
         return JSON.parse(m.fsList(JSON.stringify(entries.map((e) => [e.name, e.dir, e.size]))));
       }
       case 'read':
-        return JSON.parse(m.fsRead(req.as ?? undefined, req.shown, await io('read', () => f.readBytes(parts)), req.ordered === true));
+        return JSON.parse(m.fsRead(req.as ?? undefined, req.shown, await io('read', () => f.readBytes(parts)), req.ordered === true, req.side ?? undefined));
       case 'write': {
         // Over a YAML file that is there, write only what changed (fs_check.rs `rewrite_over`).
         let text = req.text;
@@ -195,7 +195,7 @@ export class Folder {
         const file = pickedFile(req.file);
         if (!file) throw new Error(`copy: no picked file ${JSON.stringify(req.file)} (handles last until the page closes; pick it again with open-file "as" "file")`);
         if (file.size > MAX_OPEN) throw new Error(`copy: the picked file ${file.name} is ${file.size} bytes, more than the ${MAX_OPEN} a copy takes`);
-        await io('copy', async () => f.write(parts, new Uint8Array(await file.arrayBuffer())));
+        await io('copy', async () => f.write(parts, new Uint8Array(await file.arrayBuffer()), req.side ?? undefined));
         return { ok: true };
       }
       case 'delete':
@@ -309,7 +309,7 @@ export async function fileDialog(m, folder, req, win = globalThis) {
     }
     // "as" "file": a handle to send it by (web/picked.js), not its bytes.
     if (req.as === 'file') return { name: file.name, file: pick(file), size: file.size };
-    return JSON.parse(m.fsOpened(req.as ?? undefined, file.name, new Uint8Array(await file.arrayBuffer())));
+    return JSON.parse(m.fsOpened(req.as ?? undefined, file.name, new Uint8Array(await file.arrayBuffer()), req.side ?? undefined));
   }
   let bytes;
   if (req.op === 'offer') {

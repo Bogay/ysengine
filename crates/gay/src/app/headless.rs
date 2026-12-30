@@ -59,7 +59,7 @@ impl Headless {
         let (mut gpu, _) = pollster::block_on(gay_render::gpu::Gpu::new(&instance, None, None, packs::GameAssets::of(&game.dir)))?;
         // As a window does: init's meshes exist before tick 0 is drawn.
         for e in game.take_init_meshes() {
-            gpu.mesh_effect(&e);
+            gpu.made_effect(&e);
         }
         gpu.vfx_quality = vfx_quality;
         let size = (game.config.width, game.config.height);

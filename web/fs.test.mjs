@@ -72,7 +72,7 @@ check('read yaml', a.y, { data: { id: 'x', pos: [1, 2.5] } });
 check('read text', a.t, { text: 'hi' });
 check('read json', a.j, { data: { a: [true], b: 1 } });
 check('not found', a.gone, { error: 'read nope.txt: not found' });
-check('unknown as', a.as, { error: 'read: unknown "as" "toml" (use text, yaml, json, bytes, image or alpha)' });
+check('unknown as', a.as, { error: 'read: unknown "as" "toml" (use text, yaml, json, bytes, image, alpha or picture)' });
 check('not a PNG', a.img, { error: 'read notes.txt: not a PNG image' });
 check('a number id, a path out', /no empty, \. or \.\./.test(a['7'].error), true);
 a = await f.answer([
@@ -402,6 +402,9 @@ check('no files.json', await shippedFiles({ gameUrl: new URL("http://x/other/") 
   // "as" "file": a handle to the File (web/picked.js), not its bytes.
   const picture = new File([new Uint8Array([1, 2, 3])], 'cat.png', { type: 'image/png' });
   const handled = await ask({ fs: 'open-file', as: 'file' }, { document: fakeDoc(picture) });
+  const dot = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
+  const pic = await ask({ fs: 'open-file', as: 'picture', side: 8 }, { document: fakeDoc({ name: 'dot.png', size: dot.length, arrayBuffer: async () => dot }) });
+  check('open-file as picture', [pic.name, pic.size, pic.bytes?.startsWith('iVBORw0KGgo')], ['dot.png', [1, 1], true]);
   check('open-file as file', [handled.name, handled.size, /^file-\d+-[0-9a-f]{8}$/.test(handled.file)], ['cat.png', 3, true]);
   check('the handle names the File', pickedFile(handled.file) === picture, true);
   check('a bad request', (await ask({ fs: 'save-as', text: 'x' }, plain)).error, 'save-as needs a name to offer, like "level.yaml"');

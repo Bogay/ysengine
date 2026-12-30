@@ -392,7 +392,8 @@ the request's `timeout`. In the browser it answers an error for now.
 | `http-multipart(id url fields headers=nil)` | a multipart/form-data POST |
 | `http-file(file name=nil type=nil)` | a multipart field for a picked file: `{"file" file ...}` |
 | `http-image(id url name headers=nil)` | a GET answered with an image drawn by `name` (see [Images](#images)) |
-| `image-drop(name)` | the effect that forgets that image |
+| `image-make(name bytes)` | the effect that draws a picture from its bytes by `name` (see [Pictures from bytes](../drawing.md#pictures-from-bytes)) |
+| `image-drop(name)` | the effect that forgets an image of either |
 | `http-secret(name)` | a header value naming a stored secret: `{"secret" name}` |
 | `secret-set(name value)` | the effect that keeps a secret (nil or `""` forgets it) |
 | `secret-make(name)` | the effect that keeps a random secret the engine makes, unless one is kept by that name |

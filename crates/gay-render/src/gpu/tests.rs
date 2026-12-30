@@ -259,6 +259,13 @@ fn http_images_draw_by_name_until_dropped() {
     gpu.add_image("tile", solid([255, 0, 0, 255]));
     assert_eq!(draw(&mut gpu).get_pixel(16, 16).0, [255, 0, 0, 255], "drawn by its name");
     let id = gpu.by_name["tile"].unwrap();
+    // A picture that the game makes is one too, and a bad one changes nothing.
+    let mut png = std::io::Cursor::new(Vec::new());
+    solid([0, 255, 0, 255]).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let b64 = base64::Engine::encode(&base64::engine::general_purpose::STANDARD, png.get_ref());
+    gpu.made_effect(&serde_json::json!({"image-make": "tile", "bytes": b64}));
+    gpu.made_effect(&serde_json::json!({"image-make": "tile", "bytes": "AAAA"}));
+    assert_eq!(draw(&mut gpu).get_pixel(16, 16).0, [0, 255, 0, 255], "made");
     // The same name again replaces it; a code reload keeps it.
     gpu.add_image("tile", solid([0, 0, 255, 255]));
     assert_eq!(draw(&mut gpu).get_pixel(16, 16).0, [0, 0, 255, 255], "replaced");

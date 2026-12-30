@@ -14,6 +14,7 @@ http-test-in =:: {"http": {"top": {"ok": true, "status": 200, "body": [{"name": 
   expect("secret-make" secret-make("key") {"secret" "make" "name" "key"})
   expect("secret-make for hosts" secret-make("key" ["s.dev"]) {"secret" "make" "name" "key" "hosts" ["s.dev"]})
   expect("server-hosts" mapv(server-hosts ["https://S.dev" "http://localhost:8788/api/" "s.dev?x" "http://[::1]:80/a"]) [["s.dev"] ["localhost:8788"] ["s.dev"] ["[::1]:80"]])
+  expect("image-make" image-make("a" "AAAA") {"image-make" "a" "bytes" "AAAA"})
   expect("http-answer" get(http-answer(http-test-in "gone") "status") 404)
   expect("http-answer none" http-answer(http-test-in "other") nil)
   expect("http-answer no http" http-answer({} "top") nil)

@@ -64,6 +64,9 @@ impl NetImage {
     }
 }
 
+mod picture;
+pub use picture::*;
+
 #[cfg(feature = "qr")]
 mod qr_codes;
 #[cfg(feature = "qr")]

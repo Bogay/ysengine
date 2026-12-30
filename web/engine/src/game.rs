@@ -987,7 +987,7 @@ impl WebGame {
         self.game.has_load_requests()
     }
 
-    /// Init's `mesh-make` and `mesh-free` effects, as JSON text, taken out
+    /// Init's `mesh-make`, `mesh-free` and `image-make` effects, as JSON text, taken out
     /// of the ones the first update returns: the page's renderer applies
     /// them before the first frame.
     #[wasm_bindgen(js_name = takeInitMeshes)]

@@ -191,10 +191,10 @@ pub fn rewrite_over(r: &Value, old: &str) -> Option<String> {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Op {
     List,
-    /// `as`: text (also when missing), yaml, json, image or alpha; checked when
+    /// `as`: text (also when missing), yaml, json, image, alpha or picture; checked when
     /// the bytes are there (`read_answer`). `ordered`: yaml and json maps
-    /// keep the file's key order (#494).
-    Read { as_: Option<String>, ordered: bool },
+    /// keep the file's key order (#494). `side`: the longest of `as: picture`.
+    Read { as_: Option<String>, ordered: bool, side: Option<u32> },
     /// A read of an engine file (`engine://notices.yaml`): the caller
     /// answers it from `engine_answer`, with no folder.
     Engine { as_: Option<String> },
@@ -244,7 +244,7 @@ pub enum Op {
     Offer { name: String },
     /// `open-file`: ask the player for a file, read `as` a `read` would;
     /// `accept` lists the extensions offered (".yaml"), or is empty for any.
-    OpenFile { accept: Vec<String>, as_: Option<String> },
+    OpenFile { accept: Vec<String>, as_: Option<String>, side: Option<u32> },
 }
 
 /// The fs operations that ask the player through a dialog (desktop) or the
@@ -426,8 +426,8 @@ pub fn saved_answer(name: &str) -> Value {
 
 /// The answer to an `open-file`: the file's name and what a `read` would
 /// answer for its bytes.
-pub fn opened_answer(name: &str, bytes: Vec<u8>, as_: Option<&str>) -> Result<Value, String> {
-    let mut a = read_answer(bytes, as_, name, false)?;
+pub fn opened_answer(name: &str, bytes: Vec<u8>, as_: Option<&str>, side: Option<u32>) -> Result<Value, String> {
+    let mut a = read_answer(bytes, as_, name, false, side)?;
     if let Value::Object(m) = &mut a {
         m.insert("name".into(), name.into());
     }
@@ -548,7 +548,10 @@ fn check_in_folder(r: &Value, rules: &Rules) -> Result<Request, String> {
                 Some(Value::Bool(true)) => true,
                 Some(other) => return Err(format!("read: \"ordered\" wants true or false, not {other}")),
             };
-            Op::Read { as_: r.get("as").and_then(Value::as_str).map(str::to_string), ordered }
+            {
+                let as_ = r.get("as").and_then(Value::as_str).map(str::to_string);
+                Op::Read { side: side_of(r, as_.as_deref(), "read")?, as_, ordered }
+            }
         }
         "write" => {
             writable(path, rules)?;
@@ -658,11 +661,24 @@ fn dialog(op: &str, path: &str, r: &Value, rules: &Rules) -> Result<Request, Str
             let accept = accept_list(r.get("accept"))?;
             let as_ = match r.get("as") {
                 None | Some(Value::Null) => None,
-                Some(Value::String(a)) if matches!(a.as_str(), "text" | "yaml" | "json" | "bytes" | "image" | "file") => Some(a.clone()),
-                Some(other) => return Err(format!("open-file: as is text, yaml, json, bytes, image or file, not {other}")),
+                Some(Value::String(a)) if matches!(a.as_str(), "text" | "yaml" | "json" | "bytes" | "image" | "picture" | "file") => Some(a.clone()),
+                Some(other) => return Err(format!("open-file: as is text, yaml, json, bytes, image, picture or file, not {other}")),
             };
-            Ok(Request { op: Op::OpenFile { accept, as_ }, path: String::new(), at: root, shown: ".".into() })
+            let side = side_of(r, as_.as_deref(), "open-file")?;
+            Ok(Request { op: Op::OpenFile { accept, as_, side }, path: String::new(), at: root, shown: ".".into() })
         }
+    }
+}
+
+/// The `"side"` of an `"as" "picture"`: the most pixels its longest side may have.
+fn side_of(r: &Value, as_: Option<&str>, what: &str) -> Result<Option<u32>, String> {
+    match r.get("side") {
+        None | Some(Value::Null) => Ok(None),
+        Some(_) if as_ != Some("picture") => Err(format!("{what}: \"side\" goes with \"as\" \"picture\"")),
+        Some(v) => match v.as_u64() {
+            Some(n @ 1..=2048) => Ok(Some(n as u32)),
+            _ => Err(format!("{what}: \"side\" is a whole number from 1 to 2048, not {v}")),
+        },
     }
 }
 
@@ -694,9 +710,9 @@ pub fn list_answer(mut entries: Vec<(String, bool, u64)>) -> Value {
 
 /// A `read` answer from the file's bytes: text, data or a PNG's size
 /// (crates/gay-formats/src/load.rs `FsRead`, the fuzzed parser). `ordered`: maps keep the
-/// file's key order, as `gay_ys::value::ORDERED` maps.
-pub fn read_answer(bytes: Vec<u8>, as_: Option<&str>, shown: &str, ordered: bool) -> Result<Value, String> {
-    crate::load::load::<crate::load::FsRead>(crate::load::FsInput { bytes, as_, shown, ordered }).map(|d| d.0).map_err(|e| e.0)
+/// file's key order, as `gay_ys::value::ORDERED` maps. `side`: the longest of `as: picture`.
+pub fn read_answer(bytes: Vec<u8>, as_: Option<&str>, shown: &str, ordered: bool, side: Option<u32>) -> Result<Value, String> {
+    crate::load::load::<crate::load::FsRead>(crate::load::FsInput { bytes, as_, shown, ordered, side }).map(|d| d.0).map_err(|e| e.0)
 }
 
 /// The answer to a read of an engine file (`Op::Engine`; `shown` is its
@@ -712,7 +728,7 @@ pub fn engine_answer(as_: Option<&str>, shown: &str, text: Option<&str>) -> Resu
         SYSTEM_FILE | LOG_FILE => text.ok_or_else(|| format!("read {shown}: not known here"))?,
         _ => engine_notices(),
     };
-    read_answer(text.as_bytes().to_vec(), as_, shown, false)
+    read_answer(text.as_bytes().to_vec(), as_, shown, false, None)
 }
 
 /// The engine's own files a game can read.
@@ -922,7 +938,7 @@ mod tests {
         let renamed = check(&json!({"fs": "offer", "path": "out/a.svg", "name": "board.svg"}), &ALL).unwrap();
         assert_eq!(renamed.op, Op::Offer { name: "board.svg".into() });
         let open = check(&json!({"fs": "open-file", "accept": [".YAML", ".yml"], "as": "yaml"}), &ALL).unwrap();
-        assert_eq!(open.op, Op::OpenFile { accept: vec![".yaml".into(), ".yml".into()], as_: Some("yaml".into()) });
+        assert_eq!(open.op, Op::OpenFile { accept: vec![".yaml".into(), ".yml".into()], as_: Some("yaml".into()), side: None });
         assert!(is_dialog(&json!({"fs": "offer"})) && !is_dialog(&json!({"fs": "read"})));
         for (r, why) in [
             (json!({"fs": "save-as", "text": "x"}), "needs a name"),
@@ -934,18 +950,18 @@ mod tests {
             (json!({"fs": "offer", "path": "engine://notices.yaml"}), "engine's file"),
             (json!({"fs": "open-file", "accept": "yaml"}), "must be a list"),
             (json!({"fs": "open-file", "accept": ["yaml"]}), "extensions like"),
-            (json!({"fs": "open-file", "as": "blob"}), "text, yaml, json, bytes, image or file"),
+            (json!({"fs": "open-file", "as": "blob"}), "text, yaml, json, bytes, image, picture or file"),
         ] {
             let e = err(r.clone(), &ALL);
             assert!(e.contains(why), "{r}: {e}");
         }
-        let opened = opened_answer("a.yaml", b"n: 1".to_vec(), Some("yaml")).unwrap();
+        let opened = opened_answer("a.yaml", b"n: 1".to_vec(), Some("yaml"), None).unwrap();
         assert_eq!(opened, json!({"data": {"n": 1}, "name": "a.yaml"}));
-        assert!(opened_answer("a.yaml", b"n: [".to_vec(), Some("yaml")).is_err());
+        assert!(opened_answer("a.yaml", b"n: [".to_vec(), Some("yaml"), None).is_err());
         // Any file as it is, as a read "as" "bytes" answers.
         let open = check(&json!({"fs": "open-file", "accept": [".bin"], "as": "bytes"}), &ALL).unwrap();
-        assert_eq!(open.op, Op::OpenFile { accept: vec![".bin".into()], as_: Some("bytes".into()) });
-        let opened = opened_answer("run.bin", vec![71, 72, 1, 0], Some("bytes")).unwrap();
+        assert_eq!(open.op, Op::OpenFile { accept: vec![".bin".into()], as_: Some("bytes".into()), side: None });
+        let opened = opened_answer("run.bin", vec![71, 72, 1, 0], Some("bytes"), None).unwrap();
         assert_eq!(opened, json!({"bytes": "R0gBAA==", "size": 4, "name": "run.bin"}));
     }
 
@@ -1143,8 +1159,8 @@ mod tests {
         let bundle = Rules { root_read_only: true, ..ALL };
         assert!(err(json!({"fs": "write", "path": "a", "text": ""}), &bundle).contains("write under user://"));
         assert!(check(&json!({"fs": "write", "path": "user://a", "text": ""}), &bundle).is_ok());
-        assert_eq!(read_answer(b"a: [1".to_vec(), Some("toml"), "x", false).unwrap_err(), "read: unknown \"as\" \"toml\" (use text, yaml, json, bytes, image or alpha)");
-        assert_eq!(read_answer(b"nope".to_vec(), Some("image"), "a.png", false).unwrap_err(), "read a.png: not a PNG image");
+        assert_eq!(read_answer(b"a: [1".to_vec(), Some("toml"), "x", false, None).unwrap_err(), "read: unknown \"as\" \"toml\" (use text, yaml, json, bytes, image, alpha or picture)");
+        assert_eq!(read_answer(b"nope".to_vec(), Some("image"), "a.png", false, None).unwrap_err(), "read a.png: not a PNG image");
         assert_eq!(io_error("read", "user://a.json", true, ""), "read user://a.json: not found");
     }
 

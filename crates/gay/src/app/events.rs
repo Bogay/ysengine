@@ -67,7 +67,7 @@ impl App {
         self.clock.look(native_now());
         // init's meshes exist before the first frame draws the view that names them.
         for e in self.game.take_init_meshes() {
-            gpu.mesh_effect(&e);
+            gpu.made_effect(&e);
         }
         // Wayland can't tell or set where a window is.
         self.desk.moves = window.outer_position().is_ok();
