@@ -377,4 +377,18 @@ pub(super) fn install() {
     // The prelude's m4-mul and m4-compose are these (crates/gay-core/prelude/68-3d.ys).
     def_native("gay.m4/mul", m4_mul_native);
     def_native("gay.m4/compose", m4_compose_native);
+    // So are its v3-*, m4-apply and m4-apply-dir.
+    def_native("gay.m4/apply", v3::apply_native);
+    def_native("gay.m4/apply-dir", v3::apply_dir_native);
+    def_native("gay.v3/add", v3::add_native);
+    def_native("gay.v3/sub", v3::sub_native);
+    def_native("gay.v3/scale", v3::scale_native);
+    def_native("gay.v3/mul", v3::mul_native);
+    def_native("gay.v3/neg", v3::neg_native);
+    def_native("gay.v3/dot", v3::dot_native);
+    def_native("gay.v3/len", v3::len_native);
+    def_native("gay.v3/dist", v3::dist_native);
+    def_native("gay.v3/lerp", v3::lerp_native);
+    def_native("gay.v3/cross", v3::cross_native);
+    def_native("gay.v3/norm", v3::norm_native);
 }

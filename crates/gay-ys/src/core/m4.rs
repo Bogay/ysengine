@@ -13,13 +13,13 @@ use crate::value::Value;
 
 /// A matrix element: a whole number or a double, as `arith` keeps them.
 #[derive(Clone, Copy)]
-enum M4n {
+pub(super) enum M4n {
     I(i64),
     F(f64),
 }
 
 impl M4n {
-    fn of(v: Option<&Value>) -> R<M4n> {
+    pub(super) fn of(v: Option<&Value>) -> R<M4n> {
         match v {
             Some(Value::Int(i)) => Ok(M4n::I(*i)),
             Some(Value::Float(f)) => Ok(M4n::F(*f)),
@@ -27,7 +27,7 @@ impl M4n {
             None => err("expected a number, got nil"),
         }
     }
-    fn f(self) -> f64 {
+    pub(super) fn f(self) -> f64 {
         match self {
             M4n::I(i) => i as f64,
             M4n::F(f) => f,
@@ -49,16 +49,16 @@ impl M4n {
             })),
         }
     }
-    fn add(self, b: M4n) -> R<M4n> {
+    pub(super) fn add(self, b: M4n) -> R<M4n> {
         self.op(Op::Add, b)
     }
-    fn sub(self, b: M4n) -> R<M4n> {
+    pub(super) fn sub(self, b: M4n) -> R<M4n> {
         self.op(Op::Sub, b)
     }
-    fn mul(self, b: M4n) -> R<M4n> {
+    pub(super) fn mul(self, b: M4n) -> R<M4n> {
         self.op(Op::Mul, b)
     }
-    fn value(self) -> Value {
+    pub(super) fn value(self) -> Value {
         match self {
             M4n::I(i) => Value::Int(i),
             M4n::F(f) => Value::Float(f),
@@ -69,7 +69,7 @@ impl M4n {
 type M4 = [M4n; 16];
 
 /// `(+ a b ...)`: summed from 0, as the `+` native does.
-fn m4_sum(xs: &[M4n]) -> R<M4n> {
+pub(super) fn m4_sum(xs: &[M4n]) -> R<M4n> {
     let mut acc = M4n::I(0);
     for x in xs {
         acc = acc.add(*x)?;

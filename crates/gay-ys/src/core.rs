@@ -17,6 +17,7 @@ mod predicates;
 mod re;
 mod state;
 mod strings;
+mod v3;
 
 use m4::{m4_compose_native, m4_mul_native};
 pub use re::{Re, compile_regex};
@@ -897,7 +898,7 @@ pub fn min_args(name: &str) -> u8 {
         "resolve" | "rest" | "reverse" | "round" | "second" | "seq" | "seq?" | "seqable?" |
         "sequential?" | "set" | "set?" | "some?" | "sort" | "sqrt" | "string?" | "sub" | "sub+" |
         "sum" | "symbol" | "symbol?" | "to-num" | "to-str" | "to-vec" | "trim" | "true?" | "type" |
-        "val" | "vals" | "var?" | "vec" | "vector?" | "words" | "ys.v0.json/dump" |
+        "gay.v3/len" | "gay.v3/neg" | "gay.v3/norm" | "val" | "vals" | "var?" | "vec" | "vector?" | "words" | "ys.v0.json/dump" |
         "ys.v0.json/load" | "zero?" => 1,
         "+map" | "+nth" | "alias" | "apply" | "bit-shift-left" | "bit-shift-right" |
         "clojure.math/atan2" | "clojure.math/floor-div" | "clojure.math/floor-mod" |
@@ -912,8 +913,9 @@ pub fn min_args(name: &str) -> u8 {
         "quot" | "re-find" | "re-matches" | "re-seq" | "reduce" | "reductions" | "rem" | "remove" |
         "reset!" | "run!" | "select-keys" | "some" | "sort-by" | "subs" | "subvec" | "swap!" | "take" |
         "take-last" | "take-while" | "unsigned-bit-shift-right" | "update-keys" | "update-vals" |
-        "zipmap" | "gay.m4/mul" => 2,
-        "assoc-in" | "gay.m4/compose" | "clojure.string/replace" | "clojure.string/replace-first" | "reduce-kv" | "tree-seq" | "update" | "update-in" => 3,
+        "zipmap" | "gay.m4/mul" | "gay.m4/apply" | "gay.m4/apply-dir" | "gay.v3/add" | "gay.v3/sub" |
+        "gay.v3/scale" | "gay.v3/mul" | "gay.v3/dot" | "gay.v3/dist" | "gay.v3/cross" => 2,
+        "assoc-in" | "gay.m4/compose" | "gay.v3/lerp" | "clojure.string/replace" | "clojure.string/replace-first" | "reduce-kv" | "tree-seq" | "update" | "update-in" => 3,
         _ => 0,
     }
 }

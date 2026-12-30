@@ -7,41 +7,54 @@
 # The vector [x y z].
 defn v3(x y z): vector(x y z)
 
+# The v3-* functions, m4-apply and m4-apply-dir are natives too, in
+# crates/gay-ys/src/core/v3.rs: games call them thousands of times an update.
+# The YS definitions they match, to the bit, are in the prelude's tests
+# (crates/gay-core/prelude/tests/3d-natives.ys).
+v3-impl-add-fn =: deref(resolve(symbol("gay.v3/add")))
+v3-impl-sub-fn =: deref(resolve(symbol("gay.v3/sub")))
+v3-impl-scale-fn =: deref(resolve(symbol("gay.v3/scale")))
+v3-impl-mul-fn =: deref(resolve(symbol("gay.v3/mul")))
+v3-impl-neg-fn =: deref(resolve(symbol("gay.v3/neg")))
+v3-impl-dot-fn =: deref(resolve(symbol("gay.v3/dot")))
+v3-impl-len-fn =: deref(resolve(symbol("gay.v3/len")))
+v3-impl-dist-fn =: deref(resolve(symbol("gay.v3/dist")))
+v3-impl-lerp-fn =: deref(resolve(symbol("gay.v3/lerp")))
+v3-impl-cross-fn =: deref(resolve(symbol("gay.v3/cross")))
+v3-impl-norm-fn =: deref(resolve(symbol("gay.v3/norm")))
+
 # a + b.
-defn v3-add(a b): vector((a.0 + b.0) (a.1 + b.1) (a.2 + b.2))
+defn v3-add(a b): v3-impl-add-fn(a b)
 
 # a - b: the vector from b to a.
-defn v3-sub(a b): vector((a.0 - b.0) (a.1 - b.1) (a.2 - b.2))
+defn v3-sub(a b): v3-impl-sub-fn(a b)
 
 # The vector a times the number k.
-defn v3-scale(a k): vector((a.0 * k) (a.1 * k) (a.2 * k))
+defn v3-scale(a k): v3-impl-scale-fn(a k)
 
 # a times b, axis by axis.
-defn v3-mul(a b): vector((a.0 * b.0) (a.1 * b.1) (a.2 * b.2))
+defn v3-mul(a b): v3-impl-mul-fn(a b)
 
 # a pointing the other way.
-defn v3-neg(a): vector((0 - a.0) (0 - a.1) (0 - a.2))
+defn v3-neg(a): v3-impl-neg-fn(a)
 
 # The dot product, a number: 0 when a and b are at right angles.
-defn v3-dot(a b): (a.0 * b.0) + (a.1 * b.1) + (a.2 * b.2)
+defn v3-dot(a b): v3-impl-dot-fn(a b)
 
 # The length of a.
-defn v3-len(a): clojure::math/sqrt(v3-dot(a a))
+defn v3-len(a): v3-impl-len-fn(a)
 
 # The distance between the points a and b.
-defn v3-dist(a b): v3-len(v3-sub(b a))
+defn v3-dist(a b): v3-impl-dist-fn(a b)
 
 # The point t of the way from a (t = 0) to b (t = 1).
-defn v3-lerp(a b t): v3-add(a v3-scale(v3-sub(b a) t))
+defn v3-lerp(a b t): v3-impl-lerp-fn(a b t)
 
 # The cross product: a vector at right angles to both a and b.
-defn v3-cross(a b):
-  vector: ((a.1 * b.2) - (a.2 * b.1)) ((a.2 * b.0) - (a.0 * b.2)) ((a.0 * b.1) - (a.1 * b.0))
+defn v3-cross(a b): v3-impl-cross-fn(a b)
 
 # Unit vector in the direction of a; [0 0 0] stays [0 0 0].
-defn v3-norm(a):
-  l =: v3-len(a)
-  =>: if(zero?(l) vector(0 0 0) v3-scale(a (1 / l)))
+defn v3-norm(a): v3-impl-norm-fn(a)
 
 # ---- 4x4 matrices (column major: element (row r, column c) is at c*4 + r)
 
@@ -61,6 +74,8 @@ defn m4-impl-mul-ys(a b):
 
 m4-impl-mul-fn =: deref(resolve(symbol("gay.m4/mul")))
 m4-impl-compose-fn =: deref(resolve(symbol("gay.m4/compose")))
+m4-impl-apply-fn =: deref(resolve(symbol("gay.m4/apply")))
+m4-impl-apply-dir-fn =: deref(resolve(symbol("gay.m4/apply-dir")))
 
 # a * b: the transform that applies b first, then a.
 defn m4-mul(a b): m4-impl-mul-fn(a b)
@@ -125,15 +140,10 @@ defn m4-impl-compose-ys(pos rot scale):
 defn m4-compose(pos rot=nil scale=1): m4-impl-compose-fn(pos rot scale)
 
 # Transform a point (with the perspective divide).
-defn m4-apply(m p):
-  v =: m4-apply4(m vector(p.0 p.1 p.2 1))
-  w =: if(zero?(v.3) 1 v.3)
-  =>: vector((v.0 / w) (v.1 / w) (v.2 / w))
+defn m4-apply(m p): m4-impl-apply-fn(m p)
 
 # Transform a direction (no translation).
-defn m4-apply-dir(m d):
-  v =: m4-apply4(m vector(d.0 d.1 d.2 0))
-  =>: vector(v.0 v.1 v.2)
+defn m4-apply-dir(m d): m4-impl-apply-dir-fn(m d)
 
 # m times the 4-vector v.
 defn m4-apply4(m v):

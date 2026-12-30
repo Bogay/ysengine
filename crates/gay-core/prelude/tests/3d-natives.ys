@@ -1,0 +1,73 @@
+# The native v3-*, m4-apply and m4-apply-dir (ysc's gay.v3/* and gay.m4/apply*)
+# against the YS they stand in for: the same numbers to the bit, whole numbers
+# still whole, and an error where YS has one. Only text differs: YS's operators
+# join it into nonsense, and the natives take numbers alone.
+
+defn ys-add(a b): vector((a.0 + b.0) (a.1 + b.1) (a.2 + b.2))
+defn ys-sub(a b): vector((a.0 - b.0) (a.1 - b.1) (a.2 - b.2))
+defn ys-scale(a k): vector((a.0 * k) (a.1 * k) (a.2 * k))
+defn ys-mul(a b): vector((a.0 * b.0) (a.1 * b.1) (a.2 * b.2))
+defn ys-neg(a): vector((0 - a.0) (0 - a.1) (0 - a.2))
+defn ys-dot(a b): (a.0 * b.0) + (a.1 * b.1) + (a.2 * b.2)
+defn ys-len(a): clojure::math/sqrt(ys-dot(a a))
+defn ys-dist(a b): ys-len(ys-sub(b a))
+defn ys-lerp(a b t): ys-add(a ys-scale(ys-sub(b a) t))
+defn ys-cross(a b):
+  vector: ((a.1 * b.2) - (a.2 * b.1)) ((a.2 * b.0) - (a.0 * b.2)) ((a.0 * b.1) - (a.1 * b.0))
+defn ys-norm(a):
+  l =: ys-len(a)
+  =>: if(zero?(l) vector(0 0 0) ys-scale(a (1 / l)))
+defn ys-apply(m p):
+  v =: m4-apply4(m vector(p.0 p.1 p.2 1))
+  w =: if(zero?(v.3) 1 v.3)
+  =>: vector((v.0 / w) (v.1 / w) (v.2 / w))
+defn ys-apply-dir(m d):
+  v =: m4-apply4(m vector(d.0 d.1 d.2 0))
+  =>: vector(v.0 v.1 v.2)
+
+# A number with what printing hides: which zero it is (-0.0 prints as 0.0).
+defn bits(x): if(sequential?(x) mapv(bits x) str(pr-str(x) " " if(float?(x) pr-str(clojure::math/atan2(x -1)) "")))
+defn answer(f args):
+  try bits(apply(f args)):
+    catch e: "error"
+
+big =: clojure::math/pow(10 200)
+inf =: big * big
+odd =: vector(0 0.0 (-1 * 0.0) 1 -1 0.1 big (-1 / big) 4611686018427387904 inf (inf - inf) nil)
+defn pick(r xs): nth(xs mod(quot(r 65536) count(xs)))
+# Mostly plain numbers, whole or not, and now and then an odd one.
+defn num-of(r):
+  k =: mod(quot(r 1024) 16)
+  =>: cond((k == 0) pick(r odd) (k < 6) (mod(quot(r 65536) 41) - 20) true ((mod(quot(r 4096) 200001) - 100000) / 977.0))
+defn next-r(r): mod(((r * 1103515245) + 12345) 2147483648)
+defn nums(r n): mapv(num-of rest(take((n + 1) iterate(next-r r))))
+shapes =: vector(nil 5 vector() vector(1 2) list(1 2.5 3) map(inc [1 2 3]) hash-map(0 1 1 2 2 3) vector(1 2 3 4))
+defn vec-of(r): if((mod(quot(r 2048) 24) == 0) pick(r shapes) nums(r 3))
+defn mat-of(r): if((mod(quot(r 2048) 24) == 0) pick(r shapes) if((mod(quot(r 32768) 4) == 0) m4-translate(nums(r 3)) nums(r 16)))
+
+pairs =: vector(
+  vector("v3-add" v3-add ys-add [vec-of vec-of])
+  vector("v3-sub" v3-sub ys-sub [vec-of vec-of])
+  vector("v3-scale" v3-scale ys-scale [vec-of num-of])
+  vector("v3-mul" v3-mul ys-mul [vec-of vec-of])
+  vector("v3-neg" v3-neg ys-neg [vec-of])
+  vector("v3-dot" v3-dot ys-dot [vec-of vec-of])
+  vector("v3-len" v3-len ys-len [vec-of])
+  vector("v3-dist" v3-dist ys-dist [vec-of vec-of])
+  vector("v3-lerp" v3-lerp ys-lerp [vec-of vec-of num-of])
+  vector("v3-cross" v3-cross ys-cross [vec-of vec-of])
+  vector("v3-norm" v3-norm ys-norm [vec-of])
+  vector("m4-apply" m4-apply ys-apply [mat-of vec-of])
+  vector("m4-apply-dir" m4-apply-dir ys-apply-dir [mat-of vec-of]))
+
+# The first of 400 random calls that the two answer differently, or nil.
+defn differs(native plain makers seed):
+  some: \(let([args map-indexed((fn [i make] make(next-r((_ + (i * 7919))))) makers) a answer(native args) b answer(plain args)] if((a == b) nil vector(args a b)))) take(400 iterate(next-r seed))
+
+negz =: -1 * 0.0
+=>: check(
+  expect("natives answer as the YS ones" vec(remove(nil? map-indexed((fn [i p] let([d differs(p.1 p.2 p.3 (77 + i))] if(d vector(p.0 d) nil))) pairs))) [])
+  expect("both zeros" bits(v3-add([negz 0.0 negz] [negz negz 0])) bits(ys-add([negz 0.0 negz] [negz negz 0])))
+  expect("whole numbers stay whole" every?(int? concat(v3-add([1 2 3] [4 5 6]) v3-cross([1 2 3] [4 5 6]) m4-apply(m4-translate([1 2 3]) [4 5 6]))) true)
+  expect("text is an error" [answer(v3-add vector([1 2 3] ["a" 2 3])) answer(v3-dot vector("abc" [1 2 3]))] ["error" "error"])
+  expect("and are not floats" v3-lerp([0 0 0] [2 4 6] 2) [4 8 12]))

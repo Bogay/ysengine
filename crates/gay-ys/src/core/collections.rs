@@ -2,47 +2,49 @@
 
 use super::*;
 
-pub(super) fn install() {
-    native!("get", |a| Ok(get3(&a[0], &a[1], arg(a, 2))));
-    native!("get+", |a| {
-        let (c, k) = (&a[0], &a[1]);
-        Ok(match c {
-            Value::Map(m) => {
-                if let Value::Sym(s) = k {
-                    if let Some(v) = m.get(k) {
-                        v.clone()
-                    } else if let Some(v) = m.get(&Value::Str(s.clone())) {
-                        v.clone()
-                    } else {
-                        m.get(&Value::Kw(s.clone())).cloned().unwrap_or(Value::Nil)
-                    }
-                } else if let Some(v) = m.get(k) {
+/// `c.k`: a map's value by symbol, string or keyword, or an item by its place; nil when it isn't there.
+pub(super) fn get_plus(c: &Value, k: &Value) -> R<Value> {
+    Ok(match c {
+        Value::Map(m) => {
+            if let Value::Sym(s) = k {
+                if let Some(v) = m.get(k) {
+                    v.clone()
+                } else if let Some(v) = m.get(&Value::Str(s.clone())) {
                     v.clone()
                 } else {
-                    m.get(&Value::str(&to_str(k)))
-                        .cloned()
-                        .unwrap_or(Value::Nil)
+                    m.get(&Value::Kw(s.clone())).cloned().unwrap_or(Value::Nil)
                 }
+            } else if let Some(v) = m.get(k) {
+                v.clone()
+            } else {
+                m.get(&Value::str(&to_str(k)))
+                    .cloned()
+                    .unwrap_or(Value::Nil)
             }
-            Value::Set(s) => {
-                if let Some(i) = set_find(s, k) {
-                    s[i].clone()
-                } else if let Value::Sym(n) = k {
-                    let st = Value::Str(n.clone());
-                    if s.contains(&st) { st } else { Value::Nil }
-                } else {
-                    Value::Nil
-                }
+        }
+        Value::Set(s) => {
+            if let Some(i) = set_find(s, k) {
+                s[i].clone()
+            } else if let Value::Sym(n) = k {
+                let st = Value::Str(n.clone());
+                if s.contains(&st) { st } else { Value::Nil }
+            } else {
+                Value::Nil
             }
-            Value::Nil => Value::Nil,
-            Value::Vec(_) | Value::List(_) | Value::Str(_) => match k {
-                Value::Int(_) => nth(c, k, Some(Value::Nil))?,
-                Value::Sym(s) if &**s == "$" => last(c)?,
-                _ => Value::Nil,
-            },
+        }
+        Value::Nil => Value::Nil,
+        Value::Vec(_) | Value::List(_) | Value::Str(_) => match k {
+            Value::Int(_) => nth(c, k, Some(Value::Nil))?,
+            Value::Sym(s) if &**s == "$" => last(c)?,
             _ => Value::Nil,
-        })
-    });
+        },
+        _ => Value::Nil,
+    })
+}
+
+pub(super) fn install() {
+    native!("get", |a| Ok(get3(&a[0], &a[1], arg(a, 2))));
+    native!("get+", |a| get_plus(&a[0], &a[1]));
     native!("get-in", |a| get_in(&a[0], &a[1], arg(a, 2)));
     native_mut!("assoc", |a| {
         let mut m = std::mem::replace(&mut a[0], Value::Nil);
