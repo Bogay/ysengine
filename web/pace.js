@@ -17,6 +17,40 @@ const IN_TIME = 10;
 /** How late a refresh's animation frame may come, in ms. */
 const LATE = 2;
 
+/** @type {MessageChannel | undefined} */
+let channel;
+/** @type {(() => void)[]} */
+let hopping = [];
+
+/** Let the browser do what waits (input, messages, the screen) and go on at once after it. */
+function hop() {
+  if (!channel) {
+    channel = new MessageChannel();
+    channel.port1.onmessage = () => { for (const go of hopping.splice(0)) go(); };
+  }
+  const { port2 } = channel;
+  return new Promise((r) => { hopping.push(() => r(undefined)); port2.postMessage(0); });
+}
+
+/** Turns a late loop gives the browser. A file is loaded in a few steps, each a turn of its own:
+ *  with one turn a frame, files loaded one after another take three times as long in a slow game. */
+const TURNS = 4;
+
+/** The loop's wait between two rounds: `wait` says how many ms are left, and with none left the
+ *  browser still gets its turn. A browser makes a timer that a timer started wait 4 ms or more,
+ *  also one of 0 ms, which a slow game would lose every frame. A message has no such wait, and a
+ *  timer started from one is on time. A hidden page keeps to timers, so that the browser can slow
+ *  it down.
+ *  @param {() => number} wait */
+export async function rest(wait) {
+  if (globalThis.document?.visibilityState === 'visible') {
+    let left = TURNS;
+    do await hop(); while (--left && wait() <= 0);
+    if (wait() <= 0) return;
+  }
+  await new Promise((r) => setTimeout(r, wait()));
+}
+
 export class FramePace {
   /** @param {() => void | Promise<void>} render draws the game as it is */
   constructor(render) {
