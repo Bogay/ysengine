@@ -122,6 +122,9 @@ pub(super) struct Compiler {
     pub deps: Vec<(Rc<Var>, Value)>,
 }
 
+/// What both sides of an `if` give, and the steps of each.
+type Sides<T> = ((R<T>, R<T>), Vec<Op>, Vec<Op>);
+
 impl Compiler {
     pub fn new(nargs: usize, names: &[String], ints: BTreeSet<Rc<str>>, all_ints: bool) -> Self {
         let paths = names.iter().enumerate().map(|(i, n)| (i as u32, Rc::from(n.as_str()))).collect();
@@ -636,12 +639,11 @@ impl Compiler {
     }
 
     /// Both sides of an `if`, each with its steps; a side may be an error.
-    #[allow(clippy::type_complexity)]
     fn sides<T>(
         &mut self,
         a: impl FnOnce(&mut Self) -> R<T>,
         b: impl FnOnce(&mut Self) -> R<T>,
-    ) -> R<((R<T>, R<T>), Vec<Op>, Vec<Op>)> {
+    ) -> R<Sides<T>> {
         let (x, ca) = self.apart(|s| Ok(a(s)))?;
         let (y, cb) = self.apart(|s| Ok(b(s)))?;
         Ok(((x, y), ca, cb))
