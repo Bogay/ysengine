@@ -76,7 +76,8 @@ client.
 | move toward a point at a set speed | `v-approach`, `approach` | [move](move.md), [math](math.md) |
 | follow smoothly, or spring back | `smooth-damp`, `spring-step` (and `v-` forms) | [move](move.md) |
 | turn toward an angle | `angle-approach`, `angle-to`, `angle-diff` | [move](move.md) |
-| reach for a point with an arm, a leg or a tail (inverse kinematics) | `scene-ik`, `ik-two-bone`, `ik-chain` | [ik](ik.md) |
+| reach for a point with an arm, a leg or a tail (inverse kinematics) | `scene-ik`, `ik-two-bone`, `ik-two-bone-3d`, `ik-chain` | [ik](ik.md) |
+| lay a 3D model along a bone, a rope or a barrel | `m4-along` | [3d](3d.md) |
 | chase, flee, arrive, keep apart, wander | `steer-seek`, `steer-flee`, `steer-arrive`, `steer-separate`, `steer-wander` | [move](move.md) |
 | move along a curve or a path by distance | `curve-*` | [curve](curve.md) |
 | rigid bodies and a platformer character | `phys-*` | [physics](physics.md) |

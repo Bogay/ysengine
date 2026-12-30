@@ -42,7 +42,39 @@ defn ik-err(ids):
 # on screen).
 defn ik-side(a b p): v-cross(v-sub(b a) v-sub(p a))
 
+# Two bones in 3D: a leg 3 + 3 long, knee forward (+Z).
+ik3 =: ik-two-bone-3d([1 5 2] [1 1 2] 3 3 [0 0 1])
+ik3-odd =: ik-two-bone-3d([1 2 3] [-2 0.5 4] 2.5 3.5 [0.3 1 -2])
+ik3-far =: ik-two-bone-3d([0 0 0] [0 0 -20] 3 4 [0 1 0])
+ik3-near =: ik-two-bone-3d([0 0 0] [0 0 1] 5 2 [0 1 0])
+ik3-same =: ik-two-bone-3d([1 1 1] [1 1 1] 2 2 [0 0 5])
+ik3-fold =: ik-two-bone-3d([1 1 1] [1 1 1] 3 2 [0 0 5])
+ik3-pole =: ik-two-bone-3d([0 0 0] [1 2 3] 3 3 [-2 -4 -6])
+ik3-none =: ik-two-bone-3d([0 0 0] [0 -4 0] 3 3 [0 0 0])
+ik3-zero =: ik-two-bone-3d([0 0 0] [0 -9 0] 0 3 [0 0 1])
+
+# The lengths of the two bones of a pose that starts at root.
+defn ik3-lens(r root): vector(v3-dist(root r.joint) v3-dist(r.joint r.end))
+
 =>: check(
+  near("3D knee" ik3.joint v3(1 3 (2 + clojure::math/sqrt(5))))
+  near("3D ankle" ik3.end [1 1 2])
+  near("3D side" ik3.side [0 0 1])
+  expect("3D reached" ik3.reached true)
+  near("3D any direction reaches" ik3-odd.end [-2 0.5 4])
+  near("3D any direction keeps the lengths" ik3-lens(ik3-odd [1 2 3]) [2.5 3.5])
+  near("3D side is square to the limb" v3-dot(ik3-odd.side v3-sub(ik3-odd.end [1 2 3])) 0)
+  truthy("3D knee is on the pole's side" \(_ > 0) v3-dot([0.3 1 -2] ik3-odd.side))
+  near("3D out of reach, straight at the target" vector(ik3-far.joint ik3-far.end) [[0 0 -3] [0 0 -7]])
+  expect("3D out of reach, not reached" ik3-far.reached false)
+  near("3D too close, folds" vector(ik3-near.joint ik3-near.end) [[0 0 5] [0 0 3]])
+  expect("3D too close, not reached" ik3-near.reached false)
+  near("3D target on the root, the knee toward the pole" vector(ik3-same.joint ik3-same.end) [[1 1 3] [1 1 1]])
+  near("3D target on the root, uneven bones keep their lengths" ik3-lens(ik3-fold [1 1 1]) [3 2])
+  near("3D pole along the limb still bends" ik3-lens(ik3-pole [0 0 0]) [3 3])
+  near("3D pole along the limb still reaches" ik3-pole.end [1 2 3])
+  near("3D pole of no length still bends" ik3-lens(ik3-none [0 0 0]) [3 3])
+  near("3D zero-length first bone" vector(ik3-zero.joint ik3-zero.end) [[0 0 0] [0 -3 0]])
   near("two-bone reaches" ik-r.end [50 0])
   expect("two-bone reached" ik-r.reached true)
   near("first bone keeps its length" v-len(ik-r.joint) 40)

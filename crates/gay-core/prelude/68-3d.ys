@@ -7,7 +7,7 @@
 # The vector [x y z].
 defn v3(x y z): vector(x y z)
 
-# The v3-* functions, m4-apply and m4-apply-dir are natives too, in
+# The v3-* functions (not v3-toward), m4-apply and m4-apply-dir are natives too, in
 # crates/gay-ys/src/core/v3.rs: games call them thousands of times an update.
 # The YS definitions they match, to the bit, are in the prelude's tests
 # (crates/gay-core/prelude/tests/3d-natives.ys).
@@ -55,6 +55,18 @@ defn v3-cross(a b): v3-impl-cross-fn(a b)
 
 # Unit vector in the direction of a; [0 0 0] stays [0 0 0].
 defn v3-norm(a): v3-impl-norm-fn(a)
+
+# The unit vector at right angles to axis that points as much toward way as
+# it can: which side of a bone is its front. When way lies along axis (or is
+# [0 0 0]) it is any vector at right angles to axis.
+defn v3-toward(axis way): v3-impl-toward(v3-norm(axis) way)
+
+# v3-toward for an axis n that is a unit vector already.
+defn v3-impl-toward(n way):
+  p =: v3-sub(way v3-scale(n v3-dot(way n)))
+  # What rounding leaves of a way along axis is no direction.
+  none =: v3-dot(p p) <= (0.00000000000000000001 * v3-dot(way way))
+  =>: v3-norm(if(none v3-cross(n if((abs(n.0) < 0.9) [1 0 0] [0 0 1])) p))
 
 # ---- 4x4 matrices (column major: element (row r, column c) is at c*4 + r)
 
@@ -138,6 +150,16 @@ defn m4-impl-compose-ys(pos rot scale):
 
 # T * R * S: the same matrix as a mesh command with pos, rot and scale.
 defn m4-compose(pos rot=nil scale=1): m4-impl-compose-fn(pos rot scale)
+
+# The matrix that lays a model along a bone: its origin at a, its +Y along the
+# line from a to b, and its +Z (its front) as much toward front as it can. It
+# doesn't stretch the model to b. When a and b are one point, +Y stays up.
+defn m4-along(a b front=[0 0 1]):
+  d =: v3-sub(b a)
+  y =: if(zero?(v3-len(d)) [0 1 0] v3-norm(d))
+  z =: v3-impl-toward(y front)
+  x =: v3-cross(y z)
+  =>: vector(x.0 x.1 x.2 0 y.0 y.1 y.2 0 z.0 z.1 z.2 0 a.0 a.1 a.2 1)
 
 # Transform a point (with the perspective divide).
 defn m4-apply(m p): m4-impl-apply-fn(m p)

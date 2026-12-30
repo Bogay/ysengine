@@ -5,6 +5,7 @@
 #   r =: ik-two-bone([0 0] mouse 40 30)       r.rots is [shoulder elbow]
 #   pts =: ik-chain(s.tail mouse)               joints; the first one stays
 #   s =: scene-ik(s ["arm" "forearm" "hand"] mouse {"bend" -1})
+# ik-two-bone-3d is the arm or leg of a 3D model; the rest is 2D.
 # Angles are radians, 0 along +x and growing clockwise on screen (y grows
 # down), like rot. Only + - * / sqrt and det- trig, so every machine agrees.
 
@@ -51,6 +52,30 @@ defn ik-two-bone(root target len1 len2 bend=1):
   a12 =: a1 + a2
   tip =: v-add(joint vector((len2 * det-cos(a12)) (len2 * det-sin(a12))))
   =>: hash-map("rots" vector(a1 a2) "joint" joint "end" tip "reached" ((dist >= lo) && (dist <= hi)))
+
+# Two-bone IK in 3D: a bone len1 long from root (a hip), then one len2 long,
+# so its tip (the ankle) reaches target. The joint (the knee) bends toward
+# pole, a direction [x y z] of any length: a leg's forward, for a knee.
+# A pole along the line from root to target picks no side, so any side is
+# taken. Out of reach and too close work as in ik-two-bone. Returns a map:
+#   "joint"   where the bones meet, "end" where the tip lands
+#   "side"    the unit vector the joint bends along, at right angles to the
+#             line from root to target: the front for m4-along on both bones
+#   "reached" whether the tip is on the target
+defn ik-two-bone-3d(root target len1 len2 pole):
+  d =: v3-sub(target root)
+  dist =: v3-len(d)
+  lo =: abs(len1 - len2)
+  hi =: len1 + len2
+  reach =: clamp(dist lo hi)
+  # With the target on the root every direction will do: one across the pole.
+  dir =: if(zero?(dist) v3-toward(pole [0 -1 0]) v3-scale(d (1 / dist)))
+  side =: v3-impl-toward(dir pole)
+  # The joint is `along` the line from the root, and `out` to its side.
+  along =: if(zero?(reach) 0 ((((len1 * len1) - (len2 * len2)) + (reach * reach)) / (2 * reach)))
+  out =: clojure::math/sqrt(max(0 ((len1 * len1) - (along * along))))
+  joint =: v3-add(root v3-add(v3-scale(dir along) v3-scale(side out)))
+  =>: hash-map("joint" joint "end" v3-add(root v3-scale(dir reach)) "side" side "reached" ((dist >= lo) && (dist <= hi)))
 
 # ---- chains (FABRIK)
 
