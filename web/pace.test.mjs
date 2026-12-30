@@ -1,7 +1,7 @@
 // node web/pace.test.mjs: when the page's loop draws (web/pace.js), with a
 // screen of its own that shows a frame when the test says so. Which ticks wait
 // for the screen's refresh is tested in crates/gay-shell/src/refresh.rs.
-import { FramePace } from './pace.js';
+import { FramePace, rest } from './pace.js';
 import { nodeEngine } from './node-engine.mjs';
 
 await nodeEngine();
@@ -58,6 +58,28 @@ check('a hidden page', [await pace.draw(), await tick(), draws], [true, false, 9
   check('no wait well clear of a refresh', await tick(start + 310) < 50, true);
   const waited = await tick(start + 319);
   check('a refresh that never comes', [waited > 100, waited < 600], [true, true]);
+}
+
+// The wait between two rounds: a page that is shown goes on without a timer when nothing is left
+// to wait, and lets what already waits in the browser run first. A hidden page keeps to timers.
+{
+  const real = globalThis.setTimeout;
+  let timers = [];
+  globalThis.setTimeout = /** @type {any} */ ((f, ms) => { timers.push(ms); return real(f, ms); });
+  const waits = async (visibilityState, wait) => {
+    globalThis.document = /** @type {any} */ ({ visibilityState });
+    timers = [];
+    await rest(wait);
+    return timers;
+  };
+  check('no timer without a wait', await waits('visible', () => 0), []);
+  check('a timer for the rest of a wait', await waits('visible', () => 3), [3]);
+  check('a timer on a hidden page', await waits('hidden', () => 0), [0]);
+  let rounds = 0;
+  await Promise.all([1, 2].map(async () => { for (let i = 0; i < 50; i++) { await rest(() => 0); rounds++; } }));
+  check('two games on a page', rounds, 100);
+  delete globalThis.document;
+  globalThis.setTimeout = real;
 }
 
 console.log(failed ? `${failed} failed` : 'pace: ok');

@@ -20,7 +20,7 @@ import { fallbackRasterizer, fallbackStyle } from './fallback-font.js';
 import { feedCanvases, rememberWebGpuLost } from './gpu.js';
 import { Desk, MAIN as MAIN_WINDOW } from './desk.js';
 import { PerfOverlay } from './perf.js';
-import { FramePace } from './pace.js';
+import { FramePace, rest } from './pace.js';
 
 // The engine's rules for start parameters, file formats and overridden assets
 // are the engine's Rust code, in its wasm module (web/engine/src/rules.rs). A game's loading awaits the module once;
@@ -2140,7 +2140,7 @@ export class Game {
         this.stats.frames?.frame(performance.now() - last);
         last = performance.now();
       }
-      await new Promise((r) => setTimeout(r, wait()));
+      await rest(wait);
     }
   }
 
@@ -2207,7 +2207,7 @@ export class Game {
         return rate > 0 ? clock.wait(dt, t) : clock.waitTurn(t);
       };
       const drew = await this.pace.draw(wait());
-      await new Promise((r) => setTimeout(r, wait()));
+      await rest(wait);
       if (rate > 0 && !this.paused) await this.pace.settle(clock.due(dt), dt);
       if (drew || rate === 0 || this.paused) {
         this.stats.fps = 1000 / (performance.now() - last);
