@@ -67,6 +67,8 @@ defn differs(native plain makers seed):
 negz =: -1 * 0.0
 =>: check(
   expect("natives answer as the YS ones" vec(remove(nil? map-indexed((fn [i p] let([d differs(p.1 p.2 p.3 (77 + i))] if(d vector(p.0 d) nil))) pairs))) [])
+  expect("a dot of -0.0 alone" bits(v3-dot([negz negz negz] [1 1 1])) bits(ys-dot([negz negz negz] [1 1 1])))
+  expect("a direction of -0.0 alone" bits(m4-apply-dir(vec(repeat(16 negz)) [1 1 1])) bits(ys-apply-dir(vec(repeat(16 negz)) [1 1 1])))
   expect("both zeros" bits(v3-add([negz 0.0 negz] [negz negz 0])) bits(ys-add([negz 0.0 negz] [negz negz 0])))
   expect("whole numbers stay whole" every?(int? concat(v3-add([1 2 3] [4 5 6]) v3-cross([1 2 3] [4 5 6]) m4-apply(m4-translate([1 2 3]) [4 5 6]))) true)
   expect("text is an error" [answer(v3-add vector([1 2 3] ["a" 2 3])) answer(v3-dot vector("abc" [1 2 3]))] ["error" "error"])

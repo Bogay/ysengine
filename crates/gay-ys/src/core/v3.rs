@@ -5,7 +5,7 @@
 //! the YS definitions the prelude's tests keep, so the results are the same to
 //! the bit: whole numbers stay integers, and a nil or missing number is an error.
 
-use super::m4::{M4n, m4_sum};
+use super::m4::M4n;
 use super::{collections::get_plus, divide, get3};
 use crate::eval::R;
 use crate::value::Value;
@@ -55,9 +55,17 @@ fn scale(a: V3, k: M4n) -> R<V3> {
     zip(a, [k; 3], M4n::mul)
 }
 
+/// `a + b + ...` as YS adds a chain up: from its first item, not from 0, so that a sum of
+/// -0.0 alone stays one.
+#[inline]
+fn sum<const N: usize>(first: M4n, rest: [M4n; N]) -> R<M4n> {
+    rest.into_iter().try_fold(first, M4n::add)
+}
+
 #[inline]
 fn dot(a: V3, b: V3) -> R<M4n> {
-    m4_sum(&zip(a, b, M4n::mul)?)
+    let [x, y, z] = zip(a, b, M4n::mul)?;
+    sum(x, [y, z])
 }
 
 #[inline]
@@ -126,12 +134,13 @@ pub(super) fn norm_native(a: &[Value]) -> R<Value> {
 fn apply4(m: &Value, p: V3, last: i64) -> R<[M4n; 4]> {
     let mut out = [M4n::I(0); 4];
     for (r, x) in out.iter_mut().enumerate() {
-        *x = m4_sum(&[
-            cell(m, r)?.mul(p[0])?,
+        let first = cell(m, r)?.mul(p[0])?;
+        let rest = [
             cell(m, 4 + r)?.mul(p[1])?,
             cell(m, 8 + r)?.mul(p[2])?,
             cell(m, 12 + r)?.mul(M4n::I(last))?,
-        ])?;
+        ];
+        *x = sum(first, rest)?;
     }
     Ok(out)
 }

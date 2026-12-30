@@ -69,7 +69,7 @@ impl M4n {
 type M4 = [M4n; 16];
 
 /// `(+ a b ...)`: summed from 0, as the `+` native does.
-pub(super) fn m4_sum(xs: &[M4n]) -> R<M4n> {
+fn m4_sum(xs: &[M4n]) -> R<M4n> {
     let mut acc = M4n::I(0);
     for x in xs {
         acc = acc.add(*x)?;
