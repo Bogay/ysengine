@@ -56,7 +56,8 @@ fn chunk<'a>(rest: &mut &'a [u8]) -> Result<(&'a [u8; 4], &'a [u8]), String> {
 
 impl Png<'_> {
     /// Unpack the rows, keeping none: they must fill the picture and end with their data. It stops
-    /// as soon as there is more than the header says.
+    /// as soon as there is more than the header says. The caller has checked that the size is within
+    /// `MAX_PICTURE_SIDE`: a row's length must fit the browser's and the Workers' 32-bit `usize`.
     pub fn unpack(&self) -> Result<(), String> {
         let row = 1 + u64::from(self.size.0) * self.channels;
         let all = row * u64::from(self.size.1);

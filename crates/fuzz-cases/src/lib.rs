@@ -1401,7 +1401,7 @@ fn creation(data: &[u8]) -> Result<(), Finding> {
     use gay_formats::creation::{self, Creation};
     let _ = load::<Creation>(data);
     // A picture that a creation takes loads as any other picture, with the size its header gave.
-    if let Some(size) = creation::check_picture(data).ok().filter(|s| s.0.max(s.1) <= creation::MAX_PICTURE_SIDE) {
+    if let Ok(size) = creation::check_picture(data) {
         let img = load::<load_media::NetImage>(data).map_err(|e| Finding(format!("a creation's picture doesn't load: {e}")))?;
         if (img.0.width(), img.0.height()) != size {
             return Err(Finding(format!("a creation's picture of {size:?} loads as {}x{}", img.0.width(), img.0.height())));

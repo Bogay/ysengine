@@ -215,6 +215,10 @@ pub fn check_if<E: From<Refused>>(bytes: &[u8], takes: impl FnOnce(&Creation) ->
 /// Check that a picture is of the kind that a creation takes, and give its size.
 pub fn check_picture(png: &[u8]) -> Result<(u32, u32), String> {
     let png = creation_png::read(png)?;
+    let (w, h) = png.size;
+    if w.max(h) > MAX_PICTURE_SIDE {
+        return Err(format!("is {w} x {h}, over {MAX_PICTURE_SIDE} a side"));
+    }
     png.unpack()?;
     Ok(png.size)
 }

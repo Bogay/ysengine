@@ -293,6 +293,10 @@ fn a_picture_is_pixels_and_nothing_else() {
     }
     assert!(of(&[(b"IHDR", &head_of(0, 2, rgb)), (b"IDAT", &rows), (b"IEND", b"")]).is_err());
     assert!(of(&[(b"IDAT", &rows), (b"IEND", b"")]).is_err());
+    // Rows of 2^32 bytes, a length of 0 in a 32-bit build, and more pixels than a u64 counts.
+    for (w, h) in [(1_431_655_765, 1), (u32::MAX, u32::MAX), (2049, 1), (1, 2049)] {
+        assert!(of(&[(b"IHDR", &head_of(w, h, rgb)), (b"IDAT", &rows), (b"IEND", b"")]).unwrap_err().contains("a side"), "{w} x {h}");
+    }
     let whole = png(2, 2);
     for n in 0..whole.len() {
         assert!(check_picture(&whole[..n]).is_err(), "cut at {n}");
