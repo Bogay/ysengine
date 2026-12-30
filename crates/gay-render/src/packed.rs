@@ -65,18 +65,20 @@ impl<'a> Packed<'a> {
         let a = self.at;
         match self.tag() {
             INT | FLOAT => a + 9,
-            STR => a + 5 + u32_at(self.buf, a + 1).unwrap_or(0),
-            LIST | MAP => a + 9 + u32_at(self.buf, a + 5).unwrap_or(0),
+            STR => (a + 5).saturating_add(u32_at(self.buf, a + 1).unwrap_or(0)),
+            LIST | MAP => (a + 9).saturating_add(u32_at(self.buf, a + 5).unwrap_or(0)),
             _ => a + 1,
         }
         .min(self.buf.len())
     }
 
-    /// (count, where the first item or entry starts, where they end).
+    /// (count, where the first item or entry starts, where they end). In broken bytes the
+    /// count is at most the bytes that are there, so it is safe to make room for.
     fn body(self) -> Option<(usize, usize, usize)> {
         let n = u32_at(self.buf, self.at + 1)?;
         let len = u32_at(self.buf, self.at + 5)?;
-        Some((n, self.at + 9, (self.at + 9 + len).min(self.buf.len())))
+        let (at, end) = (self.at + 9, (self.at + 9).saturating_add(len).min(self.buf.len()));
+        Some((n.min(end - at), at, end))
     }
 
     fn num_bytes(self) -> Option<[u8; 8]> {
@@ -239,5 +241,49 @@ pub fn commands(buf: &[u8]) -> Items<'_> {
         Some(it) => it,
         None if root.is_null() => Items { buf, at: 0, end: 0, left: 0 },
         None => Items { buf, at: 0, end: root.end(), left: 1 },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Reads all of a value, in every way a command is read.
+    fn read(p: Packed, depth: usize) {
+        if depth > 8 {
+            return;
+        }
+        let _ = (p.as_str(), p.as_f64(), p.as_u64(), p.get("ab"), p.get(""));
+        if let Some(n) = p.numbers() {
+            assert_eq!(n.len(), p.len().unwrap());
+        }
+        assert!(p.len().unwrap_or(0) <= p.buf.len());
+        p.items().into_iter().flatten().for_each(|x| read(x, depth + 1));
+        p.entries().into_iter().flatten().for_each(|(_, x)| read(x, depth + 1));
+    }
+
+    #[test]
+    fn broken_bytes_are_read_without_a_panic() {
+        // [{"ab": [1 2.5]} "x"], each length and count right.
+        let mut numbers = vec![LIST, 2, 0, 0, 0, 18, 0, 0, 0, INT];
+        numbers.extend(1i64.to_le_bytes());
+        numbers.push(FLOAT);
+        numbers.extend(2.5f64.to_le_bytes());
+        let mut good = vec![LIST, 2, 0, 0, 0, 48, 0, 0, 0, MAP, 1, 0, 0, 0, 33, 0, 0, 0, 2, 0, 0, 0, b'a', b'b'];
+        good.extend(&numbers);
+        good.extend([STR, 1, 0, 0, 0, b'x']);
+        let list = |b| Packed::new(b).at(0).and_then(|m| m.get("ab")).and_then(Packed::numbers);
+        assert_eq!(list(&good), Some(vec![1.0, 2.5]));
+        for cut in 0..good.len() {
+            read(Packed::new(&good[..cut]), 0);
+            for byte in [0, 1, 3, 4, 5, 6, 7, 9, 127, 255] {
+                let mut bad = good.clone();
+                bad[cut] = byte;
+                read(Packed::new(&bad), 0);
+                // A length of up to 4 GB.
+                bad[cut..].iter_mut().take(4).for_each(|b| *b = byte);
+                read(Packed::new(&bad), 0);
+            }
+        }
     }
 }
