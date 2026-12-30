@@ -611,7 +611,9 @@ pub(super) fn install() {
             let mut i = *s;
             while (*st > 0 && i < *e) || (*st < 0 && i > *e) {
                 out.push(Value::Int(i));
-                i += st;
+                // Past the largest whole number there is no next one.
+                let Some(next) = i.checked_add(*st) else { break };
+                i = next;
             }
         } else {
             let (s, e, st) = (flt(&s)?, flt(&e)?, flt(&st)?);

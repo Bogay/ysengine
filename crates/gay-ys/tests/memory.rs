@@ -33,6 +33,8 @@ fn runaway() {
          (defn big-join [] (count (clojure.string/join (mul+ \"ab\" 10000000) (range 100))))
          (defn big-join-items [] (count (clojure.string/join (repeat 100 (mul+ \"ab\" 10000000)))))
          (defn big-replace [] (count (clojure.string/replace (mul+ \"a\" 100) \"a\" (mul+ \"ab\" 10000000))))
+         (defn big-replace-regex [] (count (clojure.string/replace (mul+ \"a\" 100) #\"a\" (mul+ \"ab\" 10000000))))
+         (defn big-str [] (count (apply str (repeat 100 (mul+ \"ab\" 10000000)))))
          (defn big-characters [] (count (mapv str (mul+ \"abcdefgh\" 6000000))))
          (defn small [] (count (range 1000)))",
     )
@@ -50,6 +52,8 @@ fn runaway() {
         "big-join",
         "big-join-items",
         "big-replace",
+        "big-replace-regex",
+        "big-str",
         "big-characters",
     ] {
         gay_ys::mem::reset_peak();

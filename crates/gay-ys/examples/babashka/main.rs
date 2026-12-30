@@ -165,10 +165,18 @@ fn compare() -> bool {
     let mut differ: Vec<String> = Vec::new();
     let (mut programs, mut calls, mut errors) = (0, 0, 0);
     let mut slow = 0;
+    // The seed comes first: it finds the program again when the whole process dies.
+    println!("seed {seed}, {seconds} seconds");
     while Instant::now() < until {
         let program = writer.program();
         programs += 1;
-        let Some(a) = ours(&mut rt, &program) else {
+        // A runtime isn't to be trusted after a panic, so that ends the run.
+        let a = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| ours(&mut rt, &program)));
+        let Ok(a) = a else {
+            differ.push(format!("{program}\n  ours     a panic: its message is on stderr"));
+            break;
+        };
+        let Some(a) = a else {
             slow += 1;
             continue;
         };
@@ -183,7 +191,7 @@ fn compare() -> bool {
             differ.push(first_difference(&program, &a, &b));
         }
     }
-    println!("seed {seed}: {programs} programs, {calls} calls, {errors} of them errors; {} programs differ, {slow} took too long", differ.len());
+    println!("{programs} programs, {calls} calls, {errors} of them errors; {} programs differ, {slow} took too long", differ.len());
     // The shortest say most.
     differ.sort_by_key(String::len);
     for d in differ.iter().take(10) {

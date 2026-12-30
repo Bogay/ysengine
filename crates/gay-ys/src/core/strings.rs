@@ -22,6 +22,10 @@ fn join(a: &[Value]) -> R<Value> {
 
 pub(super) fn install() {
     native!("str", |a| {
+        let long: usize = a.iter().map(|x| if let Value::Str(s) = x { s.len() } else { 0 }).sum();
+        if long > 1 << 20 {
+            crate::eval::reserve(long, 1)?;
+        }
         let mut s = String::new();
         for x in a {
             print(x, false, &mut s);

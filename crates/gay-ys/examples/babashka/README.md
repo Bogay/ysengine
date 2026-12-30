@@ -14,7 +14,8 @@ A program is a function and six calls of it, in the Clojure that YS compiles to;
 tests of its own. An answer is the call's value, floats to the last bit, or that it was an error.
 With it comes what `tap` noted on the way, which shows the order that things ran in. The report gives
 the shortest programs that differ. A program that takes longer than a second or 256 MB is left out,
-and the run fails when that is more than one in a hundred.
+and the run fails when that is more than one in a hundred. A panic of the VM ends the run,
+and the report has its program.
 
 - `write.rs` writes the programs: numbers, strings, lists, maps, sets, closures, `loop`, exceptions.
 - `both.clj` is loaded on both sides, `other.clj` in Babashka alone.
@@ -33,7 +34,8 @@ Numbers:
 - `quot`, `rem` and `mod` of a float by 0 give an infinity or NaN, and `/` an error. Clojure has an error for all four.
 - `rem` and `mod` of floats are exact, and what is left of -4.0 is -0.0. Clojure works from the rounded quotient.
 - `+` starts from 0, so `(+ -0.0 -0.0)` is 0.0, and `(- 0.0)` is `0 - 0.0`, also 0.0.
-- NaN counts as less than any number for `<`, `<=`, `max`, `min`, `compare` and `sort`. The programs make no NaN.
+- With a NaN on either side, `<` and `<=` are true and `compare` gives -1, so both `(< nan 1)` and `(< 1 nan)` hold;
+  `max`, `min` and `sort` follow from that. In Clojure every comparison with a NaN is false. The programs make no NaN.
 - `long` of a float that is too big gives the nearest whole number, `int` has 64 bits, and `(* nil)` is an error.
 - Floats print in another way when they are very large or small, and `clojure.math/sin` and
   the like may differ in the last bit. The programs use neither.
