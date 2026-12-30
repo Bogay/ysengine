@@ -7,7 +7,7 @@
 # The vector [x y z].
 defn v3(x y z): vector(x y z)
 
-# The v3-* functions, m4-apply and m4-apply-dir are natives too, in
+# The v3-* functions (not v3-toward), m4-apply and m4-apply-dir are natives too, in
 # crates/gay-ys/src/core/v3.rs: games call them thousands of times an update.
 # The YS definitions they match, to the bit, are in the prelude's tests
 # (crates/gay-core/prelude/tests/3d-natives.ys).
