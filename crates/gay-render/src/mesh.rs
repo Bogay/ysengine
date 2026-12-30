@@ -14,6 +14,7 @@ use crate::node::{fixed, nums, Node};
 use serde_json::Value;
 
 mod clip;
+mod cull;
 mod gltf_file;
 mod parts;
 mod sky;
@@ -23,6 +24,7 @@ pub(crate) use gltf_file::gltf_chunks;
 pub use gltf_file::gltf_json;
 pub(crate) use parts::note_part;
 pub use clip::behind_clip;
+pub use cull::{Placed, Volume};
 pub use parts::{apply_alpha, ImageAlpha, MeshPart};
 pub use sky::{Fog, Sky};
 pub use smooth::{gpu_verts, gpu_verts_unwelded, gpu_verts_welded, smooth_normals, GpuVertex3};
@@ -351,36 +353,6 @@ pub fn parse_scale<'a, N: Node<'a>>(s: N, what: &str) -> Result<[f32; 3], String
         return Ok([s.as_f64().unwrap_or(1.0) as f32; 3]);
     }
     vec3(Some(s)).ok_or(format!("{what} scale needs a number or [x y z]"))
-}
-
-/// Is the box `lo`..`hi` under `m` (a view-projection times a model
-/// matrix) wholly outside the view volume? True when all eight corners lie
-/// outside one of its six planes (left, right, bottom, top, near, far), so
-/// nothing of it can reach the screen. Conservative: a box that crosses a
-/// corner of the volume may be kept, never one that shows dropped. The
-/// small margin covers rounding against the GPU's own clipping.
-pub fn outside_view(m: &Mat4, lo: [f32; 3], hi: [f32; 3]) -> bool {
-    // Bit k of `out` stays set while every corner is outside plane k.
-    let mut out = 0b11_1111u8;
-    for k in 0..8 {
-        let p = [if k & 1 == 0 { lo[0] } else { hi[0] }, if k & 2 == 0 { lo[1] } else { hi[1] }, if k & 4 == 0 { lo[2] } else { hi[2] }];
-        let c = |r: usize| m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r];
-        let (x, y, z, w) = (c(0), c(1), c(2), c(3));
-        let eps = 1e-5 * (x.abs() + y.abs() + z.abs() + w.abs());
-        let planes = [w + x, w - x, w + y, w - y, z, w - z];
-        let mut here = 0u8;
-        for (i, v) in planes.iter().enumerate() {
-            // NaN (a broken matrix) counts as inside: drawn, as before.
-            if *v < -eps {
-                here |= 1 << i;
-            }
-        }
-        out &= here;
-        if out == 0 {
-            return false;
-        }
-    }
-    true
 }
 
 /// A `camera3d` command: where the camera is and how it projects.

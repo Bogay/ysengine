@@ -10,8 +10,8 @@ impl Gpu {
     /// For each of `layers` (inner ones first, as a builder makes them:
     /// a layer reads only those before it), whether what is drawn reads
     /// it: a 2D batch's image or the images its shader reads, a post's
-    /// images, or a 3D draw the scene's plan keeps (`Scene3d::plan`, as
-    /// `draw_3d` culls). A layer's own reads count only when it is read.
+    /// images, or a 3D draw that shows (`Scene3d::shown`, as `draw_3d`
+    /// culls). A layer's own reads count only when it is read.
     pub(super) fn layers_read(&self, layers: &[draw::Layer], batches: &[Batch], scenes3d: &[draw::Scene3d], posts: &[draw::PostPass], logical: (u32, u32)) -> Vec<bool> {
         let mut read = vec![false; layers.len()];
         self.mark_reads(&mut read, batches, scenes3d, posts, logical);
@@ -43,8 +43,8 @@ impl Gpu {
         posts.iter().flat_map(|p| p.2).for_each(&mut mark);
         let layered = |d: &draw::Draw3d| d.texture >= LAYER_TEXTURE || d.shader.as_ref().is_some_and(|s| s.2.iter().any(|&t| t >= LAYER_TEXTURE));
         for scene in scenes3d.iter().filter(|s| s.draws.iter().any(layered)) {
-            for (i, _) in scene.plan(logical, |d| draw::DrawInfo { bounds: self.cull_bounds(d), see_through: false }) {
-                let d = &scene.draws[i];
+            let Some(volume) = scene.volume(logical) else { continue };
+            for d in scene.draws.iter().filter(|d| layered(d) && scene.shown(&volume, d, self.cull_bounds(d)).is_some()) {
                 mark(d.texture);
                 if let Some(s) = &d.shader {
                     s.2.iter().for_each(|&t| mark(t));
