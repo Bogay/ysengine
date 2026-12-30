@@ -2,3 +2,13 @@
 /crates/tree-sitter-ys/src/parser.c linguist-generated
 /crates/tree-sitter-ys/src/*.json linguist-generated
 /crates/tree-sitter-ys/src/tree_sitter/** linguist-generated
+
+# Written by `just notices` from the Cargo.lock files.
+/notices.yaml linguist-generated
+/crates/gay-server/THIRD_PARTY_NOTICES.txt linguist-generated
+
+# Stories that avgc builds from Typst (scripts/sync-avgc.sh).
+*.ir.json linguist-generated
+
+# Not marked: recorded test answers (crates/gay-ys/tests/vm.golden). GitHub folds a marked file away,
+# and a change in those is for a reviewer to see.

@@ -43,6 +43,18 @@ pub fn output(program: &str, args: &[&str]) -> Option<String> {
     out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
 }
 
+/// The commit TASK compares the working tree with: its one argument, or where this branch left
+/// origin/main.
+pub fn diff_base(task: &str, args: &[String]) -> Result<String, String> {
+    match args {
+        [] => output("git", &["merge-base", "origin/main", "HEAD"])
+            .map(|b| b.trim().to_string())
+            .ok_or_else(|| format!("{task}: no origin/main here: name the commit to compare with")),
+        [b] if !b.starts_with('-') => Ok(b.clone()),
+        [a, ..] => Err(format!("{task}: unknown argument: {a}")),
+    }
+}
+
 /// `npm root -g`, where the e2e tests find Playwright (their NODE_PATH); empty without npm.
 pub fn npm_root() -> &'static str {
     static ROOT: OnceLock<String> = OnceLock::new();

@@ -52,7 +52,7 @@ Where things are:
 | `examples/server/` | Example gay-server apps, each with its own `test/`; some are deployed as public demos; `relay` is the multiplayer relay |
 | `website/` | The project website, a gay-server app exported as static files |
 | `crates/tree-sitter-ys` | A tree-sitter grammar for YS, for ast-grep (`sgconfig.yml`, `scripts/ast-grep.sh`) and editor highlighting; not part of the engine |
-| `crates/xtask` | The repo's checks and release as a Rust program: `cargo xtask check`, `file-sizes`, `paths`, `comments`, `stale-comments`, `licences`, `wasm-sizes`, `release` |
+| `crates/xtask` | The repo's checks and release as a Rust program: `cargo xtask check`, `file-sizes`, `paths`, `comments`, `stale-comments`, `pr-size`, `licences`, `wasm-sizes`, `release` |
 | `crates/gay/tests/` | The engine's Rust integration tests (their files are in `tests/`) |
 | `tests/` | Test files: fonts and net fixtures; `tests/input/` has events and what each update makes of them, for both the desktop and the browser; `tests/server/` has the e2e tests of the example apps |
 | `build/` | Build-script code shared by the engine, crates/gay-core and web/engine (prelude, notices, precompile) |
@@ -76,6 +76,19 @@ follow that game's design. The planned `factory` plugin (belts and machines) is 
   second kind of game needs it.
 - What such a game needs from the engine itself, such as faster batch drawing, is a change to
   the engine of its own, made here.
+
+## The size of a pull request
+
+`cargo xtask pr-size` prints how many lines of code a branch gives to read. It counts added and
+changed lines, a changed line once, with the comments in them. It prints tests, docs, data, vendored
+and generated files, and moved and removed lines too, but doesn't count them.
+
+- Work that looks larger than 800 lines is planned as several pull requests before it starts.
+- Over 800 lines, think about splitting it into stacked pull requests.
+- Over 1,500, the pull request says why it isn't split and in which order to read it.
+
+It is a guideline and fails no check. A split that leaves a part nobody can judge on its own is
+worse than one large pull request.
 
 ## Before you push
 
