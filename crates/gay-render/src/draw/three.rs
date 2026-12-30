@@ -466,34 +466,22 @@ impl<'a> Builder<'a> {
     /// `texture`, `region`, `filter`, `repeat`, `offset`, `unlit` and `id`
     /// are shared. The renderer draws the batch as one instanced call.
     pub(super) fn meshes<'v, N: Node<'v>>(&mut self, cmd: N, list: N) -> Result<(), String> {
-        use crate::mesh;
-        let a = batch_nums(list, 3, "meshes")?;
-        let n = a.len() / 3;
-        let Some(name) = cmd.get("mesh").and_then(N::as_str) else { return Err("meshes needs mesh: name".into()) };
         for k in ["pos", "matrix"] {
             if cmd.get(k).is_some_and(|v| !v.is_null()) {
                 return Err(format!("meshes: no {k}; the list holds the positions, and a 3D group moves the whole batch"));
             }
         }
-        let rot = match cmd.get("rot").filter(|v| !v.is_null()) {
-            None => mesh::IDENTITY,
-            Some(r) => mesh::parse_rot(r, "meshes")?,
-        };
-        let scale = match cmd.get("scale").filter(|v| !v.is_null()) {
-            None => [1.0; 3],
-            Some(v) => mesh::parse_scale(v, "meshes")?,
-        };
-        let rots = batch_spread(cmd, "rots", n, &[1, 3, 4], "meshes")?.map(|(r, per)| {
-            r.chunks_exact(per)
-                .map(|q| match *q {
-                    [y] => mesh::euler_matrix([0.0, y, 0.0]),
-                    [x, y, z] => mesh::euler_matrix([x, y, z]),
-                    _ => mesh::quat_matrix([q[0], q[1], q[2], q[3]]),
-                })
-                .collect::<Vec<_>>()
-        });
-        let scales = batch_spread(cmd, "scales", n, &[1, 3], "meshes")?;
-        let colors = batch_colors(cmd, "meshes")?;
+        let mut kept = std::mem::take(&mut self.kept);
+        let read = kept.meshes();
+        let r = read.read(cmd, list, self.xf3).and_then(|()| self.draw_meshes(cmd, &read.models, read.colors.as_deref()));
+        self.kept = kept;
+        r
+    }
+
+    /// A `meshes` command's items, placed at `models` and tinted by `colors`.
+    fn draw_meshes<'v, N: Node<'v>>(&mut self, cmd: N, models: &[crate::mesh::Mat4], colors: Option<&[[f32; 4]]>) -> Result<(), String> {
+        let n = models.len();
+        let Some(name) = cmd.get("mesh").and_then(N::as_str) else { return Err("meshes needs mesh: name".into()) };
         let tint = cmd.get("color").and_then(parse_color).unwrap_or([1.0; 4]);
         let unlit = unlit(cmd);
         let blend = self.blend3(cmd)?;
@@ -501,20 +489,6 @@ impl<'a> Builder<'a> {
         let cull = Cull::of(cmd)?;
         let (shader, shader_problem) = self.shader3(cmd);
         let (each, each_problem) = self.each3(cmd, n, "meshes", shader.is_some());
-        let xf3 = self.xf3;
-        let models: Vec<mesh::Mat4> = a
-            .chunks_exact(3)
-            .enumerate()
-            .map(|(i, p)| {
-                let s = match &scales {
-                    None => scale,
-                    Some((v, 1)) => [v[i]; 3],
-                    Some((v, _)) => [v[3 * i], v[3 * i + 1], v[3 * i + 2]],
-                };
-                let model = mesh::compose([p[0], p[1], p[2]], rots.as_ref().map_or(&rot, |r| &r[i]), s);
-                xf3.map_or(model, |g| mesh::mul(&g, &model))
-            })
-            .collect();
         let bands = lod_bands(cmd, name, "meshes")?.unwrap_or_else(|| vec![(0.0, f32::INFINITY, Some(name.to_string()))]);
         let lod = bands.len() > 1;
         let mut problem = shader_problem.and(each_problem);
@@ -533,7 +507,7 @@ impl<'a> Builder<'a> {
                 scene.draws.push(Draw3d {
                     mesh: id,
                     model: *model,
-                    tint: colors.as_ref().map_or(tint, |c| c[i]),
+                    tint: colors.map_or(tint, |c| c[i]),
                     unlit,
                     texture: t.texture,
                     linear: t.linear,
@@ -555,7 +529,7 @@ impl<'a> Builder<'a> {
             }
             if let (Some(name), Some(ids)) = (pick, &mut self.ids) {
                 // Every item is picked as the batch's id, where it is drawn.
-                for model in &models {
+                for model in models {
                     self.id_meshes.push((ids.len(), id, *model, pass));
                     ids.push(IdRecord { shape: IdShape { id: name.clone(), hull: Vec::new(), tris: Vec::new() }, layer, depth: 0.0 });
                 }

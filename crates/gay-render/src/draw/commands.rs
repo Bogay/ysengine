@@ -289,7 +289,7 @@ impl<'a> Builder<'a> {
         (b.fog, b.no_sky) = (self.fog, self.no_sky);
         (b.hosted, b.layers, b.targets, b.logical, b.batch3d, b.scene) = (hosted, layers, targets, Some(logical), batch3d, scene);
         (b.scope, b.no_ids, b.own_frame) = (self.scope.clone(), self.no_ids, self.own_frame);
-        b.with = std::mem::take(&mut self.with);
+        (b.with, b.kept) = (std::mem::take(&mut self.with), std::mem::take(&mut self.kept));
         for c in children {
             if let Err(e) = b.command(c)
                 && problem.is_ok() {
@@ -299,7 +299,7 @@ impl<'a> Builder<'a> {
         let mut scenes3d = vec![b.scene];
         scenes3d.append(&mut b.clipped);
         let layer = Layer { batches: b.batches, scenes3d, lights: b.lights, posts: b.posts, size, logical: self.own_frame.then_some(logical), by_post: false };
-        (self.layers, self.targets, self.batch3d, self.with) = (b.layers, b.targets, b.batch3d, b.with);
+        (self.layers, self.targets, self.batch3d, self.with, self.kept) = (b.layers, b.targets, b.batch3d, b.with, b.kept);
         let k = self.layers.len() as u32;
         self.layers.push(layer);
         (k, problem)
