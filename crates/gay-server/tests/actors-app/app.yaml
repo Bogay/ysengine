@@ -7,6 +7,7 @@ actors:
     messages:
       say: {type: map, keys: {type: string, text: {type: string, max: 50}}}
       replay: {type: map, keys: {type: string, from: int}}
+      fill: {type: map, keys: {type: string, n: int}}
       alarm: map
       tell: {type: map, keys: {type: string, key: string, text: string}}
       kick: map

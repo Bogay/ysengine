@@ -11,6 +11,7 @@ defn on-message(state event):
   cond:
     d.type == "say": hash-map("send" vector(hash-map("to" "others" "text" event.text)))
     d.type == "replay": hash-map("send" vector(hash-map("to" event.socket "replay" d.from)))
+    d.type == "fill": hash-map("log" vec(map(\(hash-map("at" 3 "text" str(_))) range(d.n))))
     d.type == "alarm": hash-map("alarm" 50)
     d.type == "tell": hash-map("tell" vector(hash-map("key" d.key "data" d.text)))
     d.type == "kick": hash-map("close" vector(hash-map("socket" event.socket "code" 4000 "reason" "bye")))
