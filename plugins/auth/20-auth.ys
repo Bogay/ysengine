@@ -108,6 +108,19 @@ defn- auth-store-password(req account hash k):
         auth-ok(k account)
         auth/fail(k 'the account store failed')
 
+# Middleware (after session/load): signed out when the session's account is gone. An app that deletes
+# accounts needs it: a session can outlive its account, and SQLite may give the id to a later one,
+# which is newer than the session.
+defn auth/known(next):
+  fn(req):
+    if(req.account auth-known-then(req next) next(req))
+
+defn- auth-known-then(req next):
+  ask sql('SELECT 1 FROM accounts WHERE id = ? AND created <= ?' get(req.account 'id') get(req.session 'at' 0)):
+    fn(r):
+      here =: not(empty?(get(r 'rows' [])))
+      =>: next(if(here req assoc(req 'session' nil 'account' nil)))
+
 # ---- the ways into an account
 
 # {"password" bool "identities" [{"provider" "login"}]} for a settings page.

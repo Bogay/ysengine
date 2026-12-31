@@ -20,7 +20,7 @@ routes =::
 - [POST, /forget,               forget]
 - [GET,  /api/me,               api-me]
 
-middleware =:: [session/load, session/csrf]
+middleware =:: [session/load, auth/known, session/csrf]
 
 DAY-MS =: 86400000
 
@@ -101,8 +101,7 @@ defn ago(ms):
     (m < 120): str(m ' minutes ago')
     else: str(quot(m 60) ' hours ago')
 
-# The signed-in account's GitHub identity, or nil (forgotten by the nightly
-# run while its session lived on).
+# The signed-in account's GitHub identity, or nil.
 defn with-identity(req k):
   q =: 'SELECT a.created, i.login, i.subject FROM accounts a JOIN identities i ON i.account = a.id AND i.provider = ? WHERE a.id = ?'
   ask sql(q 'github' get(req.account 'id')):

@@ -110,3 +110,18 @@ defasks nightly(base fake):
   shown =: parts(b)
   check 'a forgotten account is signed out': shown [0 1]
   wd/close: b
+
+  # An account made after the run, beside a session from before it.
+  b =: open-browser()
+  sign-in: b base fake 'mona'
+  ask: sleep(5)
+  ran =: get-it(base '/__scheduled?cron=0%204%20*%20*%20*')
+  check 'the nightly run again': ran.status 200
+  other =: open-browser()
+  sign-in: other base fake 'octocat'
+  who =: text-of(other '#who')
+  check 'a new account after it': who 'Signed in as octocat.'
+  me =: page-js(b ME)
+  check "the old session isn't the new account's": me {'account' nil}
+  wd/close: b
+  wd/close: other
