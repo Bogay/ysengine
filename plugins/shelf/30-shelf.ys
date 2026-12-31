@@ -24,15 +24,15 @@
 #                 routes-at('/games' shelf/ROUTES)
 #   'authors'     true: only the accounts that the operator made authors
 #                 upload (40-shelf-screens.ys)
-#   'account-mb'  of all files of an account together (no limit)
-#   'total-mb'    of all files on the shelf together (no limit)
+#   'account-mb'  of all files of an account together (500; null: no limit)
+#   'total-mb'    of all files on the shelf together (10000; null: no limit)
 
 # The options an app doesn't give.
 shelf/DEFAULTS =::
   at: ''
   authors: false
-  account-mb: null
-  total-mb: null
+  account-mb: 500
+  total-mb: 10000
 
 # The shelf's routes, for the app to add to its own.
 shelf/ROUTES =::

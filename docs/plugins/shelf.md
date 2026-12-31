@@ -73,8 +73,8 @@ defn shelf-options(req):: {at: /games, authors: true, account-mb: 200, total-mb:
 |---|---|---|
 | `'at'` | `''` | Where [`routes-at`](../server.md#routes) put the routes, so the `url` in an answer to an upload is right. A launcher then has the shelf at `https://host/games`. |
 | `'authors'` | false | True lets only the accounts that the operator made authors upload. Everyone still reads and downloads. |
-| `'account-mb'` | nil | The size of all uploads of an account together. Past it an upload is a 507. |
-| `'total-mb'` | nil | The size of all files on the shelf together; the same bytes uploaded twice count once. |
+| `'account-mb'` | 500 | The size of all uploads of an account together. Past it an upload is a 507. With nil there is no limit. |
+| `'total-mb'` | 10000 | The size of all files on the shelf together; the same bytes uploaded twice count once. With nil there is no limit. |
 
 ## Authors
 

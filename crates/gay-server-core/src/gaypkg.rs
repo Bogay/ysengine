@@ -11,7 +11,8 @@
 //! It also has `"paths"`, the package's files (its `.gay/` ones left out),
 //! and `"yaml"`, `{path data}` of each YAML file at its top beside
 //! plugin.yaml (`cart.yaml`, say: what kind of asset pack it is), read
-//! when it is up to [`TOP_YAML_MAX`] bytes. Nothing else of a file enters YS.
+//! when it is up to [`TOP_YAML_MAX`] bytes, until they are [`ALL_YAML_MAX`]
+//! together. Nothing else of a file enters YS.
 //!
 //! The answer also has `"id"` (plugin.yaml `id:`, `<domain>/<name>`, or nil),
 //! `"owner"` (that domain) and `"signed"`: nil, or `{"did" "key"}` from its
@@ -26,14 +27,29 @@
 //! engine, requires), which anyone could have edited. Its `"id"` is the
 //! signature's when it is signed (the signature binds that id to these
 //! files), else the preview's.
+//!
+//! What a registry or a shelf writes down of a package is short, or the package
+//! is refused: see the `_MAX`s below.
 
-use crate::load::load;
+use crate::load::{bounded_yaml, load};
 use crate::load_archive::Files;
 use crate::{package, plugin_manifest};
 use serde_json::{json, Value as Json};
 
 /// The biggest top-level YAML file whose data the answer carries.
 pub const TOP_YAML_MAX: usize = 64 * 1024;
+/// The most bytes of those files together. The ones after it are left out.
+pub const ALL_YAML_MAX: usize = 256 * 1024;
+/// The biggest index: 10,000 files (load_archive::MAX_FILES) with paths of ordinary length.
+pub const INDEX_MAX: usize = 2 << 20;
+/// The biggest plugin.yaml, signature and preview of a game.
+pub const MANIFEST_MAX: usize = 64 * 1024;
+/// The longest id, a domain of 253 and a name of 64 with the `/`.
+const ID_MAX: usize = 318;
+/// The longest `version` and `engine`.
+const VERSION_MAX: usize = 64;
+/// The most bytes of `requires`, as JSON.
+const REQUIRES_MAX: usize = 16 * 1024;
 
 fn failed(e: impl std::fmt::Display) -> Json {
     json!({"ok": false, "error": e.to_string()})
@@ -48,6 +64,20 @@ pub fn check(bytes: &[u8], did: Option<&Json>) -> Json {
     }
 }
 
+/// An error when `len`, the bytes of `what`, is over `max`.
+fn at_most(what: &str, len: usize, max: usize) -> Result<(), String> {
+    if len > max { Err(format!("{what} is {len} bytes, and may be {max}")) } else { Ok(()) }
+}
+
+/// The answer, unless what an app writes down of it is too long.
+fn short(answer: Json) -> Result<Json, String> {
+    for (k, max) in [("id", ID_MAX), ("version", VERSION_MAX), ("engine", VERSION_MAX)] {
+        at_most(k, answer.get(k).and_then(Json::as_str).map_or(0, str::len), max)?;
+    }
+    at_most("requires", answer.get("requires").map_or(0, |r| r.to_string().len()), REQUIRES_MAX)?;
+    Ok(answer)
+}
+
 fn read(bytes: &[u8], did: Option<&Json>) -> Result<Json, String> {
     if crate::load_archive::zip_comment(bytes).as_deref() != Some(package::GAY_COMMENT) {
         return Err("not a .gay package (make one with gay pkg pack)".into());
@@ -58,12 +88,16 @@ fn read(bytes: &[u8], did: Option<&Json>) -> Result<Json, String> {
     let sig_bytes = files.iter().find(|(p, _)| p == package::SIGNATURE).map(|(_, b)| b.clone());
     let (files, index) = package::split_meta(files);
     let index = index.ok_or_else(|| format!("the package has no {}", package::INDEX))?;
+    at_most(package::INDEX, index.len(), INDEX_MAX)?;
+    at_most(package::SIGNATURE, sig_bytes.as_ref().map_or(0, Vec::len), MANIFEST_MAX)?;
     package::check_index(&index, &files)?;
     if package::index_kind(&index).as_deref() == Some(package::GAME_KIND) {
         return read_game(&index, &files, sig_bytes.as_deref(), size, did);
     }
     let raw = files.iter().find(|(p, _)| p == plugin_manifest::FILE).ok_or_else(|| format!("the package has no {}", plugin_manifest::FILE))?;
+    at_most(plugin_manifest::FILE, raw.1.len(), MANIFEST_MAX)?;
     let text = std::str::from_utf8(&raw.1).map_err(|_| format!("{}: not UTF-8 text", plugin_manifest::FILE))?;
+    bounded_yaml(text).map_err(|e| format!("{}: {e}", plugin_manifest::FILE))?;
     let raw = plugin_manifest::parse("(package)", text)?;
     let name = raw.get("name").and_then(Json::as_str).filter(|n| package::valid_name(n)).ok_or_else(|| format!("{} needs a name (letters, digits, -, _ and .)", plugin_manifest::FILE))?;
     let version = raw.get("version").and_then(Json::as_str).unwrap_or("");
@@ -106,16 +140,17 @@ fn read(bytes: &[u8], did: Option<&Json>) -> Result<Json, String> {
     }
     let text = |k: &str| raw.get(k).and_then(Json::as_str).map(str::to_string);
     let mut yaml = serde_json::Map::new();
+    let mut room = ALL_YAML_MAX;
     for (p, b) in &files {
         let top = !p.contains('/') && p != plugin_manifest::FILE && (p.ends_with(".yaml") || p.ends_with(".yml"));
-        if top && b.len() <= TOP_YAML_MAX {
+        if top && b.len() <= TOP_YAML_MAX.min(room) {
+            room -= b.len();
             let t = std::str::from_utf8(b).map_err(|_| format!("{p}: not UTF-8 text"))?;
-            let crate::load::Yaml(v) = load::<crate::load::Yaml>(t).map_err(|e| format!("{p}: {e}"))?;
-            yaml.insert(p.clone(), v);
+            yaml.insert(p.clone(), bounded_yaml(t).map_err(|e| format!("{p}: {e}"))?);
         }
     }
     let paths: Vec<&str> = files.iter().map(|(p, _)| p.as_str()).collect();
-    Ok(json!({
+    short(json!({
         "ok": true,
         "name": name,
         "version": version,
@@ -138,9 +173,10 @@ fn read(bytes: &[u8], did: Option<&Json>) -> Result<Json, String> {
 /// id when there is one.
 fn read_game(index: &[u8], files: &[(String, Vec<u8>)], sig: Option<&[u8]>, size: usize, did: Option<&Json>) -> Result<Json, String> {
     let text = std::str::from_utf8(index).map_err(|_| format!("{}: not UTF-8 text", package::INDEX))?;
-    let crate::load::Yaml(ix) = load::<crate::load::Yaml>(text).map_err(|e| format!("{}: {e}", package::INDEX))?;
+    let ix = bounded_yaml(text).map_err(|e| format!("{}: {e}", package::INDEX))?;
     let name = ix.get("name").and_then(Json::as_str).filter(|n| package::valid_name(n)).ok_or_else(|| format!("{} needs a name", package::INDEX))?;
     let preview = ix.get("game").cloned().unwrap_or(Json::Null);
+    at_most("the index's game", preview.to_string().len(), MANIFEST_MAX)?;
     let version = ix.get("version").and_then(Json::as_str).or_else(|| preview.get("version").and_then(Json::as_str));
     let hash = package::tree_hash(files);
     let (signed, signed_id, signed_version) = match sig {
@@ -175,7 +211,7 @@ fn read_game(index: &[u8], files: &[(String, Vec<u8>)], sig: Option<&[u8]>, size
     let owner = id.as_deref().and_then(|i| package::parse_id(i).ok()).map(|(d, _)| d);
     let text = |k: &str| preview.get(k).and_then(Json::as_str).map(str::to_string);
     let paths: Vec<&str> = files.iter().map(|(p, _)| p.as_str()).collect();
-    Ok(json!({
+    short(json!({
         "ok": true,
         "name": name,
         "version": signed_version,
@@ -226,5 +262,19 @@ mod tests {
         // Tampered version is rejected.
         let bad_ver = "name: hop\nversion: \"9.9.9\"\ngame: {title: Hop}\n";
         assert!(read_game(bad_ver.as_bytes(), &files, Some(sig_json.as_bytes()), 6, Some(&doc)).unwrap_err().contains("signs"));
+    }
+
+    #[test]
+    fn what_an_app_writes_down_is_short() {
+        let files = vec![("main.ys".to_string(), b"!ys-0\n".to_vec())];
+        let index = |k: &str, v: &str| format!("name: hop\ngame: {{title: Hop, {k}: {v}}}\n");
+        let ask = |text: &str| read_game(text.as_bytes(), &files, None, 6, None);
+        for (k, max) in [("id", ID_MAX), ("version", VERSION_MAX), ("engine", VERSION_MAX)] {
+            assert_eq!(ask(&index(k, &"a".repeat(max))).unwrap()[k].as_str().map(str::len), Some(max));
+            assert!(ask(&index(k, &"a".repeat(max + 1))).unwrap_err().starts_with(k), "{k}");
+        }
+        assert!(ask(&index("requires", "[trail, 'table']")).is_ok());
+        assert!(ask(&index("requires", &format!("[{}]", "a".repeat(REQUIRES_MAX)))).unwrap_err().starts_with("requires"));
+        assert!(ask(&index("about", &"a".repeat(MANIFEST_MAX))).unwrap_err().contains("game"));
     }
 }

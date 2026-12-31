@@ -38,7 +38,7 @@ pub struct Ctx {
     pub added: Arc<tokio::sync::Notify>,
     /// The app's own WebAssembly plugins, for `plugin-file`.
     pub plugins: Vec<Plugin>,
-    /// `plugin-file` calls running at once: one for each core.
+    /// `plugin-file` calls and checks of uploads running at once: one for each core.
     pub files: Arc<tokio::sync::Semaphore>,
 }
 
@@ -142,10 +142,19 @@ async fn perform_with(effect: Value, secrets: &Secrets, ctx: Arc<Ctx>, deadline:
         Sorted::Blob(ask) => {
             let c = ctx.clone();
             let cap = ctx.config.body_kb << 10;
-            let work = tokio::task::spawn_blocking(move || c.db.blob(ask, up.as_deref(), cap, now_ms()));
+            let work = async {
+                // A check unpacks the upload into memory; the rest only copies.
+                let checks = matches!(ask, gay_server_core::blobs::Ask::Package { .. } | gay_server_core::blobs::Ask::Creation(_));
+                let permit = if checks { ctx.files.clone().acquire_owned().await.ok() } else { None };
+                tokio::task::spawn_blocking(move || {
+                    let _permit = permit;
+                    c.db.blob(ask, up.as_deref(), cap, now_ms())
+                })
+                .await
+                .unwrap_or_else(failed)
+            };
             match tokio::time::timeout(left, work).await {
-                Ok(Ok(a)) => a,
-                Ok(Err(e)) => failed(e),
+                Ok(a) => a,
                 Err(_) => failed("blob: no answer before the request's deadline"),
             }
         }
