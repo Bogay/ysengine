@@ -27,6 +27,8 @@ max-watchers =: 32
 max-listed =: 100
 max-meta-keys =: 16
 max-meta-bytes =: 256
+# How far past the inputs the relay has a datagram's may be (four seconds of play).
+max-ahead =: 256
 
 defn actor(state event now):
   cond:
@@ -230,6 +232,11 @@ defn grace-ms(env):
 # again. A player's WebSocket inputs come in tick order; `ahead` holds the
 # ticks that came by datagram first.
 defn heard(r me m dg):
+  cond:
+    dg && (m.tick > (resume(r me) + max-ahead)): r
+    else: heard-near(r me m dg)
+
+defn heard-near(r me m dg):
   tick =: m.tick
   seat =: get(st(r "seats") me)
   ahead =: or(get(seat "ahead") vector())

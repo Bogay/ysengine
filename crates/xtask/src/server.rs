@@ -31,6 +31,7 @@ const YS_E2E: &[&str] = &[
     "tests/server/live-board.e2e.ys",
     "crates/gay-server/tests/actors.e2e.ys",
     "tests/server/relay.e2e.ys",
+    "tests/server/relay-inputs.e2e.ys",
     "tests/server/share-relay.e2e.ys",
     "tests/server/creation-links.e2e.ys",
     "tests/server/admin.e2e.ys",

@@ -319,7 +319,7 @@ defasks no-log-checks(base):
 # The relay's folder with the log's limit at 0.
 defasks relay-without-log():
   dir =: scratch()
-  ask: sh("cp -r examples/server/relay '$dir/relay' && sed -i.bak -E 's/(log-mb:) 64/\\1 0/' '$dir/relay/app.yaml' && grep -q 'log-mb:.0' '$dir/relay/app.yaml'")
+  ask: sh("cp -r examples/server/relay '$dir/relay' && sed -i.bak -E 's/(log-mb:) [0-9]+/\\1 0/' '$dir/relay/app.yaml' && grep -q 'log-mb:.0' '$dir/relay/app.yaml'")
   =>: "$dir/relay"
 
 defasks main():

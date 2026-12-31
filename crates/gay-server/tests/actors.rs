@@ -93,6 +93,22 @@ fn messages_are_checked_before_the_actor() {
 }
 
 #[test]
+fn a_fast_sender_loses_nothing() {
+    let s = serve();
+    let mut a = connect(&s, "/fast/room").unwrap();
+    let mut b = connect(&s, "/fast/room").unwrap();
+    next(&mut a);
+    next(&mut b);
+    // More than the actor's queue holds of one socket.
+    for i in 0..1000 {
+        say(&mut a, &format!(r#"{{"type": "say", "text": "{i}"}}"#));
+    }
+    for i in 0..1000 {
+        assert_eq!(json(&next(&mut b))["text"], i.to_string());
+    }
+}
+
+#[test]
 fn alarms_closes_and_limits() {
     let s = serve();
     let mut a = connect(&s, "/c/lim").unwrap();

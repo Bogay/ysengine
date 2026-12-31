@@ -34,7 +34,7 @@ futures-util = { version = "0.3", default-features = false, features = ["sink", 
 bytes = "1"
 # app.yaml actors.<kind>.webtransport (src/wt.rs); time for the
 # self-signed certificate's dates.
-wtransport = { version = "0.7", optional = true }
+wtransport = { version = "0.7", features = ["quinn"], optional = true }
 time = { version = "0.3", optional = true }
 # The sql and kv asks: one SQLite file per app, built in (no system library).
 rusqlite = { version = "0.43", features = ["bundled"] }
