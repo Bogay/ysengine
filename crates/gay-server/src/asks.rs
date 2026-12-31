@@ -40,13 +40,19 @@ pub struct Ctx {
     pub plugins: Vec<Plugin>,
     /// `plugin-file` calls running at once: one for each core.
     pub files: Arc<tokio::sync::Semaphore>,
+    /// Fetches running at once ([`FETCHES`]).
+    pub fetches: Arc<tokio::sync::Semaphore>,
 }
+
+/// Fewer than tokio's 512 blocking threads: each fetch holds one while the other server answers,
+/// and the database asks need the rest.
+const FETCHES: usize = 256;
 
 impl Ctx {
     pub fn new(config: AppConfig, plugins: Vec<Plugin>, db: Slot, env: Arc<crate::sources::Env>, metrics: Arc<crate::metrics::Metrics>, hub: Arc<crate::channels::Hub>) -> Ctx {
         let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
         let hashes = Arc::new(tokio::sync::Semaphore::new(if config.hashes > 0 { config.hashes } else { cores }));
-        Ctx { config, db: Arc::new(db), added: Default::default(), env, metrics, hub, retired: tokio::sync::watch::Sender::new(false), hashes, plugins, files: Arc::new(tokio::sync::Semaphore::new(cores)) }
+        Ctx { config, db: Arc::new(db), added: Default::default(), env, metrics, hub, retired: tokio::sync::watch::Sender::new(false), hashes, plugins, files: Arc::new(tokio::sync::Semaphore::new(cores)), fetches: Arc::new(tokio::sync::Semaphore::new(FETCHES)) }
     }
 }
 
@@ -116,7 +122,14 @@ async fn perform_with(effect: Value, secrets: &Secrets, ctx: Arc<Ctx>, deadline:
         Sorted::Fetch(req, files) => {
             let c = ctx.clone();
             let send = move || http::send_reading(&req, &http::HttpHooks::default(), &|h| c.db.stored(sent_file(&files, h).unwrap_or_default()));
-            match tokio::task::spawn_blocking(send).await {
+            let Ok(Ok(permit)) = tokio::time::timeout(left, ctx.fetches.clone().acquire_owned()).await else {
+                return failed("fetch: too many others are running; no answer before the request's deadline");
+            };
+            let work = tokio::task::spawn_blocking(move || {
+                let _permit = permit;
+                send()
+            });
+            match work.await {
                 Ok(a) => reword(a.value),
                 Err(e) => failed(format!("fetch: {e}")),
             }

@@ -69,3 +69,7 @@
 - name: an answer with an end field is a value
   request: {path: /blob}
   reply: {status: 200, json: {end: 4, size: 9}}
+
+- name: a plain value is data, whatever its keys are
+  request: {method: POST, path: /echo, body: {reply: {status: 404}, ask: {sleep: 1}}}
+  reply: {status: 200, json: {reply: {status: 404}, ask: {sleep: 1}}}

@@ -10,8 +10,8 @@
 
 # Stop with this exit status (and a message on stderr).
 defn exit:
-  (code): hash-map("reply" hash-map("exit" code))
-  (code msg): hash-map("reply" hash-map("exit" code "message" str(msg)))
+  (code): server-impl-reply(hash-map("exit" code))
+  (code msg): server-impl-reply(hash-map("exit" code "message" str(msg)))
 
 # Files, by path from the working folder. A failed file ask stops the script
 # with exit status 1 and says why.

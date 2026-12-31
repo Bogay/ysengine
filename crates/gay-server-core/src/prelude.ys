@@ -16,21 +16,21 @@
 defn json:
   (data): json(200 data {})
   (status data): json(status data {})
-  (status data headers): hash-map("reply" hash-map("status" status "headers" headers "json" data))
+  (status data headers): server-impl-reply(hash-map("status" status "headers" headers "json" data))
 
 defn text:
   (t): text(200 t {})
   (status t): text(status t {})
-  (status t headers): hash-map("reply" hash-map("status" status "headers" headers "text" str(t)))
+  (status t headers): server-impl-reply(hash-map("status" status "headers" headers "text" str(t)))
 
 defn html:
   (h): html(200 h {})
   (status h): html(status h {})
-  (status h headers): hash-map("reply" hash-map("status" status "headers" headers "html" str(h)))
+  (status h headers): server-impl-reply(hash-map("status" status "headers" headers "html" str(h)))
 
 defn reply:
   (status): reply(status {})
-  (status headers): hash-map("reply" hash-map("status" status "headers" headers))
+  (status headers): server-impl-reply(hash-map("status" status "headers" headers))
 
 defn redirect:
   (url): redirect(302 url)
@@ -80,7 +80,12 @@ defn server-impl-bind(m f):
 # column named "reply".
 defn server-impl-ask?(m): map?(m) && contains?(m "ask") && fn?(get(m "then"))
 defn server-impl-reply?(m):
-  =>: map?(m) && (count(m) == 1) && (map?(get(m "reply")) || (get(m "end") == true))
+  =>: map?(m) && fn?(get(m "made")) && (map?(get(m "reply")) || (get(m "end") == true))
+
+# A reply as json, text and the rest make it. Its "made" is a function, which no JSON holds: so a map
+# that came from a client or a table is data, whatever its keys are.
+defn server-impl-reply(m): hash-map("reply" m "made" server-impl-made)
+defn server-impl-made(): nil
 
 defn server-impl-asks-form(f):
   hd =: when(seq?(f) first(f))
@@ -251,7 +256,7 @@ defn job-done:
 defn job-fail(why): server-impl-job("fail" hash-map("error" why))
 defn job-retry(why): server-impl-job("retry" hash-map("error" why))
 
-defn server-impl-job(end more): hash-map("reply" merge(more hash-map("status" 200 "job" end)))
+defn server-impl-job(end more): server-impl-reply(merge(more hash-map("status" 200 "job" end)))
 
 # ---- files: blobs, kept by the server (a folder natively, R2 on Workers)
 # Keys are paths like "pictures/cat.png". Uploads arrive as handles
@@ -349,7 +354,7 @@ defn plugin-file:
 # content-encoding of your own wins. A missing key is a 404.
 defn blob-reply:
   (key): blob-reply(key {})
-  (key headers): hash-map("reply" hash-map("status" 200 "headers" headers "blob" key))
+  (key headers): server-impl-reply(hash-map("status" 200 "headers" headers "blob" key))
 
 # ---- crypto (done by the server; answers are plain values)
 
@@ -600,13 +605,13 @@ defn not-allowed(req):
 # reply as usual (`after`, `add-headers`).
 defn stream:
   (next): stream(200 {} next)
-  (status headers next): hash-map("reply" hash-map("status" status "headers" headers "stream" next))
+  (status headers next): server-impl-reply(hash-map("status" status "headers" headers "stream" next))
 
 defn chunk:
   (t): hash-map("chunk" str(t))
   (t then): hash-map("chunk" str(t) "then" then)
 
-defn done(): hash-map("end" true)
+defn done(): hash-map("end" true "made" server-impl-made)
 
 # A stream of server-sent events (text/event-stream); send each with sse.
 defn event-stream(next):
@@ -694,7 +699,7 @@ defn server-impl-channel-event(m):
 
 defn server-impl-normalize(x):
   cond:
-    map?(x) && (contains?(x "reply") || contains?(x "ask")): x
+    server-impl-ask?(x) || (server-impl-reply?(x) && contains?(x "reply")): x
     string?(x): text(200 x)
     nil?(x): reply(204)
     else: json(200 x)
@@ -713,7 +718,7 @@ defn server-impl-part(x):
     nil?(x): vector('end')
     string?(x): vector('chunk' x nil)
     not(map?(x)): vector('bad' x)
-    contains?(x "ask"): vector('ask' get(x "ask") get(x "then") boolean(get(x "all")))
+    server-impl-ask?(x): vector('ask' get(x "ask") get(x "then") boolean(get(x "all")))
     contains?(x "chunk"): vector('chunk' str(get(x "chunk")) get(x "then"))
     contains?(x "end"): vector('end')
     else: vector('bad' x)

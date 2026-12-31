@@ -74,6 +74,7 @@ comps =: hash-map("components" hash-map("panel" panel "badge" badge "outer" oute
   expect("void elements" html/string([{"br" nil} {"img(src=a.png alt=\"\")" nil}]) "<br><img src=\"a.png\" alt=\"\">")
   expect("raw" html/string({"div" {"raw" "<b>x</b>"}}) "<div><b>x</b></div>")
   expect("comments" html/string({"comment" "a -- b"}) "<!-- a - - b -->")
+  expect("a comment that would end" html/string({"comment" "a ---> <b>"}) "<!-- a - --&gt; <b&gt; -->")
   expect("braces are text in html/string" html/string({"p" "{{x}}"}) "<p>{{x}}</p>")
   fails("content in a void element" \(html/string({"br" "x"})) "<br> can't have content")
   fails("a bad key" \(html/string({"p!" "x"})) "can't read \"p!\" as an element (tag.class#id(attr=value))")
