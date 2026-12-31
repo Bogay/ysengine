@@ -152,7 +152,8 @@ fn start_relay(env: &[(&str, &str)]) -> Result<Relay, String> {
 pub fn relay_conformance(log: &mut Log, profile: &[&str]) -> bool {
     let test = |url: &str, filters: &[&str], env: &[(&str, &str)]| {
         let mut c = cmd(&["cargo", "test"]);
-        c.args(profile).args(["--workspace", "--features", "gay-ys/cli", "--bins", "--", "--ignored", "--exact"]);
+        // One at a time: together they pass the relay's limit on connections from one address.
+        c.args(profile).args(["--workspace", "--features", "gay-ys/cli", "--bins", "--", "--ignored", "--exact", "--test-threads=1"]);
         c.args(filters.iter().map(|f| format!("network::net::tests::{f}")));
         c.env("GAY_RELAY_URL", url).envs(env.iter().copied());
         c

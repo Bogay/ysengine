@@ -89,8 +89,8 @@ fn relay_conformance(base: &str, token: Option<&str>, tag: &str) {
         let u = url("early");
     let second = std::thread::spawn(move || join(&u, "Test", 2, 3).unwrap());
     std::thread::sleep(Duration::from_millis(200));
-    let Joined { client: _c, start: start_c, me: me_c, .. } = join(&url("early"), "Test", 2, 3).unwrap();
-    let Joined { client: _d, start: start_d, me: me_d, .. } = second.join().unwrap();
+    let Joined { client: c, start: start_c, me: me_c, .. } = join(&url("early"), "Test", 2, 3).unwrap();
+    let Joined { client: d, start: start_d, me: me_d, .. } = second.join().unwrap();
     assert_eq!(start_c["seed"], start_d["seed"]);
     let mut seats = [me_c, me_d];
     seats.sort();
@@ -98,8 +98,10 @@ fn relay_conformance(base: &str, token: Option<&str>, tag: &str) {
 
     // The game-mismatch room's first player gets a seat, then the room
     // is filled by a matching player.
-    let Joined { client: _e, .. } = join(&url("game"), "Test", 2, 3).unwrap();
+    let Joined { client: e, .. } = join(&url("game"), "Test", 2, 3).unwrap();
     other.join().unwrap().unwrap();
+    // The lobby's checks hold many connections of their own, and the relay takes 16 from one address.
+    drop((c, d, e));
 
     lobby_conformance(base, token, tag);
 
@@ -923,7 +925,7 @@ fn external_relay_accounts() {
 
 /// The protocol checks against a running relay: examples/server/relay
 /// under `gay-server run`, or its Worker under `wrangler dev`:
-/// `GAY_RELAY_URL=ws://127.0.0.1:8787 [GAY_RELAY_TOKEN=T] cargo test -- --ignored external_relay`
+/// `GAY_RELAY_URL=ws://127.0.0.1:8787 [GAY_RELAY_TOKEN=T] cargo test -- --ignored --test-threads=1 external_relay`
 #[test]
 #[ignore = "needs a running relay in GAY_RELAY_URL"]
 fn external_relay_follows_the_protocol() {
