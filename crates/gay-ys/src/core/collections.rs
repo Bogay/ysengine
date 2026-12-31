@@ -713,9 +713,7 @@ pub(super) fn install() {
         } else {
             (None, &a[0])
         };
-        let mut v = seq_vec(c)?;
-        sort_values(&mut v, cmp)?;
-        Ok(seq_out(v))
+        Ok(seq_out(sort_values(&seq_vec(c)?, cmp)?))
     });
     native!("sort-by", |a| {
         let (kf, cmp, c) = if a.len() == 3 {
@@ -724,36 +722,18 @@ pub(super) fn install() {
             (&a[0], None, &a[1])
         };
         let v = seq_vec(c)?;
-        let mut keyed: Vec<Value> = Vec::with_capacity(v.len());
-        for x in &v {
-            keyed.push(Value::vec(vec![
-                call(kf, std::slice::from_ref(x))?,
-                x.clone(),
-            ]));
-        }
-        let mut idx: Vec<usize> = (0..v.len()).collect();
-        let keys: Vec<Value> = keyed
+        let keys = v
             .iter()
-            .map(|k| get3(k, &Value::Int(0), Value::Nil))
-            .collect();
-        let mut e = None;
-        idx.sort_by(|i, j| {
-            let r = match cmp {
-                None => compare(&keys[*i], &keys[*j]),
-                Some(f) => call(f, &[keys[*i].clone(), keys[*j].clone()]).map(|r| match r {
-                    Value::Int(n) => n.cmp(&0),
-                    Value::Bool(true) => std::cmp::Ordering::Less,
-                    _ => std::cmp::Ordering::Greater,
-                }),
-            };
-            r.unwrap_or_else(|x| {
-                e = Some(x);
-                std::cmp::Ordering::Equal
-            })
-        });
-        if let Some(x) = e {
-            return Err(x);
-        }
+            .map(|x| call(kf, std::slice::from_ref(x)))
+            .collect::<R<Vec<Value>>>()?;
+        let idx = sorted_places(v.len(), |i, j| match cmp {
+            None => compare(&keys[i], &keys[j]),
+            Some(f) => Ok(match call(f, &[keys[i].clone(), keys[j].clone()])? {
+                Value::Int(n) => n.cmp(&0),
+                Value::Bool(true) => std::cmp::Ordering::Less,
+                _ => std::cmp::Ordering::Greater,
+            }),
+        })?;
         Ok(seq_out(idx.into_iter().map(|i| v[i].clone()).collect()))
     });
     native!("distinct", |a| {
