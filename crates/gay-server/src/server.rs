@@ -96,9 +96,12 @@ const FRAMING: &[&str] = &["content-length", "transfer-encoding", "connection", 
 /// A worker thread's stack: ysc recurses deeply (the engine gives it 32 MB).
 const STACK: usize = 64 << 20;
 
+/// Requests that wait for one isolate before the next one gets a 503.
+const WAITING: usize = 1000;
+
 enum Job {
     /// A request, with its uploads (bytes kept for its blob asks).
-    Request { req: Map<String, Json>, up: Option<Arc<Uploads>>, reply: oneshot::Sender<Answer> },
+    Request { req: Map<String, Json>, up: Option<Arc<Uploads>>, deadline: Instant, reply: oneshot::Sender<Answer> },
     /// A scheduled run (app.yaml cron): main.ys's `scheduled(event)`.
     Scheduled { event: Map<String, Json>, reply: oneshot::Sender<Answer> },
     /// A run of a background job ([`crate::jobs`]).
@@ -188,6 +191,8 @@ struct Worker {
     tx: mpsc::Sender<Job>,
     /// Requests in flight.
     load: Arc<AtomicUsize>,
+    /// Those of them that no isolate has begun.
+    waiting: Arc<AtomicUsize>,
 }
 
 /// One generation of workers, all with the same app loaded.
@@ -220,13 +225,15 @@ impl Pool {
         for i in 0..n.max(1) {
             let (tx, rx) = mpsc::channel();
             let load = Arc::new(AtomicUsize::new(0));
+            let waiting = Arc::new(AtomicUsize::new(0));
             let (app2, tx2, load2, rt2, ready, ctx2) = (app.clone(), tx.clone(), load.clone(), rt.clone(), ready_tx.clone(), ctx.clone());
+            let waiting2 = waiting.clone();
             std::thread::Builder::new()
                 .name(format!("isolate-{i}"))
                 .stack_size(STACK)
-                .spawn(move || worker(app2, ctx2, rx, tx2, load2, rt2, ready, dev))
+                .spawn(move || worker(app2, ctx2, rx, tx2, load2, waiting2, rt2, ready, dev))
                 .map_err(|e| format!("starting a worker: {e}"))?;
-            workers.push(Worker { tx, load });
+            workers.push(Worker { tx, load, waiting });
         }
         drop(ready_tx);
         let mut pool = Pool { workers, app, ctx, routes: Vec::new() };
@@ -240,9 +247,20 @@ impl Pool {
         Ok(pool)
     }
 
-    /// Hand a request to the least busy worker.
-    fn dispatch(&self, req: Map<String, Json>, up: Option<Arc<Uploads>>) -> oneshot::Receiver<Answer> {
-        self.send(|reply| Job::Request { req, up, reply })
+    /// Hand a request to the least busy worker, to be answered before `deadline`.
+    fn dispatch(&self, req: Map<String, Json>, up: Option<Arc<Uploads>>, deadline: Instant) -> oneshot::Receiver<Answer> {
+        let w = self.least_busy();
+        if w.waiting.fetch_add(1, Ordering::Relaxed) >= WAITING {
+            w.waiting.fetch_sub(1, Ordering::Relaxed);
+            let (tx, rx) = oneshot::channel();
+            let _ = tx.send(Reply::error(503, json!({"error": "the server is too busy; try again soon"})).into());
+            return rx;
+        }
+        self.send_to(w, |reply| Job::Request { req, up, deadline, reply })
+    }
+
+    fn least_busy(&self) -> &Worker {
+        self.workers.iter().min_by_key(|w| w.load.load(Ordering::Relaxed)).expect("a pool has workers")
     }
 
     /// Hand a scheduled run to the least busy worker.
@@ -258,7 +276,7 @@ impl Pool {
     /// Hand an actor's event to the least busy worker.
     fn dispatch_actor(&self, kind: &str, state: Json, event: Json, now: u64) -> oneshot::Receiver<Result<Json, String>> {
         let (tx, rx) = oneshot::channel();
-        let w = self.workers.iter().min_by_key(|w| w.load.load(Ordering::Relaxed)).expect("a pool has workers");
+        let w = self.least_busy();
         w.load.fetch_add(1, Ordering::Relaxed);
         if let Err(mpsc::SendError(Job::Actor { reply, .. })) = w.tx.send(Job::Actor { kind: kind.to_string(), state, event, now, reply: tx }) {
             w.load.fetch_sub(1, Ordering::Relaxed);
@@ -268,8 +286,11 @@ impl Pool {
     }
 
     fn send(&self, job: impl FnOnce(oneshot::Sender<Answer>) -> Job) -> oneshot::Receiver<Answer> {
+        self.send_to(self.least_busy(), job)
+    }
+
+    fn send_to(&self, w: &Worker, job: impl FnOnce(oneshot::Sender<Answer>) -> Job) -> oneshot::Receiver<Answer> {
         let (tx, rx) = oneshot::channel();
-        let w = self.workers.iter().min_by_key(|w| w.load.load(Ordering::Relaxed)).expect("a pool has workers");
         w.load.fetch_add(1, Ordering::Relaxed);
         if let Err(mpsc::SendError(Job::Request { reply, .. } | Job::Scheduled { reply, .. } | Job::Work { reply, .. })) = w.tx.send(job(tx)) {
             w.load.fetch_sub(1, Ordering::Relaxed);
@@ -303,6 +324,7 @@ fn worker(
     rx: mpsc::Receiver<Job>,
     self_tx: mpsc::Sender<Job>,
     load: Arc<AtomicUsize>,
+    waiting: Arc<AtomicUsize>,
     rt: tokio::runtime::Handle,
     ready: mpsc::Sender<Result<Vec<Route>, String>>,
     dev: bool,
@@ -370,9 +392,15 @@ fn worker(
                 }
                 continue;
             }
-            Job::Request { req, up, reply } => {
+            Job::Request { req, up, deadline, reply } => {
+                waiting.fetch_sub(1, Ordering::Relaxed);
+                // Nobody waits for it any more: its client left, or was told it took too long.
+                if reply.is_closed() || Instant::now() >= deadline {
+                    let _ = reply.send(Reply::error(504, json!({"error": "the server was too busy to answer in time (app.yaml limits.deadline-ms)"})).into());
+                    done(&load);
+                    continue;
+                }
                 let id = req.get("id").and_then(Json::as_str).unwrap_or("").to_string();
-                let deadline = Instant::now() + Duration::from_millis(config.deadline_ms);
                 (catch_unwind(AssertUnwindSafe(|| iso.begin(req))), Out::Reply(reply), 0, deadline, id, None, up, None)
             }
             Job::Scheduled { event, reply } => {
@@ -1337,7 +1365,7 @@ async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, id: 
         drop(pool);
         return test_scheduled(st, &req).await.into();
     }
-    let rx = pool.dispatch(req, up);
+    let rx = pool.dispatch(req, up, deadline);
     let ctx = pool.ctx.clone();
     drop(pool);
     match tokio::time::timeout_at(deadline.into(), rx).await {
@@ -1388,7 +1416,7 @@ impl Local {
             Err((status, e)) => return Reply::error(status, json!({"error": e})),
         };
         let deadline = Duration::from_millis(self.pool.ctx.config.deadline_ms);
-        let rx = self.pool.dispatch(req, None);
+        let rx = self.pool.dispatch(req, None, Instant::now() + deadline);
         let ctx = self.pool.ctx.clone();
         self.rt.block_on(async move {
             let a = match tokio::time::timeout(deadline, rx).await {
@@ -1413,5 +1441,26 @@ impl Local {
     /// main.ys's `export-paths()`, from an isolate of its own.
     pub fn export_paths(&self) -> Result<Option<Vec<String>>, String> {
         Isolate::load(&self.pool.app)?.export_paths()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_request_whose_time_is_up_does_not_run() {
+        let dir = gay_test_tmp::dir().join(format!("gay-server-late-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("main.ys"), "!ys-0\nroutes =::\n- [GET, /n, n]\ndefn n(req): ask(kv-add('n' 1) \\(json(_.value)))\n").unwrap();
+        std::fs::write(dir.join("app.yaml"), "db: ':memory:'\n").unwrap();
+        let local = Local::start(crate::wasm::read_app(&dir).unwrap(), None).unwrap();
+        let req = || json!({"method": "GET", "path": "/n", "headers": {}, "query": {}, "id": "t"}).as_object().unwrap().clone();
+        let late = local.pool.dispatch(req(), None, Instant::now());
+        assert_eq!(local.rt.block_on(late).unwrap().reply.status, 504);
+        drop(local.pool.dispatch(req(), None, Instant::now()));
+        let r = local.get("/n");
+        assert_eq!((r.status, r.body.as_slice()), (200, &b"1"[..]), "only this one ran");
+        assert!(local.pool.workers.iter().all(|w| w.waiting.load(Ordering::Relaxed) == 0));
     }
 }

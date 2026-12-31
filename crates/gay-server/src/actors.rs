@@ -25,10 +25,10 @@ use std::net::IpAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use tokio::sync::{mpsc, oneshot};
+use tokio::sync::{mpsc, oneshot, watch, OwnedSemaphorePermit, Semaphore};
 use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
 use tokio_tungstenite::tungstenite::protocol::{CloseFrame, Role, WebSocketConfig};
-use tokio_tungstenite::tungstenite::Message;
+use tokio_tungstenite::tungstenite::{Message, Utf8Bytes};
 use tokio_tungstenite::WebSocketStream;
 
 /// What the actors need from the server: the current settings and a way
@@ -49,6 +49,10 @@ const CLOSE_WAIT: Duration = Duration::from_secs(5);
 /// Bytes waiting to go to one socket before it counts as too slow, past
 /// the log's own size (a replay sends the whole log).
 const SLACK: usize = 16 << 20;
+/// How long a socket told to close may take over what was sent to it before.
+const DRAIN: Duration = Duration::from_secs(30);
+/// What a message in an actor's queue costs its socket's [`Inbox`] besides its bytes.
+const EVENT_COST: usize = 1024;
 
 fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as u64).unwrap_or(0)
@@ -56,9 +60,10 @@ fn now_ms() -> u64 {
 
 /// What goes out to one socket.
 pub(crate) enum Out {
-    Text(String),
+    /// Shared with the log and with the other sockets it goes to.
+    Text(Utf8Bytes),
     /// A WebTransport datagram (on a WebSocket: as text).
-    Datagram(String),
+    Datagram(Utf8Bytes),
     Close(Code, String),
 }
 
@@ -67,17 +72,48 @@ pub(crate) struct Sock {
     pub(crate) tx: mpsc::UnboundedSender<Out>,
     pub(crate) queued: Arc<AtomicUsize>,
     pub(crate) ip: IpAddr,
+    /// When it was told to close: what it is still being sent then has [`DRAIN`].
+    pub(crate) told: watch::Sender<Option<Instant>>,
 }
+
+/// The room one socket has in its actor's queue. A socket that sends faster than its actor runs
+/// is not read until the actor has caught up.
+#[derive(Clone)]
+pub(crate) struct Inbox(Arc<Semaphore>);
+
+impl Inbox {
+    pub(crate) fn new(message_bytes: usize) -> Inbox {
+        Inbox(Arc::new(Semaphore::new((2 * message_bytes).max(256 * EVENT_COST))))
+    }
+
+    /// Room for a message of `len` bytes, kept until the permit is dropped.
+    pub(crate) async fn room(&self, len: usize) -> Option<OwnedSemaphorePermit> {
+        self.0.clone().acquire_many_owned((len + EVENT_COST) as u32).await.ok()
+    }
+
+    /// As `room`, but None when there is none now.
+    pub(crate) fn try_room(&self, len: usize) -> Option<OwnedSemaphorePermit> {
+        self.0.clone().try_acquire_many_owned((len + EVENT_COST) as u32).ok()
+    }
+}
+
+/// A message that waits for room in the actor's queue: its text, and its data when checked.
+pub(crate) type Held = (String, Option<Json>);
 
 impl Sock {
     /// Queue `text`; false when the socket is gone or too far behind.
-    fn send(&self, text: String, max: usize, datagram: bool) -> bool {
+    fn send(&self, text: Utf8Bytes, max: usize, datagram: bool) -> bool {
         let n = self.queued.fetch_add(text.len(), Ordering::Relaxed) + text.len();
         if n > max {
-            let _ = self.tx.send(Out::Close(Code::Policy, "too slow: messages piled up".into()));
+            self.close(Code::Policy, "too slow: messages piled up".into());
             return false;
         }
         self.tx.send(if datagram { Out::Datagram(text) } else { Out::Text(text) }).is_ok()
+    }
+
+    fn close(&self, code: Code, why: String) {
+        let _ = self.tx.send(Out::Close(code, why));
+        self.told.send_if_modified(|t| t.is_none() && t.replace(Instant::now()).is_none());
     }
 }
 
@@ -85,7 +121,8 @@ pub(crate) enum Ev {
     /// `transport`: "websocket" or "webtransport".
     Open { id: u64, sock: Sock, query: Json, transport: &'static str },
     /// `datagram`: it came as a WebTransport datagram.
-    Message { id: u64, text: String, data: Option<Json>, datagram: bool },
+    /// `room`: its place in its socket's inbox, until its event has run.
+    Message { id: u64, text: String, data: Option<Json>, datagram: bool, room: OwnedSemaphorePermit },
     Close { id: u64, code: Code },
     Tell { from: (String, String), data: Json },
     /// A socket let in never became one (its upgrade failed).
@@ -270,7 +307,7 @@ impl Registry {
 /// The room's log (`log` in replies), for replays. Its bytes count in
 /// `total`, the kind's logs together, until it is dropped.
 struct Log {
-    entries: Vec<(Option<u64>, String)>,
+    entries: Vec<(Option<u64>, Utf8Bytes)>,
     bytes: usize,
     full: bool,
     total: Arc<AtomicUsize>,
@@ -298,7 +335,7 @@ impl Log {
         }
         self.total.fetch_add(n, Ordering::Relaxed);
         self.bytes += n;
-        self.entries.push((at, text));
+        self.entries.push((at, text.into()));
     }
 }
 
@@ -334,7 +371,7 @@ async fn run(reg: Arc<Registry>, host: Arc<dyn Host>, kind: String, key: String,
         let Some(cfg) = host.config(&kind) else {
             // The kind left app.yaml in a reload: close up.
             for (_, s) in std::mem::take(&mut socks) {
-                let _ = s.tx.send(Out::Close(Code::GoingAway, "gone from app.yaml".into()));
+                s.close(Code::GoingAway, "gone from app.yaml".into());
                 reg.left(&kind, &key, s.ip);
             }
             if reg.end(&kind, &key, &rx) {
@@ -344,10 +381,11 @@ async fn run(reg: Arc<Registry>, host: Arc<dyn Host>, kind: String, key: String,
         };
         let max_queue = cfg.limits.log_mb * (1 << 20) + SLACK;
         let mut extra = Map::new();
+        let mut _room = None;
         let (type_, me) = match ev {
             Ev::Stop => {
                 for (_, s) in std::mem::take(&mut socks) {
-                    let _ = s.tx.send(Out::Close(Code::GoingAway, "the server is stopping".into()));
+                    s.close(Code::GoingAway, "the server is stopping".into());
                 }
                 return;
             }
@@ -367,10 +405,11 @@ async fn run(reg: Arc<Registry>, host: Arc<dyn Host>, kind: String, key: String,
                 }
                 continue;
             }
-            Ev::Message { id, text, data, datagram } => {
+            Ev::Message { id, text, data, datagram, room } => {
                 if !socks.contains_key(&id) {
                     continue;
                 }
+                _room = Some(room);
                 extra.insert("socket".into(), json!(id));
                 extra.insert("text".into(), json!(text));
                 if let Some(d) = data {
@@ -416,7 +455,7 @@ async fn run(reg: Arc<Registry>, host: Arc<dyn Host>, kind: String, key: String,
                     && let Some(id) = me
                     && let Some(s) = socks.get(&id)
                 {
-                    let _ = s.tx.send(Out::Close(Code::Error, "the actor failed".into()));
+                    s.close(Code::Error, "the actor failed".into());
                 }
                 continue;
             }
@@ -436,11 +475,15 @@ async fn run(reg: Arc<Registry>, host: Arc<dyn Host>, kind: String, key: String,
                 To::Others => ids.iter().copied().filter(|i| Some(*i) != me).collect(),
                 To::Sockets(list) => list,
             };
+            let text = match &s.what {
+                What::Text(t) => Utf8Bytes::from(t.as_str()),
+                What::Replay(_) => Utf8Bytes::default(),
+            };
             for id in to {
                 let Some(sock) = socks.get(&id) else { continue };
                 match &s.what {
-                    What::Text(t) => {
-                        sock.send(t.clone(), max_queue, s.datagram);
+                    What::Text(_) => {
+                        sock.send(text.clone(), max_queue, s.datagram);
                     }
                     What::Replay(from) => {
                         for (at, t) in &log.entries {
@@ -454,7 +497,7 @@ async fn run(reg: Arc<Registry>, host: Arc<dyn Host>, kind: String, key: String,
         }
         for c in r.close {
             if let Some(s) = socks.get(&c.socket) {
-                let _ = s.tx.send(Out::Close(c.code, c.reason));
+                s.close(c.code, c.reason);
             }
         }
         match r.alarm {
@@ -521,6 +564,34 @@ pub(crate) fn outbox(lag: Lag, id: u64) -> (mpsc::UnboundedSender<Out>, mpsc::Un
     (tx, out_rx)
 }
 
+/// Send `m`; false when the connection is gone, or is still at it [`DRAIN`] after the socket was
+/// told to close.
+async fn send(ws: &mut WebSocketStream<hyper_util::rt::TokioIo<hyper::upgrade::Upgraded>>, m: Message, told: &watch::Receiver<Option<Instant>>) -> bool {
+    let mut told = told.clone();
+    let late = async {
+        let at = told.wait_for(Option::is_some).await.ok().and_then(|t| *t);
+        match at {
+            Some(t) => tokio::time::sleep_until((t + DRAIN).into()).await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::select! {
+        r = ws.send(m) => r.is_ok(),
+        _ = late => false,
+    }
+}
+
+/// Send `error`, if any, and a close frame; false when the client doesn't take them in [`DRAIN`].
+async fn close(ws: &mut WebSocketStream<hyper_util::rt::TokioIo<hyper::upgrade::Upgraded>>, code: CloseCode, why: String, error: Option<Message>) -> bool {
+    let frames = async {
+        if let Some(m) = error {
+            let _ = ws.send(m).await;
+        }
+        let _ = ws.close(Some(CloseFrame { code, reason: why.into() })).await;
+    };
+    tokio::time::timeout(DRAIN, frames).await.is_ok()
+}
+
 /// Serve one socket once its connection is a WebSocket: frames in (checked,
 /// then to the actor), text and closes out, a ping every 30 s.
 pub async fn serve(io: hyper::upgrade::Upgraded, joined: Joined, query: Json, cfg: ActorConfig) {
@@ -529,7 +600,8 @@ pub async fn serve(io: hyper::upgrade::Upgraded, joined: Joined, query: Json, cf
     let Joined { id, ip, tx: actor, lag } = joined;
     let (out_tx, mut out_rx) = outbox(lag, id);
     let queued = Arc::new(AtomicUsize::new(0));
-    let sock = Sock { tx: out_tx, queued: queued.clone(), ip };
+    let (told_tx, told) = watch::channel(None);
+    let sock = Sock { tx: out_tx, queued: queued.clone(), ip, told: told_tx };
     if actor.send(Ev::Open { id, sock, query, transport: "websocket" }).is_err() {
         return;
     }
@@ -538,30 +610,41 @@ pub async fn serve(io: hyper::upgrade::Upgraded, joined: Joined, query: Json, cf
     ping.tick().await;
     let mut closing: Option<Instant> = None;
     let mut code = Code::Abnormal;
+    let inbox = Inbox::new(cfg.limits.message_bytes);
+    let mut held: Option<Held> = None;
     loop {
         let wait = closing.map(|t| t + CLOSE_WAIT);
         tokio::select! {
-            m = ws.next() => match m {
+            room = inbox.room(held.as_ref().map_or(0, |h| h.0.len())), if held.is_some() => {
+                if let (Some(room), Some((text, data))) = (room, held.take()) {
+                    let _ = actor.send(Ev::Message { id, text, data, datagram: false, room });
+                }
+            }
+            m = ws.next(), if held.is_none() => match m {
                 Some(Ok(Message::Text(t))) if closing.is_none() => {
                     let text = t.as_str().to_string();
                     match check_frame(&cfg, &mut rate, now_ms(), &text) {
-                        Frame::Pass(data) => {
-                            let _ = actor.send(Ev::Message { id, text, data, datagram: false });
-                        }
+                        Frame::Pass(data) => held = Some((text, data)),
                         Frame::Refuse(e) => {
-                            let _ = ws.send(Message::text(error_frame(&e))).await;
+                            if !send(&mut ws, Message::text(error_frame(&e)), &told).await {
+                                break;
+                            }
                         }
                         Frame::Close(c, why) => {
-                            let _ = ws.send(Message::text(error_frame(&why))).await;
-                            let _ = ws.close(Some(CloseFrame { code: CloseCode::from(c.number()), reason: why.into() })).await;
                             code = c;
+                            let error = Message::text(error_frame(&why));
+                            if !close(&mut ws, CloseCode::from(c.number()), why, Some(error)).await {
+                                break;
+                            }
                             closing = Some(Instant::now());
                         }
                     }
                 }
                 Some(Ok(Message::Binary(_))) if closing.is_none() => {
-                    let _ = ws.close(Some(CloseFrame { code: CloseCode::Unsupported, reason: "text frames only".into() })).await;
                     code = Code::Unsupported;
+                    if !close(&mut ws, CloseCode::Unsupported, "text frames only".into(), None).await {
+                        break;
+                    }
                     closing = Some(Instant::now());
                 }
                 Some(Ok(Message::Close(f))) => {
@@ -580,19 +663,23 @@ pub async fn serve(io: hyper::upgrade::Upgraded, joined: Joined, query: Json, cf
             o = out_rx.recv(), if closing.is_none() => match o {
                 Some(Out::Text(t) | Out::Datagram(t)) => {
                     queued.fetch_sub(t.len(), Ordering::Relaxed);
-                    if ws.send(Message::text(t)).await.is_err() {
+                    if !send(&mut ws, Message::Text(t), &told).await {
                         break;
                     }
                 }
                 Some(Out::Close(c, why)) => {
-                    let _ = ws.close(Some(CloseFrame { code: CloseCode::from(c.number()), reason: why.into() })).await;
+                    // What it still had to say goes nowhere now.
+                    held = None;
                     code = c;
+                    if !close(&mut ws, CloseCode::from(c.number()), why, None).await {
+                        break;
+                    }
                     closing = Some(Instant::now());
                 }
                 None => break,
             },
             _ = ping.tick(), if closing.is_none() => {
-                if ws.send(Message::Ping(Vec::new().into())).await.is_err() {
+                if !send(&mut ws, Message::Ping(Vec::new().into()), &told).await {
                     break;
                 }
             }
@@ -642,5 +729,20 @@ mod tests {
         assert_eq!(total.load(Ordering::Relaxed), 3);
         drop(c);
         assert_eq!(total.load(Ordering::Relaxed), 0);
+    }
+
+    #[tokio::test]
+    async fn an_inbox_holds_what_its_actor_has_not_run() {
+        let inbox = Inbox::new(1000);
+        let mut rooms = Vec::new();
+        while let Some(r) = inbox.try_room(1000) {
+            rooms.push(r);
+        }
+        assert!((100..=256).contains(&rooms.len()), "{}", rooms.len());
+        assert!(tokio::time::timeout(Duration::from_millis(20), inbox.room(1000)).await.is_err(), "the next one waits");
+        rooms.pop();
+        assert!(inbox.room(1000).await.is_some(), "until an event has run");
+        // The largest message fits however large it may be.
+        assert!(Inbox::new(64 << 20).try_room(64 << 20).is_some());
     }
 }

@@ -915,7 +915,9 @@ closes the socket (`"too-big"` 1009, `"policy"` 1008). With `messages:`, a frame
 (KYAML, the multiplayer wire's strict flow-style YAML, so JSON too:
 [multiplayer.md](multiplayer.md#messages)) whose `type` names its schema ([schema.md](schema.md));
 one that doesn't fit is answered with `{"type": "error", "message": ".."}` and goes no further. Only
-text frames are taken; the server pings each socket every 30 s. `limits`, with their defaults (the
+text frames are taken; the server pings each socket every 30 s. A socket that sends faster than its
+actor runs is read again once the actor has caught up (a WebTransport datagram is dropped
+meanwhile), and one told to close has 30 s to take what was sent to it before. `limits`, with their defaults (the
 relay's):
 
 ```yaml
@@ -962,7 +964,9 @@ dropped. The events of such a kind carry `webtransport`: `{"port" 7878 "hashes" 
 app to hand its clients. Without `--tls` (or app.yaml `tls`) the certificate is self-signed and
 renewed every 12 days; browsers take it by the SHA-256 in `hashes`
 (`serverCertificateHashes`). With a certificate, `hashes` is left out and clients check it by
-name. WebTransport is native only (the `webtransport` cargo feature, on by default): on Workers
+name. A connection has 10 seconds to ask for a session, and there are at most 512 that haven't yet,
+32 from one address. A client has at most 32 streams open at once, and one that doesn't take a
+message in 10 seconds is closed (`"policy"`). WebTransport is native only (the `webtransport` cargo feature, on by default): on Workers
 these kinds take WebSockets alone. `examples/server/relay` offers it to fixed rooms, as the
 engine's relay did; `crates/gay-server/tests/webtransport.rs` shows a client.
 
@@ -1258,6 +1262,8 @@ ones already open go on. A WebSocket counts until it closes, and so does a brows
 kept open between requests. WebTransport sessions don't count: `actors` has its own limits for
 them. Each connection takes a file descriptor, so keep the limit below the process's own
 (`ulimit -n`, `LimitNOFILE` in systemd), which is often 1024. A reload picks up a new limit.
+Requests wait for a free isolate until their `deadline-ms`; one whose client has left by then
+doesn't run, and past 1,000 waiting for each isolate the next gets a 503.
 The limit counts every client together, so in production put a proxy that limits each address in
 front: without one, a single client can take all the places.
 

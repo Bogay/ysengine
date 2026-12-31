@@ -16,7 +16,8 @@ actors:
   lobby:
     path: /_rooms/:name
     index: all
-    limits: {sockets: 1024, per-ip: 32, message-bytes: 65536}
+    # A game asks for the list every few seconds.
+    limits: {sockets: 1024, per-ip: 32, message-bytes: 65536, messages-per-sec: 2, burst: 20}
     messages:
       list:
         type: map
@@ -35,7 +36,8 @@ actors:
     # Inputs also as datagrams, in fixed rooms (main.ys offer-wt).
     webtransport: true
     # 16 seats and 32 spectators, and some room for sockets still saying hello.
-    limits: {sockets: 64, per-ip: 32, actors: 1000, log-mb: 64}
+    # Keep per-ip * log-mb well below logs-mb: rooms share it.
+    limits: {sockets: 64, per-ip: 16, actors: 1000, log-mb: 32, logs-mb: 1024}
     messages:
       hello:
         type: map

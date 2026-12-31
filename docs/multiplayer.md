@@ -305,13 +305,13 @@ ends the match:
 The log costs the relay memory (an input is about 280 bytes in a game like Pong, so
 roughly 2 MB a minute for two players at 60 ticks a second), and replaying costs the
 returning player time (a YS tick is a few milliseconds, so ten minutes of play takes a
-minute or two to replay). Past 64 MiB, about half an hour of such a game, the relay
+minute or two to replay). Past 32 MiB, about a quarter of an hour of such a game, the relay
 drops a room's log. From then on a disconnect ends the game: the others hear `leave`,
 and a player who comes back gets an error. A room with [open seats](#open-seats)
 plays on, but takes nobody new and is listed as full. A native relay also caps the
-logs of all its rooms together at 512 MiB: past that, a room that would grow its
-log drops it instead. (A Cloudflare room keeps its log in its own storage.) Both
-numbers are app.yaml `limits` (`log-mb`, `logs-mb`).
+logs of all its rooms together at 1 GiB: past that, a room that would grow its
+log drops it instead. One address has at most 16 connections to rooms. (A Cloudflare
+room keeps its log in its own storage.) The numbers are app.yaml `limits` (`log-mb`, `logs-mb`, `per-ip`).
 
 A player reconnecting mid-game to a relay that no longer has the game (it
 restarted, losing its rooms) is told "has no game to go back to" rather than
@@ -746,11 +746,11 @@ you don't, add a token.
   | | |
   |---|---|
   | rooms at once | 1000; a new room past it is refused, joining an existing one still works |
-  | sockets | 64 a room (16 seats, 32 spectators and some still saying hello), 1024 on the lobby, 32 from one IP address |
+  | sockets | 64 a room (16 seats, 32 spectators and some still saying hello), 1024 on the lobby; 16 from one IP address on the rooms and 32 on the lobby |
   | message size | 1 MiB (a desync check's `state`, the biggest message, is at most 512 KiB); 64 KiB on the lobby |
-  | messages from one connection | about 1200 a second and 4 MiB a second on average, with bursts of 2400 messages or 2 MiB |
+  | messages from one connection | about 1200 a second and 4 MiB a second on average, with bursts of 2400 messages or 2 MiB; on the lobby 2 a second, with bursts of 20 |
   | room names, game titles | 200 bytes |
-  | input logs | 64 MiB a room, 512 MiB together |
+  | input logs | 32 MiB a room, 1 GiB together |
 
   A client over the size or message limit is disconnected (in a started game, as a
   player who dropped out); a message the schema refuses gets an `error` in the schema's

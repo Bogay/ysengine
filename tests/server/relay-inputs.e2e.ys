@@ -1,0 +1,22 @@
+#!/usr/bin/env -S gay script
+!ys-0
+# What the relay (examples/server/relay) makes of one input, called as a function: a script has no
+# WebTransport client to send it a datagram with.
+#
+#   gay script tests/server/relay-inputs.e2e.ys
+
+# The harness comes last: the relay has a `finish` of its own.
+requires =:: [../../examples/server/relay/main.ys, ./harness.ys]
+
+# How many inputs player 0's one for `tick` adds to the log of a room with none.
+defn kept(tick datagram):
+  seat =: hash-map('connected' true 'socket' 1)
+  room =: hash-map('room' hash-map('delay' 4 'players' 2) 'seats' vector(seat seat) 'next' [0 0] 'socks' {})
+  r =: hash-map('state' room 'send' [] 'log' [])
+  =>: count(get(heard(r 0 hash-map('type' 'input' 'tick' tick 'input' {}) datagram) 'log'))
+
+defasks main():
+  check 'a datagram within 256 ticks of what the relay has': kept(260 true) 1
+  check 'one further ahead is left out': kept(261 true) 0
+  check 'a WebSocket input, as they come in order': kept(261 false) 1
+  finish:

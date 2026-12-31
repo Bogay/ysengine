@@ -12,3 +12,8 @@ actors:
       tell: {type: map, keys: {type: string, key: string, text: string}}
       kick: map
       boom: map
+  # The same actor under the default limits, which let a socket send 2400 messages at once.
+  fast:
+    path: /fast/:name
+    messages:
+      say: {type: map, keys: {type: string, text: string}}
