@@ -19,6 +19,7 @@ email-link/PATH =: '/email-link'
 email-link/LIMITS =::
   ip: [20, 3600]
   address: [3, 900]
+  all: [300, 3600]
 
 defn- email-link-limited(req which key go k):
   lim =: get(email-link/LIMITS which)
@@ -35,10 +36,12 @@ defn email-link/send(req address next k):
     empty?(auth/public-url(req)): auth/fail(k 'no PUBLIC_URL is set')
     else:
       email-link-limited req 'ip' rate/by-ip(req):
-        \(email-link-limited(req 'address' to \(email-link-new(req to next k)) k))
+        \(email-link-limited(req 'address' to \(email-link-counted(req to next k)) k))
         k
 
 defn- email-link-key(hash): str('email-link:' hash)
+
+defn- email-link-counted(req to next k): email-link-limited(req 'all' 'all' \(email-link-new(req to next k)) k)
 
 defn- email-link-new(req to next k):
   ask random-hex(32):

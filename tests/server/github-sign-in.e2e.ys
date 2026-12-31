@@ -81,6 +81,23 @@ defasks checks(base fake):
   sign-in: b base fake 'octocat'
   who =: text-of(b '#who')
   check 'signing in after "Forget me" makes the account again': who 'Signed in as octocat.'
+
+  # A sign-in begun before the account was forgotten ends with nobody signed in or linked.
+  late =: approved-callback(b base 'octocat')
+  other =: open-browser()
+  sign-in: other base fake 'octocat'
+  click-through: other '#forget'
+  sign-in: other base fake 'mona'
+  wd/go: b late
+  why =: text-of(b '#error')
+  check 'a sign-in begun as an account that is gone': why 'Signing in failed (you signed in or out meanwhile; try again).'
+  shown =: parts(b)
+  check 'signs nobody in': shown [0 1]
+  click-through: other '#forget'
+  wd/close: other
+  sign-in: b base fake 'octocat'
+  me =: page-js(b ME)
+  check 'and its GitHub user makes a new account': me OCTOCAT
   wd/close: b
 
   # Cancel at GitHub, and a state that isn't this browser's.

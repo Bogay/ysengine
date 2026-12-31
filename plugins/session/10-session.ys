@@ -161,9 +161,10 @@ defn- session-end-but(account kept answer):
     fn(r):
       keys =: remove(\(_ == str(prefix kept)) get(r 'keys' []))
       drops =: mapcat(\(vector(kv-delete(_) kv-delete(session-key(subs(_ count(prefix)))))) keys)
+      # kv-list gives 1000 keys at most, so look again until it has no more.
       if empty?(drops):
         answer
-        ask-all(drops \(answer))
+        ask-all(drops \(session-end-but(account kept answer)))
 
 # ---- CSRF
 

@@ -63,7 +63,7 @@ account is that `{"id" "name"}` map; it is what `session/start` keeps and what
 |---|---|
 | `auth/sign-up(req name password k)` | a new account; `k` gets it, or `that name is taken`. 5 an hour per address. |
 | `auth/sign-in(req name password k)` | `wrong name or password` for both an unknown name and a wrong password |
-| `auth/set-password(req account current password k)` | set or change the password. An account that has one gives it as `current` (`the current password is wrong` otherwise, 5 tries a minute). The account's API tokens go; end its other sessions with [`session/end-others`](session.md). |
+| `auth/set-password(req account current password k)` | set or change the password. An account that has one gives it as `current` (`the current password is wrong` otherwise, 5 tries a minute). The account's API tokens and link codes go; end its other sessions with [`session/end-others`](session.md). |
 | `auth/known` | middleware, after `session/load`: a request is signed out when its session's account is gone. An app that deletes accounts needs it, as a session can outlive its account. |
 | `auth/name-ok?(name)` | 2 to 32 letters, digits, `_` or `-`, starting with a letter or digit |
 

@@ -181,6 +181,7 @@ defasks new-password(app):
   send: one app '/sign-up' {'name' 'cleo' 'password' 'correct horse'}
   send: two app '/sign-in' {'name' 'cleo' 'password' 'correct horse'}
   made =: send(one app '/tokens' {'label' 'script'})
+  coded =: send(one app '/link-code' {})
   no =: send(two app '/password' {'password' 'better horse'})
   check 'a new password needs the current one': vector(no.status no.body.error) [400 'the current password is wrong']
   yes =: send(two app '/password' {'current' 'correct horse' 'password' 'better horse'})
@@ -190,6 +191,8 @@ defasks new-password(app):
   check 'this browser stays signed in, the other does not': vector(here.account.name there) ['cleo' {'account' nil}]
   me =: request(app 'get' '/api/me' {'token' made.body.token})
   check 'the API token is gone': me.status 401
+  late =: post-it(app '/api/link' {'code' coded.body.code})
+  check 'and a link code made before': vector(late.status late.body.ok) [400 false]
 
 # Passwords and sign-out.
 defasks passwords(ann app):

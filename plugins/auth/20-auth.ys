@@ -15,6 +15,7 @@ auth/NAME =: /^[A-Za-z0-9][A-Za-z0-9_-]{1,31}$/
 auth/LIMITS =::
   sign-in-ip: [10, 60]
   sign-in-name: [5, 60]
+  password: [5, 60]
   sign-up-ip: [5, 3600]
   link-ip: [10, 60]
   link-all: [100, 60]
@@ -94,7 +95,7 @@ defn auth/rehash(req account password k):
       =>: if(h.ok later(auth-ok(k account) store) auth-ok(k account))
 
 # Set (or change) an account's password. An account that has one needs it too, as current. k gets
-# {"ok" true "account" a}, and the account's API tokens are gone. Its sessions aren't auth's: end the
+# {"ok" true "account" a}, and the account's API tokens and link codes are gone. Its sessions aren't auth's: end the
 # other ones with session/end-others.
 defn auth/set-password(req account current password k):
   ask sql('SELECT hash FROM passwords WHERE account = ?' get(account 'id')):
@@ -106,7 +107,7 @@ defn auth/set-password(req account current password k):
         else: auth-new-password(req account password k)
 
 defn- auth-check-current(req account current hash password k):
-  auth/limited req 'sign-in-name' str('account:' get(account 'id')):
+  auth/limited req 'password' str(get(account 'id')):
     \(auth-compare-current(req account current hash password k))
     k
 
@@ -571,12 +572,22 @@ defn auth/code-char(pair):
   hex =: \(clojure::string/index-of('0123456789abcdef' str(_)))
   =>: nth(auth/CODE-CHARS (hex(second(pair)) + (16 * rem(hex(first(pair)) 2))))
 
-# An 8-character code for account, for 10 minutes, once: {"ok" true "code" c}.
+# When account's password was last changed (nil: it has none): k gets {"ok" bool "changed" ms}.
+defn- auth-password-changed(account k):
+  ask sql('SELECT changed FROM passwords WHERE account = ?' get(account 'id')):
+    fn(r): k(hash-map('ok' r.ok 'changed' get(first(get(r 'rows' [])) 'changed')))
+
+# An 8-character code for account, for 10 minutes or until its password changes, once:
+# {"ok" true "code" c}.
 defn auth/link-code(account k):
+  auth-password-changed account:
+    fn(p): if(p.ok auth-link-code-new(account p.changed k) auth/fail(k 'the account store failed'))
+
+defn- auth-link-code-new(account changed k):
   ask random-hex(8):
     fn(raw):
       code =: apply(str map(auth/code-char partition(2 raw)))
-      ask kv-put(auth-code-key(code) account 600):
+      ask kv-put(auth-code-key(code) hash-map('account' account 'changed' changed) 600):
         fn(r):
           if r.ok:
             k(hash-map('ok' true 'code' code))
@@ -593,7 +604,18 @@ defn auth/link-claim(req code label k):
 defn- auth-link-take(req code label k):
   key =: auth-code-key(code)
   auth/take key:
-    fn(account):
-      if map?(account):
+    fn(entry):
+      account =: when(map?(entry) get(entry 'account'))
+      if account:
+        auth-link-token(req account get(entry 'changed') label k)
+        auth/fail(k auth/NO-CODE)
+
+auth/NO-CODE =: 'no such code (they last ten minutes and work once)'
+
+# The token, unless the account's password changed after the code was made.
+defn- auth-link-token(req account changed label k):
+  auth-password-changed account:
+    fn(p):
+      if p.ok && (p.changed == changed):
         auth/token-new(req account label k)
-        auth/fail(k 'no such code (they last ten minutes and work once)')
+        auth/fail(k auth/NO-CODE)

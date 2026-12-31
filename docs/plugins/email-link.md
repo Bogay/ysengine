@@ -77,8 +77,8 @@ The [API reference](https://gay-engine-website.bogay.workers.dev/doc/email-link/
 lists every function, from the comments in the plugin's source.
 
 A link works once, for `email-link/MINUTES` (15). `email-link/PATH` is its path, and
-`email-link/LIMITS` how many mails may be asked for: 20 an hour from one client address, and 3 in
-15 minutes to one e-mail address. The token is 32 random bytes, and kv keeps only its SHA-256.
+`email-link/LIMITS` how many mails may be asked for: 20 an hour from one client address (an
+IPv6 one counts by its network), 3 in 15 minutes to one e-mail address, and 300 an hour together. The token is 32 random bytes, and kv keeps only its SHA-256.
 
 ## Limits
 
