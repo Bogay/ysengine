@@ -1,4 +1,4 @@
-# GAYtekeeper: a merge queue for one GitHub repository (README.md).
+# GAYtekeeper: a merge queue for GitHub repositories (README.md).
 port: 7880
 fetch: [api.github.com]
 env: [GITHUB_REPO, GITHUB_API, BASE_BRANCH, BOT_NAME, REQUIRED_CHECKS, TEST_MINUTES,
@@ -13,7 +13,7 @@ secrets:
 cron: ['* * * * *']
 requires: [html, conflict]
 limits:
-  asks: 100             # a run that looks at two tries and two of the queue
+  asks: 100             # a run that looks at two tries and two of the queues
   body-kb: 1024         # a webhook with a long pull request in it
   cpu-ms: 2000          # merging a long file that conflicts, to say where
   deadline-ms: 40000    # less than main.ys LOCK-MS, so two runs never overlap

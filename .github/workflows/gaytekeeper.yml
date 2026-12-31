@@ -3,7 +3,8 @@
 #
 # It builds gay-server and the app from the branch the run is started on, and puts the code
 # onto the Worker that is there (scripts/deploy-gaytekeeper.sh). The Worker's database,
-# variables and secrets stay as they are. It never makes a new Worker.
+# variables and secrets stay as they are, but for the list of the repositories it serves (REPOS
+# below). It never makes a new Worker.
 #
 # It uses the Website workflow's two repository secrets, CLOUDFLARE_API_TOKEN (the "Edit
 # Cloudflare Workers" template is enough, without D1 permission) and CLOUDFLARE_ACCOUNT_ID.
@@ -54,5 +55,6 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          REPOS: Bogay/ysengine,Bogay/gay-engine-examples
           DRY: ${{ inputs.dry_run && '--dry-run' || '' }}
         run: scripts/deploy-gaytekeeper.sh $DRY
