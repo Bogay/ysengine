@@ -261,6 +261,9 @@ fn unshift_lines(msg: &str, name: &str) -> String {
     out.join("\n")
 }
 
+/// Set for each `gay test` that `--jobs` starts: the one that started it lints the game.
+pub const PART_ENV: &str = "GAY_TEST_PART";
+
 /// How `gay test` runs a game's files.
 pub struct Options {
     /// `--coverage`: also list the functions no file calls.
@@ -336,6 +339,7 @@ fn run_apart(dir: &Path, files: &[PathBuf], locale: Option<&[String]>, o: &Optio
                 while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
                     let mut cmd = Command::new(&gay);
                     cmd.arg("test").arg(dir).arg(file_name(file)).arg("--limit").arg((o.limit / 1000.0).to_string());
+                    cmd.env(PART_ENV, "1");
                     if let Some(l) = locale {
                         cmd.arg("--locale").arg(l.join(","));
                     }
@@ -353,15 +357,18 @@ fn run_apart(dir: &Path, files: &[PathBuf], locale: Option<&[String]>, o: &Optio
     Ok(failed.into_inner())
 }
 
-/// What the `gay test` of one file said, without its count at the end. One that ended without a
-/// word on the file (a crash, a game that can't be read) gets a FAIL line and its error output.
+/// What the `gay test` of one file said, without its count at the end. Its error output goes to
+/// ours, but for one that ended without a word on the file (a crash, a game that can't be read):
+/// that gets a FAIL line with it.
 fn told(name: &str, out: &std::process::Output) -> String {
     let text = String::from_utf8_lossy(&out.stdout);
     let lines: Vec<&str> = text.lines().filter(|l| !matches!(*l, "1 passed, 0 failed" | "0 passed, 1 failed")).collect();
+    let err = String::from_utf8_lossy(&out.stderr);
     if !lines.is_empty() {
+        // What the file printed with `say`.
+        eprint!("{err}");
         return format!("{}\n", lines.join("\n"));
     }
-    let err = String::from_utf8_lossy(&out.stderr);
     let why: String = err.lines().map(|l| format!("      {l}\n")).collect();
     format!("FAIL  {name}\n      it stopped with {}\n{why}", out.status)
 }

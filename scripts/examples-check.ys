@@ -14,8 +14,8 @@
 #
 # For each folder of the examples repo (tools/ aside):
 # - a game or app (main.ys, no app.yaml): `gay test` (when it has tests/; --jobs files at
-#   once, with --limit seconds for each), `gay lint`, `gay shot` for --ticks updates with no input, and its shaders
-#   compiled by Chrome (web/shaders.e2e.mjs; left out without Playwright);
+#   once, with --limit seconds for each), `gay lint`, `gay shot` for --ticks updates with no
+#   input, and its shaders compiled by Chrome (web/shaders.e2e.mjs; left out without Playwright);
 # - a gay-server app (app.yaml): `gay-server lint` and, when it has test/,
 #   `gay-server test --db` (a missing `static:` folder, made by a tool and
 #   not in git, is made empty first);

@@ -264,7 +264,7 @@ fn test_files_run_side_by_side() {
     std::fs::create_dir_all(dir.join("tests")).unwrap();
     let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
     write("main.ys", "!ys-0\ndefn init(env): hash-map()\ndefn update(s in): s\ndefn view(s): vector()\n");
-    write("tests/ship.ys", "=>: check(expect('one' 1 1))\n");
+    write("tests/ship.ys", "say: 'aboard'\n=>: check(expect('one' 1 1))\n");
     write("tests/troops-ship.ys", "=>: check(expect('two' 1 2))\n");
     write("tests/walk.ys", "=>: check(expect('three' 3 3))\n");
     let gay = |args: &[&str]| {
@@ -273,8 +273,8 @@ fn test_files_run_side_by_side() {
         lines.sort();
         (out.status.success(), lines.join("\n"), String::from_utf8_lossy(&out.stderr).into_owned())
     };
-    let (ok, said, _) = gay(&["--jobs", "3"]);
-    assert!(!ok);
+    let (ok, said, err) = gay(&["--jobs", "3"]);
+    assert!(!ok && err.contains("aboard"), "{err}");
     assert_eq!(said, "      two -- got 1, want 2\n2 passed, 1 failed\nFAIL  tests/troops-ship.ys\nok    tests/ship.ys\nok    tests/walk.ys");
     assert_eq!(gay(&["ship.ys"]).1, "1 passed, 0 failed\nok    tests/ship.ys");
     write("tests/walk.ys", "=>: check(expect('ends' (loop [n 0] (if (n < 0) n (recur (n + 1)))) 3))\n");

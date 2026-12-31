@@ -199,7 +199,8 @@ fn main() -> Result<()> {
     // The load-time lint (the correctness and shadow rules) runs beside the
     // load on its own thread: it prints when done, and shot and test wait
     // for it before they return.
-    let lint = matches!(args.cmd.as_str(), "run" | "test" | "shot").then(|| {
+    let part = std::env::var_os(testrun::PART_ENV).is_some();
+    let lint = (matches!(args.cmd.as_str(), "run" | "test" | "shot") && !part).then(|| {
         let dir = args.dir.clone();
         std::thread::Builder::new().name("load-lint".into()).stack_size(64 << 20).spawn(move || {
             for w in files::load_findings(&dir) {
