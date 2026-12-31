@@ -47,6 +47,7 @@ Lists and maps:
 - Items that `compare` calls equal, such as 2 and 2.0, stay in the order they had, which for a set is another one.
 - `sort-by` and `partition-by` call the function once for each item.
 - `assoc` in a vector takes a float for the place, and places have 64 bits, not 32.
+- `merge-with` leaves out what isn't a map, and `contains?` of a number is false. Clojure has an error for both.
 - `assoc` before the start of a `subvec` is an error. Clojure writes there.
 
 Text:

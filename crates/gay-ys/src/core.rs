@@ -10,7 +10,7 @@ use crate::value::{Lazy, List, Map, Set, Value, Vector, fmt_float, pr_str, print
 use std::cell::RefCell;
 use std::rc::Rc;
 
-mod collections;
+pub(crate) mod collections;
 mod m4;
 mod numbers;
 mod predicates;
@@ -1012,6 +1012,9 @@ fn to_num(v: &Value) -> R<Value> {
 
 pub fn nth(c: &Value, i: &Value, d: Option<Value>) -> R<Value> {
     let i = int(i)?;
+    if matches!(c, Value::Nil) {
+        return Ok(d.unwrap_or(Value::Nil));
+    }
     let oob = |d: Option<Value>| match d {
         Some(x) => Ok(x),
         None => err(format!("index {i} out of bounds")),
@@ -1023,7 +1026,6 @@ pub fn nth(c: &Value, i: &Value, d: Option<Value>) -> R<Value> {
     match c {
         Value::Vec(v) => v.get(i).cloned().map_or_else(|| oob(d), Ok),
         Value::List(l) => l.as_slice().get(i).cloned().map_or_else(|| oob(d), Ok),
-        Value::Nil => Ok(d.unwrap_or(Value::Nil)),
         Value::Lazy(lz) => {
             let mut it = LazyIter::new(lz);
             for _ in 0..i {

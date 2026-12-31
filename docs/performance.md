@@ -305,6 +305,18 @@ lists of their own on the same registers. The profiler (`--profile`, `--flame`, 
 counts each call, and with the debugger on, functions run a debug build of their code that
 stops before each call.
 
+`nth(v i)`, `v.0`, `[x y] =: v`, `get(m k)` and `a == b` are operations of the VM too: they read
+their operands in place, where a call of a native first copies its arguments into a row of
+registers. One costs 100 to 250 CPU instructions that way instead of 400 to 600. Updates take 23%
+fewer instructions in Tidecairn, 13% fewer in horde, 9% fewer in Strideyard's battle, 6% fewer in
+Bramblekeep and 5% fewer in Nightglow. In a browser the updates of the four big games are 6% to
+20% shorter. What these operations do stays out of the VM's main loop (`run` in
+`crates/gay-ys/src/vm.rs`): with it inside, the desktop is as fast, but a browser runs every
+operation slower. Joining other operations that often follow each other gains little: no pair
+makes up more than 6% of what runs, and which pairs are common differs from game to game.
+A game's own `nth`, `get` or `==` is called as before. As with `+` and `<`, a change to the
+engine's own one with `alter-var-root` isn't seen by code that calls it by name.
+
 It replaced a tree evaluator, which walked the compiled expression tree: the default from
 0.4.0, the only core from 0.5.0. `crates/gay-ys/tests/vm.rs` checks the VM against the
 tree evaluator's answers, recorded before it went (`crates/gay-ys/tests/vm.golden`: values, errors and

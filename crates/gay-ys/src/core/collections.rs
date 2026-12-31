@@ -3,7 +3,7 @@
 use super::*;
 
 /// `c.k`: a map's value by symbol, string or keyword, or an item by its place; nil when it isn't there.
-pub(super) fn get_plus(c: &Value, k: &Value) -> R<Value> {
+pub(crate) fn get_plus(c: &Value, k: &Value) -> R<Value> {
     Ok(match c {
         Value::Map(m) => {
             if let Value::Sym(s) = k {
@@ -291,7 +291,7 @@ pub(super) fn install() {
             Value::Vec(v)
         }
     }));
-    native!("vector", |a| Ok(Value::vec(a.to_vec())));
+    native_mut!("vector", |a| Ok(Value::vec(a.iter_mut().map(|v| std::mem::replace(v, Value::Nil)).collect())));
     native!("list", |a| Ok(Value::list(a.to_vec())));
     native!("list*", |a| {
         let mut v = a[..a.len() - 1].to_vec();
