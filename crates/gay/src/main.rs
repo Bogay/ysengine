@@ -11,7 +11,7 @@
 //!   gay shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]
 //!   gay movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]
 //!   gay vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]
-//!   gay test <game-dir> [NAME] [--coverage]
+//!   gay test <game-dir> [NAME] [--coverage] [--jobs N] [--limit SECONDS]
 //!   gay doc [<dir>|<plugin>...] [--out DIR] [--private] [--no-prelude] [--no-builtin] [--missing]
 //!   gay bench [--only NAME,..] [--update] [--tolerance PCT] ...
 //!   gay fmt <game-dir|file.ys>... [--check]   (crates/gay-devtools/src/fmt.rs)
@@ -162,7 +162,7 @@ fn main() -> Result<()> {
     // A bundle made by `gay bundle` starts its game with no arguments.
     if cli_args().len() == 1
         && let Some(dir) = bundle::bundled_game() {
-        let a = Args { cmd: "run".into(), dir, coverage: false, seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, web: false, renderer: None, settle: None, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![], params: vec![], sandboxed: false, allow: Default::default(), remote: None };
+        let a = Args { cmd: "run".into(), dir, test: Default::default(), seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, web: false, renderer: None, settle: None, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![], params: vec![], sandboxed: false, allow: Default::default(), remote: None };
         game::set_player_locales(game::system_locales());
         return run_window(a, true).inspect_err(|e| {
             if let Some(p) = gay_desktop::crash::log_error(e) {
@@ -199,7 +199,8 @@ fn main() -> Result<()> {
     // The load-time lint (the correctness and shadow rules) runs beside the
     // load on its own thread: it prints when done, and shot and test wait
     // for it before they return.
-    let lint = matches!(args.cmd.as_str(), "run" | "test" | "shot").then(|| {
+    let part = std::env::var_os(testrun::PART_ENV).is_some();
+    let lint = (matches!(args.cmd.as_str(), "run" | "test" | "shot") && !part).then(|| {
         let dir = args.dir.clone();
         std::thread::Builder::new().name("load-lint".into()).stack_size(64 << 20).spawn(move || {
             for w in files::load_findings(&dir) {
@@ -242,7 +243,7 @@ fn main() -> Result<()> {
             Ok(())
         }
         "test" => {
-            let passed = testrun::run(&args.dir, args.filter.as_deref(), args.coverage);
+            let passed = testrun::run(&args.dir, args.filter.as_deref(), args.locale.as_deref(), &args.test);
             wait_lint();
             if !passed? {
                 std::process::exit(1);

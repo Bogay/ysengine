@@ -11,6 +11,8 @@ use gay_core::save::Saves;
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 pub const TEST_GAME: &str = include_str!("test-game.ys");
 
@@ -54,22 +56,25 @@ pub struct FileResult {
     pub failures: Vec<String>,
 }
 
-/// The `tests/*.ys` files of a game, sorted, optionally filtered by a
-/// substring of the file name.
+/// The `tests/*.ys` files of a game, sorted, optionally only the one called
+/// FILTER, or without such a one those whose name contains it.
 pub fn test_files(dir: &Path, filter: Option<&str>) -> Result<Vec<PathBuf>> {
     let tests = dir.join("tests");
     if !tests.is_dir() {
         bail!("no tests/ folder in {}", dir.display());
     }
     let entries = std::fs::read_dir(&tests).with_context(|| format!("reading {}", tests.display()))?;
-    let mut files: Vec<PathBuf> = entries
-        .flatten()
-        .map(|e| e.path())
-        .filter(|p| p.extension().is_some_and(|x| x == "ys"))
-        .filter(|p| filter.is_none_or(|f| p.file_name().is_some_and(|n| n.to_string_lossy().contains(f))))
-        .collect();
+    let mut files: Vec<PathBuf> = entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "ys")).collect();
+    if let Some(f) = filter {
+        let whole = files.iter().any(|p| file_name(p) == f);
+        files.retain(|p| if whole { file_name(p) == f } else { file_name(p).contains(f) });
+    }
     files.sort();
     Ok(files)
+}
+
+fn file_name(p: &Path) -> String {
+    p.file_name().unwrap_or_default().to_string_lossy().into_owned()
 }
 
 /// Run one test file against a freshly loaded game. Every call into a
@@ -256,9 +261,27 @@ fn unshift_lines(msg: &str, name: &str) -> String {
     out.join("\n")
 }
 
-/// Run every test file and print a report, with COVERAGE also of the functions no file calls.
-/// Returns true if all passed.
-pub fn run(dir: &Path, filter: Option<&str>, coverage: bool) -> Result<bool> {
+/// Set for each `gay test` that `--jobs` starts: the one that started it lints the game.
+pub const PART_ENV: &str = "GAY_TEST_PART";
+
+/// How `gay test` runs a game's files.
+pub struct Options {
+    /// `--coverage`: also list the functions no file calls.
+    pub coverage: bool,
+    /// `--jobs`: the files that run at once.
+    pub jobs: usize,
+    /// `--limit`, in ms: how long a file may run.
+    pub limit: f64,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options { coverage: false, jobs: 1, limit: FILE_LIMIT_MS }
+    }
+}
+
+/// Run every test file and print a report. Returns true if all passed.
+pub fn run(dir: &Path, filter: Option<&str>, locale: Option<&[String]>, o: &Options) -> Result<bool> {
     let files = test_files(dir, filter)?;
     if files.is_empty() {
         match filter {
@@ -266,28 +289,88 @@ pub fn run(dir: &Path, filter: Option<&str>, coverage: bool) -> Result<bool> {
             None => bail!("no tests/*.ys files in {}", dir.display()),
         }
     }
-    let mut failed = 0;
     let mut called = Called::default();
-    for f in &files {
-        let r = run_file_counting(dir, f, FILE_LIMIT_MS, coverage.then_some(&mut called))?;
-        if r.failures.is_empty() {
-            println!("ok    {}", r.name);
-        } else {
-            failed += 1;
-            println!("FAIL  {}", r.name);
-            for m in &r.failures {
-                println!("      {m}");
-            }
-            for w in replaced_names(dir, &r.name) {
-                println!("      note: {w}");
-            }
+    let failed = if o.jobs > 1 && files.len() > 1 {
+        if o.coverage {
+            bail!("--coverage runs the files one at a time: leave out --jobs");
         }
-    }
+        run_apart(dir, &files, locale, o)?
+    } else {
+        let mut failed = 0;
+        for f in &files {
+            failed += usize::from(!run_and_print(dir, f, o, &mut called)?);
+        }
+        failed
+    };
     println!("{} passed, {failed} failed", files.len() - failed);
-    if coverage {
+    if o.coverage {
         print!("{}", called.report());
     }
     Ok(failed == 0)
+}
+
+/// Run one file here and print how it went. Returns true if it passed.
+fn run_and_print(dir: &Path, file: &Path, o: &Options, called: &mut Called) -> Result<bool> {
+    let r = run_file_counting(dir, file, o.limit, o.coverage.then_some(called))?;
+    if r.failures.is_empty() {
+        println!("ok    {}", r.name);
+        return Ok(true);
+    }
+    println!("FAIL  {}", r.name);
+    for m in &r.failures {
+        println!("      {m}");
+    }
+    for w in replaced_names(dir, &r.name) {
+        println!("      note: {w}");
+    }
+    Ok(false)
+}
+
+/// Run each file in a `gay test` of its own, `o.jobs` at once, and print what they say as they
+/// end. Processes, not threads, because the memory limit is a process's: files that share one
+/// would stop each other. Returns how many failed.
+fn run_apart(dir: &Path, files: &[PathBuf], locale: Option<&[String]>, o: &Options) -> Result<usize> {
+    let gay = std::env::current_exe().context("finding this gay")?;
+    let next = AtomicUsize::new(0);
+    let failed = AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..o.jobs.min(files.len()) {
+            s.spawn(|| {
+                while let Some(file) = files.get(next.fetch_add(1, Ordering::Relaxed)) {
+                    let mut cmd = Command::new(&gay);
+                    cmd.arg("test").arg(dir).arg(file_name(file)).arg("--limit").arg((o.limit / 1000.0).to_string());
+                    cmd.env(PART_ENV, "1");
+                    if let Some(l) = locale {
+                        cmd.arg("--locale").arg(l.join(","));
+                    }
+                    let name = file.strip_prefix(dir).unwrap_or(file).display().to_string();
+                    let (ok, said) = match cmd.output() {
+                        Ok(out) => (out.status.success(), told(&name, &out)),
+                        Err(e) => (false, format!("FAIL  {name}\n      {e}\n")),
+                    };
+                    failed.fetch_add(usize::from(!ok), Ordering::Relaxed);
+                    print!("{said}");
+                }
+            });
+        }
+    });
+    Ok(failed.into_inner())
+}
+
+/// What the `gay test` of one file said, without its count at the end. Its error output goes to
+/// ours, but for one that ended without a word on the file (a crash, a game that can't be read):
+/// that gets a FAIL line with it.
+fn told(name: &str, out: &std::process::Output) -> String {
+    let text = String::from_utf8_lossy(&out.stdout);
+    let lines: Vec<&str> = text.lines().filter(|l| !matches!(*l, "1 passed, 0 failed" | "0 passed, 1 failed")).collect();
+    let err = String::from_utf8_lossy(&out.stderr);
+    if !lines.is_empty() {
+        // What the file printed with `say`.
+        eprint!("{err}");
+        return format!("{}\n", lines.join("\n"));
+    }
+    let why: String = err.lines().map(|l| format!("      {l}\n")).collect();
+    format!("FAIL  {name}\n      it stopped with {}\n{why}", out.status)
 }
 
 /// The names test file NAME defines over ones still called (lint's

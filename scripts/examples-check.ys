@@ -13,9 +13,9 @@
 # xtask check`: it takes a while and needs the other repo.
 #
 # For each folder of the examples repo (tools/ aside):
-# - a game or app (main.ys, no app.yaml): `gay test` (when it has tests/),
-#   `gay lint`, `gay shot` for --ticks updates with no input, and its shaders
-#   compiled by Chrome (web/shaders.e2e.mjs; left out without npm);
+# - a game or app (main.ys, no app.yaml): `gay test` (when it has tests/; --jobs files at
+#   once, with --limit seconds for each), `gay lint`, `gay shot` for --ticks updates with no
+#   input, and its shaders compiled by Chrome (web/shaders.e2e.mjs; left out without Playwright);
 # - a gay-server app (app.yaml): `gay-server lint` and, when it has test/,
 #   `gay-server test --db` (a missing `static:` folder, made by a tool and
 #   not in git, is made empty first);
@@ -37,13 +37,15 @@ SERVER =: 'target/release/gay-server'
 SHADERS =: 'web/shaders.e2e.mjs'
 USAGE =: |
   usage: gay script scripts/examples-check.ys [--examples DIR] [--ref REF] [--only A,B]
-         [--out DIR] [--ticks N] [--timeout SECS]
+         [--out DIR] [--ticks N] [--jobs N] [--limit SECS] [--timeout SECS]
 FLAGS =::
   --examples: examples
   --ref: ref
   --only: only
   --out: out
   --ticks: ticks
+  --jobs: jobs
+  --limit: limit
   --timeout: timeout
 
 PREFIX =: 'examples-check: '
@@ -56,7 +58,10 @@ DEFAULTS =::
   ref: main
   out: out/examples-check
   ticks: '120'
-  timeout: '600'
+  jobs: '4'
+  # Files side by side are slower than the 60 s of `gay test` allow for.
+  limit: '240'
+  timeout: '1200'
 
 # The command line as a map, or a string saying what is wrong with it.
 defn parse-args(argv):
@@ -128,7 +133,7 @@ defasks checks(folder o):
               when(test? [['test' [server 'test' folder '--db']]])))
     game?:
       =>: hash-map('kind' 'game' 'todo'
-            concat(when(tests? [['test' [gay 'test' folder]]])
+            concat(when(tests? [['test' [gay 'test' folder '--jobs' o.jobs '--limit' o.limit]]])
               [['lint' [gay 'lint' folder]]
                ['shot' [gay 'shot' folder '--out' "$shots/$name.png" '--ticks' ticks]]]
               when(modules [['wgsl' ['env' "NODE_PATH=$modules" 'node' o.shaders '--gay' gay folder]]])))
@@ -197,7 +202,9 @@ defn main(*argv):
     when-not every?(identity have):
       exit: 1 str(PREFIX GAY ' or ' SERVER ' is missing; run `just build` (cargo build --release -p gay-engine -p gay-server)')
     npm =: ask(sh('npm root -g' {"capture" true "check" false}))
-    o =: assoc(o 'modules' when(npm.ok line-of(npm)) 'shaders' from-cwd(SHADERS))
+    modules =: line-of(npm)
+    chrome? =: ask(file-exists?("$modules/playwright"))
+    o =: assoc(o 'modules' when((npm.ok && chrome?) modules) 'shaders' from-cwd(SHADERS))
     ask: remove-tree(o.out)
     ask: make-dir(str(o.out '/shots'))
     ex =: or(o.examples str(o.out '/examples'))
