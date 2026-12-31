@@ -162,10 +162,11 @@ impl Writer {
                 self.with(&[k], |w, n| format!("(let [{} {x}] {})", n[0], w.of(kind, d)))
             }
             3 => {
-                let (x, y) = (self.of(Nums, d), self.of(kind, d));
+                let x = self.of(Nums, d);
                 self.with(&[Num, Nums], |w, n| {
-                    // An element that isn't there is nil.
-                    format!("(let [[{} & {}] {x}] (if {} {} {y}))", n[0], n[1], n[0], w.of(kind, d))
+                    // An element that isn't there is nil. Both answers are written with the new names known:
+                    // `mul+` of a list takes its length, which isn't Clojure's to compare.
+                    format!("(let [[{} & {}] {x}] (if {} {} {}))", n[0], n[1], n[0], w.of(kind, d), w.of(kind, d))
                 })
             }
             4 => {
@@ -262,7 +263,6 @@ impl Writer {
             0..=5 => {
                 let op = self.pick(&["+", "add+", "-", "sub+", "*", "mul+", "max", "min", "quot", "rem", "mod"]);
                 match op.as_str() {
-                    "quot" | "rem" | "mod" => format!("({op} {} (nz {}))", self.of(Num, d), self.of(Num, d)),
                     "*" | "mul+" => format!("(small ({op} {} {}))", self.of(Num, d), self.of(Num, d)),
                     _ => format!("({op} {} {})", self.of(Num, d), self.of(Num, d)),
                 }
@@ -314,7 +314,18 @@ impl Writer {
     }
 
     fn truth(&mut self, d: usize) -> String {
-        match self.below(13) {
+        match self.below(14) {
+            // A comparison with a NaN; `long` lets no nil by, which only Clojure's `max` takes.
+            13 => {
+                let mut two = [format!("(long {})", self.of(Num, d)), "nan".into()];
+                two.rotate_left(self.below(2));
+                let [x, y] = two;
+                match self.pick(&["<", ">", "<=", ">=", "==", "=", "compare", "max", "min"]).as_str() {
+                    "compare" => format!("(zero? (compare {x} {y}))"),
+                    op @ ("max" | "min") => format!("(let [q ({op} {x} {y} 1)] (== q q))"),
+                    op => format!("({op} {x} {y})"),
+                }
+            }
             12 => format!("(= {} {})", self.of(Num, d), self.of(Num, d)),
             0..=2 => {
                 let op = self.pick(&["<", ">", "<=", ">=", "==", "=", "not="]);

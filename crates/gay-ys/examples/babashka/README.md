@@ -31,11 +31,11 @@ programs away from it (`write.rs`), and add a line here.
 Numbers:
 
 - `/` of two whole numbers gives a float, not a fraction (`write.rs` divides floats only).
-- `quot`, `rem` and `mod` of a float by 0 give an infinity or NaN, and `/` an error. Clojure has an error for all four.
+- `quot`, `rem` and `mod` of a NaN or an infinity give NaN or an infinity. Clojure has an error.
 - `rem` and `mod` of floats are exact, and what is left of -4.0 is -0.0. Clojure works from the rounded quotient.
 - `+` starts from 0, so `(+ -0.0 -0.0)` is 0.0, and `(- 0.0)` is `0 - 0.0`, also 0.0.
-- With a NaN on either side, `<` and `<=` are true and `compare` gives -1, so both `(< nan 1)` and `(< 1 nan)` hold;
-  `max`, `min` and `sort` follow from that. In Clojure every comparison with a NaN is false. The programs make no NaN.
+- A NaN compares as in Clojure, so where `sort` puts one depends on the way it sorts, which is another. The programs
+  compare with NaN, but sort none.
 - `long` of a float that is too big gives the nearest whole number, `int` has 64 bits, and `(* nil)` is an error.
 - Floats print in another way when they are very large or small, and `clojure.math/sin` and
   the like may differ in the last bit. The programs use neither.

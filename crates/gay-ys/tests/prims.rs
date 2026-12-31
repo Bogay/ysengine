@@ -155,7 +155,7 @@ fn edge_cases() {
         ("(let [a 8] (div a 2))", "int 4"),
         ("(let [a 1.5] (div a 0))", "error divide by zero"),
         ("(let [a 9223372036854775807] (+ a 1))", "error integer overflow"),
-        ("(let [a (clojure.math/sqrt -1)] (< a 1))", "other true"),
+        ("(let [a (clojure.math/sqrt -1)] (< a 1))", "other false"),
         ("(let [f {\"x\" 1, :x 2}] (get+ f 'x))", "int 1"),
         ("(let [f {:x 2, 'x 3}] (get+ f 'x))", "int 3"),
         ("(let [f {:y 2}] (get+ f 'x))", "other nil"),

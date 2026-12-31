@@ -999,7 +999,7 @@ fn map_of(var: &Rc<Var>, args: &[Expr]) -> bool {
 
 /// What the operator's native would answer, for the arguments the fast path
 /// knows (numbers; a small map and a symbol for `get+`); None otherwise, and
-/// for every error (overflow, divide by zero, NaN in a compare), so the
+/// for every error (overflow, divide by zero), so the
 /// native answers those as before.
 #[inline(always)]
 pub(crate) fn prim_fast(op: Prim, a: &Value, b: &Value) -> Option<Value> {
@@ -1059,8 +1059,6 @@ pub(crate) fn prim_fast(op: Prim, a: &Value, b: &Value) -> Option<Value> {
         Prim::Add => Float(x + y),
         Prim::Sub => Float(x - y),
         Prim::Mul => Float(x * y),
-        // A NaN compares as Less in cmp_num: leave it to the native.
-        _ if x.is_nan() || y.is_nan() => return None,
         Prim::Lt => Bool(x < y),
         Prim::Gt => Bool(x > y),
         Prim::Le => Bool(x <= y),

@@ -27,7 +27,7 @@ pub enum Bin {
     Add,
     Sub,
     Mul,
-    /// Stops at a zero divisor.
+    /// Stops at a zero divisor, as `Quot`, `Rem` and `Mod` do.
     Div,
     Lt,
     Gt,
@@ -45,8 +45,7 @@ pub enum Bin {
 }
 
 impl Bin {
-    /// As the natives compare and pick, a NaN counts as less than anything.
-    #[expect(clippy::neg_cmp_op_on_partial_ord, reason = "a NaN has to take the other side")]
+    /// No comparison with a NaN holds, and `max` and `min` give the NaN.
     #[inline(always)]
     pub fn run(self, x: f64, y: f64) -> f64 {
         let is = |t: bool| if t { 1.0 } else { 0.0 };
@@ -55,13 +54,13 @@ impl Bin {
             Bin::Sub => x - y,
             Bin::Mul => x * y,
             Bin::Div => x / y,
-            Bin::Lt => is(!(x >= y)),
+            Bin::Lt => is(x < y),
             Bin::Gt => is(x > y),
-            Bin::Le => is(!(x > y)),
+            Bin::Le => is(x <= y),
             Bin::Ge => is(x >= y),
             Bin::Eq => is(x == y),
-            Bin::Max => if y >= x { y } else { x },
-            Bin::Min => if !(y > x) { y } else { x },
+            Bin::Max => if x > y || x.is_nan() { x } else { y },
+            Bin::Min => if x < y || x.is_nan() { x } else { y },
             Bin::Quot => (x / y).trunc(),
             Bin::Rem => x % y,
             Bin::Mod => {
@@ -72,6 +71,10 @@ impl Bin {
             Bin::Pow => libm::pow(x, y),
             Bin::Hypot => libm::hypot(x, y),
         }
+    }
+
+    pub fn divides(self) -> bool {
+        matches!(self, Bin::Div | Bin::Quot | Bin::Rem | Bin::Mod)
     }
 
     pub fn compares(self) -> bool {
@@ -348,13 +351,12 @@ impl Code {
                         Bin::Add => x + y,
                         Bin::Sub => x - y,
                         Bin::Mul => x * y,
-                        Bin::Div => {
-                            if y == 0.0 {
+                        op => {
+                            if y == 0.0 && op.divides() {
                                 return Err(Miss::Stopped);
                             }
-                            x / y
+                            op.run(x, y)
                         }
-                        op => op.run(x, y),
                     };
                 }
                 Op::MulAdd(d, a, b, c) => n!(d) = n!(a) + n!(b) * n!(c),

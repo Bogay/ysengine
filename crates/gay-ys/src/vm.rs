@@ -1258,8 +1258,6 @@ fn num(op: Prim, a: &Value, b: &Value) -> Option<N> {
         Prim::Add => N::F(x + y),
         Prim::Sub => N::F(x - y),
         Prim::Mul => N::F(x * y),
-        // A NaN compares as Less in cmp_num: leave it to the native.
-        _ if x.is_nan() || y.is_nan() => return None,
         Prim::Lt => N::B(x < y),
         Prim::Gt => N::B(x > y),
         Prim::Le => N::B(x <= y),

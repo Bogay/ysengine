@@ -2,7 +2,7 @@
 //! clojure.math and ys.std that YS games and the prelude use.
 
 use crate::eval::{
-    BoundKind, Flow, Function, R, call, call_mut, def, def_native, def_native_mut, err, ex_info,
+    BoundKind, Function, R, call, call_mut, def, def_native, def_native_mut, err, ex_info,
     find_var,
 };
 use crate::nested::{assoc_in, get_in, update_in};
@@ -457,13 +457,18 @@ fn divide(a: &Value, b: &Value) -> R<Value> {
     }
 }
 
-fn cmp_num(a: &Value, b: &Value) -> R<std::cmp::Ordering> {
+/// None when one is a NaN: no comparison with it holds.
+fn cmp_num(a: &Value, b: &Value) -> R<Option<std::cmp::Ordering>> {
     match (a, b) {
-        (Value::Int(x), Value::Int(y)) => Ok(x.cmp(y)),
-        _ => flt(a)?
-            .partial_cmp(&flt(b)?)
-            .map_or_else(|| Ok(std::cmp::Ordering::Less), Ok),
+        (Value::Int(x), Value::Int(y)) => Ok(Some(x.cmp(y))),
+        _ => Ok(flt(a)?.partial_cmp(&flt(b)?)),
     }
+}
+
+/// The divisor of `quot`, `rem` and `mod` when one of the two is a float: an error when it is 0.
+fn divisor(b: &Value) -> R<f64> {
+    let d = flt(b)?;
+    if d == 0.0 { err("divide by zero") } else { Ok(d) }
 }
 
 /// Add x to a set: at the end of an ordinary set (insertion order), or in
@@ -516,7 +521,10 @@ fn compare(a: &Value, b: &Value) -> R<std::cmp::Ordering> {
         (Value::Nil, Value::Nil) => Equal,
         (Value::Nil, _) => Less,
         (_, Value::Nil) => Greater,
-        (Value::Int(_) | Value::Float(_), Value::Int(_) | Value::Float(_)) => cmp_num(a, b)?,
+        (Value::Int(_) | Value::Float(_), Value::Int(_) | Value::Float(_)) => {
+            // As in Clojure, a NaN is neither before nor after a number.
+            cmp_num(a, b)?.unwrap_or(Equal)
+        }
         (Value::Str(x), Value::Str(y))
         | (Value::Kw(x), Value::Kw(y))
         | (Value::Sym(x), Value::Sym(y)) => x.cmp(y),
@@ -546,7 +554,7 @@ fn compare(a: &Value, b: &Value) -> R<std::cmp::Ordering> {
 
 fn chain(a: &[Value], ok: fn(std::cmp::Ordering) -> bool) -> R<Value> {
     for w in a.windows(2) {
-        if !ok(cmp_num(&w[0], &w[1])?) {
+        if !cmp_num(&w[0], &w[1])?.is_some_and(ok) {
             return Ok(Value::Bool(false));
         }
     }
@@ -567,7 +575,7 @@ fn modulo(a: &Value, b: &Value) -> R<Value> {
             }))
         }
         _ => {
-            let (x, y) = (flt(a)?, flt(b)?);
+            let (x, y) = (flt(a)?, divisor(b)?);
             let m = x % y;
             Ok(Value::Float(if m != 0.0 && ((m < 0.0) != (y < 0.0)) {
                 m + y
@@ -676,42 +684,52 @@ fn take_finite(v: &Value, limit: Option<usize>) -> R<Vec<Value>> {
     Ok(v)
 }
 
-fn sort_values(v: &mut [Value], cmp: Option<&Value>) -> R<()> {
-    let mut e: Option<Flow> = None;
-    v.sort_by(|a, b| {
-        if e.is_some() {
-            return std::cmp::Ordering::Equal;
-        }
-        let r = match cmp {
-            None => compare(a, b),
-            Some(f) => call(f, &[a.clone(), b.clone()]).and_then(|r| match r {
-                Value::Int(i) => Ok(i.cmp(&0)),
-                Value::Bool(true) => Ok(std::cmp::Ordering::Less),
-                Value::Bool(false) => {
-                    // a boolean comparator: (f b a) decides Greater vs Equal
-                    match call(f, &[b.clone(), a.clone()]) {
-                        Ok(x) if x.truthy() => Ok(std::cmp::Ordering::Greater),
-                        Ok(_) => Ok(std::cmp::Ordering::Equal),
-                        Err(e) => Err(e),
+/// The places 0..n in sorted order, equal ones as they were. `cmp` gets the later place first, and only
+/// its `Less` counts. A merge sort of our own: the standard library's may panic when the answers don't
+/// make an order, as with a NaN among the items or a game's odd comparator.
+fn sorted_places(n: usize, mut cmp: impl FnMut(usize, usize) -> R<std::cmp::Ordering>) -> R<Vec<usize>> {
+    let mut from: Vec<usize> = (0..n).collect();
+    let mut to = Vec::with_capacity(n);
+    let mut width = 1;
+    while width < n {
+        for run in from.chunks(2 * width) {
+            let (mut a, mut b) = run.split_at(width.min(run.len()));
+            // Two runs in order already stay as they are.
+            if let (Some(x), Some(y)) = (a.last(), b.first())
+                && cmp(*y, *x)?.is_lt()
+            {
+                while let ([x, more_a @ ..], [y, more_b @ ..]) = (a, b) {
+                    if cmp(*y, *x)?.is_lt() {
+                        to.push(*y);
+                        b = more_b;
+                    } else {
+                        to.push(*x);
+                        a = more_a;
                     }
                 }
-                other => {
-                    flt(&other).map(|f| f.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal))
-                }
-            }),
-        };
-        match r {
-            Ok(o) => o,
-            Err(x) => {
-                e = Some(x);
-                std::cmp::Ordering::Equal
             }
+            to.extend_from_slice(a);
+            to.extend_from_slice(b);
         }
-    });
-    match e {
-        Some(x) => Err(x),
-        None => Ok(()),
+        std::mem::swap(&mut from, &mut to);
+        to.clear();
+        width *= 2;
     }
+    Ok(from)
+}
+
+fn sort_values(v: &[Value], cmp: Option<&Value>) -> R<Vec<Value>> {
+    let places = sorted_places(v.len(), |i, j| {
+        let (a, b) = (&v[i], &v[j]);
+        let Some(f) = cmp else { return compare(a, b) };
+        Ok(match call(f, &[a.clone(), b.clone()])? {
+            Value::Int(i) => i.cmp(&0),
+            Value::Bool(true) => std::cmp::Ordering::Less,
+            Value::Bool(false) => std::cmp::Ordering::Equal,
+            other => flt(&other)?.partial_cmp(&0.0).unwrap_or(std::cmp::Ordering::Equal),
+        })
+    })?;
+    Ok(places.into_iter().map(|i| v[i].clone()).collect())
 }
 
 fn into_mut(mut out: Value, from: &Value) -> R<Value> {
