@@ -70,7 +70,12 @@ impl Gpu {
         for id in scenes3d.iter().filter_map(|s| s.camera.sky?.image) {
             self.ensure_smooth(id);
         }
+        let mut last = None;
         for d in scenes3d.iter().flat_map(|s| &s.draws) {
+            let image = (d.texture, d.linear, d.repeat);
+            if last.replace(image) == Some(image) {
+                continue;
+            }
             if d.linear {
                 self.ensure_smooth(d.texture);
             }

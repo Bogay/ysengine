@@ -40,6 +40,9 @@ pub struct KeptLists {
     next_rects: usize,
     meshes: Vec<KeptMeshes>,
     next_meshes: usize,
+    /// Empty lists for the next scenes' draws, the longest last: filling a new one
+    /// copies its thousands of draws each time it grows.
+    draws: Vec<Vec<Draw3d>>,
 }
 
 impl KeptLists {
@@ -49,6 +52,22 @@ impl KeptLists {
         self.rects.truncate(self.next_rects);
         self.meshes.truncate(self.next_meshes);
         (self.next_riders, self.next_rects, self.next_meshes) = (0, 0, 0);
+    }
+
+    /// Take back the draws of scenes that are drawn.
+    pub fn take_back(&mut self, scenes: impl IntoIterator<Item = Scene3d>) {
+        for mut draws in scenes.into_iter().map(|s| s.draws) {
+            if draws.capacity() > 0 && draws.capacity() <= draws.len().max(256) * 4 {
+                draws.clear();
+                self.draws.push(draws);
+            }
+        }
+        self.draws.sort_by_key(Vec::capacity);
+    }
+
+    /// An empty list for a new scene's draws.
+    pub(super) fn spare_draws(&mut self) -> Vec<Draw3d> {
+        self.draws.pop().unwrap_or_default()
     }
 
     /// The next path's entry in a `riders` command.

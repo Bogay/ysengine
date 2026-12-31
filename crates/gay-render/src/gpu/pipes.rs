@@ -241,9 +241,13 @@ impl Gpu {
         for b in batches.iter().filter(|b| b.particles.is_none()) {
             all &= self.want_pipe(b.shader, Kind::flat(b.blend));
         }
+        // A batch's items ask for the same one, thousands of times.
+        let mut last = None;
         for d in scenes3d.iter().flat_map(|s| &s.draws) {
-            let cull = d.cull.under(&d.model);
-            all &= self.want_pipe(d.shader.as_ref().map_or(0, |s| s.0), Kind::mesh(d.blend, cull));
+            let pipe = (d.shader.as_ref().map_or(0, |s| s.0), Kind::mesh(d.blend, d.cull.under(&d.model)));
+            if last.replace(pipe) != Some(pipe) {
+                all &= self.want_pipe(pipe.0, pipe.1);
+            }
         }
         all
     }

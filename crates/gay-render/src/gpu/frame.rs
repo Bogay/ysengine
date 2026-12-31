@@ -443,6 +443,7 @@ impl Gpu {
             let mut all = scene;
             all.extend(over);
             self.draw_batches(target, target_size, logical, background, &all, &lights, &scenes3d);
+            self.kept_lists.take_back(scenes3d);
             self.keep_verts(all);
             return problems;
         }
@@ -457,6 +458,7 @@ impl Gpu {
         self.scaling = Scaling::Stretch;
         let depth = self.begin_posts(&posts, &scenes3d, logical);
         self.draw_batches(&views[0], px, logical, background, &scene, &lights, &scenes3d);
+        self.kept_lists.take_back(scenes3d);
         self.keep_verts(scene);
         (self.keep_depth, self.sun_scene) = (None, None);
         // Which of the two frames holds the picture so far.
