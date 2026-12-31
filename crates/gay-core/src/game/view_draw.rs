@@ -90,9 +90,12 @@ fn view_breakdown() {
     }
 }
 
-/// One 64 x 16 sheet, `items`, with four regions named by their column.
+/// One 64 x 16 sheet, `items`, with four regions named by their column, and a mesh.
 struct Items;
 impl crate::draw::Textures for Items {
+    fn mesh(&mut self, _: &str) -> Result<u32, String> {
+        Ok(0)
+    }
     fn sprite(&mut self, name: &str) -> Option<(u32, f32, f32)> {
         (name == "items").then_some((2, 64.0, 16.0))
     }
@@ -163,4 +166,63 @@ fn kept_lists_draw_what_the_view_says_now() {
     assert!(drew > 25, "{drew} batches");
     // An unknown region, one rider more than regions, one colour for 20.
     assert_eq!(failed, 3);
+}
+
+/// The same for `meshes`: its lists, what places the whole batch, and its group.
+#[test]
+fn kept_meshes_stand_where_the_view_says_now() {
+    let ys = crate::ysc_backend::Ysc::new();
+    let frames = ys
+        .eval_value(
+            r##"!ys-0
+=>: !clj |
+  (let [m {"meshes" (vec (range 60)) "mesh" "cube" "rots" (vec (range 20)) "scales" (vec (range 1 21))
+           "colors" (vec (take 20 (cycle ["#f00" [0 0 1]])))}
+        in (fn [pos & cs] {"group" (vec cs) "pos" pos})
+        a [(in [1 2 3] m) m]]
+    [a a
+     [(in [1 2 4] m) m]
+     [m (in [1 2 4] m)]
+     [(assoc-in m ["meshes" 3] 99) (assoc-in m ["rots" 3] 2)]
+     [(assoc-in m ["scales" 3] 9) (assoc-in m ["colors" 3] "#0f0")]
+     [(dissoc m "rots") (dissoc m "scales")]
+     [(assoc (dissoc m "rots") "rot" 1) (assoc (dissoc m "scales") "scale" 2)]
+     [(assoc (dissoc m "rots") "rot" [1 2 0]) (assoc (dissoc m "scales") "scale" [2 1 1])]
+     [(dissoc m "colors") (assoc (dissoc m "colors") "color" "#0ff")]
+     [(assoc m "rots" (vec (range 60))) (assoc m "rots" (vec (range 80)))]
+     [(assoc m "colors" ["#fff"]) m]
+     [m (assoc m "pos" [0 0 0])]
+     [{"group" [(in [0 1 0] m) {"post" "bloom"}]} m]
+     [{"group" [(in [0 1 0] m) {"post" "bloom"}]} m]
+     [] a])
+"##,
+        )
+        .unwrap();
+    let mut kept = crate::draw::KeptLists::default();
+    let (mut drew, mut failed) = (0, 0);
+    for (i, frame) in crate::node::Node::items(crate::view::YscNode(&frames)).unwrap().enumerate() {
+        let draw = |b: &mut crate::draw::Builder, json: bool| {
+            b.logical = Some((320, 200));
+            let mut problems = Vec::new();
+            for cmd in crate::node::Node::items(frame).unwrap() {
+                let done = if json { b.command(&crate::node::Node::to_json(cmd)) } else { b.command(cmd) };
+                problems.extend(done.err());
+            }
+            let layers = b.layers.iter().flat_map(|l| &l.scenes3d);
+            let draws: Vec<_> = layers.chain([&b.scene]).flat_map(|s| s.draws.clone()).collect();
+            (draws, problems)
+        };
+        let mut tex = Items;
+        let mut b = crate::draw::Builder::new(&mut tex);
+        b.kept = kept;
+        let now = draw(&mut b, false);
+        kept = b.kept;
+        kept.end_frame();
+        let mut tex = Items;
+        assert_eq!(now, draw(&mut crate::draw::Builder::new(&mut tex), true), "frame {i}");
+        drew += now.0.len();
+        failed += now.1.len();
+    }
+    // One colour for 20, and a `pos` on the batch.
+    assert_eq!((drew, failed), (30 * 20, 2));
 }

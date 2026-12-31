@@ -3,6 +3,7 @@
 //! along) has it read once, not in each frame.
 
 use super::*;
+use crate::mesh::{self, Mat4};
 use std::any::Any;
 use std::rc::Rc;
 
@@ -37,6 +38,8 @@ pub struct KeptLists {
     next_riders: usize,
     rects: Vec<KeptRects>,
     next_rects: usize,
+    meshes: Vec<KeptMeshes>,
+    next_meshes: usize,
 }
 
 impl KeptLists {
@@ -44,7 +47,8 @@ impl KeptLists {
     pub fn end_frame(&mut self) {
         self.riders.truncate(self.next_riders);
         self.rects.truncate(self.next_rects);
-        (self.next_riders, self.next_rects) = (0, 0);
+        self.meshes.truncate(self.next_meshes);
+        (self.next_riders, self.next_rects, self.next_meshes) = (0, 0, 0);
     }
 
     /// The next path's entry in a `riders` command.
@@ -65,6 +69,16 @@ impl KeptLists {
             self.rects.push(KeptRects::default());
         }
         &mut self.rects[i]
+    }
+
+    /// The next `meshes` command's entry.
+    pub(super) fn meshes(&mut self) -> &mut KeptMeshes {
+        let i = self.next_meshes;
+        self.next_meshes += 1;
+        if i == self.meshes.len() {
+            self.meshes.push(KeptMeshes::default());
+        }
+        &mut self.meshes[i]
     }
 }
 
@@ -224,6 +238,60 @@ impl KeptRects {
         // A list that can't be held must not pass for a missing one.
         if colors.is_some() && self.from[1].is_none() {
             self.from[0] = None;
+        }
+        Ok(())
+    }
+}
+
+/// A `meshes` command's lists, as what they put in the world.
+#[derive(Default)]
+pub(super) struct KeptMeshes {
+    /// The positions, `rots`, `scales` and `colors`.
+    from: [Option<Held>; 4],
+    /// The command's own `rot` and `scale`, and its 3D group's matrix.
+    placed: Option<(Mat4, [f32; 3], Option<Mat4>)>,
+    /// Each item's model matrix, its group's included.
+    pub models: Vec<Mat4>,
+    pub colors: Option<Vec<[f32; 4]>>,
+}
+
+impl KeptMeshes {
+    /// Read the lists of `cmd` in a 3D group at `group`, unless they are the ones read
+    /// last and stand where they stood.
+    pub fn read<'v, N: Node<'v>>(&mut self, cmd: N, list: N, group: Option<Mat4>) -> Result<(), String> {
+        let given = |k: &str| cmd.get(k).filter(|v| !v.is_null());
+        let rot = given("rot").map_or(Ok(mesh::IDENTITY), |r| mesh::parse_rot(r, "meshes"))?;
+        let scale = given("scale").map_or(Ok([1.0; 3]), |s| mesh::parse_scale(s, "meshes"))?;
+        let placed = Some((rot, scale, group));
+        let lists = [Some(list), given("rots"), given("scales"), given("colors")];
+        if self.from[0].is_some() && self.placed == placed && self.from.iter().zip(lists).all(|(held, l)| Held::is_opt(held, l)) {
+            return Ok(());
+        }
+        self.from = Default::default();
+        let at = batch_nums(list, 3, "meshes")?;
+        let n = at.len() / 3;
+        let rots = batch_spread(cmd, "rots", n, &[1, 3, 4], "meshes")?;
+        let scales = batch_spread(cmd, "scales", n, &[1, 3], "meshes")?;
+        self.colors = batch_colors(cmd, "meshes")?;
+        self.models.clear();
+        self.models.extend(at.as_chunks::<3>().0.iter().enumerate().map(|(i, p)| {
+            let turn = rots.as_ref().map(|(r, per)| match r[i * per..(i + 1) * per] {
+                [y] => mesh::euler_matrix([0.0, y, 0.0]),
+                [x, y, z] => mesh::euler_matrix([x, y, z]),
+                ref q => mesh::quat_matrix([q[0], q[1], q[2], q[3]]),
+            });
+            let size = match &scales {
+                None => scale,
+                Some((v, 1)) => [v[i]; 3],
+                Some((v, _)) => [v[3 * i], v[3 * i + 1], v[3 * i + 2]],
+            };
+            let model = mesh::compose(*p, turn.as_ref().unwrap_or(&rot), size);
+            group.map_or(model, |g| mesh::mul(&g, &model))
+        }));
+        // A list that can't be held must not pass for a missing one.
+        let held = lists.map(|l| l.and_then(Held::new));
+        if held.iter().zip(lists).all(|(h, l)| h.is_some() == l.is_some()) {
+            (self.from, self.placed) = (held, placed);
         }
         Ok(())
     }
