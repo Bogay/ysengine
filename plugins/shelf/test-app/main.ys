@@ -3,7 +3,7 @@
 # An app to test the shelf plugin's options with: ?with=NAME picks a set of
 # them. apps/gaymeroom is a real one.
 
-routes =: routes-at('/games' shelf/ROUTES)
+routes =: conj(routes-at('/games' shelf/ROUTES) ['GET' '/fit' 'fit'])
 middleware =:: [shelf]
 
 WITH =::
@@ -14,3 +14,10 @@ WITH =::
 
 defn options(req): merge(hash-map('at' '/games') get(WITH str(get(req.query 'with'))))
 defn shelf(next): shelf/with(next options)
+
+# How many of ?n= entries, each as long as an upload may make one, the shelf lists, and their size.
+defn fit(req):
+  many =: fn([n text] clojure::string/join('' repeat(n text)))
+  row =: hash-map('id' 1 'game_id' many(318 'g') 'name' many(100 'n') 'title' many(100 '\\') 'author' many(100 '\\') 'description' many(300 '\\') 'requires' json/dump([many(2000 'r')]) 'created' 0)
+  games =: shelf/fit(vec(repeat(parse-long(req.query.n) shelf/entry(row))))
+  json: hash-map('games' count(games) 'fits' (count(json/dump(games)) < 1000000))

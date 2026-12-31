@@ -17,6 +17,7 @@ pub const MAX_UNPACKED: u64 = 32_000_000;
 pub const MAX_DATA: usize = 4_000_000;
 pub const MAX_ABOUT_FILE: usize = 32_000;
 pub const MAX_AUTHOR_FILE: usize = 4_000;
+pub const MAX_INDEX: usize = 128_000;
 /// The most files in it, `.gay/` ones included.
 pub const MAX_FILES: usize = 200;
 /// The most pictures in it, their longest side (what WebGL2 always draws) and their pixels together:
@@ -312,6 +313,9 @@ fn read(bytes: &[u8]) -> Result<(Creation, Files), Refused> {
     let signature = files.iter().find(|(p, _)| p == AUTHOR).map(|(_, b)| b.clone());
     let (files, index) = package::split_meta(files);
     let Some(index) = index else { return refuse(Code::Damaged, format!("no {}", package::INDEX)) };
+    if index.len() > MAX_INDEX {
+        return too_big(package::INDEX, MAX_INDEX);
+    }
     package::check_index(&index, &files).or_else(|e| refuse(Code::Damaged, e))?;
     if package::index_kind(&index).as_deref() != Some(plugin_manifest::ASSETS) {
         return wrong(format!("{} doesn't say kind: assets", package::INDEX));
@@ -344,7 +348,7 @@ fn read(bytes: &[u8]) -> Result<(Creation, Files), Refused> {
     }
     let Ok(data) = std::str::from_utf8(data).map(str::to_string) else { return wrong(format!("{} is not UTF-8 text", data_type.file())) };
     if data_type == DataType::Yaml
-        && let Err(e) = crate::load::load::<crate::load::Yaml>(&data)
+        && let Err(e) = crate::load::bounded_yaml(&data)
     {
         return wrong(format!("{}: {e}", data_type.file()));
     }
@@ -461,7 +465,7 @@ fn read_about(bytes: &[u8]) -> Result<About, Refused> {
         _ => return wrong(format!("{ABOUT}: format should be {FORMAT}")),
     }
     // The parser above takes some texts that others refuse. With no aliases left in it, this is quick.
-    crate::load::load::<crate::load::Yaml>(text.strip_prefix('\u{FEFF}').unwrap_or(text)).or_else(|e| wrong(format!("{ABOUT}: {e}")))?;
+    crate::load::bounded_yaml(text.strip_prefix('\u{FEFF}').unwrap_or(text)).or_else(|e| wrong(format!("{ABOUT}: {e}")))?;
     let need = |k: &str, max: usize| text_field(&m, k, max, false)?.map_or_else(|| wrong(format!("{ABOUT}: no {k}")), Ok);
     let game = need("game", 318)?;
     if let Err(e) = check_game(&game) {

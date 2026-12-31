@@ -18,6 +18,7 @@ requires =:: [./harness.ys]
 APP =: 'examples/server/registry'
 TRAIL =: 'examples/server/registry/test/trail'
 GAY =: 'examples/server/registry/test/trail-1.0.0.gay'
+GAME =: 'examples/server/cart-shelf/test/hop.gay'
 ID =: 'example.org/trail'
 DID =: 'did:web:example.org'
 # The test signing key: base64url of 32 sevens, and as a file openssl reads.
@@ -133,6 +134,8 @@ defasks by-hand(c tokens):
   check 'x-gay-version has to match': vector(r.status r.body.error) [400 'the package is version 1.0.0, not 9.0.0']
   r =: send-package(c.base tokens.ann ID {'text' 'not a zip'})
   check "a file that isn't a package": vector(r.status r.body.ok) [400 false]
+  r =: send-package(c.base tokens.ann 'example.org/hop' {'file' GAME})
+  check 'a game package': vector(r.status has?(r.body.error 'is a game package')) [400 true]
   dir =: trail(c '3.0.0' nil)
   pkg-alone: c nil vector('pack' dir '--out' "$dir/unsigned.gay")
   r =: send-package(c.base tokens.ann ID {'file' "$dir/unsigned.gay"})

@@ -202,6 +202,10 @@ fn only_a_creations_own_files_are_taken() {
     assert_eq!(check(&gay(&[("plugin.yaml", b"name: creation\nkind: assets\n"), base[1], base[2]], &[])).unwrap_err().code, Code::NotCreation);
     assert_eq!(check(&gay(&[base[0], base[1], ("data.yaml", b"a: [")], &[])).unwrap_err().code, Code::NotCreation);
     assert_eq!(check(&gay(&[base[0], base[1], ("data.txt", b"\xff")], &[])).unwrap_err().code, Code::NotCreation);
+    let twice = b"a: &a [1, 2]\nb: *a\n";
+    assert_eq!(check(&gay(&[base[0], base[1], ("data.yaml", twice)], &[])).unwrap().data.as_bytes(), twice);
+    let often = format!("a: &a {}\nb: [{}]\n", "w".repeat(100), "*a, ".repeat(30));
+    assert!(check(&gay(&[base[0], base[1], ("data.yaml", often.as_bytes())], &[])).unwrap_err().why.contains("aliases"));
 }
 
 #[test]
@@ -217,6 +221,10 @@ fn damaged_and_large_files_are_told_apart() {
     let bomb = gay(&[("zeros.txt", &vec![0; 40_000_000])], &[]);
     assert!(bomb.len() < 100_000);
     assert_eq!(check(&bomb).unwrap_err().code, Code::TooBig);
+    let index = [b"# ".as_slice(), &vec![b'x'; MAX_INDEX]].concat();
+    let files: Files = vec![("data.txt".into(), b"x".to_vec())];
+    let long = gay_file::gay_archive("any-name", &files, std::str::from_utf8(&index).unwrap(), None).unwrap();
+    assert_eq!(check(&long).unwrap_err().code, Code::TooBig);
     // An index that doesn't fit the files.
     let files: Files = vec![("data.txt".into(), b"x".to_vec())];
     let index = gay_file::index_yaml(&package::index("creation", None, Some("assets"), &[]));

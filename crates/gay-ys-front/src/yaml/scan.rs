@@ -124,6 +124,9 @@ impl Parser {
                     _ => {}
                 }
             }
+            if self.tokens.len() - self.tokens_head > self.ahead_max {
+                return scanner_error_context("while reading ahead", self.mark, "too many values in one collection", self.mark);
+            }
             self.fetch_next_token()?;
         }
         self.token_available = true;

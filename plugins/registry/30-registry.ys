@@ -35,6 +35,9 @@ defn- registry-owner-ok?(owner): string?(owner) && boolean(re-matches(registry/O
 
 defn- registry-fail(status error): json(status hash-map('ok' false 'error' error))
 
+# The longest description a package may have: each version's index has it.
+registry/DESCRIPTION-MAX =: 500
+
 # The id without case, -, _ and .: two ids that fold the same look alike.
 defn registry/fold(id): clojure::string/replace(clojure::string/lower-case(id) /[-_.]/ '')
 
@@ -117,6 +120,8 @@ defn- registry-checked(req up p):
   did =: str('did:web:' req.params.owner)
   cond:
     not(get(p 'ok')): registry-fail(400 get(p 'error'))
+    (get(p 'kind') == 'game'): registry-fail(400 'this is a game package; a registry takes plugins and asset packs')
+    (count(str(get(p 'description'))) > registry/DESCRIPTION-MAX): registry-fail(400 str('the description is over ' registry/DESCRIPTION-MAX ' characters (plugin.yaml description:)'))
     (get(p 'id') != id): registry-fail(400 str('the package is ' get(p 'id' get(p 'name')) ', not ' id ' (plugin.yaml id:)'))
     (want-v && (want-v != get(p 'version'))): registry-fail(400 str('the package is version ' get(p 'version') ', not ' want-v))
     (want-h && (want-h != get(p 'hash'))): registry-fail(400 str('the files hash to ' get(p 'hash') ', not ' want-h))

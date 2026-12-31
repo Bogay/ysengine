@@ -492,7 +492,7 @@ pub const GAME_KIND: &str = "game";
 /// The `kind` an index (`text`) gives, if it parses and has one.
 pub fn index_kind(text: &[u8]) -> Option<String> {
     let text = std::str::from_utf8(text).ok()?;
-    let v = crate::load::load::<crate::load::Yaml>(text).ok()?.0;
+    let v = crate::load::bounded_yaml(text).ok()?;
     v.get("kind").and_then(Value::as_str).map(str::to_string)
 }
 
@@ -554,7 +554,7 @@ pub fn index(name: &str, version: Option<&str>, kind: Option<&str>, files: &[(St
 /// file that differs.
 pub fn check_index(text: &[u8], files: &[(String, Vec<u8>)]) -> Result<(), String> {
     let text = std::str::from_utf8(text).map_err(|_| format!("{INDEX}: not UTF-8 text"))?;
-    let v = crate::load::load::<crate::load::Yaml>(text).map_err(|e| format!("{INDEX}: {e}"))?.0;
+    let v = crate::load::bounded_yaml(text).map_err(|e| format!("{INDEX}: {e}"))?;
     match v.get("format").and_then(Value::as_u64) {
         Some(f) if f > INDEX_FORMAT => {
             return Err(format!("{INDEX}: format {f} is newer than this engine reads ({INDEX_FORMAT}): a newer GAY Engine made it"));

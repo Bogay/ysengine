@@ -185,7 +185,8 @@ from:
 ```
 
 - The file is at most 8,000,000 bytes, unpacks to at most 32,000,000, and holds at most 200 files. The data is
-  at most 4,000,000 bytes and `creation.yaml` 32,000.
+  at most 4,000,000 bytes, `creation.yaml` 32,000 and `.gay/index.yaml` 128,000.
+- `data.yaml` may use aliases, but not so many that its data becomes much larger than its text.
 - A picture is `assets/<name>.png`: 8 bits a channel, RGB or RGBA, not interlaced, with the chunks `IHDR`,
   `IDAT` and `IEND` alone and rows that fill it exactly. So there is no text, place or colour profile in one,
   also in a file that another tool wrote. It is at most 2048 pixels a side, there are at most 16, and

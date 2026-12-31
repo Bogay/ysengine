@@ -44,6 +44,8 @@ same checks `gay pkg` makes: a `.gay` with its index, every file's hash,
 a `plugin.yaml` with a valid name, `id:` and a whole version (`1.2.0`), and a
 valid manifest. Then:
 
+- it must be a plugin or an asset pack, not a game package, with a description of at most 500
+  characters (400);
 - the package's id must be the one in the path, and `x-gay-version` and `x-gay-hash`,
   when sent, must match it (400);
 - it must be signed (`.gay/signature.json`, which `gay pkg publish` writes) by

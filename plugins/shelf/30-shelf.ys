@@ -24,15 +24,15 @@
 #                 routes-at('/games' shelf/ROUTES)
 #   'authors'     true: only the accounts that the operator made authors
 #                 upload (40-shelf-screens.ys)
-#   'account-mb'  of all files of an account together (no limit)
-#   'total-mb'    of all files on the shelf together (no limit)
+#   'account-mb'  of all files of an account together (500; null: no limit)
+#   'total-mb'    of all files on the shelf together (10000; null: no limit)
 
 # The options an app doesn't give.
 shelf/DEFAULTS =::
   at: ''
   authors: false
-  account-mb: null
-  total-mb: null
+  account-mb: 500
+  total-mb: 10000
 
 # The shelf's routes, for the app to add to its own.
 shelf/ROUTES =::
@@ -114,10 +114,16 @@ defn- shelf-list-of(req q args):
       rows =: get(r 'rows' [])
       newest =: get(first(rows) 'created')
       title =: get(req.env 'SHELF_TITLE') || 'Shelf'
-      body =: shelf/some(hash-map('format' 'gay-shelf/1' 'title' title 'updated' when(newest shelf/time(newest)) 'games' mapv(shelf/entry rows)))
+      body =: shelf/some(hash-map('format' 'gay-shelf/1' 'title' title 'updated' when(newest shelf/time(newest)) 'games' shelf/fit(mapv(shelf/entry rows))))
       if get(r 'ok'):
         json(200 body hash-map('cache-control' 'no-cache'))
         shelf-fail(500 'the shelf store failed')
+
+# The newest entries that fit in 900 KB of JSON: a launcher takes answers of 1 MB. Three bytes are
+# four characters of base64.
+defn shelf/fit(entries):
+  sizes =: reductions(+ map(\(count(base64-encode(json/dump(_)))) entries))
+  =>: mapv(first take-while(\(second(_) <= 1200000) map(vector entries sizes)))
 
 # A map without its nil values.
 defn shelf/some(m): into({} remove(\(nil?(val(_))) m))
@@ -230,7 +236,7 @@ defn shelf/keep(req up p code):
   # A game's text is its index's preview; a cartridge's, its cart.yaml.
   c =: if(game? get(p 'game') get-in(p ['yaml' 'cart.yaml']))
   scene =: if(game? '' get(c 'scene'))
-  title =: shelf/text(c 'title' 100) || if(game? get(p 'name') scene)
+  title =: shelf/text(c 'title' 100) || if(game? shelf/text(p 'name' 100) shelf/text(c 'scene' 100))
   author =: if(game? shelf/text(req.query 'author' 100) shelf/text(c 'author' 100))
   about =: if(game? shelf/text(c 'about' 300) shelf/text(c 'description' 300))
   category =: when(game? get(req.query 'category' 'game'))
