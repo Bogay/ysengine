@@ -47,3 +47,11 @@
 - name: the shelf has the two that were kept
   request: {path: /games/api/carts, headers: {authorization: Bearer gh_ann}}
   reply: {status: 200}
+
+- name: a list of short entries is whole
+  request: {path: "/fit?n=100"}
+  reply: {status: 200, json: {games: 100, fits: true}}
+
+- name: a list of long ones stops before a launcher would refuse it
+  request: {path: "/fit?n=400"}
+  reply: {status: 200, json: {games: 197, fits: true}}

@@ -390,8 +390,8 @@ defn show(req): blob-reply(str("pictures/" req.params.name) hash-map("cache-cont
   each and 256 KB together), such as a cartridge's `cart.yaml`; such a file that isn't YAML makes
   the package refused. It also refuses an index over 2 MB, a `plugin.yaml`, a signature or a game's
   preview over 64 KB, an `id` over 318 bytes, a `version` or `engine` over 64, a `requires` over
-  16 KB, and YAML whose aliases make it much larger than its text. The registry and shelf plugins use it
-  (plugins/registry, plugins/shelf).
+  2 KB, and YAML with more than 250,000 values, deeper than 128, or whose aliases make it much
+  larger than its text. The registry and shelf plugins use it (plugins/registry, plugins/shelf).
 - `creation-check(handle)`: what a [creation](creation.md) uploaded as `handle` holds, read by the
   rules games read one with: `{"ok" true "game" "kind" "version" "title" "about" "author" "license"
   "from"}` as its `creation.yaml` says them, the `"type"` and `"data-size"` of its data, how many

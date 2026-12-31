@@ -49,7 +49,7 @@ const ID_MAX: usize = 318;
 /// The longest `version` and `engine`.
 const VERSION_MAX: usize = 64;
 /// The most bytes of `requires`, as JSON.
-const REQUIRES_MAX: usize = 16 * 1024;
+const REQUIRES_MAX: usize = 2 * 1024;
 
 fn failed(e: impl std::fmt::Display) -> Json {
     json!({"ok": false, "error": e.to_string()})

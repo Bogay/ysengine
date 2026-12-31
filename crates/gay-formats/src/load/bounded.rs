@@ -1,18 +1,31 @@
-//! YAML from a stranger's file, with a bound on what it grows to. A YAML text can stand for much
-//! more data than it holds: an alias repeats its anchor's value, and a `%TAG` line shortens long tags.
+//! YAML from a stranger's file, with a bound on what reading it takes. serde_yaml_ng holds every
+//! event of a text before it gives the first value, and its time grows with the depth squared. A
+//! YAML text can also stand for much more data than it holds: an alias repeats its anchor's value,
+//! and a `%TAG` line shortens long tags.
 
 use super::{load, LoadError, Yaml};
 use serde::de::{DeserializeSeed, Deserializer, EnumAccess, Error, MapAccess, SeqAccess, VariantAccess, Visitor};
 use serde_json::Value;
 use std::fmt;
 
-/// `text` as [`Yaml`] reads it, or an error when its data would be larger than a text of this length
-/// can write without aliases. Aliases that stay within that are fine.
+/// Values in one text: at about 230 bytes each while they are read, 58 MB.
+const MAX_VALUES: usize = 250_000;
+/// How deep they may nest. serde_yaml_ng gives up here too, but only once it has read the text.
+const MAX_DEPTH: usize = 128;
+
+/// `text` as [`Yaml`] reads it, or an error when it has more than [`MAX_VALUES`], nests deeper than
+/// [`MAX_DEPTH`], or its data would be larger than a text of this length can write without aliases.
+/// Aliases that stay within that are fine.
 pub fn bounded_yaml(text: &str) -> Result<Value, LoadError> {
     // The parser fills in every tag's prefix before any count could stop it.
     let line_ends = ['\n', '\r', '\u{85}', '\u{2028}', '\u{2029}'];
     if text.strip_prefix('\u{FEFF}').unwrap_or(text).split(line_ends).any(|l| l.starts_with("%TAG")) {
         return Err(LoadError("a %TAG line is not taken here".into()));
+    }
+    match gay_ys_front::yaml::Parser::new(text).within(MAX_VALUES, MAX_DEPTH) {
+        Ok(true) => {}
+        Ok(false) => return Err(LoadError(format!("more than {MAX_VALUES} values, or deeper than {MAX_DEPTH}"))),
+        Err(e) => return Err(LoadError(e.to_string())),
     }
     // Two bytes (`a,` in a flow map) make at most a key, its text and a null.
     let mut left = text.len().saturating_mul(4).saturating_add(64);
@@ -118,9 +131,20 @@ mod tests {
     }
 
     #[test]
+    fn dense_and_deep_texts_are_refused_before_they_are_read() {
+        assert!(bounded_yaml(&format!("[{}]", "1,".repeat(MAX_VALUES - 1))).is_ok());
+        assert!(bounded_yaml(&format!("[{}]", "1,".repeat(MAX_VALUES))).unwrap_err().0.contains("values"));
+        let nested = |n: usize| ["[".repeat(n), "]".repeat(n)].concat();
+        assert!(bounded_yaml(&nested(MAX_DEPTH - 1)).is_ok());
+        for deep in [nested(MAX_DEPTH + 1), "{a: ".repeat(MAX_DEPTH + 1), "- ".repeat(MAX_DEPTH + 1)] {
+            assert!(bounded_yaml(&deep).unwrap_err().0.contains("deeper"), "{:.20}", deep);
+        }
+    }
+
+    #[test]
     fn tag_lines_are_refused() {
         assert!(bounded_yaml("%TAG !e! !example-\n---\n!e!a 1\n").unwrap_err().0.contains("%TAG"));
-        assert!(bounded_yaml("%YAML 1.2\n---\na: 1\n").is_ok());
+        assert!(bounded_yaml("%YAML 1.1\n---\na: 1\n").is_ok());
         assert!(bounded_yaml("a: 100%TAG\n").is_ok());
     }
 }

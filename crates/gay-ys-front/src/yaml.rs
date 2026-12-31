@@ -355,6 +355,26 @@ impl Parser {
         }
     }
 
+    /// Whether the input is YAML of at most `values` values and aliases, nested at most `depth` deep.
+    /// Keeps nothing, and stops at the first event past a limit.
+    pub fn within(mut self, values: usize, depth: usize) -> Result<bool> {
+        self.read_input()?;
+        let (mut seen, mut deep) = (0, 0usize);
+        while !self.stream_end_produced && self.state != State::End {
+            match self.parse()?.typ {
+                EventType::Scalar | EventType::Alias => seen += 1,
+                EventType::SequenceStart | EventType::MappingStart => (seen, deep) = (seen + 1, deep + 1),
+                EventType::SequenceEnd | EventType::MappingEnd => deep = deep.saturating_sub(1),
+                EventType::StreamEnd => break,
+                _ => {}
+            }
+            if seen > values || deep > depth {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
     fn parse(&mut self) -> Result<YEvent> {
         if let Some(e) = &self.last_error {
             return Err(e.clone());
