@@ -57,6 +57,11 @@ defasks checks(base):
   # Each open logged one (at 1), two (at 2) and note (no at).
   log =: heard-n(b 4)
   check 'replay from 2': vec(log) ['two' 'note' 'two' 'note']
+  # More than a Worker reads from its storage at a time.
+  tell: b {'type' 'fill' 'n' 300}
+  tell: b {'type' 'replay' 'from' 3}
+  log =: heard-n(b 302)
+  check 'a long replay, in order': vec(drop(2 log)) vec(map(str range(300)))
   tell: a {'type' 'alarm'}
   ding =: heard(a)
   dong =: heard(b)

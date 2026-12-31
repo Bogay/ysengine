@@ -45,7 +45,7 @@ import wasm from './gay-server.wasm';
 import app from './app.js';
 import { channel, Channel } from './channels.js';
 import { pluginFile, pluginImports } from './plugin-calls.js';
-import { base64, failed, fromBase64, missing, toHex } from './util.js';
+import { base64, failed, fromBase64, missing, readUpTo, toHex } from './util.js';
 
 export { Channel };
 
@@ -662,8 +662,8 @@ async function doFetch(f, env) {
       redirect: 'manual',
       signal: AbortSignal.timeout(Math.max(1, Math.round(f['timeout-ms']))),
     });
-    const buf = new Uint8Array(await r.arrayBuffer());
-    if (buf.length > MAX_RESPONSE) return { error: `the response is more than ${MAX_RESPONSE} bytes` };
+    const buf = await readUpTo(r.body, MAX_RESPONSE);
+    if (!buf) return { error: `the response is more than ${MAX_RESPONSE} bytes` };
     return { status: r.status, text: dec.decode(buf) };
   } catch (e) {
     return { error: e && e.message ? e.message : String(e) };
@@ -1035,6 +1035,17 @@ export class Actor {
       return this.closed(ws, 1003);
     }
     await this.named(null, null);
+    // The module checks the size in bytes, on a copy of the frame. There are never fewer bytes
+    // than characters, so what is too long already here is not worth the copy.
+    const max = core.settings.actors?.[this.kind]?.['message-bytes'];
+    if (msg.length > max) {
+      const why = `a message over ${max} bytes`;
+      try {
+        ws.send(JSON.stringify({ type: 'error', message: why }));
+        ws.close(1009, why);
+      } catch {}
+      return this.closed(ws, 1009);
+    }
     const f = core.frame({ kind: this.kind, rate: a.rate, now: Date.now(), text: msg });
     ws.serializeAttachment({ ...a, rate: f.rate });
     if (f.refuse) return ws.send(f.refuse);
@@ -1130,14 +1141,9 @@ export class Actor {
     for (let i = 0; i < keys.length; i += 128) await st.put(Object.fromEntries(keys.slice(i, i + 128).map((k) => [k, puts[k]])));
     for (const s of out.send) {
       const to = s.to === 'all' ? ids : s.to === 'others' ? ids.filter((i) => i !== me) : s.to;
-      for (const id of to) {
-        const sock = byId(id);
-        if (!sock) continue;
-        try {
-          if ('text' in s) sock.ws.send(s.text);
-          else for (const [at, text] of (await st.list({ prefix: LOG })).values()) if (at === null || at >= s.replay) sock.ws.send(text);
-        } catch {}
-      }
+      const wss = to.map((id) => byId(id)?.ws).filter(Boolean);
+      if ('text' in s) for (const ws of wss) try { ws.send(s.text); } catch {}
+      else await this.replay(wss, s.replay);
     }
     for (const c of out.close) {
       const sock = byId(c.socket);
@@ -1170,6 +1176,22 @@ export class Actor {
     if (state !== null || socks.length || (await this.state.storage.getAlarm()) !== null) return;
     await this.state.storage.deleteAll();
     this.saved = false;
+  }
+
+  /** Send the log's entries from tick `from` on, a page at a time: read once for all of `wss`,
+   * and only while one of them is open. */
+  async replay(wss, from) {
+    let open = wss;
+    for (let last; ;) {
+      open = open.filter((ws) => ws.readyState <= 1);
+      if (!open.length) return;
+      const page = await this.state.storage.list({ prefix: LOG, limit: 128, ...(last && { startAfter: last }) });
+      for (const [at, text] of page.values()) {
+        if (at === null || at >= from) for (const ws of open) try { ws.send(text); } catch {}
+      }
+      if (page.size < 128) return;
+      last = [...page.keys()].at(-1);
+    }
   }
 
   async dropLog() {

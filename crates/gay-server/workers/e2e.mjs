@@ -157,6 +157,9 @@ async function seams(base, where, echo) {
   check(`${where}: a form POST to a --fetch-also host`, await getJson(base, `/form?to=${encodeURIComponent(echo + '/token')}`), [200, {
     ok: true, body: { method: 'POST', type: 'application/x-www-form-urlencoded', body: 'a=1+2&b=x%26y&n=3' }, error: null,
   }]);
+  // `/size/N` answers N bytes: 1 MB at most is read.
+  const sized = async (n) => (await getJson(base, `/send?method=put&to=${encodeURIComponent(`${echo}/size/${n}`)}`))[1];
+  check(`${where}: a response of 1 MB, and one byte more`, [(await sized(1 << 20)).status, (await sized((1 << 20) + 1)).status], [200, 0]);
   for (const method of ['put', 'patch', 'delete']) {
     const sent = method === 'delete' ? { body: '' } : { type: 'application/json', body: '{"n":1}' };
     check(`${where}: a ${method} by fetch`, await getJson(base, `/send?method=${method}&to=${encodeURIComponent(echo + '/x')}`), [200, {
@@ -385,6 +388,7 @@ const echoServer = httpServer((req, res) => {
   let body = '';
   req.on('data', (d) => { body += d; });
   req.on('end', () => {
+    if (req.url.startsWith('/size/')) return res.end(JSON.stringify('x'.repeat(Number(req.url.slice(6)) - 2)));
     if (req.url === '/gone') return res.writeHead(204).end();
     res.setHeader('content-type', 'application/json');
     if (req.url.startsWith('/secret/')) sentSecrets.push({ auth: req.headers.authorization, url: req.url });
