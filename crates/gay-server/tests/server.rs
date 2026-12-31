@@ -51,6 +51,19 @@ fn asks_dont_block_an_isolate() {
 }
 
 #[test]
+fn an_ask_without_a_function_is_an_error_not_data() {
+    let main = "routes =::\n- [GET, /one, one]\n- [GET, /all, all]\n\
+         defn one(req): ask(kv-get('private') nil)\n\
+         defn all(req): ask-all([kv-get('private')] 5)\n";
+    let s = serve(&app("then", main, ""), 1);
+    for path in ["/one", "/all"] {
+        let (status, body) = get(&s, path);
+        assert_eq!(status, 500, "{body}");
+        assert!(!body.contains("private"), "{body}");
+    }
+}
+
+#[test]
 fn fetch_reaches_allowed_hosts_only() {
     let up = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = up.local_addr().unwrap().port();

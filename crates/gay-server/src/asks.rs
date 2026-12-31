@@ -40,19 +40,18 @@ pub struct Ctx {
     pub plugins: Vec<Plugin>,
     /// `plugin-file` calls running at once: one for each core.
     pub files: Arc<tokio::sync::Semaphore>,
-    /// Fetches running at once ([`FETCHES`]).
-    pub fetches: Arc<tokio::sync::Semaphore>,
 }
 
-/// Fewer than tokio's 512 blocking threads: each fetch holds one while the other server answers,
-/// and the database asks need the rest.
-const FETCHES: usize = 256;
+/// Places for fetches running at once. Fewer than tokio's 512 blocking threads: each fetch holds one
+/// while the other server answers, and the database asks need the rest. One for the whole process, as
+/// a reload makes a new [`Ctx`] while the old one's fetches still run on the same threads.
+static FETCHES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(256);
 
 impl Ctx {
     pub fn new(config: AppConfig, plugins: Vec<Plugin>, db: Slot, env: Arc<crate::sources::Env>, metrics: Arc<crate::metrics::Metrics>, hub: Arc<crate::channels::Hub>) -> Ctx {
         let cores = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4);
         let hashes = Arc::new(tokio::sync::Semaphore::new(if config.hashes > 0 { config.hashes } else { cores }));
-        Ctx { config, db: Arc::new(db), added: Default::default(), env, metrics, hub, retired: tokio::sync::watch::Sender::new(false), hashes, plugins, files: Arc::new(tokio::sync::Semaphore::new(cores)), fetches: Arc::new(tokio::sync::Semaphore::new(FETCHES)) }
+        Ctx { config, db: Arc::new(db), added: Default::default(), env, metrics, hub, retired: tokio::sync::watch::Sender::new(false), hashes, plugins, files: Arc::new(tokio::sync::Semaphore::new(cores)) }
     }
 }
 
@@ -119,12 +118,14 @@ async fn perform_with(effect: Value, secrets: &Secrets, ctx: Arc<Ctx>, deadline:
     match sort(&effect, &ctx.config, secrets, left.as_secs_f64() * 1000.0, now_ms()) {
         Sorted::Done(a) => a,
         Sorted::Random(body) => random(&body),
-        Sorted::Fetch(req, files) => {
-            let c = ctx.clone();
-            let send = move || http::send_reading(&req, &http::HttpHooks::default(), &|h| c.db.stored(sent_file(&files, h).unwrap_or_default()));
-            let Ok(Ok(permit)) = tokio::time::timeout(left, ctx.fetches.clone().acquire_owned()).await else {
+        Sorted::Fetch(mut req, files) => {
+            let Ok(Ok(permit)) = tokio::time::timeout(left, FETCHES.acquire()).await else {
                 return failed("fetch: too many others are running; no answer before the request's deadline");
             };
+            // What the wait took is gone from the deadline, so also from the fetch.
+            req.timeout = req.timeout.min(deadline.saturating_duration_since(Instant::now()));
+            let c = ctx.clone();
+            let send = move || http::send_reading(&req, &http::HttpHooks::default(), &|h| c.db.stored(sent_file(&files, h).unwrap_or_default()));
             let work = tokio::task::spawn_blocking(move || {
                 let _permit = permit;
                 send()

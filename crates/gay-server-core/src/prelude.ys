@@ -42,12 +42,18 @@ defn redirect:
 # answer is the value: `r =: ask(sql(..))`.
 defn ask:
   (effect): hash-map("ask" effect "then" identity)
-  (effect k): hash-map("ask" effect "then" k)
+  (effect k): hash-map("ask" effect "then" server-impl-then(k))
 
 # Do every effect at once, then call k with a vector of their answers.
 defn ask-all:
   (effects): hash-map("ask" vec(effects) "then" identity "all" true)
-  (effects k): hash-map("ask" vec(effects) "then" k "all" true)
+  (effects k): hash-map("ask" vec(effects) "then" server-impl-then(k) "all" true)
+
+# An ask is known by its function: without one it would be sent as data.
+defn server-impl-then(k):
+  when-not fn?(k):
+    die: str("an ask's then is a function, not " pr-str(k))
+  =>: k
 
 # ---- asks blocks: steps in order, without nesting a function per ask
 #
