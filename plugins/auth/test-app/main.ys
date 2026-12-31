@@ -46,7 +46,9 @@ defn sign-in(req): auth/sign-in(req get(req.body 'name') get(req.body 'password'
 
 defn sign-out(req): session/end(req json(hash-map('ok' true)))
 
-defn set-password(req): auth/set-password(req req.account get(req.body 'password') answer)
+defn set-password(req):
+  auth/set-password req req.account get(req.body 'current') get(req.body 'password'):
+    \(session/end-others(req req.account answer(_)))
 
 defn ways(req): auth/ways(req.account json)
 

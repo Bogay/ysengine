@@ -29,8 +29,12 @@ defn github-app(fake args env):
 # The address of the fake's link that approves a sign-in as `login`, for a
 # sign-in this browser starts but doesn't finish; with a state that isn't its own.
 defasks tampered-callback(b base login):
+  back =: approved-callback(b base login)
+  =>: clojure::string/replace(back /state=[^&]*/ str('state=' times-text('f' 32)))
+
+# The same address as the fake gives it, for a sign-in to finish later.
+defasks approved-callback(b base login):
   wd/go: b "$base/auth/github"
   approve =: wd/js(b 'return document.querySelector(arguments[0]).href' ["#as-$login"])
   r =: ask(fetch(approve))
-  back =: get(r.headers 'location')
-  =>: clojure::string/replace(back /state=[^&]*/ str('state=' times-text('f' 32)))
+  =>: get(r.headers 'location')

@@ -63,7 +63,7 @@ account is that `{"id" "name"}` map; it is what `session/start` keeps and what
 |---|---|
 | `auth/sign-up(req name password k)` | a new account; `k` gets it, or `that name is taken`. 5 an hour per address. |
 | `auth/sign-in(req name password k)` | `wrong name or password` for both an unknown name and a wrong password |
-| `auth/set-password(req account password k)` | set or change the password |
+| `auth/set-password(req account current password k)` | set or change the password. An account that has one gives it as `current` (`the current password is wrong` otherwise, 5 tries a minute). The account's API tokens and link codes go; end its other sessions with [`session/end-others`](session.md). |
 | `auth/known` | middleware, after `session/load`: a request is signed out when its session's account is gone. An app that deletes accounts needs it, as a session can outlive its account. |
 | `auth/name-ok?(name)` | 2 to 32 letters, digits, `_` or `-`, starting with a letter or digit |
 
@@ -75,7 +75,8 @@ names exist. A sign-in whose stored hash is older or made by the other target st
 new one, with `later`, so the reply doesn't wait.
 
 Wrong passwords are limited twice over: 10 tries a minute from one address, and 5 a
-minute for one name, whoever tries (`auth/LIMITS`). Over either, `k` gets `too many
+minute for one name, whoever tries (`auth/LIMITS`). An IPv6 address counts by its
+network (`rate/by-ip`). Over either, `k` gets `too many
 tries; wait N seconds`.
 
 ## Sign in with GitHub
@@ -84,7 +85,7 @@ tries; wait N seconds`.
 authorize page, with
 
 - a one-use `state` (16 random bytes) kept on kv for 10 minutes under its SHA-256 and
-  in an `oauth_state` cookie (HttpOnly, SameSite=Lax), so the callback must come back
+  in an `oauth_state` cookie (HttpOnly, SameSite=Lax, `__Host-oauth_state` on https), so the callback must come back
   to the browser that started it;
 - PKCE: a random verifier kept with the state, and its SHA-256 (base64url) sent as the
   `code_challenge` (S256);
@@ -104,7 +105,8 @@ GitHub's API again. Then:
 | it isn't, and nobody was signed in | a new account named after the login (`mona`, or `mona-1f3a` when `mona` is taken; `github-<id>` for a login that isn't a good name), `"created" true` |
 | the GitHub user is linked to another account and the request is signed in | `that github account is linked to another account` |
 
-`"next"` is where to go after. The `oauth_state` cookie is cleared either way. A
+`"next"` is where to go after. A visitor who signed in or out between the start and the callback has to
+start again. The `oauth_state` cookie is cleared either way. A
 GitHub user is known by its numeric id, never its login, which can be renamed or
 reused. There is no linking by e-mail address.
 
@@ -228,8 +230,8 @@ code and types it into the game, which trades it for a token.
 
 | Name | |
 |---|---|
-| `auth/link-code(account k)` | `{"ok" true "code" "K7QX2M"}`: 6 letters and digits (no 0, O, 1 or I), for 10 minutes, once |
-| `auth/link-claim(req code label k)` | the game's side: a new API token for the code's account; case, spaces and dashes don't matter. 10 tries a minute per address. |
+| `auth/link-code(account k)` | `{"ok" true "code" "K7QX2M9A"}`: 8 letters and digits (no 0, O, 1 or I), for 10 minutes, once |
+| `auth/link-claim(req code label k)` | the game's side: a new API token for the code's account; case, spaces and dashes don't matter. 10 tries a minute per address, 100 from everyone. |
 
 ## Players of a game
 

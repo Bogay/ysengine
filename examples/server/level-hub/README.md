@@ -40,7 +40,7 @@ callback's address, and the state cookie is only sent back to the host that set 
 | `GET /api/levels`, `GET /api/levels/:id` | levels as JSON, for anyone |
 | `POST /api/levels`, `DELETE /api/levels/:id` | with `Authorization: Bearer <token>` |
 | `PUT /api/levels/:id/picture` | the file as the body, with the owner's token: `{"picture" path}` |
-| `POST /api/link` `{"code" "K7QX2M"}` | a game's link code for a token: `{"ok" true "token" t "account" a}` |
+| `POST /api/link` `{"code" "K7QX2M9A"}` | a game's link code for a token: `{"ok" true "token" t "account" a}` |
 | `GET /api/me` | the token's account |
 
 A level is `{"name" "width" "height" "tiles"}`: `height` rows of `width` numbers

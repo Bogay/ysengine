@@ -9,6 +9,7 @@ routes =::
 - [POST, /sign-in,      sign-in, [sign-in-limit]]
 - [POST, /sign-out,     sign-out]
 - [POST, /everywhere,   everywhere]
+- [POST, /others,       others]
 - [POST, /note,         note]
 - [POST, /api/note,     note]
 - [POST, /named,        named]
@@ -36,6 +37,8 @@ defn everywhere(req):
   if req.account:
     session/end-all(req req.account redirect(303 '/'))
     json(401 hash-map('error' 'not signed in'))
+
+defn others(req): session/end-others(req req.account json(hash-map('ok' true)))
 
 defn note(req): json(hash-map('saved' true 'by' req.account))
 

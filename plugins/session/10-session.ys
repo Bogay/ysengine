@@ -149,16 +149,22 @@ defn session/end(req answer):
 
 # answer, after ending every session of account (sign out everywhere, a
 # changed password), this request's included.
-defn session/end-all(req account answer):
+defn session/end-all(req account answer): session-end-but(account nil session-cookie(answer req '' 0))
+
+# answer, after ending the sessions of account but this request's (a new
+# password, set by whoever is signed in here).
+defn session/end-others(req account answer): session-end-but(account get(req 'session-hash') answer)
+
+defn- session-end-but(account kept answer):
   prefix =: str('account-sessions:' session-account-id(account) ':')
   ask kv-list(prefix):
     fn(r):
-      keys =: get(r 'keys' [])
+      keys =: remove(\(_ == str(prefix kept)) get(r 'keys' []))
       drops =: mapcat(\(vector(kv-delete(_) kv-delete(session-key(subs(_ count(prefix)))))) keys)
-      gone =: session-cookie(answer req '' 0)
+      # kv-list gives 1000 keys at most, so look again until it has no more.
       if empty?(drops):
-        gone
-        ask-all(drops \(gone))
+        answer
+        ask-all(drops \(session-end-but(account kept answer)))
 
 # ---- CSRF
 
@@ -166,13 +172,14 @@ defn session/end-all(req account answer):
 # the session cookie must come from this site (Sec-Fetch-Site, or Origin
 # against PUBLIC_URL) and, with a session, bring its csrf token as form
 # field `csrf` or header X-CSRF-Token. A request with no session cookie (a
-# game's Bearer token) has no ambient credential, so it passes.
+# game's Bearer token) has no ambient credential, so it passes, but a form
+# from another site doesn't: it could sign the visitor in to someone's account.
 defn session/csrf(next):
   fn(req):
     changes =: some?(some(\(_ == req.method) ['POST' 'PUT' 'PATCH' 'DELETE']))
     cookie? =: some?(session/cookie(req session-cookie-name(req)))
     cond:
-      not(changes && cookie?): next(req)
+      not(changes && (cookie? || csrf-form?(req))): next(req)
       not(csrf-same-site?(req)): session/csrf-refused(req 'a request from another site')
       nil?(req.session): next(req)
       else:
@@ -187,6 +194,12 @@ defn- csrf-compare(next req sent):
       if same == true:
         next(req)
         session/csrf-refused(req 'a wrong csrf token')
+
+# A form as a page sends it. A script on another site needs CORS for other
+# types and for an Authorization header.
+defn- csrf-form?(req):
+  type =: str(header(req 'content-type'))
+  =>: nil?(header(req 'authorization')) && some?(re-find(/(?i)^\s*(application\/x-www-form-urlencoded|multipart\/form-data)/ type))
 
 defn- csrf-same-site?(req):
   site =: header(req 'sec-fetch-site')
