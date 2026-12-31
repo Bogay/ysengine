@@ -1341,8 +1341,9 @@ async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, id: 
     let ctx = pool.ctx.clone();
     drop(pool);
     match tokio::time::timeout_at(deadline.into(), rx).await {
+        Ok(Ok(a)) if a.reply.blob().is_some() && a.parts.is_none() && parts.method == "HEAD" => blob_reply(a, &ctx, &headers, true, None).await,
         Ok(Ok(a)) if a.reply.blob().is_some() && a.parts.is_none() => match tokio::time::timeout_at(deadline.into(), conn.download()).await {
-            Ok(place) => blob_reply(a, &ctx, &headers, parts.method == "HEAD", place).await,
+            Ok(place) => blob_reply(a, &ctx, &headers, false, place).await,
             Err(_) => Reply::error(503, json!({"error": "too many downloads on this connection at once; try again soon", "id": id})).into(),
         },
         Ok(Ok(a)) => a,
