@@ -95,8 +95,8 @@ defn auth/rehash(req account password k):
       =>: if(h.ok later(auth-ok(k account) store) auth-ok(k account))
 
 # Set (or change) an account's password. An account that has one needs it too, as current. k gets
-# {"ok" true "account" a}, and the account's API tokens and link codes are gone. Its sessions aren't auth's: end the
-# other ones with session/end-others.
+# {"ok" true "account" a}, and the account's API tokens and link codes are gone. Its sessions aren't
+# auth's: end the other ones with session/end-others.
 defn auth/set-password(req account current password k):
   ask sql('SELECT hash FROM passwords WHERE account = ?' get(account 'id')):
     fn(r):
