@@ -8,6 +8,7 @@ use std::fmt::Write;
 use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering::Relaxed};
 use std::sync::Arc;
 use std::time::Duration;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 /// Request latency buckets, in seconds.
 const BUCKETS: [f64; 12] = [0.001, 0.0025, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1.0, 2.5, 10.0];
@@ -65,7 +66,7 @@ impl Metrics {
     /// when `limit` (0: none) are open already.
     pub fn connected(self: &Arc<Self>, limit: usize) -> Option<Connection> {
         let open = self.connections.fetch_add(1, Relaxed);
-        let conn = Connection(self.clone());
+        let conn = Connection(self.clone(), Arc::new(Semaphore::new(crate::download::AT_ONCE)));
         if limit > 0 && open >= limit {
             self.connections_refused.fetch_add(1, Relaxed);
             return None;
@@ -220,7 +221,14 @@ impl Drop for Later {
 }
 
 /// An open client connection ([`Metrics::connected`]).
-pub struct Connection(Arc<Metrics>);
+pub struct Connection(Arc<Metrics>, Arc<Semaphore>);
+
+impl Connection {
+    /// A place for one more stored file on its way to this client, once there is one.
+    pub async fn download(&self) -> Option<OwnedSemaphorePermit> {
+        self.1.clone().acquire_owned().await.ok()
+    }
+}
 
 impl Drop for Connection {
     fn drop(&mut self) {
