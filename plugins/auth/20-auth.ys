@@ -610,6 +610,7 @@ defn- auth-link-take(req code label k):
         auth-link-token(req account get(entry 'changed') label k)
         auth/fail(k auth/NO-CODE)
 
+# What a link code that is wrong, used or too old gets as its error.
 auth/NO-CODE =: 'no such code (they last ten minutes and work once)'
 
 # The token, unless the account's password changed after the code was made.
