@@ -349,8 +349,7 @@ impl Compiler {
                 match name {
                     "zero?" => self.compare(Bin::Eq, x, zero)?,
                     "pos?" => self.compare(Bin::Gt, x, zero)?,
-                    // 0 > x and not x < 0: a NaN isn't below 0 here.
-                    _ => self.compare(Bin::Gt, zero, x)?,
+                    _ => self.compare(Bin::Lt, x, zero)?,
                 }
             }
             (None, "even?" | "odd?") => {

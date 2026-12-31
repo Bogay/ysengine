@@ -916,12 +916,13 @@ pub(super) fn install() {
         1 => a[0].clone(),
         _ => bound(a[0].clone(), a[1..].to_vec(), BoundKind::Comp),
     }));
+    // With a NaN for a key Clojure takes the later of the first two, and then keeps what it has.
     native!("max-key", |a| {
         let mut best = a[1].clone();
         let mut bk = call(&a[0], &[best.clone()])?;
-        for x in &a[2..] {
+        for (i, x) in a[2..].iter().enumerate() {
             let k = call(&a[0], std::slice::from_ref(x))?;
-            if cmp_num(&k, &bk)?.is_ge() {
+            if cmp_num(&k, &bk)?.map_or(i == 0, |o| o.is_ge()) {
                 best = x.clone();
                 bk = k;
             }
@@ -931,9 +932,9 @@ pub(super) fn install() {
     native!("min-key", |a| {
         let mut best = a[1].clone();
         let mut bk = call(&a[0], &[best.clone()])?;
-        for x in &a[2..] {
+        for (i, x) in a[2..].iter().enumerate() {
             let k = call(&a[0], std::slice::from_ref(x))?;
-            if cmp_num(&k, &bk)?.is_le() {
+            if cmp_num(&k, &bk)?.map_or(i == 0, |o| o.is_le()) {
                 best = x.clone();
                 bk = k;
             }

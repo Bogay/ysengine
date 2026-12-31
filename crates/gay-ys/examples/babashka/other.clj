@@ -28,7 +28,7 @@
 (let [f quot]
   (defn quot [a b]
     (if (floats? a b)
-      (let [q (/ (double a) (double b))] (Math/copySign (Math/floor (Math/abs q)) q))
+      (let [q (if (zero? b) (f a b) (/ (double a) (double b)))] (Math/copySign (Math/floor (Math/abs q)) q))
       (f a b))))
 (let [f rem] (defn rem [a b] (if (floats? a b) (left a b) (f a b))))
 (let [f mod]

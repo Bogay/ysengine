@@ -101,6 +101,8 @@ operators, `%` in `\(...)`, core `update`, `clojure.string/...` and others ([lin
 - Mouse positions are floats, so `quot((y - top) 44)` is `2.0`. `get(rows 2.0)` and `nth` find
   nothing, and `2 == 2.0` is false (so is `0.0 == 0`; use `zero?`). Make an index whole first:
   `int(floor((y - top) / 44))`.
+- Dividing by 0 is an error, by 0.0 too: `/`, `quot`, `rem` and `mod`. Every comparison with a NaN
+  (`sqrt(-1)`) is false, `==` with itself included.
 - Use `clojure::math/sin`, `clojure::math/sqrt`, `clojure::math/PI` and so on (or YS's own
   `floor`, `sqrt`, `pow`, `abs`). The JVM-style `Math/sin` stops the game with an error, except
   inside `defshader`.

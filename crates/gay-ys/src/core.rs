@@ -457,13 +457,18 @@ fn divide(a: &Value, b: &Value) -> R<Value> {
     }
 }
 
-fn cmp_num(a: &Value, b: &Value) -> R<std::cmp::Ordering> {
+/// None when one is a NaN: no comparison with it holds.
+fn cmp_num(a: &Value, b: &Value) -> R<Option<std::cmp::Ordering>> {
     match (a, b) {
-        (Value::Int(x), Value::Int(y)) => Ok(x.cmp(y)),
-        _ => flt(a)?
-            .partial_cmp(&flt(b)?)
-            .map_or_else(|| Ok(std::cmp::Ordering::Less), Ok),
+        (Value::Int(x), Value::Int(y)) => Ok(Some(x.cmp(y))),
+        _ => Ok(flt(a)?.partial_cmp(&flt(b)?)),
     }
+}
+
+/// The divisor of `quot`, `rem` and `mod` when one of the two is a float: an error when it is 0.
+fn divisor(b: &Value) -> R<f64> {
+    let d = flt(b)?;
+    if d == 0.0 { err("divide by zero") } else { Ok(d) }
 }
 
 /// Add x to a set: at the end of an ordinary set (insertion order), or in
@@ -516,7 +521,10 @@ fn compare(a: &Value, b: &Value) -> R<std::cmp::Ordering> {
         (Value::Nil, Value::Nil) => Equal,
         (Value::Nil, _) => Less,
         (_, Value::Nil) => Greater,
-        (Value::Int(_) | Value::Float(_), Value::Int(_) | Value::Float(_)) => cmp_num(a, b)?,
+        (Value::Int(_) | Value::Float(_), Value::Int(_) | Value::Float(_)) => {
+            // As in Clojure, a NaN is neither before nor after a number.
+            cmp_num(a, b)?.unwrap_or(Equal)
+        }
         (Value::Str(x), Value::Str(y))
         | (Value::Kw(x), Value::Kw(y))
         | (Value::Sym(x), Value::Sym(y)) => x.cmp(y),
@@ -546,7 +554,7 @@ fn compare(a: &Value, b: &Value) -> R<std::cmp::Ordering> {
 
 fn chain(a: &[Value], ok: fn(std::cmp::Ordering) -> bool) -> R<Value> {
     for w in a.windows(2) {
-        if !ok(cmp_num(&w[0], &w[1])?) {
+        if !cmp_num(&w[0], &w[1])?.is_some_and(ok) {
             return Ok(Value::Bool(false));
         }
     }
@@ -567,7 +575,7 @@ fn modulo(a: &Value, b: &Value) -> R<Value> {
             }))
         }
         _ => {
-            let (x, y) = (flt(a)?, flt(b)?);
+            let (x, y) = (flt(a)?, divisor(b)?);
             let m = x % y;
             Ok(Value::Float(if m != 0.0 && ((m < 0.0) != (y < 0.0)) {
                 m + y

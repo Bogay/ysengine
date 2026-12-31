@@ -2,6 +2,11 @@
 
 use super::*;
 
+/// A NaN among the numbers is the answer of `max` and `min`, as in Clojure.
+fn nan(x: &Value) -> bool {
+    matches!(x, Value::Float(f) if f.is_nan())
+}
+
 pub(super) fn install() {
     native!("+", |a| {
         let mut acc = Value::Int(0);
@@ -147,7 +152,7 @@ pub(super) fn install() {
                 Ok(Value::Int(x.wrapping_div(*y)))
             }
         }
-        _ => Ok(Value::Float((flt(&a[0])? / flt(&a[1])?).trunc())),
+        _ => Ok(Value::Float((flt(&a[0])? / divisor(&a[1])?).trunc())),
     });
     native!("rem", |a| match (&a[0], &a[1]) {
         (Value::Int(x), Value::Int(y)) => {
@@ -157,7 +162,7 @@ pub(super) fn install() {
                 Ok(Value::Int(x.wrapping_rem(*y)))
             }
         }
-        _ => Ok(Value::Float(flt(&a[0])? % flt(&a[1])?)),
+        _ => Ok(Value::Float(flt(&a[0])? % divisor(&a[1])?)),
     });
     native!("mod", |a| modulo(&a[0], &a[1]));
     native!("abs", |a| match &a[0] {
@@ -167,7 +172,7 @@ pub(super) fn install() {
     native!("max", |a| {
         let mut best = a[0].clone();
         for x in &a[1..] {
-            if cmp_num(x, &best)?.is_ge() {
+            if cmp_num(x, &best)?.map_or(!nan(&best), |o| o.is_ge()) {
                 best = x.clone();
             }
         }
@@ -176,7 +181,7 @@ pub(super) fn install() {
     native!("min", |a| {
         let mut best = a[0].clone();
         for x in &a[1..] {
-            if cmp_num(x, &best)?.is_le() {
+            if cmp_num(x, &best)?.map_or(!nan(&best), |o| o.is_le()) {
                 best = x.clone();
             }
         }

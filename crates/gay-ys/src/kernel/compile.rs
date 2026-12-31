@@ -249,7 +249,7 @@ impl Compiler {
 
     fn bin1(&mut self, op: Bin, a: Reg, b: Reg) -> R<Reg> {
         if let (Some(x), Some(y)) = (self.known(a), self.known(b))
-            && !(op == Bin::Div && y == 0.0)
+            && !(op.divides() && y == 0.0)
         {
             return Ok(self.num_const(op.run(x, y)));
         }
@@ -405,21 +405,6 @@ impl Compiler {
             }
             Bin::Quot | Bin::Rem | Bin::Mod => {
                 let kind = self.both(a, b, |x, y| x.max(y))?;
-                let w = self.whole(Num { at, kind });
-                if self.known(w) != Some(0.0) {
-                    match self.known(b.at) {
-                        Some(0.0) => self.emit(Op::Stop)?,
-                        Some(_) => {}
-                        None => {
-                            // Whole numbers have no quotient by 0; doubles do, but then the
-                            // plain function can give it.
-                            let zero = self.no();
-                            let z = self.bin1(Bin::Eq, b.at, zero)?;
-                            let ok = self.not(z)?;
-                            self.need(ok)?;
-                        }
-                    }
-                }
                 self.one_zero(Num { at, kind })?
             }
             _ => Num { at, kind: Kind::Float },
@@ -460,6 +445,9 @@ impl Compiler {
                     Kind::Int(b) | Kind::Either(_, b) => b,
                     Kind::Float => 0,
                 };
+                // A NaN is no whole number: the plain function gives it.
+                let ok = self.bin1(Bin::Eq, at, at)?;
+                self.need(ok)?;
                 // Is it b?
                 let second = if op == Bin::Max {
                     self.bin1(Bin::Ge, b.at, a.at)?

@@ -117,7 +117,7 @@ fn out_regs(out: &mut Out, f: &mut dyn FnMut(&mut Reg, bool, bool)) {
 fn stops(op: &Op) -> bool {
     matches!(
         op,
-        Op::Bin(Bin::Div, ..)
+        Op::Bin(Bin::Div | Bin::Quot | Bin::Rem | Bin::Mod, ..)
             | Op::ToInt(..)
             | Op::Num(..)
             | Op::NumField(..)

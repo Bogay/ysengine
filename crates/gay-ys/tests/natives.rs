@@ -183,3 +183,39 @@ fn the_smallest_whole_number_divides() {
         assert_eq!(got, want, "{src}");
     }
 }
+
+/// A NaN and a float divided by 0, with Clojure's answers (a test of each kind of code: natives,
+/// the VM's own steps, and functions passed on).
+#[test]
+fn nan_and_zero_as_in_clojure() {
+    let mut rt = Runtime::new();
+    rt.load(
+        "(def nan (clojure.math/sqrt -1))
+         (defn all [a b] [(< a b) (> a b) (<= a b) (>= a b) (== a b) (= a b)])
+         (defn nan? [x] (not= x x))",
+    )
+    .unwrap();
+    for (src, want) in [
+        ("(all nan 1)", "(vec (repeat 6 false))"),
+        ("(all 1.5 nan)", "(vec (repeat 6 false))"),
+        ("(all nan nan)", "(vec (repeat 6 false))"),
+        ("(mapv (fn [f] (f 1 nan 2)) [< > <= >= ==])", "(vec (repeat 5 false))"),
+        ("[(compare nan 1) (compare 1 nan) (compare [nan] [1])]", "[0 0 0]"),
+        ("(mapv nan? [(max 1 nan) (max nan 1) (max 1 nan 2) (min 1 nan) (min nan 1) (min 1 nan 0)])", "(vec (repeat 6 true))"),
+        ("[(max 1 2.0) (min 1 1.0) (max 1.0 1)]", "[2.0 1.0 1]"),
+        ("(max-key (fn [x] (if (= x 1) nan x)) 1 5 3)", "5"),
+        ("(max-key (fn [x] (if (= x 9) nan x)) 1 5 9 3)", "5"),
+        ("(min-key (fn [x] (if (= x 1) nan x)) 5 1 3)", "1"),
+        ("(count (sort (map (fn [i] (if (= 0 (mod i 3)) nan (mod (* i 7919) 1013))) (range 3000))))", "3000"),
+    ] {
+        let got = rt.load(src).unwrap();
+        let want = rt.load(want).unwrap();
+        assert_eq!(got, want, "{src}");
+    }
+    for f in ["quot", "rem", "mod", "/"] {
+        for args in ["1.5 0.0", "1.5 0", "1 0.0", "0.0 -0.0"] {
+            let e = rt.load(&format!("({f} {args})")).unwrap_err();
+            assert!(e.message.contains("divide by zero"), "({f} {args}): {e}");
+        }
+    }
+}
