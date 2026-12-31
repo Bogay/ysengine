@@ -18,11 +18,11 @@
 use crate::actors::{Host, Registry};
 use crate::asks::{has_channel, perform, perform_all, Ctx};
 use crate::blobs::Uploads;
-use gay_server_core::blobs::reply_head;
 use crate::channels::{Hub, Me, Subscription};
 use crate::metrics::{Connection, Metrics};
 use crate::storage::Slot;
 use crate::config::AppConfig;
+use crate::download::{self, blob_reply};
 use crate::first_bytes::FirstBytes;
 use crate::jobs::Ran;
 use gay_server_core::jobs::{Taken, Verdict};
@@ -30,6 +30,7 @@ use crate::isolate::{scheduled_event, App, Isolate, Reply, Step};
 use crate::request::{body_limit, build, too_big, Incoming};
 use crate::router::{upload_rule, Route, UploadRule};
 use crate::sources::Env;
+use crate::write_stall::WriteStall;
 use bytes::Bytes;
 use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Incoming as Incoming_;
@@ -45,6 +46,7 @@ use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::sync::{oneshot, watch};
 
 /// How `gay-server dev` / `run` starts.
@@ -111,10 +113,12 @@ enum Job {
 pub type Part = Result<Bytes, std::io::Error>;
 
 /// What a worker hands back for a request: the reply, and for a streamed
-/// one the body's parts as they come.
+/// one or a file the body's parts as they come.
 pub struct Answer {
     pub reply: Reply,
     pub parts: Option<tokio::sync::mpsc::Receiver<Part>>,
+    /// How many bytes the parts have together, when that is known.
+    pub len: Option<u64>,
     /// The lines the app logged while answering (JSON log only: in text
     /// they are printed as they come).
     pub log: Vec<String>,
@@ -124,7 +128,7 @@ pub struct Answer {
 
 impl From<Reply> for Answer {
     fn from(reply: Reply) -> Answer {
-        Answer { reply, parts: None, log: Vec::new(), asks: 0 }
+        Answer { reply, parts: None, len: None, log: Vec::new(), asks: 0 }
     }
 }
 
@@ -444,7 +448,7 @@ fn worker(
                 };
                 later(&reply, &ctx, &rt, &app.main_name, &id);
                 let (ptx, prx) = tokio::sync::mpsc::channel(STREAM_BUFFER);
-                let _ = tx.send(Answer { reply, parts: Some(prx), log: ended(&mut logs, &id, None), asks });
+                let _ = tx.send(Answer { reply, parts: Some(prx), len: None, log: ended(&mut logs, &id, None), asks });
                 let deadline = Instant::now() + Duration::from_millis(config.deadline_ms);
                 let n = wait(k, Out::Stream(ptx), 0, deadline, id, sub, up);
                 let _ = self_tx.send(Job::Answer { id: n, answer: Json::Null });
@@ -851,11 +855,11 @@ pub fn start(dir: &Path, opts: Options) -> Result<Running, String> {
                 b.http2().timer(TokioTimer::new()).keep_alive_interval(Duration::from_secs(30));
                 match tls {
                     None => {
-                        let _ = watcher.watch(b.serve_connection_with_upgrades(TokioIo::new(FirstBytes::new(stream, HEADER_TIMEOUT)), svc).into_owned()).await;
+                        let _ = watcher.watch(b.serve_connection_with_upgrades(guarded(stream), svc).into_owned()).await;
                     }
                     Some(acceptor) => {
                         let Ok(Ok(stream)) = tokio::time::timeout(HEADER_TIMEOUT, acceptor.accept(stream)).await else { return };
-                        let _ = watcher.watch(b.serve_connection_with_upgrades(TokioIo::new(FirstBytes::new(stream, HEADER_TIMEOUT)), svc).into_owned()).await;
+                        let _ = watcher.watch(b.serve_connection_with_upgrades(guarded(stream), svc).into_owned()).await;
                     }
                 }
             });
@@ -1089,6 +1093,9 @@ fn respond(a: Answer, head: bool, error_headers: &[(String, String)]) -> Respons
     for (k, v) in r.headers.iter().filter(|(k, _)| !FRAMING.contains(&k.as_str())) {
         b = b.header(k.as_str(), v.as_str());
     }
+    if let Some(n) = a.len {
+        b = b.header("content-length", n);
+    }
     let body = match a.parts {
         // What a GET would send, without the bytes.
         Some(_) if head => whole(Bytes::new()),
@@ -1206,6 +1213,11 @@ fn upgrade(req: &mut Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, key:
     })
 }
 
+/// A connection's stream, which ends when its client sends no request or stops reading a reply.
+fn guarded<S: AsyncRead + AsyncWrite + Unpin>(stream: S) -> TokioIo<FirstBytes<WriteStall<S>>> {
+    TokioIo::new(FirstBytes::new(WriteStall::new(stream, download::STALL), HEADER_TIMEOUT))
+}
+
 /// Answer a connection over app.yaml `limits.connections` with a 503.
 async fn turn_away(stream: tokio::net::TcpStream, tls: Option<tokio_rustls::TlsAcceptor>, error_headers: &[(String, String)]) {
     let svc = service_fn(|_: Request<Incoming_>| {
@@ -1251,8 +1263,8 @@ async fn handle(mut req: Request<Incoming_>, st: Arc<State>, peer: SocketAddr, c
     drop(in_flight);
     let head = method == "HEAD";
     let bytes = match a.parts {
-        Some(_) => None,
-        None if head => Some(0),
+        _ if head => Some(0),
+        Some(_) => a.len.map(|n| n as usize),
         None => Some(a.reply.body.len()),
     };
     let done = crate::log::Done { id: &id, method: &method, target: &target, status: a.reply.status, ms: t0.elapsed().as_secs_f64() * 1000.0, asks: a.asks, bytes, log: std::mem::take(&mut a.log) };
@@ -1279,8 +1291,11 @@ async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, id: 
         .collect();
     // The static: folder comes before the routes.
     let target = parts.uri.path_and_query().map(|p| p.as_str()).unwrap_or("/");
-    if let Some(r) = pool.app.statics.serve(parts.method.as_str(), target, &headers) {
-        return r.into();
+    if let Some((r, file)) = pool.app.statics.find(parts.method.as_str(), target, &headers) {
+        return match file {
+            Some(f) => download::static_file(r, f),
+            None => r.into(),
+        };
     }
     // An upload (a body that isn't text, or any body on an `upload: true`
     // route) may be up to limits.upload-mb; other bodies, limits.body-kb.
@@ -1324,33 +1339,10 @@ async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, id: 
     let ctx = pool.ctx.clone();
     drop(pool);
     match tokio::time::timeout_at(deadline.into(), rx).await {
-        Ok(Ok(a)) if a.reply.blob().is_some() && a.parts.is_none() => Answer { reply: blob_reply(a.reply, &ctx, &headers).await, ..a },
+        Ok(Ok(a)) if a.reply.blob().is_some() && a.parts.is_none() => blob_reply(a, &ctx, &headers, parts.method == "HEAD").await,
         Ok(Ok(a)) => a,
         Ok(Err(_)) => Reply::error(500, json!({"error": "the worker stopped", "id": id})).into(),
         Err(_) => Reply::error(504, json!({"error": format!("no answer in {deadline_ms} ms (app.yaml limits.deadline-ms)"), "id": id})).into(),
-    }
-}
-
-/// A `blob-reply`: the stored file, with its ETag, a 304 or a range.
-async fn blob_reply(r: Reply, ctx: &Arc<Ctx>, req_headers: &[(String, String)]) -> Reply {
-    let key = r.blob().unwrap_or_default().to_string();
-    let (ctx, req_headers) = (ctx.clone(), req_headers.to_vec());
-    let work = tokio::task::spawn_blocking(move || -> Result<Reply, String> {
-        let db = ctx.db.get()?;
-        let Some(row) = ctx.db.blobs.row(db, &key)? else {
-            return Ok(Reply::error(404, json!({"error": format!("no blob {key:?}")})));
-        };
-        let head = reply_head(&row.meta, &req_headers, r.status, &r.headers);
-        let body = match head.range {
-            Some((s, e)) => ctx.db.blobs.read(&row.meta.sha256, s, e)?,
-            None => Vec::new(),
-        };
-        Ok(Reply { status: head.status, headers: head.headers, body, data: r.data, own_error: false })
-    });
-    match work.await {
-        Ok(Ok(r)) => r,
-        Ok(Err(e)) => Reply::error(500, json!({"error": format!("blob-reply: {e}")})),
-        Err(e) => Reply::error(500, json!({"error": format!("blob-reply: {e}")})),
     }
 }
 
@@ -1394,7 +1386,7 @@ impl Local {
         let ctx = self.pool.ctx.clone();
         self.rt.block_on(async move {
             let a = match tokio::time::timeout(deadline, rx).await {
-                Ok(Ok(a)) if a.reply.blob().is_some() && a.parts.is_none() => return blob_reply(a.reply, &ctx, &headers).await,
+                Ok(Ok(a)) if a.reply.blob().is_some() && a.parts.is_none() => blob_reply(a, &ctx, &headers, false).await,
                 Ok(Ok(a)) => a,
                 Ok(Err(_)) => return Reply::error(500, json!({"error": "the worker stopped"})),
                 Err(_) => return Reply::error(504, json!({"error": "no answer in time (app.yaml limits.deadline-ms)"})),

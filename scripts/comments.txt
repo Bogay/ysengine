@@ -73,7 +73,6 @@ comment 9 crates/gay-render/src/draw/commands.rs fn canvas
 comment 9 crates/gay-render/src/draw/commands.rs fn group_clip
 comment 21 crates/gay-render/src/draw/mod.rs fn plan
 comment 9 crates/gay-server-core/src/config.rs struct Cron
-comment 9 crates/gay-server-core/src/files.rs fn serve
 comment 9 crates/gay-server/workers/wasm/src/jobs.rs fn gs_jobs
 comment 9 crates/gay-yarn/src/ids.rs fn tag
 comment 27 crates/gay-ys-host/src/code.rs fn request

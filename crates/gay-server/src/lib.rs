@@ -23,6 +23,7 @@ pub mod asks;
 pub mod blobs;
 pub mod bundle;
 pub mod channels;
+mod download;
 pub mod export;
 mod first_bytes;
 pub mod jobs;
@@ -37,5 +38,6 @@ pub mod testrun;
 pub mod tls;
 pub mod wasm;
 pub mod workers;
+mod write_stall;
 #[cfg(feature = "webtransport")]
 pub mod wt;

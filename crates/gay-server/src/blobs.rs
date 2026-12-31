@@ -64,16 +64,22 @@ impl Folder {
         })?
     }
 
-    /// Bytes `start..end` of a stored file.
-    pub fn read(&self, sha256: &str, start: u64, end: u64) -> Result<Vec<u8>, String> {
+    /// A stored file, to read bytes `start..end` of.
+    pub fn open(&self, sha256: &str, start: u64, end: u64) -> Result<std::io::Take<std::fs::File>, String> {
         let path = self.file(sha256);
-        let mut f = std::fs::File::open(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-        f.seek(SeekFrom::Start(start)).map_err(|e| e.to_string())?;
-        let mut out = Vec::with_capacity((end - start) as usize);
-        f.take(end - start).read_to_end(&mut out).map_err(|e| e.to_string())?;
-        if out.len() as u64 != end - start {
+        let failed = |e: std::io::Error| format!("{}: {e}", path.display());
+        let mut f = std::fs::File::open(&path).map_err(failed)?;
+        if f.metadata().map_err(failed)?.len() < end {
             return Err(format!("{}: shorter than its row says", path.display()));
         }
+        f.seek(SeekFrom::Start(start)).map_err(failed)?;
+        Ok(f.take(end - start))
+    }
+
+    /// Bytes `start..end` of a stored file.
+    pub fn read(&self, sha256: &str, start: u64, end: u64) -> Result<Vec<u8>, String> {
+        let mut out = vec![0; (end - start) as usize];
+        self.open(sha256, start, end)?.read_exact(&mut out).map_err(|e| e.to_string())?;
         Ok(out)
     }
 

@@ -114,6 +114,27 @@ fn header<'a>(hs: &'a [(String, String)], k: &str) -> Option<&'a str> {
 }
 
 #[test]
+fn a_large_file_is_sent_in_parts() {
+    let dir = app("large");
+    let s = serve(&dir);
+    let h = Http::new(&s);
+    let big: Vec<u8> = (0..300_000u32).map(|i| (i % 251) as u8).collect();
+    h.send("PUT", "/files/big.bin", "application/octet-stream", &big);
+    let (st, hs, body) = h.get("/files/big.bin", &[]);
+    assert_eq!((st, header(&hs, "content-length")), (200, Some("300000")));
+    assert!(body == big);
+    let (st, hs, body) = h.get("/files/big.bin", &[("range", "bytes=60000-200000")]);
+    assert_eq!((st, header(&hs, "content-length")), (206, Some("140001")));
+    assert!(body == big[60_000..=200_000]);
+    // A HEAD has the length and reads nothing: it answers with the file gone too, and a GET can't.
+    let hash = sha(&big);
+    std::fs::remove_file(dir.join(".data/blobs").join(&hash[..2]).join(&hash[2..])).unwrap();
+    let r = h.agent.head(format!("{}/files/big.bin", h.base)).call().unwrap();
+    assert_eq!((r.status().as_u16(), r.headers().get("content-length").unwrap().to_str().unwrap()), (200, "300000"));
+    assert_eq!(h.get("/files/big.bin", &[]).0, 500);
+}
+
+#[test]
 fn keep_and_send_files() {
     let dir = app("http");
     let s = serve(&dir);

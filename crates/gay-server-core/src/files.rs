@@ -11,6 +11,7 @@ use serde_json::json;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::path::Path;
+use std::sync::Arc;
 
 /// The largest file in a content or static folder.
 pub const MAX_FILE: u64 = 16 << 20;
@@ -109,7 +110,8 @@ fn is_media(path: &str) -> bool {
 /// A file of the static folder, ready to send.
 #[derive(Debug, Clone, PartialEq)]
 pub struct StaticFile {
-    pub body: Vec<u8>,
+    /// Shared, so that a reply can send it without a copy.
+    pub body: Arc<[u8]>,
     pub content_type: &'static str,
     /// A strong validator: a hash of the bytes, quoted.
     pub etag: String,
@@ -142,16 +144,13 @@ impl Statics {
         Ok(Statics { files, cache: cache.unwrap_or(DEFAULT_CACHE).to_string(), headers: Vec::new() })
     }
 
-    /// The reply for a GET or HEAD of `target` (path and query, as sent),
-    /// when the folder has it:
+    /// The reply for a GET or HEAD of `target` (path and query, as sent), when the folder has it,
+    /// with no body: the file comes beside it. A request whose `if-none-match` names the file's tag
+    /// gets a 304.
     ///
-    /// - `/a/b.css`: that file;
-    /// - `/docs/`: `docs/index.html`; `/docs`: a redirect to `/docs/` when
-    ///   there is a `docs/index.html` (so the page's relative links work);
-    /// - `/about`: `about.html`, when there is no `about` file.
-    ///
-    /// A request whose `if-none-match` names the file's tag gets a 304.
-    pub fn serve(&self, method: &str, target: &str, headers: &[(String, String)]) -> Option<Reply> {
+    /// `/a/b.css` is that file, `/docs/` `docs/index.html`, and `/about` `about.html` when there is
+    /// no `about`. `/docs` redirects to `/docs/`, so the page's relative links work.
+    pub fn find(&self, method: &str, target: &str, headers: &[(String, String)]) -> Option<(Reply, Option<&StaticFile>)> {
         if self.files.is_empty() || !(method == "GET" || method == "HEAD") {
             return None;
         }
@@ -180,7 +179,7 @@ impl Statics {
             };
             let mut r = redirect(&to);
             r.headers.extend(self.headers.iter().cloned());
-            return Some(r);
+            return Some((r, None));
         } else {
             self.files.get(&format!("{path}.html"))
         }?;
@@ -197,14 +196,23 @@ impl Statics {
         h.extend(self.headers.iter().cloned());
         if not_modified {
             h.remove(0);
-            return Some(Reply { status: 304, headers: h, body: Vec::new(), data: json!({"status": 304}), own_error: false });
+            return Some((Reply { status: 304, headers: h, body: Vec::new(), data: json!({"status": 304}), own_error: false }, None));
         }
-        // For tests: the file's text (when it is UTF-8) and size.
-        let mut data = json!({"status": 200, "bytes": found.body.len()});
-        if let Ok(t) = std::str::from_utf8(&found.body) {
-            data["text"] = json!(t);
+        let data = json!({"status": 200, "bytes": found.body.len()});
+        Some((Reply { status: 200, headers: h, body: Vec::new(), data, own_error: false }, Some(found)))
+    }
+
+    /// [`find`](Statics::find), with the file copied into the reply, and its text (when it is
+    /// UTF-8) into the data: for tests and the export.
+    pub fn serve(&self, method: &str, target: &str, headers: &[(String, String)]) -> Option<Reply> {
+        let (mut r, file) = self.find(method, target, headers)?;
+        if let Some(f) = file {
+            r.body = f.body.to_vec();
+            if let Ok(t) = std::str::from_utf8(&f.body) {
+                r.data["text"] = json!(t);
+            }
         }
-        Some(Reply { status: 200, headers: h, body: found.body.clone(), data, own_error: false })
+        Some(r)
     }
 }
 
@@ -222,7 +230,7 @@ impl StaticFile {
     pub fn new(path: &str, body: Vec<u8>) -> StaticFile {
         let hash = Sha256::digest(&body);
         let etag = format!("\"{}\"", hash[..12].iter().map(|b| format!("{b:02x}")).collect::<String>());
-        StaticFile { content_type: content_type(path), etag, body }
+        StaticFile { content_type: content_type(path), etag, body: body.into() }
     }
 }
 

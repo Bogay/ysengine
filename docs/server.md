@@ -403,6 +403,7 @@ defn show(req): blob-reply(str("pictures/" req.params.name) hash-map("cache-cont
   `content-type`, an `ETag` (its sha256), `accept-ranges`, and `cache-control: no-cache`
   unless `headers` sets one. The server answers `If-None-Match` (304) and a single
   `Range` (206, or 416 past the end; `If-Range` honoured) itself. A missing key is a 404.
+  The file is read in small parts as the client takes them, so a large one takes little memory.
   Uploaded files are untrusted, so it also sends `x-content-type-options: nosniff` and
   `content-security-policy: sandbox` (an uploaded HTML or SVG file runs no script on your
   site); set your own `content-security-policy` in `headers` to serve your own pages from blobs.
@@ -1243,7 +1244,8 @@ limits:
 A key it doesn't know is an error that lists the ones it does.
 
 A client gets 10 seconds to send a request's headers, so an HTTP/1 connection that sends nothing
-for that long is closed. The server sets `content-length`, `transfer-encoding` and `connection`
+for that long is closed. A connection whose client takes none of a reply's bytes for two minutes is
+closed too; a slow one that keeps reading isn't. The server sets `content-length`, `transfer-encoding` and `connection`
 itself, so a reply's own values for them are dropped.
 
 Past `limits.connections`, a new connection gets a 503 with `retry-after: 1` and is closed; the
