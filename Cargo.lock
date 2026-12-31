@@ -2151,6 +2151,7 @@ dependencies = [
  "gay-ys",
  "gay-ys-host",
  "getrandom 0.3.4",
+ "h2",
  "http-body-util",
  "hyper",
  "hyper-util",

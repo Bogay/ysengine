@@ -11,11 +11,15 @@ use serde_json::json;
 use std::io::Read;
 use std::sync::Arc;
 use std::time::Duration;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, OwnedSemaphorePermit};
 
 /// The bytes read at once, and how many such parts wait to be sent.
 const PART: u64 = 64 * 1024;
 const WAITING: usize = 2;
+
+/// Stored files on their way to one connection at once: over HTTP/2 a client may ask for many and
+/// read none, and each has an open file and the parts that wait.
+pub const AT_ONCE: usize = 16;
 
 /// How long a client may take none of the bytes that wait for it.
 pub const STALL: Duration = Duration::from_secs(120);
@@ -30,8 +34,8 @@ pub fn static_file(reply: Reply, file: &StaticFile) -> Answer {
 }
 
 /// A `blob-reply`: the stored file, with its ETag, a 304 or a range. For a HEAD (`head`) no file is
-/// opened, and the answer has only the length.
-pub async fn blob_reply(a: Answer, ctx: &Arc<Ctx>, req_headers: &[(String, String)], head: bool) -> Answer {
+/// opened, and the answer has only the length. It keeps `place` until its body is sent or dropped.
+pub async fn blob_reply(a: Answer, ctx: &Arc<Ctx>, req_headers: &[(String, String)], head: bool, place: Option<OwnedSemaphorePermit>) -> Answer {
     let key = a.reply.blob().unwrap_or_default().to_string();
     let (ctx, req_headers) = (ctx.clone(), req_headers.to_vec());
     let r = a.reply;
@@ -57,7 +61,7 @@ pub async fn blob_reply(a: Answer, ctx: &Arc<Ctx>, req_headers: &[(String, Strin
         }
         rx
     });
-    Answer { reply, parts, len, ..a }
+    Answer { reply, parts, len, place, ..a }
 }
 
 /// Read `file` to its end, a part each time there is room for one. It stops when the client has

@@ -5,7 +5,9 @@ use base64::Engine;
 use gay_server::load::{load, RangeInput, ServerRange};
 use gay_server::server::{start, Options, Running};
 use serde_json::{json, Value};
+use std::future::Future;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 #[global_allocator]
 static GLOBAL: gay_ys::mem::Counting<std::alloc::System> = gay_ys::mem::Counting(std::alloc::System);
@@ -132,6 +134,48 @@ fn a_large_file_is_sent_in_parts() {
     let r = h.agent.head(format!("{}/files/big.bin", h.base)).call().unwrap();
     assert_eq!((r.status().as_u16(), r.headers().get("content-length").unwrap().to_str().unwrap()), (200, "300000"));
     assert_eq!(h.get("/files/big.bin", &[]).0, 500);
+}
+
+#[test]
+fn a_connection_that_reads_nothing_holds_few_files() {
+    let dir = app("unread");
+    let s = serve(&dir);
+    Http::new(&s).send("PUT", "/files/big.bin", "application/octet-stream", &[7; 200_000]);
+    let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+    rt.block_on(async {
+        let tcp = tokio::net::TcpStream::connect(s.addr).await.unwrap();
+        let (client, conn) = h2::client::Builder::new().initial_window_size(0).handshake::<_, bytes::Bytes>(tcp).await.unwrap();
+        tokio::spawn(conn);
+        let mut client = client.ready().await.unwrap();
+        let mut asked: Vec<_> = (0..40)
+            .map(|_| client.send_request(hyper::Request::get(format!("http://{}/files/big.bin", s.addr)).body(()).unwrap(), true).unwrap().0)
+            .collect();
+        let mut begun = Vec::new();
+        while let Some(i) = tokio::time::timeout(Duration::from_millis(500), first_ready(&mut asked)).await.ok() {
+            begun.push(i);
+        }
+        assert_eq!(begun.len(), 16, "the others wait for a place");
+        // Two that are given up leave their places to two that wait.
+        begun.truncate(14);
+        for _ in 0..2 {
+            begun.push(tokio::time::timeout(Duration::from_secs(5), first_ready(&mut asked)).await.unwrap());
+        }
+        assert!(tokio::time::timeout(Duration::from_millis(300), first_ready(&mut asked)).await.is_err());
+    });
+}
+
+/// The first of these replies to begin, taken out of the list.
+async fn first_ready(asked: &mut Vec<h2::client::ResponseFuture>) -> hyper::Response<h2::RecvStream> {
+    std::future::poll_fn(|cx| {
+        for i in 0..asked.len() {
+            if let std::task::Poll::Ready(r) = std::pin::Pin::new(&mut asked[i]).poll(cx) {
+                drop(asked.remove(i));
+                return std::task::Poll::Ready(r.unwrap());
+            }
+        }
+        std::task::Poll::Pending
+    })
+    .await
 }
 
 #[test]

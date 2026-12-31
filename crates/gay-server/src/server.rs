@@ -119,6 +119,8 @@ pub struct Answer {
     pub parts: Option<tokio::sync::mpsc::Receiver<Part>>,
     /// How many bytes the parts have together, when that is known.
     pub len: Option<u64>,
+    /// Its place among the connection's downloads, held as long as the parts.
+    pub place: Option<tokio::sync::OwnedSemaphorePermit>,
     /// The lines the app logged while answering (JSON log only: in text
     /// they are printed as they come).
     pub log: Vec<String>,
@@ -128,7 +130,7 @@ pub struct Answer {
 
 impl From<Reply> for Answer {
     fn from(reply: Reply) -> Answer {
-        Answer { reply, parts: None, len: None, log: Vec::new(), asks: 0 }
+        Answer { reply, parts: None, len: None, place: None, log: Vec::new(), asks: 0 }
     }
 }
 
@@ -448,7 +450,7 @@ fn worker(
                 };
                 later(&reply, &ctx, &rt, &app.main_name, &id);
                 let (ptx, prx) = tokio::sync::mpsc::channel(STREAM_BUFFER);
-                let _ = tx.send(Answer { reply, parts: Some(prx), len: None, log: ended(&mut logs, &id, None), asks });
+                let _ = tx.send(Answer { reply, parts: Some(prx), len: None, place: None, log: ended(&mut logs, &id, None), asks });
                 let deadline = Instant::now() + Duration::from_millis(config.deadline_ms);
                 let n = wait(k, Out::Stream(ptx), 0, deadline, id, sub, up);
                 let _ = self_tx.send(Job::Answer { id: n, answer: Json::Null });
@@ -1072,8 +1074,8 @@ fn whole(b: Bytes) -> Body {
     Full::new(b).map_err(|never| match never {}).boxed()
 }
 
-/// A streamed reply's body: each part as the worker sends it.
-struct Parts(tokio::sync::mpsc::Receiver<Part>);
+/// A streamed reply's body: each part as the worker sends it, and its [`Answer::place`].
+struct Parts(tokio::sync::mpsc::Receiver<Part>, #[expect(dead_code, reason = "held until the body is dropped")] Option<tokio::sync::OwnedSemaphorePermit>);
 
 impl hyper::body::Body for Parts {
     type Data = Bytes;
@@ -1103,7 +1105,7 @@ fn respond(a: Answer, head: bool, error_headers: &[(String, String)]) -> Respons
             b = b.header("content-length", r.body.len());
             whole(Bytes::new())
         }
-        Some(parts) => Parts(parts).boxed(),
+        Some(parts) => Parts(parts, a.place).boxed(),
         None => whole(Bytes::from(r.body)),
     };
     b.body(body).unwrap_or_else(|e| {
@@ -1239,7 +1241,7 @@ async fn turn_away(stream: tokio::net::TcpStream, tls: Option<tokio_rustls::TlsA
 
 async fn handle(mut req: Request<Incoming_>, st: Arc<State>, peer: SocketAddr, conn: Arc<Connection>) -> Result<Response<Body>, std::convert::Infallible> {
     if let Some(key) = crate::actors::handshake_key(&req)
-        && let Some(r) = upgrade(&mut req, &st, peer, &key, conn)
+        && let Some(r) = upgrade(&mut req, &st, peer, &key, conn.clone())
     {
         let t0 = Instant::now();
         let id = format!("{:x}-{:x}", st.started, st.next_id.fetch_add(1, Ordering::Relaxed));
@@ -1258,7 +1260,7 @@ async fn handle(mut req: Request<Incoming_>, st: Arc<State>, peer: SocketAddr, c
     let in_flight = st.metrics.started();
     let n = st.next_id.fetch_add(1, Ordering::Relaxed);
     let id = format!("{:x}-{n:x}", st.started);
-    let mut a = answer(req, &st, peer, &id).await;
+    let mut a = answer(req, &st, peer, &id, &conn).await;
     st.metrics.finished(a.reply.status, t0.elapsed());
     drop(in_flight);
     let head = method == "HEAD";
@@ -1273,7 +1275,7 @@ async fn handle(mut req: Request<Incoming_>, st: Arc<State>, peer: SocketAddr, c
     Ok(respond(a, head, &error_headers))
 }
 
-async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, id: &str) -> Answer {
+async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, id: &str, conn: &Connection) -> Answer {
     let (deadline_ms, trust_proxy) = {
         let c = st.config.read().unwrap();
         (c.deadline_ms, c.trust_proxy)
@@ -1339,7 +1341,10 @@ async fn answer(req: Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, id: 
     let ctx = pool.ctx.clone();
     drop(pool);
     match tokio::time::timeout_at(deadline.into(), rx).await {
-        Ok(Ok(a)) if a.reply.blob().is_some() && a.parts.is_none() => blob_reply(a, &ctx, &headers, parts.method == "HEAD").await,
+        Ok(Ok(a)) if a.reply.blob().is_some() && a.parts.is_none() => match tokio::time::timeout_at(deadline.into(), conn.download()).await {
+            Ok(place) => blob_reply(a, &ctx, &headers, parts.method == "HEAD", place).await,
+            Err(_) => Reply::error(503, json!({"error": "too many downloads on this connection at once; try again soon", "id": id})).into(),
+        },
         Ok(Ok(a)) => a,
         Ok(Err(_)) => Reply::error(500, json!({"error": "the worker stopped", "id": id})).into(),
         Err(_) => Reply::error(504, json!({"error": format!("no answer in {deadline_ms} ms (app.yaml limits.deadline-ms)"), "id": id})).into(),
@@ -1386,7 +1391,7 @@ impl Local {
         let ctx = self.pool.ctx.clone();
         self.rt.block_on(async move {
             let a = match tokio::time::timeout(deadline, rx).await {
-                Ok(Ok(a)) if a.reply.blob().is_some() && a.parts.is_none() => blob_reply(a, &ctx, &headers, false).await,
+                Ok(Ok(a)) if a.reply.blob().is_some() && a.parts.is_none() => blob_reply(a, &ctx, &headers, false, None).await,
                 Ok(Ok(a)) => a,
                 Ok(Err(_)) => return Reply::error(500, json!({"error": "the worker stopped"})),
                 Err(_) => return Reply::error(504, json!({"error": "no answer in time (app.yaml limits.deadline-ms)"})),

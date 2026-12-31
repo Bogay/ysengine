@@ -65,6 +65,8 @@ libc = "0.2"
 gay-test-tmp = { path = "../gay-test-tmp" }
 # tests/server.rs talks to the server over HTTP.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
+# tests/blobs.rs opens many HTTP/2 streams and reads none.
+h2 = "0.4"
 # tests/wasm.rs writes its modules as text.
 wat = "1"
 # tests/actors.rs talks to actors over WebSockets.
