@@ -1,7 +1,8 @@
 # GAYtekeeper, a merge queue on gay-server
 
-A merge queue for one GitHub repository. GitHub's own needs an organisation; this one works on a
-personal account too. It keeps the base branch green when several pull requests are ready at once:
+A merge queue for GitHub repositories. GitHub's own needs an organisation; this one works on a
+personal account too. One GAYtekeeper serves [several repositories](#several-repositories), each with
+a queue of its own. It keeps the base branch green when several pull requests are ready at once:
 each is tested on top of the newest base branch before it merges.
 
 It is used like Rust's [bors](https://bors.rust-lang.org/help), by comments. Write `gaytekeeper r+`
@@ -15,7 +16,7 @@ on a pull request and it waits its turn. The first in line is then:
 When `main` moves during the test, the test starts again on the new `main`. Closing the pull
 request takes it out.
 
-The app's page, `/`, shows the queue and the last 20 results: each pull request's title, how long
+The app's page, `/`, shows each repository's queue and last 20 results: each pull request's title, how long
 its test has run, a link to its CI, and why one was dropped with a link to the log. It reloads
 itself twice a minute. It only shows, and anyone who has the address can read it, the titles of a
 private repository too.
@@ -88,6 +89,20 @@ it conflicts with main in `web/engine.js` (lines 120-134 and 300 there, by #1410
 The merge is a function in Rust, in the WebAssembly plugin `plugins/conflict` with its source in
 `plugin-src`. `scripts/wasm-plugins.sh conflict` builds it and holds it against `git merge-tree`.
 
+## Several repositories
+
+Name them in `GITHUB_REPO`, separated by commas: `Bogay/ysengine, Bogay/gay-engine-examples`. A pull
+request waits only for those of its own repository, and each queue tests one at a time, so two
+repositories have a test running side by side. The page has a part for each.
+
+- To add one, let CI run on its `mq/**` branches (step 1 below), give the token or the app access to it
+  (step 2), change `GITHUB_REPO` (step 3), and add the webhook there with the same secret (step 4).
+- They share the other settings: the base branch, the names of the required checks and the time they
+  may take.
+- An app's repositories belong to one account, as it has one installation id. After a repository
+  was added to the installation, a token from before can still be in use for 50 minutes.
+- One taken out of `GITHUB_REPO` keeps its rows, and its queue rests until it is back.
+
 ## Reviews and CODEOWNERS
 
 It needs no `CODEOWNERS` settings of its own. Let a ruleset of the repository ask for a pull
@@ -104,7 +119,7 @@ Two things let a merge through without the review, as GitHub exempts whoever its
 
 ## Setting it up
 
-You need a Cloudflare account and admin rights on the repository.
+You need a Cloudflare account and admin rights on the repositories.
 
 ### 1. Let CI run on the queue's branches
 
@@ -122,7 +137,7 @@ This repository's `.github/workflows/ci.yml` has it. The merge itself is made on
 ### 2. Give it access to GitHub
 
 The short way is a [fine-grained personal access token](https://github.com/settings/personal-access-tokens/new)
-for this repository only, with read and write access to **Contents**, **Pull requests**, **Issues**
+for these repositories only, with read and write access to **Contents**, **Pull requests**, **Issues**
 and **Workflows** (the last for pull requests that change a workflow). Its comments and merges then
 show under your name. A public repository's checks can be read without a permission for them.
 
@@ -132,7 +147,7 @@ own name, and a private repository's checks can be read:
 - Give it those four permissions and **Checks**, read only. Turn its own webhook off (step 4 makes
   one on the repository).
 - Generate a private key, which downloads a `.pem` file, and note the App ID.
-- Install it on the repository. The installation's id is the number at the end of its settings
+- Install it on the repositories. The installation's id is the number at the end of its settings
   page's address.
 
 ### 3. Deploy it
@@ -164,7 +179,7 @@ columns are added at the first request.
 In this repository, the **GAYtekeeper: deploy** workflow does the update from the Actions tab, with
 the Cloudflare secrets of the Website workflow. It runs `scripts/deploy-gaytekeeper.sh`, which asks
 Cloudflare for the Worker's database and keeps its variables and secrets, so it needs no
-`wrangler.toml` from the first deploy. Tick `dry_run` to check the token without uploading.
+`wrangler.toml` from the first deploy. Only `GITHUB_REPO` is set anew each time, to the list in the workflow. Tick `dry_run` to check the token without uploading.
 
 A copy you run on your own machine is a real one when it has a token and `GITHUB_REPO`: `gay-server`
 reads `GH_TOKEN` from the shell, and comments and merges with it. Leave one of them out to try the
@@ -172,7 +187,7 @@ page.
 
 ### 4. Add the webhook
 
-In the repository's settings, under Webhooks, add one: the Worker's address with `/webhook`,
+In each repository's settings, under Webhooks, add one: the Worker's address with `/webhook`,
 content type `application/json`, the secret from step 3, and of the individual events only
 **Issue comments** (which are a pull request's comments too) and **Pull requests**. Its first
 delivery, a ping, should answer 200.
@@ -189,7 +204,7 @@ the server sends the token to GitHub's API alone.
 
 | Key | Default | Meaning |
 |---|---|---|
-| `GITHUB_REPO` | | The repository, `owner/name`. |
+| `GITHUB_REPO` | | The repository, `owner/name`, or several, separated by commas. |
 | `BASE_BRANCH` | `main` | The branch it merges into. |
 | `BOT_NAME` | `gaytekeeper` | The word a command starts with. |
 | `REQUIRED_CHECKS` | `check` | The checks (job names) that must be green, separated by commas. |
@@ -205,9 +220,10 @@ the server sends the token to GitHub's API alone.
 - `r+` or `try` on a pull request from a fork runs its code in your CI as a push, with the secrets a
   push gets. Read it first, and name the commit you read (`r+ 1a2b3c4`), as a push may come in
   between.
-- It tests one pull request at a time, so a queue takes as long as its CI runs added up.
+- It tests one pull request of a repository at a time, so a queue takes as long as its CI runs added up.
 - There is no `rollup` (several pull requests in one test) and no `r=name` or `delegate`.
-- On Cloudflare's Free plan a run may use 10 ms of CPU, which saying where a long file conflicts can
+- On Cloudflare's Free plan a run may make 50 requests, which three or more busy repositories can need
+  more than, and the rest waits for the next run. It may use 10 ms of CPU, which saying where a long file conflicts can
   take more than. The run is cut short then, and the next one drops the pull request without it.
 - GitHub is asked for `main` right before the merge. A push by hand in the second between the two
   is merged onto untested.

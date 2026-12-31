@@ -8,7 +8,8 @@
 # Only the code changes: it asks Cloudflare which D1 database the Worker has and
 # binds that one, and the Worker keeps its variables and secrets. So no
 # wrangler.toml has to be kept anywhere. It never makes a new Worker: the first
-# deploy is by hand (the app's README, "Deploy it").
+# deploy is by hand (the app's README, "Deploy it"). REPOS ('ann/game,ann/tools') sets the
+# repositories it serves (GITHUB_REPO); without it they stay as they are too.
 #
 # --dry-run asks the same and builds, but uploads nothing.
 #
@@ -58,7 +59,7 @@ rm -f "$now"
 [ -n "$d1" ] || fail "The Worker $worker has no D1 database bound as DB, so its queue would be lost. Nothing was deployed."
 
 GAY_WORKERS_NAME=$worker GAY_WORKERS_D1=$d1 \
-  "${GAY_SERVER:-target/release/gay-server}" build apps/gaytekeeper --target workers --out "$out"
+  "${GAY_SERVER:-target/release/gay-server}" build apps/gaytekeeper --target workers --out "$out" ${REPOS:+--var "GITHUB_REPO=$REPOS"}
 cd "$out"
 
 # --keep-vars: the variables set on the Worker stay (secrets always do).

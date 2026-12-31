@@ -22,6 +22,9 @@ const gayServer = findGayServer();
 
 const SECRET = 'webhook-secret';
 const REPO = 'ann/game';
+// A second repository with a queue of its own, one with SHA-256 commits. GitHub spells it OTHER.
+const OTHER = 'ann/tools';
+const SERVED = `${REPO}, Ann/Tools`;
 const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 const PEM = privateKey.export({ type: 'pkcs1', format: 'pem' });
 
@@ -29,7 +32,8 @@ const PEM = privateKey.export({ type: 'pkcs1', format: 'pem' });
 // real enough to conflict, and main holds only what was merged
 
 class GitHub {
-  constructor() {
+  constructor(hash = 'sha1') {
+    this.hash = hash;
     this.commits = {};
     this.trees = {};
     this.runs = {};
@@ -45,7 +49,7 @@ class GitHub {
     this.down = false;
   }
 
-  sha(x) { return createHash('sha1').update(JSON.stringify([x, Object.keys(this.commits).length])).digest('hex'); }
+  sha(x) { return createHash(this.hash).update(JSON.stringify([x, Object.keys(this.commits).length])).digest('hex'); }
 
   commit(files, parents, message = '') {
     const tree = createHash('sha1').update(JSON.stringify(Object.entries(files).sort())).digest('hex');
@@ -183,6 +187,7 @@ class GitHub {
 }
 
 let hub;
+let hubs;
 let appOk = true;
 const fake = httpServer((req, res) => {
   let text = '';
@@ -205,20 +210,22 @@ const fake = httpServer((req, res) => {
       return appOk ? send(201, { token: 'ghs_app' }) : send(401, { message: 'A JSON web token could not be decoded' });
     }
     if (!['ghp_ann', 'ghs_app'].includes(token)) return send(401, { message: 'Bad credentials' });
-    if (hub.down) return send(502, { message: 'Server Error' });
+    const [, name, path] = url.pathname.match(/^\/repos\/([^/]+\/[^/]+)(.*)$/) ?? [];
+    const { owner, name: called } = body?.variables ?? {};
+    const at = hubs[(name ?? `${owner}/${called}`).toLowerCase()];
+    if (!at) return send(404, { message: 'Not Found' });
+    if (at.down) return send(502, { message: 'Server Error' });
     if (url.pathname === '/graphql') {
-      const { owner, name } = body.variables;
-      hub.log.push('POST /graphql');
-      if (hub.mute) return send(200, { data: null, errors: [{ message: 'Something went wrong' }] });
-      return send(200, { data: { repository: `${owner}/${name}` === REPO ? hub.graph(body.query, body.variables) : { pullRequest: { reviewDecision: 'WRONG' } } } });
+      at.log.push('POST /graphql');
+      if (at.mute) return send(200, { data: null, errors: [{ message: 'Something went wrong' }] });
+      return send(200, { data: { repository: at.graph(body.query, body.variables) } });
     }
-    const path = url.pathname.replace(`/repos/${REPO}`, '');
-    hub.log.push(`${req.method} ${path}`);
+    at.log.push(`${req.method} ${path}`);
     // What happens elsewhere while GitHub is at this request.
-    const meanwhile = hub.meanwhile[`${req.method} ${path}`];
-    delete hub.meanwhile[`${req.method} ${path}`];
+    const meanwhile = at.meanwhile[`${req.method} ${path}`];
+    delete at.meanwhile[`${req.method} ${path}`];
     if (meanwhile) await meanwhile();
-    return send(...hub.answer(req.method, path, url.searchParams, body));
+    return send(...at.answer(req.method, path, url.searchParams, body));
   });
 });
 
@@ -236,10 +243,11 @@ async function hook(base, payload, { secret = SECRET, event = 'pull_request', re
 
 // A comment on a pull request, and what came of it: the bot's answer or its reaction.
 let comments = 100;
-async function say(base, n, body, { who = 'ann', action = 'created', issue = { pull_request: {} } } = {}) {
+async function say(base, n, body, { who = 'ann', action = 'created', issue = { pull_request: {} }, repo = REPO } = {}) {
+  const hub = hubs[repo.toLowerCase()];
   const id = ++comments;
   const [before, reacted] = [hub.comments.length, hub.reactions.length];
-  const [status, text] = await hook(base, { action, issue: { number: n, ...issue }, comment: { id, body, user: { login: who } } }, { event: 'issue_comment' });
+  const [status, text] = await hook(base, { action, issue: { number: n, ...issue }, comment: { id, body, user: { login: who } } }, { event: 'issue_comment', repo });
   const reaction = hub.reactions.slice(reacted).filter(([to]) => to === id).map(([, r]) => r);
   const answers = hub.comments.slice(before).filter(([to]) => to === n).map(([, t]) => t.replace('**GAYtekeeper:** ', ''));
   return [...answers, ...reaction][0] ?? (status === 200 ? text : `${status} ${text}`);
@@ -271,6 +279,8 @@ const text = async (base) => (await html(base)).replace(/<style>.*?<\/style>/s, 
 
 async function checks(base, where) {
   hub = new GitHub();
+  const other = new GitHub('sha256');
+  hubs = { [REPO]: hub, [OTHER]: other };
   const ok = (what, got, want) => check(`${where}: ${what}`, got, want);
   const nothing = 'nothing to do';
 
@@ -305,7 +315,7 @@ async function checks(base, where) {
   await tick(base);
   ok('one test branch, no scratch left', hub.branches(), ['main', 'mq/pr-1']);
   ok('the test commit is the squash on main', [hub.commits[hub.refs['mq/pr-1']].parents, hub.files('mq/pr-1')], [[hub.refs.main], { 'a.txt': '1', 'b.txt': 'one' }]);
-  ok('the page', await text(base), 'GAYtekeeper GAYtekeeper In the queue testing for under a minute #1 Change 1 by bo · CI waiting #2 Change 2 by ann Done Nothing yet.');
+  ok('the page', await text(base), 'GAYtekeeper GAYtekeeper ann/game In the queue testing for under a minute #1 Change 1 by bo · CI waiting #2 Change 2 by ann Done Nothing yet. Ann/Tools In the queue Nothing is waiting. Done Nothing yet.');
   ok('CI is the test commit until its check is there', (await html(base)).includes(`href="https://github.com/${REPO}/commit/${hub.refs['mq/pr-1']}"`), true);
   await tick(base);
   hub.ci(1, null);
@@ -552,6 +562,35 @@ async function checks(base, where) {
   ok('many files: some of them', / and `many4.ys` \(line 1 there, by #43\), and perhaps in 2 more both changed\.$/.test(await conflict(35)), true);
   ok('and the queue goes on', [hub.branches(), /Nothing is waiting/.test(await text(base))], [['main'], true]);
 
+  // Two repositories, the same number in each: one's CI and commands are nothing to the other.
+  hub.open(50, { 'p.txt': 'game' });
+  other.open(50, { 'p.txt': 'tools' });
+  other.open(51, { 'q.txt': 'tools' });
+  const there = { repo: 'ANN/tools' };
+  await say(base, 50, 'gaytekeeper r+');
+  ok('r+ in another repository, its commit in SHA-256', await say(base, 50, `gaytekeeper r+ ${other.pulls[50].head.sha}`, there), `Approved \`${other.pulls[50].head.sha.slice(0, 7)}\` by ann, with 0 ahead of it in the queue.`);
+  ok('one ahead of the next', (await say(base, 51, 'gaytekeeper r+', there)).endsWith('with 1 ahead of it in the queue.'), true);
+  await tick(base);
+  ok('both are tested at once', [hub.branches(), other.branches()], [['main', 'mq/pr-50'], ['main', 'mq/pr-50']]);
+  ok('the page has a part for each', /ann\/game In the queue testing for under a minute #50 .* Ann\/Tools In the queue testing for under a minute #50 Change 50 .* waiting #51/.test(await text(base)), true);
+  ok('with its links', (await html(base)).includes('href="https://github.com/Ann/Tools/pull/50"'), true);
+  const [mains, kept] = [hub.refs.main, hub.comments.length];
+  other.ci(50, 'success');
+  await tick(base);
+  ok('green there: merged there only', [other.pulls[50].merged, hub.pulls[50].merged, hub.refs.main === mains, hub.branches()], [true, false, true, ['main', 'mq/pr-50']]);
+  await tick(base);
+  ok('then the next one there', other.branches(), ['main', 'mq/pr-51']);
+  ok('r- there', await say(base, 51, 'gaytekeeper r-', there), '+1');
+  await hook(base, { action: 'closed', pull_request: { number: 50, merged: false } }, { repo: OTHER });
+  await tick(base);
+  ok('leaves this one alone', [other.branches(), hub.branches(), hub.comments.length], [['main'], ['main', 'mq/pr-50'], kept]);
+  await say(base, 51, 'gaytekeeper r+', there);
+  other.down = true;
+  hub.ci(50, 'success');
+  await tick(base);
+  other.down = false;
+  ok('and one that GitHub fails holds up no other', [hub.pulls[50].merged, hub.branches()], [true, ['main']]);
+
   // GitHub down for a while: the queue keeps its place.
   hub.open(9, { 'i.txt': 'nine' });
   await say(base, 9, 'gaytekeeper r+');
@@ -587,7 +626,7 @@ async function checks(base, where) {
 const state = mkdtempSync(join(tmpdir(), 'gaytekeeper-e2e-'));
 await new Promise((ok) => fake.listen(0, '127.0.0.1', ok));
 const fakeHost = `127.0.0.1:${fake.address().port}`;
-const common = { GITHUB_REPO: REPO, GITHUB_API: `http://${fakeHost}`, WEBHOOK_SECRET: SECRET };
+const common = { GITHUB_REPO: SERVED, GITHUB_API: `http://${fakeHost}`, WEBHOOK_SECRET: SECRET };
 const ways = {
   'a token': { ...common, GH_TOKEN: 'ghp_ann' },
   // GH_TOKEN emptied: the shell that runs this may have one of its own.
