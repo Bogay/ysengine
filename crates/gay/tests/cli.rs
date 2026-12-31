@@ -255,3 +255,37 @@ fn server_passes_arguments_and_exit_code_through() {
     }
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// `test --jobs` runs each file in a process of its own: a failure and a file over `--limit` are
+/// reported with their reasons and counted, and a whole file name picks that file alone.
+#[test]
+fn test_files_run_side_by_side() {
+    let dir = tmp("jobs");
+    std::fs::create_dir_all(dir.join("tests")).unwrap();
+    let write = |name: &str, text: &str| std::fs::write(dir.join(name), text).unwrap();
+    write("main.ys", "!ys-0\ndefn init(env): hash-map()\ndefn update(s in): s\ndefn view(s): vector()\n");
+    write("tests/ship.ys", "=>: check(expect('one' 1 1))\n");
+    write("tests/troops-ship.ys", "=>: check(expect('two' 1 2))\n");
+    write("tests/walk.ys", "=>: check(expect('three' 3 3))\n");
+    let gay = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_gay")).arg("test").arg(&dir).args(args).output().unwrap();
+        let mut lines: Vec<String> = String::from_utf8_lossy(&out.stdout).lines().map(str::to_string).collect();
+        lines.sort();
+        (out.status.success(), lines.join("\n"), String::from_utf8_lossy(&out.stderr).into_owned())
+    };
+    let (ok, said, _) = gay(&["--jobs", "3"]);
+    assert!(!ok);
+    assert_eq!(said, "      two -- got 1, want 2\n2 passed, 1 failed\nFAIL  tests/troops-ship.ys\nok    tests/ship.ys\nok    tests/walk.ys");
+    assert_eq!(gay(&["ship.ys"]).1, "1 passed, 0 failed\nok    tests/ship.ys");
+    write("tests/walk.ys", "=>: check(expect('ends' (loop [n 0] (if (n < 0) n (recur (n + 1)))) 3))\n");
+    let (ok, said, _) = gay(&["--jobs", "2", "--limit", "0.5"]);
+    assert!(!ok && said.contains("1 passed, 2 failed") && said.contains("FAIL  tests/walk.ys"), "{said}");
+    // A game that can't be read fails each of its files, with why.
+    write("main.ys", "!ys-0\ndefn init(env\n");
+    let (ok, said, _) = gay(&["--jobs", "2"]);
+    assert!(!ok && said.contains("0 passed, 3 failed"), "{said}");
+    for wrong in [&["--jobs", "0"][..], &["--limit", "-1"], &["--jobs", "2", "--coverage"]] {
+        assert!(!gay(wrong).2.is_empty(), "{wrong:?}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}

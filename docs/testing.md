@@ -26,8 +26,11 @@ moved =: test-idle(s0 8)
 
 The runner prints `ok` or `FAIL` for each file, with one line per failed check,
 and exits with status 1 if any file failed or could not run. A YS syntax error
-is reported with its line number in the test file. A file still running after 60 s stops
-and counts as failed, so an endless loop can't hang the run.
+is reported with its line number in the test file. A file still running after 60 s
+(`--limit SECONDS`) stops and counts as failed, so an endless loop can't hang the run.
+
+`gay test <dir> NAME` runs the files whose name contains NAME, or only the one called NAME, as in
+`gay test mygame ship.ys`.
 
 Each file runs against a freshly loaded game, so definitions in one file do not
 change what the game does in the next. Names a test file defines may still be
@@ -46,6 +49,18 @@ FAIL  tests/combat.ys
 
 The lint rule `test-shadow` finds them all ([lint.md](lint.md)). A `# shadow-ok` comment above a
 definition that is meant to replace one leaves it out.
+
+## Many slow files: `--jobs`
+
+`--jobs N` runs N files at once, each in a process of its own with the game's whole
+[memory limit](game-api.md#config-optional). The files print as they end, not by name:
+
+```bash
+gay test mygame --jobs 4 --limit 240
+```
+
+Files that share the processor each take longer, so give one that takes most of its 60 s alone a
+higher `--limit`. It doesn't go with `--coverage`.
 
 ## What no test calls: `--coverage`
 
