@@ -296,6 +296,8 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
                 if again.png != p.png || p.size.0.max(p.size.1) > 32 {
                     return Err(Finding(format!("a clean picture of {:?} isn't clean", p.size)));
                 }
+                // What the engine writes, a creation takes.
+                gay_formats::creation::check_picture(&p.png).map_err(|e| Finding(format!("a creation refuses a clean picture: {e}")))?;
             }
         }
         InputKind::Qr => {
@@ -1398,6 +1400,13 @@ fn package_archive(data: &[u8]) -> Result<(), Finding> {
 fn creation(data: &[u8]) -> Result<(), Finding> {
     use gay_formats::creation::{self, Creation};
     let _ = load::<Creation>(data);
+    // A picture that a creation takes loads as any other picture, with the size its header gave.
+    if let Ok(size) = creation::check_picture(data) {
+        let img = load::<load_media::NetImage>(data).map_err(|e| Finding(format!("a creation's picture doesn't load: {e}")))?;
+        if (img.0.width(), img.0.height()) != size {
+            return Err(Finding(format!("a creation's picture of {size:?} loads as {}x{}", img.0.width(), img.0.height())));
+        }
+    }
     let files = vec![(creation::ABOUT.to_string(), data.to_vec()), ("plugin.yaml".to_string(), creation::MANIFEST.into()), ("data.txt".to_string(), b"x".to_vec())];
     let index = gay_formats::gay_file::index_yaml(&package::index("creation", Some("1.0.0"), Some("assets"), &files));
     let bytes = gay_formats::gay_file::gay_archive("creation-1.0.0", &files, &index, None).map_err(|e| Finding(e.to_string()))?;
@@ -1411,7 +1420,7 @@ fn creation(data: &[u8]) -> Result<(), Finding> {
     }
     // Whoever reads the pack as any other asset pack gets the same words.
     let text = std::str::from_utf8(data).map_err(|e| Finding(e.to_string()))?;
-    let plain = load::<load::Yaml>(text).map_err(|e| Finding(format!("another YAML reader refuses it: {e}")))?.0;
+    let plain = load::<load::Yaml>(text.strip_prefix('\u{FEFF}').unwrap_or(text)).map_err(|e| Finding(format!("another YAML reader refuses it: {e}")))?.0;
     if plain["game"] != json!(c.about.game) || plain["version"] != json!(c.about.version) || plain.get("title").and_then(Value::as_str).unwrap_or_default() != c.about.credit.title.as_deref().unwrap_or_default() {
         return Err(Finding(format!("another YAML reader sees {plain}, not {:?}", c.about)));
     }

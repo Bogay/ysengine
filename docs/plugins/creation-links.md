@@ -202,7 +202,7 @@ What the server's `options` may give:
 |---|---|---|
 | `'games'` | `{}` | `{id {'name' n 'kinds' [k ..] 'play' url}}`: what it takes. `'play'` is where the game runs in a browser, for the page's button; without it there is none. |
 | `'max-kb'` | 256 | The size of a file, at most 700, because a game takes an answer of 1 MB. |
-| `'assets'` | false | True lets works bring pictures, sounds and models, which nobody has looked at. The page doesn't show them. |
+| `'pictures'` | false | True lets works bring [pictures](../creation.md#pictures). Nobody has looked at one before it can be opened, and the page doesn't show them, so think about who looks at reports first. Works with sounds or models are always refused. |
 | `'per-ip'` | `[10 600]` | Uploads from one address in that many seconds. |
 | `'per-ip-day'`, `'per-day'` | 50, 2000 | Works kept in a day from one address, and from everyone. |
 | `'total-mb'` | 1000 | The size of all files together. |

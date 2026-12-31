@@ -22,15 +22,23 @@
     path: /v1/creations
     headers: {authorization: 0123456789abcdef0123456789abcdef}
     upload: {file: test/picture.gay}
-  reply: {status: 422, json: {ok: false, code: files, error: "this server takes no works with pictures, sounds or models"}}
+  reply: {status: 422, json: {ok: false, code: files, error: "this server takes no works with pictures"}}
 
 - name: a server that takes pictures
   request:
     method: POST
-    path: /v1/creations?with=assets
+    path: /v1/creations?with=pictures
     headers: {authorization: 0123456789abcdef0123456789abcdef}
     upload: {file: test/picture.gay}
   reply: {status: 201}
+
+- name: sounds and models, which none takes
+  request:
+    method: POST
+    path: /v1/creations?with=pictures
+    headers: {authorization: 0123456789abcdef0123456789abcdef}
+    upload: {file: test/sound.gay}
+  reply: {status: 422, json: {ok: false, code: files, error: "this server takes no works with sounds or models"}}
 
 - name: a smaller size
   request:

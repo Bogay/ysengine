@@ -5,6 +5,7 @@
 
 use crate::load::{Fuzzable, InputKind, LoadError};
 use crate::package::{self, Files};
+use crate::creation_png::{self, Png};
 use crate::{gay_file, load_archive, plugin_manifest};
 use gay_ys_front::yaml::{EventType, Parser, ScalarStyle, YEvent};
 
@@ -18,6 +19,13 @@ pub const MAX_ABOUT_FILE: usize = 32_000;
 pub const MAX_AUTHOR_FILE: usize = 4_000;
 /// The most files in it, `.gay/` ones included.
 pub const MAX_FILES: usize = 200;
+/// The most pictures in it, their longest side (what WebGL2 always draws) and their pixels together:
+/// 32 MiB once they are decoded.
+pub const MAX_PICTURES: usize = 16;
+pub const MAX_PICTURE_SIDE: u32 = 2048;
+pub const MAX_PICTURE_PIXELS: u64 = 1 << 23;
+/// The longest name of one.
+pub const MAX_PICTURE_NAME: usize = 32;
 /// The most works a creation says it is made from.
 pub const MAX_FROM: usize = 16;
 /// The largest `version`.
@@ -98,6 +106,20 @@ pub struct About {
     pub from: Vec<Source>,
 }
 
+/// A picture of a creation: `assets/<name>.png`, one of the kind that creation_png.rs reads.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Picture {
+    pub name: String,
+    pub size: (u32, u32),
+}
+
+impl Picture {
+    /// Where the picture called `name` is in a creation.
+    pub fn path(name: &str) -> String {
+        format!("{ASSETS}{name}.png")
+    }
+}
+
 /// A creation read and checked. The game still checks the data's values.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Creation {
@@ -106,6 +128,8 @@ pub struct Creation {
     pub data: String,
     /// The files under `assets/`, with that in their paths.
     pub assets: Files,
+    /// What the pictures among them are, in the same order.
+    pub pictures: Vec<Picture>,
     /// The hash of the data and the assets: the same work under another title has the same.
     pub content: String,
     /// The hash of every file outside `.gay/`, as `gay pkg show` gives it.
@@ -176,7 +200,58 @@ impl Fuzzable for Creation {
 
 /// Read a creation's `.gay` and check all that holds for any game's.
 pub fn check(bytes: &[u8]) -> Result<Creation, Refused> {
-    read(bytes).map(|(c, _)| c)
+    check_if(bytes, |_| Ok(()))
+}
+
+/// [`check`], but `takes` sees the creation before its pictures are unpacked, so that a reader who
+/// takes none, or smaller ones, does no work for them. What it is given is not all checked yet.
+pub fn check_if<E: From<Refused>>(bytes: &[u8], takes: impl FnOnce(&Creation) -> Result<(), E>) -> Result<Creation, E> {
+    let (creation, _) = read(bytes)?;
+    takes(&creation)?;
+    unpack_pictures(&creation)?;
+    Ok(creation)
+}
+
+/// Check that a picture is of the kind that a creation takes, and give its size.
+pub fn check_picture(png: &[u8]) -> Result<(u32, u32), String> {
+    let png = creation_png::read(png)?;
+    let (w, h) = png.size;
+    if w.max(h) > MAX_PICTURE_SIDE {
+        return Err(format!("is {w} x {h}, over {MAX_PICTURE_SIDE} a side"));
+    }
+    png.unpack()?;
+    Ok(png.size)
+}
+
+fn unpack_pictures(c: &Creation) -> Result<(), Refused> {
+    for (p, b) in c.assets.iter().filter(|(p, _)| p.ends_with(".png")) {
+        check_picture(b).or_else(|e| wrong(format!("{p} {e}")))?;
+    }
+    Ok(())
+}
+
+/// What the pictures in `assets` are, from their headers.
+fn pictures(assets: &Files) -> Result<Vec<Picture>, Refused> {
+    let (mut out, mut pixels) = (Vec::new(), 0);
+    for (p, b) in assets {
+        let Some(name) = p.strip_prefix(ASSETS).and_then(|p| p.strip_suffix(".png")) else { continue };
+        if name.contains('/') || name.len() > MAX_PICTURE_NAME {
+            return wrong(format!("{p}: a picture is {ASSETS}<name>.png, the name at most {MAX_PICTURE_NAME} letters"));
+        }
+        let Png { size: (w, h), .. } = creation_png::read(b).or_else(|e| wrong(format!("{p} {e}")))?;
+        pixels += u64::from(w) * u64::from(h);
+        if w.max(h) > MAX_PICTURE_SIDE {
+            return refuse(Code::TooBig, format!("{p} is {w} x {h}, over {MAX_PICTURE_SIDE} a side"));
+        }
+        out.push(Picture { name: name.to_string(), size: (w, h) });
+    }
+    if out.len() > MAX_PICTURES {
+        return refuse(Code::TooBig, format!("it has over {MAX_PICTURES} pictures"));
+    }
+    if pixels > MAX_PICTURE_PIXELS {
+        return refuse(Code::TooBig, format!("its pictures have over {MAX_PICTURE_PIXELS} pixels together"));
+    }
+    Ok(out)
 }
 
 /// [`check`] a creation, and write its files again as [`pack`] writes them. What the hashes don't
@@ -185,10 +260,12 @@ pub fn check(bytes: &[u8]) -> Result<Creation, Refused> {
 /// so does the author's signature.
 pub fn repack(bytes: &[u8]) -> Result<(Vec<u8>, Creation), Refused> {
     let (creation, mut files) = read(bytes)?;
+    unpack_pictures(&creation)?;
     let index = index_of(&files);
     files.extend(creation.signature.iter().map(|s| (AUTHOR.to_string(), s.clone())));
     let bytes = archive(&files, &index)?;
-    let again = check(&bytes)?;
+    // The same bytes, so the pictures aren't unpacked again.
+    let (again, _) = read(&bytes)?;
     if again != creation {
         return refuse(Code::Damaged, "the file is not the same when it is written again");
     }
@@ -203,7 +280,7 @@ fn archive(files: &Files, index: &str) -> Result<Vec<u8>, Refused> {
     gay_file::gay_archive(&format!("{NAME}-{PACK_VERSION}"), files, index, None).or_else(|e| refuse(Code::Damaged, e.to_string()))
 }
 
-/// The creation in `bytes`, and its files outside `.gay/`.
+/// The creation in `bytes`, and its files outside `.gay/`. Of the pictures only the headers are read.
 fn read(bytes: &[u8]) -> Result<(Creation, Files), Refused> {
     if bytes.len() > MAX_FILE {
         return too_big("the file", MAX_FILE);
@@ -275,7 +352,8 @@ fn read(bytes: &[u8]) -> Result<(Creation, Files), Refused> {
     let content_hash = package::tree_hash(&content);
     let file = package::tree_hash(&files);
     let assets = content.into_iter().filter(|(p, _)| p.starts_with(ASSETS)).collect();
-    Ok((Creation { about, data_type, data, assets, content: content_hash, file, signature }, files))
+    let pictures = pictures(&assets)?;
+    Ok((Creation { about, data_type, data, assets, pictures, content: content_hash, file, signature }, files))
 }
 
 /// Whether a creation may hold a file at `p`: `assets/` and then lowercase names that every disk
@@ -382,6 +460,8 @@ fn read_about(bytes: &[u8]) -> Result<About, Refused> {
         Some(Whole::Huge) => return refuse(Code::Newer, format!("{ABOUT}: its format is newer than this engine reads ({FORMAT})")),
         _ => return wrong(format!("{ABOUT}: format should be {FORMAT}")),
     }
+    // The parser above takes some texts that others refuse. With no aliases left in it, this is quick.
+    crate::load::load::<crate::load::Yaml>(text.strip_prefix('\u{FEFF}').unwrap_or(text)).or_else(|e| wrong(format!("{ABOUT}: {e}")))?;
     let need = |k: &str, max: usize| text_field(&m, k, max, false)?.map_or_else(|| wrong(format!("{ABOUT}: no {k}")), Ok);
     let game = need("game", 318)?;
     if let Err(e) = check_game(&game) {

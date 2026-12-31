@@ -393,7 +393,8 @@ defn show(req): blob-reply(str("pictures/" req.params.name) hash-map("cache-cont
 - `creation-check(handle)`: what a [creation](creation.md) uploaded as `handle` holds, read by the
   rules games read one with: `{"ok" true "game" "kind" "version" "title" "about" "author" "license"
   "from"}` as its `creation.yaml` says them, the `"type"` and `"data-size"` of its data, how many
-  `"assets"`, the hashes `"content"` and `"file"`, and the creation written again in `"bytes"`
+  `"assets"` (files) it has and how many of them are `"pictures"`, the hashes `"content"` and `"file"`,
+  and the creation written again in `"bytes"`
   (base64, of `"size"` bytes) to keep with `blob-put-bytes`: the files and hashes stay, and what the
   hashes don't cover is gone. A file that isn't a creation is `{"ok" false "code" c "error" ..}`,
   `c` one of `too-big`, `damaged`, `not-creation` and `newer`. The [creation-links](plugins/creation-links.md) plugin uses it.

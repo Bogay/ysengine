@@ -53,6 +53,25 @@ fn what_the_game_does_not_take_is_told_by_a_code() {
     assert_eq!(run(r#"=>: get(packed({"title" apply(str repeat(201 "a"))}) "code")"#), "text");
 }
 
+/// A 2 x 1 picture as fs-open-picture gives one.
+const DOTS: &str = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAIAAAB7QOjdAAAADUlEQVR4nGP4zwAE/wEHAAH/4iOeWQAAAABJRU5ErkJggg==";
+
+#[test]
+fn a_work_carries_pictures_to_a_game_that_takes_them() {
+    let run = |src: &str| run(&format!("DOTS =: \"{DOTS}\"\nWITH =:: {{pictures: {{crest: {{bytes:: DOTS}}}}}}\n{src}"));
+    let open = |kind: &str| run(&format!("=>: creation/open(get(packed(WITH) \"bytes\") {{\"games\" [G] \"kinds\" {{\"works\" {kind}}}}})"));
+    let got = open(r#"{"version" 2 "pictures" 1 "side" 2}"#);
+    assert_eq!((&got["ok"], &got["pictures"]), (&json!(true), &json!({"crest": {"bytes": DOTS, "size": [2, 1]}})), "{got}");
+    assert_eq!(open(r#"{"version" 2 "pictures" 1}"#)["ok"], true);
+    for kind in ["2", r#"{"version" 2}"#, r#"{"version" 2 "pictures" 1 "side" 1}"#] {
+        assert_eq!(open(kind)["code"], "files", "{kind}");
+    }
+    assert_eq!(open(r#"{"version" 1 "pictures" 1}"#)["code"], "newer");
+    // Opened and packed again it is the same work, and without its picture another.
+    let same = run("TAKE =:: {games: [a.example/works], kinds: {works: {version: 2, pictures: 4}}}\nw =: creation/open(get(packed(WITH) \"bytes\") TAKE)\n=>: vector((creation/pack(w).file == w.file) (get(packed({}) \"content\") == w.content))");
+    assert_eq!(same, json!([true, false]));
+}
+
 #[test]
 fn a_games_own_mistake_stops_it() {
     for (more, says) in [
@@ -63,8 +82,17 @@ fn a_games_own_mistake_stops_it() {
         (r#"{"data" [1]}"#, "json/dump"),
         (r#"{"tilte" "x"}"#, "tilte"),
         (r#"{"from" [{"hash" "x"}]}"#, "hash"),
+        (r#"{"pictures" ["AAAA"]}"#, "map"),
+        (r#"{"pictures" {"My crest" {"bytes" "AAAA"}}}"#, "name"),
+        (r#"{"pictures" {"crest" "AAAA"}}"#, "map"),
+        (r#"{"pictures" {"crest" {"size" [1 1]}}}"#, "bytes"),
+        (r#"{"pictures" {"crest" {"bytes" "AAAA"}}}"#, "fs-open-picture"),
     ] {
         let e = fails(&format!("=>: packed({more})"));
         assert!(e.contains(says), "{more}: {e}");
+    }
+    for (kinds, says) in [(r#"{"works" {"pictures" 1}}"#, "version"), (r#"{"works" {"version" 1 "pictures" 17}}"#, "1 to 16"), (r#"{"works" {"version" 1 "sounds" 1}}"#, "sounds"), (r#"{"works" "1"}"#, "version")] {
+        let e = fails(&format!(r#"=>: creation/open("aGVsbG8=" {{"games" [G] "kinds" {kinds}}})"#));
+        assert!(e.contains(says), "{kinds}: {e}");
     }
 }
