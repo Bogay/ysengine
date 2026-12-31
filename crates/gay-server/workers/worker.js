@@ -1183,7 +1183,7 @@ export class Actor {
   async replay(wss, from) {
     let open = wss;
     for (let last; ;) {
-      open = open.filter((ws) => ws.readyState === 1);
+      open = open.filter((ws) => ws.readyState <= 1);
       if (!open.length) return;
       const page = await this.state.storage.list({ prefix: LOG, limit: 128, ...(last && { startAfter: last }) });
       for (const [at, text] of page.values()) {
