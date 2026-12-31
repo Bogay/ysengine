@@ -559,20 +559,33 @@ impl Gpu {
             let self_lit = d.shader.as_ref().is_some_and(|s| self.sun_shaders.contains(&s.0));
             d.in_band(scene.camera.pos) && d.billboard.is_none() && d.ribbon.is_none() && d.blend == draw::Blend::Alpha && (!d.unlit || self_lit) && !warps(d) && !self.see_through(d)
         };
-        // (map, mesh, part), and where it is drawn.
-        type Caster = ((usize, u32, Option<[u32; 2]>), Instance);
-        let mut casters: Vec<Caster> = Vec::new();
-        for d in scene.draws.iter().filter(casts) {
+        let volumes: Vec<_> = views.iter().map(|v| crate::mesh::Volume::new(&v.vp)).collect();
+        type Part = (u32, Option<[u32; 2]>);
+        // The mesh's part, its place in the scene's draws, and a bit for each map it reaches.
+        let mut casters: Vec<(Part, usize, u32)> = Vec::new();
+        for (i, d) in scene.draws.iter().enumerate().filter(|(_, d)| casts(d)) {
             let Some(m) = self.meshes.get(d.mesh as usize).filter(|m| m.buffers.is_some()) else { continue };
-            for (k, v) in views.iter().enumerate() {
-                if !crate::mesh::outside_view(&crate::mesh::mul(&v.vp, &d.model), m.bounds.0, m.bounds.1) {
-                    casters.push(((k, d.mesh, d.range), Instance { model: d.model, normal: [[0.0; 4]; 3], tint: [0.0; 4], uv_rect: [0.0; 4] }));
-                }
+            let placed = crate::mesh::Placed::new(&d.model, m.bounds.0, m.bounds.1);
+            let maps = volumes.iter().enumerate().filter(|(_, v)| !v.misses(&placed)).fold(0, |bits, (k, _)| bits | 1 << k);
+            if maps != 0 {
+                casters.push(((d.mesh, d.range), i, maps));
             }
         }
         // Same meshes next to each other, so each mesh is one instanced call a map.
         casters.sort_by_key(|c| c.0);
-        let instances: Vec<Instance> = casters.iter().map(|c| c.1).collect();
+        let mut models: Vec<crate::mesh::Mat4> = Vec::with_capacity(casters.iter().map(|c| c.2.count_ones() as usize).sum());
+        // The map, the mesh's part, and its instances.
+        let mut calls: Vec<(usize, Part, std::ops::Range<u32>)> = Vec::new();
+        for k in 0..views.len() {
+            for &(part, i, _) in casters.iter().filter(|c| c.2 & 1 << k != 0) {
+                let at = models.len() as u32;
+                models.push(scene.draws[i].model);
+                match calls.last_mut() {
+                    Some((map, p, items)) if (*map, *p) == (k, part) => items.end = at + 1,
+                    _ => calls.push((k, part, at..at + 1)),
+                }
+            }
+        }
         let binds: Vec<wgpu::BindGroup> = views
             .iter()
             .map(|v| {
@@ -594,32 +607,27 @@ impl Gpu {
             }),
             ..Default::default()
         });
-        if instances.is_empty() {
+        if models.is_empty() {
             return;
         }
-        let ibuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("shadow instances"), contents: bytemuck::cast_slice(&instances), usage: wgpu::BufferUsages::VERTEX });
+        let ibuf = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor { label: Some("shadow instances"), contents: bytemuck::cast_slice(&models), usage: wgpu::BufferUsages::VERTEX });
         pass.set_pipeline(&three.shadow_pipe);
         pass.set_vertex_buffer(1, ibuf.slice(..));
-        let mut start = 0;
-        while start < casters.len() {
-            let key @ (k, mesh, range) = casters[start].0;
-            let mut end = start + 1;
-            while end < casters.len() && casters[end].0 == key {
-                end += 1;
-            }
-            if start == 0 || casters[start - 1].0.0 != k {
+        let mut last = None;
+        for (k, (mesh, range), items) in calls {
+            if last != Some(k) {
                 let [x, y] = [k as u32 % maps.grid[0] * maps.size, k as u32 / maps.grid[0] * maps.size];
                 pass.set_viewport(x as f32, y as f32, maps.size as f32, maps.size as f32, 0.0, 1.0);
                 pass.set_scissor_rect(x, y, maps.size, maps.size);
                 pass.set_bind_group(0, &binds[k], &[]);
+                last = Some(k);
             }
             let m = &self.meshes[mesh as usize];
             if let Some((vb, ib)) = &m.buffers {
                 pass.set_vertex_buffer(0, vb.slice(..));
                 pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
-                pass.draw_indexed(index_range(range, m.count), 0, start as u32..end as u32);
+                pass.draw_indexed(index_range(range, m.count), 0, items);
             }
-            start = end;
         }
     }
 
@@ -893,8 +901,8 @@ pub(super) fn shadow_sampler(device: &wgpu::Device) -> wgpu::Sampler {
     })
 }
 
-/// The shadow pass's pipeline: mesh vertices and instances (as `pipelines_3d`
-/// lays them out) into depth only, pushed back along their slope a little so
+/// The shadow pass's pipeline: mesh vertices and one model matrix for each
+/// instance (`draw_shadow`) into depth only, pushed back along their slope a little so
 /// a lit face doesn't shadow itself.
 pub(super) fn shadow_pipeline(device: &wgpu::Device, layout: &wgpu::BindGroupLayout) -> wgpu::RenderPipeline {
     let module = device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some("shadow"), source: wgpu::ShaderSource::Wgsl(SHADOW_3D.into()) });
@@ -913,7 +921,7 @@ pub(super) fn shadow_pipeline(device: &wgpu::Device, layout: &wgpu::BindGroupLay
                     attributes: &wgpu::vertex_attr_array![0 => Float32x3],
                 }),
                 Some(wgpu::VertexBufferLayout {
-                    array_stride: std::mem::size_of::<Instance>() as u64,
+                    array_stride: std::mem::size_of::<crate::mesh::Mat4>() as u64,
                     step_mode: wgpu::VertexStepMode::Instance,
                     attributes: &wgpu::vertex_attr_array![3 => Float32x4, 4 => Float32x4, 5 => Float32x4, 6 => Float32x4],
                 }),

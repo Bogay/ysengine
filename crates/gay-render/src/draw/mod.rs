@@ -1017,7 +1017,6 @@ impl Scene3d {
     /// leaves out only those behind `cut-y` or the `clip` plane.
     pub fn plan(&self, logical: (u32, u32), info: impl Fn(&Draw3d) -> DrawInfo) -> Vec<(usize, crate::mesh::Mat4)> {
         use crate::mesh;
-        let vp = self.camera_proj(logical);
         let cam = &self.camera;
         // Distance (squared) for a perspective camera; depth along the view
         // for an orthographic one, where every ray is parallel.
@@ -1027,61 +1026,88 @@ impl Scene3d {
             let v = mesh::sub(p, cam.pos);
             mesh::dot(v, if ortho { ahead } else { v })
         };
-        // Meshes are culled against what shows: the view volume, or only its
-        // part inside the clip box (a `scissor` group's, or a clip scrolled
-        // partly out).
-        let vp = match self.clip {
-            Some(c) if c[2] <= c[0] || c[3] <= c[1] => return Vec::new(),
-            Some(c) => mesh::mul(&box_zoom(c, self.rect.unwrap_or(c)), &vp),
-            None => vp,
-        };
-        let mut opaque: Vec<(f32, u64, f32, usize, mesh::Mat4)> = Vec::new();
+        let Some(volume) = self.volume(logical) else { return Vec::new() };
+        // (its batch, or a place after every batch's for a single mesh; how near; index).
+        let mut opaque: Vec<(u32, f32, u32)> = Vec::new();
+        // How near a batch's nearest item is, by the batch's number.
+        let mut nearest: Vec<f32> = Vec::new();
         let mut clear = Vec::new();
         let mut boards: Vec<(f32, usize, mesh::Mat4)> = Vec::new();
         let mut glow = Vec::new();
         for (i, d) in self.draws.iter().enumerate() {
-            if !d.in_band(cam.pos) {
-                continue;
-            }
-            let model = match d.billboard {
-                Some(b) => mesh::billboard_matrix(cam, b.pos, b.size, b.pivot, b.lock_y),
-                None => d.model,
-            };
             let inf = info(d);
-            let centre = match inf.bounds {
-                Some((lo, hi)) => {
-                    if mesh::outside_view(&mesh::mul(&vp, &model), lo, hi) || cam.clip.is_some_and(|c| mesh::behind_clip(&model, lo, hi, c)) {
-                        continue;
-                    }
-                    mesh::transform_point(&model, [0, 1, 2].map(|k| (lo[k] + hi[k]) / 2.0))
-                }
-                None => [model[12], model[13], model[14]],
-            };
+            let Some((model, centre)) = self.shown(&volume, d, inf.bounds) else { continue };
             match d.billboard {
                 _ if d.blend == Blend::Add => glow.push((i, model)),
                 Some(b) => boards.push((dist(b.pos), i, model)),
                 // A shader may make any pixel see-through.
                 None if !d.is_opaque(inf.see_through) => clear.push((i, model)),
                 // A single mesh is a unit of its own; a batch's items share one.
-                None => opaque.push((0.0, if d.batch > 0 { d.batch as u64 } else { (1 << 32) + i as u64 }, dist(centre), i, model)),
+                None => {
+                    let near = dist(centre);
+                    if d.batch > 0 {
+                        let b = d.batch as usize;
+                        if nearest.len() <= b {
+                            nearest.resize(b + 1, f32::NAN);
+                        }
+                        nearest[b] = nearest[b].min(near);
+                    }
+                    opaque.push((if d.batch > 0 { d.batch } else { SINGLE + i as u32 }, near, i as u32));
+                }
             }
         }
-        // A batch is as near as its nearest item.
-        let mut nearest: HashMap<u64, f32> = HashMap::new();
-        for o in &opaque {
-            nearest.entry(o.1).and_modify(|d| *d = d.min(o.2)).or_insert(o.2);
-        }
-        for o in &mut opaque {
-            o.0 = nearest[&o.1];
-        }
-        opaque.sort_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)).then(a.2.total_cmp(&b.2)).then(a.3.cmp(&b.3)));
+        // The unit's nearness, the unit, its own nearness and its index, in one number:
+        // sorted as small keys, and the matrices stay where they are.
+        let mut order: Vec<u128> = opaque
+            .into_iter()
+            .map(|(unit, near, i)| {
+                let first = if unit < SINGLE { nearest[unit as usize] } else { near };
+                [sort_bits(first), unit, sort_bits(near), i].into_iter().fold(0, |k, part| (k << 32) | part as u128)
+            })
+            .collect();
+        order.sort_unstable();
         // Stable: billboards as far as each other keep their command order.
         boards.sort_by(|a, b| b.0.total_cmp(&a.0));
-        let mut out: Vec<(usize, mesh::Mat4)> = opaque.into_iter().map(|o| (o.3, o.4)).collect();
+        let mut out: Vec<(usize, mesh::Mat4)> = Vec::with_capacity(order.len() + clear.len() + boards.len() + glow.len());
+        out.extend(order.into_iter().map(|k| k as u32 as usize).map(|i| (i, self.draws[i].model)));
         out.extend(clear);
         out.extend(boards.into_iter().map(|b| (b.1, b.2)));
         out.extend(glow);
         out
+    }
+
+    /// What of the world shows, for `shown`: the view volume, or only its part
+    /// inside the clip box (a `scissor` group's, or a clip scrolled partly
+    /// out). None: an empty box, which shows nothing.
+    pub fn volume(&self, logical: (u32, u32)) -> Option<crate::mesh::Volume> {
+        let vp = self.camera_proj(logical);
+        match self.clip {
+            Some(c) if c[2] <= c[0] || c[3] <= c[1] => None,
+            Some(c) => Some(crate::mesh::Volume::new(&crate::mesh::mul(&box_zoom(c, self.rect.unwrap_or(c)), &vp))),
+            None => Some(crate::mesh::Volume::new(&vp)),
+        }
+    }
+
+    /// A draw's model matrix (a billboard's turned to the camera) and its
+    /// centre in the world, or None when `plan` leaves it out. `bounds`:
+    /// `DrawInfo::bounds`.
+    pub fn shown(&self, volume: &crate::mesh::Volume, d: &Draw3d, bounds: Option<([f32; 3], [f32; 3])>) -> Option<(crate::mesh::Mat4, [f32; 3])> {
+        use crate::mesh;
+        let cam = &self.camera;
+        if !d.in_band(cam.pos) {
+            return None;
+        }
+        let model = match d.billboard {
+            Some(b) => mesh::billboard_matrix(cam, b.pos, b.size, b.pivot, b.lock_y),
+            None => d.model,
+        };
+        let Some((lo, hi)) = bounds else { return Some((model, [model[12], model[13], model[14]])) };
+        let placed = mesh::Placed::new(&model, lo, hi);
+        if volume.misses(&placed) || cam.clip.is_some_and(|c| mesh::behind_clip(&model, lo, hi, c)) {
+            return None;
+        }
+        let centre = placed.centre;
+        Some((model, centre))
     }
 
     /// The camera's view-projection on a canvas of `logical` size: over the
@@ -1103,6 +1129,15 @@ impl Scene3d {
         ];
         crate::mesh::mul(&squeeze, &vp)
     }
+}
+
+/// In `Scene3d::plan`, a single mesh's number is this plus its index, after every batch's.
+const SINGLE: u32 = 1 << 31;
+
+/// Whole numbers that sort as `f32::total_cmp` does.
+fn sort_bits(f: f32) -> u32 {
+    let b = f.to_bits();
+    if b >> 31 == 1 { !b } else { b | 1 << 31 }
 }
 
 /// Clip space over `rect` (x0 y0 x1 y1) -> clip space over the box `clip`
