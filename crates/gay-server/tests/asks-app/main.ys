@@ -13,6 +13,10 @@ routes =::
 - [GET, /branch, branch]
 - [GET, /when, when-ask]
 - [GET, /blob, blob]
+- [POST, /echo, echo]
+
+# A plain value: the client's own data.
+defn echo(req): req.body
 
 defasks token(req):
   hex =: ask(fetch('https://api.example.com/hex'))

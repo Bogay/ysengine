@@ -182,7 +182,7 @@ defn- impl-key(k v cx):
   cond:
     w == "doctype": str("<!DOCTYPE " impl-text((v || "html") cx) ">")
     w == "raw": if(nil?(v) "" str(v))
-    w == "comment": str("<!-- " clojure::string/replace(str(v) "--" "- -") " -->")
+    w == "comment": str("<!-- " clojure::string/replace(clojure::string/replace(str(v) "--" "- -") ">" "&gt;") " -->")
     w == "include": impl-tpl-only(k cx \(str("{{> " r "}}")))
     w == "block": impl-tpl-only(k cx \(str("{{#block " r "}}" impl-node(v cx) "{{/block}}")))
     w == "extends": impl-tpl-only(k cx \(str("{{#extends " r "}}" impl-node(v cx) "{{/extends}}")))

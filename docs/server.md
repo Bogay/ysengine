@@ -284,8 +284,8 @@ As the block runs, each line's value is looked at:
 
 `when`, `when-not`, `if` and `do` inside a block are blocks too. An ask must be a line's
 whole value: `str('cs_' ask(..))` can't wait for the answer, and is an error when the
-block compiles. A plain value that is a map with a `"reply"` or `"ask"` key counts as a
-reply or an ask, so keep such data inside another map.
+block compiles. Only what the prelude's functions make counts as a reply or an ask: a map
+of your own is a plain value, also with a key named `"reply"` or `"ask"`.
 
 Lists, one item at a time (each item's asks finish before the next starts; for asks at
 once use `ask-all`):
