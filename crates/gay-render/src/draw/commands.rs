@@ -419,13 +419,13 @@ impl<'a> Builder<'a> {
         let start = |b: &mut Self| {
             b.cut = true;
             b.stage += 2;
-            Scene3d { split: Some(b.batches.len()), clip: b.clip, rect: b.rect, order: b.stage - 1, ..Default::default() }
+            Scene3d { split: Some(b.batches.len()), clip: b.clip, rect: b.rect, order: b.stage - 1, draws: b.kept.spare_draws(), ..Default::default() }
         };
         match self.pass {
             None => {
                 if self.scene.split.is_none() {
                     let s = start(self);
-                    (self.scene.split, self.scene.order) = (s.split, s.order);
+                    (self.scene.split, self.scene.order, self.scene.draws) = (s.split, s.order, s.draws);
                 }
                 (&mut self.scene, None)
             }

@@ -158,6 +158,7 @@ impl Gpu {
             for (slot, id) in self.draw_offscreen(&view, px, logical, [0.0; 4], &l.batches, &l.lights, &l.scenes3d, &l.posts) {
                 ids[slot as usize] = id;
             }
+            self.kept_lists.take_back(l.scenes3d);
             ids.push(out);
         }
         ids

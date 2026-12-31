@@ -423,7 +423,8 @@ impl Gpu {
         let mut start = 0;
         while start < plan.len() {
             let mut end = start + 1;
-            while end < plan.len() && state(end) == state(start) {
+            let first = state(start);
+            while end < plan.len() && state(end) == first {
                 end += 1;
             }
             runs.push((start, end));
@@ -502,7 +503,8 @@ impl Gpu {
             if let Some(b) = &ebuf {
                 pass.set_vertex_buffer(2, b.slice(..));
             }
-            let mut pipeline = None;
+            // What is set already: most runs share their image or their mesh with the one before.
+            let (mut pipeline, mut image, mut mesh) = (None, None, None);
             for i in run_range {
                 let (start, end) = runs[i];
                 let d = &scene.draws[plan[start].0];
@@ -521,17 +523,23 @@ impl Gpu {
                 if let Some(ib) = &ibinds[i] {
                     pass.set_bind_group(3, ib, &[]);
                 }
-                pass.set_bind_group(1, self.tex_bind3d(d), &[]);
+                let bind = self.tex_bind3d(d);
+                if !image.replace(bind).is_some_and(|b| std::ptr::eq(b, bind)) {
+                    pass.set_bind_group(1, bind, &[]);
+                }
                 if let (Some((first, count)), Some((vb, ib))) = (strips[start], &ribbon_bufs) {
                     pass.set_vertex_buffer(0, vb.slice(..));
                     pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
                     pass.draw_indexed(first..first + count, 0, start as u32..end as u32);
+                    mesh = None;
                     continue;
                 }
                 let Some(m) = self.meshes.get(d.mesh as usize) else { continue };
                 if let Some((vb, ib)) = &m.buffers {
-                    pass.set_vertex_buffer(0, vb.slice(..));
-                    pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                    if mesh.replace(d.mesh) != Some(d.mesh) {
+                        pass.set_vertex_buffer(0, vb.slice(..));
+                        pass.set_index_buffer(ib.slice(..), wgpu::IndexFormat::Uint32);
+                    }
                     pass.draw_indexed(index_range(d.range, m.count), 0, start as u32..end as u32);
                 }
             }

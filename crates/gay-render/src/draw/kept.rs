@@ -40,6 +40,9 @@ pub struct KeptLists {
     next_rects: usize,
     meshes: Vec<KeptMeshes>,
     next_meshes: usize,
+    /// Empty lists for the next scenes' draws, the longest last: filling a new one
+    /// copies its thousands of draws each time it grows.
+    draws: Vec<Vec<Draw3d>>,
 }
 
 impl KeptLists {
@@ -49,6 +52,24 @@ impl KeptLists {
         self.rects.truncate(self.next_rects);
         self.meshes.truncate(self.next_meshes);
         (self.next_riders, self.next_rects, self.next_meshes) = (0, 0, 0);
+        // More than this frame had scenes for.
+        self.draws.clear();
+    }
+
+    /// Take back the draws of scenes that are drawn.
+    pub fn take_back(&mut self, scenes: impl IntoIterator<Item = Scene3d>) {
+        for mut draws in scenes.into_iter().map(|s| s.draws) {
+            if draws.capacity() > 0 && draws.capacity() <= draws.len().max(256) * 4 {
+                draws.clear();
+                self.draws.push(draws);
+            }
+        }
+        self.draws.sort_by_key(Vec::capacity);
+    }
+
+    /// An empty list for a new scene's draws.
+    pub(super) fn spare_draws(&mut self) -> Vec<Draw3d> {
+        self.draws.pop().unwrap_or_default()
     }
 
     /// The next path's entry in a `riders` command.
@@ -294,5 +315,28 @@ impl KeptMeshes {
             (self.from, self.placed) = (held, placed);
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn spare_draws_go_when_no_scene_takes_them() {
+        let mut kept = KeptLists::default();
+        let scene = |draws| Scene3d { draws, ..Default::default() };
+        // Two scenes, then one, then none.
+        kept.take_back([scene(Vec::with_capacity(900)), scene(Vec::with_capacity(1000))]);
+        let one = kept.spare_draws();
+        assert!(one.is_empty() && one.capacity() >= 1000);
+        kept.end_frame();
+        kept.take_back([scene(one)]);
+        assert_eq!(kept.draws.len(), 1);
+        kept.end_frame();
+        assert!(kept.draws.is_empty());
+        // One that is far too long for what it held.
+        kept.take_back([scene(Vec::with_capacity(5000))]);
+        assert!(kept.draws.is_empty());
     }
 }
