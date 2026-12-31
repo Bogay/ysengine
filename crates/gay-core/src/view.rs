@@ -378,6 +378,10 @@ mod tests {
         assert_eq!(y.is_null(), Node::is_null(j), "{j}");
         assert_eq!(y.len(), Node::len(j), "{j}");
         assert_eq!(y.is_map(), j.is_object(), "{j}");
+        if let Some(n) = y.numbers() {
+            let want: Vec<f32> = Node::items(j).unwrap().map(|x| Node::as_f64(x).unwrap() as f32).collect();
+            assert_eq!(n, want, "{j}");
+        }
         if let (Some(a), Some(b)) = (y.items(), Node::items(j)) {
             let (a, b): (Vec<_>, Vec<_>) = (a.collect(), b.collect());
             assert_eq!(a.len(), b.len());
@@ -445,6 +449,24 @@ mod tests {
         }
         assert_eq!(View::Ysc(YscValue::Nil).len(), 0);
         assert_eq!(View::Ysc(YscValue::Int(1)).to_json(), vec![json!(1)]);
+    }
+
+    #[test]
+    fn a_packed_list_of_numbers_is_read_in_one_go() {
+        let ys = crate::ysc_backend::Ysc::new();
+        let packed = |src: &str| {
+            let v = ys.eval_value(&format!("!ys-0\n=>: !clj |\n  {src}\n")).unwrap();
+            let mut bytes = Vec::new();
+            gay_ys_host::pack::pack(&v, &mut bytes);
+            same(crate::packed::Packed::new(&bytes), &ysc_to_json(&v));
+            crate::packed::Packed::new(&bytes).numbers()
+        };
+        assert_eq!(packed("[1 -2.5 3]"), Some(vec![1.0, -2.5, 3.0]));
+        assert_eq!(packed("[]"), Some(vec![]));
+        // The last two are as long as three numbers.
+        for other in ["[1 nil 3]", "{:a 1}", "7", "[1 [2]]", "[1 \"four\" 2]", "[1 2 \"four\"]"] {
+            assert_eq!(packed(other), None, "{other}");
+        }
     }
 
     #[test]

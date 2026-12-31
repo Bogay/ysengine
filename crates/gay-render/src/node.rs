@@ -45,6 +45,12 @@ pub trait Node<'a>: Copy + 'a {
         None
     }
 
+    /// A list of numbers as f32s, for one that can be read in one go. None: read
+    /// its `items`, which says nothing about what is in it.
+    fn numbers(self) -> Option<Vec<f32>> {
+        None
+    }
+
     fn is_map(self) -> bool {
         self.entries().is_some()
     }
@@ -105,6 +111,9 @@ impl<'a> Node<'a> for &'a serde_json::Value {
 /// A list of numbers as f32s, skipping what isn't a number (empty when `v`
 /// is not a list).
 pub fn nums<'a, N: Node<'a>>(v: Option<N>) -> Vec<f32> {
+    if let Some(all) = v.and_then(N::numbers) {
+        return all;
+    }
     v.and_then(N::items).map(|a| a.filter_map(N::as_f64).map(|x| x as f32).collect()).unwrap_or_default()
 }
 
