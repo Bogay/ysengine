@@ -39,7 +39,8 @@ take from a secure page, for the whole site); on plain http it is `sid`.
 | `session/need-account` | middleware for a route: signed in, or a 303 to `/sign-in?next=<this page>` |
 | `session/start(req account answer)` | `answer`, after starting a session for `account` (any data; a map's `"id"` names it). Always a new id, so an id planted before sign-in is worthless after it; the request's old session ends. |
 | `session/end(req answer)` | sign out: the session ends, the cookie expires |
-| `session/end-all(req account answer)` | every session of `account` ends (sign out everywhere, a new password) |
+| `session/end-all(req account answer)` | every session of `account` ends (sign out everywhere) |
+| `session/end-others(req account answer)` | every session of `account` ends but this request's (a new password) |
 | `session/safe-next(next)` | `next` when it is a path on this site (`/levels/3?x=1`), else `/`: use it for the redirect after sign-in |
 | `session/cookie(req name)` | a request's cookie, or nil |
 | `session/set-cookie(answer name value opts)` | `answer` setting a cookie; opts `"max-age"`, `"path"` (`/`), `"http-only"` (true), `"same-site"` (`Lax`), `"secure"` |
@@ -55,7 +56,9 @@ POST, PUT, PATCH or DELETE that carries the session cookie must
    with `same-secret`).
 
 Otherwise it is a 403. A request without the session cookie (a game with a Bearer
-token) has no credential the browser added by itself, so it passes. GET handlers must
+token) has no credential the browser added by itself, so it passes. A form post without an
+`Authorization` header is the exception: it must come from this site too, or another site's page
+could sign a visitor in to an account of its own. GET handlers must
 not change anything.
 
 | Name | |

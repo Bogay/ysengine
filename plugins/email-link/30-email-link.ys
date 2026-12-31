@@ -34,7 +34,7 @@ defn email-link/send(req address next k):
     not(email/address?(to)): auth/fail(k 'that is not an e-mail address')
     empty?(auth/public-url(req)): auth/fail(k 'no PUBLIC_URL is set')
     else:
-      email-link-limited req 'ip' req.ip:
+      email-link-limited req 'ip' rate/by-ip(req):
         \(email-link-limited(req 'address' to \(email-link-new(req to next k)) k))
         k
 

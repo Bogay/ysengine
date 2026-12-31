@@ -31,6 +31,14 @@
   request: {method: POST, path: /api/note, headers: {authorization: Bearer t, sec-fetch-site: cross-site}}
   reply: {status: 200, json: {saved: true, by: null}}
 
+- name: a form from another site is refused with nobody signed in
+  request:
+    method: POST
+    path: /sign-in
+    headers: {content-type: application/x-www-form-urlencoded, sec-fetch-site: cross-site}
+    body: name=ann
+  reply: {status: 403}
+
 - name: sign-in sets the session cookie
   request: {method: POST, path: /sign-in, body: {name: ann}}
   reply: {status: 303, headers: {location: /}}

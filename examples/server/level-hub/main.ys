@@ -197,6 +197,10 @@ views =:
             - a#link-github(href=/auth/github?next=/settings): Link GitHub
         - form(method=post action=/settings/password):
           - input(type=hidden name=csrf value="{{csrf}}"):
+          - if ways.password:
+            - label:
+              - 'Current password '
+              - input(name=current type=password required autocomplete=current-password):
           - label:
             - 'New password '
             - input(name=password type=password required minlength=8 autocomplete=new-password):
@@ -468,7 +472,11 @@ defn settings-after(req ok-text):
       settings-page(req 200 merge(hash-map('notice' ok-text) select-keys(r ['secret' 'secret-label'])))
       settings-page(req 400 hash-map('error' get(r 'error')))
 
-defn set-password(req): auth/set-password(req req.account get(req.body 'password') settings-after(req 'Password set.'))
+# A new password ends the account's other sessions and takes its API tokens away.
+defn set-password(req):
+  after-it =: settings-after(req 'Password set. Other browsers and games have to sign in again.')
+  auth/set-password req req.account get(req.body 'current') get(req.body 'password'):
+    \(if(get(_ 'ok') session/end-others(req req.account after-it(_)) after-it(_)))
 
 defn unlink(req): auth/unlink(req.account req.params.provider settings-after(req 'Unlinked.'))
 
