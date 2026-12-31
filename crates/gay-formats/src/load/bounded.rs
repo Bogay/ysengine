@@ -13,8 +13,8 @@ const MAX_VALUES: usize = 250_000;
 /// How deep they may nest. serde_yaml_ng gives up here too, but only once it has read the text.
 const MAX_DEPTH: usize = 128;
 
-/// `text` as [`Yaml`] reads it, or an error when it has more than [`MAX_VALUES`], nests deeper than
-/// [`MAX_DEPTH`], or its data would be larger than a text of this length can write without aliases.
+/// `text` as [`Yaml`] reads it, or an error when it has more than `MAX_VALUES`, nests deeper than
+/// `MAX_DEPTH`, or its data would be larger than a text of this length can write without aliases.
 /// Aliases that stay within that are fine.
 pub fn bounded_yaml(text: &str) -> Result<Value, LoadError> {
     // The parser fills in every tag's prefix before any count could stop it.
@@ -134,6 +134,15 @@ mod tests {
     fn dense_and_deep_texts_are_refused_before_they_are_read() {
         assert!(bounded_yaml(&format!("[{}]", "1,".repeat(MAX_VALUES - 1))).is_ok());
         assert!(bounded_yaml(&format!("[{}]", "1,".repeat(MAX_VALUES))).unwrap_err().0.contains("values"));
+        // Far past it, the parser stops while it still looks for the end of the list.
+        for dense in ["1,", "[],", "a: 1,"] {
+            let n = MAX_VALUES * 4;
+            assert!(bounded_yaml(&format!("[{}]", dense.repeat(n))).unwrap_err().0.contains("too many values"), "{dense}");
+        }
+        for (most, values) in [("[],", 1), ("a: ,", 3)] {
+            let n = MAX_VALUES / values - 1;
+            assert!(bounded_yaml(&format!("[{}]", most.repeat(n))).is_ok(), "{most}");
+        }
         let nested = |n: usize| ["[".repeat(n), "]".repeat(n)].concat();
         assert!(bounded_yaml(&nested(MAX_DEPTH - 1)).is_ok());
         for deep in [nested(MAX_DEPTH + 1), "{a: ".repeat(MAX_DEPTH + 1), "- ".repeat(MAX_DEPTH + 1)] {

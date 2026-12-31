@@ -268,6 +268,8 @@ pub struct Parser {
     tokens: Vec<Token>,
     tokens_head: usize,
     tokens_parsed: usize,
+    /// The most tokens read ahead: a flow collection may turn out to be a key, so all of it is.
+    ahead_max: usize,
     token_available: bool,
     indent: isize,
     indents: Vec<isize>,
@@ -298,6 +300,7 @@ impl Parser {
             tokens: Vec::new(),
             tokens_head: 0,
             tokens_parsed: 0,
+            ahead_max: usize::MAX,
             token_available: false,
             indent: 0,
             indents: Vec::new(),
@@ -356,8 +359,10 @@ impl Parser {
     }
 
     /// Whether the input is YAML of at most `values` values and aliases, nested at most `depth` deep.
-    /// Keeps nothing, and stops at the first event past a limit.
+    /// Keeps only the tokens it reads ahead, and stops at the first event past a limit.
     pub fn within(mut self, values: usize, depth: usize) -> Result<bool> {
+        // `[],` has the most tokens for a value. The rest are the start and end of the text.
+        self.ahead_max = values.saturating_mul(3).saturating_add(16);
         self.read_input()?;
         let (mut seen, mut deep) = (0, 0usize);
         while !self.stream_end_produced && self.state != State::End {
