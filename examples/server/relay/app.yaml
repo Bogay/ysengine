@@ -36,7 +36,7 @@ actors:
     # Inputs also as datagrams, in fixed rooms (main.ys offer-wt).
     webtransport: true
     # 16 seats and 32 spectators, and some room for sockets still saying hello.
-    # The rooms of one address keep at most half of logs-mb: per-ip * log-mb.
+    # Keep per-ip * log-mb well below logs-mb: rooms share it.
     limits: {sockets: 64, per-ip: 16, actors: 1000, log-mb: 32, logs-mb: 1024}
     messages:
       hello:

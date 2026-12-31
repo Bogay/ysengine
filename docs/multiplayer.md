@@ -310,9 +310,8 @@ drops a room's log. From then on a disconnect ends the game: the others hear `le
 and a player who comes back gets an error. A room with [open seats](#open-seats)
 plays on, but takes nobody new and is listed as full. A native relay also caps the
 logs of all its rooms together at 1 GiB: past that, a room that would grow its
-log drops it instead. One address has at most 16 connections to rooms, so its
-rooms fill at most half of that. (A Cloudflare room keeps its log in its own storage.)
-The numbers are app.yaml `limits` (`log-mb`, `logs-mb`, `per-ip`).
+log drops it instead. One address has at most 16 connections to rooms. (A Cloudflare
+room keeps its log in its own storage.) The numbers are app.yaml `limits` (`log-mb`, `logs-mb`, `per-ip`).
 
 A player reconnecting mid-game to a relay that no longer has the game (it
 restarted, losing its rooms) is told "has no game to go back to" rather than

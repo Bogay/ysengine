@@ -581,6 +581,17 @@ async fn send(ws: &mut WebSocketStream<hyper_util::rt::TokioIo<hyper::upgrade::U
     }
 }
 
+/// Send `error`, if any, and a close frame; false when the client doesn't take them in [`DRAIN`].
+async fn close(ws: &mut WebSocketStream<hyper_util::rt::TokioIo<hyper::upgrade::Upgraded>>, code: CloseCode, why: String, error: Option<Message>) -> bool {
+    let frames = async {
+        if let Some(m) = error {
+            let _ = ws.send(m).await;
+        }
+        let _ = ws.close(Some(CloseFrame { code, reason: why.into() })).await;
+    };
+    tokio::time::timeout(DRAIN, frames).await.is_ok()
+}
+
 /// Serve one socket once its connection is a WebSocket: frames in (checked,
 /// then to the actor), text and closes out, a ping every 30 s.
 pub async fn serve(io: hyper::upgrade::Upgraded, joined: Joined, query: Json, cfg: ActorConfig) {
@@ -620,18 +631,20 @@ pub async fn serve(io: hyper::upgrade::Upgraded, joined: Joined, query: Json, cf
                             }
                         }
                         Frame::Close(c, why) => {
-                            if !send(&mut ws, Message::text(error_frame(&why)), &told).await {
+                            code = c;
+                            let error = Message::text(error_frame(&why));
+                            if !close(&mut ws, CloseCode::from(c.number()), why, Some(error)).await {
                                 break;
                             }
-                            let _ = ws.close(Some(CloseFrame { code: CloseCode::from(c.number()), reason: why.into() })).await;
-                            code = c;
                             closing = Some(Instant::now());
                         }
                     }
                 }
                 Some(Ok(Message::Binary(_))) if closing.is_none() => {
-                    let _ = ws.close(Some(CloseFrame { code: CloseCode::Unsupported, reason: "text frames only".into() })).await;
                     code = Code::Unsupported;
+                    if !close(&mut ws, CloseCode::Unsupported, "text frames only".into(), None).await {
+                        break;
+                    }
                     closing = Some(Instant::now());
                 }
                 Some(Ok(Message::Close(f))) => {
@@ -657,8 +670,10 @@ pub async fn serve(io: hyper::upgrade::Upgraded, joined: Joined, query: Json, cf
                 Some(Out::Close(c, why)) => {
                     // What it still had to say goes nowhere now.
                     held = None;
-                    let _ = ws.close(Some(CloseFrame { code: CloseCode::from(c.number()), reason: why.into() })).await;
                     code = c;
+                    if !close(&mut ws, CloseCode::from(c.number()), why, None).await {
+                        break;
+                    }
                     closing = Some(Instant::now());
                 }
                 None => break,
