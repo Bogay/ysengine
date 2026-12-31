@@ -130,7 +130,7 @@ impl Code {
             Op::Take { r: x, .. } => *x == s,
             Op::Load { src, .. } | Op::JumpIfNot { c: src, .. } | Op::Ret(src) | Op::GetSym { a: src, .. } => r(src),
             Op::Prim { a, b, .. } | Op::CmpJump { a, b, .. } | Op::Index { a, b, .. } | Op::Nth { a, b, .. }
-            | Op::Get { a, b, .. }            | Op::Eq { a, b, .. } | Op::EqJump { a, b, .. } => r(a) || r(b),
+            | Op::Get { a, b, .. } | Op::Eq { a, b, .. } | Op::EqJump { a, b, .. } => r(a) || r(b),
             Op::Call { f, .. } => *f == s,
             _ => false,
         }) || self.subs.iter().any(|c| c.reads(s))
@@ -352,13 +352,11 @@ impl C {
     /// The operands of an op that answers a core native's call, read in
     /// place, and its `free`: a value nobody reads again is dropped with the
     /// call, as the native would, so that what it holds can change in place.
+    /// `a`'s last read may be inside `b`: `nth(v v.n)`.
     fn src2_free(&mut self, a: &Expr, b: &Expr) -> (Src, Src, u8) {
         let (sa, sb) = self.src2(a, b);
-        let bit = |e: &Expr, s: Src, bit: u8| match (e, s) {
-            (Expr::Local(i), Src::R(r)) if *i == r => 0,
-            (_, Src::R(_)) => bit,
-            _ => 0,
-        };
+        let again = |e: &Expr, s: Src| matches!(e, Expr::Local(i) if s == Src::R(*i) && !last_ref(b, *i));
+        let bit = |e: &Expr, s: Src, bit: u8| if matches!(s, Src::R(_)) && !again(e, s) { bit } else { 0 };
         (sa, sb, bit(a, sa, 1) | bit(b, sb, 2))
     }
 
@@ -688,8 +686,8 @@ fn put(slot: &mut Value, v: Value) {
     }
 }
 
-// What `Op::Index`, `Op::Nth`, `Op::Get` and `Op::Eq` answer, apart from `run`: with their
-// code in it, its loop is slower in a browser for every op.
+// What `Op::Index`, `Op::Nth`, `Op::Get` and `Op::Eq` answer, apart from `run`:
+// with their code in it, its loop is slower in a browser for every op.
 
 /// `x.k`, as the native `get+` answers it.
 #[inline(never)]

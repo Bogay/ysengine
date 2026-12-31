@@ -314,6 +314,8 @@ Bramblekeep and 5% fewer in Nightglow. In a browser the updates of the four big 
 `crates/gay-ys/src/vm.rs`): with it inside, the desktop is as fast, but a browser runs every
 operation slower. Joining other operations that often follow each other gains little: no pair
 makes up more than 6% of what runs, and which pairs are common differs from game to game.
+A game's own `nth`, `get` or `==` is called as before. As with `+` and `<`, a change to the
+engine's own one with `alter-var-root` isn't seen by code that calls it by name.
 
 It replaced a tree evaluator, which walked the compiled expression tree: the default from
 0.4.0, the only core from 0.5.0. `crates/gay-ys/tests/vm.rs` checks the VM against the

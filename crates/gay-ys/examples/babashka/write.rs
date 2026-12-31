@@ -154,7 +154,7 @@ impl Writer {
 
     /// The special forms and macros, which may give any kind.
     fn form(&mut self, kind: Kind, d: usize) -> String {
-        match self.below(21) {
+        match self.below(23) {
             0 | 1 => format!("(if {} {} {})", self.of(Truth, d), self.of(kind, d), self.of(kind, d)),
             2 => {
                 let k = [Num, Str, Nums, Map][self.below(4)];
@@ -174,13 +174,22 @@ impl Writer {
                     format!("(let [{{{} \"x\" {} \"y\" :or {{{} 5}}}} {x}] {})", n[0], n[1], n[1], w.of(kind, d))
                 })
             }
+            20 => {
+                let x = self.of(Nums, d);
+                self.with(&[Num, Num], |w, n| format!("(let [[{} {}] {x}] {})", n[0], n[1], w.of(kind, d)))
+            }
+            21 => {
+                let k = [Num, Str, Nums, Strs, Map, Set][self.below(6)];
+                format!("(if (= {} {}) {} {})", self.of(k, d), self.of(k, d), self.of(kind, d), self.of(kind, d))
+            }
             5 => format!("(do (tap 0 {}) {})", self.below(90) + 100, self.of(kind, d)),
             6 | 7 => {
                 let (from, turns) = (self.of(kind, d), 1 + self.below(4));
                 self.with(&[Num, kind], |w, n| {
                     let (stop, next) = (w.of(Truth, d / 2), w.of(kind, d));
                     let (i, x) = (&n[0], &n[1]);
-                    format!("(loop [{i} 0 {x} {from}] (if (or (>= {i} {turns}) {stop}) {x} (recur (inc {i}) {next})))")
+                    // `from` comes first: `i` may be a name that it reads.
+                    format!("(loop [{x} {from} {i} 0] (if (or (>= {i} {turns}) {stop}) {x} (recur {next} (inc {i}))))")
                 })
             }
             8 => format!("(try {} (catch Exception e {}))", self.of(kind, d), self.of(kind, d)),
@@ -249,7 +258,7 @@ impl Writer {
     }
 
     fn num(&mut self, d: usize) -> String {
-        match self.below(27) {
+        match self.below(35) {
             0..=5 => {
                 let op = self.pick(&["+", "add+", "-", "sub+", "*", "mul+", "max", "min", "quot", "rem", "mod"]);
                 match op.as_str() {
@@ -289,12 +298,24 @@ impl Writer {
             20 => format!("((comp inc {}) {})", self.func(&[Num], Num, d), self.of(Num, d)),
             21 => format!("((partial + {}) {})", self.of(Num, d), self.of(Num, d)),
             22 => format!("(compare {} {})", self.of(Num, d), self.of(Num, d)),
+            27 | 28 => format!("(nth {} {})", self.of(Nums, d), self.pick(PLACES)),
+            // The list's name is read again for the place.
+            29 => match self.name(Nums) {
+                Some(v) => format!("(nth {v} (dec (count {v})))"),
+                None => format!("(nth {} 0 nil)", self.of(Nums, d)),
+            },
+            30 => format!("(get {} {})", self.of(Map, d), self.pick(KEYS)),
+            31 => format!("(get {} {})", self.of(Nums, d), self.pick(PLACES)),
+            33 => format!("(get+ {} {})", self.of(Nums, d), self.pick(PLACES)),
+            34 => format!("(get+ {} {})", self.of(Map, d), self.pick(KEYS)),
+            32 => format!("(get {} {})", self.of(Set, d), self.of(Num, d)),
             _ => format!("(reduce {} {})", self.func(&[Num, Num], Num, d), self.of(Nums, d)),
         }
     }
 
     fn truth(&mut self, d: usize) -> String {
-        match self.below(12) {
+        match self.below(13) {
+            12 => format!("(= {} {})", self.of(Num, d), self.of(Num, d)),
             0..=2 => {
                 let op = self.pick(&["<", ">", "<=", ">=", "==", "=", "not="]);
                 format!("({op} {} {})", self.of(Num, d), self.of(Num, d))
@@ -324,7 +345,10 @@ impl Writer {
     }
 
     fn str(&mut self, d: usize) -> String {
-        match self.below(12) {
+        match self.below(15) {
+            14 => format!("(str (get+ {} {}))", self.of(Strs, d), self.pick(PLACES)),
+            12 => format!("(str (nth {} {}))", self.of(Str, d), self.pick(PLACES)),
+            13 => format!("(str (get {} {}))", self.of(Str, d), self.pick(PLACES)),
             0 | 1 => format!("(str {} {})", self.of(Str, d), self.of(Str, d)),
             2 => format!("(str (long {}))", self.of(Num, d)),
             3 => format!("(clojure.string/{} {})", self.pick(&["upper-case", "lower-case", "trim", "capitalize"]), self.of(Str, d)),

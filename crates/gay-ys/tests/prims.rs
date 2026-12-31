@@ -1,5 +1,6 @@
 //! The core operators compiled in place (`Expr::Prim`: `a + b`, `a < b`,
-//! `f.x` ...) and the natives with a VM op of their own (`nth`, `get`, `==`) must answer exactly as their natives do, errors included.
+//! `f.x` ...) and the natives with a VM op of their own (`nth`, `get`, `==`)
+//! must answer exactly as their natives do, errors included.
 //! Each case runs `(op a b)` (the in-place path) and `(apply op [a b])`
 //! (a call of the native) and compares the printed answers.
 
@@ -117,6 +118,7 @@ fn a_value_read_for_the_last_time_lets_go() {
         "(let [[m n] (pair 1)] (holders m))",
         "(let [p (pair 1) m (nth p 0)] (holders m))",
         "(holders (nth (pair 1) 0))",
+        "(let [t (hash-map 0 (hash-map \"x\" 1) 'n 0) m (get t (+ (get+ t 'n) 0))] (holders m))",
         "(let [t (table 1) m (get t \"m\")] (holders m))",
         "(holders (get+ (pair 1) 0))",
         "(let [p (pair 1) m (get+ p 0) i (get+ p 1)] (nth p i nil) (holders m))",

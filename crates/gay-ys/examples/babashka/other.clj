@@ -74,10 +74,12 @@
 
 ;; YS's names for the operators, on numbers.
 (def mul+ clojure.core/*) (def div+ /)
+;; YS's `c.k`, which reads a place in a list too.
 (defn get+ [c k]
-  (if (map? c)
-    (when-let [e (some (fn [k] (find c k)) [k (str k) (keyword k)])] (val e))
-    (get c k)))
+  (cond
+    (map? c) (when-let [e (some (fn [k] (find c k)) [k (str k) (keyword k)])] (val e))
+    (sequential? c) (nth c k nil)
+    :else (get c k)))
 
 (defn show [x]
   (cond (nil? x) "nil"
