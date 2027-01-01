@@ -157,3 +157,26 @@ fn the_editor_survives_a_runaway_game() {
     }
     let _ = std::fs::remove_dir_all(&fine);
 }
+
+/// `gay test` starts the game to load it, and a test starts it again with `test-init`. The meshes of
+/// the first start are let go, so both don't count against the limit. One start takes about 230 MB here.
+#[test]
+fn a_test_has_the_memory_of_one_start() {
+    let dir = gay_test_tmp::dir().join(format!("gay-test-meshes-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("tests")).unwrap();
+    let main = r#"!ys-0
+defn config(): hash-map("run" hash-map("memory-limit" 320))
+defn land(i): assoc(mesh-heightfield(str("land-" i) vec(repeat(40000 0)) 200 1 1) "colors" vec(repeat(160000 0.5)))
+defn init(env): apply(fx hash-map("n" 1) mapv(land range(12)))
+defn update(s in): s
+defn view(s): vector()
+"#;
+    std::fs::write(dir.join("main.ys"), main).unwrap();
+    std::fs::write(dir.join("tests/a.ys"), "!ys-0\ns =: test-init(1)\n=>: check(expect(\"starts\" s.n 1))\n").unwrap();
+    let mut c = engine();
+    c.arg("test").arg(&dir);
+    let out = run(c, Duration::from_secs(60), "a game with large meshes");
+    assert!(out.status.success(), "{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+    let _ = std::fs::remove_dir_all(&dir);
+}
