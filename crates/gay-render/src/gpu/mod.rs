@@ -220,8 +220,12 @@ pub struct Gpu {
     /// The bind groups `image_bind` made, by the views in them, so a shader
     /// whose images stay the same keeps its own from frame to frame.
     image_binds: std::cell::RefCell<ImageBinds>,
-    /// The buffer the 2D batches' vertices go in (`write_vertices`).
-    flat_verts: Option<wgpu::Buffer>,
+    /// What the draws in `pending` read, one after another (`frame_bytes`),
+    /// and how many bytes of it are taken.
+    frame_buf: Option<wgpu::Buffer>,
+    frame_used: u64,
+    /// The frame's commands so far, not sent yet (`submit_pending`).
+    pending: Vec<wgpu::CommandBuffer>,
     /// The last frame's vertex lists, emptied, for the next one to fill
     /// (`keep_verts`).
     spare_verts: Vec<Vec<Vertex>>,
@@ -479,6 +483,8 @@ struct GpuTimer {
     resolve: wgpu::Buffer,
     /// Readback buffers in turn, so a frame never waits on the GPU.
     reads: Vec<Readback>,
+    /// The readback the frame's commands copy into, until `read`.
+    resolved: Option<usize>,
     /// Nanoseconds per timestamp tick.
     period: f64,
     /// Queries this frame has used so far.
@@ -554,6 +560,7 @@ impl GpuTimer {
             set,
             resolve,
             reads,
+            resolved: None,
             period: queue.get_timestamp_period() as f64,
             used: Default::default(),
             last: None,
@@ -611,27 +618,32 @@ impl GpuTimer {
         }
     }
 
-    /// The frame's passes are submitted: resolve their timestamps and ask
-    /// for them back. When every readback is still in flight (the GPU is
-    /// frames behind), this frame goes untimed.
-    fn end(&mut self, device: &wgpu::Device, queue: &wgpu::Queue) {
+    /// The commands that resolve the frame's timestamps, to submit after its
+    /// passes and before `read`. When every readback is still in flight (the
+    /// GPU is frames behind), there are none and this frame goes untimed.
+    fn resolve(&mut self, device: &wgpu::Device) -> Option<wgpu::CommandBuffer> {
         use std::sync::atomic::Ordering;
         let used = self.used.get();
         if used == 0 {
-            return;
+            return None;
         }
-        let Some(r) = self.reads.iter_mut().find(|r| r.state.load(Ordering::Acquire) == FREE) else {
-            return;
-        };
-        let bytes = used as u64 * 8;
+        let at = self.reads.iter().position(|r| r.state.load(Ordering::Acquire) == FREE)?;
+        let r = &mut self.reads[at];
         let mut enc = device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("gpu timer") });
         enc.resolve_query_set(&self.set, 0..used, &self.resolve, 0);
-        enc.copy_buffer_to_buffer(&self.resolve, 0, &r.buf, 0, bytes);
-        queue.submit([enc.finish()]);
+        enc.copy_buffer_to_buffer(&self.resolve, 0, &r.buf, 0, used as u64 * 8);
         r.count = used;
+        self.resolved = Some(at);
+        Some(enc.finish())
+    }
+
+    /// Ask for the timestamps of the frame just submitted back.
+    fn read(&mut self) {
+        use std::sync::atomic::Ordering;
+        let Some(r) = self.resolved.take().map(|i| &self.reads[i]) else { return };
         r.state.store(PENDING, Ordering::Release);
         let state = r.state.clone();
-        r.buf.slice(..bytes).map_async(wgpu::MapMode::Read, move |res| {
+        r.buf.slice(..r.count as u64 * 8).map_async(wgpu::MapMode::Read, move |res| {
             state.store(if res.is_ok() { MAPPED } else { FREE }, Ordering::Release);
         });
     }

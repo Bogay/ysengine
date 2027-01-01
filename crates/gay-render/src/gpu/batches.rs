@@ -2,6 +2,10 @@
 
 use super::*;
 
+/// How many draws go in one submit: WebGL2 keeps all that a submit holds until
+/// it is done, and a street of fifty canvases in one took over 1 GB.
+const MAX_PENDING: usize = 32;
+
 impl Gpu {
     /// Take the vertex lists of batches that have been drawn, so the next
     /// frame fills the same memory: last first, since a `Builder` takes them
@@ -12,31 +16,67 @@ impl Gpu {
         self.spare_verts.iter_mut().for_each(Vec::clear);
     }
 
-    /// Put the batches' vertices, one batch after another, in the vertex
-    /// buffer kept for 2D: None when there are none. What is written goes in
-    /// just before the next submit, so each `draw_batches` (which ends with
-    /// one) can use the same buffer.
-    fn write_vertices(&mut self, batches: &[Batch]) -> Option<wgpu::Buffer> {
-        let bytes = batches.iter().map(|b| std::mem::size_of_val(&b.verts[..])).sum::<usize>() as u64;
+    /// Put `len` bytes, filled in by `fill`, in the buffer the frame's drawing
+    /// reads from, and return where: None for no bytes. Nothing that waits in
+    /// `pending` is written over, so many draws can go in one submit.
+    fn frame_bytes(&mut self, len: usize, fill: impl FnOnce(wgpu::WriteOnly<'_, [u8]>)) -> Option<(wgpu::Buffer, u64)> {
+        let bytes = len as u64;
         let size = wgpu::BufferSize::new(bytes)?;
-        if self.flat_verts.as_ref().is_none_or(|b| b.size() < bytes) {
+        if self.frame_buf.as_ref().is_none_or(|b| b.size() < self.frame_used + bytes) {
             let most = self.device.limits().max_buffer_size;
-            self.flat_verts = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("2d vertices"),
-                size: bytes.next_power_of_two().clamp(1 << 16, most).max(bytes),
-                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            let old = self.frame_buf.as_ref().map_or(0, |b| b.size());
+            self.frame_buf = Some(self.device.create_buffer(&wgpu::BufferDescriptor {
+                label: Some("frame data"),
+                size: bytes.max(old + 1).next_power_of_two().clamp(1 << 16, most).max(bytes),
+                usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_SRC | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             }));
+            self.frame_used = 0;
         }
-        let buf = self.flat_verts.clone()?;
-        let mut to = self.queue.write_buffer_with(&buf, 0, size)?;
-        let mut at = 0;
-        for b in batches {
-            let verts: &[u8] = bytemuck::cast_slice(&b.verts);
-            to.slice(at..at + verts.len()).copy_from_slice(verts);
-            at += verts.len();
+        let (buf, at) = (self.frame_buf.clone()?, self.frame_used);
+        let mut to = self.queue.write_buffer_with(&buf, at, size)?;
+        fill(to.slice(..));
+        drop(to);
+        self.frame_used += bytes;
+        Some((buf, at))
+    }
+
+    /// Write `data` into `buf` for what `enc` draws from here on.
+    pub(super) fn write_in(&mut self, enc: &mut wgpu::CommandEncoder, buf: &wgpu::Buffer, data: &[u8]) {
+        if let Some((from, at)) = self.frame_bytes(data.len(), |mut to| to.copy_from_slice(data)) {
+            enc.copy_buffer_to_buffer(&from, at, buf, 0, data.len() as u64);
         }
-        Some(buf)
+    }
+
+    /// Send the GPU what was drawn since the last time. Each submit costs the
+    /// browser's GPU thread most of a millisecond, so a frame has one. What is
+    /// written to the queue goes in before all of it: data that changes
+    /// between two draws goes through `write_in`, or needs this first.
+    pub(super) fn submit_pending(&mut self) {
+        self.send_pending();
+        self.frame_used = 0;
+    }
+
+    /// `submit_pending` while a draw is being put together: what it wrote
+    /// already (`frame_bytes`) stays.
+    fn send_pending(&mut self) {
+        if !self.pending.is_empty() {
+            self.queue.submit(self.pending.drain(..));
+        }
+    }
+
+    /// The batches' vertices, one batch after another: the buffer and where
+    /// they start in it, or None when there are none.
+    fn write_vertices(&mut self, batches: &[Batch]) -> Option<(wgpu::Buffer, u64)> {
+        let len = batches.iter().map(|b| std::mem::size_of_val(&b.verts[..])).sum();
+        self.frame_bytes(len, |mut to| {
+            let mut at = 0;
+            for b in batches {
+                let verts: &[u8] = bytemuck::cast_slice(&b.verts);
+                to.slice(at..at + verts.len()).copy_from_slice(verts);
+                at += verts.len();
+            }
+        })
     }
 
     pub(super) fn draw_batches(
@@ -85,7 +125,9 @@ impl Gpu {
         u[..4].copy_from_slice(&[logical.0 as f32, logical.1 as f32, self.time, 0.0]);
         u[4..4 + POST_CAM_FLOATS].copy_from_slice(&self.post_cam);
         u[4 + POST_CAM_FLOATS..].copy_from_slice(&self.post_sun);
-        self.queue.write_buffer(&self.uniform, 0, bytemuck::cast_slice(&u));
+        let mut enc = self.device.create_command_encoder(&Default::default());
+        let uniform = self.uniform.clone();
+        self.write_in(&mut enc, &uniform, bytemuck::cast_slice(&u));
         if self.keep_depth.is_some() || scenes3d.iter().any(|s| self.reads_opaque_depth(s)) {
             self.prepare_depth_copy(target_size);
         }
@@ -110,12 +152,13 @@ impl Gpu {
         }
         packed.truncate(draw::MAX_LIGHTS * 16);
         if !packed.is_empty() {
-            self.queue.write_buffer(&self.lights, 0, bytemuck::cast_slice(&packed));
+            let to = self.lights.clone();
+            self.write_in(&mut enc, &to, bytemuck::cast_slice(&packed));
         }
         // Lit batches whose lights have occluders: draw the shadow map.
         let shadowed = (0..packed.len() / 16).any(|i| packed[i * 16 + 13] > 0.0);
         if shadowed && batches.iter().any(|b| b.lit.is_some()) {
-            self.draw_shadow_map(&edges, packed.len() / 16);
+            self.draw_shadow_map(&mut enc, &edges, packed.len() / 16);
         }
         let mut params = vec![0u8; (stride * (batches.len() as u64 + 1)) as usize];
         for (i, b) in batches.iter().enumerate() {
@@ -149,7 +192,7 @@ impl Gpu {
             }],
         });
         // One aligned program slot per GPU particle batch.
-        let progs = self.particle_programs(batches);
+        let progs = self.particle_programs(&mut enc, batches);
         // Each 3D scene draws between the 2D batches before and after its
         // split: 2D behind it, the scene, 2D on top (up to the next scene).
         // A scene with a sky draws it even with no meshes.
@@ -183,8 +226,8 @@ impl Gpu {
                 return;
             }
             pass.set_bind_group(0, &self.uniform_bind, &[]);
-            if let Some(vbuf) = &vbuf {
-                pass.set_vertex_buffer(0, vbuf.slice(..));
+            if let Some((buf, at)) = &vbuf {
+                pass.set_vertex_buffer(0, buf.slice(*at..));
             }
             let mut clip = None;
             for i in range {
@@ -223,7 +266,6 @@ impl Gpu {
                 pass.draw(starts[i]..starts[i + 1], 0..1);
             }
         };
-        let mut enc = self.device.create_command_encoder(&Default::default());
         {
             // Clear the whole target to black (letterbox), then the canvas to
             // bg; a `canvas` image is cleared to its background as it is.
@@ -296,7 +338,10 @@ impl Gpu {
             pass.set_viewport(vx, vy, vw, vh, 0.0, 1.0);
             draw_range(&mut pass, split..end);
         }
-        self.queue.submit([enc.finish()]);
+        self.pending.push(enc.finish());
+        if self.pending.len() >= MAX_PENDING {
+            self.submit_pending();
+        }
         if let Some(scene) = sun_of {
             self.keep_post_sun(scene, sun_shadows);
         }
@@ -304,8 +349,9 @@ impl Gpu {
 
     /// Draw the shadow map's first `rows` rows (one per light) from the
     /// frame's occluder `edges` (4 floats each); the lights are already in
-    /// `self.lights`. Makes the pass the first time.
-    pub(super) fn draw_shadow_map(&mut self, edges: &[f32], rows: usize) {
+    /// `self.lights`. Makes the pass the first time. The edges' image is
+    /// shared, so what was drawn with the last ones is sent first.
+    pub(super) fn draw_shadow_map(&mut self, enc: &mut wgpu::CommandEncoder, edges: &[f32], rows: usize) {
         if self.shadow_gpu.is_none() {
             let device = &self.device;
             let edge_rows = (draw::MAX_EDGES as u32).div_ceil(EDGES_W);
@@ -387,6 +433,7 @@ impl Gpu {
             });
             self.shadow_gpu = Some(ShadowGpu { pipeline, bind, edges: texture });
         }
+        self.send_pending();
         let sg = self.shadow_gpu.as_ref().unwrap();
         let n = (edges.len() / 4).min(draw::MAX_EDGES);
         if n > 0 {
@@ -402,7 +449,6 @@ impl Gpu {
             );
         }
         let view = self.shadow_map.create_view(&Default::default());
-        let mut enc = self.device.create_command_encoder(&Default::default());
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some("shadow map"),
@@ -420,6 +466,5 @@ impl Gpu {
             pass.set_bind_group(0, &sg.bind, &[]);
             pass.draw(0..3, 0..1);
         }
-        self.queue.submit([enc.finish()]);
     }
 }
