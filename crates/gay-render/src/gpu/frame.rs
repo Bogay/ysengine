@@ -34,7 +34,11 @@ impl Gpu {
         self.in_frame = false;
         self.layer_pool.truncate(self.layer_next);
         if let Some(t) = &mut self.timer {
-            t.end(&self.device, &self.queue);
+            self.pending.extend(t.resolve(&self.device));
+        }
+        self.submit_pending();
+        if let Some(t) = &mut self.timer {
+            t.read();
         }
         self.end_pipes();
         self.drop_unseen_canvases();
@@ -177,7 +181,7 @@ impl Gpu {
             pass.set_bind_group(0, bind, &[]);
             pass.draw(0..3, 0..1);
         }
-        self.queue.submit([enc.finish()]);
+        self.pending.push(enc.finish());
     }
 
     /// Free the posed meshes this frame did not draw (their slots stay for
@@ -340,6 +344,7 @@ impl Gpu {
             // What can't be drawn is said by the frame that is saved.
             let _ = b.command(cmd);
         }
+        self.submit_pending();
         self.in_frame = false;
         if rest {
             // A `feedback` canvas the view left out is gone all the same.

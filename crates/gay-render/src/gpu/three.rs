@@ -6,7 +6,7 @@ impl Gpu {
     /// The GPU particle batches' programs in one uniform buffer, one aligned
     /// slot each, and each batch's offset into it (by batch index); None
     /// when the frame has none.
-    pub(super) fn particle_programs(&mut self, batches: &[Batch]) -> Option<(wgpu::BindGroup, Vec<u32>)> {
+    pub(super) fn particle_programs(&mut self, enc: &mut wgpu::CommandEncoder, batches: &[Batch]) -> Option<(wgpu::BindGroup, Vec<u32>)> {
         if batches.iter().all(|b| b.particles.is_none()) {
             return None;
         }
@@ -47,9 +47,9 @@ impl Gpu {
             });
             pg.programs = Some((buf, bind, cap));
         }
-        let (buf, bind, _) = pg.programs.as_ref().unwrap();
-        self.queue.write_buffer(buf, 0, &data);
-        Some((bind.clone(), offsets))
+        let (buf, bind, _) = pg.programs.clone().unwrap();
+        self.write_in(enc, &buf, &data);
+        Some((bind, offsets))
     }
 
     /// What GPU particles need besides their pipelines, made on first use.
