@@ -472,3 +472,9 @@ pub fn has_feedback<'v, N: Node<'v>>(cmd: N) -> bool {
     }
     cmd.get("group").and_then(N::items).is_some_and(|mut cs| cs.any(has_feedback))
 }
+
+/// Can `cmd` hold a `feedback` canvas? As `has_feedback`, but a `viewport`
+/// counts too: its game's own view isn't in the command.
+pub fn may_feed<'v, N: Node<'v>>(cmd: N) -> bool {
+    cmd.get("viewport").is_some() || has_feedback(cmd) || cmd.get("group").and_then(N::items).is_some_and(|mut cs| cs.any(may_feed))
+}

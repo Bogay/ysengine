@@ -157,6 +157,8 @@ defn view(s)::
   picture that fades but not for small changes: a slow fade stops a little short of black.
 - The shader's alpha blends its colour over the `background`, so return 1 for it when `r`, `g`
   and `b` hold numbers. A `post` writes all four channels as they come out.
+- When several ticks run before a frame, each of them draws only the canvases up to the view's last
+  `feedback` canvas. Put a canvas that holds the scene after it, and it is drawn once a frame.
 - It costs two images of its `size` on the GPU and is drawn every tick, so keep it as small as the
   effect allows.
 

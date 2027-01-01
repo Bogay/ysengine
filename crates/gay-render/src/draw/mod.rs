@@ -97,7 +97,7 @@ mod three;
 
 pub use kept::KeptLists;
 use strokes::*;
-pub use self::{alpha::*, commands::has_feedback, geom::*, pick::*, shown::mix_views, sprites::*, textures::*};
+pub use self::{alpha::*, commands::{has_feedback, may_feed}, geom::*, pick::*, shown::mix_views, sprites::*, textures::*};
 
 /// How the logical canvas fills the window (`scale` in config).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

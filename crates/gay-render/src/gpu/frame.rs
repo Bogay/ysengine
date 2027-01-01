@@ -314,11 +314,22 @@ impl Gpu {
         self.canvases.values().any(|c| c.feedback.is_some())
     }
 
-    /// Draw the canvases of `view` as `render` would at `tick` and `time`,
-    /// and nothing else: for a tick no frame shows (several run before a
-    /// frame, or a headless run saves no picture of it), so a `feedback`
-    /// canvas misses none.
+    /// Draw what a `feedback` canvas of `view` can read, and the canvas
+    /// itself, as `render` would at `tick` and `time`: for a tick no frame
+    /// shows (several run before a frame, or a headless run saves no picture
+    /// of it), so none of them misses one. What stands after the last
+    /// `feedback` canvas can't be read by any: it waits for the next frame.
     pub fn advance_canvases<'v, N: crate::node::Node<'v>>(&mut self, logical: (u32, u32), view: impl IntoIterator<Item = N>) {
+        let mut cmds: Vec<N> = view.into_iter().collect();
+        let all = cmds.len();
+        cmds.truncate(cmds.iter().rposition(|c| draw::may_feed(*c)).map_or(0, |i| i + 1));
+        let rest = cmds.len() < all;
+        self.draw_canvases(logical, cmds, rest);
+    }
+
+    /// Draw the canvases of `view` and nothing else. With `rest` the view goes
+    /// on, and what only its rest draws is kept for the next frame.
+    fn draw_canvases<'v, N: crate::node::Node<'v>>(&mut self, logical: (u32, u32), view: impl IntoIterator<Item = N>, rest: bool) {
         self.trim_glyphs();
         self.in_frame = true;
         self.layer_next = 0;
@@ -330,8 +341,14 @@ impl Gpu {
             let _ = b.command(cmd);
         }
         self.in_frame = false;
+        if rest {
+            // A `feedback` canvas the view left out is gone all the same.
+            self.canvases.values_mut().filter(|c| c.feedback.is_none()).for_each(|c| c.seen = true);
+            self.posed.iter_mut().for_each(|p| p.used = false);
+        } else {
+            self.end_posed_frame();
+        }
         self.drop_unseen_canvases();
-        self.end_posed_frame();
         self.image_binds.get_mut().end_frame();
     }
 
@@ -339,7 +356,7 @@ impl Gpu {
     /// whose shader was still being built, waiting for it this time.
     pub fn finish_canvases<'v, N: crate::node::Node<'v>>(&mut self, logical: (u32, u32), view: impl IntoIterator<Item = N>) {
         if self.pipes.has_thread() && self.canvases.values().any(|c| c.key == 0 && c.feedback.is_none()) {
-            self.complete(|g| g.advance_canvases(logical, view));
+            self.complete(|g| g.draw_canvases(logical, view, false));
         }
     }
 

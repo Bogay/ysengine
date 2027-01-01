@@ -136,6 +136,50 @@ fn feedback_canvases_build_on_their_last_picture() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// In a tick no frame shows, a canvas that a `feedback` one can read is drawn
+/// and one after the last of them isn't; the next frame draws that one.
+#[test]
+fn hidden_ticks_draw_only_what_feedback_reads() {
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-feedback-hidden-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    // `dot` is red or green, `trail` keeps the last ones, `shown` is a copy of `trail`.
+    let view = |color: [f32; 4], shift: f32| {
+        serde_json::json!([
+            {"canvas": "dot", "size": [1, 1], "draw": [{"rect": [0, 0, 1, 1], "color": color}]},
+            {"canvas": "trail", "size": [4, 1], "background": [0, 0, 0, 1], "feedback": true, "draw": [{"sprite": "trail", "x": 1, "y": 0}, {"sprite": "dot", "x": 0, "y": 0}]},
+            {"canvas": "shown", "size": [4, 1], "background": [0, 0, 0, 1], "draw": [{"sprite": "trail", "x": shift, "y": 0}]},
+            {"sprite": "shown", "x": 0, "y": 0}
+        ])
+    };
+    let (red, green) = ([1.0, 0.0, 0.0, 1.0], [0.0, 1.0, 0.0, 1.0]);
+    let draw = |gpu: &mut Gpu, tick: u64, view: &serde_json::Value| -> String {
+        gpu.tick = tick;
+        let img = gpu.render_to_image((4, 1), [0.0, 0.0, 0.0, 1.0], view.as_array().unwrap(), None).unwrap();
+        img.pixels().map(|p| match p.0 { [255, 0, 0, _] => 'r', [0, 255, 0, _] => 'g', [0, 0, 0, _] => '.', _ => '?' }).collect()
+    };
+    assert_eq!(draw(&mut gpu, 1, &view(red, 0.0)), "r...");
+    let (slot, version) = (gpu.canvases["shown"].id, gpu.canvases["shown"].version);
+    for (tick, color) in [(2, green), (3, red)] {
+        gpu.tick = tick;
+        gpu.advance_canvases((4, 1), view(color, tick as f32).as_array().unwrap());
+    }
+    assert_eq!(gpu.canvases["shown"].version, version, "not drawn in a tick nobody sees");
+    assert_eq!(draw(&mut gpu, 4, &view(green, 0.0)), "grgr", "and no step of the trail is lost");
+    assert_eq!(gpu.canvases["shown"].id, slot, "its image was kept");
+    // Left out of a hidden tick, a `feedback` canvas starts over, with the rest still kept.
+    gpu.tick = 5;
+    gpu.advance_canvases((4, 1), view(red, 0.0).as_array().unwrap()[2..].iter());
+    assert!(!gpu.canvases.contains_key("trail"));
+    assert_eq!(draw(&mut gpu, 6, &view(red, 0.0)), "r...");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A canvas drawn inside another one's `draw` lives as long as it: when a
 /// frame shows the same tick again nothing is drawn, and nothing is dropped.
 #[test]

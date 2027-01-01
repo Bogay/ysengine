@@ -1328,6 +1328,9 @@ fn feedback_canvases_are_found_wherever_they_stand() {
     assert!(has_feedback(&json!({"canvas": "out", "size": [8, 8], "draw": [c]})));
     assert!(!has_feedback(&json!({"canvas": "c", "size": [8, 8], "feedback": false, "draw": []})));
     assert!(!has_feedback(&json!({"rect": [0, 0, 1, 1]})));
+    let hosted = json!({"group": [{"viewport": "g", "rect": [0, 0, 8, 8]}]});
+    assert!(may_feed(&hosted) && !has_feedback(&hosted), "a hosted game's canvases aren't in the command");
+    assert!(may_feed(&c) && !may_feed(&json!({"group": [{"rect": [0, 0, 1, 1]}]})));
 }
 
 #[test]
