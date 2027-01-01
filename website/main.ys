@@ -48,13 +48,12 @@ views =:
       =>: vector(name if(clojure::string/ends-with?(file '.yaml') html/parse(yaml/load(text) name) template/parse(text name)))
 
 # The top bar's links: [ids href text]. A view's `here` marks the link whose
-# ids hold it: every example page marks Examples. The game API is one of
+# ids hold it: every example page marks Examples, the shaders' too. The game API is one of
 # the docs, in their side nav; API is the reference of the functions.
 TABS =::
 - [[docs], /docs/, Docs]
 - [[api], /doc/, API]
-- [[games, apps, servers], /examples/, Examples]
-- [[shaders], /shaders/, Shaders]
+- [[games, apps, shaders, servers], /examples/, Examples]
 - [[repl], /repl/, REPL]
 - [[blog], /blog/, Blog]
 - [[github], 'https://github.com/Bogay/ysengine', GitHub]
@@ -63,6 +62,7 @@ TABS =::
 EXAMPLE-TABS =::
 - [games, /examples/, Games]
 - [apps, /apps/, Apps]
+- [shaders, /shaders/, Shaders]
 - [servers, /servers/, Servers]
 
 defn view(name data):
@@ -751,6 +751,10 @@ FEATURED =::
 # The wall of more examples under them, in this order (same rule).
 WALL =: vector('skerrywind' 'archline' 'glimmerward' 'halcyard' 'thrumwood' 'lanternfold' 'celmere' 'shoalglass')
 
+# The wall's last tile opens the shaders' gallery, with this shader's picture (its panel of
+# sliders is short enough to stay clear of the tile's name).
+WALL-SHADER =: 'shader-pixel-dither'
+
 defn by-name(g):
   zipmap: map(\(get(_ 'name')) g.games) g.games
 
@@ -759,9 +763,11 @@ defn home(req):
   games =: if(g by-name(g) {})
   featured =: not-empty(vec(keep(\(when-let([c get(games _.name)] assoc(c 'pitch' _.pitch 'code' str(EXAMPLES-REPO '/tree/main/' _.name)))) FEATURED)))
   wall =: not-empty(vec(keep(\(get(games _)) WALL)))
+  shaders =: gallery('shaders')
+  shader =: when(shaders get(by-name(shaders) WALL-SHADER))
   hero =: get(games 'eaveline')
   html: view('home' hash-map('sample' colour-code('yaml' xml-escape(SAMPLE))
-                             'featured' featured 'wall' wall 'hero' hero
+                             'featured' featured 'wall' wall 'shader' shader 'hero' hero
                              'groups' nav(nil) 'here' 'home' 'latest' first(posts)))
 
 defn docs-index(req):

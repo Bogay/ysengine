@@ -82,7 +82,8 @@ extends layout:
         - ' · '
         - a(href=/repl/): The studio in the browser
 
-    # The wall: the featured examples the build's gallery has (main.ys, FEATURED).
+    # The wall: the other good examples the build's gallery has, and a
+    # tile for the shaders (main.ys, WALL and WALL-SHADER).
     - if wall:
       - section:
         - h2: More examples
@@ -98,6 +99,12 @@ extends layout:
                 - img(src="{{g.shot}}" alt="" loading=lazy width=640 height=360):
                 - span.name: '{{g.title}}'
                 - span.genre: '{{g.genre}}'
+          - if shader:
+            - li:
+              - a(href=/shaders/):
+                - img(src="{{shader.shot}}" alt="" loading=lazy width=640 height=360):
+                - span.name: Shaders
+                - span.genre: Pixels, pen and ink, watercolour
         - p.more:
           - a(href=/examples/): All the games
           - ' · '
