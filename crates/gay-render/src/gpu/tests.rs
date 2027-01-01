@@ -180,6 +180,41 @@ fn hidden_ticks_draw_only_what_feedback_reads() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A frame's draws wait for one submit: each keeps its own vertices and
+/// canvas size, also past `MAX_PENDING` draws and when their buffer grows.
+#[test]
+fn many_draws_in_one_submit_keep_their_own_data() {
+    let dir = gay_test_tmp::dir().join(format!("gay-engine-one-submit-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let instance = instance();
+    let _one_at_a_time = gpu_test_lock();
+    let Ok((mut gpu, _)) = pollster::block_on(Gpu::new(&instance, None, None, dir.clone())) else {
+        gay_test_skip::skip("gpu", "no GPU adapter");
+        return;
+    };
+    // Canvas k is k + 1 wide and white in its last pixel alone; the first
+    // ones are drawn over by enough rects to outgrow the buffer.
+    let n = 70;
+    let mut view = Vec::new();
+    for k in 0..n {
+        let mut draw = vec![serde_json::json!({"rect": [0, 0, k + 1, 1], "color": [0, 0, 0, 1]}); if k < 4 { 2000 } else { 1 }];
+        draw.push(serde_json::json!({"rect": [k, 0, 1, 1], "color": [1, 1, 1, 1]}));
+        view.push(serde_json::json!({"canvas": format!("c{k}"), "size": [k + 1, 1], "draw": draw}));
+        view.push(serde_json::json!({"sprite": format!("c{k}"), "x": 0, "y": k}));
+    }
+    let img = gpu.render_to_image((n, n), [1.0, 0.0, 0.0, 1.0], &view, None).unwrap();
+    for (x, y, p) in img.enumerate_pixels() {
+        let want = match x.cmp(&y) {
+            std::cmp::Ordering::Less => [0, 0, 0],
+            std::cmp::Ordering::Equal => [255, 255, 255],
+            std::cmp::Ordering::Greater => [255, 0, 0],
+        };
+        assert_eq!(p.0[..3], want, "at {x}, {y}");
+    }
+    assert!(gpu.pending.is_empty());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// A canvas drawn inside another one's `draw` lives as long as it: when a
 /// frame shows the same tick again nothing is drawn, and nothing is dropped.
 #[test]
