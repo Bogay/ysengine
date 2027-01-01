@@ -23,11 +23,13 @@ use serde_json::{json, Map, Value};
 use std::fmt;
 use std::io::BufRead;
 
+#[cfg(feature = "archive")]
 mod bounded;
 mod keys;
 mod passkey;
 mod server;
 
+#[cfg(feature = "archive")]
 pub use bounded::bounded_yaml;
 use keys::pem_base64;
 pub use keys::{b64url_decode, phc_b64, Jwk, JwkKey, Jwks, PasswordAlg, PasswordHash, Pem, MAX_ARGON2_M, MAX_ARGON2_T, MAX_JWKS, MAX_PBKDF2_I, RSA_MAX_BYTES, RSA_MIN_BYTES};
