@@ -57,6 +57,15 @@ fn paths_name_files_as_in_an_apps_static_folder() {
     assert_eq!(get(&s, "/new.txt"), (200, "new".into()));
 }
 
+/// A generated site may link its parts in from elsewhere (docs/server.md says so).
+#[cfg(unix)]
+#[test]
+fn a_symbolic_link_is_followed() {
+    let (site, s) = site("link");
+    std::os::unix::fs::symlink("../secret.txt", site.join("linked.txt")).unwrap();
+    assert_eq!(get(&s, "/linked.txt"), (200, "outside".into()));
+}
+
 #[test]
 fn a_file_that_did_not_change_is_not_sent_again() {
     let (site, s) = site("etag");

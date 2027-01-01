@@ -1165,10 +1165,12 @@ gay bundle examples/games/pong --web --out out/pong-web
 gay-server static out/pong-web      # http://127.0.0.1:8787
 ```
 
-Paths name files as they do in `static:` above, and hidden files are left out. Each file is read
-from disk when it is asked for, so the folder has no size limit and a changed file shows at the next
-load. Replies have an `etag` from the file's size and time, and answer `range` requests. The command
-doesn't read `_headers` and doesn't list a folder that has no `index.html`.
+Paths name files as they do in `static:` above, and hidden files are left out. A symbolic link is
+followed, also to a file outside the folder, so look for such links before you pass `--host`.
+
+Each file is read from disk when it is asked for, so the folder has no size limit and a changed file
+shows at the next load. Replies have an `etag` from the file's size and time, and answer `range`
+requests. The command doesn't read `_headers` and doesn't list a folder that has no `index.html`.
 
 | Option | Default | Meaning |
 |---|---|---|
