@@ -104,10 +104,13 @@ pub fn run_file_counting(dir: &Path, file: &Path, limit: f64, called: Option<&mu
     }
     // A fresh game per file, so a file that redefines a game function does
     // not change what the next file sees. Saves start empty for determinism.
-    let game = Game::open(dir, 1, Saves::default())?;
+    let mut game = Game::open(dir, 1, Saves::default())?;
     if let Some(e) = &game.error {
         return fail(format!("could not load the game: {e}"));
     }
+    // No window asks for what this init() sent to the GPU, and a test starts the game itself
+    // (test-init): kept, the meshes of a large game would count against its `memory-limit`.
+    drop(game.take_init_meshes());
     struct Unset;
     impl Drop for Unset {
         fn drop(&mut self) {
