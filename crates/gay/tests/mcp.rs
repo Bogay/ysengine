@@ -95,6 +95,16 @@ impl Client {
         }
     }
 
+    /// Waits for a notification that nothing orders before an answer: asks on until it is heard.
+    fn hear(&mut self, method: &str, meta: &Value) {
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(20);
+        while !self.heard.iter().any(|n| n["method"] == method) {
+            assert!(std::time::Instant::now() < until, "no {method}: {:?}", self.heard);
+            std::thread::sleep(std::time::Duration::from_millis(5));
+            self.ask("tools/list", json!({"_meta": meta}));
+        }
+    }
+
     fn raw(&mut self, tool: &str, args: Value) -> Value {
         self.ask("tools/call", json!({"name": tool, "arguments": args}))["result"].clone()
     }
@@ -410,12 +420,12 @@ fn a_game_brings_its_own_tools_and_skills() {
     let mut c = Client::start(&dir, &[]);
     let meta = json!({"io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "1"}, "io.modelcontextprotocol/clientCapabilities": {}});
     c.send(&json!({"jsonrpc": "2.0", "id": "ear", "method": "subscriptions/listen", "params": {"notifications": {"toolsListChanged": true}, "_meta": meta}}));
-    c.ask("tools/list", json!({"_meta": meta}));
+    c.hear("notifications/subscriptions/acknowledged", &meta);
     put(&dir, TOOLS);
     c.ask("tools/call", json!({"name": "step", "arguments": {}, "_meta": meta}));
     let r = c.ask("tools/list", json!({"_meta": meta}));
     assert!(r["result"]["tools"].as_array().unwrap().iter().any(|t| t["description"] == "Ride to a floor."), "{r}");
-    assert!(c.heard.iter().any(|n| n["method"] == "notifications/tools/list_changed"), "{:?}", c.heard);
+    c.hear("notifications/tools/list_changed", &meta);
     assert_eq!(c.ask("skills/list", json!({"_meta": meta}))["result"]["ttlMs"], 0);
     drop(c);
     let _ = std::fs::remove_dir_all(&dir);
