@@ -49,6 +49,22 @@ defasks mail-me(b base):
   all =: links()
   =>: last(all)
 
+# The quarter of an hour that admin/mail-link counts a mail in.
+defasks quarter():
+  now =: ask(now-ms())
+  =>: quot(now 900000)
+
+# Is the next mail refused? When the quarter turned since the first one, up to
+# three more go out before that.
+defasks no-more?(b base since tries):
+  mail-me: b base
+  said =: text-of(b 'main')
+  now =: quarter()
+  cond:
+    says(said /Three mails went out/): true
+    (now == since) || (tries == 1): false
+    else: no-more?(b base since (tries - 1))
+
 defasks open-link(b url):
   wd/go: b url
   click-through: b button('sign-in/link')
@@ -62,6 +78,7 @@ defn checks(base0):
     at =: page-path(b)
     ways =: page-js(b 'return [...document.forms].map((f) => f.getAttribute("action"))')
     check 'nobody is signed in, and there is only mail': vector(at ways) vector('/admin/sign-in' vector('/admin/sign-in/mail'))
+    since =: quarter()
     url =: mail-me(b base)
     said =: text-of(b 'main')
     check 'a link is mailed': vector(some?(url) says(said /spam folder/)) vector(true true)
@@ -82,7 +99,7 @@ defn checks(base0):
     said =: text-of(b 'form[action="/admin/passkeys/add"] p')
     check 'the same device takes no second one': says(said /did not work.*InvalidStateError/) true
     with-passkey: b base base0
-    everywhere: b base
+    everywhere: b base since
     wd/close: b
 
 # Fill in the name and press the button, until the next page or a word of what went wrong.
@@ -149,7 +166,7 @@ SIGN =:: |
   const got = await use(null, bytes(challenge));
   return { ...got, challenge };
 
-defasks everywhere(b base):
+defasks everywhere(b base since):
   url =: mail-me(b base)
   open-link: b url
   other =: open-browser()
@@ -161,9 +178,8 @@ defasks everywhere(b base):
   wd/go: other "$base/admin"
   at =: page-path(other)
   check 'signing out everywhere': at '/admin/sign-in'
-  click-through: other button('sign-in/mail')
-  said =: text-of(other 'main')
-  check 'three mails, no more': says(said /Three mails went out/) true
+  refused =: no-more?(other base since 4)
+  check 'three mails, no more': refused true
   wd/close: other
 
 defasks main():
