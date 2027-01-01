@@ -363,7 +363,7 @@ or under `GAY_ENGINE_CACHE`) for the next export.
 cargo install --git https://github.com/Bogay/ysengine --tag v0.4.0   # or a release download
 cd my-game-repo
 gay bundle . --web --out dist     # downloads the browser engine once
-python3 -m http.server -d dist           # or any static host
+gay server static dist            # http://127.0.0.1:8787; or any static host
 ```
 
 Browsers without WebAssembly JSPI need the page cross-origin isolated (the

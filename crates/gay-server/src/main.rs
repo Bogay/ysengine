@@ -2,6 +2,7 @@
 //!
 //!   gay-server dev <app> [--port N] [--host ADDR] [--isolates N] [--db FILE] [--tls CERT KEY] [--metrics ADDR] [--test-scheduled] [--fetch-also HOST] [--secrets-dir DIR] [--lag MS [--jitter MS] [--lag-seed N]] [--quiet] [--log json]
 //!   gay-server run <app> (the same options)
+//!   gay-server static <folder> [--port N] [--host ADDR] [--quiet]
 //!   gay-server test <app> [NAME] [--db]
 //!   gay-server routes <app>
 //!   gay-server db backup <app> OUT [--db FILE]
@@ -33,6 +34,7 @@ const USAGE: &str = "usage:
       --fetch-also HOST                the app may fetch HOST too (a fake provider on localhost; repeatable)
       --secrets-dir DIR                a file per app.yaml env name (Docker and Kubernetes secrets; systemd's folder by default)
       --lag MS [--jitter MS] [--lag-seed N]   hold what actors' sockets are sent, to try netcode on a slow network
+  gay-server static <folder> [--port N] [--host ADDR] [--quiet]   a folder's files as they are, with no app
   gay-server test <app> [NAME] [--db]       run <app>/test/*.yaml (--db: storage and crypto asks for real)
   gay-server lint <app>... [-D|-W|-A RULE] [--strict] [--json]          check the app's YS without running it
   gay-server routes <app>                                                  print the route table
@@ -122,6 +124,27 @@ fn serve(dir: &Path, label: &str, opts: Options) {
     let scheme = if running.https { "https" } else { "http" };
     gay_server::log::server(&format!("{label} on {scheme}://{}", running.addr));
     running.wait();
+}
+
+/// `gay-server static <folder> [--port N] [--host ADDR] [--quiet]`.
+fn folder(dir: &Path, args: &[String]) {
+    let (mut host, mut port, mut quiet) = ("127.0.0.1".to_string(), 8787, false);
+    let mut args = args.iter();
+    while let Some(flag) = args.next() {
+        let mut val = || args.next().cloned().unwrap_or_else(|| die(format!("{flag} wants a value")));
+        match flag.as_str() {
+            "--port" => port = val().parse().unwrap_or_else(|_| die("--port wants a number")),
+            "--host" => host = val(),
+            "--quiet" => quiet = true,
+            other => die(format!("unknown option {other}\n{USAGE}")),
+        }
+    }
+    let serving = gay_server::folder::start(dir, &host, port, quiet).unwrap_or_else(|e| {
+        eprintln!("{e}");
+        exit(1)
+    });
+    gay_server::log::server(&format!("{} on http://{}", dir.display(), serving.addr));
+    serving.wait()
 }
 
 /// A binary `gay-server build` made, with an app inside: run it.
@@ -258,6 +281,7 @@ fn main() {
     let rest = &args[2..];
     match cmd {
         "dev" | "run" => serve(&dir, &dir.display().to_string(), options(cmd == "dev", rest)),
+        "static" => folder(&dir, rest),
         "test" => {
             let db = rest.iter().any(|a| a == "--db");
             let filter = rest.iter().find(|a| !a.starts_with("--")).map(String::as_str);

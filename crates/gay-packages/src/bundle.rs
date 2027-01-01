@@ -780,7 +780,8 @@ fn web(game: &Path, name: &str, sink: &mut Sink, notices: &dyn crate::Notices) -
         "{name}, made with GAY Engine: a static web export.\n\n\
          Put this folder on any static web host and open index.html.\n\
          Opening the file straight from disk does not work: it has to be served.\n\
-         To try it locally: python3 -m http.server, then http://localhost:8000/\n\n\
+         To try it locally: gay server static . (or python3 -m http.server), then open\n\
+         the address it prints.\n\n\
          It runs in current browsers; no special headers are needed.\n\n\
          GAY Engine is under the MIT License (LICENSE.txt). The software it is built\n\
          from is listed, with its licenses, in THIRD_PARTY_NOTICES.txt (and as data in\n         THIRD_PARTY_NOTICES.yaml); sbom.cdx.json lists the game's plugins and the\n         engine's parts as a CycloneDX SBOM.\n"

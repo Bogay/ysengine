@@ -3,6 +3,7 @@
 ```bash
 gay bundle examples/games/pong --out pong.zip           # desktop: binary + game
 gay bundle examples/games/pong --web --out pong-web     # static web export
+gay server static pong-web                              # the export in a browser: http://127.0.0.1:8787
 ```
 
 `--out` is a new folder, or a `.zip` holding one folder of the same name.

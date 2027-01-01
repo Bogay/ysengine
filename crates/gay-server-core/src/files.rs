@@ -44,7 +44,7 @@ pub fn read_folder(dir: &Path, sub: &str, max_total: u64) -> Result<Vec<(String,
         for e in rd {
             let e = e.map_err(|e| format!("{}: {e}", d.display()))?;
             let name = e.file_name().to_string_lossy().into_owned();
-            if name.starts_with('.') && name != ".well-known" {
+            if hidden(&name) {
                 continue;
             }
             let p = e.path();
@@ -148,41 +148,19 @@ impl Statics {
     /// with no body: the file comes beside it. A request whose `if-none-match` names the file's tag
     /// gets a 304.
     ///
-    /// `/a/b.css` is that file, `/docs/` `docs/index.html`, and `/about` `about.html` when there is
-    /// no `about`. `/docs` redirects to `/docs/`, so the page's relative links work.
+    /// [`resolve`] says which file a path names.
     pub fn find(&self, method: &str, target: &str, headers: &[(String, String)]) -> Option<(Reply, Option<&StaticFile>)> {
         if self.files.is_empty() || !(method == "GET" || method == "HEAD") {
             return None;
         }
-        let (raw, query) = match target.split_once('?') {
-            Some((p, q)) => (p, Some(q)),
-            None => (target, None),
+        let found = match resolve(target, |p| self.files.contains_key(p))? {
+            Found::File(path) => self.files.get(&path)?,
+            Found::Folder(to) => {
+                let mut r = redirect(&to);
+                r.headers.extend(self.headers.iter().cloned());
+                return Some((r, None));
+            }
         };
-        if !raw.starts_with('/') {
-            return None;
-        }
-        let path = percent_decode(raw, false);
-        // `..`, `.` and empty parts never name a file here.
-        let parts: Vec<&str> = path[1..].split('/').collect();
-        let last = parts.len() - 1;
-        if parts.iter().enumerate().any(|(i, p)| *p == ".." || *p == "." || (p.is_empty() && i != last) || p.contains('\\') || p.contains('\0')) {
-            return None;
-        }
-        let found = if path.ends_with('/') {
-            self.files.get(&format!("{path}index.html"))
-        } else if let Some(f) = self.files.get(&path) {
-            Some(f)
-        } else if self.files.contains_key(&format!("{path}/index.html")) {
-            let to = match query {
-                Some(q) => format!("{raw}/?{q}"),
-                None => format!("{raw}/"),
-            };
-            let mut r = redirect(&to);
-            r.headers.extend(self.headers.iter().cloned());
-            return Some((r, None));
-        } else {
-            self.files.get(&format!("{path}.html"))
-        }?;
         let not_modified = headers
             .iter()
             .filter(|(k, _)| k == "if-none-match")
@@ -216,7 +194,50 @@ impl Statics {
     }
 }
 
-fn redirect(to: &str) -> Reply {
+/// What a path names in a folder of files.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Found {
+    /// A file, by its path from the folder (`/docs/index.html`).
+    File(String),
+    /// A folder with an `index.html`, asked for without its last slash: where to send the browser.
+    Folder(String),
+}
+
+/// What a request's `target` (path and query, as sent) names, where `is_file` knows the files.
+///
+/// `/a/b.css` is that file, `/docs/` `docs/index.html`, and `/about` `about.html` when there is
+/// no `about`. `/docs` redirects to `/docs/`, so the page's relative links work.
+pub fn resolve(target: &str, is_file: impl Fn(&str) -> bool) -> Option<Found> {
+    let (raw, query) = match target.split_once('?') {
+        Some((p, q)) => (p, Some(q)),
+        None => (target, None),
+    };
+    let path = percent_decode(raw, false);
+    // `..`, `.` and empty parts never name a file here.
+    let parts: Vec<&str> = path.strip_prefix('/')?.split('/').collect();
+    let last = parts.len() - 1;
+    if parts.iter().enumerate().any(|(i, p)| *p == ".." || *p == "." || (p.is_empty() && i != last) || p.contains('\\') || p.contains('\0')) {
+        return None;
+    }
+    let file = |p: String| is_file(&p).then_some(Found::File(p));
+    if path.ends_with('/') {
+        return file(format!("{path}index.html"));
+    }
+    if is_file(&format!("{path}/index.html")) && !is_file(&path) {
+        return Some(Found::Folder(match query {
+            Some(q) => format!("{raw}/?{q}"),
+            None => format!("{raw}/"),
+        }));
+    }
+    file(path.clone()).or_else(|| file(format!("{path}.html")))
+}
+
+/// A hidden file or folder (`.git`, `.DS_Store`), which is never sent; `.well-known` isn't one.
+pub fn hidden(name: &str) -> bool {
+    name.starts_with('.') && name != ".well-known"
+}
+
+pub fn redirect(to: &str) -> Reply {
     Reply {
         status: 301,
         headers: vec![("location".into(), to.into()), ("cache-control".into(), DEFAULT_CACHE.into())],

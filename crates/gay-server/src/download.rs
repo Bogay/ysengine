@@ -1,5 +1,6 @@
 //! Files on their way out: a `blob-reply` read from its file in small parts as the client takes them,
-//! and a file of the `static:` folder, whose bytes every reply shares.
+//! a file of a folder `gay-server static` serves, read the same way, and a file of the `static:`
+//! folder, whose bytes every reply shares.
 
 use crate::asks::Ctx;
 use crate::isolate::Reply;
@@ -54,14 +55,16 @@ pub async fn blob_reply(a: Answer, ctx: &Arc<Ctx>, req_headers: &[(String, Strin
         Ok(v) => v,
         Err(e) => (Reply::error(500, json!({"error": format!("blob-reply: {e}")})), None, None),
     };
-    let parts = len.map(|_| {
-        let (tx, rx) = mpsc::channel(WAITING);
-        if let Some(file) = file {
-            tokio::spawn(send(file, tx));
-        }
-        rx
-    });
-    Answer { reply, parts, len, place, ..a }
+    Answer { reply, parts: len.map(|_| parts(file)), len, place, ..a }
+}
+
+/// The body of a reply that sends `file`, or for a HEAD none of it.
+pub fn parts(file: Option<std::io::Take<std::fs::File>>) -> mpsc::Receiver<Part> {
+    let (tx, rx) = mpsc::channel(WAITING);
+    if let Some(file) = file {
+        tokio::spawn(send(file, tx));
+    }
+    rx
 }
 
 /// Read `file` to its end, a part each time there is room for one. It stops when the client has

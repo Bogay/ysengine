@@ -82,7 +82,7 @@ pub struct Options {
 }
 
 /// How long a client may take to send a request's headers (slowloris).
-const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
+pub(crate) const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Connections over `limits.connections` being told so (a 503) at once, and
 /// how long each may take to hear it.
@@ -1096,7 +1096,7 @@ async fn watch(st: Arc<State>, dir: PathBuf, rt: tokio::runtime::Handle) {
 }
 
 /// A response body: the whole reply, or a streamed one's parts.
-type Body = http_body_util::combinators::BoxBody<Bytes, std::io::Error>;
+pub(crate) type Body = http_body_util::combinators::BoxBody<Bytes, std::io::Error>;
 
 fn whole(b: Bytes) -> Body {
     Full::new(b).map_err(|never| match never {}).boxed()
@@ -1117,7 +1117,7 @@ impl hyper::body::Body for Parts {
 }
 
 /// `error_headers`: app.yaml's, for an error of the server's own.
-fn respond(a: Answer, head: bool, error_headers: &[(String, String)]) -> Response<Body> {
+pub(crate) fn respond(a: Answer, head: bool, error_headers: &[(String, String)]) -> Response<Body> {
     let r = a.reply.with_error_headers(error_headers);
     let mut b = Response::builder().status(r.status);
     for (k, v) in r.headers.iter().filter(|(k, _)| !FRAMING.contains(&k.as_str())) {
@@ -1244,7 +1244,7 @@ fn upgrade(req: &mut Request<Incoming_>, st: &Arc<State>, peer: SocketAddr, key:
 }
 
 /// A connection's stream, which ends when its client sends no request or stops reading a reply.
-fn guarded<S: AsyncRead + AsyncWrite + Unpin>(stream: S) -> TokioIo<FirstBytes<WriteStall<S>>> {
+pub(crate) fn guarded<S: AsyncRead + AsyncWrite + Unpin>(stream: S) -> TokioIo<FirstBytes<WriteStall<S>>> {
     TokioIo::new(FirstBytes::new(WriteStall::new(stream, download::STALL), HEADER_TIMEOUT))
 }
 

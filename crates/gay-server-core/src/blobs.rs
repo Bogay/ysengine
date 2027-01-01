@@ -240,7 +240,6 @@ fn own_etag(v: &str) -> Option<String> {
 pub fn reply_head(meta: &Meta, req_headers: &[(String, String)], status: u16, own: &[(String, String)]) -> Head {
     let own_value = |name: &str| own.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
     let etag = own_value("etag").and_then(own_etag).or_else(|| (!meta.sha256.is_empty()).then(|| format!("\"{}\"", meta.sha256)));
-    let get = |name: &str| req_headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
     let mut headers: Vec<(String, String)> =
         own.iter().filter(|(k, _)| !matches!(k.as_str(), "content-type" | "etag" | "content-range" | "accept-ranges")).cloned().collect();
     if !headers.iter().any(|(k, _)| k == "cache-control") {
@@ -256,6 +255,13 @@ pub fn reply_head(meta: &Meta, req_headers: &[(String, String)], status: u16, ow
     if !headers.iter().any(|(k, _)| k == "content-security-policy") {
         headers.push(("content-security-policy".into(), "sandbox".into()));
     }
+    file_head(meta.size, own_value("content-type").unwrap_or(&meta.content_type), etag, req_headers, status, headers)
+}
+
+/// The reply for a file of `size` bytes with the tag `etag`: `headers`, then `content-type`, `etag`
+/// and `accept-ranges`, with the request's `If-None-Match` and `Range` answered.
+pub fn file_head(size: u64, content_type: &str, etag: Option<String>, req_headers: &[(String, String)], status: u16, mut headers: Vec<(String, String)>) -> Head {
+    let get = |name: &str| req_headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str());
     if let Some(etag) = &etag {
         headers.push(("etag".into(), etag.clone()));
     }
@@ -271,20 +277,20 @@ pub fn reply_head(meta: &Meta, req_headers: &[(String, String)], status: u16, ow
         bodiless(&mut headers);
         return Head { status: 304, headers, range: None };
     }
-    headers.push(("content-type".into(), own_value("content-type").unwrap_or(&meta.content_type).to_string()));
+    headers.push(("content-type".into(), content_type.to_string()));
     // If-Range: only a range of the same file, which a weak tag can't promise.
     let range_header = get("range").filter(|_| get("if-range").is_none_or(|v| !v.trim().starts_with("W/") && Some(v.trim()) == etag.as_deref()));
-    let r = if status == 200 { load::<ServerRange>(RangeInput { header: range_header, size: meta.size }).unwrap_or(ServerRange::Whole) } else { ServerRange::Whole };
+    let r = if status == 200 { load::<ServerRange>(RangeInput { header: range_header, size }).unwrap_or(ServerRange::Whole) } else { ServerRange::Whole };
     match r {
-        ServerRange::Whole => Head { status, headers, range: Some((0, meta.size)) },
+        ServerRange::Whole => Head { status, headers, range: Some((0, size)) },
         ServerRange::Part { start, end } => {
-            headers.push(("content-range".into(), format!("bytes {start}-{}/{}", end - 1, meta.size)));
+            headers.push(("content-range".into(), format!("bytes {start}-{}/{}", end - 1, size)));
             Head { status: 206, headers, range: Some((start, end)) }
         }
         ServerRange::Unsatisfiable => {
             headers.retain(|(k, _)| k != "content-type");
             bodiless(&mut headers);
-            headers.push(("content-range".into(), format!("bytes */{}", meta.size)));
+            headers.push(("content-range".into(), format!("bytes */{}", size)));
             Head { status: 416, headers, range: None }
         }
     }
