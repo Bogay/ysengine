@@ -11,7 +11,7 @@ A shelf is any web server with `shelf.json` and the `.gay` files:
 gay edit examples/games/maze --cmd '[{cmd: cart-pack, scene: level, title: Maze}]'   # examples/games/maze/carts/level.gay
 mkdir -p /tmp/shelf && cp examples/games/maze/carts/level.gay /tmp/shelf/
 echo '{"format": "gay-shelf/1", "games": [{"kind": "assets", "name": "level", "title": "Maze", "url": "level.gay"}]}' > /tmp/shelf/shelf.json
-python3 -m http.server 8765 -d /tmp/shelf &
+gay server static /tmp/shelf --port 8765 &
 gay run examples/games/cartshell
 ```
 

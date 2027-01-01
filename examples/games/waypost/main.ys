@@ -20,7 +20,7 @@
 # serve its package:
 #
 #   gay bundle examples/games/waypost/worlds/map --out /tmp/waypost/map.gay
-#   python3 -m http.server -d /tmp/waypost 8765
+#   gay server static /tmp/waypost --port 8765
 #
 # The Orchard (3) comes from someone else: it is signed by orchard.example
 # and downloaded as a game package, and the world-update plugin
@@ -30,7 +30,7 @@
 # plays. To serve it (and publish 2.0.0 later, while Waypost runs):
 #
 #   examples/games/waypost/orchard.sh 1      # bundle 1.0.0 into /tmp/waypost
-#   python3 -m http.server -d /tmp/waypost 8765
+#   gay server static /tmp/waypost --port 8765
 #   GAY_DID_WEB=http://localhost:8765/did gay run examples/games/waypost
 #   examples/games/waypost/orchard.sh 2      # then 2.0.0, from another shell
 #

@@ -12,6 +12,7 @@ target/release/gay-server dev examples/server/hello      # http://127.0.0.1:8787
 target/release/gay-server test examples/server/hello     # the app's tests, no network (--db: storage for real)
 target/release/gay-server routes examples/server/hello   # the route table
 target/release/gay-server export examples/server/docs-site   # the app as static files (see "Static export")
+target/release/gay-server static out/pong-web            # a folder's files, with no app (see "Serving a folder")
 target/release/gay-server run examples/server/hello      # production: no reload on save, SIGHUP reloads
 ```
 
@@ -1153,6 +1154,29 @@ them changes; `gay-server test` serves the static files too, so a test can check
 into Cloudflare's [static assets](https://developers.cloudflare.com/workers/static-assets/)
 (see "On Cloudflare Workers"). `examples/server/pages` reads `/about` from `content/about.md` and
 serves `public/site.css`.
+
+### Serving a folder
+
+`gay-server static <folder>` serves files with no app, to look at a web export or a generated site
+on your own machine:
+
+```bash
+gay bundle examples/games/pong --web --out out/pong-web
+gay-server static out/pong-web      # http://127.0.0.1:8787
+```
+
+Paths name files as they do in `static:` above, and hidden files are left out. A symbolic link is
+followed, also to a file outside the folder, so look for such links before you pass `--host`.
+
+Each file is read from disk when it is asked for, so the folder has no size limit and a changed file
+shows at the next load. Replies have an `etag` from the file's size and time, and answer `range`
+requests. The command doesn't read `_headers` and doesn't list a folder that has no `index.html`.
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--port N` | `8787` | The port; `0` takes a free one. |
+| `--host ADDR` | `127.0.0.1` | The address to listen on. `0.0.0.0` lets other machines on the network in, such as a phone. |
+| `--quiet` | off | No line for each request. |
 
 ### htmx
 

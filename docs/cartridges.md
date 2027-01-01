@@ -141,7 +141,7 @@ game playing it decides what keys do and whether there is physics.
 "name" "url" "title" "author" "hash"}]}`; `url` relative to the shelf, `hash`
 pins the file), lists the cartridges on it (`kind: assets`; whole games are
 for a launcher) and plays the one you pick. Any web server with those files is a shelf
-(examples/games/cartshell/README.md shows one with `python3 -m http.server`).
+(examples/games/cartshell/README.md shows one with `gay server static`).
 
 ## A shelf server
 
