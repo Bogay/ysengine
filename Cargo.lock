@@ -1829,6 +1829,7 @@ dependencies = [
  "smithay-client-toolkit",
  "time",
  "wayland-client",
+ "wayland-scanner",
  "wgpu",
  "windows",
  "windows-native-keyring-store",

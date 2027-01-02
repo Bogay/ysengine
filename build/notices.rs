@@ -235,7 +235,7 @@ fn generate(root: &Path) -> Value {
     }
     let native_texts = text_list(std::mem::take(&mut texts));
     let mut native_other = fonts(root);
-    native_other.extend(other(root, &[LUCIDE, GPUI, GO_YAML, YAMLSCRIPT]));
+    native_other.extend(other(root, &[LUCIDE, GPUI, GO_YAML, YAMLSCRIPT, COSMIC]));
 
     // A web export: the wasm crates, then js-yaml.
     let wasm = "wasm32-unknown-unknown";
@@ -624,6 +624,13 @@ const GPUI: Extra = Extra {
     name: "gpui (crates/gay-desktop/src/notify_os/win.rs and crates/gay-desktop/src/notify_os/mac.rs, adapted)",
     about: "Apache License 2.0; Copyright 2022 - 2025 Zed Industries, Inc.; https://github.com/zed-industries/gpui",
     files: &["licenses/Apache-2.0.txt"],
+};
+
+/// The protocol file that crates/gay-desktop/src/wallpaper/cosmic.rs makes its Rust from.
+const COSMIC: Extra = Extra {
+    name: "cosmic-overlap-notify-unstable-v1.xml (crates/gay-desktop/src/wallpaper/)",
+    about: "HPND-sell-variant; Copyright 2024 Victoria Brekenfeld; https://github.com/pop-os/cosmic-protocols",
+    files: &["licenses/cosmic-protocols-LICENSE.txt"],
 };
 
 /// crates/gay-ys-front/src/yaml.rs is a port of go-yaml's scanner and parser. The crate is ours,

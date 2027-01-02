@@ -53,6 +53,8 @@ zbus = { version = "5.13", optional = true }
 smithay-client-toolkit = { version = "0.21.1", default-features = false }
 wayland-client = { version = "0.31", features = ["system"] }
 rustix = { version = "1", features = ["event"] }
+# Rust for a protocol of COSMIC's that no crate on crates.io has (src/wallpaper/cosmic.rs).
+wayland-scanner = "0.31"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1.0.3", optional = true, features = ["keychain"] }
