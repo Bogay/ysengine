@@ -53,7 +53,8 @@ input as `input.load`, `{"world" data}` (`nil` for an empty slot); a game that i
 turn-based (`tick-rate` 0) wakes for it. It reads the same slots `save` writes,
 so it works wherever they are (the folder, a bundle's data folder, `localStorage`
 in the browser, the recording's slots in `replay` and `shot --saves`, where
-a game's own saves are kept in memory only). An answer recorded in an input is
+a game's own saves are kept in memory only). On the desktop it reads the file as it is now, so a second
+program of the same game (its [wallpaper](../wallpaper.md)) gets what the first one saved. An answer recorded in an input is
 kept, so replays stay the same. `load` takes one slot name; names that start with
 `_` can be read too. It is off in online games (lockstep and rollback: the machines
 would have to hold the same slots), like `fs`: the request is dropped with a
