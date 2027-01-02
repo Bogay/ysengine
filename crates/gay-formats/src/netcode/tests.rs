@@ -80,6 +80,9 @@ fn hashes_go_out_in_batches() {
     assert_eq!(found, vec![Desync { tick: 7, player: 1, mine: 7, theirs: 77 }]);
     // Nonsense batches fall back to the newest hash alone.
     assert_eq!(hashes_in(&json!({"tick": 2, "hash": 5, "every": 1, "earlier": [1, 2, 3]})), vec![(2, 5)]);
+    // 2^63 twice is 2^64, which once wrapped to a span of 0 ticks.
+    assert_eq!(hashes_in(&json!({"tick": 5, "hash": 5, "every": 1u64 << 63, "earlier": [1, 2]})), vec![(5, 5)]);
+    assert_eq!(hashes_in(&json!({"tick": u64::MAX, "hash": 5, "every": u64::MAX, "earlier": [1]})), vec![(0, 1), (u64::MAX, 5)]);
     assert_eq!(hashes_in(&json!({"tick": 2})), vec![]);
 }
 

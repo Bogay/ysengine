@@ -11,6 +11,9 @@
 //! The messages are listed at the top of crates/gay/src/network/net.rs; the wire format is
 //! crates/gay-formats/src/wire.rs.
 
+// The numbers here come from other players: plain `+`, `-` and `*` would panic or wrap on them.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use crate::wire::{self, canon, encode, room_of_path, Message, VERSION};
 use serde_json::{json, Value};
 use std::collections::BTreeMap;
@@ -138,7 +141,7 @@ pub struct Desync {
 
 impl std::fmt::Display for Desync {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "out of sync with player {} since tick {} or earlier", self.player + 1, self.tick)
+        write!(f, "out of sync with player {} since tick {} or earlier", self.player.saturating_add(1), self.tick)
     }
 }
 
@@ -174,8 +177,8 @@ impl DesyncCheck {
     pub fn mine(&mut self, tick: u64, hash: i64) -> Option<Desync> {
         self.mine.insert(tick, hash);
         if let Some(old) = Self::forget(tick) {
-            self.mine = self.mine.split_off(&(old + 1));
-            self.theirs = self.theirs.split_off(&(old + 1));
+            self.mine = self.mine.split_off(&old.saturating_add(1));
+            self.theirs = self.theirs.split_off(&old.saturating_add(1));
         }
         let theirs = self.theirs.get(&tick).cloned().unwrap_or_default();
         theirs.into_iter().find_map(|(p, h)| self.compare(tick, p, h))
@@ -236,7 +239,7 @@ impl HashBatch {
     /// and the one before when `tick` does not follow on from it.
     pub fn push(&mut self, tick: u64, hash: i64, every: u64, batch: usize) -> Vec<Value> {
         let mut out = vec![];
-        let follows = self.pending.last().is_none_or(|&(t, _)| t + every == tick && every == self.every);
+        let follows = self.pending.last().is_none_or(|&(t, _)| t.checked_add(every) == Some(tick) && every == self.every);
         if !follows {
             out.extend(self.flush());
         }
@@ -264,11 +267,10 @@ impl HashBatch {
 pub fn hashes_in(m: &Value) -> Vec<(u64, i64)> {
     let Ok(wire::Hash { tick, hash, every, earlier, .. }) = crate::serde_read::read("relay", "hash", m) else { return vec![] };
     let every = every.unwrap_or(0);
-    if every == 0 || earlier.len() as u64 * every > tick {
-        return vec![(tick, hash)];
-    }
-    let n = earlier.len() as u64;
-    earlier.into_iter().enumerate().map(|(i, h)| (tick - (n - i as u64) * every, h)).chain([(tick, hash)]).collect()
+    // `every` is the sender's word: a span that doesn't fit before `tick` is nonsense.
+    let first = every.checked_mul(earlier.len() as u64).and_then(|span| tick.checked_sub(span));
+    let Some(first) = first.filter(|_| every > 0) else { return vec![(tick, hash)] };
+    (0u64..).zip(earlier).map(|(i, h)| (first.saturating_add(i.saturating_mul(every)), h)).chain([(tick, hash)]).collect()
 }
 
 /// Where two states differ, as paths like `ball.x: 1.5 vs 1.5000000000000002`,
@@ -418,7 +420,7 @@ impl Roster {
             if n < self.next_n {
                 return None;
             }
-            self.next_n = n + 1;
+            self.next_n = n.saturating_add(1);
         }
         let mut who = json!({"player": p});
         if let Some(meta) = c.meta {
@@ -522,7 +524,7 @@ impl Lockstep {
 
     /// Every seated player's input for the next tick is here.
     pub fn ready(&self) -> bool {
-        self.waiting_for().is_empty() && !self.roster.seat_unheard(self.me, self.next + self.delay)
+        self.waiting_for().is_empty() && !self.roster.seat_unheard(self.me, self.next.saturating_add(self.delay))
     }
 
     /// The seated players whose input for the next tick has not arrived.
@@ -559,7 +561,7 @@ impl Lockstep {
     /// In an open room, we send nothing for a tick our seat is not taken
     /// on (before we joined).
     pub fn local(&mut self, input: Value) -> Option<u64> {
-        let tick = self.next + self.delay;
+        let tick = self.next.saturating_add(self.delay);
         if self.has(self.me, tick) || !self.roster.ours(self.me, tick) {
             return None;
         }
@@ -576,7 +578,7 @@ impl Lockstep {
     pub fn take(&mut self) -> Vec<Value> {
         let slot = self.inputs.remove(&self.next).unwrap_or_default();
         let t = self.next;
-        self.next += 1;
+        self.next = self.next.saturating_add(1);
         self.own.remove(&t);
         let taken: Vec<Value> = (0..self.players)
             .map(|p| if self.roster.here(p, t) { slot.get(p).cloned().flatten().unwrap_or(Value::Null) } else { Value::Null })
@@ -752,7 +754,7 @@ impl Rollback {
     /// Returns that tick, or None when our input for it is already here or
     /// comes from the relay's log (after a rejoin), as `Lockstep::local`.
     pub fn local(&mut self, input: Value) -> Option<u64> {
-        let tick = self.next + self.delay;
+        let tick = self.next.saturating_add(self.delay);
         if self.has(self.me, tick) || !self.roster.ours(self.me, tick) {
             return None;
         }
@@ -811,12 +813,12 @@ impl Rollback {
         let changes = self.roster.changes_at(tick);
         self.ran.insert(tick, inputs.clone());
         if tick == self.next {
-            self.next += 1;
+            self.next = self.next.saturating_add(1);
         }
         // In the middle of a re-run, the ticks after this one still run
         // again (their state follows from this one's), even when their
         // inputs were guessed right: they don't settle before that.
-        self.forget_below(if tick + 1 < self.next { tick + 1 } else { u64::MAX });
+        self.forget_below(Some(tick.saturating_add(1)).filter(|t| *t < self.next).unwrap_or(u64::MAX));
         Step { tick, inputs, predicted, changes }
     }
 
@@ -831,11 +833,8 @@ impl Rollback {
     /// The confirmed frontier: the first tick some player's real input for
     /// is still missing. Every tick below it has every real input.
     pub fn confirmed(&self) -> u64 {
-        let mut t = self.base;
-        while self.inputs.get(&t).is_some_and(|s| (0..self.players).all(|p| has(s, p) || !self.roster.here(p, t))) {
-            t += 1;
-        }
-        t
+        let complete = |t: u64| self.inputs.get(&t).is_some_and(|s| (0..self.players).all(|p| has(s, p) || !self.roster.here(p, t)));
+        (self.base..u64::MAX).find(|&t| !complete(t)).unwrap_or(u64::MAX)
     }
 
     /// Ticks below this ran on real inputs only and are done with: hash
@@ -854,7 +853,7 @@ impl Rollback {
     /// Whether `next` may run: it is fewer than `window` ticks past the
     /// confirmed frontier. Otherwise the game stalls, as lockstep does.
     pub fn can_advance(&self) -> bool {
-        self.next < self.confirmed() + self.window && !self.roster.seat_unheard(self.me, self.next + self.delay)
+        self.next < self.confirmed().saturating_add(self.window) && !self.roster.seat_unheard(self.me, self.next.saturating_add(self.delay))
     }
 
     /// Frame advantage (GGRS's time sync): call once a frame, with the
@@ -898,7 +897,7 @@ impl Rollback {
             }
             self.ran.remove(&self.base);
             self.own.remove(&self.base);
-            self.base += 1;
+            self.base = self.base.saturating_add(1);
         }
         self.roster.forget_below(self.base);
     }
