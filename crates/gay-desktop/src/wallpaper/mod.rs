@@ -5,8 +5,12 @@
 //! A frame is drawn only after the compositor asked for one (a frame callback). While it asks for
 //! none, because nothing of the wallpaper shows, the app isn't called at all: the game stands still.
 //! It stands still too while a window is over it or the battery is in use (`rest.rs`).
+//!
+//! A floating window (`window: {floating: true}`, [`Opts::float`]) is the same with a small surface above the
+//! others, which the game and the mouse move (`float.rs`).
 
 mod cosmic;
+mod float;
 mod hyprland;
 mod rest;
 mod wayland;
@@ -16,21 +20,25 @@ use smithay_client_toolkit as sctk;
 use sctk::compositor::{CompositorState, FrameCallbackData, Region};
 use sctk::output::OutputState;
 use sctk::reexports::client::globals::registry_queue_init;
-use sctk::reexports::client::protocol::wl_output::WlOutput;
+use sctk::reexports::client::protocol::{wl_output::WlOutput, wl_surface::WlSurface};
 use sctk::reexports::client::{Connection, EventQueue, QueueHandle};
 use sctk::reexports::protocols::wp::fractional_scale::v1::client::{wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1, wp_fractional_scale_v1::WpFractionalScaleV1};
 use sctk::reexports::protocols::wp::viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter};
 use sctk::registry::RegistryState;
 use sctk::seat::SeatState;
+use sctk::seat::pointer::cursor_shape::CursorShapeManager;
+use sctk::seat::relative_pointer::RelativePointerState;
 use sctk::shell::WaylandSurface;
 use sctk::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer, LayerShell, LayerSurface};
 use cosmic::{Cosmic, Watch};
+use float::{Area, Spot};
 use rest::Rest;
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use wayland::{Cut, State};
+pub use window::mouse_area;
 use window::{Display, ID, Loop, Picture, Shared};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, StartCause, WindowEvent};
@@ -41,6 +49,8 @@ const HIDDEN_AFTER: Duration = Duration::from_millis(400);
 /// A hidden wallpaper draws one frame this often: a frame that couldn't be presented asked for no
 /// callback, and would leave the game standing still for good.
 const TRY_AGAIN: Duration = Duration::from_secs(10);
+/// As `TRY_AGAIN` for a floating window, whose game goes on slowly: it may have something to tell.
+const STILL_AWAKE: Duration = Duration::from_millis(250);
 /// How long after losing its screen the wallpaper looks for one.
 const SCREEN_GONE: Duration = Duration::from_millis(300);
 /// On a new surface or size the game plays this long whatever is over it, for a picture to stand
@@ -61,6 +71,8 @@ pub struct Opts {
     pub mouse: bool,
     /// Play on below windows and on battery.
     pub always: bool,
+    /// Not a wallpaper: a window of this size in logical pixels that floats above the others.
+    pub float: Option<(u32, u32)>,
 }
 
 /// The wallpaper's surface. The app's window holds it, so it outlives the GPU's surface on it.
@@ -92,22 +104,37 @@ struct Globals {
 }
 
 impl Globals {
-    fn surface(&self, display: &Display, qh: &QueueHandle<State>, output: Option<&WlOutput>, mouse: bool) -> Result<Surface, String> {
+    fn surface(&self, display: &Display, qh: &QueueHandle<State>, output: Option<&WlOutput>, mouse: Option<&[[i32; 4]]>, spot: Option<&mut Spot>) -> Result<Surface, String> {
         let s = self.compositor.create_surface(qh);
         let viewport = self.viewporter.get_viewport(&s, qh, ());
         let fraction = self.fractions.as_ref().map(|m| m.get_fractional_scale(&s, qh, s.clone()));
-        if !mouse {
-            let none = Region::new(&self.compositor).map_err(|e| e.to_string())?;
-            s.set_input_region(Some(none.wl_region()));
+        self.take_mouse(&s, mouse)?;
+        let (layer, name) = if spot.is_some() { (Layer::Top, "gay-floating") } else { (Layer::Background, "gay-wallpaper") };
+        let layer = self.shell.create_layer_surface(qh, s, layer, Some(name), output);
+        layer.set_anchor(if spot.is_some() { Anchor::TOP | Anchor::LEFT } else { Anchor::all() });
+        if let Some(spot) = spot {
+            spot.apply(&layer);
         }
-        let layer = self.shell.create_layer_surface(qh, s, Layer::Background, Some("gay-wallpaper"), output);
-        layer.set_anchor(Anchor::all());
         // Under the panels too, not beside them.
         layer.set_exclusive_zone(-1);
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         layer.commit();
         let watch = self.cosmic.as_ref().map(|c| c.watch(&layer, qh));
         Ok(Surface { viewport, fraction, _watch: watch, layer, display: display.clone() })
+    }
+
+    /// The mouse reaches these parts of the surface (None: all of it), and elsewhere what is under it.
+    fn take_mouse(&self, s: &WlSurface, parts: Option<&[[i32; 4]]>) -> Result<(), String> {
+        let region = match parts {
+            None => None,
+            Some(parts) => {
+                let r = Region::new(&self.compositor).map_err(|e| e.to_string())?;
+                parts.iter().for_each(|&[x, y, w, h]| r.add(x, y, w, h));
+                Some(r)
+            }
+        };
+        s.set_input_region(region.as_ref().map(Region::wl_region));
+        Ok(())
     }
 }
 
@@ -139,7 +166,7 @@ pub fn run(app: &mut dyn ApplicationHandler, opts: &Opts) -> Result<(), String> 
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),
         seats: SeatState::new(&globals, &qh),
-        pointer: None, surface: None, size: None, resized: false, whole: 1, exact: None, closed: false, asked: None, output: None, over: Default::default(), events: vec![], cut: Cut::default(),
+        pointer: None, shapes: CursorShapeManager::bind(&globals, &qh).ok(), shape: None, relative: RelativePointerState::bind(&globals, &qh), moves: None, moved: (0.0, 0.0), mouse: None, surface: None, size: None, resized: false, whole: 1, exact: None, closed: false, asked: None, output: None, screens: false, over: Default::default(), events: vec![], cut: Cut::default(),
     };
     queue.roundtrip(&mut st).map_err(gone)?;
     // A name that is wrong now is a mistake; one that goes later comes back with its screen.
@@ -147,10 +174,14 @@ pub fn run(app: &mut dyn ApplicationHandler, opts: &Opts) -> Result<(), String> 
         return Err(format!("--screen {n}: there is no such screen; there are {}", st.screen_names().join(", ")));
     }
     let el = Loop {
-        shared: Arc::new(Shared { picture: Mutex::new(Picture { size: (1, 1), factor: 1.0 }), redraw: AtomicBool::new(true) }),
+        shared: Arc::new(Shared { picture: Mutex::new(Picture { size: (1, 1), factor: 1.0 }), redraw: AtomicBool::new(true), spot: Mutex::new(opts.float.map(Spot::new)) }),
         display: Display(conn),
         next: RefCell::new(None), flow: Cell::new(ControlFlow::Wait), exit: Cell::new(false),
     };
+    if opts.float.is_some() {
+        // winit has the screens before the first window, and a game's zoom may go by them.
+        el.shared.with_spot(|s| s.area = st.outputs.outputs().next().and_then(|o| st.outputs.info(&o)).map(|i| Area::of(&i)).unwrap_or_default());
+    }
     let mut run = Run { app, opts, globals: made, queue, st, el, rest: Rest::new(opts.always) };
     run.app.new_events(&run.el, StartCause::Init);
     while !run.el.exit.get() {
@@ -184,11 +215,24 @@ impl Run<'_> {
         let output = loop {
             match &self.opts.screen {
                 Some(n) => if let Some(o) = self.st.screen(n) { break Some(o) },
-                None => if self.st.outputs.outputs().next().is_some() { break None },
+                None => if let Some(o) = self.st.outputs.outputs().next() {
+                    // A floating window's place is told from its screen's corner: that has to be known.
+                    break self.opts.float.map(|_| o);
+                },
             }
             self.queue.blocking_dispatch(&mut self.st).map_err(gone)?;
         };
-        let surface = Arc::new(self.globals.surface(&self.el.display, &self.queue.handle(), output.as_ref(), self.opts.mouse)?);
+        let area = output.as_ref().and_then(|o| self.st.outputs.info(o)).map(|i| Area::of(&i)).unwrap_or_default();
+        let mut spot = self.el.shared.spot();
+        if let Some(s) = spot.as_mut() {
+            s.on(area);
+        }
+        let mouse = match spot.as_ref() {
+            Some(s) => s.touchable(),
+            None => (!self.opts.mouse).then(Vec::new),
+        };
+        let surface = Arc::new(self.globals.surface(&self.el.display, &self.queue.handle(), output.as_ref(), mouse.as_deref(), spot.as_mut())?);
+        drop(spot);
         self.st.renew(Some(surface.layer.wl_surface().clone()));
         while self.st.size.is_none() && !self.st.closed {
             self.queue.blocking_dispatch(&mut self.st).map_err(gone)?;
@@ -251,6 +295,7 @@ impl Run<'_> {
 
     /// Play on `surface` until the app exits or the surface is taken away.
     fn show(&mut self, surface: &Surface) -> Result<(), String> {
+        let again = if self.opts.float.is_some() { STILL_AWAKE } else { TRY_AGAIN };
         let gap = self.opts.fps.map_or(Duration::ZERO, |f| Duration::from_secs_f64(1.0 / f));
         let mut drawn: Option<Instant> = None;
         let mut since = Instant::now();
@@ -271,7 +316,7 @@ impl Run<'_> {
             }
             let due = drawn.map_or(now, |t| t + gap);
             let wake = match (self.st.asked, self.el.flow.get()) {
-                (Some(t), _) if now >= t + HIDDEN_AFTER => Some(t + TRY_AGAIN),
+                (Some(t), _) if now >= t + HIDDEN_AFTER => Some(t + again),
                 // Hidden is noticed even when the game has nothing to do.
                 (Some(t), flow) => Some(t + HIDDEN_AFTER).min(at(flow, now).or(Some(t + HIDDEN_AFTER))),
                 (None, flow) if self.el.shared.redraw.load(Ordering::Relaxed) => Some(at(flow, now).map_or(due, |t| t.min(due))),
@@ -280,7 +325,7 @@ impl Run<'_> {
             let wake = wake.into_iter().chain(look).min();
             self.wait(wake.map(|t| t.saturating_duration_since(now)))?;
             if let Some(t) = self.st.asked {
-                if t.elapsed() >= TRY_AGAIN {
+                if t.elapsed() >= again {
                     self.st.asked = None;
                     self.el.shared.redraw.store(true, Ordering::Relaxed);
                 } else if t.elapsed() >= HIDDEN_AFTER {
@@ -296,6 +341,10 @@ impl Run<'_> {
     }
 
     fn step(&mut self, surface: &Surface, drawn: &mut Option<Instant>, gap: Duration) {
+        if self.st.screens && let Some(i) = self.st.output.as_ref().and_then(|o| self.st.outputs.info(o)) {
+            self.st.screens = false;
+            self.el.shared.with_spot(|s| s.on(Area::of(&i)));
+        }
         let (app, el) = (&mut *self.app, &self.el);
         app.new_events(el, StartCause::Poll);
         if self.st.resized {
@@ -305,11 +354,17 @@ impl Run<'_> {
         for e in std::mem::take(&mut self.st.events) {
             self.app.window_event(&self.el, ID, e);
         }
+        self.hold();
         // A frame a little early rather than a whole refresh late.
         let due = drawn.is_none_or(|t| t.elapsed() + Duration::from_millis(1) >= gap);
         if self.st.asked.is_none() && due && self.el.shared.redraw.swap(false, Ordering::Relaxed) {
             // The app's next present carries this request.
             let s = surface.layer.wl_surface();
+            self.el.shared.with_spot(|spot| if spot.changed {
+                spot.apply(&surface.layer);
+                // A region that can't be made leaves the one there is.
+                let _ = self.globals.take_mouse(s, spot.touchable().as_deref());
+            });
             s.frame(&self.queue.handle(), FrameCallbackData(s.clone()));
             let now = Instant::now();
             (self.st.asked, *drawn) = (Some(now), Some(now));
@@ -317,6 +372,31 @@ impl Run<'_> {
         }
         self.app.about_to_wait(&self.el);
     }
+}
+
+impl Run<'_> {
+    /// The mouse moves a floating window it holds. By how far the mouse went, since where it is on a
+    /// window that moves is told in two ways: Sway tells it from where the window was at the press.
+    fn hold(&mut self) {
+        let (mouse, by) = (self.st.mouse, std::mem::take(&mut self.st.moved));
+        let changed = self.el.shared.with_spot(|s| {
+            match mouse {
+                Some((at, true)) => s.follow(at, by),
+                _ => (s.held, s.grab) = (None, false),
+            }
+            s.changed
+        });
+        if changed == Some(true) {
+            self.el.shared.redraw.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// Whether this is a Wayland desktop that can show a floating window.
+pub fn can_float() -> bool {
+    let Ok(conn) = Connection::connect_to_env() else { return false };
+    let Ok((globals, queue)) = registry_queue_init::<State>(&conn) else { return false };
+    LayerShell::bind(&globals, &queue.handle()).is_ok() && globals.contents().with_list(|l| l.iter().any(|g| g.interface == "wp_viewporter"))
 }
 
 /// When a control flow wants the app called again.

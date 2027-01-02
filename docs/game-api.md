@@ -105,6 +105,7 @@ defn config()::
     always-on-top: false # true: the window stays above other windows
     click-through: false # true: clicks go through the window to the desktop or app under it
     moves: false     # true: the game reads and places its windows on the desktop (see Windows)
+    floating: false  # true: a small window above the others that places itself, for a desktop pet (see Floating windows)
   graphics:          # how the picture is drawn
     filter: nearest  # nearest (default, sharp pixels) | linear (smooth): how sprites and tilemaps are sampled
     hdr: false       # true: draw in 16-bit float colour, keeping colours past white for bloom and post: tonemap (drawing.md, "HDR")
@@ -132,8 +133,8 @@ defn config()::
 
 A key the engine doesn't know, or a value of the wrong type, gives one warning when the game loads
 (`warning: config: unknown key "tick_rate": did you mean "tick-rate"?`) and is otherwise ignored, so
-a game made for a newer engine still runs. Every key of `online`, the `zoom`, `transparent` and
-`moves` of `window`, and `run`'s `take` are read when the game starts: changing them during a hot
+a game made for a newer engine still runs. Every key of `online`, the `zoom`, `transparent`,
+`moves` and `floating` of `window`, and `run`'s `take` are read when the game starts: changing them during a hot
 reload warns that a restart is needed.
 
 Before the groups, their keys stood at the top level. A key still written there stops the game with
@@ -258,23 +259,58 @@ letterbox, while what the view draws keeps its own alpha. It is read when the wi
 `window-drag` effect from a mouse press (`fx(s {"window-drag" true})` while a button is held).
 `always-on-top: true` keeps the window above others, and `click-through: true` passes every
 click through it to what is under it (a game that sets it gets no mouse buttons, so it suits an
-overlay that only shows things). Together they make desktop pets and overlays:
-
-```yaml
-defn config()::
-  title: Pebble
-  width: 160
-  height: 160
-  background: '#00000000'
-  window: {transparent: true, decorations: false, always-on-top: true}
-```
+overlay that only shows things).
 
 On the desktop transparency needs a compositor: macOS and Windows have one, and on Linux Wayland
 does, as do X11 desktops that run one. On Windows the engine presents through DirectComposition on
 DX12 for it; a driver that can only draw opaque windows gives a one-line warning and an opaque
 window. In the browser the canvas is see-through on WebGPU, so the page shows behind it; WebGL2
 canvases are opaque (a one-line note in the log). `shot` of a transparent game saves a PNG with
-alpha. `examples/games/pebble` is a desktop pet built this way.
+alpha.
+
+### Floating windows
+
+`floating: true` in config's `window` is for a desktop pet or a small panel: a window without a frame
+that stays above the others and that the game walks around the desktop. With `transparent: true` only
+what the view draws shows:
+
+```yaml
+defn config()::
+  title: Walker
+  width: 160
+  height: 160
+  background: '#00000000'
+  window: {transparent: true, floating: true}
+
+defn init(env): hash-map("x" 0)
+
+defn update(s in):
+  s =: assoc(s "x" (s.x + 1))
+  =>: fx(s {"window" {"id" "main" "xy" [s.x 400]}})
+
+defn view(s)::
+- circle: [80, 80, 60]
+  color: '#8d97a6'
+```
+
+It stands for `decorations: false`, `always-on-top: true` and `moves: true` in one, so `input.windows`
+and `input.monitors` say where the window and the screen are ([Windows](#windows)), and a
+`window-drag` effect lets the mouse carry it. On a Wayland desktop with `wlr-layer-shell` (Hyprland,
+Sway, COSMIC, KDE Plasma) it is drawn the way a panel is, which an ordinary window can't do there:
+
+- It is on every workspace, below fullscreen windows, and no tiling moves it.
+- It stays on the desktop's first screen, the only one in `input.monitors`.
+- It gets the mouse and no keys or gamepads, so give the player a way to close it with the mouse.
+- The game's other windows don't open.
+- All of it takes the mouse, clear parts too. `{"window" {"id" "main" "mouse-area" [90 100 100 88]}}`
+  leaves that part only, `[x y w h]` in desktop pixels from its corner, and the rest goes to the window under it.
+- A compositor may animate a change of its size (Hyprland does). A pet that sometimes says something
+  keeps one size with room for that, and moves its `mouse-area`.
+- Below a fullscreen window the game draws about 4 frames a second, so it can still notice
+  something and show a [notification](#notifications).
+
+Elsewhere it is an ordinary window with those three settings. `examples/games/pebble` is a pet to
+drag around.
 
 ## `init(env)`
 

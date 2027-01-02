@@ -10,7 +10,11 @@ use sctk::reexports::protocols::wp::fractional_scale::v1::client::wp_fractional_
 use sctk::reexports::protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1::{self, WpFractionalScaleV1};
 use sctk::reexports::protocols::wp::viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter};
 use sctk::registry::{ProvidesRegistryState, RegistryState};
+use sctk::reexports::protocols::wp::cursor_shape::v1::client::wp_cursor_shape_device_v1::{Shape, WpCursorShapeDeviceV1};
+use sctk::seat::pointer::cursor_shape::CursorShapeManager;
 use sctk::seat::pointer::{AxisScroll, PointerEvent, PointerEventKind, PointerHandler};
+use sctk::reexports::protocols::wp::relative_pointer::zv1::client::zwp_relative_pointer_v1::ZwpRelativePointerV1;
+use sctk::seat::relative_pointer::{RelativeMotionEvent, RelativePointerHandler, RelativePointerState};
 use sctk::seat::{Capability, SeatHandler, SeatState};
 use sctk::shell::WaylandSurface;
 use sctk::shell::wlr_layer::{LayerShellHandler, LayerSurface, LayerSurfaceConfigure};
@@ -53,6 +57,15 @@ pub(super) struct State {
     pub outputs: OutputState,
     pub seats: SeatState,
     pub pointer: Option<wl_pointer::WlPointer>,
+    /// The cursor over the surface is the surface's to set.
+    pub shapes: Option<CursorShapeManager>,
+    pub shape: Option<WpCursorShapeDeviceV1>,
+    /// How far the mouse went while its button is held, since last asked.
+    pub relative: RelativePointerState,
+    pub moves: Option<ZwpRelativePointerV1>,
+    pub moved: (f64, f64),
+    /// Where the mouse is on the surface, and whether its left button is held.
+    pub mouse: Option<((f64, f64), bool)>,
     /// The surface in use: a late event of one before it is not its own.
     pub surface: Option<wl_surface::WlSurface>,
     /// The screen's size in logical pixels, once the compositor told it.
@@ -68,6 +81,8 @@ pub(super) struct State {
     pub asked: Option<Instant>,
     /// The screen it is on.
     pub output: Option<wl_output::WlOutput>,
+    /// A screen changed its size, place or scale.
+    pub screens: bool,
     /// The windows over it, where the desktop tells (cosmic.rs).
     pub over: HashSet<ObjectId>,
     pub events: Vec<WindowEvent>,
@@ -81,6 +96,7 @@ impl State {
         (self.size, self.asked, self.exact) = (None, None, None);
         (self.resized, self.closed, self.whole) = (false, false, 1);
         self.output = None;
+        self.mouse = None;
         self.over.clear();
         self.events.clear();
     }
@@ -105,7 +121,7 @@ impl CompositorHandler for State {
     }
     fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, s: &wl_surface::WlSurface, o: &wl_output::WlOutput) {
         if self.is_mine(s) {
-            self.output = Some(o.clone());
+            (self.output, self.screens) = (Some(o.clone()), true);
         }
     }
     fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
@@ -114,7 +130,7 @@ impl CompositorHandler for State {
 impl OutputHandler for State {
     fn output_state(&mut self) -> &mut OutputState { &mut self.outputs }
     fn new_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
-    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
+    fn update_output(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) { self.screens = true; }
     fn output_destroyed(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_output::WlOutput) {}
 }
 
@@ -138,10 +154,18 @@ impl SeatHandler for State {
     fn new_capability(&mut self, _: &Connection, qh: &QueueHandle<Self>, seat: wl_seat::WlSeat, c: Capability) {
         if c == Capability::Pointer && self.pointer.is_none() {
             self.pointer = self.seats.get_pointer(qh, &seat).ok();
+            self.shape = self.pointer.as_ref().zip(self.shapes.as_ref()).map(|(p, s)| s.get_shape_device(p, qh));
+            self.moves = self.pointer.as_ref().and_then(|p| self.relative.get_relative_pointer(p, qh).ok());
         }
     }
     fn remove_capability(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat, c: Capability) {
         if c == Capability::Pointer && let Some(p) = self.pointer.take() {
+            if let Some(s) = self.shape.take() {
+                s.destroy();
+            }
+            if let Some(m) = self.moves.take() {
+                m.destroy();
+            }
             p.release();
         }
     }
@@ -173,7 +197,18 @@ fn scrolled(x: &AxisScroll, y: &AxisScroll) -> MouseScrollDelta {
 
 impl PointerHandler for State {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
-        for e in events.iter().filter(|e| self.surface.as_ref() == Some(&e.surface)) {
+        for e in events.iter().filter(|e| self.surface.as_ref() == Some(&e.surface)).cloned().collect::<Vec<_>>() {
+            let held = self.mouse.is_some_and(|m| m.1);
+            self.mouse = match e.kind {
+                // Dragged fast, the mouse leaves the window behind for a moment.
+                PointerEventKind::Leave { .. } if !held => None,
+                PointerEventKind::Press { button: 0x110, .. } => Some((e.position, true)),
+                PointerEventKind::Release { button: 0x110, .. } => Some((e.position, false)),
+                _ => Some((e.position, held)),
+            };
+            if let (PointerEventKind::Enter { serial }, Some(s)) = (&e.kind, &self.shape) {
+                s.set_shape(*serial, Shape::Default);
+            }
             let position = self.cut.at(e.position, self.size.unwrap_or((1, 1)));
             let button = |b, state| {
                 let button = ButtonSource::Mouse(mouse_button(b)?);
@@ -193,6 +228,14 @@ impl PointerHandler for State {
                 }),
             };
             self.events.extend(event);
+        }
+    }
+}
+
+impl RelativePointerHandler for State {
+    fn relative_pointer_motion(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &ZwpRelativePointerV1, _: &wl_pointer::WlPointer, e: RelativeMotionEvent) {
+        if self.mouse.is_some_and(|m| m.1) {
+            self.moved = (self.moved.0 + e.delta.0, self.moved.1 + e.delta.1);
         }
     }
 }
