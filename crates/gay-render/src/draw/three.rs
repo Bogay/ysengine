@@ -87,7 +87,15 @@ impl<'a> Builder<'a> {
                 _ => None,
             };
             let ambient = if ambient_sky.is_some() { d.ambient } else { lin3(ambient, d.ambient)? };
-            let light = mesh::Light { dir, color: lin3(cmd.get("color"), d.color)?, ambient, ambient_sky, shadows };
+            let gi = match cmd.get("gi") {
+                None => None,
+                Some(g) => {
+                    let n = |k: &str, d: f32| g.get(k).and_then(N::as_f64).map_or(d, |x| x as f32);
+                    let b = lin3(g.get("bounce"), [0.4, 0.27, 0.13])?;
+                    Some([n("spacing", 1.5), n("far", 5.0), n("rate", 0.04), b[0], b[1], b[2]])
+                }
+            };
+            let light = mesh::Light { gi, dir, color: lin3(cmd.get("color"), d.color)?, ambient, ambient_sky, shadows };
             self.scene3d().0.light = light;
         } else if let Some(list) = cmd.get("meshes") {
             return self.meshes(cmd, list);

@@ -252,7 +252,7 @@ impl Gpu {
             )
         });
         let see_through = m.verts.iter().any(|v| v.color[3] < 1.0);
-        GpuMesh { buffers, count: m.indices.len() as u32, bounds: m.bounds(), see_through, parts: m.parts.clone().into() }
+        GpuMesh { buffers, count: m.indices.len() as u32, bounds: m.bounds(), see_through, parts: m.parts.clone().into(), cpu: std::env::var_os("GI_DUMP").map(|_| Arc::new(m.clone())) }
     }
 
     /// Keep the mesh file loaded for draws of `name` (scoped or not), or why

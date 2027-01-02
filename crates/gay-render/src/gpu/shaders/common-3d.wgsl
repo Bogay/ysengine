@@ -34,6 +34,7 @@ struct U3 {
     // The lights that reach each of the picture's 16 x 8 tiles (lamps::Lit),
     // two words of bits a tile, so two tiles a vec4.
     lamp_tiles: array<vec4<u32>, 64>,
+    gi_org: array<vec4<f32>, 2>, gi_shift: array<vec4<f32>, 2>, gi_dim: vec4<f32>, gi_bounce: vec4<f32>, gi_mode: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> u: U3;
 @group(0) @binding(1) var shadow_map: texture_depth_2d;
@@ -42,6 +43,7 @@ struct U3 {
 // across.
 @group(0) @binding(3) var sky_tex: texture_2d<f32>;
 @group(0) @binding(4) var sky_samp: sampler;
+@group(0) @binding(6) var gi_tex: texture_2d<f32>;
 @group(1) @binding(0) var tex: texture_2d<f32>;
 @group(1) @binding(1) var samp: sampler;
 

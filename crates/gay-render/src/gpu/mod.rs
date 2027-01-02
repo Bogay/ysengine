@@ -79,6 +79,7 @@ mod assets;
 mod batches;
 mod canvases;
 mod frame;
+mod gi;
 mod layer_reads;
 mod live;
 mod passes;
@@ -711,6 +712,7 @@ struct Three {
     shadow_samp: wgpu::Sampler,
     shadow_pipe: wgpu::RenderPipeline,
     shadow_layout: wgpu::BindGroupLayout,
+    gi: std::sync::Mutex<Option<gi::State>>,
     /// Draws a camera's `sky` behind everything, depth untouched.
     sky_pipe: wgpu::RenderPipeline,
 }
@@ -760,11 +762,12 @@ struct GpuMesh {
     see_through: bool,
     /// Its index runs by material (`MeshData::parts`), for `parts:`.
     parts: Arc<[crate::mesh::MeshPart]>,
+    cpu: Option<Arc<crate::mesh::MeshData>>,
 }
 
 impl GpuMesh {
     fn empty() -> GpuMesh {
-        GpuMesh { buffers: None, count: 0, bounds: ([0.0; 3], [0.0; 3]), see_through: false, parts: Arc::from([]) }
+        GpuMesh { buffers: None, count: 0, bounds: ([0.0; 3], [0.0; 3]), see_through: false, parts: Arc::from([]), cpu: None }
     }
 }
 

@@ -432,13 +432,15 @@ pub struct Light {
     /// sky, the colour it shows in each surface's direction, times k
     /// (`ambient` stands in when the scene has no sky).
     pub ambient_sky: Option<f32>,
+    /// TRIAL `gi: {spacing far bounce rate}`.
+    pub gi: Option<[f32; 6]>,
     /// `shadows`: the sun casts shadows, from a map fitted to what the camera sees.
     pub shadows: Option<Shadows>,
 }
 
 impl Default for Light {
     fn default() -> Self {
-        Light { dir: normalize([-0.4, -1.0, -0.3]), color: [1.0; 3], ambient: [0.25; 3], ambient_sky: None, shadows: None }
+        Light { dir: normalize([-0.4, -1.0, -0.3]), color: [1.0; 3], ambient: [0.25; 3], ambient_sky: None, gi: None, shadows: None }
     }
 }
 

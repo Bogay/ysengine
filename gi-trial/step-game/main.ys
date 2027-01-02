@@ -1,0 +1,12 @@
+!ys-0
+defn config()::
+  title: Step
+  engine: '0.8'
+  graphics: {hdr: true}
+
+defn init(env): hash-map("t" 0)
+defn update(s in): assoc(s "t" (s.t + in.dt))
+defn view(s):
+  vec: concat(
+    vector({"camera3d" [0 5 14] "target" [0 2 0] "sky" {"top" "#5d8fb8" "horizon" "#e9d7b8" "bottom" "#8a7a68"}} {"light3d" [-0.3 -1 -0.2] "color" "#fff0d6" "ambient" "#66738c" "gi" {} "shadows" {"distance" 60}} {"mesh" "cube" "pos" [0 -0.5 0] "scale" [60 1 60] "color" "#a98a62"} {"mesh" "cube" "pos" [-4 2 -3] "scale" [1 4 6] "color" "#c0c0c0"} {"mesh" "cube" "pos" [4 2 -3] "scale" [1 4 6] "color" "#c0c0c0"})
+    if((s.t > 1) [{"mesh" "cube" "pos" [0 4.5 -3] "scale" [10 1 8] "color" "#c0c0c0"}] []))

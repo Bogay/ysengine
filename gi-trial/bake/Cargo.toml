@@ -1,0 +1,9 @@
+[package]
+name="bake"
+version="0.1.0"
+edition="2021"
+[dependencies]
+rayon="1"
+png="0.17"
+[profile.release]
+opt-level=3

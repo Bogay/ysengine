@@ -57,6 +57,54 @@ fn ys_ambient_at(n: vec3<f32>) -> vec3<f32> {
     return u.ambient.rgb;
 }
 
+// TRIAL. Grid l's light on a surface at p facing n, times its weight (a).
+fn ys_gi_level(l: i32, p: vec3<f32>, n: vec3<f32>) -> vec4<f32> {
+    let m = u.gi_dim.xyz;
+    let g = clamp((p - u.gi_org[l].xyz) / u.gi_org[l].w, vec3<f32>(0.0), m - 1.001);
+    let y0 = floor(g.y);
+    let fy = g.y - y0;
+    let size = vec2<f32>(m.x * m.y, m.z * 12.0);
+    let n2 = n * n;
+    let faces = vec3<f32>(select(0.0, 1.0, n.x < 0.0), select(2.0, 3.0, n.y < 0.0), select(4.0, 5.0, n.z < 0.0));
+    var s = vec4<f32>(0.0);
+    for (var a = 0; a < 3; a = a + 1) {
+        if (n2[a] < 0.004) { continue; }
+        let v = (f32(l * 6) + faces[a]) * m.z + g.z + 0.5;
+        let c0 = textureSampleLevel(gi_tex, sky_samp, vec2<f32>(y0 * m.x + g.x + 0.5, v) / size, 0.0);
+        let c1 = textureSampleLevel(gi_tex, sky_samp, vec2<f32>((y0 + 1.0) * m.x + g.x + 0.5, v) / size, 0.0);
+        s = s + mix(c0, c1, fy) * n2[a];
+    }
+    return s;
+}
+// How far inside grid l p is: 1 well in, 0 at its edge.
+fn ys_gi_in(l: i32, p: vec3<f32>) -> f32 {
+    let m = u.gi_dim.xyz;
+    let g = (p - u.gi_org[l].xyz) / u.gi_org[l].w;
+    let e = min(g, m - 1.0 - g);
+    return clamp(min(min(e.x, e.z) / 3.0, e.y), 0.0, 1.0);
+}
+fn ys_indirect(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    let base = ys_ambient_at(n);
+    if (u.gi_mode.x < 0.5) { return base; }
+    if (u.gi_mode.x > 2.5) {
+        // Open ground all round: half of what a wall sees is the sunlit ground.
+        let down = 0.5 - 0.5 * n.y;
+        return base * (1.0 - down) + u.gi_bounce.rgb * (u.sun_color.rgb * max(-u.sun_dir.y, 0.0) + base) * down;
+    }
+    if (u.gi_mode.x > 1.5) {
+        let c = u.view_proj * vec4<f32>(world, 1.0);
+        return textureSampleLevel(gi_tex, sky_samp, c.xy / c.w * vec2<f32>(0.5, -0.5) + 0.5, 0.0).rgb;
+    }
+    var out = base;
+    for (var l = 1; l >= 0; l = l - 1) {
+        let k = ys_gi_in(l, world);
+        if (k <= 0.0 || (l == 1 && ys_gi_in(0, world) >= 1.0)) { continue; }
+        let g = ys_gi_level(l, world + n * u.gi_org[l].w * 0.55, n);
+        out = mix(out, g.rgb / max(g.a, 1e-4), k * clamp(g.a * 12.0, 0.0, 1.0));
+    }
+    return out;
+}
+
 // The light of the lamp `p` on a surface at `world` facing `n`:
 // (1 - d / range)^2, times how much the surface faces it, and a spot's from
 // its cone's edge (0) to where it is full (1).
@@ -107,7 +155,7 @@ fn ys_lamps(start: vec3<f32>, world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
 // the sun past its shadows, and the point and spot lights.
 fn ys_light_at(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     let facing = max(dot(n, -u.sun_dir.xyz), 0.0);
-    var lit = ys_ambient_at(n) + u.sun_color.rgb * facing * select(1.0, ys_sunlit(world, n), facing > 0.0);
+    var lit = ys_indirect(world, n) + u.sun_color.rgb * facing * select(1.0, ys_sunlit(world, n), facing > 0.0);
     if (u.sun_dir.w > 0.5) {
         // An editor's full bright (draw::View3d): a grey for each way a face
         // turns (up lightest, then x, z, down), so a box's sides differ, and

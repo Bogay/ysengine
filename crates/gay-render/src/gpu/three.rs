@@ -131,6 +131,12 @@ impl Gpu {
                         },
                         count: None,
                     },
+                    wgpu::BindGroupLayoutEntry {
+                        binding: 6,
+                        visibility: wgpu::ShaderStages::FRAGMENT,
+                        ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+                        count: None,
+                    },
                 ],
             });
             let shadow_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor { label: Some("shadow"), entries: &[uniform] });
@@ -166,6 +172,7 @@ impl Gpu {
                 shadow_samp,
                 shadow_pipe,
                 shadow_layout,
+                gi: Default::default(),
                 sky_pipe,
             });
             for blend in draw::Blend::ALL {
@@ -388,9 +395,15 @@ impl Gpu {
             sun_map = &maps.view;
             drawn = Some(DrawnShadows { view: maps.view.clone(), floats });
         }
+        let head = [bytemuck::cast_slice::<f32, u8>(&u), bytemuck::cast_slice(&lit.tiles)].concat();
+        if scene.light.gi.is_some() && let Some(path) = std::env::var_os("GI_DUMP") {
+            gi::dump(self, scene, &u, &path);
+        }
+        let (gi_view, gi_floats) = self.gi_pass(enc, three, scene, &head, sun_map, sky_view.as_ref());
+        let gi_view = gi_view.unwrap_or_else(|| self.clear_view.clone());
         let uniform = self.device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("3d"),
-            contents: &[bytemuck::cast_slice(&u), bytemuck::cast_slice(&lit.tiles)].concat(),
+            contents: &[&head[..], bytemuck::cast_slice(&gi_floats)].concat(),
             usage: wgpu::BufferUsages::UNIFORM,
         });
         // Group 0 for the first pass (and the only one without a shader that
@@ -407,6 +420,7 @@ impl Gpu {
                 // Linear, repeating across (`wrap_index(true, [true, false])`).
                 wgpu::BindGroupEntry { binding: 4, resource: wgpu::BindingResource::Sampler(&self.wrap_samplers[3]) },
                 wgpu::BindGroupEntry { binding: 5, resource: wgpu::BindingResource::TextureView(depth) },
+                wgpu::BindGroupEntry { binding: 6, resource: wgpu::BindingResource::TextureView(&gi_view) },
             ],
         });
         let bind = make_bind(white.as_ref().unwrap_or(&self.clear_view));
