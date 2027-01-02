@@ -43,17 +43,15 @@ impl Game {
     }
 
     /// Answer the waiting `load` requests as input.load, `{slot: data}`
-    /// (nil for an empty slot). It reads the slots in memory, which every
-    /// `save` has already changed, so a replay (which starts from the
-    /// recording's slots and applies its saves in memory) gets the same
-    /// answers; an input that already has load keeps it.
+    /// (nil for an empty slot), from the slots as they are now. An input that
+    /// already has load keeps it, so a replay gets the recorded answers.
     pub fn answer_load(&mut self, input: &mut Value) {
         if self.load_requests.is_empty() || !input.is_object() {
             return;
         }
         let slots = std::mem::take(&mut self.load_requests);
         if input.get("load").is_none() {
-            let m: Map<String, Value> = slots.into_iter().map(|s| (s.clone(), self.saves.slots.get(&s).cloned().unwrap_or(Value::Null))).collect();
+            let m: Map<String, Value> = slots.into_iter().map(|s| (s.clone(), self.saves.now(&s))).collect();
             input["load"] = Value::Object(m);
         }
     }

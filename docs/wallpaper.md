@@ -39,6 +39,13 @@ defn view(s)::
 - A game with `resizable: true` gets the screen's shape. Any other keeps its own: it covers the
   screen, and what doesn't fit is cut at the edges, so keep the scene in the middle.
 
+## Telling it something
+
+A wallpaper gets no keys, but a command, a timer or a shortcut of the desktop can send it something:
+`gay send <dir> light=night`. The [inbox](plugins/inbox.md) plugin reads it. To show what was saved in
+a window meanwhile, the game answers such a message with the [`load`](prelude/save.md#loading-while-the-game-runs)
+effect.
+
 ## Saving power
 
 - The game draws at most 30 frames a second. `--fps` sets another limit.
