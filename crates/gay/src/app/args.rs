@@ -79,10 +79,50 @@ pub(crate) struct Args {
     /// `run --remote URL`: link to an editor on another machine for
     /// debugging (src/remote/).
     pub(crate) remote: Option<String>,
+    pub(crate) wallpaper: Wallpaper,
+}
+
+/// `run --wallpaper` and the options that go with it (docs/wallpaper.md).
+#[derive(Default)]
+pub(crate) struct Wallpaper {
+    pub(crate) on: bool,
+    /// `--screen NAME`: the screen it is on.
+    pub(crate) screen: Option<String>,
+    /// `--fps N`: the most frames a second.
+    pub(crate) fps: Option<f64>,
+    /// `--scale N`: the picture's size over the screen's.
+    pub(crate) scale: Option<f64>,
+    /// `--mouse`: the mouse over the desktop goes to the game.
+    pub(crate) mouse: bool,
+    /// `--sound`: with its sound, which is off without it.
+    pub(crate) sound: bool,
+}
+
+impl Wallpaper {
+    /// Check the command line `a` as a whole, and start the game as one that is a wallpaper.
+    fn settle(a: &mut Args) -> Result<()> {
+        let w = &a.wallpaper;
+        if !w.on {
+            let given = [("--screen", w.screen.is_some()), ("--fps", w.fps.is_some()), ("--scale", w.scale.is_some()), ("--mouse", w.mouse), ("--sound", w.sound)];
+            if let Some((flag, _)) = given.iter().find(|(_, given)| *given) {
+                bail!("{flag} is for gay run --wallpaper");
+            }
+            return Ok(());
+        }
+        let other = [("--net", a.net.is_some()), ("--relay", a.relay.is_some()), ("--remote", a.remote.is_some()), ("--replay", a.input.is_some())];
+        if let Some((flag, _)) = other.iter().find(|(_, given)| *given) {
+            bail!("--wallpaper cannot be used with {flag}");
+        }
+        a.mute |= !w.sound;
+        if !a.params.iter().any(|(name, _)| name == "wallpaper") {
+            a.params.push(("wallpaper".into(), "1".into()));
+        }
+        Ok(())
+    }
 }
 
 /// `gay --help` prints it; a command line that does not parse fails with it.
-pub(crate) const USAGE: &str = "usage:\n  gay --help | --version\n  gay run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay ws://HOST:PORT] [--remote ws://PC:PORT/?token=T] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file] [--server NAME=URL] [--param NAME=VALUE] [--sandboxed [--allow all|capture|net|notify|open|secrets|http-local|http=HOST,..]]\n  gay edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json]\n  gay token keygen|new|check ...\n  gay replay <game-dir> <FILE>\n  gay shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay test <game-dir> [NAME] [--coverage] [--jobs N] [--limit SECONDS] [--locale CODE] | --web [--input FILE] [--ticks N] [--seed N] [--renderer webgl|webgpu] [--settle SECONDS] [--out DIR]\n  gay doc [<dir>|<plugin>...] [--out DIR] [--private] [--no-prelude] [--no-builtin] [--missing] [--json]\n  gay bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay fuzz <game-dir> [--time SECONDS] [--depth TICKS] [--input FILE] [--seed N] [--fuzz-seed N] [--keys NAME,..] [--saves DIR] [--out DIR] [--step-limit MS] [--memory MB] [--shrink SECONDS] [--json]\n  gay mutate <game-dir> [--only FILE] [--input FILE]... [--time SECONDS] [--jobs N] [--json]\n  gay mcp [<game-dir>] [--seed N] [--read-only] [--live] [--window | --listen [PORT] [--address HOST]] | --edit [<game-dir>] [--live] [--window | --editor DIR]\n  gay bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay secrets [list] | forget <game-dir|id>\n  gay pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay fmt <game-dir|file.ys>... [--check]\n  gay yarn tag <game-dir> [--check] | strings <game-dir>\n  gay lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay lsp [--stdio]\n  gay server <args..>  run, test or build a server app (docs/server.md)\n  gay licenses [--self | --web] [--yaml]\n  gay sbom <game-dir>|--engine [--web] [--out FILE]\n  gay script FILE.ys [ARGS..]\n  gay dump <game-dir> [--seed N]";
+pub(crate) const USAGE: &str = "usage:\n  gay --help | --version\n  gay run <game-dir> [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--seed N] [--record FILE] [--replay FILE] [--history N] [--mute] [--net ws://HOST:PORT/ROOM [--players N] [--delay N] [--netcode rollback] [--watch]] [--relay ws://HOST:PORT] [--remote ws://PC:PORT/?token=T] [--locale CODE] [--vfx-quality Q] [--secrets auto|keychain|file] [--server NAME=URL] [--param NAME=VALUE] [--wallpaper [--screen NAME] [--fps N] [--scale N] [--mouse] [--sound]] [--sandboxed [--allow all|capture|net|notify|open|secrets|http-local|http=HOST,..]]\n  gay edit <dir> [--editor DIR] [--seed N] [--record FILE] [--mute] [--cmd CMDS|-] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json]\n  gay token keygen|new|check ...\n  gay replay <game-dir> <FILE>\n  gay shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay movie <game-dir> --input FILE --out DIR|FILE.gif|FILE.mp4 [--from SECS] [--to SECS] [--fps N] [--scale N] [--mute] [--seed N] [--saves DIR] [--locale CODE] [--vfx-quality Q]\n  gay vfx-strip <game-dir> <particles> --out FILE.png [--times T1,T2,..] [--seed N] [--cell WxH] [--cols N] [--origin X,Y] [--with JSON] [--burst N] [--vfx-quality Q]\n  gay test <game-dir> [NAME] [--coverage] [--jobs N] [--limit SECONDS] [--locale CODE] | --web [--input FILE] [--ticks N] [--seed N] [--renderer webgl|webgpu] [--settle SECONDS] [--out DIR]\n  gay doc [<dir>|<plugin>...] [--out DIR] [--private] [--no-prelude] [--no-builtin] [--missing] [--json]\n  gay bench [--rollback [--input FILE]] [--games DIR] [--only NAME,..] [--update] [--tolerance PCT] [--gpu]\n  gay fuzz <game-dir> [--time SECONDS] [--depth TICKS] [--input FILE] [--seed N] [--fuzz-seed N] [--keys NAME,..] [--saves DIR] [--out DIR] [--step-limit MS] [--memory MB] [--shrink SECONDS] [--json]\n  gay mutate <game-dir> [--only FILE] [--input FILE]... [--time SECONDS] [--jobs N] [--json]\n  gay mcp [<game-dir>] [--seed N] [--read-only] [--live] [--window | --listen [PORT] [--address HOST]] | --edit [<game-dir>] [--live] [--window | --editor DIR]\n  gay bundle <game-dir> --out DIR|FILE.zip [--web]\n  gay secrets [list] | forget <game-dir|id>\n  gay pkg add|update|install|verify|list|remove <game-dir>|--editor ...\n  gay fmt <game-dir|file.ys>... [--check]\n  gay yarn tag <game-dir> [--check] | strings <game-dir>\n  gay lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE\n  gay lsp [--stdio]\n  gay server <args..>  run, test or build a server app (docs/server.md)\n  gay licenses [--self | --web] [--yaml]\n  gay sbom <game-dir>|--engine [--web] [--out FILE]\n  gay script FILE.ys [ARGS..]\n  gay dump <game-dir> [--seed N]";
 
 pub(crate) fn parse_args() -> Result<Args> {
     parse_args_from(cli_args().skip(1))
@@ -92,7 +132,7 @@ pub(crate) fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Ar
     let usage = USAGE;
     let cmd = it.next().context(usage)?;
     let dir = PathBuf::from(it.next().context(usage)?);
-    let mut a = Args { cmd, dir, test: Default::default(), seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, web: false, renderer: None, settle: None, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![], params: vec![], sandboxed: false, allow: Default::default(), remote: None };
+    let mut a = Args { cmd, dir, test: Default::default(), seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, web: false, renderer: None, settle: None, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![], params: vec![], sandboxed: false, allow: Default::default(), remote: None, wallpaper: Default::default() };
     let mut replay_flag = false;
     while let Some(flag) = it.next() {
         if flag == "--mute" {
@@ -110,6 +150,18 @@ pub(crate) fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Ar
         if flag == "--sandboxed" && a.cmd == "run" {
             a.sandboxed = true;
             continue;
+        }
+        if a.cmd == "run" {
+            let on = match flag.as_str() {
+                "--wallpaper" => Some(&mut a.wallpaper.on),
+                "--mouse" => Some(&mut a.wallpaper.mouse),
+                "--sound" => Some(&mut a.wallpaper.sound),
+                _ => None,
+            };
+            if let Some(on) = on {
+                *on = true;
+                continue;
+            }
         }
         if flag == "--profile" && matches!(a.cmd.as_str(), "run" | "shot" | "edit") {
             a.profile = true;
@@ -197,6 +249,13 @@ pub(crate) fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Ar
             "--to" if a.cmd == "movie" => a.movie.to = Some(val()?.parse()?),
             "--fps" if a.cmd == "movie" => a.movie.fps = Some(val()?.parse()?),
             "--scale" if a.cmd == "movie" || a.cmd == "shot" => a.movie.scale = Some(val()?.parse()?),
+            "--screen" if a.cmd == "run" => a.wallpaper.screen = Some(val()?),
+            "--fps" if a.cmd == "run" => {
+                a.wallpaper.fps = Some(val()?.parse().ok().filter(|f| (1.0..=1000.0).contains(f)).context("--fps wants frames a second, 1 to 1000")?);
+            }
+            "--scale" if a.cmd == "run" => {
+                a.wallpaper.scale = Some(val()?.parse().ok().filter(|s| (0.1..=2.0).contains(s)).context("--scale wants a number from 0.1 to 2")?);
+            }
             "--history" if a.cmd == "run" => a.history = Some(val()?.parse().context("--history needs a whole number of states (0 for none)")?),
             "--vfx-quality" => {
                 let q: f64 = val()?.parse().context("--vfx-quality needs a number from 0 to 1")?;
@@ -227,6 +286,7 @@ pub(crate) fn parse_args_from(mut it: impl Iterator<Item = String>) -> Result<Ar
     }
     anyhow::ensure!(!a.watch || a.net.is_some(), "--watch needs --net URL (the room to watch)");
     anyhow::ensure!(a.sandboxed || a.allow == sandbox::Allow::default(), "--allow is for --sandboxed runs");
+    Wallpaper::settle(&mut a)?;
     if replay_flag {
         anyhow::ensure!(a.net.is_none(), "--replay cannot be used with --net");
         a.cmd = "replay".into();

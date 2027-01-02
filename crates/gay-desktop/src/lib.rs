@@ -25,6 +25,8 @@ pub mod process_source;
 pub mod screen_keyboard;
 pub mod secrets;
 pub mod sysfont;
+#[cfg(target_os = "linux")]
+pub mod wallpaper;
 pub mod windowfx;
 
 // The core's modules and the engine's other crates, by the names these files use.

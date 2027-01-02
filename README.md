@@ -97,6 +97,7 @@ them on the [website](https://gay-engine-website.bogay.workers.dev/examples/).
 | [docs/game-api.md](docs/game-api.md) | The game API: `config`, `init`, `update` (input and effects), `view` (draw commands), scene files, plugins |
 | [docs/drawing.md](docs/drawing.md), [docs/3d.md](docs/3d.md), [docs/physics.md](docs/physics.md) | Sprites, text, tilemaps, 2D lights, shaders; 3D; physics |
 | [docs/commands.md](docs/commands.md), [docs/sharing.md](docs/sharing.md) | Every command, the dev tools, the browser; bundling a game to share |
+| [docs/wallpaper.md](docs/wallpaper.md) | A game as the desktop's wallpaper on Linux |
 | [docs/nono.md](docs/nono.md) | Playing someone else's game, or working on a project, in a sandbox of the operating system |
 | [docs/yamlscript.md](docs/yamlscript.md) | How the engine runs YS, and YAMLScript traps |
 | [docs/known-limits.md](docs/known-limits.md) | Platforms, how much moves at once, and other limits |
