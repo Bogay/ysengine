@@ -33,7 +33,7 @@ use std::time::{Duration, Instant};
 use wayland::{Cut, State};
 use window::{Display, ID, Loop, Picture, Shared};
 use winit::application::ApplicationHandler;
-use winit::event::{StartCause, WindowEvent};
+use winit::event::{ElementState, StartCause, WindowEvent};
 use winit::event_loop::ControlFlow;
 
 /// No frame asked for in this long: nothing of the wallpaper shows.
@@ -264,8 +264,8 @@ impl Run<'_> {
             }
             let (still, look) = self.rest.now(self.st.on().as_deref(), !self.st.over.is_empty());
             if still && now >= since + FIRST {
-                // A button let go meanwhile is let go; where the mouse went doesn't matter.
-                self.st.events.retain(|e| matches!(e, WindowEvent::PointerButton { .. } | WindowEvent::PointerLeft { .. }));
+                // A button let go meanwhile is let go; clicks and where the mouse went don't wait.
+                self.st.events.retain(|e| matches!(e, WindowEvent::PointerButton { state: ElementState::Released, .. } | WindowEvent::PointerLeft { .. }));
                 self.wait(look.map(|t| t.saturating_duration_since(now)))?;
                 continue;
             }

@@ -278,6 +278,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     };
     app.game.history = args.history.or(app.game.config.history).unwrap_or(devtools::HISTORY).min(devtools::HISTORY);
     if args.wallpaper.on {
+        app.audio.quiet = true;
         // No key reaches it, so F2 can't go back.
         app.game.history = 0;
     }

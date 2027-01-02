@@ -110,6 +110,8 @@ pub struct Audio {
     /// Names already reported as missing or undecodable, so a sound played
     /// every frame warns once.
     warned: HashSet<String>,
+    /// The silent mode logs nothing either: a wallpaper plays for days.
+    pub quiet: bool,
     /// What the silent mode last logged for music, to log changes only.
     silent_music: Option<String>,
     /// The sounds the silent mode logged as made, to log each name once.
@@ -138,6 +140,7 @@ impl Audio {
             mixer: Mixer::new(),
             handles: HashMap::new(),
             warned: HashSet::new(),
+            quiet: false,
             silent_music: None,
             silent_made: HashMap::new(),
             silent_pos: 0.0,
@@ -232,6 +235,13 @@ impl Audio {
         self.tick = tick;
     }
 
+    /// What the silent mode would play.
+    fn log(&self, what: std::fmt::Arguments) {
+        if !self.quiet {
+            println!("{what}");
+        }
+    }
+
     fn warn(&mut self, name: &str, msg: String) {
         if self.warned.insert(name.to_string()) {
             gay_formats::note!("[audio] {msg}");
@@ -253,7 +263,7 @@ impl Audio {
             match c {
                 Cmd::Play { name, bus, gain, pitch, pan, at, from } => {
                     let Some(out) = &mut self.out else {
-                        println!("[sound] {name}{}{}", from_note(from), on_bus(&bus, crate::audio_rules::SOUND));
+                        self.log(format_args!("[sound] {name}{}{}", from_note(from), on_bus(&bus, crate::audio_rules::SOUND)));
                         continue;
                     };
                     let what = if out.has_made(&name) {
@@ -277,7 +287,7 @@ impl Audio {
                 Cmd::Start { key, id, name, bus, looping, music, gain, pitch, pan, fade, at, from } => {
                     let Some(out) = &mut self.out else {
                         if !music {
-                            println!("[sound] {name} id={id}{}{}{}", if looping { " loop" } else { "" }, from_note(from), on_bus(&bus, crate::audio_rules::SOUND));
+                            self.log(format_args!("[sound] {name} id={id}{}{}{}", if looping { " loop" } else { "" }, from_note(from), on_bus(&bus, crate::audio_rules::SOUND)));
                         }
                         continue;
                     };
@@ -331,7 +341,7 @@ impl Audio {
                     None => {
                         let secs = m.samples.len() as f64 / (f64::from(m.channels) * f64::from(m.rate));
                         if self.silent_made.insert(m.name.clone(), secs).is_none() {
-                            println!("[sound-make] {} ({} samples at {} Hz)", m.name, m.samples.len(), m.rate);
+                            self.log(format_args!("[sound-make] {} ({} samples at {} Hz)", m.name, m.samples.len(), m.rate));
                         }
                     }
                 },
@@ -370,7 +380,7 @@ impl Audio {
         let (cmds, stopped) = self.mixer.stop(e);
         if self.out.is_none() && stopped > 0 {
             let id = SoundStop::parse(e).and_then(|s| s.id);
-            println!("[sound-stop] {}", id.as_deref().unwrap_or("all"));
+            self.log(format_args!("[sound-stop] {}", id.as_deref().unwrap_or("all")));
         }
         self.run(cmds);
     }
@@ -381,7 +391,7 @@ impl Audio {
             && let Some(m) = Music::parse(e)
             && m.track != self.silent_music
         {
-            println!("[music] {}", m.track.as_deref().unwrap_or("stop"));
+            self.log(format_args!("[music] {}", m.track.as_deref().unwrap_or("stop")));
             self.silent_music = m.track;
         }
         let before = self.mixer.track().map(str::to_string);
@@ -428,7 +438,7 @@ impl Audio {
         self.forget_ended();
         let (cmds, changed) = self.mixer.volume(e);
         if changed && self.out.is_none() {
-            println!("[volume] {}", self.mixer.buses().show_levels());
+            self.log(format_args!("[volume] {}", self.mixer.buses().show_levels()));
         }
         self.run(cmds);
     }
@@ -444,7 +454,7 @@ impl Audio {
     pub fn bus(&mut self, e: &Value) {
         let (cmds, log) = self.mixer.bus(e);
         if let Some(l) = log.filter(|_| self.out.is_none()) {
-            println!("[bus] {l}");
+            self.log(format_args!("[bus] {l}"));
         }
         self.run(cmds);
     }
