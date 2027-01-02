@@ -132,7 +132,7 @@ defn config()::
 
 A key the engine doesn't know, or a value of the wrong type, gives one warning when the game loads
 (`warning: config: unknown key "tick_rate": did you mean "tick-rate"?`) and is otherwise ignored, so
-a game made for a newer engine still runs. Every key of `online`, the `zoom`, `transparent` and
+a game made for a newer engine still runs. Every key of `online`, the `zoom`, `transparent`,
 `moves` and `floating` of `window`, and `run`'s `take` are read when the game starts: changing them during a hot
 reload warns that a restart is needed.
 
