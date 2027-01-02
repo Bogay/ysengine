@@ -21,6 +21,12 @@ how long its test has run, a link to its CI, and why one was dropped with a link
 reloads itself twice a minute. It only shows, and anyone who has the address can read it, the titles
 of a private repository too.
 
+`/queue.json` is the same for programs, such as a panel on the desktop: `now` in milliseconds, and in
+`repos` each repository's `queue`, the next one first, and `done`, the newest first. A pull request has
+its `pr`, `kind` (`merge` or `try`), `title`, `who` and `url`, and its `ci` once it has a run; in the
+queue also its `state` (`waiting`, `testing`, `merging`, `left`) and when its test `started`, and in
+`done` its `result` (`merged`, `passed`, `dropped`, `left`), the `reason` and when (`at`).
+
 ## Commands
 
 | Command | What it does |

@@ -316,6 +316,11 @@ async function checks(base, where) {
   ok('one test branch, no scratch left', hub.branches(), ['main', 'mq/pr-1']);
   ok('the test commit is the squash on main', [hub.commits[hub.refs['mq/pr-1']].parents, hub.files('mq/pr-1')], [[hub.refs.main], { 'a.txt': '1', 'b.txt': 'one' }]);
   ok('the page', await text(base), 'GAYtekeeper GAYtekeeper ann/game In the queue testing for under a minute #1 Change 1 by bo · CI waiting #2 Change 2 by ann Done Nothing yet. Ann/Tools In the queue Nothing is waiting. Done Nothing yet.');
+  const queue = await (await fetch(`${base}/queue.json`)).json();
+  ok('the same for programs', queue.repos.map((r) => [r.repo, r.queue.map((q) => [q.pr, q.state, q.title, q.url]), r.done]), [
+    [REPO, [[1, 'testing', 'Change 1', `https://github.com/${REPO}/pull/1`], [2, 'waiting', 'Change 2', `https://github.com/${REPO}/pull/2`]], []],
+    ['Ann/Tools', [], []]]);
+  ok('it tells only what the page does', Object.keys(queue.repos[0].queue[0]).sort(), ['added', 'ci', 'kind', 'note', 'pr', 'priority', 'started', 'state', 'title', 'url', 'wait_for', 'who']);
   ok('CI is the test commit until its check is there', (await html(base)).includes(`href="https://github.com/${REPO}/commit/${hub.refs['mq/pr-1']}"`), true);
   await tick(base);
   hub.ci(1, null);
@@ -362,6 +367,8 @@ async function checks(base, where) {
   hub.ci(3, 'failure');
   await tick(base);
   ok('red: dropped with a comment', [hub.pulls[3].merged, last()], [false, `**GAYtekeeper:** I took this out of the queue at ${short(3)}, as the check \`check\` failed, see https://ci.example/check. \`gaytekeeper retry\` tests it again.`]);
+  const [red] = (await (await fetch(`${base}/queue.json`)).json()).repos[0].done;
+  ok('so does the JSON', [red.pr, red.result, red.reason.startsWith('the check `check` failed'), red.ci], [3, 'dropped', true, 'https://ci.example/check']);
   ok('the page says why, with the log', /dropped #3 Change 3 the check &quot;check&quot; failed · under a minute ago · by ann · tested for under a minute · log/.test(await text(base)), true);
   ok('the higher priority is up', hub.branches(), ['main', 'mq/pr-4']);
   hub.ci(4, 'success');
