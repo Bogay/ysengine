@@ -57,11 +57,12 @@ pub struct Ask {
     pub decorations: Option<bool>,
     pub always_on_top: Option<bool>,
     pub click_through: Option<bool>,
+    pub mouse_area: Option<[f64; 4]>,
     pub focus: bool,
 }
 
 /// Read a `window` effect's value: `{id canvas xy size title transparent
-/// decorations always-on-top click-through focus}`, all but `id` optional.
+/// decorations always-on-top click-through mouse-area focus}`, all but `id` optional.
 pub fn parse_window(v: &Value) -> Result<Ask, String> {
     let id = v.get("id").and_then(Value::as_str).filter(|s| !s.is_empty()).ok_or_else(|| format!("window needs an id, not {v}"))?;
     let pair = |k: &str| -> Result<Option<(f64, f64)>, String> {
@@ -71,6 +72,13 @@ pub fn parse_window(v: &Value) -> Result<Ask, String> {
                 Some([Some(a), Some(b)]) if a.is_finite() && b.is_finite() => Ok(Some((*a, *b))),
                 _ => Err(format!("window {k} needs [x y], not {p}")),
             },
+        }
+    };
+    let mouse_area = match v.get("mouse-area") {
+        None | Some(Value::Null) => None,
+        Some(a) => {
+            let n: Vec<f64> = a.as_array().into_iter().flatten().filter_map(Value::as_f64).filter(|n| n.is_finite()).collect();
+            Some(<[f64; 4]>::try_from(n).map_err(|_| format!("window mouse-area needs [x y w h], not {a}"))?)
         }
     };
     let flag = |k: &str| v.get(k).and_then(Value::as_bool);
@@ -88,6 +96,7 @@ pub fn parse_window(v: &Value) -> Result<Ask, String> {
         decorations: flag("decorations"),
         always_on_top: flag("always-on-top"),
         click_through: flag("click-through"),
+        mouse_area,
         focus: flag("focus").unwrap_or(false),
     })
 }
@@ -353,6 +362,10 @@ fn place(w: &dyn Window, ask: &Ask, scale: f64, moves: bool, guess: (i32, i32)) 
     if let Some((sw, sh)) = ask.size {
         let _ = w.request_surface_size(LogicalSize::new(sw * scale / w.scale_factor().max(0.01), sh * scale / w.scale_factor().max(0.01)).into());
     }
+    #[cfg(target_os = "linux")]
+    if let Some(a) = ask.mouse_area {
+        crate::wallpaper::mouse_area(w, a);
+    }
     if let Some(t) = &ask.title {
         w.set_title(t);
     }
@@ -425,6 +438,8 @@ mod tests {
         assert_eq!(a.canvas.as_deref(), Some("pond"));
         assert_eq!((a.xy, a.size), (Some((10.0, 20.5)), Some((240.0, 180.0))));
         assert_eq!((a.transparent, a.decorations, a.focus), (Some(true), None, true));
+        assert_eq!(parse_window(&json!({"id": "a", "mouse-area": [1, 2, 3.5, 4]})).unwrap().mouse_area, Some([1.0, 2.0, 3.5, 4.0]));
+        assert!(parse_window(&json!({"id": "a", "mouse-area": [1, 2]})).unwrap_err().contains("[x y w h]"));
         assert!(parse_window(&json!({"canvas": "c"})).unwrap_err().contains("needs an id"));
         assert!(parse_window(&json!({"id": "a", "xy": [1]})).unwrap_err().contains("[x y]"));
         assert!(parse_window(&json!({"id": "a", "size": [0, 5]})).unwrap_err().contains("at least 1 x 1"));

@@ -32,6 +32,8 @@ pub(super) struct Spot {
     pub size: (u32, u32),
     pub area: Area,
     pub click_through: bool,
+    /// The part that gets the mouse, `[x y w h]` from its corner; all of it without.
+    pub mouse_area: Option<[f64; 4]>,
     /// The game asked that the mouse takes hold of it.
     pub grab: bool,
     /// The mouse holds it here, from its corner.
@@ -67,6 +69,11 @@ impl Spot {
         if self.held.is_none() && self.xy != Some(xy) {
             (self.xy, self.changed) = (Some(xy), true);
         }
+    }
+
+    /// The rectangles that get the mouse; None for all of it.
+    pub fn touchable(&self) -> Option<Vec<[i32; 4]>> {
+        if self.click_through { Some(vec![]) } else { self.mouse_area.map(|a| vec![a.map(|n| n.round() as i32)]) }
     }
 
     pub fn resize(&mut self, size: (u32, u32)) {
@@ -138,6 +145,16 @@ mod tests {
         assert_eq!(s.xy, Some((-100.0, 1000.0)), "partly over the edge is still there");
         s.on(RIGHT);
         assert_eq!(s.xy, Some((2480.0, 280.0)));
+    }
+
+    #[test]
+    fn the_mouse_reaches_the_part_the_game_says() {
+        let mut s = Spot::new((280, 190));
+        assert_eq!(s.touchable(), None);
+        s.mouse_area = Some([90.0, 101.6, 100.0, 88.0]);
+        assert_eq!(s.touchable(), Some(vec![[90, 102, 100, 88]]));
+        s.click_through = true;
+        assert_eq!(s.touchable(), Some(vec![]));
     }
 
     #[test]
