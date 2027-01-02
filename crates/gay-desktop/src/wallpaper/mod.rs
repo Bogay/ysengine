@@ -4,7 +4,11 @@
 //!
 //! A frame is drawn only after the compositor asked for one (a frame callback). While it asks for
 //! none, because nothing of the wallpaper shows, the app isn't called at all: the game stands still.
+//! It stands still too while a window is over it or the battery is in use (`rest.rs`).
 
+mod cosmic;
+mod hyprland;
+mod rest;
 mod wayland;
 mod window;
 
@@ -20,6 +24,8 @@ use sctk::registry::RegistryState;
 use sctk::seat::SeatState;
 use sctk::shell::WaylandSurface;
 use sctk::shell::wlr_layer::{Anchor, KeyboardInteractivity, Layer, LayerShell, LayerSurface};
+use cosmic::{Cosmic, Watch};
+use rest::Rest;
 use std::cell::{Cell, RefCell};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -37,6 +43,9 @@ const HIDDEN_AFTER: Duration = Duration::from_millis(400);
 const TRY_AGAIN: Duration = Duration::from_secs(10);
 /// How long after losing its screen the wallpaper looks for one.
 const SCREEN_GONE: Duration = Duration::from_millis(300);
+/// On a new surface or size the game plays this long whatever is over it, for a picture to stand
+/// still on: its models and textures load while it draws.
+const FIRST: Duration = Duration::from_secs(3);
 
 #[derive(Debug, Clone, Default)]
 pub struct Opts {
@@ -50,6 +59,8 @@ pub struct Opts {
     pub cover: Option<f64>,
     /// The mouse over the desktop goes to the game.
     pub mouse: bool,
+    /// Play on below windows and on battery.
+    pub always: bool,
 }
 
 /// The wallpaper's surface. The app's window holds it, so it outlives the GPU's surface on it.
@@ -57,6 +68,7 @@ pub struct Opts {
 struct Surface {
     viewport: WpViewport,
     fraction: Option<WpFractionalScaleV1>,
+    _watch: Option<Watch>,
     layer: LayerSurface,
     display: Display,
 }
@@ -76,6 +88,7 @@ struct Globals {
     shell: LayerShell,
     viewporter: WpViewporter,
     fractions: Option<WpFractionalScaleManagerV1>,
+    cosmic: Option<Cosmic>,
 }
 
 impl Globals {
@@ -93,7 +106,8 @@ impl Globals {
         layer.set_exclusive_zone(-1);
         layer.set_keyboard_interactivity(KeyboardInteractivity::None);
         layer.commit();
-        Ok(Surface { viewport, fraction, layer, display: display.clone() })
+        let watch = self.cosmic.as_ref().map(|c| c.watch(&layer, qh));
+        Ok(Surface { viewport, fraction, _watch: watch, layer, display: display.clone() })
     }
 }
 
@@ -104,6 +118,7 @@ struct Run<'a> {
     queue: EventQueue<State>,
     st: State,
     el: Loop,
+    rest: Rest,
 }
 
 /// Run `app` as the wallpaper until it exits. An error is for the player: no Wayland, a desktop
@@ -118,12 +133,13 @@ pub fn run(app: &mut dyn ApplicationHandler, opts: &Opts) -> Result<(), String> 
         shell: LayerShell::bind(&globals, &qh).map_err(|_| missing.to_string())?,
         viewporter: globals.bind(&qh, 1..=1, ()).map_err(|_| "--wallpaper: this desktop has no wp_viewporter".to_string())?,
         fractions: globals.bind(&qh, 1..=1, ()).ok(),
+        cosmic: if opts.always { None } else { Cosmic::bind(&globals, &qh) },
     };
     let mut st = State {
         registry: RegistryState::new(&globals),
         outputs: OutputState::new(&globals, &qh),
         seats: SeatState::new(&globals, &qh),
-        pointer: None, surface: None, size: None, resized: false, whole: 1, exact: None, closed: false, asked: None, events: vec![], cut: Cut::default(),
+        pointer: None, surface: None, size: None, resized: false, whole: 1, exact: None, closed: false, asked: None, output: None, over: Default::default(), events: vec![], cut: Cut::default(),
     };
     queue.roundtrip(&mut st).map_err(gone)?;
     // A name that is wrong now is a mistake; one that goes later comes back with its screen.
@@ -135,7 +151,7 @@ pub fn run(app: &mut dyn ApplicationHandler, opts: &Opts) -> Result<(), String> 
         display: Display(conn),
         next: RefCell::new(None), flow: Cell::new(ControlFlow::Wait), exit: Cell::new(false),
     };
-    let mut run = Run { app, opts, globals: made, queue, st, el };
+    let mut run = Run { app, opts, globals: made, queue, st, el, rest: Rest::new(opts.always) };
     run.app.new_events(&run.el, StartCause::Init);
     while !run.el.exit.get() {
         let Some(surface) = run.open()? else { continue };
@@ -151,6 +167,10 @@ fn gone(e: impl std::fmt::Display) -> String {
 impl State {
     fn screen_names(&self) -> Vec<String> {
         self.outputs.outputs().filter_map(|o| self.outputs.info(&o)?.name).collect()
+    }
+    /// The name of the screen the wallpaper is on.
+    fn on(&self) -> Option<String> {
+        self.outputs.info(self.output.as_ref()?)?.name
     }
     fn screen(&self, name: &str) -> Option<WlOutput> {
         self.outputs.outputs().find(|o| self.outputs.info(o).and_then(|i| i.name).as_deref() == Some(name))
@@ -178,6 +198,7 @@ impl Run<'_> {
             return Ok(None);
         }
         self.fit(&surface);
+        self.rest.moved();
         *self.el.next.borrow_mut() = Some(surface.clone());
         // The first time the app makes its window, later it moves it to this surface.
         self.app.can_create_surfaces(&self.el);
@@ -208,16 +229,18 @@ impl Run<'_> {
         self.st.resized = false;
     }
 
-    /// Handle what the compositor sent, waiting for it at most `wait` (None: until something comes).
+    /// Handle what the compositor sent, waiting for it or for news of the windows at most `wait`
+    /// (None: until something comes).
     fn wait(&mut self, wait: Option<Duration>) -> Result<(), String> {
         self.queue.flush().map_err(gone)?;
         if self.queue.dispatch_pending(&mut self.st).map_err(gone)? == 0
             && let Some(guard) = self.queue.prepare_read()
         {
             let fd = guard.connection_fd();
-            let mut fds = [rustix::event::PollFd::new(&fd, rustix::event::PollFlags::IN)];
+            let news = self.rest.fd();
+            let mut fds: Vec<_> = [Some(&fd), news.as_ref()].into_iter().flatten().map(|f| rustix::event::PollFd::new(f, rustix::event::PollFlags::IN)).collect();
             let t = wait.map(|d| rustix::event::Timespec { tv_sec: d.as_secs() as _, tv_nsec: d.subsec_nanos() as _ });
-            if rustix::event::poll(&mut fds, t.as_ref()).unwrap_or(0) > 0 {
+            if rustix::event::poll(&mut fds, t.as_ref()).unwrap_or(0) > 0 && fds.first().is_some_and(|f| !f.revents().is_empty()) {
                 // A read that fails for good is reported by the dispatch below.
                 let _ = guard.read();
             }
@@ -230,11 +253,22 @@ impl Run<'_> {
     fn show(&mut self, surface: &Surface) -> Result<(), String> {
         let gap = self.opts.fps.map_or(Duration::ZERO, |f| Duration::from_secs_f64(1.0 / f));
         let mut drawn: Option<Instant> = None;
+        let mut since = Instant::now();
         while !self.el.exit.get() {
             if self.st.closed {
                 return self.lost();
             }
             let now = Instant::now();
+            if self.st.resized {
+                since = now;
+            }
+            let (still, look) = self.rest.now(self.st.on().as_deref(), !self.st.over.is_empty());
+            if still && now >= since + FIRST {
+                // A button let go meanwhile is let go; where the mouse went doesn't matter.
+                self.st.events.retain(|e| matches!(e, WindowEvent::PointerButton { .. } | WindowEvent::PointerLeft { .. }));
+                self.wait(look.map(|t| t.saturating_duration_since(now)))?;
+                continue;
+            }
             let due = drawn.map_or(now, |t| t + gap);
             let wake = match (self.st.asked, self.el.flow.get()) {
                 (Some(t), _) if now >= t + HIDDEN_AFTER => Some(t + TRY_AGAIN),
@@ -243,6 +277,7 @@ impl Run<'_> {
                 (None, flow) if self.el.shared.redraw.load(Ordering::Relaxed) => Some(at(flow, now).map_or(due, |t| t.min(due))),
                 (None, flow) => at(flow, now),
             };
+            let wake = wake.into_iter().chain(look).min();
             self.wait(wake.map(|t| t.saturating_duration_since(now)))?;
             if let Some(t) = self.st.asked {
                 if t.elapsed() >= TRY_AGAIN {

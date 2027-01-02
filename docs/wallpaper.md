@@ -44,9 +44,16 @@ defn view(s)::
 - The game draws at most 30 frames a second. `--fps` sets another limit.
 - `--scale 0.5` draws half the width and half the height and stretches the picture, which is a
   quarter of the pixels. It costs a 3D game much less, and looks coarser.
-- The game stands still while nothing of it shows, which the desktop decides: below a fullscreen
-  window or on a screen that is off. Some desktops count a wallpaper below ordinary windows
-  as shown, and there it goes on.
+- The game stands still, with its last picture on the screen, while nothing of it shows: below a
+  fullscreen window, on a screen that is off or behind the lock screen.
+- On Hyprland and COSMIC it stands still too while a window is on its workspace, also when parts of
+  the wallpaper show around it. Other desktops decide for themselves whether a wallpaper below
+  ordinary windows is shown.
+- On battery it stands still as well.
+- `--always` turns the last two off. Hyprland asks for pictures below a fullscreen window as well, so
+  with `--always` the game plays on there.
+- A new wallpaper plays for its first three seconds in any case, so that there is a picture to stand
+  still on.
 - Without its screen (the cable is out) the game waits, and goes on when a screen is back.
 
 ## Options
@@ -57,6 +64,7 @@ defn view(s)::
 | `--fps N` | `30` | The most frames a second, 1 to 1000. The game's ticks keep their own rate. |
 | `--scale N` | `1` | The picture's width and height over the screen's, 0.1 to 2. |
 | `--mouse` | off | The mouse over the empty desktop goes to the game. The desktop's own clicks there no longer work. |
+| `--always` | off | Play on below windows and on battery. |
 | `--sound` | off | Play the game's sound and music. |
 
 `--param`, `--seed`, `--sandboxed`, `--record` and the profiling options work as they do in a window.

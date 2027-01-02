@@ -14,6 +14,8 @@ Third-party code keeps its own licence:
 - `crates/gay-ys-front` is a Rust port of YAMLScript's compiler (MIT) and of go-yaml's scanner and
   parser (Apache-2.0 and, for what go-yaml ported from libyaml, MIT). Its notices are in
   `licenses/`, and in the third-party notices under `other`.
+- `crates/gay-desktop/src/wallpaper/cosmic-overlap-notify-unstable-v1.xml` is a protocol file of COSMIC
+  under a permissive licence of its own (HPND-sell-variant), which is at its head and in the notices.
 - `vendor/boolmesh/` is boolmesh with changes of ours (`vendor/boolmesh/CHANGES.md`), and stays
   MPL-2.0. Crates in `vendor/` are in the notices although they are path dependencies, with their
   source in this repo.

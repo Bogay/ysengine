@@ -4,6 +4,7 @@ use smithay_client_toolkit as sctk;
 use sctk::compositor::CompositorHandler;
 use sctk::output::{OutputHandler, OutputState};
 use sctk::reexports::client::protocol::{wl_output, wl_pointer, wl_seat, wl_surface};
+use sctk::reexports::client::backend::ObjectId;
 use sctk::reexports::client::{Connection, Dispatch, Proxy, QueueHandle};
 use sctk::reexports::protocols::wp::fractional_scale::v1::client::wp_fractional_scale_manager_v1::WpFractionalScaleManagerV1;
 use sctk::reexports::protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1::{self, WpFractionalScaleV1};
@@ -13,6 +14,7 @@ use sctk::seat::pointer::{AxisScroll, PointerEvent, PointerEventKind, PointerHan
 use sctk::seat::{Capability, SeatHandler, SeatState};
 use sctk::shell::WaylandSurface;
 use sctk::shell::wlr_layer::{LayerShellHandler, LayerSurface, LayerSurfaceConfigure};
+use std::collections::HashSet;
 use std::time::Instant;
 use winit::dpi::PhysicalPosition;
 use winit::event::{ButtonSource, ElementState, MouseButton, MouseScrollDelta, PointerKind, PointerSource, TouchPhase, WindowEvent};
@@ -64,6 +66,10 @@ pub(super) struct State {
     pub closed: bool,
     /// Since when a frame callback is awaited.
     pub asked: Option<Instant>,
+    /// The screen it is on.
+    pub output: Option<wl_output::WlOutput>,
+    /// The windows over it, where the desktop tells (cosmic.rs).
+    pub over: HashSet<ObjectId>,
     pub events: Vec<WindowEvent>,
     pub cut: Cut,
 }
@@ -74,6 +80,8 @@ impl State {
         self.surface = surface;
         (self.size, self.asked, self.exact) = (None, None, None);
         (self.resized, self.closed, self.whole) = (false, false, 1);
+        self.output = None;
+        self.over.clear();
         self.events.clear();
     }
 
@@ -95,7 +103,11 @@ impl CompositorHandler for State {
             self.asked = None;
         }
     }
-    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
+    fn surface_enter(&mut self, _: &Connection, _: &QueueHandle<Self>, s: &wl_surface::WlSurface, o: &wl_output::WlOutput) {
+        if self.is_mine(s) {
+            self.output = Some(o.clone());
+        }
+    }
     fn surface_leave(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_surface::WlSurface, _: &wl_output::WlOutput) {}
 }
 

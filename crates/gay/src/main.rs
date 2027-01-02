@@ -341,6 +341,7 @@ mod cli_tests {
         assert!(!a.wallpaper.on && !a.mute && a.params.is_empty());
         fails(&["run", "g", "--fps", "30"], "--wallpaper");
         fails(&["run", "g", "--mouse"], "--wallpaper");
+        fails(&["run", "g", "--always"], "--wallpaper");
         fails(&["run", "g", "--wallpaper", "--net", "ws://h/r"], "--net");
         fails(&["run", "g", "--wallpaper", "--replay", "r.jsonl"], "--replay");
         for bad in [["--fps", "0"], ["--fps", "NaN"], ["--scale", "9"], ["--scale", "x"]] {
