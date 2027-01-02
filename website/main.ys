@@ -295,7 +295,7 @@ GROUPS =::
 - title: Built-in plugins
   pages: [plugins/hex, plugins/procgen, plugins/yarn, plugins/avg, plugins/template,
           plugins/html, plugins/sdf, plugins/credits, plugins/cloud-save, plugins/share,
-          plugins/creation-links, plugins/chunk, plugins/couch]
+          plugins/creation-links, plugins/chunk, plugins/couch, plugins/inbox]
 - title: Tools
   pages: [commands, sharing, wallpaper, lsp, lint, doc-comments, stability, notices]
 

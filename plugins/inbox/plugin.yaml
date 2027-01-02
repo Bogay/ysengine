@@ -1,0 +1,7 @@
+# An optional plugin (docs/plugins/inbox.md): a game turns it on with
+# `requires: [inbox]`, or copies this folder into its plugins/.
+name: inbox
+version: "0.1.0"
+engine: "0.8"
+kind: ys
+description: What `gay send` tells a running game from a terminal, a script or a key of the desktop - things that happened, once each, and the last value of each name.
