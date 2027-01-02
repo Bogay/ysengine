@@ -284,9 +284,10 @@ impl NetPlay {
     }
 
     /// Back in our seat over the new connection: send again the inputs the
-    /// relay never got.
+    /// relay never got. Who is away we hear anew, after the welcome.
     pub(crate) fn reconnected(&mut self, welcome: &gay_formats::wire::Welcome) {
         let resume = welcome.resume.unwrap_or(0);
+        self.away.clear();
         if let Some((since, _)) = self.reconnect.take() {
             gay_formats::note_out!("[net] back in the room after {:.1} s", since.elapsed().as_secs_f64());
         }
@@ -324,11 +325,9 @@ impl NetPlay {
         if let Some((since, _)) = self.reconnect {
             return Some(format!("[net] lost the relay; reconnecting ({:.0} s)", since.elapsed().as_secs_f64()));
         }
-        if self.catching_up() {
-            return Some(format!("[net] catching up: tick {} of {}", self.sync.next(), self.catch_up));
-        }
-        let waiting = self.stalled.filter(|t| t.elapsed() > Duration::from_millis(500))?;
-        let who = self.sync.waiting_for();
+        let waiting = self.stalled.filter(|t| t.elapsed() > Duration::from_millis(500));
+        let who = if waiting.is_some() { self.sync.waiting_for() } else { vec![] };
+        // Before "catching up": the log may end at a tick a player who is away never sent.
         if let Some(t) = who.iter().filter_map(|p| self.away.get(p)).min() {
             let names: Vec<String> = who.iter().filter(|p| self.away.contains_key(p)).map(|p| (p + 1).to_string()).collect();
             return Some(format!(
@@ -337,6 +336,10 @@ impl NetPlay {
                 t.elapsed().as_secs_f64()
             ));
         }
+        if self.catching_up() {
+            return Some(format!("[net] catching up: tick {} of {}", self.sync.next(), self.catch_up));
+        }
+        let waiting = waiting?;
         let who: Vec<String> = who.iter().map(|p| (p + 1).to_string()).collect();
         Some(format!("[net] waiting for player {} ({:.0} s)", who.join(", "), waiting.elapsed().as_secs_f64()))
     }
@@ -409,5 +412,24 @@ mod tests {
         assert!(!dial_now(secs(0.3), true) && dial_now(secs(1.0), true));
         // Still at its handshakes: not cut off, until it takes far too long.
         assert!(!dial_now(secs(1.0), false) && !dial_now(secs(6.0), false) && dial_now(secs(10.0), false));
+    }
+
+    /// A player who was away when our connection dropped may be back by now:
+    /// the relay says after the welcome who still is.
+    #[test]
+    fn back_in_our_seat_nobody_is_away_until_the_relay_says_so() {
+        let j = net::Joined {
+            client: net::Client::open("ws://127.0.0.1:1/r"),
+            start: json!({"seed": 1, "players": 2, "delay": 2}),
+            me: 0,
+            welcome: json!({"type": "welcome", "player": 0, "players": 2, "rejoin": "s"}),
+        };
+        let mut np = NetPlay::new(j, "ws://127.0.0.1:1/r".into(), "G".into(), None, None, None);
+        np.away.insert(1, Instant::now());
+        let Ok(gay_formats::wire::Message::Welcome(w)) = gay_formats::wire::parse(&json!({"type": "welcome", "player": 0, "players": 2, "rejoined": true, "resume": 2})) else {
+            panic!("a welcome")
+        };
+        np.reconnected(&w);
+        assert!(np.away.is_empty());
     }
 }

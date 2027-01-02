@@ -291,16 +291,15 @@ ends the match:
      `gay run --net URL` with the same URL again, or reloading
      `play.html?net=URL`, puts the player back in their seat. (A game joined from
      the lobby reconnects by itself, but a restarted engine starts in the lobby.)
-3. **Catch-up from the input log.** The relay keeps every input it forwards in a
-   started room. A player who comes back gets `welcome` (with `rejoined: true`
-   and `resume`, the first tick it needs their input for), then `start`, then
-   the logged inputs, and replays the match from `init` with the room's seed, as
-   fast as it runs and without sounds ("catching up: tick 900 of 1500"). Games
-   are deterministic, so the inputs are all it takes, the engine's physics world
-   included. The others wait meanwhile, since the next input they need is the
-   returning player's. The next desync check (within a second) confirms the
-   machines match again: the terminal or console says "caught up: the state hash
-   matches the others' at tick T".
+3. **Catch-up from the input log.** The relay keeps every input it forwards in a started
+   room. A player who comes back gets `welcome` (with `rejoined: true` and `resume`, the
+   first tick it needs their input for), then `start`, then the logged inputs and an
+   `away` for each other seat that is held just then, and replays the match from `init` with the
+   room's seed, as fast as it runs and without sounds ("catching up: tick 900 of 1500").
+   Games are deterministic, so the inputs are all it takes, the engine's physics world
+   included. The others wait meanwhile, since the next input they need is the returning
+   player's. The next desync check (within a second) confirms the machines match again:
+   the terminal or console says "caught up: the state hash matches the others' at tick T".
 
 The log costs the relay memory (an input is about 280 bytes in a game like Pong, so
 roughly 2 MB a minute for two players at 60 ticks a second), and replaying costs the
