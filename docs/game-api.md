@@ -301,6 +301,12 @@ Sway, COSMIC, KDE Plasma) it is drawn the way a panel is, which an ordinary wind
 - It stays on the desktop's first screen, the only one in `input.monitors`.
 - It gets the mouse and no keys or gamepads, so give the player a way to close it with the mouse.
 - The game's other windows don't open.
+- All of it takes the mouse, clear parts too. `{"window" {"id" "main" "mouse-area" [90 100 100 88]}}`
+  leaves that part only, `[x y w h]` in desktop pixels from its corner, and the rest goes to the window under it.
+- A compositor may animate a change of its size (Hyprland does). A pet that sometimes says something
+  keeps one size with room for that, and moves its `mouse-area`.
+- Below a fullscreen window the game draws about 4 frames a second, so it can still notice
+  something and show a [notification](#notifications).
 
 Elsewhere it is an ordinary window with those three settings. `examples/games/pebble` is a pet to
 drag around.

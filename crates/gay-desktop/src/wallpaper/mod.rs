@@ -38,6 +38,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use wayland::{Cut, State};
+pub use window::mouse_area;
 use window::{Display, ID, Loop, Picture, Shared};
 use winit::application::ApplicationHandler;
 use winit::event::{ElementState, StartCause, WindowEvent};
@@ -48,6 +49,8 @@ const HIDDEN_AFTER: Duration = Duration::from_millis(400);
 /// A hidden wallpaper draws one frame this often: a frame that couldn't be presented asked for no
 /// callback, and would leave the game standing still for good.
 const TRY_AGAIN: Duration = Duration::from_secs(10);
+/// As `TRY_AGAIN` for a floating window, whose game goes on slowly: it may have something to tell.
+const STILL_AWAKE: Duration = Duration::from_millis(250);
 /// How long after losing its screen the wallpaper looks for one.
 const SCREEN_GONE: Duration = Duration::from_millis(300);
 /// On a new surface or size the game plays this long whatever is over it, for a picture to stand
@@ -101,7 +104,7 @@ struct Globals {
 }
 
 impl Globals {
-    fn surface(&self, display: &Display, qh: &QueueHandle<State>, output: Option<&WlOutput>, mouse: bool, spot: Option<&mut Spot>) -> Result<Surface, String> {
+    fn surface(&self, display: &Display, qh: &QueueHandle<State>, output: Option<&WlOutput>, mouse: Option<&[[i32; 4]]>, spot: Option<&mut Spot>) -> Result<Surface, String> {
         let s = self.compositor.create_surface(qh);
         let viewport = self.viewporter.get_viewport(&s, qh, ());
         let fraction = self.fractions.as_ref().map(|m| m.get_fractional_scale(&s, qh, s.clone()));
@@ -120,10 +123,17 @@ impl Globals {
         Ok(Surface { viewport, fraction, _watch: watch, layer, display: display.clone() })
     }
 
-    /// Whether the mouse reaches the surface, or what is under it.
-    fn take_mouse(&self, s: &WlSurface, yes: bool) -> Result<(), String> {
-        let none = if yes { None } else { Some(Region::new(&self.compositor).map_err(|e| e.to_string())?) };
-        s.set_input_region(none.as_ref().map(Region::wl_region));
+    /// The mouse reaches these parts of the surface (None: all of it), and elsewhere what is under it.
+    fn take_mouse(&self, s: &WlSurface, parts: Option<&[[i32; 4]]>) -> Result<(), String> {
+        let region = match parts {
+            None => None,
+            Some(parts) => {
+                let r = Region::new(&self.compositor).map_err(|e| e.to_string())?;
+                parts.iter().for_each(|&[x, y, w, h]| r.add(x, y, w, h));
+                Some(r)
+            }
+        };
+        s.set_input_region(region.as_ref().map(Region::wl_region));
         Ok(())
     }
 }
@@ -217,8 +227,11 @@ impl Run<'_> {
         if let Some(s) = spot.as_mut() {
             s.on(area);
         }
-        let mouse = spot.as_ref().map_or(self.opts.mouse, |s| !s.click_through);
-        let surface = Arc::new(self.globals.surface(&self.el.display, &self.queue.handle(), output.as_ref(), mouse, spot.as_mut())?);
+        let mouse = match spot.as_ref() {
+            Some(s) => s.touchable(),
+            None => (!self.opts.mouse).then(Vec::new),
+        };
+        let surface = Arc::new(self.globals.surface(&self.el.display, &self.queue.handle(), output.as_ref(), mouse.as_deref(), spot.as_mut())?);
         drop(spot);
         self.st.renew(Some(surface.layer.wl_surface().clone()));
         while self.st.size.is_none() && !self.st.closed {
@@ -282,6 +295,7 @@ impl Run<'_> {
 
     /// Play on `surface` until the app exits or the surface is taken away.
     fn show(&mut self, surface: &Surface) -> Result<(), String> {
+        let again = if self.opts.float.is_some() { STILL_AWAKE } else { TRY_AGAIN };
         let gap = self.opts.fps.map_or(Duration::ZERO, |f| Duration::from_secs_f64(1.0 / f));
         let mut drawn: Option<Instant> = None;
         let mut since = Instant::now();
@@ -302,7 +316,7 @@ impl Run<'_> {
             }
             let due = drawn.map_or(now, |t| t + gap);
             let wake = match (self.st.asked, self.el.flow.get()) {
-                (Some(t), _) if now >= t + HIDDEN_AFTER => Some(t + TRY_AGAIN),
+                (Some(t), _) if now >= t + HIDDEN_AFTER => Some(t + again),
                 // Hidden is noticed even when the game has nothing to do.
                 (Some(t), flow) => Some(t + HIDDEN_AFTER).min(at(flow, now).or(Some(t + HIDDEN_AFTER))),
                 (None, flow) if self.el.shared.redraw.load(Ordering::Relaxed) => Some(at(flow, now).map_or(due, |t| t.min(due))),
@@ -311,7 +325,7 @@ impl Run<'_> {
             let wake = wake.into_iter().chain(look).min();
             self.wait(wake.map(|t| t.saturating_duration_since(now)))?;
             if let Some(t) = self.st.asked {
-                if t.elapsed() >= TRY_AGAIN {
+                if t.elapsed() >= again {
                     self.st.asked = None;
                     self.el.shared.redraw.store(true, Ordering::Relaxed);
                 } else if t.elapsed() >= HIDDEN_AFTER {
@@ -349,7 +363,7 @@ impl Run<'_> {
             self.el.shared.with_spot(|spot| if spot.changed {
                 spot.apply(&surface.layer);
                 // A region that can't be made leaves the one there is.
-                let _ = self.globals.take_mouse(s, !spot.click_through);
+                let _ = self.globals.take_mouse(s, spot.touchable().as_deref());
             });
             s.frame(&self.queue.handle(), FrameCallbackData(s.clone()));
             let now = Instant::now();

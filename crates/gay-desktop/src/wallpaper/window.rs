@@ -75,6 +75,15 @@ impl rwh::HasWindowHandle for Surface {
     }
 }
 
+/// Only this part of a floating window, `[x y w h]` from its corner, gets the mouse. Another window
+/// gets it everywhere, since winit has no way to ask for less.
+pub fn mouse_area(w: &dyn Window, area: [f64; 4]) {
+    if let Some(w) = w.cast_ref::<Wallpaper>() {
+        w.shared.with_spot(|s| (s.mouse_area, s.changed) = (Some(area), true));
+        w.request_redraw();
+    }
+}
+
 #[derive(Debug)]
 struct Wallpaper {
     shared: Arc<Shared>,
