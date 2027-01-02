@@ -34,15 +34,6 @@ unicode-normalization = "0.1"
 rsa = { version = "0.9", default-features = false, features = ["sha2", "pem"] }
 p256 = { version = "0.13", default-features = false, features = ["ecdsa"] }
 
-[features]
-# JSON objects keep the order YS built them in (ysc's json-order, which is
-# serde_json's preserve_order), as gay-server answers. On by default; the
-# engine, which pulls this crate in for its lint and LSP (code.rs), turns it
-# off: Cargo unifies features, so it would change map order for all of
-# gay-engine (sorted keys there, #685 leaked it).
-default = ["json-order"]
-json-order = ["gay-ys/json-order"]
-
 # The fetch ask sends natively with ureq (gay-http's `ureq`), trusting the
 # system's certificates, as the engine does.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]

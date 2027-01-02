@@ -1,6 +1,5 @@
 //! `gay server <args..>`: run the gay-server program with the same arguments.
-//! It is not linked in: gay-server turns on gay-ys's `json-order` feature,
-//! which would change map key order in every game (crates/gay/Cargo.toml).
+//! It is a program of its own, next to this one.
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};

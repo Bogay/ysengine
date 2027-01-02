@@ -79,8 +79,7 @@ pub fn run(args: &[String]) -> Result<bool, String> {
     // speed with debug_assert! and overflow checks on (its own build in target/checked/).
     let profile: &[&str] = if o.full { &["--profile", "checked"] } else { &["--release"] };
     // Every package in the workspace in one cargo call: one build with all their features
-    // together, so the engine's tests also run with gay-server's json-order (#714): tests must
-    // not lean on key order. ysc with its `cli` feature, as its tests always have, and the
+    // together. ysc with its `cli` feature, as its tests always have, and the
     // engine with the video plugin (off by default), so its drawn frames are tested too.
     // They get a temporary folder of their own, and the step after them fails when they
     // leave files there.

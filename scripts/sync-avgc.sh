@@ -11,8 +11,7 @@
 #
 # This script copies, from avgc at REV:
 #   - crates/avg-vm/src and LICENSE into crates/avg-vm (the Cargo.toml here
-#     is ours: it leaves out serde_json's preserve_order, which would change
-#     the engine's map order everywhere);
+#     is ours);
 #   - the scenarios and the IRs they play into crates/gay-avg/tests/avgc,
 #     for the parity test (crates/gay-avg/tests/scenarios.rs);
 #   - the tutorial's IR into examples/games/avg-tutorial/story.

@@ -14,9 +14,7 @@ name = "gay-server"
 path = "src/main.rs"
 
 [dependencies]
-# json-order: JSON objects keep the order YS built them in (as in a browser).
-# Built alone (one package per cargo call), so the engine never sees it.
-gay-ys = { path = "../gay-ys", default-features = false, features = ["json-order"] }
+gay-ys = { path = "../gay-ys", default-features = false }
 gay-ys-host = { path = "../gay-ys-host" }
 gay-server-core = { path = "../gay-server-core" }
 # float_roundtrip, as the engine and ysc: a float reads back as the double it was printed from.

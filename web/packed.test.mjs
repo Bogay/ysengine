@@ -4,9 +4,8 @@
 // the same values as the view's JSON (view.json), for the page's code that
 // reads a view. Skipped when web/engine/pkg is not built (scripts/build-web.sh).
 //
-// It also guards the module's map order: built without ysc's json-order, as
-// web/engine/Cargo.toml says, serde_json writes keys sorted, as on the
-// desktop. With it, they would come out in the packed order instead.
+// It also guards the module's map order: keys come out in the order they were
+// packed in, as on the desktop (serde_json's preserve_order, crates/gay-ys/Cargo.toml).
 import { existsSync, readFileSync } from 'node:fs';
 import { skip } from './test-skip.mjs';
 
@@ -33,7 +32,7 @@ const check = (what, got, wanted) => {
 };
 const text = m.unpackView(bytes);
 check('view.bin', canon(JSON.parse(text)), canon(want));
-check('keys come sorted (no json-order in the module)', text, canon(JSON.parse(text)));
+check('keys keep the packed order', text.startsWith('[{"rect":[1,2.5,3,4],"color":"red","fill":false}'), true);
 check('nothing', m.unpackView(new Uint8Array(0)), '[]');
 check('null', m.unpackView(new Uint8Array([0])), '[]');
 check('one command', m.unpackView(new Uint8Array([2])), '[true]');

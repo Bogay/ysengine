@@ -508,8 +508,8 @@ mod tests {
         Shape::read(&v).unwrap()
     }
 
-    /// Sorted: map keys come in the order serde_json keeps them, which a
-    /// build with preserve_order (gay-server) changes.
+    /// Sorted: built alone, this crate's serde_json sorts map keys; beside gay-ys it keeps
+    /// their order.
     fn messages(s: &Shape, v: Json) -> Vec<String> {
         let mut m: Vec<String> = s.check(&v).iter().map(|p| format!("{}: {}", path_text(&p.path), p.message)).collect();
         m.sort();

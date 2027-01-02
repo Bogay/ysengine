@@ -31,8 +31,7 @@ gay-particles = { path = "../gay-particles" }
 gay-physics = { path = "../gay-physics" }
 gay-render = { path = "../gay-render" }
 # gay-server apps' code as the lint, the LSP and the editor see it (its code.rs).
-# Without its json-order (serde_json's preserve_order): the engine's maps keep sorted keys.
-gay-server-core = { path = "../gay-server-core", default-features = false }
+gay-server-core = { path = "../gay-server-core" }
 # `gay yarn tag` and `gay yarn strings` (crates/gay-yarn/src/ids.rs).
 gay-yarn = { path = "../gay-yarn" }
 gay-ys-host = { path = "../gay-ys-host" }

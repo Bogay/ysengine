@@ -149,12 +149,12 @@ for files: many of them, YAML, text or [bytes](#binary-files), listed, read when
 | `{"fs" "open-file" "id" i "accept" [".png" ".jpg"] "as" "picture" "side" 512}` | once the player chose: `{"bytes" b64 "size" [w h] "name" n}`, a clean PNG of the picture (see [A picture from the player](#a-picture-from-the-player)) |
 | `{"fs" "open-file" "id" i "accept" [".png"] "as" "file"}` | once the player chose: `{"name" n "file" handle "size" bytes}`, a handle an http upload sends (see [http](http.md#uploading-files)) |
 
-A map read from YAML or JSON comes with its keys sorted, as `env.data` does.
-With `"ordered" true` (`fs-read-ordered`), every map in it keeps the file's key
-order instead, so a table shows a file's columns in the order the file has them
-(`keys`, `map` and `for` go through them in that order). The order is part of
-the answer, so recordings and replays keep it, and the browser gives the same.
-Nothing else changes: maps the game builds, `env.data` and saves are as before.
+A map read from YAML or JSON keeps the file's key order, as `env.data` and saves
+do, so a table shows a file's columns in the order the file has them (`keys`,
+`map` and `for` go through them in that order). The order is part of the answer,
+so recordings and replays keep it. In a browser, an answer that goes through the
+page lists number-like keys (`"10"`) first; with `"ordered" true`
+(`fs-read-ordered`) they stay in place there too.
 
 A write, rename, copy or delete under `assets/` makes the engine load that file
 again: the sprite, atlas, font or mesh it holds (the editor's slicer saves an

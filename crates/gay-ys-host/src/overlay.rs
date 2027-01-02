@@ -383,8 +383,6 @@ mod tests {
 
     #[test]
     fn pretty_state() {
-        // Keys in sorted order, so the lines are the same with serde_json's preserve_order
-        // (a workspace-wide `cargo test` turns it on through gay-server).
         let v = json!({"items": [{"id": 1, "kind": "sword", "tags": ["sharp", "shiny", "old", "cursed", "heavy"]}], "n": 0.1 + 0.2, "name": "hero", "pos": [1.5, 2]});
         let lines = pretty(&v, 100);
         assert_eq!(
