@@ -217,7 +217,7 @@ mod tests {
         // The file: the summary first, one function per line, and still JSON.
         let text = report_text(&r);
         let lines: Vec<&str> = text.lines().collect();
-        // One summary key per line (in either key order: preserve_order or not).
+        // One summary key per line.
         assert!(lines[1..6].contains(&"\"gpu\": {\"timed\":false},"), "{text}");
         assert!(lines[2..6].iter().all(|l| !l.contains('[')), "{text}");
         assert!(lines.iter().any(|l| l.starts_with("  {") && l.contains("\"name\":\"hit\"")), "{text}");

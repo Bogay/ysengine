@@ -69,7 +69,7 @@ impl Saves {
         let data = data.clone();
         let path = self.dir.as_ref().map(|d| d.join(format!("{slot}.json")));
         if data.is_null() {
-            self.slots.remove(slot);
+            self.slots.shift_remove(slot);
             if let Some(p) = path.filter(|p| p.exists()) {
                 std::fs::remove_file(&p).with_context(|| format!("deleting {}", p.display()))?;
             }
@@ -268,6 +268,13 @@ mod tests {
             Value::Object(d),
             json!({"items": ["sword"], "cards": {"strike": {"cost": 1, "dmg": 6}, "1": "wall"}, "waves": [{"n": 3}]})
         );
+        // The file's key order, in every build (crates/gay-ys/Cargo.toml).
+        w("order.yaml", "zeta: 1\nalpha: 2\nmid: 3\n");
+        w("order2.json", r#"{"zeta": 1, "alpha": 2, "mid": 3}"#);
+        let d = read_data(disk, &dir).unwrap();
+        for n in ["order", "order2"] {
+            assert_eq!(d[n].as_object().unwrap().keys().collect::<Vec<_>>(), ["zeta", "alpha", "mid"], "{n}");
+        }
         w("cards.json", "{}");
         let e = read_data(disk, &dir).unwrap_err().to_string();
         assert!(e.contains("cards.json") && e.contains("cards.yaml") && e.contains("keep one"), "{e}");

@@ -288,8 +288,7 @@ fn the_pinned_command_draws_the_pinned_particles() {
     let pin: Value = serde_json::from_str(include_str!("../tests/pinned.json")).unwrap();
     let mut lib = Library::new();
     lib.set(&pin["systems"]);
-    // Keys sorted, so the text is the same with serde_json's preserve_order (a
-    // workspace-wide `cargo test` turns it on through gay-server).
+    // Keys sorted, so the text is the same built alone, where serde_json has no preserve_order.
     fn sorted(v: &Value) -> Value {
         match v {
             Value::Object(m) => {

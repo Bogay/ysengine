@@ -76,8 +76,8 @@ struct FnSig {
 }
 
 struct Checker<'a> {
-    /// Sorted: the program's vars and types come out in this order, and a
-    /// json-order build (gay-server) keeps it, so it must not be random.
+    /// Sorted: the program's vars and types come out in this order, and
+    /// JSON keeps it, so it must not be random.
     vars: BTreeMap<String, Ty>,
     /// Where each variable was declared (to report a second declaration).
     declared: HashMap<String, (String, usize)>,

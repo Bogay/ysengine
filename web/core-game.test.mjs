@@ -142,6 +142,28 @@ defn view(state):
   g.free();
 }
 {
+  // Online, maps come in the desktop's key order ("-" before "1"), though the page's objects list "1" first.
+  const g = open(`!ys-0
+defn init(env):
+  =>: hash-map("meta" vec(keys(get(first(get(env.net "meta")) "picks"))) "held" nil)
+defn update(state in):
+  =>: assoc(state "held" vec(keys(get(first(in.players) "keys"))))
+defn view(state): vector()
+`);
+  const both = { 1: true, '-': true };
+  g.setOnline(JSON.stringify({ me: 0, players: 1, meta: [{ picks: both }] }), undefined, '{}');
+  g.restart(1);
+  const held = () => JSON.stringify(JSON.parse(g.state()).held);
+  check('online, env.net has sorted keys', JSON.stringify(JSON.parse(g.state()).meta) === '["-","1"]', `${g.error()} ${g.state()}`);
+  const input = JSON.stringify({ dt: 1 / 60, players: [{ keys: both }] });
+  g.advance(input, true);
+  check('a rollback tick has sorted keys', held() === '["-","1"]', `${g.error()} ${g.state()}`);
+  g.restart(1);
+  g.update(input);
+  check('a lockstep tick has sorted keys', held() === '["-","1"]', `${g.error()} ${g.state()}`);
+  g.free();
+}
+{
   // A rollback tick's request goes out once, when the tick is settled.
   const g = open(`!ys-0
 defn config():

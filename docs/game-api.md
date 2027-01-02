@@ -295,7 +295,8 @@ like `"0.1.0"`), plus:
 - `saves`: the game's save slots, `{slot: data}` (see the `save` effect).
 - `data`: every `data/<name>.json`, `data/<name>.yaml` and `data/<name>.yml` in the game folder,
   `{name: data}`. YAML is for tables a designer edits by hand (waves, items, prices): comments are
-  kept in the file, and map keys become strings, as in scene files. A bad file is an error the game
+  kept in the file, and map keys become strings, as in scene files. Maps keep the file's key order,
+  so `keys`, `map` and `for` go through a table as it is written. A bad file is an error the game
   shows, and so is one name in two files (`cards.json` and `cards.yaml`). Other files in `data/` are
   left alone. Saving one while the game runs [reloads it](commands.md#commands). This is where game
   data that isn't a scene or a prefab belongs; the scene editor

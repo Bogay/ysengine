@@ -454,8 +454,8 @@ fn yaml_key(k: serde_yaml_ng::Value) -> Result<String, LoadError> {
 /// `gay_ys::value::ORDERED` (crates/gay-ys), the key of an `ordered_map`.
 pub const ORDERED: &str = "\u{0}ordered";
 
-/// A map that keeps its keys' order through the engine's JSON, which sorts
-/// them: `{ORDERED [k1 v1 k2 v2 ...]}`, which ysc turns back into a map in
+/// A map that keeps its keys' order through any JSON, also a browser's objects,
+/// which put number-like keys first: `{ORDERED [k1 v1 k2 v2 ...]}`, which ysc turns back into a map in
 /// that order (`gay_ys::value::from_json`). A key written twice keeps its
 /// first place and its last value, as YS's own maps do.
 fn ordered_map(pairs: Vec<Value>) -> Value {
@@ -644,9 +644,11 @@ mod mesh_verts_tests {
         assert_eq!(read("[1, \"a\"]", "json").unwrap(), json!([1, "a"]));
         assert!(read("{\"a\": ", "json").unwrap_err().0.starts_with("read f: "));
         assert!(read("a: [", "yaml").is_err());
-        // Without it, the maps come sorted as before.
+        // Without it, they are plain maps, in the text's order too.
         let plain = load::<FsRead>(FsInput { bytes: br#"{"z": 1, "a": 2}"#.to_vec(), as_: Some("json"), shown: "f", ordered: false, side: None }).unwrap();
-        assert_eq!(plain.0["data"], json!({"a": 2, "z": 1}));
+        assert_eq!(plain.0["data"].to_string(), r#"{"z":1,"a":2}"#);
+        // What goes over the wire is sorted, whatever order it was made in.
+        assert_eq!(canon(plain.0).to_string(), r#"{"data":{"a":2,"z":1}}"#);
         assert_eq!(ORDERED, gay_ys_host::gay_ys::value::ORDERED);
     }
 
@@ -717,15 +719,22 @@ impl Fuzzable for NetMessage {
 }
 
 /// The canonical form of a value on the wire: whole-number floats become
-/// integers.
+/// integers, and keys are sorted, since a browser's objects may list them in
+/// another order than the sender's map did.
 pub fn canon(v: Value) -> Value {
+    let mut v = whole_floats(v);
+    v.sort_all_objects();
+    v
+}
+
+fn whole_floats(v: Value) -> Value {
     match v {
         Value::Number(n) => match n.as_f64() {
             Some(f) if n.is_f64() && f.fract() == 0.0 && f.abs() < 9.0e15 => json!(f as i64),
             _ => Value::Number(n),
         },
-        Value::Array(a) => Value::Array(a.into_iter().map(canon).collect()),
-        Value::Object(m) => Value::Object(m.into_iter().map(|(k, v)| (k, canon(v))).collect()),
+        Value::Array(a) => Value::Array(a.into_iter().map(whole_floats).collect()),
+        Value::Object(m) => Value::Object(m.into_iter().map(|(k, v)| (k, whole_floats(v))).collect()),
         other => other,
     }
 }

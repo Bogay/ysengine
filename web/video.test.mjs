@@ -20,7 +20,7 @@ globalThis.fetch = async (url) => {
 const module = await loadEngine();
 
 let failed = 0, cases = 0;
-// Key order aside: the module's maps aren't ordered as written.
+// Key order aside: only the values matter here.
 const sorted = (x) => JSON.stringify(x, (_, v) => (v && typeof v === 'object' && !Array.isArray(v) ? Object.fromEntries(Object.entries(v).sort()) : v));
 const eq = (label, got, want) => {
   cases++;

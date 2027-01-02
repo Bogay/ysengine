@@ -674,8 +674,8 @@ pub fn canon(v: &Value, out: &mut String) {
     }
 }
 
-/// The key of a map that keeps its keys' order through JSON, which sorts
-/// them (the engine's serde_json has no `preserve_order`): `{ORDERED [k1 v1
+/// The key of a map that keeps its keys' order through any JSON, also a
+/// browser's objects, which put number-like keys first: `{ORDERED [k1 v1
 /// k2 v2 ...]}` becomes the map with those keys in that order. An `fs` read
 /// with `"ordered" true` answers with these (crates/gay-formats/src/load.rs).
 pub const ORDERED: &str = "\u{0}ordered";

@@ -3,14 +3,17 @@
 // checks and answers are crates/gay-http/src/lib.rs's (tested there, and by the sandbox
 // property tests); here they come from the engine's module, so this is
 // skipped when web/engine/pkg is not built (scripts/build-web.sh).
+import { isDeepStrictEqual } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { pageFolder, send, Http, uploadBody } from './http.js';
 import { skip } from './test-skip.mjs';
 
 let failed = 0;
+// As JSON, in any key order.
+const plain = (v) => JSON.parse(JSON.stringify(v) ?? 'null');
 const check = (what, got, want) => {
-  if (JSON.stringify(got) === JSON.stringify(want)) return;
+  if (isDeepStrictEqual(plain(got), plain(want))) return;
   failed++;
   console.log(`FAIL ${what}\n  got  ${JSON.stringify(got)}\n  want ${JSON.stringify(want)}`);
 };
@@ -55,7 +58,7 @@ const folderAt = (baseURI) => {
 check('the page\'s folder', [pageFolder() ?? null, ...['https://h.dev/fair/play.html?server.x=/a/b#pong', 'about:srcdoc', 'blob:https://h.dev/1-2', 'file:///home/a/play.html'].map(folderAt)],
   [null, 'https://h.dev/fair/', null, null, null]);
 check('post request', checked({ http: 'POST', id: 'send', url: 'https://h.dev/s', body: { score: 3, name: 'ann' }, headers: { Authorization: 'Bearer x' }, timeout: 2 }, ['h.dev']),
-  { request: { beside: false, body: '{"name":"ann","score":3}', form: false, headers: [['Authorization', 'Bearer x']], id: 'send', image: null, method: 'POST', pack: null, secrets: [], timeout: 2, upload: null, url: 'https://h.dev/s' } });
+  { request: { beside: false, body: '{"score":3,"name":"ann"}', form: false, headers: [['Authorization', 'Bearer x']], id: 'send', image: null, method: 'POST', pack: null, secrets: [], timeout: 2, upload: null, url: 'https://h.dev/s' } });
 // A "form" post (#682): urlencoded fields, sent with that content type.
 const form = checked({ http: 'post', id: 'f', url: 'https://h.dev/t', form: { code: 'a b&c', n: 2 } }, ['h.dev']).request;
 check('form request', [form.form, form.body], [true, 'code=a+b%26c&n=2']);

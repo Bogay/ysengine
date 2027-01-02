@@ -189,8 +189,8 @@ impl Scenes {
         any.then_some(Value::Object(edit))
     }
 
-    /// A short hash of the contents, for recording headers. serde_json keeps
-    /// maps sorted, so the same files give the same hash on every machine.
+    /// A short hash of the contents, for recording headers. Keys are
+    /// sorted first, so their order in a file doesn't change it and older recordings still match.
     /// An empty animations/, tilesets/, particles/, vfx/, dialogue/ or story/ and a missing input.yaml are left out,
     /// so games without them hash as they did before those files existed (older recordings still
     /// match).
@@ -205,6 +205,7 @@ impl Scenes {
                 }
             }
         }
+        v.sort_all_objects();
         let digest = Sha256::digest(v.to_string().as_bytes());
         digest.iter().take(8).map(|b| format!("{b:02x}")).collect()
     }
@@ -364,6 +365,13 @@ mod tests {
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
         d
+    }
+
+    #[test]
+    fn the_hash_ignores_key_order() {
+        let hash = |t: &str| Scenes(serde_json::from_str(t).unwrap()).hash();
+        let sorted = hash(r#"{"prefabs": {}, "scenes": {"a": {"x": 1, "y": [{"b": 2, "c": 3}]}}}"#);
+        assert_eq!(hash(r#"{"scenes": {"a": {"y": [{"c": 3, "b": 2}], "x": 1}}, "prefabs": {}}"#), sorted);
     }
 
     #[test]

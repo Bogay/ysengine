@@ -86,7 +86,7 @@ pub(super) fn table(p: &Project) -> Json {
             let mut sc = sc.clone();
             let name = sc["name"].as_str().unwrap_or_default().to_string();
             sc["file"] = json!(path);
-            sc.as_object_mut().unwrap().remove("name");
+            sc.as_object_mut().unwrap().shift_remove("name");
             out.insert(name, sc);
         }
     }

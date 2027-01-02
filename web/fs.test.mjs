@@ -26,7 +26,7 @@ const { LOG_LINES, keepLog, reports } = await import('./report.js');
 const { loadEngine } = await import('./wasm.js');
 
 let failed = 0;
-/** JSON with sorted keys: answers come with the desktop's (sorted) key order. */
+/** JSON with sorted keys: two maps with the same values are equal in any key order. */
 const canon = (v) => JSON.stringify(v, (k, x) => (x && typeof x === 'object' && !Array.isArray(x)
   ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, x[k]])) : x));
 const check = (what, got, want) => {

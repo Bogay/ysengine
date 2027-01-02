@@ -46,7 +46,7 @@ pub fn decode(text: &str) -> Result<Value, DecodeError> {
 }
 
 /// The canonical form of a value on the wire: whole-number floats become
-/// integers, as they are in JavaScript. A machine runs its own input through
+/// integers, as they are in JavaScript, and keys are sorted. A machine runs its own input through
 /// `encode`/`decode` too, so every machine hands YS exactly the same input,
 /// whether the players are native or in a browser.
 pub use crate::load::canon;

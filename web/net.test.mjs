@@ -6,6 +6,7 @@
 // rollback_vectors), the desync check's hash batches through web/net.js,
 // and the lobby handing over a started room.
 // Skipped when web/engine/pkg is not built (scripts/build-web.sh).
+import { isDeepStrictEqual } from 'node:util';
 import { readFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import * as net from './net.js';
@@ -16,7 +17,9 @@ const check = (what, ok) => {
   cases++;
   if (!ok) { failed++; console.log(`FAIL ${what}`); }
 };
-const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+// As JSON, in any key order.
+const plain = (v) => JSON.parse(JSON.stringify(v) ?? 'null');
+const same = (a, b) => isDeepStrictEqual(plain(a), plain(b));
 
 const pkg = new URL('engine/pkg/', import.meta.url);
 if (!existsSync(new URL('gay_engine_web_bg.wasm', pkg))) {

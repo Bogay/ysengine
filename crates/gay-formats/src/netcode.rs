@@ -43,10 +43,9 @@ pub fn login_param(url: &str) -> Option<String> {
     query.split('&').find_map(|kv| kv.strip_prefix("login=")).filter(|t| !t.is_empty()).map(str::to_string)
 }
 
-/// What init sees as env.net: `{"me" n "players" n}`, plus `accounts`
-/// (`[{"id" "name"} ...]` by player number) when the relay has accounts,
-/// and `meta` (`[{...} ...]` by player number, untrusted) when a player
-/// sent one in their hello. Every machine gets the same from `start`.
+/// What init sees as env.net: `{"me" n "players" n}`, plus `accounts` (`[{"id" "name"} ...]` by
+/// player number) when the relay has accounts, and `meta` (`[{...} ...]` by player number,
+/// untrusted) when a player sent one. The same on every machine, key order too (`canon`).
 ///
 /// A spectator's `me` is past the last seat: their env.net has no `me`
 /// (so `net-me` reads 0, and views show player 0's side) and says
@@ -67,7 +66,7 @@ pub fn net_env(me: usize, players: usize, start: &Value) -> Value {
         crate::set(&mut env, "seats", json!("open"));
         crate::set(&mut env, "seated", json!(start.seated));
     }
-    env
+    canon(env)
 }
 
 /// Did player `p` send their input for the tick of `slot`?

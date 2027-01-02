@@ -45,10 +45,6 @@ gay-physics = { path = "../../crates/gay-physics" }
 # With the video plugin, so `requires: [video]` holds: the page plays the
 # videos itself (web/video.js), and the plugin decodes nothing here.
 gay-ys-host = { path = "../../crates/gay-ys-host", features = ["creation", "qr", "video"] }
-# Without ysc's json-order (serde_json's preserve_order), as on the desktop:
-# Cargo would turn it on for the whole module, and the renderer, its
-# particles and the YAML writer would then see maps in another order than
-# the desktop's (web/packed.test.mjs catches it).
 gay-ys = { path = "../../crates/gay-ys", default-features = false }
 # zip, tar and flate2 are not used directly here; they pin each crate's features
 # to the desktop's (Cargo unifies features across the module).

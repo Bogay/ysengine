@@ -1,7 +1,6 @@
 # A copy of avgc's VM (github.com/Bogay/avgc, crates/avg-vm, MIT; the commit
 # is in UPSTREAM). Don't edit src/ here: change it in avgc and run
-# scripts/sync-avgc.sh. This manifest is ours: it leaves out serde_json's
-# preserve_order, which Cargo would turn on for the whole engine.
+# scripts/sync-avgc.sh. This manifest is ours.
 [package]
 name = "avg-vm"
 version = "0.1.0"

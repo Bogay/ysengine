@@ -320,6 +320,13 @@ fn parse(what: &str, json: &str) -> Result<Value, JsError> {
     serde_json::from_str(json).map_err(|e| JsError::new(&format!("{what}: {e}")))
 }
 
+/// What every machine of an online game must see alike, with its keys sorted again as `wire::canon`
+/// sorts them: on the way through the page, its objects put number-like keys first ("1" before "-").
+fn shared(mut v: Value) -> Value {
+    v.sort_all_objects();
+    v
+}
+
 /// A list of effects the page gives back.
 fn effects(json: &str) -> Result<Vec<Value>, JsError> {
     match parse("effects", json)? {
@@ -421,6 +428,9 @@ impl WebGame {
     /// false no frame will show the tick, and view waits for [`WebGame::render`].
     pub fn update(&mut self, input: &str, shown: Option<bool>) -> Result<String, JsError> {
         let mut input = parse("input", input)?;
+        if !self.game.net.is_null() {
+            input = shared(input);
+        }
         self.game.answer_load(&mut input);
         self.game.answer_http(&mut input);
         self.game.answer_sources(&mut input);
@@ -689,7 +699,7 @@ impl WebGame {
             Value::Object(o) => o,
             _ => return Err(JsError::new("saves must be a map of slot to data")),
         };
-        self.game.net = value("net", net)?;
+        self.game.net = shared(value("net", net)?);
         self.game.lobby = value("lobby", lobby)?;
         self.game.saves = Saves::memory(slots);
         self.game.catching_up = false;
@@ -745,7 +755,7 @@ impl WebGame {
     /// [`WebGame::commit`], once every machine has confirmed the tick
     /// (gay_shell::effects::fx_class).
     pub fn advance(&mut self, input: &str, one_shots: bool) -> Result<String, JsError> {
-        let input = parse("input", input)?;
+        let input = shared(parse("input", input)?);
         // Part of the frame, but the page plays them.
         let (videos, fx) = self.game.advance(&input).into_iter().partition(gay_core::videos::is_effect);
         let (now, later) = gay_shell::effects::sort(fx, one_shots);

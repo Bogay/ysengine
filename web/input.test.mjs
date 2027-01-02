@@ -1,6 +1,7 @@
 // node web/input.test.mjs: the browser's input gathering (Game in
 // web/engine.js) gives a press quicker than an update its own update with
 // the button down, and quick repeated presses one update each.
+import { isDeepStrictEqual } from 'node:util';
 import { Game, typesWith } from './engine.js';
 import { nodeEngine } from './node-engine.mjs';
 
@@ -10,7 +11,7 @@ let failed = 0, cases = 0;
 const check = (what, got, want) => {
   cases++;
   const g = JSON.stringify(got), w = JSON.stringify(want);
-  if (g === w) return;
+  if (isDeepStrictEqual(JSON.parse(g ?? 'null'), JSON.parse(w ?? 'null'))) return;
   failed++;
   console.log(`FAIL ${what}\n  got  ${g}\n  want ${w}`);
 };
