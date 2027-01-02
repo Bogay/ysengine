@@ -478,6 +478,10 @@ pub fn run(kind: InputKind, data: &[u8]) -> Result<(), Finding> {
                 if again != m {
                     return Err(Finding(format!("encode/decode changed {m} into {again}")));
                 }
+                let hashes = gay_formats::netcode::hashes_in(&m);
+                if !hashes.is_sorted_by(|a, b| a.0 < b.0) {
+                    return Err(Finding(format!("the hashes of {m} are out of order: {hashes:?}")));
+                }
             }
             let _ = wire::decode(t);
         }
