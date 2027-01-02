@@ -9,7 +9,7 @@ use sctk::reexports::protocols::wp::fractional_scale::v1::client::wp_fractional_
 use sctk::reexports::protocols::wp::fractional_scale::v1::client::wp_fractional_scale_v1::{self, WpFractionalScaleV1};
 use sctk::reexports::protocols::wp::viewporter::client::{wp_viewport::WpViewport, wp_viewporter::WpViewporter};
 use sctk::registry::{ProvidesRegistryState, RegistryState};
-use sctk::seat::pointer::{PointerEvent, PointerEventKind, PointerHandler};
+use sctk::seat::pointer::{AxisScroll, PointerEvent, PointerEventKind, PointerHandler};
 use sctk::seat::{Capability, SeatHandler, SeatState};
 use sctk::shell::WaylandSurface;
 use sctk::shell::wlr_layer::{LayerShellHandler, LayerSurface, LayerSurfaceConfigure};
@@ -136,27 +136,51 @@ impl SeatHandler for State {
     fn remove_seat(&mut self, _: &Connection, _: &QueueHandle<Self>, _: wl_seat::WlSeat) {}
 }
 
+/// The button of a Linux input code; None for one that games don't get.
+fn mouse_button(code: u32) -> Option<MouseButton> {
+    Some(match code {
+        0x110 => MouseButton::Left,
+        0x111 => MouseButton::Right,
+        0x112 => MouseButton::Middle,
+        0x113 | 0x116 => MouseButton::Back,
+        0x114 | 0x115 => MouseButton::Forward,
+        _ => return None,
+    })
+}
+
+/// A wheel's notches in lines, as in a window, and a touchpad's way in pixels.
+fn scrolled(x: &AxisScroll, y: &AxisScroll) -> MouseScrollDelta {
+    let notches = |a: &AxisScroll| if a.value120 != 0 { a.value120 as f32 / 120.0 } else { a.discrete as f32 };
+    let (nx, ny) = (notches(x), notches(y));
+    if nx != 0.0 || ny != 0.0 {
+        MouseScrollDelta::LineDelta(-nx, -ny)
+    } else {
+        MouseScrollDelta::PixelDelta(PhysicalPosition::new(-x.absolute, -y.absolute))
+    }
+}
+
 impl PointerHandler for State {
     fn pointer_frame(&mut self, _: &Connection, _: &QueueHandle<Self>, _: &wl_pointer::WlPointer, events: &[PointerEvent]) {
-        for e in events.iter().filter(|e| self.surface.as_ref() == Some(&e.surface)).cloned().collect::<Vec<_>>() {
+        for e in events.iter().filter(|e| self.surface.as_ref() == Some(&e.surface)) {
             let position = self.cut.at(e.position, self.size.unwrap_or((1, 1)));
-            let button = |b: u32, state| {
-                let b = match b { 0x110 => MouseButton::Left, 0x111 => MouseButton::Right, _ => MouseButton::Middle };
-                WindowEvent::PointerButton { device_id: None, state, position, primary: true, button: ButtonSource::Mouse(b), is_macos_activation_click: false }
+            let button = |b, state| {
+                let button = ButtonSource::Mouse(mouse_button(b)?);
+                Some(WindowEvent::PointerButton { device_id: None, state, position, primary: true, button, is_macos_activation_click: false })
             };
-            self.events.push(match e.kind {
-                PointerEventKind::Enter { .. } => WindowEvent::PointerEntered { device_id: None, position, primary: true, kind: PointerKind::Mouse },
-                PointerEventKind::Leave { .. } => WindowEvent::PointerLeft { device_id: None, position: Some(position), primary: true, kind: PointerKind::Mouse },
-                PointerEventKind::Motion { .. } => WindowEvent::PointerMoved { device_id: None, position, primary: true, source: PointerSource::Mouse },
+            let event = match e.kind {
+                PointerEventKind::Enter { .. } => Some(WindowEvent::PointerEntered { device_id: None, position, primary: true, kind: PointerKind::Mouse }),
+                PointerEventKind::Leave { .. } => Some(WindowEvent::PointerLeft { device_id: None, position: Some(position), primary: true, kind: PointerKind::Mouse }),
+                PointerEventKind::Motion { .. } => Some(WindowEvent::PointerMoved { device_id: None, position, primary: true, source: PointerSource::Mouse }),
                 PointerEventKind::Press { button: b, .. } => button(b, ElementState::Pressed),
                 PointerEventKind::Release { button: b, .. } => button(b, ElementState::Released),
-                PointerEventKind::Axis { horizontal, vertical, .. } => WindowEvent::MouseWheel {
+                PointerEventKind::Axis { horizontal, vertical, .. } => Some(WindowEvent::MouseWheel {
                     device_id: None,
-                    delta: MouseScrollDelta::PixelDelta(PhysicalPosition::new(-horizontal.absolute, -vertical.absolute)),
+                    delta: scrolled(&horizontal, &vertical),
                     phase: TouchPhase::Moved,
                     source: winit::event::ScrollSource::Unknown,
-                },
-            });
+                }),
+            };
+            self.events.extend(event);
         }
     }
 }
@@ -191,7 +215,7 @@ sctk::delegate_dispatch2!(State);
 
 #[cfg(test)]
 mod tests {
-    use super::Cut;
+    use super::{AxisScroll, Cut, MouseButton, MouseScrollDelta, mouse_button, scrolled};
 
     #[test]
     fn a_game_that_keeps_its_shape_covers_the_screen() {
@@ -223,5 +247,15 @@ mod tests {
         let c = Cut::of((1600, 900), 0.5, Some(4.0 / 3.0));
         assert_eq!(c.at((0.0, 0.0), (1600, 900)), (0.0, 75.0).into());
         assert_eq!(c.at((1600.0, 900.0), (1600, 900)), (800.0, 525.0).into());
+    }
+
+    #[test]
+    fn the_wheel_and_the_side_buttons_are_as_in_a_window() {
+        let none = AxisScroll::default();
+        let notch = AxisScroll { absolute: 15.0, value120: 120, ..none };
+        assert_eq!(scrolled(&none, &notch), MouseScrollDelta::LineDelta(0.0, -1.0));
+        assert_eq!(scrolled(&none, &AxisScroll { absolute: 15.0, discrete: 1, ..none }), MouseScrollDelta::LineDelta(0.0, -1.0));
+        assert_eq!(scrolled(&none, &AxisScroll { absolute: 7.0, ..none }), MouseScrollDelta::PixelDelta((0.0, -7.0).into()));
+        assert_eq!([0x110, 0x113, 0x114, 0x11f].map(mouse_button), [Some(MouseButton::Left), Some(MouseButton::Back), Some(MouseButton::Forward), None]);
     }
 }
