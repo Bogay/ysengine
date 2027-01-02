@@ -7,7 +7,8 @@
 //! - `list` path → `{"entries" [{"name" n "dir" bool "size" n} ...]}`
 //! - `read` path `as` text|yaml|json → `{"text" s}` or `{"data" d}`; `as`
 //!   image reads a PNG's size: `{"data" {"size" [w h]}}`; `as` alpha its
-//!   alpha, a hex digit per pixel: `{"data" {"size" [w h] "alpha" ["0f" ...]}}`
+//!   alpha, a hex digit per pixel: `{"data" {"size" [w h] "alpha" ["0f" ...]}}`;
+//!   with `age` true also `"age"`, the seconds since the file was written
 //! - `write` path with `text` s, `yaml` data or `json` data → `{"ok" true}`
 //! - `rename` path `to` q, `delete` path, `mkdir` path → `{"ok" true}`
 //! - `code` `op` lint|complete|def-of|refs|prelude|scripts (`files` {path text}: unsaved
@@ -380,7 +381,12 @@ impl Files {
             }
             Op::Read { as_, ordered, side } => {
                 let bytes = std::fs::read(&at).map_err(|e| io("read", e))?;
-                fs_check::read_answer(bytes, as_.as_deref(), &req.shown, *ordered, *side)
+                let mut answer = fs_check::read_answer(bytes, as_.as_deref(), &req.shown, *ordered, *side)?;
+                if r.get("age") == Some(&Value::Bool(true)) {
+                    let written = std::fs::metadata(&at).and_then(|m| m.modified()).map_err(|e| io("read", e))?;
+                    answer["age"] = json!(SystemTime::now().duration_since(written).map_or(0, |d| d.as_secs()));
+                }
+                Ok(answer)
             }
             Op::Write { text } => {
                 // Over a YAML file that is there, keep its key order.
@@ -1194,6 +1200,23 @@ mod tests {
         std::fs::write(root.join("scenes/a.yaml"), "n: 4444\n").unwrap();
         assert_eq!(ro.poll_watches(), None);
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    /// A game can't read the clock, so how old a file is comes only when it asks.
+    #[test]
+    fn a_read_says_how_old_the_file_is() {
+        let root = tmp("age");
+        std::fs::write(root.join("a.json"), "{}").unwrap();
+        let hour_ago = SystemTime::now() - std::time::Duration::from_secs(3600);
+        std::fs::File::options().write(true).open(root.join("a.json")).unwrap().set_modified(hour_ago).unwrap();
+        let mut f = Files::new(&root, Access::Read);
+        let a = ask(&mut f, json!([
+            {"fs": "read", "id": "asked", "path": "a.json", "as": "json", "age": true},
+            {"fs": "read", "id": "not", "path": "a.json", "as": "json"},
+        ]));
+        assert!((3600..3660).contains(&a["asked"]["age"].as_u64().unwrap()), "{a}");
+        assert_eq!(a["not"], json!({"data": {}}));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// user:// paths are in the user folder, which appears with the first

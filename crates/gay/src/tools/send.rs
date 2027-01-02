@@ -47,7 +47,8 @@ fn send(user: &Path, sent: &[(String, String)], now: u64) -> Result<()> {
 }
 
 fn add(was: &Value, sent: &[(String, String)], now: u64) -> Result<Value> {
-    let mut count = was["count"].as_u64().unwrap_or(0);
+    // A new file counts on from the time, so that a game that saw the old one takes none of it for seen.
+    let mut count = was["count"].as_u64().unwrap_or(now);
     let mut values = was["values"].as_object().cloned().unwrap_or_else(Map::new);
     let mut recent = was["recent"].as_array().cloned().unwrap_or_default();
     for (name, value) in sent {
@@ -56,8 +57,17 @@ fn add(was: &Value, sent: &[(String, String)], now: u64) -> Result<Value> {
         recent.push(json!({"n": count, "name": name, "value": value, "at": now}));
     }
     ensure!(values.len() <= MOST_NAMES, "more than {MOST_NAMES} names; delete the game's user/inbox.json to start again");
-    recent.drain(..recent.len().saturating_sub(KEPT));
+    while recent.len() > KEPT {
+        recent.remove(one_too_many(&recent));
+    }
     Ok(json!({"count": count, "values": values, "recent": recent}))
+}
+
+/// The oldest of the name sent most, so that a value sent every second doesn't push out a build that failed.
+fn one_too_many(recent: &[Value]) -> usize {
+    let times = |e: &Value| recent.iter().filter(|o| o["name"] == e["name"]).count();
+    let most = recent.iter().map(times).max().unwrap_or(0);
+    recent.iter().position(|e| times(e) == most).unwrap_or(0)
 }
 
 #[cfg(test)]
@@ -69,11 +79,12 @@ mod tests {
         let p = |a: &str| pair(a).unwrap();
         let a = add(&Value::Null, &[p("build=ok"), p("scene=night"), p("build=failed: 3 = 4")], 5).unwrap();
         assert_eq!(a["values"], json!({"build": "failed: 3 = 4", "scene": "night"}));
-        assert_eq!(a["recent"][2], json!({"n": 3, "name": "build", "value": "failed: 3 = 4", "at": 5}));
+        assert_eq!(a["recent"][2], json!({"n": 8, "name": "build", "value": "failed: 3 = 4", "at": 5}));
         let many: Vec<_> = (0..40).map(|i| (String::from("tick"), i.to_string())).collect();
         let b = add(&a, &many, 6).unwrap();
-        assert_eq!((b["count"].as_u64(), b["recent"].as_array().map(Vec::len)), (Some(43), Some(KEPT)));
-        assert_eq!(b["recent"][0]["n"], json!(12));
+        assert_eq!((b["count"].as_u64(), b["recent"].as_array().map(Vec::len)), (Some(48), Some(KEPT)));
+        let names: Vec<_> = b["recent"].as_array().unwrap().iter().take(4).map(|e| (e["name"].as_str().unwrap(), e["n"].as_u64().unwrap())).collect();
+        assert_eq!(names, [("build", 6), ("scene", 7), ("build", 8), ("tick", 20)], "one name sent often pushes out only its own");
         assert_eq!(b["values"]["scene"], json!("night"));
     }
 
@@ -92,7 +103,7 @@ mod tests {
         let all: Vec<_> = (0..8).map(|i| { let d = dir.clone(); std::thread::spawn(move || run(vec![d, format!("n{i}=1")].into_iter()).unwrap()) }).collect();
         all.into_iter().for_each(|t| t.join().unwrap());
         let j = load::<Json>(&fs::read(here.join("user/inbox.json")).unwrap()).unwrap().0;
-        assert_eq!((j["count"].as_u64(), j["values"].as_object().map(Map::len)), (Some(8), Some(8)), "nothing sent at once is lost");
+        assert_eq!((j["recent"].as_array().map(Vec::len), j["values"].as_object().map(Map::len)), (Some(8), Some(8)), "nothing sent at once is lost");
         fs::remove_dir_all(&here).unwrap();
     }
 }

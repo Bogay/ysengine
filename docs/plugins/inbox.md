@@ -39,7 +39,7 @@ defn view(s)::
 ```
 
 The box starts as nil, so `init` needs nothing for it. `inbox/fx` takes an `fx` result as well as a
-state.
+state. Leave the box out of what the game saves: a box from a save doesn't watch the file again.
 
 ## Sending
 
@@ -62,8 +62,9 @@ Everything sent is both, and the game picks what it means by how it reads it:
   there from the start, also when it was sent before the game ran, and stays until the next one.
 
 A wallpaper stands still while nothing of it shows. When it goes on, its values are the newest ones,
-and its events are the last 32 that it missed. `inbox/events(box 600)` leaves out those that came
-more than 600 seconds before the newest, so a game doesn't tell the whole day's news at once.
+and its events are the last 32 that it missed. A name sent often pushes out only its own.
+`inbox/events(box 600)` leaves out those sent more than 600 seconds ago, so a game doesn't tell the
+whole day's news at once.
 
 ## The file
 
@@ -77,7 +78,7 @@ plugin [watches](../prelude/fs.md#watching-files) it. Another program can write 
             {"n": 2, "name": "build", "value": "failed", "at": 1798894702}]}
 ```
 
-`count` and `n` go up by one with each thing sent, and `at` is in seconds since 1970. The answers
+`count` and `n` go up by one with each thing sent (`gay send` starts a new file at the time in seconds), and `at` is in seconds since 1970. The answers
 are part of the recorded input, so a replay gets the same news.
 
 ## Functions
@@ -86,12 +87,13 @@ are part of the recorded input, so a replay gets the same news.
 |---|---|
 | `inbox/step(box in)` | Returns the box after this update's input. |
 | `inbox/fx(r box)` | Returns `r`, a state or an `fx` result, with the effects the box needs. |
-| `inbox/events(box within=nil)` | Returns what was sent since the last update, oldest first, as `{"name" "value" "at" "n"}`. |
+| `inbox/events(box within=nil)` | Returns what was sent since the last update, oldest first, as `{"name" "value" "at" "n"}`; with `within`, only what was sent at most that many seconds ago. |
 | `inbox/value(box name default=nil)` | Returns the last text sent under a name. |
 
 ## In the browser
 
-A page served by `web/serve.py` reads the same file. Any other page keeps its `user://` files in the
+A page served by `web/serve.py` reads the same file, but not how old it is: there
+`inbox/events(box 600)` counts from the newest event. Any other page keeps its `user://` files in the
 browser, where `gay send` can't write.
 
 ## Limits
