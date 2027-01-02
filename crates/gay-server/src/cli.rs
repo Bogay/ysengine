@@ -1,17 +1,4 @@
 //! The commands of `gay-server`, and of `gay server`, which links this crate (docs/server.md).
-//!
-//!   gay-server dev <app> [--port N] [--host ADDR] [--isolates N] [--db FILE] [--tls CERT KEY] [--metrics ADDR] [--test-scheduled] [--fetch-also HOST] [--secrets-dir DIR] [--lag MS [--jitter MS] [--lag-seed N]] [--quiet] [--log json]
-//!   gay-server run <app> (the same options)
-//!   gay-server static <folder> [--port N] [--host ADDR] [--quiet]
-//!   gay-server test <app> [NAME] [--db]
-//!   gay-server routes <app>
-//!   gay-server db backup <app> OUT [--db FILE]
-//!   gay-server db restore <app> IN [--db FILE]
-//!   gay-server jobs <app> [retry ID | cancel ID] [--db FILE]
-//!   gay-server export <app> [--out DIR] [--no-crawl] [--strict-anchors] [--db FILE]
-//!   gay-server build <app> [--out FILE]
-//!   gay-server build <app> --target workers [--out DIR] [--wasm FILE] [--var KEY=VALUE]...
-//!   gay-server --version
 
 use crate::isolate::{App, Isolate};
 use crate::server::{start, Options};
