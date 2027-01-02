@@ -121,6 +121,7 @@ for files: many of them, YAML, text or [bytes](#binary-files), listed, read when
 | `{"fs" "read" "id" i "path" p "as" "text"}` | `{"text" s}` |
 | `{"fs" "read" "id" i "path" p "as" "yaml"}` (or `"json"`) | `{"data" d}` |
 | `{"fs" "read" "id" i "path" p "as" "json" "ordered" true}` (or `"yaml"`) | `{"data" d}`, its maps' keys in the file's order |
+| `{"fs" "read" "id" i "path" p "as" "json" "age" true}` (or any other `"as"`) | the same, with `"age"`: whole seconds since the file was written. Not in the browser, and not for `engine://` files |
 | `{"fs" "read" "id" i "path" p "as" "bytes"}` | `{"bytes" b64 "size" n}`: any file as it is, base64 (see [Binary files](#binary-files)) |
 | `{"fs" "read" "id" i "path" p "as" "image"}` (a PNG) | `{"data" {"size" [w h]}}` |
 | `{"fs" "read" "id" i "path" p "as" "alpha"}` (a PNG, at most 1048576 pixels) | `{"data" {"size" [w h] "alpha" ["00f8..." ...]}}`: one string per row, one hex digit per pixel (its alpha over 16, `f` opaque); the editor traces colliders from it |

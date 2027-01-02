@@ -1,0 +1,31 @@
+# The inbox plugin: the box's effects, events and values.
+# Runs in any game that loads it (requires: [inbox]).
+
+defn sent(n name value at): hash-map("n" n "name" name "value" value "at" at)
+defn answer(count values recent):
+  =>: hash-map("fs" hash-map("inbox" hash-map("data" hash-map("count" count "values" values "recent" recent))))
+defn asks(box): mapv(\(get(_ "fs")) second(fx-split(inbox/fx({"x" 1} box))))
+
+first-box =: inbox/step(nil {})
+old =: inbox/step(first-box answer(1 {"scene" "day"} [sent(1 "scene" "day" 10)]))
+told =: inbox/step(old {"fs" {"inbox-watch" {"changed" ["user://inbox.json"]}}})
+news =: vector(sent(1 "scene" "day" 10) sent(2 "build" "failed" 100) sent(3 "build" "ok" 900))
+new =: inbox/step(told answer(3 {"scene" "day" "build" "ok"} news))
+late =: inbox/step(told assoc-in(answer(3 {} news) ["fs" "inbox" "age"] 28800))
+none =: inbox/step(first-box {"fs" {"inbox" {"error" "no such file"}}})
+
+=>: check(
+  expect("it watches and reads first" asks(first-box) ["watch" "read"])
+  expect("then nothing" inbox/fx({"x" 1} old) {"x" 1})
+  expect("what was sent before is a value" inbox/value(old "scene") "day")
+  expect("and no event" inbox/events(old) [])
+  expect("a change is read" asks(told) ["read"])
+  expect("new ones are events, in order" map(\(get(_ "value")) inbox/events(new)) ["failed" "ok"])
+  expect("only the last minutes'" map(\(get(_ "value")) inbox/events(new 600)) ["ok"])
+  expect("none after hours of standing still" inbox/events(late 600) [])
+  expect("unless the game wants all" count(inbox/events(late)) 2)
+  expect("events come once" inbox/events(inbox/step(new {})) [])
+  expect("values stay" inbox/value(inbox/step(new {}) "build") "ok")
+  expect("a default" inbox/value(new "song" "-") "-")
+  expect("the first ever is an event" count(inbox/events(inbox/step(none answer(1 {"a" "b"} [sent(1 "a" "b" 5)])))) 1)
+  expect("a file started again" count(inbox/events(inbox/step(new answer(1 {"a" "b"} [sent(1 "a" "b" 5)])))) 1))
