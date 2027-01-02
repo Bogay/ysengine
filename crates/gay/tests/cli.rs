@@ -223,36 +223,31 @@ fn movie_mixes_the_sound_in() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-// `gay server` hands its arguments and the exit code through to the gay-server program.
-#[cfg(unix)]
+/// `gay server` is gay-server's commands in this program: no gay-server is needed, except by
+/// `build`, which puts the app in that smaller program and says where it looked.
 #[test]
-fn server_passes_arguments_and_exit_code_through() {
-    use std::os::unix::fs::PermissionsExt;
+fn server_runs_in_this_program() {
     let dir = tmp("server");
-    std::fs::create_dir_all(&dir).unwrap();
-    let fake = dir.join("fake-server");
-    std::fs::write(&fake, "#!/bin/sh\nfor a in \"$@\"; do echo \"arg:$a\"; done\nexit 7\n").unwrap();
-    std::fs::set_permissions(&fake, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let out = Command::new(env!("CARGO_BIN_EXE_gay"))
-        .env("GAY_SERVER", &fake)
-        .args(["server", "dev", "--runtime", "x", "my app"])
-        .output()
-        .unwrap();
-    assert_eq!(out.status.code(), Some(7));
-    assert_eq!(String::from_utf8_lossy(&out.stdout), "arg:dev\narg:--runtime\narg:x\narg:my app\n");
-    // Nothing found: exit 2 and the message.
-    let none = Command::new(env!("CARGO_BIN_EXE_gay"))
-        .env_remove("GAY_SERVER")
-        .env("PATH", &dir)
-        .args(["server", "--help"])
-        .output()
-        .unwrap();
-    // A gay-server next to the test binary's gay would be found, so only check that case when absent.
-    let beside = Path::new(env!("CARGO_BIN_EXE_gay")).with_file_name("gay-server").exists();
-    if !beside {
-        assert_eq!(none.status.code(), Some(2));
-        assert!(String::from_utf8_lossy(&none.stderr).contains("GAY_SERVER"));
-    }
+    std::fs::create_dir_all(dir.join("app/test")).unwrap();
+    std::fs::write(dir.join("app/main.ys"), "!ys-0\n\nroutes =::\n- [GET, /, home]\n\ndefn home(req): text('hi')\n").unwrap();
+    std::fs::write(dir.join("app/test/home.yaml"), "- {get: /, status: 200, text: hi}\n").unwrap();
+    let gay = |args: &[&str]| {
+        let out = Command::new(env!("CARGO_BIN_EXE_gay"))
+            .env("GAY_SERVER", dir.join("none"))
+            .env("PATH", &dir)
+            .current_dir(&dir)
+            .arg("server")
+            .args(args)
+            .output()
+            .unwrap();
+        (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned() + &String::from_utf8_lossy(&out.stderr))
+    };
+    let (code, text) = gay(&["routes", "app"]);
+    assert!(code == Some(0) && text.contains("home"), "{code:?} {text}");
+    assert_eq!(gay(&["test", "app"]).0, Some(0), "{}", gay(&["test", "app"]).1);
+    assert_eq!(gay(&["nonsense", "app"]).0, Some(2));
+    let (code, text) = gay(&["build", "app"]);
+    assert!(code == Some(1) && text.contains("none"), "{code:?} {text}");
     let _ = std::fs::remove_dir_all(&dir);
 }
 
