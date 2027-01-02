@@ -230,7 +230,7 @@ fn server_runs_in_this_program() {
     let dir = tmp("server");
     std::fs::create_dir_all(dir.join("app/test")).unwrap();
     std::fs::write(dir.join("app/main.ys"), "!ys-0\n\nroutes =::\n- [GET, /, home]\n\ndefn home(req): text('hi')\n").unwrap();
-    std::fs::write(dir.join("app/test/home.yaml"), "- {get: /, status: 200, text: hi}\n").unwrap();
+    std::fs::write(dir.join("app/test/home.yaml"), "- {request: {path: /}, reply: {status: 200, text: hi}}\n").unwrap();
     let gay = |args: &[&str]| {
         let out = Command::new(env!("CARGO_BIN_EXE_gay"))
             .env("GAY_SERVER", dir.join("none"))
