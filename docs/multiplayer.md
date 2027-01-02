@@ -293,8 +293,8 @@ ends the match:
      the lobby reconnects by itself, but a restarted engine starts in the lobby.)
 3. **Catch-up from the input log.** The relay keeps every input it forwards in a started
    room. A player who comes back gets `welcome` (with `rejoined: true` and `resume`, the
-   first tick it needs their input for), then `start`, an `away` for each other seat that
-   is held just then, then the logged inputs, and replays the match from `init` with the
+   first tick it needs their input for), then `start`, then the logged inputs and an
+   `away` for each other seat that is held just then, and replays the match from `init` with the
    room's seed, as fast as it runs and without sounds ("catching up: tick 900 of 1500").
    Games are deterministic, so the inputs are all it takes, the engine's physics world
    included. The others wait meanwhile, since the next input they need is the returning

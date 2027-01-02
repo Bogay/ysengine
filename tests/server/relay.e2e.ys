@@ -258,7 +258,15 @@ defasks open-seats(base):
   tell: p1 {'type' 'leave'}
   left =: until(p0 'left')
   check 'one who leaves an open room, left, and the game goes on': vector(left.player left.tick left.n) [1 4 1]
-  hang-up: vector(p0 p1)
+  # The log's `joined` of a seat says it isn't away, so the relay's `away` comes after it.
+  p2 =: sit(base room open)
+  until: p2 'joined'
+  hang-up: vector(p2)
+  until: p0 'away'
+  v =: sit(base room merge(open {'watch' true}))
+  seen =: hear-n(v 8)
+  check 'who is away comes after the log': mapv(\(vector(get(_ 'type') get(_ 'player'))) drop(4 seen)) [['joined' 1] ['left' 1] ['joined' 1] ['away' 1]]
+  hang-up: vector(p0 p1 v)
 
 defasks spectators(base):
   room =: fresh('w')
