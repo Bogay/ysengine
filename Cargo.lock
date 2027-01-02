@@ -1884,6 +1884,7 @@ dependencies = [
  "gay-particles",
  "gay-physics",
  "gay-render",
+ "gay-server",
  "gay-shell",
  "gay-test-skip",
  "gay-test-tmp",

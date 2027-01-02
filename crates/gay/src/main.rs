@@ -18,7 +18,7 @@
 //!   gay yarn tag <game-dir> [--check] | strings <game-dir>   (line ids and the string table by hand; crates/gay-devtools/src/yarn.rs)
 //!   gay lint <game-dir|script.ys>... [-D|-W|-A RULE]... [--max-line N] [--no-layout] [--strict] [--json] | --rules | --explain RULE   (crates/gay-devtools/src/lint.rs)
 //!   gay lsp [--stdio]   (a language server for editors; crates/gay-devtools/src/lsp.rs)
-//!   gay server <args..>   (runs the gay-server program; crates/gay-devtools/src/server.rs)
+//!   gay server <args..>   (a server app; crates/gay-server/src/cli.rs)
 //!   gay licenses [--self | --web] [--yaml]   (src/packages/licenses.rs)
 //!   gay sbom <game-dir>|--engine [--web]     (crates/gay-packages/src/sbom.rs)
 //!   gay host <game-dir> [--seed N] [--mute]   (a hosted game; see src/host.rs)
@@ -84,7 +84,12 @@ fn main() -> Result<()> {
     }
     // gay-server's arguments are its own too.
     if std::env::args().nth(1).as_deref() == Some("server") {
-        gay_devtools::server::run(std::env::args_os().skip(2).collect());
+        #[cfg(feature = "server")]
+        gay_server::cli::run(&std::env::args().skip(2).collect::<Vec<_>>(), gay_devtools::server::program);
+        #[cfg(not(feature = "server"))]
+        bail!("this gay was built without the `server` feature");
+        #[cfg(feature = "server")]
+        return Ok(());
     }
     take_runtime_flag()?;
     // Game code stops past this (a game's config can change it); the tests

@@ -1,5 +1,5 @@
-//! `gay server <args..>`: run the gay-server program with the same arguments.
-//! It is a program of its own, next to this one.
+//! Finds the gay-server program for `gay server build`. Every other `gay server` command
+//! runs in this process (crates/gay-server/src/cli.rs).
 
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -31,37 +31,15 @@ fn runnable(p: &Path) -> bool {
 
 fn missing() -> String {
     format!(
-        "gay server needs the gay-server program: build it with `cargo build -p gay-server` (it goes next to gay), download gay-server-{} for Linux from the release page, or set GAY_SERVER",
+        "gay server build puts the app in the gay-server program, which is small and needs no sound or window libraries: build it with `cargo build --release -p gay-server` (it goes next to gay), download gay-server-{} for Linux from the release page, or set GAY_SERVER",
         gay_formats::version::VERSION
     )
 }
 
-/// Runs gay-server with `args` and exits with its status; exits 2 when it is not found.
-pub fn run(args: Vec<OsString>) -> ! {
+/// The gay-server program that `gay server build` puts an app in.
+pub fn program() -> Result<PathBuf, String> {
     let exe = std::env::current_exe().ok();
-    let dir = exe.as_deref().and_then(Path::parent);
-    let Some(server) = find(std::env::var_os("GAY_SERVER"), dir, std::env::var_os("PATH")) else {
-        eprintln!("{}", missing());
-        std::process::exit(2);
-    };
-    let mut cmd = std::process::Command::new(&server);
-    cmd.args(&args);
-    #[cfg(unix)]
-    {
-        use std::os::unix::process::CommandExt;
-        // Only returns on an error.
-        let e = cmd.exec();
-        eprintln!("gay server: cannot run {}: {e}", server.display());
-        std::process::exit(2);
-    }
-    #[cfg(not(unix))]
-    match cmd.status() {
-        Ok(s) => std::process::exit(s.code().unwrap_or(1)),
-        Err(e) => {
-            eprintln!("gay server: cannot run {}: {e}", server.display());
-            std::process::exit(2);
-        }
-    }
+    find(std::env::var_os("GAY_SERVER"), exe.as_deref().and_then(Path::parent), std::env::var_os("PATH")).ok_or_else(missing)
 }
 
 #[cfg(test)]
@@ -116,6 +94,6 @@ mod tests {
     #[test]
     fn message_names_the_ways_to_get_it() {
         let m = missing();
-        assert!(m.contains("cargo build -p gay-server") && m.contains("GAY_SERVER") && m.contains(gay_formats::version::VERSION));
+        assert!(m.contains("-p gay-server") && m.contains("GAY_SERVER") && m.contains(gay_formats::version::VERSION));
     }
 }

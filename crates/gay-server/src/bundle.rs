@@ -1,4 +1,4 @@
-//! One-file builds: `gay-server build <app> --out FILE` copies this binary
+//! One-file builds: `gay-server build <app> --out FILE` copies the gay-server program
 //! and appends the app's files (the format is crates/gay-formats/src/load/server.rs's
 //! `ServerBundle`). A binary with an app inside runs it when started:
 //! `./my-api --port 8080` is `gay-server run my-api --port 8080`.
@@ -118,19 +118,18 @@ pub fn payload(dir: &Path) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// Build `out`: this binary (without any app it already holds) and the app
-/// in `dir`.
-pub fn build(dir: &Path, out: &Path) -> Result<(), String> {
+/// Build `out`: the gay-server program at `exe` (without any app it already
+/// holds) and the app in `dir`.
+pub fn build(dir: &Path, exe: &Path, out: &Path) -> Result<(), String> {
     let app = crate::wasm::read_app(dir)?;
     // Fail here, not when the binary starts: the app must load.
     crate::isolate::Isolate::load(&app)?;
-    let exe = std::env::current_exe().map_err(|e| format!("finding this binary: {e}"))?;
-    let end = match inside(&exe)? {
+    let end = match inside(exe)? {
         Some((_, end)) => end,
-        None => std::fs::metadata(&exe).map_err(|e| e.to_string())?.len(),
+        None => std::fs::metadata(exe).map_err(|e| e.to_string())?.len(),
     };
     let mut bytes = Vec::new();
-    std::fs::File::open(&exe).and_then(|f| f.take(end).read_to_end(&mut bytes)).map_err(|e| format!("{}: {e}", exe.display()))?;
+    std::fs::File::open(exe).and_then(|f| f.take(end).read_to_end(&mut bytes)).map_err(|e| format!("{}: {e}", exe.display()))?;
     let p = payload(dir)?;
     bytes.extend_from_slice(&p);
     bytes.extend_from_slice(&(p.len() as u64).to_le_bytes());

@@ -59,6 +59,8 @@ gay-formats = { path = "../gay-formats", features = ["media", "archive"] }
 gay-http = { path = "../gay-http", features = ["images", "ureq"] }
 # `gay mcp`: the Model Context Protocol server agents play a game through.
 gay-mcp = { path = "../gay-mcp", optional = true }
+# `gay server`: runs, tests and builds server apps.
+gay-server = { path = "../gay-server", optional = true }
 gay-physics = { path = "../gay-physics" }
 gay-render = { path = "../gay-render" }
 # The allocator: ysc allocates and frees many small values per tick, and
@@ -85,7 +87,7 @@ gay-render = { path = "../gay-render", features = ["test-support"] }
 proptest = { version = "1", default-features = false, features = ["std"] }
 
 [features]
-default = ["audio", "gamepad", "clipboard", "dialogs", "keychain", "notify", "remote", "mcp"]
+default = ["audio", "gamepad", "clipboard", "dialogs", "keychain", "notify", "remote", "mcp", "server"]
 # Each is gay-desktop's (crates/gay-desktop/Cargo.toml says what it brings).
 audio = ["gay-desktop/audio", "gay-core/audio"]
 gamepad = ["gay-desktop/gamepad", "gay-core/gamepad"]
@@ -98,6 +100,8 @@ notify = ["gay-desktop/notify", "gay-core/notify"]
 remote = ["dep:qrcodegen"]
 # `gay mcp` (src/mcp/).
 mcp = ["dep:gay-mcp"]
+# `gay server` (crates/gay-server).
+server = ["dep:gay-server"]
 # `echo`, a source for tests (#490, gay_plugin::source::echo): echo, fail, count.
 echo-source = ["gay-ys-host/echo"]
 # The video plugin (#908, crates/gay-video): AV1 video in WebM for the `video`
