@@ -76,8 +76,20 @@ impl App {
         Ok(())
     }
 
+    /// Go on in a new window in place of the last one, with the same GPU: a wallpaper whose screen
+    /// went and came back.
+    fn move_window(&mut self, el: &dyn ActiveEventLoop) -> Result<()> {
+        let Some(w) = &mut self.win else { return Ok(()) };
+        let window = Arc::<dyn Window>::from(el.create_window(Default::default()).context(NO_DISPLAY)?);
+        w.surface = self.instance.create_surface(window.clone()).context(NO_GPU)?;
+        w.window = window;
+        let size = w.window.surface_size();
+        self.on_window_event(el, WindowEvent::SurfaceResized(size));
+        Ok(())
+    }
+
     /// The engine panicked while handling an event (the panic hook has
-    /// written the crash log): stop the game and show the crash screen.
+    /// written the crash log): stop the game and show the crash screen, or end a wallpaper.
     pub(crate) fn crash(&mut self, el: &dyn ActiveEventLoop, payload: Box<dyn std::any::Any + Send>) {
         let msg = gay_desktop::crash::payload_text(&*payload);
         let log = gay_desktop::crash::last().map(|(_, p)| p);
@@ -90,8 +102,8 @@ impl App {
         self.fatal = Some(anyhow::anyhow!("the engine crashed: {msg}"));
         self.audio = Audio::silent();
         match &self.win {
-            Some(w) => w.window.request_redraw(),
-            None => el.exit(),
+            Some(w) if !self.wallpaper => w.window.request_redraw(),
+            _ => el.exit(),
         }
     }
 
@@ -389,10 +401,11 @@ impl App {
 
 impl ApplicationHandler for App {
     fn can_create_surfaces(&mut self, el: &dyn ActiveEventLoop) {
-        if self.win.is_some() || self.crashed.is_some() || self.fatal.is_some() {
+        if self.crashed.is_some() || self.fatal.is_some() {
             return;
         }
-        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.open_window(el))) {
+        let open = if self.win.is_some() { Self::move_window } else { Self::open_window };
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| open(self, el))) {
             Ok(Ok(())) => {}
             Ok(Err(e)) => {
                 self.fatal = Some(e);

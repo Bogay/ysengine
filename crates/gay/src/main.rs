@@ -167,7 +167,7 @@ fn main() -> Result<()> {
     // A bundle made by `gay bundle` starts its game with no arguments.
     if cli_args().len() == 1
         && let Some(dir) = bundle::bundled_game() {
-        let a = Args { cmd: "run".into(), dir, test: Default::default(), seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, web: false, renderer: None, settle: None, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![], params: vec![], sandboxed: false, allow: Default::default(), remote: None };
+        let a = Args { cmd: "run".into(), dir, test: Default::default(), seed: None, record: None, input: None, out: None, ticks: None, at: vec![], state: None, saves: None, filter: None, mute: false, web: false, renderer: None, settle: None, net: None, watch: false, players: 0, delay: None, netcode: None, relay: None, meta: Default::default(), editor: None, cmds: None, profile: false, history: None, locale: None, movie: Default::default(), vfx_quality: None, strip: Default::default(), prof: Default::default(), secrets: None, servers: vec![], params: vec![], sandboxed: false, allow: Default::default(), remote: None, wallpaper: Default::default() };
         game::set_player_locales(game::system_locales());
         return run_window(a, true).inspect_err(|e| {
             if let Some(p) = gay_desktop::crash::log_error(e) {
@@ -322,6 +322,31 @@ mod cli_tests {
         assert!(parse(&["run", "g", "--allow", "net"]).err().unwrap().to_string().contains("--sandboxed"));
         assert!(parse(&["run", "g", "--sandboxed", "--allow", "disk"]).is_err());
         assert!(parse(&["shot", "g", "--sandboxed"]).is_err());
+    }
+
+    #[test]
+    fn a_wallpaper_is_silent_and_tells_the_game() {
+        let parse = |a: &[&str]| parse_args_from(a.iter().map(|s| s.to_string()));
+        let fails = |a: &[&str], why: &str| assert!(parse(a).err().unwrap().to_string().contains(why), "{a:?}");
+        let a = parse(&["run", "g", "--fps", "15", "--wallpaper", "--screen", "DP-1", "--scale", "0.5"]).unwrap();
+        assert!(a.wallpaper.on && a.mute && !a.wallpaper.mouse);
+        assert_eq!((a.wallpaper.fps, a.wallpaper.scale, a.wallpaper.screen.as_deref()), (Some(15.0), Some(0.5), Some("DP-1")));
+        assert_eq!(a.params, [("wallpaper".to_string(), "1".to_string())]);
+        // The player's own say wins.
+        let a = parse(&["run", "g", "--wallpaper", "--sound", "--param", "wallpaper=night"]).unwrap();
+        assert!(!a.mute);
+        assert_eq!(a.params, [("wallpaper".to_string(), "night".to_string())]);
+        // A game in a window is as before, and the options alone are a mistake.
+        let a = parse(&["run", "g"]).unwrap();
+        assert!(!a.wallpaper.on && !a.mute && a.params.is_empty());
+        fails(&["run", "g", "--fps", "30"], "--wallpaper");
+        fails(&["run", "g", "--mouse"], "--wallpaper");
+        fails(&["run", "g", "--wallpaper", "--net", "ws://h/r"], "--net");
+        fails(&["run", "g", "--wallpaper", "--replay", "r.jsonl"], "--replay");
+        for bad in [["--fps", "0"], ["--fps", "NaN"], ["--scale", "9"], ["--scale", "x"]] {
+            fails(&["run", "g", "--wallpaper", bad[0], bad[1]], bad[0]);
+        }
+        assert!(parse(&["shot", "g", "--wallpaper"]).is_err());
     }
 
     #[test]

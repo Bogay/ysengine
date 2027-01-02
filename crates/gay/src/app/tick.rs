@@ -539,7 +539,9 @@ impl App {
         if self.crash_test.is_some_and(|t| self.game.tick >= t) {
             panic!("GAY_ENGINE_CRASH_TEST: a test panic at tick {}", self.game.tick);
         }
-        self.gamepads.poll(&mut self.input.pads);
+        if !self.wallpaper {
+            self.gamepads.poll(&mut self.input.pads);
+        }
         if self.desk.used
             && let Some(w) = &self.win
         {

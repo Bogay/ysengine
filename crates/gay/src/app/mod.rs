@@ -110,6 +110,9 @@ pub(crate) struct App {
     pub(crate) bundled: bool,
     /// That screen, for the error being shown.
     pub(crate) player_error: Option<String>,
+    /// It is the desktop's wallpaper (`--wallpaper`): no gamepads, whose buttons are another game's,
+    /// and no crash screen, which no key could close.
+    pub(crate) wallpaper: bool,
     /// The engine panicked: the crash screen's text. The game no longer runs.
     pub(crate) crashed: Option<String>,
     /// An error that stopped the engine inside the event loop (no window,

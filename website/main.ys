@@ -297,7 +297,7 @@ GROUPS =::
           plugins/html, plugins/sdf, plugins/credits, plugins/cloud-save, plugins/share,
           plugins/creation-links, plugins/chunk, plugins/couch]
 - title: Tools
-  pages: [commands, sharing, lsp, lint, doc-comments, stability, notices]
+  pages: [commands, sharing, wallpaper, lsp, lint, doc-comments, stability, notices]
 
 groups =:
   named =: set(mapcat(\(_.pages) GROUPS))

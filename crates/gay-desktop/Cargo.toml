@@ -48,6 +48,12 @@ zbus-secret-service-keyring-store = { version = "1.0.1", optional = true, featur
 # service, over the same D-Bus crate the keychain uses.
 zbus = { version = "5.13", optional = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# A game as the desktop's wallpaper (src/wallpaper/): winit brings the same versions.
+smithay-client-toolkit = { version = "0.21.1", default-features = false }
+wayland-client = { version = "0.31", features = ["system"] }
+rustix = { version = "1", features = ["event"] }
+
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1.0.3", optional = true, features = ["keychain"] }
 # The notify effect (src/notify_os/mac.rs): UNUserNotificationCenter, for a game

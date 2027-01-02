@@ -172,7 +172,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
     }
     // A relay without a room: the game starts in the relay's lobby.
     // A sandboxed game goes online only when allowed.
-    let relay = args.relay.clone().or_else(|| game.config.relay.clone().filter(|_| !sandbox::denies("net"))).filter(|_| args.net.is_none() && args.cmd == "run");
+    let relay = args.relay.clone().or_else(|| game.config.relay.clone().filter(|_| !sandbox::denies("net"))).filter(|_| args.net.is_none() && args.cmd == "run" && !args.wallpaper.on);
     let lobby = relay.map(|r| {
         let mut l = net::Lobby::new(&r, &game.config.title);
         l.rollback = wanted_rollback(&game, true).is_some();
@@ -205,11 +205,13 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         Some("an online game keeps none")
     } else if args.remote.is_some() {
         Some("a game linked to an editor (--remote) keeps none")
+    } else if args.wallpaper.on {
+        Some("a wallpaper, which runs for days, keeps none")
     } else {
         None
     };
     let take = (args.cmd == "run").then(|| TakeKeeper::new(&game, &json!(start_saves), why_no_take));
-    let mut event_loop = event_loop(game.config.window_moves)?;
+    let mut event_loop = if args.wallpaper.on { None } else { Some(event_loop(game.config.window_moves)?) };
     let cursors = gay_desktop::windowfx::Cursors::new(game.dir.join("assets"));
     let mut hosts = host::Hosts::new(seed);
     hosts.mute = args.cmd == "replay" || args.mute;
@@ -267,6 +269,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         reported_draw: Default::default(),
         bundled,
         player_error: None,
+        wallpaper: args.wallpaper.on,
         crashed: None,
         fatal: None,
         crash_test: gay_desktop::crash::test_panic_tick(),
@@ -274,10 +277,17 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         vfx_quality: args.vfx_quality,
     };
     app.game.history = args.history.or(app.game.config.history).unwrap_or(devtools::HISTORY).min(devtools::HISTORY);
+    if args.wallpaper.on {
+        // No key reaches it, so F2 can't go back.
+        app.game.history = 0;
+    }
     app.game.history_bytes = devtools::HISTORY_BYTES;
     app.dev_snapshot(None);
     // Not run_app, which keeps the app: what the run left is looked at below.
-    event_loop.run_on_demand_ext().context(NO_DISPLAY)?.run_app_on_demand(&mut app)?;
+    match &mut event_loop {
+        Some(l) => l.run_on_demand_ext().context(NO_DISPLAY)?.run_app_on_demand(&mut app)?,
+        None => run_wallpaper(&mut app, &args.wallpaper)?,
+    }
     if args.profile {
         let gpu = app.win.as_mut().map(|w| w.gpu.gpu_time_take(true));
         finish_profile(&mut app.game, &args.prof, gpu, &app.dev.meter.frames)?;
@@ -293,4 +303,27 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         }
         None => Ok(()),
     }
+}
+
+#[cfg(target_os = "linux")]
+fn run_wallpaper(app: &mut App, w: &Wallpaper) -> Result<()> {
+    let c = &app.game.config;
+    let opts = gay_desktop::wallpaper::Opts {
+        screen: w.screen.clone(),
+        fps: Some(w.fps.unwrap_or(30.0)),
+        scale: w.scale,
+        cover: (!c.resizable).then(|| f64::from(c.width.max(1)) / f64::from(c.height.max(1))),
+        mouse: w.mouse,
+    };
+    let done = gay_desktop::wallpaper::run(app, &opts);
+    if done.is_err() {
+        // The desktop may be gone, and graphics drivers crash when they let go of a surface on it.
+        std::mem::forget(app.win.take());
+    }
+    done.map_err(anyhow::Error::msg)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn run_wallpaper(_: &mut App, _: &Wallpaper) -> Result<()> {
+    bail!("--wallpaper works on Linux only")
 }
