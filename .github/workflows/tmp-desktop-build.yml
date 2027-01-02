@@ -1,0 +1,31 @@
+name: Temporary desktop build check
+on:
+  push:
+    branches: [claude/tmp-desktop-build-check]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo build --release --locked -p gay-engine
+      - run: ls -l target/release/gay*
+      - run: |
+          for a in hello pages cloud-saves docs-site; do target/release/gay server test examples/server/$a --db; done
+      - run: |
+          target/release/gay server dev examples/server/hello --port 8899 &
+          sleep 4
+          curl -sf http://127.0.0.1:8899/hello/ann
+          target/release/gay server routes examples/server/hello
