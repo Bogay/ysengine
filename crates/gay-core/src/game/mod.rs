@@ -134,6 +134,9 @@ pub struct Config {
     /// (input.windows), and on Linux runs through X11, where windows can be
     /// placed.
     pub window_moves: bool,
+    /// `floating: true`: a small window above the others that places itself. `looks` and
+    /// `window_moves` already say so; on Wayland it is a layer surface.
+    pub floating: bool,
     /// `take: true`: a run keeps its inputs for the `take` effect (crates/gay/src/app/take.rs).
     pub take: bool,
     /// `filter: linear`: sprites and tilemaps draw smoothly (bilinear with
@@ -227,7 +230,8 @@ impl Config {
             wake_mouse: wake_list(f.wake.as_deref().unwrap_or_default(), warn).contains(&"mouse-move"),
             icon: non_empty(f.icon),
             looks: crate::window_looks::Looks::of(v),
-            window_moves: f.window_moves.unwrap_or(false),
+            window_moves: f.window_moves.unwrap_or(false) || f.floating.unwrap_or(false),
+            floating: f.floating.unwrap_or(false),
             take: f.take.unwrap_or(false),
             http,
             servers,

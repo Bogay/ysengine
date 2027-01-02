@@ -27,10 +27,11 @@ impl Default for Looks {
 impl Looks {
     pub fn of(config: &Value) -> Looks {
         let flag = |k: &str, d: bool| config.get(k).and_then(Value::as_bool).unwrap_or(d);
+        let floating = flag("floating", false);
         Looks {
             transparent: flag("transparent", false),
-            decorations: flag("decorations", true),
-            always_on_top: flag("always-on-top", false),
+            decorations: flag("decorations", true) && !floating,
+            always_on_top: flag("always-on-top", false) || floating,
             click_through: flag("click-through", false),
         }
     }

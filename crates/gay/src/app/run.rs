@@ -211,7 +211,8 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         None
     };
     let take = (args.cmd == "run").then(|| TakeKeeper::new(&game, &json!(start_saves), why_no_take));
-    let mut event_loop = if args.wallpaper.on { None } else { Some(event_loop(game.config.window_moves)?) };
+    let layer = args.wallpaper.on || (args.cmd == "run" && game.config.floating && floats());
+    let mut event_loop = if layer { None } else { Some(event_loop(game.config.window_moves)?) };
     let cursors = gay_desktop::windowfx::Cursors::new(game.dir.join("assets"));
     let mut hosts = host::Hosts::new(seed);
     hosts.mute = args.cmd == "replay" || args.mute;
@@ -269,7 +270,7 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         reported_draw: Default::default(),
         bundled,
         player_error: None,
-        wallpaper: args.wallpaper.on,
+        wallpaper: layer,
         crashed: None,
         fatal: None,
         crash_test: gay_desktop::crash::test_panic_tick(),
@@ -277,8 +278,8 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
         vfx_quality: args.vfx_quality,
     };
     app.game.history = args.history.or(app.game.config.history).unwrap_or(devtools::HISTORY).min(devtools::HISTORY);
-    if args.wallpaper.on {
-        app.audio.quiet = true;
+    app.audio.quiet = args.wallpaper.on;
+    if layer {
         // No key reaches it, so F2 can't go back.
         app.game.history = 0;
     }
@@ -309,13 +310,16 @@ pub(crate) fn run_window(mut args: Args, bundled: bool) -> Result<()> {
 #[cfg(target_os = "linux")]
 fn run_wallpaper(app: &mut App, w: &Wallpaper) -> Result<()> {
     let c = &app.game.config;
+    let size = |n: u32| ((f64::from(n) * c.zoom).round() as u32).max(1);
+    let float = (!w.on).then(|| (size(c.width), size(c.height)));
     let opts = gay_desktop::wallpaper::Opts {
         screen: w.screen.clone(),
-        fps: Some(w.fps.unwrap_or(30.0)),
+        fps: if float.is_some() { None } else { Some(w.fps.unwrap_or(30.0)) },
         scale: w.scale,
-        cover: (!c.resizable).then(|| f64::from(c.width.max(1)) / f64::from(c.height.max(1))),
+        cover: (!c.resizable && float.is_none()).then(|| f64::from(c.width.max(1)) / f64::from(c.height.max(1))),
         mouse: w.mouse,
-        always: w.always,
+        always: w.always || float.is_some(),
+        float,
     };
     let done = gay_desktop::wallpaper::run(app, &opts);
     if done.is_err() {
@@ -323,6 +327,14 @@ fn run_wallpaper(app: &mut App, w: &Wallpaper) -> Result<()> {
         std::mem::forget(app.win.take());
     }
     done.map_err(anyhow::Error::msg)
+}
+
+/// Whether a floating window is a layer surface here, and not one of winit's.
+fn floats() -> bool {
+    #[cfg(target_os = "linux")]
+    return gay_desktop::wallpaper::can_float();
+    #[cfg(not(target_os = "linux"))]
+    false
 }
 
 #[cfg(not(target_os = "linux"))]

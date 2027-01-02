@@ -20,8 +20,9 @@
   [juice](prelude/juice.md) prelude module, fired as [effect files](vfx.md) (`vfx/*.yaml`):
   sparks off each wall, a big hit with a ring of embers, a swelling glow and a post-shader punch,
   and a trail that follows the ball. Its HUD pops and slides with [tweens](prelude/tween.md).
-- **`examples/games/pebble`**: a desktop pet in a see-through window with no title bar that stays on top
-  ([window looks](game-api.md#window-looks)): drag it around the desktop, click it to make it hop.
+- **`examples/games/pebble`**: a desktop pet in a see-through window that floats above the others
+  ([floating windows](game-api.md#floating-windows)): drag it around the desktop, click it to make it
+  hop, right-click to close it.
 - **`examples/games/portholes`**: one small world seen through three windows ([windows](game-api.md#windows)):
   a comet flies around the desktop, and each window shows the part of it the window covers.
   Drag the windows apart and the comet passes from one to the next.
