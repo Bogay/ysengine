@@ -6,6 +6,7 @@
 //!   gay token keygen [--hs256] | new --id ID [--name N] [--key KEY] | check TOKEN [--key KEY]
 //!   gay replay <game-dir> <FILE>
 //!   gay bundle <game-dir> --out DIR|FILE.zip [--web]
+//!   gay send <game-dir> NAME=VALUE...   (tell a running game something; crates/gay/src/tools/send.rs)
 //!   gay secrets [list] | forget <game-dir|id>   (the secret effect's store; crates/gay-desktop/src/secrets.rs)
 //!   gay pkg add|update|install|verify|list|remove <game-dir>|--editor ...   (packages; crates/gay-packages/src/pkg.rs)
 //!   gay shot <game-dir> --out FILE.png [--scale N] [--profile] [--profile-out F.json] [--flame F.svg|F.folded] [--trace F.json] [--input FILE] [--ticks N] [--at T1,T2,..] [--seed N] [--state FILE.json] [--saves DIR] [--locale CODE] [--vfx-quality Q]
@@ -34,7 +35,7 @@ mod packages;
 pub(crate) use packages::licenses;
 pub(crate) use gay_packages::{pkg, runtime_packs, sandbox_storage, sbom, bundle};
 mod tools;
-pub(crate) use tools::{bench, movie, editcmd, devtools, fuzz, mutate};
+pub(crate) use tools::{bench, movie, editcmd, devtools, fuzz, mutate, send};
 pub(crate) use gay_devtools::{editor_fs, lint, lsp, fmt, doc, vfxstrip, testrun, script, yarn};
 mod app;
 mod host;
@@ -110,6 +111,9 @@ fn main() -> Result<()> {
     }
     if cli_args().nth(1).as_deref() == Some("secrets") {
         return gay_desktop::secrets::cli(&cli_args().skip(2).collect::<Vec<_>>());
+    }
+    if cli_args().nth(1).as_deref() == Some("send") {
+        return send::run(cli_args().skip(2));
     }
     if cli_args().nth(1).as_deref() == Some("pkg") {
         return pkg::run(cli_args().skip(2), doc::undocumented_in_plugin);

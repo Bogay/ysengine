@@ -54,7 +54,8 @@ machines written as data, with crossfades, for mesh, timeline and frame clips,
 [agent](plugins/agent.md) offers the AI agents that play a game tools of its own,
 [gesture](plugins/gesture.md) names the shape of a stroke drawn with the mouse or a finger (circle,
 star, zigzag, or shapes of your own), [couch](plugins/couch.md) seats several players on one computer,
-each with their own gamepad or set of keys, and [sdf](plugins/sdf.md) draws 2D shapes kept as data (signed
+each with their own gamepad or set of keys, [inbox](plugins/inbox.md) reads what `gay send` tells a
+running game, and [sdf](plugins/sdf.md) draws 2D shapes kept as data (signed
 distance fields, smoothly joined) and measures them for hit tests, and [pixel](plugins/pixel.md) is
 a small pixel art editor as a ui widget (the sketch's Draw and the editor's Pixel art tool), and
 [sfx](plugins/sfx.md) keeps sound effects as numbers in `data/sfx.yaml` and makes them into sounds,

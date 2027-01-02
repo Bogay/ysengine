@@ -1,0 +1,50 @@
+!ys-0
+
+# ---- inbox: what gay send tells a running game ----
+# An optional plugin (docs/plugins/inbox.md). `gay send <dir> build=failed`
+# writes the game's user://inbox.json; the game keeps a box in its state,
+# steps it in every update and returns its state through inbox/fx.
+#   box =: inbox/step(s.inbox in)
+#   inbox/events(box)            what was sent since the last update
+#   inbox/value(box "scene")     the last value sent under a name
+#   inbox/fx(s box)              the state with the effects the box needs
+# The file is read through fs effects, so recordings and replays keep what came.
+
+inbox/impl-file =: 'user://inbox.json'
+
+# The box after this update's input. box is nil in the first update. What was sent before the
+# game started is there as a value, and is no event.
+defn inbox/step(box in):
+  got =: fs-data(in "inbox")
+  error =: fs-error(in "inbox")
+  ask =: nil?(box) || fs-changed(in "inbox-watch")
+  box =: assoc((box || {}) "new" [] "watch" nil?(box) "ask" boolean(ask))
+  =>:
+    cond:
+      map?(got): inbox/impl-read(box got)
+      error: assoc(box "count" get(box "count" 0))
+      else: box
+
+defn inbox/impl-read(box got):
+  seen =: get(box "count")
+  count =: get(got "count" 0)
+  # A count that went down is a file that was started again.
+  seen =: if((seen && (seen > count)) 0 seen)
+  new =: if(nil?(seen) [] vec(filter(\(get(_ "n" 0) > seen) get(got "recent" []))))
+  =>: assoc(box "count" count "values" get(got "values" {}) "new" new)
+
+# What update returns: the state, or an fx result, with the effects the box needs to hear more.
+defn inbox/fx(r box):
+  r =: if(get(box "watch") fx(r fs-watch("inbox-watch" [inbox/impl-file])) r)
+  =>: if(get(box "ask") fx(r fs-read("inbox" inbox/impl-file)) r)
+
+# What was sent since the last update, oldest first: {"name" "value" "at" "n"}, "at" in seconds since
+# 1970. With within, only what came at most that many seconds before the newest: after a long stand
+# still a game gets the last news and not the whole day's.
+defn inbox/events(box within=nil):
+  new =: get(box "new" [])
+  last-at =: get(last(new) "at" 0)
+  =>: if(within vec(filter(\((last-at - get(_ "at" 0)) <= within) new)) new)
+
+# The last value sent under a name, a text, or default when none was.
+defn inbox/value(box name default=nil): get-in(box ["values" name] default)
