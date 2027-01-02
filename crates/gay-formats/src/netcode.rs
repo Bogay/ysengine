@@ -474,6 +474,7 @@ pub fn with_changes(mut input: Value, changes: Option<Value>) -> Value {
 
 /// Which inputs have arrived and which tick may run next. Pure bookkeeping,
 /// so it is tested without a network.
+#[derive(Debug, Clone)]
 pub struct Lockstep {
     pub me: usize,
     pub players: usize,
@@ -657,6 +658,7 @@ pub struct Step {
 /// Ticks below `settled()` ran on real inputs only and never run again:
 /// they are the ones to hash and record. tests/net/rollback-vectors.yaml
 /// pins the behaviour (the browser runs this same code, through web/engine).
+#[derive(Debug, Clone)]
 pub struct Rollback {
     pub me: usize,
     pub players: usize,
