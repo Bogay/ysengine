@@ -13,9 +13,10 @@
 # picked up by the next.
 
 routes =::
-- [GET,  /,        page]
-- [GET,  /health,  health]
-- [POST, /webhook, webhook]
+- [GET,  /,           page]
+- [GET,  /queue.json, queue-json]
+- [GET,  /health,     health]
+- [POST, /webhook,    webhook]
 
 # How long a run may hold the queue: longer than app.yaml's deadline-ms, and
 # less than a minute, so a run that died doesn't cost the next one.
@@ -772,12 +773,31 @@ defn page-tree(parts):
       hash-map('h1' 'GAYtekeeper')
   =>: into(head parts)
 
-# A repository's queue and its last results.
-defasks repo-part(now repo):
+# A repository's queue, the next one first, and its last results, the newest first: two lists of rows.
+defasks rows-of(repo):
   q =: ask(sql("SELECT * FROM queue WHERE repo = ? ORDER BY kind, state = 'waiting', wait_for IS NOT NULL, priority DESC, id" repo))
   d =: ask(sql('SELECT * FROM done WHERE repo = ? ORDER BY id DESC LIMIT 20' repo))
-  waits =: mapv(\(queue-item(now _)) get(q 'rows'))
-  gone =: mapv(\(done-item(now _)) get(d 'rows'))
+  =>: vector(get(q 'rows') get(d 'rows'))
+
+# The same as the page, for programs. The columns are named, so a new one isn't told by accident.
+QUEUE-KEYS =:: [pr, kind, title, state, who, priority, started, added, ci, note, wait_for]
+DONE-KEYS =:: [pr, kind, title, result, reason, who, started, at, ci]
+
+defasks queue-json(req):
+  all =: map-asks(repos(req.env) repo-told)
+  =>: json(hash-map('now' req.now 'repos' all))
+
+defasks repo-told(repo):
+  both =: rows-of(repo)
+  =>: hash-map('repo' repo 'queue' mapv(\(told(_ QUEUE-KEYS)) both.0) 'done' mapv(\(told(_ DONE-KEYS)) both.1))
+
+defn told(row names): assoc(select-keys(row names) 'url' pull-url(row))
+
+# The page's part for a repository.
+defasks repo-part(now repo):
+  both =: rows-of(repo)
+  waits =: mapv(\(queue-item(now _)) both.0)
+  gone =: mapv(\(done-item(now _)) both.1)
   =>:
     vector:
       hash-map('h2' vector(link(repo-url(repo) repo)))
@@ -807,9 +827,10 @@ defn done-item(now row):
 defn item(row state time ci ci-name facts):
   words =: clojure::string/join(' · ' remove(\(empty?(str(_))) facts))
   more =: vector(clojure::string/replace(words '`' '"') when(ci ' · ') when(ci link(ci ci-name)))
-  =>: hash-map('li' vector(hash-map(str('i.' state) str(state time)) link(str(repo-url(get(row 'repo')) '/pull/' get(row 'pr')) number-of(row)) ' ' hash-map('b' get(row 'title')) hash-map('small' more)))
+  =>: hash-map('li' vector(hash-map(str('i.' state) str(state time)) link(pull-url(row) number-of(row)) ' ' hash-map('b' get(row 'title')) hash-map('small' more)))
 
 defn repo-url(repo): str('https://github.com/' repo)
+defn pull-url(row): str(repo-url(get(row 'repo')) '/pull/' get(row 'pr'))
 
 # A link, or only its words when the address isn't one of a web page.
 defn link(url words):

@@ -20,6 +20,11 @@
   env: {GITHUB_REPO: ann/game}
   reply: {status: 200}
 
+- name: an empty queue, for programs
+  request: {path: /queue.json}
+  env: {GITHUB_REPO: 'ann/game, ann/tools'}
+  reply: {status: 200, headers: {content-type: "application/json"}}
+
 - name: a run with an empty queue
   scheduled: {cron: '* * * * *', time: 1796202000000}
 
