@@ -1,11 +1,11 @@
 !ys-0
 
-# PEBBLE: a desktop pet in a see-through window with no title bar
-# (docs/game-api.md, "Window looks"). Only the pebble is drawn: the desktop
+# PEBBLE: a desktop pet in a see-through window that floats above the others
+# (docs/game-api.md, "Floating windows"). Only the pebble is drawn: the desktop
 # shows around it, and the window stays above the others.
 #   Drag      move it (the window-drag effect)
 #   Click     it hops
-#   Escape    quit
+#   Right click or Escape    quit
 
 W =: 160
 H =: 160
@@ -17,7 +17,7 @@ defn config()::
   height:: H
   tick-rate: 60
   background: '#00000000'
-  window: {transparent: true, decorations: false, always-on-top: true}
+  window: {transparent: true, floating: true}
 
 defn init(env)::
   t: 0
@@ -26,7 +26,7 @@ defn init(env)::
 defn update(s in):
   s =: assoc(s "t" (s.t + in.dt) "hop" max(0 (s.hop - in.dt)))
   cond:
-    get(in.pressed "escape"): fx(s {"quit" true})
+    get(in.pressed "escape") || get(in.pressed "mouse-right"): fx(s {"quit" true})
     in.mouse.pressed: fx(assoc(s "hop" 0.4) {"window-drag" true})
     else: s
 
