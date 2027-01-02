@@ -1,7 +1,8 @@
 # gay-server: HTTP APIs in YS (experimental)
 
-`gay-server` runs a folder of YS that answers HTTP, the way `gay` runs a folder
-that is a game. It is its own small binary: ysc (the engine's YS runtime) behind hyper,
+`gay server` runs a folder of YS that answers HTTP, the way `gay` runs a folder
+that is a game. The same commands are in `gay-server`, a small program for the machine that
+serves: ysc (the engine's YS runtime) behind hyper,
 with no window, GPU, sound or JavaScript. The same app also builds into a
 [Cloudflare Worker](#on-cloudflare-workers). The design and the plan for what comes next
 are in the project's `ys-server/design.md`.
@@ -18,9 +19,12 @@ target/release/gay-server run examples/server/hello      # production: no reload
 
 `just server` and `just server-test` do the first two.
 
-`gay server dev <app>` works as `gay-server dev <app>`: `gay` runs the `gay-server` program with the
-same arguments and exit code. It finds it through `GAY_SERVER`, then next to `gay` (where `cargo
-build -p gay-server` puts it, and where the Linux release archive ships it), then on PATH.
+`gay server dev <app>` is `gay-server dev <app>`, and so on for every command: `gay` has them built
+in, so writing and testing an app needs no second program. Use `gay-server` where the app is
+deployed. `gay server build <app>` puts the app in that program rather than in `gay`, so it finds
+one through `GAY_SERVER`, then next to `gay` (where `cargo build -p gay-server` puts it, and where
+the Linux release archive ships it), then on PATH. A `gay` built without its `server` feature has
+no `gay server`.
 
 ## An app
 

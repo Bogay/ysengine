@@ -15,6 +15,7 @@
 //! - [`workers`]: `gay-server build --target workers`.
 //! - [`export`]: `gay-server export`, the app as a static site.
 //! - [`folder`]: `gay-server static`, a folder's files with no app.
+//! - [`cli`]: the commands, for `gay-server` and `gay server`.
 //! - [`lint`]: `gay-server lint`, the engine's lint with the server prelude.
 
 pub use gay_server_core::{auth, config, crypto, extend, http, isolate, load, request, router, secrets};
@@ -24,6 +25,7 @@ pub mod asks;
 pub mod blobs;
 pub mod bundle;
 pub mod channels;
+pub mod cli;
 mod download;
 pub mod export;
 mod first_bytes;
