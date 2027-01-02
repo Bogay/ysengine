@@ -241,6 +241,8 @@ fn input(tick: u64, input: &Value) -> Act {
 fn seats(setup: &Setup, mut hello: Value) -> Value {
     if setup.open_seats {
         hello["seats"] = json!("open");
+        // The first player starts alone, so that the log has the other's `joined`.
+        hello["players"] = json!(1);
         hello["max"] = json!(3);
     }
     hello

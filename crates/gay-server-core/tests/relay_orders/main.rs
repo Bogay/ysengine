@@ -82,6 +82,12 @@ fn a_lost_connection_in_an_open_room() {
     holds(Setup { cuts: 1, open_seats: true, ..QUIET });
 }
 
+/// Finds a player who forgets who is away when the log that follows has their `joined` (PR 1531).
+#[test]
+fn two_lost_connections_in_an_open_room() {
+    holds(Setup { ticks: 2, cuts: 2, open_seats: true, ..QUIET });
+}
+
 #[test]
 fn a_restarted_engine_in_an_open_room() {
     holds(Setup { kills: 1, open_seats: true, ..QUIET });
