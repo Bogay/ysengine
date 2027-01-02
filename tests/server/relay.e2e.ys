@@ -170,7 +170,8 @@ defasks away-and-back(base room a b rejoin seed):
   check 'after the grace, leave': left {'type' 'leave' 'player' 1}
   hang-up: vector(a)
 
-# Both players drop and one comes back: the other's seat still runs out.
+# Both players drop and one comes back: they hear that the other is away, and
+# the other's seat still runs out.
 defasks both-drop(base):
   room =: fresh('b')
   a =: sit(base room {})
@@ -184,6 +185,13 @@ defasks both-drop(base):
   a2 =: sit(base room {'rejoin' wa.rejoin})
   back =: until(a2 'welcome')
   check 'one of two dropped players comes back': back.rejoined true
+  then =: hear-n(a2 2)
+  check '...and hears that the other is away': vector(then.0.type then.1.type then.1.player) ['start' 'away' 1]
+  check "...and for how long": ((then.1.seconds >= 0) && (then.1.seconds <= 2)) true
+  v =: sit(base room {'watch' true})
+  seen =: hear-n(v 3)
+  check '...and so does a spectator who comes now': vector(seen.1.type seen.2.type seen.2.player) ['start' 'away' 1]
+  hang-up: vector(v)
   left =: until(a2 'leave' 6000)
   check "...and the other's seat runs out": left {'type' 'leave' 'player' 1}
   hang-up: vector(a2)

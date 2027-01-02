@@ -64,8 +64,8 @@
 //! hash: 2113240371
 //! ---
 //! type: away           # a player dropped out of a started game; the relay
-//! player: 0            # holds their seat for `seconds` (see "Rejoining")
-//! seconds: 30
+//! player: 0            # holds their seat for `seconds` (see "Rejoining");
+//! seconds: 30          # after `start` too, to who comes in while one is away
 //! ---
 //! type: back           # they took their seat back
 //! player: 0

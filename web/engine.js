@@ -1597,11 +1597,12 @@ export class Game {
     n.client.send(n.watching ? net.watchHello(n.url, n.title, netFrom(n)) : net.rejoinHello(n.url, n.title, n.secret, netFrom(n)));
   }
 
-  /** Back in our seat: send again the inputs the relay never got. */
+  /** Back in our seat: send again the inputs the relay never got, and hear anew who is away. */
   netReconnected(welcome) {
     const n = this.net;
     if (n.reconnect) this.log(`back in the room after ${((performance.now() - n.reconnect.since) / 1000).toFixed(1)} s`);
     n.reconnect = null;
+    n.away.clear();
     for (const [tick, input] of n.sent) if (tick >= (welcome.resume ?? 0)) n.client.send({ type: 'input', tick, input });
   }
 
@@ -1672,14 +1673,16 @@ export class Game {
     if (n.gone) return `[net] ${n.gone}`;
     if (n.desync) return `[net] ${n.desync}`;
     if (n.reconnect) return `[net] lost the relay; reconnecting (${secs(n.reconnect.since)} s)`;
-    if (this.catchingUp()) return `[net] catching up: tick ${n.lock.next} of ${n.catchUp}`;
-    if (n.stalledAt == null || performance.now() - n.stalledAt < 500) return null;
-    const waiting = n.lock.waitingFor();
+    const stalled = n.stalledAt != null && performance.now() - n.stalledAt >= 500;
+    const waiting = stalled ? n.lock.waitingFor() : [];
+    // Before "catching up": the log may end at a tick a player who is away never sent.
     const away = waiting.filter((p) => n.away.has(p));
     if (away.length) {
       const since = Math.min(...away.map((p) => n.away.get(p)));
       return `[net] waiting for player ${away.map((p) => p + 1).join(', ')} to come back (${secs(since)} s)`;
     }
+    if (this.catchingUp()) return `[net] catching up: tick ${n.lock.next} of ${n.catchUp}`;
+    if (!stalled) return null;
     return `[net] waiting for player ${waiting.map((p) => p + 1).join(', ')} (${secs(n.stalledAt)} s)`;
   }
 

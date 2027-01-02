@@ -345,8 +345,16 @@ defn gone(r me now grace):
     not(hold): leave(r me)
     else:
       r =: assoc-in(r ["state" "seats" me] merge(seat hash-map("connected" false "away" (now + grace) "socket" nil)))
-      r =: tell-others(r me hash-map("type" "away" "player" me "seconds" quot((grace + 999) 1000)))
+      r =: tell-others(r me away-message(me grace))
       =>: alarm(r now)
+
+defn away-message(p ms): hash-map("type" "away" "player" p "seconds" quot((max(0 ms) + 999) 1000))
+
+# `id` came in just now, so it heard no `away` from before: the seats still
+# held for their players, and how long for.
+defn tell-away(r id now):
+  away =: keep-indexed(\(when(get(_2 "away") away-message(_1 (get(_2 "away") - now)))) st(r "seats"))
+  =>: reduce(\(send-to(_1 id _2)) r away)
 
 defn alarm(r now):
   next =: seq(keep(\(get(_ "away")) st(r "seats")))
@@ -533,6 +541,7 @@ defn sit(r id h free joining event):
       welcome =: assoc(assoc(welcome "joined" true) "resume" resume(r me))
       r =: send-to(r id welcome)
       r =: send-to(r id start-message(r))
+      r =: tell-away(r id h.now)
       r =: update-in(r ["send"] conj hash-map("to" id "replay" 0))
       =>: tell-others(r me joined)
     (seated(r) == rm(r "players")):
@@ -552,8 +561,8 @@ defn too-late(r id me name):
   r =: if(some?(old) shut(r old) r)
   =>: refuse(leave(r me) id "room $name has played too long for you to come back to it")
 
-# A player takes their seat back: welcome, start, the log from `from` on;
-# the others hear `back` (unless they never heard it was away). A seat whose
+# A player takes their seat back: welcome, start, who is away, the log from
+# `from` on; the others hear `back` (unless they never heard it was away). A seat whose
 # old connection still looks open is taken over: that one is closed.
 defn reclaim(r id me h event):
   seat =: get(st(r "seats") me)
@@ -570,6 +579,7 @@ defn reclaim(r id me h event):
   welcome =: with-offer(r me event welcome)
   r =: send-to(r id welcome)
   r =: send-to(r id start-message(r))
+  r =: tell-away(r id h.now)
   r =: update-in(r ["send"] conj hash-map("to" id "replay" h.from))
   r =: if(took-over r tell-others(r me hash-map("type" "back" "player" me)))
   =>: alarm(r h.now)
@@ -663,6 +673,7 @@ defn watch(r id h event):
         else:
           r =: send-to(r id assoc(welcome "resume" frontier(r)))
           r =: send-to(r id start-message(r))
+          r =: tell-away(r id h.now)
           =>: update-in(r ["send"] conj hash-map("to" id "replay" h.from))
 
 # The first tick some seated player's input hasn't reached the relay for.
