@@ -18,6 +18,9 @@
 //! rebuilt tree's hash and the signature as for a whole download. Anything
 //! unexpected is an `Err` and the caller downloads the package whole.
 
+// The sizes and offsets here come from a package on a server: plain `+`, `-` and `*` would panic or wrap on them.
+#![cfg_attr(not(test), deny(clippy::arithmetic_side_effects))]
+
 use super::{MAX_FILES, safe_path};
 use crate::package;
 use serde_json::Value;
@@ -86,11 +89,11 @@ impl Parts {
         if bytes.is_empty() {
             return;
         }
-        let left = self.parts.range(..=start).next_back().filter(|(s, v)| *s + v.len() as u64 >= start).map(|(s, _)| *s);
+        let left = self.parts.range(..=start).next_back().filter(|(s, v)| s.saturating_add(v.len() as u64) >= start).map(|(s, _)| *s);
         let (lo, mut buf) = match left {
             Some(s) => {
                 let mut buf = self.parts.remove(&s).unwrap_or_default();
-                let old = buf.get_mut((start - s) as usize..).unwrap_or_default();
+                let old = buf.get_mut(start.saturating_sub(s) as usize..).unwrap_or_default();
                 let over = old.len().min(bytes.len());
                 old.iter_mut().zip(&bytes).for_each(|(o, b)| *o = *b);
                 buf.extend(bytes.into_iter().skip(over));
@@ -100,17 +103,17 @@ impl Parts {
         };
         // The parts that start inside it, or right at its end: their bytes past it go on the end.
         loop {
-            let hi = lo + buf.len() as u64;
+            let hi = lo.saturating_add(buf.len() as u64);
             let Some(s) = self.parts.range(lo..=hi).next().map(|(s, _)| *s) else { break };
             let v = self.parts.remove(&s).unwrap_or_default();
-            buf.extend_from_slice(v.get((hi - s) as usize..).unwrap_or_default());
+            buf.extend_from_slice(v.get(hi.saturating_sub(s) as usize..).unwrap_or_default());
         }
         self.parts.insert(lo, buf);
     }
 
     /// The part that holds byte `at`, and where it starts.
     fn holding(&self, at: u64) -> Option<(u64, &[u8])> {
-        self.parts.range(..=at).next_back().filter(|(s, v)| at < *s + v.len() as u64).map(|(s, v)| (*s, v.as_slice()))
+        self.parts.range(..=at).next_back().filter(|(s, v)| at < s.saturating_add(v.len() as u64)).map(|(s, v)| (*s, v.as_slice()))
     }
 
     /// Bytes held in memory.
@@ -122,7 +125,7 @@ impl Parts {
 impl Sparse {
     fn have(&self, start: u64, end: u64) -> bool {
         let p = self.0.borrow();
-        start >= end || p.holding(start).is_some_and(|(s, v)| s + v.len() as u64 >= end)
+        start >= end || p.holding(start).is_some_and(|(s, v)| s.saturating_add(v.len() as u64) >= end)
     }
 }
 
@@ -134,13 +137,13 @@ impl Read for Sparse {
             return Ok(0);
         }
         if let Some((s, v)) = p.holding(at) {
-            let n = v.get((at - s) as usize..).unwrap_or_default().read(buf)?;
-            p.at += n as u64;
+            let n = v.get(at.saturating_sub(s) as usize..).unwrap_or_default().read(buf)?;
+            p.at = at.saturating_add(n as u64);
             return Ok(n);
         }
         // To the next part fetched, the end of the entry it is in (once the
         // entries are known), or READ_AHEAD on: never the reader's buffer.
-        let next = p.parts.range(at + 1..).next().map_or(p.total, |(s, _)| *s);
+        let next = p.parts.range(at.saturating_add(1)..).next().map_or(p.total, |(s, _)| *s);
         let entry_end = p.bounds.iter().copied().find(|b| *b > at).unwrap_or(p.total);
         let end = next.min(entry_end).min(at.saturating_add(READ_AHEAD)).min(p.total);
         if p.miss.is_none() {
@@ -245,7 +248,7 @@ impl Delta {
     /// Bytes `start..` of the package, fetched.
     pub fn add(&self, start: u64, bytes: Vec<u8>) {
         let mut p = self.sparse.0.borrow_mut();
-        p.fetched += bytes.len() as u64;
+        p.fetched = p.fetched.saturating_add(bytes.len() as u64);
         p.insert(start, bytes);
     }
 
@@ -333,7 +336,8 @@ impl Delta {
         if let Some(p) = found.keys().find(|p| (p.starts_with(&meta) && *p != package::INDEX && *p != package::SIGNATURE) || package::meta_lookalike(p)) {
             return Err(Halt::Fail(format!("{p}: not a file a delta knows")));
         }
-        if found.len() != files.len() + 1 + usize::from(found.contains_key(package::SIGNATURE)) {
+        let meta_files = if found.contains_key(package::SIGNATURE) { 2 } else { 1 };
+        if found.len() != files.len().saturating_add(meta_files) {
             return Err(Halt::Fail("the zip's files are not the index's".into()));
         }
         let mut planned = Vec::new();
@@ -380,10 +384,11 @@ impl Delta {
             let p = self.sparse.0.borrow();
             (p.total, p.held())
         };
-        let more = missing.iter().map(|(a, b)| b - a).sum::<u64>();
+        let more = missing.iter().map(|(a, b)| b.saturating_sub(*a)).fold(0, u64::saturating_add);
+        let fetched = self.fetched().saturating_add(more);
         // (A package whose tail held all of it fetches nothing more.)
-        if more > 0 && (self.fetched() + more).saturating_mul(100) > total.saturating_mul(WHOLE_PERCENT) {
-            return Err(Halt::Fail(format!("more than {WHOLE_PERCENT}% of the package ({} of {total} bytes) has changed", self.fetched() + more)));
+        if more > 0 && fetched.saturating_mul(100) > total.saturating_mul(WHOLE_PERCENT) {
+            return Err(Halt::Fail(format!("more than {WHOLE_PERCENT}% of the package ({fetched} of {total} bytes) has changed")));
         }
         let at_once = held.saturating_add(more).saturating_add(inflated);
         if at_once > self.limits.fetch {
@@ -450,7 +455,7 @@ fn read_entry(z: &mut zip::ZipArchive<Sparse>, e: &Ent, limit: u64) -> Result<Ve
         return Err(Halt::Fail(format!("an entry of {} bytes, more than {limit}", e.size)));
     }
     let mut out = Vec::new();
-    z.by_index(e.index)?.take(e.size + 1).read_to_end(&mut out)?;
+    z.by_index(e.index)?.take(e.size.saturating_add(1)).read_to_end(&mut out)?;
     if out.len() as u64 != e.size {
         return Err(Halt::Fail("an entry's size is not the one its header gives".into()));
     }
@@ -490,8 +495,9 @@ pub fn rebuild(
             Step::Need(ranges) => {
                 for (a, b) in ranges {
                     let bytes = range(a, b)?;
-                    if bytes.len() as u64 != b - a {
-                        return Err(format!("asked for {} bytes, got {}", b - a, bytes.len()));
+                    let asked = b.saturating_sub(a);
+                    if bytes.len() as u64 != asked {
+                        return Err(format!("asked for {asked} bytes, got {}", bytes.len()));
                     }
                     d.add(a, bytes);
                 }
