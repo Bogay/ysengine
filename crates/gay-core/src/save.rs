@@ -61,6 +61,23 @@ impl Saves {
         Ok(Saves { dir: Some(dir.to_path_buf()), slots: read_slots(dir, true) })
     }
 
+    /// What a slot holds now (null when empty). With a folder that is its file, which another program
+    /// running the same game may have written since; one that can't be read leaves what was known.
+    pub fn now(&mut self, slot: &str) -> Value {
+        #[cfg(not(target_arch = "wasm32"))]
+        if let Some(p) = self.dir.as_ref().map(|d| d.join(format!("{slot}.json"))) {
+            if !p.exists() {
+                self.slots.shift_remove(slot);
+            } else {
+                match read_json(&crate::platform::Native, &p) {
+                    Ok(v) => { self.slots.insert(slot.to_string(), v); }
+                    Err(e) => crate::note!("load: slot {slot:?}: {e:#}"),
+                }
+            }
+        }
+        self.slots.get(slot).cloned().unwrap_or(Value::Null)
+    }
+
     /// Apply one `save` effect: update the slot in memory, then on disk
     /// (when `dir` is set). A null value deletes the slot. Returns the slot.
     /// crates/gay-formats/src/save_slot.rs checks the effect.
@@ -282,6 +299,23 @@ mod tests {
         w("waves.yml", "a: [1");
         let e = format!("{:#}", read_data(disk, &dir).unwrap_err());
         assert!(e.contains("parsing") && e.contains("waves.yml"), "{e}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Two programs of one game share its folder, as a wallpaper and the window the town is built in do.
+    #[test]
+    fn a_slot_another_program_wrote_is_read() {
+        let dir = gay_test_tmp::dir().join(format!("gay-saves-now-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (mut a, mut b) = (Saves::open(&dir).unwrap(), Saves::open(&dir).unwrap());
+        assert_eq!(a.now("main"), json!(null));
+        b.apply(&json!({"save": {"n": 2}})).unwrap();
+        assert_eq!(a.now("main"), json!({"n": 2}));
+        std::fs::write(dir.join("main.json"), "{").unwrap();
+        assert_eq!(a.now("main"), json!({"n": 2}), "a broken file leaves what was known");
+        b.apply(&json!({"save": null})).unwrap();
+        assert_eq!(a.now("main"), json!(null));
+        assert_eq!(Saves::memory(json!({"main": 1}).as_object().unwrap().clone()).now("main"), json!(1));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
